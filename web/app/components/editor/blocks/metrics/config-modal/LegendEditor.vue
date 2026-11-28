@@ -171,7 +171,7 @@ function legendLabelCompletionSource() {
 			from,
 			to,
 			options,
-			validFor: /^[\w:]*$/,
+			validFor: /^[\w:.]*$/,
 		}
 	}
 }
