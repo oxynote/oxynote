@@ -376,7 +376,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			seedComments([existing])
 			const getCalls = mockEndpoint("GET", COMMENTS_URL, () => [])
 			const postCalls = mockEndpoint("POST", COMMENTS_URL, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
@@ -436,7 +436,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 				content: { text: "divergent" },
 			})
 			seedComments([divergent])
-			rejectPost(createError({ statusCode: 500 }))
+			rejectPost(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(postCalls).toHaveLength(1)
@@ -501,7 +501,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			seedComments([target])
 			const getCalls = mockEndpoint("GET", COMMENTS_URL, () => [])
 			const putCalls = mockEndpoint("PUT", COMMENT_URL, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
@@ -565,7 +565,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 				content: { text: "divergent" },
 			})
 			seedComments([divergent])
-			rejectPut(createError({ statusCode: 500 }))
+			rejectPut(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(putCalls).toHaveLength(1)
@@ -644,7 +644,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			seedComments([target])
 			const getCalls = mockEndpoint("GET", COMMENTS_URL, () => [])
 			const putCalls = mockEndpoint("PUT", STATUS_URL, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
@@ -700,7 +700,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 				content: { text: "divergent" },
 			})
 			seedComments([divergent])
-			rejectPut(createError({ statusCode: 500 }))
+			rejectPut(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(putCalls).toHaveLength(1)
@@ -782,7 +782,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			seedComments([target])
 			const getCalls = mockEndpoint("GET", COMMENTS_URL, () => [])
 			const deleteCalls = mockEndpoint("DELETE", COMMENT_URL, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
@@ -836,7 +836,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 				content: { text: "divergent" },
 			})
 			seedComments([divergent])
-			rejectDelete(createError({ statusCode: 500 }))
+			rejectDelete(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(deleteCalls).toHaveLength(1)
@@ -970,7 +970,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			seedComments([target])
 			const getCalls = mockEndpoint("GET", COMMENTS_URL, () => [])
 			const postCalls = mockEndpoint("POST", REPLIES_URL, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
@@ -1028,7 +1028,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 				content: { text: "divergent" },
 			})
 			seedComments([divergent])
-			rejectPost(createError({ statusCode: 500 }))
+			rejectPost(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(postCalls).toHaveLength(1)
@@ -1099,7 +1099,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			seedComments([target])
 			const getCalls = mockEndpoint("GET", COMMENTS_URL, () => [])
 			const putCalls = mockEndpoint("PUT", REPLY_URL, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
@@ -1161,7 +1161,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 				content: { text: "divergent" },
 			})
 			seedComments([divergent])
-			rejectPut(createError({ statusCode: 500 }))
+			rejectPut(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(putCalls).toHaveLength(1)
@@ -1256,7 +1256,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			seedComments([target])
 			const getCalls = mockEndpoint("GET", COMMENTS_URL, () => [])
 			const deleteCalls = mockEndpoint("DELETE", REPLY_URL, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
@@ -1316,7 +1316,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 				content: { text: "divergent" },
 			})
 			seedComments([divergent])
-			rejectDelete(createError({ statusCode: 500 }))
+			rejectDelete(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(deleteCalls).toHaveLength(1)

@@ -162,7 +162,7 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		mockAuthEndpoint("delete-user", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountAction()
 

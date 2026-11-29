@@ -162,7 +162,7 @@ describe("<GroupForm>", { concurrent: false }, () => {
 	it("raises a toast when the group cannot be saved", async ({ expect }) => {
 		mockTree(fullTree())
 		const calls = mockEndpoint("POST", GROUPS_URL, () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountForm(null)
 		await wrapper.get("input").setValue("Incidents")

@@ -285,7 +285,7 @@ describe("<ValueControl>", { concurrent: false }, () => {
 	it("raises a toast when the value cannot be saved", async ({ expect }) => {
 		mockTree(fullTree())
 		const calls = mockEndpoint("PUT", VALUE_URL(VAR_REGION), () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountControl(regionVariable({ value: null }))
 
@@ -304,7 +304,7 @@ describe("<ValueControl>", { concurrent: false }, () => {
 	it("raises a toast when the value cannot be reset", async ({ expect }) => {
 		mockTree(fullTree())
 		const calls = mockEndpoint("DELETE", VALUE_URL(VAR_REGION), () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountControl(regionVariable({ value: OPTION_US }))
 

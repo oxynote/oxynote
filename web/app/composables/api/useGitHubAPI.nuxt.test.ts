@@ -151,7 +151,7 @@ describe("useGitHubAPI", { concurrent: false }, () => {
 				configured: true,
 			}))
 			mockEndpoint("DELETE", "/api/github", () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeGitHubAPI()
 			await api.fetchGitHubConnectionStatus.refresh()
@@ -201,7 +201,7 @@ describe("useGitHubAPI", { concurrent: false }, () => {
 				connected: true,
 				configured: false,
 			})
-			rejectDelete(createError({ statusCode: 500 }))
+			rejectDelete(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(api.fetchGitHubConnectionStatus.data.value).toEqual({

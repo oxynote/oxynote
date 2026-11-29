@@ -315,7 +315,7 @@ test context).
   `$coreAPIClient` has an empty base in tests (bare path),
   `$authRealtimeAPIClient` an absolute one; better-auth needs both spellings
   via `mockAuthEndpoint()`.
-- **A failing endpoint throws `createError({ statusCode })`**, never a bare
+- **A failing endpoint throws `createError({ status })`**, never a bare
   `Error` (h3 dumps non-H3Errors to stderr).
 - happy-dom has no `matchMedia`; pick a side with `stubViewportMatches()`.
 - Pointer/geometry behaviour: `mockNuxtImport` the vueuse primitives

@@ -102,7 +102,7 @@ describe("<slack>", { concurrent: false }, () => {
 function mockSlackEndpoints(options: { refuse?: boolean } = {}) {
 	const respond = () => {
 		if (options.refuse) {
-			throw createError({ statusCode: 403 })
+			throw createError({ status: 403 })
 		}
 
 		return {}
@@ -119,7 +119,7 @@ function mockSlackEndpoints(options: { refuse?: boolean } = {}) {
 }
 
 async function mountSlack(query: LocationQuery) {
-	useRouteMock.mockReturnValue({ query: query })
+	useRouteMock.mockReturnValue({ query: query, matched: [] })
 
 	const wrapper = await mountSuspended(Slack)
 	await settleMutations()

@@ -355,6 +355,7 @@ describe("<login>", { concurrent: false }, () => {
 			},
 			hash: "",
 			fullPath: "/login",
+			matched: [],
 		})
 		const calls = mockSocialSignIn()
 		const wrapper = await mountSuspended(Login)
@@ -370,7 +371,7 @@ describe("<login>", { concurrent: false }, () => {
 	it("reports a social sign-in the server refused", async ({ expect }) => {
 		seedAuthConfig({ methods: ["google"] })
 		mockAuthEndpoint("sign-in/social", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSuspended(Login)
 
@@ -644,7 +645,7 @@ describe("<login>", { concurrent: false }, () => {
 	}) => {
 		seedAuthConfig()
 		mockAuthEndpoint("sign-in/email", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSuspended(Login)
 
@@ -759,7 +760,7 @@ describe("<login>", { concurrent: false }, () => {
 	it("reports a reset request the server refused", async ({ expect }) => {
 		seedAuthConfig()
 		mockAuthEndpoint("request-password-reset", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await openResetForm()
 
@@ -863,6 +864,7 @@ function arrangeRoute(query = "", hash = "") {
 		query: Object.fromEntries(new URLSearchParams(query).entries()),
 		hash: hash,
 		fullPath: `/login${query}${hash}`,
+		matched: [],
 	})
 }
 

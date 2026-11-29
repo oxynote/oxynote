@@ -259,7 +259,7 @@ describe("useNotificationAPI", { concurrent: false }, () => {
 				"PUT",
 				"/api/notifications/read-status",
 				() => {
-					throw createError({ statusCode: 500 })
+					throw createError({ status: 500 })
 				},
 			)
 			seedPages(
@@ -330,7 +330,7 @@ describe("useNotificationAPI", { concurrent: false }, () => {
 			expect(readStates(LIST_KEY_A)).toEqual([[true]])
 			const divergent = makePage([makeNotification("n9", false)])
 			seedPages(LIST_KEY_A, divergent)
-			rejectPut(createError({ statusCode: 500 }))
+			rejectPut(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(getPages(LIST_KEY_A)).toEqual(makePages(divergent))
@@ -386,7 +386,7 @@ describe("useNotificationAPI", { concurrent: false }, () => {
 			// the optimistic update; only the seeded entry was touched
 			expect(getPages(LIST_KEY_A)).toBeUndefined()
 			expect(readStates(LIST_KEY_B)).toEqual([[true]])
-			rejectPut(createError({ statusCode: 500 }))
+			rejectPut(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			// the data-less entry is filtered from the rollback comparison
