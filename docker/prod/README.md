@@ -292,8 +292,9 @@ ingest address: it lets the image send events, never read them, and nothing
 can be queried through it.
 
 What an event carries is the crash itself — the error, its stack trace, the
-component and release, the container's hostname, and the request path that
-failed. Every component runs with personal-data collection off, so no
+component and release, and the route that failed. Page addresses are cut to
+the route, so no host, organization or document name is sent, and neither is
+the container's hostname. Every component runs with personal-data collection off, so no
 cookies, request bodies or client IPs are attached, and no document content
 is sent. An error message can still quote what it was working on, so treat the
 reports as diagnostic data leaving your deployment, and switch them off with
