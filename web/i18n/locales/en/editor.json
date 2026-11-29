@@ -56,8 +56,8 @@
 				"full-created": "Created by {user} on {time}",
 				"viewed-by": "Viewed by"
 			},
-			"toggle-edit-mode": "Toggle Edit Mode",
-			"toggle-read-mode": "Toggle Read Mode",
+			"toggle-edit-mode": "Toggle edit mode",
+			"toggle-read-mode": "Toggle read mode",
 			"mode-tooltip": {
 				"edit-line-1": "You are in edit mode. Changes are saved automatically.",
 				"edit-line-2": "Click to switch to read mode.",
@@ -66,7 +66,7 @@
 				"protected-line-1": "This version is protected.",
 				"protected-line-2": "Edit mode cannot be turned on here."
 			},
-			"open-document-options": "Open Page Options",
+			"open-document-options": "Open page options",
 			"close-ai-assistant": "Close Rubber Duck",
 			"open-ai-assistant": "Open Rubber Duck",
 			"document-modes": {
@@ -79,12 +79,12 @@
 			},
 			"document-options": {
 				"view": {
-					"full-title": "Full View",
-					"compact-title": "Compact View"
+					"full-title": "Full view",
+					"compact-title": "Compact view"
 				},
 				"review-workflow": {
-					"enable-title": "Make Reviewable",
-					"disable-title": "Make Non Reviewable",
+					"enable-title": "Make reviewable",
+					"disable-title": "Make non reviewable",
 					"disable-confirm-modal": {
 						"title": "Make Non Reviewable",
 						"description": "This discards the draft version and all its changes. This action cannot be undone.",
@@ -119,21 +119,21 @@
 				"suggestions-label": "Suggestions"
 			},
 			"review-workflow": {
-				"show-diff": "Show Changes",
+				"show-diff": "Show changes",
 				"approve": {
-					"title": "Approve Draft",
+					"title": "Approve draft",
 					"description": "Approve the current draft version of the page",
 					"success": "You have successfully approved the draft",
 					"error": "An error occurred while approving the draft. Please try again"
 				},
 				"unapprove": {
-					"title": "Unapprove Draft",
+					"title": "Unapprove draft",
 					"description": "Revoke approval of the current draft version",
 					"success": "You have successfully revoked your approval",
 					"error": "An error occurred while revoking approval. Please try again"
 				},
 				"merge": {
-					"title": "Merge Draft into Main",
+					"title": "Merge draft into main",
 					"description": "Merge the draft version into the main version of the page",
 					"success": "The draft was successfully merged into the main version",
 					"error": "An error occurred while merging the draft. Please try again"
@@ -153,7 +153,7 @@
 			"placeholder": "https://www.figma.com/... + Enter",
 			"edit": "Edit URL",
 			"empty": "No Figma file",
-			"iframe-title": "Figma embed"
+			"iframe-title": "Figma Embed"
 		},
 		"image": {
 			"diff": {
@@ -187,8 +187,8 @@
 			"preview": {
 				"loading": "The diagram is loading...",
 				"empty": "Add Mermaid code to see a diagram",
-				"load-error": "Mermaid Load Error",
-				"render-error": "Mermaid Syntax Error"
+				"load-error": "Mermaid load error",
+				"render-error": "Mermaid syntax error"
 			},
 			"errors": {
 				"load-failed": "Failed to load the diagram engine",
@@ -211,11 +211,11 @@
 					"description": "Turns the line into a small heading."
 				},
 				"bulleted-list": {
-					"title": "Bulleted list",
+					"title": "Bulleted List",
 					"description": "Starts a list with bullet points."
 				},
 				"numbered-list": {
-					"title": "Numbered list",
+					"title": "Numbered List",
 					"description": "Starts a list with numbers."
 				},
 				"checklist": {
@@ -248,7 +248,7 @@
 				},
 				"mermaid-diagram": {
 					"title": "Mermaid Diagram",
-					"description": "Adds a Mermaid diagram."
+					"description": "Adds a Mermaid Diagram."
 				},
 				"split-documentation": {
 					"title": "Split Documentation",
@@ -283,19 +283,19 @@
 			"delete-button": "Delete",
 			"comment-button": "Comment",
 			"reply-button": "Reply",
-			"edit-button": "Confirm Edit",
+			"edit-button": "Confirm edit",
 			"cancel-button": "Cancel",
 			"close-button": "Close",
 			"title-new-thread": "Add New Comment",
 			"title-reply-existing-thread": "Reply to Comment",
 			"title-edit-existing-thread": "Edit Comment",
 			"errors": {
-				"create-failed": "Failed to add the comment. Please try again.",
-				"update-failed": "Failed to update the comment. Please try again.",
-				"delete-failed": "Failed to delete the comment. Please try again.",
-				"reply-create-failed": "Failed to add the reply. Please try again.",
-				"reply-update-failed": "Failed to update the reply. Please try again.",
-				"reply-delete-failed": "Failed to delete the reply. Please try again."
+				"create-failed": "Failed to add the comment. Please try again",
+				"update-failed": "Failed to update the comment. Please try again",
+				"delete-failed": "Failed to delete the comment. Please try again",
+				"reply-create-failed": "Failed to add the reply. Please try again",
+				"reply-update-failed": "Failed to update the reply. Please try again",
+				"reply-delete-failed": "Failed to delete the reply. Please try again"
 			}
 		},
 		"hook-handle": {
@@ -304,30 +304,30 @@
 		"drag-handle": {
 			"screen-reader-hint": "Drag to reorder or click to update",
 			"options": {
-				"copy-link": "Copy Link",
-				"add-node-comment": "Add Comment",
-				"open-node-comment": "Open Comment",
+				"copy-link": "Copy link",
+				"add-node-comment": "Add comment",
+				"open-node-comment": "Open comment",
 				"delete-block": "Delete",
 				"default": {
-					"add-above-block": "Add Above",
-					"add-below-block": "Add Below",
+					"add-above-block": "Add above",
+					"add-below-block": "Add below",
 					"duplicate-block": "Duplicate"
 				},
 				"split-doc": {
-					"add-parameter-list": "Add Parameters",
-					"invert-sides": "Invert Sides"
+					"add-parameter-list": "Add parameters",
+					"invert-sides": "Invert sides"
 				},
 				"split-doc-parameter-list": {
-					"add-above-block": "Add Parameters Above",
-					"add-below-block": "Add Parameters Below"
+					"add-above-block": "Add parameters above",
+					"add-below-block": "Add parameters below"
 				},
 				"split-doc-parameter-list-item": {
-					"add-above-block": "Add Parameter Above",
-					"add-below-block": "Add Parameter Below"
+					"add-above-block": "Add parameter above",
+					"add-below-block": "Add parameter below"
 				},
 				"split-doc-right-side": {
-					"add-above-block": "Add Above",
-					"add-below-block": "Add Below",
+					"add-above-block": "Add above",
+					"add-below-block": "Add below",
 					"block-types": {
 						"code": "Code Block",
 						"metrics": "Live Metrics",
@@ -354,13 +354,13 @@
 			}
 		},
 		"link": {
-			"title": "Link Text",
+			"title": "Link text",
 			"title-placeholder": "Link text",
-			"page-or-url": "Link to Page",
+			"page-or-url": "Link to page",
 			"page-or-url-placeholder": "https://example.com + Enter",
 			"open": "Open",
 			"edit": "Edit",
-			"delete": "Delete Link",
+			"delete": "Delete link",
 			"previous": "Previous link"
 		},
 		"hooks": {
@@ -381,7 +381,7 @@
 			"empty-document": "No hooks on this page",
 			"empty-block-description": "A hook reminds maintainers to re-check this block when something it depends on changes.",
 			"empty-document-description": "A hook reminds maintainers to re-check this page when something it depends on changes.",
-			"add-new": "Add Hook",
+			"add-new": "Add hook",
 			"diff": {
 				"added": "added",
 				"removed": "removed",
@@ -392,7 +392,7 @@
 			"update": "Update",
 			"renew": "Renew",
 			"delete": "Delete",
-			"reset": "Got It, Keep Watching",
+			"reset": "Got it, keep watching",
 			"removed": "This hook was removed.",
 			"dismiss-in-diff": "To dismiss it, turn off {toggle}.",
 			"read-only-protected": "Read-only · change this hook on the draft branch and merge it here",
@@ -403,28 +403,28 @@
 			"subtext-detail": "{subtext} · {detail}",
 			"errors": {
 				"codes": {
-					"unconfigured": "This hook needs an integration that is not set up on this server.",
-					"missing-installation": "Connect your GitHub organization or personal account in the settings first.",
-					"missing-repository": "The selected GitHub repository cannot be accessed.",
-					"missing-branch": "The selected GitHub branch cannot be accessed.",
-					"tree-truncated": "The selected GitHub repository is too large to compare.",
-					"unauthorized": "The Docker registry refused access to the image.",
-					"image-not-found": "The Docker image or tag does not exist.",
-					"invalid-url": "Enter a full website address starting with http:// or https://.",
-					"invalid-repository": "Select a GitHub repository.",
-					"missing-paths": "Select at least one file to track.",
-					"invalid-image": "The Docker image reference is not valid.",
-					"upstream-unavailable": "The service this hook checks could not be reached. Please try again."
+					"unconfigured": "This hook needs an integration that is not set up on this server",
+					"missing-installation": "Connect your GitHub organization or personal account in the settings first",
+					"missing-repository": "The selected GitHub repository cannot be accessed",
+					"missing-branch": "The selected GitHub branch cannot be accessed",
+					"tree-truncated": "The selected GitHub repository is too large to compare",
+					"unauthorized": "The Docker registry refused access to the image",
+					"image-not-found": "The Docker image or tag does not exist",
+					"invalid-url": "Enter a full website address starting with http:// or https://",
+					"invalid-repository": "Select a GitHub repository",
+					"missing-paths": "Select at least one file to track",
+					"invalid-image": "The Docker image reference is not valid",
+					"upstream-unavailable": "The service this hook checks could not be reached. Please try again"
 				},
-				"create-failed": "Failed to create the hook. Please try again.",
-				"update-failed": "Failed to update the hook. Please try again.",
-				"delete-failed": "Failed to delete the hook. Please try again.",
-				"reset-failed": "Failed to reset the hook. Please try again.",
-				"renew-failed": "Failed to renew the hook. Please try again."
+				"create-failed": "Failed to create the hook. Please try again",
+				"update-failed": "Failed to update the hook. Please try again",
+				"delete-failed": "Failed to delete the hook. Please try again",
+				"reset-failed": "Failed to reset the hook. Please try again",
+				"renew-failed": "Failed to renew the hook. Please try again"
 			},
 			"initializing": "Setting up this hook. It will be ready in a moment.",
 			"scheduled-reminder": {
-				"title": "Scheduled Reminder",
+				"title": "Scheduled reminder",
 				"description": "Nudge maintainers on a date",
 				"select-placeholder": "Choose when",
 				"calendar-placeholder": "Pick a date",
@@ -463,19 +463,19 @@
 					"4320h": "in 6 months"
 				},
 				"remind-again-options": {
-					"0": "Got It, Remind Again Right Away",
-					"1m": "Got It, Remind Again in 1 Minute",
-					"24h": "Got It, Remind Again in 1 Day",
-					"72h": "Got It, Remind Again in 3 Days",
-					"168h": "Got It, Remind Again in 1 Week",
-					"336h": "Got It, Remind Again in 2 Weeks",
-					"720h": "Got It, Remind Again in 1 Month",
-					"2160h": "Got It, Remind Again in 3 Months",
-					"4320h": "Got It, Remind Again in 6 Months"
+					"0": "Got it, remind again right away",
+					"1m": "Got it, remind again in 1 minute",
+					"24h": "Got it, remind again in 1 day",
+					"72h": "Got it, remind again in 3 days",
+					"168h": "Got it, remind again in 1 week",
+					"336h": "Got it, remind again in 2 weeks",
+					"720h": "Got it, remind again in 1 month",
+					"2160h": "Got it, remind again in 3 months",
+					"4320h": "Got it, remind again in 6 months"
 				}
 			},
 			"github-tracking": {
-				"title": "GitHub Commits",
+				"title": "GitHub commits",
 				"description": "Watch files in a repo",
 				"subtext": "{repository} · {branch}",
 				"problems": {
@@ -522,7 +522,7 @@
 				}
 			},
 			"url-watcher": {
-				"title": "Website Changes",
+				"title": "Website changes",
 				"description": "Watch a webpage for changes",
 				"detail-triggered": "webpage changed",
 				"detail-unreachable": "unreachable",
@@ -533,11 +533,11 @@
 				"url-fallback": "the webpage",
 				"unreachable-url": "The selected webpage cannot be reached. They may be temporarily down, no longer exist, or have anti-scraping measures in place.",
 				"unconfigured": "Website change detection is not set up on this server, so this hook cannot check the page.",
-				"url-input-label": "Link to Website",
+				"url-input-label": "Link to website",
 				"url-input-placeholder": "https://example.com"
 			},
 			"container-image-watcher": {
-				"title": "Docker Image Updates",
+				"title": "Docker image updates",
 				"description": "Watch an image:tag",
 				"detail-unreachable": "unreachable",
 				"detail-missing": "image not found",
@@ -547,24 +547,24 @@
 				"image-fallback": "the image",
 				"unreachable-image": "The selected Docker image cannot be reached. They may be temporarily down, no longer exist, or have authentication.",
 				"missing-image": "The selected Docker image or tag no longer exists in its registry.",
-				"image-input-label": "Image Reference",
+				"image-input-label": "Image reference",
 				"image-input-placeholder": "postgres:16.4-alpine"
 			}
 		},
 		"new-document-name": "New Page",
 		"split-documentation": {
-			"left-side-bottom-action-button": "Add Parameters",
+			"left-side-bottom-action-button": "Add parameters",
 			"right-side-bottom-action-buttons": {
 				"code": "Code Block",
 				"metrics": "Live Metrics",
 				"diagram": "Mermaid Diagram"
 			},
-			"bottom-action-trigger-label": "Add Block"
+			"bottom-action-trigger-label": "Add block"
 		},
 		"config-modal-utils": {
-			"data-source-label": "Data Source",
+			"data-source-label": "Data source",
 			"data-source-empty": {
-				"connect": "Connect Data Source"
+				"connect": "Connect data source"
 			},
 			"data-source-label-missing": "No data source selected",
 			"data-source-label-deleted": "Deleted data source",
@@ -586,8 +586,8 @@
 			},
 			"variable-time-range": "Global time",
 			"variable-refresh-interval": "Global refresh",
-			"time-range-label": "Time Range",
-			"refresh-interval-label": "Refresh Interval"
+			"time-range-label": "Time range",
+			"refresh-interval-label": "Refresh interval"
 		},
 		"metrics": {
 			"labels": {
@@ -597,39 +597,39 @@
 			},
 			"status": {
 				"simplified-config-in-progress": {
-					"title": "No Data"
+					"title": "No data"
 				},
 				"data-source-not-selected": {
-					"title": "No Data Source Selected",
+					"title": "No data source selected",
 					"description": "Choose a data source to see metric data",
-					"normal-action-button": "Edit Metrics",
-					"readonly-action-button": "View Metrics"
+					"normal-action-button": "Edit metrics",
+					"readonly-action-button": "View metrics"
 				},
 				"invalid-data": {
-					"title": "Invalid Data",
+					"title": "Invalid data",
 					"description": "The current configuration returned no valid data. Please adjust your queries or data sources",
-					"normal-action-button": "Edit Metrics",
-					"readonly-action-button": "View Metrics"
+					"normal-action-button": "Edit metrics",
+					"readonly-action-button": "View metrics"
 				},
 				"query-error": {
-					"title": "Query Error",
+					"title": "Query error",
 					"multi-query-description": "Query {index}: {error}",
 					"request-failed": "The metrics could not be loaded. Please try again later"
 				},
 				"loading": {
-					"title": "Loading Data"
+					"title": "Loading data"
 				},
 				"no-data-loaded": {
-					"title": "No Data",
+					"title": "No data",
 					"description": "The current configuration returned no data. Please adjust your queries or data sources",
-					"normal-action-button": "Edit Metrics",
-					"readonly-action-button": "View Metrics",
-					"simulate-action-button": "Simulate Data"
+					"normal-action-button": "Edit metrics",
+					"readonly-action-button": "View metrics",
+					"simulate-action-button": "Simulate data"
 				}
 			},
 			"config": {
-				"modal-trigger-button-normal": "Edit Metrics",
-				"modal-trigger-button-readonly": "View Metrics",
+				"modal-trigger-button-normal": "Edit metrics",
+				"modal-trigger-button-readonly": "View metrics",
 				"modal-title-normal": "Edit Live Metrics",
 				"modal-title-readonly": "Live Metrics",
 				"modal-title-diff-unchanged": "Live Metrics",
@@ -816,8 +816,8 @@
 					}
 				},
 				"query-name-default-format": "Query {index}",
-				"add-query-button": "Add Query",
-				"no-query": "No Query",
+				"add-query-button": "Add query",
+				"no-query": "No query",
 				"title-label": "Title",
 				"title-placeholder": "Enter a title...",
 				"title-empty-value-placeholder": "[empty]",
@@ -874,8 +874,8 @@
 				"threshold-value-empty-placeholder": "[empty]",
 				"threshold-label-placeholder": "Label",
 				"threshold-label-empty-placeholder": "[empty]",
-				"add-threshold-button": "Add Threshold",
-				"no-thresholds-button": "No Thresholds",
+				"add-threshold-button": "Add threshold",
+				"no-thresholds-button": "No thresholds",
 				"base-threshold-label": "Base",
 				"legend-format-label": "Legend",
 				"legend-format-placeholder": "{'{{'}some label{'}}'} {'{{'}another label{'}}'}",
@@ -896,7 +896,7 @@
 				"section-description": "The chart shows sample data in the pattern below until real data is available.",
 				"preset-label": "Data pattern",
 				"preset-placeholder": "Select a pattern",
-				"stop-button": "Remove Simulated Data",
+				"stop-button": "Remove simulated data",
 				"preset-options": {
 					"cpu_usage": "CPU usage",
 					"memory_usage": "Memory usage",
@@ -913,8 +913,8 @@
 		},
 		"logs": {
 			"config": {
-				"modal-trigger-button-normal": "Edit Logs",
-				"modal-trigger-button-readonly": "View Logs",
+				"modal-trigger-button-normal": "Edit logs",
+				"modal-trigger-button-readonly": "View logs",
 				"modal-title-normal": "Edit Live Logs",
 				"modal-title-readonly": "Live Logs",
 				"modal-title-diff-unchanged": "Live Logs",
@@ -926,7 +926,7 @@
 				"title-label": "Title",
 				"title-placeholder": "Enter a title...",
 				"title-empty-value-placeholder": "[empty]",
-				"timestamp-format-label": "Timestamp Format",
+				"timestamp-format-label": "Timestamp format",
 				"timestamp-format-options": {
 					"none": {
 						"title": "None",
@@ -937,23 +937,23 @@
 						"example": "Oct 23, 2026 12:33:22 PM"
 					},
 					"readable_milli": {
-						"title": "Readable with Milliseconds",
+						"title": "Readable with milliseconds",
 						"example": "Oct 23, 2026 12:33:22.123 PM"
 					},
 					"readable_nano": {
-						"title": "Readable with Nanoseconds",
+						"title": "Readable with nanoseconds",
 						"example": "Oct 23, 2026 12:33:22.123456789 PM"
 					},
 					"readable_time": {
-						"title": "Readable Time",
+						"title": "Readable time",
 						"example": "12:33:22 PM"
 					},
 					"readable_time_milli": {
-						"title": "Readable Time with Milliseconds",
+						"title": "Readable time with milliseconds",
 						"example": "12:33:22.123 PM"
 					},
 					"readable_time_nano": {
-						"title": "Readable Time with Nanoseconds",
+						"title": "Readable time with nanoseconds",
 						"example": "12:33:22.123456789 PM"
 					},
 					"numeric": {
@@ -961,23 +961,23 @@
 						"example": "2026-10-23 12:33:22"
 					},
 					"numeric_milli": {
-						"title": "Numeric with Milliseconds",
+						"title": "Numeric with milliseconds",
 						"example": "2026-10-23 12:33:22.123"
 					},
 					"numeric_nano": {
-						"title": "Numeric with Nanoseconds",
+						"title": "Numeric with nanoseconds",
 						"example": "2026-10-23 12:33:22.123456789"
 					},
 					"numeric_time": {
-						"title": "Numeric Time",
+						"title": "Numeric time",
 						"example": "12:33:22"
 					},
 					"numeric_time_milli": {
-						"title": "Numeric Time with Milliseconds",
+						"title": "Numeric time with milliseconds",
 						"example": "12:33:22.123"
 					},
 					"numeric_time_nano": {
-						"title": "Numeric Time with Nanoseconds",
+						"title": "Numeric time with nanoseconds",
 						"example": "12:33:22.123456789"
 					}
 				},
@@ -988,9 +988,9 @@
 				},
 				"query-label": "Query",
 				"query-name-default-format": "Query {index}",
-				"add-query-button": "Add Query",
-				"delete-query-button": "Delete Query",
-				"no-query": "No Query",
+				"add-query-button": "Add query",
+				"delete-query-button": "Delete query",
+				"no-query": "No query",
 				"data-source-empty-title": "No log data sources",
 				"data-source-empty-description": "Connect Loki or VictoriaLogs in the settings to show its logs here.",
 				"data-source-empty-description-non-admin": "Ask an admin to connect Loki or VictoriaLogs to show its logs here."
@@ -1046,24 +1046,24 @@
 			},
 			"status": {
 				"data-source-not-selected": {
-					"title": "No Data Source Selected",
+					"title": "No data source selected",
 					"description": "Choose a Loki or VictoriaLogs data source to see logs",
-					"normal-action-button": "Edit Logs",
-					"readonly-action-button": "View Logs"
+					"normal-action-button": "Edit logs",
+					"readonly-action-button": "View logs"
 				},
 				"no-query": {
-					"title": "No Query",
+					"title": "No query",
 					"description": "Add a query to see logs",
-					"normal-action-button": "Edit Logs",
-					"readonly-action-button": "View Logs"
+					"normal-action-button": "Edit logs",
+					"readonly-action-button": "View logs"
 				},
 				"no-lines": {
-					"title": "No Logs",
+					"title": "No logs",
 					"description": "Nothing matched in this time range",
 					"search-description": "Search looks only at the raw log line. To narrow by a label such as env, open a log and use its filter buttons."
 				},
 				"query-error": {
-					"title": "Query Error",
+					"title": "Query error",
 					"description": "The data source could not run the query"
 				}
 			}
@@ -1073,7 +1073,7 @@
 			"subheading": "Pages are where the magic happens. Create one to dive in.",
 			"heading-viewer": "No pages yet",
 			"subheading-viewer": "Pages show up here once an editor or admin creates one.",
-			"create-document-button": "Create Page"
+			"create-document-button": "Create page"
 		},
 		"document-deletion-modal": {
 			"title": "Delete Page",
@@ -1096,7 +1096,7 @@
 			"input-placeholder": "Quack quack...",
 			"input-label": "Message",
 			"send": "Send",
-			"new-chat": "New Chat",
+			"new-chat": "New chat",
 			"tool-status": {
 				"read-document": "Reading page...",
 				"insert-blocks": "Inserting content...",
@@ -1139,7 +1139,7 @@
 		},
 		"tags": {
 			"label": "Tags",
-			"trigger-title": "Manage Tags",
+			"trigger-title": "Manage tags",
 			"search-placeholder": "Search or create tag…",
 			"search-only-placeholder": "Search tags…",
 			"create": "Create",

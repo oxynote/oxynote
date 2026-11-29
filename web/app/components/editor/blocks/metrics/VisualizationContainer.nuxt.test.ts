@@ -645,7 +645,9 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				const wrapper = await mountContainer(metricConfig(config))
 
 				await vi.waitFor(() => {
-					expect(wrapper.text()).toContain("No Data")
+					expect(wrapper.text()).toContain(
+						t("editor.metrics.status.no-data-loaded.title"),
+					)
 				}, WAIT_FOR_OPTIONS)
 				expect(wrapper.text()).not.toContain(
 					t("editor.metrics.status.no-data-loaded.simulate-action-button"),
@@ -663,7 +665,9 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			const wrapper = await mountContainer(metricConfig())
 
 			await vi.waitFor(() => {
-				expect(wrapper.text()).toContain("No Data")
+				expect(wrapper.text()).toContain(
+					t("editor.metrics.status.no-data-loaded.title"),
+				)
 			}, WAIT_FOR_OPTIONS)
 			expect(wrapper.text()).not.toContain(
 				t("editor.metrics.status.no-data-loaded.simulate-action-button"),
