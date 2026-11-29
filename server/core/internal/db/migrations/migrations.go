@@ -16,7 +16,7 @@ const (
 
 	// _versionDocumentCommentRevisionsBackfill gives existing comments
 	// and replies their first revision.
-	_versionDocumentCommentRevisionsBackfill version = 15
+	_versionDocumentCommentRevisionsBackfill version = 16
 )
 
 // version is the number a Go migration shares with the SQL ones.

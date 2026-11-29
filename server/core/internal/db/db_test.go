@@ -552,7 +552,7 @@ func Test_backfillDocumentCommentRevisions(t *testing.T) {
 	}
 
 	// prep stores a comment with a reply and drops the revisions the
-	// write recorded, so the rows look as they did before migration 015.
+	// write recorded, so the rows look as they did before migration 016.
 	prep := func(t *testing.T, db *DB) (comment.Comment, comment.Reply) {
 		t.Helper()
 
@@ -676,7 +676,7 @@ func Test_backfillDocumentCommentRevisions(t *testing.T) {
 			}
 
 			m := migrations.Go(migrations.Deps{})[1]
-			require.Equal(t, int64(15), m.Version)
+			require.Equal(t, int64(16), m.Version)
 
 			run := m.UpFnContext
 			if c.Down {
