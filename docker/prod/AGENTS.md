@@ -33,9 +33,8 @@ mailpit, since the example runs without email.
   Docker engine's own architecture, so CI's release gate tests amd64
   alone.
 - **`server.json`** is the image's entry in the official MCP Registry.
-  The release workflow publishes it with `version` set to the tag, so the
-  committed `version` is never read. The URL path must match the
-  Caddyfile's `/core` route.
+  The release workflow publishes it with `version` set to the tag. Keep
+  0.0.0 here. The URL path must match the Caddyfile's `/core` route.
 
 ## Invariants
 
