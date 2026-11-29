@@ -2,8 +2,9 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.oxynote/oxynote",
   "title": "Oxynote",
-  "description": "Self-hosted team docs with live Prometheus charts. Read, write and query your docs over MCP.",
+  "description": "Open-source technical wiki connected to the systems it describes. Read, write and query it over MCP.",
   "version": "0.12.0",
+  "websiteUrl": "https://oxynote.io",
   "repository": {
     "url": "https://github.com/oxynote/oxynote",
     "source": "github",
