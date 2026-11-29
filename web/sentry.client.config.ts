@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/nuxt"
+import { redactBreadcrumb, redactEvent } from "./app/utils/sentry"
 
 // https://docs.sentry.io/platforms/javascript/guides/nuxt/manual-setup/
 Sentry.init({
@@ -18,6 +19,11 @@ Sentry.init({
 		databaseQueryData: false,
 		stackFrameVariables: false,
 	},
+	// on "always", a failed fetch's message gets the instance's host
+	// appended, and that message is sent as written.
+	enhanceFetchErrorMessages: false,
+	beforeSend: redactEvent,
+	beforeBreadcrumb: redactBreadcrumb,
 
 	// Setting this option to true will print useful information to the console while you're setting up Sentry.
 	debug: false,

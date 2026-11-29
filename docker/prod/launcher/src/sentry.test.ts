@@ -62,6 +62,7 @@ describe("createCrashReporter", () => {
 				databaseQueryData: false,
 				stackFrameVariables: false,
 			},
+			includeServerName: false,
 		})
 	})
 
