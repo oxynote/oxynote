@@ -554,7 +554,7 @@ func Test_backfillDocumentCommentRevisions(t *testing.T) {
 	}
 
 	// prep stores a comment with a reply and drops the revisions the
-	// write recorded, so the rows look as they did before migration 015.
+	// write recorded, so the rows look as they did before migration 016.
 	prep := func(t *testing.T, db *DB) (comment.Comment, comment.Reply) {
 		t.Helper()
 
@@ -678,7 +678,7 @@ func Test_backfillDocumentCommentRevisions(t *testing.T) {
 			}
 
 			m := migrations.Go(migrations.Deps{})[1]
-			require.Equal(t, int64(15), m.Version)
+			require.Equal(t, int64(16), m.Version)
 
 			run := m.UpFnContext
 			if c.Down {
@@ -909,7 +909,7 @@ func Test_backfillDocumentActivityEntries(t *testing.T) {
 			}
 
 			m := migrations.Go(migrations.Deps{})[2]
-			require.Equal(t, int64(17), m.Version)
+			require.Equal(t, int64(18), m.Version)
 
 			run := m.UpFnContext
 			if c.Down {
@@ -965,6 +965,9 @@ func Test_DB_moveSQLMigrateHistory(t *testing.T) {
 			}
 		},
 		"Full history": func(t *testing.T, db *DB) tcase {
+			// a database from before goose stops at 012. Roll the schema
+			// back to it, or goose sees the newer migrations as unapplied
+			// and runs them again on tables that already exist.
 			_, err := db.migrations.DownTo(context.Background(), 12)
 			require.NoError(t, err)
 
@@ -991,6 +994,9 @@ func Test_DB_moveSQLMigrateHistory(t *testing.T) {
 			}
 		},
 		"History outside the public schema": func(t *testing.T, db *DB) tcase {
+			// a database from before goose stops at 012. Roll the schema
+			// back to it, or goose sees the newer migrations as unapplied
+			// and runs them again on tables that already exist.
 			_, err := db.migrations.DownTo(context.Background(), 12)
 			require.NoError(t, err)
 
