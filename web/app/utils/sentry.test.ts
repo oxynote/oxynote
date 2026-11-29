@@ -61,7 +61,7 @@ describe("redactEvent", () => {
 		})
 	})
 
-	it("strips the host from stack frames and their debug images", ({
+	it("redacts the URLs of stack frames and their debug images", ({
 		expect,
 	}) => {
 		const event = redactEvent({
@@ -75,6 +75,7 @@ describe("redactEvent", () => {
 									filename: "https://docs.acme.com/_nuxt/entry.js",
 									abs_path: "https://docs.acme.com/_nuxt/entry.js",
 								},
+								{ filename: "https://docs.acme.com/Acme/Q3-Plan" },
 								{ filename: "/oxynote/web/server/index.mjs" },
 							],
 						},
@@ -103,6 +104,7 @@ describe("redactEvent", () => {
 									filename: "app:///_nuxt/entry.js",
 									abs_path: "app:///_nuxt/entry.js",
 								},
+								{ filename: `app://${DOCUMENT_ROUTE}` },
 								{ filename: "/oxynote/web/server/index.mjs" },
 							],
 						},

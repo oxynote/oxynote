@@ -19,6 +19,9 @@ Sentry.init({
 		databaseQueryData: false,
 		stackFrameVariables: false,
 	},
+	// on "always", a failed fetch's message gets the instance's host
+	// appended, and that message is sent as written.
+	enhanceFetchErrorMessages: false,
 	beforeSend: redactEvent,
 	beforeBreadcrumb: redactBreadcrumb,
 

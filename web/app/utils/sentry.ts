@@ -59,18 +59,18 @@ export function redactEvent(event: ErrorEvent): ErrorEvent {
 	for (const exception of event.exception?.values ?? []) {
 		for (const frame of exception.stacktrace?.frames ?? []) {
 			if (frame.filename) {
-				frame.filename = stripOrigin(frame.filename)
+				frame.filename = redactFileUrl(frame.filename)
 			}
 
 			if (frame.abs_path) {
-				frame.abs_path = stripOrigin(frame.abs_path)
+				frame.abs_path = redactFileUrl(frame.abs_path)
 			}
 		}
 	}
 
 	for (const image of event.debug_meta?.images ?? []) {
 		if (image.code_file) {
-			image.code_file = stripOrigin(image.code_file)
+			image.code_file = redactFileUrl(image.code_file)
 		}
 	}
 
@@ -111,13 +111,15 @@ export function redactBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
 	}
 }
 
-// stripOrigin replaces the scheme and host of a script URL with app://.
-// Sentry finds a frame's source map through the debug image of the same
-// file name, so frames and debug images go through this alike.
-function stripOrigin(url: string): string {
+// redactFileUrl turns a script URL into app:// and its redacted path. A
+// frame of an error without a stack points at the page itself, so its path
+// can name an organization or a document. Sentry finds a frame's source map
+// through the debug image of the same file name, so frames and debug images
+// go through this alike.
+function redactFileUrl(url: string): string {
 	if (!/^https?:\/\//.test(url)) {
 		return url
 	}
 
-	return `app://${new URL(url).pathname}`
+	return `app://${redactUrl(url)}`
 }
