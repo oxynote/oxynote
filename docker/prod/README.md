@@ -35,6 +35,16 @@ On Kubernetes, install the official Helm chart instead,
 [README](../../helm/README.md) covers the values, secrets and
 exposing it through an Ingress or a Gateway.
 
+## Verifying the image
+
+Each release is signed in its release workflow. Check it before you run it:
+
+```sh
+cosign verify ghcr.io/oxynote/oxynote:1.2.3 \
+  --certificate-identity-regexp '^https://github.com/oxynote/oxynote/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
 ## Configuration
 
 Everything is configured through flat `OXYNOTE_*` variables. Setting any
