@@ -1,5 +1,4 @@
 import { flushPromises } from "@vue/test-utils"
-import type { FetchError } from "ofetch"
 import { afterEach, beforeEach, describe, it } from "vitest"
 import {
 	clearQueryCache,
@@ -176,7 +175,7 @@ describe("useSlackAPI", { concurrent: false }, () => {
 				configured: true,
 			}))
 			mockEndpoint("DELETE", "/api/slack", () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeSlackAPI()
 			await api.fetchSlackConnectionStatus.refresh()
@@ -226,7 +225,7 @@ describe("useSlackAPI", { concurrent: false }, () => {
 				connected: true,
 				configured: false,
 			})
-			rejectDelete(createError({ statusCode: 500 }))
+			rejectDelete(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(api.fetchSlackConnectionStatus.data.value).toEqual({
@@ -277,7 +276,7 @@ describe("useSlackAPI", { concurrent: false }, () => {
 				configured: true,
 			}))
 			const usersCalls = mockEndpoint("GET", "/api/slack/users", () => {
-				throw createError({ statusCode: 404 })
+				throw createError({ status: 404 })
 			})
 			const api = makeSlackAPI()
 
@@ -303,14 +302,14 @@ describe("useSlackAPI", { concurrent: false }, () => {
 			// handler registration
 			await api.fetchSlackUserLinkSettings.refresh()
 			const failedCalls = mockEndpoint("GET", "/api/slack/users", () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 
 			await api.fetchSlackUserLinkSettings.refetch()
 
-			const error = api.fetchSlackUserLinkSettings.error
-				.value as FetchError | null
-			expect(error?.statusCode).toBe(500)
+			expect(api.fetchSlackUserLinkSettings.error.value).toMatchObject({
+				statusCode: 500,
+			})
 			// a non-404 failure keeps the previously fetched settings, unlike
 			// the 404 branch that resolves them to null
 			expect(api.fetchSlackUserLinkSettings.data.value).toEqual({
@@ -392,7 +391,7 @@ describe("useSlackAPI", { concurrent: false }, () => {
 				notifications: false,
 			}))
 			const putCalls = mockEndpoint("PUT", "/api/slack/users/settings", () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeSlackAPI()
 			await api.fetchSlackUserLinkSettings.refresh()
@@ -447,7 +446,7 @@ describe("useSlackAPI", { concurrent: false }, () => {
 			// the failure; null is the only cache value distinguishable from
 			// both the optimistic and the original settings
 			seedQueryData(SETTINGS_KEY, null)
-			rejectPut(createError({ statusCode: 500 }))
+			rejectPut(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(api.fetchSlackUserLinkSettings.data.value).toBeNull()
@@ -471,7 +470,7 @@ describe("useSlackAPI", { concurrent: false }, () => {
 			let linked = true
 			const usersCalls = mockEndpoint("GET", "/api/slack/users", () => {
 				if (!linked) {
-					throw createError({ statusCode: 404 })
+					throw createError({ status: 404 })
 				}
 
 				return { notifications: true }
@@ -514,7 +513,7 @@ describe("useSlackAPI", { concurrent: false }, () => {
 				notifications: true,
 			}))
 			const deleteCalls = mockEndpoint("DELETE", "/api/slack/users", () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeSlackAPI()
 			await api.fetchSlackUserLinkSettings.refresh()
@@ -562,7 +561,7 @@ describe("useSlackAPI", { concurrent: false }, () => {
 			// divergent data written after the optimistic clear must survive
 			// the failure
 			seedQueryData(SETTINGS_KEY, { notifications: false })
-			rejectDelete(createError({ statusCode: 500 }))
+			rejectDelete(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(api.fetchSlackUserLinkSettings.data.value).toEqual({

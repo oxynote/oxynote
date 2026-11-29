@@ -76,9 +76,6 @@ updates:
       # types ahead of it compile against apis that are not there.
       - dependency-name: "@types/node"
         versions: [">=25.0.0"]
-      # @hono/node-ws peers @hono/node-server ^1.19.11; no release supports 2.x.
-      - dependency-name: "@hono/node-server"
-        versions: [">=2.0.0"]
     groups:
       # same better-auth group as the web entry above.
       better-auth:
@@ -306,6 +303,15 @@ updates:
       - "docker-compose"
     commit-message:
       prefix: "deps(docker)"
+    ignore:
+      # a data directory opens only under the Postgres major that wrote it,
+      # and the prod image embeds 18. The e2e upgrade test also needs its
+      # postgres:16. So a major is moved by hand, with an upgrade path.
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
+      # the e2e backup test runs a fixed old release, the last one before
+      # the backup commands existed. The other uses are local tags.
+      - dependency-name: "ghcr.io/oxynote/oxynote"
     groups:
       breaking:
         patterns:

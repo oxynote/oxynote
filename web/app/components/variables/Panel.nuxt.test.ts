@@ -345,7 +345,7 @@ describe("<Panel>", { concurrent: false }, () => {
 				"DELETE",
 				`/api/variables/${VAR_REGION}`,
 				() => {
-					throw createError({ statusCode: 500 })
+					throw createError({ status: 500 })
 				},
 			)
 			const wrapper = await mountEditing()
@@ -433,7 +433,7 @@ describe("<Panel>", { concurrent: false }, () => {
 				"DELETE",
 				`/api/variables/groups/${GROUP_DEPLOYS}`,
 				() => {
-					throw createError({ statusCode: 500 })
+					throw createError({ status: 500 })
 				},
 			)
 			const wrapper = await mountEditing()
@@ -502,7 +502,7 @@ describe("<Panel>", { concurrent: false }, () => {
 
 	it("says when the variables cannot be loaded", async ({ expect }) => {
 		mockEndpoint("GET", TREE_URL, () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 
 		const wrapper = await mountPanel()

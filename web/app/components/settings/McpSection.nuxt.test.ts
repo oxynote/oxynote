@@ -111,7 +111,7 @@ describe("<McpSection>", { concurrent: false }, () => {
 	}) => {
 		// an h3 error fails the request without dumping a stack to stderr
 		mockEndpoint("GET", `${AUTH_REALTIME_BASE}/oauth2/public-client`, () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		seedConsents([makeConsent()])
 
@@ -215,7 +215,7 @@ describe("<McpSection>", { concurrent: false }, () => {
 			"POST",
 			`${AUTH_REALTIME_BASE}/oauth2/delete-consent`,
 			() => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			},
 		)
 

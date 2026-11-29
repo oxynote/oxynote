@@ -251,7 +251,7 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			seedQueryData(LIST_KEY, [existing])
 			const listCalls = mockEndpoint("GET", LIST_URL, () => [existing])
 			const createCalls = mockEndpoint("POST", LIST_URL, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeDataSourceAPI()
 
@@ -292,7 +292,7 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			// divergent data written after the optimistic insert must
 			// survive the failure
 			seedQueryData(LIST_KEY, [divergent])
-			rejectCreate(createError({ statusCode: 500 }))
+			rejectCreate(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 
@@ -444,7 +444,7 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			seedQueryData(detailKey(DS_ID), target)
 			const listCalls = mockEndpoint("GET", LIST_URL, () => [target])
 			const updateCalls = mockEndpoint("PUT", DETAIL_URL, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeDataSourceAPI()
 
@@ -493,7 +493,7 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			// the diverged list must survive the failure, while the
 			// untouched detail cache is still rolled back
 			seedQueryData(LIST_KEY, [divergent])
-			rejectUpdate(createError({ statusCode: 500 }))
+			rejectUpdate(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 
@@ -579,7 +579,7 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			seedQueryData(detailKey(DS_ID), target)
 			const listCalls = mockEndpoint("GET", LIST_URL, () => [target])
 			const deleteCalls = mockEndpoint("DELETE", DETAIL_URL, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeDataSourceAPI()
 
@@ -622,7 +622,7 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			// survive the failure in both caches
 			seedQueryData(LIST_KEY, [divergent])
 			seedQueryData(detailKey(DS_ID), divergentDetail)
-			rejectDelete(createError({ statusCode: 500 }))
+			rejectDelete(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 
@@ -719,7 +719,7 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			// is a single forced refetch through a later-wins registration
 			await query.refresh()
 			const failedCalls = mockEndpoint("GET", QUERY_URL, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 
 			const result = await query.refetch()

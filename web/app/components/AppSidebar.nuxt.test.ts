@@ -529,7 +529,7 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 	it("warns and stays put when signing out fails", async ({ expect }) => {
 		stubQueries()
 		mockAuthEndpoint("sign-out", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSidebar()
 
@@ -723,7 +723,7 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		}) => {
 			stubQueries({ gitHub: { connected: false, configured: true } })
 			mockEndpoint("GET", "/api/github/install", () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const wrapper = await mountSidebar()
 			await settleMutations()
@@ -822,7 +822,7 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		}) => {
 			stubQueries({ slack: { connected: false, configured: true } })
 			mockEndpoint("GET", "/api/slack/install", () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const wrapper = await mountSidebar()
 			await settleMutations()
@@ -1213,7 +1213,7 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		it("warns when the move cannot be persisted", async ({ expect }) => {
 			stubQueries({ tree: [treeElement()] })
 			mockEndpoint("PUT", "/api/documents/tree", () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const wrapper = await mountSidebar()
 			await settleMutations()
@@ -1584,7 +1584,7 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		}) => {
 			stubQueries({ star: () => SpotlightState.Shown })
 			const writes = mockEndpoint("PUT", "/api/users/spotlights", () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const wrapper = await mountSidebar()
 			await settleMutations()

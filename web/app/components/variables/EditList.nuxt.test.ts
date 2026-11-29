@@ -259,7 +259,7 @@ describe("<EditList>", { concurrent: false }, () => {
 		it("raises a toast when a move fails", async ({ expect }) => {
 			mockTree(fullTree())
 			const calls = mockEndpoint("PUT", "/api/variables/tree", () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const wrapper = await mountList(fullTree())
 

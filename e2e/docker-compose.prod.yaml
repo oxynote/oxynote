@@ -249,7 +249,7 @@ services:
 
   backup-postgres:
     <<: *backup-database
-    image: postgres:18.6-alpine
+    image: postgres:18.7-alpine
 
   # the same on PostgreSQL 16, which rejects settings that the image's
   # pg_dump 18 writes.
@@ -267,12 +267,12 @@ services:
 
   backup-postgres-16:
     <<: *backup-database
-    image: postgres:16.11-alpine
+    image: postgres:16.16-alpine
 
   # the data source whose stored credential the backup test restores.
   # Core stores a data source only once it answers.
   prometheus:
-    image: prom/prometheus:v3.15.1
+    image: prom/prometheus:v3.16.0
     profiles: [backup]
 
   # the tests read verification links out of mailpit's REST API, so its http

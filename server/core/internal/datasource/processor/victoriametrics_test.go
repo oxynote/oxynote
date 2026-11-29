@@ -31,7 +31,7 @@ const (
 // _victoriaMetricsVersions are the VictoriaMetrics image tags the
 // integration tests run against: the oldest supported release and the
 // newest.
-var _victoriaMetricsVersions = []string{"v1.130.0", "v1.156.0"}
+var _victoriaMetricsVersions = []string{"v1.130.0", "v1.157.0"}
 
 // _victoriaMetricsAddrs maps a VictoriaMetrics version to the address of
 // its container.

@@ -1,5 +1,7 @@
+import { mockNuxtImport } from "@nuxt/test-utils/runtime"
 import { enableAutoUnmount } from "@vue/test-utils"
 import { afterEach, beforeEach, describe, it, vi } from "vitest"
+import { shallowRef } from "vue"
 import { toast } from "vue-sonner"
 import {
 	clearQueryCache,
@@ -28,6 +30,12 @@ import {
 
 vi.mock("vue-sonner", () => ({
 	toast: { custom: vi.fn(), dismiss: vi.fn() },
+}))
+
+// happy-dom computes no padding, so a real measurement would be NaN
+mockNuxtImport("useElementSize", () => () => ({
+	width: shallowRef(0),
+	height: shallowRef(0),
 }))
 
 const DOC_ID = "doc1".padEnd(20, "0")
@@ -573,7 +581,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 			"POST",
 			`http://test.local/auth-realtime/api/documents/${DOC_ID}/branches`,
 			() => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			},
 		)
 		const wrapper = await mountHeader()

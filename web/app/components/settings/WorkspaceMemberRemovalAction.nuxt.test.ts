@@ -104,7 +104,7 @@ describe("<WorkspaceMemberRemovalAction>", { concurrent: false }, () => {
 
 	it("warns and closes when removing the member fails", async ({ expect }) => {
 		mockAuthEndpoint("organization/remove-member", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountAction(makeMember())
 
@@ -118,7 +118,7 @@ describe("<WorkspaceMemberRemovalAction>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		mockAuthEndpoint("organization/cancel-invitation", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountAction(makeMember({ invitationPending: true }))
 

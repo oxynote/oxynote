@@ -305,7 +305,7 @@ func (m *MySQL) Query(ctx context.Context, q string, tr TimeRange, vars map[stri
 
 		for i, v := range dest {
 			payloadSize += estimateValueSize(v)
-			dest[i] = mysqlNormalizeValue(v)
+			dest[i] = mysqlNormalizeValue(v, columnTypes[i])
 		}
 
 		if payloadSize > _queryPayloadLimit {
@@ -544,11 +544,18 @@ func mysqlCheckReadOnly(ctx context.Context, db *sql.DB) (bool, error) {
 // mysqlNormalizeValue converts native driver row values into the
 // JSON-shaped values the rest of the pipeline expects, so a result reads
 // the same before and after it goes through JSON. The driver hands strings
-// over as []byte, FLOAT as float32 and integers as int64 or, unsigned
-// BIGINT, uint64; dates become RFC3339 strings.
-func mysqlNormalizeValue(v any) any {
+// over as []byte, FLOAT as float32 and integers as int64 or uint64; dates
+// become RFC3339 strings. An unsigned BIGINT too large for int64 comes as
+// decimal bytes, so colType says it is a number.
+func mysqlNormalizeValue(v any, colType string) any {
 	switch val := v.(type) {
 	case []byte:
+		if colType == "UNSIGNED BIGINT" {
+			if n, err := strconv.ParseUint(string(val), 10, 64); err == nil {
+				return float64(n)
+			}
+		}
+
 		return string(val)
 	case float32:
 		return float64(val)

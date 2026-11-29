@@ -384,7 +384,7 @@ describe("<VariableForm>", { concurrent: false }, () => {
 		}) => {
 			mockTree(fullTree())
 			const calls = mockEndpoint("PUT", `${VARIABLES_URL}/${VAR_ENV}`, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const wrapper = await mountEdit(VAR_ENV)
 

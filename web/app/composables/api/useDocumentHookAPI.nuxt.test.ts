@@ -243,7 +243,7 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 			seedHooks([makeHook(HOOK_ID)])
 			const listCalls = mockEndpoint("GET", LIST_URL, () => [])
 			const createCalls = mockEndpoint("POST", LIST_URL, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeDocumentHookAPI()
 
@@ -277,7 +277,7 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 			// divergent data written after the optimistic insert must survive
 			// the failure
 			seedHooks([makeHook(OTHER_HOOK_ID)])
-			create.reject(createError({ statusCode: 500 }))
+			create.reject(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(getHooks()).toEqual([makeHook(OTHER_HOOK_ID)])
@@ -380,7 +380,7 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 			seedHooks([makeHook(HOOK_ID)])
 			const listCalls = mockEndpoint("GET", LIST_URL, () => [])
 			const updateCalls = mockEndpoint("PUT", `${LIST_URL}/${HOOK_ID}`, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeDocumentHookAPI()
 
@@ -417,7 +417,7 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 			// divergent data written after the optimistic update must survive
 			// the failure
 			seedHooks([makeHook(OTHER_HOOK_ID)])
-			update.reject(createError({ statusCode: 500 }))
+			update.reject(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(getHooks()).toEqual([makeHook(OTHER_HOOK_ID)])
@@ -529,7 +529,7 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 				"DELETE",
 				`${LIST_URL}/${HOOK_ID}`,
 				() => {
-					throw createError({ statusCode: 500 })
+					throw createError({ status: 500 })
 				},
 			)
 			const api = makeDocumentHookAPI()
@@ -565,7 +565,7 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 			// divergent data written after the optimistic removal must survive
 			// the failure
 			seedHooks([makeHook(OTHER_HOOK_ID)])
-			remove.reject(createError({ statusCode: 500 }))
+			remove.reject(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(getHooks()).toEqual([makeHook(OTHER_HOOK_ID)])
@@ -669,7 +669,7 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 				"PUT",
 				`${LIST_URL}/${HOOK_ID}/reset`,
 				() => {
-					throw createError({ statusCode: 500 })
+					throw createError({ status: 500 })
 				},
 			)
 			const api = makeDocumentHookAPI()
@@ -705,7 +705,7 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 			// divergent data written after the optimistic reset must survive
 			// the failure
 			seedHooks([makeHook(OTHER_HOOK_ID)])
-			reset.reject(createError({ statusCode: 500 }))
+			reset.reject(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(getHooks()).toEqual([makeHook(OTHER_HOOK_ID)])
