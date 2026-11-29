@@ -13,7 +13,7 @@
 				"new-email-placeholder": "New email address",
 				"password-label": "Your current password",
 				"password-placeholder": "Current password",
-				"submit-button": "Change Email",
+				"submit-button": "Change email",
 				"cancel-button": "Cancel",
 				"success-message": {
 					"title": "Approval email sent",
@@ -46,8 +46,8 @@
 				"new-password-placeholder": "New password",
 				"confirm-password-label": "Confirm your new password",
 				"confirm-password-placeholder": "Confirm new password",
-				"submit-button": "Change Password",
-				"send-link-button": "Send Link",
+				"submit-button": "Change password",
+				"send-link-button": "Send link",
 				"cancel-button": "Cancel",
 				"success-message": {
 					"changed": {
@@ -87,7 +87,7 @@
 				"description-last-member-kept": "You are the last member of this workspace, and it needs at least one. Invite someone before deleting your account.",
 				"password-label": "Your current password",
 				"password-placeholder": "Current password",
-				"confirm-button": "Delete Account",
+				"confirm-button": "Delete account",
 				"cancel-button": "Cancel",
 				"close-button": "Close",
 				"success-message": {
@@ -144,7 +144,7 @@
 				"email-label": "Email address",
 				"email-placeholder": "Email address",
 				"role-label": "Role",
-				"submit-button": "Send Invitation",
+				"submit-button": "Send invitation",
 				"cancel-button": "Cancel",
 				"close-button": "Close",
 				"success-message": {
@@ -159,7 +159,7 @@
 			"workspace-member-removal": {
 				"title": "Remove from Your Workspace",
 				"description": "Remove {member} from your workspace?",
-				"submit-button": "Remove Member",
+				"submit-button": "Remove member",
 				"cancel-button": "Cancel",
 				"success-message": {
 					"title": "{member} was removed"
@@ -297,7 +297,7 @@
 					}
 				},
 				"auth-kind-field": {
-					"label": "Authentication Type",
+					"label": "Authentication type",
 					"basic": {
 						"title": "Username and password",
 						"description": "Basic auth. Used by most servers that limit access"
@@ -382,7 +382,7 @@
 					"required": "Enter the token."
 				},
 				"creds-ca-field": {
-					"label": "Trusted Certificate",
+					"label": "Trusted certificate",
 					"placeholder": "-----BEGIN CERTIFICATE-----",
 					"help": "Only this CA may sign the server's certificate, and the connection always uses TLS. Reset it to trust the usual public CAs again.",
 					"supabase-help": {
@@ -403,7 +403,7 @@
 					"mariadb": "A {link} is needed to connect to Oxynote.",
 					"mariadb-link": "read-only MariaDB user"
 				},
-				"submit-button": "Test & Save",
+				"submit-button": "Test & save",
 				"cancel-button": "Cancel",
 				"success-message": {
 					"creation": {
@@ -486,7 +486,7 @@
 					"mariadb": "Remove MariaDB Data Source"
 				},
 				"description": "Remove {name} from your workspace?",
-				"submit-button": "Remove Data Source",
+				"submit-button": "Remove data source",
 				"cancel-button": "Cancel",
 				"success-message": {
 					"title": "{name} was removed"
@@ -499,12 +499,12 @@
 		},
 		"profile": {
 			"title": "Profile",
-			"image-label": "Profile Picture",
-			"image-alt": "Profile Picture",
+			"image-label": "Profile picture",
+			"image-alt": "Profile picture",
 			"image-description": "Recommended size is 256x256px",
 			"email-label": "Email",
 			"email-description": "The email used for notifications and login",
-			"email-change-button-screen-reader-hint": "Change Email",
+			"email-change-button-screen-reader-hint": "Change email",
 			"username-label": "Username",
 			"username-description": "The nickname or first name you'd like to use in Oxynote",
 			"username-placeholder": "Username",
@@ -515,10 +515,10 @@
 			},
 			"password-set-button": "Set password",
 			"password-change-button": "Change password",
-			"account-deletion-label": "Delete Account",
+			"account-deletion-label": "Delete account",
 			"account-deletion-description": "This action is irreversible and will permanently delete all your data",
-			"account-deletion-button": "Delete Account",
-			"slack-notification-label": "Slack Notifications",
+			"account-deletion-button": "Delete account",
+			"slack-notification-label": "Slack notifications",
 			"slack-notification-description": "Receive notifications about hooks and other updates directly in your Slack account",
 			"slack-notification-unlinked-description": {
 				"main": "To receive notifications, link your Slack account to Oxynote by using {command} in the chat with the Oxynote app",
@@ -556,7 +556,7 @@
 		"workspace": {
 			"title": "Workspace",
 			"logo-label": "Logo",
-			"logo-alt": "Workspace Logo",
+			"logo-alt": "Workspace logo",
 			"logo-description": "Recommended size is 256x256px",
 			"name-label": "Name",
 			"name-description": "The name of your workspace",
@@ -564,11 +564,11 @@
 			"url-label": "URL",
 			"url-prefix": "oxynote.io/",
 			"url-description": "This is the URL you will use to access the workspace",
-			"url-change-button-screen-reader-hint": "Change Workspace URL",
+			"url-change-button-screen-reader-hint": "Change workspace URL",
 			"invitation-button": "Invite",
 			"members-label": "Members ({current}/{max})",
 			"members-label-unlimited": "Members ({current})",
-			"members-option-button-screen-reader-hint": "Manage Member",
+			"members-option-button-screen-reader-hint": "Manage member",
 			"joined-label": "Joined",
 			"invited-label": "Invited",
 			"email-disabled-notice": "Email sending isn't configured. Copy invitation links from the member list and send them yourself.",
@@ -662,7 +662,7 @@
 			}
 		},
 		"mcp": {
-			"title": "MCP connections",
+			"title": "MCP Connections",
 			"endpoint-label": "Server URL",
 			"endpoint-description": "Add this server in your AI client, then authorize it in the browser",
 			"copy-button-screen-reader-hint": "Copy the server URL",
@@ -695,7 +695,7 @@
 				"description": "Connect your Prometheus server and use it in metric monitoring blocks in your pages",
 				"connect": "Connect",
 				"connected-label": "Connected",
-				"option-button-screen-reader-hint": "Manage Data Source",
+				"option-button-screen-reader-hint": "Manage data source",
 				"options": {
 					"update": {
 						"title": "Update"
@@ -728,7 +728,7 @@
 				"description": "Connect your VictoriaMetrics server and use it in metric monitoring blocks in your pages",
 				"connect": "Connect",
 				"connected-label": "Connected",
-				"option-button-screen-reader-hint": "Manage Data Source",
+				"option-button-screen-reader-hint": "Manage data source",
 				"options": {
 					"update": {
 						"title": "Update"
@@ -761,7 +761,7 @@
 				"description": "Connect your Loki server and use it in live log blocks in your pages",
 				"connect": "Connect",
 				"connected-label": "Connected",
-				"option-button-screen-reader-hint": "Manage Data Source",
+				"option-button-screen-reader-hint": "Manage data source",
 				"options": {
 					"update": {
 						"title": "Update"
@@ -794,7 +794,7 @@
 				"description": "Connect your VictoriaLogs server and use it in live log blocks in your pages",
 				"connect": "Connect",
 				"connected-label": "Connected",
-				"option-button-screen-reader-hint": "Manage Data Source",
+				"option-button-screen-reader-hint": "Manage data source",
 				"options": {
 					"update": {
 						"title": "Update"
@@ -827,7 +827,7 @@
 				"description": "Connect your PostgreSQL server and use it in metric monitoring blocks in your pages",
 				"connect": "Connect",
 				"connected-label": "Connected",
-				"option-button-screen-reader-hint": "Manage Data Source",
+				"option-button-screen-reader-hint": "Manage data source",
 				"options": {
 					"update": {
 						"title": "Update"
@@ -861,7 +861,7 @@
 				"description": "Connect your Supabase project and use it in metric monitoring blocks in your pages",
 				"connect": "Connect",
 				"connected-label": "Connected",
-				"option-button-screen-reader-hint": "Manage Data Source",
+				"option-button-screen-reader-hint": "Manage data source",
 				"options": {
 					"update": {
 						"title": "Update"
@@ -895,7 +895,7 @@
 				"description": "Connect your MySQL server and use it in metric monitoring blocks in your pages",
 				"connect": "Connect",
 				"connected-label": "Connected",
-				"option-button-screen-reader-hint": "Manage Data Source",
+				"option-button-screen-reader-hint": "Manage data source",
 				"options": {
 					"update": {
 						"title": "Update"
@@ -929,7 +929,7 @@
 				"description": "Connect your MariaDB server and use it in metric monitoring blocks in your pages",
 				"connect": "Connect",
 				"connected-label": "Connected",
-				"option-button-screen-reader-hint": "Manage Data Source",
+				"option-button-screen-reader-hint": "Manage data source",
 				"options": {
 					"update": {
 						"title": "Update"

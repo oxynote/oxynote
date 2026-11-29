@@ -1083,7 +1083,7 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 					"URL",
 					expect.stringMatching(/^Username/),
 					expect.stringMatching(/^Password/),
-					expect.stringMatching(/^Trusted Certificate/),
+					expect.stringMatching(/^Trusted certificate/),
 				])
 			},
 		)
@@ -1098,7 +1098,7 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 				"Name",
 				"URL",
 				"Token",
-				expect.stringMatching(/^Trusted Certificate/),
+				expect.stringMatching(/^Trusted certificate/),
 			])
 		})
 	})

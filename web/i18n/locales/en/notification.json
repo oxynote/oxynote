@@ -4,7 +4,7 @@
 		"read-all-button": "Mark all as read",
 		"empty-title": "All caught up",
 		"empty-description": "You'll receive notifications here for page review invitations, triggered hooks, and more",
-		"document-fallback": "Deleted Page",
+		"document-fallback": "Deleted page",
 		"hook-fallback": "Unknown",
 		"days": {
 			"today": "Today",

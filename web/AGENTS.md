@@ -129,8 +129,10 @@ skips it.
 ## i18n
 
 All user-facing text lives under [i18n/locales/en/](i18n/locales/en/), never
-inline. Each JSON file has a root namespace key; a new file is registered in
-`nuxt.config.ts` under `i18n.locales[0].files`. `<i18n-t>` always carries
+inline. Its casing follows section 11 of
+[layers/ui/DESIGN.md](layers/ui/DESIGN.md). Each JSON file has a root
+namespace key; a new file is registered in `nuxt.config.ts` under
+`i18n.locales[0].files`. `<i18n-t>` always carries
 `scope="global"` (the default `parent` scope finds no ancestor and warns per
 render). vee-validate uses its own messages (see [README.md](README.md)).
 
@@ -152,7 +154,7 @@ render). vee-validate uses its own messages (see [README.md](README.md)).
 - [layers/ui/DESIGN.md](layers/ui/DESIGN.md) is the style book. It ships
   with the layer, so other projects read the same one. A change to anything it
   describes (a token in `main.css` or `ui.css`, a shadcn variant, a size, radius,
-  shadow, icon or motion convention) updates it in the same task.
+  shadow, icon, motion or text casing convention) updates it in the same task.
 - Icons via `@nuxt/icon` (CSS mode). The desktop build bundles the
   selectable title icons (`selectableIconList()` in
   [app/utils/icon.ts](app/utils/icon.ts)); the web build resolves them via
