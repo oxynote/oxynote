@@ -207,7 +207,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 	it("keeps the title when the queries returned nothing", async ({
 		expect,
 	}) => {
-		mockEndpoint("GET", QUERY_URL, () => ({
+		const calls = mockEndpoint("GET", QUERY_URL, () => ({
 			status: GenericQueryResultStatus.NoData,
 			data: [],
 		}))
@@ -220,6 +220,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			)
 		}, WAIT_FOR_OPTIONS)
 		expect(wrapper.text()).toContain("p99 latency")
+		expect(calls.map((call) => call.query.q)).toEqual(["up", "up"])
 	})
 
 	it("sends no query while it is blank", async ({ expect }) => {
@@ -285,6 +286,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			expect(wrapper.text()).toContain(t("editor.metrics.status.loading.title"))
 		}, WAIT_FOR_OPTIONS)
 		expect(wrapper.text()).toContain("p99 latency")
+		expect(query.calls.map((call) => call.query.q)).toEqual(["up", "up"])
 	})
 
 	it("replaces the loading state with the chart once the answer arrives", async ({
@@ -503,7 +505,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 	})
 
 	it("keeps the title on a query error", async ({ expect }) => {
-		mockEndpoint("GET", QUERY_URL, (_call, event) => {
+		const calls = mockEndpoint("GET", QUERY_URL, (_call, event) => {
 			setResponseStatus(event, 400)
 
 			return { code: "query.error", message: "bad selector" }
@@ -517,6 +519,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			)
 		}, WAIT_FOR_OPTIONS)
 		expect(wrapper.text()).toContain("p99 latency")
+		expect(calls.map((call) => call.query.q)).toEqual(["up", "up"])
 	})
 
 	it("numbers the failing query when there are several", async ({ expect }) => {
@@ -608,7 +611,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 	it("keeps the title on data the chosen chart cannot show", async ({
 		expect,
 	}) => {
-		mockEndpoint("GET", QUERY_URL, () => ({
+		const calls = mockEndpoint("GET", QUERY_URL, () => ({
 			status: GenericQueryResultStatus.ChartAndDataMismatch,
 			data: [],
 		}))
@@ -621,10 +624,11 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			)
 		}, WAIT_FOR_OPTIONS)
 		expect(wrapper.text()).toContain("p99 latency")
+		expect(calls.map((call) => call.query.q)).toEqual(["up", "up"])
 	})
 
 	it("leaves the title to the chart once one is drawn", async ({ expect }) => {
-		mockEndpoint("GET", QUERY_URL, () => seriesResult())
+		const calls = mockEndpoint("GET", QUERY_URL, () => seriesResult())
 
 		const wrapper = await mountContainer(metricConfig({ title: "p99 latency" }))
 
@@ -632,6 +636,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			expect(chartNames(wrapper)).toEqual(["LineChart"])
 		}, WAIT_FOR_OPTIONS)
 		expect(wrapper.findAllComponents({ name: "ChartTitle" })).toHaveLength(0)
+		expect(calls.map((call) => call.query.q)).toEqual(["up", "up"])
 	})
 
 	it("opens the config modal from the action button", async ({ expect }) => {
