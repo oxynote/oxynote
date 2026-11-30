@@ -7,6 +7,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/rs/xid"
@@ -36,6 +37,9 @@ var _ Tx = &TxMock{}
 //			},
 //			InsertDocumentActivityEntriesFunc: func(ctx context.Context, entries ...activity.Entry) error {
 //				panic("mock out the InsertDocumentActivityEntries method")
+//			},
+//			RecordDocumentBranchHistoryEntryFunc: func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) error {
+//				panic("mock out the RecordDocumentBranchHistoryEntry method")
 //			},
 //			RecordDocumentTagChangeFunc: func(ctx context.Context, actor activity.Actor, tp activity.Type, doc document.Document, tagID xid.ID) error {
 //				panic("mock out the RecordDocumentTagChange method")
@@ -70,6 +74,9 @@ type TxMock struct {
 
 	// InsertDocumentActivityEntriesFunc mocks the InsertDocumentActivityEntries method.
 	InsertDocumentActivityEntriesFunc func(ctx context.Context, entries ...activity.Entry) error
+
+	// RecordDocumentBranchHistoryEntryFunc mocks the RecordDocumentBranchHistoryEntry method.
+	RecordDocumentBranchHistoryEntryFunc func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) error
 
 	// RecordDocumentTagChangeFunc mocks the RecordDocumentTagChange method.
 	RecordDocumentTagChangeFunc func(ctx context.Context, actor activity.Actor, tp activity.Type, doc document.Document, tagID xid.ID) error
@@ -124,6 +131,19 @@ type TxMock struct {
 			// Entries is the entries argument value.
 			Entries []activity.Entry
 		}
+		// RecordDocumentBranchHistoryEntry holds details about calls to the RecordDocumentBranchHistoryEntry method.
+		RecordDocumentBranchHistoryEntry []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// BranchID is the branchID argument value.
+			BranchID xid.ID
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+			// By is the by argument value.
+			By null.String
+			// Boundary is the boundary argument value.
+			Boundary bool
+		}
 		// RecordDocumentTagChange holds details about calls to the RecordDocumentTagChange method.
 		RecordDocumentTagChange []struct {
 			// Ctx is the ctx argument value.
@@ -165,15 +185,16 @@ type TxMock struct {
 			MaintainerIDs []string
 		}
 	}
-	lockAssignBranchTag               sync.RWMutex
-	lockCommit                        sync.RWMutex
-	lockDeleteDocument                sync.RWMutex
-	lockInsertDocument                sync.RWMutex
-	lockInsertDocumentActivityEntries sync.RWMutex
-	lockRecordDocumentTagChange       sync.RWMutex
-	lockRollback                      sync.RWMutex
-	lockUnassignBranchTag             sync.RWMutex
-	lockUpsertDocumentMaintainers     sync.RWMutex
+	lockAssignBranchTag                  sync.RWMutex
+	lockCommit                           sync.RWMutex
+	lockDeleteDocument                   sync.RWMutex
+	lockInsertDocument                   sync.RWMutex
+	lockInsertDocumentActivityEntries    sync.RWMutex
+	lockRecordDocumentBranchHistoryEntry sync.RWMutex
+	lockRecordDocumentTagChange          sync.RWMutex
+	lockRollback                         sync.RWMutex
+	lockUnassignBranchTag                sync.RWMutex
+	lockUpsertDocumentMaintainers        sync.RWMutex
 }
 
 // AssignBranchTag calls AssignBranchTagFunc.
@@ -377,6 +398,57 @@ func (mock *TxMock) InsertDocumentActivityEntriesCalls() []struct {
 	mock.lockInsertDocumentActivityEntries.RLock()
 	calls = mock.calls.InsertDocumentActivityEntries
 	mock.lockInsertDocumentActivityEntries.RUnlock()
+	return calls
+}
+
+// RecordDocumentBranchHistoryEntry calls RecordDocumentBranchHistoryEntryFunc.
+func (mock *TxMock) RecordDocumentBranchHistoryEntry(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) error {
+	callInfo := struct {
+		Ctx            context.Context
+		BranchID       xid.ID
+		OrganizationID string
+		By             null.String
+		Boundary       bool
+	}{
+		Ctx:            ctx,
+		BranchID:       branchID,
+		OrganizationID: organizationID,
+		By:             by,
+		Boundary:       boundary,
+	}
+	mock.lockRecordDocumentBranchHistoryEntry.Lock()
+	mock.calls.RecordDocumentBranchHistoryEntry = append(mock.calls.RecordDocumentBranchHistoryEntry, callInfo)
+	mock.lockRecordDocumentBranchHistoryEntry.Unlock()
+	if mock.RecordDocumentBranchHistoryEntryFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.RecordDocumentBranchHistoryEntryFunc(ctx, branchID, organizationID, by, boundary)
+}
+
+// RecordDocumentBranchHistoryEntryCalls gets all the calls that were made to RecordDocumentBranchHistoryEntry.
+// Check the length with:
+//
+//	len(mockedTx.RecordDocumentBranchHistoryEntryCalls())
+func (mock *TxMock) RecordDocumentBranchHistoryEntryCalls() []struct {
+	Ctx            context.Context
+	BranchID       xid.ID
+	OrganizationID string
+	By             null.String
+	Boundary       bool
+} {
+	var calls []struct {
+		Ctx            context.Context
+		BranchID       xid.ID
+		OrganizationID string
+		By             null.String
+		Boundary       bool
+	}
+	mock.lockRecordDocumentBranchHistoryEntry.RLock()
+	calls = mock.calls.RecordDocumentBranchHistoryEntry
+	mock.lockRecordDocumentBranchHistoryEntry.RUnlock()
 	return calls
 }
 
