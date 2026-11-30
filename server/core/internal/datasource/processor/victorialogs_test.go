@@ -1228,6 +1228,26 @@ func Test_victoriaLogsRow_logLine(t *testing.T) {
 				Fields: map[string]string{"level": "error"},
 			},
 		},
+		"Level read from the message when no level field is stored": {
+			Row: victoriaLogsRow{"_time": "1970-01-01T00:00:00Z", "_msg": `level=error msg="charge failed"`},
+			Result: LogLine{
+				Time:   time.Unix(0, 0).UTC(),
+				Level:  LogLevelError,
+				Line:   `level=error msg="charge failed"`,
+				Labels: map[string]string{},
+				Fields: map[string]string{},
+			},
+		},
+		"Level field wins over the message": {
+			Row: victoriaLogsRow{"_time": "1970-01-01T00:00:00Z", "_msg": "ERROR disk full", "level": "info"},
+			Result: LogLine{
+				Time:   time.Unix(0, 0).UTC(),
+				Level:  LogLevelInfo,
+				Line:   "ERROR disk full",
+				Labels: map[string]string{},
+				Fields: map[string]string{"level": "info"},
+			},
+		},
 		"OpenTelemetry severity number": {
 			Row: victoriaLogsRow{"_time": "1970-01-01T00:00:00Z", "severity": "17"},
 			Result: LogLine{
@@ -1336,6 +1356,33 @@ func Test_parseVictoriaLogsLevel(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, c.Result, parseVictoriaLogsLevel(c.Labels, c.Fields))
+		})
+	}
+}
+
+func Test_parseVictoriaLogsMessageLevel(t *testing.T) {
+	cc := map[string]struct {
+		Msg    string
+		Result string
+	}{
+		"Empty message":                    {},
+		"Message without a level":          {Msg: "order placed"},
+		"Logfmt level":                     {Msg: `level=error msg="charge failed"`, Result: "error"},
+		"Logfmt quoted level":              {Msg: `ts=1 lvl="warn" msg=x`, Result: "warn"},
+		"Logfmt level field order":         {Msg: "severity=info level=error", Result: "error"},
+		"JSON level":                       {Msg: `{"msg":"charge failed","level":"error"}`, Result: "error"},
+		"JSON level that is no text":       {Msg: `{"level":3,"msg":"x"}`},
+		"JSON message without a level key": {Msg: `{"msg":"warn me"}`, Result: "warn"},
+		"Level word":                       {Msg: "ERROR disk full", Result: "ERROR"},
+		"First level word wins":            {Msg: "[warn] retrying after error", Result: "warn"},
+		"Word inside an identifier":        {Msg: "charge ok trace_id=abc123"},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, parseVictoriaLogsMessageLevel(c.Msg))
 		})
 	}
 }
