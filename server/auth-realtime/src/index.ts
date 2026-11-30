@@ -92,6 +92,10 @@ const app = new Hono()
 // kept as one object rather than destructured: both are methods bound to
 // the adapter's own state.
 const nodeWs = createNodeWebSocket({ app })
+// @hono/node-ws takes no ws options, but ws reads this one on every upgrade.
+// Sync and awareness messages are a few dozen bytes, so only a document's
+// content is big enough to be worth compressing.
+nodeWs.wss.options.perMessageDeflate = { threshold: 1024 }
 
 app.route(
 	"/api",

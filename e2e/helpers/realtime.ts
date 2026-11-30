@@ -64,3 +64,18 @@ export async function documentAccepted(
 		provider.attach()
 	})
 }
+
+// negotiatedExtensions opens a realtime connection through the front door
+// and returns the extensions the server agreed to. The ws client offers
+// permessage-deflate, as every browser does.
+export function negotiatedExtensions(): Promise<string> {
+	return new Promise((resolve, reject) => {
+		const socket = new WebSocket(REALTIME_WS_URL)
+
+		socket.on("open", () => {
+			resolve(socket.extensions)
+			socket.close()
+		})
+		socket.on("error", reject)
+	})
+}
