@@ -1288,7 +1288,6 @@ func Test_input_FetchDocumentChildren(t *testing.T) {
 		Children    document.Summaries
 		CheckErr    error
 		Checks      int
-		Lookups     int
 		Result      document.Summaries
 		Err         error
 	}{
@@ -1348,7 +1347,7 @@ func Test_input_FetchDocumentChildren(t *testing.T) {
 			assert.Equal(t, "org", db.FetchDocumentTreeByDocumentParentIDCalls()[0].OrganizationID)
 			assert.Empty(t, db.FetchDocumentTreeCalls())
 			assert.Len(t, db.CheckDocumentExistsCalls(), c.Checks)
-			assert.Len(t, db.FetchDocumentByBranchIDCalls(), c.Lookups)
+			assert.Empty(t, db.FetchDocumentByBranchIDCalls())
 
 			if err != nil {
 				return
