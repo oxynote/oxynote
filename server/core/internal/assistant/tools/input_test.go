@@ -1305,7 +1305,6 @@ func Test_input_FetchDocumentChildren(t *testing.T) {
 			Children: document.Summaries{},
 			CheckErr: sql.ErrNoRows,
 			Checks:   1,
-			Lookups:  1,
 			Err:      fmt.Errorf("parent %s: %w", _testDocID, ErrUnknownDocument),
 		},
 		"Error returned by db.CheckDocumentExists": {

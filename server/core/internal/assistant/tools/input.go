@@ -468,7 +468,7 @@ func (i *input) FetchDocumentChildren(parentID null.Value[xid.ID]) (document.Sum
 
 	if cerr := i.db.CheckDocumentExists(i.ctx, parentID.V, i.orgID); cerr != nil {
 		if errutil.IsNotFound(cerr) {
-			return nil, fmt.Errorf("parent %s: %w", parentID.V, i.unknownDocumentError(parentID.V))
+			return nil, fmt.Errorf("parent %s: %w", parentID.V, ErrUnknownDocument)
 		}
 
 		return nil, fmt.Errorf("checking parent: %w", cerr)
