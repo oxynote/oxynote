@@ -32,7 +32,8 @@ import { makeWsHooksChangeTopic } from "~/utils"
 // callbacks the container passes it
 interface ProviderOptions {
 	name: string
-	url: string
+	websocketProvider: { url: string }
+	sessionAwareness: boolean
 	onSynced: () => void
 	onConnect: () => void
 	onAuthenticationFailed: () => void
@@ -43,6 +44,8 @@ interface ProviderOptions {
 interface ProviderEntry {
 	name: string
 	options: ProviderOptions
+	attach: () => void
+	attached: boolean
 	destroy: () => void
 	destroyed: boolean
 }
@@ -66,6 +69,10 @@ vi.mock("@hocuspocus/provider", () => {
 		const entry: ProviderEntry = {
 			name: options.name,
 			options: options,
+			attach: () => {
+				entry.attached = true
+			},
+			attached: false,
 			destroy: () => {
 				entry.destroyed = true
 			},
@@ -77,7 +84,18 @@ vi.mock("@hocuspocus/provider", () => {
 		return entry
 	}
 
-	return { HocuspocusProvider: FakeProvider }
+	function FakeSocket(options: { url: string }) {
+		return {
+			url: options.url,
+			configuration: { providerMap: new Map() },
+			destroy: () => undefined,
+		}
+	}
+
+	return {
+		HocuspocusProvider: FakeProvider,
+		HocuspocusProviderWebsocket: FakeSocket,
+	}
 })
 
 const redirectToLogin = vi.hoisted(() => vi.fn())
@@ -351,9 +369,52 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	}) => {
 		await mountContainer()
 
-		expect(providerFor(BRANCH_ID).options.url).toBe(
+		expect(providerFor(BRANCH_ID).options.websocketProvider.url).toBe(
 			`${useRuntimeConfig().public.authRealtimeAPIBaseWsURL}?schemaVersion=${EDITOR_SCHEMA_VERSION}`,
 		)
+	})
+
+	it("joins the shared socket with every branch it syncs", async ({
+		expect,
+	}) => {
+		useEditorStore().updatePreloadedBranchIds([TARGET_BRANCH_ID])
+
+		await mountContainer()
+
+		const target = providerFor(TARGET_BRANCH_ID)
+		expect(providerFor(BRANCH_ID).options.websocketProvider).toBe(
+			target.options.websocketProvider,
+		)
+		expect(providers.created.map((entry) => entry.attached)).toEqual([
+			true,
+			true,
+		])
+	})
+
+	it("syncs each branch under a session of its own", async ({ expect }) => {
+		await mountContainer()
+
+		expect(providerFor(BRANCH_ID).options.sessionAwareness).toBe(true)
+	})
+
+	it("keeps the socket for the next page it opens", async ({ expect }) => {
+		const wrapper = await mountContainer()
+		const socket = providerFor(BRANCH_ID).options.websocketProvider
+		wrapper.unmount()
+		providers.created.splice(0)
+
+		await mountContainer()
+
+		expect(providerFor(BRANCH_ID).options.websocketProvider).toBe(socket)
+	})
+
+	it("releases the socket when it closes", async ({ expect }) => {
+		const wrapper = await mountContainer()
+		const release = vi.spyOn(useRealtimeSocketStore(), "release")
+
+		wrapper.unmount()
+
+		expect(release).toHaveBeenCalledOnce()
 	})
 
 	it("syncs the preloaded branches too", async ({ expect }) => {

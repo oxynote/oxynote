@@ -1657,6 +1657,19 @@ describe("createHocuspocus", () => {
 		)
 	})
 
+	it("lets one socket wait on the auth of a thousand documents", ({
+		expect,
+	}) => {
+		const { instance } = createHocuspocus({
+			store: stubStore(),
+			auth: stubAuth(),
+			core: stubCore(),
+			log: stubLog(),
+		})
+
+		expect(instance.configuration.maxPendingDocuments).toBe(1_000)
+	})
+
 	// the flush is bound to the server it came with: a document the
 	// server does not hold cannot have a pending store to run.
 	it("flushes against its own server", async ({ expect }) => {

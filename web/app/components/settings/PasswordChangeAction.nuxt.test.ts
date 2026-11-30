@@ -102,6 +102,31 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 			expect(wrapper.emitted("close")).toHaveLength(1)
 		})
 
+		it("reads the session again once the password is changed", async ({
+			expect,
+		}) => {
+			mockAuthEndpoint("change-password", () => ({ token: "t" }))
+			const sessions = mockAuthEndpoint(
+				"get-session",
+				() => ({
+					session: { id: "session-2" },
+					user: { id: "u1", email: "ada@oxynote.test", name: "Ada" },
+				}),
+				"GET",
+			)
+			const wrapper = await mountAction()
+
+			await submitPasswords(wrapper, {
+				current: "old-password",
+				next: VALID_PASSWORD,
+			})
+
+			expect(sessions).toHaveLength(1)
+			expect(
+				useAuthSession().fetchAuthSession.state.value.data?.data?.session.id,
+			).toBe("session-2")
+		})
+
 		it("rejects a new password that repeats no digit", async ({ expect }) => {
 			const calls = mockAuthEndpoint("change-password", () => ({ token: "t" }))
 			const wrapper = await mountAction()
@@ -185,6 +210,7 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 
 				return { code: "BOOM", message: "boom" }
 			})
+			const sessions = mockAuthEndpoint("get-session", () => null, "GET")
 			const wrapper = await mountAction()
 
 			await submitPasswords(wrapper, {
@@ -194,6 +220,7 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 
 			expect(toast.custom).toHaveBeenCalledTimes(1)
 			expect(wrapper.emitted("close")).toBeUndefined()
+			expect(sessions).toHaveLength(0)
 		})
 
 		it("closes without changing anything when cancelled", async ({
