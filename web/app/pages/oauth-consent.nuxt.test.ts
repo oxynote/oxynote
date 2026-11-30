@@ -104,7 +104,7 @@ describe("<oauth-consent>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		mockEndpoint("GET", `${AUTH_REALTIME_BASE}/oauth2/public-client`, () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 
 		const wrapper = await mountConsent()
@@ -218,7 +218,7 @@ describe("<oauth-consent>", { concurrent: false }, () => {
 	it("reports a decision the server refused", async ({ expect }) => {
 		mockClientName("Claude Code")
 		mockDecision(() => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 
 		const wrapper = await mountConsent()

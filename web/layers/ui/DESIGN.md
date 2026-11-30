@@ -126,6 +126,7 @@ shared meaning gets its own neutrally named token.
 | | `log-level-trace` | `#62748e` | `#90a1b9` |
 | | `log-level-unknown` | `#737373` | `#a1a1a1` |
 | | `log-volume-empty` (dash for an interval without lines) | `#a1a1a1` | `#525252` |
+| Data sources | `data-source-victoriametrics` (single-colour brand icon) | `#020202` | `#ffffff` |
 
 Recurring pattern for a tinted feature surface: the feature colour at
 5–15% as the fill, 20–30% as the border, and the matching `-foreground`
@@ -316,6 +317,14 @@ text-muted-foreground`.
 `sidebar-accent`. Hovering a row swaps its icon for a collapse chevron and
 fades in its actions menu. Group labels are 12px medium at 70%.
 
+**Sidebar spotlight.** At most one card, at the foot of the sidebar. The
+footer's hairline moves above it, and the card sits 8px in from that
+hairline and the sides, with the footer rows right below: `rounded-md border
+bg-card p-3`, no shadow. A 13px semibold title with a 20px ghost close
+button (14px muted icon) centred on its first line. Then 13px muted text
+set `text-pretty`, then a full-width 28px outline button with a 14px
+leading icon that opens its link in a new tab. A spotlight never closes by itself.
+
 **List and result rows** (search, notifications). `rounded-md`, selected
 `accent/50`, pressed `accent`; hover styling only on devices that hover.
 Matched text is a `search-highlight` mark.
@@ -386,6 +395,9 @@ Skeletons are `rounded-md bg-primary/10` with a pulse.
   settled, so layout never jumps in view.
 - Things that appear on hover (row actions, drag handle, block buttons)
   fade; they do not move.
+- A sidebar spotlight folds into its footer row over the same 200ms
+  ease-out: the card closes while the row opens, and the footer rows below
+  do not move.
 - No bounces, springs or decorative animation in the chrome.
 
 ## 10. States and accessibility
@@ -402,7 +414,32 @@ Skeletons are `rounded-md bg-primary/10` with a pulse.
   `sr-only` label.
 - Scrollbars are thin, `scrollbar` thumb on a transparent track.
 
-## 11. Rules for new work
+## 11. Text casing
+
+There are two casings. What the text is decides which one it takes.
+
+| Casing | Used for | Examples |
+| --- | --- | --- |
+| Title Case | titles of dialogs, sheets, panels, popovers and settings sections; section headings; browser page titles; options shown as tiles (an icon over its label) | "Change Workspace URL", "MCP Connections", "Next Steps", "Time Series" |
+| Sentence case | buttons; menu rows; input and row labels; tooltips and screen-reader names; options in a select or dropdown; empty-state and status headings; placeholders; image alt text; toasts | "Change email", "Copy link", "Authentication type", "Toggle sidebar", "Last 5 minutes", "No data source selected" |
+
+- Title Case keeps articles, conjunctions and short prepositions lowercase
+  unless they come first: "Invite to Your Workspace". The second word of a
+  phrasal verb is capitalised: "Log In to Oxynote".
+- Product names and acronyms keep their own casing in both: "Activate
+  GitHub integration", "Change workspace URL".
+- A block name is a proper noun, so it is Title Case wherever it is
+  named, also inside a button, a menu row or a sentence: "Code Block",
+  "Add Live Metrics to Split Documentation", "Turns the line into a Code
+  Block."
+- A title names a thing or an action. Text that tells what happened or
+  greets the reader is a sentence, so it takes sentence case: a toast
+  title ("Approval email sent"), an auth page heading ("Welcome back to
+  Oxynote"), a sidebar spotlight title.
+- A toast title or description never ends with a full stop. A full stop
+  still separates two sentences inside one description.
+
+## 12. Rules for new work
 
 1. Use tokens and the type scale above. No raw hex, no one-off greys, no
    new font sizes.
@@ -418,11 +455,12 @@ Skeletons are `rounded-md bg-primary/10` with a pulse.
    reaching for a shadow.
 7. Colour means something. Decoration stays grey.
 8. Start from an installed shadcn component and an existing variant.
-9. All visible text comes from translation files, never inline.
+9. All visible text comes from translation files, never inline, and
+   follows the casing in section 11.
 10. Product vocabulary: the main/draft split is a **branch** (not a version
     or a mode); a hook is **triggered** (not fired).
 
-## 12. Brief for a design tool
+## 13. Brief for a design tool
 
 > Oxynote: a collaborative documentation app. Visual language is shadcn/ui
 > "new-york" on the neutral palette, tightened. Inter only. UI text 13px,

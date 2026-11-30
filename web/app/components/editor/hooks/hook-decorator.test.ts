@@ -1,7 +1,7 @@
 import type { CommandProps } from "@tiptap/core"
 import { Schema, type Node as PMNode } from "@tiptap/pm/model"
 import { EditorState, type Plugin, type Transaction } from "@tiptap/pm/state"
-import type { DecorationSet } from "@tiptap/pm/view"
+import { DecorationSet } from "@tiptap/pm/view"
 import { describe, it } from "vitest"
 import { HookDecorator } from "./hook-decorator"
 import { docBuilder } from "../test-helpers"
@@ -151,11 +151,11 @@ function decorationShape(
 ): [number, number, string][] {
 	const decorations = plugin.props.decorations?.call(plugin, state)
 
-	if (!decorations) {
+	if (!(decorations instanceof DecorationSet)) {
 		return []
 	}
 
-	return (decorations as DecorationSet)
+	return decorations
 		.find()
 		.map((deco): [number, number, string] => {
 			const spec = deco.spec as { key?: string }
@@ -168,11 +168,11 @@ function decorationShape(
 function barStatuses(plugin: Plugin, state: EditorState): string[] {
 	const decorations = plugin.props.decorations?.call(plugin, state)
 
-	if (!decorations) {
+	if (!(decorations instanceof DecorationSet)) {
 		return []
 	}
 
-	return (decorations as DecorationSet)
+	return decorations
 		.find()
 		.sort((a, b) => a.from - b.from)
 		.flatMap((deco) => {

@@ -276,7 +276,7 @@ describe("useTagAPI", { concurrent: false }, () => {
 			expect,
 		}) => {
 			mockEndpoint("PUT", TREE_URL, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			seedQueryData(TREE_KEY, [
 				makeTag(TAG_A, "Production"),
@@ -332,7 +332,7 @@ describe("useTagAPI", { concurrent: false }, () => {
 
 		it("drops the new tag again when the request fails", async ({ expect }) => {
 			mockEndpoint("POST", "/api/tags", () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			seedQueryData(TREE_KEY, [makeTag(TAG_A, "Production")])
 			const api = makeTagAPI()
@@ -414,7 +414,7 @@ describe("useTagAPI", { concurrent: false }, () => {
 
 		it("restores the tag when the request fails", async ({ expect }) => {
 			mockEndpoint("PUT", `/api/tags/${TAG_A}`, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			seedQueryData(TREE_KEY, [makeTag(TAG_A, "Production")])
 			const api = makeTagAPI()
@@ -498,7 +498,7 @@ describe("useTagAPI", { concurrent: false }, () => {
 
 		it("shows the tag again when the request fails", async ({ expect }) => {
 			mockEndpoint("PUT", `/api/tags/${TAG_A}/visibility`, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			seedQueryData(TREE_KEY, [makeTag(TAG_A, "Production")])
 			const api = makeTagAPI()
@@ -561,7 +561,7 @@ describe("useTagAPI", { concurrent: false }, () => {
 
 		it("puts the tag back when the deletion fails", async ({ expect }) => {
 			mockEndpoint("DELETE", `/api/tags/${TAG_A}`, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			seedQueryData(TREE_KEY, [
 				makeTag(TAG_A, "Production"),
@@ -773,7 +773,7 @@ describe("useTagAPI", { concurrent: false }, () => {
 			expect,
 		}) => {
 			mockEndpoint("POST", BRANCH_A_TAGS_URL, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			seedQueryData(TREE_KEY, [makeTag(TAG_A, "Production")])
 			seedQueryData(DOCUMENT_TREE_KEY, [makeDoc(DOC_A, "Runbook")])
@@ -909,7 +909,7 @@ describe("useTagAPI", { concurrent: false }, () => {
 			expect,
 		}) => {
 			mockEndpoint("DELETE", `${BRANCH_A_TAGS_URL}/${TAG_A}`, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			seedQueryData(TREE_KEY, [
 				makeTag(TAG_A, "Production", [makeDoc(DOC_A, "Runbook")]),

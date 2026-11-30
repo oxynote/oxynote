@@ -288,7 +288,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 		it("rolls back the tree when the request fails", async ({ expect }) => {
 			const treeCalls = mockEndpoint("GET", TREE_URL, () => [])
 			mockEndpoint("PUT", TREE_URL, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			seedQueryData(TREE_KEY, [
 				makeElem(DOC_ID, "Doc A"),
@@ -332,7 +332,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			// divergent data written after the optimistic move must survive
 			// the failure
 			seedQueryData(TREE_KEY, [makeElem(CHILD_ID, "Divergent")])
-			put.reject(createError({ statusCode: 500 }))
+			put.reject(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(readQueryData(TREE_KEY)).toEqual([makeElem(CHILD_ID, "Divergent")])
@@ -485,7 +485,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 		it("rolls back the tree when the request fails", async ({ expect }) => {
 			const treeCalls = mockEndpoint("GET", TREE_URL, () => [])
 			mockEndpoint("POST", "/api/documents", () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			seedQueryData(TREE_KEY, [makeElem(DOC_ID, "Doc A")])
 			const api = makeDocumentAPI()
@@ -518,7 +518,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			await post.reached
 
 			seedQueryData(TREE_KEY, [makeElem(CHILD_ID, "Divergent")])
-			post.reject(createError({ statusCode: 500 }))
+			post.reject(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(readQueryData(TREE_KEY)).toEqual([makeElem(CHILD_ID, "Divergent")])
@@ -596,7 +596,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 		it("rolls back the tree when the request fails", async ({ expect }) => {
 			const treeCalls = mockEndpoint("GET", TREE_URL, () => [])
 			mockEndpoint("DELETE", `/api/documents/${DOC_ID}`, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			seedQueryData(TREE_KEY, [makeElem(DOC_ID, "Doc A")])
 			const api = makeDocumentAPI()
@@ -619,7 +619,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			await del.reached
 
 			seedQueryData(TREE_KEY, [makeElem(CHILD_ID, "Divergent")])
-			del.reject(createError({ statusCode: 500 }))
+			del.reject(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(readQueryData(TREE_KEY)).toEqual([makeElem(CHILD_ID, "Divergent")])
@@ -784,7 +784,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 		it("rolls back the tree when the request fails", async ({ expect }) => {
 			const treeCalls = mockEndpoint("GET", TREE_URL, () => [])
 			mockEndpoint("POST", `/api/documents/${DOC_ID}/duplicate`, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			seedQueryData(TREE_KEY, [makeElem(DOC_ID, "Doc A")])
 			const api = makeDocumentAPI()
@@ -810,7 +810,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			await post.reached
 
 			seedQueryData(TREE_KEY, [makeElem(CHILD_ID, "Divergent")])
-			post.reject(createError({ statusCode: 500 }))
+			post.reject(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(readQueryData(TREE_KEY)).toEqual([makeElem(CHILD_ID, "Divergent")])
@@ -1237,7 +1237,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 				"PUT",
 				`http://test.local/auth-realtime/api/documents/${DOC_ID}/branches/${BRANCH_ID}`,
 				() => {
-					throw createError({ statusCode: 500 })
+					throw createError({ status: 500 })
 				},
 			)
 			seedQueryData(TREE_KEY, [makeElem(DOC_ID, "Doc A")])
@@ -1273,7 +1273,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			await put.reached
 
 			seedQueryData(TREE_KEY, [makeElem(CHILD_ID, "Divergent")])
-			put.reject(createError({ statusCode: 500 }))
+			put.reject(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(readQueryData(TREE_KEY)).toEqual([makeElem(CHILD_ID, "Divergent")])
@@ -1371,7 +1371,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 				"POST",
 				`http://test.local/auth-realtime/api/documents/${DOC_ID}/branches`,
 				() => {
-					throw createError({ statusCode: 500 })
+					throw createError({ status: 500 })
 				},
 			)
 			seedQueryData(BRANCHES_KEY, [makeBranch(BRANCH_ID, "main")])
@@ -1406,7 +1406,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			await post.reached
 
 			seedQueryData(BRANCHES_KEY, [makeBranch(BRANCH_ID_2, "divergent")])
-			post.reject(createError({ statusCode: 500 }))
+			post.reject(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(readQueryData(BRANCHES_KEY)).toEqual([
@@ -1486,7 +1486,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 				"DELETE",
 				`http://test.local/auth-realtime/api/documents/${DOC_ID}/branches/${BRANCH_ID}`,
 				() => {
-					throw createError({ statusCode: 500 })
+					throw createError({ status: 500 })
 				},
 			)
 			seedQueryData(BRANCHES_KEY, [makeBranch(BRANCH_ID, "main")])
@@ -1521,7 +1521,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			await del.reached
 
 			seedQueryData(BRANCHES_KEY, [makeBranch(BRANCH_ID_2, "divergent")])
-			del.reject(createError({ statusCode: 500 }))
+			del.reject(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(readQueryData(BRANCHES_KEY)).toEqual([
@@ -1831,7 +1831,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 				"PUT",
 				`/api/documents/${DOC_ID}/branches/${BRANCH_ID}/review-approve`,
 				() => {
-					throw createError({ statusCode: 500 })
+					throw createError({ status: 500 })
 				},
 			)
 			seedAuth()
@@ -1870,7 +1870,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			await put.reached
 
 			seedQueryData(REVIEWERS_KEY, [makeReviewer(USER_ID_2, true)])
-			put.reject(createError({ statusCode: 500 }))
+			put.reject(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(readQueryData(REVIEWERS_KEY)).toEqual([
@@ -2002,7 +2002,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 				"POST",
 				`/api/documents/${DOC_ID}/branches/${BRANCH_ID}/reviewers`,
 				() => {
-					throw createError({ statusCode: 500 })
+					throw createError({ status: 500 })
 				},
 			)
 			seedAuth()
@@ -2039,7 +2039,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			await post.reached
 
 			seedQueryData(REVIEWERS_KEY, [makeReviewer(USER_ID, true)])
-			post.reject(createError({ statusCode: 500 }))
+			post.reject(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(readQueryData(REVIEWERS_KEY)).toEqual([
@@ -2132,7 +2132,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 				"DELETE",
 				`/api/documents/${DOC_ID}/branches/${BRANCH_ID}/reviewers`,
 				() => {
-					throw createError({ statusCode: 500 })
+					throw createError({ status: 500 })
 				},
 			)
 			seedQueryData(REVIEWERS_KEY, [makeReviewer(USER_ID_2, false)])
@@ -2169,7 +2169,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			await del.reached
 
 			seedQueryData(REVIEWERS_KEY, [makeReviewer(USER_ID, true)])
-			del.reject(createError({ statusCode: 500 }))
+			del.reject(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(readQueryData(REVIEWERS_KEY)).toEqual([

@@ -1,6 +1,6 @@
 import { mockNuxtImport } from "@nuxt/test-utils/runtime"
-import { beforeEach, describe, it, vi } from "vitest"
-import { nextTick, ref } from "vue"
+import { afterEach, beforeEach, describe, it, vi } from "vitest"
+import { nextTick, ref, shallowRef } from "vue"
 import GaugeChart from "./GaugeChart.vue"
 import ChartTitle from "./ChartTitle.vue"
 import {
@@ -31,11 +31,12 @@ const gaugeSize = vi.hoisted(() => ({
 	height: null as unknown as { value: number },
 }))
 
-mockNuxtImport("useChartSize", () => () => ({
+mockNuxtImport("useElementSize", () => () => ({
 	width: gaugeSize.width,
 	height: gaugeSize.height,
-	redraw: chartStub.resize,
 }))
+
+mockNuxtImport("useElementVisibility", () => () => shallowRef(true))
 
 // echarts draws onto a canvas happy-dom does not implement; the option
 // the component builds is the whole contract under test
@@ -64,13 +65,24 @@ const FIVE_GAUGES: MultipleGaugeChartData = Array.from(
 	(_, i) => ({ name: `cpu-${i}`, value: 40 }),
 )
 
-function mountGauge(props: Record<string, unknown> = {}) {
-	return mountChart(GaugeChart, {
+async function mountGauge(
+	props: Record<string, unknown> = {},
+	size = { width: 500, height: 320 },
+) {
+	const wrapper = await mountChart(GaugeChart, {
 		gauges: GAUGES,
 		baseThresholdColor: BASE_COLOR,
 		unit: { type: null, custom: null },
 		...props,
 	})
+	gaugeSize.width.value = size.width
+	gaugeSize.height.value = size.height
+	await nextTick()
+	await vi.advanceTimersByTimeAsync(100)
+	await nextTick()
+	chartStub.resize.mockClear()
+
+	return wrapper
 }
 
 // the ring that shows the value, which is the last series of each gauge
@@ -83,9 +95,15 @@ function valueRing(option: ChartOption, index = 0): ChartSeries {
 describe("<GaugeChart>", { concurrent: false }, () => {
 	beforeEach(() => {
 		stubChartColorContext()
+		vi.useFakeTimers()
+		vi.stubGlobal("matchMedia", () => new EventTarget())
 		chartStub.resize.mockReset()
-		gaugeSize.width = ref(500)
-		gaugeSize.height = ref(320)
+		gaugeSize.width = ref(0)
+		gaugeSize.height = ref(0)
+	})
+
+	afterEach(() => {
+		vi.useRealTimers()
 	})
 
 	it("draws the value and its name", async ({ expect }) => {
@@ -318,20 +336,42 @@ describe("<GaugeChart>", { concurrent: false }, () => {
 		expect(wrapper.text()).not.toContain(hint)
 	})
 
+	it("hides the overflow cue at the end of the scroll region", async ({
+		expect,
+	}) => {
+		const wrapper = await mountGauge({ gauges: FIVE_GAUGES })
+		const region = wrapper.get('[role="region"]')
+		const hint = t("editor.metrics.gauge-scroll-hint")
+
+		expect(wrapper.text()).toContain(hint)
+
+		region.element.scrollLeft = 800
+		await region.trigger("scroll")
+		expect(wrapper.text()).not.toContain(hint)
+
+		region.element.scrollLeft = 0
+		await region.trigger("scroll")
+		expect(wrapper.text()).toContain(hint)
+	})
+
 	it("shows the overflow cue when the container narrows", async ({
 		expect,
 	}) => {
-		gaugeSize.height.value = 220
-		const wrapper = await mountGauge({
-			gauges: [
-				{ name: "cpu", value: 40 },
-				{ name: "memory", value: 70 },
-			],
-		})
+		const wrapper = await mountGauge(
+			{
+				gauges: [
+					{ name: "cpu", value: 40 },
+					{ name: "memory", value: 70 },
+				],
+			},
+			{ width: 500, height: 220 },
+		)
 
 		expect(wrapper.text()).not.toContain(t("editor.metrics.gauge-scroll-hint"))
 
 		gaugeSize.width.value = 220
+		await nextTick()
+		await vi.advanceTimersByTimeAsync(100)
 		await nextTick()
 
 		expect(wrapper.text()).toContain(t("editor.metrics.gauge-scroll-hint"))

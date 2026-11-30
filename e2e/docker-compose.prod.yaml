@@ -10,7 +10,9 @@
 #
 # the same fixture rules apply:
 #   - no named volumes, so every run starts from an empty database and an
-#     empty data volume (the generated secrets are regenerated per run)
+#     empty data volume (the generated secrets are regenerated per run).
+#     The backup profile is the exception: a restore writes a volume that
+#     another container then boots from.
 #   - no container_name, and its own ports (:19080 front door, :19081 the
 #     instance without email, :19082 the single-workspace instance, :19083
 #     and :19084 the OIDC instances, :19180 keycloak, :19025 mailpit), so it
@@ -30,6 +32,29 @@
 
 name: oxynote-e2e-prod
 
+x-backup-database: &backup-database
+  profiles: [backup]
+  environment:
+    - POSTGRES_USER=docs
+    - POSTGRES_PASSWORD=docs
+    - POSTGRES_DB=docs
+  healthcheck:
+    test: ["CMD", "pg_isready", "-U", "docs"]
+    interval: 2s
+
+x-backup-instance: &backup-instance
+  image: ghcr.io/oxynote/oxynote:e2e-prod
+  profiles: [backup]
+  ports:
+    - "19085:8080"
+  environment:
+    - OXYNOTE_PUBLIC_URL=http://localhost:19085
+    - OXYNOTE_MAX_ORGANIZATIONS=100000
+  # as in the example compose file. A restore inside the instance restarts
+  # it, and its boot finishes the restore.
+  restart: unless-stopped
+  stop_grace_period: 60s
+
 services:
   oxynote:
     image: ghcr.io/oxynote/oxynote:e2e-prod
@@ -44,10 +69,6 @@ services:
       # up for a day of iteration would hit a lower cap and start failing
       # signups with a full-house message.
       - OXYNOTE_MAX_ORGANIZATIONS=100000
-      # every request in a run arrives from one address, and better-auth
-      # gives sign-in and sign-up three per ten seconds between them, so the
-      # limiter would fail the suite rather than the code under test.
-      - OXYNOTE_RATE_LIMIT_DISABLED=true
     # the image ships its own layered probe (every internal service plus the
     # front door), which is what the probe container and the tests wait on.
     # Its start period is three minutes; compose inherits that.
@@ -67,9 +88,8 @@ services:
     environment:
       - OXYNOTE_PUBLIC_URL=http://localhost:19081
       - OXYNOTE_MAX_ORGANIZATION_MEMBERS=5
-      # the same two allowances as the instance above, for the same reasons.
+      # the same allowance as the instance above, for the same reason.
       - OXYNOTE_MAX_ORGANIZATIONS=100000
-      - OXYNOTE_RATE_LIMIT_DISABLED=true
     stop_grace_period: 60s
 
   # the same image with the workspace limits left at their defaults: one
@@ -85,8 +105,6 @@ services:
       - OXYNOTE_PUBLIC_URL=http://localhost:19082
       - OXYNOTE_SMTP_DSN=smtp://mailpit:1025?tls=none
       - OXYNOTE_EMAIL_FROM_ADDRESS=Oxynote <team@oxynote.io>
-      # the same limiter allowance as the instance above.
-      - OXYNOTE_RATE_LIMIT_DISABLED=true
     stop_grace_period: 60s
 
   # the same image signing in through keycloak, with any number of
@@ -105,7 +123,6 @@ services:
       - OXYNOTE_EMAIL_FROM_ADDRESS=Oxynote <team@oxynote.io>
       - OXYNOTE_MAX_ORGANIZATION_MEMBERS=5
       - OXYNOTE_MAX_ORGANIZATIONS=100000
-      - OXYNOTE_RATE_LIMIT_DISABLED=true
       - OXYNOTE_SOCIAL_LOGIN_OIDC_ISSUER_URL=http://keycloak:8080/realms/oxynote
       - OXYNOTE_SOCIAL_LOGIN_OIDC_CLIENT_ID=oxynote
       - OXYNOTE_SOCIAL_LOGIN_OIDC_CLIENT_SECRET=oxynote-e2e-secret
@@ -127,7 +144,6 @@ services:
       - OXYNOTE_PUBLIC_URL=http://localhost:19084
       - OXYNOTE_SMTP_DSN=smtp://mailpit:1025?tls=none
       - OXYNOTE_EMAIL_FROM_ADDRESS=Oxynote <team@oxynote.io>
-      - OXYNOTE_RATE_LIMIT_DISABLED=true
       - OXYNOTE_SOCIAL_LOGIN_OIDC_ISSUER_URL=http://keycloak:8080/realms/oxynote
       - OXYNOTE_SOCIAL_LOGIN_OIDC_CLIENT_ID=oxynote
       - OXYNOTE_SOCIAL_LOGIN_OIDC_CLIENT_SECRET=oxynote-e2e-secret
@@ -148,7 +164,7 @@ services:
   # lets the instances fetch tokens and keys through keycloak:8080, while
   # every token still names the browser's address as its issuer.
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.0
+    image: quay.io/keycloak/keycloak:26.8.2-3
     command: ["start-dev", "--import-realm"]
     environment:
       - KC_BOOTSTRAP_ADMIN_USERNAME=admin
@@ -188,15 +204,93 @@ services:
       oxynote:
         condition: service_healthy
 
+  # tests/prod-backup-restore.test.ts backs up oxynote-backup and restores
+  # into oxynote-restored. A restore brings back the same instance, so all
+  # six serve one address, one at a time, and the test starts and stops
+  # them itself; the profile keeps them out of `up`. oxynote-legacy runs the
+  # last release before the commands existed, and oxynote-upgraded boots
+  # its volume on the image under test.
+  oxynote-backup:
+    <<: *backup-instance
+    volumes:
+      - backup-source:/oxynote/data
+    depends_on:
+      - prometheus
+
+  oxynote-restored:
+    <<: *backup-instance
+    volumes:
+      - backup-restored:/oxynote/data
+
+  oxynote-legacy:
+    <<: *backup-instance
+    image: ghcr.io/oxynote/oxynote:0.11.0@sha256:02ed0f65c4d5f1f8d8cc6751a055639fa440aba9646c73c687b8d7c5d4c1fdee
+    volumes:
+      - backup-legacy:/oxynote/data
+
+  oxynote-upgraded:
+    <<: *backup-instance
+    volumes:
+      - backup-legacy:/oxynote/data
+
+  # an instance on an external database, whose role is not the image's
+  # oxynote. A restore into it proves the dump carries no owners.
+  oxynote-external:
+    <<: *backup-instance
+    environment:
+      - OXYNOTE_PUBLIC_URL=http://localhost:19085
+      - OXYNOTE_MAX_ORGANIZATIONS=100000
+      - OXYNOTE_DB_DSN=postgresql://docs:docs@backup-postgres:5432/docs?sslmode=disable
+    volumes:
+      - backup-external:/oxynote/data
+    depends_on:
+      backup-postgres:
+        condition: service_healthy
+
+  backup-postgres:
+    <<: *backup-database
+    image: postgres:18.7-alpine
+
+  # the same on PostgreSQL 16, which rejects settings that the image's
+  # pg_dump 18 writes.
+  oxynote-external-16:
+    <<: *backup-instance
+    environment:
+      - OXYNOTE_PUBLIC_URL=http://localhost:19085
+      - OXYNOTE_MAX_ORGANIZATIONS=100000
+      - OXYNOTE_DB_DSN=postgresql://docs:docs@backup-postgres-16:5432/docs?sslmode=disable
+    volumes:
+      - backup-external-16:/oxynote/data
+    depends_on:
+      backup-postgres-16:
+        condition: service_healthy
+
+  backup-postgres-16:
+    <<: *backup-database
+    image: postgres:16.16-alpine
+
+  # the data source whose stored credential the backup test restores.
+  # Core stores a data source only once it answers.
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    profiles: [backup]
+
   # the tests read verification links out of mailpit's REST API, so its http
   # port is published rather than proxied through the image's front door —
   # which routes nothing but the product.
   mailpit:
-    image: axllent/mailpit:v1.33.1
+    image: axllent/mailpit:v1.34.0
     environment:
       - MP_QUIET=true
     ports:
       - "19025:8025"
+
+volumes:
+  backup-source:
+  backup-restored:
+  backup-legacy:
+  backup-external:
+  backup-external-16:
 
 configs:
   keycloak-realm:

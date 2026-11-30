@@ -8,7 +8,7 @@
 	},
 	"scripts": {
 		"check-types": "tsc --noEmit",
-		"build:bundle": "esbuild src/index.ts --bundle --platform=node --format=esm --minify \"--define:__SENTRY_WEB_DSN__=\\\"${SENTRY_WEB_DSN:-}\\\"\" \"--define:__SENTRY_CORE_DSN__=\\\"${SENTRY_CORE_DSN:-}\\\"\" \"--define:__SENTRY_AUTH_REALTIME_DSN__=\\\"${SENTRY_AUTH_REALTIME_DSN:-}\\\"\" \"--define:__SENTRY_LAUNCHER_DSN__=\\\"${SENTRY_LAUNCHER_DSN:-}\\\"\" \"--banner:js=import{createRequire as __cr}from'node:module';const require=__cr(import.meta.url);\" --outfile=dist/launcher.mjs",
+		"build:bundle": "esbuild src/index.ts --bundle --platform=node --format=esm --minify \"--define:__SENTRY_WEB_DSN__=\\\"${SENTRY_WEB_DSN:-}\\\"\" \"--define:__SENTRY_CORE_DSN__=\\\"${SENTRY_CORE_DSN:-}\\\"\" \"--define:__SENTRY_AUTH_REALTIME_DSN__=\\\"${SENTRY_AUTH_REALTIME_DSN:-}\\\"\" \"--define:__SENTRY_LAUNCHER_DSN__=\\\"${SENTRY_LAUNCHER_DSN:-}\\\"\" \"--define:__IMAGE_VERSION__=\\\"${IMAGE_VERSION:-}\\\"\" \"--define:__MIGRATION_VERSION__=\\\"${MIGRATION_VERSION:-}\\\"\" \"--banner:js=import{createRequire as __cr}from'node:module';const require=__cr(import.meta.url);\" --outfile=dist/launcher.mjs",
 		"eslint": "eslint --fix --max-warnings 0 --cache --cache-location node_modules/.cache/eslint --cache-strategy content .",
 		"check-eslint": "eslint --max-warnings 0 --cache --cache-location node_modules/.cache/eslint --cache-strategy content .",
 		"fmt": "prettier --write .",
@@ -24,23 +24,24 @@
 		"qa-fix": "pnpm run lint && pnpm run test"
 	},
 	"dependencies": {
-		"@sentry/node": "^11.11.0",
+		"@sentry/node": "^11.20.0",
 		"pino": "^10.4.0",
+		"tar-stream": "^3.3.0",
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
-		"@types/node": "^24.19.2",
-		"@vitest/coverage-v8": "^5.1.0",
+		"@types/node": "^24.19.4",
+		"@vitest/coverage-v8": "^5.1.2",
 		"@vitest/eslint-plugin": "^1.6.28",
 		"esbuild": "^0.28.2",
-		"eslint": "^10.14.0",
-		"eslint-config-prettier": "^10.1.8",
-		"eslint-plugin-import-x": "^4.18.0",
-		"knip": "^6.44.2",
-		"prettier": "^3.9.10",
+		"eslint": "^10.16.0",
+		"eslint-config-prettier": "^10.1.9",
+		"eslint-plugin-import-x": "^4.18.1",
+		"knip": "^6.49.0",
+		"prettier": "^3.10.1",
 		"typescript": "^6.0.3",
-		"typescript-eslint": "^8.72.1",
-		"vitest": "^5.1.0"
+		"typescript-eslint": "^8.74.0",
+		"vitest": "^5.1.2"
 	}
 }

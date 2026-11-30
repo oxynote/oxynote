@@ -439,7 +439,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 		}) => {
 			disposeMockEndpoints()
 			mockEndpoint("GET", RECENT_URL, () => {
-				throw createError({ statusCode: 400 })
+				throw createError({ status: 400 })
 			})
 
 			await mountModal()
@@ -658,7 +658,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			seedTree()
 			mockSearch(makePage([makeResult()]))
 			mockEndpoint("POST", VIEWS_URL, () => {
-				throw createError({ statusCode: 400 })
+				throw createError({ status: 400 })
 			})
 			const logged = vi.spyOn(console, "error").mockImplementation(() => {
 				// the failure is expected here
@@ -826,7 +826,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 
 	it("reports no results when the search fails", async ({ expect }) => {
 		mockEndpoint("GET", SEARCH_URL, () => {
-			throw createError({ statusCode: 400 })
+			throw createError({ status: 400 })
 		})
 		await mountModal()
 
@@ -1349,7 +1349,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 		it("warns when the next matches fail to load", async ({ expect }) => {
 			mockSearch(makePage([makeResultWithMoreHits()]))
 			mockEndpoint("GET", BRANCH_SEARCH_URL, () => {
-				throw createError({ statusCode: 400 })
+				throw createError({ status: 400 })
 			})
 			await mountModal()
 			await search("run")
@@ -1654,7 +1654,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			// of the count
 			const calls = mockEndpoint("GET", SEARCH_URL, (call) => {
 				if (call.query.nextToken) {
-					throw createError({ statusCode: 400 })
+					throw createError({ status: 400 })
 				}
 
 				return makePage([makeResult()], { nextToken: "p2" })

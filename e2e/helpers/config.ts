@@ -13,15 +13,23 @@ const PORTS =
 		? { frontDoor: "19080", mailpit: "19025", oidc: "19083", keycloak: "19180" }
 		: { frontDoor: "18080", mailpit: "18025", oidc: "18083", keycloak: "18180" }
 
-export const BASE_URL = `http://localhost:${PORTS.frontDoor}`
+// the helm stack (e2e/helm/run.sh) serves each Helm release on its own
+// host, so its run passes the release's address instead.
+const HELM = process.env.E2E_STACK === "helm"
+if (HELM && !process.env.E2E_BASE_URL) {
+	throw new Error(
+		"E2E_BASE_URL is unset. Run the helm tests through e2e/helm/run.sh.",
+	)
+}
+
+export const BASE_URL = HELM
+	? (process.env.E2E_BASE_URL ?? "")
+	: `http://localhost:${PORTS.frontDoor}`
 export const MAILPIT_URL = `http://localhost:${PORTS.mailpit}`
 // the instance that signs in through keycloak, and keycloak itself.
 export const OIDC_URL = `http://localhost:${PORTS.oidc}`
 export const KEYCLOAK_URL = `http://localhost:${PORTS.keycloak}`
 export const REALTIME_WS_URL = `ws://localhost:${PORTS.frontDoor}/auth-realtime/hocuspocus`
-// the mcp surface's canonical url, which is also the OAuth resource
-// (RFC 8707) a token is bound to.
-export const MCP_URL = `${BASE_URL}/core/api/mcp`
 // where the authorization server sends the browser back with the code.
 // It is mailpit's origin: an address in the stack that is not the app
 // under test, answers, and leaves the query string alone — the only

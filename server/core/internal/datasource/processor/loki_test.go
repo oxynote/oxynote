@@ -24,7 +24,7 @@ import (
 
 // _lokiVersions are the Loki releases the integration tests run against:
 // the oldest supported one and the newest.
-var _lokiVersions = []string{"3.0.1", "3.7.9"}
+var _lokiVersions = []string{"3.0.1", "3.7.11"}
 
 var (
 	// _lokiAddrs maps a Loki version to the address of its container.
@@ -384,7 +384,7 @@ func Test_Loki_TestConnection(t *testing.T) {
 			Result:  ConnectionStatusSuccess,
 		},
 		"Successful connection to the newest Loki": {
-			Version: "3.7.9",
+			Version: "3.7.11",
 			Result:  ConnectionStatusSuccess,
 		},
 	}
@@ -895,7 +895,7 @@ func Test_Loki_LogFields(t *testing.T) {
 			Query: `{env="prod"} |= "timeout"`,
 			Contain: map[string][]LogField{
 				"3.0.1": labels,
-				"3.7.9": append(slices.Clone(labels),
+				"3.7.11": append(slices.Clone(labels),
 					LogField{Name: "level", Kind: LogFieldKindField},
 					LogField{Name: "trace_id", Kind: LogFieldKindField},
 				),
@@ -1016,8 +1016,8 @@ func Test_Loki_LogFieldValues(t *testing.T) {
 			Field: "level",
 			Query: `{env="prod"} |= "seq="`,
 			Contains: map[string][]string{
-				"3.0.1": {},
-				"3.7.9": {"debug", "error", "info", "warn"},
+				"3.0.1":  {},
+				"3.7.11": {"debug", "error", "info", "warn"},
 			},
 		},
 	}

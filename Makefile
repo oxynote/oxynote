@@ -29,8 +29,9 @@ PROD_IMAGE_TAG ?= prod
 # target it so the stacks run natively instead of under emulation.
 DOCKER_ARCH ?= $(shell docker version --format '{{.Server.Arch}}' 2>/dev/null)
 
-# the version a published image is tagged with, without a leading v. Set
-# only by the release workflow; prod-publish refuses to run without it.
+# the version a release publishes the image and the chart at, without a
+# leading v. Set only by the release workflow; prod-publish and
+# helm-publish refuse to run without it.
 RELEASE_VERSION ?=
 
 QUIET := scripts/run-quietly.sh
@@ -102,6 +103,17 @@ e2e-prod-stack-build:
 e2e-prod-stack-stop:
 	@$(QUIET) "stopping the stack" $(E2E_PROD_COMPOSE) down -v
 
+# the Helm chart on kind (e2e/helm/run.sh), against published images. Set
+# HELM_IMAGE_TAG to test another release than the latest, or a local image
+# such as e2e-prod.
+.PHONY: e2e-helm
+e2e-helm:
+	@e2e/helm/run.sh $(HELM_IMAGE_TAG)
+
+.PHONY: e2e-helm-stack-stop
+e2e-helm-stack-stop:
+	@$(QUIET) "deleting the cluster" kind delete cluster --name oxynote-helm
+
 # lint gates of every component, from one place. Fixing and checking mirror
 # each component's own vocabulary: web, auth-realtime and e2e pair
 # lint/check-lint, and core and datagen wrap golangci-lint.
@@ -125,6 +137,7 @@ check-lint:
 	@$(QUIET) "lint-checking launcher" sh -c 'cd docker/prod/launcher && pnpm run check-lint'
 	@$(QUIET) "lint-checking packages/common" sh -c 'cd packages/common && pnpm run check-lint'
 	@$(QUIET) "checking icon lists" node scripts/check-icons.mjs
+	@$(QUIET) "checking helm env names" node scripts/check-helm-env.mjs
 
 # unit tests of every component, with the coverage gates CI applies.
 .PHONY: test
@@ -200,8 +213,7 @@ prod-build:
 	docker build --platform linux/$(DOCKER_ARCH) $(PROD_BUILD_EXTRA) -f docker/prod/Dockerfile -t ghcr.io/oxynote/oxynote:$(PROD_IMAGE_TAG) .
 
 # the published image: the same Dockerfile as prod-build, but core's binary
-# is built from the tag instead of as a snapshot — a snapshot would report
-# itself as version dev in a dev environment — and the result is pushed for
+# is built from the tag instead of as a snapshot, and the result is pushed for
 # linux/amd64 and linux/arm64 as latest and the version rather than loaded
 # locally. These are the only two tags the registry gets, and a pull of
 # either resolves to the puller's own architecture. The version and commit
@@ -240,6 +252,18 @@ prod-run-no-email: prod-build
 .PHONY: prod-stop
 prod-stop:
 	$(PROD_COMPOSE) down
+
+# every render-only check of the Helm chart.
+.PHONY: helm-check
+helm-check:
+	scripts/helm-render-check.sh
+
+# release-only, like prod-publish: package the chart at RELEASE_VERSION and
+# push it to ghcr.
+.PHONY: helm-publish
+helm-publish:
+	@test -n "$(RELEASE_VERSION)" || { echo "RELEASE_VERSION is required, e.g. 1.2.3"; exit 1; }
+	scripts/helm-publish.sh $(RELEASE_VERSION)
 
 # changedetection.io generates its API key on first boot; start it alone and
 # copy the key into core.local.env before the rest of the stack (core reads

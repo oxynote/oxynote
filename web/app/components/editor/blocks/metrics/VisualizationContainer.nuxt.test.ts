@@ -205,6 +205,19 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		)
 	})
 
+	it("sends no query while it is blank", async ({ expect }) => {
+		const calls = mockEndpoint("GET", QUERY_URL, () => seriesResult())
+
+		await mountContainer(
+			metricConfig({
+				queries: [{ name: "Query 1", query: " ", legendFormat: "" }],
+			}),
+		)
+		await flushPromises()
+
+		expect(calls).toHaveLength(0)
+	})
+
 	it("shows nothing while the first answer may still come quickly", async ({
 		expect,
 	}) => {
@@ -667,7 +680,9 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				const wrapper = await mountContainer(metricConfig(config))
 
 				await vi.waitFor(() => {
-					expect(wrapper.text()).toContain("No Data")
+					expect(wrapper.text()).toContain(
+						t("editor.metrics.status.no-data-loaded.title"),
+					)
 				}, WAIT_FOR_OPTIONS)
 				expect(wrapper.text()).not.toContain(
 					t("editor.metrics.status.no-data-loaded.simulate-action-button"),
@@ -685,7 +700,9 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			const wrapper = await mountContainer(metricConfig())
 
 			await vi.waitFor(() => {
-				expect(wrapper.text()).toContain("No Data")
+				expect(wrapper.text()).toContain(
+					t("editor.metrics.status.no-data-loaded.title"),
+				)
 			}, WAIT_FOR_OPTIONS)
 			expect(wrapper.text()).not.toContain(
 				t("editor.metrics.status.no-data-loaded.simulate-action-button"),

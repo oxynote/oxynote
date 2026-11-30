@@ -12,6 +12,9 @@ name: Release
 # runs it: the image cannot be published without the suite that proves it
 # serves the product and keeps its internal surfaces unreachable.
 #
+# Then the Helm chart is tested against the published image and released
+# with the same version.
+#
 # The dev e2e suite is deliberately not a gate here. It runs the same flow
 # tests against a different assembly of the same product, and the prod suite
 # already runs them against the artifact being published — so it would cost
@@ -72,9 +75,10 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
-      # the only write this workflow needs: pushing to the repository's own
-      # package registry.
       packages: write
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - name: Check out the code
         uses: actions/checkout@v7
@@ -83,9 +87,7 @@ jobs:
           # shallow clone that has no tags in it.
           fetch-depth: 0
 
-      # the binary baked into the image must come from goreleaser and must
-      # not be a snapshot: a snapshot reports itself as version dev running
-      # in a dev environment, which is not what gets published.
+      # the binary baked into the image must come from goreleaser.
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
@@ -133,13 +135,138 @@ jobs:
       # addresses. An unset secret leaves its DSN empty, which disables that
       # component's reporting rather than failing the build.
       - name: Build and publish
+        id: build
         run: |
           make prod-publish \
             RELEASE_VERSION="${{ steps.version.outputs.value }}" \
-            PROD_BUILD_EXTRA="--cache-from type=gha,scope=prod-release \
+            PROD_BUILD_EXTRA="--metadata-file $RUNNER_TEMP/build.json \
+              --cache-from type=gha,scope=prod-release \
               --cache-from type=gha,scope=e2e-prod \
               --cache-to type=gha,mode=max,scope=prod-release \
               --build-arg SENTRY_WEB_DSN=${{ secrets.SENTRY_WEB_DSN }} \
               --build-arg SENTRY_CORE_DSN=${{ secrets.SENTRY_CORE_DSN }} \
               --build-arg SENTRY_AUTH_REALTIME_DSN=${{ secrets.SENTRY_AUTH_REALTIME_DSN }} \
               --build-arg SENTRY_LAUNCHER_DSN=${{ secrets.SENTRY_LAUNCHER_DSN }}"
+          jq -r '"digest=" + ."containerimage.digest"' "$RUNNER_TEMP/build.json" >>"$GITHUB_OUTPUT"
+
+  # a job of its own, so a failed signature can be retried after the push.
+  sign:
+    name: Signing the image
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+      # cosign signs without a key, with this workflow's own identity.
+      id-token: write
+    steps:
+      - name: Log in to the container registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up cosign
+        uses: sigstore/cosign-installer@v4.1.4
+
+      - name: Sign the image
+        run: cosign sign --yes "ghcr.io/oxynote/oxynote@${{ needs.publish.outputs.digest }}"
+
+  publish-mcp:
+    name: Publishing the MCP Registry entry
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # the registry grants the io.github.oxynote namespace to this
+      # workflow's own identity, so no token is stored.
+      id-token: write
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Set up cosign
+        uses: sigstore/cosign-installer@v4.1.4
+
+      - name: Set up mcp-publisher
+        run: |
+          version=v1.8.16
+          archive=mcp-publisher_linux_amd64.tar.gz
+          base=https://github.com/modelcontextprotocol/registry/releases/download/$version
+          curl -fsSLO "$base/$archive"
+          curl -fsSLO "$base/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/$version" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+
+      - name: Publish the entry
+        run: |
+          jq --arg v "${{ needs.publish.outputs.version }}" '.version = $v' \
+            docker/prod/server.json >server.json
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish server.json
+
+  helm:
+    needs: publish
+    uses: ./.github/workflows/qa-helm.yml
+    with:
+      image-tag: ${{ needs.publish.outputs.version }}
+
+  publish-helm:
+    name: Publishing the Helm chart
+    needs:
+      - publish
+      - helm
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v5
+        with:
+          version: v4.3.2
+
+      - name: Log in to the chart registry
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" \
+            | helm registry login ghcr.io --username "${{ github.actor }}" --password-stdin
+
+      - name: Package and push the chart
+        id: push
+        run: make helm-publish RELEASE_VERSION="${{ needs.publish.outputs.version }}"
+
+  # a job of its own, so a failed signature can be retried after the push.
+  sign-helm:
+    name: Signing the Helm chart
+    needs: publish-helm
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+      # cosign signs without a key, with this workflow's own identity.
+      id-token: write
+    steps:
+      - name: Log in to the container registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up cosign
+        uses: sigstore/cosign-installer@v4.1.4
+
+      - name: Sign the chart
+        run: cosign sign --yes "ghcr.io/oxynote/helm/oxynote@${{ needs.publish-helm.outputs.digest }}"
