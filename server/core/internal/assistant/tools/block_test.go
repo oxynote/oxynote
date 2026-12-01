@@ -133,9 +133,6 @@ type blockCase struct {
 	CheckErr error
 	ApplyErr error
 
-	// Content is pieces of the moved block's markup.
-	Content []string
-
 	// Result, when set, is the whole expected result.
 	Result any
 
@@ -194,8 +191,8 @@ func runBlockCase(t *testing.T, c blockCase) {
 		assert.Equal(t, c.Result, res)
 	}
 
-	// an insert or replace reports the ids of the blocks it applied.
-	if out, ok := res.(blockIDsResult); ok {
+	// without an exact result, the ids are those of the applied blocks.
+	if out, ok := res.(blockIDsResult); ok && c.Result == nil {
 		var applied []document.Block
 
 		for _, op := range inp.ApplyEditCalls()[0].Ops {
@@ -203,15 +200,6 @@ func runBlockCase(t *testing.T, c blockCase) {
 		}
 
 		assert.Equal(t, markup.IDs(applied), out.BlockUIDs)
-	}
-
-	if len(c.Content) > 0 {
-		out, ok := res.(blockWriteResult)
-		require.True(t, ok)
-
-		for _, want := range c.Content {
-			assert.Contains(t, out.Content, want)
-		}
 	}
 
 	if len(c.Ops) == 0 {
@@ -929,43 +917,28 @@ func Test_moveBlock_Exec(t *testing.T) {
 	}
 
 	cc := map[string]blockCase{
-		"Error returned by Input.FetchDocumentBlock": {
-			Tool:       tool("a", _positionAfter),
-			FetchErr:   assert.AnError,
-			FetchCalls: 1,
-			Err:        assert.AnError,
-		},
-		"Block uid the document does not hold": {
-			Tool:       tool("zzz", _positionAfter),
-			FetchCalls: 1,
-			Err:        fmt.Errorf("block zzz: %w", _errUnknownBlock),
-		},
 		"Error returned by Input.ApplyEdit": {
 			Tool:       tool("a", _positionAfter),
 			ApplyErr:   assert.AnError,
-			FetchCalls: 1,
 			ApplyCalls: 1,
 			Err:        assert.AnError,
 		},
 		"Moved before": {
 			Tool:       tool("a", _positionBefore),
-			Content:    []string{`<p id="a">hello</p>`},
+			Result:     blockIDsResult{BlockUIDs: []string{"a"}},
 			Ops:        []string{`"kind":"move","position":"before","reference_uid":"c","block_uid":"a"`},
-			FetchCalls: 1,
 			ApplyCalls: 1,
 		},
 		"Moved after": {
 			Tool:       tool("a", _positionAfter),
-			Content:    []string{`<p id="a">hello</p>`},
+			Result:     blockIDsResult{BlockUIDs: []string{"a"}},
 			Ops:        []string{`"kind":"move","position":"after","reference_uid":"c","block_uid":"a"`},
-			FetchCalls: 1,
 			ApplyCalls: 1,
 		},
 		"Moved above": {
 			Tool:       tool("a", _positionAbove),
-			Content:    []string{`<p id="a">hello</p>`},
+			Result:     blockIDsResult{BlockUIDs: []string{"a"}},
 			Ops:        []string{`"kind":"move","position":"above","reference_uid":"c","block_uid":"a"`},
-			FetchCalls: 1,
 			ApplyCalls: 1,
 		},
 		"Moved in the stacked layout": {
@@ -976,9 +949,8 @@ func Test_moveBlock_Exec(t *testing.T) {
 				ReferenceBlockUID: "c",
 				Layout:            _layoutStacked,
 			},
-			Content:    []string{`<p id="a">hello</p>`},
+			Result:     blockIDsResult{BlockUIDs: []string{"a"}},
 			Ops:        []string{`"kind":"move","position":"before","reference_uid":"c","block_uid":"a","layout":"stacked"`},
-			FetchCalls: 1,
 			ApplyCalls: 1,
 		},
 	}
