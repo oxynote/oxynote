@@ -416,10 +416,14 @@ type UpdateInput struct {
 	// authoritative and diffed against the stored one.
 	Maintainers []string `json:"maintainers"`
 
-	// Editors specifies who made the edits this update holds, newest
-	// last, with what they edited through: the editor, the assistant or
-	// an MCP client.
+	// Editors specifies who edited the content this update holds, with
+	// what they edited through: the editor, the assistant or an MCP
+	// client.
 	Editors []Editor `json:"editors"`
+
+	// Renamer specifies who changed the title in this update, if anyone
+	// did.
+	Renamer null.Value[Editor] `json:"renamer"`
 
 	// RawContent is the raw content of the document, typically in
 	// a text format.

@@ -159,7 +159,7 @@ document-branches:
           - server/core/internal/**/branch*
           - server/core/internal/document/{reviewer,view}.go
           - server/core/internal/db/document_{branch,comment,reviewers,activity}*
-          - server/auth-realtime/src/ydocument*
+          - server/auth-realtime/src/{ydocument,transactions}*
           - e2e/*/{review,comments,activity}*
 
 freshness-hooks:

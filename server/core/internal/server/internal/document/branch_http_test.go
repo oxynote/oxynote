@@ -159,7 +159,7 @@ func Test_Handler_FetchDocumentBranchByIDUnsafe(t *testing.T) {
 }
 
 func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
-	validBody := `{"name":"Renamed","maintainers":["u1","u9"],"editors":[{"userId":"u1","kind":"user"},{"userId":"u9","kind":"mcp","clientId":"c1"}]}`
+	validBody := `{"name":"Renamed","maintainers":["u1","u9"],"editors":[{"userId":"u1","kind":"user"},{"userId":"u9","kind":"mcp","clientId":"c1"}],"renamer":{"userId":"u9","kind":"mcp","clientId":"c1"}}`
 	editBody := `{"name":"Doc","content":{"type":"doc","content":[{"type":"paragraph"}]},"maintainers":["u1","u9"],"editors":[{"userId":"u1","kind":"user"},{"userId":"u9","kind":"mcp","clientId":"c1"}]}`
 
 	// textDoc serves the stored document holding one line of text.

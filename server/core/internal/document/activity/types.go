@@ -188,10 +188,9 @@ func newDocumentRenamed(actor Actor, before, after document.Document) Entry {
 
 // NewPersistActivity returns what a persist of the branch adds to its
 // log: the editors its content edit is credited to, and its other
-// entries. Only a user persist naming its editors is credited, so a
-// system write adds nothing.
+// entries. A system write adds nothing.
 func NewPersistActivity(before, after document.Document, ui document.UpdateInput) ([]Actor, []Entry) {
-	if ui.System || len(ui.Editors) == 0 {
+	if ui.System {
 		return nil, nil
 	}
 
@@ -205,11 +204,10 @@ func NewPersistActivity(before, after document.Document, ui document.UpdateInput
 
 	var entries []Entry
 
-	// a persist does not say which editor renamed the document, so the
-	// newest one is credited, as the history entry is.
-	if after.DocumentName != before.DocumentName {
-		newest := newEditorActor(ui.Editors[len(ui.Editors)-1])
-		entries = append(entries, newDocumentRenamed(newest, before, after))
+	// a persist after a failed one can carry a rename with no renamer,
+	// and that rename is not recorded.
+	if after.DocumentName != before.DocumentName && ui.Renamer.Valid {
+		entries = append(entries, newDocumentRenamed(newEditorActor(ui.Renamer.V), before, after))
 	}
 
 	return editors, entries

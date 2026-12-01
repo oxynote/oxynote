@@ -589,6 +589,7 @@ export function createRoutes({
 				content: merged.content,
 				maintainers: [],
 				editors: [],
+				renamer: null,
 				rawContent: Buffer.from(
 					Y.encodeStateAsUpdate(toDocument),
 				).toString("base64"),

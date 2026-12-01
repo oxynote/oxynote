@@ -173,6 +173,11 @@ describe("createCoreClient", () => {
 						clientId: null,
 					},
 				],
+				renamer: {
+					userId: "user-1",
+					kind: "user",
+					clientId: null,
+				},
 				rawContent: "AAEC",
 				system: false,
 			}
