@@ -46,6 +46,7 @@ const TAG_B = "tagb".padEnd(20, "0")
 const RELEASE = {
 	version: "0.12.0",
 	notesUrl: "https://oxynote.io/blog/oxynote-v0-12",
+	updateAvailable: true,
 }
 
 function tagElement(id: string, tagName: string, color: string) {

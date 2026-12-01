@@ -25,6 +25,7 @@ describe("useReleaseAPI", { concurrent: false }, () => {
 			const release = {
 				version: "0.12.0",
 				notesUrl: "https://oxynote.io/blog/oxynote-v0-12",
+				updateAvailable: true,
 			}
 			const calls = mockEndpoint("GET", "/api/releases/latest", () => release)
 			const api = makeReleaseAPI()

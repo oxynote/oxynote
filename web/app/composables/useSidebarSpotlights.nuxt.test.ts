@@ -54,10 +54,8 @@ describe("useSidebarSpotlights", { concurrent: false }, () => {
 		expect.soft(releaseCalls).toHaveLength(1)
 	})
 
-	it("offers nothing while the app runs the latest release", async ({
-		expect,
-	}) => {
-		arrange({ version: "0.12.0", latest: "0.12.0" })
+	it("offers nothing while core reports no update", async ({ expect }) => {
+		arrange({ version: "0.12.0", latest: "0.12.0", updateAvailable: false })
 
 		const spotlights = await makeSpotlights()
 
@@ -171,6 +169,7 @@ describe("useSidebarSpotlights", { concurrent: false }, () => {
 function arrange(options: {
 	version: string
 	latest?: string
+	updateAvailable?: boolean
 	star?: SpotlightState
 	failWrite?: boolean
 }) {
@@ -179,6 +178,7 @@ function arrange(options: {
 	const releaseCalls = mockEndpoint("GET", "/api/releases/latest", () => ({
 		version: options.latest,
 		notesUrl: NOTES_URL,
+		updateAvailable: options.updateAvailable ?? true,
 	}))
 	const spotlightWrites = mockEndpoint("PUT", "/api/users/spotlights", () => {
 		if (options.failWrite) {
