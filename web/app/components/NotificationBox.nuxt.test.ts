@@ -251,7 +251,7 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			// the client retries a GET once on a 5xx, which a 400 keeps out
 			// of the count
 			const listCalls = mockEndpoint("GET", "/api/notifications", () => {
-				throw createError({ statusCode: 400 })
+				throw createError({ status: 400 })
 			})
 			seedPages([[makeNotification()]], 2)
 			const wrapper = await mountBox()
@@ -312,7 +312,7 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			mockEndpoint("PUT", "/api/notifications/read-status", () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			seedNotifications([makeNotification()])
 			const wrapper = await mountBox()
@@ -373,7 +373,7 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 
 		it("warns when marking everything read fails", async ({ expect }) => {
 			mockEndpoint("PUT", "/api/notifications/read-status", () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			seedNotifications([makeNotification()], 1)
 			const wrapper = await mountBox()

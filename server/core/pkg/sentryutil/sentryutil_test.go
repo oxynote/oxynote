@@ -31,6 +31,24 @@ func Test_Setup(t *testing.T) {
 		"Successful setup without deduplication": {
 			Config: Config{},
 		},
+		"Successful setup that drops the server name": {
+			Config: Config{},
+			Check: func(t *testing.T) {
+				t.Helper()
+
+				evt := sentry.CurrentHub().Client().Options().BeforeSend(
+					&sentry.Event{
+						ServerName: "private-host",
+						Exception:  []sentry.Exception{{Type: "boom"}},
+					},
+					nil,
+				)
+
+				require.NotNil(t, evt)
+				assert.Empty(t, evt.ServerName)
+				assert.Equal(t, []sentry.Exception{{Type: "boom"}}, evt.Exception)
+			},
+		},
 		"Successful setup with deduplication": {
 			Config: Config{
 				Deduplication: DeduplicationConfig{

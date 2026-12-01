@@ -151,7 +151,7 @@ describe("<AppsSection>", { concurrent: false }, () => {
 	}) => {
 		seedApps({})
 		mockEndpoint("GET", "/api/github/install", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSection()
 
@@ -189,7 +189,7 @@ describe("<AppsSection>", { concurrent: false }, () => {
 	}) => {
 		seedApps({})
 		mockEndpoint("GET", "/api/slack/install", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSection()
 
@@ -219,7 +219,7 @@ describe("<AppsSection>", { concurrent: false }, () => {
 	it("warns when github cannot be disconnected", async ({ expect }) => {
 		seedApps({ gitHub: { connected: true, configured: true } })
 		mockEndpoint("DELETE", "/api/github", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSection()
 
@@ -249,7 +249,7 @@ describe("<AppsSection>", { concurrent: false }, () => {
 	it("warns when slack cannot be disconnected", async ({ expect }) => {
 		seedApps({ slack: { connected: true, configured: true } })
 		mockEndpoint("DELETE", "/api/slack", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSection()
 

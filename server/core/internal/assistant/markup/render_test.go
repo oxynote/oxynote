@@ -3,6 +3,7 @@ package markup
 import (
 	"encoding/json"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -31,6 +32,34 @@ func loadFixture(t *testing.T, name string) document.RootBlock {
 	require.NoError(t, json.Unmarshal(data, &root))
 
 	return root
+}
+
+func Test_IDs(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string][]document.Block{
+		"Placed grid": {placedTestGrid(t)},
+	}
+
+	for _, name := range _fixtures {
+		cc[name] = loadFixture(t, name).Content
+	}
+
+	tagID := regexp.MustCompile(`<[^ />]+ id="([^"]*)"`)
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			var want []string
+
+			for _, m := range tagID.FindAllStringSubmatch(Render(c), -1) {
+				want = append(want, m[1])
+			}
+
+			assert.Equal(t, want, IDs(c))
+		})
+	}
 }
 
 func Test_Render(t *testing.T) {

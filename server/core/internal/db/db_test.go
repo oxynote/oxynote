@@ -82,7 +82,7 @@ func TestMain(m *testing.M) {
 			_pgUser,
 			_pgPass,
 		),
-		pgDocker.WithVersion("18.6-alpine"),
+		pgDocker.WithVersion("18.7-alpine"),
 	))
 	if err != nil {
 		panic("cannot set up: " + err.Error())

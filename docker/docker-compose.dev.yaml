@@ -121,7 +121,7 @@ services:
         max-file: "3"
   victorialogs:
     container_name: victorialogs
-    image: victoriametrics/victoria-logs:v1.54.0
+    image: victoriametrics/victoria-logs:v1.55.0
     command:
       - -storageDataPath=/vlogs
       - -retentionPeriod=14d
@@ -159,7 +159,7 @@ services:
         max-size: 10m
         max-file: "3"
   postgres:
-    image: postgres:18.6-alpine
+    image: postgres:18.7-alpine
     command: ["postgres", "-c", "log_checkpoints=off"]
     volumes:
       - postgres_data:/var/lib/postgresql
@@ -181,7 +181,7 @@ services:
         max-size: 10m
         max-file: "3"
   mariadb:
-    image: mariadb:12.3.3-noble
+    image: mariadb:12.3.4-noble
     command: ["--log-warnings=1"]
     volumes:
       - mariadb_data:/var/lib/mysql
@@ -217,7 +217,7 @@ services:
         max-file: "3"
   valkey:
     container_name: valkey
-    image: valkey/valkey:9.1.3-alpine
+    image: valkey/valkey:9.2.1-alpine
     command: ["valkey-server", "--loglevel", "warning"]
     volumes:
       - valkey_data:/data
@@ -235,7 +235,7 @@ services:
         max-file: "3"
   changedetection:
     container_name: changedetection
-    image: dgtlmoon/changedetection.io:0.70.3
+    image: dgtlmoon/changedetection.io:0.70.4
     volumes:
       - changedetection_data:/datastore
     environment:
@@ -269,7 +269,7 @@ services:
       - MAX_CONCURRENT_CHROME_PROCESSES=10
       - LOG_LEVEL=WARNING
   grafana:
-    image: grafana/grafana:13.3.1
+    image: grafana/grafana:13.3.2
     container_name: grafana
     ports:
       - "8083:3000"

@@ -80,6 +80,7 @@ func Setup(cfg Config) (func(), error) {
 		BeforeSend: func(e *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 			// NOTE: Remove default info.
 			e.Modules = nil
+			e.ServerName = ""
 
 			// NOTE: In case the deduplication is enabled, we marshal the
 			// exception array as it includes the error and the stacktrace.

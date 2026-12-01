@@ -116,7 +116,7 @@ describe("useUserAPI", { concurrent: false }, () => {
 		}) => {
 			seedQueryData(SPOTLIGHTS_KEY, { star: SpotlightState.Shown })
 			const put = mockEndpoint("PUT", "/api/users/spotlights", () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const reads = mockEndpoint("GET", "/api/users/spotlights", () => ({
 				star: SpotlightState.Shown,
@@ -145,7 +145,7 @@ describe("useUserAPI", { concurrent: false }, () => {
 			})
 			await put.reached
 			seedQueryData(SPOTLIGHTS_KEY, { star: null })
-			put.reject(createError({ statusCode: 500 }))
+			put.reject(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 

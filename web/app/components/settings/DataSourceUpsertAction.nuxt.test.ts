@@ -373,7 +373,7 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			mockEndpoint("POST", "/api/data-sources", () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const wrapper = await mountAction({
 				creationType: DataSourceType.Prometheus,
@@ -709,7 +709,7 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			mockEndpoint("PUT", `/api/data-sources/${EXISTING.id}`, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const wrapper = await mountAction({ updateTarget: EXISTING })
 			await fields(wrapper).name.setValue("Staging metrics")
@@ -1083,7 +1083,7 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 					"URL",
 					expect.stringMatching(/^Username/),
 					expect.stringMatching(/^Password/),
-					expect.stringMatching(/^Trusted Certificate/),
+					expect.stringMatching(/^Trusted certificate/),
 				])
 			},
 		)
@@ -1098,7 +1098,7 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 				"Name",
 				"URL",
 				"Token",
-				expect.stringMatching(/^Trusted Certificate/),
+				expect.stringMatching(/^Trusted certificate/),
 			])
 		})
 	})

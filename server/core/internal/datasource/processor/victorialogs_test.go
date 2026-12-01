@@ -36,7 +36,7 @@ const (
 
 // _victoriaLogsVersions are the VictoriaLogs image tags the integration
 // tests run against: the oldest supported release and the newest.
-var _victoriaLogsVersions = []string{"v1.40.0", "v1.54.0"}
+var _victoriaLogsVersions = []string{"v1.40.0", "v1.55.0"}
 
 // _victoriaLogsAddrs maps a VictoriaLogs version to the address of its
 // container.

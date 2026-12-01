@@ -3,6 +3,7 @@
 import { Avatar, Style } from "@dicebear/core"
 import planets from "@dicebear/styles/planets.json"
 import shadows from "@dicebear/styles/shadows.json"
+import { fnv1a } from "~/utils/hash"
 
 export type AvatarKind =
 	"user" | "organization" | "deleted-user" | "invited-user"
@@ -14,6 +15,8 @@ const STAR_PROBABILITY = 25
 const STAR_SCALE = 3
 const SPARKLE_SCALE = 2.2
 const MOON_SCALE = 1.6
+// one organization in this many gets a moving planet
+const ANIMATED_ONE_IN = 5
 
 const userStyle = new Style(shadows)
 const organizationStyle = new Style(readablePlanets())
@@ -63,11 +66,9 @@ function draw(kind: AvatarKind, seed: string) {
 		})
 	}
 
-	// always a still planet. The browser redraws an animated one on every
-	// frame for as long as the page is open
 	return new Avatar(organizationStyle, {
 		seed,
-		animationVariant: "none",
+		animation: fnv1a(seed) % ANIMATED_ONE_IN === 0,
 		planetColor: PLANET_COLORS,
 		starVariant: ["large", "sparkle"],
 		moonsVariant: ["one", "two"],

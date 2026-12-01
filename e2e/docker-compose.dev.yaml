@@ -129,7 +129,7 @@ services:
         condition: service_healthy
 
   postgres:
-    image: postgres:18.6-alpine
+    image: postgres:18.7-alpine
     command: ["postgres", "-c", "log_checkpoints=off"]
     environment:
       POSTGRES_USER: devuser
@@ -159,7 +159,7 @@ services:
   # name of its twin, so the Caddyfile and the internal addresses stay the
   # same. The images are the ones built above.
   caddy-oidc:
-    image: caddy:2.11.7-alpine
+    image: caddy:2.11.9-alpine
     volumes:
       - ../docker/Caddyfile:/etc/caddy/Caddyfile
     ports:
@@ -263,7 +263,7 @@ services:
         condition: service_healthy
 
   postgres-oidc:
-    image: postgres:18.6-alpine
+    image: postgres:18.7-alpine
     command: ["postgres", "-c", "log_checkpoints=off"]
     environment:
       POSTGRES_USER: devuser

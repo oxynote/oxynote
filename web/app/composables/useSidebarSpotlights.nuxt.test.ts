@@ -182,7 +182,7 @@ function arrange(options: {
 	}))
 	const spotlightWrites = mockEndpoint("PUT", "/api/users/spotlights", () => {
 		if (options.failWrite) {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		}
 
 		return null

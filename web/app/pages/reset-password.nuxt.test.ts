@@ -129,7 +129,7 @@ describe("<reset-password>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const calls = mockAuthEndpoint("reset-password", () => {
-			throw createError({ statusCode: 400 })
+			throw createError({ status: 400 })
 		})
 		const wrapper = await mountResetPassword()
 

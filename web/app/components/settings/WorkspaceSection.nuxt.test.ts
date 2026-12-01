@@ -361,7 +361,7 @@ describe("<WorkspaceSection>", { concurrent: false }, () => {
 	it("warns when the name cannot be saved", async ({ expect }) => {
 		seedWorkspace()
 		mockAuthEndpoint("organization/update", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const { wrapper } = await mountSection()
 
@@ -405,7 +405,7 @@ describe("<WorkspaceSection>", { concurrent: false }, () => {
 	it("warns when the logo upload fails", async ({ expect }) => {
 		seedWorkspace()
 		mockEndpoint("PUT", "/api/organizations/logo", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const { wrapper } = await mountSection()
 

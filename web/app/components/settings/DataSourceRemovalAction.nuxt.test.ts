@@ -118,7 +118,7 @@ describe("<DataSourceRemovalAction>", { concurrent: false }, () => {
 
 	it("warns and stays open when the removal fails", async ({ expect }) => {
 		mockEndpoint("DELETE", `/api/data-sources/${DATA_SOURCE.id}`, () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountAction()
 

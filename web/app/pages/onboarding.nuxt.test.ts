@@ -92,7 +92,7 @@ describe("<onboarding>", { concurrent: false }, () => {
 
 	it("warns and stays put when signing out fails", async ({ expect }) => {
 		const signOuts = mockSignOut(() => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountOnboarding()
 
@@ -164,7 +164,7 @@ describe("<onboarding>", { concurrent: false }, () => {
 	}) => {
 		const creation = mockWorkspaceCreation({
 			checkSlug: () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			},
 		})
 		const wrapper = await mountOnboarding()
@@ -211,7 +211,7 @@ describe("<onboarding>", { concurrent: false }, () => {
 	it("warns when the workspace cannot be created", async ({ expect }) => {
 		const creation = mockWorkspaceCreation({
 			create: () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			},
 		})
 		const wrapper = await mountOnboarding()
@@ -241,7 +241,7 @@ describe("<onboarding>", { concurrent: false }, () => {
 	}) => {
 		const creation = mockWorkspaceCreation({
 			setActive: () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			},
 		})
 		const wrapper = await mountOnboarding()
