@@ -100,12 +100,11 @@ controller, on `/api/auth/sign-in/`, `/api/auth/sign-up/`,
 
 ## OpenShift and OKD
 
-The chart runs under the default `restricted-v2` SCC of OpenShift and OKD,
-its upstream distribution. There the pod sets no uid, gid or fsGroup, so
-the SCC assigns them from the namespace's range. The chart finds either
-platform through the `security.openshift.io/v1` API. A render without a
-cluster, such as `helm template`, needs
-`--api-versions security.openshift.io/v1`.
+The chart runs under the default `restricted-v2` SCC of OpenShift and OKD.
+There the pod sets no uid, gid or fsGroup, and the SCC assigns the uid and
+fsGroup from the namespace's range. The chart finds either platform through
+the `security.openshift.io/v1` API. A render without a cluster, such as
+`helm template`, needs `--api-versions security.openshift.io/v1`.
 
 Both turn an Ingress into a Route. For TLS at the router, add the
 annotation `route.openshift.io/termination: edge` to the Ingress.

@@ -39,10 +39,9 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
 {{- /*
-on OpenShift and OKD the SCC picks the uid, gid and fsGroup from the
-namespace's range, and restricted-v2 refuses the image's own 65532. So the
-pod leaves them unset there. A render without a cluster passes the API with
---api-versions security.openshift.io/v1.
+on OpenShift and OKD, restricted-v2 assigns the uid and fsGroup from the
+namespace's range and refuses 65532. So the pod sets no uid, gid or fsGroup
+there.
 */}}
 {{- define "oxynote.openshift" -}}
 {{- if .Capabilities.APIVersions.Has "security.openshift.io/v1" }}true{{ end }}
