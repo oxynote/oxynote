@@ -375,7 +375,7 @@ func Test_insertBlocks_Exec(t *testing.T) {
 		// before an empty paragraph the write itself put last.
 		"Appended in order": {
 			Tool:       insertBlocks{docTarget: target, Position: _positionEnd, Content: two},
-			Ops:        []string{`"kind":"append"`, `"kind":"insert","position":"after"`},
+			Ops:        []string{`"kind":"append","block":{"type":"paragraph","content":[{"type":"text","text":"one"}]`, `"kind":"insert","position":"after"`},
 			CheckCalls: 1,
 			ApplyCalls: 1,
 		},
@@ -624,7 +624,7 @@ func Test_replaceBlocks_Exec(t *testing.T) {
 		},
 		"Nested block kept by its id": {
 			Tool:       replaceBlocks{docTarget: target, BlockUID: "c", Content: `<callout id="c" icon="lucide:info"><p id="cp">inside</p><p>more</p></callout>`},
-			Ops:        []string{`"kind":"replace","block_uid":"c"`},
+			Ops:        []string{`"kind":"replace","block_uid":"c","block":{"type":"calloutBlock","content":[{"type":"paragraph","content":[{"type":"text","text":"inside"}],"attrs":{"uid":"cp"}},{"type":"paragraph","content":[{"type":"text","text":"more"}]`},
 			FetchCalls: 1,
 			CheckCalls: 1,
 			ApplyCalls: 1,
