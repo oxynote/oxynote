@@ -112,8 +112,8 @@ type plannedPage struct {
 	// a folder, and empty otherwise.
 	dir string
 
-	// page is the converted Markdown file.
-	page Page
+	// converted is the converted Markdown file.
+	converted page
 
 	// doc is the document the page becomes.
 	doc document.Document
@@ -292,14 +292,14 @@ func (tb *treeBuilder) addPages(markdown []string, claimed map[string]bool) {
 // natural order of their file and folder names.
 func (pl *planner) createPage(p *plannedPage, parentID null.Value[xid.ID]) error {
 	if p.path != "" {
-		p.page = Convert(pl.data[p.path])
+		p.converted = convert(pl.data[p.path])
 
-		for _, l := range p.page.Losses {
+		for _, l := range p.converted.Losses {
 			pl.report.addLoss(l.Kind, Place{Path: p.path, Line: l.Line})
 		}
 	}
 
-	name := strutil.Ellipsize(cmp.Or(p.page.Name, _notionID.ReplaceAllString(p.label, ""), p.label), _maxNameRunes)
+	name := strutil.Ellipsize(cmp.Or(p.converted.Name, _notionID.ReplaceAllString(p.label, ""), p.label), _maxNameRunes)
 
 	doc, err := document.NewDocument(document.CreateInput{Name: name, ParentID: parentID}, pl.opts.OrganizationID, pl.opts.UserID)
 	if err != nil {
@@ -307,7 +307,7 @@ func (pl *planner) createPage(p *plannedPage, parentID null.Value[xid.ID]) error
 	}
 
 	if p.path != "" {
-		doc.Content = p.page.Content
+		doc.Content = p.converted.Content
 	}
 
 	p.doc = doc

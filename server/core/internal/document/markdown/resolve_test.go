@@ -484,15 +484,15 @@ func testOptions() Options {
 func newPlanned(t *testing.T, s Source) *plannedPage {
 	t.Helper()
 
-	page := Convert(s.Data)
+	converted := convert(s.Data)
 
-	doc, err := document.NewDocument(document.CreateInput{Name: cmpOrStem(page.Name, s.Path)}, "org", "user")
+	doc, err := document.NewDocument(document.CreateInput{Name: cmpOrStem(converted.Name, s.Path)}, "org", "user")
 	require.NoError(t, err)
 
-	doc.Content = page.Content
+	doc.Content = converted.Content
 	doc.ParentID = null.Value[xid.ID]{}
 
-	return &plannedPage{path: s.Path, label: fileStem(s.Path), page: page, doc: doc}
+	return &plannedPage{path: s.Path, label: fileStem(s.Path), converted: converted, doc: doc}
 }
 
 // newResolver returns a resolver over sources with the test options.

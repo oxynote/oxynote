@@ -29,7 +29,7 @@ func Test_converter_inline(t *testing.T) {
 	cc := map[string]struct {
 		Src    string
 		Result []run
-		Losses []Loss
+		Losses []loss
 	}{
 		"Text with a soft break": {
 			Src:    "a\nb",
@@ -56,7 +56,7 @@ func Test_converter_inline(t *testing.T) {
 		"Unsafe link": {
 			Src:    "[a](data:text/html,x)",
 			Result: []run{{text: "a"}},
-			Losses: []Loss{{Kind: LossUnsafeLink, Line: 1}},
+			Losses: []loss{{Kind: LossUnsafeLink, Line: 1}},
 		},
 		"URL autolink": {
 			Src:    "<https://x.io>",
@@ -69,7 +69,7 @@ func Test_converter_inline(t *testing.T) {
 		"Unsafe autolink": {
 			Src:    "<vbscript:x>",
 			Result: []run{{text: "vbscript:x"}},
-			Losses: []Loss{{Kind: LossUnsafeLink, Line: 1}},
+			Losses: []loss{{Kind: LossUnsafeLink, Line: 1}},
 		},
 		"Image inside a link": {
 			Src: `[![a *b*](i.png "T")](u)`,
@@ -89,7 +89,7 @@ func Test_converter_inline(t *testing.T) {
 		"Footnote reference": {
 			Src:    "a[^1]\n\n[^1]: n",
 			Result: []run{{text: "a"}, {text: "[1]"}},
-			Losses: []Loss{{Kind: LossFootnote, Line: 1}},
+			Losses: []loss{{Kind: LossFootnote, Line: 1}},
 		},
 		"Task check box": {
 			Src:    "- [ ] a",
@@ -150,7 +150,7 @@ func Test_converter_link(t *testing.T) {
 	cc := map[string]struct {
 		Src    string
 		Result []run
-		Losses []Loss
+		Losses []loss
 	}{
 		"Link": {
 			Src:    `[a](<my%20file.md> "T")`,
@@ -159,7 +159,7 @@ func Test_converter_link(t *testing.T) {
 		"Link with an unsafe scheme": {
 			Src:    "[a](<java&#9;script:x>)",
 			Result: []run{{text: "a", marks: bold}},
-			Losses: []Loss{{Kind: LossUnsafeLink, Line: 1}},
+			Losses: []loss{{Kind: LossUnsafeLink, Line: 1}},
 		},
 	}
 
@@ -179,12 +179,12 @@ func Test_converter_autoLink(t *testing.T) {
 	cc := map[string]struct {
 		Src    string
 		Result run
-		Losses []Loss
+		Losses []loss
 	}{
 		"URL":           {Src: "<https://x.io>", Result: run{text: "https://x.io", marks: []document.Mark{newLinkMark("https://x.io", "", false)}}},
 		"Bare URL":      {Src: "see www.x.io", Result: run{text: "www.x.io", marks: []document.Mark{newLinkMark("http://www.x.io", "", false)}}},
 		"Email":         {Src: "<a@b.c>", Result: run{text: "a@b.c", marks: []document.Mark{newLinkMark("mailto:a@b.c", "", false)}}},
-		"Unsafe scheme": {Src: "<javascript:x>", Result: run{text: "javascript:x"}, Losses: []Loss{{Kind: LossUnsafeLink, Line: 1}}},
+		"Unsafe scheme": {Src: "<javascript:x>", Result: run{text: "javascript:x"}, Losses: []loss{{Kind: LossUnsafeLink, Line: 1}}},
 	}
 
 	for cn, c := range cc {
@@ -204,7 +204,7 @@ func Test_converter_image(t *testing.T) {
 		Src    string
 		Marks  []document.Mark
 		Result run
-		Losses []Loss
+		Losses []loss
 	}{
 		"Image": {
 			Src:    "\n![a *b*](i.png \"T\")",
@@ -213,7 +213,7 @@ func Test_converter_image(t *testing.T) {
 		"Image with an unsafe scheme": {
 			Src:    "![a](vbscript:x)",
 			Result: run{text: "a"},
-			Losses: []Loss{{Kind: LossUnsafeLink, Line: 1}},
+			Losses: []loss{{Kind: LossUnsafeLink, Line: 1}},
 		},
 		"Image inside a link": {
 			Src:    "![a](i.png)",
@@ -240,7 +240,7 @@ func Test_converter_wikilink(t *testing.T) {
 	cc := map[string]struct {
 		Src    string
 		Result run
-		Losses []Loss
+		Losses []loss
 	}{
 		"Link": {
 			Src:    "[[Page|label]]",
@@ -257,7 +257,7 @@ func Test_converter_wikilink(t *testing.T) {
 		"Target with an unsafe scheme": {
 			Src:    "[[javascript:alert(1)|x]]",
 			Result: run{text: "x", marks: bold},
-			Losses: []Loss{{Kind: LossUnsafeLink, Line: 1}},
+			Losses: []loss{{Kind: LossUnsafeLink, Line: 1}},
 		},
 	}
 
@@ -277,7 +277,7 @@ func Test_converter_codeSpan(t *testing.T) {
 	cc := map[string]struct {
 		Marks  []document.Mark
 		Result run
-		Losses []Loss
+		Losses []loss
 	}{
 		"Plain code": {
 			Result: run{text: "x", marks: []document.Mark{{Type: _markCode}}},
@@ -285,12 +285,12 @@ func Test_converter_codeSpan(t *testing.T) {
 		"Code inside a link": {
 			Marks:  []document.Mark{newLinkMark("u", "", false)},
 			Result: run{text: "x", marks: []document.Mark{newLinkMark("u", "", false)}},
-			Losses: []Loss{{Kind: LossCodeInLink, Line: 1}},
+			Losses: []loss{{Kind: LossCodeInLink, Line: 1}},
 		},
 		"Code inside bold": {
 			Marks:  []document.Mark{{Type: _markBold}},
 			Result: run{text: "x", marks: []document.Mark{{Type: _markCode}}},
-			Losses: []Loss{{Kind: LossCodeWithMark, Line: 1}},
+			Losses: []loss{{Kind: LossCodeWithMark, Line: 1}},
 		},
 	}
 
@@ -312,11 +312,11 @@ func Test_converter_rawHTML(t *testing.T) {
 	cc := map[string]struct {
 		Src    string
 		Result []run
-		Losses []Loss
+		Losses []loss
 	}{
 		"Line break":           {Src: "a <BR/>", Result: []run{{hard: true}}},
-		"Comment":              {Src: "a <!-- c -->", Losses: []Loss{{Kind: LossHTMLComment, Line: 1}}},
-		"HTML element":         {Src: "a <kbd>", Losses: []Loss{{Kind: LossInlineHTML, Line: 1}}},
+		"Comment":              {Src: "a <!-- c -->", Losses: []loss{{Kind: LossHTMLComment, Line: 1}}},
+		"HTML element":         {Src: "a <kbd>", Losses: []loss{{Kind: LossInlineHTML, Line: 1}}},
 		"Closing HTML element": {Src: "a </kbd>"},
 		"Other tag":            {Src: "a <Foo bar>", Result: []run{{text: "<Foo bar>", marks: bold}}},
 		"Processing directive": {Src: "a <?php x ?>", Result: []run{{text: "<?php x ?>", marks: bold}}},
@@ -374,7 +374,7 @@ func Test_converter_paragraphLine(t *testing.T) {
 	cc := map[string]struct {
 		Runs   []run
 		Result string
-		Losses []Loss
+		Losses []loss
 	}{
 		"Blank line": {
 			Runs:   []run{{text: " "}, {soft: true}},
@@ -387,12 +387,12 @@ func Test_converter_paragraphLine(t *testing.T) {
 		"Images only": {
 			Runs:   []run{{image: &image{src: "1.png"}}, {text: " "}, {soft: true}, {image: &image{src: "2.png", linked: true, line: 2}}},
 			Result: `[{"type":"imageBlock","attrs":{"src":"1.png","alt":""}},{"type":"imageBlock","attrs":{"src":"2.png","alt":""}}]`,
-			Losses: []Loss{{Kind: LossImageInLink, Line: 2}},
+			Losses: []loss{{Kind: LossImageInLink, Line: 2}},
 		},
 		"Image and text": {
 			Runs:   []run{{text: "a "}, {image: &image{src: "1.png", alt: "b", line: 1}}},
 			Result: `[{"type":"paragraph","content":[{"type":"text","text":"a "},{"type":"text","text":"b","marks":[{"type":"link","attrs":{"href":"1.png"}}]}]}]`,
-			Losses: []Loss{{Kind: LossImageInText, Line: 1}},
+			Losses: []loss{{Kind: LossImageInText, Line: 1}},
 		},
 	}
 
@@ -420,7 +420,7 @@ func Test_converter_textNodes(t *testing.T) {
 	cc := map[string]struct {
 		Runs   []run
 		Result []document.Block
-		Losses []Loss
+		Losses []loss
 	}{
 		"Merged runs with the same marks": {
 			Runs:   []run{{text: " a", marks: bold}, {soft: true, marks: bold}, {text: "b ", marks: bold}},
@@ -429,7 +429,7 @@ func Test_converter_textNodes(t *testing.T) {
 		"Image with nothing to show": {
 			Runs:   []run{{text: "a"}, {image: &image{line: 2}}, {text: " b"}},
 			Result: []document.Block{{Type: document.BlockNodeText, Text: "a b"}},
-			Losses: []Loss{{Kind: LossImageInText, Line: 2}},
+			Losses: []loss{{Kind: LossImageInText, Line: 2}},
 		},
 		"Hard break reads as a space": {
 			Runs:   []run{{text: "a"}, {hard: true}, {text: "b"}},
@@ -440,14 +440,14 @@ func Test_converter_textNodes(t *testing.T) {
 			Result: []document.Block{
 				{Type: document.BlockNodeText, Text: "i.png", Marks: []document.Mark{link}},
 			},
-			Losses: []Loss{{Kind: LossImageInText, Line: 3}},
+			Losses: []loss{{Kind: LossImageInText, Line: 3}},
 		},
 		"Image embed inside bold text": {
 			Runs: []run{{marks: bold, image: &image{src: "i.png", alt: "a", title: "T", wikilink: true, line: 1}}},
 			Result: []document.Block{
 				{Type: document.BlockNodeText, Text: "a", Marks: []document.Mark{{Type: _markBold}, newLinkMark("i.png", "T", true)}},
 			},
-			Losses: []Loss{{Kind: LossImageInText, Line: 1}},
+			Losses: []loss{{Kind: LossImageInText, Line: 1}},
 		},
 	}
 

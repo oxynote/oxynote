@@ -322,7 +322,7 @@ func Test_converter_admonition(t *testing.T) {
 	cc := map[string]struct {
 		Src    string
 		Result string
-		Losses []Loss
+		Losses []loss
 	}{
 		"Admonition": {
 			Src:    "\n!!! bug\n    a",
@@ -334,7 +334,7 @@ func Test_converter_admonition(t *testing.T) {
 				{"type":"paragraph","content":[{"type":"text","text":"T","marks":[{"type":"bold"}]}]},
 				{"type":"paragraph","content":[{"type":"text","text":"a"}]}
 			]`,
-			Losses: []Loss{{Kind: LossContentTab, Line: 2}},
+			Losses: []loss{{Kind: LossContentTab, Line: 2}},
 		},
 	}
 
@@ -360,7 +360,7 @@ func Test_converter_callout(t *testing.T) {
 		Fold   string
 		Body   []document.Block
 		Result string
-		Losses []Loss
+		Losses []loss
 	}{
 		"Empty callout": {
 			Kind:   "note",
@@ -375,7 +375,7 @@ func Test_converter_callout(t *testing.T) {
 				{"type":"paragraph","content":[{"type":"text","text":"T","marks":[{"type":"bold"}]}]},
 				{"type":"paragraph","content":[{"type":"text","text":"a"}]}
 			]}]`,
-			Losses: []Loss{
+			Losses: []loss{
 				{Kind: LossCalloutFold, Line: 4},
 				{Kind: LossCalloutTitle, Line: 4},
 			},
@@ -384,7 +384,7 @@ func Test_converter_callout(t *testing.T) {
 			Kind:   "aside",
 			Body:   []document.Block{paragraph},
 			Result: `[{"type":"calloutBlock","attrs":{"icon":"lucide:text"},"content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]`,
-			Losses: []Loss{{Kind: LossCalloutType, Line: 4}},
+			Losses: []loss{{Kind: LossCalloutType, Line: 4}},
 		},
 		"Body the callout cannot hold": {
 			Kind: "warning",
@@ -394,7 +394,7 @@ func Test_converter_callout(t *testing.T) {
 				{"type":"paragraph","content":[{"type":"text","text":"a"}]},
 				{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"x"}]}
 			]}]`,
-			Losses: []Loss{{Kind: LossCalloutContent, Line: 4}},
+			Losses: []loss{{Kind: LossCalloutContent, Line: 4}},
 		},
 		"Titled body the callout cannot hold": {
 			Kind:  "tip",
@@ -404,7 +404,7 @@ func Test_converter_callout(t *testing.T) {
 				{"type":"paragraph","content":[{"type":"text","text":"T","marks":[{"type":"bold"}]}]},
 				{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"x"}]}
 			]}]`,
-			Losses: []Loss{
+			Losses: []loss{
 				{Kind: LossCalloutTitle, Line: 4},
 				{Kind: LossCalloutContent, Line: 4},
 			},

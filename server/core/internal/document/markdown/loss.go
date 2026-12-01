@@ -87,8 +87,8 @@ func (k *LossKind) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// Loss is one place where the conversion changed or dropped something.
-type Loss struct {
+// loss is one place where the conversion changed or dropped something.
+type loss struct {
 	// Kind specifies what changed.
 	Kind LossKind `json:"kind"`
 

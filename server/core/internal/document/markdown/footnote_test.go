@@ -82,12 +82,12 @@ func Test_footnoteDefinitions_Extend(t *testing.T) {
 func Test_converter_reportDroppedFootnotes(t *testing.T) {
 	cc := map[string]struct {
 		Src    string
-		Losses []Loss
+		Losses []loss
 	}{
 		"No footnotes":          {Src: "a"},
 		"Every definition used": {Src: "a[^1]\n\n[^1]: n"},
-		"Unused definition":     {Src: "a[^1]\n\n[^1]: n\n[^2]: m", Losses: []Loss{{Kind: LossFootnote, Line: 4}}},
-		"No definition used":    {Src: "a\n\n[^1]: n", Losses: []Loss{{Kind: LossFootnote, Line: 3}}},
+		"Unused definition":     {Src: "a[^1]\n\n[^1]: n\n[^2]: m", Losses: []loss{{Kind: LossFootnote, Line: 4}}},
+		"No definition used":    {Src: "a\n\n[^1]: n", Losses: []loss{{Kind: LossFootnote, Line: 3}}},
 	}
 
 	for cn, c := range cc {

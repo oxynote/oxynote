@@ -18,12 +18,12 @@ func TestMain(m *testing.M) {
 	goleak.VerifyTestMain(m)
 }
 
-func Test_Convert(t *testing.T) {
+func Test_convert(t *testing.T) {
 	cc := map[string]struct {
 		Src     string
 		Name    string
 		Content string
-		Losses  []Loss
+		Losses  []loss
 	}{
 		"Empty file": {
 			Src:     "",
@@ -71,7 +71,7 @@ func Test_Convert(t *testing.T) {
 			Src:     "---\ntitle: Doc\ntags: [a]\n---\n# Heading\n",
 			Name:    "Doc",
 			Content: `[{"type":"heading","attrs":{"level":1},"content":[{"type":"text","text":"Heading"}]}]`,
-			Losses:  []Loss{{Kind: LossFrontMatterKeys, Line: 1}},
+			Losses:  []loss{{Kind: LossFrontMatterKeys, Line: 1}},
 		},
 		"Invalid front matter stays Markdown": {
 			Src: "---\n: [\n---\nText",
@@ -80,7 +80,7 @@ func Test_Convert(t *testing.T) {
 				{"type":"heading","attrs":{"level":2},"content":[{"type":"text","text":": ["}]},
 				{"type":"paragraph","content":[{"type":"text","text":"Text"}]}
 			]`,
-			Losses: []Loss{{Kind: LossInvalidFrontMatter, Line: 1}},
+			Losses: []loss{{Kind: LossInvalidFrontMatter, Line: 1}},
 		},
 		"Byte order mark and CRLF line ends": {
 			Src:     "\uFEFF# T\r\n\r\nx\r\n",
@@ -90,7 +90,7 @@ func Test_Convert(t *testing.T) {
 		"Invalid UTF-8": {
 			Src:     "a\xffb",
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a�b"}]}]`,
-			Losses:  []Loss{{Kind: LossInvalidUTF8, Line: 1}},
+			Losses:  []loss{{Kind: LossInvalidUTF8, Line: 1}},
 		},
 		"Heading deeper than H3 becomes a bold paragraph": {
 			Src: "#### Deep `code`",
@@ -98,12 +98,12 @@ func Test_Convert(t *testing.T) {
 				{"type":"text","text":"Deep ","marks":[{"type":"bold"}]},
 				{"type":"text","text":"code","marks":[{"type":"code"}]}
 			]}]`,
-			Losses: []Loss{{Kind: LossHeadingLevel, Line: 1}},
+			Losses: []loss{{Kind: LossHeadingLevel, Line: 1}},
 		},
 		"Heading drops its formatting": {
 			Src:     "## A **b** [c](u)",
 			Content: `[{"type":"heading","attrs":{"level":2},"content":[{"type":"text","text":"A b c"}]}]`,
-			Losses:  []Loss{{Kind: LossHeadingFormatting, Line: 1}},
+			Losses:  []loss{{Kind: LossHeadingFormatting, Line: 1}},
 		},
 		"Code span inside a link or with a mark": {
 			Src: "[`x`](u) and\n**`y`**",
@@ -112,7 +112,7 @@ func Test_Convert(t *testing.T) {
 				{"type":"text","text":" and "},
 				{"type":"text","text":"y","marks":[{"type":"code"}]}
 			]}]`,
-			Losses: []Loss{
+			Losses: []loss{
 				{Kind: LossCodeInLink, Line: 1},
 				{Kind: LossCodeWithMark, Line: 2},
 			},
@@ -120,12 +120,12 @@ func Test_Convert(t *testing.T) {
 		"Unsafe link keeps its text": {
 			Src:     "[x](javascript:alert(1))",
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"x"}]}]`,
-			Losses:  []Loss{{Kind: LossUnsafeLink, Line: 1}},
+			Losses:  []loss{{Kind: LossUnsafeLink, Line: 1}},
 		},
 		"Unsafe autolink and a scheme split by a tab": {
 			Src:     "<javascript:alert(1)> [x](<java&#9;script:y>)",
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"javascript:alert(1) x"}]}]`,
-			Losses: []Loss{
+			Losses: []loss{
 				{Kind: LossUnsafeLink, Line: 1},
 				{Kind: LossUnsafeLink, Line: 1},
 			},
@@ -137,7 +137,7 @@ func Test_Convert(t *testing.T) {
 				{"type":"paragraph","content":[{"type":"text","text":"y"}]},
 				{"type":"paragraph","content":[{"type":"text","text":"f"}]}
 			]`,
-			Losses: []Loss{
+			Losses: []loss{
 				{Kind: LossUnsafeLink, Line: 1},
 				{Kind: LossUnsafeLink, Line: 3},
 				{Kind: LossUnsafeLink, Line: 5},
@@ -150,7 +150,7 @@ func Test_Convert(t *testing.T) {
 		"Front matter title that is not text": {
 			Src:     "---\ntitle: 2024\n---\nx",
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"x"}]}]`,
-			Losses:  []Loss{{Kind: LossFrontMatterKeys, Line: 1}},
+			Losses:  []loss{{Kind: LossFrontMatterKeys, Line: 1}},
 		},
 		"Linked or formatted image inside text keeps its marks": {
 			Src: "CI: [![b](b.svg)](https://ci) **x ![c](c.png)**",
@@ -161,7 +161,7 @@ func Test_Convert(t *testing.T) {
 				{"type":"text","text":"x ","marks":[{"type":"bold"}]},
 				{"type":"text","text":"c","marks":[{"type":"bold"},{"type":"link","attrs":{"href":"c.png"}}]}
 			]}]`,
-			Losses: []Loss{
+			Losses: []loss{
 				{Kind: LossImageInText, Line: 1},
 				{Kind: LossImageInText, Line: 1},
 			},
@@ -189,12 +189,12 @@ func Test_Convert(t *testing.T) {
 				{"type":"text","text":"see "},
 				{"type":"text","text":"a","marks":[{"type":"link","attrs":{"href":"1.png"}}]}
 			]}]`,
-			Losses: []Loss{{Kind: LossImageInText, Line: 1}},
+			Losses: []loss{{Kind: LossImageInText, Line: 1}},
 		},
 		"Image inside a link loses the link": {
 			Src:     "[![a](1.png)](https://x.io)",
 			Content: `[{"type":"imageBlock","attrs":{"src":"1.png","alt":"a"}}]`,
-			Losses:  []Loss{{Kind: LossImageInLink, Line: 1}},
+			Losses:  []loss{{Kind: LossImageInLink, Line: 1}},
 		},
 		"Nested bullet list": {
 			Src: "- a\n  - b\n- c",
@@ -232,7 +232,7 @@ func Test_Convert(t *testing.T) {
 					{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"b"}]}]}
 				]}
 			]`,
-			Losses: []Loss{
+			Losses: []loss{
 				{Kind: LossMixedTaskList, Line: 1},
 				{Kind: LossOrderedTaskList, Line: 1},
 			},
@@ -246,7 +246,7 @@ func Test_Convert(t *testing.T) {
 				]},
 				{"type":"listItem","content":[{"type":"paragraph"}]}
 			]}]`,
-			Losses: []Loss{{Kind: LossListItemStart, Line: 1}},
+			Losses: []loss{{Kind: LossListItemStart, Line: 1}},
 		},
 		"Blockquote": {
 			Src:     "> quote",
@@ -258,7 +258,7 @@ func Test_Convert(t *testing.T) {
 				{"type":"paragraph","content":[{"type":"text","text":"x","marks":[{"type":"link","attrs":{"href":"u"}}]}]},
 				{"type":"paragraph","content":[{"type":"text","text":"b"}]}
 			]}]`,
-			Losses: []Loss{{Kind: LossCodeInLink, Line: 1}},
+			Losses: []loss{{Kind: LossCodeInLink, Line: 1}},
 		},
 		"Blockquote that does not start with a paragraph": {
 			Src:     "> - a",
@@ -278,7 +278,7 @@ func Test_Convert(t *testing.T) {
 				{"type":"paragraph","content":[{"type":"text","text":"Title","marks":[{"type":"bold"}]}]},
 				{"type":"paragraph","content":[{"type":"text","text":"Body"}]}
 			]}]`,
-			Losses: []Loss{
+			Losses: []loss{
 				{Kind: LossCalloutFold, Line: 1},
 				{Kind: LossCalloutTitle, Line: 1},
 			},
@@ -286,7 +286,7 @@ func Test_Convert(t *testing.T) {
 		"Callout of an unknown type": {
 			Src:     "> [!custom]\n> x",
 			Content: `[{"type":"calloutBlock","attrs":{"icon":"lucide:text"},"content":[{"type":"paragraph","content":[{"type":"text","text":"x"}]}]}]`,
-			Losses:  []Loss{{Kind: LossCalloutType, Line: 1}},
+			Losses:  []loss{{Kind: LossCalloutType, Line: 1}},
 		},
 		"Callout holding code becomes a blockquote": {
 			Src: "> [!note]\n> ```\n> code\n> ```",
@@ -294,7 +294,7 @@ func Test_Convert(t *testing.T) {
 				{"type":"paragraph","content":[{"type":"text","text":"Note","marks":[{"type":"bold"}]}]},
 				{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"code"}]}
 			]}]`,
-			Losses: []Loss{{Kind: LossCalloutContent, Line: 1}},
+			Losses: []loss{{Kind: LossCalloutContent, Line: 1}},
 		},
 		"Blockquote with a marked first line": {
 			Src:     "> **[!NOTE]**",
@@ -309,7 +309,7 @@ func Test_Convert(t *testing.T) {
 				]},
 				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
 			]`,
-			Losses: []Loss{{Kind: LossCalloutTitle, Line: 1}},
+			Losses: []loss{{Kind: LossCalloutTitle, Line: 1}},
 		},
 		"Folded MkDocs admonitions": {
 			Src: "??? note\n    a\n\n???+ tip\n    b",
@@ -317,7 +317,7 @@ func Test_Convert(t *testing.T) {
 				{"type":"calloutBlock","attrs":{"icon":"mingcute:information-fill"},"content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]},
 				{"type":"calloutBlock","attrs":{"icon":"mingcute:bulb-fill"},"content":[{"type":"paragraph","content":[{"type":"text","text":"b"}]}]}
 			]`,
-			Losses: []Loss{
+			Losses: []loss{
 				{Kind: LossCalloutFold, Line: 1},
 				{Kind: LossCalloutFold, Line: 4},
 			},
@@ -328,7 +328,7 @@ func Test_Convert(t *testing.T) {
 				{"type":"paragraph","content":[{"type":"text","text":"Tab","marks":[{"type":"bold"}]}]},
 				{"type":"paragraph","content":[{"type":"text","text":"Body"}]}
 			]`,
-			Losses: []Loss{{Kind: LossContentTab, Line: 1}},
+			Losses: []loss{{Kind: LossContentTab, Line: 1}},
 		},
 		"Indented opening line is code": {
 			Src:     "    !!! note",
@@ -340,7 +340,7 @@ func Test_Convert(t *testing.T) {
 				{"type":"paragraph","content":[{"type":"text","text":"Hi","marks":[{"type":"bold"}]}]},
 				{"type":"paragraph","content":[{"type":"text","text":"Body"}]}
 			]}]`,
-			Losses: []Loss{{Kind: LossCalloutTitle, Line: 1}},
+			Losses: []loss{{Kind: LossCalloutTitle, Line: 1}},
 		},
 		"Docusaurus admonition holding a code fence with its closing line": {
 			Src: ":::note\n```md\n:::\n```\n:::",
@@ -348,7 +348,7 @@ func Test_Convert(t *testing.T) {
 				{"type":"paragraph","content":[{"type":"text","text":"Note","marks":[{"type":"bold"}]}]},
 				{"type":"codeBlock","attrs":{"language":"markdown"},"content":[{"type":"text","text":":::"}]}
 			]}]`,
-			Losses: []Loss{{Kind: LossCalloutContent, Line: 1}},
+			Losses: []loss{{Kind: LossCalloutContent, Line: 1}},
 		},
 		"Docusaurus opening line that never closes": {
 			Src: ":::tip\na\n\n# Later",
@@ -374,7 +374,7 @@ func Test_Convert(t *testing.T) {
 				{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"w"}]},
 				{"type":"codeBlock","attrs":{"language":null}}
 			]`,
-			Losses: []Loss{
+			Losses: []loss{
 				{Kind: LossFenceAttributes, Line: 5},
 				{Kind: LossFenceAttributes, Line: 9},
 				{Kind: LossFenceAttributes, Line: 13},
@@ -390,7 +390,7 @@ func Test_Convert(t *testing.T) {
 		"HTML block and comment": {
 			Src:     "<div>\nhi\n</div>\n\n<!-- c -->",
 			Content: `[{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<div>\nhi\n</div>"}]}]`,
-			Losses: []Loss{
+			Losses: []loss{
 				{Kind: LossHTMLBlock, Line: 1},
 				{Kind: LossHTMLComment, Line: 5},
 			},
@@ -398,12 +398,12 @@ func Test_Convert(t *testing.T) {
 		"HTML block with a closing line": {
 			Src:     "<script>\nx()\n</script>",
 			Content: `[{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<script>\nx()\n</script>"}]}]`,
-			Losses:  []Loss{{Kind: LossHTMLBlock, Line: 1}},
+			Losses:  []loss{{Kind: LossHTMLBlock, Line: 1}},
 		},
 		"Inline HTML": {
 			Src:     "a <kbd>K</kbd> b <!-- c --> Promise<T>",
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a K b  Promise<T>"}]}]`,
-			Losses: []Loss{
+			Losses: []loss{
 				{Kind: LossInlineHTML, Line: 1},
 				{Kind: LossHTMLComment, Line: 1},
 			},
@@ -411,7 +411,7 @@ func Test_Convert(t *testing.T) {
 		"Table": {
 			Src:     "| a | b |\n|---|---|\n| 1 | 2 |",
 			Content: `[{"type":"codeBlock","attrs":{"language":"markdown"},"content":[{"type":"text","text":"| a | b |\n|---|---|\n| 1 | 2 |"}]}]`,
-			Losses:  []Loss{{Kind: LossTableAsCode, Line: 1}},
+			Losses:  []loss{{Kind: LossTableAsCode, Line: 1}},
 		},
 		"Table right after a paragraph": {
 			Src: "Results:\n| a |\n|---|",
@@ -419,12 +419,12 @@ func Test_Convert(t *testing.T) {
 				{"type":"paragraph","content":[{"type":"text","text":"Results:"}]},
 				{"type":"codeBlock","attrs":{"language":"markdown"},"content":[{"type":"text","text":"| a |\n|---|"}]}
 			]`,
-			Losses: []Loss{{Kind: LossTableAsCode, Line: 2}},
+			Losses: []loss{{Kind: LossTableAsCode, Line: 2}},
 		},
 		"Table inside a blockquote": {
 			Src:     "> | a |\n> |---|",
 			Content: `[{"type":"blockquote","content":[{"type":"codeBlock","attrs":{"language":"markdown"},"content":[{"type":"text","text":"| a |\n|---|"}]}]}]`,
-			Losses:  []Loss{{Kind: LossTableAsCode, Line: 1}},
+			Losses:  []loss{{Kind: LossTableAsCode, Line: 1}},
 		},
 		"Footnotes": {
 			Src: "a[^1]\n\n[^1]: note",
@@ -434,7 +434,7 @@ func Test_Convert(t *testing.T) {
 					{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"note"}]}]}
 				]}
 			]`,
-			Losses: []Loss{
+			Losses: []loss{
 				{Kind: LossFootnote, Line: 1},
 				{Kind: LossFootnote, Line: 3},
 			},
@@ -464,12 +464,12 @@ func Test_Convert(t *testing.T) {
 		"Empty image inside text": {
 			Src:     "see ![]() here",
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"see  here"}]}]`,
-			Losses:  []Loss{{Kind: LossImageInText, Line: 1}},
+			Losses:  []loss{{Kind: LossImageInText, Line: 1}},
 		},
 		"Image embed inside text": {
 			Src:     "see ![[pic.png]]",
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"see "},{"type":"text","text":"pic.png","marks":[{"type":"link","attrs":{"href":"pic.png","wikilink":true}}]}]}]`,
-			Losses:  []Loss{{Kind: LossImageInText, Line: 1}},
+			Losses:  []loss{{Kind: LossImageInText, Line: 1}},
 		},
 		"Brackets that are no wikilink": {
 			Src:     "[[a]b]] [[open",
@@ -482,7 +482,7 @@ func Test_Convert(t *testing.T) {
 		"White space left at the edges is dropped": {
 			Src:     "<!-- c -->\n**x** ",
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"x","marks":[{"type":"bold"}]}]}]`,
-			Losses:  []Loss{{Kind: LossHTMLComment, Line: 1}},
+			Losses:  []loss{{Kind: LossHTMLComment, Line: 1}},
 		},
 		"Page name from a formatted H1": {
 			Src:     "# A `b` <c@d.e> [[w]] *e*\n\n![f\ng](x.png)",
@@ -492,7 +492,7 @@ func Test_Convert(t *testing.T) {
 		"Footnote definitions nothing refers to": {
 			Src:     "a\n\n[^1]: n",
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]`,
-			Losses:  []Loss{{Kind: LossFootnote, Line: 3}},
+			Losses:  []loss{{Kind: LossFootnote, Line: 3}},
 		},
 		"Footnote that starts with a list": {
 			Src: "a[^1]\n\n[^1]:\n    - x",
@@ -505,7 +505,7 @@ func Test_Convert(t *testing.T) {
 					]}
 				]}
 			]`,
-			Losses: []Loss{
+			Losses: []loss{
 				{Kind: LossFootnote, Line: 1},
 				{Kind: LossFootnote, Line: 3},
 			},
@@ -520,7 +520,7 @@ func Test_Convert(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			page := Convert([]byte(c.Src))
+			page := convert([]byte(c.Src))
 
 			assert.Equal(t, c.Name, page.Name)
 			assert.Equal(t, document.BlockNodeDoc, page.Content.Type)
@@ -535,7 +535,7 @@ func Test_converter_splitFrontMatter(t *testing.T) {
 		Src    string
 		Name   string
 		Rest   string
-		Losses []Loss
+		Losses []loss
 	}{
 		"No front matter": {
 			Src:  "x",
@@ -550,17 +550,17 @@ func Test_converter_splitFrontMatter(t *testing.T) {
 			Src:    "---\ntitle: T\ntags: [a]\n---\nx",
 			Name:   "T",
 			Rest:   "\n\n\n\nx",
-			Losses: []Loss{{Kind: LossFrontMatterKeys, Line: 1}},
+			Losses: []loss{{Kind: LossFrontMatterKeys, Line: 1}},
 		},
 		"Title that is not text": {
 			Src:    "---\ntitle: 2024\n---\nx",
 			Rest:   "\n\n\nx",
-			Losses: []Loss{{Kind: LossFrontMatterKeys, Line: 1}},
+			Losses: []loss{{Kind: LossFrontMatterKeys, Line: 1}},
 		},
 		"Invalid YAML": {
 			Src:    "---\n: [\n---\nx",
 			Rest:   "---\n: [\n---\nx",
-			Losses: []Loss{{Kind: LossInvalidFrontMatter, Line: 1}},
+			Losses: []loss{{Kind: LossInvalidFrontMatter, Line: 1}},
 		},
 	}
 
@@ -586,7 +586,7 @@ func Test_converter_addLoss(t *testing.T) {
 	c.addLoss(LossTableAsCode, 3)
 	c.addLoss(LossFootnote, 1)
 
-	assert.Equal(t, []Loss{{Kind: LossTableAsCode, Line: 3}, {Kind: LossFootnote, Line: 1}}, c.losses)
+	assert.Equal(t, []loss{{Kind: LossTableAsCode, Line: 3}, {Kind: LossFootnote, Line: 1}}, c.losses)
 }
 
 func Test_converter_line(t *testing.T) {
@@ -653,7 +653,7 @@ func Test_converter_heading(t *testing.T) {
 	cc := map[string]struct {
 		Src    string
 		Result string
-		Losses []Loss
+		Losses []loss
 	}{
 		"Plain heading": {
 			Src:    "### a",
@@ -662,7 +662,7 @@ func Test_converter_heading(t *testing.T) {
 		"Formatted heading": {
 			Src:    "# a *b*",
 			Result: `[{"type":"heading","attrs":{"level":1},"content":[{"type":"text","text":"a b"}]}]`,
-			Losses: []Loss{{Kind: LossHeadingFormatting, Line: 1}},
+			Losses: []loss{{Kind: LossHeadingFormatting, Line: 1}},
 		},
 		"Empty heading": {
 			Src:    "#",
@@ -671,7 +671,7 @@ func Test_converter_heading(t *testing.T) {
 		"Deep heading": {
 			Src:    "\n##### `a` b",
 			Result: `[{"type":"paragraph","content":[{"type":"text","text":"a","marks":[{"type":"code"}]},{"type":"text","text":" b","marks":[{"type":"bold"}]}]}]`,
-			Losses: []Loss{{Kind: LossHeadingLevel, Line: 2}},
+			Losses: []loss{{Kind: LossHeadingLevel, Line: 2}},
 		},
 	}
 
@@ -692,7 +692,7 @@ func Test_converter_blockquote(t *testing.T) {
 	cc := map[string]struct {
 		Src    string
 		Result string
-		Losses []Loss
+		Losses []loss
 	}{
 		"Plain quote": {
 			Src:    "> a\n> b",
@@ -705,7 +705,7 @@ func Test_converter_blockquote(t *testing.T) {
 		"Alert": {
 			Src:    "> [!TIP] Title\n> a",
 			Result: `[{"type":"calloutBlock","attrs":{"icon":"mingcute:bulb-fill"},"content":[{"type":"paragraph","content":[{"type":"text","text":"Title","marks":[{"type":"bold"}]}]},{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]`,
-			Losses: []Loss{{Kind: LossCalloutTitle, Line: 1}},
+			Losses: []loss{{Kind: LossCalloutTitle, Line: 1}},
 		},
 	}
 
@@ -725,7 +725,7 @@ func Test_converter_list(t *testing.T) {
 	cc := map[string]struct {
 		Src    string
 		Result string
-		Losses []Loss
+		Losses []loss
 	}{
 		"Bullet list": {
 			Src:    "- a",
@@ -742,17 +742,17 @@ func Test_converter_list(t *testing.T) {
 				{"type":"taskList","content":[{"type":"taskItem","attrs":{"checked":true},"content":[{"type":"paragraph","content":[{"type":"text","text":"b"}]}]}]},
 				{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"c"}]}]}]}
 			]`,
-			Losses: []Loss{{Kind: LossMixedTaskList, Line: 1}},
+			Losses: []loss{{Kind: LossMixedTaskList, Line: 1}},
 		},
 		"Ordered task list": {
 			Src:    "1. [ ] a",
 			Result: `[{"type":"taskList","content":[{"type":"taskItem","attrs":{"checked":false},"content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]}]`,
-			Losses: []Loss{{Kind: LossOrderedTaskList, Line: 1}},
+			Losses: []loss{{Kind: LossOrderedTaskList, Line: 1}},
 		},
 		"Item that starts with a quote": {
 			Src:    "- > a",
 			Result: `[{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph"},{"type":"blockquote","content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]}]}]`,
-			Losses: []Loss{{Kind: LossListItemStart, Line: 1}},
+			Losses: []loss{{Kind: LossListItemStart, Line: 1}},
 		},
 	}
 
@@ -772,7 +772,7 @@ func Test_converter_listItem(t *testing.T) {
 	cc := map[string]struct {
 		Src    string
 		Result string
-		Losses []Loss
+		Losses []loss
 	}{
 		"Plain item": {
 			Src:    "- a",
@@ -789,7 +789,7 @@ func Test_converter_listItem(t *testing.T) {
 		"Item that starts with code": {
 			Src:    "\n-     code",
 			Result: `{"type":"listItem","content":[{"type":"paragraph"},{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"code"}]}]}`,
-			Losses: []Loss{{Kind: LossListItemStart, Line: 2}},
+			Losses: []loss{{Kind: LossListItemStart, Line: 2}},
 		},
 	}
 
@@ -833,7 +833,7 @@ func Test_converter_fencedCode(t *testing.T) {
 	cc := map[string]struct {
 		Src    string
 		Result string
-		Losses []Loss
+		Losses []loss
 	}{
 		"No info": {
 			Src:    "```\na\n```",
@@ -842,7 +842,7 @@ func Test_converter_fencedCode(t *testing.T) {
 		"Info with no language": {
 			Src:    "```linenums=1\na\n```",
 			Result: `{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"a"}]}`,
-			Losses: []Loss{{Kind: LossFenceAttributes, Line: 1}},
+			Losses: []loss{{Kind: LossFenceAttributes, Line: 1}},
 		},
 		"Mermaid": {
 			Src:    "```Mermaid\ngraph\n```",
@@ -871,22 +871,22 @@ func Test_converter_htmlBlock(t *testing.T) {
 	cc := map[string]struct {
 		Src    string
 		Result string
-		Losses []Loss
+		Losses []loss
 	}{
 		"Comment": {
 			Src:    "<!-- a -->",
 			Result: `[]`,
-			Losses: []Loss{{Kind: LossHTMLComment, Line: 1}},
+			Losses: []loss{{Kind: LossHTMLComment, Line: 1}},
 		},
 		"Two comments": {
 			Src:    "<!-- a --><!-- b -->",
 			Result: `[{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<!-- a --><!-- b -->"}]}]`,
-			Losses: []Loss{{Kind: LossHTMLBlock, Line: 1}},
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
 		},
 		"Block with a closing line": {
 			Src:    "<pre>\na\n</pre>",
 			Result: `[{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<pre>\na\n</pre>"}]}]`,
-			Losses: []Loss{{Kind: LossHTMLBlock, Line: 1}},
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
 		},
 	}
 
@@ -914,7 +914,7 @@ func Test_converter_table(t *testing.T) {
 
 	block := c.table(find[*east.Table](t, root))
 	assert.JSONEq(t, `[{"type":"codeBlock","attrs":{"language":"markdown"},"content":[{"type":"text","text":"| a |\n|---|\n| 1 |"}]}]`, blocksJSON(t, []document.Block{block}))
-	assert.Equal(t, []Loss{{Kind: LossTableAsCode, Line: 3}}, c.losses)
+	assert.Equal(t, []loss{{Kind: LossTableAsCode, Line: 3}}, c.losses)
 }
 
 func Test_converter_tableSource(t *testing.T) {
@@ -951,7 +951,7 @@ func Test_converter_footnotes(t *testing.T) {
 		{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"one"}]}]},
 		{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"two"}]}]}
 	]}]`, blocksJSON(t, blocks))
-	assert.Equal(t, []Loss{{Kind: LossFootnote, Line: 3}}, c.losses)
+	assert.Equal(t, []loss{{Kind: LossFootnote, Line: 3}}, c.losses)
 }
 
 func Test_converter_lineOf(t *testing.T) {

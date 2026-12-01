@@ -72,8 +72,8 @@ var (
 	_infoAttribute = regexp.MustCompile(`^[\w-]+=`)
 )
 
-// Page is one converted Markdown file.
-type Page struct {
+// page is one converted Markdown file.
+type page struct {
 	// Name specifies the front matter title, or else the leading H1, which
 	// then leaves the content. It is empty when there is neither.
 	Name string
@@ -83,7 +83,7 @@ type Page struct {
 
 	// Losses specifies where the conversion changed or dropped something,
 	// in the order it found them.
-	Losses []Loss
+	Losses []loss
 }
 
 // converter holds the state of one file's conversion.
@@ -95,12 +95,12 @@ type converter struct {
 	lineStarts []int
 
 	// losses collects the losses found so far.
-	losses []Loss
+	losses []loss
 }
 
-// Convert converts one Markdown file. The file may start with a byte
+// convert converts one Markdown file. The file may start with a byte
 // order mark and use CRLF line ends.
-func Convert(src []byte) Page {
+func convert(src []byte) page {
 	c := &converter{}
 
 	content := strings.ReplaceAll(strings.TrimPrefix(string(src), "\uFEFF"), "\r\n", "\n")
@@ -136,7 +136,7 @@ func Convert(src []byte) Page {
 		blocks = []document.Block{newBlock(document.BlockNodeParagraph, nil, nil)}
 	}
 
-	return Page{
+	return page{
 		Name: name,
 		Content: document.RootBlock{
 			Type:    document.BlockNodeDoc,
@@ -177,7 +177,7 @@ func (c *converter) splitFrontMatter(src string) (string, string) {
 
 // addLoss records a loss of kind on line.
 func (c *converter) addLoss(kind LossKind, line int) {
-	c.losses = append(c.losses, Loss{Kind: kind, Line: line})
+	c.losses = append(c.losses, loss{Kind: kind, Line: line})
 }
 
 // line returns the 1-based line n starts on. A node added after parsing
