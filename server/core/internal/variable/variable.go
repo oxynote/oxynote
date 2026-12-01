@@ -683,8 +683,7 @@ func (vi Input) Validate() error {
 }
 
 // sanitize returns the input with the white space around its name and
-// around each option's value removed. The options are cloned first, so
-// Validate stays free of side effects.
+// around each option's value removed.
 func (vi Input) sanitize() Input {
 	vi.Name = strings.TrimSpace(vi.Name)
 
