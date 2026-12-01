@@ -10,36 +10,6 @@ const props = withDefaults(
 		size: "8.5",
 	},
 )
-const icon = computed((): { name: string; class?: string } => {
-	if (!props.dataSource) {
-		return { name: "devicon:prometheus" }
-	}
-
-	switch (props.dataSource.type) {
-		case DataSourceType.Prometheus:
-			return { name: "devicon:prometheus" }
-		case DataSourceType.VictoriaMetrics:
-			return {
-				name: "simple-icons:victoriametrics",
-				class: "text-data-source-victoriametrics",
-			}
-		case DataSourceType.Loki:
-			return { name: "custom-icons:loki" }
-		case DataSourceType.VictoriaLogs:
-			return { name: "custom-icons:victoria-logs" }
-		case DataSourceType.PostgreSQL:
-			return { name: "devicon:postgresql" }
-		case DataSourceType.Supabase:
-			return { name: "devicon:supabase" }
-		case DataSourceType.MySQL:
-			return { name: "devicon:mysql" }
-		case DataSourceType.MariaDB:
-			return { name: "devicon:mariadb" }
-		default:
-			// a newer server may send a type this build does not know
-			return { name: "devicon:prometheus" }
-	}
-})
 </script>
 <template>
 	<div
@@ -63,15 +33,7 @@ const icon = computed((): { name: string; class?: string } => {
 			)
 		"
 	>
-		<Icon
-			:name="icon.name"
-			:class="
-				cn(
-					'size-full shrink-0 rounded-full border border-background',
-					icon.class,
-				)
-			"
-		/>
+		<DataSourceLogo :type="props.dataSource.type" class="size-full" />
 		<div
 			:class="
 				cn(

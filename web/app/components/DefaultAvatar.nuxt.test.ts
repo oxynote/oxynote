@@ -54,11 +54,6 @@ describe("<DefaultAvatar>", () => {
 			expected: () => t("general.default-avatar.deleted-user"),
 		},
 		{
-			name: "says an invited user's picture is one",
-			input: { kind: "invited-user", name: "Ada" },
-			expected: () => t("general.default-avatar.invited-user"),
-		},
-		{
 			name: "stays silent when the name is written beside it",
 			input: { kind: "user", name: "Ada", decorative: true },
 			expected: () => "",

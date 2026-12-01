@@ -176,7 +176,7 @@ assistant-mcp:
       - any-glob-to-any-file:
           - web/app/components/editor/ai/**
           - web/app/components/AIChatSidebar.vue
-          - web/app/components/settings/McpSection.vue
+          - web/app/components/settings/mcp/**
           - web/app/composables/useAIChat.ts
           - web/app/composables/api/useMCPAPI.ts
           - web/app/utils/api/{ai,mcp}.ts
@@ -257,7 +257,7 @@ auth:
   - changed-files:
       - any-glob-to-any-file:
           - web/app/pages/{login,signup,reset-password,verify-email,accept-invite,oauth-consent,desktop-auth,auth-error}.vue
-          - web/app/components/settings/{PasswordChange,EmailChange,AccountDeletion,WorkspaceInvitation,WorkspaceMemberRemoval}Action.vue
+          - web/app/components/settings/{profile,members}/*Action.vue
           - web/app/plugins/{02.auth,electron-auth.client}.ts
           - web/app/composables/{useAuthSession,api/useAuthAPI}.ts
           - web/app/utils/{auth,member-roles,api/auth}.ts

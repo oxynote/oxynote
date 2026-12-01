@@ -7,8 +7,7 @@
 			"user-unnamed": "User avatar",
 			"organization": "Logo of {name}",
 			"organization-unnamed": "Workspace logo",
-			"deleted-user": "Avatar of a deleted user",
-			"invited-user": "Avatar of an invited user"
+			"deleted-user": "Avatar of a deleted user"
 		},
 		"document-page-title": "{suffix} - Oxynote",
 		"login-page-title": "Log In to Oxynote",

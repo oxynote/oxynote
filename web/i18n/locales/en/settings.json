@@ -2,6 +2,13 @@
 	"settings": {
 		"title": "Settings",
 		"description": "Manage your profile, workspace, and app integrations",
+		"back-button-screen-reader-hint": "Back to settings",
+		"version": "Oxynote {version}",
+		"groups": {
+			"account": "Account",
+			"workspace": "Workspace",
+			"connections": "Connections"
+		},
 		"optional-label": "(optional)",
 		"action-modals": {
 			"email-change": {
@@ -167,6 +174,18 @@
 				"error-message": {
 					"title": "{member} couldn't be removed",
 					"description": "An error occurred while trying to remove {member}. Please try again"
+				}
+			},
+			"workspace-invitation-revocation": {
+				"title": "Revoke Invitation",
+				"description": "Revoke the invitation sent to {email}?",
+				"submit-button": "Revoke invitation",
+				"success-message": {
+					"title": "Invitation to {email} was revoked"
+				},
+				"error-message": {
+					"title": "Invitation couldn't be revoked",
+					"description": "An error occurred while trying to revoke the invitation to {email}. Please try again"
 				}
 			},
 			"data-source-upsert": {
@@ -499,6 +518,10 @@
 		},
 		"profile": {
 			"title": "Profile",
+			"description": "How you appear in Oxynote and how you log in",
+			"security-title": "Security",
+			"notifications-title": "Notifications",
+			"danger-zone-title": "Danger Zone",
 			"image-label": "Profile picture",
 			"image-alt": "Profile picture",
 			"image-description": "Recommended size is 256x256px",
@@ -554,7 +577,10 @@
 			}
 		},
 		"workspace": {
-			"title": "Workspace",
+			"general-title": "General",
+			"general-description": "The logo, name and URL of this workspace",
+			"members-title": "Members",
+			"members-description": "Who can access this workspace and what they can do",
 			"logo-label": "Logo",
 			"logo-alt": "Workspace logo",
 			"logo-description": "Recommended size is 256x256px",
@@ -566,8 +592,10 @@
 			"url-description": "This is the URL you will use to access the workspace",
 			"url-change-button-screen-reader-hint": "Change workspace URL",
 			"invitation-button": "Invite",
-			"members-label": "Members ({current}/{max})",
-			"members-label-unlimited": "Members ({current})",
+			"members-label": "Members · {count}",
+			"pending-label": "Pending · {count}",
+			"members-limit": "{current} of {max} members (pending invitations included)",
+			"invitation-pending-description": "Invitation not accepted yet",
 			"members-option-button-screen-reader-hint": "Manage member",
 			"joined-label": "Joined",
 			"invited-label": "Invited",
@@ -586,6 +614,9 @@
 				},
 				"delete": {
 					"title": "Remove"
+				},
+				"revoke": {
+					"title": "Revoke invitation"
 				}
 			},
 			"success-messages": {
@@ -624,9 +655,11 @@
 		},
 		"apps": {
 			"title": "Apps",
+			"description": "The apps this workspace is connected to",
 			"github": {
 				"title": "GitHub",
 				"description": "Connect your GitHub organization to enable features like freshness hook updates based on your repository activity",
+				"description-non-admin": "Enables features like freshness hook updates based on your repository activity",
 				"connect": "Connect",
 				"disconnect": "Disconnect",
 				"connected": "Connected",
@@ -645,6 +678,7 @@
 			"slack": {
 				"title": "Slack",
 				"description": "Connect your Slack workspace to receive notifications and updates directly in your Slack account",
+				"description-non-admin": "Sends notifications and updates directly to your Slack account",
 				"connect": "Connect",
 				"disconnect": "Disconnect",
 				"connected": "Connected",
@@ -662,12 +696,13 @@
 			}
 		},
 		"mcp": {
-			"title": "MCP Connections",
+			"title": "MCP",
+			"description": "Give AI clients access to the pages and data sources of this workspace",
 			"endpoint-label": "Server URL",
 			"endpoint-description": "Add this server in your AI client, then authorize it in the browser",
 			"copy-button-screen-reader-hint": "Copy the server URL",
 			"copied": "Copied to clipboard",
-			"clients-label": "Authorized clients ({count})",
+			"clients-label": "Authorized Clients · {count}",
 			"no-clients": "No clients authorized yet",
 			"unknown-client": "Unknown client",
 			"authorized-label": "Authorized",
@@ -686,14 +721,26 @@
 			}
 		},
 		"data-sources": {
-			"title": "External Data Sources",
-			"not-connected": "Not connected",
+			"title": "Data Sources",
+			"nav-label": "Data sources",
+			"description": "The servers and databases your pages read metrics and logs from",
+			"filter-label": "Filter data sources",
+			"filters": {
+				"all": "All sources",
+				"metrics": "Metrics",
+				"logs": "Logs"
+			},
+			"connected-title": "Connected · {count}",
+			"available-title": "Available · {count}",
+			"none-connected": "No data sources connected yet",
+			"none-connected-non-admin": "No data sources connected yet. Ask an admin to connect one",
+			"none-matching-filter": "No connected data source matches this filter",
+			"type-and-url": "{type} · {url}",
 			"copy-url": "Copy URL",
 			"url-copied": "URL copied",
 			"prometheus": {
 				"title": "Prometheus",
-				"description": "Connect your Prometheus server and use it in metric monitoring blocks in your pages",
-				"connect": "Connect",
+				"description": "Query Prometheus with PromQL",
 				"connected-label": "Connected",
 				"option-button-screen-reader-hint": "Manage data source",
 				"options": {
@@ -725,8 +772,7 @@
 			},
 			"victoriametrics": {
 				"title": "VictoriaMetrics",
-				"description": "Connect your VictoriaMetrics server and use it in metric monitoring blocks in your pages",
-				"connect": "Connect",
+				"description": "Query VictoriaMetrics with MetricsQL",
 				"connected-label": "Connected",
 				"option-button-screen-reader-hint": "Manage data source",
 				"options": {
@@ -758,8 +804,7 @@
 			},
 			"loki": {
 				"title": "Loki",
-				"description": "Connect your Loki server and use it in live log blocks in your pages",
-				"connect": "Connect",
+				"description": "Query Loki with LogQL",
 				"connected-label": "Connected",
 				"option-button-screen-reader-hint": "Manage data source",
 				"options": {
@@ -791,8 +836,7 @@
 			},
 			"victorialogs": {
 				"title": "VictoriaLogs",
-				"description": "Connect your VictoriaLogs server and use it in live log blocks in your pages",
-				"connect": "Connect",
+				"description": "Query VictoriaLogs with LogsQL",
 				"connected-label": "Connected",
 				"option-button-screen-reader-hint": "Manage data source",
 				"options": {
@@ -824,8 +868,7 @@
 			},
 			"postgresql": {
 				"title": "PostgreSQL",
-				"description": "Connect your PostgreSQL server and use it in metric monitoring blocks in your pages",
-				"connect": "Connect",
+				"description": "Query a PostgreSQL database with SQL",
 				"connected-label": "Connected",
 				"option-button-screen-reader-hint": "Manage data source",
 				"options": {
@@ -858,8 +901,7 @@
 			},
 			"supabase": {
 				"title": "Supabase",
-				"description": "Connect your Supabase project and use it in metric monitoring blocks in your pages",
-				"connect": "Connect",
+				"description": "Query a Supabase project with SQL",
 				"connected-label": "Connected",
 				"option-button-screen-reader-hint": "Manage data source",
 				"options": {
@@ -892,8 +934,7 @@
 			},
 			"mysql": {
 				"title": "MySQL",
-				"description": "Connect your MySQL server and use it in metric monitoring blocks in your pages",
-				"connect": "Connect",
+				"description": "Query a MySQL database with SQL",
 				"connected-label": "Connected",
 				"option-button-screen-reader-hint": "Manage data source",
 				"options": {
@@ -926,8 +967,7 @@
 			},
 			"mariadb": {
 				"title": "MariaDB",
-				"description": "Connect your MariaDB server and use it in metric monitoring blocks in your pages",
-				"connect": "Connect",
+				"description": "Query a MariaDB database with SQL",
 				"connected-label": "Connected",
 				"option-button-screen-reader-hint": "Manage data source",
 				"options": {
