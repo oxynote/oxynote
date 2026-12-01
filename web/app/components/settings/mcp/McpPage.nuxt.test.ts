@@ -284,6 +284,13 @@ describe("<McpPage>", { concurrent: false }, () => {
 		const wrapper = await mountPage()
 		await findButtonByText(wrapper, t("settings.mcp.revoke")).trigger("click")
 		await settleMutations()
+		const confirmBtn = document.querySelector<HTMLButtonElement>(
+			'[data-testid="confirm-revoke-mcp"]',
+		)
+		expect(confirmBtn).not.toBeNull()
+		confirmBtn!.click()
+		await settleMutations()
+		await settleMutations()
 
 		expect(revocations).toHaveLength(1)
 		expect(revocations[0]?.body).toEqual({ id: "consent1" })
@@ -311,6 +318,12 @@ describe("<McpPage>", { concurrent: false }, () => {
 
 		const wrapper = await mountPage()
 		await findButtonByText(wrapper, t("settings.mcp.revoke")).trigger("click")
+		await settleMutations()
+		const confirmBtn = document.querySelector<HTMLButtonElement>(
+			'[data-testid="confirm-revoke-mcp"]',
+		)
+		expect(confirmBtn).not.toBeNull()
+		confirmBtn!.click()
 		await settleMutations()
 		await settleMutations()
 

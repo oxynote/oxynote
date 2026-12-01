@@ -80,6 +80,8 @@ function scopeLabel(scope: string) {
 	return scope
 }
 
+const pendingRevoke = ref<OAuthConsent | null>(null)
+
 async function revoke(id: string) {
 	try {
 		await revokeConsent.mutateAsync(id)
@@ -90,6 +92,15 @@ async function revoke(id: string) {
 			t("settings.mcp.errors.revoke.description"),
 		)
 	}
+}
+
+async function confirmRevoke() {
+	if (!pendingRevoke.value) {
+		return
+	}
+	const id = pendingRevoke.value.id
+	pendingRevoke.value = null
+	await revoke(id)
 }
 </script>
 <template>
@@ -156,7 +167,7 @@ async function revoke(id: string) {
 								type="button"
 								variant="ghost-plain-destructive"
 								:class="cn('p-0 text-sm')"
-								@click="revoke(consent.id)"
+								@click="pendingRevoke = consent"
 							>
 								{{ $t("settings.mcp.revoke") }}
 							</ShadcnUiButton>
@@ -165,5 +176,44 @@ async function revoke(id: string) {
 				</template>
 			</SettingsCard>
 		</template>
+		<ShadcnUiDialog
+			:open="pendingRevoke !== null"
+			@update:open="(val) => { if (!val) pendingRevoke = null }"
+		>
+			<ShadcnUiDialogContent
+				v-if="pendingRevoke"
+				class="max-h-[90dvh] w-[85dvw] overflow-y-auto p-6 text-foreground sm:w-110"
+			>
+				<ShadcnUiDialogHeader>
+					<ShadcnUiDialogTitle>
+						{{ $t("settings.mcp.revoke-modal.title") }}
+					</ShadcnUiDialogTitle>
+					<ShadcnUiDialogDescription>
+						{{
+							$t("settings.mcp.revoke-modal.description", {
+								client: clientLabel(pendingRevoke.clientId),
+							})
+						}}
+					</ShadcnUiDialogDescription>
+				</ShadcnUiDialogHeader>
+				<ShadcnUiDialogFooter class="mt-4 flex justify-end gap-2">
+					<ShadcnUiButton
+						type="button"
+						variant="outline"
+						@click="pendingRevoke = null"
+					>
+						{{ $t("settings.mcp.revoke-modal.cancel-button") }}
+					</ShadcnUiButton>
+					<ShadcnUiButton
+						type="button"
+						variant="destructive"
+						data-testid="confirm-revoke-mcp"
+						@click="confirmRevoke"
+					>
+						{{ $t("settings.mcp.revoke-modal.submit-button") }}
+					</ShadcnUiButton>
+				</ShadcnUiDialogFooter>
+			</ShadcnUiDialogContent>
+		</ShadcnUiDialog>
 	</SettingsPage>
 </template>

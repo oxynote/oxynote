@@ -713,6 +713,12 @@
 				"offline-access": "Stay connected"
 			},
 			"revoke": "Revoke",
+			"revoke-modal": {
+				"title": "Revoke MCP Connection",
+				"description": "Are you sure you want to revoke access for {client}?",
+				"cancel-button": "Cancel",
+				"submit-button": "Revoke"
+			},
 			"errors": {
 				"revoke": {
 					"title": "Client couldn't be revoked",
