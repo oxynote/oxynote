@@ -3127,6 +3127,27 @@ func Test_upsertBranchReviewer(t *testing.T) {
 			Inserts:  1,
 			Err:      assert.AnError,
 		},
+		"Error returned by the second Tx.UpdateBranchReviewer": {
+			Tx: &TxMock{
+				UpdateBranchReviewerFunc: func() func(context.Context, documentCore.BranchReviewer) (bool, error) {
+					calls := 0
+
+					return func(context.Context, documentCore.BranchReviewer) (bool, error) {
+						calls++
+						if calls == 2 {
+							return false, assert.AnError
+						}
+
+						return false, nil
+					}
+				}(),
+				InsertBranchReviewerFunc: writes(false),
+			},
+			Approved: true,
+			Updates:  2,
+			Inserts:  1,
+			Err:      assert.AnError,
+		},
 		"Reviewer approves": {
 			Tx:       &TxMock{UpdateBranchReviewerFunc: writes(true)},
 			Approved: true,

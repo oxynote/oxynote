@@ -567,6 +567,26 @@ export function createDocumentHooks({
 			documentSystemOnly.delete(data.documentName)
 
 			const persist = (async () => {
+				// the document is read before the first await, in the
+				// step that drained the maps above. A change that lands
+				// while the branch resolves goes to the next persist,
+				// together with who made it.
+				const update = {
+					name: documentTitle(data.document),
+					icon: data.document
+						.getText("icon")
+						.toJSON(),
+					content: transformer.fromYdoc(
+						data.document,
+						"content",
+					) as unknown,
+					maintainers,
+					editors,
+					renamer,
+					rawContent: encodeState(data.document),
+					system,
+				}
+
 				const { documentId, branchIdentifier } =
 					parseDocumentName(data.documentName)
 				const branchId = await resolveBranchId(
@@ -578,25 +598,7 @@ export function createDocumentHooks({
 				await core.storeBranchContent(
 					documentId,
 					branchId,
-					{
-						name: documentTitle(
-							data.document,
-						),
-						icon: data.document
-							.getText("icon")
-							.toJSON(),
-						content: transformer.fromYdoc(
-							data.document,
-							"content",
-						) as unknown,
-						maintainers,
-						editors,
-						renamer,
-						rawContent: encodeState(
-							data.document,
-						),
-						system,
-					},
+					update,
 				)
 			})()
 

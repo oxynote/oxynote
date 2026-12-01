@@ -191,6 +191,7 @@ test.describe("activity log", () => {
 		await page.keyboard.press("ControlOrMeta+A")
 		await page.keyboard.type("Shared window")
 		await addComment(other.page, "Opening thought")
+		await documentPersisted(other.page)
 
 		await expect
 			.poll(

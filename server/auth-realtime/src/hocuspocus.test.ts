@@ -11,6 +11,7 @@ import {
 } from "./hocuspocus.js"
 import { replaceYdocContent, transformer } from "./ydocument.js"
 import { EDITOR_SCHEMA_VERSION } from "@oxynote/common/schema-version"
+import type { BranchSummary } from "./core.js"
 import {
 	fragmentXml,
 	stubCore,
@@ -1231,6 +1232,58 @@ describe("createDocumentHooks", () => {
 	})
 
 	describe("onStoreDocument", () => {
+		// the branch resolves over the network, so the document can
+		// change while the persist waits for it.
+		it("stores the document as it was when the window closed", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			const branches =
+				Promise.withResolvers<BranchSummary[]>()
+			core.fetchBranches.mockReturnValue(branches.promise)
+			const hooks = hooksWith(core)
+			const doc = seededDocument()
+			await hooks.afterLoadDocument({ document: doc })
+
+			const stored = hooks.onStoreDocument({
+				documentName: "doc1-default",
+				document: doc,
+			})
+
+			const origin = applyRemote(doc, (client) => {
+				titleText(client).insert(0, "New ")
+			})
+			await hooks.onChange({
+				context: { session: SESSION },
+				documentName: "doc1-default",
+				transactionOrigin: origin,
+			})
+			branches.resolve([
+				{
+					branchId: "branch1",
+					default: true,
+					protected: false,
+				},
+			])
+			await stored
+			await hooks.onStoreDocument({
+				documentName: "doc1-default",
+				document: doc,
+			})
+
+			const first = core.storeBranchContent.mock.calls[0]?.[2]
+			const second =
+				core.storeBranchContent.mock.calls[1]?.[2]
+			expect(first?.name).toBe("Runbook")
+			expect(first?.renamer).toBeNull()
+			expect(second?.name).toBe("New Runbook")
+			expect(second?.renamer).toEqual({
+				userId: "user-1",
+				kind: "user",
+				clientId: null,
+			})
+		})
+
 		it("persists the document's name, icon and content as a user write", async ({
 			expect,
 		}) => {
