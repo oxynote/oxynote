@@ -37,3 +37,13 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- define "oxynote.claimName" -}}
 {{- .Values.persistence.existingClaim | default (printf "%s-data" (include "oxynote.fullname" .)) }}
 {{- end }}
+
+{{- /*
+on OpenShift and OKD the SCC picks the uid, gid and fsGroup from the
+namespace's range, and restricted-v2 refuses the image's own 65532. So the
+pod leaves them unset there. A render without a cluster passes the API with
+--api-versions security.openshift.io/v1.
+*/}}
+{{- define "oxynote.openshift" -}}
+{{- if .Capabilities.APIVersions.Has "security.openshift.io/v1" }}true{{ end }}
+{{- end }}
