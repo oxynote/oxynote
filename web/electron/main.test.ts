@@ -551,6 +551,7 @@ describe("main", { concurrent: false }, () => {
 				const result = protocolHandler()({ url: `oxynote://app${route}` })
 
 				await expect(result).resolves.toBe(mocks.responseMarker)
+				expect(mocks.statSyncMock).toHaveBeenCalledTimes(1)
 				expect(mocks.statSyncMock).toHaveBeenCalledWith(
 					path.join(rendererDist, route),
 					{ throwIfNoEntry: false },
