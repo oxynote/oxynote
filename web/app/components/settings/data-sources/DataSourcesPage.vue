@@ -108,8 +108,8 @@ async function copyURL(dataSource: DataSource) {
 				<ShadcnUiSelectContent inside-modal align="end">
 					<template v-for="(option, index) in FILTERS" :key="option">
 						<ShadcnUiSelectSeparator v-if="index === 1" />
-						<ShadcnUiSelectItem :value="option">
-							<span class="text-2sm text-popover-foreground">
+						<ShadcnUiSelectItem :value="option" class="py-0.75">
+							<span class="text-2sm leading-5 text-popover-foreground">
 								{{ $t(`settings.data-sources.filters.${option}`) }}
 							</span>
 						</ShadcnUiSelectItem>

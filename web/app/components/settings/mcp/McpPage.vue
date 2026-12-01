@@ -17,28 +17,38 @@ const endpointURL = computed(
 
 const consents = computed(() => fetchConsents.data.value ?? [])
 
-// client display names resolved lazily per consent; a failed lookup
-// leaves the id-based fallback in place.
-const clientNames = ref<Record<string, string>>({})
+// client display names are looked up per consent. A failed lookup or a
+// client without a name is kept as null, so its row shows the fallback.
+// Vue does not track Object.hasOwn on a reactive object, so a missing
+// name is checked against undefined.
+const clientNames = ref<Record<string, string | null>>({})
+// the list waits for the consents and every name lookup, so it shows once
+// in its final form instead of empty first and then with fallback names.
+const clientsReady = computed(
+	() =>
+		fetchConsents.status.value !== "pending" &&
+		consents.value.every(
+			(consent) => clientNames.value[consent.clientId] !== undefined,
+		),
+)
 
 watch(
 	consents,
 	async (list) => {
-		for (const consent of list) {
-			if (clientNames.value[consent.clientId] !== undefined) {
-				continue
-			}
+		const missing = list.filter(
+			(consent) => clientNames.value[consent.clientId] === undefined,
+		)
 
-			try {
-				const client = await fetchPublicClient(consent.clientId)
-
-				if (client.client_name) {
-					clientNames.value[consent.clientId] = client.client_name
+		await Promise.all(
+			missing.map(async ({ clientId }) => {
+				try {
+					const client = await fetchPublicClient(clientId)
+					clientNames.value[clientId] = client.client_name || null
+				} catch {
+					clientNames.value[clientId] = null
 				}
-			} catch {
-				// keep the fallback label; the list stays usable.
-			}
-		}
+			}),
+		)
 	},
 	{ immediate: true },
 )
@@ -108,41 +118,46 @@ async function revoke(id: string) {
 				</div>
 			</div>
 		</SettingsCard>
-		<SettingsSectionLabel class="mt-6">
-			{{ $t("settings.mcp.clients-label", { count: consents.length }) }}
-		</SettingsSectionLabel>
-		<SettingsCard>
-			<div v-if="consents.length === 0" class="text-2sm text-muted-foreground">
-				{{ $t("settings.mcp.no-clients") }}
-			</div>
-			<template v-for="(consent, index) in consents" :key="consent.id">
-				<div v-if="index > 0" class="my-3.5 h-px w-full bg-border" />
-				<div class="flex items-center justify-between gap-4">
-					<div class="flex min-w-0 flex-col">
-						<div class="truncate text-sm">
-							{{ clientLabel(consent.clientId) }}
-						</div>
-						<div class="truncate text-2sm text-muted-foreground">
-							{{ consent.scopes.map(scopeLabel).join(", ") }}
-						</div>
-					</div>
-					<div class="flex shrink-0 items-center gap-2 md:gap-4">
-						<SettingsDateColumn
-							v-if="isDesktop"
-							:label="$t('settings.mcp.authorized-label')"
-							:date="consent.createdAt"
-						/>
-						<ShadcnUiButton
-							type="button"
-							variant="ghost-plain-destructive"
-							:class="cn('p-0 text-sm')"
-							@click="revoke(consent.id)"
-						>
-							{{ $t("settings.mcp.revoke") }}
-						</ShadcnUiButton>
-					</div>
+		<template v-if="clientsReady">
+			<SettingsSectionLabel class="mt-6">
+				{{ $t("settings.mcp.clients-label", { count: consents.length }) }}
+			</SettingsSectionLabel>
+			<SettingsCard>
+				<div
+					v-if="consents.length === 0"
+					class="text-2sm text-muted-foreground"
+				>
+					{{ $t("settings.mcp.no-clients") }}
 				</div>
-			</template>
-		</SettingsCard>
+				<template v-for="(consent, index) in consents" :key="consent.id">
+					<div v-if="index > 0" class="my-3.5 h-px w-full bg-border" />
+					<div class="flex items-center justify-between gap-4">
+						<div class="flex min-w-0 flex-col">
+							<div class="truncate text-sm">
+								{{ clientLabel(consent.clientId) }}
+							</div>
+							<div class="truncate text-2sm text-muted-foreground">
+								{{ consent.scopes.map(scopeLabel).join(", ") }}
+							</div>
+						</div>
+						<div class="flex shrink-0 items-center gap-2 md:gap-4">
+							<SettingsDateColumn
+								v-if="isDesktop"
+								:label="$t('settings.mcp.authorized-label')"
+								:date="consent.createdAt"
+							/>
+							<ShadcnUiButton
+								type="button"
+								variant="ghost-plain-destructive"
+								:class="cn('p-0 text-sm')"
+								@click="revoke(consent.id)"
+							>
+								{{ $t("settings.mcp.revoke") }}
+							</ShadcnUiButton>
+						</div>
+					</div>
+				</template>
+			</SettingsCard>
+		</template>
 	</SettingsPage>
 </template>

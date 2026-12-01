@@ -502,6 +502,17 @@ describe("<BaseModal>", { concurrent: false }, () => {
 			},
 		)
 
+		it("focuses the first page row when going back after a deep link", async ({
+			expect,
+		}) => {
+			await mountModal("org-members")
+
+			teleportedButton(t("settings.back-button-screen-reader-hint")).click()
+			await nextTick()
+
+			expect(document.activeElement).toBe(navRow(t("settings.profile.title")))
+		})
+
 		it("falls back to the page list when the deep-linked page is missing", async ({
 			expect,
 		}) => {

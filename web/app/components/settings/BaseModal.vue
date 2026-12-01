@@ -149,11 +149,15 @@ async function openFromPageList(page: SettingsPageID) {
 	content.value?.focus()
 }
 
+// a deep link opens a page without passing the list, so there is no
+// picked row to return to. The first row takes focus instead.
 async function returnToPageList() {
 	selectedPage.value = null
 
 	await nextTick()
-	pageListFocus?.focus()
+	const target =
+		pageListFocus ?? content.value?.querySelector<HTMLElement>("nav button")
+	target?.focus()
 }
 </script>
 <template>

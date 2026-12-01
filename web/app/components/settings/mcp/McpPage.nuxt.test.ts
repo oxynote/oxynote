@@ -69,7 +69,7 @@ describe("<McpPage>", { concurrent: false }, () => {
 	}) => {
 		seedConsents([])
 
-		const wrapper = await mountSuspended(McpPage)
+		const wrapper = await mountPage()
 
 		expect(wrapper.text()).toContain(t("settings.mcp.endpoint-label"))
 		expect(wrapper.find("code").text()).toContain("/api/mcp")
@@ -80,7 +80,7 @@ describe("<McpPage>", { concurrent: false }, () => {
 	}) => {
 		seedConsents([])
 
-		const wrapper = await mountSuspended(McpPage)
+		const wrapper = await mountPage()
 
 		expect(wrapper.text()).toContain(
 			t("settings.mcp.clients-label", { count: 0 }),
@@ -93,7 +93,7 @@ describe("<McpPage>", { concurrent: false }, () => {
 		mockClientName("Claude Code")
 		seedConsents([makeConsent(), makeConsent({ id: "consent2" })])
 
-		const wrapper = await mountSuspended(McpPage)
+		const wrapper = await mountPage()
 
 		expect(wrapper.text()).toContain(
 			t("settings.mcp.clients-label", { count: 2 }),
@@ -105,8 +105,7 @@ describe("<McpPage>", { concurrent: false }, () => {
 		mockClientName("Claude Code")
 		seedConsents([makeConsent()])
 
-		const wrapper = await mountSuspended(McpPage)
-		await settleMutations()
+		const wrapper = await mountPage()
 
 		expect(wrapper.text()).toContain("Claude Code")
 		expect(wrapper.text()).toContain(
@@ -122,7 +121,7 @@ describe("<McpPage>", { concurrent: false }, () => {
 		const consent = makeConsent()
 		seedConsents([consent])
 
-		const wrapper = await mountSuspended(McpPage)
+		const wrapper = await mountPage()
 
 		expect(
 			wrapper
@@ -142,7 +141,7 @@ describe("<McpPage>", { concurrent: false }, () => {
 		mockClientName("Claude Code")
 		seedConsents([makeConsent()])
 
-		const wrapper = await mountSuspended(McpPage)
+		const wrapper = await mountPage()
 
 		expect.soft(revokeButtons(wrapper)).toHaveLength(1)
 		expect.soft(wrapper.findComponent(SettingsDateColumn).exists()).toBe(false)
@@ -157,8 +156,7 @@ describe("<McpPage>", { concurrent: false }, () => {
 		})
 		seedConsents([makeConsent()])
 
-		const wrapper = await mountSuspended(McpPage)
-		await settleMutations()
+		const wrapper = await mountPage()
 
 		expect(wrapper.text()).toContain(t("settings.mcp.unknown-client"))
 	})
@@ -173,8 +171,7 @@ describe("<McpPage>", { concurrent: false }, () => {
 		}))
 		seedConsents([makeConsent()])
 
-		const wrapper = await mountSuspended(McpPage)
-		await settleMutations()
+		const wrapper = await mountPage()
 
 		expect(wrapper.text()).toContain(t("settings.mcp.unknown-client"))
 	})
@@ -183,7 +180,7 @@ describe("<McpPage>", { concurrent: false }, () => {
 		mockClientName("Claude Code")
 		seedConsents([makeConsent({ scopes: ["data-sources:read"] })])
 
-		const wrapper = await mountSuspended(McpPage)
+		const wrapper = await mountPage()
 
 		expect(wrapper.text()).toContain(t("settings.mcp.scopes.data-sources-read"))
 	})
@@ -192,7 +189,7 @@ describe("<McpPage>", { concurrent: false }, () => {
 		mockClientName("Claude Code")
 		seedConsents([makeConsent({ scopes: ["offline_access"] })])
 
-		const wrapper = await mountSuspended(McpPage)
+		const wrapper = await mountPage()
 
 		expect(wrapper.text()).toContain(t("settings.mcp.scopes.offline-access"))
 	})
@@ -203,7 +200,7 @@ describe("<McpPage>", { concurrent: false }, () => {
 		mockClientName("Claude Code")
 		seedConsents([makeConsent({ scopes: ["documents:read", "wibble"] })])
 
-		const wrapper = await mountSuspended(McpPage)
+		const wrapper = await mountPage()
 
 		expect(wrapper.text()).toContain(
 			`${t("settings.mcp.scopes.documents-read")}, wibble`,
@@ -219,7 +216,7 @@ describe("<McpPage>", { concurrent: false }, () => {
 
 		seedConsents([])
 
-		const wrapper = await mountSuspended(McpPage)
+		const wrapper = await mountPage()
 		await findButtonByText(
 			wrapper,
 			t("settings.mcp.copy-button-screen-reader-hint"),
@@ -230,6 +227,24 @@ describe("<McpPage>", { concurrent: false }, () => {
 		expect(writeText).toHaveBeenCalledWith(expect.stringContaining("/api/mcp"))
 		expect(copyButton(wrapper).text()).toBe(t("settings.mcp.copied"))
 		expect(toast.custom).toHaveBeenCalledTimes(0)
+	})
+
+	it("shows no client list while a client's name is still being looked up", async ({
+		expect,
+	}) => {
+		mockEndpoint(
+			"GET",
+			`${AUTH_REALTIME_BASE}/oauth2/public-client`,
+			// never answers, so the lookup stays in flight
+			() => new Promise<never>(() => undefined),
+		)
+		seedConsents([makeConsent()])
+
+		const wrapper = await mountSuspended(McpPage)
+
+		expect.soft(wrapper.text()).not.toContain(t("settings.mcp.no-clients"))
+		expect.soft(wrapper.text()).not.toContain(t("settings.mcp.unknown-client"))
+		expect.soft(revokeButtons(wrapper)).toHaveLength(0)
 	})
 
 	it("revokes the client whose row was acted on", async ({ expect }) => {
@@ -244,7 +259,7 @@ describe("<McpPage>", { concurrent: false }, () => {
 		seedConsents([makeConsent()])
 		mockEndpoint("GET", `${AUTH_REALTIME_BASE}/oauth2/get-consents`, () => [])
 
-		const wrapper = await mountSuspended(McpPage)
+		const wrapper = await mountPage()
 		await findButtonByText(wrapper, t("settings.mcp.revoke")).trigger("click")
 		await settleMutations()
 
@@ -272,7 +287,7 @@ describe("<McpPage>", { concurrent: false }, () => {
 			makeConsent(),
 		])
 
-		const wrapper = await mountSuspended(McpPage)
+		const wrapper = await mountPage()
 		await findButtonByText(wrapper, t("settings.mcp.revoke")).trigger("click")
 		await settleMutations()
 		await settleMutations()
@@ -284,6 +299,14 @@ describe("<McpPage>", { concurrent: false }, () => {
 		expect(toast.custom).toHaveBeenCalledTimes(1)
 	})
 })
+
+// the client list shows once every client name lookup has settled
+async function mountPage() {
+	const wrapper = await mountSuspended(McpPage)
+	await settleMutations()
+
+	return wrapper
+}
 
 // each client row holds exactly one revoke button
 function revokeButtons(wrapper: VueWrapper) {
