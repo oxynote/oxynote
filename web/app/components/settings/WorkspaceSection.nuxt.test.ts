@@ -139,7 +139,7 @@ describe("<WorkspaceSection>", { concurrent: false }, () => {
 		}))
 		const { wrapper } = await mountSection()
 
-		await nameInput(wrapper).setValue("Acme-EU")
+		await nameInput(wrapper).setValue("Acme's-EU")
 		await nameInput(wrapper).trigger("blur")
 
 		// the save chains vee-validate's validation, the update request and
@@ -148,7 +148,7 @@ describe("<WorkspaceSection>", { concurrent: false }, () => {
 			expect(calls).toHaveLength(1)
 		}, WAIT_FOR_OPTIONS)
 		expect(calls[0]?.body).toEqual({
-			data: { name: "Acme-EU" },
+			data: { name: "Acme's-EU" },
 			organizationId: "org-1",
 		})
 	})

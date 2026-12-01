@@ -265,13 +265,13 @@ describe("<onboarding>", { concurrent: false }, () => {
 		const creation = mockWorkspaceCreation()
 		const wrapper = await mountOnboarding()
 
-		await submitWorkspace(wrapper, "Acme Corp", "acme-corp")
+		await submitWorkspace(wrapper, "My Team's Workspace", "acme-corp")
 
 		expect.soft(creation.slugChecks).toHaveLength(1)
 		expect.soft(creation.slugChecks[0]?.body).toEqual({ slug: "acme-corp" })
 		expect.soft(creation.creates).toHaveLength(1)
 		expect.soft(creation.creates[0]?.body).toMatchObject({
-			name: "Acme Corp",
+			name: "My Team's Workspace",
 			slug: "acme-corp",
 		})
 		expect.soft(creation.activations).toHaveLength(1)
