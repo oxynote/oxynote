@@ -54,14 +54,14 @@ func Test_Plan(t *testing.T) {
 				{Path: "docs/2-setup.md", Data: []byte("Setup")},
 				{Path: "docs/guides/a.md", Data: []byte("A")},
 				{Path: "docs/img/logo.png", Data: []byte("\x89PNG\r\n\x1a\n")},
-				{Path: "docs/notes.txt", Data: []byte("x")},
+				{Path: "docs/data.csv", Data: []byte("x")},
 			},
 			Skipped: []Skipped{{Path: "docs/.DS_Store", Reason: SkipHidden}},
 			Tree:    []string{"Docs < parent", "2-setup < Docs", "Deploy < Docs", "guides < Docs", "a < guides"},
 			Files:   1,
 			Report: Report{
 				Losses:  []LossGroup{{Kind: LossTableAsCode, Count: 1, Places: []Place{{Path: "docs/10-deploy.md", Line: 3}}}},
-				Skipped: []Skipped{{Path: "docs/.DS_Store", Reason: SkipHidden}, {Path: "docs/notes.txt", Reason: SkipUnreferenced}},
+				Skipped: []Skipped{{Path: "docs/.DS_Store", Reason: SkipHidden}, {Path: "docs/data.csv", Reason: SkipUnreferenced}},
 			},
 		},
 		"File whose name was repaired": {
@@ -203,6 +203,15 @@ func Test_planner_createPage(t *testing.T) {
 			Data:   map[string][]byte{"a.md": []byte("# Alpha\n\n#### x"), "b.md": []byte("")},
 			Tree:   []string{"export < parent", "Alpha < export", "b < export", "Notes < export"},
 			Losses: []LossGroup{{Kind: LossHeadingLevel, Count: 1, Places: []Place{{Path: "a.md", Line: 3}}}},
+		},
+		"Plain text and MDX files": {
+			Page: &plannedPage{label: "export", children: []*plannedPage{
+				{path: "notes.txt", label: "notes"},
+				{path: "guide.mdx", label: "guide"},
+			}},
+			Data:   map[string][]byte{"notes.txt": []byte("# Not a heading"), "guide.mdx": []byte("import x from 'x'\n\n# Guide")},
+			Tree:   []string{"export < parent", "Guide < export", "notes < export"},
+			Losses: []LossGroup{{Kind: LossMDXModule, Count: 1, Places: []Place{{Path: "guide.mdx", Line: 1}}}},
 		},
 		"Long name": {
 			Page: &plannedPage{label: strings.Repeat("x", 300)},

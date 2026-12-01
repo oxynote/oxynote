@@ -67,6 +67,9 @@ var (
 	// _frontMatter matches a YAML front matter block at the very start.
 	_frontMatter = regexp.MustCompile(`\A---[ \t]*\n((?s:.*?))\n---[ \t]*(?:\n|\z)`)
 
+	// _mdxModule matches the start of an MDX import or export block.
+	_mdxModule = regexp.MustCompile(`^(import|export)\s`)
+
 	// _infoAttribute matches a fence info word that is a key=value pair
 	// and not a language.
 	_infoAttribute = regexp.MustCompile(`^[\w-]+=`)
@@ -98,19 +101,12 @@ type converter struct {
 	losses []loss
 }
 
-// convert converts one Markdown file. The file may start with a byte
-// order mark and use CRLF line ends.
-func convert(src []byte) page {
+// convert converts one Markdown file. In an MDX file, the import and
+// export blocks are left out.
+func convert(src []byte, mdx bool) page {
 	c := &converter{}
 
-	content := strings.ReplaceAll(strings.TrimPrefix(string(src), "\uFEFF"), "\r\n", "\n")
-	if !utf8.ValidString(content) {
-		c.addLoss(LossInvalidUTF8, 1)
-
-		content = strings.ToValidUTF8(content, "\uFFFD")
-	}
-
-	name, content := c.splitFrontMatter(content)
+	name, content := c.splitFrontMatter(c.normalize(src))
 
 	c.src = []byte(content)
 	c.lineStarts = lineStarts(c.src)
@@ -121,8 +117,16 @@ func convert(src []byte) page {
 
 	root := _parser.Parse(text.NewReader(c.src), parser.WithContext(pc))
 	for n := root.FirstChild(); n != nil; n = n.NextSibling() {
-		if h, ok := n.(*ast.Heading); ok && h.Level == 1 && name == "" && n == root.FirstChild() {
+		if h, ok := n.(*ast.Heading); ok && h.Level == 1 && name == "" && len(blocks) == 0 {
 			name = strings.TrimSpace(plainText(h, c.src))
+
+			continue
+		}
+
+		// MDX reads a top-level block that starts with import or export as
+		// JavaScript, which has no place in a page.
+		if mdx && n.Kind() == ast.KindParagraph && _mdxModule.Match(c.src[n.Lines().At(0).Start:]) {
+			c.addLoss(LossMDXModule, c.line(n))
 
 			continue
 		}
@@ -144,6 +148,19 @@ func convert(src []byte) page {
 		},
 		Losses: c.losses,
 	}
+}
+
+// normalize returns src as text without a byte order mark, with LF line
+// ends, and with every byte that is not valid UTF-8 replaced.
+func (c *converter) normalize(src []byte) string {
+	content := strings.ReplaceAll(strings.TrimPrefix(string(src), "\uFEFF"), "\r\n", "\n")
+	if !utf8.ValidString(content) {
+		c.addLoss(LossInvalidUTF8, 1)
+
+		content = strings.ToValidUTF8(content, "\uFFFD")
+	}
+
+	return content
 }
 
 // splitFrontMatter returns the front matter title and the source with the

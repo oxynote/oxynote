@@ -286,7 +286,7 @@ func dropOversized(sources []Source) ([]Source, []Skipped) {
 
 	for _, s := range sources {
 		limit := _maxFileBytes
-		if isMarkdown(s.Path) {
+		if isPage(s.Path) {
 			limit = _maxMarkdownBytes
 		}
 
@@ -302,10 +302,11 @@ func dropOversized(sources []Source) ([]Source, []Skipped) {
 	return kept, skipped
 }
 
-// isMarkdown reports whether the file at name is a Markdown page.
-func isMarkdown(name string) bool {
+// isPage reports whether the file at name becomes a page: a Markdown
+// file, or a plain text file.
+func isPage(name string) bool {
 	switch strings.ToLower(path.Ext(name)) {
-	case ".md", ".markdown", ".mdx":
+	case ".md", ".markdown", ".mdx", ".txt":
 		return true
 	default:
 		return false

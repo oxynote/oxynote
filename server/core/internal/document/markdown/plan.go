@@ -160,7 +160,7 @@ func Plan(sources []Source, skipped []Skipped, opts Options) (Import, error) {
 		count = 1
 	)
 
-	if len(sources) == 1 && isMarkdown(sources[0].Path) {
+	if len(sources) == 1 && isPage(sources[0].Path) {
 		root = &plannedPage{path: sources[0].Path, label: fileStem(sources[0].Path)}
 	} else {
 		root, count = buildTree(sources, opts.Name)
@@ -214,7 +214,7 @@ func buildTree(sources []Source, name string) (*plannedPage, int) {
 	var markdown []string
 
 	for _, s := range sources {
-		if isMarkdown(s.Path) {
+		if isPage(s.Path) {
 			rel := strings.TrimPrefix(s.Path, prefix)
 			markdown = append(markdown, rel)
 			tb.folder(parentDir(rel))
@@ -292,7 +292,12 @@ func (tb *treeBuilder) addPages(markdown []string, claimed map[string]bool) {
 // natural order of their file and folder names.
 func (pl *planner) createPage(p *plannedPage, parentID null.Value[xid.ID]) error {
 	if p.path != "" {
-		p.converted = convert(pl.data[p.path])
+		switch ext := strings.ToLower(path.Ext(p.path)); ext {
+		case ".txt":
+			p.converted = convertText(pl.data[p.path])
+		default:
+			p.converted = convert(pl.data[p.path], ext == ".mdx")
+		}
 
 		for _, l := range p.converted.Losses {
 			pl.report.addLoss(l.Kind, Place{Path: p.path, Line: l.Line})

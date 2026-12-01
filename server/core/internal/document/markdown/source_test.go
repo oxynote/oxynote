@@ -314,7 +314,7 @@ func Test_dropOversized(t *testing.T) {
 	assert.Equal(t, []Skipped{{Path: "b.md", Reason: SkipTooLarge}}, skipped)
 }
 
-func Test_isMarkdown(t *testing.T) {
+func Test_isPage(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
@@ -325,6 +325,7 @@ func Test_isMarkdown(t *testing.T) {
 		"Long extension": {Name: "a.markdown", Result: true},
 		"MDX":            {Name: "a.mdx", Result: true},
 		"Image":          {Name: "a.png", Result: false},
+		"Plain text":     {Name: "notes.TXT", Result: true},
 		"No extension":   {Name: "README", Result: false},
 	}
 
@@ -332,7 +333,7 @@ func Test_isMarkdown(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, c.Result, isMarkdown(c.Name))
+			assert.Equal(t, c.Result, isPage(c.Name))
 		})
 	}
 }

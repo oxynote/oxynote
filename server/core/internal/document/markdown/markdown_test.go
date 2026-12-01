@@ -21,10 +21,28 @@ func TestMain(m *testing.M) {
 func Test_convert(t *testing.T) {
 	cc := map[string]struct {
 		Src     string
+		MDX     bool
 		Name    string
 		Content string
 		Losses  []loss
 	}{
+		"MDX import and export blocks": {
+			Src:  "import Tabs from '@theme/Tabs'\n\nexport const meta = {\n  a: 1,\n}\n\n# Title\n\nText about import x\n\n```js\nimport y from 'y'\n```",
+			MDX:  true,
+			Name: "Title",
+			Content: `[
+				{"type":"paragraph","content":[{"type":"text","text":"Text about import x"}]},
+				{"type":"codeBlock","attrs":{"language":"javascript"},"content":[{"type":"text","text":"import y from 'y'"}]}
+			]`,
+			Losses: []loss{
+				{Kind: LossMDXModule, Line: 1},
+				{Kind: LossMDXModule, Line: 3},
+			},
+		},
+		"Import line in a Markdown file": {
+			Src:     "import Tabs from '@theme/Tabs'",
+			Content: `[{"type":"paragraph","content":[{"type":"text","text":"import Tabs from '@theme/Tabs'"}]}]`,
+		},
 		"Empty file": {
 			Src:     "",
 			Content: `[{"type":"paragraph"}]`,
@@ -520,12 +538,36 @@ func Test_convert(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			page := convert([]byte(c.Src))
+			page := convert([]byte(c.Src), c.MDX)
 
 			assert.Equal(t, c.Name, page.Name)
 			assert.Equal(t, document.BlockNodeDoc, page.Content.Type)
 			assert.JSONEq(t, c.Content, blocksJSON(t, page.Content.Content))
 			assert.Equal(t, c.Losses, page.Losses)
+		})
+	}
+}
+
+func Test_converter_normalize(t *testing.T) {
+	cc := map[string]struct {
+		Src    string
+		Result string
+		Losses []loss
+	}{
+		"Plain text":      {Src: "a\nb", Result: "a\nb"},
+		"Byte order mark": {Src: "\uFEFFa", Result: "a"},
+		"CRLF line ends":  {Src: "a\r\nb\r\n", Result: "a\nb\n"},
+		"Invalid UTF-8":   {Src: "a\xffb", Result: "a\uFFFDb", Losses: []loss{{Kind: LossInvalidUTF8, Line: 1}}},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			conv := &converter{}
+
+			assert.Equal(t, c.Result, conv.normalize([]byte(c.Src)))
+			assert.Equal(t, c.Losses, conv.losses)
 		})
 	}
 }

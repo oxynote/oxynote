@@ -84,7 +84,7 @@ func resolve(pages []*plannedPage, sources []Source, opts Options, report *Repor
 	for _, s := range sources {
 		r.sources[s.Path] = s.Data
 
-		if !isMarkdown(s.Path) {
+		if !isPage(s.Path) {
 			r.files[strings.ToLower(path.Base(s.Path))] = s.Path
 		}
 	}
@@ -106,7 +106,7 @@ func resolve(pages []*plannedPage, sources []Source, opts Options, report *Repor
 	}
 
 	for _, s := range sources {
-		if !isMarkdown(s.Path) && !used[s.Path] {
+		if !isPage(s.Path) && !used[s.Path] {
 			report.Skip(s.Path, SkipUnreferenced)
 		}
 	}
@@ -266,7 +266,7 @@ func (r *resolver) resolveLink(p *plannedPage, href string, wikilink bool) (stri
 		return "#" + uid, true
 	case wikilink:
 		name := path.Base(target)
-		if isMarkdown(name) {
+		if isPage(name) {
 			name = fileStem(name)
 		}
 
@@ -292,7 +292,7 @@ func (r *resolver) resolveLink(p *plannedPage, href string, wikilink bool) (stri
 // name alone, so a path that names nothing is tried as a page's name.
 func (r *resolver) resolvePath(p *plannedPage, target, fragment string) (string, bool) {
 	for _, full := range r.importPaths(p, target) {
-		for _, candidate := range []string{full, full + ".md", full + ".markdown", full + ".mdx", strings.TrimSuffix(full, "/")} {
+		for _, candidate := range []string{full, full + ".md", full + ".markdown", full + ".mdx", full + ".txt", strings.TrimSuffix(full, "/")} {
 			if page, ok := r.pages[candidate]; ok {
 				return r.pageURL(page, fragment), true
 			}
@@ -303,7 +303,8 @@ func (r *resolver) resolvePath(p *plannedPage, target, fragment string) (string,
 		}
 	}
 
-	if page, ok := r.names[strings.ToLower(fileStem(target))]; ok && (path.Ext(target) == "" || isMarkdown(target)) {
+	page, ok := r.names[strings.ToLower(fileStem(target))]
+	if ok && (path.Ext(target) == "" || strings.EqualFold(path.Ext(target), path.Ext(page.path))) {
 		return r.pageURL(page, fragment), true
 	}
 

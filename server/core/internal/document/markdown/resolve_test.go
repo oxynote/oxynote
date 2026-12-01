@@ -276,9 +276,11 @@ func Test_resolver_resolvePath(t *testing.T) {
 		{Path: "docs/guide/setup.md", Data: []byte("Setup")},
 		{Path: "docs/guide/index.md", Data: []byte("Guide")},
 		{Path: "docs/files/spec.pdf", Data: []byte("%PDF-1.4")},
+		{Path: "docs/guide/notes.txt", Data: []byte("Notes")},
 	}
 
 	setup, guide := newPlanned(t, sources[0]), newPlanned(t, sources[1])
+	notes := newPlanned(t, sources[3])
 	guide.dir = "docs/guide"
 
 	cc := map[string]struct {
@@ -292,6 +294,7 @@ func Test_resolver_resolvePath(t *testing.T) {
 		"Page by name alone": {Target: "elsewhere/setup", Result: "https://app.test/acme/setup-" + setup.doc.ID.String(), OK: true},
 		"Other file by name": {Target: "setup.txt"},
 		"Nothing":            {Target: "missing.md"},
+		"Plain text page":    {Target: "notes", Result: "NOTES", OK: true},
 	}
 
 	for cn, c := range cc {
@@ -301,8 +304,13 @@ func Test_resolver_resolvePath(t *testing.T) {
 			r := newResolver(sources)
 			r.indexPage(setup)
 			r.indexPage(guide)
+			r.indexPage(notes)
 
 			result, ok := r.resolvePath(guide, c.Target, "")
+
+			if c.Result == "NOTES" {
+				c.Result = "https://app.test/acme/notes-" + notes.doc.ID.String()
+			}
 
 			if c.Result == "FILE" {
 				c.Result = r.fileURL(guide, r.stored[r.order[0]])
@@ -484,7 +492,7 @@ func testOptions() Options {
 func newPlanned(t *testing.T, s Source) *plannedPage {
 	t.Helper()
 
-	converted := convert(s.Data)
+	converted := convert(s.Data, false)
 
 	doc, err := document.NewDocument(document.CreateInput{Name: cmpOrStem(converted.Name, s.Path)}, "org", "user")
 	require.NoError(t, err)
