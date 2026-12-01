@@ -1030,7 +1030,7 @@ func (h *Handler) insertDocumentTx(
 		}
 	}
 
-	if err = h.insertDocumentRows(ctx, tx, doc, entry, sourceBranchID, newBlockIDs, session); err != nil {
+	if err = h.insertDocument(ctx, tx, doc, entry, sourceBranchID, newBlockIDs, session); err != nil {
 		return err
 	}
 
@@ -1049,10 +1049,10 @@ func (h *Handler) insertDocumentTx(
 	return nil
 }
 
-// insertDocumentRows writes a new document in tx with everything a
-// create writes beside it: its history entry, activity entry, maintainer
-// and search job. A copy of another branch also gets its hooks and tags.
-func (h *Handler) insertDocumentRows(
+// insertDocument writes a new document in tx with everything a create
+// writes beside it: its history entry, activity entry, maintainer and
+// search job. A copy of another branch also gets its hooks and tags.
+func (h *Handler) insertDocument(
 	ctx context.Context,
 	tx Tx,
 	doc documentCore.Document,

@@ -18,19 +18,6 @@ func Test_newReport(t *testing.T) {
 	assert.Equal(t, []Skipped{{Path: "a", Reason: SkipHidden}}, skipped)
 }
 
-func Test_Report_addLosses(t *testing.T) {
-	t.Parallel()
-
-	r := newReport(nil)
-
-	r.addLosses("a.md", []Loss{{Kind: LossTableAsCode, Line: 2}, {Kind: LossFootnote, Line: 5}, {Kind: LossTableAsCode, Line: 9}})
-
-	assert.Equal(t, []LossGroup{
-		{Kind: LossTableAsCode, Count: 2, Places: []Place{{Path: "a.md", Line: 2}, {Path: "a.md", Line: 9}}},
-		{Kind: LossFootnote, Count: 1, Places: []Place{{Path: "a.md", Line: 5}}},
-	}, r.Losses)
-}
-
 func Test_Report_addLoss(t *testing.T) {
 	t.Parallel()
 

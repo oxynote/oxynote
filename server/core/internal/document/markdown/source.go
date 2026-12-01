@@ -14,6 +14,10 @@ import (
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 )
 
+// MaxUploadBytes is the most bytes an import upload may hold, the same as
+// the front door allows.
+const MaxUploadBytes = 30 << 20
+
 const (
 	// _maxEntries is the most files one import may hold.
 	_maxEntries = 5000
@@ -105,16 +109,39 @@ type Skipped struct {
 	Reason SkipReason `json:"reason"`
 }
 
-// ReadZip returns the files of a zip archive that an import takes, and
-// the ones it leaves out. An archive whose only file is another archive,
-// as a Notion export is, is opened once more.
-func ReadZip(data []byte) ([]Source, []Skipped, error) {
-	return readZip(data, true)
+// Upload is what an import upload holds.
+type Upload struct {
+	// Name specifies the uploaded zip's name without its extension, or is
+	// empty for loose files.
+	Name string
+
+	// Sources specifies the files the import takes.
+	Sources []Source
+
+	// Skipped specifies the files the import leaves out.
+	Skipped []Skipped
 }
 
-// readZip reads a zip archive as ReadZip does. It opens an archive inside
-// it only when unwrap is set.
-func readZip(data []byte, unwrap bool) ([]Source, []Skipped, error) {
+// ReadUpload returns what an upload holds. One file named *.zip is an
+// archive, and any other files are the import itself, each named by its
+// path inside the chosen folder.
+func ReadUpload(files []Source) (Upload, error) {
+	if len(files) == 1 && strings.EqualFold(path.Ext(files[0].Path), ".zip") {
+		sources, skipped, err := readZip(files[0].Data, _maxUnpackedBytes, true)
+
+		return Upload{Name: fileStem(files[0].Path), Sources: sources, Skipped: skipped}, err
+	}
+
+	sources, skipped, err := readFiles(files)
+
+	return Upload{Sources: sources, Skipped: skipped}, err
+}
+
+// readZip returns the files of a zip archive that an import takes, and
+// the ones it leaves out. Together they hold at most budget bytes. When
+// unwrap is set, an archive whose only file is another archive, as a
+// Notion export is, is opened once more.
+func readZip(data []byte, budget int64, unwrap bool) ([]Source, []Skipped, error) {
 	r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, nil, ErrInvalidZip
@@ -143,7 +170,7 @@ func readZip(data []byte, unwrap bool) ([]Source, []Skipped, error) {
 			continue
 		}
 
-		content, err := readEntry(f, _maxUnpackedBytes-unpacked)
+		content, err := readEntry(f, budget-unpacked)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -153,7 +180,7 @@ func readZip(data []byte, unwrap bool) ([]Source, []Skipped, error) {
 	}
 
 	if unwrap && len(sources) == 1 && len(skipped) == 0 && strings.EqualFold(path.Ext(sources[0].Path), ".zip") {
-		return readZip(sources[0].Data, false)
+		return readZip(sources[0].Data, budget-unpacked, false)
 	}
 
 	sources, tooLarge := dropOversized(sources)
@@ -161,9 +188,9 @@ func readZip(data []byte, unwrap bool) ([]Source, []Skipped, error) {
 	return sources, append(skipped, tooLarge...), nil
 }
 
-// ReadFiles returns the uploaded files that an import takes, and the ones
-// it leaves out. Each file comes with its path inside the chosen folder.
-func ReadFiles(files []Source) ([]Source, []Skipped, error) {
+// readFiles returns the uploaded files that an import takes, and the ones
+// it leaves out.
+func readFiles(files []Source) ([]Source, []Skipped, error) {
 	if len(files) > _maxEntries {
 		return nil, nil, ErrTooLarge
 	}

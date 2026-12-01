@@ -3,6 +3,7 @@ package markdown
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"io/fs"
 	"slices"
 	"strings"
@@ -50,13 +51,15 @@ func Test_SkipReason_UnmarshalText(t *testing.T) {
 	assert.Equal(t, SkipHidden, reason)
 }
 
-func Test_ReadZip(t *testing.T) {
+func Test_readZip(t *testing.T) {
 	t.Parallel()
 
 	inner := zipOf(t, map[string]string{"a.md": "# A"})
+	big := zipOf(t, map[string]string{"a.md": strings.Repeat("x", 100)})
 
 	cc := map[string]struct {
 		Data    []byte
+		Budget  int64
 		Sources []Source
 		Skipped []Skipped
 		Err     error
@@ -106,6 +109,11 @@ func Test_ReadZip(t *testing.T) {
 			Data:    zipOf(t, map[string]string{"export.zip": string(inner)}),
 			Sources: []Source{{Path: "a.md", Data: []byte("# A")}},
 		},
+		"Zip inside a zip past the budget together": {
+			Data:   zipOf(t, map[string]string{"export.zip": string(big)}),
+			Budget: int64(len(big)) + 50,
+			Err:    ErrTooLarge,
+		},
 		"Zip inside a zip inside a zip": {
 			Data:    zipOf(t, map[string]string{"outer.zip": string(zipOf(t, map[string]string{"export.zip": string(inner)}))}),
 			Sources: []Source{{Path: "export.zip", Data: inner}},
@@ -116,7 +124,9 @@ func Test_ReadZip(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			sources, skipped, err := ReadZip(c.Data)
+			budget := cmp.Or(c.Budget, int64(_maxUnpackedBytes))
+
+			sources, skipped, err := readZip(c.Data, budget, true)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -129,18 +139,46 @@ func Test_ReadZip(t *testing.T) {
 	}
 }
 
-func Test_readZip(t *testing.T) {
+func Test_ReadUpload(t *testing.T) {
 	t.Parallel()
 
-	data := zipOf(t, map[string]string{"export.zip": string(zipOf(t, map[string]string{"a.md": "a"}))})
+	cc := map[string]struct {
+		Files  []Source
+		Upload Upload
+		Err    error
+	}{
+		"Zip archive": {
+			Files:  []Source{{Path: "My Wiki.ZIP", Data: zipOf(t, map[string]string{"Home.md": "# Home"})}},
+			Upload: Upload{Name: "My Wiki", Sources: []Source{{Path: "Home.md", Data: []byte("# Home")}}, Skipped: []Skipped{}},
+		},
+		"Archive that is no zip": {
+			Files: []Source{{Path: "a.zip", Data: []byte("x")}},
+			Err:   ErrInvalidZip,
+		},
+		"Loose files": {
+			Files:  []Source{{Path: "a.md", Data: []byte("a")}, {Path: "b.zip", Data: []byte("x")}},
+			Upload: Upload{Sources: []Source{{Path: "a.md", Data: []byte("a")}, {Path: "b.zip", Data: []byte("x")}}, Skipped: []Skipped{}},
+		},
+	}
 
-	sources, _, err := readZip(data, false)
-	require.NoError(t, err)
-	require.Len(t, sources, 1)
-	assert.Equal(t, "export.zip", sources[0].Path)
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			upload, err := ReadUpload(c.Files)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			upload.Skipped = append([]Skipped{}, upload.Skipped...)
+			assert.Equal(t, c.Upload, upload)
+		})
+	}
 }
 
-func Test_ReadFiles(t *testing.T) {
+func Test_readFiles(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
@@ -172,7 +210,7 @@ func Test_ReadFiles(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			sources, skipped, err := ReadFiles(c.Files)
+			sources, skipped, err := readFiles(c.Files)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

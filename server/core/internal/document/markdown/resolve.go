@@ -17,7 +17,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/pkg/strutil"
 )
 
-// resolver points the links and images of planned pages at the pages and
+// resolver points the links and images of plannedPage pages at the pages and
 // files they name.
 type resolver struct {
 	// opts says how page and file links read.
@@ -33,52 +33,52 @@ type resolver struct {
 	sources map[string][]byte
 
 	// pages maps each Markdown file's and folder's path to its page.
-	pages map[string]*planned
+	pages map[string]*plannedPage
 
 	// names maps each page's lowercase name and file name to its page,
 	// for wikilinks.
-	names map[string]*planned
+	names map[string]*plannedPage
 
 	// files maps each lowercase file name to its path, for embeds.
 	files map[string]string
 
 	// anchors maps each page to its headings' slugs and uids.
-	anchors map[*planned]map[string]string
+	anchors map[*plannedPage]map[string]string
 
 	// stored maps each page and file path to the file stored for it.
-	stored map[storedKey]File
+	stored map[pageRef]File
 
 	// order lists the stored files in the order they were stored.
-	order []storedKey
+	order []pageRef
 
-	// unresolved holds the page and link pairs already reported.
-	unresolved map[storedKey]bool
+	// unresolved holds the links already reported per page.
+	unresolved map[pageRef]bool
 }
 
-// storedKey names a file path on one page.
-type storedKey struct {
-	// page is the page the file belongs to.
-	page *planned
+// pageRef is a file path or link on one page.
+type pageRef struct {
+	// page is the page that refers to it.
+	page *plannedPage
 
-	// path is the file's path inside the import.
-	path string
+	// ref is the file's path inside the import, or the link.
+	ref string
 }
 
 // resolve points the links and images of pages at the pages and files they
 // name, and returns the files to store. A Markdown file no link reaches
 // is still a page. Any other file no link reaches is skipped.
-func resolve(pages []*planned, sources []Source, opts Options, report *Report) []File {
+func resolve(pages []*plannedPage, sources []Source, opts Options, report *Report) []File {
 	r := &resolver{
 		opts:       opts,
 		report:     report,
 		root:       strings.TrimSuffix(commonFolder(sources), "/"),
 		sources:    map[string][]byte{},
-		pages:      map[string]*planned{},
-		names:      map[string]*planned{},
+		pages:      map[string]*plannedPage{},
+		names:      map[string]*plannedPage{},
 		files:      map[string]string{},
-		anchors:    map[*planned]map[string]string{},
-		stored:     map[storedKey]File{},
-		unresolved: map[storedKey]bool{},
+		anchors:    map[*plannedPage]map[string]string{},
+		stored:     map[pageRef]File{},
+		unresolved: map[pageRef]bool{},
 	}
 
 	for _, s := range sources {
@@ -90,18 +90,18 @@ func resolve(pages []*planned, sources []Source, opts Options, report *Report) [
 	}
 
 	for _, p := range pages {
-		r.index(p)
+		r.indexPage(p)
 	}
 
 	for _, p := range pages {
-		p.doc.Content.Content = r.blocks(p, p.doc.Content.Content)
+		p.doc.Content.Content = r.resolveBlocks(p, p.doc.Content.Content)
 	}
 
 	used := map[string]bool{}
 	out := make([]File, 0, len(r.order))
 
 	for _, key := range r.order {
-		used[key.path] = true
+		used[key.ref] = true
 		out = append(out, r.stored[key])
 	}
 
@@ -114,8 +114,8 @@ func resolve(pages []*planned, sources []Source, opts Options, report *Report) [
 	return out
 }
 
-// index records p under its paths and names, and its headings' anchors.
-func (r *resolver) index(p *planned) {
+// indexPage records p under its paths and names, and its headings' anchors.
+func (r *resolver) indexPage(p *plannedPage) {
 	if p.path != "" {
 		r.pages[p.path] = p
 		r.names[strings.ToLower(fileStem(p.path))] = p
@@ -147,14 +147,14 @@ func (r *resolver) index(p *planned) {
 	r.anchors[p] = anchors
 }
 
-// blocks resolves the links and images in blocks, which sit on page p.
-func (r *resolver) blocks(p *planned, blocks []document.Block) []document.Block {
+// resolveBlocks resolves the links and images in blocks, which sit on page p.
+func (r *resolver) resolveBlocks(p *plannedPage, blocks []document.Block) []document.Block {
 	out := make([]document.Block, 0, len(blocks))
 
 	for _, b := range blocks {
 		switch b.Type {
 		case document.BlockNodeText:
-			b.Marks = r.marks(p, b.Marks)
+			b.Marks = r.resolveMarks(p, b.Marks)
 
 			// a wikilink that lost its link can join the text beside it.
 			if n := len(out); n > 0 && out[n-1].Type == document.BlockNodeText && slices.EqualFunc(out[n-1].Marks, b.Marks, document.Mark.Equal) {
@@ -163,9 +163,9 @@ func (r *resolver) blocks(p *planned, blocks []document.Block) []document.Block 
 				continue
 			}
 		case document.BlockNodeImageBlock:
-			b = r.imageBlock(p, b)
+			b = r.resolveImage(p, b)
 		default:
-			b.Content = r.blocks(p, b.Content)
+			b.Content = r.resolveBlocks(p, b.Content)
 		}
 
 		out = append(out, b)
@@ -174,8 +174,8 @@ func (r *resolver) blocks(p *planned, blocks []document.Block) []document.Block 
 	return out
 }
 
-// marks resolves the link in marks. A wikilink to no page loses its link.
-func (r *resolver) marks(p *planned, marks []document.Mark) []document.Mark {
+// resolveMarks resolves the link in marks. A wikilink to no page loses its link.
+func (r *resolver) resolveMarks(p *plannedPage, marks []document.Mark) []document.Mark {
 	out := make([]document.Mark, 0, len(marks))
 
 	for _, m := range marks {
@@ -188,7 +188,7 @@ func (r *resolver) marks(p *planned, marks []document.Mark) []document.Mark {
 		href := m.Attrs.Get(_attrHref).String()
 		wikilink := m.Attrs.Get(_attrWikilink).Bool()
 
-		resolved, ok := r.link(p, href, wikilink)
+		resolved, ok := r.resolveLink(p, href, wikilink)
 		if !ok {
 			r.reportUnresolved(p, href)
 
@@ -209,16 +209,16 @@ func (r *resolver) marks(p *planned, marks []document.Mark) []document.Mark {
 	return out
 }
 
-// imageBlock resolves an image's source. A file of the import is stored
+// resolveImage resolves an image's source. A file of the import is stored
 // with the page, as a file block when it is no image the editor shows.
 // An embed of no file becomes its name as text.
-func (r *resolver) imageBlock(p *planned, b document.Block) document.Block {
+func (r *resolver) resolveImage(p *plannedPage, b document.Block) document.Block {
 	src := b.Attrs.Get(document.AttrSrc).String()
 	wikilink := b.Attrs.Get(_attrWikilink).Bool()
 
 	delete(b.Attrs, _attrWikilink)
 
-	filePath, ok := r.localFile(p, src, wikilink)
+	filePath, ok := r.findLocalFile(p, src, wikilink)
 	if !ok {
 		if wikilink {
 			r.reportUnresolved(p, src)
@@ -233,26 +233,27 @@ func (r *resolver) imageBlock(p *planned, b document.Block) document.Block {
 		return b
 	}
 
-	f, link := r.store(p, filePath)
+	f := r.storeFile(p, filePath)
+
 	// the editor shows only the images the upload route takes as images.
-	if !slices.Contains(storage.ImagePolicy.ContentTypes, f.File.ContentType) || f.File.Size > storage.ImagePolicy.MaxSize {
+	if !slices.Contains(storage.ImagePolicy.ContentTypes, f.Row.ContentType) || f.Row.Size > storage.ImagePolicy.MaxSize {
 		return newBlock(document.BlockNodeFileBlock, document.Attributes{
-			document.AttrSrc:         link,
-			document.AttrName:        f.File.Name,
-			document.AttrSize:        f.File.Size,
-			document.AttrContentType: f.File.ContentType,
+			document.AttrSrc:         r.fileURL(p, f),
+			document.AttrName:        f.Row.Name,
+			document.AttrSize:        f.Row.Size,
+			document.AttrContentType: f.Row.ContentType,
 		}, nil)
 	}
 
-	b.Attrs[document.AttrSrc] = link
+	b.Attrs[document.AttrSrc] = r.fileURL(p, f)
 
 	return b
 }
 
-// link returns where href, on page p, points once resolved, and false
+// resolveLink returns where href, on page p, points once resolved, and false
 // when it names nothing in the import. A link out of the import stays as
 // it is. A wikilink names a page by its name.
-func (r *resolver) link(p *planned, href string, wikilink bool) (string, bool) {
+func (r *resolver) resolveLink(p *plannedPage, href string, wikilink bool) (string, bool) {
 	target, fragment, anchored := strings.Cut(href, "#")
 
 	switch {
@@ -279,6 +280,17 @@ func (r *resolver) link(p *planned, href string, wikilink bool) (string, bool) {
 		return href, true
 	}
 
+	if resolved, ok := r.resolvePath(p, target, fragment); ok {
+		return resolved, true
+	}
+
+	return href, false
+}
+
+// resolvePath returns where a path to a page or file of the import,
+// written on page p, points. Obsidian writes a link to a note by its file
+// name alone, so a path that names nothing is tried as a page's name.
+func (r *resolver) resolvePath(p *plannedPage, target, fragment string) (string, bool) {
 	for _, full := range r.importPaths(p, target) {
 		for _, candidate := range []string{full, full + ".md", full + ".markdown", full + ".mdx", strings.TrimSuffix(full, "/")} {
 			if page, ok := r.pages[candidate]; ok {
@@ -287,23 +299,20 @@ func (r *resolver) link(p *planned, href string, wikilink bool) (string, bool) {
 		}
 
 		if _, ok := r.sources[full]; ok {
-			_, fileLink := r.store(p, full)
-
-			return fileLink, true
+			return r.fileURL(p, r.storeFile(p, full)), true
 		}
 	}
 
-	// Obsidian writes a link to a note by its file name alone.
 	if page, ok := r.names[strings.ToLower(fileStem(target))]; ok && (path.Ext(target) == "" || isMarkdown(target)) {
 		return r.pageURL(page, fragment), true
 	}
 
-	return href, false
+	return "", false
 }
 
-// localFile returns the path of the import's file that an image's src
+// findLocalFile returns the path of the import's file that an image's src
 // names, and false when it names none.
-func (r *resolver) localFile(p *planned, src string, wikilink bool) (string, bool) {
+func (r *resolver) findLocalFile(p *plannedPage, src string, wikilink bool) (string, bool) {
 	if wikilink {
 		name := src
 		if i := strings.IndexByte(name, '#'); i >= 0 {
@@ -340,7 +349,7 @@ func (r *resolver) localFile(p *planned, src string, wikilink bool) (string, boo
 // page p, can name. A path starting with "/" names a path from the
 // import's top folder or from the folder above it, since a docs site's
 // root can be either. A percent-encoded path is decoded.
-func (r *resolver) importPaths(p *planned, target string) []string {
+func (r *resolver) importPaths(p *plannedPage, target string) []string {
 	if decoded, err := url.PathUnescape(target); err == nil {
 		target = decoded
 	}
@@ -352,41 +361,52 @@ func (r *resolver) importPaths(p *planned, target string) []string {
 	return []string{path.Join(parentDir(p.path), target)}
 }
 
-// store returns the file stored for page p from the import's file at
-// filePath, storing it the first time, with the link to it.
-func (r *resolver) store(p *planned, filePath string) (File, string) {
-	key := storedKey{page: p, path: filePath}
+// storeFile returns the file stored for page p from the import's file at
+// filePath, storing it the first time.
+func (r *resolver) storeFile(p *plannedPage, filePath string) File {
+	key := pageRef{page: p, ref: filePath}
 
-	f, ok := r.stored[key]
-	if !ok {
-		data := r.sources[filePath]
-		id := strutil.NanoID()
-
-		f = File{
-			Path: filePath,
-			File: file.NewFile(
-				id,
-				file.LocationDocument,
-				file.Key(r.opts.OrganizationID, p.doc.ID, id),
-				p.doc.ID,
-				r.opts.OrganizationID,
-				file.CleanName(path.Base(filePath)),
-				int64(len(data)),
-				contentType(data),
-			),
-			Data: data,
-		}
-
-		r.stored[key] = f
-		r.order = append(r.order, key)
+	if f, ok := r.stored[key]; ok {
+		return f
 	}
 
-	return f, r.opts.PublicURL + document.FilePath(p.doc.ID, f.File.ID, f.File.Name)
+	data := r.sources[filePath]
+	id := strutil.NanoID()
+
+	contentType := "application/octet-stream"
+	if _, ct, err := storage.SniffContentType(bytes.NewReader(data)); err == nil {
+		contentType = ct
+	}
+
+	f := File{
+		Path: filePath,
+		Row: file.NewFile(
+			id,
+			file.LocationDocument,
+			file.Key(r.opts.OrganizationID, p.doc.ID, id),
+			p.doc.ID,
+			r.opts.OrganizationID,
+			file.CleanName(path.Base(filePath)),
+			int64(len(data)),
+			contentType,
+		),
+		Data: data,
+	}
+
+	r.stored[key] = f
+	r.order = append(r.order, key)
+
+	return f
+}
+
+// fileURL returns the address the stored file f of page p is served at.
+func (r *resolver) fileURL(p *plannedPage, f File) string {
+	return r.opts.PublicURL + document.FilePath(p.doc.ID, f.Row.ID, f.Row.Name)
 }
 
 // pageURL returns the web address of page, at the heading fragment names
 // when it has one.
-func (r *resolver) pageURL(page *planned, fragment string) string {
+func (r *resolver) pageURL(page *plannedPage, fragment string) string {
 	link := fmt.Sprintf("%s/%s/%s-%s", r.opts.AppURL, r.opts.OrganizationSlug, slug.Make(page.doc.DocumentName), page.doc.ID)
 
 	if uid, ok := r.anchors[page][headingSlug(fragment)]; ok && fragment != "" {
@@ -398,8 +418,8 @@ func (r *resolver) pageURL(page *planned, fragment string) string {
 
 // reportUnresolved reports a link on page p that resolves to nothing,
 // once per page.
-func (r *resolver) reportUnresolved(p *planned, href string) {
-	key := storedKey{page: p, path: href}
+func (r *resolver) reportUnresolved(p *plannedPage, href string) {
+	key := pageRef{page: p, ref: href}
 	if r.unresolved[key] {
 		return
 	}
@@ -423,15 +443,4 @@ func headingSlug(text string) string {
 	}
 
 	return sb.String()
-}
-
-// contentType returns the content type of data, as storage detects it.
-func contentType(data []byte) string {
-	_, ct, err := storage.SniffContentType(bytes.NewReader(data))
-	if err != nil {
-		// NOCOV: a bytes.Reader never fails a read.
-		return "application/octet-stream"
-	}
-
-	return ct
 }

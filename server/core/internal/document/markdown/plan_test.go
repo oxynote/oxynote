@@ -144,18 +144,58 @@ func Test_buildTree(t *testing.T) {
 	}
 }
 
-func Test_planner_create(t *testing.T) {
+func Test_treeBuilder_folder(t *testing.T) {
+	t.Parallel()
+
+	root := &plannedPage{label: "root"}
+	tb := &treeBuilder{prefix: "wiki/", folders: map[string]*plannedPage{"": root}}
+
+	f := tb.folder("a/b")
+
+	assert.Same(t, f, tb.folder("a/b"))
+	assert.Equal(t, "root{a{b}}", describe(root))
+	assert.Equal(t, "wiki/a/b", f.dir)
+	assert.Equal(t, 2, tb.count)
+}
+
+func Test_treeBuilder_claimFolderPages(t *testing.T) {
+	t.Parallel()
+
+	root := &plannedPage{label: "root"}
+	tb := &treeBuilder{folders: map[string]*plannedPage{"": root}}
+	tb.folder("a")
+
+	claimed := tb.claimFolderPages([]string{"README.md", "a/_index.md", "a/index.md", "index.md"})
+
+	assert.Equal(t, map[string]bool{"index.md": true, "a/index.md": true}, claimed)
+	assert.Equal(t, "root=index.md{a=a/index.md}", describe(root))
+}
+
+func Test_treeBuilder_addPages(t *testing.T) {
+	t.Parallel()
+
+	root := &plannedPage{label: "root"}
+	tb := &treeBuilder{folders: map[string]*plannedPage{"": root}}
+	tb.folder("b")
+
+	tb.addPages([]string{"a.md", "b.md", "b/c.md", "skip.md"}, map[string]bool{"skip.md": true})
+
+	assert.Equal(t, "root{b=b.md{c=b/c.md}, a=a.md}", describe(root))
+	assert.Equal(t, 3, tb.count)
+}
+
+func Test_planner_createPage(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Page   *planned
+		Page   *plannedPage
 		Data   map[string][]byte
 		Tree   []string
 		Losses []LossGroup
 		Err    error
 	}{
 		"Names from content, labels and Notion ids": {
-			Page: &planned{label: "export", children: []*planned{
+			Page: &plannedPage{label: "export", children: []*plannedPage{
 				{path: "b.md", label: "b"},
 				{label: "Notes 0123456789abcdef0123456789abcdef"},
 				{path: "a.md", label: "a"},
@@ -165,11 +205,11 @@ func Test_planner_create(t *testing.T) {
 			Losses: []LossGroup{{Kind: LossHeadingLevel, Count: 1, Places: []Place{{Path: "a.md", Line: 3}}}},
 		},
 		"Long name": {
-			Page: &planned{label: strings.Repeat("x", 300)},
+			Page: &plannedPage{label: strings.Repeat("x", 300)},
 			Tree: []string{strings.Repeat("x", _maxNameRunes) + "… < parent"},
 		},
 		"Name that is only spaces": {
-			Page: &planned{label: " "},
+			Page: &plannedPage{label: " "},
 			Err:  document.ErrInvalidName,
 		},
 	}
@@ -180,7 +220,7 @@ func Test_planner_create(t *testing.T) {
 
 			pl := &planner{opts: Options{OrganizationID: "org", UserID: "user"}, data: c.Data, report: newReport(nil)}
 
-			err := pl.create(c.Page, null.Value[xid.ID]{})
+			err := pl.createPage(c.Page, null.Value[xid.ID]{})
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -282,7 +322,7 @@ func tree(docs []document.Document, parentID null.Value[xid.ID]) []string {
 }
 
 // describe writes p and its children as "label=path{children}".
-func describe(p *planned) string {
+func describe(p *plannedPage) string {
 	out := p.label
 	if p.path != "" {
 		out += "=" + p.path

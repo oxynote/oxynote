@@ -3,10 +3,10 @@ package document
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -152,7 +152,7 @@ func Test_Handler_ImportDocuments(t *testing.T) {
 	}
 }
 
-func Test_Handler_insertImportTx(t *testing.T) {
+func Test_Handler_insertDocumentsTx(t *testing.T) {
 	parentID := xid.New()
 	docs := []documentCore.Document{
 		{ID: xid.New(), BranchID: xid.New(), ParentID: null.ValueFrom(parentID)},
@@ -225,7 +225,7 @@ func Test_Handler_insertImportTx(t *testing.T) {
 			db := &DBMock{BeginTxFunc: testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr)}
 			hdl, _ := newTestHandler(db, &fakePublisher{})
 
-			err := hdl.insertImportTx(context.Background(), docs, testSession())
+			err := hdl.insertDocumentsTx(context.Background(), docs, testSession())
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, c.Tx.CheckDocumentExistsCalls(), c.CheckDocumentExists)
@@ -246,7 +246,7 @@ func Test_Handler_insertImportTx(t *testing.T) {
 func Test_Handler_storeImportFiles(t *testing.T) {
 	f := markdown.File{
 		Path: "img/a.png",
-		File: file.NewFile("a", file.LocationDocument, "organizations/org1/documents/d/files/a", xid.New(), "org1", "a.png", 8, "image/png"),
+		Row:  file.NewFile("a", file.LocationDocument, "organizations/org1/documents/d/files/a", xid.New(), "org1", "a.png", 8, "image/png"),
 		Data: []byte(_png),
 	}
 
@@ -317,44 +317,52 @@ func Test_readImport(t *testing.T) {
 	t.Parallel()
 
 	parentID := xid.New()
-	zipped := zipBytes(t, map[string]string{"wiki/Home.md": "# Home"})
 
 	cc := map[string]struct {
-		Fields  map[string]string
-		Files   []markdown.Source
-		Raw     string
-		Parent  null.Value[xid.ID]
-		Name    string
-		Sources []markdown.Source
-		Err     error
+		Fields      map[string]string
+		Files       []markdown.Source
+		Raw         string
+		ContentType string
+		Parent      null.Value[xid.ID]
+		Upload      markdown.Upload
+		Err         error
 	}{
 		"Not a form": {
-			Raw: "x",
-			Err: httpserver.ErrInvalidForm,
+			Raw:         "x",
+			ContentType: "text/plain",
+			Err:         httpserver.ErrInvalidForm,
 		},
 		"Broken form": {
 			Raw: "--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.md\"\r\n\r\nno end",
 			Err: httpserver.ErrInvalidForm,
+		},
+		"Broken file header": {
+			Raw: "--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a\r\n\r\nx\r\n--b--\r\n",
+			Err: httpserver.ErrInvalidForm,
+		},
+		"Upload over the limit": {
+			Files: []markdown.Source{{Path: "a.md", Data: make([]byte, markdown.MaxUploadBytes)}},
+			Err:   markdown.ErrTooLarge,
 		},
 		"Invalid parent id": {
 			Fields: map[string]string{"parentId": "x"},
 			Err:    httpserver.ErrInvalidForm,
 		},
 		"Files with paths under a parent": {
-			Fields:  map[string]string{"parentId": parentID.String(), "other": "x"},
-			Files:   []markdown.Source{{Path: "docs/a.md", Data: []byte("a")}, {Path: "docs/.DS_Store", Data: []byte("x")}},
-			Parent:  null.ValueFrom(parentID),
-			Sources: []markdown.Source{{Path: "docs/a.md", Data: []byte("a")}},
+			Fields: map[string]string{"parentId": parentID.String(), "other": "x"},
+			Files:  []markdown.Source{{Path: "docs/a.md", Data: []byte("a")}, {Path: "docs/.DS_Store", Data: []byte("x")}},
+			Parent: null.ValueFrom(parentID),
+			Upload: markdown.Upload{
+				Sources: []markdown.Source{{Path: "docs/a.md", Data: []byte("a")}},
+				Skipped: []markdown.Skipped{{Path: "docs/.DS_Store", Reason: markdown.SkipHidden}},
+			},
 		},
 		"Zip archive": {
-			Files:   []markdown.Source{{Path: "My Wiki.ZIP", Data: zipped}},
-			Name:    "My Wiki",
-			Sources: []markdown.Source{{Path: "wiki/Home.md", Data: []byte("# Home")}},
-		},
-		"Archive that is no zip": {
-			Files: []markdown.Source{{Path: "a.zip", Data: []byte("x")}},
-			Name:  "a",
-			Err:   markdown.ErrInvalidZip,
+			Files: []markdown.Source{{Path: "My Wiki.zip", Data: zipBytes(t, map[string]string{"wiki/Home.md": "# Home"})}},
+			Upload: markdown.Upload{
+				Name:    "My Wiki",
+				Sources: []markdown.Source{{Path: "wiki/Home.md", Data: []byte("# Home")}},
+			},
 		},
 	}
 
@@ -364,11 +372,7 @@ func Test_readImport(t *testing.T) {
 
 			body, contentType := multipartBody(t, c.Fields, c.Files)
 			if c.Raw != "" {
-				body, contentType = c.Raw, "multipart/form-data; boundary=b"
-			}
-
-			if cn == "Not a form" {
-				contentType = "text/plain"
+				body, contentType = c.Raw, cmp.Or(c.ContentType, "multipart/form-data; boundary=b")
 			}
 
 			req := httptest.NewRequest(http.MethodPost, "http://test.com/", strings.NewReader(body))
@@ -382,49 +386,9 @@ func Test_readImport(t *testing.T) {
 			}
 
 			assert.Equal(t, c.Parent, got.parentID)
-			assert.Equal(t, c.Name, got.name)
-			assert.Equal(t, c.Sources, got.sources)
-		})
-	}
-}
-
-func Test_partPath(t *testing.T) {
-	t.Parallel()
-
-	cc := map[string]struct {
-		Disposition string
-		Result      string
-	}{
-		"File name with folders": {Disposition: `form-data; name="file"; filename="docs/guide/a.md"`, Result: "docs/guide/a.md"},
-		"No file name":           {Disposition: `form-data; name="parentId"`, Result: ""},
-		"Broken header":          {Disposition: `form-data; filename="a`, Result: ""},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, c.Result, partPath(c.Disposition))
-		})
-	}
-}
-
-func Test_readError(t *testing.T) {
-	t.Parallel()
-
-	cc := map[string]struct {
-		Err    error
-		Result error
-	}{
-		"Body over the limit": {Err: &http.MaxBytesError{Limit: 1}, Result: markdown.ErrTooLarge},
-		"Other read error":    {Err: io.ErrUnexpectedEOF, Result: httpserver.ErrInvalidForm},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, c.Result, readError(c.Err))
+			assert.Equal(t, c.Upload.Name, got.upload.Name)
+			assert.Equal(t, c.Upload.Sources, got.upload.Sources)
+			assert.Equal(t, c.Upload.Skipped, got.upload.Skipped)
 		})
 	}
 }

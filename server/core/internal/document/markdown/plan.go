@@ -90,16 +90,16 @@ type File struct {
 	// Path specifies the file's path inside the import.
 	Path string
 
-	// File specifies the file's row.
-	File file.File
+	// Row specifies the file's row.
+	Row file.File
 
 	// Data specifies the file's bytes.
 	Data []byte
 }
 
-// planned is a page an import makes: a Markdown file, a folder, or a
+// plannedPage is a page an import makes: a Markdown file, a folder, or a
 // folder with its own Markdown file.
-type planned struct {
+type plannedPage struct {
 	// path is the Markdown file's path inside the import, empty for a
 	// folder without one.
 	path string
@@ -119,7 +119,20 @@ type planned struct {
 	doc document.Document
 
 	// children are the pages below it.
-	children []*planned
+	children []*plannedPage
+}
+
+// treeBuilder arranges the Markdown files of an import into pages.
+type treeBuilder struct {
+	// prefix is the top folder every file sits in, with its trailing
+	// slash, or empty.
+	prefix string
+
+	// folders maps each folder's path below prefix to its page.
+	folders map[string]*plannedPage
+
+	// count is the number of pages so far.
+	count int
 }
 
 // planner holds the state of one import's planning.
@@ -134,7 +147,7 @@ type planner struct {
 	report Report
 
 	// pages collects the planned pages, every parent before its children.
-	pages []*planned
+	pages []*plannedPage
 }
 
 // Plan turns the files of an import into the pages and files it writes.
@@ -142,17 +155,23 @@ type planner struct {
 // its files. All of it goes under one page, unless the import is a single
 // Markdown file.
 func Plan(sources []Source, skipped []Skipped, opts Options) (Import, error) {
-	root, count := buildTree(sources, opts.Name)
+	var (
+		root  *plannedPage
+		count = 1
+	)
+
+	if len(sources) == 1 && isMarkdown(sources[0].Path) {
+		root = &plannedPage{path: sources[0].Path, label: fileStem(sources[0].Path)}
+	} else {
+		root, count = buildTree(sources, opts.Name)
+	}
+
 	if count == 0 {
 		return Import{}, ErrNoMarkdown
 	}
 
 	if count > _maxPages {
 		return Import{}, ErrTooManyPages
-	}
-
-	if len(sources) == 1 {
-		root = &planned{path: sources[0].Path, label: fileStem(sources[0].Path)}
 	}
 
 	pl := &planner{
@@ -169,7 +188,7 @@ func Plan(sources []Source, skipped []Skipped, opts Options) (Import, error) {
 		}
 	}
 
-	if err := pl.create(root, opts.ParentID); err != nil {
+	if err := pl.createPage(root, opts.ParentID); err != nil {
 		return Import{}, err
 	}
 
@@ -184,31 +203,13 @@ func Plan(sources []Source, skipped []Skipped, opts Options) (Import, error) {
 }
 
 // buildTree arranges the Markdown files of an import under one root page
-// and returns it with the number of pages it holds. A folder's index.md,
-// README.md or _index.md, or a file named after the folder beside it, is
-// the folder's own page.
-func buildTree(sources []Source, name string) (*planned, int) {
+// and returns it with the number of pages it holds, 0 when there is no
+// Markdown file.
+func buildTree(sources []Source, name string) (*plannedPage, int) {
 	prefix := commonFolder(sources)
+	root := &plannedPage{label: cmp.Or(strings.TrimSuffix(prefix, "/"), name, _defaultName), dir: strings.TrimSuffix(prefix, "/")}
 
-	root := &planned{label: cmp.Or(strings.TrimSuffix(prefix, "/"), name, _defaultName), dir: strings.TrimSuffix(prefix, "/")}
-	folders := map[string]*planned{"": root}
-	count := 0
-
-	var folder func(dir string) *planned
-
-	folder = func(dir string) *planned {
-		if f, ok := folders[dir]; ok {
-			return f
-		}
-
-		f := &planned{label: path.Base(dir), dir: prefix + dir}
-		parent := folder(parentDir(dir))
-		parent.children = append(parent.children, f)
-		folders[dir] = f
-		count++
-
-		return f
-	}
+	tb := &treeBuilder{prefix: prefix, folders: map[string]*plannedPage{"": root}}
 
 	var markdown []string
 
@@ -216,7 +217,7 @@ func buildTree(sources []Source, name string) (*planned, int) {
 		if isMarkdown(s.Path) {
 			rel := strings.TrimPrefix(s.Path, prefix)
 			markdown = append(markdown, rel)
-			folder(parentDir(rel))
+			tb.folder(parentDir(rel))
 		}
 	}
 
@@ -226,43 +227,76 @@ func buildTree(sources []Source, name string) (*planned, int) {
 
 	slices.SortFunc(markdown, strutil.CompareNatural)
 
+	tb.addPages(markdown, tb.claimFolderPages(markdown))
+
+	return root, tb.count + 1
+}
+
+// folder returns the page of the folder at dir, making it and the pages of
+// the folders above it the first time.
+func (tb *treeBuilder) folder(dir string) *plannedPage {
+	if f, ok := tb.folders[dir]; ok {
+		return f
+	}
+
+	f := &plannedPage{label: path.Base(dir), dir: tb.prefix + dir}
+	parent := tb.folder(parentDir(dir))
+	parent.children = append(parent.children, f)
+	tb.folders[dir] = f
+	tb.count++
+
+	return f
+}
+
+// claimFolderPages makes each folder's index.md, README.md or _index.md,
+// in that order of preference, the folder's own page, and returns the
+// files it used.
+func (tb *treeBuilder) claimFolderPages(markdown []string) map[string]bool {
 	claimed := map[string]bool{}
 
 	for _, stem := range _folderPageStems {
 		for _, rel := range markdown {
-			if f := folders[parentDir(rel)]; strings.EqualFold(fileStem(rel), stem) && f.path == "" {
-				f.path = prefix + rel
+			if f := tb.folders[parentDir(rel)]; strings.EqualFold(fileStem(rel), stem) && f.path == "" {
+				f.path = tb.prefix + rel
 				claimed[rel] = true
 			}
 		}
 	}
 
+	return claimed
+}
+
+// addPages adds the Markdown files not claimed yet: a file named after a
+// folder beside it is that folder's own page, and any other file is a page
+// in its folder.
+func (tb *treeBuilder) addPages(markdown []string, claimed map[string]bool) {
 	for _, rel := range markdown {
 		if claimed[rel] {
 			continue
 		}
 
-		if f, ok := folders[path.Join(parentDir(rel), fileStem(rel))]; ok && f.path == "" {
-			f.path = prefix + rel
+		if f, ok := tb.folders[path.Join(parentDir(rel), fileStem(rel))]; ok && f.path == "" {
+			f.path = tb.prefix + rel
 
 			continue
 		}
 
-		dir := folders[parentDir(rel)]
-		dir.children = append(dir.children, &planned{path: prefix + rel, label: fileStem(rel)})
-		count++
+		dir := tb.folders[parentDir(rel)]
+		dir.children = append(dir.children, &plannedPage{path: tb.prefix + rel, label: fileStem(rel)})
+		tb.count++
 	}
-
-	return root, count + 1
 }
 
-// create converts p's Markdown file, makes its document under parentID,
-// and does the same for every page below it. Siblings follow the natural
-// order of their file and folder names.
-func (pl *planner) create(p *planned, parentID null.Value[xid.ID]) error {
+// createPage converts p's Markdown file, makes its document under
+// parentID, and does the same for every page below it. Siblings follow the
+// natural order of their file and folder names.
+func (pl *planner) createPage(p *plannedPage, parentID null.Value[xid.ID]) error {
 	if p.path != "" {
 		p.page = Convert(pl.data[p.path])
-		pl.report.addLosses(p.path, p.page.Losses)
+
+		for _, l := range p.page.Losses {
+			pl.report.addLoss(l.Kind, Place{Path: p.path, Line: l.Line})
+		}
 	}
 
 	name := strutil.Ellipsize(cmp.Or(p.page.Name, _notionID.ReplaceAllString(p.label, ""), p.label), _maxNameRunes)
@@ -279,10 +313,10 @@ func (pl *planner) create(p *planned, parentID null.Value[xid.ID]) error {
 	p.doc = doc
 	pl.pages = append(pl.pages, p)
 
-	slices.SortStableFunc(p.children, func(a, b *planned) int { return strutil.CompareNatural(a.label, b.label) })
+	slices.SortStableFunc(p.children, func(a, b *plannedPage) int { return strutil.CompareNatural(a.label, b.label) })
 
 	for _, child := range p.children {
-		if err := pl.create(child, null.ValueFrom(doc.ID)); err != nil {
+		if err := pl.createPage(child, null.ValueFrom(doc.ID)); err != nil {
 			return err
 		}
 	}

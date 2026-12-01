@@ -8,7 +8,6 @@ import (
 	"mime"
 	"net/http"
 	"path"
-	"strings"
 
 	"github.com/guregu/null/v5"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
@@ -20,10 +19,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
 )
-
-// _maxImportBytes is the most bytes an import request holds, the same as
-// the front door allows.
-const _maxImportBytes = 30 << 20
 
 // ImportDocuments creates pages from an uploaded zip archive or from
 // Markdown files with their images. Each file part's file name is its
@@ -46,11 +41,11 @@ func (h *Handler) ImportDocuments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	plan, err := markdown.Plan(req.sources, req.skipped, markdown.Options{
+	plan, err := markdown.Plan(req.upload.Sources, req.upload.Skipped, markdown.Options{
 		OrganizationID:   session.ActiveOrganizationID,
 		UserID:           session.UserID,
 		ParentID:         req.parentID,
-		Name:             req.name,
+		Name:             req.upload.Name,
 		AppURL:           h.appURL,
 		PublicURL:        h.publicURL,
 		OrganizationSlug: slug,
@@ -72,7 +67,7 @@ func (h *Handler) ImportDocuments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.insertImportTx(r.Context(), plan.Documents, session); err != nil {
+	if err := h.insertDocumentsTx(r.Context(), plan.Documents, session); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -101,9 +96,10 @@ func (h *Handler) ImportDocuments(w http.ResponseWriter, r *http.Request) {
 	)
 }
 
-// insertImportTx writes the pages of an import in one transaction, each
-// as a create writes it, and puts the first one first among its siblings.
-func (h *Handler) insertImportTx(ctx context.Context, docs []documentCore.Document, session auth.Session) error {
+// insertDocumentsTx writes new documents in one transaction, each as a
+// create writes it, and puts the first one first among its siblings. Its
+// parent comes first, and every other parent before its children.
+func (h *Handler) insertDocumentsTx(ctx context.Context, docs []documentCore.Document, session auth.Session) error {
 	tx, err := sqlutil.BeginTx[Tx](ctx, h.db)
 	if err != nil {
 		return err
@@ -120,7 +116,7 @@ func (h *Handler) insertImportTx(ctx context.Context, docs []documentCore.Docume
 	for _, doc := range docs {
 		entry := activity.NewDocumentCreated(activity.UserActor(session.UserID), doc)
 
-		if err = h.insertDocumentRows(ctx, tx, doc, entry, null.Value[xid.ID]{}, nil, session); err != nil {
+		if err = h.insertDocument(ctx, tx, doc, entry, null.Value[xid.ID]{}, nil, session); err != nil {
 			return err
 		}
 	}
@@ -137,10 +133,10 @@ func (h *Handler) insertImportTx(ctx context.Context, docs []documentCore.Docume
 // is reported as skipped, and its page keeps a broken link to it.
 func (h *Handler) storeImportFiles(ctx context.Context, files []markdown.File, report *markdown.Report) {
 	for _, f := range files {
-		if err := h.db.InsertDocumentFile(ctx, f.File); err != nil {
+		if err := h.db.InsertDocumentFile(ctx, f.Row); err != nil {
 			logutil.Critical(h.log, err).Error(
 				"cannot insert imported document file",
-				slog.String("file_id", f.File.ID),
+				slog.String("file_id", f.Row.ID),
 			)
 
 			report.Skip(f.Path, markdown.SkipNotStored)
@@ -148,18 +144,18 @@ func (h *Handler) storeImportFiles(ctx context.Context, files []markdown.File, r
 			continue
 		}
 
-		folder, key := path.Split(f.File.StorageKey)
+		folder, key := path.Split(f.Row.StorageKey)
 
-		if err := h.storer.Upload(ctx, folder, key, f.Data, f.File.ContentType); err != nil {
+		if err := h.storer.Upload(ctx, folder, key, f.Data, f.Row.ContentType); err != nil {
 			logutil.Critical(h.log, err).Error(
 				"cannot upload imported document file",
-				slog.String("file_id", f.File.ID),
+				slog.String("file_id", f.Row.ID),
 			)
 
-			if derr := h.db.DeleteDocumentFile(ctx, f.File.ID); derr != nil {
+			if derr := h.db.DeleteDocumentFile(ctx, f.Row.ID); derr != nil {
 				h.log.Error(
 					"cannot delete imported document file row",
-					slog.String("file_id", f.File.ID),
+					slog.String("file_id", f.Row.ID),
 					slog.String("error", derr.Error()),
 				)
 			}
@@ -174,29 +170,24 @@ type importRequest struct {
 	// parentID is the page to import under, null for the top level.
 	parentID null.Value[xid.ID]
 
-	// name is the uploaded zip's name without its extension, or empty.
-	name string
-
-	// sources are the files the import takes.
-	sources []markdown.Source
-
-	// skipped are the files the import leaves out.
-	skipped []markdown.Skipped
+	// upload is what the uploaded files hold.
+	upload markdown.Upload
 }
 
-// readImport reads an import request. One file named *.zip is an archive,
-// and any other files are the import itself.
+// readImport reads an import request: an optional parentId field and one
+// or more file parts, each named by its path inside the import.
 func readImport(w http.ResponseWriter, r *http.Request) (importRequest, error) {
-	var req importRequest
+	var (
+		req   importRequest
+		files []markdown.Source
+	)
 
-	r.Body = http.MaxBytesReader(w, r.Body, _maxImportBytes)
+	r.Body = http.MaxBytesReader(w, r.Body, markdown.MaxUploadBytes)
 
 	reader, err := r.MultipartReader()
 	if err != nil {
 		return importRequest{}, httpserver.ErrInvalidForm
 	}
-
-	var files []markdown.Source
 
 	for {
 		part, partErr := reader.NextPart()
@@ -204,16 +195,27 @@ func readImport(w http.ResponseWriter, r *http.Request) (importRequest, error) {
 			break
 		}
 
+		var data []byte
+		if partErr == nil {
+			data, partErr = io.ReadAll(part)
+		}
+
 		if partErr != nil {
-			return importRequest{}, readError(partErr)
+			if _, ok := errors.AsType[*http.MaxBytesError](partErr); ok {
+				return importRequest{}, markdown.ErrTooLarge
+			}
+
+			return importRequest{}, httpserver.ErrInvalidForm
 		}
 
-		data, readErr := io.ReadAll(part)
-		if readErr != nil {
-			return importRequest{}, readError(readErr)
+		// mime/multipart keeps only the last segment of a file name, so
+		// the header is read here to keep its path.
+		_, params, headerErr := mime.ParseMediaType(part.Header.Get("Content-Disposition"))
+		if headerErr != nil {
+			return importRequest{}, httpserver.ErrInvalidForm
 		}
 
-		switch part.FormName() {
+		switch params["name"] {
 		case "parentId":
 			id, idErr := xid.FromString(string(data))
 			if idErr != nil {
@@ -222,42 +224,13 @@ func readImport(w http.ResponseWriter, r *http.Request) (importRequest, error) {
 
 			req.parentID = null.ValueFrom(id)
 		case "file":
-			files = append(files, markdown.Source{Path: partPath(part.Header.Get("Content-Disposition")), Data: data})
+			files = append(files, markdown.Source{Path: params["filename"], Data: data})
 		}
 	}
 
-	if len(files) == 1 && strings.EqualFold(path.Ext(files[0].Path), ".zip") {
-		req.name = strings.TrimSuffix(path.Base(files[0].Path), path.Ext(files[0].Path))
-		req.sources, req.skipped, err = markdown.ReadZip(files[0].Data)
-
-		return req, err
-	}
-
-	req.sources, req.skipped, err = markdown.ReadFiles(files)
+	req.upload, err = markdown.ReadUpload(files)
 
 	return req, err
-}
-
-// partPath returns the file name a multipart part was sent with, path
-// and all. mime/multipart keeps only its last segment.
-func partPath(disposition string) string {
-	_, params, err := mime.ParseMediaType(disposition)
-	if err != nil {
-		return ""
-	}
-
-	return params["filename"]
-}
-
-// readError maps an error from reading an import request to the one its
-// caller answers with: an import past _maxImportBytes is too large, and
-// any other failure is a malformed form.
-func readError(err error) error {
-	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-		return markdown.ErrTooLarge
-	}
-
-	return httpserver.ErrInvalidForm
 }
 
 // ContentChecker checks document content against the editor schema.

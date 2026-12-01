@@ -42,13 +42,6 @@ func newReport(skipped []Skipped) Report {
 	}
 }
 
-// addLosses adds the losses found in the file at path.
-func (r *Report) addLosses(path string, losses []Loss) {
-	for _, l := range losses {
-		r.addLoss(l.Kind, Place{Path: path, Line: l.Line})
-	}
-}
-
 // addLoss adds one loss of kind at place.
 func (r *Report) addLoss(kind LossKind, place Place) {
 	for i := range r.Losses {

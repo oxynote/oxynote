@@ -3091,7 +3091,7 @@ func Test_Handler_copyDocumentFiles(t *testing.T) {
 	}
 }
 
-func Test_Handler_insertDocumentRows(t *testing.T) {
+func Test_Handler_insertDocument(t *testing.T) {
 	doc := documentCore.Document{ID: xid.New(), BranchID: xid.New()}
 	sourceBranchID := xid.New()
 
@@ -3186,7 +3186,7 @@ func Test_Handler_insertDocumentRows(t *testing.T) {
 
 			entry := activity.NewDocumentCreated(activity.UserActor("u1"), doc)
 
-			err := hdl.insertDocumentRows(context.Background(), c.Tx, doc, entry, c.Source, nil, auth.Session{UserID: "u1", ActiveOrganizationID: "org1"})
+			err := hdl.insertDocument(context.Background(), c.Tx, doc, entry, c.Source, nil, auth.Session{UserID: "u1", ActiveOrganizationID: "org1"})
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, c.Tx.InsertDocumentCalls(), 1)
