@@ -2,6 +2,8 @@
 import { cn } from "#layers/ui/app/lib/utils"
 import { showToastMessage } from "../../toast"
 
+const NAMES_WAIT_MS = 1000
+
 const emit = defineEmits<{
 	(e: "back"): void
 }>()
@@ -24,12 +26,16 @@ const consents = computed(() => fetchConsents.data.value ?? [])
 const clientNames = ref<Record<string, string | null>>({})
 // the list waits for the consents and every name lookup, so it shows once
 // in its final form instead of empty first and then with fallback names.
+// A slow lookup holds it back for one second at most. After that a row
+// without a name shows the fallback, so every client can still be revoked.
+const namesWaitOver = useTimeout(NAMES_WAIT_MS)
 const clientsReady = computed(
 	() =>
 		fetchConsents.status.value !== "pending" &&
-		consents.value.every(
-			(consent) => clientNames.value[consent.clientId] !== undefined,
-		),
+		(namesWaitOver.value ||
+			consents.value.every(
+				(consent) => clientNames.value[consent.clientId] !== undefined,
+			)),
 )
 
 watch(

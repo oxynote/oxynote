@@ -62,7 +62,10 @@ describe("<McpPage>", { concurrent: false }, () => {
 		vi.mocked(toast.custom).mockReset()
 	})
 
-	afterEach(disposeMockEndpoints)
+	afterEach(() => {
+		vi.useRealTimers()
+		disposeMockEndpoints()
+	})
 
 	it("shows the server url the client has to be pointed at", async ({
 		expect,
@@ -229,7 +232,7 @@ describe("<McpPage>", { concurrent: false }, () => {
 		expect(toast.custom).toHaveBeenCalledTimes(0)
 	})
 
-	it("shows no client list while a client's name is still being looked up", async ({
+	it("shows no client list for the first second of a slow name lookup", async ({
 		expect,
 	}) => {
 		mockEndpoint(
@@ -245,6 +248,25 @@ describe("<McpPage>", { concurrent: false }, () => {
 		expect.soft(wrapper.text()).not.toContain(t("settings.mcp.no-clients"))
 		expect.soft(wrapper.text()).not.toContain(t("settings.mcp.unknown-client"))
 		expect.soft(revokeButtons(wrapper)).toHaveLength(0)
+	})
+
+	it("shows the client list with the fallback name once a slow lookup has taken a second", async ({
+		expect,
+	}) => {
+		mockEndpoint(
+			"GET",
+			`${AUTH_REALTIME_BASE}/oauth2/public-client`,
+			// never answers, so the lookup stays in flight
+			() => new Promise<never>(() => undefined),
+		)
+		seedConsents([makeConsent()])
+		vi.useFakeTimers()
+		const wrapper = await mountSuspended(McpPage)
+
+		await vi.advanceTimersByTimeAsync(1000)
+
+		expect.soft(wrapper.text()).toContain(t("settings.mcp.unknown-client"))
+		expect.soft(revokeButtons(wrapper)).toHaveLength(1)
 	})
 
 	it("revokes the client whose row was acted on", async ({ expect }) => {
