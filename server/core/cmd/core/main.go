@@ -366,7 +366,11 @@ func main() { //nolint:maintidx,cyclop // main performs linear wiring of all com
 	}
 	warnDisabled(log, mcpOpts.Enabled(), "mcp is disabled")
 
-	releaseChecker := release.NewChecker(log, http.DefaultClient)
+	releaseOpts := release.Options{
+		URL:     buildinfo.Getenv("RELEASE_API_URL"),
+		Version: appVersion,
+	}
+	releaseChecker := release.NewChecker(log, http.DefaultClient, releaseOpts)
 
 	serverHost, serverPort, err := parseServerAddress(buildinfo.Getenv("SERVER_ADDRESS"))
 	if err != nil {
@@ -449,7 +453,7 @@ func main() { //nolint:maintidx,cyclop // main performs linear wiring of all com
 	backgroundSupv.Go(datasourceMan.Start)
 	backgroundSupv.Go(jobMan.Start)
 
-	if release.IsReleaseVersion(appVersion) {
+	if releaseOpts.IsEnabled() {
 		backgroundSupv.Go(releaseChecker.Start)
 	}
 

@@ -27,11 +27,12 @@ func Test_Server_fetchLatestRelease(t *testing.T) {
 		},
 		"Release known": {
 			Latest: null.ValueFrom(release.Release{
-				Version:  semver.MustParse("0.11.0"),
-				NotesURL: "https://oxynote.io/blog/oxynote-v0-11",
+				Version:         semver.MustParse("0.11.0"),
+				NotesURL:        "https://oxynote.io/blog/oxynote-v0-11",
+				UpdateAvailable: true,
 			}),
 			RespCode: http.StatusOK,
-			RespJSON: `{"version":"0.11.0","notesUrl":"https://oxynote.io/blog/oxynote-v0-11"}`,
+			RespJSON: `{"version":"0.11.0","notesUrl":"https://oxynote.io/blog/oxynote-v0-11","updateAvailable":true}`,
 		},
 	}
 
