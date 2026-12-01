@@ -76,9 +76,9 @@ jobs:
       - name: Install helm-unittest, kubeconform and helm-docs
         run: |
           helm plugin install https://github.com/helm-unittest/helm-unittest --version v1.2.1 --verify=false
-          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz \
+          curl -fsSL --retry 5 --retry-all-errors https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz \
             | sudo tar -xz -C /usr/local/bin kubeconform
-          curl -fsSL https://github.com/norwoodj/helm-docs/releases/download/v1.14.2/helm-docs_1.14.2_Linux_x86_64.tar.gz \
+          curl -fsSL --retry 5 --retry-all-errors https://github.com/norwoodj/helm-docs/releases/download/v1.14.2/helm-docs_1.14.2_Linux_x86_64.tar.gz \
             | sudo tar -xz -C /usr/local/bin helm-docs
 
       - name: Run the chart checks
