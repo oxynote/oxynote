@@ -610,7 +610,7 @@ func Test_replaceBlocks_Exec(t *testing.T) {
 		},
 		"Text rewritten in place": {
 			Tool:       replaceBlocks{docTarget: target, BlockUID: "a", Content: `<p id="a">new <b>words</b></p>`},
-			Ops:        []string{`"kind":"replace","block_uid":"a","block":{"type":"paragraph"`},
+			Ops:        []string{`"kind":"replace","block_uid":"a","block":{"type":"paragraph","content":[{"type":"text","text":"new "},{"type":"text","text":"words","marks":[{"type":"bold"}]}]`},
 			FetchCalls: 1,
 			CheckCalls: 1,
 			ApplyCalls: 1,
