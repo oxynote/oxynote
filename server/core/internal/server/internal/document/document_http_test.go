@@ -3157,3 +3157,123 @@ func Test_Handler_copyDocumentFiles(t *testing.T) {
 		})
 	}
 }
+
+func Test_upsertBranchReviewer(t *testing.T) {
+	branchID := xid.New()
+
+	// stored reports the user as a reviewer with the given approval.
+	stored := func(approved bool) func(context.Context, xid.ID, string, string) (*documentCore.BranchReviewer, error) {
+		return func(context.Context, xid.ID, string, string) (*documentCore.BranchReviewer, error) {
+			return &documentCore.BranchReviewer{CurrentlyApproved: approved}, nil
+		}
+	}
+
+	// notFound reports the user as no reviewer of the branch.
+	notFound := func(context.Context, xid.ID, string, string) (*documentCore.BranchReviewer, error) {
+		return nil, errutil.ErrNotFound
+	}
+
+	cc := map[string]struct {
+		Tx       *TxMock
+		Approved bool
+		Updates  int
+		Inserts  int
+		Result   bool
+		Err      error
+	}{
+		"Error returned by Tx.FetchBranchReviewer": {
+			Tx: &TxMock{
+				FetchBranchReviewerFunc: func(context.Context, xid.ID, string, string) (*documentCore.BranchReviewer, error) {
+					return nil, assert.AnError
+				},
+			},
+			Approved: true,
+			Err:      assert.AnError,
+		},
+		"Error returned by Tx.UpdateBranchReviewer": {
+			Tx: &TxMock{
+				FetchBranchReviewerFunc: stored(false),
+				UpdateBranchReviewerFunc: func(context.Context, documentCore.BranchReviewer) error {
+					return assert.AnError
+				},
+			},
+			Approved: true,
+			Updates:  1,
+			Err:      assert.AnError,
+		},
+		"Error returned by Tx.InsertBranchReviewer": {
+			Tx: &TxMock{
+				FetchBranchReviewerFunc: notFound,
+				InsertBranchReviewerFunc: func(context.Context, documentCore.BranchReviewer) error {
+					return assert.AnError
+				},
+			},
+			Approved: true,
+			Inserts:  1,
+			Err:      assert.AnError,
+		},
+		"Reviewer approves": {
+			Tx:       &TxMock{FetchBranchReviewerFunc: stored(false)},
+			Approved: true,
+			Updates:  1,
+			Result:   true,
+		},
+		"Reviewer approves again": {
+			Tx:       &TxMock{FetchBranchReviewerFunc: stored(true)},
+			Approved: true,
+			Updates:  1,
+		},
+		"New reviewer approves": {
+			Tx:       &TxMock{FetchBranchReviewerFunc: notFound},
+			Approved: true,
+			Inserts:  1,
+			Result:   true,
+		},
+		"New reviewer unapproves": {
+			Tx:      &TxMock{FetchBranchReviewerFunc: notFound},
+			Inserts: 1,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			changed, err := upsertBranchReviewer(context.Background(), c.Tx, branchID, "u1", "org1", c.Approved)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			ff := c.Tx.FetchBranchReviewerCalls()
+			require.Len(t, ff, 1)
+			assert.Equal(t, branchID, ff[0].BranchID)
+			assert.Equal(t, "u1", ff[0].UserID)
+			assert.Equal(t, "org1", ff[0].OrganizationID)
+
+			reviewer := documentCore.BranchReviewer{
+				BranchID:          branchID,
+				UserID:            "u1",
+				OrganizationID:    "org1",
+				CurrentlyApproved: c.Approved,
+			}
+
+			uu := c.Tx.UpdateBranchReviewerCalls()
+			require.Len(t, uu, c.Updates)
+
+			if c.Updates > 0 {
+				assert.Equal(t, reviewer, uu[0].Reviewer)
+			}
+
+			ii := c.Tx.InsertBranchReviewerCalls()
+			require.Len(t, ii, c.Inserts)
+
+			if c.Inserts > 0 {
+				assert.Equal(t, reviewer, ii[0].Reviewer)
+			}
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, changed)
+		})
+	}
+}

@@ -932,7 +932,6 @@ func Test_Handler_AssignBranchTag(t *testing.T) {
 		Code       int
 		Body       string
 		Fetches    int
-		TagFetches int
 		Begun      int
 		Writes     int
 		Entries    int
@@ -1028,33 +1027,13 @@ func Test_Handler_AssignBranchTag(t *testing.T) {
 			Writes:     1,
 			RolledBack: 1,
 		},
-		"Error returned by Tx.FetchTag": {
+		"Error returned by Tx.RecordDocumentTagChange": {
 			DB: &DBMock{
 				FetchDocumentByBranchIDFunc: stubBranch(false, nil),
 			},
 			Tx: &TxMock{
 				AssignBranchTagFunc: stubTagWrite(true, nil),
-				FetchTagFunc:        stubTag(assert.AnError),
-			},
-			DocumentID: _documentID.String(),
-			BranchID:   _branchID.String(),
-			Payload:    `{"tagId":"` + _tagID.String() + `"}`,
-			Code:       http.StatusInternalServerError,
-			Body:       `{"code":"general","message":"internal server error"}`,
-			Fetches:    1,
-			TagFetches: 1,
-			Begun:      1,
-			Writes:     1,
-			RolledBack: 1,
-		},
-		"Error returned by Tx.InsertDocumentActivityEntries": {
-			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: stubBranch(false, nil),
-			},
-			Tx: &TxMock{
-				AssignBranchTagFunc: stubTagWrite(true, nil),
-				FetchTagFunc:        stubTag(nil),
-				InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
+				RecordDocumentTagChangeFunc: func(context.Context, activity.Actor, activity.Type, documentCore.Document, xid.ID) error {
 					return assert.AnError
 				},
 			},
@@ -1064,7 +1043,6 @@ func Test_Handler_AssignBranchTag(t *testing.T) {
 			Code:       http.StatusInternalServerError,
 			Body:       `{"code":"general","message":"internal server error"}`,
 			Fetches:    1,
-			TagFetches: 1,
 			Begun:      1,
 			Writes:     1,
 			Entries:    1,
@@ -1076,7 +1054,6 @@ func Test_Handler_AssignBranchTag(t *testing.T) {
 			},
 			Tx: &TxMock{
 				AssignBranchTagFunc: stubTagWrite(true, nil),
-				FetchTagFunc:        stubTag(nil),
 				CommitFunc: func() error {
 					return assert.AnError
 				},
@@ -1087,7 +1064,6 @@ func Test_Handler_AssignBranchTag(t *testing.T) {
 			Code:       http.StatusInternalServerError,
 			Body:       `{"code":"general","message":"internal server error"}`,
 			Fetches:    1,
-			TagFetches: 1,
 			Begun:      1,
 			Writes:     1,
 			Entries:    1,
@@ -1116,14 +1092,12 @@ func Test_Handler_AssignBranchTag(t *testing.T) {
 			},
 			Tx: &TxMock{
 				AssignBranchTagFunc: stubTagWrite(true, nil),
-				FetchTagFunc:        stubTag(nil),
 			},
 			DocumentID: _documentID.String(),
 			BranchID:   _branchID.String(),
 			Payload:    `{"tagId":"` + _tagID.String() + `"}`,
 			Code:       http.StatusNoContent,
 			Fetches:    1,
-			TagFetches: 1,
 			Begun:      1,
 			Writes:     1,
 			Entries:    1,
@@ -1161,10 +1135,9 @@ func Test_Handler_AssignBranchTag(t *testing.T) {
 
 			assert.Equal(t, c.Code, rec.Code)
 			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), c.Fetches)
-			assert.Len(t, c.Tx.FetchTagCalls(), c.TagFetches)
 			assert.Len(t, c.DB.BeginTxCalls(), c.Begun)
 			require.Len(t, c.Tx.AssignBranchTagCalls(), c.Writes)
-			require.Len(t, c.Tx.InsertDocumentActivityEntriesCalls(), c.Entries)
+			require.Len(t, c.Tx.RecordDocumentTagChangeCalls(), c.Entries)
 			assert.Len(t, c.Tx.CommitCalls(), c.Committed)
 			assert.Len(t, c.Tx.RollbackCalls(), c.RolledBack)
 			assert.Len(t, tpc.PublishManyCalls(), c.Notifies)
@@ -1179,14 +1152,12 @@ func Test_Handler_AssignBranchTag(t *testing.T) {
 			}
 
 			if c.Entries > 0 {
-				entries := c.Tx.InsertDocumentActivityEntriesCalls()[0].Entries
-				require.Len(t, entries, 1)
-				assert.Equal(t, activity.TypeTagAssigned, entries[0].Type)
-				assert.Equal(t, activity.UserActor("u1"), entries[0].Actor)
-				assert.Equal(t, activity.NewTarget(activity.TargetKindTag, _tagID.String()), entries[0].Target)
-				assert.Equal(t, activity.Metadata{activity.MetaKeyTagName: "Production"}, entries[0].Metadata)
-				assert.Equal(t, _documentID, entries[0].DocumentID)
-				assert.Equal(t, _branchID, entries[0].BranchID)
+				call := c.Tx.RecordDocumentTagChangeCalls()[0]
+				assert.Equal(t, activity.UserActor("u1"), call.Actor)
+				assert.Equal(t, activity.TypeTagAssigned, call.Tp)
+				assert.Equal(t, _documentID, call.Doc.ID)
+				assert.Equal(t, _branchID, call.Doc.BranchID)
+				assert.Equal(t, _tagID, call.TagID)
 			}
 
 			if c.Body != "" {
@@ -1213,7 +1184,6 @@ func Test_Handler_UnassignBranchTag(t *testing.T) {
 		Code       int
 		Body       string
 		Fetches    int
-		TagFetches int
 		Begun      int
 		Writes     int
 		Entries    int
@@ -1309,33 +1279,13 @@ func Test_Handler_UnassignBranchTag(t *testing.T) {
 			Writes:     1,
 			RolledBack: 1,
 		},
-		"Error returned by Tx.FetchTag": {
+		"Error returned by Tx.RecordDocumentTagChange": {
 			DB: &DBMock{
 				FetchDocumentByBranchIDFunc: stubBranch(false, nil),
 			},
 			Tx: &TxMock{
 				UnassignBranchTagFunc: stubTagWrite(true, nil),
-				FetchTagFunc:          stubTag(assert.AnError),
-			},
-			DocumentID: _documentID.String(),
-			BranchID:   _branchID.String(),
-			TagID:      _tagID.String(),
-			Code:       http.StatusInternalServerError,
-			Body:       `{"code":"general","message":"internal server error"}`,
-			Fetches:    1,
-			TagFetches: 1,
-			Begun:      1,
-			Writes:     1,
-			RolledBack: 1,
-		},
-		"Error returned by Tx.InsertDocumentActivityEntries": {
-			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: stubBranch(false, nil),
-			},
-			Tx: &TxMock{
-				UnassignBranchTagFunc: stubTagWrite(true, nil),
-				FetchTagFunc:          stubTag(nil),
-				InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
+				RecordDocumentTagChangeFunc: func(context.Context, activity.Actor, activity.Type, documentCore.Document, xid.ID) error {
 					return assert.AnError
 				},
 			},
@@ -1345,7 +1295,6 @@ func Test_Handler_UnassignBranchTag(t *testing.T) {
 			Code:       http.StatusInternalServerError,
 			Body:       `{"code":"general","message":"internal server error"}`,
 			Fetches:    1,
-			TagFetches: 1,
 			Begun:      1,
 			Writes:     1,
 			Entries:    1,
@@ -1357,7 +1306,6 @@ func Test_Handler_UnassignBranchTag(t *testing.T) {
 			},
 			Tx: &TxMock{
 				UnassignBranchTagFunc: stubTagWrite(true, nil),
-				FetchTagFunc:          stubTag(nil),
 				CommitFunc: func() error {
 					return assert.AnError
 				},
@@ -1368,7 +1316,6 @@ func Test_Handler_UnassignBranchTag(t *testing.T) {
 			Code:       http.StatusInternalServerError,
 			Body:       `{"code":"general","message":"internal server error"}`,
 			Fetches:    1,
-			TagFetches: 1,
 			Begun:      1,
 			Writes:     1,
 			Entries:    1,
@@ -1397,14 +1344,12 @@ func Test_Handler_UnassignBranchTag(t *testing.T) {
 			},
 			Tx: &TxMock{
 				UnassignBranchTagFunc: stubTagWrite(true, nil),
-				FetchTagFunc:          stubTag(nil),
 			},
 			DocumentID: _documentID.String(),
 			BranchID:   _branchID.String(),
 			TagID:      _tagID.String(),
 			Code:       http.StatusNoContent,
 			Fetches:    1,
-			TagFetches: 1,
 			Begun:      1,
 			Writes:     1,
 			Entries:    1,
@@ -1443,10 +1388,9 @@ func Test_Handler_UnassignBranchTag(t *testing.T) {
 
 			assert.Equal(t, c.Code, rec.Code)
 			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), c.Fetches)
-			assert.Len(t, c.Tx.FetchTagCalls(), c.TagFetches)
 			assert.Len(t, c.DB.BeginTxCalls(), c.Begun)
 			require.Len(t, c.Tx.UnassignBranchTagCalls(), c.Writes)
-			require.Len(t, c.Tx.InsertDocumentActivityEntriesCalls(), c.Entries)
+			require.Len(t, c.Tx.RecordDocumentTagChangeCalls(), c.Entries)
 			assert.Len(t, c.Tx.CommitCalls(), c.Committed)
 			assert.Len(t, c.Tx.RollbackCalls(), c.RolledBack)
 			assert.Len(t, tpc.PublishManyCalls(), c.Notifies)
@@ -1461,14 +1405,12 @@ func Test_Handler_UnassignBranchTag(t *testing.T) {
 			}
 
 			if c.Entries > 0 {
-				entries := c.Tx.InsertDocumentActivityEntriesCalls()[0].Entries
-				require.Len(t, entries, 1)
-				assert.Equal(t, activity.TypeTagUnassigned, entries[0].Type)
-				assert.Equal(t, activity.UserActor("u1"), entries[0].Actor)
-				assert.Equal(t, activity.NewTarget(activity.TargetKindTag, _tagID.String()), entries[0].Target)
-				assert.Equal(t, activity.Metadata{activity.MetaKeyTagName: "Production"}, entries[0].Metadata)
-				assert.Equal(t, _documentID, entries[0].DocumentID)
-				assert.Equal(t, _branchID, entries[0].BranchID)
+				call := c.Tx.RecordDocumentTagChangeCalls()[0]
+				assert.Equal(t, activity.UserActor("u1"), call.Actor)
+				assert.Equal(t, activity.TypeTagUnassigned, call.Tp)
+				assert.Equal(t, _documentID, call.Doc.ID)
+				assert.Equal(t, _branchID, call.Doc.BranchID)
+				assert.Equal(t, _tagID, call.TagID)
 			}
 
 			if c.Body != "" {
@@ -1536,16 +1478,6 @@ func Test_extractBranchPath(t *testing.T) {
 func stubTagWrite(changed bool, err error) func(context.Context, string, xid.ID, xid.ID, xid.ID) (bool, error) {
 	return func(context.Context, string, xid.ID, xid.ID, xid.ID) (bool, error) {
 		return changed, err
-	}
-}
-
-func stubTag(err error) func(context.Context, xid.ID, string) (*tagCore.Tag, error) {
-	return func(context.Context, xid.ID, string) (*tagCore.Tag, error) {
-		if err != nil {
-			return nil, err
-		}
-
-		return &tagCore.Tag{ID: _tagID, TagName: "Production"}, nil
 	}
 }
 

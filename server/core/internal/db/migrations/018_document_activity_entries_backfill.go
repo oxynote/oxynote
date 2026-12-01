@@ -168,8 +168,6 @@ func backfillEntries(ctx context.Context, tx *sql.Tx, selectEntries string) erro
 
 	for _, args := range entries {
 		if _, err = tx.ExecContext(ctx, _insertEntry, args...); err != nil {
-			// NOCOV: a test cannot make this insert fail without failing
-			// the select above first.
 			return fmt.Errorf("inserting an entry: %w", err)
 		}
 	}

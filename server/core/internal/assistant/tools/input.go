@@ -128,11 +128,6 @@ type Deps struct {
 	// orgID scopes every tool call to one organization.
 	orgID string
 
-	// userID identifies the user the assistant is acting for. Used
-	// when a tool creates audit-relevant rows (the created_by fields
-	// on a new document, for instance).
-	userID string
-
 	// actor is who the session's writes are credited to in the activity
 	// log: the assistant or an MCP client, acting for the user.
 	actor activity.Actor
@@ -178,7 +173,6 @@ func NewDeps(
 		tags:            tags,
 		offload:         offload,
 		orgID:           orgID,
-		userID:          actor.UserID.String,
 		actor:           actor,
 	}
 }
@@ -211,7 +205,7 @@ type input struct {
 // HasRole reports whether the user holds at least the given role now. A
 // user who is no longer a member holds none.
 func (i *input) HasRole(least org.Role) (bool, error) {
-	role, err := i.db.FetchOrganizationMemberRole(i.ctx, i.orgID, i.userID)
+	role, err := i.db.FetchOrganizationMemberRole(i.ctx, i.orgID, i.UserID())
 	if err != nil {
 		if errutil.IsNotFound(err) {
 			return false, nil
@@ -235,7 +229,7 @@ func (i *input) OrganizationID() string {
 
 // UserID returns the user the session acts for.
 func (i *input) UserID() string {
-	return i.userID
+	return i.actor.UserID.String
 }
 
 // ReadToolOutput returns the tool result stored at the path.
@@ -514,7 +508,7 @@ func (i *input) CreateDocument(doc document.Document) error {
 
 	// mirror the HTTP create path: whoever asked for the document
 	// becomes its first maintainer so they own it from the start.
-	if err := tx.UpsertDocumentMaintainers(i.ctx, doc.ID, i.orgID, []string{i.userID}); err != nil {
+	if err := tx.UpsertDocumentMaintainers(i.ctx, doc.ID, i.orgID, []string{i.UserID()}); err != nil {
 		return fmt.Errorf("upserting maintainers: %w", err)
 	}
 
@@ -720,7 +714,7 @@ func (i *input) notifyTreeChange(parentID null.Value[xid.ID]) {
 // with the documents whose default branch carries it and whether the
 // session's user hides it.
 func (i *input) FetchTagTree() (tag.Summaries, error) {
-	return i.db.FetchTagTree(i.ctx, i.orgID, i.userID)
+	return i.db.FetchTagTree(i.ctx, i.orgID, i.UserID())
 }
 
 // FetchTag returns the tag the id names, with the documents carrying it. The
@@ -744,7 +738,7 @@ func (i *input) FetchTag(tagID xid.ID) (*tag.Summary, error) {
 // FetchVariableTree returns the organisation's variable groups in order,
 // each with its variables, their options and the user's own values.
 func (i *input) FetchVariableTree() (variable.Tree, error) {
-	return i.variableMan.FetchTree(i.ctx, i.orgID, i.userID)
+	return i.variableMan.FetchTree(i.ctx, i.orgID, i.UserID())
 }
 
 // VariableValues returns the value of each of the user's variables. It
@@ -813,7 +807,7 @@ func (i *input) FetchVariable(variableID xid.ID) (*variable.Entry, error) {
 // CreateVariableGroup creates a variable group at the end of the
 // organisation's groups.
 func (i *input) CreateVariableGroup(inp variable.GroupCreateInput) (*variable.Group, error) {
-	return i.variableMan.CreateGroup(i.ctx, inp, i.orgID, i.userID)
+	return i.variableMan.CreateGroup(i.ctx, inp, i.orgID, i.UserID())
 }
 
 // UpdateVariableGroup renames and/or recolours the variable group the id
@@ -845,7 +839,7 @@ func (i *input) DeleteVariableGroup(groupID xid.ID) error {
 
 // CreateVariable creates a variable at the end of its group.
 func (i *input) CreateVariable(inp variable.Input) (*variable.Variable, error) {
-	v, err := i.variableMan.CreateVariable(i.ctx, inp, i.orgID, i.userID)
+	v, err := i.variableMan.CreateVariable(i.ctx, inp, i.orgID, i.UserID())
 	if err != nil {
 		if errutil.IsNotFound(err) {
 			return nil, fmt.Errorf("variable group %s: %w", inp.GroupID, ErrUnknownVariableGroup)
@@ -892,7 +886,7 @@ func (i *input) DeleteVariable(variableID xid.ID) error {
 
 // SetVariableValue sets the user's own value of the variable the id names.
 func (i *input) SetVariableValue(variableID xid.ID, value string) error {
-	if err := i.variableMan.SetValue(i.ctx, variableID, value, i.orgID, i.userID); err != nil {
+	if err := i.variableMan.SetValue(i.ctx, variableID, value, i.orgID, i.UserID()); err != nil {
 		if errutil.IsNotFound(err) {
 			return fmt.Errorf("variable %s: %w", variableID, ErrUnknownVariable)
 		}
@@ -920,7 +914,7 @@ func (i *input) SetVariableDefault(variableID xid.ID, value string) error {
 // ResetVariableValue removes the user's own value of the variable the id
 // names, so they see its default again.
 func (i *input) ResetVariableValue(variableID xid.ID) error {
-	if err := i.variableMan.ResetValue(i.ctx, variableID, i.orgID, i.userID); err != nil {
+	if err := i.variableMan.ResetValue(i.ctx, variableID, i.orgID, i.UserID()); err != nil {
 		if errutil.IsNotFound(err) {
 			return fmt.Errorf("variable %s: %w", variableID, ErrUnknownVariable)
 		}
@@ -1025,8 +1019,8 @@ func (i *input) AssignTag(documentID, branchID, tagID xid.ID) error {
 	}
 
 	if changed {
-		if err = i.recordTagChange(tx, activity.TypeTagAssigned, *doc, tagID); err != nil {
-			return err
+		if err = tx.RecordDocumentTagChange(i.ctx, i.actor, activity.TypeTagAssigned, *doc, tagID); err != nil {
+			return fmt.Errorf("recording the tag change: %w", err)
 		}
 	}
 
@@ -1071,8 +1065,8 @@ func (i *input) UnassignTag(documentID, branchID, tagID xid.ID) error {
 	}
 
 	if changed {
-		if err = i.recordTagChange(tx, activity.TypeTagUnassigned, *doc, tagID); err != nil {
-			return err
+		if err = tx.RecordDocumentTagChange(i.ctx, i.actor, activity.TypeTagUnassigned, *doc, tagID); err != nil {
+			return fmt.Errorf("recording the tag change: %w", err)
 		}
 	}
 
@@ -1082,21 +1076,6 @@ func (i *input) UnassignTag(documentID, branchID, tagID xid.ID) error {
 
 	i.notifyTagTreeChange()
 	i.notifyBranchTagsChange(doc.ID, doc.BranchID)
-
-	return nil
-}
-
-// recordTagChange records a tag change on the branch, keeping the tag's
-// name. The tag is read in the transaction, once the change is known.
-func (i *input) recordTagChange(tx Tx, tp activity.Type, doc document.Document, tagID xid.ID) error {
-	t, err := tx.FetchTag(i.ctx, tagID, i.orgID)
-	if err != nil {
-		return fmt.Errorf("fetching the tag: %w", err)
-	}
-
-	if err = tx.InsertDocumentActivityEntries(i.ctx, activity.NewTagEntry(i.actor, tp, doc, *t)); err != nil {
-		return fmt.Errorf("recording the tag change: %w", err)
-	}
 
 	return nil
 }
@@ -1479,11 +1458,18 @@ type Tx interface {
 	// and report whether it carried it. Used by set_tag_assignment.
 	UnassignBranchTag(ctx context.Context, organizationID string, documentID, branchID, tagID xid.ID) (bool, error)
 
-	// FetchTag should fetch one tag of the organization.
-	FetchTag(ctx context.Context, id xid.ID, organizationID string) (*tag.Tag, error)
-
 	// InsertDocumentActivityEntries should insert the activity entries.
 	InsertDocumentActivityEntries(ctx context.Context, entries ...activity.Entry) error
+
+	// RecordDocumentTagChange should record a tag assigned to or
+	// unassigned from the document's branch. Used by set_tag_assignment.
+	RecordDocumentTagChange(
+		ctx context.Context,
+		actor activity.Actor,
+		tp activity.Type,
+		doc document.Document,
+		tagID xid.ID,
+	) error
 }
 
 // HookManager runs hook writes.

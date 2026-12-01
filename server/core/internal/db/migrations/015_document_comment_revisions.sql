@@ -12,8 +12,7 @@ ALTER TABLE document_comment_replies
 	ADD COLUMN deleted_at TIMESTAMP NULL;
 
 -- a revision is the text of a comment or a reply as one write left it.
--- Creating and editing each add one. Migration 016 gives existing rows
--- their first.
+-- Creating and editing each add one.
 CREATE TABLE document_comment_revisions (
 	id TEXT PRIMARY KEY,
 	fk_organization_id TEXT NOT NULL REFERENCES organizations ON DELETE CASCADE,

@@ -132,7 +132,7 @@ func (h *Handler) InitializeOrganization(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if err = tx.InsertDocumentActivityEntries(r.Context(), activity.NewDocumentCreated(activity.SystemActor(), doc)); err != nil {
+	if err = tx.InsertDocumentActivityEntries(r.Context(), activity.NewDocumentCreated(activity.UserActor(members[0]), doc)); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}

@@ -109,7 +109,7 @@ func Test_Manager_CreateHook(t *testing.T) {
 			Tx:            &TxMock{},
 			Flushes:       1,
 			Fetches:       1,
-			Err:           hook.ErrBranchMismatch,
+			Err:           document.ErrBranchMismatch,
 		},
 		"Protected branch is refused": {
 			Type:      hook.TypeScheduledReminder,

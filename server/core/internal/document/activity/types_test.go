@@ -55,7 +55,7 @@ func Test_Category_UnmarshalText(t *testing.T) {
 		Category Category
 		Err      error
 	}{
-		"Unknown":           {Text: "edit", Err: assert.AnError},
+		"Unknown is kept":   {Text: "edit", Category: "edit"},
 		"Known":             {Text: "comment", Category: CategoryComment},
 		"Padded upper case": {Text: " REVIEW ", Category: CategoryReview},
 	}
@@ -194,7 +194,7 @@ func Test_NewDocumentDuplicated(t *testing.T) {
 	}, e), e)
 }
 
-func Test_NewDocumentRenamed(t *testing.T) {
+func Test_newDocumentRenamed(t *testing.T) {
 	t.Parallel()
 
 	actor := UserActor("user1")
@@ -203,7 +203,7 @@ func Test_NewDocumentRenamed(t *testing.T) {
 	after := before
 	after.DocumentName = "New"
 
-	e := NewDocumentRenamed(actor, before, after)
+	e := newDocumentRenamed(actor, before, after)
 
 	assert.Equal(t, stamped(t, Entry{
 		OrganizationID: "org1",

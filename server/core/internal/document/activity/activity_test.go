@@ -144,6 +144,34 @@ func Test_Metadata_Scan(t *testing.T) {
 	}
 }
 
+func Test_Query_Validate(t *testing.T) {
+	cc := map[string]struct {
+		Query Query
+		Err   error
+	}{
+		"Unknown category": {
+			Query: Query{Categories: []Category{CategoryComment, "edit"}},
+			Err:   ErrInvalidCategory,
+		},
+		"Limit above the max": {
+			Query: Query{Limit: _maxLimit + 1},
+			Err:   ErrInvalidLimit,
+		},
+		"Empty query": {},
+		"Known categories and the max limit": {
+			Query: Query{Categories: []Category{CategoryComment, CategoryReview}, Limit: _maxLimit},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			testutil.AssertEqualError(t, c.Err, c.Query.Validate())
+		})
+	}
+}
+
 func Test_Query_PageSize(t *testing.T) {
 	cc := map[string]struct {
 		Query  Query
@@ -151,7 +179,6 @@ func Test_Query_PageSize(t *testing.T) {
 	}{
 		"No limit":            {Result: _defaultLimit},
 		"Limit inside a page": {Query: Query{Limit: 10}, Result: 10},
-		"Limit above the max": {Query: Query{Limit: _maxLimit + 1}, Result: _maxLimit},
 	}
 
 	for cn, c := range cc {

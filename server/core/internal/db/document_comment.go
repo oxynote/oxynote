@@ -145,7 +145,8 @@ func (a *agent) FetchDocumentCommentReply(ctx context.Context, id, commentID xid
 
 // UpdateDocumentComment updates an existing comment in the database and
 // records a revision of its text, which it returns. A deleted comment is
-// not found, so a delete that lands first wins.
+// not found, so a delete that lands first wins. The resolved status is
+// left to UpdateDocumentCommentStatus, so an edit never undoes a resolve.
 func (a *agent) UpdateDocumentComment(ctx context.Context, c comment.Comment) (comment.Revision, error) {
 	rev := comment.NewRevision(c)
 
@@ -153,9 +154,6 @@ func (a *agent) UpdateDocumentComment(ctx context.Context, c comment.Comment) (c
 		q, args := a.builder.Update("document_comments").
 			SetMap(map[string]any{
 				"content":         c.Content,
-				"resolved":        c.Resolved,
-				"fk_resolved_by":  c.ResolvedBy,
-				"resolved_at":     c.ResolvedAt,
 				"anchor_block_id": c.AnchorBlockID,
 				"updated_at":      c.UpdatedAt,
 			}).
@@ -379,8 +377,6 @@ func (a *agent) FetchDocumentCommentsByBranchID(ctx context.Context, branchID xi
 		byComment[r.CommentID] = append(byComment[r.CommentID], r)
 	}
 
-	// a deleted comment stays listed only while a live reply keeps its
-	// thread open.
 	live := comments[:0]
 
 	for _, c := range comments {

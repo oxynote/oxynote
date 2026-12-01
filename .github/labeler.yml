@@ -155,12 +155,12 @@ document-branches:
           - web/app/composables/useDiff*.ts
           - web/app/composables/api/useDocumentCommentAPI.ts
           - web/app/utils/api/comment.ts
-          - server/core/internal/**/{comment,history}/**
+          - server/core/internal/**/{comment,history,activity}/**
           - server/core/internal/**/branch*
           - server/core/internal/document/{reviewer,view}.go
-          - server/core/internal/db/document_{branch,comment,reviewers}*
+          - server/core/internal/db/document_{branch,comment,reviewers,activity}*
           - server/auth-realtime/src/ydocument*
-          - e2e/*/{review,comments}*
+          - e2e/*/{review,comments,activity}*
 
 freshness-hooks:
   - changed-files:

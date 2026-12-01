@@ -1,7 +1,6 @@
 package activity
 
 import (
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -92,15 +91,9 @@ func (c Category) MarshalText() ([]byte, error) {
 	return []byte(c), nil
 }
 
-// UnmarshalText parses a category, refusing an unknown one so a bad value
-// is reported where it is decoded.
+// UnmarshalText parses a category.
 func (c *Category) UnmarshalText(text []byte) error {
-	v := Category(strings.ToLower(strings.TrimSpace(string(text))))
-	if err := v.Validate(); err != nil {
-		return fmt.Errorf("unknown category %q", text)
-	}
-
-	*c = v
+	*c = Category(strings.ToLower(strings.TrimSpace(string(text))))
 
 	return nil
 }
@@ -184,9 +177,9 @@ func NewDocumentDuplicated(actor Actor, doc document.Document, sourceID xid.ID) 
 	)
 }
 
-// NewDocumentRenamed creates the entry of a document renamed on the
+// newDocumentRenamed creates the entry of a document renamed on the
 // branch.
-func NewDocumentRenamed(actor Actor, before, after document.Document) Entry {
+func newDocumentRenamed(actor Actor, before, after document.Document) Entry {
 	return newBranchEntry(actor, after, TypeDocumentRenamed, Target{}, Metadata{
 		MetaKeyFrom: before.DocumentName,
 		MetaKeyTo:   after.DocumentName,
@@ -216,7 +209,7 @@ func NewPersistActivity(before, after document.Document, ui document.UpdateInput
 	// newest one is credited, as the history entry is.
 	if after.DocumentName != before.DocumentName {
 		newest := newEditorActor(ui.Editors[len(ui.Editors)-1])
-		entries = append(entries, NewDocumentRenamed(newest, before, after))
+		entries = append(entries, newDocumentRenamed(newest, before, after))
 	}
 
 	return editors, entries
@@ -226,14 +219,14 @@ func NewPersistActivity(before, after document.Document, ui document.UpdateInput
 // package does not know reads as the user's own edit, so a persist is
 // never refused over it.
 func newEditorActor(ed document.Editor) Actor {
-	actor := UserActor(ed.UserID)
-
-	if kind := ActorKind(ed.Kind); kind == ActorKindAssistant || kind == ActorKindMCP {
-		actor.Kind = kind
-		actor.ClientID = ed.ClientID
+	switch ActorKind(ed.Kind) {
+	case ActorKindAssistant:
+		return AssistantActor(ed.UserID)
+	case ActorKindMCP:
+		return MCPActor(ed.UserID, ed.ClientID.String)
+	default:
+		return UserActor(ed.UserID)
 	}
-
-	return actor
 }
 
 // NewBranchForked creates the entries of a fork, one on each branch, each

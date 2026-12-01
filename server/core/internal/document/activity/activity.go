@@ -5,9 +5,11 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"time"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/rs/xid"
 )
 
@@ -52,6 +54,10 @@ const (
 	TargetKindHook            TargetKind = "hook"
 	TargetKindTag             TargetKind = "tag"
 )
+
+// ErrInvalidLimit is returned when a query asks for more entries than a
+// page holds.
+var ErrInvalidLimit = errutil.New(http.StatusBadRequest, "activity.invalid_limit", "limit must be between 1 and 100")
 
 // ActorKind specifies who made a change.
 type ActorKind string
@@ -237,14 +243,30 @@ type Query struct {
 	Limit uint64 `schema:"limit"`
 }
 
-// PageSize returns the number of entries the page holds: the default when
-// the query sets no limit, and at most the maximum.
+// Validate reports whether the query names known categories and a limit
+// a page can hold.
+func (qr Query) Validate() error {
+	for _, c := range qr.Categories {
+		if err := c.Validate(); err != nil {
+			return err
+		}
+	}
+
+	if qr.Limit > _maxLimit {
+		return ErrInvalidLimit
+	}
+
+	return nil
+}
+
+// PageSize returns the number of entries the page holds, or the default
+// when the query sets no limit.
 func (qr Query) PageSize() uint64 {
 	if qr.Limit == 0 {
 		return _defaultLimit
 	}
 
-	return min(qr.Limit, _maxLimit)
+	return qr.Limit
 }
 
 // Page is a page of a branch's entries, newest first.

@@ -1905,6 +1905,7 @@ func Test_Handler_UpdateDocumentBranch(t *testing.T) {
 	cc := map[string]struct {
 		DB                      *DBMock
 		Tx                      *TxMock
+		BeginErr                error
 		Queue                   *SearchQueueMock
 		NoSession               bool
 		OmitDoc                 bool
@@ -2000,6 +2001,18 @@ func Test_Handler_UpdateDocumentBranch(t *testing.T) {
 			RespJSON:                `{"code":"document.branch_name_too_long","message":"branch name cannot be longer than 100 characters"}`,
 			FetchDocumentByBranchID: 1,
 		},
+		"Error returned by DB.BeginTx": {
+			DB: &DBMock{
+				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
+					return branchDoc(_branchID), nil
+				},
+			},
+			BeginErr:                errors.New("boom"),
+			Body:                    validBody,
+			RespCode:                http.StatusInternalServerError,
+			FetchDocumentByBranchID: 1,
+			BeginTx:                 1,
+		},
 		"Error returned by Tx.UpdateDocumentBranchMetadata": {
 			DB: &DBMock{
 				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
@@ -2060,6 +2073,27 @@ func Test_Handler_UpdateDocumentBranch(t *testing.T) {
 		// the main branch is found by its flag in the tree and content
 		// queries, but its name is what the user sees; renaming it would
 		// leave the document looking nameless.
+		"Error returned by Tx.Commit": {
+			DB: &DBMock{
+				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
+					return branchDoc(_branchID), nil
+				},
+			},
+			Tx: &TxMock{
+				CommitFunc: func() error {
+					return errors.New("boom")
+				},
+			},
+			Body:                    validBody,
+			RespCode:                http.StatusInternalServerError,
+			Updated:                 1,
+			Entries:                 1,
+			Jobs:                    1,
+			FetchDocumentByBranchID: 1,
+			BeginTx:                 1,
+			Committed:               1,
+			Rollback:                1,
+		},
 		"Renaming the default branch is rejected": {
 			DB: &DBMock{
 				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
@@ -2142,7 +2176,7 @@ func Test_Handler_UpdateDocumentBranch(t *testing.T) {
 				queue = &SearchQueueMock{}
 			}
 
-			c.DB.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](tx, nil)
+			c.DB.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](tx, c.BeginErr)
 
 			hdl, cnt := newTestHandler(c.DB, &fakePublisher{})
 			hdl.searchQueue = queue

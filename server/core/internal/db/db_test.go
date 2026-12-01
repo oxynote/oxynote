@@ -584,6 +584,27 @@ func Test_backfillDocumentCommentRevisions(t *testing.T) {
 				Err:              assert.AnError,
 			}
 		},
+		// without the reply revisions table, the comment step succeeds
+		// and the reply step fails after it.
+		"Error returned by the reply backfill": func(t *testing.T, db *DB) tcase {
+			prep(t, db)
+
+			_, err := db.sql.Exec("DROP TABLE document_comment_reply_revisions")
+			require.NoError(t, err)
+
+			return tcase{
+				Err: assert.AnError,
+			}
+		},
+		"Down error returned by the reply delete": func(t *testing.T, db *DB) tcase {
+			_, err := db.sql.Exec("DROP TABLE document_comment_reply_revisions")
+			require.NoError(t, err)
+
+			return tcase{
+				Down: true,
+				Err:  assert.AnError,
+			}
+		},
 		"Every comment and reply gains a revision of its text": func(t *testing.T, db *DB) tcase {
 			c, r := prep(t, db)
 
@@ -727,6 +748,18 @@ func Test_backfillDocumentActivityEntries(t *testing.T) {
 	}
 
 	cc := map[string]func(*testing.T, *DB) tcase{
+		// without the entries table, the selects succeed and the first
+		// insert fails.
+		"Error returned by the entry insert": func(t *testing.T, db *DB) tcase {
+			prepDocuments(t, db, 1, nil)
+
+			_, err := db.sql.Exec("DROP TABLE document_activity_entries")
+			require.NoError(t, err)
+
+			return tcase{
+				Err: assert.AnError,
+			}
+		},
 		"Cancelled context": func(t *testing.T, db *DB) tcase {
 			prepDocuments(t, db, 1, nil)
 

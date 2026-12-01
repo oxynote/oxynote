@@ -45,11 +45,11 @@ var _ DB = &DBMock{}
 //			FetchTagTreeFunc: func(ctx context.Context, organizationID string, userID string) (tagCore.Summaries, error) {
 //				panic("mock out the FetchTagTree method")
 //			},
-//			InsertDocumentActivityEntriesFunc: func(ctx context.Context, entries ...activity.Entry) error {
-//				panic("mock out the InsertDocumentActivityEntries method")
-//			},
 //			InsertTagFunc: func(ctx context.Context, t tagCore.Tag) error {
 //				panic("mock out the InsertTag method")
+//			},
+//			RecordDocumentTagChangeFunc: func(ctx context.Context, actor activity.Actor, tp activity.Type, doc documentCore.Document, tagID xid.ID) error {
+//				panic("mock out the RecordDocumentTagChange method")
 //			},
 //			SetTagVisibilityFunc: func(ctx context.Context, organizationID string, userID string, id xid.ID, inp tagCore.VisibilityInput) error {
 //				panic("mock out the SetTagVisibility method")
@@ -91,11 +91,11 @@ type DBMock struct {
 	// FetchTagTreeFunc mocks the FetchTagTree method.
 	FetchTagTreeFunc func(ctx context.Context, organizationID string, userID string) (tagCore.Summaries, error)
 
-	// InsertDocumentActivityEntriesFunc mocks the InsertDocumentActivityEntries method.
-	InsertDocumentActivityEntriesFunc func(ctx context.Context, entries ...activity.Entry) error
-
 	// InsertTagFunc mocks the InsertTag method.
 	InsertTagFunc func(ctx context.Context, t tagCore.Tag) error
+
+	// RecordDocumentTagChangeFunc mocks the RecordDocumentTagChange method.
+	RecordDocumentTagChangeFunc func(ctx context.Context, actor activity.Actor, tp activity.Type, doc documentCore.Document, tagID xid.ID) error
 
 	// SetTagVisibilityFunc mocks the SetTagVisibility method.
 	SetTagVisibilityFunc func(ctx context.Context, organizationID string, userID string, id xid.ID, inp tagCore.VisibilityInput) error
@@ -176,19 +176,25 @@ type DBMock struct {
 			// UserID is the userID argument value.
 			UserID string
 		}
-		// InsertDocumentActivityEntries holds details about calls to the InsertDocumentActivityEntries method.
-		InsertDocumentActivityEntries []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// Entries is the entries argument value.
-			Entries []activity.Entry
-		}
 		// InsertTag holds details about calls to the InsertTag method.
 		InsertTag []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// T is the t argument value.
 			T tagCore.Tag
+		}
+		// RecordDocumentTagChange holds details about calls to the RecordDocumentTagChange method.
+		RecordDocumentTagChange []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor activity.Actor
+			// Tp is the tp argument value.
+			Tp activity.Type
+			// Doc is the doc argument value.
+			Doc documentCore.Document
+			// TagID is the tagID argument value.
+			TagID xid.ID
 		}
 		// SetTagVisibility holds details about calls to the SetTagVisibility method.
 		SetTagVisibility []struct {
@@ -233,19 +239,19 @@ type DBMock struct {
 			OrganizationID string
 		}
 	}
-	lockAssignBranchTag               sync.RWMutex
-	lockBeginTx                       sync.RWMutex
-	lockDeleteTag                     sync.RWMutex
-	lockFetchBranchTagIDs             sync.RWMutex
-	lockFetchDocumentByBranchID       sync.RWMutex
-	lockFetchTag                      sync.RWMutex
-	lockFetchTagTree                  sync.RWMutex
-	lockInsertDocumentActivityEntries sync.RWMutex
-	lockInsertTag                     sync.RWMutex
-	lockSetTagVisibility              sync.RWMutex
-	lockUnassignBranchTag             sync.RWMutex
-	lockUpdateTag                     sync.RWMutex
-	lockUpdateTagTree                 sync.RWMutex
+	lockAssignBranchTag         sync.RWMutex
+	lockBeginTx                 sync.RWMutex
+	lockDeleteTag               sync.RWMutex
+	lockFetchBranchTagIDs       sync.RWMutex
+	lockFetchDocumentByBranchID sync.RWMutex
+	lockFetchTag                sync.RWMutex
+	lockFetchTagTree            sync.RWMutex
+	lockInsertTag               sync.RWMutex
+	lockRecordDocumentTagChange sync.RWMutex
+	lockSetTagVisibility        sync.RWMutex
+	lockUnassignBranchTag       sync.RWMutex
+	lockUpdateTag               sync.RWMutex
+	lockUpdateTagTree           sync.RWMutex
 }
 
 // AssignBranchTag calls AssignBranchTagFunc.
@@ -559,45 +565,6 @@ func (mock *DBMock) FetchTagTreeCalls() []struct {
 	return calls
 }
 
-// InsertDocumentActivityEntries calls InsertDocumentActivityEntriesFunc.
-func (mock *DBMock) InsertDocumentActivityEntries(ctx context.Context, entries ...activity.Entry) error {
-	callInfo := struct {
-		Ctx     context.Context
-		Entries []activity.Entry
-	}{
-		Ctx:     ctx,
-		Entries: entries,
-	}
-	mock.lockInsertDocumentActivityEntries.Lock()
-	mock.calls.InsertDocumentActivityEntries = append(mock.calls.InsertDocumentActivityEntries, callInfo)
-	mock.lockInsertDocumentActivityEntries.Unlock()
-	if mock.InsertDocumentActivityEntriesFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.InsertDocumentActivityEntriesFunc(ctx, entries...)
-}
-
-// InsertDocumentActivityEntriesCalls gets all the calls that were made to InsertDocumentActivityEntries.
-// Check the length with:
-//
-//	len(mockedDB.InsertDocumentActivityEntriesCalls())
-func (mock *DBMock) InsertDocumentActivityEntriesCalls() []struct {
-	Ctx     context.Context
-	Entries []activity.Entry
-} {
-	var calls []struct {
-		Ctx     context.Context
-		Entries []activity.Entry
-	}
-	mock.lockInsertDocumentActivityEntries.RLock()
-	calls = mock.calls.InsertDocumentActivityEntries
-	mock.lockInsertDocumentActivityEntries.RUnlock()
-	return calls
-}
-
 // InsertTag calls InsertTagFunc.
 func (mock *DBMock) InsertTag(ctx context.Context, t tagCore.Tag) error {
 	callInfo := struct {
@@ -634,6 +601,57 @@ func (mock *DBMock) InsertTagCalls() []struct {
 	mock.lockInsertTag.RLock()
 	calls = mock.calls.InsertTag
 	mock.lockInsertTag.RUnlock()
+	return calls
+}
+
+// RecordDocumentTagChange calls RecordDocumentTagChangeFunc.
+func (mock *DBMock) RecordDocumentTagChange(ctx context.Context, actor activity.Actor, tp activity.Type, doc documentCore.Document, tagID xid.ID) error {
+	callInfo := struct {
+		Ctx   context.Context
+		Actor activity.Actor
+		Tp    activity.Type
+		Doc   documentCore.Document
+		TagID xid.ID
+	}{
+		Ctx:   ctx,
+		Actor: actor,
+		Tp:    tp,
+		Doc:   doc,
+		TagID: tagID,
+	}
+	mock.lockRecordDocumentTagChange.Lock()
+	mock.calls.RecordDocumentTagChange = append(mock.calls.RecordDocumentTagChange, callInfo)
+	mock.lockRecordDocumentTagChange.Unlock()
+	if mock.RecordDocumentTagChangeFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.RecordDocumentTagChangeFunc(ctx, actor, tp, doc, tagID)
+}
+
+// RecordDocumentTagChangeCalls gets all the calls that were made to RecordDocumentTagChange.
+// Check the length with:
+//
+//	len(mockedDB.RecordDocumentTagChangeCalls())
+func (mock *DBMock) RecordDocumentTagChangeCalls() []struct {
+	Ctx   context.Context
+	Actor activity.Actor
+	Tp    activity.Type
+	Doc   documentCore.Document
+	TagID xid.ID
+} {
+	var calls []struct {
+		Ctx   context.Context
+		Actor activity.Actor
+		Tp    activity.Type
+		Doc   documentCore.Document
+		TagID xid.ID
+	}
+	mock.lockRecordDocumentTagChange.RLock()
+	calls = mock.calls.RecordDocumentTagChange
+	mock.lockRecordDocumentTagChange.RUnlock()
 	return calls
 }
 

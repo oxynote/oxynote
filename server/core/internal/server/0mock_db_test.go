@@ -283,6 +283,9 @@ var _ DB = &DBMock{}
 //			RecordDocumentContentEditFunc: func(ctx context.Context, doc document.Document, editors []activity.Actor) error {
 //				panic("mock out the RecordDocumentContentEdit method")
 //			},
+//			RecordDocumentTagChangeFunc: func(ctx context.Context, actor activity.Actor, tp activity.Type, doc document.Document, tagID xid.ID) error {
+//				panic("mock out the RecordDocumentTagChange method")
+//			},
 //			ReplaceBranchTagsFunc: func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error {
 //				panic("mock out the ReplaceBranchTags method")
 //			},
@@ -607,6 +610,9 @@ type DBMock struct {
 
 	// RecordDocumentContentEditFunc mocks the RecordDocumentContentEdit method.
 	RecordDocumentContentEditFunc func(ctx context.Context, doc document.Document, editors []activity.Actor) error
+
+	// RecordDocumentTagChangeFunc mocks the RecordDocumentTagChange method.
+	RecordDocumentTagChangeFunc func(ctx context.Context, actor activity.Actor, tp activity.Type, doc document.Document, tagID xid.ID) error
 
 	// ReplaceBranchTagsFunc mocks the ReplaceBranchTags method.
 	ReplaceBranchTagsFunc func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error
@@ -1392,6 +1398,19 @@ type DBMock struct {
 			// Editors is the editors argument value.
 			Editors []activity.Actor
 		}
+		// RecordDocumentTagChange holds details about calls to the RecordDocumentTagChange method.
+		RecordDocumentTagChange []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor activity.Actor
+			// Tp is the tp argument value.
+			Tp activity.Type
+			// Doc is the doc argument value.
+			Doc document.Document
+			// TagID is the tagID argument value.
+			TagID xid.ID
+		}
 		// ReplaceBranchTags holds details about calls to the ReplaceBranchTags method.
 		ReplaceBranchTags []struct {
 			// Ctx is the ctx argument value.
@@ -1689,6 +1708,7 @@ type DBMock struct {
 	lockPromoteBranchApprovals                    sync.RWMutex
 	lockRecordDocumentBranchHistoryEntry          sync.RWMutex
 	lockRecordDocumentContentEdit                 sync.RWMutex
+	lockRecordDocumentTagChange                   sync.RWMutex
 	lockReplaceBranchTags                         sync.RWMutex
 	lockSetTagVisibility                          sync.RWMutex
 	lockUnassignBranchTag                         sync.RWMutex
@@ -5232,6 +5252,57 @@ func (mock *DBMock) RecordDocumentContentEditCalls() []struct {
 	mock.lockRecordDocumentContentEdit.RLock()
 	calls = mock.calls.RecordDocumentContentEdit
 	mock.lockRecordDocumentContentEdit.RUnlock()
+	return calls
+}
+
+// RecordDocumentTagChange calls RecordDocumentTagChangeFunc.
+func (mock *DBMock) RecordDocumentTagChange(ctx context.Context, actor activity.Actor, tp activity.Type, doc document.Document, tagID xid.ID) error {
+	callInfo := struct {
+		Ctx   context.Context
+		Actor activity.Actor
+		Tp    activity.Type
+		Doc   document.Document
+		TagID xid.ID
+	}{
+		Ctx:   ctx,
+		Actor: actor,
+		Tp:    tp,
+		Doc:   doc,
+		TagID: tagID,
+	}
+	mock.lockRecordDocumentTagChange.Lock()
+	mock.calls.RecordDocumentTagChange = append(mock.calls.RecordDocumentTagChange, callInfo)
+	mock.lockRecordDocumentTagChange.Unlock()
+	if mock.RecordDocumentTagChangeFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.RecordDocumentTagChangeFunc(ctx, actor, tp, doc, tagID)
+}
+
+// RecordDocumentTagChangeCalls gets all the calls that were made to RecordDocumentTagChange.
+// Check the length with:
+//
+//	len(mockedDB.RecordDocumentTagChangeCalls())
+func (mock *DBMock) RecordDocumentTagChangeCalls() []struct {
+	Ctx   context.Context
+	Actor activity.Actor
+	Tp    activity.Type
+	Doc   document.Document
+	TagID xid.ID
+} {
+	var calls []struct {
+		Ctx   context.Context
+		Actor activity.Actor
+		Tp    activity.Type
+		Doc   document.Document
+		TagID xid.ID
+	}
+	mock.lockRecordDocumentTagChange.RLock()
+	calls = mock.calls.RecordDocumentTagChange
+	mock.lockRecordDocumentTagChange.RUnlock()
 	return calls
 }
 

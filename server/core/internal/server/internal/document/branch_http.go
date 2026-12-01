@@ -41,7 +41,7 @@ func (h *Handler) UpdateDocumentBranch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if doc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -148,7 +148,7 @@ func (h *Handler) FetchDocumentBranchByIDUnsafe(w http.ResponseWriter, r *http.R
 	}
 
 	if doc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -182,7 +182,7 @@ func (h *Handler) UpdateDocumentBranchByIDUnsafe(w http.ResponseWriter, r *http.
 	}
 
 	if doc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -342,7 +342,7 @@ func (h *Handler) MergeBranches(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if fromDoc.ID != id || toDoc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -501,7 +501,7 @@ func (h *Handler) CreateDocumentBranch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if sourceDoc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -610,7 +610,7 @@ func (h *Handler) DeleteDocumentBranch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if branchDoc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -699,7 +699,7 @@ func (h *Handler) RecordDocumentBranchView(w http.ResponseWriter, r *http.Reques
 	}
 
 	if doc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -750,7 +750,7 @@ func (h *Handler) FetchDocumentBranchViews(w http.ResponseWriter, r *http.Reques
 	}
 
 	if doc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -806,7 +806,7 @@ func (h *Handler) SearchDocumentBranch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if doc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 

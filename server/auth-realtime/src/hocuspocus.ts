@@ -478,10 +478,10 @@ export function createDocumentHooks({
 			document: ConnectedDocument
 			lastContext?: { system?: boolean } | null
 		}) {
-			// both maps describe the window this persist closes, so
-			// they are drained before anything that can fail: a
-			// throw on the way to core must not leave one window's
-			// answer standing for the next.
+			// each map below describes the window this persist
+			// closes, so it is drained before anything that can
+			// fail: a throw on the way to core must not leave one
+			// window's answer standing for the next.
 			const maintainers = Array.from(
 				documentMaintainers.get(data.documentName) ??
 					[],

@@ -93,6 +93,23 @@ func (a *agent) RecordDocumentContentEdit(
 	})
 }
 
+// RecordDocumentTagChange records a tag assigned to or unassigned from
+// the document's branch.
+func (a *agent) RecordDocumentTagChange(
+	ctx context.Context,
+	actor activity.Actor,
+	tp activity.Type,
+	doc document.Document,
+	tagID xid.ID,
+) error {
+	t, err := a.FetchTag(ctx, tagID, doc.OrganizationID)
+	if err != nil {
+		return err
+	}
+
+	return a.InsertDocumentActivityEntries(ctx, activity.NewTagEntry(actor, tp, doc, *t))
+}
+
 // insertDocumentActivityEntries inserts the entries through the given
 // executor, all in one statement.
 func (a *agent) insertDocumentActivityEntries(ctx context.Context, ex sqlx.ExecerContext, entries ...activity.Entry) error {
