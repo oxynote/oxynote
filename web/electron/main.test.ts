@@ -38,7 +38,7 @@ const mocks = vi.hoisted(() => {
 	const getCookieMock = vi.fn(() => "; ")
 	const registerAuthIpcHandlersMock = vi.fn()
 	const registerFileDownloadIpcHandlerMock = vi.fn()
-	const existsSyncMock = vi.fn(() => false)
+	const statSyncMock = vi.fn()
 	const readFileSyncMock = vi.fn(() => "")
 
 	class BrowserWindowMock {
@@ -81,7 +81,7 @@ const mocks = vi.hoisted(() => {
 		getCookieMock,
 		registerAuthIpcHandlersMock,
 		registerFileDownloadIpcHandlerMock,
-		existsSyncMock,
+		statSyncMock,
 		readFileSyncMock,
 		BrowserWindowMock,
 	}
@@ -139,7 +139,7 @@ vi.mock("./file-download", () => ({
 }))
 
 vi.mock("node:fs", () => ({
-	existsSync: mocks.existsSyncMock,
+	statSync: mocks.statSyncMock,
 	readFileSync: mocks.readFileSyncMock,
 }))
 
@@ -502,13 +502,15 @@ describe("main", { concurrent: false }, () => {
 
 		it("serves existing files from the renderer bundle", async () => {
 			await importMain({ packaged: true })
-			mocks.existsSyncMock.mockReturnValue(true)
+			mocks.statSyncMock.mockReturnValue({ isFile: () => true })
 			const candidate = path.join(rendererDist, "/assets/app.js")
 
 			const result = protocolHandler()({ url: "oxynote://app/assets/app.js" })
 
 			await expect(result).resolves.toBe(mocks.responseMarker)
-			expect(mocks.existsSyncMock).toHaveBeenCalledWith(candidate)
+			expect(mocks.statSyncMock).toHaveBeenCalledWith(candidate, {
+				throwIfNoEntry: false,
+			})
 			expect(mocks.netFetchMock).toHaveBeenCalledTimes(1)
 			expect(mocks.netFetchMock).toHaveBeenCalledWith(
 				pathToFileURL(candidate).toString(),
@@ -517,7 +519,7 @@ describe("main", { concurrent: false }, () => {
 
 		it("serves index.html for the root path", async () => {
 			await importMain({ packaged: true })
-			mocks.existsSyncMock.mockReturnValue(true)
+			mocks.statSyncMock.mockReturnValue({ isFile: () => true })
 			const candidate = path.join(rendererDist, "/index.html")
 
 			const result = protocolHandler()({ url: "oxynote://app/" })
@@ -530,7 +532,7 @@ describe("main", { concurrent: false }, () => {
 
 		it("falls back to index.html for unresolved paths", async () => {
 			await importMain({ packaged: true })
-			mocks.existsSyncMock.mockReturnValue(false)
+			mocks.statSyncMock.mockReturnValue(undefined)
 
 			const result = protocolHandler()({ url: "oxynote://app/notes/123" })
 
@@ -539,6 +541,26 @@ describe("main", { concurrent: false }, () => {
 				pathToFileURL(path.join(rendererDist, "index.html")).toString(),
 			)
 		})
+
+		it.for(["/login", "/signup"])(
+			"falls back to index.html when %s is a folder",
+			async (route) => {
+				await importMain({ packaged: true })
+				mocks.statSyncMock.mockReturnValue({ isFile: () => false })
+
+				const result = protocolHandler()({ url: `oxynote://app${route}` })
+
+				await expect(result).resolves.toBe(mocks.responseMarker)
+				expect(mocks.statSyncMock).toHaveBeenCalledWith(
+					path.join(rendererDist, route),
+					{ throwIfNoEntry: false },
+				)
+				expect(mocks.netFetchMock).toHaveBeenCalledTimes(1)
+				expect(mocks.netFetchMock).toHaveBeenCalledWith(
+					pathToFileURL(path.join(rendererDist, "index.html")).toString(),
+				)
+			},
+		)
 	})
 
 	describe("window creation", () => {
