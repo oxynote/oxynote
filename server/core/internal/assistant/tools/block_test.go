@@ -192,7 +192,10 @@ func runBlockCase(t *testing.T, c blockCase) {
 	}
 
 	// without an exact result, the ids are those of the applied blocks.
-	if out, ok := res.(blockIDsResult); ok && c.Result == nil {
+	if c.Result == nil {
+		out, ok := res.(blockIDsResult)
+		require.True(t, ok)
+
 		var applied []document.Block
 
 		for _, op := range inp.ApplyEditCalls()[0].Ops {
