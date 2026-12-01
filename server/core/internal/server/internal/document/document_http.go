@@ -728,14 +728,27 @@ func (h *Handler) UpdateBranchReviewApproval(w http.ResponseWriter, r *http.Requ
 
 	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
 
-	changed, err := upsertBranchReviewer(
-		r.Context(),
-		tx,
-		branchDoc.BranchID,
-		session.UserID,
-		session.ActiveOrganizationID,
-		inp.Approved,
-	)
+	var changed bool
+
+	// approving makes the user a reviewer. Unapproving only changes an
+	// approval the user already holds.
+	if inp.Approved {
+		changed, err = upsertBranchReviewer(
+			r.Context(),
+			tx,
+			branchDoc.BranchID,
+			session.UserID,
+			session.ActiveOrganizationID,
+			true,
+		)
+	} else {
+		changed, err = tx.UpdateBranchReviewer(r.Context(), documentCore.BranchReviewer{
+			BranchID:       branchDoc.BranchID,
+			UserID:         session.UserID,
+			OrganizationID: session.ActiveOrganizationID,
+		})
+	}
+
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -960,25 +973,24 @@ func upsertBranchReviewer(
 		CurrentlyApproved: approved,
 	}
 
-	stored, err := tx.FetchBranchReviewer(ctx, branchID, userID, organizationID)
+	changed, err := tx.UpdateBranchReviewer(ctx, reviewer)
+	if err != nil || changed {
+		return changed, err
+	}
 
-	switch {
-	case err == nil:
-		if err = tx.UpdateBranchReviewer(ctx, reviewer); err != nil {
-			return false, err
-		}
-
-		return stored.CurrentlyApproved != approved, nil
-	case errutil.IsNotFound(err):
-		if err = tx.InsertBranchReviewer(ctx, reviewer); err != nil {
-			return false, err
-		}
-
-		// a user who was no reviewer had no approval to take back.
-		return approved, nil
-	default:
+	inserted, err := tx.InsertBranchReviewer(ctx, reviewer)
+	if err != nil {
 		return false, err
 	}
+
+	if inserted {
+		// a user who was no reviewer had no approval to take back.
+		return approved, nil
+	}
+
+	// another transaction added the reviewer after the update looked, so
+	// a second update sees that row.
+	return tx.UpdateBranchReviewer(ctx, reviewer)
 }
 
 // insertDocumentTx inserts a new document together with its activity
@@ -1296,14 +1308,14 @@ type ReviewersDBAgent interface {
 	// FetchBranchReviewers should fetch all reviewers for a branch.
 	FetchBranchReviewers(ctx context.Context, branchID xid.ID, organizationID string) ([]documentCore.BranchReviewer, error)
 
-	// FetchBranchReviewer should fetch a single reviewer for a branch by user ID.
-	FetchBranchReviewer(ctx context.Context, branchID xid.ID, userID, organizationID string) (*documentCore.BranchReviewer, error)
+	// InsertBranchReviewer should insert a reviewer for a branch and
+	// report whether it did, leaving a reviewer the branch already has as
+	// it is.
+	InsertBranchReviewer(ctx context.Context, reviewer documentCore.BranchReviewer) (bool, error)
 
-	// InsertBranchReviewer should insert a reviewer for a branch.
-	InsertBranchReviewer(ctx context.Context, reviewer documentCore.BranchReviewer) error
-
-	// UpdateBranchReviewer should update the approval state of a branch reviewer.
-	UpdateBranchReviewer(ctx context.Context, reviewer documentCore.BranchReviewer) error
+	// UpdateBranchReviewer should store a reviewer's approval and report
+	// whether it changed.
+	UpdateBranchReviewer(ctx context.Context, reviewer documentCore.BranchReviewer) (bool, error)
 
 	// DeleteBranchReviewer should remove a reviewer from a branch and
 	// report whether the user was one.

@@ -26,27 +26,9 @@ func (a *agent) FetchBranchReviewers(ctx context.Context, branchID xid.ID, organ
 	return reviewers, nil
 }
 
-// FetchBranchReviewer retrieves a single reviewer for a branch by user ID.
-func (a *agent) FetchBranchReviewer(ctx context.Context, branchID xid.ID, userID, organizationID string) (*document.BranchReviewer, error) {
-	q, args := a.selectBranchReviewer(a.builder.Select(), organizationID).
-		Where(sq.Eq{
-			"fk_branch_id": branchID,
-			"fk_user_id":   userID,
-		}).
-		Limit(1).
-		MustSql()
-
-	var reviewer document.BranchReviewer
-
-	if err := sqlx.GetContext(ctx, a.sql, &reviewer, q, args...); err != nil {
-		return nil, err
-	}
-
-	return &reviewer, nil
-}
-
-// InsertBranchReviewer inserts a new reviewer for a branch. On conflict, does nothing.
-func (a *agent) InsertBranchReviewer(ctx context.Context, reviewer document.BranchReviewer) error {
+// InsertBranchReviewer inserts a reviewer and reports whether it did. A
+// reviewer the branch already has is left as it is.
+func (a *agent) InsertBranchReviewer(ctx context.Context, reviewer document.BranchReviewer) (bool, error) {
 	q, args := a.builder.Insert("branch_reviewers").
 		SetMap(map[string]any{
 			"fk_branch_id":        reviewer.BranchID,
@@ -58,13 +40,23 @@ func (a *agent) InsertBranchReviewer(ctx context.Context, reviewer document.Bran
 		Suffix(`ON CONFLICT (fk_branch_id, fk_user_id) DO NOTHING`).
 		MustSql()
 
-	_, err := a.sql.ExecContext(ctx, q, args...)
+	res, err := a.sql.ExecContext(ctx, q, args...)
+	if err != nil {
+		return false, err
+	}
 
-	return err
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+
+	return n > 0, nil
 }
 
-// UpdateBranchReviewer updates the approval state of an existing branch reviewer.
-func (a *agent) UpdateBranchReviewer(ctx context.Context, reviewer document.BranchReviewer) error {
+// UpdateBranchReviewer stores the reviewer's approval and reports whether
+// it changed. A row that already holds it is left as it is, so of two
+// concurrent approvals only one changes it.
+func (a *agent) UpdateBranchReviewer(ctx context.Context, reviewer document.BranchReviewer) (bool, error) {
 	q, args := a.builder.Update("branch_reviewers").
 		SetMap(map[string]any{
 			"currently_approved": reviewer.CurrentlyApproved,
@@ -73,11 +65,20 @@ func (a *agent) UpdateBranchReviewer(ctx context.Context, reviewer document.Bran
 			"fk_branch_id":       reviewer.BranchID,
 			"fk_user_id":         reviewer.UserID,
 			"fk_organization_id": reviewer.OrganizationID,
+			"currently_approved": !reviewer.CurrentlyApproved,
 		}).MustSql()
 
-	_, err := a.sql.ExecContext(ctx, q, args...)
+	res, err := a.sql.ExecContext(ctx, q, args...)
+	if err != nil {
+		return false, err
+	}
 
-	return err
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+
+	return n > 0, nil
 }
 
 // DeleteBranchReviewer removes a reviewer from a branch and reports whether

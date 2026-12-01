@@ -233,47 +233,50 @@ func Test_NewPersistActivity(t *testing.T) {
 	both := edited
 	both.DocumentName = "Renamed"
 
-	editors := document.UpdateInput{Editors: []document.Editor{
-		{UserID: "user1", Kind: "user"},
-		{UserID: "user2", Kind: "mcp", ClientID: null.StringFrom("client1")},
-	}}
-
-	user1 := UserActor("user1")
-	mcp2 := MCPActor("user2", "client1")
+	user1 := document.Editor{UserID: "user1", Kind: "user"}
+	mcp2 := document.Editor{UserID: "user2", Kind: "mcp", ClientID: null.StringFrom("client1")}
+	editors := []document.Editor{user1, mcp2}
 
 	cc := map[string]struct {
 		After   document.Document
 		Input   document.UpdateInput
 		Editors []Actor
 		Types   []Type
+		Renamer Actor
 	}{
 		"System persist": {
 			After: both,
-			Input: document.UpdateInput{System: true, Editors: editors.Editors},
+			Input: document.UpdateInput{System: true, Editors: editors, Renamer: null.ValueFrom(user1)},
 		},
-		"Persist without editors": {
+		"Persist without editors or a renamer": {
 			After: both,
 			Input: document.UpdateInput{Maintainers: []string{"user1"}},
 		},
 		"Persist that changes nothing": {
 			After: before,
-			Input: editors,
+			Input: document.UpdateInput{Editors: editors},
 		},
 		"Edit": {
 			After:   edited,
-			Input:   editors,
-			Editors: []Actor{user1, mcp2},
+			Input:   document.UpdateInput{Editors: editors},
+			Editors: []Actor{UserActor("user1"), MCPActor("user2", "client1")},
 		},
-		"Rename": {
-			After: renamed,
-			Input: editors,
-			Types: []Type{TypeDocumentRenamed},
-		},
-		"Edit and rename": {
-			After:   both,
-			Input:   editors,
-			Editors: []Actor{user1, mcp2},
+		"Rename with no editors": {
+			After:   renamed,
+			Input:   document.UpdateInput{Renamer: null.ValueFrom(user1)},
 			Types:   []Type{TypeDocumentRenamed},
+			Renamer: UserActor("user1"),
+		},
+		"Rename by one while another edits": {
+			After:   both,
+			Input:   document.UpdateInput{Editors: []document.Editor{mcp2}, Renamer: null.ValueFrom(user1)},
+			Editors: []Actor{MCPActor("user2", "client1")},
+			Types:   []Type{TypeDocumentRenamed},
+			Renamer: UserActor("user1"),
+		},
+		"Rename with no renamer": {
+			After: renamed,
+			Input: document.UpdateInput{Editors: editors},
 		},
 	}
 
@@ -286,10 +289,9 @@ func Test_NewPersistActivity(t *testing.T) {
 			assert.Equal(t, c.Editors, eds)
 			require.Len(t, entries, len(c.Types))
 
-			// the newest editor is credited with the rename.
 			for i, e := range entries {
 				assert.Equal(t, c.Types[i], e.Type)
-				assert.Equal(t, mcp2, e.Actor)
+				assert.Equal(t, c.Renamer, e.Actor)
 			}
 		})
 	}

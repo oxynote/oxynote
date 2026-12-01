@@ -109,9 +109,6 @@ var _ DB = &DBMock{}
 //			DetachDocumentHooksByBranchIDFunc: func(ctx context.Context, branchID xid.ID, organizationID string) error {
 //				panic("mock out the DetachDocumentHooksByBranchID method")
 //			},
-//			FetchBranchReviewerFunc: func(ctx context.Context, branchID xid.ID, userID string, organizationID string) (*document.BranchReviewer, error) {
-//				panic("mock out the FetchBranchReviewer method")
-//			},
 //			FetchBranchReviewersFunc: func(ctx context.Context, branchID xid.ID, organizationID string) ([]document.BranchReviewer, error) {
 //				panic("mock out the FetchBranchReviewers method")
 //			},
@@ -229,7 +226,7 @@ var _ DB = &DBMock{}
 //			FetchUserSpotlightsFunc: func(ctx context.Context, userID string) (user.Spotlights, error) {
 //				panic("mock out the FetchUserSpotlights method")
 //			},
-//			InsertBranchReviewerFunc: func(ctx context.Context, reviewer document.BranchReviewer) error {
+//			InsertBranchReviewerFunc: func(ctx context.Context, reviewer document.BranchReviewer) (bool, error) {
 //				panic("mock out the InsertBranchReviewer method")
 //			},
 //			InsertDataSourceFunc: func(ctx context.Context, ds *datasourceCore.DataSource) error {
@@ -301,7 +298,7 @@ var _ DB = &DBMock{}
 //			UnassignSlackAppOrganizationFunc: func(ctx context.Context, organizationID string) error {
 //				panic("mock out the UnassignSlackAppOrganization method")
 //			},
-//			UpdateBranchReviewerFunc: func(ctx context.Context, reviewer document.BranchReviewer) error {
+//			UpdateBranchReviewerFunc: func(ctx context.Context, reviewer document.BranchReviewer) (bool, error) {
 //				panic("mock out the UpdateBranchReviewer method")
 //			},
 //			UpdateDataSourceFunc: func(ctx context.Context, ds *datasourceCore.DataSource) error {
@@ -437,9 +434,6 @@ type DBMock struct {
 	// DetachDocumentHooksByBranchIDFunc mocks the DetachDocumentHooksByBranchID method.
 	DetachDocumentHooksByBranchIDFunc func(ctx context.Context, branchID xid.ID, organizationID string) error
 
-	// FetchBranchReviewerFunc mocks the FetchBranchReviewer method.
-	FetchBranchReviewerFunc func(ctx context.Context, branchID xid.ID, userID string, organizationID string) (*document.BranchReviewer, error)
-
 	// FetchBranchReviewersFunc mocks the FetchBranchReviewers method.
 	FetchBranchReviewersFunc func(ctx context.Context, branchID xid.ID, organizationID string) ([]document.BranchReviewer, error)
 
@@ -558,7 +552,7 @@ type DBMock struct {
 	FetchUserSpotlightsFunc func(ctx context.Context, userID string) (user.Spotlights, error)
 
 	// InsertBranchReviewerFunc mocks the InsertBranchReviewer method.
-	InsertBranchReviewerFunc func(ctx context.Context, reviewer document.BranchReviewer) error
+	InsertBranchReviewerFunc func(ctx context.Context, reviewer document.BranchReviewer) (bool, error)
 
 	// InsertDataSourceFunc mocks the InsertDataSource method.
 	InsertDataSourceFunc func(ctx context.Context, ds *datasourceCore.DataSource) error
@@ -630,7 +624,7 @@ type DBMock struct {
 	UnassignSlackAppOrganizationFunc func(ctx context.Context, organizationID string) error
 
 	// UpdateBranchReviewerFunc mocks the UpdateBranchReviewer method.
-	UpdateBranchReviewerFunc func(ctx context.Context, reviewer document.BranchReviewer) error
+	UpdateBranchReviewerFunc func(ctx context.Context, reviewer document.BranchReviewer) (bool, error)
 
 	// UpdateDataSourceFunc mocks the UpdateDataSource method.
 	UpdateDataSourceFunc func(ctx context.Context, ds *datasourceCore.DataSource) error
@@ -897,17 +891,6 @@ type DBMock struct {
 			Ctx context.Context
 			// BranchID is the branchID argument value.
 			BranchID xid.ID
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-		}
-		// FetchBranchReviewer holds details about calls to the FetchBranchReviewer method.
-		FetchBranchReviewer []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// BranchID is the branchID argument value.
-			BranchID xid.ID
-			// UserID is the userID argument value.
-			UserID string
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
@@ -1650,7 +1633,6 @@ type DBMock struct {
 	lockDeleteSlackUserLink                       sync.RWMutex
 	lockDeleteTag                                 sync.RWMutex
 	lockDetachDocumentHooksByBranchID             sync.RWMutex
-	lockFetchBranchReviewer                       sync.RWMutex
 	lockFetchBranchReviewers                      sync.RWMutex
 	lockFetchBranchTagIDs                         sync.RWMutex
 	lockFetchDataSource                           sync.RWMutex
@@ -2763,54 +2745,6 @@ func (mock *DBMock) DetachDocumentHooksByBranchIDCalls() []struct {
 	mock.lockDetachDocumentHooksByBranchID.RLock()
 	calls = mock.calls.DetachDocumentHooksByBranchID
 	mock.lockDetachDocumentHooksByBranchID.RUnlock()
-	return calls
-}
-
-// FetchBranchReviewer calls FetchBranchReviewerFunc.
-func (mock *DBMock) FetchBranchReviewer(ctx context.Context, branchID xid.ID, userID string, organizationID string) (*document.BranchReviewer, error) {
-	callInfo := struct {
-		Ctx            context.Context
-		BranchID       xid.ID
-		UserID         string
-		OrganizationID string
-	}{
-		Ctx:            ctx,
-		BranchID:       branchID,
-		UserID:         userID,
-		OrganizationID: organizationID,
-	}
-	mock.lockFetchBranchReviewer.Lock()
-	mock.calls.FetchBranchReviewer = append(mock.calls.FetchBranchReviewer, callInfo)
-	mock.lockFetchBranchReviewer.Unlock()
-	if mock.FetchBranchReviewerFunc == nil {
-		var (
-			branchReviewerOut *document.BranchReviewer
-			errOut            error
-		)
-		return branchReviewerOut, errOut
-	}
-	return mock.FetchBranchReviewerFunc(ctx, branchID, userID, organizationID)
-}
-
-// FetchBranchReviewerCalls gets all the calls that were made to FetchBranchReviewer.
-// Check the length with:
-//
-//	len(mockedDB.FetchBranchReviewerCalls())
-func (mock *DBMock) FetchBranchReviewerCalls() []struct {
-	Ctx            context.Context
-	BranchID       xid.ID
-	UserID         string
-	OrganizationID string
-} {
-	var calls []struct {
-		Ctx            context.Context
-		BranchID       xid.ID
-		UserID         string
-		OrganizationID string
-	}
-	mock.lockFetchBranchReviewer.RLock()
-	calls = mock.calls.FetchBranchReviewer
-	mock.lockFetchBranchReviewer.RUnlock()
 	return calls
 }
 
@@ -4520,7 +4454,7 @@ func (mock *DBMock) FetchUserSpotlightsCalls() []struct {
 }
 
 // InsertBranchReviewer calls InsertBranchReviewerFunc.
-func (mock *DBMock) InsertBranchReviewer(ctx context.Context, reviewer document.BranchReviewer) error {
+func (mock *DBMock) InsertBranchReviewer(ctx context.Context, reviewer document.BranchReviewer) (bool, error) {
 	callInfo := struct {
 		Ctx      context.Context
 		Reviewer document.BranchReviewer
@@ -4533,9 +4467,10 @@ func (mock *DBMock) InsertBranchReviewer(ctx context.Context, reviewer document.
 	mock.lockInsertBranchReviewer.Unlock()
 	if mock.InsertBranchReviewerFunc == nil {
 		var (
+			bOut   bool
 			errOut error
 		)
-		return errOut
+		return bOut, errOut
 	}
 	return mock.InsertBranchReviewerFunc(ctx, reviewer)
 }
@@ -5535,7 +5470,7 @@ func (mock *DBMock) UnassignSlackAppOrganizationCalls() []struct {
 }
 
 // UpdateBranchReviewer calls UpdateBranchReviewerFunc.
-func (mock *DBMock) UpdateBranchReviewer(ctx context.Context, reviewer document.BranchReviewer) error {
+func (mock *DBMock) UpdateBranchReviewer(ctx context.Context, reviewer document.BranchReviewer) (bool, error) {
 	callInfo := struct {
 		Ctx      context.Context
 		Reviewer document.BranchReviewer
@@ -5548,9 +5483,10 @@ func (mock *DBMock) UpdateBranchReviewer(ctx context.Context, reviewer document.
 	mock.lockUpdateBranchReviewer.Unlock()
 	if mock.UpdateBranchReviewerFunc == nil {
 		var (
+			bOut   bool
 			errOut error
 		)
-		return errOut
+		return bOut, errOut
 	}
 	return mock.UpdateBranchReviewerFunc(ctx, reviewer)
 }

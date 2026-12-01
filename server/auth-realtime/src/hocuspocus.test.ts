@@ -590,6 +590,149 @@ describe("createDocumentHooks", () => {
 		})
 	})
 
+	describe("afterLoadDocument", () => {
+		it("credits nobody for a change to comments alone", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			const hooks = hooksWith(core)
+			const doc = seededDocument()
+			await hooks.afterLoadDocument({ document: doc })
+
+			const origin = applyRemote(doc, (client) => {
+				contentText(client).format(0, 7, {
+					"comment--Q29tbWVu": {
+						commentId: "c1",
+					},
+				})
+			})
+			await hooks.onChange({
+				context: { session: SESSION },
+				documentName: "doc1-branch1",
+				transactionOrigin: origin,
+			})
+			await hooks.onStoreDocument({
+				documentName: "doc1-branch1",
+				document: doc,
+			})
+
+			const update =
+				core.storeBranchContent.mock.calls[0]?.[2]
+			expect(update?.maintainers).toEqual([])
+			expect(update?.editors).toEqual([])
+			expect(update?.renamer).toBeNull()
+		})
+
+		it("credits a title change to its renamer, not as an edit", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			const hooks = hooksWith(core)
+			const doc = seededDocument()
+			await hooks.afterLoadDocument({ document: doc })
+
+			const origin = applyRemote(doc, (client) => {
+				titleText(client).insert(0, "New ")
+			})
+			await hooks.onChange({
+				context: { session: SESSION },
+				documentName: "doc1-branch1",
+				transactionOrigin: origin,
+			})
+			await hooks.onStoreDocument({
+				documentName: "doc1-branch1",
+				document: doc,
+			})
+			await hooks.onStoreDocument({
+				documentName: "doc1-branch1",
+				document: doc,
+			})
+
+			const first = core.storeBranchContent.mock.calls[0]?.[2]
+			expect(first?.maintainers).toEqual(["user-1"])
+			expect(first?.editors).toEqual([])
+			expect(first?.renamer).toEqual({
+				userId: "user-1",
+				kind: "user",
+				clientId: null,
+			})
+			// the renamer belongs to the window its persist closed.
+			expect.soft(
+				core.storeBranchContent.mock.calls[1]?.[2]
+					.renamer,
+			).toBeNull()
+		})
+
+		it("credits an icon change to a maintainer alone", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			const hooks = hooksWith(core)
+			const doc = seededDocument()
+			await hooks.afterLoadDocument({ document: doc })
+
+			const origin = applyRemote(doc, (client) => {
+				const icon = client.getText("icon")
+
+				icon.delete(0, icon.length)
+				icon.insert(0, "lucide:book")
+			})
+			await hooks.onChange({
+				context: { session: SESSION },
+				documentName: "doc1-branch1",
+				transactionOrigin: origin,
+			})
+			await hooks.onStoreDocument({
+				documentName: "doc1-branch1",
+				document: doc,
+			})
+
+			const update =
+				core.storeBranchContent.mock.calls[0]?.[2]
+			expect(update?.maintainers).toEqual(["user-1"])
+			expect(update?.editors).toEqual([])
+			expect(update?.renamer).toBeNull()
+		})
+
+		// yjs tidies the formatting of a text that receives a remote
+		// change in a transaction of its own, with no origin.
+		it("credits typing into formatted text without failing", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			const hooks = hooksWith(core)
+			const doc = seededDocument()
+			await hooks.afterLoadDocument({ document: doc })
+
+			applyRemote(doc, (client) => {
+				contentText(client).format(0, 7, { bold: {} })
+			})
+			const origin = applyRemote(doc, (client) => {
+				contentText(client).insert(3, "x")
+			})
+			await hooks.onChange({
+				context: { session: SESSION },
+				documentName: "doc1-branch1",
+				transactionOrigin: origin,
+			})
+			await hooks.onStoreDocument({
+				documentName: "doc1-branch1",
+				document: doc,
+			})
+
+			expect(
+				core.storeBranchContent.mock.calls[0]?.[2]
+					.editors,
+			).toEqual([
+				{
+					userId: "user-1",
+					kind: "user",
+					clientId: null,
+				},
+			])
+		})
+	})
+
 	describe("onChange", () => {
 		it("records the editing user as a maintainer of the document", async ({
 			expect,
@@ -767,7 +910,7 @@ describe("createDocumentHooks", () => {
 			])
 		})
 
-		it("credits one person's edits through each client apart, newest last", async ({
+		it("credits one person's edits through each client apart", async ({
 			expect,
 		}) => {
 			const core = stubCore()
@@ -802,13 +945,13 @@ describe("createDocumentHooks", () => {
 			).toEqual([
 				{
 					userId: "user-1",
-					kind: "mcp",
-					clientId: "client-1",
+					kind: "user",
+					clientId: null,
 				},
 				{
 					userId: "user-1",
-					kind: "user",
-					clientId: null,
+					kind: "mcp",
+					clientId: "client-1",
 				},
 			])
 			expect.soft(
@@ -1837,3 +1980,35 @@ describe("createHocuspocus", () => {
 		}).not.toThrow()
 	})
 })
+
+// applyRemote makes the change on a copy of the document and applies it
+// back as one remote update under a fresh origin, the way Hocuspocus
+// applies a message. It returns that origin.
+function applyRemote(doc: Y.Doc, change: (client: Y.Doc) => void): object {
+	const client = new Y.Doc()
+	Y.applyUpdate(client, Y.encodeStateAsUpdate(doc))
+
+	const known = Y.encodeStateVector(doc)
+	client.transact(() => {
+		change(client)
+	})
+
+	const origin = { source: "connection" }
+	Y.applyUpdate(doc, Y.encodeStateAsUpdate(client, known), origin)
+
+	return origin
+}
+
+// contentText is the text of the document's first paragraph.
+function contentText(doc: Y.Doc): Y.XmlText {
+	return (doc.getXmlFragment("content").get(0) as Y.XmlElement).get(
+		0,
+	) as Y.XmlText
+}
+
+// titleText is the text of the document's title.
+function titleText(doc: Y.Doc): Y.XmlText {
+	return (doc.getXmlFragment("name").get(0) as Y.XmlElement).get(
+		0,
+	) as Y.XmlText
+}

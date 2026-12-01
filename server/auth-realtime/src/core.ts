@@ -45,6 +45,8 @@ export interface BranchUpdate {
 	content: unknown
 	maintainers: string[]
 	editors: Editor[]
+	// renamer is who changed the title in this update, if anyone did.
+	renamer: Editor | null
 	rawContent: string
 	system: boolean
 }

@@ -53,11 +53,12 @@ func (a *agent) RecordDocumentContentEdit(
 			open := a.builder.Select("id").
 				From("document_activity_entries").
 				Where(sq.Eq{
-					"fk_branch_id":    doc.BranchID,
-					"type":            activity.TypeContentEdited,
-					"actor_kind":      ed.Kind,
-					"fk_actor_id":     ed.UserID,
-					"actor_client_id": ed.ClientID,
+					"fk_organization_id": doc.OrganizationID,
+					"fk_branch_id":       doc.BranchID,
+					"type":               activity.TypeContentEdited,
+					"actor_kind":         ed.Kind,
+					"fk_actor_id":        ed.UserID,
+					"actor_client_id":    ed.ClientID,
 				}).
 				Where(sq.Gt{"created_at": now.Add(-_contentEditWindow)}).
 				OrderBy("created_at DESC", "id DESC").

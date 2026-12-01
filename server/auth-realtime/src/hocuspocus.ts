@@ -10,6 +10,7 @@ import type { Store } from "./db.js"
 import { toAxiosHeaders, toHeaders } from "./headers.js"
 import { bestEffort, reportedAsMessage } from "./reporting.js"
 import { canEdit } from "./roles.js"
+import { classifyChange, type Change } from "./transactions.js"
 import { EDITOR_SCHEMA_VERSION } from "@oxynote/common/schema-version"
 import {
 	isSystemContext,
@@ -254,6 +255,16 @@ export function createDocumentHooks({
 	// apart, so each is credited on its own.
 	const documentEditors = new Map<string, Map<string, Editor>>()
 
+	// who changed each open document's title since its last persist,
+	// the newest of them.
+	const documentRenamers = new Map<string, Editor>()
+
+	// what each change to an open document touched, by the origin it
+	// arrived under. Hocuspocus gives every message it applies and every
+	// direct transaction an origin of its own, and hands it back to
+	// onChange.
+	const changesByOrigin = new WeakMap<object, Change>()
+
 	// whether every change to each open document since its last persist
 	// came from core. A document nobody has changed is absent, and a
 	// persist of one reads as an ordinary write: core's permission is
@@ -333,9 +344,30 @@ export function createDocumentHooks({
 			return Promise.resolve()
 		},
 
+		afterLoadDocument({ document }: { document: Y.Doc }) {
+			document.on("afterTransaction", (tr: Y.Transaction) => {
+				const origin: unknown = tr.origin
+
+				// yjs tidies formatting in transactions of its own,
+				// which have no origin.
+				if (
+					typeof origin === "object" &&
+					origin !== null
+				) {
+					changesByOrigin.set(
+						origin,
+						classifyChange(tr),
+					)
+				}
+			})
+
+			return Promise.resolve()
+		},
+
 		onChange({
 			context,
 			documentName,
+			transactionOrigin,
 		}: {
 			context?: {
 				session?: AuthSession | null
@@ -347,6 +379,7 @@ export function createDocumentHooks({
 				}
 			} | null
 			documentName: string
+			transactionOrigin?: unknown
 		}) {
 			documentSystemOnly.set(
 				documentName,
@@ -358,6 +391,20 @@ export function createDocumentHooks({
 			const userId =
 				context?.session?.user.id ?? context?.userId
 			if (!userId) {
+				return Promise.resolve()
+			}
+
+			// a change the listener did not see counts as an edit of
+			// the content. A change to comments alone makes nobody a
+			// maintainer or an editor.
+			const change = changesByOrigin.get(
+				transactionOrigin as object,
+			) ?? {
+				content: true,
+				title: false,
+				icon: false,
+			}
+			if (!change.content && !change.title && !change.icon) {
 				return Promise.resolve()
 			}
 
@@ -389,9 +436,16 @@ export function createDocumentHooks({
 				documentEditors.set(documentName, editors)
 			}
 
-			const key = `${editor.kind}:${userId}:${editor.clientId ?? ""}`
-			editors.delete(key)
-			editors.set(key, editor)
+			if (change.content) {
+				editors.set(
+					`${editor.kind}:${userId}:${editor.clientId ?? ""}`,
+					editor,
+				)
+			}
+
+			if (change.title) {
+				documentRenamers.set(documentName, editor)
+			}
 
 			return Promise.resolve()
 		},
@@ -461,6 +515,7 @@ export function createDocumentHooks({
 							content: branch.content,
 							maintainers: [],
 							editors: [],
+							renamer: null,
 							rawContent: encodeState(
 								ydoc,
 							),
@@ -494,6 +549,10 @@ export function createDocumentHooks({
 					?.values() ?? [],
 			)
 			documentEditors.delete(data.documentName)
+
+			const renamer =
+				documentRenamers.get(data.documentName) ?? null
+			documentRenamers.delete(data.documentName)
 
 			// nothing but core changed the document, so the persist
 			// carries core's own permission and a protected branch
@@ -532,6 +591,7 @@ export function createDocumentHooks({
 						) as unknown,
 						maintainers,
 						editors,
+						renamer,
 						rawContent: encodeState(
 							data.document,
 						),

@@ -396,6 +396,27 @@ func Test_agent_RecordDocumentContentEdit(t *testing.T) {
 				},
 			}
 		},
+		"An entry of another organization stays closed": func(t *testing.T, db *DB) tcase {
+			doc, alice, _ := prep(t, db)
+			foreign := prepEdit(t, db, doc, alice, 10*time.Minute)
+
+			_, err := db.sql.Exec(
+				"UPDATE document_activity_entries SET fk_organization_id = $1 WHERE id = $2",
+				prepOrganizations(t, db, 1)[0],
+				foreign.ID,
+			)
+			require.NoError(t, err)
+
+			return tcase{
+				Doc:     doc,
+				Editors: []activity.Actor{alice},
+				Check: func(t *testing.T, entries []activity.Entry) {
+					require.Len(t, entries, 1)
+					assert.NotEqual(t, foreign.ID, entries[0].ID)
+					assert.Equal(t, activity.TypeContentEdited, entries[0].Type)
+				},
+			}
+		},
 		"Another type of entry stays closed": func(t *testing.T, db *DB) tcase {
 			doc, alice, _ := prep(t, db)
 			other := prepDocumentActivityEntries(t, db, 1, func(_ int, e *activity.Entry) {

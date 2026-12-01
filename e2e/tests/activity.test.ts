@@ -11,6 +11,7 @@ import {
 	contentEditor,
 	createDocument,
 	documentPersisted,
+	titleEditor,
 	waitForEditor,
 } from "../helpers/editor"
 import { t } from "../helpers/i18n"
@@ -163,6 +164,60 @@ test.describe("activity log", () => {
 		expect(edits.entries[0]?.actor.userId).not.toBe(
 			comments.entries[2]?.actor.userId,
 		)
+
+		await other.context.close()
+	})
+
+	test("credits a shared save window only to the people who wrote in it", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		await signUpWithWorkspace(page, request)
+		await createDocument(page)
+		const id = documentId(page)
+		const branchId = await defaultBranchId(page, id)
+		await contentEditor(page).click()
+		await page.keyboard.type("Worth a look")
+		await documentPersisted(page)
+		const other = await joinAsSecondUser(browser, page, request)
+
+		// the owner types and renames, and the teammate comments right
+		// after, so all of it lands in one save window with the
+		// teammate's change the newest.
+		await contentEditor(page).click()
+		await page.keyboard.type(" today")
+		await titleEditor(page).click()
+		await page.keyboard.press("ControlOrMeta+A")
+		await page.keyboard.type("Shared window")
+		await addComment(other.page, "Opening thought")
+
+		await expect
+			.poll(
+				() => activityTypes(page, id, branchId, "?category=document"),
+				PERSISTED,
+			)
+			.toEqual(["document.renamed", "document.created"])
+
+		const [comment] = (
+			await activityLog(page, id, branchId, "?category=comment")
+		).entries
+		const [rename] = (
+			await activityLog(page, id, branchId, "?category=document")
+		).entries
+		const edits = await activityLog(page, id, branchId, "?category=content")
+		const teammate = comment?.actor.userId
+
+		expect(teammate).toBeTruthy()
+		expect(edits.entries).toHaveLength(1)
+		expect(edits.entries[0]?.actor.userId).not.toBe(teammate)
+		expect(rename?.actor.userId).toBe(edits.entries[0]?.actor.userId)
+
+		const maintainers = await page.request.get(
+			coreURL(`/api/documents/${id}/maintainers`),
+		)
+		expect(maintainers.ok()).toBe(true)
+		expect(await maintainers.json()).not.toContain(teammate)
 
 		await other.context.close()
 	})
