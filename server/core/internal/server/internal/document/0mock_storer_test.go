@@ -21,6 +21,9 @@ var _ Storer = &StorerMock{}
 //			CopyFunc: func(ctx context.Context, srcFolder string, srcID string, dstFolder string, dstID string) error {
 //				panic("mock out the Copy method")
 //			},
+//			UploadFunc: func(ctx context.Context, folder string, id string, data []byte, contentType string) error {
+//				panic("mock out the Upload method")
+//			},
 //		}
 //
 //		// use mockedStorer in code that requires Storer
@@ -30,6 +33,9 @@ var _ Storer = &StorerMock{}
 type StorerMock struct {
 	// CopyFunc mocks the Copy method.
 	CopyFunc func(ctx context.Context, srcFolder string, srcID string, dstFolder string, dstID string) error
+
+	// UploadFunc mocks the Upload method.
+	UploadFunc func(ctx context.Context, folder string, id string, data []byte, contentType string) error
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -46,8 +52,22 @@ type StorerMock struct {
 			// DstID is the dstID argument value.
 			DstID string
 		}
+		// Upload holds details about calls to the Upload method.
+		Upload []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Folder is the folder argument value.
+			Folder string
+			// ID is the id argument value.
+			ID string
+			// Data is the data argument value.
+			Data []byte
+			// ContentType is the contentType argument value.
+			ContentType string
+		}
 	}
-	lockCopy sync.RWMutex
+	lockCopy   sync.RWMutex
+	lockUpload sync.RWMutex
 }
 
 // Copy calls CopyFunc.
@@ -98,5 +118,56 @@ func (mock *StorerMock) CopyCalls() []struct {
 	mock.lockCopy.RLock()
 	calls = mock.calls.Copy
 	mock.lockCopy.RUnlock()
+	return calls
+}
+
+// Upload calls UploadFunc.
+func (mock *StorerMock) Upload(ctx context.Context, folder string, id string, data []byte, contentType string) error {
+	callInfo := struct {
+		Ctx         context.Context
+		Folder      string
+		ID          string
+		Data        []byte
+		ContentType string
+	}{
+		Ctx:         ctx,
+		Folder:      folder,
+		ID:          id,
+		Data:        data,
+		ContentType: contentType,
+	}
+	mock.lockUpload.Lock()
+	mock.calls.Upload = append(mock.calls.Upload, callInfo)
+	mock.lockUpload.Unlock()
+	if mock.UploadFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.UploadFunc(ctx, folder, id, data, contentType)
+}
+
+// UploadCalls gets all the calls that were made to Upload.
+// Check the length with:
+//
+//	len(mockedStorer.UploadCalls())
+func (mock *StorerMock) UploadCalls() []struct {
+	Ctx         context.Context
+	Folder      string
+	ID          string
+	Data        []byte
+	ContentType string
+} {
+	var calls []struct {
+		Ctx         context.Context
+		Folder      string
+		ID          string
+		Data        []byte
+		ContentType string
+	}
+	mock.lockUpload.RLock()
+	calls = mock.calls.Upload
+	mock.lockUpload.RUnlock()
 	return calls
 }

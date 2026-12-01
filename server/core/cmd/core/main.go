@@ -382,6 +382,7 @@ func main() { //nolint:maintidx,cyclop // main performs linear wiring of all com
 		log,
 		server.Options{
 			PublicURL: buildinfo.Getenv("SERVER_PUBLIC_URL"),
+			AppURL:    buildinfo.Getenv("BASE_APP_URL"),
 			Version:   appVersion,
 			Host:      serverHost,
 			Port:      serverPort,
@@ -398,6 +399,7 @@ func main() { //nolint:maintidx,cyclop // main performs linear wiring of all com
 		dbc,
 		metrics,
 		storageClient,
+		editClient,
 		assistantMan,
 		datasourceMan,
 		blockRunner,

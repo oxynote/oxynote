@@ -239,6 +239,7 @@ markdown-import:
   - changed-files:
       - any-glob-to-any-file:
           - server/core/internal/**/markdown/**
+          - server/core/internal/server/internal/document/import_http*
           - scripts/check-languages.mjs
 
 notifications:

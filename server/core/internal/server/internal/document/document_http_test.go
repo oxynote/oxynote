@@ -157,8 +157,9 @@ func Test_NewHandler(t *testing.T) {
 	pub := &fakePublisher{}
 	st := &StorerMock{}
 	man := &HookManagerMock{}
+	checker := &ContentCheckerMock{}
 
-	hdl := NewHandler(slog.New(slog.DiscardHandler), db, man, searcher, queue, pub, st)
+	hdl := NewHandler(slog.New(slog.DiscardHandler), db, man, searcher, queue, pub, st, checker, "https://api.test", "https://app.test")
 	require.NotNil(t, hdl)
 	assert.NotNil(t, hdl.log)
 	assert.Same(t, db, hdl.db)
@@ -167,6 +168,9 @@ func Test_NewHandler(t *testing.T) {
 	assert.Same(t, queue, hdl.searchQueue)
 	assert.Same(t, pub, hdl.notifPub)
 	assert.Same(t, st, hdl.storer)
+	assert.Same(t, checker, hdl.checker)
+	assert.Equal(t, "https://api.test", hdl.publicURL)
+	assert.Equal(t, "https://app.test", hdl.appURL)
 }
 
 func Test_Handler_RequireDocumentAccess(t *testing.T) {
@@ -3083,6 +3087,177 @@ func Test_Handler_copyDocumentFiles(t *testing.T) {
 			assert.Equal(t, "old-1", cf[0].SrcID)
 			assert.Equal(t, file.Folder("org1", toDocumentID)+"/", cf[0].DstFolder)
 			assert.Equal(t, "new-1", cf[0].DstID)
+		})
+	}
+}
+
+func Test_Handler_insertDocumentRows(t *testing.T) {
+	doc := documentCore.Document{ID: xid.New(), BranchID: xid.New()}
+	sourceBranchID := xid.New()
+
+	cc := map[string]struct {
+		Tx          *TxMock
+		Queue       *SearchQueueMock
+		Source      null.Value[xid.ID]
+		Err         error
+		History     int
+		Activity    int
+		Tags        int
+		Maintainers int
+		Enqueue     int
+	}{
+		"Error returned by Tx.InsertDocument": {
+			Tx:  &TxMock{InsertDocumentFunc: func(context.Context, documentCore.Document) error { return assert.AnError }},
+			Err: assert.AnError,
+		},
+		"Error returned by Tx.FetchDocumentHooksByBranchID": {
+			Tx: &TxMock{FetchDocumentHooksByBranchIDFunc: func(context.Context, xid.ID, string) ([]hookCore.Hook, error) {
+				return nil, assert.AnError
+			}},
+			Source: null.ValueFrom(sourceBranchID),
+			Err:    assert.AnError,
+		},
+		"Error returned by Tx.RecordDocumentBranchHistoryEntry": {
+			Tx: &TxMock{RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) error {
+				return assert.AnError
+			}},
+			Err:     assert.AnError,
+			History: 1,
+		},
+		"Error returned by Tx.InsertDocumentActivityEntries": {
+			Tx:       &TxMock{InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error { return assert.AnError }},
+			Err:      assert.AnError,
+			History:  1,
+			Activity: 1,
+		},
+		"Error returned by Tx.CopyBranchTags": {
+			Tx:       &TxMock{CopyBranchTagsFunc: func(context.Context, string, xid.ID, xid.ID) error { return assert.AnError }},
+			Source:   null.ValueFrom(sourceBranchID),
+			Err:      assert.AnError,
+			History:  1,
+			Activity: 1,
+			Tags:     1,
+		},
+		"Error returned by Tx.UpsertDocumentMaintainers": {
+			Tx:          &TxMock{UpsertDocumentMaintainersFunc: func(context.Context, xid.ID, string, []string) error { return assert.AnError }},
+			Err:         assert.AnError,
+			History:     1,
+			Activity:    1,
+			Maintainers: 1,
+		},
+		"Error returned by SearchQueue.Enqueue": {
+			Tx:          &TxMock{},
+			Queue:       &SearchQueueMock{EnqueueFunc: func(context.Context, sqlutil.Tx, search.Job) error { return assert.AnError }},
+			Err:         assert.AnError,
+			History:     1,
+			Activity:    1,
+			Maintainers: 1,
+			Enqueue:     1,
+		},
+		"New document": {
+			Tx:          &TxMock{},
+			History:     1,
+			Activity:    1,
+			Maintainers: 1,
+			Enqueue:     1,
+		},
+		"Copy of another branch": {
+			Tx:          &TxMock{},
+			Source:      null.ValueFrom(sourceBranchID),
+			History:     1,
+			Activity:    1,
+			Tags:        1,
+			Maintainers: 1,
+			Enqueue:     1,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			queue := c.Queue
+			if queue == nil {
+				queue = &SearchQueueMock{}
+			}
+
+			hdl, _ := newTestHandler(&DBMock{}, &fakePublisher{})
+			hdl.searchQueue = queue
+
+			entry := activity.NewDocumentCreated(activity.UserActor("u1"), doc)
+
+			err := hdl.insertDocumentRows(context.Background(), c.Tx, doc, entry, c.Source, nil, auth.Session{UserID: "u1", ActiveOrganizationID: "org1"})
+			testutil.AssertEqualError(t, c.Err, err)
+
+			assert.Len(t, c.Tx.InsertDocumentCalls(), 1)
+			assert.Len(t, c.Tx.RecordDocumentBranchHistoryEntryCalls(), c.History)
+			assert.Len(t, c.Tx.InsertDocumentActivityEntriesCalls(), c.Activity)
+			assert.Len(t, c.Tx.CopyBranchTagsCalls(), c.Tags)
+			assert.Len(t, c.Tx.UpsertDocumentMaintainersCalls(), c.Maintainers)
+			assert.Len(t, queue.EnqueueCalls(), c.Enqueue)
+		})
+	}
+}
+
+func Test_moveDocumentToTop(t *testing.T) {
+	doc := documentCore.Document{ID: xid.New()}
+	other := xid.New()
+
+	cc := map[string]struct {
+		Tree      documentCore.Summaries
+		FetchErr  error
+		UpdateErr error
+		Err       error
+		Updated   []xid.ID
+	}{
+		"Error returned by Tx.FetchDocumentTreeByDocumentParentID": {
+			FetchErr: assert.AnError,
+			Err:      assert.AnError,
+		},
+		"Document missing from the tree": {
+			Tree: documentCore.Summaries{{ID: other}},
+			Err:  assert.AnError,
+		},
+		"Error returned by Tx.UpdateDocumentTree": {
+			Tree:      documentCore.Summaries{{ID: other}, {ID: doc.ID}},
+			UpdateErr: assert.AnError,
+			Err:       assert.AnError,
+			Updated:   []xid.ID{doc.ID, other},
+		},
+		"Document moved first": {
+			Tree:    documentCore.Summaries{{ID: other}, {ID: doc.ID}},
+			Updated: []xid.ID{doc.ID, other},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			tx := &TxMock{
+				FetchDocumentTreeByDocumentParentIDFunc: func(context.Context, null.Value[xid.ID], string) (documentCore.Summaries, error) {
+					return c.Tree, c.FetchErr
+				},
+				UpdateDocumentTreeFunc: func(context.Context, documentCore.Summaries, string) error { return c.UpdateErr },
+			}
+
+			err := moveDocumentToTop(context.Background(), tx, doc, "org1")
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if c.Updated == nil {
+				assert.Empty(t, tx.UpdateDocumentTreeCalls())
+
+				return
+			}
+
+			require.Len(t, tx.UpdateDocumentTreeCalls(), 1)
+
+			ids := make([]xid.ID, 0, len(c.Updated))
+			for _, s := range tx.UpdateDocumentTreeCalls()[0].Ss {
+				ids = append(ids, s.ID)
+			}
+
+			assert.Equal(t, c.Updated, ids)
 		})
 	}
 }

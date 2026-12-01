@@ -57,6 +57,9 @@ var _ Tx = &TxMock{}
 //			DeleteDocumentCommentsByBranchIDFunc: func(ctx context.Context, branchID xid.ID, organizationID string) error {
 //				panic("mock out the DeleteDocumentCommentsByBranchID method")
 //			},
+//			DeleteDocumentFileFunc: func(ctx context.Context, id string) error {
+//				panic("mock out the DeleteDocumentFile method")
+//			},
 //			DetachDocumentHooksByBranchIDFunc: func(ctx context.Context, branchID xid.ID, organizationID string) error {
 //				panic("mock out the DetachDocumentHooksByBranchID method")
 //			},
@@ -98,6 +101,9 @@ var _ Tx = &TxMock{}
 //			},
 //			FetchDocumentsByBranchIDsFunc: func(ctx context.Context, branchIDs []xid.ID, organizationID string) ([]documentCore.Document, error) {
 //				panic("mock out the FetchDocumentsByBranchIDs method")
+//			},
+//			FetchOrganizationSlugFunc: func(ctx context.Context, organizationID string) (string, error) {
+//				panic("mock out the FetchOrganizationSlug method")
 //			},
 //			FetchRecentlyViewedDocumentsFunc: func(ctx context.Context, userID string, organizationID string, from search.ViewFrom, limit int) ([]search.RecentDocument, error) {
 //				panic("mock out the FetchRecentlyViewedDocuments method")
@@ -193,6 +199,9 @@ type TxMock struct {
 	// DeleteDocumentCommentsByBranchIDFunc mocks the DeleteDocumentCommentsByBranchID method.
 	DeleteDocumentCommentsByBranchIDFunc func(ctx context.Context, branchID xid.ID, organizationID string) error
 
+	// DeleteDocumentFileFunc mocks the DeleteDocumentFile method.
+	DeleteDocumentFileFunc func(ctx context.Context, id string) error
+
 	// DetachDocumentHooksByBranchIDFunc mocks the DetachDocumentHooksByBranchID method.
 	DetachDocumentHooksByBranchIDFunc func(ctx context.Context, branchID xid.ID, organizationID string) error
 
@@ -234,6 +243,9 @@ type TxMock struct {
 
 	// FetchDocumentsByBranchIDsFunc mocks the FetchDocumentsByBranchIDs method.
 	FetchDocumentsByBranchIDsFunc func(ctx context.Context, branchIDs []xid.ID, organizationID string) ([]documentCore.Document, error)
+
+	// FetchOrganizationSlugFunc mocks the FetchOrganizationSlug method.
+	FetchOrganizationSlugFunc func(ctx context.Context, organizationID string) (string, error)
 
 	// FetchRecentlyViewedDocumentsFunc mocks the FetchRecentlyViewedDocuments method.
 	FetchRecentlyViewedDocumentsFunc func(ctx context.Context, userID string, organizationID string, from search.ViewFrom, limit int) ([]search.RecentDocument, error)
@@ -384,6 +396,13 @@ type TxMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
+		// DeleteDocumentFile holds details about calls to the DeleteDocumentFile method.
+		DeleteDocumentFile []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID string
+		}
 		// DetachDocumentHooksByBranchID holds details about calls to the DetachDocumentHooksByBranchID method.
 		DetachDocumentHooksByBranchID []struct {
 			// Ctx is the ctx argument value.
@@ -503,6 +522,13 @@ type TxMock struct {
 			Ctx context.Context
 			// BranchIDs is the branchIDs argument value.
 			BranchIDs []xid.ID
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
+		// FetchOrganizationSlug holds details about calls to the FetchOrganizationSlug method.
+		FetchOrganizationSlug []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
@@ -686,6 +712,7 @@ type TxMock struct {
 	lockDeleteDocument                      sync.RWMutex
 	lockDeleteDocumentBranchByID            sync.RWMutex
 	lockDeleteDocumentCommentsByBranchID    sync.RWMutex
+	lockDeleteDocumentFile                  sync.RWMutex
 	lockDetachDocumentHooksByBranchID       sync.RWMutex
 	lockFetchBranchReviewers                sync.RWMutex
 	lockFetchDocument                       sync.RWMutex
@@ -700,6 +727,7 @@ type TxMock struct {
 	lockFetchDocumentTreeByDocumentParentID sync.RWMutex
 	lockFetchDocumentUnsafeByBranchID       sync.RWMutex
 	lockFetchDocumentsByBranchIDs           sync.RWMutex
+	lockFetchOrganizationSlug               sync.RWMutex
 	lockFetchRecentlyViewedDocuments        sync.RWMutex
 	lockInsertBranchReviewer                sync.RWMutex
 	lockInsertDocument                      sync.RWMutex
@@ -1152,6 +1180,45 @@ func (mock *TxMock) DeleteDocumentCommentsByBranchIDCalls() []struct {
 	mock.lockDeleteDocumentCommentsByBranchID.RLock()
 	calls = mock.calls.DeleteDocumentCommentsByBranchID
 	mock.lockDeleteDocumentCommentsByBranchID.RUnlock()
+	return calls
+}
+
+// DeleteDocumentFile calls DeleteDocumentFileFunc.
+func (mock *TxMock) DeleteDocumentFile(ctx context.Context, id string) error {
+	callInfo := struct {
+		Ctx context.Context
+		ID  string
+	}{
+		Ctx: ctx,
+		ID:  id,
+	}
+	mock.lockDeleteDocumentFile.Lock()
+	mock.calls.DeleteDocumentFile = append(mock.calls.DeleteDocumentFile, callInfo)
+	mock.lockDeleteDocumentFile.Unlock()
+	if mock.DeleteDocumentFileFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.DeleteDocumentFileFunc(ctx, id)
+}
+
+// DeleteDocumentFileCalls gets all the calls that were made to DeleteDocumentFile.
+// Check the length with:
+//
+//	len(mockedTx.DeleteDocumentFileCalls())
+func (mock *TxMock) DeleteDocumentFileCalls() []struct {
+	Ctx context.Context
+	ID  string
+} {
+	var calls []struct {
+		Ctx context.Context
+		ID  string
+	}
+	mock.lockDeleteDocumentFile.RLock()
+	calls = mock.calls.DeleteDocumentFile
+	mock.lockDeleteDocumentFile.RUnlock()
 	return calls
 }
 
@@ -1759,6 +1826,46 @@ func (mock *TxMock) FetchDocumentsByBranchIDsCalls() []struct {
 	mock.lockFetchDocumentsByBranchIDs.RLock()
 	calls = mock.calls.FetchDocumentsByBranchIDs
 	mock.lockFetchDocumentsByBranchIDs.RUnlock()
+	return calls
+}
+
+// FetchOrganizationSlug calls FetchOrganizationSlugFunc.
+func (mock *TxMock) FetchOrganizationSlug(ctx context.Context, organizationID string) (string, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		OrganizationID: organizationID,
+	}
+	mock.lockFetchOrganizationSlug.Lock()
+	mock.calls.FetchOrganizationSlug = append(mock.calls.FetchOrganizationSlug, callInfo)
+	mock.lockFetchOrganizationSlug.Unlock()
+	if mock.FetchOrganizationSlugFunc == nil {
+		var (
+			sOut   string
+			errOut error
+		)
+		return sOut, errOut
+	}
+	return mock.FetchOrganizationSlugFunc(ctx, organizationID)
+}
+
+// FetchOrganizationSlugCalls gets all the calls that were made to FetchOrganizationSlug.
+// Check the length with:
+//
+//	len(mockedTx.FetchOrganizationSlugCalls())
+func (mock *TxMock) FetchOrganizationSlugCalls() []struct {
+	Ctx            context.Context
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		OrganizationID string
+	}
+	mock.lockFetchOrganizationSlug.RLock()
+	calls = mock.calls.FetchOrganizationSlug
+	mock.lockFetchOrganizationSlug.RUnlock()
 	return calls
 }
 
