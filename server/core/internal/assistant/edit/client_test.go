@@ -3,11 +3,13 @@ package edit
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
@@ -347,23 +349,77 @@ func Test_Client_Flush(t *testing.T) {
 	}
 }
 
-func Test_Client_endpoint(t *testing.T) {
+func Test_Client_CheckDocuments(t *testing.T) {
 	t.Parallel()
 
-	docID, branchID := xid.New(), xid.New()
+	doc := document.RootBlock{
+		Type:    document.BlockNodeDoc,
+		Content: []document.Block{{Type: document.BlockNodeParagraph}},
+	}
 
 	cc := map[string]struct {
-		BaseURL  string
-		Expected string
-		Err      error
+		BaseURL      string
+		Docs         []document.RootBlock
+		CloseEarly   bool
+		StatusCode   int
+		Body         string
+		TruncateBody bool
+		Requests     int
+		Err          error
 	}{
-		"IDs land in the path": {
-			BaseURL:  "http://node:8081",
-			Expected: "http://node:8081/api/internal/documents/" + docID.String() + "/branches/" + branchID.String() + "/operations",
+		"Unmarshalable document": {
+			Docs: []document.RootBlock{{
+				Type:    document.BlockNodeDoc,
+				Content: []document.Block{{Attrs: document.Attributes{"x": func() {}}}},
+			}},
+			Requests: 0,
+			Err:      assert.AnError,
 		},
-		"Invalid base URL fails parsing": {
-			BaseURL: "://bad",
-			Err:     assert.AnError,
+		"Invalid base URL": {
+			BaseURL:  "://bad",
+			Docs:     []document.RootBlock{doc},
+			Requests: 0,
+			Err:      assert.AnError,
+		},
+		"Transport error": {
+			Docs:       []document.RootBlock{doc},
+			CloseEarly: true,
+			Requests:   0,
+			Err:        assert.AnError,
+		},
+		"Non-200 status surfaces the body": {
+			Docs:       []document.RootBlock{doc},
+			StatusCode: http.StatusBadRequest,
+			Body:       `{"error":"documents array is required"}`,
+			Requests:   1,
+			Err:        assert.AnError,
+		},
+		"Unreadable error body": {
+			Docs:         []document.RootBlock{doc},
+			StatusCode:   http.StatusInternalServerError,
+			TruncateBody: true,
+			Requests:     1,
+			Err:          assert.AnError,
+		},
+		"Undecodable response": {
+			Docs:       []document.RootBlock{doc},
+			StatusCode: http.StatusOK,
+			Body:       "not json",
+			Requests:   1,
+			Err:        assert.AnError,
+		},
+		"Document the schema refuses": {
+			Docs:       []document.RootBlock{doc, doc},
+			StatusCode: http.StatusOK,
+			Body:       `{"errors":[{"index":1,"message":"Unknown node type: table"}]}`,
+			Requests:   1,
+			Err:        errors.New("document 1 does not fit the schema: Unknown node type: table"),
+		},
+		"Every document fits": {
+			Docs:       []document.RootBlock{doc},
+			StatusCode: http.StatusOK,
+			Body:       `{"errors":[]}`,
+			Requests:   1,
 		},
 	}
 
@@ -371,9 +427,179 @@ func Test_Client_endpoint(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := NewClient(nil, c.BaseURL).endpoint(docID, branchID, "operations")
+			var (
+				gotPath, gotMethod string
+				gotBody            []byte
+				requests           int
+			)
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				gotPath, gotMethod = r.URL.Path, r.Method
+
+				body, err := io.ReadAll(r.Body)
+				assert.NoError(t, err)
+
+				gotBody = body
+
+				// declare a longer body than is written, so the client's
+				// read of the error body fails.
+				if c.TruncateBody {
+					w.Header().Set("Content-Length", "100")
+				}
+
+				w.WriteHeader(c.StatusCode)
+				_, err = w.Write([]byte(c.Body))
+				assert.NoError(t, err)
+			}))
+			defer srv.Close()
+
+			base := srv.URL
+			if c.BaseURL != "" {
+				base = c.BaseURL
+			}
+
+			if c.CloseEarly {
+				srv.Close()
+			}
+
+			err := NewClient(srv.Client(), base).CheckDocuments(context.Background(), c.Docs)
 			testutil.AssertEqualError(t, c.Err, err)
-			assert.Equal(t, c.Expected, got)
+			assert.Equal(t, c.Requests, requests)
+
+			if requests == 0 {
+				return
+			}
+
+			assert.Equal(t, "/api/internal/content/check", gotPath)
+			assert.Equal(t, http.MethodPost, gotMethod)
+
+			want, err := json.Marshal(map[string]any{"documents": c.Docs})
+			require.NoError(t, err)
+			assert.JSONEq(t, string(want), string(gotBody))
 		})
 	}
+}
+
+func Test_Client_post(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		BaseURL      string
+		Body         []byte
+		CloseEarly   bool
+		StatusCode   int
+		ResponseBody string
+		TruncateBody bool
+		ContentType  string
+		Requests     int
+		Err          error
+	}{
+		"Invalid base URL": {
+			BaseURL:  "://bad",
+			Requests: 0,
+			Err:      assert.AnError,
+		},
+		"Transport error": {
+			CloseEarly: true,
+			Requests:   0,
+			Err:        assert.AnError,
+		},
+		"Other status shows the response body": {
+			StatusCode:   http.StatusBadRequest,
+			ResponseBody: "bad request",
+			Requests:     1,
+			Err:          errors.New("node /api/x: status 400: bad request"),
+		},
+		"Unreadable error body": {
+			StatusCode:   http.StatusInternalServerError,
+			TruncateBody: true,
+			Requests:     1,
+			Err:          assert.AnError,
+		},
+		"JSON body": {
+			Body:         []byte(`{"a":1}`),
+			StatusCode:   http.StatusOK,
+			ResponseBody: "ok",
+			ContentType:  "application/json",
+			Requests:     1,
+		},
+		"No body": {
+			StatusCode:   http.StatusOK,
+			ResponseBody: "ok",
+			Requests:     1,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				gotPath, gotMethod, gotType string
+				gotBody                     []byte
+				requests                    int
+			)
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				gotPath, gotMethod, gotType = r.URL.Path, r.Method, r.Header.Get("Content-Type")
+
+				body, err := io.ReadAll(r.Body)
+				assert.NoError(t, err)
+
+				gotBody = body
+
+				// declare a longer body than is written, so the client's
+				// read of the error body fails.
+				if c.TruncateBody {
+					w.Header().Set("Content-Length", "100")
+				}
+
+				w.WriteHeader(c.StatusCode)
+				_, err = w.Write([]byte(c.ResponseBody))
+				assert.NoError(t, err)
+			}))
+			defer srv.Close()
+
+			base := srv.URL
+			if c.BaseURL != "" {
+				base = c.BaseURL
+			}
+
+			if c.CloseEarly {
+				srv.Close()
+			}
+
+			resp, err := NewClient(srv.Client(), base).post(context.Background(), "/api/x", c.Body, http.StatusOK)
+			testutil.AssertEqualError(t, c.Err, err)
+			assert.Equal(t, c.Requests, requests)
+
+			if err != nil {
+				return
+			}
+
+			defer resp.Body.Close() //nolint:errcheck // error provides no meaningful info
+
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+
+			assert.Equal(t, c.ResponseBody, string(body))
+			assert.Equal(t, "/api/x", gotPath)
+			assert.Equal(t, http.MethodPost, gotMethod)
+			assert.Equal(t, c.ContentType, gotType)
+			assert.Equal(t, string(c.Body), string(gotBody))
+		})
+	}
+}
+
+func Test_branchPath(t *testing.T) {
+	t.Parallel()
+
+	docID, branchID := xid.New(), xid.New()
+
+	assert.Equal(t,
+		"/api/internal/documents/"+docID.String()+"/branches/"+branchID.String()+"/flush",
+		branchPath(docID, branchID, "flush"),
+	)
 }

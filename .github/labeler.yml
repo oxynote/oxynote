@@ -235,6 +235,12 @@ files:
           - server/core/internal/db/document_file*
           - e2e/*/files*
 
+markdown-import:
+  - changed-files:
+      - any-glob-to-any-file:
+          - server/core/internal/**/markdown/**
+          - scripts/check-languages.mjs
+
 notifications:
   - changed-files:
       - any-glob-to-any-file:

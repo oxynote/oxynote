@@ -1,0 +1,95 @@
+package markdown
+
+import (
+	"errors"
+	"strings"
+)
+
+// All available LossKind constants.
+const (
+	LossInvalidUTF8        LossKind = "invalid-utf8"
+	LossFrontMatterKeys    LossKind = "front-matter-keys"
+	LossInvalidFrontMatter LossKind = "invalid-front-matter"
+	LossHeadingLevel       LossKind = "heading-level"
+	LossHeadingFormatting  LossKind = "heading-formatting"
+	LossCodeInLink         LossKind = "code-in-link"
+	LossCodeWithMark       LossKind = "code-with-mark"
+	LossUnsafeLink         LossKind = "unsafe-link"
+	LossImageInText        LossKind = "image-in-text"
+	LossImageInLink        LossKind = "image-in-link"
+	LossListItemStart      LossKind = "list-item-start"
+	LossMixedTaskList      LossKind = "mixed-task-list"
+	LossOrderedTaskList    LossKind = "ordered-task-list"
+	LossCalloutTitle       LossKind = "callout-title"
+	LossCalloutFold        LossKind = "callout-fold"
+	LossCalloutType        LossKind = "callout-type"
+	LossCalloutContent     LossKind = "callout-content"
+	LossContentTab         LossKind = "content-tab"
+	LossTableAsCode        LossKind = "table-as-code"
+	LossFenceAttributes    LossKind = "fence-attributes"
+	LossHTMLBlock          LossKind = "html-block"
+	LossHTMLComment        LossKind = "html-comment"
+	LossInlineHTML         LossKind = "inline-html"
+	LossFootnote           LossKind = "footnote"
+)
+
+// ErrInvalidLossKind is returned when a loss kind is not a known one.
+var ErrInvalidLossKind = errors.New("invalid loss kind")
+
+// LossKind specifies what the conversion changed or dropped. The values
+// are stable keys a client maps to its own text.
+type LossKind string
+
+// Validate reports whether the loss kind is a known one.
+func (k LossKind) Validate() error {
+	switch k {
+	case LossInvalidUTF8,
+		LossFrontMatterKeys,
+		LossInvalidFrontMatter,
+		LossHeadingLevel,
+		LossHeadingFormatting,
+		LossCodeInLink,
+		LossCodeWithMark,
+		LossUnsafeLink,
+		LossImageInText,
+		LossImageInLink,
+		LossListItemStart,
+		LossMixedTaskList,
+		LossOrderedTaskList,
+		LossCalloutTitle,
+		LossCalloutFold,
+		LossCalloutType,
+		LossCalloutContent,
+		LossContentTab,
+		LossTableAsCode,
+		LossFenceAttributes,
+		LossHTMLBlock,
+		LossHTMLComment,
+		LossInlineHTML,
+		LossFootnote:
+		return nil
+	default:
+		return ErrInvalidLossKind
+	}
+}
+
+// MarshalText returns the loss kind as text.
+func (k LossKind) MarshalText() ([]byte, error) {
+	return []byte(k), nil
+}
+
+// UnmarshalText parses a loss kind.
+func (k *LossKind) UnmarshalText(text []byte) error {
+	*k = LossKind(strings.ToLower(strings.TrimSpace(string(text))))
+
+	return nil
+}
+
+// Loss is one place where the conversion changed or dropped something.
+type Loss struct {
+	// Kind specifies what changed.
+	Kind LossKind `json:"kind"`
+
+	// Line specifies the 1-based source line it happened on.
+	Line int `json:"line"`
+}

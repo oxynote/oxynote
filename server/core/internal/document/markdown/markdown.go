@@ -1,0 +1,631 @@
+// Package markdown converts Markdown files into document content. What
+// has no node in the editor is changed or dropped and reported as a Loss.
+package markdown
+
+import (
+	"bufio"
+	"bytes"
+	stdhtml "html"
+	"maps"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/pkg/strutil"
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/extension"
+	east "github.com/yuin/goldmark/extension/ast"
+	"github.com/yuin/goldmark/parser"
+	"github.com/yuin/goldmark/renderer/html"
+	"github.com/yuin/goldmark/text"
+	"go.yaml.in/yaml/v3"
+)
+
+const (
+	// _markBold is the bold mark's type.
+	_markBold = "bold"
+
+	// _markItalic is the italic mark's type.
+	_markItalic = "italic"
+
+	// _markStrike is the strikethrough mark's type.
+	_markStrike = "strike"
+
+	// _markCode is the inline code mark's type. The schema lets it share
+	// text with no other mark.
+	_markCode = "code"
+
+	// _markLink is the link mark's type.
+	_markLink = "link"
+
+	// _attrHref is a link mark's target.
+	_attrHref = "href"
+
+	// _attrWikilink marks a link or image that names a page or file, not
+	// a path. Link resolution removes it.
+	_attrWikilink = "wikilink"
+
+	// _maxHeadingLevel is the deepest heading level the editor has.
+	_maxHeadingLevel = 3
+)
+
+var (
+	// _parser parses CommonMark with the GFM extensions, footnotes,
+	// wikilinks and the callout syntaxes of the common docs sites.
+	_parser = goldmark.New(goldmark.WithExtensions(
+		extension.GFM,
+		extension.Footnote,
+		_callouts,
+		_wikilinks,
+		_footnoteDefinitions,
+	)).Parser()
+
+	// _frontMatter matches a YAML front matter block at the very start.
+	_frontMatter = regexp.MustCompile(`\A---[ \t]*\n((?s:.*?))\n---[ \t]*(?:\n|\z)`)
+
+	// _infoAttribute matches a fence info word that is a key=value pair
+	// and not a language.
+	_infoAttribute = regexp.MustCompile(`^[\w-]+=`)
+)
+
+// Page is one converted Markdown file.
+type Page struct {
+	// Name specifies the front matter title, or else the leading H1, which
+	// then leaves the content. It is empty when there is neither.
+	Name string
+
+	// Content specifies the converted document.
+	Content document.RootBlock
+
+	// Losses specifies where the conversion changed or dropped something,
+	// in the order it found them.
+	Losses []Loss
+}
+
+// converter holds the state of one file's conversion.
+type converter struct {
+	// src is the Markdown source with its front matter blanked out.
+	src []byte
+
+	// lineStarts holds the offset of each line's first byte.
+	lineStarts []int
+
+	// losses collects the losses found so far.
+	losses []Loss
+}
+
+// Convert converts one Markdown file. The file may start with a byte
+// order mark and use CRLF line ends.
+func Convert(src []byte) Page {
+	c := &converter{}
+
+	content := strings.ReplaceAll(strings.TrimPrefix(string(src), "\uFEFF"), "\r\n", "\n")
+	if !utf8.ValidString(content) {
+		c.addLoss(LossInvalidUTF8, 1)
+
+		content = strings.ToValidUTF8(content, "\uFFFD")
+	}
+
+	name, content := c.splitFrontMatter(content)
+
+	c.src = []byte(content)
+	c.lineStarts = lineStarts(c.src)
+
+	var blocks []document.Block
+
+	pc := parser.NewContext()
+
+	root := _parser.Parse(text.NewReader(c.src), parser.WithContext(pc))
+	for n := root.FirstChild(); n != nil; n = n.NextSibling() {
+		if h, ok := n.(*ast.Heading); ok && h.Level == 1 && name == "" && n == root.FirstChild() {
+			name = strings.TrimSpace(plainText(h, c.src))
+
+			continue
+		}
+
+		blocks = append(blocks, c.block(n)...)
+	}
+
+	c.reportDroppedFootnotes(root, pc)
+
+	if len(blocks) == 0 {
+		blocks = []document.Block{newBlock(document.BlockNodeParagraph, nil, nil)}
+	}
+
+	return Page{
+		Name: name,
+		Content: document.RootBlock{
+			Type:    document.BlockNodeDoc,
+			Content: blocks,
+		},
+		Losses: c.losses,
+	}
+}
+
+// splitFrontMatter returns the front matter title and the source with the
+// front matter blanked out, so line numbers hold.
+func (c *converter) splitFrontMatter(src string) (string, string) {
+	m := _frontMatter.FindStringSubmatchIndex(src)
+	if m == nil {
+		return "", src
+	}
+
+	var fields map[string]any
+	if err := yaml.Unmarshal([]byte(src[m[2]:m[3]]), &fields); err != nil {
+		c.addLoss(LossInvalidFrontMatter, 1)
+
+		return "", src
+	}
+
+	// a title that is not text, such as a year, stays among the
+	// reported keys.
+	title, ok := fields["title"].(string)
+	if ok {
+		delete(fields, "title")
+	}
+
+	if len(fields) > 0 {
+		c.addLoss(LossFrontMatterKeys, 1)
+	}
+
+	return strings.TrimSpace(title), strings.Repeat("\n", strings.Count(src[:m[1]], "\n")) + src[m[1]:]
+}
+
+// addLoss records a loss of kind on line.
+func (c *converter) addLoss(kind LossKind, line int) {
+	c.losses = append(c.losses, Loss{Kind: kind, Line: line})
+}
+
+// line returns the 1-based line n starts on. A node added after parsing
+// has no position, so its first child's counts.
+func (c *converter) line(n ast.Node) int {
+	for n.Pos() < 0 && n.FirstChild() != nil {
+		n = n.FirstChild()
+	}
+
+	return c.lineOf(max(n.Pos(), 0))
+}
+
+// block converts one block node.
+func (c *converter) block(n ast.Node) []document.Block {
+	switch n := n.(type) {
+	case *ast.Paragraph, *ast.TextBlock:
+		return c.paragraphs(c.inlines(n, nil))
+	case *ast.Heading:
+		return []document.Block{c.heading(n)}
+	case *ast.ThematicBreak:
+		return []document.Block{newBlock(document.BlockNodeHorizontalRule, nil, nil)}
+	case *ast.Blockquote:
+		return c.blockquote(n)
+	case *admonition:
+		return c.admonition(n)
+	case *ast.List:
+		return c.list(n)
+	case *ast.FencedCodeBlock:
+		return []document.Block{c.fencedCode(n)}
+	case *ast.CodeBlock:
+		return []document.Block{newCodeBlock(document.BlockNodeCodeBlock, nil, blockText(n, c.src))}
+	case *ast.HTMLBlock:
+		return c.htmlBlock(n)
+	case *east.Table:
+		return []document.Block{c.table(n)}
+	case *east.FootnoteList:
+		return c.footnotes(n)
+	default:
+		// NOCOV: link reference definitions are already resolved into
+		// their links, and every other block the parser makes has a case.
+		return nil
+	}
+}
+
+// children converts the child blocks of n.
+func (c *converter) children(n ast.Node) []document.Block {
+	var blocks []document.Block
+
+	for child := n.FirstChild(); child != nil; child = child.NextSibling() {
+		blocks = append(blocks, c.block(child)...)
+	}
+
+	return blocks
+}
+
+// heading converts a heading. A level the editor does not have becomes a
+// bold paragraph.
+func (c *converter) heading(n *ast.Heading) document.Block {
+	nodes := c.textNodes(c.inlines(n, nil))
+
+	if n.Level > _maxHeadingLevel {
+		c.addLoss(LossHeadingLevel, c.line(n))
+
+		for i, t := range nodes {
+			if !hasMark(t.Marks, _markCode) {
+				nodes[i].Marks = withMark(t.Marks, document.Mark{Type: _markBold})
+			}
+		}
+
+		return newBlock(document.BlockNodeParagraph, nil, nodes)
+	}
+
+	var sb strings.Builder
+
+	for _, t := range nodes {
+		sb.WriteString(t.Text)
+	}
+
+	if slices.ContainsFunc(nodes, func(t document.Block) bool { return len(t.Marks) > 0 }) {
+		c.addLoss(LossHeadingFormatting, c.line(n))
+	}
+
+	return newBlock(document.BlockNodeHeading, document.Attributes{document.AttrLevel: n.Level}, newTextContent(sb.String(), nil))
+}
+
+// blockquote converts a blockquote, or the GitHub alert or Obsidian
+// callout written as one.
+func (c *converter) blockquote(n *ast.Blockquote) []document.Block {
+	first, ok := n.FirstChild().(*ast.Paragraph)
+	if !ok {
+		return []document.Block{newBlock(document.BlockNodeBlockquote, nil, orEmptyParagraph(c.children(n)))}
+	}
+
+	runs := c.inlines(first, nil)
+
+	head, rest, alert := alertMarker(runs)
+	if !alert {
+		rest = runs
+	}
+
+	body := c.paragraphs(rest)
+	for child := first.NextSibling(); child != nil; child = child.NextSibling() {
+		body = append(body, c.block(child)...)
+	}
+
+	if !alert {
+		return []document.Block{newBlock(document.BlockNodeBlockquote, nil, orEmptyParagraph(body))}
+	}
+
+	return c.callout(head.kind, head.title, head.fold, c.line(n), body)
+}
+
+// list converts a list. A list that mixes task and plain items becomes
+// one list per run of the same kind.
+func (c *converter) list(n *ast.List) []document.Block {
+	var lists []document.Block
+
+	start := n.Start
+
+	for item := n.FirstChild(); item != nil; item = item.NextSibling() {
+		li := c.listItem(item)
+
+		task := li.Type == document.BlockNodeTaskItem
+		if len(lists) == 0 || task != (lists[len(lists)-1].Type == document.BlockNodeTaskList) {
+			if len(lists) == 1 {
+				c.addLoss(LossMixedTaskList, c.line(n))
+			}
+
+			lists = append(lists, c.newList(n, task, start))
+		}
+
+		last := &lists[len(lists)-1]
+		last.Content = append(last.Content, li)
+		start++
+	}
+
+	if n.IsOrdered() && slices.ContainsFunc(lists, func(l document.Block) bool { return l.Type == document.BlockNodeTaskList }) {
+		c.addLoss(LossOrderedTaskList, c.line(n))
+	}
+
+	return lists
+}
+
+// listItem converts a list item into a task item when it starts with a
+// check box, and a plain item otherwise.
+func (c *converter) listItem(item ast.Node) document.Block {
+	content := c.children(item)
+	if len(content) > 0 && content[0].Type != document.BlockNodeParagraph {
+		c.addLoss(LossListItemStart, c.line(item))
+	}
+
+	content = startWithParagraph(content)
+
+	if checked, task := taskState(item); task {
+		return newBlock(document.BlockNodeTaskItem, document.Attributes{document.AttrChecked: checked}, content)
+	}
+
+	return newBlock(document.BlockNodeListItem, nil, content)
+}
+
+// newList returns an empty list of the kind n and task call for. An
+// ordered list counts from start.
+func (c *converter) newList(n *ast.List, task bool, start int) document.Block {
+	switch {
+	case task:
+		return newBlock(document.BlockNodeTaskList, nil, nil)
+	case n.IsOrdered():
+		return newBlock(document.BlockNodeOrderedList, document.Attributes{document.AttrStart: start}, nil)
+	default:
+		return newBlock(document.BlockNodeBulletList, nil, nil)
+	}
+}
+
+// fencedCode converts a fenced code block. A mermaid fence becomes a
+// diagram.
+func (c *converter) fencedCode(n *ast.FencedCodeBlock) document.Block {
+	var info []string
+	if n.Info != nil {
+		info = infoFields(unescape(n.Info.Segment.Value(c.src)))
+	}
+
+	code := blockText(n, c.src)
+
+	if len(info) > 1 {
+		c.addLoss(LossFenceAttributes, c.line(n))
+	}
+
+	switch {
+	case len(info) == 0 || info[0] == "":
+		return newCodeBlock(document.BlockNodeCodeBlock, nil, code)
+	case strings.EqualFold(info[0], "mermaid"):
+		return newCodeBlock(document.BlockNodeMermaidBlock, nil, code)
+	default:
+		return newCodeBlock(document.BlockNodeCodeBlock, pickerLanguage(info[0]), code)
+	}
+}
+
+// htmlBlock converts an HTML block into an HTML code block. A lone
+// comment is dropped.
+func (c *converter) htmlBlock(n *ast.HTMLBlock) []document.Block {
+	raw := blockText(n, c.src)
+	if n.HasClosure() {
+		raw += string(n.ClosureLine.Value(c.src))
+	}
+
+	raw = strings.TrimRight(raw, "\n")
+
+	trimmed := strings.TrimSpace(raw)
+	if strings.HasPrefix(trimmed, "<!--") && strings.HasSuffix(trimmed, "-->") && strings.Count(trimmed, "<!--") == 1 {
+		c.addLoss(LossHTMLComment, c.line(n))
+
+		return nil
+	}
+
+	c.addLoss(LossHTMLBlock, c.line(n))
+
+	return []document.Block{newCodeBlock(document.BlockNodeCodeBlock, "xml", raw)}
+}
+
+// table converts a table into a Markdown code block of its source. The
+// editor has no table node yet.
+func (c *converter) table(n *east.Table) document.Block {
+	c.addLoss(LossTableAsCode, c.line(n.FirstChild()))
+
+	return newCodeBlock(document.BlockNodeCodeBlock, "markdown", c.tableSource(n))
+}
+
+// tableSource returns a table's source lines without the prefix of the
+// blockquote or list it sits in.
+func (c *converter) tableSource(n *east.Table) string {
+	// a table that interrupts a paragraph has the paragraph's position, so
+	// the header row's is used. The delimiter row under it has no node.
+	header := n.FirstChild()
+	first := c.line(header)
+	last := max(c.lineOf(lastOffset(n)), first+1)
+
+	column := header.Pos() - c.lineStarts[first-1]
+
+	lines := make([]string, 0, last-first+1)
+
+	for l := first; l <= last; l++ {
+		end := len(c.src)
+		if l < len(c.lineStarts) {
+			end = c.lineStarts[l] - 1
+		}
+
+		line := string(c.src[c.lineStarts[l-1]:end])
+		if len(line) >= column {
+			line = line[column:]
+		}
+
+		lines = append(lines, line)
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+// footnotes converts the footnote definitions into a numbered list at the
+// end of the page.
+func (c *converter) footnotes(n *east.FootnoteList) []document.Block {
+	c.addLoss(LossFootnote, c.line(n))
+
+	var items []document.Block
+
+	for f := n.FirstChild(); f != nil; f = f.NextSibling() {
+		items = append(items, newBlock(document.BlockNodeListItem, nil, startWithParagraph(c.children(f))))
+	}
+
+	return []document.Block{newBlock(document.BlockNodeOrderedList, document.Attributes{document.AttrStart: 1}, items)}
+}
+
+// lineOf returns the 1-based line of offset.
+func (c *converter) lineOf(offset int) int {
+	return sort.SearchInts(c.lineStarts, offset+1)
+}
+
+// newBlock returns a block of type typ with a new uid.
+func newBlock(typ document.BlockNodeType, attrs document.Attributes, content []document.Block) document.Block {
+	all := document.Attributes{document.AttrUID: strutil.NanoID()}
+	maps.Copy(all, attrs)
+
+	return document.Block{Type: typ, Attrs: all, Content: content}
+}
+
+// newCodeBlock returns a code block or a mermaid block holding code. A code
+// block's language is nil when the fence names none.
+func newCodeBlock(typ document.BlockNodeType, lang any, code string) document.Block {
+	var attrs document.Attributes
+	if typ == document.BlockNodeCodeBlock {
+		attrs = document.Attributes{document.AttrLanguage: lang}
+	}
+
+	return newBlock(typ, attrs, newTextContent(strings.TrimSuffix(code, "\n"), nil))
+}
+
+// newTextContent returns s as one text node with marks, or none when s is
+// empty.
+func newTextContent(s string, marks []document.Mark) []document.Block {
+	if s == "" {
+		return nil
+	}
+
+	return []document.Block{{Type: document.BlockNodeText, Text: s, Marks: marks}}
+}
+
+// orEmptyParagraph returns blocks, or one empty paragraph when there are none.
+func orEmptyParagraph(blocks []document.Block) []document.Block {
+	if len(blocks) == 0 {
+		return []document.Block{newBlock(document.BlockNodeParagraph, nil, nil)}
+	}
+
+	return blocks
+}
+
+// startWithParagraph returns blocks with an empty paragraph in front when
+// they do not start with one, as a list item needs.
+func startWithParagraph(blocks []document.Block) []document.Block {
+	if len(blocks) > 0 && blocks[0].Type == document.BlockNodeParagraph {
+		return blocks
+	}
+
+	return append([]document.Block{newBlock(document.BlockNodeParagraph, nil, nil)}, blocks...)
+}
+
+// taskState reports whether a list item is a task and whether it is
+// checked.
+func taskState(item ast.Node) (bool, bool) {
+	first := item.FirstChild()
+	if first == nil {
+		return false, false
+	}
+
+	box, ok := first.FirstChild().(*east.TaskCheckBox)
+	if !ok {
+		return false, false
+	}
+
+	return box.IsChecked, true
+}
+
+// infoFields splits a fence info string into the language and the rest.
+// The language is empty when the string starts with key=value.
+func infoFields(info string) []string {
+	fields := strings.Fields(info)
+	if len(fields) == 0 {
+		return nil
+	}
+
+	if _infoAttribute.MatchString(fields[0]) {
+		return append([]string{""}, fields...)
+	}
+
+	if !strings.HasPrefix(fields[0], "{") {
+		return fields
+	}
+
+	inner := strings.Fields(strings.Trim(strings.TrimSpace(info), "{}"))
+	for i, w := range inner {
+		if strings.HasPrefix(w, ".") {
+			return append([]string{w[1:]}, slices.Delete(inner, i, i+1)...)
+		}
+	}
+
+	return append([]string{""}, inner...)
+}
+
+// blockText returns the lines of a leaf block such as a code block.
+func blockText(n ast.Node, src []byte) string {
+	var sb strings.Builder
+
+	lines := n.Lines()
+	for i := range lines.Len() {
+		seg := lines.At(i)
+		sb.Write(seg.Value(src))
+	}
+
+	return sb.String()
+}
+
+// unescape resolves the backslash escapes and entities in b, the same way
+// goldmark's HTML renderer does.
+func unescape(b []byte) string {
+	var buf bytes.Buffer
+
+	w := bufio.NewWriter(&buf)
+	html.DefaultWriter.Write(w, b)
+
+	if err := w.Flush(); err != nil {
+		// NOCOV: a bytes.Buffer never fails a write.
+		return string(b)
+	}
+
+	return stdhtml.UnescapeString(buf.String())
+}
+
+// plainText returns the visible text below n.
+func plainText(n ast.Node, src []byte) string {
+	var sb strings.Builder
+
+	for child := n.FirstChild(); child != nil; child = child.NextSibling() {
+		switch child := child.(type) {
+		case *ast.Text:
+			sb.WriteString(unescape(child.Segment.Value(src)))
+
+			if child.SoftLineBreak() || child.HardLineBreak() {
+				sb.WriteByte(' ')
+			}
+		case *ast.CodeSpan:
+			sb.WriteString(codeSpanValue(child, src))
+		case *ast.AutoLink:
+			sb.Write(child.Label(src))
+		case *wikilink:
+			sb.WriteString(child.text())
+		default:
+			sb.WriteString(plainText(child, src))
+		}
+	}
+
+	return sb.String()
+}
+
+// lineStarts returns the offset of each line's first byte in src.
+func lineStarts(src []byte) []int {
+	starts := []int{0}
+
+	for i, b := range src {
+		if b == '\n' {
+			starts = append(starts, i+1)
+		}
+	}
+
+	return starts
+}
+
+// lastOffset returns the last source offset that a segment in n or below
+// it points to, or -1 when there is none.
+func lastOffset(n ast.Node) int {
+	last := -1
+
+	if t, ok := n.(*ast.Text); ok {
+		last = t.Segment.Stop - 1
+	} else if n.Type() == ast.TypeBlock && n.Lines().Len() > 0 {
+		last = n.Lines().At(n.Lines().Len()-1).Stop - 1
+	}
+
+	for child := n.FirstChild(); child != nil; child = child.NextSibling() {
+		last = max(last, lastOffset(child))
+	}
+
+	return last
+}

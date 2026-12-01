@@ -1,5 +1,5 @@
 import { describe, it } from "vitest"
-import { checkBlock, checkChildren } from "./validate.js"
+import { checkBlock, checkChildren, checkDocument } from "./validate.js"
 import type { PMNode } from "./operations.js"
 
 function paragraph(text: string): PMNode {
@@ -126,6 +126,75 @@ describe("checkBlock", () => {
 				],
 			})
 		}).toThrow("the sparkle mark is not allowed in paragraph")
+	})
+})
+
+describe("checkDocument", () => {
+	it("accepts a document the editor can load", ({ expect }) => {
+		expect(() => {
+			checkDocument({
+				type: "doc",
+				content: [
+					paragraph("a"),
+					{
+						type: "heading",
+						attrs: { level: 2 },
+						content: [
+							{
+								type: "text",
+								text: "b",
+							},
+						],
+					},
+				],
+			})
+		}).not.toThrow()
+	})
+
+	it.for([
+		{
+			name: "an unknown node type",
+			input: { type: "doc", content: [{ type: "table" }] },
+			expected: "Unknown node type: table",
+		},
+		{
+			name: "a document with no blocks",
+			input: { type: "doc", content: [] },
+			expected: "Invalid content for node doc",
+		},
+		{
+			name: "a link on code",
+			input: {
+				type: "doc",
+				content: [
+					{
+						type: "paragraph",
+						content: [
+							{
+								type: "text",
+								text: "x",
+								marks: [
+									{
+										type: "link",
+										attrs: {
+											href: "u",
+										},
+									},
+									{
+										type: "code",
+									},
+								],
+							},
+						],
+					},
+				],
+			},
+			expected: "Invalid collection of marks for node text: link,code",
+		},
+	])("refuses $name", ({ input, expected }, { expect }) => {
+		expect(() => {
+			checkDocument(input)
+		}).toThrow(expected)
 	})
 })
 

@@ -1953,6 +1953,70 @@ describe("createRoutes", () => {
 		})
 	})
 
+	describe("POST /internal/content/check", () => {
+		const path = "/internal/content/check"
+
+		it.for([
+			{ name: "a body that is not JSON", input: "not json" },
+			{ name: "a body that is not an object", input: "null" },
+			{
+				name: "a documents field that is not an array",
+				input: '{"documents":{}}',
+			},
+		])("rejects $name", async ({ input }, { expect }) => {
+			const { app } = build()
+
+			const res = await app.request(path, {
+				method: "POST",
+				body: input,
+				headers: { "Content-Type": "application/json" },
+			})
+
+			expect(res.status).toBe(400)
+		})
+
+		it("lists each document the schema refuses by its index", async ({
+			expect,
+		}) => {
+			const { app } = build()
+
+			const res = await app.request(path, {
+				method: "POST",
+				body: JSON.stringify({
+					documents: [
+						{
+							type: "doc",
+							content: [
+								{
+									type: "paragraph",
+								},
+							],
+						},
+						{
+							type: "doc",
+							content: [
+								{
+									type: "table",
+								},
+							],
+						},
+					],
+				}),
+				headers: { "Content-Type": "application/json" },
+			})
+
+			expect(res.status).toBe(200)
+			expect(await res.json()).toEqual({
+				errors: [
+					{
+						index: 1,
+						message: "Unknown node type: table",
+					},
+				],
+			})
+		})
+	})
+
 	describe("cors", () => {
 		it("allows a trusted origin to send credentials", async ({
 			expect,

@@ -137,6 +137,7 @@ check-lint:
 	@$(QUIET) "lint-checking launcher" sh -c 'cd docker/prod/launcher && pnpm run check-lint'
 	@$(QUIET) "lint-checking packages/common" sh -c 'cd packages/common && pnpm run check-lint'
 	@$(QUIET) "checking icon lists" node scripts/check-icons.mjs
+	@$(QUIET) "checking code language lists" node scripts/check-languages.mjs
 	@$(QUIET) "checking helm env names" node scripts/check-helm-env.mjs
 
 # unit tests of every component, with the coverage gates CI applies.

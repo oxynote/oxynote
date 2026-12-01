@@ -1,0 +1,556 @@
+package markdown
+
+import (
+	"io"
+	"os"
+	"testing"
+
+	"github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/parser"
+	"github.com/yuin/goldmark/text"
+)
+
+func Test_admonition_Kind(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, _kindAdmonition, (&admonition{}).Kind())
+}
+
+func Test_admonition_Dump(t *testing.T) {
+	assert.Contains(t, captureStdout(t, func() {
+		(&admonition{marker: marker{kind: "note", title: "T"}}).Dump(nil, 0)
+	}), "Kind: note")
+}
+
+func Test_indentedParser_Trigger(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []byte{'!', '?', '='}, indentedParser{}.Trigger())
+}
+
+func Test_indentedParser_Open(t *testing.T) {
+	cc := map[string]struct {
+		Line   string
+		Result *admonition
+		State  parser.State
+	}{
+		"Admonition with a title": {
+			Line:   `!!! Note extra "My title"`,
+			Result: &admonition{marker: marker{kind: "note", title: "My title"}},
+			State:  parser.HasChildren,
+		},
+		"Folded admonition": {
+			Line:   "??? tip",
+			Result: &admonition{marker: marker{kind: "tip", fold: "-"}},
+			State:  parser.HasChildren,
+		},
+		"Open foldable admonition": {
+			Line:   "???+ tip",
+			Result: &admonition{marker: marker{kind: "tip", fold: "+"}},
+			State:  parser.HasChildren,
+		},
+		"Content tab": {
+			Line:   `=== "Tab"`,
+			Result: &admonition{marker: marker{title: "Tab"}, tab: true},
+			State:  parser.HasChildren,
+		},
+		"Indented line": {
+			Line:  "    !!! note",
+			State: parser.NoChildren,
+		},
+		"Other line": {
+			Line:  "!!! ",
+			State: parser.NoChildren,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			n, state := indentedParser{}.Open(nil, text.NewReader([]byte(c.Line+"\n")), parser.NewContext())
+			assert.Equal(t, c.State, state)
+
+			if c.Result == nil {
+				assert.Nil(t, n)
+
+				return
+			}
+
+			assert.Equal(t, c.Result.marker, n.(*admonition).marker)
+			assert.Equal(t, c.Result.tab, n.(*admonition).tab)
+		})
+	}
+}
+
+func Test_indentedParser_Continue(t *testing.T) {
+	cc := map[string]struct {
+		Line  string
+		State parser.State
+	}{
+		"Blank line":     {Line: "\n", State: parser.Continue | parser.HasChildren},
+		"Indented line":  {Line: "    a\n", State: parser.Continue | parser.HasChildren},
+		"Outdented line": {Line: "  a\n", State: parser.Close},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			state := indentedParser{}.Continue(&admonition{}, text.NewReader([]byte(c.Line)), parser.NewContext())
+			assert.Equal(t, c.State, state)
+		})
+	}
+}
+
+func Test_indentedParser_Close(t *testing.T) {
+	t.Parallel()
+
+	n := &admonition{}
+
+	indentedParser{}.Close(n, text.NewReader(nil), parser.NewContext())
+	assert.Equal(t, &admonition{}, n)
+}
+
+func Test_indentedParser_CanInterruptParagraph(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, indentedParser{}.CanInterruptParagraph())
+}
+
+func Test_indentedParser_CanAcceptIndentedLine(t *testing.T) {
+	t.Parallel()
+
+	assert.False(t, indentedParser{}.CanAcceptIndentedLine())
+}
+
+func Test_fencedParser_Trigger(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []byte{':', '{'}, fencedParser{}.Trigger())
+}
+
+func Test_fencedParser_Open(t *testing.T) {
+	cc := map[string]struct {
+		Src    string
+		Marker *marker
+		Closer string
+		State  parser.State
+	}{
+		"Docusaurus admonition with a bracket title": {
+			Src:    ":::Warning[Careful]\na\n:::",
+			Marker: &marker{kind: "warning", title: "Careful"},
+			Closer: ":::",
+			State:  parser.HasChildren,
+		},
+		"Docusaurus admonition with a spaced title": {
+			Src:    "::::tip  Some title \n::::",
+			Marker: &marker{kind: "tip", title: "Some title"},
+			Closer: "::::",
+			State:  parser.HasChildren,
+		},
+		"GitBook hint": {
+			Src:    "{% hint style='danger' %}\n{% endhint %}",
+			Marker: &marker{kind: "danger"},
+			Closer: _gitbookCloser,
+			State:  parser.HasChildren,
+		},
+		"Admonition that never closes": {
+			Src:   ":::tip\na\n::::",
+			State: parser.NoChildren,
+		},
+		"Indented line": {
+			Src:   "    :::tip\n:::",
+			State: parser.NoChildren,
+		},
+		"Other line": {
+			Src:   "{% raw %}\n{% endhint %}",
+			State: parser.NoChildren,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			pc := parser.NewContext()
+
+			n, state := fencedParser{}.Open(nil, text.NewReader([]byte(c.Src)), pc)
+			assert.Equal(t, c.State, state)
+
+			if c.Marker == nil {
+				assert.Nil(t, n)
+
+				return
+			}
+
+			assert.Equal(t, *c.Marker, n.(*admonition).marker)
+			assert.Equal(t, &openFence{closer: c.Closer}, fenceState(pc, nil).open[n])
+		})
+	}
+}
+
+func Test_fencedParser_Continue(t *testing.T) {
+	cc := map[string]struct {
+		Code  string
+		Line  string
+		State parser.State
+		After string
+	}{
+		"Body line": {
+			Line:  "a\n",
+			State: parser.Continue | parser.HasChildren,
+		},
+		"Closing line": {
+			Line:  " ::: \n",
+			State: parser.Close,
+		},
+		"Longer fence": {
+			Line:  "::::\n",
+			State: parser.Continue | parser.HasChildren,
+		},
+		"Code fence opens": {
+			Line:  "```go\n",
+			State: parser.Continue | parser.HasChildren,
+			After: "```",
+		},
+		"Closing line inside code": {
+			Code:  "```",
+			Line:  ":::\n",
+			State: parser.Continue | parser.HasChildren,
+			After: "```",
+		},
+		"Other code fence inside code": {
+			Code:  "````",
+			Line:  "~~~\n",
+			State: parser.Continue | parser.HasChildren,
+			After: "````",
+		},
+		"Shorter code fence inside code": {
+			Code:  "````",
+			Line:  "```\n",
+			State: parser.Continue | parser.HasChildren,
+			After: "````",
+		},
+		"Code fence closes": {
+			Code:  "```",
+			Line:  "````\n",
+			State: parser.Continue | parser.HasChildren,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			pc := parser.NewContext()
+			n := &admonition{}
+
+			fenceState(pc, nil).open[n] = &openFence{closer: ":::", code: c.Code}
+
+			assert.Equal(t, c.State, fencedParser{}.Continue(n, text.NewReader([]byte(c.Line)), pc))
+			assert.Equal(t, c.After, fenceState(pc, nil).open[n].code)
+		})
+	}
+}
+
+func Test_fencedParser_Close(t *testing.T) {
+	t.Parallel()
+
+	pc := parser.NewContext()
+	n := &admonition{}
+
+	fenceState(pc, nil).open[n] = &openFence{closer: ":::"}
+
+	fencedParser{}.Close(n, text.NewReader(nil), pc)
+	assert.Empty(t, fenceState(pc, nil).open)
+}
+
+func Test_fencedParser_CanInterruptParagraph(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, fencedParser{}.CanInterruptParagraph())
+}
+
+func Test_fencedParser_CanAcceptIndentedLine(t *testing.T) {
+	t.Parallel()
+
+	assert.False(t, fencedParser{}.CanAcceptIndentedLine())
+}
+
+func Test_openFence_passCodeFence(t *testing.T) {
+	cc := map[string]struct {
+		Code   string
+		Line   string
+		Result bool
+		After  string
+	}{
+		"Text line":                 {Line: "a\n", Result: false},
+		"Code fence opens":          {Line: "```go\n", Result: true, After: "```"},
+		"Indented code fence opens": {Line: "   ~~~\n", Result: true, After: "~~~"},
+		"Code fence closes":         {Code: "```", Line: "````\n", Result: true},
+		"Shorter fence inside code": {Code: "````", Line: "```\n", Result: true, After: "````"},
+		"Other fence inside code":   {Code: "```", Line: "~~~\n", Result: true, After: "```"},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			o := &openFence{code: c.Code}
+
+			assert.Equal(t, c.Result, o.passCodeFence(c.Line))
+			assert.Equal(t, c.After, o.code)
+		})
+	}
+}
+
+func Test_callouts_Extend(t *testing.T) {
+	t.Parallel()
+
+	md := goldmark.New()
+	callouts{}.Extend(md)
+
+	root := md.Parser().Parse(text.NewReader([]byte("!!! note\n    a")))
+	assert.Equal(t, _kindAdmonition, root.FirstChild().Kind())
+}
+
+func Test_converter_admonition(t *testing.T) {
+	cc := map[string]struct {
+		Src    string
+		Result string
+		Losses []Loss
+	}{
+		"Admonition": {
+			Src:    "\n!!! bug\n    a",
+			Result: `[{"type":"calloutBlock","attrs":{"icon":"mingcute:bug-fill"},"content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]`,
+		},
+		"Content tab": {
+			Src: "\n=== \"T\"\n    a",
+			Result: `[
+				{"type":"paragraph","content":[{"type":"text","text":"T","marks":[{"type":"bold"}]}]},
+				{"type":"paragraph","content":[{"type":"text","text":"a"}]}
+			]`,
+			Losses: []Loss{{Kind: LossContentTab, Line: 2}},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			conv, root := parse(c.Src)
+
+			assert.JSONEq(t, c.Result, blocksJSON(t, conv.admonition(find[*admonition](t, root))))
+			assert.Equal(t, c.Losses, conv.losses)
+		})
+	}
+}
+
+func Test_converter_callout(t *testing.T) {
+	paragraph := newBlock(document.BlockNodeParagraph, nil, newTextContent("a", nil))
+	code := newCodeBlock(document.BlockNodeCodeBlock, nil, "x")
+
+	cc := map[string]struct {
+		Kind   string
+		Title  string
+		Fold   string
+		Body   []document.Block
+		Result string
+		Losses []Loss
+	}{
+		"Empty callout": {
+			Kind:   "note",
+			Result: `[{"type":"calloutBlock","attrs":{"icon":"mingcute:information-fill"},"content":[{"type":"paragraph"}]}]`,
+		},
+		"Folded callout with a title": {
+			Kind:  "summary",
+			Title: "T",
+			Fold:  "-",
+			Body:  []document.Block{paragraph},
+			Result: `[{"type":"calloutBlock","attrs":{"icon":"mingcute:notebook-fill"},"content":[
+				{"type":"paragraph","content":[{"type":"text","text":"T","marks":[{"type":"bold"}]}]},
+				{"type":"paragraph","content":[{"type":"text","text":"a"}]}
+			]}]`,
+			Losses: []Loss{
+				{Kind: LossCalloutFold, Line: 4},
+				{Kind: LossCalloutTitle, Line: 4},
+			},
+		},
+		"Unknown type": {
+			Kind:   "aside",
+			Body:   []document.Block{paragraph},
+			Result: `[{"type":"calloutBlock","attrs":{"icon":"lucide:text"},"content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]`,
+			Losses: []Loss{{Kind: LossCalloutType, Line: 4}},
+		},
+		"Body the callout cannot hold": {
+			Kind: "warning",
+			Body: []document.Block{paragraph, code},
+			Result: `[{"type":"blockquote","content":[
+				{"type":"paragraph","content":[{"type":"text","text":"Warning","marks":[{"type":"bold"}]}]},
+				{"type":"paragraph","content":[{"type":"text","text":"a"}]},
+				{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"x"}]}
+			]}]`,
+			Losses: []Loss{{Kind: LossCalloutContent, Line: 4}},
+		},
+		"Titled body the callout cannot hold": {
+			Kind:  "tip",
+			Title: "T",
+			Body:  []document.Block{code},
+			Result: `[{"type":"blockquote","content":[
+				{"type":"paragraph","content":[{"type":"text","text":"T","marks":[{"type":"bold"}]}]},
+				{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"x"}]}
+			]}]`,
+			Losses: []Loss{
+				{Kind: LossCalloutTitle, Line: 4},
+				{Kind: LossCalloutContent, Line: 4},
+			},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			conv := &converter{}
+
+			assert.JSONEq(t, c.Result, blocksJSON(t, conv.callout(c.Kind, c.Title, c.Fold, 4, c.Body)))
+			assert.Equal(t, c.Losses, conv.losses)
+		})
+	}
+}
+
+func Test_alertMarker(t *testing.T) {
+	rest := []run{{text: "body"}}
+
+	cc := map[string]struct {
+		Runs   []run
+		Marker marker
+		Rest   []run
+		OK     bool
+	}{
+		"GitHub alert": {
+			Runs:   append([]run{{text: "[!NOTE]"}, {soft: true}}, rest...),
+			Marker: marker{kind: "note"},
+			Rest:   rest,
+			OK:     true,
+		},
+		"Obsidian callout with a fold and a title": {
+			Runs:   []run{{text: " [!faq]+ "}, {text: "Why?"}},
+			Marker: marker{kind: "faq", title: "Why?", fold: "+"},
+			OK:     true,
+		},
+		"Marker followed by a hard break": {
+			Runs:   append([]run{{text: "[!tip]"}, {hard: true}}, rest...),
+			Marker: marker{kind: "tip"},
+			Rest:   rest,
+			OK:     true,
+		},
+		"Formatted first line": {
+			Runs: []run{{text: "[!NOTE]", marks: []document.Mark{{Type: _markBold}}}},
+		},
+		"Image on the first line": {
+			Runs: []run{{image: &image{src: "a.png"}}},
+		},
+		"Plain first line": {
+			Runs: []run{{text: "[note]"}},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			m, r, ok := alertMarker(c.Runs)
+			assert.Equal(t, c.OK, ok)
+			assert.Equal(t, c.Marker, m)
+			assert.Equal(t, c.Rest, r)
+		})
+	}
+}
+
+func Test_newBoldParagraph(t *testing.T) {
+	t.Parallel()
+
+	assert.JSONEq(t, `[{"type":"paragraph","content":[{"type":"text","text":"a","marks":[{"type":"bold"}]}]}]`, blocksJSON(t, []document.Block{newBoldParagraph("a")}))
+}
+
+func Test_fenceState(t *testing.T) {
+	t.Parallel()
+
+	pc := parser.NewContext()
+
+	state := fenceState(pc, []byte(":::tip\n:::\n{% endhint %}\n  :::  \n::::"))
+	assert.Equal(t, map[string][]int{":::": {7, 25}, _gitbookCloser: {11}, "::::": {33}}, state.closers)
+	assert.Empty(t, state.open)
+	assert.Same(t, state, fenceState(pc, nil))
+}
+
+func Test_fences_closedAfter(t *testing.T) {
+	f := &fences{closers: map[string][]int{":::": {5, 20}}}
+
+	cc := map[string]struct {
+		Closer string
+		Offset int
+		Result bool
+	}{
+		"Closer after the offset":       {Closer: ":::", Offset: 0, Result: true},
+		"Closer right after the offset": {Closer: ":::", Offset: 5, Result: true},
+		"No closer after the offset":    {Closer: ":::", Offset: 20, Result: false},
+		"Closer of another length":      {Closer: "::::", Offset: 0, Result: false},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, f.closedAfter(c.Closer, c.Offset))
+		})
+	}
+}
+
+func Test_closerOf(t *testing.T) {
+	cc := map[string]struct {
+		Line   string
+		Result string
+	}{
+		"Docusaurus closing line": {Line: " :::: \n", Result: "::::"},
+		"GitBook closing line":    {Line: "{%endhint%}", Result: _gitbookCloser},
+		"Too few colons":          {Line: "::"},
+		"Opening line":            {Line: ":::tip"},
+		"Text":                    {Line: "a"},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, closerOf(c.Line))
+		})
+	}
+}
+
+// captureStdout returns what fn writes to os.Stdout.
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+
+	stdout := os.Stdout
+	os.Stdout = w
+
+	fn()
+
+	os.Stdout = stdout
+
+	require.NoError(t, w.Close())
+
+	out, err := io.ReadAll(r)
+	require.NoError(t, err)
+
+	return string(out)
+}
