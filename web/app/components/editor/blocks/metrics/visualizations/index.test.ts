@@ -861,6 +861,34 @@ describe("yAxisLabelFormatter", () => {
 		},
 	)
 
+	it.for([
+		{
+			unit: VisualizationMiscUnit.Percent0to1,
+			value: 0.145,
+			decimals: 0,
+			expected: "15%",
+		},
+		{
+			unit: VisualizationMiscUnit.Percent0to100,
+			value: 1.005,
+			decimals: 2,
+			expected: "1.01%",
+		},
+		{
+			unit: VisualizationMiscUnit.Percent0to100,
+			value: -1.005,
+			decimals: 2,
+			expected: "-1.01%",
+		},
+	])(
+		"rounds $value $unit to $decimals places by decimal rules",
+		({ unit, value, decimals, expected }, { expect }) => {
+			expect(yAxisLabelFormatter({ type: unit }, value, decimals)).toBe(
+				expected,
+			)
+		},
+	)
+
 	it("applies the configured decimal count to a scaled value", ({ expect }) => {
 		expect(
 			yAxisLabelFormatter(

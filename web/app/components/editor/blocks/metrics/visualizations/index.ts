@@ -104,7 +104,20 @@ function truncToDecimals(num: number, decimals: number | null) {
 		return num
 	}
 
-	return parseFloat(num.toFixed(decimals))
+	return roundDecimal(num, decimals)
+}
+
+// Rounds on the shortest decimal form, so 1.005 -> 1.01 where toFixed gives
+// 1.00. Exponent-form inputs fall back to toFixed.
+function roundDecimal(num: number, decimals: number) {
+	const abs = Math.abs(num)
+	if (String(abs).includes("e")) {
+		return parseFloat(num.toFixed(decimals))
+	}
+	const rounded = Number(
+		`${Math.round(Number(`${abs}e${decimals}`))}e-${decimals}`,
+	)
+	return num < 0 ? -rounded : rounded
 }
 
 function extractVisualizationData(
@@ -507,7 +520,8 @@ export function yAxisLabelFormatter(
 		case VisualizationMiscUnit.Percent0to100:
 			return `${formatScaledNumber(value)}%`
 		case VisualizationMiscUnit.Percent0to1:
-			return `${formatScaledNumber(value * 100)}%`
+			// toPrecision drops the binary tail of the multiply (0.145 * 100 = 14.4999...)
+			return `${formatScaledNumber(Number((value * 100).toPrecision(15)))}%`
 	}
 
 	return formatShortNumber(value)
