@@ -1,4 +1,6 @@
+import { mockNuxtImport } from "@nuxt/test-utils/runtime"
 import { beforeEach, describe, it, vi } from "vitest"
+import { shallowRef } from "vue"
 import GaugeChart from "./GaugeChart.vue"
 import ChartTitle from "./ChartTitle.vue"
 import {
@@ -40,6 +42,12 @@ vi.mock("vue-echarts", async () => {
 		}),
 	}
 })
+
+// happy-dom computes no padding, so a real measurement would be NaN
+mockNuxtImport("useElementSize", () => () => ({
+	width: shallowRef(0),
+	height: shallowRef(0),
+}))
 
 const BASE_COLOR = "#8a3ffc"
 

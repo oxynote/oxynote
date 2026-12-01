@@ -28,6 +28,7 @@ export interface SentryClient {
 		release: string
 		tracesSampleRate: number
 		dataCollection: DataCollection
+		includeServerName: boolean
 	}): void
 	captureException(error: unknown): void
 	flush(timeout: number): Promise<boolean>
@@ -84,6 +85,7 @@ export function createCrashReporter(
 			databaseQueryData: false,
 			stackFrameVariables: false,
 		},
+		includeServerName: false,
 		// tracing stays off, as in auth-realtime: the bundle folds
 		// sentry in, which loses the require hooks tracing relies on,
 		// and error capture is the only thing this process wants.

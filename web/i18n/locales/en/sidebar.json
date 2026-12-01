@@ -1,16 +1,16 @@
 {
 	"sidebar": {
 		"default-workspace-name": "Unknown",
-		"logo-alt": "Workspace Logo",
+		"logo-alt": "Workspace logo",
 		"header": {
 			"settings": "Settings",
 			"appearance": {
 				"title": "Appearance",
-				"light": "Light Theme",
-				"dark": "Dark Theme",
-				"auto": "System Theme"
+				"light": "Light theme",
+				"dark": "Dark theme",
+				"auto": "System theme"
 			},
-			"log-out": "Log Out"
+			"log-out": "Log out"
 		},
 		"sections": {
 			"top": {
@@ -21,26 +21,26 @@
 			},
 			"main-workspace": {
 				"heading": "Workspace",
-				"heading-action-title": "Add Page"
+				"heading-action-title": "Add page"
 			},
 			"tags": {
 				"heading": "Tags",
-				"visibility-action-title": "Choose Visible Tags",
+				"visibility-action-title": "Choose visible tags",
 				"all-hidden": "All tags are hidden"
 			},
 			"next-steps": {
 				"heading": "Next Steps",
 				"items": {
-					"invite-team-members": "Invite Team Members",
-					"connect-github": "Activate GitHub Integration",
-					"connect-slack": "Activate Slack Integration"
+					"invite-team-members": "Invite team members",
+					"connect-github": "Activate GitHub integration",
+					"connect-slack": "Activate Slack integration"
 				}
 			}
 		},
 		"footer": {
 			"docs": "Docs",
 			"docs-external-link-hint": "Opens in a new tab",
-			"shortcuts": "Keyboard Shortcuts",
+			"shortcuts": "Keyboard shortcuts",
 			"shortcuts-narrow": "Shortcuts"
 		},
 		"spotlight": {
@@ -59,23 +59,23 @@
 			}
 		},
 		"item-collapse-trigger-button": {
-			"open-screen-reader-hint": "Open Sub Pages",
-			"close-screen-reader-hint": "Close Sub Pages"
+			"open-screen-reader-hint": "Open sub pages",
+			"close-screen-reader-hint": "Close sub pages"
 		},
 		"item-dropdown-menu-trigger-button": {
-			"screen-reader-hint": "Open Page Actions"
+			"screen-reader-hint": "Open page actions"
 		},
 		"item-dropdown-menu-buttons": {
-			"add-sub-page": "Add Sub Page",
-			"duplicate-page": "Duplicate Page",
-			"delete-page": "Delete Page",
-			"remove-tag": "Remove Tag",
-			"delete-tag": "Delete Tag",
-			"hide-tag": "Hide Tag",
-			"edit-tag": "Edit Tag"
+			"add-sub-page": "Add sub page",
+			"duplicate-page": "Duplicate page",
+			"delete-page": "Delete page",
+			"remove-tag": "Remove tag",
+			"delete-tag": "Delete tag",
+			"hide-tag": "Hide tag",
+			"edit-tag": "Edit tag"
 		},
-		"item-placeholder-name": "Add Page",
-		"toggle-sidebar": "Toggle Sidebar",
+		"item-placeholder-name": "Add page",
+		"toggle-sidebar": "Toggle sidebar",
 		"tag-edit-menu": {
 			"name-label": "Name",
 			"name-taken": "Another tag already uses this name",

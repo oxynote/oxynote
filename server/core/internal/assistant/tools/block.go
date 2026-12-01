@@ -89,7 +89,7 @@ func (insertBlocks) Info() Info {
 	return Info{
 		Name:        NameInsertBlocks,
 		Traits:      Traits{Write: true, Role: org.RoleEditor},
-		Description: "Insert new blocks, written as XML, at a document's start or end or beside the block reference_block_uid names. Returns the written blocks as XML with their ids. Every element is a new block, so leave out id, and use replace_blocks to change existing ones. A <metrics> or <logs> goes in a <grid>, beside one of its blocks or as a new grid. A block not allowed where it lands is refused, naming what that place takes.",
+		Description: "Insert new blocks, written as XML, at a document's start or end or beside the block reference_block_uid names. Returns the ids of the written blocks, in the order of the XML. Every element is a new block, so leave out id, and use replace_blocks to change existing ones. A <metrics> or <logs> goes in a <grid>, beside one of its blocks or as a new grid. A block not allowed where it lands is refused, naming what that place takes.",
 		Properties: map[string]any{
 			"document_id":         map[string]any{"type": "string", "description": _documentIDDescription},
 			"branch_id":           map[string]any{"type": "string", "description": _writeBranchIDDescription},
@@ -178,7 +178,7 @@ func (ib insertBlocks) Exec(inp Input) (any, error) {
 		return nil, err
 	}
 
-	return blockWriteResult{Content: markup.Render(blocks)}, nil
+	return blockIDsResult{BlockUIDs: markup.IDs(blocks)}, nil
 }
 
 // insertOps returns the operations that insert blocks, at least one, at
@@ -214,7 +214,7 @@ func (replaceBlocks) Info() Info {
 	return Info{
 		Name:        NameReplaceBlocks,
 		Traits:      Traits{Write: true, Overwrites: true, Role: org.RoleEditor},
-		Description: "Replace one block with the blocks in content, in the XML insert_blocks describes. Returns the written blocks as XML. Read the block with get_document first, with block_uid to narrow the read, then edit the XML and send it back. Keep the id of every element that stays, so it keeps its comments, hooks and files, and unchanged content stays as stored. An element without an id is new. An id from outside the replaced block is refused, and so is a <grid>.",
+		Description: "Replace one block with the blocks in content, in the XML insert_blocks describes. Returns the ids of the written blocks, in the order of the XML. Start from the block's current XML: read it with get_document, with block_uid to narrow the read, or reuse what you wrote since the user's last message, matched to the ids the write returned. Then edit it and send it back. Keep the id of every element that stays, so it keeps its comments, hooks and files, and unchanged content stays as stored. An element without an id is new. An id from outside the replaced block is refused, and so is a <grid>.",
 		Properties: map[string]any{
 			"document_id": map[string]any{"type": "string", "description": _documentIDDescription},
 			"branch_id":   map[string]any{"type": "string", "description": _writeBranchIDDescription},
@@ -300,7 +300,7 @@ func (rb replaceBlocks) Exec(inp Input) (any, error) {
 		return nil, err
 	}
 
-	return blockWriteResult{Content: markup.Render(blocks)}, nil
+	return blockIDsResult{BlockUIDs: markup.IDs(blocks)}, nil
 }
 
 // deleteBlock removes a block from a document.
@@ -392,7 +392,7 @@ func (moveBlock) Info() Info {
 	return Info{
 		Name:        NameMoveBlock,
 		Traits:      Traits{Write: true, Role: org.RoleEditor},
-		Description: "Move a block beside another block of the same document. Returns the moved block as XML. It keeps its id and nested content, and with them its comments, hooks and files, which a delete and insert would lose. A block not allowed where it lands is refused.",
+		Description: "Move a block beside another block of the same document. It keeps its id and nested content, and with them its comments, hooks and files, which a delete and insert would lose. A block not allowed where it lands is refused.",
 		Properties: map[string]any{
 			"document_id": map[string]any{"type": "string", "description": _documentIDDescription},
 			"branch_id":   map[string]any{"type": "string", "description": _writeBranchIDDescription},
@@ -475,23 +475,17 @@ func (mb moveBlock) Exec(inp Input) (any, error) {
 		op = edit.Move(mb.BlockUID, edit.Position(mb.Position), mb.ReferenceBlockUID)
 	}
 
-	b, err := inp.FetchDocumentBlock(mb.DocumentID, mb.BranchID, mb.BlockUID)
-	if err != nil {
-		return nil, err
-	}
-
 	if err := inp.ApplyEdit(mb.DocumentID, mb.BranchID, []edit.Operation{op}); err != nil {
 		return nil, err
 	}
 
-	return blockWriteResult{Content: markup.Render([]document.Block{b})}, nil
+	return blockIDsResult{BlockUIDs: []string{mb.BlockUID}}, nil
 }
 
-// blockWriteResult is what a block write returns: the blocks it wrote
-// or moved, as markup.
-type blockWriteResult struct {
-	// Content is the blocks as markup, ids included.
-	Content string `json:"content"`
+// blockIDsResult is what a block insert, replace or move returns.
+type blockIDsResult struct {
+	// BlockUIDs are the ids of the written blocks, in markup order.
+	BlockUIDs []string `json:"block_uids"`
 }
 
 // insertAfterPrevious returns first, the operation that writes the first

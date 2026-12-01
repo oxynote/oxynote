@@ -21,6 +21,19 @@ if (process.env.SENTRY_DSN) {
 			databaseQueryData: false,
 			stackFrameVariables: false,
 		},
+		includeServerName: false,
+		// the request URL is built from the Host header, which names the
+		// instance, so only its path is kept.
+		beforeSend(event) {
+			if (event.request?.url) {
+				event.request.url = new URL(
+					event.request.url,
+					"http://localhost",
+				).pathname
+			}
+
+			return event
+		},
 		// tracing stays off, deliberately and unconfigurably: the
 		// production bundle folds sentry into the app, which loses the
 		// require hooks tracing relies on, and error capture is the

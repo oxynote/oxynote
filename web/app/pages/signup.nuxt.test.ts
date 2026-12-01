@@ -422,7 +422,7 @@ describe("<signup>", { concurrent: false }, () => {
 	it("reports a social signup the server refused", async ({ expect }) => {
 		seedAuthConfig({ methods: ["google"] })
 		mockAuthEndpoint("sign-in/social", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSuspended(Signup)
 
@@ -557,7 +557,7 @@ describe("<signup>", { concurrent: false }, () => {
 	}) => {
 		seedAuthConfig()
 		mockAuthEndpoint("sign-up/email", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSuspended(Signup)
 
@@ -666,6 +666,7 @@ function arrangeRoute(query = "") {
 		query: Object.fromEntries(new URLSearchParams(query).entries()),
 		hash: "",
 		fullPath: `/signup${query}`,
+		matched: [],
 	})
 }
 

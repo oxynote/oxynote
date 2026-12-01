@@ -35,6 +35,16 @@ On Kubernetes, install the official Helm chart instead,
 [README](../../helm/README.md) covers the values, secrets and
 exposing it through an Ingress or a Gateway.
 
+## Verifying the image
+
+Each release is signed in its release workflow. Check it before you run it:
+
+```sh
+cosign verify ghcr.io/oxynote/oxynote:1.2.3 \
+  --certificate-identity-regexp '^https://github.com/oxynote/oxynote/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
 ## Configuration
 
 Everything is configured through flat `OXYNOTE_*` variables. Setting any
@@ -292,8 +302,9 @@ ingest address: it lets the image send events, never read them, and nothing
 can be queried through it.
 
 What an event carries is the crash itself — the error, its stack trace, the
-component and release, the container's hostname, and the request path that
-failed. Every component runs with personal-data collection off, so no
+component and release, and the route that failed. Page addresses are cut to
+the route, so no host, organization or document name is sent, and neither is
+the container's hostname. Every component runs with personal-data collection off, so no
 cookies, request bodies or client IPs are attached, and no document content
 is sent. An error message can still quote what it was working on, so treat the
 reports as diagnostic data leaving your deployment, and switch them off with

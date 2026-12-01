@@ -271,7 +271,7 @@ describe("<ProfileSection>", { concurrent: false }, () => {
 
 	it("warns when the username cannot be saved", async ({ expect }) => {
 		mockAuthEndpoint("update-user", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSection()
 
@@ -313,7 +313,7 @@ describe("<ProfileSection>", { concurrent: false }, () => {
 
 	it("warns when the avatar upload fails", async ({ expect }) => {
 		mockEndpoint("PUT", "/api/users/image", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSection()
 
@@ -388,7 +388,7 @@ describe("<ProfileSection>", { concurrent: false }, () => {
 		}) => {
 			seedSlack({ connected: true, linkSettings: { notifications: false } })
 			mockEndpoint("PUT", "/api/slack/users/settings", () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const wrapper = await mountSection()
 

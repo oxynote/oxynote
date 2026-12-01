@@ -585,7 +585,7 @@ describe("<document-editor>", { concurrent: false }, () => {
 				.mockImplementation(() => undefined)
 			seedWorkspace({ branches: twoBranches() })
 			mockBranchViews(DEFAULT_BRANCH_ID, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			arrangeRoute()
 
@@ -1187,7 +1187,7 @@ describe("<document-editor>", { concurrent: false }, () => {
 		}) => {
 			seedWorkspace()
 			mockEndpoint("POST", "/api/documents", () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			arrangeRoute()
 			const wrapper = await mountPage()
@@ -1366,7 +1366,7 @@ describe("<document-editor>", { concurrent: false }, () => {
 				],
 			})
 			mockEndpoint("DELETE", `/api/documents/${OTHER_DOC_ID}`, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			arrangeRoute()
 			const wrapper = await mountPage()
@@ -1471,7 +1471,7 @@ describe("<document-editor>", { concurrent: false }, () => {
 		it("reports a tag deletion the server refused", async ({ expect }) => {
 			seedWorkspace()
 			mockEndpoint("DELETE", `/api/tags/${TAG_ID}`, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			arrangeRoute()
 			const wrapper = await mountPage()
@@ -1576,7 +1576,7 @@ describe("<document-editor>", { concurrent: false }, () => {
 		it("reports a duplication the server refused", async ({ expect }) => {
 			seedWorkspace()
 			mockEndpoint("POST", `/api/documents/${DOC_ID}/duplicate`, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			arrangeRoute()
 			const wrapper = await mountPage()
