@@ -224,7 +224,7 @@ services:
 
   oxynote-legacy:
     <<: *backup-instance
-    image: ghcr.io/oxynote/oxynote:0.11.0@sha256:02ed0f65c4d5f1f8d8cc6751a055639fa440aba9646c73c687b8d7c5d4c1fdee
+    image: ghcr.io/oxynote/oxynote:0.12.1@sha256:bed91713aa4e33b1abe70696b8f321ff554d2e1abb0c9df27b0a6726fece784b
     volumes:
       - backup-legacy:/oxynote/data
 
