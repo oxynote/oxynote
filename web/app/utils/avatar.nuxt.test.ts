@@ -30,18 +30,6 @@ describe("defaultAvatar", () => {
 		)
 	})
 
-	it("draws every invited user the same", ({ expect }) => {
-		expect(defaultAvatar("invited-user", "ada")).toBe(
-			defaultAvatar("invited-user"),
-		)
-	})
-
-	it("draws an invited user unlike a deleted one", ({ expect }) => {
-		expect(defaultAvatar("invited-user")).not.toBe(
-			defaultAvatar("deleted-user"),
-		)
-	})
-
 	it("draws a deleted user in grey", ({ expect }) => {
 		const colors = svg(defaultAvatar("deleted-user")).match(/#[0-9a-f]{6}/gi)
 

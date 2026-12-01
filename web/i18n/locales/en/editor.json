@@ -912,6 +912,10 @@
 				"unpin-hint": "{count} series · Click elsewhere or press Esc to unpin"
 			}
 		},
+		"code-block": {
+			"copy-code": "Copy code",
+			"code-copied": "Copied"
+		},
 		"logs": {
 			"config": {
 				"modal-trigger-button-normal": "Edit logs",
