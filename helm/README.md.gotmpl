@@ -98,6 +98,17 @@ Oxynote does not rate-limit requests. Limit sign-in attempts at the
 controller, on `/api/auth/sign-in/`, `/api/auth/sign-up/`,
 `/auth-realtime/api/auth/sign-in/` and `/auth-realtime/api/auth/sign-up/`.
 
+## OpenShift and OKD
+
+The chart runs under the default `restricted-v2` SCC of OpenShift and OKD.
+There the pod sets no uid, gid or fsGroup, and the SCC assigns the uid and
+fsGroup from the namespace's range. The chart finds either platform through
+the `security.openshift.io/v1` API. A render without a cluster, such as
+`helm template`, needs `--api-versions security.openshift.io/v1`.
+
+Both turn an Ingress into a Route. For TLS at the router, add the
+annotation `route.openshift.io/termination: edge` to the Ingress.
+
 ## Upgrading
 
 The chart version is the image version, so chart 1.2.3 runs image 1.2.3.

@@ -37,3 +37,12 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- define "oxynote.claimName" -}}
 {{- .Values.persistence.existingClaim | default (printf "%s-data" (include "oxynote.fullname" .)) }}
 {{- end }}
+
+{{- /*
+on OpenShift and OKD, restricted-v2 assigns the uid and fsGroup from the
+namespace's range and refuses 65532. So the pod sets no uid, gid or fsGroup
+there.
+*/}}
+{{- define "oxynote.openshift" -}}
+{{- if .Capabilities.APIVersions.Has "security.openshift.io/v1" }}true{{ end }}
+{{- end }}

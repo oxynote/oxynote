@@ -48,6 +48,19 @@ tests:
               drop:
                 - ALL
 
+  - it: lets the SCC pick the uid on OpenShift and OKD
+    capabilities:
+      apiVersions:
+        - security.openshift.io/v1
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+
   - it: mounts the data PVC and an emptyDir on /tmp
     asserts:
       - contains:
