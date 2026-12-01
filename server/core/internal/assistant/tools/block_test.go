@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/oxynote/oxynote/server/core/internal/assistant/edit"
+	"github.com/oxynote/oxynote/server/core/internal/assistant/markup"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
@@ -132,7 +133,7 @@ type blockCase struct {
 	CheckErr error
 	ApplyErr error
 
-	// Content is pieces of the written blocks' markup.
+	// Content is pieces of the moved block's markup.
 	Content []string
 
 	// Result, when set, is the whole expected result.
@@ -191,6 +192,17 @@ func runBlockCase(t *testing.T, c blockCase) {
 
 	if c.Result != nil {
 		assert.Equal(t, c.Result, res)
+	}
+
+	// an insert or replace reports the ids of the blocks it applied.
+	if out, ok := res.(blockIDsResult); ok {
+		var applied []document.Block
+
+		for _, op := range inp.ApplyEditCalls()[0].Ops {
+			applied = append(applied, *op.Block)
+		}
+
+		assert.Equal(t, markup.IDs(applied), out.BlockUIDs)
 	}
 
 	if len(c.Content) > 0 {
@@ -372,7 +384,6 @@ func Test_insertBlocks_Exec(t *testing.T) {
 		// before an empty paragraph the write itself put last.
 		"Appended in order": {
 			Tool:       insertBlocks{docTarget: target, Position: _positionEnd, Content: two},
-			Content:    []string{">one</p>\n<p id=", ">two</p>"},
 			Ops:        []string{`"kind":"append"`, `"kind":"insert","position":"after"`},
 			CheckCalls: 1,
 			ApplyCalls: 1,
@@ -608,7 +619,6 @@ func Test_replaceBlocks_Exec(t *testing.T) {
 		},
 		"Text rewritten in place": {
 			Tool:       replaceBlocks{docTarget: target, BlockUID: "a", Content: `<p id="a">new <b>words</b></p>`},
-			Content:    []string{`<p id="a">new <b>words</b></p>`},
 			Ops:        []string{`"kind":"replace","block_uid":"a","block":{"type":"paragraph"`},
 			FetchCalls: 1,
 			CheckCalls: 1,
@@ -623,7 +633,6 @@ func Test_replaceBlocks_Exec(t *testing.T) {
 		},
 		"Nested block kept by its id": {
 			Tool:       replaceBlocks{docTarget: target, BlockUID: "c", Content: `<callout id="c" icon="lucide:info"><p id="cp">inside</p><p>more</p></callout>`},
-			Content:    []string{`<p id="cp">inside</p>`},
 			Ops:        []string{`"kind":"replace","block_uid":"c"`},
 			FetchCalls: 1,
 			CheckCalls: 1,
