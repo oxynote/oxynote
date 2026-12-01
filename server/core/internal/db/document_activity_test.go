@@ -11,6 +11,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/comment"
+	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
 	"github.com/rs/xid"
@@ -435,6 +436,85 @@ func Test_agent_RecordDocumentContentEdit(t *testing.T) {
 	}
 }
 
+func Test_agent_RecordDocumentTagChange(t *testing.T) {
+	type tcase struct {
+		Doc   document.Document
+		TagID xid.ID
+		Err   error
+		// Check inspects the branch's entries, oldest first.
+		Check func(t *testing.T, entries []activity.Entry)
+	}
+
+	actor := activity.Actor{Kind: activity.ActorKindSystem}
+
+	// prep returns a branch and a tag of its organization.
+	prep := func(t *testing.T, db *DB) (document.Document, tag.Tag) {
+		t.Helper()
+
+		branch := prepDocumentBranches(t, db, 1, nil)[0]
+		tg := prepTags(t, db, 1, func(_ int, tg *tag.Tag) {
+			tg.OrganizationID = branch.OrganizationID
+		})[0]
+
+		return *branch, tg
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Tag of another organization": func(t *testing.T, db *DB) tcase {
+			doc, _ := prep(t, db)
+
+			return tcase{
+				Doc:   doc,
+				TagID: prepTags(t, db, 1, nil)[0].ID,
+				Err:   assert.AnError,
+			}
+		},
+		"Non-existent branch": func(t *testing.T, db *DB) tcase {
+			doc, tg := prep(t, db)
+			doc.BranchID = xid.New()
+
+			return tcase{
+				Doc:   doc,
+				TagID: tg.ID,
+				Err:   assert.AnError,
+			}
+		},
+		"Successful record": func(t *testing.T, db *DB) tcase {
+			doc, tg := prep(t, db)
+
+			return tcase{
+				Doc:   doc,
+				TagID: tg.ID,
+				Check: func(t *testing.T, entries []activity.Entry) {
+					require.Len(t, entries, 1)
+					assert.Equal(t, actor, entries[0].Actor)
+					assert.Equal(t, activity.TypeTagAssigned, entries[0].Type)
+					assert.Equal(t, activity.NewTarget(activity.TargetKindTag, tg.ID.String()), entries[0].Target)
+					assert.Equal(t, activity.Metadata{activity.MetaKeyTagName: tg.TagName}, entries[0].Metadata)
+				},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			err := db.RecordDocumentTagChange(context.Background(), actor, activity.TypeTagAssigned, c.Doc, c.TagID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			c.Check(t, fetchStoredDocumentActivityEntries(t, db, c.Doc.OrganizationID, c.Doc.BranchID))
+		})
+	}
+}
+
 func Test_agent_FetchDocumentActivityEntries(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
@@ -443,6 +523,8 @@ func Test_agent_FetchDocumentActivityEntries(t *testing.T) {
 		Query            activity.Query
 		Result           activity.Page
 		Err              error
+		// Check inspects the pages after the first one.
+		Check func(t *testing.T, db *DB, first activity.Page)
 	}
 
 	cc := map[string]func(*testing.T, *DB) tcase{
@@ -488,6 +570,36 @@ func Test_agent_FetchDocumentActivityEntries(t *testing.T) {
 				OrganizationID: entries[0].OrganizationID,
 				Query:          activity.Query{Limit: 2},
 				Result:         activity.Page{Entries: entries},
+			}
+		},
+		"Walking the cursor returns every entry once": func(t *testing.T, db *DB) tcase {
+			entries := prepDocumentActivityEntries(t, db, 5, nil)
+			qr := activity.Query{Limit: 2}
+
+			return tcase{
+				BranchID:       entries[0].BranchID,
+				OrganizationID: entries[0].OrganizationID,
+				Query:          qr,
+				Result: activity.Page{
+					Entries: entries[:2],
+					Next:    null.ValueFrom(entries[1].ID),
+				},
+				Check: func(t *testing.T, db *DB, first activity.Page) {
+					walked := first.Entries
+
+					for page := first; page.Next.Valid; {
+						qr.Before = page.Next.V
+
+						var err error
+
+						page, err = db.FetchDocumentActivityEntries(context.Background(), entries[0].BranchID, entries[0].OrganizationID, qr)
+						require.NoError(t, err)
+
+						walked = append(walked, page.Entries...)
+					}
+
+					assert.Equal(t, entries, walked)
+				},
 			}
 		},
 		"Entries after the cursor": func(t *testing.T, db *DB) tcase {
@@ -636,6 +748,10 @@ func Test_agent_FetchDocumentActivityEntries(t *testing.T) {
 			}
 
 			assert.Equal(t, c.Result, res)
+
+			if c.Check != nil {
+				c.Check(t, db, res)
+			}
 		})
 	}
 }

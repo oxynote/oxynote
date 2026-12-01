@@ -78,7 +78,7 @@ test.describe("activity log", () => {
 		expect(agent?.actor.userId).toBe(user?.actor.userId)
 	})
 
-	test("records a teammate's comment, a reply and the resolution, and no edit for the comment", async ({
+	test("records a teammate's comment and its edit, a reply and the resolution, and no content edit for the comment", async ({
 		page,
 		request,
 		browser,
@@ -94,6 +94,30 @@ test.describe("activity log", () => {
 
 		await addComment(other.page, "Opening thought")
 		await documentPersisted(other.page)
+
+		// the teammate rewords the comment, which stores a second revision.
+		// The action menu button carries only an icon.
+		await commentPopover(other.page)
+			.locator("button:has(.i-lucide\\:ellipsis)")
+			.click()
+		await other.page
+			.getByRole("menuitem", {
+				name: t("editor.comment-thread.edit-start-button"),
+			})
+			.click()
+		await commentComposer(other.page).click()
+		await other.page.keyboard.press("ControlOrMeta+A")
+		await other.page.keyboard.type("Reworded thought")
+		await commentPopover(other.page)
+			.getByRole("button", {
+				name: t("editor.comment-thread.edit-button"),
+				exact: true,
+			})
+			.click()
+		await expect
+			.poll(() => activityTypes(page, id, branchId, "?category=comment"))
+			.toEqual(["comment.edited", "comment.created"])
+
 		await contentEditor(page).locator(".comment-mark").click()
 		await commentComposer(page).click()
 		await page.keyboard.type("Agreed")
@@ -113,12 +137,23 @@ test.describe("activity log", () => {
 
 		await expect
 			.poll(() => activityTypes(page, id, branchId, "?category=comment"))
-			.toEqual(["comment.resolved", "comment.replied", "comment.created"])
+			.toEqual([
+				"comment.resolved",
+				"comment.replied",
+				"comment.edited",
+				"comment.created",
+			])
 
-		// the created entry carries the teammate's text as it was written
+		// each entry carries the teammate's text as that write left it
 		const comments = await activityLog(page, id, branchId, "?category=comment")
 		expect(JSON.stringify(comments.entries[2]?.subject)).toContain(
+			"Reworded thought",
+		)
+		expect(JSON.stringify(comments.entries[3]?.subject)).toContain(
 			"Opening thought",
+		)
+		expect(JSON.stringify(comments.entries[3]?.subject)).not.toContain(
+			"Reworded",
 		)
 
 		// the comment mark the teammate wrote is the comment's change, so

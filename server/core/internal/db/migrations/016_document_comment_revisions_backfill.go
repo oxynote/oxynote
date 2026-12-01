@@ -36,8 +36,6 @@ func backfillDocumentCommentRevisions() *goose.Migration {
 		}
 
 		if err := insertCurrentRevisions(ctx, tx, "SELECT id FROM document_comment_replies WHERE content IS NOT NULL", _insertReplyRevisions); err != nil {
-			// NOCOV: a test cannot make this step fail without failing
-			// the one above first.
 			return fmt.Errorf("backfilling reply revisions: %w", err)
 		}
 
@@ -52,8 +50,6 @@ func backfillDocumentCommentRevisions() *goose.Migration {
 		}
 
 		if _, err := tx.ExecContext(ctx, "DELETE FROM document_comment_reply_revisions"); err != nil {
-			// NOCOV: a test cannot make this statement fail without
-			// failing the one above first.
 			return fmt.Errorf("deleting reply revisions: %w", err)
 		}
 
@@ -105,8 +101,6 @@ func insertCurrentRevisions(ctx context.Context, tx *sql.Tx, selectIDs, insert s
 	}
 
 	if _, err := tx.ExecContext(ctx, insert, string(encoded)); err != nil {
-		// NOCOV: a test cannot make this statement fail without failing
-		// the select above first.
 		return fmt.Errorf("inserting revisions: %w", err)
 	}
 

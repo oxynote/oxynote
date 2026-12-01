@@ -18,15 +18,9 @@ import (
 	"github.com/rs/xid"
 )
 
-var (
-	// ErrBranchMismatch is returned when the requested branch does not belong to
-	// the document identified by the request path.
-	ErrBranchMismatch = errutil.New(http.StatusNotFound, "document.branch_mismatch", "branch does not belong to the document")
-
-	// ErrInvalidResolvedFilter is returned when the resolved query parameter
-	// is neither "true" nor "false".
-	ErrInvalidResolvedFilter = errutil.New(http.StatusBadRequest, "comment.invalid_resolved_filter", "resolved must be true or false")
-)
+// ErrInvalidResolvedFilter is returned when the resolved query parameter
+// is neither "true" nor "false".
+var ErrInvalidResolvedFilter = errutil.New(http.StatusBadRequest, "comment.invalid_resolved_filter", "resolved must be true or false")
 
 // Handler holds dependencies required for document comment operations.
 type Handler struct {
@@ -82,7 +76,7 @@ func (h *Handler) CreateDocumentComment(w http.ResponseWriter, r *http.Request) 
 	// branch is reachable from the wrong document and cites the wrong one
 	// in its notifications.
 	if branchDoc.ID != documentID {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, document.ErrBranchMismatch)
 		return
 	}
 
@@ -345,7 +339,7 @@ func (h *Handler) FetchDocumentComments(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if branchDoc.ID != documentID {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, document.ErrBranchMismatch)
 		return
 	}
 

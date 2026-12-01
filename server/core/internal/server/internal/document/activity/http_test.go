@@ -86,10 +86,23 @@ func Test_Handler_FetchDocumentActivity(t *testing.T) {
 			NoSession: true,
 			RespCode:  http.StatusUnauthorized,
 		},
+		"Invalid form": {
+			DB:       &DBMock{},
+			Query:    "?limit=many",
+			RespCode: http.StatusBadRequest,
+			RespJSON: `{"code":"request.invalid_form","message":"invalid form data"}`,
+		},
 		"Unknown category": {
 			DB:       &DBMock{},
 			Query:    "?category=edit",
 			RespCode: http.StatusBadRequest,
+			RespJSON: `{"code":"activity.invalid_category","message":"invalid category"}`,
+		},
+		"Limit above the max": {
+			DB:       &DBMock{},
+			Query:    "?limit=101",
+			RespCode: http.StatusBadRequest,
+			RespJSON: `{"code":"activity.invalid_limit","message":"limit must be between 1 and 100"}`,
 		},
 		"Missing document ID parameter": {
 			DB:       &DBMock{},

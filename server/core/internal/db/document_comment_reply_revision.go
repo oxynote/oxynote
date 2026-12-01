@@ -34,19 +34,8 @@ func (a *agent) FetchNewestDocumentCommentReplyRevision(
 	replyID xid.ID,
 	organizationID string,
 ) (comment.ReplyRevision, error) {
-	q, args := a.builder.Select(
-		"id",
-		"fk_organization_id",
-		"fk_document_comment_reply_id",
-		"content",
-		"fk_user_id",
-		"created_at",
-	).
-		From("document_comment_reply_revisions").
-		Where(sq.Eq{
-			"fk_document_comment_reply_id": replyID,
-			"fk_organization_id":           organizationID,
-		}).
+	q, args := a.selectDocumentCommentReplyRevision(a.builder.Select(), organizationID).
+		Where(sq.Eq{"fk_document_comment_reply_id": replyID}).
 		OrderBy("created_at DESC", "id DESC").
 		Limit(1).
 		MustSql()
@@ -67,19 +56,8 @@ func (a *agent) fetchDocumentCommentReplyRevisionsByIDs(
 	ids []string,
 	organizationID string,
 ) ([]comment.ReplyRevision, error) {
-	q, args := a.builder.Select(
-		"id",
-		"fk_organization_id",
-		"fk_document_comment_reply_id",
-		"content",
-		"fk_user_id",
-		"created_at",
-	).
-		From("document_comment_reply_revisions").
-		Where(sq.Eq{
-			"id":                 ids,
-			"fk_organization_id": organizationID,
-		}).
+	q, args := a.selectDocumentCommentReplyRevision(a.builder.Select(), organizationID).
+		Where(sq.Eq{"id": ids}).
 		MustSql()
 
 	revs := []comment.ReplyRevision{}
@@ -89,4 +67,18 @@ func (a *agent) fetchDocumentCommentReplyRevisionsByIDs(
 	}
 
 	return revs, nil
+}
+
+// selectDocumentCommentReplyRevision prepares a select statement for revisions,
+// carrying the organization scope.
+func (a *agent) selectDocumentCommentReplyRevision(b sq.SelectBuilder, organizationID string) sq.SelectBuilder {
+	return b.Columns(
+		"id",
+		"fk_organization_id",
+		"fk_document_comment_reply_id",
+		"content",
+		"fk_user_id",
+		"created_at",
+	).From("document_comment_reply_revisions").
+		Where(sq.Eq{"fk_organization_id": organizationID})
 }

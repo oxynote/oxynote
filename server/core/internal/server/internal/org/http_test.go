@@ -117,7 +117,8 @@ func assertWelcomeDocumentTagged(t *testing.T, tx *TxMock, count int) {
 }
 
 // assertWelcomeDocumentRecorded checks that the welcome document's
-// creation went into the transaction as a system entry on its branch.
+// creation went into the transaction on its branch, credited to the first
+// member.
 func assertWelcomeDocumentRecorded(t *testing.T, tx *TxMock, count int) {
 	t.Helper()
 
@@ -132,7 +133,7 @@ func assertWelcomeDocumentRecorded(t *testing.T, tx *TxMock, count int) {
 
 	require.Len(t, ff[0].Entries, 1)
 	assert.Equal(t, activity.TypeDocumentCreated, ff[0].Entries[0].Type)
-	assert.Equal(t, activity.SystemActor(), ff[0].Entries[0].Actor)
+	assert.Equal(t, activity.UserActor("member1"), ff[0].Entries[0].Actor)
 	assert.Equal(t, doc.ID, ff[0].Entries[0].DocumentID)
 	assert.Equal(t, doc.BranchID, ff[0].Entries[0].BranchID)
 	assert.Equal(t, "org2", ff[0].Entries[0].OrganizationID)

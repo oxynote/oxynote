@@ -9,14 +9,9 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	activityCore "github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
-	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
 	"github.com/rs/xid"
 )
-
-// ErrBranchMismatch is returned when the requested branch does not belong
-// to the document identified by the request path.
-var ErrBranchMismatch = errutil.New(http.StatusNotFound, "document.branch_mismatch", "branch does not belong to the document")
 
 // Handler holds dependencies required for activity log operations.
 type Handler struct {
@@ -48,6 +43,11 @@ func (h *Handler) FetchDocumentActivity(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if err := qr.Validate(); err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
 	id, err := httpserver.ExtractNamedID(r, "documentId")
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
@@ -67,7 +67,7 @@ func (h *Handler) FetchDocumentActivity(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if doc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, document.ErrBranchMismatch)
 		return
 	}
 

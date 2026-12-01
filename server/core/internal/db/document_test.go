@@ -954,6 +954,8 @@ func Test_agent_DeleteDocument(t *testing.T) {
 		HookID         xid.ID
 		SubtreeIDs     []xid.ID
 		Err            error
+		// Check inspects what the delete left behind.
+		Check func(t *testing.T, db *DB)
 	}
 
 	cc := map[string]func(*testing.T, *DB) tcase{
@@ -964,6 +966,23 @@ func Test_agent_DeleteDocument(t *testing.T) {
 				ID:             doc.ID,
 				OrganizationID: doc.OrganizationID,
 				SubtreeIDs:     []xid.ID{doc.ID},
+			}
+		},
+		"Activity entries go with the document": func(t *testing.T, db *DB) tcase {
+			entries := prepDocumentActivityEntries(t, db, 2, nil)
+			other := prepDocumentActivityEntries(t, db, 1, nil)[0]
+
+			return tcase{
+				ID:             entries[0].DocumentID,
+				OrganizationID: entries[0].OrganizationID,
+				SubtreeIDs:     []xid.ID{entries[0].DocumentID},
+				Check: func(t *testing.T, db *DB) {
+					assert.Empty(t, fetchStoredDocumentActivityEntries(t, db, entries[0].OrganizationID, entries[0].BranchID))
+
+					kept := fetchStoredDocumentActivityEntries(t, db, other.OrganizationID, other.BranchID)
+					require.Len(t, kept, 1)
+					assert.Equal(t, other.ID, kept[0].ID)
+				},
 			}
 		},
 		// the descendants go away with the cascade, so the delete has to
@@ -1055,6 +1074,10 @@ func Test_agent_DeleteDocument(t *testing.T) {
 
 			err = db.sql.Get(&doc, q, args...)
 			require.Equal(t, sql.ErrNoRows, err)
+
+			if c.Check != nil {
+				c.Check(t, db)
+			}
 
 			if c.FileID == "" {
 				return

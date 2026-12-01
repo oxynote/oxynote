@@ -478,6 +478,8 @@ func Test_agent_UpdateDocumentComment(t *testing.T) {
 		CancelledContext bool
 		Comment          comment.Comment
 		Err              error
+		// Result is the comment as stored afterwards.
+		Result comment.Comment
 	}
 
 	cc := map[string]func(*testing.T, *DB) tcase{
@@ -501,22 +503,41 @@ func Test_agent_UpdateDocumentComment(t *testing.T) {
 				Err:     errutil.ErrNotFound,
 			}
 		},
-		"Successful update": func(t *testing.T, db *DB) tcase {
+		"A resolve made since the read is kept": func(t *testing.T, db *DB) tcase {
 			users := prepUsers(t, db, 1)
+			c := prepDocumentComments(t, db, 1, nil)[0]
+			c.Replies = []comment.Reply{}
+
+			resolved := c
+			resolved.Resolved = true
+			resolved.ResolvedBy = null.StringFrom(users[0])
+			resolved.ResolvedAt = null.TimeFrom(timeutil.Now().Truncate(time.Second))
+
+			changed, err := db.UpdateDocumentCommentStatus(context.Background(), resolved)
+			require.NoError(t, err)
+			require.True(t, changed)
+
+			c.Content = comment.Content{"text": "edited from a stale read"}
+			resolved.Content = c.Content
+
+			return tcase{
+				Comment: c,
+				Result:  resolved,
+			}
+		},
+		"Successful update": func(t *testing.T, db *DB) tcase {
 			c := prepDocumentComments(t, db, 1, nil)[0]
 			c.Content = comment.Content{
 				"type": "paragraph",
 				"text": "Updated comment",
 			}
-			c.Resolved = true
-			c.ResolvedBy = null.StringFrom(users[0])
-			c.ResolvedAt = null.TimeFrom(timeutil.Now().Truncate(time.Second))
 			c.AnchorBlockID = null.StringFrom("block-2")
 			c.UpdatedAt = null.TimeFrom(timeutil.Now().Truncate(time.Second))
 			c.Replies = []comment.Reply{}
 
 			return tcase{
 				Comment: c,
+				Result:  c,
 			}
 		},
 	}
@@ -548,7 +569,7 @@ func Test_agent_UpdateDocumentComment(t *testing.T) {
 
 			res, err := db.FetchDocumentComment(context.Background(), c.Comment.ID, c.Comment.DocumentID, c.Comment.OrganizationID)
 			require.NoError(t, err)
-			testutil.AssertFilterEqual(t, &c.Comment, res)
+			testutil.AssertFilterEqual(t, &c.Result, res)
 		})
 	}
 }

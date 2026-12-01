@@ -61,7 +61,7 @@ func (h *Handler) FetchDocumentHooks(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if branchDoc.ID != documentID {
-		httpserver.RespondError(h.log, w, hookCore.ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, document.ErrBranchMismatch)
 		return
 	}
 

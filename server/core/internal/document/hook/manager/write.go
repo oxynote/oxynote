@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook/processor"
@@ -45,7 +46,7 @@ func (m *Manager) CreateHook(
 	// a hook on another document's branch is missed by that document's
 	// cleanup and cites the wrong one in its notifications.
 	if doc.ID != documentID {
-		return nil, hook.ErrBranchMismatch
+		return nil, document.ErrBranchMismatch
 	}
 
 	if err = doc.AllowsDocumentChange(); err != nil {

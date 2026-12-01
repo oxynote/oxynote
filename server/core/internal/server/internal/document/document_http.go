@@ -25,10 +25,6 @@ import (
 	"github.com/rs/xid"
 )
 
-// ErrBranchMismatch is returned when the requested branch does not belong to
-// the document identified by the request path.
-var ErrBranchMismatch = errutil.New(http.StatusNotFound, "document.branch_mismatch", "branch does not belong to the document")
-
 // ErrInvalidDocumentParent is returned when a document would be moved under
 // itself or one of its own descendants.
 var ErrInvalidDocumentParent = errutil.New(http.StatusBadRequest, "document.invalid_parent", "document cannot be moved under itself or its descendant")
@@ -190,7 +186,7 @@ func (h *Handler) FetchBranchReviewers(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if branchDoc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -234,7 +230,7 @@ func (h *Handler) RequestBranchReviewer(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if branchDoc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -347,7 +343,7 @@ func (h *Handler) RemoveBranchReviewer(w http.ResponseWriter, r *http.Request) {
 	// mismatched request would announce the removal to watchers of an
 	// unrelated document.
 	if branchDoc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -711,7 +707,7 @@ func (h *Handler) UpdateBranchReviewApproval(w http.ResponseWriter, r *http.Requ
 	// mismatched request would announce the approval to watchers of an
 	// unrelated document.
 	if branchDoc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -946,9 +942,9 @@ func (h *Handler) copyDocumentFiles(
 
 // upsertBranchReviewer records the reviewer's approval state in the
 // transaction and reports whether it changed, inserting the row when the
-// user is not yet a reviewer of the branch. PreviouslyApproved is never written here:
-// UpdateBranchReviewer persists currently_approved alone, and the
-// promotion on merge owns the other column.
+// user is not yet a reviewer of the branch. PreviouslyApproved is never
+// written here: UpdateBranchReviewer persists currently_approved alone,
+// and the promotion on merge owns the other column.
 func upsertBranchReviewer(
 	ctx context.Context,
 	tx Tx,
@@ -987,12 +983,11 @@ func upsertBranchReviewer(
 
 // insertDocumentTx inserts a new document together with its activity
 // entry, its maintainer, its search job and the boundary history entry of
-// its first content, and
-// slots it at the top of its parent's tree, all in one transaction. A
-// document duplicated from a branch also takes that branch's tags and its
-// hooks, re-anchored through newBlockIDs. Copied hooks are set up after
-// the commit. The tree-change notification is left to the caller, since
-// it must not fire before the commit.
+// its first content, and slots it at the top of its parent's tree, all in
+// one transaction. A document duplicated from a branch also takes that
+// branch's tags and its hooks, re-anchored through newBlockIDs. Copied
+// hooks are set up after the commit. The tree-change notification is left
+// to the caller, since it must not fire before the commit.
 func (h *Handler) insertDocumentTx(
 	ctx context.Context,
 	doc documentCore.Document,

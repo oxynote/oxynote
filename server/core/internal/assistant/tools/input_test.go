@@ -95,7 +95,6 @@ func testDeps(db *DBMock, applier *EditApplierMock, tree *TreeNotifierMock) *Dep
 		applier:         applier,
 		offload:         &offloadReaderMock{},
 		orgID:           "org",
-		userID:          "user",
 		actor:           _testActor,
 	}
 
@@ -435,7 +434,6 @@ func Test_NewDeps(t *testing.T) {
 	assert.Same(t, tags, d.tags)
 	assert.Same(t, offload, d.offload)
 	assert.Equal(t, "org", d.orgID)
-	assert.Equal(t, "user", d.userID)
 	assert.Equal(t, _testActor, d.actor)
 }
 
@@ -452,7 +450,6 @@ func Test_Deps_newInput(t *testing.T) {
 	assert.Equal(t, NameGetDocument, i.name)
 	assert.Equal(t, ctx, i.Context())
 	assert.Equal(t, "org", i.orgID)
-	assert.Equal(t, "user", i.userID)
 	assert.Equal(t, _testActor, i.actor)
 }
 
@@ -2936,7 +2933,7 @@ func Test_input_DeleteTag(t *testing.T) {
 
 // stubTagTx returns a transaction whose tag write reports changed or
 // fails with writeErr, and whose later steps fail with the given errors.
-func stubTagTx(changed bool, writeErr, fetchErr, entryErr, commitErr error) *TxMock {
+func stubTagTx(changed bool, writeErr, recordErr, commitErr error) *TxMock {
 	write := func(context.Context, string, xid.ID, xid.ID, xid.ID) (bool, error) {
 		return changed, writeErr
 	}
@@ -2944,72 +2941,60 @@ func stubTagTx(changed bool, writeErr, fetchErr, entryErr, commitErr error) *TxM
 	return &TxMock{
 		AssignBranchTagFunc:   write,
 		UnassignBranchTagFunc: write,
-		FetchTagFunc: func(context.Context, xid.ID, string) (*tag.Tag, error) {
-			if fetchErr != nil {
-				return nil, fetchErr
-			}
-
-			return &tag.Tag{ID: _testTagID, TagName: _stubTagName}, nil
-		},
-		InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
-			return entryErr
+		RecordDocumentTagChangeFunc: func(context.Context, activity.Actor, activity.Type, document.Document, xid.ID) error {
+			return recordErr
 		},
 		CommitFunc: func() error { return commitErr },
 	}
 }
 
-// assertTagEntry checks the one entry a tag change recorded.
-func assertTagEntry(t *testing.T, tx *TxMock, tp activity.Type, branchID xid.ID) {
+// assertTagRecord checks the one tag change the transaction recorded.
+func assertTagRecord(t *testing.T, tx *TxMock, tp activity.Type, branchID, tagID xid.ID) {
 	t.Helper()
 
-	ee := tx.InsertDocumentActivityEntriesCalls()
-	require.Len(t, ee, 1)
-	require.Len(t, ee[0].Entries, 1)
-
-	e := ee[0].Entries[0]
-	assert.Equal(t, tp, e.Type)
-	assert.Equal(t, _testActor, e.Actor)
-	assert.Equal(t, _testDocID, e.DocumentID)
-	assert.Equal(t, branchID, e.BranchID)
-	assert.Equal(t, activity.NewTarget(activity.TargetKindTag, _testTagID.String()), e.Target)
-	assert.Equal(t, activity.Metadata{activity.MetaKeyTagName: _stubTagName}, e.Metadata)
+	rr := tx.RecordDocumentTagChangeCalls()
+	require.Len(t, rr, 1)
+	assert.Equal(t, _testActor, rr[0].Actor)
+	assert.Equal(t, tp, rr[0].Tp)
+	assert.Equal(t, _testDocID, rr[0].Doc.ID)
+	assert.Equal(t, branchID, rr[0].Doc.BranchID)
+	assert.Equal(t, tagID, rr[0].TagID)
 }
 
 func Test_input_AssignTag(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		DB         *DBMock
-		Tx         *TxMock
-		BeginErr   error
-		Branch     xid.ID
-		Listings   int
-		Begins     int
-		Assigns    int
-		TagFetches int
-		Entries    int
-		Commits    int
-		Rollbacks  int
-		Notifies   int
-		Err        error
+		DB        *DBMock
+		Tx        *TxMock
+		BeginErr  error
+		Branch    xid.ID
+		Listings  int
+		Begins    int
+		Assigns   int
+		Entries   int
+		Commits   int
+		Rollbacks int
+		Notifies  int
+		Err       error
 	}{
 		"Unknown branch is refused before the write": {
 			DB:       stubDocumentDB(),
-			Tx:       stubTagTx(true, nil, nil, nil, nil),
+			Tx:       stubTagTx(true, nil, nil, nil),
 			Branch:   _unknownBranchID,
 			Listings: 1,
 			Err:      fmt.Errorf("branch %s: %w; the branches are main (%s), draft (%s)", _unknownBranchID, ErrUnknownBranch, _stubMainBranchID, _stubBranchID),
 		},
 		"Protected branch is refused before the write": {
 			DB:       protectedDocumentDB(),
-			Tx:       stubTagTx(true, nil, nil, nil, nil),
+			Tx:       stubTagTx(true, nil, nil, nil),
 			Branch:   _stubMainBranchID,
 			Listings: 1,
 			Err:      fmt.Errorf("branch main: %w; write to one of draft (%s)", _errBranchProtected, _stubBranchID),
 		},
 		"Error returned by db.BeginTx": {
 			DB:       stubDocumentDB(),
-			Tx:       stubTagTx(true, nil, nil, nil, nil),
+			Tx:       stubTagTx(true, nil, nil, nil),
 			BeginErr: assert.AnError,
 			Branch:   _stubBranchID,
 			Begins:   1,
@@ -3017,7 +3002,7 @@ func Test_input_AssignTag(t *testing.T) {
 		},
 		"Unknown tag": {
 			DB:        stubDocumentDB(),
-			Tx:        stubTagTx(false, errutil.ErrNotFound, nil, nil, nil),
+			Tx:        stubTagTx(false, errutil.ErrNotFound, nil, nil),
 			Branch:    _stubBranchID,
 			Begins:    1,
 			Assigns:   1,
@@ -3026,49 +3011,37 @@ func Test_input_AssignTag(t *testing.T) {
 		},
 		"Error returned by Tx.AssignBranchTag": {
 			DB:        stubDocumentDB(),
-			Tx:        stubTagTx(false, assert.AnError, nil, nil, nil),
+			Tx:        stubTagTx(false, assert.AnError, nil, nil),
 			Branch:    _stubBranchID,
 			Begins:    1,
 			Assigns:   1,
 			Rollbacks: 1,
 			Err:       assert.AnError,
 		},
-		"Error returned by Tx.FetchTag": {
-			DB:         stubDocumentDB(),
-			Tx:         stubTagTx(true, nil, assert.AnError, nil, nil),
-			Branch:     _stubBranchID,
-			Begins:     1,
-			Assigns:    1,
-			TagFetches: 1,
-			Rollbacks:  1,
-			Err:        assert.AnError,
-		},
-		"Error returned by Tx.InsertDocumentActivityEntries": {
-			DB:         stubDocumentDB(),
-			Tx:         stubTagTx(true, nil, nil, assert.AnError, nil),
-			Branch:     _stubBranchID,
-			Begins:     1,
-			Assigns:    1,
-			TagFetches: 1,
-			Entries:    1,
-			Rollbacks:  1,
-			Err:        assert.AnError,
+		"Error returned by Tx.RecordDocumentTagChange": {
+			DB:        stubDocumentDB(),
+			Tx:        stubTagTx(true, nil, assert.AnError, nil),
+			Branch:    _stubBranchID,
+			Begins:    1,
+			Assigns:   1,
+			Entries:   1,
+			Rollbacks: 1,
+			Err:       assert.AnError,
 		},
 		"Error returned by Tx.Commit": {
-			DB:         stubDocumentDB(),
-			Tx:         stubTagTx(true, nil, nil, nil, assert.AnError),
-			Branch:     _stubBranchID,
-			Begins:     1,
-			Assigns:    1,
-			TagFetches: 1,
-			Entries:    1,
-			Commits:    1,
-			Rollbacks:  1,
-			Err:        assert.AnError,
+			DB:        stubDocumentDB(),
+			Tx:        stubTagTx(true, nil, nil, assert.AnError),
+			Branch:    _stubBranchID,
+			Begins:    1,
+			Assigns:   1,
+			Entries:   1,
+			Commits:   1,
+			Rollbacks: 1,
+			Err:       assert.AnError,
 		},
 		"Tag the branch already carries records nothing": {
 			DB:        stubDocumentDB(),
-			Tx:        stubTagTx(false, nil, nil, nil, nil),
+			Tx:        stubTagTx(false, nil, nil, nil),
 			Branch:    _stubBranchID,
 			Begins:    1,
 			Assigns:   1,
@@ -3077,16 +3050,15 @@ func Test_input_AssignTag(t *testing.T) {
 			Notifies:  1,
 		},
 		"Assigned and recorded": {
-			DB:         stubDocumentDB(),
-			Tx:         stubTagTx(true, nil, nil, nil, nil),
-			Branch:     _stubBranchID,
-			Begins:     1,
-			Assigns:    1,
-			TagFetches: 1,
-			Entries:    1,
-			Commits:    1,
-			Rollbacks:  1,
-			Notifies:   1,
+			DB:        stubDocumentDB(),
+			Tx:        stubTagTx(true, nil, nil, nil),
+			Branch:    _stubBranchID,
+			Begins:    1,
+			Assigns:   1,
+			Entries:   1,
+			Commits:   1,
+			Rollbacks: 1,
+			Notifies:  1,
 		},
 	}
 
@@ -3107,7 +3079,6 @@ func Test_input_AssignTag(t *testing.T) {
 			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), 1)
 			assert.Len(t, c.DB.FetchDocumentBranchesCalls(), c.Listings)
 			assert.Len(t, c.DB.BeginTxCalls(), c.Begins)
-			assert.Len(t, c.Tx.FetchTagCalls(), c.TagFetches)
 			assert.Len(t, c.Tx.CommitCalls(), c.Commits)
 			assert.Len(t, c.Tx.RollbackCalls(), c.Rollbacks)
 			assert.Len(t, tags.NotifyTreeChangeCalls(), c.Notifies)
@@ -3124,9 +3095,9 @@ func Test_input_AssignTag(t *testing.T) {
 			}
 
 			if c.Entries > 0 {
-				assertTagEntry(t, c.Tx, activity.TypeTagAssigned, c.Branch)
+				assertTagRecord(t, c.Tx, activity.TypeTagAssigned, c.Branch, _testTagID)
 			} else {
-				assert.Empty(t, c.Tx.InsertDocumentActivityEntriesCalls())
+				assert.Empty(t, c.Tx.RecordDocumentTagChangeCalls())
 			}
 		})
 	}
@@ -3145,7 +3116,6 @@ func Test_input_UnassignTag(t *testing.T) {
 		TreeFetches int
 		Begins      int
 		Unassigns   int
-		TagFetches  int
 		Entries     int
 		Commits     int
 		Rollbacks   int
@@ -3154,7 +3124,7 @@ func Test_input_UnassignTag(t *testing.T) {
 	}{
 		"Unknown branch is refused before the write": {
 			DB:       stubTagDB(nil),
-			Tx:       stubTagTx(true, nil, nil, nil, nil),
+			Tx:       stubTagTx(true, nil, nil, nil),
 			Branch:   _unknownBranchID,
 			Tag:      _testTagID,
 			Listings: 1,
@@ -3162,7 +3132,7 @@ func Test_input_UnassignTag(t *testing.T) {
 		},
 		"Protected branch is refused before the write": {
 			DB:       protectedDocumentDB(),
-			Tx:       stubTagTx(true, nil, nil, nil, nil),
+			Tx:       stubTagTx(true, nil, nil, nil),
 			Branch:   _stubMainBranchID,
 			Tag:      _testTagID,
 			Listings: 1,
@@ -3172,15 +3142,23 @@ func Test_input_UnassignTag(t *testing.T) {
 		// nothing to do, so an id naming nothing is caught here.
 		"Unknown tag": {
 			DB:          stubTagDB(nil),
-			Tx:          stubTagTx(true, nil, nil, nil, nil),
+			Tx:          stubTagTx(true, nil, nil, nil),
 			Branch:      _stubBranchID,
 			Tag:         _unknownTagID,
 			TreeFetches: 1,
 			Err:         fmt.Errorf("tag %s: %w", _unknownTagID, ErrUnknownTag),
 		},
+		"Error returned by db.FetchTagTree": {
+			DB:          stubTagDB(assert.AnError),
+			Tx:          stubTagTx(true, nil, nil, nil),
+			Branch:      _stubBranchID,
+			Tag:         _testTagID,
+			TreeFetches: 1,
+			Err:         assert.AnError,
+		},
 		"Error returned by db.BeginTx": {
 			DB:          stubTagDB(nil),
-			Tx:          stubTagTx(true, nil, nil, nil, nil),
+			Tx:          stubTagTx(true, nil, nil, nil),
 			BeginErr:    assert.AnError,
 			Branch:      _stubBranchID,
 			Tag:         _testTagID,
@@ -3190,7 +3168,7 @@ func Test_input_UnassignTag(t *testing.T) {
 		},
 		"Error returned by Tx.UnassignBranchTag": {
 			DB:          stubTagDB(nil),
-			Tx:          stubTagTx(false, assert.AnError, nil, nil, nil),
+			Tx:          stubTagTx(false, assert.AnError, nil, nil),
 			Branch:      _stubBranchID,
 			Tag:         _testTagID,
 			TreeFetches: 1,
@@ -3199,40 +3177,26 @@ func Test_input_UnassignTag(t *testing.T) {
 			Rollbacks:   1,
 			Err:         assert.AnError,
 		},
-		"Error returned by Tx.FetchTag": {
+		"Error returned by Tx.RecordDocumentTagChange": {
 			DB:          stubTagDB(nil),
-			Tx:          stubTagTx(true, nil, assert.AnError, nil, nil),
+			Tx:          stubTagTx(true, nil, assert.AnError, nil),
 			Branch:      _stubBranchID,
 			Tag:         _testTagID,
 			TreeFetches: 1,
 			Begins:      1,
 			Unassigns:   1,
-			TagFetches:  1,
-			Rollbacks:   1,
-			Err:         assert.AnError,
-		},
-		"Error returned by Tx.InsertDocumentActivityEntries": {
-			DB:          stubTagDB(nil),
-			Tx:          stubTagTx(true, nil, nil, assert.AnError, nil),
-			Branch:      _stubBranchID,
-			Tag:         _testTagID,
-			TreeFetches: 1,
-			Begins:      1,
-			Unassigns:   1,
-			TagFetches:  1,
 			Entries:     1,
 			Rollbacks:   1,
 			Err:         assert.AnError,
 		},
 		"Error returned by Tx.Commit": {
 			DB:          stubTagDB(nil),
-			Tx:          stubTagTx(true, nil, nil, nil, assert.AnError),
+			Tx:          stubTagTx(true, nil, nil, assert.AnError),
 			Branch:      _stubBranchID,
 			Tag:         _testTagID,
 			TreeFetches: 1,
 			Begins:      1,
 			Unassigns:   1,
-			TagFetches:  1,
 			Entries:     1,
 			Commits:     1,
 			Rollbacks:   1,
@@ -3240,7 +3204,7 @@ func Test_input_UnassignTag(t *testing.T) {
 		},
 		"Tag the branch does not carry records nothing": {
 			DB:          stubTagDB(nil),
-			Tx:          stubTagTx(false, nil, nil, nil, nil),
+			Tx:          stubTagTx(false, nil, nil, nil),
 			Branch:      _stubBranchID,
 			Tag:         _testTagID,
 			TreeFetches: 1,
@@ -3252,13 +3216,12 @@ func Test_input_UnassignTag(t *testing.T) {
 		},
 		"Unassigned and recorded": {
 			DB:          stubTagDB(nil),
-			Tx:          stubTagTx(true, nil, nil, nil, nil),
+			Tx:          stubTagTx(true, nil, nil, nil),
 			Branch:      _stubBranchID,
 			Tag:         _testTagID,
 			TreeFetches: 1,
 			Begins:      1,
 			Unassigns:   1,
-			TagFetches:  1,
 			Entries:     1,
 			Commits:     1,
 			Rollbacks:   1,
@@ -3284,7 +3247,6 @@ func Test_input_UnassignTag(t *testing.T) {
 			assert.Len(t, c.DB.FetchDocumentBranchesCalls(), c.Listings)
 			assert.Len(t, c.DB.FetchTagTreeCalls(), c.TreeFetches)
 			assert.Len(t, c.DB.BeginTxCalls(), c.Begins)
-			assert.Len(t, c.Tx.FetchTagCalls(), c.TagFetches)
 			assert.Len(t, c.Tx.CommitCalls(), c.Commits)
 			assert.Len(t, c.Tx.RollbackCalls(), c.Rollbacks)
 			assert.Len(t, tags.NotifyTreeChangeCalls(), c.Notifies)
@@ -3301,9 +3263,9 @@ func Test_input_UnassignTag(t *testing.T) {
 			}
 
 			if c.Entries > 0 {
-				assertTagEntry(t, c.Tx, activity.TypeTagUnassigned, c.Branch)
+				assertTagRecord(t, c.Tx, activity.TypeTagUnassigned, c.Branch, c.Tag)
 			} else {
-				assert.Empty(t, c.Tx.InsertDocumentActivityEntriesCalls())
+				assert.Empty(t, c.Tx.RecordDocumentTagChangeCalls())
 			}
 		})
 	}
