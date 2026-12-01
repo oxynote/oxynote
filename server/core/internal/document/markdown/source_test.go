@@ -85,6 +85,23 @@ func Test_ReadZip(t *testing.T) {
 			Data:    zipOf(t, map[string]string{"../a.md": "a", "/b.md": "b", `c\d.md`: "c"}),
 			Skipped: []Skipped{{Path: "../a.md", Reason: SkipUnsafePath}, {Path: "/b.md", Reason: SkipUnsafePath}, {Path: `c\d.md`, Reason: SkipUnsafePath}},
 		},
+		"Name in another code page": {
+			Data: func() []byte {
+				var buf bytes.Buffer
+
+				w := zip.NewWriter(&buf)
+
+				f, err := w.CreateHeader(&zip.FileHeader{Name: "\x8eemai/Gr\x81n.md", NonUTF8: true})
+				require.NoError(t, err)
+
+				_, err = f.Write([]byte("a"))
+				require.NoError(t, err)
+				require.NoError(t, w.Close())
+
+				return buf.Bytes()
+			}(),
+			Sources: []Source{{Path: "\uFFFDemai/Gr\uFFFDn.md", Data: []byte("a"), RepairedName: true}},
+		},
 		"Zip inside a zip": {
 			Data:    zipOf(t, map[string]string{"export.zip": string(inner)}),
 			Sources: []Source{{Path: "a.md", Data: []byte("# A")}},
@@ -137,6 +154,10 @@ func Test_ReadFiles(t *testing.T) {
 			Sources: []Source{{Path: "a/b.md", Data: []byte("b")}},
 			Skipped: []Skipped{{Path: "a/.DS_Store", Reason: SkipHidden}},
 		},
+		"Name that is not UTF-8": {
+			Files:   []Source{{Path: "a/\xffb.md", Data: []byte("b")}},
+			Sources: []Source{{Path: "a/\uFFFDb.md", Data: []byte("b"), RepairedName: true}},
+		},
 		"Too many files": {
 			Files: make([]Source, _maxEntries+1),
 			Err:   ErrTooLarge,
@@ -186,6 +207,29 @@ func Test_readEntry(t *testing.T) {
 			data, err := readEntry(r.File[0], c.Limit)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Result, data)
+		})
+	}
+}
+
+func Test_repairName(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Name     string
+		Result   string
+		Repaired bool
+	}{
+		"UTF-8 name":          {Name: "Žemaičiai/a.md", Result: "Žemaičiai/a.md"},
+		"Name with bad bytes": {Name: "\x8eemai/a.md", Result: "\uFFFDemai/a.md", Repaired: true},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			name, repaired := repairName(c.Name)
+			assert.Equal(t, c.Result, name)
+			assert.Equal(t, c.Repaired, repaired)
 		})
 	}
 }

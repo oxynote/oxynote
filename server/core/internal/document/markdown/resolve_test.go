@@ -200,9 +200,12 @@ func Test_resolver_link(t *testing.T) {
 		{Path: "docs/guide/index.md", Data: []byte("Guide")},
 		{Path: "docs/my file.md", Data: []byte("Mine")},
 		{Path: "docs/files/spec.pdf", Data: []byte("%PDF-1.4")},
+		{Path: "docs/Release 1.md", Data: []byte("One")},
+		{Path: "docs/Release 1.2.md", Data: []byte("One two")},
 	}
 
 	setup, guide, mine := newPlanned(t, sources[0]), newPlanned(t, sources[1]), newPlanned(t, sources[2])
+	release1, release12 := newPlanned(t, sources[4]), newPlanned(t, sources[5])
 	guide.dir = "docs/guide"
 	install := setup.doc.Content.Content[0].Attrs.Get(document.AttrUID).String()
 
@@ -216,25 +219,27 @@ func Test_resolver_link(t *testing.T) {
 		Result   string
 		OK       bool
 	}{
-		"Anchor to a heading on the page":   {From: setup, Href: "#install-it", Result: "#" + install, OK: true},
-		"Wikilink to a heading on the page": {From: setup, Href: "#Install it", Wikilink: true, Result: "#" + install, OK: true},
-		"Web link":                          {Href: "https://x.io/a.md", Result: "https://x.io/a.md", OK: true},
-		"Protocol-relative link":            {Href: "//x.io", Result: "//x.io", OK: true},
-		"Empty link":                        {Href: "", Result: "", OK: true},
-		"Relative page":                     {Href: "guide/setup.md", Result: setupURL, OK: true},
-		"Page without extension":            {Href: "guide/setup", Result: setupURL, OK: true},
-		"Page with a heading":               {Href: "guide/setup.md#install-it", Result: setupURL + "#" + install, OK: true},
-		"Folder":                            {Href: "guide/", Result: guideURL, OK: true},
-		"Root-relative page":                {Href: "/guide/setup", Result: setupURL, OK: true},
-		"Site-relative page":                {Href: "/docs/guide/setup", Result: setupURL, OK: true},
-		"Percent-encoded page":              {Href: "my%20file.md", Result: "https://app.test/acme/my-file-" + mine.doc.ID.String(), OK: true},
-		"Page by file name alone":           {Href: "setup.md", Result: setupURL, OK: true},
-		"File of the import":                {Href: "files/spec.pdf", Result: "FILE", OK: true},
-		"Missing page":                      {Href: "missing.md", Result: "missing.md", OK: false},
-		"Anchor to no heading":              {Href: "#nothing", Result: "#nothing", OK: false},
-		"Wikilink":                          {Href: "Setup#Install it", Wikilink: true, Result: setupURL + "#" + install, OK: true},
-		"Wikilink by file name":             {Href: "guide/setup", Wikilink: true, Result: setupURL, OK: true},
-		"Wikilink to nothing":               {Href: "Missing", Wikilink: true, Result: "Missing", OK: false},
+		"Anchor to a heading on the page":    {From: setup, Href: "#install-it", Result: "#" + install, OK: true},
+		"Wikilink to a heading on the page":  {From: setup, Href: "#Install it", Wikilink: true, Result: "#" + install, OK: true},
+		"Web link":                           {Href: "https://x.io/a.md", Result: "https://x.io/a.md", OK: true},
+		"Protocol-relative link":             {Href: "//x.io", Result: "//x.io", OK: true},
+		"Empty link":                         {Href: "", Result: "", OK: true},
+		"Relative page":                      {Href: "guide/setup.md", Result: setupURL, OK: true},
+		"Page without extension":             {Href: "guide/setup", Result: setupURL, OK: true},
+		"Page with a heading":                {Href: "guide/setup.md#install-it", Result: setupURL + "#" + install, OK: true},
+		"Folder":                             {Href: "guide/", Result: guideURL, OK: true},
+		"Root-relative page":                 {Href: "/guide/setup", Result: setupURL, OK: true},
+		"Site-relative page":                 {Href: "/docs/guide/setup", Result: setupURL, OK: true},
+		"Percent-encoded page":               {Href: "my%20file.md", Result: "https://app.test/acme/my-file-" + mine.doc.ID.String(), OK: true},
+		"Page by file name alone":            {Href: "setup.md", Result: setupURL, OK: true},
+		"File of the import":                 {Href: "files/spec.pdf", Result: "FILE", OK: true},
+		"Missing page":                       {Href: "missing.md", Result: "missing.md", OK: false},
+		"Anchor to no heading":               {Href: "#nothing", Result: "#nothing", OK: false},
+		"Wikilink":                           {Href: "Setup#Install it", Wikilink: true, Result: setupURL + "#" + install, OK: true},
+		"Wikilink by file name":              {Href: "guide/setup", Wikilink: true, Result: setupURL, OK: true},
+		"Wikilink to a name with a dot":      {Href: "Release 1.2", Wikilink: true, Result: "https://app.test/acme/release-1-2-" + release12.doc.ID.String(), OK: true},
+		"Wikilink with a Markdown extension": {Href: "Release 1.md", Wikilink: true, Result: "https://app.test/acme/release-1-" + release1.doc.ID.String(), OK: true},
+		"Wikilink to nothing":                {Href: "Missing", Wikilink: true, Result: "Missing", OK: false},
 	}
 
 	for cn, c := range cc {
@@ -242,7 +247,7 @@ func Test_resolver_link(t *testing.T) {
 			t.Parallel()
 
 			r := newResolver(sources)
-			for _, p := range []*planned{setup, guide, mine} {
+			for _, p := range []*planned{setup, guide, mine, release1, release12} {
 				r.index(p)
 			}
 

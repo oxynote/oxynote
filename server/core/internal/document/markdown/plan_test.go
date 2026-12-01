@@ -64,6 +64,14 @@ func Test_Plan(t *testing.T) {
 				Skipped: []Skipped{{Path: "docs/.DS_Store", Reason: SkipHidden}, {Path: "docs/notes.txt", Reason: SkipUnreferenced}},
 			},
 		},
+		"File whose name was repaired": {
+			Sources: []Source{{Path: "Gr\uFFFDn.md", Data: []byte("Text"), RepairedName: true}},
+			Tree:    []string{"Gr\uFFFDn < parent"},
+			Report: Report{
+				Losses:  []LossGroup{{Kind: LossInvalidUTF8, Count: 1, Places: []Place{{Path: "Gr\uFFFDn.md"}}}},
+				Skipped: []Skipped{},
+			},
+		},
 		"Loose files": {
 			Sources: []Source{{Path: "b.md"}, {Path: "a.md"}},
 			Opts:    Options{Name: "export"},

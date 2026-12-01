@@ -264,11 +264,12 @@ func (r *resolver) link(p *planned, href string, wikilink bool) (string, bool) {
 
 		return "#" + uid, true
 	case wikilink:
-		page, ok := r.names[strings.ToLower(strings.TrimSuffix(path.Base(target), path.Ext(target)))]
-		if !ok {
-			page, ok = r.names[strings.ToLower(path.Base(target))]
+		name := path.Base(target)
+		if isMarkdown(name) {
+			name = fileStem(name)
 		}
 
+		page, ok := r.names[strings.ToLower(name)]
 		if !ok {
 			return href, false
 		}

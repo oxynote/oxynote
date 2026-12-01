@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 )
@@ -89,6 +90,10 @@ type Source struct {
 
 	// Data specifies the file's bytes.
 	Data []byte
+
+	// RepairedName indicates that Path was not valid UTF-8, so its bad
+	// bytes were replaced.
+	RepairedName bool
 }
 
 // Skipped is a file an import left out.
@@ -130,8 +135,10 @@ func readZip(data []byte, unwrap bool) ([]Source, []Skipped, error) {
 			continue
 		}
 
-		if reason, skip := skipReason(f.Name, f.Mode()); skip {
-			skipped = append(skipped, Skipped{Path: f.Name, Reason: reason})
+		name, repaired := repairName(f.Name)
+
+		if reason, skip := skipReason(name, f.Mode()); skip {
+			skipped = append(skipped, Skipped{Path: name, Reason: reason})
 
 			continue
 		}
@@ -142,7 +149,7 @@ func readZip(data []byte, unwrap bool) ([]Source, []Skipped, error) {
 		}
 
 		unpacked += int64(len(content))
-		sources = append(sources, Source{Path: f.Name, Data: content})
+		sources = append(sources, Source{Path: name, Data: content, RepairedName: repaired})
 	}
 
 	if unwrap && len(sources) == 1 && len(skipped) == 0 && strings.EqualFold(path.Ext(sources[0].Path), ".zip") {
@@ -172,6 +179,8 @@ func ReadFiles(files []Source) ([]Source, []Skipped, error) {
 		if total > _maxUnpackedBytes {
 			return nil, nil, ErrTooLarge
 		}
+
+		f.Path, f.RepairedName = repairName(f.Path)
 
 		if reason, skip := skipReason(f.Path, 0); skip {
 			skipped = append(skipped, Skipped{Path: f.Path, Reason: reason})
@@ -207,6 +216,17 @@ func readEntry(f *zip.File, limit int64) ([]byte, error) {
 	}
 
 	return content, nil
+}
+
+// repairName returns name with every byte that is not valid UTF-8
+// replaced, and reports whether it replaced any. A zip made on Windows
+// writes names in the system's own code page.
+func repairName(name string) (string, bool) {
+	if utf8.ValidString(name) {
+		return name, false
+	}
+
+	return strings.ToValidUTF8(name, "\uFFFD"), true
 }
 
 // skipReason reports whether an import leaves the file at name out, and

@@ -163,6 +163,10 @@ func Plan(sources []Source, skipped []Skipped, opts Options) (Import, error) {
 
 	for _, s := range sources {
 		pl.data[s.Path] = s.Data
+
+		if s.RepairedName {
+			pl.report.addLoss(LossInvalidUTF8, Place{Path: s.Path})
+		}
 	}
 
 	if err := pl.create(root, opts.ParentID); err != nil {
