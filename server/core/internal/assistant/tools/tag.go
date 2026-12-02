@@ -5,21 +5,32 @@ import (
 	"fmt"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/rs/xid"
 )
 
-// listTags returns the organisation's tags with the documents carrying
-// them.
-type listTags struct{}
+// listTags returns the organisation's tags, optionally with the documents
+// carrying them.
+type listTags struct {
+	// IncludeDocuments asks for the documents each tag is on. Left out, the
+	// result only carries tag ids, names and colours.
+	IncludeDocuments bool `json:"include_documents"`
+}
 
 // Info returns the tool's model-facing description.
 func (listTags) Info() Info {
 	return Info{
 		Name:        NameListTags,
-		Traits:      Traits{Group: GroupTags},
-		Description: "List the organisation's tags in sidebar order as [{id, name, color, documents}]. Documents are the documents whose default branch carries the tag; a tag on another branch shows only on get_document for that branch.",
-		Properties:  map[string]any{},
+		Traits:      Traits{Group: GroupTags, Role: org.RoleViewer},
+		Description: "List the organisation's tags in sidebar order as [{id, name, color}]. With include_documents each tag also lists the documents whose default branch carries the tag. A tag on another branch shows only in get_document for that branch.",
+		Properties: map[string]any{
+			"include_documents": map[string]any{
+				"type":        "boolean",
+				"default":     false,
+				"description": "True adds the documents carrying each tag.",
+			},
+		},
 	}
 }
 
@@ -28,8 +39,8 @@ func (listTags) Validate() error {
 	return nil
 }
 
-// Exec lists every tag with the documents carrying it.
-func (listTags) Exec(inp Input) (any, error) {
+// Exec lists every tag, optionally with the documents carrying it.
+func (lt listTags) Exec(inp Input) (any, error) {
 	tree, err := inp.FetchTagTree()
 	if err != nil {
 		return nil, fmt.Errorf("fetching tags: %w", err)
@@ -42,17 +53,22 @@ func (listTags) Exec(inp Input) (any, error) {
 			ID:        s.ID,
 			Name:      s.TagName,
 			ColorName: s.Color,
-			Documents: make([]tagDocument, 0, len(s.Documents)),
+		}
+
+		if !lt.IncludeDocuments {
+			out.Tags = append(out.Tags, e)
+			continue
 		}
 
 		// the tree lists each assigned document with its own subtree;
 		// the subtree is sidebar context, not an assignment.
-		for _, d := range s.Documents {
-			e.Documents = append(e.Documents, tagDocument{
+		e.Documents = make([]tagDocument, len(s.Documents))
+		for i, d := range s.Documents {
+			e.Documents[i] = tagDocument{
 				ID:              d.ID,
 				Name:            d.DocumentName,
 				DefaultBranchID: d.DefaultBranchID,
-			})
+			}
 		}
 
 		out.Tags = append(out.Tags, e)
@@ -78,8 +94,9 @@ type tagEntry struct {
 	// ColorName is the palette name of the tag's colour.
 	ColorName string `json:"color"`
 
-	// Documents is every document whose default branch carries the tag.
-	Documents []tagDocument `json:"documents"`
+	// Documents is every document whose default branch carries the tag. It is
+	// left out when include_documents is false.
+	Documents []tagDocument `json:"documents,omitzero"`
 }
 
 // tagDocument names one document carrying a tag.
@@ -107,8 +124,8 @@ type createTag struct {
 func (createTag) Info() Info {
 	return Info{
 		Name:        NameCreateTag,
-		Traits:      Traits{Group: GroupTags, Write: true},
-		Description: "Create a tag and return {tag_id}. The name has to be unused in the organisation. The tag lands last in the sidebar order; update_tag moves it and set_tag_assignment puts it on a document.",
+		Traits:      Traits{Group: GroupTags, Write: true, Role: org.RoleEditor},
+		Description: "Create a tag and return {tag_id}. The tag goes last in the sidebar order. update_tag moves it and set_tag_assignment puts it on a document. The name must be unused in the organisation.",
 		Properties: map[string]any{
 			"name":  map[string]any{"type": "string", "description": "The display name."},
 			"color": map[string]any{"type": "string", "enum": tag.ColorNames(), "description": "The colour."},
@@ -184,13 +201,13 @@ type updateTag struct {
 func (updateTag) Info() Info {
 	return Info{
 		Name:        NameUpdateTag,
-		Traits:      Traits{Group: GroupTags, Write: true, Idempotent: true},
-		Description: "Rename, recolour or move a tag in the sidebar order; give only what changes, and a call changing nothing is refused. A new name has to be unused in the organisation. Returns {tag_id} with what changed. set_tag_assignment changes which documents carry it.",
+		Traits:      Traits{Group: GroupTags, Write: true, Idempotent: true, Role: org.RoleEditor},
+		Description: "Rename, recolour or move a tag in the sidebar order, giving only what changes. Returns {tag_id} with what changed. A new name must be unused, and a call that changes nothing is refused. set_tag_assignment changes which documents carry it.",
 		Properties: map[string]any{
 			"tag_id":     map[string]any{"type": "string", "description": _tagIDDescription},
-			"name":       map[string]any{"type": "string", "description": "Optional. The new display name."},
-			"color":      map[string]any{"type": "string", "enum": tag.ColorNames(), "description": "Optional. The new colour."},
-			"sort_index": map[string]any{"type": "integer", "description": "Optional. The 0-based position in list_tags order; 0 is first."},
+			"name":       map[string]any{"type": "string", "description": "The new display name."},
+			"color":      map[string]any{"type": "string", "enum": tag.ColorNames(), "description": "The new colour."},
+			"sort_index": map[string]any{"type": "integer", "minimum": 0, "description": "The 0-based position in list_tags order."},
 		},
 		Required: []string{"tag_id"},
 	}
@@ -330,8 +347,8 @@ type deleteTag struct {
 func (deleteTag) Info() Info {
 	return Info{
 		Name:        NameDeleteTag,
-		Traits:      Traits{Group: GroupTags, Write: true, Destructive: true},
-		Description: "Delete a tag. Every document loses it, on every branch, and it cannot be restored; set_tag_assignment takes it off one document instead. Returns {tag_id, deleted}.",
+		Traits:      Traits{Group: GroupTags, Write: true, Destructive: true, Role: org.RoleEditor},
+		Description: "Delete a tag from every document and branch. Returns {tag_id, deleted}. It cannot be restored. set_tag_assignment takes it off one document instead.",
 		Properties: map[string]any{
 			"tag_id": map[string]any{"type": "string", "description": _tagIDDescription},
 		},
@@ -405,8 +422,8 @@ type setTagAssignment struct {
 func (setTagAssignment) Info() Info {
 	return Info{
 		Name:        NameSetTagAssignment,
-		Traits:      Traits{Group: GroupTags, Write: true, Idempotent: true},
-		Description: "Put a tag on one branch of a document, or take it off. The document is listed under the tag in the sidebar while its default branch carries it. Setting what is already the case succeeds and changes nothing; delete_tag removes a tag everywhere. Returns {document_id, branch_id, tag_id, assigned}.",
+		Traits:      Traits{Group: GroupTags, Write: true, Idempotent: true, Role: org.RoleEditor},
+		Description: "Put a tag on one branch of a document, or take it off. Returns {document_id, branch_id, tag_id, assigned}. The sidebar lists the document under the tag while its default branch carries it. Setting what is already the case changes nothing. delete_tag removes a tag everywhere.",
 		Properties: map[string]any{
 			"document_id": map[string]any{"type": "string", "description": _documentIDDescription},
 			"branch_id":   map[string]any{"type": "string", "description": _writeBranchIDDescription},

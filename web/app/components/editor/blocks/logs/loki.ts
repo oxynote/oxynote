@@ -1,6 +1,6 @@
 import { parser } from "@oxynote/lezer-logql"
 import { LineFormat, type LogDialect, type LogFilter } from "./dialect"
-import type { KeyValue } from "./rows"
+import { isNumberText, sameValue, type KeyValue } from "./rows"
 
 // RE2 metacharacters, which a search has to match literally
 const REGEX_SPECIAL = /[\\.+*?()|[\]{}^$]/g
@@ -10,6 +10,10 @@ const REGEX_SPECIAL = /[\\.+*?()|[\]{}^$]/g
 // suffix when the key clashes with a label or field.
 const KEY_CHAR = /[^A-Za-z0-9_]/g
 const CLASH_SUFFIX = "_extracted"
+
+// one logfmt pair: a key, then a quoted or a bare value. A bare value ends
+// at white space.
+const LOGFMT_PAIR = /\s*([^\s="]+)=("(?:[^"\\]|\\.)*"|[^\s"]*)(?=\s|$)/y
 
 // the LogQL parser that reads each line format
 const PARSERS: Record<LineFormat, string> = {
@@ -33,7 +37,14 @@ export const lokiDialect: LogDialect = {
 	withViewFilters,
 	canFilterLineKey,
 	lineKeyName,
+	readsLineKey: () => true,
+	logfmtParseFailed,
+	decodeLogfmtValue,
 	repeatsLineKey,
+	logfmtPair: LOGFMT_PAIR,
+	logfmtKeepsLastValue: false,
+	keepsLineKeyNames: false,
+	indexesAllFields: false,
 }
 
 // withViewFilters returns the query narrowed by the view's filters and
@@ -109,6 +120,39 @@ function lineKeyName(key: string, log: Log): string {
 		: safe
 }
 
+function logfmtParseFailed(log: Log): boolean {
+	return log.parsed?.__error__ === "LogfmtParserErr"
+}
+
+// decodeLogfmtValue applies the same value rules as Loki's logfmt parser
+function decodeLogfmtValue(raw: string): string | null {
+	const value = raw.startsWith('"')
+		? unquote(raw)
+		: raw.includes("=")
+			? null
+			: raw
+
+	return value?.toWellFormed().replaceAll("\uFFFD", " ") ?? null
+}
+
+// unquote reads Loki's JSON-style escapes, which also allow an escaped
+// apostrophe and literal control characters
+function unquote(quoted: string): string | null {
+	const json = quoted.replace(/\\[\s\S]|\p{Cc}/gu, (escape) =>
+		escape === "\\'"
+			? "'"
+			: escape.length === 1
+				? JSON.stringify(escape).slice(1, -1)
+				: escape,
+	)
+
+	try {
+		return String(JSON.parse(json))
+	} catch {
+		return null
+	}
+}
+
 // repeatsLineKey tells whether a key Loki parsed is a line key under Loki's
 // name for it, with the same value
 function repeatsLineKey(
@@ -130,23 +174,9 @@ function repeatsLineKey(
 		nested &&
 		lineValue !== null &&
 		typeof lineValue === "object" &&
+		!isNumberText(lineValue) &&
 		name.startsWith(`${lineName}_`)
 	)
-}
-
-// sameValue tells whether Loki's text for a value is the line's value. Loki
-// keeps a JSON number as it is written in the line, which can differ from
-// how JavaScript writes it. So numbers compare by value.
-function sameValue(text: string, lineValue: unknown): boolean {
-	if (typeof lineValue === "string") {
-		return text === lineValue
-	}
-
-	if (typeof lineValue === "number") {
-		return text.trim() !== "" && Number(text) === lineValue
-	}
-
-	return text === JSON.stringify(lineValue)
 }
 
 function matcher(filter: LogFilter): string {

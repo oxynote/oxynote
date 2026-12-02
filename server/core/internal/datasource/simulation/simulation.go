@@ -14,6 +14,7 @@ import (
 	datasourceCore "github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/processor"
 	"github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/memkit"
@@ -28,13 +29,6 @@ var ErrNotSimulated = errutil.New(
 	"metric_block.not_simulated",
 	"This metric block is not simulating data.",
 )
-
-// Result is what running a simulated metric block reports back.
-type Result struct {
-	// Cleared indicates whether the block's real data has arrived and
-	// the simulation has been switched off.
-	Cleared bool `json:"cleared"`
-}
 
 // _resultTTL is how long one block's verdict answers the readers that ask
 // after it. Several people viewing the same document ask on their own
@@ -100,6 +94,13 @@ var _probeSpans = map[string]time.Duration{
 // _queryQuery is the query text inside one of a metric block's query
 // rows.
 const _queryQuery = "query"
+
+// Result is what running a simulated metric block reports back.
+type Result struct {
+	// Cleared indicates whether the block's real data has arrived and
+	// the simulation has been switched off.
+	Cleared bool `json:"cleared"`
+}
 
 // Checker probes the data source of a simulated metric block and
 // switches the simulation off once real data answers.
@@ -295,7 +296,7 @@ func (c *Checker) clear(
 				document.AttrSimulationActive: false,
 			}),
 		},
-		"",
+		activity.SystemActor(),
 		true,
 	)
 	if err != nil {
@@ -406,5 +407,5 @@ type Applier interface {
 	// the (documentID, branchID) document and return the per-op
 	// outcome. The clear is core's own write, so this package always
 	// asks for a system one.
-	Apply(ctx context.Context, documentID, branchID xid.ID, ops []edit.Operation, userID string, system bool) (edit.Result, error)
+	Apply(ctx context.Context, documentID, branchID xid.ID, ops []edit.Operation, actor activity.Actor, system bool) (edit.Result, error)
 }

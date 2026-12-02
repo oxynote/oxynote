@@ -80,6 +80,7 @@ export default defineNuxtConfig({
 	],
 
 	devtools: { enabled: false },
+	devServer: { host: "localhost" },
 
 	eslint: {
 		config: {
@@ -117,8 +118,10 @@ export default defineNuxtConfig({
 		authRealtimeAPIInternalHttpURL: "",
 		public: {
 			sentryDSN: "",
+			appVersion: "",
 			appBaseURL: "",
 			linkToMoreInfoAboutProduct: "",
+			githubRepositoryURL: "",
 			authRealtimeAPIBaseHttpURL: "",
 			authRealtimeAPIBaseWsURL: "",
 			coreAPIBaseHttpURL: "",
@@ -131,6 +134,7 @@ export default defineNuxtConfig({
 			mysqlReadOnlyUserSetupGuideURL: "",
 			mariadbReadOnlyUserSetupGuideURL: "",
 			prometheusQueryGuideURL: "",
+			victoriametricsQueryGuideURL: "",
 			postgresqlQueryGuideURL: "",
 			mysqlQueryGuideURL: "",
 			mariadbQueryGuideURL: "",
@@ -180,7 +184,10 @@ export default defineNuxtConfig({
 				...(isDesktopBuild ? selectableIconList() : []),
 			],
 			scan: true,
-			sizeLimitKb: 256,
+			// the desktop build bundles every selectable title icon,
+			// about 545 KB, so its limit has to cover the bundle. The
+			// web build leaves them out and keeps the tight limit.
+			sizeLimitKb: isDesktopBuild ? 1024 : 256,
 		},
 		customCollections: [
 			{
@@ -203,6 +210,7 @@ export default defineNuxtConfig({
 					"en/general.json",
 					"en/sidebar.json",
 					"en/editor.json",
+					"en/query-languages.json",
 					"en/onboarding.json",
 					"en/settings.json",
 					"en/shortcuts.json",

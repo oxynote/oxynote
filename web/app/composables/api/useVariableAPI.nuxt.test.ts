@@ -78,7 +78,7 @@ describe("useVariableAPI", { concurrent: false }, () => {
 
 		it("exposes the error when the request fails", async ({ expect }) => {
 			const calls = mockEndpoint("GET", TREE_URL, () => {
-				throw createError({ statusCode: 400 })
+				throw createError({ status: 400 })
 			})
 			const api = makeVariableAPI()
 
@@ -449,7 +449,7 @@ describe("useVariableAPI", { concurrent: false }, () => {
 			// the deletion shows, then newer data lands before it fails
 			expect(variableIds(readTree(), GROUP_A)).toEqual([VAR_LIST])
 			seedQueryData(TREE_KEY, [])
-			del.reject(createError({ statusCode: 500 }))
+			del.reject(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			await flushPromises()
@@ -1114,7 +1114,7 @@ function mockSnapshotEndpoint(
 
 function mockFailingEndpoint(method: "POST" | "PUT" | "DELETE", url: string) {
 	return mockEndpoint(method, url, () => {
-		throw createError({ statusCode: 500 })
+		throw createError({ status: 500 })
 	})
 }
 

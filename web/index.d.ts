@@ -26,6 +26,7 @@ declare module "nuxt/schema" {
 		mysqlReadOnlyUserSetupGuideURL: string
 		mariadbReadOnlyUserSetupGuideURL: string
 		prometheusQueryGuideURL: string
+		victoriametricsQueryGuideURL: string
 		postgresqlQueryGuideURL: string
 		mysqlQueryGuideURL: string
 		mariadbQueryGuideURL: string
@@ -78,6 +79,7 @@ declare module "#app" {
 				inviteOrganizationMember(args: unknown): Promise<unknown>
 				cancelOrganizationInvitation(args: unknown): Promise<unknown>
 				removeOrganizationMember(args: unknown): Promise<unknown>
+				updateOrganizationMemberRole(args: unknown): Promise<unknown>
 			}
 		}
 	}

@@ -13,6 +13,7 @@ import {
 	emitFrom,
 	findButtonByText,
 	raisedToasts,
+	refuseForRole,
 	t,
 } from "../test-helpers"
 import OptionsField from "./OptionsField.vue"
@@ -383,7 +384,7 @@ describe("<VariableForm>", { concurrent: false }, () => {
 		}) => {
 			mockTree(fullTree())
 			const calls = mockEndpoint("PUT", `${VARIABLES_URL}/${VAR_ENV}`, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const wrapper = await mountEdit(VAR_ENV)
 
@@ -400,6 +401,28 @@ describe("<VariableForm>", { concurrent: false }, () => {
 					title: t("variable.errors.save-failed"),
 				}),
 			])
+		})
+
+		it("shows only the access denied toast for a refused save", async ({
+			expect,
+		}) => {
+			mockTree(fullTree())
+			mockEndpoint("PUT", `${VARIABLES_URL}/${VAR_ENV}`, (_call, event) =>
+				refuseForRole(event),
+			)
+			const wrapper = await mountEdit(VAR_ENV)
+
+			await wrapper.get("form").trigger("submit")
+			await waitForValidation(() => {
+				expect(raisedToasts()).toHaveLength(1)
+			})
+
+			expect.soft(wrapper.emitted("close")).toBeUndefined()
+			expect
+				.soft(raisedToasts())
+				.toMatchObject([
+					{ type: "error", title: t("general.errors.role-not-allowed") },
+				])
 		})
 	})
 
@@ -616,10 +639,7 @@ function waitForValidation(check: () => void) {
 }
 
 function headerButton(wrapper: VueWrapper, label: string) {
-	return findButtonByText(
-		wrapper.findComponent(FormHeader) as VueWrapper,
-		label,
-	)
+	return findButtonByText(wrapper.findComponent(FormHeader), label)
 }
 
 function headerButtonTexts(wrapper: VueWrapper) {

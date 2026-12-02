@@ -4,22 +4,28 @@ import {
 	createDocumentHooks,
 	createHocuspocus,
 	parseDocumentName,
+	closeUserConnections,
 	resetConnections,
 	resolveBranchId,
 	type AuthSession,
 } from "./hocuspocus.js"
 import { replaceYdocContent, transformer } from "./ydocument.js"
-import { EDITOR_SCHEMA_VERSION } from "./schema/index.js"
+import { EDITOR_SCHEMA_VERSION } from "@oxynote/common/schema-version"
+import type { BranchSummary } from "./core.js"
 import {
 	fragmentXml,
 	stubCore,
 	stubLog,
+	stubStore,
 	type StubCore,
 } from "./test-helpers.js"
 
 type ConnectedDocument = Y.Doc & { broadcastStateless: Mock }
 
-const SESSION: AuthSession = { user: { id: "user-1" } }
+const SESSION: AuthSession = {
+	user: { id: "user-1" },
+	session: { activeOrganizationId: "org-1" },
+}
 
 function stubAuth(session: AuthSession | null = SESSION) {
 	return { getSession: vi.fn().mockResolvedValue(session) }
@@ -69,6 +75,7 @@ function currentClient(): URLSearchParams {
 
 function hooksWith(core: StubCore, session: AuthSession | null = SESSION) {
 	return createDocumentHooks({
+		store: stubStore(),
 		auth: stubAuth(session),
 		core,
 		log: stubLog(),
@@ -182,6 +189,7 @@ describe("createDocumentHooks", () => {
 			const core = stubCore()
 			const auth = stubAuth()
 			const hooks = createDocumentHooks({
+				store: stubStore(),
 				auth,
 				core,
 				log: stubLog(),
@@ -198,6 +206,75 @@ describe("createDocumentHooks", () => {
 
 			expect(result).toEqual({ session: SESSION })
 			expect(auth.getSession).toHaveBeenCalledTimes(1)
+		})
+
+		it.for([
+			{ name: "an admin", input: "admin", expected: false },
+			{ name: "an editor", input: "editor", expected: false },
+			{ name: "a viewer", input: "viewer", expected: true },
+			{
+				name: "an unknown role",
+				input: "owner",
+				expected: true,
+			},
+			{ name: "no membership", input: null, expected: true },
+		])(
+			"sets read-only to $expected for $name",
+			async ({ input, expected }, { expect }) => {
+				const store = stubStore()
+				store.memberRole.mockResolvedValue(input)
+				const hooks = createDocumentHooks({
+					auth: stubAuth(),
+					store,
+					core: stubCore(),
+					log: stubLog(),
+				})
+				const connectionConfig = { readOnly: false }
+
+				await hooks.onAuthenticate({
+					connectionConfig,
+					documentName: "doc1-branch1",
+					request: {},
+					requestHeaders: {
+						cookie: "auth.session=abc",
+					},
+					requestParameters: currentClient(),
+					token: "",
+				})
+
+				expect(connectionConfig.readOnly).toBe(expected)
+				expect.soft(
+					store.memberRole.mock.calls,
+				).toEqual([["user-1", "org-1"]])
+			},
+		)
+
+		it("rejects the connection when the role lookup fails", async ({
+			expect,
+		}) => {
+			const store = stubStore()
+			store.memberRole.mockRejectedValue(new Error("db down"))
+			const hooks = createDocumentHooks({
+				auth: stubAuth(),
+				store,
+				core: stubCore(),
+				log: stubLog(),
+			})
+			const connectionConfig = { readOnly: false }
+
+			await expect(
+				hooks.onAuthenticate({
+					connectionConfig,
+					documentName: "doc1-branch1",
+					request: {},
+					requestHeaders: {
+						cookie: "auth.session=abc",
+					},
+					requestParameters: currentClient(),
+					token: "",
+				}),
+			).rejects.toThrow("db down")
+			expect(connectionConfig.readOnly).toBe(false)
 		})
 
 		// keeping an edit out of the document is the only way to keep it
@@ -514,6 +591,149 @@ describe("createDocumentHooks", () => {
 		})
 	})
 
+	describe("afterLoadDocument", () => {
+		it("credits nobody for a change to comments alone", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			const hooks = hooksWith(core)
+			const doc = seededDocument()
+			await hooks.afterLoadDocument({ document: doc })
+
+			const origin = applyRemote(doc, (client) => {
+				contentText(client).format(0, 7, {
+					"comment--Q29tbWVu": {
+						commentId: "c1",
+					},
+				})
+			})
+			await hooks.onChange({
+				context: { session: SESSION },
+				documentName: "doc1-branch1",
+				transactionOrigin: origin,
+			})
+			await hooks.onStoreDocument({
+				documentName: "doc1-branch1",
+				document: doc,
+			})
+
+			const update =
+				core.storeBranchContent.mock.calls[0]?.[2]
+			expect(update?.maintainers).toEqual([])
+			expect(update?.editors).toEqual([])
+			expect(update?.renamer).toBeNull()
+		})
+
+		it("credits a title change to its renamer, not as an edit", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			const hooks = hooksWith(core)
+			const doc = seededDocument()
+			await hooks.afterLoadDocument({ document: doc })
+
+			const origin = applyRemote(doc, (client) => {
+				titleText(client).insert(0, "New ")
+			})
+			await hooks.onChange({
+				context: { session: SESSION },
+				documentName: "doc1-branch1",
+				transactionOrigin: origin,
+			})
+			await hooks.onStoreDocument({
+				documentName: "doc1-branch1",
+				document: doc,
+			})
+			await hooks.onStoreDocument({
+				documentName: "doc1-branch1",
+				document: doc,
+			})
+
+			const first = core.storeBranchContent.mock.calls[0]?.[2]
+			expect(first?.maintainers).toEqual(["user-1"])
+			expect(first?.editors).toEqual([])
+			expect(first?.renamer).toEqual({
+				userId: "user-1",
+				kind: "user",
+				clientId: null,
+			})
+			// the renamer belongs to the window its persist closed.
+			expect.soft(
+				core.storeBranchContent.mock.calls[1]?.[2]
+					.renamer,
+			).toBeNull()
+		})
+
+		it("credits an icon change to a maintainer alone", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			const hooks = hooksWith(core)
+			const doc = seededDocument()
+			await hooks.afterLoadDocument({ document: doc })
+
+			const origin = applyRemote(doc, (client) => {
+				const icon = client.getText("icon")
+
+				icon.delete(0, icon.length)
+				icon.insert(0, "lucide:book")
+			})
+			await hooks.onChange({
+				context: { session: SESSION },
+				documentName: "doc1-branch1",
+				transactionOrigin: origin,
+			})
+			await hooks.onStoreDocument({
+				documentName: "doc1-branch1",
+				document: doc,
+			})
+
+			const update =
+				core.storeBranchContent.mock.calls[0]?.[2]
+			expect(update?.maintainers).toEqual(["user-1"])
+			expect(update?.editors).toEqual([])
+			expect(update?.renamer).toBeNull()
+		})
+
+		// yjs tidies the formatting of a text that receives a remote
+		// change in a transaction of its own, with no origin.
+		it("credits typing into formatted text without failing", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			const hooks = hooksWith(core)
+			const doc = seededDocument()
+			await hooks.afterLoadDocument({ document: doc })
+
+			applyRemote(doc, (client) => {
+				contentText(client).format(0, 7, { bold: {} })
+			})
+			const origin = applyRemote(doc, (client) => {
+				contentText(client).insert(3, "x")
+			})
+			await hooks.onChange({
+				context: { session: SESSION },
+				documentName: "doc1-branch1",
+				transactionOrigin: origin,
+			})
+			await hooks.onStoreDocument({
+				documentName: "doc1-branch1",
+				document: doc,
+			})
+
+			expect(
+				core.storeBranchContent.mock.calls[0]?.[2]
+					.editors,
+			).toEqual([
+				{
+					userId: "user-1",
+					kind: "user",
+					clientId: null,
+				},
+			])
+		})
+	})
+
 	describe("onChange", () => {
 		it("records the editing user as a maintainer of the document", async ({
 			expect,
@@ -550,7 +770,13 @@ describe("createDocumentHooks", () => {
 			})
 			await hooks.onChange({
 				context: {
-					session: { user: { id: "user-2" } },
+					session: {
+						user: { id: "user-2" },
+						session: {
+							activeOrganizationId:
+								"org-1",
+						},
+					},
 				},
 				documentName: "doc1-branch1",
 			})
@@ -575,7 +801,13 @@ describe("createDocumentHooks", () => {
 			})
 			await hooks.onChange({
 				context: {
-					session: { user: { id: "user-2" } },
+					session: {
+						user: { id: "user-2" },
+						session: {
+							activeOrganizationId:
+								"org-1",
+						},
+					},
 				},
 				documentName: "doc1-branch1",
 			})
@@ -613,6 +845,145 @@ describe("createDocumentHooks", () => {
 				core.storeBranchContent.mock.calls[0]?.[2]
 					.maintainers,
 			).toEqual(["user-3"])
+		})
+
+		it("credits a socket edit to the user", async ({ expect }) => {
+			const core = stubCore()
+			const hooks = hooksWith(core)
+
+			await hooks.onChange({
+				context: {
+					session: SESSION,
+					actor: {
+						kind: "mcp",
+						clientId: "client-1",
+					},
+				},
+				documentName: "doc1-branch1",
+			})
+			await hooks.onStoreDocument({
+				documentName: "doc1-branch1",
+				document: seededDocument(),
+			})
+
+			expect(
+				core.storeBranchContent.mock.calls[0]?.[2]
+					.editors,
+			).toEqual([
+				{
+					userId: "user-1",
+					kind: "user",
+					clientId: null,
+				},
+			])
+		})
+
+		it("credits a batch to the agent it was made for", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			const hooks = hooksWith(core)
+
+			await hooks.onChange({
+				context: {
+					userId: "user-3",
+					actor: {
+						kind: "mcp",
+						clientId: "client-1",
+					},
+				},
+				documentName: "doc1-branch1",
+			})
+			await hooks.onStoreDocument({
+				documentName: "doc1-branch1",
+				document: seededDocument(),
+			})
+
+			expect(
+				core.storeBranchContent.mock.calls[0]?.[2]
+					.editors,
+			).toEqual([
+				{
+					userId: "user-3",
+					kind: "mcp",
+					clientId: "client-1",
+				},
+			])
+		})
+
+		it("credits one person's edits through each client apart", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			const hooks = hooksWith(core)
+
+			await hooks.onChange({
+				context: { session: SESSION },
+				documentName: "doc1-branch1",
+			})
+			await hooks.onChange({
+				context: {
+					userId: "user-1",
+					actor: {
+						kind: "mcp",
+						clientId: "client-1",
+					},
+				},
+				documentName: "doc1-branch1",
+			})
+			await hooks.onChange({
+				context: { session: SESSION },
+				documentName: "doc1-branch1",
+			})
+			await hooks.onStoreDocument({
+				documentName: "doc1-branch1",
+				document: seededDocument(),
+			})
+
+			expect(
+				core.storeBranchContent.mock.calls[0]?.[2]
+					.editors,
+			).toEqual([
+				{
+					userId: "user-1",
+					kind: "user",
+					clientId: null,
+				},
+				{
+					userId: "user-1",
+					kind: "mcp",
+					clientId: "client-1",
+				},
+			])
+			expect.soft(
+				core.storeBranchContent.mock.calls[0]?.[2]
+					.maintainers,
+			).toEqual(["user-1"])
+		})
+
+		it("credits nobody on a second persist with no edits between", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			const hooks = hooksWith(core)
+
+			await hooks.onChange({
+				context: { session: SESSION },
+				documentName: "doc1-branch1",
+			})
+			await hooks.onStoreDocument({
+				documentName: "doc1-branch1",
+				document: seededDocument(),
+			})
+			await hooks.onStoreDocument({
+				documentName: "doc1-branch1",
+				document: seededDocument(),
+			})
+
+			expect(
+				core.storeBranchContent.mock.calls[1]?.[2]
+					.editors,
+			).toEqual([])
 		})
 
 		it("ignores a change carrying no session", async ({
@@ -861,6 +1232,58 @@ describe("createDocumentHooks", () => {
 	})
 
 	describe("onStoreDocument", () => {
+		// the branch resolves over the network, so the document can
+		// change while the persist waits for it.
+		it("stores the document as it was when the window closed", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			const branches =
+				Promise.withResolvers<BranchSummary[]>()
+			core.fetchBranches.mockReturnValue(branches.promise)
+			const hooks = hooksWith(core)
+			const doc = seededDocument()
+			await hooks.afterLoadDocument({ document: doc })
+
+			const stored = hooks.onStoreDocument({
+				documentName: "doc1-default",
+				document: doc,
+			})
+
+			const origin = applyRemote(doc, (client) => {
+				titleText(client).insert(0, "New ")
+			})
+			await hooks.onChange({
+				context: { session: SESSION },
+				documentName: "doc1-default",
+				transactionOrigin: origin,
+			})
+			branches.resolve([
+				{
+					branchId: "branch1",
+					default: true,
+					protected: false,
+				},
+			])
+			await stored
+			await hooks.onStoreDocument({
+				documentName: "doc1-default",
+				document: doc,
+			})
+
+			const first = core.storeBranchContent.mock.calls[0]?.[2]
+			const second =
+				core.storeBranchContent.mock.calls[1]?.[2]
+			expect(first?.name).toBe("Runbook")
+			expect(first?.renamer).toBeNull()
+			expect(second?.name).toBe("New Runbook")
+			expect(second?.renamer).toEqual({
+				userId: "user-1",
+				kind: "user",
+				clientId: null,
+			})
+		})
+
 		it("persists the document's name, icon and content as a user write", async ({
 			expect,
 		}) => {
@@ -1095,6 +1518,7 @@ describe("createDocumentHooks", () => {
 			)
 			const log = stubLog()
 			const hooks = createDocumentHooks({
+				store: stubStore(),
 				auth: stubAuth(),
 				core,
 				log,
@@ -1131,6 +1555,7 @@ describe("createDocumentHooks", () => {
 			core.storeBranchContent.mockRejectedValue("core gone")
 			const log = stubLog()
 			const hooks = createDocumentHooks({
+				store: stubStore(),
 				auth: stubAuth(),
 				core,
 				log,
@@ -1369,6 +1794,7 @@ describe("resetConnections", () => {
 		const connection = {
 			readOnly: false,
 			readOnlyAtClose: undefined as boolean | undefined,
+			context: undefined,
 			webSocket: {
 				close: vi.fn(() => {
 					connection.readOnlyAtClose =
@@ -1431,12 +1857,104 @@ describe("resetConnections", () => {
 	})
 })
 
+describe("closeUserConnections", () => {
+	// socket builds a writable connection held by the given user, whose
+	// close records whether it was already read-only when closed.
+	function socket(userId: string) {
+		const connection = {
+			readOnly: false,
+			readOnlyAtClose: undefined as boolean | undefined,
+			context: {
+				session: {
+					user: { id: userId },
+					session: {
+						activeOrganizationId: "org-1",
+					},
+				},
+			} as { session?: AuthSession } | undefined,
+			webSocket: {
+				close: vi.fn(() => {
+					connection.readOnlyAtClose =
+						connection.readOnly
+				}),
+			},
+		}
+
+		return connection
+	}
+
+	it("closes the user's sockets on every document with the reset code", ({
+		expect,
+	}) => {
+		const first = socket("user-1")
+		const second = socket("user-1")
+		const other = socket("user-2")
+		const server = {
+			documents: new Map([
+				[
+					"doc1-branch1",
+					{
+						connections: new Map([
+							[first, {}],
+							[other, {}],
+						]),
+					},
+				],
+				[
+					"doc2-default",
+					{
+						connections: new Map([
+							[second, {}],
+						]),
+					},
+				],
+			]),
+		}
+
+		closeUserConnections(server, "user-1")
+
+		for (const connection of [first, second]) {
+			expect(connection.webSocket.close.mock.calls).toEqual([
+				[4205, "Reset Connection"],
+			])
+			expect(connection.readOnlyAtClose).toBe(true)
+		}
+
+		expect.soft(other.webSocket.close).toHaveBeenCalledTimes(0)
+		expect.soft(other.readOnly).toBe(false)
+	})
+
+	// a direct connection, like core's own edits, carries no session.
+	it("skips a connection without a session", ({ expect }) => {
+		const direct = socket("user-1")
+		direct.context = undefined
+		const server = {
+			documents: new Map([
+				[
+					"doc1-branch1",
+					{
+						connections: new Map([
+							[direct, {}],
+						]),
+					},
+				],
+			]),
+		}
+
+		closeUserConnections(server, "user-1")
+
+		expect(direct.webSocket.close).toHaveBeenCalledTimes(0)
+		expect(direct.readOnly).toBe(false)
+	})
+})
+
 describe("createHocuspocus", () => {
 	it("sends the hocuspocus logger's per-connection lines out at DEBUG", ({
 		expect,
 	}) => {
 		const log = stubLog()
 		const { instance } = createHocuspocus({
+			store: stubStore(),
 			auth: stubAuth(),
 			core: stubCore(),
 			log,
@@ -1457,6 +1975,7 @@ describe("createHocuspocus", () => {
 
 	it("wires the document hooks onto the server", ({ expect }) => {
 		const { instance } = createHocuspocus({
+			store: stubStore(),
 			auth: stubAuth(),
 			core: stubCore(),
 			log: stubLog(),
@@ -1478,6 +1997,7 @@ describe("createHocuspocus", () => {
 	it("flushes against its own server", async ({ expect }) => {
 		const core = stubCore()
 		const { flushDocument } = createHocuspocus({
+			store: stubStore(),
 			auth: stubAuth(),
 			core,
 			log: stubLog(),
@@ -1489,6 +2009,7 @@ describe("createHocuspocus", () => {
 	})
 	it("resets against its own server", ({ expect }) => {
 		const { resetConnections } = createHocuspocus({
+			store: stubStore(),
 			auth: stubAuth(),
 			core: stubCore(),
 			log: stubLog(),
@@ -1498,4 +2019,49 @@ describe("createHocuspocus", () => {
 			resetConnections("doc1-branch1")
 		}).not.toThrow()
 	})
+
+	it("closes user connections against its own server", ({ expect }) => {
+		const { closeUserConnections } = createHocuspocus({
+			auth: stubAuth(),
+			store: stubStore(),
+			core: stubCore(),
+			log: stubLog(),
+		})
+
+		expect(() => {
+			closeUserConnections("user-1")
+		}).not.toThrow()
+	})
 })
+
+// applyRemote makes the change on a copy of the document and applies it
+// back as one remote update under a fresh origin, the way Hocuspocus
+// applies a message. It returns that origin.
+function applyRemote(doc: Y.Doc, change: (client: Y.Doc) => void): object {
+	const client = new Y.Doc()
+	Y.applyUpdate(client, Y.encodeStateAsUpdate(doc))
+
+	const known = Y.encodeStateVector(doc)
+	client.transact(() => {
+		change(client)
+	})
+
+	const origin = { source: "connection" }
+	Y.applyUpdate(doc, Y.encodeStateAsUpdate(client, known), origin)
+
+	return origin
+}
+
+// contentText is the text of the document's first paragraph.
+function contentText(doc: Y.Doc): Y.XmlText {
+	return (doc.getXmlFragment("content").get(0) as Y.XmlElement).get(
+		0,
+	) as Y.XmlText
+}
+
+// titleText is the text of the document's title.
+function titleText(doc: Y.Doc): Y.XmlText {
+	return (doc.getXmlFragment("name").get(0) as Y.XmlElement).get(
+		0,
+	) as Y.XmlText
+}

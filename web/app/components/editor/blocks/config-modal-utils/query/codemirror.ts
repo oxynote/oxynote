@@ -4,6 +4,7 @@ import { usePromQLLegendExtension, usePromQLQueryExtension } from "./promql"
 import type { TimeRangePreset } from "~/utils/time-range"
 import { useSQLLegendExtension, useSQLQueryExtension } from "./sql"
 import { useLogQLQueryExtension } from "./logql"
+import { useLogsQLQueryExtension } from "./logsql"
 import type { VariableTreeResponse } from "~/utils"
 
 export const codemirrorTheme = EditorView.theme({
@@ -199,6 +200,14 @@ export function useQueryEditorExtension(
 		() => selectedDataSourceType.value === DataSourceType.Prometheus,
 		variables,
 	)
+	const metricsqlExtension = usePromQLQueryExtension(
+		t,
+		dataSourceId,
+		timeRange,
+		() => selectedDataSourceType.value === DataSourceType.VictoriaMetrics,
+		variables,
+		"metricsql",
+	)
 	const sqlExtension = useSQLQueryExtension(
 		t,
 		dataSourceId,
@@ -214,14 +223,25 @@ export function useQueryEditorExtension(
 		() => selectedDataSourceType.value === DataSourceType.Loki,
 		variables,
 	)
+	const logsqlExtension = useLogsQLQueryExtension(
+		t,
+		dataSourceId,
+		timeRange,
+		() => selectedDataSourceType.value === DataSourceType.VictoriaLogs,
+		variables,
+	)
 
 	return {
 		extensions: computed(() => {
 			switch (selectedDataSourceType.value) {
 				case DataSourceType.Prometheus:
 					return promqlExtension.extensions.value
+				case DataSourceType.VictoriaMetrics:
+					return metricsqlExtension.extensions.value
 				case DataSourceType.Loki:
 					return logqlExtension.extensions.value
+				case DataSourceType.VictoriaLogs:
+					return logsqlExtension.extensions.value
 				default:
 					if (isDataSourceSQLBased(selectedDataSourceType.value)) {
 						return sqlExtension.extensions.value
@@ -262,6 +282,14 @@ export function useLegendEditorExtension(
 		() => selectedDataSourceType.value === DataSourceType.Prometheus,
 		variables,
 	)
+	const metricsqlExtension = usePromQLLegendExtension(
+		query,
+		dataSourceId,
+		timeRange,
+		() => selectedDataSourceType.value === DataSourceType.VictoriaMetrics,
+		variables,
+		"metricsql",
+	)
 	const sqlExtension = useSQLLegendExtension(
 		query,
 		dataSourceId,
@@ -274,6 +302,8 @@ export function useLegendEditorExtension(
 		switch (selectedDataSourceType.value) {
 			case DataSourceType.Prometheus:
 				return await promqlExtension.fetchAllLabelNames()
+			case DataSourceType.VictoriaMetrics:
+				return await metricsqlExtension.fetchAllLabelNames()
 			default:
 				if (isDataSourceSQLBased(selectedDataSourceType.value)) {
 					return await sqlExtension.fetchAllLabelNames()
@@ -287,6 +317,8 @@ export function useLegendEditorExtension(
 		switch (selectedDataSourceType.value) {
 			case DataSourceType.Prometheus:
 				return await promqlExtension.fetchExampleLabelValues()
+			case DataSourceType.VictoriaMetrics:
+				return await metricsqlExtension.fetchExampleLabelValues()
 			default:
 				if (isDataSourceSQLBased(selectedDataSourceType.value)) {
 					return await sqlExtension.fetchExampleLabelValues()

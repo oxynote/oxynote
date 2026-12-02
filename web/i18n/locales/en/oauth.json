@@ -1,7 +1,7 @@
 {
 	"oauth": {
 		"consent": {
-			"page-title": "Authorize access",
+			"page-title": "Authorize Access",
 			"title": "Authorize {client}",
 			"description": "{client} is requesting access to your Oxynote documents.",
 			"scopes-title": "This application will be able to:",
@@ -14,14 +14,18 @@
 			"approve": "Authorize",
 			"deny": "Deny",
 			"errors": {
-				"invalid-request": "This authorization request is invalid or has expired.",
-				"decision-failed": "Could not complete the authorization. Please try again."
+				"invalid-request": "This authorization request is invalid or has expired",
+				"decision-failed": "Could not complete the authorization. Please try again"
 			}
 		},
 		"error": {
-			"page-title": "Authorization failed",
+			"page-title": "Authorization Failed",
 			"heading": "Authorization failed",
 			"description": "Oxynote could not complete this request. Start the authorization again from the application you were connecting.",
+			"sign-up-disabled": "Sign-up is by invitation only. Ask a workspace admin to invite your email address.",
+			"other-account": "Use a different account",
+			"account-not-linked": "An account with this email already exists. It can be joined only when both Oxynote and your identity provider have verified the email. Log in the way you did before.",
+			"email-not-verified": "Your identity provider has not verified this email, so Oxynote sent its own verification link. Open it from your inbox, then log in again.",
 			"code": "Error code: {code}",
 			"button": "Back to Oxynote"
 		}

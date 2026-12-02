@@ -1,11 +1,13 @@
-import { describe, it } from "vitest"
+import { describe, it, vi } from "vitest"
 import {
+	carriedFields,
 	displayValue,
 	extractedFields,
 	highlightParts,
 	mergeBounds,
 	mergeQueryLogs,
 	pastIn,
+	sameValue,
 	sortedEntries,
 	summarizeLog,
 	timeNanos,
@@ -15,14 +17,47 @@ import {
 import { LineFormat, type LogDialect } from "./dialect"
 
 const NOON_MILLIS = BigInt(Date.UTC(2026, 0, 1, 12, 0, 0))
+// 25.0 as the line writes it
+const RAW_25 = (JSON as JSON & { rawJSON: (text: string) => unknown }).rawJSON(
+	"25.0",
+)
+const MULTILINE_LOGFMT = [
+	'level=error msg="charge failed" provider=cardsim duration_ms=3687',
+	"java.sql.SQLTransientConnectionException: timed out",
+	"\tat shop.payments.ChargeService.authorize(ChargeService.java:142)",
+].join("\n")
 // a source that names a parsed key as the line does, so these tests read
 // only the generic rules
 const EXACT_DIALECT: LogDialect = {
 	withViewFilters: (query) => query,
 	canFilterLineKey: () => true,
 	lineKeyName: (key) => key,
+	readsLineKey: () => true,
+	logfmtParseFailed: () => false,
+	decodeLogfmtValue,
 	repeatsLineKey: ([key, value], lineKey, lineValue) =>
 		key === lineKey && (typeof lineValue !== "string" || lineValue === value),
+	logfmtPair: /\s*([^\s="]+)=("(?:[^"\\]|\\.)*"|[^\s"]*)(?=\s|$)/y,
+	logfmtKeepsLastValue: false,
+	keepsLineKeyNames: false,
+	indexesAllFields: false,
+}
+// a source that indexes every field, and names the keys of a nested value
+// with a dot
+const INDEXING_DIALECT: LogDialect = {
+	...EXACT_DIALECT,
+	repeatsLineKey: ([key, value], lineKey, lineValue, nested) =>
+		key === lineKey
+			? value ===
+				(typeof lineValue === "string" ? lineValue : JSON.stringify(lineValue))
+			: nested && key.startsWith(`${lineKey}.`),
+	keepsLineKeyNames: true,
+	indexesAllFields: true,
+}
+const UNPACKED_LOG = {
+	id: "unpacked",
+	line: '{"msg":"m","status":500,"user":{"id":1}}',
+	fields: { status: "500", "user.id": "1", region: "eu" },
 }
 
 describe("summarizeLog", () => {
@@ -87,6 +122,34 @@ describe("summarizeLog", () => {
 			},
 		},
 		{
+			name: "splits the logfmt header from its stack trace and parser fields",
+			input: {
+				level: LogLevel.Error,
+				line: MULTILINE_LOGFMT,
+				labels: {},
+				fields: {},
+				parsed: {
+					level: "error",
+					msg: "charge failed",
+					provider: "cardsim",
+					duration_ms: "3687",
+				},
+			},
+			expected: {
+				message: [
+					"charge failed",
+					"java.sql.SQLTransientConnectionException: timed out",
+					"\tat shop.payments.ChargeService.authorize(ChargeService.java:142)",
+				].join("\n"),
+				extracted: [
+					["provider", "cardsim"],
+					["duration_ms", "3687"],
+				],
+				fields: [],
+				labels: [],
+			},
+		},
+		{
 			name: "keeps a parser key whose value differs from the line",
 			input: {
 				line: "status=200",
@@ -105,18 +168,51 @@ describe("summarizeLog", () => {
 			},
 		},
 		{
-			name: "reads quoted and empty logfmt values without escapes",
+			name: "reads quoted logfmt values and keeps invalid escapes visible",
 			input: {
 				line: 'msg="say \\"hi\\"" empty= spaced="two words" go="\\x01"',
 				labels: {},
 				fields: {},
 			},
 			expected: {
-				message: 'say "hi"',
+				message: 'say "hi"\ngo="\\x01"',
 				extracted: [
 					["empty", '""'],
 					["spaced", '"two words"'],
-					["go", "\\x01"],
+				],
+				fields: [],
+				labels: [],
+			},
+		},
+		{
+			name: "skips an empty value of a repeated logfmt key",
+			input: {
+				line: 'component= component=billing attempt="" attempt=1',
+				labels: {},
+				fields: {},
+			},
+			expected: {
+				message: "",
+				extracted: [
+					["component", "billing"],
+					["attempt", "1"],
+				],
+				fields: [],
+				labels: [],
+			},
+		},
+		{
+			name: "keeps the first value of a repeated logfmt key",
+			input: {
+				line: "component=billing component=stripe-client attempt=1 attempt=2",
+				labels: {},
+				fields: {},
+			},
+			expected: {
+				message: "",
+				extracted: [
+					["component", "billing"],
+					["attempt", "1"],
 				],
 				fields: [],
 				labels: [],
@@ -271,10 +367,127 @@ describe("summarizeLog", () => {
 				labels: [],
 			},
 		},
+		{
+			name: "leaves out a field the line repeats",
+			input: {
+				line: '{"msg":"order placed","trace_id":"4bf9"}',
+				labels: {},
+				fields: { trace_id: "4bf9" },
+			},
+			expected: {
+				message: "order placed",
+				extracted: [["trace_id", "4bf9"]],
+				fields: [],
+				labels: [],
+			},
+		},
+		{
+			name: "leaves out a field a logfmt line repeats",
+			input: {
+				line: "msg=ready trace_id=4bf9",
+				labels: {},
+				fields: { trace_id: "4bf9" },
+			},
+			expected: {
+				message: "ready",
+				extracted: [["trace_id", "4bf9"]],
+				fields: [],
+				labels: [],
+			},
+		},
+		{
+			name: "leaves out a field a JSON number repeats",
+			input: {
+				line: '{"msg":"done","attempt":25}',
+				labels: {},
+				fields: { attempt: "25" },
+			},
+			expected: {
+				message: "done",
+				extracted: [["attempt", "25"]],
+				fields: [],
+				labels: [],
+			},
+		},
+		{
+			name: "keeps a field whose value differs from the line",
+			input: {
+				line: '{"msg":"order placed","trace_id":"4bf9"}',
+				labels: {},
+				fields: { trace_id: "other" },
+			},
+			expected: {
+				message: "order placed",
+				extracted: [["trace_id", "4bf9"]],
+				fields: [["trace_id", "other"]],
+				labels: [],
+			},
+		},
+		{
+			name: "keeps a wholly invalid logfmt line visible as plain text",
+			input: { line: String.raw`component="bad\q"`, labels: {}, fields: {} },
+			expected: {
+				message: String.raw`component="bad\q"`,
+				extracted: [],
+				fields: [],
+				labels: [],
+			},
+		},
+		{
+			name: "keeps rejected message text visible beside accepted fields",
+			input: {
+				line: "level=info msg=retry=failed component=billing",
+				labels: {},
+				fields: {},
+			},
+			expected: {
+				message: "msg=retry=failed",
+				extracted: [["component", "billing"]],
+				fields: [],
+				labels: [],
+			},
+		},
 	])("$name", ({ input, expected }, { expect }) => {
 		expect(
 			summarizeLog(makeLog({ id: "l1", ...input }), EXACT_DIALECT),
 		).toEqual(expected)
+	})
+
+	it("keeps the original message when the dialect reports a logfmt parse failure", ({
+		expect,
+	}) => {
+		const log = makeLog({ id: "strict", line: "msg=partial status=ok" })
+		const logfmtParseFailed = vi.fn(() => true)
+
+		expect(
+			summarizeLog(log, { ...EXACT_DIALECT, logfmtParseFailed }).message,
+		).toBe(log.line)
+		expect(logfmtParseFailed).toHaveBeenCalledExactlyOnceWith(log)
+	})
+
+	it("keeps the last value of a repeated logfmt key for a source that keeps it", ({
+		expect,
+	}) => {
+		const log = makeLog({
+			id: "last",
+			line: "component=billing attempt=1 attempt=2 component=",
+		})
+
+		expect(
+			summarizeLog(log, { ...EXACT_DIALECT, logfmtKeepsLastValue: true })
+				.extracted,
+		).toEqual([
+			["component", '""'],
+			["attempt", "2"],
+		])
+	})
+
+	it("keeps a field that differs from the line's key", ({ expect }) => {
+		const log = makeLog({ ...UNPACKED_LOG, fields: { status: "200" } })
+
+		expect(summarizeLog(log, INDEXING_DIALECT).fields).toEqual([
+			["status", "200"],
+		])
 	})
 })
 
@@ -335,6 +548,22 @@ describe("extractedFields", () => {
 		])
 	})
 
+	it("keeps a JSON number as the line writes it", ({ expect }) => {
+		expect(
+			extractedFields(
+				makeLog({
+					id: "l1",
+					line: '{"ms":25.0,"id":9007199254740993,"n":{"x":1.50}}',
+				}),
+				EXACT_DIALECT,
+			).map((f) => [f.key, f.value, f.display, f.nested]),
+		).toEqual([
+			["ms", "25.0", "25.0", false],
+			["id", "9007199254740993", "9007199254740993", false],
+			["n", '{"x":1.50}', '{"x":1.50}', true],
+		])
+	})
+
 	it("reads a logfmt line in its own format", ({ expect }) => {
 		expect(
 			extractedFields(makeLog({ id: "l1", line: 'msg="a b"' }), EXACT_DIALECT),
@@ -347,6 +576,156 @@ describe("extractedFields", () => {
 				nested: false,
 				isNull: false,
 			},
+		])
+	})
+
+	it("reads logfmt fields before a multiline stack trace without a parser", ({
+		expect,
+	}) => {
+		expect(
+			extractedFields(
+				makeLog({
+					id: "l1",
+					line: MULTILINE_LOGFMT,
+				}),
+				EXACT_DIALECT,
+			),
+		).toEqual([
+			{
+				key: "level",
+				value: "error",
+				display: "error",
+				format: LineFormat.Logfmt,
+				nested: false,
+				isNull: false,
+			},
+			{
+				key: "msg",
+				value: "charge failed",
+				display: '"charge failed"',
+				format: LineFormat.Logfmt,
+				nested: false,
+				isNull: false,
+			},
+			{
+				key: "provider",
+				value: "cardsim",
+				display: "cardsim",
+				format: LineFormat.Logfmt,
+				nested: false,
+				isNull: false,
+			},
+			{
+				key: "duration_ms",
+				value: "3687",
+				display: "3687",
+				format: LineFormat.Logfmt,
+				nested: false,
+				isNull: false,
+			},
+		])
+	})
+
+	it.for([
+		{
+			name: "skips an invalid bare value before choosing a duplicate",
+			line: "component=bad=value component=billing",
+			parsed: undefined,
+			expected: [["component", "billing"]],
+		},
+		{
+			name: "skips an invalid quoted escape before choosing a duplicate",
+			line: String.raw`component="bad\q" component=billing`,
+			parsed: undefined,
+			expected: [["component", "billing"]],
+		},
+		{
+			name: "keeps an empty first value retained by the source parser",
+			line: 'component="" component=billing component=""',
+			parsed: { component: "" },
+			expected: [["component", ""]],
+		},
+		{
+			name: "keeps the first non-empty value without keep-empty",
+			line: 'component="" component=billing component=other',
+			parsed: { component: "billing" },
+			expected: [["component", "billing"]],
+		},
+	])("$name", ({ line, parsed, expected }, { expect }) => {
+		const log = makeLog({ id: "duplicate", line, parsed })
+
+		expect(
+			extractedFields(log, EXACT_DIALECT).map((f) => [f.key, f.value]),
+		).toEqual(expected)
+	})
+
+	it("uses the source's empty value when the dialect renames the line key", ({
+		expect,
+	}) => {
+		const log = makeLog({
+			id: "clashing-empty",
+			line: 'component="" component=billing',
+			parsed: { renamed: "" },
+		})
+
+		const lineKeyName = vi.fn(() => "renamed")
+		const fields = extractedFields(log, { ...EXACT_DIALECT, lineKeyName })
+
+		expect(fields[0]).toMatchObject({ key: "component", value: "" })
+		expect(lineKeyName).toHaveBeenCalledExactlyOnceWith("component", log)
+	})
+
+	it("extracts no fields from a wholly invalid logfmt line", ({ expect }) => {
+		const log = makeLog({ id: "invalid", line: String.raw`component="bad\q"` })
+
+		expect(extractedFields(log, EXACT_DIALECT)).toEqual([])
+	})
+
+	it("keeps only source fields when the dialect reports a logfmt parse failure", ({
+		expect,
+	}) => {
+		const log = makeLog({
+			id: "strict",
+			line: "service=api component=bad=value component=billing",
+			parsed: { service: "api" },
+		})
+		const logfmtParseFailed = vi.fn(() => true)
+		const decodeLogfmtValue = vi.fn()
+		const fields = extractedFields(log, {
+			...EXACT_DIALECT,
+			logfmtParseFailed,
+			decodeLogfmtValue,
+		})
+
+		expect(
+			fields.map((field) => [field.key, field.value, field.format]),
+		).toEqual([["service", "api", null]])
+		expect(logfmtParseFailed).toHaveBeenCalledExactlyOnceWith(log)
+		expect(decodeLogfmtValue).not.toHaveBeenCalled()
+	})
+
+	it("lists a key that repeats a stored field once, as that field, for a source that indexes every field", ({
+		expect,
+	}) => {
+		expect(
+			extractedFields(
+				makeLog({ ...UNPACKED_LOG, parsed: { "user.id": "1" } }),
+				INDEXING_DIALECT,
+			).map((f) => [f.key, f.value, f.format]),
+		).toEqual([
+			["msg", "m", LineFormat.JSON],
+			["user", '{"id":1}', LineFormat.JSON],
+			["user.id", "1", null],
+		])
+	})
+})
+
+describe("carriedFields", () => {
+	it("lists every field by key", ({ expect }) => {
+		expect(carriedFields(makeLog(UNPACKED_LOG))).toEqual([
+			["region", "eu"],
+			["status", "500"],
+			["user.id", "1"],
 		])
 	})
 })
@@ -745,6 +1124,69 @@ describe("sortedEntries", () => {
 	})
 })
 
+describe("sameValue", () => {
+	it.for<{ name: string; text: string; lineValue: unknown; expected: boolean }>(
+		[
+			{
+				name: "is true for the same text",
+				text: "ok",
+				lineValue: "ok",
+				expected: true,
+			},
+			{
+				name: "is false for text that only reads as the same number",
+				text: "25",
+				lineValue: "25.0",
+				expected: false,
+			},
+			{
+				name: "is true for a number written another way",
+				text: "2.50e1",
+				lineValue: RAW_25,
+				expected: true,
+			},
+			{
+				name: "is true for a number an engine without source text read",
+				text: "25.0",
+				lineValue: 25,
+				expected: true,
+			},
+			{
+				name: "is true for zero written with a fraction",
+				text: "0.0",
+				lineValue: 0,
+				expected: true,
+			},
+			{
+				name: "is false for another number",
+				text: "26",
+				lineValue: RAW_25,
+				expected: false,
+			},
+			{
+				name: "is false for text that is not a number",
+				text: "many",
+				lineValue: RAW_25,
+				expected: false,
+			},
+			{
+				name: "is true for a boolean",
+				text: "true",
+				lineValue: true,
+				expected: true,
+			},
+			{
+				name: "is true for a list written without spaces",
+				text: '["a","b"]',
+				lineValue: ["a", "b"],
+				expected: true,
+			},
+		],
+	)("$name", ({ text, lineValue, expected }, { expect }) => {
+		expect(sameValue(text, lineValue)).toBe(expected)
+	})
+})
+
 function makeLog(overrides: Partial<Log> & { id: string }): Log {
 	return {
 		time: "2026-01-01T12:00:00Z",
@@ -758,4 +1200,16 @@ function makeLog(overrides: Partial<Log> & { id: string }): Log {
 
 function line(id: string, clock: string): Log {
 	return makeLog({ id, time: `2026-01-01T${clock}` })
+}
+
+function decodeLogfmtValue(raw: string): string | null {
+	if (!raw.startsWith('"')) {
+		return raw.includes("=") ? null : raw
+	}
+
+	try {
+		return String(JSON.parse(raw))
+	} catch {
+		return null
+	}
 }

@@ -81,6 +81,13 @@ Only API composables and plugins touch the clients. A component, store or
 util that needs a request calls a composable, adding a query or mutation
 there when none exists.
 
+**Member roles**: an action the role does not allow is hidden, never
+disabled. `useAuthSession()` reads the role (`canRoleEdit`,
+`canRoleManage`). The
+clients toast a 403 role refusal themselves and re-read the member list,
+so a failed request's toast goes through `showRequestErrorToast`, which
+skips it.
+
 ## Data, editor, routing
 
 - **Pinia Colada** (`useQuery`/`useMutation`) is the data primitive.
@@ -122,8 +129,10 @@ there when none exists.
 ## i18n
 
 All user-facing text lives under [i18n/locales/en/](i18n/locales/en/), never
-inline. Each JSON file has a root namespace key; a new file is registered in
-`nuxt.config.ts` under `i18n.locales[0].files`. `<i18n-t>` always carries
+inline. Its casing follows section 11 of
+[layers/ui/DESIGN.md](layers/ui/DESIGN.md). Each JSON file has a root
+namespace key; a new file is registered in `nuxt.config.ts` under
+`i18n.locales[0].files`. `<i18n-t>` always carries
 `scope="global"` (the default `parent` scope finds no ancestor and warns per
 render). vee-validate uses its own messages (see [README.md](README.md)).
 
@@ -145,7 +154,7 @@ render). vee-validate uses its own messages (see [README.md](README.md)).
 - [layers/ui/DESIGN.md](layers/ui/DESIGN.md) is the style book. It ships
   with the layer, so other projects read the same one. A change to anything it
   describes (a token in `main.css` or `ui.css`, a shadcn variant, a size, radius,
-  shadow, icon or motion convention) updates it in the same task.
+  shadow, icon, motion or text casing convention) updates it in the same task.
 - Icons via `@nuxt/icon` (CSS mode). The desktop build bundles the
   selectable title icons (`selectableIconList()` in
   [app/utils/icon.ts](app/utils/icon.ts)); the web build resolves them via
@@ -227,7 +236,7 @@ sentinel or a restructure over a non-null assertion.
   | `.nuxt.test.ts` | nuxt runtime | composables/stores and all component tests (`mountSuspended`, real children, mocked network) |
   | `.browser.test.ts` | headless chromium | DOM behaviour happy-dom fakes (geometry, DOMPurify) |
   | `.test-d.ts` | typecheck | compile-time contracts (`expectTypeOf`) |
-  | `.bench.ts` | `vitest bench` | hot paths, only when a regression bites |
+  | `.bench.ts` | headless chromium, `vitest bench` | hot paths, only when a regression bites |
 
 - e2e lives in the repo-root [e2e/](../e2e/) package. There is no separate
   integration tier: component tests are the integration layer.
@@ -308,7 +317,7 @@ test context).
   `$coreAPIClient` has an empty base in tests (bare path),
   `$authRealtimeAPIClient` an absolute one; better-auth needs both spellings
   via `mockAuthEndpoint()`.
-- **A failing endpoint throws `createError({ statusCode })`**, never a bare
+- **A failing endpoint throws `createError({ status })`**, never a bare
   `Error` (h3 dumps non-H3Errors to stderr).
 - happy-dom has no `matchMedia`; pick a side with `stubViewportMatches()`.
 - Pointer/geometry behaviour: `mockNuxtImport` the vueuse primitives
@@ -390,11 +399,15 @@ test context).
 [@oxynote/lezer-promql](https://github.com/oxynote/lezer-promql) and
 [@oxynote/lezer-logql](https://github.com/oxynote/lezer-logql) fork the
 PromQL and LogQL grammars to add duration placeholders (`$__interval`) and
-variable references (`$env`). Both are published packages. The PromQL fork
-reaches the app through a pnpm override in
+variable references (`$env`).
+[@oxynote/lezer-logsql](https://github.com/oxynote/lezer-logsql) is our own
+LogsQL grammar with the same two additions. All three are published
+packages. The PromQL fork reaches the app through a pnpm override in
 [pnpm-workspace.yaml](pnpm-workspace.yaml), so
-`@prometheus-io/codemirror-promql` resolves it too. The LogQL fork is a
-plain dependency. A grammar change is a release from its own repo, then a
+`@prometheus-io/codemirror-promql` resolves it too. The other two are plain
+dependencies. The PromQL fork's `metricsql` dialect parses VictoriaMetrics
+queries. The PromQL editor takes it as an option, and `metricsql.ts` adds
+MetricsQL's functions and keywords. A grammar change is a release from its own repo, then a
 bump in the override or `package.json`, and in `minimumReleaseAgeExclude`.
 
 ## Electron packaging

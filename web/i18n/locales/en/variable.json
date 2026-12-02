@@ -41,14 +41,15 @@
 		"empty": {
 			"builtin-only-title": "No variables of your own yet",
 			"builtin-only-description": "Add your own to reuse a value such as an environment, a region or a release across pages.",
+			"builtin-only-description-viewer": "Editors and admins can add variables to reuse a value such as an environment, a region or a release across pages.",
 			"builtin-only-action": "Create more variables",
 			"no-groups-title": "No groups of your own yet",
 			"no-groups-description": "Groups keep related variables together under one color.",
 			"group": "No variables yet"
 		},
 		"variable-form": {
-			"new-title": "New variable",
-			"edit-title": "Edit variable",
+			"new-title": "New Variable",
+			"edit-title": "Edit Variable",
 			"name-label": "Name",
 			"name-required": "Enter a name",
 			"key-label": "Key",
@@ -73,8 +74,8 @@
 			"delete-hint": "References on pages will show as {reference}"
 		},
 		"group-form": {
-			"new-title": "New group",
-			"edit-title": "Edit group",
+			"new-title": "New Group",
+			"edit-title": "Edit Group",
 			"name-label": "Name",
 			"name-placeholder": "Group name",
 			"name-required": "Enter a name",
@@ -85,10 +86,10 @@
 			"delete-clean-hint": "It has no variables, so it can be deleted cleanly"
 		},
 		"deletion-modal": {
-			"variable-title": "Delete variable",
+			"variable-title": "Delete Variable",
 			"variable-description": "{name} will be deleted for everyone. References on pages will show as {reference}.",
 			"variable-confirm-button": "Delete variable",
-			"group-title": "Delete group",
+			"group-title": "Delete Group",
 			"group-empty": "{name} has no variables, so it can be deleted cleanly.",
 			"group-blocked": "{name} still holds {count} variable. Move or delete it before you delete the group. | {name} still holds {count} variables. Move or delete them before you delete the group.",
 			"group-confirm-button": "Delete group",
@@ -96,7 +97,7 @@
 		},
 		"editing-toast": {
 			"title": "Your variables aren't saved yet",
-			"description": "Finish editing them before you open the inbox."
+			"description": "Finish editing them before you open the inbox"
 		},
 		"toasts": {
 			"deleted": "{name} was deleted"

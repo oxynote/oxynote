@@ -5,10 +5,13 @@ import { Hocuspocus } from "@hocuspocus/server"
 import { Logger } from "@hocuspocus/extension-logger"
 // aliased because the extension above already claims the name Logger.
 import type { Logger as ServiceLogger } from "./logging.js"
-import type { CoreClient } from "./core.js"
+import type { CoreClient, Editor } from "./core.js"
+import type { Store } from "./db.js"
 import { toAxiosHeaders, toHeaders } from "./headers.js"
 import { bestEffort, reportedAsMessage } from "./reporting.js"
-import { EDITOR_SCHEMA_VERSION } from "./schema/index.js"
+import { canEdit } from "./roles.js"
+import { classifyChange, type Change } from "./transactions.js"
+import { EDITOR_SCHEMA_VERSION } from "@oxynote/common/schema-version"
 import {
 	isSystemContext,
 	replaceYdocContent,
@@ -17,6 +20,7 @@ import {
 
 export interface AuthSession {
 	user: { id: string }
+	session: { activeOrganizationId?: string | null }
 }
 
 // the one thing the document hooks ask of better-auth. Narrowing it here
@@ -28,6 +32,7 @@ export interface SessionResolver {
 
 export interface DocumentHookDeps {
 	auth: SessionResolver
+	store: Pick<Store, "memberRole">
 	core: CoreClient
 	log: ServiceLogger
 }
@@ -49,41 +54,40 @@ interface FlushableServer {
 	}
 }
 
-// the part a reset reaches into: each of a document's client connections
-// and the socket behind it.
-interface ResettableServer {
-	documents: {
-		get(documentName: string):
-			| {
-					connections: Map<
-						{
-							readOnly: boolean
-							webSocket: {
-								close(
-									code?: number,
-									reason?: string,
-								): void
-							}
-						},
-						unknown
-					>
-			  }
-			| undefined
+// a client connection: the session onAuthenticate put on its context,
+// and the socket behind it. A direct connection has no session.
+interface ClientConnection {
+	readOnly: boolean
+	context: { session?: AuthSession } | undefined
+	webSocket: {
+		close(code?: number, reason?: string): void
 	}
+}
+
+// the part a reset reaches into: every open document and its client
+// connections.
+interface ResettableServer {
+	documents: Map<string, { connections: Map<ClientConnection, unknown> }>
 }
 
 // the close code hocuspocus itself uses when it resets a connection.
 const resetConnection = { code: 4205, reason: "Reset Connection" }
 
-// resetConnections drops the socket of every client on a document, so each
-// reconnects and authenticates again. Hocuspocus's own closeConnections
-// only tells the provider the document is closed, and the provider leaves
-// it closed: it reopens a document after losing its socket, not after that
-// message. Direct connections have no socket and are unaffected.
+// dropConnection drops a client's socket, so it reconnects and
+// authenticates again. Hocuspocus's own closeConnections only tells the
+// provider the document is closed, and the provider leaves it closed: it
+// reopens a document after losing its socket, not after that message.
 //
-// each connection turns read-only first. It stays on the document until
+// the connection turns read-only first. It stays on the document until
 // its socket reports the close, and until then hocuspocus still applies
 // its updates.
+function dropConnection(connection: ClientConnection): void {
+	connection.readOnly = true
+	connection.webSocket.close(resetConnection.code, resetConnection.reason)
+}
+
+// resetConnections drops the socket of every client on a document. Direct
+// connections have no socket and are unaffected.
 export function resetConnections(
 	server: ResettableServer,
 	documentName: string,
@@ -94,11 +98,22 @@ export function resetConnections(
 	}
 
 	for (const [connection] of document.connections) {
-		connection.readOnly = true
-		connection.webSocket.close(
-			resetConnection.code,
-			resetConnection.reason,
-		)
+		dropConnection(connection)
+	}
+}
+
+// closeUserConnections drops every socket the user holds, on every open
+// document, so a new role applies at once.
+export function closeUserConnections(
+	server: ResettableServer,
+	userId: string,
+): void {
+	for (const document of server.documents.values()) {
+		for (const [connection] of document.connections) {
+			if (connection.context?.session?.user.id === userId) {
+				dropConnection(connection)
+			}
+		}
 	}
 }
 
@@ -224,11 +239,31 @@ function encodeState(doc: Y.Doc): string {
 	return Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64")
 }
 
-export function createDocumentHooks({ auth, core, log }: DocumentHookDeps) {
+export function createDocumentHooks({
+	auth,
+	store,
+	core,
+	log,
+}: DocumentHookDeps) {
 	// who edited each open document since its last persist. Held per
 	// hooks instance so nothing carries over between servers — or, in a
 	// test, between cases.
 	const documentMaintainers = new Map<string, Set<string>>()
+
+	// who edited each open document since its last persist, with what
+	// they edited through. One person's edits through two clients stay
+	// apart, so each is credited on its own.
+	const documentEditors = new Map<string, Map<string, Editor>>()
+
+	// who changed each open document's title since its last persist,
+	// the newest of them.
+	const documentRenamers = new Map<string, Editor>()
+
+	// what each change to an open document touched, by the origin it
+	// arrived under. Hocuspocus gives every message it applies and every
+	// direct transaction an origin of its own, and hands it back to
+	// onChange.
+	const changesByOrigin = new WeakMap<object, Change>()
 
 	// whether every change to each open document since its last persist
 	// came from core. A document nobody has changed is absent, and a
@@ -278,7 +313,18 @@ export function createDocumentHooks({ auth, core, log }: DocumentHookDeps) {
 				}),
 			)
 
+			// core has already refused a session without an active
+			// organization. A role that cannot edit only reads.
+			const role = await reportedAsMessage(() =>
+				store.memberRole(
+					session.user.id,
+					session.session.activeOrganizationId ??
+						"",
+				),
+			)
+
 			connectionConfig.readOnly =
+				!canEdit(role) ||
 				!knowsEditorSchema(requestParameters) ||
 				(await reportedAsMessage(() =>
 					branchIsProtected(
@@ -298,16 +344,42 @@ export function createDocumentHooks({ auth, core, log }: DocumentHookDeps) {
 			return Promise.resolve()
 		},
 
+		afterLoadDocument({ document }: { document: Y.Doc }) {
+			document.on("afterTransaction", (tr: Y.Transaction) => {
+				const origin: unknown = tr.origin
+
+				// yjs tidies formatting in transactions of its own,
+				// which have no origin.
+				if (
+					typeof origin === "object" &&
+					origin !== null
+				) {
+					changesByOrigin.set(
+						origin,
+						classifyChange(tr),
+					)
+				}
+			})
+
+			return Promise.resolve()
+		},
+
 		onChange({
 			context,
 			documentName,
+			transactionOrigin,
 		}: {
 			context?: {
 				session?: AuthSession | null
 				system?: boolean
 				userId?: string
+				actor?: {
+					kind: string
+					clientId: string | null
+				}
 			} | null
 			documentName: string
+			transactionOrigin?: unknown
 		}) {
 			documentSystemOnly.set(
 				documentName,
@@ -322,6 +394,20 @@ export function createDocumentHooks({ auth, core, log }: DocumentHookDeps) {
 				return Promise.resolve()
 			}
 
+			// a change the listener did not see counts as an edit of
+			// the content. A change to comments alone makes nobody a
+			// maintainer or an editor.
+			const change = changesByOrigin.get(
+				transactionOrigin as object,
+			) ?? {
+				content: true,
+				title: false,
+				icon: false,
+			}
+			if (!change.content && !change.title && !change.icon) {
+				return Promise.resolve()
+			}
+
 			let set = documentMaintainers.get(documentName)
 			if (!set) {
 				set = new Set()
@@ -332,6 +418,34 @@ export function createDocumentHooks({ auth, core, log }: DocumentHookDeps) {
 			// latest editor moves to the end.
 			set.delete(userId)
 			set.add(userId)
+
+			// a socket edit is the user's own. Only a batch core sends
+			// for an agent carries an actor.
+			const actor = context?.session
+				? undefined
+				: context?.actor
+			const editor: Editor = {
+				userId,
+				kind: actor?.kind ?? "user",
+				clientId: actor?.clientId ?? null,
+			}
+
+			let editors = documentEditors.get(documentName)
+			if (!editors) {
+				editors = new Map()
+				documentEditors.set(documentName, editors)
+			}
+
+			if (change.content) {
+				editors.set(
+					`${editor.kind}:${userId}:${editor.clientId ?? ""}`,
+					editor,
+				)
+			}
+
+			if (change.title) {
+				documentRenamers.set(documentName, editor)
+			}
 
 			return Promise.resolve()
 		},
@@ -400,6 +514,8 @@ export function createDocumentHooks({ auth, core, log }: DocumentHookDeps) {
 							icon: branch.icon,
 							content: branch.content,
 							maintainers: [],
+							editors: [],
+							renamer: null,
 							rawContent: encodeState(
 								ydoc,
 							),
@@ -417,15 +533,26 @@ export function createDocumentHooks({ auth, core, log }: DocumentHookDeps) {
 			document: ConnectedDocument
 			lastContext?: { system?: boolean } | null
 		}) {
-			// both maps describe the window this persist closes, so
-			// they are drained before anything that can fail: a
-			// throw on the way to core must not leave one window's
-			// answer standing for the next.
+			// each map below describes the window this persist
+			// closes, so it is drained before anything that can
+			// fail: a throw on the way to core must not leave one
+			// window's answer standing for the next.
 			const maintainers = Array.from(
 				documentMaintainers.get(data.documentName) ??
 					[],
 			)
 			documentMaintainers.delete(data.documentName)
+
+			const editors = Array.from(
+				documentEditors
+					.get(data.documentName)
+					?.values() ?? [],
+			)
+			documentEditors.delete(data.documentName)
+
+			const renamer =
+				documentRenamers.get(data.documentName) ?? null
+			documentRenamers.delete(data.documentName)
 
 			// nothing but core changed the document, so the persist
 			// carries core's own permission and a protected branch
@@ -440,6 +567,26 @@ export function createDocumentHooks({ auth, core, log }: DocumentHookDeps) {
 			documentSystemOnly.delete(data.documentName)
 
 			const persist = (async () => {
+				// the document is read before the first await, in the
+				// step that drained the maps above. A change that lands
+				// while the branch resolves goes to the next persist,
+				// together with who made it.
+				const update = {
+					name: documentTitle(data.document),
+					icon: data.document
+						.getText("icon")
+						.toJSON(),
+					content: transformer.fromYdoc(
+						data.document,
+						"content",
+					) as unknown,
+					maintainers,
+					editors,
+					renamer,
+					rawContent: encodeState(data.document),
+					system,
+				}
+
 				const { documentId, branchIdentifier } =
 					parseDocumentName(data.documentName)
 				const branchId = await resolveBranchId(
@@ -451,23 +598,7 @@ export function createDocumentHooks({ auth, core, log }: DocumentHookDeps) {
 				await core.storeBranchContent(
 					documentId,
 					branchId,
-					{
-						name: documentTitle(
-							data.document,
-						),
-						icon: data.document
-							.getText("icon")
-							.toJSON(),
-						content: transformer.fromYdoc(
-							data.document,
-							"content",
-						) as unknown,
-						maintainers,
-						rawContent: encodeState(
-							data.document,
-						),
-						system,
-					},
+					update,
 				)
 			})()
 
@@ -538,6 +669,7 @@ interface HocuspocusServer {
 	instance: Hocuspocus
 	flushDocument: (documentName: string) => Promise<void>
 	resetConnections: (documentName: string) => void
+	closeUserConnections: (userId: string) => void
 }
 
 export function createHocuspocus(deps: DocumentHookDeps): HocuspocusServer {
@@ -569,6 +701,9 @@ export function createHocuspocus(deps: DocumentHookDeps): HocuspocusServer {
 			flushDocument(instance, documentName),
 		resetConnections: (documentName) => {
 			resetConnections(instance, documentName)
+		},
+		closeUserConnections: (userId) => {
+			closeUserConnections(instance, userId)
 		},
 	}
 }

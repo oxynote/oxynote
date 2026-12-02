@@ -20,23 +20,21 @@ mailpit, since the example runs without email.
 - **`make prod-build`** (repo root) builds it. Core's binary must come from
   goreleaser, never `go build`; the target stages it into `.build/` for the
   Dockerfile's COPY, so a bare `docker build` fails on that COPY by design.
-- **`make e2e-prod`** is the only thing that exercises the image as an
-  operator installs it, and CI runs it only as a release gate. Run it
+- **`make e2e-prod`** is the only thing that exercises a locally built image
+  as an operator installs it, and CI runs it only as a release gate. Run it
   locally for any change to the Dockerfile, the Caddyfile or the launcher.
   See [e2e/AGENTS.md](../../e2e/AGENTS.md).
 - **`make prod-publish`** is the release build, run only by
   [release.yml](../../.github/workflows/release.yml) on a tag. It uses
   `goreleaser build` (not `release`, which would also publish
-  `ghcr.io/oxynote/core`), so core reports the tag as its version and
-  `production` as its environment, and pushes exactly two tags: `latest`
+  `ghcr.io/oxynote/core`) and pushes exactly two tags: `latest`
   and the bare semver (`v1.2.3` → `:1.2.3`), each for `linux/amd64` and
   `linux/arm64`. Local builds (`prod-build`, `e2e-prod`) target only the
   Docker engine's own architecture, so CI's release gate tests amd64
   alone.
 - **`server.json`** is the image's entry in the official MCP Registry.
-  After a release, set its `version` to the tag and run
-  `mcp-publisher publish docker/prod/server.json`. The URL path must match
-  the Caddyfile's `/core` route.
+  The release workflow publishes it with `version` set to the tag. Keep
+  0.0.0 here. The URL path must match the Caddyfile's `/core` route.
 
 ## Invariants
 
@@ -70,6 +68,9 @@ mailpit, since the example runs without email.
   instead of adding variables, generate secrets instead of exposing them,
   and never leak an internal dependency's name into a public variable. An
   undeclared `OXYNOTE_*` variable is a boot error.
+  A new variable also goes in `helm/values.schema.json`: in
+  `extraEnv`'s name list, and in `env` too unless it carries a secret.
+  `node scripts/check-helm-env.mjs` fails until it does.
 - **Secrets precedence** (`launcher/src/secrets.ts`): explicit env (never
   persisted) → existing volume file → generate and persist 0600. The
   data-source override may carry a whole keyring; the generated file holds
@@ -80,6 +81,13 @@ mailpit, since the example runs without email.
   killed outright or a boot that fails before any child exists, and reads
   the disable switch from `process.env` because an invalid environment is
   one of the failures worth reporting.
+- **`backup` and `restore` are launcher commands** (`launcher/src/command.ts`),
+  each with a wrapper in `commands/`. A restore commits with
+  `restore/committed`, and `finishRestore` (`staging.ts`) completes it at
+  the next boot, before anything reads the volume. A new part of the data
+  volume goes in backup's file list, restore's `target` and staging's
+  `parts`. A new Postgres schema in core goes in `loadExternal`'s DROP
+  list.
 - **Crash policy: die, don't restart.** Any child exit tears the rest down
   and exits nonzero; restarts belong to the container runtime.
 - **Every emitted line is a JSON record with a `service` field**
@@ -100,9 +108,10 @@ mailpit, since the example runs without email.
 Follows [server/auth-realtime](../../server/auth-realtime/AGENTS.md)'s
 conventions: tabs-at-8 prettier, no semicolons, explicit `.js` import
 extensions, type-aware eslint, knip, vitest with concurrent tests and the
-context-local `expect`. `src/index.ts` is the only module with side effects
-and is excluded from coverage; everything else is a factory taking its
-dependencies and is fully tested.
+context-local `expect`. `src/index.ts` is the composition root: the only
+module that reads the environment or installs signal handlers, and excluded
+from coverage. The other modules take their settings as arguments and are
+fully tested, against real temp folders where they touch files.
 
 ```sh
 cd docker/prod/launcher

@@ -3,9 +3,9 @@
 import { Avatar, Style } from "@dicebear/core"
 import planets from "@dicebear/styles/planets.json"
 import shadows from "@dicebear/styles/shadows.json"
+import { fnv1a } from "~/utils/hash"
 
-export type AvatarKind =
-	"user" | "organization" | "deleted-user" | "invited-user"
+export type AvatarKind = "user" | "organization" | "deleted-user"
 
 // the warm half of the planet colours the style ships
 const PLANET_COLORS = ["e27a8c", "e37f64", "d88a40", "c1982a", "d67cb2"]
@@ -14,6 +14,8 @@ const STAR_PROBABILITY = 25
 const STAR_SCALE = 3
 const SPARKLE_SCALE = 2.2
 const MOON_SCALE = 1.6
+// one organization in this many gets a moving planet
+const ANIMATED_ONE_IN = 5
 
 const userStyle = new Style(shadows)
 const organizationStyle = new Style(readablePlanets())
@@ -21,9 +23,8 @@ const cache = new Map<string, string>()
 
 // the default picture of a user or an organization, as a data uri. The same
 // seed always gives the same picture. Every deleted user shares one grey
-// picture, and every invited user another, so those kinds take no seed. The
-// picture carries no title: a screen reader ignores one inside an image,
-// and reads the image's alt text
+// picture, so that kind takes no seed. The picture carries no title: a
+// screen reader ignores one inside an image, and reads the image's alt text
 export function defaultAvatar(kind: AvatarKind, seed = ""): string {
 	const key = `${kind}:${seed}`
 	const cached = cache.get(key)
@@ -55,19 +56,9 @@ function draw(kind: AvatarKind, seed: string) {
 		})
 	}
 
-	if (kind === "invited-user") {
-		return new Avatar(userStyle, {
-			seed: kind,
-			backgroundColor: "#e0e7ef",
-			inkColor: "#94a3b8",
-		})
-	}
-
-	// always a still planet. The browser redraws an animated one on every
-	// frame for as long as the page is open
 	return new Avatar(organizationStyle, {
 		seed,
-		animationVariant: "none",
+		animation: fnv1a(seed) % ANIMATED_ONE_IN === 0,
 		planetColor: PLANET_COLORS,
 		starVariant: ["large", "sparkle"],
 		moonsVariant: ["one", "two"],

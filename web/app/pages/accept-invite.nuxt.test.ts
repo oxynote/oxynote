@@ -277,7 +277,7 @@ describe("<accept-invite>", { concurrent: false }, () => {
 		}) => {
 			const { activations } = mockAcceptance({
 				accept: () => {
-					throw createError({ statusCode: 500 })
+					throw createError({ status: 500 })
 				},
 			})
 			const wrapper = await mountInvite()
@@ -305,7 +305,7 @@ describe("<accept-invite>", { concurrent: false }, () => {
 		}) => {
 			const { accepts, signOuts } = mockAcceptance({
 				activate: () => {
-					throw createError({ statusCode: 500 })
+					throw createError({ status: 500 })
 				},
 			})
 			const wrapper = await mountInvite()
@@ -333,10 +333,10 @@ describe("<accept-invite>", { concurrent: false }, () => {
 		}) => {
 			const { signOuts } = mockAcceptance({
 				activate: () => {
-					throw createError({ statusCode: 500 })
+					throw createError({ status: 500 })
 				},
 				signOut: () => {
-					throw createError({ statusCode: 500 })
+					throw createError({ status: 500 })
 				},
 			})
 			const wrapper = await mountInvite()
@@ -375,7 +375,7 @@ describe("<accept-invite>", { concurrent: false }, () => {
 		}) => {
 			const { signOuts } = mockAcceptance({
 				signOut: () => {
-					throw createError({ statusCode: 500 })
+					throw createError({ status: 500 })
 				},
 			})
 			const wrapper = await mountInvite()

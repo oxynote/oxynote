@@ -9,6 +9,7 @@ import { useBlockVariables } from "../../variables"
 import { mergeQueryLogs } from "../rows"
 import { LineFormat, type LogDialect, type LogFilter } from "../dialect"
 import { lokiDialect } from "../loki"
+import { victoriaLogsDialect } from "../victorialogs"
 import type { LogConfig } from "../utils"
 import { volumeBuckets } from "../volume"
 import {
@@ -54,6 +55,11 @@ const ROW_HEIGHT_PX = 33
 // reader scrolls one screen. After a faster scroll, the block shows its
 // spinner for a moment.
 const NEAR_VIEWPORT_MARGIN = "100% 0%"
+// the query language of each log source
+const DIALECTS: Partial<Record<DataSourceType, LogDialect>> = {
+	[DataSourceType.Loki]: lokiDialect,
+	[DataSourceType.VictoriaLogs]: victoriaLogsDialect,
+}
 
 const props = defineProps<{
 	config: LogConfig
@@ -115,7 +121,7 @@ const dialect = computed<LogDialect | null>(() => {
 		(s) => s.id === props.config.dataSourceId,
 	)
 
-	return source?.type === DataSourceType.Loki ? lokiDialect : null
+	return (source && DIALECTS[source.type]) ?? null
 })
 // a filter on a key read from a line runs on every query, so it needs
 // every query to let it through
@@ -130,6 +136,11 @@ const refreshIntervalMs = computed(() =>
 			RefreshInterval.M5,
 	),
 )
+
+// set when the interval changes before the route's ids exist, so the
+// deadline is moved once they do
+const intervalChangedBeforeIds = ref(false)
+
 const fetchLogs = useLogs(
 	() => props.config.dataSourceId,
 	() => {
@@ -250,6 +261,39 @@ onMounted(() => {
 	void refreshData()
 })
 
+// the timer restarts when the interval changes. Move the saved deadline to
+// the new interval without making the block due, so changing the variable
+// quickly does not fire a request for each change.
+watch(refreshIntervalMs, () => {
+	if (!editorStore.activeDocumentId || !editorStore.activeBranchId) {
+		intervalChangedBeforeIds.value = true
+
+		return
+	}
+
+	editorStore.setLogBlockNextRefreshTimestamp(
+		props.uid,
+		refreshIntervalMs.value,
+	)
+})
+
+// the ids arrive with the route, often after the block has mounted, so a
+// change that arrives first is applied when they do
+watch(
+	[() => editorStore.activeDocumentId, () => editorStore.activeBranchId],
+	([docId, branchId]) => {
+		if (!intervalChangedBeforeIds.value || !docId || !branchId) {
+			return
+		}
+
+		intervalChangedBeforeIds.value = false
+		editorStore.setLogBlockNextRefreshTimestamp(
+			props.uid,
+			refreshIntervalMs.value,
+		)
+	},
+)
+
 watch(near, (isNear) => {
 	if (isNear && refreshWhenNear.value) {
 		void readNewData()
@@ -345,9 +389,18 @@ function viewParams(): LogQueriesParams | null {
 	}
 }
 
-// a key keeps one filter, so a new value for it replaces the old one
+// a key keeps one filter, so a new value for it replaces the old one. A
+// source that names a field and a line key alike keeps one filter for each.
 function addFilter(filter: LogFilter) {
-	filters.value = [...filters.value.filter((f) => f.key !== filter.key), filter]
+	const sharesNames = dialect.value?.keepsLineKeyNames
+
+	filters.value = [
+		...filters.value.filter(
+			(f) =>
+				f.key !== filter.key || (sharesNames && f.format !== filter.format),
+		),
+		filter,
+	]
 }
 
 function setExpanded(id: string, expanded: boolean) {

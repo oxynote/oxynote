@@ -12,6 +12,7 @@ const emit = defineEmits<{
 }>()
 
 const { changeColorTheme, color } = useAppearance()
+const { canRoleEdit } = useAuthSession()
 </script>
 
 <template>
@@ -34,11 +35,11 @@ const { changeColorTheme, color } = useAppearance()
 							/>
 						</ShadcnUiAvatarFallback>
 					</ShadcnUiAvatar>
-					<div class="flex items-center gap-0.5">
-						<span class="font-medium">
+					<div class="flex min-w-0 items-center gap-0.5">
+						<span class="truncate font-medium">
 							{{ props.workspaceName || $t("sidebar.default-workspace-name") }}
 						</span>
-						<Icon name="lucide:chevron-down" class="mt-[0.15rem]" />
+						<Icon name="lucide:chevron-down" class="mt-[0.15rem] shrink-0" />
 					</div>
 				</ShadcnUiSidebarMenuButton>
 			</ShadcnUiDropdownMenuTrigger>
@@ -100,6 +101,7 @@ const { changeColorTheme, color } = useAppearance()
 				</ShadcnUiDropdownMenuItem>
 			</ShadcnUiDropdownMenuContent>
 			<ShortcutTooltip
+				v-if="canRoleEdit"
 				side="bottom"
 				:shortcut="SHORTCUT_ACTIONS.createNewDocument"
 			>

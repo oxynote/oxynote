@@ -15,6 +15,7 @@ import (
 	"github.com/guregu/null/v5"
 	datasourceCore "github.com/oxynote/oxynote/server/core/internal/datasource"
 	datasourceMock "github.com/oxynote/oxynote/server/core/internal/datasource/_mock"
+	"github.com/oxynote/oxynote/server/core/internal/datasource/credentials"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/processor"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/internal/variable"
@@ -55,11 +56,11 @@ func hasResp(code int, body string) check {
 	}
 }
 
-// hasJSONResp returns a check asserting that the response matches the
-// JSON representation of the provided value.
-func hasJSONResp(code int, v any) check {
+// hasJSONResp returns a check asserting that the response is a success
+// matching the JSON representation of the provided value.
+func hasJSONResp(v any) check {
 	return func(t *testing.T, _ *DBMock, _ *runnerMock, _ *VariableManagerMock, rec *httptest.ResponseRecorder, _ *bytes.Buffer) {
-		assert.Equal(t, code, rec.Code)
+		assert.Equal(t, http.StatusOK, rec.Code)
 
 		exp, err := json.Marshal(v)
 		require.NoError(t, err)
@@ -167,11 +168,11 @@ func wasRunnersEvictCalled(count int) check {
 	}
 }
 
-// wasExecutorPrometheusCalled returns a check asserting the number of
-// Runner.Prometheus calls.
-func wasExecutorPrometheusCalled(count int) check {
+// wasExecutorMetricsCalled returns a check asserting the number of
+// Runner.Metrics calls.
+func wasExecutorMetricsCalled(count int) check {
 	return func(t *testing.T, _ *DBMock, exec *runnerMock, _ *VariableManagerMock, _ *httptest.ResponseRecorder, _ *bytes.Buffer) {
-		require.Len(t, exec.runner.PrometheusCalls(), count)
+		require.Len(t, exec.runner.MetricsCalls(), count)
 	}
 }
 
@@ -208,7 +209,7 @@ func stubDataSource(typ datasourceCore.Type) *datasourceCore.DataSource {
 // the given credentials JSON.
 func stubDataSourceWithCredentials(creds string) *datasourceCore.DataSource {
 	ds := stubDataSource(datasourceCore.TypePostgreSQL)
-	ds.Credentials = processor.NewCredentials([]byte(creds))
+	ds.Credentials = stubCredentials(creds)
 
 	return ds
 }
@@ -253,10 +254,10 @@ func prepRequest(method, target, body string, session bool, id string) *http.Req
 // refusal that stands in for a data source that cannot serve any of
 // them.
 type clientMocks struct {
-	// prometheus, sql, postgreSQL, mySQL and logSource are the clients
+	// metrics, sql, postgreSQL, mySQL and logSource are the clients
 	// the accessors return. A check reads back what the handler asked
 	// them.
-	prometheus *datasourceMock.Prometheus
+	metrics    *datasourceMock.Metrics
 	sql        *datasourceMock.SQL
 	postgreSQL *datasourceMock.PostgreSQL
 	mySQL      *datasourceMock.MySQL
@@ -338,8 +339,8 @@ func prepHandler(db *DBMock, clients *clientMocks, vars *VariableManagerMock) (*
 		clients = &clientMocks{}
 	}
 
-	if clients.prometheus == nil {
-		clients.prometheus = &datasourceMock.Prometheus{}
+	if clients.metrics == nil {
+		clients.metrics = &datasourceMock.Metrics{}
 	}
 
 	if clients.sql == nil {
@@ -371,12 +372,12 @@ func prepHandler(db *DBMock, clients *clientMocks, vars *VariableManagerMock) (*
 		TestConnectionFunc: func(context.Context) (processor.ConnectionStatus, error) {
 			return clients.status, clients.statusErr
 		},
-		PrometheusFunc: func(context.Context) (datasourceCore.Prometheus, error) {
+		MetricsFunc: func(context.Context) (datasourceCore.Metrics, error) {
 			if clients.err != nil {
 				return nil, clients.err
 			}
 
-			return clients.prometheus, nil
+			return clients.metrics, nil
 		},
 		SQLFunc: func(context.Context) (datasourceCore.SQL, error) {
 			if clients.err != nil {
@@ -439,7 +440,7 @@ func Test_NewHandler(t *testing.T) {
 }
 
 func Test_Handler_CreateDataSource(t *testing.T) {
-	body := `{"type":"prometheus","name":"test-source","url":"http://source.test","credentials":{"username":"user"}}`
+	body := `{"type":"prometheus","name":"test-source","url":"http://source.test","credentials":{"kind":"basic","username":"user"}}`
 
 	cc := map[string]struct {
 		DB          *DBMock
@@ -527,7 +528,10 @@ func Test_Handler_CreateDataSource(t *testing.T) {
 
 					exp, err := json.Marshal(dataSourceResponse{
 						DataSource: *ds,
-						Configured: map[string]bool{"username": true},
+						Credentials: credentials.Public{
+							Kind:       credentials.KindBasic,
+							Configured: map[string]bool{"username": true},
+						},
 					})
 					require.NoError(t, err)
 					assert.JSONEq(t, string(exp), rec.Body.String())
@@ -540,7 +544,7 @@ func Test_Handler_CreateDataSource(t *testing.T) {
 			Clients: &clientMocks{status: processor.ConnectionStatusSuccess, statusErr: nil},
 			Body:    `{"type":"prometheus","name":"test-source","url":"http://source.test","credentials":[1]}`,
 			Checks: checks(
-				hasResp(http.StatusBadRequest, `{"code":"data_source.invalid_credentials","message":"credentials must be an object of strings"}`),
+				hasResp(http.StatusBadRequest, `{"code":"data_source.invalid_credentials","message":"The credentials are not valid for this data source."}`),
 				func(t *testing.T, db *DBMock, exec *runnerMock, _ *VariableManagerMock, _ *httptest.ResponseRecorder, _ *bytes.Buffer) {
 					t.Helper()
 
@@ -558,9 +562,18 @@ func Test_Handler_CreateDataSource(t *testing.T) {
 				wasDBInsertDataSourceCalled(0),
 			),
 		},
+		"Error returned by CreateInput.Validate for a URL that does not parse": {
+			Body: `{"type":"prometheus","name":"test-source","url":"http://source.test/%","credentials":{"kind":"basic","username":"user"}}`,
+			Checks: checks(
+				hasResp(http.StatusBadRequest, `{"code":"data_source.invalid_url","message":"invalid data source URL"}`),
+				wasRunnersRunnerCalled(0),
+				wasExecutorTestConnectionCalled(0),
+				wasDBInsertDataSourceCalled(0),
+			),
+		},
 		"Successful creation with padded upper case type": {
 			Clients: &clientMocks{status: processor.ConnectionStatusSuccess, statusErr: nil},
-			Body:    `{"type":" Prometheus ","name":"test-source","url":"http://source.test","credentials":{"username":"user"}}`,
+			Body:    `{"type":" Prometheus ","name":"test-source","url":"http://source.test","credentials":{"kind":"basic","username":"user"}}`,
 			Checks: checks(
 				func(t *testing.T, db *DBMock, _ *runnerMock, _ *VariableManagerMock, rec *httptest.ResponseRecorder, _ *bytes.Buffer) {
 					t.Helper()
@@ -628,7 +641,7 @@ func Test_Handler_FetchDataSource(t *testing.T) {
 				wasDBFetchDataSourceCalled(1),
 			),
 		},
-		"Error returned by Credentials.Configured": {
+		"Error returned by Credentials.Public": {
 			DB: stubDB(stubDataSourceWithCredentials(`{`), nil),
 			ID: _testID.String(),
 			Checks: checks(
@@ -640,18 +653,21 @@ func Test_Handler_FetchDataSource(t *testing.T) {
 			DB: stubDB(stubDataSource(datasourceCore.TypePrometheus), nil),
 			ID: _testID.String(),
 			Checks: checks(
-				hasJSONResp(http.StatusOK, stubDataSource(datasourceCore.TypePrometheus)),
+				hasJSONResp(stubDataSource(datasourceCore.TypePrometheus)),
 				wasDBFetchDataSourceCalled(1),
 			),
 		},
 		// which credentials are set is shown, never their values.
 		"Successful fetch with credentials": {
-			DB: stubDB(stubDataSourceWithCredentials(`{"username":"user","password":"pass","caCertificate":"pem"}`), nil),
+			DB: stubDB(stubDataSourceWithCredentials(`{"kind":"basic","username":"user","password":"pass","caCertificate":"pem"}`), nil),
 			ID: _testID.String(),
 			Checks: checks(
-				hasJSONResp(http.StatusOK, dataSourceResponse{
+				hasJSONResp(dataSourceResponse{
 					DataSource: *stubDataSource(datasourceCore.TypePostgreSQL),
-					Configured: map[string]bool{"username": true, "password": true, "caCertificate": true},
+					Credentials: credentials.Public{
+						Kind:       credentials.KindBasic,
+						Configured: map[string]bool{"username": true, "password": true, "caCertificate": true},
+					},
 				}),
 				wasDBFetchDataSourceCalled(1),
 			),
@@ -856,7 +872,7 @@ func Test_Handler_FetchDataSources(t *testing.T) {
 				wasDBFetchDataSourcesCalled(1),
 			),
 		},
-		"Error returned by Credentials.Configured": {
+		"Error returned by Credentials.Public": {
 			DB: &DBMock{
 				FetchDataSourcesFunc: func(_ context.Context, _ string) ([]datasourceCore.DataSource, error) {
 					return []datasourceCore.DataSource{*stubDataSourceWithCredentials(`{`)}, nil
@@ -872,16 +888,19 @@ func Test_Handler_FetchDataSources(t *testing.T) {
 				FetchDataSourcesFunc: func(_ context.Context, _ string) ([]datasourceCore.DataSource, error) {
 					return []datasourceCore.DataSource{
 						*stubDataSource(datasourceCore.TypePrometheus),
-						*stubDataSourceWithCredentials(`{"caCertificate":"pem"}`),
+						*stubDataSourceWithCredentials(`{"kind":"token","token":"secret","caCertificate":"pem"}`),
 					}, nil
 				},
 			},
 			Checks: checks(
-				hasJSONResp(http.StatusOK, []dataSourceResponse{
+				hasJSONResp([]dataSourceResponse{
 					{DataSource: *stubDataSource(datasourceCore.TypePrometheus)},
 					{
 						DataSource: *stubDataSource(datasourceCore.TypePostgreSQL),
-						Configured: map[string]bool{"caCertificate": true},
+						Credentials: credentials.Public{
+							Kind:       credentials.KindToken,
+							Configured: map[string]bool{"token": true, "caCertificate": true},
+						},
 					},
 				}),
 				wasDBFetchDataSourcesCalled(1),
@@ -1029,7 +1048,7 @@ func Test_Handler_UpdateDataSource(t *testing.T) {
 				wasRunnersEvictCalled(0),
 			),
 		},
-		"Error returned by Credentials.Configured": {
+		"Error returned by Credentials.Public": {
 			DB:      stubDB(stubDataSourceWithCredentials(`[1]`), nil),
 			Clients: &clientMocks{status: processor.ConnectionStatusSuccess, statusErr: nil},
 			Body:    body,
@@ -1291,48 +1310,6 @@ func Test_Handler_substitute(t *testing.T) {
 	}
 }
 
-func Test_newDataSourceResponse(t *testing.T) {
-	cc := map[string]struct {
-		DataSource *datasourceCore.DataSource
-		Result     dataSourceResponse
-		Err        error
-	}{
-		"Error returned by Credentials.Configured": {
-			DataSource: stubDataSourceWithCredentials(`[1]`),
-			Err:        assert.AnError,
-		},
-		"No credentials": {
-			DataSource: stubDataSource(datasourceCore.TypePrometheus),
-			Result: dataSourceResponse{
-				DataSource: *stubDataSource(datasourceCore.TypePrometheus),
-				Configured: map[string]bool{},
-			},
-		},
-		"Some credentials set": {
-			DataSource: stubDataSourceWithCredentials(`{"username":"user","caCertificate":"pem"}`),
-			Result: dataSourceResponse{
-				DataSource: *stubDataSourceWithCredentials(`{"username":"user","caCertificate":"pem"}`),
-				Configured: map[string]bool{"username": true, "caCertificate": true},
-			},
-		},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			res, err := newDataSourceResponse(c.DataSource)
-			testutil.AssertEqualError(t, c.Err, err)
-
-			if err != nil {
-				return
-			}
-
-			assert.Equal(t, c.Result, res)
-		})
-	}
-}
-
 func Test_Handler_persistDataSourceStatus(t *testing.T) {
 	cc := map[string]struct {
 		DB     *DBMock
@@ -1381,4 +1358,14 @@ func Test_Handler_persistDataSourceStatus(t *testing.T) {
 			}
 		})
 	}
+}
+
+// stubCredentials returns credentials holding the given JSON.
+func stubCredentials(data string) credentials.Credentials {
+	var creds credentials.Credentials
+	if err := creds.UnmarshalJSON([]byte(data)); err != nil {
+		panic("cannot set test credentials: " + err.Error())
+	}
+
+	return creds
 }

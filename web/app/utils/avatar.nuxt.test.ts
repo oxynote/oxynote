@@ -30,18 +30,6 @@ describe("defaultAvatar", () => {
 		)
 	})
 
-	it("draws every invited user the same", ({ expect }) => {
-		expect(defaultAvatar("invited-user", "ada")).toBe(
-			defaultAvatar("invited-user"),
-		)
-	})
-
-	it("draws an invited user unlike a deleted one", ({ expect }) => {
-		expect(defaultAvatar("invited-user")).not.toBe(
-			defaultAvatar("deleted-user"),
-		)
-	})
-
 	it("draws a deleted user in grey", ({ expect }) => {
 		const colors = svg(defaultAvatar("deleted-user")).match(/#[0-9a-f]{6}/gi)
 
@@ -88,17 +76,24 @@ describe("defaultAvatar", () => {
 		).join("")
 
 		// the style's large star has a radius of 1.4
-		expect(pictures).toMatch(
-			/id="star-large-[^"]+"><g[^>]*><circle[^>]*r="4\.2"/,
-		)
+		expect(pictures).toMatch(/id="star-large-[^"]+"><circle[^>]*r="4\.2"/)
 	})
 
-	it("never animates an organization", ({ expect }) => {
-		const animated = Array.from({ length: 50 }, (_, i) =>
+	it("animates the planet of about one organization in five", ({ expect }) => {
+		const animated = Array.from({ length: 1000 }, (_, i) =>
 			svg(defaultAvatar("organization", `org-${i}`)).includes("@keyframes"),
-		)
+		).filter(Boolean)
 
-		expect(animated).not.toContain(true)
+		expect(animated).toHaveLength(198)
+	})
+
+	it("animates the planet of the same organization every time", ({
+		expect,
+	}) => {
+		expect(svg(defaultAvatar("organization", "org-75"))).toContain("@keyframes")
+		expect(svg(defaultAvatar("organization", "org-0"))).not.toContain(
+			"@keyframes",
+		)
 	})
 })
 

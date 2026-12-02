@@ -2,6 +2,16 @@ import { describe, it } from "vitest"
 import { LineFormat, type LogFilter } from "./dialect"
 import { lokiDialect } from "./loki"
 
+// 25.0 as the line writes it
+const RAW_25 = (JSON as JSON & { rawJSON: (text: string) => unknown }).rawJSON(
+	"25.0",
+)
+
+// an integer past 2^53 as the line writes it
+const RAW_BIG = (JSON as JSON & { rawJSON: (text: string) => unknown }).rawJSON(
+	"9007199254740993",
+)
+
 describe("lokiDialect.withViewFilters", () => {
 	it.for([
 		{
@@ -267,6 +277,95 @@ describe("lokiDialect.lineKeyName", () => {
 	})
 })
 
+describe("lokiDialect.readsLineKey", () => {
+	it("reads the key of a JSON line that starts with white space", ({
+		expect,
+	}) => {
+		const log: Log = {
+			id: "l1",
+			time: "2026-01-01T12:00:00Z",
+			level: LogLevel.Info,
+			line: ' {"status":200}',
+			labels: {},
+			fields: {},
+		}
+
+		expect(
+			lokiDialect.readsLineKey(log, LineFormat.JSON, "status", "200"),
+		).toBe(true)
+	})
+})
+
+describe("lokiDialect.logfmtParseFailed", () => {
+	it.for([
+		{
+			name: "detects a logfmt parser error",
+			parsed: { __error__: "LogfmtParserErr" },
+			expected: true,
+		},
+		{
+			name: "ignores an error from another parser",
+			parsed: { __error__: "JSONParserErr" },
+			expected: false,
+		},
+		{
+			name: "reports success without parsed fields",
+			parsed: undefined,
+			expected: false,
+		},
+	])("$name", ({ parsed, expected }, { expect }) => {
+		const log: Log = {
+			id: "l1",
+			time: "2026-01-01T12:00:00Z",
+			level: LogLevel.Info,
+			line: "",
+			labels: {},
+			fields: {},
+			parsed,
+		}
+
+		expect(lokiDialect.logfmtParseFailed(log)).toBe(expected)
+	})
+})
+
+describe("lokiDialect.decodeLogfmtValue", () => {
+	it.for([
+		{ name: "keeps a valid bare value", input: "billing", expected: "billing" },
+		{
+			name: "rejects an equals sign in a bare value",
+			input: "bad=value",
+			expected: null,
+		},
+		{
+			name: "rejects an invalid quoted escape",
+			input: String.raw`"bad\q"`,
+			expected: null,
+		},
+		{
+			name: "decodes an escaped apostrophe",
+			input: String.raw`"a\'b"`,
+			expected: "a'b",
+		},
+		{
+			name: "decodes an escaped backslash before an apostrophe",
+			input: String.raw`"a\\'b"`,
+			expected: String.raw`a\'b`,
+		},
+		{
+			name: "accepts a literal tab in a quoted value",
+			input: '"a\tb"',
+			expected: "a\tb",
+		},
+		{
+			name: "replaces a lone surrogate with a space",
+			input: String.raw`"a\ud800b"`,
+			expected: "a b",
+		},
+	])("$name", ({ input, expected }, { expect }) => {
+		expect(lokiDialect.decodeLogfmtValue(input)).toBe(expected)
+	})
+})
+
 describe("lokiDialect.repeatsLineKey", () => {
 	it.for([
 		{
@@ -318,6 +417,68 @@ describe("lokiDialect.repeatsLineKey", () => {
 				nested: true,
 			},
 			expected: true,
+		},
+		{
+			name: "compares a number kept as written by value",
+			input: {
+				parsed: ["ms", "25"],
+				lineKey: "ms",
+				lineValue: RAW_25,
+				nested: true,
+			},
+			expected: true,
+		},
+		{
+			name: "compares a large integer written another way exactly",
+			input: {
+				parsed: ["id", "0.9007199254740993e16"],
+				lineKey: "id",
+				lineValue: RAW_BIG,
+				nested: true,
+			},
+			expected: true,
+		},
+		{
+			name: "is false for a large integer the parser gave another value",
+			input: {
+				parsed: ["id", "9007199254740992"],
+				lineKey: "id",
+				lineValue: RAW_BIG,
+				nested: true,
+			},
+			expected: false,
+		},
+		{
+			name: "is false for a large decimal the parser gave another value",
+			input: {
+				parsed: ["id", "9007199254740992.0"],
+				lineKey: "id",
+				lineValue: RAW_BIG,
+				nested: true,
+			},
+			expected: false,
+		},
+		{
+			name: "is false for a large exponent the parser gave another value",
+			input: {
+				parsed: ["id", "1e9007199254740992"],
+				lineKey: "id",
+				lineValue: (
+					JSON as JSON & { rawJSON: (text: string) => unknown }
+				).rawJSON("1e9007199254740993"),
+				nested: true,
+			},
+			expected: false,
+		},
+		{
+			name: "is false for a key that only starts like a number key",
+			input: {
+				parsed: ["ms_x", "25"],
+				lineKey: "ms",
+				lineValue: RAW_25,
+				nested: true,
+			},
+			expected: false,
 		},
 		{
 			name: "is false for a number the parser gave another value",

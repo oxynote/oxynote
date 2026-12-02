@@ -23,6 +23,11 @@ import {
 	type Operation,
 } from "./operations.js"
 
+// the packaged desktop app loads its pages from this origin. It is trusted
+// here and not through the env, because that list also feeds Better Auth's
+// checks, and the app reaches Better Auth only from its main process.
+const DESKTOP_ORIGIN = "oxynote://app"
+
 // the two things the routes ask of better-auth: the request handler
 // mounted under /auth/**, and the local JWKS the MCP session endpoint
 // verifies bearer tokens against.
@@ -61,6 +66,10 @@ export interface RouteDeps {
 	resetConnections: (documentName: string) => void
 	// the bootstrap admin, while it still has its default email.
 	findDefaultAdmin: () => Promise<DefaultAdmin | null>
+	// where the identity provider ends its session and then returns to
+	// the login page. Null without OIDC, or when the provider has no
+	// such endpoint.
+	oidcEndSessionUrl: () => Promise<string | null>
 	core: CoreClient
 }
 
@@ -85,6 +94,29 @@ function readBoolean(source: unknown, key: string): boolean | undefined {
 	const value = (source as Record<string, unknown>)[key]
 
 	return typeof value === "boolean" ? value : undefined
+}
+
+// readActor reads who an operations batch is made for. A batch with no
+// user to credit has no actor.
+function readActor(
+	body: unknown,
+): { kind: string; userId: string; clientId: string | null } | undefined {
+	const source =
+		body && typeof body === "object"
+			? (body as { actor?: unknown }).actor
+			: undefined
+
+	const kind = readString(source, "kind")
+	const userId = readString(source, "userId")
+	if (!kind || !userId) {
+		return undefined
+	}
+
+	return {
+		kind,
+		userId,
+		clientId: readString(source, "clientId") ?? null,
+	}
 }
 
 // an axios rejection carrying core's own response, which the merge route
@@ -121,6 +153,7 @@ export function createRoutes({
 	flushDocument,
 	resetConnections,
 	findDefaultAdmin,
+	oidcEndSessionUrl,
 	core,
 }: RouteDeps): Hono {
 	const app = new Hono()
@@ -208,7 +241,7 @@ export function createRoutes({
 	app.use(
 		"*",
 		cors({
-			origin: env.trustedOrigins,
+			origin: [...env.trustedOrigins, DESKTOP_ORIGIN],
 			allowMethods: [
 				"GET",
 				"POST",
@@ -235,7 +268,8 @@ export function createRoutes({
 	// and the organization limits. Null is no member limit. defaultAdmin
 	// is set while the bootstrap admin keeps its default email. Its
 	// password is set only while that still works, so the login page can
-	// show it. Lives outside the better-auth /auth/** namespace.
+	// show it. oidcDisplayName labels the OIDC button and is null without
+	// OIDC. Lives outside the better-auth /auth/** namespace.
 	app.get("/auth-config", async (c) => {
 		let defaultAdmin: {
 			email: string
@@ -263,6 +297,7 @@ export function createRoutes({
 
 		return c.json({
 			methods: authMethods(env),
+			oidcDisplayName: env.oidc?.displayName ?? null,
 			emailEnabled: env.emailEnabled,
 			singleOrganization: env.maxOrganizations === 1,
 			maxOrganizationMembers: Number.isFinite(
@@ -272,6 +307,16 @@ export function createRoutes({
 				: null,
 			defaultAdmin,
 		})
+	})
+
+	// a refused sign-in leaves the identity provider's session alive, so
+	// the next try signs in as the same user again. This ends that
+	// session, and the provider sends the browser back to the login page,
+	// where another account can sign in.
+	app.get("/oidc/end-session", async (c) => {
+		const url = await oidcEndSessionUrl()
+
+		return c.redirect(url ?? `${env.frontendUrl}/login`)
 	})
 
 	// null slots is no organization limit.
@@ -543,6 +588,8 @@ export function createRoutes({
 				icon: merged.icon,
 				content: merged.content,
 				maintainers: [],
+				editors: [],
+				renamer: null,
 				rawContent: Buffer.from(
 					Y.encodeStateAsUpdate(toDocument),
 				).toString("base64"),
@@ -638,30 +685,32 @@ export function createRoutes({
 			return c.json({ error: "invalid token" }, 401)
 		}
 
+		let role: string | null
+
 		try {
 			if (!(await store.hasOAuthConsent(clientId, userId))) {
 				return c.json({ error: "consent revoked" }, 401)
 			}
 
-			if (
-				!(await store.isOrganizationMember(
-					userId,
-					organizationId,
-				))
-			) {
-				return c.json(
-					{ error: "not an organization member" },
-					401,
-				)
-			}
+			// read per request rather than from the token, so a role
+			// change applies to the next tool call.
+			role = await store.memberRole(userId, organizationId)
 		} catch (err) {
 			Sentry.captureException(err)
 			return c.json({ error: "token validation failed" }, 500)
 		}
 
+		if (role === null) {
+			return c.json(
+				{ error: "not an organization member" },
+				401,
+			)
+		}
+
 		return c.json({
 			userId,
 			organizationId,
+			role,
 			clientId,
 			scopes,
 			expiresAt: payload.exp,
@@ -725,16 +774,19 @@ export function createRoutes({
 							.system === true
 					: false
 
-			// the user the batch is made for, such as the one the
-			// assistant acts for. The persist names them as its author.
-			const userId =
-				body && typeof body === "object"
-					? (body as { userId?: unknown }).userId
-					: undefined
+			// who the batch is made for: the assistant or an MCP client
+			// acting for a user. The persist credits its edits to them.
+			const actor = readActor(body)
 			const context = system
 				? systemOrigin.context
-				: typeof userId === "string" && userId !== ""
-					? { userId }
+				: actor
+					? {
+							userId: actor.userId,
+							actor: {
+								kind: actor.kind,
+								clientId: actor.clientId,
+							},
+						}
 					: {}
 
 			const operations =

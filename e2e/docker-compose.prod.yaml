@@ -10,11 +10,13 @@
 #
 # the same fixture rules apply:
 #   - no named volumes, so every run starts from an empty database and an
-#     empty data volume (the generated secrets are regenerated per run)
+#     empty data volume (the generated secrets are regenerated per run).
+#     The backup profile is the exception: a restore writes a volume that
+#     another container then boots from.
 #   - no container_name, and its own ports (:19080 front door, :19081 the
-#     instance without email, :19082 the single-workspace instance, :19025
-#     mailpit), so it coexists with the dev stack and the e2e dev stack
-#     alike
+#     instance without email, :19082 the single-workspace instance, :19083
+#     and :19084 the OIDC instances, :19180 keycloak, :19025 mailpit), so it
+#     coexists with the dev stack and the e2e dev stack alike
 #   - env is inlined and committed; there is nothing secret to protect
 #   - every image is pinned
 #   - no OXYNOTE_DB_DSN, OXYNOTE_VALKEY_DSN or OXYNOTE_OBJECT_STORAGE_DSN, which
@@ -30,6 +32,29 @@
 
 name: oxynote-e2e-prod
 
+x-backup-database: &backup-database
+  profiles: [backup]
+  environment:
+    - POSTGRES_USER=docs
+    - POSTGRES_PASSWORD=docs
+    - POSTGRES_DB=docs
+  healthcheck:
+    test: ["CMD", "pg_isready", "-U", "docs"]
+    interval: 2s
+
+x-backup-instance: &backup-instance
+  image: ghcr.io/oxynote/oxynote:e2e-prod
+  profiles: [backup]
+  ports:
+    - "19085:8080"
+  environment:
+    - OXYNOTE_PUBLIC_URL=http://localhost:19085
+    - OXYNOTE_MAX_ORGANIZATIONS=100000
+  # as in the example compose file. A restore inside the instance restarts
+  # it, and its boot finishes the restore.
+  restart: unless-stopped
+  stop_grace_period: 60s
+
 services:
   oxynote:
     image: ghcr.io/oxynote/oxynote:e2e-prod
@@ -44,10 +69,6 @@ services:
       # up for a day of iteration would hit a lower cap and start failing
       # signups with a full-house message.
       - OXYNOTE_MAX_ORGANIZATIONS=100000
-      # every request in a run arrives from one address, and better-auth
-      # gives sign-in and sign-up three per ten seconds between them, so the
-      # limiter would fail the suite rather than the code under test.
-      - OXYNOTE_RATE_LIMIT_DISABLED=true
     # the image ships its own layered probe (every internal service plus the
     # front door), which is what the probe container and the tests wait on.
     # Its start period is three minutes; compose inherits that.
@@ -67,9 +88,8 @@ services:
     environment:
       - OXYNOTE_PUBLIC_URL=http://localhost:19081
       - OXYNOTE_MAX_ORGANIZATION_MEMBERS=5
-      # the same two allowances as the instance above, for the same reasons.
+      # the same allowance as the instance above, for the same reason.
       - OXYNOTE_MAX_ORGANIZATIONS=100000
-      - OXYNOTE_RATE_LIMIT_DISABLED=true
     stop_grace_period: 60s
 
   # the same image with the workspace limits left at their defaults: one
@@ -85,9 +105,89 @@ services:
       - OXYNOTE_PUBLIC_URL=http://localhost:19082
       - OXYNOTE_SMTP_DSN=smtp://mailpit:1025?tls=none
       - OXYNOTE_EMAIL_FROM_ADDRESS=Oxynote <team@oxynote.io>
-      # the same limiter allowance as the instance above.
-      - OXYNOTE_RATE_LIMIT_DISABLED=true
     stop_grace_period: 60s
+
+  # the same image signing in through keycloak, with any number of
+  # workspaces. Only the OIDC sign-in tests drive it.
+  #
+  # the issuer is keycloak's address on the private network. Discovery
+  # through it sends the browser to keycloak's published port, so both
+  # sides reach keycloak at the issuer keycloak names itself.
+  oxynote-oidc:
+    image: ghcr.io/oxynote/oxynote:e2e-prod
+    ports:
+      - "19083:8080"
+    environment:
+      - OXYNOTE_PUBLIC_URL=http://localhost:19083
+      - OXYNOTE_SMTP_DSN=smtp://mailpit:1025?tls=none
+      - OXYNOTE_EMAIL_FROM_ADDRESS=Oxynote <team@oxynote.io>
+      - OXYNOTE_MAX_ORGANIZATION_MEMBERS=5
+      - OXYNOTE_MAX_ORGANIZATIONS=100000
+      - OXYNOTE_SOCIAL_LOGIN_OIDC_ISSUER_URL=http://keycloak:8080/realms/oxynote
+      - OXYNOTE_SOCIAL_LOGIN_OIDC_CLIENT_ID=oxynote
+      - OXYNOTE_SOCIAL_LOGIN_OIDC_CLIENT_SECRET=oxynote-e2e-secret
+      - OXYNOTE_SOCIAL_LOGIN_OIDC_DISPLAY_NAME=Keycloak
+    # discovery runs once at boot, and a failed one stops the image.
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    stop_grace_period: 60s
+
+  # one workspace that only keycloak signs in to, whose first user becomes
+  # the admin. Its tests share that workspace, so like the single-workspace
+  # instance above, no other test may use it.
+  oxynote-oidc-single-workspace:
+    image: ghcr.io/oxynote/oxynote:e2e-prod
+    ports:
+      - "19084:8080"
+    environment:
+      - OXYNOTE_PUBLIC_URL=http://localhost:19084
+      - OXYNOTE_SMTP_DSN=smtp://mailpit:1025?tls=none
+      - OXYNOTE_EMAIL_FROM_ADDRESS=Oxynote <team@oxynote.io>
+      - OXYNOTE_SOCIAL_LOGIN_OIDC_ISSUER_URL=http://keycloak:8080/realms/oxynote
+      - OXYNOTE_SOCIAL_LOGIN_OIDC_CLIENT_ID=oxynote
+      - OXYNOTE_SOCIAL_LOGIN_OIDC_CLIENT_SECRET=oxynote-e2e-secret
+      - OXYNOTE_SOCIAL_LOGIN_OIDC_DISPLAY_NAME=Keycloak
+      - OXYNOTE_EMAIL_PASSWORD_LOGIN_DISABLED=true
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    stop_grace_period: 60s
+
+  # the identity provider of both OIDC instances. Its realm comes from the
+  # inline config below. The tests create their own users through the admin
+  # API, and alice (verified) and bob (unverified), both with their name as
+  # password, are there for trying it by hand. The admin console is at
+  # http://localhost:19180 as admin/admin.
+  #
+  # KC_HOSTNAME is the address the browser uses. The dynamic backchannel
+  # lets the instances fetch tokens and keys through keycloak:8080, while
+  # every token still names the browser's address as its issuer.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2-3
+    command: ["start-dev", "--import-realm"]
+    environment:
+      - KC_BOOTSTRAP_ADMIN_USERNAME=admin
+      - KC_BOOTSTRAP_ADMIN_PASSWORD=admin
+      - KC_HOSTNAME=http://localhost:19180
+      - KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true
+      - KC_HEALTH_ENABLED=true
+    ports:
+      - "19180:8080"
+    configs:
+      - source: keycloak-realm
+        target: /opt/keycloak/data/import/oxynote.json
+    # the image has no curl or wget, so bash asks the management port.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '200 OK' <&3
+      interval: 5s
+      timeout: 5s
+      retries: 60
 
   # a sibling on the private network, and the only honest way to ask the
   # question the trust boundary answers: can a container that is not caddy
@@ -98,18 +198,146 @@ services:
   # ports are not published, so every such probe would pass whether the
   # services bound loopback or the wildcard.
   probe:
-    image: alpine:3.24.3
+    image: alpine:3.24.4
     command: ["sleep", "infinity"]
     depends_on:
       oxynote:
         condition: service_healthy
 
+  # tests/prod-backup-restore.test.ts backs up oxynote-backup and restores
+  # into oxynote-restored. A restore brings back the same instance, so all
+  # six serve one address, one at a time, and the test starts and stops
+  # them itself; the profile keeps them out of `up`. oxynote-legacy runs the
+  # last release before the commands existed, and oxynote-upgraded boots
+  # its volume on the image under test.
+  oxynote-backup:
+    <<: *backup-instance
+    volumes:
+      - backup-source:/oxynote/data
+    depends_on:
+      - prometheus
+
+  oxynote-restored:
+    <<: *backup-instance
+    volumes:
+      - backup-restored:/oxynote/data
+
+  oxynote-legacy:
+    <<: *backup-instance
+    image: ghcr.io/oxynote/oxynote:0.11.0@sha256:02ed0f65c4d5f1f8d8cc6751a055639fa440aba9646c73c687b8d7c5d4c1fdee
+    volumes:
+      - backup-legacy:/oxynote/data
+
+  oxynote-upgraded:
+    <<: *backup-instance
+    volumes:
+      - backup-legacy:/oxynote/data
+
+  # an instance on an external database, whose role is not the image's
+  # oxynote. A restore into it proves the dump carries no owners.
+  oxynote-external:
+    <<: *backup-instance
+    environment:
+      - OXYNOTE_PUBLIC_URL=http://localhost:19085
+      - OXYNOTE_MAX_ORGANIZATIONS=100000
+      - OXYNOTE_DB_DSN=postgresql://docs:docs@backup-postgres:5432/docs?sslmode=disable
+    volumes:
+      - backup-external:/oxynote/data
+    depends_on:
+      backup-postgres:
+        condition: service_healthy
+
+  backup-postgres:
+    <<: *backup-database
+    image: postgres:18.7-alpine
+
+  # the same on PostgreSQL 16, which rejects settings that the image's
+  # pg_dump 18 writes.
+  oxynote-external-16:
+    <<: *backup-instance
+    environment:
+      - OXYNOTE_PUBLIC_URL=http://localhost:19085
+      - OXYNOTE_MAX_ORGANIZATIONS=100000
+      - OXYNOTE_DB_DSN=postgresql://docs:docs@backup-postgres-16:5432/docs?sslmode=disable
+    volumes:
+      - backup-external-16:/oxynote/data
+    depends_on:
+      backup-postgres-16:
+        condition: service_healthy
+
+  backup-postgres-16:
+    <<: *backup-database
+    image: postgres:16.16-alpine
+
+  # the data source whose stored credential the backup test restores.
+  # Core stores a data source only once it answers.
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    profiles: [backup]
+
   # the tests read verification links out of mailpit's REST API, so its http
   # port is published rather than proxied through the image's front door —
   # which routes nothing but the product.
   mailpit:
-    image: axllent/mailpit:v1.33.0
+    image: axllent/mailpit:v1.34.0
     environment:
       - MP_QUIET=true
     ports:
       - "19025:8025"
+
+volumes:
+  backup-source:
+  backup-restored:
+  backup-legacy:
+  backup-external:
+  backup-external-16:
+
+configs:
+  keycloak-realm:
+    content: |
+      {
+        "realm": "oxynote",
+        "enabled": true,
+        "sslRequired": "none",
+        "verifyEmail": false,
+        "registrationAllowed": false,
+        "clients": [
+          {
+            "clientId": "oxynote",
+            "enabled": true,
+            "protocol": "openid-connect",
+            "publicClient": false,
+            "secret": "oxynote-e2e-secret",
+            "standardFlowEnabled": true,
+            "directAccessGrantsEnabled": false,
+            "redirectUris": [
+              "http://localhost:19083/auth-realtime/api/auth/callback/oidc",
+              "http://localhost:19084/auth-realtime/api/auth/callback/oidc"
+            ],
+            "attributes": {
+              "pkce.code.challenge.method": "S256",
+              "post.logout.redirect.uris": "http://localhost:19083/login##http://localhost:19084/login"
+            }
+          }
+        ],
+        "users": [
+          {
+            "username": "alice",
+            "email": "alice@oxynote.test",
+            "emailVerified": true,
+            "firstName": "Alice",
+            "lastName": "Example",
+            "enabled": true,
+            "credentials": [{ "type": "password", "value": "alice" }]
+          },
+          {
+            "username": "bob",
+            "email": "bob@oxynote.test",
+            "emailVerified": false,
+            "firstName": "Bob",
+            "lastName": "Example",
+            "enabled": true,
+            "credentials": [{ "type": "password", "value": "bob" }]
+          }
+        ]
+      }

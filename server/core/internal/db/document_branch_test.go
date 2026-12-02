@@ -247,7 +247,7 @@ func Test_agent_InsertDocumentBranch(t *testing.T) {
 			return tcase{
 				Document: doc,
 				Err: errutil.New(
-					http.StatusBadRequest,
+					http.StatusConflict,
 					"document_branch.duplicate_name",
 					"branch name is already in use",
 				),
@@ -520,6 +520,8 @@ func Test_agent_DeleteDocumentBranchByID(t *testing.T) {
 		OrganizationID   string
 		HookID           xid.ID
 		Err              error
+		// Check inspects what the delete left behind.
+		Check func(t *testing.T, db *DB)
 	}
 
 	cc := map[string]func(*testing.T, *DB) tcase{
@@ -549,6 +551,22 @@ func Test_agent_DeleteDocumentBranchByID(t *testing.T) {
 				BranchID:       branch.BranchID,
 				OrganizationID: branch.OrganizationID,
 				HookID:         hk.ID,
+			}
+		},
+		"Activity entries go with the branch": func(t *testing.T, db *DB) tcase {
+			entries := prepDocumentActivityEntries(t, db, 2, nil)
+			other := prepDocumentActivityEntries(t, db, 1, nil)[0]
+
+			return tcase{
+				BranchID:       entries[0].BranchID,
+				OrganizationID: entries[0].OrganizationID,
+				Check: func(t *testing.T, db *DB) {
+					assert.Empty(t, fetchStoredDocumentActivityEntries(t, db, entries[0].OrganizationID, entries[0].BranchID))
+
+					kept := fetchStoredDocumentActivityEntries(t, db, other.OrganizationID, other.BranchID)
+					require.Len(t, kept, 1)
+					assert.Equal(t, other.ID, kept[0].ID)
+				},
 			}
 		},
 		"Successful delete": func(t *testing.T, db *DB) tcase {
@@ -592,6 +610,10 @@ func Test_agent_DeleteDocumentBranchByID(t *testing.T) {
 
 			err = db.sql.Get(&id, q, args...)
 			testutil.AssertEqualError(t, sql.ErrNoRows, err)
+
+			if c.Check != nil {
+				c.Check(t, db)
+			}
 
 			if c.HookID.IsZero() {
 				return

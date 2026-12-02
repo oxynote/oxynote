@@ -27,6 +27,9 @@ const formSchema = toTypedSchema(
 			.max(50)
 			.regex(/^[a-zA-Z0-9-_' ]+$/, {
 				message: t("onboarding.welcome.errors.workspace-name-regex"),
+			})
+			.refine((name) => createNameSlug(name).length > 0, {
+				message: t("onboarding.welcome.errors.workspace-name-empty-slug"),
 			}),
 		workspaceSlug: z
 			.string()

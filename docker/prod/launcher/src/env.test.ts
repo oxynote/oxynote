@@ -55,6 +55,14 @@ describe("loadConfig", () => {
 			name: "an internal auth-realtime variable",
 			input: "OXYNOTE_AUTH_REALTIME_ADDRESS",
 		},
+		{
+			name: "the rate limiter flag",
+			input: "OXYNOTE_RATE_LIMIT_DISABLED",
+		},
+		{
+			name: "the trusted proxy list",
+			input: "OXYNOTE_TRUSTED_PROXIES",
+		},
 	])("rejects $name by name", ({ input }, { expect }) => {
 		expect(() =>
 			loadConfig(completeEnv({ [input]: "value" })),
@@ -459,6 +467,134 @@ describe("loadConfig", () => {
 		})
 	})
 
+	describe("oidc login", () => {
+		const oidc = {
+			OXYNOTE_SOCIAL_LOGIN_OIDC_ISSUER_URL:
+				"https://idp.example.com/realms/team",
+			OXYNOTE_SOCIAL_LOGIN_OIDC_CLIENT_ID: "oxynote",
+			OXYNOTE_SOCIAL_LOGIN_OIDC_CLIENT_SECRET: "secret",
+		}
+
+		it("is off without an issuer", ({ expect }) => {
+			const config = loadConfig(completeEnv())
+
+			expect(config.oidcLogin).toBeUndefined()
+			expect(config.passwordLoginDisabled).toBe(false)
+		})
+
+		it("registers the provider and leaves the defaults to auth-realtime", ({
+			expect,
+		}) => {
+			const config = loadConfig(completeEnv(oidc))
+
+			expect(config.oidcLogin).toEqual({
+				issuerUrl: "https://idp.example.com/realms/team",
+				clientId: "oxynote",
+				clientSecret: "secret",
+				displayName: "",
+				scopes: "",
+				caCertsPath: undefined,
+			})
+		})
+
+		it("passes the display name and scopes through", ({
+			expect,
+		}) => {
+			const config = loadConfig(
+				completeEnv({
+					...oidc,
+					OXYNOTE_SOCIAL_LOGIN_OIDC_DISPLAY_NAME:
+						"Keycloak",
+					OXYNOTE_SOCIAL_LOGIN_OIDC_SCOPES:
+						"openid email",
+				}),
+			)
+
+			expect(config.oidcLogin?.displayName).toBe("Keycloak")
+			expect(config.oidcLogin?.scopes).toBe("openid email")
+		})
+
+		it("takes the path of a private CA's certificates", ({
+			expect,
+		}) => {
+			const config = loadConfig(
+				completeEnv({
+					...oidc,
+					OXYNOTE_SOCIAL_LOGIN_OIDC_CA_CERTS:
+						"/oxynote/oidc-ca.pem",
+				}),
+			)
+
+			expect(config.oidcLogin?.caCertsPath).toBe(
+				"/oxynote/oidc-ca.pem",
+			)
+		})
+
+		it("lets password login be disabled when oidc is configured", ({
+			expect,
+		}) => {
+			const config = loadConfig(
+				completeEnv({
+					...oidc,
+					OXYNOTE_EMAIL_PASSWORD_LOGIN_DISABLED:
+						"true",
+				}),
+			)
+
+			expect(config.passwordLoginDisabled).toBe(true)
+		})
+
+		it.for([
+			{
+				name: "an issuer without a client secret",
+				input: {
+					...oidc,
+					OXYNOTE_SOCIAL_LOGIN_OIDC_CLIENT_SECRET:
+						undefined,
+				},
+				expected: "OXYNOTE_SOCIAL_LOGIN_OIDC_CLIENT_SECRET",
+			},
+			{
+				name: "a display name without an issuer",
+				input: {
+					OXYNOTE_SOCIAL_LOGIN_OIDC_DISPLAY_NAME:
+						"SSO",
+				},
+				expected: "OXYNOTE_SOCIAL_LOGIN_OIDC_DISPLAY_NAME",
+			},
+			{
+				name: "an issuer that is not an http URL",
+				input: {
+					...oidc,
+					OXYNOTE_SOCIAL_LOGIN_OIDC_ISSUER_URL:
+						"keycloak:8080/realms/team",
+				},
+				expected: "OXYNOTE_SOCIAL_LOGIN_OIDC_ISSUER_URL",
+			},
+			{
+				name: "a relative CA certificates path",
+				input: {
+					...oidc,
+					OXYNOTE_SOCIAL_LOGIN_OIDC_CA_CERTS:
+						"oidc-ca.pem",
+				},
+				expected: "OXYNOTE_SOCIAL_LOGIN_OIDC_CA_CERTS",
+			},
+			{
+				name: "disabled password login with no provider",
+				input: {
+					OXYNOTE_EMAIL_PASSWORD_LOGIN_DISABLED:
+						"true",
+				},
+				expected: "OXYNOTE_EMAIL_PASSWORD_LOGIN_DISABLED",
+			},
+		])("rejects $name", ({ input, expected }, { expect }) => {
+			expect(() => loadConfig(completeEnv(input))).toThrow(
+				expected,
+			)
+		})
+	})
+
 	describe("tuning", () => {
 		it("passes the values through as the strings the components parse", ({
 			expect,
@@ -467,7 +603,6 @@ describe("loadConfig", () => {
 				completeEnv({
 					OXYNOTE_MAX_ORGANIZATIONS: "10",
 					OXYNOTE_MAX_ORGANIZATION_MEMBERS: "25",
-					OXYNOTE_RATE_LIMIT_DISABLED: "true",
 					OXYNOTE_MAX_DOCUMENT_HISTORY_ENTRIES:
 						"0",
 					OXYNOTE_DOCUMENT_HISTORY_RETENTION:
@@ -478,7 +613,6 @@ describe("loadConfig", () => {
 
 			expect(config.maxOrganizations).toBe("10")
 			expect(config.maxOrganizationMembers).toBe("25")
-			expect(config.rateLimitDisabled).toBe(true)
 			expect(config.maxDocumentHistoryEntries).toBe("0")
 			expect(config.documentHistoryRetention).toBe("2160h")
 			expect(config.logLevel).toBe("DEBUG")
@@ -535,8 +669,10 @@ describe("loadConfig", () => {
 			},
 			{
 				name: "a flag spelled 1",
-				input: { OXYNOTE_RATE_LIMIT_DISABLED: "1" },
-				expected: "OXYNOTE_RATE_LIMIT_DISABLED",
+				input: {
+					OXYNOTE_CRASH_REPORTING_DISABLED: "1",
+				},
+				expected: "OXYNOTE_CRASH_REPORTING_DISABLED",
 			},
 		])("rejects $name", ({ input, expected }, { expect }) => {
 			expect(() => loadConfig(completeEnv(input))).toThrow(

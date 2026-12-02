@@ -4,11 +4,13 @@ import {
 	clearQueryCache,
 	disposeMockEndpoints,
 	mockEndpoint,
+	runInApp,
 	seedQueryData,
 } from "~/composables/api/test-helpers"
 import { mockNuxtImport } from "@nuxt/test-utils/runtime"
 import AppSidebar from "./AppSidebar.vue"
 import TagEditMenu from "./TagEditMenu.vue"
+import type { SidebarItem } from "./sidebar"
 import {
 	at,
 	clearTeleportedOverlays,
@@ -18,7 +20,10 @@ import {
 	mockAuthEndpoint,
 	mountUnderSidebarProvider,
 	openSubMenu,
+	raisedToasts,
+	refuseForRole,
 	seedAuthOrganization,
+	seedAuthSession,
 	seedCapabilities,
 	seedPersistentState,
 	settleMutations,
@@ -38,6 +43,11 @@ const DOC_ID = "doc1".padEnd(20, "0")
 const BRANCH_ID = "br1".padEnd(20, "0")
 const TAG_A = "taga".padEnd(20, "0")
 const TAG_B = "tagb".padEnd(20, "0")
+const RELEASE = {
+	version: "0.12.0",
+	notesUrl: "https://oxynote.io/blog/oxynote-v0-12",
+	updateAvailable: true,
+}
 
 function tagElement(id: string, tagName: string, color: string) {
 	return {
@@ -61,8 +71,8 @@ function treeElement() {
 }
 
 // AppSidebar refreshes the tree, the organization and the unread count on
-// mount and loads the variables, so every one of them needs an endpoint
-// behind it
+// mount and loads the variables, the user's spotlights and the latest release,
+// so every one of them needs an endpoint behind it
 function stubQueries(
 	options: {
 		tree?: unknown[]
@@ -70,6 +80,8 @@ function stubQueries(
 		unread?: number
 		gitHub?: { connected: boolean; configured: boolean }
 		slack?: { connected: boolean; configured: boolean }
+		star?: () => SpotlightState
+		release?: LatestRelease
 	} = {},
 ) {
 	mockEndpoint("GET", "/api/documents/tree", () => options.tree ?? [])
@@ -78,6 +90,10 @@ function stubQueries(
 	mockEndpoint("GET", "/api/notifications/count", () => ({
 		count: options.unread ?? 0,
 	}))
+	mockEndpoint("GET", "/api/users/spotlights", () => ({
+		star: options.star?.() ?? null,
+	}))
+	mockEndpoint("GET", "/api/releases/latest", () => options.release ?? null)
 	seedQueryData(
 		["github", "connected"],
 		options.gitHub ?? { connected: true, configured: true },
@@ -187,6 +203,31 @@ function footerRows(wrapper: Awaited<ReturnType<typeof mountSidebar>>) {
 	return wrapper
 		.get("[data-slot='sidebar-footer']")
 		.findAll("[data-slot='sidebar-menu-button']")
+}
+
+// the card's fold sits between the scrolling sections and the footer, and
+// the update row is the first row of the footer
+function spotlightFold(wrapper: Awaited<ReturnType<typeof mountSidebar>>) {
+	return wrapper.get("[data-slot='sidebar-content'] + div")
+}
+
+function updateRowFold(wrapper: Awaited<ReturnType<typeof mountSidebar>>) {
+	return wrapper.get(
+		"[data-slot='sidebar-footer'] [data-slot='sidebar-menu-item']:first-child",
+	)
+}
+
+function spotlightCloseButton(
+	wrapper: Awaited<ReturnType<typeof mountSidebar>>,
+) {
+	const button = spotlightFold(wrapper)
+		.findAll("button")
+		.find((el) => el.text() === t("sidebar.spotlight.dismiss"))
+	if (!button) {
+		throw new Error("no spotlight close button")
+	}
+
+	return button
 }
 
 function itemNamed(
@@ -451,6 +492,15 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		expect(sidebar(wrapper).emitted("create-document")).toEqual([[null]])
 	})
 
+	it("asks to create a page from the new page shortcut", async ({ expect }) => {
+		stubQueries()
+		const wrapper = await mountSidebar()
+
+		await pressNewPageShortcut()
+
+		expect(sidebar(wrapper).emitted("create-document")).toEqual([[null]])
+	})
+
 	it("asks to toggle the settings from the workspace header", async ({
 		expect,
 	}) => {
@@ -480,7 +530,7 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 	it("warns and stays put when signing out fails", async ({ expect }) => {
 		stubQueries()
 		mockAuthEndpoint("sign-out", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSidebar()
 
@@ -674,7 +724,7 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		}) => {
 			stubQueries({ gitHub: { connected: false, configured: true } })
 			mockEndpoint("GET", "/api/github/install", () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const wrapper = await mountSidebar()
 			await settleMutations()
@@ -686,6 +736,63 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			await settleMutations()
 
 			expect(toast.custom).toHaveBeenCalledTimes(1)
+		})
+
+		it.for([
+			{
+				name: "github",
+				endpoint: "/api/github/install",
+				queries: () => ({ gitHub: { connected: false, configured: true } }),
+			},
+			{
+				name: "slack",
+				endpoint: "/api/slack/install",
+				queries: () => ({ slack: { connected: false, configured: true } }),
+			},
+		])(
+			"shows only the access denied toast for a refused $name install",
+			async ({ name, endpoint, queries }, { expect }) => {
+				stubQueries(queries())
+				mockEndpoint("GET", endpoint, (_call, event) => refuseForRole(event))
+				const wrapper = await mountSidebar()
+				await settleMutations()
+
+				await itemNamed(
+					wrapper,
+					t(`sidebar.sections.next-steps.items.connect-${name}`),
+				).trigger("click")
+				await settleMutations()
+
+				expect(raisedToasts()).toMatchObject([
+					{ type: "error", title: t("general.errors.role-not-allowed") },
+				])
+			},
+		)
+
+		it("keeps the integrations out of the next steps of a member who is not an admin", async ({
+			expect,
+		}) => {
+			seedAuthSession({ id: "u1" })
+			seedAuthOrganization({
+				id: "org-1",
+				name: "Acme Corp",
+				members: [
+					{ id: "m1", userId: "u1", role: "editor", user: { name: "Ada" } },
+					{ id: "m2", userId: "u2", role: "admin", user: { name: "Linus" } },
+				],
+				invitations: [],
+			})
+			stubQueries({
+				gitHub: { connected: false, configured: true },
+				slack: { connected: false, configured: true },
+			})
+
+			const wrapper = await mountSidebar()
+			await settleMutations()
+
+			expect(wrapper.text()).not.toContain(
+				t("sidebar.sections.next-steps.heading"),
+			)
 		})
 
 		it("opens the slack install page in the browser", async ({ expect }) => {
@@ -716,7 +823,7 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		}) => {
 			stubQueries({ slack: { connected: false, configured: true } })
 			mockEndpoint("GET", "/api/slack/install", () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const wrapper = await mountSidebar()
 			await settleMutations()
@@ -890,6 +997,28 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			expect(calls).toHaveLength(1)
 		})
 
+		it("shows only the access denied toast for a refused detach", async ({
+			expect,
+		}) => {
+			stubQueries({ tags: seededTags() })
+			mockEndpoint(
+				"DELETE",
+				`/api/documents/${DOC_ID}/branches/${BRANCH_ID}/tags/${TAG_A}`,
+				(_call, event) => refuseForRole(event),
+			)
+			const wrapper = await mountSidebar()
+			await settleMutations()
+			await openFirstTag(wrapper)
+			await openRowMenu(wrapper, "Runbook")
+
+			menuItem(t("sidebar.item-dropdown-menu-buttons.remove-tag")).click()
+			await settleMutations()
+
+			expect(raisedToasts()).toMatchObject([
+				{ type: "error", title: t("general.errors.role-not-allowed") },
+			])
+		})
+
 		it("offers a tagged document only its detach action", async ({
 			expect,
 		}) => {
@@ -1007,9 +1136,62 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			expect(toast.custom).toHaveBeenCalledTimes(1)
 			expect(tagNames(wrapper)).toEqual(names)
 		})
+
+		it("shows only the access denied toast for a refused tag move", async ({
+			expect,
+		}) => {
+			stubQueries({ tags: seededTags() })
+			mockEndpoint("PUT", "/api/tags/tree", (_call, event) =>
+				refuseForRole(event),
+			)
+			const wrapper = await mountSidebar()
+			await settleMutations()
+			const names = tagNames(wrapper)
+
+			emitFromNth(
+				wrapper,
+				"SidebarNestedGroup",
+				groupIndexShowing(wrapper, at(names, 0)),
+				"update-location",
+				{
+					id: at(tagIds(wrapper), names.length - 1),
+					parentId: null,
+					insertBeforeId: at(tagIds(wrapper), 0),
+				},
+			)
+			await settleMutations()
+
+			expect(raisedToasts()).toMatchObject([
+				{ type: "error", title: t("general.errors.role-not-allowed") },
+			])
+		})
 	})
 
 	describe("page moves", { concurrent: false }, () => {
+		it("shows only the access denied toast for a refused move", async ({
+			expect,
+		}) => {
+			stubQueries({ tree: [treeElement()] })
+			mockEndpoint("PUT", "/api/documents/tree", (_call, event) =>
+				refuseForRole(event),
+			)
+			const wrapper = await mountSidebar()
+			await settleMutations()
+
+			emitFromNth(
+				wrapper,
+				"SidebarNestedGroup",
+				groupIndexShowing(wrapper, "Runbook"),
+				"update-location",
+				{ id: DOC_ID, parentId: null, insertBeforeId: null },
+			)
+			await settleMutations()
+
+			expect(raisedToasts()).toMatchObject([
+				{ type: "error", title: t("general.errors.role-not-allowed") },
+			])
+		})
+
 		it("persists a move requested by the page tree", async ({ expect }) => {
 			stubQueries({ tree: [treeElement()] })
 			const calls = mockEndpoint("PUT", "/api/documents/tree", () => ({}))
@@ -1032,7 +1214,7 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		it("warns when the move cannot be persisted", async ({ expect }) => {
 			stubQueries({ tree: [treeElement()] })
 			mockEndpoint("PUT", "/api/documents/tree", () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const wrapper = await mountSidebar()
 			await settleMutations()
@@ -1083,6 +1265,105 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			await nextTick()
 
 			expect(sidebar(wrapper).emitted("create-document")).toEqual([[DOC_ID]])
+		})
+	})
+
+	describe("for a viewer", { concurrent: false }, () => {
+		beforeEach(() => {
+			seedAuthSession({ id: "u1" })
+			seedAuthOrganization({
+				id: "org-1",
+				name: "Acme Corp",
+				members: [
+					{ id: "m1", userId: "u1", role: "viewer", user: { name: "Ada" } },
+					{ id: "m2", userId: "u2", role: "admin", user: { name: "Linus" } },
+				],
+				invitations: [],
+			})
+		})
+
+		it("lists the pages without a way to add, move or change them", async ({
+			expect,
+		}) => {
+			stubQueries({ tree: [treeElement()] })
+
+			const wrapper = await mountSidebar()
+			await settleMutations()
+
+			expect.soft(wrapper.text()).toContain("Runbook")
+			expect
+				.soft(wrapper.text())
+				.not.toContain(t("sidebar.item-placeholder-name"))
+			expect
+				.soft(wrapper.find("[data-sidebar='group-action']").exists())
+				.toBe(false)
+			expect
+				.soft(
+					wrapper
+						.get(`[data-item-id='${DOC_ID}']`)
+						.find("[data-slot='dropdown-menu-trigger']")
+						.exists(),
+				)
+				.toBe(false)
+			expect
+				.soft(
+					wrapper
+						.findAllComponents({ name: "SidebarItem" })
+						.some((item) => (item.props("item") as SidebarItem).draggable),
+				)
+				.toBe(false)
+		})
+
+		it("ignores the new page shortcut", async ({ expect }) => {
+			stubQueries()
+			const wrapper = await mountSidebar()
+
+			await pressNewPageShortcut()
+
+			expect(sidebar(wrapper).emitted("create-document")).toBeUndefined()
+		})
+
+		it("offers only the hide action on a tag", async ({ expect }) => {
+			stubQueries({ tags: seededTags() })
+			const wrapper = await mountSidebar()
+			await settleMutations()
+
+			await openRowMenu(wrapper, "Production")
+
+			expect(openMenuRows()).toEqual([
+				t("sidebar.item-dropdown-menu-buttons.hide-tag"),
+			])
+		})
+
+		it("offers no detach action on a tagged document", async ({ expect }) => {
+			stubQueries({ tags: seededTags() })
+			const wrapper = await mountSidebar()
+			await settleMutations()
+
+			await openFirstTag(wrapper)
+
+			const row = wrapper
+				.findAll("[data-item-id]")
+				.find((el) => el.attributes("data-item-id") === DOC_ID)
+			expect(row?.find("[data-slot='dropdown-menu-trigger']").exists()).toBe(
+				false,
+			)
+		})
+
+		it("keeps the tags in place", async ({ expect }) => {
+			stubQueries({ tags: seededTags() })
+
+			const wrapper = await mountSidebar()
+			await settleMutations()
+
+			expect(
+				wrapper
+					.findAllComponents({ name: "SidebarItem" })
+					.filter((item) =>
+						tagIds(wrapper).includes((item.props("item") as SidebarItem).id),
+					)
+					.map((item) => (item.props("item") as SidebarItem).draggable),
+			).toEqual([false, false])
 		})
 	})
 
@@ -1204,4 +1485,131 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			)
 		})
 	})
+
+	describe("spotlights", { concurrent: false }, () => {
+		beforeEach(() => {
+			useRuntimeConfig().public.appVersion = "0.11.0"
+			useRuntimeConfig().public.githubRepositoryURL =
+				"https://github.com/oxynote/oxynote"
+			runInApp(() =>
+				usePersistentState<string>({
+					key: "update-spotlight-collapsed-version",
+					defaultValue: "",
+					storage: { web: "local-storage" },
+				}),
+			).value = ""
+		})
+
+		afterEach(() => {
+			useRuntimeConfig().public.appVersion = ""
+			useRuntimeConfig().public.githubRepositoryURL = ""
+		})
+
+		it("shows the update card above the footer while the row stays folded", async ({
+			expect,
+		}) => {
+			stubQueries({ release: RELEASE })
+			const wrapper = await mountSidebar()
+			await settleMutations()
+
+			const card = spotlightFold(wrapper)
+			const row = updateRowFold(wrapper)
+
+			expect.soft(card.attributes("data-open")).toBeDefined()
+			expect
+				.soft(card.text())
+				.toContain(t("sidebar.spotlight.update.title", { latest: "0.12.0" }))
+			expect
+				.soft(card.text())
+				.toContain(t("sidebar.spotlight.update.text", { current: "0.11.0" }))
+			expect.soft(card.get("a").attributes("href")).toBe(RELEASE.notesUrl)
+			expect.soft(row.attributes("data-open")).toBeUndefined()
+			expect.soft(row.attributes("inert")).toBeDefined()
+		})
+
+		it("folds the closed update card into a row that links the release notes", async ({
+			expect,
+		}) => {
+			stubQueries({ release: RELEASE })
+			const wrapper = await mountSidebar()
+			await settleMutations()
+
+			await spotlightCloseButton(wrapper).trigger("click")
+
+			const card = spotlightFold(wrapper)
+			const row = updateRowFold(wrapper)
+			const link = row.get("a")
+
+			expect.soft(card.attributes("data-open")).toBeUndefined()
+			expect.soft(card.attributes("inert")).toBeDefined()
+			expect.soft(row.attributes("data-open")).toBeDefined()
+			expect.soft(row.attributes("inert")).toBeUndefined()
+			expect.soft(link.text()).toContain(t("sidebar.spotlight.update.row"))
+			expect.soft(link.text()).toContain("0.12.0")
+			expect.soft(link.attributes("href")).toBe(RELEASE.notesUrl)
+			expect.soft(link.attributes("target")).toBe("_blank")
+		})
+
+		it("dismisses the star card for good once its link is followed", async ({
+			expect,
+		}) => {
+			const writes = mockEndpoint("PUT", "/api/users/spotlights", () => null)
+			// core answers the refetch after the write with what it stored
+			stubQueries({
+				star: () =>
+					writes.length ? SpotlightState.Dismissed : SpotlightState.Shown,
+			})
+			const wrapper = await mountSidebar()
+			await settleMutations()
+
+			expect(spotlightFold(wrapper).text()).toContain(
+				t("sidebar.spotlight.star.title"),
+			)
+			expect(spotlightFold(wrapper).get("a").attributes("href")).toBe(
+				"https://github.com/oxynote/oxynote",
+			)
+
+			await spotlightFold(wrapper).get("a").trigger("click")
+			await settleMutations()
+
+			expect
+				.soft(spotlightFold(wrapper).attributes("data-open"))
+				.toBeUndefined()
+			expect.soft(writes).toHaveLength(1)
+			expect.soft(writes[0]?.body).toEqual({ star: SpotlightState.Dismissed })
+			expect.soft(toast.custom).not.toHaveBeenCalled()
+		})
+
+		it("closes the star card without a warning when it cannot be dismissed", async ({
+			expect,
+		}) => {
+			stubQueries({ star: () => SpotlightState.Shown })
+			const writes = mockEndpoint("PUT", "/api/users/spotlights", () => {
+				throw createError({ status: 500 })
+			})
+			const wrapper = await mountSidebar()
+			await settleMutations()
+
+			await spotlightCloseButton(wrapper).trigger("click")
+			await settleMutations()
+
+			expect
+				.soft(spotlightFold(wrapper).attributes("data-open"))
+				.toBeUndefined()
+			expect.soft(writes).toHaveLength(1)
+			expect.soft(toast.custom).not.toHaveBeenCalled()
+		})
+	})
 })
+
+// the shortcut listens on the window. In the test browser it is the
+// non-mac one, and the period is matched by its key code.
+async function pressNewPageShortcut() {
+	window.dispatchEvent(new KeyboardEvent("keydown", { key: "Control" }))
+	window.dispatchEvent(
+		new KeyboardEvent("keydown", { key: ".", code: "Period" }),
+	)
+	await nextTick()
+	window.dispatchEvent(new KeyboardEvent("keyup", { key: ".", code: "Period" }))
+	window.dispatchEvent(new KeyboardEvent("keyup", { key: "Control" }))
+}

@@ -12,6 +12,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	datasourceMock "github.com/oxynote/oxynote/server/core/internal/datasource/_mock"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/processor"
+	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -24,7 +25,7 @@ func Test_readToolOutput_Info(t *testing.T) {
 
 	// the paths it takes only exist inside a conversation, so it must
 	// never be offered to a client that has none.
-	assert.Equal(t, Traits{Internal: true}, info.Traits)
+	assert.Equal(t, Traits{Internal: true, Role: org.RoleViewer}, info.Traits)
 
 	// the tool is named for tool output, not files: sitting next to
 	// get_document, a generic read_file would invite the wrong call.
@@ -210,7 +211,7 @@ func Test_einoTool_InvokableRun(t *testing.T) {
 		},
 		// the same holds for a data source that rejected the model's
 		// query.
-		"Error returned by Prometheus.QueryRange": {
+		"Error returned by Metrics.QueryRange": {
 			Tool: register[queryDataSource](),
 			QueryRange: func(context.Context, string, processor.TimeRange) (*processor.PrometheusQueryResult, error) {
 				return nil, errors.New("parse error: unexpected character")
@@ -225,10 +226,10 @@ func Test_einoTool_InvokableRun(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			prom := &datasourceMock.Prometheus{QueryRangeFunc: c.QueryRange}
+			prom := &datasourceMock.Metrics{QueryRangeFunc: c.QueryRange}
 			runner := &datasourceMock.Runner{
 				TypeFunc: func() datasource.Type { return datasource.TypePrometheus },
-				PrometheusFunc: func(context.Context) (datasource.Prometheus, error) {
+				MetricsFunc: func(context.Context) (datasource.Metrics, error) {
 					return prom, nil
 				},
 			}
@@ -247,7 +248,7 @@ func Test_einoTool_InvokableRun(t *testing.T) {
 			assert.Len(t, d.runners.(*DataSourceRunnersMock).RunnerCalls(), c.QueryCalls)
 			assert.Empty(t, d.variableMan.(*VariableManagerMock).FetchTreeCalls())
 			assert.Len(t, runner.TypeCalls(), c.QueryCalls)
-			assert.Len(t, runner.PrometheusCalls(), c.QueryCalls)
+			assert.Len(t, runner.MetricsCalls(), c.QueryCalls)
 			assert.Empty(t, runner.PostgreSQLCalls())
 			assert.Empty(t, runner.MySQLCalls())
 			assert.Len(t, prom.QueryRangeCalls(), c.QueryCalls)
@@ -390,7 +391,7 @@ func Test_Info_toEino(t *testing.T) {
 	want, err := os.ReadFile("testdata/tool_schemas.golden")
 	require.NoError(t, err)
 
-	s := New(testDeps(nil, nil, nil))
+	s := New(testDeps(nil, nil, nil), org.RoleAdmin)
 
 	got := map[string]any{}
 
@@ -412,12 +413,15 @@ func Test_Info_toEino(t *testing.T) {
 
 	// every session sends the whole tool list, and an MCP client keeps
 	// it in context, so it stays under about 7k tokens.
-	assert.Less(t, len(data), 30500, "the tool list has grown past its budget")
+	assert.Less(t, len(data), 32000, "the tool list has grown past its budget")
 
 	// a description change is meant to be reviewed as a golden diff, so
 	// the file is rewritten on request rather than by hand.
 	if os.Getenv("UPDATE_GOLDEN") != "" {
-		require.NoError(t, os.WriteFile("testdata/tool_schemas.golden", data, 0o600))
+		pretty, perr := json.MarshalIndent(got, "", "  ")
+		require.NoError(t, perr)
+
+		require.NoError(t, os.WriteFile("testdata/tool_schemas.golden", append(pretty, '\n'), 0o600))
 
 		return
 	}

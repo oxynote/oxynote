@@ -126,7 +126,7 @@ function handleCallback(
 	wrapper: VueWrapper,
 	name: "onNodeHold" | "onNodeLongPress" | "onNodeHoldEnd",
 ) {
-	return wrapper.findComponent(DragHandle).props(name) as () => void
+	return wrapper.findComponent(DragHandle).props(name)
 }
 
 // a hold released in place opens the block menu

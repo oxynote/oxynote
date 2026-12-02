@@ -41,91 +41,109 @@ func Render(blocks []document.Block) string {
 	return r.sb.String()
 }
 
+// IDs returns the ids Render shows for blocks, in the same order.
+func IDs(blocks []document.Block) []string {
+	var r renderer
+
+	for _, b := range blocks {
+		r.block(b, 0)
+	}
+
+	return r.ids
+}
+
 // renderer accumulates rendered markup.
 type renderer struct {
 	// sb holds the markup written so far.
 	sb strings.Builder
+
+	// cell holds the cells of the grid block being written, or nil
+	// outside a grid.
+	cell *gridBox
+
+	// ids holds the ids of the elements written so far.
+	ids []string
 }
 
 // block renders one block and everything nested in it.
 func (r *renderer) block(b document.Block, depth int) {
 	if name, ok := _plainContainers[b.Type]; ok {
-		r.container(name, startTag(name, b), b.Content, depth)
+		r.container(name, r.startTag(name, b), b.Content, depth)
 
 		return
 	}
 
 	switch b.Type {
 	case document.BlockNodeParagraph:
-		r.line(depth, startTag(_elemParagraph, b)+renderInline(b.Content)+endTag(_elemParagraph))
+		r.line(depth, r.startTag(_elemParagraph, b)+renderInline(b.Content)+endTag(_elemParagraph))
 	case document.BlockNodeHeading:
 		name := "h" + strconv.Itoa(max(1, b.Attrs.Get(document.AttrLevel).Int()))
-		r.line(depth, startTag(name, b)+_textEscaper.Replace(b.PlainText())+endTag(name))
+		r.line(depth, r.startTag(name, b)+_textEscaper.Replace(b.PlainText())+endTag(name))
 	case document.BlockNodeCalloutBlock:
-		r.container(_elemCallout, startTag(_elemCallout, b, blockAttr(b, document.AttrIcon)), b.Content, depth)
+		r.container(_elemCallout, r.startTag(_elemCallout, b, blockAttr(b, document.AttrIcon)), b.Content, depth)
 	case document.BlockNodeOrderedList:
 		start := attr{key: document.AttrStart}
 		if n := b.Attrs.Get(document.AttrStart).Int(); n > 1 {
 			start.value = n
 		}
 
-		r.container(_elemOrdered, startTag(_elemOrdered, b, start), b.Content, depth)
+		r.container(_elemOrdered, r.startTag(_elemOrdered, b, start), b.Content, depth)
 	case document.BlockNodeListItem:
-		r.entry(_elemEntry, startTag(_elemEntry, b), b, depth)
+		r.entry(_elemEntry, r.startTag(_elemEntry, b), b, depth)
 	case document.BlockNodeTaskItem:
-		r.entry(_elemTask, startTag(_elemTask, b, blockAttr(b, document.AttrChecked)), b, depth)
+		r.entry(_elemTask, r.startTag(_elemTask, b, blockAttr(b, document.AttrChecked)), b, depth)
 	case document.BlockNodeCodeBlock:
-		r.raw(depth, startTag(_elemCode, b, blockAttr(b, document.AttrLanguage)), _elemCode, b.PlainText())
+		r.raw(depth, r.startTag(_elemCode, b, blockAttr(b, document.AttrLanguage)), _elemCode, b.PlainText())
 	case document.BlockNodeTitledCodeBlock:
 		code := b.FirstChild(document.BlockNodeCodeBlock)
 
 		// an empty title still renders, since a pre without one is plain
 		// code, which is another block.
 		title := attr{key: document.AttrTitle, value: b.FirstChild(document.BlockNodeCodeBlockTitle).PlainText(), keepEmpty: true}
-		r.raw(depth, startTag(_elemCode, b, title, blockAttr(code, document.AttrLanguage)), _elemCode, code.PlainText())
+		r.raw(depth, r.startTag(_elemCode, b, title, blockAttr(code, document.AttrLanguage)), _elemCode, code.PlainText())
 	case document.BlockNodeMermaidBlock:
-		r.raw(depth, startTag(_elemMermaid, b), _elemMermaid, b.PlainText())
+		r.raw(depth, r.startTag(_elemMermaid, b), _elemMermaid, b.PlainText())
 	case document.BlockNodeHorizontalRule:
-		r.line(depth, emptyTag(_elemRule, b))
+		r.line(depth, r.emptyTag(_elemRule, b))
 	case document.BlockNodeImageBlock:
-		r.line(depth, emptyTag(_elemImage, b,
+		r.line(depth, r.emptyTag(_elemImage, b,
 			blockAttr(b, document.AttrSrc),
 			blockAttr(b, document.AttrAlt),
 			blockAttr(b, document.AttrTitle),
 			blockAttr(b, document.AttrWidth),
 		))
 	case document.BlockNodeFigmaBlock:
-		r.line(depth, emptyTag(_elemFigma, b,
+		r.line(depth, r.emptyTag(_elemFigma, b,
 			blockAttr(b, document.AttrSrc),
 			blockAttr(b, document.AttrWidth),
 			blockAttr(b, document.AttrHeight),
 		))
 	case document.BlockNodeFileBlock:
-		r.line(depth, emptyTag(_elemFile, b,
+		r.line(depth, r.emptyTag(_elemFile, b,
 			blockAttr(b, document.AttrSrc),
 			blockAttr(b, document.AttrName),
 			blockAttr(b, document.AttrContentType),
 			blockAttr(b, document.AttrSize),
 		))
 	case document.BlockNodeMetricBlock:
-		r.raw(depth, startTag(_elemMetrics, b), _elemMetrics, attrsJSON(b))
+		r.raw(depth, r.startTag(_elemMetrics, b, r.cellAttrs()...), _elemMetrics, attrsJSON(b))
 	case document.BlockNodeLogBlock:
-		r.raw(depth, startTag(_elemLogs, b), _elemLogs, attrsJSON(b))
+		r.raw(depth, r.startTag(_elemLogs, b, r.cellAttrs()...), _elemLogs, attrsJSON(b))
 	case document.BlockNodeSplitDoc:
-		r.container(_elemSplitDoc, startTag(_elemSplitDoc, b, blockAttr(b, document.AttrInversed)), b.Content, depth)
+		r.container(_elemSplitDoc, r.startTag(_elemSplitDoc, b, blockAttr(b, document.AttrInversed)), b.Content, depth)
 	case document.BlockNodeSplitDocLeft:
 		r.container(_elemLeft, "<"+_elemLeft+">", b.Content, depth)
 	case document.BlockNodeSplitDocRight:
 		r.container(_elemRight, "<"+_elemRight+">", b.Content, depth)
 	case document.BlockNodeParamList:
 		header := attr{key: _attrHeader, value: b.FirstChild(document.BlockNodeParamListHeader).PlainText()}
-		r.container(_elemParams, startTag(_elemParams, b, header), b.Content, depth)
+		r.container(_elemParams, r.startTag(_elemParams, b, header), b.Content, depth)
 	case document.BlockNodeParamListHeader:
 		// its text is the params' header attribute.
 	case document.BlockNodeParamListItem:
 		r.param(b, depth)
 	default:
-		r.line(depth, emptyTag(_elemUnsupported, b, attr{key: _attrType, value: string(b.Type)}))
+		r.line(depth, r.emptyTag(_elemUnsupported, b, attr{key: _attrType, value: string(b.Type)}))
 	}
 }
 
@@ -141,8 +159,25 @@ func (r *renderer) line(depth int, s string) {
 func (r *renderer) container(name, openTag string, children []document.Block, depth int) {
 	r.line(depth, openTag)
 
-	for _, c := range children {
-		r.block(c, depth+1)
+	switch name {
+	case _elemGrid:
+		// a grid places its blocks by their cells and not by their
+		// order in the document. So its blocks read in the order of its
+		// wide layout, each with the row and column it starts at and its
+		// place in the stacked layout.
+		boxes := readingBoxes(children)
+		setStackPlaces(children, boxes)
+
+		for _, box := range boxes {
+			r.cell = box
+			r.block(children[box.id], depth+1)
+		}
+
+		r.cell = nil
+	default:
+		for _, c := range children {
+			r.block(c, depth+1)
+		}
 	}
 
 	r.line(depth, endTag(name))
@@ -192,17 +227,24 @@ func (r *renderer) param(row document.Block, depth int) {
 	typ := attr{key: _attrType, value: header.FirstChild(document.BlockNodeParamListItemType).PlainText()}
 	description := row.FirstChild(document.BlockNodeParagraph).Content
 
-	r.line(depth, startTag(_elemParam, row, name, typ)+renderInline(description)+endTag(_elemParam))
+	r.line(depth, r.startTag(_elemParam, row, name, typ)+renderInline(description)+endTag(_elemParam))
 }
 
 // attrsJSON returns a metric or log block's attributes as JSON, leaving
-// out the hidden ones and those without a value.
+// out the hidden ones and those without a value. The width and height
+// show as names.
 func attrsJSON(b document.Block) string {
 	attrs := make(map[string]any, len(b.Attrs))
 
 	for k, v := range b.Attrs {
 		if v != nil && !_hiddenAttrs[k] {
 			attrs[k] = v
+		}
+	}
+
+	for key := range _gridItemSizes {
+		if _, sized := attrs[key]; sized {
+			attrs[key] = gridSizeName(b.Attrs, key)
 		}
 	}
 
@@ -252,19 +294,35 @@ func (a attr) text() string {
 	return ""
 }
 
+// cellAttrs returns the row and column that the grid block being
+// written starts at and its place in the stacked layout, or nothing
+// outside a grid. The values are strings, because an attribute leaves out
+// a number that is zero.
+func (r *renderer) cellAttrs() []attr {
+	if r.cell == nil {
+		return nil
+	}
+
+	return []attr{
+		{key: _attrRow, value: strconv.Itoa(r.cell.y)},
+		{key: _attrColumn, value: strconv.Itoa(r.cell.x)},
+		{key: _attrStack, value: strconv.Itoa(r.cell.stack)},
+	}
+}
+
 // blockAttr returns b's attribute key as a rendered attribute.
 func blockAttr(b document.Block, key string) attr {
 	return attr{key: key, value: b.Attrs[key]}
 }
 
 // startTag returns the start tag of the element for b, its id first.
-func startTag(name string, b document.Block, attrs ...attr) string {
-	return "<" + name + renderAttrs(b, attrs) + ">"
+func (r *renderer) startTag(name string, b document.Block, attrs ...attr) string {
+	return "<" + name + r.renderAttrs(b, attrs) + ">"
 }
 
 // emptyTag returns the tag of an element for b that holds nothing.
-func emptyTag(name string, b document.Block, attrs ...attr) string {
-	return "<" + name + renderAttrs(b, attrs) + "/>"
+func (r *renderer) emptyTag(name string, b document.Block, attrs ...attr) string {
+	return "<" + name + r.renderAttrs(b, attrs) + "/>"
 }
 
 // endTag returns the end tag of the named element.
@@ -272,12 +330,13 @@ func endTag(name string) string {
 	return "</" + name + ">"
 }
 
-// renderAttrs renders b's id and the given attributes. One without a
-// value is left out unless it is kept.
-func renderAttrs(b document.Block, attrs []attr) string {
+// renderAttrs renders b's id and the given attributes, and records the
+// id. One without a value is left out unless it is kept.
+func (r *renderer) renderAttrs(b document.Block, attrs []attr) string {
 	var sb strings.Builder
 
 	if uid, _ := b.UID(); uid != "" {
+		r.ids = append(r.ids, uid)
 		sb.WriteString(` id="` + _attrEscaper.Replace(uid) + `"`)
 	}
 

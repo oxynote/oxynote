@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/nuxt"
+import { redactBreadcrumb, redactEvent } from "./app/utils/sentry"
 
 // https://docs.sentry.io/platforms/javascript/guides/nuxt/manual-setup/
 Sentry.init({
@@ -6,9 +7,7 @@ Sentry.init({
 	// useRuntimeConfig() is fully available, environment variables are
 	// only accessible via process.env.
 	dsn: process.env.NUXT_PUBLIC_SENTRY_DSN,
-
-	// Enable logs to be sent to Sentry
-	enableLogs: true,
+	release: process.env.NUXT_PUBLIC_APP_VERSION || undefined,
 
 	// every category the SDK may attach, stated in full: an omitted field
 	// takes a default that collects. Errors and stack traces only, since
@@ -23,6 +22,9 @@ Sentry.init({
 		databaseQueryData: false,
 		stackFrameVariables: false,
 	},
+	includeServerName: false,
+	beforeSend: redactEvent,
+	beforeBreadcrumb: redactBreadcrumb,
 
 	// Setting this option to true will print useful information to the console while you're setting up Sentry.
 	debug: false,

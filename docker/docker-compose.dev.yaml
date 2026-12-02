@@ -1,6 +1,6 @@
 services:
   caddy:
-    image: caddy:2.11.7-alpine
+    image: caddy:2.11.9-alpine
     container_name: caddy
     volumes:
       - caddy_data:/data
@@ -33,6 +33,8 @@ services:
     build:
       context: ../web
       dockerfile: Dockerfile.dev
+      additional_contexts:
+        common: ../packages/common
     env_file:
       - ./env/web.local.env
     restart: unless-stopped
@@ -48,6 +50,8 @@ services:
     build:
       context: ../server/auth-realtime
       dockerfile: Dockerfile.dev
+      additional_contexts:
+        common: ../packages/common
     env_file:
       - ./env/auth-realtime.local.env
     depends_on:
@@ -97,10 +101,16 @@ services:
     environment:
       - DATAGEN_POSTGRES_DSN=postgresql://demouser:demopass@postgres/demodb?sslmode=disable
       - DATAGEN_MARIADB_DSN=demouser:demopass@tcp(mariadb:3306)/demodb?parseTime=true
+      - DATAGEN_VICTORIALOGS_URL=http://victorialogs:9428
+      - DATAGEN_VICTORIAMETRICS_URL=http://victoriametrics:8428
     depends_on:
       postgres:
         condition: service_healthy
       mariadb:
+        condition: service_healthy
+      victorialogs:
+        condition: service_started
+      victoriametrics:
         condition: service_healthy
     restart: unless-stopped
     logging:
@@ -109,8 +119,47 @@ services:
         mode: non-blocking
         max-size: 10m
         max-file: "3"
+  victorialogs:
+    container_name: victorialogs
+    image: victoriametrics/victoria-logs:v1.55.0
+    command:
+      - -storageDataPath=/vlogs
+      - -retentionPeriod=14d
+      - -loggerLevel=WARN
+    ports:
+      - "8085:9428"
+    volumes:
+      - victorialogs_data:/vlogs
+    restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        mode: non-blocking
+        max-size: 10m
+        max-file: "3"
+  victoriametrics:
+    container_name: victoriametrics
+    image: victoriametrics/victoria-metrics:v1.157.0
+    command:
+      - -promscrape.config=/etc/victoriametrics/scrape.yaml
+      - -loggerLevel=WARN
+    volumes:
+      - victoriametrics_data:/victoria-metrics-data
+      - ./demo/victoriametrics/scrape.yaml:/etc/victoriametrics/scrape.yaml:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8428/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: local
+      options:
+        mode: non-blocking
+        max-size: 10m
+        max-file: "3"
   postgres:
-    image: postgres:18.6-alpine
+    image: postgres:18.7-alpine
     command: ["postgres", "-c", "log_checkpoints=off"]
     volumes:
       - postgres_data:/var/lib/postgresql
@@ -132,7 +181,7 @@ services:
         max-size: 10m
         max-file: "3"
   mariadb:
-    image: mariadb:12.3.3-noble
+    image: mariadb:12.3.4-noble
     command: ["--log-warnings=1"]
     volumes:
       - mariadb_data:/var/lib/mysql
@@ -156,7 +205,7 @@ services:
         max-file: "3"
   mailpit:
     container_name: mailpit
-    image: axllent/mailpit:v1.33.0
+    image: axllent/mailpit:v1.34.0
     environment:
       - MP_QUIET=true
     restart: unless-stopped
@@ -168,7 +217,7 @@ services:
         max-file: "3"
   valkey:
     container_name: valkey
-    image: valkey/valkey:9.1.3-alpine
+    image: valkey/valkey:9.2.1-alpine
     command: ["valkey-server", "--loglevel", "warning"]
     volumes:
       - valkey_data:/data
@@ -186,7 +235,7 @@ services:
         max-file: "3"
   changedetection:
     container_name: changedetection
-    image: dgtlmoon/changedetection.io:0.60.10
+    image: dgtlmoon/changedetection.io:0.70.4
     volumes:
       - changedetection_data:/datastore
     environment:
@@ -209,7 +258,7 @@ services:
     # upstream publishes no per-release tags (its version tags lag latest by
     # months), so latest is pinned by digest instead; dependabot bumps the
     # digest when a new latest is published.
-    image: dgtlmoon/sockpuppetbrowser:latest@sha256:1d8f72d2ce2085faed4232e5ae1e65c02efe5b831a18e127829b267c260b4fb2
+    image: dgtlmoon/sockpuppetbrowser:latest@sha256:6f681d418f1fb4215ce3720968790b63fdd2385a087bafd90e37a812f16e66da
     cap_add:
       - SYS_ADMIN # TODO: Recommended in their docker-compose example, need to double-check this.
     restart: unless-stopped
@@ -220,7 +269,7 @@ services:
       - MAX_CONCURRENT_CHROME_PROCESSES=10
       - LOG_LEVEL=WARNING
   grafana:
-    image: grafana/grafana:13.3.0
+    image: grafana/grafana:13.3.2
     container_name: grafana
     ports:
       - "8083:3000"
@@ -235,8 +284,10 @@ volumes:
   core_storage:
   mariadb_data:
   postgres_data:
+  victoriametrics_data:
   valkey_data:
   caddy_data:
   caddy_config:
   changedetection_data:
   grafana_storage:
+  victorialogs_data:

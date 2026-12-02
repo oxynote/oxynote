@@ -15,6 +15,8 @@ const testSentryDsns = {
 	authRealtimeDsn: "https://auth@sentry.example.com/3",
 }
 
+const testImageVersion = "1.2.3"
+
 const inheritedEnv = { PATH: "/usr/bin", HOME: "/oxynote" }
 
 function build(
@@ -22,7 +24,13 @@ function build(
 	sentryDsns = testSentryDsns,
 	secrets = testSecrets(),
 ) {
-	return buildChildEnvs(config, secrets, sentryDsns, inheritedEnv)
+	return buildChildEnvs(
+		config,
+		secrets,
+		sentryDsns,
+		testImageVersion,
+		inheritedEnv,
+	)
 }
 
 describe("buildChildEnvs", () => {
@@ -60,7 +68,7 @@ describe("buildChildEnvs", () => {
 			"https://notes.example.com",
 		)
 		expect(envs.core.OXYNOTE_CORE_ORIGINS).toBe(
-			"https://notes.example.com,notes.example.com",
+			"https://notes.example.com,notes.example.com,oxynote://app",
 		)
 		expect(envs.core.OXYNOTE_CORE_SLACK_REDIRECT_URL).toBe(
 			"https://notes.example.com/slack",
@@ -301,6 +309,20 @@ describe("buildChildEnvs", () => {
 		expect(envs.authRealtime.SENTRY_DSN).toBe("")
 	})
 
+	it("hands the image version to every service, even with error reporting disabled", ({
+		expect,
+	}) => {
+		const envs = build(testConfig({ crashReportingDisabled: true }))
+
+		expect(envs.web.NUXT_PUBLIC_APP_VERSION).toBe(testImageVersion)
+		expect(envs.core.OXYNOTE_CORE_APP_VERSION).toBe(
+			testImageVersion,
+		)
+		expect(
+			envs.authRealtime.OXYNOTE_AUTH_REALTIME_APP_VERSION,
+		).toBe(testImageVersion)
+	})
+
 	it("leaves a disabled feature's variables empty", ({ expect }) => {
 		const envs = build()
 
@@ -315,6 +337,15 @@ describe("buildChildEnvs", () => {
 			envs.authRealtime
 				.OXYNOTE_AUTH_REALTIME_BETTER_AUTH_GITHUB_CLIENT_ID,
 		).toBe("")
+		expect(
+			envs.authRealtime
+				.OXYNOTE_AUTH_REALTIME_BETTER_AUTH_OIDC_ISSUER_URL,
+		).toBe("")
+		expect(
+			envs.authRealtime
+				.OXYNOTE_AUTH_REALTIME_EMAIL_PASSWORD_LOGIN_DISABLED,
+		).toBe("false")
+		expect(envs.authRealtime.NODE_EXTRA_CA_CERTS).toBe("")
 	})
 
 	it("maps an enabled feature onto its component variables", ({
@@ -346,12 +377,20 @@ describe("buildChildEnvs", () => {
 						clientSecret: "gs",
 					},
 				},
+				oidcLogin: {
+					issuerUrl: "https://idp.example.com/realms/team",
+					clientId: "oid",
+					clientSecret: "os",
+					displayName: "Keycloak",
+					scopes: "openid email",
+					caCertsPath: "/oxynote/oidc-ca.pem",
+				},
+				passwordLoginDisabled: true,
 				aiAssistant: {
 					...testConfig().aiAssistant,
 					PROVIDER: "anthropic",
 					API_KEY: "sk-ant",
 				},
-				rateLimitDisabled: true,
 				maxOrganizations: "10",
 			}),
 		)
@@ -376,10 +415,20 @@ describe("buildChildEnvs", () => {
 			envs.authRealtime
 				.OXYNOTE_AUTH_REALTIME_BETTER_AUTH_GOOGLE_CLIENT_ID,
 		).toBe("gid")
-		expect(
-			envs.authRealtime
-				.OXYNOTE_AUTH_REALTIME_RATE_LIMIT_DISABLED,
-		).toBe("true")
+		expect(envs.authRealtime).toMatchObject({
+			OXYNOTE_AUTH_REALTIME_BETTER_AUTH_OIDC_ISSUER_URL:
+				"https://idp.example.com/realms/team",
+			OXYNOTE_AUTH_REALTIME_BETTER_AUTH_OIDC_CLIENT_ID: "oid",
+			OXYNOTE_AUTH_REALTIME_BETTER_AUTH_OIDC_CLIENT_SECRET:
+				"os",
+			OXYNOTE_AUTH_REALTIME_BETTER_AUTH_OIDC_DISPLAY_NAME:
+				"Keycloak",
+			OXYNOTE_AUTH_REALTIME_BETTER_AUTH_OIDC_SCOPES:
+				"openid email",
+			OXYNOTE_AUTH_REALTIME_EMAIL_PASSWORD_LOGIN_DISABLED:
+				"true",
+			NODE_EXTRA_CA_CERTS: "/oxynote/oidc-ca.pem",
+		})
 		expect(
 			envs.authRealtime
 				.OXYNOTE_AUTH_REALTIME_MAX_ORGANIZATIONS,
@@ -403,9 +452,15 @@ describe("buildChildEnvs", () => {
 			envs.web.NUXT_PUBLIC_PROMETHEUS_QUERY_GUIDE_URL,
 		).toContain("prometheus.io")
 		expect(
+			envs.web.NUXT_PUBLIC_VICTORIAMETRICS_QUERY_GUIDE_URL,
+		).toContain("docs.victoriametrics.com")
+		expect(
 			envs.web.NUXT_PUBLIC_LINK_TO_MORE_INFO_ABOUT_PRODUCT,
 		).toBe("https://oxynote.io")
 		expect(envs.web.NUXT_PUBLIC_DOCS_URL).toBe(
+			"https://github.com/oxynote/oxynote",
+		)
+		expect(envs.web.NUXT_PUBLIC_GITHUB_REPOSITORY_URL).toBe(
 			"https://github.com/oxynote/oxynote",
 		)
 	})
@@ -417,6 +472,7 @@ describe("buildChildEnvs", () => {
 			testConfig(),
 			testSecrets(),
 			testSentryDsns,
+			testImageVersion,
 			{
 				...inheritedEnv,
 				NUXT_PUBLIC_DOCS_URL:

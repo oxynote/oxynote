@@ -30,6 +30,21 @@ The image serves plain HTTP on port **8080** and assumes it is reached at
 `8080:8080` for a local run. For a real domain, put a TLS-terminating proxy
 in front and set `OXYNOTE_PUBLIC_URL` to the public `https://` origin.
 
+On Kubernetes, install the official Helm chart instead,
+`oci://ghcr.io/oxynote/helm/oxynote`. Its
+[README](../../helm/README.md) covers the values, secrets and
+exposing it through an Ingress or a Gateway.
+
+## Verifying the image
+
+Each release is signed in its release workflow. Check it before you run it:
+
+```sh
+cosign verify ghcr.io/oxynote/oxynote:1.2.3 \
+  --certificate-identity-regexp '^https://github.com/oxynote/oxynote/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
 ## Configuration
 
 Everything is configured through flat `OXYNOTE_*` variables. Setting any
@@ -61,6 +76,7 @@ cleanly. An incomplete group fails the boot with the missing name.
 | GitHub App | `OXYNOTE_GITHUB_APP_ID`, `OXYNOTE_GITHUB_APP_SLUG`, `OXYNOTE_GITHUB_APP_SIGNATURE_SECRET`; mount the app's private key at `/oxynote/github/private-key.pem` |
 | Slack app | `OXYNOTE_SLACK_APP_CLIENT_ID`, `OXYNOTE_SLACK_APP_CLIENT_SECRET`, `OXYNOTE_SLACK_APP_SIGNATURE_SECRET` |
 | Social login | `OXYNOTE_SOCIAL_LOGIN_{GITHUB,GOOGLE,SLACK}_CLIENT_ID` + `_CLIENT_SECRET` (both halves per provider) |
+| Single sign-on (OIDC) | `OXYNOTE_SOCIAL_LOGIN_OIDC_ISSUER_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`, optional `_DISPLAY_NAME`, `_SCOPES` and `_CA_CERTS`. See [Single sign-on](#single-sign-on-oidc) below. |
 | AI assistant | `OXYNOTE_AI_ASSISTANT_PROVIDER` (`anthropic`, `openai`, `google`, `ollama`, `openrouter`) plus the vendor's credentials, detailed in [docs/ai.md](../../docs/ai.md): `OXYNOTE_AI_ASSISTANT_API_KEY`, `_MODEL`, `_BASE_URL`, `_MAX_TOKENS`, `_REQUEST_TIMEOUT`, `_SUMMARY_MODEL`, `_AZURE_API_VERSION`, `_BEDROCK_{REGION,ACCESS_KEY,SECRET_ACCESS_KEY,SESSION_TOKEN}`, `_VERTEX_{PROJECT_ID,REGION,SERVICE_ACCOUNT_JSON}` |
 | URL watching | `OXYNOTE_CHANGE_DETECTION_URL`, `OXYNOTE_CHANGE_DETECTION_API_KEY` (a changedetection.io instance) |
 
@@ -99,6 +115,8 @@ workspace:
   the email address, the password and the workspace name in the settings.
   The admin's address receives no email, so a new address is confirmed by a
   link sent to the new address only.
+  With password login disabled the first user becomes the admin instead,
+  as [Single sign-on](#single-sign-on-oidc) describes.
 - Nobody can sign up without an invitation. The signup page sends other
   visitors to the login page, and an invited address can create its account
   from the invitation link.
@@ -112,11 +130,62 @@ Any other value lets people sign up and create their own workspace until
 the limit is reached. After that they can still sign up, but only to join a
 workspace through an invitation.
 
+### Single sign-on (OIDC)
+
+Any OpenID Connect identity provider can sign users in: Keycloak,
+Authentik, Authelia, Zitadel, Okta, Entra ID, Dex and others.
+
+1. Register a confidential client at the provider. Its redirect URI is
+   `<OXYNOTE_PUBLIC_URL>/auth-realtime/api/auth/callback/oidc`, and its
+   post-logout redirect URI is `<OXYNOTE_PUBLIC_URL>/login`.
+2. Set `OXYNOTE_SOCIAL_LOGIN_OIDC_ISSUER_URL` to the issuer, for example
+   `https://keycloak.example.com/realms/engineering`. The endpoints are
+   read from `<issuer>/.well-known/openid-configuration` at boot, and the
+   boot fails if that document cannot be fetched.
+3. Set `OXYNOTE_SOCIAL_LOGIN_OIDC_CLIENT_ID` and `_CLIENT_SECRET`.
+
+`OXYNOTE_SOCIAL_LOGIN_OIDC_DISPLAY_NAME` names the provider on the login and
+signup buttons ("Log in with SSO" by default).
+`OXYNOTE_SOCIAL_LOGIN_OIDC_SCOPES` is space-separated and defaults to
+`openid email profile`. `openid` and `email` are required, and without an
+email the sign-in is refused. `profile` gives the user's name, which stays
+empty without it.
+
+If the provider's certificate comes from a private CA, mount that CA's
+certificates as one PEM file and set `OXYNOTE_SOCIAL_LOGIN_OIDC_CA_CERTS`
+to its path, for example `-v ./company-ca.pem:/oxynote/oidc-ca.pem:ro` with
+`/oxynote/oidc-ca.pem`.
+
+A user who already has an account with the same email lands in that
+account when both Oxynote and the provider have verified the email.
+Otherwise the sign-in is refused. Without an email sender Oxynote verifies
+no address, so an existing password account cannot join this way.
+
+With an email sender, a new user whose email the provider has not verified
+gets a verification link from Oxynote first, as a password sign-up does.
+
+A refused sign-in offers **Use a different account**, which ends the
+provider's session so someone else can sign in. That needs a provider with
+an end-session endpoint, as Keycloak has. Authelia has none, so there the
+user logs out at Authelia itself.
+
+#### Sign-in only through the provider
+
+`OXYNOTE_EMAIL_PASSWORD_LOGIN_DISABLED=true` removes email and password sign-in,
+sign-up and password reset. It needs OIDC or a social login provider.
+
+On a single workspace this also changes the first boot. No default admin is
+created. Instead, the first user to sign in creates the workspace and
+becomes its admin, and everyone after that needs an invitation. So sign in
+right after the first boot.
+
+On an existing deployment, the admin should first sign in once through the
+provider with the same verified email. Then disable password login, or
+nobody may be left who can manage the workspace.
+
 ### Tuning
 
-`OXYNOTE_RATE_LIMIT_DISABLED` (`true`/`false`; the built-in limiter buckets
-by client IP — disable it behind a proxy that hides the original IP and rate
-limit there instead), `OXYNOTE_MAX_DOCUMENT_HISTORY_ENTRIES`,
+`OXYNOTE_MAX_DOCUMENT_HISTORY_ENTRIES`,
 `OXYNOTE_DOCUMENT_HISTORY_RETENTION` (Go duration, e.g. `2160h`),
 `OXYNOTE_LOG_LEVEL` (`DEBUG`/`INFO`/`WARN`/`ERROR`; the floor for both core
 and auth-realtime, `WARN` by default, so the container logs carry the
@@ -131,14 +200,7 @@ generated on first boot and stored under `/oxynote/data/secrets/` with
 owner-only permissions — keep that volume.
 
 - Unless `OXYNOTE_DB_DSN` is set, the database lives there too, under
-  `/oxynote/data/postgres`, and so does every document. Back it up with the
-  `pg_dump` the image ships:
-
-  ```sh
-  docker compose exec -T oxynote sh -c 'PGPASSWORD="$(cat /oxynote/data/secrets/database-password)" \
-    /usr/libexec/postgresql18/pg_dump -h /tmp/postgresql -U oxynote oxynote' > oxynote.sql
-  ```
-
+  `/oxynote/data/postgres`, and so does every document.
 - Unless an object store is configured, every uploaded image lives there
   too, under `/oxynote/data/object-storage`.
 - **Losing the volume signs everyone out, permanently orphans every stored
@@ -159,6 +221,58 @@ owner-only permissions — keep that volume.
   generated file instead, write `<new key>` into
   `secrets/data-source-encryption-key` before dropping the override, or
   core boots with only the retired key and reads no credential.
+
+## Backups
+
+`backup` writes the whole instance to one file: the database, the secrets
+and the uploaded files.
+
+```sh
+docker compose exec -T oxynote backup > oxynote-backup.tar
+```
+
+The file holds the instance's keys, so keep it private and store a copy
+away from the server.
+
+To restore, send the backup to the running instance. This replaces
+everything the instance holds now. On a new host, start a fresh instance
+first, then restore into it.
+
+```sh
+docker compose exec -T oxynote restore < oxynote-backup.tar
+```
+
+- `restore` checks the whole backup and builds the new instance beside the
+  running one. Then the container restarts, and its boot swaps the new
+  instance in. The example compose file restarts it by itself. With
+  another runtime, start it again.
+- A backup that fails a check changes nothing. A backup from a newer image
+  is refused, and an older one is migrated at the next boot.
+- An instance that no longer starts can be restored while stopped, in a
+  one-off container:
+
+  ```sh
+  docker compose stop oxynote
+  docker compose run --rm -T oxynote restore --replace < oxynote-backup.tar
+  docker compose up -d
+  ```
+
+  `restore` refuses a database that did not stop cleanly, even with
+  `--replace`. Start and stop the instance once to clear that. If its
+  database cannot start at all, remove its stale lock file first:
+  `docker compose run --rm --entrypoint rm oxynote /oxynote/data/postgres/postmaster.pid`.
+- With `OXYNOTE_DB_DSN` set, both commands use that database. The restore
+  loads it in one transaction, at the next boot or, on a stopped instance,
+  at once. The role must own the database, because `restore` replaces its
+  `public` and `dbos` schemas. If the load fails, the old instance keeps
+  serving. If the boot cannot reach the database, the instance does not
+  start until it can, so it never serves the old data while the restore
+  waits.
+- With `OXYNOTE_OBJECT_STORAGE_DSN` set, both commands skip the uploaded
+  files. Back up the bucket with the store's own tools.
+- `OXYNOTE_AUTH_SECRET` and `OXYNOTE_DATA_SOURCE_ENCRYPTION_KEYS` are never
+  written to the volume, so a backup does not hold them. Set them on the
+  restored instance too.
 
 ## Security model
 
@@ -188,8 +302,9 @@ ingest address: it lets the image send events, never read them, and nothing
 can be queried through it.
 
 What an event carries is the crash itself — the error, its stack trace, the
-component and release, the container's hostname, and the request path that
-failed. Every component runs with personal-data collection off, so no
+component and release, and the route that failed. Page addresses are cut to
+the route, so no host, organization or document name is sent, and neither is
+the container's hostname. Every component runs with personal-data collection off, so no
 cookies, request bodies or client IPs are attached, and no document content
 is sent. An error message can still quote what it was working on, so treat the
 reports as diagnostic data leaving your deployment, and switch them off with

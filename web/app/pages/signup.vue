@@ -33,12 +33,13 @@ const {
 	signUpEmailPassword,
 	setupSignInRedirect,
 } = useAuthSession()
-const { fetchAuthConfig, isEmailEnabled } = useAuthAPI()
+const { fetchAuthConfig, isEmailEnabled, oidcDisplayName } = useAuthAPI()
 
 const { fetchOrganizationStats } = useOrganizationAPI()
 const { currentUrl } = useCurrentUrl()
 const route = useRoute()
 const config = useRuntimeConfig()
+const requestURL = useRequestURL()
 
 const emailPasswordFormSchema = toTypedSchema(
 	z.object({
@@ -59,9 +60,7 @@ const emailPasswordForm = useForm({
 	validationSchema: emailPasswordFormSchema,
 })
 
-const loading = ref<"github" | "google" | "slack" | "email-password" | null>(
-	null,
-)
+const loading = ref<ProviderAuthMethod | "email-password" | null>(null)
 const showEmailPasswordForm = ref(false)
 const enabledMethods = computed(
 	() => fetchAuthConfig.state.value.data?.methods ?? [],
@@ -84,10 +83,10 @@ const primaryMethod = computed(() => {
 		return null
 	}
 
-	// NOCOV: the null fallback is unreachable. Every method is one of the four.
+	// NOCOV: the null fallback is unreachable. Every method is in the list.
 	return (
-		(["google", "github", "slack", "email-password"] as const).find((m) =>
-			enabledMethods.value.includes(m),
+		(["oidc", "google", "github", "slack", "email-password"] as const).find(
+			(m) => enabledMethods.value.includes(m),
 		) ?? null
 	)
 })
@@ -129,6 +128,7 @@ onMounted(() => {
 		)
 	}
 
+	warnAboutOtherAddress()
 	redirectTimeout = setupSignInRedirect()
 })
 
@@ -137,7 +137,36 @@ onUnmounted(() => {
 	if (redirectTimeout !== undefined) clearTimeout(redirectTimeout)
 })
 
-async function signUpWithProvider(provider: "github" | "google" | "slack") {
+// sign-up requests go to the address the server is configured for. From
+// any other address the browser blocks them as cross-origin, so the page
+// warns before anyone tries.
+function warnAboutOtherAddress() {
+	// NOCOV: the desktop app never runs on the configured address.
+	if (__DESKTOP_BUILD__) {
+		return
+	}
+
+	const configured = new URL(config.public.appBaseURL).origin
+	const opened = requestURL.origin
+
+	if (opened === configured) {
+		return
+	}
+
+	showToastMessage(
+		"warning",
+		t("onboarding.signup.other-address.title"),
+		t("onboarding.signup.other-address.description", {
+			configured,
+			opened,
+			variable: "OXYNOTE_PUBLIC_URL",
+		}),
+		undefined,
+		{ persistent: true },
+	)
+}
+
+async function signUpWithProvider(provider: ProviderAuthMethod) {
 	if (!newAccountsAllowed.value && !route.query.next) {
 		showToastMessage(
 			"info",
@@ -149,19 +178,33 @@ async function signUpWithProvider(provider: "github" | "google" | "slack") {
 
 	loading.value = provider
 
-	const res = (await signInSocial({
-		provider,
-		callbackURL: postAuthDocumentUrl(
-			config.public.appBaseURL,
-			route.query.next as string | undefined,
-		),
-		newUserCallbackURL: postAuthDocumentUrl(
-			config.public.appBaseURL,
-			route.query.next as string | undefined,
-			"/welcome",
-		),
-		fetchOptions: { query: route.query },
-	})) as AuthResponse
+	let res: AuthResponse
+
+	try {
+		res = await signInSocial({
+			provider,
+			callbackURL: postAuthDocumentUrl(
+				config.public.appBaseURL,
+				route.query.next as string | undefined,
+			),
+			newUserCallbackURL: postAuthDocumentUrl(
+				config.public.appBaseURL,
+				route.query.next as string | undefined,
+				"/welcome",
+			),
+			...(provider === "oidc" && {
+				errorCallbackURL: oidcErrorCallbackUrl(config.public.appBaseURL),
+			}),
+			fetchOptions: { query: route.query },
+		})
+	} catch {
+		// a request the browser blocks, such as a cross-origin one, rejects
+		// instead of answering with an error.
+		showToastMessage("error", t("onboarding.signup.errors.signup-failed"))
+		loading.value = null
+
+		return
+	}
 
 	if (res.error) {
 		showToastMessage("error", t("onboarding.signup.errors.signup-failed"))
@@ -196,13 +239,25 @@ const onEmailPasswordSubmit = emailPasswordForm.handleSubmit(async (values) => {
 		callbackQuery.set("next", route.query.next as string)
 	}
 
-	const res = (await signUpEmailPassword({
-		email: values.email,
-		password: values.password,
-		// NOCOV: unreachable. The form rules require a local part.
-		name: values.email.split("@")[0] || values.email,
-		callbackURL: `${config.public.appBaseURL}/login?${callbackQuery.toString()}`,
-	})) as AuthResponse
+	let res: AuthResponse
+
+	try {
+		res = await signUpEmailPassword({
+			email: values.email,
+			password: values.password,
+			// NOCOV: unreachable. The form rules require a local part.
+			name: values.email.split("@")[0] || values.email,
+			callbackURL: `${config.public.appBaseURL}/login?${callbackQuery.toString()}`,
+		})
+	} catch {
+		// a request the browser blocks, such as a cross-origin one, rejects
+		// instead of answering with an error.
+		loading.value = null
+		showToastMessage("error", t("onboarding.signup.errors.signup-failed"))
+
+		return
+	}
+
 	// no duplicate-email branch on purpose: where email is sent,
 	// better-auth answers duplicate signups with a synthetic success so the
 	// browser can't probe which emails have accounts. The existing owner is
@@ -259,6 +314,24 @@ function methodVariant(method: AuthMethod) {
 				v-if="!showEmailPasswordForm && !isEmailPasswordOnly"
 				class="flex w-full flex-col gap-3"
 			>
+				<ShadcnUiButton
+					v-if="enabledMethods.includes('oidc')"
+					size="lg"
+					:variant="methodVariant('oidc')"
+					:class="cn('h-10 w-full', loading !== null && 'pointer-events-none')"
+					:disabled="loading === 'oidc'"
+					@click="signUpWithProvider('oidc')"
+				>
+					<Icon
+						:name="
+							loading === 'oidc'
+								? 'svg-spinners:blocks-shuffle-3'
+								: 'mingcute:key-2-line'
+						"
+						class="size-4"
+					/>
+					{{ $t("onboarding.signup.signup-oidc", { name: oidcDisplayName }) }}
+				</ShadcnUiButton>
 				<ShadcnUiButton
 					v-if="enabledMethods.includes('google')"
 					size="lg"

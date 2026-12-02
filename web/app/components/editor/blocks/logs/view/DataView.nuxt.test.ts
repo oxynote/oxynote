@@ -1,6 +1,10 @@
 import { format } from "date-fns"
 import { mockNuxtImport, mountSuspended } from "@nuxt/test-utils/runtime"
-import { enableAutoUnmount, type VueWrapper } from "@vue/test-utils"
+import {
+	enableAutoUnmount,
+	flushPromises,
+	type VueWrapper,
+} from "@vue/test-utils"
 import { setResponseStatus } from "h3"
 import { afterEach, beforeEach, describe, it, vi } from "vitest"
 import DataView from "./DataView.vue"
@@ -581,6 +585,41 @@ describe("<DataView>", { concurrent: false }, () => {
 			expect(chipTexts(wrapper)).toEqual(["env", "=", "prod"])
 		})
 
+		it("narrows a victorialogs query with a pipe after it", async ({
+			expect,
+		}) => {
+			mockEndpoint("GET", "/api/data-sources", () => [
+				{
+					id: DATA_SOURCE_ID,
+					name: "VictoriaLogs",
+					type: DataSourceType.VictoriaLogs,
+				},
+			])
+			const calls = mockEndpoint("GET", LINES_URL, () =>
+				logsResult([makeLog("a1", "11:57:00Z")]),
+			)
+			const wrapper = await mountView(
+				logConfig({ queries: [{ name: "Query 1", query: "error" }] }),
+			)
+			await settleLogRequests()
+			await rowButtons(wrapper)[0]?.trigger("click")
+
+			await findButtonByText(
+				wrapper,
+				t("editor.logs.view.include-value", { key: "env" }),
+			).trigger("click")
+			await settleLogRequests()
+
+			expect(calls).toHaveLength(2)
+			expect(calls[1]?.query).toEqual({
+				q: 'error\n| filter {"env"="prod"}',
+				limit: "100",
+				...WINDOW,
+				order: "desc",
+			})
+			expect(chipTexts(wrapper)).toEqual(["env", "=", "prod"])
+		})
+
 		it("replaces the filter on a key that already has one", async ({
 			expect,
 		}) => {
@@ -609,6 +648,119 @@ describe("<DataView>", { concurrent: false }, () => {
 			])
 			expect(chipTexts(wrapper)).toEqual(["env", "≠", "prod"])
 		})
+
+		it("keeps a victorialogs field filter beside a line key filter of the same name", async ({
+			expect,
+		}) => {
+			mockEndpoint("GET", "/api/data-sources", () => [
+				{
+					id: DATA_SOURCE_ID,
+					name: "VictoriaLogs",
+					type: DataSourceType.VictoriaLogs,
+				},
+			])
+			const calls = mockEndpoint("GET", LINES_URL, () =>
+				logsResult([
+					{
+						...makeLog("a1", "11:57:00Z"),
+						line: '{"status":200}',
+						labels: {},
+						fields: { status: "500" },
+					},
+				]),
+			)
+			const wrapper = await mountView(
+				logConfig({ queries: [{ name: "Query 1", query: "error" }] }),
+			)
+			await settleLogRequests()
+			await rowButtons(wrapper)[0]?.trigger("click")
+			const include = t("editor.logs.view.include-value", { key: "status" })
+
+			await wrapper
+				.findAll("button")
+				.find((b) => b.text() === include)
+				?.trigger("click")
+			await settleLogRequests()
+			await wrapper
+				.findAll("button")
+				.filter((b) => b.text() === include)[1]
+				?.trigger("click")
+			await settleLogRequests()
+
+			expect(calls.at(-1)?.query.q).toContain('filter "status":="500"')
+			expect(calls.at(-1)?.query.q).toContain('"__oxynote_line.status":="200"')
+			expect(chipTexts(wrapper)).toEqual([
+				"status",
+				"=",
+				"500",
+				"status",
+				"=",
+				"200",
+			])
+		})
+
+		it.for<{
+			name: string
+			fields: Record<string, string>
+			parsed?: Record<string, string>
+			expected: number
+		}>([
+			{
+				name: "as metadata when it was stored",
+				fields: { status: "200" },
+				parsed: undefined,
+				expected: 1,
+			},
+			{
+				name: "as content when the query made it",
+				fields: {},
+				parsed: { status: "200" },
+				expected: 0,
+			},
+		])(
+			"lists a victorialogs field that repeats a line key $name",
+			async ({ fields, parsed, expected }, { expect }) => {
+				mockEndpoint("GET", "/api/data-sources", () => [
+					{
+						id: DATA_SOURCE_ID,
+						name: "VictoriaLogs",
+						type: DataSourceType.VictoriaLogs,
+					},
+				])
+				mockEndpoint("GET", LINES_URL, () =>
+					logsResult([
+						{
+							...makeLog("a1", "11:57:00Z"),
+							line: '{"status":200}',
+							labels: {},
+							fields,
+							parsed,
+							storedFieldsOnly: true,
+						},
+					]),
+				)
+				const wrapper = await mountView(
+					logConfig({ queries: [{ name: "Query 1", query: "error" }] }),
+				)
+				await settleLogRequests()
+				await rowButtons(wrapper)[0]?.trigger("click")
+				const include = t("editor.logs.view.include-value", { key: "status" })
+				const metadata = wrapper
+					.findAll("section")
+					.find(
+						(section) =>
+							section.find("h4").text() ===
+							t("editor.logs.view.metadata-heading"),
+					)
+
+				expect(
+					wrapper.findAll("button").filter((b) => b.text() === include),
+				).toHaveLength(1)
+				expect(
+					metadata?.findAll("button").filter((b) => b.text() === include),
+				).toHaveLength(expected)
+			},
+		)
 
 		it("keeps showing the lines while a narrowed query loads", async ({
 			expect,
@@ -822,8 +974,15 @@ describe("<DataView>", { concurrent: false }, () => {
 				"mingcute:layout-top-close-line",
 			)
 			expect(volumeSeries(wrapper)).toEqual([
-				{ id: "error", data: [3, 0, 1] },
-				{ id: "empty", data: [null, 0, null] },
+				{
+					id: "error",
+					data: [
+						{ value: 36, count: 3 },
+						{ value: 0, count: 0 },
+						{ value: 12, count: 1 },
+					],
+				},
+				{ id: "empty", data: [null, 2, null] },
 			])
 		})
 
@@ -854,7 +1013,7 @@ describe("<DataView>", { concurrent: false }, () => {
 			await volumeToggle(wrapper).trigger("click")
 			await settleLogRequests()
 
-			expect(volumeSeries(wrapper)).toEqual([{ id: "empty", data: [0, 0, 0] }])
+			expect(volumeSeries(wrapper)).toEqual([{ id: "empty", data: [2, 2, 2] }])
 		})
 	})
 
@@ -1104,6 +1263,58 @@ describe("<DataView>", { concurrent: false }, () => {
 				order: "desc",
 			})
 			expect(useEditorStore().isLogBlockDueForRefresh(UID)).toBe(false)
+		})
+
+		it("uses a changed interval instead of waiting for the old one", async ({
+			expect,
+		}) => {
+			const calls = mockEndpoint("GET", LINES_URL, () => logsResult([]))
+			const config = logConfig({ refreshInterval: RefreshInterval.S10 })
+			const wrapper = await mountView(config)
+			await settleLogRequests()
+
+			await vi.advanceTimersByTimeAsync(1_000)
+			await wrapper.setProps({
+				config: { ...config, refreshInterval: RefreshInterval.S5 },
+			})
+
+			await vi.advanceTimersByTimeAsync(5_000)
+			await settleLogRequests()
+
+			// the old interval would have waited until 12:00:10
+			expect(calls).toHaveLength(2)
+			expect(calls[1]?.query.to).toBe("2026-01-01T12:00:06.000Z")
+		})
+
+		it("reschedules a changed interval's deadline once the ids arrive", async ({
+			expect,
+		}) => {
+			mockEndpoint("GET", LINES_URL, () => logsResult([]))
+			const config = logConfig({ refreshInterval: RefreshInterval.S10 })
+			const wrapper = await mountView(config)
+			await settleLogRequests()
+
+			// the branch id leaves with the route while the next document loads
+			useEditorStore().activeBranchId = null
+
+			// the interval changes before the id comes back, so the reset has
+			// to wait for it instead of throwing
+			await wrapper.setProps({
+				config: { ...config, refreshInterval: RefreshInterval.S5 },
+			})
+
+			useEditorStore().activeBranchId = BRANCH_ID
+			await flushPromises()
+
+			// the five second deadline starts from when the ids arrived
+			const resumedAt = Date.now()
+			expect(useEditorStore().isLogBlockDueForRefresh(UID)).toBe(false)
+
+			vi.setSystemTime(resumedAt + 4_999)
+			expect(useEditorStore().isLogBlockDueForRefresh(UID)).toBe(false)
+
+			vi.setSystemTime(resumedAt + 5_001)
+			expect(useEditorStore().isLogBlockDueForRefresh(UID)).toBe(true)
 		})
 
 		it("adds the lines that arrived since, keeping the loaded ones, while scrolled", async ({
@@ -1517,7 +1728,10 @@ function volumeToggle(wrapper: VueWrapper) {
 
 function volumeSeries(wrapper: VueWrapper) {
 	const option = wrapper.findComponent({ name: "VChart" }).props("option") as {
-		series: { id: string; data: (number | null)[] }[]
+		series: {
+			id: string
+			data: (number | null | { value: number; count: number })[]
+		}[]
 	}
 
 	return option.series.map(({ id, data }) => ({ id, data }))

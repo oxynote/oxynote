@@ -29,13 +29,39 @@ vi.mock("vue-sonner", () => ({
 
 // route.query is a readonly proxy, so the route itself is what a test
 // arranges
-const { useRouteMock, navigateToMock } = vi.hoisted(() => ({
+const {
+	useRouteMock,
+	navigateToMock,
+	signInEmailPasswordMock,
+	signInSocialMock,
+	useRequestURLMock,
+} = vi.hoisted(() => ({
 	useRouteMock: vi.fn(),
 	navigateToMock: vi.fn(),
+	signInEmailPasswordMock: vi.fn(),
+	signInSocialMock: vi.fn(),
+	// nuxt itself reads the request url while it starts, before any hook
+	useRequestURLMock: vi.fn(() => new URL("http://test.local/login")),
 }))
 
 mockNuxtImport("useRoute", () => useRouteMock)
 mockNuxtImport("navigateTo", () => navigateToMock)
+mockNuxtImport("useRequestURL", () => useRequestURLMock)
+
+// better-auth keeps the fetch it saw when the client was created, so a
+// test cannot make the request itself fail. Instead the sign-in calls are
+// wrapped here. They run the real call unless a test says otherwise.
+mockNuxtImport<typeof useAuthSession>("useAuthSession", (original) => () => {
+	const session = original()
+	signInEmailPasswordMock.mockImplementation(session.signInEmailPassword)
+	signInSocialMock.mockImplementation(session.signInSocial)
+
+	return {
+		...session,
+		signInEmailPassword: signInEmailPasswordMock,
+		signInSocial: signInSocialMock,
+	}
+})
 
 // the query cache and the vue-sonner, useRoute and navigateTo module mocks
 // are app-wide singletons every mount in the file shares
@@ -49,6 +75,9 @@ describe("<login>", { concurrent: false }, () => {
 		vi.mocked(toast.custom).mockReset()
 		navigateToMock.mockReset()
 		useRouteMock.mockReset()
+		signInEmailPasswordMock.mockReset()
+		signInSocialMock.mockReset()
+		useRequestURLMock.mockReset()
 		arrangeRoute()
 	})
 
@@ -168,6 +197,52 @@ describe("<login>", { concurrent: false }, () => {
 		},
 	)
 
+	it.for([
+		"http://localhost:8081",
+		"http://127.0.0.1",
+		"http://192.168.1.20:8080",
+	])(
+		"warns until closed that sign-in cannot work when opened on %s",
+		async (opened, { expect }) => {
+			seedAuthConfig()
+			useRequestURLMock.mockReturnValue(new URL(`${opened}/login`))
+
+			await mountSuspended(Login)
+
+			expect.soft(raisedToasts()).toMatchObject([
+				{
+					type: "warning",
+					title: t("onboarding.login.other-address.title"),
+					description: t("onboarding.login.other-address.description", {
+						configured: "http://test.local",
+						opened: opened,
+						variable: "OXYNOTE_PUBLIC_URL",
+					}),
+				},
+			])
+			expect
+				.soft(toast.custom)
+				.toHaveBeenCalledExactlyOnceWith(expect.any(Function), {
+					duration: Number.POSITIVE_INFINITY,
+				})
+			expect.soft(useRequestURLMock).toHaveBeenCalledTimes(1)
+		},
+	)
+
+	it("raises no warning when opened on the configured address", async ({
+		expect,
+	}) => {
+		seedAuthConfig()
+		useRequestURLMock.mockReturnValue(
+			new URL("http://test.local/login?next=%2Fteam"),
+		)
+
+		await mountSuspended(Login)
+
+		expect.soft(toast.custom).not.toHaveBeenCalled()
+		expect.soft(useRequestURLMock).toHaveBeenCalledTimes(1)
+	})
+
 	it.for(["google", "github", "slack"] as const)(
 		"signs in with %s and returns to the root",
 		async (provider, { expect }) => {
@@ -189,6 +264,44 @@ describe("<login>", { concurrent: false }, () => {
 			expect.soft(toast.custom).not.toHaveBeenCalled()
 		},
 	)
+
+	it("signs in through the identity provider under its configured name", async ({
+		expect,
+	}) => {
+		seedAuthConfig({ methods: ["oidc"], oidcDisplayName: "Keycloak" })
+		const calls = mockSocialSignIn()
+		const wrapper = await mountSuspended(Login)
+
+		await findButtonByText(
+			wrapper,
+			t("onboarding.login.login-oidc", { name: "Keycloak" }),
+		).trigger("click")
+		await settleSignIn(calls)
+
+		expect.soft(calls[0]?.body).toEqual({
+			provider: "oidc",
+			callbackURL: "http://test.local/",
+			newUserCallbackURL: "http://test.local/welcome",
+			errorCallbackURL: "http://test.local/auth-error?provider=oidc",
+		})
+		expect.soft(toast.custom).not.toHaveBeenCalled()
+	})
+
+	it("offers no password form or reset when password login is off", async ({
+		expect,
+	}) => {
+		seedAuthConfig({ methods: ["oidc"], oidcDisplayName: "Keycloak" })
+
+		const wrapper = await mountSuspended(Login)
+
+		expect.soft(wrapper.find('input[type="password"]').exists()).toBe(false)
+		expect
+			.soft(wrapper.text())
+			.not.toContain(t("onboarding.login.login-email-password"))
+		expect
+			.soft(wrapper.text())
+			.not.toContain(t("onboarding.login.forgot-password.placeholders.reset"))
+	})
 
 	it("sends a social sign-in back to the next page, hash included", async ({
 		expect,
@@ -242,6 +355,7 @@ describe("<login>", { concurrent: false }, () => {
 			},
 			hash: "",
 			fullPath: "/login",
+			matched: [],
 		})
 		const calls = mockSocialSignIn()
 		const wrapper = await mountSuspended(Login)
@@ -257,7 +371,7 @@ describe("<login>", { concurrent: false }, () => {
 	it("reports a social sign-in the server refused", async ({ expect }) => {
 		seedAuthConfig({ methods: ["google"] })
 		mockAuthEndpoint("sign-in/social", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSuspended(Login)
 
@@ -285,6 +399,42 @@ describe("<login>", { concurrent: false }, () => {
 			.toBeUndefined()
 	})
 
+	it("reports a social sign-in the browser could not send", async ({
+		expect,
+	}) => {
+		seedAuthConfig({ methods: ["google"] })
+		const wrapper = await mountSuspended(Login)
+		// a request the browser blocks makes better-auth reject with this
+		signInSocialMock.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+
+		await findButtonByText(wrapper, t("onboarding.login.login-google")).trigger(
+			"click",
+		)
+
+		// the page signals the end of neither the request nor its failure
+		await vi.waitFor(() => {
+			expect(toast.custom).toHaveBeenCalledTimes(1)
+		}, WAIT_FOR_OPTIONS)
+		expect.soft(signInSocialMock).toHaveBeenCalledTimes(1)
+		expect
+			.soft(signInSocialMock)
+			.toHaveBeenCalledWith(expect.objectContaining({ provider: "google" }))
+		expect
+			.soft(raisedToasts())
+			.toMatchObject([
+				{ type: "error", title: t("onboarding.login.errors.login-failed") },
+			])
+		expect.soft(navigateToMock).not.toHaveBeenCalled()
+		expect
+			.soft(
+				findButtonByText(
+					wrapper,
+					t("onboarding.login.login-google"),
+				).attributes("disabled"),
+			)
+			.toBeUndefined()
+	})
+
 	it.for([
 		{
 			methods: ["google", "github", "slack", "email-password"],
@@ -294,14 +444,20 @@ describe("<login>", { concurrent: false }, () => {
 			methods: ["github", "slack", "email-password"],
 			expected: "onboarding.login.login-github",
 		},
+		{
+			methods: ["google", "oidc", "email-password"],
+			expected: "onboarding.login.login-oidc",
+		},
 	] as const)(
 		"marks the first of $methods.length methods as primary",
 		async ({ methods, expected }, { expect }) => {
-			seedAuthConfig({ methods: [...methods] })
+			seedAuthConfig({ methods: [...methods], oidcDisplayName: "SSO" })
 
 			const wrapper = await mountSuspended(Login)
 
-			expect(primaryButtonTexts(wrapper)).toEqual([t(expected)])
+			expect(primaryButtonTexts(wrapper)).toEqual([
+				t(expected, { name: "SSO" }),
+			])
 		},
 	)
 
@@ -368,8 +524,13 @@ describe("<login>", { concurrent: false }, () => {
 		const wrapper = await mountSuspended(Login)
 
 		await submitCredentials(wrapper)
-		await settleSignIn(calls)
+		// better-auth follows the redirect only after the response has passed
+		// through its fetch hooks, so a recorded call is not enough to wait on
+		await vi.waitFor(() => {
+			expect(location).toHaveBeenCalledTimes(1)
+		}, WAIT_FOR_OPTIONS)
 
+		expect.soft(calls).toHaveLength(1)
 		expect.soft(calls[0]?.body).toEqual({
 			email: "ada@example.com",
 			password: "hunter2",
@@ -484,7 +645,7 @@ describe("<login>", { concurrent: false }, () => {
 	}) => {
 		seedAuthConfig()
 		mockAuthEndpoint("sign-in/email", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSuspended(Login)
 
@@ -495,6 +656,46 @@ describe("<login>", { concurrent: false }, () => {
 		await vi.waitFor(() => {
 			expect(toast.custom).toHaveBeenCalledTimes(1)
 		}, WAIT_FOR_OPTIONS)
+		expect
+			.soft(raisedToasts())
+			.toMatchObject([
+				{ type: "error", title: t("onboarding.login.errors.login-failed") },
+			])
+		expect.soft(navigateToMock).not.toHaveBeenCalled()
+		expect
+			.soft(
+				findButtonByText(
+					wrapper,
+					t("onboarding.login.email-password-form.continue"),
+				).attributes("disabled"),
+			)
+			.toBeUndefined()
+	})
+
+	it("reports an email/password sign-in the browser could not send", async ({
+		expect,
+	}) => {
+		seedAuthConfig()
+		const wrapper = await mountSuspended(Login)
+		// a request the browser blocks makes better-auth reject with this
+		signInEmailPasswordMock.mockRejectedValueOnce(
+			new TypeError("Failed to fetch"),
+		)
+
+		await submitCredentials(wrapper)
+
+		// vee-validate's validation runs on its own scheduler, and the page
+		// signals the end of neither it nor the request
+		await vi.waitFor(() => {
+			expect(toast.custom).toHaveBeenCalledTimes(1)
+		}, WAIT_FOR_OPTIONS)
+		expect.soft(signInEmailPasswordMock).toHaveBeenCalledTimes(1)
+		expect.soft(signInEmailPasswordMock).toHaveBeenCalledWith(
+			expect.objectContaining({
+				email: "ada@example.com",
+				password: "hunter2",
+			}),
+		)
 		expect
 			.soft(raisedToasts())
 			.toMatchObject([
@@ -559,7 +760,7 @@ describe("<login>", { concurrent: false }, () => {
 	it("reports a reset request the server refused", async ({ expect }) => {
 		seedAuthConfig()
 		mockAuthEndpoint("request-password-reset", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await openResetForm()
 
@@ -663,6 +864,7 @@ function arrangeRoute(query = "", hash = "") {
 		query: Object.fromEntries(new URLSearchParams(query).entries()),
 		hash: hash,
 		fullPath: `/login${query}${hash}`,
+		matched: [],
 	})
 }
 

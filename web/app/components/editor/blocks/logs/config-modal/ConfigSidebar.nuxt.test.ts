@@ -11,6 +11,8 @@ import {
 	at,
 	clearTeleportedOverlays,
 	emitFrom,
+	seedAuthOrganization,
+	seedAuthSession,
 	t,
 } from "~/components/test-helpers"
 import {
@@ -23,6 +25,7 @@ import { DiffStatus } from "~/components/editor/diff/position-map"
 
 const NEW_DATA_SOURCE_ID = makeXid("dsnew")
 const OLD_DATA_SOURCE_ID = makeXid("dsold")
+const LOG_TYPES = [DataSourceType.Loki, DataSourceType.VictoriaLogs]
 
 // the editable flag is a shared cookie state, the editor store and the
 // query cache are app-wide, and the menus are teleported into a shared
@@ -61,13 +64,26 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 		expect(at(selects, 0).props("modelValue")).toEqual(config)
 		expect(at(selects, 0).props("diffMode")).toBe(false)
 		expect(at(selects, 0).props("diffStatus")).toBeNull()
-		expect(at(selects, 0).props("types")).toEqual([DataSourceType.Loki])
+		expect(at(selects, 0).props("types")).toEqual(LOG_TYPES)
 		expect(at(selects, 0).props("emptyTitle")).toBe(
 			t("editor.logs.config.data-source-empty-title"),
 		)
 		expect(at(selects, 0).props("emptyDescription")).toBe(
 			t("editor.logs.config.data-source-empty-description"),
 		)
+	})
+
+	it("tells a member who is not an admin to ask one for a data source", async ({
+		expect,
+	}) => {
+		seedAuthSession({ id: "u1" })
+		seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
+
+		const wrapper = await mountSidebar()
+
+		expect(
+			wrapper.getComponent(DataSourceSelect).props("emptyDescription"),
+		).toBe(t("editor.logs.config.data-source-empty-description-non-admin"))
 	})
 
 	it("asks the host to open the data source settings", async ({ expect }) => {
@@ -215,8 +231,8 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 			expect(at(selects, 1).props("oldConfig")).toEqual(oldConfig)
 			expect(at(selects, 1).props("diffMode")).toBe(true)
 			expect(at(selects, 1).props("diffStatus")).toBe(DiffStatus.Removed)
-			expect(at(selects, 0).props("types")).toEqual([DataSourceType.Loki])
-			expect(at(selects, 1).props("types")).toEqual([DataSourceType.Loki])
+			expect(at(selects, 0).props("types")).toEqual(LOG_TYPES)
+			expect(at(selects, 1).props("types")).toEqual(LOG_TYPES)
 		})
 
 		it("shows the title a diff replaced beside the new one", async ({

@@ -28,6 +28,7 @@ configs.
 ```sh
 make e2e-dev  | e2e-dev-stack-build  | e2e-dev-stack-stop     # from the repo root
 make e2e-prod | e2e-prod-stack-build | e2e-prod-stack-stop
+make e2e-helm | e2e-helm-stack-stop                          # the Helm chart
 
 pnpm setup        # deps + playwright chromium         (from e2e/)
 pnpm test:dev     # full cycle against the dev stack;  test:prod likewise
@@ -43,14 +44,14 @@ e2e-*-stack-build` because compose cannot build core (goreleaser does) and
 because `E2E_DEV_COMPOSE_EXTRA` is how CI layers `docker-compose.dev.ci.yaml`
 over the base file.
 
-Both configs set `E2E_STACK` as their first statement; `helpers/config.ts`
+Every config sets `E2E_STACK` before anything else; `helpers/config.ts`
 resolves ports from it and `helpers/stack.ts` picks the compose file and
-make targets. Neither config sets `use.baseURL` (a config cannot influence a
+make targets. No config sets `use.baseURL` (a config cannot influence a
 module it imports), so `visit()` splices the origin on.
 
 To iterate without a full build each run: `make e2e-dev-stack-build` once,
 then `pnpm exec playwright test -c playwright.dev.config.ts`. **`-c` is
-required**; neither config has playwright's default filename. You are then
+required**; no config has playwright's default filename. You are then
 responsible for rebuilding after source changes; a stale image fails
 silently.
 
@@ -65,7 +66,11 @@ differing from `docker/docker-compose.dev.yaml` in:
 
 - **No named volumes**; every run starts empty. Do not add persistence.
 - **No `container_name`**, own ports (`:18080` front door, `:18025`
-  mailpit).
+  mailpit, `:18083` the OIDC front door, `:18180` keycloak).
+- **A second copy of the backend signs in through keycloak** for
+  `oidc-sign-in.test.ts`. It runs on its own `oidc` network, where each
+  service takes its twin's name as an alias, so the Caddyfile and the
+  internal addresses stay the same.
 - **Env inlined and committed**; a fixture, not an operator template.
 - **Every image pinned.**
 - **Images tagged `:e2e-dev`** (`:e2e-prod` in the prod stack), never
@@ -99,12 +104,36 @@ A third, `oxynote-single-workspace` (`:19082`), keeps the default workspace
 limits; only `prod-single-workspace.test.ts` drives it, through
 `helpers/single-workspace.ts`. Its tests share the one workspace and its
 admin, so the file runs serially, without retries, read-only tests first.
+Two more sign in through the `keycloak` service (`:19180`):
+`oxynote-oidc` (`:19083`) for `oidc-sign-in.test.ts`, and
+`oxynote-oidc-single-workspace` (`:19084`, password login off) for
+`prod-oidc-single-workspace.test.ts`, which runs serially like the one
+above. The single-workspace origin lives in `helpers/oidc.ts`, the
+`oxynote-oidc` one in `helpers/config.ts`.
+The `backup` profile adds instances on one address (`:19085`), one running
+at a time: only `prod-backup-restore.test.ts` starts them, serially and
+without retries.
 Compose builds nothing; the image comes from `make prod-build`, tagged
 `:e2e-prod`, and CI's cache reaches it through `PROD_BUILD_EXTRA`. A `probe`
 container (idle alpine on the private network) exists for the
 trust-boundary tests: internal ports are not published, so only a sibling
 container can tell loopback from wildcard binds. Postgres speaks no HTTP, so
 its port is probed with `nc -z`, against a control on the front door.
+
+## The helm stack
+
+`e2e/helm/run.sh` tests the Helm chart ([helm](../helm/AGENTS.md)) on a
+throwaway kind cluster behind Traefik (`:19280`, one `*.oxynote.localhost`
+host per release). It pulls published images and builds nothing, so a
+change to the signup or editor flow fails these tests until it is released
+or tested as a local image (`make e2e-helm HELM_IMAGE_TAG=e2e-prod`). Only
+`playwright.helm.config.ts` runs the `helm-*.test.ts` files, with the
+release's address in `E2E_BASE_URL`. The releases send no email and allow
+many workspaces, so tests sign up with `signUpWithWorkspaceWithoutEmail`.
+The two tests in `helm-upgrade.test.ts` depend on each other, and so do
+the two in `helm-backup-restore.test.ts`: run.sh runs one, upgrades or
+restores the release, then runs the other. The restore runs the chart
+README's Backups sh blocks, so editing them changes the test.
 
 ## Testing standards
 
@@ -113,10 +142,11 @@ its port is probed with `nc -z`, against a control on the front door.
 - **Test files live in `tests/`, one per user-facing flow**, named as a user
   would (`signup`, `login`, `editor`, `collaboration`). Never `.spec.ts`.
   There is nothing to pair 1:1 with; an e2e test crosses four services.
-- **`prod-*.test.ts` is the one exception to naming by flow**: each observes
-  something only true of the all-in-one image. The dev config ignores them
-  (`testIgnore`). A test earns the prefix only if it would be meaningless or
-  misleading against the dev stack.
+- **`prod-*.test.ts` and `helm-*.test.ts` are the exceptions to naming by
+  flow**: each observes something only true of the all-in-one image or of
+  the Helm chart, and the other configs ignore them (`testIgnore`). A test
+  earns the prefix only if it would be meaningless or misleading against
+  the dev stack.
 - **Shared code lives in `helpers/`, one module per concern.** Helpers are
   setup and plumbing, not the assertion a test exists to make. A setup
   helper does assert its own success (`signUpAndVerify` checks the account
@@ -180,8 +210,9 @@ cheaper tier can:
 - Never `page.route()` an application endpoint, stub a response or seed the
   database out of band. Reach state through the product's own surface; the
   HTTP API is the fallback where the UI offers no path, never SQL.
-- Mail is real (mailpit). Third-party edges (OAuth providers) have no
-  doubles, so only email-password auth is covered.
+- Mail is real (mailpit), and so is OIDC: both stacks run keycloak, and
+  each test creates its own keycloak user through the admin API. The
+  other OAuth providers have no doubles and stay untested.
 - Needing a mock is the signal the case belongs in the component tier.
 - **Collaboration runs as two real users**: `joinAsSecondUser` sends the
   invitation from settings and has the invitee sign up, verify, log in and
@@ -281,7 +312,8 @@ an unawaited promise, which in Playwright is an assertion that never ran.
 `eslint-plugin-playwright` (scoped to `tests/` and `helpers/`) enforces
 `no-wait-for-timeout`, `no-focused-test`, `no-skipped-test` and
 `missing-playwright-await`. knip needs no config: its Playwright plugin
-resolves both configs and their global hooks. TypeScript is strict with
+finds each config through the `test:*` script that names it, and their
+global hooks. TypeScript is strict with
 `noUnusedLocals`, `noUnusedParameters`, `noUncheckedIndexedAccess`,
 `noImplicitOverride`, `verbatimModuleSyntax`.
 
@@ -303,6 +335,10 @@ image without a release. Its cache reaches the build through
 `workflow_call`; path filters do not apply to a called workflow, so each
 runs in full on a tag. The dev suite is deliberately not a gate and is the
 one QA workflow without `workflow_call`.
+
+`qa-helm.yml` runs `make helm-check` and `e2e/helm/run.sh` on chart
+changes, against the latest release. release.yml calls it with the image it has just
+published, before it pushes the chart.
 
 ## Not covered
 

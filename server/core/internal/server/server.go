@@ -10,14 +10,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/blang/semver/v4"
 	"github.com/coder/websocket"
 	"github.com/guregu/null/v5"
 	githubCore "github.com/oxynote/oxynote/server/core/internal/apps/github"
 	slackCore "github.com/oxynote/oxynote/server/core/internal/apps/slack"
 	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
 	assistantCore "github.com/oxynote/oxynote/server/core/internal/assistant"
-	"github.com/oxynote/oxynote/server/core/internal/buildinfo"
 	datasourceCore "github.com/oxynote/oxynote/server/core/internal/datasource"
 	hookCore "github.com/oxynote/oxynote/server/core/internal/document/hook"
 	notificationCore "github.com/oxynote/oxynote/server/core/internal/notification"
@@ -27,6 +25,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/block"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/server/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/document/files"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/document/hook"
@@ -51,6 +50,10 @@ import (
 type Options struct {
 	// PublicURL is the public URL of the server.
 	PublicURL string
+
+	// Version specifies the version the server reports. Empty reports
+	// an empty version.
+	Version string
 
 	// Host specifies the interface the server binds to. Empty binds
 	// all interfaces.
@@ -109,6 +112,9 @@ type Server struct {
 	fc     metricutil.Factory
 	client *http.Client
 
+	// db is the database the per-route role checks read.
+	db auth.DB
+
 	ws wsserver.Pool
 
 	// capabilities is the deployment's optional-service availability,
@@ -116,12 +122,16 @@ type Server struct {
 	// runtime.
 	capabilities Capabilities
 
+	// releases reports the latest release.
+	releases ReleaseChecker
+
 	handlers struct {
 		user         *user.Handler
 		organization *org.Handler
 		document     *document.Handler
 		tag          *tag.Handler
 		variable     *variable.Handler
+		activity     *activity.Handler
 		comment      *comment.Handler
 		files        *files.Handler
 		hook         *hook.Handler
@@ -158,6 +168,7 @@ func NewServer(
 	searchQueue SearchQueue,
 	notifier Notifier,
 	emailSender email.Sender,
+	releases ReleaseChecker,
 	client *http.Client,
 ) (*Server, error) {
 	if err := opts.validate(); err != nil {
@@ -165,10 +176,12 @@ func NewServer(
 	}
 
 	srv := &Server{
-		log:    log.With("component", "server"),
-		opts:   opts,
-		fc:     fc,
-		client: client,
+		log:      log.With("component", "server"),
+		opts:     opts,
+		fc:       fc,
+		client:   client,
+		db:       db,
+		releases: releases,
 		capabilities: Capabilities{
 			GitHub:          githubMan.Configured(),
 			Slack:           slackMan.Configured(),
@@ -191,6 +204,7 @@ func NewServer(
 	srv.handlers.document = document.NewHandler(log, db, hookMan, searcher, searchQueue, notifier, storageClient)
 	srv.handlers.tag = tag.NewHandler(log, db)
 	srv.handlers.variable = variable.NewHandler(log, variableMan)
+	srv.handlers.activity = activity.NewHandler(log, db)
 	srv.handlers.comment = comment.NewHandler(log, db, notifier)
 	srv.handlers.files = files.NewHandler(log, db, storageClient, opts.PublicURL)
 	srv.handlers.hook = hook.NewHandler(log, db, hookMan)
@@ -232,6 +246,7 @@ func NewServer(
 	}
 	srv.handlers.ai = assistant.NewHandler(
 		log,
+		db,
 		assistantMan,
 		wsAcceptOpts,
 	)
@@ -283,9 +298,9 @@ func (s *Server) Close() error {
 // fetchVersion retrieves the exec's version.
 func (s *Server) fetchVersion(w http.ResponseWriter, _ *http.Request) {
 	httpserver.Respond(s.log, w, struct {
-		Version semver.Version `json:"version"`
+		Version string `json:"version"`
 	}{
-		Version: buildinfo.Full().Version,
+		Version: s.opts.Version,
 	}, http.StatusOK)
 }
 
@@ -315,9 +330,9 @@ func (s *Server) bindVersionPing(tpc wsserver.Topic) {
 		}
 
 		tpc.PublishMany(pubCtx, struct {
-			Version semver.Version `json:"version"`
+			Version string `json:"version"`
 		}{
-			Version: buildinfo.Full().Version,
+			Version: s.opts.Version,
 		}, nil)
 	})
 	if err != nil {
@@ -367,7 +382,10 @@ func (s *Server) bindVersionPing(tpc wsserver.Topic) {
 //go:generate ../../scripts/codegen/mock -t internal DB db
 //nolint:interfacebloat // facade composed of the handlers' interfaces
 type DB interface {
+	auth.DB
+	assistant.DB
 	document.DB
+	activity.DB
 	comment.DB
 	files.DB
 	hook.DB

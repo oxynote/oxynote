@@ -102,6 +102,25 @@ describe("<Row>", () => {
 				"value out of range · value=+Inf unit=ms · trace_id=abc · app=chaos",
 		},
 		{
+			name: "shows Loki's first duplicate values in the summary",
+			input: {
+				line: 'msg="retrying charge" component=billing component=stripe-client attempt=1 attempt=2',
+				labels: {},
+				parsed: undefined,
+			},
+			expected: "retrying charge · component=billing attempt=1",
+		},
+		{
+			name: "keeps an invalid message visible beside accepted logfmt fields",
+			input: {
+				line: "level=info msg=retry=failed component=billing",
+				labels: {},
+				level: LogLevel.Info,
+				parsed: undefined,
+			},
+			expected: "msg=retry=failed · component=billing",
+		},
+		{
 			name: "starts with the labels of a line of only white space",
 			input: { line: "  ", labels: { app: "chaos" } },
 			expected: "app=chaos",
@@ -232,6 +251,28 @@ describe("<Row>", () => {
 
 		expect(wrapper.get("button").attributes("aria-expanded")).toBe("true")
 		expect(wrapper.get("h4").text()).toBe(t("editor.logs.view.line-heading"))
+	})
+
+	it("shows a field the line repeats once, but still lists it under metadata", async ({
+		expect,
+	}) => {
+		const wrapper = await mountRow({
+			log: makeLog({
+				line: '{"msg":"order placed","trace_id":"4bf9"}',
+				labels: {},
+				fields: { trace_id: "4bf9" },
+			}),
+			expanded: true,
+		})
+
+		const text = summary(wrapper).text()
+		expect(text).toBe("order placed · trace_id=4bf9")
+		expect(text.match(/trace_id/gu)).toHaveLength(1)
+
+		// the origin, metadata and content tables each keep their own rows
+		const metadata = wrapper.findAll(".divide-y")[1]
+		expect(metadata?.text()).toContain("trace_id")
+		expect(metadata?.text()).toContain("4bf9")
 	})
 
 	it("grows its details open when expanded after mounting", async ({

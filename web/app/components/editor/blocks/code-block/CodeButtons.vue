@@ -21,7 +21,6 @@ const props = defineProps({
 })
 const { isEditable } = useEditorMeta()
 
-const isCopied = ref(false)
 const typeClass = computed(() => {
 	return (props.extension.options as CodeBlockOptions).type === "comment"
 		? "text-2sm"
@@ -115,15 +114,6 @@ function storeDetectedLanguage() {
 		})
 		.run()
 }
-
-async function copyCodeBlock() {
-	try {
-		await navigator.clipboard.writeText(props.node.textContent || "")
-		isCopied.value = true
-	} finally {
-		setTimeout(() => (isCopied.value = false), 700)
-	}
-}
 </script>
 <template>
 	<div
@@ -157,13 +147,12 @@ async function copyCodeBlock() {
 				</ShadcnUiSelectItem>
 			</ShadcnUiSelectContent>
 		</ShadcnUiSelect>
-		<ShadcnUiButton
-			variant="ghost-plain"
+		<CopyButton
+			:text="props.node.textContent || ''"
+			:label="$t('editor.code-block.copy-code')"
+			:copied-label="$t('editor.code-block.code-copied')"
 			size="custom"
 			class="w-fit"
-			@click="copyCodeBlock"
-		>
-			<Icon :name="isCopied ? 'lucide:check' : 'lucide:copy'" />
-		</ShadcnUiButton>
+		/>
 	</div>
 </template>

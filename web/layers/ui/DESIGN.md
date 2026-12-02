@@ -126,6 +126,8 @@ shared meaning gets its own neutrally named token.
 | | `log-level-trace` | `#62748e` | `#90a1b9` |
 | | `log-level-unknown` | `#737373` | `#a1a1a1` |
 | | `log-volume-empty` (dash for an interval without lines) | `#a1a1a1` | `#525252` |
+| Data sources | `data-source-victoriametrics` (single-colour brand icon) | `#020202` | `#ffffff` |
+| | `data-source-victorialogs` (the same icon in the VictoriaLogs colour) | `#e94600` | `#e94600` |
 
 Recurring pattern for a tinted feature surface: the feature colour at
 5–15% as the fill, 20–30% as the border, and the matching `-foreground`
@@ -164,7 +166,8 @@ Tailwind's scale:
 | `text-2base` | 15 / 19px | document body, modal section headings, large inputs |
 | `text-base` | 16 / 24px | dialog titles, empty-state headings |
 | `text-lg` | 18px | auth page headings |
-| `text-2xl` | 24px | document title, settings modal title |
+| `text-xl` | 20 / 28px | settings page titles on desktop |
+| `text-2xl` | 24px | document title, large modal titles, settings titles on phones |
 
 - Weights: `font-medium` (500) for control labels and item titles,
   `font-semibold` (600) for headings, pills and emphasis, 400 for body.
@@ -223,7 +226,7 @@ Tailwind's 0.25rem unit. All lengths are `rem` or viewport proportions
 used freely for optical tuning.
 
 - **Gaps**: `gap-1` and `gap-2` dominate; `gap-1.5` between an icon and its
-  label; `gap-3` to `gap-6` between groups; `gap-8` between modal sections.
+  label; `gap-3` to `gap-6` between groups.
 - **Padding**: rows and small controls `px-2 py-1`; menus and popovers `p-1`
   around their items; cards and panels `px-3 py-2.5` or `px-4 py-3`;
   dialogs `p-6`.
@@ -251,8 +254,9 @@ Page skeleton:
   the sidebar, and opening one closes the other. On small screens they
   become 20rem sheets.
 - **Dialogs**: centred, `rounded-lg border bg-background p-6 shadow-lg`.
-  Settings is 60rem wide and at most 80dvh; search is 40rem wide, pinned at
-  15dvh from the top, at most 70dvh.
+  Settings is 65rem wide and 45rem tall, at most 90dvw and 80dvh, and only
+  its page body scrolls; search is 40rem wide, pinned at 15dvh from the
+  top, at most 70dvh.
 - **Auth pages**: a single centred column about 16.75rem wide, logo at
   3rem, full-width 40px buttons stacked with `gap-3`.
 
@@ -314,7 +318,18 @@ text-muted-foreground`.
 **Sidebar rows.** 28–32px tall, `rounded-md`, 13px text. Hover
 `sidebar-accent/50`, active document `sidebar-accent/50`, pressed
 `sidebar-accent`. Hovering a row swaps its icon for a collapse chevron and
-fades in its actions menu. Group labels are 12px medium at 70%.
+fades in its actions menu. Group labels are 12px medium at 70%. The
+settings sidebar uses the same rows, labels and group spacing, so a change
+to the look of one sidebar is made in the other too, or left out there on
+purpose.
+
+**Sidebar spotlight.** At most one card, at the foot of the sidebar. The
+footer's hairline moves above it, and the card sits 8px in from that
+hairline and the sides, with the footer rows right below: `rounded-md border
+bg-card p-3`, no shadow. A 13px semibold title with a 20px ghost close
+button (14px muted icon) centred on its first line. Then 13px muted text
+set `text-pretty`, then a full-width 28px outline button with a 14px
+leading icon that opens its link in a new tab. A spotlight never closes by itself.
 
 **List and result rows** (search, notifications). `rounded-md`, selected
 `accent/50`, pressed `accent`; hover styling only on devices that hover.
@@ -326,11 +341,28 @@ description, plain close button.
 
 **Pills.** `rounded-full px-1.75 py-0.5 text-xs font-semibold`. Tag pills
 are tinted (section 3.5); a neutral pill is `bg-muted
-text-muted-foreground`. Diff count pills are a bordered capsule split into
-a red and a green half.
+text-muted-foreground`. On a settings card a pill is a bordered
+`bg-background` capsule in medium weight. Diff count pills are a bordered
+capsule split into a red and a green half.
 
-**Settings sections.** A 15px heading over a `rounded-md border bg-muted/50
-px-4 py-3` panel of rows.
+**Settings.** A modal with its own 11.25rem sidebar in the `sidebar` colour:
+a 15px semibold title, then group labels and rows styled as in the app
+sidebar (28px rows, 13px text, 14px icon, hover and active
+`sidebar-accent/50`), and the app version at the foot. The two sidebars
+stay alike: a change to the look of one is made in the other too, or left
+out there on purpose. Each row opens a page: a 20px semibold title over one
+14px muted line, with an optional `ghost-plain` action (28px, 16px icon,
+14px medium label) at the right of the header. On phones the sidebar
+becomes the first screen, a list of 36px rows grouped in cards, with the
+sidebar's 13px text, colours and hover and pressed fills. A page fades in
+over it and has a back button beside its title.
+
+**Settings cards.** `rounded-md border bg-muted/50 px-4 py-3`, rows divided
+by a hairline with 14px above and below it. A row has a 15px label over a
+12px muted line on the left and its control on the right; on phones the
+control moves under the text at full width. A card can carry a 13px medium
+muted label above it, with a count written as "Members · 2". Lists show
+dates in one 6rem column, the word over the date, both 13px muted.
 
 **Avatars.** Circles, 32px by default; generated default avatars for users
 and workspaces without a picture.
@@ -386,6 +418,9 @@ Skeletons are `rounded-md bg-primary/10` with a pulse.
   settled, so layout never jumps in view.
 - Things that appear on hover (row actions, drag handle, block buttons)
   fade; they do not move.
+- A sidebar spotlight folds into its footer row over the same 200ms
+  ease-out: the card closes while the row opens, and the footer rows below
+  do not move.
 - No bounces, springs or decorative animation in the chrome.
 
 ## 10. States and accessibility
@@ -402,7 +437,32 @@ Skeletons are `rounded-md bg-primary/10` with a pulse.
   `sr-only` label.
 - Scrollbars are thin, `scrollbar` thumb on a transparent track.
 
-## 11. Rules for new work
+## 11. Text casing
+
+There are two casings. What the text is decides which one it takes.
+
+| Casing | Used for | Examples |
+| --- | --- | --- |
+| Title Case | titles of dialogs, sheets, panels, popovers and settings sections; section headings; browser page titles; options shown as tiles (an icon over its label) | "Change Workspace URL", "Authorized Clients", "Next Steps", "Time Series" |
+| Sentence case | buttons; menu rows; input and row labels; tooltips and screen-reader names; options in a select or dropdown; empty-state and status headings; placeholders; image alt text; toasts | "Change email", "Copy link", "Authentication type", "Toggle sidebar", "Last 5 minutes", "No data source selected" |
+
+- Title Case keeps articles, conjunctions and short prepositions lowercase
+  unless they come first: "Invite to Your Workspace". The second word of a
+  phrasal verb is capitalised: "Log In to Oxynote".
+- Product names and acronyms keep their own casing in both: "Activate
+  GitHub integration", "Change workspace URL".
+- A block name is a proper noun, so it is Title Case wherever it is
+  named, also inside a button, a menu row or a sentence: "Code Block",
+  "Add Live Metrics to Split Documentation", "Turns the line into a Code
+  Block."
+- A title names a thing or an action. Text that tells what happened or
+  greets the reader is a sentence, so it takes sentence case: a toast
+  title ("Approval email sent"), an auth page heading ("Welcome back to
+  Oxynote"), a sidebar spotlight title.
+- A toast title or description never ends with a full stop. A full stop
+  still separates two sentences inside one description.
+
+## 12. Rules for new work
 
 1. Use tokens and the type scale above. No raw hex, no one-off greys, no
    new font sizes.
@@ -418,11 +478,12 @@ Skeletons are `rounded-md bg-primary/10` with a pulse.
    reaching for a shadow.
 7. Colour means something. Decoration stays grey.
 8. Start from an installed shadcn component and an existing variant.
-9. All visible text comes from translation files, never inline.
+9. All visible text comes from translation files, never inline, and
+   follows the casing in section 11.
 10. Product vocabulary: the main/draft split is a **branch** (not a version
     or a mode); a hook is **triggered** (not fired).
 
-## 12. Brief for a design tool
+## 13. Brief for a design tool
 
 > Oxynote: a collaborative documentation app. Visual language is shadcn/ui
 > "new-york" on the neutral palette, tightened. Inter only. UI text 13px,

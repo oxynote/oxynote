@@ -1,6 +1,6 @@
 # dependabot covers every subproject: web, server/core, server/auth-realtime,
-# datagen and e2e — plus the GitHub Actions workflows, the subprojects'
-# Dockerfiles and the compose stacks. Each entry gets grouped update PRs
+# datagen, e2e and packages/common — plus the GitHub Actions workflows, the
+# subprojects' Dockerfiles and the compose stacks. Each entry gets grouped update PRs
 # (never one PR per dependency): a "safe" group with minor and patch updates,
 # and a separate "breaking" group for major updates. The commit-message prefix
 # names the subproject, so it shows up in every dependabot PR title.
@@ -13,6 +13,9 @@ updates:
     directory: "/web"
     schedule:
       interval: "monthly"
+    labels:
+      - "dependencies"
+      - "typescript"
     commit-message:
       prefix: "deps(web)"
     ignore:
@@ -58,6 +61,9 @@ updates:
     directory: "/server/auth-realtime"
     schedule:
       interval: "monthly"
+    labels:
+      - "dependencies"
+      - "typescript"
     commit-message:
       prefix: "deps(auth-realtime)"
     ignore:
@@ -70,9 +76,6 @@ updates:
       # types ahead of it compile against apis that are not there.
       - dependency-name: "@types/node"
         versions: [">=25.0.0"]
-      # @hono/node-ws peers @hono/node-server ^1.19.11; no release supports 2.x.
-      - dependency-name: "@hono/node-server"
-        versions: [">=2.0.0"]
     groups:
       # same better-auth group as the web entry above.
       better-auth:
@@ -95,6 +98,9 @@ updates:
     directory: "/e2e"
     schedule:
       interval: "monthly"
+    labels:
+      - "dependencies"
+      - "typescript"
     commit-message:
       prefix: "deps(e2e)"
     ignore:
@@ -124,6 +130,9 @@ updates:
     directory: "/server/core"
     schedule:
       interval: "monthly"
+    labels:
+      - "dependencies"
+      - "go"
     commit-message:
       prefix: "deps(core)"
     groups:
@@ -143,6 +152,9 @@ updates:
     directory: "/datagen"
     schedule:
       interval: "monthly"
+    labels:
+      - "dependencies"
+      - "go"
     commit-message:
       prefix: "deps(datagen)"
     groups:
@@ -162,6 +174,9 @@ updates:
     directory: "/docker/prod/launcher"
     schedule:
       interval: "monthly"
+    labels:
+      - "dependencies"
+      - "typescript"
     commit-message:
       prefix: "deps(launcher)"
     ignore:
@@ -187,10 +202,41 @@ updates:
           - "minor"
           - "patch"
 
+  - package-ecosystem: "npm"
+    directory: "/packages/common"
+    schedule:
+      interval: "monthly"
+    labels:
+      - "dependencies"
+      - "typescript"
+    commit-message:
+      prefix: "deps(common)"
+    ignore:
+      # typescript-eslint caps typescript at <6.1.0 and vue-tsc has not
+      # caught up with the 7.x native port, so 6.x is the ceiling until
+      # both support it.
+      - dependency-name: "typescript"
+        versions: [">=7.0.0"]
+    groups:
+      breaking:
+        patterns:
+          - "*"
+        update-types:
+          - "major"
+      safe:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "monthly"
+    labels:
+      - "dependencies"
+      - "github-actions"
     commit-message:
       prefix: "deps(actions)"
     groups:
@@ -218,6 +264,9 @@ updates:
       - "/docker/prod"
     schedule:
       interval: "monthly"
+    labels:
+      - "dependencies"
+      - "docker"
     commit-message:
       prefix: "deps(docker)"
     ignore:
@@ -249,8 +298,20 @@ updates:
       - "/e2e"
     schedule:
       interval: "monthly"
+    labels:
+      - "dependencies"
+      - "docker-compose"
     commit-message:
       prefix: "deps(docker)"
+    ignore:
+      # a data directory opens only under the Postgres major that wrote it,
+      # and the prod image embeds 18. The e2e upgrade test also needs its
+      # postgres:16. So a major is moved by hand, with an upgrade path.
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
+      # the e2e backup test runs a fixed old release, the last one before
+      # the backup commands existed. The other uses are local tags.
+      - dependency-name: "ghcr.io/oxynote/oxynote"
     groups:
       breaking:
         patterns:

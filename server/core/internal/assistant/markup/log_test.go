@@ -23,12 +23,20 @@ func Test_LogReference(t *testing.T) {
 		}
 	}
 
-	assert.Contains(t, got, "dataSourceId, queries ([{name, query}]), timeRange, refreshInterval and width as a metric block's")
-	assert.Contains(t, got, "and optionally title. order sorts the logs by time, desc showing the newest first")
+	assert.Contains(t, got, "dataSourceId, queries ([{name, query}]), timeRange, refreshInterval, width and height as a metric block's")
+	assert.Contains(t, got, ". It may also hold title. order sorts the logs by time, and desc shows the newest first")
 }
 
 func Test_decodeLogAttrs(t *testing.T) {
 	t.Parallel()
+
+	// defaultQueries is the query list a log block gets when it has none.
+	defaultQueries := []any{
+		map[string]any{
+			"name":  "Query 1",
+			"query": "",
+		},
+	}
 
 	cc := map[string]struct {
 		Text   string
@@ -37,11 +45,11 @@ func Test_decodeLogAttrs(t *testing.T) {
 	}{
 		"No attrs at all": {
 			Text:   " ",
-			Result: document.Attributes{},
+			Result: document.Attributes{document.AttrQueries: defaultQueries},
 		},
 		"A fully configured log block": {
 			Text: `{"title":"API errors","dataSourceId":"d1qbc8kv2vg000cnb6ag","queries":[{"name":"Query 1","query":"up"}],` +
-				`"timestampFormat":"numeric_nano","order":"asc","width":"wide"}`,
+				`"timestampFormat":"numeric_nano","order":"asc","width":"wide","height":"tall"}`,
 			Result: document.Attributes{
 				document.AttrTitle:           "API errors",
 				document.AttrDataSourceID:    "d1qbc8kv2vg000cnb6ag",
@@ -49,11 +57,20 @@ func Test_decodeLogAttrs(t *testing.T) {
 				document.AttrTimestampFormat: "numeric_nano",
 				document.AttrOrder:           "asc",
 				document.AttrWidth:           "wide",
+				document.AttrHeight:          "tall",
 			},
+		},
+		"A JSON null gets the default query": {
+			Text:   "null",
+			Result: document.Attributes{document.AttrQueries: defaultQueries},
+		},
+		"An empty query list gets the default": {
+			Text:   `{"queries":[]}`,
+			Result: document.Attributes{document.AttrQueries: defaultQueries},
 		},
 		"Nulls are as absent as missing keys": {
 			Text:   `{"order":null,"queries":null}`,
-			Result: document.Attributes{document.AttrOrder: nil, document.AttrQueries: nil},
+			Result: document.Attributes{document.AttrOrder: nil, document.AttrQueries: defaultQueries},
 		},
 		"Not JSON": {
 			Text: "{",
@@ -65,7 +82,7 @@ func Test_decodeLogAttrs(t *testing.T) {
 		},
 		"A time range that follows the built-in variable": {
 			Text:   `{"timeRange":"$metric_range","refreshInterval":"1m"}`,
-			Result: document.Attributes{document.AttrTimeRange: "$metric_range", document.AttrRefreshInterval: "1m"},
+			Result: document.Attributes{document.AttrTimeRange: "$metric_range", document.AttrRefreshInterval: "1m", document.AttrQueries: defaultQueries},
 		},
 		"An unknown refresh interval": {
 			Text: `{"refreshInterval":"1y"}`,
@@ -74,6 +91,10 @@ func Test_decodeLogAttrs(t *testing.T) {
 		"An unknown enum value": {
 			Text: `{"width":"huge"}`,
 			Err:  errors.New("log block width must be one of: compact, standard, wide"),
+		},
+		"An unknown height": {
+			Text: `{"height":"double"}`,
+			Err:  errors.New("log block height must be one of: standard, tall"),
 		},
 		"A title that is not a string": {
 			Text: `{"title":1}`,

@@ -250,8 +250,8 @@ describe("filterSlashItems", () => {
 
 	it("matches the query anywhere in the title", ({ expect }) => {
 		expect(titles("list", "top")).toEqual([
-			"Bulleted list",
-			"Numbered list",
+			"Bulleted List",
+			"Numbered List",
 			"Checklist",
 		])
 	})
@@ -264,8 +264,8 @@ describe("filterSlashItems", () => {
 		expect,
 	}) => {
 		expect(titles("", "left")).toEqual([
-			"Bulleted list",
-			"Numbered list",
+			"Bulleted List",
+			"Numbered List",
 			"Checklist",
 			"Callout",
 		])
@@ -273,8 +273,8 @@ describe("filterSlashItems", () => {
 
 	it("offers only list items inside a callout", ({ expect }) => {
 		expect(titles("", "callout")).toEqual([
-			"Bulleted list",
-			"Numbered list",
+			"Bulleted List",
+			"Numbered List",
 			"Checklist",
 		])
 	})

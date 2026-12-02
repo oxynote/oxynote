@@ -8,7 +8,8 @@ import {
 	shell,
 } from "electron"
 import path from "node:path"
-import { existsSync } from "node:fs"
+import { createHash } from "node:crypto"
+import { existsSync, readFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 import squirrelStartup from "electron-squirrel-startup"
 import { authClient } from "./auth-client"
@@ -65,6 +66,23 @@ const openWebOrMailUrl = async (url: string): Promise<void> => {
 	if (/^(https?|mailto):/i.test(url)) {
 		await shell.openExternal(url)
 	}
+}
+
+// nuxt writes its import map and its runtime config into every page as
+// inline scripts. They change with each build, so their hashes are read
+// from the bundled index.html. Every page carries the same scripts, so
+// that one file covers them all.
+const inlineScriptHashes = (): string[] => {
+	const html = readFileSync(path.join(RENDERER_DIST, "index.html"), "utf8")
+
+	return [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)]
+		.map((match) => match[1])
+		.filter((body) => body !== "")
+		.map((body) => {
+			const hash = createHash("sha256").update(body).digest("base64")
+
+			return `'sha256-${hash}'`
+		})
 }
 
 protocol.registerSchemesAsPrivileged([
@@ -132,11 +150,17 @@ void app.whenReady().then(() => {
 	// to the API. The cookie value lives in main's electron-store (encrypted
 	// via safeStorage); Chromium's network stack runs in main, so injection
 	// happens before the request crosses into the renderer's world — the
-	// renderer never holds the cookie in its JS heap. /api/auth/* is carved
-	// out so renderer code can't accidentally use the session against the
-	// auth endpoints (those must keep going through main's IPC bridge).
+	// renderer never holds the cookie in its JS heap. The auth endpoints are
+	// carved out so renderer code can't use the session against them (those
+	// must keep going through main's IPC bridge). The reverse proxy serves
+	// them in two places: under the API base path, which it strips only after
+	// this check, and at the origin root.
 	const apiOrigin = new URL(__API_BASE_URL__).origin
 	const apiWsOrigin = apiOrigin.replace(/^http/, "ws")
+	const authPathPrefixes = [
+		`${new URL(__API_BASE_URL__).pathname.replace(/\/$/, "")}/api/auth/`,
+		"/api/auth/",
+	]
 
 	registerFileDownloadIpcHandler(apiOrigin)
 
@@ -152,10 +176,11 @@ void app.whenReady().then(() => {
 	// loaded — without it, scripts default to unrestricted and eval() works,
 	// which Electron probes for and warns about. In dev we relax it because
 	// Vite/Nuxt HMR needs eval and inline scripts.
+	// When packaged, only the inline scripts nuxt wrote are allowed, by hash.
 	// The trailing `'none'` directives are zero-cost hardening: nothing in
 	// the app uses <base>, <object>/<embed>, framing, or forms.
 	const scriptSrc = app.isPackaged
-		? `script-src 'self'`
+		? ["script-src 'self'", ...inlineScriptHashes()].join(" ")
 		: `script-src 'self' 'unsafe-eval' 'unsafe-inline'`
 	const styleSrc = `style-src 'self' 'unsafe-inline'`
 	session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
@@ -176,7 +201,7 @@ void app.whenReady().then(() => {
 		{ urls: [`${apiOrigin}/*`, `${apiWsOrigin}/*`] },
 		(details, callback) => {
 			const url = new URL(details.url)
-			if (url.pathname.startsWith("/api/auth/")) {
+			if (authPathPrefixes.some((prefix) => url.pathname.startsWith(prefix))) {
 				callback({ requestHeaders: details.requestHeaders })
 				return
 			}

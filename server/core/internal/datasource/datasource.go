@@ -4,10 +4,13 @@ package datasource
 import (
 	"errors"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/datasource/credentials"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/demo"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/processor"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
@@ -16,66 +19,11 @@ import (
 	"github.com/rs/xid"
 )
 
-const (
-	// TypePrometheus represents a Prometheus data source.
-	TypePrometheus Type = "prometheus"
-
-	// TypePostgreSQL represents a PostgreSQL data source.
-	TypePostgreSQL Type = "postgresql"
-
-	// TypeSupabase represents a Supabase project, whose database is a
-	// PostgreSQL one.
-	TypeSupabase Type = "supabase"
-
-	// TypeMariaDB represents a MariaDB data source.
-	TypeMariaDB Type = "mariadb"
-
-	// TypeMySQL represents a MySQL data source.
-	TypeMySQL Type = "mysql"
-
-	// TypeLoki represents a Loki data source.
-	TypeLoki Type = "loki"
-)
-
-// Type represents the type of the data source.
-type Type string
-
-// Validate reports whether the type is a known one.
-func (ty Type) Validate() error {
-	switch ty {
-	case TypePrometheus, TypePostgreSQL, TypeSupabase, TypeMariaDB, TypeMySQL, TypeLoki:
-		return nil
-	default:
-		return ErrInvalidType
-	}
-}
-
-// MarshalText returns the type as text.
-func (ty Type) MarshalText() ([]byte, error) {
-	return []byte(ty), nil
-}
-
-// UnmarshalText parses a type, trimmed and lowercased. An unknown type is
-// kept, so Validate reports it with ErrInvalidType and not as bad JSON.
-func (ty *Type) UnmarshalText(text []byte) error {
-	*ty = Type(strings.ToLower(strings.TrimSpace(string(text))))
-
-	return nil
-}
-
 // _maxNameLength is the most characters a data source name holds, the
 // same limit the web form sets.
 const _maxNameLength = 128
 
 var (
-	// ErrInvalidCredentials is returned when the credentials of a data
-	// source are not an object of strings.
-	ErrInvalidCredentials = errutil.New(
-		http.StatusBadRequest,
-		"data_source.invalid_credentials",
-		"credentials must be an object of strings",
-	)
-
 	// ErrInvalidName is returned when a data source is given a name that
 	// is empty or only white space.
 	ErrInvalidName = errutil.New(
@@ -98,7 +46,81 @@ var (
 		"data_source.invalid_type",
 		"invalid data source type",
 	)
+
+	// ErrInvalidURL is returned when a data source is given a URL that is
+	// empty or cannot be parsed.
+	ErrInvalidURL = errutil.New(
+		http.StatusBadRequest,
+		"data_source.invalid_url",
+		"invalid data source URL",
+	)
 )
+
+const (
+	// TypePrometheus represents a Prometheus data source.
+	TypePrometheus Type = "prometheus"
+
+	// TypePostgreSQL represents a PostgreSQL data source.
+	TypePostgreSQL Type = "postgresql"
+
+	// TypeSupabase represents a Supabase project, whose database is a
+	// PostgreSQL one.
+	TypeSupabase Type = "supabase"
+
+	// TypeMariaDB represents a MariaDB data source.
+	TypeMariaDB Type = "mariadb"
+
+	// TypeMySQL represents a MySQL data source.
+	TypeMySQL Type = "mysql"
+
+	// TypeLoki represents a Loki data source.
+	TypeLoki Type = "loki"
+
+	// TypeVictoriaLogs represents a VictoriaLogs data source.
+	TypeVictoriaLogs Type = "victorialogs"
+
+	// TypeVictoriaMetrics represents a VictoriaMetrics data source.
+	TypeVictoriaMetrics Type = "victoriametrics"
+)
+
+// Type represents the type of the data source.
+type Type string
+
+// Validate reports whether the type is a known one.
+func (ty Type) Validate() error {
+	switch ty {
+	case TypePrometheus, TypePostgreSQL, TypeSupabase, TypeMariaDB, TypeMySQL, TypeLoki, TypeVictoriaLogs, TypeVictoriaMetrics:
+		return nil
+	default:
+		return ErrInvalidType
+	}
+}
+
+// credentialsKinds returns the credential kinds the type accepts. An
+// unknown type accepts none.
+func (ty Type) credentialsKinds() []credentials.Kind {
+	switch ty {
+	case TypePrometheus, TypeLoki, TypeVictoriaLogs, TypeVictoriaMetrics:
+		return []credentials.Kind{credentials.KindBasic, credentials.KindToken}
+	case TypePostgreSQL, TypeSupabase, TypeMariaDB, TypeMySQL:
+		return []credentials.Kind{credentials.KindBasic}
+	default:
+		return nil
+	}
+}
+
+// MarshalText returns the type as text.
+func (ty Type) MarshalText() ([]byte, error) {
+	return []byte(ty), nil
+}
+
+// UnmarshalText parses a type, trimmed and lowercased. An unknown type is
+// kept, so Validate reports it with ErrInvalidType and not as bad JSON.
+func (ty *Type) UnmarshalText(text []byte) error {
+	*ty = Type(strings.ToLower(strings.TrimSpace(string(text))))
+
+	return nil
+}
 
 // DataSource represents a generic data source.
 type DataSource struct {
@@ -118,7 +140,7 @@ type DataSource struct {
 	URL string `json:"url" db:"url"`
 
 	// Credentials holds the authentication credentials for the data source.
-	Credentials processor.Credentials `json:"-" db:"credentials"`
+	Credentials credentials.Credentials `json:"-" db:"credentials"`
 
 	// Status indicates the current connection status of the data source.
 	Status processor.ConnectionStatus `json:"status" db:"status"`
@@ -130,8 +152,8 @@ type DataSource struct {
 	UpdatedAt null.Time `json:"updatedAt" db:"updated_at"`
 }
 
-// NewDataSource creates a new instance of DataSource. The name is kept
-// without the white space around it. It fails on an input Validate
+// NewDataSource creates a new instance of DataSource. The name and URL are
+// kept without the white space around them. It fails on an input Validate
 // refuses.
 func NewDataSource(ci CreateInput, organizationID string) (*DataSource, error) {
 	ci = ci.sanitize()
@@ -157,16 +179,14 @@ func NewDataSource(ci CreateInput, organizationID string) (*DataSource, error) {
 func NewDemoDataSources(organizationID string) ([]*DataSource, error) {
 	inputs := []CreateInput{
 		{
-			Type:        TypePrometheus,
-			Name:        "Demo Metrics",
-			URL:         demo.URL,
-			Credentials: processor.NewCredentials([]byte(`{}`)),
+			Type: TypePrometheus,
+			Name: "Demo Metrics",
+			URL:  demo.URL,
 		},
 		{
-			Type:        TypeLoki,
-			Name:        "Demo Logs",
-			URL:         demo.URL,
-			Credentials: processor.NewCredentials([]byte(`{}`)),
+			Type: TypeLoki,
+			Name: "Demo Logs",
+			URL:  demo.URL,
 		},
 	}
 
@@ -195,8 +215,8 @@ func (ds DataSource) Info() Info {
 }
 
 // ApplyUpdate returns the data source with the input's changes. A new
-// name is kept without the white space around it. It fails on an input
-// Validate refuses. The receiver is left untouched.
+// name or URL is kept without the white space around it. It fails on an
+// input Validate refuses. The receiver is left untouched.
 func (ds DataSource) ApplyUpdate(ui UpdateInput) (DataSource, error) {
 	ui = ui.sanitize()
 
@@ -212,7 +232,7 @@ func (ds DataSource) ApplyUpdate(ui UpdateInput) (DataSource, error) {
 	// starts without them, or with only those the update brings.
 	if ui.URL.Valid && ui.URL.String != ds.URL {
 		ds.URL = ui.URL.String
-		ds.Credentials = processor.Credentials{}
+		ds.Credentials = credentials.Credentials{}
 	}
 
 	creds, err := ds.updatedCredentials(ui.Credentials)
@@ -228,19 +248,17 @@ func (ds DataSource) ApplyUpdate(ui UpdateInput) (DataSource, error) {
 
 // updatedCredentials returns the data source credentials with the update
 // applied, or the current ones when the update carries none.
-func (ds DataSource) updatedCredentials(inp null.Value[processor.CredentialsUpdateInput]) (processor.Credentials, error) {
+func (ds DataSource) updatedCredentials(inp null.Value[credentials.UpdateInput]) (credentials.Credentials, error) {
 	if !inp.Valid {
 		return ds.Credentials, nil
 	}
 
-	switch ds.Type {
-	case TypePrometheus, TypePostgreSQL, TypeSupabase, TypeMariaDB, TypeMySQL, TypeLoki:
-		// OK.
-	default:
-		return processor.Credentials{}, errors.New("invalid data source type")
+	kinds := ds.Type.credentialsKinds()
+	if kinds == nil {
+		return credentials.Credentials{}, errors.New("invalid data source type")
 	}
 
-	return processor.UpdateBasicCredentials(ds.Credentials, inp.V)
+	return credentials.Update(ds.Credentials, inp.V, kinds...)
 }
 
 // Info is the subset of data source fields returned to the AI.
@@ -267,13 +285,14 @@ type CreateInput struct {
 	URL string `json:"url"`
 
 	// Credentials holds the authentication credentials for the data source.
-	Credentials processor.Credentials `json:"credentials"`
+	Credentials credentials.Credentials `json:"credentials"`
 }
 
 // Validate checks that the type is a known one, that the name, once
-// sanitized, is usable and that the credentials can be read. A connection
-// test does not always read the credentials first: the demo data source
-// passes without them.
+// sanitized, is usable, that the URL, once sanitized, is not empty and
+// parses, and that the credentials can be read. A connection test does not
+// always read the credentials first: the demo data source passes without
+// them.
 func (ci CreateInput) Validate() error {
 	if err := ci.Type.Validate(); err != nil {
 		return err
@@ -285,17 +304,27 @@ func (ci CreateInput) Validate() error {
 		return err
 	}
 
-	if _, err := sanitized.Credentials.Configured(); err != nil {
-		return ErrInvalidCredentials
+	if err := validateURL(sanitized.URL); err != nil {
+		return err
+	}
+
+	auth, err := sanitized.Credentials.Read()
+	if err != nil {
+		return credentials.ErrInvalid
+	}
+
+	if auth != nil && !slices.Contains(sanitized.Type.credentialsKinds(), auth.Kind()) {
+		return credentials.ErrInvalid
 	}
 
 	return nil
 }
 
-// sanitize returns the input with the white space around its name
+// sanitize returns the input with the white space around its name and URL
 // removed.
 func (ci CreateInput) sanitize() CreateInput {
 	ci.Name = strings.TrimSpace(ci.Name)
+	ci.URL = strings.TrimSpace(ci.URL)
 
 	return ci
 }
@@ -309,25 +338,38 @@ type UpdateInput struct {
 	URL null.String `json:"url"`
 
 	// Credentials holds the authentication credentials for the data source.
-	Credentials null.Value[processor.CredentialsUpdateInput] `json:"credentials"`
+	Credentials null.Value[credentials.UpdateInput] `json:"credentials"`
 }
 
-// Validate checks that a set name, once sanitized, is usable.
+// Validate checks that a set name, once sanitized, is usable, and that a
+// set URL, once sanitized, is not empty and parses.
 func (ui UpdateInput) Validate() error {
 	sanitized := ui.sanitize()
 
 	if sanitized.Name.Valid {
-		return validateName(sanitized.Name.String)
+		if err := validateName(sanitized.Name.String); err != nil {
+			return err
+		}
+	}
+
+	if sanitized.URL.Valid {
+		if err := validateURL(sanitized.URL.String); err != nil {
+			return err
+		}
 	}
 
 	return nil
 }
 
-// sanitize returns the input with the white space around its name
+// sanitize returns the input with the white space around its name and URL
 // removed.
 func (ui UpdateInput) sanitize() UpdateInput {
 	if ui.Name.Valid {
 		ui.Name = null.StringFrom(strings.TrimSpace(ui.Name.String))
+	}
+
+	if ui.URL.Valid {
+		ui.URL = null.StringFrom(strings.TrimSpace(ui.URL.String))
 	}
 
 	return ui
@@ -337,4 +379,18 @@ func (ui UpdateInput) sanitize() UpdateInput {
 // nor too long.
 func validateName(name string) error {
 	return strutil.ValidateName(name, _maxNameLength, ErrInvalidName, ErrNameTooLong)
+}
+
+// validateURL reports whether a trimmed data source URL is not empty and
+// parses.
+func validateURL(rawURL string) error {
+	if rawURL == "" {
+		return ErrInvalidURL
+	}
+
+	if _, err := url.Parse(rawURL); err != nil {
+		return ErrInvalidURL
+	}
+
+	return nil
 }

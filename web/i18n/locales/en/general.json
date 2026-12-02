@@ -7,12 +7,11 @@
 			"user-unnamed": "User avatar",
 			"organization": "Logo of {name}",
 			"organization-unnamed": "Workspace logo",
-			"deleted-user": "Avatar of a deleted user",
-			"invited-user": "Avatar of an invited user"
+			"deleted-user": "Avatar of a deleted user"
 		},
 		"document-page-title": "{suffix} - Oxynote",
-		"login-page-title": "Log in to Oxynote",
-		"signup-page-title": "Sign up to Oxynote",
+		"login-page-title": "Log In to Oxynote",
+		"signup-page-title": "Sign Up to Oxynote",
 		"onboarding-page-title": "Create a Workspace on Oxynote",
 		"accept-invite-page-title": "Join a Workspace on Oxynote",
 		"github-connect-page-title": "GitHub Connect - Oxynote",
@@ -21,9 +20,9 @@
 		"reset-password-page-title": "Reset Your Password - Oxynote",
 		"modal-close-screen-reader-hint": "Close",
 		"branch-labels": {
-			"main": "Main Version",
+			"main": "Main version",
 			"main-short": "Main",
-			"draft": "Draft Version",
+			"draft": "Draft version",
 			"draft-short": "Draft"
 		},
 		"relative-time": {
@@ -91,16 +90,30 @@
 			"1h": "1h",
 			"2h": "2h",
 			"1d": "1d"
+		},
+		"errors": {
+			"role-not-allowed": "Access denied",
+			"role-not-allowed-description": "Your role in this workspace doesn't allow this action"
+		},
+		"member-roles": {
+			"admin": "Admin",
+			"editor": "Editor",
+			"viewer": "Viewer"
+		},
+		"member-role-descriptions": {
+			"admin": "Can do everything an editor can, plus manage the workspace, members, apps and data sources",
+			"editor": "Can do everything a viewer can, plus edit pages, branches, variables, tags and freshness hooks",
+			"viewer": "Can read pages and query data sources"
 		}
 	},
 	"storage-errors": {
 		"invalid-content-type": {
 			"title": "Invalid file type",
-			"description": "The file type is not supported. Please upload a different file."
+			"description": "The file type is not supported. Please upload a different file"
 		},
 		"size-limit-exceeded": {
 			"title": "File too large",
-			"description": "The file exceeds the maximum allowed size. Please upload a smaller file."
+			"description": "The file exceeds the maximum allowed size. Please upload a smaller file"
 		}
 	}
 }

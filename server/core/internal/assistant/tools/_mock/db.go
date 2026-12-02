@@ -12,6 +12,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
+	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
@@ -27,9 +28,6 @@ var _ tools.DB = &DB{}
 //
 //		// make and configure a mocked tools.DB
 //		mockedDB := &DB{
-//			AssignBranchTagFunc: func(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) error {
-//				panic("mock out the AssignBranchTag method")
-//			},
 //			BeginTxFunc: func(ctx context.Context) (sqlutil.Tx, error) {
 //				panic("mock out the BeginTx method")
 //			},
@@ -38,6 +36,9 @@ var _ tools.DB = &DB{}
 //			},
 //			CheckDocumentExistsFunc: func(ctx context.Context, id xid.ID, organizationID string) error {
 //				panic("mock out the CheckDocumentExists method")
+//			},
+//			CheckOrganizationMemberFunc: func(ctx context.Context, organizationID string, userID string) (bool, error) {
+//				panic("mock out the CheckOrganizationMember method")
 //			},
 //			DeleteTagFunc: func(ctx context.Context, id xid.ID, organizationID string) error {
 //				panic("mock out the DeleteTag method")
@@ -75,6 +76,9 @@ var _ tools.DB = &DB{}
 //			FetchDocumentTreeByDocumentParentIDFunc: func(ctx context.Context, parentID null.Value[xid.ID], organizationID string) (document.Summaries, error) {
 //				panic("mock out the FetchDocumentTreeByDocumentParentID method")
 //			},
+//			FetchOrganizationMemberRoleFunc: func(ctx context.Context, organizationID string, userID string) (org.Role, error) {
+//				panic("mock out the FetchOrganizationMemberRole method")
+//			},
 //			FetchTagFunc: func(ctx context.Context, id xid.ID, organizationID string) (*tag.Tag, error) {
 //				panic("mock out the FetchTag method")
 //			},
@@ -83,9 +87,6 @@ var _ tools.DB = &DB{}
 //			},
 //			InsertTagFunc: func(ctx context.Context, t tag.Tag) error {
 //				panic("mock out the InsertTag method")
-//			},
-//			UnassignBranchTagFunc: func(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) error {
-//				panic("mock out the UnassignBranchTag method")
 //			},
 //			UpdateDocumentParentIDFunc: func(ctx context.Context, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
 //				panic("mock out the UpdateDocumentParentID method")
@@ -103,9 +104,6 @@ var _ tools.DB = &DB{}
 //
 //	}
 type DB struct {
-	// AssignBranchTagFunc mocks the AssignBranchTag method.
-	AssignBranchTagFunc func(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) error
-
 	// BeginTxFunc mocks the BeginTx method.
 	BeginTxFunc func(ctx context.Context) (sqlutil.Tx, error)
 
@@ -114,6 +112,9 @@ type DB struct {
 
 	// CheckDocumentExistsFunc mocks the CheckDocumentExists method.
 	CheckDocumentExistsFunc func(ctx context.Context, id xid.ID, organizationID string) error
+
+	// CheckOrganizationMemberFunc mocks the CheckOrganizationMember method.
+	CheckOrganizationMemberFunc func(ctx context.Context, organizationID string, userID string) (bool, error)
 
 	// DeleteTagFunc mocks the DeleteTag method.
 	DeleteTagFunc func(ctx context.Context, id xid.ID, organizationID string) error
@@ -151,6 +152,9 @@ type DB struct {
 	// FetchDocumentTreeByDocumentParentIDFunc mocks the FetchDocumentTreeByDocumentParentID method.
 	FetchDocumentTreeByDocumentParentIDFunc func(ctx context.Context, parentID null.Value[xid.ID], organizationID string) (document.Summaries, error)
 
+	// FetchOrganizationMemberRoleFunc mocks the FetchOrganizationMemberRole method.
+	FetchOrganizationMemberRoleFunc func(ctx context.Context, organizationID string, userID string) (org.Role, error)
+
 	// FetchTagFunc mocks the FetchTag method.
 	FetchTagFunc func(ctx context.Context, id xid.ID, organizationID string) (*tag.Tag, error)
 
@@ -159,9 +163,6 @@ type DB struct {
 
 	// InsertTagFunc mocks the InsertTag method.
 	InsertTagFunc func(ctx context.Context, t tag.Tag) error
-
-	// UnassignBranchTagFunc mocks the UnassignBranchTag method.
-	UnassignBranchTagFunc func(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) error
 
 	// UpdateDocumentParentIDFunc mocks the UpdateDocumentParentID method.
 	UpdateDocumentParentIDFunc func(ctx context.Context, id xid.ID, parentID null.Value[xid.ID], organizationID string) error
@@ -174,19 +175,6 @@ type DB struct {
 
 	// calls tracks calls to the methods.
 	calls struct {
-		// AssignBranchTag holds details about calls to the AssignBranchTag method.
-		AssignBranchTag []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-			// DocumentID is the documentID argument value.
-			DocumentID xid.ID
-			// BranchID is the branchID argument value.
-			BranchID xid.ID
-			// TagID is the tagID argument value.
-			TagID xid.ID
-		}
 		// BeginTx holds details about calls to the BeginTx method.
 		BeginTx []struct {
 			// Ctx is the ctx argument value.
@@ -211,6 +199,15 @@ type DB struct {
 			ID xid.ID
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
+		}
+		// CheckOrganizationMember holds details about calls to the CheckOrganizationMember method.
+		CheckOrganizationMember []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+			// UserID is the userID argument value.
+			UserID string
 		}
 		// DeleteTag holds details about calls to the DeleteTag method.
 		DeleteTag []struct {
@@ -318,6 +315,15 @@ type DB struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
+		// FetchOrganizationMemberRole holds details about calls to the FetchOrganizationMemberRole method.
+		FetchOrganizationMemberRole []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+			// UserID is the userID argument value.
+			UserID string
+		}
 		// FetchTag holds details about calls to the FetchTag method.
 		FetchTag []struct {
 			// Ctx is the ctx argument value.
@@ -342,19 +348,6 @@ type DB struct {
 			Ctx context.Context
 			// T is the t argument value.
 			T tag.Tag
-		}
-		// UnassignBranchTag holds details about calls to the UnassignBranchTag method.
-		UnassignBranchTag []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-			// DocumentID is the documentID argument value.
-			DocumentID xid.ID
-			// BranchID is the branchID argument value.
-			BranchID xid.ID
-			// TagID is the tagID argument value.
-			TagID xid.ID
 		}
 		// UpdateDocumentParentID holds details about calls to the UpdateDocumentParentID method.
 		UpdateDocumentParentID []struct {
@@ -384,10 +377,10 @@ type DB struct {
 			OrganizationID string
 		}
 	}
-	lockAssignBranchTag                       sync.RWMutex
 	lockBeginTx                               sync.RWMutex
 	lockCheckDocumentCycle                    sync.RWMutex
 	lockCheckDocumentExists                   sync.RWMutex
+	lockCheckOrganizationMember               sync.RWMutex
 	lockDeleteTag                             sync.RWMutex
 	lockFetchBranchTags                       sync.RWMutex
 	lockFetchDataSource                       sync.RWMutex
@@ -400,64 +393,13 @@ type DB struct {
 	lockFetchDocumentHooksByBranchID          sync.RWMutex
 	lockFetchDocumentTree                     sync.RWMutex
 	lockFetchDocumentTreeByDocumentParentID   sync.RWMutex
+	lockFetchOrganizationMemberRole           sync.RWMutex
 	lockFetchTag                              sync.RWMutex
 	lockFetchTagTree                          sync.RWMutex
 	lockInsertTag                             sync.RWMutex
-	lockUnassignBranchTag                     sync.RWMutex
 	lockUpdateDocumentParentID                sync.RWMutex
 	lockUpdateTag                             sync.RWMutex
 	lockUpdateTagTree                         sync.RWMutex
-}
-
-// AssignBranchTag calls AssignBranchTagFunc.
-func (mock *DB) AssignBranchTag(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) error {
-	callInfo := struct {
-		Ctx            context.Context
-		OrganizationID string
-		DocumentID     xid.ID
-		BranchID       xid.ID
-		TagID          xid.ID
-	}{
-		Ctx:            ctx,
-		OrganizationID: organizationID,
-		DocumentID:     documentID,
-		BranchID:       branchID,
-		TagID:          tagID,
-	}
-	mock.lockAssignBranchTag.Lock()
-	mock.calls.AssignBranchTag = append(mock.calls.AssignBranchTag, callInfo)
-	mock.lockAssignBranchTag.Unlock()
-	if mock.AssignBranchTagFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.AssignBranchTagFunc(ctx, organizationID, documentID, branchID, tagID)
-}
-
-// AssignBranchTagCalls gets all the calls that were made to AssignBranchTag.
-// Check the length with:
-//
-//	len(mockedDB.AssignBranchTagCalls())
-func (mock *DB) AssignBranchTagCalls() []struct {
-	Ctx            context.Context
-	OrganizationID string
-	DocumentID     xid.ID
-	BranchID       xid.ID
-	TagID          xid.ID
-} {
-	var calls []struct {
-		Ctx            context.Context
-		OrganizationID string
-		DocumentID     xid.ID
-		BranchID       xid.ID
-		TagID          xid.ID
-	}
-	mock.lockAssignBranchTag.RLock()
-	calls = mock.calls.AssignBranchTag
-	mock.lockAssignBranchTag.RUnlock()
-	return calls
 }
 
 // BeginTx calls BeginTxFunc.
@@ -584,6 +526,50 @@ func (mock *DB) CheckDocumentExistsCalls() []struct {
 	mock.lockCheckDocumentExists.RLock()
 	calls = mock.calls.CheckDocumentExists
 	mock.lockCheckDocumentExists.RUnlock()
+	return calls
+}
+
+// CheckOrganizationMember calls CheckOrganizationMemberFunc.
+func (mock *DB) CheckOrganizationMember(ctx context.Context, organizationID string, userID string) (bool, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		OrganizationID string
+		UserID         string
+	}{
+		Ctx:            ctx,
+		OrganizationID: organizationID,
+		UserID:         userID,
+	}
+	mock.lockCheckOrganizationMember.Lock()
+	mock.calls.CheckOrganizationMember = append(mock.calls.CheckOrganizationMember, callInfo)
+	mock.lockCheckOrganizationMember.Unlock()
+	if mock.CheckOrganizationMemberFunc == nil {
+		var (
+			bOut   bool
+			errOut error
+		)
+		return bOut, errOut
+	}
+	return mock.CheckOrganizationMemberFunc(ctx, organizationID, userID)
+}
+
+// CheckOrganizationMemberCalls gets all the calls that were made to CheckOrganizationMember.
+// Check the length with:
+//
+//	len(mockedDB.CheckOrganizationMemberCalls())
+func (mock *DB) CheckOrganizationMemberCalls() []struct {
+	Ctx            context.Context
+	OrganizationID string
+	UserID         string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		OrganizationID string
+		UserID         string
+	}
+	mock.lockCheckOrganizationMember.RLock()
+	calls = mock.calls.CheckOrganizationMember
+	mock.lockCheckOrganizationMember.RUnlock()
 	return calls
 }
 
@@ -1110,6 +1096,50 @@ func (mock *DB) FetchDocumentTreeByDocumentParentIDCalls() []struct {
 	return calls
 }
 
+// FetchOrganizationMemberRole calls FetchOrganizationMemberRoleFunc.
+func (mock *DB) FetchOrganizationMemberRole(ctx context.Context, organizationID string, userID string) (org.Role, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		OrganizationID string
+		UserID         string
+	}{
+		Ctx:            ctx,
+		OrganizationID: organizationID,
+		UserID:         userID,
+	}
+	mock.lockFetchOrganizationMemberRole.Lock()
+	mock.calls.FetchOrganizationMemberRole = append(mock.calls.FetchOrganizationMemberRole, callInfo)
+	mock.lockFetchOrganizationMemberRole.Unlock()
+	if mock.FetchOrganizationMemberRoleFunc == nil {
+		var (
+			roleOut org.Role
+			errOut  error
+		)
+		return roleOut, errOut
+	}
+	return mock.FetchOrganizationMemberRoleFunc(ctx, organizationID, userID)
+}
+
+// FetchOrganizationMemberRoleCalls gets all the calls that were made to FetchOrganizationMemberRole.
+// Check the length with:
+//
+//	len(mockedDB.FetchOrganizationMemberRoleCalls())
+func (mock *DB) FetchOrganizationMemberRoleCalls() []struct {
+	Ctx            context.Context
+	OrganizationID string
+	UserID         string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		OrganizationID string
+		UserID         string
+	}
+	mock.lockFetchOrganizationMemberRole.RLock()
+	calls = mock.calls.FetchOrganizationMemberRole
+	mock.lockFetchOrganizationMemberRole.RUnlock()
+	return calls
+}
+
 // FetchTag calls FetchTagFunc.
 func (mock *DB) FetchTag(ctx context.Context, id xid.ID, organizationID string) (*tag.Tag, error) {
 	callInfo := struct {
@@ -1234,57 +1264,6 @@ func (mock *DB) InsertTagCalls() []struct {
 	mock.lockInsertTag.RLock()
 	calls = mock.calls.InsertTag
 	mock.lockInsertTag.RUnlock()
-	return calls
-}
-
-// UnassignBranchTag calls UnassignBranchTagFunc.
-func (mock *DB) UnassignBranchTag(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) error {
-	callInfo := struct {
-		Ctx            context.Context
-		OrganizationID string
-		DocumentID     xid.ID
-		BranchID       xid.ID
-		TagID          xid.ID
-	}{
-		Ctx:            ctx,
-		OrganizationID: organizationID,
-		DocumentID:     documentID,
-		BranchID:       branchID,
-		TagID:          tagID,
-	}
-	mock.lockUnassignBranchTag.Lock()
-	mock.calls.UnassignBranchTag = append(mock.calls.UnassignBranchTag, callInfo)
-	mock.lockUnassignBranchTag.Unlock()
-	if mock.UnassignBranchTagFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.UnassignBranchTagFunc(ctx, organizationID, documentID, branchID, tagID)
-}
-
-// UnassignBranchTagCalls gets all the calls that were made to UnassignBranchTag.
-// Check the length with:
-//
-//	len(mockedDB.UnassignBranchTagCalls())
-func (mock *DB) UnassignBranchTagCalls() []struct {
-	Ctx            context.Context
-	OrganizationID string
-	DocumentID     xid.ID
-	BranchID       xid.ID
-	TagID          xid.ID
-} {
-	var calls []struct {
-		Ctx            context.Context
-		OrganizationID string
-		DocumentID     xid.ID
-		BranchID       xid.ID
-		TagID          xid.ID
-	}
-	mock.lockUnassignBranchTag.RLock()
-	calls = mock.calls.UnassignBranchTag
-	mock.lockUnassignBranchTag.RUnlock()
 	return calls
 }
 

@@ -1,16 +1,8 @@
 # AGENTS.md — Go standards
 
 Mandatory for all Go code in `server/core` and `datagen`; this file wins
-over surrounding code for new and modified code. Supervisors come from
-`github.com/jellydator/xync`. Where this file names an exemplar file, copy
-its shape.
-
-```sh
-make build          # goreleaser snapshot -> bin/ + ghcr.io/oxynote/core:dev
-make test           # go test -race ./...
-make check-coverage # fails below COVERAGE_MIN
-make lint           # golangci-lint run --fix;  check-lint = verify only
-```
+over surrounding code for new and modified code. Where this file names an
+exemplar file, copy its shape.
 
 ## Layout
 
@@ -21,16 +13,14 @@ make lint           # golangci-lint run --fix;  check-lint = verify only
   dependency-light, domain-agnostic helpers only.
 - Package names short and lowercase; helper siblings `<parentabbrev><role>`
   (`redkit`) or a bare role when nesting disambiguates. Files snake_case.
-- Generated mocks: in-package `0mock_<name>_test.go` (sorts first) and
-  exported `_mock/` sibling packages (`package mock`).
 
 ## Style
 
 **Comments.** Every comment ends with a period (godot). Doc comments on
-everything, unexported included: `// <Name> <indicative verb phrase>.`;
+everything, unexported too: `// <Name> <indicative verb phrase>.`;
 interface methods use `should`, implementations indicative. `// NOCOV:
-<lowercase reason>.` heads a branch that genuinely cannot be reproduced; it
-never excuses a testable path. `// NOTE: <why>.` for design rationale.
+<lowercase reason>.` heads a branch that cannot be reproduced; it never
+excuses a testable path. `// NOTE: <why>.` for design rationale.
 `//nolint:<linter> // <lowercase reason>`, reason mandatory (deferred
 Rollback/Close: `errcheck // error provides no meaningful info`). Comments
 never narrate the next line, justify a diff, or point at design docs or
@@ -91,14 +81,15 @@ embedded fields first. Tiny stateless embeds are the mixin mechanism.
 ## Errors
 
 - User-facing: `errutil.New(httpStatus, "domain.reason", "lowercase
-  message, no punctuation")` (plus `Wrap`, `NewWithData`, `StatusCode`,
-  `InternalCode`, `ErrNotFound`); codes are dotted literals written inline.
+  message, no punctuation")` (plus `StatusCode`, `ErrNotFound`); codes are
+  dotted literals written inline.
   Internal: `errors.New("lowercase message")`.
 - Sentinels are `Err*` vars documented `// ErrX is returned when ...`.
   Sentinel handling nests inside a single `if err != nil`; `errors.Is` never
   runs on the success path.
 - Never discard `json.Unmarshal` errors. Permission checks are methods
-  returning `error` (`AllowsX() error`).
+  returning `error` (`AllowsX() error`); a check that only gates what is
+  offered may add a bool form (`CanEdit()`).
 - Wrap with `fmt.Errorf("<gerund phrase>: %w", err)` at every hop that adds
   context.
 - At trust boundaries classify once in `error.go`: 4xx pass through,
@@ -182,8 +173,8 @@ entity, row structs in the domain packages, sections ordered `Create*`,
 column list, `FROM`, and the mandatory owner/organization scope), then the
 `apply<Entity>Filter`/`Sort` whitelists. Methods are
 `<Verb><Entity>[By<Key>]`. squirrel with `.MustSql()`, then sqlx;
-pagination through `sqlutil.Select`; empty results are a non-nil empty
-slice; always a deterministic tiebreaker after the user sort. IDs are
+pagination through `sqlutil.Select` (an append-only feed pages by cursor
+instead); empty results are a non-nil empty slice; always a deterministic tiebreaker after the user sort. IDs are
 generated in the domain layer, no `RETURNING`. Soft deletes set
 `deleted_at`; hard deletes happen in `Cleanup*` sweeps. A sqlhooks error
 hook maps constraint violations → user errors; an empty result is a bare

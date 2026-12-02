@@ -6,9 +6,15 @@ const LEVEL_KEYS = new Set(["level", "lvl", "detected_level"])
 // the keys a structured line names its message with, in order of preference
 const MESSAGE_KEYS = ["msg", "message", "log"]
 
-// one logfmt pair: a key, then a quoted or a bare value. A bare value ends
-// at white space.
-const LOGFMT_PAIR = /\s*([^\s="]+)=("(?:[^"\\]|\\.)*"|[^\s"]*)(?=\s|$)/y
+// JSON number text: a sign, the whole part, a fraction and an exponent
+const NUMBER = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/
+
+// JSON's source text API, which the TypeScript lib does not type yet. An
+// older engine has no isRawJSON and gives the reviver no source.
+const SOURCE_JSON = JSON as JSON & {
+	rawJSON: (text: string) => unknown
+	isRawJSON?: (value: unknown) => boolean
+}
 
 export type KeyValue = [key: string, value: string]
 
@@ -60,35 +66,41 @@ export interface TextPart {
 interface ReadLine {
 	record: Record<string, unknown>
 	format: LineFormat
+	continuation: string
 }
 
 // summarizeLog splits a log into what its row shows. A JSON or logfmt line
-// gives its message, and its other keys join the extracted fields. Any
-// other line is its own message. A known level shows in the pill, so its
-// keys stay out. An unknown one keeps them, so no part of the log goes
-// missing.
+// gives its message, and its other keys join the extracted fields. A field
+// carried beside the line, such as structured metadata, stays out when the
+// line holds that key with the same value. Any other line is its own
+// message. A known level shows in the pill, so its keys stay out. An
+// unknown one keeps them, so no part of the log goes missing.
 export function summarizeLog(log: Log, dialect: LogDialect): LogSummary {
 	const shown = (key: string) =>
 		log.level === LogLevel.Unknown || !LEVEL_KEYS.has(key)
-	const line = readLine(log.line)
+	const line = readLine(log, dialect)
+	const fields = sortedEntries(log.fields)
+	const parsed = sortedEntries(log.parsed ?? {})
 	const messageKey = line
 		? MESSAGE_KEYS.find((k) => typeof line.record[k] === "string")
 		: undefined
 	const message = line
 		? messageKey
-			? String(line.record[messageKey])
-			: ""
+			? [String(line.record[messageKey]), line.continuation]
+					.filter(Boolean)
+					.join("\n")
+			: line.continuation
 		: log.line
 
 	return {
 		// a message of only white space is no message, so the row shows
 		// nothing in its place
 		message: message.trim() ? message : "",
-		extracted: extract(log, line, dialect, true)
+		extracted: extract(line, parsed, dialect, true)
 			.filter((f) => !(f.format && f.key === messageKey) && shown(f.key))
 			.map((f): KeyValue => [f.key, f.display]),
-		fields: sortedEntries(log.fields)
-			.filter(([k]) => shown(k))
+		fields: fields
+			.filter((pair) => shown(pair[0]) && !repeatsLine(pair, line))
 			.map(displayPair),
 		labels: sortedEntries(log.labels).map(displayPair),
 	}
@@ -97,12 +109,40 @@ export function summarizeLog(log: Log, dialect: LogDialect): LogSummary {
 // extractedFields lists the keys of a JSON or logfmt line in their order,
 // then the keys the query's parser added. A parser key that repeats a line
 // key stays out. A key the source made from a nested value stays in,
-// because it can be filtered on and the nested value cannot.
+// because it can be filtered on and the nested value cannot. A source that
+// indexes every field lists a key that repeats a stored field once, as that
+// field.
 export function extractedFields(
 	log: Log,
 	dialect: LogDialect,
 ): ExtractedField[] {
-	return extract(log, readLine(log.line), dialect, false)
+	const line = readLine(log, dialect)
+	const extracted = extract(
+		line,
+		sortedEntries(log.parsed ?? {}),
+		dialect,
+		false,
+	)
+
+	if (!dialect.indexesAllFields || !line) {
+		return extracted
+	}
+
+	const fields = sortedEntries(log.fields)
+
+	return extracted.filter(
+		(f) =>
+			!fields.some(
+				(pair) =>
+					pair[0] === f.key &&
+					dialect.repeatsLineKey(pair, f.key, line.record[f.key], false),
+			),
+	)
+}
+
+// carriedFields lists the fields carried beside the line, by key
+export function carriedFields(log: Log): KeyValue[] {
+	return sortedEntries(log.fields)
 }
 
 // displayValue quotes a value when it is empty or holds white space, so the
@@ -243,29 +283,46 @@ function displayPair([key, value]: KeyValue): KeyValue {
 	return [key, displayValue(value)]
 }
 
+// repeatsLine tells whether a field carried beside the line holds a key of
+// the line with the same text. The row shows the pair once, from the line.
+function repeatsLine([key, value]: KeyValue, line: ReadLine | null): boolean {
+	if (!line || !Object.hasOwn(line.record, key)) {
+		return false
+	}
+
+	return lineText(line.record[key]) === value
+}
+
+// lineText reads a value of a line as text. A nested value keeps the JSON it
+// was written as.
+function lineText(value: unknown): string {
+	return typeof value === "string" ? value : JSON.stringify(value)
+}
+
 // extract leaves out the keys the source made from a nested value only when
 // nestedRepeats is true
 function extract(
-	log: Log,
 	line: ReadLine | null,
+	parsed: KeyValue[],
 	dialect: LogDialect,
 	nestedRepeats: boolean,
 ): ExtractedField[] {
 	const fromLine = line
 		? Object.entries(line.record).map(([key, value]): ExtractedField => {
-				const text = typeof value === "string" ? value : JSON.stringify(value)
+				const text = lineText(value)
 
 				return {
 					key: key,
 					value: text,
 					display: typeof value === "string" ? displayValue(value) : text,
 					format: line.format,
-					nested: value !== null && typeof value === "object",
+					nested:
+						value !== null && typeof value === "object" && !isNumberText(value),
 					isNull: value === null,
 				}
 			})
 		: []
-	const fromParser = sortedEntries(log.parsed ?? {})
+	const fromParser = parsed
 		.filter(
 			(pair) =>
 				!(
@@ -289,15 +346,39 @@ function extract(
 
 // readLine reads a JSON or logfmt line key by key, or gives null for any
 // other line
-function readLine(line: string): ReadLine | null {
+function readLine(log: Log, dialect: LogDialect): ReadLine | null {
+	const line = log.line
+
 	const json = parseJSONObject(line)
 	if (json) {
-		return { record: json, format: LineFormat.JSON }
+		return { record: json, format: LineFormat.JSON, continuation: "" }
 	}
 
-	const logfmt = parseLogfmt(line)
+	// a strict parser stops at its first error, so later fields cannot
+	// be offered as filters even when they look valid locally.
+	if (dialect.logfmtParseFailed(log)) {
+		return null
+	}
 
-	return logfmt ? { record: logfmt, format: LineFormat.Logfmt } : null
+	const newline = line.indexOf("\n")
+	const firstLine = (newline < 0 ? line : line.slice(0, newline)).replace(
+		/\r$/,
+		"",
+	)
+	const logfmt = parseLogfmt(firstLine, log, dialect)
+
+	return logfmt
+		? {
+				record: logfmt.record,
+				format: LineFormat.Logfmt,
+				continuation: [
+					logfmt.rejected,
+					newline < 0 ? "" : line.slice(newline + 1),
+				]
+					.filter(Boolean)
+					.join("\n"),
+			}
+		: null
 }
 
 function parseJSONObject(text: string): Record<string, unknown> | null {
@@ -306,7 +387,7 @@ function parseJSONObject(text: string): Record<string, unknown> | null {
 	}
 
 	try {
-		const parsed: unknown = JSON.parse(text)
+		const parsed: unknown = JSON.parse(text, keepNumberText)
 
 		return parsed && typeof parsed === "object" && !Array.isArray(parsed)
 			? (parsed as Record<string, unknown>)
@@ -316,33 +397,94 @@ function parseJSONObject(text: string): Record<string, unknown> | null {
 	}
 }
 
-// parseLogfmt reads a line made only of logfmt pairs. A line with any other
-// word is plain text, so it gives null.
-function parseLogfmt(line: string): Record<string, string> | null {
-	const pairs: KeyValue[] = []
+// keepNumberText keeps a number as written for sources that use its text.
+// JSON.parse reads 25.0 as 25 and rounds integers past 2^53.
+function keepNumberText(
+	_key: string,
+	value: unknown,
+	context?: { source?: string },
+): unknown {
+	return typeof value === "number" && context?.source !== undefined
+		? SOURCE_JSON.rawJSON(context.source)
+		: value
+}
+
+export function isNumberText(value: unknown): boolean {
+	return SOURCE_JSON.isRawJSON?.(value) ?? false
+}
+
+// sameValue tells whether a source's text for a value is the line's value.
+// A source keeps a JSON number as it is written in the line, which can
+// differ from how JavaScript writes it. So numbers compare by value.
+export function sameValue(text: string, lineValue: unknown): boolean {
+	if (typeof lineValue === "string") {
+		return text === lineValue
+	}
+
+	if (typeof lineValue === "number" || isNumberText(lineValue)) {
+		const value = numberValue(text)
+
+		return value !== null && value === numberValue(JSON.stringify(lineValue))
+	}
+
+	return text === JSON.stringify(lineValue)
+}
+
+// numberValue writes JSON number text as its significant digits and an
+// exponent, so equal numbers give the same text and no digit is lost
+function numberValue(text: string): string | null {
+	const match = NUMBER.exec(text)
+	if (!match) {
+		return null
+	}
+
+	const [, sign = "", whole = "", fraction = "", exponent = "0"] = match
+	const digits = `${whole}${fraction}`.replace(/^0+/, "")
+	const significant = digits.replace(/0+$/, "")
+	const shift = digits.length - significant.length - fraction.length
+
+	return significant
+		? `${sign}${significant}e${BigInt(exponent) + BigInt(shift)}`
+		: "0"
+}
+
+// parseLogfmt keeps the value of a repeated key that the source keeps. A
+// source that keeps the first valid value may still replace an empty one,
+// unless its parser explicitly retained it.
+function parseLogfmt(
+	line: string,
+	log: Log,
+	dialect: LogDialect,
+): { record: Record<string, string>; rejected: string } | null {
+	const values = new Map<string, string>()
+	const rejected: string[] = []
 	let at = 0
 
 	while (/\S/.test(line.slice(at))) {
-		LOGFMT_PAIR.lastIndex = at
-		const match = LOGFMT_PAIR.exec(line)
+		dialect.logfmtPair.lastIndex = at
+		const match = dialect.logfmtPair.exec(line)
 		if (!match) {
 			return null
 		}
 
-		const [, key = "", value = ""] = match
-		pairs.push([key, value.startsWith('"') ? unquote(value) : value])
-		at = LOGFMT_PAIR.lastIndex
+		const [, key = "", raw = ""] = match
+		const value = dialect.decodeLogfmtValue(raw)
+
+		if (value === null) {
+			rejected.push(match[0].trimStart())
+		} else if (
+			dialect.logfmtKeepsLastValue ||
+			!values.has(key) ||
+			(values.get(key) === "" &&
+				log.parsed?.[dialect.lineKeyName(key, log)] !== "")
+		) {
+			values.set(key, value)
+		}
+
+		at = dialect.logfmtPair.lastIndex
 	}
 
-	return pairs.length ? Object.fromEntries(pairs) : null
-}
-
-// unquote reads a quoted logfmt value. An escape JSON does not know, such
-// as Go's \x, leaves the text between the quotes as written.
-function unquote(quoted: string): string {
-	try {
-		return String(JSON.parse(quoted))
-	} catch {
-		return quoted.slice(1, -1)
-	}
+	return values.size
+		? { record: Object.fromEntries(values), rejected: rejected.join(" ") }
+		: null
 }
