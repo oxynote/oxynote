@@ -378,7 +378,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useEditorStore().updatePreloadedBranchIds([TARGET_BRANCH_ID])
-
 		await mountContainer()
 
 		const target = providerFor(TARGET_BRANCH_ID)
@@ -402,7 +401,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		const socket = providerFor(BRANCH_ID).options.websocketProvider
 		wrapper.unmount()
 		providers.created.splice(0)
-
 		await mountContainer()
 
 		expect(providerFor(BRANCH_ID).options.websocketProvider).toBe(socket)
@@ -411,7 +409,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	it("releases the socket when it closes", async ({ expect }) => {
 		const wrapper = await mountContainer()
 		const release = vi.spyOn(useRealtimeSocketStore(), "release")
-
 		wrapper.unmount()
 
 		expect(release).toHaveBeenCalledOnce()

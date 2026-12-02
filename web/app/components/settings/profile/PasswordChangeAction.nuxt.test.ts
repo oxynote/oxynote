@@ -115,7 +115,6 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 				"GET",
 			)
 			const wrapper = await mountAction()
-
 			await submitPasswords(wrapper, {
 				current: "old-password",
 				next: VALID_PASSWORD,

@@ -34,7 +34,6 @@ describe("useRealtimeSocketStore", () => {
 	describe("socketFor", () => {
 		it("opens a socket to the given address", ({ expect }) => {
 			const store = useRealtimeSocketStore(createPinia())
-
 			const socket = store.socketFor(URL, "session-1")
 
 			expect(socket.url).toBe(URL)
@@ -43,7 +42,6 @@ describe("useRealtimeSocketStore", () => {
 		it("hands back the same socket within one session", ({ expect }) => {
 			const store = useRealtimeSocketStore(createPinia())
 			const first = store.socketFor(URL, "session-1")
-
 			const second = store.socketFor(URL, "session-1")
 
 			expect(second).toBe(first)
@@ -54,7 +52,6 @@ describe("useRealtimeSocketStore", () => {
 		it("reconnects the same socket for a new session", ({ expect }) => {
 			const store = useRealtimeSocketStore(createPinia())
 			const first = store.socketFor(URL, "session-1")
-
 			const second = store.socketFor(URL, "session-2")
 
 			expect(second).toBe(first)
@@ -65,7 +62,6 @@ describe("useRealtimeSocketStore", () => {
 		it("keeps the connection when the session id is missing", ({ expect }) => {
 			const store = useRealtimeSocketStore(createPinia())
 			const first = store.socketFor(URL, "session-1")
-
 			const second = store.socketFor(URL, "")
 
 			expect(second).toBe(first)
@@ -86,7 +82,6 @@ describe("useRealtimeSocketStore", () => {
 			const store = useRealtimeSocketStore(createPinia())
 			const first = store.socketFor(URL, "session-1")
 			store.release()
-
 			vi.advanceTimersByTime(10_000)
 
 			expect(fake(first).destroyed).toBe(true)
@@ -97,7 +92,6 @@ describe("useRealtimeSocketStore", () => {
 			const store = useRealtimeSocketStore(createPinia())
 			const socket = store.socketFor(URL, "session-1")
 			store.release()
-
 			vi.advanceTimersByTime(9_999)
 
 			expect(fake(socket).destroyed).toBe(false)
@@ -108,7 +102,6 @@ describe("useRealtimeSocketStore", () => {
 			const first = store.socketFor(URL, "session-1")
 			store.release()
 			vi.advanceTimersByTime(5_000)
-
 			const second = store.socketFor(URL, "session-1")
 			vi.advanceTimersByTime(10_000)
 
@@ -121,7 +114,6 @@ describe("useRealtimeSocketStore", () => {
 			const socket = store.socketFor(URL, "session-1")
 			fake(socket).configuration.providerMap.set("doc-branch", {})
 			store.release()
-
 			vi.advanceTimersByTime(10_000)
 
 			expect(fake(socket).destroyed).toBe(false)
@@ -129,7 +121,6 @@ describe("useRealtimeSocketStore", () => {
 
 		it("does nothing before a socket is open", ({ expect }) => {
 			const store = useRealtimeSocketStore(createPinia())
-
 			store.release()
 
 			expect(vi.getTimerCount()).toBe(0)
