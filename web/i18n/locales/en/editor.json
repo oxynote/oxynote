@@ -281,6 +281,7 @@
 			"edit-start-button": "Edit",
 			"resolve-button": "Resolve",
 			"delete-button": "Delete",
+			"deleted-comment": "Comment deleted",
 			"comment-button": "Comment",
 			"reply-button": "Reply",
 			"edit-button": "Confirm edit",
@@ -910,6 +911,10 @@
 				"pin-hint": "{count} series · Click to pin and scroll",
 				"unpin-hint": "{count} series · Click elsewhere or press Esc to unpin"
 			}
+		},
+		"code-block": {
+			"copy-code": "Copy code",
+			"code-copied": "Copied"
 		},
 		"logs": {
 			"config": {

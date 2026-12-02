@@ -5,8 +5,7 @@ import planets from "@dicebear/styles/planets.json"
 import shadows from "@dicebear/styles/shadows.json"
 import { fnv1a } from "~/utils/hash"
 
-export type AvatarKind =
-	"user" | "organization" | "deleted-user" | "invited-user"
+export type AvatarKind = "user" | "organization" | "deleted-user"
 
 // the warm half of the planet colours the style ships
 const PLANET_COLORS = ["e27a8c", "e37f64", "d88a40", "c1982a", "d67cb2"]
@@ -24,9 +23,8 @@ const cache = new Map<string, string>()
 
 // the default picture of a user or an organization, as a data uri. The same
 // seed always gives the same picture. Every deleted user shares one grey
-// picture, and every invited user another, so those kinds take no seed. The
-// picture carries no title: a screen reader ignores one inside an image,
-// and reads the image's alt text
+// picture, so that kind takes no seed. The picture carries no title: a
+// screen reader ignores one inside an image, and reads the image's alt text
 export function defaultAvatar(kind: AvatarKind, seed = ""): string {
 	const key = `${kind}:${seed}`
 	const cached = cache.get(key)
@@ -55,14 +53,6 @@ function draw(kind: AvatarKind, seed: string) {
 			seed: kind,
 			backgroundColor: "#e5e5e5",
 			inkColor: "#a3a3a3",
-		})
-	}
-
-	if (kind === "invited-user") {
-		return new Avatar(userStyle, {
-			seed: kind,
-			backgroundColor: "#e0e7ef",
-			inkColor: "#94a3b8",
 		})
 	}
 

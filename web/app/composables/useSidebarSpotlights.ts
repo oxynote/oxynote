@@ -36,7 +36,7 @@ export default function () {
 
 	const newRelease = computed<SidebarNewRelease | null>(() => {
 		const latest = fetchLatestRelease.data.value
-		if (!latest || !isNewerRelease(latest.version, currentVersion)) {
+		if (!latest?.updateAvailable) {
 			return null
 		}
 

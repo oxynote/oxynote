@@ -1,13 +1,13 @@
 <script lang="ts" setup>
-import EmailChangeAction from "./EmailChangeAction.vue"
-import PasswordChangeAction from "./PasswordChangeAction.vue"
-import WorkspaceInvitationAction from "./WorkspaceInvitationAction.vue"
-import WorkspaceMemberRemovalAction from "./WorkspaceMemberRemovalAction.vue"
-import DataSourceUpsertAction from "./DataSourceUpsertAction.vue"
-import DataSourceRemovalAction from "./DataSourceRemovalAction.vue"
-import WorkspaceURLChangeAction from "./WorkspaceURLChangeAction.vue"
-import type { OrganizationMember } from "./workspace"
-import AccountDeletionAction from "./AccountDeletionAction.vue"
+import EmailChangeAction from "./profile/EmailChangeAction.vue"
+import PasswordChangeAction from "./profile/PasswordChangeAction.vue"
+import WorkspaceInvitationAction from "./members/WorkspaceInvitationAction.vue"
+import WorkspaceMemberRemovalAction from "./members/WorkspaceMemberRemovalAction.vue"
+import DataSourceUpsertAction from "./data-sources/DataSourceUpsertAction.vue"
+import DataSourceRemovalAction from "./data-sources/DataSourceRemovalAction.vue"
+import WorkspaceURLChangeAction from "./general/WorkspaceURLChangeAction.vue"
+import type { OrganizationMember } from "./members/workspace"
+import AccountDeletionAction from "./profile/AccountDeletionAction.vue"
 
 const props = defineProps<{
 	opts?: OrganizationMember | DataSourceType | DataSource | null
@@ -94,7 +94,9 @@ const action = computed(() => {
 			}
 
 			return {
-				title: t("settings.action-modals.workspace-member-removal.title"),
+				title: (props.opts as OrganizationMember).invitationPending
+					? t("settings.action-modals.workspace-invitation-revocation.title")
+					: t("settings.action-modals.workspace-member-removal.title"),
 				component: WorkspaceMemberRemovalAction,
 				opts: {
 					member: props.opts as OrganizationMember,

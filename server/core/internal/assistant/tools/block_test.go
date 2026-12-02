@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/oxynote/oxynote/server/core/internal/assistant/edit"
+	"github.com/oxynote/oxynote/server/core/internal/assistant/markup"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
@@ -132,9 +133,6 @@ type blockCase struct {
 	CheckErr error
 	ApplyErr error
 
-	// Content is pieces of the written blocks' markup.
-	Content []string
-
 	// Result, when set, is the whole expected result.
 	Result any
 
@@ -193,13 +191,18 @@ func runBlockCase(t *testing.T, c blockCase) {
 		assert.Equal(t, c.Result, res)
 	}
 
-	if len(c.Content) > 0 {
-		out, ok := res.(blockWriteResult)
+	// without an exact result, the ids are those of the applied blocks.
+	if c.Result == nil {
+		out, ok := res.(blockIDsResult)
 		require.True(t, ok)
 
-		for _, want := range c.Content {
-			assert.Contains(t, out.Content, want)
+		var applied []document.Block
+
+		for _, op := range inp.ApplyEditCalls()[0].Ops {
+			applied = append(applied, *op.Block)
 		}
+
+		assert.Equal(t, markup.IDs(applied), out.BlockUIDs)
 	}
 
 	if len(c.Ops) == 0 {
@@ -372,8 +375,7 @@ func Test_insertBlocks_Exec(t *testing.T) {
 		// before an empty paragraph the write itself put last.
 		"Appended in order": {
 			Tool:       insertBlocks{docTarget: target, Position: _positionEnd, Content: two},
-			Content:    []string{">one</p>\n<p id=", ">two</p>"},
-			Ops:        []string{`"kind":"append"`, `"kind":"insert","position":"after"`},
+			Ops:        []string{`"kind":"append","block":{"type":"paragraph","content":[{"type":"text","text":"one"}]`, `"kind":"insert","position":"after"`},
 			CheckCalls: 1,
 			ApplyCalls: 1,
 		},
@@ -608,8 +610,7 @@ func Test_replaceBlocks_Exec(t *testing.T) {
 		},
 		"Text rewritten in place": {
 			Tool:       replaceBlocks{docTarget: target, BlockUID: "a", Content: `<p id="a">new <b>words</b></p>`},
-			Content:    []string{`<p id="a">new <b>words</b></p>`},
-			Ops:        []string{`"kind":"replace","block_uid":"a","block":{"type":"paragraph"`},
+			Ops:        []string{`"kind":"replace","block_uid":"a","block":{"type":"paragraph","content":[{"type":"text","text":"new "},{"type":"text","text":"words","marks":[{"type":"bold"}]}]`},
 			FetchCalls: 1,
 			CheckCalls: 1,
 			ApplyCalls: 1,
@@ -623,8 +624,7 @@ func Test_replaceBlocks_Exec(t *testing.T) {
 		},
 		"Nested block kept by its id": {
 			Tool:       replaceBlocks{docTarget: target, BlockUID: "c", Content: `<callout id="c" icon="lucide:info"><p id="cp">inside</p><p>more</p></callout>`},
-			Content:    []string{`<p id="cp">inside</p>`},
-			Ops:        []string{`"kind":"replace","block_uid":"c"`},
+			Ops:        []string{`"kind":"replace","block_uid":"c","block":{"type":"calloutBlock","content":[{"type":"paragraph","content":[{"type":"text","text":"inside"}],"attrs":{"uid":"cp"}},{"type":"paragraph","content":[{"type":"text","text":"more"}]`},
 			FetchCalls: 1,
 			CheckCalls: 1,
 			ApplyCalls: 1,
@@ -920,43 +920,28 @@ func Test_moveBlock_Exec(t *testing.T) {
 	}
 
 	cc := map[string]blockCase{
-		"Error returned by Input.FetchDocumentBlock": {
-			Tool:       tool("a", _positionAfter),
-			FetchErr:   assert.AnError,
-			FetchCalls: 1,
-			Err:        assert.AnError,
-		},
-		"Block uid the document does not hold": {
-			Tool:       tool("zzz", _positionAfter),
-			FetchCalls: 1,
-			Err:        fmt.Errorf("block zzz: %w", _errUnknownBlock),
-		},
 		"Error returned by Input.ApplyEdit": {
 			Tool:       tool("a", _positionAfter),
 			ApplyErr:   assert.AnError,
-			FetchCalls: 1,
 			ApplyCalls: 1,
 			Err:        assert.AnError,
 		},
 		"Moved before": {
 			Tool:       tool("a", _positionBefore),
-			Content:    []string{`<p id="a">hello</p>`},
+			Result:     blockIDsResult{BlockUIDs: []string{"a"}},
 			Ops:        []string{`"kind":"move","position":"before","reference_uid":"c","block_uid":"a"`},
-			FetchCalls: 1,
 			ApplyCalls: 1,
 		},
 		"Moved after": {
 			Tool:       tool("a", _positionAfter),
-			Content:    []string{`<p id="a">hello</p>`},
+			Result:     blockIDsResult{BlockUIDs: []string{"a"}},
 			Ops:        []string{`"kind":"move","position":"after","reference_uid":"c","block_uid":"a"`},
-			FetchCalls: 1,
 			ApplyCalls: 1,
 		},
 		"Moved above": {
 			Tool:       tool("a", _positionAbove),
-			Content:    []string{`<p id="a">hello</p>`},
+			Result:     blockIDsResult{BlockUIDs: []string{"a"}},
 			Ops:        []string{`"kind":"move","position":"above","reference_uid":"c","block_uid":"a"`},
-			FetchCalls: 1,
 			ApplyCalls: 1,
 		},
 		"Moved in the stacked layout": {
@@ -967,9 +952,8 @@ func Test_moveBlock_Exec(t *testing.T) {
 				ReferenceBlockUID: "c",
 				Layout:            _layoutStacked,
 			},
-			Content:    []string{`<p id="a">hello</p>`},
+			Result:     blockIDsResult{BlockUIDs: []string{"a"}},
 			Ops:        []string{`"kind":"move","position":"before","reference_uid":"c","block_uid":"a","layout":"stacked"`},
-			FetchCalls: 1,
 			ApplyCalls: 1,
 		},
 	}

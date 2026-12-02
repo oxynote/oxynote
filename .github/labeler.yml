@@ -155,12 +155,12 @@ document-branches:
           - web/app/composables/useDiff*.ts
           - web/app/composables/api/useDocumentCommentAPI.ts
           - web/app/utils/api/comment.ts
-          - server/core/internal/**/{comment,history}/**
+          - server/core/internal/**/{comment,history,activity}/**
           - server/core/internal/**/branch*
           - server/core/internal/document/{reviewer,view}.go
-          - server/core/internal/db/document_{branch,comment,reviewers}*
-          - server/auth-realtime/src/ydocument*
-          - e2e/*/{review,comments}*
+          - server/core/internal/db/document_{branch,comment,reviewers,activity}*
+          - server/auth-realtime/src/{ydocument,transactions}*
+          - e2e/*/{review,comments,activity}*
 
 freshness-hooks:
   - changed-files:
@@ -176,7 +176,7 @@ assistant-mcp:
       - any-glob-to-any-file:
           - web/app/components/editor/ai/**
           - web/app/components/AIChatSidebar.vue
-          - web/app/components/settings/McpSection.vue
+          - web/app/components/settings/mcp/**
           - web/app/composables/useAIChat.ts
           - web/app/composables/api/useMCPAPI.ts
           - web/app/utils/api/{ai,mcp}.ts
@@ -257,7 +257,7 @@ auth:
   - changed-files:
       - any-glob-to-any-file:
           - web/app/pages/{login,signup,reset-password,verify-email,accept-invite,oauth-consent,desktop-auth,auth-error}.vue
-          - web/app/components/settings/{PasswordChange,EmailChange,AccountDeletion,WorkspaceInvitation,WorkspaceMemberRemoval}Action.vue
+          - web/app/components/settings/{profile,members}/*Action.vue
           - web/app/plugins/{02.auth,electron-auth.client}.ts
           - web/app/composables/{useAuthSession,api/useAuthAPI}.ts
           - web/app/utils/{auth,member-roles,api/auth}.ts

@@ -15,7 +15,7 @@ import {
 	fetchVerificationLink,
 } from "../helpers/mailpit"
 import { visit } from "../helpers/page"
-import { openSettings } from "../helpers/settings"
+import { memberRow, openSettings, openSettingsPage } from "../helpers/settings"
 import { signUpWithWorkspace } from "../helpers/workspace"
 
 test.describe("settings", () => {
@@ -23,6 +23,7 @@ test.describe("settings", () => {
 		const { workspace } = await signUpWithWorkspace(page, request)
 
 		const dialog = await openSettings(page, workspace.name)
+		await openSettingsPage(dialog, t("settings.workspace.general-title"))
 		// the name field has no save button — it submits when it loses
 		// focus
 		const name = dialog.getByPlaceholder(
@@ -213,13 +214,10 @@ test.describe("settings", () => {
 		const other = await joinAsSecondUser(browser, page, request)
 
 		const dialog = await openSettings(page, workspace.name)
+		await openSettingsPage(dialog, t("settings.workspace.members-title"))
 
-		await expect(
-			dialog.getByRole("row").filter({ hasText: credentials.email }),
-		).toBeVisible()
-		await expect(
-			dialog.getByRole("row").filter({ hasText: other.credentials.email }),
-		).toBeVisible()
+		await expect(memberRow(dialog, credentials.email)).toBeVisible()
+		await expect(memberRow(dialog, other.credentials.email)).toBeVisible()
 
 		await other.context.close()
 	})
@@ -231,7 +229,8 @@ test.describe("settings", () => {
 		const { workspace } = await signUpWithWorkspace(page, request)
 		const invitee = newCredentials()
 
-		await openSettings(page, workspace.name)
+		const dialog = await openSettings(page, workspace.name)
+		await openSettingsPage(dialog, t("settings.workspace.members-title"))
 		await page
 			.getByRole("button", {
 				name: t("settings.workspace.invitation-button"),
@@ -255,7 +254,7 @@ test.describe("settings", () => {
 			),
 		).toBeVisible()
 
-		const row = page.getByRole("row").filter({ hasText: invitee.email })
+		const row = memberRow(dialog, invitee.email)
 		await expect(row).toBeVisible()
 		await expect(
 			row.getByText(t("settings.workspace.invited-label")),

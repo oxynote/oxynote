@@ -26,10 +26,6 @@ var ErrInvalidSettings = errutil.New(http.StatusBadRequest, "document_hook.inval
 // not be reached during a hook write.
 var ErrUpstreamUnavailable = errutil.New(http.StatusFailedDependency, "document_hook.upstream_unavailable", "the service the hook checks is unavailable")
 
-// ErrBranchMismatch is returned when a hook is to be created on a branch of
-// another document.
-var ErrBranchMismatch = errutil.New(http.StatusNotFound, "document.branch_mismatch", "branch does not belong to the document")
-
 // ErrHookMismatch is returned when a hook is addressed under a document it
 // does not belong to.
 var ErrHookMismatch = errutil.New(http.StatusNotFound, "document.hook_mismatch", "hook does not belong to the document")

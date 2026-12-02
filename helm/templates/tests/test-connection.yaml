@@ -14,8 +14,10 @@ spec:
   enableServiceLinks: false
   securityContext:
     runAsNonRoot: true
+    {{- if not (include "oxynote.openshift" .) }}
     runAsUser: 65532
     runAsGroup: 65532
+    {{- end }}
     seccompProfile:
       type: RuntimeDefault
   {{- with .Values.imagePullSecrets }}
