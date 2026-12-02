@@ -89,9 +89,7 @@ function withViewFilters(
 	const term = search.trim()
 
 	if (term) {
-		matchers.push(
-			`*:~${quote(`(?i)${term.replace(REGEX_SPECIAL, "\\$&")}`)}`,
-		)
+		matchers.push(`*:~${quote(`(?i)${term.replace(REGEX_SPECIAL, "\\$&")}`)}`)
 	}
 
 	const pipes = matchers.length ? [`filter ${matchers.join(" ")}`] : []

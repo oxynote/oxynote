@@ -96,8 +96,7 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 				],
 				search: " timeout ",
 			},
-			expected:
-				'*\n| filter {"env"="prod"} "status":="500" *:~"(?i)timeout"',
+			expected: '*\n| filter {"env"="prod"} "status":="500" *:~"(?i)timeout"',
 		},
 		{
 			name: "keeps the pipes of the query before its own",
