@@ -71,15 +71,15 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 | filter "k8s.pod name":="a \"b\"\nc"`,
 		},
 		{
-			name: "adds the search as a case-insensitive match on the message",
+			name: "adds the search as a case-insensitive match on every field",
 			input: { query: "*", filters: [], search: "Timeout" },
-			expected: '*\n| filter _msg:~"(?i)Timeout"',
+			expected: '*\n| filter *:~"(?i)Timeout"',
 		},
 		{
 			name: "matches the regex characters of a search literally",
 			input: { query: "*", filters: [], search: "a.b*(c)" },
 			expected: String.raw`*
-| filter _msg:~"(?i)a\\.b\\*\\(c\\)"`,
+| filter *:~"(?i)a\\.b\\*\\(c\\)"`,
 		},
 		{
 			name: "ignores a search of only white space",
@@ -97,7 +97,7 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 				search: " timeout ",
 			},
 			expected:
-				'*\n| filter {"env"="prod"} "status":="500" _msg:~"(?i)timeout"',
+				'*\n| filter {"env"="prod"} "status":="500" *:~"(?i)timeout"',
 		},
 		{
 			name: "keeps the pipes of the query before its own",
@@ -179,7 +179,7 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 			},
 			expected: [
 				"*",
-				'| filter {"env"="prod"} _msg:~"(?i)x"',
+				'| filter {"env"="prod"} *:~"(?i)x"',
 				'| unpack_json fields ("status") result_prefix "__oxynote_line."',
 				'| filter "__oxynote_line.status":="500"',
 				'| delete "__oxynote_line.status"',

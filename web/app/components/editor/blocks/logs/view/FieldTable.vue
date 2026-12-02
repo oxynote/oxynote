@@ -2,9 +2,11 @@
 import DisabledHint from "./DisabledHint.vue"
 import type { LogFilter } from "../dialect"
 import type { FieldRow } from "../rows"
+import HighlightedText from "./HighlightedText.vue"
 
 const props = defineProps<{
 	entries: FieldRow[]
+	search?: string
 }>()
 const emit = defineEmits<{
 	(e: "filter", filter: LogFilter): void
@@ -39,7 +41,7 @@ function filter(row: FieldRow, exclude: boolean) {
 			<div
 				class="min-w-0 flex-1 truncate px-2.5 text-2sm text-foreground tabular-nums"
 			>
-				{{ row.value }}
+				<HighlightedText :text="row.value" :search="props.search ?? ''" />
 			</div>
 			<component
 				:is="row.filter ? 'div' : DisabledHint"

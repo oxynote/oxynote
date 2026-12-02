@@ -90,7 +90,7 @@ function withViewFilters(
 
 	if (term) {
 		matchers.push(
-			`_msg:~${quote(`(?i)${term.replace(REGEX_SPECIAL, "\\$&")}`)}`,
+			`*:~${quote(`(?i)${term.replace(REGEX_SPECIAL, "\\$&")}`)}`,
 		)
 	}
 
