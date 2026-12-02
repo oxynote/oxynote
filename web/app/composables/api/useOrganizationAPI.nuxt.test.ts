@@ -77,7 +77,6 @@ describe("useOrganizationAPI", { concurrent: false }, () => {
 			// settle the eager stats load so its single call is accounted for
 			await api.fetchOrganizationStats.refresh()
 			const file = new File(["x"], "x.png", { type: "image/png" })
-
 			const location = await api.uploadOrganizationLogo.mutateAsync(file)
 
 			expect(location).toBe("/files/organization-logo-1")
@@ -118,7 +117,6 @@ describe("useOrganizationAPI", { concurrent: false }, () => {
 				() => ({ availableSlots: 3 }),
 			)
 			const api = makeOrganizationAPI()
-
 			const result = await api.fetchOrganizationStats.refresh()
 
 			expect(result.data).toEqual({ availableSlots: 3 })

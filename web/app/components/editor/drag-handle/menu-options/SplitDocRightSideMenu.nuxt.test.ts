@@ -31,7 +31,6 @@ describe("<SplitDocRightSideMenu>", { concurrent: false }, () => {
 
 	it("offers one sub menu per side", async ({ expect }) => {
 		const { editor } = makeEditor()
-
 		await mountMenuOptions(SplitDocRightSideMenu, {
 			editor: editor,
 			hovered: hoveredBlock(4),
@@ -142,7 +141,6 @@ describe("<SplitDocRightSideMenu>", { concurrent: false }, () => {
 			hovered: null,
 		})
 		await openSubMenu(t(ADD_ABOVE))
-
 		menuItem(t(CODE)).click()
 
 		expect(commands).toEqual([])

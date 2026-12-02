@@ -38,7 +38,6 @@ function makeState(): EditorState {
 describe("DiffContentLock", () => {
 	it("blocks transactions that change the document", ({ expect }) => {
 		const state = makeState()
-
 		const next = state.apply(state.tr.insertText("x", 1))
 
 		expect(next).toBe(state)
@@ -47,7 +46,6 @@ describe("DiffContentLock", () => {
 
 	it("allows selection-only transactions", ({ expect }) => {
 		const state = makeState()
-
 		const next = state.apply(
 			state.tr.setSelection(TextSelection.create(state.doc, 3)),
 		)

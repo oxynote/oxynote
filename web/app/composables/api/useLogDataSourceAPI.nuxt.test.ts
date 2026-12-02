@@ -90,7 +90,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			const logs = runInApp(() =>
 				api.useLogs(dataSourceId, { queries, ...LINES_RANGE }, true),
 			)
-
 			const result = await logs.refresh()
 
 			expect(result.data?.pages).toEqual([null])
@@ -104,7 +103,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			const logs = runInApp(() =>
 				api.useLogs("ds1", { queries: ["{env}"], ...LINES_RANGE }, false),
 			)
-
 			await flushPromises()
 
 			expect(logs.data.value).toBeUndefined()
@@ -130,7 +128,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 					true,
 				),
 			)
-
 			const result = await logs.refresh()
 
 			expect(result.data).toEqual({
@@ -187,7 +184,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 					true,
 				),
 			)
-
 			const result = await logs.refresh()
 
 			expect(result.data).toEqual({
@@ -222,7 +218,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 					true,
 				),
 			)
-
 			const result = await logs.refresh()
 
 			expect(result.data).toEqual({
@@ -248,7 +243,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 				api.useLogs("ds1", { queries: ["{env}"], ...LINES_RANGE }, true),
 			)
 			await logs.refresh()
-
 			await logs.loadNextPage()
 
 			expect(logs.data.value).toEqual({
@@ -294,7 +288,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 				),
 			)
 			await logs.refresh()
-
 			await logs.loadNextPage()
 
 			expect(logs.data.value).toEqual({
@@ -349,7 +342,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 				),
 			)
 			await logs.refresh()
-
 			await logs.loadNextPage()
 
 			expect(
@@ -379,7 +371,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 				),
 			)
 			await logs.refresh()
-
 			await logs.loadNextPage()
 
 			expect(logs.data.value?.pages[1]).toEqual({
@@ -407,7 +398,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 				from: "2026-01-01T00:05:00.000Z",
 				to: "2026-01-02T00:05:00.000Z",
 			}
-
 			await logs.loadNextPage()
 
 			expect(logs.data.value?.pages[1]).toEqual({
@@ -442,7 +432,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 				to: "2026-01-02T00:05:00.000Z",
 			}
 			params.value = { ...params.value, ...moved }
-
 			await logs.refetch()
 
 			expect(logs.data.value).toEqual({
@@ -480,7 +469,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 				to: "2026-01-02T00:05:00.000Z",
 			}
 			params.value = { ...params.value, ...moved }
-
 			await logs.reload()
 
 			expect(logs.data.value).toEqual({
@@ -535,7 +523,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 				from: "2026-01-01T00:05:00.000Z",
 				to: later,
 			}
-
 			await logs.loadNewer()
 
 			const moved = { from: "2026-01-01T00:05:00.000Z", to: later }
@@ -593,7 +580,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			await logs.refresh()
 			const later = "2026-01-02T00:05:00.000Z"
 			params.value = { ...params.value, to: later }
-
 			await logs.loadNewer()
 
 			const moved = { from: FROM, to: later }
@@ -669,7 +655,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 				to: "2026-01-02T00:05:00.000Z",
 			}
 			params.value = { ...params.value, ...moved }
-
 			await logs.loadNewer()
 
 			expect(logs.data.value).toEqual({
@@ -722,7 +707,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			await logs.refresh()
 			params.value = { ...params.value, to: "2026-01-02T00:05:00.000Z" }
 			await logs.loadNewer()
-
 			logs.trimEnd(1)
 
 			expect(logs.data.value?.pages.map((page) => page?.results)).toEqual([
@@ -829,7 +813,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			await logs.refresh()
 			await logs.loadNextPage()
 			logs.trimStart(1)
-
 			await logs.loadPreviousPage()
 
 			expect(logs.data.value).toEqual({
@@ -940,7 +923,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			)
 			await logs.refresh()
 			await logs.loadNextPage()
-
 			logs.trimStart(4)
 
 			expect(logs.data.value?.pages.map((page) => page?.results)).toEqual([
@@ -970,7 +952,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			)
 			await logs.refresh()
 			await logs.loadNextPage()
-
 			logs.trimEnd(1)
 
 			expect(logs.data.value).toEqual({
@@ -1010,7 +991,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			await logs.refresh()
 			const later = "2026-01-02T00:05:00.000Z"
 			params.value = { ...params.value, to: later }
-
 			await logs.loadNewer()
 
 			const moved = { from: FROM, to: later }
@@ -1061,7 +1041,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			const logs = runInApp(() => api.useLogs("ds1", params, true))
 			await logs.refresh()
 			params.value = { ...params.value, to: "2026-01-02T00:05:00.000Z" }
-
 			await logs.loadNewer()
 
 			expect(logs.data.value?.pages.map((page) => page?.results)).toEqual([
@@ -1090,7 +1069,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			await logs.refresh()
 			const later = "2026-01-02T00:05:00.000Z"
 			params.value = { ...params.value, to: later }
-
 			await logs.loadNewer()
 
 			expect(logs.data.value?.pages).toEqual([
@@ -1222,7 +1200,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			const logs = runInApp(() =>
 				api.useLogs("ds1", { queries: ["{env}"], ...LINES_RANGE }, true),
 			)
-
 			const result = await logs.refresh()
 
 			expect(result.error).toMatchObject({
@@ -1256,7 +1233,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			const volume = runInApp(() =>
 				api.useLogVolume(dataSourceId, { queries, ...TIME_RANGE }, true),
 			)
-
 			const result = await volume.refresh()
 
 			expect(result.data).toBeNull()
@@ -1269,7 +1245,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			const volume = runInApp(() =>
 				api.useLogVolume("ds1", { queries: ["{env}"], ...TIME_RANGE }, false),
 			)
-
 			await flushPromises()
 
 			expect(volume.data.value).toBeUndefined()
@@ -1302,7 +1277,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 					true,
 				),
 			)
-
 			const result = await volume.refresh()
 
 			expect(result.data).toEqual([expected])
@@ -1334,7 +1308,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 					true,
 				),
 			)
-
 			const result = await volume.refresh()
 
 			expect(result.data).toEqual([apiVolume, dbVolume])
@@ -1396,7 +1369,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			const volume = runInApp(() =>
 				api.useLogVolume("ds1", { queries: ["{env"], ...TIME_RANGE }, true),
 			)
-
 			const result = await volume.refresh()
 
 			expect(result.error).toMatchObject({
@@ -1425,7 +1397,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			const fields = runInApp(() =>
 				api.useLogFields(dataSourceId, params, true),
 			)
-
 			const result = await fields.refresh()
 
 			expect(result.data).toBeNull()
@@ -1438,7 +1409,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			const fields = runInApp(() =>
 				api.useLogFields("ds1", { ...TIME_RANGE }, false),
 			)
-
 			await flushPromises()
 
 			expect(fields.data.value).toBeUndefined()
@@ -1475,7 +1445,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			const calls = mockEndpoint("GET", FIELDS_URL, () => response)
 			const api = makeLogDataSourceAPI()
 			const fields = runInApp(() => api.useLogFields("ds1", params, true))
-
 			const result = await fields.refresh()
 
 			expect(result.data).toEqual(response)
@@ -1493,7 +1462,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			const fields = runInApp(() =>
 				api.useLogFields("ds1", { ...TIME_RANGE }, true),
 			)
-
 			const result = await fields.refresh()
 
 			expect(result.error).toMatchObject({
@@ -1522,7 +1490,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			const values = runInApp(() =>
 				api.useLogFieldValues(dataSourceId, { field, ...TIME_RANGE }, true),
 			)
-
 			const result = await values.refresh()
 
 			expect(result.data).toBeNull()
@@ -1535,7 +1502,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			const values = runInApp(() =>
 				api.useLogFieldValues("ds1", { field: "env", ...TIME_RANGE }, false),
 			)
-
 			await flushPromises()
 
 			expect(values.data.value).toBeUndefined()
@@ -1563,7 +1529,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 					true,
 				),
 			)
-
 			const result = await values.refresh()
 
 			expect(result.data).toEqual(response)
@@ -1586,7 +1551,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			const values = runInApp(() =>
 				api.useLogFieldValues("ds1", { field: "a/b", ...TIME_RANGE }, true),
 			)
-
 			const result = await values.refresh()
 
 			expect(result.data).toEqual({ values: [] })
@@ -1623,7 +1587,6 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			const values = runInApp(() =>
 				api.useLogFieldValues("ds1", { field: "env", ...TIME_RANGE }, true),
 			)
-
 			const result = await values.refresh()
 
 			expect(result.error).toMatchObject({

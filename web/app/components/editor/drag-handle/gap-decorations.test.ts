@@ -619,7 +619,6 @@ describe("plugin view", { concurrent: false }, () => {
 		const observe = vi.fn()
 		const disconnect = vi.fn()
 		const dom = {}
-
 		vi.stubGlobal(
 			"ResizeObserver",
 			class {
@@ -647,7 +646,6 @@ describe("refreshGapDecorationsInBackground", { concurrent: false }, () => {
 
 		const refreshGapDecorations = vi.fn()
 		const editor = shallowRef<Editor | null>(null)
-
 		refreshGapDecorationsInBackground(editor)
 
 		expect(refreshGapDecorations).not.toHaveBeenCalled()

@@ -63,6 +63,7 @@ const fetchTargetBranchHooks = documentHookAPI.useFetchDocumentHooksByDocID(
 )
 const queryCache = useQueryCache()
 const wsState = useWebSocketStateStore()
+const realtimeSocket = useRealtimeSocketStore()
 
 const userCaretDetails = computed(() => {
 	const caretColors = editorCaretColors()
@@ -356,6 +357,7 @@ function destroyBranchProviders(): void {
 	}
 
 	branchProviders.clear()
+	realtimeSocket.release()
 	editorStore.setActiveBranchReadOnly(false)
 }
 
@@ -368,8 +370,15 @@ function createBranchProvider(
 	const readOnly = ref(false)
 	let authenticated = false
 	const provider = new HocuspocusProvider({
-		url: `${config.public.authRealtimeAPIBaseWsURL}?schemaVersion=${EDITOR_SCHEMA_VERSION}`,
+		websocketProvider: realtimeSocket.socketFor(
+			`${config.public.authRealtimeAPIBaseWsURL}?schemaVersion=${EDITOR_SCHEMA_VERSION}`,
+			fetchAuthSession.state.value.data?.data?.session.id ?? "",
+		),
 		name: streamName,
+		// a page reopened quickly sends its Auth while the server still sets
+		// up the previous provider of the same name. Without its own session
+		// key, the new provider gets that provider's close and never syncs.
+		sessionAwareness: true,
 		document: ydoc,
 		token: "notoken",
 		onAuthenticated({ scope }) {
@@ -418,6 +427,10 @@ function createBranchProvider(
 			}
 		},
 	})
+
+	// a provider on a shared socket joins it only when attached. Destroying
+	// the provider detaches it and leaves the socket open.
+	provider.attach()
 
 	return { provider, ydoc, synced, readOnly }
 }

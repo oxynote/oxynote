@@ -163,7 +163,6 @@ describe("<DataSourceRemovalAction>", { concurrent: false }, () => {
 			() => ({}),
 		)
 		const wrapper = await mountAction()
-
 		await findButtonByText(
 			wrapper,
 			t("settings.action-modals.data-source-removal.cancel-button"),

@@ -27,7 +27,6 @@ describe(
 
 		it("identifies the wrapper by the node's uid", async ({ expect }) => {
 			const wrapper = await mountHeader()
-
 			const root = wrapper.get("[data-node-view-wrapper]")
 
 			expect(root.attributes("id")).toBe("header-1")
@@ -49,7 +48,6 @@ describe(
 					},
 				),
 			})
-
 			const root = wrapper.get("[data-node-view-wrapper]")
 
 			expect(root.attributes("data-node-comment-id")).toBe("comment-1")
@@ -72,7 +70,6 @@ describe(
 
 		it("marks an empty node as unfilled in read mode", async ({ expect }) => {
 			useEditorMeta().setEditable(false)
-
 			const wrapper = await mountHeader()
 
 			expect(
@@ -88,7 +85,6 @@ describe(
 			expect,
 		}) => {
 			useEditorStore().setReviewableDiffActive(true)
-
 			const wrapper = await mountHeader()
 
 			expect(

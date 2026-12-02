@@ -80,7 +80,6 @@ describe("<LogConfigBaseModal>", { concurrent: false }, () => {
 
 	it("opens for the block being configured", async ({ expect }) => {
 		activateBlock()
-
 		const wrapper = await mountModal()
 
 		expect(dialogTitle()).toBe(t("editor.logs.config.modal-title-normal"))
@@ -94,7 +93,6 @@ describe("<LogConfigBaseModal>", { concurrent: false }, () => {
 	it("titles itself as read-only in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
 		activateBlock()
-
 		await mountModal()
 
 		expect(dialogTitle()).toBe(t("editor.logs.config.modal-title-readonly"))
@@ -108,7 +106,6 @@ describe("<LogConfigBaseModal>", { concurrent: false }, () => {
 	}) => {
 		useEditorStore().setReviewableDiffActive(true)
 		activateBlock()
-
 		await mountModal()
 
 		expect(dialogTitle()).toBe(t("editor.logs.config.modal-title-readonly"))
@@ -153,7 +150,6 @@ describe("<LogConfigBaseModal>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useEditorStore().activateLogBlockConfig(BLOCK_UID)
-
 		const wrapper = await mountModal()
 
 		expect(dialogTitle()).toBe(t("editor.logs.config.modal-title-normal"))
@@ -164,7 +160,6 @@ describe("<LogConfigBaseModal>", { concurrent: false }, () => {
 	it("shows no settings without an active branch", async ({ expect }) => {
 		activateBlock()
 		useEditorStore().updateActiveBranchId(null)
-
 		const wrapper = await mountModal()
 
 		expect(dialog()).not.toBeNull()
@@ -177,7 +172,6 @@ describe("<LogConfigBaseModal>", { concurrent: false }, () => {
 	}) => {
 		const config = configWith({ title: "API errors" })
 		activateBlock({ config: config })
-
 		const wrapper = await mountModal()
 
 		const sidebar = wrapper.getComponent(ConfigSidebar)
@@ -233,7 +227,6 @@ describe("<LogConfigBaseModal>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		activateBlock({ config: configWith({ title: "API errors" }) })
-
 		await mountModal()
 
 		expect(dialog()?.querySelector(".text-2base")?.textContent).toBe(
@@ -252,7 +245,6 @@ describe("<LogConfigBaseModal>", { concurrent: false }, () => {
 	}) => {
 		timeOptions.width.value = 160
 		activateBlock()
-
 		await mountModal()
 
 		expect(
@@ -270,7 +262,6 @@ describe("<LogConfigBaseModal>", { concurrent: false }, () => {
 				refreshInterval: RefreshInterval.S30,
 			}),
 		})
-
 		await mountModal()
 
 		const timeRange = t("general.time-range-options.last_24_hours")
@@ -354,7 +345,6 @@ describe("<LogConfigBaseModal>", { concurrent: false }, () => {
 				refreshInterval: RefreshInterval.S30,
 			}),
 		})
-
 		await mountModal()
 
 		expect(
@@ -423,7 +413,6 @@ describe("<LogConfigBaseModal>", { concurrent: false }, () => {
 	])("$name", async ({ input }, { expect }) => {
 		useEditorStore().setReviewableDiffActive(input)
 		activateBlock()
-
 		const wrapper = await mountModal()
 
 		expect(wrapper.findComponent(DataView).props("hideSearch")).toBe(input)
@@ -444,9 +433,7 @@ describe("<LogConfigBaseModal>", { concurrent: false }, () => {
 				refreshInterval: RefreshInterval.S30,
 			}),
 		})
-
 		await mountModal()
-
 		const refreshLabel = t("general.refresh-interval-options-short.30s")
 
 		expect
@@ -475,7 +462,6 @@ describe("<LogConfigBaseModal>", { concurrent: false }, () => {
 	it("stores a title typed in the modal on the block", async ({ expect }) => {
 		activateBlock()
 		const wrapper = await mountModal()
-
 		await wrapper.getComponent(ConfigSidebar).get("input").setValue("Slow")
 
 		expect(storedConfig()?.title).toBe("Slow")
@@ -485,7 +471,6 @@ describe("<LogConfigBaseModal>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		activateBlock()
-
 		const wrapper = await mountModal()
 
 		expect(
@@ -499,7 +484,6 @@ describe("<LogConfigBaseModal>", { concurrent: false }, () => {
 	}) => {
 		stubViewportMatches(false)
 		activateBlock()
-
 		const wrapper = await mountModal()
 
 		expect(

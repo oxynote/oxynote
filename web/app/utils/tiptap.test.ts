@@ -179,7 +179,6 @@ describe("preventTiptapInputRuleInNode", () => {
 		const { rule, handler } = makeRule()
 		const wrapped = preventTiptapInputRuleInNode(rule, ["callout", "paragraph"])
 		const ruleProps = props(stateWithSelection(15))
-
 		wrapped.handler(ruleProps)
 
 		expect(handler).toHaveBeenCalledTimes(1)
@@ -189,7 +188,6 @@ describe("preventTiptapInputRuleInNode", () => {
 	it("blocks the rule when an ancestor is not allowed", ({ expect }) => {
 		const { rule, handler } = makeRule()
 		const wrapped = preventTiptapInputRuleInNode(rule, ["callout"])
-
 		wrapped.handler(props(stateWithSelection(15)))
 
 		expect(handler).toHaveBeenCalledTimes(0)
@@ -198,7 +196,6 @@ describe("preventTiptapInputRuleInNode", () => {
 	it("runs the rule anywhere without container restrictions", ({ expect }) => {
 		const { rule, handler } = makeRule()
 		const wrapped = preventTiptapInputRuleInNode(rule, [])
-
 		wrapped.handler(props(stateWithSelection(15)))
 
 		expect(handler).toHaveBeenCalledTimes(1)
@@ -207,7 +204,6 @@ describe("preventTiptapInputRuleInNode", () => {
 	it("blocks nested cursors in root-only mode", ({ expect }) => {
 		const { rule, handler } = makeRule()
 		const wrapped = preventTiptapInputRuleInNode(rule, [], true)
-
 		wrapped.handler(props(stateWithSelection(15)))
 
 		expect(handler).toHaveBeenCalledTimes(0)
@@ -216,7 +212,6 @@ describe("preventTiptapInputRuleInNode", () => {
 	it("runs the rule for top-level cursors in root-only mode", ({ expect }) => {
 		const { rule, handler } = makeRule()
 		const wrapped = preventTiptapInputRuleInNode(rule, [], true)
-
 		wrapped.handler(props(stateWithSelection(3)))
 
 		expect(handler).toHaveBeenCalledTimes(1)

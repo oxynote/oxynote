@@ -20,7 +20,6 @@ describe("useDetectHost", { concurrent: false }, () => {
 
 	it("updates the os type", ({ expect }) => {
 		const { osType, setOsType } = useDetectHost()
-
 		setOsType(HostOsType.MacOS)
 
 		expect(osType.value).toBe(HostOsType.MacOS)
@@ -28,7 +27,6 @@ describe("useDetectHost", { concurrent: false }, () => {
 
 	it("updates the browser type", ({ expect }) => {
 		const { browserType, setBrowserType } = useDetectHost()
-
 		setBrowserType(HostBrowserType.Firefox)
 
 		expect(browserType.value).toBe(HostBrowserType.Firefox)

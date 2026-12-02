@@ -38,7 +38,6 @@ describe("usePersistentState", { concurrent: false }, () => {
 
 	it("returns the default value when nothing is stored", ({ expect }) => {
 		arrange(true)
-
 		const state = usePersistentState({
 			key: "ups-default",
 			defaultValue: "fallback",
@@ -49,7 +48,6 @@ describe("usePersistentState", { concurrent: false }, () => {
 
 	it("computes the default from a factory function", ({ expect }) => {
 		arrange(true)
-
 		const state = usePersistentState({
 			key: "ups-factory",
 			defaultValue: () => ({ nested: true }),
@@ -117,7 +115,6 @@ describe("usePersistentState", { concurrent: false }, () => {
 	it("reads an existing cookie value", ({ expect }) => {
 		arrange(true)
 		document.cookie = "ups-existing=hello"
-
 		const state = usePersistentState({
 			key: "ups-existing",
 			defaultValue: "fallback",
@@ -129,7 +126,6 @@ describe("usePersistentState", { concurrent: false }, () => {
 	it("decodes a cookie with a custom serializer", ({ expect }) => {
 		arrange(true)
 		document.cookie = "ups-serialized=5"
-
 		const state = usePersistentState({
 			key: "ups-serialized",
 			defaultValue: 0,
@@ -147,7 +143,6 @@ describe("usePersistentState", { concurrent: false }, () => {
 	}) => {
 		arrange(true)
 		document.cookie = "ups-broken=garbage"
-
 		const state = usePersistentState({
 			key: "ups-broken",
 			defaultValue: 7,
@@ -181,7 +176,6 @@ describe("usePersistentState", { concurrent: false }, () => {
 	}) => {
 		arrange(true)
 		localStorage.setItem("ups-local-broken", "garbage")
-
 		const state = usePersistentState({
 			key: "ups-local-broken",
 			defaultValue: 7,

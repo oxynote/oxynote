@@ -231,7 +231,6 @@ describe("<NotificationRow>", () => {
 
 	it("asks to be opened when clicked", async ({ expect }) => {
 		const wrapper = await mountRow()
-
 		await wrapper.find("[role='link']").trigger("click")
 
 		expect(wrapper.emitted("open")).toHaveLength(1)
@@ -240,7 +239,6 @@ describe("<NotificationRow>", () => {
 
 	it("asks to be opened on enter", async ({ expect }) => {
 		const wrapper = await mountRow()
-
 		await wrapper.find("[role='link']").trigger("keydown.enter")
 
 		expect(wrapper.emitted("open")).toHaveLength(1)
@@ -248,7 +246,6 @@ describe("<NotificationRow>", () => {
 
 	it("asks to be marked read without opening", async ({ expect }) => {
 		const wrapper = await mountRow()
-
 		await findButtonByText(
 			wrapper,
 			t("notification.actions.mark-read"),

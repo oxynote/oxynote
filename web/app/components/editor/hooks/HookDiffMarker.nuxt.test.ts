@@ -51,7 +51,6 @@ describe("<HookDiffMarker>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubViewportMatches(false)
-
 		const wrapper = await mountMarker({ lifted: true })
 
 		expect(wrapper.classes()).toContain("translate-y-5.5")

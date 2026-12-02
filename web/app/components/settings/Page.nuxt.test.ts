@@ -80,7 +80,6 @@ describe("<Page>", { concurrent: false }, () => {
 
 		it("emits back when the back button is clicked", async ({ expect }) => {
 			const wrapper = await mountPage()
-
 			await findButtonByText(
 				wrapper,
 				t("settings.back-button-screen-reader-hint"),

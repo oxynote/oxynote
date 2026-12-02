@@ -149,7 +149,6 @@ describe("<BaseModal>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			seedCapabilities({ github: false, slack: false })
-
 			await mountModal()
 
 			expect(navEntries()).not.toContain(t("settings.apps.title"))
@@ -157,7 +156,6 @@ describe("<BaseModal>", { concurrent: false }, () => {
 
 		it("drops the MCP page on a deployment without MCP", async ({ expect }) => {
 			seedCapabilities({ mcp: false })
-
 			await mountModal()
 
 			expect(navEntries()).not.toContain(t("settings.mcp.title"))
@@ -202,7 +200,6 @@ describe("<BaseModal>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			seedCapabilities({ github: false, slack: false })
-
 			await mountModal("github")
 
 			expect(pageHeadings()).toEqual([t("settings.profile.title")])
@@ -214,7 +211,6 @@ describe("<BaseModal>", { concurrent: false }, () => {
 		}) => {
 			const wrapper = await mountModal("org-members")
 			await wrapper.setProps({ modelValue: false })
-
 			await wrapper.setProps({ modelValue: true })
 
 			expect(pageHeadings()).toEqual([t("settings.profile.title")])
@@ -226,7 +222,6 @@ describe("<BaseModal>", { concurrent: false }, () => {
 			const wrapper = await mountModal()
 			navRow(t("settings.workspace.general-title")).click()
 			await wrapper.setProps({ modelValue: false })
-
 			await wrapper.setProps({ modelValue: true })
 
 			expect(pageHeadings()).toEqual([t("settings.profile.title")])
@@ -243,7 +238,6 @@ describe("<BaseModal>", { concurrent: false }, () => {
 			pickLogo()
 			navRow(t("settings.workspace.members-title")).click()
 			await nextTick()
-
 			upload.resolve(undefined)
 
 			await vi.waitFor(() => {
@@ -476,7 +470,6 @@ describe("<BaseModal>", { concurrent: false }, () => {
 			pickLogo()
 			teleportedButton(t("settings.back-button-screen-reader-hint")).click()
 			await nextTick()
-
 			upload.resolve(undefined)
 
 			await vi.waitFor(() => {
@@ -517,7 +510,6 @@ describe("<BaseModal>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			seedCapabilities({ github: false, slack: false })
-
 			await mountModal("github")
 
 			expect(pageHeadings()).toEqual([])
@@ -528,7 +520,6 @@ describe("<BaseModal>", { concurrent: false }, () => {
 		}) => {
 			const wrapper = await mountModal("org-members")
 			await wrapper.setProps({ modelValue: false })
-
 			await wrapper.setProps({ modelValue: true })
 
 			expect(pageHeadings()).toEqual([])

@@ -79,7 +79,6 @@ describe("<FileSelectInputItem>", () => {
 	it("reports a file being selected", async ({ expect }) => {
 		const item = file("docs/readme.md")
 		const wrapper = await mountItem({ item: item })
-
 		await at(rows(wrapper), 0).trigger("click")
 
 		expect(emittedSelections(wrapper)).toEqual([[item, true, []]])
@@ -91,7 +90,6 @@ describe("<FileSelectInputItem>", () => {
 			item: item,
 			selected: ["docs/readme.md"],
 		})
-
 		await at(rows(wrapper), 0).trigger("click")
 
 		expect(emittedSelections(wrapper)).toEqual([[item, false, []]])
@@ -111,7 +109,6 @@ describe("<FileSelectInputItem>", () => {
 		const wrapper = await mountItem({
 			item: folder("docs", [file("docs/readme.md")]),
 		})
-
 		await wrapper.get(".show-on-parent-hover").trigger("click")
 
 		expect(wrapper.text()).toContain("readme.md")
@@ -120,7 +117,6 @@ describe("<FileSelectInputItem>", () => {
 
 	it("says so when an opened folder is empty", async ({ expect }) => {
 		const wrapper = await mountItem({ item: folder("docs", []) })
-
 		await wrapper.get(".show-on-parent-hover").trigger("click")
 
 		expect(wrapper.text()).toContain(
@@ -136,7 +132,6 @@ describe("<FileSelectInputItem>", () => {
 				file("docs/a.md"),
 			]),
 		})
-
 		await wrapper.get(".show-on-parent-hover").trigger("click")
 
 		expect(
@@ -153,7 +148,6 @@ describe("<FileSelectInputItem>", () => {
 		const parent = folder("docs", [nested])
 		const wrapper = await mountItem({ item: parent })
 		await wrapper.get(".show-on-parent-hover").trigger("click")
-
 		await at(rows(wrapper), 1).trigger("click")
 
 		expect(emittedSelections(wrapper)).toEqual([[nested, true, [parent]]])
@@ -161,7 +155,6 @@ describe("<FileSelectInputItem>", () => {
 
 	it("shows nothing under a folder that has no listing", async ({ expect }) => {
 		const wrapper = await mountItem({ item: folder("docs", null) })
-
 		await wrapper.get(".show-on-parent-hover").trigger("click")
 
 		expect(wrapper.text()).toContain(

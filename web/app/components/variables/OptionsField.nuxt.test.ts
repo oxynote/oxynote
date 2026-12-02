@@ -10,7 +10,6 @@ import type { OptionDraft } from "./variables"
 describe("<OptionsField>", { concurrent: false }, () => {
 	it("marks the first option as the default", async ({ expect }) => {
 		const wrapper = await mountField(drafts("eu", "us"))
-
 		const rows = wrapper.findAllComponents(DraggableRow)
 
 		expect(rows[0]?.text()).toContain(
@@ -25,7 +24,6 @@ describe("<OptionsField>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountField(drafts("eu", "us"))
-
 		const previous = wrapper
 			.findAllComponents(DraggableRow)
 			.map((row) => row.props("previousId") as string | null)
@@ -59,7 +57,6 @@ describe("<OptionsField>", { concurrent: false }, () => {
 
 	it("removes an option", async ({ expect }) => {
 		const wrapper = await mountField(drafts("eu", "us"))
-
 		await findButtonByText(
 			wrapper,
 			t("variable.variable-form.remove-option", { value: "eu" }),
@@ -81,7 +78,6 @@ describe("<OptionsField>", { concurrent: false }, () => {
 		},
 	])("$name", async ({ input, expected }, { expect }) => {
 		const wrapper = await mountField(drafts("eu", "us", "ap"))
-
 		emitFromNth(wrapper, DraggableRow, input.from, "move", {
 			parentId: null,
 			insertBeforeId: input.insertBeforeId,

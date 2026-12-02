@@ -50,7 +50,6 @@ describe("showToastMessage", { concurrent: false }, () => {
 		expect,
 	}) => {
 		showToastMessage("error", "Failed", "Try again later")
-
 		const body = renderToastBody()
 
 		expect(body.type).toBe(ToastMessage)
@@ -69,7 +68,6 @@ describe("showToastMessage", { concurrent: false }, () => {
 
 	it("passes an optional action to the rendered message", ({ expect }) => {
 		const action = { label: "Reload", onClick: vi.fn() }
-
 		showToastMessage("warning", "Read-only", undefined, action)
 
 		expect(renderToastBody().props.action).toBe(action)
@@ -118,7 +116,6 @@ describe("showToastMessage", { concurrent: false }, () => {
 	}) => {
 		vi.mocked(toast.custom).mockReturnValue("toast-1")
 		showToastMessage("warning", "Careful")
-
 		renderToastBody().props.onClose()
 
 		expect(toast.dismiss).toHaveBeenCalledExactlyOnceWith("toast-1")
@@ -176,7 +173,6 @@ describe("showProgressToast", { concurrent: false }, () => {
 
 	it("renders a ToastProgress starting at no progress", ({ expect }) => {
 		showProgressToast("Downloading notes.zip")
-
 		const body = renderProgressBody()
 
 		expect(body.type).toBe(ToastProgress)
@@ -192,7 +188,6 @@ describe("showProgressToast", { concurrent: false }, () => {
 		{ name: "renders an unknown total", input: null },
 	])("$name", ({ input }, { expect }) => {
 		const handle = showProgressToast("Downloading notes.zip")
-
 		handle.update(input)
 
 		expect(renderProgressBody().props.progress).toBe(input)
@@ -233,7 +228,6 @@ describe("showProgressToast", { concurrent: false }, () => {
 	it("stays while the work is still running", ({ expect }) => {
 		const handle = showProgressToast("Downloading notes.zip")
 		handle.update(0.5)
-
 		vi.advanceTimersByTime(60_000)
 
 		expect(toast.dismiss).toHaveBeenCalledTimes(0)
@@ -241,7 +235,6 @@ describe("showProgressToast", { concurrent: false }, () => {
 
 	it("dismisses its toast when asked", ({ expect }) => {
 		const handle = showProgressToast("Downloading notes.zip")
-
 		handle.dismiss()
 
 		expect(toast.dismiss).toHaveBeenCalledExactlyOnceWith("toast-1")
@@ -251,7 +244,6 @@ describe("showProgressToast", { concurrent: false }, () => {
 		expect,
 	}) => {
 		showProgressToast("Downloading notes.zip")
-
 		renderProgressBody().props.onClose()
 
 		expect(toast.dismiss).toHaveBeenCalledExactlyOnceWith("toast-1")

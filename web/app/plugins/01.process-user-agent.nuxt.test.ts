@@ -7,7 +7,6 @@ describe("01.process-user-agent", () => {
 	// detection logic itself is covered in app/utils/user-agent.test.ts.
 	it("leaves host detection at its defaults on web clients", ({ expect }) => {
 		const { osType, browserType } = useDetectHost()
-
 		const result = plugin(useNuxtApp())
 
 		expect(result).toBeUndefined()

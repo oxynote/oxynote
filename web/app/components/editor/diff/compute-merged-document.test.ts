@@ -28,7 +28,6 @@ describe("computeMergedDocument", () => {
 	it("marks every block of identical documents as unchanged", () => {
 		const original = doc(paragraph("one", "u1"), paragraph("two", "u2"))
 		const modified = doc(paragraph("one", "u1"), paragraph("two", "u2"))
-
 		const result = computeMergedDocument(original, modified)
 
 		expect(shape(result)).toEqual([
@@ -44,7 +43,6 @@ describe("computeMergedDocument", () => {
 	it("marks a block only present in the modified document as added", () => {
 		const original = doc(paragraph("one", "u1"))
 		const modified = doc(paragraph("one", "u1"), paragraph("two", "u2"))
-
 		const result = computeMergedDocument(original, modified)
 
 		expect(shape(result)).toEqual([
@@ -64,7 +62,6 @@ describe("computeMergedDocument", () => {
 			paragraph("three", "u3"),
 		)
 		const modified = doc(paragraph("one", "u1"), paragraph("three", "u3"))
-
 		const result = computeMergedDocument(original, modified)
 
 		expect(shape(result)).toEqual([
@@ -81,7 +78,6 @@ describe("computeMergedDocument", () => {
 	it("marks a uid-matched block with changed content as modified and expands the inline diff", () => {
 		const original = doc(paragraph("before", "u1"))
 		const modified = doc(paragraph("after", "u1"))
-
 		const result = computeMergedDocument(original, modified)
 
 		const block = result.doc.content?.[0]
@@ -124,7 +120,6 @@ describe("computeMergedDocument", () => {
 			attrs: { uid: "g1" },
 			content: [{ type: "metricBlock", attrs: { uid: "m1", ...attrs } }],
 		})
-
 		const result = computeMergedDocument(
 			doc(grid(original)),
 			doc(grid(modified)),
@@ -138,7 +133,6 @@ describe("computeMergedDocument", () => {
 	it("matches blocks without uids by content through the LCS fallback", () => {
 		const original = doc(paragraph("same"), paragraph("gone"))
 		const modified = doc(paragraph("same"), paragraph("new"))
-
 		const result = computeMergedDocument(original, modified)
 
 		expect(shape(result)).toEqual([
@@ -154,7 +148,6 @@ describe("computeMergedDocument", () => {
 
 		const result = computeMergedDocument(original, modified)
 		const statuses = shape(result)
-
 		const count = (status: DiffStatus) =>
 			statuses.filter(([s]) => s === status).length
 
@@ -167,7 +160,6 @@ describe("computeMergedDocument", () => {
 	it("aligns the position map with the merged content", () => {
 		const original = doc(paragraph("one", "u1"), paragraph("gone", "u2"))
 		const modified = doc(paragraph("one", "u1"), paragraph("new", "u3"))
-
 		const result = computeMergedDocument(original, modified)
 
 		expect(result.positionMap.map((e) => [e.diffStatus, e.uid])).toEqual([

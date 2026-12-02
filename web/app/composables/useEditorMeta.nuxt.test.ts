@@ -16,7 +16,6 @@ describe("useEditorMeta", { concurrent: false }, () => {
 	it("toggles the editable flag", ({ expect }) => {
 		const meta = useEditorMeta()
 		meta.setEditable(true)
-
 		meta.toggleIsEditable()
 
 		expect(meta.isEditable.value).toBe(false)
@@ -24,7 +23,6 @@ describe("useEditorMeta", { concurrent: false }, () => {
 
 	it("sets the editable flag", ({ expect }) => {
 		const meta = useEditorMeta()
-
 		meta.setEditable(false)
 
 		expect(meta.isEditable.value).toBe(false)
@@ -33,7 +31,6 @@ describe("useEditorMeta", { concurrent: false }, () => {
 	it("reads a protected branch as not editable", ({ expect }) => {
 		const meta = useEditorMeta()
 		meta.setEditable(true)
-
 		useEditorStore().setActiveBranchProtected(true)
 
 		expect(meta.isEditable.value).toBe(false)
@@ -46,7 +43,6 @@ describe("useEditorMeta", { concurrent: false }, () => {
 		const meta = useEditorMeta()
 		meta.setEditable(true)
 		useEditorStore().setActiveBranchReadOnly(true)
-
 		meta.setEditable(true)
 
 		expect(meta.isEditable.value).toBe(false)
@@ -61,7 +57,6 @@ describe("useEditorMeta", { concurrent: false }, () => {
 		const meta = useEditorMeta()
 		meta.setEditable(false)
 		useEditorStore().setActiveBranchReadOnly(true)
-
 		useEditorStore().setActiveBranchReadOnly(false)
 
 		expect(meta.isEditable.value).toBe(false)
@@ -73,7 +68,6 @@ describe("useEditorMeta", { concurrent: false }, () => {
 		const meta = useEditorMeta()
 		meta.setEditable(true)
 		useEditorStore().setActiveBranchProtected(true)
-
 		useEditorStore().setActiveBranchProtected(false)
 
 		expect(meta.isEditable.value).toBe(true)
@@ -103,7 +97,6 @@ describe("useEditorMeta", { concurrent: false }, () => {
 
 	it("locks the editor through the store", ({ expect }) => {
 		const meta = useEditorMeta()
-
 		meta.updateLock(true)
 
 		expect(meta.isLocked.value).toBe(true)
@@ -136,7 +129,6 @@ describe("useEditorMeta", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const meta = useEditorMeta()
-
 		useEditorStore().updateMainAreaWidth(1000)
 
 		expect(meta.isCompactView.value).toBe(false)
@@ -147,7 +139,6 @@ describe("useEditorMeta", { concurrent: false }, () => {
 	}) => {
 		const meta = useEditorMeta()
 		useEditorStore().updateMainAreaWidth(1000)
-
 		useEditorStore().updateMainAreaWidth(1400)
 
 		expect(meta.isCompactView.value).toBe(true)

@@ -57,7 +57,6 @@ describe("<MaintainerList>", { concurrent: false }, () => {
 	it("shows nothing while the page has no maintainers", async ({ expect }) => {
 		mockEndpoint("GET", `/api/documents/${DOCUMENT_ID}/maintainers`, () => [])
 		seedMembers(member(makeXid("usr"), "Ada"))
-
 		const wrapper = await mountList()
 
 		expect(wrapper.text()).toBe("")
@@ -69,7 +68,6 @@ describe("<MaintainerList>", { concurrent: false }, () => {
 			adaId,
 		])
 		seedMembers(member(adaId, "Ada"), member(makeXid("usb"), "Grace"))
-
 		const wrapper = await mountList()
 
 		await vi.waitFor(() => {
@@ -86,7 +84,6 @@ describe("<MaintainerList>", { concurrent: false }, () => {
 			adaId,
 		])
 		seedMembers(member(adaId, "Ada"), member(graceId, "Grace"))
-
 		const wrapper = await mountList()
 
 		await vi.waitFor(() => {
@@ -122,7 +119,6 @@ describe("<MaintainerList>", { concurrent: false }, () => {
 			adaId,
 		])
 		seedMembers(member(adaId, "Ada", "https://cdn.test/ada.png"))
-
 		const wrapper = await mountList()
 
 		await vi.waitFor(() => {
@@ -152,7 +148,6 @@ describe("<MaintainerList>", { concurrent: false }, () => {
 		useWebSocketStateStore().state = {
 			subscribe: subscribe,
 		} as unknown as WsState
-
 		await mountList()
 
 		await vi.waitFor(() => {
@@ -177,7 +172,6 @@ describe("<MaintainerList>", { concurrent: false }, () => {
 		useWebSocketStateStore().state = {
 			subscribe: subscribe,
 		} as unknown as WsState
-
 		await mountList()
 
 		expect(subscribe).toHaveBeenCalledTimes(0)

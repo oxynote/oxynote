@@ -81,7 +81,6 @@ describe("installSoloLegendBehavior", () => {
 	}) => {
 		const { chart, dispatchAction } = stubChart()
 		const onLegendSelectChanged = installSoloLegendBehavior(chart)
-
 		onLegendSelectChanged({
 			name: "a",
 			selected: { a: true, b: true, c: true },
@@ -150,7 +149,6 @@ describe("installSoloLegendBehavior", () => {
 	}) => {
 		const { chart, dispatchAction } = stubChart()
 		const onLegendSelectChanged = installSoloLegendBehavior(chart)
-
 		onLegendSelectChanged({ name: "a", selected: { a: true } })
 
 		expect(dispatchAction.mock.calls.map(([call]) => call)).toEqual([

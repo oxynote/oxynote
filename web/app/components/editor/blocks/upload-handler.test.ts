@@ -170,7 +170,6 @@ describe("createUploadFileHandler", { concurrent: false }, () => {
 			const editor = makeEditor([paragraph("one"), paragraph("two")])
 			const file = pngFile("a.png")
 			editor.commands.setTextSelection(2)
-
 			const handled = fileCallbacks({ documentId: "d1" }).onPaste(editor, [
 				file,
 			])
@@ -202,7 +201,6 @@ describe("createUploadFileHandler", { concurrent: false }, () => {
 			const editor = makeEditor([paragraph("one"), paragraph("two")])
 			const file = zipFile("notes.zip")
 			editor.commands.setTextSelection(2)
-
 			const handled = fileCallbacks({ documentId: "d1" }).onPaste(editor, [
 				file,
 			])
@@ -265,7 +263,6 @@ describe("createUploadFileHandler", { concurrent: false }, () => {
 			editor.commands.setTextSelection(2)
 			fileCallbacks({ documentId: "d1" }).onPaste(editor, [pngFile("a.png")])
 			const fileId = uploadedFileId()
-
 			await flushUpload()
 
 			expect(shape(editor.state.doc)).toEqual([
@@ -289,7 +286,6 @@ describe("createUploadFileHandler", { concurrent: false }, () => {
 				zipFile("notes.zip"),
 			])
 			const fileId = uploadedFileId()
-
 			await flushUpload()
 
 			expect(shape(editor.state.doc)).toEqual([
@@ -315,7 +311,6 @@ describe("createUploadFileHandler", { concurrent: false }, () => {
 			const editor = makeEditor([paragraph("one")])
 			editor.commands.setTextSelection(2)
 			fileCallbacks({ documentId: "d1" }).onPaste(editor, [pngFile("a.png")])
-
 			await flushUpload()
 
 			expect(shape(editor.state.doc)).toEqual([
@@ -343,7 +338,6 @@ describe("createUploadFileHandler", { concurrent: false }, () => {
 			fileCallbacks({ documentId: "d1" }).onPaste(editor, [
 				zipFile("notes.zip"),
 			])
-
 			await flushUpload()
 
 			expect(shape(editor.state.doc)).toEqual([
@@ -363,7 +357,6 @@ describe("createUploadFileHandler", { concurrent: false }, () => {
 		it("inserts one block per pasted file", ({ expect }) => {
 			const editor = makeEditor([paragraph("one")])
 			editor.commands.setTextSelection(2)
-
 			fileCallbacks({ documentId: "d1" }).onPaste(editor, [
 				pngFile("a.png"),
 				zipFile("b.zip"),
@@ -432,7 +425,6 @@ describe("createUploadFileHandler", { concurrent: false }, () => {
 				type: "doc",
 				content: [paragraph("replaced")],
 			})
-
 			await flushUpload()
 
 			expect(shape(editor.state.doc)).toEqual(["paragraph"])
@@ -445,7 +437,6 @@ describe("createUploadFileHandler", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const editor = makeEditor([paragraph("one"), paragraph("two")])
-
 			const handled = fileCallbacks({ documentId: "d1" }).onDrop(
 				editor,
 				[pngFile("a.png")],
@@ -465,7 +456,6 @@ describe("createUploadFileHandler", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const editor = makeEditor([paragraph("one"), paragraph("two")])
-
 			const handled = fileCallbacks({ documentId: "d1" }).onDrop(
 				editor,
 				[zipFile("notes.zip")],
@@ -488,7 +478,6 @@ describe("createUploadFileHandler", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const editor = makeEditor([paragraph("one"), paragraph("two")])
-
 			const handled = fileCallbacks({ documentId: "d1" }).onDrop(
 				editor,
 				[zipFile("notes.zip")],

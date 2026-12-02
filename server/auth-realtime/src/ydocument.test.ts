@@ -82,7 +82,6 @@ describe("cloneXmlElement", () => {
 	it("copies string attributes", ({ expect }) => {
 		const source = attached(new Y.XmlElement("paragraph"))
 		source.setAttribute("uid", "p1")
-
 		const clone = attached(cloneXmlElement(source))
 
 		expect(clone.getAttribute("uid")).toBe("p1")
@@ -186,7 +185,6 @@ describe("isSystemContext", () => {
 describe("replaceYdocContent", () => {
 	it("writes the name into the name fragment", ({ expect }) => {
 		const ydoc = new Y.Doc()
-
 		replaceYdocContent(ydoc, documentData({ name: "Runbook" }))
 
 		expect(fragmentXml(ydoc, "name")).toContain("Runbook")
@@ -194,7 +192,6 @@ describe("replaceYdocContent", () => {
 
 	it("writes the content into the content fragment", ({ expect }) => {
 		const ydoc = new Y.Doc()
-
 		replaceYdocContent(ydoc, documentData())
 
 		expect(contentXml(ydoc)).toContain("Restart the service")
@@ -202,7 +199,6 @@ describe("replaceYdocContent", () => {
 
 	it("writes the icon into the icon text", ({ expect }) => {
 		const ydoc = new Y.Doc()
-
 		replaceYdocContent(ydoc, documentData({ icon: "lucide:siren" }))
 
 		expect(ydoc.getText("icon").toJSON()).toBe("lucide:siren")
@@ -211,7 +207,6 @@ describe("replaceYdocContent", () => {
 	it("clears the icon when the replacement has none", ({ expect }) => {
 		const ydoc = new Y.Doc()
 		replaceYdocContent(ydoc, documentData({ icon: "lucide:siren" }))
-
 		replaceYdocContent(ydoc, documentData({ icon: "" }))
 
 		expect(ydoc.getText("icon").toJSON()).toBe("")
@@ -236,7 +231,6 @@ describe("replaceYdocContent", () => {
 	}) => {
 		const ydoc = new Y.Doc()
 		replaceYdocContent(ydoc, documentData())
-
 		replaceYdocContent(
 			ydoc,
 			documentData({
@@ -260,7 +254,6 @@ describe("replaceYdocContent", () => {
 	it("replaces the name rather than appending to it", ({ expect }) => {
 		const ydoc = new Y.Doc()
 		replaceYdocContent(ydoc, documentData({ name: "Runbook" }))
-
 		replaceYdocContent(ydoc, documentData({ name: "Playbook" }))
 
 		const name = fragmentXml(ydoc, "name")
@@ -332,7 +325,6 @@ describe("replaceYdocContent", () => {
 		ydoc.on("update", () => {
 			updates++
 		})
-
 		replaceYdocContent(ydoc, documentData())
 
 		expect(updates).toBe(1)

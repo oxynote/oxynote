@@ -83,7 +83,6 @@ describe("<QueryEditor>", { concurrent: false }, () => {
 
 	it("hides its caret in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountEditor()
 
 		expect(wrapper.classes()).toContain("query-editor--readonly")
@@ -91,7 +90,6 @@ describe("<QueryEditor>", { concurrent: false }, () => {
 
 	it("hides its caret while a reviewable diff is shown", async ({ expect }) => {
 		useEditorStore().setReviewableDiffActive(true)
-
 		const wrapper = await mountEditor()
 
 		expect(wrapper.classes()).toContain("query-editor--readonly")
@@ -111,7 +109,6 @@ describe("<QueryEditor>", { concurrent: false }, () => {
 
 	it("reports that the reader started editing", async ({ expect }) => {
 		const wrapper = await mountEditor({ modelValue: "up" })
-
 		await focusEditor(wrapper)
 
 		expect(wrapper.emitted("focus-change")).toEqual([[true]])
@@ -120,7 +117,6 @@ describe("<QueryEditor>", { concurrent: false }, () => {
 	it("reports that the reader finished editing", async ({ expect }) => {
 		const wrapper = await mountEditor({ modelValue: "up" })
 		await focusEditor(wrapper)
-
 		await blurEditor(wrapper)
 
 		expect(wrapper.emitted("focus-change")?.slice(0, 2)).toEqual([
@@ -133,7 +129,6 @@ describe("<QueryEditor>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountEditor({ modelValue: "up" })
-
 		await blurEditor(wrapper)
 
 		expect(wrapper.emitted("focus-change")).toBeUndefined()
@@ -142,7 +137,6 @@ describe("<QueryEditor>", { concurrent: false }, () => {
 	it("trims the query once the reader leaves the field", async ({ expect }) => {
 		const wrapper = await mountEditor({ modelValue: "  up  " })
 		await focusEditor(wrapper)
-
 		await blurEditor(wrapper)
 
 		expect(content(wrapper).text()).toBe("up")

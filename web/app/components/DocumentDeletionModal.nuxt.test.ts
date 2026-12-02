@@ -91,7 +91,6 @@ describe("<DocumentDeletionModal>", { concurrent: false }, () => {
 			name: "Runbook",
 			deleteDocument: vi.fn(),
 		})
-
 		await wrapper.setProps({ modelValue: null })
 
 		expect(document.body.textContent).toContain("Runbook")

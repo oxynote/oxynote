@@ -98,7 +98,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 	it("stores a language the user picks", async ({ expect }) => {
 		const updateAttributes = vi.fn()
 		const wrapper = await mountButtons({ updateAttributes: updateAttributes })
-
 		emitFrom(wrapper, Select, "update:modelValue", "rust")
 
 		expect(updateAttributes).toHaveBeenCalledTimes(1)
@@ -116,7 +115,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 			attrs: { language: "rust", auto: true },
 			updateAttributes: updateAttributes,
 		})
-
 		emitFrom(wrapper, Select, "update:modelValue", "rust")
 
 		expect(updateAttributes).toHaveBeenCalledWith({
@@ -133,7 +131,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 			attrs: { language: "rust" },
 			updateAttributes: updateAttributes,
 		})
-
 		emitFrom(wrapper, Select, "update:modelValue", "rust")
 
 		expect(updateAttributes).toHaveBeenCalledTimes(0)
@@ -265,7 +262,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 	}) => {
 		const editor = makeEditor()
 		const wrapper = await mountButtons({ editor: editor })
-
 		wrapper.unmount()
 
 		expect(editor.off).toHaveBeenCalledTimes(1)
@@ -315,7 +311,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 
 	it("blocks the language select in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountButtons()
 
 		expect(

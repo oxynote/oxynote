@@ -55,7 +55,6 @@ describe("<ChartTooltip>", () => {
 				tooltipParam("api", 2, 4),
 			],
 		})
-
 		await wrapper.setProps({
 			params: [
 				tooltipParam("api", 1, 0),

@@ -97,7 +97,6 @@ describe("deletePendingCommentData", () => {
 			doc(paragraph(null, commented("marked", "pending-u1-1"))),
 		)
 		const onDelete = vi.fn()
-
 		deletePendingCommentData(editor, "", onDelete)
 
 		expect(dispatched).toHaveLength(0)
@@ -114,7 +113,6 @@ describe("deletePendingCommentData", () => {
 			),
 		)
 		const onDelete = vi.fn()
-
 		deletePendingCommentData(editor, "u1", onDelete)
 
 		expect(commentShape(state().doc)).toEqual([
@@ -139,7 +137,6 @@ describe("deletePendingCommentData", () => {
 			),
 		)
 		const onDelete = vi.fn()
-
 		deletePendingCommentData(editor, "u1", onDelete, false, "pending-u1-1")
 
 		expect(commentShape(state().doc)).toEqual([
@@ -160,7 +157,6 @@ describe("deleteCommentFromEditor", () => {
 		const { editor, dispatched, state } = makeEditor(
 			doc(paragraph(null, commented("one", "c1"), commented("two", "c2"))),
 		)
-
 		deleteCommentFromEditor(editor, "c1", true)
 
 		expect(commentShape(state().doc)).toEqual([
@@ -178,7 +174,6 @@ describe("deleteCommentFromEditor", () => {
 				paragraph(null, commented("second", "c1")),
 			),
 		)
-
 		deleteCommentFromEditor(editor, "c1", true)
 
 		expect(commentShape(state().doc)).toEqual([
@@ -194,7 +189,6 @@ describe("deleteCommentFromEditor", () => {
 				paragraph({ nodeCommentId: "c2" }, text("other")),
 			),
 		)
-
 		deleteCommentFromEditor(editor, "c1", false)
 
 		expect(nodeCommentShape(state().doc)).toEqual([
@@ -209,7 +203,6 @@ describe("deleteCommentFromEditor", () => {
 		const { editor, dispatched } = makeEditor(
 			doc(paragraph(null, commented("one", "c1"))),
 		)
-
 		deleteCommentFromEditor(editor, "missing", true)
 
 		expect(dispatched).toHaveLength(0)
@@ -221,7 +214,6 @@ describe("deleteCommentFromEditor", () => {
 		const { editor, dispatched, state } = makeEditor(
 			doc(paragraph(null, commented("one", "c1"))),
 		)
-
 		deleteCommentFromEditor(editor, "c1", true, true)
 
 		expect(commentShape(state().doc)).toEqual([["one", null]])

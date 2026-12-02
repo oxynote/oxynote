@@ -7,7 +7,6 @@ describe("<SplitDocumentationParameterListItemHeader>", () => {
 		const wrapper = await mountNodeView(ParameterListItemHeader, {
 			node: makeNode({ uid: "item-header-1" }),
 		})
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("id")).toBe("item-header-1")
@@ -24,7 +23,6 @@ describe("<SplitDocumentationParameterListItemHeader>", () => {
 				diffStatus: "modified",
 			}),
 		})
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("data-node-comment-id")).toBe("comment-1")

@@ -131,7 +131,6 @@ describe("<RowDetails>", { concurrent: false }, () => {
 			}),
 			victoriaLogsDialect,
 		)
-
 		await findButtonByText(
 			wrapper,
 			t("editor.logs.view.include-value", { key: "ip" }),
@@ -370,7 +369,6 @@ describe("<RowDetails>", { concurrent: false }, () => {
 				lineFilterFormats: Object.values(LineFormat),
 			},
 		})
-
 		await findButtonByText(
 			wrapper,
 			t("editor.logs.view.include-value", { key: "level" }),

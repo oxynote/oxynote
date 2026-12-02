@@ -36,7 +36,6 @@ describe("createCrashReporter", () => {
 		expect,
 	}) => {
 		const h = harness()
-
 		createCrashReporter(
 			h.client,
 			"https://key@sentry.test/1",
@@ -80,7 +79,6 @@ describe("createCrashReporter", () => {
 		},
 	])("stays inert when $name", async ({ input }, { expect }) => {
 		const h = harness()
-
 		await createCrashReporter(
 			h.client,
 			input.dsn,
@@ -97,7 +95,6 @@ describe("createCrashReporter", () => {
 	}) => {
 		const h = harness()
 		const error = new Error("boom")
-
 		await createCrashReporter(
 			h.client,
 			"https://key@sentry.test/1",

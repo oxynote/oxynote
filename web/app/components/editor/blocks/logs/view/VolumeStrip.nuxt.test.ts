@@ -132,7 +132,6 @@ describe("<VolumeStrip>", { concurrent: false }, () => {
 			tooltipParam(LogLevel.Info, 0, 0),
 			{ ...tooltipParam(LogLevel.Info, 0, 0), seriesId: "empty" },
 		]
-
 		const wrapper = await mountStrip([bucket(0), bucket(1, { info: 2 })])
 
 		expect(wrapper.get(".px-2.pt-1").text()).toBe(
@@ -149,7 +148,6 @@ describe("<VolumeStrip>", { concurrent: false }, () => {
 			tooltipParam(LogLevel.Error, 1, 3),
 			tooltipParam(LogLevel.Unknown, 1, 4),
 		]
-
 		const wrapper = await mountStrip([
 			bucket(0, { error: 1 }),
 			bucket(1, { error: 3, unknown: 4 }),

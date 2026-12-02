@@ -293,7 +293,6 @@ describe("gridLayout", () => {
 			nodeType(placedSchema, "paragraph").create(),
 			grid,
 		])
-
 		const moved = applyLayoutEdit(doc, (tr) =>
 			tr.delete(2, 2 + grid.nodeSize).insert(0, grid),
 		)
@@ -319,7 +318,6 @@ describe("gridLayout", () => {
 			placedGrid(placed({})),
 			placedGrid(placed({ width: 8 })),
 		])
-
 		const edited = applyLayoutEdit(doc, (tr) => tr.insert(2, placed({})))
 
 		expect(cellStyles(edited.find())).toEqual([
@@ -394,7 +392,6 @@ describe("gridLayout", () => {
 				item("bc"),
 			]),
 		])
-
 		const moved = applyLayoutEdit(doc, (tr) =>
 			tr.replaceWith(0, doc.content.size, edited.content),
 		)
@@ -419,7 +416,6 @@ describe("gridLayout", () => {
 				const plugin = layoutPlugin()
 				const state = EditorState.create({ doc: doc, plugins: [plugin] })
 				vi.mocked(layoutGrid).mockClear()
-
 				const next = state.apply(
 					state.tr.replaceWith(
 						0,
@@ -447,7 +443,6 @@ describe("gridLayout", () => {
 
 				paragraph.content = [{ type: "text", text: "ab" }]
 				vi.mocked(layoutGrid).mockClear()
-
 				const next = state.apply(
 					state.tr.replaceWith(
 						0,
@@ -486,7 +481,6 @@ describe("gridLayout", () => {
 
 				block.attrs = { ...block.attrs, uid: "renamed" }
 				vi.mocked(layoutGrid).mockClear()
-
 				const next = state.apply(
 					state.tr.replaceWith(
 						0,
@@ -512,7 +506,6 @@ describe("gridLayout", () => {
 
 				changed.attrs = { ...changed.attrs, width: 24 }
 				vi.mocked(layoutGrid).mockClear()
-
 				const next = state.apply(
 					state.tr.replaceWith(
 						0,
@@ -590,7 +583,6 @@ describe("grid paste", () => {
 			1,
 			1,
 		)
-
 		const pasted = plugin.props.transformPasted?.call(
 			plugin,
 			slice,
@@ -690,7 +682,6 @@ describe("deleteEmptyBlockGrids", () => {
 		const state = EditorState.create({
 			doc: docOf([grid(metricBlock())]),
 		})
-
 		const tr = deleteEmptyBlockGrids(state.tr)
 
 		expect(shape(tr.doc)).toEqual([`${BLOCK_GRID_NAME}(1)`])
@@ -710,7 +701,6 @@ describe("deleteEmptyBlockGrids", () => {
 				grid(),
 			]),
 		})
-
 		const tr = deleteEmptyBlockGrids(state.tr)
 
 		expect(shape(tr.doc)).toEqual([
@@ -723,7 +713,6 @@ describe("deleteEmptyBlockGrids", () => {
 
 	it("leaves a document without any grid untouched", ({ expect }) => {
 		const state = EditorState.create({ doc: docOf([para("a")]) })
-
 		const tr = deleteEmptyBlockGrids(state.tr)
 
 		expect(tr.steps).toHaveLength(0)
@@ -738,7 +727,6 @@ describe("setUpGridItem", () => {
 			doc: docOf([para("before"), para("here"), para("after")]),
 		})
 		const tr = state.tr
-
 		const res = setUpGridItem(state, tr, 11, METRIC_BLOCK_NAME)
 
 		expect(res).toBe(true)
@@ -754,7 +742,6 @@ describe("setUpGridItem", () => {
 			doc: docOf([container(para("a"), para("b"))]),
 		})
 		const tr = state.tr
-
 		const res = setUpGridItem(state, tr, 2, METRIC_BLOCK_NAME)
 
 		expect(res).toBe(true)
@@ -766,7 +753,6 @@ describe("setUpGridItem", () => {
 	}) => {
 		const state = EditorState.create({ doc: docOf([para("a")]) })
 		const tr = state.tr
-
 		const res = setUpGridItem(state, tr, 1, METRIC_BLOCK_NAME)
 
 		expect(res).toBe(true)
@@ -776,7 +762,6 @@ describe("setUpGridItem", () => {
 	it("replaces the only paragraph of a nested parent", ({ expect }) => {
 		const state = EditorState.create({ doc: docOf([container(para("a"))]) })
 		const tr = state.tr
-
 		const res = setUpGridItem(state, tr, 2, METRIC_BLOCK_NAME)
 
 		expect(res).toBe(true)
@@ -788,7 +773,6 @@ describe("setUpGridItem", () => {
 	}) => {
 		const state = EditorState.create({ doc: docOf([container(para("a"))]) })
 		const tr = state.tr
-
 		const res = setUpGridItem(state, tr, 1, METRIC_BLOCK_NAME)
 
 		expect(res).toBe(false)
@@ -800,7 +784,6 @@ describe("setUpGridItem", () => {
 	}) => {
 		const state = EditorState.create({ doc: docOf([para("a")]) })
 		const tr = state.tr
-
 		const res = setUpGridItem(state, tr, 1, "unknownBlock")
 
 		expect(res).toBe(false)
@@ -812,7 +795,6 @@ describe("setUpGridItem", () => {
 			doc: docOf([para("a", schemaWithoutGrids)], schemaWithoutGrids),
 		})
 		const tr = state.tr
-
 		const res = setUpGridItem(state, tr, 1, METRIC_BLOCK_NAME)
 
 		expect(res).toBe(false)
@@ -825,7 +807,6 @@ describe("insertGridItemCommand", () => {
 		const state = EditorState.create({
 			doc: docOf([para("a"), para("b")]),
 		})
-
 		const res = runCommand(insertGridItemCommand(METRIC_BLOCK_NAME)(1), state)
 
 		expect(res.result).toBe(true)
@@ -838,7 +819,6 @@ describe("insertGridItemCommand", () => {
 		const state = EditorState.create({
 			doc: docOf([container(para("a"))]),
 		})
-
 		const res = runCommand(insertGridItemCommand(METRIC_BLOCK_NAME)(1), state)
 
 		expect(res.result).toBe(false)
@@ -851,7 +831,6 @@ describe("insertGridItemCommand", () => {
 		const state = EditorState.create({
 			doc: docOf([para("a"), para("b")]),
 		})
-
 		const res = runCommand(insertGridItemCommand(METRIC_BLOCK_NAME)(1), state, {
 			dispatch: false,
 		})
@@ -871,7 +850,6 @@ describe("legacy grid migration", () => {
 			para("a"),
 			legacyGrid(metricBlock("m1"), metricBlock("m2")),
 		])
-
 		const res = applyEdit(doc, (tr) =>
 			tr.setNodeMarkup(4, null, { uid: "m1-resized" }),
 		)
@@ -891,7 +869,6 @@ describe("legacy grid migration", () => {
 			para("a"),
 			legacyGrid(metricBlock("m1"), metricBlock("m2")),
 		])
-
 		const res = applyEdit(doc, (tr) => tr.delete(5, 6))
 
 		expect.soft(res.transactions).toHaveLength(2)
@@ -906,7 +883,6 @@ describe("legacy grid migration", () => {
 			legacyGrid(metricBlock("m1")),
 			legacyGrid(metricBlock("m2")),
 		])
-
 		const res = applyEdit(doc, (tr) =>
 			tr.insert(5, metricBlock("m3")).insert(2, metricBlock("m4")),
 		)
@@ -921,7 +897,6 @@ describe("legacy grid migration", () => {
 		expect,
 	}) => {
 		const doc = docOf([para("a"), legacyGrid(metricBlock("m1"))])
-
 		const res = applyEdit(doc, (tr) => tr.insert(3, para("b")))
 
 		expect.soft(res.transactions).toHaveLength(1)
@@ -934,7 +909,6 @@ describe("legacy grid migration", () => {
 		expect,
 	}) => {
 		const doc = docOf([para("a"), legacyGrid(metricBlock("m1"))])
-
 		const res = applyEdit(
 			doc,
 			(tr) => tr.setNodeMarkup(4, null, { uid: "m1-resized" }),
@@ -951,7 +925,6 @@ describe("legacy grid migration", () => {
 		expect,
 	}) => {
 		const doc = docOf([para("a"), legacyGrid(metricBlock("m1"))])
-
 		const res = applyEdit(
 			doc,
 			(tr) => tr.setNodeMarkup(4, null, { uid: "m1-resized" }),
@@ -968,7 +941,6 @@ describe("legacy grid migration", () => {
 		expect,
 	}) => {
 		const doc = docOf([legacyGrid(metricBlock("m1"))])
-
 		const res = applyEdit(doc, (tr) => tr.setMeta("unrelated", true))
 
 		expect.soft(res.transactions).toHaveLength(1)
@@ -1013,7 +985,6 @@ describe("legacy grid migration", () => {
 
 	it("stops looking once it converts the last legacy grid", ({ expect }) => {
 		const doc = docOf([para("a"), legacyGrid(metricBlock("m1"))])
-
 		const res = applyEdit(doc, (tr) =>
 			tr.setNodeMarkup(4, null, { uid: "m1-resized" }),
 		)
@@ -1079,7 +1050,6 @@ describe("legacy grid migration", () => {
 
 			it("replays no steps for a local edit", ({ expect }) => {
 				const doc = docOf([para("a"), grid(metricBlock("m1"))])
-
 				const res = applyEdit(doc, (tr) =>
 					tr.setNodeMarkup(4, null, { uid: "m1-resized" }),
 				)
@@ -1093,7 +1063,6 @@ describe("legacy grid migration", () => {
 
 			it("replays steps for a local edit while one is left", ({ expect }) => {
 				const doc = docOf([para("a"), legacyGrid(metricBlock("m1"))])
-
 				applyEdit(doc, (tr) => tr.insertText("b", 1))
 
 				expect(vi.mocked(combineTransactionSteps)).toHaveBeenCalledTimes(1)

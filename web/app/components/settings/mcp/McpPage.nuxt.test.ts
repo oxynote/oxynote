@@ -71,7 +71,6 @@ describe("<McpPage>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedConsents([])
-
 		const wrapper = await mountPage()
 
 		expect(wrapper.text()).toContain(t("settings.mcp.endpoint-label"))
@@ -82,7 +81,6 @@ describe("<McpPage>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedConsents([])
-
 		const wrapper = await mountPage()
 
 		expect(wrapper.text()).toContain(
@@ -95,7 +93,6 @@ describe("<McpPage>", { concurrent: false }, () => {
 	it("counts the authorized clients in the heading", async ({ expect }) => {
 		mockClientName("Claude Code")
 		seedConsents([makeConsent(), makeConsent({ id: "consent2" })])
-
 		const wrapper = await mountPage()
 
 		expect(wrapper.text()).toContain(
@@ -107,7 +104,6 @@ describe("<McpPage>", { concurrent: false }, () => {
 	it("names the client and the scopes it was granted", async ({ expect }) => {
 		mockClientName("Claude Code")
 		seedConsents([makeConsent()])
-
 		const wrapper = await mountPage()
 
 		expect(wrapper.text()).toContain("Claude Code")
@@ -123,7 +119,6 @@ describe("<McpPage>", { concurrent: false }, () => {
 		mockClientName("Claude Code")
 		const consent = makeConsent()
 		seedConsents([consent])
-
 		const wrapper = await mountPage()
 
 		expect(
@@ -143,7 +138,6 @@ describe("<McpPage>", { concurrent: false }, () => {
 		stubViewportMatches(false)
 		mockClientName("Claude Code")
 		seedConsents([makeConsent()])
-
 		const wrapper = await mountPage()
 
 		expect.soft(revokeButtons(wrapper)).toHaveLength(1)
@@ -158,7 +152,6 @@ describe("<McpPage>", { concurrent: false }, () => {
 			throw createError({ status: 500 })
 		})
 		seedConsents([makeConsent()])
-
 		const wrapper = await mountPage()
 
 		expect(wrapper.text()).toContain(t("settings.mcp.unknown-client"))
@@ -173,7 +166,6 @@ describe("<McpPage>", { concurrent: false }, () => {
 			client_id: "client1",
 		}))
 		seedConsents([makeConsent()])
-
 		const wrapper = await mountPage()
 
 		expect(wrapper.text()).toContain(t("settings.mcp.unknown-client"))
@@ -182,7 +174,6 @@ describe("<McpPage>", { concurrent: false }, () => {
 	it("names the data-sources scope", async ({ expect }) => {
 		mockClientName("Claude Code")
 		seedConsents([makeConsent({ scopes: ["data-sources:read"] })])
-
 		const wrapper = await mountPage()
 
 		expect(wrapper.text()).toContain(t("settings.mcp.scopes.data-sources-read"))
@@ -191,7 +182,6 @@ describe("<McpPage>", { concurrent: false }, () => {
 	it("names the offline-access scope", async ({ expect }) => {
 		mockClientName("Claude Code")
 		seedConsents([makeConsent({ scopes: ["offline_access"] })])
-
 		const wrapper = await mountPage()
 
 		expect(wrapper.text()).toContain(t("settings.mcp.scopes.offline-access"))
@@ -202,7 +192,6 @@ describe("<McpPage>", { concurrent: false }, () => {
 	}) => {
 		mockClientName("Claude Code")
 		seedConsents([makeConsent({ scopes: ["documents:read", "wibble"] })])
-
 		const wrapper = await mountPage()
 
 		expect(wrapper.text()).toContain(
@@ -216,7 +205,6 @@ describe("<McpPage>", { concurrent: false }, () => {
 		const writeText = vi
 			.spyOn(navigator.clipboard, "writeText")
 			.mockResolvedValue(undefined)
-
 		seedConsents([])
 
 		const wrapper = await mountPage()
@@ -242,7 +230,6 @@ describe("<McpPage>", { concurrent: false }, () => {
 			() => new Promise<never>(() => undefined),
 		)
 		seedConsents([makeConsent()])
-
 		const wrapper = await mountSuspended(McpPage)
 
 		expect.soft(wrapper.text()).not.toContain(t("settings.mcp.no-clients"))
@@ -262,7 +249,6 @@ describe("<McpPage>", { concurrent: false }, () => {
 		seedConsents([makeConsent()])
 		vi.useFakeTimers()
 		const wrapper = await mountSuspended(McpPage)
-
 		await vi.advanceTimersByTimeAsync(1000)
 
 		expect.soft(wrapper.text()).toContain(t("settings.mcp.unknown-client"))
@@ -271,7 +257,6 @@ describe("<McpPage>", { concurrent: false }, () => {
 
 	it("revokes the client whose row was acted on", async ({ expect }) => {
 		mockClientName("Claude Code")
-
 		const revocations = mockEndpoint(
 			"POST",
 			`${AUTH_REALTIME_BASE}/oauth2/delete-consent`,
@@ -292,7 +277,6 @@ describe("<McpPage>", { concurrent: false }, () => {
 
 	it("reports a revoke the server refused", async ({ expect }) => {
 		mockClientName("Claude Code")
-
 		const revocations = mockEndpoint(
 			"POST",
 			`${AUTH_REALTIME_BASE}/oauth2/delete-consent`,
@@ -300,9 +284,7 @@ describe("<McpPage>", { concurrent: false }, () => {
 				throw createError({ status: 500 })
 			},
 		)
-
 		seedConsents([makeConsent()])
-
 		// the mutation invalidates the list whether it succeeded or not, so
 		// the refetch needs an answer either way
 		mockEndpoint("GET", `${AUTH_REALTIME_BASE}/oauth2/get-consents`, () => [

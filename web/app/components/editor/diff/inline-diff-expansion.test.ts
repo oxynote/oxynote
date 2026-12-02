@@ -97,7 +97,6 @@ describe("expandInlineDiffs", () => {
 			type: "link",
 			attrs: { href: "https://a.test", class: "new" },
 		}
-
 		const result = expandInlineDiffs(
 			doc(modified([text("docs", [newLink])], [text("docs", [oldLink])])),
 		)
@@ -128,7 +127,6 @@ describe("expandInlineDiffs", () => {
 	it("leaves textblocks with non-text inline content unexpanded", () => {
 		const block = modified([text("a"), { type: "hardBreak" }], [text("b")])
 		const input = doc(block)
-
 		const result = expandInlineDiffs(input)
 
 		expect(result).toBe(input)
@@ -141,7 +139,6 @@ describe("expandInlineDiffs", () => {
 	it("leaves contentless atom nodes for component-level diffing", () => {
 		const block = modified(undefined, undefined, "metricBlock")
 		const input = doc(block)
-
 		const result = expandInlineDiffs(input)
 
 		expect(result).toBe(input)
@@ -164,7 +161,6 @@ describe("expandInlineDiffs", () => {
 			type: "blockquote",
 			content: [modified([text("after")], [text("before")])],
 		})
-
 		const result = expandInlineDiffs(input)
 
 		expect(result).not.toBe(input)

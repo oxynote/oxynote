@@ -39,7 +39,6 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 
 	it("renders the page title and description", async ({ expect }) => {
 		seedWorkspace()
-
 		const { wrapper } = await mountPage()
 
 		expect(wrapper.get("h2").text()).toBe(t("settings.workspace.general-title"))
@@ -50,7 +49,6 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 
 	it("shows the recommended logo size", async ({ expect }) => {
 		seedWorkspace()
-
 		const { wrapper } = await mountPage()
 
 		expect(wrapper.text()).toContain(t("settings.workspace.logo-description"))
@@ -62,7 +60,6 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 		stubViewportMatches(false)
 		seedWorkspace()
 		const { wrapper, page } = await mountPage()
-
 		await findButtonByText(
 			wrapper,
 			t("settings.back-button-screen-reader-hint"),
@@ -73,7 +70,6 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 
 	it("starts the name field from the workspace name", async ({ expect }) => {
 		seedWorkspace()
-
 		const { wrapper } = await mountPage()
 
 		expect(nameInput(wrapper).element.value).toBe("Acme")
@@ -144,7 +140,6 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 
 	it("shows the workspace url", async ({ expect }) => {
 		seedWorkspace()
-
 		const { wrapper } = await mountPage()
 
 		expect(wrapper.text()).toContain(t("settings.workspace.url-prefix"))
@@ -156,7 +151,6 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 	}) => {
 		seedWorkspace()
 		const { wrapper, page } = await mountPage()
-
 		await findButtonByText(
 			wrapper,
 			t("settings.workspace.url-change-button-screen-reader-hint"),
@@ -256,7 +250,6 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 		await nameInput(wrapper).setValue("Acme-EU")
 		await wrapper.find("form").trigger("submit")
 		await dispatched
-
 		await nameInput(wrapper).setValue("Acme-US")
 
 		resolveUpdate({ id: "org-1" })
@@ -351,7 +344,6 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 			id: "org-1",
 		}))
 		const { wrapper } = await mountPage()
-
 		await pickLogo(wrapper)
 
 		await vi.waitFor(() => {
@@ -390,9 +382,7 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 			refuseForRole(event),
 		)
 		const { wrapper } = await mountPage()
-
 		await pickLogo(wrapper)
-
 		await settleMutations()
 
 		expect(raisedToasts()).toMatchObject([
@@ -407,7 +397,6 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 		const { wrapper } = await mountPage()
 		const input = wrapper.get<HTMLInputElement>("input[type='file']")
 		const click = vi.spyOn(input.element, "click")
-
 		await logoAvatar(wrapper).trigger("click")
 
 		expect(click).toHaveBeenCalledTimes(1)
@@ -429,7 +418,6 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			seedWorkspace([member("u1", "ada"), member("u2", "linus", "admin")])
-
 			const { wrapper } = await mountPage()
 
 			expect.soft(wrapper.find("input[type='text']").exists()).toBe(false)
@@ -450,7 +438,6 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 			const { wrapper } = await mountPage()
 			const input = wrapper.get<HTMLInputElement>("input[type='file']")
 			const click = vi.spyOn(input.element, "click")
-
 			await logoAvatar(wrapper).trigger("click")
 
 			expect(click).toHaveBeenCalledTimes(0)

@@ -47,7 +47,6 @@ describe("withMetricsQLCompletions", () => {
 			PROMQL_SUM,
 			PROMQL_ONLY_AGGREGATION,
 		])
-
 		const options = byLabel(res)
 
 		expect(res?.from).toBe(0)
@@ -89,7 +88,6 @@ describe("withMetricsQLCompletions", () => {
 	it("offers the WITH templates defined before the cursor", ({ expect }) => {
 		const doc = 'WITH (f = {a="b"}, g = 1) f + '
 		const res = complete(doc, doc.length, [PROMQL_RATE])
-
 		const options = byLabel(res)
 
 		expect.soft(options.get("f")).toEqual({
@@ -111,7 +109,6 @@ describe("withMetricsQLCompletions", () => {
 		expect,
 	}) => {
 		const res = complete("up ", 3, [{ label: "and" }, { label: "unless" }])
-
 		const options = byLabel(res)
 
 		for (const name of ["if", "ifnot", "default", "keep_metric_names"]) {
@@ -128,7 +125,6 @@ describe("withMetricsQLCompletions", () => {
 
 	it("adds limit where an aggregation modifier goes", ({ expect }) => {
 		const res = complete("sum(up) ", 8, [{ label: "by" }, { label: "without" }])
-
 		const options = byLabel(res)
 
 		expect
@@ -140,7 +136,6 @@ describe("withMetricsQLCompletions", () => {
 
 	it("offers the functions on a name that is already called", ({ expect }) => {
 		const res = complete("rat(up)", 2, null)
-
 		const options = byLabel(res)
 
 		expect(res?.from).toBe(0)

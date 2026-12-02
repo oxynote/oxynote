@@ -89,7 +89,6 @@ describe("WsState", { concurrent: false }, () => {
 	describe("subscribe", () => {
 		it("sends a subscription message for a new topic", ({ expect }) => {
 			const { ws, state } = makeState()
-
 			state.subscribe(TOPIC, vi.fn())
 
 			expect(sentMessages(ws)).toEqual([{ topic: `sub~${TOPIC}`, id: 1 }])
@@ -98,7 +97,6 @@ describe("WsState", { concurrent: false }, () => {
 		it("does not send anything without a socket", ({ expect }) => {
 			const ws = fakeWs()
 			const state = new WsState(1_000_000)
-
 			state.subscribe(TOPIC, vi.fn())
 
 			expect(sentMessages(ws)).toHaveLength(0)

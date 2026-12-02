@@ -347,7 +347,6 @@ describe("ParagraphDeletionHandler", () => {
 	describe("at the document start", () => {
 		it("removes a leading empty paragraph", ({ expect }) => {
 			const doc = block("doc", block("paragraph"), block("paragraph", "abc"))
-
 			const { handled, dispatched, doc: result } = backspace(stateAt(doc, 1))
 
 			expect(handled).toBe(true)
@@ -357,7 +356,6 @@ describe("ParagraphDeletionHandler", () => {
 
 		it("places the cursor in the new first block by default", ({ expect }) => {
 			const doc = block("doc", block("paragraph"), block("paragraph", "abc"))
-
 			const { state } = backspace(stateAt(doc, 1))
 
 			expect(state().selection.head).toBe(1)
@@ -369,7 +367,6 @@ describe("ParagraphDeletionHandler", () => {
 			const onDeleted =
 				vi.fn<NonNullable<ParagraphDeletionHandlerOptions["onDeleted"]>>()
 			const doc = block("doc", block("paragraph"), block("paragraph", "abc"))
-
 			const { handled } = backspace(stateAt(doc, 1), { onDeleted })
 
 			expect(handled).toBe(true)
@@ -382,7 +379,6 @@ describe("ParagraphDeletionHandler", () => {
 
 		it("tolerates a missing onDeleted callback", ({ expect }) => {
 			const doc = block("doc", block("paragraph"), block("paragraph", "abc"))
-
 			const { handled, doc: result } = backspace(stateAt(doc, 1), {})
 
 			expect(handled).toBe(true)
@@ -398,7 +394,6 @@ describe("ParagraphDeletionHandler", () => {
 				block(METRIC_BLOCK_NAME),
 				block("paragraph", "def"),
 			)
-
 			const { handled, doc: result, state } = backspace(stateAt(doc, 7))
 
 			expect(handled).toBe(true)
@@ -420,7 +415,6 @@ describe("ParagraphDeletionHandler", () => {
 				block("container", block("paragraph", "abc"), block(METRIC_BLOCK_NAME)),
 				block("paragraph", "def"),
 			)
-
 			const { handled, doc: result } = backspace(stateAt(doc, 9))
 
 			expect(handled).toBe(true)
@@ -436,7 +430,6 @@ describe("ParagraphDeletionHandler", () => {
 				block(METRIC_BLOCK_NAME),
 				block("paragraph"),
 			)
-
 			const { handled, doc: result, state } = backspace(stateAt(doc, 7))
 
 			expect(handled).toBe(true)
@@ -453,7 +446,6 @@ describe("ParagraphDeletionHandler", () => {
 				block(METRIC_BLOCK_NAME),
 				block("paragraph", "def"),
 			)
-
 			const { handled, doc: result } = backspace(stateAt(doc, 2))
 
 			expect(handled).toBe(true)
@@ -468,7 +460,6 @@ describe("ParagraphDeletionHandler", () => {
 				block(CODE_BLOCK_NAME, "x"),
 				block("paragraph", "def"),
 			)
-
 			const { handled, doc: result, state } = backspace(stateAt(doc, 4))
 
 			expect(handled).toBe(true)
@@ -488,7 +479,6 @@ describe("ParagraphDeletionHandler", () => {
 				),
 				block("paragraph", "def"),
 			)
-
 			const { handled, doc: result } = backspace(stateAt(doc, 9))
 
 			expect(handled).toBe(true)
@@ -499,7 +489,6 @@ describe("ParagraphDeletionHandler", () => {
 			expect,
 		}) => {
 			const doc = block("doc", block(CODE_BLOCK_NAME, "x"), block("paragraph"))
-
 			const { handled, doc: result, state } = backspace(stateAt(doc, 4))
 
 			expect(handled).toBe(true)
@@ -516,7 +505,6 @@ describe("ParagraphDeletionHandler", () => {
 				block(CODE_BLOCK_NAME, "x"),
 				block("paragraph", "def"),
 			)
-
 			const { handled, doc: result } = backspace(stateAt(doc, 9))
 
 			expect(handled).toBe(true)

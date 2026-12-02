@@ -46,7 +46,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 
 	it("renders the page title and description", async ({ expect }) => {
 		seedWorkspace()
-
 		const { wrapper } = await mountPage()
 
 		expect(wrapper.get("h2").text()).toBe(t("settings.workspace.members-title"))
@@ -60,7 +59,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 	}) => {
 		seedWorkspace()
 		const { wrapper, page } = await mountPage()
-
 		await findButtonByText(
 			wrapper,
 			t("settings.back-button-screen-reader-hint"),
@@ -111,7 +109,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 
 		it("says that invitation links go out by hand", async ({ expect }) => {
 			seedWorkspace()
-
 			const { wrapper } = await mountPage()
 
 			expect(wrapper.text()).toContain(
@@ -125,7 +122,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			seedWorkspace({
 				members: [member("u1", "ada"), member("u2", "linus", "admin")],
 			})
-
 			const { wrapper } = await mountPage()
 
 			expect(wrapper.text()).not.toContain(
@@ -157,7 +153,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 	it("shows no email notice where email is delivered", async ({ expect }) => {
 		seedAuthConfig()
 		seedWorkspace()
-
 		const { wrapper } = await mountPage()
 
 		expect(wrapper.text()).not.toContain(
@@ -177,7 +172,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			seedWorkspace({
 				members: [member("u1", "ada", "admin"), member("u2", "linus")],
 			})
-
 			const { wrapper } = await mountPage()
 
 			expect(wrapper.text()).toContain("ada")
@@ -201,7 +195,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 					},
 				],
 			})
-
 			const { wrapper } = await mountPage()
 
 			expect(wrapper.text()).toContain("grace@oxynote.test")
@@ -223,7 +216,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 					},
 				],
 			})
-
 			const { wrapper } = await mountPage()
 
 			expect(wrapper.text()).not.toContain("grace@oxynote.test")
@@ -236,7 +228,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 				members: [member("u1", "ada", "admin"), member("u2", "linus")],
 				invitations: [invitation("u2")],
 			})
-
 			const { wrapper } = await mountPage()
 
 			expect(wrapper.text()).toContain(
@@ -249,7 +240,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			seedWorkspace({
 				members: [member("u1", "ada", "admin"), member("u2", "linus")],
 			})
-
 			const { wrapper } = await mountPage()
 
 			// the limit would be the only paragraph after the description
@@ -261,7 +251,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 		it("shows when a member joined on a wide screen", async ({ expect }) => {
 			stubViewportMatches(true)
 			seedWorkspace()
-
 			const { wrapper } = await mountPage()
 
 			expect(wrapper.text()).toContain(t("settings.workspace.joined-label"))
@@ -270,7 +259,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 
 		it("leaves the date column out on a narrow screen", async ({ expect }) => {
 			seedWorkspace()
-
 			const { wrapper } = await mountPage()
 
 			expect(wrapper.text()).not.toContain(t("settings.workspace.joined-label"))
@@ -282,7 +270,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 		}) => {
 			stubViewportMatches(true)
 			seedWorkspace({ invitations: [invitation("u1", "2026-02-03T12:00:00Z")] })
-
 			const { wrapper } = await mountPage()
 
 			const row = memberRow(wrapper, "grace@oxynote.test").text()
@@ -297,7 +284,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			seedWorkspace({ invitations: [invitation("u1", "2026-02-03T12:00:00Z")] })
-
 			const { wrapper } = await mountPage()
 
 			const row = memberRow(wrapper, "grace@oxynote.test").text()
@@ -344,7 +330,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			stubViewportMatches(true)
 			seedWorkspace()
 			const { wrapper } = await mountPage()
-
 			await openMemberOptions(wrapper, "ada@oxynote.test")
 
 			expect(openMenuItems()).toEqual([
@@ -360,7 +345,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 				members: [member("u1", "ada", "admin"), member("u2", "linus")],
 			})
 			const { wrapper } = await mountPage()
-
 			await openMemberOptions(wrapper, "linus@oxynote.test")
 
 			expect(openMenuItems()).toEqual([
@@ -380,7 +364,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			stubViewportMatches(true)
 			seedWorkspace({ invitations: [invitation("u1")] })
 			const { wrapper } = await mountPage()
-
 			await openMemberOptions(wrapper, "grace@oxynote.test")
 
 			expect(openMenuItems()).toEqual([
@@ -424,7 +407,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 				members: [member("u1", "ada", "admin"), member("u2", "linus")],
 				invitations: [invitation("u2")],
 			})
-
 			const { wrapper } = await mountPage()
 
 			const rows = memberRows(wrapper).map((row) => row.text())
@@ -442,7 +424,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 				members: [member("u1", "ada", "admin"), member("u2", "linus")],
 				invitations: [invitation("u2")],
 			})
-
 			const { wrapper } = await mountPage()
 
 			expect(
@@ -458,7 +439,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			seedWorkspace({
 				members: [member("u1", "ada", "admin"), member("u2", "linus")],
 			})
-
 			const { wrapper } = await mountPage()
 
 			const rows = memberRows(wrapper)
@@ -498,7 +478,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			})
 			const { wrapper } = await mountPage()
 			await openMemberOptions(wrapper, "linus@oxynote.test")
-
 			await openSubMenu(t("settings.workspace.member-options.role.title"))
 
 			expect(
@@ -519,7 +498,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			})
 			const { wrapper } = await mountPage()
 			await openMemberOptions(wrapper, "ada@oxynote.test")
-
 			await openSubMenu(t("settings.workspace.member-options.role.title"))
 
 			expect(
@@ -539,7 +517,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 				members: [member("u1", "ada", "admin"), member("u2", "linus")],
 			})
 			const { wrapper } = await mountPage()
-
 			await openMemberOptions(wrapper, "linus@oxynote.test")
 
 			expect(openMenuItems()).not.toContain(
@@ -553,7 +530,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 				members: [member("u1", "ada", "admin"), member("u2", "linus")],
 			})
 			const { wrapper } = await mountPage()
-
 			await openRolePicker(wrapper)
 
 			expect(
@@ -760,7 +736,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 				members: [member("u1", "ada"), member("u2", "linus", "admin")],
 				invitations: [invitation("u2")],
 			})
-
 			const { wrapper } = await mountPage()
 
 			expect.soft(memberRows(wrapper)).toHaveLength(3)
@@ -775,7 +750,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			seedWorkspace({
 				members: [member("u1", "ada"), member("u2", "linus", "admin")],
 			})
-
 			const { wrapper } = await mountPage()
 
 			expect(wrapper.text()).toContain(t("settings.workspace.joined-label"))
@@ -791,7 +765,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 				invitations: [invitation("u2")],
 			})
 			const { wrapper } = await mountPage()
-
 			await openMemberOptions(wrapper, "grace@oxynote.test")
 
 			expect(openMenuItems()).toEqual([
@@ -807,7 +780,6 @@ describe("<MembersPage>", { concurrent: false }, () => {
 				invitations: [invitation("u2")],
 			})
 			const { wrapper } = await mountPage()
-
 			await openMemberOptions(wrapper, "grace@oxynote.test")
 
 			expect(openMenuItems()).toEqual([

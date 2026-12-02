@@ -194,7 +194,6 @@ function placesIn(doc: Y.Doc, gridUid: string): string[] {
 describe("applyOperations", () => {
 	it("applies nothing when one operation fails", ({ expect }) => {
 		const doc = docWith(sampleBlocks())
-
 		const result = applyOperations(doc, [
 			{
 				kind: "prepend",
@@ -220,7 +219,6 @@ describe("applyOperations", () => {
 
 	it("reports only the first failure of a batch", ({ expect }) => {
 		const doc = docWith(sampleBlocks())
-
 		const result = applyOperations(doc, [
 			{ kind: "delete", block_uid: "ghost" },
 			{ kind: "delete", block_uid: "phantom" },
@@ -240,7 +238,6 @@ describe("applyOperations", () => {
 		expect,
 	}) => {
 		const doc = docWith(sampleBlocks())
-
 		const result = applyOperations(doc, [
 			{
 				kind: "prepend",
@@ -272,7 +269,6 @@ describe("applyOperations", () => {
 		doc.on("update", () => {
 			updates++
 		})
-
 		applyOperations(doc, [
 			{ kind: "set_name", name: "Renamed" },
 			{ kind: "set_icon", icon: "lucide:zap" },
@@ -301,7 +297,6 @@ describe("applyOperations", () => {
 		expect,
 	}) => {
 		const doc = docWith(sampleBlocks())
-
 		const result = applyOperations(doc, [
 			{ kind: "transmogrify" } as unknown as Operation,
 		])
@@ -320,7 +315,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "insert",
@@ -350,7 +344,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith([quoted("quote", "quoted")])
-
 			const result = applyOperations(doc, [
 				{
 					kind: "insert",
@@ -420,7 +413,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			applyOperations(doc, [
 				{
 					kind: "insert",
@@ -459,7 +451,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "insert",
@@ -483,7 +474,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "insert",
@@ -514,7 +504,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "append",
@@ -539,7 +528,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			applyOperations(doc, [
 				{
 					kind: "append",
@@ -562,7 +550,6 @@ describe("applyOperations", () => {
 				...sampleBlocks(),
 				emptyParagraph("trailing"),
 			])
-
 			applyOperations(doc, [
 				{
 					kind: "append",
@@ -586,7 +573,6 @@ describe("applyOperations", () => {
 				...sampleBlocks(),
 				textParagraph("outro", "Outro line"),
 			])
-
 			applyOperations(doc, [
 				{
 					kind: "append",
@@ -611,7 +597,6 @@ describe("applyOperations", () => {
 			frag.insert(frag.length, [
 				paragraphWrappingElement("wrapper"),
 			])
-
 			applyOperations(doc, [
 				{
 					kind: "append",
@@ -636,7 +621,6 @@ describe("applyOperations", () => {
 			frag.insert(frag.length, [
 				paragraphWithBlankText("trailing"),
 			])
-
 			applyOperations(doc, [
 				{
 					kind: "append",
@@ -661,7 +645,6 @@ describe("applyOperations", () => {
 			const stray = new Y.XmlText()
 			frag.insert(frag.length, [stray])
 			stray.insert(0, "stray")
-
 			applyOperations(doc, [
 				{
 					kind: "append",
@@ -682,7 +665,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = new Y.Doc()
-
 			const result = applyOperations(doc, [
 				{
 					kind: "append",
@@ -700,7 +682,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			applyOperations(doc, [
 				{
 					kind: "append",
@@ -735,7 +716,6 @@ describe("applyOperations", () => {
 
 		it("reports an error for a bare text node", ({ expect }) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "append",
@@ -759,7 +739,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "prepend",
@@ -780,7 +759,6 @@ describe("applyOperations", () => {
 
 		it("adds the block at index 0", ({ expect }) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "prepend",
@@ -803,7 +781,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "replace",
@@ -839,7 +816,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "replace",
@@ -857,7 +833,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			applyOperations(doc, [
 				{
 					kind: "replace",
@@ -880,7 +855,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "replace",
@@ -910,7 +884,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "update_attrs",
@@ -942,11 +915,9 @@ describe("applyOperations", () => {
 				),
 			])
 			const changes: string[] = []
-
 			blockByUid(doc, "a").observe((event) => {
 				changes.push(...event.attributesChanged)
 			})
-
 			const result = applyOperations(doc, [
 				{
 					kind: "update_attrs",
@@ -970,7 +941,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			applyOperations(doc, [
 				{
 					kind: "update_attrs",
@@ -990,7 +960,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "update_attrs",
@@ -1015,7 +984,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{ kind: "delete", block_uid: "nested" },
 			])
@@ -1030,7 +998,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{ kind: "delete", block_uid: "callout" },
 			])
@@ -1044,7 +1011,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{ kind: "delete", block_uid: "ghost" },
 			])
@@ -1106,7 +1072,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "move",
@@ -1128,7 +1093,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "move",
@@ -1158,7 +1122,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "move",
@@ -1183,7 +1146,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "move",
@@ -1222,7 +1184,6 @@ describe("applyOperations", () => {
 				},
 				quoted("quote", "quoted"),
 			])
-
 			const result = applyOperations(doc, [
 				{
 					kind: "move",
@@ -1262,7 +1223,6 @@ describe("applyOperations", () => {
 					],
 				},
 			])
-
 			const result = applyOperations(doc, [
 				{
 					kind: "move",
@@ -1285,7 +1245,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "move",
@@ -1305,7 +1264,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "move",
@@ -1334,7 +1292,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "move",
@@ -1363,7 +1320,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "move",
@@ -1392,7 +1348,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "move",
@@ -1421,7 +1376,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "move",
@@ -1487,7 +1441,6 @@ describe("applyOperations", () => {
 			},
 		] as const)("$name", ({ input, expected }, { expect }) => {
 			const doc = docWith([pairGrid()])
-
 			const result = applyOperations(doc, [
 				{
 					kind: "insert",
@@ -1512,7 +1465,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{
 					kind: "insert",
@@ -1537,7 +1489,6 @@ describe("applyOperations", () => {
 		}) => {
 			const doc = docWith([pairGrid()])
 			const moved = blockByUid(doc, "b")
-
 			const result = applyOperations(doc, [
 				{
 					kind: "move",
@@ -1571,7 +1522,6 @@ describe("applyOperations", () => {
 					}),
 				),
 			])
-
 			const result = applyOperations(doc, [
 				{
 					kind: "move",
@@ -1606,7 +1556,6 @@ describe("applyOperations", () => {
 			},
 		])("$name", ({ input, expected }, { expect }) => {
 			const doc = docWith([pairGrid()])
-
 			const result = applyOperations(doc, [
 				{
 					kind: "update_attrs",
@@ -1624,11 +1573,9 @@ describe("applyOperations", () => {
 		}) => {
 			const doc = docWith([pairGrid()])
 			const changes: string[] = []
-
 			blockByUid(doc, "b").observe((event) => {
 				changes.push(...event.attributesChanged)
 			})
-
 			const result = applyOperations(doc, [
 				{
 					kind: "update_attrs",
@@ -1649,7 +1596,6 @@ describe("applyOperations", () => {
 		}) => {
 			const doc = docWith([pairGrid()])
 			const replaced = blockByUid(doc, "a")
-
 			const result = applyOperations(doc, [
 				{
 					kind: "replace",
@@ -1688,7 +1634,6 @@ describe("applyOperations", () => {
 					}),
 				),
 			])
-
 			const result = applyOperations(doc, [
 				{
 					kind: "replace",
@@ -1731,11 +1676,9 @@ describe("applyOperations", () => {
 				),
 			])
 			const changes: string[] = []
-
 			blockByUid(doc, "a").observe((event) => {
 				changes.push(...event.attributesChanged)
 			})
-
 			const result = applyOperations(doc, [
 				{
 					kind: "replace",
@@ -1762,7 +1705,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith([pairGrid()])
-
 			const result = applyOperations(doc, [
 				{
 					kind: "replace",
@@ -1807,7 +1749,6 @@ describe("applyOperations", () => {
 					}),
 				),
 			])
-
 			const result = applyOperations(doc, [
 				{
 					kind: "replace",
@@ -1836,7 +1777,6 @@ describe("applyOperations", () => {
 					Record<string, any>
 				>
 			).setAttribute("title", "Renamed")
-
 			const result = applyOperations(server, [
 				{
 					kind: "move",
@@ -1881,7 +1821,6 @@ describe("applyOperations", () => {
 				grid("g", gridBlock("a")),
 				textParagraph("p", "Line"),
 			])
-
 			const result = applyOperations(doc, [
 				{ kind: "delete", block_uid: "a" },
 			])
@@ -1894,7 +1833,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith([grid("g", gridBlock("a"))])
-
 			const result = applyOperations(doc, [
 				{ kind: "delete", block_uid: "a" },
 			])
@@ -1943,7 +1881,6 @@ describe("applyOperations", () => {
 					],
 				},
 			])
-
 			const result = applyOperations(doc, [
 				{
 					kind: "move",
@@ -1960,7 +1897,6 @@ describe("applyOperations", () => {
 
 		it("refuses to write a grid without blocks", ({ expect }) => {
 			const doc = docWith([textParagraph("p", "Line")])
-
 			const result = applyOperations(doc, [
 				{
 					kind: "insert",
@@ -2103,11 +2039,9 @@ describe("applyOperations", () => {
 				),
 			])
 			const changes: string[] = []
-
 			blockByUid(doc, "a").observe((event) => {
 				changes.push(...event.attributesChanged)
 			})
-
 			const result = applyOperations(doc, [
 				{
 					kind: "move",
@@ -2154,7 +2088,6 @@ describe("applyOperations", () => {
 			},
 		])("refuses $name", ({ input, expected }, { expect }) => {
 			const doc = rowGrid()
-
 			const result = applyOperations(doc, [
 				{
 					kind: "move",
@@ -2176,7 +2109,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			const result = applyOperations(doc, [
 				{ kind: "set_name", name: "Renamed" },
 			])
@@ -2203,7 +2135,6 @@ describe("applyOperations", () => {
 			expect,
 		}) => {
 			const doc = docWith(sampleBlocks())
-
 			applyOperations(doc, [{ kind: "set_name", name: "" }])
 
 			const frag = doc.getXmlFragment("name")

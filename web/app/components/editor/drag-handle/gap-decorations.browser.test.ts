@@ -552,7 +552,6 @@ describe("gap decorations", { concurrent: false }, () => {
 
 			repositionGapZones()
 			await nextFrame()
-
 			const zone = container.querySelector<HTMLElement>(".pm-gap-zone")
 
 			expect(zone?.style.left).toBe("0px")
@@ -637,7 +636,6 @@ describe("gap decorations", { concurrent: false }, () => {
 			expect,
 		}) => {
 			useFrameTimers()
-
 			const raf = vi.spyOn(globalThis, "requestAnimationFrame")
 
 			repositionGapZones()
@@ -667,7 +665,6 @@ describe("gap decorations", { concurrent: false }, () => {
 			expect,
 		}) => {
 			useFrameTimers()
-
 			const raf = vi.spyOn(globalThis, "requestAnimationFrame")
 
 			repositionGapZones()
@@ -733,7 +730,6 @@ describe("gap decorations", { concurrent: false }, () => {
 			const { view, host } = mountEditor(docOf(para("p1")))
 			const el = gapEl(host, "doc:before:p1")
 			el.setAttribute("data-gap-key", "stale")
-
 			const target = nested
 				? el.appendChild(document.createElement("span"))
 				: el
@@ -804,7 +800,6 @@ describe("gap decorations", { concurrent: false }, () => {
 
 		it("enables every gap a plain block may be dropped into", ({ expect }) => {
 			const { host, editor } = mountEditor(docOf(para("p1"), para("p2")))
-
 			enableGapZones(editor, editor.state.doc.child(0), 0)
 
 			expect(statesByKey(host)).toEqual({
@@ -830,9 +825,7 @@ describe("gap decorations", { concurrent: false }, () => {
 					),
 				),
 			)
-
 			enableGapZones(editor, editor.state.doc.child(0), 0)
-
 			const states = statesByKey(host)
 
 			// the right side holds only titled code and metric blocks
@@ -853,9 +846,7 @@ describe("gap decorations", { concurrent: false }, () => {
 					orderedList("ol", listItem("li3", para("c"))),
 				),
 			)
-
 			enableGapZones(editor, editor.state.doc.child(0).child(0), 1)
-
 			const states = statesByKey(host)
 
 			// the same list type accepts the item directly, the document level
@@ -872,7 +863,6 @@ describe("gap decorations", { concurrent: false }, () => {
 		}) => {
 			const { host, editor } = mountEditor(docOf(para("p1")))
 			const orphan = listItem("orphan", para("a"))
-
 			enableGapZones(editor, orphan, 1)
 
 			expect(statesByKey(host)).toEqual({
@@ -893,9 +883,7 @@ describe("gap decorations", { concurrent: false }, () => {
 					),
 				),
 			)
-
 			enableGapZones(editor, heading("dragged"), 0)
-
 			const states = statesByKey(host)
 
 			// the left side must start with exactly one heading, so a second
@@ -915,7 +903,6 @@ describe("gap decorations", { concurrent: false }, () => {
 					para("p1"),
 				),
 			)
-
 			enableGapZones(editor, editor.state.doc.child(1).child(0), 5)
 
 			expect(statesByKey(host)).toEqual({
@@ -934,7 +921,6 @@ describe("gap decorations", { concurrent: false }, () => {
 			const host = document.createElement("div")
 			host.classList.add("pm-host")
 			document.body.appendChild(host)
-
 			const view = new EditorView(host, {
 				state: EditorState.create({
 					doc: wrapperlessSchema.nodes.doc.create(null, [
@@ -946,14 +932,11 @@ describe("gap decorations", { concurrent: false }, () => {
 					plugins: [gapPlugin()],
 				}),
 			})
-
 			cleanups.push(() => {
 				view.destroy()
 				host.remove()
 			})
-
 			const editor = { state: view.state } as unknown as Editor
-
 			enableGapZones(
 				editor,
 				wrapperlessSchema.nodes.listItem.create(
@@ -993,7 +976,6 @@ describe("gap decorations", { concurrent: false }, () => {
 			const stale = gapEl(host, "doc:before:p1")
 			stale.setAttribute("data-gap-key", "stale")
 			stale.style.pointerEvents = "all"
-
 			enableGapZones(editor, editor.state.doc.child(0), 0)
 
 			expect(stale.style.pointerEvents).toBe("all")
@@ -1006,7 +988,6 @@ describe("gap decorations", { concurrent: false }, () => {
 			const foreign = {
 				state: EditorState.create({ doc }),
 			} as unknown as Editor
-
 			enableGapZones(foreign, doc.child(0), 0)
 
 			expect(gapEl(host, "doc:before:p1").style.pointerEvents).toBe("none")
@@ -1039,7 +1020,6 @@ describe("gap decorations", { concurrent: false }, () => {
 			const callbacks: (() => void)[] = []
 			const observe = vi.fn()
 			const disconnect = vi.fn()
-
 			vi.stubGlobal(
 				"ResizeObserver",
 				class {

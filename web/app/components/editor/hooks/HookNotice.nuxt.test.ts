@@ -145,7 +145,6 @@ describe("<HookNotice>", () => {
 			},
 			slots: { default: () => "The page changed" },
 		})
-
 		await wrapper.get("button").trigger("click")
 
 		expect(wrapper.emitted("action")).toEqual([[]])

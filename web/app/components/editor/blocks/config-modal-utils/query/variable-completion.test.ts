@@ -41,7 +41,6 @@ describe("variable-completion", () => {
 			}
 
 			env.description = "Where the service runs"
-
 			const [completion] = variableCompletions(tree, interpolatingT)
 
 			expect(completion?.info).toBe(

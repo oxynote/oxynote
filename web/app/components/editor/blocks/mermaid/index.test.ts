@@ -152,7 +152,6 @@ describe("MermaidBlock", () => {
 	describe("Tab", () => {
 		it("inserts a tab character at the caret", ({ expect }) => {
 			const run = shortcutsAt(docOf(mermaid("ab")), 2)
-
 			const handled = run.shortcuts.Tab?.({ editor: run.editor })
 
 			expect(handled).toBe(true)
@@ -161,7 +160,6 @@ describe("MermaidBlock", () => {
 
 		it("ignores the key outside a mermaid block", ({ expect }) => {
 			const run = shortcutsAt(docOf(paragraph("ab")), 2)
-
 			const handled = run.shortcuts.Tab?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -209,7 +207,6 @@ describe("MermaidBlock", () => {
 			},
 		])("$name", ({ source, handled, after }, { expect }) => {
 			const run = shortcutsAt(docOf(mermaid(source)), source.length + 1)
-
 			const result = run.shortcuts["Shift-Tab"]?.({ editor: run.editor })
 
 			expect(result).toBe(handled)
@@ -218,7 +215,6 @@ describe("MermaidBlock", () => {
 
 		it("ignores the key outside a mermaid block", ({ expect }) => {
 			const run = shortcutsAt(docOf(paragraph("  ab")), 5)
-
 			const handled = run.shortcuts["Shift-Tab"]?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -229,7 +225,6 @@ describe("MermaidBlock", () => {
 	describe("Backspace", () => {
 		it("deletes an empty block", ({ expect }) => {
 			const run = shortcutsAt(docOf(mermaid(""), paragraph("tail")), 1)
-
 			const handled = run.shortcuts.Backspace?.({ editor: run.editor })
 
 			expect(handled).toBe(true)
@@ -241,7 +236,6 @@ describe("MermaidBlock", () => {
 			expect,
 		}) => {
 			const run = shortcutsAt(docOf(mermaid("ab")), 1)
-
 			const handled = run.shortcuts.Backspace?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -250,7 +244,6 @@ describe("MermaidBlock", () => {
 
 		it("ignores a caret away from the block start", ({ expect }) => {
 			const run = shortcutsAt(docOf(mermaid("ab")), 2)
-
 			const handled = run.shortcuts.Backspace?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -259,7 +252,6 @@ describe("MermaidBlock", () => {
 
 		it("ignores a non-empty selection", ({ expect }) => {
 			const run = shortcutsAt(docOf(mermaid("ab")), 1, 3)
-
 			const handled = run.shortcuts.Backspace?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -268,7 +260,6 @@ describe("MermaidBlock", () => {
 
 		it("ignores the key outside a mermaid block", ({ expect }) => {
 			const run = shortcutsAt(docOf(paragraph("ab")), 1)
-
 			const handled = run.shortcuts.Backspace?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -279,7 +270,6 @@ describe("MermaidBlock", () => {
 	describe("ArrowDown", () => {
 		it("moves the caret into the following text block", ({ expect }) => {
 			const run = shortcutsAt(docOf(mermaid("ab"), paragraph("tail")), 3)
-
 			const handled = run.shortcuts.ArrowDown?.({ editor: run.editor })
 
 			expect(handled).toBe(true)
@@ -291,7 +281,6 @@ describe("MermaidBlock", () => {
 				docOf(mermaid("ab"), schema.nodes.horizontalRule.create()),
 				3,
 			)
-
 			const handled = run.shortcuts.ArrowDown?.({ editor: run.editor })
 
 			expect(handled).toBe(true)
@@ -301,7 +290,6 @@ describe("MermaidBlock", () => {
 
 		it("ignores the key when the block ends the document", ({ expect }) => {
 			const run = shortcutsAt(docOf(paragraph("head"), mermaid("ab")), 9)
-
 			const handled = run.shortcuts.ArrowDown?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -310,7 +298,6 @@ describe("MermaidBlock", () => {
 
 		it("ignores a caret away from the block end", ({ expect }) => {
 			const run = shortcutsAt(docOf(mermaid("ab"), paragraph("tail")), 2)
-
 			const handled = run.shortcuts.ArrowDown?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -319,7 +306,6 @@ describe("MermaidBlock", () => {
 
 		it("ignores a non-empty selection", ({ expect }) => {
 			const run = shortcutsAt(docOf(mermaid("ab"), paragraph("tail")), 1, 3)
-
 			const handled = run.shortcuts.ArrowDown?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -328,7 +314,6 @@ describe("MermaidBlock", () => {
 
 		it("ignores the key outside a mermaid block", ({ expect }) => {
 			const run = shortcutsAt(docOf(paragraph("ab"), paragraph("tail")), 3)
-
 			const handled = run.shortcuts.ArrowDown?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -341,7 +326,6 @@ describe("MermaidBlock", () => {
 			expect,
 		}) => {
 			const run = shortcutsAt(docOf(mermaid("ab")), 2)
-
 			const handled = run.shortcuts["Shift-Enter"]?.({ editor: run.editor })
 
 			expect(handled).toBe(true)
@@ -352,7 +336,6 @@ describe("MermaidBlock", () => {
 
 		it("ignores the key when the schema has no paragraph", ({ expect }) => {
 			const run = shortcutsAt(docOf(mermaid("ab", schemaWithoutParagraph)), 2)
-
 			const handled = run.shortcuts["Shift-Enter"]?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -361,7 +344,6 @@ describe("MermaidBlock", () => {
 
 		it("ignores the key outside a mermaid block", ({ expect }) => {
 			const run = shortcutsAt(docOf(paragraph("ab")), 2)
-
 			const handled = run.shortcuts["Shift-Enter"]?.({ editor: run.editor })
 
 			expect(handled).toBe(false)

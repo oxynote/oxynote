@@ -92,7 +92,6 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 	it("offers the formatting actions for ordinary text", async ({ expect }) => {
 		const target = makeMenuEditor("<p>hello world</p>")
 		selectAll(target)
-
 		const wrapper = await mountMenu(target)
 
 		expect(buttonIcons(wrapper)).toEqual([
@@ -109,7 +108,6 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 	it("offers only a comment inside a heading", async ({ expect }) => {
 		const target = makeMenuEditor("<h1>hello</h1>")
 		selectAll(target)
-
 		const wrapper = await mountMenu(target)
 
 		expect(buttonIcons(wrapper)).toEqual(["lucide:message-square-text"])
@@ -120,7 +118,6 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 		selectAll(target)
 		target.commands.setMark(CommentMark.name, { commentId: "c-1" })
 		target.commands.setTextSelection({ from: 2, to: 4 })
-
 		const wrapper = await mountMenu(target)
 
 		expect(buttonIcons(wrapper)).not.toContain("lucide:message-square-text")
@@ -132,7 +129,6 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 		selectAll(target)
 		target.commands.setMark(CommentMark.name, { commentId: "c-1" })
 		target.commands.setTextSelection({ from: 2, to: 4 })
-
 		const wrapper = await mountMenu(target)
 
 		expect(buttonIcons(wrapper)).toEqual([])
@@ -148,7 +144,6 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 		const target = makeMenuEditor("<p>hello world</p>")
 		selectAll(target)
 		const wrapper = await mountMenu(target)
-
 		await at(
 			wrapper.findAll("button"),
 			buttonIcons(wrapper).indexOf(icon),
@@ -162,7 +157,6 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 	}) => {
 		const target = makeMenuEditor("<p><strong>hello</strong></p>")
 		selectAll(target)
-
 		const wrapper = await mountMenu(target)
 
 		expect(at(wrapper.findAll("button"), 0).attributes("data-status")).toBe(
@@ -176,7 +170,6 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 		const target = makeMenuEditor("<p>hello world</p>")
 		selectAll(target)
 		const wrapper = await mountMenu(target)
-
 		await at(
 			wrapper.findAll("button"),
 			buttonIcons(wrapper).indexOf("lucide:link"),
@@ -191,7 +184,6 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 		)
 		selectAll(target)
 		const wrapper = await mountMenu(target)
-
 		await at(
 			wrapper.findAll("button"),
 			buttonIcons(wrapper).indexOf("lucide:link"),
@@ -211,7 +203,6 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 			wrapper.findAll("button"),
 			buttonIcons(wrapper).indexOf("lucide:link"),
 		).trigger("click")
-
 		await wrapper.get("input").trigger("keydown", { key: "Escape" })
 
 		expect(wrapper.findComponent(LinkCreateMenu).exists()).toBe(false)
@@ -222,7 +213,6 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 		const target = makeMenuEditor("<p>hello world</p>")
 		selectAll(target)
 		const wrapper = await mountMenu(target)
-
 		await at(
 			wrapper.findAll("button"),
 			buttonIcons(wrapper).indexOf("lucide:message-square-text"),
@@ -234,7 +224,6 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 	it("offers only a comment while a diff is shown", async ({ expect }) => {
 		const target = makeMenuEditor("<p>hello world</p>")
 		selectAll(target)
-
 		const wrapper = await mountMenu(target, {
 			diffContext: { positionMap: [] },
 		})
@@ -251,7 +240,6 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 		const wrapper = await mountMenu(target, {
 			diffContext: { positionMap: [] },
 		})
-
 		await wrapper.get("button").trigger("click")
 
 		expect(wrapper.emitted("add-thread")).toHaveLength(1)
@@ -260,7 +248,6 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 	it("shows the diff menu over a focused selection", async ({ expect }) => {
 		const target = makeMenuEditor("<p>hello world</p>")
 		selectAll(target)
-
 		const wrapper = await mountMenu(target, {
 			diffContext: { positionMap: [] },
 		})
@@ -282,7 +269,6 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 		}) => {
 			const target = makeMenuEditor("<p>hello world</p>")
 			selectAll(target)
-
 			const wrapper = await mountMenu(target, {
 				diffContext: { positionMap: [] },
 			})
@@ -294,7 +280,6 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 		it("keeps the formatting menu outside a diff", async ({ expect }) => {
 			const target = makeMenuEditor("<p>hello world</p>")
 			selectAll(target)
-
 			const wrapper = await mountMenu(target)
 
 			expect(shouldShow(wrapper, target)).toBe(true)
@@ -326,7 +311,6 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 	it("stays invisible until the menu is positioned", async ({ expect }) => {
 		const target = makeMenuEditor("<p>hello world</p>")
 		selectAll(target)
-
 		const wrapper = await mountMenu(target)
 
 		expect(

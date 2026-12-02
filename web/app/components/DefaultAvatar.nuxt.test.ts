@@ -18,7 +18,6 @@ describe("<DefaultAvatar>", () => {
 		const wrapper = await mountSuspended(DefaultAvatar, {
 			props: { kind: "user", seed: "ada", name: "Ada" },
 		})
-
 		await wrapper.setProps({ seed: "grace" })
 
 		expect(wrapper.get("img").attributes("src")).toBe(

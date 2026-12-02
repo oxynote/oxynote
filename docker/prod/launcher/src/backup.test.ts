@@ -74,9 +74,7 @@ describe("backup", () => {
 	}) => {
 		const bin = fakeBin()
 		const t = options(bin, fakeVolume())
-
 		await backup(t.options)
-
 		const found = await entries(t.out.bytes())
 
 		expect(found.map((e) => e.name)).toEqual([
@@ -121,7 +119,6 @@ describe("backup", () => {
 	}) => {
 		const bin = fakeBin()
 		const t = options(bin, fakeVolume())
-
 		await backup(t.options)
 
 		expect(bin.log()[0]).toBe(
@@ -149,9 +146,7 @@ describe("backup", () => {
 	}) => {
 		const bin = fakeBin()
 		const t = options(bin, fakeVolume(), { remoteObjects: true })
-
 		await backup(t.options)
-
 		const found = await entries(t.out.bytes())
 
 		expect(
@@ -175,9 +170,7 @@ describe("backup", () => {
 			external: true,
 			secretsFromEnv: ["OXYNOTE_AUTH_SECRET"],
 		})
-
 		await backup(t.options)
-
 		const found = await entries(t.out.bytes())
 
 		expect(
@@ -191,11 +184,8 @@ describe("backup", () => {
 	it("backs up a volume without objects", async ({ expect }) => {
 		const bin = fakeBin()
 		const dataDir = fakeVolume()
-
 		rmSync(join(dataDir, "object-storage"), { recursive: true })
-
 		const t = options(bin, dataDir)
-
 		await backup(t.options)
 
 		expect(
@@ -214,7 +204,6 @@ describe("backup", () => {
 	}) => {
 		const bin = fakeBin()
 		const dataDir = fakeVolume()
-
 		writeFileSync(
 			join(
 				dataDir,
@@ -222,9 +211,7 @@ describe("backup", () => {
 			),
 			"half",
 		)
-
 		const t = options(bin, dataDir)
-
 		await backup(t.options)
 
 		expect(
@@ -238,7 +225,6 @@ describe("backup", () => {
 		const bin = fakeBin()
 		const dataDir = fakeVolume()
 		const t = options(bin, dataDir)
-
 		bin.set("fail-dump")
 
 		await expect(backup(t.options)).rejects.toThrow(
@@ -283,9 +269,7 @@ describe("removePartialBackups", () => {
 		expect,
 	}) => {
 		const dataDir = fakeVolume()
-
 		mkdirSync(join(dataDir, "backup.partial-abc"))
-
 		removePartialBackups(dataDir)
 
 		expect(readdirSync(dataDir).toSorted()).toEqual([

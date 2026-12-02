@@ -25,7 +25,6 @@ function capture() {
 describe("createLogger", () => {
 	it("stamps every line with the service it was given", ({ expect }) => {
 		const written = capture()
-
 		createLogger("launcher", written.destination).info(
 			"starting core",
 		)
@@ -123,7 +122,6 @@ describe("createLineSplitter", () => {
 	it("emits each complete line in a chunk", ({ expect }) => {
 		const emit = vi.fn()
 		const splitter = createLineSplitter(emit)
-
 		splitter.data("first\nsecond\n")
 
 		expect(emit.mock.calls).toEqual([["first"], ["second"]])
@@ -177,7 +175,6 @@ describe("createLineSplitter", () => {
 	it("reads buffer chunks the way streams deliver them", ({ expect }) => {
 		const emit = vi.fn()
 		const splitter = createLineSplitter(emit)
-
 		splitter.data(Buffer.from("from a buffer\n"))
 
 		expect(emit.mock.calls).toEqual([["from a buffer"]])

@@ -59,7 +59,6 @@ describe("useTooltipPin", { concurrent: false }, () => {
 		pin,
 	}) => {
 		pin.chart.containPixel.mockReturnValue(false)
-
 		await pin.result.togglePin(CLICK)
 
 		expect(pinState(pin)).toEqual(UNPINNED)
@@ -74,7 +73,6 @@ describe("useTooltipPin", { concurrent: false }, () => {
 		pin,
 	}) => {
 		await pin.result.togglePin(CLICK)
-
 		await pin.result.togglePin(CLICK)
 
 		expect(pinState(pin)).toEqual(UNPINNED)

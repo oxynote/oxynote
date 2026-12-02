@@ -58,7 +58,6 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 
 	it("shows the page's title and description", async ({ expect }) => {
 		seedDataSources([])
-
 		const { wrapper } = await mountPage()
 
 		expect(wrapper.get("h2").text()).toBe(t("settings.data-sources.title"))
@@ -69,7 +68,6 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 		stubViewportMatches(false)
 		seedDataSources([])
 		const { wrapper, page } = await mountPage()
-
 		await findButtonByText(
 			wrapper,
 			t("settings.back-button-screen-reader-hint"),
@@ -81,7 +79,6 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 	describe("filter", { concurrent: false }, () => {
 		it("starts on all sources", async ({ expect }) => {
 			seedDataSources([])
-
 			const { wrapper } = await mountPage()
 
 			expect(filterTrigger(wrapper).text()).toBe(
@@ -94,7 +91,6 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 		}) => {
 			seedDataSources([])
 			const { wrapper } = await mountPage()
-
 			await openFilter(wrapper)
 
 			expect(
@@ -171,7 +167,6 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 			stubViewportMatches(false)
 			seedDataSources(oneOfEachType())
 			const { wrapper } = await mountPage()
-
 			await pickFilter(wrapper, "logs")
 
 			expect
@@ -187,7 +182,6 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 		}) => {
 			seedDataSources([makeDataSource()])
 			const { wrapper } = await mountPage()
-
 			await pickFilter(wrapper, "logs")
 
 			expect.soft(connectedRows(wrapper)).toHaveLength(0)
@@ -205,7 +199,6 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 			seedDataSources(oneOfEachType())
 			const { wrapper } = await mountPage()
 			await pickFilter(wrapper, "logs")
-
 			await pickFilter(wrapper, "all")
 
 			expect.soft(connectedRows(wrapper)).toHaveLength(TYPES.length)
@@ -226,7 +219,6 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 				makeDataSource({ id: "ds1", name: "First" }),
 				makeDataSource({ id: "ds2", name: "Second" }),
 			])
-
 			const { wrapper } = await mountPage()
 
 			expect(at(wrapper.findAll("h3"), 0).text()).toBe(
@@ -246,7 +238,6 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 					type: DataSourceType.MySQL,
 				}),
 			])
-
 			const { wrapper } = await mountPage()
 
 			expect(connectedNames(wrapper)).toEqual(["Logs", "Metrics", "Orders"])
@@ -263,7 +254,6 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 					status: DataSourceStatus.LocalOptimisticInsert,
 				}),
 			])
-
 			const { wrapper } = await mountPage()
 
 			expect.soft(connectedNames(wrapper)).toEqual(["Saved"])
@@ -283,7 +273,6 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 					type: "from-a-newer-server" as unknown as DataSourceType,
 				}),
 			])
-
 			const { wrapper } = await mountPage()
 
 			expect.soft(connectedNames(wrapper)).toEqual(["Known"])
@@ -296,7 +285,6 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			seedDataSources([])
-
 			const { wrapper } = await mountPage()
 
 			expect
@@ -386,7 +374,6 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 		}) => {
 			stubViewportMatches(false)
 			seedDataSources([makeDataSource()])
-
 			const { wrapper } = await mountPage()
 
 			expect.soft(connectedRows(wrapper)).toHaveLength(1)
@@ -413,7 +400,6 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 		}) => {
 			seedDataSources([makeDataSource()])
 			const { wrapper } = await mountPage()
-
 			await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
 
 			expect(openMenuItems()).toEqual([
@@ -520,7 +506,6 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			seedDataSources([])
-
 			const { wrapper } = await mountPage()
 
 			expect
@@ -569,7 +554,6 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			seedDataSources([makeDataSource()])
-
 			const { wrapper } = await mountPage()
 
 			expect.soft(connectedRows(wrapper)).toHaveLength(1)
@@ -601,7 +585,6 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 		}) => {
 			seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
 			seedDataSources([])
-
 			const { wrapper } = await mountPage()
 
 			expect(wrapper.findComponent(SettingsCard).text()).toBe(
@@ -615,7 +598,6 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 			seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
 			seedDataSources([makeDataSource()])
 			const { wrapper } = await mountPage()
-
 			await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
 
 			expect(openMenuItems()).toEqual([t("settings.data-sources.copy-url")])
@@ -625,7 +607,6 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 			seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
 			seedDataSources(oneOfEachType())
 			const { wrapper } = await mountPage()
-
 			await pickFilter(wrapper, "logs")
 
 			expect(connectedNames(wrapper)).toEqual(

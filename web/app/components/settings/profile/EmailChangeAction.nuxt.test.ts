@@ -63,7 +63,6 @@ describe("<EmailChangeAction>", { concurrent: false }, () => {
 	}) => {
 		const calls = mockAuthEndpoint("change-email", () => ({ status: true }))
 		const wrapper = await mountAction()
-
 		await submitEmail(wrapper, "new@oxynote.test")
 
 		expect(calls).toHaveLength(1)
@@ -78,7 +77,6 @@ describe("<EmailChangeAction>", { concurrent: false }, () => {
 	}) => {
 		mockAuthEndpoint("change-email", () => ({ status: true }))
 		const wrapper = await mountAction()
-
 		await submitEmail(wrapper, "new@oxynote.test")
 
 		expect(raisedToasts()).toMatchObject([
@@ -99,7 +97,6 @@ describe("<EmailChangeAction>", { concurrent: false }, () => {
 	}) => {
 		const calls = mockAuthEndpoint("change-email", () => ({ status: true }))
 		const wrapper = await mountAction()
-
 		await submitEmail(wrapper, "ada@oxynote.test")
 
 		expect(calls).toHaveLength(0)
@@ -109,7 +106,6 @@ describe("<EmailChangeAction>", { concurrent: false }, () => {
 	it("rejects an address that is not an email", async ({ expect }) => {
 		const calls = mockAuthEndpoint("change-email", () => ({ status: true }))
 		const wrapper = await mountAction()
-
 		await submitEmail(wrapper, "not-an-email")
 
 		expect(calls).toHaveLength(0)
@@ -123,7 +119,6 @@ describe("<EmailChangeAction>", { concurrent: false }, () => {
 			return { code: "EMAIL_TAKEN", message: "Email already taken" }
 		})
 		const wrapper = await mountAction()
-
 		await submitEmail(wrapper, "taken@oxynote.test")
 
 		expect(wrapper.text()).toContain("Email already taken")
@@ -133,7 +128,6 @@ describe("<EmailChangeAction>", { concurrent: false }, () => {
 	it("closes without sending anything when cancelled", async ({ expect }) => {
 		const calls = mockAuthEndpoint("change-email", () => ({ status: true }))
 		const wrapper = await mountAction()
-
 		await findButtonByText(
 			wrapper,
 			t("settings.action-modals.email-change.cancel-button"),
@@ -153,7 +147,6 @@ describe("<EmailChangeAction>", { concurrent: false }, () => {
 
 		it("explains that only the new address gets a link", async ({ expect }) => {
 			seedAuthSession({ id: "u1", email: "admin@example.com", name: "Admin" })
-
 			const wrapper = await mountAction()
 
 			expect(wrapper.text()).toContain(
@@ -167,7 +160,6 @@ describe("<EmailChangeAction>", { concurrent: false }, () => {
 			seedAuthSession({ id: "u1", email: "admin@example.com", name: "Admin" })
 			mockAuthEndpoint("change-email", () => ({ status: true }))
 			const wrapper = await mountAction()
-
 			await submitEmail(wrapper, "boss@oxynote.test")
 
 			expect(raisedToasts()).toMatchObject([
@@ -221,7 +213,6 @@ describe("<EmailChangeAction>", { concurrent: false }, () => {
 		it("sends the password along with the new address", async ({ expect }) => {
 			const calls = mockAuthEndpoint("change-email", () => ({ status: true }))
 			const wrapper = await mountAction()
-
 			await submitWithPassword(wrapper, "correct-horse-1!")
 
 			expect(calls).toHaveLength(1)
@@ -234,7 +225,6 @@ describe("<EmailChangeAction>", { concurrent: false }, () => {
 		it("reports the address as changed and closes", async ({ expect }) => {
 			mockAuthEndpoint("change-email", () => ({ status: true }))
 			const wrapper = await mountAction()
-
 			await submitWithPassword(wrapper, "correct-horse-1!")
 
 			expect(raisedToasts()).toMatchObject([
@@ -257,7 +247,6 @@ describe("<EmailChangeAction>", { concurrent: false }, () => {
 				return { code: "INVALID_PASSWORD", message: "Invalid password" }
 			})
 			const wrapper = await mountAction()
-
 			await submitWithPassword(wrapper, "wrong-password")
 
 			expect(wrapper.text()).toContain(
@@ -279,7 +268,6 @@ describe("<EmailChangeAction>", { concurrent: false }, () => {
 				}
 			})
 			const wrapper = await mountAction()
-
 			await submitEmail(wrapper, "new@oxynote.test")
 
 			expect(wrapper.find("input[type='password']").exists()).toBe(false)

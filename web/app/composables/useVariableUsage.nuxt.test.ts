@@ -85,7 +85,6 @@ describe("useVariableUsage", { concurrent: false }, () => {
 	it("forgets the page once its editor is destroyed", ({ expect }) => {
 		const editor = fakeEditor(page("Deploys to $env"))
 		const usage = follow(ref(editor))
-
 		editor.emit("destroy")
 
 		expect(usage.usedVariableIds.value.size).toBe(0)
