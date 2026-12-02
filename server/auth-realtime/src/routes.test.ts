@@ -1020,6 +1020,7 @@ describe("createRoutes", () => {
 				},
 			})
 			const { app } = build({ hocuspocus: registry, core })
+
 			const origins: unknown[] = []
 			target.on(
 				"update",
@@ -1501,6 +1502,7 @@ describe("createRoutes", () => {
 				auth,
 			})
 			const token = await mcpToken(privateKey)
+
 			await app.request(
 				"/internal/mcp/session",
 				bearer(token),

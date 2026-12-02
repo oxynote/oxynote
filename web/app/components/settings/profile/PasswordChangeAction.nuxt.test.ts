@@ -254,6 +254,7 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 				status: true,
 			}))
 			const wrapper = await mountAction()
+
 			await findButtonByText(
 				wrapper,
 				t("settings.action-modals.password-change.send-link-button"),
@@ -272,6 +273,7 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 		}) => {
 			mockAuthEndpoint("request-password-reset", () => ({ status: true }))
 			const wrapper = await mountAction()
+
 			await findButtonByText(
 				wrapper,
 				t("settings.action-modals.password-change.send-link-button"),
@@ -289,6 +291,7 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 				throw createError({ status: 500 })
 			})
 			const wrapper = await mountAction()
+
 			await findButtonByText(
 				wrapper,
 				t("settings.action-modals.password-change.send-link-button"),
@@ -311,6 +314,7 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 				}
 			})
 			const wrapper = await mountAction()
+
 			await findButtonByText(
 				wrapper,
 				t("settings.action-modals.password-change.send-link-button"),
@@ -336,6 +340,7 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 				status: true,
 			}))
 			const wrapper = await mountAction()
+
 			await findButtonByText(
 				wrapper,
 				t("settings.action-modals.password-change.send-link-button"),

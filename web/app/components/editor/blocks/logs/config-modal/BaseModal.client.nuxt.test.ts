@@ -173,6 +173,7 @@ describe("<LogConfigBaseModal>", { concurrent: false }, () => {
 		const config = configWith({ title: "API errors" })
 		activateBlock({ config: config })
 		const wrapper = await mountModal()
+
 		const sidebar = wrapper.getComponent(ConfigSidebar)
 		const bottom = wrapper.getComponent(BottomConfig)
 
@@ -262,6 +263,7 @@ describe("<LogConfigBaseModal>", { concurrent: false }, () => {
 			}),
 		})
 		await mountModal()
+
 		const timeRange = t("general.time-range-options.last_24_hours")
 		const refreshInterval = t("general.refresh-interval-options-short.30s")
 
@@ -302,6 +304,7 @@ describe("<LogConfigBaseModal>", { concurrent: false }, () => {
 			new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
 		)
 		await nextTick()
+
 		Array.from(document.body.querySelectorAll("[role='option']"))
 			.find((o) => o.textContent.trim() === option())
 			?.dispatchEvent(
@@ -492,6 +495,7 @@ describe("<LogConfigBaseModal>", { concurrent: false }, () => {
 	it("closes when the reader dismisses it", async ({ expect }) => {
 		activateBlock()
 		await mountModal()
+
 		teleportedButton(t("general.modal-close-screen-reader-hint")).click()
 		await flushPromises()
 

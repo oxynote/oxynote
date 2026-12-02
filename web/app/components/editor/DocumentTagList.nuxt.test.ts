@@ -219,6 +219,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		const calls = mockEndpoint("GET", BRANCH_TAGS_URL, () => [TAG_A])
 		const { handlers } = stubSocket()
 		await mountTags()
+
 		await vi.waitFor(() => {
 			expect(calls.length).toBeGreaterThan(0)
 		}, WAIT_FOR_OPTIONS)
@@ -492,6 +493,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		const calls = mockEndpoint("POST", BRANCH_TAGS_URL, () => ({}))
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
+
 		pickerItems()[0]?.click()
 		await settleMutations()
 
@@ -508,6 +510,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
+
 		pickerItems()[0]?.click()
 		await settleMutations()
 
@@ -531,6 +534,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
 		const trigger = wrapper.get("[data-slot='dropdown-menu-trigger']").element
+
 		pickerItems()[0]?.click()
 		await settleMutations()
 
@@ -549,6 +553,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
+
 		pickerItems()[0]?.click()
 		await settleMutations()
 
@@ -578,6 +583,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
 		await search("stag")
+
 		await openPicker(wrapper)
 		await openPicker(wrapper)
 
@@ -611,6 +617,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
 		await search("Rollout")
+
 		const createRow = pickerItems().find((el) =>
 			el.textContent.includes(t("editor.tags.create")),
 		)
@@ -633,6 +640,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
 		await search("Rollout")
+
 		pickerItems()
 			.find((el) => el.textContent.includes(t("editor.tags.create")))
 			?.click()
@@ -656,6 +664,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
 		await search("Rollout")
+
 		pressEnter()
 		await settleMutations()
 
@@ -676,6 +685,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
 		await search("Rollout")
+
 		pressEnter()
 		await created.reached
 		await nextTick()
@@ -695,6 +705,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
 		await search("Rollout")
+
 		pressEnter()
 		await nextTick()
 
@@ -709,6 +720,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
 		await search("production")
+
 		pressEnter()
 		await settleMutations()
 
@@ -817,6 +829,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
+
 		pickerItems().forEach((el) => {
 			el.click()
 		})
@@ -833,6 +846,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
 		await search("Rollout")
+
 		pressEnter()
 		await settleMutations()
 
@@ -943,6 +957,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 			)
 			const wrapper = await mountTags()
 			await openPicker(wrapper)
+
 			pickerItems().forEach((el) => {
 				el.click()
 			})
@@ -954,6 +969,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 
 		it("shows no counter once the diff is turned off", async ({ expect }) => {
 			const wrapper = await mountTags()
+
 			useEditorStore().setReviewableDiffActive(false)
 			await nextTick()
 

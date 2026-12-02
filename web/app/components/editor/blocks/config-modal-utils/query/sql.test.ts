@@ -146,6 +146,7 @@ describe("useSQLQueryExtension", () => {
 
 	it("translates the variable descriptions", async ({ expect }) => {
 		const { complete } = makeComplete(DataSourceType.PostgreSQL)
+
 		const options = await complete("$", 1)
 		const byLabel = new Map(options.map((o) => [o.label, o]))
 
@@ -175,6 +176,7 @@ describe("useSQLQueryExtension", () => {
 
 	it("excludes write keywords from keyword completions", async ({ expect }) => {
 		const { complete } = makeComplete(DataSourceType.PostgreSQL)
+
 		const options = await complete("SEL", 3)
 		const keywords = options
 			.filter((o) => o.type === "keyword")
@@ -193,6 +195,7 @@ describe("useSQLQueryExtension", () => {
 		const { complete } = makeComplete(DataSourceType.PostgreSQL, {
 			metadata: METADATA,
 		})
+
 		const options = await complete("SELECT * FROM ", 14, true)
 		const labels = options.map((o) => o.label)
 
@@ -204,6 +207,7 @@ describe("useSQLQueryExtension", () => {
 		const { complete } = makeComplete(DataSourceType.PostgreSQL, {
 			metadata: METADATA,
 		})
+
 		const options = await complete("SELECT users.", 13, true)
 		const labels = options.map((o) => o.label)
 

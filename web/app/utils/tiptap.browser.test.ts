@@ -264,6 +264,7 @@ describe("highlightTiptapScrollElement", { concurrent: false }, () => {
 		const overlay = overlays()[0] as HTMLElement
 		const observer = ResizeObserverStub.instances[0]
 		const redrawn = target.cloneNode(true) as HTMLElement
+
 		target.remove()
 		editorEl.prepend(redrawn)
 		await mutationsDelivered()
@@ -306,6 +307,7 @@ describe("highlightTiptapScrollElement", { concurrent: false }, () => {
 			MutationObserver.prototype,
 			"disconnect",
 		)
+
 		container.remove()
 		observer?.callback()
 
@@ -326,6 +328,7 @@ describe("highlightTiptapScrollElement", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { target } = setupDom()
+
 		highlightTiptapScrollElement("", target)
 		highlightTiptapScrollElement("", target)
 

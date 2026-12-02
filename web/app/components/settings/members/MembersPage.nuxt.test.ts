@@ -141,6 +141,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			() => ({ methods: ["email-password"], emailEnabled: false }),
 		)
 		seedWorkspace()
+
 		const { wrapper } = await mountPage()
 		await settleMutations()
 
@@ -297,6 +298,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			seedWorkspace({
 				members: [member("u1", "ada", "admin"), member("u2", "linus")],
 			})
+
 			const { wrapper } = await mountPage()
 			await flushPromises()
 
@@ -311,6 +313,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			seedWorkspace({ invitations: [invitation("u1")] })
+
 			const { wrapper } = await mountPage()
 			await flushPromises()
 
@@ -386,6 +389,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			})
 			const { wrapper } = await mountPage()
 			await openMemberOptions(wrapper, "linus@oxynote.test")
+
 			menuItem(t("settings.workspace.member-options.copy-email.title")).click()
 			await settleMutations()
 
@@ -458,6 +462,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			const { wrapper } = await mountPage()
 			await openMemberOptions(wrapper, "linus@oxynote.test")
 			await openSubMenu(t("settings.workspace.member-options.role.title"))
+
 			menuItem(t("general.member-role-descriptions.viewer")).click()
 			await settleMutations()
 
@@ -567,6 +572,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			)
 			const { wrapper } = await mountPage()
 			await openRolePicker(wrapper)
+
 			pickRole(t("general.member-roles.viewer"))
 			await settleMutations()
 
@@ -600,6 +606,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			}))
 			const { wrapper } = await mountPage()
 			await openRolePicker(wrapper)
+
 			pickRole(t("general.member-roles.editor"))
 			await settleMutations()
 
@@ -621,6 +628,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			})
 			const { wrapper } = await mountPage()
 			await openRolePicker(wrapper)
+
 			pickRole(t("general.member-roles.viewer"))
 			await settleMutations()
 
@@ -641,6 +649,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			})
 			const { wrapper, page } = await mountPage()
 			await openMemberOptions(wrapper, "linus@oxynote.test")
+
 			menuItem(t("settings.workspace.member-options.delete.title")).click()
 			await nextTick()
 
@@ -656,6 +665,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			seedWorkspace({ invitations: [invitation("u1")] })
 			const { wrapper, page } = await mountPage()
 			await openMemberOptions(wrapper, "grace@oxynote.test")
+
 			menuItem(t("settings.workspace.member-options.revoke.title")).click()
 			await nextTick()
 
@@ -678,6 +688,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			})
 			const { wrapper } = await mountPage()
 			await openMemberOptions(wrapper, "grace@oxynote.test")
+
 			menuItem(t("settings.workspace.member-options.copy-link.title")).click()
 			await settleMutations()
 
@@ -702,6 +713,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			seedWorkspace({ invitations: [invitation("u9")] })
 			const { wrapper } = await mountPage()
 			await openMemberOptions(wrapper, "grace@oxynote.test")
+
 			menuItem(t("settings.workspace.member-options.copy-link.title")).click()
 			await settleMutations()
 

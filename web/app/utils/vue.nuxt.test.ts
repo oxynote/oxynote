@@ -18,6 +18,7 @@ describe("useLastValidRef", () => {
 	it("follows the source across valid updates", async ({ expect }) => {
 		const source = ref<string | null>("first")
 		const last = useLastValidRef(source)
+
 		source.value = "second"
 		await nextTick()
 
@@ -29,6 +30,7 @@ describe("useLastValidRef", () => {
 	}) => {
 		const source = ref<string | null>("first")
 		const last = useLastValidRef(source)
+
 		source.value = null
 		await nextTick()
 
@@ -40,6 +42,7 @@ describe("useLastValidRef", () => {
 	}) => {
 		const source = ref<string | undefined>("first")
 		const last = useLastValidRef(source)
+
 		source.value = undefined
 		await nextTick()
 

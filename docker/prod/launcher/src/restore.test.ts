@@ -78,6 +78,7 @@ describe("restore", () => {
 	}) => {
 		const dataDir = fakeVolume()
 		writeFileSync(join(dataDir, "secrets/auth-secret"), "old")
+
 		const before = volumeState(dataDir)
 		const refused = harness(await backupOf(), dataDir)
 
@@ -114,6 +115,7 @@ describe("restore", () => {
 		expect,
 	}) => {
 		const dataDir = emptyVolume()
+
 		mkdirSync(join(dataDir, "postgres"))
 		writeFileSync(join(dataDir, "postgres/PG_VERSION"), "18")
 
@@ -127,6 +129,7 @@ describe("restore", () => {
 	}) => {
 		const dataDir = fakeVolume()
 		writeFileSync(join(dataDir, "postgres/postmaster.pid"), "1")
+
 		const before = volumeState(dataDir)
 		const t = harness(await backupOf(), dataDir, { replace: true })
 
@@ -140,6 +143,7 @@ describe("restore", () => {
 		expect,
 	}) => {
 		const dataDir = fakeVolume()
+
 		writeFileSync(join(dataDir, "postgres/postmaster.pid"), "1")
 		mkdirSync(join(dataDir, "restore/secrets"), { recursive: true })
 		writeFileSync(
@@ -147,6 +151,7 @@ describe("restore", () => {
 			"new",
 		)
 		commit(dataDir, { database: "embedded" })
+
 		const before = volumeState(dataDir)
 		const t = harness(await backupOf(), dataDir, { replace: true })
 
@@ -413,6 +418,7 @@ describe("restore", () => {
 			expect,
 		}) => {
 			const dataDir = fakeVolume()
+
 			mkdirSync(join(dataDir, "restore"))
 			commit(dataDir, { database: "embedded" })
 			const t = harness(await backupOf(), dataDir, {
@@ -430,6 +436,7 @@ describe("restore", () => {
 			expect,
 		}) => {
 			const dataDir = fakeVolume()
+
 			mkdirSync(join(dataDir, "restore"))
 			writeFileSync(
 				join(dataDir, "restore/database.sql.gz"),

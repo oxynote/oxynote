@@ -104,6 +104,7 @@ describe("<SidebarTagVisibility>", { concurrent: false }, () => {
 			makeTag("a", "Production", false, "green"),
 			hidden,
 		])
+
 		menuItem("Staging").click()
 		await nextTick()
 
@@ -117,6 +118,7 @@ describe("<SidebarTagVisibility>", { concurrent: false }, () => {
 			makeTag("a", "Production", false, "green"),
 			makeTag("b", "Staging", true, "orange"),
 		])
+
 		menuItem("Staging").click()
 		await nextTick()
 

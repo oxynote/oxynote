@@ -319,6 +319,7 @@ describe("HookDecorator", () => {
 	}) => {
 		let hooks = [hook("u1")]
 		const { plugin, state } = makeState(docOf(para("u1", "hi")), () => hooks)
+
 		hooks = []
 		const next = state.apply(state.tr)
 
@@ -334,6 +335,7 @@ describe("HookDecorator", () => {
 			docOf(para("u1", "hi"), para("u2", "yo")),
 			() => hooks,
 		)
+
 		hooks = [hook("u2")]
 		const next = state.apply(state.tr.insertText("!", 1))
 

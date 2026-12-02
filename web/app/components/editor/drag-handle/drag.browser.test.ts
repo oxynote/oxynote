@@ -433,6 +433,7 @@ describe("Drag", { concurrent: false }, () => {
 				0,
 				0,
 			)
+
 			editor.view.someProp("transformPasted", (f) =>
 				f(pasted, editor.view, false),
 			)
@@ -540,6 +541,7 @@ describe("Drag", { concurrent: false }, () => {
 				paragraph("three"),
 			])
 			startDrag(editor, 0)
+
 			dragOver(editor, bottomOf(q(editor, "p", 2)))
 			drop(editor, bottomOf(q(editor, "p", 2)))
 
@@ -647,6 +649,7 @@ describe("Drag", { concurrent: false }, () => {
 				paragraph("one"),
 			])
 			startDrag(editor, childPos(editor, 1))
+
 			const point = topOf(q(editor, "blockquote p"))
 			dragOver(editor, point)
 			drop(editor, point)
@@ -666,6 +669,7 @@ describe("Drag", { concurrent: false }, () => {
 			])
 			startDrag(editor, 0)
 			vi.spyOn(editor.view, "nodeDOM").mockReturnValue(null)
+
 			const point = bottomOf(q(editor, "p", 2))
 			dragOver(editor, point)
 
@@ -688,6 +692,7 @@ describe("Drag", { concurrent: false }, () => {
 			])
 			startDrag(editor, 0)
 			dragOver(editor, bottomOf(q(editor, "p", 0)))
+
 			const editorTop = editor.view.dom.getBoundingClientRect().top
 			const lastBottom = q(editor, "p", 0).getBoundingClientRect().bottom
 
@@ -710,6 +715,7 @@ describe("Drag", { concurrent: false }, () => {
 				paragraph("one"),
 			])
 			startDrag(editor, childPos(editor, 1))
+
 			const point = topOf(q(editor, "li", 0))
 			dragOver(editor, point)
 			drop(editor, point)
@@ -728,6 +734,7 @@ describe("Drag", { concurrent: false }, () => {
 			startDrag(editor, posOfText(editor, "listItem", "c"), {
 				parentListType: "bulletList",
 			})
+
 			const point = topOf(q(editor, "li", 0))
 			dragOver(editor, point)
 			drop(editor, point)
@@ -782,6 +789,7 @@ describe("Drag", { concurrent: false }, () => {
 			const draggedPos = posOfText(editor, "listItem", "a")
 			startDrag(editor, draggedPos, { parentListType: "bulletList" })
 			await settleGapZones(editor, draggedPos)
+
 			// the gap before the task item sits inside a list of a different
 			// type, so the whole task list is treated as atomic
 			const taskListPos = posOfText(editor, "taskList", "t")
@@ -808,6 +816,7 @@ describe("Drag", { concurrent: false }, () => {
 			const draggedPos = posOfText(editor, "listItem", "a")
 			startDrag(editor, draggedPos, { parentListType: "bulletList" })
 			await settleGapZones(editor, draggedPos)
+
 			const gap = gapZone("doc:after:")
 			const point = centerOf(gap)
 			dragOver(editor, point)
@@ -951,6 +960,7 @@ describe("Drag", { concurrent: false }, () => {
 			const draggedPos = posOfText(editor, "listItem", "a")
 			startDrag(editor, draggedPos, { parentListType: "bulletList" })
 			await settleGapZones(editor, draggedPos)
+
 			const nestedListPos = posOfText(editor, "bulletList", "c")
 			const point = centerOf(gapZone(`type-bulletList-pos-${nestedListPos}:`))
 			dragOver(editor, point)
@@ -974,9 +984,11 @@ describe("Drag", { concurrent: false }, () => {
 			const draggedPos = posOfText(editor, "listItem", "a")
 			startDrag(editor, draggedPos, { parentListType: "bulletList" })
 			await settleGapZones(editor, draggedPos)
+
 			const nestedListPos = posOfText(editor, "bulletList", "c")
 			const point = centerOf(gapZone(`type-bulletList-pos-${nestedListPos}:`))
 			vi.spyOn(editor.view, "nodeDOM").mockReturnValue(null)
+
 			dragOver(editor, point)
 			drop(editor, point)
 
@@ -1075,6 +1087,7 @@ describe("Drag", { concurrent: false }, () => {
 			)
 			startDrag(editor, posOfMetricBlock(editor, "a"), { move: false })
 			const point = pointIn(blockElement(editor, "b"), 0.5, 0.9)
+
 			dragOver(editor, point, COPY_KEYS)
 			editor.view.dom.dispatchEvent(dragEvent("drop", point, true, COPY_KEYS))
 
@@ -1151,6 +1164,7 @@ describe("Drag", { concurrent: false }, () => {
 				move: false,
 			}
 			const point = pointIn(blockElement(editor, "c"), 0.5, 0.75)
+
 			dragOver(editor, point)
 			drop(editor, point)
 
@@ -1168,6 +1182,7 @@ describe("Drag", { concurrent: false }, () => {
 				onBeforeDrop,
 			})
 			startDrag(editor, 0)
+
 			const point = bottomOf(q(editor, "p", 1))
 			dragOver(editor, point)
 			drop(editor, point)
@@ -1219,6 +1234,7 @@ describe("Drag", { concurrent: false }, () => {
 		it("inserts the node on a drop that misses the editor", ({ expect }) => {
 			const editor = mountEditor([paragraph("one"), paragraph("two")])
 			startDrag(editor, 0)
+
 			globalDragOver(bottomOf(q(editor, "p", 1)))
 			globalDrop(bottomOf(q(editor, "p", 1)))
 
@@ -1241,6 +1257,7 @@ describe("Drag", { concurrent: false }, () => {
 			const editor = mountEditor([paragraph("one"), paragraph("two")])
 			startDrag(editor, 0)
 			globalDragOver(bottomOf(q(editor, "p", 1)))
+
 			editor.view.dragging = null
 			globalDrop(bottomOf(q(editor, "p", 1)))
 
@@ -1253,6 +1270,7 @@ describe("Drag", { concurrent: false }, () => {
 			const editor = mountEditor([paragraph("one"), paragraph("two")])
 			startDrag(editor, 0)
 			globalDragOver(bottomOf(q(editor, "p", 1)))
+
 			const end = editor.state.doc.content.size
 			editor.view.dragging = {
 				...editor.view.dragging,
@@ -1269,6 +1287,7 @@ describe("Drag", { concurrent: false }, () => {
 			const editor = mountEditor([paragraph("one"), paragraph("two")])
 			startDrag(editor, 0)
 			globalDragOver(bottomOf(q(editor, "p", 1)))
+
 			const item = makeNode(editor, "listItem")
 			editor.view.dragging = {
 				slice: new Slice(Fragment.from(item), 0, 0),
@@ -1289,6 +1308,7 @@ describe("Drag", { concurrent: false }, () => {
 			startDrag(editor, 0)
 			dragOver(editor, bottomOf(q(editor, "p", 1)))
 			const before = cursorElem()?.style.top
+
 			editor.view.dragging = null
 			editor.view.dispatch(editor.state.tr.insertText("!", 3))
 

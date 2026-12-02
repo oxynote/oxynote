@@ -30,6 +30,7 @@ describe("<DocumentDeletionModal>", { concurrent: false }, () => {
 		vi.useFakeTimers()
 		const deleteDocument = vi.fn().mockResolvedValue(undefined)
 		const wrapper = await mountModal({ name: "Runbook", deleteDocument })
+
 		confirmButton().click()
 		await vi.advanceTimersByTimeAsync(300)
 
@@ -43,6 +44,7 @@ describe("<DocumentDeletionModal>", { concurrent: false }, () => {
 		vi.useFakeTimers()
 		const deleteDocument = vi.fn().mockResolvedValue(undefined)
 		await mountModal({ name: "Runbook", deleteDocument })
+
 		confirmButton().click()
 		await nextTick()
 
@@ -61,6 +63,7 @@ describe("<DocumentDeletionModal>", { concurrent: false }, () => {
 	}) => {
 		const deleteDocument = vi.fn()
 		const wrapper = await mountModal({ name: "Runbook", deleteDocument })
+
 		teleportedButton(t("editor.document-deletion-modal.cancel-button")).click()
 		await nextTick()
 
@@ -73,6 +76,7 @@ describe("<DocumentDeletionModal>", { concurrent: false }, () => {
 	}) => {
 		const deleteDocument = vi.fn()
 		const wrapper = await mountModal({ name: "Runbook", deleteDocument })
+
 		teleportedButton(t("general.modal-close-screen-reader-hint")).click()
 		await nextTick()
 

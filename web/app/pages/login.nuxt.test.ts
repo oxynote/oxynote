@@ -265,6 +265,7 @@ describe("<login>", { concurrent: false }, () => {
 		seedAuthConfig({ methods: ["oidc"], oidcDisplayName: "Keycloak" })
 		const calls = mockSocialSignIn()
 		const wrapper = await mountSuspended(Login)
+
 		await findButtonByText(
 			wrapper,
 			t("onboarding.login.login-oidc", { name: "Keycloak" }),
@@ -302,6 +303,7 @@ describe("<login>", { concurrent: false }, () => {
 		arrangeRoute("?next=%2Fteam%2Fdoc", "#intro")
 		const calls = mockSocialSignIn()
 		const wrapper = await mountSuspended(Login)
+
 		await findButtonByText(wrapper, t("onboarding.login.login-google")).trigger(
 			"click",
 		)
@@ -322,6 +324,7 @@ describe("<login>", { concurrent: false }, () => {
 		arrangeRoute(OAUTH_QUERY)
 		const calls = mockSocialSignIn()
 		const wrapper = await mountSuspended(Login)
+
 		await findButtonByText(wrapper, t("onboarding.login.login-google")).trigger(
 			"click",
 		)
@@ -349,6 +352,7 @@ describe("<login>", { concurrent: false }, () => {
 		})
 		const calls = mockSocialSignIn()
 		const wrapper = await mountSuspended(Login)
+
 		await findButtonByText(wrapper, t("onboarding.login.login-google")).trigger(
 			"click",
 		)
@@ -472,6 +476,7 @@ describe("<login>", { concurrent: false }, () => {
 			"GET",
 			"http://test.local/auth-realtime/api/auth-config",
 		)
+
 		const wrapper = await mountSuspended(Login)
 		await config.reached
 
@@ -505,6 +510,7 @@ describe("<login>", { concurrent: false }, () => {
 			user: { id: "user-1", email: "ada@example.com" },
 		}))
 		const wrapper = await mountSuspended(Login)
+
 		await submitCredentials(wrapper)
 		// better-auth follows the redirect only after the response has passed
 		// through its fetch hooks, so a recorded call is not enough to wait on
@@ -536,6 +542,7 @@ describe("<login>", { concurrent: false }, () => {
 			user: { id: "user-1", email: "ada@example.com" },
 		}))
 		const wrapper = await mountSuspended(Login)
+
 		await submitCredentials(wrapper)
 		await settleSignIn(calls)
 

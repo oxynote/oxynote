@@ -214,6 +214,7 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 			onAcknowledge: onAcknowledge,
 		})
 		await openHookSubMenu(TITLE)
+
 		const button = menuButton(t("editor.hooks.reset"))
 		button.click()
 

@@ -423,6 +423,7 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 			seedDataSources([makeDataSource()])
 			const { wrapper, page } = await mountPage()
 			await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
+
 			menuItem(t("settings.data-sources.copy-url")).click()
 			await flushPromises()
 
@@ -492,6 +493,7 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 			await at(connectedRows(wrapper), 1)
 				.get("[data-slot='dropdown-menu-trigger']")
 				.trigger("click")
+
 			menuItem(t("settings.data-sources.loki.options.update.title")).click()
 			await nextTick()
 

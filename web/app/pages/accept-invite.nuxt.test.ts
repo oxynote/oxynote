@@ -346,6 +346,7 @@ describe("<accept-invite>", { concurrent: false }, () => {
 		it("logs the user out to the login page", async ({ expect }) => {
 			const { accepts, signOuts } = mockAcceptance()
 			const wrapper = await mountInvite()
+
 			await findButtonByText(
 				wrapper,
 				t("onboarding.accept-invite.login-info.logout"),
@@ -367,6 +368,7 @@ describe("<accept-invite>", { concurrent: false }, () => {
 				},
 			})
 			const wrapper = await mountInvite()
+
 			await findButtonByText(
 				wrapper,
 				t("onboarding.accept-invite.login-info.logout"),

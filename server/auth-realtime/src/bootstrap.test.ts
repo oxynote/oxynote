@@ -269,6 +269,7 @@ describe("createDefaultAdminLookup", () => {
 			store,
 			verifyPassword,
 		})
+
 		await check()
 		const answer = await check()
 
@@ -292,6 +293,7 @@ describe("createDefaultAdminLookup", () => {
 			store,
 			verifyPassword,
 		})
+
 		await check()
 		const answer = await check()
 

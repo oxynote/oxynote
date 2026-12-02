@@ -1466,6 +1466,7 @@ describe("createAuth", () => {
 			"fetch",
 			vi.fn(() => Promise.reject(new Error("offline"))),
 		)
+
 		const { auth } = buildAuth({ env: testEnv({ oidc: OIDC }) })
 		const plugin = auth.options.plugins.find(
 			(candidate) => candidate.id === "generic-oauth",

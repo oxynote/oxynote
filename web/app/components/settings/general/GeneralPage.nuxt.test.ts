@@ -121,8 +121,10 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedWorkspace()
+
 		const { wrapper } = await mountPage()
 		await nameInput(wrapper).setValue("half-typed")
+
 		mockAuthOrganization({
 			id: "org-1",
 			name: "Acme-Renamed",
@@ -163,6 +165,7 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 			id: "org-1",
 		}))
 		const { wrapper } = await mountPage()
+
 		await nameInput(wrapper).setValue("Acme-EU")
 		await nameInput(wrapper).trigger("blur")
 
@@ -197,6 +200,7 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 			return { id: "org-1" }
 		})
 		const { wrapper } = await mountPage()
+
 		await nameInput(wrapper).setValue("Acme-EU")
 		await wrapper.find("form").trigger("submit")
 		await settleMutations()
@@ -242,10 +246,12 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 			})
 		})
 		const { wrapper } = await mountPage()
+
 		await nameInput(wrapper).setValue("Acme-EU")
 		await wrapper.find("form").trigger("submit")
 		await dispatched
 		await nameInput(wrapper).setValue("Acme-US")
+
 		resolveUpdate({ id: "org-1" })
 		await settleMutations()
 
@@ -263,6 +269,7 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 			id: "org-1",
 		}))
 		const { wrapper } = await mountPage()
+
 		await nameInput(wrapper).setValue("Sea of Clouds")
 		await nameInput(wrapper).trigger("blur")
 
@@ -283,6 +290,7 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 			id: "org-1",
 		}))
 		const { wrapper } = await mountPage()
+
 		await nameInput(wrapper).trigger("blur")
 		await settleMutations()
 
@@ -297,6 +305,7 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 			id: "org-1",
 		}))
 		const { wrapper } = await mountPage()
+
 		await nameInput(wrapper).setValue("Acme Corp!")
 		await nameInput(wrapper).trigger("blur")
 
@@ -397,6 +406,7 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 		seedWorkspace()
 		const calls = mockEndpoint("PUT", "/api/organizations/logo", () => null)
 		const { wrapper } = await mountPage()
+
 		await wrapper.get("input[type='file']").trigger("change")
 		await settleMutations()
 

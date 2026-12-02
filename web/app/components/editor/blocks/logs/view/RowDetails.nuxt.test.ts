@@ -209,6 +209,7 @@ describe("<RowDetails>", { concurrent: false }, () => {
 		},
 	])("$name", async ({ input, expected }, { expect }) => {
 		const wrapper = await mountDetails(makeLog(input.log))
+
 		// a line key can share its name with a label, so the button is the
 		// last of its name, in the extracted table
 		const buttons = wrapper
@@ -409,6 +410,7 @@ describe("<RowDetails>", { concurrent: false }, () => {
 			.spyOn(navigator.clipboard, "writeText")
 			.mockResolvedValue(undefined)
 		const wrapper = await mountDetails(makeLog())
+
 		await findButtonByText(wrapper, t("editor.logs.view.copy-line")).trigger(
 			"click",
 		)

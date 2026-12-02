@@ -383,6 +383,7 @@ describe("gap decorations", { concurrent: false }, () => {
 					),
 				),
 			)
+
 			const outer = gapEl(host, "l0:before:li0")
 			const inner = gapEl(host, "l1:before:li1")
 
@@ -428,6 +429,7 @@ describe("gap decorations", { concurrent: false }, () => {
 		it("centres a middle gap between its two siblings", async ({ expect }) => {
 			const { host } = mountEditor(docOf(para("p1"), para("p2")))
 			await nextFrame()
+
 			const prev = blockEl(host, "p", 0)
 			const next = blockEl(host, "p", 1)
 			const gap = gapEl(host, "doc:before:p2")
@@ -444,6 +446,7 @@ describe("gap decorations", { concurrent: false }, () => {
 		it("hangs the leading gap above the first sibling", async ({ expect }) => {
 			const { host } = mountEditor(docOf(para("p1"), para("p2")))
 			await nextFrame()
+
 			const first = blockEl(host, "p", 0)
 			const gap = gapEl(host, "doc:before:p1")
 
@@ -456,6 +459,7 @@ describe("gap decorations", { concurrent: false }, () => {
 		it("hangs the trailing gap below the last sibling", async ({ expect }) => {
 			const { host } = mountEditor(docOf(para("p1"), para("p2")))
 			await nextFrame()
+
 			const last = blockEl(host, "p", 1)
 			const gap = gapEl(host, "doc:after:p2")
 
@@ -470,6 +474,7 @@ describe("gap decorations", { concurrent: false }, () => {
 		}) => {
 			const { host } = mountEditor(docOf(heading("h1"), heading("h2")))
 			await nextFrame()
+
 			const prev = blockEl(host, "h1", 0)
 			const next = blockEl(host, "h1", 1)
 			const gap = gapEl(host, "doc:before:h2")
@@ -503,6 +508,7 @@ describe("gap decorations", { concurrent: false }, () => {
 				),
 			)
 			await nextFrame()
+
 			const items = [...host.querySelectorAll<HTMLElement>("ul ul li")]
 			const [item1, item2, item3] = items as [
 				HTMLElement,
@@ -543,6 +549,7 @@ describe("gap decorations", { concurrent: false }, () => {
 			cleanups.push(() => {
 				container.remove()
 			})
+
 			repositionGapZones()
 			await nextFrame()
 			const zone = container.querySelector<HTMLElement>(".pm-gap-zone")
@@ -594,6 +601,7 @@ describe("gap decorations", { concurrent: false }, () => {
 		}) => {
 			const { view, host } = mountEditor(docOf(para("p1")))
 			const gap = gapEl(host, "doc:before:p1")
+
 			view.destroy()
 			await nextFrame()
 
@@ -629,6 +637,7 @@ describe("gap decorations", { concurrent: false }, () => {
 		}) => {
 			useFrameTimers()
 			const raf = vi.spyOn(globalThis, "requestAnimationFrame")
+
 			repositionGapZones()
 			repositionGapZones()
 
@@ -657,6 +666,7 @@ describe("gap decorations", { concurrent: false }, () => {
 		}) => {
 			useFrameTimers()
 			const raf = vi.spyOn(globalThis, "requestAnimationFrame")
+
 			repositionGapZones()
 			vi.advanceTimersToNextFrame()
 			clearRepositionCooldown()
@@ -1021,6 +1031,7 @@ describe("gap decorations", { concurrent: false }, () => {
 					disconnect = disconnect
 				},
 			)
+
 			const frame = vi.spyOn(globalThis, "requestAnimationFrame")
 			const dom = document.createElement("div")
 			const view = gapPlugin().spec.view?.({ dom } as never)

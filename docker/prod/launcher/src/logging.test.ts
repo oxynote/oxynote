@@ -44,6 +44,7 @@ describe("createLogger", () => {
 	it("carries the level of each message it is given", ({ expect }) => {
 		const written = capture()
 		const log = createLogger("launcher", written.destination)
+
 		log.info("up")
 		log.warn("exceeded its stop grace")
 		log.error("exited unexpectedly")
@@ -143,6 +144,7 @@ describe("createLineSplitter", () => {
 	it("drops the lines mute matches and keeps the rest", ({ expect }) => {
 		const emit = vi.fn()
 		const splitter = createLineSplitter(emit, /^Listening on /)
+
 		splitter.data("Listening on http://127.0.0.1:3000\nserving\n")
 		splitter.data("Listening on http://127.0.0.1:3000")
 		splitter.end()
@@ -153,6 +155,7 @@ describe("createLineSplitter", () => {
 	it("flushes the held fragment at stream end", ({ expect }) => {
 		const emit = vi.fn()
 		const splitter = createLineSplitter(emit)
+
 		splitter.data("no newline")
 		splitter.end()
 
@@ -162,6 +165,7 @@ describe("createLineSplitter", () => {
 	it("ends quietly when nothing is buffered", ({ expect }) => {
 		const emit = vi.fn()
 		const splitter = createLineSplitter(emit)
+
 		splitter.data("done\n")
 		splitter.end()
 

@@ -222,6 +222,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 
 	it("sends no query while it is blank", async ({ expect }) => {
 		const calls = mockEndpoint("GET", QUERY_URL, () => seriesResult())
+
 		await mountContainer(
 			metricConfig({
 				queries: [{ name: "Query 1", query: " ", legendFormat: "" }],
@@ -236,6 +237,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const query = mockDeferredEndpoint("GET", QUERY_URL)
+
 		const wrapper = await mountContainer(metricConfig())
 		await query.reached
 		await flushPromises()
@@ -253,6 +255,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const query = mockDeferredEndpoint("GET", QUERY_URL)
+
 		const wrapper = await mountContainer(metricConfig())
 		await query.reached
 
@@ -271,6 +274,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 
 	it("keeps the title while the data is loading", async ({ expect }) => {
 		const query = mockDeferredEndpoint("GET", QUERY_URL)
+
 		const wrapper = await mountContainer(metricConfig({ title: "p99 latency" }))
 		await query.reached
 
@@ -320,6 +324,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				t("editor.metrics.status.no-data-loaded.title"),
 			)
 		}, WAIT_FOR_OPTIONS)
+
 		const asked = calls.length
 		rangeChanged = true
 		await wrapper.setProps({
@@ -351,6 +356,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		await vi.waitFor(() => {
 			expect(chartNames(wrapper)).toEqual(["LineChart"])
 		}, WAIT_FOR_OPTIONS)
+
 		const asked = calls.length
 		rangeChanged = true
 		vi.useFakeTimers()
@@ -736,6 +742,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				data: [],
 			}))
 			const wrapper = await mountContainer(metricConfig())
+
 			await vi.waitFor(() => {
 				expect(wrapper.text()).toContain(
 					t("editor.metrics.status.no-data-loaded.simulate-action-button"),
@@ -761,6 +768,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			const wrapper = await mountContainer(
 				metricConfig({ simulationPreset: MetricSimulationPreset.ErrorRate }),
 			)
+
 			await vi.waitFor(() => {
 				expect(wrapper.text()).toContain(
 					t("editor.metrics.status.no-data-loaded.simulate-action-button"),
@@ -833,6 +841,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				hideEmptyActionButton: true,
 				simplifiedEmpty: true,
 			})
+
 			await vi.waitFor(() => {
 				expect(wrapper.text()).toContain(
 					t("editor.metrics.status.no-data-loaded.simulate-action-button"),
@@ -916,6 +925,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 					simulationActive: true,
 				}),
 			)
+
 			const series = wrapper
 				.findComponent({ name: "LineChart" })
 				.props("seriesData") as { data: [Date, number][] }[]
@@ -1079,6 +1089,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				simulationActive: true,
 			})
 			const wrapper = await mountContainer(config)
+
 			await wrapper.setProps({
 				config: { ...config, simulationActive: false },
 			})
@@ -1118,6 +1129,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				simulationActive: true,
 			})
 			const wrapper = await mountContainer(config)
+
 			await wrapper.setProps({
 				config: { ...config, simulationActive: false },
 			})
@@ -1151,6 +1163,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				expect(calls.length).toBeGreaterThan(0)
 			}, WAIT_FOR_OPTIONS)
 			const asked = calls.length
+
 			await wrapper.setProps({
 				config: {
 					...config,
@@ -1329,6 +1342,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			}, WAIT_FOR_OPTIONS)
 			// the branch id leaves with the route while the next document loads
 			store.activeBranchId = null
+
 			// the interval changes before the id comes back, so the reset has
 			// to wait for it instead of throwing
 			const nextTree = variableTree()
@@ -1336,6 +1350,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			nextRefresh.value = at(nextRefresh.options, 1).id
 			seedQueryData(VARIABLE_QUERY_KEYS.tree, nextTree)
 			await flushPromises()
+
 			store.activeBranchId = BRANCH_ID
 			await flushPromises()
 
@@ -1364,6 +1379,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			await vi.waitFor(() => {
 				expect(calls.length).toBeGreaterThan(0)
 			}, WAIT_FOR_OPTIONS)
+
 			const asked = calls.length
 			const tree = variableTree()
 			at(at(tree, 0).variables, 2).value = "staging"
@@ -1386,6 +1402,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			await vi.waitFor(() => {
 				expect(wrapper.emitted("loading")).toEqual([[true], [false]])
 			}, WAIT_FOR_OPTIONS)
+
 			const asked = calls.length
 			const tree = variableTree()
 			at(at(tree, 0).variables, 2).value = "staging"

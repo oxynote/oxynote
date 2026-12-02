@@ -92,6 +92,7 @@ describe("<TimestampFormatSelect>", { concurrent: false }, () => {
 			modelValue: LogTimestampFormat.Readable,
 		})
 		await openMenu(wrapper)
+
 		menuItem(titleOf(LogTimestampFormat.NumericNano)).click()
 		await nextTick()
 

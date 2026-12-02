@@ -283,6 +283,7 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 	it("scales the image while the handle is dragged", async ({ expect }) => {
 		const wrapper = await mountImage({ src: "https://cdn.test/a.png" })
 		sizeImage(wrapper, 200, 100)
+
 		await startDrag(wrapper)
 		dragBy(100, 0)
 		await nextTick()
@@ -295,6 +296,7 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountImage({ src: "https://cdn.test/a.png" })
 		sizeImage(wrapper, 200, 100)
+
 		await startDrag(wrapper)
 		dragBy(20, 100)
 		await nextTick()
@@ -307,6 +309,7 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountImage({ src: "https://cdn.test/a.png" })
 		sizeImage(wrapper, 200, 100)
+
 		await startDrag(wrapper)
 		dragBy(-500, -500)
 		await nextTick()
@@ -321,6 +324,7 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 			updateAttributes,
 		)
 		sizeImage(wrapper, 200, 100)
+
 		await startDrag(wrapper)
 		dragBy(100, 0)
 		window.dispatchEvent(new MouseEvent("mouseup"))
@@ -339,6 +343,7 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 			updateAttributes,
 		)
 		sizeImage(wrapper, 200, 100)
+
 		await startDrag(wrapper)
 		window.dispatchEvent(new MouseEvent("mouseup"))
 		await nextTick()
@@ -352,6 +357,7 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 			{ src: "https://cdn.test/a.png" },
 			updateAttributes,
 		)
+
 		await startDrag(wrapper)
 		dragBy(100, 0)
 		window.dispatchEvent(new MouseEvent("mouseup"))
@@ -369,6 +375,7 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 		)
 		sizeImage(wrapper, 200, 100)
 		await startDrag(wrapper)
+
 		wrapper.unmount()
 		dragBy(100, 0)
 		window.dispatchEvent(new MouseEvent("mouseup"))

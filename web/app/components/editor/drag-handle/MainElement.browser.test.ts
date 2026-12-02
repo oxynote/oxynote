@@ -212,6 +212,7 @@ describe("DragHandle", { concurrent: false }, () => {
 	it("forwards the node change callback to the plugin", ({ expect }) => {
 		const editor = makeEditor()
 		const onNodeChange = vi.fn()
+
 		mountHandle({ editor, onNodeChange })
 		editor.view.focus()
 		editor.view.dom.dispatchEvent(

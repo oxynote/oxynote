@@ -34,6 +34,7 @@ describe("useAppearance", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const appearance = useAppearance()
+
 		appearance.changeColorTheme("dark")
 		await nextTick()
 
@@ -46,8 +47,10 @@ describe("useAppearance", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const appearance = useAppearance()
+
 		appearance.changeColorTheme("dark")
 		await nextTick()
+
 		appearance.changeColorTheme("auto")
 		await nextTick()
 

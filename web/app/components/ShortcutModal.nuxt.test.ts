@@ -153,6 +153,7 @@ describe("<ShortcutModal>", { concurrent: false }, () => {
 
 	it("closes when the close button is pressed", async ({ expect }) => {
 		const wrapper = await mountModal()
+
 		teleportedButton(t("general.modal-close-screen-reader-hint")).click()
 		await nextTick()
 

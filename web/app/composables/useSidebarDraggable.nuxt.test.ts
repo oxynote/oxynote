@@ -171,6 +171,7 @@ describe("useSidebarDraggable", { concurrent: false }, () => {
 
 	it("ignores movement below the minimum distance", ({ expect }) => {
 		const item = makeInstance("a")
+
 		item.dragOptions.onMove?.({ x: 0, y: 0 })
 		item.dragOptions.onMove?.({ x: 0, y: 3 })
 
@@ -181,6 +182,7 @@ describe("useSidebarDraggable", { concurrent: false }, () => {
 		const dragged = makeInstance("a")
 		const target = makeInstance("b", { parentId: "root" })
 		startDrag(dragged)
+
 		target.mouse.isOutside.value = false
 		await nextTick()
 
@@ -201,6 +203,7 @@ describe("useSidebarDraggable", { concurrent: false }, () => {
 		const dragged = makeInstance("a")
 		const target = makeInstance("b", { parentId: "root" })
 		startDrag(dragged)
+
 		target.topEdgeMouse.isOutside.value = false
 		await nextTick()
 
@@ -218,6 +221,7 @@ describe("useSidebarDraggable", { concurrent: false }, () => {
 	it("does not target the dragged item itself", async ({ expect }) => {
 		const item = makeInstance("a")
 		startDrag(item)
+
 		item.mouse.isOutside.value = false
 		await nextTick()
 
@@ -235,6 +239,7 @@ describe("useSidebarDraggable", { concurrent: false }, () => {
 			insideWrapperOf: dragged,
 		})
 		startDrag(dragged)
+
 		child.mouse.isOutside.value = false
 		await nextTick()
 
@@ -249,6 +254,7 @@ describe("useSidebarDraggable", { concurrent: false }, () => {
 		const dragged = makeInstance("a", { item: { dragGroup: "tags" } })
 		const target = makeInstance("b", { parentId: "root" })
 		startDrag(dragged)
+
 		target.mouse.isOutside.value = false
 		target.topEdgeMouse.isOutside.value = false
 		await nextTick()
@@ -267,6 +273,7 @@ describe("useSidebarDraggable", { concurrent: false }, () => {
 		const dragged = makeInstance("a", { item: { acceptsChildren: false } })
 		const target = makeInstance("b", { item: { acceptsChildren: false } })
 		startDrag(dragged)
+
 		target.mouse.isOutside.value = false
 		await nextTick()
 
@@ -291,6 +298,7 @@ describe("useSidebarDraggable", { concurrent: false }, () => {
 		const dragged = makeInstance("a")
 		const next = makeInstance("b", { parentId: "root", noopFor: "a" })
 		startDrag(dragged)
+
 		next.mouse.isOutside.value = false
 		next.topEdgeMouse.isOutside.value = false
 		await nextTick()
@@ -324,6 +332,7 @@ describe("useSidebarDraggable", { concurrent: false }, () => {
 		item.dragOptions.onStart?.()
 		const afterPress =
 			document.documentElement.classList.contains("[&_*]:select-none!")
+
 		item.dragOptions.onMove?.({ x: 0, y: 0 })
 		const afterMove =
 			document.documentElement.classList.contains("[&_*]:select-none!")

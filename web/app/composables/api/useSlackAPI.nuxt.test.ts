@@ -189,6 +189,7 @@ describe("useSlackAPI", { concurrent: false }, () => {
 			const deleteReachedSignal = new Promise<void>((resolve) => {
 				deleteReached = resolve
 			})
+
 			mockEndpoint("GET", "/api/slack", () => ({
 				connected: true,
 				configured: true,
@@ -202,6 +203,7 @@ describe("useSlackAPI", { concurrent: false }, () => {
 			})
 			const api = makeSlackAPI()
 			await api.fetchSlackConnectionStatus.refresh()
+
 			const pending = api.disconnectSlack.mutateAsync()
 			await deleteReachedSignal
 
@@ -317,6 +319,7 @@ describe("useSlackAPI", { concurrent: false }, () => {
 			const putReachedSignal = new Promise<void>((resolve) => {
 				putReached = resolve
 			})
+
 			const statusCalls = mockEndpoint("GET", "/api/slack", () => ({
 				connected: true,
 				configured: true,
@@ -341,6 +344,7 @@ describe("useSlackAPI", { concurrent: false }, () => {
 			)
 			const api = makeSlackAPI()
 			await api.fetchSlackUserLinkSettings.refresh()
+
 			const pending = api.updateSlackUserLinkSettings.mutateAsync({
 				notifications: true,
 			})
@@ -400,6 +404,7 @@ describe("useSlackAPI", { concurrent: false }, () => {
 			const putReachedSignal = new Promise<void>((resolve) => {
 				putReached = resolve
 			})
+
 			mockEndpoint("GET", "/api/slack", () => ({
 				connected: true,
 				configured: true,
@@ -416,6 +421,7 @@ describe("useSlackAPI", { concurrent: false }, () => {
 			})
 			const api = makeSlackAPI()
 			await api.fetchSlackUserLinkSettings.refresh()
+
 			const pending = api.updateSlackUserLinkSettings.mutateAsync({
 				notifications: true,
 			})
@@ -444,6 +450,7 @@ describe("useSlackAPI", { concurrent: false }, () => {
 			const deleteReachedSignal = new Promise<void>((resolve) => {
 				deleteReached = resolve
 			})
+
 			const statusCalls = mockEndpoint("GET", "/api/slack", () => ({
 				connected: true,
 				configured: true,
@@ -466,6 +473,7 @@ describe("useSlackAPI", { concurrent: false }, () => {
 			})
 			const api = makeSlackAPI()
 			await api.fetchSlackUserLinkSettings.refresh()
+
 			const pending = api.unlinkSlackUser.mutateAsync()
 			await deleteReachedSignal
 
@@ -516,6 +524,7 @@ describe("useSlackAPI", { concurrent: false }, () => {
 			const deleteReachedSignal = new Promise<void>((resolve) => {
 				deleteReached = resolve
 			})
+
 			mockEndpoint("GET", "/api/slack", () => ({
 				connected: true,
 				configured: true,
@@ -532,6 +541,7 @@ describe("useSlackAPI", { concurrent: false }, () => {
 			})
 			const api = makeSlackAPI()
 			await api.fetchSlackUserLinkSettings.refresh()
+
 			const pending = api.unlinkSlackUser.mutateAsync()
 			await deleteReachedSignal
 

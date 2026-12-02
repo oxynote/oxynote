@@ -166,6 +166,7 @@ describe("<MermaidPreview>", { concurrent: false }, () => {
 			expect(mermaid.render).toHaveBeenCalledTimes(1)
 		}, WAIT_FOR_OPTIONS)
 		vi.useFakeTimers()
+
 		await wrapper.setProps({ source: "graph TD; A-->C;" })
 		await vi.advanceTimersByTimeAsync(DEBOUNCE_MS)
 
@@ -181,6 +182,7 @@ describe("<MermaidPreview>", { concurrent: false }, () => {
 			expect(mermaid.render).toHaveBeenCalledTimes(1)
 		}, WAIT_FOR_OPTIONS)
 		vi.useFakeTimers()
+
 		await wrapper.setProps({ source: "graph TD; A-->C;" })
 		await vi.advanceTimersByTimeAsync(DEBOUNCE_MS - 1)
 
@@ -194,6 +196,7 @@ describe("<MermaidPreview>", { concurrent: false }, () => {
 			expect(previewHtml(wrapper)).toContain("<g>")
 		}, WAIT_FOR_OPTIONS)
 		vi.useFakeTimers()
+
 		await wrapper.setProps({ source: "" })
 		await vi.advanceTimersByTimeAsync(DEBOUNCE_MS)
 
@@ -218,6 +221,7 @@ describe("<MermaidPreview>", { concurrent: false }, () => {
 		vi.useFakeTimers()
 		await wrapper.setProps({ source: "graph TD; A-->C;" })
 		await vi.advanceTimersByTimeAsync(DEBOUNCE_MS)
+
 		pending[1]?.({ svg: '<svg><g id="second"></g></svg>' })
 		await vi.advanceTimersByTimeAsync(0)
 		pending[0]?.({ svg: '<svg><g id="first"></g></svg>' })

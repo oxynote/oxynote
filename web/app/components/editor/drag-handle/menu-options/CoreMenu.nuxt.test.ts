@@ -224,6 +224,7 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 		const { editor } = makeMenuEditor({
 			ancestorTypeNames: ["splitDocumentationRightSide"],
 		})
+
 		await mountCoreMenu(editor, block("codeBlock"))
 		await openSubMenu(
 			t("editor.drag-handle.options.split-doc-right-side.add-above-block"),
@@ -426,6 +427,7 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 			editor,
 			block("paragraph", { uid: "block-1" }),
 		)
+
 		menuItem(t(ADD_COMMENT)).click()
 		await nextTick()
 
@@ -455,6 +457,7 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 	it("deletes the hovered block", async ({ expect }) => {
 		const { editor, dispatch, focus, deletedRanges } = makeMenuEditor()
 		await mountCoreMenu(editor, block("paragraph", { uid: "block-1" }))
+
 		menuItem(t(DELETE)).click()
 		await nextTick()
 
@@ -471,6 +474,7 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 			nodeAtPos: null,
 		})
 		await mountCoreMenu(editor, block("paragraph", { uid: "block-1" }))
+
 		menuItem(t(DELETE)).click()
 		await nextTick()
 
@@ -496,6 +500,7 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 			block("paragraph", { uid: "block-1" }),
 			provider,
 		)
+
 		menuItem(t(DELETE)).click()
 		await nextTick()
 
@@ -514,6 +519,7 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 			hovered: hovered.value,
 			dataSyncProvider: null,
 		}))
+
 		hovered.value = null
 		await nextTick()
 

@@ -44,6 +44,7 @@ describe("<GroupForm>", { concurrent: false }, () => {
 		const calls = mockEndpoint("POST", GROUPS_URL, () => ({ id: "grp-new" }))
 		vi.spyOn(Math, "random").mockReturnValue(0)
 		const wrapper = await mountForm(null)
+
 		await wrapper.get("input").setValue("Incidents")
 		await wrapper.get("form").trigger("submit")
 		await waitForValidation(() => {
@@ -68,6 +69,7 @@ describe("<GroupForm>", { concurrent: false }, () => {
 			wrapper,
 			t("variable.group-form.color-button"),
 		).trigger("click")
+
 		emitFrom(wrapper, ColorSelect, "update:modelValue", "yellow")
 		await nextTick()
 
@@ -84,6 +86,7 @@ describe("<GroupForm>", { concurrent: false }, () => {
 			() => null,
 		)
 		const wrapper = await mountForm(GROUP_DEPLOYS)
+
 		await wrapper.get("input").setValue("Releases")
 		await wrapper.get("form").trigger("submit")
 		await waitForValidation(() => {

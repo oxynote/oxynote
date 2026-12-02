@@ -104,6 +104,7 @@ describe("<BaseModal>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountModal()
+
 		emitFrom(wrapper, "SettingsActionModal", "refresh-organization-slug")
 		await nextTick()
 
@@ -178,6 +179,7 @@ describe("<BaseModal>", { concurrent: false }, () => {
 
 		it("shows and marks the page picked in the sidebar", async ({ expect }) => {
 			await mountModal()
+
 			navRow(t("settings.workspace.members-title")).click()
 			await nextTick()
 
@@ -254,6 +256,7 @@ describe("<BaseModal>", { concurrent: false }, () => {
 
 		it("closes when the close button is pressed", async ({ expect }) => {
 			const wrapper = await mountModal()
+
 			teleportedButton(t("general.modal-close-screen-reader-hint")).click()
 			await nextTick()
 
@@ -291,6 +294,7 @@ describe("<BaseModal>", { concurrent: false }, () => {
 			const wrapper = await mountModal()
 			navRow(t("settings.workspace.general-title")).click()
 			await nextTick()
+
 			emitFrom(wrapper, GeneralPage, "url-change")
 			await nextTick()
 
@@ -303,6 +307,7 @@ describe("<BaseModal>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const wrapper = await mountModal("org-members")
+
 			emitFrom(wrapper, MembersPage, "invitation")
 			await nextTick()
 
@@ -315,6 +320,7 @@ describe("<BaseModal>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const wrapper = await mountModal("org-members")
+
 			emitFrom(wrapper, MembersPage, "member-removal", {
 				id: "member-1",
 				organizationId: "org-1",
@@ -334,6 +340,7 @@ describe("<BaseModal>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const wrapper = await mountModal("data-sources")
+
 			emitFrom(
 				wrapper,
 				DataSourcesPage,
@@ -351,6 +358,7 @@ describe("<BaseModal>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const wrapper = await mountModal("data-sources")
+
 			emitFrom(wrapper, DataSourcesPage, "data-source-update", DATA_SOURCE)
 			await nextTick()
 
@@ -363,6 +371,7 @@ describe("<BaseModal>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const wrapper = await mountModal("data-sources")
+
 			emitFrom(wrapper, DataSourcesPage, "data-source-removal", DATA_SOURCE)
 			await nextTick()
 
@@ -400,6 +409,7 @@ describe("<BaseModal>", { concurrent: false }, () => {
 
 		it("opens the page picked in the list", async ({ expect }) => {
 			await mountModal()
+
 			navRow(t("settings.workspace.general-title")).click()
 			await nextTick()
 
@@ -413,6 +423,7 @@ describe("<BaseModal>", { concurrent: false }, () => {
 			await mountModal()
 			navRow(t("settings.workspace.general-title")).click()
 			await nextTick()
+
 			teleportedButton(t("settings.back-button-screen-reader-hint")).click()
 			await nextTick()
 
@@ -426,6 +437,7 @@ describe("<BaseModal>", { concurrent: false }, () => {
 			await mountModal()
 			const row = navRow(t("settings.workspace.general-title"))
 			row.focus()
+
 			row.click()
 			await nextTick()
 
@@ -440,6 +452,7 @@ describe("<BaseModal>", { concurrent: false }, () => {
 			row.focus()
 			row.click()
 			await nextTick()
+
 			teleportedButton(t("settings.back-button-screen-reader-hint")).click()
 			await nextTick()
 
@@ -486,6 +499,7 @@ describe("<BaseModal>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			await mountModal("org-members")
+
 			teleportedButton(t("settings.back-button-screen-reader-hint")).click()
 			await nextTick()
 

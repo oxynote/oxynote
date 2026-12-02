@@ -46,6 +46,7 @@ describe("<ShortcutTooltip>", { concurrent: false }, () => {
 	}) => {
 		vi.useFakeTimers()
 		const wrapper = await mountTooltip({ shortcut: SHORTCUT })
+
 		await wrapper.get("button").trigger("pointerover")
 		await vi.advanceTimersByTimeAsync(HOVER_DELAY_MS - 1)
 
@@ -57,6 +58,7 @@ describe("<ShortcutTooltip>", { concurrent: false }, () => {
 	}) => {
 		vi.useFakeTimers()
 		const wrapper = await mountTooltip({ shortcut: SHORTCUT })
+
 		await wrapper.get("button").trigger("pointerover")
 		await vi.advanceTimersByTimeAsync(HOVER_DELAY_MS)
 
@@ -69,6 +71,7 @@ describe("<ShortcutTooltip>", { concurrent: false }, () => {
 	}) => {
 		vi.useFakeTimers()
 		const wrapper = await mountTooltip({ shortcut: SHORTCUT })
+
 		await wrapper.get("button").trigger("pointerover")
 		await vi.advanceTimersByTimeAsync(HOVER_DELAY_MS)
 
@@ -84,6 +87,7 @@ describe("<ShortcutTooltip>", { concurrent: false }, () => {
 		const wrapper = await mountTooltip({
 			shortcut: { keyboardKey: SHORTCUT.keyboardKey, i18nKey: null },
 		})
+
 		await wrapper.get("button").trigger("pointerover")
 		await vi.advanceTimersByTimeAsync(HOVER_DELAY_MS)
 
@@ -100,6 +104,7 @@ describe("<ShortcutTooltip>", { concurrent: false }, () => {
 				i18nKey: null,
 			},
 		})
+
 		await wrapper.get("button").trigger("pointerover")
 		await vi.advanceTimersByTimeAsync(HOVER_DELAY_MS)
 
@@ -113,6 +118,7 @@ describe("<ShortcutTooltip>", { concurrent: false }, () => {
 		const wrapper = await mountTooltip({ shortcut: SHORTCUT })
 		await wrapper.get("button").trigger("pointerover")
 		await vi.advanceTimersByTimeAsync(HOVER_DELAY_MS - 100)
+
 		await wrapper.get("button").trigger("pointerleave")
 		await vi.advanceTimersByTimeAsync(HOVER_DELAY_MS)
 
@@ -124,6 +130,7 @@ describe("<ShortcutTooltip>", { concurrent: false }, () => {
 		const wrapper = await mountTooltip({ shortcut: SHORTCUT })
 		await wrapper.get("button").trigger("pointerover")
 		await vi.advanceTimersByTimeAsync(HOVER_DELAY_MS)
+
 		await wrapper.get("button").trigger("pointerleave")
 		await nextTick()
 
@@ -141,6 +148,7 @@ describe("<ShortcutTooltip>", { concurrent: false }, () => {
 					h("button", ["Trigger", h("span", { "data-own-tooltip": "" }, "4")]),
 			},
 		})
+
 		await wrapper.get("[data-own-tooltip]").trigger("pointerover")
 		await vi.advanceTimersByTimeAsync(HOVER_DELAY_MS)
 

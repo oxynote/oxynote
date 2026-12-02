@@ -413,6 +413,7 @@ describe("filterSlashItems", () => {
 			content: { type: "doc", content: [paragraph("/")] },
 		})
 		editor.commands.setTextSelection(1)
+
 		const item = filterSlashItems({ query: "File", editor, t }).find(
 			(v) => t(v.titleI18nKey) === "File",
 		)

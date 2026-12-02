@@ -102,6 +102,7 @@ describe("useRealtimeSocketStore", () => {
 			const first = store.socketFor(URL, "session-1")
 			store.release()
 			vi.advanceTimersByTime(5_000)
+
 			const second = store.socketFor(URL, "session-1")
 			vi.advanceTimersByTime(10_000)
 

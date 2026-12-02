@@ -57,6 +57,7 @@ describe("useChartSize", { concurrent: false }, () => {
 	}) => {
 		const host = await mountHost()
 		await measure(host, 525, 318)
+
 		await measure(host, 520, 318)
 		await measure(host, 510, 318)
 
@@ -94,6 +95,7 @@ describe("useChartSize", { concurrent: false }, () => {
 	}) => {
 		const host = await mountHost({ near: false })
 		await measure(host, 525, 318)
+
 		host.nearViewport.value = true
 		await nextTick()
 
@@ -115,6 +117,7 @@ describe("useChartSize", { concurrent: false }, () => {
 		await measure(host, 525, 318)
 		host.nearViewport.value = false
 		await nextTick()
+
 		host.nearViewport.value = true
 		await nextTick()
 		vi.advanceTimersByTime(300)
@@ -130,6 +133,7 @@ describe("useChartSize", { concurrent: false }, () => {
 		const host = await mountHost()
 		await measure(host, 525, 318)
 		vi.advanceTimersByTime(100)
+
 		await measure(host, 0, 0)
 		vi.advanceTimersByTime(100)
 		await nextTick()
@@ -170,6 +174,7 @@ describe("useChartSize", { concurrent: false }, () => {
 	// another change to print
 	it("refits the chart again for each print layout", async ({ expect }) => {
 		const host = await mountHost()
+
 		announcePrint(host.printQuery, true)
 		layOut(host, 600, 300)
 		announcePrint(host.printQuery, true)
@@ -190,6 +195,7 @@ describe("useChartSize", { concurrent: false }, () => {
 		layOut(host, 401, 300)
 		announcePrint(host.printQuery, true)
 		layOut(host, 834, 307)
+
 		announcePrint(host.printQuery, false)
 		await nextTick()
 
@@ -210,6 +216,7 @@ describe("useChartSize", { concurrent: false }, () => {
 		layOut(host, 401, 300)
 		announcePrint(host.printQuery, true)
 		layOut(host, 834, 307)
+
 		announcePrint(host.printQuery, false)
 		await nextTick()
 		vi.advanceTimersByTime(300)

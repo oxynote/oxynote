@@ -109,6 +109,7 @@ describe("useEditorStore", () => {
 		}) => {
 			const store = makeActiveStore()
 			store.setActiveBranchReadOnly(true)
+
 			store.updateActiveDocumentId("doc1")
 			store.updateActiveBranchId("branch1")
 
@@ -200,6 +201,7 @@ describe("useEditorStore", () => {
 	describe("markBlockRenderSettled", () => {
 		it("remembers every settled block once", ({ expect }) => {
 			const store = makeActiveStore()
+
 			store.markBlockRenderSettled("block1")
 			store.markBlockRenderSettled("block1")
 			store.markBlockRenderSettled("block2")
@@ -964,6 +966,7 @@ describe("useEditorStore", () => {
 	describe("setMermaidBlockShowCode", () => {
 		it("records code visibility per block", ({ expect }) => {
 			const store = makeStore()
+
 			store.setMermaidBlockShowCode("block1", true)
 			store.setMermaidBlockShowCode("block2", false)
 

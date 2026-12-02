@@ -81,6 +81,7 @@ describe("<reset-password>", { concurrent: false }, () => {
 	])("$name", async ({ input, expected }, { expect }) => {
 		const calls = mockAuthEndpoint("reset-password", () => ({ status: true }))
 		const wrapper = await mountResetPassword()
+
 		await submit(wrapper, input.password, input.confirm || input.password)
 		await waitForSubmit(() => {
 			expect(wrapper.text()).toContain(t(expected))
@@ -95,6 +96,7 @@ describe("<reset-password>", { concurrent: false }, () => {
 	}) => {
 		const calls = mockAuthEndpoint("reset-password", () => ({ status: true }))
 		const wrapper = await mountResetPassword()
+
 		await submit(wrapper, VALID_PASSWORD, VALID_PASSWORD)
 		await waitForSubmit(() => {
 			expect(navigateToMock).toHaveBeenCalled()
@@ -128,6 +130,7 @@ describe("<reset-password>", { concurrent: false }, () => {
 			throw createError({ status: 400 })
 		})
 		const wrapper = await mountResetPassword()
+
 		await submit(wrapper, VALID_PASSWORD, VALID_PASSWORD)
 		await waitForSubmit(() => {
 			expect(toast.custom).toHaveBeenCalled()

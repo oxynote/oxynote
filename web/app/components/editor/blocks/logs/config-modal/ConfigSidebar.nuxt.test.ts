@@ -85,6 +85,7 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 
 	it("asks the host to open the data source settings", async ({ expect }) => {
 		const wrapper = await mountSidebar()
+
 		emitFrom(wrapper, DataSourceSelect, "open-settings")
 		await nextTick()
 
@@ -163,6 +164,7 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 	it("stores the timestamp format the reader picked", async ({ expect }) => {
 		const config = configWith()
 		const wrapper = await mountSidebar({ modelValue: config })
+
 		emitFrom(
 			wrapper,
 			TimestampFormatSelect,
@@ -188,6 +190,7 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 	it("stores the order the reader picked", async ({ expect }) => {
 		const config = configWith()
 		const wrapper = await mountSidebar({ modelValue: config })
+
 		emitFrom(wrapper, OrderSelect, "update:modelValue", LogOrder.Asc)
 		await nextTick()
 

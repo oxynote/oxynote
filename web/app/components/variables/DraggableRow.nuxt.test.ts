@@ -138,6 +138,7 @@ describe("<DraggableRow>", { concurrent: false }, () => {
 	}) => {
 		const dragged = await mountPair(false)
 		await startDrag()
+
 		await hover(TARGET_ROW_TOP_EDGE)
 		endDrag()
 
@@ -151,6 +152,7 @@ describe("<DraggableRow>", { concurrent: false }, () => {
 	}) => {
 		const dragged = await mountPair(true)
 		await startDrag()
+
 		await hover(TARGET_ROW)
 		endDrag()
 

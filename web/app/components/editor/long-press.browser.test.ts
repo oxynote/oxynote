@@ -34,6 +34,7 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		{ name: "secondary button", input: { button: 2 } },
 	])("ignores $name presses", ({ input }, { expect }) => {
 		const { element, onHold } = mount()
+
 		pointer(element, "pointerdown", input)
 		vi.advanceTimersByTime(300)
 
@@ -56,6 +57,7 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const { element, onHold } = mount()
 		const event = touchEvent("pointerdown")
 		event.preventDefault()
+
 		element.dispatchEvent(event)
 		vi.advanceTimersByTime(300)
 
@@ -75,6 +77,7 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const child = document.createElement("span")
 		control.append(child)
 		element.append(control)
+
 		pointer(child, "pointerdown")
 		vi.advanceTimersByTime(300)
 
@@ -88,6 +91,7 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const control = document.createElement("button")
 		allowed.append(control)
 		element.append(allowed)
+
 		const event = pointer(control, "pointerdown")
 		vi.advanceTimersByTime(300)
 
@@ -123,6 +127,7 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		atom.contentEditable = "false"
 		atom.dataset.nodeViewWrapper = ""
 		element.append(atom)
+
 		const event = pointer(atom, "pointerdown")
 		vi.advanceTimersByTime(300)
 
@@ -132,6 +137,7 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 	it("leaves a touch inside a text selection to the platform", ({ expect }) => {
 		const { element, onHold } = mount()
 		const rect = selectText(element)
+
 		pointer(element, "pointerdown", {
 			clientX: rect.left + 1,
 			clientY: rect.top + 1,
@@ -147,6 +153,7 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const other = mount().element
 		selectText(other)
 		const rect = element.getBoundingClientRect()
+
 		const event = pointer(element, "pointerdown", {
 			clientX: rect.left + 1,
 			clientY: rect.top + 1,
@@ -223,6 +230,7 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 	it("cancels a pending hold when a second finger touches", ({ expect }) => {
 		const { element, onHold } = mount()
 		pointer(element, "pointerdown")
+
 		pointer(document.body, "pointerdown", { pointerId: 2, isPrimary: false })
 		vi.advanceTimersByTime(300)
 
@@ -260,6 +268,7 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 	it("cancels when a nested scroll container scrolls", ({ expect }) => {
 		const { element, onHold } = mount()
 		pointer(element, "pointerdown")
+
 		element.dispatchEvent(new Event("scroll"))
 		vi.advanceTimersByTime(300)
 
@@ -505,6 +514,7 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const down = pointer(element, "pointerdown")
 		vi.advanceTimersByTime(300)
 		pointer(element, "pointercancel")
+
 		const context = mouse(document.body, "contextmenu")
 		vi.advanceTimersByTime(800)
 		const laterContext = mouse(document.body, "contextmenu")
@@ -565,6 +575,7 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const down = pointer(element, "pointerdown")
 		vi.advanceTimersByTime(300)
 		pointer(element, "pointerup")
+
 		const context = mouse(element, "contextmenu")
 		const click = mouse(element, "click")
 
@@ -694,6 +705,7 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 	}) => {
 		const { element, onHold, dispose } = mount()
 		pointer(element, "pointerdown")
+
 		dispose()
 		vi.advanceTimersByTime(300)
 		pointer(element, "pointerdown")
@@ -708,6 +720,7 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const { element, onHold, dispose } = mount()
 		const down = pointer(element, "pointerdown")
 		vi.advanceTimersByTime(300)
+
 		dispose()
 		const context = mouse(element, "contextmenu")
 		const click = mouse(element, "click")

@@ -259,6 +259,7 @@ describe("<ActionModal>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountModal({ modelValue: "email-change" })
+
 		teleportedButton(t("general.modal-close-screen-reader-hint")).click()
 		await nextTick()
 
@@ -269,6 +270,7 @@ describe("<ActionModal>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountModal({ modelValue: "email-change" })
+
 		teleportedButton(
 			t("settings.action-modals.email-change.cancel-button"),
 		).click()
@@ -281,6 +283,7 @@ describe("<ActionModal>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountModal({ modelValue: "url-change" })
+
 		emitFrom(wrapper, WorkspaceURLChangeAction, "refresh-organization-slug")
 		await nextTick()
 

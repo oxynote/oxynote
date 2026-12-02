@@ -187,10 +187,12 @@ describe("insertMetricBlock", () => {
 
 			return chain
 		}
+
 		chain.focus = record("focus")
 		chain.deleteRange = record("deleteRange")
 		chain.insertMetricBlock = record("insertMetricBlock")
 		chain.run = record("run")
+
 		const editor = { chain: () => chain } as unknown as Editor
 		const range: Range = { from: 3, to: 7 }
 		insertMetricBlock(editor, range)

@@ -157,6 +157,7 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			const calls = mockEndpoint("GET", LINES_URL, () => NO_LINES)
 			const api = makeLogDataSourceAPI()
 			const params = { queries: ["{env}"], ...LINES_RANGE }
+
 			await runInApp(() =>
 				api.useLogs("ds1", { ...params, order: LogOrder.Desc }, true),
 			).refresh()
@@ -734,6 +735,7 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			params.value = { ...params.value, to: "2026-01-02T00:05:00.000Z" }
 			const refreshing = logs.loadNewer()
 			await held.reached
+
 			params.value = { ...params.value, queries: ["new"] }
 			await flushPromises()
 			await logs.refresh()
@@ -1091,6 +1093,7 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			onTestFinished(() => {
 				held.release(NO_LINES)
 			})
+
 			params.value = { ...params.value, queries: ['{env} |= "timeout"'] }
 			await held.reached
 
@@ -1173,6 +1176,7 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			const api = makeLogDataSourceAPI()
 			const logs = runInApp(() => api.useLogs("ds1", params, true))
 			await logs.refresh()
+
 			params.value = { ...params.value, variableValues: { env: "dev" } }
 			await logs.refresh()
 
@@ -1341,6 +1345,7 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			onTestFinished(() => {
 				held.release(first)
 			})
+
 			params.value = { ...params.value, queries: ['{env} |= "timeout"'] }
 			await held.reached
 
@@ -1564,6 +1569,7 @@ describe("useLogDataSourceAPI", { concurrent: false }, () => {
 			const api = makeLogDataSourceAPI()
 			const values = runInApp(() => api.useLogFieldValues("ds1", params, true))
 			await values.refresh()
+
 			params.value = { ...params.value, field: "job" }
 			await values.refresh()
 

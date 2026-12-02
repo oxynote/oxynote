@@ -128,6 +128,7 @@ describe("<SplitDocumentationBottomAction>", { concurrent: false }, () => {
 			{ id: "metrics", text: t(METRICS_KEY) },
 		])
 		await openMenu(wrapper)
+
 		menuItem(t(METRICS_KEY)).click()
 		await nextTick()
 

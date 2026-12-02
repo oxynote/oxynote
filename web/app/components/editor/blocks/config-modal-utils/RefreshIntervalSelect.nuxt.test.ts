@@ -69,6 +69,7 @@ describe("<RefreshIntervalSelect>", { concurrent: false }, () => {
 			modelValue: RefreshInterval.S30,
 		})
 		await openList(wrapper)
+
 		pickOption(t("editor.config-modal-utils.variable-refresh-interval"))
 		// the item selects only after two ticks of its own
 		await flushPromises()

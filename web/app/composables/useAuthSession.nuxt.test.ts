@@ -277,6 +277,7 @@ describe("useAuthSession", { concurrent: false }, () => {
 				error: null,
 			} as never)
 			const auth = makeAuthSession()
+
 			await auth.fetchAuthSession.refetch()
 			await auth.fetchAccounts.refetch()
 
@@ -293,6 +294,7 @@ describe("useAuthSession", { concurrent: false }, () => {
 				error: null,
 			} as never)
 			const auth = makeAuthSession()
+
 			await auth.fetchAuthSession.refetch()
 			await auth.fetchAccounts.refetch()
 

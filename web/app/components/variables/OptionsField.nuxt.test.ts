@@ -34,6 +34,7 @@ describe("<OptionsField>", { concurrent: false }, () => {
 
 	it("adds the typed option on enter", async ({ expect }) => {
 		const wrapper = await mountField(drafts("eu"))
+
 		await addInput(wrapper).setValue(" us ")
 		await addInput(wrapper).trigger("keydown", { key: "Enter" })
 
@@ -47,6 +48,7 @@ describe("<OptionsField>", { concurrent: false }, () => {
 		{ name: "ignores an option already listed", input: "eu" },
 	])("$name", async ({ input }, { expect }) => {
 		const wrapper = await mountField(drafts("eu"))
+
 		await addInput(wrapper).setValue(input)
 		await addInput(wrapper).trigger("blur")
 

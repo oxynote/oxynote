@@ -159,10 +159,12 @@ describe("<oauth-consent>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		mockClientName("Claude Code")
+
 		const decisions = mockDecision(() => ({
 			url: "https://client.test/callback?code=abc",
 		}))
 		const wrapper = await mountConsent()
+
 		await findButtonByText(wrapper, t("oauth.consent.approve")).trigger("click")
 		await settleMutations()
 
@@ -172,10 +174,12 @@ describe("<oauth-consent>", { concurrent: false }, () => {
 
 	it("carries a denial to the server too", async ({ expect }) => {
 		mockClientName("Claude Code")
+
 		const decisions = mockDecision(() => ({
 			url: "https://client.test/callback?error=access_denied",
 		}))
 		const wrapper = await mountConsent()
+
 		await findButtonByText(wrapper, t("oauth.consent.deny")).trigger("click")
 		await settleMutations()
 
@@ -189,6 +193,7 @@ describe("<oauth-consent>", { concurrent: false }, () => {
 		mockClientName("Claude Code")
 		mockDecision(() => ({}))
 		const wrapper = await mountConsent()
+
 		await findButtonByText(wrapper, t("oauth.consent.approve")).trigger("click")
 		await settleMutations()
 
@@ -208,6 +213,7 @@ describe("<oauth-consent>", { concurrent: false }, () => {
 			throw createError({ status: 500 })
 		})
 		const wrapper = await mountConsent()
+
 		await findButtonByText(wrapper, t("oauth.consent.approve")).trigger("click")
 		await settleMutations()
 

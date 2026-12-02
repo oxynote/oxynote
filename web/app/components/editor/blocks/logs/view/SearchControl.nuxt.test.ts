@@ -58,6 +58,7 @@ describe("<SearchControl>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountSearch("")
+
 		await findButtonByText(wrapper, t("editor.logs.view.search-label")).trigger(
 			"click",
 		)

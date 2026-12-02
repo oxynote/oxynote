@@ -114,6 +114,7 @@ describe("<SplitDocMenu>", { concurrent: false }, () => {
 			editor: editor,
 			hovered: null,
 		})
+
 		menuItem(t(ADD_PARAMETERS)).click()
 		menuItem(t(INVERT)).click()
 

@@ -138,6 +138,7 @@ describe("finishRestore", () => {
 	}) => {
 		const dataDir = staged({ database: "external", id: "id-1" })
 		const bin = fakeBin()
+
 		rmSync(join(dataDir, "restore/database.sql.gz"))
 		mkdirSync(join(dataDir, "restore/database.sql.gz"))
 

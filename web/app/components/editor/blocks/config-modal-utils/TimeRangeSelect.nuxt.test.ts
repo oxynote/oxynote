@@ -69,6 +69,7 @@ describe("<TimeRangeSelect>", { concurrent: false }, () => {
 			modelValue: TimeRangePreset.Last24Hours,
 		})
 		await openList(wrapper)
+
 		pickOption(t("editor.config-modal-utils.variable-time-range"))
 		// the item selects only after two ticks of its own
 		await flushPromises()

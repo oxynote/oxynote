@@ -236,6 +236,7 @@ describe("useLogsQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete } = makeComplete()
+
 			const typed = await complete("err¦")
 			const asked = await complete("¦", true)
 
@@ -460,6 +461,7 @@ describe("useLogsQLQueryExtension", () => {
 
 		it("inserts a function with its parentheses", async ({ expect }) => {
 			const { complete } = makeComplete()
+
 			const { options } = await complete("* | stats ¦")
 			const apply = options.find((o) => o.label === "median")?.apply
 

@@ -161,6 +161,7 @@ describe("<ThresholdInput>", { concurrent: false }, () => {
 		const wrapper = await mountThreshold()
 		await at(wrapper.findAll("button"), 0).trigger("click")
 		await nextTick()
+
 		const swatches = Array.from(
 			document.body.querySelectorAll<HTMLButtonElement>(
 				"[data-slot='popover-content'] button",
@@ -175,6 +176,7 @@ describe("<ThresholdInput>", { concurrent: false }, () => {
 	it("offers no colour popover in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
 		const wrapper = await mountThreshold()
+
 		await at(wrapper.findAll("button"), 0).trigger("click")
 		await nextTick()
 

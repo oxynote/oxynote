@@ -880,6 +880,7 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			await fields(wrapper).name.setValue("Prod metrics")
 			await fields(wrapper).url.setValue("http://prometheus.test")
 			await fields(wrapper).username.setValue("reader")
+
 			await wrapper.get("form").trigger("submit")
 			// validation has run and the submit waits out its spinner delay
 			await vi.advanceTimersByTimeAsync(100)

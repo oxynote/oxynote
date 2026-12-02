@@ -109,6 +109,7 @@ describe("cloneXmlElement", () => {
 		const child = new Y.XmlElement("paragraph")
 		source.insert(0, [child])
 		child.setAttribute("uid", "p1")
+
 		const clone = attached(cloneXmlElement(source))
 		const clonedChild = clone.get(0)
 
@@ -123,6 +124,7 @@ describe("cloneXmlElement", () => {
 		const text = new Y.XmlText()
 		source.insert(0, [text])
 		text.insert(0, "bold", { bold: true })
+
 		const clone = attached(cloneXmlElement(source))
 		const clonedText = clone.get(0) as Y.XmlText
 
@@ -145,6 +147,7 @@ describe("cloneXmlElement", () => {
 	}) => {
 		const source = attached(new Y.XmlElement("paragraph"))
 		source.setAttribute("uid", "p1")
+
 		const clone = attached(cloneXmlElement(source))
 		clone.setAttribute("uid", "p2")
 
@@ -215,6 +218,7 @@ describe("replaceYdocContent", () => {
 		expect,
 	}) => {
 		const ydoc = new Y.Doc()
+
 		replaceYdocContent(ydoc, documentData())
 		const afterFirst = contentXml(ydoc)
 		replaceYdocContent(ydoc, documentData())
@@ -305,6 +309,7 @@ describe("replaceYdocContent", () => {
 	}) => {
 		const ydoc = new Y.Doc()
 		replaceYdocContent(ydoc, documentData())
+
 		const reloaded = new Y.Doc()
 		Y.applyUpdate(reloaded, Y.encodeStateAsUpdate(ydoc))
 

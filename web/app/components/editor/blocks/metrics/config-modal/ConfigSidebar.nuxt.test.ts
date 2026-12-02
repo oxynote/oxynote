@@ -259,6 +259,7 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 	it("stores the axis bounds the reader typed", async ({ expect }) => {
 		const config = configWith()
 		const wrapper = await mountSidebar({ modelValue: config })
+
 		await at(
 			fieldInputs(wrapper, t("editor.metrics.config.bounds-min-label")),
 			0,
@@ -304,6 +305,7 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 	it("clears a bound the reader emptied", async ({ expect }) => {
 		const config = configWith({ axisBounds: { min: 1, max: 2 } })
 		const wrapper = await mountSidebar({ modelValue: config })
+
 		await at(
 			fieldInputs(wrapper, t("editor.metrics.config.bounds-min-label")),
 			0,
@@ -515,6 +517,7 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 			diffStatus: DiffStatus.Modified,
 			oldConfig: configWith({ dataSourceId: "old" }),
 		})
+
 		const types = wrapper
 			.findAllComponents(DataSourceSelect)
 			.map((s) => s.props("types") as DataSourceType[])
@@ -532,6 +535,7 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 
 	it("asks the host to open the data source settings", async ({ expect }) => {
 		const wrapper = await mountSidebar()
+
 		emitFrom(wrapper, DataSourceSelect, "open-settings")
 		await nextTick()
 
@@ -589,6 +593,7 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 				simulationActive: true,
 			})
 			const wrapper = await mountSidebar({ modelValue: config })
+
 			emitFrom(
 				wrapper,
 				SimulationPresetSelect,

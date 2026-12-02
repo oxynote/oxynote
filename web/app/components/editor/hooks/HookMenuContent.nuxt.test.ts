@@ -164,6 +164,7 @@ describe("<HookMenuContent>", { concurrent: false }, () => {
 		await openHookSubMenu(t(ADD_NEW))
 		await openHookSubMenu(t("editor.hooks.url-watcher.title"))
 		await typeInMenu("oxynote.test")
+
 		menuButton(t("editor.hooks.create")).click()
 		await settleMutations()
 
@@ -183,6 +184,7 @@ describe("<HookMenuContent>", { concurrent: false }, () => {
 				t("editor.hooks.github-tracking.not-connected.placeholder"),
 			)
 		}, WAIT_FOR_OPTIONS)
+
 		menuButton(
 			t("editor.hooks.github-tracking.not-connected.placeholder"),
 		).click()
@@ -202,6 +204,7 @@ describe("<HookMenuContent>", { concurrent: false }, () => {
 				t("editor.hooks.github-tracking.not-connected.placeholder"),
 			)
 		}, WAIT_FOR_OPTIONS)
+
 		menuButton(
 			t("editor.hooks.github-tracking.not-connected.placeholder"),
 		).click()

@@ -1770,6 +1770,7 @@ describe("applyOperations", () => {
 		}) => {
 			const server = docWith([pairGrid()])
 			const user = new Y.Doc()
+
 			Y.applyUpdate(user, Y.encodeStateAsUpdate(server))
 			;(
 				blockByUid(user, "a") as Y.XmlElement<
@@ -1784,6 +1785,7 @@ describe("applyOperations", () => {
 					reference_uid: "b",
 				},
 			])
+
 			Y.applyUpdate(
 				server,
 				Y.encodeStateAsUpdate(

@@ -279,6 +279,7 @@ describe("<Row>", () => {
 		expect,
 	}) => {
 		const wrapper = await mountRow({ expanded: false })
+
 		await wrapper.setProps({ expanded: true })
 		await flushPromises()
 

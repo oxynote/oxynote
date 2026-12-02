@@ -193,6 +193,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		const edited = wrapper
 			.findAll("[data-slot='tooltip-trigger']")
 			.find((trigger) => trigger.text().includes("Edited"))
+
 		await edited?.trigger("pointermove")
 		await vi.advanceTimersByTimeAsync(1000)
 
@@ -220,6 +221,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		const edited = wrapper
 			.findAll("[data-slot='tooltip-trigger']")
 			.find((trigger) => trigger.text().includes("Edited"))
+
 		await edited?.trigger("pointermove")
 		await vi.advanceTimersByTimeAsync(1000)
 
@@ -348,6 +350,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		const editorStore = useEditorStore()
 		const wrapper = await mountHeader()
 		await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
+
 		menuItem(t("general.branch-labels.draft")).click()
 		await nextTick()
 
@@ -363,6 +366,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		editorStore.activeBranchId = DRAFT_BRANCH
 		const wrapper = await mountHeader()
 		await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
+
 		menuItem(t("general.branch-labels.main")).click()
 		await nextTick()
 
@@ -403,6 +407,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		mainOnly()
 		const wrapper = await mountHeader()
 		await openOptionsMenu(wrapper)
+
 		menuItem(t("editor.navbar.document-options.view.full-title")).click()
 		await nextTick()
 
@@ -429,6 +434,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		mainOnly()
 		const wrapper = await mountHeader()
 		await openOptionsMenu(wrapper)
+
 		menuItem(t("editor.navbar.document-options.duplicate.title")).click()
 		await nextTick()
 
@@ -443,6 +449,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		mainOnly()
 		const wrapper = await mountHeader()
 		await openOptionsMenu(wrapper)
+
 		menuItem(t("editor.navbar.document-options.delete.title")).click()
 		await nextTick()
 
@@ -467,6 +474,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountHeader()
 		await openOptionsMenu(wrapper)
+
 		menuItem(
 			t("editor.navbar.document-options.review-workflow.enable-title"),
 		).click()
@@ -497,6 +505,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountHeader()
 		await openOptionsMenu(wrapper)
+
 		menuItem(
 			t("editor.navbar.document-options.review-workflow.disable-title"),
 		).click()
@@ -532,10 +541,12 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountHeader()
 		await openOptionsMenu(wrapper)
+
 		menuItem(
 			t("editor.navbar.document-options.review-workflow.disable-title"),
 		).click()
 		await nextTick()
+
 		teleportedButton(
 			t(
 				"editor.navbar.document-options.review-workflow.disable-confirm-modal.cancel-button",
@@ -558,6 +569,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountHeader()
 		await openOptionsMenu(wrapper)
+
 		menuItem(
 			t("editor.navbar.document-options.review-workflow.enable-title"),
 		).click()
@@ -577,6 +589,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountHeader()
 		await openOptionsMenu(wrapper)
+
 		menuItem(
 			t("editor.navbar.document-options.review-workflow.enable-title"),
 		).click()
@@ -599,6 +612,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		const wrapper = await mountHeader()
 		await openOptionsMenu(wrapper)
 		useEditorStore().activeDocumentId = null
+
 		menuItem(
 			t("editor.navbar.document-options.review-workflow.enable-title"),
 		).click()

@@ -63,6 +63,7 @@ describe("<DataSourceRemovalAction>", { concurrent: false }, () => {
 			() => ({}),
 		)
 		const wrapper = await mountAction()
+
 		await findButtonByText(
 			wrapper,
 			t("settings.action-modals.data-source-removal.submit-button"),
@@ -77,6 +78,7 @@ describe("<DataSourceRemovalAction>", { concurrent: false }, () => {
 	it("confirms the removal", async ({ expect }) => {
 		mockEndpoint("DELETE", `/api/data-sources/${DATA_SOURCE.id}`, () => ({}))
 		const wrapper = await mountAction()
+
 		await findButtonByText(
 			wrapper,
 			t("settings.action-modals.data-source-removal.submit-button"),
@@ -92,6 +94,7 @@ describe("<DataSourceRemovalAction>", { concurrent: false }, () => {
 	}) => {
 		mockEndpoint("DELETE", `/api/data-sources/${DATA_SOURCE.id}`, () => ({}))
 		const wrapper = await mountAction()
+
 		await findButtonByText(
 			wrapper,
 			t("settings.action-modals.data-source-removal.submit-button"),
@@ -118,6 +121,7 @@ describe("<DataSourceRemovalAction>", { concurrent: false }, () => {
 			throw createError({ status: 500 })
 		})
 		const wrapper = await mountAction()
+
 		await findButtonByText(
 			wrapper,
 			t("settings.action-modals.data-source-removal.submit-button"),
@@ -138,6 +142,7 @@ describe("<DataSourceRemovalAction>", { concurrent: false }, () => {
 			(_call, event) => refuseForRole(event),
 		)
 		const wrapper = await mountAction()
+
 		await findButtonByText(
 			wrapper,
 			t("settings.action-modals.data-source-removal.submit-button"),

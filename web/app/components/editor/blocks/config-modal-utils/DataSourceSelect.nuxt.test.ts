@@ -266,6 +266,7 @@ describe("<DataSourceSelect>", { concurrent: false }, () => {
 		await vi.waitFor(() => {
 			expect(menuItem("Prod Prometheus")).toBeDefined()
 		}, WAIT_FOR_OPTIONS)
+
 		menuItem("Prod Prometheus").click()
 		await nextTick()
 

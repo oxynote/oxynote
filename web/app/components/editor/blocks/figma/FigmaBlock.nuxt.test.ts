@@ -249,6 +249,7 @@ describe("<FigmaBlock>", { concurrent: false }, () => {
 		const updateAttributes = vi.fn()
 		const wrapper = await mountFigma({ src: FIGMA_URL }, updateAttributes)
 		await wrapper.get("[aria-label='Edit URL']").trigger("click")
+
 		typeUrl(`  ${OTHER_FIGMA_URL}  `)
 		pressKey("Enter")
 		await nextTick()
@@ -264,6 +265,7 @@ describe("<FigmaBlock>", { concurrent: false }, () => {
 		const updateAttributes = vi.fn()
 		const wrapper = await mountFigma({ src: FIGMA_URL }, updateAttributes)
 		await wrapper.get("[aria-label='Edit URL']").trigger("click")
+
 		typeUrl("https://example.com/thing")
 		pressKey("Enter")
 		await nextTick()
@@ -276,6 +278,7 @@ describe("<FigmaBlock>", { concurrent: false }, () => {
 		const updateAttributes = vi.fn()
 		const wrapper = await mountFigma({ src: FIGMA_URL }, updateAttributes)
 		await wrapper.get("[aria-label='Edit URL']").trigger("click")
+
 		typeUrl("   ")
 		pressKey("Enter")
 		await nextTick()
@@ -288,6 +291,7 @@ describe("<FigmaBlock>", { concurrent: false }, () => {
 		const updateAttributes = vi.fn()
 		const wrapper = await mountFigma({ src: FIGMA_URL }, updateAttributes)
 		await wrapper.get("[aria-label='Edit URL']").trigger("click")
+
 		typeUrl(OTHER_FIGMA_URL)
 		pressKey("Escape")
 		await nextTick()
@@ -299,6 +303,7 @@ describe("<FigmaBlock>", { concurrent: false }, () => {
 	it("keeps the popover open on any other key", async ({ expect }) => {
 		const wrapper = await mountFigma({ src: FIGMA_URL })
 		await wrapper.get("[aria-label='Edit URL']").trigger("click")
+
 		pressKey("a")
 		await nextTick()
 
@@ -308,6 +313,7 @@ describe("<FigmaBlock>", { concurrent: false }, () => {
 	it("closes the popover from its close button", async ({ expect }) => {
 		const wrapper = await mountFigma({ src: FIGMA_URL })
 		await wrapper.get("[aria-label='Edit URL']").trigger("click")
+
 		document.body.querySelectorAll("button")[0]?.click()
 		await nextTick()
 
@@ -318,6 +324,7 @@ describe("<FigmaBlock>", { concurrent: false }, () => {
 		const wrapper = await mountFigma({ src: FIGMA_URL })
 		await wrapper.get("[aria-label='Edit URL']").trigger("click")
 		await nextTick()
+
 		document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))
 		await nextTick()
 
@@ -328,6 +335,7 @@ describe("<FigmaBlock>", { concurrent: false }, () => {
 		const wrapper = await mountFigma({ src: FIGMA_URL })
 		await wrapper.get("[aria-label='Edit URL']").trigger("click")
 		await nextTick()
+
 		popoverInput()?.dispatchEvent(
 			new MouseEvent("mousedown", { bubbles: true }),
 		)
@@ -342,6 +350,7 @@ describe("<FigmaBlock>", { concurrent: false }, () => {
 			width: 300,
 			height: 200,
 		})
+
 		await startDrag(wrapper)
 		dragBy(50, 30)
 		await nextTick()
@@ -356,6 +365,7 @@ describe("<FigmaBlock>", { concurrent: false }, () => {
 			{ src: FIGMA_URL, width: 300, height: 200 },
 			updateAttributes,
 		)
+
 		await startDrag(wrapper)
 		dragBy(50, 30)
 		window.dispatchEvent(new MouseEvent("mouseup"))
@@ -373,6 +383,7 @@ describe("<FigmaBlock>", { concurrent: false }, () => {
 			{ src: FIGMA_URL, width: 300, height: 200 },
 			updateAttributes,
 		)
+
 		await startDrag(wrapper)
 		window.dispatchEvent(new MouseEvent("mouseup"))
 		await nextTick()
@@ -388,6 +399,7 @@ describe("<FigmaBlock>", { concurrent: false }, () => {
 			width: 300,
 			height: 200,
 		})
+
 		await startDrag(wrapper)
 		dragBy(-500, -500)
 		await nextTick()
@@ -406,6 +418,7 @@ describe("<FigmaBlock>", { concurrent: false }, () => {
 			width: 300,
 			height: 200,
 		})
+
 		await startDrag(wrapper)
 		dragBy(0, 400)
 		await nextTick()
@@ -417,6 +430,7 @@ describe("<FigmaBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountFigma({ src: FIGMA_URL })
+
 		await startDrag(wrapper)
 		dragBy(200, 0)
 		await nextTick()
@@ -431,6 +445,7 @@ describe("<FigmaBlock>", { concurrent: false }, () => {
 			updateAttributes,
 		)
 		await startDrag(wrapper)
+
 		wrapper.unmount()
 		dragBy(50, 30)
 		window.dispatchEvent(new MouseEvent("mouseup"))

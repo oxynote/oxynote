@@ -92,6 +92,7 @@ describe("<UnitSelectWithCustom>", { concurrent: false }, () => {
 	it("stores a unit type the reader picks", async ({ expect }) => {
 		const config = configWith({ type: null })
 		const wrapper = await mountUnit({ modelValue: config })
+
 		emitFrom(
 			wrapper,
 			UnitSelect,

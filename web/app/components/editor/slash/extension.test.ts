@@ -385,6 +385,7 @@ describe("SlashCommands", { concurrent: false }, () => {
 		}) => {
 			const { renderer, appendChild } = setUp()
 			const props = startProps()
+
 			renderer.onStart?.(props)
 			await settledPosition()
 
@@ -438,6 +439,7 @@ describe("SlashCommands", { concurrent: false }, () => {
 		}) => {
 			const { renderer, storage, dispatch } = setUp()
 			storage.sequenceWithTriggerChar = true
+
 			renderer.onStart?.(startProps())
 			const initClose = rendererInstances[0]?.props.initClose as () => void
 			initClose()
@@ -454,6 +456,7 @@ describe("SlashCommands", { concurrent: false }, () => {
 				query: "hea",
 				items: [commandItem("Heading 2")],
 			})
+
 			renderer.onStart?.(startProps())
 			renderer.onUpdate?.(updated)
 			await settledPosition()
@@ -512,6 +515,7 @@ describe("SlashCommands", { concurrent: false }, () => {
 		it("delegates the key to the mounted list", ({ expect }) => {
 			const { renderer } = setUp()
 			const onKeyDown = vi.fn(() => true)
+
 			renderer.onStart?.(startProps())
 			const instance = rendererInstances[0]
 
@@ -545,6 +549,7 @@ describe("SlashCommands", { concurrent: false }, () => {
 		it("closes the sequence after six unmatched characters", ({ expect }) => {
 			const { renderer, storage, dispatch } = setUp()
 			storage.sequenceWithTriggerChar = true
+
 			renderer.onStart?.(startProps({ items: [] }))
 			for (const key of ["a", "b", "c", "d", "e", "f"]) {
 				keyDown(renderer, { key })
@@ -557,6 +562,7 @@ describe("SlashCommands", { concurrent: false }, () => {
 		it("counts non-ascii letters as unmatched characters too", ({ expect }) => {
 			const { renderer, storage } = setUp()
 			storage.sequenceWithTriggerChar = true
+
 			renderer.onStart?.(startProps({ items: [] }))
 			for (const key of ["ą", "ę", "ś", "ł", "ż", "ó"]) {
 				keyDown(renderer, { key })
@@ -571,6 +577,7 @@ describe("SlashCommands", { concurrent: false }, () => {
 			const { renderer, storage, dispatch } = setUp()
 			storage.sequenceWithTriggerChar = true
 			const onKeyDown = vi.fn(() => false)
+
 			renderer.onStart?.(startProps({ items: [] }))
 			const instance = rendererInstances[0]
 
@@ -599,6 +606,7 @@ describe("SlashCommands", { concurrent: false }, () => {
 		}) => {
 			const { renderer } = setUp()
 			const onKeyDown = vi.fn(() => false)
+
 			renderer.onStart?.(startProps({ items: [] }))
 			const instance = rendererInstances[0]
 
@@ -613,6 +621,7 @@ describe("SlashCommands", { concurrent: false }, () => {
 		it("keeps typing alive while items still match", ({ expect }) => {
 			const { renderer, storage, dispatch } = setUp()
 			storage.sequenceWithTriggerChar = true
+
 			renderer.onStart?.(startProps())
 			for (const key of ["a", "b", "c", "d", "e", "f", "g"]) {
 				keyDown(renderer, { key })
@@ -627,6 +636,7 @@ describe("SlashCommands", { concurrent: false }, () => {
 		}) => {
 			const { renderer, storage } = setUp()
 			storage.sequenceWithTriggerChar = true
+
 			renderer.onStart?.(startProps({ items: [] }))
 			keyDown(renderer, { key: "a" })
 			renderer.onUpdate?.(startProps())
@@ -646,6 +656,7 @@ describe("SlashCommands", { concurrent: false }, () => {
 				afterClose()
 			})
 			const remove = vi.fn()
+
 			renderer.onStart?.(startProps())
 			const instance = rendererInstances[0]
 
@@ -679,6 +690,7 @@ describe("SlashCommands", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const { renderer, storage } = setUp()
+
 			renderer.onStart?.(startProps({ items: [] }))
 			for (const key of ["a", "b", "c", "d", "e", "f"]) {
 				keyDown(renderer, { key })

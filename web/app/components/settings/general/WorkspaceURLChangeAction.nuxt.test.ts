@@ -120,6 +120,7 @@ describe("<WorkspaceURLChangeAction>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountAction()
 		await wrapper.get("input").setValue("half-typed")
+
 		mockAuthOrganization({
 			id: "org-1",
 			name: "Acme Corp",

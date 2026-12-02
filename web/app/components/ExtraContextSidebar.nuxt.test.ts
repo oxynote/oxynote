@@ -109,6 +109,7 @@ describe("<ExtraContextSidebar>", { concurrent: false }, () => {
 	it("closes when the sheet is dismissed", async ({ expect }) => {
 		stubViewportMatches(true)
 		const wrapper = await mountPanel(true)
+
 		emitFrom(wrapper, "Sheet", "update:open", false)
 		await nextTick()
 

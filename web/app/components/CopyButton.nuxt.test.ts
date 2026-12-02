@@ -28,6 +28,7 @@ describe("<CopyButton>", { concurrent: false }, () => {
 			.spyOn(navigator.clipboard, "writeText")
 			.mockResolvedValue(undefined)
 		const wrapper = await mountButton()
+
 		await wrapper.trigger("click")
 		await flushPromises()
 
@@ -62,6 +63,7 @@ describe("<CopyButton>", { concurrent: false }, () => {
 			.mockRejectedValue(new Error("denied"))
 		const errorHandler = vi.fn()
 		const wrapper = await mountButton({}, errorHandler)
+
 		await wrapper.trigger("click")
 		await flushPromises()
 

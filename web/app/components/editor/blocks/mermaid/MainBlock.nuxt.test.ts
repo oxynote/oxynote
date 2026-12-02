@@ -184,6 +184,7 @@ describe("<MermaidMainBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountMermaid()
+
 		await toggleButton(wrapper).trigger("click")
 		await nextTick()
 

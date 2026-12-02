@@ -117,6 +117,7 @@ describe("registerAuthIpcHandlers", { concurrent: false }, () => {
 		const leaf = leaves[channel as keyof typeof leaves]
 		const result = { ok: channel }
 		leaf.mockResolvedValue(result)
+
 		registerAuthIpcHandlers()
 		const args = { payload: channel }
 

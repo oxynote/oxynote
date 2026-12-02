@@ -361,6 +361,7 @@ describe("<GitHubTrackingConfigMenu>", { concurrent: false }, () => {
 		mockGitHub()
 		const wrapper = await mountMenu()
 		await openHookSubMenu(t(TITLE))
+
 		await pickRepository(wrapper, REPOSITORY)
 		await pickBranch(wrapper, "main")
 
@@ -411,6 +412,7 @@ describe("<GitHubTrackingConfigMenu>", { concurrent: false }, () => {
 		await pickRepository(wrapper, REPOSITORY)
 		await pickBranch(wrapper, "main")
 		await pickPaths(wrapper, ["docs/readme.md"])
+
 		menuButton(t("editor.hooks.create")).click()
 		await settleMutations()
 
@@ -435,6 +437,7 @@ describe("<GitHubTrackingConfigMenu>", { concurrent: false }, () => {
 		await pickRepository(wrapper, REPOSITORY)
 		await pickBranch(wrapper, "main")
 		await pickPaths(wrapper, ["docs/readme.md"])
+
 		menuButton(t("editor.hooks.create")).click()
 		await vi.waitFor(() => {
 			expect(toast.custom).toHaveBeenCalledTimes(1)
@@ -467,6 +470,7 @@ describe("<GitHubTrackingConfigMenu>", { concurrent: false }, () => {
 		await openHookSubMenu(t(TITLE))
 		await pickRepository(wrapper, REPOSITORY)
 		await pickBranch(wrapper, "main")
+
 		emitFrom(wrapper, HookConfigPanel, "submit")
 		await settleMutations()
 

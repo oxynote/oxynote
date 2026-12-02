@@ -59,6 +59,7 @@ describe("useIconPicker", () => {
 	it("shares one context with nested consumers", ({ expect }) => {
 		let parentCtx!: ReturnType<typeof useIconPicker>
 		let childCtx!: ReturnType<typeof useIconPicker>
+
 		const Child = defineComponent({
 			setup() {
 				childCtx = useIconPicker()

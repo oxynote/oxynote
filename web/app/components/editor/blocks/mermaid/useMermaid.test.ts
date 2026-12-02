@@ -101,6 +101,7 @@ describe("useMermaid", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { useMermaid, stub } = await loadComposable()
+
 		const { render } = useMermaid(ref(false))
 		const result = await render("id-1", "graph LR")
 
@@ -114,6 +115,7 @@ describe("useMermaid", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { useMermaid } = await loadComposable()
+
 		const { render } = useMermaid(ref(false))
 		await render("id-1", "C4Context")
 
@@ -128,6 +130,7 @@ describe("useMermaid", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { useMermaid } = await loadComposable()
+
 		const { isLoading, loadError, render } = useMermaid(ref(false))
 		await render("id-1", "graph LR")
 
@@ -137,6 +140,7 @@ describe("useMermaid", { concurrent: false }, () => {
 
 	it("initializes mermaid with the theme colors", async ({ expect }) => {
 		const { useMermaid, stub } = await loadComposable()
+
 		const { render } = useMermaid(ref(true))
 		await render("id-1", "graph LR")
 		const config = initializedConfig(stub)
@@ -155,6 +159,7 @@ describe("useMermaid", { concurrent: false }, () => {
 		const { useMermaid, stub } = await loadComposable()
 		// every fifth palette entry from the middle: indexes 7, 12, 1, 6, ...
 		const sel = themeColors.selectable
+
 		const { render } = useMermaid(ref(false))
 		await render("id-1", "graph LR")
 		const vars = (initializedConfig(stub).themeVariables ??
@@ -180,6 +185,7 @@ describe("useMermaid", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { useMermaid, stub } = await loadComposable()
+
 		const { render } = useMermaid(ref(false))
 		await render("id-1", "gantt")
 		const vars = (initializedConfig(stub).themeVariables ??
@@ -201,6 +207,7 @@ describe("useMermaid", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { useMermaid, stub } = await loadComposable()
+
 		const { render } = useMermaid(ref(false))
 		await render("id-1", "C4Context")
 		const config = initializedConfig(stub)
@@ -216,6 +223,7 @@ describe("useMermaid", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { useMermaid, stub } = await loadComposable()
+
 		const { render } = useMermaid(ref(false))
 		await render("id-1", "journey")
 		const css = initializedConfig(stub).themeCSS ?? ""
@@ -245,6 +253,7 @@ describe("useMermaid", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { useMermaid, stub } = await loadComposable()
+
 		const { render } = useMermaid(ref(false))
 		await render("id-1", "journey")
 		const vars = (initializedConfig(stub).themeVariables ??
@@ -261,6 +270,7 @@ describe("useMermaid", { concurrent: false }, () => {
 	}) => {
 		const { useMermaid, stub } = await loadComposable()
 		const dark = ref(false)
+
 		const { render } = useMermaid(dark)
 		await render("id-1", "graph LR")
 		dark.value = true
@@ -275,6 +285,7 @@ describe("useMermaid", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { useMermaid, stub } = await loadComposable()
+
 		const { render } = useMermaid(ref(false))
 		await render("id-1", "graph LR")
 		await render("id-2", "graph LR")
@@ -287,6 +298,7 @@ describe("useMermaid", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { useMermaid, stub } = await loadComposable()
+
 		const first = useMermaid(ref(false))
 		const second = useMermaid(ref(false))
 		await first.render("id-1", "graph LR")
@@ -299,6 +311,7 @@ describe("useMermaid", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { useMermaid, stub } = await loadComposable()
+
 		// the setup call starts the load without awaiting it, so the
 		// render below reaches loadMermaid while the promise is pending
 		const { render } = useMermaid(ref(false))
@@ -318,6 +331,7 @@ describe("useMermaid", { concurrent: false }, () => {
 				}),
 			},
 		})
+
 		const { render, loadError } = useMermaid(ref(false))
 		const result = await render("id-1", "graph LR")
 
@@ -329,6 +343,7 @@ describe("useMermaid", { concurrent: false }, () => {
 
 	it("surfaces the import failure as the render error", async ({ expect }) => {
 		const { useMermaid } = await loadComposable({ failLoad: true })
+
 		const { render, loadError, isLoading } = useMermaid(ref(false))
 		const result = await render("id-1", "graph LR")
 
@@ -339,6 +354,7 @@ describe("useMermaid", { concurrent: false }, () => {
 
 	it("retries the import after a failed load", async ({ expect }) => {
 		const { useMermaid } = await loadComposable({ failLoad: true })
+
 		const { render } = useMermaid(ref(false))
 		await render("id-1", "graph LR")
 		const stub: MermaidStub = {
@@ -358,6 +374,7 @@ describe("useMermaid", { concurrent: false }, () => {
 		const { useMermaid } = await loadComposable({
 			stub: { render: vi.fn().mockRejectedValue(new Error("bad syntax")) },
 		})
+
 		const { render } = useMermaid(ref(false))
 		const result = await render("id-1", "graph LR")
 
@@ -370,6 +387,7 @@ describe("useMermaid", { concurrent: false }, () => {
 		const { useMermaid } = await loadComposable({
 			stub: { render: vi.fn().mockRejectedValue("boom") },
 		})
+
 		const { render } = useMermaid(ref(false))
 		const result = await render("id-1", "graph LR")
 

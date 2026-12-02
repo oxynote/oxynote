@@ -121,6 +121,7 @@ describe("DiffChangeMarker", () => {
 			// the popover's outside-click listener is attached a task after it
 			// opens
 			await new Promise((resolve) => setTimeout(resolve, 0))
+
 			document.body.dispatchEvent(
 				new PointerEvent("pointerdown", { bubbles: true, button: 0 }),
 			)
@@ -167,6 +168,7 @@ describe("DiffChangeMarker", () => {
 						]),
 				}),
 			)
+
 			const event = new MouseEvent("click", { bubbles: true, cancelable: true })
 			wrapper.get("a > span").element.dispatchEvent(event)
 

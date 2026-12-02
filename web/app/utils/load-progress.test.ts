@@ -53,6 +53,7 @@ describe("load-progress", { concurrent: false }, () => {
 		}) => {
 			const { logAsyncBlockProgress, startLoadProgress } = await loadModule()
 			startLoadProgress()
+
 			logAsyncBlockProgress(1, 4)
 			logAsyncBlockProgress(2, 4)
 
@@ -66,6 +67,7 @@ describe("load-progress", { concurrent: false }, () => {
 		}) => {
 			const { logAsyncBlockProgress, startLoadProgress } = await loadModule()
 			startLoadProgress()
+
 			logAsyncBlockProgress(1, 2)
 			logAsyncBlockProgress(2, 2)
 
@@ -81,6 +83,7 @@ describe("load-progress", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const { logSectionReady, startLoadProgress } = await loadModule()
+
 			startLoadProgress()
 			logSectionReady("sidebar")
 
@@ -92,6 +95,7 @@ describe("load-progress", { concurrent: false }, () => {
 
 		it("times a later load from its own start", async ({ expect }) => {
 			const { logSectionReady, startLoadProgress } = await loadModule()
+
 			startLoadProgress()
 			startLoadProgress()
 			logSectionReady("document data")
@@ -103,6 +107,7 @@ describe("load-progress", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const { logAsyncBlockProgress, startLoadProgress } = await loadModule()
+
 			startLoadProgress()
 			startLoadProgress()
 			logAsyncBlockProgress(1, 2)
@@ -115,6 +120,7 @@ describe("load-progress", { concurrent: false }, () => {
 		it("reopens the throttle window for the next load", async ({ expect }) => {
 			const { logAsyncBlockProgress, startLoadProgress } = await loadModule()
 			startLoadProgress()
+
 			logAsyncBlockProgress(1, 4)
 			startLoadProgress()
 			logAsyncBlockProgress(2, 4)

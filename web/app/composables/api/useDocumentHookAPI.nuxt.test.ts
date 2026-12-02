@@ -184,6 +184,7 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 				settings: CREATE_REQ.settings,
 			}
 			const serverHooks = [createdHook, makeHook(HOOK_ID)]
+
 			seedOrganization()
 			seedHooks([makeHook(HOOK_ID)])
 			const listCalls = mockEndpoint("GET", LIST_URL, () => serverHooks)
@@ -192,6 +193,7 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 			const hooks = runInApp(() =>
 				api.useFetchDocumentHooksByDocID(DOC_ID, BRANCH_ID),
 			)
+
 			const pending = api.createDocumentHookByDocID.mutateAsync({
 				docId: DOC_ID,
 				req: CREATE_REQ,
@@ -261,11 +263,13 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 			const listCalls = mockEndpoint("GET", LIST_URL, () => [])
 			const create = mockDeferredEndpoint("POST", LIST_URL)
 			const api = makeDocumentHookAPI()
+
 			const pending = api.createDocumentHookByDocID.mutateAsync({
 				docId: DOC_ID,
 				req: CREATE_REQ,
 			})
 			await create.reached
+
 			// divergent data written after the optimistic insert must survive
 			// the failure
 			seedHooks([makeHook(OTHER_HOOK_ID)])
@@ -328,6 +332,7 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 				updatedAt: "2024-02-01T00:00:00.000Z",
 			}
 			const serverHooks = [updatedHook, makeHook(OTHER_HOOK_ID)]
+
 			seedHooks([makeHook(HOOK_ID), makeHook(OTHER_HOOK_ID)])
 			const listCalls = mockEndpoint("GET", LIST_URL, () => serverHooks)
 			const update = mockDeferredEndpoint("PUT", `${LIST_URL}/${HOOK_ID}`)
@@ -335,6 +340,7 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 			const hooks = runInApp(() =>
 				api.useFetchDocumentHooksByDocID(DOC_ID, BRANCH_ID),
 			)
+
 			const pending = api.updateDocumentHookByDocID.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -394,6 +400,7 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 			const listCalls = mockEndpoint("GET", LIST_URL, () => [])
 			const update = mockDeferredEndpoint("PUT", `${LIST_URL}/${HOOK_ID}`)
 			const api = makeDocumentHookAPI()
+
 			const pending = api.updateDocumentHookByDocID.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -401,6 +408,7 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 				req: UPDATE_REQ,
 			})
 			await update.reached
+
 			// divergent data written after the optimistic update must survive
 			// the failure
 			seedHooks([makeHook(OTHER_HOOK_ID)])
@@ -457,6 +465,7 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const serverHooks = [makeHook(OTHER_HOOK_ID)]
+
 			seedHooks([makeHook(HOOK_ID), makeHook(OTHER_HOOK_ID)])
 			const listCalls = mockEndpoint("GET", LIST_URL, () => serverHooks)
 			const remove = mockDeferredEndpoint("DELETE", `${LIST_URL}/${HOOK_ID}`)
@@ -464,6 +473,7 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 			const hooks = runInApp(() =>
 				api.useFetchDocumentHooksByDocID(DOC_ID, BRANCH_ID),
 			)
+
 			const pending = api.deleteDocumentHookByDocID.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -537,12 +547,14 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 			const listCalls = mockEndpoint("GET", LIST_URL, () => [])
 			const remove = mockDeferredEndpoint("DELETE", `${LIST_URL}/${HOOK_ID}`)
 			const api = makeDocumentHookAPI()
+
 			const pending = api.deleteDocumentHookByDocID.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
 				hookId: HOOK_ID,
 			})
 			await remove.reached
+
 			// divergent data written after the optimistic removal must survive
 			// the failure
 			seedHooks([makeHook(OTHER_HOOK_ID)])
@@ -604,6 +616,7 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 				status: "active",
 			}
 			const serverHooks = [resetHook, makeHook(OTHER_HOOK_ID)]
+
 			seedHooks([makeHook(HOOK_ID), makeHook(OTHER_HOOK_ID)])
 			const listCalls = mockEndpoint("GET", LIST_URL, () => serverHooks)
 			const reset = mockDeferredEndpoint("PUT", `${LIST_URL}/${HOOK_ID}/reset`)
@@ -611,6 +624,7 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 			const hooks = runInApp(() =>
 				api.useFetchDocumentHooksByDocID(DOC_ID, BRANCH_ID),
 			)
+
 			const pending = api.resetDocumentHookByDocID.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -672,12 +686,14 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 			const listCalls = mockEndpoint("GET", LIST_URL, () => [])
 			const reset = mockDeferredEndpoint("PUT", `${LIST_URL}/${HOOK_ID}/reset`)
 			const api = makeDocumentHookAPI()
+
 			const pending = api.resetDocumentHookByDocID.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
 				hookId: HOOK_ID,
 			})
 			await reset.reached
+
 			// divergent data written after the optimistic reset must survive
 			// the failure
 			seedHooks([makeHook(OTHER_HOOK_ID)])

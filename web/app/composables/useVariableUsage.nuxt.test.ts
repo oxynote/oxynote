@@ -66,6 +66,7 @@ describe("useVariableUsage", { concurrent: false }, () => {
 		vi.useFakeTimers()
 		const editor = fakeEditor(page("Deploys to $env"))
 		const usage = follow(ref(editor))
+
 		editor.state.doc = page("Runs in $region")
 		editor.emit("update")
 		const before = [...usage.usedVariableIds.value]
@@ -95,6 +96,7 @@ describe("useVariableUsage", { concurrent: false }, () => {
 		const first = fakeEditor(page("Deploys to $env"))
 		const editor = ref<FakeEditor | null>(first)
 		const usage = follow(editor)
+
 		editor.value = fakeEditor(page("Runs in $region"))
 		await nextTick()
 		first.emit("destroy")

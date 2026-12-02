@@ -7,6 +7,7 @@ describe("ssr-width.server", () => {
 		expect,
 	}) => {
 		const provide = vi.fn()
+
 		void plugin({ vueApp: { provide } } as unknown as Parameters<
 			typeof plugin
 		>[0])

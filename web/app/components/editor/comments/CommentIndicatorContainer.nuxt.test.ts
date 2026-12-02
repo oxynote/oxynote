@@ -169,6 +169,7 @@ describe("<CommentIndicatorContainer>", { concurrent: false }, () => {
 				hoveredNodeCommentId: null,
 			},
 		})
+
 		await at(indicators(wrapper), 0).trigger("mouseenter")
 		await at(indicators(wrapper), 0).trigger("mouseleave")
 
@@ -188,6 +189,7 @@ describe("<CommentIndicatorContainer>", { concurrent: false }, () => {
 				hoveredCommentId: null,
 			},
 		})
+
 		await at(indicators(wrapper), 0).trigger("mouseenter")
 		await at(indicators(wrapper), 0).trigger("mouseleave")
 

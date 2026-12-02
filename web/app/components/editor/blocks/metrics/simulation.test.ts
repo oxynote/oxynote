@@ -104,6 +104,7 @@ describe("generateSimulatedResult", () => {
 	}) => {
 		const first = windowOf(15)
 		const second = windowOf(15, new Date(NOW.getTime() + 60 * 1000))
+
 		const before = generateSimulatedResult(
 			MetricSimulationPreset.HTTPRequests,
 			first.from,
@@ -114,6 +115,7 @@ describe("generateSimulatedResult", () => {
 			second.from,
 			second.to,
 		)
+
 		const afterByTimestamp = new Map(
 			at(after.data, 0).metrics.map(([ts, value]) => [ts, value]),
 		)

@@ -89,6 +89,7 @@ describe("useUserAPI", { concurrent: false }, () => {
 			const api = makeUserAPI()
 			// the refetch reaches only a query someone still reads
 			runInApp(() => api.useFetchUserSpotlights())
+
 			const pending = api.updateUserSpotlights.mutateAsync({
 				star: SpotlightState.Dismissed,
 			})
@@ -137,6 +138,7 @@ describe("useUserAPI", { concurrent: false }, () => {
 			seedQueryData(SPOTLIGHTS_KEY, { star: SpotlightState.Shown })
 			const put = mockDeferredEndpoint("PUT", "/api/users/spotlights")
 			const api = makeUserAPI()
+
 			const pending = api.updateUserSpotlights.mutateAsync({
 				star: SpotlightState.Dismissed,
 			})

@@ -186,6 +186,7 @@ describe("fixUserSelectionAroundKeywordColor", () => {
 			cb(0)
 			return 0
 		})
+
 		vi.stubGlobal("requestAnimationFrame", requestAnimationFrame)
 		vi.stubGlobal("window", { getSelection: () => ({ removeAllRanges }) })
 		fixUserSelectionAroundKeywordColor()

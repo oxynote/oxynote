@@ -116,6 +116,7 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 	}) => {
 		mockAuthEndpoint("delete-user", () => ({ success: true }))
 		const wrapper = await mountAction()
+
 		await wrapper.get("form").trigger("submit")
 		// vee-validate's scheduler needs a turn of the clock before the
 		// submit handler runs; 100ms leaves the spinner's own delay(300)

@@ -232,6 +232,7 @@ describe("useTagAPI", { concurrent: false }, () => {
 				makeTag(TAG_C, "Incidents"),
 			])
 			const api = makeTagAPI()
+
 			const pending = api.updateTagTree.mutateAsync({
 				id: TAG_C,
 				insertBeforeId: TAG_B,
@@ -298,6 +299,7 @@ describe("useTagAPI", { concurrent: false }, () => {
 			const post = mockDeferredEndpoint("POST", "/api/tags")
 			seedQueryData(TREE_KEY, [makeTag(TAG_A, "Production")])
 			const api = makeTagAPI()
+
 			const pending = api.createTag.mutateAsync({
 				tagName: "Staging",
 				color: "orange",
@@ -388,6 +390,7 @@ describe("useTagAPI", { concurrent: false }, () => {
 			const put = mockDeferredEndpoint("PUT", `/api/tags/${TAG_A}`)
 			seedQueryData(TREE_KEY, [original])
 			const api = makeTagAPI()
+
 			const pending = api.updateTag.mutateAsync({ id: TAG_A, req: input })
 			await put.reached
 
@@ -468,6 +471,7 @@ describe("useTagAPI", { concurrent: false }, () => {
 			const put = mockDeferredEndpoint("PUT", `/api/tags/${TAG_A}/visibility`)
 			seedQueryData(TREE_KEY, [makeTag(TAG_A, "Production")])
 			const api = makeTagAPI()
+
 			const pending = api.updateTagVisibility.mutateAsync({
 				id: TAG_A,
 				req: { hidden: true },
@@ -532,6 +536,7 @@ describe("useTagAPI", { concurrent: false }, () => {
 				makeTag(TAG_B, "Staging"),
 			])
 			const api = makeTagAPI()
+
 			const pending = api.deleteTag.mutateAsync(TAG_A)
 			await del.reached
 
@@ -566,6 +571,7 @@ describe("useTagAPI", { concurrent: false }, () => {
 		it("fetches the ids of the tags the branch carries", async ({ expect }) => {
 			const calls = mockEndpoint("GET", BRANCH_A_TAGS_URL, () => [TAG_A])
 			const api = makeTagAPI()
+
 			const query = runInApp(() => api.useFetchBranchTags(DOC_A, BRANCH_A))
 			await query.refresh()
 
@@ -576,6 +582,7 @@ describe("useTagAPI", { concurrent: false }, () => {
 		it("answers nothing without a branch to ask about", async ({ expect }) => {
 			const calls = mockEndpoint("GET", BRANCH_A_TAGS_URL, () => [TAG_A])
 			const api = makeTagAPI()
+
 			const query = runInApp(() => api.useFetchBranchTags(DOC_A, null))
 			await query.refresh()
 
@@ -625,6 +632,7 @@ describe("useTagAPI", { concurrent: false }, () => {
 			seedQueryData(TREE_KEY, [makeTag(TAG_A, "Production")])
 			seedQueryData(DOCUMENT_TREE_KEY, [])
 			const api = makeTagAPI()
+
 			await api.assignBranchTag.mutateAsync({
 				documentId: DOC_A,
 				branchId: BRANCH_A,
@@ -654,6 +662,7 @@ describe("useTagAPI", { concurrent: false }, () => {
 			const api = makeTagAPI()
 			const branchTags = runInApp(() => api.useFetchBranchTags(DOC_A, BRANCH_A))
 			await branchTags.refresh()
+
 			const pending = api.assignBranchTag.mutateAsync({
 				documentId: DOC_A,
 				branchId: BRANCH_A,
@@ -709,6 +718,7 @@ describe("useTagAPI", { concurrent: false }, () => {
 			seedQueryData(TREE_KEY, [makeTag(TAG_A, "Production")])
 			seedQueryData(DOCUMENT_TREE_KEY, [])
 			const api = makeTagAPI()
+
 			const pending = api.assignBranchTag.mutateAsync({
 				documentId: DOC_A,
 				branchId: BRANCH_A,
@@ -812,6 +822,7 @@ describe("useTagAPI", { concurrent: false }, () => {
 			const api = makeTagAPI()
 			const branchTags = runInApp(() => api.useFetchBranchTags(DOC_A, BRANCH_A))
 			await branchTags.refresh()
+
 			const pending = api.unassignBranchTag.mutateAsync({
 				documentId: DOC_A,
 				branchId: BRANCH_A,

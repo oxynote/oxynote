@@ -211,6 +211,7 @@ describe("<ContainerImageWatcherConfigMenu>", { concurrent: false }, () => {
 		const wrapper = await mountMenu()
 		await openHookSubMenu(t(TITLE))
 		await typeInMenu("redis:7")
+
 		menuButton(t("editor.hooks.create")).click()
 		await settleMutations()
 
@@ -235,6 +236,7 @@ describe("<ContainerImageWatcherConfigMenu>", { concurrent: false }, () => {
 		await mountMenu()
 		await openHookSubMenu(t(TITLE))
 		await typeInMenu("redis:7")
+
 		menuButton(t("editor.hooks.create")).click()
 		await settleMutations()
 
@@ -255,6 +257,7 @@ describe("<ContainerImageWatcherConfigMenu>", { concurrent: false }, () => {
 		await mountMenu()
 		await openHookSubMenu(t(TITLE))
 		await typeInMenu("redis:7")
+
 		menuButton(t("editor.hooks.create")).click()
 		await vi.waitFor(() => {
 			expect(toast.custom).toHaveBeenCalledTimes(1)
@@ -283,6 +286,7 @@ describe("<ContainerImageWatcherConfigMenu>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountMenu()
 		await openHookSubMenu(t(TITLE))
+
 		emitFrom(wrapper, HookConfigPanel, "submit")
 		await settleMutations()
 

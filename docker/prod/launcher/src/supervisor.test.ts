@@ -172,6 +172,7 @@ describe("createSupervisor", () => {
 		}) => {
 			const h = harness()
 			await h.supervisor.start(spec("core"))
+
 			h.children[0]?.stdout.emit("data", "hello\n")
 			h.children[0]?.stderr.emit("data", "oops\n")
 
@@ -186,6 +187,7 @@ describe("createSupervisor", () => {
 		}) => {
 			const h = harness()
 			await h.supervisor.start(spec("core"))
+
 			h.children[0]?.exit(2)
 			await Promise.resolve()
 
@@ -200,6 +202,7 @@ describe("createSupervisor", () => {
 		}) => {
 			const h = harness()
 			await h.supervisor.start(spec("core"))
+
 			h.children[0]?.exit(null, "SIGSEGV")
 			await Promise.resolve()
 
@@ -215,6 +218,7 @@ describe("createSupervisor", () => {
 			expect,
 		}) => {
 			const h = harness()
+
 			await h.supervisor.start(spec("core"))
 			await h.supervisor.start(spec("caddy"))
 			await h.supervisor.stopAll()
@@ -240,6 +244,7 @@ describe("createSupervisor", () => {
 			expect,
 		}) => {
 			const h = harness()
+
 			await h.supervisor.start(spec("core"))
 			await h.supervisor.stopAll()
 			await Promise.resolve()
@@ -251,6 +256,7 @@ describe("createSupervisor", () => {
 			expect,
 		}) => {
 			const h = harness({ exitOnTerm: false })
+
 			await h.supervisor.start(spec("core"))
 			await h.supervisor.stopAll()
 
@@ -265,6 +271,7 @@ describe("createSupervisor", () => {
 		it("skips a child that already exited", async ({ expect }) => {
 			const h = harness()
 			await h.supervisor.start(spec("core"))
+
 			h.children[0]?.exit(1)
 			await Promise.resolve()
 			await h.supervisor.stopAll()

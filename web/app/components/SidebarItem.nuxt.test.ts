@@ -315,6 +315,7 @@ describe("<SidebarItem>", { concurrent: false }, () => {
 		const { wrapper } = await mountItem(
 			makeItem({ url: null, count: 3, countTooltip: "3 of 5 are used" }),
 		)
+
 		await wrapper.get("[data-slot='tooltip-trigger']").trigger("focus")
 		await nextTick()
 
@@ -433,6 +434,7 @@ describe("<SidebarItem>", { concurrent: false }, () => {
 			makeItem({ actions: [makeAction({ name: "Duplicate Page", fn: fn })] }),
 		)
 		await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
+
 		menuItem("Duplicate Page").click()
 		await nextTick()
 
@@ -455,6 +457,7 @@ describe("<SidebarItem>", { concurrent: false }, () => {
 		)
 		await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
 		await openSubMenu("Edit Tag")
+
 		teleportedButton("Done").click()
 		await nextTick()
 
@@ -491,6 +494,7 @@ describe("<SidebarItem>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		await mountDraggableItem()
+
 		nudge(0)
 		await nextTick()
 
@@ -502,6 +506,7 @@ describe("<SidebarItem>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		await mountDraggableItem()
+
 		await startDrag()
 		await nextTick()
 
@@ -513,6 +518,7 @@ describe("<SidebarItem>", { concurrent: false }, () => {
 		await mountDraggableItem()
 		await startDrag()
 		await nextTick()
+
 		endDrag()
 		await nextTick()
 
@@ -522,6 +528,7 @@ describe("<SidebarItem>", { concurrent: false }, () => {
 	it("asks to be moved into the row it was dropped on", async ({ expect }) => {
 		const dragged = await mountPair()
 		await startDrag()
+
 		await hover(TARGET_ROW)
 		endDrag()
 
@@ -535,6 +542,7 @@ describe("<SidebarItem>", { concurrent: false }, () => {
 	}) => {
 		const dragged = await mountPair()
 		await startDrag()
+
 		await hover(TARGET_ROW_TOP_EDGE)
 		endDrag()
 

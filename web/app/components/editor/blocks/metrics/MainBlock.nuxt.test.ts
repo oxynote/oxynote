@@ -280,6 +280,7 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 		const updateAttributes = vi.fn()
 		const uid = nextUid()
 		await mountBlock({ uid: uid, updateAttributes: updateAttributes })
+
 		const config = storedConfig(uid)
 		if (config) {
 			config.title = "Renamed"
@@ -294,6 +295,7 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 	}) => {
 		const updateAttributes = vi.fn()
 		const wrapper = await mountBlock({ updateAttributes: updateAttributes })
+
 		emitFrom(
 			wrapper,
 			VisualizationContainer,
@@ -325,6 +327,7 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 			},
 			underTooltipProvider: true,
 		})
+
 		const config = storedConfig(uid)
 		if (config) {
 			config.simulationPreset = MetricSimulationPreset.DiskUsage
@@ -350,6 +353,7 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 			},
 			underTooltipProvider: true,
 		})
+
 		const config = storedConfig(uid)
 		if (config) {
 			config.simulationPreset = null
@@ -397,6 +401,7 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountBlock({ underTooltipProvider: true })
+
 		emitFrom(wrapper, VisualizationContainer, "simulation-visible", true)
 		await nextTick()
 
@@ -407,6 +412,7 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountBlock()
+
 		emitFrom(wrapper, VisualizationContainer, "simulation-visible", false)
 		await nextTick()
 
@@ -478,6 +484,7 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 				},
 			},
 		})
+
 		const config = storedConfig(uid)
 		if (config) {
 			config.title = "Renamed"
@@ -521,6 +528,7 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 			updateAttributes: updateAttributes,
 			getPos: () => undefined,
 		})
+
 		const config = storedConfig(uid)
 		if (config) {
 			config.title = "Renamed"
@@ -537,6 +545,7 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 			updateAttributes: updateAttributes,
 			nodeAtPos: { attrs: { uid: "somebody-else" } },
 		})
+
 		const config = storedConfig(uid)
 		if (config) {
 			config.title = "Renamed"
@@ -553,6 +562,7 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 			updateAttributes: updateAttributes,
 			nodeAtPos: null,
 		})
+
 		const config = storedConfig(uid)
 		if (config) {
 			config.title = "Renamed"

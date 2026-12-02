@@ -253,6 +253,7 @@ describe("<signup>", { concurrent: false }, () => {
 			"GET",
 			"http://test.local/auth-realtime/api/auth-config",
 		)
+
 		const wrapper = await mountSuspended(Signup)
 		await config.reached
 
@@ -325,6 +326,7 @@ describe("<signup>", { concurrent: false }, () => {
 		seedAuthConfig({ methods: ["oidc"], oidcDisplayName: "Keycloak" })
 		const calls = mockSocialSignIn()
 		const wrapper = await mountSuspended(Signup)
+
 		await findButtonByText(
 			wrapper,
 			t("onboarding.signup.signup-oidc", { name: "Keycloak" }),
@@ -349,6 +351,7 @@ describe("<signup>", { concurrent: false }, () => {
 		arrangeRoute("?next=%2Faccept-invite%3Fid%3Dinvite-1")
 		const calls = mockSocialSignIn()
 		const wrapper = await mountSuspended(Signup)
+
 		await findButtonByText(
 			wrapper,
 			t("onboarding.signup.signup-google"),
@@ -371,6 +374,7 @@ describe("<signup>", { concurrent: false }, () => {
 		seedSlots(2)
 		const calls = mockSocialSignIn()
 		const wrapper = await mountSuspended(Signup)
+
 		await findButtonByText(
 			wrapper,
 			t("onboarding.signup.signup-google"),

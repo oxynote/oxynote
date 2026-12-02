@@ -145,6 +145,7 @@ describe("ParameterListSeparators", () => {
 		)
 		const { state, plugin } = makeState(doc)
 		const before = decorations(state, plugin)
+
 		// append a second item at the end of the list, which needs one
 		// more separator
 		let listEnd = -1

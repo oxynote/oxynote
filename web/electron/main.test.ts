@@ -650,6 +650,7 @@ describe("main", { concurrent: false }, () => {
 		it("opens a window on activate when none are open", async () => {
 			await importMain()
 			mocks.getAllWindowsMock.mockReturnValue([])
+
 			const activate = registeredListener(mocks.appOnMock, "activate")
 			activate()
 
@@ -659,6 +660,7 @@ describe("main", { concurrent: false }, () => {
 		it("does not open another window on activate when one exists", async () => {
 			await importMain()
 			mocks.getAllWindowsMock.mockReturnValue([{}])
+
 			const activate = registeredListener(mocks.appOnMock, "activate")
 			activate()
 

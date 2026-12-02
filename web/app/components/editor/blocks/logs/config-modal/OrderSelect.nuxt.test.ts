@@ -114,6 +114,7 @@ describe("<OrderSelect>", { concurrent: false }, () => {
 			isModified: true,
 			oldOrder: LogOrder.Desc,
 		})
+
 		const oldest = at(buttons(wrapper), OLDEST_FIRST)
 		const newest = at(buttons(wrapper), NEWEST_FIRST)
 

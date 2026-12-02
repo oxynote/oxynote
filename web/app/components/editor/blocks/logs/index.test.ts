@@ -146,10 +146,12 @@ describe("insertLogBlock", () => {
 
 			return chain
 		}
+
 		chain.focus = record("focus")
 		chain.deleteRange = record("deleteRange")
 		chain.insertLogBlock = record("insertLogBlock")
 		chain.run = record("run")
+
 		const editor = { chain: () => chain } as unknown as Editor
 		const range: Range = { from: 3, to: 7 }
 		insertLogBlock(editor, range)

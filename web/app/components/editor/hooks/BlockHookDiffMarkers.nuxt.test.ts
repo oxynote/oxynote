@@ -30,6 +30,7 @@ describe("<BlockHookDiffMarkers>", { concurrent: false }, () => {
 			{ uid: "block-1", rect: new DOMRect(50, 100, 600, 40) },
 			{ uid: "block-2", rect: new DOMRect(50, 160, 600, 40) },
 		])
+
 		const wrapper = await mountMarkers(editor, {
 			activeBranchHooks: [
 				urlHook("block-1", "https://new.test"),
@@ -184,6 +185,7 @@ describe("<BlockHookDiffMarkers>", { concurrent: false }, () => {
 		const wrapper = await mountMarkers(editor, {
 			activeBranchHooks: [urlHook("block-1", "https://new.test")],
 		})
+
 		blocks.set("block-1", new DOMRect(50, 300, 600, 40))
 		emitTransaction()
 		await nextTick()

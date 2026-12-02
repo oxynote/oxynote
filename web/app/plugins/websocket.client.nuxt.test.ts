@@ -93,6 +93,7 @@ describe("websocket.client", { concurrent: false }, () => {
 	}) => {
 		const { session, wsControl } = arrange(null)
 		await plugin(useNuxtApp())
+
 		session.value.data.data = { session: ACTIVE_SESSION }
 		await nextTick()
 
@@ -127,6 +128,7 @@ describe("websocket.client", { concurrent: false }, () => {
 	it("closes the connection when the session is lost", async ({ expect }) => {
 		const { session, wsControl } = arrange(ACTIVE_SESSION)
 		await plugin(useNuxtApp())
+
 		session.value.data.data = null
 		await nextTick()
 

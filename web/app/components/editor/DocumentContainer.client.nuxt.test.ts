@@ -287,6 +287,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		)
 		const { handlers } = stubSocket()
 		await mountContainer()
+
 		const before = calls.length
 		handlers.forEach((handler) => {
 			handler({ branchId: TARGET_BRANCH_ID })
@@ -463,6 +464,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountContainer({ allInitialSectionsLoaded: false })
+
 		await sync(BRANCH_ID)
 		await readyEditor(wrapper)
 
@@ -582,6 +584,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		await mountContainer()
+
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
 		await nextTick()
 
@@ -608,6 +611,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	}) => {
 		seedBranches({ branchId: BRANCH_ID, protected: true })
 		await mountContainer()
+
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
 		await nextTick()
 
@@ -620,6 +624,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	}) => {
 		seedAuthOrganization(organization("viewer"))
 		await mountContainer()
+
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
 		await nextTick()
 
@@ -661,6 +666,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		await mountContainer()
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "read-write" })
 		await nextTick()
+
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
 		await settleMutations()
 
@@ -683,6 +689,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		await mountContainer()
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "read-write" })
 		await nextTick()
+
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
 		await nextTick()
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
@@ -709,6 +716,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		await nextTick()
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "read-write" })
 		await nextTick()
+
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
 		await settleMutations()
 
@@ -727,6 +735,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		await mountContainer()
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "read-write" })
 		await nextTick()
+
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
 		await settleMutations()
 
@@ -762,6 +771,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		await mountContainer()
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
 		await nextTick()
+
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
 		seedBranches({ branchId: BRANCH_ID, protected: false })
 		await nextTick()
@@ -774,6 +784,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	}) => {
 		useEditorStore().updatePreloadedBranchIds([TARGET_BRANCH_ID])
 		await mountContainer()
+
 		providerFor(TARGET_BRANCH_ID).options.onAuthenticated({
 			scope: "readonly",
 		})
@@ -843,6 +854,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
 		providerFor(TARGET_BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
 		await nextTick()
+
 		useEditorStore().updateActiveBranchId(TARGET_BRANCH_ID)
 		await nextTick()
 
@@ -886,6 +898,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 
 	it("keeps read mode once the reader switches to it", async ({ expect }) => {
 		await mountContainer()
+
 		useEditorMeta().toggleIsEditable()
 		await nextTick()
 
@@ -897,6 +910,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	}) => {
 		seedBranches({ branchId: BRANCH_ID, protected: true })
 		await mountContainer()
+
 		useEditorMeta().setEditable(true)
 		await nextTick()
 
@@ -944,6 +958,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		const wrapper = await mountContainer()
 		await sync(BRANCH_ID)
 		const editor = fakeEditor()
+
 		emitFrom(wrapper, "ContentEditor", "editor-ready", editor)
 		await nextTick()
 
@@ -954,6 +969,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		const wrapper = await mountContainer()
 		await sync(BRANCH_ID)
 		const editor = { setEditable: vi.fn() }
+
 		emitFrom(wrapper, "NameEditor", "editor-ready", editor)
 		await nextTick()
 
@@ -967,6 +983,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		const wrapper = await mountContainer()
 		await sync(BRANCH_ID)
 		const editor = { setEditable: vi.fn() }
+
 		emitFrom(wrapper, "NameEditor", "editor-ready", editor)
 		await nextTick()
 
@@ -982,6 +999,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		// the diff renders against the content editor, so it only appears
 		// once ContentEditor has handed one over
 		emitFrom(wrapper, "ContentEditor", "editor-ready", fakeEditor())
+
 		useEditorStore().setReviewableDiffActive(true)
 		await nextTick()
 
@@ -993,6 +1011,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountContainer()
 		await sync(BRANCH_ID)
+
 		useEditorStore().setReviewableDiffActive(true)
 		await nextTick()
 
@@ -1003,6 +1022,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		useEditorStore().updateTargetBranchId(BRANCH_ID)
 		const wrapper = await mountContainer()
 		await sync(BRANCH_ID)
+
 		useEditorStore().setReviewableDiffActive(true)
 		await nextTick()
 
@@ -1012,6 +1032,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	it("passes a live icon change on", async ({ expect }) => {
 		const wrapper = await mountContainer()
 		await sync(BRANCH_ID)
+
 		emitFrom(wrapper, "NameEditor", "updated-live-icon", "mingcute:at-fill")
 		await nextTick()
 
@@ -1021,6 +1042,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	it("passes a settings request on", async ({ expect }) => {
 		const wrapper = await mountContainer()
 		await sync(BRANCH_ID)
+
 		emitFrom(wrapper, "ContentEditor", "open-settings", "github")
 		await nextTick()
 

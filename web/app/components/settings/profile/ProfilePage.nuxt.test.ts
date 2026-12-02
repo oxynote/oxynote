@@ -137,6 +137,7 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountSection()
 		await usernameInput(wrapper).setValue("half-typed")
+
 		seedAuthSession({
 			id: "u1",
 			email: "ada@oxynote.test",
@@ -319,6 +320,7 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 			url: "https://cdn.test/new.png",
 		}))
 		const wrapper = await mountSection()
+
 		await wrapper.get("input[type='file']").trigger("change")
 		await settleMutations()
 
@@ -381,6 +383,7 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 				notifications: true,
 			}))
 			const wrapper = await mountSection()
+
 			await wrapper.get("button[role='switch']").trigger("click")
 			await settleMutations()
 
@@ -397,6 +400,7 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 				throw createError({ status: 500 })
 			})
 			const wrapper = await mountSection()
+
 			await wrapper.get("button[role='switch']").trigger("click")
 			await settleMutations()
 

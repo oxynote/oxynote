@@ -74,6 +74,7 @@ describe("ensureSecrets", () => {
 
 	it("reuses the persisted secrets on later boots", ({ expect }) => {
 		const dir = tempDir()
+
 		const first = ensureSecrets(dir, noOverrides)
 		const second = ensureSecrets(dir, noOverrides)
 
@@ -86,6 +87,7 @@ describe("ensureSecrets", () => {
 
 	it("trims whitespace from a stored secret", ({ expect }) => {
 		const dir = tempDir()
+
 		mkdirSync(dir, { recursive: true })
 		writeFileSync(join(dir, "auth-secret"), "  stored-value\n")
 		const { secrets } = ensureSecrets(dir, noOverrides)
@@ -126,6 +128,7 @@ describe("ensureSecrets", () => {
 		expect,
 	}) => {
 		const dir = tempDir()
+
 		mkdirSync(dir, { recursive: true })
 		writeFileSync(join(dir, "data-source-encryption-key"), validKey)
 		const { secrets } = ensureSecrets(dir, noOverrides)
@@ -137,6 +140,7 @@ describe("ensureSecrets", () => {
 		expect,
 	}) => {
 		const dir = tempDir()
+
 		ensureSecrets(dir, {
 			authSecret: "operator-provided",
 			dataSourceEncryptionKeys: undefined,
@@ -163,6 +167,7 @@ describe("ensureSecrets", () => {
 		expect,
 	}) => {
 		const dir = tempDir()
+
 		// an empty pre-existing file reads as absent, and the wx write
 		// then fails on it
 		mkdirSync(dir, { recursive: true })

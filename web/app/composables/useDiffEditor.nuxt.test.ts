@@ -103,6 +103,7 @@ describe("useDiffEditor", { concurrent: false }, () => {
 			() => makeYdoc("one"),
 			CONTENT_STUB_EXTENSIONS,
 		)
+
 		target.value = makeYdoc("two")
 		await nextTick()
 

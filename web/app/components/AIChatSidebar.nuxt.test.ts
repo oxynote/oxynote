@@ -86,6 +86,7 @@ describe("<AIChatSidebar>", { concurrent: false }, () => {
 		const editorStore = useEditorStore()
 		editorStore.aiAssistantOpen = true
 		const wrapper = await mountSidebar()
+
 		emitFrom(wrapper, "Sheet", "update:open", false)
 		await nextTick()
 

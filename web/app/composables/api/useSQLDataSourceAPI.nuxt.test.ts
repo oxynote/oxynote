@@ -129,6 +129,7 @@ describe("useSQLDataSourceAPI", { concurrent: false }, () => {
 			const api = makeSQLDataSourceAPI()
 			const labels = runInApp(() => api.useSQLLabels("ds1", params, true))
 			await labels.refresh()
+
 			params.value = { ...params.value, variableValues: { env: "dev" } }
 			await labels.refresh()
 

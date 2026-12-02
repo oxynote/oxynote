@@ -252,6 +252,7 @@ describe("<ContentEditor>", { concurrent: false }, () => {
 		await vi.waitFor(() => {
 			expect(wrapper.emitted("editor-ready")).toHaveLength(1)
 		}, WAIT_FOR_OPTIONS)
+
 		editorOf(wrapper).commands.setTextSelection(3)
 		await nextTick()
 
@@ -272,6 +273,7 @@ describe("<ContentEditor>", { concurrent: false }, () => {
 		await vi.waitFor(() => {
 			expect(wrapper.emitted("editor-ready")).toHaveLength(1)
 		}, WAIT_FOR_OPTIONS)
+
 		editorOf(wrapper).commands.setTextSelection(2)
 		await nextTick()
 
@@ -286,6 +288,7 @@ describe("<ContentEditor>", { concurrent: false }, () => {
 		await vi.waitFor(() => {
 			expect(wrapper.emitted("editor-ready")).toHaveLength(1)
 		}, WAIT_FOR_OPTIONS)
+
 		useEditorStore().activateMetricBlockConfig("metric-1")
 		await nextTick()
 
@@ -305,6 +308,7 @@ describe("<ContentEditor>", { concurrent: false }, () => {
 		}, WAIT_FOR_OPTIONS)
 		useEditorStore().activateMetricBlockConfig("metric-1")
 		await nextTick()
+
 		useEditorStore().activateMetricBlockConfig(null)
 		await nextTick()
 
@@ -319,6 +323,7 @@ describe("<ContentEditor>", { concurrent: false }, () => {
 		await vi.waitFor(() => {
 			expect(wrapper.emitted("editor-ready")).toHaveLength(1)
 		}, WAIT_FOR_OPTIONS)
+
 		useEditorStore().activateLogBlockConfig("log-1")
 		await nextTick()
 
@@ -341,6 +346,7 @@ describe("<ContentEditor>", { concurrent: false }, () => {
 		}, WAIT_FOR_OPTIONS)
 		useEditorStore().activateLogBlockConfig("log-1")
 		await nextTick()
+
 		editorOf(wrapper).commands.setTextSelection(3)
 		await nextTick()
 
@@ -397,6 +403,7 @@ describe("<ContentEditor>", { concurrent: false }, () => {
 			expect(wrapper.emitted("editor-ready")).toHaveLength(1)
 		}, WAIT_FOR_OPTIONS)
 		const called = watchCommands(editorOf(wrapper))
+
 		useEditorStore().setReviewableDiffActive(false)
 		await nextTick()
 		await nextTick()
@@ -415,6 +422,7 @@ describe("<ContentEditor>", { concurrent: false }, () => {
 			expect(wrapper.emitted("editor-ready")).toHaveLength(1)
 		}, WAIT_FOR_OPTIONS)
 		const called = watchCommands(editorOf(wrapper))
+
 		useEditorStore().setReviewableDiffActive(true)
 		await nextTick()
 		await nextTick()
@@ -429,6 +437,7 @@ describe("<ContentEditor>", { concurrent: false }, () => {
 		await vi.waitFor(() => {
 			expect(wrapper.emitted("editor-ready")).toHaveLength(1)
 		}, WAIT_FOR_OPTIONS)
+
 		emitFrom(wrapper, BlockHandle, "open-settings", "github")
 		await nextTick()
 

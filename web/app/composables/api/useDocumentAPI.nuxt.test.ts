@@ -187,6 +187,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 				makeElem(DOC_ID_2, "Doc B"),
 			])
 			const api = makeDocumentAPI()
+
 			const pending = api.updateDocumentTree.mutateAsync({
 				id: DOC_ID_2,
 				parentId: null,
@@ -223,6 +224,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 				}),
 			])
 			const api = makeDocumentAPI()
+
 			const pending = api.updateDocumentTree.mutateAsync({
 				id: DOC_ID,
 				parentId: DOC_ID_2,
@@ -256,6 +258,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 				}),
 			])
 			const api = makeDocumentAPI()
+
 			const pending = api.updateDocumentTree.mutateAsync({
 				id: CHILD_ID,
 				parentId: null,
@@ -316,12 +319,14 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 				makeElem(DOC_ID_2, "Doc B"),
 			])
 			const api = makeDocumentAPI()
+
 			const pending = api.updateDocumentTree.mutateAsync({
 				id: DOC_ID_2,
 				parentId: null,
 				insertBeforeId: DOC_ID,
 			})
 			await put.reached
+
 			// divergent data written after the optimistic move must survive
 			// the failure
 			seedQueryData(TREE_KEY, [makeElem(CHILD_ID, "Divergent")])
@@ -338,6 +343,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			const post = mockDeferredEndpoint("POST", "/api/documents")
 			seedQueryData(TREE_KEY, [])
 			const api = makeDocumentAPI()
+
 			const pending = api.createDocument.mutateAsync({
 				name: "Doc A",
 				icon: "icon-a",
@@ -385,6 +391,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			const post = mockDeferredEndpoint("POST", "/api/documents")
 			seedQueryData(TREE_KEY, [])
 			const api = makeDocumentAPI()
+
 			const pending = api.createDocument.mutateAsync({
 				name: "Doc A",
 				icon: "icon-a",
@@ -421,6 +428,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			const post = mockDeferredEndpoint("POST", "/api/documents")
 			seedQueryData(TREE_KEY, [makeElem(DOC_ID, "Doc A")])
 			const api = makeDocumentAPI()
+
 			const pending = api.createDocument.mutateAsync({
 				name: "Doc B",
 				icon: "icon-b",
@@ -447,6 +455,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 				makeElem(DOC_ID, "Doc A", { children: [makeElem(CHILD_ID, "Child")] }),
 			])
 			const api = makeDocumentAPI()
+
 			const pending = api.createDocument.mutateAsync({
 				name: "Doc B",
 				icon: "icon-b",
@@ -497,12 +506,14 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			const post = mockDeferredEndpoint("POST", "/api/documents")
 			seedQueryData(TREE_KEY, [])
 			const api = makeDocumentAPI()
+
 			const pending = api.createDocument.mutateAsync({
 				name: "Doc A",
 				icon: "icon-a",
 				parentId: null,
 			})
 			await post.reached
+
 			seedQueryData(TREE_KEY, [makeElem(CHILD_ID, "Divergent")])
 			post.reject(createError({ status: 500 }))
 
@@ -541,6 +552,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			const api = makeDocumentAPI()
 			const tagAPI = runInApp(() => useTagAPI())
 			await tagAPI.fetchTagTree.refresh()
+
 			const pending = api.deleteDocument.mutateAsync(DOC_ID)
 			await del.reached
 
@@ -565,6 +577,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 				makeElem(DOC_ID, "Doc A", { children: [makeElem(CHILD_ID, "Child")] }),
 			])
 			const api = makeDocumentAPI()
+
 			const pending = api.deleteDocument.mutateAsync(CHILD_ID)
 			await del.reached
 
@@ -597,8 +610,10 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			const del = mockDeferredEndpoint("DELETE", `/api/documents/${DOC_ID}`)
 			seedQueryData(TREE_KEY, [makeElem(DOC_ID, "Doc A")])
 			const api = makeDocumentAPI()
+
 			const pending = api.deleteDocument.mutateAsync(DOC_ID)
 			await del.reached
+
 			seedQueryData(TREE_KEY, [makeElem(CHILD_ID, "Divergent")])
 			del.reject(createError({ status: 500 }))
 
@@ -672,6 +687,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			const api = makeDocumentAPI()
 			const tagAPI = runInApp(() => useTagAPI())
 			await tagAPI.fetchTagTree.refresh()
+
 			const pending = api.duplicateDocument.mutateAsync(DOC_ID)
 			await post.reached
 
@@ -711,6 +727,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 				makeElem(DOC_ID, "Doc A", { children: [makeElem(CHILD_ID, "Child")] }),
 			])
 			const api = makeDocumentAPI()
+
 			const pending = api.duplicateDocument.mutateAsync(CHILD_ID)
 			await post.reached
 
@@ -740,6 +757,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			)
 			seedQueryData(TREE_KEY, [makeElem(DOC_ID, "Doc A")])
 			const api = makeDocumentAPI()
+
 			const pending = api.duplicateDocument.mutateAsync(DOC_ID_2)
 			await post.reached
 
@@ -780,8 +798,10 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			)
 			seedQueryData(TREE_KEY, [makeElem(DOC_ID, "Doc A")])
 			const api = makeDocumentAPI()
+
 			const pending = api.duplicateDocument.mutateAsync(DOC_ID)
 			await post.reached
+
 			seedQueryData(TREE_KEY, [makeElem(CHILD_ID, "Divergent")])
 			post.reject(createError({ status: 500 }))
 
@@ -836,6 +856,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 				makeSearchPage([], null),
 			)
 			const api = makeDocumentAPI()
+
 			const search = runInApp(() =>
 				api.useSearchDocuments({ q: "r", currentDocId: null }),
 			)
@@ -850,6 +871,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 				makeSearchPage([], null),
 			)
 			const api = makeDocumentAPI()
+
 			const search = runInApp(() =>
 				api.useSearchDocuments({ q: "", currentDocId: DOC_ID }),
 			)
@@ -898,6 +920,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			await search.refresh()
 			disposeMockEndpoints()
 			const pending = mockDeferredEndpoint("GET", "/api/documents/search")
+
 			params.value = { q: "runs", currentDocId: null }
 			await pending.reached
 
@@ -919,6 +942,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			const params = ref({ q: "run", currentDocId: null })
 			const search = runInApp(() => api.useSearchDocuments(params))
 			await search.refresh()
+
 			params.value = { q: "", currentDocId: null }
 			await flushPromises()
 
@@ -983,6 +1007,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 				results: [],
 			}))
 			const api = makeDocumentAPI()
+
 			const list = runInApp(() => api.useFetchRecentDocuments("search", false))
 			await flushPromises()
 
@@ -1167,6 +1192,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			)
 			seedQueryData(TREE_KEY, [makeElem(DOC_ID, "Doc A")])
 			const api = makeDocumentAPI()
+
 			const pending = api.updateDocumentBranch.mutateAsync({
 				id: DOC_ID,
 				branchId: BRANCH_ID,
@@ -1219,12 +1245,14 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			)
 			seedQueryData(TREE_KEY, [makeElem(DOC_ID, "Doc A")])
 			const api = makeDocumentAPI()
+
 			const pending = api.updateDocumentBranch.mutateAsync({
 				id: DOC_ID,
 				branchId: BRANCH_ID,
 				protectedMode: true,
 			})
 			await put.reached
+
 			seedQueryData(TREE_KEY, [makeElem(CHILD_ID, "Divergent")])
 			put.reject(createError({ status: 500 }))
 
@@ -1348,11 +1376,13 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			)
 			seedQueryData(BRANCHES_KEY, [makeBranch(BRANCH_ID, "main")])
 			const api = makeDocumentAPI()
+
 			const pending = api.createDocumentBranch.mutateAsync({
 				docId: DOC_ID,
 				req: { branch: "draft", sourceBranchId: BRANCH_ID },
 			})
 			await post.reached
+
 			seedQueryData(BRANCHES_KEY, [makeBranch(BRANCH_ID_2, "divergent")])
 			post.reject(createError({ status: 500 }))
 
@@ -1458,11 +1488,13 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			)
 			seedQueryData(BRANCHES_KEY, [makeBranch(BRANCH_ID, "main")])
 			const api = makeDocumentAPI()
+
 			const pending = api.deleteDocumentBranch.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
 			})
 			await del.reached
+
 			seedQueryData(BRANCHES_KEY, [makeBranch(BRANCH_ID_2, "divergent")])
 			del.reject(createError({ status: 500 }))
 
@@ -1530,6 +1562,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			await hooks.refresh()
 			await tags.refresh()
 			await tagAPI.fetchTagTree.refresh()
+
 			await api.mergeDocumentBranches.mutateAsync({
 				docId: DOC_ID,
 				fromBranchId: BRANCH_ID,
@@ -1790,12 +1823,14 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			seedAuth()
 			seedQueryData(REVIEWERS_KEY, [makeReviewer(USER_ID, false)])
 			const api = makeDocumentAPI()
+
 			const pending = api.updateBranchApproval.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
 				approved: true,
 			})
 			await put.reached
+
 			seedQueryData(REVIEWERS_KEY, [makeReviewer(USER_ID_2, true)])
 			put.reject(createError({ status: 500 }))
 
@@ -1953,12 +1988,14 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			seedAuth()
 			seedQueryData(REVIEWERS_KEY, [])
 			const api = makeDocumentAPI()
+
 			const pending = api.inviteBranchReviewer.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
 				userId: USER_ID_2,
 			})
 			await post.reached
+
 			seedQueryData(REVIEWERS_KEY, [makeReviewer(USER_ID, true)])
 			post.reject(createError({ status: 500 }))
 
@@ -2078,12 +2115,14 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			)
 			seedQueryData(REVIEWERS_KEY, [makeReviewer(USER_ID_2, false)])
 			const api = makeDocumentAPI()
+
 			const pending = api.removeBranchReviewer.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
 				userId: USER_ID_2,
 			})
 			await del.reached
+
 			seedQueryData(REVIEWERS_KEY, [makeReviewer(USER_ID, true)])
 			del.reject(createError({ status: 500 }))
 

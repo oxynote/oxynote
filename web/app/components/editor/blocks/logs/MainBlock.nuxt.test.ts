@@ -285,6 +285,7 @@ describe("<LogMainBlock>", { concurrent: false }, () => {
 		mockEndpoint("GET", `/api/data-sources/${DATA_SOURCE_ID}/logs`, () =>
 			logsResult([makeLog("deploy finished", "11:57:00Z")]),
 		)
+
 		const wrapper = await mountBlock({ attrs: queryingAttrs() })
 		await settleLogRequests()
 		const title = wrapper.get(".text-2base")
@@ -312,6 +313,7 @@ describe("<LogMainBlock>", { concurrent: false }, () => {
 			logsResult([makeLog("deploy finished", "11:57:00Z")]),
 		)
 		useEditorStore().setReviewableDiffActive(input)
+
 		const wrapper = await mountBlock({ attrs: queryingAttrs() })
 		await settleLogRequests()
 
@@ -329,6 +331,7 @@ describe("<LogMainBlock>", { concurrent: false }, () => {
 			logsResult([makeLog("deploy finished", "11:57:00Z")]),
 		)
 		useEditorStore().setReviewableDiffActive(true)
+
 		const wrapper = await mountBlock({
 			attrs: {
 				...queryingAttrs(),

@@ -144,6 +144,7 @@ describe("<WorkspaceMemberRemovalAction>", { concurrent: false }, () => {
 			member: { id: "member-1" },
 		}))
 		const wrapper = await mountAction(makeMember())
+
 		await findButtonByText(
 			wrapper,
 			t("settings.action-modals.workspace-member-removal.submit-button"),

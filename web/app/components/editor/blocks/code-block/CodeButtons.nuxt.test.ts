@@ -150,6 +150,7 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 				{ textContent: GO_SNIPPET },
 			),
 		})
+
 		reportUpdate(editor)
 		await nextTick()
 
@@ -166,6 +167,7 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 			textContent: GO_SNIPPET,
 			editor: editor,
 		})
+
 		reportUpdate(editor)
 		await nextTick()
 
@@ -177,6 +179,7 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 	}) => {
 		const editor = makeEditor()
 		await mountEdited(editor)
+
 		reportUpdate(editor)
 		await vi.advanceTimersByTimeAsync(STORE_DELAY_MS - 1)
 
@@ -200,6 +203,7 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 	it("stores nothing for a remote change", async ({ expect }) => {
 		const editor = makeEditor()
 		await mountEdited(editor)
+
 		reportUpdate(editor, true)
 		await vi.advanceTimersByTimeAsync(STORE_DELAY_MS)
 
@@ -213,6 +217,7 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 			state: makeEditorState({ from: 10, to: 10 }),
 		})
 		await mountEdited(editor)
+
 		reportUpdate(editor)
 		await vi.advanceTimersByTimeAsync(STORE_DELAY_MS)
 
@@ -222,6 +227,7 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 	it("stores nothing over a language the user picked", async ({ expect }) => {
 		const editor = makeEditor()
 		await mountEdited(editor, { language: "python" })
+
 		reportUpdate(editor)
 		await vi.advanceTimersByTimeAsync(STORE_DELAY_MS)
 
@@ -233,6 +239,7 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 	}) => {
 		const editor = makeEditor()
 		await mountEdited(editor, { language: "go", auto: true })
+
 		reportUpdate(editor)
 		await vi.advanceTimersByTimeAsync(STORE_DELAY_MS)
 
@@ -242,6 +249,7 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 	it("stores nothing once unmounted", async ({ expect }) => {
 		const editor = makeEditor()
 		const wrapper = await mountEdited(editor)
+
 		reportUpdate(editor)
 		wrapper.unmount()
 		await vi.advanceTimersByTimeAsync(STORE_DELAY_MS)
@@ -266,6 +274,7 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 			.spyOn(navigator.clipboard, "writeText")
 			.mockResolvedValue(undefined)
 		const wrapper = await mountButtons({ textContent: GO_SNIPPET })
+
 		await copyButton(wrapper).trigger("click")
 		await flushPromises()
 
@@ -279,6 +288,7 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 			.spyOn(navigator.clipboard, "writeText")
 			.mockResolvedValue(undefined)
 		const wrapper = await mountButtons()
+
 		await copyButton(wrapper).trigger("click")
 		await flushPromises()
 

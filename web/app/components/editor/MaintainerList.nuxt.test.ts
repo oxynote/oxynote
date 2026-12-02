@@ -105,6 +105,7 @@ describe("<MaintainerList>", { concurrent: false }, () => {
 		await vi.waitFor(() => {
 			expect(wrapper.text()).toContain(t("editor.name-editor.maintainers"))
 		}, WAIT_FOR_OPTIONS)
+
 		await wrapper.get("[data-slot='popover-trigger']").trigger("click")
 		await nextTick()
 

@@ -120,6 +120,7 @@ describe("useMetricDataSourceAPI", { concurrent: false }, () => {
 			const api = makePrometheusDataSourceAPI()
 			const lookup = runInApp(() => api.useMetricLabels("ds1", params, true))
 			await lookup.refresh()
+
 			params.value = { ...params.value, variableValues: { env: "dev" } }
 			await lookup.refresh()
 
@@ -212,6 +213,7 @@ describe("useMetricDataSourceAPI", { concurrent: false }, () => {
 				api.useMetricLabelValues("ds1", params, true),
 			)
 			await lookup.refresh()
+
 			params.value = { ...params.value, variableValues: { env: "dev" } }
 			await lookup.refresh()
 
@@ -285,6 +287,7 @@ describe("useMetricDataSourceAPI", { concurrent: false }, () => {
 			const api = makePrometheusDataSourceAPI()
 			const lookup = runInApp(() => api.useMetricSeries("ds1", params, true))
 			await lookup.refresh()
+
 			params.value = { ...params.value, variableValues: { env: "dev" } }
 			await lookup.refresh()
 

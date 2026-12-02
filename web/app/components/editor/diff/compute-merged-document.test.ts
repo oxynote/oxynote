@@ -145,6 +145,7 @@ describe("computeMergedDocument", () => {
 	it("shows a reordered pair as one kept block plus a remove and an add", () => {
 		const original = doc(paragraph("alpha", "u1"), paragraph("beta", "u2"))
 		const modified = doc(paragraph("beta", "u2"), paragraph("alpha", "u1"))
+
 		const result = computeMergedDocument(original, modified)
 		const statuses = shape(result)
 		const count = (status: DiffStatus) =>

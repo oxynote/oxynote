@@ -90,6 +90,7 @@ describe("<Panel>", { concurrent: false }, () => {
 		}) => {
 			mockTree(fullTree())
 			const wrapper = await mountPanel()
+
 			await findButtonByText(
 				wrapper,
 				t("variable.actions.show-one-list"),
@@ -182,6 +183,7 @@ describe("<Panel>", { concurrent: false }, () => {
 		seedAuthSession({ id: "u1" })
 		seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
 		const wrapper = await mountEditing()
+
 		seedAuthOrganization({ members: [{ userId: "u1", role: "viewer" }] })
 		await nextTick()
 
@@ -245,6 +247,7 @@ describe("<Panel>", { concurrent: false }, () => {
 				wrapper,
 				t("variable.actions.add-variable"),
 			).trigger("click")
+
 			emitFrom(wrapper, VariableForm, "close")
 			await nextTick()
 
@@ -468,6 +471,7 @@ describe("<Panel>", { concurrent: false }, () => {
 
 	it("shows a spinner while the variables load", async ({ expect }) => {
 		const request = mockDeferredEndpoint("GET", TREE_URL)
+
 		const wrapper = await mountPanel()
 		await request.reached
 
@@ -481,6 +485,7 @@ describe("<Panel>", { concurrent: false }, () => {
 		mockEndpoint("GET", TREE_URL, () => {
 			throw createError({ status: 500 })
 		})
+
 		const wrapper = await mountPanel()
 		await settleMutations()
 

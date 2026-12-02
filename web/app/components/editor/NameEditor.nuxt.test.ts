@@ -346,6 +346,7 @@ describe("<NameEditor>", { concurrent: false }, () => {
 	it("stores a newly picked icon on the branch", async ({ expect }) => {
 		const active = makeBranch()
 		const wrapper = await mountEditor({ active: active })
+
 		emitFrom(wrapper, IconPicker, "select", "mingcute:hashtag-fill")
 		await nextTick()
 
@@ -358,6 +359,7 @@ describe("<NameEditor>", { concurrent: false }, () => {
 	it("follows an icon change made by a collaborator", async ({ expect }) => {
 		const active = makeBranch()
 		const wrapper = await mountEditor({ active: active })
+
 		active.ydoc.getText("icon").delete(0, active.ydoc.getText("icon").length)
 		active.ydoc.getText("icon").insert(0, "mingcute:at-fill")
 		await nextTick()
@@ -614,6 +616,7 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		await handle.trigger("mouseleave")
 		// the menu's outside-click listener is attached a task after it opens
 		await new Promise((resolve) => setTimeout(resolve, 0))
+
 		document.body.dispatchEvent(
 			new PointerEvent("pointerdown", { bubbles: true, button: 0 }),
 		)
@@ -631,6 +634,7 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		await handle.trigger("pointerdown", { button: 0 })
 		await handle.trigger("click")
 		await nextTick()
+
 		await handle.trigger("pointerdown", { button: 0 })
 		await handle.trigger("click")
 		await nextTick()
@@ -677,6 +681,7 @@ describe("<NameEditor>", { concurrent: false }, () => {
 
 	it("keeps the hook handle while a diff is on", async ({ expect }) => {
 		const wrapper = await mountEditor({ target: makeBranch() })
+
 		useEditorStore().setReviewableDiffActive(true)
 		await nextTick()
 
@@ -691,6 +696,7 @@ describe("<NameEditor>", { concurrent: false }, () => {
 			activeBranchHooks: [pageHook("https://new.test")],
 			targetBranchHooks: [pageHook("https://old.test")],
 		})
+
 		useEditorStore().setReviewableDiffActive(true)
 		await nextTick()
 
@@ -724,6 +730,7 @@ describe("<NameEditor>", { concurrent: false }, () => {
 			activeBranchHooks: [pageHook("https://same.test")],
 			targetBranchHooks: [pageHook("https://same.test")],
 		})
+
 		useEditorStore().setReviewableDiffActive(true)
 		await nextTick()
 
@@ -856,6 +863,7 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountEditor()
 		vi.useFakeTimers()
+
 		await findButtonByText(
 			wrapper,
 			t("editor.name-editor.review-workflow.approve.title"),
@@ -881,6 +889,7 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountEditor()
 		vi.useFakeTimers()
+
 		await findButtonByText(
 			wrapper,
 			t("editor.name-editor.review-workflow.approve.title"),
@@ -894,6 +903,7 @@ describe("<NameEditor>", { concurrent: false }, () => {
 	it("switches the action to merging the branch", async ({ expect }) => {
 		useEditorStore().setBranchReviewableActionsActive(true)
 		const wrapper = await mountEditor()
+
 		await openActionMenu(wrapper)
 		menuItem(t("editor.name-editor.review-workflow.merge.title")).click()
 		await nextTick()
@@ -960,6 +970,7 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		menuItem(t("editor.name-editor.review-workflow.merge.title")).click()
 		await nextTick()
 		vi.useFakeTimers()
+
 		await findButtonByText(
 			wrapper,
 			t("editor.name-editor.review-workflow.merge.title"),
@@ -992,6 +1003,7 @@ describe("<NameEditor>", { concurrent: false }, () => {
 			wrapper,
 			t("editor.name-editor.review-workflow.merge.title"),
 		).trigger("click")
+
 		seedAuthOrganization({ members: [{ userId: ME, role: "viewer" }] })
 		await vi.advanceTimersByTimeAsync(REVIEWABLE_ACTION_DELAY_MS)
 		await settleMutations()
@@ -1025,6 +1037,7 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		await openActionMenu(wrapper)
 		menuItem(t("editor.name-editor.review-workflow.merge.title")).click()
 		await nextTick()
+
 		seedAuthOrganization({ members: [{ userId: ME, role: "viewer" }] })
 		await nextTick()
 
@@ -1048,6 +1061,7 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		useEditorStore().setBranchReviewableActionsActive(true)
 		await mountEditor({ target: makeBranch() })
 		useEditorStore().setReviewableDiffActive(true)
+
 		useEditorStore().setBranchReviewableActionsActive(false)
 		await nextTick()
 

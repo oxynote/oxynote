@@ -101,6 +101,7 @@ describe("<GridView>", { concurrent: false }, () => {
 
 	it("follows the grid's width as it changes", async ({ expect }) => {
 		const wrapper = await mountNodeView(GridView, { node: grid() })
+
 		gridContent.width.value = 896
 		await nextTick()
 

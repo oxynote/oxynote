@@ -210,6 +210,7 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		const editor = mountEditor([paragraph("one"), paragraph("two")])
 		const p2 = q(editor, "p", 1)
 		const rect = p2.getBoundingClientRect()
+
 		// an overlay outside the editor DOM, covering the second
 		// paragraph, like the drag handle itself does
 		const overlay = document.createElement("div")
@@ -235,6 +236,7 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		const editor = mountEditor([paragraph("one"), paragraph("two")])
 		const p2 = q(editor, "p", 1)
 		const rect = p2.getBoundingClientRect()
+
 		// no ignore class this time: the element simply has no position in
 		// the document, so posAtDOM reports none for it or its ancestors
 		const overlay = document.createElement("div")
@@ -348,6 +350,7 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		// and answers the hit test for its <li>, so the probe needs room to
 		// its left to reach the <ul> itself
 		ul.style.paddingLeft = "80px"
+
 		const x = ul.getBoundingClientRect().left + 8
 		const y = center(li2).y
 

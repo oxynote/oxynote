@@ -328,6 +328,7 @@ describe("UniqueID", () => {
 		}) => {
 			const h = harness([paragraph()])
 			const { transform, paste } = pasteProps(h.plugin)
+
 			paste()
 			const result = transform(
 				slice(h, paragraph("a", "id1"), blockquote(paragraph("b", "id2"))),
@@ -347,6 +348,7 @@ describe("UniqueID", () => {
 		}) => {
 			const h = harness([paragraph()])
 			const { transform, paste } = pasteProps(h.plugin)
+
 			paste()
 			transform(slice(h, paragraph("a", "id1")))
 			const second = transform(slice(h, paragraph("a", "id1")))
@@ -357,6 +359,7 @@ describe("UniqueID", () => {
 		it("strips ids from content dropped from another source", ({ expect }) => {
 			const h = harness([paragraph()])
 			const { transform, drop } = pasteProps(h.plugin)
+
 			drop(fakeView({}), dropEvent("move"))
 			const result = transform(slice(h, paragraph("a", "id1")))
 
@@ -384,6 +387,7 @@ describe("UniqueID", () => {
 				event: DragEvent,
 			) => void
 			dragstart({ target: {} } as unknown as DragEvent)
+
 			drop(view, dropEvent("uninitialized"))
 			const result = transform(slice(h, paragraph("a", "id1")))
 

@@ -226,6 +226,7 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountHandle()
 		hoverNode(wrapper, 10)
+
 		handleCallback(wrapper, "onNodeHold")()
 		await nextTick()
 
@@ -241,6 +242,7 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		const wrapper = await mountHandle()
 		hoverNode(wrapper, 10)
 		handleCallback(wrapper, "onNodeHold")()
+
 		handleCallback(wrapper, "onNodeHoldEnd")()
 		await nextTick()
 
@@ -377,6 +379,7 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		hoverNode(wrapper, 10)
 		await nextTick()
 		await openBlockMenu(wrapper)
+
 		hoverNode(wrapper, 10, null)
 		await nextTick()
 
@@ -385,6 +388,7 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 
 	it("reports the block it shows on", async ({ expect }) => {
 		const wrapper = await mountHandle()
+
 		hoverNode(wrapper, 10)
 		await nextTick()
 
@@ -397,6 +401,7 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		const wrapper = await mountHandle()
 		hoverNode(wrapper, 10)
 		await nextTick()
+
 		hoverNode(wrapper, 10, null)
 		await nextTick()
 
@@ -474,6 +479,7 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		const wrapper = await mountHandle()
 		await openBlockMenu(wrapper)
 		vi.useFakeTimers()
+
 		await openBlockMenu(wrapper)
 		await vi.advanceTimersByTimeAsync(MENU_CLOSE_ANIMATION_MS)
 
@@ -531,6 +537,7 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		hoverNode(wrapper, 10)
 		await nextTick()
 		await openBlockMenu(wrapper)
+
 		menuItem(t("editor.drag-handle.options.add-node-comment")).click()
 		await nextTick()
 

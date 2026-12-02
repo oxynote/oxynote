@@ -124,6 +124,7 @@ describe("<HookMenuHeader>", { concurrent: false }, () => {
 			statuses: ["triggered", "needs-attention"],
 		})
 		const [pill] = pills()
+
 		pill?.dispatchEvent(new FocusEvent("focus"))
 		await nextTick()
 

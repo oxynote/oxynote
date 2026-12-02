@@ -249,6 +249,7 @@ describe("<MetricDiffDetails>", { concurrent: false }, () => {
 		mockEndpoint("GET", "/api/data-sources", () => [
 			{ id: "ds-1", name: "Demo", type: "prometheus", url: "demo://x" },
 		])
+
 		const wrapper = await mountDetails(
 			{ dataSourceId: "ds-gone" },
 			{ dataSourceId: "ds-1" },

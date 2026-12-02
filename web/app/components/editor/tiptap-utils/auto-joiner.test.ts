@@ -150,6 +150,7 @@ describe("AutoJoiner", () => {
 			paragraph("x"),
 			list("bulletList", "listItem", "b"),
 		])
+
 		// delete only the paragraph's text, leaving the empty paragraph
 		// itself between the two lists
 		const from = state.doc.child(0).nodeSize + 1

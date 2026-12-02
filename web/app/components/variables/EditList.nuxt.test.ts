@@ -189,6 +189,7 @@ describe("<EditList>", { concurrent: false }, () => {
 				() => null,
 			)
 			const wrapper = await mountList(fullTree())
+
 			dropRow(wrapper, GROUP_DEPLOYS, {
 				parentId: null,
 				insertBeforeId: GROUP_ENV,
@@ -206,6 +207,7 @@ describe("<EditList>", { concurrent: false }, () => {
 			mockTree(fullTree())
 			const calls = mockEndpoint("PUT", "/api/variables/tree", () => null)
 			const wrapper = await mountList(fullTree())
+
 			dropRow(wrapper, VAR_ENV, {
 				parentId: GROUP_DEPLOYS,
 				insertBeforeId: null,
@@ -231,6 +233,7 @@ describe("<EditList>", { concurrent: false }, () => {
 				() => null,
 			)
 			const wrapper = await mountList(fullTree())
+
 			dropRow(wrapper, GROUP_ENV, {
 				parentId: null,
 				insertBeforeId: GROUP_DEPLOYS,
@@ -252,6 +255,7 @@ describe("<EditList>", { concurrent: false }, () => {
 				throw createError({ status: 500 })
 			})
 			const wrapper = await mountList(fullTree())
+
 			dropRow(wrapper, VAR_ENV, {
 				parentId: GROUP_DEPLOYS,
 				insertBeforeId: null,
@@ -275,6 +279,7 @@ describe("<EditList>", { concurrent: false }, () => {
 				refuseForRole(event),
 			)
 			const wrapper = await mountList(fullTree())
+
 			dropRow(wrapper, VAR_ENV, {
 				parentId: GROUP_DEPLOYS,
 				insertBeforeId: null,
@@ -294,6 +299,7 @@ describe("<EditList>", { concurrent: false }, () => {
 				refuseForRole(event),
 			)
 			const wrapper = await mountList(fullTree())
+
 			dropRow(wrapper, GROUP_DEPLOYS, {
 				parentId: null,
 				insertBeforeId: GROUP_ENV,

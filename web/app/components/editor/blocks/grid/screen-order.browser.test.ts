@@ -152,6 +152,7 @@ describe("moveTabFocus", { concurrent: false }, () => {
 			key: "Enter",
 			cancelable: true,
 		})
+
 		focus("c1")
 		grid.dispatchEvent(event)
 

@@ -391,6 +391,7 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		])
 		const wrapper = await mountList()
 		await openPopover(wrapper)
+
 		popoverButton(
 			t("editor.name-editor.reviewer-popover.invite-button"),
 		).click()
@@ -409,6 +410,7 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		seedReviewers(TARGET_BRANCH_ID, [])
 		const wrapper = await mountList()
 		await openPopover(wrapper)
+
 		popoverButton(
 			t("editor.name-editor.reviewer-popover.invite-button"),
 		).click()

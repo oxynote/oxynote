@@ -57,6 +57,7 @@ describe("<TagEditMenu>", { concurrent: false }, () => {
 		const calls = mockEndpoint("PUT", UPDATE_URL, () => ({}))
 		const wrapper = await mountMenu()
 		await wrapper.get("input").setValue(" Live ")
+
 		await wrapper.get("form").trigger("submit")
 		await settleMutations()
 
@@ -74,6 +75,7 @@ describe("<TagEditMenu>", { concurrent: false }, () => {
 		const calls = mockEndpoint("PUT", UPDATE_URL, () => ({}))
 		const wrapper = await mountMenu()
 		await pickColor(wrapper, 3)
+
 		await wrapper.get("form").trigger("submit")
 		await settleMutations()
 
@@ -97,6 +99,7 @@ describe("<TagEditMenu>", { concurrent: false }, () => {
 		const calls = mockEndpoint("PUT", UPDATE_URL, () => ({}))
 		const wrapper = await mountMenu()
 		await wrapper.get("input").setValue(input)
+
 		await wrapper.get("form").trigger("submit")
 		await settleMutations()
 
@@ -167,6 +170,7 @@ describe("<TagEditMenu>", { concurrent: false }, () => {
 		})
 		const wrapper = await mountMenu()
 		await wrapper.get("input").setValue("Live")
+
 		await wrapper.get("form").trigger("submit")
 		await settleMutations()
 

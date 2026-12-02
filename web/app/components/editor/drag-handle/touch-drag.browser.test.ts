@@ -348,6 +348,7 @@ describe("startTouchDrag", { concurrent: false }, () => {
 			LIST_ITEM,
 		)
 		drag?.move(touchPointer("pointermove", 60, 2))
+
 		drag?.cancel()
 		vi.advanceTimersToNextFrame()
 

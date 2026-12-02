@@ -29,6 +29,7 @@ describe("<DisabledHint>", { concurrent: false }, () => {
 	}) => {
 		stubViewportMatches(false)
 		const wrapper = await mountHint()
+
 		await wrapper.get("[data-slot='tooltip-trigger']").trigger("focus")
 		await flushPromises()
 

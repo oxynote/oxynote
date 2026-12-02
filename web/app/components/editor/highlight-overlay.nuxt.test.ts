@@ -54,6 +54,7 @@ describe("useHighlightOverlay", { concurrent: false }, () => {
 	it("keeps one panel when shown again", ({ expect }) => {
 		const { show } = useHighlightOverlay()
 		const rect = { left: 0, top: 0, width: 10, height: 10 }
+
 		show(rect, DEFAULT_HIGHLIGHT_OVERLAY_PADDING)
 		show(rect, DEFAULT_HIGHLIGHT_OVERLAY_PADDING)
 

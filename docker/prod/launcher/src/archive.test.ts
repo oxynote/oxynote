@@ -27,6 +27,7 @@ describe("writeArchive and readArchive", () => {
 		const source = mkdtempSync(join(tmpdir(), "oxynote-archive-"))
 		const target = mkdtempSync(join(tmpdir(), "oxynote-archive-"))
 		const long = `object-storage/${"x".repeat(150)}/file`
+
 		writeFileSync(join(source, "a"), "first")
 		writeFileSync(join(source, "b"), "second")
 		const out = collector()
@@ -34,6 +35,7 @@ describe("writeArchive and readArchive", () => {
 			{ name: "secrets/a", path: join(source, "a") },
 			{ name: long, path: join(source, "b") },
 		])
+
 		const accepted: Manifest[] = []
 		const read = await readArchive(Readable.from([out.bytes()]), {
 			accept: (m) => accepted.push(m),
@@ -74,6 +76,7 @@ describe("writeArchive and readArchive", () => {
 		const names: string[] = []
 		writeFileSync(join(source, "a"), "first")
 		const out = collector()
+
 		await writeArchive(out, manifest, [
 			{
 				name: "object-storage/gone",

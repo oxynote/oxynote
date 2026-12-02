@@ -191,6 +191,7 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 			},
 		})
 		await mountModal()
+
 		const timeRange = t("editor.config-modal-utils.variable-time-range")
 		const refreshInterval = t(
 			"editor.config-modal-utils.variable-refresh-interval",
@@ -223,6 +224,7 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 			},
 		})
 		await mountModal()
+
 		teleportedButton(trigger()).dispatchEvent(
 			new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
 		)
@@ -250,6 +252,7 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 			new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
 		)
 		await nextTick()
+
 		document.body
 			.querySelector("[role='option']")
 			?.dispatchEvent(
@@ -368,6 +371,7 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 	it("closes when the reader dismisses it", async ({ expect }) => {
 		activateBlock()
 		await mountModal()
+
 		teleportedButton(t("general.modal-close-screen-reader-hint")).click()
 		await nextTick()
 
@@ -378,6 +382,7 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 		const config = defaultMetricConfig()
 		const uid = activateBlock({ config: config })
 		const wrapper = await mountModal()
+
 		emitFrom(
 			wrapper,
 			VisualizationContainer,
@@ -397,6 +402,7 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 	}) => {
 		activateBlock()
 		const wrapper = await mountModal()
+
 		emitFrom(wrapper, VisualizationContainer, "simulation-visible", true)
 		await nextTick()
 
@@ -408,6 +414,7 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 	}) => {
 		activateBlock()
 		const wrapper = await mountModal()
+
 		emitFrom(wrapper, VisualizationContainer, "simulation-visible", false)
 		await nextTick()
 
@@ -419,6 +426,7 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 	}) => {
 		activateBlock()
 		const wrapper = await mountModal()
+
 		emitFrom(wrapper, ConfigSidebar, "open-settings")
 		await nextTick()
 

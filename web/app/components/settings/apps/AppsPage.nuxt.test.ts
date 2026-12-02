@@ -140,6 +140,7 @@ describe("<AppsPage>", { concurrent: false }, () => {
 		const open = vi.fn()
 		vi.stubGlobal("open", open)
 		const wrapper = await mountSection()
+
 		await row(wrapper, t("settings.apps.github.title"))
 			.get("button")
 			.trigger("click")
@@ -160,6 +161,7 @@ describe("<AppsPage>", { concurrent: false }, () => {
 			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSection()
+
 		await row(wrapper, t("settings.apps.github.title"))
 			.get("button")
 			.trigger("click")
@@ -176,6 +178,7 @@ describe("<AppsPage>", { concurrent: false }, () => {
 		const open = vi.fn()
 		vi.stubGlobal("open", open)
 		const wrapper = await mountSection()
+
 		await row(wrapper, t("settings.apps.slack.title"))
 			.get("button")
 			.trigger("click")
@@ -196,6 +199,7 @@ describe("<AppsPage>", { concurrent: false }, () => {
 			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSection()
+
 		await row(wrapper, t("settings.apps.slack.title"))
 			.get("button")
 			.trigger("click")
@@ -208,6 +212,7 @@ describe("<AppsPage>", { concurrent: false }, () => {
 		seedApps({ gitHub: { connected: true, configured: true } })
 		const calls = mockEndpoint("DELETE", "/api/github", () => ({}))
 		const wrapper = await mountSection()
+
 		await findButtonByText(
 			wrapper,
 			t("settings.apps.github.disconnect"),
@@ -224,6 +229,7 @@ describe("<AppsPage>", { concurrent: false }, () => {
 			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSection()
+
 		await findButtonByText(
 			wrapper,
 			t("settings.apps.github.disconnect"),
@@ -237,6 +243,7 @@ describe("<AppsPage>", { concurrent: false }, () => {
 		seedApps({ slack: { connected: true, configured: true } })
 		const calls = mockEndpoint("DELETE", "/api/slack", () => ({}))
 		const wrapper = await mountSection()
+
 		await row(wrapper, t("settings.apps.slack.title"))
 			.get("button")
 			.trigger("click")
@@ -252,6 +259,7 @@ describe("<AppsPage>", { concurrent: false }, () => {
 			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSection()
+
 		await row(wrapper, t("settings.apps.slack.title"))
 			.get("button")
 			.trigger("click")

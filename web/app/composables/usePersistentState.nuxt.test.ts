@@ -58,6 +58,7 @@ describe("usePersistentState", { concurrent: false }, () => {
 
 	it("hands every caller of one key the same state", ({ expect }) => {
 		arrange(true)
+
 		const first = usePersistentState({
 			key: "ups-identity",
 			defaultValue: "initial",
@@ -79,6 +80,7 @@ describe("usePersistentState", { concurrent: false }, () => {
 			usePersistentState({ key: "ups-scoped", defaultValue: "initial" }),
 		)
 		scope.stop()
+
 		// the same state the stopped scope created, since one key has one
 		const state = usePersistentState({
 			key: "ups-scoped",
@@ -98,6 +100,7 @@ describe("usePersistentState", { concurrent: false }, () => {
 			key: "ups-shared",
 			defaultValue: "initial",
 		})
+
 		writer.value = "updated"
 		// the cookie write is flushed by a pre-flush watcher
 		await nextTick()
@@ -156,6 +159,7 @@ describe("usePersistentState", { concurrent: false }, () => {
 
 	it("uses local storage when configured on the web", async ({ expect }) => {
 		arrange(true)
+
 		const state = usePersistentState({
 			key: "ups-local",
 			defaultValue: "initial",
@@ -189,6 +193,7 @@ describe("usePersistentState", { concurrent: false }, () => {
 
 	it("defaults to local storage on desktop", async ({ expect }) => {
 		arrange(false)
+
 		const state = usePersistentState({
 			key: "ups-desktop",
 			defaultValue: "initial",

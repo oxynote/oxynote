@@ -225,6 +225,7 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			}))
 			seedPages([[makeNotification()]], 2)
 			const wrapper = await mountBox()
+
 			await infiniteScroll.load()
 			await flushPromises()
 
@@ -244,6 +245,7 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			})
 			seedPages([[makeNotification()]], 2)
 			const wrapper = await mountBox()
+
 			await infiniteScroll.load()
 			await flushPromises()
 
@@ -257,6 +259,7 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			const list = mockDeferredEndpoint("GET", "/api/notifications")
 			seedPages([[makeNotification()]], 2)
 			const wrapper = await mountBox()
+
 			const loading = infiniteScroll.load()
 			await list.reached
 			await nextTick()
@@ -284,6 +287,7 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			)
 			seedNotifications([makeNotification()])
 			const wrapper = await mountBox()
+
 			await findButtonByText(
 				wrapper,
 				t("notification.actions.mark-read"),
@@ -302,6 +306,7 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			})
 			seedNotifications([makeNotification()])
 			const wrapper = await mountBox()
+
 			await findButtonByText(
 				wrapper,
 				t("notification.actions.mark-read"),
@@ -321,6 +326,7 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			)
 			seedNotifications([makeNotification()], 1)
 			const wrapper = await mountBox()
+
 			await findButtonByText(
 				wrapper,
 				t("notification.read-all-button"),
@@ -359,6 +365,7 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			})
 			seedNotifications([makeNotification()], 1)
 			const wrapper = await mountBox()
+
 			await findButtonByText(
 				wrapper,
 				t("notification.read-all-button"),
@@ -472,6 +479,7 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			seedTree()
 			seedNotifications([makeNotification(notification)])
 			const wrapper = await mountBox()
+
 			await at(rows(wrapper), 0).trigger("click")
 			await flushPromises()
 
@@ -486,6 +494,7 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			seedTree()
 			seedNotifications([makeNotification({ code: "notification.unknown" })])
 			const wrapper = await mountBox()
+
 			await at(rows(wrapper), 0).trigger("click")
 			await flushPromises()
 
@@ -498,6 +507,7 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			seedAuthOrganization({ slug: "acme", members: [] })
 			seedNotifications([makeNotification()])
 			const wrapper = await mountBox()
+
 			await at(rows(wrapper), 0).trigger("click")
 			await flushPromises()
 

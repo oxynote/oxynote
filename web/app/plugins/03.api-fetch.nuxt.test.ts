@@ -224,6 +224,7 @@ describe("03.api-fetch", { concurrent: false }, () => {
 			created[0]?.onResponseError?.({
 				response: refusal({ code: "member.forbidden" }),
 			})
+
 		await refuse()
 		await refuse()
 
@@ -247,6 +248,7 @@ describe("03.api-fetch", { concurrent: false }, () => {
 			created[0]?.onResponseError?.({
 				response: refusal({ code: "member.forbidden" }),
 			})
+
 		await refuse()
 		// the failed read clears its guard in a finally
 		await flushPromises()

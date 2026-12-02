@@ -167,6 +167,7 @@ describe("useGitHubAPI", { concurrent: false }, () => {
 			const deleteReachedSignal = new Promise<void>((resolve) => {
 				deleteReached = resolve
 			})
+
 			mockEndpoint("GET", "/api/github", () => ({
 				connected: true,
 				configured: true,
@@ -180,6 +181,7 @@ describe("useGitHubAPI", { concurrent: false }, () => {
 			})
 			const api = makeGitHubAPI()
 			await api.fetchGitHubConnectionStatus.refresh()
+
 			const pending = api.disconnectGitHub.mutateAsync()
 			await deleteReachedSignal
 

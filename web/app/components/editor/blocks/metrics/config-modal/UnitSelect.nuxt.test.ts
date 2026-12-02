@@ -134,6 +134,7 @@ describe("<UnitSelect>", { concurrent: false }, () => {
 	it("picks a core unit straight off the menu", async ({ expect }) => {
 		const wrapper = await mountUnitSelect()
 		await openMenu(wrapper)
+
 		menuItem(t("editor.metrics.config.unit-options.custom")).click()
 		await nextTick()
 

@@ -85,6 +85,7 @@ describe("<VariableForm>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const wrapper = await mountNew()
+
 			await field(wrapper, t("variable.variable-form.name-label")).setValue(
 				"Hotfix threshold",
 			)
@@ -222,6 +223,7 @@ describe("<VariableForm>", { concurrent: false }, () => {
 			mockTree(fullTree())
 			const calls = mockEndpoint("POST", VARIABLES_URL, () => ({}))
 			const wrapper = await mountNew()
+
 			await field(wrapper, t("variable.variable-form.name-label")).setValue(
 				"Severity",
 			)
@@ -249,6 +251,7 @@ describe("<VariableForm>", { concurrent: false }, () => {
 			mockTree(fullTree())
 			const calls = mockEndpoint("POST", VARIABLES_URL, () => ({}))
 			const wrapper = await mountNew()
+
 			await typeButton(wrapper, t("general.variable-types.number")).trigger(
 				"click",
 			)
@@ -279,6 +282,7 @@ describe("<VariableForm>", { concurrent: false }, () => {
 			mockTree(fullTree())
 			const calls = mockEndpoint("POST", VARIABLES_URL, () => ({}))
 			const wrapper = await mountNew()
+
 			await typeButton(wrapper, t("general.variable-types.time-range")).trigger(
 				"click",
 			)
@@ -325,6 +329,7 @@ describe("<VariableForm>", { concurrent: false }, () => {
 				() => null,
 			)
 			const wrapper = await mountEdit(VAR_ENV)
+
 			await wrapper.get("form").trigger("submit")
 			await waitForValidation(() => {
 				expect(wrapper.emitted("close")).toHaveLength(1)
@@ -374,6 +379,7 @@ describe("<VariableForm>", { concurrent: false }, () => {
 				throw createError({ status: 500 })
 			})
 			const wrapper = await mountEdit(VAR_ENV)
+
 			await wrapper.get("form").trigger("submit")
 			await waitForValidation(() => {
 				expect(raisedToasts()).toHaveLength(1)
@@ -397,6 +403,7 @@ describe("<VariableForm>", { concurrent: false }, () => {
 				refuseForRole(event),
 			)
 			const wrapper = await mountEdit(VAR_ENV)
+
 			await wrapper.get("form").trigger("submit")
 			await waitForValidation(() => {
 				expect(raisedToasts()).toHaveLength(1)
@@ -442,6 +449,7 @@ describe("<VariableForm>", { concurrent: false }, () => {
 				() => null,
 			)
 			const wrapper = await mountEdit(VAR_RANGE)
+
 			emitFrom(wrapper, Select, "update:modelValue", "last_7_days")
 			await nextTick()
 			await wrapper.get("form").trigger("submit")
@@ -463,6 +471,7 @@ describe("<VariableForm>", { concurrent: false }, () => {
 				() => null,
 			)
 			const wrapper = await mountEdit(VAR_REFRESH)
+
 			emitFrom(wrapper, Select, "update:modelValue", OPTION_1M)
 			await nextTick()
 			await wrapper.get("form").trigger("submit")
@@ -485,6 +494,7 @@ describe("<VariableForm>", { concurrent: false }, () => {
 				() => null,
 			)
 			const wrapper = await mountEdit(VAR_RANGE)
+
 			await wrapper.get("form").trigger("submit")
 			await waitForValidation(() => {
 				expect(wrapper.emitted("close")).toHaveLength(1)

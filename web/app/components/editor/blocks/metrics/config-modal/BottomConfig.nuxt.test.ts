@@ -114,6 +114,7 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 	it("stores a query the reader typed", async ({ expect }) => {
 		const config = configWith({ queries: [query("Query 1", "up")] })
 		const wrapper = await mountBottom({ modelValue: config })
+
 		emitFrom(wrapper, QueryEditor, "update:modelValue", "rate(up[5m])")
 		await nextTick()
 
@@ -123,6 +124,7 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 	it("stores a legend format the reader typed", async ({ expect }) => {
 		const config = configWith({ queries: [query("Query 1", "up")] })
 		const wrapper = await mountBottom({ modelValue: config })
+
 		emitFrom(wrapper, LegendEditor, "update:modelValue", "{{instance}}")
 		await nextTick()
 
@@ -134,6 +136,7 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 			queries: [query("Query 1", "up"), query("Query 2", "down")],
 		})
 		const wrapper = await mountBottom({ modelValue: config })
+
 		emitFromNth(wrapper, QueryEditor, 1, "update:modelValue", "sum(down)")
 		await nextTick()
 
@@ -264,6 +267,7 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 		const wrapper = await mountBottom({
 			modelValue: configWith({ queries: [query("Query 1", "up")] }),
 		})
+
 		const help = findButtonByText(
 			wrapper,
 			t("editor.metrics.config.query-explanation-button-label"),

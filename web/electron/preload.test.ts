@@ -213,6 +213,7 @@ describe("preload", { concurrent: false }, () => {
 		it("numbers each download separately", async () => {
 			await importPreload()
 			invokeMock.mockResolvedValue("completed")
+
 			await exposedHost().files.download(FILE_URL, "a.zip", vi.fn())
 			await exposedHost().files.download(FILE_URL, "a.zip", vi.fn())
 
@@ -232,6 +233,7 @@ describe("preload", { concurrent: false }, () => {
 					finish = resolve
 				}),
 			)
+
 			const download = exposedHost().files.download(
 				FILE_URL,
 				"a.zip",

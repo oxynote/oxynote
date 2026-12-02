@@ -206,6 +206,7 @@ describe("<McpPage>", { concurrent: false }, () => {
 			.spyOn(navigator.clipboard, "writeText")
 			.mockResolvedValue(undefined)
 		seedConsents([])
+
 		const wrapper = await mountPage()
 		await findButtonByText(
 			wrapper,
@@ -261,8 +262,10 @@ describe("<McpPage>", { concurrent: false }, () => {
 			`${AUTH_REALTIME_BASE}/oauth2/delete-consent`,
 			() => ({}),
 		)
+
 		seedConsents([makeConsent()])
 		mockEndpoint("GET", `${AUTH_REALTIME_BASE}/oauth2/get-consents`, () => [])
+
 		const wrapper = await mountPage()
 		await findButtonByText(wrapper, t("settings.mcp.revoke")).trigger("click")
 		await settleMutations()
@@ -287,6 +290,7 @@ describe("<McpPage>", { concurrent: false }, () => {
 		mockEndpoint("GET", `${AUTH_REALTIME_BASE}/oauth2/get-consents`, () => [
 			makeConsent(),
 		])
+
 		const wrapper = await mountPage()
 		await findButtonByText(wrapper, t("settings.mcp.revoke")).trigger("click")
 		await settleMutations()

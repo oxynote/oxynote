@@ -112,6 +112,7 @@ describe("usePromQLQueryExtension", () => {
 		const { api, captured, complete } = makeComplete({
 			labelValues: { result: ["go_goroutines", "http_requests_total"] },
 		})
+
 		const res = await complete("go_", 3)
 		const labels = res?.options.map((o) => o.label) ?? []
 
@@ -175,6 +176,7 @@ describe("usePromQLQueryExtension", () => {
 		expect,
 	}) => {
 		const { complete } = makeComplete()
+
 		const res = await complete("rate(up[x", 9)
 		const labels = res?.options.map((o) => o.label) ?? []
 
@@ -187,6 +189,7 @@ describe("usePromQLQueryExtension", () => {
 		expect,
 	}) => {
 		const { complete } = makeComplete()
+
 		const res = await complete("rate(http_requests_total[])", 25)
 		const byLabel = new Map(res?.options.map((o) => [o.label, o]))
 
@@ -217,6 +220,7 @@ describe("usePromQLQueryExtension", () => {
 			{ name: "offers the variables inside a label value", doc: 'up{env="$' },
 		])("$name", async ({ doc }, { expect }) => {
 			const { complete } = makeComplete(undefined, variableTree())
+
 			const res = await complete(doc, doc.length)
 			const labels = res?.options.map((o) => o.label) ?? []
 
@@ -248,6 +252,7 @@ describe("usePromQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete } = makeComplete(undefined, variableTree())
+
 			const res = await complete("rate(", 5)
 			const labels = res?.options.map((o) => o.label) ?? []
 
@@ -259,6 +264,7 @@ describe("usePromQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete } = makeComplete(undefined, variableTree())
+
 			const res = await complete("up > su", 7)
 			const labels = res?.options.map((o) => o.label) ?? []
 
@@ -283,6 +289,7 @@ describe("usePromQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete } = makeComplete(undefined, variableTree())
+
 			const res = await complete("up > $", 6)
 			const byLabel = new Map(res?.options.map((o) => [o.label, o]))
 

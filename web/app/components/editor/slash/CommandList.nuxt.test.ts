@@ -160,6 +160,7 @@ describe("<CommandList>", () => {
 			item("heading-2", CommandGroup.Text),
 		])
 		pressKey(wrapper, "ArrowDown")
+
 		pressKey(wrapper, "ArrowDown")
 		await nextTick()
 
@@ -269,6 +270,7 @@ describe("<CommandList>", () => {
 		vi.useFakeTimers()
 		const afterClose = vi.fn()
 		const wrapper = await mountList([item("heading-1", CommandGroup.Text)])
+
 		api(wrapper).close(afterClose)
 		await nextTick()
 

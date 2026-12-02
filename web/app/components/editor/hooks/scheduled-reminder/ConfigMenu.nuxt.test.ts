@@ -195,6 +195,7 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 		const wrapper = await mountMenu()
 		await openHookSubMenu(t(TITLE))
 		await pickDuration(wrapper, "24h")
+
 		menuButton(t("editor.hooks.create")).click()
 		await settleMutations()
 
@@ -316,6 +317,7 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountMenu()
 		await openHookSubMenu(t(TITLE))
+
 		emitFrom(wrapper, HookConfigPanel, "submit")
 		await settleMutations()
 
@@ -394,6 +396,7 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 			hook: reminderHook(),
 		})
 		const wrapper = await mountHookMenu(ConfigMenu, props)
+
 		props.hook = reminderHook({ triggered: true })
 		await nextTick()
 
@@ -543,6 +546,7 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 				hook: customReminderHook({ triggered: true }),
 			})
 			await openHookSubMenu(t(TITLE))
+
 			emitFrom(wrapper, HookConfigPanel, "acknowledge")
 			await settleMutations()
 

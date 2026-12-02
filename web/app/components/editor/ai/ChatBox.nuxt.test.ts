@@ -101,6 +101,7 @@ describe("<ChatBox>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		await mountChat()
+
 		useEditorStore().updateActiveDocumentId(makeXid("other"))
 		await nextTick()
 
@@ -136,6 +137,7 @@ describe("<ChatBox>", { concurrent: false }, () => {
 	it("keeps the newest message in view", async ({ expect }) => {
 		const wrapper = await mountChat()
 		const container = messageList(wrapper, 480)
+
 		chat.messages.value.push({ role: ChatMessageRole.User, text: "hello" })
 		await nextTick()
 		await nextTick()
@@ -148,6 +150,7 @@ describe("<ChatBox>", { concurrent: false }, () => {
 		chat.messages.value = [answer.value]
 		const wrapper = await mountChat()
 		const container = messageList(wrapper, 640)
+
 		answer.value.text = "quack"
 		await nextTick()
 		await nextTick()

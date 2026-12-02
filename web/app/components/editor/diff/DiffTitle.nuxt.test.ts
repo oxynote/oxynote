@@ -144,6 +144,7 @@ describe("<DiffTitle>", { concurrent: false }, () => {
 		await vi.waitFor(() => {
 			expect(wrapper.text()).toContain("Runbook")
 		}, WAIT_FOR_OPTIONS)
+
 		wrapper.unmount()
 		setTitle(active, "Runbook v2")
 

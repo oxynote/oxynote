@@ -217,6 +217,7 @@ describe("useAIChat", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const { chat, receive } = arrange()
+
 			receive({ type: ServerMessageType.TextDelta, content: "Hel" })
 			receive({ type: ServerMessageType.TextDelta, content: "lo" })
 

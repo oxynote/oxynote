@@ -98,6 +98,7 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 	it("stores a query the reader typed", async ({ expect }) => {
 		const config = configWith({ queries: [query("Errors", "level:error")] })
 		const wrapper = await mountBottom({ modelValue: config })
+
 		emitFrom(wrapper, QueryEditor, "update:modelValue", "level:warn")
 		await nextTick()
 
@@ -109,6 +110,7 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 			queries: [query("Errors", "level:error"), query("Slow", "slow")],
 		})
 		const wrapper = await mountBottom({ modelValue: config })
+
 		emitFromNth(wrapper, QueryEditor, 1, "update:modelValue", "very slow")
 		await nextTick()
 

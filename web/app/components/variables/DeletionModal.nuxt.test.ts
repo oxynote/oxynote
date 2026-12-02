@@ -36,6 +36,7 @@ describe("<DeletionModal>", { concurrent: false }, () => {
 		vi.useFakeTimers()
 		const confirm = vi.fn().mockResolvedValue(undefined)
 		const wrapper = await mountModal(variableTarget(confirm))
+
 		teleportedButton(
 			t("variable.deletion-modal.variable-confirm-button"),
 		).click()
@@ -76,6 +77,7 @@ describe("<DeletionModal>", { concurrent: false }, () => {
 	}) => {
 		const confirm = vi.fn()
 		const wrapper = await mountModal(variableTarget(confirm))
+
 		teleportedButton(t("variable.deletion-modal.cancel-button")).click()
 		await nextTick()
 

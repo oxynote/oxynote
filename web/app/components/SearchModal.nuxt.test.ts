@@ -186,6 +186,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 		}) => {
 			disposeMockEndpoints()
 			const calls = mockRecent([makeRecent(), makeRecent({ ...PARENT_RESULT })])
+
 			await mountModal()
 			await settle()
 
@@ -233,6 +234,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 					viewedAt: "2026-03-14T10:00:00Z",
 				}),
 			])
+
 			await mountModal()
 			await settle()
 
@@ -252,6 +254,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 					branch: { id: DRAFT_ID, name: "draft", default: false },
 				}),
 			])
+
 			await mountModal()
 			await settle()
 
@@ -264,6 +267,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			disposeMockEndpoints()
 			openDocument(DOC_ID, MAIN_ID)
 			mockRecent([makeRecent(), makeRecent({ ...PARENT_RESULT })])
+
 			await mountModal()
 			await settle()
 
@@ -284,6 +288,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 				makeTreePage("b", "Beta"),
 			])
 			mockRecent([makeRecent()])
+
 			await mountModal()
 			await settle()
 
@@ -301,6 +306,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 					makeTreePage(id, `Page ${id}`),
 				),
 			)
+
 			await mountModal()
 			await settle()
 
@@ -325,6 +331,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 					}),
 				),
 			)
+
 			await mountModal()
 			await settle()
 
@@ -341,6 +348,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			await mountModal()
 			await settle()
 			const pageHrefs = hrefs()
+
 			at(rows(), 0).click()
 			await settle()
 
@@ -354,6 +362,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 				{ ...makeTreePage("a", "Alpha"), defaultBranchId: undefined },
 				makeTreePage("b", "Beta"),
 			])
+
 			await mountModal()
 			await settle()
 
@@ -366,6 +375,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			disposeMockEndpoints()
 			seedPages([makeTreePage("a", "Alpha")])
 			const pending = mockDeferredEndpoint("GET", RECENT_URL)
+
 			await mountModal()
 			await pending.reached
 
@@ -401,6 +411,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			mockViews()
 			const wrapper = await mountModal()
 			await settle()
+
 			at(rows(), 0).click()
 			await settle()
 
@@ -424,6 +435,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			mockEndpoint("GET", RECENT_URL, () => {
 				throw createError({ status: 400 })
 			})
+
 			await mountModal()
 			await settle()
 
@@ -446,6 +458,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			const pending = mockDeferredEndpoint("GET", SEARCH_URL)
 			await mountModal()
 			await settle()
+
 			await search("hand")
 			await pending.reached
 
@@ -475,6 +488,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			await wrapper.setProps({ modelValue: false })
 			// the list counts as fresh for a minute
 			await vi.advanceTimersByTimeAsync(61_000)
+
 			await wrapper.setProps({ modelValue: true })
 			await settle()
 
@@ -486,6 +500,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 		}) => {
 			disposeMockEndpoints()
 			mockRecent([makeRecent()])
+
 			await mountModal()
 			await settle()
 
@@ -567,6 +582,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			const views = mockViews()
 			const wrapper = await mountModal()
 			await settle()
+
 			at(rows(), 0).click()
 			await settle()
 
@@ -582,6 +598,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			await mountModal()
 			await search("run")
 			await press("ArrowDown")
+
 			await press("Enter")
 			await settle()
 
@@ -621,6 +638,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			const views = mockViews()
 			await mountModal()
 			await search("run")
+
 			at(rows(), 2).click()
 			await settle()
 
@@ -638,6 +656,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			})
 			const wrapper = await mountModal()
 			await search("run")
+
 			at(rows(), 0).click()
 			await settle()
 
@@ -707,6 +726,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			await search("run")
 			disposeMockEndpoints()
 			const pending = mockDeferredEndpoint("GET", SEARCH_URL)
+
 			await search("hand")
 			await pending.reached
 
@@ -725,6 +745,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			await search("nothing")
 			disposeMockEndpoints()
 			const pending = mockDeferredEndpoint("GET", SEARCH_URL)
+
 			await search("other")
 			await pending.reached
 
@@ -744,6 +765,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 		}) => {
 			const pending = mockDeferredEndpoint("GET", SEARCH_URL)
 			await mountModal()
+
 			await search("run")
 			await pending.reached
 
@@ -767,6 +789,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			await search("")
 			disposeMockEndpoints()
 			const pending = mockDeferredEndpoint("GET", SEARCH_URL)
+
 			await search("hand")
 			await pending.reached
 
@@ -1184,6 +1207,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			}))
 			await mountModal()
 			await search("run")
+
 			at(rows(), 2).click()
 			await settle()
 
@@ -1218,6 +1242,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			await search("run")
 			at(rows(), 2).click()
 			await settle()
+
 			at(rows(), 3).click()
 			await settle()
 
@@ -1238,6 +1263,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			const more = mockDeferredEndpoint("GET", BRANCH_SEARCH_URL)
 			await mountModal()
 			await search("run")
+
 			at(rows(), 2).click()
 			at(rows(), 2).click()
 			await more.reached
@@ -1257,6 +1283,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			await search("run")
 			at(rows(), 2).click()
 			await more.reached
+
 			await search("runs")
 			more.resolve({
 				totalHits: 10,
@@ -1293,6 +1320,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			})
 			await mountModal()
 			await search("run")
+
 			at(rows(), 2).click()
 			await settle()
 
@@ -1466,6 +1494,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			await press("ArrowDown")
 			await press("ArrowDown")
 			await press("ArrowDown")
+
 			await press("Enter")
 			await settle()
 
@@ -1520,6 +1549,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 				},
 				{ flush: "post" },
 			)
+
 			await search("run")
 			await settle()
 			stop()
@@ -1549,6 +1579,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			await search("run")
 			await settle()
 			calls.length = 0
+
 			await search("runs")
 			await settle()
 			stop()
@@ -1605,6 +1636,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			await search("run")
 			disposeMockEndpoints()
 			const next = mockDeferredEndpoint("GET", SEARCH_URL)
+
 			const loading = infiniteScroll.load()
 			await next.reached
 			await nextTick()
@@ -1628,6 +1660,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			mockSearch(makePage([makeResult({ hits: [makeHit("h1", "Run it")] })]))
 			const wrapper = await mountModal()
 			await search("run")
+
 			at(rows(), input).click()
 			await nextTick()
 
@@ -1639,6 +1672,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			// the dialog starts listening for outside presses a tick after
 			// it opens
 			await vi.advanceTimersByTimeAsync(0)
+
 			document.body.dispatchEvent(
 				new PointerEvent("pointerdown", { bubbles: true }),
 			)
@@ -1659,6 +1693,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const wrapper = await mountModal()
+
 			teleportedButton(t("general.modal-close-screen-reader-hint")).click()
 			await nextTick()
 
@@ -1669,6 +1704,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			mockSearch(makePage([makeResult()]))
 			const wrapper = await mountModal()
 			await search("run")
+
 			await wrapper.setProps({ modelValue: false })
 			await wrapper.setProps({ modelValue: true })
 			await nextTick()

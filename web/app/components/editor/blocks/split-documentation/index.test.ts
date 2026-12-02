@@ -434,6 +434,7 @@ describe("split-documentation package index", { concurrent: false }, () => {
 		expect,
 	}) => {
 		vi.resetModules()
+
 		await import("./parameter-list")
 		const { SplitDocumentationLeftSide } = await import(".")
 
@@ -446,6 +447,7 @@ describe("split-documentation package index", { concurrent: false }, () => {
 		expect,
 	}) => {
 		vi.resetModules()
+
 		await import("./parameter-list")
 		const { SplitDocumentationPlaceholderParents } = await import(".")
 

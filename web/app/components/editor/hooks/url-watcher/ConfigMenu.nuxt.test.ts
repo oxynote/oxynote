@@ -217,6 +217,7 @@ describe("<URLWatcherConfigMenu>", { concurrent: false }, () => {
 		const wrapper = await mountMenu()
 		await openHookSubMenu(t(TITLE))
 		await typeInMenu("oxynote.test/docs")
+
 		menuButton(t("editor.hooks.create")).click()
 		await settleMutations()
 
@@ -241,6 +242,7 @@ describe("<URLWatcherConfigMenu>", { concurrent: false }, () => {
 		await mountMenu()
 		await openHookSubMenu(t(TITLE))
 		await typeInMenu("oxynote.test/docs")
+
 		menuButton(t("editor.hooks.create")).click()
 		await settleMutations()
 
@@ -261,6 +263,7 @@ describe("<URLWatcherConfigMenu>", { concurrent: false }, () => {
 		await mountMenu()
 		await openHookSubMenu(t(TITLE))
 		await typeInMenu("oxynote.test/docs")
+
 		menuButton(t("editor.hooks.create")).click()
 		await vi.waitFor(() => {
 			expect(toast.custom).toHaveBeenCalledTimes(1)
@@ -289,6 +292,7 @@ describe("<URLWatcherConfigMenu>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountMenu()
 		await openHookSubMenu(t(TITLE))
+
 		emitFrom(wrapper, HookConfigPanel, "submit")
 		await settleMutations()
 

@@ -75,6 +75,7 @@ describe("<SearchResultRow>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountRow({}, { metaTooltip: "Last edited by Lena" })
+
 		await wrapper.get("[data-slot='tooltip-trigger']").trigger("focus")
 		await flushPromises()
 
@@ -162,6 +163,7 @@ describe("<SearchResultRow>", { concurrent: false }, () => {
 		}) => {
 			const wrapper = await mountRow()
 			await resizeLine(written(["Acme", "…", "Objects"]).length)
+
 			await wrapper.setRowProps({ breadcrumbs: ["Acme", "Objects"] })
 			await flushPromises()
 

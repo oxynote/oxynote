@@ -96,6 +96,7 @@ describe("<AppSidebarHeader>", { concurrent: false }, () => {
 		const wrapper = await mountHeader("Acme Corp")
 		const header = wrapper.findComponent(AppSidebarHeader)
 		await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
+
 		menuItem(t("sidebar.header.settings")).click()
 		await nextTick()
 
@@ -106,6 +107,7 @@ describe("<AppSidebarHeader>", { concurrent: false }, () => {
 		const wrapper = await mountHeader("Acme Corp")
 		const header = wrapper.findComponent(AppSidebarHeader)
 		await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
+
 		menuItem(t("sidebar.header.log-out")).click()
 		await nextTick()
 
@@ -137,6 +139,7 @@ describe("<AppSidebarHeader>", { concurrent: false }, () => {
 		const wrapper = await mountHeader("Acme Corp")
 		await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
 		await openAppearanceSubMenu()
+
 		menuItem(t("sidebar.header.appearance.auto")).click()
 		await nextTick()
 

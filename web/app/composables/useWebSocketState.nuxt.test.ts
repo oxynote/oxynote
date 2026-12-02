@@ -90,6 +90,7 @@ describe("useWebSocketState", { concurrent: false }, () => {
 
 	it("opens and closes the connection on demand", ({ expect }) => {
 		const { control, open, close } = arrange()
+
 		control.openConn()
 		control.closeConn()
 
