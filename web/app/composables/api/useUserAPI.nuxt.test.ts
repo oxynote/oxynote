@@ -68,7 +68,6 @@ describe("useUserAPI", { concurrent: false }, () => {
 				star: SpotlightState.Shown,
 			}))
 			const api = makeUserAPI()
-
 			const result = await runInApp(() =>
 				api.useFetchUserSpotlights(),
 			).refresh()
@@ -90,7 +89,6 @@ describe("useUserAPI", { concurrent: false }, () => {
 			const api = makeUserAPI()
 			// the refetch reaches only a query someone still reads
 			runInApp(() => api.useFetchUserSpotlights())
-
 			const pending = api.updateUserSpotlights.mutateAsync({
 				star: SpotlightState.Dismissed,
 			})
@@ -139,7 +137,6 @@ describe("useUserAPI", { concurrent: false }, () => {
 			seedQueryData(SPOTLIGHTS_KEY, { star: SpotlightState.Shown })
 			const put = mockDeferredEndpoint("PUT", "/api/users/spotlights")
 			const api = makeUserAPI()
-
 			const pending = api.updateUserSpotlights.mutateAsync({
 				star: SpotlightState.Dismissed,
 			})
@@ -164,7 +161,6 @@ describe("useUserAPI", { concurrent: false }, () => {
 			)
 			const api = makeUserAPI()
 			const file = new File(["x"], "x.png", { type: "image/png" })
-
 			const location = await api.uploadUserImage.mutateAsync(file)
 
 			expect(location).toBe("/files/user-image-1")

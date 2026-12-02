@@ -667,7 +667,6 @@ describe("extractedFields", () => {
 			line: 'component="" component=billing',
 			parsed: { renamed: "" },
 		})
-
 		const lineKeyName = vi.fn(() => "renamed")
 		const fields = extractedFields(log, { ...EXACT_DIALECT, lineKeyName })
 

@@ -257,7 +257,6 @@ describe("mermaidHighlightPlugin", () => {
 		expect,
 	}) => {
 		const { state, plugin } = stateWithBlocks(mermaid("graph LR"))
-
 		const next = state.apply(state.tr)
 
 		expect(plugin.getState(next)).toBe(plugin.getState(state))
@@ -267,7 +266,6 @@ describe("mermaidHighlightPlugin", () => {
 		expect,
 	}) => {
 		const { state, plugin } = stateWithBlocks(mermaid("graph"))
-
 		const next = state.apply(state.tr.insertText(" LR", 6))
 
 		expect(decorationClassShape(next, plugin)).toEqual([
@@ -280,7 +278,6 @@ describe("mermaidHighlightPlugin", () => {
 		expect,
 	}) => {
 		const { state, plugin } = stateWithBlocks(paragraph("ab"), mermaid("graph"))
-
 		const next = state.apply(state.tr.insert(4, mermaid("pie")))
 
 		expect(decorationClassShape(next, plugin)).toEqual([
@@ -297,7 +294,6 @@ describe("mermaidHighlightPlugin", () => {
 			mermaid("graph"),
 			paragraph("cd"),
 		)
-
 		// the selection stays in the leading paragraph and the block count
 		// is unchanged, so only the step range identifies the edit
 		const next = state.apply(state.tr.replaceWith(4, 11, mermaid("pie")))
@@ -314,7 +310,6 @@ describe("mermaidHighlightPlugin", () => {
 		const selected = state.apply(
 			state.tr.setSelection(TextSelection.create(state.doc, 1)),
 		)
-
 		const next = selected.apply(selected.tr.insertText("xyz", 1))
 
 		expect(next.doc.textBetween(1, 6)).toBe("xyzab")

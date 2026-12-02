@@ -24,7 +24,6 @@ describe("<DisableReviewabilityModal>", { concurrent: false }, () => {
 		vi.useFakeTimers()
 		const disableReviewability = vi.fn().mockResolvedValue(undefined)
 		const wrapper = await mountModal(disableReviewability)
-
 		confirmButton().click()
 		await vi.advanceTimersByTimeAsync(300)
 
@@ -38,7 +37,6 @@ describe("<DisableReviewabilityModal>", { concurrent: false }, () => {
 		vi.useFakeTimers()
 		const disableReviewability = vi.fn().mockResolvedValue(undefined)
 		await mountModal(disableReviewability)
-
 		confirmButton().click()
 		await nextTick()
 
@@ -60,7 +58,6 @@ describe("<DisableReviewabilityModal>", { concurrent: false }, () => {
 	}) => {
 		const disableReviewability = vi.fn()
 		const wrapper = await mountModal(disableReviewability)
-
 		teleportedButton(
 			t(
 				"editor.navbar.document-options.review-workflow.disable-confirm-modal.cancel-button",
@@ -77,7 +74,6 @@ describe("<DisableReviewabilityModal>", { concurrent: false }, () => {
 	}) => {
 		const disableReviewability = vi.fn()
 		const wrapper = await mountModal(disableReviewability)
-
 		teleportedButton(t("general.modal-close-screen-reader-hint")).click()
 		await nextTick()
 

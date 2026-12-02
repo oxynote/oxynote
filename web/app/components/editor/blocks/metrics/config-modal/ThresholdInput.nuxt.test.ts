@@ -44,7 +44,6 @@ describe("<ThresholdInput>", { concurrent: false }, () => {
 
 	it("reports empty fields as empty in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountThreshold()
 
 		expect(inputs(wrapper).map((i) => i.attributes("placeholder"))).toEqual([
@@ -79,7 +78,6 @@ describe("<ThresholdInput>", { concurrent: false }, () => {
 
 	it("reports a value the reader typed", async ({ expect }) => {
 		const wrapper = await mountThreshold()
-
 		await at(inputs(wrapper), 0).setValue("13")
 
 		expect(wrapper.emitted("update:value")).toEqual([[13]])
@@ -87,7 +85,6 @@ describe("<ThresholdInput>", { concurrent: false }, () => {
 
 	it("reports a label the reader typed", async ({ expect }) => {
 		const wrapper = await mountThreshold()
-
 		await at(inputs(wrapper), 1).setValue("critical")
 
 		expect(wrapper.emitted("update:label")).toEqual([["critical"]])
@@ -95,7 +92,6 @@ describe("<ThresholdInput>", { concurrent: false }, () => {
 
 	it("reports when the value field is left", async ({ expect }) => {
 		const wrapper = await mountThreshold()
-
 		await at(inputs(wrapper), 0).trigger("blur")
 
 		expect(wrapper.emitted("input-blur")).toHaveLength(1)
@@ -103,7 +99,6 @@ describe("<ThresholdInput>", { concurrent: false }, () => {
 
 	it("asks to be deleted", async ({ expect }) => {
 		const wrapper = await mountThreshold()
-
 		await at(wrapper.findAll("button"), 1).trigger("click")
 
 		expect(wrapper.emitted("delete")).toHaveLength(1)
@@ -111,7 +106,6 @@ describe("<ThresholdInput>", { concurrent: false }, () => {
 
 	it("hides its delete button in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountThreshold()
 
 		expect(wrapper.findAll("button")).toHaveLength(1)
@@ -167,7 +161,6 @@ describe("<ThresholdInput>", { concurrent: false }, () => {
 		const wrapper = await mountThreshold()
 		await at(wrapper.findAll("button"), 0).trigger("click")
 		await nextTick()
-
 		const swatches = Array.from(
 			document.body.querySelectorAll<HTMLButtonElement>(
 				"[data-slot='popover-content'] button",
@@ -182,7 +175,6 @@ describe("<ThresholdInput>", { concurrent: false }, () => {
 	it("offers no colour popover in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
 		const wrapper = await mountThreshold()
-
 		await at(wrapper.findAll("button"), 0).trigger("click")
 		await nextTick()
 

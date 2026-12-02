@@ -38,7 +38,6 @@ describe("usePersistentState", { concurrent: false }, () => {
 
 	it("returns the default value when nothing is stored", ({ expect }) => {
 		arrange(true)
-
 		const state = usePersistentState({
 			key: "ups-default",
 			defaultValue: "fallback",
@@ -49,7 +48,6 @@ describe("usePersistentState", { concurrent: false }, () => {
 
 	it("computes the default from a factory function", ({ expect }) => {
 		arrange(true)
-
 		const state = usePersistentState({
 			key: "ups-factory",
 			defaultValue: () => ({ nested: true }),
@@ -60,7 +58,6 @@ describe("usePersistentState", { concurrent: false }, () => {
 
 	it("hands every caller of one key the same state", ({ expect }) => {
 		arrange(true)
-
 		const first = usePersistentState({
 			key: "ups-identity",
 			defaultValue: "initial",
@@ -82,7 +79,6 @@ describe("usePersistentState", { concurrent: false }, () => {
 			usePersistentState({ key: "ups-scoped", defaultValue: "initial" }),
 		)
 		scope.stop()
-
 		// the same state the stopped scope created, since one key has one
 		const state = usePersistentState({
 			key: "ups-scoped",
@@ -102,7 +98,6 @@ describe("usePersistentState", { concurrent: false }, () => {
 			key: "ups-shared",
 			defaultValue: "initial",
 		})
-
 		writer.value = "updated"
 		// the cookie write is flushed by a pre-flush watcher
 		await nextTick()
@@ -117,7 +112,6 @@ describe("usePersistentState", { concurrent: false }, () => {
 	it("reads an existing cookie value", ({ expect }) => {
 		arrange(true)
 		document.cookie = "ups-existing=hello"
-
 		const state = usePersistentState({
 			key: "ups-existing",
 			defaultValue: "fallback",
@@ -129,7 +123,6 @@ describe("usePersistentState", { concurrent: false }, () => {
 	it("decodes a cookie with a custom serializer", ({ expect }) => {
 		arrange(true)
 		document.cookie = "ups-serialized=5"
-
 		const state = usePersistentState({
 			key: "ups-serialized",
 			defaultValue: 0,
@@ -147,7 +140,6 @@ describe("usePersistentState", { concurrent: false }, () => {
 	}) => {
 		arrange(true)
 		document.cookie = "ups-broken=garbage"
-
 		const state = usePersistentState({
 			key: "ups-broken",
 			defaultValue: 7,
@@ -164,7 +156,6 @@ describe("usePersistentState", { concurrent: false }, () => {
 
 	it("uses local storage when configured on the web", async ({ expect }) => {
 		arrange(true)
-
 		const state = usePersistentState({
 			key: "ups-local",
 			defaultValue: "initial",
@@ -181,7 +172,6 @@ describe("usePersistentState", { concurrent: false }, () => {
 	}) => {
 		arrange(true)
 		localStorage.setItem("ups-local-broken", "garbage")
-
 		const state = usePersistentState({
 			key: "ups-local-broken",
 			defaultValue: 7,
@@ -199,7 +189,6 @@ describe("usePersistentState", { concurrent: false }, () => {
 
 	it("defaults to local storage on desktop", async ({ expect }) => {
 		arrange(false)
-
 		const state = usePersistentState({
 			key: "ups-desktop",
 			defaultValue: "initial",

@@ -176,7 +176,6 @@ describe("registerFileDownloadIpcHandler", { concurrent: false }, () => {
 		mocks.createWriteStream.mockReturnValue(stream)
 		const handler = registeredHandler()
 		const sender = makeSender()
-
 		const result = await handler({ sender }, request())
 
 		expect(result).toBe("completed")
@@ -206,7 +205,6 @@ describe("registerFileDownloadIpcHandler", { concurrent: false }, () => {
 		mocks.fromWebContents.mockReturnValue(null)
 		mocks.createWriteStream.mockReturnValue(memoryWriteStream().stream)
 		const handler = registeredHandler()
-
 		await handler({ sender: makeSender() }, request())
 
 		expect(mocks.showSaveDialog).toHaveBeenCalledExactlyOnceWith({
@@ -237,7 +235,6 @@ describe("registerFileDownloadIpcHandler", { concurrent: false }, () => {
 		mocks.getCookie.mockReturnValue("; ")
 		mocks.createWriteStream.mockReturnValue(memoryWriteStream().stream)
 		const handler = registeredHandler()
-
 		await handler({ sender: makeSender() }, request())
 
 		expect(mocks.netFetch).toHaveBeenCalledExactlyOnceWith(FILE_URL, {
@@ -255,7 +252,6 @@ describe("registerFileDownloadIpcHandler", { concurrent: false }, () => {
 		mocks.createWriteStream.mockReturnValue(memoryWriteStream().stream)
 		const handler = registeredHandler()
 		const sender = makeSender()
-
 		await handler({ sender }, request())
 
 		expect(sender.send.mock.calls).toEqual([
@@ -269,7 +265,6 @@ describe("registerFileDownloadIpcHandler", { concurrent: false }, () => {
 		mocks.createWriteStream.mockReturnValue(memoryWriteStream().stream)
 		const handler = registeredHandler()
 		const sender = makeSender()
-
 		await handler({ sender }, request())
 
 		expect(sender.send).toHaveBeenLastCalledWith(

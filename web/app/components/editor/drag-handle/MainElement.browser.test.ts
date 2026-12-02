@@ -95,7 +95,6 @@ describe("DragHandle", { concurrent: false }, () => {
 	it("registers a plugin for a plugin key given as a string", ({ expect }) => {
 		const editor = makeEditor()
 		const before = editor.state.plugins.length
-
 		mountHandle({ editor, pluginKey: "stringHandleKey" })
 
 		expect(editor.state.plugins).toHaveLength(before + 1)
@@ -106,7 +105,6 @@ describe("DragHandle", { concurrent: false }, () => {
 		const pluginKey = new PluginKey("unmountedHandle")
 		const before = editor.state.plugins.length
 		const wrapper = mountHandle({ editor, pluginKey })
-
 		wrapper.unmount()
 
 		expect(pluginKey.getState(editor.state)).toBeUndefined()
@@ -133,7 +131,6 @@ describe("DragHandle", { concurrent: false }, () => {
 		const editor = makeEditor()
 		const wrapper = mountHandle({ editor, locked: true })
 		const element = wrapper.element as HTMLElement
-
 		await wrapper.setProps({ locked: false })
 
 		expect(element.draggable).toBe(true)
@@ -145,7 +142,6 @@ describe("DragHandle", { concurrent: false }, () => {
 		const editor = makeEditor()
 		const wrapper = mountHandle({ editor, locked: true })
 		const element = wrapper.element as HTMLElement
-
 		editor.commands.insertContent("x")
 
 		expect(element.draggable).toBe(false)
@@ -216,7 +212,6 @@ describe("DragHandle", { concurrent: false }, () => {
 	it("forwards the node change callback to the plugin", ({ expect }) => {
 		const editor = makeEditor()
 		const onNodeChange = vi.fn()
-
 		mountHandle({ editor, onNodeChange })
 		editor.view.focus()
 		editor.view.dom.dispatchEvent(

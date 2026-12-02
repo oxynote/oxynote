@@ -118,7 +118,6 @@ describe("TextSelectClipboard", () => {
 		expect,
 	}) => {
 		const doc = block("doc", block("paragraph"))
-
 		const result = transformCopied()(doc.slice(0, 2))
 
 		expect(sliceShape(result)).toEqual({
@@ -133,7 +132,6 @@ describe("TextSelectClipboard", () => {
 		expect,
 	}) => {
 		const doc = block("doc", block("paragraph", "   "))
-
 		const result = transformCopied()(doc.slice(0, 5))
 
 		expect(sliceShape(result)).toEqual({
@@ -213,7 +211,6 @@ describe("TextSelectShortcuts", () => {
 				doc,
 				selection: NodeSelection.create(doc, 0),
 			})
-
 			const { handled, dispatched } = runShortcut("Mod-a", state)
 
 			expect(handled).toBe(false)
@@ -259,7 +256,6 @@ describe("TextSelectShortcuts", () => {
 		}) => {
 			// the empty paragraph spans [0, 2) and "abc" spans [3, 6)
 			const doc = block("doc", block("paragraph"), block("paragraph", "abc"))
-
 			const { selection } = runShortcut("Shift-ArrowUp", stateAt(doc, 3))
 
 			expect(selection().anchor).toBe(3)
@@ -280,7 +276,6 @@ describe("TextSelectShortcuts", () => {
 			const state = EditorState.create({
 				doc: block("doc", block("atomBlock")),
 			})
-
 			const { handled, dispatched } = runShortcut("Shift-ArrowUp", state)
 
 			expect(handled).toBe(true)
@@ -327,7 +322,6 @@ describe("TextSelectShortcuts", () => {
 		}) => {
 			// "abc" spans [1, 4) and the empty paragraph spans [5, 7)
 			const doc = block("doc", block("paragraph", "abc"), block("paragraph"))
-
 			const { selection } = runShortcut("Shift-ArrowDown", stateAt(doc, 4))
 
 			expect(selection().anchor).toBe(4)

@@ -44,7 +44,6 @@ describe("<GroupForm>", { concurrent: false }, () => {
 		const calls = mockEndpoint("POST", GROUPS_URL, () => ({ id: "grp-new" }))
 		vi.spyOn(Math, "random").mockReturnValue(0)
 		const wrapper = await mountForm(null)
-
 		await wrapper.get("input").setValue("Incidents")
 		await wrapper.get("form").trigger("submit")
 		await waitForValidation(() => {
@@ -69,7 +68,6 @@ describe("<GroupForm>", { concurrent: false }, () => {
 			wrapper,
 			t("variable.group-form.color-button"),
 		).trigger("click")
-
 		emitFrom(wrapper, ColorSelect, "update:modelValue", "yellow")
 		await nextTick()
 
@@ -86,7 +84,6 @@ describe("<GroupForm>", { concurrent: false }, () => {
 			() => null,
 		)
 		const wrapper = await mountForm(GROUP_DEPLOYS)
-
 		await wrapper.get("input").setValue("Releases")
 		await wrapper.get("form").trigger("submit")
 		await waitForValidation(() => {
@@ -102,7 +99,6 @@ describe("<GroupForm>", { concurrent: false }, () => {
 		const calls = mockEndpoint("POST", GROUPS_URL, () => ({}))
 		const wrapper = await mountForm(null)
 		await wrapper.get("input").setValue("Environment")
-
 		await wrapper.get("form").trigger("submit")
 
 		await waitForValidation(() => {
@@ -114,7 +110,6 @@ describe("<GroupForm>", { concurrent: false }, () => {
 	it("asks for a name before it creates a group", async ({ expect }) => {
 		const calls = mockEndpoint("POST", GROUPS_URL, () => ({}))
 		const wrapper = await mountForm(null)
-
 		await wrapper.get("form").trigger("submit")
 
 		await waitForValidation(() => {
@@ -141,7 +136,6 @@ describe("<GroupForm>", { concurrent: false }, () => {
 
 	it("asks to delete the group", async ({ expect }) => {
 		const wrapper = await mountForm(GROUP_ENV)
-
 		await findButtonByText(
 			wrapper,
 			t("variable.group-form.delete-button"),
@@ -166,7 +160,6 @@ describe("<GroupForm>", { concurrent: false }, () => {
 		})
 		const wrapper = await mountForm(null)
 		await wrapper.get("input").setValue("Incidents")
-
 		await wrapper.get("form").trigger("submit")
 
 		await waitForValidation(() => {
@@ -189,7 +182,6 @@ describe("<GroupForm>", { concurrent: false }, () => {
 		mockEndpoint("POST", GROUPS_URL, (_call, event) => refuseForRole(event))
 		const wrapper = await mountForm(null)
 		await wrapper.get("input").setValue("Incidents")
-
 		await wrapper.get("form").trigger("submit")
 
 		await waitForValidation(() => {
@@ -212,7 +204,6 @@ describe("<GroupForm>", { concurrent: false }, () => {
 			() => null,
 		)
 		const wrapper = await mountForm(GROUP_DEPLOYS)
-
 		await findButtonByText(wrapper, t("variable.actions.back")).trigger("click")
 
 		expect(wrapper.emitted("close")).toHaveLength(1)

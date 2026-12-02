@@ -137,7 +137,6 @@ describe("<CommandList>", () => {
 			item("heading-1", CommandGroup.Text),
 			item("heading-2", CommandGroup.Text),
 		])
-
 		await at(wrapper.findAll("button"), 1).trigger("mouseover")
 
 		expect(selectedTitle(wrapper)).toBe(title("heading-2"))
@@ -161,7 +160,6 @@ describe("<CommandList>", () => {
 			item("heading-2", CommandGroup.Text),
 		])
 		pressKey(wrapper, "ArrowDown")
-
 		pressKey(wrapper, "ArrowDown")
 		await nextTick()
 
@@ -198,7 +196,6 @@ describe("<CommandList>", () => {
 			[item("heading-1", CommandGroup.Text), list],
 			{ command: command },
 		)
-
 		await at(wrapper.findAll("button"), 1).trigger("click")
 
 		expect(command).toHaveBeenCalledTimes(1)
@@ -224,7 +221,6 @@ describe("<CommandList>", () => {
 	}) => {
 		const initClose = vi.fn()
 		const wrapper = await mountList([], { query: "xyz", initClose: initClose })
-
 		await wrapper.get("button").trigger("click")
 
 		expect(initClose).toHaveBeenCalledTimes(1)
@@ -256,7 +252,6 @@ describe("<CommandList>", () => {
 			item("heading-2", CommandGroup.Text),
 		])
 		pressKey(wrapper, "ArrowDown")
-
 		await wrapper.setProps({
 			items: [item("code-block", CommandGroup.BasicBlock)],
 		})
@@ -274,7 +269,6 @@ describe("<CommandList>", () => {
 		vi.useFakeTimers()
 		const afterClose = vi.fn()
 		const wrapper = await mountList([item("heading-1", CommandGroup.Text)])
-
 		api(wrapper).close(afterClose)
 		await nextTick()
 

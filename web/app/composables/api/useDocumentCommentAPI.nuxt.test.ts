@@ -137,7 +137,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			const comments = runInApp(() =>
 				api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID),
 			)
-
 			const result = await comments.refresh()
 
 			expect(result.data).toEqual(serverComments)
@@ -469,7 +468,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 				anchorBlockID: "block-9",
 				branchId: BRANCH_ID,
 			}
-
 			await api.updateDocumentCommentByCommentId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -531,7 +529,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			const putReachedSignal = new Promise<void>((resolve) => {
 				putReached = resolve
 			})
-
 			seedAuth()
 			seedComments([makeComment(COMMENT_ID)])
 			const getCalls = mockEndpoint("GET", COMMENTS_URL, () => [])
@@ -544,7 +541,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			const pending = api.updateDocumentCommentByCommentId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -591,7 +587,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			await api.updateDocumentCommentStatusByCommentId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -620,7 +615,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			await api.updateDocumentCommentStatusByCommentId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -670,7 +664,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			const putReachedSignal = new Promise<void>((resolve) => {
 				putReached = resolve
 			})
-
 			seedAuth()
 			seedComments([makeComment(COMMENT_ID), makeComment(COMMENT_ID_2)])
 			const getCalls = mockEndpoint("GET", COMMENTS_URL, () => [])
@@ -683,7 +676,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			const pending = api.updateDocumentCommentStatusByCommentId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -745,7 +737,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			await api.deleteDocumentCommentByCommentId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -792,7 +783,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			const deleteReachedSignal = new Promise<void>((resolve) => {
 				deleteReached = resolve
 			})
-
 			seedAuth()
 			seedComments([makeComment(COMMENT_ID), makeComment(COMMENT_ID_2)])
 			const getCalls = mockEndpoint("GET", COMMENTS_URL, () => [])
@@ -805,7 +795,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			const pending = api.deleteDocumentCommentByCommentId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -851,7 +840,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			const result =
 				await api.createDocumentCommentReplyByCommentId.mutateAsync({
 					docId: DOC_ID,
@@ -899,7 +887,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			await api.createDocumentCommentReplyByCommentId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -930,7 +917,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			await api.createDocumentCommentReplyByCommentId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -981,7 +967,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			const postReachedSignal = new Promise<void>((resolve) => {
 				postReached = resolve
 			})
-
 			seedAuth()
 			seedComments([
 				makeComment(COMMENT_ID, { replies: [makeReply(REPLY_ID)] }),
@@ -996,7 +981,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			const pending = api.createDocumentCommentReplyByCommentId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -1046,7 +1030,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
 			const req = { content: { text: "edited" } }
-
 			await api.updateDocumentCommentReplyByReplyId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -1111,7 +1094,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			const putReachedSignal = new Promise<void>((resolve) => {
 				putReached = resolve
 			})
-
 			seedAuth()
 			seedComments([
 				makeComment(COMMENT_ID, { replies: [makeReply(REPLY_ID)] }),
@@ -1126,7 +1108,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			const pending = api.updateDocumentCommentReplyByReplyId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -1177,7 +1158,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			await api.deleteDocumentCommentReplyByReplyId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -1214,7 +1194,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			await api.deleteDocumentCommentReplyByReplyId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -1250,7 +1229,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			)
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			await api.deleteDocumentCommentReplyByReplyId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -1301,7 +1279,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			const deleteReachedSignal = new Promise<void>((resolve) => {
 				deleteReached = resolve
 			})
-
 			seedAuth()
 			seedComments([
 				makeComment(COMMENT_ID, {
@@ -1318,7 +1295,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			const pending = api.deleteDocumentCommentReplyByReplyId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -1348,7 +1324,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			seedAuth()
 			const getCalls = mockEndpoint("GET", COMMENTS_URL, () => [])
 			const api = makeCommentAPI()
-
 			api.patchOptimisticCommentEntry(
 				DOC_ID,
 				BRANCH_ID,
@@ -1384,7 +1359,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			const serverComment = makeComment(COMMENT_ID, {
 				content: { text: "server" },
 			})
-
 			api.patchOptimisticCommentEntry(DOC_ID, BRANCH_ID, serverComment)
 
 			expect(readComments()).toEqual(makeExpected(serverComment))

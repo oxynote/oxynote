@@ -59,7 +59,6 @@ describe("useTooltipPin", { concurrent: false }, () => {
 		pin,
 	}) => {
 		pin.chart.containPixel.mockReturnValue(false)
-
 		await pin.result.togglePin(CLICK)
 
 		expect(pinState(pin)).toEqual(UNPINNED)
@@ -74,7 +73,6 @@ describe("useTooltipPin", { concurrent: false }, () => {
 		pin,
 	}) => {
 		await pin.result.togglePin(CLICK)
-
 		await pin.result.togglePin(CLICK)
 
 		expect(pinState(pin)).toEqual(UNPINNED)
@@ -85,7 +83,6 @@ describe("useTooltipPin", { concurrent: false }, () => {
 
 	it("lets go when Escape is pressed", async ({ expect, pin }) => {
 		await pin.result.togglePin(CLICK)
-
 		document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
 		await nextTick()
 
@@ -97,7 +94,6 @@ describe("useTooltipPin", { concurrent: false }, () => {
 
 	it("ignores other keys", async ({ expect, pin }) => {
 		await pin.result.togglePin(CLICK)
-
 		document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }))
 		await nextTick()
 
@@ -107,7 +103,6 @@ describe("useTooltipPin", { concurrent: false }, () => {
 
 	it("lets go on a press outside the chart", async ({ expect, pin }) => {
 		await pin.result.togglePin(CLICK)
-
 		document.body.dispatchEvent(
 			new PointerEvent("pointerdown", { bubbles: true }),
 		)
@@ -121,7 +116,6 @@ describe("useTooltipPin", { concurrent: false }, () => {
 
 	it("stays pinned on a press inside the chart", async ({ expect, pin }) => {
 		await pin.result.togglePin(CLICK)
-
 		pin.inner.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))
 		await nextTick()
 

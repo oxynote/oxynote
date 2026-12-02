@@ -37,7 +37,6 @@ describe("useCapabilitiesAPI", { concurrent: false }, () => {
 			const capabilities = stubCapabilities()
 			const calls = mockEndpoint("GET", "/api/capabilities", () => capabilities)
 			const api = makeCapabilitiesAPI()
-
 			const result = await api.fetchCapabilities.refresh()
 
 			expect(result.data).toEqual(capabilities)
@@ -56,7 +55,6 @@ describe("useCapabilitiesAPI", { concurrent: false }, () => {
 				}),
 			)
 			const api = makeCapabilitiesAPI()
-
 			await api.fetchCapabilities.refresh()
 
 			expect(api.isGithubEnabled.value).toBe(true)
@@ -86,7 +84,6 @@ describe("useCapabilitiesAPI", { concurrent: false }, () => {
 				return { error: "boom" }
 			})
 			const api = makeCapabilitiesAPI()
-
 			await api.fetchCapabilities.refresh()
 
 			expect(api.fetchCapabilities.error.value).not.toBeNull()
@@ -109,7 +106,6 @@ describe("useCapabilitiesAPI", { concurrent: false }, () => {
 			it(`reports enabled when ${name}`, async ({ expect }) => {
 				mockEndpoint("GET", "/api/capabilities", () => stubCapabilities(c))
 				const api = makeCapabilitiesAPI()
-
 				await api.fetchCapabilities.refresh()
 
 				expect(api.isAnyAppEnabled.value).toBe(true)
@@ -121,7 +117,6 @@ describe("useCapabilitiesAPI", { concurrent: false }, () => {
 				stubCapabilities({ github: false, slack: false }),
 			)
 			const api = makeCapabilitiesAPI()
-
 			await api.fetchCapabilities.refresh()
 
 			expect(api.isAnyAppEnabled.value).toBe(false)
@@ -158,7 +153,6 @@ describe("useCapabilitiesAPI", { concurrent: false }, () => {
 					}),
 				)
 				const api = makeCapabilitiesAPI()
-
 				await api.fetchCapabilities.refresh()
 
 				expect(api.isAssistantEnabled.value).toBe(c.enabled)
@@ -177,7 +171,6 @@ describe("useCapabilitiesAPI", { concurrent: false }, () => {
 				}),
 			)
 			const api = makeCapabilitiesAPI()
-
 			await api.fetchCapabilities.refresh()
 
 			expect(api.assistantStatus.value).toBe(AssistantStatus.ActiveButWeak)

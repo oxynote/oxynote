@@ -40,7 +40,6 @@ describe("<SidebarTagVisibility>", { concurrent: false }, () => {
 			makeTag("a", "Production", false, "green"),
 			makeTag("b", "Staging", true, "orange"),
 		])
-
 		const rows = Array.from(
 			document.body.querySelectorAll("[role^='menuitem']"),
 		).map((el) => el.textContent.trim())
@@ -53,7 +52,6 @@ describe("<SidebarTagVisibility>", { concurrent: false }, () => {
 			makeTag("a", "Production", false, "green"),
 			makeTag("b", "Staging", true, "orange"),
 		])
-
 		const dots = Array.from(
 			document.body.querySelectorAll<HTMLElement>(
 				"[role^='menuitem'] span[style]",
@@ -73,7 +71,6 @@ describe("<SidebarTagVisibility>", { concurrent: false }, () => {
 			makeTag("a", "Production", false, "green"),
 			makeTag("b", "Staging", true, "orange"),
 		])
-
 		// the tick is the menu item's own active marker, which renders after
 		// the row's content rather than in a gutter before it
 		const ticks = Array.from(
@@ -94,7 +91,6 @@ describe("<SidebarTagVisibility>", { concurrent: false }, () => {
 			makeTag("a", "Production", false, "green"),
 			makeTag("b", "Staging", true, "orange"),
 		])
-
 		const states = Array.from(
 			document.body.querySelectorAll("[role^='menuitem']"),
 		).map((el) => el.getAttribute("data-disabled"))
@@ -108,7 +104,6 @@ describe("<SidebarTagVisibility>", { concurrent: false }, () => {
 			makeTag("a", "Production", false, "green"),
 			hidden,
 		])
-
 		menuItem("Staging").click()
 		await nextTick()
 
@@ -122,7 +117,6 @@ describe("<SidebarTagVisibility>", { concurrent: false }, () => {
 			makeTag("a", "Production", false, "green"),
 			makeTag("b", "Staging", true, "orange"),
 		])
-
 		menuItem("Staging").click()
 		await nextTick()
 

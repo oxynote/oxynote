@@ -48,7 +48,6 @@ describe("<reset-password>", { concurrent: false }, () => {
 
 	it("sends a visitor without a reset token home", async ({ expect }) => {
 		const to = { query: {} } as unknown as RouteLocationNormalized
-
 		await pageMiddleware()(to, to)
 
 		expect(navigateToMock).toHaveBeenCalledTimes(1)
@@ -57,7 +56,6 @@ describe("<reset-password>", { concurrent: false }, () => {
 
 	it("lets a visitor with a reset token through", async ({ expect }) => {
 		const to = { query: { token: "t1" } } as unknown as RouteLocationNormalized
-
 		const result = await pageMiddleware()(to, to)
 
 		expect(result).toBeUndefined()
@@ -83,7 +81,6 @@ describe("<reset-password>", { concurrent: false }, () => {
 	])("$name", async ({ input, expected }, { expect }) => {
 		const calls = mockAuthEndpoint("reset-password", () => ({ status: true }))
 		const wrapper = await mountResetPassword()
-
 		await submit(wrapper, input.password, input.confirm || input.password)
 		await waitForSubmit(() => {
 			expect(wrapper.text()).toContain(t(expected))
@@ -98,7 +95,6 @@ describe("<reset-password>", { concurrent: false }, () => {
 	}) => {
 		const calls = mockAuthEndpoint("reset-password", () => ({ status: true }))
 		const wrapper = await mountResetPassword()
-
 		await submit(wrapper, VALID_PASSWORD, VALID_PASSWORD)
 		await waitForSubmit(() => {
 			expect(navigateToMock).toHaveBeenCalled()
@@ -132,7 +128,6 @@ describe("<reset-password>", { concurrent: false }, () => {
 			throw createError({ status: 400 })
 		})
 		const wrapper = await mountResetPassword()
-
 		await submit(wrapper, VALID_PASSWORD, VALID_PASSWORD)
 		await waitForSubmit(() => {
 			expect(toast.custom).toHaveBeenCalled()

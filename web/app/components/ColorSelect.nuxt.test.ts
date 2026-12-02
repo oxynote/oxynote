@@ -13,7 +13,6 @@ describe("<ColorSelect>", () => {
 		expect,
 	}) => {
 		const wrapper = await mountSelect()
-
 		const swatches = wrapper.findAll("button div")
 
 		expect(swatches).toHaveLength(PALETTE_COLORS.length)
@@ -27,7 +26,6 @@ describe("<ColorSelect>", () => {
 
 	it("picks the name of the colour the reader clicked", async ({ expect }) => {
 		const wrapper = await mountSelect("red")
-
 		await at(wrapper.findAll("button"), 3).trigger("click")
 
 		expect(wrapper.emitted("update:modelValue")).toEqual([["yellow"]])

@@ -89,7 +89,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedNotifications([])
-
 		const wrapper = await mountBox()
 
 		expect(wrapper.text()).toContain(t("notification.empty-title"))
@@ -97,7 +96,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 
 	it("lists one row per notification", async ({ expect }) => {
 		seedNotifications([makeNotification(), makeNotification({ id: "notif-2" })])
-
 		const wrapper = await mountBox()
 
 		expect(rows(wrapper)).toHaveLength(2)
@@ -112,7 +110,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			makeNotification({ id: "n3", createdAt: new Date(2026, 2, 13, 8) }),
 			makeNotification({ id: "n4", createdAt: new Date(2026, 2, 2, 9) }),
 		])
-
 		const wrapper = await mountBox()
 
 		expect(
@@ -131,7 +128,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 		seedNotifications([
 			makeNotification({ createdAt: new Date(2026, 2, 2, 9) }),
 		])
-
 		const wrapper = await mountBox()
 
 		expect(wrapper.findAll("h3").map((heading) => heading.text())).toEqual([
@@ -146,7 +142,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			[makeNotification({ id: "n1" }), makeNotification({ id: "n2" })],
 			[makeNotification({ id: "n2" }), makeNotification({ id: "n3" })],
 		])
-
 		const wrapper = await mountBox()
 
 		expect(rows(wrapper)).toHaveLength(3)
@@ -155,7 +150,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 	it("names the page the notification is about", async ({ expect }) => {
 		seedTree()
 		seedNotifications([makeNotification()])
-
 		const wrapper = await mountBox()
 
 		expect(wrapper.text()).toContain("Runbook")
@@ -171,7 +165,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 				metadata: COMMENT_METADATA,
 			}),
 		])
-
 		const wrapper = await mountBox()
 
 		expect(wrapper.text()).toContain(
@@ -191,7 +184,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 				metadata: COMMENT_METADATA,
 			}),
 		])
-
 		const wrapper = await mountBox()
 
 		expect(wrapper.text()).toContain(
@@ -206,7 +198,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 	}) => {
 		seedNotifications([])
 		const wrapper = await mountBox()
-
 		await findButtonByText(
 			wrapper,
 			t("notification.actions.close-notification-box"),
@@ -221,7 +212,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			{ name: "offers no more on the last page", input: 1 },
 		])("$name", async ({ input }, { expect }) => {
 			seedPages([[makeNotification()]], input)
-
 			await mountBox()
 
 			expect(infiniteScroll.canLoadMore()).toBe(input > 1)
@@ -235,7 +225,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			}))
 			seedPages([[makeNotification()]], 2)
 			const wrapper = await mountBox()
-
 			await infiniteScroll.load()
 			await flushPromises()
 
@@ -255,7 +244,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			})
 			seedPages([[makeNotification()]], 2)
 			const wrapper = await mountBox()
-
 			await infiniteScroll.load()
 			await flushPromises()
 
@@ -269,7 +257,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			const list = mockDeferredEndpoint("GET", "/api/notifications")
 			seedPages([[makeNotification()]], 2)
 			const wrapper = await mountBox()
-
 			const loading = infiniteScroll.load()
 			await list.reached
 			await nextTick()
@@ -297,7 +284,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			)
 			seedNotifications([makeNotification()])
 			const wrapper = await mountBox()
-
 			await findButtonByText(
 				wrapper,
 				t("notification.actions.mark-read"),
@@ -316,7 +302,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			})
 			seedNotifications([makeNotification()])
 			const wrapper = await mountBox()
-
 			await findButtonByText(
 				wrapper,
 				t("notification.actions.mark-read"),
@@ -336,7 +321,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			)
 			seedNotifications([makeNotification()], 1)
 			const wrapper = await mountBox()
-
 			await findButtonByText(
 				wrapper,
 				t("notification.read-all-button"),
@@ -351,7 +335,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			seedNotifications([makeNotification({ read: true })], 3)
-
 			const wrapper = await mountBox()
 
 			expect(
@@ -361,7 +344,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 
 		it("hides the button when nothing is unread", async ({ expect }) => {
 			seedNotifications([makeNotification({ read: true })], 0)
-
 			const wrapper = await mountBox()
 
 			expect(
@@ -377,7 +359,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			})
 			seedNotifications([makeNotification()], 1)
 			const wrapper = await mountBox()
-
 			await findButtonByText(
 				wrapper,
 				t("notification.read-all-button"),
@@ -491,7 +472,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			seedTree()
 			seedNotifications([makeNotification(notification)])
 			const wrapper = await mountBox()
-
 			await at(rows(wrapper), 0).trigger("click")
 			await flushPromises()
 
@@ -506,7 +486,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			seedTree()
 			seedNotifications([makeNotification({ code: "notification.unknown" })])
 			const wrapper = await mountBox()
-
 			await at(rows(wrapper), 0).trigger("click")
 			await flushPromises()
 
@@ -519,7 +498,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			seedAuthOrganization({ slug: "acme", members: [] })
 			seedNotifications([makeNotification()])
 			const wrapper = await mountBox()
-
 			await at(rows(wrapper), 0).trigger("click")
 			await flushPromises()
 
@@ -534,7 +512,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			const subscribe = vi.fn().mockReturnValue(vi.fn())
 			useWebSocketStateStore().state = { subscribe } as never
 			seedNotifications([])
-
 			await mountBox()
 
 			expect(subscribe).toHaveBeenCalledTimes(1)
@@ -549,7 +526,6 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			} as never
 			seedNotifications([])
 			const wrapper = await mountBox()
-
 			wrapper.unmount()
 
 			expect(unsubscribe).toHaveBeenCalledTimes(1)

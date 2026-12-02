@@ -125,7 +125,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 
 	it("says how long ago a triggered reminder went out", async ({ expect }) => {
 		vi.setSystemTime(new Date(SCHEDULE.getTime() + DAY_MS))
-
 		await mountMenu({ hook: reminderHook({ triggered: true }) })
 
 		expect(menuText()).toContain(
@@ -140,7 +139,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 
 	it("offers the preset durations", async ({ expect }) => {
 		await mountMenu()
-
 		await openHookSubMenu(t(TITLE))
 
 		expect(menuText()).toContain(
@@ -171,7 +169,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 		const wrapper = await mountMenu()
 		await openHookSubMenu(t(TITLE))
 		await pickDuration(wrapper, "24h")
-
 		menuButton(t("editor.hooks.create")).click()
 
 		await vi.waitFor(() => {
@@ -198,7 +195,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 		const wrapper = await mountMenu()
 		await openHookSubMenu(t(TITLE))
 		await pickDuration(wrapper, "24h")
-
 		menuButton(t("editor.hooks.create")).click()
 		await settleMutations()
 
@@ -211,7 +207,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountMenu()
 		await openHookSubMenu(t(TITLE))
-
 		await pickDuration(wrapper, "custom")
 
 		expect(menuText()).toContain(
@@ -252,7 +247,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 	it("names the picked preset in its notice", async ({ expect }) => {
 		const wrapper = await mountMenu()
 		await openHookSubMenu(t(TITLE))
-
 		await pickDuration(wrapper, "72h")
 
 		expect(hookNotice().textContent.trim()).toBe(
@@ -267,7 +261,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountMenu()
 		await openHookSubMenu(t(TITLE))
-
 		await pickDuration(wrapper, "custom")
 
 		expect(hookNotice().textContent.trim()).toBe(
@@ -282,7 +275,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 		const wrapper = await mountMenu()
 		await openHookSubMenu(t(TITLE))
 		await pickDuration(wrapper, "custom")
-
 		await pickDate(wrapper, new CalendarDate(2026, 9, 10))
 
 		expect(hookNotice().textContent.trim()).toBe(
@@ -296,7 +288,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 
 	it("starts a waiting reminder on its own preset", async ({ expect }) => {
 		const wrapper = await mountMenu({ hook: reminderHook() })
-
 		await openHookSubMenu(t(TITLE))
 
 		expect(wrapper.findComponent(Select).props("modelValue")).toBe("24h")
@@ -305,7 +296,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 
 	it("starts a waiting custom reminder on its date", async ({ expect }) => {
 		const wrapper = await mountMenu({ hook: customReminderHook() })
-
 		await openHookSubMenu(t(TITLE))
 
 		expect(wrapper.findComponent(Select).props("modelValue")).toBe("custom")
@@ -326,7 +316,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountMenu()
 		await openHookSubMenu(t(TITLE))
-
 		emitFrom(wrapper, HookConfigPanel, "submit")
 		await settleMutations()
 
@@ -341,7 +330,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountMenu({ hook: reminderHook() })
 		await openHookSubMenu(t(TITLE))
-
 		await pickDuration(wrapper, "custom")
 
 		expect(menuButton(t("editor.hooks.update")).disabled).toBe(true)
@@ -354,7 +342,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 		const wrapper = await mountMenu({ hook: reminderHook() })
 		await openHookSubMenu(t(TITLE))
 		await pickDuration(wrapper, "72h")
-
 		menuButton(t("editor.hooks.update")).click()
 
 		await vi.waitFor(() => {
@@ -391,7 +378,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 
 	it("asks for a new pick on a triggered reminder", async ({ expect }) => {
 		const wrapper = await mountMenu({ hook: reminderHook({ triggered: true }) })
-
 		await openHookSubMenu(t(TITLE))
 
 		expect(menuText()).toContain(
@@ -408,7 +394,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 			hook: reminderHook(),
 		})
 		const wrapper = await mountHookMenu(ConfigMenu, props)
-
 		props.hook = reminderHook({ triggered: true })
 		await nextTick()
 
@@ -419,7 +404,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 
 	it("tells when a triggered reminder went out", async ({ expect }) => {
 		await mountMenu({ hook: reminderHook({ triggered: true }) })
-
 		await openHookSubMenu(t(TITLE))
 
 		expect(hookNotice().dataset.hookStatus).toBe("triggered")
@@ -435,7 +419,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 		const wrapper = await mountMenu({ hook: reminderHook({ triggered: true }) })
 		await openHookSubMenu(t(TITLE))
 		await pickDuration(wrapper, "72h")
-
 		menuButton(t("editor.hooks.renew")).click()
 
 		await vi.waitFor(() => {
@@ -491,7 +474,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const wrapper = await mountMenu({ hook: reminderHook() })
-
 			await openHookSubMenu(t(TITLE))
 
 			expect(readonlyFields()).toEqual([
@@ -504,7 +486,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 
 		it("shows a custom reminder's date", async ({ expect }) => {
 			await mountMenu({ hook: customReminderHook() })
-
 			await openHookSubMenu(t(TITLE))
 
 			expect(readonlyFields()).toEqual([
@@ -521,7 +502,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 			const calls = mockEndpoint("PUT", HOOK_PATH, () => ({ id: HOOK_ID }))
 			await mountMenu({ hook: reminderHook({ triggered: true }) })
 			await openHookSubMenu(t(TITLE))
-
 			menuButton(
 				t("editor.hooks.scheduled-reminder.remind-again-options.24h"),
 			).click()
@@ -563,7 +543,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 				hook: customReminderHook({ triggered: true }),
 			})
 			await openHookSubMenu(t(TITLE))
-
 			emitFrom(wrapper, HookConfigPanel, "acknowledge")
 			await settleMutations()
 
@@ -574,7 +553,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			await mountMenu({ hook: customReminderHook({ triggered: true }) })
-
 			await openHookSubMenu(t(TITLE))
 
 			expect(hookNotice().textContent).toContain(
@@ -634,7 +612,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 					signColumn: false,
 				},
 			})
-
 			await openHookSubMenu(t(TITLE))
 
 			expect(readonlyFields()).toEqual([
@@ -671,7 +648,6 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 					signColumn: false,
 				},
 			})
-
 			await openHookSubMenu(t(TITLE))
 
 			expect(hookNotice().dataset.hookStatus).toBe("triggered")

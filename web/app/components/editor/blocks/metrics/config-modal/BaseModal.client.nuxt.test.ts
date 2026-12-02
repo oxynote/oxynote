@@ -120,7 +120,6 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 
 	it("opens for the block being configured", async ({ expect }) => {
 		activateBlock()
-
 		await mountModal()
 
 		expect(dialogOpen()).toBe(true)
@@ -132,7 +131,6 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 	it("titles itself as read-only in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
 		activateBlock()
-
 		await mountModal()
 
 		expect(dialogText()).toContain(
@@ -174,7 +172,6 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 				refreshInterval: RefreshInterval.S30,
 			},
 		})
-
 		await mountModal()
 
 		expect(dialogText()).toContain(
@@ -193,9 +190,7 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 				refreshInterval: METRIC_REFRESH_INTERVAL_REFERENCE,
 			},
 		})
-
 		await mountModal()
-
 		const timeRange = t("editor.config-modal-utils.variable-time-range")
 		const refreshInterval = t(
 			"editor.config-modal-utils.variable-refresh-interval",
@@ -228,12 +223,10 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 			},
 		})
 		await mountModal()
-
 		teleportedButton(trigger()).dispatchEvent(
 			new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
 		)
 		await nextTick()
-
 		const options = Array.from(
 			document.body.querySelectorAll("[role='option']"),
 		).map((o) => o.textContent.trim())
@@ -257,7 +250,6 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 			new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
 		)
 		await nextTick()
-
 		document.body
 			.querySelector("[role='option']")
 			?.dispatchEvent(
@@ -265,7 +257,6 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 			)
 		// the item selects only after two ticks of its own
 		await flushPromises()
-
 		const store = useEditorStore()
 
 		expect(
@@ -287,7 +278,6 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 				timeRange: TimeRangePreset.Last1Hour,
 			},
 		})
-
 		await mountModal()
 
 		expect(dialogText()).toContain(
@@ -316,7 +306,6 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 			diffStatus: DiffStatus.Modified,
 			oldConfig: { ...defaultMetricConfig(), timeRange: input },
 		})
-
 		const wrapper = await mountModal()
 
 		expect(
@@ -343,7 +332,6 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 				refreshInterval: RefreshInterval.H1,
 			},
 		})
-
 		await mountModal()
 
 		expect(dialogText()).toContain(
@@ -356,7 +344,6 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 
 	it("shows the settings only once on a wide screen", async ({ expect }) => {
 		activateBlock()
-
 		const wrapper = await mountModal()
 
 		expect(
@@ -370,7 +357,6 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 	}) => {
 		stubViewportMatches(false)
 		activateBlock()
-
 		const wrapper = await mountModal()
 
 		expect(
@@ -382,7 +368,6 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 	it("closes when the reader dismisses it", async ({ expect }) => {
 		activateBlock()
 		await mountModal()
-
 		teleportedButton(t("general.modal-close-screen-reader-hint")).click()
 		await nextTick()
 
@@ -393,7 +378,6 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 		const config = defaultMetricConfig()
 		const uid = activateBlock({ config: config })
 		const wrapper = await mountModal()
-
 		emitFrom(
 			wrapper,
 			VisualizationContainer,
@@ -413,7 +397,6 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 	}) => {
 		activateBlock()
 		const wrapper = await mountModal()
-
 		emitFrom(wrapper, VisualizationContainer, "simulation-visible", true)
 		await nextTick()
 
@@ -425,7 +408,6 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 	}) => {
 		activateBlock()
 		const wrapper = await mountModal()
-
 		emitFrom(wrapper, VisualizationContainer, "simulation-visible", false)
 		await nextTick()
 
@@ -437,7 +419,6 @@ describe("<MetricConfigBaseModal>", { concurrent: false }, () => {
 	}) => {
 		activateBlock()
 		const wrapper = await mountModal()
-
 		emitFrom(wrapper, ConfigSidebar, "open-settings")
 		await nextTick()
 

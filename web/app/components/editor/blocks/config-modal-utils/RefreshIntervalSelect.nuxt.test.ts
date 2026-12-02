@@ -54,7 +54,6 @@ describe("<RefreshIntervalSelect>", { concurrent: false }, () => {
 		const wrapper = await mountSelect({
 			modelValue: RefreshInterval.S30,
 		})
-
 		await openList(wrapper)
 
 		expect(optionLabels()).toEqual([
@@ -70,7 +69,6 @@ describe("<RefreshIntervalSelect>", { concurrent: false }, () => {
 			modelValue: RefreshInterval.S30,
 		})
 		await openList(wrapper)
-
 		pickOption(t("editor.config-modal-utils.variable-refresh-interval"))
 		// the item selects only after two ticks of its own
 		await flushPromises()
@@ -118,7 +116,6 @@ describe("<RefreshIntervalSelect>", { concurrent: false }, () => {
 			modelValue: RefreshInterval.S30,
 			disabled: true,
 		})
-
 		await openList(wrapper)
 
 		expect.soft(at(buttons(wrapper), 0).attributes("disabled")).toBeDefined()

@@ -36,7 +36,6 @@ describe("<SplitDocMenu>", { concurrent: false }, () => {
 
 	it("offers to add parameters and to swap the sides", async ({ expect }) => {
 		const { editor } = makeEditor()
-
 		await mountMenuOptions(SplitDocMenu, {
 			editor: editor,
 			hovered: splitDocBlock(2),
@@ -52,7 +51,6 @@ describe("<SplitDocMenu>", { concurrent: false }, () => {
 			editor: editor,
 			hovered: splitDocBlock(2),
 		})
-
 		menuItem(t(ADD_PARAMETERS)).click()
 
 		expect(commandNames(commands)).toEqual([
@@ -71,7 +69,6 @@ describe("<SplitDocMenu>", { concurrent: false }, () => {
 			editor: editor,
 			hovered: splitDocBlock(2, false),
 		})
-
 		menuItem(t(ADD_PARAMETERS)).click()
 
 		expect(commandArgs(commands, "appendParameterListOnLeftSide")).toEqual([9])
@@ -83,7 +80,6 @@ describe("<SplitDocMenu>", { concurrent: false }, () => {
 			editor: editor,
 			hovered: hoveredBlock(2),
 		})
-
 		menuItem(t(ADD_PARAMETERS)).click()
 
 		expect(commands).toEqual([])
@@ -97,7 +93,6 @@ describe("<SplitDocMenu>", { concurrent: false }, () => {
 			editor: editor,
 			hovered: splitDocBlock(2),
 		})
-
 		menuItem(t(INVERT)).click()
 
 		expect(commandNames(commands)).toEqual([
@@ -119,7 +114,6 @@ describe("<SplitDocMenu>", { concurrent: false }, () => {
 			editor: editor,
 			hovered: null,
 		})
-
 		menuItem(t(ADD_PARAMETERS)).click()
 		menuItem(t(INVERT)).click()
 

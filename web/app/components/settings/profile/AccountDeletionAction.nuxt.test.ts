@@ -56,7 +56,6 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 
 	it("explains what deleting the account does", async ({ expect }) => {
 		seedAuthOrganization({ members: [{ id: "m1" }, { id: "m2" }] })
-
 		const wrapper = await mountAction()
 
 		expect(wrapper.text()).toContain("This action is irreversible")
@@ -66,7 +65,6 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedAuthOrganization({ members: [{ id: "m1" }] })
-
 		const wrapper = await mountAction()
 
 		expect(wrapper.text()).toContain("You are the last member")
@@ -76,7 +74,6 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedAuthOrganization({ members: [{ id: "m1" }, { id: "m2" }] })
-
 		const wrapper = await mountAction()
 
 		expect(wrapper.text()).not.toContain("You are the last member")
@@ -97,7 +94,6 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 			success: true,
 		}))
 		const wrapper = await mountAction()
-
 		await confirmDeletion(wrapper)
 
 		expect(calls).toHaveLength(1)
@@ -109,7 +105,6 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 	it("closes once the confirmation email is on its way", async ({ expect }) => {
 		mockAuthEndpoint("delete-user", () => ({ success: true }))
 		const wrapper = await mountAction()
-
 		await confirmDeletion(wrapper)
 
 		expect(toast.custom).toHaveBeenCalledTimes(1)
@@ -121,7 +116,6 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 	}) => {
 		mockAuthEndpoint("delete-user", () => ({ success: true }))
 		const wrapper = await mountAction()
-
 		await wrapper.get("form").trigger("submit")
 		// vee-validate's scheduler needs a turn of the clock before the
 		// submit handler runs; 100ms leaves the spinner's own delay(300)
@@ -165,7 +159,6 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 			throw createError({ status: 500 })
 		})
 		const wrapper = await mountAction()
-
 		await confirmDeletion(wrapper)
 
 		expect(toast.custom).toHaveBeenCalledTimes(1)
@@ -177,7 +170,6 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 			success: true,
 		}))
 		const wrapper = await mountAction()
-
 		await findButtonByText(
 			wrapper,
 			t("settings.action-modals.account-deletion.cancel-button"),
@@ -213,7 +205,6 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 			}))
 			const wrapper = await mountAction()
 			await wrapper.get("input[type='password']").setValue("correct-horse-1!")
-
 			await confirmDeletion(wrapper)
 
 			expect(calls).toHaveLength(1)
@@ -232,7 +223,6 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 				success: true,
 			}))
 			const wrapper = await mountAction()
-
 			await confirmDeletion(wrapper)
 
 			expect(wrapper.text()).toContain(
@@ -253,7 +243,6 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 			})
 			const wrapper = await mountAction()
 			await wrapper.get("input[type='password']").setValue("wrong-password")
-
 			await confirmDeletion(wrapper)
 
 			expect(wrapper.text()).toContain(
@@ -276,7 +265,6 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 				}
 			})
 			const wrapper = await mountAction()
-
 			await confirmDeletion(wrapper)
 
 			expect(wrapper.find("input[type='password']").exists()).toBe(false)
@@ -301,7 +289,6 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			seedAuthOrganization({ members: [{ id: "m1" }] })
-
 			const wrapper = await mountAction()
 
 			expect(wrapper.text()).toContain(
@@ -327,7 +314,6 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 				success: true,
 			}))
 			const wrapper = await mountAction()
-
 			await confirmDeletion(wrapper)
 
 			expect(calls).toHaveLength(0)
@@ -340,7 +326,6 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 			seedAuthConfig({ singleOrganization: true, emailEnabled: false })
 			seedAuthAccounts(["credential"])
 			seedAuthOrganization({ members: [{ id: "m1" }] })
-
 			const wrapper = await mountAction()
 
 			expect(wrapper.find("input[type='password']").exists()).toBe(false)
@@ -357,7 +342,6 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 				success: true,
 			}))
 			const wrapper = await mountAction()
-
 			await confirmDeletion(wrapper)
 
 			expect(wrapper.text()).not.toContain(
@@ -382,7 +366,6 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 				}
 			})
 			const wrapper = await mountAction()
-
 			await confirmDeletion(wrapper)
 
 			expect(raisedToasts()).toMatchObject([
@@ -410,7 +393,6 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 				}
 			})
 			const wrapper = await mountAction()
-
 			await confirmDeletion(wrapper)
 
 			expect(raisedToasts()).toMatchObject([

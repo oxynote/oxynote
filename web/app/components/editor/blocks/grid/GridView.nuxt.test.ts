@@ -49,7 +49,6 @@ describe("<GridView>", { concurrent: false }, () => {
 
 	it("marks itself as the metric grid", async ({ expect }) => {
 		const wrapper = await mountNodeView(GridView, { node: grid() })
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("data-type")).toBe("block-grid")
@@ -93,7 +92,6 @@ describe("<GridView>", { concurrent: false }, () => {
 		},
 	])("$name", async ({ input, expected }, { expect }) => {
 		gridContent.width.value = input
-
 		const wrapper = await mountNodeView(GridView, { node: grid() })
 
 		expect(
@@ -103,7 +101,6 @@ describe("<GridView>", { concurrent: false }, () => {
 
 	it("follows the grid's width as it changes", async ({ expect }) => {
 		const wrapper = await mountNodeView(GridView, { node: grid() })
-
 		gridContent.width.value = 896
 		await nextTick()
 
@@ -127,7 +124,6 @@ describe("<GridView>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountNodeView(GridView, { node: grid() })
 		const getComputedStyle = vi.spyOn(window, "getComputedStyle")
-
 		await wrapper.setProps({ node: grid({ diffStatus: "added" }) })
 
 		expect(getComputedStyle).not.toHaveBeenCalled()
@@ -160,7 +156,6 @@ describe("<GridView>", { concurrent: false }, () => {
 			root.remove()
 		})
 		buttons[1]?.focus()
-
 		buttons[1]?.dispatchEvent(
 			new KeyboardEvent("keydown", {
 				key: "Tab",

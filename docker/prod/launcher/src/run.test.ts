@@ -19,7 +19,6 @@ describe("run", () => {
 				done()
 			},
 		})
-
 		await run("/bin/cat", [], {
 			env,
 			input: Readable.from(["a", "b"]),

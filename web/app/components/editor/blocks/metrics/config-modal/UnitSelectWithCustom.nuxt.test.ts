@@ -67,7 +67,6 @@ describe("<UnitSelectWithCustom>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountUnit({
 			modelValue: configWith({ type: VisualizationCoreUnit.Custom }),
 		})
@@ -93,7 +92,6 @@ describe("<UnitSelectWithCustom>", { concurrent: false }, () => {
 	it("stores a unit type the reader picks", async ({ expect }) => {
 		const config = configWith({ type: null })
 		const wrapper = await mountUnit({ modelValue: config })
-
 		emitFrom(
 			wrapper,
 			UnitSelect,
@@ -108,7 +106,6 @@ describe("<UnitSelectWithCustom>", { concurrent: false }, () => {
 	it("stores the custom unit the reader typed", async ({ expect }) => {
 		const config = configWith({ type: VisualizationCoreUnit.Custom })
 		const wrapper = await mountUnit({ modelValue: config })
-
 		await customInput(wrapper).setValue("  req/s  ")
 
 		expect(config.unit.custom).toBe("req/s")
@@ -117,7 +114,6 @@ describe("<UnitSelectWithCustom>", { concurrent: false }, () => {
 	it("cuts an overlong custom unit down to size", async ({ expect }) => {
 		const config = configWith({ type: VisualizationCoreUnit.Custom })
 		const wrapper = await mountUnit({ modelValue: config })
-
 		await customInput(wrapper).setValue("abcdefghijkl")
 
 		expect(config.unit.custom).toHaveLength(

@@ -141,7 +141,6 @@ describe("<CommentIndicatorContainer>", { concurrent: false }, () => {
 				hoveredNodeCommentId: null,
 			},
 		})
-
 		await at(indicators(wrapper), 0).trigger("click")
 
 		expect(wrapper.emitted("open-comment")).toEqual([["node", "node-1"]])
@@ -155,7 +154,6 @@ describe("<CommentIndicatorContainer>", { concurrent: false }, () => {
 				hoveredCommentId: null,
 			},
 		})
-
 		await at(indicators(wrapper), 0).trigger("click")
 
 		expect(wrapper.emitted("open-comment")).toEqual([["text", "text-1"]])
@@ -171,7 +169,6 @@ describe("<CommentIndicatorContainer>", { concurrent: false }, () => {
 				hoveredNodeCommentId: null,
 			},
 		})
-
 		await at(indicators(wrapper), 0).trigger("mouseenter")
 		await at(indicators(wrapper), 0).trigger("mouseleave")
 
@@ -191,7 +188,6 @@ describe("<CommentIndicatorContainer>", { concurrent: false }, () => {
 				hoveredCommentId: null,
 			},
 		})
-
 		await at(indicators(wrapper), 0).trigger("mouseenter")
 		await at(indicators(wrapper), 0).trigger("mouseleave")
 

@@ -137,7 +137,6 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountSection()
 		await usernameInput(wrapper).setValue("half-typed")
-
 		seedAuthSession({
 			id: "u1",
 			email: "ada@oxynote.test",
@@ -153,7 +152,6 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountSection()
-
 		await findButtonByText(
 			wrapper,
 			t("settings.profile.email-change-button-screen-reader-hint"),
@@ -166,7 +164,6 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountSection()
-
 		await findButtonByText(
 			wrapper,
 			t("settings.profile.password-change-button"),
@@ -179,7 +176,6 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedAuthAccounts(["github"])
-
 		const wrapper = await mountSection()
 
 		expect(wrapper.text()).toContain(t("settings.profile.password-set-button"))
@@ -195,7 +191,6 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 	}) => {
 		seedAuthAccounts(["oidc"])
 		seedAuthConfig({ methods: ["oidc"], oidcDisplayName: "SSO" })
-
 		const wrapper = await mountSection()
 
 		expect
@@ -210,7 +205,6 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountSection()
-
 		await findButtonByText(
 			wrapper,
 			t("settings.profile.account-deletion-button"),
@@ -222,7 +216,6 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 	it("saves a changed username on blur", async ({ expect }) => {
 		const calls = mockAuthEndpoint("update-user", () => ({ status: true }))
 		const wrapper = await mountSection()
-
 		await saveUsername(wrapper, "ada-lovelace")
 
 		// the save chains vee-validate's validation, the update request and
@@ -247,7 +240,6 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 	it("saves nothing when the username is unchanged", async ({ expect }) => {
 		const calls = mockAuthEndpoint("update-user", () => ({ status: true }))
 		const wrapper = await mountSection()
-
 		await saveUsername(wrapper)
 
 		expect(calls).toHaveLength(0)
@@ -258,7 +250,6 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 	}) => {
 		const calls = mockAuthEndpoint("update-user", () => ({ status: true }))
 		const wrapper = await mountSection()
-
 		await saveUsername(wrapper, "ada lovelace!")
 
 		expect(calls).toHaveLength(0)
@@ -295,7 +286,6 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 		})
 		const updates = mockAuthEndpoint("update-user", () => ({ status: true }))
 		const wrapper = await mountSection()
-
 		await pickAvatar(wrapper)
 
 		// the upload and the profile update are chained requests, each with
@@ -329,7 +319,6 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 			url: "https://cdn.test/new.png",
 		}))
 		const wrapper = await mountSection()
-
 		await wrapper.get("input[type='file']").trigger("change")
 		await settleMutations()
 
@@ -339,7 +328,6 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 	describe("slack notifications", { concurrent: false }, () => {
 		it("stays hidden while slack is not connected", async ({ expect }) => {
 			seedSlack({ connected: false })
-
 			const wrapper = await mountSection()
 
 			expect(wrapper.text()).not.toContain(
@@ -349,7 +337,6 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 
 		it("appears once slack is connected", async ({ expect }) => {
 			seedSlack({ connected: true, linkSettings: { notifications: true } })
-
 			const wrapper = await mountSection()
 
 			expect(wrapper.text()).toContain(
@@ -380,7 +367,6 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 
 		it("explains how to link an unlinked slack account", async ({ expect }) => {
 			seedSlack({ connected: true, linkSettings: null })
-
 			const wrapper = await mountSection()
 
 			expect(wrapper.text()).toContain("link your Slack account")
@@ -395,7 +381,6 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 				notifications: true,
 			}))
 			const wrapper = await mountSection()
-
 			await wrapper.get("button[role='switch']").trigger("click")
 			await settleMutations()
 
@@ -412,7 +397,6 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 				throw createError({ status: 500 })
 			})
 			const wrapper = await mountSection()
-
 			await wrapper.get("button[role='switch']").trigger("click")
 			await settleMutations()
 

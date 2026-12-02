@@ -121,7 +121,6 @@ describe("<ActionModal>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedAuthAccounts(["github"])
-
 		await mountModal({ modelValue: "password-change" })
 
 		expect(dialogText()).toContain(
@@ -137,7 +136,6 @@ describe("<ActionModal>", { concurrent: false }, () => {
 			members: Array.from({ length: 5 }, (_, i) => ({ id: `m${i}` })),
 			invitations: [],
 		})
-
 		await mountModal({ modelValue: "workspace-invitation" })
 
 		expect(dialogText()).toContain(
@@ -156,7 +154,6 @@ describe("<ActionModal>", { concurrent: false }, () => {
 			members: Array.from({ length: 5 }, (_, i) => ({ id: `m${i}` })),
 			invitations: [],
 		})
-
 		await mountModal({ modelValue: "workspace-invitation" })
 
 		expect(dialogText()).not.toContain(
@@ -262,7 +259,6 @@ describe("<ActionModal>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountModal({ modelValue: "email-change" })
-
 		teleportedButton(t("general.modal-close-screen-reader-hint")).click()
 		await nextTick()
 
@@ -273,7 +269,6 @@ describe("<ActionModal>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountModal({ modelValue: "email-change" })
-
 		teleportedButton(
 			t("settings.action-modals.email-change.cancel-button"),
 		).click()
@@ -286,7 +281,6 @@ describe("<ActionModal>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountModal({ modelValue: "url-change" })
-
 		emitFrom(wrapper, WorkspaceURLChangeAction, "refresh-organization-slug")
 		await nextTick()
 

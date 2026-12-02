@@ -116,7 +116,6 @@ describe("computeTokenDiff", () => {
 			...tokens("see "),
 			...tokens("docs", [link("https://b.test")]),
 		]
-
 		const ops = computeTokenDiff(oldTokens, newTokens)
 
 		expect(ops).toEqual([
@@ -150,7 +149,6 @@ describe("computeTokenDiff", () => {
 			...tokens("foo", [link("https://c.test")]),
 			...tokens("bar", [link("https://d.test")]),
 		]
-
 		const ops = computeTokenDiff(oldTokens, newTokens)
 
 		expect(ops).toEqual([

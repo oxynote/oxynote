@@ -205,7 +205,6 @@ describe("getEditorExtensions", () => {
 				},
 			],
 		}
-
 		const back = transformer.fromYdoc(
 			transformer.toYdoc(json, "content"),
 			"content",
@@ -298,7 +297,6 @@ describe("editor schema", () => {
 
 		it("keeps a metric block's simulation flag", ({ expect }) => {
 			const block = metricBlock("m1")
-
 			const result = roundTrip({
 				...block,
 				attrs: {
@@ -1345,7 +1343,6 @@ describe("code block options", () => {
 				}) => Record<string, unknown>
 			}
 		).addOptions
-
 		const options = addOptions?.call(
 			input
 				? { parent: () => ({ tabSize: 8 }) }

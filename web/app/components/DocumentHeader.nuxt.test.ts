@@ -144,7 +144,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		mainOnly()
-
 		const wrapper = await mountHeader({ allInitialSectionsLoaded: false })
 
 		expect(wrapper.findComponent(DocumentHeader).text()).toBe("")
@@ -152,7 +151,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 
 	it("shows the document breadcrumbs", async ({ expect }) => {
 		mainOnly()
-
 		const wrapper = await mountHeader()
 
 		expect(wrapper.text()).toContain("Runbook")
@@ -162,7 +160,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		mainOnly()
-
 		const wrapper = await mountHeader({ breadcrumbs: null })
 
 		expect(wrapper.text()).not.toContain("Runbook")
@@ -170,7 +167,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 
 	it("shows when the document was last edited", async ({ expect }) => {
 		mainOnly()
-
 		const wrapper = await mountHeader({
 			timestamps: {
 				[MAIN_BRANCH]: {
@@ -197,7 +193,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		const edited = wrapper
 			.findAll("[data-slot='tooltip-trigger']")
 			.find((trigger) => trigger.text().includes("Edited"))
-
 		await edited?.trigger("pointermove")
 		await vi.advanceTimersByTimeAsync(1000)
 
@@ -225,7 +220,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		const edited = wrapper
 			.findAll("[data-slot='tooltip-trigger']")
 			.find((trigger) => trigger.text().includes("Edited"))
-
 		await edited?.trigger("pointermove")
 		await vi.advanceTimersByTimeAsync(1000)
 
@@ -246,7 +240,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 
 	it("omits the timestamp when the branch has none", async ({ expect }) => {
 		mainOnly()
-
 		const wrapper = await mountHeader({ timestamps: {} })
 
 		expect(wrapper.text()).not.toContain("Edited")
@@ -256,7 +249,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		mainOnly()
-
 		const wrapper = await mountHeader()
 
 		expect(wrapper.text()).toContain(t("editor.navbar.toggle-edit-mode"))
@@ -265,7 +257,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 	it("switches from edit mode to read mode", async ({ expect }) => {
 		mainOnly()
 		const wrapper = await mountHeader()
-
 		await findButtonByText(
 			wrapper,
 			t("editor.navbar.toggle-edit-mode"),
@@ -278,7 +269,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		mainOnly()
 		useEditorMeta().setEditable(false)
 		const wrapper = await mountHeader()
-
 		await findButtonByText(
 			wrapper,
 			t("editor.navbar.toggle-read-mode"),
@@ -291,7 +281,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		mainAndDraft()
-
 		const wrapper = await mountHeader()
 
 		expect(wrapper.text()).toContain(t("editor.navbar.toggle-edit-mode"))
@@ -302,7 +291,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 	}) => {
 		mainOnly()
 		useEditorStore().setActiveBranchProtected(true)
-
 		const wrapper = await mountHeader()
 
 		const toggle = findButtonByText(
@@ -316,7 +304,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		mainAndDraft()
-
 		const wrapper = await mountHeader()
 
 		expect(wrapper.text()).toContain(t("general.branch-labels.main"))
@@ -329,7 +316,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 			{ branchId: MAIN_BRANCH, branch: "main", default: true },
 			{ branchId: UNSAVED_DRAFT_BRANCH, branch: "draft", default: false },
 		])
-
 		const wrapper = await mountHeader()
 
 		expect(wrapper.text()).not.toContain(t("general.branch-labels.main"))
@@ -340,7 +326,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 	}) => {
 		mainAndDraft()
 		useEditorStore().activeBranchId = DRAFT_BRANCH
-
 		const wrapper = await mountHeader()
 
 		expect(wrapper.text()).toContain(t("general.branch-labels.draft"))
@@ -351,7 +336,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 	}) => {
 		mainAndDraft()
 		useEditorStore().activeBranchId = "gone".padEnd(20, "0")
-
 		const wrapper = await mountHeader()
 
 		expect(wrapper.text()).toContain(t("general.branch-labels.main"))
@@ -364,7 +348,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		const editorStore = useEditorStore()
 		const wrapper = await mountHeader()
 		await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
-
 		menuItem(t("general.branch-labels.draft")).click()
 		await nextTick()
 
@@ -380,7 +363,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		editorStore.activeBranchId = DRAFT_BRANCH
 		const wrapper = await mountHeader()
 		await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
-
 		menuItem(t("general.branch-labels.main")).click()
 		await nextTick()
 
@@ -393,7 +375,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 	}) => {
 		mainOnly()
 		const wrapper = await mountHeader()
-
 		await openOptionsMenu(wrapper)
 
 		expect(menuItemTexts()).not.toContain(
@@ -410,7 +391,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		useEditorStore().updateMainAreaWidth(1400)
 		mainOnly()
 		const wrapper = await mountHeader()
-
 		await openOptionsMenu(wrapper)
 
 		expect(at(menuItemTexts(), 0)).toBe(
@@ -423,7 +403,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		mainOnly()
 		const wrapper = await mountHeader()
 		await openOptionsMenu(wrapper)
-
 		menuItem(t("editor.navbar.document-options.view.full-title")).click()
 		await nextTick()
 
@@ -437,7 +416,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		mainOnly()
 		useEditorMeta().toggleCompactView()
 		const wrapper = await mountHeader()
-
 		await openOptionsMenu(wrapper)
 
 		expect(at(menuItemTexts(), 0)).toBe(
@@ -451,7 +429,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		mainOnly()
 		const wrapper = await mountHeader()
 		await openOptionsMenu(wrapper)
-
 		menuItem(t("editor.navbar.document-options.duplicate.title")).click()
 		await nextTick()
 
@@ -466,7 +443,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		mainOnly()
 		const wrapper = await mountHeader()
 		await openOptionsMenu(wrapper)
-
 		menuItem(t("editor.navbar.document-options.delete.title")).click()
 		await nextTick()
 
@@ -491,7 +467,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountHeader()
 		await openOptionsMenu(wrapper)
-
 		menuItem(
 			t("editor.navbar.document-options.review-workflow.enable-title"),
 		).click()
@@ -522,7 +497,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountHeader()
 		await openOptionsMenu(wrapper)
-
 		menuItem(
 			t("editor.navbar.document-options.review-workflow.disable-title"),
 		).click()
@@ -558,12 +532,10 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountHeader()
 		await openOptionsMenu(wrapper)
-
 		menuItem(
 			t("editor.navbar.document-options.review-workflow.disable-title"),
 		).click()
 		await nextTick()
-
 		teleportedButton(
 			t(
 				"editor.navbar.document-options.review-workflow.disable-confirm-modal.cancel-button",
@@ -586,7 +558,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountHeader()
 		await openOptionsMenu(wrapper)
-
 		menuItem(
 			t("editor.navbar.document-options.review-workflow.enable-title"),
 		).click()
@@ -606,7 +577,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountHeader()
 		await openOptionsMenu(wrapper)
-
 		menuItem(
 			t("editor.navbar.document-options.review-workflow.enable-title"),
 		).click()
@@ -629,7 +599,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		const wrapper = await mountHeader()
 		await openOptionsMenu(wrapper)
 		useEditorStore().activeDocumentId = null
-
 		menuItem(
 			t("editor.navbar.document-options.review-workflow.enable-title"),
 		).click()
@@ -643,7 +612,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 	}) => {
 		mainOnly()
 		seedCapabilities({ aiAssistant: { status: AssistantStatus.Inactive } })
-
 		const wrapper = await mountHeader()
 
 		expect(wrapper.text()).not.toContain(t("editor.navbar.open-ai-assistant"))
@@ -657,7 +625,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		seedCapabilities({
 			aiAssistant: { status: AssistantStatus.ActiveButWeak, model: "small" },
 		})
-
 		const wrapper = await mountHeader()
 
 		expect(wrapper.text()).toContain(t("editor.navbar.open-ai-assistant"))
@@ -668,7 +635,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		mainOnly()
-
 		await mountHeader()
 
 		expect(
@@ -705,7 +671,6 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		}) => {
 			useEditorStore().updateMainAreaWidth(1400)
 			const wrapper = await mountHeader()
-
 			await openOptionsMenu(wrapper)
 
 			expect(menuItemTexts()).toEqual([

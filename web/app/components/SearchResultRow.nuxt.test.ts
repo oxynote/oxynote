@@ -75,7 +75,6 @@ describe("<SearchResultRow>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountRow({}, { metaTooltip: "Last edited by Lena" })
-
 		await wrapper.get("[data-slot='tooltip-trigger']").trigger("focus")
 		await flushPromises()
 
@@ -141,7 +140,6 @@ describe("<SearchResultRow>", { concurrent: false }, () => {
 			},
 		])("$name", async ({ input, expected }, { expect }) => {
 			const wrapper = await mountRow()
-
 			await resizeLine(written(input).length)
 
 			expect(breadcrumbs(wrapper)).toBe(written(expected))
@@ -164,7 +162,6 @@ describe("<SearchResultRow>", { concurrent: false }, () => {
 		}) => {
 			const wrapper = await mountRow()
 			await resizeLine(written(["Acme", "…", "Objects"]).length)
-
 			await wrapper.setRowProps({ breadcrumbs: ["Acme", "Objects"] })
 			await flushPromises()
 
@@ -173,7 +170,6 @@ describe("<SearchResultRow>", { concurrent: false }, () => {
 
 		it("has nothing to drop from a path of one step", async ({ expect }) => {
 			const wrapper = await mountRow({}, { breadcrumbs: ["Acme"] })
-
 			await resizeLine(1)
 
 			expect(breadcrumbs(wrapper)).toBe("Acme")

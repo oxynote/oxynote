@@ -51,7 +51,6 @@ describe("<SplitDocumentationBottomAction>", { concurrent: false }, () => {
 
 	it("reports a click with the button's id", async ({ expect }) => {
 		const wrapper = await mountAction([{ id: "params", text: t(PARAMS_KEY) }])
-
 		await findButtonByText(wrapper, t(PARAMS_KEY)).trigger("click")
 
 		expect(clicks(wrapper)).toEqual(["params"])
@@ -78,7 +77,6 @@ describe("<SplitDocumentationBottomAction>", { concurrent: false }, () => {
 			{ id: "code", text: t(CODE_KEY), icon: "lucide:code" },
 			{ id: "metrics", text: t(METRICS_KEY) },
 		])
-
 		await openMenu(wrapper)
 
 		expect(menuLabels()).toEqual([t(CODE_KEY), t(METRICS_KEY)])
@@ -94,7 +92,6 @@ describe("<SplitDocumentationBottomAction>", { concurrent: false }, () => {
 			{ id: "code", text: t(CODE_KEY), shortcut: SHORTCUT },
 			{ id: "metrics", text: t(METRICS_KEY) },
 		])
-
 		await openMenu(wrapper)
 
 		expect(shortcutKeys(t(CODE_KEY))).toEqual(["Ctrl", "K"])
@@ -115,7 +112,6 @@ describe("<SplitDocumentationBottomAction>", { concurrent: false }, () => {
 			},
 			{ id: "metrics", text: t(METRICS_KEY) },
 		])
-
 		await openMenu(wrapper)
 
 		expect(
@@ -132,7 +128,6 @@ describe("<SplitDocumentationBottomAction>", { concurrent: false }, () => {
 			{ id: "metrics", text: t(METRICS_KEY) },
 		])
 		await openMenu(wrapper)
-
 		menuItem(t(METRICS_KEY)).click()
 		await nextTick()
 
@@ -157,7 +152,6 @@ describe("<SplitDocumentationBottomAction>", { concurrent: false }, () => {
 			bubbles: true,
 			cancelable: true,
 		})
-
 		wrapper.get("div").element.dispatchEvent(event)
 
 		expect(event.defaultPrevented).toBe(true)
@@ -169,7 +163,6 @@ describe("<SplitDocumentationBottomAction>", { concurrent: false }, () => {
 			bubbles: true,
 			cancelable: true,
 		})
-
 		findButtonByText(wrapper, t(PARAMS_KEY)).element.dispatchEvent(event)
 
 		expect(event.defaultPrevented).toBe(false)

@@ -74,7 +74,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 
 	it("disconnects when it closes", async ({ expect }) => {
 		const wrapper = await mountChat()
-
 		wrapper.unmount()
 
 		expect(chat.disconnect).toHaveBeenCalledTimes(1)
@@ -83,7 +82,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 	it("tells the assistant which page is open", async ({ expect }) => {
 		const documentId = makeXid("doc")
 		useEditorStore().updateActiveDocumentId(documentId)
-
 		await mountChat()
 
 		expect(chat.setActiveDocument).toHaveBeenCalledWith(documentId, null)
@@ -94,7 +92,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 		const branchId = makeXid("branch")
 		useEditorStore().updateActiveDocumentId(documentId)
 		useEditorStore().updateActiveBranchId(branchId)
-
 		await mountChat()
 
 		expect(chat.setActiveDocument).toHaveBeenCalledWith(documentId, branchId)
@@ -104,7 +101,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		await mountChat()
-
 		useEditorStore().updateActiveDocumentId(makeXid("other"))
 		await nextTick()
 
@@ -123,7 +119,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 			{ role: ChatMessageRole.User, text: "hello" },
 			{ role: ChatMessageRole.Assistant, text: "quack" },
 		]
-
 		const wrapper = await mountChat()
 
 		expect(messageTexts(wrapper)).toEqual(["hello", "quack"])
@@ -141,7 +136,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 	it("keeps the newest message in view", async ({ expect }) => {
 		const wrapper = await mountChat()
 		const container = messageList(wrapper, 480)
-
 		chat.messages.value.push({ role: ChatMessageRole.User, text: "hello" })
 		await nextTick()
 		await nextTick()
@@ -154,7 +148,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 		chat.messages.value = [answer.value]
 		const wrapper = await mountChat()
 		const container = messageList(wrapper, 640)
-
 		answer.value.text = "quack"
 		await nextTick()
 		await nextTick()
@@ -166,7 +159,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 		chat.messages.value = [
 			{ role: ChatMessageRole.Assistant, text: "**bold** answer" },
 		]
-
 		const wrapper = await mountChat()
 
 		expect(wrapper.get(".prose strong").text()).toBe("bold")
@@ -181,9 +173,7 @@ describe("<ChatBox>", { concurrent: false }, () => {
 				text: "[docs](https://oxynote.test)",
 			},
 		]
-
 		const wrapper = await mountChat()
-
 		const link = wrapper.get(".prose a")
 
 		expect(link.attributes("href")).toBe("https://oxynote.test")
@@ -198,7 +188,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 				text: "<img src=x onerror=alert(1)>",
 			},
 		]
-
 		const wrapper = await mountChat()
 
 		expect(wrapper.find(".prose img").exists()).toBe(false)
@@ -207,7 +196,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 
 	it("shows the answer as it streams in", async ({ expect }) => {
 		chat.streamingText.value = "thinking out loud"
-
 		const wrapper = await mountChat()
 
 		expect(wrapper.text()).toContain("thinking out loud")
@@ -216,7 +204,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 	it("says what the assistant is busy with", async ({ expect }) => {
 		chat.isStreaming.value = true
 		chat.toolStatus.value = t("editor.ai-chat.tool-status.read-document")
-
 		const wrapper = await mountChat()
 
 		expect(wrapper.text()).toContain(
@@ -226,7 +213,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 
 	it("shows a waiting indicator before the first token", async ({ expect }) => {
 		chat.isStreaming.value = true
-
 		const wrapper = await mountChat()
 
 		expect(wrapper.findAll(".animate-bounce")).toHaveLength(3)
@@ -240,7 +226,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 
 	it("reports the connection being down", async ({ expect }) => {
 		chat.isConnected.value = false
-
 		const wrapper = await mountChat()
 
 		expect(wrapper.find(".bg-red-500").exists()).toBe(true)
@@ -249,7 +234,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 	it("sends what the reader typed", async ({ expect }) => {
 		const wrapper = await mountChat()
 		await wrapper.get("textarea").setValue("  how do i deploy?  ")
-
 		await sendButton(wrapper).trigger("click")
 
 		expect(chat.sendMessage).toHaveBeenCalledTimes(1)
@@ -262,7 +246,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 	it("sends the message on enter", async ({ expect }) => {
 		const wrapper = await mountChat()
 		await wrapper.get("textarea").setValue("hello")
-
 		await wrapper.get("textarea").trigger("keydown", { key: "Enter" })
 
 		expect(chat.sendMessage).toHaveBeenCalledTimes(1)
@@ -271,7 +254,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 	it("starts a new line on shift-enter", async ({ expect }) => {
 		const wrapper = await mountChat()
 		await wrapper.get("textarea").setValue("hello")
-
 		await wrapper
 			.get("textarea")
 			.trigger("keydown", { key: "Enter", shiftKey: true })
@@ -282,7 +264,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 	it("sends nothing while the box is empty", async ({ expect }) => {
 		const wrapper = await mountChat()
 		await wrapper.get("textarea").setValue("   ")
-
 		await wrapper.get("textarea").trigger("keydown", { key: "Enter" })
 
 		expect(chat.sendMessage).toHaveBeenCalledTimes(0)
@@ -293,7 +274,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		chat.isConnected.value = false
-
 		const wrapper = await mountChat()
 
 		expect(wrapper.get("textarea").attributes("disabled")).toBe("")
@@ -303,7 +283,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		chat.isStreaming.value = true
-
 		const wrapper = await mountChat()
 
 		expect(wrapper.get("textarea").attributes("disabled")).toBe("")
@@ -311,7 +290,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 
 	it("starts a new conversation on request", async ({ expect }) => {
 		const wrapper = await mountChat()
-
 		await findButtonByText(wrapper, t("editor.ai-chat.new-chat")).trigger(
 			"click",
 		)
@@ -325,7 +303,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 		chat.pendingConfirm.value = {
 			actions: [{ summary: "Rewrite the intro", documentName: "Runbook" }],
 		}
-
 		const wrapper = await mountChat()
 
 		expect(wrapper.text()).toContain(t("editor.ai-chat.confirm.title"))
@@ -336,7 +313,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 	it("approves the changes once", async ({ expect }) => {
 		chat.pendingConfirm.value = { actions: [{ summary: "Rewrite" }] }
 		const wrapper = await mountChat()
-
 		await findButtonByText(
 			wrapper,
 			t("editor.ai-chat.confirm.approve"),
@@ -349,7 +325,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 	it("approves every change from now on", async ({ expect }) => {
 		chat.pendingConfirm.value = { actions: [{ summary: "Rewrite" }] }
 		const wrapper = await mountChat()
-
 		await findButtonByText(
 			wrapper,
 			t("editor.ai-chat.confirm.approve-all"),
@@ -361,7 +336,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 	it("declines the changes", async ({ expect }) => {
 		chat.pendingConfirm.value = { actions: [{ summary: "Rewrite" }] }
 		const wrapper = await mountChat()
-
 		await findButtonByText(
 			wrapper,
 			t("editor.ai-chat.confirm.decline"),
@@ -374,7 +348,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		chat.pendingConfirm.value = { actions: [{ summary: "Rewrite" }] }
-
 		const wrapper = await mountChat()
 
 		expect(wrapper.get("textarea").attributes("disabled")).toBe("")
@@ -388,7 +361,6 @@ describe("<ChatBox>", { concurrent: false }, () => {
 
 	it("closes itself when asked to on a narrow screen", async ({ expect }) => {
 		const wrapper = await mountChat({ mobile: true })
-
 		await wrapper.get("header button").trigger("click")
 
 		expect(wrapper.emitted("close-chat-box")).toHaveLength(1)

@@ -75,7 +75,6 @@ describe("websocket.client", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { refresh, wsControl, init } = arrange(null)
-
 		// the plugin type is a union with the void setup variant; this
 		// object-form setup resolves to its provide block
 		const result = (await plugin(useNuxtApp())) as unknown as {
@@ -94,7 +93,6 @@ describe("websocket.client", { concurrent: false }, () => {
 	}) => {
 		const { session, wsControl } = arrange(null)
 		await plugin(useNuxtApp())
-
 		session.value.data.data = { session: ACTIVE_SESSION }
 		await nextTick()
 
@@ -120,7 +118,6 @@ describe("websocket.client", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { wsControl } = arrange(ACTIVE_SESSION)
-
 		await plugin(useNuxtApp())
 
 		expect(wsControl.openConn).toHaveBeenCalledTimes(1)
@@ -130,7 +127,6 @@ describe("websocket.client", { concurrent: false }, () => {
 	it("closes the connection when the session is lost", async ({ expect }) => {
 		const { session, wsControl } = arrange(ACTIVE_SESSION)
 		await plugin(useNuxtApp())
-
 		session.value.data.data = null
 		await nextTick()
 
@@ -141,7 +137,6 @@ describe("websocket.client", { concurrent: false }, () => {
 	it("closes the connection when the window unloads", async ({ expect }) => {
 		const { wsControl } = arrange(ACTIVE_SESSION)
 		await plugin(useNuxtApp())
-
 		window.dispatchEvent(new Event("beforeunload"))
 
 		expect(wsControl.closeConn).toHaveBeenCalledTimes(1)
@@ -150,7 +145,6 @@ describe("websocket.client", { concurrent: false }, () => {
 	it("reports websocket failures to the console", async ({ expect }) => {
 		arrange(null)
 		const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined)
-
 		await plugin(useNuxtApp())
 
 		const opts = useWebSocketStateMock.mock.calls[0]?.[0]

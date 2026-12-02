@@ -362,7 +362,6 @@ describe("DiffDecorations", () => {
 				}),
 			),
 		)
-
 		const wrapper = editor.view.dom.querySelector("span.diff-text-removed")
 		const runs = Array.from(wrapper?.children ?? []) as HTMLElement[]
 

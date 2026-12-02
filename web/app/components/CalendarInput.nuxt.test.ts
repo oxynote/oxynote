@@ -81,7 +81,6 @@ describe("<CalendarInput>", { concurrent: false }, () => {
 			placeholder: t("editor.hooks.scheduled-reminder.calendar-placeholder"),
 			modelValue: new CalendarDate(2026, 3, 14),
 		})
-
 		await wrapper.get("button").trigger("click")
 		await nextTick()
 
@@ -96,7 +95,6 @@ describe("<CalendarInput>", { concurrent: false }, () => {
 		})
 		await wrapper.get("button").trigger("click")
 		await nextTick()
-
 		await wrapper.setProps({ modelValue: new CalendarDate(2026, 3, 15) })
 		await nextTick()
 
@@ -110,7 +108,6 @@ describe("<CalendarInput>", { concurrent: false }, () => {
 		})
 		await wrapper.get("button").trigger("click")
 		await nextTick()
-
 		const day = document.body.querySelector<HTMLElement>(
 			"[data-reka-calendar-cell-trigger][data-value='2026-03-20']",
 		)
@@ -128,7 +125,6 @@ describe("<CalendarInput>", { concurrent: false }, () => {
 			placeholder: t("editor.hooks.scheduled-reminder.calendar-placeholder"),
 			modelValue: new CalendarDate(2026, 3, 14),
 		})
-
 		await wrapper.get("button").trigger("click")
 		await nextTick()
 
@@ -146,7 +142,6 @@ describe("<CalendarInput>", { concurrent: false }, () => {
 			modelValue: new CalendarDate(2026, 3, 20),
 			availableFromTomorrow: true,
 		})
-
 		await wrapper.get("button").trigger("click")
 		await nextTick()
 

@@ -434,7 +434,6 @@ describe("split-documentation package index", { concurrent: false }, () => {
 		expect,
 	}) => {
 		vi.resetModules()
-
 		await import("./parameter-list")
 		const { SplitDocumentationLeftSide } = await import(".")
 
@@ -447,7 +446,6 @@ describe("split-documentation package index", { concurrent: false }, () => {
 		expect,
 	}) => {
 		vi.resetModules()
-
 		await import("./parameter-list")
 		const { SplitDocumentationPlaceholderParents } = await import(".")
 
@@ -460,7 +458,6 @@ describe("split-documentation package index", { concurrent: false }, () => {
 		expect,
 	}) => {
 		vi.resetModules()
-
 		const { isBubbleMenuItemAllowedByContext } =
 			await import("../../bubble-menu")
 
@@ -471,7 +468,6 @@ describe("split-documentation package index", { concurrent: false }, () => {
 		expect,
 	}) => {
 		vi.resetModules()
-
 		const { DRAGGABLE_NODE_TYPES } = await import("../../drag-handle/config")
 
 		expect(
@@ -820,7 +816,6 @@ describe("SplitDocumentationRightSide", () => {
 		)
 		const pos = posOf(node, MERMAID_BLOCK_NAME)
 		const block = nodeOf(node, MERMAID_BLOCK_NAME)
-
 		const tr = stateAt(node).tr.delete(pos, pos + block.nodeSize)
 
 		expect(() => {
@@ -1809,7 +1804,6 @@ describe("insertSplitDocumentation", () => {
 		expect,
 	}) => {
 		const { editor, calls } = chainingEditor()
-
 		insertSplitDocumentation(editor, { from: 4, to: 9 })
 
 		expect(calls).toEqual([

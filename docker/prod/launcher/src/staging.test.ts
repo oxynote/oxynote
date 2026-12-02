@@ -24,7 +24,6 @@ describe("finishRestore", () => {
 		const dataDir = fakeVolume()
 		const before = volumeState(dataDir)
 		const log = recordingLog()
-
 		await finishRestore(dataDir, undefined, log)
 
 		expect(volumeState(dataDir)).toEqual(before)
@@ -34,7 +33,6 @@ describe("finishRestore", () => {
 	it("removes a restore that never committed", async ({ expect }) => {
 		const dataDir = staged()
 		const log = recordingLog()
-
 		await finishRestore(dataDir, undefined, log)
 
 		expect(existsSync(join(dataDir, "restore"))).toBe(false)
@@ -51,7 +49,6 @@ describe("finishRestore", () => {
 	}) => {
 		const dataDir = staged({ database: "embedded" })
 		const log = recordingLog()
-
 		await finishRestore(dataDir, undefined, log)
 
 		expect(read(dataDir, "secrets/auth-secret")).toBe("new")
@@ -67,9 +64,7 @@ describe("finishRestore", () => {
 	}) => {
 		const dataDir = staged({ database: "external", id: "id-1" })
 		const bin = fakeBin()
-
 		bin.set("comment", "oxynote-restore:id-1")
-
 		await finishRestore(
 			dataDir,
 			client(bin.dir, external),
@@ -87,7 +82,6 @@ describe("finishRestore", () => {
 	}) => {
 		const dataDir = staged({ database: "external", id: "id-1" })
 		const bin = fakeBin()
-
 		await finishRestore(
 			dataDir,
 			client(bin.dir, external),
@@ -103,7 +97,6 @@ describe("finishRestore", () => {
 	it("drops an external restore whose load fails", async ({ expect }) => {
 		const dataDir = staged({ database: "external", id: "id-1" })
 		const bin = fakeBin()
-
 		bin.set("fail-load")
 
 		await expect(
@@ -123,7 +116,6 @@ describe("finishRestore", () => {
 		const dataDir = staged({ database: "external", id: "id-1" })
 		const bin = fakeBin()
 		const dump = gzipSync("CREATE TABLE t ();\n".repeat(100))
-
 		writeFileSync(
 			join(dataDir, "restore/database.sql.gz"),
 			dump.subarray(0, dump.length / 2),
@@ -146,7 +138,6 @@ describe("finishRestore", () => {
 	}) => {
 		const dataDir = staged({ database: "external", id: "id-1" })
 		const bin = fakeBin()
-
 		rmSync(join(dataDir, "restore/database.sql.gz"))
 		mkdirSync(join(dataDir, "restore/database.sql.gz"))
 
@@ -165,9 +156,7 @@ describe("finishRestore", () => {
 	}) => {
 		const dataDir = staged({ database: "external", id: "id-1" })
 		const bin = fakeBin()
-
 		bin.set("lost-reply")
-
 		await finishRestore(
 			dataDir,
 			client(bin.dir, external),
@@ -183,9 +172,7 @@ describe("finishRestore", () => {
 		expect,
 	}) => {
 		const dataDir = staged()
-
 		writeFileSync(join(dataDir, "restore/committed"), "")
-
 		await finishRestore(dataDir, undefined, recordingLog())
 
 		expect(read(dataDir, "secrets/auth-secret")).toBe("auth")

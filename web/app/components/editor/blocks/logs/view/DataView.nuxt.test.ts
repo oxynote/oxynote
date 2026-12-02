@@ -209,7 +209,6 @@ describe("<DataView>", { concurrent: false }, () => {
 	describe("states", () => {
 		it("asks for a data source before anything else", async ({ expect }) => {
 			const calls = mockEndpoint("GET", LINES_URL, () => logsResult([]))
-
 			const wrapper = await mountView(logConfig({ dataSourceId: null }))
 			await settleLogRequests()
 
@@ -267,7 +266,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			},
 		])("asks for a query $name", async ({ queries }, { expect }) => {
 			const calls = mockEndpoint("GET", LINES_URL, () => logsResult([]))
-
 			const wrapper = await mountView(logConfig({ queries }))
 			await settleLogRequests()
 
@@ -286,7 +284,6 @@ describe("<DataView>", { concurrent: false }, () => {
 
 		it("offers only to view the block in read mode", async ({ expect }) => {
 			useEditorMeta().setEditable(false)
-
 			const wrapper = await mountView(logConfig({ dataSourceId: null }))
 
 			expect(
@@ -304,7 +301,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			useEditorStore().setReviewableDiffActive(true)
-
 			const wrapper = await mountView(logConfig({ queries: [] }))
 
 			expect(
@@ -319,7 +315,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const wrapper = await mountView(logConfig({ dataSourceId: null }))
-
 			await findButtonByText(
 				wrapper,
 				t("editor.logs.status.data-source-not-selected.normal-action-button"),
@@ -349,7 +344,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			onTestFinished(() => {
 				held.resolve(logsResult([]))
 			})
-
 			const wrapper = await mountView(logConfig())
 			await held.reached
 
@@ -369,7 +363,6 @@ describe("<DataView>", { concurrent: false }, () => {
 
 				return { code: "query.error", message: "parse error at line 1" }
 			})
-
 			const wrapper = await mountView(logConfig())
 			await settleLogRequests()
 
@@ -388,7 +381,6 @@ describe("<DataView>", { concurrent: false }, () => {
 
 				return { code: "query.error" }
 			})
-
 			const wrapper = await mountView(logConfig())
 			await settleLogRequests()
 
@@ -403,7 +395,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const calls = mockEndpoint("GET", LINES_URL, () => logsResult([]))
-
 			const wrapper = await mountView(logConfig())
 			await settleLogRequests()
 
@@ -420,7 +411,6 @@ describe("<DataView>", { concurrent: false }, () => {
 	describe("lines", () => {
 		it("reads every query over the block's window", async ({ expect }) => {
 			const calls = mockEndpoint("GET", LINES_URL, () => logsResult([]))
-
 			await mountView(
 				logConfig({
 					queries: [
@@ -452,7 +442,6 @@ describe("<DataView>", { concurrent: false }, () => {
 					? logsResult([makeLog("a2", "11:59:00Z"), makeLog("a1", "11:57:00Z")])
 					: logsResult([makeLog("d1", "11:58:00Z")]),
 			)
-
 			const wrapper = await mountView(
 				logConfig({
 					queries: [
@@ -477,7 +466,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			await settleLogRequests()
 			const list = rows(wrapper).element as HTMLElement
 			list.scrollTop = 200
-
 			await wrapper.setProps({ config: logConfig({ order: LogOrder.Asc }) })
 			await settleLogRequests()
 
@@ -491,7 +479,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			const calls = mockEndpoint("GET", LINES_URL, () =>
 				logsResult([makeLog("a1", "11:57:00Z"), makeLog("a2", "11:59:00Z")]),
 			)
-
 			const wrapper = await mountView(logConfig({ order: LogOrder.Asc }))
 			await settleLogRequests()
 
@@ -504,7 +491,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			mockEndpoint("GET", LINES_URL, () =>
 				logsResult([makeLog("a1", "11:57:00.123456789Z")]),
 			)
-
 			const wrapper = await mountView(
 				logConfig({ timestampFormat: LogTimestampFormat.NumericNano }),
 			)
@@ -521,7 +507,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			)
 			const wrapper = await mountView(logConfig())
 			await settleLogRequests()
-
 			await rowButtons(wrapper)[1]?.trigger("click")
 
 			expect(
@@ -537,7 +522,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			const wrapper = await mountView(logConfig())
 			await settleLogRequests()
 			await rowButtons(wrapper)[0]?.trigger("click")
-
 			await rowButtons(wrapper)[0]?.trigger("click")
 
 			expect(rowButtons(wrapper)[0]?.attributes("aria-expanded")).toBe("false")
@@ -562,7 +546,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			)
 			await settleLogRequests()
 			await rowButtons(wrapper)[0]?.trigger("click")
-
 			await findButtonByText(
 				wrapper,
 				t("editor.logs.view.include-value", { key: "env" }),
@@ -603,7 +586,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			)
 			await settleLogRequests()
 			await rowButtons(wrapper)[0]?.trigger("click")
-
 			await findButtonByText(
 				wrapper,
 				t("editor.logs.view.include-value", { key: "env" }),
@@ -634,7 +616,6 @@ describe("<DataView>", { concurrent: false }, () => {
 				t("editor.logs.view.include-value", { key: "env" }),
 			).trigger("click")
 			await settleLogRequests()
-
 			await findButtonByText(
 				wrapper,
 				t("editor.logs.view.exclude-value", { key: "env" }),
@@ -675,7 +656,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			await settleLogRequests()
 			await rowButtons(wrapper)[0]?.trigger("click")
 			const include = t("editor.logs.view.include-value", { key: "status" })
-
 			await wrapper
 				.findAll("button")
 				.find((b) => b.text() === include)
@@ -780,7 +760,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			const wrapper = await mountView(logConfig())
 			await settleLogRequests()
 			await rowButtons(wrapper)[0]?.trigger("click")
-
 			await findButtonByText(
 				wrapper,
 				t("editor.logs.view.include-value", { key: "env" }),
@@ -879,7 +858,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			await wrapper.get("input").setValue("timeout")
 			await vi.advanceTimersByTimeAsync(300)
 			await settleLogRequests()
-
 			await wrapper.get("input").setValue("")
 
 			expect(wrapper.find(".border-b.pb-1").exists()).toBe(true)
@@ -925,7 +903,6 @@ describe("<DataView>", { concurrent: false }, () => {
 				logsResult([makeLog("a1", "11:57:00Z")]),
 			)
 			const volumeCalls = mockEndpoint("GET", VOLUME_URL, () => noVolume())
-
 			const wrapper = await mountView(logConfig())
 			await settleLogRequests()
 
@@ -960,7 +937,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			}))
 			const wrapper = await mountView(logConfig())
 			await settleLogRequests()
-
 			await volumeToggle(wrapper).trigger("click")
 			await settleLogRequests()
 
@@ -1009,7 +985,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			}))
 			const wrapper = await mountView(logConfig())
 			await settleLogRequests()
-
 			await volumeToggle(wrapper).trigger("click")
 			await settleLogRequests()
 
@@ -1065,7 +1040,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			)
 			const wrapper = await mountView(logConfig())
 			await settleLogRequests()
-
 			await showRowsUpTo(wrapper, 9)
 
 			expect(calls).toHaveLength(1)
@@ -1079,7 +1053,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			)
 			const wrapper = await mountView(logConfig())
 			await settleLogRequests()
-
 			await showRowsUpTo(wrapper, 0)
 
 			expect(calls).toHaveLength(1)
@@ -1097,10 +1070,8 @@ describe("<DataView>", { concurrent: false }, () => {
 					? logsResult([makeLog("a2", "11:58:00Z")], "c2")
 					: logsResult([makeLog("a3", "11:59:00Z")], "c1")
 			})
-
 			const wrapper = await mountView(logConfig())
 			await settleLogRequests()
-
 			await showRowsUpTo(wrapper, 0)
 
 			expect(calls.map((call) => call.query.cursor)).toEqual([
@@ -1127,7 +1098,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			const wrapper = await mountView(logConfig())
 			await settleLogRequests()
 			await showRowsUpTo(wrapper, 0)
-
 			await showRowsUpTo(wrapper, 1)
 
 			expect(calls.map((call) => call.query.cursor)).toEqual([undefined, "c1"])
@@ -1234,7 +1204,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			})
 			await vi.advanceTimersByTimeAsync(5_000)
 			await settleLogRequests()
-
 			setNear(true)
 			await settleLogRequests()
 
@@ -1250,7 +1219,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			const calls = mockEndpoint("GET", LINES_URL, () => logsResult([]))
 			await mountView(logConfig({ refreshInterval: RefreshInterval.S5 }))
 			await settleLogRequests()
-
 			await vi.advanceTimersByTimeAsync(5_000)
 			await settleLogRequests()
 
@@ -1272,12 +1240,10 @@ describe("<DataView>", { concurrent: false }, () => {
 			const config = logConfig({ refreshInterval: RefreshInterval.S10 })
 			const wrapper = await mountView(config)
 			await settleLogRequests()
-
 			await vi.advanceTimersByTimeAsync(1_000)
 			await wrapper.setProps({
 				config: { ...config, refreshInterval: RefreshInterval.S5 },
 			})
-
 			await vi.advanceTimersByTimeAsync(5_000)
 			await settleLogRequests()
 
@@ -1293,16 +1259,13 @@ describe("<DataView>", { concurrent: false }, () => {
 			const config = logConfig({ refreshInterval: RefreshInterval.S10 })
 			const wrapper = await mountView(config)
 			await settleLogRequests()
-
 			// the branch id leaves with the route while the next document loads
 			useEditorStore().activeBranchId = null
-
 			// the interval changes before the id comes back, so the reset has
 			// to wait for it instead of throwing
 			await wrapper.setProps({
 				config: { ...config, refreshInterval: RefreshInterval.S5 },
 			})
-
 			useEditorStore().activeBranchId = BRANCH_ID
 			await flushPromises()
 
@@ -1342,7 +1305,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			await showRowsUpTo(wrapper, 1)
 			const list = rows(wrapper).element as HTMLElement
 			list.scrollTop = 200
-
 			await vi.advanceTimersByTimeAsync(5_000)
 			await settleLogRequests()
 
@@ -1372,7 +1334,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			)
 			await settleLogRequests()
 			await showRowsUpTo(wrapper, 50, 30)
-
 			await vi.advanceTimersByTimeAsync(5_000)
 			await settleLogRequests()
 
@@ -1443,7 +1404,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			)
 			await settleLogRequests()
 			await showRowsUpTo(wrapper, 0)
-
 			await vi.advanceTimersByTimeAsync(5_000)
 			await settleLogRequests()
 
@@ -1462,7 +1422,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			const calls = mockEndpoint("GET", LINES_URL, () => logsResult([]))
 			await mountView(logConfig({ refreshInterval: RefreshInterval.S5 }))
 			await settleLogRequests()
-
 			setNear(false)
 			await vi.advanceTimersByTimeAsync(15_000)
 			await settleLogRequests()
@@ -1478,7 +1437,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			await settleLogRequests()
 			setNear(false)
 			await vi.advanceTimersByTimeAsync(12_000)
-
 			setNear(true)
 			await settleLogRequests()
 
@@ -1500,7 +1458,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			await settleLogRequests()
 			setNear(false)
 			await vi.advanceTimersByTimeAsync(2_000)
-
 			setNear(true)
 			await settleLogRequests()
 
@@ -1532,7 +1489,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			await settleLogRequests()
 			await showRowsUpTo(wrapper, 29, 10)
 			const anchor = rowMessages(wrapper)[10]
-
 			await vi.advanceTimersByTimeAsync(5_000)
 			await settleLogRequests()
 
@@ -1561,7 +1517,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			})
 			const wrapper = await mountView(logConfig())
 			await settleLogRequests()
-
 			await showRowsUpTo(wrapper, 99, 80)
 
 			expect(rowMessages(wrapper)[0]).toBe(second[0]?.id)
@@ -1592,7 +1547,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			await settleLogRequests()
 			await volumeToggle(wrapper).trigger("click")
 			await settleLogRequests()
-
 			await vi.advanceTimersByTimeAsync(5_000)
 			await settleLogRequests()
 
@@ -1605,7 +1559,6 @@ describe("<DataView>", { concurrent: false }, () => {
 				props: { disableRefresh: true },
 			})
 			await settleLogRequests()
-
 			await vi.advanceTimersByTimeAsync(5_000)
 			await settleLogRequests()
 
@@ -1620,7 +1573,6 @@ describe("<DataView>", { concurrent: false }, () => {
 			const calls = mockEndpoint("GET", LINES_URL, () => logsResult([]))
 			await mountView(logConfig({ refreshInterval: RefreshInterval.S5 }))
 			await settleLogRequests()
-
 			await vi.advanceTimersByTimeAsync(5_000)
 			await settleLogRequests()
 

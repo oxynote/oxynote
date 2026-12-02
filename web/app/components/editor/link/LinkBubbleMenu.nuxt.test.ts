@@ -124,7 +124,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 
 	it("stays out of the way until a link is hovered", async ({ expect }) => {
 		const target = makeEditorFor()
-
 		await mountMenu(target)
 
 		expect(popover()).toBeNull()
@@ -133,7 +132,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 	it("shows the address of the hovered link", async ({ expect }) => {
 		const target = makeEditorFor()
 		await mountMenu(target)
-
 		await hoverLink(target)
 
 		expect(popover()?.textContent).toContain("https://oxynote.test")
@@ -149,7 +147,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 			.setMark(DIFF_LINK_CHANGED_MARK_NAME, { oldHref: "https://old.test" })
 			.run()
 		await mountMenu(target)
-
 		await hoverLink(target)
 
 		expect(popover()?.textContent).toContain(t("editor.link.previous"))
@@ -160,7 +157,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 	it("waits before showing the popover", async ({ expect }) => {
 		const target = makeEditorFor()
 		await mountMenu(target)
-
 		linkElement(target).dispatchEvent(
 			new MouseEvent("mouseenter", { bubbles: true }),
 		)
@@ -175,7 +171,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		const target = makeEditorFor()
 		await mountMenu(target)
 		await hoverLink(target)
-
 		await leaveLink(target)
 
 		expect(popover()).toBeNull()
@@ -187,7 +182,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		const target = makeEditorFor()
 		await mountMenu(target)
 		await hoverLink(target)
-
 		popover()?.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }))
 		await leaveLink(target)
 
@@ -201,7 +195,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		await mountMenu(target)
 		await hoverLink(target)
 		popover()?.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }))
-
 		popover()?.dispatchEvent(new MouseEvent("mouseleave", { bubbles: true }))
 		await nextTick()
 
@@ -217,7 +210,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		await mountMenu(target)
 		await hoverLink(target)
 		const anchors = Array.from(target.view.dom.querySelectorAll("a"))
-
 		at(anchors, 0).dispatchEvent(
 			new MouseEvent("mouseleave", { bubbles: true }),
 		)
@@ -235,7 +227,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 	}) => {
 		const target = makeEditorFor()
 		await mountMenu(target)
-
 		target.view.dom.dispatchEvent(
 			new MouseEvent("mouseenter", { bubbles: true }),
 		)
@@ -250,7 +241,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		const target = makeEditorFor()
 		await mountMenu(target)
 		await hoverLink(target)
-
 		popoverButton(t("editor.link.open")).click()
 		await nextTick()
 
@@ -267,7 +257,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		vi.stubGlobal("open", open)
 		const target = makeEditorFor()
 		await mountMenu(target)
-
 		const handled = clickOn(target, linkElement(target))
 
 		expect(handled).toBe(true)
@@ -290,7 +279,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		vi.stubGlobal("open", open)
 		const target = makeEditorFor()
 		await mountMenu(target)
-
 		const handled = clickOn(target, linkElement(target), input)
 
 		expect(handled).toBe(false)
@@ -305,7 +293,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		const target = makeEditorFor()
 		target.setEditable(false)
 		await mountMenu(target)
-
 		const handled = clickOn(target, linkElement(target))
 
 		expect(handled).toBe(false)
@@ -338,7 +325,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		vi.stubGlobal("open", open)
 		const target = makeEditorFor()
 		await mountMenu(target)
-
 		const handled = clickOn(target, target.view.dom)
 
 		expect(handled).toBe(false)
@@ -349,7 +335,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		useEditorMeta().setEditable(false)
 		const target = makeEditorFor()
 		await mountMenu(target)
-
 		await hoverLink(target)
 
 		expect(popover()?.querySelectorAll("button")).toHaveLength(1)
@@ -358,7 +343,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 	it("offers no edit action when read only", async ({ expect }) => {
 		const target = makeEditorFor()
 		await mountMenu(target, { readOnly: true })
-
 		await hoverLink(target)
 
 		expect(popover()?.querySelectorAll("button")).toHaveLength(1)
@@ -368,7 +352,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		const target = makeEditorFor()
 		await mountMenu(target)
 		await hoverLink(target)
-
 		popoverButton(t("editor.link.edit")).click()
 		await nextTick()
 
@@ -384,7 +367,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		await hoverLink(target)
 		popoverButton(t("editor.link.edit")).click()
 		await nextTick()
-
 		await typeIn(at(popoverInputs(), 0), "https://other.test")
 
 		expect(target.getHTML()).toContain('href="https://other.test"')
@@ -398,7 +380,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		await hoverLink(target)
 		popoverButton(t("editor.link.edit")).click()
 		await nextTick()
-
 		await typeIn(at(popoverInputs(), 0), "other.test")
 
 		expect(target.getHTML()).toContain('href="other.test"')
@@ -437,7 +418,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		popoverButton(t("editor.link.edit")).click()
 		await nextTick()
 		await typeIn(at(popoverInputs(), 0), "other.test")
-
 		window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
 		await nextTick()
 
@@ -451,7 +431,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		await hoverLink(target)
 		popoverButton(t("editor.link.edit")).click()
 		await nextTick()
-
 		await typeIn(at(popoverInputs(), 1), "documentation")
 
 		expect(target.getText()).toContain("documentation")
@@ -465,7 +444,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		await hoverLink(target)
 		popoverButton(t("editor.link.edit")).click()
 		await nextTick()
-
 		await typeIn(at(popoverInputs(), 1), "x")
 
 		expect(target.getText()).toBe("see x here")
@@ -483,7 +461,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		await hoverLink(target)
 		popoverButton(t("editor.link.edit")).click()
 		await nextTick()
-
 		await typeIn(at(popoverInputs(), 1), "")
 
 		expect(target.getHTML()).toContain('href="https://oxynote.test"')
@@ -502,7 +479,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		await hoverLink(target)
 		popoverButton(t("editor.link.edit")).click()
 		await nextTick()
-
 		await typeIn(at(popoverInputs(), 0), "")
 
 		expect(target.getHTML()).toContain('href="https://oxynote.test"')
@@ -516,7 +492,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		popoverButton(t("editor.link.edit")).click()
 		await nextTick()
 		await typeIn(at(popoverInputs(), 1), "")
-
 		await typeIn(at(popoverInputs(), 1), "guide")
 
 		expect(target.getText()).toBe("see guide here")
@@ -545,7 +520,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		popoverButton(t("editor.link.edit")).click()
 		await nextTick()
 		await typeIn(at(popoverInputs(), 1), "")
-
 		input()
 		await nextTick()
 
@@ -563,7 +537,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		popoverButton(t("editor.link.edit")).click()
 		await nextTick()
 		await typeIn(at(popoverInputs(), 0), "")
-
 		window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
 		await nextTick()
 
@@ -588,7 +561,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 			outside.remove()
 		})
 		outside.focus()
-
 		outside.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))
 		await vi.advanceTimersByTimeAsync(CLOSE_DELAY_MS)
 
@@ -602,7 +574,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		await hoverLink(target)
 		popoverButton(t("editor.link.edit")).click()
 		await nextTick()
-
 		popoverButton(t("editor.link.delete")).click()
 		await nextTick()
 
@@ -616,7 +587,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		await hoverLink(target)
 		popoverButton(t("editor.link.edit")).click()
 		await nextTick()
-
 		window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
 		await nextTick()
 
@@ -632,7 +602,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		await hoverLink(target)
 		popoverButton(t("editor.link.edit")).click()
 		await nextTick()
-
 		at(popoverInputs(), input).dispatchEvent(
 			new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
 		)
@@ -648,7 +617,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		await hoverLink(target)
 		popoverButton(t("editor.link.edit")).click()
 		await nextTick()
-
 		document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))
 		await nextTick()
 
@@ -661,7 +629,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		await hoverLink(target)
 		popoverButton(t("editor.link.edit")).click()
 		await nextTick()
-
 		popover()?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))
 		await nextTick()
 
@@ -688,7 +655,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 		vi.stubGlobal("open", open)
 		const target = makeEditorFor()
 		const wrapper = await mountMenu(target)
-
 		wrapper.unmount()
 		const handled = clickOn(target, linkElement(target))
 
@@ -699,7 +665,6 @@ describe("<LinkBubbleMenu>", { concurrent: false }, () => {
 	it("stops listening to the editor once it is gone", async ({ expect }) => {
 		const target = makeEditorFor()
 		const wrapper = await mountMenu(target)
-
 		wrapper.unmount()
 		await hoverLink(target)
 

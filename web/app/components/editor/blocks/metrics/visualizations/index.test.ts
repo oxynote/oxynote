@@ -81,7 +81,6 @@ describe("installSoloLegendBehavior", () => {
 	}) => {
 		const { chart, dispatchAction } = stubChart()
 		const onLegendSelectChanged = installSoloLegendBehavior(chart)
-
 		onLegendSelectChanged({
 			name: "a",
 			selected: { a: true, b: true, c: true },
@@ -101,7 +100,6 @@ describe("installSoloLegendBehavior", () => {
 		const { chart, dispatchAction } = stubChart()
 		const onLegendSelectChanged = installSoloLegendBehavior(chart)
 		const payload = { name: "a", selected: { a: true, b: true } }
-
 		onLegendSelectChanged(payload)
 		dispatchAction.mockClear()
 		onLegendSelectChanged(payload)
@@ -116,7 +114,6 @@ describe("installSoloLegendBehavior", () => {
 	}) => {
 		const { chart, dispatchAction } = stubChart()
 		const onLegendSelectChanged = installSoloLegendBehavior(chart)
-
 		onLegendSelectChanged({ name: "a", selected: { a: true, b: true } })
 		dispatchAction.mockClear()
 		onLegendSelectChanged({ name: "b", selected: { a: true, b: true } })
@@ -132,7 +129,6 @@ describe("installSoloLegendBehavior", () => {
 		const { chart, dispatchAction } = stubChart()
 		const onLegendSelectChanged = installSoloLegendBehavior(chart)
 		const payload = { name: "a", selected: { a: true, b: true } }
-
 		onLegendSelectChanged(payload)
 		onLegendSelectChanged(payload)
 		dispatchAction.mockClear()
@@ -150,7 +146,6 @@ describe("installSoloLegendBehavior", () => {
 	}) => {
 		const { chart, dispatchAction } = stubChart()
 		const onLegendSelectChanged = installSoloLegendBehavior(chart)
-
 		onLegendSelectChanged({ name: "a", selected: { a: true } })
 
 		expect(dispatchAction.mock.calls.map(([call]) => call)).toEqual([

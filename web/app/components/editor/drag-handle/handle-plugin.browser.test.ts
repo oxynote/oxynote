@@ -368,7 +368,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 		}) => {
 			const editor = mountEditor()
 			editor.setEditable(false)
-
 			const { element } = setup({ editor })
 
 			expect(element.draggable).toBe(false)
@@ -389,7 +388,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const editor = mountEditor()
 			const element = document.createElement("div")
 			const handle = DragHandlePlugin({ editor, element })
-
 			editor.registerPlugin(handle.plugin)
 
 			expect(handle.plugin.getState(editor.state)).toEqual({
@@ -403,7 +401,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 		it("stops hiding the handle when the pointer leaves it", ({ expect }) => {
 			const { editor, element, handle } = setup()
 			hover(editor, handle.plugin, 0)
-
 			handle.unbind()
 			element.dispatchEvent(
 				new MouseEvent("mouseleave", { relatedTarget: document.body }),
@@ -415,7 +412,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 		it("stops reacting to drag events on the handle", ({ expect }) => {
 			const { editor, element, handle, onElementDragStart } = setup()
 			hover(editor, handle.plugin, 0)
-
 			handle.unbind()
 			startDrag(element)
 
@@ -427,7 +423,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const { editor, handle } = setup()
 			vi.mocked(findDraggableNodeAtCoords).mockReturnValue(null)
 			fireMouseMove(editor, handle.plugin, 1, 1)
-
 			handle.unbind()
 			vi.advanceTimersByTime(50)
 
@@ -465,7 +460,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 				depth: 1,
 				dom,
 			})
-
 			touchDown(dom, 20, 30)
 			await vi.advanceTimersByTimeAsync(300)
 
@@ -494,7 +488,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const { editor, onNodeLongPress, onNodeHoldEnd, onElementDragStart } =
 				setup()
 			await holdFirstBlock(editor)
-
 			touchAt(document, "pointerup", 20, 30)
 			await vi.advanceTimersByTimeAsync(0)
 
@@ -536,7 +529,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 		}) => {
 			const { editor, onNodeLongPress, onNodeHoldEnd } = setup()
 			await holdFirstBlock(editor)
-
 			touchAt(document, "pointercancel", 20, 30)
 			await vi.advanceTimersByTimeAsync(0)
 
@@ -548,7 +540,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const { editor, onNodeHold } = setup({ locked: true })
-
 			touchDown(editor.view.dom)
 			await vi.advanceTimersByTimeAsync(300)
 
@@ -559,7 +550,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 		it("ignores a hold while a drag is in progress", async ({ expect }) => {
 			const { editor, onNodeHold } = setup()
 			editor.view.dragging = { slice: Slice.empty, move: true }
-
 			touchDown(editor.view.dom)
 			await vi.advanceTimersByTimeAsync(300)
 
@@ -569,7 +559,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 
 		it("ignores a hold when there is no menu to open", async ({ expect }) => {
 			const { editor, element, onNodeHold } = setup({ longPress: false })
-
 			touchDown(editor.view.dom)
 			await vi.advanceTimersByTimeAsync(300)
 
@@ -583,7 +572,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 		}) => {
 			const { editor, element, onNodeHold } = setup()
 			vi.mocked(findDraggableNodeAtCoords).mockReturnValue(null)
-
 			touchDown(editor.view.dom)
 			await vi.advanceTimersByTimeAsync(300)
 
@@ -596,7 +584,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 		}) => {
 			const { editor, onElementDragStart, onNodeHoldEnd } = setup()
 			await holdFirstBlock(editor)
-
 			touchAt(document, "pointermove", 20, 40)
 
 			expect.soft(onElementDragStart).toHaveBeenCalledTimes(1)
@@ -610,7 +597,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 		}) => {
 			const { editor, onElementDragStart, onNodeHoldEnd } = setup()
 			await holdFirstBlock(editor)
-
 			touchAt(document, "pointermove", 20, 39)
 
 			expect.soft(onElementDragStart).not.toHaveBeenCalled()
@@ -663,7 +649,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 		}) => {
 			const { editor } = setup()
 			await holdFirstBlock(editor)
-
 			touchAt(document, "pointermove", 20, 40)
 
 			expect(
@@ -679,7 +664,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const { editor, onElementDragStart } = setup()
 			editor.setEditable(false)
 			await holdFirstBlock(editor)
-
 			touchAt(document, "pointermove", 20, 40)
 
 			expect.soft(onElementDragStart).not.toHaveBeenCalled()
@@ -691,7 +675,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const refuse = refuseDrags()
 			await holdFirstBlock(editor)
 			touchAt(document, "pointermove", 20, 40)
-
 			touchAt(document, "pointermove", 20, 60)
 
 			expect.soft(refuse).toHaveBeenCalledTimes(1)
@@ -706,7 +689,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			refuseDrags()
 			await holdFirstBlock(editor)
 			touchAt(document, "pointermove", 20, 40)
-
 			touchAt(document, "pointerup", 20, 40)
 			await vi.advanceTimersByTimeAsync(0)
 
@@ -721,7 +703,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const { editor, onElementDragEnd } = setup({ pluginKey })
 			await holdFirstBlock(editor)
 			touchAt(document, "pointermove", 20, 40)
-
 			editor.unregisterPlugin(pluginKey)
 
 			expect.soft(onElementDragEnd).toHaveBeenCalledTimes(1)
@@ -734,7 +715,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const pluginKey = new PluginKey("holdCleanup")
 			const { editor, onNodeHoldEnd } = setup({ pluginKey })
 			await holdFirstBlock(editor)
-
 			editor.unregisterPlugin(pluginKey)
 
 			expect(onNodeHoldEnd).toHaveBeenCalledTimes(1)
@@ -746,7 +726,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const { editor, handle, onNodeHold } = setup({ register: false })
 			const first = must(handle.plugin.spec.view, "plugin view")(editor.view)
 			const second = must(handle.plugin.spec.view, "plugin view")(editor.view)
-
 			first.destroy?.()
 			second.destroy?.()
 			touchDown(editor.view.dom)
@@ -762,7 +741,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const pluginKey = new PluginKey("longPressCleanup")
 			const { editor, onNodeHold } = setup({ pluginKey })
 			touchDown(editor.view.dom)
-
 			editor.unregisterPlugin(pluginKey)
 			await vi.advanceTimersByTimeAsync(300)
 
@@ -788,7 +766,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 	describe("dragstart", () => {
 		it("ignores a drag started before any node is tracked", ({ expect }) => {
 			const { editor, element, onElementDragStart } = setup()
-
 			startDrag(element)
 
 			expect(onElementDragStart).toHaveBeenCalledTimes(0)
@@ -808,7 +785,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			})
 			fireMouseMove(editor, handle.plugin, 5, 7)
 			vi.advanceTimersByTime(20)
-
 			startDrag(element)
 
 			expect(onElementDragStart).toHaveBeenCalledTimes(0)
@@ -823,7 +799,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const { editor, element, handle, onDragCancel, onElementDragStart } =
 				setup({ content: [paragraph("one", { uid: "u1" })], provider })
 			hover(editor, handle.plugin, 0)
-
 			const { event } = startDrag(element)
 
 			expect(event.defaultPrevented).toBe(true)
@@ -843,7 +818,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 				provider,
 			})
 			hover(editor, handle.plugin, 0)
-
 			const { event } = startDrag(element)
 
 			expect(event.defaultPrevented).toBe(false)
@@ -861,7 +835,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 				provider,
 			})
 			const node = hover(editor, handle.plugin, 0)
-
 			const { event, clearData, setDragImage } = startDrag(element)
 			const dragging = draggingOf(editor.view)
 
@@ -884,7 +857,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 		}) => {
 			const { editor, element, handle } = setup()
 			hover(editor, handle.plugin, 0)
-
 			startDrag(element)
 			vi.advanceTimersByTime(1)
 
@@ -896,7 +868,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 		}) => {
 			const { editor, element, handle, onElementDragStart } = setup()
 			const node = hover(editor, handle.plugin, 0)
-
 			startDrag(element, false)
 
 			expect(onElementDragStart).toHaveBeenCalledTimes(1)
@@ -911,7 +882,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 				provider,
 			})
 			hover(editor, handle.plugin, 0)
-
 			startDrag(element)
 
 			expect(draggingOf(editor.view)?.move).toBe(true)
@@ -947,7 +917,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 				content: [{ type: "listItem", content: [paragraph("item")] }],
 			})
 			hover(editor, handle.plugin, 0)
-
 			startDrag(element)
 
 			expect(draggingOf(editor.view)?.parentListType).toBeNull()
@@ -970,7 +939,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 				],
 			})
 			hover(editor, handle.plugin, 1)
-
 			startDrag(element)
 
 			expect(draggingOf(editor.view)?.sourceWrapperBounds).toEqual({
@@ -988,7 +956,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 				],
 			})
 			hover(editor, handle.plugin, 0)
-
 			startDrag(element)
 
 			expect(draggingOf(editor.view)?.sourceWrapperBounds).toBeNull()
@@ -1002,7 +969,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			})
 			hover(editor, handle.plugin, 0)
 			editor.commands.setTextSelection({ from: 1, to: 9 })
-
 			startDrag(element)
 			const dragging = draggingOf(editor.view)
 
@@ -1018,7 +984,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			})
 			hover(editor, handle.plugin, 0)
 			editor.commands.setTextSelection({ from: 6, to: 14 })
-
 			startDrag(element)
 			const dragging = draggingOf(editor.view)
 
@@ -1052,7 +1017,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			sourceCtx.fillStyle = "#ff0000"
 			sourceCtx.fillRect(0, 0, 20, 20)
 			hover(editor, handle.plugin, 0)
-
 			const { dragImage } = startDrag(element)
 			const clone = must(dragImage().querySelector("canvas"), "a cloned canvas")
 			const cloneCtx = must(clone.getContext("2d"), "a cloned context")
@@ -1078,7 +1042,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 				throw new Error("tainted canvas")
 			})
 			hover(editor, handle.plugin, 0)
-
 			const { dragImage } = startDrag(element)
 			const clone = must(dragImage().querySelector("canvas"), "a cloned canvas")
 
@@ -1096,7 +1059,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 				() => null,
 			)
 			hover(editor, handle.plugin, 0)
-
 			const { dragImage } = startDrag(element)
 			const clone = must(dragImage().querySelector("canvas"), "a cloned canvas")
 
@@ -1109,7 +1071,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 				content: [{ type: "canvasBlock" }],
 			})
 			hover(editor, handle.plugin, 0)
-
 			const { dragImage } = startDrag(element)
 			const image = dragImage()
 
@@ -1122,7 +1083,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 		it("copies the computed styles of every cloned element", ({ expect }) => {
 			const { editor, element, handle } = setup()
 			hover(editor, handle.plugin, 0)
-
 			const { dragImage } = startDrag(element)
 			const clone = must(
 				dragImage().firstElementChild,
@@ -1144,7 +1104,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			hover(editor, handle.plugin, 0)
 			startDrag(element)
 			vi.advanceTimersByTime(1)
-
 			const event = endDrag(element)
 
 			expect(onElementDragEnd).toHaveBeenCalledWith(event)
@@ -1164,7 +1123,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			})
 			hover(editor, handle.plugin, 0)
 			startDrag(element)
-
 			endDrag(element)
 
 			expect(setLocalStateField).toHaveBeenCalledTimes(0)
@@ -1177,7 +1135,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			hover(editor, handle.plugin, 0)
 			onNodeChange.mockClear()
 			vi.mocked(findDraggableNodeAtCoords).mockReturnValue(null)
-
 			endDrag(element)
 			vi.advanceTimersByTime(20)
 
@@ -1207,7 +1164,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 				depth: 2,
 				dom: must(editor.view.nodeDOM(5), "its dom") as HTMLElement,
 			})
-
 			endDrag(element, 11, 13)
 			vi.advanceTimersByTime(20)
 			await flushMicrotasks()
@@ -1232,7 +1188,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const { editor, element, handle } = setup()
 			element.style.transition = "opacity 100ms"
 			hover(editor, handle.plugin, 0)
-
 			endDrag(element, 11, 13)
 			vi.advanceTimersByTime(20)
 			await flushMicrotasks()
@@ -1259,7 +1214,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			hover(editor, handle.plugin, 0)
 			vi.mocked(findDraggableNodeAtCoords).mockClear()
 			endDrag(element)
-
 			editor.destroy()
 			vi.advanceTimersByTime(20)
 
@@ -1273,7 +1227,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 		}) => {
 			const { editor, element, handle, onNodeChange } = setup()
 			editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", true))
-
 			fireMouseMove(editor, handle.plugin, 5, 7)
 			vi.advanceTimersByTime(20)
 
@@ -1284,7 +1237,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 
 		it("unlocks the handle when the lock meta turns off", ({ expect }) => {
 			const { editor, handle, onNodeChange } = setup({ locked: true })
-
 			editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", false))
 			hover(editor, handle.plugin, 0)
 
@@ -1301,7 +1253,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			document.dispatchEvent(
 				new MouseEvent("mousemove", { clientX: 30, clientY: 40 }),
 			)
-
 			editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", false))
 
 			expect(onNodeChange).toHaveBeenCalledTimes(1)
@@ -1329,7 +1280,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			document.dispatchEvent(
 				new MouseEvent("mousemove", { clientX: 30, clientY: 40 }),
 			)
-
 			editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", false))
 
 			expect(findDraggableNodeAtCoords).toHaveBeenLastCalledWith(editor, 30, 40)
@@ -1352,7 +1302,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			document.dispatchEvent(
 				new MouseEvent("mousemove", { clientX: 30, clientY: 40 }),
 			)
-
 			editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", false))
 
 			expect(element.style.visibility).toBe("hidden")
@@ -1370,7 +1319,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const { editor, element, handle, onNodeChange } = setup()
 			hover(editor, handle.plugin, 0)
 			editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", true))
-
 			editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", false))
 
 			expect(onNodeChange).toHaveBeenCalledTimes(1)
@@ -1383,7 +1331,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const { editor, element, handle, onNodeChange } = setup()
 			hover(editor, handle.plugin, 0)
 			onNodeChange.mockClear()
-
 			editor.view.dispatch(editor.state.tr.setMeta("hideDragHandle", true))
 
 			expect(element.style.visibility).toBe("hidden")
@@ -1403,7 +1350,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const { editor, handle, onNodeChange } = setup({ locked: true })
 			editor.view.dispatch(editor.state.tr.setMeta("hideDragHandle", true))
 			onNodeChange.mockClear()
-
 			hover(editor, handle.plugin, 0)
 
 			expect(onNodeChange).toHaveBeenCalledTimes(1)
@@ -1415,7 +1361,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const { editor, handle } = setup()
 			const tr = editor.state.tr.insertText("!", 1)
 			tr.setMeta(ySyncPluginKey, { isChangeOrigin: true })
-
 			editor.view.dispatch(tr)
 
 			expect(handle.plugin.getState(editor.state)?.lastWasRemote).toBe(true)
@@ -1429,7 +1374,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			onNodeChange.mockClear()
 			const tr = editor.state.tr.insertText("!", 1)
 			tr.setMeta(ySyncPluginKey, { isChangeOrigin: true })
-
 			editor.view.dispatch(tr)
 
 			expect(element.style.visibility).toBe("hidden")
@@ -1453,7 +1397,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			})
 			hover(editor, handle.plugin, 5)
 			onNodeChange.mockClear()
-
 			editor.view.dispatch(editor.state.tr.delete(5, 10))
 
 			expect(element.style.visibility).toBe("hidden")
@@ -1477,7 +1420,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			})
 			hover(editor, handle.plugin, 5)
 			const nodeDOM = vi.spyOn(editor.view, "nodeDOM")
-
 			editor.view.dispatch(editor.state.tr.insertText("XY", 1))
 			await flushMicrotasks()
 
@@ -1492,7 +1434,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			})
 			hover(editor, handle.plugin, 0)
 			const nodeDOM = vi.spyOn(editor.view, "nodeDOM")
-
 			editor.view.dispatch(editor.state.tr.insertText("XY", 7))
 			await flushMicrotasks()
 
@@ -1507,7 +1448,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const { editor, handle } = setup()
 			hover(editor, handle.plugin, 0)
 			vi.mocked(computePosition).mockClear()
-
 			editor.view.dispatch(editor.state.tr.insertText("!", 2))
 			await flushMicrotasks()
 
@@ -1519,7 +1459,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			hover(editor, handle.plugin, 0)
 			editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", true))
 			vi.mocked(computePosition).mockClear()
-
 			editor.view.dispatch(editor.state.tr.insertText("!", 2))
 			await flushMicrotasks()
 
@@ -1533,7 +1472,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const { editor, handle } = setup()
 			hover(editor, handle.plugin, 0)
 			vi.mocked(computePosition).mockClear()
-
 			editor.commands.setTextSelection(2)
 			await flushMicrotasks()
 
@@ -1543,7 +1481,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 		it("does not reposition while no node is tracked", async ({ expect }) => {
 			const { editor } = setup()
 			vi.mocked(computePosition).mockClear()
-
 			editor.view.dispatch(editor.state.tr.insertText("!", 2))
 			await flushMicrotasks()
 
@@ -1556,7 +1493,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const { editor, handle } = setup()
 			hover(editor, handle.plugin, 1)
 			vi.mocked(computePosition).mockClear()
-
 			editor.view.dispatch(editor.state.tr.insertText("!", 2))
 			await flushMicrotasks()
 
@@ -1576,7 +1512,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			hover(editor, handle.plugin, 0)
 			startDrag(element)
 			const wrapper = must(element.parentElement, "the handle wrapper")
-
 			editor.unregisterPlugin(pluginKey)
 
 			expect(setLocalStateField).toHaveBeenLastCalledWith(
@@ -1590,7 +1525,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const pluginKey = new PluginKey("dragHandlePointer")
 			const { editor } = setup({ pluginKey })
 			const removeEventListener = vi.spyOn(document, "removeEventListener")
-
 			editor.unregisterPlugin(pluginKey)
 
 			expect(removeEventListener).toHaveBeenCalledWith(
@@ -1604,7 +1538,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const { editor, handle } = setup({ pluginKey })
 			vi.mocked(findDraggableNodeAtCoords).mockReturnValue(null)
 			fireMouseMove(editor, handle.plugin, 1, 1)
-
 			editor.unregisterPlugin(pluginKey)
 			vi.advanceTimersByTime(50)
 
@@ -1624,7 +1557,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 					},
 				],
 			})
-
 			hover(editor, handle.plugin, 1)
 			await flushMicrotasks()
 
@@ -1661,7 +1593,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const { editor, handle } = setup({
 				getReferencedVirtualElement: () => virtualElement,
 			})
-
 			hover(editor, handle.plugin, 0)
 
 			expect(vi.mocked(computePosition).mock.calls[0]?.[0]).toBe(virtualElement)
@@ -1674,7 +1605,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			hover(editor, handle.plugin, 0)
 			onNodeChange.mockClear()
 			vi.spyOn(editor.view, "hasFocus").mockReturnValue(true)
-
 			const result = domHandler(handle.plugin, "keydown").call(
 				handle.plugin,
 				editor.view,
@@ -1698,7 +1628,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			hover(editor, handle.plugin, 0)
 			onNodeChange.mockClear()
 			vi.spyOn(editor.view, "hasFocus").mockReturnValue(false)
-
 			const result = domHandler(handle.plugin, "keydown").call(
 				handle.plugin,
 				editor.view,
@@ -1713,7 +1642,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 		it("does nothing while the handle is locked", ({ expect }) => {
 			const { editor, handle, onNodeChange } = setup({ locked: true })
 			const hasFocus = vi.spyOn(editor.view, "hasFocus")
-
 			const result = domHandler(handle.plugin, "keydown").call(
 				handle.plugin,
 				editor.view,
@@ -1733,7 +1661,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const { editor, element, handle, onNodeChange } = setup()
 			hover(editor, handle.plugin, 0)
 			onNodeChange.mockClear()
-
 			element.dispatchEvent(
 				new MouseEvent("mouseleave", { relatedTarget: document.body }),
 			)
@@ -1754,7 +1681,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const { editor, element, handle, onNodeChange } = setup()
 			hover(editor, handle.plugin, 0)
 			onNodeChange.mockClear()
-
 			element.dispatchEvent(
 				new MouseEvent("mouseleave", {
 					relatedTarget: editor.view.dom.firstElementChild,
@@ -1770,7 +1696,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			hover(editor, handle.plugin, 0)
 			editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", true))
 			onNodeChange.mockClear()
-
 			element.dispatchEvent(
 				new MouseEvent("mouseleave", { relatedTarget: document.body }),
 			)
@@ -1785,7 +1710,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const { editor, element, handle, onNodeChange } = setup()
 			hover(editor, handle.plugin, 0)
 			onNodeChange.mockClear()
-
 			editor.view.dom.dispatchEvent(
 				new MouseEvent("mouseleave", { relatedTarget: document.body }),
 			)
@@ -1805,7 +1729,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const { editor, element, handle, onNodeChange } = setup()
 			hover(editor, handle.plugin, 0)
 			onNodeChange.mockClear()
-
 			editor.view.dom.dispatchEvent(
 				new MouseEvent("mouseleave", { relatedTarget: element }),
 			)
@@ -1818,7 +1741,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			const { editor, element, handle, onNodeChange } = setup()
 			hover(editor, handle.plugin, 0)
 			onNodeChange.mockClear()
-
 			const result = domHandler(handle.plugin, "mouseleave").call(
 				handle.plugin,
 				editor.view,
@@ -1871,7 +1793,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 				depth: 1,
 				dom: must(editor.view.nodeDOM(0), "its dom") as HTMLElement,
 			})
-
 			fireMouseMove(editor, handle.plugin, 1, 2)
 			fireMouseMove(editor, handle.plugin, 3, 4)
 			vi.advanceTimersByTime(20)
@@ -1885,7 +1806,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 		}) => {
 			const { editor, element, handle, onNodeChange } = setup()
 			vi.mocked(findDraggableNodeAtCoords).mockReturnValue(null)
-
 			fireMouseMove(editor, handle.plugin, 1, 2)
 			vi.advanceTimersByTime(20)
 
@@ -1898,7 +1818,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 		}) => {
 			const { editor, handle, onNodeChange } = setup()
 			hover(editor, handle.plugin, 0)
-
 			hover(editor, handle.plugin, 0)
 
 			expect(onNodeChange).toHaveBeenCalledTimes(1)
@@ -1912,7 +1831,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			})
 			element.style.transition = "opacity 100ms"
 			hover(editor, handle.plugin, 0)
-
 			hover(editor, handle.plugin, 5)
 
 			const copy = must(element.nextElementSibling, "a copy") as HTMLElement
@@ -1933,7 +1851,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			hover(editor, handle.plugin, 0)
 			hover(editor, handle.plugin, 5)
 			const copy = must(element.nextElementSibling, "a copy") as HTMLElement
-
 			copy.getAnimations().forEach((animation) => {
 				animation.finish()
 			})
@@ -1946,7 +1863,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 		it("leaves no copy when the handle was hidden", ({ expect }) => {
 			const { editor, element, handle } = setup()
 			element.style.transition = "opacity 100ms"
-
 			hover(editor, handle.plugin, 0)
 
 			expect(element.parentElement?.children).toHaveLength(1)
@@ -1954,7 +1870,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 
 		it("does nothing while the handle is locked", ({ expect }) => {
 			const { editor, handle, onNodeChange } = setup({ locked: true })
-
 			const result = fireMouseMove(editor, handle.plugin, 1, 2)
 			vi.advanceTimersByTime(20)
 
@@ -2021,7 +1936,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			])
 			hover(editor, handle.plugin, 5)
 			vi.mocked(computePosition).mockClear()
-
 			insertRemoteParagraph(ydoc)
 			await flushMicrotasks()
 
@@ -2043,10 +1957,8 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 				paragraph("two"),
 			])
 			hover(editor, handle.plugin, 5)
-
 			appendRemoteParagraph(ydoc)
 			await flushMicrotasks()
-
 			const nodeDOM = vi.spyOn(editor.view, "nodeDOM")
 			editor.view.dispatch(
 				editor.state.tr.insertText("!", editor.state.doc.content.size - 1),
@@ -2065,7 +1977,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			])
 			hover(editor, handle.plugin, 0)
 			onNodeChange.mockClear()
-
 			appendRemoteParagraph(ydoc)
 
 			expect(element.style.visibility).toBe("")
@@ -2085,7 +1996,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			])
 			hover(editor, handle.plugin, 0)
 			onNodeChange.mockClear()
-
 			insertRemoteParagraph(ydoc)
 
 			expect(element.style.visibility).toBe("")
@@ -2100,7 +2010,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 				])
 			hover(editor, handle.plugin, 5)
 			startDrag(element, false)
-
 			insertRemoteParagraph(ydoc)
 
 			expect(editor.view.dragging).toBeNull()
@@ -2119,7 +2028,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			hover(editor, handle.plugin, 5)
 			startDrag(element)
 			vi.mocked(disableGapZones).mockClear()
-
 			insertRemoteParagraph(ydoc)
 
 			expect(editor.view.dragging).toBeNull()

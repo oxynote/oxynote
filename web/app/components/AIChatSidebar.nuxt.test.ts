@@ -38,7 +38,6 @@ describe("<AIChatSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubViewport(false)
-
 		const wrapper = await mountSidebar()
 
 		expect(wrapper.get("div").attributes("style")).toContain("width: 0rem")
@@ -47,7 +46,6 @@ describe("<AIChatSidebar>", { concurrent: false }, () => {
 	it("expands the panel when the assistant is open", async ({ expect }) => {
 		stubViewport(false)
 		useEditorStore().aiAssistantOpen = true
-
 		const wrapper = await mountSidebar()
 
 		expect(wrapper.get("div").attributes("style")).toContain("width: 30rem")
@@ -55,7 +53,6 @@ describe("<AIChatSidebar>", { concurrent: false }, () => {
 
 	it("keeps the chat box mounted on wide viewports", async ({ expect }) => {
 		stubViewport(false)
-
 		const wrapper = await mountSidebar()
 
 		expect(wrapper.find("editor-ai-chat-box-stub").exists()).toBe(true)
@@ -65,7 +62,6 @@ describe("<AIChatSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubViewport(true)
-
 		await mountSidebar()
 
 		expect(
@@ -78,7 +74,6 @@ describe("<AIChatSidebar>", { concurrent: false }, () => {
 	}) => {
 		stubViewport(true)
 		useEditorStore().aiAssistantOpen = true
-
 		await mountSidebar()
 
 		expect(
@@ -91,7 +86,6 @@ describe("<AIChatSidebar>", { concurrent: false }, () => {
 		const editorStore = useEditorStore()
 		editorStore.aiAssistantOpen = true
 		const wrapper = await mountSidebar()
-
 		emitFrom(wrapper, "Sheet", "update:open", false)
 		await nextTick()
 

@@ -120,7 +120,6 @@ describe("<WorkspaceURLChangeAction>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountAction()
 		await wrapper.get("input").setValue("half-typed")
-
 		mockAuthOrganization({
 			id: "org-1",
 			name: "Acme Corp",
@@ -141,7 +140,6 @@ describe("<WorkspaceURLChangeAction>", { concurrent: false }, () => {
 		}))
 		mockAuthEndpoint("organization/update", () => ({ id: "org-1" }))
 		const wrapper = await mountAction()
-
 		await submitUrl(wrapper, "acme-eu")
 
 		expect(checks).toHaveLength(1)
@@ -154,7 +152,6 @@ describe("<WorkspaceURLChangeAction>", { concurrent: false }, () => {
 			id: "org-1",
 		}))
 		const wrapper = await mountAction()
-
 		await submitUrl(wrapper, "acme-eu")
 
 		expect(updates).toHaveLength(1)
@@ -170,7 +167,6 @@ describe("<WorkspaceURLChangeAction>", { concurrent: false }, () => {
 		mockAuthEndpoint("organization/check-slug", () => ({ status: true }))
 		mockAuthEndpoint("organization/update", () => ({ id: "org-1" }))
 		const wrapper = await mountAction()
-
 		await submitUrl(wrapper, "acme-eu")
 
 		expect(toast.custom).toHaveBeenCalledTimes(1)
@@ -185,7 +181,6 @@ describe("<WorkspaceURLChangeAction>", { concurrent: false }, () => {
 			status: true,
 		}))
 		const wrapper = await mountAction()
-
 		await submitUrl(wrapper, "acme-corp")
 
 		expect(checks).toHaveLength(0)
@@ -199,7 +194,6 @@ describe("<WorkspaceURLChangeAction>", { concurrent: false }, () => {
 			status: true,
 		}))
 		const wrapper = await mountAction()
-
 		await submitUrl(wrapper, "acme corp!")
 
 		expect(checks).toHaveLength(0)
@@ -211,7 +205,6 @@ describe("<WorkspaceURLChangeAction>", { concurrent: false }, () => {
 			status: true,
 		}))
 		const wrapper = await mountAction()
-
 		await submitUrl(wrapper, "a")
 
 		expect(checks).toHaveLength(0)
@@ -225,7 +218,6 @@ describe("<WorkspaceURLChangeAction>", { concurrent: false }, () => {
 			return { code: "SLUG_TAKEN", message: "taken" }
 		})
 		const wrapper = await mountAction()
-
 		await submitUrl(wrapper, "acme-eu")
 
 		expect(wrapper.text()).toContain("already taken")
@@ -241,7 +233,6 @@ describe("<WorkspaceURLChangeAction>", { concurrent: false }, () => {
 			return { code: "BOOM", message: "boom" }
 		})
 		const wrapper = await mountAction()
-
 		await submitUrl(wrapper, "acme-eu")
 
 		expect(wrapper.text()).toContain("is invalid")
@@ -258,7 +249,6 @@ describe("<WorkspaceURLChangeAction>", { concurrent: false }, () => {
 			return { code: "FORBIDDEN", message: "Not allowed" }
 		})
 		const wrapper = await mountAction()
-
 		await submitUrl(wrapper, "acme-eu")
 
 		expect(wrapper.text()).toContain("Not allowed")
@@ -270,7 +260,6 @@ describe("<WorkspaceURLChangeAction>", { concurrent: false }, () => {
 			status: true,
 		}))
 		const wrapper = await mountAction()
-
 		await findButtonByText(
 			wrapper,
 			t("settings.action-modals.workspace-url-change.cancel-button"),

@@ -118,7 +118,6 @@ describe("<ContainerImageWatcherConfigMenu>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		await mountMenu({ hook: imageHook() })
-
 		await openHookSubMenu(t(TITLE))
 
 		expect(document.body.querySelector<HTMLInputElement>("input")?.value).toBe(
@@ -154,7 +153,6 @@ describe("<ContainerImageWatcherConfigMenu>", { concurrent: false }, () => {
 	}) => {
 		await mountMenu()
 		await openHookSubMenu(t(TITLE))
-
 		await typeInMenu("redis:7")
 
 		expect(hookNotice().textContent.trim()).toBe(
@@ -166,7 +164,6 @@ describe("<ContainerImageWatcherConfigMenu>", { concurrent: false }, () => {
 
 	it("names no image in its notice before one is typed", async ({ expect }) => {
 		await mountMenu()
-
 		await openHookSubMenu(t(TITLE))
 
 		expect(hookNotice().textContent.trim()).toBe(
@@ -190,7 +187,6 @@ describe("<ContainerImageWatcherConfigMenu>", { concurrent: false }, () => {
 		},
 	] as const)("warns about $name", async ({ input, expected }, { expect }) => {
 		await mountMenu({ hook: imageHook({ status: input }) })
-
 		await openHookSubMenu(t(TITLE))
 
 		expect(hookNotice().dataset.hookStatus).toBe("needs-attention")
@@ -215,7 +211,6 @@ describe("<ContainerImageWatcherConfigMenu>", { concurrent: false }, () => {
 		const wrapper = await mountMenu()
 		await openHookSubMenu(t(TITLE))
 		await typeInMenu("redis:7")
-
 		menuButton(t("editor.hooks.create")).click()
 		await settleMutations()
 
@@ -240,7 +235,6 @@ describe("<ContainerImageWatcherConfigMenu>", { concurrent: false }, () => {
 		await mountMenu()
 		await openHookSubMenu(t(TITLE))
 		await typeInMenu("redis:7")
-
 		menuButton(t("editor.hooks.create")).click()
 		await settleMutations()
 
@@ -261,7 +255,6 @@ describe("<ContainerImageWatcherConfigMenu>", { concurrent: false }, () => {
 		await mountMenu()
 		await openHookSubMenu(t(TITLE))
 		await typeInMenu("redis:7")
-
 		menuButton(t("editor.hooks.create")).click()
 		await vi.waitFor(() => {
 			expect(toast.custom).toHaveBeenCalledTimes(1)
@@ -277,7 +270,6 @@ describe("<ContainerImageWatcherConfigMenu>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		await mountMenu({ hook: imageHook() })
-
 		await openHookSubMenu(t(TITLE))
 
 		expect(menuButton(t("editor.hooks.update")).disabled).toBe(true)
@@ -291,7 +283,6 @@ describe("<ContainerImageWatcherConfigMenu>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountMenu()
 		await openHookSubMenu(t(TITLE))
-
 		emitFrom(wrapper, HookConfigPanel, "submit")
 		await settleMutations()
 
@@ -306,7 +297,6 @@ describe("<ContainerImageWatcherConfigMenu>", { concurrent: false }, () => {
 		await mountMenu({ hook: imageHook() })
 		await openHookSubMenu(t(TITLE))
 		await typeInMenu("postgres:17")
-
 		menuButton(t("editor.hooks.update")).click()
 
 		await vi.waitFor(() => {
@@ -351,7 +341,6 @@ describe("<ContainerImageWatcherConfigMenu>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		await mountMenu({ hook: imageHook() })
-
 		await openHookSubMenu(t(TITLE))
 
 		expect(menuText()).not.toContain(t("editor.hooks.reset"))
@@ -364,7 +353,6 @@ describe("<ContainerImageWatcherConfigMenu>", { concurrent: false }, () => {
 
 		it("shows the image without a way to change it", async ({ expect }) => {
 			await mountMenu({ hook: imageHook() })
-
 			await openHookSubMenu(t(TITLE))
 
 			expect(readonlyFields()).toEqual([[IMAGE, "unchanged"]])
@@ -466,7 +454,6 @@ describe("<ContainerImageWatcherConfigMenu>", { concurrent: false }, () => {
 					signColumn: false,
 				},
 			})
-
 			await openHookSubMenu(t(TITLE))
 
 			expect(hookNotice().dataset.hookStatus).toBe("triggered")

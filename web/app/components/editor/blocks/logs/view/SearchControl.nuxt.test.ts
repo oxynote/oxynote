@@ -58,7 +58,6 @@ describe("<SearchControl>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountSearch("")
-
 		await findButtonByText(wrapper, t("editor.logs.view.search-label")).trigger(
 			"click",
 		)
@@ -70,7 +69,6 @@ describe("<SearchControl>", { concurrent: false }, () => {
 	it("passes on what the reader types", async ({ expect }) => {
 		const wrapper = await mountSearch("")
 		await openSearch(wrapper)
-
 		await searchInput(wrapper).setValue("timeout")
 
 		expect(wrapper.emitted("update:modelValue")).toEqual([["timeout"]])
@@ -80,7 +78,6 @@ describe("<SearchControl>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountSearch("timeout")
-
 		await searchInput(wrapper).trigger("keydown", { key: "Escape" })
 
 		expect(wrapper.emitted("update:modelValue")).toEqual([[""]])
@@ -90,7 +87,6 @@ describe("<SearchControl>", { concurrent: false }, () => {
 	it("closes on an escape once the text is empty", async ({ expect }) => {
 		const wrapper = await mountSearch("")
 		await openSearch(wrapper)
-
 		await searchInput(wrapper).trigger("keydown", { key: "Escape" })
 
 		expect(wrapper.find("input").exists()).toBe(false)
@@ -100,7 +96,6 @@ describe("<SearchControl>", { concurrent: false }, () => {
 	it("closes when an empty field loses focus", async ({ expect }) => {
 		const wrapper = await mountSearch("")
 		await openSearch(wrapper)
-
 		await searchInput(wrapper).trigger("blur")
 
 		expect(wrapper.find("input").exists()).toBe(false)
@@ -108,7 +103,6 @@ describe("<SearchControl>", { concurrent: false }, () => {
 
 	it("stays open when a field with text loses focus", async ({ expect }) => {
 		const wrapper = await mountSearch("timeout")
-
 		await searchInput(wrapper).trigger("blur")
 
 		expect(wrapper.find("input").exists()).toBe(true)
@@ -118,7 +112,6 @@ describe("<SearchControl>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountSearch("timeout")
-
 		await findButtonByText(wrapper, t("editor.logs.view.clear-search")).trigger(
 			"click",
 		)

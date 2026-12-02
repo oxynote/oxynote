@@ -114,7 +114,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 	it("stores a query the reader typed", async ({ expect }) => {
 		const config = configWith({ queries: [query("Query 1", "up")] })
 		const wrapper = await mountBottom({ modelValue: config })
-
 		emitFrom(wrapper, QueryEditor, "update:modelValue", "rate(up[5m])")
 		await nextTick()
 
@@ -124,7 +123,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 	it("stores a legend format the reader typed", async ({ expect }) => {
 		const config = configWith({ queries: [query("Query 1", "up")] })
 		const wrapper = await mountBottom({ modelValue: config })
-
 		emitFrom(wrapper, LegendEditor, "update:modelValue", "{{instance}}")
 		await nextTick()
 
@@ -136,7 +134,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 			queries: [query("Query 1", "up"), query("Query 2", "down")],
 		})
 		const wrapper = await mountBottom({ modelValue: config })
-
 		emitFromNth(wrapper, QueryEditor, 1, "update:modelValue", "sum(down)")
 		await nextTick()
 
@@ -149,7 +146,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 	it("adds a numbered query", async ({ expect }) => {
 		const config = configWith({ queries: [query("Query 1", "up")] })
 		const wrapper = await mountBottom({ modelValue: config })
-
 		await findButtonByText(
 			wrapper,
 			t("editor.metrics.config.add-query-button"),
@@ -164,7 +160,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 	it("adds the first query to a config that has none", async ({ expect }) => {
 		const config = configWith({ queries: null })
 		const wrapper = await mountBottom({ modelValue: config })
-
 		await findButtonByText(
 			wrapper,
 			t("editor.metrics.config.add-query-button"),
@@ -182,7 +177,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 			],
 		})
 		const wrapper = await mountBottom({ modelValue: config })
-
 		await at(wrapper.findAll("button"), 0).trigger("click")
 
 		expect(config.queries).toEqual([
@@ -197,7 +191,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 		})
 		const wrapper = await mountBottom({ modelValue: config })
 		await at(wrapper.findAll("button"), 0).trigger("click")
-
 		await at(wrapper.findAll("button"), 0).trigger("click")
 
 		expect(config.queries).toEqual([query("Query 1", "b")])
@@ -205,7 +198,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 
 	it("offers no editing controls in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountBottom({
 			modelValue: configWith({
 				queries: [query("Query 1", "a"), query("Query 2", "b")],
@@ -243,7 +235,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 		},
 	])("$name", async ({ input }, { expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountBottom({
 			modelValue: configWith({ queries: input() }),
 		})
@@ -259,7 +250,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useEditorStore().setReviewableDiffActive(true)
-
 		const wrapper = await mountBottom({
 			modelValue: configWith({ queries: [] }),
 		})
@@ -274,7 +264,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 		const wrapper = await mountBottom({
 			modelValue: configWith({ queries: [query("Query 1", "up")] }),
 		})
-
 		const help = findButtonByText(
 			wrapper,
 			t("editor.metrics.config.query-explanation-button-label"),
@@ -298,7 +287,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 			diffStatus: DiffStatus.Modified,
 			oldConfig: configWith({ queries: [query("Query 1", "before")] }),
 		})
-
 		const editors = queryEditors(wrapper)
 
 		expect(editors).toHaveLength(2)
@@ -317,7 +305,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 				queries: [query("Query 1", "up", "before")],
 			}),
 		})
-
 		const editors = legendEditors(wrapper)
 
 		expect(editors).toHaveLength(2)
@@ -333,7 +320,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 			diffStatus: DiffStatus.Modified,
 			oldConfig: configWith({ queries: [query("Query 1", "a")] }),
 		})
-
 		const editors = queryEditors(wrapper)
 
 		expect(editors).toHaveLength(2)
@@ -349,7 +335,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 				queries: [query("Query 1", "a"), query("Query 2", "b")],
 			}),
 		})
-
 		const editors = queryEditors(wrapper)
 
 		expect(editors).toHaveLength(2)
@@ -367,7 +352,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 				queries: [query("Query 1", "a"), query("Query 2", "changed")],
 			}),
 		})
-
 		const editors = queryEditors(wrapper)
 
 		expect(at(editors, 0).props("diffStatus")).toBeNull()
@@ -379,13 +363,11 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useEditorStore().setReviewableDiffActive(true)
-
 		const wrapper = await mountBottom({
 			modelValue: configWith({ queries: [] }),
 			diffStatus: DiffStatus.Modified,
 			oldConfig: configWith({ queries: [query("Query 1", "a")] }),
 		})
-
 		const editors = queryEditors(wrapper)
 
 		expect(editors).toHaveLength(1)
@@ -398,7 +380,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useEditorStore().setReviewableDiffActive(true)
-
 		const wrapper = await mountBottom({
 			modelValue: configWith({ queries: [] }),
 			diffStatus: DiffStatus.Modified,

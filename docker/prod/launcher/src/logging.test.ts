@@ -25,7 +25,6 @@ function capture() {
 describe("createLogger", () => {
 	it("stamps every line with the service it was given", ({ expect }) => {
 		const written = capture()
-
 		createLogger("launcher", written.destination).info(
 			"starting core",
 		)
@@ -45,7 +44,6 @@ describe("createLogger", () => {
 	it("carries the level of each message it is given", ({ expect }) => {
 		const written = capture()
 		const log = createLogger("launcher", written.destination)
-
 		log.info("up")
 		log.warn("exceeded its stop grace")
 		log.error("exited unexpectedly")
@@ -123,7 +121,6 @@ describe("createLineSplitter", () => {
 	it("emits each complete line in a chunk", ({ expect }) => {
 		const emit = vi.fn()
 		const splitter = createLineSplitter(emit)
-
 		splitter.data("first\nsecond\n")
 
 		expect(emit.mock.calls).toEqual([["first"], ["second"]])
@@ -146,7 +143,6 @@ describe("createLineSplitter", () => {
 	it("drops the lines mute matches and keeps the rest", ({ expect }) => {
 		const emit = vi.fn()
 		const splitter = createLineSplitter(emit, /^Listening on /)
-
 		splitter.data("Listening on http://127.0.0.1:3000\nserving\n")
 		splitter.data("Listening on http://127.0.0.1:3000")
 		splitter.end()
@@ -157,7 +153,6 @@ describe("createLineSplitter", () => {
 	it("flushes the held fragment at stream end", ({ expect }) => {
 		const emit = vi.fn()
 		const splitter = createLineSplitter(emit)
-
 		splitter.data("no newline")
 		splitter.end()
 
@@ -167,7 +162,6 @@ describe("createLineSplitter", () => {
 	it("ends quietly when nothing is buffered", ({ expect }) => {
 		const emit = vi.fn()
 		const splitter = createLineSplitter(emit)
-
 		splitter.data("done\n")
 		splitter.end()
 
@@ -177,7 +171,6 @@ describe("createLineSplitter", () => {
 	it("reads buffer chunks the way streams deliver them", ({ expect }) => {
 		const emit = vi.fn()
 		const splitter = createLineSplitter(emit)
-
 		splitter.data(Buffer.from("from a buffer\n"))
 
 		expect(emit.mock.calls).toEqual([["from a buffer"]])

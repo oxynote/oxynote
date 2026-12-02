@@ -59,7 +59,6 @@ describe("<ValueControl>", { concurrent: false }, () => {
 			mockTree(fullTree())
 			const calls = mockEndpoint("PUT", VALUE_URL(VAR_REGION), () => null)
 			const wrapper = await mountControl(regionVariable({ value: null }))
-
 			emitFrom(wrapper, Select, "update:modelValue", OPTION_US)
 			await settleMutations()
 
@@ -86,7 +85,6 @@ describe("<ValueControl>", { concurrent: false }, () => {
 			mockTree(fullTree())
 			const calls = mockEndpoint("PUT", VALUE_URL(VAR_RANGE), () => null)
 			const wrapper = await mountControl(rangeVariable())
-
 			emitFrom(wrapper, Select, "update:modelValue", "last_7_days")
 			await settleMutations()
 
@@ -134,7 +132,6 @@ describe("<ValueControl>", { concurrent: false }, () => {
 			mockTree(treeHolding(variable))
 			const calls = mockEndpoint("PUT", VALUE_URL(variable.id), () => null)
 			const wrapper = await mountControl(variable)
-
 			await wrapper.get("input").setValue("3.5")
 			await wrapper.get("input").trigger("blur")
 			await settleMutations()
@@ -147,7 +144,6 @@ describe("<ValueControl>", { concurrent: false }, () => {
 			mockTree(treeHolding(variable))
 			const calls = mockEndpoint("PUT", VALUE_URL(variable.id), () => null)
 			const wrapper = await mountControl(variable)
-
 			await wrapper.get("input").setValue("3")
 			await wrapper.get("input").setValue("35")
 
@@ -167,7 +163,6 @@ describe("<ValueControl>", { concurrent: false }, () => {
 			mockTree(treeHolding(variable))
 			const calls = mockEndpoint("PUT", VALUE_URL(variable.id), () => null)
 			const wrapper = await mountControl(variable)
-
 			await wrapper.get("input").setValue("4")
 			await wrapper.get("input").trigger("blur")
 			await new Promise((resolve) => setTimeout(resolve, 600))
@@ -184,7 +179,6 @@ describe("<ValueControl>", { concurrent: false }, () => {
 			const resets = mockEndpoint("DELETE", VALUE_URL(variable.id), () => null)
 			const sets = mockEndpoint("PUT", VALUE_URL(variable.id), () => null)
 			const wrapper = await mountControl(variable)
-
 			await wrapper.get("input").setValue("")
 			await wrapper.get("input").trigger("blur")
 			await settleMutations()
@@ -198,7 +192,6 @@ describe("<ValueControl>", { concurrent: false }, () => {
 			const sets = mockEndpoint("PUT", VALUE_URL(variable.id), () => null)
 			const resets = mockEndpoint("DELETE", VALUE_URL(variable.id), () => null)
 			const wrapper = await mountControl(variable)
-
 			await wrapper.get("input").trigger("blur")
 			await settleMutations()
 
@@ -224,7 +217,6 @@ describe("<ValueControl>", { concurrent: false }, () => {
 			mockTree(treeHolding(variable))
 			const calls = mockEndpoint("PUT", VALUE_URL(variable.id), () => null)
 			const wrapper = await mountControl(variable)
-
 			await wrapper.get("textarea").setValue("relay-2.15.0")
 			await wrapper.get("textarea").trigger("blur")
 			await settleMutations()
@@ -239,7 +231,6 @@ describe("<ValueControl>", { concurrent: false }, () => {
 			mockTree(treeHolding(variable))
 			const calls = mockEndpoint("PUT", VALUE_URL(variable.id), () => null)
 			const wrapper = await mountControl(variable)
-
 			await wrapper.get("textarea").setValue("relay-2.16.0")
 
 			expect.soft(calls).toHaveLength(0)
@@ -273,7 +264,6 @@ describe("<ValueControl>", { concurrent: false }, () => {
 		mockTree(fullTree())
 		const calls = mockEndpoint("DELETE", VALUE_URL(VAR_REGION), () => null)
 		const wrapper = await mountControl(regionVariable({ value: OPTION_US }))
-
 		await wrapper.get("button").trigger("click")
 		await settleMutations()
 
@@ -288,7 +278,6 @@ describe("<ValueControl>", { concurrent: false }, () => {
 			throw createError({ status: 500 })
 		})
 		const wrapper = await mountControl(regionVariable({ value: null }))
-
 		emitFrom(wrapper, Select, "update:modelValue", OPTION_US)
 		await settleMutations()
 
@@ -307,7 +296,6 @@ describe("<ValueControl>", { concurrent: false }, () => {
 			throw createError({ status: 500 })
 		})
 		const wrapper = await mountControl(regionVariable({ value: OPTION_US }))
-
 		await wrapper.get("button").trigger("click")
 		await settleMutations()
 

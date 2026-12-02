@@ -183,7 +183,6 @@ describe("UniqueID", () => {
 		expect,
 	}) => {
 		const { state, nodeFromJSON } = harness([paragraph("a", "p1")])
-
 		const { state: next } = state.applyTransaction(
 			state.tr.insert(state.doc.content.size, nodeFromJSON(paragraph("b"))),
 		)
@@ -193,7 +192,6 @@ describe("UniqueID", () => {
 
 	it("leaves inserted nodes of other types without ids", ({ expect }) => {
 		const { state, nodeFromJSON } = harness([paragraph("a", "p1")])
-
 		const { state: next, transactions } = state.applyTransaction(
 			state.tr.insert(
 				state.doc.content.size,
@@ -207,7 +205,6 @@ describe("UniqueID", () => {
 
 	it("keeps the existing id of an inserted node", ({ expect }) => {
 		const { state, nodeFromJSON } = harness([paragraph("a", "p1")])
-
 		const { state: next, transactions } = state.applyTransaction(
 			state.tr.insert(
 				state.doc.content.size,
@@ -221,7 +218,6 @@ describe("UniqueID", () => {
 
 	it("skips transactions applied by the collaboration plugin", ({ expect }) => {
 		const { state, nodeFromJSON } = harness([paragraph("a", "p1")])
-
 		const { state: next } = state.applyTransaction(
 			state.tr
 				.insert(state.doc.content.size, nodeFromJSON(paragraph("b")))
@@ -235,7 +231,6 @@ describe("UniqueID", () => {
 		const { state, nodeFromJSON } = harness([paragraph("a", "p1")], {
 			filterTransaction: (tr) => !tr.getMeta("external"),
 		})
-
 		const { state: next } = state.applyTransaction(
 			state.tr
 				.insert(state.doc.content.size, nodeFromJSON(paragraph("b")))
@@ -247,7 +242,6 @@ describe("UniqueID", () => {
 
 	it("ignores transactions that do not change the document", ({ expect }) => {
 		const { state } = harness([paragraph("a")])
-
 		const { state: next, transactions } = state.applyTransaction(
 			state.tr.setSelection(TextSelection.create(state.doc, 1)),
 		)
@@ -260,7 +254,6 @@ describe("UniqueID", () => {
 		expect,
 	}) => {
 		const { state } = harness([paragraph("hello", "abc")])
-
 		const { state: next } = state.applyTransaction(state.tr.split(1))
 
 		expect(ids(next.doc)).toEqual(["gen-1", "abc"])
@@ -272,7 +265,6 @@ describe("UniqueID", () => {
 		expect,
 	}) => {
 		const { state, nodeFromJSON } = harness([paragraph("x", "a")])
-
 		const { state: next, transactions } = state.applyTransaction(
 			state.tr.replaceWith(0, state.doc.content.size, [
 				nodeFromJSON(paragraph("", "a")),
@@ -288,7 +280,6 @@ describe("UniqueID", () => {
 		expect,
 	}) => {
 		const { state } = harness([heading("Hi", "h1")])
-
 		const { state: next } = state.applyTransaction(state.tr.split(1))
 
 		expect(ids(next.doc)).toEqual(["h1", "gen-1"])
@@ -327,7 +318,6 @@ describe("UniqueID", () => {
 		it("keeps pasted ids when no paste event was seen", ({ expect }) => {
 			const h = harness([paragraph()])
 			const { transform } = pasteProps(h.plugin)
-
 			const result = transform(slice(h, paragraph("a", "id1")))
 
 			expect(sliceIds(result.content)).toEqual([["paragraph", "id1"]])
@@ -338,7 +328,6 @@ describe("UniqueID", () => {
 		}) => {
 			const h = harness([paragraph()])
 			const { transform, paste } = pasteProps(h.plugin)
-
 			paste()
 			const result = transform(
 				slice(h, paragraph("a", "id1"), blockquote(paragraph("b", "id2"))),
@@ -358,7 +347,6 @@ describe("UniqueID", () => {
 		}) => {
 			const h = harness([paragraph()])
 			const { transform, paste } = pasteProps(h.plugin)
-
 			paste()
 			transform(slice(h, paragraph("a", "id1")))
 			const second = transform(slice(h, paragraph("a", "id1")))
@@ -369,7 +357,6 @@ describe("UniqueID", () => {
 		it("strips ids from content dropped from another source", ({ expect }) => {
 			const h = harness([paragraph()])
 			const { transform, drop } = pasteProps(h.plugin)
-
 			drop(fakeView({}), dropEvent("move"))
 			const result = transform(slice(h, paragraph("a", "id1")))
 
@@ -383,7 +370,6 @@ describe("UniqueID", () => {
 			const view = fakeView(parentElement)
 			const addEventListener = vi.fn()
 			const removeEventListener = vi.fn()
-
 			vi.stubGlobal("window", { addEventListener, removeEventListener })
 
 			if (!h.plugin.spec.view) {
@@ -398,7 +384,6 @@ describe("UniqueID", () => {
 				event: DragEvent,
 			) => void
 			dragstart({ target: {} } as unknown as DragEvent)
-
 			drop(view, dropEvent("uninitialized"))
 			const result = transform(slice(h, paragraph("a", "id1")))
 

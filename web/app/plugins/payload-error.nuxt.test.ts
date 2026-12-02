@@ -75,7 +75,6 @@ describe("payload-error", { concurrent: false }, () => {
 
 		it("keeps an error cause", ({ expect }) => {
 			const { reduce } = registerHandlers()
-
 			const error = new TypeError("boom", { cause: new RangeError("root") })
 
 			expect(reduce(error)).toEqual({
@@ -88,7 +87,6 @@ describe("payload-error", { concurrent: false }, () => {
 
 		it("drops a non-error cause", ({ expect }) => {
 			const { reduce } = registerHandlers()
-
 			const error = new Error("boom", { cause: "just text" })
 
 			expect(reduce(error)).toEqual({
@@ -113,7 +111,6 @@ describe("payload-error", { concurrent: false }, () => {
 	describe("reviver", () => {
 		it("revives a plain object into an error instance", ({ expect }) => {
 			const { revive } = registerHandlers()
-
 			const revived = revive({ name: "TypeError", message: "boom" })
 
 			expect(revived).toBeInstanceOf(Error)
@@ -124,7 +121,6 @@ describe("payload-error", { concurrent: false }, () => {
 
 		it("restores the stack when present", ({ expect }) => {
 			const { revive } = registerHandlers()
-
 			const revived = revive({
 				name: "Error",
 				message: "boom",
@@ -136,7 +132,6 @@ describe("payload-error", { concurrent: false }, () => {
 
 		it("restores an error cause with its name", ({ expect }) => {
 			const { revive } = registerHandlers()
-
 			const revived = revive({
 				name: "Error",
 				message: "boom",
@@ -151,7 +146,6 @@ describe("payload-error", { concurrent: false }, () => {
 
 		it("defaults the cause name when it is missing", ({ expect }) => {
 			const { revive } = registerHandlers()
-
 			const revived = revive({
 				name: "Error",
 				message: "boom",

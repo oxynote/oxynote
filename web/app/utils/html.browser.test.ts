@@ -19,7 +19,6 @@ describe("waitForHtmlElementById", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const pending = waitForHtmlElementById("late", 1000)
-
 		// let the first check miss, then attach the element for the next
 		// animation frame of the polling loop
 		await new Promise(requestAnimationFrame)

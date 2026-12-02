@@ -112,7 +112,6 @@ describe("usePromQLQueryExtension", () => {
 		const { api, captured, complete } = makeComplete({
 			labelValues: { result: ["go_goroutines", "http_requests_total"] },
 		})
-
 		const res = await complete("go_", 3)
 		const labels = res?.options.map((o) => o.label) ?? []
 
@@ -162,7 +161,6 @@ describe("usePromQLQueryExtension", () => {
 		},
 	])("$name", async ({ doc, pos, from, to }, { expect }) => {
 		const { complete } = makeComplete()
-
 		const res = await complete(doc, pos)
 
 		// the base strategy's bare unit suffixes (ms, s, m, …) are dropped,
@@ -177,7 +175,6 @@ describe("usePromQLQueryExtension", () => {
 		expect,
 	}) => {
 		const { complete } = makeComplete()
-
 		const res = await complete("rate(up[x", 9)
 		const labels = res?.options.map((o) => o.label) ?? []
 
@@ -190,7 +187,6 @@ describe("usePromQLQueryExtension", () => {
 		expect,
 	}) => {
 		const { complete } = makeComplete()
-
 		const res = await complete("rate(http_requests_total[])", 25)
 		const byLabel = new Map(res?.options.map((o) => [o.label, o]))
 
@@ -221,7 +217,6 @@ describe("usePromQLQueryExtension", () => {
 			{ name: "offers the variables inside a label value", doc: 'up{env="$' },
 		])("$name", async ({ doc }, { expect }) => {
 			const { complete } = makeComplete(undefined, variableTree())
-
 			const res = await complete(doc, doc.length)
 			const labels = res?.options.map((o) => o.label) ?? []
 
@@ -244,7 +239,6 @@ describe("usePromQLQueryExtension", () => {
 			{ name: "refuses the variables inside a comment", doc: "up # $" },
 		])("$name", async ({ doc }, { expect }) => {
 			const { complete } = makeComplete(undefined, variableTree())
-
 			const res = await complete(doc, doc.length)
 
 			expect(res?.options.map((o) => o.label) ?? []).not.toContain("$env")
@@ -254,7 +248,6 @@ describe("usePromQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete } = makeComplete(undefined, variableTree())
-
 			const res = await complete("rate(", 5)
 			const labels = res?.options.map((o) => o.label) ?? []
 
@@ -266,7 +259,6 @@ describe("usePromQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete } = makeComplete(undefined, variableTree())
-
 			const res = await complete("up > su", 7)
 			const labels = res?.options.map((o) => o.label) ?? []
 
@@ -279,7 +271,6 @@ describe("usePromQLQueryExtension", () => {
 		}) => {
 			const { captured, complete } = makeComplete(undefined, variableTree())
 			const doc = 'up{env="$env",job="'
-
 			await complete(doc, doc.length)
 
 			expect(toValue(captured.labelValuesParams)).toMatchObject({
@@ -292,7 +283,6 @@ describe("usePromQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete } = makeComplete(undefined, variableTree())
-
 			const res = await complete("up > $", 6)
 			const byLabel = new Map(res?.options.map((o) => [o.label, o]))
 
@@ -337,7 +327,6 @@ describe("usePromQLQueryExtension", () => {
 			},
 		])("$name", async ({ doc, label, info }, { expect }) => {
 			const { complete } = makeComplete(undefined, [], "metricsql")
-
 			const res = await complete(doc, doc.length)
 
 			expect(res?.options.find((o) => o.label === label)?.info).toBe(info)
@@ -345,7 +334,6 @@ describe("usePromQLQueryExtension", () => {
 
 		it("drops the PromQL functions MetricsQL lacks", async ({ expect }) => {
 			const { complete } = makeComplete(undefined, [], "metricsql")
-
 			const res = await complete("double_exp", 10)
 
 			expect(res?.options.map((o) => o.label) ?? []).not.toContain(
@@ -357,7 +345,6 @@ describe("usePromQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete } = makeComplete(undefined, variableTree(), "metricsql")
-
 			const res = await complete("up[:$", 5)
 
 			expect(res?.options.map((o) => o.label) ?? []).toContain("$env")
@@ -402,7 +389,6 @@ describe("usePromQLLegendExtension", () => {
 		const { captured } = makeLegend({
 			query: 'rate(http_requests_total{job="api"}[5m]) + up',
 		})
-
 		const params = toValue(captured.labelsParams)
 
 		expect(params?.matchers).toEqual(['http_requests_total{job="api"}', "up"])

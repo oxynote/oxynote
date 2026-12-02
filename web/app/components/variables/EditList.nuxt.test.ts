@@ -52,7 +52,6 @@ describe("<EditList>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const wrapper = await mountList(fullTree())
-
 			const header = groupHeader(wrapper, "Metrics")
 
 			expect(renderedIconNames(header)).toContain("mingcute:lock-line")
@@ -71,7 +70,6 @@ describe("<EditList>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const wrapper = await mountList(fullTree())
-
 			const row = rowOf(wrapper, VAR_RANGE)
 
 			expect(renderedIconNames(row)).toContain("mingcute:lock-line")
@@ -86,7 +84,6 @@ describe("<EditList>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const wrapper = await mountList(fullTree())
-
 			const items = draggedItems(wrapper)
 
 			expect(items[GROUP_METRICS]).toMatchObject({ draggable: false })
@@ -101,7 +98,6 @@ describe("<EditList>", { concurrent: false }, () => {
 	describe("a group of their own", () => {
 		it("carries a handle and a rename action", async ({ expect }) => {
 			const wrapper = await mountList(fullTree())
-
 			const header = groupHeader(wrapper, "Deploys")
 
 			expect(renderedIconNames(header)).toContain("mingcute:dots-line")
@@ -112,7 +108,6 @@ describe("<EditList>", { concurrent: false }, () => {
 
 		it("offers only its add variable row while empty", async ({ expect }) => {
 			const wrapper = await mountList(fullTree())
-
 			const group = groupOf(wrapper, "Deploys")
 
 			expect(group.text()).not.toContain(t("variable.empty.group"))
@@ -123,7 +118,6 @@ describe("<EditList>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const wrapper = await mountList(fullTree())
-
 			const row = rowOf(wrapper, VAR_ENV)
 
 			expect(renderedIconNames(row)).toContain("mingcute:dots-line")
@@ -177,7 +171,6 @@ describe("<EditList>", { concurrent: false }, () => {
 		},
 	])("$name", async ({ input, expected }, { expect }) => {
 		const wrapper = await mountList(fullTree())
-
 		await findButtonByText(wrapper, input()).trigger("click")
 
 		expect(wrapper.findComponent(EditList).emitted(expected.event)).toEqual([
@@ -196,7 +189,6 @@ describe("<EditList>", { concurrent: false }, () => {
 				() => null,
 			)
 			const wrapper = await mountList(fullTree())
-
 			dropRow(wrapper, GROUP_DEPLOYS, {
 				parentId: null,
 				insertBeforeId: GROUP_ENV,
@@ -214,7 +206,6 @@ describe("<EditList>", { concurrent: false }, () => {
 			mockTree(fullTree())
 			const calls = mockEndpoint("PUT", "/api/variables/tree", () => null)
 			const wrapper = await mountList(fullTree())
-
 			dropRow(wrapper, VAR_ENV, {
 				parentId: GROUP_DEPLOYS,
 				insertBeforeId: null,
@@ -240,7 +231,6 @@ describe("<EditList>", { concurrent: false }, () => {
 				() => null,
 			)
 			const wrapper = await mountList(fullTree())
-
 			dropRow(wrapper, GROUP_ENV, {
 				parentId: null,
 				insertBeforeId: GROUP_DEPLOYS,
@@ -262,7 +252,6 @@ describe("<EditList>", { concurrent: false }, () => {
 				throw createError({ status: 500 })
 			})
 			const wrapper = await mountList(fullTree())
-
 			dropRow(wrapper, VAR_ENV, {
 				parentId: GROUP_DEPLOYS,
 				insertBeforeId: null,
@@ -286,7 +275,6 @@ describe("<EditList>", { concurrent: false }, () => {
 				refuseForRole(event),
 			)
 			const wrapper = await mountList(fullTree())
-
 			dropRow(wrapper, VAR_ENV, {
 				parentId: GROUP_DEPLOYS,
 				insertBeforeId: null,
@@ -306,7 +294,6 @@ describe("<EditList>", { concurrent: false }, () => {
 				refuseForRole(event),
 			)
 			const wrapper = await mountList(fullTree())
-
 			dropRow(wrapper, GROUP_DEPLOYS, {
 				parentId: null,
 				insertBeforeId: GROUP_ENV,

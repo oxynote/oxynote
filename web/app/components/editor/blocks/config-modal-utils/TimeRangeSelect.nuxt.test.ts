@@ -54,7 +54,6 @@ describe("<TimeRangeSelect>", { concurrent: false }, () => {
 		const wrapper = await mountSelect({
 			modelValue: TimeRangePreset.Last24Hours,
 		})
-
 		await openList(wrapper)
 
 		expect(optionLabels()).toEqual([
@@ -70,7 +69,6 @@ describe("<TimeRangeSelect>", { concurrent: false }, () => {
 			modelValue: TimeRangePreset.Last24Hours,
 		})
 		await openList(wrapper)
-
 		pickOption(t("editor.config-modal-utils.variable-time-range"))
 		// the item selects only after two ticks of its own
 		await flushPromises()
@@ -118,7 +116,6 @@ describe("<TimeRangeSelect>", { concurrent: false }, () => {
 			modelValue: TimeRangePreset.Last24Hours,
 			disabled: true,
 		})
-
 		await openList(wrapper)
 
 		expect.soft(at(buttons(wrapper), 0).attributes("disabled")).toBeDefined()

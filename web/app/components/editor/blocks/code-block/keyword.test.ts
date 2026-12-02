@@ -162,7 +162,6 @@ describe("KeywordColor", () => {
 		expect,
 	}) => {
 		const { state, plugin } = stateWithTitle("GET /users")
-
 		const next = state.apply(state.tr)
 
 		expect(plugin.getState(next)).toBe(plugin.getState(state))
@@ -170,7 +169,6 @@ describe("KeywordColor", () => {
 
 	it("rebuilds decorations when the document changes", ({ expect }) => {
 		const { state, plugin } = stateWithTitle("GE")
-
 		// completing "GET" inside the title turns the text into a match
 		const next = state.apply(state.tr.insertText("T", 3))
 
@@ -188,10 +186,8 @@ describe("fixUserSelectionAroundKeywordColor", () => {
 			cb(0)
 			return 0
 		})
-
 		vi.stubGlobal("requestAnimationFrame", requestAnimationFrame)
 		vi.stubGlobal("window", { getSelection: () => ({ removeAllRanges }) })
-
 		fixUserSelectionAroundKeywordColor()
 
 		expect(requestAnimationFrame).toHaveBeenCalledTimes(1)

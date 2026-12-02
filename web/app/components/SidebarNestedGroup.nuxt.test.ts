@@ -151,7 +151,6 @@ describe("<SidebarNestedGroup>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { wrapper, group } = await mountGroup([makeItem("a")])
-
 		emitFrom(wrapper, "SidebarItem", "create")
 		await nextTick()
 
@@ -162,7 +161,6 @@ describe("<SidebarNestedGroup>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { wrapper, group } = await mountGroup([placeholder()], "parent")
-
 		emitFrom(wrapper, "SidebarItem", "create")
 		await nextTick()
 
@@ -173,7 +171,6 @@ describe("<SidebarNestedGroup>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { wrapper, group } = await mountGroup([makeItem("a")])
-
 		emitFrom(wrapper, "SidebarItem", "update-location", {
 			parentId: "b",
 			insertBeforeId: "c",

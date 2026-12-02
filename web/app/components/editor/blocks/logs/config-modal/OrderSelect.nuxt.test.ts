@@ -71,7 +71,6 @@ describe("<OrderSelect>", { concurrent: false }, () => {
 
 	it("disables both orders in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountOrderSelect({
 			modelValue: LogOrder.Desc,
 		})
@@ -92,7 +91,6 @@ describe("<OrderSelect>", { concurrent: false }, () => {
 		const wrapper = await mountOrderSelect({
 			modelValue: LogOrder.Desc,
 		})
-
 		await at(buttons(wrapper), OLDEST_FIRST).trigger("click")
 
 		expect(wrapper.emitted("update:modelValue")).toBeUndefined()
@@ -103,7 +101,6 @@ describe("<OrderSelect>", { concurrent: false }, () => {
 		const wrapper = await mountOrderSelect({
 			modelValue: LogOrder.Desc,
 		})
-
 		await at(buttons(wrapper), OLDEST_FIRST).trigger("click")
 
 		expect(wrapper.emitted("update:modelValue")).toBeUndefined()
@@ -117,7 +114,6 @@ describe("<OrderSelect>", { concurrent: false }, () => {
 			isModified: true,
 			oldOrder: LogOrder.Desc,
 		})
-
 		const oldest = at(buttons(wrapper), OLDEST_FIRST)
 		const newest = at(buttons(wrapper), NEWEST_FIRST)
 

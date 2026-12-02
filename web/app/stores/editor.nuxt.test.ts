@@ -56,7 +56,6 @@ describe("useEditorStore", () => {
 	describe("updateLock", () => {
 		it("sets the lock flag", ({ expect }) => {
 			const store = makeStore()
-
 			store.updateLock(true)
 
 			expect(store.locked).toBe(true)
@@ -66,7 +65,6 @@ describe("useEditorStore", () => {
 	describe("setActiveBranchProtected", () => {
 		it("sets the protected flag", ({ expect }) => {
 			const store = makeStore()
-
 			store.setActiveBranchProtected(true)
 
 			expect(store.activeBranchProtected).toBe(true)
@@ -76,7 +74,6 @@ describe("useEditorStore", () => {
 	describe("setActiveBranchReadOnly", () => {
 		it("sets the connection's read-only state", ({ expect }) => {
 			const store = makeActiveStore()
-
 			store.setActiveBranchReadOnly(true)
 
 			expect(store.activeBranchReadOnly).toBe(true)
@@ -112,7 +109,6 @@ describe("useEditorStore", () => {
 		}) => {
 			const store = makeActiveStore()
 			store.setActiveBranchReadOnly(true)
-
 			store.updateActiveDocumentId("doc1")
 			store.updateActiveBranchId("branch1")
 
@@ -123,7 +119,6 @@ describe("useEditorStore", () => {
 	describe("updatePreloadedBranchIds", () => {
 		it("replaces the preloaded branch ids", ({ expect }) => {
 			const store = makeStore()
-
 			store.updatePreloadedBranchIds(["b1", "b2"])
 
 			expect(store.preloadedBranchIds).toEqual(["b1", "b2"])
@@ -133,7 +128,6 @@ describe("useEditorStore", () => {
 	describe("updateActiveDocumentId", () => {
 		it("sets the active document id", ({ expect }) => {
 			const store = makeStore()
-
 			store.updateActiveDocumentId("doc1")
 
 			expect(store.activeDocumentId).toBe("doc1")
@@ -145,7 +139,6 @@ describe("useEditorStore", () => {
 			store.activateMetricBlockConfig("block1")
 			store.setMermaidBlockShowCode("block1", true)
 			store.markBlockRenderSettled("block1")
-
 			store.updateActiveDocumentId("doc2")
 
 			expect(store.metricBlockConfigs).toEqual({})
@@ -159,7 +152,6 @@ describe("useEditorStore", () => {
 			store.setLogBlockConfig("block1", logConfig("cfg"))
 			store.setLogBlockDiffInfo("block1", DiffStatus.Added, null)
 			store.activateLogBlockConfig("block1")
-
 			store.updateActiveDocumentId("doc2")
 
 			expect(store.logBlockConfigs).toEqual({})
@@ -173,7 +165,6 @@ describe("useEditorStore", () => {
 		}) => {
 			const store = makeActiveStore()
 			store.setReviewableDiffActive(true)
-
 			store.updateActiveDocumentId("doc2")
 
 			expect(store.reviewableDiffActive).toBe(false)
@@ -184,7 +175,6 @@ describe("useEditorStore", () => {
 			store.updateTargetBranchId("branch2")
 			store.updateMappedDefaultBranchId("branch1")
 			store.updatePreloadedBranchIds(["branch1", "branch2"])
-
 			store.updateActiveDocumentId("doc2")
 
 			expect(store.activeBranchId).toBeNull()
@@ -197,7 +187,6 @@ describe("useEditorStore", () => {
 			const store = makeActiveStore()
 			store.setMetricBlockConfig("block1", metricConfig("cfg"))
 			store.setReviewableDiffActive(true)
-
 			store.updateActiveDocumentId("doc1")
 
 			expect(store.metricBlockConfigs).toEqual({
@@ -211,7 +200,6 @@ describe("useEditorStore", () => {
 	describe("markBlockRenderSettled", () => {
 		it("remembers every settled block once", ({ expect }) => {
 			const store = makeActiveStore()
-
 			store.markBlockRenderSettled("block1")
 			store.markBlockRenderSettled("block1")
 			store.markBlockRenderSettled("block2")
@@ -223,7 +211,6 @@ describe("useEditorStore", () => {
 	describe("updateActiveBranchId", () => {
 		it("sets the active branch id", ({ expect }) => {
 			const store = makeStore()
-
 			store.updateActiveBranchId("branch1")
 
 			expect(store.activeBranchId).toBe("branch1")
@@ -234,7 +221,6 @@ describe("useEditorStore", () => {
 		}) => {
 			const store = makeActiveStore()
 			store.setReviewableDiffActive(true)
-
 			store.updateActiveBranchId("branch2")
 
 			expect(store.reviewableDiffActive).toBe(false)
@@ -243,7 +229,6 @@ describe("useEditorStore", () => {
 		it("keeps metric block configs when the branch changes", ({ expect }) => {
 			const store = makeActiveStore()
 			store.setMetricBlockConfig("block1", metricConfig("cfg"))
-
 			store.updateActiveBranchId("branch2")
 
 			expect(store.metricBlockConfigs).toEqual({
@@ -254,7 +239,6 @@ describe("useEditorStore", () => {
 		it("keeps the reviewable diff when the id is unchanged", ({ expect }) => {
 			const store = makeActiveStore()
 			store.setReviewableDiffActive(true)
-
 			store.updateActiveBranchId("branch1")
 
 			expect(store.reviewableDiffActive).toBe(true)
@@ -264,7 +248,6 @@ describe("useEditorStore", () => {
 	describe("updateMappedDefaultBranchId", () => {
 		it("sets the mapped default branch id", ({ expect }) => {
 			const store = makeStore()
-
 			store.updateMappedDefaultBranchId("branch1")
 
 			expect(store.mappedDefaultBranchId).toBe("branch1")
@@ -274,7 +257,6 @@ describe("useEditorStore", () => {
 	describe("updateTargetBranchId", () => {
 		it("sets the target branch id", ({ expect }) => {
 			const store = makeStore()
-
 			store.updateTargetBranchId("branch1")
 
 			expect(store.targetBranchId).toBe("branch1")
@@ -284,7 +266,6 @@ describe("useEditorStore", () => {
 	describe("setBranchReviewableActionsActive", () => {
 		it("sets the reviewable actions flag", ({ expect }) => {
 			const store = makeStore()
-
 			store.setBranchReviewableActionsActive(true)
 
 			expect(store.branchReviewableActionsActive).toBe(true)
@@ -297,7 +278,6 @@ describe("useEditorStore", () => {
 		}) => {
 			const store = makeActiveStore()
 			store.setMetricBlockDiffInfo("block1", DiffStatus.Modified, null)
-
 			store.setReviewableDiffActive(true)
 
 			expect(store.reviewableDiffActive).toBe(true)
@@ -313,7 +293,6 @@ describe("useEditorStore", () => {
 				DiffStatus.Modified,
 				metricConfig("old"),
 			)
-
 			store.setReviewableDiffActive(false)
 
 			expect(store.metricBlockDiffStatuses).toEqual({})
@@ -324,7 +303,6 @@ describe("useEditorStore", () => {
 			const store = makeActiveStore()
 			store.setLogBlockConfig("block1", logConfig("cfg"))
 			store.setLogBlockDiffInfo("block1", DiffStatus.Modified, logConfig("old"))
-
 			store.setReviewableDiffActive(false)
 
 			expect(store.logBlockDiffStatuses).toEqual({})
@@ -340,7 +318,6 @@ describe("useEditorStore", () => {
 			expect,
 		}) => {
 			const store = makeActiveStore()
-
 			store.setMetricBlockConfig("block1", metricConfig("cfg"))
 
 			expect(store.metricBlockConfigs).toEqual({
@@ -372,7 +349,6 @@ describe("useEditorStore", () => {
 		}) => {
 			const store = makeActiveStore()
 			store.setMetricBlockConfig("block1", metricConfig("cfg"))
-
 			store.removeMetricBlockConfig("block1")
 
 			expect(store.metricBlockConfigs).toEqual({ doc1: { branch1: {} } })
@@ -384,7 +360,6 @@ describe("useEditorStore", () => {
 			const store = makeActiveStore()
 			store.setMetricBlockConfig("block1", metricConfig("cfg"))
 			store.updateActiveBranchId("branch2")
-
 			store.removeMetricBlockConfig("block1", "doc1", "branch1")
 
 			expect(store.metricBlockConfigs).toEqual({ doc1: { branch1: {} } })
@@ -392,7 +367,6 @@ describe("useEditorStore", () => {
 
 		it("ignores a block without a stored config", ({ expect }) => {
 			const store = makeActiveStore()
-
 			store.removeMetricBlockConfig("block1")
 
 			expect(store.metricBlockConfigs).toEqual({})
@@ -419,7 +393,6 @@ describe("useEditorStore", () => {
 	describe("setMetricBlockDiffInfo", () => {
 		it("stores the diff status and the old config", ({ expect }) => {
 			const store = makeActiveStore()
-
 			store.setMetricBlockDiffInfo(
 				"block1",
 				DiffStatus.Modified,
@@ -436,7 +409,6 @@ describe("useEditorStore", () => {
 
 		it("stores a null old config for an added block", ({ expect }) => {
 			const store = makeActiveStore()
-
 			store.setMetricBlockDiffInfo("block1", DiffStatus.Added, null)
 
 			expect(store.metricBlockOldConfigs).toEqual({
@@ -470,7 +442,6 @@ describe("useEditorStore", () => {
 				DiffStatus.Modified,
 				metricConfig("old"),
 			)
-
 			store.removeMetricBlockDiffInfo("block1")
 
 			expect(store.metricBlockDiffStatuses).toEqual({ doc1: { branch1: {} } })
@@ -485,7 +456,6 @@ describe("useEditorStore", () => {
 			const store = makeActiveStore()
 			store.updateActiveBranchId("branch2")
 			store.setMetricBlockDiffInfo("block1", DiffStatus.Modified, null)
-
 			store.removeMetricBlockDiffInfo("block1", "doc1", "branch1")
 
 			expect(store.metricBlockDiffStatuses).toEqual({
@@ -518,7 +488,6 @@ describe("useEditorStore", () => {
 	describe("activateMetricBlockConfig", () => {
 		it("sets the active config uid", ({ expect }) => {
 			const store = makeStore()
-
 			store.activateMetricBlockConfig("uid1")
 
 			expect(store.activeMetricBlockConfig).toBe("uid1")
@@ -527,7 +496,6 @@ describe("useEditorStore", () => {
 		it("clears the active config uid", ({ expect }) => {
 			const store = makeStore()
 			store.activateMetricBlockConfig("uid1")
-
 			store.activateMetricBlockConfig(null)
 
 			expect(store.activeMetricBlockConfig).toBeNull()
@@ -635,7 +603,6 @@ describe("useEditorStore", () => {
 			expect,
 		}) => {
 			const store = makeActiveStore()
-
 			store.setLogBlockConfig("block1", logConfig("cfg"))
 
 			expect(store.logBlockConfigs).toEqual({
@@ -667,7 +634,6 @@ describe("useEditorStore", () => {
 		}) => {
 			const store = makeActiveStore()
 			store.setLogBlockConfig("block1", logConfig("cfg"))
-
 			store.removeLogBlockConfig("block1")
 
 			expect(store.logBlockConfigs).toEqual({ doc1: { branch1: {} } })
@@ -679,7 +645,6 @@ describe("useEditorStore", () => {
 			const store = makeActiveStore()
 			store.setLogBlockConfig("block1", logConfig("cfg"))
 			store.updateActiveBranchId("branch2")
-
 			store.removeLogBlockConfig("block1", "doc1", "branch1")
 
 			expect(store.logBlockConfigs).toEqual({ doc1: { branch1: {} } })
@@ -687,7 +652,6 @@ describe("useEditorStore", () => {
 
 		it("ignores a block without a stored config", ({ expect }) => {
 			const store = makeActiveStore()
-
 			store.removeLogBlockConfig("block1")
 
 			expect(store.logBlockConfigs).toEqual({})
@@ -714,7 +678,6 @@ describe("useEditorStore", () => {
 	describe("setLogBlockDiffInfo", () => {
 		it("stores the diff status and the old config", ({ expect }) => {
 			const store = makeActiveStore()
-
 			store.setLogBlockDiffInfo("block1", DiffStatus.Modified, logConfig("old"))
 
 			expect(store.logBlockDiffStatuses).toEqual({
@@ -727,7 +690,6 @@ describe("useEditorStore", () => {
 
 		it("stores a null old config for an added block", ({ expect }) => {
 			const store = makeActiveStore()
-
 			store.setLogBlockDiffInfo("block1", DiffStatus.Added, null)
 
 			expect(store.logBlockOldConfigs).toEqual({
@@ -757,7 +719,6 @@ describe("useEditorStore", () => {
 		it("removes the diff status and the old config", ({ expect }) => {
 			const store = makeActiveStore()
 			store.setLogBlockDiffInfo("block1", DiffStatus.Modified, logConfig("old"))
-
 			store.removeLogBlockDiffInfo("block1")
 
 			expect(store.logBlockDiffStatuses).toEqual({ doc1: { branch1: {} } })
@@ -772,7 +733,6 @@ describe("useEditorStore", () => {
 			const store = makeActiveStore()
 			store.updateActiveBranchId("branch2")
 			store.setLogBlockDiffInfo("block1", DiffStatus.Modified, null)
-
 			store.removeLogBlockDiffInfo("block1", "doc1", "branch1")
 
 			expect(store.logBlockDiffStatuses).toEqual({
@@ -801,7 +761,6 @@ describe("useEditorStore", () => {
 	describe("activateLogBlockConfig", () => {
 		it("sets the active config uid", ({ expect }) => {
 			const store = makeStore()
-
 			store.activateLogBlockConfig("uid1")
 
 			expect(store.activeLogBlockConfig).toBe("uid1")
@@ -810,7 +769,6 @@ describe("useEditorStore", () => {
 		it("clears the active config uid", ({ expect }) => {
 			const store = makeStore()
 			store.activateLogBlockConfig("uid1")
-
 			store.activateLogBlockConfig(null)
 
 			expect(store.activeLogBlockConfig).toBeNull()
@@ -972,7 +930,6 @@ describe("useEditorStore", () => {
 			expect,
 		}) => {
 			const store = makeStore()
-
 			store.updateMainAreaWidth(1281)
 
 			expect(store.mainAreaWidth).toBe(1281)
@@ -981,7 +938,6 @@ describe("useEditorStore", () => {
 
 		it("keeps compact view unavailable at the cap", ({ expect }) => {
 			const store = makeStore()
-
 			store.updateMainAreaWidth(1280)
 
 			expect(store.compactViewAvailable).toBe(false)
@@ -991,7 +947,6 @@ describe("useEditorStore", () => {
 	describe("toggleAiAssistantOpen", () => {
 		it("opens the assistant when closed", ({ expect }) => {
 			const store = makeStore()
-
 			store.toggleAiAssistantOpen()
 
 			expect(store.aiAssistantOpen).toBe(true)
@@ -1000,7 +955,6 @@ describe("useEditorStore", () => {
 		it("closes the assistant when open", ({ expect }) => {
 			const store = makeStore()
 			store.toggleAiAssistantOpen()
-
 			store.toggleAiAssistantOpen()
 
 			expect(store.aiAssistantOpen).toBe(false)
@@ -1010,7 +964,6 @@ describe("useEditorStore", () => {
 	describe("setMermaidBlockShowCode", () => {
 		it("records code visibility per block", ({ expect }) => {
 			const store = makeStore()
-
 			store.setMermaidBlockShowCode("block1", true)
 			store.setMermaidBlockShowCode("block2", false)
 

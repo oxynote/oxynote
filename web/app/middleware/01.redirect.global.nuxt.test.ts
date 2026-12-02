@@ -166,7 +166,6 @@ describe("01.redirect.global", { concurrent: false }, () => {
 			expect,
 		}) => {
 			arrange({ session: { activeOrganizationId: null } })
-
 			const result = await redirectMiddleware(route({}), route({}))
 
 			expect(result).toBe("navigated")
@@ -189,7 +188,6 @@ describe("01.redirect.global", { concurrent: false }, () => {
 			},
 		])("$name", async ({ input, expected }, { expect }) => {
 			arrange({ session: { activeOrganizationId: null } })
-
 			const result = await redirectMiddleware(
 				route({
 					name: "login",
@@ -206,7 +204,6 @@ describe("01.redirect.global", { concurrent: false }, () => {
 
 		it("keeps an onboarded user away from onboarding", async ({ expect }) => {
 			arrange({ session: { activeOrganizationId: "org1" } })
-
 			const result = await redirectMiddleware(
 				route({ name: "onboarding", path: "/onboarding" }),
 				route({}),
@@ -222,7 +219,6 @@ describe("01.redirect.global", { concurrent: false }, () => {
 			expect,
 		}) => {
 			arrange({ session: { activeOrganizationId: null } })
-
 			const result = await redirectMiddleware(
 				route({ name: "onboarding", path: "/onboarding" }),
 				route({}),
@@ -238,7 +234,6 @@ describe("01.redirect.global", { concurrent: false }, () => {
 			expect,
 		}) => {
 			arrange({})
-
 			const result = await redirectMiddleware(
 				route({ path: "/Some-Org/some-doc" }),
 				route({}),
@@ -258,7 +253,6 @@ describe("01.redirect.global", { concurrent: false }, () => {
 			expect,
 		}) => {
 			arrange({})
-
 			const result = await redirectMiddleware(route({ path: "/" }), route({}))
 
 			expect(result).toBe("navigated")
@@ -270,7 +264,6 @@ describe("01.redirect.global", { concurrent: false }, () => {
 
 		it("lets a signed-out visitor view auth pages", async ({ expect }) => {
 			arrange({})
-
 			const result = await redirectMiddleware(
 				route({ name: "login", path: "/login", skipAuth: true }),
 				route({}),
@@ -284,7 +277,6 @@ describe("01.redirect.global", { concurrent: false }, () => {
 			expect,
 		}) => {
 			arrange({ session: { activeOrganizationId: "org1" } })
-
 			const result = await redirectMiddleware(
 				route({
 					name: "login",
@@ -306,7 +298,6 @@ describe("01.redirect.global", { concurrent: false }, () => {
 			expect,
 		}) => {
 			arrange({ session: { activeOrganizationId: "org1" } })
-
 			const result = await redirectMiddleware(
 				route({ name: "login", path: "/login", skipAuth: true }),
 				route({}),
@@ -326,7 +317,6 @@ describe("01.redirect.global", { concurrent: false }, () => {
 			const { fetchOrganization } = arrange({
 				session: { activeOrganizationId: "org1" },
 			})
-
 			const result = await redirectMiddleware(route({ path: "/" }), route({}))
 
 			expect(result).toBe("navigated")
@@ -345,7 +335,6 @@ describe("01.redirect.global", { concurrent: false }, () => {
 				orgSlug: "My Org",
 				docTree: [],
 			})
-
 			const result = await redirectMiddleware(route({ path: "/" }), route({}))
 
 			expect(result).toBe("navigated")
@@ -364,7 +353,6 @@ describe("01.redirect.global", { concurrent: false }, () => {
 					{ id: "bbbbbbbbbbbbbbbbbbbb", documentName: "Other Doc" },
 				],
 			})
-
 			const result = await redirectMiddleware(route({ path: "/" }), route({}))
 
 			expect(result).toBe("navigated")
@@ -378,7 +366,6 @@ describe("01.redirect.global", { concurrent: false }, () => {
 			expect,
 		}) => {
 			arrange({})
-
 			const result = await redirectMiddleware(
 				route({ path: "/", skipAuth: true }),
 				route({}),
@@ -398,7 +385,6 @@ describe("01.redirect.global", { concurrent: false }, () => {
 		const { fetchAuthSession, fetchOrganization } = arrange({
 			session: { activeOrganizationId: "org1" },
 		})
-
 		const result = await redirectMiddleware(route({}), route({}))
 
 		expect(result).toBeUndefined()

@@ -98,7 +98,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 	it("stores a language the user picks", async ({ expect }) => {
 		const updateAttributes = vi.fn()
 		const wrapper = await mountButtons({ updateAttributes: updateAttributes })
-
 		emitFrom(wrapper, Select, "update:modelValue", "rust")
 
 		expect(updateAttributes).toHaveBeenCalledTimes(1)
@@ -116,7 +115,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 			attrs: { language: "rust", auto: true },
 			updateAttributes: updateAttributes,
 		})
-
 		emitFrom(wrapper, Select, "update:modelValue", "rust")
 
 		expect(updateAttributes).toHaveBeenCalledWith({
@@ -133,7 +131,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 			attrs: { language: "rust" },
 			updateAttributes: updateAttributes,
 		})
-
 		emitFrom(wrapper, Select, "update:modelValue", "rust")
 
 		expect(updateAttributes).toHaveBeenCalledTimes(0)
@@ -153,7 +150,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 				{ textContent: GO_SNIPPET },
 			),
 		})
-
 		reportUpdate(editor)
 		await nextTick()
 
@@ -170,7 +166,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 			textContent: GO_SNIPPET,
 			editor: editor,
 		})
-
 		reportUpdate(editor)
 		await nextTick()
 
@@ -182,7 +177,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 	}) => {
 		const editor = makeEditor()
 		await mountEdited(editor)
-
 		reportUpdate(editor)
 		await vi.advanceTimersByTimeAsync(STORE_DELAY_MS - 1)
 
@@ -206,7 +200,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 	it("stores nothing for a remote change", async ({ expect }) => {
 		const editor = makeEditor()
 		await mountEdited(editor)
-
 		reportUpdate(editor, true)
 		await vi.advanceTimersByTimeAsync(STORE_DELAY_MS)
 
@@ -220,7 +213,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 			state: makeEditorState({ from: 10, to: 10 }),
 		})
 		await mountEdited(editor)
-
 		reportUpdate(editor)
 		await vi.advanceTimersByTimeAsync(STORE_DELAY_MS)
 
@@ -230,7 +222,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 	it("stores nothing over a language the user picked", async ({ expect }) => {
 		const editor = makeEditor()
 		await mountEdited(editor, { language: "python" })
-
 		reportUpdate(editor)
 		await vi.advanceTimersByTimeAsync(STORE_DELAY_MS)
 
@@ -242,7 +233,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 	}) => {
 		const editor = makeEditor()
 		await mountEdited(editor, { language: "go", auto: true })
-
 		reportUpdate(editor)
 		await vi.advanceTimersByTimeAsync(STORE_DELAY_MS)
 
@@ -252,7 +242,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 	it("stores nothing once unmounted", async ({ expect }) => {
 		const editor = makeEditor()
 		const wrapper = await mountEdited(editor)
-
 		reportUpdate(editor)
 		wrapper.unmount()
 		await vi.advanceTimersByTimeAsync(STORE_DELAY_MS)
@@ -265,7 +254,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 	}) => {
 		const editor = makeEditor()
 		const wrapper = await mountButtons({ editor: editor })
-
 		wrapper.unmount()
 
 		expect(editor.off).toHaveBeenCalledTimes(1)
@@ -278,7 +266,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 			.spyOn(navigator.clipboard, "writeText")
 			.mockResolvedValue(undefined)
 		const wrapper = await mountButtons({ textContent: GO_SNIPPET })
-
 		await copyButton(wrapper).trigger("click")
 		await flushPromises()
 
@@ -292,7 +279,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 			.spyOn(navigator.clipboard, "writeText")
 			.mockResolvedValue(undefined)
 		const wrapper = await mountButtons()
-
 		await copyButton(wrapper).trigger("click")
 		await flushPromises()
 
@@ -315,7 +301,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 
 	it("blocks the language select in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountButtons()
 
 		expect(

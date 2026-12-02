@@ -60,7 +60,6 @@ describe("<Panel>", { concurrent: false }, () => {
 	describe("modes", () => {
 		it("opens in normal mode with only the values", async ({ expect }) => {
 			mockTree(fullTree())
-
 			const wrapper = await mountPanel()
 
 			expect(wrapper.text()).toContain(t("variable.intro.normal"))
@@ -74,7 +73,6 @@ describe("<Panel>", { concurrent: false }, () => {
 			const before = wrapper
 				.findComponent(NormalList)
 				.props("byPage") as boolean
-
 			await findButtonByText(
 				wrapper,
 				t("variable.actions.show-one-list"),
@@ -92,7 +90,6 @@ describe("<Panel>", { concurrent: false }, () => {
 		}) => {
 			mockTree(fullTree())
 			const wrapper = await mountPanel()
-
 			await findButtonByText(
 				wrapper,
 				t("variable.actions.show-one-list"),
@@ -108,7 +105,6 @@ describe("<Panel>", { concurrent: false }, () => {
 		it("switches to edit mode from the pencil", async ({ expect }) => {
 			mockTree(fullTree())
 			const wrapper = await mountPanel()
-
 			await findButtonByText(wrapper, t("variable.actions.edit")).trigger(
 				"click",
 			)
@@ -124,7 +120,6 @@ describe("<Panel>", { concurrent: false }, () => {
 		it("stays open and says so while in edit mode", async ({ expect }) => {
 			mockTree(fullTree())
 			const wrapper = await mountPanel()
-
 			await findButtonByText(wrapper, t("variable.actions.edit")).trigger(
 				"click",
 			)
@@ -141,7 +136,6 @@ describe("<Panel>", { concurrent: false }, () => {
 			await findButtonByText(wrapper, t("variable.actions.edit")).trigger(
 				"click",
 			)
-
 			await findButtonByText(wrapper, t("variable.actions.done")).trigger(
 				"click",
 			)
@@ -155,7 +149,6 @@ describe("<Panel>", { concurrent: false }, () => {
 		}) => {
 			mockTree(builtinTree())
 			const wrapper = await mountPanel()
-
 			await findButtonByText(
 				wrapper,
 				t("variable.empty.builtin-only-action"),
@@ -174,7 +167,6 @@ describe("<Panel>", { concurrent: false }, () => {
 
 		it("offers no edit mode", async ({ expect }) => {
 			mockTree(fullTree())
-
 			const wrapper = await mountPanel()
 
 			expect(() =>
@@ -190,7 +182,6 @@ describe("<Panel>", { concurrent: false }, () => {
 		seedAuthSession({ id: "u1" })
 		seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
 		const wrapper = await mountEditing()
-
 		seedAuthOrganization({ members: [{ userId: "u1", role: "viewer" }] })
 		await nextTick()
 
@@ -207,7 +198,6 @@ describe("<Panel>", { concurrent: false }, () => {
 		}) => {
 			mockTree(fullTree())
 			const wrapper = await mountEditing()
-
 			await findButtonByText(
 				wrapper,
 				t("variable.actions.add-variable"),
@@ -221,7 +211,6 @@ describe("<Panel>", { concurrent: false }, () => {
 		it("opens a variable from its chevron", async ({ expect }) => {
 			mockTree(fullTree())
 			const wrapper = await mountEditing()
-
 			await findButtonByText(
 				wrapper,
 				t("variable.actions.open-variable", { name: "Region" }),
@@ -239,7 +228,6 @@ describe("<Panel>", { concurrent: false }, () => {
 			stubThemeColorContext()
 			mockTree(fullTree())
 			const wrapper = await mountEditing()
-
 			await findButtonByText(
 				wrapper,
 				input
@@ -257,7 +245,6 @@ describe("<Panel>", { concurrent: false }, () => {
 				wrapper,
 				t("variable.actions.add-variable"),
 			).trigger("click")
-
 			emitFrom(wrapper, VariableForm, "close")
 			await nextTick()
 
@@ -288,7 +275,6 @@ describe("<Panel>", { concurrent: false }, () => {
 		}) => {
 			mockTree(fullTree())
 			const wrapper = await mountEditing()
-
 			await askToDeleteRegion(wrapper)
 
 			expect(dialogText()).toContain("Region")
@@ -304,7 +290,6 @@ describe("<Panel>", { concurrent: false }, () => {
 			)
 			const wrapper = await mountEditing()
 			await askToDeleteRegion(wrapper)
-
 			await confirmDeletion()
 
 			expect.soft(calls).toHaveLength(1)
@@ -330,7 +315,6 @@ describe("<Panel>", { concurrent: false }, () => {
 				wrapper,
 				t("variable.variable-form.delete-button"),
 			).trigger("click")
-
 			await confirmDeletion()
 
 			expect(wrapper.findComponent(VariableForm).exists()).toBe(false)
@@ -357,7 +341,6 @@ describe("<Panel>", { concurrent: false }, () => {
 				wrapper,
 				t("variable.variable-form.delete-button"),
 			).trigger("click")
-
 			await confirmDeletion()
 
 			expect.soft(calls).toHaveLength(1)
@@ -386,7 +369,6 @@ describe("<Panel>", { concurrent: false }, () => {
 				wrapper,
 				t("variable.variable-form.delete-button"),
 			).trigger("click")
-
 			await confirmDeletion()
 
 			expect.soft(wrapper.findComponent(VariableForm).exists()).toBe(true)
@@ -411,7 +393,6 @@ describe("<Panel>", { concurrent: false }, () => {
 			)
 			const wrapper = await mountEditing()
 			await askToDeleteGroup(wrapper, "Deploys")
-
 			await confirmDeletion("variable.deletion-modal.group-confirm-button")
 
 			expect.soft(calls).toHaveLength(1)
@@ -438,7 +419,6 @@ describe("<Panel>", { concurrent: false }, () => {
 			)
 			const wrapper = await mountEditing()
 			await askToDeleteGroup(wrapper, "Deploys")
-
 			await confirmDeletion("variable.deletion-modal.group-confirm-button")
 
 			expect.soft(calls).toHaveLength(1)
@@ -463,7 +443,6 @@ describe("<Panel>", { concurrent: false }, () => {
 			)
 			const wrapper = await mountEditing()
 			await askToDeleteGroup(wrapper, "Deploys")
-
 			await confirmDeletion("variable.deletion-modal.group-confirm-button")
 
 			expect.soft(wrapper.findComponent(GroupForm).exists()).toBe(true)
@@ -478,7 +457,6 @@ describe("<Panel>", { concurrent: false }, () => {
 	it("asks to be closed from its header", async ({ expect }) => {
 		mockTree(fullTree())
 		const wrapper = await mountPanel()
-
 		await findButtonByText(wrapper, t("variable.actions.close")).trigger(
 			"click",
 		)
@@ -490,7 +468,6 @@ describe("<Panel>", { concurrent: false }, () => {
 
 	it("shows a spinner while the variables load", async ({ expect }) => {
 		const request = mockDeferredEndpoint("GET", TREE_URL)
-
 		const wrapper = await mountPanel()
 		await request.reached
 
@@ -504,7 +481,6 @@ describe("<Panel>", { concurrent: false }, () => {
 		mockEndpoint("GET", TREE_URL, () => {
 			throw createError({ status: 500 })
 		})
-
 		const wrapper = await mountPanel()
 		await settleMutations()
 

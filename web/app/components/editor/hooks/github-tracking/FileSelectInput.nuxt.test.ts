@@ -104,7 +104,6 @@ describe("<FileSelectInput>", { concurrent: false }, () => {
 		const wrapper = await mountInput({
 			options: [file("z.md"), folder("docs"), file("a.md")],
 		})
-
 		await openTree(wrapper)
 
 		expect(treeRows()).toEqual(["docs", "a.md", "z.md"])
@@ -113,7 +112,6 @@ describe("<FileSelectInput>", { concurrent: false }, () => {
 	it("picks the file the reader clicked", async ({ expect }) => {
 		const wrapper = await mountInput({ options: [file("readme.md")] })
 		await openTree(wrapper)
-
 		treeRow("readme.md").click()
 		await nextTick()
 
@@ -126,7 +124,6 @@ describe("<FileSelectInput>", { concurrent: false }, () => {
 			modelValue: ["a.md"],
 		})
 		await openTree(wrapper)
-
 		treeRow("b.md").click()
 		await nextTick()
 
@@ -139,7 +136,6 @@ describe("<FileSelectInput>", { concurrent: false }, () => {
 			modelValue: ["a.md", "b.md"],
 		})
 		await openTree(wrapper)
-
 		treeRow("a.md").click()
 		await nextTick()
 
@@ -153,7 +149,6 @@ describe("<FileSelectInput>", { concurrent: false }, () => {
 			options: [folder("docs", [file("docs/a.md"), file("docs/b.md")])],
 		})
 		await openTree(wrapper)
-
 		treeRow("docs").click()
 		await nextTick()
 
@@ -170,7 +165,6 @@ describe("<FileSelectInput>", { concurrent: false }, () => {
 			modelValue: ["docs", "docs/a.md", "other.md"],
 		})
 		await openTree(wrapper)
-
 		treeRow("docs").click()
 		await nextTick()
 
@@ -184,7 +178,6 @@ describe("<FileSelectInput>", { concurrent: false }, () => {
 			],
 		})
 		await openTree(wrapper)
-
 		treeRow("docs").click()
 		await nextTick()
 
@@ -199,7 +192,6 @@ describe("<FileSelectInput>", { concurrent: false }, () => {
 			modelValue: ["docs/a.md"],
 		})
 		await openTree(wrapper)
-
 		treeRow("docs").click()
 		await nextTick()
 

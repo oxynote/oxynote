@@ -55,7 +55,6 @@ describe("<WorkspaceMemberRemovalAction>", { concurrent: false }, () => {
 			member: { id: "member-1" },
 		}))
 		const wrapper = await mountAction(makeMember())
-
 		await confirmRemoval(wrapper)
 
 		expect(calls).toHaveLength(1)
@@ -69,7 +68,6 @@ describe("<WorkspaceMemberRemovalAction>", { concurrent: false }, () => {
 			id: "member-1",
 		}))
 		const wrapper = await mountAction(makeMember({ invitationPending: true }))
-
 		await confirmRevocation(wrapper)
 
 		expect(calls).toHaveLength(1)
@@ -83,7 +81,6 @@ describe("<WorkspaceMemberRemovalAction>", { concurrent: false }, () => {
 			id: "member-1",
 		}))
 		const wrapper = await mountAction(makeMember({ invitationPending: true }))
-
 		await confirmRevocation(wrapper)
 
 		expect(raisedToasts()).toMatchObject([
@@ -103,7 +100,6 @@ describe("<WorkspaceMemberRemovalAction>", { concurrent: false }, () => {
 			member: { id: "member-1" },
 		}))
 		const wrapper = await mountAction(makeMember())
-
 		await confirmRemoval(wrapper)
 
 		expect(toast.custom).toHaveBeenCalledTimes(1)
@@ -115,7 +111,6 @@ describe("<WorkspaceMemberRemovalAction>", { concurrent: false }, () => {
 			throw createError({ status: 500 })
 		})
 		const wrapper = await mountAction(makeMember())
-
 		await confirmRemoval(wrapper)
 
 		expect(toast.custom).toHaveBeenCalledTimes(1)
@@ -129,7 +124,6 @@ describe("<WorkspaceMemberRemovalAction>", { concurrent: false }, () => {
 			throw createError({ status: 500 })
 		})
 		const wrapper = await mountAction(makeMember({ invitationPending: true }))
-
 		await confirmRevocation(wrapper)
 
 		expect(raisedToasts()).toMatchObject([
@@ -150,7 +144,6 @@ describe("<WorkspaceMemberRemovalAction>", { concurrent: false }, () => {
 			member: { id: "member-1" },
 		}))
 		const wrapper = await mountAction(makeMember())
-
 		await findButtonByText(
 			wrapper,
 			t("settings.action-modals.workspace-member-removal.submit-button"),
@@ -176,7 +169,6 @@ describe("<WorkspaceMemberRemovalAction>", { concurrent: false }, () => {
 			member: { id: "member-1" },
 		}))
 		const wrapper = await mountAction(makeMember())
-
 		await findButtonByText(
 			wrapper,
 			t("settings.action-modals.workspace-member-removal.cancel-button"),

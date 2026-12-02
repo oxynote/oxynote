@@ -55,7 +55,6 @@ describe("bootstrapSingleOrganization", () => {
 		expect,
 	}) => {
 		const d = deps()
-
 		await bootstrapSingleOrganization(d)
 
 		expect(d.accounts.createUser).toHaveBeenCalledWith(
@@ -90,7 +89,6 @@ describe("bootstrapSingleOrganization", () => {
 		expect,
 	}) => {
 		const d = deps({ existingAdmin: "admin-0" })
-
 		await bootstrapSingleOrganization(d)
 
 		expect(d.createOrganization).toHaveBeenCalledWith({
@@ -114,7 +112,6 @@ describe("bootstrapSingleOrganization", () => {
 		},
 	])("does nothing when $name", async ({ input }, { expect }) => {
 		const d = deps(input)
-
 		await bootstrapSingleOrganization(d)
 
 		expect.soft(d.accounts.findUserByEmail).not.toHaveBeenCalled()
@@ -129,7 +126,6 @@ describe("bootstrapSingleOrganization", () => {
 		expect,
 	}) => {
 		const d = deps({ passwordLoginEnabled: false })
-
 		await bootstrapSingleOrganization(d)
 
 		expect(d.log.warn).toHaveBeenCalledExactlyOnceWith(
@@ -168,7 +164,6 @@ describe("createFirstUserOrganization", () => {
 		expect,
 	}) => {
 		const d = deps({ passwordLoginEnabled: false })
-
 		await createFirstUserOrganization(d, "user-1")
 
 		expect(d.createOrganization).toHaveBeenCalledExactlyOnceWith({
@@ -274,7 +269,6 @@ describe("createDefaultAdminLookup", () => {
 			store,
 			verifyPassword,
 		})
-
 		await check()
 		const answer = await check()
 
@@ -298,7 +292,6 @@ describe("createDefaultAdminLookup", () => {
 			store,
 			verifyPassword,
 		})
-
 		await check()
 		const answer = await check()
 

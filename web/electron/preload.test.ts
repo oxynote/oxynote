@@ -213,7 +213,6 @@ describe("preload", { concurrent: false }, () => {
 		it("numbers each download separately", async () => {
 			await importPreload()
 			invokeMock.mockResolvedValue("completed")
-
 			await exposedHost().files.download(FILE_URL, "a.zip", vi.fn())
 			await exposedHost().files.download(FILE_URL, "a.zip", vi.fn())
 
@@ -233,7 +232,6 @@ describe("preload", { concurrent: false }, () => {
 					finish = resolve
 				}),
 			)
-
 			const download = exposedHost().files.download(
 				FILE_URL,
 				"a.zip",
@@ -279,7 +277,6 @@ describe("preload", { concurrent: false }, () => {
 		const result = { ok: key }
 		invokeMock.mockResolvedValue(result)
 		const args = { payload: key }
-
 		const bridge = exposedHost().auth[key]
 
 		await expect(bridge(args)).resolves.toBe(result)

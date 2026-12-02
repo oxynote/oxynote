@@ -280,7 +280,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubQueries()
-
 		const wrapper = await mountSidebar({ allInitialSectionsLoaded: false })
 
 		expect(sidebar(wrapper).text()).toBe("")
@@ -288,7 +287,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 
 	it("shows the workspace header", async ({ expect }) => {
 		stubQueries()
-
 		const wrapper = await mountSidebar()
 
 		expect(wrapper.text()).toContain("Acme Corp")
@@ -296,7 +294,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 
 	it("offers search and the inbox at the top", async ({ expect }) => {
 		stubQueries()
-
 		const wrapper = await mountSidebar()
 
 		expect(wrapper.text()).toContain(t("sidebar.sections.top.search-button"))
@@ -307,7 +304,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubQueries({ unread: 4 })
-
 		const wrapper = await mountSidebar()
 		await settleMutations()
 
@@ -320,7 +316,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubQueries()
-
 		const wrapper = await mountSidebar({ notificationSidebarOpen: true })
 
 		expect(
@@ -334,7 +329,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubQueries()
-
 		const wrapper = await mountSidebar({
 			variableUsage: { usedOnCurrentPage: 4, total: 8 },
 		})
@@ -349,7 +343,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		const wrapper = await mountSidebar({
 			variableUsage: { usedOnCurrentPage: 4, total: 8 },
 		})
-
 		await itemNamed(wrapper, t("sidebar.sections.top.variables"))
 			.get("[data-slot='tooltip-trigger']")
 			.trigger("focus")
@@ -367,7 +360,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubQueries()
-
 		const wrapper = await mountSidebar({
 			variableUsage: { usedOnCurrentPage: 0, total: 8 },
 		})
@@ -381,7 +373,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubQueries()
-
 		const wrapper = await mountSidebar({ variableSidebarOpen: true })
 
 		expect(
@@ -395,7 +386,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubQueries({ tree: [treeElement()] })
-
 		const wrapper = await mountSidebar()
 		await settleMutations()
 
@@ -409,7 +399,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubQueries()
-
 		const wrapper = await mountSidebar()
 		await settleMutations()
 
@@ -423,7 +412,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 	}) => {
 		stubQueries()
 		const wrapper = await mountSidebar()
-
 		await itemNamed(wrapper, t("sidebar.sections.top.search-button")).trigger(
 			"click",
 		)
@@ -436,7 +424,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 	}) => {
 		stubQueries()
 		const wrapper = await mountSidebar()
-
 		await itemNamed(wrapper, t("sidebar.sections.top.inbox")).trigger("click")
 
 		expect(sidebar(wrapper).emitted("toggle-notifications")).toHaveLength(1)
@@ -446,7 +433,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubQueries()
-
 		const wrapper = await mountSidebar({
 			variableSidebarOpen: true,
 			variableEditing: true,
@@ -462,7 +448,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 	}) => {
 		stubQueries()
 		const wrapper = await mountSidebar()
-
 		await itemNamed(wrapper, t("sidebar.sections.top.variables")).trigger(
 			"click",
 		)
@@ -476,7 +461,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 	}) => {
 		stubQueries()
 		const wrapper = await mountSidebar()
-
 		await wrapper.get("[data-sidebar='group-action']").trigger("click")
 
 		expect(sidebar(wrapper).emitted("create-document")).toEqual([[null]])
@@ -485,7 +469,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 	it("asks to create a page from the workspace header", async ({ expect }) => {
 		stubQueries()
 		const wrapper = await mountSidebar()
-
 		emitFrom(wrapper, "AppSidebarHeader", "create-new-item")
 		await nextTick()
 
@@ -495,7 +478,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 	it("asks to create a page from the new page shortcut", async ({ expect }) => {
 		stubQueries()
 		const wrapper = await mountSidebar()
-
 		await pressNewPageShortcut()
 
 		expect(sidebar(wrapper).emitted("create-document")).toEqual([[null]])
@@ -506,7 +488,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 	}) => {
 		stubQueries()
 		const wrapper = await mountSidebar()
-
 		emitFrom(wrapper, "AppSidebarHeader", "open-settings")
 		await nextTick()
 
@@ -519,7 +500,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		stubQueries()
 		mockAuthEndpoint("sign-out", () => ({ success: true }))
 		const wrapper = await mountSidebar()
-
 		emitFrom(wrapper, "AppSidebarHeader", "log-out")
 		await settleMutations()
 
@@ -533,7 +513,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSidebar()
-
 		emitFrom(wrapper, "AppSidebarHeader", "log-out")
 		await settleMutations()
 
@@ -543,7 +522,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 
 	it("announces that every section has loaded", async ({ expect }) => {
 		stubQueries()
-
 		const wrapper = await mountSidebar()
 		await settleMutations()
 
@@ -562,7 +540,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			["tags", "tree"],
 			[{ ...tagElement(TAG_A, "Production", "green"), hidden: true }],
 		)
-
 		const wrapper = await mountSidebar()
 		await settleMutations()
 
@@ -574,7 +551,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			stubQueries()
-
 			const wrapper = await mountSidebar()
 			await settleMutations()
 
@@ -596,7 +572,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 				invitations: [],
 			})
 			stubQueries()
-
 			const wrapper = await mountSidebar()
 			await settleMutations()
 
@@ -609,7 +584,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			stubQueries()
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			await itemNamed(
 				wrapper,
 				t("sidebar.sections.next-steps.items.invite-team-members"),
@@ -624,7 +598,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			stubQueries({ gitHub: { connected: false, configured: true } })
-
 			const wrapper = await mountSidebar()
 			await settleMutations()
 
@@ -638,7 +611,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		}) => {
 			stubQueries({})
 			seedCapabilities({ github: false })
-
 			const wrapper = await mountSidebar()
 			await settleMutations()
 
@@ -651,7 +623,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			stubQueries({ slack: { connected: false, configured: true } })
-
 			const wrapper = await mountSidebar()
 			await settleMutations()
 
@@ -665,7 +636,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		}) => {
 			stubQueries({})
 			seedCapabilities({ slack: false })
-
 			const wrapper = await mountSidebar()
 			await settleMutations()
 
@@ -687,7 +657,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 				invitations: [],
 			})
 			stubQueries()
-
 			const wrapper = await mountSidebar()
 			await settleMutations()
 
@@ -705,7 +674,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			vi.stubGlobal("open", open)
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			await itemNamed(
 				wrapper,
 				t("sidebar.sections.next-steps.items.connect-github"),
@@ -728,7 +696,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			})
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			await itemNamed(
 				wrapper,
 				t("sidebar.sections.next-steps.items.connect-github"),
@@ -786,7 +753,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 				gitHub: { connected: false, configured: true },
 				slack: { connected: false, configured: true },
 			})
-
 			const wrapper = await mountSidebar()
 			await settleMutations()
 
@@ -804,7 +770,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			vi.stubGlobal("open", open)
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			await itemNamed(
 				wrapper,
 				t("sidebar.sections.next-steps.items.connect-slack"),
@@ -827,7 +792,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			})
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			await itemNamed(
 				wrapper,
 				t("sidebar.sections.next-steps.items.connect-slack"),
@@ -850,7 +814,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 	describe("tags", { concurrent: false }, () => {
 		it("lists the tags under their own heading", async ({ expect }) => {
 			stubQueries({ tags: seededTags() })
-
 			const wrapper = await mountSidebar()
 			await settleMutations()
 
@@ -860,10 +823,8 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 
 		it("marks every tag with its own colour", async ({ expect }) => {
 			stubQueries({ tags: seededTags() })
-
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			const colors = tagRows(wrapper).map(
 				(row) => row.find("span[style]").attributes("style") ?? "",
 			)
@@ -881,7 +842,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			const wrapper = await mountSidebar()
 			await settleMutations()
 			const closed = tagRows(wrapper).length
-
 			await at(
 				at(tagRows(wrapper), 0).findAll("[data-sidebar='menu-action']"),
 				1,
@@ -900,7 +860,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			const wrapper = await mountSidebar()
 			await settleMutations()
 			const names = tagNames(wrapper)
-
 			emitFromNth(
 				wrapper,
 				"SidebarNestedGroup",
@@ -931,7 +890,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			)
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			await openRowMenu(wrapper, "Production")
 			menuItem(t("sidebar.item-dropdown-menu-buttons.hide-tag")).click()
 			await settleMutations()
@@ -946,7 +904,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			const wrapper = await mountSidebar()
 			await settleMutations()
 			await openRowMenu(wrapper, "Production")
-
 			await openSubMenu(t("sidebar.item-dropdown-menu-buttons.edit-tag"))
 
 			expect(wrapper.getComponent(TagEditMenu).props("tag")).toEqual(
@@ -962,7 +919,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			const calls = mockEndpoint("DELETE", `/api/tags/${TAG_A}`, () => ({}))
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			await openRowMenu(wrapper, "Production")
 			menuItem(t("sidebar.item-dropdown-menu-buttons.delete-tag")).click()
 			await settleMutations()
@@ -988,7 +944,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			)
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			await openFirstTag(wrapper)
 			await openRowMenu(wrapper, "Runbook")
 			menuItem(t("sidebar.item-dropdown-menu-buttons.remove-tag")).click()
@@ -1010,7 +965,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			await settleMutations()
 			await openFirstTag(wrapper)
 			await openRowMenu(wrapper, "Runbook")
-
 			menuItem(t("sidebar.item-dropdown-menu-buttons.remove-tag")).click()
 			await settleMutations()
 
@@ -1025,7 +979,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			stubQueries({ tags: seededTags() })
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			await openFirstTag(wrapper)
 			await openRowMenu(wrapper, "Runbook")
 
@@ -1038,7 +991,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			stubQueries({ tags: seededTags() })
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			await openRowMenu(wrapper, "Production")
 
 			expect(openMenuRows()).toEqual([
@@ -1064,7 +1016,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			)
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			// the section's own heading control, not a row's options menu
 			await tagsGroup(wrapper)
 				.get("[data-sidebar='group-action']")
@@ -1083,7 +1034,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 					{ ...tagElement(TAG_B, "Staging", "orange"), hidden: true },
 				],
 			})
-
 			const wrapper = await mountSidebar()
 			await settleMutations()
 
@@ -1105,7 +1055,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 					tagElement(TAG_B, "Staging", "orange"),
 				],
 			})
-
 			const wrapper = await mountSidebar()
 			await settleMutations()
 
@@ -1119,7 +1068,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			const wrapper = await mountSidebar()
 			await settleMutations()
 			const names = tagNames(wrapper)
-
 			emitFromNth(
 				wrapper,
 				"SidebarNestedGroup",
@@ -1147,7 +1095,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			const wrapper = await mountSidebar()
 			await settleMutations()
 			const names = tagNames(wrapper)
-
 			emitFromNth(
 				wrapper,
 				"SidebarNestedGroup",
@@ -1177,7 +1124,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			)
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			emitFromNth(
 				wrapper,
 				"SidebarNestedGroup",
@@ -1197,7 +1143,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			const calls = mockEndpoint("PUT", "/api/documents/tree", () => ({}))
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			emitFromNth(
 				wrapper,
 				"SidebarNestedGroup",
@@ -1218,7 +1163,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			})
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			emitFromNth(
 				wrapper,
 				"SidebarNestedGroup",
@@ -1235,7 +1179,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			stubQueries({ tree: [treeElement()] })
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			await openRowMenu(wrapper, "Runbook")
 			menuItem(t("sidebar.item-dropdown-menu-buttons.delete-page")).click()
 			await nextTick()
@@ -1247,7 +1190,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			stubQueries({ tree: [treeElement()] })
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			await openRowMenu(wrapper, "Runbook")
 			menuItem(t("sidebar.item-dropdown-menu-buttons.duplicate-page")).click()
 			await nextTick()
@@ -1259,7 +1201,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			stubQueries({ tree: [treeElement()] })
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			await openRowMenu(wrapper, "Runbook")
 			menuItem(t("sidebar.item-dropdown-menu-buttons.add-sub-page")).click()
 			await nextTick()
@@ -1286,7 +1227,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			stubQueries({ tree: [treeElement()] })
-
 			const wrapper = await mountSidebar()
 			await settleMutations()
 
@@ -1317,7 +1257,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		it("ignores the new page shortcut", async ({ expect }) => {
 			stubQueries()
 			const wrapper = await mountSidebar()
-
 			await pressNewPageShortcut()
 
 			expect(sidebar(wrapper).emitted("create-document")).toBeUndefined()
@@ -1327,7 +1266,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			stubQueries({ tags: seededTags() })
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			await openRowMenu(wrapper, "Production")
 
 			expect(openMenuRows()).toEqual([
@@ -1339,7 +1277,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			stubQueries({ tags: seededTags() })
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			await openFirstTag(wrapper)
 
 			const row = wrapper
@@ -1352,7 +1289,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 
 		it("keeps the tags in place", async ({ expect }) => {
 			stubQueries({ tags: seededTags() })
-
 			const wrapper = await mountSidebar()
 			await settleMutations()
 
@@ -1381,7 +1317,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			await mountSidebar()
 			await settleMutations()
 			const before = variableCalls.length
-
 			const [, handler] = at(
 				subscribe.mock.calls.filter(
 					([topic]) => topic === WS_VARIABLES_CHANGE_TOPIC,
@@ -1402,7 +1337,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			useWebSocketStateStore().state = { subscribe } as never
 			stubQueries()
 			const wrapper = await mountSidebar()
-
 			wrapper.unmount()
 
 			// one unsubscribe per topic: documents, tags and variables
@@ -1420,7 +1354,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			stubQueries({ tree: [treeElement()] })
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			const scroller = wrapper.get("[data-slot='sidebar-content']")
 
 			expect(scroller.find("[data-slot='sidebar-footer']").exists()).toBe(false)
@@ -1430,7 +1363,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		it("links to the documentation in a new tab", async ({ expect }) => {
 			stubQueries()
 			const wrapper = await mountSidebar()
-
 			const link = at(footerRows(wrapper), 0)
 
 			expect(link.text()).toContain(t("sidebar.footer.docs"))
@@ -1444,7 +1376,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		}) => {
 			stubQueries()
 			const wrapper = await mountSidebar()
-
 			const row = at(footerRows(wrapper), 1)
 
 			expect(row.text()).toContain(t("sidebar.footer.shortcuts"))
@@ -1457,7 +1388,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		it("carries a narrow label for a shrunken sidebar", async ({ expect }) => {
 			stubQueries()
 			const wrapper = await mountSidebar()
-
 			// both labels sit in the dom and a container query picks between
 			// them, which happy-dom does not evaluate
 			const labels = at(footerRows(wrapper), 1)
@@ -1475,7 +1405,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		it("spells the shortcut out on the shortcuts row", async ({ expect }) => {
 			stubQueries()
 			const wrapper = await mountSidebar()
-
 			const keys = at(footerRows(wrapper), 1)
 				.findAll("kbd[data-slot='kbd-group'] kbd")
 				.map((key) => key.text())
@@ -1511,7 +1440,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			stubQueries({ release: RELEASE })
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			const card = spotlightFold(wrapper)
 			const row = updateRowFold(wrapper)
 
@@ -1533,9 +1461,7 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			stubQueries({ release: RELEASE })
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			await spotlightCloseButton(wrapper).trigger("click")
-
 			const card = spotlightFold(wrapper)
 			const row = updateRowFold(wrapper)
 			const link = row.get("a")
@@ -1589,7 +1515,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			})
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			await spotlightCloseButton(wrapper).trigger("click")
 			await settleMutations()
 

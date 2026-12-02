@@ -39,7 +39,6 @@ describe("useShortcut", { concurrent: false }, () => {
 			{ macOS: "⌘+⇧+\\", other: "Ctrl+Shift+\\" },
 			handler,
 		)
-
 		pressKey("Control")
 		pressKey("Shift")
 		pressKey("|", "Backslash")
@@ -60,7 +59,6 @@ describe("useShortcut", { concurrent: false }, () => {
 	}) => {
 		const handler = vi.fn()
 		const wrapper = mountShortcut({ macOS: "⌘+K", other: "Ctrl+K" }, handler)
-
 		pressKey("Control")
 		pressKey("Shift")
 		pressKey("K", "KeyK")
@@ -81,7 +79,6 @@ describe("useShortcut", { concurrent: false }, () => {
 		// the os type defaults to "other" in tests, so the non-mac shortcut
 		// applies
 		const wrapper = mountShortcut({ macOS: "⌘+K", other: "Ctrl+K" }, handler)
-
 		pressKey("Control")
 		pressKey("k")
 		// whenever() observes the combo ref through a pre-flush watcher
@@ -97,7 +94,6 @@ describe("useShortcut", { concurrent: false }, () => {
 	it("ignores a partial combo", async ({ expect }) => {
 		const handler = vi.fn()
 		const wrapper = mountShortcut({ macOS: "⌘+K", other: "Ctrl+K" }, handler)
-
 		pressKey("k")
 		await nextTick()
 
@@ -111,7 +107,6 @@ describe("useShortcut", { concurrent: false }, () => {
 		const handler = vi.fn()
 		const wrapper = mountShortcut({ macOS: "⌘+K", other: "Ctrl+K" }, handler)
 		wrapper.unmount()
-
 		pressKey("Control")
 		pressKey("k")
 		await nextTick()

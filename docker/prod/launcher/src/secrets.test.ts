@@ -27,7 +27,6 @@ describe("ensureSecrets", () => {
 		expect,
 	}) => {
 		const dir = tempDir()
-
 		const { secrets, report } = ensureSecrets(dir, noOverrides)
 
 		// 32 random bytes as standard base64, the one key of a fresh
@@ -62,7 +61,6 @@ describe("ensureSecrets", () => {
 		expect,
 	}) => {
 		const dir = tempDir()
-
 		ensureSecrets(dir, noOverrides)
 
 		expect(statSync(dir).mode & 0o777).toBe(0o700)
@@ -76,7 +74,6 @@ describe("ensureSecrets", () => {
 
 	it("reuses the persisted secrets on later boots", ({ expect }) => {
 		const dir = tempDir()
-
 		const first = ensureSecrets(dir, noOverrides)
 		const second = ensureSecrets(dir, noOverrides)
 
@@ -89,10 +86,8 @@ describe("ensureSecrets", () => {
 
 	it("trims whitespace from a stored secret", ({ expect }) => {
 		const dir = tempDir()
-
 		mkdirSync(dir, { recursive: true })
 		writeFileSync(join(dir, "auth-secret"), "  stored-value\n")
-
 		const { secrets } = ensureSecrets(dir, noOverrides)
 
 		expect(secrets.authSecret).toBe("stored-value")
@@ -102,7 +97,6 @@ describe("ensureSecrets", () => {
 		expect,
 	}) => {
 		const dir = tempDir()
-
 		const { secrets, report } = ensureSecrets(dir, {
 			authSecret: "operator-provided",
 			dataSourceEncryptionKeys: undefined,
@@ -116,7 +110,6 @@ describe("ensureSecrets", () => {
 	it("passes an overridden keyring through as it is", ({ expect }) => {
 		const dir = tempDir()
 		const keys = `${validKey},ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=`
-
 		const { secrets, report } = ensureSecrets(dir, {
 			authSecret: undefined,
 			dataSourceEncryptionKeys: keys,
@@ -133,10 +126,8 @@ describe("ensureSecrets", () => {
 		expect,
 	}) => {
 		const dir = tempDir()
-
 		mkdirSync(dir, { recursive: true })
 		writeFileSync(join(dir, "data-source-encryption-key"), validKey)
-
 		const { secrets } = ensureSecrets(dir, noOverrides)
 
 		expect(secrets.dataSourceEncryptionKeys).toBe(validKey)
@@ -146,7 +137,6 @@ describe("ensureSecrets", () => {
 		expect,
 	}) => {
 		const dir = tempDir()
-
 		ensureSecrets(dir, {
 			authSecret: "operator-provided",
 			dataSourceEncryptionKeys: undefined,
@@ -162,7 +152,6 @@ describe("ensureSecrets", () => {
 
 	it("propagates an unreadable secret file", ({ expect }) => {
 		const dir = tempDir()
-
 		// a directory where the secret file should be makes the read
 		// fail with something other than ENOENT
 		mkdirSync(join(dir, "auth-secret"), { recursive: true })
@@ -174,7 +163,6 @@ describe("ensureSecrets", () => {
 		expect,
 	}) => {
 		const dir = tempDir()
-
 		// an empty pre-existing file reads as absent, and the wx write
 		// then fails on it
 		mkdirSync(dir, { recursive: true })

@@ -81,7 +81,6 @@ describe("useNotificationAPI", { concurrent: false }, () => {
 			const listCalls = mockEndpoint("GET", "/api/notifications", () => page)
 			const api = makeNotificationAPI()
 			const list = runInApp(() => api.useFetchManyNotifications({ limit: 10 }))
-
 			const result = await list.refresh()
 
 			expect(result.data).toEqual(makePages(page))
@@ -121,7 +120,6 @@ describe("useNotificationAPI", { concurrent: false }, () => {
 			const list = runInApp(() => api.useFetchManyNotifications({ limit: 10 }))
 			await list.refresh()
 			await list.loadNextPage()
-
 			await list.refetch()
 
 			expect(list.data.value?.pages).toHaveLength(2)
@@ -184,7 +182,6 @@ describe("useNotificationAPI", { concurrent: false }, () => {
 			)
 			seedPages(LIST_KEY_B, makePage([makeNotification("n3", false)]))
 			const api = makeNotificationAPI()
-
 			await api.markNotificationsRead.mutateAsync({ ids: [] })
 
 			expect(readStates(LIST_KEY_A)).toEqual([[true, true], [true]])
@@ -228,7 +225,6 @@ describe("useNotificationAPI", { concurrent: false }, () => {
 			)
 			seedPages(LIST_KEY_B, makePage([makeNotification("n3", false)]))
 			const api = makeNotificationAPI()
-
 			await api.markNotificationsRead.mutateAsync({ ids: ["n1", "n3", "n5"] })
 
 			expect(readStates(LIST_KEY_A)).toEqual([
@@ -296,7 +292,6 @@ describe("useNotificationAPI", { concurrent: false }, () => {
 			const putReachedSignal = new Promise<void>((resolve) => {
 				putReached = resolve
 			})
-
 			const listCalls = mockEndpoint("GET", "/api/notifications", () =>
 				makePage([]),
 			)
@@ -321,7 +316,6 @@ describe("useNotificationAPI", { concurrent: false }, () => {
 			seedPages(LIST_KEY_A, makePage([makeNotification("n1", false)]))
 			seedPages(LIST_KEY_B, makePage([makeNotification("n2", false)]))
 			const api = makeNotificationAPI()
-
 			const pending = api.markNotificationsRead.mutateAsync({ ids: [] })
 			await putReachedSignal
 
@@ -349,7 +343,6 @@ describe("useNotificationAPI", { concurrent: false }, () => {
 			const putReachedSignal = new Promise<void>((resolve) => {
 				putReached = resolve
 			})
-
 			// the list load stays pending for the whole mutation, so its cache
 			// entry exists without data while the optimistic update runs
 			const listCalls = mockEndpoint("GET", "/api/notifications", () => {
@@ -378,7 +371,6 @@ describe("useNotificationAPI", { concurrent: false }, () => {
 			seedPages(LIST_KEY_B, makePage([makeNotification("n1", false)]))
 			const api = makeNotificationAPI()
 			const list = runInApp(() => api.useFetchManyNotifications({ limit: 10 }))
-
 			const pending = api.markNotificationsRead.mutateAsync({ ids: [] })
 			await putReachedSignal
 

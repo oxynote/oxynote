@@ -75,7 +75,6 @@ describe("<AppsPage>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedApps({})
-
 		const wrapper = await mountSection()
 
 		expect(wrapper.text()).toContain(t("settings.apps.github.title"))
@@ -84,7 +83,6 @@ describe("<AppsPage>", { concurrent: false }, () => {
 
 	it("tells an admin what connecting each app enables", async ({ expect }) => {
 		seedApps({})
-
 		const wrapper = await mountSection()
 
 		expect
@@ -98,7 +96,6 @@ describe("<AppsPage>", { concurrent: false }, () => {
 	it("hides github on a deployment without it", async ({ expect }) => {
 		seedApps({})
 		seedCapabilities({ github: false })
-
 		const wrapper = await mountSection()
 
 		expect(wrapper.text()).not.toContain(t("settings.apps.github.title"))
@@ -107,7 +104,6 @@ describe("<AppsPage>", { concurrent: false }, () => {
 	it("hides slack on a deployment without it", async ({ expect }) => {
 		seedApps({})
 		seedCapabilities({ slack: false })
-
 		const wrapper = await mountSection()
 
 		expect(wrapper.text()).not.toContain(t("settings.apps.slack.title"))
@@ -115,7 +111,6 @@ describe("<AppsPage>", { concurrent: false }, () => {
 
 	it("offers to connect an unconnected integration", async ({ expect }) => {
 		seedApps({})
-
 		const wrapper = await mountSection()
 
 		expect(row(wrapper, t("settings.apps.github.title")).text()).toContain(
@@ -127,7 +122,6 @@ describe("<AppsPage>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedApps({ gitHub: { connected: true, configured: true } })
-
 		const wrapper = await mountSection()
 
 		expect(row(wrapper, t("settings.apps.github.title")).text()).toContain(
@@ -146,7 +140,6 @@ describe("<AppsPage>", { concurrent: false }, () => {
 		const open = vi.fn()
 		vi.stubGlobal("open", open)
 		const wrapper = await mountSection()
-
 		await row(wrapper, t("settings.apps.github.title"))
 			.get("button")
 			.trigger("click")
@@ -167,7 +160,6 @@ describe("<AppsPage>", { concurrent: false }, () => {
 			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSection()
-
 		await row(wrapper, t("settings.apps.github.title"))
 			.get("button")
 			.trigger("click")
@@ -184,7 +176,6 @@ describe("<AppsPage>", { concurrent: false }, () => {
 		const open = vi.fn()
 		vi.stubGlobal("open", open)
 		const wrapper = await mountSection()
-
 		await row(wrapper, t("settings.apps.slack.title"))
 			.get("button")
 			.trigger("click")
@@ -205,7 +196,6 @@ describe("<AppsPage>", { concurrent: false }, () => {
 			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSection()
-
 		await row(wrapper, t("settings.apps.slack.title"))
 			.get("button")
 			.trigger("click")
@@ -218,7 +208,6 @@ describe("<AppsPage>", { concurrent: false }, () => {
 		seedApps({ gitHub: { connected: true, configured: true } })
 		const calls = mockEndpoint("DELETE", "/api/github", () => ({}))
 		const wrapper = await mountSection()
-
 		await findButtonByText(
 			wrapper,
 			t("settings.apps.github.disconnect"),
@@ -235,7 +224,6 @@ describe("<AppsPage>", { concurrent: false }, () => {
 			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSection()
-
 		await findButtonByText(
 			wrapper,
 			t("settings.apps.github.disconnect"),
@@ -249,7 +237,6 @@ describe("<AppsPage>", { concurrent: false }, () => {
 		seedApps({ slack: { connected: true, configured: true } })
 		const calls = mockEndpoint("DELETE", "/api/slack", () => ({}))
 		const wrapper = await mountSection()
-
 		await row(wrapper, t("settings.apps.slack.title"))
 			.get("button")
 			.trigger("click")
@@ -265,7 +252,6 @@ describe("<AppsPage>", { concurrent: false }, () => {
 			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSection()
-
 		await row(wrapper, t("settings.apps.slack.title"))
 			.get("button")
 			.trigger("click")
@@ -330,7 +316,6 @@ describe("<AppsPage>", { concurrent: false }, () => {
 		seedAuthSession({ id: "u1" })
 		seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
 		seedApps({ gitHub: { connected: true, configured: true } })
-
 		const wrapper = await mountSection()
 
 		const gitHub = row(wrapper, t("settings.apps.github.title"))
@@ -355,7 +340,6 @@ describe("<AppsPage>", { concurrent: false }, () => {
 	it("separates the two rows only when both are shown", async ({ expect }) => {
 		seedApps({})
 		seedCapabilities({ slack: false })
-
 		const wrapper = await mountSection()
 
 		expect(wrapper.find(".my-3\\.5").exists()).toBe(false)

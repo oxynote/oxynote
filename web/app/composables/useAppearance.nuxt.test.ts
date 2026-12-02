@@ -7,7 +7,6 @@ import useAppearance from "./useAppearance"
 describe("useAppearance", { concurrent: false }, () => {
 	it("switches to the dark theme", ({ expect }) => {
 		const appearance = useAppearance()
-
 		appearance.changeColorTheme("dark")
 
 		expect(appearance.color.value).toEqual({ system: false, theme: "dark" })
@@ -16,7 +15,6 @@ describe("useAppearance", { concurrent: false }, () => {
 
 	it("switches to the light theme", ({ expect }) => {
 		const appearance = useAppearance()
-
 		appearance.changeColorTheme("light")
 
 		expect(appearance.color.value).toEqual({ system: false, theme: "light" })
@@ -25,7 +23,6 @@ describe("useAppearance", { concurrent: false }, () => {
 
 	it("follows the system preference in auto mode", ({ expect }) => {
 		const appearance = useAppearance()
-
 		appearance.changeColorTheme("auto")
 
 		// happy-dom reports no dark preference, so auto resolves to light
@@ -37,7 +34,6 @@ describe("useAppearance", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const appearance = useAppearance()
-
 		appearance.changeColorTheme("dark")
 		await nextTick()
 
@@ -50,10 +46,8 @@ describe("useAppearance", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const appearance = useAppearance()
-
 		appearance.changeColorTheme("dark")
 		await nextTick()
-
 		appearance.changeColorTheme("auto")
 		await nextTick()
 

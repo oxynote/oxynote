@@ -90,7 +90,6 @@ describe("useWebSocketState", { concurrent: false }, () => {
 
 	it("opens and closes the connection on demand", ({ expect }) => {
 		const { control, open, close } = arrange()
-
 		control.openConn()
 		control.closeConn()
 
@@ -101,7 +100,6 @@ describe("useWebSocketState", { concurrent: false }, () => {
 	describe("autoReconnect", () => {
 		it("retries up to the limit while authenticated", ({ expect }) => {
 			const { ws } = arrange({ authenticated: true })
-
 			const results = Array.from({ length: 31 }, () =>
 				ws.autoReconnect?.retries(),
 			)
@@ -133,7 +131,6 @@ describe("useWebSocketState", { concurrent: false }, () => {
 
 		it("reports the failure only while authenticated", ({ expect }) => {
 			const { ws, wsFailFn } = arrange({ authenticated: true })
-
 			ws.autoReconnect?.onFailed()
 
 			expect(wsFailFn).toHaveBeenCalledTimes(1)
@@ -141,7 +138,6 @@ describe("useWebSocketState", { concurrent: false }, () => {
 
 		it("swallows the failure when unauthenticated", ({ expect }) => {
 			const { ws, wsFailFn } = arrange({ authenticated: false })
-
 			ws.autoReconnect?.onFailed()
 
 			expect(wsFailFn).toHaveBeenCalledTimes(0)
@@ -152,7 +148,6 @@ describe("useWebSocketState", { concurrent: false }, () => {
 		const storeState = makeStoreState()
 		const { ws } = arrange({ storeState })
 		const socket = {}
-
 		ws.onConnected?.(socket)
 
 		expect(storeState.ws).toBe(socket)
@@ -163,7 +158,6 @@ describe("useWebSocketState", { concurrent: false }, () => {
 		const storeState = makeStoreState()
 		storeState.ws = {}
 		const { ws } = arrange({ storeState })
-
 		ws.onDisconnected?.()
 
 		expect(storeState.ws).toBeNull()
@@ -173,7 +167,6 @@ describe("useWebSocketState", { concurrent: false }, () => {
 		const storeState = makeStoreState()
 		const { ws } = arrange({ storeState })
 		const message = { data: "{}" }
-
 		ws.onMessage?.({}, message)
 
 		expect(storeState.processMessage).toHaveBeenCalledExactlyOnceWith(message)

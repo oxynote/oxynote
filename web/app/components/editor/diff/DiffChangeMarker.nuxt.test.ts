@@ -110,7 +110,6 @@ describe("DiffChangeMarker", () => {
 
 		it("opens the details from its slot", async ({ expect }) => {
 			const wrapper = await mountMarker(MODIFIED_IMAGE, () => "image details")
-
 			await wrapper.get("span").trigger("click")
 
 			expect(document.body.textContent).toContain("image details")
@@ -122,7 +121,6 @@ describe("DiffChangeMarker", () => {
 			// the popover's outside-click listener is attached a task after it
 			// opens
 			await new Promise((resolve) => setTimeout(resolve, 0))
-
 			document.body.dispatchEvent(
 				new PointerEvent("pointerdown", { bubbles: true, button: 0 }),
 			)
@@ -148,7 +146,6 @@ describe("DiffChangeMarker", () => {
 
 		it("opens no card when it has no details", async ({ expect }) => {
 			const wrapper = await mountMarker(MODIFIED_IMAGE)
-
 			await wrapper.get("span").trigger("click")
 
 			expect(
@@ -170,7 +167,6 @@ describe("DiffChangeMarker", () => {
 						]),
 				}),
 			)
-
 			const event = new MouseEvent("click", { bubbles: true, cancelable: true })
 			wrapper.get("a > span").element.dispatchEvent(event)
 

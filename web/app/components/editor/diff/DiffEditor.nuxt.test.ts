@@ -158,7 +158,6 @@ describe("<DiffEditor>", { concurrent: false }, () => {
 			expect(wrapper.findComponent(TextBubbleMenu).exists()).toBe(true)
 		}, WAIT_FOR_OPTIONS)
 		const called = watchCommands(diffEditorOf(wrapper))
-
 		emitFrom(
 			wrapper,
 			CommentIndicatorContainer,
@@ -182,7 +181,6 @@ describe("<DiffEditor>", { concurrent: false }, () => {
 			expect(wrapper.findComponent(TextBubbleMenu).exists()).toBe(true)
 		}, WAIT_FOR_OPTIONS)
 		const called = watchCommands(diffEditorOf(wrapper))
-
 		emitFrom(
 			wrapper,
 			CommentIndicatorContainer,
@@ -203,7 +201,6 @@ describe("<DiffEditor>", { concurrent: false }, () => {
 		await vi.waitFor(() => {
 			expect(wrapper.findComponent(TextBubbleMenu).exists()).toBe(true)
 		}, WAIT_FOR_OPTIONS)
-
 		wrapper.unmount()
 
 		expect(wrapper.findComponent(TextBubbleMenu).exists()).toBe(false)

@@ -97,7 +97,6 @@ describe("AutoJoiner", () => {
 			paragraph("x"),
 			list("orderedList", "listItem", "b"),
 		])
-
 		const { state: next, transactions } = state.applyTransaction(
 			deleteMiddleBlock(state),
 		)
@@ -108,7 +107,6 @@ describe("AutoJoiner", () => {
 
 	it("leaves node types outside the default set separate", ({ expect }) => {
 		const state = makeState([blockquote("a"), paragraph("x"), blockquote("b")])
-
 		const { state: next, transactions } = state.applyTransaction(
 			deleteMiddleBlock(state),
 		)
@@ -122,7 +120,6 @@ describe("AutoJoiner", () => {
 			[blockquote("a"), paragraph("x"), blockquote("b")],
 			["blockquote"],
 		)
-
 		const { state: next, transactions } = state.applyTransaction(
 			deleteMiddleBlock(state),
 		)
@@ -140,7 +137,6 @@ describe("AutoJoiner", () => {
 			],
 			["bogus"],
 		)
-
 		const { state: next } = state.applyTransaction(deleteMiddleBlock(state))
 
 		expect(childCountShape(next.doc)).toEqual(["bulletList:2"])
@@ -154,7 +150,6 @@ describe("AutoJoiner", () => {
 			paragraph("x"),
 			list("bulletList", "listItem", "b"),
 		])
-
 		// delete only the paragraph's text, leaving the empty paragraph
 		// itself between the two lists
 		const from = state.doc.child(0).nodeSize + 1
@@ -175,7 +170,6 @@ describe("AutoJoiner", () => {
 			list("bulletList", "listItem", "a"),
 			list("bulletList", "listItem", "b"),
 		])
-
 		const { state: next, transactions } = state.applyTransaction(
 			state.tr.setSelection(TextSelection.create(state.doc, 3)),
 		)

@@ -73,7 +73,6 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 				token: "t",
 			}))
 			const wrapper = await mountAction()
-
 			await submitPasswords(wrapper, {
 				current: "old-password",
 				next: VALID_PASSWORD,
@@ -92,7 +91,6 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 		}) => {
 			mockAuthEndpoint("change-password", () => ({ token: "t" }))
 			const wrapper = await mountAction()
-
 			await submitPasswords(wrapper, {
 				current: "old-password",
 				next: VALID_PASSWORD,
@@ -129,7 +127,6 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 		it("rejects a new password that repeats no digit", async ({ expect }) => {
 			const calls = mockAuthEndpoint("change-password", () => ({ token: "t" }))
 			const wrapper = await mountAction()
-
 			await submitPasswords(wrapper, {
 				current: "old-password",
 				next: "correct-horse-!!",
@@ -142,7 +139,6 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 		it("rejects a new password with no special symbol", async ({ expect }) => {
 			const calls = mockAuthEndpoint("change-password", () => ({ token: "t" }))
 			const wrapper = await mountAction()
-
 			await submitPasswords(wrapper, {
 				current: "old-password",
 				next: "correcthorse1234",
@@ -155,7 +151,6 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 		it("rejects a confirmation that does not match", async ({ expect }) => {
 			const calls = mockAuthEndpoint("change-password", () => ({ token: "t" }))
 			const wrapper = await mountAction()
-
 			await submitPasswords(wrapper, {
 				current: "old-password",
 				next: VALID_PASSWORD,
@@ -171,7 +166,6 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 		it("rejects an empty current password", async ({ expect }) => {
 			const calls = mockAuthEndpoint("change-password", () => ({ token: "t" }))
 			const wrapper = await mountAction()
-
 			await submitPasswords(wrapper, { current: "", next: VALID_PASSWORD })
 
 			expect(calls).toHaveLength(0)
@@ -187,7 +181,6 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 				return { code: "INVALID_PASSWORD", message: "nope" }
 			})
 			const wrapper = await mountAction()
-
 			await submitPasswords(wrapper, {
 				current: "wrong-password",
 				next: VALID_PASSWORD,
@@ -211,7 +204,6 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 			})
 			const sessions = mockAuthEndpoint("get-session", () => null, "GET")
 			const wrapper = await mountAction()
-
 			await submitPasswords(wrapper, {
 				current: "old-password",
 				next: VALID_PASSWORD,
@@ -227,7 +219,6 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 		}) => {
 			const calls = mockAuthEndpoint("change-password", () => ({ token: "t" }))
 			const wrapper = await mountAction()
-
 			await findButtonByText(
 				wrapper,
 				t("settings.action-modals.password-change.cancel-button"),
@@ -263,7 +254,6 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 				status: true,
 			}))
 			const wrapper = await mountAction()
-
 			await findButtonByText(
 				wrapper,
 				t("settings.action-modals.password-change.send-link-button"),
@@ -282,7 +272,6 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 		}) => {
 			mockAuthEndpoint("request-password-reset", () => ({ status: true }))
 			const wrapper = await mountAction()
-
 			await findButtonByText(
 				wrapper,
 				t("settings.action-modals.password-change.send-link-button"),
@@ -300,7 +289,6 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 				throw createError({ status: 500 })
 			})
 			const wrapper = await mountAction()
-
 			await findButtonByText(
 				wrapper,
 				t("settings.action-modals.password-change.send-link-button"),
@@ -323,7 +311,6 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 				}
 			})
 			const wrapper = await mountAction()
-
 			await findButtonByText(
 				wrapper,
 				t("settings.action-modals.password-change.send-link-button"),
@@ -349,7 +336,6 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 				status: true,
 			}))
 			const wrapper = await mountAction()
-
 			await findButtonByText(
 				wrapper,
 				t("settings.action-modals.password-change.send-link-button"),

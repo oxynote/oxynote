@@ -30,7 +30,6 @@ describe("<TagDeletionModal>", { concurrent: false }, () => {
 		vi.useFakeTimers()
 		const deleteTag = vi.fn().mockResolvedValue(undefined)
 		const wrapper = await mountModal({ name: "Production", deleteTag })
-
 		confirmButton().click()
 		await vi.advanceTimersByTimeAsync(300)
 
@@ -44,7 +43,6 @@ describe("<TagDeletionModal>", { concurrent: false }, () => {
 		vi.useFakeTimers()
 		const deleteTag = vi.fn().mockResolvedValue(undefined)
 		await mountModal({ name: "Production", deleteTag })
-
 		confirmButton().click()
 		await nextTick()
 
@@ -62,7 +60,6 @@ describe("<TagDeletionModal>", { concurrent: false }, () => {
 	}) => {
 		const deleteTag = vi.fn()
 		const wrapper = await mountModal({ name: "Production", deleteTag })
-
 		teleportedButton(t("sidebar.tag-deletion-modal.cancel-button")).click()
 		await nextTick()
 
@@ -75,7 +72,6 @@ describe("<TagDeletionModal>", { concurrent: false }, () => {
 	}) => {
 		const deleteTag = vi.fn()
 		const wrapper = await mountModal({ name: "Production", deleteTag })
-
 		teleportedButton(t("general.modal-close-screen-reader-hint")).click()
 		await nextTick()
 
@@ -90,7 +86,6 @@ describe("<TagDeletionModal>", { concurrent: false }, () => {
 			name: "Production",
 			deleteTag: vi.fn(),
 		})
-
 		await wrapper.setProps({ modelValue: null })
 
 		expect(document.body.textContent).toContain("Production")

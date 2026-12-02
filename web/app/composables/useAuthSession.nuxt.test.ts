@@ -240,7 +240,6 @@ describe("useAuthSession", { concurrent: false }, () => {
 		const sessionData = { data: { session: { id: "s1" } }, error: null }
 		authClientStub.getSession.mockResolvedValue(sessionData as never)
 		const auth = makeAuthSession()
-
 		const result = await auth.fetchAuthSession.refetch()
 
 		expect(authClientStub.getSession).toHaveBeenCalledTimes(1)
@@ -257,7 +256,6 @@ describe("useAuthSession", { concurrent: false }, () => {
 			orgData as never,
 		)
 		const auth = makeAuthSession()
-
 		const result = await auth.fetchOrganization.refetch()
 
 		expect(
@@ -279,7 +277,6 @@ describe("useAuthSession", { concurrent: false }, () => {
 				error: null,
 			} as never)
 			const auth = makeAuthSession()
-
 			await auth.fetchAuthSession.refetch()
 			await auth.fetchAccounts.refetch()
 
@@ -296,7 +293,6 @@ describe("useAuthSession", { concurrent: false }, () => {
 				error: null,
 			} as never)
 			const auth = makeAuthSession()
-
 			await auth.fetchAuthSession.refetch()
 			await auth.fetchAccounts.refetch()
 
@@ -339,7 +335,6 @@ describe("useAuthSession", { concurrent: false }, () => {
 
 		it("hides nothing while the member list is unknown", ({ expect }) => {
 			seedQueryData(["auth", "organization"], { data: null, error: null })
-
 			const { canRoleEdit, canRoleManage } = makeAuthSession()
 
 			expect(canRoleEdit.value).toBe(true)
@@ -356,7 +351,6 @@ describe("useAuthSession", { concurrent: false }, () => {
 				error: { message: "denied" },
 			})
 			const auth = makeAuthSession()
-
 			const result = await auth.updateSessionOnInviteAccept("o1")
 
 			expect(result).toBe(false)
@@ -378,7 +372,6 @@ describe("useAuthSession", { concurrent: false }, () => {
 				error: null,
 			} as never)
 			const auth = makeAuthSession()
-
 			const result = await auth.updateSessionOnInviteAccept("o1")
 
 			expect(result).toBe(true)
@@ -403,7 +396,6 @@ describe("useAuthSession", { concurrent: false }, () => {
 				error: null,
 			} as never)
 			const auth = makeAuthSession()
-
 			const result = await auth.updateSessionOnInviteAccept("o1")
 
 			expect(result).toBe(false)
@@ -419,7 +411,6 @@ describe("useAuthSession", { concurrent: false }, () => {
 			const failure = { data: null, error: { message: "nope" } }
 			authClientStub.signOut.mockResolvedValue(failure)
 			const auth = makeAuthSession()
-
 			const result = await auth.safeSignOut()
 
 			expect(result).toBe(failure)
@@ -435,7 +426,6 @@ describe("useAuthSession", { concurrent: false }, () => {
 			authClientStub.signOut.mockResolvedValue(success)
 			const auth = makeAuthSession()
 			await auth.fetchAuthSession.refetch()
-
 			const result = await auth.safeSignOut()
 
 			expect(result).toBe(success)
@@ -463,7 +453,6 @@ describe("useAuthSession", { concurrent: false }, () => {
 			defaultAdmin = { email: "admin@example.com", password: null }
 			authClientStub.signOut.mockResolvedValue({ data: {}, error: null })
 			const auth = makeAuthSession()
-
 			await auth.safeSignOut()
 
 			expect(calls).toHaveLength(2)

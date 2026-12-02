@@ -65,7 +65,6 @@ describe("useLogsQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete, captured } = makeComplete()
-
 			const { labels } = await complete("{¦}")
 
 			expect(labels).toEqual(["app", ...VARIABLES])
@@ -76,7 +75,6 @@ describe("useLogsQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete, captured } = makeComplete()
-
 			const { labels } = await complete('{env="prod", app="¦", x=~"y"}')
 
 			expect(labels).toEqual(["api", 'a.b"c', ...VARIABLES])
@@ -88,7 +86,6 @@ describe("useLogsQLQueryExtension", () => {
 
 		it("does not narrow the values across an or", async ({ expect }) => {
 			const { complete, captured, api } = makeComplete()
-
 			const { labels } = await complete('{env="prod" or app="¦"}')
 
 			expect(labels).toContain("api")
@@ -102,7 +99,6 @@ describe("useLogsQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete, captured } = makeComplete()
-
 			await complete('{"a\\"b"="¦"}')
 
 			expect(captured.fieldValuesParams?.value?.field).toBe('a"b')
@@ -116,7 +112,6 @@ describe("useLogsQLQueryExtension", () => {
 			{ name: "a quoted list item", doc: '{app in ("api", "¦")}' },
 		])("offers the values in $name", async ({ doc }, { expect }) => {
 			const { complete, captured } = makeComplete()
-
 			const { labels } = await complete(doc)
 
 			expect(labels).toContain("api")
@@ -127,7 +122,6 @@ describe("useLogsQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete, captured } = makeComplete()
-
 			await complete('{env="prod", app in (¦)}')
 
 			expect(captured.fieldValuesParams?.value?.q).toBe('{env="prod"}')
@@ -179,7 +173,6 @@ describe("useLogsQLQueryExtension", () => {
 			},
 		])("$name", async ({ doc, expected }, { expect }) => {
 			const { complete } = makeComplete()
-
 			const { options } = await complete(doc)
 
 			expect(options.find((o) => o.label === 'a.b"c')?.apply).toBe(expected)
@@ -232,7 +225,6 @@ describe("useLogsQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete } = makeComplete()
-
 			const { options } = await complete('{app="ap¦ple}')
 
 			expect(options.find((o) => o.label === "api")?.apply).toBe("api")
@@ -244,7 +236,6 @@ describe("useLogsQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete } = makeComplete()
-
 			const typed = await complete("err¦")
 			const asked = await complete("¦", true)
 
@@ -274,7 +265,6 @@ describe("useLogsQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete, captured } = makeComplete()
-
 			const { labels } = await complete("level:¦")
 
 			expect(labels).toEqual(expect.arrayContaining(["api", "in", "seq"]))
@@ -286,7 +276,6 @@ describe("useLogsQLQueryExtension", () => {
 
 		it("narrows the values by the stream filter", async ({ expect }) => {
 			const { complete, captured } = makeComplete()
-
 			await complete('{app="api"} level:¦')
 
 			expect(captured.fieldValuesParams?.value?.q).toBe('{app="api"}')
@@ -299,7 +288,6 @@ describe("useLogsQLQueryExtension", () => {
 			{ name: "a group", doc: "level:(a or ¦)" },
 		])("offers the values in $name", async ({ doc }, { expect }) => {
 			const { complete } = makeComplete()
-
 			const { labels } = await complete(doc)
 
 			expect(labels).toContain("api")
@@ -344,7 +332,6 @@ describe("useLogsQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete, api } = makeComplete()
-
 			await complete("level:len_range(¦)")
 
 			expect(api.fieldValues.refresh).not.toHaveBeenCalled()
@@ -356,7 +343,6 @@ describe("useLogsQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete, captured } = makeComplete()
-
 			const { labels } = await complete('{app="api"} error | ¦')
 
 			expect(labels).toEqual(
@@ -411,7 +397,6 @@ describe("useLogsQLQueryExtension", () => {
 			},
 		])("offers $name", async ({ doc, contains, missing }, { expect }) => {
 			const { complete } = makeComplete()
-
 			const { labels } = await complete(doc)
 
 			expect(labels).toContain(contains)
@@ -422,7 +407,6 @@ describe("useLogsQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete, captured } = makeComplete()
-
 			await complete("error | unpack_json | fields ¦")
 
 			expect(captured.fieldsParams?.value?.q).toBe("error | unpack_json")
@@ -432,7 +416,6 @@ describe("useLogsQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete, captured } = makeComplete()
-
 			await complete("a | join by (x) (b | fields ¦")
 
 			expect(captured.fieldsParams?.value?.q).toBe("b")
@@ -470,7 +453,6 @@ describe("useLogsQLQueryExtension", () => {
 			},
 		])("$name", async ({ doc, expected }, { expect }) => {
 			const { complete } = makeComplete()
-
 			const { options } = await complete(doc)
 
 			expect(options.find((o) => o.label === "trace-id")?.apply).toBe(expected)
@@ -478,7 +460,6 @@ describe("useLogsQLQueryExtension", () => {
 
 		it("inserts a function with its parentheses", async ({ expect }) => {
 			const { complete } = makeComplete()
-
 			const { options } = await complete("* | stats ¦")
 			const apply = options.find((o) => o.label === "median")?.apply
 
@@ -489,7 +470,6 @@ describe("useLogsQLQueryExtension", () => {
 	describe("variables", () => {
 		it("offers only the variables once a $ is typed", async ({ expect }) => {
 			const { complete, api } = makeComplete()
-
 			const { labels, from } = await complete("error | $¦")
 
 			expect(labels).toEqual(VARIABLES)
@@ -501,7 +481,6 @@ describe("useLogsQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete } = makeComplete()
-
 			const { labels } = await complete("* | stats $¦")
 
 			expect(labels).toEqual([])
@@ -509,7 +488,6 @@ describe("useLogsQLQueryExtension", () => {
 
 		it("offers the variables in a string", async ({ expect }) => {
 			const { complete } = makeComplete()
-
 			const { labels } = await complete('* | extract "$¦"')
 
 			expect(labels).toEqual(VARIABLES)
@@ -519,7 +497,6 @@ describe("useLogsQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete, captured } = makeComplete()
-
 			await complete('{app="$env"} | ¦')
 
 			expect(captured.fieldsParams?.value?.variableValues).toEqual({
@@ -531,7 +508,6 @@ describe("useLogsQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete } = makeComplete()
-
 			const { options } = await complete("* | $¦")
 
 			expect(options[0]).toMatchObject({
@@ -547,7 +523,6 @@ describe("useLogsQLQueryExtension", () => {
 		{ name: "in the middle of a word", doc: "* | sta¦ts", explicit: true },
 	])("offers nothing $name", async ({ doc, explicit }, { expect }) => {
 		const { complete } = makeComplete()
-
 		const { labels, from } = await complete(doc, explicit)
 
 		expect(labels).toEqual([])
@@ -592,7 +567,6 @@ describe("useLogsQLQueryExtension", () => {
 		{ name: "a field", doc: "* | ¦", label: "level", key: "field" },
 	])("describes $name", async ({ doc, label, key }, { expect }) => {
 		const { complete } = makeComplete()
-
 		const { options } = await complete(doc, true)
 
 		expect(options.find((o) => o.label === label)?.info).toBe(
@@ -640,7 +614,6 @@ describe("useLogsQLQueryExtension", () => {
 			{ tag: tags.keyword, class: "keyword" },
 			{ tag: tags.function(tags.variableName), class: "function" },
 		])
-
 		highlightTree(syntaxTree(state), highlighter, (_from, _to, cls) => {
 			classes.push(cls)
 		})

@@ -203,7 +203,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		stubViewportMatches((query) => query !== "(hover: hover)")
 		const wrapper = await mountHandle()
 		hoverNode(wrapper, 10)
-
 		await openHeldBlockMenu(wrapper)
 
 		expect(wrapper.findComponent(HookMenuContent).props("nodeId")).toBe(
@@ -227,7 +226,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountHandle()
 		hoverNode(wrapper, 10)
-
 		handleCallback(wrapper, "onNodeHold")()
 		await nextTick()
 
@@ -243,7 +241,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		const wrapper = await mountHandle()
 		hoverNode(wrapper, 10)
 		handleCallback(wrapper, "onNodeHold")()
-
 		handleCallback(wrapper, "onNodeHoldEnd")()
 		await nextTick()
 
@@ -256,7 +253,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		const wrapper = await mountHandle()
 		hoverNode(wrapper, 10)
 		handleCallback(wrapper, "onNodeHold")()
-
 		await openHeldBlockMenu(wrapper)
 
 		expect.soft(dragOverlays()).toHaveLength(1)
@@ -267,7 +263,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 
 	it("folds the hook handle away on a narrow screen", async ({ expect }) => {
 		stubViewportMatches(false)
-
 		const wrapper = await mountHandle()
 
 		expect(wrapper.findAll("[data-slot='dropdown-menu-trigger']")).toHaveLength(
@@ -277,7 +272,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 
 	it("keeps the hook handle in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountHandle()
 
 		expect(wrapper.findAll("[data-slot='dropdown-menu-trigger']")).toHaveLength(
@@ -369,7 +363,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		const wrapper = await mountHandle()
 		hoverNode(wrapper, 10)
 		await nextTick()
-
 		await openBlockMenu(wrapper)
 
 		expect(wrapper.findComponent(CoreMenu).props("hovered")).toEqual(
@@ -384,7 +377,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		hoverNode(wrapper, 10)
 		await nextTick()
 		await openBlockMenu(wrapper)
-
 		hoverNode(wrapper, 10, null)
 		await nextTick()
 
@@ -393,7 +385,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 
 	it("reports the block it shows on", async ({ expect }) => {
 		const wrapper = await mountHandle()
-
 		hoverNode(wrapper, 10)
 		await nextTick()
 
@@ -406,7 +397,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		const wrapper = await mountHandle()
 		hoverNode(wrapper, 10)
 		await nextTick()
-
 		hoverNode(wrapper, 10, null)
 		await nextTick()
 
@@ -421,7 +411,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		const wrapper = await mountHandle({ targetBranchHooks: targetBranchHooks })
 		hoverNode(wrapper, 10)
 		await nextTick()
-
 		await openHookMenu(wrapper)
 
 		expect(
@@ -437,7 +426,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		})
 		hoverNode(wrapper, 10)
 		await nextTick()
-
 		await openBlockMenu(wrapper)
 
 		expect(wrapper.findComponent(CoreMenu).props("hovered")).toBeNull()
@@ -449,7 +437,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		const wrapper = await mountHandle()
 		hoverNode(wrapper, 10)
 		await nextTick()
-
 		await handleRoot(wrapper).trigger("mouseenter")
 
 		expect(dragOverlays()).toHaveLength(1)
@@ -462,7 +449,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		hoverNode(wrapper, 10)
 		await nextTick()
 		await handleRoot(wrapper).trigger("mouseenter")
-
 		await handleRoot(wrapper).trigger("mouseleave")
 
 		expect(dragOverlays()).toHaveLength(0)
@@ -470,7 +456,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 
 	it("highlights nothing while no block is hovered", async ({ expect }) => {
 		const wrapper = await mountHandle()
-
 		await handleRoot(wrapper).trigger("mouseenter")
 
 		expect(dragOverlays()).toHaveLength(0)
@@ -478,7 +463,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 
 	it("locks the editor while the block menu is open", async ({ expect }) => {
 		const wrapper = await mountHandle()
-
 		await openBlockMenu(wrapper)
 
 		expect(useEditorMeta().isLocked.value).toBe(true)
@@ -490,7 +474,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		const wrapper = await mountHandle()
 		await openBlockMenu(wrapper)
 		vi.useFakeTimers()
-
 		await openBlockMenu(wrapper)
 		await vi.advanceTimersByTimeAsync(MENU_CLOSE_ANIMATION_MS)
 
@@ -501,7 +484,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		const wrapper = await mountHandle()
 		hoverNode(wrapper, 10)
 		await nextTick()
-
 		await openBlockMenu(wrapper)
 
 		expect(
@@ -514,7 +496,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 	}) => {
 		stubViewportMatches(false)
 		const wrapper = await mountHandle()
-
 		await openBlockMenu(wrapper)
 
 		expect(document.body.textContent).toContain(t("editor.hooks.add-new"))
@@ -522,7 +503,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 
 	it("shows a grabbing cursor while a block is dragged", async ({ expect }) => {
 		const wrapper = await mountHandle()
-
 		await handleRoot(wrapper).trigger("dragstart")
 
 		expect(grabbingCursor()).toBe(true)
@@ -531,7 +511,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 	it("puts the cursor back once the drag ends", async ({ expect }) => {
 		const wrapper = await mountHandle()
 		await handleRoot(wrapper).trigger("dragstart")
-
 		await handleRoot(wrapper).trigger("dragend")
 
 		expect(grabbingCursor()).toBe(false)
@@ -541,7 +520,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		useEditorMeta().setEditable(false)
 		const wrapper = await mountHandle()
 		const event = new Event("dragstart", { cancelable: true, bubbles: true })
-
 		handleRoot(wrapper).element.dispatchEvent(event)
 
 		expect(event.defaultPrevented).toBe(true)
@@ -553,7 +531,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		hoverNode(wrapper, 10)
 		await nextTick()
 		await openBlockMenu(wrapper)
-
 		menuItem(t("editor.drag-handle.options.add-node-comment")).click()
 		await nextTick()
 

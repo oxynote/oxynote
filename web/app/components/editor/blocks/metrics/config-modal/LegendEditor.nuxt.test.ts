@@ -66,7 +66,6 @@ describe("<LegendEditor>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountEditor()
 
 		expect(content(wrapper).attributes("aria-placeholder")).toBe(
@@ -98,7 +97,6 @@ describe("<LegendEditor>", { concurrent: false }, () => {
 
 	it("hides its caret in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountEditor()
 
 		expect(wrapper.classes()).toContain("legend-editor--readonly")
@@ -106,7 +104,6 @@ describe("<LegendEditor>", { concurrent: false }, () => {
 
 	it("hides its caret while a reviewable diff is shown", async ({ expect }) => {
 		useEditorStore().setReviewableDiffActive(true)
-
 		const wrapper = await mountEditor()
 
 		expect(wrapper.classes()).toContain("legend-editor--readonly")
@@ -135,7 +132,6 @@ describe("<LegendEditor>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountEditor({ modelValue: "  {{instance}}  " })
 		await focusEditor(wrapper)
-
 		await blurEditor(wrapper)
 
 		expect(content(wrapper).text()).toBe("{{instance}}")
@@ -148,7 +144,6 @@ describe("<LegendEditor>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountEditor({ modelValue: "  {{instance}}  " })
-
 		await blurEditor(wrapper)
 
 		expect(wrapper.emitted("update:modelValue")).toBeUndefined()

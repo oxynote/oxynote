@@ -81,7 +81,6 @@ describe("writeGridPlaces", () => {
 			{ widePosX: 12, widePosY: 0, stackPos: 1 },
 		)
 		const tr = state.tr
-
 		writeGridPlaces(
 			tr,
 			0,
@@ -99,7 +98,6 @@ describe("writeGridPlaces", () => {
 	it("leaves the stacked places alone without an order", ({ expect }) => {
 		const state = gridState({ stackPos: 1 }, { stackPos: 0 })
 		const tr = state.tr
-
 		writeGridPlaces(
 			tr,
 			0,
@@ -116,7 +114,6 @@ describe("writeGridPlaces", () => {
 	it("leaves the cells alone without a layout", ({ expect }) => {
 		const state = gridState({}, {})
 		const tr = state.tr
-
 		writeGridPlaces(tr, 0, null, [1, 0])
 
 		expect(places(tr.doc)).toEqual(["null,null 12x1 1", "null,null 12x1 0"])
@@ -128,7 +125,6 @@ describe("writeGridPlaces", () => {
 			{ widePosX: 12, widePosY: 0, stackPos: 1 },
 		)
 		const tr = state.tr
-
 		writeGridPlaces(
 			tr,
 			0,

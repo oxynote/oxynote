@@ -83,7 +83,6 @@ describe("document-editor middleware", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedAuthOrganization(null)
-
 		await runMiddleware(documentRoute(`Intro-${DOC_ID}`, "Acme"))
 
 		expect(navigateToMock).toHaveBeenCalledTimes(1)
@@ -106,7 +105,6 @@ describe("document-editor middleware", { concurrent: false }, () => {
 			mcp: true,
 			aiAssistant: { status: AssistantStatus.Active, model: "test-model" },
 		}))
-
 		await runMiddleware(documentRoute(`Intro-${DOC_ID}`, "Acme"))
 
 		expect(capabilityCalls).toHaveLength(1)
@@ -117,7 +115,6 @@ describe("document-editor middleware", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedWorkspace({ tree: [] })
-
 		const result = await runMiddleware(documentRoute(undefined, "Acme"))
 
 		expect(result).toBeUndefined()
@@ -139,7 +136,6 @@ describe("document-editor middleware", { concurrent: false }, () => {
 		},
 	])("$name", async ({ input }, { expect }) => {
 		seedWorkspace()
-
 		await runMiddleware(documentRoute(input, "Acme"))
 
 		expect(navigateToMock).toHaveBeenCalledTimes(1)
@@ -167,7 +163,6 @@ describe("document-editor middleware", { concurrent: false }, () => {
 		},
 	])("$name", async ({ input }, { expect }) => {
 		seedWorkspace()
-
 		await runMiddleware({
 			...documentRoute(input.documentSlug, input.organizationSlug),
 			query: { branch: DRAFT_BRANCH_ID },
@@ -187,7 +182,6 @@ describe("document-editor middleware", { concurrent: false }, () => {
 
 	it("lets a url through when its names match", async ({ expect }) => {
 		seedWorkspace()
-
 		const result = await runMiddleware(documentRoute(`Intro-${DOC_ID}`, "Acme"))
 
 		expect(result).toBeUndefined()
@@ -198,7 +192,6 @@ describe("document-editor middleware", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedWorkspace({ tree: [treeElement(DOC_ID, "")] })
-
 		const result = await runMiddleware(documentRoute(DOC_ID, "Acme"))
 
 		expect(result).toBeUndefined()
@@ -235,7 +228,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 		it("shows the document and makes it the active one", async ({ expect }) => {
 			seedWorkspace()
 			arrangeRoute()
-
 			const wrapper = await mountPage()
 
 			expect(child(wrapper, "EditorDocumentContainer").exists()).toBe(true)
@@ -246,7 +238,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 		it("names the document in the page title", async ({ expect }) => {
 			seedWorkspace()
 			arrangeRoute()
-
 			await mountPage()
 			await settleMutations()
 
@@ -264,7 +255,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				],
 			})
 			arrangeRoute({ documentSlug: `Setup-${CHILD_DOC_ID}` })
-
 			const wrapper = await mountPage()
 
 			expect(child(wrapper, "DocumentHeader").props("breadcrumbs")).toEqual([
@@ -288,7 +278,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 		}) => {
 			seedWorkspace({ tree: [] })
 			arrangeRoute({ documentSlug: undefined })
-
 			const wrapper = await mountPage()
 
 			expect(child(wrapper, "EditorNoDocumentIndicator").exists()).toBe(true)
@@ -302,7 +291,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 		}) => {
 			seedWorkspace({ tree: [] })
 			arrangeRoute({ documentSlug: undefined })
-
 			await mountPage()
 			await settleMutations()
 
@@ -315,7 +303,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				aiAssistant: { status: AssistantStatus.Inactive, model: "" },
 			})
 			arrangeRoute()
-
 			const wrapper = await mountPage()
 
 			expect(child(wrapper, "AIChatSidebar").exists()).toBe(false)
@@ -348,7 +335,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			seedWorkspace()
 			arrangeRoute()
 			const wrapper = await mountPage()
-
 			emitFrom(wrapper, { name: "EditorDocumentContainer" }, "fade-in-complete")
 
 			expect(runInApp(() => usePageReady()).value).toBe(true)
@@ -366,7 +352,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			const route = arrangeRoute()
 			const wrapper = await mountPage()
 			emitFrom(wrapper, { name: "EditorDocumentContainer" }, "fade-in-complete")
-
 			route.params.documentSlug = `Other-${OTHER_DOC_ID}`
 			await nextTick()
 
@@ -385,7 +370,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			})
 			arrangeRoute()
 			await mountPage()
-
 			seedQueryData(["documents", "tree"], [treeElement(OTHER_DOC_ID, "Other")])
 			await settleMutations()
 
@@ -402,7 +386,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			seedWorkspace()
 			arrangeRoute()
 			await mountPage()
-
 			seedQueryData(["documents", "tree"], [])
 			await settleMutations()
 
@@ -417,7 +400,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 		}) => {
 			seedWorkspace({ branches: twoBranches() })
 			arrangeRoute()
-
 			await mountPage()
 
 			const store = useEditorStore()
@@ -436,7 +418,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 		}) => {
 			seedWorkspace({ branches: twoBranches() })
 			arrangeRoute({ query: { branch: DRAFT_BRANCH_ID } })
-
 			await mountPage()
 
 			const store = useEditorStore()
@@ -452,7 +433,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 		}) => {
 			seedWorkspace({ branches: twoBranches() })
 			arrangeRoute({ query: { branch: "gone", tab: "1" } })
-
 			await mountPage()
 
 			expect(useEditorStore().activeBranchId).toBe(DEFAULT_BRANCH_ID)
@@ -469,7 +449,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			seedWorkspace({ branches: twoBranches() })
 			const route = arrangeRoute()
 			await mountPage()
-
 			route.query = { branch: DRAFT_BRANCH_ID }
 			await nextTick()
 
@@ -481,7 +460,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			seedWorkspace({ branches: twoBranches() })
 			const route = arrangeRoute()
 			await mountPage()
-
 			route.query = { branch: "gone" }
 			await nextTick()
 
@@ -500,7 +478,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 		}) => {
 			seedWorkspace({ branches: [branch(DRAFT_BRANCH_ID, false)] })
 			arrangeRoute()
-
 			await mountPage()
 
 			const store = useEditorStore()
@@ -519,7 +496,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			await mountPage()
 			useEditorStore().updateActiveBranchId(DRAFT_BRANCH_ID)
 			await nextTick()
-
 			seedQueryData(["documents", DOC_ID, "branches"], twoBranches())
 			await nextTick()
 
@@ -532,7 +508,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			seedWorkspace({ branches: twoBranches() })
 			arrangeRoute({ query: { branch: DRAFT_BRANCH_ID } })
 			await mountPage()
-
 			seedQueryData(
 				["documents", DOC_ID, "branches"],
 				[branch(DEFAULT_BRANCH_ID, true)],
@@ -550,7 +525,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			seedWorkspace({ branches: twoBranches() })
 			arrangeRoute({ hash: "#block-1" })
 			await mountPage()
-
 			useEditorStore().updateActiveBranchId(DRAFT_BRANCH_ID)
 			await nextTick()
 
@@ -569,7 +543,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			const draftViews = mockBranchViews(DRAFT_BRANCH_ID, () => null)
 			arrangeRoute()
 			await mountPage()
-
 			useEditorStore().updateActiveBranchId(DRAFT_BRANCH_ID)
 			await settleMutations()
 			seedQueryData(["documents", DOC_ID, "branches"], twoBranches())
@@ -588,7 +561,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				throw createError({ status: 500 })
 			})
 			arrangeRoute()
-
 			await mountPage()
 			await settleMutations()
 
@@ -602,7 +574,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			seedWorkspace({ branches: twoBranches() })
 			arrangeRoute({ query: { branch: DRAFT_BRANCH_ID } })
 			const wrapper = await mountPage()
-
 			emitFrom(wrapper, { name: "EditorDocumentContainer" }, "branch-merged")
 
 			expect(useEditorStore().activeBranchId).toBe(DEFAULT_BRANCH_ID)
@@ -615,7 +586,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			seedWorkspace({ branches: [] })
 			arrangeRoute()
 			const wrapper = await mountPage()
-
 			emitFrom(wrapper, { name: "EditorDocumentContainer" }, "branch-merged")
 
 			expect(useEditorStore().activeBranchId).toBeNull()
@@ -634,7 +604,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				seedWorkspace()
 				arrangeRoute()
 				const wrapper = await mountPage()
-
 				wrapper.unmount()
 
 				expect(subscribe).toHaveBeenCalledTimes(1)
@@ -652,7 +621,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				seedWorkspace()
 				arrangeRoute()
 				const wrapper = await mountPage()
-
 				publishMetadata(subscribe, {
 					branchId: DEFAULT_BRANCH_ID,
 					documentName: "Intro",
@@ -680,7 +648,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				seedWorkspace()
 				arrangeRoute()
 				const wrapper = await mountPage()
-
 				publishMetadata(subscribe, {
 					branchId: DEFAULT_BRANCH_ID,
 					documentName: "Intro",
@@ -709,7 +676,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				seedWorkspace({ branches: twoBranches() })
 				arrangeRoute()
 				await mountPage()
-
 				publishMetadata(subscribe, {
 					branchId: DEFAULT_BRANCH_ID,
 					documentName: "Intro",
@@ -736,7 +702,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				seedWorkspace({ branches: twoBranches() })
 				arrangeRoute()
 				await mountPage()
-
 				publishMetadata(subscribe, {
 					...input,
 					documentName: "Intro",
@@ -758,7 +723,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				seedWorkspace()
 				arrangeRoute()
 				const wrapper = await mountPage()
-
 				emitFrom(wrapper, { name: "AppSidebar" }, "toggle-notifications")
 				await nextTick()
 
@@ -778,7 +742,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				const wrapper = await mountPage()
 				emitFrom(wrapper, { name: "AppSidebar" }, "toggle-notifications")
 				await nextTick()
-
 				emitFrom(wrapper, { name: "AppSidebar" }, "toggle-notifications")
 				await nextTick()
 
@@ -795,7 +758,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				const wrapper = await mountPage()
 				emitFrom(wrapper, { name: "AppSidebar" }, "toggle-notifications")
 				await nextTick()
-
 				emitFrom(wrapper, { name: "AppSidebar" }, "toggle-variables")
 				await nextTick()
 
@@ -812,7 +774,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				const wrapper = await mountPage()
 				emitFrom(wrapper, { name: "AppSidebar" }, "toggle-variables")
 				await nextTick()
-
 				emitFrom(wrapper, { name: "AppSidebar" }, "toggle-notifications")
 				await nextTick()
 
@@ -827,7 +788,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				const wrapper = await mountPage()
 				emitFrom(wrapper, { name: "AppSidebar" }, "toggle-variables")
 				await nextTick()
-
 				emitFrom(wrapper, { name: "AppSidebar" }, "toggle-variables")
 				await nextTick()
 
@@ -842,7 +802,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				seedWorkspace()
 				arrangeRoute()
 				const wrapper = await openVariableEditing()
-
 				emitFrom(wrapper, { name: "AppSidebar" }, "toggle-variables")
 				await nextTick()
 
@@ -857,7 +816,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				seedWorkspace()
 				arrangeRoute()
 				const wrapper = await openVariableEditing()
-
 				emitFrom(wrapper, { name: "AppSidebar" }, "toggle-notifications")
 				await nextTick()
 
@@ -889,7 +847,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				seedWorkspace()
 				arrangeRoute()
 				const wrapper = await mountPage()
-
 				emitFrom(wrapper, { name: "AppSidebar" }, input)
 				await nextTick()
 
@@ -927,7 +884,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				seedWorkspace()
 				arrangeRoute()
 				const wrapper = await mountPage()
-
 				emitFrom(wrapper, { name: input.from }, "open-settings", input.target)
 				await nextTick()
 
@@ -948,7 +904,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				seedWorkspace({ tags: [tagWith(treeElement(DOC_ID, "Intro"))] })
 				arrangeRoute({ query: { tab: "1" }, hash: "#block-1" })
 				const wrapper = await mountPage()
-
 				emitFrom(
 					wrapper,
 					{ name: "EditorDocumentContainer" },
@@ -975,7 +930,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				seedWorkspace()
 				arrangeRoute()
 				const wrapper = await mountPage()
-
 				emitFrom(
 					wrapper,
 					{ name: "EditorDocumentContainer" },
@@ -995,7 +949,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				const route = arrangeRoute()
 				const wrapper = await mountPage()
 				route.hash = "#block-2"
-
 				emitFrom(
 					wrapper,
 					{ name: "EditorDocumentContainer" },
@@ -1012,7 +965,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				seedWorkspace({ tags: [tagWith(treeElement(DOC_ID, "Intro"))] })
 				arrangeRoute()
 				const wrapper = await mountPage()
-
 				emitFrom(
 					wrapper,
 					{ name: "EditorDocumentContainer" },
@@ -1034,7 +986,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				arrangeRoute({ query: { tab: "1" } })
 				const wrapper = await mountPage()
 				seedAuthOrganization({ ...ORGANIZATION, slug: "Beta" })
-
 				emitFrom(
 					wrapper,
 					{ name: "SettingsBaseModal" },
@@ -1056,7 +1007,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				seedWorkspace({ tree: [] })
 				arrangeRoute({ documentSlug: undefined })
 				const wrapper = await mountPage()
-
 				emitFrom(
 					wrapper,
 					{ name: "SettingsBaseModal" },
@@ -1072,7 +1022,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				seedWorkspace()
 				arrangeRoute({ query: { tab: "1" }, hash: "#block-1" })
 				const wrapper = await mountPage()
-
 				emitFrom(wrapper, { name: "EditorDocumentContainer" }, "click")
 
 				expect(pageReplaces()).toEqual([
@@ -1084,7 +1033,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				seedWorkspace()
 				arrangeRoute()
 				const wrapper = await mountPage()
-
 				emitFrom(wrapper, { name: "EditorDocumentContainer" }, "keydown")
 
 				expect(pageReplaces()).toEqual([])
@@ -1110,7 +1058,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			arrangeRoute()
 			const wrapper = await mountPage()
 			vi.useFakeTimers()
-
 			emitFrom(wrapper, { name: "AppSidebar" }, "create-document", DOC_ID)
 			await settleCreation()
 
@@ -1132,7 +1079,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			arrangeRoute({ documentSlug: undefined })
 			const wrapper = await mountPage()
 			vi.useFakeTimers()
-
 			emitFrom(
 				wrapper,
 				{ name: "EditorNoDocumentIndicator" },
@@ -1158,7 +1104,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			arrangeRoute({ documentSlug: undefined })
 			const wrapper = await mountPage()
 			vi.useFakeTimers()
-
 			emitFrom(
 				wrapper,
 				{ name: "EditorNoDocumentIndicator" },
@@ -1192,7 +1137,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			arrangeRoute()
 			const wrapper = await mountPage()
 			vi.useFakeTimers()
-
 			emitFrom(wrapper, { name: "AppSidebar" }, "create-document", null)
 			await settleCreation()
 
@@ -1215,7 +1159,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			arrangeRoute()
 			const wrapper = await mountPage()
 			vi.useFakeTimers()
-
 			emitFrom(wrapper, { name: "AppSidebar" }, "create-document", null)
 			await settleCreation()
 
@@ -1240,7 +1183,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			await finishLoading(wrapper)
 			emitFrom(wrapper, { name: "AppSidebar" }, "delete-document", OTHER_DOC_ID)
 			await nextTick()
-
 			emitFrom(wrapper, { name: "AppSidebar" }, "create-document", null)
 			await nextTick()
 
@@ -1264,7 +1206,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			arrangeRoute()
 			const wrapper = await mountPage()
 			await finishLoading(wrapper)
-
 			emitFrom(wrapper, { name: "AppSidebar" }, "delete-document", OTHER_DOC_ID)
 			await nextTick()
 
@@ -1290,7 +1231,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			await finishLoading(wrapper)
 			emitFrom(wrapper, { name: "AppSidebar" }, "delete-document", OTHER_DOC_ID)
 			await nextTick()
-
 			await pendingDeletion(wrapper, "DocumentDeletionModal").deleteDocument()
 
 			expect(deletions).toHaveLength(1)
@@ -1323,7 +1263,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			await finishLoading(wrapper)
 			emitFrom(wrapper, { name: "DocumentHeader" }, "delete-document")
 			await nextTick()
-
 			await pendingDeletion(wrapper, "DocumentDeletionModal").deleteDocument()
 
 			expect(navigateToMock).toHaveBeenCalledTimes(1)
@@ -1347,7 +1286,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			await finishLoading(wrapper)
 			emitFrom(wrapper, { name: "DocumentHeader" }, "delete-document")
 			await nextTick()
-
 			await pendingDeletion(wrapper, "DocumentDeletionModal").deleteDocument()
 
 			expect(deletions).toHaveLength(1)
@@ -1373,7 +1311,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			await finishLoading(wrapper)
 			emitFrom(wrapper, { name: "AppSidebar" }, "delete-document", OTHER_DOC_ID)
 			await nextTick()
-
 			await pendingDeletion(wrapper, "DocumentDeletionModal").deleteDocument()
 
 			expect(raisedToasts()).toMatchObject([
@@ -1399,7 +1336,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			await finishLoading(wrapper)
 			emitFrom(wrapper, { name: "AppSidebar" }, "delete-document", OTHER_DOC_ID)
 			await nextTick()
-
 			await pendingDeletion(wrapper, "DocumentDeletionModal").deleteDocument()
 
 			expect(raisedToasts()).toMatchObject([
@@ -1413,7 +1349,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			arrangeRoute()
 			const wrapper = await mountPage()
 			await finishLoading(wrapper)
-
 			emitFrom(
 				wrapper,
 				{ name: "AppSidebar" },
@@ -1433,7 +1368,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			const wrapper = await mountPage()
 			emitFrom(wrapper, { name: "DocumentHeader" }, "delete-document")
 			await nextTick()
-
 			// the modal renders only with an open document, so one is opened
 			// to see what it was handed
 			route.params.documentSlug = `Intro-${DOC_ID}`
@@ -1480,7 +1414,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				name: "Ops",
 			})
 			await nextTick()
-
 			await pendingDeletion(wrapper, "TagDeletionModal").deleteTag()
 
 			expect(raisedToasts()).toMatchObject([
@@ -1502,7 +1435,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 				name: "Ops",
 			})
 			await nextTick()
-
 			await pendingDeletion(wrapper, "TagDeletionModal").deleteTag()
 
 			expect(raisedToasts()).toMatchObject([
@@ -1524,7 +1456,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			const duplicates = mockDuplication(OTHER_DOC_ID)
 			arrangeRoute()
 			const wrapper = await mountPage()
-
 			await callListener(
 				wrapper,
 				"AppSidebar",
@@ -1546,7 +1477,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			const duplicates = mockDuplication(DOC_ID)
 			arrangeRoute()
 			const wrapper = await mountPage()
-
 			await callListener(wrapper, "DocumentHeader", "onDuplicateDocument")
 
 			expect(duplicates).toHaveLength(1)
@@ -1566,7 +1496,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			mockEndpoint("GET", "/api/tags/tree", () => [])
 			arrangeRoute()
 			const wrapper = await mountPage()
-
 			await callListener(wrapper, "DocumentHeader", "onDuplicateDocument")
 
 			expect(navigateToMock).not.toHaveBeenCalled()
@@ -1580,7 +1509,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			})
 			arrangeRoute()
 			const wrapper = await mountPage()
-
 			await callListener(wrapper, "DocumentHeader", "onDuplicateDocument")
 
 			expect(raisedToasts()).toMatchObject([
@@ -1600,7 +1528,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			)
 			arrangeRoute()
 			const wrapper = await mountPage()
-
 			await callListener(wrapper, "DocumentHeader", "onDuplicateDocument")
 
 			expect(raisedToasts()).toMatchObject([
@@ -1614,7 +1541,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			const duplicates = mockDuplication(DOC_ID)
 			arrangeRoute({ documentSlug: undefined })
 			const wrapper = await mountPage()
-
 			await callListener(wrapper, "DocumentHeader", "onDuplicateDocument")
 
 			expect(duplicates).toHaveLength(0)

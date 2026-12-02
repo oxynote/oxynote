@@ -106,7 +106,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 
 	it("identifies the wrapper by the node's uid", async ({ expect }) => {
 		const wrapper = await mountImage()
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("id")).toBe("image-1")
@@ -120,7 +119,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 			nodeCommentId: "comment-1",
 			diffStatus: "modified",
 		})
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("data-node-comment-id")).toBe("comment-1")
@@ -138,7 +136,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 
 	it("reports an empty block as empty in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountImage()
 
 		expect(wrapper.text()).toBe(t("editor.image.empty"))
@@ -154,7 +151,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useRouteMock.mockReturnValue({ params: {} })
-
 		const wrapper = await mountImage()
 
 		expect(wrapper.text()).toBe(t("editor.image.upload-unavailable"))
@@ -164,7 +160,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useRouteMock.mockReturnValue({ params: { documentSlug: "not-a-doc" } })
-
 		const wrapper = await mountImage()
 
 		expect(wrapper.text()).toBe(t("editor.image.upload-unavailable"))
@@ -178,7 +173,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 			alt: "A diagram",
 			title: "Architecture",
 		})
-
 		const image = wrapper.get("img")
 
 		expect(image.attributes("src")).toBe("https://cdn.test/a.png")
@@ -190,7 +184,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountImage({ src: "https://cdn.test/a.png" })
-
 		const image = wrapper.get("img")
 
 		expect(image.attributes("alt")).toBe("")
@@ -282,7 +275,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 
 	it("hides the resize handle in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountImage({ src: "https://cdn.test/a.png" })
 
 		expect(wrapper.find(".cursor-nwse-resize").exists()).toBe(false)
@@ -291,7 +283,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 	it("scales the image while the handle is dragged", async ({ expect }) => {
 		const wrapper = await mountImage({ src: "https://cdn.test/a.png" })
 		sizeImage(wrapper, 200, 100)
-
 		await startDrag(wrapper)
 		dragBy(100, 0)
 		await nextTick()
@@ -304,7 +295,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountImage({ src: "https://cdn.test/a.png" })
 		sizeImage(wrapper, 200, 100)
-
 		await startDrag(wrapper)
 		dragBy(20, 100)
 		await nextTick()
@@ -317,7 +307,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountImage({ src: "https://cdn.test/a.png" })
 		sizeImage(wrapper, 200, 100)
-
 		await startDrag(wrapper)
 		dragBy(-500, -500)
 		await nextTick()
@@ -332,7 +321,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 			updateAttributes,
 		)
 		sizeImage(wrapper, 200, 100)
-
 		await startDrag(wrapper)
 		dragBy(100, 0)
 		window.dispatchEvent(new MouseEvent("mouseup"))
@@ -351,7 +339,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 			updateAttributes,
 		)
 		sizeImage(wrapper, 200, 100)
-
 		await startDrag(wrapper)
 		window.dispatchEvent(new MouseEvent("mouseup"))
 		await nextTick()
@@ -365,7 +352,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 			{ src: "https://cdn.test/a.png" },
 			updateAttributes,
 		)
-
 		await startDrag(wrapper)
 		dragBy(100, 0)
 		window.dispatchEvent(new MouseEvent("mouseup"))
@@ -383,7 +369,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 		)
 		sizeImage(wrapper, 200, 100)
 		await startDrag(wrapper)
-
 		wrapper.unmount()
 		dragBy(100, 0)
 		window.dispatchEvent(new MouseEvent("mouseup"))
@@ -398,7 +383,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 		const click = vi
 			.spyOn(fileInput(wrapper), "click")
 			.mockImplementation(() => undefined)
-
 		await wrapper.get("[data-node-view-wrapper] > button").trigger("click")
 
 		expect(click).toHaveBeenCalledTimes(1)
@@ -408,7 +392,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 		useEditorMeta().setEditable(false)
 		const wrapper = await mountImage()
 		const click = vi.spyOn(fileInput(wrapper), "click")
-
 		await wrapper.get("[data-node-view-wrapper] > button").trigger("click")
 
 		expect(click).toHaveBeenCalledTimes(0)
@@ -419,7 +402,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountImage({ uploading: true })
 		const click = vi.spyOn(fileInput(wrapper), "click")
-
 		await wrapper.get("[data-node-view-wrapper] > button").trigger("click")
 
 		expect(click).toHaveBeenCalledTimes(0)
@@ -439,7 +421,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 		)
 		const updateAttributes = vi.fn()
 		const wrapper = await mountImage({}, updateAttributes)
-
 		await pickFile(wrapper, pngFile())
 
 		await vi.waitFor(() => {
@@ -473,7 +454,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 		)
 		const updateAttributes = vi.fn()
 		const wrapper = await mountImage({}, updateAttributes)
-
 		await pickFile(wrapper)
 
 		expect(calls).toHaveLength(0)
@@ -491,7 +471,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 		)
 		const updateAttributes = vi.fn()
 		const wrapper = await mountImage({}, updateAttributes)
-
 		await pickFile(wrapper, pngFile())
 
 		expect(calls).toHaveLength(0)
@@ -516,7 +495,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 		)
 		const updateAttributes = vi.fn()
 		const wrapper = await mountImage({}, updateAttributes)
-
 		await pickFile(wrapper, pngFile())
 
 		await vi.waitFor(() => {
@@ -543,7 +521,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 		)
 		const updateAttributes = vi.fn()
 		const wrapper = await mountImage({}, updateAttributes)
-
 		await pickFile(wrapper, pngFile())
 
 		await vi.waitFor(() => {
@@ -563,9 +540,7 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 		)
 		const updateAttributes = vi.fn()
 		const wrapper = await mountImage({}, updateAttributes)
-
 		await pickFile(wrapper, pngFile())
-
 		await settleMutations()
 
 		expect(raisedToasts()).toMatchObject([
@@ -581,7 +556,6 @@ describe("<ImageBlock>", { concurrent: false }, () => {
 		mockEndpoint("POST", `/api/documents/${DOCUMENT_ID}/files`, () => null)
 		const updateAttributes = vi.fn()
 		const wrapper = await mountImage({}, updateAttributes)
-
 		await pickFile(wrapper, pngFile())
 
 		await vi.waitFor(() => {

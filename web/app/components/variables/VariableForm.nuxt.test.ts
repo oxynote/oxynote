@@ -72,7 +72,6 @@ describe("<VariableForm>", { concurrent: false }, () => {
 			},
 		])("$name", async ({ input, expected }, { expect }) => {
 			const wrapper = await mountNew()
-
 			await typeButton(wrapper, input()).trigger("click")
 
 			expect(typeButton(wrapper, input()).attributes("aria-pressed")).toBe(
@@ -86,7 +85,6 @@ describe("<VariableForm>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const wrapper = await mountNew()
-
 			await field(wrapper, t("variable.variable-form.name-label")).setValue(
 				"Hotfix threshold",
 			)
@@ -104,7 +102,6 @@ describe("<VariableForm>", { concurrent: false }, () => {
 
 		it("explains how to reference a well formed key", async ({ expect }) => {
 			const wrapper = await mountNew()
-
 			await keyInput(wrapper).setValue("severity")
 
 			expect(wrapper.text()).toContain(
@@ -116,7 +113,6 @@ describe("<VariableForm>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const wrapper = await mountNew()
-
 			await keyInput(wrapper).setValue("Region!")
 
 			// vee-validate validates on its own scheduler, which nothing signals
@@ -150,7 +146,6 @@ describe("<VariableForm>", { concurrent: false }, () => {
 			await field(wrapper, t("variable.variable-form.name-label")).setValue(
 				"Severity",
 			)
-
 			await wrapper.get("form").trigger("submit")
 
 			await waitForValidation(() => {
@@ -170,7 +165,6 @@ describe("<VariableForm>", { concurrent: false }, () => {
 				"Severity",
 			)
 			await addOption(wrapper, "low")
-
 			await wrapper.get("form").trigger("submit")
 
 			await waitForValidation(() => {
@@ -209,7 +203,6 @@ describe("<VariableForm>", { concurrent: false }, () => {
 			const calls = mockEndpoint("POST", VARIABLES_URL, () => ({}))
 			const wrapper = await mountNew()
 			await addOption(wrapper, "low")
-
 			await wrapper.get("form").trigger("submit")
 
 			await waitForValidation(() => {
@@ -229,7 +222,6 @@ describe("<VariableForm>", { concurrent: false }, () => {
 			mockTree(fullTree())
 			const calls = mockEndpoint("POST", VARIABLES_URL, () => ({}))
 			const wrapper = await mountNew()
-
 			await field(wrapper, t("variable.variable-form.name-label")).setValue(
 				"Severity",
 			)
@@ -257,7 +249,6 @@ describe("<VariableForm>", { concurrent: false }, () => {
 			mockTree(fullTree())
 			const calls = mockEndpoint("POST", VARIABLES_URL, () => ({}))
 			const wrapper = await mountNew()
-
 			await typeButton(wrapper, t("general.variable-types.number")).trigger(
 				"click",
 			)
@@ -288,7 +279,6 @@ describe("<VariableForm>", { concurrent: false }, () => {
 			mockTree(fullTree())
 			const calls = mockEndpoint("POST", VARIABLES_URL, () => ({}))
 			const wrapper = await mountNew()
-
 			await typeButton(wrapper, t("general.variable-types.time-range")).trigger(
 				"click",
 			)
@@ -318,7 +308,6 @@ describe("<VariableForm>", { concurrent: false }, () => {
 	describe("when editing a variable", () => {
 		it("keeps the key when the variable is renamed", async ({ expect }) => {
 			const wrapper = await mountEdit(VAR_ENV)
-
 			await field(wrapper, t("variable.variable-form.name-label")).setValue(
 				"Stage",
 			)
@@ -336,7 +325,6 @@ describe("<VariableForm>", { concurrent: false }, () => {
 				() => null,
 			)
 			const wrapper = await mountEdit(VAR_ENV)
-
 			await wrapper.get("form").trigger("submit")
 			await waitForValidation(() => {
 				expect(wrapper.emitted("close")).toHaveLength(1)
@@ -360,7 +348,6 @@ describe("<VariableForm>", { concurrent: false }, () => {
 
 		it("asks to delete the variable", async ({ expect }) => {
 			const wrapper = await mountEdit(VAR_ENV)
-
 			await findButtonByText(
 				wrapper,
 				t("variable.variable-form.delete-button"),
@@ -387,7 +374,6 @@ describe("<VariableForm>", { concurrent: false }, () => {
 				throw createError({ status: 500 })
 			})
 			const wrapper = await mountEdit(VAR_ENV)
-
 			await wrapper.get("form").trigger("submit")
 			await waitForValidation(() => {
 				expect(raisedToasts()).toHaveLength(1)
@@ -411,7 +397,6 @@ describe("<VariableForm>", { concurrent: false }, () => {
 				refuseForRole(event),
 			)
 			const wrapper = await mountEdit(VAR_ENV)
-
 			await wrapper.get("form").trigger("submit")
 			await waitForValidation(() => {
 				expect(raisedToasts()).toHaveLength(1)
@@ -457,7 +442,6 @@ describe("<VariableForm>", { concurrent: false }, () => {
 				() => null,
 			)
 			const wrapper = await mountEdit(VAR_RANGE)
-
 			emitFrom(wrapper, Select, "update:modelValue", "last_7_days")
 			await nextTick()
 			await wrapper.get("form").trigger("submit")
@@ -479,7 +463,6 @@ describe("<VariableForm>", { concurrent: false }, () => {
 				() => null,
 			)
 			const wrapper = await mountEdit(VAR_REFRESH)
-
 			emitFrom(wrapper, Select, "update:modelValue", OPTION_1M)
 			await nextTick()
 			await wrapper.get("form").trigger("submit")
@@ -502,7 +485,6 @@ describe("<VariableForm>", { concurrent: false }, () => {
 				() => null,
 			)
 			const wrapper = await mountEdit(VAR_RANGE)
-
 			await wrapper.get("form").trigger("submit")
 			await waitForValidation(() => {
 				expect(wrapper.emitted("close")).toHaveLength(1)
@@ -517,7 +499,6 @@ describe("<VariableForm>", { concurrent: false }, () => {
 	}) => {
 		const calls = mockEndpoint("PUT", `${VARIABLES_URL}/${VAR_ENV}`, () => null)
 		const wrapper = await mountEdit(VAR_ENV)
-
 		await findButtonByText(wrapper, t("variable.actions.back")).trigger("click")
 
 		expect(wrapper.emitted("close")).toHaveLength(1)
@@ -531,7 +512,6 @@ describe("<VariableForm>", { concurrent: false }, () => {
 		await field(wrapper, t("variable.variable-form.name-label")).setValue(
 			"Stage",
 		)
-
 		await findButtonByText(wrapper, t("variable.actions.save")).trigger("click")
 
 		await waitForValidation(() => {
@@ -546,7 +526,6 @@ describe("<VariableForm>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountNew()
 		const before = headerButtonTexts(wrapper)
-
 		await field(wrapper, t("variable.variable-form.name-label")).setValue(
 			"Severity",
 		)
@@ -564,7 +543,6 @@ describe("<VariableForm>", { concurrent: false }, () => {
 		await field(wrapper, t("variable.variable-form.name-label")).setValue(
 			"Stage",
 		)
-
 		await headerButton(wrapper, t("variable.actions.cancel")).trigger("click")
 
 		expect(wrapper.emitted("close")).toHaveLength(1)

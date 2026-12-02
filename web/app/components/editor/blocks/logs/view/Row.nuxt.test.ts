@@ -279,7 +279,6 @@ describe("<Row>", () => {
 		expect,
 	}) => {
 		const wrapper = await mountRow({ expanded: false })
-
 		await wrapper.setProps({ expanded: true })
 		await flushPromises()
 
@@ -309,7 +308,6 @@ describe("<Row>", () => {
 
 	it("passes on a filter from its details", async ({ expect }) => {
 		const wrapper = await mountRow({ expanded: true })
-
 		await findButtonByText(
 			wrapper,
 			t("editor.logs.view.include-value", { key: "job" }),

@@ -115,7 +115,6 @@ describe("<signup>", { concurrent: false }, () => {
 	])("$name", async ({ single, next, redirects }, { expect }) => {
 		seedAuthConfig({ singleOrganization: single })
 		const to = { query: { next: next } } as unknown as RouteLocationNormalized
-
 		await runInApp(() => pageMiddleware()(to, to))
 
 		expect(navigateToMock.mock.calls).toEqual(
@@ -126,7 +125,6 @@ describe("<signup>", { concurrent: false }, () => {
 	it("confirms a deleted account on arrival", async ({ expect }) => {
 		seedAuthConfig()
 		arrangeRoute("?deletion=success")
-
 		await mountSuspended(Signup)
 
 		expect(raisedToasts()).toMatchObject([
@@ -181,7 +179,6 @@ describe("<signup>", { concurrent: false }, () => {
 		useRequestURLMock.mockReturnValue(
 			new URL("http://test.local/signup?next=%2Fteam"),
 		)
-
 		await mountSuspended(Signup)
 
 		expect.soft(toast.custom).not.toHaveBeenCalled()
@@ -194,7 +191,6 @@ describe("<signup>", { concurrent: false }, () => {
 		seedAuthConfig({
 			methods: ["email-password"],
 		})
-
 		const wrapper = await mountSuspended(Signup)
 
 		expect(wrapper.find('input[type="email"]').exists()).toBe(true)
@@ -214,7 +210,6 @@ describe("<signup>", { concurrent: false }, () => {
 			wrapper,
 			t("onboarding.signup.signup-email-password"),
 		).trigger("click")
-
 		await findButtonByText(
 			wrapper,
 			t("onboarding.signup.email-password-form.back"),
@@ -228,7 +223,6 @@ describe("<signup>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedAuthConfig({ methods: ["github", "slack", "email-password"] })
-
 		const wrapper = await mountSuspended(Signup)
 
 		expect(primaryButtonTexts(wrapper)).toEqual([
@@ -240,7 +234,6 @@ describe("<signup>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedAuthConfig({ methods: ["google", "email-password"] })
-
 		const wrapper = await mountSuspended(Signup)
 
 		expect(primaryButtonTexts(wrapper)).toEqual([])
@@ -248,7 +241,6 @@ describe("<signup>", { concurrent: false }, () => {
 
 	it("explains that no sign-up method is configured", async ({ expect }) => {
 		seedAuthConfig({ methods: [] })
-
 		const wrapper = await mountSuspended(Signup)
 
 		expect(wrapper.text()).toContain(t("onboarding.signup.no-methods"))
@@ -261,7 +253,6 @@ describe("<signup>", { concurrent: false }, () => {
 			"GET",
 			"http://test.local/auth-realtime/api/auth-config",
 		)
-
 		const wrapper = await mountSuspended(Signup)
 		await config.reached
 
@@ -297,7 +288,6 @@ describe("<signup>", { concurrent: false }, () => {
 	])("$name", async ({ terms, privacy, expected }, { expect }) => {
 		seedAuthConfig()
 		setConditionURLs(terms, privacy)
-
 		const wrapper = await mountSuspended(Signup)
 
 		expect(
@@ -335,7 +325,6 @@ describe("<signup>", { concurrent: false }, () => {
 		seedAuthConfig({ methods: ["oidc"], oidcDisplayName: "Keycloak" })
 		const calls = mockSocialSignIn()
 		const wrapper = await mountSuspended(Signup)
-
 		await findButtonByText(
 			wrapper,
 			t("onboarding.signup.signup-oidc", { name: "Keycloak" }),
@@ -360,7 +349,6 @@ describe("<signup>", { concurrent: false }, () => {
 		arrangeRoute("?next=%2Faccept-invite%3Fid%3Dinvite-1")
 		const calls = mockSocialSignIn()
 		const wrapper = await mountSuspended(Signup)
-
 		await findButtonByText(
 			wrapper,
 			t("onboarding.signup.signup-google"),
@@ -383,7 +371,6 @@ describe("<signup>", { concurrent: false }, () => {
 		seedSlots(2)
 		const calls = mockSocialSignIn()
 		const wrapper = await mountSuspended(Signup)
-
 		await findButtonByText(
 			wrapper,
 			t("onboarding.signup.signup-google"),
@@ -401,7 +388,6 @@ describe("<signup>", { concurrent: false }, () => {
 		seedSlots(0)
 		const calls = mockSocialSignIn()
 		const wrapper = await mountSuspended(Signup)
-
 		await findButtonByText(
 			wrapper,
 			t("onboarding.signup.signup-google"),
@@ -425,7 +411,6 @@ describe("<signup>", { concurrent: false }, () => {
 			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSuspended(Signup)
-
 		await findButtonByText(
 			wrapper,
 			t("onboarding.signup.signup-google"),
@@ -458,7 +443,6 @@ describe("<signup>", { concurrent: false }, () => {
 		const wrapper = await mountSuspended(Signup)
 		// a request the browser blocks makes better-auth reject with this
 		signInSocialMock.mockRejectedValueOnce(new TypeError("Failed to fetch"))
-
 		await findButtonByText(
 			wrapper,
 			t("onboarding.signup.signup-google"),
@@ -505,7 +489,6 @@ describe("<signup>", { concurrent: false }, () => {
 		arrangeRoute(query)
 		const calls = mockEmailSignUp()
 		const wrapper = await mountSuspended(Signup)
-
 		await submitCredentials(wrapper)
 
 		// vee-validate's validation and better-auth's request run on their
@@ -534,7 +517,6 @@ describe("<signup>", { concurrent: false }, () => {
 		seedSlots(0)
 		const calls = mockEmailSignUp()
 		const wrapper = await mountSuspended(Signup)
-
 		await submitCredentials(wrapper)
 
 		// vee-validate validates on its own scheduler before the handler
@@ -560,7 +542,6 @@ describe("<signup>", { concurrent: false }, () => {
 			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSuspended(Signup)
-
 		await submitCredentials(wrapper)
 
 		// better-auth backs off internally before surfacing a failed
@@ -593,7 +574,6 @@ describe("<signup>", { concurrent: false }, () => {
 		signUpEmailPasswordMock.mockRejectedValueOnce(
 			new TypeError("Failed to fetch"),
 		)
-
 		await submitCredentials(wrapper)
 
 		// vee-validate's validation runs on its own scheduler, and the page
@@ -641,7 +621,6 @@ describe("<signup>", { concurrent: false }, () => {
 		mockEmailSignUp()
 		const wrapper = await mountSuspended(Signup)
 		mockAuthEndpoint("get-session", () => SESSION, "GET")
-
 		await submitCredentials(wrapper)
 
 		// vee-validate's validation and better-auth's requests run on their

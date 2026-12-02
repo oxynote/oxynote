@@ -57,7 +57,6 @@ describe("<TagEditMenu>", { concurrent: false }, () => {
 		const calls = mockEndpoint("PUT", UPDATE_URL, () => ({}))
 		const wrapper = await mountMenu()
 		await wrapper.get("input").setValue(" Live ")
-
 		await wrapper.get("form").trigger("submit")
 		await settleMutations()
 
@@ -75,7 +74,6 @@ describe("<TagEditMenu>", { concurrent: false }, () => {
 		const calls = mockEndpoint("PUT", UPDATE_URL, () => ({}))
 		const wrapper = await mountMenu()
 		await pickColor(wrapper, 3)
-
 		await wrapper.get("form").trigger("submit")
 		await settleMutations()
 
@@ -99,7 +97,6 @@ describe("<TagEditMenu>", { concurrent: false }, () => {
 		const calls = mockEndpoint("PUT", UPDATE_URL, () => ({}))
 		const wrapper = await mountMenu()
 		await wrapper.get("input").setValue(input)
-
 		await wrapper.get("form").trigger("submit")
 		await settleMutations()
 
@@ -110,7 +107,6 @@ describe("<TagEditMenu>", { concurrent: false }, () => {
 
 	it("says when another tag already uses the name", async ({ expect }) => {
 		const wrapper = await mountMenu()
-
 		await wrapper.get("input").setValue("Staging")
 
 		expect(wrapper.text()).toContain(t("sidebar.tag-edit-menu.name-taken"))
@@ -138,7 +134,6 @@ describe("<TagEditMenu>", { concurrent: false }, () => {
 		wrapper
 			.get("form")
 			.element.parentElement?.addEventListener("keydown", reachedMenu)
-
 		wrapper
 			.get(input.target)
 			.element.dispatchEvent(
@@ -172,7 +167,6 @@ describe("<TagEditMenu>", { concurrent: false }, () => {
 		})
 		const wrapper = await mountMenu()
 		await wrapper.get("input").setValue("Live")
-
 		await wrapper.get("form").trigger("submit")
 		await settleMutations()
 

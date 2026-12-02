@@ -166,7 +166,6 @@ describe("useDocumentFileAPI", { concurrent: false }, () => {
 			const uploadCalls = mockUploadEndpoint("/api/documents/doc-1/files")
 			const api = makeDocumentFileAPI()
 			const file = new File(["x"], "x.png", { type: "image/png" })
-
 			const uploaded = await api.uploadDocumentFile.mutateAsync({
 				documentId: "doc-1",
 				id: "block 1/a",
@@ -193,7 +192,6 @@ describe("useDocumentFileAPI", { concurrent: false }, () => {
 			const uploadCalls = mockUploadEndpoint("/api/documents/doc-1/files")
 			const api = makeDocumentFileAPI()
 			const file = new File(["x"], "x.zip", { type: "application/zip" })
-
 			await api.uploadDocumentFile.mutateAsync({
 				documentId: "doc-1",
 				id: "block-1",
@@ -258,7 +256,6 @@ describe("useDocumentFileAPI", { concurrent: false }, () => {
 			withHost({ files: { download } })
 			const onProgress = vi.fn()
 			const api = makeDocumentFileAPI()
-
 			const result = await api.downloadDocumentFile.mutateAsync({
 				src: "/api/documents/doc-1/files/block-1-notes.zip",
 				name: "notes.zip",

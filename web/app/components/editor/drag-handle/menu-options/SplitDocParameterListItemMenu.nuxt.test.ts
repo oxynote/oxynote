@@ -20,7 +20,6 @@ describe("<SplitDocParameterListItemMenu>", { concurrent: false }, () => {
 
 	it("offers to add a parameter on either side", async ({ expect }) => {
 		const { editor } = makeEditor()
-
 		await mountMenuOptions(SplitDocParameterListItemMenu, {
 			editor: editor,
 			hovered: hoveredBlock(9),
@@ -61,7 +60,6 @@ describe("<SplitDocParameterListItemMenu>", { concurrent: false }, () => {
 			editor: editor,
 			hovered: null,
 		})
-
 		menuItem(t(ADD_ABOVE)).click()
 
 		expect(commands).toEqual([])

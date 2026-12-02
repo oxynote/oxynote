@@ -317,7 +317,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 
 	it("stays out of the way until a comment is opened", async ({ expect }) => {
 		const editor = textDoc("hello world")
-
 		const wrapper = await mountRenderer(editor)
 
 		expect(popoverOpen(wrapper)).toBe(false)
@@ -327,7 +326,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		const editor = textDoc("hello world")
 		editor.commands.setTextSelection({ from: 1, to: 6 })
 		const wrapper = await mountRenderer(editor)
-
 		await api(wrapper).addNewComment("text-selection")
 		await nextTick()
 
@@ -341,7 +339,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		const editor = textDoc("hello world")
 		editor.commands.setTextSelection({ from: 1, to: 6 })
 		const wrapper = await mountRenderer(editor)
-
 		await api(wrapper).addNewComment("text-selection")
 
 		expect(editor.getHTML()).toContain("data-comment-id")
@@ -350,7 +347,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 	it("opens an empty thread for a whole block", async ({ expect }) => {
 		const editor = textDoc("hello world")
 		const wrapper = await mountRenderer(editor)
-
 		await api(wrapper).addNewComment(0)
 		await nextTick()
 
@@ -366,7 +362,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		const wrapper = await mountRenderer(editor)
 		await api(wrapper).addNewComment(0)
 		await flushPromises()
-
 		popover.height.value = 120
 		await flushPromises()
 
@@ -388,7 +383,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		popover.height.value = 120
 		await flushPromises()
 		const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView")
-
 		popover.height.value = 200
 		await flushPromises()
 
@@ -407,7 +401,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView")
 		const editor = textDoc("hello world")
 		const wrapper = await mountRenderer(editor)
-
 		await api(wrapper).addNewComment(0)
 		await flushPromises()
 
@@ -418,7 +411,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		seedAuthSession(null)
 		const editor = textDoc("hello world")
 		const wrapper = await mountRenderer(editor)
-
 		await api(wrapper).addNewComment(0)
 		await nextTick()
 
@@ -445,7 +437,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		editor.commands.addNodeComment(0, { nodeCommentId: COMMENT_ID })
 		seedComments([serverComment()])
 		const wrapper = await mountRenderer(editor)
-
 		await api(wrapper).selectComment({ textComment: false, id: COMMENT_ID })
 
 		// the thread list resolves asynchronously and each comment body is
@@ -465,7 +456,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		editor.commands.addNodeComment(0, { nodeCommentId: COMMENT_ID })
 		seedComments([serverComment({ userId: null })])
 		const wrapper = await mountRenderer(editor)
-
 		await api(wrapper).selectComment({ textComment: false, id: COMMENT_ID })
 
 		// the thread list resolves asynchronously, and the avatar component
@@ -500,7 +490,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 	}) => {
 		const editor = textDoc("hello world")
 		const wrapper = await mountRenderer(editor)
-
 		await api(wrapper).selectComment({ textComment: true, id: COMMENT_ID })
 		await nextTick()
 
@@ -524,7 +513,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 			}),
 		])
 		const wrapper = await mountRenderer(editor)
-
 		await api(wrapper).selectComment({ textComment: false, id: COMMENT_ID })
 
 		await vi.waitFor(() => {
@@ -554,7 +542,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 			}),
 		])
 		const wrapper = await mountRenderer(editor)
-
 		await api(wrapper).selectComment({ textComment: false, id: COMMENT_ID })
 
 		await vi.waitFor(() => {
@@ -591,7 +578,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 			expect(wrapper.text()).toContain("agreed")
 		}, WAIT_FOR_OPTIONS)
 		await openItemMenu(wrapper, 0)
-
 		menuItem(t("editor.comment-thread.delete-button")).click()
 		await settleMutations()
 
@@ -618,7 +604,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		)
 		mockEndpoint("GET", `/api/documents/${DOCUMENT_ID}/comments`, () => [])
 		await openItemMenu(wrapper, 0)
-
 		menuItem(t("editor.comment-thread.delete-button")).click()
 		await settleMutations()
 
@@ -651,7 +636,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 			}),
 		])
 		await openItemMenu(wrapper, 0)
-
 		menuItem(t("editor.comment-thread.delete-button")).click()
 		await settleMutations()
 
@@ -664,7 +648,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		const wrapper = await mountRenderer(editor)
 		await api(wrapper).addNewComment(0)
 		await nextTick()
-
 		await popoverButton(
 			wrapper,
 			t("editor.comment-thread.close-button"),
@@ -683,7 +666,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		const wrapper = await mountRenderer(editor)
 		await api(wrapper).selectComment({ textComment: true, id: COMMENT_ID })
 		await nextTick()
-
 		press(document.body)
 		await nextTick()
 
@@ -700,7 +682,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		const wrapper = await mountRenderer(editor)
 		await api(wrapper).selectComment({ textComment: true, id: COMMENT_ID })
 		await nextTick()
-
 		press(editor.view.dom)
 		await nextTick()
 
@@ -716,7 +697,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		const wrapper = await mountRenderer(editor)
 		await api(wrapper).selectComment({ textComment: false, id: COMMENT_ID })
 		await nextTick()
-
 		press(editor.view.nodeDOM(7) as Element)
 		await nextTick()
 
@@ -732,7 +712,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		const wrapper = await mountRenderer(editor)
 		await api(wrapper).selectComment({ textComment: false, id: COMMENT_ID })
 		await nextTick()
-
 		press(editor.view.nodeDOM(0) as Element)
 		await nextTick()
 
@@ -748,7 +727,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		const wrapper = await mountRenderer(editor)
 		await api(wrapper).addNewComment(0)
 		await nextTick()
-
 		press(handle)
 		await nextTick()
 
@@ -763,7 +741,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		const wrapper = await mountRenderer(editor)
 		await api(wrapper).addNewComment(0)
 		await nextTick()
-
 		press(wrapper.find(".z-popover").element)
 		await nextTick()
 
@@ -781,7 +758,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		const wrapper = await mountRenderer(editor)
 		await api(wrapper).addNewComment(0)
 		await nextTick()
-
 		press(indicator)
 		await nextTick()
 
@@ -805,7 +781,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		await trigger.trigger("pointerdown", { button: 0 })
 		await trigger.trigger("click")
 		await nextTick()
-
 		press(menuItem(t("editor.comment-thread.edit-start-button")))
 		await nextTick()
 
@@ -820,7 +795,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		const wrapper = await mountRenderer(editor)
 		await api(wrapper).selectComment({ textComment: false, id: COMMENT_ID })
 		await nextTick()
-
 		editor.chain().setTextSelection(6).deleteRange({ from: 7, to: 15 }).run()
 		await flushPromises()
 
@@ -837,7 +811,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		const wrapper = await mountRenderer(editor)
 		await api(wrapper).selectComment({ textComment: true, id: COMMENT_ID })
 		await nextTick()
-
 		editor.commands.deleteRange({ from: 1, to: 6 })
 		await flushPromises()
 
@@ -854,7 +827,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		const wrapper = await mountRenderer(editor)
 		await api(wrapper).selectComment({ textComment: false, id: COMMENT_ID })
 		await nextTick()
-
 		editor.view.dispatch(
 			editor.state.tr.delete(7, 15).setMeta(ySyncPluginKey, {}),
 		)
@@ -873,7 +845,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		const wrapper = await mountRenderer(editor)
 		await api(wrapper).selectComment({ textComment: false, id: COMMENT_ID })
 		await nextTick()
-
 		editor.commands.deleteRange({ from: 7, to: 15 })
 		await flushPromises()
 
@@ -896,7 +867,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		await nextTick()
 		commentEditor(wrapper).commands.setContent(commentBody("looks good"))
 		await flushPromises()
-
 		await popoverButton(
 			wrapper,
 			t("editor.comment-thread.comment-button"),
@@ -914,7 +884,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 	}) => {
 		const editor = textDoc("hello world")
 		const wrapper = await mountRenderer(editor)
-
 		await api(wrapper).addNewComment(0)
 		await nextTick()
 
@@ -931,7 +900,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		editor.commands.addNodeComment(0, { nodeCommentId: COMMENT_ID })
 		seedComments([serverComment()])
 		const wrapper = await mountRenderer(editor)
-
 		await api(wrapper).selectComment({ textComment: false, id: COMMENT_ID })
 		await nextTick()
 
@@ -950,7 +918,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		const wrapper = await mountRenderer(editor)
 		await api(wrapper).selectComment({ textComment: false, id: COMMENT_ID })
 		await nextTick()
-
 		await popoverButton(
 			wrapper,
 			t("editor.comment-thread.resolve-button"),
@@ -979,7 +946,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		const wrapper = await mountRenderer(editor)
 		await api(wrapper).selectComment({ textComment: false, id: COMMENT_ID })
 		await nextTick()
-
 		await popoverButton(
 			wrapper,
 			t("editor.comment-thread.resolve-button"),
@@ -1007,7 +973,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 			await api(wrapper).addNewComment(0)
 			await nextTick()
 			await writeDraft(wrapper, t("editor.comment-thread.comment-button"))
-
 			await popoverButton(
 				wrapper,
 				t("editor.comment-thread.comment-button"),
@@ -1026,7 +991,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 				`/api/documents/${DOCUMENT_ID}/comments/${COMMENT_ID}/status`,
 				(_c, event) => refuseForRole(event),
 			)
-
 			await popoverButton(
 				wrapper,
 				t("editor.comment-thread.resolve-button"),
@@ -1046,7 +1010,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 				(_c, event) => refuseForRole(event),
 			)
 			await writeDraft(wrapper, t("editor.comment-thread.reply-button"))
-
 			await popoverButton(
 				wrapper,
 				t("editor.comment-thread.reply-button"),
@@ -1068,7 +1031,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 			await openItemMenu(wrapper, 0)
 			menuItem(t("editor.comment-thread.edit-start-button")).click()
 			await nextTick()
-
 			await popoverButton(
 				wrapper,
 				t("editor.comment-thread.edit-button"),
@@ -1088,7 +1050,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 				(_c, event) => refuseForRole(event),
 			)
 			await openItemMenu(wrapper, 0)
-
 			menuItem(t("editor.comment-thread.delete-button")).click()
 			await settleMutations()
 
@@ -1107,7 +1068,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 			await openItemMenu(wrapper, 1)
 			menuItem(t("editor.comment-thread.edit-start-button")).click()
 			await nextTick()
-
 			await popoverButton(
 				wrapper,
 				t("editor.comment-thread.edit-button"),
@@ -1127,7 +1087,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 				(_c, event) => refuseForRole(event),
 			)
 			await openItemMenu(wrapper, 1)
-
 			menuItem(t("editor.comment-thread.delete-button")).click()
 			await settleMutations()
 
@@ -1205,7 +1164,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 			const wrapper = await mountDiffRenderer(content, diff)
 			await api(wrapper).addNewComment(0)
 			await nextTick()
-
 			await saveDraft(wrapper)
 
 			await vi.waitFor(() => {
@@ -1224,7 +1182,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 			const wrapper = await mountDiffRenderer(content, diff)
 			await api(wrapper).addNewComment("text-selection")
 			await nextTick()
-
 			await saveDraft(wrapper)
 
 			await vi.waitFor(() => {

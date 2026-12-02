@@ -26,7 +26,6 @@ describe("<MariaDBHelp>", () => {
 
 	it("links to the official documentation", async ({ expect }) => {
 		const wrapper = await mountSuspended(MariaDBHelp)
-
 		const link = wrapper.get("a")
 
 		expect(link.text()).toBe(

@@ -113,7 +113,6 @@ describe("<SearchHitRow>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			seedQueryData(["data-sources", "list"], [])
-
 			const wrapper = await mountRow({ type: "metricBlock" })
 
 			expect(renderedIconNames(wrapper)).toEqual(["lucide:chart-line"])
@@ -124,7 +123,6 @@ describe("<SearchHitRow>", { concurrent: false }, () => {
 
 		it("names the data source the block reads", async ({ expect }) => {
 			seedQueryData(["data-sources", "list"], [DATA_SOURCE])
-
 			const wrapper = await mountRow({
 				type: "metricBlock",
 				attrs: { dataSourceId: "ds1" },
@@ -139,7 +137,6 @@ describe("<SearchHitRow>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			seedQueryData(["data-sources", "list"], [DATA_SOURCE])
-
 			const wrapper = await mountRow({
 				type: "metricBlock",
 				attrs: { dataSourceId: "ds2" },

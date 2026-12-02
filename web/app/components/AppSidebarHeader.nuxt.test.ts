@@ -58,7 +58,6 @@ describe("<AppSidebarHeader>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountHeader("Acme Corp")
 		const header = wrapper.findComponent(AppSidebarHeader)
-
 		await header.get("[data-sidebar='menu-action']").trigger("click")
 
 		expect(header.emitted("create-new-item")).toHaveLength(1)
@@ -67,7 +66,6 @@ describe("<AppSidebarHeader>", { concurrent: false }, () => {
 	it("offers a viewer no compose action", async ({ expect }) => {
 		seedAuthSession({ id: "u1" })
 		seedAuthOrganization({ members: [{ userId: "u1", role: "viewer" }] })
-
 		const wrapper = await mountHeader("Acme Corp")
 
 		expect(wrapper.find("[data-sidebar='menu-action']").exists()).toBe(false)
@@ -87,7 +85,6 @@ describe("<AppSidebarHeader>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountHeader("Acme Corp")
-
 		await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
 
 		expect(
@@ -99,7 +96,6 @@ describe("<AppSidebarHeader>", { concurrent: false }, () => {
 		const wrapper = await mountHeader("Acme Corp")
 		const header = wrapper.findComponent(AppSidebarHeader)
 		await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
-
 		menuItem(t("sidebar.header.settings")).click()
 		await nextTick()
 
@@ -110,7 +106,6 @@ describe("<AppSidebarHeader>", { concurrent: false }, () => {
 		const wrapper = await mountHeader("Acme Corp")
 		const header = wrapper.findComponent(AppSidebarHeader)
 		await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
-
 		menuItem(t("sidebar.header.log-out")).click()
 		await nextTick()
 
@@ -142,7 +137,6 @@ describe("<AppSidebarHeader>", { concurrent: false }, () => {
 		const wrapper = await mountHeader("Acme Corp")
 		await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
 		await openAppearanceSubMenu()
-
 		menuItem(t("sidebar.header.appearance.auto")).click()
 		await nextTick()
 

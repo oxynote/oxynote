@@ -67,7 +67,6 @@ describe("<ShortcutModal>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		await mountModal()
-
 		const headings = Array.from(
 			document.body.querySelectorAll("[data-slot='dialog-content'] h3"),
 		).map((heading) => heading.textContent)
@@ -112,7 +111,6 @@ describe("<ShortcutModal>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		await mountModal()
-
 		const withMarkdown = allItems.filter((item) => item.shortcut)
 
 		expect(withMarkdown.length).toBeGreaterThan(0)
@@ -135,7 +133,6 @@ describe("<ShortcutModal>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		await mountModal()
-
 		const section = document.body.querySelector(
 			"[data-shortcut-section='slash-commands']",
 		)
@@ -156,7 +153,6 @@ describe("<ShortcutModal>", { concurrent: false }, () => {
 
 	it("closes when the close button is pressed", async ({ expect }) => {
 		const wrapper = await mountModal()
-
 		teleportedButton(t("general.modal-close-screen-reader-hint")).click()
 		await nextTick()
 

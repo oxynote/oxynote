@@ -121,7 +121,6 @@ describe("resolveBranchId", () => {
 		expect,
 	}) => {
 		const core = stubCore()
-
 		const branchId = await resolveBranchId(core, "doc1", "branch1")
 
 		expect(branchId).toBe("branch1")
@@ -146,7 +145,6 @@ describe("resolveBranchId", () => {
 				protected: false,
 			},
 		])
-
 		const branchId = await resolveBranchId(core, "doc1", "default")
 
 		expect(branchId).toBe("branch-1")
@@ -194,7 +192,6 @@ describe("createDocumentHooks", () => {
 				core,
 				log: stubLog(),
 			})
-
 			const result = await hooks.onAuthenticate({
 				connectionConfig: { readOnly: false },
 				documentName: "doc1-branch1",
@@ -292,7 +289,6 @@ describe("createDocumentHooks", () => {
 			])
 			const hooks = hooksWith(core)
 			const connectionConfig = { readOnly: false }
-
 			await hooks.onAuthenticate({
 				connectionConfig,
 				documentName: "doc1-branch1",
@@ -325,7 +321,6 @@ describe("createDocumentHooks", () => {
 			])
 			const hooks = hooksWith(core)
 			const connectionConfig = { readOnly: false }
-
 			await hooks.onAuthenticate({
 				connectionConfig,
 				documentName: "doc1-default",
@@ -473,7 +468,6 @@ describe("createDocumentHooks", () => {
 		}) => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
-
 			await hooks.onAuthenticate({
 				connectionConfig: { readOnly: false },
 				documentName: "doc1-branch1",
@@ -599,7 +593,6 @@ describe("createDocumentHooks", () => {
 			const hooks = hooksWith(core)
 			const doc = seededDocument()
 			await hooks.afterLoadDocument({ document: doc })
-
 			const origin = applyRemote(doc, (client) => {
 				contentText(client).format(0, 7, {
 					"comment--Q29tbWVu": {
@@ -631,7 +624,6 @@ describe("createDocumentHooks", () => {
 			const hooks = hooksWith(core)
 			const doc = seededDocument()
 			await hooks.afterLoadDocument({ document: doc })
-
 			const origin = applyRemote(doc, (client) => {
 				titleText(client).insert(0, "New ")
 			})
@@ -671,7 +663,6 @@ describe("createDocumentHooks", () => {
 			const hooks = hooksWith(core)
 			const doc = seededDocument()
 			await hooks.afterLoadDocument({ document: doc })
-
 			const origin = applyRemote(doc, (client) => {
 				const icon = client.getText("icon")
 
@@ -704,7 +695,6 @@ describe("createDocumentHooks", () => {
 			const hooks = hooksWith(core)
 			const doc = seededDocument()
 			await hooks.afterLoadDocument({ document: doc })
-
 			applyRemote(doc, (client) => {
 				contentText(client).format(0, 7, { bold: {} })
 			})
@@ -740,7 +730,6 @@ describe("createDocumentHooks", () => {
 		}) => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
-
 			await hooks.onChange({
 				context: { session: SESSION },
 				documentName: "doc1-branch1",
@@ -759,7 +748,6 @@ describe("createDocumentHooks", () => {
 		it("records each editor once", async ({ expect }) => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
-
 			await hooks.onChange({
 				context: { session: SESSION },
 				documentName: "doc1-branch1",
@@ -794,7 +782,6 @@ describe("createDocumentHooks", () => {
 		it("moves the latest editor to the end", async ({ expect }) => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
-
 			await hooks.onChange({
 				context: { session: SESSION },
 				documentName: "doc1-branch1",
@@ -831,7 +818,6 @@ describe("createDocumentHooks", () => {
 		}) => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
-
 			await hooks.onChange({
 				context: { userId: "user-3" },
 				documentName: "doc1-branch1",
@@ -850,7 +836,6 @@ describe("createDocumentHooks", () => {
 		it("credits a socket edit to the user", async ({ expect }) => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
-
 			await hooks.onChange({
 				context: {
 					session: SESSION,
@@ -883,7 +868,6 @@ describe("createDocumentHooks", () => {
 		}) => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
-
 			await hooks.onChange({
 				context: {
 					userId: "user-3",
@@ -916,7 +900,6 @@ describe("createDocumentHooks", () => {
 		}) => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
-
 			await hooks.onChange({
 				context: { session: SESSION },
 				documentName: "doc1-branch1",
@@ -966,7 +949,6 @@ describe("createDocumentHooks", () => {
 		}) => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
-
 			await hooks.onChange({
 				context: { session: SESSION },
 				documentName: "doc1-branch1",
@@ -991,7 +973,6 @@ describe("createDocumentHooks", () => {
 		}) => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
-
 			await hooks.onChange({
 				context: null,
 				documentName: "doc1-branch1",
@@ -1012,7 +993,6 @@ describe("createDocumentHooks", () => {
 		}) => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
-
 			await hooks.onChange({
 				context: { session: SESSION },
 				documentName: "doc1-branch1",
@@ -1044,7 +1024,6 @@ describe("createDocumentHooks", () => {
 				).toString("base64"),
 			})
 			const hooks = hooksWith(core)
-
 			const ydoc = await hooks.onLoadDocument({
 				documentName: "doc1-branch1",
 			})
@@ -1082,7 +1061,6 @@ describe("createDocumentHooks", () => {
 				rawContent: null,
 			})
 			const hooks = hooksWith(core)
-
 			const ydoc = await hooks.onLoadDocument({
 				documentName: "doc1-branch1",
 			})
@@ -1103,7 +1081,6 @@ describe("createDocumentHooks", () => {
 		}) => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
-
 			await hooks.onLoadDocument({
 				documentName: "doc1-branch1",
 			})
@@ -1129,7 +1106,6 @@ describe("createDocumentHooks", () => {
 				rawContent: null,
 			})
 			const hooks = hooksWith(core)
-
 			const ydoc = await hooks.onLoadDocument({
 				documentName: "doc1-branch1",
 			})
@@ -1181,7 +1157,6 @@ describe("createDocumentHooks", () => {
 				},
 			])
 			const hooks = hooksWith(core)
-
 			await hooks.onLoadDocument({
 				documentName: "doc1-default",
 			})
@@ -1202,7 +1177,6 @@ describe("createDocumentHooks", () => {
 				new Error("core unreachable"),
 			)
 			const hooks = hooksWith(core)
-
 			const ydoc = await hooks.onLoadDocument({
 				documentName: "doc1-branch1",
 			})
@@ -1244,12 +1218,10 @@ describe("createDocumentHooks", () => {
 			const hooks = hooksWith(core)
 			const doc = seededDocument()
 			await hooks.afterLoadDocument({ document: doc })
-
 			const stored = hooks.onStoreDocument({
 				documentName: "doc1-default",
 				document: doc,
 			})
-
 			const origin = applyRemote(doc, (client) => {
 				titleText(client).insert(0, "New ")
 			})
@@ -1289,7 +1261,6 @@ describe("createDocumentHooks", () => {
 		}) => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
-
 			await hooks.onStoreDocument({
 				documentName: "doc1-branch1",
 				document: seededDocument("Runbook"),
@@ -1312,7 +1283,6 @@ describe("createDocumentHooks", () => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
 			const document = seededDocument()
-
 			await hooks.onStoreDocument({
 				documentName: "doc1-branch1",
 				document,
@@ -1332,7 +1302,6 @@ describe("createDocumentHooks", () => {
 		}) => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
-
 			await hooks.onChange({
 				context: { session: SESSION },
 				documentName: "doc1-branch1",
@@ -1357,7 +1326,6 @@ describe("createDocumentHooks", () => {
 		}) => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
-
 			await hooks.onStoreDocument({
 				documentName: "doc1-branch1",
 				document: connectedDocument(),
@@ -1374,7 +1342,6 @@ describe("createDocumentHooks", () => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
 			const document = seededDocument()
-
 			await hooks.onChange({
 				context: { system: true },
 				documentName: "doc1-branch1",
@@ -1398,7 +1365,6 @@ describe("createDocumentHooks", () => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
 			const document = seededDocument()
-
 			await hooks.onChange({
 				context: { system: true },
 				documentName: "doc1-branch1",
@@ -1424,7 +1390,6 @@ describe("createDocumentHooks", () => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
 			const document = seededDocument()
-
 			await hooks.onChange({
 				context: { system: true },
 				documentName: "doc1-branch1",
@@ -1490,7 +1455,6 @@ describe("createDocumentHooks", () => {
 		}) => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
-
 			await hooks.onChange({
 				context: { session: SESSION },
 				documentName: "doc1-branch1",
@@ -1647,7 +1611,6 @@ describe("createDocumentHooks", () => {
 				seededDocument("Runbook"),
 				"pending",
 			)
-
 			await hooks.flushDocument(server, "doc1-branch1")
 
 			expect(executeNow).toHaveBeenCalledWith(
@@ -1669,7 +1632,6 @@ describe("createDocumentHooks", () => {
 				null,
 				"pending",
 			)
-
 			await hooks.flushDocument(server, "doc1-branch1")
 
 			expect(executeNow).toHaveBeenCalledTimes(0)
@@ -1686,7 +1648,6 @@ describe("createDocumentHooks", () => {
 				seededDocument(),
 				"idle",
 			)
-
 			await hooks.flushDocument(server, "doc1-branch1")
 
 			expect(executeNow).toHaveBeenCalledTimes(0)
@@ -1744,7 +1705,6 @@ describe("createDocumentHooks", () => {
 				documentName: "doc1-branch1",
 				document,
 			})
-
 			let flushed = false
 			const flush = hooks
 				.flushDocument(server, "doc1-branch1")
@@ -1849,7 +1809,6 @@ describe("resetConnections", () => {
 				],
 			]),
 		}
-
 		resetConnections(server, "doc1-branch1")
 
 		expect(other.webSocket.close).toHaveBeenCalledTimes(0)
@@ -1910,7 +1869,6 @@ describe("closeUserConnections", () => {
 				],
 			]),
 		}
-
 		closeUserConnections(server, "user-1")
 
 		for (const connection of [first, second]) {
@@ -1940,7 +1898,6 @@ describe("closeUserConnections", () => {
 				],
 			]),
 		}
-
 		closeUserConnections(server, "user-1")
 
 		expect(direct.webSocket.close).toHaveBeenCalledTimes(0)
@@ -1964,7 +1921,6 @@ describe("createHocuspocus", () => {
 		const logger = instance.configuration.extensions[0] as {
 			configuration: { log: (...args: unknown[]) => void }
 		}
-
 		logger.configuration.log("onStoreDocument", "doc-1")
 
 		expect(log.debug.mock.calls).toEqual([
@@ -2015,7 +1971,6 @@ describe("createHocuspocus", () => {
 			core,
 			log: stubLog(),
 		})
-
 		await flushDocument("doc1-branch1")
 
 		expect(core.storeBranchContent).toHaveBeenCalledTimes(0)

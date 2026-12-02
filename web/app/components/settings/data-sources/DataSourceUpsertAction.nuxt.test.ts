@@ -202,7 +202,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			await fields(wrapper).url.setValue("http://prometheus.test")
 			await fields(wrapper).username.setValue("reader")
 			await fields(wrapper).password.setValue("secret")
-
 			await submit(wrapper)
 
 			expect(calls).toHaveLength(1)
@@ -228,7 +227,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			await fields(wrapper).username.setValue("reader")
 			await fields(wrapper).password.setValue("secret")
 			await fields(wrapper).caCertificate.setValue(CA_CERTIFICATE)
-
 			await submit(wrapper)
 
 			expect(calls).toHaveLength(1)
@@ -254,7 +252,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			})
 			await fields(wrapper).name.setValue("Prod metrics")
 			await fields(wrapper).url.setValue("http://prometheus.test")
-
 			await submit(wrapper)
 
 			expect(calls[0]?.body).toMatchObject({
@@ -280,7 +277,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			await fields(wrapper).name.setValue("Prod metrics")
 			await fields(wrapper).url.setValue("https://prometheus.test")
 			await fields(wrapper).caCertificate.setValue(CA_CERTIFICATE)
-
 			await submit(wrapper)
 
 			expect(calls[0]?.body).toMatchObject({
@@ -301,7 +297,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			})
 			await fields(wrapper).name.setValue("Prod metrics")
 			await fields(wrapper).url.setValue("http://prometheus.test")
-
 			await submit(wrapper)
 
 			expect(toast.custom).toHaveBeenCalledTimes(1)
@@ -317,7 +312,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			})
 			await fields(wrapper).name.setValue("Prod metrics")
 			await fields(wrapper).url.setValue("not-a-url")
-
 			await submit(wrapper)
 
 			expect(calls).toHaveLength(0)
@@ -332,7 +326,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 				creationType: DataSourceType.Prometheus,
 			})
 			await fields(wrapper).url.setValue("http://prometheus.test")
-
 			await submit(wrapper)
 
 			expect(calls).toHaveLength(0)
@@ -380,7 +373,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			})
 			await fields(wrapper).name.setValue("Prod metrics")
 			await fields(wrapper).url.setValue("http://prometheus.test")
-
 			await submit(wrapper)
 
 			expect(toast.custom).toHaveBeenCalledTimes(1)
@@ -398,7 +390,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			})
 			await fields(wrapper).name.setValue("Prod metrics")
 			await fields(wrapper).url.setValue("http://prometheus.test")
-
 			await submit(wrapper)
 
 			expect(raisedToasts()).toMatchObject([
@@ -416,7 +407,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			const wrapper = await mountAction({
 				creationType: DataSourceType.Prometheus,
 			})
-
 			await findButtonByText(
 				wrapper,
 				t("settings.action-modals.data-source-upsert.cancel-button"),
@@ -485,7 +475,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			)
 			const wrapper = await mountAction({ updateTarget: EXISTING_WITH_LOGIN })
 			await at(resetButtons(wrapper), 1).trigger("click")
-
 			await submit(wrapper)
 
 			expect(fields(wrapper).password.attributes("disabled")).toBeUndefined()
@@ -504,7 +493,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			const wrapper = await mountAction({ updateTarget: EXISTING_WITH_LOGIN })
 			await at(resetButtons(wrapper), 0).trigger("click")
 			await fields(wrapper).username.setValue("reader")
-
 			await submit(wrapper)
 
 			expect(calls[0]?.body).toEqual({
@@ -516,7 +504,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const wrapper = await mountAction({ updateTarget: EXISTING_WITH_LOGIN })
-
 			await fields(wrapper).url.setValue("http://other.test")
 
 			expect(wrapper.text()).toContain(
@@ -537,7 +524,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			)
 			const wrapper = await mountAction({ updateTarget: EXISTING })
 			await fields(wrapper).name.setValue("Staging metrics")
-
 			await submit(wrapper)
 
 			expect(calls).toHaveLength(1)
@@ -552,7 +538,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			)
 			const wrapper = await mountAction({ updateTarget: EXISTING })
 			await fields(wrapper).password.setValue("new-secret")
-
 			await submit(wrapper)
 
 			expect(calls[0]?.body).toEqual({
@@ -568,7 +553,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			)
 			const wrapper = await mountAction({ updateTarget: EXISTING })
 			await fields(wrapper).caCertificate.setValue(CA_CERTIFICATE)
-
 			await submit(wrapper)
 
 			expect(calls[0]?.body).toEqual({
@@ -596,7 +580,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			)
 			const wrapper = await mountAction({ updateTarget: EXISTING_WITH_CA })
 			await at(resetButtons(wrapper), 0).trigger("click")
-
 			await submit(wrapper)
 
 			expect(
@@ -619,7 +602,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			const wrapper = await mountAction({ updateTarget: EXISTING_WITH_CA })
 			await at(resetButtons(wrapper), 0).trigger("click")
 			await fields(wrapper).caCertificate.setValue(CA_CERTIFICATE)
-
 			await submit(wrapper)
 
 			expect(calls[0]?.body).toEqual({
@@ -631,7 +613,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const wrapper = await mountAction({ updateTarget: EXISTING_WITH_CA })
-
 			await fields(wrapper).url.setValue("http://other.test")
 
 			expect(
@@ -652,7 +633,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			const wrapper = await mountAction({ updateTarget: EXISTING })
 			await fields(wrapper).url.setValue("http://other.test")
 			await fields(wrapper).password.setValue("new-secret")
-
 			await submit(wrapper)
 
 			expect(calls[0]?.body).toEqual({
@@ -668,7 +648,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 				() => ({ id: EXISTING.id }),
 			)
 			const wrapper = await mountAction({ updateTarget: EXISTING })
-
 			await submit(wrapper)
 
 			expect(calls).toHaveLength(0)
@@ -683,7 +662,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			}))
 			const wrapper = await mountAction({ updateTarget: EXISTING })
 			await fields(wrapper).name.setValue("Staging metrics")
-
 			await submit(wrapper)
 
 			expect(toast.custom).toHaveBeenCalledTimes(1)
@@ -698,7 +676,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			)
 			const wrapper = await mountAction({ updateTarget: EXISTING })
 			await fields(wrapper).name.setValue("Staging metrics")
-
 			await submit(wrapper)
 
 			expect(toast.custom).toHaveBeenCalledTimes(1)
@@ -713,7 +690,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			})
 			const wrapper = await mountAction({ updateTarget: EXISTING })
 			await fields(wrapper).name.setValue("Staging metrics")
-
 			await submit(wrapper)
 
 			expect(toast.custom).toHaveBeenCalledTimes(1)
@@ -728,7 +704,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			)
 			const wrapper = await mountAction({ updateTarget: EXISTING })
 			await fields(wrapper).name.setValue("Staging metrics")
-
 			await submit(wrapper)
 
 			expect(raisedToasts()).toMatchObject([
@@ -769,9 +744,7 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			const wrapper = await mountAction({
 				creationType: DataSourceType.Prometheus,
 			})
-
 			await openKindMenu(wrapper)
-
 			const items = kindMenuItems()
 
 			expect(
@@ -827,7 +800,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			await tokenFields(wrapper).name.setValue("Prod metrics")
 			await tokenFields(wrapper).url.setValue("http://prometheus.test")
 			await tokenFields(wrapper).token.setValue("secret")
-
 			await submit(wrapper)
 
 			expect(calls[0]?.body).toMatchObject({
@@ -859,7 +831,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			await fields(wrapper).name.setValue("Prod db")
 			await fields(wrapper).url.setValue("postgresql://db.test:5432/main")
 			await fields(wrapper).username.setValue("reader")
-
 			await submit(wrapper)
 
 			expect(calls[0]?.body).toMatchObject({
@@ -881,7 +852,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			await tokenFields(wrapper).url.setValue("https://loki.test")
 			await tokenFields(wrapper).token.setValue("secret")
 			await tokenFields(wrapper).caCertificate.setValue(CA_CERTIFICATE)
-
 			await submit(wrapper)
 
 			expect(kindTrigger(wrapper).text()).toBe(kindTitle("token"))
@@ -910,7 +880,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			await fields(wrapper).name.setValue("Prod metrics")
 			await fields(wrapper).url.setValue("http://prometheus.test")
 			await fields(wrapper).username.setValue("reader")
-
 			await wrapper.get("form").trigger("submit")
 			// validation has run and the submit waits out its spinner delay
 			await vi.advanceTimersByTimeAsync(100)
@@ -938,7 +907,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			await pickKind(wrapper, "token")
 			await tokenFields(wrapper).name.setValue("Prod metrics")
 			await tokenFields(wrapper).url.setValue("http://prometheus.test")
-
 			await submit(wrapper)
 
 			expect(calls).toHaveLength(0)
@@ -952,7 +920,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 				creationType: DataSourceType.Prometheus,
 			})
 			await pickKind(wrapper, "token")
-
 			await openPopover(at(helpButtons(wrapper), 0))
 
 			expect(document.body.textContent).toContain(
@@ -983,7 +950,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			)
 			const wrapper = await mountAction({ updateTarget: EXISTING_WITH_TOKEN })
 			await tokenFields(wrapper).name.setValue("Staging metrics")
-
 			await submit(wrapper)
 
 			expect(calls[0]?.body).toEqual({ name: "Staging metrics" })
@@ -998,7 +964,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			const wrapper = await mountAction({ updateTarget: EXISTING_WITH_TOKEN })
 			await at(resetButtons(wrapper), 0).trigger("click")
 			await tokenFields(wrapper).token.setValue("rotated")
-
 			await submit(wrapper)
 
 			expect(calls[0]?.body).toEqual({
@@ -1044,7 +1009,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			const wrapper = await mountAction({ updateTarget: EXISTING_WITH_TOKEN })
 			await pickKind(wrapper, "basic")
 			await fields(wrapper).username.setValue("reader")
-
 			await submit(wrapper)
 
 			expect(calls[0]?.body).toEqual({
@@ -1061,7 +1025,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			const wrapper = await mountAction({ updateTarget: EXISTING_WITH_TOKEN })
 			await tokenFields(wrapper).url.setValue("http://other.test")
 			await tokenFields(wrapper).token.setValue("secret")
-
 			await submit(wrapper)
 
 			expect(calls[0]?.body).toEqual({
@@ -1140,7 +1103,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 				creationType: DataSourceType.Supabase,
 			})
 			const help = helpButtons(wrapper)
-
 			await openPopover(at(help, 0))
 
 			expect(help).toHaveLength(2)
@@ -1158,7 +1120,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			const wrapper = await mountAction({
 				creationType: DataSourceType.Supabase,
 			})
-
 			await openPopover(at(helpButtons(wrapper), 1))
 
 			expect(document.body.textContent).toContain(
@@ -1174,7 +1135,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 				creationType: DataSourceType.PostgreSQL,
 			})
 			const help = helpButtons(wrapper)
-
 			await openPopover(at(help, 0))
 
 			expect(help).toHaveLength(1)

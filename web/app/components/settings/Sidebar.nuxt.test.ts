@@ -90,7 +90,6 @@ describe("<Sidebar>", { concurrent: false }, () => {
 
 	it("emits select with the id of the clicked page", async ({ expect }) => {
 		const wrapper = await mountSidebar()
-
 		await findButtonByText(wrapper, "People page").trigger("click")
 
 		expect(wrapper.emitted("select")).toEqual([["members"]])
@@ -98,7 +97,6 @@ describe("<Sidebar>", { concurrent: false }, () => {
 
 	it("shows the version on a build that has one", async ({ expect }) => {
 		useRuntimeConfig().public.appVersion = "1.2.3"
-
 		const wrapper = await mountSidebar()
 
 		expect(wrapper.text()).toContain(
@@ -108,7 +106,6 @@ describe("<Sidebar>", { concurrent: false }, () => {
 
 	it("leaves the version out on a build without one", async ({ expect }) => {
 		useRuntimeConfig().public.appVersion = ""
-
 		const wrapper = await mountSidebar()
 
 		expect(wrapper.text()).not.toContain(

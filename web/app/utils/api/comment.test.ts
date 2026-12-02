@@ -50,7 +50,6 @@ describe("markDocumentCommentDeleted", () => {
 		expect,
 	}) => {
 		const replies = [reply("r1", "u1", "2024-06-01T12:00:00Z")]
-
 		const result = markDocumentCommentDeleted(comment(replies))
 
 		expect(result).toEqual({

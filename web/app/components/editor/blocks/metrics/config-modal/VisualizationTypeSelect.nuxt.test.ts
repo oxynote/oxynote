@@ -86,7 +86,6 @@ describe("<VisualizationTypeSelect>", { concurrent: false }, () => {
 		useEditorMeta().setEditable(false)
 		const config = configWith(GenericQueryChartType.Line)
 		const wrapper = await mountTypeSelect({ modelValue: config })
-
 		await at(tiles(wrapper), BAR).trigger("click")
 
 		expect(config.visualizationType).toBe(GenericQueryChartType.Line)
@@ -96,7 +95,6 @@ describe("<VisualizationTypeSelect>", { concurrent: false }, () => {
 		useEditorStore().setReviewableDiffActive(true)
 		const config = configWith(GenericQueryChartType.Line)
 		const wrapper = await mountTypeSelect({ modelValue: config })
-
 		await at(tiles(wrapper), BAR).trigger("click")
 
 		expect(config.visualizationType).toBe(GenericQueryChartType.Line)
@@ -104,7 +102,6 @@ describe("<VisualizationTypeSelect>", { concurrent: false }, () => {
 
 	it("changes nothing when there is no config to edit", async ({ expect }) => {
 		const wrapper = await mountTypeSelect({})
-
 		await at(tiles(wrapper), BAR).trigger("click")
 
 		expect(wrapper.emitted("update:modelValue")).toBeUndefined()

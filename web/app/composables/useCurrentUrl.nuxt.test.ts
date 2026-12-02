@@ -24,7 +24,6 @@ describe("useCurrentUrl", () => {
 	describe("createCurrentUrl", () => {
 		it("builds the url from the app base and the route path", () => {
 			arrange("/docs/abc?x=1")
-
 			const { createCurrentUrl } = useCurrentUrl()
 
 			expect(createCurrentUrl().toString()).toBe(
@@ -34,7 +33,6 @@ describe("useCurrentUrl", () => {
 
 		it("falls back to the root path when the route path is empty", () => {
 			arrange("")
-
 			const { createCurrentUrl } = useCurrentUrl()
 
 			expect(createCurrentUrl().toString()).toBe("http://test.local/")
@@ -42,7 +40,6 @@ describe("useCurrentUrl", () => {
 
 		it("sets the hash when one is given", () => {
 			arrange("/docs/abc")
-
 			const { createCurrentUrl } = useCurrentUrl()
 
 			expect(createCurrentUrl({ hash: "section-2" }).hash).toBe("#section-2")
@@ -50,7 +47,6 @@ describe("useCurrentUrl", () => {
 
 		it("clears the hash when null is given", () => {
 			arrange("/docs/abc#old")
-
 			const { createCurrentUrl } = useCurrentUrl()
 
 			expect(createCurrentUrl({ hash: null }).hash).toBe("")
@@ -60,7 +56,6 @@ describe("useCurrentUrl", () => {
 	describe("currentUrl", () => {
 		it("exposes the current route as a computed url", () => {
 			arrange("/docs/abc")
-
 			const { currentUrl } = useCurrentUrl()
 
 			expect(currentUrl.value.toString()).toBe("http://test.local/docs/abc")

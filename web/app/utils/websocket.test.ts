@@ -89,7 +89,6 @@ describe("WsState", { concurrent: false }, () => {
 	describe("subscribe", () => {
 		it("sends a subscription message for a new topic", ({ expect }) => {
 			const { ws, state } = makeState()
-
 			state.subscribe(TOPIC, vi.fn())
 
 			expect(sentMessages(ws)).toEqual([{ topic: `sub~${TOPIC}`, id: 1 }])
@@ -98,7 +97,6 @@ describe("WsState", { concurrent: false }, () => {
 		it("does not send anything without a socket", ({ expect }) => {
 			const ws = fakeWs()
 			const state = new WsState(1_000_000)
-
 			state.subscribe(TOPIC, vi.fn())
 
 			expect(sentMessages(ws)).toHaveLength(0)
@@ -110,7 +108,6 @@ describe("WsState", { concurrent: false }, () => {
 			const { ws, state } = makeState()
 			const first = vi.fn()
 			const second = vi.fn()
-
 			state.subscribe(TOPIC, first)
 			state.subscribe(TOPIC, second)
 			confirm(state, 1)
@@ -133,7 +130,6 @@ describe("WsState", { concurrent: false }, () => {
 		it("ignores publishes for unconfirmed topics", ({ expect }) => {
 			const { state } = makeState()
 			const fn = vi.fn()
-
 			state.subscribe(TOPIC, fn)
 			state.processMessage(
 				messageEvent({ topic: `pub~${TOPIC}`, payload: { x: 1 } }),
@@ -145,7 +141,6 @@ describe("WsState", { concurrent: false }, () => {
 		it("ignores non-publish payloads", ({ expect }) => {
 			const { state } = makeState()
 			const fn = vi.fn()
-
 			state.subscribe(TOPIC, fn)
 			confirm(state, 1)
 			state.processMessage(
@@ -162,7 +157,6 @@ describe("WsState", { concurrent: false }, () => {
 		}) => {
 			const { ws, state } = makeState()
 			const fn = vi.fn()
-
 			const unsubscribe = state.subscribe(TOPIC, fn)
 			confirm(state, 1)
 			unsubscribe()
@@ -181,7 +175,6 @@ describe("WsState", { concurrent: false }, () => {
 			const { ws, state } = makeState()
 			const leaving = vi.fn()
 			const staying = vi.fn()
-
 			const unsubscribe = state.subscribe(TOPIC, leaving)
 			state.subscribe(TOPIC, staying)
 			confirm(state, 1)
@@ -202,7 +195,6 @@ describe("WsState", { concurrent: false }, () => {
 
 		it("ignores repeated unsubscriptions", ({ expect }) => {
 			const { ws, state } = makeState()
-
 			const unsubscribe = state.subscribe(TOPIC, vi.fn())
 			unsubscribe()
 			unsubscribe()
@@ -218,7 +210,6 @@ describe("WsState", { concurrent: false }, () => {
 		it("ignores confirmations for unknown message ids", ({ expect }) => {
 			const { state } = makeState()
 			const fn = vi.fn()
-
 			state.subscribe(TOPIC, fn)
 			confirm(state, 999)
 			state.processMessage(messageEvent({ topic: `pub~${TOPIC}`, payload: {} }))
@@ -231,7 +222,6 @@ describe("WsState", { concurrent: false }, () => {
 		}) => {
 			const { state } = makeState()
 			const fn = vi.fn()
-
 			const unsubscribe = state.subscribe(TOPIC, fn)
 			unsubscribe()
 			confirm(state, 1)
@@ -245,7 +235,6 @@ describe("WsState", { concurrent: false }, () => {
 		it("marks all topics unconfirmed when the socket drops", ({ expect }) => {
 			const { state } = makeState()
 			const fn = vi.fn()
-
 			state.subscribe(TOPIC, fn)
 			confirm(state, 1)
 			state.ws = null
@@ -258,7 +247,6 @@ describe("WsState", { concurrent: false }, () => {
 	describe("resubscribeAll", () => {
 		it("resends subscriptions for every topic", ({ expect }) => {
 			const { ws, state } = makeState()
-
 			state.subscribe(TOPIC, vi.fn())
 			confirm(state, 1)
 			state.resubscribeAll()

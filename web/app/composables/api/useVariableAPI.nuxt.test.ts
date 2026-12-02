@@ -69,7 +69,6 @@ describe("useVariableAPI", { concurrent: false }, () => {
 		it("fetches the groups with their variables", async ({ expect }) => {
 			const calls = mockEndpoint("GET", TREE_URL, () => makeTree())
 			const api = makeVariableAPI()
-
 			await api.fetchVariables.refresh()
 
 			expect.soft(calls).toHaveLength(1)
@@ -81,7 +80,6 @@ describe("useVariableAPI", { concurrent: false }, () => {
 				throw createError({ status: 400 })
 			})
 			const api = makeVariableAPI()
-
 			await api.fetchVariables.refresh()
 
 			expect.soft(calls).toHaveLength(1)
@@ -102,7 +100,6 @@ describe("useVariableAPI", { concurrent: false }, () => {
 				makeListVariable(),
 			)
 			const api = makeVariableAPI()
-
 			const created = await api.createVariable.mutateAsync(LIST_REQ)
 			await flushPromises()
 
@@ -145,7 +142,6 @@ describe("useVariableAPI", { concurrent: false }, () => {
 				makeListVariable(),
 			)
 			const api = makeVariableAPI()
-
 			await api.createVariable.mutateAsync(LIST_REQ)
 			await flushPromises()
 
@@ -294,7 +290,6 @@ describe("useVariableAPI", { concurrent: false }, () => {
 			mockTree()
 			const put = mockSnapshotEndpoint("PUT", `/api/variables/${VAR_LIST}`)
 			const api = makeVariableAPI()
-
 			await api.updateVariable.mutateAsync({
 				id: VAR_LIST,
 				req: { ...LIST_REQ, groupId: GROUP_B },
@@ -352,7 +347,6 @@ describe("useVariableAPI", { concurrent: false }, () => {
 			mockTree()
 			const put = mockSnapshotEndpoint("PUT", `/api/variables/${input.id}`)
 			const api = makeVariableAPI()
-
 			await api.updateVariable.mutateAsync(input)
 
 			const variable = findVariable(put.snapshots[0], input.id)
@@ -442,7 +436,6 @@ describe("useVariableAPI", { concurrent: false }, () => {
 			const treeCalls = mockTree()
 			const del = mockDeferredEndpoint("DELETE", `/api/variables/${VAR_TEXT}`)
 			const api = makeVariableAPI()
-
 			const pending = api.deleteVariable.mutateAsync(VAR_TEXT)
 			await del.reached
 
@@ -497,7 +490,6 @@ describe("useVariableAPI", { concurrent: false }, () => {
 				`/api/variables/${VAR_TEXT}/default`,
 			)
 			const api = makeVariableAPI()
-
 			await api.setVariableDefault.mutateAsync({
 				id: VAR_TEXT,
 				req: { value: "ap-south-1" },
@@ -605,7 +597,6 @@ describe("useVariableAPI", { concurrent: false }, () => {
 				req: { value: "us-east-1" },
 			})
 			await Promise.all([listPut.reached, textPut.reached])
-
 			listPut.resolve(null)
 			await listSave
 			await flushPromises()
@@ -733,7 +724,6 @@ describe("useVariableAPI", { concurrent: false }, () => {
 				makeGroup(GROUP_B, "Teams"),
 			)
 			const api = makeVariableAPI()
-
 			const created = await api.createVariableGroup.mutateAsync({
 				groupName: "Services",
 				color: "orange",
@@ -771,7 +761,6 @@ describe("useVariableAPI", { concurrent: false }, () => {
 			const treeCalls = mockTree()
 			const post = mockSnapshotEndpoint("POST", "/api/variables/groups")
 			const api = makeVariableAPI()
-
 			await api.createVariableGroup.mutateAsync({
 				groupName: "Services",
 				color: "orange",

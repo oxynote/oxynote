@@ -40,7 +40,6 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		await mountPanel()
-
 		await openHookSubMenu(TITLE)
 
 		expect(hookNotice().textContent).toContain(NOTICE)
@@ -65,7 +64,6 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 		const onSubmit = vi.fn()
 		await mountPanel({ onSubmit: onSubmit })
 		await openHookSubMenu(TITLE)
-
 		menuButton(t("editor.hooks.create")).click()
 
 		expect(onSubmit).toHaveBeenCalledTimes(1)
@@ -80,7 +78,6 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 			onDelete: onDelete,
 		})
 		await openHookSubMenu(TITLE)
-
 		menuButton(t("editor.hooks.update")).click()
 
 		expect(onSubmit).toHaveBeenCalledTimes(1)
@@ -96,7 +93,6 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 			onDelete: onDelete,
 		})
 		await openHookSubMenu(TITLE)
-
 		menuButton(t("editor.hooks.delete")).click()
 
 		expect(onDelete).toHaveBeenCalledTimes(1)
@@ -108,7 +104,6 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 	}) => {
 		useEditorMeta().setEditable(false)
 		await mountPanel({ hook: makeHook() })
-
 		await openHookSubMenu(TITLE)
 
 		expect(menuText()).toContain(t("editor.hooks.read-only-mode"))
@@ -121,7 +116,6 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 	}) => {
 		useEditorStore().setActiveBranchProtected(true)
 		await mountPanel({ hook: makeHook() })
-
 		await openHookSubMenu(TITLE)
 
 		expect(menuText()).toContain(t("editor.hooks.read-only-protected"))
@@ -131,7 +125,6 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 	it("says how to edit while the diff is shown", async ({ expect }) => {
 		useEditorStore().setReviewableDiffActive(true)
 		await mountPanel({ hook: makeHook() })
-
 		await openHookSubMenu(TITLE)
 
 		expect(collapsed(menuText())).toContain(
@@ -207,7 +200,6 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 			noticeStatus: "fresh",
 			noticeIcon: "mingcute:information-fill",
 		})
-
 		await openHookSubMenu(TITLE)
 
 		expect(hookNotice().dataset.hookStatus).toBe("fresh")
@@ -222,7 +214,6 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 			onAcknowledge: onAcknowledge,
 		})
 		await openHookSubMenu(TITLE)
-
 		const button = menuButton(t("editor.hooks.reset"))
 		button.click()
 
@@ -239,7 +230,6 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 			onAcknowledge: onAcknowledge,
 		})
 		await openHookSubMenu(TITLE)
-
 		menuButton(t("editor.hooks.reset")).click()
 
 		expect(onAcknowledge).toHaveBeenCalledTimes(1)
@@ -253,7 +243,6 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 			hook: makeHook({ triggered: true }),
 			acknowledgeLabel: t("editor.hooks.reset"),
 		})
-
 		await openHookSubMenu(TITLE)
 
 		expect(menuText()).not.toContain(t("editor.hooks.reset"))
@@ -272,7 +261,6 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 			},
 			acknowledgeLabel: t("editor.hooks.reset"),
 		})
-
 		await openHookSubMenu(TITLE)
 
 		expect(menuText()).not.toContain(t("editor.hooks.reset"))
@@ -298,7 +286,6 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 			},
 			acknowledgeLabel: t("editor.hooks.reset"),
 		})
-
 		await openHookSubMenu(TITLE)
 
 		expect(collapsed(hookNotice().textContent)).not.toContain(
@@ -316,7 +303,6 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 			hook: makeHook({ triggered: true }),
 			diff: { status: DiffStatus.Removed, targetHook: null, signColumn: false },
 		})
-
 		await openHookSubMenu(TITLE)
 
 		expect(hookNotice().textContent.trim()).toBe(t("editor.hooks.removed"))
@@ -342,7 +328,6 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 		)
 		const reachedMenu = vi.fn()
 		field?.closest("[role='menu']")?.addEventListener("keydown", reachedMenu)
-
 		field?.dispatchEvent(
 			new KeyboardEvent("keydown", { key: input.key, bubbles: true }),
 		)

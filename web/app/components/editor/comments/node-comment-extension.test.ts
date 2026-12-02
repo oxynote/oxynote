@@ -47,7 +47,6 @@ describe("NodeComment", () => {
 			const state = EditorState.create({
 				doc: doc(paragraph(null, text("hello"))),
 			})
-
 			const res = runCommand(
 				commands.addNodeComment?.(0, { nodeCommentId: "c1" }),
 				state,
@@ -62,7 +61,6 @@ describe("NodeComment", () => {
 			const state = EditorState.create({
 				doc: doc(paragraph(null, text("hello"))),
 			})
-
 			const res = runCommand(
 				commands.addNodeComment?.(state.doc.content.size, {
 					nodeCommentId: "c1",
@@ -81,7 +79,6 @@ describe("NodeComment", () => {
 			const state = EditorState.create({
 				doc: doc(paragraph(null, text("hello"))),
 			})
-
 			const res = runCommand(
 				commands.addNodeComment?.(0, { nodeCommentId: "c1" }),
 				state,
@@ -99,7 +96,6 @@ describe("NodeComment", () => {
 			const state = EditorState.create({
 				doc: doc(paragraph(null, text("hello"))),
 			})
-
 			const res = runCommand(
 				commands.addNodeComment?.(state.doc.content.size, {
 					nodeCommentId: "c1",
@@ -119,7 +115,6 @@ describe("NodeComment", () => {
 			const state = EditorState.create({
 				doc: doc(paragraph({ nodeCommentId: "c1" }, text("hello"))),
 			})
-
 			const res = runCommand(commands.removeNodeComment?.(0), state)
 
 			expect(res.result).toBe(true)
@@ -131,7 +126,6 @@ describe("NodeComment", () => {
 			const state = EditorState.create({
 				doc: doc(paragraph({ nodeCommentId: "c1" }, text("hello"))),
 			})
-
 			const res = runCommand(
 				commands.removeNodeComment?.(state.doc.content.size),
 				state,
@@ -148,7 +142,6 @@ describe("NodeComment", () => {
 			const state = EditorState.create({
 				doc: doc(paragraph({ nodeCommentId: "c1" }, text("hello"))),
 			})
-
 			const res = runCommand(commands.removeNodeComment?.(0), state, {
 				dispatch: false,
 			})
@@ -169,7 +162,6 @@ describe("NodeComment", () => {
 					paragraph({ nodeCommentId: "old" }, text("second")),
 				),
 			})
-
 			const res = runCommand(
 				commands.updateNodeCommentId?.("old", "new"),
 				state,
@@ -187,7 +179,6 @@ describe("NodeComment", () => {
 			const state = EditorState.create({
 				doc: doc(paragraph(null, text("first"))),
 			})
-
 			const res = runCommand(
 				commands.updateNodeCommentId?.("old", "new"),
 				state,
@@ -224,7 +215,6 @@ describe("NodeComment", () => {
 			},
 		])("$name", ({ pos, expected }, { expect }) => {
 			const { commands } = nodeCommands()
-
 			const res = runCommand(commands.hasNodeComment?.(pos), state)
 
 			expect(res.result).toBe(expected)
@@ -237,7 +227,6 @@ describe("NodeComment", () => {
 			const state = EditorState.create({
 				doc: doc(paragraph(null, text("hello"))),
 			})
-
 			const res = runCommand(
 				commands.setNodeCommentForcedHighlight?.("c1", true),
 				state,
@@ -254,7 +243,6 @@ describe("NodeComment", () => {
 			const state = EditorState.create({
 				doc: doc(paragraph(null, text("hello"))),
 			})
-
 			const res = runCommand(
 				commands.setNodeCommentForcedHighlight?.("c1", false),
 				state,
@@ -272,7 +260,6 @@ describe("NodeComment", () => {
 			const state = EditorState.create({
 				doc: doc(paragraph(null, text("hello"))),
 			})
-
 			const res = runCommand(commands.refreshNodeCommentOverlays?.(), state)
 
 			expect(res.result).toBe(true)
@@ -291,7 +278,6 @@ describe("deletePendingNodeComments", () => {
 			),
 		)
 		const onDelete = vi.fn()
-
 		deletePendingNodeComments(editor, "u1", onDelete)
 
 		expect(nodeCommentShape(state().doc)).toEqual([
@@ -313,7 +299,6 @@ describe("deletePendingNodeComments", () => {
 			),
 		)
 		const onDelete = vi.fn()
-
 		deletePendingNodeComments(editor, "u1", onDelete, false, "pending-u1-1")
 
 		expect(nodeCommentShape(state().doc)).toEqual([
@@ -329,7 +314,6 @@ describe("deletePendingNodeComments", () => {
 			doc(paragraph({ nodeCommentId: "c1" }, text("saved"))),
 		)
 		const onDelete = vi.fn()
-
 		deletePendingNodeComments(editor, "u1", onDelete)
 
 		expect(dispatched).toHaveLength(0)
@@ -342,7 +326,6 @@ describe("deletePendingNodeComments", () => {
 		const { editor, dispatched } = makeEditor(
 			doc(paragraph({ nodeCommentId: "pending-u1-1" }, text("mine"))),
 		)
-
 		deletePendingNodeComments(editor, "u1", undefined, true)
 
 		expect(dispatched[0]?.getMeta(DIFF_COMMENT_TX_META)).toBe(true)
@@ -354,7 +337,6 @@ describe("findNodeCommentAtPos", () => {
 		const state = EditorState.create({
 			doc: doc(paragraph({ nodeCommentId: "c1" }, text("hi"))),
 		})
-
 		const match = findNodeCommentAtPos(state, 0)
 
 		expect(match?.pos).toBe(0)
@@ -387,7 +369,6 @@ describe("findNodeCommentById", () => {
 				paragraph({ nodeCommentId: "c2" }, text("two")),
 			),
 		})
-
 		const match = findNodeCommentById(state, "c2")
 
 		expect(match?.pos).toBe(5)
@@ -430,7 +411,6 @@ describe("reinjectDeletedContentNodeComments", () => {
 			anchorBlockId: "u1",
 			diffDeletionContext: {},
 		})
-
 		reinjectDeletedContentNodeComments(editor, [], [comment])
 
 		expect(nodeCommentShape(state().doc)).toEqual([
@@ -458,7 +438,6 @@ describe("reinjectDeletedContentNodeComments", () => {
 			anchorBlockId: "w1",
 			diffDeletionContext: {},
 		})
-
 		reinjectDeletedContentNodeComments(editor, [], [comment])
 
 		expect(nodeCommentShape(state().doc)).toEqual([
@@ -483,7 +462,6 @@ describe("reinjectDeletedContentNodeComments", () => {
 			anchorBlockId: "w1",
 			diffDeletionContext: {},
 		})
-
 		reinjectDeletedContentNodeComments(editor, [], [comment])
 
 		expect(dispatched).toHaveLength(0)
@@ -507,7 +485,6 @@ describe("reinjectDeletedContentNodeComments", () => {
 				},
 			}),
 		]
-
 		reinjectDeletedContentNodeComments(editor, [], comments)
 
 		expect(dispatched).toHaveLength(0)
@@ -531,7 +508,6 @@ describe("reinjectDeletedContentNodeComments", () => {
 			anchorBlockId: "u1",
 			diffDeletionContext: {},
 		})
-
 		reinjectDeletedContentNodeComments(editor, [], [comment])
 
 		expect(nodeCommentShape(state().doc)).toEqual([["gone", "existing"]])
@@ -547,7 +523,6 @@ describe("reinjectDeletedContentNodeComments", () => {
 			anchorBlockId: "u1",
 			diffDeletionContext: {},
 		})
-
 		reinjectDeletedContentNodeComments(editor, [], [comment])
 
 		expect(dispatched).toHaveLength(0)

@@ -30,7 +30,6 @@ describe("trackTabbing", { concurrent: false }, () => {
 	it("adds its listeners once however many grids call it", ({ expect }) => {
 		trackTabbing()
 		const addEventListener = vi.spyOn(document, "addEventListener")
-
 		trackTabbing()
 
 		expect(addEventListener).not.toHaveBeenCalled()
@@ -71,7 +70,6 @@ describe("tabDirection", { concurrent: false }, () => {
 		},
 	])("tells $name", async ({ input, expected }, { expect }) => {
 		onTestFinished(() => userEvent.keyboard(input.release))
-
 		await userEvent.keyboard(input.keys)
 
 		expect(tabDirection()).toBe(expected)
@@ -110,7 +108,6 @@ describe("moveTabFocus", { concurrent: false }, () => {
 	])("$name", async ({ from, to }, { expect }) => {
 		mountGrid()
 		focus(from)
-
 		await userEvent.keyboard("{Tab}")
 
 		expect(document.activeElement?.id).toBe(to)
@@ -126,7 +123,6 @@ describe("moveTabFocus", { concurrent: false }, () => {
 	])("$name", async ({ from, to }, { expect }) => {
 		mountGrid()
 		focus(from)
-
 		await userEvent.keyboard("{Shift>}{Tab}{/Shift}")
 
 		expect(document.activeElement?.id).toBe(to)
@@ -137,7 +133,6 @@ describe("moveTabFocus", { concurrent: false }, () => {
 	}) => {
 		mountGrid({ nothingAfter: true })
 		focus("b1")
-
 		await userEvent.keyboard("{Tab}")
 
 		expect(document.activeElement?.id).toBe("b1")
@@ -146,7 +141,6 @@ describe("moveTabFocus", { concurrent: false }, () => {
 	it("skips elements Tab cannot stop on", async ({ expect }) => {
 		mountGrid({ disabled: "a1", hidden: "a2" })
 		focus("c1")
-
 		await userEvent.keyboard("{Tab}")
 
 		expect(document.activeElement?.id).toBe("b1")
@@ -158,7 +152,6 @@ describe("moveTabFocus", { concurrent: false }, () => {
 			key: "Enter",
 			cancelable: true,
 		})
-
 		focus("c1")
 		grid.dispatchEvent(event)
 
@@ -175,7 +168,6 @@ describe("redirectTabEntry", { concurrent: false }, () => {
 	}) => {
 		mountGrid({ entering: "forward" })
 		focus("before")
-
 		await userEvent.keyboard("{Tab}")
 
 		expect(document.activeElement?.id).toBe("c1")
@@ -186,7 +178,6 @@ describe("redirectTabEntry", { concurrent: false }, () => {
 	}) => {
 		mountGrid({ entering: "backward" })
 		focus("after")
-
 		await userEvent.keyboard("{Shift>}{Tab}{/Shift}")
 
 		expect(document.activeElement?.id).toBe("b1")
@@ -195,7 +186,6 @@ describe("redirectTabEntry", { concurrent: false }, () => {
 	it("keeps focus that moves within the grid", ({ expect }) => {
 		mountGrid({ entering: "forward" })
 		focus("b1")
-
 		focus("a2")
 
 		expect(document.activeElement?.id).toBe("a2")

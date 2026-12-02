@@ -190,7 +190,6 @@ describe("CodeBlockTitle", () => {
 				docOf(titled("t", "ab"), paragraph("tail")),
 				2,
 			)
-
 			const handled = run.shortcuts.Backspace?.({ editor: run.editor })
 
 			expect(handled).toBe(true)
@@ -207,7 +206,6 @@ describe("CodeBlockTitle", () => {
 				docOf(rightSide(titled("t", "ab"))),
 				3,
 			)
-
 			const handled = run.shortcuts.Backspace?.({ editor: run.editor })
 
 			expect(handled).toBe(true)
@@ -228,7 +226,6 @@ describe("CodeBlockTitle", () => {
 				),
 				3,
 			)
-
 			const handled = run.shortcuts.Backspace?.({ editor: run.editor })
 
 			expect(handled).toBe(true)
@@ -255,7 +252,6 @@ describe("CodeBlockTitle", () => {
 				),
 				3,
 			)
-
 			const handled = run.shortcuts.Backspace?.({ editor: run.editor })
 
 			expect(handled).toBe(true)
@@ -272,7 +268,6 @@ describe("CodeBlockTitle", () => {
 				docOf(titled("ta", "ab"), paragraph("tail")),
 				3,
 			)
-
 			const handled = run.shortcuts.Backspace?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -287,7 +282,6 @@ describe("CodeBlockTitle", () => {
 				2,
 				4,
 			)
-
 			const handled = run.shortcuts.Backspace?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -301,7 +295,6 @@ describe("CodeBlockTitle", () => {
 				docOf(paragraph("ab")),
 				1,
 			)
-
 			const handled = run.shortcuts.Backspace?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -451,7 +444,6 @@ describe("CodeBlock", () => {
 	describe("Backspace", () => {
 		it("converts the block into a paragraph keeping its text", ({ expect }) => {
 			const run = shortcutsAt(CodeBlock, CODE_BLOCK_NAME, docOf(code("ab")), 1)
-
 			const handled = run.shortcuts.Backspace?.({ editor: run.editor })
 
 			expect(handled).toBe(true)
@@ -469,7 +461,6 @@ describe("CodeBlock", () => {
 				docOf(titled("t", "ab")),
 				5,
 			)
-
 			const handled = run.shortcuts.Backspace?.({ editor: run.editor })
 
 			expect(handled).toBe(true)
@@ -483,7 +474,6 @@ describe("CodeBlock", () => {
 				docOf(code("ab", schemaWithoutParagraph)),
 				1,
 			)
-
 			const handled = run.shortcuts.Backspace?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -492,7 +482,6 @@ describe("CodeBlock", () => {
 
 		it("ignores a caret away from the block start", ({ expect }) => {
 			const run = shortcutsAt(CodeBlock, CODE_BLOCK_NAME, docOf(code("ab")), 2)
-
 			const handled = run.shortcuts.Backspace?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -507,7 +496,6 @@ describe("CodeBlock", () => {
 				1,
 				3,
 			)
-
 			const handled = run.shortcuts.Backspace?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -521,7 +509,6 @@ describe("CodeBlock", () => {
 				docOf(paragraph("ab")),
 				1,
 			)
-
 			const handled = run.shortcuts.Backspace?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -537,7 +524,6 @@ describe("CodeBlock", () => {
 				docOf(code("ab"), paragraph("tail")),
 				3,
 			)
-
 			const handled = run.shortcuts.ArrowDown?.({ editor: run.editor })
 
 			expect(handled).toBe(true)
@@ -551,7 +537,6 @@ describe("CodeBlock", () => {
 				docOf(code("ab"), schema.nodes.horizontalRule.create()),
 				3,
 			)
-
 			const handled = run.shortcuts.ArrowDown?.({ editor: run.editor })
 
 			expect(handled).toBe(true)
@@ -566,7 +551,6 @@ describe("CodeBlock", () => {
 				docOf(paragraph("head"), code("ab")),
 				9,
 			)
-
 			const handled = run.shortcuts.ArrowDown?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -580,7 +564,6 @@ describe("CodeBlock", () => {
 				docOf(code("ab"), paragraph("tail")),
 				2,
 			)
-
 			const handled = run.shortcuts.ArrowDown?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -595,7 +578,6 @@ describe("CodeBlock", () => {
 				1,
 				3,
 			)
-
 			const handled = run.shortcuts.ArrowDown?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -609,7 +591,6 @@ describe("CodeBlock", () => {
 				docOf(paragraph("ab"), paragraph("tail")),
 				3,
 			)
-
 			const handled = run.shortcuts.ArrowDown?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -622,7 +603,6 @@ describe("CodeBlock", () => {
 			expect,
 		}) => {
 			const run = shortcutsAt(CodeBlock, CODE_BLOCK_NAME, docOf(code("ab")), 2)
-
 			const handled = run.shortcuts["Shift-Enter"]?.({ editor: run.editor })
 
 			expect(handled).toBe(true)
@@ -638,7 +618,6 @@ describe("CodeBlock", () => {
 				docOf(titled("t", "ab")),
 				5,
 			)
-
 			const handled = run.shortcuts["Shift-Enter"]?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -652,7 +631,6 @@ describe("CodeBlock", () => {
 				docOf(code("ab", schemaWithoutParagraph)),
 				2,
 			)
-
 			const handled = run.shortcuts["Shift-Enter"]?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -666,7 +644,6 @@ describe("CodeBlock", () => {
 				docOf(paragraph("ab")),
 				2,
 			)
-
 			const handled = run.shortcuts["Shift-Enter"]?.({ editor: run.editor })
 
 			expect(handled).toBe(false)
@@ -734,7 +711,6 @@ describe("setUpCodeBlockNode", () => {
 		expect,
 	}) => {
 		const chain = stubChain()
-
 		setUpCodeBlockNode(range, match("```Go", "Go"), () => chain)
 
 		expect(chain.deleteRange).toHaveBeenCalledTimes(1)
@@ -749,7 +725,6 @@ describe("setUpCodeBlockNode", () => {
 
 	it("leaves the language empty when the match captured none", ({ expect }) => {
 		const chain = stubChain()
-
 		setUpCodeBlockNode(range, match("```", undefined), () => chain)
 
 		expect(chain.insertContent).toHaveBeenCalledWith({

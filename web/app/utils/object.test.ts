@@ -10,7 +10,6 @@ import {
 describe("clone", () => {
 	it("deep clones an object so mutations do not leak back", ({ expect }) => {
 		const original = { a: 1, nested: { b: [1, 2] } }
-
 		const copy = clone(original)
 		copy.nested.b.push(3)
 

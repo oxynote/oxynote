@@ -383,7 +383,6 @@ describe("gap decorations", { concurrent: false }, () => {
 					),
 				),
 			)
-
 			const outer = gapEl(host, "l0:before:li0")
 			const inner = gapEl(host, "l1:before:li1")
 
@@ -429,7 +428,6 @@ describe("gap decorations", { concurrent: false }, () => {
 		it("centres a middle gap between its two siblings", async ({ expect }) => {
 			const { host } = mountEditor(docOf(para("p1"), para("p2")))
 			await nextFrame()
-
 			const prev = blockEl(host, "p", 0)
 			const next = blockEl(host, "p", 1)
 			const gap = gapEl(host, "doc:before:p2")
@@ -446,7 +444,6 @@ describe("gap decorations", { concurrent: false }, () => {
 		it("hangs the leading gap above the first sibling", async ({ expect }) => {
 			const { host } = mountEditor(docOf(para("p1"), para("p2")))
 			await nextFrame()
-
 			const first = blockEl(host, "p", 0)
 			const gap = gapEl(host, "doc:before:p1")
 
@@ -459,7 +456,6 @@ describe("gap decorations", { concurrent: false }, () => {
 		it("hangs the trailing gap below the last sibling", async ({ expect }) => {
 			const { host } = mountEditor(docOf(para("p1"), para("p2")))
 			await nextFrame()
-
 			const last = blockEl(host, "p", 1)
 			const gap = gapEl(host, "doc:after:p2")
 
@@ -474,7 +470,6 @@ describe("gap decorations", { concurrent: false }, () => {
 		}) => {
 			const { host } = mountEditor(docOf(heading("h1"), heading("h2")))
 			await nextFrame()
-
 			const prev = blockEl(host, "h1", 0)
 			const next = blockEl(host, "h1", 1)
 			const gap = gapEl(host, "doc:before:h2")
@@ -508,7 +503,6 @@ describe("gap decorations", { concurrent: false }, () => {
 				),
 			)
 			await nextFrame()
-
 			const items = [...host.querySelectorAll<HTMLElement>("ul ul li")]
 			const [item1, item2, item3] = items as [
 				HTMLElement,
@@ -549,10 +543,8 @@ describe("gap decorations", { concurrent: false }, () => {
 			cleanups.push(() => {
 				container.remove()
 			})
-
 			repositionGapZones()
 			await nextFrame()
-
 			const zone = container.querySelector<HTMLElement>(".pm-gap-zone")
 
 			expect(zone?.style.left).toBe("0px")
@@ -602,7 +594,6 @@ describe("gap decorations", { concurrent: false }, () => {
 		}) => {
 			const { view, host } = mountEditor(docOf(para("p1")))
 			const gap = gapEl(host, "doc:before:p1")
-
 			view.destroy()
 			await nextFrame()
 
@@ -637,9 +628,7 @@ describe("gap decorations", { concurrent: false }, () => {
 			expect,
 		}) => {
 			useFrameTimers()
-
 			const raf = vi.spyOn(globalThis, "requestAnimationFrame")
-
 			repositionGapZones()
 			repositionGapZones()
 
@@ -667,9 +656,7 @@ describe("gap decorations", { concurrent: false }, () => {
 			expect,
 		}) => {
 			useFrameTimers()
-
 			const raf = vi.spyOn(globalThis, "requestAnimationFrame")
-
 			repositionGapZones()
 			vi.advanceTimersToNextFrame()
 			clearRepositionCooldown()
@@ -733,7 +720,6 @@ describe("gap decorations", { concurrent: false }, () => {
 			const { view, host } = mountEditor(docOf(para("p1")))
 			const el = gapEl(host, "doc:before:p1")
 			el.setAttribute("data-gap-key", "stale")
-
 			const target = nested
 				? el.appendChild(document.createElement("span"))
 				: el
@@ -804,7 +790,6 @@ describe("gap decorations", { concurrent: false }, () => {
 
 		it("enables every gap a plain block may be dropped into", ({ expect }) => {
 			const { host, editor } = mountEditor(docOf(para("p1"), para("p2")))
-
 			enableGapZones(editor, editor.state.doc.child(0), 0)
 
 			expect(statesByKey(host)).toEqual({
@@ -830,9 +815,7 @@ describe("gap decorations", { concurrent: false }, () => {
 					),
 				),
 			)
-
 			enableGapZones(editor, editor.state.doc.child(0), 0)
-
 			const states = statesByKey(host)
 
 			// the right side holds only titled code and metric blocks
@@ -853,9 +836,7 @@ describe("gap decorations", { concurrent: false }, () => {
 					orderedList("ol", listItem("li3", para("c"))),
 				),
 			)
-
 			enableGapZones(editor, editor.state.doc.child(0).child(0), 1)
-
 			const states = statesByKey(host)
 
 			// the same list type accepts the item directly, the document level
@@ -872,7 +853,6 @@ describe("gap decorations", { concurrent: false }, () => {
 		}) => {
 			const { host, editor } = mountEditor(docOf(para("p1")))
 			const orphan = listItem("orphan", para("a"))
-
 			enableGapZones(editor, orphan, 1)
 
 			expect(statesByKey(host)).toEqual({
@@ -893,9 +873,7 @@ describe("gap decorations", { concurrent: false }, () => {
 					),
 				),
 			)
-
 			enableGapZones(editor, heading("dragged"), 0)
-
 			const states = statesByKey(host)
 
 			// the left side must start with exactly one heading, so a second
@@ -915,7 +893,6 @@ describe("gap decorations", { concurrent: false }, () => {
 					para("p1"),
 				),
 			)
-
 			enableGapZones(editor, editor.state.doc.child(1).child(0), 5)
 
 			expect(statesByKey(host)).toEqual({
@@ -934,7 +911,6 @@ describe("gap decorations", { concurrent: false }, () => {
 			const host = document.createElement("div")
 			host.classList.add("pm-host")
 			document.body.appendChild(host)
-
 			const view = new EditorView(host, {
 				state: EditorState.create({
 					doc: wrapperlessSchema.nodes.doc.create(null, [
@@ -946,14 +922,11 @@ describe("gap decorations", { concurrent: false }, () => {
 					plugins: [gapPlugin()],
 				}),
 			})
-
 			cleanups.push(() => {
 				view.destroy()
 				host.remove()
 			})
-
 			const editor = { state: view.state } as unknown as Editor
-
 			enableGapZones(
 				editor,
 				wrapperlessSchema.nodes.listItem.create(
@@ -993,7 +966,6 @@ describe("gap decorations", { concurrent: false }, () => {
 			const stale = gapEl(host, "doc:before:p1")
 			stale.setAttribute("data-gap-key", "stale")
 			stale.style.pointerEvents = "all"
-
 			enableGapZones(editor, editor.state.doc.child(0), 0)
 
 			expect(stale.style.pointerEvents).toBe("all")
@@ -1006,7 +978,6 @@ describe("gap decorations", { concurrent: false }, () => {
 			const foreign = {
 				state: EditorState.create({ doc }),
 			} as unknown as Editor
-
 			enableGapZones(foreign, doc.child(0), 0)
 
 			expect(gapEl(host, "doc:before:p1").style.pointerEvents).toBe("none")
@@ -1039,7 +1010,6 @@ describe("gap decorations", { concurrent: false }, () => {
 			const callbacks: (() => void)[] = []
 			const observe = vi.fn()
 			const disconnect = vi.fn()
-
 			vi.stubGlobal(
 				"ResizeObserver",
 				class {
@@ -1051,7 +1021,6 @@ describe("gap decorations", { concurrent: false }, () => {
 					disconnect = disconnect
 				},
 			)
-
 			const frame = vi.spyOn(globalThis, "requestAnimationFrame")
 			const dom = document.createElement("div")
 			const view = gapPlugin().spec.view?.({ dom } as never)

@@ -29,7 +29,6 @@ describe("useAuthAPI", { concurrent: false }, () => {
 				() => ({ methods: ["email-password", "github"] }),
 			)
 			const api = makeAuthAPI()
-
 			const result = await api.fetchAuthConfig.refresh()
 
 			expect(result.data).toEqual({ methods: ["email-password", "github"] })
@@ -61,7 +60,6 @@ describe("useAuthAPI", { concurrent: false }, () => {
 				() => ({ methods: ["email-password"], emailEnabled: false }),
 			)
 			const api = makeAuthAPI()
-
 			await api.fetchAuthConfig.refresh()
 
 			expect(api.isEmailEnabled.value).toBe(false)
@@ -91,7 +89,6 @@ describe("useAuthAPI", { concurrent: false }, () => {
 				() => ({ methods: ["oidc"], emailEnabled: true }),
 			)
 			const api = makeAuthAPI()
-
 			await api.fetchAuthConfig.refresh()
 
 			expect(api.isPasswordLoginEnabled.value).toBe(false)
@@ -126,7 +123,6 @@ describe("useAuthAPI", { concurrent: false }, () => {
 				}),
 			)
 			const api = makeAuthAPI()
-
 			await api.fetchAuthConfig.refresh()
 
 			expect(api.defaultAdmin.value).toBeNull()
@@ -160,7 +156,6 @@ describe("useAuthAPI", { concurrent: false }, () => {
 				}),
 			)
 			const api = makeAuthAPI()
-
 			await api.fetchAuthConfig.refresh()
 
 			expect(api.isSingleOrganization.value).toBe(true)

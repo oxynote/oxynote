@@ -96,7 +96,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			const dataSource = makeDataSource()
 			const listCalls = mockEndpoint("GET", LIST_URL, () => [dataSource])
 			const api = makeDataSourceAPI()
-
 			const result = await api.fetchDataSources.refresh()
 
 			expect(result.data).toEqual([dataSource])
@@ -108,7 +107,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 		}) => {
 			const listCalls = mockEndpoint("GET", LIST_URL, () => null)
 			const api = makeDataSourceAPI()
-
 			const result = await api.fetchDataSources.refresh()
 
 			expect(result.data).toEqual([])
@@ -125,7 +123,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			)
 			const api = makeDataSourceAPI()
 			const dataSource = runInApp(() => api.useFetchDataSourceById(null))
-
 			const result = await dataSource.refresh()
 
 			expect(result.data).toBeNull()
@@ -140,7 +137,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			const detailCalls = mockEndpoint("GET", DETAIL_URL, () => expected)
 			const api = makeDataSourceAPI()
 			const dataSource = runInApp(() => api.useFetchDataSourceById(DS_ID))
-
 			const result = await dataSource.refresh()
 
 			expect(result.data).toEqual(expected)
@@ -158,7 +154,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			}))
 			const api = makeDataSourceAPI()
 			const connection = runInApp(() => api.testDataSourceConnection(null))
-
 			const result = await connection.refresh()
 
 			expect(result.data).toBeNull()
@@ -179,7 +174,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			// eager load immediately — an await in between would let it
 			// finish and go stale, forcing a second request
 			const connection = runInApp(() => api.testDataSourceConnection(DS_ID))
-
 			const result = await connection.refresh()
 
 			expect(result.data).toEqual({ status: "success" })
@@ -201,7 +195,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			})
 			seedQueryData(LIST_KEY, [existing])
 			const listCalls = mockEndpoint("GET", LIST_URL, () => [created, existing])
-
 			let resolveCreate: (value: unknown) => void = () => undefined
 			let createReached: () => void = () => undefined
 			const createReachedSignal = new Promise<void>((resolve) => {
@@ -215,7 +208,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 				})
 			})
 			const api = makeDataSourceAPI()
-
 			const pending = api.createDataSource.mutateAsync(request)
 			await createReachedSignal
 
@@ -271,7 +263,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			const divergent = makeDataSource({ id: OTHER_DS_ID, name: "Divergent" })
 			seedQueryData(LIST_KEY, [existing])
 			const listCalls = mockEndpoint("GET", LIST_URL, () => [existing])
-
 			let rejectCreate: (err: unknown) => void = () => undefined
 			let createReached: () => void = () => undefined
 			const createReachedSignal = new Promise<void>((resolve) => {
@@ -285,10 +276,8 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 				})
 			})
 			const api = makeDataSourceAPI()
-
 			const pending = api.createDataSource.mutateAsync(makeCreateRequest())
 			await createReachedSignal
-
 			// divergent data written after the optimistic insert must
 			// survive the failure
 			seedQueryData(LIST_KEY, [divergent])
@@ -318,7 +307,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 				() => makeDataSource(),
 			)
 			const api = makeDataSourceAPI()
-
 			await api.updateDataSource.mutateAsync({
 				dataSourceId: OPTIMISTIC_ID,
 				req: { name: "Renamed", url: "https://renamed.test" },
@@ -343,7 +331,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			seedQueryData(detailKey(DS_ID), target)
 			const listCalls = mockEndpoint("GET", LIST_URL, () => [updated, other])
 			const detailCalls = mockEndpoint("GET", DETAIL_URL, () => updated)
-
 			let resolveUpdate: (value: unknown) => void = () => undefined
 			let updateReached: () => void = () => undefined
 			const updateReachedSignal = new Promise<void>((resolve) => {
@@ -358,7 +345,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			})
 			const api = makeDataSourceAPI()
 			const dataSource = runInApp(() => api.useFetchDataSourceById(DS_ID))
-
 			const pending = api.updateDataSource.mutateAsync({
 				dataSourceId: DS_ID,
 				req: { name: "Renamed", url: "https://renamed.test" },
@@ -401,7 +387,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			const target = makeDataSource()
 			seedQueryData(LIST_KEY, [target])
 			const listCalls = mockEndpoint("GET", LIST_URL, () => [target])
-
 			let resolveUpdate: (value: unknown) => void = () => undefined
 			let updateReached: () => void = () => undefined
 			const updateReachedSignal = new Promise<void>((resolve) => {
@@ -415,7 +400,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 				})
 			})
 			const api = makeDataSourceAPI()
-
 			const pending = api.updateDataSource.mutateAsync({
 				dataSourceId: DS_ID,
 				req: { name: "Renamed" },
@@ -469,7 +453,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			seedQueryData(LIST_KEY, [target])
 			seedQueryData(detailKey(DS_ID), target)
 			const listCalls = mockEndpoint("GET", LIST_URL, () => [target])
-
 			let rejectUpdate: (err: unknown) => void = () => undefined
 			let updateReached: () => void = () => undefined
 			const updateReachedSignal = new Promise<void>((resolve) => {
@@ -483,13 +466,11 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 				})
 			})
 			const api = makeDataSourceAPI()
-
 			const pending = api.updateDataSource.mutateAsync({
 				dataSourceId: DS_ID,
 				req: { name: "Renamed", url: "https://renamed.test" },
 			})
 			await updateReachedSignal
-
 			// the diverged list must survive the failure, while the
 			// untouched detail cache is still rolled back
 			seedQueryData(LIST_KEY, [divergent])
@@ -520,7 +501,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 				() => null,
 			)
 			const api = makeDataSourceAPI()
-
 			await api.deleteDataSource.mutateAsync(OPTIMISTIC_ID)
 
 			expect(deleteCalls).toHaveLength(0)
@@ -537,7 +517,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			seedQueryData(detailKey(DS_ID), target)
 			const listCalls = mockEndpoint("GET", LIST_URL, () => [other])
 			const detailCalls = mockEndpoint("GET", DETAIL_URL, () => target)
-
 			let resolveDelete: (value: unknown) => void = () => undefined
 			let deleteReached: () => void = () => undefined
 			const deleteReachedSignal = new Promise<void>((resolve) => {
@@ -552,7 +531,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			})
 			const api = makeDataSourceAPI()
 			const dataSource = runInApp(() => api.useFetchDataSourceById(DS_ID))
-
 			const pending = api.deleteDataSource.mutateAsync(DS_ID)
 			await deleteReachedSignal
 
@@ -600,7 +578,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			seedQueryData(LIST_KEY, [target])
 			seedQueryData(detailKey(DS_ID), target)
 			const listCalls = mockEndpoint("GET", LIST_URL, () => [target])
-
 			let rejectDelete: (err: unknown) => void = () => undefined
 			let deleteReached: () => void = () => undefined
 			const deleteReachedSignal = new Promise<void>((resolve) => {
@@ -614,10 +591,8 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 				})
 			})
 			const api = makeDataSourceAPI()
-
 			const pending = api.deleteDataSource.mutateAsync(DS_ID)
 			await deleteReachedSignal
-
 			// divergent data written after the optimistic removal must
 			// survive the failure in both caches
 			seedQueryData(LIST_KEY, [divergent])
@@ -642,7 +617,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			)
 			const api = makeDataSourceAPI()
 			const query = runInApp(() => api.useGenericQuery(DS_ID, null))
-
 			const result = await query.refresh()
 
 			expect(result.data).toBeNull()
@@ -661,7 +635,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			const query = runInApp(() =>
 				api.useGenericQuery(DS_ID, makeQueryParams()),
 			)
-
 			const result = await query.refresh()
 
 			expect(result.data).toEqual(expected)
@@ -689,7 +662,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			const query = runInApp(() =>
 				api.useGenericQuery(DS_ID, makeQueryParams()),
 			)
-
 			const result = await query.refresh()
 
 			expect(result.data).toEqual({
@@ -721,7 +693,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			const failedCalls = mockEndpoint("GET", QUERY_URL, () => {
 				throw createError({ status: 500 })
 			})
-
 			const result = await query.refetch()
 
 			expect(result.error).toMatchObject({ statusCode: 500 })
@@ -748,7 +719,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			const api = makeDataSourceAPI()
 			const query = runInApp(() => api.useGenericQuery(DS_ID, params))
 			await query.refresh()
-
 			params.value = { ...params.value, variableValues: { env: "dev" } }
 			await query.refresh()
 
@@ -776,7 +746,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			const queries = runInApp(() =>
 				api.useMultipleGenericQueries(DS_ID, null, false),
 			)
-
 			const result = await queries.refresh()
 
 			expect(result.data).toEqual([])
@@ -796,7 +765,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			const queries = runInApp(() =>
 				api.useMultipleGenericQueries(DS_ID, makeMultiQueryParams(), false),
 			)
-
 			const result = await queries.refresh()
 
 			expect(result.data).toEqual([upResult, downResult])
@@ -835,7 +803,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			const queries = runInApp(() =>
 				api.useMultipleGenericQueries(DS_ID, makeMultiQueryParams(), false),
 			)
-
 			const result = await queries.refresh()
 
 			expect(result.data).toEqual([
@@ -868,7 +835,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 				api.useMultipleGenericQueries(DS_ID, params, false),
 			)
 			await queries.refresh()
-
 			params.value = { ...params.value, variableValues: { env: "dev" } }
 			await queries.refresh()
 
@@ -901,7 +867,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 				api.useMultipleGenericQueries(DS_ID, params, false),
 			)
 			await queries.refresh()
-
 			params.value = { ...params.value, chartType: GenericQueryChartType.Line }
 			await queries.refresh()
 

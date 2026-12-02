@@ -179,7 +179,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 
 	it("labels the row", async ({ expect }) => {
 		stubTags([])
-
 		const wrapper = await mountTags()
 
 		expect(wrapper.text()).toContain(t("editor.tags.label"))
@@ -193,7 +192,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		])
 		const calls = mockEndpoint("GET", BRANCH_TAGS_URL, () => [TAG_A])
 		const { handlers, subscribe } = stubSocket()
-
 		await mountTags()
 
 		await vi.waitFor(() => {
@@ -220,9 +218,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		])
 		const calls = mockEndpoint("GET", BRANCH_TAGS_URL, () => [TAG_A])
 		const { handlers } = stubSocket()
-
 		await mountTags()
-
 		await vi.waitFor(() => {
 			expect(calls.length).toBeGreaterThan(0)
 		}, WAIT_FOR_OPTIONS)
@@ -241,7 +237,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		stubTags([makeTag(TAG_A, "Production", "green")], [TAG_A])
 		const targetCalls = mockEndpoint("GET", TARGET_TAGS_URL, () => [])
 		useEditorStore().updateTargetBranchId(TARGET_ID)
-
 		await mountTags()
 
 		expect(targetCalls).toHaveLength(1)
@@ -273,7 +268,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		useEditorStore().activeDocumentId = null
 		stubTags([])
 		const { subscribe } = stubSocket()
-
 		await mountTags()
 
 		expect(subscribe).toHaveBeenCalledTimes(0)
@@ -287,7 +281,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 			],
 			[TAG_A],
 		)
-
 		const wrapper = await mountTags()
 
 		expect(wrapper.findAllComponents(TagPill).map((p) => p.text())).toEqual([
@@ -365,7 +358,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 			],
 			[TAG_B],
 		)
-
 		const wrapper = await mountTags()
 
 		expect(wrapper.findAllComponents(TagPill).map((p) => p.text())).toEqual([
@@ -377,7 +369,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubTags([makeTag(TAG_A, "Production", "green")])
-
 		const wrapper = await mountTags()
 
 		expect(wrapper.findAllComponents(TagPill)).toHaveLength(0)
@@ -407,7 +398,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 			tags,
 			tags.map((tag) => tag.id),
 		)
-
 		const wrapper = await mountTags()
 
 		const pills = wrapper.findAllComponents(TagPill)
@@ -448,7 +438,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 			tags,
 			tags.map((tag) => tag.id),
 		)
-
 		const wrapper = await mountTags()
 
 		const pills = wrapper.findAllComponents(TagPill)
@@ -470,7 +459,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 			tags,
 			tags.map((tag) => tag.id),
 		)
-
 		const wrapper = await mountTags()
 
 		expect(wrapper.findAllComponents(TagPill).map((p) => p.text())).toEqual([
@@ -491,9 +479,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 			[TAG_A],
 		)
 		const wrapper = await mountTags()
-
 		await openPicker(wrapper)
-
 		const ticks = pickerItems().map(
 			(el) => !!el.querySelector(".i-lucide\\:check"),
 		)
@@ -506,7 +492,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		const calls = mockEndpoint("POST", BRANCH_TAGS_URL, () => ({}))
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
-
 		pickerItems()[0]?.click()
 		await settleMutations()
 
@@ -523,7 +508,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
-
 		pickerItems()[0]?.click()
 		await settleMutations()
 
@@ -547,7 +531,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
 		const trigger = wrapper.get("[data-slot='dropdown-menu-trigger']").element
-
 		pickerItems()[0]?.click()
 		await settleMutations()
 
@@ -566,7 +549,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
-
 		pickerItems()[0]?.click()
 		await settleMutations()
 
@@ -580,7 +562,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		])
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
-
 		await search("stag")
 
 		expect(pickerRows().filter((row) => row.includes("Staging"))).toHaveLength(
@@ -597,7 +578,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
 		await search("stag")
-
 		await openPicker(wrapper)
 		await openPicker(wrapper)
 
@@ -608,7 +588,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 	it("hints at creation while nothing is typed", async ({ expect }) => {
 		stubTags([makeTag(TAG_A, "Production", "green")])
 		const wrapper = await mountTags()
-
 		await openPicker(wrapper)
 
 		expect(
@@ -631,9 +610,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		vi.spyOn(Math, "random").mockReturnValue(0)
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
-
 		await search("Rollout")
-
 		const createRow = pickerItems().find((el) =>
 			el.textContent.includes(t("editor.tags.create")),
 		)
@@ -656,7 +633,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
 		await search("Rollout")
-
 		pickerItems()
 			.find((el) => el.textContent.includes(t("editor.tags.create")))
 			?.click()
@@ -680,7 +656,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
 		await search("Rollout")
-
 		pressEnter()
 		await settleMutations()
 
@@ -701,7 +676,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
 		await search("Rollout")
-
 		pressEnter()
 		await created.reached
 		await nextTick()
@@ -721,7 +695,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
 		await search("Rollout")
-
 		pressEnter()
 		await nextTick()
 
@@ -736,7 +709,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
 		await search("production")
-
 		pressEnter()
 		await settleMutations()
 
@@ -749,7 +721,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		stubTags([makeTag(TAG_A, "Production", "green")])
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
-
 		await search("Rollout")
 
 		const swatches = wrapper.findComponent(ColorSelect)
@@ -770,7 +741,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		stubTags([makeTag(TAG_A, "Production", "green")])
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
-
 		await search("production")
 
 		expect(
@@ -788,7 +758,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 			[TAG_A],
 		)
 		const wrapper = await mountTags()
-
 		await openPicker(wrapper)
 
 		expect(pickerRows()).toEqual(["Production"])
@@ -820,7 +789,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		stubTags([makeTag(TAG_B, "Staging", "orange")], carried)
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
-
 		await search(query)
 
 		expect(pickerRows()).toEqual([])
@@ -849,7 +817,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
-
 		pickerItems().forEach((el) => {
 			el.click()
 		})
@@ -866,7 +833,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		const wrapper = await mountTags()
 		await openPicker(wrapper)
 		await search("Rollout")
-
 		pressEnter()
 		await settleMutations()
 
@@ -915,7 +881,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const wrapper = await mountTags()
-
 			await openPicker(wrapper)
 
 			const items = pickerItems()
@@ -960,7 +925,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		}) => {
 			mockEndpoint("GET", TARGET_TAGS_URL, () => [TAG_A, TAG_B])
 			const wrapper = await mountTags()
-
 			await openPicker(wrapper)
 
 			expect(pickerRows()).toEqual(["Production", "Staging"])
@@ -979,7 +943,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 			)
 			const wrapper = await mountTags()
 			await openPicker(wrapper)
-
 			pickerItems().forEach((el) => {
 				el.click()
 			})
@@ -991,7 +954,6 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 
 		it("shows no counter once the diff is turned off", async ({ expect }) => {
 			const wrapper = await mountTags()
-
 			useEditorStore().setReviewableDiffActive(false)
 			await nextTick()
 

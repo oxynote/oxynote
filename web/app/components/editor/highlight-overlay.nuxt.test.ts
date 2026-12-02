@@ -17,7 +17,6 @@ describe("useHighlightOverlay", { concurrent: false }, () => {
 	it("covers the target's box widened by the padding", ({ expect }) => {
 		const { show } = useHighlightOverlay()
 		const rect = { left: 100, top: 40, width: 300, height: 60 }
-
 		show(rect, DEFAULT_HIGHLIGHT_OVERLAY_PADDING)
 
 		const panel = panels()[0] as HTMLElement | undefined
@@ -30,7 +29,6 @@ describe("useHighlightOverlay", { concurrent: false }, () => {
 	it("grows with a target that has wrapped onto another line", ({ expect }) => {
 		const { show } = useHighlightOverlay()
 		const rect = { left: 0, top: 0, width: 200, height: 96 }
-
 		show(rect, DEFAULT_HIGHLIGHT_OVERLAY_PADDING)
 
 		expect((panels()[0] as HTMLElement | undefined)?.style.height).toBe("106px")
@@ -39,7 +37,6 @@ describe("useHighlightOverlay", { concurrent: false }, () => {
 	it("applies each side's padding on its own", ({ expect }) => {
 		const { show } = useHighlightOverlay()
 		const rect = { left: 100, top: 40, width: 300, height: 60 }
-
 		show(rect, {
 			extraLeft: 30,
 			extraRight: 1,
@@ -57,7 +54,6 @@ describe("useHighlightOverlay", { concurrent: false }, () => {
 	it("keeps one panel when shown again", ({ expect }) => {
 		const { show } = useHighlightOverlay()
 		const rect = { left: 0, top: 0, width: 10, height: 10 }
-
 		show(rect, DEFAULT_HIGHLIGHT_OVERLAY_PADDING)
 		show(rect, DEFAULT_HIGHLIGHT_OVERLAY_PADDING)
 
@@ -68,7 +64,6 @@ describe("useHighlightOverlay", { concurrent: false }, () => {
 		const { show, hide } = useHighlightOverlay()
 		const rect = { left: 0, top: 0, width: 10, height: 10 }
 		show(rect, DEFAULT_HIGHLIGHT_OVERLAY_PADDING)
-
 		hide()
 
 		expect(panels()).toHaveLength(0)
