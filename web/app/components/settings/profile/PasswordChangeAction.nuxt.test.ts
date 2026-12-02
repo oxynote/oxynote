@@ -73,7 +73,6 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 				token: "t",
 			}))
 			const wrapper = await mountAction()
-
 			await submitPasswords(wrapper, {
 				current: "old-password",
 				next: VALID_PASSWORD,
@@ -92,7 +91,6 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 		}) => {
 			mockAuthEndpoint("change-password", () => ({ token: "t" }))
 			const wrapper = await mountAction()
-
 			await submitPasswords(wrapper, {
 				current: "old-password",
 				next: VALID_PASSWORD,
@@ -102,10 +100,33 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 			expect(wrapper.emitted("close")).toHaveLength(1)
 		})
 
+		it("reads the session again once the password is changed", async ({
+			expect,
+		}) => {
+			mockAuthEndpoint("change-password", () => ({ token: "t" }))
+			const sessions = mockAuthEndpoint(
+				"get-session",
+				() => ({
+					session: { id: "session-2" },
+					user: { id: "u1", email: "ada@oxynote.test", name: "Ada" },
+				}),
+				"GET",
+			)
+			const wrapper = await mountAction()
+			await submitPasswords(wrapper, {
+				current: "old-password",
+				next: VALID_PASSWORD,
+			})
+
+			expect(sessions).toHaveLength(1)
+			expect(
+				useAuthSession().fetchAuthSession.state.value.data?.data?.session.id,
+			).toBe("session-2")
+		})
+
 		it("rejects a new password that repeats no digit", async ({ expect }) => {
 			const calls = mockAuthEndpoint("change-password", () => ({ token: "t" }))
 			const wrapper = await mountAction()
-
 			await submitPasswords(wrapper, {
 				current: "old-password",
 				next: "correct-horse-!!",
@@ -118,7 +139,6 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 		it("rejects a new password with no special symbol", async ({ expect }) => {
 			const calls = mockAuthEndpoint("change-password", () => ({ token: "t" }))
 			const wrapper = await mountAction()
-
 			await submitPasswords(wrapper, {
 				current: "old-password",
 				next: "correcthorse1234",
@@ -131,7 +151,6 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 		it("rejects a confirmation that does not match", async ({ expect }) => {
 			const calls = mockAuthEndpoint("change-password", () => ({ token: "t" }))
 			const wrapper = await mountAction()
-
 			await submitPasswords(wrapper, {
 				current: "old-password",
 				next: VALID_PASSWORD,
@@ -147,7 +166,6 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 		it("rejects an empty current password", async ({ expect }) => {
 			const calls = mockAuthEndpoint("change-password", () => ({ token: "t" }))
 			const wrapper = await mountAction()
-
 			await submitPasswords(wrapper, { current: "", next: VALID_PASSWORD })
 
 			expect(calls).toHaveLength(0)
@@ -163,7 +181,6 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 				return { code: "INVALID_PASSWORD", message: "nope" }
 			})
 			const wrapper = await mountAction()
-
 			await submitPasswords(wrapper, {
 				current: "wrong-password",
 				next: VALID_PASSWORD,
@@ -185,8 +202,8 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 
 				return { code: "BOOM", message: "boom" }
 			})
+			const sessions = mockAuthEndpoint("get-session", () => null, "GET")
 			const wrapper = await mountAction()
-
 			await submitPasswords(wrapper, {
 				current: "old-password",
 				next: VALID_PASSWORD,
@@ -194,6 +211,7 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 
 			expect(toast.custom).toHaveBeenCalledTimes(1)
 			expect(wrapper.emitted("close")).toBeUndefined()
+			expect(sessions).toHaveLength(0)
 		})
 
 		it("closes without changing anything when cancelled", async ({
@@ -201,7 +219,6 @@ describe("<PasswordChangeAction>", { concurrent: false }, () => {
 		}) => {
 			const calls = mockAuthEndpoint("change-password", () => ({ token: "t" }))
 			const wrapper = await mountAction()
-
 			await findButtonByText(
 				wrapper,
 				t("settings.action-modals.password-change.cancel-button"),

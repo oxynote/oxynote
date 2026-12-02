@@ -143,7 +143,6 @@ describe("useMermaid", { concurrent: false }, () => {
 
 		const { render } = useMermaid(ref(true))
 		await render("id-1", "graph LR")
-
 		const config = initializedConfig(stub)
 
 		expect(config.startOnLoad).toBe(false)
@@ -163,7 +162,6 @@ describe("useMermaid", { concurrent: false }, () => {
 
 		const { render } = useMermaid(ref(false))
 		await render("id-1", "graph LR")
-
 		const vars = (initializedConfig(stub).themeVariables ??
 			{}) as ThemeVariables
 
@@ -190,7 +188,6 @@ describe("useMermaid", { concurrent: false }, () => {
 
 		const { render } = useMermaid(ref(false))
 		await render("id-1", "gantt")
-
 		const vars = (initializedConfig(stub).themeVariables ??
 			{}) as ThemeVariables
 
@@ -213,7 +210,6 @@ describe("useMermaid", { concurrent: false }, () => {
 
 		const { render } = useMermaid(ref(false))
 		await render("id-1", "C4Context")
-
 		const config = initializedConfig(stub)
 
 		expect(config.c4?.person_bg_color).toBe(themeColors.selectable[7])
@@ -230,7 +226,6 @@ describe("useMermaid", { concurrent: false }, () => {
 
 		const { render } = useMermaid(ref(false))
 		await render("id-1", "journey")
-
 		const css = initializedConfig(stub).themeCSS ?? ""
 
 		expect(css).toContain(`.face { stroke: ${themeColors.border}; }`)
@@ -261,7 +256,6 @@ describe("useMermaid", { concurrent: false }, () => {
 
 		const { render } = useMermaid(ref(false))
 		await render("id-1", "journey")
-
 		const vars = (initializedConfig(stub).themeVariables ??
 			{}) as ThemeVariables
 

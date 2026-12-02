@@ -162,7 +162,6 @@ describe("usePromQLQueryExtension", () => {
 		},
 	])("$name", async ({ doc, pos, from, to }, { expect }) => {
 		const { complete } = makeComplete()
-
 		const res = await complete(doc, pos)
 
 		// the base strategy's bare unit suffixes (ms, s, m, …) are dropped,
@@ -244,7 +243,6 @@ describe("usePromQLQueryExtension", () => {
 			{ name: "refuses the variables inside a comment", doc: "up # $" },
 		])("$name", async ({ doc }, { expect }) => {
 			const { complete } = makeComplete(undefined, variableTree())
-
 			const res = await complete(doc, doc.length)
 
 			expect(res?.options.map((o) => o.label) ?? []).not.toContain("$env")
@@ -279,7 +277,6 @@ describe("usePromQLQueryExtension", () => {
 		}) => {
 			const { captured, complete } = makeComplete(undefined, variableTree())
 			const doc = 'up{env="$env",job="'
-
 			await complete(doc, doc.length)
 
 			expect(toValue(captured.labelValuesParams)).toMatchObject({
@@ -337,7 +334,6 @@ describe("usePromQLQueryExtension", () => {
 			},
 		])("$name", async ({ doc, label, info }, { expect }) => {
 			const { complete } = makeComplete(undefined, [], "metricsql")
-
 			const res = await complete(doc, doc.length)
 
 			expect(res?.options.find((o) => o.label === label)?.info).toBe(info)
@@ -345,7 +341,6 @@ describe("usePromQLQueryExtension", () => {
 
 		it("drops the PromQL functions MetricsQL lacks", async ({ expect }) => {
 			const { complete } = makeComplete(undefined, [], "metricsql")
-
 			const res = await complete("double_exp", 10)
 
 			expect(res?.options.map((o) => o.label) ?? []).not.toContain(
@@ -357,7 +352,6 @@ describe("usePromQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete } = makeComplete(undefined, variableTree(), "metricsql")
-
 			const res = await complete("up[:$", 5)
 
 			expect(res?.options.map((o) => o.label) ?? []).toContain("$env")
@@ -402,7 +396,6 @@ describe("usePromQLLegendExtension", () => {
 		const { captured } = makeLegend({
 			query: 'rate(http_requests_total{job="api"}[5m]) + up',
 		})
-
 		const params = toValue(captured.labelsParams)
 
 		expect(params?.matchers).toEqual(['http_requests_total{job="api"}', "up"])

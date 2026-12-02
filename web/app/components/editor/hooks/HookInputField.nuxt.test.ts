@@ -38,7 +38,6 @@ describe("<HookInputField>", () => {
 
 	it("reports what the reader typed", async ({ expect }) => {
 		const wrapper = await mountField()
-
 		await wrapper.get("input").setValue("https://oxynote.test")
 
 		expect(wrapper.emitted("update:modelValue")).toEqual([
@@ -100,7 +99,6 @@ describe("<HookInputField>", () => {
 		wrapper
 			.get("input")
 			.element.parentElement?.addEventListener("keydown", reachedMenu)
-
 		wrapper
 			.get("input")
 			.element.dispatchEvent(

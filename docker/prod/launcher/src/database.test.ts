@@ -47,7 +47,6 @@ describe("prepareDatabase", () => {
 		expect,
 	}) => {
 		const r = recorder()
-
 		const created = prepareDatabase(r.deps, "generated-password")
 
 		expect(created).toBe(true)
@@ -73,7 +72,6 @@ describe("prepareDatabase", () => {
 		expect,
 	}) => {
 		const r = recorder()
-
 		prepareDatabase(r.deps, "generated-password")
 
 		expect(r.steps[2]).toContain("--username=postgres")
@@ -90,7 +88,6 @@ describe("prepareDatabase", () => {
 		expect,
 	}) => {
 		const r = recorder()
-
 		prepareDatabase(r.deps, "generated-password")
 
 		expect(r.steps[3]).toContain("-c exit_on_error=on")
@@ -103,7 +100,6 @@ describe("prepareDatabase", () => {
 		expect,
 	}) => {
 		const r = recorder(["/oxynote/data/postgres/PG_VERSION"])
-
 		const created = prepareDatabase(r.deps, "generated-password")
 
 		expect(created).toBe(false)

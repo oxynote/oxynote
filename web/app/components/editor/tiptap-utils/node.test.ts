@@ -49,7 +49,6 @@ function posOfBlock(doc: Node, index: number): number {
 describe("deleteNode", () => {
 	it("deletes the node at the given position", ({ expect }) => {
 		const editor = makeEditor([paragraph("one"), paragraph("two")])
-
 		const result = deleteNode(editor, posOfBlock(editor.state.doc, 1))
 
 		expect(result).toBe(true)
@@ -61,7 +60,6 @@ describe("deleteNode", () => {
 		expect,
 	}) => {
 		const editor = makeEditor([paragraph("one"), paragraph("two")])
-
 		const result = deleteNode(editor, editor.state.doc.content.size)
 
 		expect(result).toBe(false)
@@ -74,7 +72,6 @@ describe("deleteNode", () => {
 	it("removes a metric grid emptied by the deletion", ({ expect }) => {
 		const editor = makeEditor([paragraph("one"), blockGrid(1)])
 		const blockPos = posOfBlock(editor.state.doc, 1) + 1
-
 		const result = deleteNode(editor, blockPos)
 
 		expect(result).toBe(true)
@@ -86,7 +83,6 @@ describe("deleteNode", () => {
 	}) => {
 		const editor = makeEditor([paragraph("one"), blockGrid(2)])
 		const blockPos = posOfBlock(editor.state.doc, 1) + 1
-
 		const result = deleteNode(editor, blockPos)
 
 		expect(result).toBe(true)
@@ -104,7 +100,6 @@ describe("deleteNode", () => {
 			blockGrid(0),
 			paragraph("two"),
 		])
-
 		const result = deleteNode(editor, posOfBlock(editor.state.doc, 2))
 
 		expect(result).toBe(true)

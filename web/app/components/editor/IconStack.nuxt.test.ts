@@ -141,7 +141,6 @@ describe("<IconStack>", { concurrent: false }, () => {
 				person("Older", { hookUpdatedAt: new Date("2026-01-01T00:00:00Z") }),
 			],
 		})
-
 		await flushPromises()
 
 		expect(avatarPictures(wrapper)).toEqual([

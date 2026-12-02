@@ -172,7 +172,6 @@ describe("highlightTiptapScrollElement", { concurrent: false }, () => {
 	it("does nothing without a highlight container", ({ expect }) => {
 		const target = document.createElement("div")
 		document.body.appendChild(target)
-
 		highlightTiptapScrollElement("", target)
 
 		expect(overlays()).toHaveLength(0)
@@ -182,7 +181,6 @@ describe("highlightTiptapScrollElement", { concurrent: false }, () => {
 		expect,
 	}) => {
 		setupDom()
-
 		highlightTiptapScrollElement("", document.createElement("div"))
 
 		expect(overlays()).toHaveLength(0)
@@ -190,7 +188,6 @@ describe("highlightTiptapScrollElement", { concurrent: false }, () => {
 
 	it("positions the overlay over the target's real layout", ({ expect }) => {
 		const { target } = setupDom()
-
 		highlightTiptapScrollElement("", target)
 
 		const overlay = overlays()[0] as HTMLElement
@@ -215,7 +212,6 @@ describe("highlightTiptapScrollElement", { concurrent: false }, () => {
 		const code = document.createElement("pre")
 		code.style.height = "20px"
 		target.appendChild(code)
-
 		highlightTiptapScrollElement("", code)
 
 		const overlay = overlays()[0] as HTMLElement
@@ -323,7 +319,6 @@ describe("highlightTiptapScrollElement", { concurrent: false }, () => {
 	it("falls back to looking the target up by id", ({ expect }) => {
 		const { target } = setupDom()
 		target.id = "block-1"
-
 		highlightTiptapScrollElement("block-1", document.createElement("div"))
 
 		expect(overlays()).toHaveLength(1)
@@ -346,7 +341,6 @@ describe("highlightTiptapScrollElement", { concurrent: false }, () => {
 	}) => {
 		const { target } = setupDom()
 		target.style.display = "none"
-
 		highlightTiptapScrollElement("", target)
 
 		const overlay = overlays()[0] as HTMLElement

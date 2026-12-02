@@ -30,9 +30,7 @@ describe("writeArchive and readArchive", () => {
 
 		writeFileSync(join(source, "a"), "first")
 		writeFileSync(join(source, "b"), "second")
-
 		const out = collector()
-
 		await writeArchive(out, manifest, [
 			{ name: "secrets/a", path: join(source, "a") },
 			{ name: long, path: join(source, "b") },
@@ -56,11 +54,8 @@ describe("writeArchive and readArchive", () => {
 		expect,
 	}) => {
 		const source = mkdtempSync(join(tmpdir(), "oxynote-archive-"))
-
 		writeFileSync(join(source, "a"), "first")
-
 		const out = collector()
-
 		await writeArchive(out, manifest, [
 			{ name: "object-storage/a", path: join(source, "a") },
 		])
@@ -79,9 +74,7 @@ describe("writeArchive and readArchive", () => {
 		const source = mkdtempSync(join(tmpdir(), "oxynote-archive-"))
 		const target = mkdtempSync(join(tmpdir(), "oxynote-archive-"))
 		const names: string[] = []
-
 		writeFileSync(join(source, "a"), "first")
-
 		const out = collector()
 
 		await writeArchive(out, manifest, [
@@ -110,7 +103,6 @@ describe("writeArchive and readArchive", () => {
 				callback(new Error("no space left on device"))
 			},
 		})
-
 		writeFileSync(join(source, "a"), "x".repeat(100000))
 
 		await expect(
@@ -140,7 +132,6 @@ describe("writeArchive and readArchive", () => {
 		expect,
 	}) => {
 		const source = mkdtempSync(join(tmpdir(), "oxynote-archive-"))
-
 		writeFileSync(join(source, "a"), "first")
 
 		await expect(

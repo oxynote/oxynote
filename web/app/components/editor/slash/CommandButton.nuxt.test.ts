@@ -65,7 +65,6 @@ describe("<CommandButton>", () => {
 
 	it("reports a click", async ({ expect }) => {
 		const wrapper = await mountButton()
-
 		await wrapper.get("button").trigger("click")
 
 		expect(wrapper.emitted("click")).toHaveLength(1)
@@ -75,7 +74,6 @@ describe("<CommandButton>", () => {
 		expect,
 	}) => {
 		const wrapper = await mountButton()
-
 		await wrapper.get("button").trigger("mouseover")
 
 		expect(wrapper.emitted("highlight")).toHaveLength(1)
@@ -83,7 +81,6 @@ describe("<CommandButton>", () => {
 
 	it("asks to be highlighted when it receives focus", async ({ expect }) => {
 		const wrapper = await mountButton()
-
 		await wrapper.get("button").trigger("focus")
 
 		expect(wrapper.emitted("highlight")).toHaveLength(1)

@@ -40,7 +40,6 @@ function editingState(uid: string, type = "paragraph", user?: object) {
 describe("useCollaborationAwareness", () => {
 	it("passes a provider through", ({ expect }) => {
 		const { provider } = makeProvider(new Map())
-
 		const awareness = useCollaborationAwareness(provider)
 
 		expect(awareness.provider.value).toBe(provider)
@@ -50,7 +49,6 @@ describe("useCollaborationAwareness", () => {
 		expect,
 	}) => {
 		const editor = new Editor({ extensions: [Document, Paragraph, Text] })
-
 		const awareness = useCollaborationAwareness(editor)
 
 		expect(awareness.provider.value).toBeNull()
@@ -76,7 +74,6 @@ describe("useCollaborationAwareness", () => {
 				[3, editingState("n2")],
 			]),
 		)
-
 		const awareness = useCollaborationAwareness(provider)
 
 		expect(awareness.editingUids.value).toEqual(new Set(["n1", "n2"]))
@@ -93,7 +90,6 @@ describe("useCollaborationAwareness", () => {
 				[2, { draggingNodeUid: "n1" }],
 			]),
 		)
-
 		const awareness = useCollaborationAwareness(provider)
 
 		expect(awareness.draggingUids.value).toEqual(new Set(["n1"]))
@@ -109,7 +105,6 @@ describe("useCollaborationAwareness", () => {
 				[4, editingState("n2", "paragraph", { name: "Alan", color: "#00f" })],
 			]),
 		)
-
 		const awareness = useCollaborationAwareness(provider)
 
 		// the user without a color is dropped; the user on another node is

@@ -105,7 +105,6 @@ describe("<HeaderBreadcrumbs>", () => {
 		const wrapper = await mountSuspended(HeaderBreadcrumbs, {
 			props: { breadcrumbs: crumbs("Root", "Leaf") },
 		})
-
 		await wrapper.setProps({ breadcrumbs: crumbs("Other") })
 
 		expect(renderedNames(wrapper)).toEqual(["Other"])

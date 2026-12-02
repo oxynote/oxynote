@@ -29,7 +29,6 @@ describe("useReleaseAPI", { concurrent: false }, () => {
 			}
 			const calls = mockEndpoint("GET", "/api/releases/latest", () => release)
 			const api = makeReleaseAPI()
-
 			const result = await runInApp(() =>
 				api.useFetchLatestRelease(true),
 			).refresh()
@@ -46,7 +45,6 @@ describe("useReleaseAPI", { concurrent: false }, () => {
 				return "null"
 			})
 			const api = makeReleaseAPI()
-
 			const result = await runInApp(() =>
 				api.useFetchLatestRelease(true),
 			).refresh()
@@ -58,7 +56,6 @@ describe("useReleaseAPI", { concurrent: false }, () => {
 			const calls = mockEndpoint("GET", "/api/releases/latest", () => null)
 			const api = makeReleaseAPI()
 			const query = runInApp(() => api.useFetchLatestRelease(false))
-
 			await flushPromises()
 
 			expect(query.data.value).toBeUndefined()

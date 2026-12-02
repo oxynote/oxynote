@@ -152,7 +152,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 
 	it("offers only to view the metrics in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountContainer(
 			metricConfig({ dataSourceId: null, queries: [] }),
 		)
@@ -191,7 +190,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			status: GenericQueryResultStatus.NoData,
 			data: [],
 		}))
-
 		const wrapper = await mountContainer(metricConfig())
 
 		await vi.waitFor(() => {
@@ -202,6 +200,24 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		expect(wrapper.text()).toContain(
 			"The current configuration returned no data",
 		)
+	})
+
+	it("keeps the title when the queries returned nothing", async ({
+		expect,
+	}) => {
+		const calls = mockEndpoint("GET", QUERY_URL, () => ({
+			status: GenericQueryResultStatus.NoData,
+			data: [],
+		}))
+		const wrapper = await mountContainer(metricConfig({ title: "p99 latency" }))
+
+		await vi.waitFor(() => {
+			expect(wrapper.text()).toContain(
+				t("editor.metrics.status.no-data-loaded.title"),
+			)
+		}, WAIT_FOR_OPTIONS)
+		expect(wrapper.text()).toContain("p99 latency")
+		expect(calls.map((call) => call.query.q)).toEqual(["up", "up"])
 	})
 
 	it("sends no query while it is blank", async ({ expect }) => {
@@ -256,6 +272,20 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		)
 	})
 
+	it("keeps the title while the data is loading", async ({ expect }) => {
+		const query = mockDeferredEndpoint("GET", QUERY_URL)
+
+		const wrapper = await mountContainer(metricConfig({ title: "p99 latency" }))
+		await query.reached
+
+		// the delay starts with the mount, before fake timers could be set up
+		await vi.waitFor(() => {
+			expect(wrapper.text()).toContain(t("editor.metrics.status.loading.title"))
+		}, WAIT_FOR_OPTIONS)
+		expect(wrapper.text()).toContain("p99 latency")
+		expect(query.calls.map((call) => call.query.q)).toEqual(["up", "up"])
+	})
+
 	it("replaces the loading state with the chart once the answer arrives", async ({
 		expect,
 	}) => {
@@ -266,7 +296,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		await vi.waitFor(() => {
 			expect(wrapper.text()).toContain(t("editor.metrics.status.loading.title"))
 		}, WAIT_FOR_OPTIONS)
-
 		query.resolve(seriesResult())
 
 		await vi.waitFor(() => {
@@ -290,7 +319,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		})
 		const config = metricConfig()
 		const wrapper = await mountContainer(config)
-
 		await vi.waitFor(() => {
 			expect(wrapper.text()).toContain(
 				t("editor.metrics.status.no-data-loaded.title"),
@@ -325,7 +353,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		})
 		const config = metricConfig()
 		const wrapper = await mountContainer(config)
-
 		await vi.waitFor(() => {
 			expect(chartNames(wrapper)).toEqual(["LineChart"])
 		}, WAIT_FOR_OPTIONS)
@@ -336,7 +363,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		await wrapper.setProps({
 			config: { ...config, timeRange: TimeRangePreset.Last1Hour },
 		})
-
 		// past the config debounce and the loading state's own delay
 		await vi.advanceTimersByTimeAsync(1_000)
 
@@ -349,7 +375,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 
 	it("draws a line chart from the returned series", async ({ expect }) => {
 		mockEndpoint("GET", QUERY_URL, () => seriesResult())
-
 		const wrapper = await mountContainer(metricConfig({ title: "Requests" }))
 
 		await vi.waitFor(() => {
@@ -386,7 +411,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 
 	it("passes only the enabled thresholds to the chart", async ({ expect }) => {
 		mockEndpoint("GET", QUERY_URL, () => seriesResult())
-
 		const wrapper = await mountContainer(
 			metricConfig({
 				thresholds: [
@@ -408,7 +432,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		mockEndpoint("GET", QUERY_URL, () => seriesResult())
-
 		const wrapper = await mountContainer(
 			metricConfig({
 				thresholds: [{ value: 10, label: "warn", color: "red" }],
@@ -436,7 +459,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		},
 	])("hands the gauge $name", async ({ input, expected }, { expect }) => {
 		mockEndpoint("GET", QUERY_URL, () => seriesResult())
-
 		const wrapper = await mountContainer(
 			metricConfig({
 				visualizationType: GenericQueryChartType.Gauge,
@@ -460,7 +482,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 
 			return { code: "query.error", message: "bad selector" }
 		})
-
 		const wrapper = await mountContainer(metricConfig())
 
 		await vi.waitFor(() => {
@@ -469,6 +490,23 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			)
 		}, WAIT_FOR_OPTIONS)
 		expect(wrapper.text()).not.toContain("Query 1:")
+	})
+
+	it("keeps the title on a query error", async ({ expect }) => {
+		const calls = mockEndpoint("GET", QUERY_URL, (_call, event) => {
+			setResponseStatus(event, 400)
+
+			return { code: "query.error", message: "bad selector" }
+		})
+		const wrapper = await mountContainer(metricConfig({ title: "p99 latency" }))
+
+		await vi.waitFor(() => {
+			expect(wrapper.text()).toContain(
+				t("editor.metrics.status.query-error.title"),
+			)
+		}, WAIT_FOR_OPTIONS)
+		expect(wrapper.text()).toContain("p99 latency")
+		expect(calls.map((call) => call.query.q)).toEqual(["up", "up"])
 	})
 
 	it("numbers the failing query when there are several", async ({ expect }) => {
@@ -481,7 +519,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 
 			return seriesResult()
 		})
-
 		const wrapper = await mountContainer(
 			metricConfig({
 				queries: [
@@ -507,7 +544,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 
 			return { code: "data_source.unreachable", message: "connection refused" }
 		})
-
 		const wrapper = await mountContainer(metricConfig())
 
 		await vi.waitFor(() => {
@@ -529,7 +565,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 
 			return ""
 		})
-
 		const wrapper = await mountContainer(metricConfig())
 
 		await vi.waitFor(() => {
@@ -557,13 +592,41 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		}, WAIT_FOR_OPTIONS)
 	})
 
+	it("keeps the title on data the chosen chart cannot show", async ({
+		expect,
+	}) => {
+		const calls = mockEndpoint("GET", QUERY_URL, () => ({
+			status: GenericQueryResultStatus.ChartAndDataMismatch,
+			data: [],
+		}))
+		const wrapper = await mountContainer(metricConfig({ title: "p99 latency" }))
+
+		await vi.waitFor(() => {
+			expect(wrapper.text()).toContain(
+				t("editor.metrics.status.invalid-data.title"),
+			)
+		}, WAIT_FOR_OPTIONS)
+		expect(wrapper.text()).toContain("p99 latency")
+		expect(calls.map((call) => call.query.q)).toEqual(["up", "up"])
+	})
+
+	it("leaves the title to the chart once one is drawn", async ({ expect }) => {
+		const calls = mockEndpoint("GET", QUERY_URL, () => seriesResult())
+		const wrapper = await mountContainer(metricConfig({ title: "p99 latency" }))
+
+		await vi.waitFor(() => {
+			expect(chartNames(wrapper)).toEqual(["LineChart"])
+		}, WAIT_FOR_OPTIONS)
+		expect(wrapper.findAllComponents({ name: "ChartTitle" })).toHaveLength(0)
+		expect(calls.map((call) => call.query.q)).toEqual(["up", "up"])
+	})
+
 	it("opens the config modal from the action button", async ({ expect }) => {
 		const uid = nextUid()
 		const wrapper = await mountContainer(
 			metricConfig({ dataSourceId: null, queries: [] }),
 			{ uid: uid },
 		)
-
 		await findButtonByText(
 			wrapper,
 			t("editor.metrics.status.data-source-not-selected.normal-action-button"),
@@ -584,7 +647,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 
 	it("skips the refresh while refreshing is disabled", async ({ expect }) => {
 		const calls = mockEndpoint("GET", QUERY_URL, () => seriesResult())
-
 		const wrapper = await mountContainer(metricConfig(), {
 			disableRefresh: true,
 		})
@@ -599,7 +661,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		mockEndpoint("GET", QUERY_URL, () => seriesResult())
 		const uid = nextUid()
 		useEditorStore().setMetricBlockNextRefreshTimestamp(uid, 60_000)
-
 		const wrapper = await mountContainer(metricConfig(), { uid: uid })
 
 		expect(wrapper.emitted("loading")).toBeUndefined()
@@ -661,7 +722,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				status: GenericQueryResultStatus.NoData,
 				data: [],
 			}))
-
 			const wrapper = await mountContainer(metricConfig())
 
 			await vi.waitFor(() => {
@@ -681,7 +741,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				status: GenericQueryResultStatus.NoData,
 				data: [],
 			}))
-
 			const wrapper = await mountContainer(metricConfig())
 
 			await vi.waitFor(() => {
@@ -706,7 +765,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				status: GenericQueryResultStatus.NoData,
 				data: [],
 			}))
-
 			const wrapper = await mountContainer(
 				metricConfig({ simulationPreset: MetricSimulationPreset.ErrorRate }),
 			)
@@ -736,7 +794,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				cleared: false,
 			}))
 			const calls = mockEndpoint("GET", QUERY_URL, () => seriesResult())
-
 			const wrapper = await mountContainer(
 				metricConfig({
 					simulationPreset: MetricSimulationPreset.HTTPLatency,
@@ -759,7 +816,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const calls = mockEndpoint("GET", QUERY_URL, () => seriesResult())
-
 			const wrapper = await mountContainer(
 				metricConfig({
 					simulationPreset: MetricSimulationPreset.HTTPLatency,
@@ -781,7 +837,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				status: GenericQueryResultStatus.NoData,
 				data: [],
 			}))
-
 			const wrapper = await mountContainer(metricConfig(), {
 				hideEmptyActionButton: true,
 				simplifiedEmpty: true,
@@ -806,7 +861,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const calls = mockEndpoint("GET", QUERY_URL, () => seriesResult())
-
 			const wrapper = await mountContainer(
 				metricConfig({
 					simulationPreset:
@@ -852,7 +906,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				{ id: DATA_SOURCE_ID, name: "Test", status: DataSourceStatus.Success },
 			])
 			mockEndpoint("GET", QUERY_URL, () => seriesResult())
-
 			const wrapper = await mountContainer(
 				metricConfig({
 					simulationPreset: MetricSimulationPreset.CPUUsage,
@@ -865,7 +918,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 
 		it("draws the window the block is configured for", async ({ expect }) => {
 			mockEndpoint("GET", QUERY_URL, () => seriesResult())
-
 			const wrapper = await mountContainer(
 				metricConfig({
 					timeRange: TimeRangePreset.Last15Minutes,
@@ -913,7 +965,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		it("reports a simulated block for every reader", async ({ expect }) => {
 			useEditorMeta().setEditable(false)
 			mockEndpoint("GET", QUERY_URL, () => seriesResult())
-
 			const wrapper = await mountContainer(
 				metricConfig({
 					simulationPreset: MetricSimulationPreset.CPUUsage,
@@ -926,7 +977,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 
 		it("reports an unsimulated block as not simulating", async ({ expect }) => {
 			mockEndpoint("GET", QUERY_URL, () => seriesResult())
-
 			const wrapper = await mountContainer(metricConfig())
 
 			expect(simulationVisible(wrapper)).toBe(false)
@@ -987,7 +1037,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			}))
 			mockEndpoint("GET", QUERY_URL, () => seriesResult())
 			useEditorStore().updateActiveBranchId(null)
-
 			await mountContainer(
 				metricConfig({
 					simulationPreset: MetricSimulationPreset.CPUUsage,
@@ -1010,7 +1059,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			const checks = mockEndpoint("POST", simulationCheckURL(uid), () => ({
 				cleared: false,
 			}))
-
 			await mountContainer(
 				metricConfig({
 					simulationPreset: MetricSimulationPreset.CPUUsage,
@@ -1040,7 +1088,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				simulationPreset: MetricSimulationPreset.HTTPLatency,
 				simulationActive: true,
 			})
-
 			const wrapper = await mountContainer(config)
 
 			await wrapper.setProps({
@@ -1081,7 +1128,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				simulationPreset: MetricSimulationPreset.CPUUsage,
 				simulationActive: true,
 			})
-
 			const wrapper = await mountContainer(config)
 
 			await wrapper.setProps({
@@ -1110,15 +1156,12 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				return seriesResult()
 			})
 			const config = metricConfig()
-
 			// the block asks once while its metric is still missing,
 			// which is the answer that gets cached
 			const wrapper = await mountContainer(config)
-
 			await vi.waitFor(() => {
 				expect(calls.length).toBeGreaterThan(0)
 			}, WAIT_FOR_OPTIONS)
-
 			const asked = calls.length
 
 			await wrapper.setProps({
@@ -1129,7 +1172,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				},
 			})
 			await nextTick()
-
 			await wrapper.setProps({
 				config: { ...config, simulationActive: false },
 			})
@@ -1150,7 +1192,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				simulationPreset: MetricSimulationPreset.CPUUsage,
 				simulationActive: true,
 			})
-
 			const wrapper = await mountContainer(config, { uid: uid })
 
 			expect(simulationVisible(wrapper)).toBe(true)
@@ -1205,15 +1246,12 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			vi.useFakeTimers({ toFake: ["Date"] })
 			vi.setSystemTime(new Date("2026-06-15T12:00:00Z"))
 			const calls = mockEndpoint("GET", QUERY_URL, () => seriesResult())
-
 			await mountContainer(
 				metricConfig({ timeRange: METRIC_TIME_RANGE_REFERENCE }),
 			)
-
 			await vi.waitFor(() => {
 				expect(calls.length).toBeGreaterThan(0)
 			}, WAIT_FOR_OPTIONS)
-
 			const { from, to } = at(calls, 0).query as { from: string; to: string }
 
 			// the fixture's user picked the last 7 days over the default
@@ -1230,16 +1268,13 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			seedQueryData(VARIABLE_QUERY_KEYS.tree, tree)
 			mockEndpoint("GET", QUERY_URL, () => seriesResult())
 			const uid = nextUid()
-
 			const wrapper = await mountContainer(
 				metricConfig({ refreshInterval: METRIC_REFRESH_INTERVAL_REFERENCE }),
 				{ uid: uid },
 			)
-
 			await vi.waitFor(() => {
 				expect(wrapper.emitted("loading")).toEqual([[true], [false]])
 			}, WAIT_FOR_OPTIONS)
-
 			const start = Date.now()
 
 			// the user's value is one minute, where the fallback is five
@@ -1259,16 +1294,13 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			seedQueryData(VARIABLE_QUERY_KEYS.tree, tree)
 			mockEndpoint("GET", QUERY_URL, () => seriesResult())
 			const uid = nextUid()
-
 			const wrapper = await mountContainer(
 				metricConfig({ refreshInterval: METRIC_REFRESH_INTERVAL_REFERENCE }),
 				{ uid: uid },
 			)
-
 			await vi.waitFor(() => {
 				expect(wrapper.emitted("loading")).toEqual([[true], [false]])
 			}, WAIT_FOR_OPTIONS)
-
 			const start = Date.now()
 
 			// the saved time is five minutes away
@@ -1301,16 +1333,13 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			mockEndpoint("GET", QUERY_URL, () => seriesResult())
 			const uid = nextUid()
 			const store = useEditorStore()
-
 			const wrapper = await mountContainer(
 				metricConfig({ refreshInterval: METRIC_REFRESH_INTERVAL_REFERENCE }),
 				{ uid: uid },
 			)
-
 			await vi.waitFor(() => {
 				expect(wrapper.emitted("loading")).toEqual([[true], [false]])
 			}, WAIT_FOR_OPTIONS)
-
 			// the branch id leaves with the route while the next document loads
 			store.activeBranchId = null
 
@@ -1320,7 +1349,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			const nextRefresh = at(at(nextTree, 0).variables, 1)
 			nextRefresh.value = at(nextRefresh.options, 1).id
 			seedQueryData(VARIABLE_QUERY_KEYS.tree, nextTree)
-
 			await flushPromises()
 
 			store.activeBranchId = BRANCH_ID
@@ -1341,7 +1369,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const calls = mockEndpoint("GET", QUERY_URL, () => seriesResult())
-
 			await mountContainer(
 				metricConfig({
 					queries: [
@@ -1349,7 +1376,6 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 					],
 				}),
 			)
-
 			await vi.waitFor(() => {
 				expect(calls.length).toBeGreaterThan(0)
 			}, WAIT_FOR_OPTIONS)
@@ -1372,9 +1398,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const calls = mockEndpoint("GET", QUERY_URL, () => seriesResult())
-
 			const wrapper = await mountContainer(metricConfig())
-
 			await vi.waitFor(() => {
 				expect(wrapper.emitted("loading")).toEqual([[true], [false]])
 			}, WAIT_FOR_OPTIONS)

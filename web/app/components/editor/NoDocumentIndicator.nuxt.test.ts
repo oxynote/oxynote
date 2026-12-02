@@ -55,7 +55,6 @@ describe("<NoDocumentIndicator>", () => {
 
 	it("asks for a new page when the button is pressed", async ({ expect }) => {
 		const wrapper = await mountIndicator()
-
 		await findButtonByText(wrapper, t(CREATE_BUTTON)).trigger("click")
 
 		expect(wrapper.emitted("create-document")).toHaveLength(1)
@@ -74,7 +73,6 @@ describe("<NoDocumentIndicator>", () => {
 
 	it("takes no second request while one is in flight", async ({ expect }) => {
 		const wrapper = await mountIndicator({ createLoading: true })
-
 		await findButtonByText(wrapper, t(CREATE_BUTTON)).trigger("click")
 
 		expect(wrapper.emitted("create-document")).toBeUndefined()

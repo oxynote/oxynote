@@ -15,7 +15,6 @@ describe("<ToastMessage>", () => {
 				action: { label: t("editor.reload-page"), onClick },
 			},
 		})
-
 		await findButtonByText(wrapper, t("editor.reload-page")).trigger("click")
 
 		expect(onClick).toHaveBeenCalledExactlyOnceWith()
@@ -114,7 +113,6 @@ describe("<ToastMessage>", () => {
 		const wrapper = await mountSuspended(ToastMessage, {
 			props: { type: "info", title: "Heads up" },
 		})
-
 		await wrapper.get("button").trigger("click")
 
 		expect(wrapper.emitted("close")).toHaveLength(1)

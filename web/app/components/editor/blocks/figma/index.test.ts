@@ -276,7 +276,6 @@ describe("createFigmaLinkHandler", () => {
 					selection: TextSelection.create(doc, 8),
 				}),
 			)
-
 			const handled = pasteHandler()(
 				view,
 				pasteEvent("https://figma.com/design/KEY"),

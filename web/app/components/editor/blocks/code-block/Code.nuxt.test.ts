@@ -60,7 +60,6 @@ describe("<Code>", { concurrent: false }, () => {
 
 	it("identifies the wrapper by the node's uid", async ({ expect }) => {
 		const wrapper = await mountCode()
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("id")).toBe("code-1")
@@ -73,7 +72,6 @@ describe("<Code>", { concurrent: false }, () => {
 		const wrapper = await mountCode({
 			attrs: { nodeCommentId: "comment-1", diffStatus: DiffStatus.Modified },
 		})
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("data-node-comment-id")).toBe("comment-1")
@@ -99,7 +97,6 @@ describe("<Code>", { concurrent: false }, () => {
 
 	it("marks an empty block as unfilled in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountCode()
 
 		expect(placeholderText(wrapper)).toBe(
@@ -111,7 +108,6 @@ describe("<Code>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useEditorStore().setReviewableDiffActive(true)
-
 		const wrapper = await mountCode()
 
 		expect(placeholderText(wrapper)).toBe(

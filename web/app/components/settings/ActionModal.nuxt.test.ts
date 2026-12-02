@@ -121,7 +121,6 @@ describe("<ActionModal>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedAuthAccounts(["github"])
-
 		await mountModal({ modelValue: "password-change" })
 
 		expect(dialogText()).toContain(
@@ -137,7 +136,6 @@ describe("<ActionModal>", { concurrent: false }, () => {
 			members: Array.from({ length: 5 }, (_, i) => ({ id: `m${i}` })),
 			invitations: [],
 		})
-
 		await mountModal({ modelValue: "workspace-invitation" })
 
 		expect(dialogText()).toContain(
@@ -156,7 +154,6 @@ describe("<ActionModal>", { concurrent: false }, () => {
 			members: Array.from({ length: 5 }, (_, i) => ({ id: `m${i}` })),
 			invitations: [],
 		})
-
 		await mountModal({ modelValue: "workspace-invitation" })
 
 		expect(dialogText()).not.toContain(

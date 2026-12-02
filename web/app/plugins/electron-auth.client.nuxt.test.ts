@@ -11,7 +11,6 @@ describe("electron-auth.client", () => {
 		vi.stubGlobal("onAuthenticated", onAuthenticated)
 		vi.stubGlobal("onUserUpdated", onUserUpdated)
 		vi.stubGlobal("onAuthError", onAuthError)
-
 		const result = plugin(useNuxtApp())
 
 		expect(result).toBeUndefined()

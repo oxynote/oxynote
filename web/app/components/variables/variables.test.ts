@@ -111,7 +111,6 @@ describe("variables", () => {
 					queries: [{ query: 'up{env="$env", job="$job_name"}' }],
 				}),
 			])
-
 			const keys = pageVariableKeys(doc)
 
 			expect([...keys].sort()).toEqual(["env", "job_name", "region"])

@@ -96,7 +96,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			const dataSource = makeDataSource()
 			const listCalls = mockEndpoint("GET", LIST_URL, () => [dataSource])
 			const api = makeDataSourceAPI()
-
 			const result = await api.fetchDataSources.refresh()
 
 			expect(result.data).toEqual([dataSource])
@@ -108,7 +107,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 		}) => {
 			const listCalls = mockEndpoint("GET", LIST_URL, () => null)
 			const api = makeDataSourceAPI()
-
 			const result = await api.fetchDataSources.refresh()
 
 			expect(result.data).toEqual([])
@@ -125,7 +123,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			)
 			const api = makeDataSourceAPI()
 			const dataSource = runInApp(() => api.useFetchDataSourceById(null))
-
 			const result = await dataSource.refresh()
 
 			expect(result.data).toBeNull()
@@ -140,7 +137,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			const detailCalls = mockEndpoint("GET", DETAIL_URL, () => expected)
 			const api = makeDataSourceAPI()
 			const dataSource = runInApp(() => api.useFetchDataSourceById(DS_ID))
-
 			const result = await dataSource.refresh()
 
 			expect(result.data).toEqual(expected)
@@ -158,7 +154,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			}))
 			const api = makeDataSourceAPI()
 			const connection = runInApp(() => api.testDataSourceConnection(null))
-
 			const result = await connection.refresh()
 
 			expect(result.data).toBeNull()
@@ -179,7 +174,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			// eager load immediately — an await in between would let it
 			// finish and go stale, forcing a second request
 			const connection = runInApp(() => api.testDataSourceConnection(DS_ID))
-
 			const result = await connection.refresh()
 
 			expect(result.data).toEqual({ status: "success" })
@@ -318,7 +312,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 				() => makeDataSource(),
 			)
 			const api = makeDataSourceAPI()
-
 			await api.updateDataSource.mutateAsync({
 				dataSourceId: OPTIMISTIC_ID,
 				req: { name: "Renamed", url: "https://renamed.test" },
@@ -520,7 +513,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 				() => null,
 			)
 			const api = makeDataSourceAPI()
-
 			await api.deleteDataSource.mutateAsync(OPTIMISTIC_ID)
 
 			expect(deleteCalls).toHaveLength(0)
@@ -642,7 +634,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			)
 			const api = makeDataSourceAPI()
 			const query = runInApp(() => api.useGenericQuery(DS_ID, null))
-
 			const result = await query.refresh()
 
 			expect(result.data).toBeNull()
@@ -661,7 +652,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			const query = runInApp(() =>
 				api.useGenericQuery(DS_ID, makeQueryParams()),
 			)
-
 			const result = await query.refresh()
 
 			expect(result.data).toEqual(expected)
@@ -689,7 +679,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			const query = runInApp(() =>
 				api.useGenericQuery(DS_ID, makeQueryParams()),
 			)
-
 			const result = await query.refresh()
 
 			expect(result.data).toEqual({
@@ -721,7 +710,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			const failedCalls = mockEndpoint("GET", QUERY_URL, () => {
 				throw createError({ status: 500 })
 			})
-
 			const result = await query.refetch()
 
 			expect(result.error).toMatchObject({ statusCode: 500 })
@@ -776,7 +764,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			const queries = runInApp(() =>
 				api.useMultipleGenericQueries(DS_ID, null, false),
 			)
-
 			const result = await queries.refresh()
 
 			expect(result.data).toEqual([])
@@ -796,7 +783,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			const queries = runInApp(() =>
 				api.useMultipleGenericQueries(DS_ID, makeMultiQueryParams(), false),
 			)
-
 			const result = await queries.refresh()
 
 			expect(result.data).toEqual([upResult, downResult])
@@ -835,7 +821,6 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			const queries = runInApp(() =>
 				api.useMultipleGenericQueries(DS_ID, makeMultiQueryParams(), false),
 			)
-
 			const result = await queries.refresh()
 
 			expect(result.data).toEqual([

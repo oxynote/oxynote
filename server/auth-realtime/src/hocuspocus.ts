@@ -692,6 +692,11 @@ export function createHocuspocus(deps: DocumentHookDeps): HocuspocusServer {
 				},
 			}),
 		],
+		// the editor syncs every branch of a document over one socket. The
+		// default of 100 documents waiting for auth would close the socket
+		// on a document with more branches, and the reconnect would fail
+		// the same way.
+		maxPendingDocuments: 1_000,
 		...hooks,
 	})
 

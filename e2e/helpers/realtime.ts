@@ -64,3 +64,22 @@ export async function documentAccepted(
 		provider.attach()
 	})
 }
+
+// negotiatedExtensions opens a realtime connection through the front door
+// and returns the extensions the server agreed to. It offers plain
+// permessage-deflate with no window size, as Firefox does. That is the
+// offer a server limit on the client's window would turn away.
+export function negotiatedExtensions(): Promise<string> {
+	return new Promise((resolve, reject) => {
+		// ws leaves the window out of its offer when the value is 0
+		const socket = new WebSocket(REALTIME_WS_URL, {
+			perMessageDeflate: { clientMaxWindowBits: 0 },
+		})
+
+		socket.on("open", () => {
+			resolve(socket.extensions)
+			socket.close()
+		})
+		socket.on("error", reject)
+	})
+}

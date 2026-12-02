@@ -1,7 +1,13 @@
 import { expect, test } from "@playwright/test"
 import { newCredentials, submitLoginForm } from "../helpers/auth"
 import { joinAsSecondUser } from "../helpers/collaboration"
-import { waitForEditor } from "../helpers/editor"
+import {
+	contentEditor,
+	createDocument,
+	documentPersisted,
+	sidebarDocument,
+	waitForEditor,
+} from "../helpers/editor"
 import { t } from "../helpers/i18n"
 import {
 	deliveredTo,
@@ -65,6 +71,78 @@ test.describe("settings", () => {
 				exact: true,
 			}),
 		).toHaveValue("Fresh-Nickname")
+	})
+
+	test("keeps saving edits after the password changes", async ({
+		page,
+		request,
+	}) => {
+		const { credentials, workspace } = await signUpWithWorkspace(page, request)
+		const welcome = page.url()
+		await createDocument(page)
+		// the editor's realtime connection opens here, under the old session
+		await visit(page, welcome)
+		await waitForEditor(page)
+
+		const settings = await openSettings(page, workspace.name)
+		await settings
+			.getByRole("button", {
+				name: t("settings.profile.password-change-button"),
+			})
+			.click()
+		const action = page.getByRole("dialog", {
+			name: t("settings.action-modals.password-change.title"),
+		})
+		const newPassword = `${credentials.password}-changed`
+		await action
+			.getByPlaceholder(
+				t(
+					"settings.action-modals.password-change.current-password-placeholder",
+				),
+				{ exact: true },
+			)
+			.fill(credentials.password)
+		await action
+			.getByPlaceholder(
+				t("settings.action-modals.password-change.new-password-placeholder"),
+				{ exact: true },
+			)
+			.fill(newPassword)
+		await action
+			.getByPlaceholder(
+				t(
+					"settings.action-modals.password-change.confirm-password-placeholder",
+				),
+				{ exact: true },
+			)
+			.fill(newPassword)
+		await action
+			.getByRole("button", {
+				name: t("settings.action-modals.password-change.submit-button"),
+			})
+			.click()
+		await expect(
+			page.getByText(
+				t(
+					"settings.action-modals.password-change.success-message.changed.title",
+				),
+			),
+		).toBeVisible()
+		await page.keyboard.press("Escape")
+		await expect(page.getByRole("dialog")).toHaveCount(0)
+
+		// the change replaces the session. A document opened inside the app
+		// must reach the realtime service under the new one.
+		await sidebarDocument(page, t("editor.new-document-name")).click()
+		await expect(page).toHaveURL(/New-Page-[a-z0-9]{20}$/)
+		const opened = page.url()
+		await waitForEditor(page)
+		await contentEditor(page).click()
+		await page.keyboard.type("Saved after the change")
+		await documentPersisted(page)
+
+		await visit(page, opened)
+		await expect(contentEditor(page)).toContainText("Saved after the change")
 	})
 
 	test("moves the login to a new address once the old one approves and the new one verifies", async ({

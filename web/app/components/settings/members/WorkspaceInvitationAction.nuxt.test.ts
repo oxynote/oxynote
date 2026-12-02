@@ -72,7 +72,6 @@ describe("<WorkspaceInvitationAction>", { concurrent: false }, () => {
 
 	it("invites the user to send an invitation", async ({ expect }) => {
 		seedWorkspace(1)
-
 		const wrapper = await mountAction()
 
 		expect(wrapper.text()).toContain("Send an invitation")
@@ -103,7 +102,6 @@ describe("<WorkspaceInvitationAction>", { concurrent: false }, () => {
 
 	it("labels the role picker with the role it sends", async ({ expect }) => {
 		seedWorkspace(1)
-
 		const wrapper = await mountAction()
 
 		expect(wrapper.text()).toContain(
@@ -116,7 +114,6 @@ describe("<WorkspaceInvitationAction>", { concurrent: false }, () => {
 		seedWorkspace(1)
 		mockAuthEndpoint("organization/invite-member", () => ({ id: "inv-1" }))
 		const wrapper = await mountAction()
-
 		await submitEmail(wrapper, "new@oxynote.test")
 
 		expect(toast.custom).toHaveBeenCalledTimes(1)
@@ -130,7 +127,6 @@ describe("<WorkspaceInvitationAction>", { concurrent: false }, () => {
 		seedWorkspace(1)
 		mockAuthEndpoint("organization/invite-member", () => ({ id: "inv-1" }))
 		const wrapper = await mountAction()
-
 		await submitEmail(wrapper, "grace@oxynote.test")
 
 		expect(raisedToasts()).toMatchObject([
@@ -152,7 +148,6 @@ describe("<WorkspaceInvitationAction>", { concurrent: false }, () => {
 			id: "inv-1",
 		}))
 		const wrapper = await mountAction()
-
 		await submitEmail(wrapper, "ada@oxynote.test")
 
 		expect(calls).toHaveLength(0)
@@ -165,7 +160,6 @@ describe("<WorkspaceInvitationAction>", { concurrent: false }, () => {
 			id: "inv-1",
 		}))
 		const wrapper = await mountAction()
-
 		await submitEmail(wrapper, "not-an-email")
 
 		expect(calls).toHaveLength(0)
@@ -180,7 +174,6 @@ describe("<WorkspaceInvitationAction>", { concurrent: false }, () => {
 			return { code: "ALREADY_MEMBER", message: "Already a member" }
 		})
 		const wrapper = await mountAction()
-
 		await submitEmail(wrapper, "new@oxynote.test")
 
 		expect(wrapper.text()).toContain("Already a member")
@@ -191,7 +184,6 @@ describe("<WorkspaceInvitationAction>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedWorkspace(3, 2)
-
 		const wrapper = await mountAction()
 
 		expect(wrapper.text()).toContain("maximum number of members")
@@ -199,7 +191,6 @@ describe("<WorkspaceInvitationAction>", { concurrent: false }, () => {
 
 	it("hides the email field once the workspace is full", async ({ expect }) => {
 		seedWorkspace(5)
-
 		const wrapper = await mountAction()
 
 		expect(wrapper.find("input").exists()).toBe(false)
@@ -215,7 +206,6 @@ describe("<WorkspaceInvitationAction>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedWorkspace(4)
-
 		const wrapper = await mountAction()
 
 		expect(wrapper.find("input").exists()).toBe(true)
@@ -225,7 +215,6 @@ describe("<WorkspaceInvitationAction>", { concurrent: false }, () => {
 	it("keeps inviting available without a member limit", async ({ expect }) => {
 		seedAuthConfig({ maxOrganizationMembers: null })
 		seedWorkspace(50)
-
 		const wrapper = await mountAction()
 
 		expect(wrapper.find("input").exists()).toBe(true)
@@ -246,7 +235,6 @@ describe("<WorkspaceInvitationAction>", { concurrent: false }, () => {
 			id: "inv-1",
 		}))
 		const wrapper = await mountAction()
-
 		await findButtonByText(
 			wrapper,
 			t("settings.action-modals.workspace-invitation.cancel-button"),

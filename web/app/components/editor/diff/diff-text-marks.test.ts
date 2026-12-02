@@ -47,7 +47,6 @@ describe("DiffTextAddedMark", () => {
 		const added = markType(schema, DIFF_TEXT_ADDED_MARK_NAME).create()
 		const removed = markType(schema, DIFF_TEXT_REMOVED_MARK_NAME).create()
 		const bold = markType(schema, "bold").create()
-
 		const set = added.addToSet([bold, removed])
 
 		expect(set.map((mark) => mark.type.name).sort()).toEqual([
@@ -73,7 +72,6 @@ describe("DiffTextRemovedMark", () => {
 		const schema = makeSchema()
 		const removed = markType(schema, DIFF_TEXT_REMOVED_MARK_NAME).create()
 		const added = markType(schema, DIFF_TEXT_ADDED_MARK_NAME).create()
-
 		const set = removed.addToSet([added])
 
 		expect(set.map((mark) => mark.type.name).sort()).toEqual([

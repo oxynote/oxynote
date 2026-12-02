@@ -85,6 +85,10 @@ const onChangeSubmit = form.handleSubmit(async (values) => {
 		return
 	}
 
+	// the change replaces every session, this one included. Read it again,
+	// so the editor's realtime connection moves to the new one.
+	await fetchAuthSession.refetch()
+
 	showToastMessage(
 		"success",
 		t("settings.action-modals.password-change.success-message.changed.title"),

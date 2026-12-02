@@ -70,7 +70,6 @@ describe("<onboarding>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedAuthSession(null)
-
 		const wrapper = await mountOnboarding()
 
 		expect(wrapper.text()).not.toContain("ada@example.com")
@@ -81,7 +80,6 @@ describe("<onboarding>", { concurrent: false }, () => {
 	}) => {
 		const signOuts = mockSignOut(() => ({ success: true }))
 		const wrapper = await mountOnboarding()
-
 		await logOut(wrapper)
 
 		expect.soft(signOuts).toHaveLength(1)
@@ -95,7 +93,6 @@ describe("<onboarding>", { concurrent: false }, () => {
 			throw createError({ status: 500 })
 		})
 		const wrapper = await mountOnboarding()
-
 		await logOut(wrapper)
 
 		expect.soft(signOuts).toHaveLength(1)
@@ -134,7 +131,6 @@ describe("<onboarding>", { concurrent: false }, () => {
 	])("$name", async ({ input, expected }, { expect }) => {
 		const creation = mockWorkspaceCreation()
 		const wrapper = await mountOnboarding()
-
 		await submitWorkspace(wrapper, input.workspaceName, input.workspaceSlug)
 
 		expect.soft(wrapper.text()).toContain(t(expected))
@@ -152,7 +148,6 @@ describe("<onboarding>", { concurrent: false }, () => {
 			},
 		})
 		const wrapper = await mountOnboarding()
-
 		await submitWorkspace(wrapper, "Acme Corp", "acme-corp")
 
 		expect
@@ -173,7 +168,6 @@ describe("<onboarding>", { concurrent: false }, () => {
 			},
 		})
 		const wrapper = await mountOnboarding()
-
 		await submitWorkspace(wrapper, "Acme Corp", "acme-corp")
 
 		expect
@@ -199,7 +193,6 @@ describe("<onboarding>", { concurrent: false }, () => {
 			},
 		})
 		const wrapper = await mountOnboarding()
-
 		await submitWorkspace(wrapper, "Acme Corp", "acme-corp")
 
 		expect.soft(raisedToasts()).toMatchObject([
@@ -220,7 +213,6 @@ describe("<onboarding>", { concurrent: false }, () => {
 			},
 		})
 		const wrapper = await mountOnboarding()
-
 		await submitWorkspace(wrapper, "Acme Corp", "acme-corp")
 
 		expect
@@ -250,7 +242,6 @@ describe("<onboarding>", { concurrent: false }, () => {
 			},
 		})
 		const wrapper = await mountOnboarding()
-
 		await submitWorkspace(wrapper, "Acme Corp", "acme-corp")
 
 		expect.soft(raisedToasts()).toMatchObject([
@@ -269,7 +260,6 @@ describe("<onboarding>", { concurrent: false }, () => {
 	}) => {
 		const creation = mockWorkspaceCreation()
 		const wrapper = await mountOnboarding()
-
 		await submitWorkspace(wrapper, "My Team's Workspace", "acme-corp")
 
 		expect.soft(creation.slugChecks).toHaveLength(1)
@@ -292,7 +282,6 @@ describe("<onboarding>", { concurrent: false }, () => {
 	}) => {
 		const creation = mockWorkspaceCreation()
 		const wrapper = await mountOnboarding()
-
 		await submitWorkspace(wrapper, "Acme Corp", "acme-corp")
 
 		// the tree query fetches once when the page creates it, then once per
@@ -314,7 +303,6 @@ describe("<onboarding>", { concurrent: false }, () => {
 			tree: (call, calls) => (calls.indexOf(call) < 3 ? [] : [FIRST_DOCUMENT]),
 		})
 		const wrapper = await mountOnboarding()
-
 		await submitWorkspace(wrapper, "Acme Corp", "acme-corp")
 
 		expect.soft(creation.trees).toHaveLength(4)
@@ -332,7 +320,6 @@ describe("<onboarding>", { concurrent: false }, () => {
 	}) => {
 		const creation = mockWorkspaceCreation({ tree: () => [] })
 		const wrapper = await mountOnboarding()
-
 		await submitWorkspace(wrapper, "Acme Corp", "acme-corp", 60)
 
 		expect.soft(raisedToasts()).toMatchObject([

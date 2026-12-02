@@ -46,7 +46,6 @@ describe("<NumberInput>", () => {
 		expect,
 	}) => {
 		const { wrapper, input } = await mountInput({ modelValue: 1 })
-
 		await wrapper.setProps({ modelValue: 7 })
 
 		expect(input.element.value).toBe("7")
@@ -54,7 +53,6 @@ describe("<NumberInput>", () => {
 
 	it("reports the typed number through the model", async ({ expect }) => {
 		const { input, model } = await mountInput()
-
 		await type(input, "12")
 
 		expect(model()).toBe(12)
@@ -62,7 +60,6 @@ describe("<NumberInput>", () => {
 
 	it("clears the model when the input is emptied", async ({ expect }) => {
 		const { input, model } = await mountInput({ modelValue: 5 })
-
 		await type(input, "")
 
 		expect(model()).toBeUndefined()
@@ -70,7 +67,6 @@ describe("<NumberInput>", () => {
 
 	it("holds a half-typed decimal without reporting it", async ({ expect }) => {
 		const { input, model } = await mountInput({ decimal: true })
-
 		await type(input, "1.")
 
 		expect(input.element.value).toBe("1.")
@@ -79,7 +75,6 @@ describe("<NumberInput>", () => {
 
 	it("holds a half-typed negative without reporting it", async ({ expect }) => {
 		const { input, model } = await mountInput({ negative: true })
-
 		await type(input, "-")
 
 		expect(input.element.value).toBe("-")
@@ -90,7 +85,6 @@ describe("<NumberInput>", () => {
 		expect,
 	}) => {
 		const { input, model } = await mountInput({ decimal: true })
-
 		await type(input, "2.50")
 
 		expect(input.element.value).toBe("2.50")
@@ -99,7 +93,6 @@ describe("<NumberInput>", () => {
 
 	it("raises a value below min up to min", async ({ expect }) => {
 		const { input, model } = await mountInput({ min: 10 })
-
 		await type(input, "3")
 
 		expect(model()).toBe(10)
@@ -108,7 +101,6 @@ describe("<NumberInput>", () => {
 
 	it("lowers a value above max down to max", async ({ expect }) => {
 		const { input, model } = await mountInput({ max: 100 })
-
 		await type(input, "150")
 
 		expect(model()).toBe(100)
@@ -117,7 +109,6 @@ describe("<NumberInput>", () => {
 
 	it("accepts any sign when no sign flag is set", async ({ expect }) => {
 		const { input, model } = await mountInput({ negative: false })
-
 		await type(input, "-5")
 
 		expect(model()).toBe(-5)
@@ -127,7 +118,6 @@ describe("<NumberInput>", () => {
 		expect,
 	}) => {
 		const { input, model } = await mountInput({ positive: true })
-
 		await type(input, "-5")
 
 		expect(model()).toBeUndefined()
@@ -135,7 +125,6 @@ describe("<NumberInput>", () => {
 
 	it("ignores zero when only positives are allowed", async ({ expect }) => {
 		const { input, model } = await mountInput({ positive: true })
-
 		await type(input, "0")
 
 		expect(model()).toBeUndefined()
@@ -143,7 +132,6 @@ describe("<NumberInput>", () => {
 
 	it("accepts zero when zero is allowed", async ({ expect }) => {
 		const { input, model } = await mountInput({ positive: true, zero: true })
-
 		await type(input, "0")
 
 		expect(model()).toBe(0)
@@ -153,7 +141,6 @@ describe("<NumberInput>", () => {
 		expect,
 	}) => {
 		const { input, model } = await mountInput({ negative: true })
-
 		await type(input, "5")
 
 		expect(model()).toBeUndefined()

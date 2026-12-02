@@ -100,7 +100,6 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 			const hooks = runInApp(() =>
 				api.useFetchDocumentHooksByDocID(docId, branchId),
 			)
-
 			const result = await hooks.refresh()
 
 			expect(result.data).toEqual([])
@@ -113,7 +112,6 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 			const hooks = runInApp(() =>
 				api.useFetchDocumentHooksByDocID(DOC_ID, BRANCH_ID),
 			)
-
 			const result = await hooks.refresh()
 
 			expect(result.data).toEqual([makeHook(HOOK_ID)])
@@ -140,7 +138,6 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 			const listCalls = mockEndpoint("GET", LIST_URL, () => [])
 			const createCalls = mockEndpoint("POST", LIST_URL, () => ({}))
 			const api = makeDocumentHookAPI()
-
 			await api.createDocumentHookByDocID.mutateAsync({
 				docId,
 				req: { ...CREATE_REQ, branchId },
@@ -165,7 +162,6 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 			})
 			const api = makeDocumentHookAPI()
 			runInApp(() => api.useFetchDocumentHooksByDocID(DOC_ID, BRANCH_ID))
-
 			await api.createDocumentHookByDocID.mutateAsync({
 				docId: DOC_ID,
 				req: CREATE_REQ,
@@ -315,7 +311,6 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 				() => ({}),
 			)
 			const api = makeDocumentHookAPI()
-
 			await api.updateDocumentHookByDocID.mutateAsync({
 				docId,
 				branchId,
@@ -455,7 +450,6 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 				() => ({}),
 			)
 			const api = makeDocumentHookAPI()
-
 			await api.deleteDocumentHookByDocID.mutateAsync({
 				docId,
 				branchId,
@@ -508,7 +502,6 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 				() => ({}),
 			)
 			const api = makeDocumentHookAPI()
-
 			await api.deleteDocumentHookByDocID.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -603,7 +596,6 @@ describe("useDocumentHookAPI", { concurrent: false }, () => {
 				() => ({}),
 			)
 			const api = makeDocumentHookAPI()
-
 			await api.resetDocumentHookByDocID.mutateAsync({
 				docId,
 				branchId,

@@ -60,7 +60,6 @@ describe("createLogger", () => {
 		expect,
 	}) => {
 		const written = capture()
-
 		createLogger("INFO", written.destination).warn(
 			"cannot reach core",
 		)

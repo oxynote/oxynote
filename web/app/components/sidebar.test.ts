@@ -310,7 +310,6 @@ describe("processTagTree", () => {
 	}) => {
 		const optimistic = treeElement(ID_B, "Runbook")
 		delete optimistic.defaultBranchId
-
 		const items = processTagTree(
 			[tagElement(ID_A, "Production", [optimistic])],
 			null,
@@ -378,7 +377,6 @@ describe("processTagTree", () => {
 			(documentId) => [action(`remove-${documentId}`)],
 			true,
 		)
-
 		const parent = items[0]?.children?.[0]
 
 		expect(parent?.actions).toEqual([action(`remove-${ID_B}`)])

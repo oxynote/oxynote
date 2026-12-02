@@ -239,7 +239,6 @@ describe("<ValueControl>", { concurrent: false }, () => {
 			mockTree(treeHolding(variable))
 			const calls = mockEndpoint("PUT", VALUE_URL(variable.id), () => null)
 			const wrapper = await mountControl(variable)
-
 			await wrapper.get("textarea").setValue("relay-2.16.0")
 
 			expect.soft(calls).toHaveLength(0)

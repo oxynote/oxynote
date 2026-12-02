@@ -54,7 +54,6 @@ describe("<RefreshIntervalSelect>", { concurrent: false }, () => {
 		const wrapper = await mountSelect({
 			modelValue: RefreshInterval.S30,
 		})
-
 		await openList(wrapper)
 
 		expect(optionLabels()).toEqual([
@@ -118,7 +117,6 @@ describe("<RefreshIntervalSelect>", { concurrent: false }, () => {
 			modelValue: RefreshInterval.S30,
 			disabled: true,
 		})
-
 		await openList(wrapper)
 
 		expect.soft(at(buttons(wrapper), 0).attributes("disabled")).toBeDefined()

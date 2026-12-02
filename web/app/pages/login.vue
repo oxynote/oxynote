@@ -20,6 +20,7 @@ useHead({
 
 const {
 	fetchAuthSession,
+	fetchOrganization,
 	signInSocial,
 	signInEmailPassword,
 	requestPasswordReset,
@@ -289,10 +290,10 @@ const onEmailPasswordSubmit = emailPasswordForm.handleSubmit(async (values) => {
 	// NOCOV: desktop-only tail; __DESKTOP_BUILD__ is literal false in tests.
 	// the desktop bridge signs in from Electron's main process, where no
 	// window follows the redirect, so the renderer navigates itself. The
-	// session query still caches the signed-out null within its staleTime —
-	// refetch before navigating or the middleware bounces straight back to
-	// /login
-	await fetchAuthSession.refetch()
+	// session and organization queries still hold their signed-out answers,
+	// so refetch both first. Otherwise the middleware sends the user
+	// straight back to /login.
+	await Promise.all([fetchAuthSession.refetch(), fetchOrganization.refetch()])
 
 	void navigateTo(nextUrl.value ? decodeURIComponent(nextUrl.value) : "/", {
 		replace: true,

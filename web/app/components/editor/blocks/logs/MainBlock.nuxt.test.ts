@@ -63,7 +63,6 @@ describe("<LogMainBlock>", { concurrent: false }, () => {
 
 	it("identifies the wrapper by the node's uid", async ({ expect }) => {
 		const wrapper = await mountBlock()
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("id")).toBe(UID)
@@ -76,7 +75,6 @@ describe("<LogMainBlock>", { concurrent: false }, () => {
 		const wrapper = await mountBlock({
 			attrs: { nodeCommentId: "comment-1", diffStatus: DiffStatus.Added },
 		})
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("data-node-comment-id")).toBe("comment-1")
@@ -112,7 +110,6 @@ describe("<LogMainBlock>", { concurrent: false }, () => {
 
 	it("publishes nothing while no document is active", async ({ expect }) => {
 		useEditorStore().updateActiveDocumentId(null)
-
 		await mountBlock()
 
 		expect(useEditorStore().logBlockConfigs).toEqual({})
@@ -175,7 +172,6 @@ describe("<LogMainBlock>", { concurrent: false }, () => {
 		const wrapper = await mountBlock({
 			attrs: { diffStatus: DiffStatus.Added },
 		})
-
 		await wrapper.setProps({ node: makeNode({ uid: UID }) })
 
 		expect(storedDiffInfo()).toBeUndefined()
@@ -200,7 +196,6 @@ describe("<LogMainBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useEditorStore().setReviewableDiffActive(true)
-
 		await mountBlock()
 
 		expect(storedConfig()).toBeUndefined()
@@ -237,7 +232,6 @@ describe("<LogMainBlock>", { concurrent: false }, () => {
 		const updateAttributes = vi.fn()
 		await mountBlock({ updateAttributes: updateAttributes })
 		useEditorMeta().setEditable(false)
-
 		editStoredConfig({ title: "Renamed" })
 
 		expect(updateAttributes).toHaveBeenCalledTimes(0)
@@ -247,7 +241,6 @@ describe("<LogMainBlock>", { concurrent: false }, () => {
 		const updateAttributes = vi.fn()
 		await mountBlock({ updateAttributes: updateAttributes })
 		useEditorStore().setReviewableDiffActive(true)
-
 		editStoredConfig({ title: "Renamed" })
 
 		expect(updateAttributes).toHaveBeenCalledTimes(0)
@@ -262,7 +255,6 @@ describe("<LogMainBlock>", { concurrent: false }, () => {
 			updateAttributes: updateAttributes,
 			getPos: () => pos,
 		})
-
 		editStoredConfig({ title: "Renamed" })
 
 		expect(updateAttributes).toHaveBeenCalledTimes(0)
@@ -274,7 +266,6 @@ describe("<LogMainBlock>", { concurrent: false }, () => {
 			updateAttributes: updateAttributes,
 			nodeAtPos: { attrs: { uid: "somebody-else" } },
 		})
-
 		editStoredConfig({ title: "Renamed" })
 
 		expect(updateAttributes).toHaveBeenCalledTimes(0)
@@ -283,7 +274,6 @@ describe("<LogMainBlock>", { concurrent: false }, () => {
 	it("stores nothing for a block that has been deleted", async ({ expect }) => {
 		const updateAttributes = vi.fn()
 		await mountBlock({ updateAttributes: updateAttributes, nodeAtPos: null })
-
 		editStoredConfig({ title: "Renamed" })
 
 		expect(updateAttributes).toHaveBeenCalledTimes(0)
@@ -298,7 +288,6 @@ describe("<LogMainBlock>", { concurrent: false }, () => {
 
 		const wrapper = await mountBlock({ attrs: queryingAttrs() })
 		await settleLogRequests()
-
 		const title = wrapper.get(".text-2base")
 
 		expect(title.text()).toBe("API errors")
@@ -380,7 +369,6 @@ describe("<LogMainBlock>", { concurrent: false }, () => {
 	}) => {
 		const setNodeSelection = vi.fn()
 		const wrapper = await mountBlock({ setNodeSelection: setNodeSelection })
-
 		await findButtonByText(
 			wrapper,
 			t("editor.logs.status.data-source-not-selected.normal-action-button"),
@@ -394,7 +382,6 @@ describe("<LogMainBlock>", { concurrent: false }, () => {
 	it("opens the config modal from the settings button", async ({ expect }) => {
 		const setNodeSelection = vi.fn()
 		const wrapper = await mountBlock({ setNodeSelection: setNodeSelection })
-
 		await findButtonByText(
 			wrapper,
 			t("editor.logs.config.modal-trigger-button-normal"),
@@ -410,7 +397,6 @@ describe("<LogMainBlock>", { concurrent: false }, () => {
 	}) => {
 		useEditorMeta().setEditable(false)
 		const wrapper = await mountBlock()
-
 		await findButtonByText(
 			wrapper,
 			t("editor.logs.config.modal-trigger-button-readonly"),
@@ -427,7 +413,6 @@ describe("<LogMainBlock>", { concurrent: false }, () => {
 			getPos: () => undefined,
 			setNodeSelection: setNodeSelection,
 		})
-
 		await findButtonByText(
 			wrapper,
 			t("editor.logs.config.modal-trigger-button-normal"),
@@ -444,7 +429,6 @@ describe("<LogMainBlock>", { concurrent: false }, () => {
 		const wrapper = await mountBlock({
 			attrs: { diffStatus: DiffStatus.Added },
 		})
-
 		await wrapper.setProps({ node: makeNode({ uid: nextUid }) })
 
 		expect(storedConfig()).toBeUndefined()

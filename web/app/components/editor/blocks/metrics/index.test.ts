@@ -162,7 +162,6 @@ describe("MetricBlock", () => {
 			const state = EditorState.create({
 				doc: docOf([para("a"), para("b")]),
 			})
-
 			const res = runCommand(
 				metricBlockCommands().insertMetricBlock?.(1),
 				state,
@@ -196,7 +195,6 @@ describe("insertMetricBlock", () => {
 
 		const editor = { chain: () => chain } as unknown as Editor
 		const range: Range = { from: 3, to: 7 }
-
 		insertMetricBlock(editor, range)
 
 		expect(calls).toEqual([

@@ -121,7 +121,6 @@ describe("<URLWatcherConfigMenu>", { concurrent: false }, () => {
 
 	it("prefills the address of the hook it edits", async ({ expect }) => {
 		await mountMenu({ hook: urlHook() })
-
 		await openHookSubMenu(t(TITLE))
 
 		expect(document.body.querySelector<HTMLInputElement>("input")?.value).toBe(
@@ -157,7 +156,6 @@ describe("<URLWatcherConfigMenu>", { concurrent: false }, () => {
 	}) => {
 		await mountMenu()
 		await openHookSubMenu(t(TITLE))
-
 		await typeInMenu("https://oxynote.test/guide/")
 
 		expect(hookNotice().textContent.trim()).toBe(
@@ -172,7 +170,6 @@ describe("<URLWatcherConfigMenu>", { concurrent: false }, () => {
 
 	it("names no page in its notice before one is typed", async ({ expect }) => {
 		await mountMenu()
-
 		await openHookSubMenu(t(TITLE))
 
 		expect(hookNotice().textContent.trim()).toBe(
@@ -196,7 +193,6 @@ describe("<URLWatcherConfigMenu>", { concurrent: false }, () => {
 		},
 	] as const)("warns about $name", async ({ input, expected }, { expect }) => {
 		await mountMenu({ hook: urlHook({ state: {}, status: input }) })
-
 		await openHookSubMenu(t(TITLE))
 
 		expect(hookNotice().dataset.hookStatus).toBe("needs-attention")
@@ -283,7 +279,6 @@ describe("<URLWatcherConfigMenu>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		await mountMenu({ hook: urlHook() })
-
 		await openHookSubMenu(t(TITLE))
 
 		expect(menuButton(t("editor.hooks.update")).disabled).toBe(true)
@@ -312,7 +307,6 @@ describe("<URLWatcherConfigMenu>", { concurrent: false }, () => {
 		await mountMenu({ hook: urlHook() })
 		await openHookSubMenu(t(TITLE))
 		await typeInMenu("other.test")
-
 		menuButton(t("editor.hooks.update")).click()
 
 		await vi.waitFor(() => {
@@ -357,7 +351,6 @@ describe("<URLWatcherConfigMenu>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		await mountMenu({ hook: urlHook() })
-
 		await openHookSubMenu(t(TITLE))
 
 		expect(menuText()).not.toContain(t("editor.hooks.reset"))
@@ -370,7 +363,6 @@ describe("<URLWatcherConfigMenu>", { concurrent: false }, () => {
 
 		it("shows the address without a way to change it", async ({ expect }) => {
 			await mountMenu({ hook: urlHook() })
-
 			await openHookSubMenu(t(TITLE))
 
 			expect(readonlyFields()).toEqual([
@@ -471,7 +463,6 @@ describe("<URLWatcherConfigMenu>", { concurrent: false }, () => {
 					signColumn: true,
 				},
 			})
-
 			await openHookSubMenu(t(TITLE))
 
 			expect(hookNotice().textContent.trim()).toBe(t("editor.hooks.removed"))
@@ -486,7 +477,6 @@ describe("<URLWatcherConfigMenu>", { concurrent: false }, () => {
 					signColumn: false,
 				},
 			})
-
 			await openHookSubMenu(t(TITLE))
 
 			expect(hookNotice().dataset.hookStatus).toBe("triggered")

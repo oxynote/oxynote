@@ -122,7 +122,6 @@ describe("<GitHubTrackingConfigMenu>", { concurrent: false }, () => {
 
 	it("offers to start watching a repository", async ({ expect }) => {
 		mockGitHub()
-
 		await mountMenu()
 
 		expect(menuText()).toContain(t(TITLE))
@@ -133,7 +132,6 @@ describe("<GitHubTrackingConfigMenu>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		mockGitHub()
-
 		await mountMenu({ hook: githubHook() })
 
 		const detail = t("editor.hooks.github-tracking.file-count.one")
@@ -196,7 +194,6 @@ describe("<GitHubTrackingConfigMenu>", { concurrent: false }, () => {
 	it("asks the reader to connect github first", async ({ expect }) => {
 		mockGitHub({ connected: false })
 		const wrapper = await mountMenu()
-
 		await openHookSubMenu(t(TITLE))
 
 		await vi.waitFor(() => {
@@ -219,7 +216,6 @@ describe("<GitHubTrackingConfigMenu>", { concurrent: false }, () => {
 	it("warns that a hook lost its github connection", async ({ expect }) => {
 		mockGitHub()
 		await mountMenu({ hook: githubHook({ status: "missing_installation" }) })
-
 		await openHookSubMenu(t(TITLE))
 
 		expect(hookNotice().dataset.hookStatus).toBe("needs-attention")
@@ -234,7 +230,6 @@ describe("<GitHubTrackingConfigMenu>", { concurrent: false }, () => {
 	}) => {
 		mockGitHub({ repositories: [] })
 		await mountMenu()
-
 		await openHookSubMenu(t(TITLE))
 
 		await vi.waitFor(() => {
@@ -281,7 +276,6 @@ describe("<GitHubTrackingConfigMenu>", { concurrent: false }, () => {
 	it("warns that github is not set up on this server", async ({ expect }) => {
 		mockGitHub({ connected: false })
 		await mountMenu({ hook: githubHook({ status: "unconfigured" }) })
-
 		await openHookSubMenu(t(TITLE))
 
 		await vi.waitFor(() => {
@@ -325,7 +319,6 @@ describe("<GitHubTrackingConfigMenu>", { concurrent: false }, () => {
 	}) => {
 		mockGitHub()
 		await mountMenu()
-
 		await openHookSubMenu(t(TITLE))
 
 		await vi.waitFor(() => {
@@ -389,7 +382,6 @@ describe("<GitHubTrackingConfigMenu>", { concurrent: false }, () => {
 		await pickRepository(wrapper, REPOSITORY)
 		await pickBranch(wrapper, "main")
 		await pickPaths(wrapper, ["docs/readme.md"])
-
 		menuButton(t("editor.hooks.create")).click()
 
 		await vi.waitFor(() => {
@@ -462,7 +454,6 @@ describe("<GitHubTrackingConfigMenu>", { concurrent: false }, () => {
 	}) => {
 		mockGitHub()
 		await mountMenu({ hook: githubHook() })
-
 		await openHookSubMenu(t(TITLE))
 
 		expect(menuButton(t("editor.hooks.update")).disabled).toBe(true)
@@ -495,7 +486,6 @@ describe("<GitHubTrackingConfigMenu>", { concurrent: false }, () => {
 		const wrapper = await mountMenu({ hook: githubHook() })
 		await openHookSubMenu(t(TITLE))
 		await pickBranch(wrapper, "next")
-
 		menuButton(t("editor.hooks.update")).click()
 
 		await vi.waitFor(() => {
@@ -556,7 +546,6 @@ describe("<GitHubTrackingConfigMenu>", { concurrent: false }, () => {
 				status: "missing_branch",
 			}),
 		})
-
 		await openHookSubMenu(t(TITLE))
 
 		expect(menuButtonLabels()).not.toContain(t("editor.hooks.reset"))
@@ -572,7 +561,6 @@ describe("<GitHubTrackingConfigMenu>", { concurrent: false }, () => {
 		}) => {
 			mockGitHub({ connected: false })
 			await mountMenu({ hook: githubHook() })
-
 			await openHookSubMenu(t(TITLE))
 
 			expect(readonlyFields()).toEqual([
@@ -655,7 +643,6 @@ describe("<GitHubTrackingConfigMenu>", { concurrent: false }, () => {
 					signColumn: false,
 				},
 			})
-
 			await openHookSubMenu(t(TITLE))
 
 			expect(readonlyFields()).toEqual([

@@ -26,7 +26,6 @@ describe("<VictoriaMetricsHelp>", () => {
 
 	it("links to the official documentation", async ({ expect }) => {
 		const wrapper = await mountSuspended(VictoriaMetricsHelp)
-
 		const link = wrapper.get("a")
 
 		expect(link.text()).toBe(
