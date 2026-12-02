@@ -9,7 +9,7 @@ import {
 } from "electron"
 import path from "node:path"
 import { createHash } from "node:crypto"
-import { existsSync, readFileSync } from "node:fs"
+import { readFileSync, statSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 import squirrelStartup from "electron-squirrel-startup"
 import { authClient } from "./auth-client"
@@ -247,7 +247,9 @@ void app.whenReady().then(() => {
 			const url = new URL(request.url)
 			const requestedPath = url.pathname === "/" ? "/index.html" : url.pathname
 			const candidate = path.join(RENDERER_DIST, requestedPath)
-			const target = existsSync(candidate)
+			// a prerendered page such as /login is a folder, and fetching a
+			// folder fails. So check for a file, not only for a path.
+			const target = statSync(candidate, { throwIfNoEntry: false })?.isFile()
 				? candidate
 				: path.join(RENDERER_DIST, "index.html")
 

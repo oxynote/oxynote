@@ -1,4 +1,6 @@
 import type { ShallowRef, Ref } from "vue"
+import { ref, shallowRef, watch } from "vue"
+import { useDebounceFn } from "@vueuse/core"
 import type { Extensions, JSONContent } from "@tiptap/core"
 import type * as Y from "yjs"
 import { Editor } from "@tiptap/vue-3"
@@ -157,6 +159,11 @@ export function useDiffEditor(
 				class: cn(editorProseClass, "caret-transparent"),
 				spellcheck: "false",
 			},
+			// the rebuild leaves the hidden cursor at the end of the document.
+			// A click on a block that ProseMirror ignores still focuses the
+			// editor, and ProseMirror then scrolls to that old cursor. So the
+			// diff view never scrolls to its cursor.
+			handleScrollToSelection: () => true,
 		},
 	})
 	editor.value = editorInstance

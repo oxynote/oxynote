@@ -2,6 +2,7 @@
 import BarChart from "./visualizations/BarChart.vue"
 import LineChart from "./visualizations/LineChart.vue"
 import GaugeChart from "./visualizations/GaugeChart.vue"
+import ChartTitle from "./visualizations/ChartTitle.vue"
 import {
 	CONFIG_DEBOUNCE_MS,
 	requestErrorMessage,
@@ -327,6 +328,20 @@ const data = computed<{
 		debouncedConfig.value.decimals || null,
 		orderedLegendLabel(),
 	)
+})
+
+// a chart draws its own title, so this one is for every state that shows
+// no chart: loading, no data and errors
+const statusTitle = computed(() => {
+	if (
+		!awaitingAnswer.value &&
+		data.value.status === GenericQueryResultStatus.Ok &&
+		data.value.data
+	) {
+		return undefined
+	}
+
+	return debouncedConfig.value.title || undefined
 })
 
 useIntervalFn(
@@ -803,5 +818,11 @@ function openModal() {
 				</ShadcnUiEmptyContent>
 			</ShadcnUiEmpty>
 		</div>
+		<ChartTitle
+			v-if="statusTitle"
+			:title="statusTitle"
+			:right-padding="props.titleRightPadding"
+			:offset-top="props.titleOffsetTop"
+		/>
 	</div>
 </template>

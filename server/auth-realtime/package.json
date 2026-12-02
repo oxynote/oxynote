@@ -26,8 +26,8 @@
 		"qa-fix": "pnpm run lint && pnpm run test"
 	},
 	"dependencies": {
-		"@better-auth/electron": "^1.7.28",
-		"@better-auth/mcp": "^1.7.28",
+		"@better-auth/electron": "^1.7.29",
+		"@better-auth/mcp": "^1.7.29",
 		"@hocuspocus/extension-logger": "^4.9.0",
 		"@hocuspocus/server": "^4.9.0",
 		"@hocuspocus/transformer": "^4.9.0",
@@ -52,7 +52,7 @@
 		"@tiptap/extension-underline": "^3.35.1",
 		"@tiptap/extension-unique-id": "^3.35.1",
 		"axios": "^1.21.1",
-		"better-auth": "^1.7.28",
+		"better-auth": "^1.7.29",
 		"hono": "^4.13.23",
 		"jose": "^6.2.18",
 		"kysely": "^0.29.9",
