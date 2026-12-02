@@ -92,6 +92,17 @@ const app = new Hono()
 // kept as one object rather than destructured: both are methods bound to
 // the adapter's own state.
 const nodeWs = createNodeWebSocket({ app })
+// @hono/node-ws takes no ws options, but ws reads this one on every upgrade.
+// Only a document's content is worth compressing, and ws skips small
+// messages only without server context takeover. zlib keeps the compressor
+// for the whole connection, so it is kept small (about 80 KB, not 300 KB).
+// A limit on the client's window would turn away browsers that offer none.
+nodeWs.wss.options.perMessageDeflate = {
+	threshold: 1024,
+	serverNoContextTakeover: true,
+	serverMaxWindowBits: 12,
+	zlibDeflateOptions: { memLevel: 5 },
+}
 
 app.route(
 	"/api",
