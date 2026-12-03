@@ -1,4 +1,4 @@
-import type { Editor } from "@tiptap/core"
+import type { Editor, JSONContent } from "@tiptap/core"
 import type { Node as PMNode } from "@tiptap/pm/model"
 import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state"
 import type { VueWrapper } from "@vue/test-utils"
@@ -9,9 +9,10 @@ import {
 	clearTeleportedOverlays,
 	emitFrom,
 	menuItem,
+	openTooltipText,
 	t,
 } from "~/components/test-helpers"
-import { mountNodeView } from "../../test-helpers/node-view"
+import { mountNodeViewUnderTooltipProvider } from "../../test-helpers/node-view"
 import { DiffStatus } from "../../diff/position-map"
 import TableView from "./TableView.vue"
 import { tableJSON, tableSchema } from "./test-helpers"
@@ -19,6 +20,8 @@ import { tableJSON, tableSchema } from "./test-helpers"
 // the row or column a menu highlights, and the line marking a drop
 const HIGHLIGHT = ".bg-drag-target\\/20, .bg-destructive\\/10"
 const DROP_LINE = ".rounded-full.bg-drag-target"
+// the marker of a column whose alignment changed
+const ALIGN_MARKER = ".bg-muted.rounded-md"
 // the copy of the dragged row or column that follows the pointer
 const GHOST = ".opacity-75"
 
@@ -38,6 +41,7 @@ interface Mounted {
 	on: ReturnType<typeof vi.fn>
 	off: ReturnType<typeof vi.fn>
 	doc: () => PMNode
+	setNode: (node: PMNode) => Promise<void>
 }
 
 // an open menu keeps its overlay in <body> and its listeners on the
@@ -119,20 +123,22 @@ describe("<TableView>", { concurrent: false }, () => {
 	it("measures an added column once the editor has written its cells", async ({
 		expect,
 	}) => {
-		const { wrapper, on } = await mountTable()
-		await wrapper.setProps({
-			node: tableSchema.nodeFromJSON(
-				tableJSON(
-					["h", "r1", "r2"],
-					["a", "b", "c"],
-					[
-						["Service", "Team", ""],
-						["a1", "b1", ""],
-						["c2", "d2", ""],
-					],
-				),
-			).firstChild,
-		})
+		const { wrapper, on, setNode } = await mountTable()
+		await setNode(
+			tableSchema
+				.nodeFromJSON(
+					tableJSON(
+						["h", "r1", "r2"],
+						["a", "b", "c"],
+						[
+							["Service", "Team", ""],
+							["a1", "b1", ""],
+							["c2", "d2", ""],
+						],
+					),
+				)
+				.child(0),
+		)
 		for (const row of wrapper.findAll("tr")) {
 			row.element.appendChild(document.createElement("td"))
 			for (const [column, cell] of Array.from(row.element.children).entries()) {
@@ -144,6 +150,84 @@ describe("<TableView>", { concurrent: false }, () => {
 		await hover(wrapper, 1, 1)
 
 		expect(columnHandle(wrapper)?.attributes("style")).toContain("left: 90px")
+	})
+
+	describe("when a column's alignment changed", () => {
+		it("marks the change at the end of the column's header cell", async ({
+			expect,
+		}) => {
+			const { wrapper } = await mountTable({
+				diffStatus: DiffStatus.Modified,
+				prepare: alignHeader(null, "center"),
+			})
+			const marker = wrapper.get(ALIGN_MARKER)
+
+			expect.soft(marker.text()).toBe(
+				t("editor.table.diff.align-change", {
+					from: t("editor.table.column-menu.align-left"),
+					to: t("editor.table.column-menu.align-center"),
+				}),
+			)
+			expect.soft(marker.attributes("style")).toContain("right:")
+			expect.soft(marker.find(".bg-diff-removed").exists()).toBe(true)
+			expect.soft(marker.find(".bg-diff-added").exists()).toBe(true)
+		})
+
+		it("explains the change in a tooltip with the alignments in bold", async ({
+			expect,
+		}) => {
+			const { wrapper } = await mountTable({
+				diffStatus: DiffStatus.Modified,
+				prepare: alignHeader("center", "right"),
+			})
+
+			await wrapper.get(ALIGN_MARKER).trigger("focus")
+			await flushPromises()
+
+			expect.soft(openTooltipText(wrapper)).toBe(
+				t("editor.table.diff.align-change", {
+					from: t("editor.table.column-menu.align-center"),
+					to: t("editor.table.column-menu.align-right"),
+				}),
+			)
+			expect
+				.soft(
+					Array.from(
+						document.body.querySelectorAll(
+							"[data-slot='tooltip-content'] .font-semibold",
+						),
+						(bold) => bold.textContent,
+					),
+				)
+				.toEqual([
+					t("editor.table.column-menu.align-center"),
+					t("editor.table.column-menu.align-right"),
+				])
+		})
+
+		it("marks it at the start once the column lines up at the end", async ({
+			expect,
+		}) => {
+			const { wrapper } = await mountTable({
+				diffStatus: DiffStatus.Modified,
+				prepare: alignHeader("center", "right"),
+			})
+
+			expect(wrapper.get(ALIGN_MARKER).attributes("style")).toContain(
+				`left: ${String(COLUMN_WIDTH)}px`,
+			)
+		})
+
+		it("marks nothing when the old cell has the same alignment", async ({
+			expect,
+		}) => {
+			const { wrapper } = await mountTable({
+				diffStatus: DiffStatus.Modified,
+				prepare: alignHeader("right", "right"),
+			})
+
+			expect(wrapper.find(ALIGN_MARKER).exists()).toBe(false)
+		})
 	})
 
 	it("listens to the editor for the caret and stops on unmount", async ({
@@ -404,6 +488,22 @@ describe("<TableView>", { concurrent: false }, () => {
 			expect(texts(doc())[0]).toEqual(expected)
 		})
 
+		it("aligns every cell of the column", async ({ expect }) => {
+			const { wrapper, doc } = await mountTable()
+			await openMenu(wrapper, "column", 1)
+			menuItem(t("editor.table.column-menu.align")).click()
+			await flushPromises()
+
+			menuItem(t("editor.table.column-menu.align-center")).click()
+			await flushPromises()
+
+			expect(aligns(doc())).toEqual([
+				[null, "center"],
+				[null, "center"],
+				[null, "center"],
+			])
+		})
+
 		it("moves the column left", async ({ expect }) => {
 			const { wrapper, doc } = await mountTable()
 			await openMenu(wrapper, "column", 1)
@@ -661,6 +761,8 @@ async function mountTable(
 		caret?: string
 		focused?: boolean
 		detached?: boolean
+		// changes the table's JSON before the view mounts
+		prepare?: (json: JSONContent) => void
 	} = {},
 ): Promise<Mounted> {
 	const json = tableJSON(
@@ -673,6 +775,7 @@ async function mountTable(
 		],
 	)
 	json.attrs = { ...json.attrs, diffStatus: options.diffStatus ?? null }
+	options.prepare?.(json)
 	const start = tableSchema.nodeFromJSON({ type: "doc", content: [json] })
 	let state = EditorState.create({
 		doc: start,
@@ -695,17 +798,24 @@ async function mountTable(
 		off: off,
 	} as unknown as Editor
 
-	const wrapper = await mountNodeView(TableView, {
+	// the provider renders the view again when node changes, because the
+	// getter reads the ref on every render
+	const node = shallowRef(start.child(0))
+	const wrapper = await mountNodeViewUnderTooltipProvider(TableView, {
 		editor: editor,
-		node: start.child(0),
+		get node() {
+			return node.value
+		},
 		getPos: () => (options.detached ? undefined : 0),
 	})
+	const setNode = async (next: PMNode) => {
+		node.value = next
+		await nextTick()
+	}
 	renderRows(wrapper, start.child(0))
 	// a fresh but equal node makes the view measure the rows once its
 	// transaction ends
-	await wrapper.setProps({
-		node: tableSchema.nodeFromJSON(start.child(0).toJSON()),
-	})
+	await setNode(tableSchema.nodeFromJSON(start.child(0).toJSON()))
 	endTransaction(on)
 	await flushPromises()
 
@@ -716,6 +826,22 @@ async function mountTable(
 		on,
 		off,
 		doc: () => state.doc,
+		setNode,
+	}
+}
+
+// alignHeader gives the second column's header cell the alignment to, and
+// an old cell with the alignment from
+function alignHeader(from: string | null, to: string | null) {
+	return (json: JSONContent) => {
+		const header = json.content?.[0]?.content?.[1]
+		if (header) {
+			header.attrs = {
+				...header.attrs,
+				align: to,
+				oldNode: { ...header, attrs: { ...header.attrs, align: from } },
+			}
+		}
 	}
 }
 
@@ -844,6 +970,17 @@ function ghostElem(): DOMWrapper<Element> {
 	}
 
 	return new DOMWrapper(ghost)
+}
+
+function aligns(doc: PMNode): unknown[][] {
+	const rows: unknown[][] = []
+	doc.child(0).forEach((row) => {
+		const cells: unknown[] = []
+		row.forEach((cell) => cells.push(cell.attrs.align))
+		rows.push(cells)
+	})
+
+	return rows
 }
 
 function texts(doc: PMNode): string[][] {

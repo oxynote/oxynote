@@ -240,12 +240,15 @@ func (r *renderer) tableRow(row document.Block, depth int) {
 	r.line(depth, r.startTag(_elemRow, row))
 
 	for _, c := range row.Content {
-		name := _elemCell
 		if c.Type == document.BlockNodeTableHeader {
-			name = _elemHeaderCell
+			// the header cell carries its column's alignment for the
+			// whole column
+			r.tableCell(_elemHeaderCell, c, depth+1, blockAttr(c, document.AttrAlign))
+
+			continue
 		}
 
-		r.tableCell(name, c, depth+1)
+		r.tableCell(_elemCell, c, depth+1)
 	}
 
 	r.line(depth, endTag(_elemRow))
@@ -253,14 +256,14 @@ func (r *renderer) tableRow(row document.Block, depth int) {
 
 // tableCell writes a table cell. A cell of one line reads as that line's
 // text, and a cell of several lines as a <p> per line.
-func (r *renderer) tableCell(name string, b document.Block, depth int) {
+func (r *renderer) tableCell(name string, b document.Block, depth int, attrs ...attr) {
 	if len(b.Content) == 1 && b.Content[0].Type == document.BlockNodeParagraph {
-		r.line(depth, r.startTag(name, b)+renderInline(b.Content[0].Content)+endTag(name))
+		r.line(depth, r.startTag(name, b, attrs...)+renderInline(b.Content[0].Content)+endTag(name))
 
 		return
 	}
 
-	r.container(name, r.startTag(name, b), b.Content, depth)
+	r.container(name, r.startTag(name, b, attrs...), b.Content, depth)
 }
 
 // attrsJSON returns a metric or log block's attributes as JSON, leaving

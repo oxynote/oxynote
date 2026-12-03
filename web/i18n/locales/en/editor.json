@@ -1078,6 +1078,9 @@
 			}
 		},
 		"table": {
+			"diff": {
+				"align-change": "Alignment changed from {from} to {to}"
+			},
 			"row-handle": "Row options",
 			"column-handle": "Column options",
 			"row-menu": {
@@ -1092,6 +1095,10 @@
 				"insert-right": "Insert right",
 				"move-left": "Move left",
 				"move-right": "Move right",
+				"align": "Align",
+				"align-left": "Left",
+				"align-center": "Center",
+				"align-right": "Right",
 				"delete": "Delete column"
 			}
 		},

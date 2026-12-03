@@ -14,6 +14,10 @@ import {
 } from "@tiptap/pm/tables"
 import { TABLE_CELL_NAME, TABLE_HEADER_NAME } from "../node-names"
 
+// how a column lines up its text. null is the default, along the start
+// of each line.
+export type ColumnAlign = "center" | "right" | null
+
 // the place of a cell, counted from zero. Row 0 is the header row.
 export interface TableCellIndex {
 	row: number
@@ -63,6 +67,31 @@ export function cellText(doc: PMNode, pos: number): TextSelection | null {
 	}
 
 	return null
+}
+
+// columnAlign reads an alignment from the attrs or the HTML of a cell. A
+// value it does not know is the default.
+export function columnAlign(value: unknown): ColumnAlign {
+	return value === "center" || value === "right" ? value : null
+}
+
+// alignColumn sets the alignment of every cell in the column at index.
+export function alignColumn(
+	tr: Transaction,
+	tablePos: number,
+	index: number,
+	align: ColumnAlign,
+) {
+	const table = tableAt(tr, tablePos)
+	const map = TableMap.get(table)
+
+	for (let row = 0; row < map.height; row++) {
+		const cellPos = tablePos + 1 + map.positionAt(row, index, table)
+		const cell = tr.doc.nodeAt(cellPos)
+		if (cell) {
+			tr.setNodeMarkup(cellPos, null, { ...cell.attrs, align: align })
+		}
+	}
 }
 
 // insertRow adds an empty body row at index and puts the caret in its

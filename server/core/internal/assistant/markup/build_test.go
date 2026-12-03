@@ -57,6 +57,23 @@ func Test_Build(t *testing.T) {
 		}
 	}
 
+	// columnAligns lists the align of every cell of a table, by row.
+	columnAligns := func(table document.Block) [][]any {
+		out := make([][]any, 0, len(table.Content))
+
+		for _, row := range table.Content {
+			aligns := make([]any, 0, len(row.Content))
+
+			for _, c := range row.Content {
+				aligns = append(aligns, c.Attrs[document.AttrAlign])
+			}
+
+			out = append(out, aligns)
+		}
+
+		return out
+	}
+
 	grid, ok := root.FindByUID("g1")
 	require.True(t, ok)
 
@@ -441,21 +458,39 @@ func Test_Build(t *testing.T) {
 			Markup: "<table><tr><td>A</td><td>B</td></tr><tr><th>1</th><td><p>x</p><p>y</p></td></tr></table>",
 			Result: "<table>\n  <tr>\n    <th>A</th>\n    <th>B</th>\n  </tr>\n  <tr>\n    <td>1</td>\n    <td>\n      <p>x</p>\n      <p>y</p>\n    </td>\n  </tr>\n</table>\n",
 		},
-		"Table without rows":         {Markup: "<table></table>", Err: errors.New("line 1: <table> holds at least one <tr>")},
-		"Table holding a paragraph":  {Markup: "<table><p>x</p></table>", Err: errors.New("line 1: <table> holds only <tr>, not <p>")},
-		"Text in a table":            {Markup: "<table>x</table>", Err: errors.New("line 1: text in <table> has to sit in a <tr>")},
-		"Row with an unknown id":     {Markup: `<table><tr id="nope"><td>x</td></tr></table>`, Stored: root, Err: errors.New(`line 1: id "nope" is not a block this write can keep; leave id out for a new block`)},
-		"Text in a row":              {Markup: "<table><tr>x</tr></table>", Err: errors.New("line 1: text in <tr> has to sit in a <th> or <td>")},
-		"Row without cells":          {Markup: "<table><tr></tr></table>", Err: errors.New("line 1: this <tr> holds 0 cells and the first holds 0; give every row the same number, at least one")},
-		"Rows of different lengths":  {Markup: "<table><tr><td>a</td><td>b</td></tr>\n<tr><td>c</td></tr></table>", Err: errors.New("line 2: this <tr> holds 1 cells and the first holds 2; give every row the same number, at least one")},
-		"Row holding a paragraph":    {Markup: "<table><tr><p>x</p></tr></table>", Err: errors.New("line 1: <tr> holds only <th> or <td>, not <p>")},
-		"Cell with an unknown id":    {Markup: `<table><tr><td id="nope">x</td></tr></table>`, Stored: root, Err: errors.New(`line 1: id "nope" is not a block this write can keep; leave id out for a new block`)},
-		"Cell holding a list":        {Markup: "<table><tr><td><ul><li>x</li></ul></td></tr></table>", Err: errors.New("line 1: a table cell holds text or <p>, not <ul>")},
-		"Cell mixing text and lines": {Markup: "<table><tr><td>a<p>b</p></td></tr></table>", Err: errors.New("line 1: text in <td> has to sit in an element such as <p>")},
-		"Cell with a script link":    {Markup: `<table><tr><td><a href="javascript:x">y</a></td></tr></table>`, Err: errors.New("line 1: a link cannot use javascript:; link to a web address instead")},
-		"Row outside a table":        {Markup: "<tr><td>x</td></tr>", Err: errors.New("line 1: <tr> belongs inside <table>; to change one, send the whole <table> to replace_blocks")},
-		"Cell outside a table":       {Markup: "<td>x</td>", Err: errors.New("line 1: <td> belongs inside <table>; to change one, send the whole <table> to replace_blocks")},
-		"Inline tag at the top":      {Markup: "<b>x</b>", Err: errors.New("line 1: <b> is inline; put it inside a <p>")},
+		"Table aligned by its header cells": {
+			Markup: `<table><tr><th align="right">A</th><th align="left">B</th></tr><tr><td align="center">1</td><td>2</td></tr></table>`,
+			Check: func(t *testing.T, got []document.Block) {
+				t.Helper()
+				require.Len(t, got, 1)
+				assert.Equal(t, [][]any{{"right", nil}, {"right", nil}}, columnAligns(got[0]))
+			},
+		},
+		"Table alignment dropped from a kept row": {
+			Markup: edit("tbl1", `<th id="th2" align="right">`, `<th id="th2">`),
+			Stored: root,
+			Check: func(t *testing.T, got []document.Block) {
+				t.Helper()
+				require.Len(t, got, 1)
+				assert.Equal(t, [][]any{{nil, nil}, {nil, nil}, {nil, nil}}, columnAligns(got[0]))
+			},
+		},
+		"Table with an unknown align": {Markup: `<table><tr><th align="middle">A</th></tr></table>`, Err: errors.New("line 1: align is center or right, or left out to start each line")},
+		"Table without rows":          {Markup: "<table></table>", Err: errors.New("line 1: <table> holds at least one <tr>")},
+		"Table holding a paragraph":   {Markup: "<table><p>x</p></table>", Err: errors.New("line 1: <table> holds only <tr>, not <p>")},
+		"Text in a table":             {Markup: "<table>x</table>", Err: errors.New("line 1: text in <table> has to sit in a <tr>")},
+		"Row with an unknown id":      {Markup: `<table><tr id="nope"><td>x</td></tr></table>`, Stored: root, Err: errors.New(`line 1: id "nope" is not a block this write can keep; leave id out for a new block`)},
+		"Text in a row":               {Markup: "<table><tr>x</tr></table>", Err: errors.New("line 1: text in <tr> has to sit in a <th> or <td>")},
+		"Row without cells":           {Markup: "<table><tr></tr></table>", Err: errors.New("line 1: this <tr> holds 0 cells and the first holds 0; give every row the same number, at least one")},
+		"Rows of different lengths":   {Markup: "<table><tr><td>a</td><td>b</td></tr>\n<tr><td>c</td></tr></table>", Err: errors.New("line 2: this <tr> holds 1 cells and the first holds 2; give every row the same number, at least one")},
+		"Row holding a paragraph":     {Markup: "<table><tr><p>x</p></tr></table>", Err: errors.New("line 1: <tr> holds only <th> or <td>, not <p>")},
+		"Cell with an unknown id":     {Markup: `<table><tr><td id="nope">x</td></tr></table>`, Stored: root, Err: errors.New(`line 1: id "nope" is not a block this write can keep; leave id out for a new block`)},
+		"Cell holding a list":         {Markup: "<table><tr><td><ul><li>x</li></ul></td></tr></table>", Err: errors.New("line 1: a table cell holds text or <p>, not <ul>")},
+		"Cell mixing text and lines":  {Markup: "<table><tr><td>a<p>b</p></td></tr></table>", Err: errors.New("line 1: text in <td> has to sit in an element such as <p>")},
+		"Cell with a script link":     {Markup: `<table><tr><td><a href="javascript:x">y</a></td></tr></table>`, Err: errors.New("line 1: a link cannot use javascript:; link to a web address instead")},
+		"Row outside a table":         {Markup: "<tr><td>x</td></tr>", Err: errors.New("line 1: <tr> belongs inside <table>; to change one, send the whole <table> to replace_blocks")},
+		"Cell outside a table":        {Markup: "<td>x</td>", Err: errors.New("line 1: <td> belongs inside <table>; to change one, send the whole <table> to replace_blocks")},
+		"Inline tag at the top":       {Markup: "<b>x</b>", Err: errors.New("line 1: <b> is inline; put it inside a <p>")},
 		"Entry with text after a list": {
 			Markup: "<ul><li>a<ul><li>b</li></ul>c</li></ul>",
 			Err:    errors.New("line 1: text in <li> after its text has to sit in an element such as <p>"),
@@ -646,6 +681,115 @@ func Test_keepIfUnchanged(t *testing.T) {
 			assert.Equal(t, c.Result, keepIfUnchanged(c.Stored, c.Built))
 		})
 	}
+}
+
+func Test_columnAligns(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Cells  []node
+		Result []string
+		Err    error
+	}{
+		"Center, right, left and none": {
+			Cells: []node{
+				{attrs: map[string]string{document.AttrAlign: "center"}},
+				{attrs: map[string]string{document.AttrAlign: "right"}},
+				{attrs: map[string]string{document.AttrAlign: "left"}},
+				{},
+			},
+			Result: []string{"center", "right", "", ""},
+		},
+		"Unknown value": {
+			Cells: []node{{line: 3, attrs: map[string]string{document.AttrAlign: "justify"}}},
+			Err:   errors.New("line 3: align is center or right, or left out to start each line"),
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := columnAligns(c.Cells)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, got)
+		})
+	}
+}
+
+func Test_alignedRow(t *testing.T) {
+	t.Parallel()
+
+	cell := func(align string) document.Block {
+		attrs := document.Attributes{document.AttrUID: "c"}
+		if align != "" {
+			attrs[document.AttrAlign] = align
+		}
+
+		return document.Block{Type: document.BlockNodeTableCell, Attrs: attrs}
+	}
+	row := document.Block{Type: document.BlockNodeTableRow, Content: []document.Block{cell(""), cell("right")}}
+
+	cc := map[string]struct {
+		Aligns []string
+		Result document.Block
+	}{
+		"Aligned row kept as it is": {
+			Aligns: []string{"", "right"},
+			Result: row,
+		},
+		"Cells set to their columns": {
+			Aligns: []string{"center", ""},
+			Result: document.Block{Type: document.BlockNodeTableRow, Content: []document.Block{cell("center"), cell("")}},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, alignedRow(row, c.Aligns))
+		})
+	}
+
+	// the row it was handed stays as it was
+	assert.Equal(t, []document.Block{cell(""), cell("right")}, row.Content)
+}
+
+func Test_withAlign(t *testing.T) {
+	t.Parallel()
+
+	stored := document.Block{Attrs: document.Attributes{document.AttrUID: "c", document.AttrAlign: "right"}}
+
+	cc := map[string]struct {
+		Block  document.Block
+		Align  string
+		Result document.Block
+	}{
+		"Same alignment":    {Block: stored, Align: "right", Result: stored},
+		"Changed alignment": {Block: stored, Align: "center", Result: document.Block{Attrs: document.Attributes{document.AttrUID: "c", document.AttrAlign: "center"}}},
+		"Alignment unset":   {Block: stored, Align: "", Result: document.Block{Attrs: document.Attributes{document.AttrUID: "c"}}},
+		"Block without attributes": {
+			Align:  "right",
+			Result: document.Block{Attrs: document.Attributes{document.AttrAlign: "right"}},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, withAlign(c.Block, c.Align))
+		})
+	}
+
+	// the block it was handed keeps its attributes
+	assert.Equal(t, "right", stored.Attrs[document.AttrAlign])
 }
 
 func Test_findDuplicateUID(t *testing.T) {

@@ -54,6 +54,41 @@ describe("mergeTable", () => {
 		expect.soft(merged.attrs?.oldNode).toBeNull()
 	})
 
+	it("keeps the old header cell of a column whose alignment changed", ({
+		expect,
+	}) => {
+		const aligned = tableJSON(ROWS, COLUMNS, TEXTS)
+		for (const row of aligned.content ?? []) {
+			const cell = row.content?.[1]
+			if (cell) {
+				cell.attrs = { ...cell.attrs, align: "right" }
+			}
+		}
+		const before = original()
+
+		const merged = mergeTable(
+			before,
+			aligned,
+			DEFAULT_MERGE_OPTIONS,
+			mergeStub(),
+		)
+		const oldNodes = (merged.content ?? []).map((row) =>
+			(row.content ?? []).map((cell) => cell.attrs?.oldNode as unknown),
+		)
+
+		expect
+			.soft(oldNodes[0])
+			.toEqual([undefined, before.content?.[0]?.content?.[1], undefined])
+		expect
+			.soft(
+				oldNodes
+					.slice(1)
+					.flat()
+					.every((node) => !node),
+			)
+			.toBe(true)
+	})
+
 	it("fills an added row green and a removed row red in its old place", ({
 		expect,
 	}) => {

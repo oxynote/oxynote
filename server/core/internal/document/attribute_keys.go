@@ -19,6 +19,11 @@ const (
 	// AttrLanguage is the code block language.
 	AttrLanguage = "language"
 
+	// AttrAlign is the alignment of a table cell's column: center or
+	// right, or unset for the start of each line. Every cell of a column
+	// holds the same one.
+	AttrAlign = "align"
+
 	// AttrSrc is the source URL of an image or an embed.
 	AttrSrc = "src"
 

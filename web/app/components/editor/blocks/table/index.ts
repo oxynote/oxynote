@@ -10,7 +10,7 @@ import { Table, TableCell, TableHeader } from "@tiptap/extension-table"
 import { VueNodeViewRenderer } from "@tiptap/vue-3"
 import Paragraph from "@tiptap/extension-paragraph"
 import TableView from "./TableView.vue"
-import { cellText } from "./structure"
+import { cellText, columnAlign } from "./structure"
 import {
 	TABLE_CELL_NAME,
 	TABLE_HEADER_NAME,
@@ -20,7 +20,7 @@ import {
 
 const CELL_CONTENT = `${Paragraph.name}+`
 
-const headerRowKey = new PluginKey("tableHeaderRow")
+const cellFixKey = new PluginKey("tableCellFix")
 const tripleClickKey = new PluginKey("tableTripleClick")
 
 // the block handle selects the whole table to move or delete it.
@@ -43,13 +43,13 @@ export const TableBlock = Table.extend({
 			}),
 			...(this.parent?.() ?? []),
 			new Plugin({
-				key: headerRowKey,
+				key: cellFixKey,
 				appendTransaction: (transactions, oldState, newState) => {
 					if (!transactions.some((tr) => tr.docChanged)) {
 						return null
 					}
 
-					return fixHeaderRows(oldState.doc, newState)
+					return fixCells(oldState.doc, newState)
 				},
 			}),
 		]
@@ -59,14 +59,14 @@ export const TableBlock = Table.extend({
 export const TableBlockHeader = TableHeader.extend({
 	content: CELL_CONTENT,
 	addAttributes() {
-		return spanAttributes()
+		return cellAttributes()
 	},
 })
 
 export const TableBlockCell = TableCell.extend({
 	content: CELL_CONTENT,
 	addAttributes() {
-		return spanAttributes()
+		return cellAttributes()
 	},
 })
 
@@ -99,11 +99,12 @@ export function createTable(
 	return table.create(null, tableRows)
 }
 
-// fixHeaderRows makes every cell in a table's first row a header cell,
-// and every other cell a body cell. A paste can put the wrong kind of
-// cell in a row. Only tables that changed since oldDoc are checked. It
+// fixCells makes every cell in a table's first row a header cell, and
+// every other cell a body cell. It also gives every cell the alignment of
+// its column, which the header cell holds. A paste or a new row can bring
+// cells that differ. Only tables that changed since oldDoc are checked. It
 // returns null when no cell needed a fix.
-export function fixHeaderRows(
+export function fixCells(
 	oldDoc: PMNode,
 	state: EditorState,
 ): Transaction | null {
@@ -118,13 +119,21 @@ export function fixHeaderRows(
 	forEachChangedTable(oldDoc, tr.doc, 0, (table, pos) => {
 		let rowPos = pos + 1
 
+		const headerRow = table.firstChild
+
 		table.forEach((row, _, rowIndex) => {
 			const wanted = rowIndex === 0 ? header : cell
 			let cellPos = rowPos + 1
 
-			row.forEach((child) => {
-				if (child.type !== wanted) {
-					tr.setNodeMarkup(cellPos, wanted)
+			row.forEach((child, __, column) => {
+				const align = columnAlign(
+					headerRow?.maybeChild(column)?.attrs.align ?? null,
+				)
+				if (child.type !== wanted || child.attrs.align !== align) {
+					tr.setNodeMarkup(cellPos, wanted, {
+						...child.attrs,
+						align: align,
+					})
 				}
 
 				cellPos += child.nodeSize
@@ -150,11 +159,21 @@ function selectCellText(view: EditorView, pos: number): boolean {
 	return true
 }
 
-// cells cannot be merged, but the table commands still read both spans
-function spanAttributes() {
+// cells cannot be merged, but the table commands still read both spans.
+// align is the alignment of the cell's column, drawn as its text-align.
+function cellAttributes() {
 	return {
 		colspan: { default: 1 },
 		rowspan: { default: 1 },
+		align: {
+			default: null,
+			parseHTML: (element: HTMLElement) =>
+				columnAlign(element.style.textAlign || element.getAttribute("align")),
+			renderHTML: (attributes: { align?: unknown }) => {
+				const align = columnAlign(attributes.align)
+				return align ? { style: `text-align: ${align}` } : {}
+			},
+		},
 	}
 }
 

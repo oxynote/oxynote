@@ -4,13 +4,16 @@ import type { Transaction } from "@tiptap/pm/state"
 import { cn } from "#layers/ui/app/lib/utils"
 import { DiffStatus } from "../../diff/position-map"
 import {
+	alignColumn,
 	caretCell,
+	columnAlign,
 	deleteColumn,
 	deleteRow,
 	insertColumn,
 	insertRow,
 	moveColumn,
 	moveRow,
+	type ColumnAlign,
 	type TableCellIndex,
 } from "./structure"
 
@@ -23,6 +26,31 @@ const MIN_COLUMN_WIDTH_REM = 7.5
 // the drop line's thickness in pixels, as its h-0.75 and w-0.75 classes
 // draw it
 const DROP_LINE_SIZE = 3
+
+// the icon and the label key of each alignment
+const ALIGNMENTS = new Map<ColumnAlign, { icon: string; label: string }>([
+	[
+		null,
+		{
+			icon: "mingcute:align-left-line",
+			label: "editor.table.column-menu.align-left",
+		},
+	],
+	[
+		"center",
+		{
+			icon: "mingcute:align-center-line",
+			label: "editor.table.column-menu.align-center",
+		},
+	],
+	[
+		"right",
+		{
+			icon: "mingcute:align-right-line",
+			label: "editor.table.column-menu.align-right",
+		},
+	],
+])
 
 type Axis = "row" | "column"
 
@@ -37,6 +65,7 @@ interface Span {
 
 const props = defineProps(nodeViewProps)
 
+const { t } = useI18n()
 const { isEditableAndUnlocked } = useEditorMeta()
 const editorStore = useEditorStore()
 
@@ -137,6 +166,68 @@ const markedCells = computed(() => {
 		key: `${String(row)}-${String(column)}`,
 		style: cellBox(row, column),
 	}))
+})
+// the alignment of the column whose menu is open
+const menuColumnAlign = computed(() => {
+	const open = menu.value
+	if (open?.axis !== "column") {
+		return null
+	}
+
+	return columnAlign(props.node.firstChild?.maybeChild(open.index)?.attrs.align)
+})
+// the columns whose alignment changed, for the diff. The header cell of
+// such a column keeps the old cell as oldNode. The marker sits at the end
+// of the header cell, or at its start when the text now lines up at the
+// end.
+const alignChanges = computed(() => {
+	if (props.node.attrs.diffStatus !== DiffStatus.Modified) {
+		return []
+	}
+
+	const header = props.node.firstChild
+	const headerRow = rows.value[0]?.inner
+
+	if (!header || !headerRow) {
+		return []
+	}
+
+	const changes: {
+		column: number
+		from: ColumnAlign
+		to: ColumnAlign
+		label: string
+		style: Record<string, string>
+	}[] = []
+
+	header.forEach((cell, _, column) => {
+		const old = cell.attrs.oldNode as { attrs?: { align?: unknown } } | null
+		const span = columns.value[column]?.inner
+		const from = columnAlign(old?.attrs?.align)
+		const to = columnAlign(cell.attrs.align)
+
+		if (!old || !span || from === to) {
+			return
+		}
+
+		const top = px(headerRow.start + headerRow.size / 2)
+		const end = tableSize.value.width - span.start - span.size
+		changes.push({
+			column: column,
+			from: from,
+			to: to,
+			label: t("editor.table.diff.align-change", {
+				from: t(ALIGNMENTS.get(from)?.label ?? ""),
+				to: t(ALIGNMENTS.get(to)?.label ?? ""),
+			}),
+			style:
+				to === "right"
+					? { top: top, left: px(span.start) }
+					: { top: top, right: px(end) },
+		})
+	})
+
+	return changes
 })
 const tableClass = computed(() =>
 	cn(
@@ -558,6 +649,63 @@ function menuAction(
 							:style="cell.style"
 						/>
 					</TransitionGroup>
+					<ShadcnUiTooltip
+						v-for="alignChange in alignChanges"
+						:key="alignChange.column"
+						:delay-duration="600"
+					>
+						<ShadcnUiTooltipTrigger as-child>
+							<div
+								class="absolute z-10 mx-2 flex -translate-y-1/2 items-center gap-1 rounded-md bg-muted p-0.5 select-none"
+								:style="alignChange.style"
+							>
+								<span class="sr-only">
+									{{ alignChange.label }}
+								</span>
+								<span
+									aria-hidden="true"
+									class="flex rounded-sm bg-diff-removed p-0.5 text-diff-removed-foreground"
+								>
+									<Icon
+										:name="ALIGNMENTS.get(alignChange.from)?.icon ?? ''"
+										class="size-3.5"
+									/>
+								</span>
+								<Icon
+									aria-hidden="true"
+									name="mingcute:arrow-right-line"
+									class="size-3 shrink-0 self-center text-muted-foreground"
+								/>
+								<span
+									aria-hidden="true"
+									class="flex rounded-sm bg-diff-added p-0.5 text-diff-added-foreground"
+								>
+									<Icon
+										:name="ALIGNMENTS.get(alignChange.to)?.icon ?? ''"
+										class="size-3.5"
+									/>
+								</span>
+							</div>
+						</ShadcnUiTooltipTrigger>
+						<ShadcnUiTooltipContent side="bottom">
+							<i18n-t
+								scope="global"
+								keypath="editor.table.diff.align-change"
+								tag="span"
+							>
+								<template #from>
+									<span class="font-semibold">
+										{{ $t(ALIGNMENTS.get(alignChange.from)?.label ?? "") }}
+									</span>
+								</template>
+								<template #to>
+									<span class="font-semibold">
+										{{ $t(ALIGNMENTS.get(alignChange.to)?.label ?? "") }}
+									</span>
+								</template>
+							</i18n-t>
+						</ShadcnUiTooltipContent>
+					</ShadcnUiTooltip>
 					<div
 						v-if="dropLineStyle"
 						:class="
@@ -667,6 +815,61 @@ function menuAction(
 							<span>{{ $t("editor.table.column-menu.move-right") }}</span>
 						</div>
 					</ShadcnUiDropdownMenuItem>
+					<ShadcnUiDropdownMenuSeparator />
+					<ShadcnUiDropdownMenuSub>
+						<ShadcnUiDropdownMenuSubTrigger>
+							<div class="flex w-full items-center gap-1">
+								<Icon name="mingcute:align-left-line" />
+								<span>{{ $t("editor.table.column-menu.align") }}</span>
+							</div>
+						</ShadcnUiDropdownMenuSubTrigger>
+						<ShadcnUiDropdownMenuSubContent
+							class="select-none"
+							side="right"
+							align="start"
+							loop
+						>
+							<ShadcnUiDropdownMenuItem
+								:active="menuColumnAlign === null"
+								@click="
+									menuAction((tr, pos, index) =>
+										alignColumn(tr, pos, index, null),
+									)
+								"
+							>
+								<div class="flex min-w-0 flex-1 items-center gap-1">
+									<Icon name="mingcute:align-left-line" />
+									<span>{{ $t("editor.table.column-menu.align-left") }}</span>
+								</div>
+							</ShadcnUiDropdownMenuItem>
+							<ShadcnUiDropdownMenuItem
+								:active="menuColumnAlign === 'center'"
+								@click="
+									menuAction((tr, pos, index) =>
+										alignColumn(tr, pos, index, 'center'),
+									)
+								"
+							>
+								<div class="flex min-w-0 flex-1 items-center gap-1">
+									<Icon name="mingcute:align-center-line" />
+									<span>{{ $t("editor.table.column-menu.align-center") }}</span>
+								</div>
+							</ShadcnUiDropdownMenuItem>
+							<ShadcnUiDropdownMenuItem
+								:active="menuColumnAlign === 'right'"
+								@click="
+									menuAction((tr, pos, index) =>
+										alignColumn(tr, pos, index, 'right'),
+									)
+								"
+							>
+								<div class="flex min-w-0 flex-1 items-center gap-1">
+									<Icon name="mingcute:align-right-line" />
+									<span>{{ $t("editor.table.column-menu.align-right") }}</span>
+								</div>
+							</ShadcnUiDropdownMenuItem>
+						</ShadcnUiDropdownMenuSubContent>
+					</ShadcnUiDropdownMenuSub>
 					<ShadcnUiDropdownMenuSeparator />
 					<ShadcnUiDropdownMenuItem
 						variant="destructive"

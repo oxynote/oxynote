@@ -33,7 +33,7 @@ import {
 } from "../node-names"
 import {
 	createTable,
-	fixHeaderRows,
+	fixCells,
 	TableBlock,
 	TableBlockCell,
 	TableBlockHeader,
@@ -129,26 +129,68 @@ describe("TableBlock", () => {
 })
 
 describe("TableBlockHeader", () => {
-	it("holds lines of text and keeps only the cell spans", ({ expect }) => {
+	it("holds lines of text and keeps the cell spans and alignment", ({
+		expect,
+	}) => {
 		const header = nodeType(tableSchema, TABLE_HEADER_NAME)
 
 		expect.soft(header.spec.content).toBe("paragraph+")
 		expect
 			.soft(Object.keys(ownAttributes(TableBlockHeader)))
-			.toEqual(["colspan", "rowspan"])
+			.toEqual(["colspan", "rowspan", "align"])
 		expect.soft(TableBlockHeader.name).toBe(TABLE_HEADER_NAME)
 	})
 })
 
 describe("TableBlockCell", () => {
-	it("holds lines of text and keeps only the cell spans", ({ expect }) => {
+	it("holds lines of text and keeps the cell spans and alignment", ({
+		expect,
+	}) => {
 		const cell = nodeType(tableSchema, TABLE_CELL_NAME)
 
 		expect.soft(cell.spec.content).toBe("paragraph+")
 		expect
 			.soft(Object.keys(ownAttributes(TableBlockCell)))
-			.toEqual(["colspan", "rowspan"])
+			.toEqual(["colspan", "rowspan", "align"])
 		expect.soft(TableBlockCell.name).toBe(TABLE_CELL_NAME)
+	})
+
+	it.for([
+		{
+			name: "center",
+			input: "center",
+			expected: { style: "text-align: center" },
+		},
+		{ name: "right", input: "right", expected: { style: "text-align: right" } },
+		{ name: "the default", input: null, expected: {} },
+		{ name: "an unknown value", input: "justify", expected: {} },
+	])("renders $name as the alignment", ({ input, expected }, { expect }) => {
+		expect(alignAttribute().renderHTML({ align: input })).toEqual(expected)
+	})
+
+	it.for([
+		{
+			name: "a text-align style",
+			input: { textAlign: "right", align: null },
+			expected: "right",
+		},
+		{
+			name: "a legacy align attribute",
+			input: { textAlign: "", align: "center" },
+			expected: "center",
+		},
+		{
+			name: "a left alignment as the default",
+			input: { textAlign: "left", align: null },
+			expected: null,
+		},
+	])("reads the alignment from $name", ({ input, expected }, { expect }) => {
+		const element = {
+			style: { textAlign: input.textAlign },
+			getAttribute: () => input.align,
+		} as unknown as HTMLElement
+
+		expect(alignAttribute().parseHTML(element)).toBe(expected)
 	})
 })
 
@@ -175,7 +217,7 @@ describe("createTable", () => {
 	})
 })
 
-describe("fixHeaderRows", () => {
+describe("fixCells", () => {
 	it("fixes a table inside another block", ({ expect }) => {
 		const doc = docNode({ type: Blockquote.name, content: [table()] })
 		const state = stateAt(doc, 5)
@@ -183,7 +225,7 @@ describe("fixHeaderRows", () => {
 			state.tr.setNodeMarkup(3, nodeType(tableSchema, TABLE_CELL_NAME)),
 		)
 
-		const fixed = fixHeaderRows(doc, changed)
+		const fixed = fixCells(doc, changed)
 
 		expect(fixed && cellTypes(fixed.doc)).toEqual(expectedTypes())
 	})
@@ -201,7 +243,7 @@ describe("fixHeaderRows", () => {
 		const state = stateAt(doc, 2)
 		const changed = state.apply(state.tr.insertText("!", 2))
 
-		expect(fixHeaderRows(doc, changed)).toBeNull()
+		expect(fixCells(doc, changed)).toBeNull()
 	})
 
 	it("answers null for a schema without table cells", ({ expect }) => {
@@ -211,7 +253,27 @@ describe("fixHeaderRows", () => {
 			content: [paragraph("intro")],
 		})
 
-		expect(fixHeaderRows(doc, stateAt(doc, 2))).toBeNull()
+		expect(fixCells(doc, stateAt(doc, 2))).toBeNull()
+	})
+
+	it("gives every cell the alignment of its column's header cell", ({
+		expect,
+	}) => {
+		const json = table()
+		const header = json.content?.[0]?.content?.[1]
+		if (header) {
+			header.attrs = { ...header.attrs, align: "right" }
+		}
+		const doc = docNode(json)
+		const state = stateAt(doc, 3)
+		const changed = state.apply(state.tr.insertText("!", 3))
+
+		const fixed = fixCells(doc, changed)
+
+		expect(fixed && cellAligns(fixed.doc)).toEqual([
+			[null, "right"],
+			[null, "right"],
+		])
 	})
 })
 
@@ -294,6 +356,36 @@ function textPos(doc: PMNode, text: string): number {
 	})
 
 	return found
+}
+
+// alignAttribute is the align attribute the cells declare
+function alignAttribute() {
+	const attributes = ownAttributes(TableBlockCell) as {
+		align: {
+			renderHTML: (attributes: { align: unknown }) => unknown
+			parseHTML: (element: HTMLElement) => unknown
+		}
+	}
+
+	return attributes.align
+}
+
+function cellAligns(doc: PMNode): unknown[][] {
+	const aligns: unknown[][] = []
+
+	doc.descendants((node) => {
+		if (node.type.name === TABLE_ROW_NAME) {
+			const row: unknown[] = []
+			node.forEach((cell) => row.push(cell.attrs.align))
+			aligns.push(row)
+
+			return false
+		}
+
+		return true
+	})
+
+	return aligns
 }
 
 function nodeAtChild(doc: PMNode, row: number): PMNode {

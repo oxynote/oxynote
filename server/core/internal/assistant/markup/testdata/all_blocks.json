@@ -685,7 +685,8 @@
        "attrs": {
         "uid": "th2",
         "colspan": 1,
-        "rowspan": 1
+        "rowspan": 1,
+        "align": "right"
        },
        "content": [
         {
@@ -742,7 +743,8 @@
        "attrs": {
         "uid": "td2",
         "colspan": 1,
-        "rowspan": 1
+        "rowspan": 1,
+        "align": "right"
        },
        "content": [
         {
@@ -800,7 +802,8 @@
        "attrs": {
         "uid": "td4",
         "colspan": 1,
-        "rowspan": 1
+        "rowspan": 1,
+        "align": "right"
        },
        "content": [
         {

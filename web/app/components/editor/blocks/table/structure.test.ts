@@ -10,8 +10,10 @@ import {
 } from "~/components/editor/test-helpers"
 import { TABLE_CELL_NAME, TABLE_HEADER_NAME, TABLE_NAME } from "../node-names"
 import {
+	alignColumn,
 	caretCell,
 	cellText,
+	columnAlign,
 	deleteColumn,
 	deleteRow,
 	insertColumn,
@@ -65,6 +67,44 @@ describe("cellText", () => {
 		const doc = docNode(paragraph("intro"), table())
 
 		expect(cellText(doc, 2)).toBeNull()
+	})
+})
+
+describe("columnAlign", () => {
+	it.for([
+		{ name: "center", input: "center", expected: "center" },
+		{ name: "right", input: "right", expected: "right" },
+		{ name: "left as the default", input: "left", expected: null },
+		{
+			name: "a missing value as the default",
+			input: undefined,
+			expected: null,
+		},
+	])("reads $name", ({ input, expected }, { expect }) => {
+		expect(columnAlign(input)).toBe(expected)
+	})
+})
+
+describe("alignColumn", () => {
+	it("sets the alignment of every cell in the column and keeps their uids", ({
+		expect,
+	}) => {
+		const tr = stateAt(docNode(table()), 4).tr
+
+		alignColumn(tr, 0, 1, "right")
+
+		const cells = tr.doc
+			.child(0)
+			.content.content.map((row) => [
+				row.child(0).attrs.align as unknown,
+				row.child(1).attrs.align as unknown,
+			])
+		expect.soft(cells).toEqual([
+			[null, "right"],
+			[null, "right"],
+			[null, "right"],
+		])
+		expect.soft(uids(tr.doc)[0]).toEqual(["h", "a-h", "b-h"])
 	})
 })
 

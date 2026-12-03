@@ -51,7 +51,7 @@
 <table id="tbl1">
   <tr id="tr0">
     <th id="th1">Service</th>
-    <th id="th2">Owner</th>
+    <th id="th2" align="right">Owner</th>
   </tr>
   <tr id="tr1">
     <td id="td1"><b>api</b></td>

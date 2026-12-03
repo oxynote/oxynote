@@ -339,14 +339,24 @@ describe("editor schema", () => {
 			)
 		})
 
-		it("keeps a table's rows and cells", ({ expect }) => {
+		it("keeps a table's rows, cells and column alignment", ({
+			expect,
+		}) => {
 			const cell = (
 				type: string,
 				uid: string,
 				text: string,
+				align: string | null = null,
 			) => ({
 				type,
-				attrs: { uid, colspan: 1, rowspan: 1 },
+				// yjs keeps no null attribute, so the default
+				// alignment is left out
+				attrs: {
+					uid,
+					colspan: 1,
+					rowspan: 1,
+					...(align ? { align } : {}),
+				},
 				content: [paragraph(`${uid}-p`, text)],
 			})
 			const input: PMNode = {
@@ -366,6 +376,7 @@ describe("editor schema", () => {
 								"tableHeader",
 								"h2",
 								"Team",
+								"right",
 							),
 						],
 					},
@@ -382,6 +393,7 @@ describe("editor schema", () => {
 								"tableCell",
 								"c2",
 								"Payments",
+								"right",
 							),
 						],
 					},

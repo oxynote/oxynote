@@ -441,7 +441,8 @@ func buildParam(n node, stored document.Block) (document.Block, error) {
 
 // buildTable builds a table from its rows. The first row is the header
 // row, whether its cells are written as <th> or <td>. Every row holds the
-// same number of cells, since the editor has no merged cells.
+// same number of cells, since the editor has no merged cells. The align of
+// a header cell aligns its whole column.
 func (b *builder) buildTable(n node, stored document.Block) (document.Block, error) {
 	rows, err := elements(n.children, "<table>", "a <tr>")
 	if err != nil {
@@ -454,6 +455,8 @@ func (b *builder) buildTable(n node, stored document.Block) (document.Block, err
 
 	content := make([]document.Block, 0, len(rows))
 	width := 0
+
+	var aligns []string
 
 	for i, rowNode := range rows {
 		if rowNode.name != _elemRow {
@@ -472,6 +475,10 @@ func (b *builder) buildTable(n node, stored document.Block) (document.Block, err
 
 		if i == 0 {
 			width = len(cellNodes)
+
+			if aligns, err = columnAligns(cellNodes); err != nil {
+				return document.Block{}, err
+			}
 		}
 
 		if len(cellNodes) == 0 || len(cellNodes) != width {
@@ -483,30 +490,44 @@ func (b *builder) buildTable(n node, stored document.Block) (document.Block, err
 			typ = document.BlockNodeTableHeader
 		}
 
-		cells := make([]document.Block, 0, len(cellNodes))
-
-		for _, cellNode := range cellNodes {
-			if cellNode.name != _elemHeaderCell && cellNode.name != _elemCell {
-				return document.Block{}, fmt.Errorf("line %d: <tr> holds only <th> or <td>, not <%s>", cellNode.line, cellNode.name)
-			}
-
-			storedCell, err := b.replaced(cellNode)
-			if err != nil {
-				return document.Block{}, err
-			}
-
-			cell, err := b.buildTableCell(cellNode, typ, storedCell)
-			if err != nil {
-				return document.Block{}, err
-			}
-
-			cells = append(cells, keepIfUnchanged(storedCell, cell))
+		cells, err := b.buildTableCells(cellNodes, typ, aligns)
+		if err != nil {
+			return document.Block{}, err
 		}
 
-		content = append(content, keepIfUnchanged(storedRow, newBlock(document.BlockNodeTableRow, storedRow, cells)))
+		// a kept body row shows no alignment, so it may still hold the
+		// column's old one
+		row := keepIfUnchanged(storedRow, newBlock(document.BlockNodeTableRow, storedRow, cells))
+		content = append(content, alignedRow(row, aligns))
 	}
 
 	return newBlock(document.BlockNodeTable, stored, content), nil
+}
+
+// buildTableCells builds the cells of one row as cells of type typ, each
+// with the alignment of its column.
+func (b *builder) buildTableCells(cellNodes []node, typ document.BlockNodeType, aligns []string) ([]document.Block, error) {
+	cells := make([]document.Block, 0, len(cellNodes))
+
+	for i, cellNode := range cellNodes {
+		if cellNode.name != _elemHeaderCell && cellNode.name != _elemCell {
+			return nil, fmt.Errorf("line %d: <tr> holds only <th> or <td>, not <%s>", cellNode.line, cellNode.name)
+		}
+
+		storedCell, err := b.replaced(cellNode)
+		if err != nil {
+			return nil, err
+		}
+
+		cell, err := b.buildTableCell(cellNode, typ, storedCell)
+		if err != nil {
+			return nil, err
+		}
+
+		cells = append(cells, keepIfUnchanged(storedCell, withAlign(cell, aligns[i])))
+	}
+
+	return cells, nil
 }
 
 // buildTableCell builds a cell of type typ. Text written straight in the
@@ -541,6 +562,73 @@ func (b *builder) buildTableCell(n node, typ document.BlockNodeType, stored docu
 	}
 
 	return newBlock(typ, stored, []document.Block{newBlock(document.BlockNodeParagraph, storedParagraph, text)}), nil
+}
+
+// columnAligns reads the alignment of each column from the align of its
+// header cell. Left is the default, so it reads as unset.
+func columnAligns(cells []node) ([]string, error) {
+	aligns := make([]string, len(cells))
+
+	for i, c := range cells {
+		switch v := c.attrs[document.AttrAlign]; v {
+		case "", "left":
+		case "center", "right":
+			aligns[i] = v
+		default:
+			return nil, fmt.Errorf("line %d: align is center or right, or left out to start each line", c.line)
+		}
+	}
+
+	return aligns, nil
+}
+
+// alignedRow returns row with every cell set to its column's alignment.
+// It copies only what differs, so an unchanged stored row stays as it is.
+func alignedRow(row document.Block, aligns []string) document.Block {
+	var cells []document.Block
+
+	for i, c := range row.Content {
+		if c.Attrs.Get(document.AttrAlign).String() == aligns[i] {
+			continue
+		}
+
+		if cells == nil {
+			cells = slices.Clone(row.Content)
+		}
+
+		cells[i] = withAlign(c, aligns[i])
+	}
+
+	if cells == nil {
+		return row
+	}
+
+	row.Content = cells
+
+	return row
+}
+
+// withAlign returns b with the alignment align, an empty one unset. It
+// copies b's attributes only when the alignment changes.
+func withAlign(b document.Block, align string) document.Block {
+	if b.Attrs.Get(document.AttrAlign).String() == align {
+		return b
+	}
+
+	attrs := maps.Clone(b.Attrs)
+	if attrs == nil {
+		attrs = document.Attributes{}
+	}
+
+	if align == "" {
+		delete(attrs, document.AttrAlign)
+	} else {
+		attrs[document.AttrAlign] = align
+	}
+
+	b.Attrs = attrs
+
+	return b
 }
 
 // buildMetrics builds a metric block from its JSON attributes.

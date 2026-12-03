@@ -77,8 +77,20 @@ export function mergeTable(
 			return cell(type, cur, DiffStatus.Unchanged)
 		}
 
+		const modified = cell(type, cur, DiffStatus.Modified)
+
 		return {
-			...cell(type, cur, DiffStatus.Modified),
+			...modified,
+			// a header cell whose column changed its alignment keeps the old
+			// cell, so the table can show the change
+			attrs: {
+				...modified.attrs,
+				oldNode:
+					type === TABLE_HEADER_NAME &&
+					(old.attrs?.align ?? null) !== (cur.attrs?.align ?? null)
+						? old
+						: null,
+			},
 			content: mergeContent(old.content ?? [], cur.content ?? []),
 		}
 	}
