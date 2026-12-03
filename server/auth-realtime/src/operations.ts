@@ -377,6 +377,7 @@ function opReplace(doc: Y.Doc, op: ReplaceOp): void {
 		const merged = mergeBlock(op.base, live, op.block)
 
 		checkBlock(merged)
+		checkTableWidths(merged)
 		patchElement(found.element, live, merged)
 
 		return
@@ -844,6 +845,23 @@ function updateInPlace(
 
 		setAttr(element, key, next[key])
 	}
+}
+
+// checkTableWidths refuses a block holding a table whose rows differ in
+// width. The writer's own tables are even, so only a merge with a
+// person's row or column change makes one. The editor would pad the
+// short rows at their end, so cells would sit under the wrong header.
+function checkTableWidths(block: PMNode): void {
+	const children = block.content ?? []
+	const widths = new Set(children.map((child) => child.content?.length))
+
+	if (block.type === "table" && widths.size > 1) {
+		throw new Error(
+			"the table's rows or columns changed while you wrote it; call get_document for the branch, then send the write again",
+		)
+	}
+
+	children.forEach(checkTableWidths)
 }
 
 // blockByUid returns the block carrying uid, with its parent and its

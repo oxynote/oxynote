@@ -19,29 +19,42 @@ type Position int
 
 // Rebuild rebuilds stored with markup placed at the element uid names
 // inside it, as Build would build the whole block. Empty markup in its
-// place removes the element.
-func Rebuild(stored document.Block, uid, markup string, pos Position) (document.Block, error) {
+// place removes the element. It also returns the ids of the elements
+// markup wrote, in order.
+func Rebuild(stored document.Block, uid, markup string, pos Position) (document.Block, []string, error) {
 	nodes, err := parse(Render([]document.Block{stored}))
 	if err != nil {
-		return document.Block{}, err
+		return document.Block{}, nil, err
 	}
 
 	inserted, err := parse(markup)
 	if err != nil {
-		return document.Block{}, err
+		return document.Block{}, nil, err
 	}
 
 	nodes, ok := placeNodes(nodes, uid, inserted, pos)
 	if !ok {
-		return document.Block{}, fmt.Errorf("id %q is not in the block as you last read it; call get_document for the branch, then send the write again", uid)
+		return document.Block{}, nil, fmt.Errorf("id %q is not in the block as you last read it; call get_document for the branch, then send the write again", uid)
 	}
 
 	blocks, err := buildNodes(nodes, stored)
 	if err != nil {
-		return document.Block{}, err
+		return document.Block{}, nil, err
 	}
 
-	return blocks[0], nil
+	// markup wrote the ids it names, which placeNodes may have just
+	// given it, and every id the build minted.
+	named := nodeIDs(inserted)
+	before := IDs([]document.Block{stored})
+	written := []string{}
+
+	for _, id := range IDs(blocks[:1]) {
+		if slices.Contains(named, id) || !slices.Contains(before, id) {
+			written = append(written, id)
+		}
+	}
+
+	return blocks[0], written, nil
 }
 
 // placeNodes places inserted at the node uid names, at any depth. It
@@ -75,4 +88,19 @@ func placeNodes(nodes []node, uid string, inserted []node, pos Position) ([]node
 	}
 
 	return nil, false
+}
+
+// nodeIDs returns the ids nodes carry, at any depth.
+func nodeIDs(nodes []node) []string {
+	var ids []string
+
+	for _, n := range nodes {
+		if id, ok := n.attrs[_attrID]; ok {
+			ids = append(ids, id)
+		}
+
+		ids = append(ids, nodeIDs(n.children)...)
+	}
+
+	return ids
 }

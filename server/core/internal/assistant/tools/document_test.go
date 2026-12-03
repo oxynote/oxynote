@@ -290,6 +290,7 @@ func Test_getDocument_Exec(t *testing.T) {
 		BranchListings int
 		TagFetches     int
 		BaseUpserts    int
+		BlockUpserts   int
 		Result         any
 		Err            error
 	}{
@@ -321,6 +322,16 @@ func Test_getDocument_Exec(t *testing.T) {
 			BranchListings: 1,
 			TagFetches:     1,
 			BaseUpserts:    1,
+			Err:            assert.AnError,
+		},
+		"Error returned by Input.UpsertBaseBlock": {
+			Input: withInput(func(inp *InputMock) {
+				inp.UpsertBaseBlockFunc = func(xid.ID, document.Block) error { return assert.AnError }
+			}),
+			Tool:           getDocument{BlockUID: "cp"},
+			BranchListings: 1,
+			TagFetches:     1,
+			BlockUpserts:   1,
 			Err:            assert.AnError,
 		},
 		"Metadata branches tags and content are returned": {
@@ -357,7 +368,7 @@ func Test_getDocument_Exec(t *testing.T) {
 			Tool:           getDocument{BlockUID: "cp"},
 			BranchListings: 1,
 			TagFetches:     1,
-			BaseUpserts:    1,
+			BlockUpserts:   1,
 			Result: getDocumentResult{
 				DocumentID: _testDocID,
 				Name:       _stubDocumentName,
@@ -372,7 +383,6 @@ func Test_getDocument_Exec(t *testing.T) {
 			Tool:           getDocument{BlockUID: "zzz"},
 			BranchListings: 1,
 			TagFetches:     1,
-			BaseUpserts:    1,
 			Err:            fmt.Errorf("block zzz: %w", _errUnknownBlock),
 		},
 	}
@@ -390,6 +400,7 @@ func Test_getDocument_Exec(t *testing.T) {
 			assert.Len(t, c.Input.FetchDocumentBranchesCalls(), c.BranchListings)
 			assert.Len(t, c.Input.FetchBranchTagsCalls(), c.TagFetches)
 			assert.Len(t, c.Input.UpsertBaseCalls(), c.BaseUpserts)
+			assert.Len(t, c.Input.UpsertBaseBlockCalls(), c.BlockUpserts)
 
 			if err != nil {
 				return

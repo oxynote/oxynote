@@ -3,7 +3,6 @@ package tools
 import (
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/oxynote/oxynote/server/core/internal/assistant/edit"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/markup"
@@ -610,7 +609,7 @@ func findNestedWrite(t docTarget, doc *document.Document, uid, content string, p
 // summary describes the write with text after building it as exec
 // does.
 func (nw nestedWrite) summary(inp DescribeInput, tool Name, text string) (ActionSummary, error) {
-	if _, _, err := nw.rebuildHolder(inp); err != nil {
+	if _, _, _, err := nw.rebuildHolder(inp); err != nil {
 		return ActionSummary{}, err
 	}
 
@@ -625,7 +624,7 @@ func (nw nestedWrite) summary(inp DescribeInput, tool Name, text string) (Action
 // exec replaces the holder with content placed at uid. It returns the
 // ids content wrote.
 func (nw nestedWrite) exec(inp Input) (blockIDsResult, error) {
-	base, rebuilt, err := nw.rebuildHolder(inp)
+	base, rebuilt, written, err := nw.rebuildHolder(inp)
 	if err != nil {
 		return blockIDsResult{}, err
 	}
@@ -638,35 +637,23 @@ func (nw nestedWrite) exec(inp Input) (blockIDsResult, error) {
 		return blockIDsResult{}, err
 	}
 
-	// the write wrote the ids the base does not hold. A row, cell or
-	// param replaced by one of its kind keeps its id, but the caller
-	// still wrote it.
-	before := markup.IDs([]document.Block{base})
-	written := []string{}
-
-	for _, id := range markup.IDs([]document.Block{rebuilt}) {
-		if !slices.Contains(before, id) || (id == nw.uid && nw.pos == markup.PositionInstead) {
-			written = append(written, id)
-		}
-	}
-
 	return blockIDsResult{BlockUIDs: written}, nil
 }
 
-// rebuildHolder returns the holder as the caller's base holds it, and
-// that block rebuilt with content placed at uid.
-func (nw nestedWrite) rebuildHolder(inp DescribeInput) (document.Block, document.Block, error) {
+// rebuildHolder returns the holder as the caller's base holds it, that
+// block rebuilt with content placed at uid, and the ids content wrote.
+func (nw nestedWrite) rebuildHolder(inp DescribeInput) (document.Block, document.Block, []string, error) {
 	base, err := inp.FetchBaseBlock(nw.BranchID, nw.holder)
 	if err != nil {
-		return document.Block{}, document.Block{}, err
+		return document.Block{}, document.Block{}, nil, err
 	}
 
-	rebuilt, err := markup.Rebuild(base, nw.uid, nw.content, nw.pos)
+	rebuilt, written, err := markup.Rebuild(base, nw.uid, nw.content, nw.pos)
 	if err != nil {
-		return document.Block{}, document.Block{}, err
+		return document.Block{}, document.Block{}, nil, err
 	}
 
-	return base, rebuilt, nil
+	return base, rebuilt, written, nil
 }
 
 // blockIDsResult is what a block insert, replace or move returns.

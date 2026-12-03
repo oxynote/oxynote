@@ -131,6 +131,22 @@ describe("useAIChat", { concurrent: false }, () => {
 			)
 		})
 
+		it("drops a confirmation still on screen", ({ expect }) => {
+			const { chat, receive, send } = arrange()
+			receive({
+				type: ServerMessageType.ConfirmRequest,
+				turnId: "t1",
+				actions: [{ tool: "insert_blocks", summary: "Insert a callout" }],
+			})
+
+			chat.sendMessage("hello")
+
+			expect(chat.pendingConfirm.value).toBeNull()
+			expect(send).toHaveBeenCalledExactlyOnceWith(
+				JSON.stringify({ type: ClientMessageType.Message, content: "hello" }),
+			)
+		})
+
 		it("drops messages while disconnected", ({ expect }) => {
 			const { chat, send } = arrange({ status: "CLOSED" })
 

@@ -416,6 +416,30 @@ func (i *input) UpsertBase(branchID xid.ID, content document.RootBlock) error {
 	return nil
 }
 
+// UpsertBaseBlock stores b in the caller's base of the branch, in place of
+// the block with its uid. A base without that block gets b at its end,
+// and a missing base starts with b alone.
+func (i *input) UpsertBaseBlock(branchID xid.ID, b document.Block) error {
+	content, err := i.bases.Get(i.ctx, i.baseKey(branchID))
+	if err != nil {
+		if !errutil.IsNotFound(err) {
+			return fmt.Errorf("fetching the base: %w", err)
+		}
+
+		content = &document.RootBlock{Type: document.BlockNodeDoc}
+	}
+
+	if uid, ok := b.UID(); ok {
+		if _, found := content.FindByUID(uid); found {
+			return i.UpsertBase(branchID, edit.Replace(uid, b, document.Block{}).Replay(*content))
+		}
+	}
+
+	content.Content = append(content.Content, b)
+
+	return i.UpsertBase(branchID, *content)
+}
+
 // FetchBaseBlock returns stored as the caller's base of the branch holds
 // it. It refuses a block the base does not hold.
 func (i *input) FetchBaseBlock(branchID xid.ID, stored document.Block) (document.Block, error) {

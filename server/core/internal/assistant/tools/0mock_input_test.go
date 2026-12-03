@@ -180,6 +180,9 @@ var _ Input = &InputMock{}
 //			UpsertBaseFunc: func(branchID xid.ID, content document.RootBlock) error {
 //				panic("mock out the UpsertBase method")
 //			},
+//			UpsertBaseBlockFunc: func(branchID xid.ID, b document.Block) error {
+//				panic("mock out the UpsertBaseBlock method")
+//			},
 //			UserIDFunc: func() string {
 //				panic("mock out the UserID method")
 //			},
@@ -345,6 +348,9 @@ type InputMock struct {
 
 	// UpsertBaseFunc mocks the UpsertBase method.
 	UpsertBaseFunc func(branchID xid.ID, content document.RootBlock) error
+
+	// UpsertBaseBlockFunc mocks the UpsertBaseBlock method.
+	UpsertBaseBlockFunc func(branchID xid.ID, b document.Block) error
 
 	// UserIDFunc mocks the UserID method.
 	UserIDFunc func() string
@@ -647,6 +653,13 @@ type InputMock struct {
 			// Content is the content argument value.
 			Content document.RootBlock
 		}
+		// UpsertBaseBlock holds details about calls to the UpsertBaseBlock method.
+		UpsertBaseBlock []struct {
+			// BranchID is the branchID argument value.
+			BranchID xid.ID
+			// B is the b argument value.
+			B document.Block
+		}
 		// UserID holds details about calls to the UserID method.
 		UserID []struct {
 		}
@@ -713,6 +726,7 @@ type InputMock struct {
 	lockUpdateVariable          sync.RWMutex
 	lockUpdateVariableGroup     sync.RWMutex
 	lockUpsertBase              sync.RWMutex
+	lockUpsertBaseBlock         sync.RWMutex
 	lockUserID                  sync.RWMutex
 	lockVariableValues          sync.RWMutex
 	lockWarn                    sync.RWMutex
@@ -2563,6 +2577,45 @@ func (mock *InputMock) UpsertBaseCalls() []struct {
 	mock.lockUpsertBase.RLock()
 	calls = mock.calls.UpsertBase
 	mock.lockUpsertBase.RUnlock()
+	return calls
+}
+
+// UpsertBaseBlock calls UpsertBaseBlockFunc.
+func (mock *InputMock) UpsertBaseBlock(branchID xid.ID, b document.Block) error {
+	callInfo := struct {
+		BranchID xid.ID
+		B        document.Block
+	}{
+		BranchID: branchID,
+		B:        b,
+	}
+	mock.lockUpsertBaseBlock.Lock()
+	mock.calls.UpsertBaseBlock = append(mock.calls.UpsertBaseBlock, callInfo)
+	mock.lockUpsertBaseBlock.Unlock()
+	if mock.UpsertBaseBlockFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.UpsertBaseBlockFunc(branchID, b)
+}
+
+// UpsertBaseBlockCalls gets all the calls that were made to UpsertBaseBlock.
+// Check the length with:
+//
+//	len(mockedInput.UpsertBaseBlockCalls())
+func (mock *InputMock) UpsertBaseBlockCalls() []struct {
+	BranchID xid.ID
+	B        document.Block
+} {
+	var calls []struct {
+		BranchID xid.ID
+		B        document.Block
+	}
+	mock.lockUpsertBaseBlock.RLock()
+	calls = mock.calls.UpsertBaseBlock
+	mock.lockUpsertBaseBlock.RUnlock()
 	return calls
 }
 

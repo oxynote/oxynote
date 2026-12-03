@@ -1,7 +1,11 @@
 import { describe, it } from "vitest"
 import * as Y from "yjs"
 import { textParagraph } from "./test-helpers.js"
-import { fromXmlElement, replaceYdocContent } from "./ydocument.js"
+import {
+	fromXmlElement,
+	replaceYdocContent,
+	toXmlElement,
+} from "./ydocument.js"
 import {
 	applyOperations,
 	type InsertOp,
@@ -322,6 +326,15 @@ function tableRows(rows: number, cols: number): Row[] {
 	}))
 }
 
+// tableCell returns a cell of type, its one line holding text.
+function tableCell(type: string, uid: string, text: string): PMNode {
+	return {
+		type,
+		attrs: { uid, colspan: 1, rowspan: 1 },
+		content: [textParagraph(`${uid}p`, text)],
+	}
+}
+
 function buildTable(rows: Row[]): PMNode {
 	return {
 		type: "table",
@@ -329,30 +342,28 @@ function buildTable(rows: Row[]): PMNode {
 		content: rows.map((row, r) => ({
 			type: "tableRow",
 			attrs: { uid: row.uid },
-			content: row.cells.map((cell) => ({
-				type: r === 0 ? "tableHeader" : "tableCell",
-				attrs: {
-					uid: cell.uid,
-					colspan: 1,
-					rowspan: 1,
-				},
-				content: [
-					textParagraph(
-						`${cell.uid}p`,
-						cell.text,
-					),
-				],
-			})),
+			content: row.cells.map((cell) =>
+				tableCell(
+					r === 0 ? "tableHeader" : "tableCell",
+					cell.uid,
+					cell.text,
+				),
+			),
 		})),
 	}
 }
 
-// cellText returns the text of the cell uid names, or undefined when the
-// cell is gone.
-function cellText(doc: Y.Doc, uid: string): string | undefined {
-	const line = findBlock(doc, `${uid}p`)?.get(0)
+// tableTexts returns the text of each cell of table t, row by row.
+function tableTexts(doc: Y.Doc): string[][] {
+	const rows = (findBlock(doc, "t")?.toArray() ?? []) as Y.XmlElement[]
 
-	return line instanceof Y.XmlText ? line.toJSON() : undefined
+	return rows.map((row) =>
+		(row.toArray() as Y.XmlElement[]).map((cell) => {
+			const line = (cell.get(0) as Y.XmlElement).get(0)
+
+			return line instanceof Y.XmlText ? line.toJSON() : ""
+		}),
+	)
 }
 
 // applyPersonChanges changes a replica the way an editor would. It returns
@@ -1080,9 +1091,14 @@ describe("applyOperations", () => {
 					],
 					personSyncsLate: false,
 				},
+				expected: [
+					["v0", "v0"],
+					["v1 person", "v1"],
+					["v2", "v2 writer"],
+				],
 			},
 			{
-				name: "edits of one cell",
+				name: "edits of one cell, which the writer wins",
 				input: {
 					person: [
 						{
@@ -1100,6 +1116,11 @@ describe("applyOperations", () => {
 					],
 					personSyncsLate: false,
 				},
+				expected: [
+					["v0", "v0"],
+					["v1 writer", "v1"],
+					["v2", "v2"],
+				],
 			},
 			{
 				name: "a row the person deleted and the writer edited",
@@ -1114,6 +1135,10 @@ describe("applyOperations", () => {
 					],
 					personSyncsLate: false,
 				},
+				expected: [
+					["v0", "v0"],
+					["v2", "v2"],
+				],
 			},
 			{
 				name: "a row the writer deleted and the person edited",
@@ -1128,6 +1153,10 @@ describe("applyOperations", () => {
 					writer: [{ kind: "deleteRow", row: 0 }],
 					personSyncsLate: false,
 				},
+				expected: [
+					["v0", "v0"],
+					["v2", "v2"],
+				],
 			},
 			{
 				name: "a cell edit and a row the writer added",
@@ -1142,6 +1171,12 @@ describe("applyOperations", () => {
 					writer: [{ kind: "addRow", at: 1 }],
 					personSyncsLate: false,
 				},
+				expected: [
+					["v0", "v0"],
+					["v1", "v1"],
+					["new", "new"],
+					["v2", "v2 person"],
+				],
 			},
 			{
 				name: "a cell edit and a column the writer added",
@@ -1156,6 +1191,11 @@ describe("applyOperations", () => {
 					writer: [{ kind: "addColumn", at: 1 }],
 					personSyncsLate: false,
 				},
+				expected: [
+					["v0", "col", "v0"],
+					["v1", "col", "v1 person"],
+					["v2", "col", "v2"],
+				],
 			},
 			{
 				name: "a person's edits that arrive after the replace",
@@ -1178,27 +1218,31 @@ describe("applyOperations", () => {
 					],
 					personSyncsLate: true,
 				},
+				expected: [
+					["v0", "v0"],
+					["new", "new"],
+					["v1 person", "v1 writer"],
+				],
 			},
-		] satisfies { name: string; input: ConcurrentEdits }[])(
+		] satisfies {
+			name: string
+			input: ConcurrentEdits
+			expected: string[][]
+		}[])(
 			"keeps each side's table edits and converges: $name",
-			({ input }, { expect }) => {
+			({ input, expected }, { expect }) => {
 				const base = buildTable(tableRows(3, 2))
 				const doc = docWith([base])
 				const person = replica(doc)
-				const personEdited = applyPersonChanges(
-					person,
-					input.person,
-				)
+				applyPersonChanges(person, input.person)
 
 				if (!input.personSyncsLate) {
 					sync(person, doc)
 				}
 
 				const writerRows = tableRows(3, 2)
-				const writer = applyWriterChanges(
-					writerRows,
-					input.writer,
-				)
+				applyWriterChanges(writerRows, input.writer)
+
 				const result = applyOperations(doc, [
 					{
 						kind: "replace",
@@ -1211,53 +1255,115 @@ describe("applyOperations", () => {
 				sync(doc, person)
 
 				expect(result.errors).toEqual([])
-
-				// a cell whose row the other side deleted is gone, which
-				// the merge allows, so only the cells left are checked.
-				const textsOf = (uids: string[]) =>
-					uids
-						.map((uid) =>
-							cellText(doc, uid),
-						)
-						.filter(
-							(text) =>
-								text !==
-								undefined,
-						)
-
-				for (const text of textsOf(
-					personEdited.filter(
-						(uid) =>
-							!writer.edited.includes(
-								uid,
-							),
-					),
-				)) {
-					expect(text).toContain("person")
-				}
-
-				for (const text of textsOf(
-					writer.edited.filter(
-						(uid) =>
-							!personEdited.includes(
-								uid,
-							),
-					),
-				)) {
-					expect(text).toContain("writer")
-				}
-
-				for (const uid of writer.added) {
-					expect(
-						findBlock(doc, uid),
-					).toBeDefined()
-				}
-
+				expect(tableTexts(doc)).toEqual(expected)
 				expect(
 					person
 						.getXmlFragment("content")
 						.toJSON(),
 				).toBe(doc.getXmlFragment("content").toJSON())
+			},
+		)
+
+		it.for([
+			{
+				name: "a row the person added and a column the writer added",
+				input: {
+					person: (table: Y.XmlElement) => {
+						table.insert(2, [
+							toXmlElement({
+								type: "tableRow",
+								attrs: {
+									uid: "pr",
+								},
+								content: [
+									tableCell(
+										"tableCell",
+										"pr0",
+										"p",
+									),
+									tableCell(
+										"tableCell",
+										"pr1",
+										"p",
+									),
+								],
+							}),
+						])
+					},
+					writer: [
+						{ kind: "addColumn", at: 1 },
+					] satisfies Change[],
+				},
+			},
+			{
+				name: "a column the person added and a row the writer added",
+				input: {
+					person: (table: Y.XmlElement) => {
+						;(
+							table.toArray() as Y.XmlElement[]
+						).forEach((row, r) => {
+							row.insert(1, [
+								toXmlElement(
+									tableCell(
+										r ===
+											0
+											? "tableHeader"
+											: "tableCell",
+										`pc${String(r)}`,
+										"p",
+									),
+								),
+							])
+						})
+					},
+					writer: [
+						{ kind: "addRow", at: 1 },
+					] satisfies Change[],
+				},
+			},
+		])(
+			"refuses a merge that leaves table rows of different widths: $name",
+			({ input }, { expect }) => {
+				const base = buildTable(tableRows(3, 2))
+				const doc = docWith([base])
+				const before = doc
+					.getXmlFragment("content")
+					.toJSON()
+				const person = replica(doc)
+				const table = findBlock(person, "t")
+
+				if (!table) {
+					throw new Error("no table")
+				}
+
+				input.person(table)
+				sync(person, doc)
+
+				const live = doc
+					.getXmlFragment("content")
+					.toJSON()
+				const writerRows = tableRows(3, 2)
+				applyWriterChanges(writerRows, input.writer)
+
+				const result = applyOperations(doc, [
+					{
+						kind: "replace",
+						block_uid: "t",
+						block: buildTable(writerRows),
+						base,
+					},
+				])
+
+				expect(result.errors).toEqual([
+					{
+						index: 0,
+						message: "the table's rows or columns changed while you wrote it; call get_document for the branch, then send the write again",
+					},
+				])
+				expect(live).not.toBe(before)
+				expect(
+					doc.getXmlFragment("content").toJSON(),
+				).toBe(live)
 			},
 		)
 

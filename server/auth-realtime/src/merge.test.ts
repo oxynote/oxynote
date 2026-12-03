@@ -53,6 +53,21 @@ describe("mergeBlock", () => {
 			expected: blockquote("b", textParagraph("a", "writer")),
 		},
 		{
+			name: "keeps the writer's node whole where the person changed its type",
+			input: {
+				base: blockquote(
+					"b",
+					textParagraph("a", "one"),
+				),
+				live: textParagraph("b", "person"),
+				ours: blockquote(
+					"b",
+					textParagraph("a", "writer"),
+				),
+			},
+			expected: blockquote("b", textParagraph("a", "writer")),
+		},
+		{
 			name: "keeps a child the person added after the child it follows",
 			input: {
 				base: blockquote(

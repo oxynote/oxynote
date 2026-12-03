@@ -24,6 +24,12 @@ export function mergeBlock(base: PMNode, live: PMNode, ours: PMNode): PMNode {
 			return liveNode
 		}
 
+		// the sides hold the node as different types, so both changed it
+		// and ours wins whole.
+		if (liveNode.type !== node.type) {
+			return node
+		}
+
 		const children = childBlocks(node)
 
 		// the writer changed this node and it holds no child blocks, so

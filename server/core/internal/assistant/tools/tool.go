@@ -190,6 +190,7 @@ type Input interface {
 	DescribeInput
 	SessionInput
 	DocumentInput
+	BaseInput
 	SearchInput
 	TagInput
 	VariableInput

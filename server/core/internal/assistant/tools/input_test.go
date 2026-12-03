@@ -1098,6 +1098,93 @@ func Test_input_UpsertBase(t *testing.T) {
 	}
 }
 
+func Test_input_UpsertBaseBlock(t *testing.T) {
+	t.Parallel()
+
+	// fresh is the callout's paragraph as read now. base is what the
+	// caller read before, with older text in the first paragraph.
+	fresh := document.Block{
+		Type:    document.BlockNodeParagraph,
+		Attrs:   document.Attributes{document.AttrUID: "cp"},
+		Content: []document.Block{{Type: document.BlockNodeText, Text: "now"}},
+	}
+	base := stubContentRoot()
+	base.Content[0].Content[0].Text = "before"
+
+	replaced := stubContentRoot()
+	replaced.Content[0].Content[0].Text = "before"
+	replaced.Content[1].Content[0] = fresh
+
+	other := document.Block{Type: document.BlockNodeParagraph, Attrs: document.Attributes{document.AttrUID: "n"}}
+	bare := document.Block{Type: document.BlockNodeHorizontalRule}
+
+	cc := map[string]struct {
+		Base   *document.RootBlock
+		GetErr error
+		SetErr error
+		Block  document.Block
+		Result document.RootBlock
+		Sets   int
+		Err    error
+	}{
+		"Error returned by BaseStore.Get": {GetErr: assert.AnError, Block: fresh, Err: assert.AnError},
+		"No base": {
+			GetErr: errutil.ErrNotFound,
+			Block:  fresh,
+			Result: document.RootBlock{Type: document.BlockNodeDoc, Content: []document.Block{fresh}},
+			Sets:   1,
+		},
+		"Block replaced and the rest kept": {Base: &base, Block: fresh, Result: replaced, Sets: 1},
+		"Block the base lacks added at its end": {
+			Base:   &base,
+			Block:  other,
+			Result: document.RootBlock{Content: append(slices.Clone(base.Content), other)},
+			Sets:   1,
+		},
+		"Block without an id added at its end": {
+			Base:   &base,
+			Block:  bare,
+			Result: document.RootBlock{Content: append(slices.Clone(base.Content), bare)},
+			Sets:   1,
+		},
+		"Error returned by BaseStore.Set": {Base: &base, SetErr: assert.AnError, Block: fresh, Sets: 1, Err: assert.AnError},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			bases := &BaseStoreMock{
+				GetFunc: func(context.Context, string) (*document.RootBlock, error) {
+					if c.Base == nil {
+						return nil, c.GetErr
+					}
+
+					content := *c.Base
+
+					return &content, nil
+				},
+				SetFunc: func(context.Context, string, document.RootBlock) error { return c.SetErr },
+			}
+
+			d := testDeps(nil, nil, nil)
+			d.bases = bases
+
+			err := d.newInput(context.Background(), NameGetDocument).UpsertBaseBlock(_stubMainBranchID, c.Block)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			require.Len(t, bases.SetCalls(), c.Sets)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, "mcp/user/client/"+_stubMainBranchID.String(), bases.SetCalls()[0].Key)
+			assert.Equal(t, c.Result, bases.SetCalls()[0].Content)
+		})
+	}
+}
+
 func Test_input_FetchBaseBlock(t *testing.T) {
 	t.Parallel()
 

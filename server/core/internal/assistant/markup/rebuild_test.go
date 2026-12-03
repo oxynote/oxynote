@@ -24,40 +24,45 @@ func Test_Rebuild(t *testing.T) {
 	require.True(t, ok)
 
 	cc := map[string]struct {
-		Stored document.Block
-		UID    string
-		Markup string
-		Pos    Position
-		Result string
-		Err    error
+		Stored  document.Block
+		UID     string
+		Markup  string
+		Pos     Position
+		Result  string
+		Written string
+		Err     error
 	}{
 		"Row before a row": {
-			Stored: table,
-			UID:    "tr2",
-			Markup: "<tr><td>db</td><td>Cy</td></tr>",
-			Pos:    PositionBefore,
-			Result: "tr0 th1 th2 tr1 td1 td2 tdp2 tdp3 * * * tr2 td3 td4",
+			Stored:  table,
+			UID:     "tr2",
+			Markup:  "<tr><td>db</td><td>Cy</td></tr>",
+			Pos:     PositionBefore,
+			Result:  "tr0 th1 th2 tr1 td1 td2 tdp2 tdp3 * * * tr2 td3 td4",
+			Written: "* * *",
 		},
 		"Row after the last row": {
-			Stored: table,
-			UID:    "tr2",
-			Markup: "<tr><td>db</td><td>Cy</td></tr>",
-			Pos:    PositionAfter,
-			Result: "tr0 th1 th2 tr1 td1 td2 tdp2 tdp3 tr2 td3 td4 * * *",
+			Stored:  table,
+			UID:     "tr2",
+			Markup:  "<tr><td>db</td><td>Cy</td></tr>",
+			Pos:     PositionAfter,
+			Result:  "tr0 th1 th2 tr1 td1 td2 tdp2 tdp3 tr2 td3 td4 * * *",
+			Written: "* * *",
 		},
 		"Cell written without its id keeps it": {
-			Stored: table,
-			UID:    "td4",
-			Markup: "<td>Bo</td>",
-			Pos:    PositionInstead,
-			Result: "tr0 th1 th2 tr1 td1 td2 tdp2 tdp3 tr2 td3 td4",
+			Stored:  table,
+			UID:     "td4",
+			Markup:  "<td>Bo</td>",
+			Pos:     PositionInstead,
+			Result:  "tr0 th1 th2 tr1 td1 td2 tdp2 tdp3 tr2 td3 td4",
+			Written: "td4",
 		},
 		"Cell replaced by the other kind": {
-			Stored: table,
-			UID:    "td4",
-			Markup: "<th>Bo</th>",
-			Pos:    PositionInstead,
-			Result: "tr0 th1 th2 tr1 td1 td2 tdp2 tdp3 tr2 td3 *",
+			Stored:  table,
+			UID:     "td4",
+			Markup:  "<th>Bo</th>",
+			Pos:     PositionInstead,
+			Result:  "tr0 th1 th2 tr1 td1 td2 tdp2 tdp3 tr2 td3 *",
+			Written: "*",
 		},
 		"Row removed": {
 			Stored: table,
@@ -65,12 +70,21 @@ func Test_Rebuild(t *testing.T) {
 			Pos:    PositionInstead,
 			Result: "tr0 th1 th2 tr2 td3 td4",
 		},
+		"Row rewritten keeping two of its ids": {
+			Stored:  table,
+			UID:     "tr2",
+			Markup:  `<tr id="tr2"><td id="td3">a</td><td>b</td></tr>`,
+			Pos:     PositionInstead,
+			Result:  "tr0 th1 th2 tr1 td1 td2 tdp2 tdp3 tr2 td3 *",
+			Written: "tr2 td3 *",
+		},
 		"Param after a param": {
-			Stored: params,
-			UID:    "pi1",
-			Markup: `<param name="password" type="string">The secret</param>`,
-			Pos:    PositionAfter,
-			Result: "pi1 *",
+			Stored:  params,
+			UID:     "pi1",
+			Markup:  `<param name="password" type="string">The secret</param>`,
+			Pos:     PositionAfter,
+			Result:  "pi1 *",
+			Written: "*",
 		},
 		"Id the block does not hold": {
 			Stored: table,
@@ -99,7 +113,7 @@ func Test_Rebuild(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := Rebuild(c.Stored, c.UID, c.Markup, c.Pos)
+			got, written, err := Rebuild(c.Stored, c.UID, c.Markup, c.Pos)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -107,7 +121,9 @@ func Test_Rebuild(t *testing.T) {
 			}
 
 			assert.Equal(t, c.Stored.Type, got.Type)
-			assert.Equal(t, c.Result, markNewIDs(c.Stored, got))
+			assert.Equal(t, c.Stored.Attrs, got.Attrs)
+			assert.Equal(t, c.Result, markNewIDs(c.Stored, IDs([]document.Block{got})[1:]))
+			assert.Equal(t, c.Written, markNewIDs(c.Stored, written))
 		})
 	}
 }
@@ -165,11 +181,8 @@ func Test_placeNodes(t *testing.T) {
 	}
 }
 
-// markNewIDs lists the ids got renders below its root, with a star for
-// each one stored does not hold.
-func markNewIDs(stored, got document.Block) string {
-	ids := IDs([]document.Block{got})[1:]
-
+// markNewIDs lists ids with a star for each one stored does not hold.
+func markNewIDs(stored document.Block, ids []string) string {
 	for i, id := range ids {
 		if _, ok := stored.FindByUID(id); !ok {
 			ids[i] = "*"

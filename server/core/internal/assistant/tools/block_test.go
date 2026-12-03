@@ -1424,6 +1424,7 @@ func Test_nestedWrite_exec(t *testing.T) {
 		Result     any
 		Check      func(t *testing.T, res any)
 		Ops        []string
+		Cells      map[string]string
 		BaseCalls  int
 		CheckCalls int
 		ApplyCalls int
@@ -1455,8 +1456,13 @@ func Test_nestedWrite_exec(t *testing.T) {
 		"Built from the table as the base holds it": {
 			UID: "c0", Content: "<td>web</td>", Pos: markup.PositionInstead,
 			Base:      base,
-			Ops:       []string{`"text":"Ada Lovelace"`},
+			Cells:     map[string]string{"c0": "web", "c1": "Ada Lovelace"},
 			Result:    blockIDsResult{BlockUIDs: []string{"c0"}},
+			BaseCalls: 1, CheckCalls: 1, ApplyCalls: 1,
+		},
+		"Row rewritten keeping its cells returns every id": {
+			UID: "r1", Content: `<tr id="r1"><td id="c0">web</td><td id="c1">Ada</td></tr>`, Pos: markup.PositionInstead,
+			Result:    blockIDsResult{BlockUIDs: []string{"r1", "c0", "c1"}},
 			BaseCalls: 1, CheckCalls: 1, ApplyCalls: 1,
 		},
 	}
@@ -1501,11 +1507,24 @@ func Test_nestedWrite_exec(t *testing.T) {
 				assert.Equal(t, c.Result, res)
 			}
 
-			raw, err := json.Marshal(inp.ApplyEditCalls()[0].Ops)
+			ops := inp.ApplyEditCalls()[0].Ops
+			raw, err := json.Marshal(ops)
 			require.NoError(t, err)
 
 			for _, want := range c.Ops {
 				assert.Contains(t, string(raw), want)
+			}
+
+			// the write sends the table it built, and the base it built
+			// it from.
+			for uid, text := range c.Cells {
+				cell, ok := ops[0].Block.FindByUID(uid)
+				require.True(t, ok)
+				assert.Contains(t, markup.Render([]document.Block{cell}), text)
+			}
+
+			if table, ok := c.Base.FindByUID("t"); ok {
+				assert.Equal(t, table, *ops[0].Base)
 			}
 		})
 	}
@@ -1522,11 +1541,12 @@ func Test_nestedWrite_rebuildHolder(t *testing.T) {
 		Content string
 		BaseErr error
 		Text    string
+		Written []string
 		Err     error
 	}{
 		"Error returned by Input.FetchBaseBlock": {Content: "<td>Bo</td>", BaseErr: assert.AnError, Err: assert.AnError},
 		"Content that does not build":            {Content: "<td>Bo", Err: assert.AnError},
-		"Cell rebuilt into the table":            {Content: "<td>Bo</td>", Text: "Bo"},
+		"Cell rebuilt into the table":            {Content: "<td>Bo</td>", Text: "Bo", Written: []string{"c1"}},
 	}
 
 	for cn, c := range cc {
@@ -1542,7 +1562,7 @@ func Test_nestedWrite_rebuildHolder(t *testing.T) {
 				},
 			}
 
-			base, rebuilt, err := nw.rebuildHolder(inp)
+			base, rebuilt, written, err := nw.rebuildHolder(inp)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -1554,6 +1574,7 @@ func Test_nestedWrite_rebuildHolder(t *testing.T) {
 			cell, ok := rebuilt.FindByUID("c1")
 			require.True(t, ok)
 			assert.Contains(t, markup.Render([]document.Block{cell}), c.Text)
+			assert.Equal(t, c.Written, written)
 		})
 	}
 }
