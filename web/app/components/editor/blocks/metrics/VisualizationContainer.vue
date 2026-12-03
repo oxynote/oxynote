@@ -139,44 +139,51 @@ const baseThresholdColor = computed(() => {
 
 	return paletteColors()[color] ?? color
 })
+const queryRefreshVersion = ref(0)
+const queryParams = computed(() => {
+	// resolve relative ranges once per request so the chart axis uses the
+	// same window as the data source query
+	// eslint-disable-next-line @typescript-eslint/no-unused-expressions
+	queryRefreshVersion.value
+
+	const queries = canUseDebouncedConfigInParams.value
+		? debouncedConfig.value.queries
+		: props.config.queries
+	const timeRange = metricVariables.timeRange(
+		canUseDebouncedConfigInParams.value
+			? debouncedConfig.value.timeRange
+			: props.config.timeRange,
+	)
+	const visualizationType = canUseDebouncedConfigInParams.value
+		? debouncedConfig.value.visualizationType
+		: props.config.visualizationType
+
+	if (!queries?.length || !timeRange) {
+		return null
+	}
+
+	const queryStrings = queries.map((q) => q.query)
+	// the values are part of the request's identity, so changing one
+	// makes the chart query again
+	const variableValues = metricVariables.queryValues(queryStrings)
+	if (!variableValues) {
+		return null
+	}
+
+	const resolvedTimeRange = resolveTimeRange(timeRange)
+
+	return {
+		queries: queryStrings,
+		chartType: visualizationType,
+		from: resolvedTimeRange.from,
+		to: resolvedTimeRange.to,
+		timeRangeKey: timeRange,
+		variableValues,
+	}
+})
 const fetchMetricData = useMultipleGenericQueries(
 	() => props.config.dataSourceId,
-	() => {
-		const queries = canUseDebouncedConfigInParams.value
-			? debouncedConfig.value.queries
-			: props.config.queries
-		const timeRange = metricVariables.timeRange(
-			canUseDebouncedConfigInParams.value
-				? debouncedConfig.value.timeRange
-				: props.config.timeRange,
-		)
-		const visualizationType = canUseDebouncedConfigInParams.value
-			? debouncedConfig.value.visualizationType
-			: props.config.visualizationType
-
-		if (!queries?.length || !timeRange) {
-			return null
-		}
-
-		const queryStrings = queries.map((q) => q.query)
-		// the values are part of the request's identity, so changing one
-		// makes the chart query again
-		const variableValues = metricVariables.queryValues(queryStrings)
-		if (!variableValues) {
-			return null
-		}
-
-		const resolvedTimeRange = resolveTimeRange(timeRange)
-
-		return {
-			queries: queryStrings,
-			chartType: visualizationType,
-			from: resolvedTimeRange.from,
-			to: resolvedTimeRange.to,
-			timeRangeKey: timeRange,
-			variableValues: variableValues,
-		}
-	},
+	queryParams,
 	// a simulated block draws generated data, so it must not reach the data
 	// source at all until the simulation is cleared
 	() => !!simulationPreset.value,
@@ -335,23 +342,16 @@ const activeTimeRange = computed<{ from: Date; to: Date } | null>(() => {
 	// eslint-disable-next-line @typescript-eslint/no-unused-expressions
 	fetchMetricData.state.value
 
-	const preset = drawnSimulationPreset.value
-		? (metricVariables.timeRange(props.config.timeRange) ??
-			TimeRangePreset.Last5Minutes)
-		: metricVariables.timeRange(
-				canUseDebouncedConfigInParams.value
-					? debouncedConfig.value.timeRange
-					: props.config.timeRange,
-			)
+	if (drawnSimulationPreset.value) {
+		const preset =
+			metricVariables.timeRange(props.config.timeRange) ??
+			TimeRangePreset.Last5Minutes
 
-	if (!preset) {
-		return null
+		return resolveTimeRange(preset, simulationNow.value)
 	}
 
-	return resolveTimeRange(
-		preset,
-		drawnSimulationPreset.value ? simulationNow.value : undefined,
-	)
+	const params = queryParams.value
+	return params ? { from: params.from, to: params.to } : null
 })
 
 useIntervalFn(
@@ -536,6 +536,7 @@ async function refreshData() {
 		return
 	}
 
+	queryRefreshVersion.value++
 	emit("loading", true)
 	await fetchMetricData.refetch() // refetch is intended
 	emit("loading", false)

@@ -277,6 +277,33 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		)
 	})
 
+	it("uses the queried calendar range for the chart after midnight", async ({
+		expect,
+	}) => {
+		vi.useFakeTimers({ toFake: ["Date"] })
+		vi.setSystemTime(new Date(2026, 5, 15, 23, 59, 59))
+		const query = mockDeferredEndpoint("GET", QUERY_URL)
+		const wrapper = await mountContainer(
+			metricConfig({ timeRange: TimeRangePreset.Yesterday }),
+		)
+		await query.reached
+
+		const queriedRange = {
+			from: new Date(query.calls[0]?.query.from as string),
+			to: new Date(query.calls[0]?.query.to as string),
+		}
+		vi.setSystemTime(new Date(2026, 5, 16, 0, 0, 1))
+		query.resolve(seriesResult())
+
+		await vi.waitFor(() => {
+			expect(chartNames(wrapper)).toEqual(["LineChart"])
+		}, WAIT_FOR_OPTIONS)
+
+		expect(wrapper.findComponent({ name: "LineChart" }).props("timeRange")).toEqual(
+			queriedRange,
+		)
+	})
+
 	it("shows that the data is loading for a new time range after no data", async ({
 		expect,
 	}) => {

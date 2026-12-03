@@ -302,6 +302,7 @@ const ONE_YEAR = 365 * ONE_DAY
  * and returns a formatter function for x-axis labels. Below a day all ticks use
  * the same format so labels never mix e.g. "16:34" with "16:34:40". From a day
  * up, a tick at midnight shows the date and any other tick its time of day.
+ * Multi-year ranges show the year so annual windows retain month detail.
  */
 export function xAxisLabelFormatter(
 	data: MultipleLineChartData | MultipleBarChartData,
@@ -348,8 +349,8 @@ export function xAxisLabelFormatter(
 			return `${pad(d.getHours())}:${pad(d.getMinutes())}`
 		}
 
-		if (range < ONE_YEAR) {
-			// sub-year: show short month + day at midnight, HH:mm otherwise
+		if (range < 2 * ONE_YEAR) {
+			// under two years: show short month + day at midnight, HH:mm otherwise
 			if (d.getHours() !== 0 || d.getMinutes() !== 0) {
 				return `${pad(d.getHours())}:${pad(d.getMinutes())}`
 			}
