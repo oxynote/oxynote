@@ -295,20 +295,28 @@ describe("useLogsQLQueryExtension", () => {
 		it("does not narrow the values across a top-level or", async ({
 			expect,
 		}) => {
-			const { complete, captured } = makeComplete()
+			const { complete, captured, api } = makeComplete()
 
-			await complete("app:checkout or level:¦")
+			const { labels } = await complete("app:checkout or level:¦")
 
+			expect(labels).toContain("api")
+			expect(api.fieldValues.refresh).toHaveBeenCalledTimes(1)
+			expect(api.fields.refresh).not.toHaveBeenCalled()
+			expect(captured.fieldValuesParams?.value?.field).toBe("level")
 			expect(captured.fieldValuesParams?.value?.q).toBeUndefined()
 		})
 
 		it("does not narrow the values by the filters of another or branch", async ({
 			expect,
 		}) => {
-			const { complete, captured } = makeComplete()
+			const { complete, captured, api } = makeComplete()
 
-			await complete("app:a or app:b level:¦")
+			const { labels } = await complete("app:a or app:b level:¦")
 
+			expect(labels).toContain("api")
+			expect(api.fieldValues.refresh).toHaveBeenCalledTimes(1)
+			expect(api.fields.refresh).not.toHaveBeenCalled()
+			expect(captured.fieldValuesParams?.value?.field).toBe("level")
 			expect(captured.fieldValuesParams?.value?.q).toBeUndefined()
 		})
 
