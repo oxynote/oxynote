@@ -30,6 +30,21 @@ import {
 } from "./visualizations"
 import { useBlockVariables } from "../variables"
 
+const CALENDAR_ALIGNED_TIME_RANGES = new Set<TimeRangePreset>([
+	TimeRangePreset.Today,
+	TimeRangePreset.Yesterday,
+	TimeRangePreset.TodaySoFar,
+	TimeRangePreset.ThisWeek,
+	TimeRangePreset.ThisWeekSoFar,
+	TimeRangePreset.PreviousWeek,
+	TimeRangePreset.ThisMonth,
+	TimeRangePreset.ThisMonthSoFar,
+	TimeRangePreset.PreviousMonth,
+	TimeRangePreset.ThisYear,
+	TimeRangePreset.ThisYearSoFar,
+	TimeRangePreset.PreviousYear,
+])
+
 const props = defineProps<{
 	config: MetricConfig
 	uid: string
@@ -171,13 +186,17 @@ const queryParams = computed(() => {
 	}
 
 	const resolvedTimeRange = resolveTimeRange(timeRange)
+	const calendarWindowKey = resolvedTimeRange.from.toISOString()
+	const timeRangeKey = CALENDAR_ALIGNED_TIME_RANGES.has(timeRange)
+		? `${timeRange}:${calendarWindowKey}`
+		: timeRange
 
 	return {
 		queries: queryStrings,
 		chartType: visualizationType,
 		from: resolvedTimeRange.from,
 		to: resolvedTimeRange.to,
-		timeRangeKey: timeRange,
+		timeRangeKey,
 		variableValues,
 	}
 })
@@ -427,6 +446,7 @@ watch(simulationPreset, (preset, previous) => {
 		// still hold an empty result from before. Refetch, but only when the
 		// query can run, because refetch does not check that itself.
 		if (queryRunnable.value) {
+			queryRefreshVersion.value++
 			void fetchMetricData.refetch()
 		}
 	}

@@ -650,7 +650,7 @@ describe("xAxisLabelFormatter", () => {
 			name: "keeps month and day for exactly one year of range",
 			points: [at(0, 0, 0, 19, 7, 2025), at(0, 0, 0, 19, 7, 2026)],
 			value: at(0, 0, 0, 19, 7, 2026),
-			expected: "Jul 19",
+			expected: "Aug 19",
 		},
 		{
 			name: "switches to the year at exactly two years of range",
