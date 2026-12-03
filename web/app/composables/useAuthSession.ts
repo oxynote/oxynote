@@ -1,3 +1,4 @@
+import { toCacheKey } from "@pinia/colada"
 import { AUTH_QUERY_KEYS } from "./api/useAuthAPI"
 
 export const AUTH_SESSION_QUERY_KEYS = {
@@ -146,18 +147,16 @@ export default function () {
 			return res
 		}
 
-		queryCache.cancelQueries({ key: AUTH_SESSION_QUERY_KEYS.root })
+		// every cached query belongs to the user who signed out, so the next
+		// one in this tab must not see it. Only the auth config stays.
+		const authConfigKey = toCacheKey(AUTH_QUERY_KEYS.config)
 		queryCache
-			.getEntries({ key: AUTH_SESSION_QUERY_KEYS.root })
+			.getEntries({ predicate: (e) => e.keyHash !== authConfigKey })
 			.forEach((e) => {
+				queryCache.cancel(e)
 				queryCache.remove(e)
 			})
-		queryCache.cancelQueries({ key: AUTH_SESSION_QUERY_KEYS.organization })
-		queryCache
-			.getEntries({ key: AUTH_SESSION_QUERY_KEYS.organization })
-			.forEach((e) => {
-				queryCache.remove(e)
-			})
+		useEditorStore().reset()
 
 		// the login page shows the default admin password from the auth
 		// config. The cached config can be up to five minutes old, so fetch

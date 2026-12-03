@@ -3,6 +3,7 @@ import {
 	clearQueryCache,
 	disposeMockEndpoints,
 	mockEndpoint,
+	readQueryData,
 	runInApp,
 	seedAuthSession,
 	seedQueryData,
@@ -410,6 +411,10 @@ describe("useAuthSession", { concurrent: false }, () => {
 		it("returns the auth error without touching the cache", async ({
 			expect,
 		}) => {
+			clearQueryCache()
+			seedQueryData(["documents"], { tree: ["doc1"] })
+			const editor = runInApp(() => useEditorStore())
+			editor.updateActiveDocumentId("doc1")
 			const failure = { data: null, error: { message: "nope" } }
 			authClientStub.signOut.mockResolvedValue(failure)
 			const auth = makeAuthSession()
@@ -417,6 +422,31 @@ describe("useAuthSession", { concurrent: false }, () => {
 
 			expect(result).toBe(failure)
 			expect(authClientStub.signOut).toHaveBeenCalledTimes(1)
+			expect(readQueryData(["documents"])).toEqual({ tree: ["doc1"] })
+			expect(editor.activeDocumentId).toBe("doc1")
+		})
+
+		it("drops the previous user's queries and editor state, but keeps the auth config", async ({
+			expect,
+		}) => {
+			clearQueryCache()
+			seedQueryData(["documents"], { tree: ["doc1"] })
+			seedQueryData(["notifications", "count"], 3)
+			seedQueryData(["auth", "config"], { singleOrganization: true })
+			const editor = runInApp(() => useEditorStore())
+			editor.updateActiveDocumentId("doc1")
+			editor.updateActiveBranchId("branch1")
+			authClientStub.signOut.mockResolvedValue({ data: {}, error: null })
+			const auth = makeAuthSession()
+			await auth.safeSignOut()
+
+			expect(readQueryData(["documents"])).toBeUndefined()
+			expect(readQueryData(["notifications", "count"])).toBeUndefined()
+			expect(readQueryData(["auth", "config"])).toEqual({
+				singleOrganization: true,
+			})
+			expect(editor.activeDocumentId).toBeNull()
+			expect(editor.activeBranchId).toBeNull()
 		})
 
 		it("signs out and clears the cached session", async ({ expect }) => {

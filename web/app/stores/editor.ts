@@ -455,6 +455,36 @@ export const useEditorStore = defineStore("editor", () => {
 		}
 	}
 
+	// puts every value back to a fresh store's. A sign-out calls it, because
+	// the state holds the previous user's documents and block queries.
+	function reset() {
+		locked.value = false
+		activeBranchProtected.value = false
+		activeBranchReadOnly.value = false
+		preloadedBranchIds.value = []
+		activeDocumentId.value = null
+		activeBranchId.value = null
+		mappedDefaultBranchId.value = null
+		targetBranchId.value = null
+		branchReviewableActionsActive.value = false
+		metricBlockConfigs.value = {}
+		activeMetricBlockConfig.value = null
+		metricBlockDiffStatuses.value = {}
+		metricBlockOldConfigs.value = {}
+		metricBlockNextRefreshTimestamps.value = {}
+		logBlockConfigs.value = {}
+		activeLogBlockConfig.value = null
+		logBlockDiffStatuses.value = {}
+		logBlockOldConfigs.value = {}
+		logBlockNextRefreshTimestamps.value = {}
+		lastDragDropTimestamp.value = null
+		reviewableDiffActive.value = false
+		aiAssistantOpen.value = false
+		mainAreaWidth.value = 0
+		mermaidBlockShowCode.value = {}
+		settledBlockRenders.value = new Set<BlockId>()
+	}
+
 	return {
 		locked,
 		updateLock,
@@ -511,5 +541,6 @@ export const useEditorStore = defineStore("editor", () => {
 		setMermaidBlockShowCode,
 		settledBlockRenders,
 		markBlockRenderSettled,
+		reset,
 	}
 })
