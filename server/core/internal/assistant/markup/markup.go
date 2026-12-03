@@ -4,8 +4,9 @@
 // Each block is one element with its uid as id. Inline formatting is
 // tags (b, i, u, s, code, a href), and pre, mermaid, metrics and logs
 // hold raw text. A table's rows and cells carry ids too, so a rewritten
-// table keeps them, but they are written only with their table. Parts nobody addresses, such as a list entry's
-// paragraph, have no id and keep their uids through their element.
+// table keeps them, and a cell can also be replaced alone. Parts nobody
+// addresses, such as a list entry's paragraph, have no id and keep their
+// uids through their element.
 package markup
 
 import (

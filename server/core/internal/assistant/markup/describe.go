@@ -91,8 +91,8 @@ func Readable(blocks []document.Block, uid string) (document.Block, bool) {
 }
 
 // standsAlone reports whether child, inside parent, is an element that
-// can be read and replaced on its own. A param cannot: it is only ever
-// written inside its params. Nor can a table's rows and cells.
+// is read on its own. A param is not: it is only ever written inside its
+// params. Nor are a table's rows and cells, which read with their table.
 func standsAlone(parent, child document.Block) bool {
 	if _hiddenTypes[child.Type] {
 		return false

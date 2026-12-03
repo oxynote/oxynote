@@ -21,6 +21,7 @@ var _plainContainers = map[document.BlockNodeType]string{
 	// legacy: documents may still hold metricGrid.
 	document.BlockNodeMetricGrid: _elemGrid,
 	document.BlockNodeTable:      _elemTable,
+	document.BlockNodeTableRow:   _elemRow,
 }
 
 // _textEscaper escapes the characters that would start markup in text.
@@ -67,7 +68,7 @@ type renderer struct {
 }
 
 // block renders one block and everything nested in it.
-func (r *renderer) block(b document.Block, depth int) {
+func (r *renderer) block(b document.Block, depth int) { //nolint:cyclop // one case per node type
 	if name, ok := _plainContainers[b.Type]; ok {
 		r.container(name, r.startTag(name, b), b.Content, depth)
 
@@ -143,6 +144,8 @@ func (r *renderer) block(b document.Block, depth int) {
 		// its text is the params' header attribute.
 	case document.BlockNodeParamListItem:
 		r.param(b, depth)
+	case document.BlockNodeTableHeader, document.BlockNodeTableCell:
+		r.tableCell(b, depth)
 	default:
 		r.line(depth, r.emptyTag(_elemUnsupported, b, attr{key: _attrType, value: string(b.Type)}))
 	}
@@ -175,10 +178,6 @@ func (r *renderer) container(name, openTag string, children []document.Block, de
 		}
 
 		r.cell = nil
-	case _elemTable:
-		for _, row := range children {
-			r.tableRow(row, depth+1)
-		}
 	default:
 		for _, c := range children {
 			r.block(c, depth+1)
@@ -235,28 +234,18 @@ func (r *renderer) param(row document.Block, depth int) {
 	r.line(depth, r.startTag(_elemParam, row, name, typ)+renderInline(description)+endTag(_elemParam))
 }
 
-// tableRow writes a table row and its cells.
-func (r *renderer) tableRow(row document.Block, depth int) {
-	r.line(depth, r.startTag(_elemRow, row))
+// tableCell writes a table cell. A cell of one line reads as that line's
+// text, and a cell of several lines as a <p> per line. Only a header cell
+// shows its column's align.
+func (r *renderer) tableCell(b document.Block, depth int) {
+	name := _elemCell
 
-	for _, c := range row.Content {
-		if c.Type == document.BlockNodeTableHeader {
-			// the header cell carries its column's alignment for the
-			// whole column
-			r.tableCell(_elemHeaderCell, c, depth+1, blockAttr(c, document.AttrAlign))
+	var attrs []attr
 
-			continue
-		}
-
-		r.tableCell(_elemCell, c, depth+1)
+	if b.Type == document.BlockNodeTableHeader {
+		name, attrs = _elemHeaderCell, []attr{blockAttr(b, document.AttrAlign)}
 	}
 
-	r.line(depth, endTag(_elemRow))
-}
-
-// tableCell writes a table cell. A cell of one line reads as that line's
-// text, and a cell of several lines as a <p> per line.
-func (r *renderer) tableCell(name string, b document.Block, depth int, attrs ...attr) {
 	if len(b.Content) == 1 && b.Content[0].Type == document.BlockNodeParagraph {
 		r.line(depth, r.startTag(name, b, attrs...)+renderInline(b.Content[0].Content)+endTag(name))
 

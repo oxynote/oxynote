@@ -48,7 +48,7 @@ func Test_Replace(t *testing.T) {
 
 	b := paragraph()
 
-	assert.Equal(t, Operation{Kind: "replace", BlockUID: "target", Block: &b, Base: &b}, Replace("target", paragraph(), paragraph()))
+	assert.Equal(t, Operation{Kind: "replace", BlockUID: "target", Block: &b}, Replace("target", paragraph()))
 }
 
 func Test_UpdateAttrs(t *testing.T) {

@@ -46,7 +46,7 @@ var _contentDescription = "The blocks as XML, one element per block, with all te
 	"- <p> holds text with inline marks. <h1> to <h3> hold plain text.\n" +
 	"- <ul> and <ol start> hold <li>, and <tasks> holds <task checked>. An entry holds its text, then any blocks nested under it.\n" +
 	"- <blockquote> and <callout icon> hold blocks. A callout's icon takes the ids create_document's icon does.\n" +
-	"- <table> holds <tr> of <td>, the first <tr> its header.\n" +
+	"- <table> holds <tr> of <td>, the first <tr> its header. A cell holds text or <p> lines. align (center|right) on a header cell aligns its column.\n" +
 	"- <pre language> holds raw code. It takes a title only in a split_doc's <right>.\n" +
 	"- <mermaid> holds raw source. Mermaid ends a gantt task name or timeline period at its first colon, so write a colon inside one as #58;, never as &#58;.\n" +
 	"- <hr/>, <img src alt title width/> and <figma src width height/> are empty.\n" +
@@ -138,7 +138,7 @@ func (ib insertBlocks) Summary(inp DescribeInput) (ActionSummary, error) {
 		return ActionSummary{}, fmt.Errorf("fetching document: %w", err)
 	}
 
-	blocks, err := markup.Build(ib.Content, document.RootBlock{})
+	blocks, err := markup.Build(ib.Content, document.Block{})
 	if err != nil {
 		return ActionSummary{}, err
 	}
@@ -164,9 +164,8 @@ func (ib insertBlocks) Summary(inp DescribeInput) (ActionSummary, error) {
 
 // Exec builds the blocks and inserts them in one batch.
 func (ib insertBlocks) Exec(inp Input) (any, error) {
-	// an empty stored document gives no id a block to keep, which is
-	// what makes every element a new block.
-	blocks, err := markup.Build(ib.Content, document.RootBlock{})
+	// the zero block gives no id a block to keep, so every element is new.
+	blocks, err := markup.Build(ib.Content, document.Block{})
 	if err != nil {
 		return nil, err
 	}
@@ -262,7 +261,7 @@ func (rb replaceBlocks) Summary(inp DescribeInput) (ActionSummary, error) {
 		return ActionSummary{}, _errGridReplaced
 	}
 
-	blocks, err := markup.Build(rb.Content, document.RootBlock{Content: []document.Block{target}})
+	blocks, err := markup.Build(rb.Content, target)
 	if err != nil {
 		return ActionSummary{}, err
 	}
@@ -288,7 +287,7 @@ func (rb replaceBlocks) Exec(inp Input) (any, error) {
 
 	// only the replaced block's ids can be kept. Another block stays
 	// where it is, so keeping its id would put it in the document twice.
-	blocks, err := markup.Build(rb.Content, document.RootBlock{Content: []document.Block{target}})
+	blocks, err := markup.Build(rb.Content, target)
 	if err != nil {
 		return nil, err
 	}
@@ -297,7 +296,7 @@ func (rb replaceBlocks) Exec(inp Input) (any, error) {
 		return nil, err
 	}
 
-	if err := inp.ApplyEdit(rb.DocumentID, rb.BranchID, insertAfterPrevious(edit.Replace(rb.BlockUID, blocks[0], target), blocks)); err != nil {
+	if err := inp.ApplyEdit(rb.DocumentID, rb.BranchID, insertAfterPrevious(edit.Replace(rb.BlockUID, blocks[0]), blocks)); err != nil {
 		return nil, err
 	}
 

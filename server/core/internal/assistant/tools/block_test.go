@@ -615,13 +615,6 @@ func Test_replaceBlocks_Exec(t *testing.T) {
 			CheckCalls: 1,
 			ApplyCalls: 1,
 		},
-		"Replacement carries the block it was built from": {
-			Tool:       replaceBlocks{docTarget: target, BlockUID: "a", Content: `<p id="a">new</p>`},
-			Ops:        []string{`"base":{"type":"paragraph","content":[{"type":"text","text":"hello"}],"attrs":{"uid":"a"}}`},
-			FetchCalls: 1,
-			CheckCalls: 1,
-			ApplyCalls: 1,
-		},
 		"One block becomes several": {
 			Tool:       replaceBlocks{docTarget: target, BlockUID: "a", Content: `<p id="a">one</p><h2>two</h2>`},
 			Ops:        []string{`"kind":"replace","block_uid":"a"`, `"kind":"insert","position":"after","reference_uid":"a"`},

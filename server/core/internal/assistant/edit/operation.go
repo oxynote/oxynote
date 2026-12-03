@@ -65,11 +65,6 @@ type Operation struct {
 	// prepend, and replace.
 	Block *document.Block `json:"block,omitempty"`
 
-	// Base is the stored block a replace was built from, so the parts
-	// the write left as they were can keep what users typed since;
-	// replace only.
-	Base *document.Block `json:"base,omitempty"`
-
 	// Attrs holds the attributes to set; update_attrs only.
 	Attrs map[string]any `json:"attrs,omitempty"`
 
@@ -121,15 +116,13 @@ func Prepend(b document.Block) Operation {
 }
 
 // Replace builds an operation that replaces the block identified by
-// blockUID with b, built from the stored block base. The replacement
-// preserves the original position in its parent and lands with the uids
-// b carries.
-func Replace(blockUID string, b, base document.Block) Operation {
+// blockUID with b. The replacement preserves the original position
+// in its parent and lands with the uids b carries.
+func Replace(blockUID string, b document.Block) Operation {
 	return Operation{
 		Kind:     "replace",
 		BlockUID: blockUID,
 		Block:    &b,
-		Base:     &base,
 	}
 }
 
