@@ -63,6 +63,10 @@ var _contentDescription = "The blocks as XML, one element per block, with all te
 // a grid. insert_blocks and move_block share it.
 var _gridPositionDescription = "above and below need a reference block in a <grid>, where before and after are its left and right."
 
+// _errChangedBlock is what replace_blocks reports when it would write a
+// block whole that changed since the caller read it.
+var _errChangedBlock = errors.New("this write replaces a block whole, and someone changed it since your last get_document; call get_document for the branch, then send the write again built on what it returns")
+
 // _errGridReplaced is what replace_blocks reports for a grid. A list of
 // blocks cannot say whether a block sits beside or below another, so a
 // grid changes one block at a time. The message names the tools that do.
@@ -351,11 +355,17 @@ func (rb replaceBlocks) buildReplacement(inp DescribeInput, doc *document.Docume
 	}
 
 	// the realtime service merges only a block that keeps its id and
-	// type outside a grid. It writes any other block whole, so its kept
-	// parts must come from the live block, with the state the markup
-	// does not show.
+	// type outside a grid. It writes any other block whole, so a person's
+	// edit since the caller's read would be lost. Without one, the kept
+	// parts come from the live block, with the state the markup does not
+	// show.
 	if uid, hasUID := blocks[0].UID(); !hasUID || uid != rb.BlockUID || blocks[0].Type != target.Type || inGrid(doc.Content.Content, rb.BlockUID) {
+		if markup.Render([]document.Block{base}) != markup.Render([]document.Block{target}) {
+			return document.Block{}, nil, _errChangedBlock
+		}
+
 		if blocks, err = markup.Build(rb.Content, target); err != nil {
+			// NOCOV: base and target render the same, so the markup builds against both.
 			return document.Block{}, nil, err
 		}
 	}

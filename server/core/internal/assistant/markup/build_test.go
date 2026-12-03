@@ -591,6 +591,56 @@ func Test_Build(t *testing.T) {
 	}
 }
 
+func Test_buildNodes(t *testing.T) {
+	t.Parallel()
+
+	stored := document.Block{
+		Type:    document.BlockNodeParagraph,
+		Attrs:   document.Attributes{document.AttrUID: "a", document.AttrCommentID: "k"},
+		Content: []document.Block{{Type: document.BlockNodeText, Text: "hello"}},
+	}
+
+	cc := map[string]struct {
+		Markup string
+		Result []document.Block
+		Err    error
+	}{
+		"Markup with no block": {
+			Err: errors.New("the markup holds no block; to remove one, use delete_block"),
+		},
+		"Blocks over the limit": {
+			Markup: strings.Repeat("<p>x</p>", _maxBlocks+1),
+			Err:    fmt.Errorf("%d blocks are over the limit of %d per call; send them in several calls", _maxBlocks+1, _maxBlocks),
+		},
+		"Id the stored block does not hold": {
+			Markup: `<p id="zz">x</p>`,
+			Err:    errors.New(`line 1: id "zz" is not a block this write can keep; leave id out for a new block`),
+		},
+		"Stored block kept": {
+			Markup: `<p id="a">hello</p>`,
+			Result: []document.Block{stored},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			nodes, err := parse(c.Markup)
+			require.NoError(t, err)
+
+			got, err := buildNodes(nodes, stored)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, got)
+		})
+	}
+}
+
 func Test_elements(t *testing.T) {
 	t.Parallel()
 

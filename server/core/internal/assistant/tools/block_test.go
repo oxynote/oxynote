@@ -912,9 +912,10 @@ func Test_replaceBlocks_buildReplacement(t *testing.T) {
 	live.Content[0].Attrs[document.AttrCommentID] = "k"
 	live.Content[1].Content[0].Attrs[document.AttrCommentID] = "k"
 
-	// gone is the content after a person deleted the callout's paragraph.
-	gone := stubContentRoot()
-	gone.Content[1].Content = []document.Block{{Type: document.BlockNodeParagraph, Attrs: document.Attributes{document.AttrUID: "n"}}}
+	// edited is the content after a person typed into the first
+	// paragraph.
+	edited := stubContentRoot()
+	edited.Content[0].Content[0].Text = "hello world"
 
 	// grid holds a metric whose simulation switched off after the caller
 	// read it as readGrid.
@@ -956,11 +957,17 @@ func Test_replaceBlocks_buildReplacement(t *testing.T) {
 			Content:  `<h2 id="a">hello</h2>`,
 			Comments: []bool{true},
 		},
-		"Id the live block no longer holds": {
-			Root:    gone,
-			UID:     "c",
-			Content: `<blockquote id="c"><p id="cp">inside</p></blockquote>`,
-			Err:     assert.AnError,
+		"Block a person changed refused when written whole": {
+			Root:    edited,
+			UID:     "a",
+			Content: `<h2>New</h2><p id="a">hello</p>`,
+			Err:     _errChangedBlock,
+		},
+		"Block a person changed merged in place": {
+			Root:     edited,
+			UID:      "a",
+			Content:  `<p id="a">hello there</p>`,
+			Comments: []bool{false},
 		},
 		"Grid block built against the live block": {
 			Root:    grid,
@@ -969,6 +976,8 @@ func Test_replaceBlocks_buildReplacement(t *testing.T) {
 			Content: markup.Render(grid.Content[0].Content),
 			Check: func(t *testing.T, blocks []document.Block) {
 				t.Helper()
+
+				require.Len(t, blocks, 1)
 
 				active, ok := blocks[0].Attrs.Value(document.AttrSimulationActive)
 				assert.True(t, ok)

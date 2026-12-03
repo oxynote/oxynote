@@ -181,6 +181,30 @@ func Test_placeNodes(t *testing.T) {
 	}
 }
 
+func Test_nodeIDs(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Markup string
+		Result []string
+	}{
+		"No nodes":                    {},
+		"Ids at every depth":          {Markup: `<ul id="l"><li id="a">a</li><li id="b">b</li></ul><p id="p">p</p>`, Result: []string{"l", "a", "b", "p"}},
+		"Node without an id kept out": {Markup: `<ul id="l"><li>a</li></ul>`, Result: []string{"l"}},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			nodes, err := parse(c.Markup)
+			require.NoError(t, err)
+
+			assert.Equal(t, c.Result, nodeIDs(nodes))
+		})
+	}
+}
+
 // markNewIDs lists ids with a star for each one stored does not hold.
 func markNewIDs(stored document.Block, ids []string) string {
 	for i, id := range ids {
