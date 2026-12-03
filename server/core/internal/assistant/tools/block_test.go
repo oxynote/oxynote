@@ -222,9 +222,10 @@ type blockCase struct {
 	// given by a piece of its JSON. Empty skips the check.
 	Ops []string
 
-	// FetchCalls, BaseCalls, CheckCalls and ApplyCalls are how many
-	// times the write reaches each collaborator.
+	// FetchCalls, LiveCalls, BaseCalls, CheckCalls and ApplyCalls are
+	// how many times the write reaches each collaborator.
 	FetchCalls int
+	LiveCalls  int
 	BaseCalls  int
 	CheckCalls int
 	ApplyCalls int
@@ -242,17 +243,20 @@ func runBlockCase(t *testing.T, c blockCase) {
 		root = stubContentRoot()
 	}
 
+	fetch := func(documentID, branchID xid.ID) (*document.Document, error) {
+		if c.FetchErr != nil {
+			return nil, c.FetchErr
+		}
+
+		doc := stubBranchDocument(documentID, "org", branchID, document.DefaultBranch)
+		doc.Content = root
+
+		return doc, nil
+	}
+
 	inp := &InputMock{
-		FetchBranchFunc: func(documentID, branchID xid.ID) (*document.Document, error) {
-			if c.FetchErr != nil {
-				return nil, c.FetchErr
-			}
-
-			doc := stubBranchDocument(documentID, "org", branchID, document.DefaultBranch)
-			doc.Content = root
-
-			return doc, nil
-		},
+		FetchBranchFunc:     fetch,
+		FetchLiveBranchFunc: fetch,
 		FetchBaseBlockFunc: func(_ xid.ID, stored document.Block) (document.Block, error) {
 			if c.BaseErr != nil {
 				return document.Block{}, c.BaseErr
@@ -274,6 +278,7 @@ func runBlockCase(t *testing.T, c blockCase) {
 	testutil.AssertEqualError(t, c.Err, err)
 
 	assert.Len(t, inp.FetchBranchCalls(), c.FetchCalls)
+	assert.Len(t, inp.FetchLiveBranchCalls(), c.LiveCalls)
 	assert.Len(t, inp.FetchBaseBlockCalls(), c.BaseCalls)
 	assert.Len(t, inp.CheckDataSourcesCalls(), c.CheckCalls)
 	assert.Len(t, inp.ApplyEditCalls(), c.ApplyCalls)
@@ -831,6 +836,7 @@ func Test_replaceBlocks_Exec(t *testing.T) {
 			Root:       stubSimulationRoot(),
 			Ops:        []string{`"simulationActive":false`},
 			FetchCalls: 1,
+			LiveCalls:  1,
 			BaseCalls:  1,
 			CheckCalls: 1,
 			ApplyCalls: 1,
@@ -913,9 +919,11 @@ func Test_replaceBlocks_buildReplacement(t *testing.T) {
 	live.Content[1].Content[0].Attrs[document.AttrCommentID] = "k"
 
 	// edited is the content after a person typed into the first
-	// paragraph.
+	// paragraph, and deleted after a person removed it.
 	edited := stubContentRoot()
 	edited.Content[0].Content[0].Text = "hello world"
+	deleted := stubContentRoot()
+	deleted.Content = deleted.Content[1:]
 
 	// grid holds a metric whose simulation switched off after the caller
 	// read it as readGrid.
@@ -924,14 +932,17 @@ func Test_replaceBlocks_buildReplacement(t *testing.T) {
 	readGrid.Content[0].Content[0].Attrs[document.AttrSimulationActive] = true
 
 	cc := map[string]struct {
-		Root     document.RootBlock
-		Read     document.RootBlock
-		UID      string
-		Content  string
-		BaseErr  error
-		Comments []bool
-		Check    func(t *testing.T, blocks []document.Block)
-		Err      error
+		Root        document.RootBlock
+		Live        document.RootBlock
+		Read        document.RootBlock
+		UID         string
+		Content     string
+		BaseErr     error
+		LiveErr     error
+		LiveFetches int
+		Comments    []bool
+		Check       func(t *testing.T, blocks []document.Block)
+		Err         error
 	}{
 		"Block the document does not hold": {UID: "zzz", Content: "<p>x</p>", Err: fmt.Errorf("block %s: %w", "zzz", _errUnknownBlock)},
 		"Grid refused":                     {Root: grid, Read: readGrid, UID: "g", Content: "<p>x</p>", Err: _errGridReplaced},
@@ -946,22 +957,46 @@ func Test_replaceBlocks_buildReplacement(t *testing.T) {
 			Comments: []bool{false, false},
 		},
 		"Block after a new one built against the live block": {
-			Root:     live,
-			UID:      "a",
-			Content:  `<h2>New</h2><p id="a">hello</p>`,
-			Comments: []bool{false, true},
+			LiveFetches: 1,
+			Root:        live,
+			UID:         "a",
+			Content:     `<h2>New</h2><p id="a">hello</p>`,
+			Comments:    []bool{false, true},
 		},
 		"Block of another type built against the live block": {
-			Root:     live,
-			UID:      "a",
-			Content:  `<h2 id="a">hello</h2>`,
-			Comments: []bool{true},
+			LiveFetches: 1,
+			Root:        live,
+			UID:         "a",
+			Content:     `<h2 id="a">hello</h2>`,
+			Comments:    []bool{true},
 		},
 		"Block a person changed refused when written whole": {
-			Root:    edited,
-			UID:     "a",
-			Content: `<h2>New</h2><p id="a">hello</p>`,
-			Err:     _errChangedBlock,
+			LiveFetches: 1,
+			Root:        edited,
+			UID:         "a",
+			Content:     `<h2>New</h2><p id="a">hello</p>`,
+			Err:         _errChangedBlock,
+		},
+		"Block a person changed after the last store refused": {
+			Live:        edited,
+			UID:         "a",
+			Content:     `<h2>New</h2><p id="a">hello</p>`,
+			LiveFetches: 1,
+			Err:         _errChangedBlock,
+		},
+		"Block a person deleted after the last store": {
+			Live:        deleted,
+			UID:         "a",
+			Content:     `<h2>New</h2><p id="a">hello</p>`,
+			LiveFetches: 1,
+			Err:         fmt.Errorf("block %s: %w", "a", _errUnknownBlock),
+		},
+		"Error returned by Input.FetchLiveBranch": {
+			UID:         "a",
+			Content:     `<h2>New</h2><p id="a">hello</p>`,
+			LiveErr:     assert.AnError,
+			LiveFetches: 1,
+			Err:         assert.AnError,
 		},
 		"Block a person changed merged in place": {
 			Root:     edited,
@@ -970,10 +1005,11 @@ func Test_replaceBlocks_buildReplacement(t *testing.T) {
 			Comments: []bool{false},
 		},
 		"Grid block built against the live block": {
-			Root:    grid,
-			Read:    readGrid,
-			UID:     _stubMetricUID,
-			Content: markup.Render(grid.Content[0].Content),
+			LiveFetches: 1,
+			Root:        grid,
+			Read:        readGrid,
+			UID:         _stubMetricUID,
+			Content:     markup.Render(grid.Content[0].Content),
 			Check: func(t *testing.T, blocks []document.Block) {
 				t.Helper()
 
@@ -1012,12 +1048,22 @@ func Test_replaceBlocks_buildReplacement(t *testing.T) {
 
 					return base, c.BaseErr
 				},
+				FetchLiveBranchFunc: func(xid.ID, xid.ID) (*document.Document, error) {
+					live := c.Live
+					if live.Content == nil {
+						live = root
+					}
+
+					return &document.Document{Content: live}, c.LiveErr
+				},
 			}
 
 			rb := replaceBlocks{docTarget: target, BlockUID: c.UID, Content: c.Content}
 
 			gotBase, blocks, err := rb.buildReplacement(inp, &document.Document{Content: root})
 			testutil.AssertEqualError(t, c.Err, err)
+
+			assert.Len(t, inp.FetchLiveBranchCalls(), c.LiveFetches)
 
 			if err != nil {
 				return

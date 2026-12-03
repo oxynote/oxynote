@@ -3,6 +3,8 @@ import type { PMNode } from "./operations.js"
 
 const TABLE_CHANGED =
 	"the table's rows or columns changed while you wrote it; call get_document for the branch, then send the write again"
+const BLOCK_MOVED =
+	"someone else moved a block you moved while you wrote; call get_document for the branch, then send the write again"
 
 // mergeBlock merges ours, the writer's version of a block, into live.
 // base is the block as the writer last read or wrote it. Nodes match by
@@ -67,7 +69,15 @@ export function mergeBlock(base: PMNode, live: PMNode, ours: PMNode): PMNode {
 		return { ...source, content }
 	}
 
-	return mergeNode(ours)
+	const merged = mergeNode(ours)
+
+	// a block both sides moved to different places is kept in both, and
+	// the editor would then hold two copies of it.
+	if (holdsUidTwice(merged)) {
+		throw new Error(BLOCK_MOVED)
+	}
+
+	return merged
 }
 
 // childBlocks returns a node's children when they are blocks, each with a
@@ -116,6 +126,25 @@ function checkTable(
 // node.
 function childUids(node: PMNode | undefined): string[] {
 	return (node?.content ?? []).map(uidOf)
+}
+
+// holdsUidTwice reports whether two blocks in block share a uid.
+function holdsUidTwice(block: PMNode): boolean {
+	const seen = new Set<string>()
+
+	const twice = (node: PMNode): boolean => {
+		const uid = uidOf(node)
+
+		if (seen.has(uid)) {
+			return true
+		}
+
+		seen.add(uid)
+
+		return (childBlocks(node) ?? []).some(twice)
+	}
+
+	return twice(block)
 }
 
 // mergeChildren lists the children of a merged node: the writer's, less

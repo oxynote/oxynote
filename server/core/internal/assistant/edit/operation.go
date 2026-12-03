@@ -92,6 +92,12 @@ type Operation struct {
 func (o Operation) Replay(content document.RootBlock) document.RootBlock {
 	switch o.Kind {
 	case "insert":
+		// the caller may know only part of the document, so a block placed
+		// beside one it does not know goes at its end.
+		if _, found := content.FindByUID(o.ReferenceUID); !found {
+			return Append(*o.Block).Replay(content)
+		}
+
 		content.Content = rewrite(content.Content, o.ReferenceUID, func(ref document.Block) []document.Block {
 			if o.Position == PositionBefore || o.Position == PositionAbove {
 				return []document.Block{*o.Block, ref}

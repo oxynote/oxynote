@@ -114,6 +114,9 @@ var _ Input = &InputMock{}
 //			FetchHooksFunc: func(documentID xid.ID, branchID xid.ID) ([]hook.Hook, error) {
 //				panic("mock out the FetchHooks method")
 //			},
+//			FetchLiveBranchFunc: func(documentID xid.ID, branchID xid.ID) (*document.Document, error) {
+//				panic("mock out the FetchLiveBranch method")
+//			},
 //			FetchTagFunc: func(tagID xid.ID) (*tag.Summary, error) {
 //				panic("mock out the FetchTag method")
 //			},
@@ -282,6 +285,9 @@ type InputMock struct {
 
 	// FetchHooksFunc mocks the FetchHooks method.
 	FetchHooksFunc func(documentID xid.ID, branchID xid.ID) ([]hook.Hook, error)
+
+	// FetchLiveBranchFunc mocks the FetchLiveBranch method.
+	FetchLiveBranchFunc func(documentID xid.ID, branchID xid.ID) (*document.Document, error)
 
 	// FetchTagFunc mocks the FetchTag method.
 	FetchTagFunc func(tagID xid.ID) (*tag.Summary, error)
@@ -521,6 +527,13 @@ type InputMock struct {
 			// BranchID is the branchID argument value.
 			BranchID xid.ID
 		}
+		// FetchLiveBranch holds details about calls to the FetchLiveBranch method.
+		FetchLiveBranch []struct {
+			// DocumentID is the documentID argument value.
+			DocumentID xid.ID
+			// BranchID is the branchID argument value.
+			BranchID xid.ID
+		}
 		// FetchTag holds details about calls to the FetchTag method.
 		FetchTag []struct {
 			// TagID is the tagID argument value.
@@ -704,6 +717,7 @@ type InputMock struct {
 	lockFetchDocumentTree       sync.RWMutex
 	lockFetchHook               sync.RWMutex
 	lockFetchHooks              sync.RWMutex
+	lockFetchLiveBranch         sync.RWMutex
 	lockFetchTag                sync.RWMutex
 	lockFetchTagTree            sync.RWMutex
 	lockFetchVariable           sync.RWMutex
@@ -1758,6 +1772,46 @@ func (mock *InputMock) FetchHooksCalls() []struct {
 	mock.lockFetchHooks.RLock()
 	calls = mock.calls.FetchHooks
 	mock.lockFetchHooks.RUnlock()
+	return calls
+}
+
+// FetchLiveBranch calls FetchLiveBranchFunc.
+func (mock *InputMock) FetchLiveBranch(documentID xid.ID, branchID xid.ID) (*document.Document, error) {
+	callInfo := struct {
+		DocumentID xid.ID
+		BranchID   xid.ID
+	}{
+		DocumentID: documentID,
+		BranchID:   branchID,
+	}
+	mock.lockFetchLiveBranch.Lock()
+	mock.calls.FetchLiveBranch = append(mock.calls.FetchLiveBranch, callInfo)
+	mock.lockFetchLiveBranch.Unlock()
+	if mock.FetchLiveBranchFunc == nil {
+		var (
+			documentOut *document.Document
+			errOut      error
+		)
+		return documentOut, errOut
+	}
+	return mock.FetchLiveBranchFunc(documentID, branchID)
+}
+
+// FetchLiveBranchCalls gets all the calls that were made to FetchLiveBranch.
+// Check the length with:
+//
+//	len(mockedInput.FetchLiveBranchCalls())
+func (mock *InputMock) FetchLiveBranchCalls() []struct {
+	DocumentID xid.ID
+	BranchID   xid.ID
+} {
+	var calls []struct {
+		DocumentID xid.ID
+		BranchID   xid.ID
+	}
+	mock.lockFetchLiveBranch.RLock()
+	calls = mock.calls.FetchLiveBranch
+	mock.lockFetchLiveBranch.RUnlock()
 	return calls
 }
 

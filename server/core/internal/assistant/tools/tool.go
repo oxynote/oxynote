@@ -140,6 +140,8 @@ type summarizer interface {
 // the user to approve it. It reaches nothing that writes, so describing
 // a write cannot perform it.
 type DescribeInput interface {
+	ContentInput
+
 	// Context should return the context of the call being described.
 	Context() context.Context
 
@@ -150,11 +152,6 @@ type DescribeInput interface {
 	// FetchBranch should return the document on the branch branchID names,
 	// for a description that has to name the branch it targets.
 	FetchBranch(documentID, branchID xid.ID) (*document.Document, error)
-
-	// FetchBaseBlock should return stored as the caller's base of the
-	// branch holds it, for a write to build on. It should refuse a block
-	// the base does not hold.
-	FetchBaseBlock(branchID xid.ID, stored document.Block) (document.Block, error)
 
 	// FetchDataSource should return the data source the id names, for a
 	// description that has to name its subject.
@@ -180,6 +177,18 @@ type DescribeInput interface {
 	// FetchHook should return the hook the id names on the document, for
 	// a description that has to name its subject.
 	FetchHook(documentID, hookID xid.ID) (*hook.Hook, error)
+}
+
+// ContentInput reads what a content write builds on.
+type ContentInput interface {
+	// FetchBaseBlock should return stored as the caller's base of the
+	// branch holds it, for a write to build on. It should refuse a block
+	// the base does not hold.
+	FetchBaseBlock(branchID xid.ID, stored document.Block) (document.Block, error)
+
+	// FetchLiveBranch should return the document on the branch as its
+	// editors hold it now, for a write that replaces a block whole.
+	FetchLiveBranch(documentID, branchID xid.ID) (*document.Document, error)
 }
 
 // Input is everything a tool call reaches: the call's context, the

@@ -241,6 +241,34 @@ describe("mergeBlock", () => {
 			expected,
 		)
 	})
+
+	it("refuses a block both sides moved to different places", ({
+		expect,
+	}) => {
+		const x = textParagraph("x", "x")
+		const base = blockquote(
+			"r",
+			blockquote("p1", x, textParagraph("a", "a")),
+			blockquote("p2", textParagraph("b", "b")),
+			blockquote("p3", textParagraph("c", "c")),
+		)
+		const live = blockquote(
+			"r",
+			blockquote("p1", textParagraph("a", "a")),
+			blockquote("p2", textParagraph("b", "b"), x),
+			blockquote("p3", textParagraph("c", "c")),
+		)
+		const ours = blockquote(
+			"r",
+			blockquote("p1", textParagraph("a", "a")),
+			blockquote("p2", textParagraph("b", "b")),
+			blockquote("p3", textParagraph("c", "c"), x),
+		)
+
+		expect(() => mergeBlock(base, live, ours)).toThrow(
+			"someone else moved a block you moved while you wrote; call get_document for the branch, then send the write again",
+		)
+	})
 })
 
 describe("childBlocks", () => {

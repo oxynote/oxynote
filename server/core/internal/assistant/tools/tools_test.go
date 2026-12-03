@@ -370,7 +370,7 @@ func Test_Set_Label(t *testing.T) {
 		"Write is announced by its summary": {
 			DB:            stubContentDB(),
 			Name:          NameReplaceBlocks,
-			Args:          `{` + targetArgs(_stubMainBranchID) + `,"block_uid":"a","content":"<p>t</p>"}`,
+			Args:          `{` + targetArgs(_stubMainBranchID) + `,"block_uid":"a","content":"<p id=\"a\">t</p>"}`,
 			Result:        "Replace a block in Runbook with 1 block",
 			BranchFetches: 1,
 		},

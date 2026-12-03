@@ -59,7 +59,7 @@ func Test_Operation_Replay(t *testing.T) {
 		},
 		"Insert beside an unknown block": {
 			Op:     Insert(PositionAfter, "z", stubParagraph("n")),
-			Result: content,
+			Result: stubRoot(stubParagraph("x"), stubBlockquote("q", stubParagraph("a"), stubParagraph("b")), stubParagraph("n")),
 		},
 		"Append": {
 			Op:     Append(stubParagraph("n")),
@@ -80,6 +80,10 @@ func Test_Operation_Replay(t *testing.T) {
 		"Move a block into another": {
 			Op:     Move("x", PositionAfter, "b"),
 			Result: stubRoot(stubBlockquote("q", stubParagraph("a"), stubParagraph("b"), stubParagraph("x"))),
+		},
+		"Move a block beside an unknown one": {
+			Op:     Move("x", PositionAfter, "z"),
+			Result: stubRoot(stubBlockquote("q", stubParagraph("a"), stubParagraph("b")), stubParagraph("x")),
 		},
 		"Move an unknown block": {
 			Op:     Move("z", PositionAfter, "b"),

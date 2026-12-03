@@ -417,6 +417,19 @@ func (i *input) UpsertBase(branchID xid.ID, content document.RootBlock) error {
 	return nil
 }
 
+// FetchLiveBranch returns the document on the branch as its editors hold
+// it now. The realtime service stores their edits a few seconds late, so
+// it is asked to store them first.
+func (i *input) FetchLiveBranch(documentID, branchID xid.ID) (*document.Document, error) {
+	if err := i.applier.Flush(i.ctx, documentID, branchID); err != nil {
+		return nil, fmt.Errorf("flushing the branch: %w", err)
+	}
+
+	delete(i.branches, branchID)
+
+	return i.FetchBranch(documentID, branchID)
+}
+
 // UpsertBaseBlock stores b in the caller's base of the branch, in place of
 // the block with its uid. A base without that block gets b at its end,
 // in place of any blocks inside b, and a missing base starts with b alone.
@@ -1682,6 +1695,10 @@ type EditApplier interface {
 	// outcome. A tool's writes are a person's, never core's own, so
 	// this package always asks for an ordinary one.
 	Apply(ctx context.Context, documentID, branchID xid.ID, ops []edit.Operation, actor activity.Actor, system bool) (edit.Result, error)
+
+	// Flush should have the realtime service store what the editors of
+	// the branch hold, returning once core has it.
+	Flush(ctx context.Context, documentID, branchID xid.ID) error
 }
 
 // BaseStore holds each caller's base of a branch: what it last read or

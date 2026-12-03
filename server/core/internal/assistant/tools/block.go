@@ -355,11 +355,20 @@ func (rb replaceBlocks) buildReplacement(inp DescribeInput, doc *document.Docume
 	}
 
 	// the realtime service merges only a block that keeps its id and
-	// type outside a grid. It writes any other block whole, so a person's
-	// edit since the caller's read would be lost. Without one, the kept
-	// parts come from the live block, with the state the markup does not
-	// show.
+	// type outside a grid. It writes any other block whole, so the write
+	// is refused when a person changed the block since the caller's read,
+	// up to their latest keystroke. Otherwise the kept parts come from the
+	// live block, with the state the markup does not show.
 	if uid, hasUID := blocks[0].UID(); !hasUID || uid != rb.BlockUID || blocks[0].Type != target.Type || inGrid(doc.Content.Content, rb.BlockUID) {
+		live, err := inp.FetchLiveBranch(rb.DocumentID, rb.BranchID)
+		if err != nil {
+			return document.Block{}, nil, err
+		}
+
+		if target, ok = live.Content.FindByUID(rb.BlockUID); !ok {
+			return document.Block{}, nil, fmt.Errorf("block %s: %w", rb.BlockUID, _errUnknownBlock)
+		}
+
 		if markup.Render([]document.Block{base}) != markup.Render([]document.Block{target}) {
 			return document.Block{}, nil, _errChangedBlock
 		}

@@ -1098,6 +1098,49 @@ func Test_input_UpsertBase(t *testing.T) {
 	}
 }
 
+func Test_input_FetchLiveBranch(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		FlushErr error
+		Lookups  int
+		Err      error
+	}{
+		"Error returned by EditApplier.Flush": {FlushErr: assert.AnError, Lookups: 1, Err: assert.AnError},
+		// the branch the call already read is read again once flushed.
+		"Branch read again after the flush": {Lookups: 2},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := stubDocumentDB()
+			applier := &EditApplierMock{
+				FlushFunc: func(context.Context, xid.ID, xid.ID) error { return c.FlushErr },
+			}
+			inp := testDeps(db, applier, nil).newInput(context.Background(), NameReplaceBlocks)
+
+			_, err := inp.FetchBranch(_testDocID, _stubMainBranchID)
+			require.NoError(t, err)
+
+			doc, err := inp.FetchLiveBranch(_testDocID, _stubMainBranchID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			require.Len(t, applier.FlushCalls(), 1)
+			assert.Equal(t, _testDocID, applier.FlushCalls()[0].DocumentID)
+			assert.Equal(t, _stubMainBranchID, applier.FlushCalls()[0].BranchID)
+			assert.Len(t, db.FetchDocumentByBranchIDCalls(), c.Lookups)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, _testDocID, doc.ID)
+		})
+	}
+}
+
 func Test_input_UpsertBaseBlock(t *testing.T) {
 	t.Parallel()
 
@@ -1276,6 +1319,12 @@ func Test_input_updateBase(t *testing.T) {
 			Base:   &base,
 			Ops:    []edit.Operation{edit.Delete(_stubContentUID)},
 			Result: edit.Delete(_stubContentUID).Replay(base),
+			Sets:   1,
+		},
+		"Insert beside a block the base lacks kept at its end": {
+			Base:   &base,
+			Ops:    []edit.Operation{edit.Insert(edit.PositionAfter, "unread", added)},
+			Result: document.RootBlock{Type: base.Type, Content: append(slices.Clone(base.Content), added)},
 			Sets:   1,
 		},
 		"Replace and an insert after it replayed in order": {
