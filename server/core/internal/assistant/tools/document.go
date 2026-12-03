@@ -167,6 +167,10 @@ func (gd getDocument) Exec(inp Input) (any, error) {
 		return nil, fmt.Errorf("fetching tags: %w", err)
 	}
 
+	if err := inp.UpsertBase(gd.BranchID, doc.Content); err != nil {
+		return nil, err
+	}
+
 	blocks := doc.Content.Content
 
 	if gd.BlockUID != "" {
@@ -612,10 +616,6 @@ type DocumentInput interface {
 	// organisation, keyed by document.
 	FetchBranchesByDocument() (map[xid.ID][]document.BranchSummary, error)
 
-	// FetchDocumentBlock should return the block the uid names on the
-	// branch.
-	FetchDocumentBlock(documentID, branchID xid.ID, blockUID string) (document.Block, error)
-
 	// CreateDocument should store the new document.
 	CreateDocument(doc document.Document) error
 
@@ -631,4 +631,7 @@ type DocumentInput interface {
 
 	// ApplyEdit should apply the operations to the branch.
 	ApplyEdit(documentID, branchID xid.ID, ops []edit.Operation) error
+
+	// UpsertBase should store content as the caller's base of the branch.
+	UpsertBase(branchID xid.ID, content document.RootBlock) error
 }

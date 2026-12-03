@@ -151,6 +151,11 @@ type DescribeInput interface {
 	// for a description that has to name the branch it targets.
 	FetchBranch(documentID, branchID xid.ID) (*document.Document, error)
 
+	// FetchBaseBlock should return stored as the caller's base of the
+	// branch holds it, for a write to build on. It should refuse a block
+	// the base does not hold.
+	FetchBaseBlock(branchID xid.ID, stored document.Block) (document.Block, error)
+
 	// FetchDataSource should return the data source the id names, for a
 	// description that has to name its subject.
 	FetchDataSource(dataSourceID xid.ID) (*datasource.DataSource, error)

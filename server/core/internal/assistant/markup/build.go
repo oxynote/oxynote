@@ -67,17 +67,15 @@ func Build(markup string, stored document.Block) ([]document.Block, error) {
 		return nil, err
 	}
 
+	return buildNodes(nodes, stored)
+}
+
+// buildNodes builds parsed markup against stored. It refuses markup with
+// no block, too many blocks or an id kept twice.
+func buildNodes(nodes []node, stored document.Block) ([]document.Block, error) {
 	b := builder{stored: stored, used: map[string]bool{}}
 
-	var blocks []document.Block
-
-	switch stored.Type {
-	case document.BlockNodeTableHeader, document.BlockNodeTableCell:
-		blocks, err = b.buildCellReplacement(nodes)
-	default:
-		blocks, err = b.blocks(nodes, "the markup")
-	}
-
+	blocks, err := b.blocks(nodes, "the markup")
 	if err != nil {
 		return nil, err
 	}
@@ -202,9 +200,9 @@ func (b *builder) build(n node, stored document.Block) (document.Block, error) {
 	case _elemLeft, _elemRight:
 		return document.Block{}, fmt.Errorf("line %d: <%s> belongs inside <%s>", n.line, n.name, _elemSplitDoc)
 	case _elemParam:
-		return document.Block{}, fmt.Errorf("line %d: <%s> belongs inside <%s>; to add one, send the whole <%s> to replace_blocks", n.line, n.name, _elemParams, _elemParams)
+		return document.Block{}, fmt.Errorf("line %d: <%s> belongs inside <%s>; to add one, insert it beside a <%s> of those params", n.line, n.name, _elemParams, n.name)
 	case _elemRow:
-		return document.Block{}, fmt.Errorf("line %d: <%s> belongs inside <%s>; to add or change a row, send the whole <%s> with its ids to replace_blocks", n.line, n.name, _elemTable, _elemTable)
+		return document.Block{}, fmt.Errorf("line %d: <%s> belongs inside <%s>; to add one, insert it beside a row of that table", n.line, n.name, _elemTable)
 	case _elemHeaderCell, _elemCell:
 		return document.Block{}, fmt.Errorf("line %d: <%s> belongs inside <%s>; to change one, send it alone to replace_blocks with its id as block_uid", n.line, n.name, _elemTable)
 	default:
@@ -577,54 +575,6 @@ func (b *builder) buildTableCell(n node, typ document.BlockNodeType, align strin
 	blk.Content = []document.Block{newBlock(document.BlockNodeParagraph, storedParagraph, text)}
 
 	return blk, nil
-}
-
-// buildCellReplacement builds the one cell that replaces the stored
-// cell, of the same kind, so the table keeps its shape.
-func (b *builder) buildCellReplacement(nodes []node) ([]document.Block, error) {
-	name := _elemCell
-	if b.stored.Type == document.BlockNodeTableHeader {
-		name = _elemHeaderCell
-	}
-
-	elems, err := elements(nodes, "the markup", "a <"+name+">")
-	if err != nil {
-		return nil, err
-	}
-
-	if len(elems) != 1 || elems[0].name != name {
-		return nil, fmt.Errorf("a table cell is replaced by one <%s>; to change the table's shape, replace the whole <table>", name)
-	}
-
-	n := elems[0]
-	align := b.stored.Attrs.Get(document.AttrAlign).String()
-
-	// a header cell shows its column's align. Changing it alone would leave
-	// the column's other cells behind.
-	if name == _elemHeaderCell {
-		var aligns []string
-
-		if aligns, err = columnAligns(elems); err != nil {
-			return nil, err
-		}
-
-		if aligns[0] != align {
-			return nil, fmt.Errorf("line %d: align sets the whole column; to change it, replace the whole <table>", n.line)
-		}
-	}
-
-	// the cell can only be the stored one, so one written without its id
-	// keeps the stored uid too.
-	if _, err = b.replaced(n); err != nil {
-		return nil, err
-	}
-
-	cell, err := b.buildTableCell(n, b.stored.Type, align, b.stored)
-	if err != nil {
-		return nil, err
-	}
-
-	return []document.Block{keepIfUnchanged(b.stored, cell)}, nil
 }
 
 // columnAligns reads the alignment of each column from the align of its

@@ -1,10 +1,14 @@
 import { describe, it } from "vitest"
 import * as Y from "yjs"
+import type { PMNode } from "./operations.js"
 import { fragmentXml } from "./test-helpers.js"
 import {
 	cloneXmlElement,
+	fromXmlElement,
 	isSystemContext,
 	replaceYdocContent,
+	setAttr,
+	toXmlElement,
 	transformer,
 	type DocumentData,
 } from "./ydocument.js"
@@ -153,6 +157,77 @@ describe("cloneXmlElement", () => {
 		clone.setAttribute("uid", "p2")
 
 		expect(source.getAttribute("uid")).toBe("p1")
+	})
+})
+
+// heading is a block with a number attribute, which a string-typed
+// attribute API would lose.
+function heading(): PMNode {
+	return {
+		type: "heading",
+		attrs: { uid: "h1", level: 2 },
+		content: [{ type: "text", text: "Section" }],
+	}
+}
+
+describe("toXmlElement", () => {
+	it("builds an element that reads back as the block", ({ expect }) => {
+		const element = attached(toXmlElement(heading()))
+
+		expect(fromXmlElement(element)).toMatchObject(heading())
+	})
+
+	it("refuses a node that is not a block", ({ expect }) => {
+		expect(() =>
+			toXmlElement({ type: "text", text: "Section" }),
+		).toThrow("text is not a block")
+	})
+})
+
+describe("fromXmlElement", () => {
+	it("reads an element with its non-string attributes", ({ expect }) => {
+		const element = attached(new Y.XmlElement("heading"))
+		setAnyAttribute(element, "uid", "h1")
+		setAnyAttribute(element, "level", 2)
+		element.insert(0, [new Y.XmlText("Section")])
+
+		expect(fromXmlElement(element)).toMatchObject(heading())
+	})
+
+	it("leaves the element in its own document", ({ expect }) => {
+		const element = attached(toXmlElement(heading()))
+		const doc = element.doc
+
+		fromXmlElement(element)
+
+		expect(element.doc).toBe(doc)
+	})
+})
+
+describe("setAttr", () => {
+	it.for([
+		{
+			name: "sets a value of any JSON type",
+			input: [1, 2],
+			expected: { align: [1, 2] },
+		},
+		{
+			name: "removes the attribute for null",
+			input: null,
+			expected: {},
+		},
+		{
+			name: "removes the attribute for undefined",
+			input: undefined,
+			expected: {},
+		},
+	])("$name", ({ input, expected }, { expect }) => {
+		const element = attached(new Y.XmlElement("tableCell"))
+		setAnyAttribute(element, "align", "left")
+
+		setAttr(element, "align", input)
+
+		expect(element.getAttributes()).toEqual(expected)
 	})
 })
 

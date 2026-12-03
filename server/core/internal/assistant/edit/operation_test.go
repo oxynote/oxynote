@@ -17,6 +17,89 @@ func paragraph() document.Block {
 	}
 }
 
+// stubParagraph returns a paragraph carrying uid.
+func stubParagraph(uid string) document.Block {
+	return document.Block{Type: document.BlockNodeParagraph, Attrs: document.Attributes{document.AttrUID: uid}}
+}
+
+// stubBlockquote returns a blockquote carrying uid and holding children.
+func stubBlockquote(uid string, children ...document.Block) document.Block {
+	return document.Block{Type: document.BlockNodeBlockquote, Attrs: document.Attributes{document.AttrUID: uid}, Content: children}
+}
+
+// stubRoot returns a document holding blocks.
+func stubRoot(blocks ...document.Block) document.RootBlock {
+	return document.RootBlock{Type: document.BlockNodeDoc, Content: blocks}
+}
+
+func Test_Operation_Replay(t *testing.T) {
+	t.Parallel()
+
+	content := stubRoot(stubParagraph("x"), stubBlockquote("q", stubParagraph("a"), stubParagraph("b")))
+
+	cc := map[string]struct {
+		Op     Operation
+		Result document.RootBlock
+	}{
+		"Insert before a nested block": {
+			Op:     Insert(PositionBefore, "b", stubParagraph("n")),
+			Result: stubRoot(stubParagraph("x"), stubBlockquote("q", stubParagraph("a"), stubParagraph("n"), stubParagraph("b"))),
+		},
+		"Insert above a block": {
+			Op:     Insert(PositionAbove, "x", stubParagraph("n")),
+			Result: stubRoot(stubParagraph("n"), stubParagraph("x"), stubBlockquote("q", stubParagraph("a"), stubParagraph("b"))),
+		},
+		"Insert after a nested block": {
+			Op:     Insert(PositionAfter, "a", stubParagraph("n")),
+			Result: stubRoot(stubParagraph("x"), stubBlockquote("q", stubParagraph("a"), stubParagraph("n"), stubParagraph("b"))),
+		},
+		"Insert below a block": {
+			Op:     Insert(PositionBelow, "x", stubParagraph("n")),
+			Result: stubRoot(stubParagraph("x"), stubParagraph("n"), stubBlockquote("q", stubParagraph("a"), stubParagraph("b"))),
+		},
+		"Insert beside an unknown block": {
+			Op:     Insert(PositionAfter, "z", stubParagraph("n")),
+			Result: content,
+		},
+		"Append": {
+			Op:     Append(stubParagraph("n")),
+			Result: stubRoot(stubParagraph("x"), stubBlockquote("q", stubParagraph("a"), stubParagraph("b")), stubParagraph("n")),
+		},
+		"Prepend": {
+			Op:     Prepend(stubParagraph("n")),
+			Result: stubRoot(stubParagraph("n"), stubParagraph("x"), stubBlockquote("q", stubParagraph("a"), stubParagraph("b"))),
+		},
+		"Replace a nested block": {
+			Op:     Replace("a", stubBlockquote("a", stubParagraph("n")), stubParagraph("a")),
+			Result: stubRoot(stubParagraph("x"), stubBlockquote("q", stubBlockquote("a", stubParagraph("n")), stubParagraph("b"))),
+		},
+		"Delete a nested block": {
+			Op:     Delete("b"),
+			Result: stubRoot(stubParagraph("x"), stubBlockquote("q", stubParagraph("a"))),
+		},
+		"Move a block into another": {
+			Op:     Move("x", PositionAfter, "b"),
+			Result: stubRoot(stubBlockquote("q", stubParagraph("a"), stubParagraph("b"), stubParagraph("x"))),
+		},
+		"Move an unknown block": {
+			Op:     Move("z", PositionAfter, "b"),
+			Result: content,
+		},
+		"Set the name": {
+			Op:     SetName("n"),
+			Result: content,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, c.Op.Replay(content))
+		})
+	}
+}
+
 func Test_Insert(t *testing.T) {
 	t.Parallel()
 
@@ -47,8 +130,9 @@ func Test_Replace(t *testing.T) {
 	t.Parallel()
 
 	b := paragraph()
+	base := document.Block{Type: document.BlockNodeParagraph}
 
-	assert.Equal(t, Operation{Kind: "replace", BlockUID: "target", Block: &b}, Replace("target", paragraph()))
+	assert.Equal(t, Operation{Kind: "replace", BlockUID: "target", Block: &b, Base: &base}, Replace("target", paragraph(), base))
 }
 
 func Test_UpdateAttrs(t *testing.T) {
@@ -85,4 +169,41 @@ func Test_SetIcon(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, Operation{Kind: "set_icon", Icon: "lucide:file-text"}, SetIcon("lucide:file-text"))
+}
+
+func Test_rewrite(t *testing.T) {
+	t.Parallel()
+
+	text := document.Block{Type: document.BlockNodeText, Text: "t"}
+	twice := func(b document.Block) []document.Block { return []document.Block{b, b} }
+
+	cc := map[string]struct {
+		Blocks []document.Block
+		UID    string
+		Result []document.Block
+	}{
+		"Nested block": {
+			Blocks: []document.Block{stubBlockquote("q", stubParagraph("a"))},
+			UID:    "a",
+			Result: []document.Block{stubBlockquote("q", stubParagraph("a"), stubParagraph("a"))},
+		},
+		"Block without children keeps nil content": {
+			Blocks: []document.Block{stubParagraph("a")},
+			UID:    "z",
+			Result: []document.Block{stubParagraph("a")},
+		},
+		"Empty uid leaves text alone": {
+			Blocks: []document.Block{text},
+			UID:    "",
+			Result: []document.Block{text},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, rewrite(c.Blocks, c.UID, twice))
+		})
+	}
 }

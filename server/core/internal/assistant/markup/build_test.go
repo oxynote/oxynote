@@ -468,7 +468,7 @@ func Test_Build(t *testing.T) {
 			Err:    errors.New(`id "li1p" is kept twice: by its own element and as part of another one; leave it out of one of them`),
 		},
 		"Side outside a split doc": {Markup: "<left></left>", Err: errors.New("line 1: <left> belongs inside <split_doc>")},
-		"Param outside params":     {Markup: `<param name="a"/>`, Err: errors.New("line 1: <param> belongs inside <params>; to add one, send the whole <params> to replace_blocks")},
+		"Param outside params":     {Markup: `<param name="a"/>`, Err: errors.New("line 1: <param> belongs inside <params>; to add one, insert it beside a <param> of those params")},
 		"Table written as new": {
 			Markup: "<table><tr><td>A</td><td>B</td></tr><tr><th>1</th><td><p>x</p><p>y</p></td></tr></table>",
 			Result: "<table>\n  <tr>\n    <th>A</th>\n    <th>B</th>\n  </tr>\n  <tr>\n    <td>1</td>\n    <td>\n      <p>x</p>\n      <p>y</p>\n    </td>\n  </tr>\n</table>\n",
@@ -532,45 +532,9 @@ func Test_Build(t *testing.T) {
 		"Cell holding a list":         {Markup: "<table><tr><td><ul><li>x</li></ul></td></tr></table>", Err: errors.New("line 1: a table cell holds text or <p>, not <ul>")},
 		"Cell mixing text and lines":  {Markup: "<table><tr><td>a<p>b</p></td></tr></table>", Err: errors.New("line 1: text in <td> has to sit in an element such as <p>")},
 		"Cell with a script link":     {Markup: `<table><tr><td><a href="javascript:x">y</a></td></tr></table>`, Err: errors.New("line 1: a link cannot use javascript:; link to a web address instead")},
-		"Row outside a table":         {Markup: "<tr><td>x</td></tr>", Err: errors.New("line 1: <tr> belongs inside <table>; to add or change a row, send the whole <table> with its ids to replace_blocks")},
+		"Row outside a table":         {Markup: "<tr><td>x</td></tr>", Err: errors.New("line 1: <tr> belongs inside <table>; to add one, insert it beside a row of that table")},
 		"Cell outside a table":        {Markup: "<td>x</td>", Err: errors.New("line 1: <td> belongs inside <table>; to change one, send it alone to replace_blocks with its id as block_uid")},
-		"Cell replaced alone keeps its uid and its column's align": {
-			Markup: `<td id="td2">Payments</td>`,
-			Stored: block("td2"),
-			Check: func(t *testing.T, got []document.Block) {
-				t.Helper()
-				require.Len(t, got, 1)
-				assert.Equal(t, []string{"td2"}, uids(got[0]))
-				assert.Equal(t, "right", got[0].Attrs[document.AttrAlign])
-				assert.Equal(t, "Payments", got[0].FirstChild(document.BlockNodeParagraph).PlainText())
-			},
-		},
-		"Cell replaced without its id keeps the stored uid": {
-			Markup: "<td>Payments</td>",
-			Stored: block("td2"),
-			Check: func(t *testing.T, got []document.Block) {
-				t.Helper()
-				require.Len(t, got, 1)
-				assert.Equal(t, []string{"td2"}, uids(got[0]))
-			},
-		},
-		"Header cell replaced with its column's align": {
-			Markup: `<th id="th2" align="right">Team</th>`,
-			Stored: block("th2"),
-			Result: `<th align="right">Team</th>` + "\n",
-		},
-		"Header cell changing its column's align": {
-			Markup: `<th id="th2">Team</th>`,
-			Stored: block("th2"),
-			Err:    errors.New("line 1: align sets the whole column; to change it, replace the whole <table>"),
-		},
-		"Header cell with an unknown align": {Markup: `<th align="middle">A</th>`, Stored: block("th1"), Err: errors.New(`line 1: align is left, center or right, not "middle"`)},
-		"Cell replaced by two":              {Markup: "<td>a</td><td>b</td>", Stored: block("td1"), Err: errors.New("a table cell is replaced by one <td>; to change the table's shape, replace the whole <table>")},
-		"Cell replaced by the other kind":   {Markup: "<th>a</th>", Stored: block("td1"), Err: errors.New("a table cell is replaced by one <td>; to change the table's shape, replace the whole <table>")},
-		"Text beside a replaced cell":       {Markup: "x<td>a</td>", Stored: block("td1"), Err: errors.New("line 1: text in the markup has to sit in a <td>")},
-		"Replaced cell with an unknown id":  {Markup: `<td id="nope">a</td>`, Stored: block("td1"), Err: errors.New(`line 1: id "nope" is not a block this write can keep; leave id out for a new block`)},
-		"Replaced cell holding a list":      {Markup: "<td><ul><li>x</li></ul></td>", Stored: block("td1"), Err: errors.New("line 1: a table cell holds text or <p>, not <ul>")},
-		"Inline tag at the top":             {Markup: "<b>x</b>", Err: errors.New("line 1: <b> is inline; put it inside a <p>")},
+		"Inline tag at the top":       {Markup: "<b>x</b>", Err: errors.New("line 1: <b> is inline; put it inside a <p>")},
 		"Entry with text after a list": {
 			Markup: "<ul><li>a<ul><li>b</li></ul>c</li></ul>",
 			Err:    errors.New("line 1: text in <li> after its text has to sit in an element such as <p>"),

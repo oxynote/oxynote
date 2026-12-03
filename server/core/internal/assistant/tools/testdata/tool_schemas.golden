@@ -757,7 +757,7 @@
     "name": "read_tool_output"
   },
   "replace_blocks": {
-    "desc": "Replace one block with the blocks in content, in the XML insert_blocks describes. Returns the ids of the written blocks, in the order of the XML. Start from the block's current XML: read it with get_document, with block_uid to narrow the read, or reuse what you wrote since the user's last message, matched to the ids the write returned. Then edit it and send it back. Keep the id of every element that stays, so it keeps its comments, hooks and files, and unchanged content stays as stored. An element without an id is new. An id from outside the replaced block is refused, and so is a \u003cgrid\u003e.",
+    "desc": "Replace one block with the blocks in content, in the XML insert_blocks describes. Returns the ids of the written blocks, in the order of the XML. Start from the block's current XML: read it with get_document, with block_uid to narrow the read, or reuse what you wrote since your last get_document of the branch, matched to the ids the write returned. Then edit it and send it back. Keep the id of every element that stays, so it keeps its comments, hooks and files, and unchanged content stays as stored. An element without an id is new. An id from outside the replaced block is refused, and so is a \u003cgrid\u003e.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {

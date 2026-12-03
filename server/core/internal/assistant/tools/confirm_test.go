@@ -166,7 +166,7 @@ func Test_confirming_InvokableRun(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			db := stubContentDB(nil)
+			db := stubContentDB()
 			applier := stubApplier()
 
 			// the tool as the registry stored it, wrapper and all, so the
@@ -313,7 +313,7 @@ func Test_confirming_run(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			db := stubContentDB(nil)
+			db := stubContentDB()
 			db.FetchOrganizationMemberRoleFunc = func(context.Context, string, string) (org.Role, error) {
 				return c.Role, c.RoleErr
 			}
@@ -466,7 +466,7 @@ func Test_confirming_interrupt(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			db := stubContentDB(nil)
+			db := stubContentDB()
 			applier := stubApplier()
 			gate := &confirming{einoTool: newEinoTool(register[replaceBlocks](), testDeps(db, applier, nil))}
 

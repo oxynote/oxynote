@@ -1,0 +1,119 @@
+import { isDeepStrictEqual } from "node:util"
+import type { PMNode } from "./operations.js"
+
+// mergeBlock merges ours, the writer's version of a block, into live.
+// base is the block as the writer last read or wrote it. Nodes match by
+// uid. A node ours left as in base takes its live version. Where both
+// sides changed a node, ours wins. A child either side deleted stays
+// deleted. base and ours must come from one serializer, because an
+// unchanged node is found by deep equality.
+export function mergeBlock(base: PMNode, live: PMNode, ours: PMNode): PMNode {
+	const baseByUid = nodesByUid(base)
+	const liveByUid = nodesByUid(live)
+
+	const mergeNode = (node: PMNode): PMNode => {
+		const uid = uidOf(node)
+		const baseNode = baseByUid.get(uid)
+		const liveNode = liveByUid.get(uid)
+
+		if (!baseNode || !liveNode) {
+			return node
+		}
+
+		if (isDeepStrictEqual(baseNode, node)) {
+			return liveNode
+		}
+
+		const children = childBlocks(node)
+
+		// the writer changed this node and it holds no child blocks, so
+		// its version wins whole.
+		if (!children) {
+			return node
+		}
+
+		// the node's own attributes come from the side that changed them.
+		const source = isDeepStrictEqual(
+			{ ...baseNode, content: [] },
+			{ ...node, content: [] },
+		)
+			? liveNode
+			: node
+
+		return {
+			...source,
+			content: mergeChildren(
+				childBlocks(baseNode) ?? [],
+				childBlocks(liveNode) ?? [],
+				children,
+			).map(mergeNode),
+		}
+	}
+
+	return mergeNode(ours)
+}
+
+// childBlocks returns a node's children when they are blocks, each with a
+// uid, or undefined for a node of text.
+export function childBlocks(node: PMNode): PMNode[] | undefined {
+	const content = node.content ?? []
+
+	return content.length > 0 && content.every((child) => uidOf(child))
+		? content
+		: undefined
+}
+
+// uidOf returns the uid of node, or an empty string when it has none.
+export function uidOf(node: PMNode): string {
+	const uid = node.attrs?.uid
+
+	return typeof uid === "string" ? uid : ""
+}
+
+// mergeChildren lists the children of a merged node: the writer's, less
+// the ones the person deleted, with the ones the person added after the
+// live child they follow.
+function mergeChildren(
+	base: PMNode[],
+	live: PMNode[],
+	ours: PMNode[],
+): PMNode[] {
+	const baseUids = new Set(base.map(uidOf))
+	const liveUids = new Set(live.map(uidOf))
+	const merged = ours.filter(
+		(child) =>
+			!baseUids.has(uidOf(child)) ||
+			liveUids.has(uidOf(child)),
+	)
+	let insertAt = 0
+
+	for (const child of live) {
+		const index = merged.findIndex(
+			(kept) => uidOf(kept) === uidOf(child),
+		)
+
+		if (index >= 0) {
+			insertAt = index + 1
+		} else if (!baseUids.has(uidOf(child))) {
+			merged.splice(insertAt, 0, child)
+			insertAt++
+		}
+	}
+
+	return merged
+}
+
+// nodesByUid maps the uid of block, and of every block inside it, to
+// that block.
+function nodesByUid(block: PMNode): Map<string, PMNode> {
+	const nodes = new Map<string, PMNode>()
+
+	const add = (node: PMNode): void => {
+		nodes.set(uidOf(node), node)
+		childBlocks(node)?.forEach(add)
+	}
+
+	add(block)
+
+	return nodes
+}

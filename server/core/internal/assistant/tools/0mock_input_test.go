@@ -78,6 +78,9 @@ var _ Input = &InputMock{}
 //			DescendantCountFunc: func(id xid.ID) (int, error) {
 //				panic("mock out the DescendantCount method")
 //			},
+//			FetchBaseBlockFunc: func(branchID xid.ID, stored document.Block) (document.Block, error) {
+//				panic("mock out the FetchBaseBlock method")
+//			},
 //			FetchBranchFunc: func(documentID xid.ID, branchID xid.ID) (*document.Document, error) {
 //				panic("mock out the FetchBranch method")
 //			},
@@ -95,9 +98,6 @@ var _ Input = &InputMock{}
 //			},
 //			FetchDocumentFunc: func(documentID xid.ID) (*document.Document, error) {
 //				panic("mock out the FetchDocument method")
-//			},
-//			FetchDocumentBlockFunc: func(documentID xid.ID, branchID xid.ID, blockUID string) (document.Block, error) {
-//				panic("mock out the FetchDocumentBlock method")
 //			},
 //			FetchDocumentBranchesFunc: func(documentID xid.ID) ([]document.BranchSummary, error) {
 //				panic("mock out the FetchDocumentBranches method")
@@ -177,6 +177,9 @@ var _ Input = &InputMock{}
 //			UpdateVariableGroupFunc: func(groupID xid.ID, inp variable.GroupUpdateInput) error {
 //				panic("mock out the UpdateVariableGroup method")
 //			},
+//			UpsertBaseFunc: func(branchID xid.ID, content document.RootBlock) error {
+//				panic("mock out the UpsertBase method")
+//			},
 //			UserIDFunc: func() string {
 //				panic("mock out the UserID method")
 //			},
@@ -241,6 +244,9 @@ type InputMock struct {
 	// DescendantCountFunc mocks the DescendantCount method.
 	DescendantCountFunc func(id xid.ID) (int, error)
 
+	// FetchBaseBlockFunc mocks the FetchBaseBlock method.
+	FetchBaseBlockFunc func(branchID xid.ID, stored document.Block) (document.Block, error)
+
 	// FetchBranchFunc mocks the FetchBranch method.
 	FetchBranchFunc func(documentID xid.ID, branchID xid.ID) (*document.Document, error)
 
@@ -258,9 +264,6 @@ type InputMock struct {
 
 	// FetchDocumentFunc mocks the FetchDocument method.
 	FetchDocumentFunc func(documentID xid.ID) (*document.Document, error)
-
-	// FetchDocumentBlockFunc mocks the FetchDocumentBlock method.
-	FetchDocumentBlockFunc func(documentID xid.ID, branchID xid.ID, blockUID string) (document.Block, error)
 
 	// FetchDocumentBranchesFunc mocks the FetchDocumentBranches method.
 	FetchDocumentBranchesFunc func(documentID xid.ID) ([]document.BranchSummary, error)
@@ -339,6 +342,9 @@ type InputMock struct {
 
 	// UpdateVariableGroupFunc mocks the UpdateVariableGroup method.
 	UpdateVariableGroupFunc func(groupID xid.ID, inp variable.GroupUpdateInput) error
+
+	// UpsertBaseFunc mocks the UpsertBase method.
+	UpsertBaseFunc func(branchID xid.ID, content document.RootBlock) error
 
 	// UserIDFunc mocks the UserID method.
 	UserIDFunc func() string
@@ -445,6 +451,13 @@ type InputMock struct {
 			// ID is the id argument value.
 			ID xid.ID
 		}
+		// FetchBaseBlock holds details about calls to the FetchBaseBlock method.
+		FetchBaseBlock []struct {
+			// BranchID is the branchID argument value.
+			BranchID xid.ID
+			// Stored is the stored argument value.
+			Stored document.Block
+		}
 		// FetchBranch holds details about calls to the FetchBranch method.
 		FetchBranch []struct {
 			// DocumentID is the documentID argument value.
@@ -474,15 +487,6 @@ type InputMock struct {
 		FetchDocument []struct {
 			// DocumentID is the documentID argument value.
 			DocumentID xid.ID
-		}
-		// FetchDocumentBlock holds details about calls to the FetchDocumentBlock method.
-		FetchDocumentBlock []struct {
-			// DocumentID is the documentID argument value.
-			DocumentID xid.ID
-			// BranchID is the branchID argument value.
-			BranchID xid.ID
-			// BlockUID is the blockUID argument value.
-			BlockUID string
 		}
 		// FetchDocumentBranches holds details about calls to the FetchDocumentBranches method.
 		FetchDocumentBranches []struct {
@@ -636,6 +640,13 @@ type InputMock struct {
 			// Inp is the inp argument value.
 			Inp variable.GroupUpdateInput
 		}
+		// UpsertBase holds details about calls to the UpsertBase method.
+		UpsertBase []struct {
+			// BranchID is the branchID argument value.
+			BranchID xid.ID
+			// Content is the content argument value.
+			Content document.RootBlock
+		}
 		// UserID holds details about calls to the UserID method.
 		UserID []struct {
 		}
@@ -668,13 +679,13 @@ type InputMock struct {
 	lockDeleteVariable          sync.RWMutex
 	lockDeleteVariableGroup     sync.RWMutex
 	lockDescendantCount         sync.RWMutex
+	lockFetchBaseBlock          sync.RWMutex
 	lockFetchBranch             sync.RWMutex
 	lockFetchBranchTags         sync.RWMutex
 	lockFetchBranchesByDocument sync.RWMutex
 	lockFetchDataSource         sync.RWMutex
 	lockFetchDataSources        sync.RWMutex
 	lockFetchDocument           sync.RWMutex
-	lockFetchDocumentBlock      sync.RWMutex
 	lockFetchDocumentBranches   sync.RWMutex
 	lockFetchDocumentChildren   sync.RWMutex
 	lockFetchDocumentTree       sync.RWMutex
@@ -701,6 +712,7 @@ type InputMock struct {
 	lockUpdateTag               sync.RWMutex
 	lockUpdateVariable          sync.RWMutex
 	lockUpdateVariableGroup     sync.RWMutex
+	lockUpsertBase              sync.RWMutex
 	lockUserID                  sync.RWMutex
 	lockVariableValues          sync.RWMutex
 	lockWarn                    sync.RWMutex
@@ -1298,6 +1310,46 @@ func (mock *InputMock) DescendantCountCalls() []struct {
 	return calls
 }
 
+// FetchBaseBlock calls FetchBaseBlockFunc.
+func (mock *InputMock) FetchBaseBlock(branchID xid.ID, stored document.Block) (document.Block, error) {
+	callInfo := struct {
+		BranchID xid.ID
+		Stored   document.Block
+	}{
+		BranchID: branchID,
+		Stored:   stored,
+	}
+	mock.lockFetchBaseBlock.Lock()
+	mock.calls.FetchBaseBlock = append(mock.calls.FetchBaseBlock, callInfo)
+	mock.lockFetchBaseBlock.Unlock()
+	if mock.FetchBaseBlockFunc == nil {
+		var (
+			blockOut document.Block
+			errOut   error
+		)
+		return blockOut, errOut
+	}
+	return mock.FetchBaseBlockFunc(branchID, stored)
+}
+
+// FetchBaseBlockCalls gets all the calls that were made to FetchBaseBlock.
+// Check the length with:
+//
+//	len(mockedInput.FetchBaseBlockCalls())
+func (mock *InputMock) FetchBaseBlockCalls() []struct {
+	BranchID xid.ID
+	Stored   document.Block
+} {
+	var calls []struct {
+		BranchID xid.ID
+		Stored   document.Block
+	}
+	mock.lockFetchBaseBlock.RLock()
+	calls = mock.calls.FetchBaseBlock
+	mock.lockFetchBaseBlock.RUnlock()
+	return calls
+}
+
 // FetchBranch calls FetchBranchFunc.
 func (mock *InputMock) FetchBranch(documentID xid.ID, branchID xid.ID) (*document.Document, error) {
 	callInfo := struct {
@@ -1509,50 +1561,6 @@ func (mock *InputMock) FetchDocumentCalls() []struct {
 	mock.lockFetchDocument.RLock()
 	calls = mock.calls.FetchDocument
 	mock.lockFetchDocument.RUnlock()
-	return calls
-}
-
-// FetchDocumentBlock calls FetchDocumentBlockFunc.
-func (mock *InputMock) FetchDocumentBlock(documentID xid.ID, branchID xid.ID, blockUID string) (document.Block, error) {
-	callInfo := struct {
-		DocumentID xid.ID
-		BranchID   xid.ID
-		BlockUID   string
-	}{
-		DocumentID: documentID,
-		BranchID:   branchID,
-		BlockUID:   blockUID,
-	}
-	mock.lockFetchDocumentBlock.Lock()
-	mock.calls.FetchDocumentBlock = append(mock.calls.FetchDocumentBlock, callInfo)
-	mock.lockFetchDocumentBlock.Unlock()
-	if mock.FetchDocumentBlockFunc == nil {
-		var (
-			blockOut document.Block
-			errOut   error
-		)
-		return blockOut, errOut
-	}
-	return mock.FetchDocumentBlockFunc(documentID, branchID, blockUID)
-}
-
-// FetchDocumentBlockCalls gets all the calls that were made to FetchDocumentBlock.
-// Check the length with:
-//
-//	len(mockedInput.FetchDocumentBlockCalls())
-func (mock *InputMock) FetchDocumentBlockCalls() []struct {
-	DocumentID xid.ID
-	BranchID   xid.ID
-	BlockUID   string
-} {
-	var calls []struct {
-		DocumentID xid.ID
-		BranchID   xid.ID
-		BlockUID   string
-	}
-	mock.lockFetchDocumentBlock.RLock()
-	calls = mock.calls.FetchDocumentBlock
-	mock.lockFetchDocumentBlock.RUnlock()
 	return calls
 }
 
@@ -2516,6 +2524,45 @@ func (mock *InputMock) UpdateVariableGroupCalls() []struct {
 	mock.lockUpdateVariableGroup.RLock()
 	calls = mock.calls.UpdateVariableGroup
 	mock.lockUpdateVariableGroup.RUnlock()
+	return calls
+}
+
+// UpsertBase calls UpsertBaseFunc.
+func (mock *InputMock) UpsertBase(branchID xid.ID, content document.RootBlock) error {
+	callInfo := struct {
+		BranchID xid.ID
+		Content  document.RootBlock
+	}{
+		BranchID: branchID,
+		Content:  content,
+	}
+	mock.lockUpsertBase.Lock()
+	mock.calls.UpsertBase = append(mock.calls.UpsertBase, callInfo)
+	mock.lockUpsertBase.Unlock()
+	if mock.UpsertBaseFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.UpsertBaseFunc(branchID, content)
+}
+
+// UpsertBaseCalls gets all the calls that were made to UpsertBase.
+// Check the length with:
+//
+//	len(mockedInput.UpsertBaseCalls())
+func (mock *InputMock) UpsertBaseCalls() []struct {
+	BranchID xid.ID
+	Content  document.RootBlock
+} {
+	var calls []struct {
+		BranchID xid.ID
+		Content  document.RootBlock
+	}
+	mock.lockUpsertBase.RLock()
+	calls = mock.calls.UpsertBase
+	mock.lockUpsertBase.RUnlock()
 	return calls
 }
 

@@ -25,9 +25,9 @@ const _stubContentUID = "a"
 const _stubMetricUID = "m"
 
 // stubContentDB answers content reads with a paragraph and a callout
-// holding a paragraph. err makes the branch fetch fail.
-func stubContentDB(err error) *DBMock {
-	return stubRootDB(stubContentRoot(), err)
+// holding a paragraph.
+func stubContentDB() *DBMock {
+	return stubRootDB(stubContentRoot(), nil)
 }
 
 // stubContentRoot is the content stubContentDB answers with: a
@@ -120,6 +120,79 @@ func targetArgs(branchID xid.ID) string {
 	return `"document_id":"` + _testDocID.String() + `","branch_id":"` + branchID.String() + `"`
 }
 
+// stubTableRoot is content holding a table: a header row of two cells,
+// then one row of two, whose owner cell holds owner.
+func stubTableRoot(owner string) document.RootBlock {
+	cell := func(typ document.BlockNodeType, uid, text string) document.Block {
+		return document.Block{
+			Type:  typ,
+			Attrs: document.Attributes{document.AttrUID: uid},
+			Content: []document.Block{{
+				Type:    document.BlockNodeParagraph,
+				Content: []document.Block{{Type: document.BlockNodeText, Text: text}},
+			}},
+		}
+	}
+
+	return document.RootBlock{Content: []document.Block{{
+		Type:  document.BlockNodeTable,
+		Attrs: document.Attributes{document.AttrUID: "t"},
+		Content: []document.Block{
+			{
+				Type:  document.BlockNodeTableRow,
+				Attrs: document.Attributes{document.AttrUID: "r0"},
+				Content: []document.Block{
+					cell(document.BlockNodeTableHeader, "h0", "Service"),
+					cell(document.BlockNodeTableHeader, "h1", "Owner"),
+				},
+			},
+			{
+				Type:  document.BlockNodeTableRow,
+				Attrs: document.Attributes{document.AttrUID: "r1"},
+				Content: []document.Block{
+					cell(document.BlockNodeTableCell, "c0", "api"),
+					cell(document.BlockNodeTableCell, "c1", owner),
+				},
+			},
+		},
+	}}}
+}
+
+// stubTableInput answers branch reads with stubTableRoot.
+func stubTableInput() *InputMock {
+	inp := stubDocumentInput()
+	fetch := inp.FetchBranchFunc
+
+	inp.FetchBranchFunc = func(documentID, branchID xid.ID) (*document.Document, error) {
+		doc, err := fetch(documentID, branchID)
+		if err != nil {
+			return nil, err
+		}
+
+		doc.Content = stubTableRoot("Ada")
+
+		return doc, nil
+	}
+
+	return inp
+}
+
+// hasNewIDs checks a write returned n ids, none of them stubTableRoot's.
+func hasNewIDs(n int) func(*testing.T, any) {
+	return func(t *testing.T, res any) {
+		t.Helper()
+
+		out, ok := res.(blockIDsResult)
+		require.True(t, ok)
+		require.Len(t, out.BlockUIDs, n)
+
+		for _, id := range out.BlockUIDs {
+			_, found := stubTableRoot("Ada").FindByUID(id)
+			assert.False(t, found, id)
+		}
+	}
+}
+
 // blockCase is one call of a block write and what it should come to.
 type blockCase struct {
 	Tool Tool
@@ -127,22 +200,32 @@ type blockCase struct {
 	// Root is the stored content. Empty takes stubContentRoot.
 	Root document.RootBlock
 
-	// FetchErr, CheckErr and ApplyErr are what Input.FetchDocumentBlock,
-	// Input.CheckDataSources and Input.ApplyEdit fail with.
+	// Base is the caller's base of the branch. A block it does not hold
+	// reads as stored.
+	Base document.RootBlock
+
+	// FetchErr, BaseErr, CheckErr and ApplyErr are what
+	// Input.FetchBranch, Input.FetchBaseBlock, Input.CheckDataSources and
+	// Input.ApplyEdit fail with.
 	FetchErr error
+	BaseErr  error
 	CheckErr error
 	ApplyErr error
 
 	// Result, when set, is the whole expected result.
 	Result any
 
+	// Check, when set, checks the result instead.
+	Check func(t *testing.T, res any)
+
 	// Ops are the operations the write should send, in order, each
 	// given by a piece of its JSON. Empty skips the check.
 	Ops []string
 
-	// FetchCalls, CheckCalls and ApplyCalls are how many times the
-	// write reaches each collaborator.
+	// FetchCalls, BaseCalls, CheckCalls and ApplyCalls are how many
+	// times the write reaches each collaborator.
 	FetchCalls int
+	BaseCalls  int
 	CheckCalls int
 	ApplyCalls int
 
@@ -160,17 +243,28 @@ func runBlockCase(t *testing.T, c blockCase) {
 	}
 
 	inp := &InputMock{
-		FetchDocumentBlockFunc: func(_, _ xid.ID, uid string) (document.Block, error) {
+		FetchBranchFunc: func(documentID, branchID xid.ID) (*document.Document, error) {
 			if c.FetchErr != nil {
-				return document.Block{}, c.FetchErr
+				return nil, c.FetchErr
 			}
 
-			b, ok := root.FindByUID(uid)
-			if !ok {
-				return document.Block{}, fmt.Errorf("block %s: %w", uid, _errUnknownBlock)
+			doc := stubBranchDocument(documentID, "org", branchID, document.DefaultBranch)
+			doc.Content = root
+
+			return doc, nil
+		},
+		FetchBaseBlockFunc: func(_ xid.ID, stored document.Block) (document.Block, error) {
+			if c.BaseErr != nil {
+				return document.Block{}, c.BaseErr
 			}
 
-			return b, nil
+			if uid, ok := stored.UID(); ok {
+				if b, ok := c.Base.FindByUID(uid); ok {
+					return b, nil
+				}
+			}
+
+			return stored, nil
 		},
 		CheckDataSourcesFunc: func([]document.Block) error { return c.CheckErr },
 		ApplyEditFunc:        func(xid.ID, xid.ID, []edit.Operation) error { return c.ApplyErr },
@@ -179,7 +273,8 @@ func runBlockCase(t *testing.T, c blockCase) {
 	res, err := c.Tool.Exec(inp)
 	testutil.AssertEqualError(t, c.Err, err)
 
-	assert.Len(t, inp.FetchDocumentBlockCalls(), c.FetchCalls)
+	assert.Len(t, inp.FetchBranchCalls(), c.FetchCalls)
+	assert.Len(t, inp.FetchBaseBlockCalls(), c.BaseCalls)
 	assert.Len(t, inp.CheckDataSourcesCalls(), c.CheckCalls)
 	assert.Len(t, inp.ApplyEditCalls(), c.ApplyCalls)
 
@@ -187,12 +282,14 @@ func runBlockCase(t *testing.T, c blockCase) {
 		return
 	}
 
-	if c.Result != nil {
+	switch {
+	case c.Check != nil:
+		c.Check(t, res)
+	case c.Result != nil:
 		assert.Equal(t, c.Result, res)
-	}
-
-	// without an exact result, the ids are those of the applied blocks.
-	if c.Result == nil {
+	default:
+		// without an exact result, the ids are those of the applied
+		// blocks.
 		out, ok := res.(blockIDsResult)
 		require.True(t, ok)
 
@@ -313,6 +410,11 @@ func Test_insertBlocks_Summary(t *testing.T) {
 			Tool: insertBlocks{docTarget: target, Position: _positionEnd, Content: "<p>a</p>"},
 			Err:  assert.AnError,
 		},
+		"Beside a row of a table": {
+			Input:  stubTableInput(),
+			Tool:   insertBlocks{docTarget: target, Position: _positionAfter, ReferenceBlockUID: "r1", Content: "<tr><td>a</td><td>b</td></tr>"},
+			Result: "Insert content after a block in Runbook",
+		},
 	}
 
 	for cn, c := range cc {
@@ -346,26 +448,31 @@ func Test_insertBlocks_Exec(t *testing.T) {
 
 	cc := map[string]blockCase{
 		"Malformed content": {
-			Tool: insertBlocks{docTarget: target, Position: _positionEnd, Content: "<p>x"},
-			Err:  assert.AnError,
+			Tool:       insertBlocks{docTarget: target, Position: _positionEnd, Content: "<p>x"},
+			FetchCalls: 1,
+			Err:        assert.AnError,
 		},
 		// an insert writes new blocks, so an id names nothing.
 		"Element with an id": {
-			Tool: insertBlocks{docTarget: target, Position: _positionEnd, Content: `<p id="a">x</p>`},
-			Err:  assert.AnError,
+			Tool:       insertBlocks{docTarget: target, Position: _positionEnd, Content: `<p id="a">x</p>`},
+			FetchCalls: 1,
+			Err:        assert.AnError,
 		},
 		"Content holding no block": {
-			Tool: insertBlocks{docTarget: target, Position: _positionEnd, Content: "  \n "},
-			Err:  assert.AnError,
+			Tool:       insertBlocks{docTarget: target, Position: _positionEnd, Content: "  \n "},
+			FetchCalls: 1,
+			Err:        assert.AnError,
 		},
 		"Error returned by Input.CheckDataSources": {
 			Tool:       insertBlocks{docTarget: target, Position: _positionEnd, Content: two},
+			FetchCalls: 1,
 			CheckErr:   assert.AnError,
 			CheckCalls: 1,
 			Err:        assert.AnError,
 		},
 		"Error returned by Input.ApplyEdit": {
 			Tool:       insertBlocks{docTarget: target, Position: _positionEnd, Content: two},
+			FetchCalls: 1,
 			ApplyErr:   assert.AnError,
 			CheckCalls: 1,
 			ApplyCalls: 1,
@@ -375,33 +482,61 @@ func Test_insertBlocks_Exec(t *testing.T) {
 		// before an empty paragraph the write itself put last.
 		"Appended in order": {
 			Tool:       insertBlocks{docTarget: target, Position: _positionEnd, Content: two},
+			FetchCalls: 1,
 			Ops:        []string{`"kind":"append","block":{"type":"paragraph","content":[{"type":"text","text":"one"}]`, `"kind":"insert","position":"after"`},
 			CheckCalls: 1,
 			ApplyCalls: 1,
 		},
 		"Prepended with the rest chained after the first": {
 			Tool:       insertBlocks{docTarget: target, Position: _positionStart, Content: two},
+			FetchCalls: 1,
 			Ops:        []string{`"kind":"prepend"`, `"kind":"insert","position":"after"`},
 			CheckCalls: 1,
 			ApplyCalls: 1,
 		},
 		"Inserted before a block": {
 			Tool:       insertBlocks{docTarget: target, Position: _positionBefore, ReferenceBlockUID: "a", Content: two},
+			FetchCalls: 1,
 			Ops:        []string{`"position":"before","reference_uid":"a"`, `"position":"after"`},
 			CheckCalls: 1,
 			ApplyCalls: 1,
 		},
 		"Inserted after a block": {
 			Tool:       insertBlocks{docTarget: target, Position: _positionAfter, ReferenceBlockUID: "a", Content: "<p>x</p>"},
+			FetchCalls: 1,
 			Ops:        []string{`"position":"after","reference_uid":"a"`},
 			CheckCalls: 1,
 			ApplyCalls: 1,
 		},
 		"Inserted below a block in a grid": {
 			Tool:       insertBlocks{docTarget: target, Position: _positionBelow, ReferenceBlockUID: _stubMetricUID, Content: "<metrics>{}</metrics>"},
+			FetchCalls: 1,
 			Ops:        []string{`"kind":"insert","position":"below","reference_uid":"m"`},
 			CheckCalls: 1,
 			ApplyCalls: 1,
+		},
+		"Error returned by Input.FetchBranch": {
+			Tool:       insertBlocks{docTarget: target, Position: _positionEnd, Content: two},
+			FetchErr:   assert.AnError,
+			FetchCalls: 1,
+			Err:        assert.AnError,
+		},
+		"Row after a row lands in its table": {
+			Tool:       insertBlocks{docTarget: target, Position: _positionAfter, ReferenceBlockUID: "r1", Content: "<tr><td>db</td><td>Cy</td></tr>"},
+			Root:       stubTableRoot("Ada"),
+			Ops:        []string{`"kind":"replace","block_uid":"t"`},
+			Check:      hasNewIDs(3),
+			FetchCalls: 1,
+			BaseCalls:  1,
+			CheckCalls: 1,
+			ApplyCalls: 1,
+		},
+		// a row cannot sit below another in a grid's sense.
+		"Row below a row": {
+			Tool:       insertBlocks{docTarget: target, Position: _positionBelow, ReferenceBlockUID: "r1", Content: "<tr><td>db</td></tr>"},
+			Root:       stubTableRoot("Ada"),
+			FetchCalls: 1,
+			Err:        assert.AnError,
 		},
 	}
 
@@ -445,6 +580,45 @@ func Test_insertBlocks_insertOps(t *testing.T) {
 			}
 
 			assert.Equal(t, c.Result, kinds)
+		})
+	}
+}
+
+func Test_insertBlocks_findNestedInsert(t *testing.T) {
+	t.Parallel()
+
+	target := docTarget{DocumentID: _testDocID, BranchID: _stubMainBranchID}
+	doc := &document.Document{Content: stubTableRoot("Ada")}
+
+	cc := map[string]struct {
+		Position position
+		UID      string
+		Pos      markup.Position
+		Found    bool
+	}{
+		"Before a row":         {Position: _positionBefore, UID: "r1", Pos: markup.PositionBefore, Found: true},
+		"After a row":          {Position: _positionAfter, UID: "r1", Pos: markup.PositionAfter, Found: true},
+		"Below a row":          {Position: _positionBelow, UID: "r1"},
+		"Beside a whole block": {Position: _positionAfter, UID: "t"},
+		"At the end":           {Position: _positionEnd},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			ib := insertBlocks{docTarget: target, Position: c.Position, ReferenceBlockUID: c.UID, Content: "<tr><td>x</td></tr>"}
+
+			nw, found := ib.findNestedInsert(doc)
+			assert.Equal(t, c.Found, found)
+
+			if !found {
+				return
+			}
+
+			assert.Equal(t, c.UID, nw.uid)
+			assert.Equal(t, c.Pos, nw.pos)
+			assert.Equal(t, ib.Content, nw.content)
 		})
 	}
 }
@@ -498,12 +672,14 @@ func Test_replaceBlocks_Summary(t *testing.T) {
 
 	target := docTarget{DocumentID: _testDocID, BranchID: _stubMainBranchID}
 
-	cc := map[string]struct {
+	type tcase struct {
 		Input  *InputMock
 		Tool   replaceBlocks
 		Result string
 		Err    error
-	}{
+	}
+
+	cc := map[string]tcase{
 		"Successful summary": {
 			Input:  stubDocumentInput(),
 			Tool:   replaceBlocks{docTarget: target, BlockUID: "a", Content: `<p id="a">x</p><p>y</p>`},
@@ -514,6 +690,12 @@ func Test_replaceBlocks_Summary(t *testing.T) {
 			Tool:  replaceBlocks{docTarget: target, BlockUID: "a", Content: `<p id="nope">x</p>`},
 			Err:   assert.AnError,
 		},
+		"Error returned by Input.FetchBaseBlock": func() tcase {
+			inp := stubDocumentInput()
+			inp.FetchBaseBlockFunc = func(xid.ID, document.Block) (document.Block, error) { return document.Block{}, assert.AnError }
+
+			return tcase{Input: inp, Tool: replaceBlocks{docTarget: target, BlockUID: "a", Content: "<p>x</p>"}, Err: assert.AnError}
+		}(),
 		"Block the document does not hold": {
 			Input: stubDocumentInput(),
 			Tool:  replaceBlocks{docTarget: target, BlockUID: "zzz", Content: "<p>x</p>"},
@@ -538,6 +720,11 @@ func Test_replaceBlocks_Summary(t *testing.T) {
 			},
 			Tool: replaceBlocks{docTarget: target, BlockUID: "g", Content: `<grid id="g"><metrics id="m">{}</metrics></grid>`},
 			Err:  _errGridReplaced,
+		},
+		"Cell of a table": {
+			Input:  stubTableInput(),
+			Tool:   replaceBlocks{docTarget: target, BlockUID: "c1", Content: "<td>Bo</td>"},
+			Result: "Replace a block in Runbook",
 		},
 	}
 
@@ -570,7 +757,7 @@ func Test_replaceBlocks_Exec(t *testing.T) {
 	target := docTarget{DocumentID: _testDocID, BranchID: _stubMainBranchID}
 
 	cc := map[string]blockCase{
-		"Error returned by Input.FetchDocumentBlock": {
+		"Error returned by Input.FetchBranch": {
 			Tool:       replaceBlocks{docTarget: target, BlockUID: "a", Content: "<p>x</p>"},
 			FetchErr:   assert.AnError,
 			FetchCalls: 1,
@@ -579,11 +766,13 @@ func Test_replaceBlocks_Exec(t *testing.T) {
 		"Malformed content": {
 			Tool:       replaceBlocks{docTarget: target, BlockUID: "a", Content: "<p>x"},
 			FetchCalls: 1,
+			BaseCalls:  1,
 			Err:        assert.AnError,
 		},
 		"Content holding no block": {
 			Tool:       replaceBlocks{docTarget: target, BlockUID: "a", Content: "  "},
 			FetchCalls: 1,
+			BaseCalls:  1,
 			Err:        assert.AnError,
 		},
 		// the callout's paragraph stays where it is, so keeping its id
@@ -591,12 +780,14 @@ func Test_replaceBlocks_Exec(t *testing.T) {
 		"Id of a block outside the one replaced": {
 			Tool:       replaceBlocks{docTarget: target, BlockUID: "a", Content: `<p id="cp">x</p>`},
 			FetchCalls: 1,
+			BaseCalls:  1,
 			Err:        assert.AnError,
 		},
 		"Error returned by Input.CheckDataSources": {
 			Tool:       replaceBlocks{docTarget: target, BlockUID: "a", Content: `<p id="a">x</p>`},
 			CheckErr:   assert.AnError,
 			FetchCalls: 1,
+			BaseCalls:  1,
 			CheckCalls: 1,
 			Err:        assert.AnError,
 		},
@@ -604,6 +795,7 @@ func Test_replaceBlocks_Exec(t *testing.T) {
 			Tool:       replaceBlocks{docTarget: target, BlockUID: "a", Content: `<p id="a">x</p>`},
 			ApplyErr:   assert.AnError,
 			FetchCalls: 1,
+			BaseCalls:  1,
 			CheckCalls: 1,
 			ApplyCalls: 1,
 			Err:        assert.AnError,
@@ -612,6 +804,7 @@ func Test_replaceBlocks_Exec(t *testing.T) {
 			Tool:       replaceBlocks{docTarget: target, BlockUID: "a", Content: `<p id="a">new <b>words</b></p>`},
 			Ops:        []string{`"kind":"replace","block_uid":"a","block":{"type":"paragraph","content":[{"type":"text","text":"new "},{"type":"text","text":"words","marks":[{"type":"bold"}]}]`},
 			FetchCalls: 1,
+			BaseCalls:  1,
 			CheckCalls: 1,
 			ApplyCalls: 1,
 		},
@@ -619,6 +812,7 @@ func Test_replaceBlocks_Exec(t *testing.T) {
 			Tool:       replaceBlocks{docTarget: target, BlockUID: "a", Content: `<p id="a">one</p><h2>two</h2>`},
 			Ops:        []string{`"kind":"replace","block_uid":"a"`, `"kind":"insert","position":"after","reference_uid":"a"`},
 			FetchCalls: 1,
+			BaseCalls:  1,
 			CheckCalls: 1,
 			ApplyCalls: 1,
 		},
@@ -626,6 +820,7 @@ func Test_replaceBlocks_Exec(t *testing.T) {
 			Tool:       replaceBlocks{docTarget: target, BlockUID: "c", Content: `<callout id="c" icon="lucide:info"><p id="cp">inside</p><p>more</p></callout>`},
 			Ops:        []string{`"kind":"replace","block_uid":"c","block":{"type":"calloutBlock","content":[{"type":"paragraph","content":[{"type":"text","text":"inside"}],"attrs":{"uid":"cp"}},{"type":"paragraph","content":[{"type":"text","text":"more"}]`},
 			FetchCalls: 1,
+			BaseCalls:  1,
 			CheckCalls: 1,
 			ApplyCalls: 1,
 		},
@@ -636,6 +831,7 @@ func Test_replaceBlocks_Exec(t *testing.T) {
 			Root:       stubSimulationRoot(),
 			Ops:        []string{`"simulationActive":false`},
 			FetchCalls: 1,
+			BaseCalls:  1,
 			CheckCalls: 1,
 			ApplyCalls: 1,
 		},
@@ -656,6 +852,43 @@ func Test_replaceBlocks_Exec(t *testing.T) {
 			FetchCalls: 1,
 			Err:        _errGridReplaced,
 		},
+		"Block the document does not hold": {
+			Tool:       replaceBlocks{docTarget: target, BlockUID: "zzz", Content: "<p>x</p>"},
+			FetchCalls: 1,
+			Err:        fmt.Errorf("block %s: %w", "zzz", _errUnknownBlock),
+		},
+		"Error returned by Input.FetchBaseBlock": {
+			Tool:       replaceBlocks{docTarget: target, BlockUID: "a", Content: `<p id="a">x</p>`},
+			BaseErr:    assert.AnError,
+			FetchCalls: 1,
+			BaseCalls:  1,
+			Err:        assert.AnError,
+		},
+		// the write is built from the base, so the realtime service can
+		// tell the text the model changed from the text it kept.
+		"Built from the block as the base holds it": {
+			Tool: replaceBlocks{docTarget: target, BlockUID: "a", Content: `<p id="a">hello</p>`},
+			Base: document.RootBlock{Content: []document.Block{{
+				Type:    document.BlockNodeParagraph,
+				Attrs:   document.Attributes{document.AttrUID: _stubContentUID},
+				Content: []document.Block{{Type: document.BlockNodeText, Text: "before"}},
+			}}},
+			Ops:        []string{`"base":{"type":"paragraph","content":[{"type":"text","text":"before"}]`},
+			FetchCalls: 1,
+			BaseCalls:  1,
+			CheckCalls: 1,
+			ApplyCalls: 1,
+		},
+		"Cell written alone lands in its table": {
+			Tool:       replaceBlocks{docTarget: target, BlockUID: "c1", Content: "<td>Bo</td>"},
+			Root:       stubTableRoot("Ada"),
+			Ops:        []string{`"kind":"replace","block_uid":"t"`},
+			Result:     blockIDsResult{BlockUIDs: []string{"c1"}},
+			FetchCalls: 1,
+			BaseCalls:  1,
+			CheckCalls: 1,
+			ApplyCalls: 1,
+		},
 	}
 
 	for cn, c := range cc {
@@ -663,6 +896,61 @@ func Test_replaceBlocks_Exec(t *testing.T) {
 			t.Parallel()
 
 			runBlockCase(t, c)
+		})
+	}
+}
+
+func Test_replaceBlocks_buildReplacement(t *testing.T) {
+	t.Parallel()
+
+	target := docTarget{DocumentID: _testDocID, BranchID: _stubMainBranchID}
+	stored := stubContentRoot()
+	base, ok := stored.FindByUID("a")
+	require.True(t, ok)
+
+	cc := map[string]struct {
+		Root    document.RootBlock
+		UID     string
+		Content string
+		BaseErr error
+		Blocks  int
+		Err     error
+	}{
+		"Block the document does not hold": {UID: "zzz", Content: "<p>x</p>", Err: fmt.Errorf("block %s: %w", "zzz", _errUnknownBlock)},
+		"Grid refused":                     {Root: stubSimulationRoot(), UID: "g", Content: "<p>x</p>", Err: _errGridReplaced},
+		"Error returned by Input.FetchBaseBlock": {
+			UID: "a", Content: "<p>x</p>", BaseErr: assert.AnError, Err: assert.AnError,
+		},
+		"Content that does not build": {UID: "a", Content: "<p>x", Err: assert.AnError},
+		"Built against the base":      {UID: "a", Content: `<p id="a">x</p><p>y</p>`, Blocks: 2},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			root := c.Root
+			if root.Content == nil {
+				root = stubContentRoot()
+			}
+
+			inp := &InputMock{
+				FetchBaseBlockFunc: func(_ xid.ID, stored document.Block) (document.Block, error) {
+					return stored, c.BaseErr
+				},
+			}
+
+			rb := replaceBlocks{docTarget: target, BlockUID: c.UID, Content: c.Content}
+
+			gotBase, blocks, err := rb.buildReplacement(inp, &document.Document{Content: root})
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, base, gotBase)
+			assert.Len(t, blocks, c.Blocks)
 		})
 	}
 }
@@ -716,11 +1004,13 @@ func Test_deleteBlock_Summary(t *testing.T) {
 
 	cc := map[string]struct {
 		Input  *InputMock
+		Tool   deleteBlock
 		Result ActionSummary
 		Err    error
 	}{
 		"Successful summary": {
 			Input: stubDocumentInput(),
+			Tool:  tool,
 			Result: ActionSummary{
 				Tool:         NameDeleteBlock,
 				DocumentID:   _testDocID,
@@ -732,7 +1022,18 @@ func Test_deleteBlock_Summary(t *testing.T) {
 			Input: &InputMock{
 				FetchBranchFunc: func(xid.ID, xid.ID) (*document.Document, error) { return nil, assert.AnError },
 			},
-			Err: assert.AnError,
+			Tool: tool,
+			Err:  assert.AnError,
+		},
+		"Row of a table": {
+			Input: stubTableInput(),
+			Tool:  deleteBlock{DocumentID: _testDocID, BranchID: _stubBranchID, BlockUID: "r1"},
+			Result: ActionSummary{
+				Tool:         NameDeleteBlock,
+				DocumentID:   _testDocID,
+				DocumentName: _stubDocumentName,
+				Summary:      "Delete a block in Runbook on branch draft",
+			},
 		},
 	}
 
@@ -740,7 +1041,7 @@ func Test_deleteBlock_Summary(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := tool.Summary(c.Input)
+			got, err := c.Tool.Summary(c.Input)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, c.Input.FetchBranchCalls(), 1)
@@ -759,18 +1060,47 @@ func Test_deleteBlock_Exec(t *testing.T) {
 
 	tool := deleteBlock{DocumentID: _testDocID, BranchID: _stubMainBranchID, BlockUID: "a"}
 
+	// a table left without rows is refused.
+	headerOnly := stubTableRoot("Ada")
+	headerOnly.Content[0].Content = headerOnly.Content[0].Content[:1]
+
 	cc := map[string]blockCase{
 		"Error returned by Input.ApplyEdit": {
 			Tool:       tool,
+			FetchCalls: 1,
 			ApplyErr:   assert.AnError,
 			ApplyCalls: 1,
 			Err:        assert.AnError,
 		},
 		"Deleted": {
 			Tool:       tool,
+			FetchCalls: 1,
 			Ops:        []string{`"kind":"delete","block_uid":"a"`},
 			Result:     deleteBlockResult{Deleted: "a"},
 			ApplyCalls: 1,
+		},
+		"Error returned by Input.FetchBranch": {
+			Tool:       tool,
+			FetchErr:   assert.AnError,
+			FetchCalls: 1,
+			Err:        assert.AnError,
+		},
+		"Row deleted from its table": {
+			Tool:       deleteBlock{DocumentID: _testDocID, BranchID: _stubMainBranchID, BlockUID: "r1"},
+			Root:       stubTableRoot("Ada"),
+			Ops:        []string{`"kind":"replace","block_uid":"t"`},
+			Result:     deleteBlockResult{Deleted: "r1"},
+			FetchCalls: 1,
+			BaseCalls:  1,
+			CheckCalls: 1,
+			ApplyCalls: 1,
+		},
+		"Row the table needs": {
+			Tool:       deleteBlock{DocumentID: _testDocID, BranchID: _stubMainBranchID, BlockUID: "r0"},
+			Root:       headerOnly,
+			FetchCalls: 1,
+			BaseCalls:  1,
+			Err:        assert.AnError,
 		},
 	}
 
@@ -963,6 +1293,267 @@ func Test_moveBlock_Exec(t *testing.T) {
 			t.Parallel()
 
 			runBlockCase(t, c)
+		})
+	}
+}
+
+// stubNestedRoot is content holding a table, a params, a titled pre, a
+// split doc and a table without an id, so every kind of block a nested
+// write meets is there.
+func stubNestedRoot() document.RootBlock {
+	block := func(typ document.BlockNodeType, uid string, children ...document.Block) document.Block {
+		return document.Block{Type: typ, Attrs: document.Attributes{document.AttrUID: uid}, Content: children}
+	}
+
+	root := stubTableRoot("Ada")
+	root.Content = append(root.Content,
+		block(document.BlockNodeParamList, "pl", block(document.BlockNodeParamListItem, "pi")),
+		block(document.BlockNodeTitledCodeBlock, "tc", block(document.BlockNodeCodeBlockTitle, "tct"), block(document.BlockNodeCodeBlock, "tcc")),
+		block(document.BlockNodeSplitDoc, "sd", block(document.BlockNodeSplitDocLeft, "sl"), block(document.BlockNodeSplitDocRight, "sr")),
+		document.Block{Type: document.BlockNodeTable, Content: []document.Block{block(document.BlockNodeTableRow, "nr")}},
+	)
+
+	return root
+}
+
+func Test_findNestedWrite(t *testing.T) {
+	t.Parallel()
+
+	target := docTarget{DocumentID: _testDocID, BranchID: _stubMainBranchID}
+	doc := &document.Document{Content: stubNestedRoot()}
+
+	cc := map[string]struct {
+		UID    string
+		Holder string
+	}{
+		"Row":                          {UID: "r1", Holder: "t"},
+		"Header cell":                  {UID: "h0", Holder: "t"},
+		"Cell":                         {UID: "c1", Holder: "t"},
+		"Param of params":              {UID: "pi", Holder: "pl"},
+		"Block of its own":             {UID: "t"},
+		"Title of a titled pre":        {UID: "tct"},
+		"Side of a split doc":          {UID: "sr"},
+		"Row of a table without an id": {UID: "nr"},
+		"Unknown id":                   {UID: "zzz"},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			nw, found := findNestedWrite(target, doc, c.UID, "<td>x</td>", markup.PositionInstead)
+			assert.Equal(t, c.Holder != "", found)
+
+			if !found {
+				return
+			}
+
+			assert.Equal(t, c.Holder, nw.holderUID)
+			assert.Equal(t, c.UID, nw.uid)
+			assert.Equal(t, "<td>x</td>", nw.content)
+			assert.Equal(t, markup.PositionInstead, nw.pos)
+			assert.Equal(t, target, nw.docTarget)
+			assert.Same(t, doc, nw.doc)
+		})
+	}
+}
+
+func Test_nestedWrite_summary(t *testing.T) {
+	t.Parallel()
+
+	doc := stubBranchDocument(_testDocID, "org", _stubMainBranchID, document.DefaultBranch)
+	doc.Content = stubTableRoot("Ada")
+
+	cc := map[string]struct {
+		Content string
+		BaseErr error
+		Err     error
+	}{
+		"Error returned by Input.FetchBaseBlock": {Content: "<td>Bo</td>", BaseErr: assert.AnError, Err: assert.AnError},
+		"Content that builds":                    {Content: "<td>Bo</td>"},
+		"Content that does not build":            {Content: "<td>Bo", Err: assert.AnError},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			nw, found := findNestedWrite(docTarget{DocumentID: _testDocID, BranchID: _stubMainBranchID}, doc, "c1", c.Content, markup.PositionInstead)
+			require.True(t, found)
+
+			inp := &InputMock{
+				FetchBaseBlockFunc: func(_ xid.ID, stored document.Block) (document.Block, error) {
+					return stored, c.BaseErr
+				},
+			}
+
+			got, err := nw.summary(inp, NameReplaceBlocks, "Replace a block in Runbook")
+			testutil.AssertEqualError(t, c.Err, err)
+			assert.Len(t, inp.FetchBaseBlockCalls(), 1)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, ActionSummary{
+				Tool:         NameReplaceBlocks,
+				DocumentID:   _testDocID,
+				DocumentName: _stubDocumentName,
+				Summary:      "Replace a block in Runbook",
+			}, got)
+		})
+	}
+}
+
+func Test_nestedWrite_exec(t *testing.T) {
+	t.Parallel()
+
+	target := docTarget{DocumentID: _testDocID, BranchID: _stubMainBranchID}
+
+	// base is the table as the caller read it, before Ada's cell changed.
+	base := stubTableRoot("Ada Lovelace")
+
+	cc := map[string]struct {
+		UID        string
+		Content    string
+		Pos        markup.Position
+		Base       document.RootBlock
+		BaseErr    error
+		CheckErr   error
+		ApplyErr   error
+		Result     any
+		Check      func(t *testing.T, res any)
+		Ops        []string
+		BaseCalls  int
+		CheckCalls int
+		ApplyCalls int
+		Err        error
+	}{
+		"Error returned by Input.FetchBaseBlock": {
+			UID: "c1", Content: "<td>Bo</td>", Pos: markup.PositionInstead,
+			BaseErr: assert.AnError, BaseCalls: 1, Err: assert.AnError,
+		},
+		"Error returned by Input.CheckDataSources": {
+			UID: "c1", Content: "<td>Bo</td>", Pos: markup.PositionInstead,
+			CheckErr: assert.AnError, BaseCalls: 1, CheckCalls: 1, Err: assert.AnError,
+		},
+		"Error returned by Input.ApplyEdit": {
+			UID: "c1", Content: "<td>Bo</td>", Pos: markup.PositionInstead,
+			ApplyErr: assert.AnError, BaseCalls: 1, CheckCalls: 1, ApplyCalls: 1, Err: assert.AnError,
+		},
+		"Row before a row": {
+			UID: "r1", Content: "<tr><td>db</td><td>Cy</td></tr>", Pos: markup.PositionBefore,
+			Ops:       []string{`"kind":"replace","block_uid":"t","block":{"type":"table"`},
+			Check:     hasNewIDs(3),
+			BaseCalls: 1, CheckCalls: 1, ApplyCalls: 1,
+		},
+		"Cell replaced keeps its id": {
+			UID: "c1", Content: "<td>Bo</td>", Pos: markup.PositionInstead,
+			Result:    blockIDsResult{BlockUIDs: []string{"c1"}},
+			BaseCalls: 1, CheckCalls: 1, ApplyCalls: 1,
+		},
+		"Built from the table as the base holds it": {
+			UID: "c0", Content: "<td>web</td>", Pos: markup.PositionInstead,
+			Base:      base,
+			Ops:       []string{`"text":"Ada Lovelace"`},
+			Result:    blockIDsResult{BlockUIDs: []string{"c0"}},
+			BaseCalls: 1, CheckCalls: 1, ApplyCalls: 1,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			nw, found := findNestedWrite(target, &document.Document{Content: stubTableRoot("Ada")}, c.UID, c.Content, c.Pos)
+			require.True(t, found)
+
+			inp := &InputMock{
+				FetchBaseBlockFunc: func(_ xid.ID, stored document.Block) (document.Block, error) {
+					if c.BaseErr != nil {
+						return document.Block{}, c.BaseErr
+					}
+
+					if b, ok := c.Base.FindByUID("t"); ok {
+						return b, nil
+					}
+
+					return stored, nil
+				},
+				CheckDataSourcesFunc: func([]document.Block) error { return c.CheckErr },
+				ApplyEditFunc:        func(xid.ID, xid.ID, []edit.Operation) error { return c.ApplyErr },
+			}
+
+			res, err := nw.exec(inp)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			assert.Len(t, inp.FetchBaseBlockCalls(), c.BaseCalls)
+			assert.Len(t, inp.CheckDataSourcesCalls(), c.CheckCalls)
+			assert.Len(t, inp.ApplyEditCalls(), c.ApplyCalls)
+
+			if err != nil {
+				return
+			}
+
+			if c.Check != nil {
+				c.Check(t, res)
+			} else {
+				assert.Equal(t, c.Result, res)
+			}
+
+			raw, err := json.Marshal(inp.ApplyEditCalls()[0].Ops)
+			require.NoError(t, err)
+
+			for _, want := range c.Ops {
+				assert.Contains(t, string(raw), want)
+			}
+		})
+	}
+}
+
+func Test_nestedWrite_rebuildHolder(t *testing.T) {
+	t.Parallel()
+
+	stored := stubTableRoot("Ada")
+	table, ok := stored.FindByUID("t")
+	require.True(t, ok)
+
+	cc := map[string]struct {
+		Content string
+		BaseErr error
+		Text    string
+		Err     error
+	}{
+		"Error returned by Input.FetchBaseBlock": {Content: "<td>Bo</td>", BaseErr: assert.AnError, Err: assert.AnError},
+		"Content that does not build":            {Content: "<td>Bo", Err: assert.AnError},
+		"Cell rebuilt into the table":            {Content: "<td>Bo</td>", Text: "Bo"},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			nw, found := findNestedWrite(docTarget{DocumentID: _testDocID, BranchID: _stubMainBranchID}, &document.Document{Content: stored}, "c1", c.Content, markup.PositionInstead)
+			require.True(t, found)
+
+			inp := &InputMock{
+				FetchBaseBlockFunc: func(_ xid.ID, stored document.Block) (document.Block, error) {
+					return stored, c.BaseErr
+				},
+			}
+
+			base, rebuilt, err := nw.rebuildHolder(inp)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, table, base)
+
+			cell, ok := rebuilt.FindByUID("c1")
+			require.True(t, ok)
+			assert.Contains(t, markup.Render([]document.Block{cell}), c.Text)
 		})
 	}
 }
