@@ -361,6 +361,40 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		)
 	})
 
+	it("keeps the queried relative range when the title changes", async ({
+		expect,
+	}) => {
+		vi.useFakeTimers({ toFake: ["Date"] })
+		vi.setSystemTime(new Date(2026, 5, 15, 12))
+		const calls = mockEndpoint("GET", QUERY_URL, () => seriesResult())
+		const config = metricConfig({
+			timeRange: TimeRangePreset.Last5Minutes,
+			title: "Original title",
+		})
+		const wrapper = await mountContainer(config)
+
+		await vi.waitFor(() => {
+			expect(chartNames(wrapper)).toEqual(["LineChart"])
+		}, WAIT_FOR_OPTIONS)
+		const chart = wrapper.findComponent({ name: "LineChart" })
+		const queriedRange = chart.props("timeRange") as {
+			from: Date
+			to: Date
+		}
+		const previousCalls = calls.length
+
+		vi.setSystemTime(new Date(2026, 5, 15, 12, 1))
+		await wrapper.setProps({
+			config: { ...config, title: "Updated title" },
+		})
+
+		await vi.waitFor(() => {
+			expect(chart.props("title")).toBe("Updated title")
+		}, WAIT_FOR_OPTIONS)
+		expect(chart.props("timeRange")).toEqual(queriedRange)
+		expect(calls).toHaveLength(previousCalls)
+	})
+
 	it("shows that the data is loading for a new time range after no data", async ({
 		expect,
 	}) => {

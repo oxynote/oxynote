@@ -357,11 +357,27 @@ const data = computed<{
 	)
 })
 
-const activeTimeRange = computed<{ from: Date; to: Date } | null>(() => {
-	// track data updates so relative time ranges re-resolve when data refreshes
-	// eslint-disable-next-line @typescript-eslint/no-unused-expressions
-	fetchMetricData.state.value
+const queriedTimeRange = ref<{ from: Date; to: Date } | null>(null)
+watch(
+	() =>
+		[
+			fetchMetricData.state.value.data,
+			fetchMetricData.isPlaceholderData.value,
+		] as const,
+	([result, isPlaceholderData]) => {
+		if (result === undefined || isPlaceholderData) {
+			return
+		}
 
+		const params = queryParams.value
+		queriedTimeRange.value = params
+			? { from: params.from, to: params.to }
+			: null
+	},
+	{ immediate: true },
+)
+
+const activeTimeRange = computed<{ from: Date; to: Date } | null>(() => {
 	if (drawnSimulationPreset.value) {
 		const preset =
 			metricVariables.timeRange(props.config.timeRange) ??
@@ -370,8 +386,7 @@ const activeTimeRange = computed<{ from: Date; to: Date } | null>(() => {
 		return resolveTimeRange(preset, simulationNow.value)
 	}
 
-	const params = queryParams.value
-	return params ? { from: params.from, to: params.to } : null
+	return queriedTimeRange.value
 })
 
 // a chart draws its own title, so this one is for every state that shows
