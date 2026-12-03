@@ -107,16 +107,24 @@ function truncToDecimals(num: number, decimals: number | null) {
 	return roundDecimal(num, decimals)
 }
 
+// Moves the decimal point of n by e places using its shortest exponent form,
+// so there is no binary artifact and large values never hit "1e+21e-3".
+function shiftDecimal(n: number, e: number) {
+	const [mantissa = "", exp = "0"] = n.toExponential().split("e")
+	return Number(`${mantissa}e${Number(exp) + e}`)
+}
+
 // Rounds on the shortest decimal form, so 1.005 -> 1.01 where toFixed gives
-// 1.00. Exponent-form inputs fall back to toFixed.
+// 1.00 and 1.5e-7 at 7 places gives 2e-7.
 function roundDecimal(num: number, decimals: number) {
-	const abs = Math.abs(num)
-	if (String(abs).includes("e")) {
-		return parseFloat(num.toFixed(decimals))
+	if (!Number.isFinite(num)) {
+		return num
 	}
-	const rounded = Number(
-		`${Math.round(Number(`${abs}e${decimals}`))}e-${decimals}`,
-	)
+	const shifted = shiftDecimal(Math.abs(num), decimals)
+	if (!Number.isFinite(shifted)) {
+		return num
+	}
+	const rounded = shiftDecimal(Math.round(shifted), -decimals)
 	return num < 0 ? -rounded : rounded
 }
 

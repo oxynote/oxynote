@@ -889,6 +889,28 @@ describe("yAxisLabelFormatter", () => {
 		},
 	)
 
+	it("rounds a time unit midpoint by decimal rules", ({ expect }) => {
+		expect(
+			yAxisLabelFormatter({ type: VisualizationTimeUnit.Seconds }, 1.005, 2),
+		).toBe("1.01 s")
+	})
+
+	it("rounds an exponent-form midpoint by decimal rules", ({ expect }) => {
+		expect(
+			yAxisLabelFormatter(
+				{ type: VisualizationMiscUnit.Percent0to100 },
+				1.5e-7,
+				7,
+			),
+		).toBe("2e-7%")
+	})
+
+	it("abbreviates a very large value instead of rendering NaN", ({
+		expect,
+	}) => {
+		expect(yAxisLabelFormatter({}, 1e18)).toBe("1000000T")
+	})
+
 	it("applies the configured decimal count to a scaled value", ({ expect }) => {
 		expect(
 			yAxisLabelFormatter(
