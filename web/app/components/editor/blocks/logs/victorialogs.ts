@@ -57,6 +57,15 @@ const LINE_KEY_PREFIX = "__oxynote_line."
 // search runs. The name is unlikely to clash with a real field.
 const SEARCH_FIELD = "__oxynote_search"
 
+// strips VictoriaLogs' internal fields from packed JSON so a search never
+// matches timestamps or stream metadata that the rows do not show as fields
+const INTERNAL_JSON_FIELDS = String.raw`([{,])"(?:_time|_stream|_stream_id)":"(?:[^"\\]|\\.)*"`
+
+// matches inside a packed JSON string value after a ":" key-value separator,
+// stopping at the closing quote so a search never matches field names or
+// JSON punctuation
+const JSON_VALUE_PREFIX = String.raw`":"(?:[^"\\]|\\(?:u[0-9a-f]{4}|.))*`
+
 // victoriaLogsDialect writes LogsQL and names keys as VictoriaLogs' unpack
 // pipes do
 export const victoriaLogsDialect: LogDialect = {
@@ -79,12 +88,12 @@ export const victoriaLogsDialect: LogDialect = {
 // a new line, because a comment at the end of the query would hide it.
 //
 // An indexed filter is a stream filter and any other one an exact match.
-// The search packs every field into a temporary JSON field, runs a
-// case-insensitive match on it, and removes it after (using pack_json
-// instead of *:~ keeps compatibility with VictoriaLogs before v1.50.0).
-// A filter on a key read from the line unpacks that key first, and
-// removes it after the match so the rows keep their fields.
-
+// The search packs every field into a temporary JSON field, strips
+// VictoriaLogs' internal fields, matches only within JSON string values
+// (using pack_json instead of *:~ keeps compatibility with VictoriaLogs
+// before v1.50.0), and removes the temporary field after. A filter on a
+// key read from the line unpacks that key first, and removes it after the
+// match so the rows keep their fields.
 function withViewFilters(
 	query: string,
 	filters: LogFilter[],
@@ -97,13 +106,15 @@ function withViewFilters(
 
 	const pipes = matchers.length ? [`filter ${matchers.join(" ")}`] : []
 
-	// the search runs on every stored field, not just _msg, so the fields
-	// are packed into one JSON string, matched, and the string is dropped.
-	// It comes before the line pipes, so it never packs their fields.
+	// the search runs on every stored field value, not just _msg, so the
+	// fields are packed into one JSON string, internal fields are stripped,
+	// values are matched, and the temporary field is dropped. It comes
+	// before the line pipes, so it never packs their fields.
 	if (term) {
 		pipes.push(
 			`pack_json as ${SEARCH_FIELD}`,
-			`filter ${SEARCH_FIELD}:~${quote(`(?i)${term.replace(REGEX_SPECIAL, "\\$&")}`)}`,
+			`replace_regexp (${quote(INTERNAL_JSON_FIELDS)}, "$1") at ${SEARCH_FIELD}`,
+			`filter ${searchMatcher(term)}`,
 			`delete ${SEARCH_FIELD}`,
 		)
 	}
@@ -122,6 +133,18 @@ function withViewFilters(
 	}
 
 	return pipes.reduce((result, pipe) => `${result}\n| ${pipe}`, query)
+}
+
+// searchMatcher builds a regex that matches term inside any JSON string
+// value of SEARCH_FIELD. The term is JSON-encoded first because pack_json
+// escapes quotes, backslashes, and "<" (as \u003c) inside field values.
+function searchMatcher(term: string): string {
+	const jsonTerm = JSON.stringify(term)
+		.slice(1, -1)
+		.replace(REGEX_SPECIAL, "\\$&")
+		.replaceAll("<", "(?:<|\\\\u003c)")
+
+	return `${SEARCH_FIELD}:~${quote(`(?i)${JSON_VALUE_PREFIX}${jsonTerm}`)}`
 }
 
 // before v1.54.0 VictoriaLogs unpacks a JSON line only when the line

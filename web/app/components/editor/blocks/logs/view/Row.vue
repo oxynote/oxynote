@@ -36,8 +36,9 @@ const searching = computed(() => props.search.trim().length > 0)
 
 // Loki's search runs on the line only, so only the message and the fields
 // taken from the line can match. While a search is on, the other parts
-// fade and a tooltip says why. Dialects with indexesAllFields search stored
-// fields and labels too (both keys and values).
+// fade and a tooltip says why. VictoriaLogs searches every stored field's
+// value, so there the fields and labels are searched too (values only,
+// never keys).
 const groups = computed(() =>
 	[
 		{
@@ -104,7 +105,7 @@ const groups = computed(() =>
 							<span class="text-muted-foreground">
 								<HighlightedText
 									:text="key"
-									:search="group.searched ? props.search : ''"
+									:search="group.searchKeys ? props.search : ''"
 								/>
 							</span>
 							<span class="text-muted-foreground/70">
