@@ -475,6 +475,35 @@ func Test_Build(t *testing.T) {
 				assert.Equal(t, [][]any{{nil, nil}, {nil, nil}, {nil, nil}}, columnAligns(got[0]))
 			},
 		},
+		"Table cell edited in a kept row": {
+			Markup: edit("tbl1", "<b>api</b>", "web"),
+			Stored: root,
+			Check: func(t *testing.T, got []document.Block) {
+				t.Helper()
+				require.Len(t, got, 1)
+				require.Len(t, got[0].Content, 3)
+				require.Len(t, got[0].Content[1].Content, 2)
+				assert.Equal(t, "web", got[0].Content[1].Content[0].FirstChild(document.BlockNodeParagraph).PlainText())
+			},
+		},
+		"Table column added to kept rows": {
+			Markup: strings.ReplaceAll(edit("tbl1", "", ""), "  </tr>", "    <td>x</td>\n  </tr>"),
+			Stored: root,
+			Check: func(t *testing.T, got []document.Block) {
+				t.Helper()
+				require.Len(t, got, 1)
+				assert.Equal(t, [][]any{{nil, "right", nil}, {nil, "right", nil}, {nil, "right", nil}}, columnAligns(got[0]))
+			},
+		},
+		"Table column removed from kept rows": {
+			Markup: `<table id="tbl1"><tr id="tr0"><th id="th1">Service</th></tr><tr id="tr1"><td id="td1"><b>api</b></td></tr><tr id="tr2"><td id="td3"></td></tr></table>`,
+			Stored: root,
+			Check: func(t *testing.T, got []document.Block) {
+				t.Helper()
+				require.Len(t, got, 1)
+				assert.Equal(t, [][]any{{nil}, {nil}, {nil}}, columnAligns(got[0]))
+			},
+		},
 		"Table with an unknown align": {Markup: `<table><tr><th align="middle">A</th></tr></table>`, Err: errors.New("line 1: align is center or right, or left out to start each line")},
 		"Table without rows":          {Markup: "<table></table>", Err: errors.New("line 1: <table> holds at least one <tr>")},
 		"Table holding a paragraph":   {Markup: "<table><p>x</p></table>", Err: errors.New("line 1: <table> holds only <tr>, not <p>")},
@@ -679,6 +708,36 @@ func Test_keepIfUnchanged(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, c.Result, keepIfUnchanged(c.Stored, c.Built))
+		})
+	}
+}
+
+func Test_inTable(t *testing.T) {
+	t.Parallel()
+
+	paragraph := document.Block{Type: document.BlockNodeParagraph}
+	cell := document.Block{Type: document.BlockNodeTableCell}
+	header := document.Block{Type: document.BlockNodeTableHeader}
+	row := document.Block{Type: document.BlockNodeTableRow, Content: []document.Block{cell}}
+	table := func(r document.Block) []document.Block {
+		return []document.Block{{Type: document.BlockNodeTable, Content: []document.Block{r}}}
+	}
+
+	cc := map[string]struct {
+		Block  document.Block
+		Result []document.Block
+	}{
+		"Row wrapped in a table":       {Block: row, Result: table(row)},
+		"Body cell wrapped in a row":   {Block: cell, Result: table(row)},
+		"Header cell wrapped in a row": {Block: header, Result: table(document.Block{Type: document.BlockNodeTableRow, Content: []document.Block{header}})},
+		"Other block left on its own":  {Block: paragraph, Result: []document.Block{paragraph}},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, inTable(c.Block))
 		})
 	}
 }

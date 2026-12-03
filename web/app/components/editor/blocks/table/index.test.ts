@@ -155,6 +155,23 @@ describe("TableBlockCell", () => {
 		expect.soft(TableBlockCell.name).toBe(TABLE_CELL_NAME)
 	})
 
+	it.for(["colspan", "rowspan"])(
+		"reads a pasted %s as a single cell",
+		(name, { expect }) => {
+			const attribute = (
+				ownAttributes(TableBlockCell) as Record<
+					string,
+					{ parseHTML: (element: HTMLElement) => unknown }
+				>
+			)[name]
+			const element = {
+				getAttribute: () => "3",
+			} as unknown as HTMLElement
+
+			expect(attribute?.parseHTML(element)).toBe(1)
+		},
+	)
+
 	it.for([
 		{
 			name: "center",

@@ -160,11 +160,13 @@ function selectCellText(view: EditorView, pos: number): boolean {
 }
 
 // cells cannot be merged, but the table commands still read both spans.
-// align is the alignment of the cell's column, drawn as its text-align.
+// So a pasted merged cell reads as one cell, and the table plugin fills
+// each row that is then short with empty cells. align is the alignment of
+// the cell's column, drawn as its text-align.
 function cellAttributes() {
 	return {
-		colspan: { default: 1 },
-		rowspan: { default: 1 },
+		colspan: { default: 1, parseHTML: () => 1 },
+		rowspan: { default: 1, parseHTML: () => 1 },
 		align: {
 			default: null,
 			parseHTML: (element: HTMLElement) =>

@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { NodeViewContent, nodeViewProps, NodeViewWrapper } from "@tiptap/vue-3"
+import type { Node as PMNode } from "@tiptap/pm/model"
 import type { Transaction } from "@tiptap/pm/state"
 import { cn } from "#layers/ui/app/lib/utils"
 import { DiffStatus } from "../../diff/position-map"
@@ -179,7 +180,8 @@ const menuColumnAlign = computed(() => {
 // the columns whose alignment changed, for the diff. The header cell of
 // such a column keeps the old cell as oldNode. The marker sits at the end
 // of the header cell, or at its start when the text now lines up at the
-// end.
+// end. Both are set from the left, because the box it sits in is only as
+// wide as the scroller and a wide table goes past it.
 const alignChanges = computed(() => {
 	if (props.node.attrs.diffStatus !== DiffStatus.Modified) {
 		return []
@@ -197,6 +199,7 @@ const alignChanges = computed(() => {
 		from: ColumnAlign
 		to: ColumnAlign
 		label: string
+		atEnd: boolean
 		style: Record<string, string>
 	}[] = []
 
@@ -211,7 +214,7 @@ const alignChanges = computed(() => {
 		}
 
 		const top = px(headerRow.start + headerRow.size / 2)
-		const end = tableSize.value.width - span.start - span.size
+		const atEnd = to !== "right"
 		changes.push({
 			column: column,
 			from: from,
@@ -220,10 +223,13 @@ const alignChanges = computed(() => {
 				from: t(ALIGNMENTS.get(from)?.label ?? ""),
 				to: t(ALIGNMENTS.get(to)?.label ?? ""),
 			}),
-			style:
-				to === "right"
-					? { top: top, left: px(span.start) }
-					: { top: top, right: px(end) },
+			atEnd: atEnd,
+			style: {
+				top: top,
+				left: atEnd
+					? `calc(${px(span.start + span.size)} - 0.5rem)`
+					: `calc(${px(span.start)} + 0.5rem)`,
+			},
 		})
 	})
 
@@ -281,7 +287,7 @@ let press: { axis: Axis; index: number; x: number; y: number } | null = null
 // a drag that ends on its handle still sends a click, which must not open
 // the menu
 let dropped = false
-let measuredNode: typeof props.node | null = null
+let measuredNode: PMNode | null = null
 
 onMounted(() => {
 	props.editor.on("transaction", onTransaction)
@@ -298,7 +304,8 @@ onBeforeUnmount(() => {
 	stopPress()
 })
 
-useResizeObserver(tableElem, measure)
+// a table at its least width keeps its size while the scroller narrows
+useResizeObserver([tableElem, scrollerElem], measure)
 
 watch(menu, (open) => {
 	deletePreview.value = false
@@ -327,13 +334,32 @@ function cellBox(row: number, column: number) {
 
 // the editor hands this view its new node before it writes the new cells
 // into the table. So the table is measured after the transaction, and only
-// when its node changed.
+// when its node changed. A menu or a drag holds the index of its row or
+// column. So when someone else adds, removes or moves one, the menu
+// closes and the drag stops, before they act on the wrong one.
 function onTransaction() {
 	updateCaret()
 
-	if (props.node !== measuredNode) {
-		measure()
+	if (props.node === measuredNode) {
+		return
 	}
+
+	if ((menu.value || drag.value) && shape(props.node) !== shape(measuredNode)) {
+		menu.value = null
+		stopPress()
+	}
+
+	measure()
+}
+
+// shape lists the uids of a table's rows and of its header cells, so it
+// changes when a row or a column is added, removed or moved
+function shape(table: PMNode | null): string {
+	const uids: unknown[] = []
+	table?.forEach((row) => uids.push(row.attrs.uid))
+	table?.firstChild?.forEach((cell) => uids.push(cell.attrs.uid))
+
+	return JSON.stringify(uids)
 }
 
 function updateCaret() {
@@ -656,7 +682,12 @@ function menuAction(
 					>
 						<ShadcnUiTooltipTrigger as-child>
 							<div
-								class="absolute z-10 mx-2 flex -translate-y-1/2 items-center gap-1 rounded-md bg-muted p-0.5 select-none"
+								:class="
+									cn(
+										'absolute z-10 flex -translate-y-1/2 items-center gap-1 rounded-md bg-muted p-0.5 select-none',
+										alignChange.atEnd && '-translate-x-full',
+									)
+								"
 								:style="alignChange.style"
 							>
 								<span class="sr-only">

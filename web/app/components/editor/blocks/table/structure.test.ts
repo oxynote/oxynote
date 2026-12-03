@@ -104,7 +104,11 @@ describe("alignColumn", () => {
 			[null, "right"],
 			[null, "right"],
 		])
-		expect.soft(uids(tr.doc)[0]).toEqual(["h", "a-h", "b-h"])
+		expect.soft(uids(tr.doc)).toEqual([
+			["h", "a-h", "b-h"],
+			["r1", "a-r1", "b-r1"],
+			["r2", "a-r2", "b-r2"],
+		])
 	})
 })
 
@@ -271,7 +275,11 @@ describe("moveColumn", () => {
 			["b1", "a1"],
 			["d2", "c2"],
 		])
-		expect.soft(uids(tr.doc)[0]).toEqual(["h", "b-h", "a-h"])
+		expect.soft(uids(tr.doc)).toEqual([
+			["h", "b-h", "a-h"],
+			["r1", "b-r1", "a-r1"],
+			["r2", "b-r2", "a-r2"],
+		])
 		expect
 			.soft(cellTypes(tr.doc)[0])
 			.toEqual([TABLE_HEADER_NAME, TABLE_HEADER_NAME])

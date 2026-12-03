@@ -781,11 +781,26 @@ func titleBlock(typ document.BlockNodeType, text string, parent document.Block) 
 // otherwise. The markup shows everything a writer can change, so the same
 // markup means the stored block is still right, hidden parts and all.
 func keepIfUnchanged(stored, built document.Block) document.Block {
-	if stored.Type == built.Type && Render([]document.Block{stored}) == Render([]document.Block{built}) {
+	if stored.Type == built.Type && Render(inTable(stored)) == Render(inTable(built)) {
 		return stored
 	}
 
 	return built
+}
+
+// inTable returns b ready to render. Only a table renders its rows and
+// cells, so a row or a cell is wrapped in one. Any other block renders on
+// its own.
+func inTable(b document.Block) []document.Block {
+	switch b.Type {
+	case document.BlockNodeTableRow:
+	case document.BlockNodeTableHeader, document.BlockNodeTableCell:
+		b = document.Block{Type: document.BlockNodeTableRow, Content: []document.Block{b}}
+	default:
+		return []document.Block{b}
+	}
+
+	return []document.Block{{Type: document.BlockNodeTable, Content: []document.Block{b}}}
 }
 
 // findDuplicateUID returns a uid that blocks and their nested blocks

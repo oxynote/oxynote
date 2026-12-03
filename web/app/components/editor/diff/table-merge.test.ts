@@ -57,6 +57,7 @@ describe("mergeTable", () => {
 	it("keeps the old header cell of a column whose alignment changed", ({
 		expect,
 	}) => {
+		const merge = mergeStub()
 		const aligned = tableJSON(ROWS, COLUMNS, TEXTS)
 		for (const row of aligned.content ?? []) {
 			const cell = row.content?.[1]
@@ -66,12 +67,7 @@ describe("mergeTable", () => {
 		}
 		const before = original()
 
-		const merged = mergeTable(
-			before,
-			aligned,
-			DEFAULT_MERGE_OPTIONS,
-			mergeStub(),
-		)
+		const merged = mergeTable(before, aligned, DEFAULT_MERGE_OPTIONS, merge)
 		const oldNodes = (merged.content ?? []).map((row) =>
 			(row.content ?? []).map((cell) => cell.attrs?.oldNode as unknown),
 		)
@@ -87,6 +83,16 @@ describe("mergeTable", () => {
 					.every((node) => !node),
 			)
 			.toBe(true)
+		// the alignment counts as a change, so every cell of the column has
+		// its lines diffed, and their text is the same on both sides
+		expect
+			.soft(merge.mock.calls)
+			.toEqual(
+				(before.content ?? []).map((row) => [
+					row.content?.[1]?.content,
+					row.content?.[1]?.content,
+				]),
+			)
 	})
 
 	it("fills an added row green and a removed row red in its old place", ({
@@ -120,6 +126,7 @@ describe("mergeTable", () => {
 	it("fills an added column green and a removed column red after it", ({
 		expect,
 	}) => {
+		const merge = mergeStub()
 		const merged = mergeTable(
 			original(),
 			tableJSON(
@@ -133,20 +140,22 @@ describe("mergeTable", () => {
 				],
 			),
 			DEFAULT_MERGE_OPTIONS,
-			mergeStub(),
+			merge,
 		)
 
-		expect(shape(merged)).toEqual([
+		expect.soft(shape(merged)).toEqual([
 			["=Service", "+Tier", "-Team", "=SLO"],
 			["=api-gateway", "+1", "-Platform", "=99.95%"],
 			["=checkout", "+1", "-Payments", "=99.9%"],
 			["=search", "+2", "-Discovery", "=99.5%"],
 		])
+		expect.soft(merge).not.toHaveBeenCalled()
 	})
 
 	it("draws a moved row twice, red where it was and green where it is", ({
 		expect,
 	}) => {
+		const merge = mergeStub()
 		const merged = mergeTable(
 			original(),
 			tableJSON(["h", "search", "api", "checkout"], COLUMNS, [
@@ -156,21 +165,23 @@ describe("mergeTable", () => {
 				TEXTS[2] ?? [],
 			]),
 			DEFAULT_MERGE_OPTIONS,
-			mergeStub(),
+			merge,
 		)
 
-		expect(shape(merged)).toEqual([
+		expect.soft(shape(merged)).toEqual([
 			["=Service", "=Team", "=SLO"],
 			["+search", "+Discovery", "+99.5%"],
 			["=api-gateway", "=Platform", "=99.95%"],
 			["=checkout", "=Payments", "=99.9%"],
 			["-search", "-Discovery", "-99.5%"],
 		])
+		expect.soft(merge).not.toHaveBeenCalled()
 	})
 
 	it("draws a moved column twice, red where it was and green where it is", ({
 		expect,
 	}) => {
+		const merge = mergeStub()
 		const merged = mergeTable(
 			original(),
 			tableJSON(
@@ -179,15 +190,16 @@ describe("mergeTable", () => {
 				TEXTS.map((row) => [row[0] ?? "", row[2] ?? "", row[1] ?? ""]),
 			),
 			DEFAULT_MERGE_OPTIONS,
-			mergeStub(),
+			merge,
 		)
 
-		expect(shape(merged)).toEqual([
+		expect.soft(shape(merged)).toEqual([
 			["=Service", "+SLO", "=Team", "-SLO"],
 			["=api-gateway", "+99.95%", "=Platform", "-99.95%"],
 			["=checkout", "+99.9%", "=Payments", "-99.9%"],
 			["=search", "+99.5%", "=Discovery", "-99.5%"],
 		])
+		expect.soft(merge).not.toHaveBeenCalled()
 	})
 
 	it("keeps the old text in a moved row's red copy and the new text in its green one", ({
@@ -215,6 +227,7 @@ describe("mergeTable", () => {
 	it("leaves a cell empty and red where a new column crosses a removed row", ({
 		expect,
 	}) => {
+		const merge = mergeStub()
 		const merged = mergeTable(
 			original(),
 			tableJSON(
@@ -227,13 +240,17 @@ describe("mergeTable", () => {
 				],
 			),
 			DEFAULT_MERGE_OPTIONS,
-			mergeStub(),
+			merge,
 		)
 
-		expect(shape(merged)[3]).toEqual(["-search", "-Discovery", "-", "-99.5%"])
+		expect
+			.soft(shape(merged)[3])
+			.toEqual(["-search", "-Discovery", "-", "-99.5%"])
+		expect.soft(merge).not.toHaveBeenCalled()
 	})
 
 	it("keeps the header row first and its cells header cells", ({ expect }) => {
+		const merge = mergeStub()
 		const merged = mergeTable(
 			original(),
 			tableJSON(["h", "new", "api", "checkout", "search"], COLUMNS, [
@@ -242,7 +259,7 @@ describe("mergeTable", () => {
 				...TEXTS.slice(1),
 			]),
 			DEFAULT_MERGE_OPTIONS,
-			mergeStub(),
+			merge,
 		)
 
 		expect
@@ -254,11 +271,13 @@ describe("mergeTable", () => {
 		expect
 			.soft(merged.content?.map((row) => row.attrs?.uid as unknown))
 			.toEqual(["h", "new", "api", "checkout", "search"])
+		expect.soft(merge).not.toHaveBeenCalled()
 	})
 
 	it("pairs an old column with only the new column sharing most of its cells", ({
 		expect,
 	}) => {
+		const merge = mergeStub()
 		const copied = tableJSON(
 			["h", "api"],
 			["service", "copy"],
@@ -275,20 +294,17 @@ describe("mergeTable", () => {
 			[["Service"], ["api-gateway"]],
 		)
 
-		const merged = mergeTable(
-			before,
-			copied,
-			DEFAULT_MERGE_OPTIONS,
-			mergeStub(),
-		)
+		const merged = mergeTable(before, copied, DEFAULT_MERGE_OPTIONS, merge)
 
-		expect(shape(merged)).toEqual([
+		expect.soft(shape(merged)).toEqual([
 			["=Service", "+Service"],
 			["=api-gateway", "+api-gateway"],
 		])
+		expect.soft(merge).not.toHaveBeenCalled()
 	})
 
 	it("treats a body row without a uid as removed and added", ({ expect }) => {
+		const merge = mergeStub()
 		const before = original()
 		const after = original()
 		for (const table of [before, after]) {
@@ -298,37 +314,42 @@ describe("mergeTable", () => {
 			}
 		}
 
-		const merged = mergeTable(before, after, DEFAULT_MERGE_OPTIONS, mergeStub())
+		const merged = mergeTable(before, after, DEFAULT_MERGE_OPTIONS, merge)
 
-		expect(shape(merged).slice(3)).toEqual([
+		expect.soft(shape(merged).slice(3)).toEqual([
 			["+search", "+Discovery", "+99.5%"],
 			["-search", "-Discovery", "-99.5%"],
 		])
+		expect.soft(merge).not.toHaveBeenCalled()
 	})
 
 	it("fills a cell missing from one side as added or removed", ({ expect }) => {
+		const merge = mergeStub()
 		const before = original()
 		const after = original()
 		before.content?.[1]?.content?.pop()
 		after.content?.[2]?.content?.pop()
 
-		const merged = mergeTable(before, after, DEFAULT_MERGE_OPTIONS, mergeStub())
+		const merged = mergeTable(before, after, DEFAULT_MERGE_OPTIONS, merge)
 
 		expect
 			.soft(shape(merged)[1])
 			.toEqual(["=api-gateway", "=Platform", "+99.95%"])
 		expect.soft(shape(merged)[2]).toEqual(["=checkout", "=Payments", "-99.9%"])
+		expect.soft(merge).not.toHaveBeenCalled()
 	})
 
 	it("reads a table without rows as having no columns", ({ expect }) => {
+		const merge = mergeStub()
 		const merged = mergeTable(
 			{ ...original(), content: [] },
 			original(),
 			DEFAULT_MERGE_OPTIONS,
-			mergeStub(),
+			merge,
 		)
 
-		expect(shape(merged)[0]).toEqual(["+Service", "+Team", "+SLO"])
+		expect.soft(shape(merged)[0]).toEqual(["+Service", "+Team", "+SLO"])
+		expect.soft(merge).not.toHaveBeenCalled()
 	})
 })
 

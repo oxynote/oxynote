@@ -168,7 +168,12 @@ describe("<TableView>", { concurrent: false }, () => {
 					to: t("editor.table.column-menu.align-center"),
 				}),
 			)
-			expect.soft(marker.attributes("style")).toContain("right:")
+			// the stubbed cells have no inner width, so the header cell ends
+			// where it starts
+			expect
+				.soft(marker.attributes("style"))
+				.toContain(`left: calc(${String(COLUMN_WIDTH)}px - 0.5rem)`)
+			expect.soft(marker.classes()).toContain("-translate-x-full")
 			expect.soft(marker.find(".bg-diff-removed").exists()).toBe(true)
 			expect.soft(marker.find(".bg-diff-added").exists()).toBe(true)
 		})
@@ -213,9 +218,12 @@ describe("<TableView>", { concurrent: false }, () => {
 				prepare: alignHeader("center", "right"),
 			})
 
-			expect(wrapper.get(ALIGN_MARKER).attributes("style")).toContain(
-				`left: ${String(COLUMN_WIDTH)}px`,
-			)
+			const marker = wrapper.get(ALIGN_MARKER)
+
+			expect
+				.soft(marker.attributes("style"))
+				.toContain(`left: calc(${String(COLUMN_WIDTH)}px + 0.5rem)`)
+			expect.soft(marker.classes()).not.toContain("-translate-x-full")
 		})
 
 		it("marks nothing when the old cell has the same alignment", async ({
@@ -454,6 +462,48 @@ describe("<TableView>", { concurrent: false }, () => {
 				scrollIntoView: false,
 			})
 		})
+
+		it("closes when someone else adds a row", async ({ expect }) => {
+			const { wrapper, on, setNode } = await mountTable()
+			await openMenu(wrapper, "row", 1)
+			expect(rowHandle(wrapper)?.attributes("aria-expanded")).toBe("true")
+
+			await setNode(
+				tableNode(
+					["h", "x", "r1", "r2"],
+					[
+						["Service", "Team"],
+						["x1", "y1"],
+						["a1", "b1"],
+						["c2", "d2"],
+					],
+				),
+			)
+			endTransaction(on)
+			await flushPromises()
+
+			expect(rowHandle(wrapper)?.attributes("aria-expanded")).toBe("false")
+		})
+
+		it("stays open when someone else types in a cell", async ({ expect }) => {
+			const { wrapper, on, setNode } = await mountTable()
+			await openMenu(wrapper, "row", 1)
+
+			await setNode(
+				tableNode(
+					["h", "r1", "r2"],
+					[
+						["Service", "Team"],
+						["a1!", "b1"],
+						["c2", "d2"],
+					],
+				),
+			)
+			endTransaction(on)
+			await flushPromises()
+
+			expect(rowHandle(wrapper)?.attributes("aria-expanded")).toBe("true")
+		})
 	})
 
 	describe("when a column menu is open", () => {
@@ -658,6 +708,30 @@ describe("<TableView>", { concurrent: false }, () => {
 				.toEqual(["c2", "d2"])
 		})
 
+		it("stops when someone else removes a row", async ({ expect }) => {
+			const { wrapper, on, setNode, dispatch } = await mountTable()
+			await hover(wrapper, 1, 0)
+			press(rowHandle(wrapper), 0, 60)
+			window.dispatchEvent(pointer("pointermove", 0, 110))
+			await flushPromises()
+
+			await setNode(
+				tableNode(
+					["h", "r1"],
+					[
+						["Service", "Team"],
+						["a1", "b1"],
+					],
+				),
+			)
+			endTransaction(on)
+			window.dispatchEvent(pointer("pointerup", 0, 110))
+			await flushPromises()
+
+			expect.soft(dispatch).not.toHaveBeenCalled()
+			expect.soft(document.body.querySelector(GHOST)).toBeNull()
+		})
+
 		it("removes the copy once the drag ends", async ({ expect }) => {
 			const { wrapper } = await mountTable()
 			await hover(wrapper, 1, 0)
@@ -828,6 +902,12 @@ async function mountTable(
 		doc: () => state.doc,
 		setNode,
 	}
+}
+
+// tableNode builds the test table with the given rows over its two
+// columns
+function tableNode(rowIds: string[], texts: string[][]): PMNode {
+	return tableSchema.nodeFromJSON(tableJSON(rowIds, ["a", "b"], texts))
 }
 
 // alignHeader gives the second column's header cell the alignment to, and
