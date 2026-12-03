@@ -20,6 +20,9 @@ const DRAG_THRESHOLD = 4
 // a column is never narrower than this. A table that needs more room
 // scrolls sideways.
 const MIN_COLUMN_WIDTH_REM = 7.5
+// the drop line's thickness in pixels, as its h-0.75 and w-0.75 classes
+// draw it
+const DROP_LINE_SIZE = 3
 
 type Axis = "row" | "column"
 
@@ -39,12 +42,20 @@ const editorStore = useEditorStore()
 
 const tableElem = useTemplateRef<HTMLTableElement>("tableElem")
 const scrollerElem = useTemplateRef<HTMLElement>("scrollerElem")
+const ghostBodyElem = useTemplateRef<HTMLElement>("ghostBodyElem")
 const hovered = ref<TableCellIndex | null>(null)
 const caret = ref<TableCellIndex | null>(null)
 const pointerInside = ref(false)
 const menu = ref<{ axis: Axis; index: number } | null>(null)
 const deletePreview = ref(false)
-const drag = ref<{ axis: Axis; from: number; to: number } | null>(null)
+// x and y are where the pointer is in the window
+const drag = ref<{
+	axis: Axis
+	from: number
+	to: number
+	x: number
+	y: number
+} | null>(null)
 const rows = ref<Span[]>([])
 const columns = ref<Span[]>([])
 const tableSize = ref({ width: 0, height: 0 })
@@ -127,6 +138,30 @@ const markedCells = computed(() => {
 		style: cellBox(row, column),
 	}))
 })
+const tableClass = computed(() =>
+	cn(
+		"my-0! w-full table-fixed! border-separate border-spacing-0 text-[length:inherit]! leading-[inherit]!",
+		"[&_:is(td,th)]:border-t [&_:is(td,th)]:border-l [&_:is(td,th)]:border-border [&_:is(td,th)]:px-3! [&_:is(td,th)]:py-1.75! [&_:is(td,th)]:text-start [&_:is(td,th)]:align-top",
+		"[&_p]:my-0! [&_tr:first-child>*]:border-t-0 [&_tr>*:first-child]:border-l-0",
+		"[&_.selectedCell]:bg-accent/50 [&_th]:font-medium",
+		!filledWhole.value && "[&_th]:bg-muted",
+	),
+)
+// the copy of a dragged column hangs from the pointer by its top centre,
+// where the column's handle is. A row's copy sits by its left centre.
+const ghostStyle = computed(() => {
+	const current = drag.value
+	if (!current) {
+		return null
+	}
+
+	const width =
+		current.axis === "row"
+			? tableSize.value.width
+			: (columns.value[current.from]?.size ?? 0)
+
+	return { left: px(current.x), top: px(current.y), width: px(width) }
+})
 const dropLineStyle = computed(() => {
 	const current = drag.value
 	if (
@@ -140,8 +175,11 @@ const dropLineStyle = computed(() => {
 	const spans = current.axis === "row" ? rows.value : columns.value
 	const end =
 		current.axis === "row" ? tableSize.value.height : tableSize.value.width
-	// the line is centred on the border, as thick as a block's drop line
-	const at = (spans[current.to]?.start ?? end) - 1.5
+	// the line is centred on the border, as thick as a block's drop line.
+	// At the table's edges it stays inside, so the scroll box never has
+	// anything to scroll to.
+	const centred = (spans[current.to]?.start ?? end) - DROP_LINE_SIZE / 2
+	const at = Math.min(Math.max(centred, 0), end - DROP_LINE_SIZE)
 
 	return current.axis === "row"
 		? { top: px(at), left: "0", width: px(tableSize.value.width) }
@@ -324,12 +362,53 @@ function onPressMove(event: PointerEvent) {
 		return
 	}
 
+	const starting = !drag.value
 	menu.value = null
 	drag.value = {
 		axis: press.axis,
 		from: press.index,
 		to: dropIndex(press.axis, event),
+		x: event.clientX,
+		y: event.clientY,
 	}
+
+	if (starting) {
+		void nextTick(fillGhost)
+	}
+}
+
+// fillGhost copies the cells of the dragged row or column into the ghost
+function fillGhost() {
+	const body = ghostBodyElem.value
+	const table = tableElem.value
+	const current = drag.value
+
+	if (!body || !table || !current) {
+		return
+	}
+
+	if (current.axis === "row") {
+		const row = table.rows[current.from]
+		body.replaceChildren(...(row ? [row.cloneNode(true)] : []))
+
+		return
+	}
+
+	body.replaceChildren(
+		...Array.from(table.rows, (row, index) => {
+			// a cell alone is only as tall as its own text, so each row
+			// keeps the height it has in the table
+			const copy = document.createElement("tr")
+			copy.style.height = px(rows.value[index]?.size ?? 0)
+			const cell = row.cells[current.from]
+
+			if (cell) {
+				copy.append(cell.cloneNode(true))
+			}
+
+			return copy
+		}),
+	)
 }
 
 function onPressEnd() {
@@ -456,15 +535,7 @@ function menuAction(
 				<div class="relative">
 					<table
 						ref="tableElem"
-						:class="
-							cn(
-								'my-0! w-full table-fixed! border-separate border-spacing-0 text-[length:inherit]! leading-[inherit]!',
-								'[&_:is(td,th)]:border-t [&_:is(td,th)]:border-l [&_:is(td,th)]:border-border [&_:is(td,th)]:px-3! [&_:is(td,th)]:py-1.75! [&_:is(td,th)]:text-start [&_:is(td,th)]:align-top',
-								'[&_p]:my-0! [&_tr:first-child>*]:border-t-0 [&_tr>*:first-child]:border-l-0',
-								'[&_.selectedCell]:bg-accent/50 [&_th]:font-medium',
-								!filledWhole && '[&_th]:bg-muted',
-							)
-						"
+						:class="tableClass"
 						:style="{
 							minWidth: `${String(columnCount * MIN_COLUMN_WIDTH_REM)}rem`,
 						}"
@@ -499,17 +570,37 @@ function menuAction(
 					/>
 				</div>
 			</div>
+			<!-- the ghost lives in the body, so it floats over the sidebar too.
+			There it needs the editor's text styles of its own. -->
+			<Teleport v-if="ghostStyle" to="body">
+				<div
+					:class="
+						cn(
+							'pointer-events-none fixed z-draggable overflow-hidden rounded-lg border border-border bg-background text-2base opacity-75',
+							'prose max-w-none prose-neutral dark:prose-invert',
+							drag?.axis === 'row' ? '-translate-y-1/2' : '-translate-x-1/2',
+						)
+					"
+					:style="ghostStyle"
+				>
+					<table :class="tableClass">
+						<tbody ref="ghostBodyElem" />
+					</table>
+				</div>
+			</Teleport>
 			<ShadcnUiDropdownMenu
 				v-if="columnHandleLeft !== null"
 				:open="menu?.axis === 'column'"
 				@update:open="(open: boolean) => setMenuOpen('column', open)"
 			>
+				<!-- the fill sits inside the border, so its corners are rounded-md
+				less the border width -->
 				<ShadcnUiDropdownMenuTrigger as-child>
 					<button
 						type="button"
 						:class="
 							cn(
-								'absolute -top-1.5 z-10 flex h-3 w-6 -translate-x-1/2 cursor-grab touch-none items-center justify-center rounded-md border border-border bg-background text-foreground/50 before:absolute before:inset-0 before:rounded-[inherit] before:transition-colors hover:before:bg-sidebar-accent/50 active:before:bg-sidebar-accent data-[state=open]:before:bg-sidebar-accent/50',
+								'absolute -top-1.5 z-10 flex h-3 w-6 -translate-x-1/2 cursor-grab touch-none items-center justify-center rounded-md border border-border bg-background text-foreground/50 before:absolute before:inset-0 before:rounded-[calc(var(--radius)-0.1875rem)] before:transition-colors hover:before:bg-sidebar-accent/50 active:before:bg-sidebar-accent data-[state=open]:before:bg-sidebar-accent/50',
 								drag?.axis === 'column' && 'before:bg-sidebar-accent',
 							)
 						"
@@ -597,12 +688,14 @@ function menuAction(
 				:open="menu?.axis === 'row'"
 				@update:open="(open: boolean) => setMenuOpen('row', open)"
 			>
+				<!-- the fill sits inside the border, so its corners are rounded-md
+				less the border width -->
 				<ShadcnUiDropdownMenuTrigger as-child>
 					<button
 						type="button"
 						:class="
 							cn(
-								'absolute -left-1.5 z-10 flex h-6 w-3 -translate-y-1/2 cursor-grab touch-none items-center justify-center rounded-md border border-border bg-background text-foreground/50 before:absolute before:inset-0 before:rounded-[inherit] before:transition-colors hover:before:bg-sidebar-accent/50 active:before:bg-sidebar-accent data-[state=open]:before:bg-sidebar-accent/50',
+								'absolute -left-1.5 z-10 flex h-6 w-3 -translate-y-1/2 cursor-grab touch-none items-center justify-center rounded-md border border-border bg-background text-foreground/50 before:absolute before:inset-0 before:rounded-[calc(var(--radius)-0.1875rem)] before:transition-colors hover:before:bg-sidebar-accent/50 active:before:bg-sidebar-accent data-[state=open]:before:bg-sidebar-accent/50',
 								drag?.axis === 'row' && 'before:bg-sidebar-accent',
 							)
 						"

@@ -29,7 +29,9 @@ type MergeContent = (
 // columns are matched by the uids of their cells. A row or column that
 // changed its order counts as moved. Where a row and a column cross,
 // removed wins over added, and only a cell whose row and column were both
-// kept gets text marks.
+// kept gets text marks. A line such a cell gained or lost keeps its added
+// or removed status, and the diff decorations draw it as text too (see
+// TEXT_LINE_PARENTS).
 export function mergeTable(
 	original: JSONContent,
 	modified: JSONContent,

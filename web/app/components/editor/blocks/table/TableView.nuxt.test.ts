@@ -2,7 +2,7 @@ import type { Editor } from "@tiptap/core"
 import type { Node as PMNode } from "@tiptap/pm/model"
 import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state"
 import type { VueWrapper } from "@vue/test-utils"
-import { enableAutoUnmount, flushPromises } from "@vue/test-utils"
+import { DOMWrapper, enableAutoUnmount, flushPromises } from "@vue/test-utils"
 import { afterEach, beforeEach, describe, it, vi } from "vitest"
 import { DropdownMenuContent } from "#layers/ui/app/components/shadcn/ui/dropdown-menu"
 import {
@@ -19,6 +19,8 @@ import { tableJSON, tableSchema } from "./test-helpers"
 // the row or column a menu highlights, and the line marking a drop
 const HIGHLIGHT = ".bg-drag-target\\/20, .bg-destructive\\/10"
 const DROP_LINE = ".rounded-full.bg-drag-target"
+// the copy of the dragged row or column that follows the pointer
+const GHOST = ".opacity-75"
 
 // the width the stubbed scroll box shows
 const SCROLLER_WIDTH = 200
@@ -482,7 +484,20 @@ describe("<TableView>", { concurrent: false }, () => {
 			expect(texts(doc())[1]).toEqual(["c2", "d2"])
 		})
 
-		it("draws a line at the drop and highlights nothing", async ({
+		it("centres the line on the border it drops at", async ({ expect }) => {
+			const { wrapper } = await mountTable()
+			await hover(wrapper, 2, 0)
+			press(rowHandle(wrapper), 0, 100)
+
+			window.dispatchEvent(pointer("pointermove", 0, 45))
+			await nextTick()
+
+			expect(wrapper.get(DROP_LINE).attributes("style")).toContain(
+				`top: ${String(ROW_HEIGHT - 1.5)}px`,
+			)
+		})
+
+		it("keeps the line at the table's end inside its edge and highlights nothing", async ({
 			expect,
 		}) => {
 			const { wrapper } = await mountTable()
@@ -495,7 +510,65 @@ describe("<TableView>", { concurrent: false }, () => {
 			expect.soft(wrapper.find(HIGHLIGHT).exists()).toBe(false)
 			expect
 				.soft(wrapper.get(DROP_LINE).attributes("style"))
-				.toContain(`left: ${String(2 * COLUMN_WIDTH - 1.5)}px`)
+				.toContain(`left: ${String(2 * COLUMN_WIDTH - 3)}px`)
+		})
+
+		it("hangs a copy of the dragged column from the pointer", async ({
+			expect,
+		}) => {
+			const { wrapper } = await mountTable()
+			await hover(wrapper, 1, 1)
+			press(columnHandle(wrapper), 150, 0)
+
+			window.dispatchEvent(pointer("pointermove", 60, 30))
+			await flushPromises()
+			const ghost = ghostElem()
+
+			expect.soft(ghost.attributes("style")).toContain("left: 60px")
+			expect.soft(ghost.attributes("style")).toContain("top: 30px")
+			expect.soft(ghost.classes()).toContain("-translate-x-1/2")
+			expect
+				.soft(ghost.attributes("style"))
+				.toContain(`width: ${String(COLUMN_WIDTH)}px`)
+			expect
+				.soft(ghost.findAll("tr").map((row) => row.text()))
+				.toEqual(["Team", "b1", "d2"])
+			expect
+				.soft(ghost.findAll("tr").map((row) => row.attributes("style")))
+				.toEqual(Array(3).fill(`height: ${String(ROW_HEIGHT)}px;`))
+		})
+
+		it("shows a copy of the dragged row as wide as the table", async ({
+			expect,
+		}) => {
+			const { wrapper } = await mountTable()
+			await hover(wrapper, 2, 0)
+			press(rowHandle(wrapper), 0, 100)
+
+			window.dispatchEvent(pointer("pointermove", 0, 45))
+			await flushPromises()
+			const ghost = ghostElem()
+
+			expect.soft(ghost.classes()).toContain("-translate-y-1/2")
+			expect
+				.soft(ghost.attributes("style"))
+				.toContain(`width: ${String(2 * COLUMN_WIDTH)}px`)
+			expect
+				.soft(ghost.findAll("td").map((cell) => cell.text()))
+				.toEqual(["c2", "d2"])
+		})
+
+		it("removes the copy once the drag ends", async ({ expect }) => {
+			const { wrapper } = await mountTable()
+			await hover(wrapper, 1, 0)
+			press(columnHandle(wrapper), 50, 0)
+			window.dispatchEvent(pointer("pointermove", 190, 0))
+			await flushPromises()
+
+			window.dispatchEvent(pointer("pointerup", 190, 0))
+			await flushPromises()
+
+			expect(document.body.querySelector(GHOST)).toBeNull()
 		})
 
 		it("draws no line over the dragged row's own place", async ({ expect }) => {
@@ -761,6 +834,16 @@ function pointer(type: string, clientX: number, clientY: number): PointerEvent {
 		clientX: clientX,
 		clientY: clientY,
 	})
+}
+
+// the ghost is teleported into <body>
+function ghostElem(): DOMWrapper<Element> {
+	const ghost = document.body.querySelector(GHOST)
+	if (!ghost) {
+		throw new Error("no ghost is shown")
+	}
+
+	return new DOMWrapper(ghost)
 }
 
 function texts(doc: PMNode): string[][] {
