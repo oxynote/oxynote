@@ -223,7 +223,6 @@ describe("<NameEditor>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountEditor()
 		vi.useFakeTimers()
-
 		await holdTitle(wrapper.get(".group\\/name-editor"))
 
 		expect.soft(highlightPanels()).toHaveLength(1)
@@ -236,7 +235,6 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		const wrapper = await mountEditor()
 		vi.useFakeTimers()
 		await holdTitle(wrapper.get(".group\\/name-editor"))
-
 		await liftFinger("pointerup")
 
 		expect.soft(hookHandle(wrapper).attributes("aria-expanded")).toBe("true")
@@ -257,7 +255,6 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		const wrapper = await mountEditor()
 		vi.useFakeTimers()
 		await holdTitle(wrapper.get(".group\\/name-editor"))
-
 		await liftFinger("pointercancel")
 
 		expect.soft(highlightPanels()).toHaveLength(0)
@@ -288,7 +285,6 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		const wrapper = await mountEditor()
 		vi.useFakeTimers()
 		await holdTitle(wrapper.findComponent(IconPicker).get("button"))
-
 		await liftFinger("pointerup")
 
 		expect(hookHandle(wrapper).attributes("aria-expanded")).toBe("true")
@@ -297,7 +293,6 @@ describe("<NameEditor>", { concurrent: false }, () => {
 	it("leaves a hold beside the title alone", async ({ expect }) => {
 		const wrapper = await mountEditor()
 		vi.useFakeTimers()
-
 		await holdTitle(wrapper.get(".group\\/name-line"))
 
 		expect.soft(highlightPanels()).toHaveLength(0)
@@ -410,7 +405,6 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		const editor = emittedFrom(wrapper, "editor-ready")[0]?.[0] as Editor
 		const disableCollaboration = vi.fn()
 		reloadPage.mockReset()
-
 		editor.emit("contentError", {
 			editor,
 			error: new Error("invalid content"),
@@ -476,7 +470,6 @@ describe("<NameEditor>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountEditor({ target: null })
 		useEditorStore().setReviewableDiffActive(true)
-
 		await nextTick()
 
 		expect(wrapper.findComponent(DiffTitle).exists()).toBe(false)
@@ -559,7 +552,6 @@ describe("<NameEditor>", { concurrent: false }, () => {
 
 	it("marks the title when the hook handle is hovered", async ({ expect }) => {
 		const wrapper = await mountEditor()
-
 		await hookHandle(wrapper).trigger("mouseenter")
 
 		expect(highlightPanels()).toHaveLength(1)
@@ -571,7 +563,6 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		await handle.trigger("pointerdown", { button: 0 })
 		await handle.trigger("click")
 		await nextTick()
-
 		await handle.trigger("mouseleave")
 
 		expect(highlightPanels()).toHaveLength(1)
@@ -597,7 +588,6 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		const wrapper = await mountEditor({
 			contentEditor: { view: { dom: content } },
 		})
-
 		await hookHandle(wrapper).trigger("mouseenter")
 
 		const panel = highlightPanels()[0] as HTMLElement | undefined
@@ -610,7 +600,6 @@ describe("<NameEditor>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountEditor()
 		await hookHandle(wrapper).trigger("mouseenter")
-
 		await hookHandle(wrapper).trigger("mouseleave")
 
 		expect(highlightPanels()).toHaveLength(0)
@@ -661,7 +650,6 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		const wrapper = await mountEditor()
 		const handle = hookHandle(wrapper)
 		vi.spyOn(handle.element, "matches").mockReturnValue(true)
-
 		await handle.trigger("focus")
 
 		expect(highlightPanels()).toHaveLength(1)
@@ -674,7 +662,6 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		const handle = hookHandle(wrapper)
 		vi.spyOn(handle.element, "matches").mockReturnValue(true)
 		await handle.trigger("focus")
-
 		await handle.trigger("blur")
 
 		expect(highlightPanels()).toHaveLength(0)
@@ -759,7 +746,6 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		})
 		useEditorStore().setReviewableDiffActive(true)
 		await nextTick()
-
 		await wrapper.get(".group\\/name-line").trigger("mouseenter")
 
 		expect(wrapper.getComponent(HookDiffMarker).props("lifted")).toBe(true)
@@ -843,7 +829,6 @@ describe("<NameEditor>", { concurrent: false }, () => {
 
 	it("offers to approve a reviewable branch", async ({ expect }) => {
 		useEditorStore().setBranchReviewableActionsActive(true)
-
 		const wrapper = await mountEditor()
 
 		expect(wrapper.text()).toContain(
@@ -862,7 +847,6 @@ describe("<NameEditor>", { concurrent: false }, () => {
 			["documents", DOCUMENT_ID, "branches", BRANCH_ID, "reviewers"],
 			[{ userId: ME, currentlyApproved: true }],
 		)
-
 		const wrapper = await mountEditor()
 
 		expect(wrapper.text()).toContain(
@@ -963,7 +947,6 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		await openActionMenu(wrapper)
 		menuItem(t("editor.name-editor.review-workflow.merge.title")).click()
 		await nextTick()
-
 		// the merge invalidates queries that fetch again, so the run is
 		// left on the real clock rather than being stepped through
 		await findButtonByText(
@@ -1035,7 +1018,6 @@ describe("<NameEditor>", { concurrent: false }, () => {
 	}) => {
 		seedAuthOrganization({ members: [{ userId: ME, role: "viewer" }] })
 		useEditorStore().setBranchReviewableActionsActive(true)
-
 		const wrapper = await mountEditor()
 
 		expect(
@@ -1067,7 +1049,6 @@ describe("<NameEditor>", { concurrent: false }, () => {
 	it("turns the diff on and off", async ({ expect }) => {
 		useEditorStore().setBranchReviewableActionsActive(true)
 		const wrapper = await mountEditor({ target: makeBranch() })
-
 		await wrapper.get("[role='switch']").trigger("click")
 
 		expect(useEditorStore().reviewableDiffActive).toBe(true)
@@ -1094,7 +1075,6 @@ describe("<NameEditor>", { concurrent: false }, () => {
 			["documents", DOCUMENT_ID, "branches"],
 			[{ id: BRANCH_ID }, { id: TARGET_BRANCH_ID }],
 		)
-
 		const wrapper = await mountEditor()
 
 		expect(wrapper.findComponent(ReviewerList).exists()).toBe(true)

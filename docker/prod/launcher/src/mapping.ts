@@ -50,6 +50,9 @@ export const postgresDatabase = "oxynote"
 // integration is enabled.
 const githubPrivateKeyPath = "/oxynote/github/private-key.pem"
 
+// the base URL of the release API, which tells core about newer releases.
+const releaseApiUrl = "https://oxynote.io"
+
 export interface SentryDsns {
 	webDsn: string
 	coreDsn: string
@@ -169,6 +172,7 @@ export function buildChildEnvs(
 			config.changeDetection?.url ?? "",
 		OXYNOTE_CORE_CHANGEDETECTION_API_KEY:
 			config.changeDetection?.apiKey ?? "",
+		OXYNOTE_CORE_RELEASE_API_URL: releaseApiUrl,
 		OXYNOTE_CORE_SERVER_PUBLIC_URL: publicCoreUrl,
 		OXYNOTE_CORE_BASE_APP_URL: config.publicOrigin,
 		OXYNOTE_CORE_SERVER_MCP_RESOURCE_URL: mcpResourceUrl,

@@ -13,7 +13,6 @@ describe("usePageReady", { concurrent: false }, () => {
 
 	it("shares one flag between the page and the router", ({ expect }) => {
 		const fromPage = usePageReady()
-
 		fromPage.value = true
 
 		expect(usePageReady().value).toBe(true)

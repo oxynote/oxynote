@@ -110,7 +110,6 @@ describe("<TagEditMenu>", { concurrent: false }, () => {
 
 	it("says when another tag already uses the name", async ({ expect }) => {
 		const wrapper = await mountMenu()
-
 		await wrapper.get("input").setValue("Staging")
 
 		expect(wrapper.text()).toContain(t("sidebar.tag-edit-menu.name-taken"))
@@ -138,7 +137,6 @@ describe("<TagEditMenu>", { concurrent: false }, () => {
 		wrapper
 			.get("form")
 			.element.parentElement?.addEventListener("keydown", reachedMenu)
-
 		wrapper
 			.get(input.target)
 			.element.dispatchEvent(

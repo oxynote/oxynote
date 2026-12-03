@@ -169,7 +169,6 @@ describe("useSQLQueryExtension", () => {
 		expect,
 	}) => {
 		const { complete } = makeComplete(null)
-
 		const options = await complete("$", 1)
 
 		expect(options.filter((o) => o.label.startsWith("$__"))).toEqual([])
@@ -221,7 +220,6 @@ describe("useSQLQueryExtension", () => {
 		expect,
 	}) => {
 		const { complete } = makeComplete(DataSourceType.PostgreSQL)
-
 		const options = await complete("SELECT * FROM ", 14, true)
 
 		expect(options.map((o) => o.label)).not.toContain("users")
@@ -247,7 +245,6 @@ describe("useSQLQueryExtension", () => {
 				undefined,
 				variableTree(),
 			)
-
 			const labels = (await complete(doc, doc.length)).map((o) => o.label)
 
 			expect(labels).toContain("$env")
@@ -280,7 +277,6 @@ describe("useSQLQueryExtension", () => {
 				undefined,
 				variableTree(),
 			)
-
 			const labels = (await complete(doc, doc.length)).map((o) => o.label)
 
 			expect(labels).not.toContain("$env")
@@ -291,7 +287,6 @@ describe("useSQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete } = makeComplete(null, undefined, variableTree())
-
 			const labels = (await complete("SELECT $", 8)).map((o) => o.label)
 
 			expect(labels).toEqual(["$env", "$window"])
@@ -301,7 +296,6 @@ describe("useSQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete } = makeComplete(null, undefined, variableTree())
-
 			const options = await complete("SELECT $", 8)
 
 			expect(options[0]).toMatchObject({
@@ -332,7 +326,6 @@ describe("useSQLLegendExtension", () => {
 
 	it("requests labels for the debounced query and time range", ({ expect }) => {
 		const { captured } = makeLegend({ query: "SELECT hostname FROM hosts" })
-
 		const params = toValue(captured.labelsParams)
 
 		expect(params?.q).toBe("SELECT hostname FROM hosts")

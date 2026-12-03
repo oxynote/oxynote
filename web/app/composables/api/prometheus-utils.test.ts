@@ -58,7 +58,6 @@ describe("PrometheusDataSourceClient", { concurrent: false }, () => {
 				.fn()
 				.mockResolvedValue({ result: ["job", "instance"] })
 			const { client, fns } = makeClient({ labelNamesFn })
-
 			const result = await client.labelNames()
 
 			expect(result).toEqual(["job", "instance"])
@@ -68,7 +67,6 @@ describe("PrometheusDataSourceClient", { concurrent: false }, () => {
 
 		it("restricts label names to the given metric", async ({ expect }) => {
 			const { client, fns } = makeClient()
-
 			await client.labelNames("up")
 
 			expect(fns.labelNamesFn).toHaveBeenCalledExactlyOnceWith({
@@ -82,7 +80,6 @@ describe("PrometheusDataSourceClient", { concurrent: false }, () => {
 		it("queries the values of a label without a metric", async ({ expect }) => {
 			const labelValuesFn = vi.fn().mockResolvedValue({ result: ["a", "b"] })
 			const { client, fns } = makeClient({ labelValuesFn })
-
 			const result = await client.labelValues("job")
 
 			expect(result).toEqual(["a", "b"])
@@ -97,7 +94,6 @@ describe("PrometheusDataSourceClient", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const { client, fns } = makeClient()
-
 			await client.labelValues("job", "up")
 
 			expect(fns.labelValuesFn).toHaveBeenCalledExactlyOnceWith({
@@ -111,7 +107,6 @@ describe("PrometheusDataSourceClient", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const { client, fns } = makeClient()
-
 			await client.labelValues("instance", "up", [
 				makeMatcher("job", "api", EqlSingle),
 				makeMatcher("env", "prod", Neq),
@@ -132,7 +127,6 @@ describe("PrometheusDataSourceClient", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const { client, fns } = makeClient()
-
 			await client.labelValues("instance", "up", [
 				makeMatcher("job", "api", -1),
 			])
@@ -150,7 +144,6 @@ describe("PrometheusDataSourceClient", { concurrent: false }, () => {
 			const metadata = { up: [{ type: "gauge", help: "", unit: "" }] }
 			const metricMetadataFn = vi.fn().mockResolvedValue({ result: metadata })
 			const { client } = makeClient({ metricMetadataFn })
-
 			const result = await client.metricMetadata()
 
 			expect(result).toBe(metadata)
@@ -166,7 +159,6 @@ describe("PrometheusDataSourceClient", { concurrent: false }, () => {
 				result: [{ __name__: "up", job: "api" }, { __name__: "up" }],
 			})
 			const { client, fns } = makeClient({ seriesFn })
-
 			const result = await client.series("up", [
 				makeMatcher("job", "api", EqlSingle),
 			])
@@ -190,7 +182,6 @@ describe("PrometheusDataSourceClient", { concurrent: false }, () => {
 		it("queries the values of the __name__ label", async ({ expect }) => {
 			const labelValuesFn = vi.fn().mockResolvedValue({ result: ["up"] })
 			const { client } = makeClient({ labelValuesFn })
-
 			const result = await client.metricNames()
 
 			expect(result).toEqual(["up"])
@@ -204,7 +195,6 @@ describe("PrometheusDataSourceClient", { concurrent: false }, () => {
 	describe("flags", () => {
 		it("resolves an empty flag set", async ({ expect }) => {
 			const { client, fns } = makeClient()
-
 			const result = await client.flags()
 
 			expect(result).toEqual({})
@@ -215,7 +205,6 @@ describe("PrometheusDataSourceClient", { concurrent: false }, () => {
 	describe("destroy", () => {
 		it("is a no-op", ({ expect }) => {
 			const { client, fns } = makeClient()
-
 			client.destroy()
 
 			expect(fns.timeRangeFn).toHaveBeenCalledTimes(0)

@@ -27,7 +27,6 @@ describe("useSidebarSpotlights", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { releaseCalls } = arrange({ version: "dev", latest: "0.12.0" })
-
 		const spotlights = await makeSpotlights()
 
 		expect.soft(spotlights.spotlight.value).toBeNull()
@@ -40,7 +39,6 @@ describe("useSidebarSpotlights", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { releaseCalls } = arrange({ version: "0.11.0", latest: "0.12.0" })
-
 		const spotlights = await makeSpotlights()
 
 		expect.soft(spotlights.spotlight.value).toBe("update")
@@ -54,11 +52,8 @@ describe("useSidebarSpotlights", { concurrent: false }, () => {
 		expect.soft(releaseCalls).toHaveLength(1)
 	})
 
-	it("offers nothing while the app runs the latest release", async ({
-		expect,
-	}) => {
-		arrange({ version: "0.12.0", latest: "0.12.0" })
-
+	it("offers nothing while core reports no update", async ({ expect }) => {
+		arrange({ version: "0.12.0", latest: "0.12.0", updateAvailable: false })
 		const spotlights = await makeSpotlights()
 
 		expect.soft(spotlights.spotlight.value).toBeNull()
@@ -71,7 +66,6 @@ describe("useSidebarSpotlights", { concurrent: false }, () => {
 	}) => {
 		arrange({ version: "0.11.0", latest: "0.12.0" })
 		const spotlights = await makeSpotlights()
-
 		spotlights.collapseUpdateSpotlight()
 
 		expect.soft(spotlights.spotlight.value).toBeNull()
@@ -86,7 +80,6 @@ describe("useSidebarSpotlights", { concurrent: false }, () => {
 	}) => {
 		collapsedVersion().value = "0.12.0"
 		arrange({ version: "0.11.0", latest: "0.12.0" })
-
 		const spotlights = await makeSpotlights()
 
 		expect.soft(spotlights.spotlight.value).toBeNull()
@@ -98,7 +91,6 @@ describe("useSidebarSpotlights", { concurrent: false }, () => {
 	}) => {
 		collapsedVersion().value = "0.12.0"
 		arrange({ version: "0.11.0", latest: "0.13.0" })
-
 		const spotlights = await makeSpotlights()
 
 		expect.soft(spotlights.spotlight.value).toBe("update")
@@ -113,7 +105,6 @@ describe("useSidebarSpotlights", { concurrent: false }, () => {
 			latest: "0.12.0",
 			star: SpotlightState.Shown,
 		})
-
 		const spotlights = await makeSpotlights()
 
 		expect.soft(spotlights.spotlight.value).toBe("star")
@@ -122,7 +113,6 @@ describe("useSidebarSpotlights", { concurrent: false }, () => {
 
 	it("shows nothing for a dismissed star spotlight", async ({ expect }) => {
 		arrange({ version: "dev", star: SpotlightState.Dismissed })
-
 		const spotlights = await makeSpotlights()
 
 		expect.soft(spotlights.spotlight.value).toBeNull()
@@ -138,7 +128,6 @@ describe("useSidebarSpotlights", { concurrent: false }, () => {
 			star: SpotlightState.Shown,
 		})
 		const spotlights = await makeSpotlights()
-
 		await spotlights.closeStarSpotlight()
 
 		expect.soft(spotlights.spotlight.value).toBeNull()
@@ -159,7 +148,6 @@ describe("useSidebarSpotlights", { concurrent: false }, () => {
 			failWrite: true,
 		})
 		const spotlights = await makeSpotlights()
-
 		await spotlights.closeStarSpotlight()
 
 		expect.soft(spotlights.spotlight.value).toBeNull()
@@ -171,6 +159,7 @@ describe("useSidebarSpotlights", { concurrent: false }, () => {
 function arrange(options: {
 	version: string
 	latest?: string
+	updateAvailable?: boolean
 	star?: SpotlightState
 	failWrite?: boolean
 }) {
@@ -179,6 +168,7 @@ function arrange(options: {
 	const releaseCalls = mockEndpoint("GET", "/api/releases/latest", () => ({
 		version: options.latest,
 		notesUrl: NOTES_URL,
+		updateAvailable: options.updateAvailable ?? true,
 	}))
 	const spotlightWrites = mockEndpoint("PUT", "/api/users/spotlights", () => {
 		if (options.failWrite) {

@@ -93,7 +93,6 @@ describe("<LineChart>", { concurrent: false }, () => {
 
 	it("draws one line per series", async ({ expect }) => {
 		const wrapper = await mountLine()
-
 		const option = chartOption(wrapper)
 
 		expect(option.series).toHaveLength(2)
@@ -156,7 +155,6 @@ describe("<LineChart>", { concurrent: false }, () => {
 
 	it("lists every series in the legend", async ({ expect }) => {
 		const wrapper = await mountLine({ showLegend: true })
-
 		const option = chartOption(wrapper)
 
 		expect(option.legend.show).toBe(true)
@@ -180,7 +178,6 @@ describe("<LineChart>", { concurrent: false }, () => {
 		const wrapper = await mountLine({
 			thresholds: [{ value: 2, color: "#ff0000", label: "warn" }],
 		})
-
 		const option = chartOption(wrapper)
 
 		expect(chartSeries(option).markLine?.data).toEqual([
@@ -209,7 +206,6 @@ describe("<LineChart>", { concurrent: false }, () => {
 
 	it("honours the axis bounds the config fixes", async ({ expect }) => {
 		const wrapper = await mountLine({ axisBounds: { min: -5, max: 50 } })
-
 		const option = chartOption(wrapper)
 
 		expect(option.yAxis.min).toBe(-5)
@@ -221,7 +217,6 @@ describe("<LineChart>", { concurrent: false }, () => {
 			unit: { type: VisualizationDataUnit.Bytes, custom: null },
 			decimals: 0,
 		})
-
 		const label = chartOption(wrapper).yAxis.axisLabel.formatter
 
 		expect(label(1024)).toBe("1 KB")
@@ -229,7 +224,6 @@ describe("<LineChart>", { concurrent: false }, () => {
 
 	it("labels the time axis by hour between midnights", async ({ expect }) => {
 		const wrapper = await mountLine({ seriesData: DAY_SERIES })
-
 		const label = chartOption(wrapper).xAxis.axisLabel.formatter
 
 		expect(label(new Date(2026, 9, 28, 18).getTime())).toBe("18:00")
@@ -261,7 +255,6 @@ describe("<LineChart>", { concurrent: false }, () => {
 	describe("tooltip", () => {
 		it("stays inside the chart", async ({ expect }) => {
 			const wrapper = await mountLine()
-
 			const tooltip = chartOption(wrapper).tooltip
 
 			expect(tooltip.confine).toBe(true)
@@ -274,9 +267,7 @@ describe("<LineChart>", { concurrent: false }, () => {
 				tooltipParam("web-1", 1, 0),
 				tooltipParam("web-2", 2, 1),
 			]
-
 			const wrapper = await mountLine()
-
 			const text = wrapper.text()
 
 			expect(text.indexOf("web-2")).toBeLessThan(text.indexOf("web-1"))
@@ -286,7 +277,6 @@ describe("<LineChart>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const wrapper = await mountLine()
-
 			await clickChart(wrapper)
 
 			expect(chartOption(wrapper).tooltip.triggerOn).toBe("none")

@@ -81,7 +81,6 @@ describe("useNotificationAPI", { concurrent: false }, () => {
 			const listCalls = mockEndpoint("GET", "/api/notifications", () => page)
 			const api = makeNotificationAPI()
 			const list = runInApp(() => api.useFetchManyNotifications({ limit: 10 }))
-
 			const result = await list.refresh()
 
 			expect(result.data).toEqual(makePages(page))
@@ -121,7 +120,6 @@ describe("useNotificationAPI", { concurrent: false }, () => {
 			const list = runInApp(() => api.useFetchManyNotifications({ limit: 10 }))
 			await list.refresh()
 			await list.loadNextPage()
-
 			await list.refetch()
 
 			expect(list.data.value?.pages).toHaveLength(2)
@@ -184,7 +182,6 @@ describe("useNotificationAPI", { concurrent: false }, () => {
 			)
 			seedPages(LIST_KEY_B, makePage([makeNotification("n3", false)]))
 			const api = makeNotificationAPI()
-
 			await api.markNotificationsRead.mutateAsync({ ids: [] })
 
 			expect(readStates(LIST_KEY_A)).toEqual([[true, true], [true]])
@@ -228,7 +225,6 @@ describe("useNotificationAPI", { concurrent: false }, () => {
 			)
 			seedPages(LIST_KEY_B, makePage([makeNotification("n3", false)]))
 			const api = makeNotificationAPI()
-
 			await api.markNotificationsRead.mutateAsync({ ids: ["n1", "n3", "n5"] })
 
 			expect(readStates(LIST_KEY_A)).toEqual([

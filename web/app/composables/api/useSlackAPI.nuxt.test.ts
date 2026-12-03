@@ -35,7 +35,6 @@ describe("useSlackAPI", { concurrent: false }, () => {
 				configured: true,
 			}))
 			const api = makeSlackAPI()
-
 			const result = await api.fetchSlackConnectionStatus.refresh()
 
 			expect(result.data).toEqual({ connected: true, configured: true })
@@ -51,7 +50,6 @@ describe("useSlackAPI", { concurrent: false }, () => {
 				configured: true,
 			}))
 			const api = makeSlackAPI()
-
 			await flushPromises()
 
 			expect(statusCalls).toHaveLength(0)
@@ -82,7 +80,6 @@ describe("useSlackAPI", { concurrent: false }, () => {
 				url: "https://slack.test/i",
 			}))
 			const api = makeSlackAPI()
-
 			const result = await api.fetchSlackInstallURL()
 
 			expect(result).toEqual({ url: "https://slack.test/i" })
@@ -94,7 +91,6 @@ describe("useSlackAPI", { concurrent: false }, () => {
 		it("connects with the callback query parameters", async ({ expect }) => {
 			const connectCalls = mockEndpoint("GET", "/api/slack/connect", () => ({}))
 			const api = makeSlackAPI()
-
 			await api.connectSlack.mutateAsync(new URLSearchParams({ code: "c1" }))
 
 			expect(connectCalls).toHaveLength(1)
@@ -104,7 +100,6 @@ describe("useSlackAPI", { concurrent: false }, () => {
 		it("connects without query parameters", async ({ expect }) => {
 			const connectCalls = mockEndpoint("GET", "/api/slack/connect", () => ({}))
 			const api = makeSlackAPI()
-
 			await api.connectSlack.mutateAsync(new URLSearchParams())
 
 			expect(connectCalls).toHaveLength(1)
@@ -120,7 +115,6 @@ describe("useSlackAPI", { concurrent: false }, () => {
 				linked: true,
 			}))
 			const api = makeSlackAPI()
-
 			const result = await api.linkSlackUser.mutateAsync(
 				new URLSearchParams({ code: "c1" }),
 			)
@@ -135,7 +129,6 @@ describe("useSlackAPI", { concurrent: false }, () => {
 				linked: false,
 			}))
 			const api = makeSlackAPI()
-
 			const result = await api.linkSlackUser.mutateAsync(new URLSearchParams())
 
 			expect(result).toEqual({ linked: false })
@@ -155,7 +148,6 @@ describe("useSlackAPI", { concurrent: false }, () => {
 			const deleteCalls = mockEndpoint("DELETE", "/api/slack", () => ({}))
 			const api = makeSlackAPI()
 			await api.fetchSlackConnectionStatus.refresh()
-
 			await api.disconnectSlack.mutateAsync()
 
 			expect(deleteCalls).toHaveLength(1)
@@ -245,7 +237,6 @@ describe("useSlackAPI", { concurrent: false }, () => {
 				notifications: true,
 			}))
 			const api = makeSlackAPI()
-
 			const result = await api.fetchSlackUserLinkSettings.refresh()
 
 			expect(result.data).toBeNull()
@@ -262,7 +253,6 @@ describe("useSlackAPI", { concurrent: false }, () => {
 				notifications: true,
 			}))
 			const api = makeSlackAPI()
-
 			const result = await api.fetchSlackUserLinkSettings.refresh()
 
 			expect(result.data).toEqual({ notifications: true })
@@ -279,7 +269,6 @@ describe("useSlackAPI", { concurrent: false }, () => {
 				throw createError({ status: 404 })
 			})
 			const api = makeSlackAPI()
-
 			const result = await api.fetchSlackUserLinkSettings.refresh()
 
 			expect(result.data).toBeNull()
@@ -304,7 +293,6 @@ describe("useSlackAPI", { concurrent: false }, () => {
 			const failedCalls = mockEndpoint("GET", "/api/slack/users", () => {
 				throw createError({ status: 500 })
 			})
-
 			await api.fetchSlackUserLinkSettings.refetch()
 
 			expect(api.fetchSlackUserLinkSettings.error.value).toMatchObject({

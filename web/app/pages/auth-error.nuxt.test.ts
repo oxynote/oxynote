@@ -50,7 +50,6 @@ describe("<auth-error>", { concurrent: false }, () => {
 
 	it("sends a visitor without an error code home", async ({ expect }) => {
 		const to = { query: {} } as unknown as RouteLocationNormalized
-
 		await pageMiddleware()(to, to)
 
 		expect(navigateToMock).toHaveBeenCalledWith("/")
@@ -60,7 +59,6 @@ describe("<auth-error>", { concurrent: false }, () => {
 		const to = {
 			query: { error: "invalid_client" },
 		} as unknown as RouteLocationNormalized
-
 		const result = await pageMiddleware()(to, to)
 
 		expect(result).toBeUndefined()
@@ -69,7 +67,6 @@ describe("<auth-error>", { concurrent: false }, () => {
 
 	it("offers a way back home", async ({ expect }) => {
 		const wrapper = await mountError()
-
 		await findButtonByText(wrapper, t("oauth.error.button")).trigger("click")
 
 		expect(navigateToMock).toHaveBeenCalledWith("/")
@@ -107,7 +104,6 @@ describe("<auth-error>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountError("?error=SIGN_UP_DISABLED&provider=oidc")
-
 		await findButtonByText(wrapper, t("oauth.error.other-account")).trigger(
 			"click",
 		)

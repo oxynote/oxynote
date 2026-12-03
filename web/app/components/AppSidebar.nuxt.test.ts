@@ -46,6 +46,7 @@ const TAG_B = "tagb".padEnd(20, "0")
 const RELEASE = {
 	version: "0.12.0",
 	notesUrl: "https://oxynote.io/blog/oxynote-v0-12",
+	updateAvailable: true,
 }
 
 function tagElement(id: string, tagName: string, color: string) {
@@ -279,7 +280,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubQueries()
-
 		const wrapper = await mountSidebar({ allInitialSectionsLoaded: false })
 
 		expect(sidebar(wrapper).text()).toBe("")
@@ -287,7 +287,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 
 	it("shows the workspace header", async ({ expect }) => {
 		stubQueries()
-
 		const wrapper = await mountSidebar()
 
 		expect(wrapper.text()).toContain("Acme Corp")
@@ -295,7 +294,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 
 	it("offers search and the inbox at the top", async ({ expect }) => {
 		stubQueries()
-
 		const wrapper = await mountSidebar()
 
 		expect(wrapper.text()).toContain(t("sidebar.sections.top.search-button"))
@@ -319,7 +317,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubQueries()
-
 		const wrapper = await mountSidebar({ notificationSidebarOpen: true })
 
 		expect(
@@ -333,7 +330,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubQueries()
-
 		const wrapper = await mountSidebar({
 			variableUsage: { usedOnCurrentPage: 4, total: 8 },
 		})
@@ -366,7 +362,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubQueries()
-
 		const wrapper = await mountSidebar({
 			variableUsage: { usedOnCurrentPage: 0, total: 8 },
 		})
@@ -380,7 +375,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubQueries()
-
 		const wrapper = await mountSidebar({ variableSidebarOpen: true })
 
 		expect(
@@ -422,7 +416,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 	}) => {
 		stubQueries()
 		const wrapper = await mountSidebar()
-
 		await itemNamed(wrapper, t("sidebar.sections.top.search-button")).trigger(
 			"click",
 		)
@@ -435,7 +428,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 	}) => {
 		stubQueries()
 		const wrapper = await mountSidebar()
-
 		await itemNamed(wrapper, t("sidebar.sections.top.inbox")).trigger("click")
 
 		expect(sidebar(wrapper).emitted("toggle-notifications")).toHaveLength(1)
@@ -445,7 +437,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubQueries()
-
 		const wrapper = await mountSidebar({
 			variableSidebarOpen: true,
 			variableEditing: true,
@@ -461,7 +452,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 	}) => {
 		stubQueries()
 		const wrapper = await mountSidebar()
-
 		await itemNamed(wrapper, t("sidebar.sections.top.variables")).trigger(
 			"click",
 		)
@@ -475,7 +465,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 	}) => {
 		stubQueries()
 		const wrapper = await mountSidebar()
-
 		await wrapper.get("[data-sidebar='group-action']").trigger("click")
 
 		expect(sidebar(wrapper).emitted("create-document")).toEqual([[null]])
@@ -494,7 +483,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 	it("asks to create a page from the new page shortcut", async ({ expect }) => {
 		stubQueries()
 		const wrapper = await mountSidebar()
-
 		await pressNewPageShortcut()
 
 		expect(sidebar(wrapper).emitted("create-document")).toEqual([[null]])
@@ -608,7 +596,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			stubQueries()
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			await itemNamed(
 				wrapper,
 				t("sidebar.sections.next-steps.items.invite-team-members"),
@@ -862,7 +849,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			const colors = tagRows(wrapper).map(
 				(row) => row.find("span[style]").attributes("style") ?? "",
 			)
@@ -945,7 +931,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			const wrapper = await mountSidebar()
 			await settleMutations()
 			await openRowMenu(wrapper, "Production")
-
 			await openSubMenu(t("sidebar.item-dropdown-menu-buttons.edit-tag"))
 
 			expect(wrapper.getComponent(TagEditMenu).props("tag")).toEqual(
@@ -1037,7 +1022,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			stubQueries({ tags: seededTags() })
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			await openRowMenu(wrapper, "Production")
 
 			expect(openMenuRows()).toEqual([
@@ -1316,7 +1300,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		it("ignores the new page shortcut", async ({ expect }) => {
 			stubQueries()
 			const wrapper = await mountSidebar()
-
 			await pressNewPageShortcut()
 
 			expect(sidebar(wrapper).emitted("create-document")).toBeUndefined()
@@ -1326,7 +1309,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			stubQueries({ tags: seededTags() })
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			await openRowMenu(wrapper, "Production")
 
 			expect(openMenuRows()).toEqual([
@@ -1338,7 +1320,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			stubQueries({ tags: seededTags() })
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			await openFirstTag(wrapper)
 
 			const row = wrapper
@@ -1401,7 +1382,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			useWebSocketStateStore().state = { subscribe } as never
 			stubQueries()
 			const wrapper = await mountSidebar()
-
 			wrapper.unmount()
 
 			// one unsubscribe per topic: documents, tags and variables
@@ -1419,7 +1399,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			stubQueries({ tree: [treeElement()] })
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			const scroller = wrapper.get("[data-slot='sidebar-content']")
 
 			expect(scroller.find("[data-slot='sidebar-footer']").exists()).toBe(false)
@@ -1429,7 +1408,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		it("links to the documentation in a new tab", async ({ expect }) => {
 			stubQueries()
 			const wrapper = await mountSidebar()
-
 			const link = at(footerRows(wrapper), 0)
 
 			expect(link.text()).toContain(t("sidebar.footer.docs"))
@@ -1443,7 +1421,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		}) => {
 			stubQueries()
 			const wrapper = await mountSidebar()
-
 			const row = at(footerRows(wrapper), 1)
 
 			expect(row.text()).toContain(t("sidebar.footer.shortcuts"))
@@ -1456,7 +1433,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		it("carries a narrow label for a shrunken sidebar", async ({ expect }) => {
 			stubQueries()
 			const wrapper = await mountSidebar()
-
 			// both labels sit in the dom and a container query picks between
 			// them, which happy-dom does not evaluate
 			const labels = at(footerRows(wrapper), 1)
@@ -1474,7 +1450,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		it("spells the shortcut out on the shortcuts row", async ({ expect }) => {
 			stubQueries()
 			const wrapper = await mountSidebar()
-
 			const keys = at(footerRows(wrapper), 1)
 				.findAll("kbd[data-slot='kbd-group'] kbd")
 				.map((key) => key.text())
@@ -1532,7 +1507,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			stubQueries({ release: RELEASE })
 			const wrapper = await mountSidebar()
 			await settleMutations()
-
 			await spotlightCloseButton(wrapper).trigger("click")
 
 			const card = spotlightFold(wrapper)

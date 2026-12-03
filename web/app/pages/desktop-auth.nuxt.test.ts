@@ -37,7 +37,6 @@ describe("<desktop-auth>", { concurrent: false }, () => {
 			.mockImplementation(() => undefined)
 		await mountSuspended(DesktopAuth)
 		document.cookie = `${REDIRECT_COOKIE}=code1; path=/`
-
 		vi.advanceTimersByTime(100)
 
 		expect.soft(replace).toHaveBeenCalledTimes(1)
@@ -55,7 +54,6 @@ describe("<desktop-auth>", { concurrent: false }, () => {
 			.mockImplementation(() => undefined)
 		const wrapper = await mountSuspended(DesktopAuth)
 		document.cookie = `${REDIRECT_COOKIE}=code1; path=/`
-
 		wrapper.unmount()
 
 		vi.advanceTimersByTime(100)

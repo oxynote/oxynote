@@ -42,7 +42,6 @@ describe("<DefaultOptions>", { concurrent: false }, () => {
 
 	it("offers to add a block on either side", async ({ expect }) => {
 		const { editor } = makeDocEditor({ typeName: "paragraph", nodeSize: 6 })
-
 		await mountMenuOptions(DefaultOptions, {
 			editor: editor,
 			hovered: hoveredBlock(10),
@@ -63,7 +62,6 @@ describe("<DefaultOptions>", { concurrent: false }, () => {
 			editor: editor,
 			hovered: hoveredBlock(10),
 		})
-
 		menuItem(t(ADD_ABOVE)).click()
 
 		expect(commandNames(commands)).toEqual([
@@ -90,7 +88,6 @@ describe("<DefaultOptions>", { concurrent: false }, () => {
 			editor: editor,
 			hovered: hoveredBlock(10),
 		})
-
 		menuItem(t(ADD_BELOW)).click()
 
 		expect(commandArgs(commands, "insertContentAt")?.[0]).toBe(16)
@@ -105,7 +102,6 @@ describe("<DefaultOptions>", { concurrent: false }, () => {
 			editor: editor,
 			hovered: hoveredBlock(10),
 		})
-
 		menuItem(t(ADD_ABOVE)).click()
 
 		expect(commandArgs(commands, "insertContentAt")).toEqual([
@@ -124,7 +120,6 @@ describe("<DefaultOptions>", { concurrent: false }, () => {
 			editor: editor,
 			hovered: hoveredBlock(10),
 		})
-
 		menuItem(t(ADD_ABOVE)).click()
 
 		expect(commandArgs(commands, "insertContentAt")).toEqual([
@@ -148,7 +143,6 @@ describe("<DefaultOptions>", { concurrent: false }, () => {
 			editor: editor,
 			hovered: hoveredBlock(10),
 		})
-
 		menuItem(t(ADD_BELOW)).click()
 
 		expect(commandArgs(commands, "insertContentAt")?.[0]).toBe(20)
@@ -162,7 +156,6 @@ describe("<DefaultOptions>", { concurrent: false }, () => {
 			editor: editor,
 			hovered: hoveredBlock(10),
 		})
-
 		menuItem(t(ADD_ABOVE)).click()
 
 		expect(commands).toEqual([])
@@ -177,7 +170,6 @@ describe("<DefaultOptions>", { concurrent: false }, () => {
 			editor: editor,
 			hovered: null,
 		})
-
 		menuItem(t(ADD_ABOVE)).click()
 
 		expect(commands).toEqual([])

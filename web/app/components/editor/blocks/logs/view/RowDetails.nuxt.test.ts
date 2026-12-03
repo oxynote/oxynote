@@ -1,6 +1,6 @@
 import { mountSuspended } from "@nuxt/test-utils/runtime"
 import { flushPromises, type VueWrapper } from "@vue/test-utils"
-import { afterEach, describe, it, vi } from "vitest"
+import { describe, it, vi } from "vitest"
 import RowDetails from "./RowDetails.vue"
 import { LineFormat, type LogDialect } from "../dialect"
 import { lokiDialect } from "../loki"
@@ -12,13 +12,8 @@ import {
 	t,
 } from "~/components/test-helpers"
 
-// the clipboard is a browser-wide object and the copied label runs on the
-// clock, so these tests cannot interleave
+// the clipboard is a browser-wide object, so these tests cannot interleave
 describe("<RowDetails>", { concurrent: false }, () => {
-	afterEach(() => {
-		vi.useRealTimers()
-	})
-
 	it("shows the raw line, then the origin, metadata and content fields", async ({
 		expect,
 	}) => {
@@ -136,7 +131,6 @@ describe("<RowDetails>", { concurrent: false }, () => {
 			}),
 			victoriaLogsDialect,
 		)
-
 		await findButtonByText(
 			wrapper,
 			t("editor.logs.view.include-value", { key: "ip" }),
@@ -375,7 +369,6 @@ describe("<RowDetails>", { concurrent: false }, () => {
 				lineFilterFormats: Object.values(LineFormat),
 			},
 		})
-
 		await findButtonByText(
 			wrapper,
 			t("editor.logs.view.include-value", { key: "level" }),
@@ -426,46 +419,6 @@ describe("<RowDetails>", { concurrent: false }, () => {
 		expect(writeText).toHaveBeenCalledTimes(1)
 		expect(writeText).toHaveBeenCalledWith('level=info msg="deploy finished"')
 		expect(copyButton(wrapper).text()).toBe(t("editor.logs.view.line-copied"))
-	})
-
-	it("goes back to the copy label 700ms after copying", async ({ expect }) => {
-		vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined)
-		const wrapper = await mountDetails(makeLog())
-		vi.useFakeTimers()
-		await findButtonByText(wrapper, t("editor.logs.view.copy-line")).trigger(
-			"click",
-		)
-		await flushPromises()
-		await vi.advanceTimersByTimeAsync(699)
-		expect(copyButton(wrapper).text()).toBe(t("editor.logs.view.line-copied"))
-
-		await vi.advanceTimersByTimeAsync(1)
-
-		expect(copyButton(wrapper).text()).toBe(t("editor.logs.view.copy-line"))
-	})
-
-	it("keeps the copy label when the clipboard refuses", async ({ expect }) => {
-		const writeText = vi
-			.spyOn(navigator.clipboard, "writeText")
-			.mockRejectedValue(new Error("denied"))
-		const errorHandler = vi.fn()
-		const wrapper = await mountSuspended(RowDetails, {
-			props: {
-				log: makeLog(),
-				dialect: lokiDialect,
-				lineFilterFormats: Object.values(LineFormat),
-			},
-			global: { config: { errorHandler } },
-		})
-
-		await findButtonByText(wrapper, t("editor.logs.view.copy-line")).trigger(
-			"click",
-		)
-		await flushPromises()
-
-		expect(copyButton(wrapper).text()).toBe(t("editor.logs.view.copy-line"))
-		expect(writeText).toHaveBeenCalledTimes(1)
-		expect(errorHandler).not.toHaveBeenCalled()
 	})
 })
 

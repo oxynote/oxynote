@@ -32,7 +32,8 @@ import { makeWsHooksChangeTopic } from "~/utils"
 // callbacks the container passes it
 interface ProviderOptions {
 	name: string
-	url: string
+	websocketProvider: { url: string }
+	sessionAwareness: boolean
 	onSynced: () => void
 	onConnect: () => void
 	onAuthenticationFailed: () => void
@@ -43,6 +44,8 @@ interface ProviderOptions {
 interface ProviderEntry {
 	name: string
 	options: ProviderOptions
+	attach: () => void
+	attached: boolean
 	destroy: () => void
 	destroyed: boolean
 }
@@ -66,6 +69,10 @@ vi.mock("@hocuspocus/provider", () => {
 		const entry: ProviderEntry = {
 			name: options.name,
 			options: options,
+			attach: () => {
+				entry.attached = true
+			},
+			attached: false,
 			destroy: () => {
 				entry.destroyed = true
 			},
@@ -77,7 +84,18 @@ vi.mock("@hocuspocus/provider", () => {
 		return entry
 	}
 
-	return { HocuspocusProvider: FakeProvider }
+	function FakeSocket(options: { url: string }) {
+		return {
+			url: options.url,
+			configuration: { providerMap: new Map() },
+			destroy: () => undefined,
+		}
+	}
+
+	return {
+		HocuspocusProvider: FakeProvider,
+		HocuspocusProviderWebsocket: FakeSocket,
+	}
 })
 
 const redirectToLogin = vi.hoisted(() => vi.fn())
@@ -243,7 +261,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 			() => [],
 		)
 		const { handlers, subscribe } = stubSocket()
-
 		await mountContainer()
 
 		// the list was seeded, so nothing has been fetched yet
@@ -269,7 +286,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 			() => [],
 		)
 		const { handlers } = stubSocket()
-
 		await mountContainer()
 
 		const before = calls.length
@@ -330,7 +346,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	}) => {
 		useEditorStore().updateActiveDocumentId(null)
 		const { subscribe } = stubSocket()
-
 		await mountContainer()
 
 		expect(subscribe).toHaveBeenCalledTimes(0)
@@ -351,14 +366,53 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	}) => {
 		await mountContainer()
 
-		expect(providerFor(BRANCH_ID).options.url).toBe(
+		expect(providerFor(BRANCH_ID).options.websocketProvider.url).toBe(
 			`${useRuntimeConfig().public.authRealtimeAPIBaseWsURL}?schemaVersion=${EDITOR_SCHEMA_VERSION}`,
 		)
 	})
 
+	it("joins the shared socket with every branch it syncs", async ({
+		expect,
+	}) => {
+		useEditorStore().updatePreloadedBranchIds([TARGET_BRANCH_ID])
+		await mountContainer()
+
+		const target = providerFor(TARGET_BRANCH_ID)
+		expect(providerFor(BRANCH_ID).options.websocketProvider).toBe(
+			target.options.websocketProvider,
+		)
+		expect(providers.created.map((entry) => entry.attached)).toEqual([
+			true,
+			true,
+		])
+	})
+
+	it("syncs each branch under a session of its own", async ({ expect }) => {
+		await mountContainer()
+
+		expect(providerFor(BRANCH_ID).options.sessionAwareness).toBe(true)
+	})
+
+	it("keeps the socket for the next page it opens", async ({ expect }) => {
+		const wrapper = await mountContainer()
+		const socket = providerFor(BRANCH_ID).options.websocketProvider
+		wrapper.unmount()
+		providers.created.splice(0)
+		await mountContainer()
+
+		expect(providerFor(BRANCH_ID).options.websocketProvider).toBe(socket)
+	})
+
+	it("releases the socket when it closes", async ({ expect }) => {
+		const wrapper = await mountContainer()
+		const release = vi.spyOn(useRealtimeSocketStore(), "release")
+		wrapper.unmount()
+
+		expect(release).toHaveBeenCalledOnce()
+	})
+
 	it("syncs the preloaded branches too", async ({ expect }) => {
 		useEditorStore().updatePreloadedBranchIds([TARGET_BRANCH_ID])
-
 		await mountContainer()
 
 		expect(providers.created.map((entry) => entry.name)).toContain(
@@ -368,7 +422,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 
 	it("syncs the branch a diff compares against", async ({ expect }) => {
 		useEditorStore().updateTargetBranchId(TARGET_BRANCH_ID)
-
 		await mountContainer()
 
 		expect(providers.created.map((entry) => entry.name)).toContain(
@@ -379,7 +432,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	it("syncs each branch only once", async ({ expect }) => {
 		useEditorStore().updatePreloadedBranchIds([BRANCH_ID])
 		useEditorStore().updateTargetBranchId(BRANCH_ID)
-
 		await mountContainer()
 
 		expect(providers.created).toHaveLength(1)
@@ -387,7 +439,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 
 	it("syncs nothing while no page is open", async ({ expect }) => {
 		useEditorStore().updateActiveDocumentId(null)
-
 		await mountContainer()
 
 		expect(providers.created).toHaveLength(0)
@@ -403,7 +454,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountContainer()
-
 		await sync(BRANCH_ID)
 
 		expect(bodyShown(wrapper)).toBe(true)
@@ -426,7 +476,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountContainer()
-
 		await sync(BRANCH_ID)
 
 		expect(bodyShown(wrapper)).toBe(true)
@@ -440,7 +489,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountContainer()
 		await sync(BRANCH_ID)
-
 		await readyEditor(wrapper)
 
 		expect(wrapper.emitted("initial-load-complete")).toHaveLength(1)
@@ -471,7 +519,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		const wrapper = await mountContainer()
 		await sync(BRANCH_ID)
 		await readyEditor(wrapper)
-
 		await readyEditor(wrapper, ["diagram-late"])
 
 		expect(wrapper.emitted("initial-load-complete")).toHaveLength(1)
@@ -482,7 +529,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	}) => {
 		useEditorStore().updateTargetBranchId(TARGET_BRANCH_ID)
 		const wrapper = await mountContainer()
-
 		await sync(TARGET_BRANCH_ID)
 
 		expect(bodyShown(wrapper)).toBe(false)
@@ -493,7 +539,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		const wrapper = await mountContainer()
 		await sync(BRANCH_ID)
 		await readyEditor(wrapper)
-
 		await wrapper
 			.find(".editor-scroll-highlight-container")
 			.trigger("transitionend")
@@ -505,7 +550,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		await mountContainer()
-
 		providerFor(BRANCH_ID).options.onAuthenticationFailed()
 
 		expect(redirectToLogin).toHaveBeenCalledTimes(1)
@@ -519,7 +563,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		})
 		showToastMessageMock.mockClear()
 		await mountContainer()
-
 		providerFor(BRANCH_ID).options.onStateless({
 			payload: JSON.stringify({ type: "error" }),
 		})
@@ -794,7 +837,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		const wrapper = await mountContainer()
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
 		await nextTick()
-
 		wrapper.unmount()
 
 		expect(useEditorMeta().isEditable.value).toBe(true)
@@ -825,9 +867,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 			return undefined
 		})
 		await mountContainer()
-
 		showToastMessageMock.mockClear()
-
 		providerFor(BRANCH_ID).options.onStateless({
 			payload: JSON.stringify({ type: "info" }),
 		})
@@ -838,7 +878,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 
 	it("keeps a protected branch read-only", async ({ expect }) => {
 		seedBranches({ branchId: BRANCH_ID, protected: true })
-
 		await mountContainer()
 
 		expect(useEditorMeta().isEditable.value).toBe(false)
@@ -852,7 +891,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 
 	it("keeps an unknown branch read-only", async ({ expect }) => {
 		seedBranches({ branchId: TARGET_BRANCH_ID, protected: false })
-
 		await mountContainer()
 
 		expect(useEditorMeta().isEditable.value).toBe(false)
@@ -883,7 +921,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountContainer()
-
 		await sync(BRANCH_ID)
 
 		const column = wrapper.find(".editor-scroll-highlight-container")
@@ -897,7 +934,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	}) => {
 		useEditorStore().updateMainAreaWidth(1000)
 		const wrapper = await mountContainer()
-
 		await sync(BRANCH_ID)
 
 		const column = wrapper.find(".editor-scroll-highlight-container")
@@ -910,7 +946,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	}) => {
 		useEditorMeta().toggleCompactView()
 		const wrapper = await mountContainer()
-
 		await sync(BRANCH_ID)
 
 		const column = wrapper.find(".editor-scroll-highlight-container")
@@ -1017,7 +1052,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	it("closes every branch sync when it is taken down", async ({ expect }) => {
 		useEditorStore().updatePreloadedBranchIds([TARGET_BRANCH_ID])
 		const wrapper = await mountContainer()
-
 		wrapper.unmount()
 
 		expect(providers.created.map((entry) => entry.destroyed)).toEqual([
@@ -1032,7 +1066,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	it("closes every branch sync when the tab goes away", async ({ expect }) => {
 		useEditorStore().updatePreloadedBranchIds([TARGET_BRANCH_ID])
 		await mountContainer()
-
 		window.dispatchEvent(pagehide(false))
 
 		expect(providers.created.map((entry) => entry.destroyed)).toEqual([
@@ -1046,7 +1079,6 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	}) => {
 		useEditorStore().updatePreloadedBranchIds([TARGET_BRANCH_ID])
 		await mountContainer()
-
 		window.dispatchEvent(pagehide(true))
 
 		expect(providers.created.map((entry) => entry.destroyed)).toEqual([

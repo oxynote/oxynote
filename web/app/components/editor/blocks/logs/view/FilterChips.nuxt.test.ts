@@ -30,7 +30,6 @@ describe("<FilterChips>", () => {
 	it("removes one filter with its remove button", async ({ expect }) => {
 		const filters = makeFilters()
 		const wrapper = await mountChips(filters)
-
 		await findButtonByText(
 			wrapper,
 			t("editor.logs.view.remove-filter", { key: "env" }),
@@ -41,7 +40,6 @@ describe("<FilterChips>", () => {
 
 	it("removes every filter with the clear button", async ({ expect }) => {
 		const wrapper = await mountChips(makeFilters())
-
 		await findButtonByText(
 			wrapper,
 			t("editor.logs.view.clear-filters"),

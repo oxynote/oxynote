@@ -55,9 +55,7 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const config = configWith({ dataSourceId: NEW_DATA_SOURCE_ID })
-
 		const wrapper = await mountSidebar({ modelValue: config })
-
 		const selects = wrapper.findAllComponents(DataSourceSelect)
 
 		expect(selects).toHaveLength(1)
@@ -78,7 +76,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 	}) => {
 		seedAuthSession({ id: "u1" })
 		seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
-
 		const wrapper = await mountSidebar()
 
 		expect(
@@ -99,7 +96,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 		const wrapper = await mountSidebar({
 			modelValue: configWith({ title: "API errors" }),
 		})
-
 		const inputs = titleInputs(wrapper)
 
 		expect(inputs).toHaveLength(1)
@@ -110,7 +106,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 	it("stores a title the reader typed", async ({ expect }) => {
 		const config = configWith()
 		const wrapper = await mountSidebar({ modelValue: config })
-
 		await at(titleInputs(wrapper), 0).setValue("API errors")
 
 		expect(config.title).toBe("API errors")
@@ -127,9 +122,7 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 
 	it("reports an empty title as empty in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountSidebar()
-
 		const input = at(titleInputs(wrapper), 0)
 
 		expect(wrapper.classes()).toContain("pb-2")
@@ -143,9 +136,7 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useEditorStore().setReviewableDiffActive(true)
-
 		const wrapper = await mountSidebar()
-
 		const input = at(titleInputs(wrapper), 0)
 
 		expect(wrapper.classes()).toContain("pb-2")
@@ -161,7 +152,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 				timestampFormat: LogTimestampFormat.NumericMilli,
 			}),
 		})
-
 		const selects = wrapper.findAllComponents(TimestampFormatSelect)
 
 		expect(selects).toHaveLength(1)
@@ -190,7 +180,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 		const wrapper = await mountSidebar({
 			modelValue: configWith({ order: LogOrder.Asc }),
 		})
-
 		const select = wrapper.getComponent(OrderSelect)
 
 		expect(select.props("modelValue")).toBe(LogOrder.Asc)
@@ -214,13 +203,11 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 		}) => {
 			const config = configWith({ dataSourceId: NEW_DATA_SOURCE_ID })
 			const oldConfig = configWith({ dataSourceId: OLD_DATA_SOURCE_ID })
-
 			const wrapper = await mountSidebar({
 				modelValue: config,
 				diffStatus: DiffStatus.Modified,
 				oldConfig: oldConfig,
 			})
-
 			const selects = wrapper.findAllComponents(DataSourceSelect)
 
 			expect(selects).toHaveLength(2)
@@ -243,7 +230,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 				diffStatus: DiffStatus.Modified,
 				oldConfig: configWith({ title: "Before" }),
 			})
-
 			const inputs = titleInputs(wrapper)
 
 			expect(inputs).toHaveLength(2)
@@ -270,7 +256,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 					timestampFormat: LogTimestampFormat.Readable,
 				}),
 			})
-
 			const selects = wrapper.findAllComponents(TimestampFormatSelect)
 
 			expect(selects).toHaveLength(2)
@@ -290,7 +275,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 				diffStatus: DiffStatus.Modified,
 				oldConfig: configWith({ order: LogOrder.Desc }),
 			})
-
 			const select = wrapper.getComponent(OrderSelect)
 
 			expect(select.props("modelValue")).toBe(LogOrder.Asc)

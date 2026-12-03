@@ -39,7 +39,6 @@ describe("useMetricDataSourceAPI", { concurrent: false }, () => {
 			)
 			const api = makePrometheusDataSourceAPI()
 			const metadata = runInApp(() => api.useMetricMetadata(null, true))
-
 			const result = await metadata.refresh()
 
 			expect(result.data).toBeNull()
@@ -57,7 +56,6 @@ describe("useMetricDataSourceAPI", { concurrent: false }, () => {
 			)
 			const api = makePrometheusDataSourceAPI()
 			const metadata = runInApp(() => api.useMetricMetadata("ds1", true))
-
 			const result = await metadata.refresh()
 
 			expect(result.data).toEqual(metadataResult)
@@ -77,7 +75,6 @@ describe("useMetricDataSourceAPI", { concurrent: false }, () => {
 			const labels = runInApp(() =>
 				api.useMetricLabels("ds1", { ...TIME_RANGE }, true),
 			)
-
 			const result = await labels.refresh()
 
 			expect(result.data).toBeNull()
@@ -98,7 +95,6 @@ describe("useMetricDataSourceAPI", { concurrent: false }, () => {
 					true,
 				),
 			)
-
 			const result = await labels.refresh()
 
 			expect(result.data).toEqual({ result: ["job", "instance"] })
@@ -150,7 +146,6 @@ describe("useMetricDataSourceAPI", { concurrent: false }, () => {
 			const values = runInApp(() =>
 				api.useMetricLabelValues("ds1", { label: "", ...TIME_RANGE }, true),
 			)
-
 			const result = await values.refresh()
 
 			expect(result.data).toBeNull()
@@ -167,7 +162,6 @@ describe("useMetricDataSourceAPI", { concurrent: false }, () => {
 			const values = runInApp(() =>
 				api.useMetricLabelValues("ds1", { label: "job", ...TIME_RANGE }, true),
 			)
-
 			const result = await values.refresh()
 
 			expect(result.data).toEqual({ result: ["web", "worker"] })
@@ -191,7 +185,6 @@ describe("useMetricDataSourceAPI", { concurrent: false }, () => {
 					true,
 				),
 			)
-
 			const result = await values.refresh()
 
 			expect(result.data).toEqual({ result: ["web"] })
@@ -246,7 +239,6 @@ describe("useMetricDataSourceAPI", { concurrent: false }, () => {
 			const series = runInApp(() =>
 				api.useMetricSeries("ds1", { matchers: [], ...TIME_RANGE }, true),
 			)
-
 			const result = await series.refresh()
 
 			expect(result.data).toBeNull()
@@ -270,7 +262,6 @@ describe("useMetricDataSourceAPI", { concurrent: false }, () => {
 					true,
 				),
 			)
-
 			const result = await series.refresh()
 
 			expect(result.data).toEqual(seriesResult)

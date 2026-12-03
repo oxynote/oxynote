@@ -74,7 +74,6 @@ describe("<oauth-consent>", { concurrent: false }, () => {
 
 	it("sends a visitor without a client id home", async ({ expect }) => {
 		const to = { query: {} } as unknown as RouteLocationNormalized
-
 		await pageMiddleware()(to, to)
 
 		expect(navigateToMock).toHaveBeenCalledTimes(1)
@@ -85,7 +84,6 @@ describe("<oauth-consent>", { concurrent: false }, () => {
 		const to = {
 			query: { client_id: "client1" },
 		} as unknown as RouteLocationNormalized
-
 		const result = await pageMiddleware()(to, to)
 
 		expect(result).toBeUndefined()
@@ -94,7 +92,6 @@ describe("<oauth-consent>", { concurrent: false }, () => {
 
 	it("names the client asking for access", async ({ expect }) => {
 		mockClientName("Claude Code")
-
 		const wrapper = await mountConsent()
 
 		expect(wrapper.text()).toContain("Claude Code")
@@ -106,7 +103,6 @@ describe("<oauth-consent>", { concurrent: false }, () => {
 		mockEndpoint("GET", `${AUTH_REALTIME_BASE}/oauth2/public-client`, () => {
 			throw createError({ status: 500 })
 		})
-
 		const wrapper = await mountConsent()
 
 		expect(wrapper.text()).toContain("client1")
@@ -114,7 +110,6 @@ describe("<oauth-consent>", { concurrent: false }, () => {
 
 	it("lists the scopes the client is asking for", async ({ expect }) => {
 		mockClientName("Claude Code")
-
 		const wrapper = await mountConsent(
 			"?client_id=client1&scope=documents%3Aread%20documents%3Awrite",
 		)
@@ -146,7 +141,6 @@ describe("<oauth-consent>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		mockClientName("Claude Code")
-
 		const wrapper = await mountConsent("?client_id=client1&scope=wibble")
 
 		expect(wrapper.text()).toContain("wibble")
@@ -156,7 +150,6 @@ describe("<oauth-consent>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		mockClientName("Claude Code")
-
 		const wrapper = await mountConsent("?client_id=client1")
 
 		expect(wrapper.text()).not.toContain(t("oauth.consent.scopes-title"))
@@ -199,7 +192,6 @@ describe("<oauth-consent>", { concurrent: false }, () => {
 	}) => {
 		mockClientName("Claude Code")
 		mockDecision(() => ({}))
-
 		const wrapper = await mountConsent()
 
 		await findButtonByText(wrapper, t("oauth.consent.approve")).trigger("click")
@@ -220,7 +212,6 @@ describe("<oauth-consent>", { concurrent: false }, () => {
 		mockDecision(() => {
 			throw createError({ status: 500 })
 		})
-
 		const wrapper = await mountConsent()
 
 		await findButtonByText(wrapper, t("oauth.consent.approve")).trigger("click")

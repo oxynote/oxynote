@@ -91,7 +91,6 @@ describe("useAIChat", { concurrent: false }, () => {
 	describe("connect", () => {
 		it("connects to the ai chat endpoint on demand", ({ expect }) => {
 			const { chat, open, url } = arrange()
-
 			chat.connect()
 
 			// the core ws base is empty in the test runtime config; the url is
@@ -105,7 +104,6 @@ describe("useAIChat", { concurrent: false }, () => {
 		it("closes the socket and clears the conversation", ({ expect }) => {
 			const { chat, close } = arrange()
 			chat.sendMessage("hello")
-
 			chat.disconnect()
 
 			expect(close).toHaveBeenCalledTimes(1)
@@ -119,7 +117,6 @@ describe("useAIChat", { concurrent: false }, () => {
 	describe("sendMessage", () => {
 		it("shows the message and starts the turn", ({ expect }) => {
 			const { chat, send } = arrange()
-
 			chat.sendMessage("hello")
 
 			expect(chat.messages.value).toEqual([
@@ -133,7 +130,6 @@ describe("useAIChat", { concurrent: false }, () => {
 
 		it("drops messages while disconnected", ({ expect }) => {
 			const { chat, send } = arrange({ status: "CLOSED" })
-
 			chat.sendMessage("hello")
 
 			expect(chat.messages.value).toEqual([])
@@ -147,7 +143,6 @@ describe("useAIChat", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const { chat, sentPayloads } = arrange()
-
 			chat.setActiveDocument("doc-1", "branch-1")
 
 			expect(sentPayloads()).toEqual([
@@ -161,7 +156,6 @@ describe("useAIChat", { concurrent: false }, () => {
 
 		it("sends empty ids when no document is open", ({ expect }) => {
 			const { chat, sentPayloads } = arrange()
-
 			chat.setActiveDocument(null)
 
 			expect(sentPayloads()).toEqual([
@@ -178,7 +172,6 @@ describe("useAIChat", { concurrent: false }, () => {
 		}) => {
 			const { chat, reconnect, sentPayloads } = arrange()
 			chat.setActiveDocument("doc-2")
-
 			reconnect()
 
 			// the server forgets the active document with the connection, so
@@ -194,7 +187,6 @@ describe("useAIChat", { concurrent: false }, () => {
 
 		it("drops the update while disconnected", ({ expect }) => {
 			const { chat, send } = arrange({ status: "CLOSED" })
-
 			chat.setActiveDocument("doc-1")
 
 			expect(send).toHaveBeenCalledTimes(0)
@@ -205,7 +197,6 @@ describe("useAIChat", { concurrent: false }, () => {
 		it("replaces the conversation with the server history", ({ expect }) => {
 			const { chat, receive } = arrange()
 			chat.sendMessage("stale")
-
 			receive({
 				type: ServerMessageType.History,
 				messages: [
@@ -237,7 +228,6 @@ describe("useAIChat", { concurrent: false }, () => {
 		it("commits a finished reply into the chat", ({ expect }) => {
 			const { chat, receive } = arrange()
 			receive({ type: ServerMessageType.TextDelta, content: "the answer" })
-
 			receive({ type: ServerMessageType.TextEnd, kind: TextEndKind.Message })
 
 			expect(chat.messages.value).toEqual([
@@ -249,7 +239,6 @@ describe("useAIChat", { concurrent: false }, () => {
 		it("discards narration that only preceded a tool call", ({ expect }) => {
 			const { chat, receive } = arrange()
 			receive({ type: ServerMessageType.TextDelta, content: "let me look" })
-
 			receive({ type: ServerMessageType.TextEnd, kind: TextEndKind.Status })
 
 			// narration is shown while the assistant works and then dropped,
@@ -260,7 +249,6 @@ describe("useAIChat", { concurrent: false }, () => {
 
 		it("commits an empty run as nothing", ({ expect }) => {
 			const { chat, receive } = arrange()
-
 			receive({ type: ServerMessageType.TextEnd, kind: TextEndKind.Message })
 
 			expect(chat.messages.value).toEqual([])
@@ -270,7 +258,6 @@ describe("useAIChat", { concurrent: false }, () => {
 	describe("tool status", () => {
 		it("shows the label the server sends", ({ expect }) => {
 			const { chat, receive } = arrange()
-
 			receive({
 				type: ServerMessageType.ToolStatus,
 				tool: "search_documents",
@@ -284,7 +271,6 @@ describe("useAIChat", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const { chat, receive } = arrange()
-
 			receive({ type: ServerMessageType.ToolStatus, tool: "x" })
 
 			expect(chat.toolStatus.value).toBe("editor.ai-chat.tool-status.working")
@@ -297,7 +283,6 @@ describe("useAIChat", { concurrent: false }, () => {
 				tool: "x",
 				label: "working",
 			})
-
 			receive({ type: ServerMessageType.TextDelta, content: "found it" })
 
 			expect(chat.toolStatus.value).toBeNull()
@@ -307,7 +292,6 @@ describe("useAIChat", { concurrent: false }, () => {
 	describe("confirmations", () => {
 		it("surfaces the batch of writes awaiting approval", ({ expect }) => {
 			const { chat, receive } = arrange()
-
 			receive({
 				type: ServerMessageType.ConfirmRequest,
 				turnId: "t1",
@@ -324,7 +308,6 @@ describe("useAIChat", { concurrent: false }, () => {
 		it("stops showing the turn as working while it waits", ({ expect }) => {
 			const { chat, receive } = arrange()
 			chat.sendMessage("do it")
-
 			receive({
 				type: ServerMessageType.ConfirmRequest,
 				turnId: "t1",
@@ -337,7 +320,6 @@ describe("useAIChat", { concurrent: false }, () => {
 
 		it("ignores a confirmation with no turn id", ({ expect }) => {
 			const { chat, receive } = arrange()
-
 			receive({ type: ServerMessageType.ConfirmRequest, actions: [] })
 
 			expect(chat.pendingConfirm.value).toBeNull()
@@ -372,7 +354,6 @@ describe("useAIChat", { concurrent: false }, () => {
 
 		it("ignores an answer when nothing is pending", ({ expect }) => {
 			const { chat, send } = arrange()
-
 			chat.answerConfirm(true)
 
 			expect(send).toHaveBeenCalledTimes(0)
@@ -385,7 +366,6 @@ describe("useAIChat", { concurrent: false }, () => {
 				turnId: "t1",
 				actions: [],
 			})
-
 			chat.answerConfirm(true)
 
 			expect(send).toHaveBeenCalledTimes(0)
@@ -402,7 +382,6 @@ describe("useAIChat", { concurrent: false }, () => {
 				tool: "x",
 				label: "working",
 			})
-
 			receive({ type: ServerMessageType.Done })
 
 			expect(chat.isStreaming.value).toBe(false)
@@ -415,7 +394,6 @@ describe("useAIChat", { concurrent: false }, () => {
 		it("records a server error and stops streaming", ({ expect }) => {
 			const { chat, receive } = arrange()
 			chat.sendMessage("hello")
-
 			receive({ type: ServerMessageType.Error, message: "model unavailable" })
 
 			expect(chat.messages.value.at(-1)).toEqual({
@@ -427,7 +405,6 @@ describe("useAIChat", { concurrent: false }, () => {
 
 		it("falls back to the generic error text", ({ expect }) => {
 			const { chat, receive } = arrange()
-
 			receive({ type: ServerMessageType.Error })
 
 			expect(chat.messages.value.at(-1)).toEqual({
@@ -438,7 +415,6 @@ describe("useAIChat", { concurrent: false }, () => {
 
 		it("ignores malformed server payloads", ({ expect }) => {
 			const { chat, ws } = arrange()
-
 			ws.onMessage?.({}, { data: "not json" })
 
 			expect(chat.messages.value).toEqual([])
@@ -454,7 +430,6 @@ describe("useAIChat", { concurrent: false }, () => {
 				turnId: "t1",
 				actions: [],
 			})
-
 			chat.resetChat()
 
 			expect(chat.messages.value).toEqual([])
@@ -466,7 +441,6 @@ describe("useAIChat", { concurrent: false }, () => {
 		it("clears locally even while disconnected", ({ expect }) => {
 			const { chat, send } = arrange({ status: "CLOSED" })
 			chat.messages.value.push({ role: ChatMessageRole.User, text: "hi" })
-
 			chat.resetChat()
 
 			expect(chat.messages.value).toEqual([])
@@ -480,7 +454,6 @@ describe("useAIChat", { concurrent: false }, () => {
 		}) => {
 			const { chat, ws } = arrange()
 			chat.sendMessage("hello")
-
 			ws.onDisconnected?.()
 
 			expect(chat.isStreaming.value).toBe(false)

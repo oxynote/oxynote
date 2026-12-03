@@ -196,5 +196,8 @@ files.
   code expects a bare pair.`), unless the first word is an identifier.
 - A blank line before and after each logical block (function, `if`/`else`,
   loop, `try`/`catch`, `switch`), not between every statement.
+- In a test, a one-statement act follows the setup with no blank line. An
+  act of two or more statements gets a blank line before it. One blank line
+  separates the act from the assertions.
 
 Go style and Vue conventions live in the nested files.

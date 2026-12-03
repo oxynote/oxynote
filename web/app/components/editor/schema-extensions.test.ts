@@ -122,7 +122,6 @@ describe("contentExtensionsWithIDs", () => {
 		const { generateID } = extensionByName("uniqueID").options as {
 			generateID: () => string
 		}
-
 		const ids = [generateID(), generateID(), generateID()]
 
 		expect(new Set(ids).size).toBe(3)
@@ -291,7 +290,6 @@ describe("contentExtensionsWithIDs", () => {
 				],
 			})
 			editor.commands.setTextSelection(3)
-
 			const handled = typeText(editor, 3, "-")
 
 			expect(handled).toBe(true)
@@ -311,7 +309,6 @@ describe("contentExtensionsWithIDs", () => {
 				],
 			})
 			editor.commands.setTextSelection(4)
-
 			const handled = typeText(editor, 4, "-")
 
 			expect(handled).toBe(false)

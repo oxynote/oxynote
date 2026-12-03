@@ -101,7 +101,6 @@ describe("findGridDrop", { concurrent: false }, () => {
 			"wide-grid",
 		)
 		const point = pointIn(blockElement(editor, "b"), 0.5, 0.9)
-
 		const drop = findGridDrop(
 			editor.view,
 			point.x,
@@ -173,7 +172,6 @@ describe("findGridDrop", { concurrent: false }, () => {
 			)
 			const first = blockElement(editor, "a").getBoundingClientRect()
 			const box = blockElement(editor, "b").getBoundingClientRect()
-
 			const drop = dropAt(
 				editor,
 				"x",
@@ -244,7 +242,6 @@ describe("findGridDrop", { concurrent: false }, () => {
 			)
 			const first = blockElement(editor, "a").getBoundingClientRect()
 			const box = blockElement(editor, "b").getBoundingClientRect()
-
 			const drop = dropAt(
 				editor,
 				"a",
@@ -383,7 +380,6 @@ describe("findGridDrop", { concurrent: false }, () => {
 				const box = (title: string) =>
 					blockElement(editor, title).getBoundingClientRect()
 				const [title, u, v] = input.point
-
 				const drop = dropAt(
 					editor,
 					input.dragged,
@@ -499,7 +495,6 @@ describe("findGridDrop", { concurrent: false }, () => {
 			)
 			const tall = blockElement(editor, "t").getBoundingClientRect()
 			const left = blockElement(editor, "c").getBoundingClientRect()
-
 			const drop = dropAt(
 				editor,
 				"x",
@@ -540,7 +535,6 @@ describe("findGridDrop", { concurrent: false }, () => {
 				"wide-grid",
 			)
 			const tall = blockElement(editor, "t").getBoundingClientRect()
-
 			// the point is right of t, in its second row
 			const drop = dropAt(editor, "n", {
 				x: tall.right + 40,
@@ -574,7 +568,6 @@ describe("findGridDrop", { concurrent: false }, () => {
 				"wide-grid",
 			)
 			const tall = blockElement(editor, "t").getBoundingClientRect()
-
 			const drop = dropAt(
 				editor,
 				"x",
@@ -609,7 +602,6 @@ describe("findGridDrop", { concurrent: false }, () => {
 				"wide-grid",
 			)
 			const above = blockElement(editor, "a").getBoundingClientRect()
-
 			const drop = dropAt(editor, "n", {
 				x: above.left + 20,
 				y: above.bottom + 24,
@@ -641,7 +633,6 @@ describe("findGridDrop", { concurrent: false }, () => {
 				"wide-grid",
 			)
 			const left = blockElement(editor, "a").getBoundingClientRect()
-
 			// the point is on t's left side, level with its second row
 			const drop = dropAt(
 				editor,
@@ -675,7 +666,6 @@ describe("findGridDrop", { concurrent: false }, () => {
 				"wide-grid",
 			)
 			const box = blockElement(editor, "d").getBoundingClientRect()
-
 			// the point is in the free columns. With d's cells free, d fits
 			// there again and nothing changes. Otherwise t would shrink.
 			const drop = dropAt(editor, "d", {
@@ -722,7 +712,6 @@ describe("findGridDrop", { concurrent: false }, () => {
 			)
 			const left = blockElement(editor, "a").getBoundingClientRect()
 			const right = blockElement(editor, "b").getBoundingClientRect()
-
 			// the point is slightly closer to a, at the height of its middle
 			const drop = dropAt(editor, "x", {
 				x: left.right + 1.5,
@@ -742,7 +731,6 @@ describe("findGridDrop", { concurrent: false }, () => {
 				[legacyGrid(metricBlock("a"), metricBlock("b"))],
 				"wide-grid",
 			)
-
 			const drop = dropAt(
 				editor,
 				"b",
@@ -862,7 +850,6 @@ describe("findGridDrop", { concurrent: false }, () => {
 				],
 				"narrow-grid",
 			)
-
 			const drop = dropAt(
 				editor,
 				"c",
@@ -920,7 +907,6 @@ describe("findGridDrop", { concurrent: false }, () => {
 				input,
 			)
 			const grid = editor.view.dom.querySelector('[data-type="block-grid"]')
-
 			const drop = dropAt(
 				editor,
 				"x",

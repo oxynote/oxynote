@@ -19,7 +19,6 @@ describe("createCoreClient", () => {
 			expect,
 		}) => {
 			const http = stubHttp()
-
 			await createCoreClient(BASE_URL, http).sendEmail(
 				"password_reset",
 				{ email: "a@b.c", link: "http://link" },
@@ -61,7 +60,6 @@ describe("createCoreClient", () => {
 			expect,
 		}) => {
 			const http = stubHttp()
-
 			await createCoreClient(
 				BASE_URL,
 				http,
@@ -79,7 +77,6 @@ describe("createCoreClient", () => {
 			expect,
 		}) => {
 			const http = stubHttp()
-
 			await createCoreClient(
 				BASE_URL,
 				http,
@@ -117,7 +114,6 @@ describe("createCoreClient", () => {
 				{ branchId: "branch-2", default: false },
 			]
 			const http = stubHttp({ status: 200, data: branches })
-
 			const result = await createCoreClient(
 				BASE_URL,
 				http,
@@ -142,7 +138,6 @@ describe("createCoreClient", () => {
 				rawContent: "AAEC",
 			}
 			const http = stubHttp({ status: 200, data: branch })
-
 			const result = await createCoreClient(
 				BASE_URL,
 				http,
@@ -166,10 +161,21 @@ describe("createCoreClient", () => {
 				icon: "lucide:file",
 				content: { type: "doc", content: [] },
 				maintainers: ["user-1"],
+				editors: [
+					{
+						userId: "user-1",
+						kind: "user",
+						clientId: null,
+					},
+				],
+				renamer: {
+					userId: "user-1",
+					kind: "user",
+					clientId: null,
+				},
 				rawContent: "AAEC",
 				system: false,
 			}
-
 			await createCoreClient(
 				BASE_URL,
 				http,
@@ -195,7 +201,6 @@ describe("createCoreClient", () => {
 			const http = stubHttp({ status: 204, data: null })
 			const headers = new AxiosHeaders()
 			headers.set("cookie", "auth.session=abc")
-
 			await createCoreClient(
 				BASE_URL,
 				http,
@@ -247,7 +252,6 @@ describe("createCoreClient", () => {
 			})
 			const headers = new AxiosHeaders()
 			headers.set("cookie", "auth.session=abc")
-
 			const result = await createCoreClient(
 				BASE_URL,
 				http,
@@ -272,7 +276,6 @@ describe("createCoreClient", () => {
 			expect,
 		}) => {
 			const http = stubHttp({ status: 409, data: {} })
-
 			const result = await createCoreClient(
 				BASE_URL,
 				http,
@@ -296,7 +299,6 @@ describe("createCoreClient", () => {
 				branch: "draft",
 				sourceBranchId: "branch-1",
 			}
-
 			const result = await createCoreClient(
 				BASE_URL,
 				http,
@@ -324,7 +326,6 @@ describe("createCoreClient", () => {
 			const headers = new AxiosHeaders()
 			headers.set("cookie", "auth.session=abc")
 			const body = { protected: true }
-
 			const result = await createCoreClient(
 				BASE_URL,
 				http,
@@ -349,7 +350,6 @@ describe("createCoreClient", () => {
 		}) => {
 			const http = stubHttp({ status: 200, data: {} })
 			const headers = new AxiosHeaders()
-
 			await createCoreClient(BASE_URL, http).updateBranch(
 				"doc-1",
 				"../hooks/h1",
@@ -396,7 +396,6 @@ describe("createCoreClient", () => {
 			const http = stubHttp({ status: 204, data: null })
 			const headers = new AxiosHeaders()
 			headers.set("cookie", "auth.session=abc")
-
 			const result = await createCoreClient(
 				BASE_URL,
 				http,

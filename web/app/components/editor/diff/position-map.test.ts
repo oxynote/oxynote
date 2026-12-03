@@ -330,7 +330,6 @@ describe("segmentSelectionByDiffStatus", () => {
 		)
 		const document = pmDoc(para)
 		const docMap = buildPositionMapFromDoc(document)
-
 		const segments = segmentSelectionByDiffStatus(
 			docMap,
 			0,

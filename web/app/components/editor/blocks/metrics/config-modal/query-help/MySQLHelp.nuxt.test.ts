@@ -26,7 +26,6 @@ describe("<MySQLHelp>", () => {
 
 	it("links to the official documentation", async ({ expect }) => {
 		const wrapper = await mountSuspended(MySQLHelp)
-
 		const link = wrapper.get("a")
 
 		expect(link.text()).toBe(

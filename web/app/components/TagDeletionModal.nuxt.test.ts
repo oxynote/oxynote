@@ -90,7 +90,6 @@ describe("<TagDeletionModal>", { concurrent: false }, () => {
 			name: "Production",
 			deleteTag: vi.fn(),
 		})
-
 		await wrapper.setProps({ modelValue: null })
 
 		expect(document.body.textContent).toContain("Production")

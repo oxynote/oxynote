@@ -38,7 +38,6 @@ describe("<SplitDocumentationRightSideBlock>", { concurrent: false }, () => {
 
 	it("identifies the wrapper by the node's uid", async ({ expect }) => {
 		const wrapper = await mountRightSide()
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("id")).toBe("right-1")
@@ -55,7 +54,6 @@ describe("<SplitDocumentationRightSideBlock>", { concurrent: false }, () => {
 				diffStatus: "removed",
 			}),
 		})
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("data-node-comment-id")).toBe("comment-2")
@@ -66,7 +64,6 @@ describe("<SplitDocumentationRightSideBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountRightSide()
-
 		await openAddMenu(wrapper)
 
 		expect(menuEntryTexts()).toEqual([
@@ -84,7 +81,6 @@ describe("<SplitDocumentationRightSideBlock>", { concurrent: false }, () => {
 
 	it("hides the add actions in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountRightSide()
 
 		expect(actionsHidden(wrapper)).toBe(true)
@@ -92,7 +88,6 @@ describe("<SplitDocumentationRightSideBlock>", { concurrent: false }, () => {
 
 	it("hides the add actions while the editor is locked", async ({ expect }) => {
 		useEditorMeta().updateLock(true)
-
 		const wrapper = await mountRightSide()
 
 		expect(actionsHidden(wrapper)).toBe(true)
@@ -102,7 +97,6 @@ describe("<SplitDocumentationRightSideBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useEditorStore().setReviewableDiffActive(true)
-
 		const wrapper = await mountRightSide()
 
 		expect(actionsHidden(wrapper)).toBe(true)
@@ -111,7 +105,6 @@ describe("<SplitDocumentationRightSideBlock>", { concurrent: false }, () => {
 	it("appends a code block at the node's position", async ({ expect }) => {
 		const { editor, commands } = makeEditor()
 		const wrapper = await mountRightSide({ editor: editor, getPos: () => 4 })
-
 		await chooseAddAction(wrapper, t(ADD_CODE_BUTTON))
 
 		expect(commandNames(commands)).toEqual([
@@ -127,7 +120,6 @@ describe("<SplitDocumentationRightSideBlock>", { concurrent: false }, () => {
 	}) => {
 		const { editor, commands } = makeEditor()
 		const wrapper = await mountRightSide({ editor: editor, getPos: () => 4 })
-
 		await chooseAddAction(wrapper, t(ADD_METRICS_BUTTON))
 
 		expect(commandNames(commands)).toEqual([
@@ -149,7 +141,6 @@ describe("<SplitDocumentationRightSideBlock>", { concurrent: false }, () => {
 	it("appends a diagram block at the node's position", async ({ expect }) => {
 		const { editor, commands } = makeEditor()
 		const wrapper = await mountRightSide({ editor: editor, getPos: () => 4 })
-
 		await chooseAddAction(wrapper, t(ADD_DIAGRAM_BUTTON))
 
 		expect(commandNames(commands)).toEqual([
@@ -166,7 +157,6 @@ describe("<SplitDocumentationRightSideBlock>", { concurrent: false }, () => {
 	it("appends at the very start of the document", async ({ expect }) => {
 		const { editor, commands } = makeEditor()
 		const wrapper = await mountRightSide({ editor: editor, getPos: () => 0 })
-
 		await chooseAddAction(wrapper, t(ADD_CODE_BUTTON))
 
 		expect(commandArgs(commands, "appendBlockOnRightSide")).toEqual([0, "code"])
@@ -180,7 +170,6 @@ describe("<SplitDocumentationRightSideBlock>", { concurrent: false }, () => {
 			editor: editor,
 			getPos: () => undefined,
 		})
-
 		await chooseAddAction(wrapper, t(ADD_CODE_BUTTON))
 
 		expect(commands).toEqual([])
@@ -189,7 +178,6 @@ describe("<SplitDocumentationRightSideBlock>", { concurrent: false }, () => {
 	it("runs no command when the position is negative", async ({ expect }) => {
 		const { editor, commands } = makeEditor()
 		const wrapper = await mountRightSide({ editor: editor, getPos: () => -1 })
-
 		await chooseAddAction(wrapper, t(ADD_CODE_BUTTON))
 
 		expect(commands).toEqual([])

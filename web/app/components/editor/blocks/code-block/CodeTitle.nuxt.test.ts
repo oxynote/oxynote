@@ -24,7 +24,6 @@ describe("<CodeTitle>", { concurrent: false }, () => {
 
 	it("identifies the wrapper by the node's uid", async ({ expect }) => {
 		const wrapper = await mountTitle()
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("id")).toBe("title-1")
@@ -38,7 +37,6 @@ describe("<CodeTitle>", { concurrent: false }, () => {
 			nodeCommentId: "comment-1",
 			diffStatus: DiffStatus.Modified,
 		})
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("data-node-comment-id")).toBe("comment-1")
@@ -57,7 +55,6 @@ describe("<CodeTitle>", { concurrent: false }, () => {
 
 	it("marks an empty title as unfilled in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountTitle()
 
 		expect(
@@ -71,7 +68,6 @@ describe("<CodeTitle>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useEditorStore().setReviewableDiffActive(true)
-
 		const wrapper = await mountTitle()
 
 		expect(
@@ -99,7 +95,6 @@ describe("<CodeTitle>", { concurrent: false }, () => {
 
 	it("hides the caret while a reviewable diff is shown", async ({ expect }) => {
 		useEditorStore().setReviewableDiffActive(true)
-
 		const wrapper = await mountTitle()
 
 		expect(wrapper.get("[data-node-view-content]").classes()).toContain(

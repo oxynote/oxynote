@@ -13,6 +13,14 @@ const (
 	// _versionDataSourceCredentialsKind adds a kind to data source
 	// credentials.
 	_versionDataSourceCredentialsKind version = 13
+
+	// _versionDocumentCommentRevisionsBackfill gives existing comments
+	// and replies their first revision.
+	_versionDocumentCommentRevisionsBackfill version = 16
+
+	// _versionDocumentActivityEntriesBackfill rebuilds the activity
+	// entries that existing rows can tell.
+	_versionDocumentActivityEntriesBackfill version = 18
 )
 
 // version is the number a Go migration shares with the SQL ones.
@@ -31,5 +39,7 @@ type Deps struct {
 func Go(deps Deps) []*goose.Migration {
 	return []*goose.Migration{
 		migrateDataSourceCredentialsKind(deps),
+		backfillDocumentCommentRevisions(),
+		backfillDocumentActivityEntries(),
 	}
 }

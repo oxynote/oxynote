@@ -97,7 +97,6 @@ describe("<HookMenuContent>", { concurrent: false }, () => {
 
 	it("titles the menu and offers to add a hook", async ({ expect }) => {
 		mockGitHub(true)
-
 		await mountContent()
 
 		expect(headerText()).toContain(t("editor.hooks.title"))
@@ -131,7 +130,6 @@ describe("<HookMenuContent>", { concurrent: false }, () => {
 	}) => {
 		mockGitHub(false)
 		await mountContent()
-
 		await openHookSubMenu(t(ADD_NEW))
 
 		await vi.waitFor(() => {
@@ -146,7 +144,6 @@ describe("<HookMenuContent>", { concurrent: false }, () => {
 		mockGitHub(true)
 		seedCapabilities({ changeDetection: false })
 		await mountContent()
-
 		await openHookSubMenu(t(ADD_NEW))
 
 		await vi.waitFor(() => {
@@ -220,7 +217,6 @@ describe("<HookMenuContent>", { concurrent: false }, () => {
 
 	it("lists the hooks already on the block", async ({ expect }) => {
 		mockGitHub(true)
-
 		await mountContent({ activeBranchHooks: [reminder(), urlWatcher()] })
 
 		const rows = hookRows().map((row) => row.textContent)
@@ -231,7 +227,6 @@ describe("<HookMenuContent>", { concurrent: false }, () => {
 
 	it("leaves out hooks belonging to another block", async ({ expect }) => {
 		mockGitHub(true)
-
 		await mountContent({
 			activeBranchHooks: [urlWatcher({ blockId: "block-2" })],
 		})
@@ -241,7 +236,6 @@ describe("<HookMenuContent>", { concurrent: false }, () => {
 
 	it("lists the hooks in the order they were made", async ({ expect }) => {
 		mockGitHub(true)
-
 		await mountContent({
 			activeBranchHooks: [
 				urlWatcher({
@@ -264,7 +258,6 @@ describe("<HookMenuContent>", { concurrent: false }, () => {
 
 	it("lists hooks made at the same moment by their id", async ({ expect }) => {
 		mockGitHub(true)
-
 		await mountContent({
 			activeBranchHooks: [
 				urlWatcher({ id: "url-b", settings: { url: "https://b.test" } }),
@@ -289,7 +282,6 @@ describe("<HookMenuContent>", { concurrent: false }, () => {
 		},
 	])("keeps $name in its place", async ({ input }, { expect }) => {
 		mockGitHub(true)
-
 		await mountContent({
 			activeBranchHooks: [
 				urlWatcher({
@@ -315,7 +307,6 @@ describe("<HookMenuContent>", { concurrent: false }, () => {
 
 	it("says all is fresh while no hook needs a look", async ({ expect }) => {
 		mockGitHub(true)
-
 		await mountContent({ activeBranchHooks: [reminder(), urlWatcher()] })
 
 		expect(headerText()).toContain(t("editor.hooks.status.fresh"))
@@ -323,7 +314,6 @@ describe("<HookMenuContent>", { concurrent: false }, () => {
 
 	it("counts the triggered hooks in its header", async ({ expect }) => {
 		mockGitHub(true)
-
 		await mountContent({
 			activeBranchHooks: [reminder(), urlWatcher({ triggered: true })],
 		})
@@ -335,7 +325,6 @@ describe("<HookMenuContent>", { concurrent: false }, () => {
 
 	it("explains an empty block and offers to add a hook", async ({ expect }) => {
 		mockGitHub(true)
-
 		await mountContent()
 
 		expect(menuText()).toContain(t("editor.hooks.empty-block"))
@@ -374,7 +363,6 @@ describe("<HookMenuContent>", { concurrent: false }, () => {
 	it("offers no add action on a read only page", async ({ expect }) => {
 		mockGitHub(true)
 		useEditorMeta().setEditable(false)
-
 		await mountContent({ activeBranchHooks: [urlWatcher()] })
 
 		expect(menuText()).toContain(t("editor.hooks.url-watcher.title"))
@@ -386,7 +374,6 @@ describe("<HookMenuContent>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		mockGitHub(true)
-
 		await mountContent({ targetBranchHooks: [urlWatcher()] })
 
 		expect(menuText()).not.toContain(t("editor.hooks.url-watcher.title"))

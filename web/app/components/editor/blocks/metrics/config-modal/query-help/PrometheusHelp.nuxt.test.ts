@@ -26,7 +26,6 @@ describe("<PrometheusHelp>", () => {
 
 	it("links to the official documentation", async ({ expect }) => {
 		const wrapper = await mountSuspended(PrometheusHelp)
-
 		const link = wrapper.get("a")
 
 		expect(link.text()).toBe(

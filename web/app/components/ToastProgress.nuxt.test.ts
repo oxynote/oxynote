@@ -33,7 +33,6 @@ describe("<ToastProgress>", () => {
 
 	it("pulses a full bar while the total is unknown", async ({ expect }) => {
 		const wrapper = await mountToast({ status: "progress", progress: null })
-
 		const bar = wrapper.get("[role='progressbar']")
 
 		expect(bar.attributes("aria-valuenow")).toBeUndefined()
@@ -90,7 +89,6 @@ describe("<ToastProgress>", () => {
 
 	it("fills the bar once work of unknown size ends", async ({ expect }) => {
 		const wrapper = await mountToast({ status: "success", progress: null })
-
 		const fill = wrapper.get(".bg-muted > div")
 
 		expect(fill.classes()).not.toContain("animate-pulse")
@@ -99,7 +97,6 @@ describe("<ToastProgress>", () => {
 
 	it("emits close when the close button is pressed", async ({ expect }) => {
 		const wrapper = await mountToast({ status: "progress" })
-
 		await wrapper.get("button").trigger("click")
 
 		expect(wrapper.emitted("close")).toHaveLength(1)

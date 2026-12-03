@@ -94,7 +94,6 @@ describe("<DataSourceSelect>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		mockEndpoint("GET", "/api/data-sources", () => dataSources())
-
 		const wrapper = await mountSelect({ modelValue: configWith(null) })
 
 		expect(wrapper.text()).toContain(
@@ -108,7 +107,6 @@ describe("<DataSourceSelect>", { concurrent: false }, () => {
 	it("says only that none is set in read mode", async ({ expect }) => {
 		mockEndpoint("GET", "/api/data-sources", () => dataSources())
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountSelect({ modelValue: configWith(null) })
 
 		expect(wrapper.text()).toContain(
@@ -121,7 +119,6 @@ describe("<DataSourceSelect>", { concurrent: false }, () => {
 
 	it("names the chosen data source and its address", async ({ expect }) => {
 		mockEndpoint("GET", "/api/data-sources", () => dataSources())
-
 		const wrapper = await mountSelect({
 			modelValue: configWith(PROMETHEUS_ID),
 		})
@@ -150,7 +147,6 @@ describe("<DataSourceSelect>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		mockEndpoint("GET", "/api/data-sources", () => dataSources())
-
 		const wrapper = await mountSelect({ modelValue: configWith(LOKI_ID) })
 
 		await vi.waitFor(() => {
@@ -207,7 +203,6 @@ describe("<DataSourceSelect>", { concurrent: false }, () => {
 				t("editor.config-modal-utils.data-source-label-missing"),
 			)
 		}, WAIT_FOR_OPTIONS)
-
 		await openMenu(wrapper)
 
 		await vi.waitFor(() => {
@@ -230,7 +225,6 @@ describe("<DataSourceSelect>", { concurrent: false }, () => {
 				t("editor.config-modal-utils.data-source-label-missing"),
 			)
 		}, WAIT_FOR_OPTIONS)
-
 		await openMenu(wrapper)
 
 		await vi.waitFor(() => {
@@ -253,7 +247,6 @@ describe("<DataSourceSelect>", { concurrent: false }, () => {
 				t("editor.config-modal-utils.data-source-label-missing"),
 			)
 		}, WAIT_FOR_OPTIONS)
-
 		await openMenu(wrapper)
 
 		expect(document.body.textContent).toContain(EMPTY_TITLE)
@@ -285,7 +278,6 @@ describe("<DataSourceSelect>", { concurrent: false }, () => {
 	}) => {
 		mockEndpoint("GET", "/api/data-sources", () => [])
 		const wrapper = await mountSelect({ modelValue: configWith(null) })
-
 		await openMenu(wrapper)
 
 		expect(document.body.textContent).toContain(EMPTY_TITLE)
@@ -304,7 +296,6 @@ describe("<DataSourceSelect>", { concurrent: false }, () => {
 		seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
 		mockEndpoint("GET", "/api/data-sources", () => [])
 		const wrapper = await mountSelect({ modelValue: configWith(null) })
-
 		await openMenu(wrapper)
 
 		expect(document.body.textContent).toContain(EMPTY_TITLE)
@@ -316,7 +307,6 @@ describe("<DataSourceSelect>", { concurrent: false }, () => {
 	it("offers no menu in read mode", async ({ expect }) => {
 		mockEndpoint("GET", "/api/data-sources", () => dataSources())
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountSelect({ modelValue: configWith(null) })
 
 		expect(

@@ -2,7 +2,6 @@ package db
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"testing"
 
@@ -61,6 +60,23 @@ func prepBranchReviewers(t *testing.T, db *DB, count int, fn func(int, *document
 	return res
 }
 
+// fetchStoredBranchReviewer reads the reviewer back through the
+// branch's reviewers, or returns nil when the user is none.
+func fetchStoredBranchReviewer(t *testing.T, db *DB, r document.BranchReviewer) *document.BranchReviewer {
+	t.Helper()
+
+	reviewers, err := db.FetchBranchReviewers(context.Background(), r.BranchID, r.OrganizationID)
+	require.NoError(t, err)
+
+	for _, stored := range reviewers {
+		if stored.UserID == r.UserID {
+			return &stored
+		}
+	}
+
+	return nil
+}
+
 func Test_agent_FetchBranchReviewers(t *testing.T) {
 	db := prepTempDB(t)
 
@@ -85,28 +101,11 @@ func Test_agent_FetchBranchReviewers(t *testing.T) {
 	assert.ElementsMatch(t, reviewers, res)
 }
 
-func Test_agent_FetchBranchReviewer(t *testing.T) {
-	db := prepTempDB(t)
-
-	// error - not found
-	res, err := db.FetchBranchReviewer(context.Background(), xid.New(), "user-id", "org-id")
-	testutil.AssertEqualError(t, sql.ErrNoRows, err)
-	assert.Nil(t, res)
-
-	// success
-	reviewer := prepBranchReviewers(t, db, 1, func(_ int, r *document.BranchReviewer) {
-		r.CurrentlyApproved = true
-	})[0]
-
-	res, err = db.FetchBranchReviewer(context.Background(), reviewer.BranchID, reviewer.UserID, reviewer.OrganizationID)
-	assert.NoError(t, err)
-	assert.Equal(t, &reviewer, res)
-}
-
 func Test_agent_InsertBranchReviewer(t *testing.T) {
 	type tcase struct {
 		Reviewer document.BranchReviewer
 		Result   document.BranchReviewer
+		Inserted bool
 		Err      error
 	}
 
@@ -136,6 +135,7 @@ func Test_agent_InsertBranchReviewer(t *testing.T) {
 			return tcase{
 				Reviewer: reviewer,
 				Result:   reviewer,
+				Inserted: true,
 			}
 		},
 		"Existing reviewer is left untouched": func(t *testing.T, db *DB) tcase {
@@ -160,16 +160,15 @@ func Test_agent_InsertBranchReviewer(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.InsertBranchReviewer(context.Background(), c.Reviewer)
+			inserted, err := db.InsertBranchReviewer(context.Background(), c.Reviewer)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
 				return
 			}
 
-			res, err := db.FetchBranchReviewer(context.Background(), c.Reviewer.BranchID, c.Reviewer.UserID, c.Reviewer.OrganizationID)
-			require.NoError(t, err)
-			assert.Equal(t, &c.Result, res)
+			assert.Equal(t, c.Inserted, inserted)
+			assert.Equal(t, &c.Result, fetchStoredBranchReviewer(t, db, c.Reviewer))
 		})
 	}
 }
@@ -178,6 +177,8 @@ func Test_agent_UpdateBranchReviewer(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
 		Reviewer         document.BranchReviewer
+		Result           *document.BranchReviewer
+		Changed          bool
 		Err              error
 	}
 
@@ -189,6 +190,25 @@ func Test_agent_UpdateBranchReviewer(t *testing.T) {
 				CancelledContext: true,
 				Reviewer:         reviewer,
 				Err:              assert.AnError,
+			}
+		},
+		"Approval the reviewer already holds changes nothing": func(t *testing.T, db *DB) tcase {
+			reviewer := prepBranchReviewers(t, db, 1, func(_ int, r *document.BranchReviewer) {
+				r.CurrentlyApproved = true
+			})[0]
+
+			return tcase{
+				Reviewer: reviewer,
+				Result:   &reviewer,
+			}
+		},
+		"User who is not a reviewer": func(t *testing.T, db *DB) tcase {
+			reviewer := prepBranchReviewers(t, db, 1, nil)[0]
+			reviewer.UserID = "not-a-reviewer"
+			reviewer.CurrentlyApproved = true
+
+			return tcase{
+				Reviewer: reviewer,
 			}
 		},
 		"Successful update": func(t *testing.T, db *DB) tcase {
@@ -197,6 +217,8 @@ func Test_agent_UpdateBranchReviewer(t *testing.T) {
 
 			return tcase{
 				Reviewer: reviewer,
+				Result:   &reviewer,
+				Changed:  true,
 			}
 		},
 	}
@@ -215,16 +237,15 @@ func Test_agent_UpdateBranchReviewer(t *testing.T) {
 				cancel()
 			}
 
-			err := db.UpdateBranchReviewer(ctx, c.Reviewer)
+			changed, err := db.UpdateBranchReviewer(ctx, c.Reviewer)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
 				return
 			}
 
-			res, err := db.FetchBranchReviewer(context.Background(), c.Reviewer.BranchID, c.Reviewer.UserID, c.Reviewer.OrganizationID)
-			require.NoError(t, err)
-			assert.Equal(t, &c.Reviewer, res)
+			assert.Equal(t, c.Changed, changed)
+			assert.Equal(t, c.Result, fetchStoredBranchReviewer(t, db, c.Reviewer))
 		})
 	}
 }
@@ -233,6 +254,7 @@ func Test_agent_DeleteBranchReviewer(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
 		Reviewer         document.BranchReviewer
+		Removed          bool
 		Err              error
 	}
 
@@ -246,11 +268,20 @@ func Test_agent_DeleteBranchReviewer(t *testing.T) {
 				Err:              assert.AnError,
 			}
 		},
+		"User who is not a reviewer": func(t *testing.T, db *DB) tcase {
+			reviewer := prepBranchReviewers(t, db, 1, nil)[0]
+			reviewer.UserID = "not-a-reviewer"
+
+			return tcase{
+				Reviewer: reviewer,
+			}
+		},
 		"Successful delete": func(t *testing.T, db *DB) tcase {
 			reviewer := prepBranchReviewers(t, db, 1, nil)[0]
 
 			return tcase{
 				Reviewer: reviewer,
+				Removed:  true,
 			}
 		},
 	}
@@ -269,16 +300,16 @@ func Test_agent_DeleteBranchReviewer(t *testing.T) {
 				cancel()
 			}
 
-			err := db.DeleteBranchReviewer(ctx, c.Reviewer.BranchID, c.Reviewer.UserID, c.Reviewer.OrganizationID)
+			removed, err := db.DeleteBranchReviewer(ctx, c.Reviewer.BranchID, c.Reviewer.UserID, c.Reviewer.OrganizationID)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
 				return
 			}
 
-			res, err := db.FetchBranchReviewer(context.Background(), c.Reviewer.BranchID, c.Reviewer.UserID, c.Reviewer.OrganizationID)
-			testutil.AssertEqualError(t, sql.ErrNoRows, err)
-			assert.Nil(t, res)
+			assert.Equal(t, c.Removed, removed)
+
+			assert.Nil(t, fetchStoredBranchReviewer(t, db, c.Reviewer))
 		})
 	}
 }

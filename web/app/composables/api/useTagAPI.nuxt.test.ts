@@ -99,7 +99,6 @@ describe("useTagAPI", { concurrent: false }, () => {
 				makeTag(TAG_A, "Production", [makeDoc(DOC_A, "Runbook")]),
 			])
 			const api = makeTagAPI()
-
 			await api.fetchTagTree.refresh()
 
 			expect(calls).toHaveLength(1)
@@ -114,7 +113,6 @@ describe("useTagAPI", { concurrent: false }, () => {
 				makeTag(TAG_A, "Production", [makeDoc(DOC_A, "Runbook")]),
 				makeTag(TAG_B, "Staging", [makeDoc(DOC_A, "Runbook")]),
 			])
-
 			makeTagAPI().updateTagTreeDocumentCache(DOC_A, {
 				name: "Playbook",
 				icon: "lucide:book",
@@ -134,7 +132,6 @@ describe("useTagAPI", { concurrent: false }, () => {
 					makeDoc(DOC_A, "Runbook", [makeDoc(DOC_CHILD, "Rollback")]),
 				]),
 			])
-
 			makeTagAPI().updateTagTreeDocumentCache(DOC_CHILD, {
 				name: "Recovery",
 				icon: "lucide:book",
@@ -153,7 +150,6 @@ describe("useTagAPI", { concurrent: false }, () => {
 					makeDoc(DOC_CHILD, "Rollback"),
 				]),
 			])
-
 			makeTagAPI().updateTagTreeDocumentCache(DOC_A, {
 				name: "Playbook",
 				icon: "lucide:book",
@@ -184,7 +180,6 @@ describe("useTagAPI", { concurrent: false }, () => {
 			const putCalls = mockEndpoint("PUT", TREE_URL, () => ({}))
 			seedQueryData(TREE_KEY, [makeTag(SHORT_ID, "Draft")])
 			const api = makeTagAPI()
-
 			await api.updateTagTree.mutateAsync({
 				id: SHORT_ID,
 				insertBeforeId: null,
@@ -266,7 +261,6 @@ describe("useTagAPI", { concurrent: false }, () => {
 				makeTag(TAG_B, "Staging"),
 			])
 			const api = makeTagAPI()
-
 			await api.updateTagTree.mutateAsync({ id: TAG_B, insertBeforeId: null })
 
 			expect(putCalls[0]?.body).toEqual({ id: TAG_B, sortIndex: 0 })
@@ -354,7 +348,6 @@ describe("useTagAPI", { concurrent: false }, () => {
 			const putCalls = mockEndpoint("PUT", `/api/tags/${SHORT_ID}`, () => ({}))
 			seedQueryData(TREE_KEY, [makeTag(SHORT_ID, "Draft")])
 			const api = makeTagAPI()
-
 			await api.updateTag.mutateAsync({
 				id: SHORT_ID,
 				req: { tagName: "Live" },
@@ -443,7 +436,6 @@ describe("useTagAPI", { concurrent: false }, () => {
 			)
 			seedQueryData(TREE_KEY, [makeTag(SHORT_ID, "Draft")])
 			const api = makeTagAPI()
-
 			await api.updateTagVisibility.mutateAsync({
 				id: SHORT_ID,
 				req: { hidden: true },
@@ -527,7 +519,6 @@ describe("useTagAPI", { concurrent: false }, () => {
 			)
 			seedQueryData(TREE_KEY, [makeTag(SHORT_ID, "Draft")])
 			const api = makeTagAPI()
-
 			await api.deleteTag.mutateAsync(SHORT_ID)
 
 			expect(tagIds()).toEqual([SHORT_ID])
@@ -605,7 +596,6 @@ describe("useTagAPI", { concurrent: false }, () => {
 			const postCalls = mockEndpoint("POST", BRANCH_A_TAGS_URL, () => ({}))
 			seedQueryData(TREE_KEY, [makeTag(TAG_A, "Production")])
 			const api = makeTagAPI()
-
 			await api.assignBranchTag.mutateAsync({
 				documentId: DOC_A,
 				branchId: BRANCH_A,
@@ -708,7 +698,6 @@ describe("useTagAPI", { concurrent: false }, () => {
 			seedQueryData(TREE_KEY, [makeTag(TAG_A, "Production")])
 			seedQueryData(DOCUMENT_TREE_KEY, [makeDoc(DOC_A, "Runbook")])
 			const api = makeTagAPI()
-
 			await api.assignBranchTag.mutateAsync({
 				documentId: DOC_A,
 				branchId: BRANCH_DRAFT,
@@ -758,7 +747,6 @@ describe("useTagAPI", { concurrent: false }, () => {
 				makeDoc(DOC_A, "Runbook", [makeDoc(DOC_CHILD, "Rollback")]),
 			])
 			const api = makeTagAPI()
-
 			await api.assignBranchTag.mutateAsync({
 				documentId: DOC_CHILD,
 				branchId: BRANCH_A,
@@ -805,7 +793,6 @@ describe("useTagAPI", { concurrent: false }, () => {
 				makeTag(TAG_A, "Production", [makeDoc(DOC_A, "Runbook")]),
 			])
 			const api = makeTagAPI()
-
 			await api.unassignBranchTag.mutateAsync({
 				documentId: DOC_A,
 				branchId: BRANCH_A,
@@ -871,7 +858,6 @@ describe("useTagAPI", { concurrent: false }, () => {
 				makeTag(TAG_A, "Production", [makeDoc(DOC_A, "Runbook")]),
 			])
 			const api = makeTagAPI()
-
 			await api.unassignBranchTag.mutateAsync({
 				documentId: DOC_A,
 				branchId: BRANCH_DRAFT,
@@ -895,7 +881,6 @@ describe("useTagAPI", { concurrent: false }, () => {
 				makeTag(TAG_A, "Production", [makeDoc(DOC_A, "Runbook")]),
 			])
 			const api = makeTagAPI()
-
 			await api.unassignBranchTag.mutateAsync({
 				documentId: DOC_A,
 				branchId: BRANCH_A,

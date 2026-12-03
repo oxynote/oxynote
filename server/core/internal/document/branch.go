@@ -40,6 +40,10 @@ var (
 	// ErrBranchProtected is returned when a protected branch, or what
 	// hangs off it, would change.
 	ErrBranchProtected = errutil.New(http.StatusForbidden, "document.branch_protected", "a protected branch cannot be changed")
+
+	// ErrBranchMismatch is returned when a branch does not belong to the
+	// document it is addressed under.
+	ErrBranchMismatch = errutil.New(http.StatusNotFound, "document.branch_mismatch", "branch does not belong to the document")
 )
 
 // validateBranchName reports whether a trimmed branch name is neither

@@ -72,7 +72,6 @@ describe("<accept-invite>", { concurrent: false }, () => {
 		const query: Record<string, string> = { ...INVITE_QUERY }
 		delete query[missing]
 		const to = { query: query } as unknown as RouteLocationNormalized
-
 		await pageMiddleware()(to, to)
 
 		expect(navigateToMock).toHaveBeenCalledExactlyOnceWith("/")
@@ -84,7 +83,6 @@ describe("<accept-invite>", { concurrent: false }, () => {
 		const to = {
 			query: { ...INVITE_QUERY, id: ["invitation-1", "invitation-2"] },
 		} as unknown as RouteLocationNormalized
-
 		await pageMiddleware()(to, to)
 
 		expect(navigateToMock).toHaveBeenCalledExactlyOnceWith("/")
@@ -94,7 +92,6 @@ describe("<accept-invite>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const to = { query: INVITE_QUERY } as unknown as RouteLocationNormalized
-
 		const result = await pageMiddleware()(to, to)
 
 		expect(result).toBeUndefined()
@@ -138,7 +135,6 @@ describe("<accept-invite>", { concurrent: false }, () => {
 				}),
 			)
 			const wrapper = await mountInvite()
-
 			await findButtonByText(
 				wrapper,
 				t("onboarding.accept-invite.signup-button"),
@@ -175,7 +171,6 @@ describe("<accept-invite>", { concurrent: false }, () => {
 		it("joins the workspace and opens the app", async ({ expect }) => {
 			const { accepts, activations, signOuts } = mockAcceptance()
 			const wrapper = await mountInvite()
-
 			await accept(wrapper)
 
 			expect(accepts).toHaveLength(1)
@@ -193,7 +188,6 @@ describe("<accept-invite>", { concurrent: false }, () => {
 			mockAcceptance()
 			const wrapper = await mountInvite()
 			vi.useFakeTimers()
-
 			await findButtonByText(
 				wrapper,
 				t("onboarding.accept-invite.accept-button"),
@@ -219,7 +213,6 @@ describe("<accept-invite>", { concurrent: false }, () => {
 			seedAuthSession({ email: "someone-else@example.com" })
 			const { accepts } = mockAcceptance()
 			const wrapper = await mountInvite()
-
 			await accept(wrapper)
 
 			expect(raisedToasts()).toMatchObject([
@@ -251,7 +244,6 @@ describe("<accept-invite>", { concurrent: false }, () => {
 				},
 			})
 			const wrapper = await mountInvite()
-
 			await accept(wrapper)
 
 			expect(raisedToasts()).toMatchObject([
@@ -281,7 +273,6 @@ describe("<accept-invite>", { concurrent: false }, () => {
 				},
 			})
 			const wrapper = await mountInvite()
-
 			await accept(wrapper)
 
 			expect(raisedToasts()).toMatchObject([
@@ -309,7 +300,6 @@ describe("<accept-invite>", { concurrent: false }, () => {
 				},
 			})
 			const wrapper = await mountInvite()
-
 			await accept(wrapper)
 
 			expect(accepts).toHaveLength(1)
@@ -340,7 +330,6 @@ describe("<accept-invite>", { concurrent: false }, () => {
 				},
 			})
 			const wrapper = await mountInvite()
-
 			await accept(wrapper)
 
 			expect(signOuts).toHaveLength(1)

@@ -37,6 +37,12 @@ reads it and its hooks, in the transaction that wrote the change.
   decide how long a removed image survives. Retention keeps each branch's
   newest entry.
 
+## Activity
+
+A change to a document, branch, review, comment, tag or hook writes its
+`activity` entry in the transaction that makes it. Sweeps, moves and
+deletes write none.
+
 ## Files and hooks
 
 Files live at `organizations/{org}/documents/{doc}/files/{fileId}`. The id
@@ -44,20 +50,20 @@ is a nanoid the editor mints per upload, not the block uid, and an id that
 already has a row is refused with 409, so a history entry keeps its object
 when a block's file is replaced. `GET
 /api/documents/{id}/files/{fileId}-{fileName}` cuts the 21-char nanoid off
-the front and ignores the name; `Content-Disposition` is `inline` only for
-`file.Viewable`. The key is an S3 object key or a path under the storage
-directory (`internal/storage/{s3,fs}`). Reclamation is by sweep, never by a
-request handler:
+the front and ignores the name. The key is an S3 object key or a path
+under the storage directory (`internal/storage/{s3,fs}`). Reclamation is
+by sweep, never by a request handler:
 
 - **The row outlives its owner.** `document_files` and `document_hooks`
   reference documents, branches and organizations with `ON DELETE SET
   NULL`; `document_files.storage_key` stays reachable once FKs are gone.
 - `file/manager` ticks every 5 minutes: trims expired history, then reclaims
   files. A file is referenced if its id appears in any branch content,
-  retained history entry or comment (`CheckDocumentFileReferenced`, in
-  SQL). Unreferenced files are stamped `unreferenced_at` and deleted a day
-  later; NULL-FK rows skip the wait; files younger than a day are never
-  touched.
+  retained history entry, or comment or reply revision
+  (`CheckDocumentFileReferenced`, in SQL). Revisions are never trimmed, so
+  a comment's files outlive its edits and its deletion. Unreferenced files
+  are stamped `unreferenced_at` and deleted a day later; NULL-FK rows skip
+  the wait; files younger than a day are never touched.
 - `hook/manager` does the same for hooks, calling `Hook.Delete` before
   dropping a row with a NULL FK. A merge detaches the target's hooks
   (`DetachDocumentHooksByBranchID`) rather than soft-deleting them.
@@ -88,7 +94,6 @@ request handler:
 Tags are per branch, visibility per user: `tags` (unique name per org,
 `sort_index` for order), `document_branch_tags` (cascading from both),
 `user_tag_settings` (tags a user hides). The sidebar tree lists a document
-under a tag by its default branch; the header reads the open branch's tags
-from `GET /documents/{documentId}/branches/{branchId}/tags`. A fork copies
-tags, a merge makes the target carry exactly the source's, a duplicate
-copies the default branch's.
+under a tag by its default branch. A fork copies tags, a merge makes the
+target carry exactly the source's, a duplicate copies the default
+branch's.

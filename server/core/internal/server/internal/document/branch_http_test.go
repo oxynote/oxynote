@@ -11,6 +11,7 @@ import (
 
 	"github.com/guregu/null/v5"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	hookCore "github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook/processor"
 	"github.com/oxynote/oxynote/server/core/internal/search"
@@ -158,7 +159,22 @@ func Test_Handler_FetchDocumentBranchByIDUnsafe(t *testing.T) {
 }
 
 func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
-	validBody := `{"name":"Renamed","maintainers":["u1","u9"]}`
+	validBody := `{"name":"Renamed","maintainers":["u1","u9"],"editors":[{"userId":"u1","kind":"user"},{"userId":"u9","kind":"mcp","clientId":"c1"}],"renamer":{"userId":"u9","kind":"mcp","clientId":"c1"}}`
+	editBody := `{"name":"Doc","content":{"type":"doc","content":[{"type":"paragraph"}]},"maintainers":["u1","u9"],"editors":[{"userId":"u1","kind":"user"},{"userId":"u9","kind":"mcp","clientId":"c1"}]}`
+
+	// textDoc serves the stored document holding one line of text.
+	textDoc := func(context.Context, xid.ID) (*documentCore.Document, error) {
+		doc := storedDoc()
+		doc.Content = documentCore.RootBlock{
+			Type: documentCore.BlockNodeDoc,
+			Content: []documentCore.Block{{
+				Type:    documentCore.BlockNodeParagraph,
+				Content: []documentCore.Block{{Type: documentCore.BlockNodeText, Text: "hi"}},
+			}},
+		}
+
+		return doc, nil
+	}
 
 	cc := map[string]struct {
 		DB          *DBMock
@@ -184,6 +200,14 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 		FetchDocumentMaintainers      int
 		UpsertDocumentMaintainers     int
 		Rollback                      int
+		// Edits is how many times the persist records a content edit.
+		Edits int
+		// Editors is who the content edit is credited to.
+		Editors []activity.Actor
+		// Entries is how many times the persist inserts its entries.
+		Entries int
+		// Renamed tells whether the entries record a rename.
+		Renamed bool
 	}{
 		"Unchanged persist writes no history entry": {
 			DB: &DBMock{
@@ -192,7 +216,7 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 				},
 			},
 			Tx:                            &TxMock{},
-			Body:                          `{"name":"Doc","maintainers":["u1","u9"]}`,
+			Body:                          `{"name":"Doc","maintainers":["u1","u9"],"editors":[{"userId":"u1","kind":"user"},{"userId":"u9","kind":"mcp","clientId":"c1"}]}`,
 			RespCode:                      http.StatusOK,
 			Committed:                     1,
 			Metadata:                      1,
@@ -203,6 +227,7 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			UpdateDocument:                1,
 			FetchDocumentMaintainers:      1,
 			UpsertDocumentMaintainers:     1,
+			Entries:                       1,
 			Rollback:                      1,
 		},
 		"Error returned by Tx.RecordDocumentBranchHistoryEntry": {
@@ -249,6 +274,7 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			BeginTx:                       1,
 			UpdateDocument:                1,
 			FetchDocumentMaintainers:      1,
+			Entries:                       1,
 			Rollback:                      1,
 		},
 		"Edit naming no maintainers records an unattributed entry": {
@@ -271,6 +297,120 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			BeginTx:                       1,
 			UpdateDocument:                1,
 			FetchDocumentMaintainers:      1,
+			Entries:                       1,
+			Rollback:                      1,
+		},
+		"Edit is credited to each editor": {
+			DB: &DBMock{
+				FetchDocumentUnsafeByBranchIDFunc: func(context.Context, xid.ID) (*documentCore.Document, error) {
+					return storedDoc(), nil
+				},
+			},
+			Tx: &TxMock{
+				FetchDocumentMaintainersFunc: func(context.Context, xid.ID, string) ([]string, error) {
+					return []string{"u1", "u9"}, nil
+				},
+			},
+			Body:                          editBody,
+			RespCode:                      http.StatusOK,
+			Committed:                     1,
+			Metadata:                      1,
+			SearchJobs:                    1,
+			History:                       1,
+			HistoryBy:                     null.StringFrom("u9"),
+			FetchDocumentUnsafeByBranchID: 1,
+			BeginTx:                       1,
+			UpdateDocument:                1,
+			FetchDocumentMaintainers:      1,
+			Edits:                         1,
+			Editors:                       []activity.Actor{activity.UserActor("u1"), activity.MCPActor("u9", "c1")},
+			Entries:                       1,
+			Rollback:                      1,
+		},
+		"Comment mark alone is no edit": {
+			DB: &DBMock{FetchDocumentUnsafeByBranchIDFunc: textDoc},
+			Tx: &TxMock{
+				FetchDocumentMaintainersFunc: func(context.Context, xid.ID, string) ([]string, error) {
+					return []string{"u1", "u9"}, nil
+				},
+			},
+			Body:                          `{"name":"Doc","content":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"hi","marks":[{"type":"comment","attrs":{"commentId":"c1"}}]}]}]},"maintainers":["u1","u9"],"editors":[{"userId":"u1","kind":"user"},{"userId":"u9","kind":"mcp","clientId":"c1"}]}`,
+			RespCode:                      http.StatusOK,
+			Committed:                     1,
+			Metadata:                      1,
+			SearchJobs:                    1,
+			History:                       1,
+			HistoryBy:                     null.StringFrom("u9"),
+			FetchDocumentUnsafeByBranchID: 1,
+			BeginTx:                       1,
+			UpdateDocument:                1,
+			FetchDocumentMaintainers:      1,
+			Entries:                       1,
+			Rollback:                      1,
+		},
+		"Comment on part of the text is no edit": {
+			DB: &DBMock{FetchDocumentUnsafeByBranchIDFunc: textDoc},
+			Tx: &TxMock{
+				FetchDocumentMaintainersFunc: func(context.Context, xid.ID, string) ([]string, error) {
+					return []string{"u1", "u9"}, nil
+				},
+			},
+			Body:                          `{"name":"Doc","content":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"h"},{"type":"text","text":"i","marks":[{"type":"comment","attrs":{"commentId":"c1"}}]}]}]},"maintainers":["u1","u9"],"editors":[{"userId":"u1","kind":"user"},{"userId":"u9","kind":"mcp","clientId":"c1"}]}`,
+			RespCode:                      http.StatusOK,
+			Committed:                     1,
+			Metadata:                      1,
+			SearchJobs:                    1,
+			History:                       1,
+			HistoryBy:                     null.StringFrom("u9"),
+			FetchDocumentUnsafeByBranchID: 1,
+			BeginTx:                       1,
+			UpdateDocument:                1,
+			FetchDocumentMaintainers:      1,
+			Entries:                       1,
+			Rollback:                      1,
+		},
+		"Error returned by Tx.RecordDocumentContentEdit": {
+			DB: &DBMock{
+				FetchDocumentUnsafeByBranchIDFunc: func(context.Context, xid.ID) (*documentCore.Document, error) {
+					return storedDoc(), nil
+				},
+			},
+			Tx: &TxMock{
+				RecordDocumentContentEditFunc: func(context.Context, documentCore.Document, []activity.Actor) error {
+					return errors.New("boom")
+				},
+			},
+			Body:                          editBody,
+			RespCode:                      http.StatusInternalServerError,
+			History:                       1,
+			HistoryBy:                     null.StringFrom("u9"),
+			FetchDocumentUnsafeByBranchID: 1,
+			BeginTx:                       1,
+			UpdateDocument:                1,
+			Edits:                         1,
+			Editors:                       []activity.Actor{activity.UserActor("u1"), activity.MCPActor("u9", "c1")},
+			Rollback:                      1,
+		},
+		"Error returned by Tx.InsertDocumentActivityEntries": {
+			DB: &DBMock{
+				FetchDocumentUnsafeByBranchIDFunc: func(context.Context, xid.ID) (*documentCore.Document, error) {
+					return storedDoc(), nil
+				},
+			},
+			Tx: &TxMock{
+				InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
+					return errors.New("boom")
+				},
+			},
+			Body:                          validBody,
+			RespCode:                      http.StatusInternalServerError,
+			History:                       1,
+			HistoryBy:                     null.StringFrom("u9"),
+			FetchDocumentUnsafeByBranchID: 1,
+			BeginTx:                       1,
+			UpdateDocument:                1,
+			Entries:                       1,
+			Renamed:                       true,
 			Rollback:                      1,
 		},
 		"Missing document ID parameter": {
@@ -387,6 +527,8 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			BeginTx:                       1,
 			UpdateDocument:                1,
 			FetchDocumentMaintainers:      1,
+			Entries:                       1,
+			Renamed:                       true,
 			Rollback:                      1,
 		},
 		"Error returned by Tx.UpsertDocumentMaintainers": {
@@ -409,6 +551,8 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			UpdateDocument:                1,
 			FetchDocumentMaintainers:      1,
 			UpsertDocumentMaintainers:     1,
+			Entries:                       1,
+			Renamed:                       true,
 			Rollback:                      1,
 		},
 		"Error returned by SearchQueue.Enqueue": {
@@ -436,6 +580,8 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			BeginTx:                       1,
 			UpdateDocument:                1,
 			FetchDocumentMaintainers:      1,
+			Entries:                       1,
+			Renamed:                       true,
 			Rollback:                      1,
 		},
 		"Error returned by Tx.Commit": {
@@ -462,6 +608,8 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			BeginTx:                       1,
 			UpdateDocument:                1,
 			FetchDocumentMaintainers:      1,
+			Entries:                       1,
+			Renamed:                       true,
 			Rollback:                      1,
 		},
 		"Successful update with new maintainers": {
@@ -484,6 +632,8 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			UpdateDocument:                1,
 			FetchDocumentMaintainers:      1,
 			UpsertDocumentMaintainers:     1,
+			Entries:                       1,
+			Renamed:                       true,
 			Rollback:                      1,
 		},
 		"Successful update without new maintainers": {
@@ -508,6 +658,8 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			BeginTx:                       1,
 			UpdateDocument:                1,
 			FetchDocumentMaintainers:      1,
+			Entries:                       1,
+			Renamed:                       true,
 			Rollback:                      1,
 		},
 		"Feature branch queues its own search job": {
@@ -533,6 +685,8 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			BeginTx:                       1,
 			UpdateDocument:                1,
 			FetchDocumentMaintainers:      1,
+			Entries:                       1,
+			Renamed:                       true,
 			Rollback:                      1,
 		},
 	}
@@ -591,6 +745,28 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 				assert.False(t, hh[0].Boundary)
 			}
 
+			ed := c.Tx.RecordDocumentContentEditCalls()
+			require.Len(t, ed, c.Edits)
+
+			if c.Edits > 0 {
+				assert.Equal(t, c.Editors, ed[0].Editors)
+				assert.Equal(t, _branchID, ed[0].Doc.BranchID)
+			}
+
+			ee := c.Tx.InsertDocumentActivityEntriesCalls()
+			require.Len(t, ee, c.Entries)
+
+			if c.Entries > 0 && c.Renamed {
+				require.Len(t, ee[0].Entries, 1)
+				assert.Equal(t, activity.TypeDocumentRenamed, ee[0].Entries[0].Type)
+				assert.Equal(t, activity.MCPActor("u9", "c1"), ee[0].Entries[0].Actor)
+				assert.Equal(t, activity.Metadata{activity.MetaKeyFrom: "Doc", activity.MetaKeyTo: "Renamed"}, ee[0].Entries[0].Metadata)
+			}
+
+			if c.Entries > 0 && !c.Renamed {
+				assert.Empty(t, ee[0].Entries)
+			}
+
 			// the job is scoped to the persisted branch, whichever branch
 			// it is.
 			if !c.BranchID.IsZero() {
@@ -634,6 +810,7 @@ func Test_Handler_MergeBranches(t *testing.T) {
 		DetachDocumentHooksByBranchID    int
 		DeleteDocumentCommentsByBranchID int
 		UpdateDocument                   int
+		InsertDocumentActivityEntries    int
 		FetchDocumentHooksByBranchID     int
 		InsertDocumentHook               int
 		ReplaceBranchTags                int
@@ -791,6 +968,25 @@ func Test_Handler_MergeBranches(t *testing.T) {
 			UpdateDocument:                   1,
 			Rollback:                         1,
 		},
+		"Error returned by Tx.InsertDocumentActivityEntries": {
+			DB: &DBMock{FetchDocumentByBranchIDFunc: fetchByBranch},
+			Tx: &TxMock{
+				InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
+					return errors.New("boom")
+				},
+			},
+			Body:                             validBody,
+			RespCode:                         http.StatusInternalServerError,
+			FetchDocumentByBranchID:          2,
+			BeginTx:                          1,
+			DetachDocumentHooksByBranchID:    1,
+			DeleteDocumentCommentsByBranchID: 1,
+			UpdateDocument:                   1,
+			InsertDocumentActivityEntries:    1,
+			History:                          1,
+			FetchDocumentHooksByBranchID:     1,
+			Rollback:                         1,
+		},
 		"Error returned by Tx.PromoteBranchApprovals": {
 			DB: &DBMock{FetchDocumentByBranchIDFunc: fetchByBranch},
 			Tx: &TxMock{
@@ -806,6 +1002,7 @@ func Test_Handler_MergeBranches(t *testing.T) {
 			DetachDocumentHooksByBranchID:    1,
 			DeleteDocumentCommentsByBranchID: 1,
 			UpdateDocument:                   1,
+			InsertDocumentActivityEntries:    1,
 			FetchDocumentHooksByBranchID:     1,
 			ReplaceBranchTags:                1,
 			Enqueue:                          1,
@@ -827,6 +1024,7 @@ func Test_Handler_MergeBranches(t *testing.T) {
 			DetachDocumentHooksByBranchID:    1,
 			DeleteDocumentCommentsByBranchID: 1,
 			UpdateDocument:                   1,
+			InsertDocumentActivityEntries:    1,
 			FetchDocumentHooksByBranchID:     1,
 			ReplaceBranchTags:                1,
 			Rollback:                         1,
@@ -885,6 +1083,7 @@ func Test_Handler_MergeBranches(t *testing.T) {
 			DetachDocumentHooksByBranchID:    1,
 			DeleteDocumentCommentsByBranchID: 1,
 			UpdateDocument:                   1,
+			InsertDocumentActivityEntries:    1,
 			FetchDocumentHooksByBranchID:     1,
 			ReplaceBranchTags:                1,
 			Enqueue:                          1,
@@ -912,6 +1111,7 @@ func Test_Handler_MergeBranches(t *testing.T) {
 			DetachDocumentHooksByBranchID:    1,
 			DeleteDocumentCommentsByBranchID: 1,
 			UpdateDocument:                   1,
+			InsertDocumentActivityEntries:    1,
 			FetchDocumentHooksByBranchID:     1,
 			InsertDocumentHook:               1,
 			ReplaceBranchTags:                1,
@@ -955,6 +1155,7 @@ func Test_Handler_MergeBranches(t *testing.T) {
 			assert.Len(t, c.Tx.DetachDocumentHooksByBranchIDCalls(), c.DetachDocumentHooksByBranchID)
 			assert.Len(t, c.Tx.DeleteDocumentCommentsByBranchIDCalls(), c.DeleteDocumentCommentsByBranchID)
 			assert.Len(t, c.Tx.UpdateDocumentCalls(), c.UpdateDocument)
+			assert.Len(t, c.Tx.InsertDocumentActivityEntriesCalls(), c.InsertDocumentActivityEntries)
 			assert.Len(t, c.Tx.FetchDocumentHooksByBranchIDCalls(), c.FetchDocumentHooksByBranchID)
 			assert.Len(t, c.Tx.InsertDocumentHookCalls(), c.InsertDocumentHook)
 			assert.Len(t, c.Tx.ReplaceBranchTagsCalls(), c.ReplaceBranchTags)
@@ -971,6 +1172,19 @@ func Test_Handler_MergeBranches(t *testing.T) {
 				assert.Equal(t, "org1", entry.OrganizationID)
 				assert.True(t, entry.Boundary)
 				assert.Equal(t, null.StringFrom("u1"), entry.By)
+
+				// each side of the merge records it, pointing at the other.
+				ee := c.Tx.InsertDocumentActivityEntriesCalls()[0].Entries
+				require.Len(t, ee, 2)
+				assert.Equal(t, activity.TypeBranchMerged, ee[0].Type)
+				assert.Equal(t, _branchID2, ee[0].BranchID)
+				assert.Equal(t, activity.NewTarget(activity.TargetKindBranch, _branchID.String()), ee[0].Target)
+				assert.Equal(t, _branchID, ee[1].BranchID)
+				assert.Equal(t, activity.NewTarget(activity.TargetKindBranch, _branchID2.String()), ee[1].Target)
+
+				// the target's comments are soft-deleted.
+				deleted := c.Tx.DeleteDocumentCommentsByBranchIDCalls()[0]
+				assert.Equal(t, _branchID, deleted.BranchID)
 
 				// the target's hooks are detached and the source's copied
 				// inside the transaction; the copies are set up once it
@@ -1079,16 +1293,17 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 		RespJSON  string
 		Committed int
 		// History is how many history entries the fork records.
-		History                      int
-		FetchDocumentByBranchID      int
-		BeginTx                      int
-		InsertDocumentBranch         int
-		FetchDocumentHooksByBranchID int
-		InsertDocumentHook           int
-		CopyBranchTags               int
-		Enqueue                      int
-		Rollback                     int
-		SetUpBranch                  int
+		History                       int
+		FetchDocumentByBranchID       int
+		BeginTx                       int
+		InsertDocumentBranch          int
+		InsertDocumentActivityEntries int
+		FetchDocumentHooksByBranchID  int
+		InsertDocumentHook            int
+		CopyBranchTags                int
+		Enqueue                       int
+		Rollback                      int
+		SetUpBranch                   int
 	}{
 		"Error returned by Tx.RecordDocumentBranchHistoryEntry": {
 			DB: &DBMock{
@@ -1222,6 +1437,27 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 			InsertDocumentBranch:    1,
 			Rollback:                1,
 		},
+		"Error returned by Tx.InsertDocumentActivityEntries": {
+			DB: &DBMock{
+				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
+					return storedDoc(), nil
+				},
+			},
+			Tx: &TxMock{
+				InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
+					return errors.New("boom")
+				},
+			},
+			Body:                          validBody,
+			RespCode:                      http.StatusInternalServerError,
+			FetchDocumentByBranchID:       1,
+			BeginTx:                       1,
+			InsertDocumentBranch:          1,
+			InsertDocumentActivityEntries: 1,
+			History:                       1,
+			FetchDocumentHooksByBranchID:  1,
+			Rollback:                      1,
+		},
 		"Error returned by Tx.FetchDocumentHooksByBranchID": {
 			DB: &DBMock{
 				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
@@ -1275,17 +1511,18 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 					return errors.New("boom")
 				},
 			},
-			Body:                         validBody,
-			RespCode:                     http.StatusInternalServerError,
-			Committed:                    1,
-			History:                      1,
-			FetchDocumentByBranchID:      1,
-			BeginTx:                      1,
-			InsertDocumentBranch:         1,
-			FetchDocumentHooksByBranchID: 1,
-			CopyBranchTags:               1,
-			Enqueue:                      1,
-			Rollback:                     1,
+			Body:                          validBody,
+			RespCode:                      http.StatusInternalServerError,
+			Committed:                     1,
+			History:                       1,
+			FetchDocumentByBranchID:       1,
+			BeginTx:                       1,
+			InsertDocumentBranch:          1,
+			InsertDocumentActivityEntries: 1,
+			FetchDocumentHooksByBranchID:  1,
+			CopyBranchTags:                1,
+			Enqueue:                       1,
+			Rollback:                      1,
 		},
 		"Error returned by SearchQueue.Enqueue": {
 			DB: &DBMock{
@@ -1299,16 +1536,17 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 					return errors.New("boom")
 				},
 			},
-			Body:                         validBody,
-			RespCode:                     http.StatusInternalServerError,
-			History:                      1,
-			FetchDocumentByBranchID:      1,
-			BeginTx:                      1,
-			InsertDocumentBranch:         1,
-			FetchDocumentHooksByBranchID: 1,
-			CopyBranchTags:               1,
-			Enqueue:                      1,
-			Rollback:                     1,
+			Body:                          validBody,
+			RespCode:                      http.StatusInternalServerError,
+			History:                       1,
+			FetchDocumentByBranchID:       1,
+			BeginTx:                       1,
+			InsertDocumentBranch:          1,
+			InsertDocumentActivityEntries: 1,
+			FetchDocumentHooksByBranchID:  1,
+			CopyBranchTags:                1,
+			Enqueue:                       1,
+			Rollback:                      1,
 		},
 		"Successful branch creation": {
 			DB: &DBMock{
@@ -1321,19 +1559,20 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 					return []hookCore.Hook{storedHook()}, nil
 				},
 			},
-			Body:                         validBody,
-			RespCode:                     http.StatusCreated,
-			Committed:                    1,
-			History:                      1,
-			FetchDocumentByBranchID:      1,
-			BeginTx:                      1,
-			InsertDocumentBranch:         1,
-			FetchDocumentHooksByBranchID: 1,
-			InsertDocumentHook:           1,
-			CopyBranchTags:               1,
-			Enqueue:                      1,
-			Rollback:                     1,
-			SetUpBranch:                  1,
+			Body:                          validBody,
+			RespCode:                      http.StatusCreated,
+			Committed:                     1,
+			History:                       1,
+			FetchDocumentByBranchID:       1,
+			BeginTx:                       1,
+			InsertDocumentBranch:          1,
+			InsertDocumentActivityEntries: 1,
+			FetchDocumentHooksByBranchID:  1,
+			InsertDocumentHook:            1,
+			CopyBranchTags:                1,
+			Enqueue:                       1,
+			Rollback:                      1,
+			SetUpBranch:                   1,
 		},
 		"Error returned by Tx.CopyBranchTags": {
 			DB: &DBMock{FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
@@ -1344,15 +1583,16 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 					return errors.New("boom")
 				},
 			},
-			Body:                         validBody,
-			RespCode:                     http.StatusInternalServerError,
-			History:                      1,
-			FetchDocumentByBranchID:      1,
-			BeginTx:                      1,
-			InsertDocumentBranch:         1,
-			FetchDocumentHooksByBranchID: 1,
-			CopyBranchTags:               1,
-			Rollback:                     1,
+			Body:                          validBody,
+			RespCode:                      http.StatusInternalServerError,
+			History:                       1,
+			FetchDocumentByBranchID:       1,
+			BeginTx:                       1,
+			InsertDocumentBranch:          1,
+			InsertDocumentActivityEntries: 1,
+			FetchDocumentHooksByBranchID:  1,
+			CopyBranchTags:                1,
+			Rollback:                      1,
 		},
 	}
 
@@ -1388,6 +1628,7 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), c.FetchDocumentByBranchID)
 			assert.Len(t, c.DB.BeginTxCalls(), c.BeginTx)
 			assert.Len(t, c.Tx.InsertDocumentBranchCalls(), c.InsertDocumentBranch)
+			assert.Len(t, c.Tx.InsertDocumentActivityEntriesCalls(), c.InsertDocumentActivityEntries)
 			assert.Len(t, c.Tx.FetchDocumentHooksByBranchIDCalls(), c.FetchDocumentHooksByBranchID)
 			assert.Len(t, c.Tx.InsertDocumentHookCalls(), c.InsertDocumentHook)
 			assert.Len(t, c.Tx.CopyBranchTagsCalls(), c.CopyBranchTags)
@@ -1402,6 +1643,15 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 				assert.NotEqual(t, _branchID, forked.BranchID)
 				assert.False(t, forked.Protected)
 				assert.Nil(t, forked.RawContent)
+
+				// each side of the fork records it, pointing at the other.
+				ee := c.Tx.InsertDocumentActivityEntriesCalls()[0].Entries
+				require.Len(t, ee, 2)
+				assert.Equal(t, activity.TypeBranchForked, ee[0].Type)
+				assert.Equal(t, _branchID, ee[0].BranchID)
+				assert.Equal(t, activity.NewTarget(activity.TargetKindBranch, forked.BranchID.String()), ee[0].Target)
+				assert.Equal(t, forked.BranchID, ee[1].BranchID)
+				assert.Equal(t, activity.NewTarget(activity.TargetKindBranch, _branchID.String()), ee[1].Target)
 
 				// the fork starts with a boundary entry of its own content.
 				entry := c.Tx.RecordDocumentBranchHistoryEntryCalls()[0]
@@ -1655,6 +1905,7 @@ func Test_Handler_UpdateDocumentBranch(t *testing.T) {
 	cc := map[string]struct {
 		DB                      *DBMock
 		Tx                      *TxMock
+		BeginErr                error
 		Queue                   *SearchQueueMock
 		NoSession               bool
 		OmitDoc                 bool
@@ -1663,6 +1914,8 @@ func Test_Handler_UpdateDocumentBranch(t *testing.T) {
 		RespCode                int
 		RespJSON                string
 		Updated                 int
+		Entries                 int
+		EntryTypes              []activity.Type
 		Metadata                int
 		Jobs                    int
 		FetchDocumentByBranchID int
@@ -1748,6 +2001,18 @@ func Test_Handler_UpdateDocumentBranch(t *testing.T) {
 			RespJSON:                `{"code":"document.branch_name_too_long","message":"branch name cannot be longer than 100 characters"}`,
 			FetchDocumentByBranchID: 1,
 		},
+		"Error returned by DB.BeginTx": {
+			DB: &DBMock{
+				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
+					return branchDoc(_branchID), nil
+				},
+			},
+			BeginErr:                errors.New("boom"),
+			Body:                    validBody,
+			RespCode:                http.StatusInternalServerError,
+			FetchDocumentByBranchID: 1,
+			BeginTx:                 1,
+		},
 		"Error returned by Tx.UpdateDocumentBranchMetadata": {
 			DB: &DBMock{
 				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
@@ -1766,6 +2031,25 @@ func Test_Handler_UpdateDocumentBranch(t *testing.T) {
 			BeginTx:                 1,
 			Rollback:                1,
 		},
+		"Error returned by Tx.InsertDocumentActivityEntries": {
+			DB: &DBMock{
+				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
+					return branchDoc(_branchID), nil
+				},
+			},
+			Tx: &TxMock{
+				InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
+					return errors.New("boom")
+				},
+			},
+			Body:                    validBody,
+			RespCode:                http.StatusInternalServerError,
+			Updated:                 1,
+			Entries:                 1,
+			FetchDocumentByBranchID: 1,
+			BeginTx:                 1,
+			Rollback:                1,
+		},
 		"Error returned by SearchQueue.Enqueue": {
 			DB: &DBMock{
 				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
@@ -1780,6 +2064,7 @@ func Test_Handler_UpdateDocumentBranch(t *testing.T) {
 			Body:                    validBody,
 			RespCode:                http.StatusInternalServerError,
 			Updated:                 1,
+			Entries:                 1,
 			Jobs:                    1,
 			FetchDocumentByBranchID: 1,
 			BeginTx:                 1,
@@ -1788,6 +2073,27 @@ func Test_Handler_UpdateDocumentBranch(t *testing.T) {
 		// the main branch is found by its flag in the tree and content
 		// queries, but its name is what the user sees; renaming it would
 		// leave the document looking nameless.
+		"Error returned by Tx.Commit": {
+			DB: &DBMock{
+				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
+					return branchDoc(_branchID), nil
+				},
+			},
+			Tx: &TxMock{
+				CommitFunc: func() error {
+					return errors.New("boom")
+				},
+			},
+			Body:                    validBody,
+			RespCode:                http.StatusInternalServerError,
+			Updated:                 1,
+			Entries:                 1,
+			Jobs:                    1,
+			FetchDocumentByBranchID: 1,
+			BeginTx:                 1,
+			Committed:               1,
+			Rollback:                1,
+		},
 		"Renaming the default branch is rejected": {
 			DB: &DBMock{
 				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
@@ -1808,6 +2114,8 @@ func Test_Handler_UpdateDocumentBranch(t *testing.T) {
 			WantName:                documentCore.DefaultBranch,
 			RespCode:                http.StatusOK,
 			Updated:                 1,
+			Entries:                 1,
+			EntryTypes:              []activity.Type{activity.TypeBranchProtected},
 			Metadata:                1,
 			FetchDocumentByBranchID: 1,
 			BeginTx:                 1,
@@ -1824,6 +2132,8 @@ func Test_Handler_UpdateDocumentBranch(t *testing.T) {
 			WantName:                "Renamed",
 			RespCode:                http.StatusOK,
 			Updated:                 1,
+			Entries:                 1,
+			EntryTypes:              []activity.Type{activity.TypeBranchRenamed, activity.TypeBranchProtected},
 			Metadata:                1,
 			Jobs:                    1,
 			FetchDocumentByBranchID: 1,
@@ -1841,6 +2151,8 @@ func Test_Handler_UpdateDocumentBranch(t *testing.T) {
 			WantName:                "Renamed",
 			RespCode:                http.StatusOK,
 			Updated:                 1,
+			Entries:                 1,
+			EntryTypes:              []activity.Type{activity.TypeBranchRenamed, activity.TypeBranchProtected},
 			Metadata:                1,
 			Jobs:                    1,
 			FetchDocumentByBranchID: 1,
@@ -1864,7 +2176,7 @@ func Test_Handler_UpdateDocumentBranch(t *testing.T) {
 				queue = &SearchQueueMock{}
 			}
 
-			c.DB.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](tx, nil)
+			c.DB.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](tx, c.BeginErr)
 
 			hdl, cnt := newTestHandler(c.DB, &fakePublisher{})
 			hdl.searchQueue = queue
@@ -1889,7 +2201,20 @@ func Test_Handler_UpdateDocumentBranch(t *testing.T) {
 			require.Len(t, qq, c.Jobs)
 			assert.Equal(t, c.Metadata, cnt.metadata)
 
+			ee := tx.InsertDocumentActivityEntriesCalls()
+			require.Len(t, ee, c.Entries)
+
 			if c.RespCode == http.StatusOK {
+				// each changed setting records an entry of its own.
+				types := make([]activity.Type, 0, len(ee[0].Entries))
+
+				for _, e := range ee[0].Entries {
+					types = append(types, e.Type)
+					assert.Equal(t, activity.UserActor("u1"), e.Actor)
+				}
+
+				assert.Equal(t, c.EntryTypes, types)
+
 				ff := tx.UpdateDocumentBranchMetadataCalls()
 				require.NotEmpty(t, ff)
 				assert.Equal(t, c.WantName, ff[0].Doc.BranchName)

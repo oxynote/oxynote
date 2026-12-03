@@ -20,7 +20,7 @@ import {
 } from "../helpers/mcp"
 import { visit } from "../helpers/page"
 import { documentAccepted } from "../helpers/realtime"
-import { openSettings } from "../helpers/settings"
+import { memberRow, openSettings, openSettingsPage } from "../helpers/settings"
 import {
 	signUpWithSeparateWorkspace,
 	signUpWithWorkspace,
@@ -98,10 +98,11 @@ test.describe("access", () => {
 		const inviteLink = await inviteTeamMember(page, request, invitee.email)
 
 		// withdraw it before it is ever used. A pending invitation is
-		// listed among the members, so it is revoked the same way a member
-		// is removed
+		// listed among the members, so it is revoked from the options of
+		// its row
 		const settings = await openSettings(page, workspace.name)
-		const row = settings.locator("tr", { hasText: invitee.email })
+		await openSettingsPage(settings, t("settings.workspace.members-title"))
+		const row = memberRow(settings, invitee.email)
 		await expect(row).toContainText(t("settings.workspace.invited-label"))
 		await row
 			.getByRole("button", {
@@ -110,13 +111,13 @@ test.describe("access", () => {
 			.click()
 		await page
 			.getByRole("menuitem", {
-				name: t("settings.workspace.member-options.delete.title"),
+				name: t("settings.workspace.member-options.revoke.title"),
 			})
 			.click()
 		await page
 			.getByRole("button", {
 				name: t(
-					"settings.action-modals.workspace-member-removal.submit-button",
+					"settings.action-modals.workspace-invitation-revocation.submit-button",
 				),
 			})
 			.click()

@@ -17,6 +17,7 @@ import {
 } from "../helpers/editor"
 import { t } from "../helpers/i18n"
 import { visit } from "../helpers/page"
+import { negotiatedExtensions } from "../helpers/realtime"
 import { signUpWithWorkspace } from "../helpers/workspace"
 
 test.describe("editor", () => {
@@ -522,5 +523,11 @@ test.describe("editor", () => {
 			// touch again once the drag is over
 			await expect(contentEditor(page)).toHaveCSS("pointer-events", "auto")
 		})
+	})
+
+	test("compresses what the realtime connection carries", async () => {
+		const extensions = await negotiatedExtensions()
+
+		expect(extensions).toContain("permessage-deflate")
 	})
 })

@@ -303,26 +303,37 @@ func (d Document) Title() string {
 }
 
 // SnapshotEqual reports whether the other document would produce the same
-// snapshot: the same name, icon and content. Content is compared as
-// JSON, which encoding/json emits with sorted keys.
+// snapshot: the same name, icon and content.
 func (d Document) SnapshotEqual(o Document) bool {
-	if d.DocumentName != o.DocumentName || d.Icon != o.Icon {
-		return false
-	}
+	return d.DocumentName == o.DocumentName && d.Icon == o.Icon && contentEqual(d.Content, o.Content)
+}
 
-	dc, err := json.Marshal(d.Content)
+// ContentEdited reports whether the content differs from prev's once
+// comment marks are set aside. Adding or resolving a comment writes a
+// mark, and that change belongs to the comment, not to an edit.
+func (d Document) ContentEdited(prev Document) bool {
+	return !contentEqual(
+		d.Content.StripCommentMarks().mergeAdjacentText(),
+		prev.Content.StripCommentMarks().mergeAdjacentText(),
+	)
+}
+
+// contentEqual reports whether two block trees are the same. They are
+// compared as JSON, which encoding/json emits with sorted keys.
+func contentEqual(a, b RootBlock) bool {
+	ac, err := json.Marshal(a)
 	if err != nil {
 		// NOCOV: a block tree of plain values always marshals.
 		return false
 	}
 
-	oc, err := json.Marshal(o.Content)
+	bc, err := json.Marshal(b)
 	if err != nil {
 		// NOCOV: a block tree of plain values always marshals.
 		return false
 	}
 
-	return bytes.Equal(dc, oc)
+	return bytes.Equal(ac, bc)
 }
 
 // CreateInput is the input structure for document operations.
@@ -405,6 +416,15 @@ type UpdateInput struct {
 	// authoritative and diffed against the stored one.
 	Maintainers []string `json:"maintainers"`
 
+	// Editors specifies who edited the content this update holds, with
+	// what they edited through: the editor, the assistant or an MCP
+	// client.
+	Editors []Editor `json:"editors"`
+
+	// Renamer specifies who changed the title in this update, if anyone
+	// did.
+	Renamer null.Value[Editor] `json:"renamer"`
+
 	// RawContent is the raw content of the document, typically in
 	// a text format.
 	RawContent []byte `json:"rawContent"`
@@ -415,6 +435,19 @@ type UpdateInput struct {
 
 	// Branch is the target branch for the update (e.g. "main" or "feature-x").
 	Branch string `json:"branch"`
+}
+
+// Editor is someone whose edits an update holds.
+type Editor struct {
+	// UserID specifies the user, or the user an agent edited for.
+	UserID string `json:"userId"`
+
+	// Kind specifies what the edits came through: "user", "assistant"
+	// or "mcp".
+	Kind string `json:"kind"`
+
+	// ClientID specifies the OAuth client of an MCP editor.
+	ClientID null.String `json:"clientId"`
 }
 
 // AddsMaintainers reports whether the update names anyone the stored
