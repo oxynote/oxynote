@@ -282,6 +282,44 @@ describe("useLogsQLQueryExtension", () => {
 			expect(captured.fieldValuesParams?.value?.q).toBe('{app="api"}')
 		})
 
+		it("narrows the values by the other filters", async ({ expect }) => {
+			const { complete, captured } = makeComplete()
+
+			await complete('{app="api"} app:checkout level:¦ error')
+
+			expect(captured.fieldValuesParams?.value?.q).toBe(
+				'{app="api"} and app:checkout and error',
+			)
+		})
+
+		it("does not narrow the values across a top-level or", async ({
+			expect,
+		}) => {
+			const { complete, captured } = makeComplete()
+
+			await complete("app:checkout or level:¦")
+
+			expect(captured.fieldValuesParams?.value?.q).toBeUndefined()
+		})
+
+		it("does not narrow the values by the filters of another or branch", async ({
+			expect,
+		}) => {
+			const { complete, captured } = makeComplete()
+
+			await complete("app:a or app:b level:¦")
+
+			expect(captured.fieldValuesParams?.value?.q).toBeUndefined()
+		})
+
+		it("narrows the fields by the other filters", async ({ expect }) => {
+			const { complete, captured } = makeComplete()
+
+			await complete("app:checkout ¦", true)
+
+			expect(captured.fieldsParams?.value?.q).toBe("app:checkout")
+		})
+
 		it.for([
 			{ name: "an exact match", doc: "level:=¦" },
 			{ name: "a list of values", doc: "level:in(a, ¦)" },
