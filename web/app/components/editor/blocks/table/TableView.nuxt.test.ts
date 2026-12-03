@@ -1,0 +1,775 @@
+import type { Editor } from "@tiptap/core"
+import type { Node as PMNode } from "@tiptap/pm/model"
+import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state"
+import type { VueWrapper } from "@vue/test-utils"
+import { enableAutoUnmount, flushPromises } from "@vue/test-utils"
+import { afterEach, beforeEach, describe, it, vi } from "vitest"
+import { DropdownMenuContent } from "#layers/ui/app/components/shadcn/ui/dropdown-menu"
+import {
+	clearTeleportedOverlays,
+	emitFrom,
+	menuItem,
+	t,
+} from "~/components/test-helpers"
+import { mountNodeView } from "../../test-helpers/node-view"
+import { DiffStatus } from "../../diff/position-map"
+import TableView from "./TableView.vue"
+import { tableJSON, tableSchema } from "./test-helpers"
+
+// the row or column a menu highlights, and the line marking a drop
+const HIGHLIGHT = ".bg-drag-target\\/20, .bg-destructive\\/10"
+const DROP_LINE = ".rounded-full.bg-drag-target"
+
+// the width the stubbed scroll box shows
+const SCROLLER_WIDTH = 200
+
+// every row is this tall and every column this wide in the stubbed layout
+const ROW_HEIGHT = 40
+const COLUMN_WIDTH = 100
+
+// the node view, the editor stand-in it was handed and what that editor
+// recorded
+interface Mounted {
+	wrapper: VueWrapper
+	dispatch: ReturnType<typeof vi.fn>
+	focus: ReturnType<typeof vi.fn>
+	on: ReturnType<typeof vi.fn>
+	off: ReturnType<typeof vi.fn>
+	doc: () => PMNode
+}
+
+// an open menu keeps its overlay in <body> and its listeners on the
+// window until its view is gone
+enableAutoUnmount(afterEach)
+
+// the editable flag is a shared cookie state, the editor store is
+// app-wide and the menus are teleported into a shared <body>, so these
+// tests cannot interleave
+describe("<TableView>", { concurrent: false }, () => {
+	beforeEach(() => {
+		useEditorMeta().setEditable(true)
+		useEditorMeta().updateLock(false)
+		useEditorStore().setReviewableDiffActive(false)
+	})
+
+	beforeEach(clearTeleportedOverlays)
+
+	it("identifies the wrapper by the table's uid and diff status", async ({
+		expect,
+	}) => {
+		const { wrapper } = await mountTable({ diffStatus: DiffStatus.Modified })
+
+		const root = wrapper.get("[data-node-view-wrapper]")
+
+		expect.soft(root.attributes("id")).toBe("table")
+		expect.soft(root.attributes("data-uid")).toBe("table")
+		expect.soft(root.attributes("data-diff-status")).toBe(DiffStatus.Modified)
+	})
+
+	it("gives each column its minimum width", async ({ expect }) => {
+		const { wrapper } = await mountTable()
+
+		expect(wrapper.get("table").attributes("style")).toContain(
+			"min-width: 15rem",
+		)
+	})
+
+	it("fills the header row while the table is not added as a whole", async ({
+		expect,
+	}) => {
+		const { wrapper } = await mountTable()
+
+		expect(wrapper.get("table").classes()).toContain("[&_th]:bg-muted")
+	})
+
+	it("drops the header fill when the table was added as a whole", async ({
+		expect,
+	}) => {
+		const { wrapper } = await mountTable({ diffStatus: DiffStatus.Added })
+
+		expect(wrapper.get("table").classes()).not.toContain("[&_th]:bg-muted")
+	})
+
+	it("moves the column handle with the sideways scroll", async ({ expect }) => {
+		const { wrapper } = await mountTable()
+		await hover(wrapper, 1, 0)
+		const scroller = wrapper.get(".overflow-x-auto")
+		;(scroller.element as HTMLElement).scrollLeft = 20
+
+		await scroller.trigger("scroll")
+
+		expect(columnHandle(wrapper)?.attributes("style")).toContain("left: 30px")
+	})
+
+	it("hides the column handle while its column is scrolled out of view", async ({
+		expect,
+	}) => {
+		const { wrapper } = await mountTable()
+		await hover(wrapper, 1, 0)
+		const scroller = wrapper.get(".overflow-x-auto")
+		;(scroller.element as HTMLElement).scrollLeft = 60
+
+		await scroller.trigger("scroll")
+
+		expect(columnHandle(wrapper)).toBeUndefined()
+	})
+
+	it("measures an added column once the editor has written its cells", async ({
+		expect,
+	}) => {
+		const { wrapper, on } = await mountTable()
+		await wrapper.setProps({
+			node: tableSchema.nodeFromJSON(
+				tableJSON(
+					["h", "r1", "r2"],
+					["a", "b", "c"],
+					[
+						["Service", "Team", ""],
+						["a1", "b1", ""],
+						["c2", "d2", ""],
+					],
+				),
+			).firstChild,
+		})
+		for (const row of wrapper.findAll("tr")) {
+			row.element.appendChild(document.createElement("td"))
+			for (const [column, cell] of Array.from(row.element.children).entries()) {
+				cell.getBoundingClientRect = () => new DOMRect(column * 60, 0, 60, 40)
+			}
+		}
+
+		endTransaction(on)
+		await hover(wrapper, 1, 1)
+
+		expect(columnHandle(wrapper)?.attributes("style")).toContain("left: 90px")
+	})
+
+	it("listens to the editor for the caret and stops on unmount", async ({
+		expect,
+	}) => {
+		const { wrapper, on, off } = await mountTable()
+
+		wrapper.unmount()
+
+		expect
+			.soft(on.mock.calls.map(([name]) => name as string))
+			.toEqual(["transaction", "focus", "blur"])
+		expect
+			.soft(off.mock.calls.map(([name]) => name as string))
+			.toEqual(["transaction", "focus", "blur"])
+	})
+
+	it("shows the row and column handles of the hovered body cell", async ({
+		expect,
+	}) => {
+		const { wrapper } = await mountTable()
+
+		await hover(wrapper, 2, 1)
+
+		expect.soft(rowHandle(wrapper)?.exists()).toBe(true)
+		expect.soft(columnHandle(wrapper)?.exists()).toBe(true)
+	})
+
+	it("shows only the column handle for a header cell", async ({ expect }) => {
+		const { wrapper } = await mountTable()
+
+		await hover(wrapper, 0, 1)
+
+		expect.soft(rowHandle(wrapper)).toBeUndefined()
+		expect.soft(columnHandle(wrapper)?.exists()).toBe(true)
+	})
+
+	it("follows a pointer that the table appeared under", async ({ expect }) => {
+		const { wrapper } = await mountTable()
+
+		await wrapper.findAll("tr")[2]?.findAll("td")[0]?.trigger("pointerover")
+
+		expect(rowHandle(wrapper)?.exists()).toBe(true)
+	})
+
+	it("ignores a pointer over something other than a cell", async ({
+		expect,
+	}) => {
+		const { wrapper } = await mountTable()
+
+		await wrapper.get("table").trigger("pointermove")
+
+		expect(columnHandle(wrapper)).toBeUndefined()
+	})
+
+	it("shows the handles of the cell holding the caret", async ({ expect }) => {
+		const { wrapper } = await mountTable({ caret: "b1", focused: true })
+
+		expect.soft(rowHandle(wrapper)?.exists()).toBe(true)
+		expect.soft(columnHandle(wrapper)?.exists()).toBe(true)
+	})
+
+	it("hides the handles once the pointer leaves the table", async ({
+		expect,
+	}) => {
+		const { wrapper } = await mountTable()
+		await hover(wrapper, 2, 1)
+
+		await wrapper.get("[data-node-view-wrapper]").trigger("pointerleave")
+
+		expect(columnHandle(wrapper)).toBeUndefined()
+	})
+
+	it("offers no handles in read mode", async ({ expect }) => {
+		useEditorMeta().setEditable(false)
+		const { wrapper } = await mountTable()
+
+		await hover(wrapper, 2, 1)
+
+		expect.soft(columnHandle(wrapper)).toBeUndefined()
+		expect.soft(wrapper.findAll("button")).toHaveLength(0)
+	})
+
+	it("offers no handles while the changes are shown", async ({ expect }) => {
+		useEditorStore().setReviewableDiffActive(true)
+		const { wrapper } = await mountTable()
+
+		await hover(wrapper, 2, 1)
+
+		expect.soft(columnHandle(wrapper)).toBeUndefined()
+		expect.soft(wrapper.findAll("button")).toHaveLength(0)
+	})
+
+	it("changes nothing once the table has left the document", async ({
+		expect,
+	}) => {
+		const { wrapper, dispatch } = await mountTable({ detached: true })
+		await openMenu(wrapper, "row", 1)
+
+		menuItem(t("editor.table.row-menu.insert-below")).click()
+		await flushPromises()
+
+		expect(dispatch).not.toHaveBeenCalled()
+	})
+
+	describe("when a row menu is open", () => {
+		it.for([
+			{
+				name: "inserts a row above",
+				item: "editor.table.row-menu.insert-above",
+				expected: [
+					["Service", "Team"],
+					["", ""],
+					["a1", "b1"],
+					["c2", "d2"],
+				],
+			},
+			{
+				name: "inserts a row below",
+				item: "editor.table.row-menu.insert-below",
+				expected: [
+					["Service", "Team"],
+					["a1", "b1"],
+					["", ""],
+					["c2", "d2"],
+				],
+			},
+			{
+				name: "moves the row down",
+				item: "editor.table.row-menu.move-down",
+				expected: [
+					["Service", "Team"],
+					["c2", "d2"],
+					["a1", "b1"],
+				],
+			},
+			{
+				name: "deletes the row",
+				item: "editor.table.row-menu.delete",
+				expected: [
+					["Service", "Team"],
+					["c2", "d2"],
+				],
+			},
+		])("$name", async ({ item, expected }, { expect }) => {
+			const { wrapper, dispatch, doc } = await mountTable()
+			await openMenu(wrapper, "row", 1)
+
+			menuItem(t(item)).click()
+			await flushPromises()
+
+			expect.soft(dispatch).toHaveBeenCalledOnce()
+			expect.soft(texts(doc())).toEqual(expected)
+		})
+
+		it("moves the row up", async ({ expect }) => {
+			const { wrapper, doc } = await mountTable()
+			await openMenu(wrapper, "row", 2)
+
+			menuItem(t("editor.table.row-menu.move-up")).click()
+			await flushPromises()
+
+			expect(texts(doc())[1]).toEqual(["c2", "d2"])
+		})
+
+		it.for([
+			{ name: "cannot move the first body row up", row: 1, item: "move-up" },
+			{ name: "cannot move the last row down", row: 2, item: "move-down" },
+		])("$name", async ({ row, item }, { expect }) => {
+			const { wrapper } = await mountTable()
+
+			await openMenu(wrapper, "row", row)
+
+			expect(
+				menuItem(t(`editor.table.row-menu.${item}`)).hasAttribute(
+					"data-disabled",
+				),
+			).toBe(true)
+		})
+
+		it("tints each cell of the row, red over Delete", async ({ expect }) => {
+			const { wrapper } = await mountTable()
+			await openMenu(wrapper, "row", 1)
+
+			menuItem(t("editor.table.row-menu.delete")).dispatchEvent(
+				new PointerEvent("pointerenter"),
+			)
+			await nextTick()
+
+			const marks = wrapper.findAll(HIGHLIGHT)
+			expect.soft(marks).toHaveLength(2)
+			expect.soft(marks[0]?.classes()).toContain("bg-destructive/10")
+			expect
+				.soft(marks.map((mark) => mark.attributes("style")))
+				.toEqual([
+					`top: ${String(ROW_HEIGHT)}px; left: 0px; width: 0px; height: 0px;`,
+					`top: ${String(ROW_HEIGHT)}px; left: ${String(COLUMN_WIDTH)}px; width: 0px; height: 0px;`,
+				])
+		})
+
+		it("turns the highlight back to blue once the pointer leaves Delete", async ({
+			expect,
+		}) => {
+			const { wrapper } = await mountTable()
+			await openMenu(wrapper, "row", 1)
+			const deleteItem = menuItem(t("editor.table.row-menu.delete"))
+			deleteItem.dispatchEvent(new PointerEvent("pointerenter"))
+
+			deleteItem.dispatchEvent(new PointerEvent("pointerleave"))
+			await nextTick()
+
+			expect(highlight(wrapper).classes()).toContain("bg-drag-target/20")
+		})
+
+		it("hands focus back to the editor when it closes", async ({ expect }) => {
+			const { wrapper, focus } = await mountTable()
+			await openMenu(wrapper, "row", 1)
+			const event = new Event("focus.autoFocusOnUnmount", { cancelable: true })
+
+			emitFrom(wrapper, DropdownMenuContent, "closeAutoFocus", event)
+
+			expect.soft(event.defaultPrevented).toBe(true)
+			expect.soft(focus).toHaveBeenCalledWith(undefined, {
+				scrollIntoView: false,
+			})
+		})
+	})
+
+	describe("when a column menu is open", () => {
+		it.for([
+			{
+				name: "inserts a column left",
+				item: "editor.table.column-menu.insert-left",
+				expected: ["", "Service", "Team"],
+			},
+			{
+				name: "inserts a column right",
+				item: "editor.table.column-menu.insert-right",
+				expected: ["Service", "", "Team"],
+			},
+			{
+				name: "moves the column right",
+				item: "editor.table.column-menu.move-right",
+				expected: ["Team", "Service"],
+			},
+			{
+				name: "deletes the column",
+				item: "editor.table.column-menu.delete",
+				expected: ["Team"],
+			},
+		])("$name", async ({ item, expected }, { expect }) => {
+			const { wrapper, doc } = await mountTable()
+			await openMenu(wrapper, "column", 0)
+
+			menuItem(t(item)).click()
+			await flushPromises()
+
+			expect(texts(doc())[0]).toEqual(expected)
+		})
+
+		it("moves the column left", async ({ expect }) => {
+			const { wrapper, doc } = await mountTable()
+			await openMenu(wrapper, "column", 1)
+
+			menuItem(t("editor.table.column-menu.move-left")).click()
+			await flushPromises()
+
+			expect(texts(doc())[0]).toEqual(["Team", "Service"])
+		})
+
+		it.for([
+			{
+				name: "cannot move the first column left",
+				column: 0,
+				item: "move-left",
+			},
+			{
+				name: "cannot move the last column right",
+				column: 1,
+				item: "move-right",
+			},
+		])("$name", async ({ column, item }, { expect }) => {
+			const { wrapper } = await mountTable()
+
+			await openMenu(wrapper, "column", column)
+
+			expect(
+				menuItem(t(`editor.table.column-menu.${item}`)).hasAttribute(
+					"data-disabled",
+				),
+			).toBe(true)
+		})
+
+		it("previews the column delete in red", async ({ expect }) => {
+			const { wrapper } = await mountTable()
+			await openMenu(wrapper, "column", 1)
+
+			menuItem(t("editor.table.column-menu.delete")).dispatchEvent(
+				new FocusEvent("focus"),
+			)
+			await nextTick()
+
+			const mark = highlight(wrapper)
+			expect.soft(mark.classes()).toContain("bg-destructive/10")
+			expect
+				.soft(mark.attributes("style"))
+				.toContain(`left: ${String(COLUMN_WIDTH)}px`)
+		})
+	})
+
+	describe("when a handle is dragged", () => {
+		it("moves the column to the border nearest the pointer", async ({
+			expect,
+		}) => {
+			const { wrapper, dispatch, doc } = await mountTable()
+			await hover(wrapper, 1, 0)
+			press(columnHandle(wrapper), 50, 0)
+
+			window.dispatchEvent(pointer("pointermove", 190, 0))
+			window.dispatchEvent(pointer("pointerup", 190, 0))
+			await flushPromises()
+
+			expect.soft(dispatch).toHaveBeenCalledOnce()
+			expect.soft(texts(doc())[0]).toEqual(["Team", "Service"])
+		})
+
+		it("moves the row to the border nearest the pointer", async ({
+			expect,
+		}) => {
+			const { wrapper, doc } = await mountTable()
+			await hover(wrapper, 2, 0)
+			press(rowHandle(wrapper), 0, 100)
+
+			window.dispatchEvent(pointer("pointermove", 0, 45))
+			window.dispatchEvent(pointer("pointerup", 0, 45))
+			await flushPromises()
+
+			expect(texts(doc())[1]).toEqual(["c2", "d2"])
+		})
+
+		it("draws a line at the drop and highlights nothing", async ({
+			expect,
+		}) => {
+			const { wrapper } = await mountTable()
+			await hover(wrapper, 1, 0)
+			press(columnHandle(wrapper), 50, 0)
+
+			window.dispatchEvent(pointer("pointermove", 190, 0))
+			await nextTick()
+
+			expect.soft(wrapper.find(HIGHLIGHT).exists()).toBe(false)
+			expect
+				.soft(wrapper.get(DROP_LINE).attributes("style"))
+				.toContain(`left: ${String(2 * COLUMN_WIDTH - 1.5)}px`)
+		})
+
+		it("draws no line over the dragged row's own place", async ({ expect }) => {
+			const { wrapper, dispatch } = await mountTable()
+			await hover(wrapper, 1, 0)
+			press(rowHandle(wrapper), 0, 60)
+
+			window.dispatchEvent(pointer("pointermove", 0, 70))
+			await nextTick()
+			const line = wrapper.find(DROP_LINE).exists()
+			window.dispatchEvent(pointer("pointerup", 0, 70))
+			await flushPromises()
+
+			expect.soft(line).toBe(false)
+			expect.soft(dispatch).not.toHaveBeenCalled()
+		})
+
+		it("treats a press that barely moves as a click", async ({ expect }) => {
+			const { wrapper, dispatch } = await mountTable()
+			await hover(wrapper, 1, 0)
+			press(columnHandle(wrapper), 50, 0)
+
+			window.dispatchEvent(pointer("pointermove", 52, 1))
+			window.dispatchEvent(pointer("pointerup", 52, 1))
+			await flushPromises()
+
+			expect.soft(wrapper.find(DROP_LINE).exists()).toBe(false)
+			expect.soft(dispatch).not.toHaveBeenCalled()
+		})
+
+		it("keeps the click that ends a drag from opening the menu", async ({
+			expect,
+		}) => {
+			const { wrapper } = await mountTable()
+			await hover(wrapper, 1, 0)
+			const handle = columnHandle(wrapper)
+			press(handle, 50, 0)
+			window.dispatchEvent(pointer("pointermove", 190, 0))
+			window.dispatchEvent(pointer("pointerup", 190, 0))
+
+			await handle?.trigger("click")
+			await flushPromises()
+
+			expect(document.body.querySelectorAll("[role^='menuitem']")).toHaveLength(
+				0,
+			)
+		})
+
+		it("drops nothing when the browser cancels the press", async ({
+			expect,
+		}) => {
+			const { wrapper, dispatch } = await mountTable()
+			await hover(wrapper, 1, 0)
+			press(columnHandle(wrapper), 50, 0)
+			window.dispatchEvent(pointer("pointermove", 190, 0))
+
+			window.dispatchEvent(pointer("pointercancel", 190, 0))
+			window.dispatchEvent(pointer("pointerup", 190, 0))
+			await flushPromises()
+
+			expect(dispatch).not.toHaveBeenCalled()
+		})
+
+		it("ignores a press with another button", async ({ expect }) => {
+			const { wrapper, dispatch } = await mountTable()
+			await hover(wrapper, 1, 0)
+			columnHandle(wrapper)?.element.dispatchEvent(
+				new PointerEvent("pointerdown", {
+					bubbles: true,
+					cancelable: true,
+					button: 2,
+				}),
+			)
+
+			window.dispatchEvent(pointer("pointermove", 190, 0))
+			window.dispatchEvent(pointer("pointerup", 190, 0))
+			await flushPromises()
+
+			expect(dispatch).not.toHaveBeenCalled()
+		})
+	})
+})
+
+// mountTable mounts the view over a two-column table with a header row
+// and two body rows, then fills its body with the rows the editor would
+// render, measured on a fixed grid
+async function mountTable(
+	options: {
+		diffStatus?: DiffStatus
+		caret?: string
+		focused?: boolean
+		detached?: boolean
+	} = {},
+): Promise<Mounted> {
+	const json = tableJSON(
+		["h", "r1", "r2"],
+		["a", "b"],
+		[
+			["Service", "Team"],
+			["a1", "b1"],
+			["c2", "d2"],
+		],
+	)
+	json.attrs = { ...json.attrs, diffStatus: options.diffStatus ?? null }
+	const start = tableSchema.nodeFromJSON({ type: "doc", content: [json] })
+	let state = EditorState.create({
+		doc: start,
+		selection: TextSelection.create(start, caretPos(start, options.caret)),
+	})
+	const dispatch = vi.fn((tr: Transaction) => {
+		state = state.apply(tr)
+	})
+	const focus = vi.fn()
+	const on = vi.fn()
+	const off = vi.fn()
+	const editor = {
+		get state() {
+			return state
+		},
+		view: { dispatch: dispatch },
+		commands: { focus: focus },
+		isFocused: options.focused ?? false,
+		on: on,
+		off: off,
+	} as unknown as Editor
+
+	const wrapper = await mountNodeView(TableView, {
+		editor: editor,
+		node: start.child(0),
+		getPos: () => (options.detached ? undefined : 0),
+	})
+	renderRows(wrapper, start.child(0))
+	// a fresh but equal node makes the view measure the rows once its
+	// transaction ends
+	await wrapper.setProps({
+		node: tableSchema.nodeFromJSON(start.child(0).toJSON()),
+	})
+	endTransaction(on)
+	await flushPromises()
+
+	return {
+		wrapper,
+		dispatch,
+		focus,
+		on,
+		off,
+		doc: () => state.doc,
+	}
+}
+
+function caretPos(doc: PMNode, text: string | undefined): number {
+	let found = 1
+
+	doc.descendants((node, pos) => {
+		if (text && node.isText && node.text === text) {
+			found = pos + 1
+		}
+
+		return true
+	})
+
+	return found
+}
+
+// renderRows builds the rows tiptap would render into the view's tbody,
+// each with a layout box on the fixed grid
+function renderRows(wrapper: VueWrapper, table: PMNode) {
+	const tableElem = wrapper.get("table").element as HTMLTableElement
+	const body = wrapper.get("tbody").element
+	stubRect(tableElem, 0, 0, table.firstChild?.childCount ?? 0, table.childCount)
+	Object.defineProperty(
+		wrapper.get(".overflow-x-auto").element,
+		"clientWidth",
+		{
+			value: SCROLLER_WIDTH,
+		},
+	)
+
+	table.forEach((row, _, rowIndex) => {
+		const rowElem = document.createElement("tr")
+		stubRect(rowElem, 0, rowIndex, row.childCount, 1)
+
+		row.forEach((cell, __, columnIndex) => {
+			const cellElem = document.createElement(rowIndex === 0 ? "th" : "td")
+			cellElem.textContent = cell.textContent
+			stubRect(cellElem, columnIndex, rowIndex, 1, 1)
+			rowElem.appendChild(cellElem)
+		})
+
+		body.appendChild(rowElem)
+	})
+}
+
+// endTransaction runs what the view does once the editor has applied a
+// transaction
+function endTransaction(on: ReturnType<typeof vi.fn>) {
+	const call = on.mock.calls.find(([name]) => name === "transaction")
+	;(call?.[1] as () => void)()
+}
+
+function stubRect(
+	element: Element,
+	column: number,
+	row: number,
+	columns: number,
+	rows: number,
+) {
+	element.getBoundingClientRect = () =>
+		new DOMRect(
+			column * COLUMN_WIDTH,
+			row * ROW_HEIGHT,
+			columns * COLUMN_WIDTH,
+			rows * ROW_HEIGHT,
+		)
+}
+
+async function hover(wrapper: VueWrapper, row: number, column: number) {
+	const cell = wrapper.findAll("tr")[row]?.findAll("td, th")[column]
+	await cell?.trigger("pointermove")
+}
+
+function handle(wrapper: VueWrapper, key: string) {
+	return wrapper
+		.findAll("button")
+		.find((button) => button.text().includes(t(key)))
+}
+
+function rowHandle(wrapper: VueWrapper) {
+	return handle(wrapper, "editor.table.row-handle")
+}
+
+function columnHandle(wrapper: VueWrapper) {
+	return handle(wrapper, "editor.table.column-handle")
+}
+
+function highlight(wrapper: VueWrapper) {
+	return wrapper.get(HIGHLIGHT)
+}
+
+// openMenu hovers a cell of the row or column and clicks its handle,
+// which the menu trigger opens on
+async function openMenu(
+	wrapper: VueWrapper,
+	axis: "row" | "column",
+	index: number,
+) {
+	await hover(wrapper, axis === "row" ? index : 1, axis === "row" ? 0 : index)
+	const target = axis === "row" ? rowHandle(wrapper) : columnHandle(wrapper)
+	await target?.trigger("click")
+	await nextTick()
+	await nextTick()
+}
+
+function press(target: ReturnType<typeof handle>, x: number, y: number) {
+	target?.element.dispatchEvent(pointer("pointerdown", x, y))
+}
+
+function pointer(type: string, clientX: number, clientY: number): PointerEvent {
+	return new PointerEvent(type, {
+		bubbles: true,
+		cancelable: true,
+		button: 0,
+		clientX: clientX,
+		clientY: clientY,
+	})
+}
+
+function texts(doc: PMNode): string[][] {
+	const rows: string[][] = []
+	doc.child(0).forEach((row) => {
+		const cells: string[] = []
+		row.forEach((cell) => cells.push(cell.textContent))
+		rows.push(cells)
+	})
+
+	return rows
+}

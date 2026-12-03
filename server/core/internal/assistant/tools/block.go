@@ -46,6 +46,7 @@ var _contentDescription = "The blocks as XML, one element per block, with all te
 	"- <p> holds text with inline marks. <h1> to <h3> hold plain text.\n" +
 	"- <ul> and <ol start> hold <li>, and <tasks> holds <task checked>. An entry holds its text, then any blocks nested under it.\n" +
 	"- <blockquote> and <callout icon> hold blocks. A callout's icon takes the ids create_document's icon does.\n" +
+	"- <table> holds <tr> of <td>, the first <tr> its header.\n" +
 	"- <pre language> holds raw code. It takes a title only in a split_doc's <right>.\n" +
 	"- <mermaid> holds raw source. Mermaid ends a gantt task name or timeline period at its first colon, so write a colon inside one as #58;, never as &#58;.\n" +
 	"- <hr/>, <img src alt title width/> and <figma src width height/> are empty.\n" +
@@ -296,7 +297,7 @@ func (rb replaceBlocks) Exec(inp Input) (any, error) {
 		return nil, err
 	}
 
-	if err := inp.ApplyEdit(rb.DocumentID, rb.BranchID, insertAfterPrevious(edit.Replace(rb.BlockUID, blocks[0]), blocks)); err != nil {
+	if err := inp.ApplyEdit(rb.DocumentID, rb.BranchID, insertAfterPrevious(edit.Replace(rb.BlockUID, blocks[0], target), blocks)); err != nil {
 		return nil, err
 	}
 

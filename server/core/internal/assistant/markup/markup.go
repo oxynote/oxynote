@@ -3,7 +3,8 @@
 //
 // Each block is one element with its uid as id. Inline formatting is
 // tags (b, i, u, s, code, a href), and pre, mermaid, metrics and logs
-// hold raw text. Parts nobody addresses, such as a list entry's
+// hold raw text. A table's rows and cells carry ids too, so a rewritten
+// table keeps them, but they are written only with their table. Parts nobody addresses, such as a list entry's
 // paragraph, have no id and keep their uids through their element.
 package markup
 
@@ -37,6 +38,10 @@ const (
 	_elemRight      = "right"
 	_elemParams     = "params"
 	_elemParam      = "param"
+	_elemTable      = "table"
+	_elemRow        = "tr"
+	_elemHeaderCell = "th"
+	_elemCell       = "td"
 
 	// _elemUnsupported stands in for a node type this package does not
 	// know, so a document holding one still reads. It can be kept but not

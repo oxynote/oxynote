@@ -230,6 +230,10 @@
 					"title": "Callout",
 					"description": "Adds a highlighted box for notes and warnings."
 				},
+				"table": {
+					"title": "Table",
+					"description": "Adds a table."
+				},
 				"image": {
 					"title": "Image",
 					"description": "Adds an image."
@@ -1071,6 +1075,24 @@
 					"title": "Query error",
 					"description": "The data source could not run the query"
 				}
+			}
+		},
+		"table": {
+			"row-handle": "Row options",
+			"column-handle": "Column options",
+			"row-menu": {
+				"insert-above": "Insert above",
+				"insert-below": "Insert below",
+				"move-up": "Move up",
+				"move-down": "Move down",
+				"delete": "Delete row"
+			},
+			"column-menu": {
+				"insert-left": "Insert left",
+				"insert-right": "Insert right",
+				"move-left": "Move left",
+				"move-right": "Move right",
+				"delete": "Delete column"
 			}
 		},
 		"no-document-indicator": {

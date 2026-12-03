@@ -1,0 +1,687 @@
+<script lang="ts" setup>
+import { NodeViewContent, nodeViewProps, NodeViewWrapper } from "@tiptap/vue-3"
+import type { Transaction } from "@tiptap/pm/state"
+import { cn } from "#layers/ui/app/lib/utils"
+import { DiffStatus } from "../../diff/position-map"
+import {
+	caretCell,
+	deleteColumn,
+	deleteRow,
+	insertColumn,
+	insertRow,
+	moveColumn,
+	moveRow,
+	type TableCellIndex,
+} from "./structure"
+
+// how many pixels the pointer moves before a press on a handle becomes a
+// drag
+const DRAG_THRESHOLD = 4
+// a column is never narrower than this. A table that needs more room
+// scrolls sideways.
+const MIN_COLUMN_WIDTH_REM = 7.5
+
+type Axis = "row" | "column"
+
+// a row's or a column's place along its axis, measured from the table's
+// top or left edge
+// inner is the same inside the cells' borders
+interface Span {
+	start: number
+	size: number
+	inner: { start: number; size: number }
+}
+
+const props = defineProps(nodeViewProps)
+
+const { isEditableAndUnlocked } = useEditorMeta()
+const editorStore = useEditorStore()
+
+const tableElem = useTemplateRef<HTMLTableElement>("tableElem")
+const scrollerElem = useTemplateRef<HTMLElement>("scrollerElem")
+const hovered = ref<TableCellIndex | null>(null)
+const caret = ref<TableCellIndex | null>(null)
+const pointerInside = ref(false)
+const menu = ref<{ axis: Axis; index: number } | null>(null)
+const deletePreview = ref(false)
+const drag = ref<{ axis: Axis; from: number; to: number } | null>(null)
+const rows = ref<Span[]>([])
+const columns = ref<Span[]>([])
+const tableSize = ref({ width: 0, height: 0 })
+// the scroll box around the table: its border and the width it shows
+const frame = ref({ left: 0, top: 0, width: 0 })
+const scrollLeft = ref(0)
+
+const rowCount = computed(() => props.node.childCount)
+const columnCount = computed(() => props.node.firstChild?.childCount ?? 0)
+const canEdit = computed(
+	() => isEditableAndUnlocked.value && !editorStore.reviewableDiffActive,
+)
+// a table added or removed as a whole is filled as one block, so its
+// header row drops its own fill
+const filledWhole = computed(() => {
+	const status = props.node.attrs.diffStatus as DiffStatus | null
+	return status === DiffStatus.Added || status === DiffStatus.Removed
+})
+const target = computed(() => hovered.value ?? caret.value)
+// an open menu or a drag holds its row or column, and hides the other
+// handle
+const held = computed(() => {
+	if (menu.value) {
+		return menu.value
+	}
+
+	return drag.value ? { axis: drag.value.axis, index: drag.value.from } : null
+})
+const activeRow = computed(() => {
+	if (held.value) {
+		return held.value.axis === "row" ? held.value.index : null
+	}
+
+	return target.value?.row ?? null
+})
+const activeColumn = computed(() => {
+	if (held.value) {
+		return held.value.axis === "column" ? held.value.index : null
+	}
+
+	return target.value?.column ?? null
+})
+// the header row has no handle, so it can neither move nor go on its own
+const rowHandleSpan = computed(() => {
+	const row = activeRow.value
+	return canEdit.value && row !== null && row > 0 ? rows.value[row] : undefined
+})
+// the column handle sits outside the scroll box, so it follows the scroll
+// and hides while its column is scrolled out of view
+const columnHandleLeft = computed(() => {
+	const column = activeColumn.value
+	const span = column === null ? undefined : columns.value[column]
+	if (!canEdit.value || !span) {
+		return null
+	}
+
+	const center = span.start + span.size / 2 - scrollLeft.value
+	if (center < 0 || center > frame.value.width) {
+		return null
+	}
+
+	// a handle on a whole pixel draws its dots sharp
+	return Math.round(frame.value.left + center)
+})
+// the cells of the row or column highlighted under an open menu. Each
+// cell is tinted inside its borders, so no border line changes colour.
+const markedCells = computed(() => {
+	const open = menu.value
+	if (!open) {
+		return []
+	}
+
+	const cells =
+		open.axis === "row"
+			? columns.value.map((_, column) => ({ row: open.index, column: column }))
+			: rows.value.map((_, row) => ({ row: row, column: open.index }))
+
+	return cells.map(({ row, column }) => ({
+		key: `${String(row)}-${String(column)}`,
+		style: cellBox(row, column),
+	}))
+})
+const dropLineStyle = computed(() => {
+	const current = drag.value
+	if (
+		!current ||
+		current.to === current.from ||
+		current.to === current.from + 1
+	) {
+		return null
+	}
+
+	const spans = current.axis === "row" ? rows.value : columns.value
+	const end =
+		current.axis === "row" ? tableSize.value.height : tableSize.value.width
+	// the line is centred on the border, as thick as a block's drop line
+	const at = (spans[current.to]?.start ?? end) - 1.5
+
+	return current.axis === "row"
+		? { top: px(at), left: "0", width: px(tableSize.value.width) }
+		: { left: px(at), top: "0", height: px(tableSize.value.height) }
+})
+
+let press: { axis: Axis; index: number; x: number; y: number } | null = null
+// a drag that ends on its handle still sends a click, which must not open
+// the menu
+let dropped = false
+let measuredNode: typeof props.node | null = null
+
+onMounted(() => {
+	props.editor.on("transaction", onTransaction)
+	props.editor.on("focus", updateCaret)
+	props.editor.on("blur", updateCaret)
+	updateCaret()
+	measure()
+})
+
+onBeforeUnmount(() => {
+	props.editor.off("transaction", onTransaction)
+	props.editor.off("focus", updateCaret)
+	props.editor.off("blur", updateCaret)
+	stopPress()
+})
+
+useResizeObserver(tableElem, measure)
+
+watch(menu, (open) => {
+	deletePreview.value = false
+
+	if (!open && !pointerInside.value) {
+		hovered.value = null
+	}
+})
+
+function px(value: number): string {
+	return `${String(value)}px`
+}
+
+// cellBox is the box of a cell inside its borders
+function cellBox(row: number, column: number) {
+	const rowSpan = rows.value[row]?.inner
+	const columnSpan = columns.value[column]?.inner
+
+	return {
+		top: px(rowSpan?.start ?? 0),
+		left: px(columnSpan?.start ?? 0),
+		width: px(columnSpan?.size ?? 0),
+		height: px(rowSpan?.size ?? 0),
+	}
+}
+
+// the editor hands this view its new node before it writes the new cells
+// into the table. So the table is measured after the transaction, and only
+// when its node changed.
+function onTransaction() {
+	updateCaret()
+
+	if (props.node !== measuredNode) {
+		measure()
+	}
+}
+
+function updateCaret() {
+	const pos = props.getPos()
+	caret.value =
+		props.editor.isFocused && pos !== undefined
+			? caretCell(props.editor.state, pos)
+			: null
+}
+
+// measure reads where every row and column sits, so the handles and the
+// marks need no layout reads of their own
+function measure() {
+	const table = tableElem.value
+	if (!table) {
+		return
+	}
+
+	measuredNode = props.node
+	const origin = table.getBoundingClientRect()
+	rows.value = Array.from(table.rows, (row) => {
+		const rect = row.getBoundingClientRect()
+		const cell = row.cells[0]
+		const top = (cell?.getBoundingClientRect().top ?? rect.top) - origin.top
+
+		return {
+			start: rect.top - origin.top,
+			size: rect.height,
+			inner: {
+				start: top + (cell?.clientTop ?? 0),
+				size: cell?.clientHeight ?? rect.height,
+			},
+		}
+	})
+	columns.value = Array.from(table.rows[0]?.cells ?? [], (cell) => {
+		const rect = cell.getBoundingClientRect()
+
+		return {
+			start: rect.left - origin.left,
+			size: rect.width,
+			inner: {
+				start: rect.left - origin.left + cell.clientLeft,
+				size: cell.clientWidth,
+			},
+		}
+	})
+	tableSize.value = { width: origin.width, height: origin.height }
+
+	const scroller = scrollerElem.value
+	if (scroller) {
+		frame.value = {
+			left: scroller.clientLeft,
+			top: scroller.clientTop,
+			width: scroller.clientWidth,
+		}
+	}
+}
+
+// a pointer that rests while the table appears under it only sends
+// pointerover, so that counts as a move too
+function onPointerMove(event: PointerEvent) {
+	pointerInside.value = true
+	if (drag.value || menu.value || !(event.target instanceof Element)) {
+		return
+	}
+
+	const cell = event.target.closest("td, th")
+	if (
+		!(cell instanceof HTMLTableCellElement) ||
+		cell.closest("table") !== tableElem.value ||
+		!(cell.parentElement instanceof HTMLTableRowElement)
+	) {
+		return
+	}
+
+	hovered.value = { row: cell.parentElement.rowIndex, column: cell.cellIndex }
+}
+
+function onScroll(event: Event) {
+	scrollLeft.value = (event.target as HTMLElement).scrollLeft
+}
+
+function onPointerLeave() {
+	pointerInside.value = false
+	if (!menu.value && !drag.value) {
+		hovered.value = null
+	}
+}
+
+// a press on a handle drags its row or column once the pointer moves. A
+// press that stays put is a click, and the menu trigger opens on it. The
+// press prevents its default, so the editor keeps its caret and no text
+// gets selected.
+function onHandlePointerDown(axis: Axis, event: PointerEvent) {
+	const index = axis === "row" ? activeRow.value : activeColumn.value
+	dropped = false
+
+	if (event.button !== 0 || index === null) {
+		return
+	}
+
+	event.preventDefault()
+	press = { axis: axis, index: index, x: event.clientX, y: event.clientY }
+	window.addEventListener("pointermove", onPressMove)
+	window.addEventListener("pointerup", onPressEnd)
+	window.addEventListener("pointercancel", stopPress)
+}
+
+function onPressMove(event: PointerEvent) {
+	if (!press) {
+		return
+	}
+
+	const distance =
+		Math.abs(event.clientX - press.x) + Math.abs(event.clientY - press.y)
+	if (!drag.value && distance < DRAG_THRESHOLD) {
+		return
+	}
+
+	menu.value = null
+	drag.value = {
+		axis: press.axis,
+		from: press.index,
+		to: dropIndex(press.axis, event),
+	}
+}
+
+function onPressEnd() {
+	const dragged = drag.value
+	stopPress()
+
+	if (!dragged) {
+		return
+	}
+
+	dropped = true
+	const to = dragged.to > dragged.from ? dragged.to - 1 : dragged.to
+
+	if (to !== dragged.from) {
+		change((tr, pos) => {
+			const move = dragged.axis === "row" ? moveRow : moveColumn
+			move(tr, pos, dragged.from, to)
+		})
+	}
+}
+
+function onHandleClick(event: MouseEvent) {
+	if (dropped) {
+		dropped = false
+		event.preventDefault()
+	}
+}
+
+function stopPress() {
+	press = null
+	drag.value = null
+	window.removeEventListener("pointermove", onPressMove)
+	window.removeEventListener("pointerup", onPressEnd)
+	window.removeEventListener("pointercancel", stopPress)
+}
+
+// dropIndex answers which border the pointer is nearest to. Border i sits
+// before row or column i, and the last one closes the table. Nothing goes
+// above the header row.
+function dropIndex(axis: Axis, event: PointerEvent): number {
+	const origin = tableElem.value?.getBoundingClientRect() ?? new DOMRect()
+	const spans = axis === "row" ? rows.value : columns.value
+	const at =
+		axis === "row" ? event.clientY - origin.top : event.clientX - origin.left
+	const borders = [
+		...spans.map((span) => span.start),
+		axis === "row" ? tableSize.value.height : tableSize.value.width,
+	]
+	let best = axis === "row" ? 1 : 0
+
+	for (let index = best; index < borders.length; index++) {
+		const border = borders[index] ?? 0
+		if (Math.abs(border - at) < Math.abs((borders[best] ?? 0) - at)) {
+			best = index
+		}
+	}
+
+	return best
+}
+
+function setMenuOpen(axis: Axis, open: boolean) {
+	if (!open) {
+		menu.value = null
+		return
+	}
+
+	const index = axis === "row" ? activeRow.value : activeColumn.value
+	if (index !== null) {
+		menu.value = { axis: axis, index: index }
+	}
+}
+
+// the menu hands focus back to the editor, so the caret stays where the
+// change put it
+function onMenuCloseAutoFocus(event: Event) {
+	event.preventDefault()
+	props.editor.commands.focus(undefined, { scrollIntoView: false })
+}
+
+function change(edit: (tr: Transaction, tablePos: number) => void) {
+	const pos = props.getPos()
+	if (pos === undefined) {
+		return
+	}
+
+	const tr = props.editor.state.tr
+	edit(tr, pos)
+	props.editor.view.dispatch(tr)
+}
+
+function menuAction(
+	edit: (tr: Transaction, tablePos: number, index: number) => void,
+) {
+	const open = menu.value
+	if (!open) {
+		return
+	}
+
+	change((tr, pos) => {
+		edit(tr, pos, open.index)
+	})
+}
+</script>
+<template>
+	<NodeViewWrapper
+		:id="props.node.attrs.uid"
+		as="div"
+		class="my-5 rounded-lg"
+		:data-uid="props.node.attrs.uid"
+		:data-node-comment-id="props.node.attrs.nodeCommentId"
+		:data-diff-status="props.node.attrs.diffStatus"
+		@pointerover="onPointerMove"
+		@pointermove="onPointerMove"
+		@pointerleave="onPointerLeave"
+	>
+		<div class="relative">
+			<!-- the border sits on the scroll box, so a wide table scrolls
+			inside it and both sides stay drawn -->
+			<div
+				ref="scrollerElem"
+				class="[scrollbar-width:thin] overflow-x-auto overscroll-x-none rounded-lg border border-border"
+				@scroll="onScroll"
+			>
+				<div class="relative">
+					<table
+						ref="tableElem"
+						:class="
+							cn(
+								'my-0! w-full table-fixed! border-separate border-spacing-0 text-[length:inherit]! leading-[inherit]!',
+								'[&_:is(td,th)]:border-t [&_:is(td,th)]:border-l [&_:is(td,th)]:border-border [&_:is(td,th)]:px-3! [&_:is(td,th)]:py-1.75! [&_:is(td,th)]:text-start [&_:is(td,th)]:align-top',
+								'[&_p]:my-0! [&_tr:first-child>*]:border-t-0 [&_tr>*:first-child]:border-l-0',
+								'[&_.selectedCell]:bg-accent/50 [&_th]:font-medium',
+								!filledWhole && '[&_th]:bg-muted',
+							)
+						"
+						:style="{
+							minWidth: `${String(columnCount * MIN_COLUMN_WIDTH_REM)}rem`,
+						}"
+					>
+						<NodeViewContent as="tbody" />
+					</table>
+					<TransitionGroup
+						enter-from-class="opacity-0"
+						leave-to-class="opacity-0"
+					>
+						<div
+							v-for="cell in markedCells"
+							:key="cell.key"
+							:class="
+								cn(
+									'pointer-events-none absolute transition-[opacity,background-color] duration-150',
+									deletePreview ? 'bg-destructive/10' : 'bg-drag-target/20',
+								)
+							"
+							:style="cell.style"
+						/>
+					</TransitionGroup>
+					<div
+						v-if="dropLineStyle"
+						:class="
+							cn(
+								'pointer-events-none absolute z-10 rounded-full bg-drag-target',
+								drag?.axis === 'row' ? 'h-0.75' : 'w-0.75',
+							)
+						"
+						:style="dropLineStyle"
+					/>
+				</div>
+			</div>
+			<ShadcnUiDropdownMenu
+				v-if="columnHandleLeft !== null"
+				:open="menu?.axis === 'column'"
+				@update:open="(open: boolean) => setMenuOpen('column', open)"
+			>
+				<ShadcnUiDropdownMenuTrigger as-child>
+					<button
+						type="button"
+						:class="
+							cn(
+								'absolute -top-1.5 z-10 flex h-3 w-6 -translate-x-1/2 cursor-grab touch-none items-center justify-center rounded-md border border-border bg-background text-foreground/50 before:absolute before:inset-0 before:rounded-[inherit] before:transition-colors hover:before:bg-sidebar-accent/50 active:before:bg-sidebar-accent data-[state=open]:before:bg-sidebar-accent/50',
+								drag?.axis === 'column' && 'before:bg-sidebar-accent',
+							)
+						"
+						:style="{ left: px(columnHandleLeft ?? 0) }"
+						@pointerdown="onHandlePointerDown('column', $event)"
+						@click.capture="onHandleClick"
+					>
+						<Icon
+							name="mingcute:dots-line"
+							class="relative size-3 shrink-0 rotate-90"
+						/>
+						<span class="sr-only">
+							{{ $t("editor.table.column-handle") }}
+						</span>
+					</button>
+				</ShadcnUiDropdownMenuTrigger>
+				<ShadcnUiDropdownMenuContent
+					class="select-none"
+					side="bottom"
+					align="start"
+					loop
+					@close-auto-focus="onMenuCloseAutoFocus"
+				>
+					<ShadcnUiDropdownMenuItem @click="menuAction(insertColumn)">
+						<div class="flex w-full items-center gap-1">
+							<Icon name="mingcute:arrow-to-left-line" />
+							<span>{{ $t("editor.table.column-menu.insert-left") }}</span>
+						</div>
+					</ShadcnUiDropdownMenuItem>
+					<ShadcnUiDropdownMenuItem
+						@click="
+							menuAction((tr, pos, index) => insertColumn(tr, pos, index + 1))
+						"
+					>
+						<div class="flex w-full items-center gap-1">
+							<Icon name="mingcute:arrow-to-right-line" />
+							<span>{{ $t("editor.table.column-menu.insert-right") }}</span>
+						</div>
+					</ShadcnUiDropdownMenuItem>
+					<ShadcnUiDropdownMenuSeparator />
+					<ShadcnUiDropdownMenuItem
+						:disabled="(menu?.index ?? 0) <= 0"
+						@click="
+							menuAction((tr, pos, index) =>
+								moveColumn(tr, pos, index, index - 1),
+							)
+						"
+					>
+						<div class="flex w-full items-center gap-1">
+							<Icon name="mingcute:arrow-left-line" />
+							<span>{{ $t("editor.table.column-menu.move-left") }}</span>
+						</div>
+					</ShadcnUiDropdownMenuItem>
+					<ShadcnUiDropdownMenuItem
+						:disabled="(menu?.index ?? 0) >= columnCount - 1"
+						@click="
+							menuAction((tr, pos, index) =>
+								moveColumn(tr, pos, index, index + 1),
+							)
+						"
+					>
+						<div class="flex w-full items-center gap-1">
+							<Icon name="mingcute:arrow-right-line" />
+							<span>{{ $t("editor.table.column-menu.move-right") }}</span>
+						</div>
+					</ShadcnUiDropdownMenuItem>
+					<ShadcnUiDropdownMenuSeparator />
+					<ShadcnUiDropdownMenuItem
+						variant="destructive"
+						@click="menuAction(deleteColumn)"
+						@pointerenter="deletePreview = true"
+						@pointerleave="deletePreview = false"
+						@focus="deletePreview = true"
+						@blur="deletePreview = false"
+					>
+						<div class="flex w-full items-center gap-1">
+							<Icon name="mingcute:delete-2-line" />
+							<span>{{ $t("editor.table.column-menu.delete") }}</span>
+						</div>
+					</ShadcnUiDropdownMenuItem>
+				</ShadcnUiDropdownMenuContent>
+			</ShadcnUiDropdownMenu>
+			<ShadcnUiDropdownMenu
+				v-if="rowHandleSpan"
+				:open="menu?.axis === 'row'"
+				@update:open="(open: boolean) => setMenuOpen('row', open)"
+			>
+				<ShadcnUiDropdownMenuTrigger as-child>
+					<button
+						type="button"
+						:class="
+							cn(
+								'absolute -left-1.5 z-10 flex h-6 w-3 -translate-y-1/2 cursor-grab touch-none items-center justify-center rounded-md border border-border bg-background text-foreground/50 before:absolute before:inset-0 before:rounded-[inherit] before:transition-colors hover:before:bg-sidebar-accent/50 active:before:bg-sidebar-accent data-[state=open]:before:bg-sidebar-accent/50',
+								drag?.axis === 'row' && 'before:bg-sidebar-accent',
+							)
+						"
+						:style="{
+							top: px(
+								Math.round(
+									frame.top + rowHandleSpan.start + rowHandleSpan.size / 2,
+								),
+							),
+						}"
+						@pointerdown="onHandlePointerDown('row', $event)"
+						@click.capture="onHandleClick"
+					>
+						<Icon name="mingcute:dots-line" class="relative size-3 shrink-0" />
+						<span class="sr-only">{{ $t("editor.table.row-handle") }}</span>
+					</button>
+				</ShadcnUiDropdownMenuTrigger>
+				<ShadcnUiDropdownMenuContent
+					class="select-none"
+					side="bottom"
+					align="start"
+					loop
+					@close-auto-focus="onMenuCloseAutoFocus"
+				>
+					<ShadcnUiDropdownMenuItem @click="menuAction(insertRow)">
+						<div class="flex w-full items-center gap-1">
+							<Icon name="mingcute:arrow-to-up-line" />
+							<span>{{ $t("editor.table.row-menu.insert-above") }}</span>
+						</div>
+					</ShadcnUiDropdownMenuItem>
+					<ShadcnUiDropdownMenuItem
+						@click="
+							menuAction((tr, pos, index) => insertRow(tr, pos, index + 1))
+						"
+					>
+						<div class="flex w-full items-center gap-1">
+							<Icon name="mingcute:arrow-to-down-line" />
+							<span>{{ $t("editor.table.row-menu.insert-below") }}</span>
+						</div>
+					</ShadcnUiDropdownMenuItem>
+					<ShadcnUiDropdownMenuSeparator />
+					<ShadcnUiDropdownMenuItem
+						:disabled="(menu?.index ?? 0) <= 1"
+						@click="
+							menuAction((tr, pos, index) => moveRow(tr, pos, index, index - 1))
+						"
+					>
+						<div class="flex w-full items-center gap-1">
+							<Icon name="mingcute:arrow-up-line" />
+							<span>{{ $t("editor.table.row-menu.move-up") }}</span>
+						</div>
+					</ShadcnUiDropdownMenuItem>
+					<ShadcnUiDropdownMenuItem
+						:disabled="(menu?.index ?? 0) >= rowCount - 1"
+						@click="
+							menuAction((tr, pos, index) => moveRow(tr, pos, index, index + 1))
+						"
+					>
+						<div class="flex w-full items-center gap-1">
+							<Icon name="mingcute:arrow-down-line" />
+							<span>{{ $t("editor.table.row-menu.move-down") }}</span>
+						</div>
+					</ShadcnUiDropdownMenuItem>
+					<ShadcnUiDropdownMenuSeparator />
+					<ShadcnUiDropdownMenuItem
+						variant="destructive"
+						@click="menuAction(deleteRow)"
+						@pointerenter="deletePreview = true"
+						@pointerleave="deletePreview = false"
+						@focus="deletePreview = true"
+						@blur="deletePreview = false"
+					>
+						<div class="flex w-full items-center gap-1">
+							<Icon name="mingcute:delete-2-line" />
+							<span>{{ $t("editor.table.row-menu.delete") }}</span>
+						</div>
+					</ShadcnUiDropdownMenuItem>
+				</ShadcnUiDropdownMenuContent>
+			</ShadcnUiDropdownMenu>
+		</div>
+	</NodeViewWrapper>
+</template>

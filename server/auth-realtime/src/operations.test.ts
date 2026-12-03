@@ -55,6 +55,115 @@ function quoted(uid: string, paragraphUid: string): PMNode {
 	}
 }
 
+// a table with a header row and one body row of one cell
+function tableBlock(): PMNode {
+	return {
+		type: "table",
+		attrs: { uid: "table" },
+		content: [
+			{
+				type: "tableRow",
+				attrs: { uid: "head" },
+				content: [
+					{
+						type: "tableHeader",
+						attrs: { uid: "header" },
+						content: [
+							emptyParagraph(
+								"header-p",
+							),
+						],
+					},
+				],
+			},
+			{
+				type: "tableRow",
+				attrs: { uid: "row" },
+				content: [
+					{
+						type: "tableCell",
+						attrs: { uid: "cell" },
+						content: [
+							emptyParagraph(
+								"cell-p",
+							),
+						],
+					},
+				],
+			},
+		],
+	}
+}
+
+// tableOf builds a table from its rows, each a row id and the text of
+// its cells. A cell's uid joins its column and its row id, and the first
+// row is the header row.
+function tableOf(rows: [string, string[]][]): PMNode {
+	return {
+		type: "table",
+		attrs: { uid: "table" },
+		content: rows.map(([rowUid, texts], index) => ({
+			type: "tableRow",
+			attrs: { uid: rowUid },
+			content: texts.map((text, column) => ({
+				type: index === 0 ? "tableHeader" : "tableCell",
+				attrs: { uid: `c${String(column)}-${rowUid}` },
+				content: [
+					textParagraph(
+						`p${String(column)}-${rowUid}`,
+						text,
+					),
+				],
+			})),
+		})),
+	}
+}
+
+// withoutCellUid takes the uid off the first cell of a table's last row
+function withoutCellUid(table: PMNode): PMNode {
+	const cell = table.content?.at(-1)?.content?.[0]
+	if (cell) {
+		cell.attrs = {}
+	}
+
+	return table
+}
+
+// typeAtEnd adds text at the end of a cell's first line, as a user
+// typing in the live document does
+function typeAtEnd(doc: Y.Doc, cellUid: string, text: string) {
+	const line = findBlock(doc, cellUid)?.get(0)
+	const run = line instanceof Y.XmlElement ? line.get(0) : undefined
+	if (!(run instanceof Y.XmlText)) {
+		throw new Error(`no text in ${cellUid}`)
+	}
+
+	run.insert(run.length, text)
+}
+
+// cellTexts reads the live table's text, cell by cell
+function cellTexts(doc: Y.Doc): string[][] {
+	const table = findBlock(doc, "table")
+
+	return (table?.toArray() ?? []).map((row) =>
+		(row as Y.XmlElement).toArray().map((cell) =>
+			(cell as Y.XmlElement)
+				.toArray()
+				.map((line) =>
+					(line as Y.XmlElement)
+						.toArray()
+						.map((run): string =>
+							run instanceof Y.XmlText
+								? run.toJSON()
+								: "",
+						)
+						.join(""),
+				)
+				.join("/"),
+		),
+	)
+}
+
 function docWith(blocks: PMNode[]): Y.Doc {
 	const doc = new Y.Doc()
 	replaceYdocContent(doc, {
@@ -216,6 +325,28 @@ describe("applyOperations", () => {
 			],
 		})
 		expect(topUids(doc)).toEqual(["intro", "callout", "head"])
+	})
+
+	it.for([
+		{ name: "a table row", input: "row" },
+		{ name: "a table cell", input: "cell" },
+	])("refuses to delete $name on its own", ({ input }, { expect }) => {
+		const doc = docWith([tableBlock()])
+
+		const result = applyOperations(doc, [
+			{ kind: "delete", block_uid: input },
+		])
+
+		expect(result).toEqual({
+			errors: [
+				{
+					index: 0,
+					message:
+						`block_uid ${input} is a table row or cell, which ` +
+						"only changes with its whole table: use the table's id instead",
+				},
+			],
+		})
 	})
 
 	it("reports only the first failure of a batch", ({ expect }) => {
@@ -902,6 +1033,292 @@ describe("applyOperations", () => {
 				"callout",
 				"head",
 			])
+		})
+	})
+
+	describe("replace of a table with the block it was built from", () => {
+		it("keeps a user's newer text in a cell the replacement left alone", ({
+			expect,
+		}) => {
+			const base = tableOf([
+				["h", ["Service", "Team"]],
+				["r1", ["api", "Platform"]],
+			])
+			const doc = docWith([base])
+			const team = findBlock(doc, "c1-r1")
+			typeAtEnd(doc, "c1-r1", " team")
+
+			const result = applyOperations(doc, [
+				{
+					kind: "replace",
+					block_uid: "table",
+					block: tableOf([
+						["h", ["Service", "Team"]],
+						["r1", ["api-gw", "Platform"]],
+					]),
+					base: base,
+				},
+			])
+
+			expect.soft(result).toEqual({ errors: [] })
+			expect.soft(cellTexts(doc)).toEqual([
+				["Service", "Team"],
+				["api-gw", "Platform team"],
+			])
+			expect.soft(findBlock(doc, "c1-r1")).toBe(team)
+		})
+
+		it("builds a moved row again from its live content", ({
+			expect,
+		}) => {
+			const base = tableOf([
+				["h", ["A", "B"]],
+				["r1", ["a1", "b1"]],
+				["r2", ["a2", "b2"]],
+			])
+			const doc = docWith([base])
+			typeAtEnd(doc, "c1-r1", " edited")
+
+			applyOperations(doc, [
+				{
+					kind: "replace",
+					block_uid: "table",
+					block: tableOf([
+						["h", ["A", "B"]],
+						["r2", ["a2", "b2"]],
+						["r1", ["a1", "b1"]],
+					]),
+					base: base,
+				},
+			])
+
+			expect(cellTexts(doc)).toEqual([
+				["A", "B"],
+				["a2", "b2"],
+				["a1", "b1 edited"],
+			])
+		})
+
+		it("removes rows and columns the replacement left out", ({
+			expect,
+		}) => {
+			const base = tableOf([
+				["h", ["A", "B"]],
+				["r1", ["a1", "b1"]],
+				["r2", ["a2", "b2"]],
+			])
+			const doc = docWith([base])
+
+			applyOperations(doc, [
+				{
+					kind: "replace",
+					block_uid: "table",
+					block: tableOf([
+						["h", ["A"]],
+						["r2", ["a2"]],
+					]),
+					base: base,
+				},
+			])
+
+			expect(cellTexts(doc)).toEqual([["A"], ["a2"]])
+		})
+
+		it("adds the rows the replacement adds after the last", ({
+			expect,
+		}) => {
+			const base = tableOf([
+				["h", ["A"]],
+				["r1", ["a1"]],
+			])
+			const doc = docWith([base])
+
+			applyOperations(doc, [
+				{
+					kind: "replace",
+					block_uid: "table",
+					block: tableOf([
+						["h", ["A"]],
+						["r1", ["a1"]],
+						["r2", ["a2"]],
+						["r3", ["a3"]],
+					]),
+					base: base,
+				},
+			])
+
+			expect(cellTexts(doc)).toEqual([
+				["A"],
+				["a1"],
+				["a2"],
+				["a3"],
+			])
+		})
+
+		it("writes a row that became the header row as the replacement has it", ({
+			expect,
+		}) => {
+			const base = tableOf([
+				["h", ["A"]],
+				["r1", ["a1"]],
+			])
+			const doc = docWith([base])
+			typeAtEnd(doc, "c0-r1", " edited")
+
+			applyOperations(doc, [
+				{
+					kind: "replace",
+					block_uid: "table",
+					block: tableOf([
+						["r1", ["a1"]],
+						["h", ["A"]],
+					]),
+					base: base,
+				},
+			])
+
+			expect.soft(cellTexts(doc)).toEqual([["a1"], ["A"]])
+			expect.soft(findBlock(doc, "c0-r1")?.nodeName).toBe(
+				"tableHeader",
+			)
+		})
+
+		it("writes a cell without a uid as the replacement has it", ({
+			expect,
+		}) => {
+			const base = withoutCellUid(
+				tableOf([
+					["h", ["A"]],
+					["r1", ["a1"]],
+				]),
+			)
+			const doc = docWith([base])
+
+			applyOperations(doc, [
+				{
+					kind: "replace",
+					block_uid: "table",
+					block: withoutCellUid(
+						tableOf([
+							["h", ["A"]],
+							["r1", ["new"]],
+						]),
+					),
+					base: base,
+				},
+			])
+
+			expect(cellTexts(doc)).toEqual([["A"], ["new"]])
+		})
+
+		it("writes a cell whose live copy is gone as the replacement has it", ({
+			expect,
+		}) => {
+			const base = tableOf([
+				["h", ["A", "B"]],
+				["r1", ["a1", "b1"]],
+			])
+			const doc = docWith([
+				tableOf([
+					["h", ["A", "B"]],
+					["r9", ["x", "y"]],
+				]),
+			])
+
+			applyOperations(doc, [
+				{
+					kind: "replace",
+					block_uid: "table",
+					block: base,
+					base: base,
+				},
+			])
+
+			expect(cellTexts(doc)).toEqual([
+				["A", "B"],
+				["a1", "b1"],
+			])
+		})
+
+		it.for([
+			{
+				name: "a paragraph",
+				input: {
+					uid: "intro",
+					block: textParagraph(
+						"intro",
+						"Rewritten",
+					),
+				},
+			},
+			{
+				name: "a paragraph by a table",
+				input: {
+					uid: "intro",
+					block: {
+						...tableOf([["h", ["A"]]]),
+						attrs: { uid: "intro" },
+					},
+				},
+			},
+			{
+				name: "a table by one with a new uid",
+				input: {
+					uid: "table",
+					block: {
+						...tableOf([["h", ["A"]]]),
+						attrs: { uid: "fresh" },
+					},
+				},
+			},
+		])(
+			"replaces $name whole even with a base",
+			({ input }, { expect }) => {
+				const live = tableOf([
+					["h", ["Service"]],
+					["r1", ["api"]],
+				])
+				const doc = docWith([
+					textParagraph("intro", "Intro"),
+					live,
+				])
+				const replaced = findBlock(doc, input.uid)
+
+				const result = applyOperations(doc, [
+					{
+						kind: "replace",
+						block_uid: input.uid,
+						block: input.block,
+						base: live,
+					},
+				])
+
+				expect.soft(result).toEqual({ errors: [] })
+				expect.soft(findBlock(doc, input.uid)).not.toBe(
+					replaced,
+				)
+			},
+		)
+
+		it("replaces the table whole when no base comes with it", ({
+			expect,
+		}) => {
+			const base = tableOf([
+				["h", ["Service", "Team"]],
+				["r1", ["api", "Platform"]],
+			])
+			const doc = docWith([base])
+			typeAtEnd(doc, "c1-r1", " team")
+
+			applyOperations(doc, [
+				{
+					kind: "replace",
+					block_uid: "table",
+					block: base,
+				},
+			])
+
+			expect(cellTexts(doc)[1]).toEqual(["api", "Platform"])
 		})
 	})
 

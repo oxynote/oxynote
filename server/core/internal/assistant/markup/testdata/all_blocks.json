@@ -647,6 +647,181 @@
    ]
   },
   {
+   "type": "table",
+   "attrs": {
+    "uid": "tbl1"
+   },
+   "content": [
+    {
+     "type": "tableRow",
+     "attrs": {
+      "uid": "tr0"
+     },
+     "content": [
+      {
+       "type": "tableHeader",
+       "attrs": {
+        "uid": "th1",
+        "colspan": 1,
+        "rowspan": 1
+       },
+       "content": [
+        {
+         "type": "paragraph",
+         "attrs": {
+          "uid": "thp1"
+         },
+         "content": [
+          {
+           "type": "text",
+           "text": "Service"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "tableHeader",
+       "attrs": {
+        "uid": "th2",
+        "colspan": 1,
+        "rowspan": 1
+       },
+       "content": [
+        {
+         "type": "paragraph",
+         "attrs": {
+          "uid": "thp2"
+         },
+         "content": [
+          {
+           "type": "text",
+           "text": "Owner"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "tableRow",
+     "attrs": {
+      "uid": "tr1"
+     },
+     "content": [
+      {
+       "type": "tableCell",
+       "attrs": {
+        "uid": "td1",
+        "colspan": 1,
+        "rowspan": 1
+       },
+       "content": [
+        {
+         "type": "paragraph",
+         "attrs": {
+          "uid": "tdp1"
+         },
+         "content": [
+          {
+           "type": "text",
+           "text": "api",
+           "marks": [
+            {
+             "type": "bold"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "tableCell",
+       "attrs": {
+        "uid": "td2",
+        "colspan": 1,
+        "rowspan": 1
+       },
+       "content": [
+        {
+         "type": "paragraph",
+         "attrs": {
+          "uid": "tdp2"
+         },
+         "content": [
+          {
+           "type": "text",
+           "text": "Platform"
+          }
+         ]
+        },
+        {
+         "type": "paragraph",
+         "attrs": {
+          "uid": "tdp3"
+         },
+         "content": [
+          {
+           "type": "text",
+           "text": "on call: Ada"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "tableRow",
+     "attrs": {
+      "uid": "tr2"
+     },
+     "content": [
+      {
+       "type": "tableCell",
+       "attrs": {
+        "uid": "td3",
+        "colspan": 1,
+        "rowspan": 1
+       },
+       "content": [
+        {
+         "type": "paragraph",
+         "attrs": {
+          "uid": "tdp4"
+         }
+        }
+       ]
+      },
+      {
+       "type": "tableCell",
+       "attrs": {
+        "uid": "td4",
+        "colspan": 1,
+        "rowspan": 1
+       },
+       "content": [
+        {
+         "type": "paragraph",
+         "attrs": {
+          "uid": "tdp5"
+         },
+         "content": [
+          {
+           "type": "text",
+           "text": "a < b & c"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
    "type": "mysteryBlock",
    "attrs": {
     "uid": "u1"

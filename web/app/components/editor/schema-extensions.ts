@@ -28,6 +28,8 @@ import {
 	SplitDocumentationRightSide,
 } from "./blocks/split-documentation"
 import { CalloutBlock } from "./blocks/callout"
+import { TableRow } from "@tiptap/extension-table"
+import { TableBlock, TableBlockCell, TableBlockHeader } from "./blocks/table"
 import { CodeBlock, CodeBlockTitle, TitledCodeBlock } from "./blocks/code-block"
 import { MetricBlock } from "./blocks/metrics"
 import { LogBlock } from "./blocks/logs"
@@ -115,6 +117,10 @@ const nodeExtensions: Extensions = [
 	TaskList,
 	TaskItem.configure({ nested: true }),
 	CalloutBlock,
+	TableBlock,
+	TableRow,
+	TableBlockHeader,
+	TableBlockCell,
 	BlockGrid,
 	// legacy: documents may still hold metricGrid
 	LegacyMetricGrid,

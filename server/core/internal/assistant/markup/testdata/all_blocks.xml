@@ -48,4 +48,21 @@
     <mermaid id="m2">graph LR; X-->Y;</mermaid>
   </right>
 </split_doc>
+<table id="tbl1">
+  <tr id="tr0">
+    <th id="th1">Service</th>
+    <th id="th2">Owner</th>
+  </tr>
+  <tr id="tr1">
+    <td id="td1"><b>api</b></td>
+    <td id="td2">
+      <p id="tdp2">Platform</p>
+      <p id="tdp3">on call: Ada</p>
+    </td>
+  </tr>
+  <tr id="tr2">
+    <td id="td3"></td>
+    <td id="td4">a &lt; b &amp; c</td>
+  </tr>
+</table>
 <unsupported id="u1" type="mysteryBlock"/>

@@ -179,6 +179,8 @@ func (b *builder) build(n node, stored document.Block) (document.Block, error) {
 		return b.buildSplitDoc(n, stored)
 	case _elemParams:
 		return b.buildParams(n, stored)
+	case _elemTable:
+		return b.buildTable(n, stored)
 	case _elemFile, _elemUnsupported:
 		// neither can be written: an uploaded file or a node this model
 		// does not know is only ever kept as it is, by its own element.
@@ -192,6 +194,8 @@ func (b *builder) build(n node, stored document.Block) (document.Block, error) {
 		return document.Block{}, fmt.Errorf("line %d: <%s> belongs inside <%s>", n.line, n.name, _elemSplitDoc)
 	case _elemParam:
 		return document.Block{}, fmt.Errorf("line %d: <%s> belongs inside <%s>; to add one, send the whole <%s> to replace_blocks", n.line, n.name, _elemParams, _elemParams)
+	case _elemRow, _elemHeaderCell, _elemCell:
+		return document.Block{}, fmt.Errorf("line %d: <%s> belongs inside <%s>; to change one, send the whole <%s> to replace_blocks", n.line, n.name, _elemTable, _elemTable)
 	default:
 		return document.Block{}, fmt.Errorf("line %d: <%s> is inline; put it inside a <p>", n.line, n.name)
 	}
@@ -433,6 +437,110 @@ func buildParam(n node, stored document.Block) (document.Block, error) {
 		}),
 		newBlock(document.BlockNodeParagraph, storedDescription, description),
 	}), nil
+}
+
+// buildTable builds a table from its rows. The first row is the header
+// row, whether its cells are written as <th> or <td>. Every row holds the
+// same number of cells, since the editor has no merged cells.
+func (b *builder) buildTable(n node, stored document.Block) (document.Block, error) {
+	rows, err := elements(n.children, "<table>", "a <tr>")
+	if err != nil {
+		return document.Block{}, err
+	}
+
+	if len(rows) == 0 {
+		return document.Block{}, fmt.Errorf("line %d: <table> holds at least one <tr>", n.line)
+	}
+
+	content := make([]document.Block, 0, len(rows))
+	width := 0
+
+	for i, rowNode := range rows {
+		if rowNode.name != _elemRow {
+			return document.Block{}, fmt.Errorf("line %d: <table> holds only <tr>, not <%s>", rowNode.line, rowNode.name)
+		}
+
+		storedRow, err := b.replaced(rowNode)
+		if err != nil {
+			return document.Block{}, err
+		}
+
+		cellNodes, err := elements(rowNode.children, "<tr>", "a <th> or <td>")
+		if err != nil {
+			return document.Block{}, err
+		}
+
+		if i == 0 {
+			width = len(cellNodes)
+		}
+
+		if len(cellNodes) == 0 || len(cellNodes) != width {
+			return document.Block{}, fmt.Errorf("line %d: this <tr> holds %d cells and the first holds %d; give every row the same number, at least one", rowNode.line, len(cellNodes), width)
+		}
+
+		typ := document.BlockNodeTableCell
+		if i == 0 {
+			typ = document.BlockNodeTableHeader
+		}
+
+		cells := make([]document.Block, 0, len(cellNodes))
+
+		for _, cellNode := range cellNodes {
+			if cellNode.name != _elemHeaderCell && cellNode.name != _elemCell {
+				return document.Block{}, fmt.Errorf("line %d: <tr> holds only <th> or <td>, not <%s>", cellNode.line, cellNode.name)
+			}
+
+			storedCell, err := b.replaced(cellNode)
+			if err != nil {
+				return document.Block{}, err
+			}
+
+			cell, err := b.buildTableCell(cellNode, typ, storedCell)
+			if err != nil {
+				return document.Block{}, err
+			}
+
+			cells = append(cells, keepIfUnchanged(storedCell, cell))
+		}
+
+		content = append(content, keepIfUnchanged(storedRow, newBlock(document.BlockNodeTableRow, storedRow, cells)))
+	}
+
+	return newBlock(document.BlockNodeTable, stored, content), nil
+}
+
+// buildTableCell builds a cell of type typ. Text written straight in the
+// cell is its one line, and each <p> in it is a line of its own.
+func (b *builder) buildTableCell(n node, typ document.BlockNodeType, stored document.Block) (document.Block, error) {
+	lines := false
+
+	for _, c := range n.children {
+		if _, inlineTag := _tagMarks[c.name]; c.name != "" && !inlineTag {
+			lines = true
+
+			if c.name != _elemParagraph {
+				return document.Block{}, fmt.Errorf("line %d: a table cell holds text or <p>, not <%s>", c.line, c.name)
+			}
+		}
+	}
+
+	if lines {
+		content, err := b.blocks(n.children, "<"+n.name+">")
+		if err != nil {
+			return document.Block{}, err
+		}
+
+		return newBlock(typ, stored, content), nil
+	}
+
+	storedParagraph := stored.FirstChild(document.BlockNodeParagraph)
+
+	text, err := inline(n.children, storedParagraph.Content)
+	if err != nil {
+		return document.Block{}, err
+	}
+
+	return newBlock(typ, stored, []document.Block{newBlock(document.BlockNodeParagraph, storedParagraph, text)}), nil
 }
 
 // buildMetrics builds a metric block from its JSON attributes.

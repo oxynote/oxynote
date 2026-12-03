@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import { computeMergedDocument } from "./compute-merged-document"
 import { DiffStatus } from "./position-map"
 import { doc } from "../test-helpers"
+import { tableJSON } from "../blocks/table/test-helpers"
 
 function paragraph(text: string, uid?: string): JSONContent {
 	return {
@@ -273,6 +274,62 @@ describe("computeMergedDocument", () => {
 			expect(
 				(removed?.attrs?.oldNode as JSONContent | undefined)?.attrs,
 			).toMatchObject({ gridPlace: { row: 0, column: 12 }, stackPlace: 1 })
+		})
+	})
+
+	describe("when a table changed", () => {
+		it("marks the changed text of a kept cell and fills a new row", ({
+			expect,
+		}) => {
+			const original = doc(
+				tableJSON(
+					["h", "r1"],
+					["a", "b"],
+					[
+						["Service", "Team"],
+						["checkout", "Payments"],
+					],
+				),
+			)
+			const modified = doc(
+				tableJSON(
+					["h", "r1", "r2"],
+					["a", "b"],
+					[
+						["Service", "Team"],
+						["checkout", "Billing"],
+						["search", "Discovery"],
+					],
+				),
+			)
+
+			const table = computeMergedDocument(original, modified).doc.content?.[0]
+			const editedLine = table?.content?.[1]?.content?.[1]?.content?.[0]
+
+			expect.soft(table?.attrs?.diffStatus).toBe(DiffStatus.Modified)
+			expect.soft(editedLine?.content).toEqual([
+				{
+					type: "text",
+					text: "Payments",
+					marks: [{ type: "diffTextRemoved" }],
+				},
+				{ type: "text", text: "Billing", marks: [{ type: "diffTextAdded" }] },
+			])
+			expect
+				.soft(
+					table?.content?.[2]?.content?.map(
+						(cell) => cell.attrs?.diffStatus as unknown,
+					),
+				)
+				.toEqual([DiffStatus.Added, DiffStatus.Added])
+		})
+
+		it("leaves a table without changes whole", ({ expect }) => {
+			const table = tableJSON(["h"], ["a"], [["Service"]])
+
+			const merged = computeMergedDocument(doc(table), doc(table)).doc
+
+			expect(merged.content?.[0]?.content).toEqual(table.content)
 		})
 	})
 

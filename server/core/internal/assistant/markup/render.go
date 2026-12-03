@@ -20,6 +20,7 @@ var _plainContainers = map[document.BlockNodeType]string{
 	document.BlockNodeBlockGrid:  _elemGrid,
 	// legacy: documents may still hold metricGrid.
 	document.BlockNodeMetricGrid: _elemGrid,
+	document.BlockNodeTable:      _elemTable,
 }
 
 // _textEscaper escapes the characters that would start markup in text.
@@ -174,6 +175,10 @@ func (r *renderer) container(name, openTag string, children []document.Block, de
 		}
 
 		r.cell = nil
+	case _elemTable:
+		for _, row := range children {
+			r.tableRow(row, depth+1)
+		}
 	default:
 		for _, c := range children {
 			r.block(c, depth+1)
@@ -228,6 +233,34 @@ func (r *renderer) param(row document.Block, depth int) {
 	description := row.FirstChild(document.BlockNodeParagraph).Content
 
 	r.line(depth, r.startTag(_elemParam, row, name, typ)+renderInline(description)+endTag(_elemParam))
+}
+
+// tableRow writes a table row and its cells.
+func (r *renderer) tableRow(row document.Block, depth int) {
+	r.line(depth, r.startTag(_elemRow, row))
+
+	for _, c := range row.Content {
+		name := _elemCell
+		if c.Type == document.BlockNodeTableHeader {
+			name = _elemHeaderCell
+		}
+
+		r.tableCell(name, c, depth+1)
+	}
+
+	r.line(depth, endTag(_elemRow))
+}
+
+// tableCell writes a table cell. A cell of one line reads as that line's
+// text, and a cell of several lines as a <p> per line.
+func (r *renderer) tableCell(name string, b document.Block, depth int) {
+	if len(b.Content) == 1 && b.Content[0].Type == document.BlockNodeParagraph {
+		r.line(depth, r.startTag(name, b)+renderInline(b.Content[0].Content)+endTag(name))
+
+		return
+	}
+
+	r.container(name, r.startTag(name, b), b.Content, depth)
 }
 
 // attrsJSON returns a metric or log block's attributes as JSON, leaving

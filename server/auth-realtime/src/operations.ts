@@ -50,6 +50,12 @@ const MOVE_LAYOUTS: string[] = ["wide", "stacked"]
 // the nodes that hold grid blocks. metricGrid is the legacy name.
 const GRID_NAMES = new Set(["blockGrid", "metricGrid"])
 
+const TABLE_NAME = "table"
+
+// the parts of a table. Changing one alone could leave a row short of
+// cells or move the header row, so they change only with their table.
+const TABLE_PART_NAMES = new Set(["tableRow", "tableHeader", "tableCell"])
+
 /**
  * One batched operation against a document. Shapes mirror the Go
  * edit operations. An op that adds, replaces, moves or deletes a block
@@ -106,6 +112,10 @@ export interface ReplaceOp {
 	kind: "replace"
 	block_uid: string
 	block: PMNode
+	// the stored block the replacement was built from. A block such as a
+	// table can merge into its live state against it, so the parts the
+	// writer left alone keep what users typed since.
+	base?: PMNode
 }
 
 /**
@@ -349,6 +359,18 @@ function opReplace(doc: Y.Doc, op: ReplaceOp): void {
 	const grid = gridOf(found.parent)
 
 	if (!grid) {
+		if (
+			op.base &&
+			op.block.type === TABLE_NAME &&
+			found.element.nodeName === TABLE_NAME &&
+			op.block.attrs?.[UID_ATTR] === op.block_uid
+		) {
+			checkBlock(op.block)
+			mergeTable(found.element, op.block, op.base)
+
+			return
+		}
+
 		found.parent.delete(found.index, 1)
 		insertBlock(found.parent, found.index, op.block)
 
@@ -826,6 +848,147 @@ function setAttr(element: Y.XmlElement, key: string, value: unknown): void {
 	;(element as Y.XmlElement<Record<string, any>>).setAttribute(key, value)
 }
 
+// mergeTable writes next into the live table without replacing it. A
+// cell next holds as it was in base keeps its live content, so text a
+// user typed there since base was read survives. Every other cell is
+// written as next has it. A row or cell still at its place keeps its
+// element. Yjs cannot move an element, so one that moved is built again,
+// from a copy of its live content when it is unchanged.
+function mergeTable(live: Y.XmlElement, next: PMNode, base: PMNode): void {
+	const baseCells = new Map<string | undefined, PMNode>()
+	const liveCells = new Map<string | undefined, Y.XmlElement>()
+
+	for (const row of childrenOf(base)) {
+		for (const cell of childrenOf(row)) {
+			const uid = uidOf(cell)
+			if (uid) {
+				baseCells.set(uid, cell)
+			}
+		}
+	}
+
+	// the schema lets a table hold only rows, and a row only cells
+	for (const row of live.toArray() as Y.XmlElement[]) {
+		for (const cell of row.toArray() as Y.XmlElement[]) {
+			const uid: unknown = cell.getAttribute(UID_ATTR)
+			if (typeof uid === "string") {
+				liveCells.set(uid, cell)
+			}
+		}
+	}
+
+	const unchanged = (cell: PMNode): boolean => {
+		const was = baseCells.get(uidOf(cell))
+		return was !== undefined && isDeepStrictEqual(was, cell)
+	}
+
+	// the live content of every unchanged cell is copied before anything
+	// changes, since rebuilding one row may delete another that a later
+	// row copies from.
+	const copies = new Map<string | undefined, Y.XmlElement>()
+
+	for (const row of childrenOf(next)) {
+		for (const cell of childrenOf(row)) {
+			const uid = uidOf(cell)
+			const source = liveCells.get(uid)
+			if (unchanged(cell) && source?.nodeName === cell.type) {
+				copies.set(uid, cloneXmlElement(source))
+			}
+		}
+	}
+
+	const buildCell = (cell: PMNode): Y.XmlElement =>
+		copies.get(uidOf(cell)) ?? elementFromJSON(cell)
+
+	const buildRow = (row: PMNode): Y.XmlElement => {
+		const element = new Y.XmlElement(row.type)
+		setAttrs(element, attrsOfNode(row))
+		element.insert(0, childrenOf(row).map(buildCell))
+
+		return element
+	}
+
+	updateInPlace(live, attrsOfNode(next))
+
+	mergeChildren(live, childrenOf(next), buildRow, (element, row) => {
+		updateInPlace(element, attrsOfNode(row))
+		mergeChildren(
+			element,
+			childrenOf(row),
+			buildCell,
+			(_cell, wanted) =>
+				unchanged(wanted)
+					? undefined
+					: elementFromJSON(wanted),
+		)
+
+		return undefined
+	})
+}
+
+// mergeChildren makes parent hold one child per wanted node, in order.
+// A child at its place with the wanted node's type and uid is kept, and
+// keep may hand back an element to put in its place. Every other place
+// gets a built element. Children past the last wanted one go.
+function mergeChildren(
+	parent: Y.XmlElement,
+	wanted: PMNode[],
+	build: (node: PMNode) => Y.XmlElement,
+	keep: (element: Y.XmlElement, node: PMNode) => Y.XmlElement | undefined,
+): void {
+	for (const [index, node] of wanted.entries()) {
+		const current = parent.get(index)
+		const matches =
+			current instanceof Y.XmlElement &&
+			current.nodeName === node.type &&
+			current.getAttribute(UID_ATTR) === uidOf(node)
+
+		const replacement = matches ? keep(current, node) : build(node)
+		if (!replacement) {
+			continue
+		}
+
+		if (index < parent.length) {
+			parent.delete(index, 1)
+		}
+
+		parent.insert(index, [replacement])
+	}
+
+	if (parent.length > wanted.length) {
+		parent.delete(wanted.length, parent.length - wanted.length)
+	}
+}
+
+// elementFromJSON builds the Yjs element of one node, ready to insert.
+function elementFromJSON(node: PMNode): Y.XmlElement {
+	const first = transformer
+		.toYdoc({ type: "doc", content: [node] }, "content")
+		.getXmlFragment("content")
+		.get(0)
+
+	return cloneXmlElement(first as Y.XmlElement)
+}
+
+function setAttrs(element: Y.XmlElement, attrs: Record<string, unknown>): void {
+	for (const [key, value] of Object.entries(attrs)) {
+		setAttr(element, key, value)
+	}
+}
+
+function childrenOf(node: PMNode): PMNode[] {
+	return node.content ?? []
+}
+
+function attrsOfNode(node: PMNode): Record<string, unknown> {
+	return node.attrs ?? {}
+}
+
+function uidOf(node: PMNode): string | undefined {
+	const uid = node.attrs?.[UID_ATTR]
+	return typeof uid === "string" ? uid : undefined
+}
+
 // blockByUid returns the block carrying uid, with its parent and its
 // index there. field names the op field that held uid, for the error.
 function blockByUid(doc: Y.Doc, uid: string, field: string) {
@@ -839,6 +1002,13 @@ function blockByUid(doc: Y.Doc, uid: string, field: string) {
 
 	if (!(element instanceof Y.XmlElement)) {
 		throw new Error(`${field} not found: ${uid}`)
+	}
+
+	if (TABLE_PART_NAMES.has(element.nodeName)) {
+		throw new Error(
+			`${field} ${uid} is a table row or cell, which only changes ` +
+				`with its whole table: use the table's id instead`,
+		)
 	}
 
 	// the walker only yields nodes inside the fragment.

@@ -152,6 +152,10 @@ describe("getEditorExtensions", () => {
 	// from this list is one the assistant can never edit
 	it.for([
 		{ name: "callout", input: "calloutBlock" },
+		{ name: "table", input: "table" },
+		{ name: "table row", input: "tableRow" },
+		{ name: "table header", input: "tableHeader" },
+		{ name: "table cell", input: "tableCell" },
 		{ name: "metric", input: "metricBlock" },
 		{ name: "log", input: "logBlock" },
 		{ name: "block grid", input: "blockGrid" },
@@ -333,6 +337,58 @@ describe("editor schema", () => {
 			expect(result.content?.[0]?.text).toBe(
 				"graph TD;\n  A-->B;",
 			)
+		})
+
+		it("keeps a table's rows and cells", ({ expect }) => {
+			const cell = (
+				type: string,
+				uid: string,
+				text: string,
+			) => ({
+				type,
+				attrs: { uid, colspan: 1, rowspan: 1 },
+				content: [paragraph(`${uid}-p`, text)],
+			})
+			const input: PMNode = {
+				type: "table",
+				attrs: { uid: "t1" },
+				content: [
+					{
+						type: "tableRow",
+						attrs: { uid: "r0" },
+						content: [
+							cell(
+								"tableHeader",
+								"h1",
+								"Service",
+							),
+							cell(
+								"tableHeader",
+								"h2",
+								"Team",
+							),
+						],
+					},
+					{
+						type: "tableRow",
+						attrs: { uid: "r1" },
+						content: [
+							cell(
+								"tableCell",
+								"c1",
+								"checkout",
+							),
+							cell(
+								"tableCell",
+								"c2",
+								"Payments",
+							),
+						],
+					},
+				],
+			}
+
+			expect(roundTrip(input)).toEqual(input)
 		})
 
 		it("keeps a callout's icon and its nested paragraph", ({
