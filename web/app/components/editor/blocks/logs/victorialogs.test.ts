@@ -72,16 +72,26 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 | decolorize`,
 		},
 		{
-			name: "adds the search as a case-insensitive match on every field",
+			name: "packs every field and runs the search as a case-insensitive match",
 			input: { query: "*", filters: [], search: "Timeout" },
-			expected: '*\n| decolorize\n| filter *:~"(?i)Timeout"',
+			expected: [
+				"*",
+				"| decolorize",
+				"| pack_json as __oxynote_search",
+				'| filter __oxynote_search:~"(?i)Timeout"',
+				"| delete __oxynote_search",
+			].join("\n"),
 		},
 		{
 			name: "matches the regex characters of a search literally",
 			input: { query: "*", filters: [], search: "a.b*(c)" },
-			expected: String.raw`*
-| decolorize
-| filter *:~"(?i)a\\.b\\*\\(c\\)"`,
+			expected: [
+				"*",
+				"| decolorize",
+				"| pack_json as __oxynote_search",
+				String.raw`| filter __oxynote_search:~"(?i)a\\.b\\*\\(c\\)"`,
+				"| delete __oxynote_search",
+			].join("\n"),
 		},
 		{
 			name: "ignores a search of only white space",
@@ -98,8 +108,14 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 				],
 				search: " timeout ",
 			},
-			expected:
-				'*\n| filter {"env"="prod"} "status":="500"\n| decolorize\n| filter *:~"(?i)timeout"',
+			expected: [
+				"*",
+				'| filter {"env"="prod"} "status":="500"',
+				"| decolorize",
+				"| pack_json as __oxynote_search",
+				'| filter __oxynote_search:~"(?i)timeout"',
+				"| delete __oxynote_search",
+			].join("\n"),
 		},
 		{
 			name: "keeps the pipes of the query before its own",
@@ -186,7 +202,9 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 				"*",
 				'| filter {"env"="prod"}',
 				"| decolorize",
-				'| filter *:~"(?i)x"',
+				"| pack_json as __oxynote_search",
+				'| filter __oxynote_search:~"(?i)x"',
+				"| delete __oxynote_search",
 				'| unpack_json fields ("status") result_prefix "__oxynote_line."',
 				'| filter "__oxynote_line.status":="500"',
 				'| delete "__oxynote_line.status"',

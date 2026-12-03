@@ -53,6 +53,10 @@ const UNPACK_PIPES: Record<LineFormat, string> = {
 // log's own fields.
 const LINE_KEY_PREFIX = "__oxynote_line."
 
+// a temporary field that holds every field of a log as JSON while the
+// search runs. The name is unlikely to clash with a real field.
+const SEARCH_FIELD = "__oxynote_search"
+
 // victoriaLogsDialect writes LogsQL and names keys as VictoriaLogs' unpack
 // pipes do
 export const victoriaLogsDialect: LogDialect = {
@@ -96,7 +100,9 @@ function withViewFilters(
 	const term = search.trim()
 	if (term) {
 		pipes.push(
-			`filter _msg:~${quote(`(?i)${term.replace(REGEX_SPECIAL, "\\$&")}`)}`,
+			`pack_json as ${SEARCH_FIELD}`,
+			`filter ${SEARCH_FIELD}:~${quote(`(?i)${term.replace(REGEX_SPECIAL, "\\$&")}`)}`,
+			`delete ${SEARCH_FIELD}`,
 		)
 	}
 
