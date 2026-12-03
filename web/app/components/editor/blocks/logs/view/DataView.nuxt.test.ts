@@ -430,13 +430,13 @@ describe("<DataView>", { concurrent: false }, () => {
 
 			expect(calls).toHaveLength(2)
 			expect(calls.map((call) => call.query)).toContainEqual({
-				q: '{job="api"}',
+				q: '{job="api"}\n| decolorize',
 				limit: "100",
 				...WINDOW,
 				order: "desc",
 			})
 			expect(calls.map((call) => call.query)).toContainEqual({
-				q: '{job="db"}',
+				q: '{job="db"}\n| decolorize',
 				limit: "100",
 				...WINDOW,
 				order: "desc",
@@ -445,7 +445,7 @@ describe("<DataView>", { concurrent: false }, () => {
 
 		it("shows the lines of every query newest first", async ({ expect }) => {
 			mockEndpoint("GET", LINES_URL, (call) =>
-				call.query.q === '{job="api"}'
+				call.query.q === '{job="api"}\n| decolorize'
 					? logsResult([makeLog("a2", "11:59:00Z"), makeLog("a1", "11:57:00Z")])
 					: logsResult([makeLog("d1", "11:58:00Z")]),
 			)
@@ -566,13 +566,13 @@ describe("<DataView>", { concurrent: false }, () => {
 
 			expect(calls).toHaveLength(4)
 			expect(calls.slice(2).map((call) => call.query)).toContainEqual({
-				q: '{job="api", env="prod"}',
+				q: '{job="api", env="prod"}\n| decolorize',
 				limit: "100",
 				...WINDOW,
 				order: "desc",
 			})
 			expect(calls.slice(2).map((call) => call.query)).toContainEqual({
-				q: '{job="db", env="prod"}',
+				q: '{job="db", env="prod"}\n| decolorize',
 				limit: "100",
 				...WINDOW,
 				order: "desc",
@@ -607,7 +607,7 @@ describe("<DataView>", { concurrent: false }, () => {
 
 			expect(calls).toHaveLength(2)
 			expect(calls[1]?.query).toEqual({
-				q: 'error\n| filter {"env"="prod"}',
+				q: 'error\n| filter {"env"="prod"}\n| decolorize',
 				limit: "100",
 				...WINDOW,
 				order: "desc",
@@ -637,9 +637,9 @@ describe("<DataView>", { concurrent: false }, () => {
 			await settleLogRequests()
 
 			expect(calls.map((call) => call.query.q)).toEqual([
-				'{job="api"}',
-				'{job="api", env="prod"}',
-				'{job="api", env!="prod"}',
+				'{job="api"}\n| decolorize',
+				'{job="api", env="prod"}\n| decolorize',
+				'{job="api", env!="prod"}\n| decolorize',
 			])
 			expect(chipTexts(wrapper)).toEqual(["env", "≠", "prod"])
 		})
@@ -763,7 +763,7 @@ describe("<DataView>", { concurrent: false }, () => {
 		}) => {
 			let releaseNarrowed: (value: unknown) => void = () => undefined
 			const calls = mockEndpoint("GET", LINES_URL, (call) =>
-				call.query.q === '{job="api"}'
+				call.query.q === '{job="api"}\n| decolorize'
 					? logsResult([makeLog("a1", "11:57:00Z")])
 					: new Promise((resolve) => {
 							releaseNarrowed = resolve
@@ -817,7 +817,7 @@ describe("<DataView>", { concurrent: false }, () => {
 			// the window is read again when the search changes the query
 			expect(calls).toHaveLength(2)
 			expect(calls[1]?.query).toEqual({
-				q: '{job="api"} |~ "(?i)timeout"',
+				q: '{job="api"}\n| decolorize | line_format "{{__line__}}" |~ "(?i)timeout"',
 				limit: "100",
 				from: "2026-01-01T11:55:00.300Z",
 				to: "2026-01-01T12:00:00.300Z",
@@ -907,8 +907,8 @@ describe("<DataView>", { concurrent: false }, () => {
 			await settleLogRequests()
 
 			expect(calls.map((call) => call.query.q)).toEqual([
-				'{job="api"}',
-				'{job="db"}',
+				'{job="api"}\n| decolorize',
+				'{job="db"}\n| decolorize',
 			])
 		})
 	})
@@ -959,7 +959,10 @@ describe("<DataView>", { concurrent: false }, () => {
 			await settleLogRequests()
 
 			expect(volumeCalls).toHaveLength(1)
-			expect(volumeCalls[0]?.query).toEqual({ q: '{job="api"}', ...WINDOW })
+			expect(volumeCalls[0]?.query).toEqual({
+				q: '{job="api"}\n| decolorize',
+				...WINDOW,
+			})
 			expect(volumeToggle(wrapper).attributes("aria-pressed")).toBe("true")
 			expect(volumeToggle(wrapper).text()).toBe(
 				t("editor.logs.view.hide-volume"),
@@ -1036,7 +1039,7 @@ describe("<DataView>", { concurrent: false }, () => {
 
 				expect(calls).toHaveLength(2)
 				expect(calls[1]?.query).toEqual({
-					q: '{job="api"}',
+					q: '{job="api"}\n| decolorize',
 					limit: "100",
 					...WINDOW,
 					order: order,
@@ -1166,8 +1169,8 @@ describe("<DataView>", { concurrent: false }, () => {
 			await settleLogRequests()
 
 			expect(calls.map((call) => call.query.q)).toEqual([
-				'{job="api"}',
-				'{job="db"}',
+				'{job="api"}\n| decolorize',
+				'{job="db"}\n| decolorize',
 			])
 		})
 
@@ -1198,8 +1201,8 @@ describe("<DataView>", { concurrent: false }, () => {
 			await settleLogRequests()
 
 			expect(volumeCalls.map((call) => call.query.q)).toEqual([
-				'{job="api"}',
-				'{job="db"}',
+				'{job="api"}\n| decolorize',
+				'{job="db"}\n| decolorize',
 			])
 		})
 
@@ -1246,7 +1249,7 @@ describe("<DataView>", { concurrent: false }, () => {
 
 			expect(calls).toHaveLength(2)
 			expect(calls[1]?.query).toEqual({
-				q: '{job="api"}',
+				q: '{job="api"}\n| decolorize',
 				limit: "100",
 				from: "2026-01-01T11:55:05.000Z",
 				to: "2026-01-01T12:00:05.000Z",
@@ -1336,7 +1339,7 @@ describe("<DataView>", { concurrent: false }, () => {
 
 			expect(calls).toHaveLength(3)
 			expect(calls[2]?.query).toEqual({
-				q: '{job="api"}',
+				q: '{job="api"}\n| decolorize',
 				limit: "100",
 				from: "2026-01-01T11:55:05.000Z",
 				to: "2026-01-01T12:00:05.000Z",
@@ -1557,7 +1560,7 @@ describe("<DataView>", { concurrent: false }, () => {
 
 			expect(rowMessages(wrapper)[0]).toBe(first[0]?.id)
 			expect(calls[2]?.query).toEqual({
-				q: '{job="api"}',
+				q: '{job="api"}\n| decolorize',
 				limit: "100",
 				...WINDOW,
 				cursor: "back",

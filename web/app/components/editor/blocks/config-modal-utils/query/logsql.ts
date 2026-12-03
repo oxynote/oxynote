@@ -57,6 +57,10 @@ const PIPE_SNIPPETS: Record<string, string> = {
 	replace_regexp: 'replace_regexp ("${1}", "${2}")',
 }
 
+// the pipes the editor does not offer. The logs block removes color codes
+// itself.
+const HIDDEN_PIPES = new Set(["decolorize"])
+
 // the fields every log has. The server leaves them out of its field list.
 const BUILTIN_FIELDS = ["_msg", "_stream", "_stream_id", "_time"]
 
@@ -341,16 +345,18 @@ function descriptionKey(group: string, name: string) {
 }
 
 function pipeCompletions(t: (key: string) => string): Completion[] {
-	return pipeNames.map((name) => {
-		const completion = {
-			label: name,
-			type: "keyword",
-			info: t(descriptionKey("pipes", PIPE_ALIASES[name] ?? name)),
-		}
-		const snippet = PIPE_SNIPPETS[name]
+	return pipeNames
+		.filter((name) => !HIDDEN_PIPES.has(name))
+		.map((name) => {
+			const completion = {
+				label: name,
+				type: "keyword",
+				info: t(descriptionKey("pipes", PIPE_ALIASES[name] ?? name)),
+			}
+			const snippet = PIPE_SNIPPETS[name]
 
-		return snippet ? snippetCompletion(snippet, completion) : completion
-	})
+			return snippet ? snippetCompletion(snippet, completion) : completion
+		})
 }
 
 function functionCompletions(

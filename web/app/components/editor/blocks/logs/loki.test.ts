@@ -15,9 +15,41 @@ const RAW_BIG = (JSON as JSON & { rawJSON: (text: string) => unknown }).rawJSON(
 describe("lokiDialect.withViewFilters", () => {
 	it.for([
 		{
-			name: "returns the query unchanged without filters or search",
-			input: { query: '{job="api"} |= "x"', filters: [], search: "" },
-			expected: '{job="api"} |= "x"',
+			name: "removes color codes after the stages of the query",
+			input: {
+				query: '{job="api"} |= "x" | logfmt | a="1"',
+				filters: [],
+				search: "",
+			},
+			expected: '{job="api"} |= "x" | logfmt | a="1"\n| decolorize',
+		},
+		{
+			name: "starts its stages on a new line after a comment",
+			input: {
+				query: '{job="api"} # all logs',
+				filters: [filter("status", "500")],
+				search: "",
+			},
+			expected: '{job="api"} # all logs\n| decolorize | status="500"',
+		},
+		{
+			name: "returns a metric query unchanged",
+			input: {
+				query: 'sum(rate({job="api"}[5m]))',
+				filters: [],
+				search: "",
+			},
+			expected: 'sum(rate({job="api"}[5m]))',
+		},
+		{
+			name: "returns a log query in parentheses unchanged",
+			input: { query: '({job="api"} |= "x")', filters: [], search: "" },
+			expected: '({job="api"} |= "x")',
+		},
+		{
+			name: "returns a query whose selector does not close unchanged",
+			input: { query: '{job="api"', filters: [], search: "" },
+			expected: '{job="api"',
 		},
 		{
 			name: "joins an indexed filter after the selector's matchers",
@@ -26,7 +58,7 @@ describe("lokiDialect.withViewFilters", () => {
 				filters: [filter("env", "prod", { indexed: true })],
 				search: "",
 			},
-			expected: '{job="api", env="prod"}',
+			expected: '{job="api", env="prod"}\n| decolorize',
 		},
 		{
 			name: "joins an excluding indexed filter as a negative matcher",
@@ -35,7 +67,7 @@ describe("lokiDialect.withViewFilters", () => {
 				filters: [filter("env", "prod", { indexed: true, exclude: true })],
 				search: "",
 			},
-			expected: '{job="api", env!="prod"}',
+			expected: '{job="api", env!="prod"}\n| decolorize',
 		},
 		{
 			name: "fills an empty selector with only the indexed filters",
@@ -47,7 +79,7 @@ describe("lokiDialect.withViewFilters", () => {
 				],
 				search: "",
 			},
-			expected: '{env="prod", job="api"}',
+			expected: '{env="prod", job="api"}\n| decolorize',
 		},
 		{
 			name: "keeps the pipeline after the selector",
@@ -65,7 +97,7 @@ describe("lokiDialect.withViewFilters", () => {
 				filters: [filter("env", "prod", { indexed: true })],
 				search: "",
 			},
-			expected: '{job="a{b}", env="prod"}',
+			expected: '{job="a{b}", env="prod"}\n| decolorize',
 		},
 		{
 			name: "skips an escaped quote inside a double-quoted value",
@@ -74,7 +106,7 @@ describe("lokiDialect.withViewFilters", () => {
 				filters: [filter("env", "prod", { indexed: true })],
 				search: "",
 			},
-			expected: '{job="a\\"}", env="prod"}',
+			expected: '{job="a\\"}", env="prod"}\n| decolorize',
 		},
 		{
 			name: "skips braces inside a backtick value",
@@ -83,7 +115,7 @@ describe("lokiDialect.withViewFilters", () => {
 				filters: [filter("env", "prod", { indexed: true })],
 				search: "",
 			},
-			expected: '{job=`a}\\`, env="prod"}',
+			expected: '{job=`a}\\`, env="prod"}\n| decolorize',
 		},
 		{
 			name: "appends a non-indexed filter as a label filter",
@@ -92,7 +124,7 @@ describe("lokiDialect.withViewFilters", () => {
 				filters: [filter("status", "500")],
 				search: "",
 			},
-			expected: '{job="api"} | status="500"',
+			expected: '{job="api"}\n| decolorize | status="500"',
 		},
 		{
 			name: "appends an excluding non-indexed filter as a negative label filter",
@@ -101,7 +133,7 @@ describe("lokiDialect.withViewFilters", () => {
 				filters: [filter("status", "500", { exclude: true })],
 				search: "",
 			},
-			expected: '{job="api"} | status!="500"',
+			expected: '{job="api"}\n| decolorize | status!="500"',
 		},
 		{
 			name: "appends an indexed filter as a label filter when no selector closes",
@@ -122,7 +154,7 @@ describe("lokiDialect.withViewFilters", () => {
 				],
 				search: "",
 			},
-			expected: '{path="C:\\\\a \\"b\\""} | msg="say \\"hi\\""',
+			expected: '{path="C:\\\\a \\"b\\""}\n| decolorize | msg="say \\"hi\\""',
 		},
 		{
 			name: "escapes a newline and a tab in a filter value and the search",
@@ -131,22 +163,25 @@ describe("lokiDialect.withViewFilters", () => {
 				filters: [filter("msg", "a\nb\tc")],
 				search: "x\ny",
 			},
-			expected: '{} | msg="a\\nb\\tc" |~ "(?i)x\\ny"',
+			expected:
+				'{}\n| decolorize | msg="a\\nb\\tc" | line_format "{{__line__}}" |~ "(?i)x\\ny"',
 		},
 		{
 			name: "appends a trimmed search as a case-insensitive line filter",
 			input: { query: '{job="api"}', filters: [], search: "  timeout " },
-			expected: '{job="api"} |~ "(?i)timeout"',
+			expected:
+				'{job="api"}\n| decolorize | line_format "{{__line__}}" |~ "(?i)timeout"',
 		},
 		{
 			name: "escapes regex metacharacters and quotes in the search",
 			input: { query: "{}", filters: [], search: 'a.b(c)*"d"' },
-			expected: '{} |~ "(?i)a\\\\.b\\\\(c\\\\)\\\\*\\"d\\""',
+			expected:
+				'{}\n| decolorize | line_format "{{__line__}}" |~ "(?i)a\\\\.b\\\\(c\\\\)\\\\*\\"d\\""',
 		},
 		{
 			name: "ignores a blank search",
 			input: { query: "{}", filters: [], search: " \t" },
-			expected: "{}",
+			expected: "{}\n| decolorize",
 		},
 		{
 			name: "applies selector matchers, then label filters in order, then the search",
@@ -160,17 +195,16 @@ describe("lokiDialect.withViewFilters", () => {
 				search: "slow",
 			},
 			expected:
-				'{job="api", env="prod"} | json | status="500" | route!="/health" |~ "(?i)slow"',
+				'{job="api", env="prod"} | json\n| decolorize | status="500" | route!="/health" | line_format "{{__line__}}" |~ "(?i)slow"',
 		},
 		{
-			name: "adds the parser a line key needs after the selector",
+			name: "adds the parser a line key needs after the color codes are removed",
 			input: {
-				query: '{job="api"} |= "x" | line_format "{{.msg}}"',
+				query: '{job="api"} |= "x"',
 				filters: [filter("user", "bob", { format: LineFormat.Logfmt })],
 				search: "",
 			},
-			expected:
-				'{job="api"} | logfmt |= "x" | line_format "{{.msg}}" | user="bob"',
+			expected: '{job="api"} |= "x"\n| decolorize | logfmt | user="bob"',
 		},
 		{
 			name: "adds each parser once, after the joined indexed filters",
@@ -183,7 +217,7 @@ describe("lokiDialect.withViewFilters", () => {
 				],
 				search: "",
 			},
-			expected: '{job="api", env="prod"} | json | a="1" | b="2"',
+			expected: '{job="api", env="prod"}\n| decolorize | json | a="1" | b="2"',
 		},
 		{
 			name: "adds no parser when the query has one",
@@ -192,7 +226,7 @@ describe("lokiDialect.withViewFilters", () => {
 				filters: [filter("user", "bob", { format: LineFormat.JSON })],
 				search: "",
 			},
-			expected: '{job="api"} | json | user="bob"',
+			expected: '{job="api"} | json\n| decolorize | user="bob"',
 		},
 	])("$name", ({ input, expected }, { expect }) => {
 		expect(
