@@ -353,6 +353,17 @@ function buildTable(rows: Row[]): PMNode {
 	}
 }
 
+// moveFirstColumnLast moves a table's first column to its end, as the
+// editor's column move does.
+function moveFirstColumnLast(table: Y.XmlElement): void {
+	for (const row of table.toArray() as Y.XmlElement[]) {
+		const cell = row.get(0) as Y.XmlElement
+		const copy = toXmlElement(fromXmlElement(cell))
+		row.delete(0, 1)
+		row.insert(row.length, [copy])
+	}
+}
+
 // tableTexts returns the text of each cell of table t, row by row.
 function tableTexts(doc: Y.Doc): string[][] {
 	const rows = (findBlock(doc, "t")?.toArray() ?? []) as Y.XmlElement[]
@@ -1321,8 +1332,52 @@ describe("applyOperations", () => {
 					] satisfies Change[],
 				},
 			},
+			{
+				name: "a column the person moved and a cell the writer edited",
+				input: {
+					person: moveFirstColumnLast,
+					writer: [
+						{
+							kind: "text",
+							row: 1,
+							col: 0,
+						},
+					] satisfies Change[],
+				},
+			},
+			{
+				name: "a column the person moved and a row the writer added",
+				input: {
+					person: moveFirstColumnLast,
+					writer: [
+						{ kind: "addRow", at: 1 },
+					] satisfies Change[],
+				},
+			},
+			{
+				name: "a row the person moved and a cell the writer edited",
+				input: {
+					person: (table: Y.XmlElement) => {
+						const row = table.get(
+							1,
+						) as Y.XmlElement
+						const copy = toXmlElement(
+							fromXmlElement(row),
+						)
+						table.delete(1, 1)
+						table.insert(2, [copy])
+					},
+					writer: [
+						{
+							kind: "text",
+							row: 2,
+							col: 1,
+						},
+					] satisfies Change[],
+				},
+			},
 		])(
-			"refuses a merge that leaves table rows of different widths: $name",
+			"refuses a merge after a person changed the table's shape: $name",
 			({ input }, { expect }) => {
 				const base = buildTable(tableRows(3, 2))
 				const doc = docWith([base])

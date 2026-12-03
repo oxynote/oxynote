@@ -1116,6 +1116,10 @@ func Test_input_UpsertBaseBlock(t *testing.T) {
 	replaced.Content[1].Content[0] = fresh
 
 	other := document.Block{Type: document.BlockNodeParagraph, Attrs: document.Attributes{document.AttrUID: "n"}}
+
+	// inner is a base that read the callout's paragraph alone.
+	inner := document.RootBlock{Content: []document.Block{base.Content[0], fresh}}
+	callout := stubContentRoot().Content[1]
 	bare := document.Block{Type: document.BlockNodeHorizontalRule}
 
 	cc := map[string]struct {
@@ -1139,6 +1143,12 @@ func Test_input_UpsertBaseBlock(t *testing.T) {
 			Base:   &base,
 			Block:  other,
 			Result: document.RootBlock{Content: append(slices.Clone(base.Content), other)},
+			Sets:   1,
+		},
+		"Block holding a block the base read alone replaces that copy": {
+			Base:   &inner,
+			Block:  callout,
+			Result: document.RootBlock{Content: []document.Block{base.Content[0], callout}},
 			Sets:   1,
 		},
 		"Block without an id added at its end": {

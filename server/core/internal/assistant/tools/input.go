@@ -12,6 +12,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/apps/github"
 	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/edit"
+	"github.com/oxynote/oxynote/server/core/internal/assistant/markup"
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
@@ -418,7 +419,7 @@ func (i *input) UpsertBase(branchID xid.ID, content document.RootBlock) error {
 
 // UpsertBaseBlock stores b in the caller's base of the branch, in place of
 // the block with its uid. A base without that block gets b at its end,
-// and a missing base starts with b alone.
+// in place of any blocks inside b, and a missing base starts with b alone.
 func (i *input) UpsertBaseBlock(branchID xid.ID, b document.Block) error {
 	content, err := i.bases.Get(i.ctx, i.baseKey(branchID))
 	if err != nil {
@@ -433,6 +434,12 @@ func (i *input) UpsertBaseBlock(branchID xid.ID, b document.Block) error {
 		if _, found := content.FindByUID(uid); found {
 			return i.UpsertBase(branchID, edit.Replace(uid, b, document.Block{}).Replay(*content))
 		}
+	}
+
+	// the base may hold blocks inside b from an earlier read, and it
+	// must hold one copy of each.
+	for _, id := range markup.IDs([]document.Block{b}) {
+		*content = edit.Delete(id).Replay(*content)
 	}
 
 	content.Content = append(content.Content, b)

@@ -1,6 +1,9 @@
 import { isDeepStrictEqual } from "node:util"
 import type { PMNode } from "./operations.js"
 
+const TABLE_CHANGED =
+	"the table's rows or columns changed while you wrote it; call get_document for the branch, then send the write again"
+
 // mergeBlock merges ours, the writer's version of a block, into live.
 // base is the block as the writer last read or wrote it. Nodes match by
 // uid. A node ours left as in base takes its live version. Where both
@@ -46,14 +49,22 @@ export function mergeBlock(base: PMNode, live: PMNode, ours: PMNode): PMNode {
 			? liveNode
 			: node
 
-		return {
-			...source,
-			content: mergeChildren(
-				childBlocks(baseNode) ?? [],
-				childBlocks(liveNode) ?? [],
-				children,
-			).map(mergeNode),
+		const baseChildren = childBlocks(baseNode) ?? []
+		const content = mergeChildren(
+			baseChildren,
+			childBlocks(liveNode) ?? [],
+			children,
+		).map(mergeNode)
+
+		if (node.type === "table") {
+			checkTable(
+				[baseNode, ...baseChildren],
+				liveByUid,
+				content,
+			)
 		}
+
+		return { ...source, content }
 	}
 
 	return mergeNode(ours)
@@ -74,6 +85,37 @@ export function uidOf(node: PMNode): string {
 	const uid = node.attrs?.uid
 
 	return typeof uid === "string" ? uid : ""
+}
+
+// checkTable refuses a table the writer changed when the person moved
+// its rows or columns, or when the merged rows differ in width. The merge
+// would undo the move or put cells under the wrong header. base holds
+// the table and its rows as the writer read them.
+function checkTable(
+	base: PMNode[],
+	liveByUid: Map<string, PMNode>,
+	rows: PMNode[],
+): void {
+	const widths = new Set(rows.map((row) => childUids(row).length))
+	const moved = base.some((node) => {
+		const uids = childUids(node)
+		const liveUids = childUids(liveByUid.get(uidOf(node)))
+
+		return !isDeepStrictEqual(
+			uids.filter((uid) => liveUids.includes(uid)),
+			liveUids.filter((uid) => uids.includes(uid)),
+		)
+	})
+
+	if (widths.size > 1 || moved) {
+		throw new Error(TABLE_CHANGED)
+	}
+}
+
+// childUids returns the uids of node's children, or none for a missing
+// node.
+function childUids(node: PMNode | undefined): string[] {
+	return (node?.content ?? []).map(uidOf)
 }
 
 // mergeChildren lists the children of a merged node: the writer's, less

@@ -42,8 +42,9 @@ var ErrNotConfigured = errutil.New(http.StatusConflict, "assistant.not_configure
 const _sessionExpiration = time.Hour * 24 * 7
 
 // _confirmExpiration is how long a write waits for the user's approval.
-// It is short, because the write is built on a base that expires after
-// _baseExpiration.
+// The write is built again on approval, from a base that expires
+// _baseExpiration after the caller's last read or write. A short wait
+// makes an expired base rare, but not impossible.
 const _confirmExpiration = 5 * time.Minute
 
 // _baseExpiration is how long a caller's base of a branch is kept. Each

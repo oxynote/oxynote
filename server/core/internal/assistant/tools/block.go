@@ -350,7 +350,32 @@ func (rb replaceBlocks) buildReplacement(inp DescribeInput, doc *document.Docume
 		return document.Block{}, nil, err
 	}
 
+	// the realtime service merges only a block that keeps its id and
+	// type outside a grid. It writes any other block whole, so its kept
+	// parts must come from the live block, with the state the markup
+	// does not show.
+	if uid, hasUID := blocks[0].UID(); !hasUID || uid != rb.BlockUID || blocks[0].Type != target.Type || inGrid(doc.Content.Content, rb.BlockUID) {
+		if blocks, err = markup.Build(rb.Content, target); err != nil {
+			return document.Block{}, nil, err
+		}
+	}
+
 	return base, blocks, nil
+}
+
+// inGrid reports whether uid names a block inside a grid among blocks.
+func inGrid(blocks []document.Block, uid string) bool {
+	for _, b := range blocks {
+		if b.Type.IsGrid() && (document.RootBlock{Content: b.Content}).HasBlock(uid) {
+			return true
+		}
+
+		if inGrid(b.Content, uid) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // deleteBlock removes a block from a document.

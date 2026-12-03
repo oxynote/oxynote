@@ -904,25 +904,77 @@ func Test_replaceBlocks_buildReplacement(t *testing.T) {
 	t.Parallel()
 
 	target := docTarget{DocumentID: _testDocID, BranchID: _stubMainBranchID}
-	stored := stubContentRoot()
-	base, ok := stored.FindByUID("a")
-	require.True(t, ok)
+
+	// live is the content after a person commented on the first
+	// paragraph and the callout's paragraph, which the caller's base
+	// does not show.
+	live := stubContentRoot()
+	live.Content[0].Attrs[document.AttrCommentID] = "k"
+	live.Content[1].Content[0].Attrs[document.AttrCommentID] = "k"
+
+	// gone is the content after a person deleted the callout's paragraph.
+	gone := stubContentRoot()
+	gone.Content[1].Content = []document.Block{{Type: document.BlockNodeParagraph, Attrs: document.Attributes{document.AttrUID: "n"}}}
+
+	// grid holds a metric whose simulation switched off after the caller
+	// read it as readGrid.
+	grid := stubSimulationRoot()
+	readGrid := stubSimulationRoot()
+	readGrid.Content[0].Content[0].Attrs[document.AttrSimulationActive] = true
 
 	cc := map[string]struct {
-		Root    document.RootBlock
-		UID     string
-		Content string
-		BaseErr error
-		Blocks  int
-		Err     error
+		Root     document.RootBlock
+		Read     document.RootBlock
+		UID      string
+		Content  string
+		BaseErr  error
+		Comments []bool
+		Check    func(t *testing.T, blocks []document.Block)
+		Err      error
 	}{
 		"Block the document does not hold": {UID: "zzz", Content: "<p>x</p>", Err: fmt.Errorf("block %s: %w", "zzz", _errUnknownBlock)},
-		"Grid refused":                     {Root: stubSimulationRoot(), UID: "g", Content: "<p>x</p>", Err: _errGridReplaced},
+		"Grid refused":                     {Root: grid, Read: readGrid, UID: "g", Content: "<p>x</p>", Err: _errGridReplaced},
 		"Error returned by Input.FetchBaseBlock": {
 			UID: "a", Content: "<p>x</p>", BaseErr: assert.AnError, Err: assert.AnError,
 		},
 		"Content that does not build": {UID: "a", Content: "<p>x", Err: assert.AnError},
-		"Built against the base":      {UID: "a", Content: `<p id="a">x</p><p>y</p>`, Blocks: 2},
+		"Block kept in place built against the base": {
+			Root:     live,
+			UID:      "a",
+			Content:  `<p id="a">x</p><p>y</p>`,
+			Comments: []bool{false, false},
+		},
+		"Block after a new one built against the live block": {
+			Root:     live,
+			UID:      "a",
+			Content:  `<h2>New</h2><p id="a">hello</p>`,
+			Comments: []bool{false, true},
+		},
+		"Block of another type built against the live block": {
+			Root:     live,
+			UID:      "a",
+			Content:  `<h2 id="a">hello</h2>`,
+			Comments: []bool{true},
+		},
+		"Id the live block no longer holds": {
+			Root:    gone,
+			UID:     "c",
+			Content: `<blockquote id="c"><p id="cp">inside</p></blockquote>`,
+			Err:     assert.AnError,
+		},
+		"Grid block built against the live block": {
+			Root:    grid,
+			Read:    readGrid,
+			UID:     _stubMetricUID,
+			Content: markup.Render(grid.Content[0].Content),
+			Check: func(t *testing.T, blocks []document.Block) {
+				t.Helper()
+
+				active, ok := blocks[0].Attrs.Value(document.AttrSimulationActive)
+				assert.True(t, ok)
+				assert.Equal(t, false, active)
+			},
+		},
 	}
 
 	for cn, c := range cc {
@@ -934,9 +986,22 @@ func Test_replaceBlocks_buildReplacement(t *testing.T) {
 				root = stubContentRoot()
 			}
 
+			// the base is what the caller read, before the person's
+			// change.
+			read := c.Read
+			if read.Content == nil {
+				read = stubContentRoot()
+			}
+
 			inp := &InputMock{
 				FetchBaseBlockFunc: func(_ xid.ID, stored document.Block) (document.Block, error) {
-					return stored, c.BaseErr
+					uid, hasUID := stored.UID()
+					require.True(t, hasUID)
+
+					base, found := read.FindByUID(uid)
+					require.True(t, found)
+
+					return base, c.BaseErr
 				},
 			}
 
@@ -949,8 +1014,44 @@ func Test_replaceBlocks_buildReplacement(t *testing.T) {
 				return
 			}
 
-			assert.Equal(t, base, gotBase)
-			assert.Len(t, blocks, c.Blocks)
+			want, found := read.FindByUID(c.UID)
+			require.True(t, found)
+			assert.Equal(t, want, gotBase)
+
+			if c.Check != nil {
+				c.Check(t, blocks)
+
+				return
+			}
+
+			require.Len(t, blocks, len(c.Comments))
+
+			for i, commented := range c.Comments {
+				_, ok := blocks[i].Attrs.Value(document.AttrCommentID)
+				assert.Equal(t, commented, ok, i)
+			}
+		})
+	}
+}
+
+func Test_inGrid(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		UID    string
+		Result bool
+	}{
+		"Block inside a grid":          {UID: _stubMetricUID, Result: true},
+		"Grid itself":                  {UID: "g"},
+		"Block the root does not hold": {UID: "zzz"},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			nested := []document.Block{{Type: document.BlockNodeCalloutBlock, Content: stubSimulationRoot().Content}}
+			assert.Equal(t, c.Result, inGrid(nested, c.UID))
 		})
 	}
 }
@@ -1507,7 +1608,12 @@ func Test_nestedWrite_exec(t *testing.T) {
 				assert.Equal(t, c.Result, res)
 			}
 
+			require.Len(t, inp.ApplyEditCalls(), 1)
+
 			ops := inp.ApplyEditCalls()[0].Ops
+			require.Len(t, ops, 1)
+			require.NotNil(t, ops[0].Block)
+
 			raw, err := json.Marshal(ops)
 			require.NoError(t, err)
 
@@ -1524,6 +1630,7 @@ func Test_nestedWrite_exec(t *testing.T) {
 			}
 
 			if table, ok := c.Base.FindByUID("t"); ok {
+				require.NotNil(t, ops[0].Base)
 				assert.Equal(t, table, *ops[0].Base)
 			}
 		})
