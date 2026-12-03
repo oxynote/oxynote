@@ -91,8 +91,8 @@ httpRoute:
 
 Realtime editing uses a websocket on `/auth-realtime/hocuspocus`, so the
 controller must pass websocket upgrades on. Files up to 25 MB can be
-uploaded, so allow request bodies of at least 30 MB. Some controllers
-default to 1 MB.
+uploaded, and a Markdown import up to 100 MB, so allow request bodies of
+at least 101 MB. Some controllers default to 1 MB.
 
 Oxynote does not rate-limit requests. Limit sign-in attempts at the
 controller, on `/api/auth/sign-in/`, `/api/auth/sign-up/`,

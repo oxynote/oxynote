@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/oxynote/oxynote/server/core/internal/document"
@@ -73,10 +74,27 @@ func Test_convert(t *testing.T) {
 				{"type":"paragraph","content":[{"type":"text","text":"d"}]}
 			]`,
 		},
+		"Callout title with a link": {
+			Src: "> [!TIP] See [docs](https://x.io)\n> body",
+			Content: `[{"type":"calloutBlock","attrs":{"icon":"mingcute:bulb-fill"},"content":[
+				{"type":"paragraph","content":[
+					{"type":"text","text":"See ","marks":[{"type":"bold"}]},
+					{"type":"text","text":"docs","marks":[{"type":"link","attrs":{"href":"https://x.io"}},{"type":"bold"}]}
+				]},
+				{"type":"paragraph","content":[{"type":"text","text":"body"}]}
+			]}]`,
+			Losses: []loss{{Kind: LossCalloutTitle, Line: 1}},
+		},
 		"Leading H1 names the page": {
 			Src:     "# Title\n\nBody",
 			Name:    "Title",
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"Body"}]}]`,
+		},
+		"Formatted H1 names the page": {
+			Src:     "# mylib [![Build](b.svg)](https://ci.io)\n\nBody",
+			Name:    "mylib Build",
+			Content: `[{"type":"paragraph","content":[{"type":"text","text":"Body"}]}]`,
+			Losses:  []loss{{Kind: LossImageInText, Line: 1}, {Kind: LossHeadingFormatting, Line: 1}},
 		},
 		"H1 after other content stays": {
 			Src: "Intro\n\n# Title",
@@ -506,6 +524,7 @@ func Test_convert(t *testing.T) {
 			Src:     "# A `b` <c@d.e> [[w]] *e*\n\n![f\ng](x.png)",
 			Name:    "A b c@d.e w e",
 			Content: `[{"type":"imageBlock","attrs":{"src":"x.png","alt":"f g"}}]`,
+			Losses:  []loss{{Kind: LossHeadingFormatting, Line: 1}},
 		},
 		"Footnote definitions nothing refers to": {
 			Src:     "a\n\n[^1]: n",
@@ -527,6 +546,11 @@ func Test_convert(t *testing.T) {
 				{Kind: LossFootnote, Line: 1},
 				{Kind: LossFootnote, Line: 3},
 			},
+		},
+		"Nested too deep": {
+			Src:     strings.Repeat(">", _maxNesting+2) + " a",
+			Content: "[" + strings.Repeat(`{"type":"blockquote","content":[`, _maxNesting) + `{"type":"paragraph","content":[{"type":"text","text":"a"}]}` + strings.Repeat("]}", _maxNesting) + "]",
+			Losses:  []loss{{Kind: LossNesting, Line: 1}},
 		},
 		"Thematic break": {
 			Src:     "a\n\n***",
@@ -558,6 +582,8 @@ func Test_converter_normalize(t *testing.T) {
 		"Byte order mark": {Src: "\uFEFFa", Result: "a"},
 		"CRLF line ends":  {Src: "a\r\nb\r\n", Result: "a\nb\n"},
 		"Invalid UTF-8":   {Src: "a\xffb", Result: "a\uFFFDb", Losses: []loss{{Kind: LossInvalidUTF8, Line: 1}}},
+		"UTF-16":          {Src: "\xff\xfea\x00\r\x00\n\x00b\x00", Result: "a\nb"},
+		"NUL":             {Src: "a\x00b", Result: "a\uFFFDb"},
 	}
 
 	for cn, c := range cc {
@@ -582,6 +608,10 @@ func Test_converter_splitFrontMatter(t *testing.T) {
 		"No front matter": {
 			Src:  "x",
 			Rest: "x",
+		},
+		"Empty front matter": {
+			Src:  "---\n---\nx",
+			Rest: "\n\nx",
 		},
 		"Title only": {
 			Src:  "---\ntitle: ' T '\n---\nx",
@@ -689,6 +719,21 @@ func Test_converter_children(t *testing.T) {
 		{"type":"paragraph","content":[{"type":"text","text":"a"}]},
 		{"type":"paragraph","content":[{"type":"text","text":"b"}]}
 	]`, blocksJSON(t, c.children(root.FirstChild())))
+}
+
+func Test_converter_flatten(t *testing.T) {
+	t.Parallel()
+
+	c, root := parse("> a\n>\n> - b\n>\n>   > c\n> -\n> - d\n>\n>   ## e")
+
+	assert.JSONEq(t, `[
+		{"type":"paragraph","content":[{"type":"text","text":"a"}]},
+		{"type":"paragraph","content":[{"type":"text","text":"b"}]},
+		{"type":"paragraph","content":[{"type":"text","text":"c"}]},
+		{"type":"paragraph","content":[{"type":"text","text":"d"}]},
+		{"type":"heading","attrs":{"level":2},"content":[{"type":"text","text":"e"}]}
+	]`, blocksJSON(t, c.flatten(root.FirstChild())))
+	assert.Equal(t, []loss{{Kind: LossNesting, Line: 1}}, c.losses)
 }
 
 func Test_converter_heading(t *testing.T) {
@@ -964,12 +1009,16 @@ func Test_converter_tableSource(t *testing.T) {
 		Src    string
 		Result string
 	}{
-		"Top level":         {Src: "| a |\n|---|\n| 1 |", Result: "| a |\n|---|\n| 1 |"},
-		"Header only":       {Src: "| a |\n|---|", Result: "| a |\n|---|"},
-		"Inside a quote":    {Src: "> | a |\n> |---|\n> | 1 |", Result: "| a |\n|---|\n| 1 |"},
-		"Inside a list":     {Src: "- x\n\n  | a |\n  |---|", Result: "| a |\n|---|"},
-		"After a paragraph": {Src: "> text\n> | a |\n> |---|", Result: "| a |\n|---|"},
-		"Without pipes":     {Src: "a | b\n--|--\n1 | 2", Result: "a | b\n--|--\n1 | 2"},
+		"Top level":                 {Src: "| a |\n|---|\n| 1 |", Result: "| a |\n|---|\n| 1 |"},
+		"Header only":               {Src: "| a |\n|---|", Result: "| a |\n|---|"},
+		"Inside a quote":            {Src: "> | a |\n> |---|\n> | 1 |", Result: "| a |\n|---|\n| 1 |"},
+		"Inside a list":             {Src: "- x\n\n  | a |\n  |---|", Result: "| a |\n|---|"},
+		"After a paragraph":         {Src: "> text\n> | a |\n> |---|", Result: "| a |\n|---|"},
+		"Without pipes":             {Src: "a | b\n--|--\n1 | 2", Result: "a | b\n--|--\n1 | 2"},
+		"Lazy row in a quote":       {Src: "> | a |\n> |---|\n| 1 |", Result: "| a |\n|---|\n| 1 |"},
+		"Row left of the list item": {Src: "- x\n\n  | a |\n  |---|\n | 1 |", Result: "| a |\n|---|\n| 1 |"},
+		"On a list marker's line":   {Src: "- | a |\n  |---|\n  | 1 |", Result: "| a |\n|---|\n| 1 |"},
+		"On a quote in a list":      {Src: "1. > | a |\n   > |---|", Result: "| a |\n|---|"},
 	}
 
 	for cn, c := range cc {
@@ -1135,6 +1184,29 @@ func Test_startWithParagraph(t *testing.T) {
 	}
 }
 
+func Test_isContainer(t *testing.T) {
+	cc := map[string]struct {
+		Src    string
+		Result bool
+	}{
+		"Blockquote": {Src: "> a", Result: true},
+		"List":       {Src: "- a", Result: true},
+		"Admonition": {Src: "!!! note\n    a", Result: true},
+		"Paragraph":  {Src: "a"},
+		"Heading":    {Src: "## a"},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			_, root := parse(c.Src)
+
+			assert.Equal(t, c.Result, isContainer(root.FirstChild()))
+		})
+	}
+}
+
 func Test_taskState(t *testing.T) {
 	cc := map[string]struct {
 		Src     string
@@ -1168,6 +1240,8 @@ func Test_infoFields(t *testing.T) {
 		"Empty":                   {Info: "", Result: nil},
 		"Language":                {Info: "go", Result: []string{"go"}},
 		"Language and options":    {Info: "go linenums", Result: []string{"go", "linenums"}},
+		"Options on the language": {Info: "ts{2,4} title", Result: []string{"ts", "{2,4}", "title"}},
+		"Option after a colon":    {Info: "js:line-numbers", Result: []string{"js", ":line-numbers"}},
 		"Attribute form":          {Info: "{ .sh .no-copy }", Result: []string{"sh", ".no-copy"}},
 		"Attribute form no class": {Info: "{ title=x }", Result: []string{"", "title=x"}},
 		"Key value only":          {Info: "title=\"a b\"", Result: []string{"", "title=\"a", "b\""}},

@@ -4,6 +4,7 @@ import {
 	contentEditor,
 	openDocumentActions,
 	sidebarDocument,
+	sidebarDocumentRow,
 	waitForEditor,
 } from "../helpers/editor"
 import { t } from "../helpers/i18n"
@@ -16,8 +17,8 @@ const PNG = Buffer.from(
 	"base64",
 )
 
-// a folder as a user would pick it: a README that becomes the page
-// holding the rest, a page in a subfolder, and an image beside them
+// a folder as a user would pick it: a README, a page in a subfolder, and
+// an image beside them
 const FILES = [
 	{
 		path: "docs/README.md",
@@ -48,10 +49,14 @@ function treeIds(nodes: TreeNode[]): string[] {
 	return nodes.flatMap((n) => [n.id, ...treeIds(n.children ?? [])])
 }
 
+// NAME names the page that holds the import
+const NAME = "Team docs"
+
 // importFolder posts FILES as the user, each file under its path, the way
 // a chosen folder is uploaded.
 async function importFolder(page: Page): Promise<APIResponse> {
 	const form = new FormData()
+	form.append("name", NAME)
 
 	for (const f of FILES) {
 		form.append("file", new Blob([f.content]), f.path)
@@ -73,12 +78,22 @@ test.describe("markdown import", () => {
 		expect(response.status()).toBe(201)
 
 		const result = (await response.json()) as ImportResult
-		expect(result.pages).toBe(3)
+		expect(result.pages).toBe(4)
 		expect(result.losses).toEqual([
 			expect.objectContaining({ kind: "table-as-code", count: 1 }),
 		])
 
-		// the tree change reaches the sidebar over the realtime socket
+		// the tree change reaches the sidebar over the realtime socket, and
+		// the pages sit below the one that holds the import
+		const holder = sidebarDocumentRow(page, NAME)
+		await expect(holder).toHaveAttribute("data-item-children", "2")
+		await holder.hover()
+		await holder
+			.getByRole("button", {
+				name: t("sidebar.item-collapse-trigger-button.open-screen-reader-hint"),
+			})
+			.click()
+
 		const runbooks = sidebarDocument(page, "Runbooks")
 		await expect(runbooks).toHaveAttribute("href", /Runbooks-[a-z0-9]{20}$/)
 
@@ -128,9 +143,9 @@ test.describe("markdown import", () => {
 		const ids = treeIds(
 			((await tree.json()) as TreeNode[]).filter((d) => d.id === documentId),
 		)
-		expect(ids).toHaveLength(3)
+		expect(ids).toHaveLength(4)
 
-		await openDocumentActions(page, "Runbooks")
+		await openDocumentActions(page, NAME)
 		await page
 			.getByRole("menuitem", {
 				name: t("sidebar.item-dropdown-menu-buttons.delete-page"),
@@ -148,7 +163,7 @@ test.describe("markdown import", () => {
 		await expect(
 			page.getByText(
 				t("editor.document-deletion-modal.deletion-success", {
-					name: "Runbooks",
+					name: NAME,
 				}),
 			),
 		).toBeVisible({ timeout: 15_000 })

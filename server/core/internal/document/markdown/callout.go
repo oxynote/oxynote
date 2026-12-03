@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/yuin/goldmark"
@@ -369,20 +370,21 @@ func (c *converter) admonition(n *admonition) []document.Block {
 		return append([]document.Block{newBoldParagraph(n.marker.title)}, body...)
 	}
 
-	return c.callout(n.marker.kind, n.marker.title, n.marker.fold, line, body)
+	return c.callout(n.marker.kind, newTextContent(n.marker.title, nil), n.marker.fold, line, body)
 }
 
 // callout returns a callout of kind holding body, or a blockquote when the
-// body holds a block a callout cannot.
-func (c *converter) callout(kind, title, fold string, line int, body []document.Block) []document.Block {
+// body holds a block a callout cannot. A title becomes a bold paragraph
+// in front of the body.
+func (c *converter) callout(kind string, title []document.Block, fold string, line int, body []document.Block) []document.Block {
 	if fold != "" {
 		c.addLoss(LossCalloutFold, line)
 	}
 
-	if title != "" {
+	if len(title) > 0 {
 		c.addLoss(LossCalloutTitle, line)
 
-		body = append([]document.Block{newBoldParagraph(title)}, body...)
+		body = append([]document.Block{newBlock(document.BlockNodeParagraph, nil, withBold(title))}, body...)
 	}
 
 	icon, ok := _calloutKindIcons[kind]
@@ -395,7 +397,7 @@ func (c *converter) callout(kind, title, fold string, line int, body []document.
 	if slices.ContainsFunc(body, func(b document.Block) bool { return !slices.Contains(_calloutChildren, b.Type) }) {
 		c.addLoss(LossCalloutContent, line)
 
-		if title == "" {
+		if len(title) == 0 {
 			body = append([]document.Block{newBoldParagraph(strings.ToUpper(kind[:1]) + kind[1:])}, body...)
 		}
 
@@ -406,8 +408,10 @@ func (c *converter) callout(kind, title, fold string, line int, body []document.
 }
 
 // alertMarker reads a GitHub or Obsidian [!type] marker on the first line
-// of runs, and returns the runs after that line.
-func alertMarker(runs []run) (marker, []run, bool) {
+// of runs, and returns the runs of the title after it and the runs after
+// that line. The marker itself must be plain text, but the title may be
+// formatted.
+func alertMarker(runs []run) (marker, []run, []run, bool) {
 	end := slices.IndexFunc(runs, func(r run) bool { return r.soft || r.hard })
 
 	head, rest := runs, []run(nil)
@@ -417,25 +421,69 @@ func alertMarker(runs []run) (marker, []run, bool) {
 
 	var sb strings.Builder
 
+	plain := -1
+
 	for _, r := range head {
-		if r.image != nil || len(r.marks) > 0 {
-			return marker{}, nil, false
+		if plain < 0 && (r.image != nil || len(r.marks) > 0) {
+			plain = sb.Len()
 		}
 
 		sb.WriteString(r.text)
 	}
 
-	m := _alertMarker.FindStringSubmatch(strings.TrimSpace(sb.String()))
-	if m == nil {
-		return marker{}, nil, false
+	line := sb.String()
+	if plain < 0 {
+		plain = len(line)
 	}
 
-	return marker{kind: strings.ToLower(m[1]), title: m[3], fold: m[2]}, rest, true
+	m := _alertMarker.FindStringSubmatch(strings.TrimSpace(line))
+	if m == nil {
+		return marker{}, nil, nil, false
+	}
+
+	// the marker ends after its fold sign, past any space before it.
+	markerEnd := len(line) - len(strings.TrimLeftFunc(line, unicode.IsSpace)) + len("[!]") + len(m[1]) + len(m[2])
+	if markerEnd > plain {
+		return marker{}, nil, nil, false
+	}
+
+	var (
+		title []run
+		start int
+	)
+
+	for _, r := range head {
+		end := start + len(r.text)
+
+		switch {
+		case start >= markerEnd:
+			title = append(title, r)
+		case end > markerEnd:
+			r.text = r.text[markerEnd-start:]
+			title = append(title, r)
+		}
+
+		start = end
+	}
+
+	return marker{kind: strings.ToLower(m[1]), fold: m[2]}, title, rest, true
 }
 
 // newBoldParagraph returns a paragraph holding s in bold.
 func newBoldParagraph(s string) document.Block {
 	return newBlock(document.BlockNodeParagraph, nil, newTextContent(s, []document.Mark{{Type: _markBold}}))
+}
+
+// withBold returns text nodes in bold, except code, which the editor
+// shows without other marks.
+func withBold(nodes []document.Block) []document.Block {
+	for i, t := range nodes {
+		if !hasMark(t.Marks, _markCode) {
+			nodes[i].Marks = withMark(t.Marks, document.Mark{Type: _markBold})
+		}
+	}
+
+	return nodes
 }
 
 // fenceState returns the fenced admonitions' state for this parse, and

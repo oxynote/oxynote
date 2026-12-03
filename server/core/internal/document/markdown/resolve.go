@@ -1,8 +1,6 @@
 package markdown
 
 import (
-	"bytes"
-	"fmt"
 	"net/url"
 	"path"
 	"slices"
@@ -10,7 +8,6 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/gosimple/slug"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/file"
 	"github.com/oxynote/oxynote/server/core/internal/storage"
@@ -29,8 +26,8 @@ type resolver struct {
 	// root is the folder root-relative paths start from.
 	root string
 
-	// sources maps each file's path inside the import to its bytes.
-	sources map[string][]byte
+	// sources maps each file's path inside the import to the file.
+	sources map[string]Source
 
 	// pages maps each Markdown file's and folder's path to its page.
 	pages map[string]*plannedPage
@@ -72,7 +69,7 @@ func resolve(pages []*plannedPage, sources []Source, opts Options, report *Repor
 		opts:       opts,
 		report:     report,
 		root:       strings.TrimSuffix(commonFolder(sources), "/"),
-		sources:    map[string][]byte{},
+		sources:    map[string]Source{},
 		pages:      map[string]*plannedPage{},
 		names:      map[string]*plannedPage{},
 		files:      map[string]string{},
@@ -82,7 +79,7 @@ func resolve(pages []*plannedPage, sources []Source, opts Options, report *Repor
 	}
 
 	for _, s := range sources {
-		r.sources[s.Path] = s.Data
+		r.sources[s.Path] = s
 
 		if !isPage(s.Path) {
 			r.files[strings.ToLower(path.Base(s.Path))] = s.Path
@@ -115,6 +112,7 @@ func resolve(pages []*plannedPage, sources []Source, opts Options, report *Repor
 }
 
 // indexPage records p under its paths and names, and its headings' anchors.
+// A file name wins over another page's title.
 func (r *resolver) indexPage(p *plannedPage) {
 	if p.path != "" {
 		r.pages[p.path] = p
@@ -125,9 +123,15 @@ func (r *resolver) indexPage(p *plannedPage) {
 		r.pages[p.dir] = p
 	}
 
-	r.names[strings.ToLower(p.doc.DocumentName)] = p
+	if title := strings.ToLower(p.doc.DocumentName); r.names[title] == nil {
+		r.names[title] = p
+	}
 
 	anchors := map[string]string{}
+
+	// suffixes holds the last number given to each slug. The search goes on
+	// from it, so many equal headings cost linear time.
+	suffixes := map[string]int{}
 
 	for _, b := range p.doc.Content.Content {
 		if b.Type != document.BlockNodeHeading {
@@ -137,8 +141,9 @@ func (r *resolver) indexPage(p *plannedPage) {
 		base := headingSlug(b.PlainText())
 
 		anchor := base
-		for i := 1; anchors[anchor] != ""; i++ {
-			anchor = base + "-" + strconv.Itoa(i)
+		for anchors[anchor] != "" {
+			suffixes[base]++
+			anchor = base + "-" + strconv.Itoa(suffixes[base])
 		}
 
 		anchors[anchor] = b.Attrs.Get(document.AttrUID).String()
@@ -155,13 +160,6 @@ func (r *resolver) resolveBlocks(p *plannedPage, blocks []document.Block) []docu
 		switch b.Type {
 		case document.BlockNodeText:
 			b.Marks = r.resolveMarks(p, b.Marks)
-
-			// a wikilink that lost its link can join the text beside it.
-			if n := len(out); n > 0 && out[n-1].Type == document.BlockNodeText && slices.EqualFunc(out[n-1].Marks, b.Marks, document.Mark.Equal) {
-				out[n-1].Text += b.Text
-
-				continue
-			}
 		case document.BlockNodeImageBlock:
 			b = r.resolveImage(p, b)
 		default:
@@ -171,7 +169,8 @@ func (r *resolver) resolveBlocks(p *plannedPage, blocks []document.Block) []docu
 		out = append(out, b)
 	}
 
-	return out
+	// a wikilink that lost its link can join the text beside it.
+	return mergeText(out)
 }
 
 // resolveMarks resolves the link in marks. A wikilink to no page loses its link.
@@ -252,9 +251,10 @@ func (r *resolver) resolveImage(p *plannedPage, b document.Block) document.Block
 
 // resolveLink returns where href, on page p, points once resolved, and false
 // when it names nothing in the import. A link out of the import stays as
-// it is. A wikilink names a page by its name.
+// it is. A wikilink names a page by its name, or a file such as a PDF.
 func (r *resolver) resolveLink(p *plannedPage, href string, wikilink bool) (string, bool) {
 	target, fragment, anchored := strings.Cut(href, "#")
+	fragment = unescapePath(fragment)
 
 	switch {
 	case target == "" && (wikilink || anchored):
@@ -270,17 +270,20 @@ func (r *resolver) resolveLink(p *plannedPage, href string, wikilink bool) (stri
 			name = fileStem(name)
 		}
 
-		page, ok := r.names[strings.ToLower(name)]
-		if !ok {
-			return href, false
+		if page, ok := r.names[strings.ToLower(name)]; ok {
+			return r.pageURL(page, fragment), true
 		}
 
-		return r.pageURL(page, fragment), true
+		if filePath, ok := r.files[strings.ToLower(path.Base(target))]; ok {
+			return r.fileURL(p, r.storeFile(p, filePath)), true
+		}
+
+		return href, false
 	case document.LinkScheme(href) != "" || strings.HasPrefix(href, "//") || href == "":
 		return href, true
 	}
 
-	if resolved, ok := r.resolvePath(p, target, fragment); ok {
+	if resolved, ok := r.resolvePath(p, unescapePath(target), fragment); ok {
 		return resolved, true
 	}
 
@@ -334,6 +337,8 @@ func (r *resolver) findLocalFile(p *plannedPage, src string, wikilink bool) (str
 		target = target[:i]
 	}
 
+	target = unescapePath(target)
+
 	for _, full := range r.importPaths(p, target) {
 		if _, ok := r.sources[full]; ok {
 			return full, true
@@ -349,12 +354,8 @@ func (r *resolver) findLocalFile(p *plannedPage, src string, wikilink bool) (str
 // importPaths returns the paths inside the import that target, written on
 // page p, can name. A path starting with "/" names a path from the
 // import's top folder or from the folder above it, since a docs site's
-// root can be either. A percent-encoded path is decoded.
+// root can be either.
 func (r *resolver) importPaths(p *plannedPage, target string) []string {
-	if decoded, err := url.PathUnescape(target); err == nil {
-		target = decoded
-	}
-
 	if strings.HasPrefix(target, "/") {
 		return []string{path.Join(r.root, target), strings.TrimPrefix(path.Clean(target), "/")}
 	}
@@ -371,13 +372,8 @@ func (r *resolver) storeFile(p *plannedPage, filePath string) File {
 		return f
 	}
 
-	data := r.sources[filePath]
+	source := r.sources[filePath]
 	id := strutil.NanoID()
-
-	contentType := "application/octet-stream"
-	if _, ct, err := storage.SniffContentType(bytes.NewReader(data)); err == nil {
-		contentType = ct
-	}
 
 	f := File{
 		Path: filePath,
@@ -388,10 +384,10 @@ func (r *resolver) storeFile(p *plannedPage, filePath string) File {
 			p.doc.ID,
 			r.opts.OrganizationID,
 			file.CleanName(path.Base(filePath)),
-			int64(len(data)),
-			contentType,
+			source.Size,
+			source.contentType(),
 		),
-		Data: data,
+		Source: source,
 	}
 
 	r.stored[key] = f
@@ -408,7 +404,7 @@ func (r *resolver) fileURL(p *plannedPage, f File) string {
 // pageURL returns the web address of page, at the heading fragment names
 // when it has one.
 func (r *resolver) pageURL(page *plannedPage, fragment string) string {
-	link := fmt.Sprintf("%s/%s/%s-%s", r.opts.AppURL, r.opts.OrganizationSlug, slug.Make(page.doc.DocumentName), page.doc.ID)
+	link := page.doc.URL(r.opts.AppURL, r.opts.OrganizationSlug)
 
 	if uid, ok := r.anchors[page][headingSlug(fragment)]; ok && fragment != "" {
 		return link + "#" + uid
@@ -427,6 +423,16 @@ func (r *resolver) reportUnresolved(p *plannedPage, href string) {
 
 	r.unresolved[key] = true
 	r.report.addLoss(LossUnresolvedLink, Place{Path: p.path})
+}
+
+// unescapePath returns s with its percent-encoding decoded, or s as it is
+// when that encoding is broken.
+func unescapePath(s string) string {
+	if decoded, err := url.PathUnescape(s); err == nil {
+		return decoded
+	}
+
+	return s
 }
 
 // headingSlug returns the anchor GitHub gives a heading: its lowercase

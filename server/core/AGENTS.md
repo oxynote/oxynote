@@ -198,9 +198,10 @@ hook maps constraint violations → user errors; an empty result is a bare
   transacts, calls the domain and responds.
 - A session handler's first statement is `auth.RequireSession(h.log, w, r)`.
   Decoding only through `DecodeJSON`, `DecodeForm`, `ParseQuery`,
-  `ExtractTargetID`; responding only through `Respond` and `RespondError`,
-  then `return`. Mutations 204, creates 201 + Location. Handlers never build
-  error payloads.
+  `ExtractTargetID`, except a streamed upload whose file names carry
+  folders, which reads its own parts; responding only through `Respond`
+  and `RespondError`, then `return`. Mutations 204, creates 201 +
+  Location. Handlers never build error payloads.
 - `ws.go` holds only `Bind*` methods: subscribe to a domain callback on the
   first subscriber, unsubscribe on the last, republish inline anonymous
   payloads. Topics are registered next to the router as

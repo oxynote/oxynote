@@ -3,11 +3,16 @@ package document
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"mime"
 	"net/http"
+	"os"
 	"path"
+	"strings"
+	"time"
 
 	"github.com/guregu/null/v5"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
@@ -17,7 +22,19 @@ import (
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
 	"github.com/oxynote/oxynote/server/core/pkg/logutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
+	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
 	"github.com/rs/xid"
+)
+
+const (
+	// _uploadTimeout bounds the reading of an import upload, and then the
+	// storing of its files. The server stops reading any request after a
+	// minute, but a large upload on a slow link takes longer.
+	_uploadTimeout = 10 * time.Minute
+
+	// _importTimeout bounds the work between reading the upload and
+	// storing its files.
+	_importTimeout = 30 * time.Second
 )
 
 // ImportDocuments creates pages from an uploaded zip archive or from
@@ -29,13 +46,40 @@ func (h *Handler) ImportDocuments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	req, err := readImport(w, r)
+	if err := http.NewResponseController(w).SetReadDeadline(timeutil.Now().Add(_uploadTimeout)); err != nil {
+		// the upload keeps the server's own deadline.
+		h.log.Warn(
+			"cannot extend import upload deadline",
+			slog.String("error", err.Error()),
+		)
+	}
+
+	spool, err := os.CreateTemp("", "oxynote-import-*")
+	if err != nil {
+		httpserver.RespondError(h.log, w, fmt.Errorf("creating import spool: %w", err))
+		return
+	}
+
+	defer func() {
+		if cerr := errors.Join(spool.Close(), os.Remove(spool.Name())); cerr != nil {
+			h.log.Error(
+				"cannot remove import spool",
+				slog.String("error", cerr.Error()),
+			)
+		}
+	}()
+
+	req, err := readImport(w, r, spool)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
 
-	slug, err := h.db.FetchOrganizationSlug(r.Context(), session.ActiveOrganizationID)
+	// the request's own deadline started before the upload was read.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), _importTimeout)
+	defer cancel()
+
+	slug, err := h.db.FetchOrganizationSlug(ctx, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -45,7 +89,7 @@ func (h *Handler) ImportDocuments(w http.ResponseWriter, r *http.Request) {
 		OrganizationID:   session.ActiveOrganizationID,
 		UserID:           session.UserID,
 		ParentID:         req.parentID,
-		Name:             req.upload.Name,
+		Name:             req.name,
 		AppURL:           h.appURL,
 		PublicURL:        h.publicURL,
 		OrganizationSlug: slug,
@@ -62,21 +106,22 @@ func (h *Handler) ImportDocuments(w http.ResponseWriter, r *http.Request) {
 
 	// nothing checks content core writes itself until an editor loads it,
 	// and a tree the schema refuses would not open.
-	if err := h.checker.CheckDocuments(r.Context(), contents); err != nil {
+	if err := h.checker.CheckDocuments(ctx, contents); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
 
-	if err := h.insertDocumentsTx(r.Context(), plan.Documents, session); err != nil {
+	if err := h.insertDocumentsTx(ctx, plan.Documents, session); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
 
-	h.storeImportFiles(r.Context(), plan.Files, &plan.Report)
+	storeCtx, storeCancel := context.WithTimeout(context.WithoutCancel(r.Context()), _uploadTimeout)
+	defer storeCancel()
 
-	if h.tree.changeCallback != nil {
-		h.tree.changeCallback(session.ActiveOrganizationID, req.parentID)
-	}
+	h.storeImportFiles(storeCtx, plan.Files, &plan.Report)
+
+	h.NotifyTreeChange(session.ActiveOrganizationID, req.parentID)
 
 	httpserver.Respond(
 		h.log,
@@ -93,6 +138,7 @@ func (h *Handler) ImportDocuments(w http.ResponseWriter, r *http.Request) {
 			Skipped:    plan.Report.Skipped,
 		},
 		http.StatusCreated,
+		httpserver.LocationHeader(path.Join(path.Dir(r.URL.Path), plan.Documents[0].ID.String())),
 	)
 }
 
@@ -132,7 +178,35 @@ func (h *Handler) insertDocumentsTx(ctx context.Context, docs []documentCore.Doc
 // row before its object, after the pages are committed. A file that fails
 // is reported as skipped, and its page keeps a broken link to it.
 func (h *Handler) storeImportFiles(ctx context.Context, files []markdown.File, report *markdown.Report) {
-	for _, f := range files {
+	for i, f := range files {
+		// once the store time is up, every later call would fail too.
+		if err := ctx.Err(); err != nil {
+			h.log.Warn(
+				"cannot store the remaining imported document files",
+				slog.Int("count", len(files)-i),
+				slog.String("error", err.Error()),
+			)
+
+			for _, rest := range files[i:] {
+				report.Skip(rest.Path, markdown.SkipNotStored)
+			}
+
+			return
+		}
+
+		data, err := f.Bytes()
+		if err != nil {
+			h.log.Warn(
+				"cannot read imported document file",
+				slog.String("file_id", f.Row.ID),
+				slog.String("error", err.Error()),
+			)
+
+			report.Skip(f.Path, markdown.SkipNotStored)
+
+			continue
+		}
+
 		if err := h.db.InsertDocumentFile(ctx, f.Row); err != nil {
 			logutil.Critical(h.log, err).Error(
 				"cannot insert imported document file",
@@ -146,7 +220,7 @@ func (h *Handler) storeImportFiles(ctx context.Context, files []markdown.File, r
 
 		folder, key := path.Split(f.Row.StorageKey)
 
-		if err := h.storer.Upload(ctx, folder, key, f.Data, f.Row.ContentType); err != nil {
+		if err := h.storer.Upload(ctx, folder, key, data, f.Row.ContentType); err != nil {
 			logutil.Critical(h.log, err).Error(
 				"cannot upload imported document file",
 				slog.String("file_id", f.Row.ID),
@@ -170,16 +244,21 @@ type importRequest struct {
 	// parentID is the page to import under, null for the top level.
 	parentID null.Value[xid.ID]
 
+	// name is the name of the page that holds the import, or empty.
+	name string
+
 	// upload is what the uploaded files hold.
 	upload markdown.Upload
 }
 
-// readImport reads an import request: an optional parentId field and one
-// or more file parts, each named by its path inside the import.
-func readImport(w http.ResponseWriter, r *http.Request) (importRequest, error) {
+// readImport reads an import request: optional parentId and name fields,
+// and one or more file parts, each named by its path inside the import. The files
+// are written to spool, one after another.
+func readImport(w http.ResponseWriter, r *http.Request, spool *os.File) (importRequest, error) {
 	var (
-		req   importRequest
-		files []markdown.Source
+		req    importRequest
+		parts  []markdown.Part
+		offset int64
 	)
 
 	r.Body = http.MaxBytesReader(w, r.Body, markdown.MaxUploadBytes)
@@ -191,21 +270,12 @@ func readImport(w http.ResponseWriter, r *http.Request) (importRequest, error) {
 
 	for {
 		part, partErr := reader.NextPart()
-		if errors.Is(partErr, io.EOF) {
-			break
-		}
-
-		var data []byte
-		if partErr == nil {
-			data, partErr = io.ReadAll(part)
-		}
-
 		if partErr != nil {
-			if _, ok := errors.AsType[*http.MaxBytesError](partErr); ok {
-				return importRequest{}, markdown.ErrTooLarge
+			if errors.Is(partErr, io.EOF) {
+				break
 			}
 
-			return importRequest{}, httpserver.ErrInvalidForm
+			return importRequest{}, uploadError(partErr)
 		}
 
 		// mime/multipart keeps only the last segment of a file name, so
@@ -217,20 +287,53 @@ func readImport(w http.ResponseWriter, r *http.Request) (importRequest, error) {
 
 		switch params["name"] {
 		case "parentId":
-			id, idErr := xid.FromString(string(data))
+			value, readErr := io.ReadAll(part)
+			if readErr != nil {
+				return importRequest{}, uploadError(readErr)
+			}
+
+			id, idErr := xid.FromString(string(value))
 			if idErr != nil {
 				return importRequest{}, httpserver.ErrInvalidForm
 			}
 
 			req.parentID = null.ValueFrom(id)
+		case "name":
+			value, readErr := io.ReadAll(part)
+			if readErr != nil {
+				return importRequest{}, uploadError(readErr)
+			}
+
+			req.name = strings.TrimSpace(string(value))
 		case "file":
-			files = append(files, markdown.Source{Path: params["filename"], Data: data})
+			size, copyErr := io.Copy(spool, part)
+			if copyErr != nil {
+				return importRequest{}, uploadError(copyErr)
+			}
+
+			parts = append(parts, markdown.Part{Path: params["filename"], Offset: offset, Size: size})
+			offset += size
 		}
 	}
 
-	req.upload, err = markdown.ReadUpload(files)
+	req.upload, err = markdown.ReadUpload(spool, parts)
 
 	return req, err
+}
+
+// uploadError returns the error a failed read of an import upload answers
+// with: the upload is too large, its form cannot be read, or the spool
+// file cannot be written.
+func uploadError(err error) error {
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		return markdown.ErrTooLarge
+	}
+
+	if _, ok := errors.AsType[*fs.PathError](err); ok {
+		return fmt.Errorf("writing import spool: %w", err)
+	}
+
+	return httpserver.ErrInvalidForm
 }
 
 // ContentChecker checks document content against the editor schema.

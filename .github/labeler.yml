@@ -240,6 +240,7 @@ markdown-import:
       - any-glob-to-any-file:
           - server/core/internal/**/markdown/**
           - server/core/internal/server/internal/document/import_http*
+          - e2e/*/markdown-import*
           - scripts/check-languages.mjs
 
 notifications:

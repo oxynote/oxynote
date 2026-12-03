@@ -2,21 +2,24 @@ package markdown
 
 import (
 	"archive/zip"
-	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
 	"path"
+	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/oxynote/oxynote/server/core/internal/storage"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 )
 
-// MaxUploadBytes is the most bytes an import upload may hold, the same as
-// the front door allows.
-const MaxUploadBytes = 30 << 20
+// MaxUploadBytes is the most bytes an import upload may hold. The front
+// door allows a little more, for the multipart framing around the files.
+const MaxUploadBytes = 100_000_000
 
 const (
 	// _maxEntries is the most files one import may hold.
@@ -24,7 +27,7 @@ const (
 
 	// _maxUnpackedBytes is the most bytes one import may hold once
 	// unpacked.
-	_maxUnpackedBytes = 200 << 20
+	_maxUnpackedBytes = 300 << 20
 
 	// _maxMarkdownBytes is the largest Markdown file an import takes.
 	_maxMarkdownBytes = 2 << 20
@@ -32,6 +35,10 @@ const (
 	// _maxFileBytes is the largest other file an import takes, the most
 	// a file block holds.
 	_maxFileBytes = 25 << 20
+
+	// _defaultContentType is the content type of a file whose bytes show
+	// none.
+	_defaultContentType = "application/octet-stream"
 )
 
 // All available SkipReason constants.
@@ -87,17 +94,67 @@ func (r *SkipReason) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// Source is one file of an import.
+// Part is one uploaded file, kept in the spool file the upload was
+// written to.
+type Part struct {
+	// Path specifies the file's slash-separated path inside the import.
+	Path string
+
+	// Offset specifies where the file's bytes start in the spool file.
+	Offset int64
+
+	// Size specifies the number of the file's bytes.
+	Size int64
+}
+
+// Source is one file of an import. Its bytes are read only when needed, so
+// an import never holds all of them in memory.
 type Source struct {
 	// Path specifies the file's slash-separated path inside the import.
 	Path string
 
-	// Data specifies the file's bytes.
-	Data []byte
+	// Size specifies the number of the file's bytes.
+	Size int64
 
 	// RepairedName indicates that Path was not valid UTF-8, so its bad
 	// bytes were replaced.
 	RepairedName bool
+
+	// open returns a reader of the file's bytes.
+	open func() (io.ReadCloser, error)
+}
+
+// read returns the file's bytes.
+func (s Source) read() ([]byte, error) {
+	rc, err := s.open()
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close() //nolint:errcheck // error provides no meaningful info
+
+	data, err := io.ReadAll(rc)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", s.Path, err)
+	}
+
+	return data, nil
+}
+
+// contentType returns the content type the file's first bytes show, or
+// application/octet-stream when they cannot be read.
+func (s Source) contentType() string {
+	rc, err := s.open()
+	if err != nil {
+		return _defaultContentType
+	}
+	defer rc.Close() //nolint:errcheck // error provides no meaningful info
+
+	_, contentType, err := storage.SniffContentType(rc)
+	if err != nil {
+		return _defaultContentType
+	}
+
+	return contentType
 }
 
 // Skipped is a file an import left out.
@@ -111,10 +168,6 @@ type Skipped struct {
 
 // Upload is what an import upload holds.
 type Upload struct {
-	// Name specifies the uploaded zip's name without its extension, or is
-	// empty for loose files.
-	Name string
-
 	// Sources specifies the files the import takes.
 	Sources []Source
 
@@ -122,27 +175,28 @@ type Upload struct {
 	Skipped []Skipped
 }
 
-// ReadUpload returns what an upload holds. One file named *.zip is an
-// archive, and any other files are the import itself, each named by its
-// path inside the chosen folder.
-func ReadUpload(files []Source) (Upload, error) {
-	if len(files) == 1 && strings.EqualFold(path.Ext(files[0].Path), ".zip") {
-		sources, skipped, err := readZip(files[0].Data, _maxUnpackedBytes, true)
+// ReadUpload returns what an upload holds, with the parts' bytes read from
+// spool. One part named *.zip is an archive, and any other parts are the
+// import itself, each named by its path inside the chosen folder.
+func ReadUpload(spool Spool, parts []Part) (Upload, error) {
+	if len(parts) == 1 && strings.EqualFold(path.Ext(parts[0].Path), ".zip") {
+		archive := io.NewSectionReader(spool, parts[0].Offset, parts[0].Size)
+		sources, skipped, err := readZip(spool, archive, _maxUnpackedBytes, true)
 
-		return Upload{Name: fileStem(files[0].Path), Sources: sources, Skipped: skipped}, err
+		return Upload{Sources: sources, Skipped: skipped}, err
 	}
 
-	sources, skipped, err := readFiles(files)
+	sources, skipped, err := readFiles(spool, parts)
 
 	return Upload{Sources: sources, Skipped: skipped}, err
 }
 
-// readZip returns the files of a zip archive that an import takes, and
-// the ones it leaves out. Together they hold at most budget bytes. When
-// unwrap is set, an archive whose only file is another archive, as a
-// Notion export is, is opened once more.
-func readZip(data []byte, budget int64, unwrap bool) ([]Source, []Skipped, error) {
-	r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+// readZip returns the files of a zip archive in spool that an import
+// takes, and the ones it leaves out. Together they hold at most budget
+// bytes. When unwrap is set, an archive whose only file is another
+// archive, as a Notion export is, is opened once more.
+func readZip(spool Spool, archive *io.SectionReader, budget int64, unwrap bool) ([]Source, []Skipped, error) {
+	r, err := zip.NewReader(archive, archive.Size())
 	if err != nil {
 		return nil, nil, ErrInvalidZip
 	}
@@ -154,7 +208,8 @@ func readZip(data []byte, budget int64, unwrap bool) ([]Source, []Skipped, error
 	var (
 		sources  []Source
 		skipped  []Skipped
-		unpacked int64
+		last     *zip.File
+		unpacked uint64
 	)
 
 	for _, f := range r.File {
@@ -170,17 +225,34 @@ func readZip(data []byte, budget int64, unwrap bool) ([]Source, []Skipped, error
 			continue
 		}
 
-		content, err := readEntry(f, budget-unpacked)
+		// the size is the one the archive states, but the zip reader
+		// fails an entry whose bytes do not match it.
+		if f.UncompressedSize64 > uint64(budget)-unpacked {
+			return nil, nil, ErrTooLarge
+		}
+
+		unpacked += f.UncompressedSize64
+
+		last = f
+		sources = append(sources, Source{
+			Path:         name,
+			Size:         int64(f.UncompressedSize64),
+			RepairedName: repaired,
+			open:         func() (io.ReadCloser, error) { return openEntry(f) },
+		})
+	}
+
+	separateRepairedNames(sources)
+
+	// a zip made with Finder holds hidden files beside the export.
+	onlyHidden := !slices.ContainsFunc(skipped, func(s Skipped) bool { return s.Reason != SkipHidden })
+	if unwrap && onlyHidden && len(sources) == 1 && strings.EqualFold(path.Ext(sources[0].Path), ".zip") {
+		inner, err := innerArchive(spool, archive, last)
 		if err != nil {
 			return nil, nil, err
 		}
 
-		unpacked += int64(len(content))
-		sources = append(sources, Source{Path: name, Data: content, RepairedName: repaired})
-	}
-
-	if unwrap && len(sources) == 1 && len(skipped) == 0 && strings.EqualFold(path.Ext(sources[0].Path), ".zip") {
-		return readZip(sources[0].Data, budget-unpacked, false)
+		return readZip(spool, inner, budget-int64(unpacked), false)
 	}
 
 	sources, tooLarge := dropOversized(sources)
@@ -190,59 +262,83 @@ func readZip(data []byte, budget int64, unwrap bool) ([]Source, []Skipped, error
 
 // readFiles returns the uploaded files that an import takes, and the ones
 // it leaves out.
-func readFiles(files []Source) ([]Source, []Skipped, error) {
-	if len(files) > _maxEntries {
+func readFiles(spool io.ReaderAt, parts []Part) ([]Source, []Skipped, error) {
+	if len(parts) > _maxEntries {
 		return nil, nil, ErrTooLarge
 	}
 
 	var (
 		sources []Source
 		skipped []Skipped
-		total   int
 	)
 
-	for _, f := range files {
-		total += len(f.Data)
-		if total > _maxUnpackedBytes {
-			return nil, nil, ErrTooLarge
-		}
+	for _, p := range parts {
+		name, repaired := repairName(p.Path)
 
-		f.Path, f.RepairedName = repairName(f.Path)
-
-		if reason, skip := skipReason(f.Path, 0); skip {
-			skipped = append(skipped, Skipped{Path: f.Path, Reason: reason})
+		if reason, skip := skipReason(name, 0); skip {
+			skipped = append(skipped, Skipped{Path: name, Reason: reason})
 
 			continue
 		}
 
-		sources = append(sources, f)
+		sources = append(sources, Source{
+			Path:         name,
+			Size:         p.Size,
+			RepairedName: repaired,
+			open: func() (io.ReadCloser, error) {
+				return io.NopCloser(io.NewSectionReader(spool, p.Offset, p.Size)), nil
+			},
+		})
 	}
+
+	separateRepairedNames(sources)
 
 	sources, tooLarge := dropOversized(sources)
 
 	return sources, append(skipped, tooLarge...), nil
 }
 
-// readEntry returns the bytes of a zip entry, or ErrTooLarge once they
-// pass limit. The entry's own size is not trusted, so the bytes are
-// counted as they are read.
-func readEntry(f *zip.File, limit int64) ([]byte, error) {
+// openEntry returns a reader of a zip entry's bytes.
+func openEntry(f *zip.File) (io.ReadCloser, error) {
 	rc, err := f.Open()
 	if err != nil {
 		return nil, ErrInvalidZip
 	}
+
+	return entryReader{ReadCloser: rc}, nil
+}
+
+// innerArchive returns the zip archive that entry f of archive holds. A
+// stored entry is read in place, and a compressed one is unpacked to the
+// end of spool.
+func innerArchive(spool Spool, archive io.ReaderAt, f *zip.File) (*io.SectionReader, error) {
+	size := int64(f.UncompressedSize64)
+
+	if f.Method == zip.Store {
+		offset, err := f.DataOffset()
+		if err != nil {
+			return nil, ErrInvalidZip
+		}
+
+		return io.NewSectionReader(archive, offset, size), nil
+	}
+
+	rc, err := openEntry(f)
+	if err != nil {
+		return nil, err
+	}
 	defer rc.Close() //nolint:errcheck // error provides no meaningful info
 
-	content, err := io.ReadAll(io.LimitReader(rc, limit+1))
+	offset, err := spool.Seek(0, io.SeekEnd)
 	if err != nil {
-		return nil, fmt.Errorf("reading %s: %w", f.Name, ErrInvalidZip)
+		return nil, fmt.Errorf("seeking import spool: %w", err)
 	}
 
-	if int64(len(content)) > limit {
-		return nil, ErrTooLarge
+	if _, err := io.Copy(spool, rc); err != nil {
+		return nil, err
 	}
 
-	return content, nil
+	return io.NewSectionReader(spool, offset, size), nil
 }
 
 // repairName returns name with every byte that is not valid UTF-8
@@ -254,6 +350,34 @@ func repairName(name string) (string, bool) {
 	}
 
 	return strings.ToValidUTF8(name, "\uFFFD"), true
+}
+
+// separateRepairedNames numbers each repaired name that another file
+// already has, such as "�.md" and "� 2.md". A name in a code
+// page loses every letter in the repair, so different files can end up
+// with one name.
+func separateRepairedNames(sources []Source) {
+	taken := make(map[string]bool, len(sources))
+
+	for _, s := range sources {
+		if !s.RepairedName {
+			taken[s.Path] = true
+		}
+	}
+
+	for i, s := range sources {
+		if !s.RepairedName {
+			continue
+		}
+
+		name, ext := s.Path, path.Ext(s.Path)
+		for n := 2; taken[name]; n++ {
+			name = strings.TrimSuffix(s.Path, ext) + " " + strconv.Itoa(n) + ext
+		}
+
+		taken[name] = true
+		sources[i].Path = name
+	}
 }
 
 // skipReason reports whether an import leaves the file at name out, and
@@ -285,12 +409,12 @@ func dropOversized(sources []Source) ([]Source, []Skipped) {
 	)
 
 	for _, s := range sources {
-		limit := _maxFileBytes
+		limit := int64(_maxFileBytes)
 		if isPage(s.Path) {
 			limit = _maxMarkdownBytes
 		}
 
-		if len(s.Data) > limit {
+		if s.Size > limit {
 			skipped = append(skipped, Skipped{Path: s.Path, Reason: SkipTooLarge})
 
 			continue
@@ -311,4 +435,27 @@ func isPage(name string) bool {
 	default:
 		return false
 	}
+}
+
+// entryReader reads a zip entry. Bytes that do not match the entry's
+// header make the upload an invalid zip, not a failure of the server.
+type entryReader struct {
+	io.ReadCloser
+}
+
+// Read reads the entry's next bytes.
+func (r entryReader) Read(p []byte) (int, error) {
+	n, err := r.ReadCloser.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return n, ErrInvalidZip
+	}
+
+	return n, err
+}
+
+// Spool is the file an upload was written to. A compressed archive inside
+// the upload is unpacked to its end, so it never sits in memory.
+type Spool interface {
+	io.ReaderAt
+	io.WriteSeeker
 }

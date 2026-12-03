@@ -51,6 +51,10 @@ const (
 
 	// _maxHeadingLevel is the deepest heading level the editor has.
 	_maxHeadingLevel = 3
+
+	// _maxNesting is how deep blockquotes, lists and callouts may hold
+	// each other. Each level costs stack, so deeper content is flattened.
+	_maxNesting = 64
 )
 
 var (
@@ -65,7 +69,7 @@ var (
 	)).Parser()
 
 	// _frontMatter matches a YAML front matter block at the very start.
-	_frontMatter = regexp.MustCompile(`\A---[ \t]*\n((?s:.*?))\n---[ \t]*(?:\n|\z)`)
+	_frontMatter = regexp.MustCompile(`\A---[ \t]*\n((?s:.*?\n)?)---[ \t]*(?:\n|\z)`)
 
 	// _mdxModule matches the start of an MDX import or export block.
 	_mdxModule = regexp.MustCompile(`^(import|export)\s`)
@@ -99,6 +103,9 @@ type converter struct {
 
 	// losses collects the losses found so far.
 	losses []loss
+
+	// depth counts the containers around the block being converted.
+	depth int
 }
 
 // convert converts one Markdown file. In an MDX file, the import and
@@ -118,7 +125,7 @@ func convert(src []byte, mdx bool) page {
 	root := _parser.Parse(text.NewReader(c.src), parser.WithContext(pc))
 	for n := root.FirstChild(); n != nil; n = n.NextSibling() {
 		if h, ok := n.(*ast.Heading); ok && h.Level == 1 && name == "" && len(blocks) == 0 {
-			name = strings.TrimSpace(plainText(h, c.src))
+			name = c.headingText(h)
 
 			continue
 		}
@@ -136,31 +143,34 @@ func convert(src []byte, mdx bool) page {
 
 	c.reportDroppedFootnotes(root, pc)
 
-	if len(blocks) == 0 {
-		blocks = []document.Block{newBlock(document.BlockNodeParagraph, nil, nil)}
-	}
-
 	return page{
 		Name: name,
 		Content: document.RootBlock{
 			Type:    document.BlockNodeDoc,
-			Content: blocks,
+			Content: orEmptyParagraph(blocks),
 		},
 		Losses: c.losses,
 	}
 }
 
-// normalize returns src as text without a byte order mark, with LF line
-// ends, and with every byte that is not valid UTF-8 replaced.
+// normalize returns src as UTF-8 text without a byte order mark, with LF
+// line ends, and with every byte that is not valid UTF-8 replaced. A file
+// saved as UTF-16, as Windows Notepad does, is decoded first. NUL is
+// replaced too, as CommonMark asks, because Postgres refuses it in JSON.
 func (c *converter) normalize(src []byte) string {
-	content := strings.ReplaceAll(strings.TrimPrefix(string(src), "\uFEFF"), "\r\n", "\n")
+	content, ok := strutil.DecodeUTF16(src)
+	if !ok {
+		content = string(src)
+	}
+
+	content = strings.ReplaceAll(strings.TrimPrefix(content, "\uFEFF"), "\r\n", "\n")
 	if !utf8.ValidString(content) {
 		c.addLoss(LossInvalidUTF8, 1)
 
 		content = strings.ToValidUTF8(content, "\uFFFD")
 	}
 
-	return content
+	return strings.ReplaceAll(content, "\x00", "\uFFFD")
 }
 
 // splitFrontMatter returns the front matter title and the source with the
@@ -209,6 +219,15 @@ func (c *converter) line(n ast.Node) int {
 
 // block converts one block node.
 func (c *converter) block(n ast.Node) []document.Block {
+	if isContainer(n) {
+		if c.depth == _maxNesting {
+			return c.flatten(n)
+		}
+
+		c.depth++
+		defer func() { c.depth-- }()
+	}
+
 	switch n := n.(type) {
 	case *ast.Paragraph, *ast.TextBlock:
 		return c.paragraphs(c.inlines(n, nil))
@@ -250,22 +269,51 @@ func (c *converter) children(n ast.Node) []document.Block {
 	return blocks
 }
 
+// flatten converts the blocks inside container n as one flat run. It
+// walks the tree in a loop, not by recursion, so depth costs no stack.
+func (c *converter) flatten(n ast.Node) []document.Block {
+	c.addLoss(LossNesting, c.line(n))
+
+	var blocks []document.Block
+
+	for child := n.FirstChild(); child != nil; {
+		if !isContainer(child) {
+			blocks = append(blocks, c.block(child)...)
+		} else if child.HasChildren() {
+			child = child.FirstChild()
+
+			continue
+		}
+
+		for child != n && child.NextSibling() == nil {
+			child = child.Parent()
+		}
+
+		if child == n {
+			break
+		}
+
+		child = child.NextSibling()
+	}
+
+	return blocks
+}
+
 // heading converts a heading. A level the editor does not have becomes a
 // bold paragraph.
 func (c *converter) heading(n *ast.Heading) document.Block {
-	nodes := c.textNodes(c.inlines(n, nil))
-
 	if n.Level > _maxHeadingLevel {
 		c.addLoss(LossHeadingLevel, c.line(n))
 
-		for i, t := range nodes {
-			if !hasMark(t.Marks, _markCode) {
-				nodes[i].Marks = withMark(t.Marks, document.Mark{Type: _markBold})
-			}
-		}
-
-		return newBlock(document.BlockNodeParagraph, nil, nodes)
+		return newBlock(document.BlockNodeParagraph, nil, withBold(c.textNodes(c.inlines(n, nil))))
 	}
+
+	return newBlock(document.BlockNodeHeading, document.Attributes{document.AttrLevel: n.Level}, newTextContent(c.headingText(n), nil))
+}
+
+// headingText returns the text of a heading, which keeps no formatting.
+func (c *converter) headingText(n *ast.Heading) string {
+	nodes := c.textNodes(c.inlines(n, nil))
 
 	var sb strings.Builder
 
@@ -277,7 +325,7 @@ func (c *converter) heading(n *ast.Heading) document.Block {
 		c.addLoss(LossHeadingFormatting, c.line(n))
 	}
 
-	return newBlock(document.BlockNodeHeading, document.Attributes{document.AttrLevel: n.Level}, newTextContent(sb.String(), nil))
+	return sb.String()
 }
 
 // blockquote converts a blockquote, or the GitHub alert or Obsidian
@@ -290,7 +338,7 @@ func (c *converter) blockquote(n *ast.Blockquote) []document.Block {
 
 	runs := c.inlines(first, nil)
 
-	head, rest, alert := alertMarker(runs)
+	head, title, rest, alert := alertMarker(runs)
 	if !alert {
 		rest = runs
 	}
@@ -304,7 +352,7 @@ func (c *converter) blockquote(n *ast.Blockquote) []document.Block {
 		return []document.Block{newBlock(document.BlockNodeBlockquote, nil, orEmptyParagraph(body))}
 	}
 
-	return c.callout(head.kind, head.title, head.fold, c.line(n), body)
+	return c.callout(head.kind, c.textNodes(title), head.fold, c.line(n), body)
 }
 
 // list converts a list. A list that mixes task and plain items becomes
@@ -441,12 +489,17 @@ func (c *converter) tableSource(n *east.Table) string {
 			end = c.lineStarts[l] - 1
 		}
 
+		// the header row is cut at its column, which may follow a list
+		// marker. Each later row is cut by its own prefix, up to that
+		// column, since a row can sit further left than the header.
 		line := string(c.src[c.lineStarts[l-1]:end])
-		if len(line) >= column {
-			line = line[column:]
+
+		cut := column
+		if l > first {
+			cut = min(column, len(line)-len(strings.TrimLeft(line, " \t>")))
 		}
 
-		lines = append(lines, line)
+		lines = append(lines, line[cut:])
 	}
 
 	return strings.Join(lines, "\n")
@@ -519,6 +572,16 @@ func startWithParagraph(blocks []document.Block) []document.Block {
 	return append([]document.Block{newBlock(document.BlockNodeParagraph, nil, nil)}, blocks...)
 }
 
+// isContainer reports whether n is a block that holds other blocks.
+func isContainer(n ast.Node) bool {
+	switch n.(type) {
+	case *ast.Blockquote, *ast.List, *ast.ListItem, *admonition, *east.FootnoteList, *east.Footnote:
+		return true
+	default:
+		return false
+	}
+}
+
 // taskState reports whether a list item is a task and whether it is
 // checked.
 func taskState(item ast.Node) (bool, bool) {
@@ -548,6 +611,12 @@ func infoFields(info string) []string {
 	}
 
 	if !strings.HasPrefix(fields[0], "{") {
+		// VitePress writes options right after the language, as in ts{2,4}
+		// or js:line-numbers.
+		if i := strings.IndexAny(fields[0], "{:"); i > 0 {
+			return append([]string{fields[0][:i], fields[0][i:]}, fields[1:]...)
+		}
+
 		return fields
 	}
 

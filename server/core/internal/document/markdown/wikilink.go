@@ -12,9 +12,16 @@ import (
 	"github.com/yuin/goldmark/util"
 )
 
-// _wikilinkParserPriority runs the wikilink parser before goldmark's link
-// parser, which would read "[[" as two brackets.
-const _wikilinkParserPriority = 199
+const (
+	// _wikilinkParserPriority runs the wikilink parser before goldmark's
+	// link parser, which would read "[[" as two brackets.
+	_wikilinkParserPriority = 199
+
+	// _maxWikilinkBytes is the longest wikilink the parser looks for. The
+	// parser runs at every bracket, so a long line of brackets would
+	// otherwise be searched to its end from each one.
+	_maxWikilinkBytes = 512
+)
 
 var (
 	// _wikilinkClose closes a wikilink.
@@ -108,7 +115,7 @@ func (wikilinkParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast
 		return nil
 	}
 
-	end := bytes.Index(line[open:], _wikilinkClose)
+	end := bytes.Index(line[open:min(len(line), open+_maxWikilinkBytes)], _wikilinkClose)
 	if end <= 0 {
 		return nil
 	}

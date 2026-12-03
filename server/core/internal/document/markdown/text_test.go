@@ -22,6 +22,13 @@ func Test_convertText(t *testing.T) {
 				{"type":"paragraph","content":[{"type":"text","text":"- a - b"}]}
 			]`,
 		},
+		"Blank line holding spaces": {
+			Src: "a\n \t\nb",
+			Content: `[
+				{"type":"paragraph","content":[{"type":"text","text":"a"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"b"}]}
+			]`,
+		},
 		"Invalid UTF-8": {
 			Src:     "a\xffb",
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a\uFFFDb"}]}]`,

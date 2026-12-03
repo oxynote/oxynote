@@ -345,16 +345,39 @@ func (c *converter) textNodes(runs []run) []document.Block {
 			continue
 		}
 
-		if n := len(nodes); n > 0 && slices.EqualFunc(nodes[n-1].Marks, t.Marks, document.Mark.Equal) {
-			nodes[n-1].Text += t.Text
-
-			continue
-		}
-
 		nodes = append(nodes, t)
 	}
 
-	return trimText(nodes)
+	return trimText(mergeText(nodes))
+}
+
+// mergeText joins neighbouring text nodes with the same marks. Each joined
+// text is built once, because adding to a growing string copies all of it
+// again.
+func mergeText(nodes []document.Block) []document.Block {
+	out := make([]document.Block, 0, len(nodes))
+
+	for i := 0; i < len(nodes); {
+		end := i + 1
+		for end < len(nodes) && nodes[i].Type == document.BlockNodeText && nodes[end].Type == document.BlockNodeText &&
+			slices.EqualFunc(nodes[i].Marks, nodes[end].Marks, document.Mark.Equal) {
+			end++
+		}
+
+		if end-i > 1 {
+			var text strings.Builder
+			for _, n := range nodes[i:end] {
+				text.WriteString(n.Text)
+			}
+
+			nodes[i].Text = text.String()
+		}
+
+		out = append(out, nodes[i])
+		i = end
+	}
+
+	return out
 }
 
 // newImageBlock returns the image block img stands for.

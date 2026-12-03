@@ -4,10 +4,14 @@ import (
 	"archive/zip"
 	"bytes"
 	"cmp"
+	"hash/crc32"
+	"io"
 	"io/fs"
+	"os"
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/stretchr/testify/assert"
@@ -51,6 +55,114 @@ func Test_SkipReason_UnmarshalText(t *testing.T) {
 	assert.Equal(t, SkipHidden, reason)
 }
 
+func Test_Source_read(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Source Source
+		Result []byte
+		Err    error
+	}{
+		"Error returned by open": {
+			Source: Source{Path: "a.md", open: func() (io.ReadCloser, error) { return nil, assert.AnError }},
+			Err:    assert.AnError,
+		},
+		"Error returned by Read": {
+			Source: Source{Path: "a.md", open: func() (io.ReadCloser, error) { return io.NopCloser(iotest.ErrReader(assert.AnError)), nil }},
+			Err:    assert.AnError,
+		},
+		"Successful read": {
+			Source: sourceOf("a.md", "# A"),
+			Result: []byte("# A"),
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			data, err := c.Source.read()
+			testutil.AssertEqualError(t, c.Err, err)
+			assert.Equal(t, c.Result, data)
+		})
+	}
+}
+
+func Test_Source_contentType(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Source Source
+		Result string
+	}{
+		"Error returned by open": {
+			Source: Source{open: func() (io.ReadCloser, error) { return nil, assert.AnError }},
+			Result: _defaultContentType,
+		},
+		"Error returned by Read": {
+			Source: Source{open: func() (io.ReadCloser, error) { return io.NopCloser(iotest.ErrReader(assert.AnError)), nil }},
+			Result: _defaultContentType,
+		},
+		"Image": {
+			Source: sourceOf("a.png", _png),
+			Result: "image/png",
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, c.Source.contentType())
+		})
+	}
+}
+
+func Test_ReadUpload(t *testing.T) {
+	t.Parallel()
+
+	archive := zipOf(t, map[string]string{"Home.md": "# Home"})
+
+	cc := map[string]struct {
+		Spool   string
+		Parts   []Part
+		Sources []string
+		Err     error
+	}{
+		"Zip archive": {
+			Spool:   "x" + string(archive),
+			Parts:   []Part{{Path: "My Wiki.ZIP", Offset: 1, Size: int64(len(archive))}},
+			Sources: []string{"Home.md=# Home"},
+		},
+		"Archive that is no zip": {
+			Spool: "x",
+			Parts: []Part{{Path: "a.zip", Size: 1}},
+			Err:   ErrInvalidZip,
+		},
+		"Loose files": {
+			Spool:   "ax",
+			Parts:   []Part{{Path: "a.md", Size: 1}, {Path: "b.zip", Offset: 1, Size: 1}},
+			Sources: []string{"a.md=a", "b.zip=x"},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			upload, err := ReadUpload(spoolOf(t, []byte(c.Spool)), c.Parts)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Sources, describeSources(t, upload.Sources))
+			assert.Empty(t, upload.Skipped)
+		})
+	}
+}
+
 func Test_readZip(t *testing.T) {
 	t.Parallel()
 
@@ -60,13 +172,24 @@ func Test_readZip(t *testing.T) {
 	cc := map[string]struct {
 		Data    []byte
 		Budget  int64
-		Sources []Source
+		Sources []string
 		Skipped []Skipped
 		Err     error
 	}{
 		"Not a zip": {
 			Data: []byte("not a zip"),
 			Err:  ErrInvalidZip,
+		},
+		"Too many files": {
+			Data: zipOf(t, func() map[string]string {
+				files := make(map[string]string, _maxEntries+1)
+				for i := range _maxEntries + 1 {
+					files[itoa(i)+".md"] = ""
+				}
+
+				return files
+			}()),
+			Err: ErrTooLarge,
 		},
 		"Files, folders and hidden files": {
 			Data: zipOf(t, map[string]string{
@@ -77,7 +200,7 @@ func Test_readZip(t *testing.T) {
 				"docs/img/logo.png":    "png",
 				"docs/big.md":          strings.Repeat("x", _maxMarkdownBytes+1),
 			}),
-			Sources: []Source{{Path: "docs/a.md", Data: []byte("a")}, {Path: "docs/img/logo.png", Data: []byte("png")}},
+			Sources: []string{"docs/a.md=a", "docs/img/logo.png=png"},
 			Skipped: []Skipped{
 				{Path: "__MACOSX/docs/._a.md", Reason: SkipHidden},
 				{Path: "docs/.git/config", Reason: SkipHidden},
@@ -86,6 +209,7 @@ func Test_readZip(t *testing.T) {
 		},
 		"Unsafe paths": {
 			Data:    zipOf(t, map[string]string{"../a.md": "a", "/b.md": "b", `c\d.md`: "c"}),
+			Sources: []string{},
 			Skipped: []Skipped{{Path: "../a.md", Reason: SkipUnsafePath}, {Path: "/b.md", Reason: SkipUnsafePath}, {Path: `c\d.md`, Reason: SkipUnsafePath}},
 		},
 		"Name in another code page": {
@@ -103,20 +227,51 @@ func Test_readZip(t *testing.T) {
 
 				return buf.Bytes()
 			}(),
-			Sources: []Source{{Path: "\uFFFDemai/Gr\uFFFDn.md", Data: []byte("a"), RepairedName: true}},
+			Sources: []string{"repaired �emai/Gr�n.md=a"},
+		},
+		"Files past the budget": {
+			Data:   zipOf(t, map[string]string{"a.md": "abc", "b.md": "def"}),
+			Budget: 5,
+			Err:    ErrTooLarge,
 		},
 		"Zip inside a zip": {
+			Data:    storedZipOf(t, "export.zip", inner),
+			Sources: []string{"a.md=# A"},
+		},
+		"Compressed zip inside a zip": {
 			Data:    zipOf(t, map[string]string{"export.zip": string(inner)}),
-			Sources: []Source{{Path: "a.md", Data: []byte("# A")}},
+			Sources: []string{"a.md=# A"},
+		},
+		"Zip inside a zip beside hidden files": {
+			Data:    zipOf(t, map[string]string{"export.zip": string(inner), "__MACOSX/._export.zip": "x", ".DS_Store": "x"}),
+			Sources: []string{"a.md=# A"},
+		},
+		"Zip inside a zip beside another skipped file": {
+			Data:    zipOf(t, map[string]string{"export.zip": string(inner), "a/../../b.md": "x"}),
+			Sources: []string{"export.zip=" + string(inner)},
+			Skipped: []Skipped{{Path: "a/../../b.md", Reason: SkipUnsafePath}},
+		},
+		"Zip inside a zip with a broken header": {
+			Data: func() []byte {
+				data := storedZipOf(t, "export.zip", inner)
+				data[0] = 'x'
+
+				return data
+			}(),
+			Err: ErrInvalidZip,
+		},
+		"Unreadable zip inside a zip": {
+			Data: storedZipOf(t, "export.zip", []byte("not a zip")),
+			Err:  ErrInvalidZip,
 		},
 		"Zip inside a zip past the budget together": {
-			Data:   zipOf(t, map[string]string{"export.zip": string(big)}),
+			Data:   storedZipOf(t, "export.zip", big),
 			Budget: int64(len(big)) + 50,
 			Err:    ErrTooLarge,
 		},
 		"Zip inside a zip inside a zip": {
-			Data:    zipOf(t, map[string]string{"outer.zip": string(zipOf(t, map[string]string{"export.zip": string(inner)}))}),
-			Sources: []Source{{Path: "export.zip", Data: inner}},
+			Data:    storedZipOf(t, "outer.zip", storedZipOf(t, "export.zip", inner)),
+			Sources: []string{"export.zip=" + string(inner)},
 		},
 	}
 
@@ -126,54 +281,17 @@ func Test_readZip(t *testing.T) {
 
 			budget := cmp.Or(c.Budget, int64(_maxUnpackedBytes))
 
-			sources, skipped, err := readZip(c.Data, budget, true)
+			spool := spoolOf(t, c.Data)
+
+			sources, skipped, err := readZip(spool, io.NewSectionReader(spool, 0, int64(len(c.Data))), budget, true)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
 				return
 			}
 
-			assert.Equal(t, c.Sources, sources)
+			assert.Equal(t, c.Sources, describeSources(t, sources))
 			assert.Equal(t, append([]Skipped{}, c.Skipped...), append([]Skipped{}, skipped...))
-		})
-	}
-}
-
-func Test_ReadUpload(t *testing.T) {
-	t.Parallel()
-
-	cc := map[string]struct {
-		Files  []Source
-		Upload Upload
-		Err    error
-	}{
-		"Zip archive": {
-			Files:  []Source{{Path: "My Wiki.ZIP", Data: zipOf(t, map[string]string{"Home.md": "# Home"})}},
-			Upload: Upload{Name: "My Wiki", Sources: []Source{{Path: "Home.md", Data: []byte("# Home")}}, Skipped: []Skipped{}},
-		},
-		"Archive that is no zip": {
-			Files: []Source{{Path: "a.zip", Data: []byte("x")}},
-			Err:   ErrInvalidZip,
-		},
-		"Loose files": {
-			Files:  []Source{{Path: "a.md", Data: []byte("a")}, {Path: "b.zip", Data: []byte("x")}},
-			Upload: Upload{Sources: []Source{{Path: "a.md", Data: []byte("a")}, {Path: "b.zip", Data: []byte("x")}}, Skipped: []Skipped{}},
-		},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			upload, err := ReadUpload(c.Files)
-			testutil.AssertEqualError(t, c.Err, err)
-
-			if err != nil {
-				return
-			}
-
-			upload.Skipped = append([]Skipped{}, upload.Skipped...)
-			assert.Equal(t, c.Upload, upload)
 		})
 	}
 }
@@ -182,26 +300,31 @@ func Test_readFiles(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Files   []Source
-		Sources []Source
+		Spool   string
+		Parts   []Part
+		Sources []string
 		Skipped []Skipped
 		Err     error
 	}{
 		"Files": {
-			Files:   []Source{{Path: "a/b.md", Data: []byte("b")}, {Path: "a/.DS_Store", Data: []byte("x")}},
-			Sources: []Source{{Path: "a/b.md", Data: []byte("b")}},
+			Spool:   "bx",
+			Parts:   []Part{{Path: "a/b.md", Size: 1}, {Path: "a/.DS_Store", Offset: 1, Size: 1}},
+			Sources: []string{"a/b.md=b"},
 			Skipped: []Skipped{{Path: "a/.DS_Store", Reason: SkipHidden}},
 		},
 		"Name that is not UTF-8": {
-			Files:   []Source{{Path: "a/\xffb.md", Data: []byte("b")}},
-			Sources: []Source{{Path: "a/\uFFFDb.md", Data: []byte("b"), RepairedName: true}},
+			Spool:   "b",
+			Parts:   []Part{{Path: "a/\xffb.md", Size: 1}},
+			Sources: []string{"repaired a/�b.md=b"},
+		},
+		"Oversized file": {
+			Spool:   "",
+			Parts:   []Part{{Path: "a.md", Size: _maxMarkdownBytes + 1}},
+			Sources: []string{},
+			Skipped: []Skipped{{Path: "a.md", Reason: SkipTooLarge}},
 		},
 		"Too many files": {
-			Files: make([]Source, _maxEntries+1),
-			Err:   ErrTooLarge,
-		},
-		"Too many bytes": {
-			Files: []Source{{Path: "a.png", Data: make([]byte, _maxFileBytes)}, {Path: "b.png", Data: make([]byte, _maxUnpackedBytes)}},
+			Parts: make([]Part, _maxEntries+1),
 			Err:   ErrTooLarge,
 		},
 	}
@@ -210,41 +333,127 @@ func Test_readFiles(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			sources, skipped, err := readFiles(c.Files)
+			sources, skipped, err := readFiles(strings.NewReader(c.Spool), c.Parts)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
 				return
 			}
 
-			assert.Equal(t, c.Sources, sources)
+			assert.Equal(t, c.Sources, describeSources(t, sources))
 			assert.Equal(t, c.Skipped, skipped)
 		})
 	}
 }
 
-func Test_readEntry(t *testing.T) {
+func Test_openEntry(t *testing.T) {
 	t.Parallel()
 
-	r, err := zip.NewReader(bytes.NewReader(zipOf(t, map[string]string{"a.md": "abcd"})), int64(len(zipOf(t, map[string]string{"a.md": "abcd"}))))
-	require.NoError(t, err)
-
 	cc := map[string]struct {
-		Limit  int64
+		Data   []byte
 		Result []byte
 		Err    error
 	}{
-		"Within the limit": {Limit: 4, Result: []byte("abcd")},
-		"Past the limit":   {Limit: 3, Err: ErrTooLarge},
+		"Unknown compression": {
+			Data: rawZipOf(t, &zip.FileHeader{Name: "a.md", Method: 99}, []byte("a")),
+			Err:  ErrInvalidZip,
+		},
+		"Successful open": {
+			Data:   zipOf(t, map[string]string{"a.md": "abcd"}),
+			Result: []byte("abcd"),
+		},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			data, err := readEntry(r.File[0], c.Limit)
+			r, err := zip.NewReader(bytes.NewReader(c.Data), int64(len(c.Data)))
+			require.NoError(t, err)
+
+			rc, err := openEntry(r.File[0])
 			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			data, err := io.ReadAll(rc)
+			require.NoError(t, err)
 			assert.Equal(t, c.Result, data)
+		})
+	}
+}
+
+func Test_innerArchive(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Data        []byte
+		ClosedSpool bool
+		Result      string
+		Err         error
+	}{
+		"Stored entry with a broken header": {
+			Data: func() []byte {
+				data := storedZipOf(t, "export.zip", []byte("inner"))
+				data[0] = 'x'
+
+				return data
+			}(),
+			Err: ErrInvalidZip,
+		},
+		"Stored entry": {
+			Data:   storedZipOf(t, "export.zip", []byte("inner")),
+			Result: "inner",
+		},
+		"Entry with unknown compression": {
+			Data: rawZipOf(t, &zip.FileHeader{Name: "export.zip", Method: 99}, []byte("inner")),
+			Err:  ErrInvalidZip,
+		},
+		"Compressed entry that cannot be read": {
+			Data: rawZipOf(t, &zip.FileHeader{Name: "export.zip", Method: zip.Deflate, UncompressedSize64: 5}, []byte{0xFF, 0xFF}),
+			Err:  ErrInvalidZip,
+		},
+		"Spool that cannot be written": {
+			Data:        zipOf(t, map[string]string{"export.zip": "inner"}),
+			ClosedSpool: true,
+			Err:         assert.AnError,
+		},
+		"Compressed entry": {
+			Data:   zipOf(t, map[string]string{"export.zip": "inner"}),
+			Result: "inner",
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			archive := bytes.NewReader(c.Data)
+
+			r, err := zip.NewReader(archive, int64(len(c.Data)))
+			require.NoError(t, err)
+
+			spool, err := os.CreateTemp(t.TempDir(), "spool")
+			require.NoError(t, err)
+
+			if c.ClosedSpool {
+				require.NoError(t, spool.Close())
+			} else {
+				t.Cleanup(func() { assert.NoError(t, spool.Close()) })
+			}
+
+			inner, err := innerArchive(spool, archive, r.File[0])
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			data, err := io.ReadAll(inner)
+			require.NoError(t, err)
+			assert.Equal(t, c.Result, string(data))
 		})
 	}
 }
@@ -270,6 +479,27 @@ func Test_repairName(t *testing.T) {
 			assert.Equal(t, c.Repaired, repaired)
 		})
 	}
+}
+
+func Test_separateRepairedNames(t *testing.T) {
+	t.Parallel()
+
+	sources := []Source{
+		{Path: "\uFFFD.md"},
+		repaired(Source{Path: "\uFFFD.md"}),
+		repaired(Source{Path: "\uFFFD.md"}),
+		repaired(Source{Path: "\uFFFD/a"}),
+		repaired(Source{Path: "b.md"}),
+	}
+
+	separateRepairedNames(sources)
+
+	paths := make([]string, 0, len(sources))
+	for _, s := range sources {
+		paths = append(paths, s.Path)
+	}
+
+	assert.Equal(t, []string{"\uFFFD.md", "\uFFFD 2.md", "\uFFFD 3.md", "\uFFFD/a", "b.md"}, paths)
 }
 
 func Test_skipReason(t *testing.T) {
@@ -304,9 +534,9 @@ func Test_dropOversized(t *testing.T) {
 	t.Parallel()
 
 	sources := []Source{
-		{Path: "a.md", Data: make([]byte, _maxMarkdownBytes)},
-		{Path: "b.md", Data: make([]byte, _maxMarkdownBytes+1)},
-		{Path: "c.pdf", Data: make([]byte, _maxMarkdownBytes+1)},
+		{Path: "a.md", Size: _maxMarkdownBytes},
+		{Path: "b.md", Size: _maxMarkdownBytes + 1},
+		{Path: "c.pdf", Size: _maxMarkdownBytes + 1},
 	}
 
 	kept, skipped := dropOversized(sources)
@@ -365,4 +595,112 @@ func zipOf(t *testing.T, files map[string]string) []byte {
 	require.NoError(t, w.Close())
 
 	return buf.Bytes()
+}
+
+// spoolOf returns a spool file that holds data.
+func spoolOf(t *testing.T, data []byte) *os.File {
+	t.Helper()
+
+	f, err := os.CreateTemp(t.TempDir(), "spool")
+	require.NoError(t, err)
+
+	t.Cleanup(func() { assert.NoError(t, f.Close()) })
+
+	_, err = f.Write(data)
+	require.NoError(t, err)
+
+	return f
+}
+
+// sourceOf returns a source whose file at p holds data.
+func sourceOf(p, data string) Source {
+	return Source{
+		Path: p,
+		Size: int64(len(data)),
+		open: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(data)), nil },
+	}
+}
+
+// repaired returns s with its name marked as repaired.
+func repaired(s Source) Source {
+	s.RepairedName = true
+
+	return s
+}
+
+func Test_entryReader_Read(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Reader io.Reader
+		Err    error
+	}{
+		"End of the entry": {
+			Reader: strings.NewReader(""),
+			Err:    io.EOF,
+		},
+		"Bytes that do not match the header": {
+			Reader: iotest.ErrReader(zip.ErrChecksum),
+			Err:    ErrInvalidZip,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := entryReader{ReadCloser: io.NopCloser(c.Reader)}.Read(make([]byte, 1))
+			testutil.AssertEqualError(t, c.Err, err)
+		})
+	}
+}
+
+// storedZipOf returns a zip archive holding data uncompressed at name.
+func storedZipOf(t *testing.T, name string, data []byte) []byte {
+	t.Helper()
+
+	return rawZipOf(t, &zip.FileHeader{Name: name, Method: zip.Store, CRC32: crc32.ChecksumIEEE(data), UncompressedSize64: uint64(len(data))}, data)
+}
+
+// rawZipOf returns a zip archive holding one entry with header h whose
+// stored bytes are raw.
+func rawZipOf(t *testing.T, h *zip.FileHeader, raw []byte) []byte {
+	t.Helper()
+
+	var buf bytes.Buffer
+
+	w := zip.NewWriter(&buf)
+
+	h.CompressedSize64 = uint64(len(raw))
+
+	f, err := w.CreateRaw(h)
+	require.NoError(t, err)
+
+	_, err = f.Write(raw)
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+
+	return buf.Bytes()
+}
+
+// describeSources returns each source as "path=bytes", led by "repaired "
+// when its name was repaired.
+func describeSources(t *testing.T, sources []Source) []string {
+	t.Helper()
+
+	out := make([]string, 0, len(sources))
+
+	for _, s := range sources {
+		data, err := s.read()
+		require.NoError(t, err)
+
+		prefix := ""
+		if s.RepairedName {
+			prefix = "repaired "
+		}
+
+		out = append(out, prefix+s.Path+"="+string(data))
+	}
+
+	return out
 }

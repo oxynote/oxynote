@@ -33,6 +33,7 @@ const (
 	LossFootnote           LossKind = "footnote"
 	LossUnresolvedLink     LossKind = "unresolved-link"
 	LossMDXModule          LossKind = "mdx-module"
+	LossNesting            LossKind = "nesting"
 )
 
 // ErrInvalidLossKind is returned when a loss kind is not a known one.
@@ -70,7 +71,8 @@ func (k LossKind) Validate() error {
 		LossInlineHTML,
 		LossFootnote,
 		LossUnresolvedLink,
-		LossMDXModule:
+		LossMDXModule,
+		LossNesting:
 		return nil
 	default:
 		return ErrInvalidLossKind

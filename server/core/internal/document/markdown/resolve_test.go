@@ -19,10 +19,10 @@ func Test_resolve(t *testing.T) {
 	t.Parallel()
 
 	sources := []Source{
-		{Path: "docs/a.md", Data: []byte("[b](b.md#setup) ![logo](img/logo.png) [[Missing]]")},
-		{Path: "docs/b.md", Data: []byte("# B\n\n## Setup")},
-		{Path: "docs/img/logo.png", Data: []byte(_png)},
-		{Path: "docs/unused.pdf", Data: []byte("%PDF")},
+		sourceOf("docs/a.md", "[b](b.md#setup) ![logo](img/logo.png) [[Missing]]"),
+		sourceOf("docs/b.md", "# B\n\n## Setup"),
+		sourceOf("docs/img/logo.png", _png),
+		sourceOf("docs/unused.pdf", "%PDF"),
 	}
 
 	a, b := newPlanned(t, sources[0]), newPlanned(t, sources[1])
@@ -33,7 +33,9 @@ func Test_resolve(t *testing.T) {
 	require.Len(t, files, 1)
 	assert.Equal(t, "logo.png", files[0].Row.Name)
 	assert.Equal(t, a.doc.ID, files[0].Row.DocumentID.V)
-	assert.Equal(t, []byte(_png), files[0].Data)
+	data, err := files[0].Bytes()
+	require.NoError(t, err)
+	assert.Equal(t, []byte(_png), data)
 
 	setup := b.doc.Content.Content[0].Attrs.Get(document.AttrUID).String()
 	assert.JSONEq(t, `[{"type":"paragraph","content":[
@@ -49,32 +51,37 @@ func Test_resolve(t *testing.T) {
 func Test_resolver_indexPage(t *testing.T) {
 	t.Parallel()
 
-	p := newPlanned(t, Source{Path: "docs/Guide.md", Data: []byte("# Title\n\n## Setup\n\n## Setup\n\n### Run `it`")})
+	p := newPlanned(t, sourceOf("docs/Guide.md", "# Title\n\n## Setup\n\n## Setup\n\n## Setup 1\n\n## Setup\n\n### Run `it`"))
 	p.dir = "docs/Guide"
+	other := newPlanned(t, sourceOf("Notes.md", "# Guide"))
 
 	r := newResolver(nil)
 	r.indexPage(p)
+	r.indexPage(other)
 
 	assert.Same(t, p, r.pages["docs/Guide.md"])
 	assert.Same(t, p, r.pages["docs/Guide"])
 	assert.Same(t, p, r.names["guide"])
 	assert.Same(t, p, r.names["title"])
+	assert.Same(t, other, r.names["notes"])
 
 	blocks := p.doc.Content.Content
 	assert.Equal(t, map[string]string{
-		"setup":   blocks[0].Attrs.Get(document.AttrUID).String(),
-		"setup-1": blocks[1].Attrs.Get(document.AttrUID).String(),
-		"run-it":  blocks[2].Attrs.Get(document.AttrUID).String(),
+		"setup":     blocks[0].Attrs.Get(document.AttrUID).String(),
+		"setup-1":   blocks[1].Attrs.Get(document.AttrUID).String(),
+		"setup-1-1": blocks[2].Attrs.Get(document.AttrUID).String(),
+		"setup-2":   blocks[3].Attrs.Get(document.AttrUID).String(),
+		"run-it":    blocks[4].Attrs.Get(document.AttrUID).String(),
 	}, r.anchors[p])
 }
 
 func Test_resolver_resolveBlocks(t *testing.T) {
 	t.Parallel()
 
-	p := newPlanned(t, Source{Path: "a.md", Data: []byte("> [x](b.md)\n\n![[i.png]]")})
-	b := newPlanned(t, Source{Path: "b.md", Data: []byte("B")})
+	p := newPlanned(t, sourceOf("a.md", "> [x](b.md)\n\n![[i.png]]"))
+	b := newPlanned(t, sourceOf("b.md", "B"))
 
-	r := newResolver([]Source{{Path: "i.png", Data: []byte(_png)}})
+	r := newResolver([]Source{sourceOf("i.png", _png)})
 	r.indexPage(p)
 	r.indexPage(b)
 
@@ -89,7 +96,7 @@ func Test_resolver_resolveBlocks(t *testing.T) {
 func Test_resolver_resolveMarks(t *testing.T) {
 	t.Parallel()
 
-	p := newPlanned(t, Source{Path: "a.md", Data: []byte("A")})
+	p := newPlanned(t, sourceOf("a.md", "A"))
 	bold := document.Mark{Type: _markBold}
 
 	cc := map[string]struct {
@@ -134,8 +141,8 @@ func Test_resolver_resolveImage(t *testing.T) {
 	t.Parallel()
 
 	sources := []Source{
-		{Path: "img/logo.png", Data: []byte(_png)},
-		{Path: "img/anim.gif", Data: []byte("GIF89a\x01\x00\x01\x00\x00\x00\x00;")},
+		sourceOf("img/logo.png", _png),
+		sourceOf("img/anim.gif", "GIF89a\x01\x00\x01\x00\x00\x00\x00;"),
 	}
 
 	cc := map[string]struct {
@@ -173,7 +180,7 @@ func Test_resolver_resolveImage(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			p := newPlanned(t, Source{Path: "a.md", Data: []byte("A")})
+			p := newPlanned(t, sourceOf("a.md", "A"))
 			r := newResolver(sources)
 
 			b := newImageBlock(&image{src: c.Src, wikilink: c.Wikilink})
@@ -196,12 +203,12 @@ func Test_resolver_resolveLink(t *testing.T) {
 	t.Parallel()
 
 	sources := []Source{
-		{Path: "docs/guide/setup.md", Data: []byte("# Setup\n\n## Install it")},
-		{Path: "docs/guide/index.md", Data: []byte("Guide")},
-		{Path: "docs/my file.md", Data: []byte("Mine")},
-		{Path: "docs/files/spec.pdf", Data: []byte("%PDF-1.4")},
-		{Path: "docs/Release 1.md", Data: []byte("One")},
-		{Path: "docs/Release 1.2.md", Data: []byte("One two")},
+		sourceOf("docs/guide/setup.md", "# Setup\n\n## Install it"),
+		sourceOf("docs/guide/index.md", "Guide"),
+		sourceOf("docs/my file.md", "Mine"),
+		sourceOf("docs/files/spec.pdf", "%PDF-1.4"),
+		sourceOf("docs/Release 1.md", "One"),
+		sourceOf("docs/Release 1.2.md", "One two"),
 	}
 
 	setup, guide, mine := newPlanned(t, sources[0]), newPlanned(t, sources[1]), newPlanned(t, sources[2])
@@ -227,11 +234,13 @@ func Test_resolver_resolveLink(t *testing.T) {
 		"Relative page":                      {Href: "guide/setup.md", Result: setupURL, OK: true},
 		"Page without extension":             {Href: "guide/setup", Result: setupURL, OK: true},
 		"Page with a heading":                {Href: "guide/setup.md#install-it", Result: setupURL + "#" + install, OK: true},
+		"Percent-encoded heading":            {Href: "guide/setup.md#Install%20it", Result: setupURL + "#" + install, OK: true},
 		"Folder":                             {Href: "guide/", Result: guideURL, OK: true},
 		"Root-relative page":                 {Href: "/guide/setup", Result: setupURL, OK: true},
 		"Site-relative page":                 {Href: "/docs/guide/setup", Result: setupURL, OK: true},
 		"Percent-encoded page":               {Href: "my%20file.md", Result: "https://app.test/acme/my-file-" + mine.doc.ID.String(), OK: true},
 		"Page by file name alone":            {Href: "setup.md", Result: setupURL, OK: true},
+		"Percent-encoded file name alone":    {From: setup, Href: "my%20file.md", Result: "https://app.test/acme/my-file-" + mine.doc.ID.String(), OK: true},
 		"File of the import":                 {Href: "files/spec.pdf", Result: "FILE", OK: true},
 		"Missing page":                       {Href: "missing.md", Result: "missing.md", OK: false},
 		"Anchor to no heading":               {Href: "#nothing", Result: "#nothing", OK: false},
@@ -239,6 +248,7 @@ func Test_resolver_resolveLink(t *testing.T) {
 		"Wikilink by file name":              {Href: "guide/setup", Wikilink: true, Result: setupURL, OK: true},
 		"Wikilink to a name with a dot":      {Href: "Release 1.2", Wikilink: true, Result: "https://app.test/acme/release-1-2-" + release12.doc.ID.String(), OK: true},
 		"Wikilink with a Markdown extension": {Href: "Release 1.md", Wikilink: true, Result: "https://app.test/acme/release-1-" + release1.doc.ID.String(), OK: true},
+		"Wikilink to a file":                 {Href: "spec.pdf", Wikilink: true, Result: "FILE", OK: true},
 		"Wikilink to nothing":                {Href: "Missing", Wikilink: true, Result: "Missing", OK: false},
 	}
 
@@ -273,10 +283,10 @@ func Test_resolver_resolvePath(t *testing.T) {
 	t.Parallel()
 
 	sources := []Source{
-		{Path: "docs/guide/setup.md", Data: []byte("Setup")},
-		{Path: "docs/guide/index.md", Data: []byte("Guide")},
-		{Path: "docs/files/spec.pdf", Data: []byte("%PDF-1.4")},
-		{Path: "docs/guide/notes.txt", Data: []byte("Notes")},
+		sourceOf("docs/guide/setup.md", "Setup"),
+		sourceOf("docs/guide/index.md", "Guide"),
+		sourceOf("docs/files/spec.pdf", "%PDF-1.4"),
+		sourceOf("docs/guide/notes.txt", "Notes"),
 	}
 
 	setup, guide := newPlanned(t, sources[0]), newPlanned(t, sources[1])
@@ -325,8 +335,8 @@ func Test_resolver_resolvePath(t *testing.T) {
 func Test_resolver_findLocalFile(t *testing.T) {
 	t.Parallel()
 
-	sources := []Source{{Path: "docs/img/a.png", Data: []byte(_png)}, {Path: "attachments/b.png", Data: []byte(_png)}}
-	p := newPlanned(t, Source{Path: "docs/page.md", Data: []byte("x")})
+	sources := []Source{sourceOf("docs/img/a.png", _png), sourceOf("attachments/b.png", _png), sourceOf("attachments/c d.png", _png)}
+	p := newPlanned(t, sourceOf("docs/page.md", "x"))
 
 	cc := map[string]struct {
 		Src      string
@@ -336,6 +346,7 @@ func Test_resolver_findLocalFile(t *testing.T) {
 	}{
 		"Relative path":        {Src: "img/a.png?raw=true#dark", Result: "docs/img/a.png", OK: true},
 		"File name alone":      {Src: "b.png", Result: "attachments/b.png", OK: true},
+		"Percent-encoded name": {Src: "c%20d.png", Result: "attachments/c d.png", OK: true},
 		"Embed with a section": {Src: "B.png#x", Wikilink: true, Result: "attachments/b.png", OK: true},
 		"Remote image":         {Src: "https://x.io/a.png"},
 		"Empty source":         {Src: ""},
@@ -362,10 +373,8 @@ func Test_resolver_importPaths(t *testing.T) {
 		Target string
 		Result []string
 	}{
-		"Relative path":        {Target: "../b.md", Result: []string{"docs/b.md"}},
-		"Percent-encoded path": {Target: "my%20b.md", Result: []string{"docs/guide/my b.md"}},
-		"Bad percent-encoding": {Target: "a%zz.md", Result: []string{"docs/guide/a%zz.md"}},
-		"Root-relative path":   {Target: "/guide/b", Result: []string{"docs/guide/b", "guide/b"}},
+		"Relative path":      {Target: "../b.md", Result: []string{"docs/b.md"}},
+		"Root-relative path": {Target: "/guide/b", Result: []string{"docs/guide/b", "guide/b"}},
 	}
 
 	for cn, c := range cc {
@@ -383,16 +392,16 @@ func Test_resolver_importPaths(t *testing.T) {
 func Test_resolver_storeFile(t *testing.T) {
 	t.Parallel()
 
-	a, b := newPlanned(t, Source{Path: "a.md"}), newPlanned(t, Source{Path: "b.md"})
+	a, b := newPlanned(t, sourceOf("a.md", "")), newPlanned(t, sourceOf("b.md", ""))
 
-	r := newResolver([]Source{{Path: "img/My Logo.png", Data: []byte(_png)}, {Path: "notes.bin", Data: nil}})
+	r := newResolver([]Source{sourceOf("img/My Logo.png", _png), sourceOf("notes.bin", "")})
 
 	f := r.storeFile(a, "img/My Logo.png")
 	again := r.storeFile(a, "img/My Logo.png")
 	other := r.storeFile(b, "img/My Logo.png")
 	empty := r.storeFile(a, "notes.bin")
 
-	assert.Equal(t, f, again)
+	assert.Equal(t, f.Row, again.Row)
 	assert.NotEqual(t, f.Row.ID, other.Row.ID)
 	assert.Len(t, r.order, 3)
 	assert.Equal(t, "img/My Logo.png", f.Path)
@@ -407,7 +416,7 @@ func Test_resolver_storeFile(t *testing.T) {
 func Test_resolver_fileURL(t *testing.T) {
 	t.Parallel()
 
-	p := newPlanned(t, Source{Path: "a.md"})
+	p := newPlanned(t, sourceOf("a.md", ""))
 	f := File{Row: file.File{ID: strings.Repeat("a", 21), Name: "My Logo.png"}}
 
 	assert.Equal(t, "https://api.test"+document.FilePath(p.doc.ID, f.Row.ID, "My Logo.png"), newResolver(nil).fileURL(p, f))
@@ -416,7 +425,7 @@ func Test_resolver_fileURL(t *testing.T) {
 func Test_resolver_pageURL(t *testing.T) {
 	t.Parallel()
 
-	p := newPlanned(t, Source{Path: "a.md", Data: []byte("# Café Guide\n\n## Run")})
+	p := newPlanned(t, sourceOf("a.md", "# Café Guide\n\n## Run"))
 	uid := p.doc.Content.Content[0].Attrs.Get(document.AttrUID).String()
 	base := "https://app.test/acme/cafe-guide-" + p.doc.ID.String()
 
@@ -453,6 +462,26 @@ func Test_resolver_reportUnresolved(t *testing.T) {
 	r.reportUnresolved(b, "x")
 
 	assert.Equal(t, []LossGroup{{Kind: LossUnresolvedLink, Count: 3, Places: []Place{{Path: "a.md"}, {Path: "a.md"}, {Path: "b.md"}}}}, r.report.Losses)
+}
+
+func Test_unescapePath(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		S      string
+		Result string
+	}{
+		"Percent-encoded":      {S: "my%20b.md", Result: "my b.md"},
+		"Bad percent-encoding": {S: "a%zz.md", Result: "a%zz.md"},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, unescapePath(c.S))
+		})
+	}
 }
 
 func Test_headingSlug(t *testing.T) {
@@ -492,7 +521,10 @@ func testOptions() Options {
 func newPlanned(t *testing.T, s Source) *plannedPage {
 	t.Helper()
 
-	converted := convert(s.Data, false)
+	data, err := s.read()
+	require.NoError(t, err)
+
+	converted := convert(data, false)
 
 	doc, err := document.NewDocument(document.CreateInput{Name: cmpOrStem(converted.Name, s.Path)}, "org", "user")
 	require.NoError(t, err)
@@ -510,7 +542,7 @@ func newResolver(sources []Source) *resolver {
 	r := &resolver{
 		opts:       testOptions(),
 		report:     &report,
-		sources:    map[string][]byte{},
+		sources:    map[string]Source{},
 		pages:      map[string]*plannedPage{},
 		names:      map[string]*plannedPage{},
 		files:      map[string]string{},
@@ -520,7 +552,7 @@ func newResolver(sources []Source) *resolver {
 	}
 
 	for _, s := range sources {
-		r.sources[s.Path] = s.Data
+		r.sources[s.Path] = s
 		r.files[strings.ToLower(s.Path[strings.LastIndexByte(s.Path, '/')+1:])] = s.Path
 	}
 

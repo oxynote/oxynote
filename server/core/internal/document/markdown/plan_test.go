@@ -1,21 +1,34 @@
 package markdown
 
 import (
+	"io"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
+	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
 	"github.com/rs/xid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+func Test_File_Bytes(t *testing.T) {
+	t.Parallel()
+
+	data, err := File{Source: sourceOf("a.png", _png)}.Bytes()
+	require.NoError(t, err)
+	assert.Equal(t, []byte(_png), data)
+}
 
 func Test_Plan(t *testing.T) {
 	t.Parallel()
 
 	parentID := xid.New()
+	today := _namePrefix + timeutil.Now().Format(time.DateOnly)
 
 	cc := map[string]struct {
 		Sources []Source
@@ -27,7 +40,7 @@ func Test_Plan(t *testing.T) {
 		Err     error
 	}{
 		"No Markdown": {
-			Sources: []Source{{Path: "a.png", Data: []byte("x")}},
+			Sources: []Source{sourceOf("a.png", "x")},
 			Err:     ErrNoMarkdown,
 		},
 		"Too many pages": {
@@ -41,23 +54,32 @@ func Test_Plan(t *testing.T) {
 			}(),
 			Err: ErrTooManyPages,
 		},
+		"Too much text": {
+			Sources: []Source{sourceOf("a.md", "a"), {Path: "b.md", Size: _maxTextBytes}},
+			Err:     ErrTooMuchText,
+		},
+		"Page that cannot be read": {
+			Sources: []Source{{Path: "a.md", open: func() (io.ReadCloser, error) { return nil, assert.AnError }}},
+			Err:     assert.AnError,
+		},
 		"Single file": {
-			Sources: []Source{{Path: "notes.md", Data: []byte("Text")}},
+			Sources: []Source{sourceOf("notes.md", "Text")},
 			Opts:    Options{ParentID: null.ValueFrom(parentID)},
-			Tree:    []string{"notes < parent"},
+			Tree:    []string{today + " < parent", "notes < " + today},
 			Report:  Report{Losses: []LossGroup{}, Skipped: []Skipped{}},
 		},
 		"Folder with pages, a folder page and an image": {
 			Sources: []Source{
-				{Path: "docs/README.md", Data: []byte("# Docs\n\n![logo](img/logo.png)")},
-				{Path: "docs/10-deploy.md", Data: []byte("# Deploy\n\n| a |\n|---|")},
-				{Path: "docs/2-setup.md", Data: []byte("Setup")},
-				{Path: "docs/guides/a.md", Data: []byte("A")},
-				{Path: "docs/img/logo.png", Data: []byte("\x89PNG\r\n\x1a\n")},
-				{Path: "docs/data.csv", Data: []byte("x")},
+				sourceOf("docs/README.md", "# Docs\n\n![logo](img/logo.png)"),
+				sourceOf("docs/10-deploy.md", "# Deploy\n\n| a |\n|---|"),
+				sourceOf("docs/2-setup.md", "Setup"),
+				sourceOf("docs/guides/a.md", "A"),
+				sourceOf("docs/img/logo.png", "\x89PNG\r\n\x1a\n"),
+				sourceOf("docs/data.csv", "x"),
 			},
 			Skipped: []Skipped{{Path: "docs/.DS_Store", Reason: SkipHidden}},
-			Tree:    []string{"Docs < parent", "2-setup < Docs", "Deploy < Docs", "guides < Docs", "a < guides"},
+			Opts:    Options{Name: "export"},
+			Tree:    []string{"export < parent", "2-setup < export", "Deploy < export", "guides < export", "a < guides", "Docs < export"},
 			Files:   1,
 			Report: Report{
 				Losses:  []LossGroup{{Kind: LossTableAsCode, Count: 1, Places: []Place{{Path: "docs/10-deploy.md", Line: 3}}}},
@@ -65,15 +87,16 @@ func Test_Plan(t *testing.T) {
 			},
 		},
 		"File whose name was repaired": {
-			Sources: []Source{{Path: "Gr\uFFFDn.md", Data: []byte("Text"), RepairedName: true}},
-			Tree:    []string{"Gr\uFFFDn < parent"},
+			Sources: []Source{repaired(sourceOf("Gr\uFFFDn.md", "Text"))},
+			Opts:    Options{Name: "export"},
+			Tree:    []string{"export < parent", "Gr\uFFFDn < export"},
 			Report: Report{
 				Losses:  []LossGroup{{Kind: LossInvalidUTF8, Count: 1, Places: []Place{{Path: "Gr\uFFFDn.md"}}}},
 				Skipped: []Skipped{},
 			},
 		},
 		"Loose files": {
-			Sources: []Source{{Path: "b.md"}, {Path: "a.md"}},
+			Sources: []Source{sourceOf("b.md", ""), sourceOf("a.md", "")},
 			Opts:    Options{Name: "export"},
 			Tree:    []string{"export < parent", "a < export", "b < export"},
 			Report:  Report{Losses: []LossGroup{}, Skipped: []Skipped{}},
@@ -111,12 +134,20 @@ func Test_buildTree(t *testing.T) {
 	}{
 		"No Markdown": {
 			Sources: []Source{{Path: "a.png"}},
-			Root:    "Imported pages",
+			Name:    "export",
+			Root:    "export",
 		},
 		"One top folder": {
-			Sources: []Source{{Path: "wiki/Home.md"}, {Path: "wiki/a/b.md"}},
-			Root:    "wiki{a{b=wiki/a/b.md}, Home=wiki/Home.md}",
-			Count:   4,
+			Sources: []Source{{Path: "wiki/Home.md"}, {Path: "wiki/a/b.md"}, {Path: "wiki/README.md"}},
+			Name:    "export",
+			Root:    "export{a{b=wiki/a/b.md}, Home=wiki/Home.md, README=wiki/README.md}",
+			Count:   5,
+		},
+		"Path with more folders than pages allowed": {
+			Sources: []Source{{Path: strings.Repeat("a/", _maxPages+2) + "b.md"}},
+			Name:    "export",
+			Root:    "export",
+			Count:   _maxPages + 1,
 		},
 		"Folder pages": {
 			Sources: []Source{
@@ -128,8 +159,8 @@ func Test_buildTree(t *testing.T) {
 				{Path: "b/c.md"},
 			},
 			Name:  "export",
-			Root:  "export=index.md{a=a/index.md{_index=a/_index.md, README=a/README.md}, b=b.md{c=b/c.md}}",
-			Count: 6,
+			Root:  "export{a=a/index.md{_index=a/_index.md, README=a/README.md}, b=b.md{c=b/c.md}, index=index.md}",
+			Count: 7,
 		},
 	}
 
@@ -167,8 +198,8 @@ func Test_treeBuilder_claimFolderPages(t *testing.T) {
 
 	claimed := tb.claimFolderPages([]string{"README.md", "a/_index.md", "a/index.md", "index.md"})
 
-	assert.Equal(t, map[string]bool{"index.md": true, "a/index.md": true}, claimed)
-	assert.Equal(t, "root=index.md{a=a/index.md}", describe(root))
+	assert.Equal(t, map[string]bool{"a/index.md": true}, claimed)
+	assert.Equal(t, "root{a=a/index.md}", describe(root))
 }
 
 func Test_treeBuilder_addPages(t *testing.T) {
@@ -213,6 +244,11 @@ func Test_planner_createPage(t *testing.T) {
 			Tree:   []string{"export < parent", "Guide < export", "notes < export"},
 			Losses: []LossGroup{{Kind: LossMDXModule, Count: 1, Places: []Place{{Path: "guide.mdx", Line: 1}}}},
 		},
+		"Blank name from content": {
+			Page: &plannedPage{path: "a.md", label: "a"},
+			Data: map[string][]byte{"a.md": []byte("# \u00a0\n\nx")},
+			Tree: []string{"a < parent"},
+		},
 		"Long name": {
 			Page: &plannedPage{label: strings.Repeat("x", 300)},
 			Tree: []string{strings.Repeat("x", _maxNameRunes) + "… < parent"},
@@ -238,6 +274,7 @@ func Test_planner_createPage(t *testing.T) {
 
 			docs := make([]document.Document, 0, len(pl.pages))
 			for _, p := range pl.pages {
+				assert.Equal(t, document.DefaultIcon, p.doc.Icon)
 				docs = append(docs, p.doc)
 			}
 

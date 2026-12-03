@@ -1,9 +1,12 @@
 package strutil
 
 import (
+	"bytes"
 	"cmp"
+	"encoding/binary"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -94,4 +97,26 @@ func leadingDigits(s string) string {
 	}
 
 	return s[:end]
+}
+
+// DecodeUTF16 returns b decoded from UTF-16 when it starts with a UTF-16
+// byte order mark, and reports whether it does. The mark is left out.
+func DecodeUTF16(b []byte) (string, bool) {
+	var order binary.ByteOrder
+
+	switch {
+	case bytes.HasPrefix(b, []byte{0xFF, 0xFE}):
+		order = binary.LittleEndian
+	case bytes.HasPrefix(b, []byte{0xFE, 0xFF}):
+		order = binary.BigEndian
+	default:
+		return "", false
+	}
+
+	var units []uint16
+	for i := 2; i+1 < len(b); i += 2 {
+		units = append(units, order.Uint16(b[i:]))
+	}
+
+	return string(utf16.Decode(units)), true
 }

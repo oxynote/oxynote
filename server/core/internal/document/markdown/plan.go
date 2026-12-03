@@ -7,12 +7,14 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/file"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/strutil"
+	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
 	"github.com/rs/xid"
 )
 
@@ -20,12 +22,18 @@ const (
 	// _maxPages is the most pages one import makes.
 	_maxPages = 1000
 
-	// _maxNameRunes is the most runes a page name holds before its
-	// ellipsis, so the name stays within a document's 200.
-	_maxNameRunes = 199
+	// _maxTextBytes is the most bytes the pages of one import hold
+	// together. A converted page takes many times more memory than its
+	// text, so this stays well below the upload limit.
+	_maxTextBytes = 16 << 20
 
-	// _defaultName names the page that holds an import of loose files.
-	_defaultName = "Imported pages"
+	// _maxNameRunes is the most runes a page name holds before its
+	// ellipsis, so the name stays within a document's limit.
+	_maxNameRunes = document.MaxNameLength - 1
+
+	// _namePrefix starts the name of the page that holds an import, before
+	// the date, when the request names none.
+	_namePrefix = "Import "
 )
 
 var (
@@ -35,6 +43,10 @@ var (
 	// ErrTooManyPages is returned when an import would make more pages
 	// than _maxPages.
 	ErrTooManyPages = errutil.New(http.StatusBadRequest, "import.too_many_pages", "the import makes more than 1000 pages")
+
+	// ErrTooMuchText is returned when the pages of an import hold more
+	// than _maxTextBytes together.
+	ErrTooMuchText = errutil.New(http.StatusBadRequest, "import.too_much_text", "the pages of the import hold more than 16 MiB of text")
 
 	// _notionID matches the id Notion adds to the end of a file name.
 	_notionID = regexp.MustCompile(`\s+[0-9a-f]{32}$`)
@@ -56,9 +68,8 @@ type Options struct {
 	// the top level.
 	ParentID null.Value[xid.ID]
 
-	// Name specifies the name of the page that holds the import when its
-	// files do not share one top folder, such as the zip's name. Empty
-	// uses _defaultName.
+	// Name specifies the name of the page that holds the import. Empty
+	// names it after today's date in UTC.
 	Name string
 
 	// AppURL specifies the web app's base URL, which page links start with.
@@ -93,8 +104,13 @@ type File struct {
 	// Row specifies the file's row.
 	Row file.File
 
-	// Data specifies the file's bytes.
-	Data []byte
+	// Source specifies the import's file the bytes come from.
+	Source Source
+}
+
+// Bytes returns the file's bytes.
+func (f File) Bytes() ([]byte, error) {
+	return f.Source.read()
 }
 
 // plannedPage is a page an import makes: a Markdown file, a folder, or a
@@ -152,20 +168,10 @@ type planner struct {
 
 // Plan turns the files of an import into the pages and files it writes.
 // Every Markdown file becomes a page, and every folder a page that holds
-// its files. All of it goes under one page, unless the import is a single
-// Markdown file.
+// its files. All of it goes under one new, empty page. A top folder that
+// holds every file makes no page of its own.
 func Plan(sources []Source, skipped []Skipped, opts Options) (Import, error) {
-	var (
-		root  *plannedPage
-		count = 1
-	)
-
-	if len(sources) == 1 && isPage(sources[0].Path) {
-		root = &plannedPage{path: sources[0].Path, label: fileStem(sources[0].Path)}
-	} else {
-		root, count = buildTree(sources, opts.Name)
-	}
-
+	root, count := buildTree(sources, cmp.Or(opts.Name, _namePrefix+timeutil.Now().Format(time.DateOnly)))
 	if count == 0 {
 		return Import{}, ErrNoMarkdown
 	}
@@ -174,6 +180,8 @@ func Plan(sources []Source, skipped []Skipped, opts Options) (Import, error) {
 		return Import{}, ErrTooManyPages
 	}
 
+	var text int64
+
 	pl := &planner{
 		opts:   opts,
 		data:   make(map[string][]byte, len(sources)),
@@ -181,11 +189,25 @@ func Plan(sources []Source, skipped []Skipped, opts Options) (Import, error) {
 	}
 
 	for _, s := range sources {
-		pl.data[s.Path] = s.Data
-
 		if s.RepairedName {
 			pl.report.addLoss(LossInvalidUTF8, Place{Path: s.Path})
 		}
+
+		if !isPage(s.Path) {
+			continue
+		}
+
+		text += s.Size
+		if text > _maxTextBytes {
+			return Import{}, ErrTooMuchText
+		}
+
+		data, err := s.read()
+		if err != nil {
+			return Import{}, err
+		}
+
+		pl.data[s.Path] = data
 	}
 
 	if err := pl.createPage(root, opts.ParentID); err != nil {
@@ -202,23 +224,30 @@ func Plan(sources []Source, skipped []Skipped, opts Options) (Import, error) {
 	return Import{Documents: docs, Files: files, Report: pl.report}, nil
 }
 
-// buildTree arranges the Markdown files of an import under one root page
-// and returns it with the number of pages it holds, 0 when there is no
-// Markdown file.
+// buildTree arranges the Markdown files of an import under one empty root
+// page named name, and returns it with the number of pages it holds, 0
+// when there is no Markdown file. It stops once the pages pass _maxPages,
+// so a path of many folders cannot make a page for each one first.
 func buildTree(sources []Source, name string) (*plannedPage, int) {
 	prefix := commonFolder(sources)
-	root := &plannedPage{label: cmp.Or(strings.TrimSuffix(prefix, "/"), name, _defaultName), dir: strings.TrimSuffix(prefix, "/")}
+	root := &plannedPage{label: name, dir: strings.TrimSuffix(prefix, "/")}
 
 	tb := &treeBuilder{prefix: prefix, folders: map[string]*plannedPage{"": root}}
 
 	var markdown []string
 
 	for _, s := range sources {
-		if isPage(s.Path) {
-			rel := strings.TrimPrefix(s.Path, prefix)
-			markdown = append(markdown, rel)
-			tb.folder(parentDir(rel))
+		if !isPage(s.Path) {
+			continue
 		}
+
+		rel := strings.TrimPrefix(s.Path, prefix)
+		if strings.Count(rel, "/") > _maxPages || tb.count > _maxPages {
+			return root, _maxPages + 1
+		}
+
+		markdown = append(markdown, rel)
+		tb.folder(parentDir(rel))
 	}
 
 	if len(markdown) == 0 {
@@ -250,13 +279,14 @@ func (tb *treeBuilder) folder(dir string) *plannedPage {
 
 // claimFolderPages makes each folder's index.md, README.md or _index.md,
 // in that order of preference, the folder's own page, and returns the
-// files it used.
+// files it used. The top folder is left out, so its page stays empty.
 func (tb *treeBuilder) claimFolderPages(markdown []string) map[string]bool {
 	claimed := map[string]bool{}
 
 	for _, stem := range _folderPageStems {
 		for _, rel := range markdown {
-			if f := tb.folders[parentDir(rel)]; strings.EqualFold(fileStem(rel), stem) && f.path == "" {
+			dir := parentDir(rel)
+			if f := tb.folders[dir]; dir != "" && strings.EqualFold(fileStem(rel), stem) && f.path == "" {
 				f.path = tb.prefix + rel
 				claimed[rel] = true
 			}
@@ -304,9 +334,16 @@ func (pl *planner) createPage(p *plannedPage, parentID null.Value[xid.ID]) error
 		}
 	}
 
-	name := strutil.Ellipsize(cmp.Or(p.converted.Name, _notionID.ReplaceAllString(p.label, ""), p.label), _maxNameRunes)
+	// a blank name, such as a heading of one non-breaking space, gives way
+	// to the next one.
+	name := cmp.Or(
+		strings.TrimSpace(p.converted.Name),
+		strings.TrimSpace(_notionID.ReplaceAllString(p.label, "")),
+		strings.TrimSpace(p.label),
+	)
+	name = strutil.Ellipsize(name, _maxNameRunes)
 
-	doc, err := document.NewDocument(document.CreateInput{Name: name, ParentID: parentID}, pl.opts.OrganizationID, pl.opts.UserID)
+	doc, err := document.NewDocument(document.CreateInput{Name: name, Icon: document.DefaultIcon, ParentID: parentID}, pl.opts.OrganizationID, pl.opts.UserID)
 	if err != nil {
 		return err
 	}

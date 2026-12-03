@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -97,6 +98,7 @@ func Test_wikilinkParser_Parse(t *testing.T) {
 		"Single bracket":               {Line: "[a]"},
 		"Image":                        {Line: "![a](b)"},
 		"Not closed":                   {Line: "[[a"},
+		"Too long":                     {Line: "[[" + strings.Repeat("a", _maxWikilinkBytes) + "]]"},
 		"Empty":                        {Line: "[[]]"},
 		"Empty target":                 {Line: "[[ |a]]"},
 		"Nested bracket":               {Line: "[[a[b]]"},

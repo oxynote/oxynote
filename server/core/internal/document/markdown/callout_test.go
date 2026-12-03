@@ -417,7 +417,7 @@ func Test_converter_callout(t *testing.T) {
 
 			conv := &converter{}
 
-			assert.JSONEq(t, c.Result, blocksJSON(t, conv.callout(c.Kind, c.Title, c.Fold, 4, c.Body)))
+			assert.JSONEq(t, c.Result, blocksJSON(t, conv.callout(c.Kind, newTextContent(c.Title, nil), c.Fold, 4, c.Body)))
 			assert.Equal(t, c.Losses, conv.losses)
 		})
 	}
@@ -429,6 +429,7 @@ func Test_alertMarker(t *testing.T) {
 	cc := map[string]struct {
 		Runs   []run
 		Marker marker
+		Title  []run
 		Rest   []run
 		OK     bool
 	}{
@@ -440,7 +441,8 @@ func Test_alertMarker(t *testing.T) {
 		},
 		"Obsidian callout with a fold and a title": {
 			Runs:   []run{{text: " [!faq]+ "}, {text: "Why?"}},
-			Marker: marker{kind: "faq", title: "Why?", fold: "+"},
+			Marker: marker{kind: "faq", fold: "+"},
+			Title:  []run{{text: " "}, {text: "Why?"}},
 			OK:     true,
 		},
 		"Marker followed by a hard break": {
@@ -449,8 +451,14 @@ func Test_alertMarker(t *testing.T) {
 			Rest:   rest,
 			OK:     true,
 		},
-		"Formatted first line": {
+		"Formatted marker": {
 			Runs: []run{{text: "[!NOTE]", marks: []document.Mark{{Type: _markBold}}}},
+		},
+		"Formatted title": {
+			Runs:   []run{{text: " [!tip] Use "}, {text: "--force", marks: []document.Mark{{Type: _markCode}}}},
+			Marker: marker{kind: "tip"},
+			Title:  []run{{text: " Use "}, {text: "--force", marks: []document.Mark{{Type: _markCode}}}},
+			OK:     true,
 		},
 		"Image on the first line": {
 			Runs: []run{{image: &image{src: "a.png"}}},
@@ -464,9 +472,10 @@ func Test_alertMarker(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			m, r, ok := alertMarker(c.Runs)
+			m, title, r, ok := alertMarker(c.Runs)
 			assert.Equal(t, c.OK, ok)
 			assert.Equal(t, c.Marker, m)
+			assert.Equal(t, c.Title, title)
 			assert.Equal(t, c.Rest, r)
 		})
 	}
@@ -476,6 +485,18 @@ func Test_newBoldParagraph(t *testing.T) {
 	t.Parallel()
 
 	assert.JSONEq(t, `[{"type":"paragraph","content":[{"type":"text","text":"a","marks":[{"type":"bold"}]}]}]`, blocksJSON(t, []document.Block{newBoldParagraph("a")}))
+}
+
+func Test_withBold(t *testing.T) {
+	t.Parallel()
+
+	code := []document.Mark{{Type: _markCode}}
+	nodes := []document.Block{{Type: document.BlockNodeText, Text: "a"}, {Type: document.BlockNodeText, Text: "b", Marks: code}}
+
+	assert.JSONEq(t, `[
+		{"type":"text","text":"a","marks":[{"type":"bold"}]},
+		{"type":"text","text":"b","marks":[{"type":"code"}]}
+	]`, blocksJSON(t, withBold(nodes)))
 }
 
 func Test_fenceState(t *testing.T) {

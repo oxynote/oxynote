@@ -125,3 +125,29 @@ func Test_leadingDigits(t *testing.T) {
 		})
 	}
 }
+
+func Test_DecodeUTF16(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		B      []byte
+		Result string
+		OK     bool
+	}{
+		"No byte order mark": {B: []byte("hi"), Result: "", OK: false},
+		"Little endian":      {B: []byte{0xFF, 0xFE, 'h', 0, 0xE9, 0}, Result: "hé", OK: true},
+		"Big endian":         {B: []byte{0xFE, 0xFF, 0, 'h', 0, 'i'}, Result: "hi", OK: true},
+		"Surrogate pair":     {B: []byte{0xFF, 0xFE, 0x3D, 0xD8, 0x00, 0xDE}, Result: "😀", OK: true},
+		"Odd last byte":      {B: []byte{0xFF, 0xFE, 'h', 0, 'i'}, Result: "h", OK: true},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			result, ok := DecodeUTF16(c.B)
+			assert.Equal(t, c.Result, result)
+			assert.Equal(t, c.OK, ok)
+		})
+	}
+}

@@ -463,6 +463,45 @@ func Test_converter_textNodes(t *testing.T) {
 	}
 }
 
+func Test_mergeText(t *testing.T) {
+	t.Parallel()
+
+	bold := []document.Mark{{Type: _markBold}}
+	text := func(s string, marks []document.Mark) document.Block {
+		return document.Block{Type: document.BlockNodeText, Text: s, Marks: marks}
+	}
+	image := document.Block{Type: document.BlockNodeImageBlock}
+
+	cc := map[string]struct {
+		Nodes  []document.Block
+		Result []document.Block
+	}{
+		"No nodes": {
+			Result: []document.Block{},
+		},
+		"Same marks": {
+			Nodes:  []document.Block{text("a", nil), text("b", nil), text("c", nil)},
+			Result: []document.Block{text("abc", nil)},
+		},
+		"Other marks": {
+			Nodes:  []document.Block{text("a", nil), text("b", bold), text("c", bold), text("d", nil)},
+			Result: []document.Block{text("a", nil), text("bc", bold), text("d", nil)},
+		},
+		"Node that is not text": {
+			Nodes:  []document.Block{text("a", nil), image, image, text("b", nil)},
+			Result: []document.Block{text("a", nil), image, image, text("b", nil)},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, mergeText(c.Nodes))
+		})
+	}
+}
+
 func Test_newImageBlock(t *testing.T) {
 	cc := map[string]struct {
 		Image  image
