@@ -394,13 +394,13 @@ export function createDocumentHooks({
 			return Promise.resolve()
 		},
 
-		// TODO kick users if auth becomes invalid later
+		// TODO close the connection of a session that expires (#579).
+		// An expiry fires no event, so no sweep runs for it.
+		// The check below only covers a handshake that a sweep overtook.
 		beforeHandleMessage({
 			connection,
 			context,
 		}: ConnectionPayload) {
-			// periodically re-check better auth session and close
-			// the socket if needed
 			if (sweptSinceHandshake(context)) {
 				dropConnection(connection)
 

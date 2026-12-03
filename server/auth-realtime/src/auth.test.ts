@@ -1905,7 +1905,7 @@ describe("createAuth", () => {
 
 	// a password change, a password reset, a revoke and a sign-out all
 	// delete session rows, so the session hook covers each of them.
-	describe("connection teardown", () => {
+	describe("session.delete.after", () => {
 		it("closes the user's document connections when one of their sessions is deleted", async ({
 			expect,
 		}) => {
@@ -1915,21 +1915,6 @@ describe("createAuth", () => {
 			await auth.options.databaseHooks.session.delete.after({
 				id: "session-1",
 				userId: "user-1",
-			} as never)
-
-			expect(closeUserConnections.mock.calls).toEqual([
-				["user-1"],
-			])
-		})
-
-		it("closes a deleted user's document connections", async ({
-			expect,
-		}) => {
-			const closeUserConnections = vi.fn()
-			const { auth } = buildAuth({ closeUserConnections })
-
-			await auth.options.user.deleteUser.afterDelete({
-				id: "user-1",
 			} as never)
 
 			expect(closeUserConnections.mock.calls).toEqual([
@@ -1960,24 +1945,6 @@ describe("createAuth", () => {
 			)
 		})
 
-		it("lets an account deletion succeed when closing the connections fails", async ({
-			expect,
-		}) => {
-			const closeUserConnections = vi.fn(() => {
-				throw new Error("socket already closed")
-			})
-			const { auth } = buildAuth({ closeUserConnections })
-
-			await expect(
-				auth.options.user.deleteUser.afterDelete({
-					id: "user-1",
-				} as never),
-			).resolves.toBeUndefined()
-			expect.soft(closeUserConnections).toHaveBeenCalledTimes(
-				1,
-			)
-		})
-
 		it.for([
 			{ name: "created", input: "create" as const },
 			{ name: "updated", input: "update" as const },
@@ -1998,6 +1965,43 @@ describe("createAuth", () => {
 				).not.toHaveBeenCalled()
 			},
 		)
+	})
+
+	describe("deleteUser.afterDelete", () => {
+		it("closes a deleted user's document connections", async ({
+			expect,
+		}) => {
+			const closeUserConnections = vi.fn()
+			const { auth } = buildAuth({ closeUserConnections })
+
+			await auth.options.user.deleteUser.afterDelete({
+				id: "user-1",
+			} as never)
+
+			expect(closeUserConnections.mock.calls).toEqual([
+				["user-1"],
+			])
+		})
+
+		// the user is already gone, so a failed close must not turn
+		// the deletion into an error.
+		it("lets an account deletion succeed when closing the connections fails", async ({
+			expect,
+		}) => {
+			const closeUserConnections = vi.fn(() => {
+				throw new Error("socket already closed")
+			})
+			const { auth } = buildAuth({ closeUserConnections })
+
+			await expect(
+				auth.options.user.deleteUser.afterDelete({
+					id: "user-1",
+				} as never),
+			).resolves.toBeUndefined()
+			expect.soft(closeUserConnections).toHaveBeenCalledTimes(
+				1,
+			)
+		})
 	})
 
 	describe("before hook", () => {
