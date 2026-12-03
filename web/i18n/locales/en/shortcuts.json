@@ -34,20 +34,20 @@
 					"description": "Adds a new top level page. You stay on the page you are on."
 				},
 				"add-params-to-split-doc": {
-					"label": "Add parameter list to split documentation",
-					"description": "Adds a parameter list to the left side of a split documentation block and puts your cursor in it. Works from anywhere in the block."
+					"label": "Add parameter list to Split Documentation",
+					"description": "Adds a parameter list to the left side of a Split Documentation block and puts your cursor in it. Works from anywhere in the block."
 				},
 				"add-code-block-to-split-doc": {
-					"label": "Add code block to split documentation",
-					"description": "Adds a code block to the right side of a split documentation block and puts your cursor in its title. Works from anywhere in the block."
+					"label": "Add Code Block to Split Documentation",
+					"description": "Adds a Code Block to the right side of a Split Documentation block and puts your cursor in its title. Works from anywhere in the block."
 				},
 				"add-metrics-to-split-doc": {
-					"label": "Add metrics block to split documentation",
-					"description": "Adds a metrics block to the right side of a split documentation block. Your cursor does not move. Works from anywhere in the block."
+					"label": "Add Live Metrics to Split Documentation",
+					"description": "Adds a Live Metrics block to the right side of a Split Documentation block. Your cursor does not move. Works from anywhere in the block."
 				},
 				"add-diagram-to-split-doc": {
-					"label": "Add diagram to split documentation",
-					"description": "Adds a mermaid diagram to the right side of a split documentation block and puts your cursor in its source. Works from anywhere in the block."
+					"label": "Add Mermaid Diagram to Split Documentation",
+					"description": "Adds a Mermaid Diagram to the right side of a Split Documentation block and puts your cursor in its source. Works from anywhere in the block."
 				},
 				"undo": {
 					"label": "Undo",
@@ -90,11 +90,11 @@
 					"description": "Turns the line into a small heading. Press again to turn it back."
 				},
 				"bulleted-list": {
-					"label": "Bulleted list",
+					"label": "Bulleted List",
 					"description": "Turns the line into a bullet point. Press again to turn it back."
 				},
 				"numbered-list": {
-					"label": "Numbered list",
+					"label": "Numbered List",
 					"description": "Turns the line into a numbered item. Press again to turn it back."
 				},
 				"checklist": {
@@ -106,8 +106,8 @@
 					"description": "Turns the line into a quote. Press again to turn it back."
 				},
 				"code-block": {
-					"label": "Code block",
-					"description": "Turns the line into a code block. Press again to turn it back."
+					"label": "Code Block",
+					"description": "Turns the line into a Code Block. Press again to turn it back."
 				},
 				"indent-list-item": {
 					"label": "Indent list item",
@@ -118,8 +118,8 @@
 					"description": "Moves the list item one level up. Works with the cursor in a list."
 				},
 				"exit-code-block": {
-					"label": "Leave code block",
-					"description": "Adds a new line below the code block and moves your cursor there. Works with the cursor in a code block or a Mermaid diagram."
+					"label": "Leave Code Block",
+					"description": "Adds a new line below the Code Block and moves your cursor there. Works with the cursor in a Code Block or a Mermaid Diagram."
 				},
 				"md-bold": {
 					"label": "Bold",
@@ -164,9 +164,9 @@
 			"toggle-settings": "Open/close settings",
 			"toggle-shortcuts": "Open/close keyboard shortcuts",
 			"add-params-to-split-doc-left-side": "Add parameters",
-			"add-code-block-to-split-doc-right-side": "Add code block",
-			"add-metrics-to-split-doc-right-side": "Add metrics",
-			"add-diagram-to-split-doc-right-side": "Add diagram"
+			"add-code-block-to-split-doc-right-side": "Add Code Block",
+			"add-metrics-to-split-doc-right-side": "Add Live Metrics",
+			"add-diagram-to-split-doc-right-side": "Add Mermaid Diagram"
 		}
 	}
 }

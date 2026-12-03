@@ -48,7 +48,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		)
 		const { element, onHold } = mount()
 		const event = pointer(element, "pointerdown", { pointerType: "pen" })
-
 		vi.advanceTimersByTime(300)
 
 		expect(onHold).toHaveBeenCalledExactlyOnceWith(event)
@@ -113,7 +112,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const down = pointer(control, "pointerdown")
 		vi.advanceTimersByTime(300)
 		pointer(control, "pointerup")
-
 		const click = mouse(control, "click")
 
 		expect.soft(onHold).toHaveBeenCalledExactlyOnceWith(down)
@@ -170,7 +168,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const { element, onHold } = mount()
 		const event = pointer(element, "pointerdown")
 		selectText(element)
-
 		vi.advanceTimersByTime(300)
 
 		expect.soft(onHold).toHaveBeenCalledExactlyOnceWith(event)
@@ -183,7 +180,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const { element, onHold } = mount()
 		const down = pointer(element, "pointerdown")
 		const move = pointer(document, "pointermove", { clientX: 6, clientY: 7 })
-
 		vi.advanceTimersByTime(300)
 
 		expect.soft(onHold).toHaveBeenCalledExactlyOnceWith(down)
@@ -197,7 +193,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		pointer(element, "pointerdown")
 		pointer(document, "pointermove", { clientX: 6, clientY: 8 })
 		pointer(document, "pointermove")
-
 		vi.advanceTimersByTime(300)
 
 		expect.soft(onHold).not.toHaveBeenCalled()
@@ -250,7 +245,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const down = pointer(element, "pointerdown")
 		vi.advanceTimersByTime(300)
 		pointer(document.body, "pointerdown", { pointerId: 2, isPrimary: false })
-
 		const up = pointer(item, "pointerup")
 
 		expect.soft(onHold).toHaveBeenCalledExactlyOnceWith(down)
@@ -295,7 +289,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 	it("leaves the page selectable when the callback declines", ({ expect }) => {
 		const { element, onHold } = mount({ result: false })
 		const down = pointer(element, "pointerdown")
-
 		vi.advanceTimersByTime(300)
 
 		expect.soft(onHold).toHaveBeenCalledExactlyOnceWith(down)
@@ -334,7 +327,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const { element, onHoldMove } = mount()
 		pointer(element, "pointerdown")
 		vi.advanceTimersByTime(300)
-
 		const move = pointer(document, "pointermove", { clientX: 6, clientY: 7 })
 
 		expect.soft(element.style.pointerEvents).toBe("none")
@@ -347,7 +339,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const { element, onHoldMove } = mount()
 		pointer(element, "pointerdown")
 		vi.advanceTimersByTime(300)
-
 		const move = pointer(document, "pointermove", { clientX: 6, clientY: 8 })
 
 		expect.soft(element.style.pointerEvents).toBe("")
@@ -376,7 +367,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		pointer(element, "pointerdown")
 		vi.advanceTimersByTime(300)
 		pointer(document, "pointermove", { clientX: 6, clientY: 8 })
-
 		pointer(document, "pointerup", { clientX: 6, clientY: 8 })
 
 		expect(element.style.pointerEvents).toBe("")
@@ -385,7 +375,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 	it("leaves pointer events alone when the callback declines", ({ expect }) => {
 		const { element } = mount({ result: false })
 		pointer(element, "pointerdown")
-
 		vi.advanceTimersByTime(300)
 
 		expect(element.style.pointerEvents).toBe("")
@@ -395,7 +384,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const { element } = mount()
 		pointer(element, "pointerdown")
 		vi.advanceTimersByTime(300)
-
 		const move = touchMove(element)
 
 		expect(move.defaultPrevented).toBe(true)
@@ -437,7 +425,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		chart.addEventListener("pointermove", onMove)
 		pointer(chart, "pointerdown")
 		vi.advanceTimersByTime(299)
-
 		const move = pointer(chart, "pointermove", { clientX: 4 })
 
 		expect(onMove).toHaveBeenCalledExactlyOnceWith(move)
@@ -447,7 +434,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const { element } = mount()
 		pointer(element, "pointerdown")
 		vi.advanceTimersByTime(299)
-
 		const move = touchMove(element)
 
 		expect(move.defaultPrevented).toBe(false)
@@ -457,7 +443,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const { element, onHold, onHoldMove, onHoldEnd } = mount()
 		const down = pointer(element, "pointerdown")
 		vi.advanceTimersByTime(300)
-
 		const move = pointer(document, "pointermove", { clientX: 40, clientY: 50 })
 
 		expect.soft(onHold).toHaveBeenCalledExactlyOnceWith(down)
@@ -472,7 +457,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const { element, onHold, onHoldMove, onHoldEnd } = mount()
 		const down = pointer(element, "pointerdown")
 		vi.advanceTimersByTime(300)
-
 		const end = pointer(document, name)
 
 		expect.soft(onHold).toHaveBeenCalledExactlyOnceWith(down)
@@ -485,7 +469,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const { element, onHoldEnd } = mount({ result: false })
 		pointer(element, "pointerdown")
 		vi.advanceTimersByTime(300)
-
 		pointer(document, "pointerup")
 
 		expect(onHoldEnd).not.toHaveBeenCalled()
@@ -496,7 +479,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 	}) => {
 		const { element, onHold } = mount()
 		pointer(element, "pointerdown")
-
 		const context = mouse(element, "contextmenu")
 
 		expect.soft(onHold).not.toHaveBeenCalled()
@@ -507,7 +489,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const { element, onHold } = mount()
 		const down = pointer(element, "pointerdown")
 		vi.advanceTimersByTime(300)
-
 		const context = mouse(element, "contextmenu")
 
 		expect.soft(onHold).toHaveBeenCalledExactlyOnceWith(down)
@@ -520,7 +501,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const { element, onHold } = mount()
 		const down = pointer(element, "pointerdown")
 		vi.advanceTimersByTime(300)
-
 		const context = mouse(document.body, "contextmenu")
 
 		expect.soft(onHold).toHaveBeenCalledExactlyOnceWith(down)
@@ -551,7 +531,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const down = pointer(element, "pointerdown")
 		vi.advanceTimersByTime(300)
 		const cancelled = pointer(document, "pointercancel")
-
 		const click = mouse(document.body, "click")
 
 		expect.soft(onHold).toHaveBeenCalledExactlyOnceWith(down)
@@ -583,7 +562,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		vi.advanceTimersByTime(300)
 		pointer(document, "pointerup")
 		vi.advanceTimersByTime(800)
-
 		const context = mouse(document.body, "contextmenu")
 
 		expect.soft(onHold).toHaveBeenCalledExactlyOnceWith(down)
@@ -618,7 +596,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		onTestFinished(() => {
 			document.body.removeEventListener("click", onClick)
 		})
-
 		const click = mouse(document.body, "click")
 
 		expect.soft(onHold).toHaveBeenCalledExactlyOnceWith(down)
@@ -633,7 +610,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		pointer(document, "pointerup")
 		pointer(document.body, "pointerdown")
 		pointer(document.body, "pointerup")
-
 		const click = mouse(document.body, "click")
 
 		expect.soft(onHold).toHaveBeenCalledExactlyOnceWith(down)
@@ -647,7 +623,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const { item, onClick } = menuItemUnderFinger()
 		const down = pointer(element, "pointerdown")
 		vi.advanceTimersByTime(300)
-
 		const up = pointer(item, "pointerup")
 
 		expect.soft(onHold).toHaveBeenCalledExactlyOnceWith(down)
@@ -667,7 +642,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		})
 		const down = pointer(element, "pointerdown")
 		vi.advanceTimersByTime(300)
-
 		const up = pointer(item, "pointerup")
 
 		expect.soft(onHold).toHaveBeenCalledExactlyOnceWith(down)
@@ -682,7 +656,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const down = pointer(element, "pointerdown")
 		vi.advanceTimersByTime(300)
 		pointer(document, "pointermove", { clientX: 20 })
-
 		const up = pointer(document, "pointerup", { clientX: 20 })
 
 		expect.soft(onHold).toHaveBeenCalledExactlyOnceWith(down)
@@ -696,7 +669,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const down = pointer(element, "pointerdown")
 		vi.advanceTimersByTime(300)
 		window.dispatchEvent(new Event("scroll"))
-
 		const up = pointer(document, "pointerup")
 
 		expect.soft(onHold).toHaveBeenCalledExactlyOnceWith(down)
@@ -708,7 +680,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		const down = pointer(element, "pointerdown")
 		vi.advanceTimersByTime(300)
 		pointer(document, "pointerup")
-
 		const click = mouse(element, "click", 0)
 
 		expect.soft(onHold).toHaveBeenCalledExactlyOnceWith(down)
@@ -723,7 +694,6 @@ describe("bindTouchLongPress", { concurrent: false }, () => {
 		vi.advanceTimersByTime(300)
 		pointer(document, "pointerup")
 		vi.advanceTimersByTime(800)
-
 		const click = mouse(element, "click")
 
 		expect.soft(onHold).toHaveBeenCalledExactlyOnceWith(down)

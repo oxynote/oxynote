@@ -9,13 +9,12 @@ import {
 	mountNodeView,
 	type EditorStub,
 } from "../../test-helpers/node-view"
-import { emitFrom } from "~/components/test-helpers"
+import { emitFrom, t } from "~/components/test-helpers"
 import { Select } from "#layers/ui/app/components/shadcn/ui/select"
 
 const GO_SNIPPET =
 	'package main\n\nimport "fmt"\n\nfunc main() {\n\tfmt.Println("hi")\n}\n'
 
-const COPIED_RESET_MS = 700
 const STORE_DELAY_MS = 500
 
 function mountButtons(
@@ -25,24 +24,19 @@ function mountButtons(
 		type?: string
 		editor?: EditorStub
 		updateAttributes?: (attrs: Record<string, unknown>) => void
-		onError?: (error: unknown) => void
 	} = {},
 ) {
-	return mountNodeView(
-		CodeButtons,
-		{
-			node: makeNode(
-				{ uid: "code-1", language: null, ...options.attrs },
-				{ textContent: options.textContent ?? "" },
-			),
-			extension: { options: { type: options.type ?? "document" } },
-			editor: (options.editor ?? makeEditor()).editor,
-			...(options.updateAttributes
-				? { updateAttributes: options.updateAttributes }
-				: {}),
-		},
-		{ onError: options.onError },
-	)
+	return mountNodeView(CodeButtons, {
+		node: makeNode(
+			{ uid: "code-1", language: null, ...options.attrs },
+			{ textContent: options.textContent ?? "" },
+		),
+		extension: { options: { type: options.type ?? "document" } },
+		editor: (options.editor ?? makeEditor()).editor,
+		...(options.updateAttributes
+			? { updateAttributes: options.updateAttributes }
+			: {}),
+	})
 }
 
 // the only plain button in the row is the copy one; the other is the
@@ -53,16 +47,6 @@ function copyButton(wrapper: VueWrapper) {
 
 function selectedLanguage(wrapper: VueWrapper): string {
 	return wrapper.get("[data-slot='select-value']").text()
-}
-
-// the copy icon turns into a checkmark for a moment once the code is on
-// the clipboard. @nuxt/icon renders the icon's name as an i-<name> class.
-function copyIconName(wrapper: VueWrapper): string | undefined {
-	return copyButton(wrapper)
-		.get(".iconify")
-		.classes()
-		.find((c) => c.startsWith("i-"))
-		?.slice("i-".length)
 }
 
 // the editable flag is a shared cookie state, and the clipboard spy and
@@ -114,7 +98,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 	it("stores a language the user picks", async ({ expect }) => {
 		const updateAttributes = vi.fn()
 		const wrapper = await mountButtons({ updateAttributes: updateAttributes })
-
 		emitFrom(wrapper, Select, "update:modelValue", "rust")
 
 		expect(updateAttributes).toHaveBeenCalledTimes(1)
@@ -132,7 +115,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 			attrs: { language: "rust", auto: true },
 			updateAttributes: updateAttributes,
 		})
-
 		emitFrom(wrapper, Select, "update:modelValue", "rust")
 
 		expect(updateAttributes).toHaveBeenCalledWith({
@@ -149,7 +131,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 			attrs: { language: "rust" },
 			updateAttributes: updateAttributes,
 		})
-
 		emitFrom(wrapper, Select, "update:modelValue", "rust")
 
 		expect(updateAttributes).toHaveBeenCalledTimes(0)
@@ -281,7 +262,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 	}) => {
 		const editor = makeEditor()
 		const wrapper = await mountButtons({ editor: editor })
-
 		wrapper.unmount()
 
 		expect(editor.off).toHaveBeenCalledTimes(1)
@@ -300,7 +280,7 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 
 		expect(writeText).toHaveBeenCalledTimes(1)
 		expect(writeText).toHaveBeenCalledWith(GO_SNIPPET)
-		expect(copyIconName(wrapper)).toBe("lucide:check")
+		expect(copyButton(wrapper).text()).toBe(t("editor.code-block.code-copied"))
 	})
 
 	it("copies an empty string for a block with no code", async ({ expect }) => {
@@ -313,39 +293,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 		await flushPromises()
 
 		expect(writeText).toHaveBeenCalledWith("")
-	})
-
-	it("drops the copied marker shortly after copying", async ({ expect }) => {
-		vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined)
-		const wrapper = await mountButtons({ textContent: GO_SNIPPET })
-		vi.useFakeTimers()
-
-		await copyButton(wrapper).trigger("click")
-		await flushPromises()
-		await vi.advanceTimersByTimeAsync(COPIED_RESET_MS)
-
-		expect(copyIconName(wrapper)).toBe("lucide:copy")
-	})
-
-	it("marks nothing as copied when the clipboard rejects", async ({
-		expect,
-	}) => {
-		const failure = new Error("denied")
-		const writeText = vi
-			.spyOn(navigator.clipboard, "writeText")
-			.mockRejectedValue(failure)
-		const errors: unknown[] = []
-		const wrapper = await mountButtons({
-			textContent: GO_SNIPPET,
-			onError: (error) => errors.push(error),
-		})
-
-		await copyButton(wrapper).trigger("click")
-		await flushPromises()
-
-		expect(writeText).toHaveBeenCalledTimes(1)
-		expect(copyIconName(wrapper)).toBe("lucide:copy")
-		expect(errors).toEqual([failure])
 	})
 
 	it("hides itself for a block carrying a diff status", async ({ expect }) => {
@@ -364,7 +311,6 @@ describe("<CodeButtons>", { concurrent: false }, () => {
 
 	it("blocks the language select in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountButtons()
 
 		expect(

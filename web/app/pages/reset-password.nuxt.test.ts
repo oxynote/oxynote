@@ -48,7 +48,6 @@ describe("<reset-password>", { concurrent: false }, () => {
 
 	it("sends a visitor without a reset token home", async ({ expect }) => {
 		const to = { query: {} } as unknown as RouteLocationNormalized
-
 		await pageMiddleware()(to, to)
 
 		expect(navigateToMock).toHaveBeenCalledTimes(1)
@@ -57,7 +56,6 @@ describe("<reset-password>", { concurrent: false }, () => {
 
 	it("lets a visitor with a reset token through", async ({ expect }) => {
 		const to = { query: { token: "t1" } } as unknown as RouteLocationNormalized
-
 		const result = await pageMiddleware()(to, to)
 
 		expect(result).toBeUndefined()
@@ -129,7 +127,7 @@ describe("<reset-password>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const calls = mockAuthEndpoint("reset-password", () => {
-			throw createError({ statusCode: 400 })
+			throw createError({ status: 400 })
 		})
 		const wrapper = await mountResetPassword()
 

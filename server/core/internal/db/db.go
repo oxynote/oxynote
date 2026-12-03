@@ -11,9 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"math/rand"
 	"net/http"
-	"strconv"
 	"time"
 
 	sq "github.com/Masterminds/squirrel"
@@ -29,10 +27,10 @@ import (
 	"github.com/oxynote/oxynote/server/core/pkg/ioutil"
 	"github.com/oxynote/oxynote/server/core/pkg/metricutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
-	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/database"
 	"github.com/qustavo/sqlhooks/v2"
+	"github.com/rs/xid"
 )
 
 // _migrations contains all database migrations.
@@ -52,10 +50,6 @@ const (
 
 	// _connMaxLifetime is the maximum amount of time a connection may be reused.
 	_connMaxLifetime = 2 * time.Minute
-
-	// _driverNameRandBound bounds the random suffix appended to the
-	// registered driver name.
-	_driverNameRandBound = 1000
 
 	// _slowQueryThreshold is the query duration above which the hooks
 	// report a slow query.
@@ -120,9 +114,9 @@ func New(
 	metrics metricutil.Factory,
 	opts Options,
 ) (*DB, error) {
-	// we use the unix nano timestamp as the driver name to ensure
-	// that tests are able to register multiple drivers.
-	driverName := strconv.Itoa(int(timeutil.Now().UnixNano()) + rand.Intn(_driverNameRandBound)) //nolint:gosec // basic randomizer is enough for random driver name
+	// each call registers its own driver, so tests can open many
+	// databases in one process. An xid never repeats within a process.
+	driverName := xid.New().String()
 
 	drv := pgx.GetDefaultDriver()
 

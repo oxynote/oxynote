@@ -5,11 +5,12 @@ import { Hocuspocus } from "@hocuspocus/server"
 import { Logger } from "@hocuspocus/extension-logger"
 // aliased because the extension above already claims the name Logger.
 import type { Logger as ServiceLogger } from "./logging.js"
-import type { CoreClient } from "./core.js"
+import type { CoreClient, Editor } from "./core.js"
 import type { Store } from "./db.js"
 import { toAxiosHeaders, toHeaders } from "./headers.js"
 import { bestEffort, reportedAsMessage } from "./reporting.js"
 import { canEdit } from "./roles.js"
+import { classifyChange, type Change } from "./transactions.js"
 import { EDITOR_SCHEMA_VERSION } from "@oxynote/common/schema-version"
 import {
 	isSystemContext,
@@ -267,6 +268,21 @@ export function createDocumentHooks({
 	// test, between cases.
 	const documentMaintainers = new Map<string, Set<string>>()
 
+	// who edited each open document since its last persist, with what
+	// they edited through. One person's edits through two clients stay
+	// apart, so each is credited on its own.
+	const documentEditors = new Map<string, Map<string, Editor>>()
+
+	// who changed each open document's title since its last persist,
+	// the newest of them.
+	const documentRenamers = new Map<string, Editor>()
+
+	// what each change to an open document touched, by the origin it
+	// arrived under. Hocuspocus gives every message it applies and every
+	// direct transaction an origin of its own, and hands it back to
+	// onChange.
+	const changesByOrigin = new WeakMap<object, Change>()
+
 	// whether every change to each open document since its last persist
 	// came from core. A document nobody has changed is absent, and a
 	// persist of one reads as an ordinary write: core's permission is
@@ -398,16 +414,42 @@ export function createDocumentHooks({
 			return Promise.resolve()
 		},
 
+		afterLoadDocument({ document }: { document: Y.Doc }) {
+			document.on("afterTransaction", (tr: Y.Transaction) => {
+				const origin: unknown = tr.origin
+
+				// yjs tidies formatting in transactions of its own,
+				// which have no origin.
+				if (
+					typeof origin === "object" &&
+					origin !== null
+				) {
+					changesByOrigin.set(
+						origin,
+						classifyChange(tr),
+					)
+				}
+			})
+
+			return Promise.resolve()
+		},
+
 		onChange({
 			context,
 			documentName,
+			transactionOrigin,
 		}: {
 			context?: {
 				session?: AuthSession | null
 				system?: boolean
 				userId?: string
+				actor?: {
+					kind: string
+					clientId: string | null
+				}
 			} | null
 			documentName: string
+			transactionOrigin?: unknown
 		}) {
 			documentSystemOnly.set(
 				documentName,
@@ -422,6 +464,20 @@ export function createDocumentHooks({
 				return Promise.resolve()
 			}
 
+			// a change the listener did not see counts as an edit of
+			// the content. A change to comments alone makes nobody a
+			// maintainer or an editor.
+			const change = changesByOrigin.get(
+				transactionOrigin as object,
+			) ?? {
+				content: true,
+				title: false,
+				icon: false,
+			}
+			if (!change.content && !change.title && !change.icon) {
+				return Promise.resolve()
+			}
+
 			let set = documentMaintainers.get(documentName)
 			if (!set) {
 				set = new Set()
@@ -432,6 +488,34 @@ export function createDocumentHooks({
 			// latest editor moves to the end.
 			set.delete(userId)
 			set.add(userId)
+
+			// a socket edit is the user's own. Only a batch core sends
+			// for an agent carries an actor.
+			const actor = context?.session
+				? undefined
+				: context?.actor
+			const editor: Editor = {
+				userId,
+				kind: actor?.kind ?? "user",
+				clientId: actor?.clientId ?? null,
+			}
+
+			let editors = documentEditors.get(documentName)
+			if (!editors) {
+				editors = new Map()
+				documentEditors.set(documentName, editors)
+			}
+
+			if (change.content) {
+				editors.set(
+					`${editor.kind}:${userId}:${editor.clientId ?? ""}`,
+					editor,
+				)
+			}
+
+			if (change.title) {
+				documentRenamers.set(documentName, editor)
+			}
 
 			return Promise.resolve()
 		},
@@ -500,6 +584,8 @@ export function createDocumentHooks({
 							icon: branch.icon,
 							content: branch.content,
 							maintainers: [],
+							editors: [],
+							renamer: null,
 							rawContent: encodeState(
 								ydoc,
 							),
@@ -517,15 +603,26 @@ export function createDocumentHooks({
 			document: ConnectedDocument
 			lastContext?: { system?: boolean } | null
 		}) {
-			// both maps describe the window this persist closes, so
-			// they are drained before anything that can fail: a
-			// throw on the way to core must not leave one window's
-			// answer standing for the next.
+			// each map below describes the window this persist
+			// closes, so it is drained before anything that can
+			// fail: a throw on the way to core must not leave one
+			// window's answer standing for the next.
 			const maintainers = Array.from(
 				documentMaintainers.get(data.documentName) ??
 					[],
 			)
 			documentMaintainers.delete(data.documentName)
+
+			const editors = Array.from(
+				documentEditors
+					.get(data.documentName)
+					?.values() ?? [],
+			)
+			documentEditors.delete(data.documentName)
+
+			const renamer =
+				documentRenamers.get(data.documentName) ?? null
+			documentRenamers.delete(data.documentName)
 
 			// nothing but core changed the document, so the persist
 			// carries core's own permission and a protected branch
@@ -540,6 +637,26 @@ export function createDocumentHooks({
 			documentSystemOnly.delete(data.documentName)
 
 			const persist = (async () => {
+				// the document is read before the first await, in the
+				// step that drained the maps above. A change that lands
+				// while the branch resolves goes to the next persist,
+				// together with who made it.
+				const update = {
+					name: documentTitle(data.document),
+					icon: data.document
+						.getText("icon")
+						.toJSON(),
+					content: transformer.fromYdoc(
+						data.document,
+						"content",
+					) as unknown,
+					maintainers,
+					editors,
+					renamer,
+					rawContent: encodeState(data.document),
+					system,
+				}
+
 				const { documentId, branchIdentifier } =
 					parseDocumentName(data.documentName)
 				const branchId = await resolveBranchId(
@@ -551,23 +668,7 @@ export function createDocumentHooks({
 				await core.storeBranchContent(
 					documentId,
 					branchId,
-					{
-						name: documentTitle(
-							data.document,
-						),
-						icon: data.document
-							.getText("icon")
-							.toJSON(),
-						content: transformer.fromYdoc(
-							data.document,
-							"content",
-						) as unknown,
-						maintainers,
-						rawContent: encodeState(
-							data.document,
-						),
-						system,
-					},
+					update,
 				)
 			})()
 
@@ -662,6 +763,11 @@ export function createHocuspocus(deps: DocumentHookDeps): HocuspocusServer {
 				},
 			}),
 		],
+		// the editor syncs every branch of a document over one socket. The
+		// default of 100 documents waiting for auth would close the socket
+		// on a document with more branches, and the reconnect would fail
+		// the same way.
+		maxPendingDocuments: 1_000,
 		...hooks,
 	})
 

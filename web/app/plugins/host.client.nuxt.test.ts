@@ -6,7 +6,6 @@ describe("host.client", () => {
 	// run in — see the NOCOV marker in the plugin
 	it("ignores the preload bridge in web builds", ({ expect }) => {
 		vi.stubGlobal("__host", { osType: "macOS" })
-
 		const result = plugin(useNuxtApp())
 
 		expect(result).toBeUndefined()

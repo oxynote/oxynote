@@ -25,8 +25,10 @@ export interface SentryClient {
 	init(options: {
 		dsn: string
 		environment: string
+		release: string
 		tracesSampleRate: number
 		dataCollection: DataCollection
+		includeServerName: boolean
 	}): void
 	captureException(error: unknown): void
 	flush(timeout: number): Promise<boolean>
@@ -58,6 +60,7 @@ const noop: CrashReporter = {
 export function createCrashReporter(
 	client: SentryClient,
 	dsn: string,
+	release: string,
 	disabled: boolean,
 ): CrashReporter {
 	if (dsn === "" || disabled) {
@@ -67,6 +70,7 @@ export function createCrashReporter(
 	client.init({
 		dsn,
 		environment: "production",
+		release,
 		// every category the SDK may attach, stated in full: an
 		// omitted field takes a default that collects. Errors and
 		// stack traces only, since anything else here would carry
@@ -81,6 +85,7 @@ export function createCrashReporter(
 			databaseQueryData: false,
 			stackFrameVariables: false,
 		},
+		includeServerName: false,
 		// tracing stays off, as in auth-realtime: the bundle folds
 		// sentry in, which loses the require hooks tracing relies on,
 		// and error capture is the only thing this process wants.

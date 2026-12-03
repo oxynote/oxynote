@@ -104,7 +104,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 	it("stores a title the reader typed", async ({ expect }) => {
 		const config = configWith()
 		const wrapper = await mountSidebar({ modelValue: config })
-
 		await at(
 			fieldInputs(wrapper, t("editor.metrics.config.title-label")),
 			0,
@@ -126,7 +125,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 
 	it("reports an empty title as empty in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountSidebar()
 
 		expect(
@@ -142,7 +140,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 			visualizationType: GenericQueryChartType.Line,
 		})
 		const wrapper = await mountSidebar({ modelValue: config })
-
 		await findButtonByText(
 			wrapper,
 			t("editor.metrics.config.add-threshold-button"),
@@ -155,7 +152,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 
 	it("says there are no thresholds in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountSidebar({
 			modelValue: configWith({
 				visualizationType: GenericQueryChartType.Line,
@@ -187,7 +183,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 			thresholds: [{ value: 10, label: "warn", color: "#ff0000" }],
 		})
 		const wrapper = await mountSidebar({ modelValue: config })
-
 		await at(
 			fieldInputs(wrapper, t("editor.metrics.config.thresholds-label")),
 			0,
@@ -204,7 +199,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 			thresholds: [{ value: 10, label: "warn", color: "#ff0000" }],
 		})
 		const wrapper = await mountSidebar({ modelValue: config })
-
 		await at(
 			fieldInputs(wrapper, t("editor.metrics.config.thresholds-label")),
 			1,
@@ -224,7 +218,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 			],
 		})
 		const wrapper = await mountSidebar({ modelValue: config })
-
 		await at(
 			wrapper.findAllComponents(ThresholdInput)[0]?.findAll("button") ?? [],
 			1,
@@ -241,7 +234,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 				visualizationType: GenericQueryChartType.Gauge,
 			}),
 		})
-
 		const rows = wrapper.findAllComponents(ThresholdInput)
 
 		expect(rows).toHaveLength(1)
@@ -256,7 +248,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 	it("stores the decimal places the reader typed", async ({ expect }) => {
 		const config = configWith()
 		const wrapper = await mountSidebar({ modelValue: config })
-
 		await at(
 			fieldInputs(wrapper, t("editor.metrics.config.decimals-label")),
 			0,
@@ -287,7 +278,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 			thresholds: [{ value: 10, label: "warn", color: "#ff0000" }],
 		})
 		const wrapper = await mountSidebar({ modelValue: config })
-
 		await at(
 			fieldInputs(wrapper, t("editor.metrics.config.bounds-min-label")),
 			0,
@@ -304,7 +294,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 			thresholds: [{ value: 10, label: "warn", color: "#ff0000" }],
 		})
 		const wrapper = await mountSidebar({ modelValue: config })
-
 		await at(
 			fieldInputs(wrapper, t("editor.metrics.config.bounds-max-label")),
 			0,
@@ -337,7 +326,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 			diffStatus: DiffStatus.Modified,
 			oldConfig: configWith({ title: "Before" }),
 		})
-
 		const inputs = fieldInputs(wrapper, t("editor.metrics.config.title-label"))
 
 		expect(inputs).toHaveLength(2)
@@ -376,7 +364,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 			diffStatus: DiffStatus.Modified,
 			oldConfig: configWith({ decimals: 1 }),
 		})
-
 		const inputs = fieldInputs(
 			wrapper,
 			t("editor.metrics.config.decimals-label"),
@@ -430,7 +417,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 				thresholds: [{ value: 10, label: "warn", color: "#ff0000" }],
 			}),
 		})
-
 		const rows = wrapper.findAllComponents(ThresholdInput)
 
 		expect(rows).toHaveLength(2)
@@ -452,7 +438,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 				thresholds: [{ value: 10, label: "warn", color: "#ff0000" }],
 			}),
 		})
-
 		const rows = wrapper.findAllComponents(ThresholdInput)
 
 		expect(rows).toHaveLength(2)
@@ -472,7 +457,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 				thresholds: [{ value: 10, label: "warn", color: "#ff0000" }],
 			}),
 		})
-
 		const rows = wrapper.findAllComponents(ThresholdInput)
 
 		expect(rows).toHaveLength(1)
@@ -493,7 +477,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 				baseThresholdColor: "#222222",
 			}),
 		})
-
 		const rows = wrapper.findAllComponents(ThresholdInput)
 
 		expect(at(rows, 0).props("color")).toBe("#111111")
@@ -504,7 +487,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountSidebar()
-
 		const select = wrapper.getComponent(DataSourceSelect)
 
 		expect(select.props("emptyTitle")).toBe(
@@ -520,7 +502,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 	}) => {
 		seedAuthSession({ id: "u1" })
 		seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
-
 		const wrapper = await mountSidebar()
 
 		expect(
@@ -542,6 +523,7 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 			.map((s) => s.props("types") as DataSourceType[])
 		const metricTypes = [
 			DataSourceType.Prometheus,
+			DataSourceType.VictoriaMetrics,
 			DataSourceType.PostgreSQL,
 			DataSourceType.Supabase,
 			DataSourceType.MySQL,
@@ -629,7 +611,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 				simulationActive: true,
 			})
 			const wrapper = await mountSidebar({ modelValue: config })
-
 			await findButtonByText(
 				wrapper,
 				t("editor.metrics.simulation.stop-button"),
@@ -654,7 +635,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 					simulationActive: false,
 				}),
 			})
-
 			const selects = wrapper.findAllComponents(SimulationPresetSelect)
 
 			expect(selects).toHaveLength(2)
@@ -683,7 +663,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 				diffStatus: DiffStatus.Modified,
 				oldConfig: configWith(),
 			})
-
 			const selects = wrapper.findAllComponents(SimulationPresetSelect)
 
 			expect(selects).toHaveLength(1)
@@ -703,7 +682,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 					simulationActive: true,
 				}),
 			})
-
 			const selects = wrapper.findAllComponents(SimulationPresetSelect)
 
 			expect(wrapper.text()).toContain(
@@ -732,7 +710,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 					simulationActive: true,
 				}),
 			})
-
 			const selects = wrapper.findAllComponents(SimulationPresetSelect)
 
 			expect(selects).toHaveLength(1)
@@ -760,7 +737,6 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 
 		it("does not offer a reader the switch-off button", async ({ expect }) => {
 			useEditorMeta().setEditable(false)
-
 			const wrapper = await mountSidebar({
 				modelValue: configWith({
 					simulationPreset: MetricSimulationPreset.CPUUsage,

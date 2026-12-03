@@ -1,5 +1,5 @@
 import type { JSONContent } from "@tiptap/core"
-import { Editor } from "@tiptap/core"
+import { Editor, Extension } from "@tiptap/core"
 import Blockquote from "@tiptap/extension-blockquote"
 import Document from "@tiptap/extension-document"
 import Heading from "@tiptap/extension-heading"
@@ -120,12 +120,69 @@ function pasteProps(plugin: Plugin) {
 	}
 }
 
+function collabEditor() {
+	const listeners = new Set<() => void>()
+	const provider = {
+		on: (_event: "synced", handler: () => void) => {
+			listeners.add(handler)
+		},
+		off: (_event: "synced", handler: () => void) => {
+			listeners.delete(handler)
+		},
+	}
+
+	// the extension only reads `provider` from an extension named
+	// "collaboration", so a stand-in is enough
+	const Collaboration = Extension.create({
+		name: "collaboration",
+		addOptions() {
+			return { provider }
+		},
+	})
+
+	const editor = new Editor({
+		extensions: [
+			Document,
+			Paragraph,
+			Text,
+			Collaboration,
+			UniqueID.configure({
+				types: ["paragraph"],
+				generateID: () => "gen-1",
+			}),
+		],
+		content: {
+			type: "doc",
+			content: [
+				{
+					type: "paragraph",
+					attrs: { id: null },
+					content: [{ type: "text", text: "a" }],
+				},
+			],
+		},
+	})
+
+	// a headless editor never emits `create` (that happens on mount),
+	// so trigger the extensions' onCreate hooks by hand
+	editor.emit("create", { editor })
+
+	return {
+		editor,
+		listeners,
+		emitSynced: () => {
+			;[...listeners].forEach((listener) => {
+				listener()
+			})
+		},
+	}
+}
+
 describe("UniqueID", () => {
 	it("assigns a generated id to an inserted node of a configured type", ({
 		expect,
 	}) => {
 		const { state, nodeFromJSON } = harness([paragraph("a", "p1")])
-
 		const { state: next } = state.applyTransaction(
 			state.tr.insert(state.doc.content.size, nodeFromJSON(paragraph("b"))),
 		)
@@ -135,7 +192,6 @@ describe("UniqueID", () => {
 
 	it("leaves inserted nodes of other types without ids", ({ expect }) => {
 		const { state, nodeFromJSON } = harness([paragraph("a", "p1")])
-
 		const { state: next, transactions } = state.applyTransaction(
 			state.tr.insert(
 				state.doc.content.size,
@@ -149,7 +205,6 @@ describe("UniqueID", () => {
 
 	it("keeps the existing id of an inserted node", ({ expect }) => {
 		const { state, nodeFromJSON } = harness([paragraph("a", "p1")])
-
 		const { state: next, transactions } = state.applyTransaction(
 			state.tr.insert(
 				state.doc.content.size,
@@ -163,7 +218,6 @@ describe("UniqueID", () => {
 
 	it("skips transactions applied by the collaboration plugin", ({ expect }) => {
 		const { state, nodeFromJSON } = harness([paragraph("a", "p1")])
-
 		const { state: next } = state.applyTransaction(
 			state.tr
 				.insert(state.doc.content.size, nodeFromJSON(paragraph("b")))
@@ -177,7 +231,6 @@ describe("UniqueID", () => {
 		const { state, nodeFromJSON } = harness([paragraph("a", "p1")], {
 			filterTransaction: (tr) => !tr.getMeta("external"),
 		})
-
 		const { state: next } = state.applyTransaction(
 			state.tr
 				.insert(state.doc.content.size, nodeFromJSON(paragraph("b")))
@@ -189,7 +242,6 @@ describe("UniqueID", () => {
 
 	it("ignores transactions that do not change the document", ({ expect }) => {
 		const { state } = harness([paragraph("a")])
-
 		const { state: next, transactions } = state.applyTransaction(
 			state.tr.setSelection(TextSelection.create(state.doc, 1)),
 		)
@@ -202,7 +254,6 @@ describe("UniqueID", () => {
 		expect,
 	}) => {
 		const { state } = harness([paragraph("hello", "abc")])
-
 		const { state: next } = state.applyTransaction(state.tr.split(1))
 
 		expect(ids(next.doc)).toEqual(["gen-1", "abc"])
@@ -214,7 +265,6 @@ describe("UniqueID", () => {
 		expect,
 	}) => {
 		const { state, nodeFromJSON } = harness([paragraph("x", "a")])
-
 		const { state: next, transactions } = state.applyTransaction(
 			state.tr.replaceWith(0, state.doc.content.size, [
 				nodeFromJSON(paragraph("", "a")),
@@ -230,7 +280,6 @@ describe("UniqueID", () => {
 		expect,
 	}) => {
 		const { state } = harness([heading("Hi", "h1")])
-
 		const { state: next } = state.applyTransaction(state.tr.split(1))
 
 		expect(ids(next.doc)).toEqual(["h1", "gen-1"])
@@ -269,7 +318,6 @@ describe("UniqueID", () => {
 		it("keeps pasted ids when no paste event was seen", ({ expect }) => {
 			const h = harness([paragraph()])
 			const { transform } = pasteProps(h.plugin)
-
 			const result = transform(slice(h, paragraph("a", "id1")))
 
 			expect(sliceIds(result.content)).toEqual([["paragraph", "id1"]])
@@ -325,7 +373,6 @@ describe("UniqueID", () => {
 			const view = fakeView(parentElement)
 			const addEventListener = vi.fn()
 			const removeEventListener = vi.fn()
-
 			vi.stubGlobal("window", { addEventListener, removeEventListener })
 
 			if (!h.plugin.spec.view) {
@@ -350,5 +397,32 @@ describe("UniqueID", () => {
 
 			expect(removeEventListener).toHaveBeenCalledWith("dragstart", dragstart)
 		})
+	})
+
+	it("removes the synced listener when the editor is destroyed before the first sync", ({
+		expect,
+	}) => {
+		const { editor, listeners } = collabEditor()
+
+		expect(listeners.size).toBe(1)
+
+		editor.destroy()
+
+		expect(listeners.size).toBe(0)
+	})
+
+	it("removes the synced listener after the first sync and assigns ids", ({
+		expect,
+	}) => {
+		const { editor, listeners, emitSynced } = collabEditor()
+
+		expect(listeners.size).toBe(1)
+
+		emitSynced()
+
+		expect(listeners.size).toBe(0)
+		expect(editor.state.doc.child(0).attrs.id).toBe("gen-1")
+
+		editor.destroy()
 	})
 })

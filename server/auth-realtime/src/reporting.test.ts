@@ -110,7 +110,6 @@ describe("bestEffort", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const effect = vi.fn().mockResolvedValue(undefined)
-
 		await bestEffort(effect)
 
 		expect(effect).toHaveBeenCalledTimes(1)

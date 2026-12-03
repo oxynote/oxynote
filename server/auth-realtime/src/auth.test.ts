@@ -401,7 +401,6 @@ describe("createOrganizationHooks", () => {
 			const hooks = stubHooks({
 				core,
 			})
-
 			await hooks.afterCreateOrganization({
 				organization: { id: "org-1" },
 			})
@@ -420,7 +419,6 @@ describe("createOrganizationHooks", () => {
 			const hooks = stubHooks({
 				core,
 			})
-
 			await hooks.beforeDeleteOrganization({
 				organization: { id: "org-1" },
 			})
@@ -528,7 +526,6 @@ describe("createOrganizationHooks", () => {
 				closeUserConnections,
 				revokeUserSessions,
 			})
-
 			await hooks.afterUpdateMemberRole({
 				user: { id: "user-2" },
 			})
@@ -559,7 +556,6 @@ describe("createOrganizationHooks", () => {
 				closeUserConnections,
 				revokeUserSessions,
 			})
-
 			await hooks.afterRemoveMember({
 				user: { id: "user-2" },
 			})
@@ -602,7 +598,6 @@ describe("createOrganizationHooks", () => {
 			const hooks = stubHooks({
 				core,
 			})
-
 			await hooks.sendInvitationEmail({
 				id: "inv-1",
 				email: "a@b.c",
@@ -678,7 +673,6 @@ describe("confirmWithPassword", () => {
 			path: "/sign-in/email",
 		})
 		const currentUser = vi.fn(signedIn)
-
 		const answer = await confirmWithPassword(ctx, currentUser)
 
 		expect(answer).toBeUndefined()
@@ -692,7 +686,6 @@ describe("confirmWithPassword", () => {
 		expect,
 	}) => {
 		const { ctx, internalAdapter } = passwordContext()
-
 		const answer = await confirmWithPassword(ctx, () =>
 			Promise.resolve(undefined),
 		)
@@ -759,7 +752,6 @@ describe("confirmWithPassword", () => {
 				path: "/delete-user",
 				body: { password: "secret" },
 			})
-
 		const answer = await confirmWithPassword(ctx, signedIn)
 
 		expect(answer).toBeUndefined()
@@ -780,7 +772,6 @@ describe("confirmWithPassword", () => {
 				password: "secret",
 			},
 		})
-
 		const answer = await confirmWithPassword(ctx, signedIn)
 
 		expect(answer).toEqual({ status: true })
@@ -1203,7 +1194,6 @@ describe("sendChangeEmailConfirmation", () => {
 		expect,
 	}) => {
 		const core = stubCore()
-
 		await sendChangeEmailConfirmation(testEnv(), core, {
 			user: { id: "u1", email: "old@b.c" },
 			newEmail: "new@b.c",
@@ -1224,7 +1214,6 @@ describe("sendChangeEmailConfirmation", () => {
 		expect,
 	}) => {
 		const core = stubCore()
-
 		await sendChangeEmailConfirmation(testEnv(), core, {
 			user: { id: "u1", email: "admin@example.com" },
 			newEmail: "new@b.c",
@@ -1316,7 +1305,6 @@ describe("createSecondaryStorage", () => {
 
 	it("writes with an expiry when given a ttl", async ({ expect }) => {
 		const redis = stubRedis()
-
 		await createSecondaryStorage(redis).set("key", "value", 60)
 
 		expect(redis.set).toHaveBeenCalledWith("key", "value", {
@@ -1326,7 +1314,6 @@ describe("createSecondaryStorage", () => {
 
 	it("writes without an expiry when given no ttl", async ({ expect }) => {
 		const redis = stubRedis()
-
 		await createSecondaryStorage(redis).set("key", "value")
 
 		expect(redis.set).toHaveBeenCalledWith("key", "value")
@@ -1334,7 +1321,6 @@ describe("createSecondaryStorage", () => {
 
 	it("deletes the key", async ({ expect }) => {
 		const redis = stubRedis()
-
 		await createSecondaryStorage(redis).delete("key")
 
 		expect(redis.del).toHaveBeenCalledWith("key")
@@ -1403,7 +1389,6 @@ describe("createAuth", () => {
 		expect,
 	}) => {
 		const { auth, log } = buildAuth()
-
 		auth.options.logger.log("warn", "trusted origin missing")
 
 		expect(log.warn.mock.calls).toEqual([
@@ -1434,7 +1419,6 @@ describe("createAuth", () => {
 			core: stubCore(),
 			log: stubLog(),
 		})
-
 		dropContextInit(auth)
 
 		expect(auth.options.secondaryStorage).toBeUndefined()
@@ -1559,7 +1543,6 @@ describe("createAuth", () => {
 		expect,
 	}) => {
 		const { auth } = buildAuth()
-
 		const organization = auth.options.plugins.find(
 			(p) => p.id === "organization",
 		) as unknown as {
@@ -1617,7 +1600,6 @@ describe("createAuth", () => {
 				}
 			}
 		}
-
 		await organization.options.organizationHooks.afterRemoveMember({
 			user: { id: "user-2" },
 		})
@@ -1630,7 +1612,6 @@ describe("createAuth", () => {
 			expect,
 		}) => {
 			const { auth, core } = buildAuth()
-
 			await configured(
 				auth.options.emailAndPassword.sendResetPassword,
 			)({
@@ -1655,7 +1636,6 @@ describe("createAuth", () => {
 			expect,
 		}) => {
 			const { auth, core } = buildAuth()
-
 			await auth.options.emailAndPassword.onExistingUserSignUp(
 				{ user: { email: "a@b.c" } } as never,
 			)
@@ -1673,7 +1653,6 @@ describe("createAuth", () => {
 			expect,
 		}) => {
 			const { auth, core } = buildAuth()
-
 			await configured(
 				auth.options.emailVerification
 					.sendVerificationEmail,
@@ -1699,7 +1678,6 @@ describe("createAuth", () => {
 			expect,
 		}) => {
 			const { auth, core } = buildAuth()
-
 			await configured(
 				auth.options.user.changeEmail
 					.sendChangeEmailConfirmation,
@@ -1725,7 +1703,6 @@ describe("createAuth", () => {
 			expect,
 		}) => {
 			const { auth, core } = buildAuth()
-
 			await configured(
 				auth.options.emailVerification
 					.sendVerificationEmail,
@@ -1753,7 +1730,6 @@ describe("createAuth", () => {
 			expect,
 		}) => {
 			const { auth, core } = buildAuth()
-
 			await configured(
 				auth.options.user.deleteUser
 					.sendDeleteAccountVerification,
@@ -1830,7 +1806,6 @@ describe("createAuth", () => {
 			const store = stubStore()
 			store.userOrganizationId.mockResolvedValue("org-1")
 			const { auth } = buildAuth({ store })
-
 			const result =
 				await auth.options.databaseHooks.session.create.before(
 					{
@@ -1853,7 +1828,6 @@ describe("createAuth", () => {
 			const store = stubStore()
 			store.userOrganizationId.mockResolvedValue(null)
 			const { auth } = buildAuth({ store })
-
 			const result =
 				await auth.options.databaseHooks.session.create.before(
 					{
@@ -1873,7 +1847,6 @@ describe("createAuth", () => {
 			const store = stubStore()
 			store.userOrganizationId.mockResolvedValue("org-2")
 			const { auth } = buildAuth({ store })
-
 			const result =
 				await auth.options.databaseHooks.session.update.before(
 					{ token: "t" },
@@ -1898,7 +1871,6 @@ describe("createAuth", () => {
 		}) => {
 			const store = stubStore()
 			const { auth } = buildAuth({ store })
-
 			const result =
 				await auth.options.databaseHooks.session.update.before(
 					{ token: "t" },
@@ -2077,7 +2049,6 @@ describe("createAuth", () => {
 				env: testEnv({ emailEnabled: false }),
 			})
 			const updateUser = vi.fn().mockResolvedValue({})
-
 			const answer = await auth.options.hooks.before(
 				changeEmailRequest(updateUser) as never,
 			)
@@ -2094,7 +2065,6 @@ describe("createAuth", () => {
 		}) => {
 			const { auth } = buildAuth()
 			const updateUser = vi.fn().mockResolvedValue({})
-
 			const answer = await auth.options.hooks.before(
 				changeEmailRequest(updateUser) as never,
 			)
@@ -2105,7 +2075,6 @@ describe("createAuth", () => {
 
 		it("signs out of this service only", async ({ expect }) => {
 			const { auth } = buildAuth()
-
 			const answer = await auth.options.hooks.before({
 				path: "/sign-out",
 				body: {},
@@ -2161,7 +2130,6 @@ describe("createAuth", () => {
 			const createOrganization = vi
 				.spyOn(auth.api, "createOrganization")
 				.mockResolvedValue(null as never)
-
 			await auth.options.databaseHooks.user.create.after(
 				{ id: "user-1" } as never,
 				{} as never,
@@ -2187,7 +2155,6 @@ describe("createAuth", () => {
 				auth.api,
 				"createOrganization",
 			)
-
 			await auth.options.databaseHooks.user.create.after(
 				{ id: "admin-1" } as never,
 				undefined as never,
@@ -2307,7 +2274,6 @@ describe("createAuth", () => {
 					Promise.reject(new Error("offline")),
 				),
 			)
-
 			const { auth } = buildAuth({
 				env: testEnv({
 					oidc: OIDC,

@@ -19,15 +19,23 @@ export const webUrl = `http://127.0.0.1:${webPort}`
 // where the data volume is mounted; generated secrets live beneath it.
 export const dataDir = "/oxynote/data"
 
+// the parts of the data volume, by their names in it.
+export const postgresDir = "postgres"
+export const secretsDir = "secrets"
+export const objectsDir = "object-storage"
+export const searchDir = "search"
+// the embedded database's password, in secretsDir.
+export const databasePasswordFile = "database-password"
+
 // where core keeps uploaded objects when no object store is configured.
 // It sits on the data volume, so the files survive a restart like the
 // secrets do.
-const objectStorageLocalPath = `${dataDir}/object-storage`
+const objectStorageLocalPath = `${dataDir}/${objectsDir}`
 
 // where core keeps the search index. It is a cache of the database that
 // core rebuilds when it is missing, and it sits on the data volume so a
 // restart does not pay for that rebuild.
-const searchIndexPath = `${dataDir}/search`
+const searchIndexPath = `${dataDir}/${searchDir}`
 
 // the embedded PostgreSQL, run when no external DSN is configured. It
 // listens on a unix socket and on no TCP port at all; the port only names
@@ -35,12 +43,15 @@ const searchIndexPath = `${dataDir}/search`
 // and its database share one name.
 export const postgresPort = 5432
 export const postgresSocketDir = "/tmp/postgresql"
-export const postgresDataDir = `${dataDir}/postgres`
+export const postgresDataDir = `${dataDir}/${postgresDir}`
 export const postgresDatabase = "oxynote"
 
 // the fixed path a GitHub App's private key is mounted at when the
 // integration is enabled.
 const githubPrivateKeyPath = "/oxynote/github/private-key.pem"
+
+// the base URL of the release API, which tells core about newer releases.
+const releaseApiUrl = "https://oxynote.io"
 
 export interface SentryDsns {
 	webDsn: string
@@ -61,6 +72,7 @@ export interface ChildEnvs {
 const webDocumentationLinks = {
 	NUXT_PUBLIC_DOCS_URL: "https://github.com/oxynote/oxynote",
 	NUXT_PUBLIC_LINK_TO_MORE_INFO_ABOUT_PRODUCT: "https://oxynote.io",
+	NUXT_PUBLIC_GITHUB_REPOSITORY_URL: "https://github.com/oxynote/oxynote",
 	NUXT_PUBLIC_POSTGRESQL_READ_ONLY_USER_SETUP_GUIDE_URL:
 		"https://tableplus.com/blog/2018/04/postgresql-how-to-create-read-only-user.html",
 	NUXT_PUBLIC_SUPABASE_READ_ONLY_USER_SETUP_GUIDE_URL:
@@ -71,6 +83,8 @@ const webDocumentationLinks = {
 		"https://guide.trevor.io/hc/en-us/articles/6843804879261-Creating-a-read-only-database-user-in-MySQL",
 	NUXT_PUBLIC_PROMETHEUS_QUERY_GUIDE_URL:
 		"https://prometheus.io/docs/prometheus/latest/querying/basics/",
+	NUXT_PUBLIC_VICTORIAMETRICS_QUERY_GUIDE_URL:
+		"https://docs.victoriametrics.com/victoriametrics/keyconcepts/#metricsql",
 	NUXT_PUBLIC_POSTGRESQL_QUERY_GUIDE_URL:
 		"https://www.postgresql.org/docs/current/sql-select.html",
 	NUXT_PUBLIC_MYSQL_QUERY_GUIDE_URL:
@@ -118,6 +132,7 @@ export function buildChildEnvs(
 	config: Config,
 	secrets: Secrets,
 	bakedSentryDsns: SentryDsns,
+	imageVersion: string,
 	inheritedEnv: Record<string, string>,
 ): ChildEnvs {
 	const publicCoreUrl = `${config.publicOrigin}/core`
@@ -157,6 +172,7 @@ export function buildChildEnvs(
 			config.changeDetection?.url ?? "",
 		OXYNOTE_CORE_CHANGEDETECTION_API_KEY:
 			config.changeDetection?.apiKey ?? "",
+		OXYNOTE_CORE_RELEASE_API_URL: releaseApiUrl,
 		OXYNOTE_CORE_SERVER_PUBLIC_URL: publicCoreUrl,
 		OXYNOTE_CORE_BASE_APP_URL: config.publicOrigin,
 		OXYNOTE_CORE_SERVER_MCP_RESOURCE_URL: mcpResourceUrl,
@@ -190,6 +206,7 @@ export function buildChildEnvs(
 		OXYNOTE_CORE_EMAIL_SMTP_TLS: config.smtp?.tls ?? "",
 		OXYNOTE_CORE_EMAIL_FROM_ADDRESS: config.emailFromAddress,
 		OXYNOTE_CORE_SENTRY_DSN: sentryDsns.coreDsn,
+		OXYNOTE_CORE_APP_VERSION: imageVersion,
 		OXYNOTE_CORE_LOG_LEVEL: config.logLevel,
 	}
 
@@ -248,6 +265,7 @@ export function buildChildEnvs(
 		// node trusts these besides its public CAs.
 		NODE_EXTRA_CA_CERTS: config.oidcLogin?.caCertsPath ?? "",
 		SENTRY_DSN: sentryDsns.authRealtimeDsn,
+		OXYNOTE_AUTH_REALTIME_APP_VERSION: imageVersion,
 	}
 
 	const web: Record<string, string> = {
@@ -264,6 +282,7 @@ export function buildChildEnvs(
 		NUXT_CORE_API_INTERNAL_HTTP_URL: coreUrl,
 		NUXT_AUTH_REALTIME_API_INTERNAL_HTTP_URL: authRealtimeUrl,
 		NUXT_PUBLIC_SENTRY_DSN: sentryDsns.webDsn,
+		NUXT_PUBLIC_APP_VERSION: imageVersion,
 		NUXT_PUBLIC_TERMS_OF_SERVICE_URL: config.termsOfServiceUrl,
 		NUXT_PUBLIC_PRIVACY_POLICY_URL: config.privacyPolicyUrl,
 		...webDocumentationLinks,

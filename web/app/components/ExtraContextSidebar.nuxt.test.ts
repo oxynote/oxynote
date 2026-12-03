@@ -27,7 +27,6 @@ describe("<ExtraContextSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubViewportMatches(false)
-
 		const wrapper = await mountPanel(false)
 
 		expect(wrapper.html()).toContain("grid-cols-[0rem]")
@@ -40,7 +39,6 @@ describe("<ExtraContextSidebar>", { concurrent: false }, () => {
 	}) => {
 		stubViewportMatches(false)
 		page.mounted = ref(false)
-
 		const wrapper = await mountPanel(false)
 
 		expect(wrapper.html()).toContain("max-[78.125rem]:hidden")
@@ -50,7 +48,6 @@ describe("<ExtraContextSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubViewportMatches(false)
-
 		const wrapper = await mountPanel(false)
 
 		expect(wrapper.html()).not.toContain("max-[78.125rem]:hidden")
@@ -60,7 +57,6 @@ describe("<ExtraContextSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubViewportMatches(false)
-
 		const wrapper = await mountPanel(true)
 
 		expect(wrapper.html()).toContain("grid-cols-[clamp(20rem,22dvw,26.25rem)]")
@@ -73,7 +69,6 @@ describe("<ExtraContextSidebar>", { concurrent: false }, () => {
 	}) => {
 		stubViewportMatches(false)
 		seedPersistentState("sidebar-state", false)
-
 		const wrapper = await mountPanel(true)
 
 		expect(positioned(wrapper).getAttribute("style")).toContain("left: 0px")
@@ -83,7 +78,6 @@ describe("<ExtraContextSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubViewportMatches(false)
-
 		const wrapper = await mountPanel(false)
 
 		expect(wrapper.find("[data-content]").exists()).toBe(true)
@@ -93,7 +87,6 @@ describe("<ExtraContextSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubViewportMatches(true)
-
 		await mountPanel(false)
 
 		expect(
@@ -105,7 +98,6 @@ describe("<ExtraContextSidebar>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		stubViewportMatches(true)
-
 		await mountPanel(true)
 
 		const sheet = document.body.querySelector("[data-slot='sheet-content']")

@@ -41,8 +41,10 @@ callbacks), `roles.ts` (the member roles, mirrored by web),
 `flushDocument`), `routes.ts` (`createRoutes` → Hono app), `operations.ts`
 (pure: assistant edit ops on a Y.Doc), `validate.ts` (pure: checks those ops
 against the editor schema), `ydocument.ts` (pure: replacing Y.Doc
-content), `schema/` (ProseMirror schema mirroring web's tiptap extensions),
-`sentry.ts` and `bundle.ts` (docker entry: sentry + index in one bundle).
+content), `transactions.ts` (pure: which parts a Y transaction changed,
+comments left out), `schema/` (ProseMirror schema mirroring web's tiptap
+extensions), `sentry.ts` and `bundle.ts` (docker entry: sentry + index in
+one bundle).
 
 - A module never reads `process.env`; it takes an `Env`. `loadEnv` runs once
   in `index.ts`. `src/sentry.ts` is the exception: node loads it via

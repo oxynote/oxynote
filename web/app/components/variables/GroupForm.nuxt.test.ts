@@ -102,7 +102,6 @@ describe("<GroupForm>", { concurrent: false }, () => {
 		const calls = mockEndpoint("POST", GROUPS_URL, () => ({}))
 		const wrapper = await mountForm(null)
 		await wrapper.get("input").setValue("Environment")
-
 		await wrapper.get("form").trigger("submit")
 
 		await waitForValidation(() => {
@@ -114,7 +113,6 @@ describe("<GroupForm>", { concurrent: false }, () => {
 	it("asks for a name before it creates a group", async ({ expect }) => {
 		const calls = mockEndpoint("POST", GROUPS_URL, () => ({}))
 		const wrapper = await mountForm(null)
-
 		await wrapper.get("form").trigger("submit")
 
 		await waitForValidation(() => {
@@ -141,7 +139,6 @@ describe("<GroupForm>", { concurrent: false }, () => {
 
 	it("asks to delete the group", async ({ expect }) => {
 		const wrapper = await mountForm(GROUP_ENV)
-
 		await findButtonByText(
 			wrapper,
 			t("variable.group-form.delete-button"),
@@ -162,11 +159,10 @@ describe("<GroupForm>", { concurrent: false }, () => {
 	it("raises a toast when the group cannot be saved", async ({ expect }) => {
 		mockTree(fullTree())
 		const calls = mockEndpoint("POST", GROUPS_URL, () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountForm(null)
 		await wrapper.get("input").setValue("Incidents")
-
 		await wrapper.get("form").trigger("submit")
 
 		await waitForValidation(() => {
@@ -189,7 +185,6 @@ describe("<GroupForm>", { concurrent: false }, () => {
 		mockEndpoint("POST", GROUPS_URL, (_call, event) => refuseForRole(event))
 		const wrapper = await mountForm(null)
 		await wrapper.get("input").setValue("Incidents")
-
 		await wrapper.get("form").trigger("submit")
 
 		await waitForValidation(() => {
@@ -212,7 +207,6 @@ describe("<GroupForm>", { concurrent: false }, () => {
 			() => null,
 		)
 		const wrapper = await mountForm(GROUP_DEPLOYS)
-
 		await findButtonByText(wrapper, t("variable.actions.back")).trigger("click")
 
 		expect(wrapper.emitted("close")).toHaveLength(1)

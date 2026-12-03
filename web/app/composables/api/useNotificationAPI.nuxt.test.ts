@@ -81,7 +81,6 @@ describe("useNotificationAPI", { concurrent: false }, () => {
 			const listCalls = mockEndpoint("GET", "/api/notifications", () => page)
 			const api = makeNotificationAPI()
 			const list = runInApp(() => api.useFetchManyNotifications({ limit: 10 }))
-
 			const result = await list.refresh()
 
 			expect(result.data).toEqual(makePages(page))
@@ -121,7 +120,6 @@ describe("useNotificationAPI", { concurrent: false }, () => {
 			const list = runInApp(() => api.useFetchManyNotifications({ limit: 10 }))
 			await list.refresh()
 			await list.loadNextPage()
-
 			await list.refetch()
 
 			expect(list.data.value?.pages).toHaveLength(2)
@@ -184,7 +182,6 @@ describe("useNotificationAPI", { concurrent: false }, () => {
 			)
 			seedPages(LIST_KEY_B, makePage([makeNotification("n3", false)]))
 			const api = makeNotificationAPI()
-
 			await api.markNotificationsRead.mutateAsync({ ids: [] })
 
 			expect(readStates(LIST_KEY_A)).toEqual([[true, true], [true]])
@@ -228,7 +225,6 @@ describe("useNotificationAPI", { concurrent: false }, () => {
 			)
 			seedPages(LIST_KEY_B, makePage([makeNotification("n3", false)]))
 			const api = makeNotificationAPI()
-
 			await api.markNotificationsRead.mutateAsync({ ids: ["n1", "n3", "n5"] })
 
 			expect(readStates(LIST_KEY_A)).toEqual([
@@ -259,7 +255,7 @@ describe("useNotificationAPI", { concurrent: false }, () => {
 				"PUT",
 				"/api/notifications/read-status",
 				() => {
-					throw createError({ statusCode: 500 })
+					throw createError({ status: 500 })
 				},
 			)
 			seedPages(
@@ -330,7 +326,7 @@ describe("useNotificationAPI", { concurrent: false }, () => {
 			expect(readStates(LIST_KEY_A)).toEqual([[true]])
 			const divergent = makePage([makeNotification("n9", false)])
 			seedPages(LIST_KEY_A, divergent)
-			rejectPut(createError({ statusCode: 500 }))
+			rejectPut(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(getPages(LIST_KEY_A)).toEqual(makePages(divergent))
@@ -386,7 +382,7 @@ describe("useNotificationAPI", { concurrent: false }, () => {
 			// the optimistic update; only the seeded entry was touched
 			expect(getPages(LIST_KEY_A)).toBeUndefined()
 			expect(readStates(LIST_KEY_B)).toEqual([[true]])
-			rejectPut(createError({ statusCode: 500 }))
+			rejectPut(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			// the data-less entry is filtered from the rollback comparison

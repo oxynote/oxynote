@@ -87,7 +87,6 @@ function makeDoc(): PMNode {
 describe("setDraggingNodeInAwareness", () => {
 	it("broadcasts the dragged node uid", ({ expect }) => {
 		const { provider, setLocalStateField } = makeProvider(new Map())
-
 		setDraggingNodeInAwareness(provider, "n1")
 
 		expect(setLocalStateField).toHaveBeenCalledExactlyOnceWith(
@@ -98,7 +97,6 @@ describe("setDraggingNodeInAwareness", () => {
 
 	it("clears the dragging state with null", ({ expect }) => {
 		const { provider, setLocalStateField } = makeProvider(new Map())
-
 		setDraggingNodeInAwareness(provider, null)
 
 		expect(setLocalStateField).toHaveBeenCalledExactlyOnceWith(
@@ -173,7 +171,6 @@ describe("isEditingNodeInAwarenessOfType", () => {
 describe("setEditingNodeInAwareness", () => {
 	it("broadcasts the edited node info", ({ expect }) => {
 		const { provider, setLocalStateField } = makeProvider(new Map())
-
 		setEditingNodeInAwareness(provider, { uid: "n1", type: "paragraph" })
 
 		expect(setLocalStateField).toHaveBeenCalledExactlyOnceWith(
@@ -408,7 +405,6 @@ describe("RemoteDeleteSelectionGuard", () => {
 
 	it("appends nothing for local changes", ({ expect }) => {
 		const { state } = makeGuardedState()
-
 		const result = state.applyTransaction(state.tr.delete(1, 6))
 
 		expect(result.transactions).toHaveLength(1)
@@ -419,7 +415,6 @@ describe("RemoteDeleteSelectionGuard", () => {
 		expect,
 	}) => {
 		const { state } = makeGuardedState()
-
 		const result = state.applyTransaction(remoteDelete(state))
 
 		expect(result.transactions).toHaveLength(1)
@@ -430,7 +425,6 @@ describe("RemoteDeleteSelectionGuard", () => {
 		expect,
 	}) => {
 		const { state, guardPlugin } = makeGuardedState()
-
 		// the document "hello world" spans positions 0-13
 		const tr = invokeGuard(guardPlugin, state, { from: 99, to: 99 })
 
@@ -440,7 +434,6 @@ describe("RemoteDeleteSelectionGuard", () => {
 
 	it("re-anchors a selection whose head is out of range", ({ expect }) => {
 		const { state, guardPlugin } = makeGuardedState()
-
 		const tr = invokeGuard(guardPlugin, state, { from: 3, to: 99 })
 
 		expect(tr?.selection.from).toBe(3)

@@ -16,6 +16,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 	"github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 )
 
@@ -47,6 +48,9 @@ type Options struct {
 	// WWW-Authenticate challenges is derived from it. Empty turns the
 	// MCP surface off.
 	ResourceURL string
+
+	// Version specifies the version reported to MCP clients.
+	Version string
 }
 
 // Enabled reports whether the MCP surface is served.
@@ -73,6 +77,7 @@ type Handler struct {
 	man     Manager
 	db      DB
 	handler http.Handler
+	version string
 }
 
 // NewHandler creates a fresh instance of Handler.
@@ -93,9 +98,10 @@ func NewHandler(
 	}
 
 	h := &Handler{
-		log: log.With("component", "mcp-handler"),
-		man: man,
-		db:  db,
+		log:     log.With("component", "mcp-handler"),
+		man:     man,
+		db:      db,
+		version: opts.Version,
 	}
 
 	streamable := mcp.NewStreamableHTTPHandler(
@@ -148,10 +154,10 @@ func resourceMetadataURL(resource string) (string, error) {
 //
 //go:generate ../../../../scripts/codegen/mock -t internal Manager
 type Manager interface {
-	// ToolSet should build the tool registry scoped to the given
-	// (organization, user) pair, holding only the tools the given
-	// role may call.
-	ToolSet(orgID, userID string, role org.Role) *tools.Set
+	// ToolSet should build the tool registry scoped to the organization
+	// and the actor working in it, holding only the tools the given role
+	// may call.
+	ToolSet(orgID string, actor activity.Actor, role org.Role) *tools.Set
 }
 
 // DB is the persistence surface the MCP resources require. The db

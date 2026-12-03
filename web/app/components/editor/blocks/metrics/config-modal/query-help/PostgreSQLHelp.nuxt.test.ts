@@ -26,7 +26,6 @@ describe("<PostgreSQLHelp>", () => {
 
 	it("links to the official documentation", async ({ expect }) => {
 		const wrapper = await mountSuspended(PostgreSQLHelp)
-
 		const link = wrapper.get("a")
 
 		expect(link.text()).toBe(

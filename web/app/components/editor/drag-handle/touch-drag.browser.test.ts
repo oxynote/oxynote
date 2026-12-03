@@ -79,7 +79,6 @@ describe("startTouchDrag", { concurrent: false }, () => {
 		const { handle, block, preview } = mountBlock()
 		const onDragStart = vi.fn()
 		handle.addEventListener("dragstart", onDragStart)
-
 		const drag = startTouchDrag(
 			handle,
 			block,
@@ -106,7 +105,6 @@ describe("startTouchDrag", { concurrent: false }, () => {
 			e.preventDefault()
 		})
 		const copyBlock = vi.fn(() => preview)
-
 		const drag = startTouchDrag(handle, block, copyBlock, HELD_AT, LIST_ITEM)
 
 		expect.soft(drag).toBeNull()
@@ -120,7 +118,6 @@ describe("startTouchDrag", { concurrent: false }, () => {
 		const { handle, block, preview } = mountBlock()
 		const onDragStart = vi.fn()
 		handle.addEventListener("dragstart", onDragStart)
-
 		startTouchDrag(handle, block, () => preview, HELD_AT, {
 			textLeft: 50,
 			editorLeft: 10,
@@ -140,7 +137,6 @@ describe("startTouchDrag", { concurrent: false }, () => {
 			HELD_AT,
 			LIST_ITEM,
 		)
-
 		drag?.move(touchPointer("pointermove", 80, 300))
 
 		expect.soft(preview.isConnected).toBe(true)
@@ -163,7 +159,6 @@ describe("startTouchDrag", { concurrent: false }, () => {
 			HELD_AT,
 			LIST_ITEM,
 		)
-
 		drag?.move(touchPointer("pointermove", 96, 418))
 
 		expect(onDragOver).toHaveBeenCalledExactlyOnceWith(
@@ -187,7 +182,6 @@ describe("startTouchDrag", { concurrent: false }, () => {
 			HELD_AT,
 			LIST_ITEM,
 		)
-
 		drag?.move(touchPointer("pointermove", 0, 120))
 
 		expect(onDragOver).toHaveBeenCalledExactlyOnceWith(
@@ -201,7 +195,6 @@ describe("startTouchDrag", { concurrent: false }, () => {
 	])("keeps $name preview from widening the page", ({ input }, { expect }) => {
 		const { handle, block, preview } = mountBlock()
 		const drag = startTouchDrag(handle, block, () => preview, HELD_AT, input)
-
 		drag?.move(touchPointer("pointermove", 5000, 120))
 
 		expect(preview.style.left).toBe(
@@ -216,7 +209,6 @@ describe("startTouchDrag", { concurrent: false }, () => {
 		handle.addEventListener("dragstart", onDragStart)
 		target.addEventListener("dragover", onDragOver)
 		const drag = startTouchDrag(handle, block, () => preview, HELD_AT, null)
-
 		drag?.move(touchPointer("pointermove", 96, 418))
 
 		expect
@@ -241,7 +233,6 @@ describe("startTouchDrag", { concurrent: false }, () => {
 		const onDragOver = vi.fn()
 		target.addEventListener("dragover", onDragOver)
 		const drag = startTouchDrag(handle, block, () => preview, HELD_AT, null)
-
 		drag?.move(touchPointer("pointermove", 96, 418))
 
 		expect(onDragOver).toHaveBeenCalledOnce()
@@ -252,7 +243,6 @@ describe("startTouchDrag", { concurrent: false }, () => {
 	}) => {
 		const { handle, block, preview } = mountBlock()
 		const drag = startTouchDrag(handle, block, () => preview, HELD_AT, null)
-
 		drag?.move(touchPointer("pointermove", 200, 300))
 
 		expect.soft(preview.style.left).toBe("160px")
@@ -271,7 +261,6 @@ describe("startTouchDrag", { concurrent: false }, () => {
 			HELD_AT,
 			LIST_ITEM,
 		)
-
 		drag?.drop(touchPointer("pointermove", 96, 418))
 
 		expect.soft(events).toEqual(["drop@target", "dragend@handle"])
@@ -297,7 +286,6 @@ describe("startTouchDrag", { concurrent: false }, () => {
 			LIST_ITEM,
 		)
 		drag?.move(touchPointer("pointermove", 96, 418))
-
 		drag?.cancel()
 
 		expect.soft(events).toEqual(["dragleave@target", "dragend@handle"])
@@ -344,7 +332,6 @@ describe("startTouchDrag", { concurrent: false }, () => {
 			LIST_ITEM,
 		)
 		drag?.move(touchPointer("pointermove", 60, 300))
-
 		vi.advanceTimersToNextFrame()
 
 		expect(scrollBy).not.toHaveBeenCalled()
@@ -381,7 +368,6 @@ describe("startTouchDrag", { concurrent: false }, () => {
 			first.dispatchEvent(touchPointer("pointerdown", from.x, from.y))
 			await vi.advanceTimersByTimeAsync(300)
 			document.dispatchEvent(touchPointer("pointermove", to.x, to.y))
-
 			document.dispatchEvent(touchPointer("pointerup", to.x, to.y))
 
 			expect(editor.state.doc.toString()).toBe(
@@ -392,7 +378,6 @@ describe("startTouchDrag", { concurrent: false }, () => {
 		it("moves another block after the first touch drag", async ({ expect }) => {
 			const editor = mountEditor()
 			await touchDragParagraph(editor, 0, 2)
-
 			await touchDragParagraph(editor, 0, 2)
 
 			expect
@@ -420,7 +405,6 @@ describe("startTouchDrag", { concurrent: false }, () => {
 			}
 
 			const start = centerOf(held)
-
 			// the gap below "b" takes a drop into the nested list and one
 			// into the outer list, told apart by how far left the drag is
 			await touchDragTo(held, start, {
@@ -441,7 +425,6 @@ describe("startTouchDrag", { concurrent: false }, () => {
 			}
 
 			const start = centerOf(held)
-
 			// only a gap takes a drop outside the list the item came from, and
 			// the preview lies over the drag point all the way there
 			await touchDragTo(held, start, {
@@ -486,12 +469,10 @@ describe("startTouchDrag", { concurrent: false }, () => {
 
 			const start = centerOf(held)
 			const target = other.getBoundingClientRect()
-
 			await touchDragTo(held, start, {
 				x: start.x,
 				y: input.landing === "bottom" ? target.bottom - 10 : target.top + 10,
 			})
-
 			// a grid drop keeps the blocks in document order and changes
 			// their stored places instead. So the test reads the new order
 			// from the stacked layout.
@@ -543,7 +524,6 @@ describe("startTouchDrag", { concurrent: false }, () => {
 
 			const start = centerOf(held)
 			const target = other.getBoundingClientRect()
-
 			await touchDragTo(held, start, {
 				x: start.x,
 				y: target.top + target.height * input.landing,

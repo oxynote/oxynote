@@ -6,8 +6,8 @@ import {
 	mockEndpoint,
 } from "~/composables/api/test-helpers"
 import ActionModal from "./ActionModal.vue"
-import WorkspaceURLChangeAction from "./WorkspaceURLChangeAction.vue"
-import type { OrganizationMember } from "./workspace"
+import WorkspaceURLChangeAction from "./general/WorkspaceURLChangeAction.vue"
+import type { OrganizationMember } from "./members/workspace"
 import {
 	clearTeleportedOverlays,
 	emitFrom,
@@ -121,7 +121,6 @@ describe("<ActionModal>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedAuthAccounts(["github"])
-
 		await mountModal({ modelValue: "password-change" })
 
 		expect(dialogText()).toContain(
@@ -137,7 +136,6 @@ describe("<ActionModal>", { concurrent: false }, () => {
 			members: Array.from({ length: 5 }, (_, i) => ({ id: `m${i}` })),
 			invitations: [],
 		})
-
 		await mountModal({ modelValue: "workspace-invitation" })
 
 		expect(dialogText()).toContain(
@@ -156,7 +154,6 @@ describe("<ActionModal>", { concurrent: false }, () => {
 			members: Array.from({ length: 5 }, (_, i) => ({ id: `m${i}` })),
 			invitations: [],
 		})
-
 		await mountModal({ modelValue: "workspace-invitation" })
 
 		expect(dialogText()).not.toContain(
@@ -173,6 +170,20 @@ describe("<ActionModal>", { concurrent: false }, () => {
 			t("settings.action-modals.workspace-member-removal.title"),
 		)
 		expect(dialogText()).toContain("Linus")
+	})
+
+	it("titles the removal of a pending invitation as a revocation", async ({
+		expect,
+	}) => {
+		await mountModal({
+			modelValue: "workspace-member-removal",
+			opts: { ...MEMBER, invitationPending: true },
+		})
+
+		expect(dialogText()).toContain(
+			t("settings.action-modals.workspace-invitation-revocation.title"),
+		)
+		expect(dialogText()).toContain("linus@oxynote.test")
 	})
 
 	it("renders nothing for a member removal without a member", async ({

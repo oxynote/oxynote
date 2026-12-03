@@ -48,6 +48,19 @@ tests:
               drop:
                 - ALL
 
+  - it: lets the SCC pick the uid on OpenShift and OKD
+    capabilities:
+      apiVersions:
+        - security.openshift.io/v1
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+
   - it: mounts the data PVC and an emptyDir on /tmp
     asserts:
       - contains:
@@ -218,6 +231,8 @@ tests:
         a: b
       podLabels:
         team: docs
+      imagePullSecrets:
+        - name: regcred
     asserts:
       - equal:
           path: spec.template.spec.containers[0].resources
@@ -257,3 +272,32 @@ tests:
           value:
             app.kubernetes.io/name: oxynote
             app.kubernetes.io/instance: RELEASE-NAME
+      - equal:
+          path: spec.template.spec.imagePullSecrets
+          value:
+            - name: regcred
+
+  - it: leaves DNS to the cluster by default
+    asserts:
+      - notExists:
+          path: spec.template.spec.dnsPolicy
+      - notExists:
+          path: spec.template.spec.dnsConfig
+
+  - it: sets the DNS policy and config
+    set:
+      dnsPolicy: ClusterFirst
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "2"
+    asserts:
+      - equal:
+          path: spec.template.spec.dnsPolicy
+          value: ClusterFirst
+      - equal:
+          path: spec.template.spec.dnsConfig
+          value:
+            options:
+              - name: ndots
+                value: "2"

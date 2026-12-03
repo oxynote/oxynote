@@ -49,7 +49,6 @@ describe("useHookActions", { concurrent: false }, () => {
 			() => ({ id: HOOK_ID }),
 		)
 		const { actions, close } = await mountActions(null)
-
 		const done = await actions.create(SETTINGS)
 
 		expect(done).toBe(true)
@@ -72,7 +71,6 @@ describe("useHookActions", { concurrent: false }, () => {
 			() => ({ id: HOOK_ID }),
 		)
 		const { actions, close } = await mountActions(null)
-
 		const done = await actions.create(SETTINGS)
 
 		expect(done).toBe(false)
@@ -83,7 +81,6 @@ describe("useHookActions", { concurrent: false }, () => {
 	it("says so when the hook cannot be created", async ({ expect }) => {
 		mockEndpoint("POST", `/api/documents/${DOCUMENT_ID}/hooks`, failing)
 		const { actions } = await mountActions(null)
-
 		const done = await actions.create(SETTINGS)
 
 		expect(done).toBe(false)
@@ -97,7 +94,6 @@ describe("useHookActions", { concurrent: false }, () => {
 	}) => {
 		mockEndpoint("POST", `/api/documents/${DOCUMENT_ID}/hooks`, refused)
 		const { actions } = await mountActions(null)
-
 		const done = await actions.create(SETTINGS)
 
 		expect(done).toBe(false)
@@ -111,7 +107,6 @@ describe("useHookActions", { concurrent: false }, () => {
 	}) => {
 		mockEndpoint("PUT", HOOK_PATH, refused)
 		const { actions } = await mountActions()
-
 		const done = await actions.update(SETTINGS)
 
 		expect(done).toBe(false)
@@ -125,7 +120,6 @@ describe("useHookActions", { concurrent: false }, () => {
 	}) => {
 		const calls = mockEndpoint("PUT", HOOK_PATH, () => ({ id: HOOK_ID }))
 		const { actions, close } = await mountActions()
-
 		const done = await actions.update(SETTINGS)
 
 		expect(done).toBe(true)
@@ -148,7 +142,6 @@ describe("useHookActions", { concurrent: false }, () => {
 	])("says so when $name fails", async ({ input, expected }, { expect }) => {
 		mockEndpoint("PUT", HOOK_PATH, failing)
 		const { actions } = await mountActions()
-
 		const done = await actions.update(SETTINGS, input)
 
 		expect(done).toBe(false)
@@ -160,7 +153,6 @@ describe("useHookActions", { concurrent: false }, () => {
 	it("updates nothing without a hook", async ({ expect }) => {
 		const calls = mockEndpoint("PUT", HOOK_PATH, () => ({ id: HOOK_ID }))
 		const { actions, close } = await mountActions(null)
-
 		const done = await actions.update(SETTINGS)
 
 		expect(done).toBe(false)
@@ -171,7 +163,6 @@ describe("useHookActions", { concurrent: false }, () => {
 	it("deletes the hook after closing the menu", async ({ expect }) => {
 		const calls = mockEndpoint("DELETE", HOOK_PATH, () => null)
 		const { actions, close } = await mountActions()
-
 		const done = await actions.remove()
 
 		expect(done).toBe(true)
@@ -182,7 +173,6 @@ describe("useHookActions", { concurrent: false }, () => {
 	it("says so when the hook cannot be deleted", async ({ expect }) => {
 		mockEndpoint("DELETE", HOOK_PATH, failing)
 		const { actions } = await mountActions()
-
 		const done = await actions.remove()
 
 		expect(done).toBe(false)
@@ -194,7 +184,6 @@ describe("useHookActions", { concurrent: false }, () => {
 	it("deletes nothing without a hook", async ({ expect }) => {
 		const calls = mockEndpoint("DELETE", HOOK_PATH, () => null)
 		const { actions, close } = await mountActions(null)
-
 		const done = await actions.remove()
 
 		expect(done).toBe(false)
@@ -207,7 +196,6 @@ describe("useHookActions", { concurrent: false }, () => {
 			id: HOOK_ID,
 		}))
 		const { actions, close } = await mountActions()
-
 		const done = await actions.reset()
 
 		expect(done).toBe(true)
@@ -220,7 +208,6 @@ describe("useHookActions", { concurrent: false }, () => {
 	it("says so when the hook cannot be reset", async ({ expect }) => {
 		mockEndpoint("PUT", `${HOOK_PATH}/reset`, failing)
 		const { actions } = await mountActions()
-
 		const done = await actions.reset()
 
 		expect(done).toBe(false)
@@ -279,7 +266,6 @@ describe("useHookActions", { concurrent: false }, () => {
 			id: HOOK_ID,
 		}))
 		const { actions, close } = await mountActions(null)
-
 		const done = await actions.reset()
 
 		expect(done).toBe(false)

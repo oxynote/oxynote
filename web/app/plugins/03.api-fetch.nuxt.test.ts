@@ -124,7 +124,6 @@ describe("03.api-fetch", { concurrent: false }, () => {
 
 	it("provides one client per backend api", ({ expect }) => {
 		const { created, clients } = arrangeFetch()
-
 		// the plugin type is a union with the void/promise setup variants;
 		// this plugin synchronously returns its provide block
 		const result = plugin(useNuxtApp()) as unknown as {
@@ -184,7 +183,6 @@ describe("03.api-fetch", { concurrent: false }, () => {
 	it("ignores non-401 error responses", async ({ expect }) => {
 		const { created } = arrangeFetch()
 		void plugin(useNuxtApp())
-
 		await created[0]?.onResponseError?.({
 			response: new Response(null, { status: 500 }),
 		})
@@ -263,7 +261,6 @@ describe("03.api-fetch", { concurrent: false }, () => {
 	it("leaves another 403 to its caller", async ({ expect }) => {
 		const { created } = arrangeFetch()
 		void plugin(useNuxtApp())
-
 		await created[0]?.onResponseError?.({
 			response: refusal({ code: "document.branch_protected" }),
 		})
@@ -279,7 +276,6 @@ describe("redirectToLogin", { concurrent: false }, () => {
 	it("navigates to login with the encoded current path", async ({ expect }) => {
 		navigateToMock.mockReturnValue("navigated")
 		const { runWithContext, nuxtApp } = nuxtAppStub()
-
 		const result = await redirectToLogin("/docs/a b", true, nuxtApp)
 
 		expect(result).toBe("navigated")
@@ -294,7 +290,6 @@ describe("redirectToLogin", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { nuxtApp } = nuxtAppStub()
-
 		await redirectToLogin(undefined, false, nuxtApp)
 
 		expect(navigateToMock).toHaveBeenCalledExactlyOnceWith(
@@ -312,7 +307,6 @@ describe("redirectToDocId", { concurrent: false }, () => {
 	}) => {
 		navigateToMock.mockReturnValue("navigated")
 		const org = orgFetcherStub("My Org")
-
 		const result = await redirectToDocId(DOC_ID_A, org.fetcher)
 
 		expect(result).toBe("navigated")
@@ -327,7 +321,6 @@ describe("redirectToDocId", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const org = orgFetcherStub()
-
 		await redirectToDocId(DOC_ID_A, org.fetcher)
 
 		expect(navigateToMock).toHaveBeenCalledExactlyOnceWith("/", {
@@ -342,7 +335,6 @@ describe("redirectToOrgRoot", { concurrent: false }, () => {
 	it("navigates to the organization root", async ({ expect }) => {
 		navigateToMock.mockReturnValue("navigated")
 		const org = orgFetcherStub("My Org")
-
 		const result = await redirectToOrgRoot(org.fetcher)
 
 		expect(result).toBe("navigated")
@@ -356,7 +348,6 @@ describe("redirectToOrgRoot", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const org = orgFetcherStub()
-
 		await redirectToOrgRoot(org.fetcher)
 
 		expect(navigateToMock).toHaveBeenCalledExactlyOnceWith("/", {
@@ -372,7 +363,6 @@ describe("redirectToFirst", { concurrent: false }, () => {
 		navigateToMock.mockReturnValue("navigated")
 		const org = orgFetcherStub("My Org")
 		const tree = docTreeFetcherStub([{ id: DOC_ID_A, documentName: "My Doc" }])
-
 		const result = await redirectToFirst(null, org.fetcher, tree.fetcher, null)
 
 		expect(result).toBe("navigated")
@@ -389,7 +379,6 @@ describe("redirectToFirst", { concurrent: false }, () => {
 	}) => {
 		const org = orgFetcherStub("My Org")
 		const tree = docTreeFetcherStub([{ id: DOC_ID_A, documentName: "My Doc" }])
-
 		await redirectToFirst("Other Org", org.fetcher, tree.fetcher, null)
 
 		expect(org.refresh).toHaveBeenCalledTimes(0)
@@ -404,7 +393,6 @@ describe("redirectToFirst", { concurrent: false }, () => {
 	}) => {
 		const org = orgFetcherStub()
 		const tree = docTreeFetcherStub([{ id: DOC_ID_A, documentName: "My Doc" }])
-
 		await redirectToFirst(null, org.fetcher, tree.fetcher, null)
 
 		expect(tree.refresh).toHaveBeenCalledTimes(0)
@@ -418,7 +406,6 @@ describe("redirectToFirst", { concurrent: false }, () => {
 	}) => {
 		const org = orgFetcherStub("My Org")
 		const tree = docTreeFetcherStub([])
-
 		await redirectToFirst(null, org.fetcher, tree.fetcher, null)
 
 		expect(navigateToMock).toHaveBeenCalledExactlyOnceWith("/My-Org", {
@@ -432,7 +419,6 @@ describe("redirectToFirst", { concurrent: false }, () => {
 			{ id: DOC_ID_A, documentName: "My Doc" },
 			{ id: DOC_ID_B, documentName: "Other Doc" },
 		])
-
 		await redirectToFirst(null, org.fetcher, tree.fetcher, DOC_ID_A)
 
 		expect(navigateToMock).toHaveBeenCalledExactlyOnceWith(
@@ -446,7 +432,6 @@ describe("redirectToFirst", { concurrent: false }, () => {
 	}) => {
 		const org = orgFetcherStub("My Org")
 		const tree = docTreeFetcherStub([{ id: DOC_ID_A, documentName: "My Doc" }])
-
 		await redirectToFirst(null, org.fetcher, tree.fetcher, DOC_ID_A)
 
 		expect(navigateToMock).toHaveBeenCalledExactlyOnceWith("/My-Org", {

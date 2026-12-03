@@ -159,7 +159,6 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 
 	it("offers the block actions for an ordinary block", async ({ expect }) => {
 		const { editor } = makeMenuEditor()
-
 		await mountCoreMenu(editor, block("paragraph", { uid: "block-1" }))
 
 		expect(menuLabels()).toEqual([
@@ -176,7 +175,6 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 		useEditorMeta().setEditable(false)
 		useEditorStore().setBranchReviewableActionsActive(true)
 		const { editor } = makeMenuEditor()
-
 		await mountCoreMenu(editor, block("paragraph", { uid: "block-1" }))
 
 		expect(menuLabels()).toEqual([t(COPY_LINK), t(ADD_COMMENT)])
@@ -188,7 +186,6 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 		useEditorMeta().setEditable(false)
 		useEditorStore().setBranchReviewableActionsActive(true)
 		const { editor } = makeMenuEditor()
-
 		await mountCoreMenu(editor, block("paragraph", { uid: "block-1" }))
 
 		expect(menuLabels()).toEqual([t(COPY_LINK)])
@@ -199,7 +196,6 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 	}) => {
 		useEditorMeta().setEditable(false)
 		const { editor } = makeMenuEditor()
-
 		await mountCoreMenu(editor, block("paragraph", { uid: "block-1" }))
 
 		expect(menuLabels()).toEqual([t(COPY_LINK)])
@@ -209,7 +205,6 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { editor } = makeMenuEditor()
-
 		await mountCoreMenu(editor, block("splitDocumentation"))
 
 		expect(menuLabels()).toContain(
@@ -250,7 +245,6 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { editor } = makeMenuEditor()
-
 		await mountCoreMenu(editor, block("splitDocumentationParameterList"))
 
 		expect(menuLabels()).toContain(
@@ -260,7 +254,6 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 
 	it("offers the parameter actions for a parameter", async ({ expect }) => {
 		const { editor } = makeMenuEditor()
-
 		await mountCoreMenu(editor, block("splitDocumentationParameterListItem"))
 
 		expect(menuLabels()).toContain(
@@ -272,7 +265,6 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 
 	it("offers the resize action for a metric block", async ({ expect }) => {
 		const { editor } = makeMenuEditor()
-
 		await mountCoreMenu(editor, block(METRIC_BLOCK_NAME))
 
 		expect(menuLabels()).toContain(
@@ -287,9 +279,7 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { editor } = makeMenuEditor()
-
 		await mountCoreMenu(editor, block(METRIC_BLOCK_NAME))
-
 		const separators = [...document.body.querySelectorAll('[role="separator"]')]
 
 		expect(
@@ -306,7 +296,6 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 			nodeAtPos: { typeName: METRIC_BLOCK_NAME },
 			ancestorTypeNames: [BLOCK_GRID_NAME],
 		})
-
 		await mountCoreMenu(editor, block(METRIC_BLOCK_NAME))
 
 		expect(menuLabels()).toContain(t(WIDTH))
@@ -320,9 +309,7 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 			ancestorTypeNames: [BLOCK_GRID_NAME],
 			gridWidth: STACKED_GRID_PX,
 		})
-
 		await mountCoreMenu(editor, block(METRIC_BLOCK_NAME))
-
 		const separators = [...document.body.querySelectorAll('[role="separator"]')]
 
 		expect.soft(menuLabels()).not.toContain(t(WIDTH))
@@ -341,7 +328,6 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { editor } = makeMenuEditor({ nodeAtPos: null })
-
 		await mountCoreMenu(editor, block(METRIC_BLOCK_NAME))
 
 		expect(menuLabels()).not.toContain(t(WIDTH))
@@ -349,7 +335,6 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 
 	it("offers no link for a block without an id", async ({ expect }) => {
 		const { editor } = makeMenuEditor({ nodeAtPos: { attrs: {} } })
-
 		await mountCoreMenu(editor, block("paragraph"))
 
 		expect(menuLabels()).not.toContain(t(COPY_LINK))
@@ -361,7 +346,6 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 			.mockResolvedValue(undefined)
 		const { editor } = makeMenuEditor()
 		await mountCoreMenu(editor, block("paragraph", { uid: "block-1" }))
-
 		menuItem(t(COPY_LINK)).click()
 
 		expect(writeText).toHaveBeenCalledTimes(1)
@@ -371,7 +355,6 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 	it("duplicates the hovered block right after it", async ({ expect }) => {
 		const { editor, commands } = makeMenuEditor()
 		await mountCoreMenu(editor, block("paragraph", { uid: "block-1" }))
-
 		menuItem(t(DUPLICATE)).click()
 
 		expect(commandNames(commands)).toEqual(["focus", "insertContentAt", "run"])
@@ -398,7 +381,6 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 			},
 		})
 		await mountCoreMenu(editor, block("paragraph", { uid: "block-1" }))
-
 		menuItem(t(DUPLICATE)).click()
 
 		expect(commandArgs(commands, "insertContentAt")?.[1]).toEqual({
@@ -415,7 +397,6 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 			nodeAtPos: { typeName: METRIC_BLOCK_NAME, attrs: { uid: "block-1" } },
 		})
 		await mountCoreMenu(editor, block(METRIC_BLOCK_NAME, { uid: "block-1" }))
-
 		menuItem(t(DUPLICATE)).click()
 
 		expect(commandNames(commands)).toEqual([
@@ -435,7 +416,6 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 	}) => {
 		const { editor, commands } = makeMenuEditor({ nodeAtPos: null })
 		await mountCoreMenu(editor, block("paragraph", { uid: "block-1" }))
-
 		menuItem(t(DUPLICATE)).click()
 
 		expect(commands).toEqual([])
@@ -552,7 +532,6 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { editor } = makeMenuEditor()
-
 		await mountCoreMenu(editor, null)
 
 		expect(menuLabels()).toEqual([t(DUPLICATE), t(ADD_COMMENT), t(DELETE)])

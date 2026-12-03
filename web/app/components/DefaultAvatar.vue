@@ -22,10 +22,6 @@ const label = computed(() => {
 		return t("general.default-avatar.deleted-user")
 	}
 
-	if (props.kind === "invited-user") {
-		return t("general.default-avatar.invited-user")
-	}
-
 	if (props.kind === "organization") {
 		return props.name
 			? t("general.default-avatar.organization", { name: props.name })

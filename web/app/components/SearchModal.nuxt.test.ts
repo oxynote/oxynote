@@ -118,7 +118,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const calls = mockSearch(makePage([]))
-
 		await mountModal()
 
 		expect(dialogText()).toBe(t("sidebar.search.empty-state"))
@@ -128,7 +127,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 	it("sends the typed query to the search endpoint", async ({ expect }) => {
 		const calls = mockSearch(makePage([]))
 		await mountModal()
-
 		await search("runbook")
 
 		expect(calls).toHaveLength(1)
@@ -139,7 +137,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 		openDocument(DOC_ID, MAIN_ID)
 		const calls = mockSearch(makePage([]))
 		await mountModal()
-
 		await search("runbook")
 
 		expect(calls[0]?.query).toEqual({ q: "runbook", currentDocId: DOC_ID })
@@ -148,7 +145,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 	it("trims the query before searching", async ({ expect }) => {
 		const calls = mockSearch(makePage([]))
 		await mountModal()
-
 		await search("  runbook  ")
 
 		expect(calls[0]?.query).toEqual({ q: "runbook" })
@@ -159,7 +155,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 	}) => {
 		const calls = mockSearch(makePage([]))
 		await mountModal()
-
 		await search("   ")
 
 		expect(calls).toHaveLength(0)
@@ -171,7 +166,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 	])("does not search a query of $name", async ({ input }, { expect }) => {
 		const calls = mockSearch(makePage([]))
 		await mountModal()
-
 		await search(input)
 
 		expect(calls).toHaveLength(0)
@@ -439,7 +433,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 		}) => {
 			disposeMockEndpoints()
 			mockEndpoint("GET", RECENT_URL, () => {
-				throw createError({ statusCode: 400 })
+				throw createError({ status: 400 })
 			})
 
 			await mountModal()
@@ -453,7 +447,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			mockRecent([makeRecent()])
 			await mountModal()
 			await settle()
-
 			await search("r")
 
 			expect(rowTexts()).toEqual([expect.stringContaining("Runbook")])
@@ -482,7 +475,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			mockSearch(makePage([makeResult(PARENT_RESULT)]))
 			await mountModal()
 			await search("hand")
-
 			await search("")
 
 			expect(rowTexts()).toEqual([expect.stringContaining("Runbook")])
@@ -555,7 +547,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			mockRecent([makeRecent()])
 			const wrapper = await mountModal()
 			await settle()
-
 			await press("Enter")
 
 			expect(navigateToMock).not.toHaveBeenCalled()
@@ -658,7 +649,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			seedTree()
 			mockSearch(makePage([makeResult()]))
 			mockEndpoint("POST", VIEWS_URL, () => {
-				throw createError({ statusCode: 400 })
+				throw createError({ status: 400 })
 			})
 			const logged = vi.spyOn(console, "error").mockImplementation(() => {
 				// the failure is expected here
@@ -705,7 +696,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			await type("run")
 			await vi.advanceTimersByTimeAsync(DEBOUNCE_MS)
 			await flushPromises()
-
 			await vi.advanceTimersByTimeAsync(SPINNER_MIN_TIME_MS - 1)
 
 			expect(rowTexts()).toEqual([expect.stringContaining("Runbook")])
@@ -722,7 +712,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			mockSearch(makePage([makeResult()]))
 			await mountModal()
 			await search("run")
-
 			await type("runs")
 
 			expect(headerIcons()).toEqual(["lucide:search", "lucide:x"])
@@ -815,7 +804,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 	it("reports that nothing matched the query", async ({ expect }) => {
 		mockSearch(makePage([]))
 		await mountModal()
-
 		await search("nothing")
 
 		expect(dialogText()).toContain(
@@ -826,10 +814,9 @@ describe("<SearchModal>", { concurrent: false }, () => {
 
 	it("reports no results when the search fails", async ({ expect }) => {
 		mockEndpoint("GET", SEARCH_URL, () => {
-			throw createError({ statusCode: 400 })
+			throw createError({ status: 400 })
 		})
 		await mountModal()
-
 		await search("run")
 
 		expect(dialogText()).toContain(
@@ -850,7 +837,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 				]),
 			)
 			await mountModal()
-
 			await search("ru")
 
 			expect(rowTexts()).toEqual([
@@ -864,7 +850,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 		it("lists a branch the next page repeats only once", async ({ expect }) => {
 			mockSearch(makePage([makeResult(), makeResult()]))
 			await mountModal()
-
 			await search("run")
 
 			expect(rows()).toHaveLength(1)
@@ -877,7 +862,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			seedTree()
 			mockSearch(makePage([makeResult()]))
 			await mountModal()
-
 			await search("run")
 
 			expect(at(rows(), 0).textContent).toContain(
@@ -893,7 +877,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			seedAuthOrganization({ name: "Acme Corp", slug: "acme-corp" })
 			mockSearch(makePage([makeResult()]))
 			await mountModal()
-
 			await search("run")
 
 			expect(at(rows(), 0).textContent).toContain("Acme Corp")
@@ -956,7 +939,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 				]),
 			)
 			await mountModal()
-
 			await search("run")
 
 			expect(at(rows(), 0).textContent).toContain(
@@ -992,7 +974,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 				]),
 			)
 			await mountModal()
-
 			await search("run")
 
 			expect(
@@ -1018,7 +999,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 				]),
 			)
 			await mountModal()
-
 			await search("run")
 
 			expect(
@@ -1037,7 +1017,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			seedTree()
 			mockSearch(makePage([makeResult()]))
 			await mountModal()
-
 			await search("run")
 
 			expect(hrefs()).toEqual([`/Acme-Corp/Runbook-${DOC_ID}`])
@@ -1050,7 +1029,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 				makePage([makeResult({ hits: [makeHit("block 7", "Rollback")] })]),
 			)
 			await mountModal()
-
 			await search("roll")
 
 			expect(hrefs()).toEqual([
@@ -1073,7 +1051,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 				]),
 			)
 			await mountModal()
-
 			await search("roll")
 
 			expect(hrefs()).toEqual([
@@ -1088,7 +1065,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			seedAuthOrganization({ name: "Acme Corp", slug: "acme-corp" })
 			mockSearch(makePage([makeResult()]))
 			await mountModal()
-
 			await search("run")
 
 			expect(hrefs()).toEqual([`/Acme-Corp/${DOC_ID}`])
@@ -1100,7 +1076,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			seedTree()
 			mockSearch(makePage([makeResult()]))
 			await mountModal()
-
 			await search("run")
 
 			expect(hrefs()).toEqual([`/Runbook-${DOC_ID}`])
@@ -1115,7 +1090,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 				}),
 			)
 			await mountModal()
-
 			await search("run")
 
 			expect(dialogText()).toContain(
@@ -1133,7 +1107,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 				}),
 			)
 			await mountModal()
-
 			await search("run")
 
 			expect(dialogText()).toContain(
@@ -1167,7 +1140,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 				}),
 			)
 			await mountModal()
-
 			await search("run")
 
 			expect(dialogText()).toContain(
@@ -1187,7 +1159,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 		}) => {
 			mockSearch(makePage([makeResult()]))
 			await mountModal()
-
 			await search("run")
 
 			expect(dialogText()).toContain(t("sidebar.search.hints.navigate"))
@@ -1198,7 +1169,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 		it("is left out while there is nothing to count", async ({ expect }) => {
 			mockSearch(makePage([]))
 			await mountModal()
-
 			await search("run")
 
 			expect(dialogText()).not.toContain(t("sidebar.search.hints.navigate"))
@@ -1209,7 +1179,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 		it("offers the matches the page did not show", async ({ expect }) => {
 			mockSearch(makePage([makeResultWithMoreHits()]))
 			await mountModal()
-
 			await search("run")
 
 			expect(rowTexts().at(-1)).toBe(
@@ -1222,7 +1191,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 		}) => {
 			mockSearch(makePage([makeResult({ hits: [makeHit("h1", "Run it")] })]))
 			await mountModal()
-
 			await search("run")
 
 			expect(rows()).toHaveLength(2)
@@ -1340,7 +1308,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			await search("run")
 			at(rows(), 2).click()
 			await settle()
-
 			await search("runs")
 
 			expect(rowTexts()).not.toContain("Second run")
@@ -1349,7 +1316,7 @@ describe("<SearchModal>", { concurrent: false }, () => {
 		it("warns when the next matches fail to load", async ({ expect }) => {
 			mockSearch(makePage([makeResultWithMoreHits()]))
 			mockEndpoint("GET", BRANCH_SEARCH_URL, () => {
-				throw createError({ statusCode: 400 })
+				throw createError({ status: 400 })
 			})
 			await mountModal()
 			await search("run")
@@ -1458,7 +1425,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			mockSearch(makePage([]))
 			await mountModal()
 			await search("run")
-
 			await press("ArrowDown")
 
 			expect(selectedRows()).toEqual([])
@@ -1484,7 +1450,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			await search("run")
 			await press("ArrowDown")
 			await press("ArrowDown")
-
 			await press("Enter")
 
 			expect(navigateToMock).toHaveBeenCalledExactlyOnceWith(
@@ -1545,7 +1510,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			mockSearch(makePage([]))
 			const wrapper = await mountModal()
 			await search("run")
-
 			await press("Enter")
 
 			expect(navigateToMock).not.toHaveBeenCalled()
@@ -1560,7 +1524,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 		])("$name", async ({ input }, { expect }) => {
 			mockSearch(makePage([makeResult()], { nextToken: input }))
 			await mountModal()
-
 			await search("run")
 
 			expect(infiniteScroll.canLoadMore()).toBe(input !== null)
@@ -1635,7 +1598,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			)
 			await mountModal()
 			await search("run")
-
 			await loadNextPage()
 
 			expect(rowTexts()).toEqual([
@@ -1654,14 +1616,13 @@ describe("<SearchModal>", { concurrent: false }, () => {
 			// of the count
 			const calls = mockEndpoint("GET", SEARCH_URL, (call) => {
 				if (call.query.nextToken) {
-					throw createError({ statusCode: 400 })
+					throw createError({ status: 400 })
 				}
 
 				return makePage([makeResult()], { nextToken: "p2" })
 			})
 			await mountModal()
 			await search("run")
-
 			await loadNextPage()
 
 			expect(infiniteScroll.canLoadMore()).toBe(false)
@@ -1723,7 +1684,6 @@ describe("<SearchModal>", { concurrent: false }, () => {
 
 		it("closes on escape", async ({ expect }) => {
 			const wrapper = await mountModal()
-
 			await press("Escape")
 
 			expect(wrapper.emitted("update:modelValue")?.at(-1)).toEqual([false])

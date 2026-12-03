@@ -32,20 +32,21 @@ function harness(overrides: { flush?: () => Promise<boolean> } = {}): {
 }
 
 describe("createCrashReporter", () => {
-	it("initializes sentry with the baked dsn, no tracing and no data collection", ({
+	it("initializes sentry with the baked dsn and release, no tracing and no data collection", ({
 		expect,
 	}) => {
 		const h = harness()
-
 		createCrashReporter(
 			h.client,
 			"https://key@sentry.test/1",
+			"1.2.3",
 			false,
 		)
 
 		expect(h.init).toHaveBeenCalledWith({
 			dsn: "https://key@sentry.test/1",
 			environment: "production",
+			release: "1.2.3",
 			tracesSampleRate: 0,
 			dataCollection: {
 				userInfo: false,
@@ -60,6 +61,7 @@ describe("createCrashReporter", () => {
 				databaseQueryData: false,
 				stackFrameVariables: false,
 			},
+			includeServerName: false,
 		})
 	})
 
@@ -77,10 +79,10 @@ describe("createCrashReporter", () => {
 		},
 	])("stays inert when $name", async ({ input }, { expect }) => {
 		const h = harness()
-
 		await createCrashReporter(
 			h.client,
 			input.dsn,
+			"1.2.3",
 			input.disabled,
 		).report(new Error("boom"))
 
@@ -93,10 +95,10 @@ describe("createCrashReporter", () => {
 	}) => {
 		const h = harness()
 		const error = new Error("boom")
-
 		await createCrashReporter(
 			h.client,
 			"https://key@sentry.test/1",
+			"1.2.3",
 			false,
 		).report(error)
 
@@ -117,6 +119,7 @@ describe("createCrashReporter", () => {
 			createCrashReporter(
 				h.client,
 				"https://key@sentry.test/1",
+				"1.2.3",
 				false,
 			).report(new Error("boom")),
 		).resolves.toBeUndefined()

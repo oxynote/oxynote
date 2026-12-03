@@ -39,7 +39,6 @@ describe("<SplitDocumentationLeftSideBlock>", { concurrent: false }, () => {
 
 	it("identifies the wrapper by the node's uid", async ({ expect }) => {
 		const wrapper = await mountLeftSide()
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("id")).toBe("left-1")
@@ -56,7 +55,6 @@ describe("<SplitDocumentationLeftSideBlock>", { concurrent: false }, () => {
 				diffStatus: "modified",
 			}),
 		})
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("data-node-comment-id")).toBe("comment-1")
@@ -74,7 +72,6 @@ describe("<SplitDocumentationLeftSideBlock>", { concurrent: false }, () => {
 
 	it("hides the add-parameters action in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountLeftSide()
 
 		expect(actionsHidden(wrapper)).toBe(true)
@@ -84,7 +81,6 @@ describe("<SplitDocumentationLeftSideBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useEditorMeta().updateLock(true)
-
 		const wrapper = await mountLeftSide()
 
 		expect(actionsHidden(wrapper)).toBe(true)
@@ -94,7 +90,6 @@ describe("<SplitDocumentationLeftSideBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useEditorStore().setReviewableDiffActive(true)
-
 		const wrapper = await mountLeftSide()
 
 		expect(actionsHidden(wrapper)).toBe(true)
@@ -103,7 +98,6 @@ describe("<SplitDocumentationLeftSideBlock>", { concurrent: false }, () => {
 	it("appends a parameter list at the node's position", async ({ expect }) => {
 		const { editor, commands } = makeEditor()
 		const wrapper = await mountLeftSide({ editor: editor, getPos: () => 7 })
-
 		await findButtonByText(wrapper, t(ADD_BUTTON)).trigger("click")
 
 		expect(commandNames(commands)).toEqual([
@@ -122,7 +116,6 @@ describe("<SplitDocumentationLeftSideBlock>", { concurrent: false }, () => {
 			editor: editor,
 			getPos: () => undefined,
 		})
-
 		await findButtonByText(wrapper, t(ADD_BUTTON)).trigger("click")
 
 		expect(commands).toEqual([])

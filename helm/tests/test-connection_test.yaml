@@ -29,6 +29,18 @@ tests:
           path: spec.containers[0].command[3]
           pattern: http://RELEASE-NAME-oxynote:8080/auth-realtime/api/auth-config
 
+  - it: lets the SCC pick the uid on OpenShift and OKD
+    capabilities:
+      apiVersions:
+        - security.openshift.io/v1
+    asserts:
+      - equal:
+          path: spec.securityContext
+          value:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+
   - it: runs on the same nodes as the app
     set:
       nodeSelector:
@@ -48,6 +60,16 @@ tests:
           value: dedicated
       - exists:
           path: spec.affinity.nodeAffinity
+
+  - it: pulls the image with the app's secrets
+    set:
+      imagePullSecrets:
+        - name: regcred
+    asserts:
+      - equal:
+          path: spec.imagePullSecrets
+          value:
+            - name: regcred
 
   - it: runs as the app's ServiceAccount
     set:

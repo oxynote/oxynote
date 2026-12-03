@@ -279,7 +279,6 @@ describe("preload", { concurrent: false }, () => {
 		const result = { ok: key }
 		invokeMock.mockResolvedValue(result)
 		const args = { payload: key }
-
 		const bridge = exposedHost().auth[key]
 
 		await expect(bridge(args)).resolves.toBe(result)

@@ -42,7 +42,6 @@ describe("<slack>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const endpoints = mockSlackEndpoints()
-
 		const wrapper = await mountSlack({
 			code: "c1",
 			state: "s1",
@@ -65,7 +64,6 @@ describe("<slack>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const endpoints = mockSlackEndpoints({ refuse: true })
-
 		const wrapper = await mountSlack({ code: "c1", state: "s1" })
 
 		expect.soft(wrapper.text()).toContain(t("apps.slack-connect.error"))
@@ -76,7 +74,6 @@ describe("<slack>", { concurrent: false }, () => {
 
 	it("links the Slack user when the callback names one", async ({ expect }) => {
 		const endpoints = mockSlackEndpoints()
-
 		const wrapper = await mountSlack({ user: "U1", state: "s1" })
 
 		expect.soft(wrapper.text()).toContain(t("apps.slack-connect.success"))
@@ -88,7 +85,6 @@ describe("<slack>", { concurrent: false }, () => {
 
 	it("reports an error when the user link is refused", async ({ expect }) => {
 		const endpoints = mockSlackEndpoints({ refuse: true })
-
 		const wrapper = await mountSlack({ user: "U1", state: "s1" })
 
 		expect.soft(wrapper.text()).toContain(t("apps.slack-connect.error"))
@@ -102,7 +98,7 @@ describe("<slack>", { concurrent: false }, () => {
 function mockSlackEndpoints(options: { refuse?: boolean } = {}) {
 	const respond = () => {
 		if (options.refuse) {
-			throw createError({ statusCode: 403 })
+			throw createError({ status: 403 })
 		}
 
 		return {}
@@ -119,7 +115,7 @@ function mockSlackEndpoints(options: { refuse?: boolean } = {}) {
 }
 
 async function mountSlack(query: LocationQuery) {
-	useRouteMock.mockReturnValue({ query: query })
+	useRouteMock.mockReturnValue({ query: query, matched: [] })
 
 	const wrapper = await mountSuspended(Slack)
 	await settleMutations()

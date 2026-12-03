@@ -41,7 +41,7 @@
 			"no-methods": "No sign-up methods are configured on this server.",
 			"other-address": {
 				"title": "Signup will not work from this address",
-				"description": "This server is set up for {configured}, but you opened {opened}. Set {variable} to {opened} and restart Oxynote."
+				"description": "This server is set up for {configured}, but you opened {opened}. Set {variable} to {opened} and restart Oxynote"
 			}
 		},
 		"login": {
@@ -93,7 +93,7 @@
 			"no-methods": "No login methods are configured on this server.",
 			"other-address": {
 				"title": "Login will not work from this address",
-				"description": "This server is set up for {configured}, but you opened {opened}. Set {variable} to {opened} and restart Oxynote."
+				"description": "This server is set up for {configured}, but you opened {opened}. Set {variable} to {opened} and restart Oxynote"
 			}
 		},
 		"reset-password": {
@@ -154,10 +154,10 @@
 		"welcome": {
 			"title": "Create your Oxynote workspace",
 			"description": "A workspace is where your team's knowledge lives and evolves. Create one to get started.",
-			"create-workspace": "Create Workspace",
+			"create-workspace": "Create workspace",
 			"form": {
 				"workspace-name": {
-					"label": "Workspace Name",
+					"label": "Workspace name",
 					"placeholder": "My Team's Workspace"
 				},
 				"workspace-url": {

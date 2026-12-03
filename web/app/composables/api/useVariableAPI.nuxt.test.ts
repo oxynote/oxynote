@@ -69,7 +69,6 @@ describe("useVariableAPI", { concurrent: false }, () => {
 		it("fetches the groups with their variables", async ({ expect }) => {
 			const calls = mockEndpoint("GET", TREE_URL, () => makeTree())
 			const api = makeVariableAPI()
-
 			await api.fetchVariables.refresh()
 
 			expect.soft(calls).toHaveLength(1)
@@ -78,10 +77,9 @@ describe("useVariableAPI", { concurrent: false }, () => {
 
 		it("exposes the error when the request fails", async ({ expect }) => {
 			const calls = mockEndpoint("GET", TREE_URL, () => {
-				throw createError({ statusCode: 400 })
+				throw createError({ status: 400 })
 			})
 			const api = makeVariableAPI()
-
 			await api.fetchVariables.refresh()
 
 			expect.soft(calls).toHaveLength(1)
@@ -294,7 +292,6 @@ describe("useVariableAPI", { concurrent: false }, () => {
 			mockTree()
 			const put = mockSnapshotEndpoint("PUT", `/api/variables/${VAR_LIST}`)
 			const api = makeVariableAPI()
-
 			await api.updateVariable.mutateAsync({
 				id: VAR_LIST,
 				req: { ...LIST_REQ, groupId: GROUP_B },
@@ -352,7 +349,6 @@ describe("useVariableAPI", { concurrent: false }, () => {
 			mockTree()
 			const put = mockSnapshotEndpoint("PUT", `/api/variables/${input.id}`)
 			const api = makeVariableAPI()
-
 			await api.updateVariable.mutateAsync(input)
 
 			const variable = findVariable(put.snapshots[0], input.id)
@@ -449,7 +445,7 @@ describe("useVariableAPI", { concurrent: false }, () => {
 			// the deletion shows, then newer data lands before it fails
 			expect(variableIds(readTree(), GROUP_A)).toEqual([VAR_LIST])
 			seedQueryData(TREE_KEY, [])
-			del.reject(createError({ statusCode: 500 }))
+			del.reject(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			await flushPromises()
@@ -497,7 +493,6 @@ describe("useVariableAPI", { concurrent: false }, () => {
 				`/api/variables/${VAR_TEXT}/default`,
 			)
 			const api = makeVariableAPI()
-
 			await api.setVariableDefault.mutateAsync({
 				id: VAR_TEXT,
 				req: { value: "ap-south-1" },
@@ -1114,7 +1109,7 @@ function mockSnapshotEndpoint(
 
 function mockFailingEndpoint(method: "POST" | "PUT" | "DELETE", url: string) {
 	return mockEndpoint(method, url, () => {
-		throw createError({ statusCode: 500 })
+		throw createError({ status: 500 })
 	})
 }
 

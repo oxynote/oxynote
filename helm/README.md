@@ -98,6 +98,17 @@ Oxynote does not rate-limit requests. Limit sign-in attempts at the
 controller, on `/api/auth/sign-in/`, `/api/auth/sign-up/`,
 `/auth-realtime/api/auth/sign-in/` and `/auth-realtime/api/auth/sign-up/`.
 
+## OpenShift and OKD
+
+The chart runs under the default `restricted-v2` SCC of OpenShift and OKD.
+There the pod sets no uid, gid or fsGroup, and the SCC assigns the uid and
+fsGroup from the namespace's range. The chart finds either platform through
+the `security.openshift.io/v1` API. A render without a cluster, such as
+`helm template`, needs `--api-versions security.openshift.io/v1`.
+
+Both turn an Ingress into a Route. For TLS at the router, add the
+annotation `route.openshift.io/termination: edge` to the Ingress.
+
 ## Upgrading
 
 The chart version is the image version, so chart 1.2.3 runs image 1.2.3.
@@ -108,17 +119,43 @@ upgrade has a short outage. If an upgrade never becomes ready,
 
 ## Backups
 
-The volume holds the embedded database and the secrets the image
-generates. Losing the secrets loses every stored data-source credential, so
-back up both:
+`backup` writes the whole instance to one file: the database, the secrets
+and the uploaded files.
 
 ```sh
-kubectl --namespace oxynote exec statefulset/oxynote -- sh -c \
-  'PGPASSWORD="$(cat /oxynote/data/secrets/database-password)" \
-  /usr/libexec/postgresql18/pg_dump -h /tmp/postgresql -U oxynote oxynote' > oxynote.sql
-kubectl --namespace oxynote exec statefulset/oxynote -- \
-  tar -C /oxynote/data -c secrets > oxynote-secrets.tar
+kubectl --namespace oxynote exec statefulset/oxynote -- backup > oxynote-backup.tar
 ```
+
+The file holds the instance's keys, so keep it private and store a copy
+away from the cluster.
+
+To restore, send the backup to the running pod. This replaces everything
+the instance holds now. On a new cluster, install the chart first, then
+restore into it.
+
+```sh
+kubectl --namespace oxynote exec -i statefulset/oxynote -- restore < oxynote-backup.tar
+```
+
+- `restore` checks the whole backup and builds the new instance beside the
+  running one. Then the container restarts, and its boot swaps the new
+  instance in.
+- A backup that fails a check changes nothing. A backup from a newer image
+  is refused, and an older one is migrated at the next boot.
+- A restore needs a running pod. If the pod no longer starts, uninstall
+  the release, delete its PVC, install it again, and restore into the new
+  pod.
+- With `OXYNOTE_DB_DSN` set, both commands use that database. The restore
+  loads it in one transaction at the next boot. The role must own the
+  database, because `restore` replaces its `public` and `dbos` schemas. If
+  the load fails, the old instance keeps serving. If the boot cannot reach
+  the database, the pod does not start until it can, so it never serves
+  the old data while the restore waits.
+- With `OXYNOTE_OBJECT_STORAGE_DSN` set, both commands skip the uploaded
+  files. Back up the bucket with the store's own tools.
+- The backup does not hold the Secrets the chart only reads, such as
+  `envFromSecret` and `githubAppSecret`. Back them up separately, and give
+  them to the restored release.
 
 ## Uninstalling
 
@@ -132,6 +169,7 @@ kubectl --namespace oxynote exec statefulset/oxynote -- \
 | image.tag | string | `""` | Empty means the chart's appVersion. |
 | image.digest | string | `""` | Image digest (`sha256:...`). When set, it is used instead of the tag. |
 | image.pullPolicy | string | `"IfNotPresent"` |  |
+| imagePullSecrets | list | `[]` | Secrets for pulling the image from a private registry or mirror, such as `[{name: regcred}]`. |
 | publicUrl | string | required | The origin users open Oxynote at, with no path, such as `https://docs.example.com`. It becomes `OXYNOTE_PUBLIC_URL`. For a port-forward, use `http://localhost:8080`. |
 | env | object | `{}` | Non-secret `OXYNOTE_*` variables, as the image's README lists them. A name the image does not know fails the install. Values are strings, so quote numbers and booleans. Secret ones go in `envFromSecret`. |
 | envFromSecret | string | `""` | Name of an existing Secret with the secret `OXYNOTE_*` variables, such as `OXYNOTE_SMTP_DSN`. Each key becomes a variable. |
@@ -162,5 +200,7 @@ kubectl --namespace oxynote exec statefulset/oxynote -- \
 | nodeSelector | object | `{}` |  |
 | tolerations | list | `[]` |  |
 | affinity | object | `{}` |  |
+| dnsPolicy | string | `""` | DNS policy for the pod. Empty leaves the Kubernetes default, `ClusterFirst`. |
+| dnsConfig | object | `{}` | Pod DNS config. `options` is a list of `name`/`value` entries, such as `name: ndots` with `value: "2"`. |
 | podAnnotations | object | `{}` |  |
 | podLabels | object | `{}` |  |

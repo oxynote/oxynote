@@ -8,7 +8,9 @@ import (
 	"sync"
 
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	tagCore "github.com/oxynote/oxynote/server/core/internal/tag"
+	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
 )
 
@@ -22,8 +24,11 @@ var _ DB = &DBMock{}
 //
 //		// make and configure a mocked DB
 //		mockedDB := &DBMock{
-//			AssignBranchTagFunc: func(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) error {
+//			AssignBranchTagFunc: func(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) (bool, error) {
 //				panic("mock out the AssignBranchTag method")
+//			},
+//			BeginTxFunc: func(ctx context.Context) (sqlutil.Tx, error) {
+//				panic("mock out the BeginTx method")
 //			},
 //			DeleteTagFunc: func(ctx context.Context, id xid.ID, organizationID string) error {
 //				panic("mock out the DeleteTag method")
@@ -43,10 +48,13 @@ var _ DB = &DBMock{}
 //			InsertTagFunc: func(ctx context.Context, t tagCore.Tag) error {
 //				panic("mock out the InsertTag method")
 //			},
+//			RecordDocumentTagChangeFunc: func(ctx context.Context, actor activity.Actor, tp activity.Type, doc documentCore.Document, tagID xid.ID) error {
+//				panic("mock out the RecordDocumentTagChange method")
+//			},
 //			SetTagVisibilityFunc: func(ctx context.Context, organizationID string, userID string, id xid.ID, inp tagCore.VisibilityInput) error {
 //				panic("mock out the SetTagVisibility method")
 //			},
-//			UnassignBranchTagFunc: func(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) error {
+//			UnassignBranchTagFunc: func(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) (bool, error) {
 //				panic("mock out the UnassignBranchTag method")
 //			},
 //			UpdateTagFunc: func(ctx context.Context, t tagCore.Tag) error {
@@ -63,7 +71,10 @@ var _ DB = &DBMock{}
 //	}
 type DBMock struct {
 	// AssignBranchTagFunc mocks the AssignBranchTag method.
-	AssignBranchTagFunc func(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) error
+	AssignBranchTagFunc func(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) (bool, error)
+
+	// BeginTxFunc mocks the BeginTx method.
+	BeginTxFunc func(ctx context.Context) (sqlutil.Tx, error)
 
 	// DeleteTagFunc mocks the DeleteTag method.
 	DeleteTagFunc func(ctx context.Context, id xid.ID, organizationID string) error
@@ -83,11 +94,14 @@ type DBMock struct {
 	// InsertTagFunc mocks the InsertTag method.
 	InsertTagFunc func(ctx context.Context, t tagCore.Tag) error
 
+	// RecordDocumentTagChangeFunc mocks the RecordDocumentTagChange method.
+	RecordDocumentTagChangeFunc func(ctx context.Context, actor activity.Actor, tp activity.Type, doc documentCore.Document, tagID xid.ID) error
+
 	// SetTagVisibilityFunc mocks the SetTagVisibility method.
 	SetTagVisibilityFunc func(ctx context.Context, organizationID string, userID string, id xid.ID, inp tagCore.VisibilityInput) error
 
 	// UnassignBranchTagFunc mocks the UnassignBranchTag method.
-	UnassignBranchTagFunc func(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) error
+	UnassignBranchTagFunc func(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) (bool, error)
 
 	// UpdateTagFunc mocks the UpdateTag method.
 	UpdateTagFunc func(ctx context.Context, t tagCore.Tag) error
@@ -109,6 +123,11 @@ type DBMock struct {
 			BranchID xid.ID
 			// TagID is the tagID argument value.
 			TagID xid.ID
+		}
+		// BeginTx holds details about calls to the BeginTx method.
+		BeginTx []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
 		}
 		// DeleteTag holds details about calls to the DeleteTag method.
 		DeleteTag []struct {
@@ -164,6 +183,19 @@ type DBMock struct {
 			// T is the t argument value.
 			T tagCore.Tag
 		}
+		// RecordDocumentTagChange holds details about calls to the RecordDocumentTagChange method.
+		RecordDocumentTagChange []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor activity.Actor
+			// Tp is the tp argument value.
+			Tp activity.Type
+			// Doc is the doc argument value.
+			Doc documentCore.Document
+			// TagID is the tagID argument value.
+			TagID xid.ID
+		}
 		// SetTagVisibility holds details about calls to the SetTagVisibility method.
 		SetTagVisibility []struct {
 			// Ctx is the ctx argument value.
@@ -208,12 +240,14 @@ type DBMock struct {
 		}
 	}
 	lockAssignBranchTag         sync.RWMutex
+	lockBeginTx                 sync.RWMutex
 	lockDeleteTag               sync.RWMutex
 	lockFetchBranchTagIDs       sync.RWMutex
 	lockFetchDocumentByBranchID sync.RWMutex
 	lockFetchTag                sync.RWMutex
 	lockFetchTagTree            sync.RWMutex
 	lockInsertTag               sync.RWMutex
+	lockRecordDocumentTagChange sync.RWMutex
 	lockSetTagVisibility        sync.RWMutex
 	lockUnassignBranchTag       sync.RWMutex
 	lockUpdateTag               sync.RWMutex
@@ -221,7 +255,7 @@ type DBMock struct {
 }
 
 // AssignBranchTag calls AssignBranchTagFunc.
-func (mock *DBMock) AssignBranchTag(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) error {
+func (mock *DBMock) AssignBranchTag(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) (bool, error) {
 	callInfo := struct {
 		Ctx            context.Context
 		OrganizationID string
@@ -240,9 +274,10 @@ func (mock *DBMock) AssignBranchTag(ctx context.Context, organizationID string, 
 	mock.lockAssignBranchTag.Unlock()
 	if mock.AssignBranchTagFunc == nil {
 		var (
+			bOut   bool
 			errOut error
 		)
-		return errOut
+		return bOut, errOut
 	}
 	return mock.AssignBranchTagFunc(ctx, organizationID, documentID, branchID, tagID)
 }
@@ -268,6 +303,42 @@ func (mock *DBMock) AssignBranchTagCalls() []struct {
 	mock.lockAssignBranchTag.RLock()
 	calls = mock.calls.AssignBranchTag
 	mock.lockAssignBranchTag.RUnlock()
+	return calls
+}
+
+// BeginTx calls BeginTxFunc.
+func (mock *DBMock) BeginTx(ctx context.Context) (sqlutil.Tx, error) {
+	callInfo := struct {
+		Ctx context.Context
+	}{
+		Ctx: ctx,
+	}
+	mock.lockBeginTx.Lock()
+	mock.calls.BeginTx = append(mock.calls.BeginTx, callInfo)
+	mock.lockBeginTx.Unlock()
+	if mock.BeginTxFunc == nil {
+		var (
+			txOut  sqlutil.Tx
+			errOut error
+		)
+		return txOut, errOut
+	}
+	return mock.BeginTxFunc(ctx)
+}
+
+// BeginTxCalls gets all the calls that were made to BeginTx.
+// Check the length with:
+//
+//	len(mockedDB.BeginTxCalls())
+func (mock *DBMock) BeginTxCalls() []struct {
+	Ctx context.Context
+} {
+	var calls []struct {
+		Ctx context.Context
+	}
+	mock.lockBeginTx.RLock()
+	calls = mock.calls.BeginTx
+	mock.lockBeginTx.RUnlock()
 	return calls
 }
 
@@ -533,6 +604,57 @@ func (mock *DBMock) InsertTagCalls() []struct {
 	return calls
 }
 
+// RecordDocumentTagChange calls RecordDocumentTagChangeFunc.
+func (mock *DBMock) RecordDocumentTagChange(ctx context.Context, actor activity.Actor, tp activity.Type, doc documentCore.Document, tagID xid.ID) error {
+	callInfo := struct {
+		Ctx   context.Context
+		Actor activity.Actor
+		Tp    activity.Type
+		Doc   documentCore.Document
+		TagID xid.ID
+	}{
+		Ctx:   ctx,
+		Actor: actor,
+		Tp:    tp,
+		Doc:   doc,
+		TagID: tagID,
+	}
+	mock.lockRecordDocumentTagChange.Lock()
+	mock.calls.RecordDocumentTagChange = append(mock.calls.RecordDocumentTagChange, callInfo)
+	mock.lockRecordDocumentTagChange.Unlock()
+	if mock.RecordDocumentTagChangeFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.RecordDocumentTagChangeFunc(ctx, actor, tp, doc, tagID)
+}
+
+// RecordDocumentTagChangeCalls gets all the calls that were made to RecordDocumentTagChange.
+// Check the length with:
+//
+//	len(mockedDB.RecordDocumentTagChangeCalls())
+func (mock *DBMock) RecordDocumentTagChangeCalls() []struct {
+	Ctx   context.Context
+	Actor activity.Actor
+	Tp    activity.Type
+	Doc   documentCore.Document
+	TagID xid.ID
+} {
+	var calls []struct {
+		Ctx   context.Context
+		Actor activity.Actor
+		Tp    activity.Type
+		Doc   documentCore.Document
+		TagID xid.ID
+	}
+	mock.lockRecordDocumentTagChange.RLock()
+	calls = mock.calls.RecordDocumentTagChange
+	mock.lockRecordDocumentTagChange.RUnlock()
+	return calls
+}
+
 // SetTagVisibility calls SetTagVisibilityFunc.
 func (mock *DBMock) SetTagVisibility(ctx context.Context, organizationID string, userID string, id xid.ID, inp tagCore.VisibilityInput) error {
 	callInfo := struct {
@@ -585,7 +707,7 @@ func (mock *DBMock) SetTagVisibilityCalls() []struct {
 }
 
 // UnassignBranchTag calls UnassignBranchTagFunc.
-func (mock *DBMock) UnassignBranchTag(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) error {
+func (mock *DBMock) UnassignBranchTag(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) (bool, error) {
 	callInfo := struct {
 		Ctx            context.Context
 		OrganizationID string
@@ -604,9 +726,10 @@ func (mock *DBMock) UnassignBranchTag(ctx context.Context, organizationID string
 	mock.lockUnassignBranchTag.Unlock()
 	if mock.UnassignBranchTagFunc == nil {
 		var (
+			bOut   bool
 			errOut error
 		)
-		return errOut
+		return bOut, errOut
 	}
 	return mock.UnassignBranchTagFunc(ctx, organizationID, documentID, branchID, tagID)
 }

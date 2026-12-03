@@ -61,7 +61,6 @@ describe("<BlockHookDiffMarkers>", { concurrent: false }, () => {
 		const { editor } = fakeEditor([
 			{ uid: "block-1", rect: new DOMRect(50, 100, 600, 40) },
 		])
-
 		const wrapper = await mountMarkers(editor, {
 			activeBranchHooks: [urlHook(null, "https://new.test")],
 		})
@@ -73,7 +72,6 @@ describe("<BlockHookDiffMarkers>", { concurrent: false }, () => {
 		const { editor } = fakeEditor([
 			{ uid: "block-1", rect: new DOMRect(50, 100, 600, 40) },
 		])
-
 		const wrapper = await mountMarkers(editor, {
 			activeBranchHooks: [urlHook("block-gone", "https://new.test")],
 		})
@@ -87,7 +85,6 @@ describe("<BlockHookDiffMarkers>", { concurrent: false }, () => {
 		const { editor } = fakeEditor([
 			{ uid: "block-1", rect: new DOMRect(50, 100, 600, 40) },
 		])
-
 		const wrapper = await mountMarkers(editor, {
 			activeBranchHooks: [urlHook("block-1", "https://new.test")],
 			hoveredBlockId: "block-1",
@@ -133,7 +130,6 @@ describe("<BlockHookDiffMarkers>", { concurrent: false }, () => {
 		const { editor } = fakeEditor([
 			{ uid: "block-1", rect: new DOMRect(50, 100, 600, 40) },
 		])
-
 		const wrapper = await mountMarkers(editor, {
 			activeBranchHooks: [
 				{
@@ -159,7 +155,6 @@ describe("<BlockHookDiffMarkers>", { concurrent: false }, () => {
 				type: "horizontalRule",
 			},
 		])
-
 		const wrapper = await mountMarkers(editor, {
 			activeBranchHooks: [urlHook("block-1", "https://new.test")],
 		})
@@ -174,7 +169,6 @@ describe("<BlockHookDiffMarkers>", { concurrent: false }, () => {
 		const { editor } = fakeEditor([
 			{ uid: "block-1", rect: new DOMRect(50.4, 100.6, 600, 40) },
 		])
-
 		const wrapper = await mountMarkers(editor, {
 			activeBranchHooks: [urlHook("block-1", "https://new.test")],
 		})
@@ -204,7 +198,6 @@ describe("<BlockHookDiffMarkers>", { concurrent: false }, () => {
 	it("stops following the document once unmounted", async ({ expect }) => {
 		const { editor, off } = fakeEditor([])
 		const wrapper = await mountMarkers(editor, {})
-
 		wrapper.unmount()
 
 		expect(off).toHaveBeenCalledTimes(1)

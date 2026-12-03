@@ -97,7 +97,6 @@ describe("<IconPickerProvider>", { concurrent: false }, () => {
 
 	it("opens the picker for the child that asked", async ({ expect }) => {
 		const wrapper = await mountProvider()
-
 		await openPicker(wrapper)
 
 		expect(popoverOpen()).toBe(true)
@@ -105,7 +104,6 @@ describe("<IconPickerProvider>", { concurrent: false }, () => {
 
 	it("offers a filter over the icon list", async ({ expect }) => {
 		const wrapper = await mountProvider()
-
 		await openPicker(wrapper)
 
 		expect(filterInput()?.placeholder).toBe(
@@ -116,7 +114,6 @@ describe("<IconPickerProvider>", { concurrent: false }, () => {
 	it("says so when nothing matches the filter", async ({ expect }) => {
 		const wrapper = await mountProvider()
 		await openPicker(wrapper)
-
 		await typeFilter("definitely-not-an-icon")
 
 		expect(popover()?.textContent).toContain(
@@ -128,9 +125,7 @@ describe("<IconPickerProvider>", { concurrent: false }, () => {
 		const wrapper = await mountProvider()
 		await openPicker(wrapper)
 		const total = popover()?.querySelectorAll("button").length ?? 0
-
 		await typeFilter("git")
-
 		const filtered = popover()?.querySelectorAll("button").length ?? 0
 
 		expect(total).toBe(selectableIcons.length)
@@ -212,7 +207,6 @@ describe("<IconPickerProvider>", { concurrent: false }, () => {
 		await typeFilter("git")
 		document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
 		await nextTick()
-
 		await openPicker(wrapper)
 
 		expect(filterInput()?.value).toBe("")

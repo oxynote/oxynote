@@ -1,4 +1,5 @@
 import { Node as TiptapNode } from "@tiptap/core"
+import Paragraph from "@tiptap/extension-paragraph"
 import type { Attrs, MarkType, NodeType, Schema } from "@tiptap/pm/model"
 import {
 	BLOCK_GRID_NAME,
@@ -91,3 +92,9 @@ export const GridMetricBlockStub = MetricBlockStub.extend({
 		}
 	},
 })
+
+export const CONTENT_STUB_EXTENSIONS = [
+	Paragraph,
+	BlockGridStub,
+	MetricBlockStub,
+]

@@ -1,4 +1,6 @@
+import { mockNuxtImport } from "@nuxt/test-utils/runtime"
 import { beforeEach, describe, it, vi } from "vitest"
+import { shallowRef } from "vue"
 import GaugeChart from "./GaugeChart.vue"
 import ChartTitle from "./ChartTitle.vue"
 import {
@@ -41,6 +43,12 @@ vi.mock("vue-echarts", async () => {
 	}
 })
 
+// happy-dom computes no padding, so a real measurement would be NaN
+mockNuxtImport("useElementSize", () => () => ({
+	width: shallowRef(0),
+	height: shallowRef(0),
+}))
+
 const BASE_COLOR = "#8a3ffc"
 
 const GAUGES: MultipleGaugeChartData = [{ name: "cpu", value: 40 }]
@@ -74,7 +82,6 @@ describe("<GaugeChart>", { concurrent: false }, () => {
 
 	it("draws the value and its name", async ({ expect }) => {
 		const wrapper = await mountGauge()
-
 		const ring = valueRing(chartOption(wrapper))
 
 		expect(ring.type).toBe("gauge")
@@ -88,7 +95,6 @@ describe("<GaugeChart>", { concurrent: false }, () => {
 				{ name: "memory", value: 70 },
 			],
 		})
-
 		const option = chartOption(wrapper)
 
 		expect(option.series).toHaveLength(2)
@@ -103,7 +109,6 @@ describe("<GaugeChart>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountGauge()
-
 		await wrapper.setProps({ gauges: FIVE_GAUGES })
 
 		expect(chartStub.resize).toHaveBeenCalledTimes(1)
@@ -113,7 +118,6 @@ describe("<GaugeChart>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountGauge()
-
 		await wrapper.setProps({ gauges: [{ name: "cpu", value: 70 }] })
 
 		expect(chartStub.resize).toHaveBeenCalledTimes(0)
@@ -171,7 +175,6 @@ describe("<GaugeChart>", { concurrent: false }, () => {
 		const wrapper = await mountGauge({
 			thresholds: [{ value: 50, color: "#ff0000" }],
 		})
-
 		const option = chartOption(wrapper)
 
 		expect(option.series).toHaveLength(2)
@@ -212,7 +215,6 @@ describe("<GaugeChart>", { concurrent: false }, () => {
 
 	it("honours the axis bounds the config fixes", async ({ expect }) => {
 		const wrapper = await mountGauge({ axisBounds: { min: 0, max: 200 } })
-
 		const ring = valueRing(chartOption(wrapper))
 
 		expect(ring.min).toBe(0)

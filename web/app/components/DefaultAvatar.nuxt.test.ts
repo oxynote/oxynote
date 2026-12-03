@@ -18,7 +18,6 @@ describe("<DefaultAvatar>", () => {
 		const wrapper = await mountSuspended(DefaultAvatar, {
 			props: { kind: "user", seed: "ada", name: "Ada" },
 		})
-
 		await wrapper.setProps({ seed: "grace" })
 
 		expect(wrapper.get("img").attributes("src")).toBe(
@@ -52,11 +51,6 @@ describe("<DefaultAvatar>", () => {
 			name: "says a deleted user's picture is one",
 			input: { kind: "deleted-user", name: "Ada" },
 			expected: () => t("general.default-avatar.deleted-user"),
-		},
-		{
-			name: "says an invited user's picture is one",
-			input: { kind: "invited-user", name: "Ada" },
-			expected: () => t("general.default-avatar.invited-user"),
 		},
 		{
 			name: "stays silent when the name is written beside it",

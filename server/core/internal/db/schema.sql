@@ -45,6 +45,48 @@ ALTER TABLE ONLY public.data_sources
 ALTER TABLE ONLY public.data_sources
     ADD CONSTRAINT data_sources_fk_organization_id_fkey FOREIGN KEY (fk_organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
 
+CREATE TABLE public.document_activity_entries (
+    id text NOT NULL,
+    fk_organization_id text NOT NULL,
+    fk_document_id text NOT NULL,
+    fk_branch_id text NOT NULL,
+    actor_kind text NOT NULL,
+    fk_actor_id text,
+    actor_client_id text,
+    category text NOT NULL,
+    type text NOT NULL,
+    target_kind text,
+    target_id text,
+    metadata jsonb NOT NULL,
+    created_at timestamp without time zone NOT NULL,
+    updated_at timestamp without time zone NOT NULL
+);
+
+ALTER TABLE ONLY public.document_activity_entries
+    ADD CONSTRAINT document_activity_entries_pkey PRIMARY KEY (id);
+
+CREATE INDEX document_activity_entries_fk_actor_id_idx ON public.document_activity_entries USING btree (fk_actor_id);
+
+CREATE INDEX document_activity_entries_fk_branch_id_category_created_at_idx ON public.document_activity_entries USING btree (fk_branch_id, category, created_at DESC, id DESC);
+
+CREATE INDEX document_activity_entries_fk_branch_id_created_at_idx ON public.document_activity_entries USING btree (fk_branch_id, created_at DESC, id DESC);
+
+CREATE INDEX document_activity_entries_fk_document_id_idx ON public.document_activity_entries USING btree (fk_document_id);
+
+CREATE INDEX document_activity_entries_fk_organization_id_idx ON public.document_activity_entries USING btree (fk_organization_id);
+
+ALTER TABLE ONLY public.document_activity_entries
+    ADD CONSTRAINT document_activity_entries_fk_actor_id_fkey FOREIGN KEY (fk_actor_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.document_activity_entries
+    ADD CONSTRAINT document_activity_entries_fk_branch_id_fkey FOREIGN KEY (fk_branch_id) REFERENCES public.document_branches(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.document_activity_entries
+    ADD CONSTRAINT document_activity_entries_fk_document_id_fkey FOREIGN KEY (fk_document_id) REFERENCES public.documents(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.document_activity_entries
+    ADD CONSTRAINT document_activity_entries_fk_organization_id_fkey FOREIGN KEY (fk_organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
+
 CREATE TABLE public.document_branch_history_entries (
     id text NOT NULL,
     fk_document_id text NOT NULL,
@@ -174,9 +216,10 @@ CREATE TABLE public.document_comment_replies (
     fk_document_comment_id text NOT NULL,
     fk_organization_id text NOT NULL,
     fk_user_id text,
-    content jsonb NOT NULL,
+    content jsonb,
     created_at timestamp without time zone NOT NULL,
-    updated_at timestamp without time zone
+    updated_at timestamp without time zone,
+    deleted_at timestamp without time zone
 );
 
 ALTER TABLE ONLY public.document_comment_replies
@@ -195,6 +238,60 @@ ALTER TABLE ONLY public.document_comment_replies
 ALTER TABLE ONLY public.document_comment_replies
     ADD CONSTRAINT document_comment_replies_fk_user_id_fkey FOREIGN KEY (fk_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
 
+CREATE TABLE public.document_comment_reply_revisions (
+    id text NOT NULL,
+    fk_organization_id text NOT NULL,
+    fk_document_comment_reply_id text CONSTRAINT document_comment_reply_revi_fk_document_comment_reply__not_null NOT NULL,
+    content jsonb NOT NULL,
+    fk_user_id text,
+    created_at timestamp without time zone NOT NULL
+);
+
+ALTER TABLE ONLY public.document_comment_reply_revisions
+    ADD CONSTRAINT document_comment_reply_revisions_pkey PRIMARY KEY (id);
+
+CREATE INDEX document_comment_reply_revisions_fk_document_comment_reply_id_c ON public.document_comment_reply_revisions USING btree (fk_document_comment_reply_id, created_at DESC, id DESC);
+
+CREATE INDEX document_comment_reply_revisions_fk_organization_id_idx ON public.document_comment_reply_revisions USING btree (fk_organization_id);
+
+CREATE INDEX document_comment_reply_revisions_fk_user_id_idx ON public.document_comment_reply_revisions USING btree (fk_user_id);
+
+ALTER TABLE ONLY public.document_comment_reply_revisions
+    ADD CONSTRAINT document_comment_reply_revisi_fk_document_comment_reply_id_fkey FOREIGN KEY (fk_document_comment_reply_id) REFERENCES public.document_comment_replies(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.document_comment_reply_revisions
+    ADD CONSTRAINT document_comment_reply_revisions_fk_organization_id_fkey FOREIGN KEY (fk_organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.document_comment_reply_revisions
+    ADD CONSTRAINT document_comment_reply_revisions_fk_user_id_fkey FOREIGN KEY (fk_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+CREATE TABLE public.document_comment_revisions (
+    id text NOT NULL,
+    fk_organization_id text NOT NULL,
+    fk_document_comment_id text NOT NULL,
+    content jsonb NOT NULL,
+    fk_user_id text,
+    created_at timestamp without time zone NOT NULL
+);
+
+ALTER TABLE ONLY public.document_comment_revisions
+    ADD CONSTRAINT document_comment_revisions_pkey PRIMARY KEY (id);
+
+CREATE INDEX document_comment_revisions_fk_document_comment_id_created_at_id ON public.document_comment_revisions USING btree (fk_document_comment_id, created_at DESC, id DESC);
+
+CREATE INDEX document_comment_revisions_fk_organization_id_idx ON public.document_comment_revisions USING btree (fk_organization_id);
+
+CREATE INDEX document_comment_revisions_fk_user_id_idx ON public.document_comment_revisions USING btree (fk_user_id);
+
+ALTER TABLE ONLY public.document_comment_revisions
+    ADD CONSTRAINT document_comment_revisions_fk_document_comment_id_fkey FOREIGN KEY (fk_document_comment_id) REFERENCES public.document_comments(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.document_comment_revisions
+    ADD CONSTRAINT document_comment_revisions_fk_organization_id_fkey FOREIGN KEY (fk_organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.document_comment_revisions
+    ADD CONSTRAINT document_comment_revisions_fk_user_id_fkey FOREIGN KEY (fk_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
 CREATE TABLE public.document_comments (
     id text NOT NULL,
     fk_document_id text NOT NULL,
@@ -205,10 +302,11 @@ CREATE TABLE public.document_comments (
     resolved_at timestamp without time zone,
     anchor_block_id text,
     resolved boolean DEFAULT false NOT NULL,
-    content jsonb NOT NULL,
+    content jsonb,
     diff_deletion_context jsonb,
     created_at timestamp without time zone NOT NULL,
-    updated_at timestamp without time zone
+    updated_at timestamp without time zone,
+    deleted_at timestamp without time zone
 );
 
 ALTER TABLE ONLY public.document_comments
@@ -899,6 +997,18 @@ CREATE INDEX user_sessions_fk_user_id_idx ON public.user_sessions USING btree (f
 
 ALTER TABLE ONLY public.user_sessions
     ADD CONSTRAINT user_sessions_fk_user_id_fkey FOREIGN KEY (fk_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+CREATE TABLE public.user_spotlights (
+    fk_user_id text NOT NULL,
+    star text,
+    CONSTRAINT user_spotlights_star_check CHECK ((star = ANY (ARRAY['shown'::text, 'dismissed'::text])))
+);
+
+ALTER TABLE ONLY public.user_spotlights
+    ADD CONSTRAINT user_spotlights_pkey PRIMARY KEY (fk_user_id);
+
+ALTER TABLE ONLY public.user_spotlights
+    ADD CONSTRAINT user_spotlights_fk_user_id_fkey FOREIGN KEY (fk_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
 
 CREATE TABLE public.user_tag_settings (
     fk_user_id text NOT NULL,

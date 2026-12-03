@@ -2,6 +2,13 @@
 	"settings": {
 		"title": "Settings",
 		"description": "Manage your profile, workspace, and app integrations",
+		"back-button-screen-reader-hint": "Back to settings",
+		"version": "Oxynote {version}",
+		"groups": {
+			"account": "Account",
+			"workspace": "Workspace",
+			"connections": "Connections"
+		},
 		"optional-label": "(optional)",
 		"action-modals": {
 			"email-change": {
@@ -13,7 +20,7 @@
 				"new-email-placeholder": "New email address",
 				"password-label": "Your current password",
 				"password-placeholder": "Current password",
-				"submit-button": "Change Email",
+				"submit-button": "Change email",
 				"cancel-button": "Cancel",
 				"success-message": {
 					"title": "Approval email sent",
@@ -46,8 +53,8 @@
 				"new-password-placeholder": "New password",
 				"confirm-password-label": "Confirm your new password",
 				"confirm-password-placeholder": "Confirm new password",
-				"submit-button": "Change Password",
-				"send-link-button": "Send Link",
+				"submit-button": "Change password",
+				"send-link-button": "Send link",
 				"cancel-button": "Cancel",
 				"success-message": {
 					"changed": {
@@ -87,7 +94,7 @@
 				"description-last-member-kept": "You are the last member of this workspace, and it needs at least one. Invite someone before deleting your account.",
 				"password-label": "Your current password",
 				"password-placeholder": "Current password",
-				"confirm-button": "Delete Account",
+				"confirm-button": "Delete account",
 				"cancel-button": "Cancel",
 				"close-button": "Close",
 				"success-message": {
@@ -144,7 +151,7 @@
 				"email-label": "Email address",
 				"email-placeholder": "Email address",
 				"role-label": "Role",
-				"submit-button": "Send Invitation",
+				"submit-button": "Send invitation",
 				"cancel-button": "Cancel",
 				"close-button": "Close",
 				"success-message": {
@@ -159,7 +166,7 @@
 			"workspace-member-removal": {
 				"title": "Remove from Your Workspace",
 				"description": "Remove {member} from your workspace?",
-				"submit-button": "Remove Member",
+				"submit-button": "Remove member",
 				"cancel-button": "Cancel",
 				"success-message": {
 					"title": "{member} was removed"
@@ -169,6 +176,18 @@
 					"description": "An error occurred while trying to remove {member}. Please try again"
 				}
 			},
+			"workspace-invitation-revocation": {
+				"title": "Revoke Invitation",
+				"description": "Revoke the invitation sent to {email}?",
+				"submit-button": "Revoke invitation",
+				"success-message": {
+					"title": "Invitation to {email} was revoked"
+				},
+				"error-message": {
+					"title": "Invitation couldn't be revoked",
+					"description": "An error occurred while trying to revoke the invitation to {email}. Please try again"
+				}
+			},
 			"data-source-upsert": {
 				"hidden-placeholder": "[protected]",
 				"help-button": "Help",
@@ -176,7 +195,9 @@
 				"title": {
 					"creation": {
 						"prometheus": "Connect Prometheus",
+						"victoriametrics": "Connect VictoriaMetrics",
 						"loki": "Connect Loki",
+						"victorialogs": "Connect VictoriaLogs",
 						"postgresql": "Connect PostgreSQL",
 						"supabase": "Connect Supabase",
 						"mysql": "Connect MySQL",
@@ -184,7 +205,9 @@
 					},
 					"update": {
 						"prometheus": "Update Prometheus",
+						"victoriametrics": "Update VictoriaMetrics",
 						"loki": "Update Loki",
+						"victorialogs": "Update VictoriaLogs",
 						"postgresql": "Update PostgreSQL",
 						"supabase": "Update Supabase",
 						"mysql": "Update MySQL",
@@ -194,7 +217,9 @@
 				"description": {
 					"creation": {
 						"prometheus": "Connect a new Prometheus server to use in your workspace.",
+						"victoriametrics": "Connect a new VictoriaMetrics server to use in your workspace.",
 						"loki": "Connect a new Loki server to use in your workspace.",
+						"victorialogs": "Connect a new VictoriaLogs server to use in your workspace.",
 						"postgresql": "Connect a new PostgreSQL server to use in your workspace.",
 						"supabase": "Connect a Supabase project to use in your workspace.",
 						"mysql": "Connect a new MySQL server to use in your workspace.",
@@ -202,7 +227,9 @@
 					},
 					"update": {
 						"prometheus": "Update the settings of your Prometheus server.",
+						"victoriametrics": "Update the settings of your VictoriaMetrics server.",
 						"loki": "Update the settings of your Loki server.",
+						"victorialogs": "Update the settings of your VictoriaLogs server.",
 						"postgresql": "Update the settings of your PostgreSQL server.",
 						"supabase": "Update the settings of your Supabase project.",
 						"mysql": "Update the settings of your MySQL server.",
@@ -214,9 +241,17 @@
 						"label": "Name",
 						"placeholder": "Main Prometheus Server"
 					},
+					"victoriametrics": {
+						"label": "Name",
+						"placeholder": "Main VictoriaMetrics Server"
+					},
 					"loki": {
 						"label": "Name",
 						"placeholder": "Main Loki Server"
+					},
+					"victorialogs": {
+						"label": "Name",
+						"placeholder": "Main VictoriaLogs Server"
 					},
 					"postgresql": {
 						"label": "Name",
@@ -240,9 +275,17 @@
 						"label": "URL",
 						"placeholder": "https://prometheus.example.com:9090"
 					},
+					"victoriametrics": {
+						"label": "URL",
+						"placeholder": "https://victoriametrics.example.com:8428"
+					},
 					"loki": {
 						"label": "URL",
 						"placeholder": "https://loki.example.com:3100"
+					},
+					"victorialogs": {
+						"label": "URL",
+						"placeholder": "https://victorialogs.example.com:9428"
 					},
 					"postgresql": {
 						"label": "URL",
@@ -273,7 +316,7 @@
 					}
 				},
 				"auth-kind-field": {
-					"label": "Authentication Type",
+					"label": "Authentication type",
 					"basic": {
 						"title": "Username and password",
 						"description": "Basic auth. Used by most servers that limit access"
@@ -288,7 +331,15 @@
 						"label": "Username",
 						"placeholder": "Username"
 					},
+					"victoriametrics": {
+						"label": "Username",
+						"placeholder": "Username"
+					},
 					"loki": {
+						"label": "Username",
+						"placeholder": "Username"
+					},
+					"victorialogs": {
 						"label": "Username",
 						"placeholder": "Username"
 					},
@@ -314,7 +365,15 @@
 						"label": "Password",
 						"placeholder": "Password"
 					},
+					"victoriametrics": {
+						"label": "Password",
+						"placeholder": "Password"
+					},
 					"loki": {
+						"label": "Password",
+						"placeholder": "Password"
+					},
+					"victorialogs": {
 						"label": "Password",
 						"placeholder": "Password"
 					},
@@ -342,7 +401,7 @@
 					"required": "Enter the token."
 				},
 				"creds-ca-field": {
-					"label": "Trusted Certificate",
+					"label": "Trusted certificate",
 					"placeholder": "-----BEGIN CERTIFICATE-----",
 					"help": "Only this CA may sign the server's certificate, and the connection always uses TLS. Reset it to trust the usual public CAs again.",
 					"supabase-help": {
@@ -363,7 +422,7 @@
 					"mariadb": "A {link} is needed to connect to Oxynote.",
 					"mariadb-link": "read-only MariaDB user"
 				},
-				"submit-button": "Test & Save",
+				"submit-button": "Test & save",
 				"cancel-button": "Cancel",
 				"success-message": {
 					"creation": {
@@ -437,14 +496,16 @@
 			"data-source-removal": {
 				"title": {
 					"prometheus": "Remove Prometheus Data Source",
+					"victoriametrics": "Remove VictoriaMetrics Data Source",
 					"loki": "Remove Loki Data Source",
+					"victorialogs": "Remove VictoriaLogs Data Source",
 					"postgresql": "Remove PostgreSQL Data Source",
 					"supabase": "Remove Supabase Data Source",
 					"mysql": "Remove MySQL Data Source",
 					"mariadb": "Remove MariaDB Data Source"
 				},
 				"description": "Remove {name} from your workspace?",
-				"submit-button": "Remove Data Source",
+				"submit-button": "Remove data source",
 				"cancel-button": "Cancel",
 				"success-message": {
 					"title": "{name} was removed"
@@ -457,12 +518,16 @@
 		},
 		"profile": {
 			"title": "Profile",
-			"image-label": "Profile Picture",
-			"image-alt": "Profile Picture",
+			"description": "How you appear in Oxynote and how you log in",
+			"security-title": "Security",
+			"notifications-title": "Notifications",
+			"danger-zone-title": "Danger Zone",
+			"image-label": "Profile picture",
+			"image-alt": "Profile picture",
 			"image-description": "Recommended size is 256x256px",
 			"email-label": "Email",
 			"email-description": "The email used for notifications and login",
-			"email-change-button-screen-reader-hint": "Change Email",
+			"email-change-button-screen-reader-hint": "Change email",
 			"username-label": "Username",
 			"username-description": "The nickname or first name you'd like to use in Oxynote",
 			"username-placeholder": "Username",
@@ -473,10 +538,10 @@
 			},
 			"password-set-button": "Set password",
 			"password-change-button": "Change password",
-			"account-deletion-label": "Delete Account",
+			"account-deletion-label": "Delete account",
 			"account-deletion-description": "This action is irreversible and will permanently delete all your data",
-			"account-deletion-button": "Delete Account",
-			"slack-notification-label": "Slack Notifications",
+			"account-deletion-button": "Delete account",
+			"slack-notification-label": "Slack notifications",
 			"slack-notification-description": "Receive notifications about hooks and other updates directly in your Slack account",
 			"slack-notification-unlinked-description": {
 				"main": "To receive notifications, link your Slack account to Oxynote by using {command} in the chat with the Oxynote app",
@@ -512,9 +577,12 @@
 			}
 		},
 		"workspace": {
-			"title": "Workspace",
+			"general-title": "General",
+			"general-description": "The logo, name and URL of this workspace",
+			"members-title": "Members",
+			"members-description": "Who can access this workspace and what they can do",
 			"logo-label": "Logo",
-			"logo-alt": "Workspace Logo",
+			"logo-alt": "Workspace logo",
 			"logo-description": "Recommended size is 256x256px",
 			"name-label": "Name",
 			"name-description": "The name of your workspace",
@@ -522,11 +590,13 @@
 			"url-label": "URL",
 			"url-prefix": "oxynote.io/",
 			"url-description": "This is the URL you will use to access the workspace",
-			"url-change-button-screen-reader-hint": "Change Workspace URL",
+			"url-change-button-screen-reader-hint": "Change workspace URL",
 			"invitation-button": "Invite",
-			"members-label": "Members ({current}/{max})",
-			"members-label-unlimited": "Members ({current})",
-			"members-option-button-screen-reader-hint": "Manage Member",
+			"members-label": "Members · {count}",
+			"pending-label": "Pending · {count}",
+			"members-limit": "{current} of {max} members (pending invitations included)",
+			"invitation-pending-description": "Invitation not accepted yet",
+			"members-option-button-screen-reader-hint": "Manage member",
 			"joined-label": "Joined",
 			"invited-label": "Invited",
 			"email-disabled-notice": "Email sending isn't configured. Copy invitation links from the member list and send them yourself.",
@@ -544,6 +614,9 @@
 				},
 				"delete": {
 					"title": "Remove"
+				},
+				"revoke": {
+					"title": "Revoke invitation"
 				}
 			},
 			"success-messages": {
@@ -582,9 +655,11 @@
 		},
 		"apps": {
 			"title": "Apps",
+			"description": "The apps this workspace is connected to",
 			"github": {
 				"title": "GitHub",
 				"description": "Connect your GitHub organization to enable features like freshness hook updates based on your repository activity",
+				"description-non-admin": "Enables features like freshness hook updates based on your repository activity",
 				"connect": "Connect",
 				"disconnect": "Disconnect",
 				"connected": "Connected",
@@ -603,6 +678,7 @@
 			"slack": {
 				"title": "Slack",
 				"description": "Connect your Slack workspace to receive notifications and updates directly in your Slack account",
+				"description-non-admin": "Sends notifications and updates directly to your Slack account",
 				"connect": "Connect",
 				"disconnect": "Disconnect",
 				"connected": "Connected",
@@ -620,12 +696,13 @@
 			}
 		},
 		"mcp": {
-			"title": "MCP connections",
+			"title": "MCP",
+			"description": "Give AI clients access to the pages and data sources of this workspace",
 			"endpoint-label": "Server URL",
 			"endpoint-description": "Add this server in your AI client, then authorize it in the browser",
 			"copy-button-screen-reader-hint": "Copy the server URL",
 			"copied": "Copied to clipboard",
-			"clients-label": "Authorized clients ({count})",
+			"clients-label": "Authorized Clients · {count}",
 			"no-clients": "No clients authorized yet",
 			"unknown-client": "Unknown client",
 			"authorized-label": "Authorized",
@@ -644,16 +721,28 @@
 			}
 		},
 		"data-sources": {
-			"title": "External Data Sources",
-			"not-connected": "Not connected",
+			"title": "Data Sources",
+			"nav-label": "Data sources",
+			"description": "The servers and databases your pages read metrics and logs from",
+			"filter-label": "Filter data sources",
+			"filters": {
+				"all": "All sources",
+				"metrics": "Metrics",
+				"logs": "Logs"
+			},
+			"connected-title": "Connected · {count}",
+			"available-title": "Available · {count}",
+			"none-connected": "No data sources connected yet",
+			"none-connected-non-admin": "No data sources connected yet. Ask an admin to connect one",
+			"none-matching-filter": "No connected data source matches this filter",
+			"type-and-url": "{type} · {url}",
 			"copy-url": "Copy URL",
 			"url-copied": "URL copied",
 			"prometheus": {
 				"title": "Prometheus",
-				"description": "Connect your Prometheus server and use it in metric monitoring blocks in your pages",
-				"connect": "Connect",
+				"description": "Query Prometheus with PromQL",
 				"connected-label": "Connected",
-				"option-button-screen-reader-hint": "Manage Data Source",
+				"option-button-screen-reader-hint": "Manage data source",
 				"options": {
 					"update": {
 						"title": "Update"
@@ -681,12 +770,43 @@
 					}
 				}
 			},
+			"victoriametrics": {
+				"title": "VictoriaMetrics",
+				"description": "Query VictoriaMetrics with MetricsQL",
+				"connected-label": "Connected",
+				"option-button-screen-reader-hint": "Manage data source",
+				"options": {
+					"update": {
+						"title": "Update"
+					},
+					"delete": {
+						"title": "Remove"
+					}
+				},
+				"status-messages": {
+					"success": "Successfully connected",
+					"unauthorized": "Authentication credentials are incorrect",
+					"unreachable": "VictoriaMetrics server is unreachable",
+					"version_not_supported": "VictoriaMetrics version not supported",
+					"invalid_encryption_key": "Stored credentials can no longer be read",
+					"invalid_ca_certificate": "CA certificate is invalid, or the connection does not use TLS"
+				},
+				"errors": {
+					"install": {
+						"title": "VictoriaMetrics data source couldn't be connected",
+						"description": "An error occurred while trying to connect to VictoriaMetrics. Please try again"
+					},
+					"disconnect": {
+						"title": "VictoriaMetrics couldn't be disconnected",
+						"description": "An error occurred while trying to disconnect from VictoriaMetrics. Please try again"
+					}
+				}
+			},
 			"loki": {
 				"title": "Loki",
-				"description": "Connect your Loki server and use it in live log blocks in your pages",
-				"connect": "Connect",
+				"description": "Query Loki with LogQL",
 				"connected-label": "Connected",
-				"option-button-screen-reader-hint": "Manage Data Source",
+				"option-button-screen-reader-hint": "Manage data source",
 				"options": {
 					"update": {
 						"title": "Update"
@@ -714,12 +834,43 @@
 					}
 				}
 			},
+			"victorialogs": {
+				"title": "VictoriaLogs",
+				"description": "Query VictoriaLogs with LogsQL",
+				"connected-label": "Connected",
+				"option-button-screen-reader-hint": "Manage data source",
+				"options": {
+					"update": {
+						"title": "Update"
+					},
+					"delete": {
+						"title": "Remove"
+					}
+				},
+				"status-messages": {
+					"success": "Successfully connected",
+					"unauthorized": "Authentication credentials are incorrect",
+					"unreachable": "VictoriaLogs server is unreachable",
+					"version_not_supported": "VictoriaLogs version not supported",
+					"invalid_encryption_key": "Stored credentials can no longer be read",
+					"invalid_ca_certificate": "CA certificate is invalid, or the connection does not use TLS"
+				},
+				"errors": {
+					"install": {
+						"title": "VictoriaLogs data source couldn't be connected",
+						"description": "An error occurred while trying to connect to VictoriaLogs. Please try again"
+					},
+					"disconnect": {
+						"title": "VictoriaLogs couldn't be disconnected",
+						"description": "An error occurred while trying to disconnect from VictoriaLogs. Please try again"
+					}
+				}
+			},
 			"postgresql": {
 				"title": "PostgreSQL",
-				"description": "Connect your PostgreSQL server and use it in metric monitoring blocks in your pages",
-				"connect": "Connect",
+				"description": "Query a PostgreSQL database with SQL",
 				"connected-label": "Connected",
-				"option-button-screen-reader-hint": "Manage Data Source",
+				"option-button-screen-reader-hint": "Manage data source",
 				"options": {
 					"update": {
 						"title": "Update"
@@ -750,10 +901,9 @@
 			},
 			"supabase": {
 				"title": "Supabase",
-				"description": "Connect your Supabase project and use it in metric monitoring blocks in your pages",
-				"connect": "Connect",
+				"description": "Query a Supabase project with SQL",
 				"connected-label": "Connected",
-				"option-button-screen-reader-hint": "Manage Data Source",
+				"option-button-screen-reader-hint": "Manage data source",
 				"options": {
 					"update": {
 						"title": "Update"
@@ -784,10 +934,9 @@
 			},
 			"mysql": {
 				"title": "MySQL",
-				"description": "Connect your MySQL server and use it in metric monitoring blocks in your pages",
-				"connect": "Connect",
+				"description": "Query a MySQL database with SQL",
 				"connected-label": "Connected",
-				"option-button-screen-reader-hint": "Manage Data Source",
+				"option-button-screen-reader-hint": "Manage data source",
 				"options": {
 					"update": {
 						"title": "Update"
@@ -818,10 +967,9 @@
 			},
 			"mariadb": {
 				"title": "MariaDB",
-				"description": "Connect your MariaDB server and use it in metric monitoring blocks in your pages",
-				"connect": "Connect",
+				"description": "Query a MariaDB database with SQL",
 				"connected-label": "Connected",
-				"option-button-screen-reader-hint": "Manage Data Source",
+				"option-button-screen-reader-hint": "Manage data source",
 				"options": {
 					"update": {
 						"title": "Update"

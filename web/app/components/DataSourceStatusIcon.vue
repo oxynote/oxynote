@@ -10,29 +10,6 @@ const props = withDefaults(
 		size: "8.5",
 	},
 )
-const icon = computed(() => {
-	if (!props.dataSource) {
-		return "devicon:prometheus"
-	}
-
-	switch (props.dataSource.type) {
-		case DataSourceType.Prometheus:
-			return "devicon:prometheus"
-		case DataSourceType.Loki:
-			return "custom-icons:loki"
-		case DataSourceType.PostgreSQL:
-			return "devicon:postgresql"
-		case DataSourceType.Supabase:
-			return "devicon:supabase"
-		case DataSourceType.MySQL:
-			return "devicon:mysql"
-		case DataSourceType.MariaDB:
-			return "devicon:mariadb"
-		default:
-			// a newer server may send a type this build does not know
-			return "devicon:prometheus"
-	}
-})
 </script>
 <template>
 	<div
@@ -56,10 +33,7 @@ const icon = computed(() => {
 			)
 		"
 	>
-		<Icon
-			:name="icon"
-			class="size-full shrink-0 rounded-full border border-background"
-		/>
+		<DataSourceLogo :type="props.dataSource.type" class="size-full" />
 		<div
 			:class="
 				cn(

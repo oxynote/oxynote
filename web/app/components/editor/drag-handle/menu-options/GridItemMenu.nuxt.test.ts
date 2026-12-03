@@ -92,7 +92,6 @@ describe("<GridItemMenu>", { concurrent: false }, () => {
 		},
 	])("marks $name", async ({ input, expected }, { expect }) => {
 		await mountMenu(gridDoc(block("a", input.attrs)), 1, input.attrs)
-
 		await openSubmenu(t(`editor.drag-handle.options.grid-item.${input.menu}`))
 
 		expect(checked(t(`editor.grid-item.${expected}`))).toBe(true)
@@ -102,7 +101,6 @@ describe("<GridItemMenu>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		await mountMenu(gridDoc(block("a", { width: 10 })), 1, { width: 10 })
-
 		await openSubmenu(t("editor.drag-handle.options.grid-item.width"))
 
 		expect(
@@ -112,7 +110,6 @@ describe("<GridItemMenu>", { concurrent: false }, () => {
 
 	it("leaves the columns and rows of a named size out", async ({ expect }) => {
 		await mountMenu(gridDoc(block("a")), 1)
-
 		await openSubmenu(t("editor.drag-handle.options.grid-item.width"))
 
 		expect(document.body.textContent).not.toContain(
@@ -128,7 +125,6 @@ describe("<GridItemMenu>", { concurrent: false }, () => {
 			1,
 		)
 		await openSubmenu(t("editor.drag-handle.options.grid-item.width"))
-
 		menuItem(t("editor.grid-item.width-options.wide")).click()
 
 		expect(dispatch).toHaveBeenCalledTimes(1)
@@ -146,7 +142,6 @@ describe("<GridItemMenu>", { concurrent: false }, () => {
 			1,
 		)
 		await openSubmenu(t("editor.drag-handle.options.grid-item.height"))
-
 		menuItem(t("editor.grid-item.height-options.tall")).click()
 
 		expect(cells(applied(state, dispatch).child(0))).toEqual([
@@ -164,7 +159,6 @@ describe("<GridItemMenu>", { concurrent: false }, () => {
 			{ height: 1 },
 		)
 		await openSubmenu(t("editor.drag-handle.options.grid-item.width"))
-
 		menuItem(t("editor.grid-item.width-options.wide")).click()
 
 		expect(cells(applied(state, dispatch).child(0))).toEqual([
@@ -182,7 +176,6 @@ describe("<GridItemMenu>", { concurrent: false }, () => {
 			placedA,
 		)
 		await openSubmenu(t("editor.drag-handle.options.grid-item.height"))
-
 		menuItem(t("editor.grid-item.height-options.tall")).click()
 
 		expect(dispatch.mock.calls[0]?.[0].steps).toHaveLength(1)
@@ -196,7 +189,6 @@ describe("<GridItemMenu>", { concurrent: false }, () => {
 			1,
 		)
 		await openSubmenu(t("editor.drag-handle.options.grid-item.width"))
-
 		menuItem(t("editor.grid-item.width-options.wide")).click()
 
 		expect(
@@ -214,7 +206,6 @@ describe("<GridItemMenu>", { concurrent: false }, () => {
 		])
 		const { dispatch, state } = await mountMenu(doc, 1)
 		await openSubmenu(t("editor.drag-handle.options.grid-item.width"))
-
 		menuItem(t("editor.grid-item.width-options.compact")).click()
 
 		expect(cells(applied(state, dispatch).child(0))).toEqual([

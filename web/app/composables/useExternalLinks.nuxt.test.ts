@@ -49,7 +49,6 @@ describe("useExternalLinks", { concurrent: false }, () => {
 	it("opens links in a new browser tab on the web", ({ expect }) => {
 		const { windowOpen } = arrange({ isDesktop: false })
 		const { openExternalLink } = useExternalLinks()
-
 		openExternalLink("https://example.com/docs")
 
 		expect(windowOpen).toHaveBeenCalledExactlyOnceWith(
@@ -66,7 +65,6 @@ describe("useExternalLinks", { concurrent: false }, () => {
 			host: { openExternal },
 		})
 		const { openExternalLink } = useExternalLinks()
-
 		openExternalLink("https://example.com/docs")
 
 		expect(openExternal).toHaveBeenCalledExactlyOnceWith(
@@ -78,7 +76,6 @@ describe("useExternalLinks", { concurrent: false }, () => {
 	it("ignores desktop links when the host bridge is missing", ({ expect }) => {
 		const { windowOpen } = arrange({ isDesktop: true })
 		const { openExternalLink } = useExternalLinks()
-
 		openExternalLink("https://example.com/docs")
 
 		expect(windowOpen).toHaveBeenCalledTimes(0)

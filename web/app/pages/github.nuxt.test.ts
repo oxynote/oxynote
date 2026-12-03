@@ -63,7 +63,6 @@ describe("<github>", { concurrent: false }, () => {
 	}) => {
 		const statusCalls = mockStatus()
 		const connectCalls = mockConnect(() => ({}))
-
 		const wrapper = await mountGitHub({
 			installation_id: "42",
 			state: "s1",
@@ -85,7 +84,6 @@ describe("<github>", { concurrent: false }, () => {
 	}) => {
 		mockStatus()
 		const connectCalls = mockConnect(() => ({}))
-
 		await mountGitHub({
 			installation_id: "42",
 			state: "s1",
@@ -105,9 +103,8 @@ describe("<github>", { concurrent: false }, () => {
 		const statusCalls = mockStatus()
 		// ofetch retries a GET once on a 500, so the refusal is a 403
 		const connectCalls = mockConnect(() => {
-			throw createError({ statusCode: 403 })
+			throw createError({ status: 403 })
 		})
-
 		const wrapper = await mountGitHub({ installation_id: "42", state: "s1" })
 
 		expect.soft(wrapper.text()).toContain(t("apps.github-connect.error"))
@@ -129,7 +126,7 @@ function mockStatus() {
 }
 
 async function mountGitHub(query: LocationQuery) {
-	useRouteMock.mockReturnValue({ query: query })
+	useRouteMock.mockReturnValue({ query: query, matched: [] })
 
 	const wrapper = await mountSuspended(GitHub)
 	await settleMutations()

@@ -16,7 +16,7 @@ import {
 	reviewActions,
 	switchToBranch,
 } from "../helpers/review"
-import { openSettings } from "../helpers/settings"
+import { memberRow, openSettings, openSettingsPage } from "../helpers/settings"
 import { signUpWithWorkspace } from "../helpers/workspace"
 
 test.describe("member roles", () => {
@@ -106,7 +106,8 @@ test.describe("member roles", () => {
 		await visit(page, url)
 		await waitForEditor(page)
 		const settings = await openSettings(page, workspace.name)
-		const row = settings.locator("tr", { hasText: editor.credentials.email })
+		await openSettingsPage(settings, t("settings.workspace.members-title"))
+		const row = memberRow(settings, editor.credentials.email)
 		await row.getByRole("combobox").click()
 		// an option's name is the role followed by its description, and the
 		// editor's description names the viewer role too

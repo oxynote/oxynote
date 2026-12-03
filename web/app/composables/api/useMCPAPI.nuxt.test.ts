@@ -33,7 +33,6 @@ describe("useMCPAPI", { concurrent: false }, () => {
 				() => [stubConsent],
 			)
 			const api = makeMCPAPI()
-
 			const result = await api.fetchConsents.refresh()
 
 			expect(result.data).toEqual([stubConsent])
@@ -49,7 +48,6 @@ describe("useMCPAPI", { concurrent: false }, () => {
 				() => ({ client_id: "client1", client_name: "Claude Code" }),
 			)
 			const api = makeMCPAPI()
-
 			const result = await api.fetchPublicClient("client1")
 
 			expect(result).toEqual({
@@ -73,7 +71,6 @@ describe("useMCPAPI", { concurrent: false }, () => {
 				() => [],
 			)
 			const api = makeMCPAPI()
-
 			await api.revokeConsent.mutateAsync("consent1")
 
 			expect(deleteCalls).toHaveLength(1)
@@ -89,7 +86,6 @@ describe("useMCPAPI", { concurrent: false }, () => {
 				() => ({ redirect: true, url: "https://client.test/cb?code=abc" }),
 			)
 			const api = makeMCPAPI()
-
 			const result = await api.decideConsent(true, "?client_id=client1")
 
 			expect(result).toEqual({

@@ -118,7 +118,6 @@ describe("<FileBlock>", { concurrent: false }, () => {
 
 	it("identifies the wrapper by the node's uid", async ({ expect }) => {
 		const wrapper = await mountFile()
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("id")).toBe("file-1")
@@ -133,7 +132,6 @@ describe("<FileBlock>", { concurrent: false }, () => {
 			nodeCommentId: "comment-1",
 			diffStatus: "modified",
 		})
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("data-node-comment-id")).toBe("comment-1")
@@ -151,7 +149,6 @@ describe("<FileBlock>", { concurrent: false }, () => {
 
 	it("reports an empty block as empty in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountFile()
 
 		expect(wrapper.text()).toBe(t("editor.file.empty"))
@@ -161,7 +158,6 @@ describe("<FileBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useEditorStore().setReviewableDiffActive(true)
-
 		const wrapper = await mountFile()
 
 		expect(wrapper.text()).toBe(t("editor.file.empty"))
@@ -177,7 +173,6 @@ describe("<FileBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useRouteMock.mockReturnValue({ params: {} })
-
 		const wrapper = await mountFile()
 
 		expect(wrapper.text()).toBe(t("editor.file.upload-unavailable"))
@@ -187,7 +182,6 @@ describe("<FileBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useRouteMock.mockReturnValue({ params: { documentSlug: "not-a-doc" } })
-
 		const wrapper = await mountFile()
 
 		expect(wrapper.text()).toBe(t("editor.file.upload-unavailable"))
@@ -197,7 +191,6 @@ describe("<FileBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountFile(storedZip())
-
 		const card = wrapper.get("a")
 
 		expect(card.text()).toContain("notes.zip")
@@ -213,7 +206,6 @@ describe("<FileBlock>", { concurrent: false }, () => {
 			`/api/documents/${DOCUMENT_ID}/files/file-1`,
 			() => null,
 		)
-
 		const wrapper = await mountFile(
 			storedZip({ src: `/api/documents/${DOCUMENT_ID}/files/file-1` }),
 		)
@@ -311,7 +303,6 @@ describe("<FileBlock>", { concurrent: false }, () => {
 		{ name: "a plain text file", contentType: "text/plain; charset=utf-8" },
 	])("opens $name in a new tab", async ({ contentType }, { expect }) => {
 		const wrapper = await mountFile(storedZip({ contentType }))
-
 		const card = wrapper.get("a")
 
 		expect(card.attributes("href")).toBe(STORED_SRC)
@@ -326,7 +317,6 @@ describe("<FileBlock>", { concurrent: false }, () => {
 		{ name: "a file of unknown type", contentType: null },
 	])("links $name as a plain download", async ({ contentType }, { expect }) => {
 		const wrapper = await mountFile(storedZip({ contentType }))
-
 		const card = wrapper.get("a")
 
 		expect(card.attributes("href")).toBe(STORED_SRC)
@@ -358,7 +348,6 @@ describe("<FileBlock>", { concurrent: false }, () => {
 
 	it("keeps the card a link in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountFile(storedZip())
 
 		expect(wrapper.get("a").attributes("href")).toBe(STORED_SRC)
@@ -412,7 +401,6 @@ describe("<FileBlock>", { concurrent: false }, () => {
 		const click = vi
 			.spyOn(fileInput(wrapper), "click")
 			.mockImplementation(() => undefined)
-
 		await wrapper.get("[data-node-view-wrapper] > button").trigger("click")
 
 		expect(click).toHaveBeenCalledTimes(1)
@@ -423,7 +411,6 @@ describe("<FileBlock>", { concurrent: false }, () => {
 		useEditorMeta().setEditable(false)
 		const wrapper = await mountFile()
 		const click = vi.spyOn(fileInput(wrapper), "click")
-
 		await wrapper.get("[data-node-view-wrapper] > button").trigger("click")
 
 		expect(click).toHaveBeenCalledTimes(0)
@@ -435,7 +422,6 @@ describe("<FileBlock>", { concurrent: false }, () => {
 		useEditorStore().setReviewableDiffActive(true)
 		const wrapper = await mountFile()
 		const click = vi.spyOn(fileInput(wrapper), "click")
-
 		await wrapper.get("[data-node-view-wrapper] > button").trigger("click")
 
 		expect(click).toHaveBeenCalledTimes(0)
@@ -445,7 +431,6 @@ describe("<FileBlock>", { concurrent: false }, () => {
 		useRouteMock.mockReturnValue({ params: {} })
 		const wrapper = await mountFile()
 		const click = vi.spyOn(fileInput(wrapper), "click")
-
 		await wrapper.get("[data-node-view-wrapper] > button").trigger("click")
 
 		expect(click).toHaveBeenCalledTimes(0)
@@ -456,7 +441,6 @@ describe("<FileBlock>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountFile({ uploading: true })
 		const click = vi.spyOn(fileInput(wrapper), "click")
-
 		await wrapper.get("[data-node-view-wrapper] > button").trigger("click")
 
 		expect(click).toHaveBeenCalledTimes(0)
@@ -476,7 +460,6 @@ describe("<FileBlock>", { concurrent: false }, () => {
 		)
 		const updateAttributes = vi.fn()
 		const wrapper = await mountFile({}, updateAttributes)
-
 		await pickFile(wrapper, zipFile())
 
 		await vi.waitFor(() => {
@@ -517,7 +500,6 @@ describe("<FileBlock>", { concurrent: false }, () => {
 		)
 		const updateAttributes = vi.fn()
 		const wrapper = await mountFile({}, updateAttributes)
-
 		await pickFile(wrapper)
 
 		expect(calls).toHaveLength(0)
@@ -535,7 +517,6 @@ describe("<FileBlock>", { concurrent: false }, () => {
 		)
 		const updateAttributes = vi.fn()
 		const wrapper = await mountFile({}, updateAttributes)
-
 		await pickFile(wrapper, zipFile())
 
 		expect(calls).toHaveLength(0)
@@ -560,7 +541,6 @@ describe("<FileBlock>", { concurrent: false }, () => {
 		)
 		const updateAttributes = vi.fn()
 		const wrapper = await mountFile({}, updateAttributes)
-
 		await pickFile(wrapper, zipFile())
 
 		await vi.waitFor(() => {
@@ -592,7 +572,6 @@ describe("<FileBlock>", { concurrent: false }, () => {
 		)
 		const updateAttributes = vi.fn()
 		const wrapper = await mountFile({}, updateAttributes)
-
 		await pickFile(wrapper, zipFile())
 
 		await vi.waitFor(() => {
@@ -617,9 +596,7 @@ describe("<FileBlock>", { concurrent: false }, () => {
 		)
 		const updateAttributes = vi.fn()
 		const wrapper = await mountFile({}, updateAttributes)
-
 		await pickFile(wrapper, zipFile())
-
 		await settleMutations()
 
 		expect(raisedToasts()).toMatchObject([

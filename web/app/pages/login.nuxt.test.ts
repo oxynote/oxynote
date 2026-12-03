@@ -94,7 +94,6 @@ describe("<login>", { concurrent: false }, () => {
 				password: "oxynote-admin-1234",
 			},
 		})
-
 		const wrapper = await openEmailPasswordForm()
 
 		expect(wrapper.findAll("li").map((li) => li.text())).toEqual([
@@ -122,7 +121,6 @@ describe("<login>", { concurrent: false }, () => {
 			singleOrganization: true,
 			defaultAdmin: { email: "admin@example.com", password: null },
 		})
-
 		const wrapper = await openEmailPasswordForm()
 
 		expect(wrapper.text()).not.toContain("admin@example.com")
@@ -139,7 +137,6 @@ describe("<login>", { concurrent: false }, () => {
 				password: "oxynote-admin-1234",
 			},
 		})
-
 		const wrapper = await openEmailPasswordForm()
 
 		expect(wrapper.text()).not.toContain("admin@example.com")
@@ -151,7 +148,6 @@ describe("<login>", { concurrent: false }, () => {
 		seedAuthConfig({
 			methods: ["email-password"],
 		})
-
 		const wrapper = await mountSuspended(Login)
 
 		expect(wrapper.find("form").exists()).toBe(true)
@@ -166,7 +162,6 @@ describe("<login>", { concurrent: false }, () => {
 			methods: ["email-password"],
 		})
 		const wrapper = await mountSuspended(Login)
-
 		await findButtonByText(
 			wrapper,
 			t("onboarding.login.forgot-password.placeholders.reset"),
@@ -236,7 +231,6 @@ describe("<login>", { concurrent: false }, () => {
 		useRequestURLMock.mockReturnValue(
 			new URL("http://test.local/login?next=%2Fteam"),
 		)
-
 		await mountSuspended(Login)
 
 		expect.soft(toast.custom).not.toHaveBeenCalled()
@@ -291,7 +285,6 @@ describe("<login>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedAuthConfig({ methods: ["oidc"], oidcDisplayName: "Keycloak" })
-
 		const wrapper = await mountSuspended(Login)
 
 		expect.soft(wrapper.find('input[type="password"]').exists()).toBe(false)
@@ -355,6 +348,7 @@ describe("<login>", { concurrent: false }, () => {
 			},
 			hash: "",
 			fullPath: "/login",
+			matched: [],
 		})
 		const calls = mockSocialSignIn()
 		const wrapper = await mountSuspended(Login)
@@ -370,10 +364,9 @@ describe("<login>", { concurrent: false }, () => {
 	it("reports a social sign-in the server refused", async ({ expect }) => {
 		seedAuthConfig({ methods: ["google"] })
 		mockAuthEndpoint("sign-in/social", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSuspended(Login)
-
 		await findButtonByText(wrapper, t("onboarding.login.login-google")).trigger(
 			"click",
 		)
@@ -405,7 +398,6 @@ describe("<login>", { concurrent: false }, () => {
 		const wrapper = await mountSuspended(Login)
 		// a request the browser blocks makes better-auth reject with this
 		signInSocialMock.mockRejectedValueOnce(new TypeError("Failed to fetch"))
-
 		await findButtonByText(wrapper, t("onboarding.login.login-google")).trigger(
 			"click",
 		)
@@ -464,7 +456,6 @@ describe("<login>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedAuthConfig({ methods: ["google", "email-password"] })
-
 		const wrapper = await mountSuspended(Login)
 
 		expect(primaryButtonTexts(wrapper)).toEqual([])
@@ -472,7 +463,6 @@ describe("<login>", { concurrent: false }, () => {
 
 	it("explains that no login method is configured", async ({ expect }) => {
 		seedAuthConfig({ methods: [] })
-
 		const wrapper = await mountSuspended(Login)
 
 		expect(wrapper.text()).toContain(t("onboarding.login.no-methods"))
@@ -499,7 +489,6 @@ describe("<login>", { concurrent: false }, () => {
 	}) => {
 		seedAuthConfig({ methods: ["google", "email-password"] })
 		const wrapper = await openEmailPasswordForm()
-
 		await findButtonByText(
 			wrapper,
 			t("onboarding.login.email-password-form.back"),
@@ -575,7 +564,6 @@ describe("<login>", { concurrent: false }, () => {
 			user: { id: "user-1", email: "ada@example.com" },
 		}))
 		const wrapper = await mountSuspended(Login)
-
 		await submitCredentials(wrapper)
 
 		// vee-validate's validation and better-auth's request run on their
@@ -596,7 +584,6 @@ describe("<login>", { concurrent: false }, () => {
 			return { code: "EMAIL_NOT_VERIFIED", message: "Email not verified" }
 		})
 		const wrapper = await mountSuspended(Login)
-
 		await submitCredentials(wrapper)
 
 		// vee-validate's validation and better-auth's request run on their
@@ -622,7 +609,6 @@ describe("<login>", { concurrent: false }, () => {
 			}
 		})
 		const wrapper = await mountSuspended(Login)
-
 		await submitCredentials(wrapper)
 
 		// vee-validate's validation and better-auth's request run on their
@@ -644,10 +630,9 @@ describe("<login>", { concurrent: false }, () => {
 	}) => {
 		seedAuthConfig()
 		mockAuthEndpoint("sign-in/email", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await mountSuspended(Login)
-
 		await submitCredentials(wrapper)
 
 		// better-auth backs off internally before surfacing a failed
@@ -680,7 +665,6 @@ describe("<login>", { concurrent: false }, () => {
 		signInEmailPasswordMock.mockRejectedValueOnce(
 			new TypeError("Failed to fetch"),
 		)
-
 		await submitCredentials(wrapper)
 
 		// vee-validate's validation runs on its own scheduler, and the page
@@ -717,7 +701,6 @@ describe("<login>", { concurrent: false }, () => {
 			status: true,
 		}))
 		const wrapper = await openResetForm()
-
 		await submitResetRequest(wrapper, "ada@example.com")
 
 		// vee-validate's validation and better-auth's request run on their
@@ -743,7 +726,6 @@ describe("<login>", { concurrent: false }, () => {
 			status: true,
 		}))
 		const wrapper = await openResetForm()
-
 		await submitResetRequest(wrapper, "not-an-address")
 
 		// vee-validate renders the message on its own scheduler, with no
@@ -759,10 +741,9 @@ describe("<login>", { concurrent: false }, () => {
 	it("reports a reset request the server refused", async ({ expect }) => {
 		seedAuthConfig()
 		mockAuthEndpoint("request-password-reset", () => {
-			throw createError({ statusCode: 500 })
+			throw createError({ status: 500 })
 		})
 		const wrapper = await openResetForm()
-
 		await submitResetRequest(wrapper, "ada@example.com")
 
 		// better-auth backs off internally before surfacing a failed
@@ -784,7 +765,6 @@ describe("<login>", { concurrent: false }, () => {
 	}) => {
 		seedAuthConfig()
 		const wrapper = await openResetForm()
-
 		await findButtonByText(
 			wrapper,
 			t("onboarding.login.password-reset-form.back"),
@@ -805,7 +785,6 @@ describe("<login>", { concurrent: false }, () => {
 		await vi.waitFor(() => {
 			expect(wrapper.find("form").exists()).toBe(false)
 		}, WAIT_FOR_OPTIONS)
-
 		await findButtonByText(
 			wrapper,
 			t("onboarding.login.password-reset-form.back"),
@@ -818,7 +797,6 @@ describe("<login>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedAuthConfig({ emailEnabled: false })
-
 		const wrapper = await mountSuspended(Login)
 
 		expect(wrapper.text()).not.toContain(
@@ -830,7 +808,6 @@ describe("<login>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedAuthConfig({ singleOrganization: true })
-
 		const wrapper = await mountSuspended(Login)
 
 		expect(wrapper.text()).toContain(
@@ -846,7 +823,6 @@ describe("<login>", { concurrent: false }, () => {
 	}) => {
 		seedAuthConfig({ singleOrganization: true })
 		arrangeRoute("?next=%2Faccept-invite%3Fid%3Dinvite-1")
-
 		const wrapper = await mountSuspended(Login)
 
 		expect(wrapper.text()).not.toContain(
@@ -863,6 +839,7 @@ function arrangeRoute(query = "", hash = "") {
 		query: Object.fromEntries(new URLSearchParams(query).entries()),
 		hash: hash,
 		fullPath: `/login${query}${hash}`,
+		matched: [],
 	})
 }
 

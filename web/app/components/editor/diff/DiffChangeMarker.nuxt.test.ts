@@ -110,7 +110,6 @@ describe("DiffChangeMarker", () => {
 
 		it("opens the details from its slot", async ({ expect }) => {
 			const wrapper = await mountMarker(MODIFIED_IMAGE, () => "image details")
-
 			await wrapper.get("span").trigger("click")
 
 			expect(document.body.textContent).toContain("image details")
@@ -148,7 +147,6 @@ describe("DiffChangeMarker", () => {
 
 		it("opens no card when it has no details", async ({ expect }) => {
 			const wrapper = await mountMarker(MODIFIED_IMAGE)
-
 			await wrapper.get("span").trigger("click")
 
 			expect(

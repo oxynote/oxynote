@@ -7,7 +7,7 @@ import {
 import { sidebarDocument } from "../helpers/editor"
 import { t } from "../helpers/i18n"
 import { visit } from "../helpers/page"
-import { openSettings } from "../helpers/settings"
+import { memberRow, openSettings, openSettingsPage } from "../helpers/settings"
 import {
 	signUpWithWorkspaceWithoutEmail,
 	WITHOUT_EMAIL_URL,
@@ -89,7 +89,8 @@ test.describe("without an email sender", () => {
 		const { workspace } = await signUpWithWorkspaceWithoutEmail(page)
 		const invitee = newCredentials()
 
-		await openSettings(page, workspace.name)
+		const settings = await openSettings(page, workspace.name)
+		await openSettingsPage(settings, t("settings.workspace.members-title"))
 		await page
 			.getByRole("button", {
 				name: t("settings.workspace.invitation-button"),
@@ -107,9 +108,7 @@ test.describe("without an email sender", () => {
 			})
 			.click()
 
-		await page
-			.getByRole("row")
-			.filter({ hasText: invitee.email })
+		await memberRow(settings, invitee.email)
 			.getByRole("button", {
 				name: t("settings.workspace.members-option-button-screen-reader-hint"),
 			})

@@ -11,6 +11,7 @@ import {
 	type PrometheusStubData,
 } from "./test-helpers"
 import { usePromQLLegendExtension, usePromQLQueryExtension } from "./promql"
+import type { PromQLDialect } from "~/utils/promql"
 
 // @prometheus-io/codemirror-promql declares no package exports, so node
 // loads its CJS build together with CJS copies of the codemirror
@@ -29,7 +30,7 @@ installAutoImportGlobals()
 
 const prometheusAPIMock = vi.hoisted(() => vi.fn())
 
-vi.mock("~/composables/api/usePrometheusDataSourceAPI", () => ({
+vi.mock("~/composables/api/useMetricDataSourceAPI", () => ({
 	default: prometheusAPIMock,
 }))
 
@@ -50,6 +51,7 @@ const PRESET_LABELS = [
 function makeComplete(
 	data?: PrometheusStubData,
 	variables: VariableTreeResponse = [],
+	dialect: PromQLDialect = "promql",
 ) {
 	const stub = stubPrometheusAPI(prometheusAPIMock, data)
 	const { extensions } = usePromQLQueryExtension(
@@ -58,6 +60,7 @@ function makeComplete(
 		() => TimeRangePreset.Last1Hour,
 		() => true,
 		() => variables,
+		dialect,
 	)
 
 	async function complete(doc: string, pos: number) {
@@ -85,6 +88,7 @@ function makeLegend(
 		timeRange?: TimeRangePreset | null
 		data?: PrometheusStubData
 		variables?: VariableTreeResponse
+		dialect?: PromQLDialect
 	} = {},
 ) {
 	const stub = stubPrometheusAPI(prometheusAPIMock, options.data)
@@ -95,6 +99,7 @@ function makeLegend(
 			"timeRange" in options ? options.timeRange : TimeRangePreset.Last1Hour,
 		() => true,
 		() => options.variables ?? [],
+		options.dialect,
 	)
 
 	return { ...stub, ...legend }
@@ -157,7 +162,6 @@ describe("usePromQLQueryExtension", () => {
 		},
 	])("$name", async ({ doc, pos, from, to }, { expect }) => {
 		const { complete } = makeComplete()
-
 		const res = await complete(doc, pos)
 
 		// the base strategy's bare unit suffixes (ms, s, m, …) are dropped,
@@ -191,15 +195,15 @@ describe("usePromQLQueryExtension", () => {
 
 		expect(byLabel.get("$__interval")).toMatchObject({
 			type: "variable",
-			info: "editor.config-modal-utils.query-info.prometheus.interval",
+			info: "query-languages.prometheus.interval",
 		})
 		expect(byLabel.get("$__range")).toMatchObject({
 			type: "variable",
-			info: "editor.config-modal-utils.query-info.prometheus.range",
+			info: "query-languages.prometheus.range",
 		})
 		expect(byLabel.get("$__rate_interval")).toMatchObject({
 			type: "variable",
-			info: "editor.config-modal-utils.query-info.prometheus.rate-interval",
+			info: "query-languages.prometheus.rate-interval",
 		})
 		expect(byLabel.get("1m")?.type).toBe("constant")
 	})
@@ -239,7 +243,6 @@ describe("usePromQLQueryExtension", () => {
 			{ name: "refuses the variables inside a comment", doc: "up # $" },
 		])("$name", async ({ doc }, { expect }) => {
 			const { complete } = makeComplete(undefined, variableTree())
-
 			const res = await complete(doc, doc.length)
 
 			expect(res?.options.map((o) => o.label) ?? []).not.toContain("$env")
@@ -274,7 +277,6 @@ describe("usePromQLQueryExtension", () => {
 		}) => {
 			const { captured, complete } = makeComplete(undefined, variableTree())
 			const doc = 'up{env="$env",job="'
-
 			await complete(doc, doc.length)
 
 			expect(toValue(captured.labelValuesParams)).toMatchObject({
@@ -303,6 +305,58 @@ describe("usePromQLQueryExtension", () => {
 			)
 		})
 	})
+
+	describe("with the metricsql dialect", () => {
+		it.for([
+			{
+				name: "offers MetricsQL's functions with their descriptions",
+				doc: "median_o",
+				label: "median_over_time",
+				info: "query-languages.victoriametrics.rollup.median-over-time",
+			},
+			{
+				name: "offers MetricsQL's operators after an expression",
+				doc: "up i",
+				label: "ifnot",
+				info: "query-languages.victoriametrics.keywords.ifnot",
+			},
+			{
+				name: "offers limit after an aggregation",
+				doc: "sum(up) l",
+				label: "limit",
+				info: "query-languages.victoriametrics.keywords.limit",
+			},
+			{
+				name: "offers the templates a WITH defines",
+				doc: "WITH (window = 5m) rate(up[5m]) + w",
+				label: "window",
+				info: "query-languages.victoriametrics.template",
+			},
+		])("$name", async ({ doc, label, info }, { expect }) => {
+			const { complete } = makeComplete(undefined, [], "metricsql")
+			const res = await complete(doc, doc.length)
+
+			expect(res?.options.find((o) => o.label === label)?.info).toBe(info)
+		})
+
+		it("drops the PromQL functions MetricsQL lacks", async ({ expect }) => {
+			const { complete } = makeComplete(undefined, [], "metricsql")
+			const res = await complete("double_exp", 10)
+
+			expect(res?.options.map((o) => o.label) ?? []).not.toContain(
+				"double_exponential_smoothing",
+			)
+		})
+
+		it("offers the variables in a window that only MetricsQL has", async ({
+			expect,
+		}) => {
+			const { complete } = makeComplete(undefined, variableTree(), "metricsql")
+			const res = await complete("up[:$", 5)
+
+			expect(res?.options.map((o) => o.label) ?? []).toContain("$env")
+		})
+	})
 })
 
 describe("usePromQLLegendExtension", () => {
@@ -322,13 +376,26 @@ describe("usePromQLLegendExtension", () => {
 		})
 	})
 
+	it("requests labels for the MetricsQL selectors without WITH templates", ({
+		expect,
+	}) => {
+		const { captured } = makeLegend({
+			query: 'WITH (f = {job="api"}) rate(foo{f}[5m]) + bar{a="b" or c="d"}',
+			dialect: "metricsql",
+		})
+
+		expect(toValue(captured.labelsParams)?.matchers).toEqual([
+			'{job="api"}',
+			'bar{a="b" or c="d"}',
+		])
+	})
+
 	it("requests labels for the selectors extracted from the query", ({
 		expect,
 	}) => {
 		const { captured } = makeLegend({
 			query: 'rate(http_requests_total{job="api"}[5m]) + up',
 		})
-
 		const params = toValue(captured.labelsParams)
 
 		expect(params?.matchers).toEqual(['http_requests_total{job="api"}', "up"])

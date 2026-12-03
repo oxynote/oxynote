@@ -403,7 +403,6 @@ describe("Drag", { concurrent: false }, () => {
 	describe("drop cursor lifecycle", () => {
 		it("mounts a hidden drop cursor next to the editor", ({ expect }) => {
 			const editor = mountEditor([paragraph("one")])
-
 			const cursor = cursorElem()
 
 			expect(cursor).not.toBeNull()
@@ -413,7 +412,6 @@ describe("Drag", { concurrent: false }, () => {
 
 		it("removes the drop cursor when the editor is destroyed", ({ expect }) => {
 			const editor = mountEditor([paragraph("one")])
-
 			editor.destroy()
 
 			expect(cursorElem()).toBeNull()
@@ -421,7 +419,6 @@ describe("Drag", { concurrent: false }, () => {
 
 		it("ignores dragover while nothing is being dragged", ({ expect }) => {
 			const editor = mountEditor([paragraph("one"), paragraph("two")])
-
 			dragOver(editor, topOf(q(editor, "p", 1)))
 
 			expect(cursorVisible()).toBe(false)
@@ -460,7 +457,6 @@ describe("Drag", { concurrent: false }, () => {
 			const editor = mountEditor([paragraph("one"), paragraph("two")])
 			startDrag(editor, 0)
 			dragOver(editor, bottomOf(q(editor, "p", 1)))
-
 			editor.view.dom.dispatchEvent(
 				new DragEvent("dragleave", { bubbles: true, relatedTarget: null }),
 			)
@@ -474,7 +470,6 @@ describe("Drag", { concurrent: false }, () => {
 			const editor = mountEditor([paragraph("one"), paragraph("two")])
 			startDrag(editor, 0)
 			dragOver(editor, bottomOf(q(editor, "p", 1)))
-
 			editor.view.dom.dispatchEvent(
 				new DragEvent("dragleave", {
 					bubbles: true,
@@ -489,7 +484,6 @@ describe("Drag", { concurrent: false }, () => {
 			const editor = mountEditor([paragraph("one"), paragraph("two")])
 			startDrag(editor, 0)
 			dragOver(editor, bottomOf(q(editor, "p", 1)))
-
 			document.body.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }))
 
 			expect(cursorVisible()).toBe(false)
@@ -503,7 +497,6 @@ describe("Drag", { concurrent: false }, () => {
 			const editor = mountEditor([paragraph("one"), paragraph("two")])
 			editor.commands.setTextSelection({ from: 2, to: 8 })
 			const event = dragEvent("dragstart", centerOf(q(editor, "p")), true)
-
 			q(editor, "p").dispatchEvent(event)
 
 			expect(event.defaultPrevented).toBe(true)
@@ -514,9 +507,7 @@ describe("Drag", { concurrent: false }, () => {
 			const editor = mountEditor([paragraph("one"), paragraph("two")])
 			editor.commands.setTextSelection({ from: 1, to: 3 })
 			const event = dragEvent("dragstart", centerOf(q(editor, "p")), true)
-
 			q(editor, "p").dispatchEvent(event)
-
 			const slice = editor.view.dragging?.slice
 
 			expect(event.defaultPrevented).toBe(false)
@@ -564,7 +555,6 @@ describe("Drag", { concurrent: false }, () => {
 		}) => {
 			const editor = mountEditor([paragraph("one"), paragraph("two")])
 			startDrag(editor, 0)
-
 			dragOver(editor, centerOf(q(editor, "p", 0)))
 
 			expect(cursorVisible()).toBe(false)
@@ -590,7 +580,6 @@ describe("Drag", { concurrent: false }, () => {
 			startDrag(editor, 0)
 			const onTransaction = vi.fn()
 			editor.on("transaction", onTransaction)
-
 			drop(editor, centerOf(q(editor, "p", 0)))
 
 			expect.soft(onTransaction).not.toHaveBeenCalled()
@@ -603,7 +592,6 @@ describe("Drag", { concurrent: false }, () => {
 			const editor = mountEditor([paragraph("one"), paragraph("two")])
 			startDrag(editor, 0)
 			q(editor, "p", 1).classList.add("drag-handle-ignore-self")
-
 			dragOver(editor, centerOf(q(editor, "p", 1)))
 
 			expect(cursorVisible()).toBe(false)
@@ -628,7 +616,6 @@ describe("Drag", { concurrent: false }, () => {
 			const editor = mountEditor([paragraph("one"), paragraph("two")])
 			startDrag(editor, 0)
 			vi.spyOn(editor.view, "posAtCoords").mockReturnValue(null)
-
 			dragOver(editor, bottomOf(q(editor, "p", 1)))
 
 			expect(cursorVisible()).toBe(false)
@@ -704,7 +691,6 @@ describe("Drag", { concurrent: false }, () => {
 				paragraph("one"),
 			])
 			startDrag(editor, 0)
-
 			dragOver(editor, bottomOf(q(editor, "p", 0)))
 
 			const editorTop = editor.view.dom.getBoundingClientRect().top
@@ -768,7 +754,6 @@ describe("Drag", { concurrent: false }, () => {
 			startDrag(editor, posOfText(editor, "listItem", "a"), {
 				parentListType: "bulletList",
 			})
-
 			dragOver(editor, topOf(q(editor, "p", 0)))
 
 			expect(cursorVisible()).toBe(false)
@@ -883,7 +868,6 @@ describe("Drag", { concurrent: false }, () => {
 			})
 			const item = makeNode(editor, "listItem")
 			const point = bottomOf(q(editor, "p", 1))
-
 			dragOver(editor, point)
 
 			expect(
@@ -1038,7 +1022,6 @@ describe("Drag", { concurrent: false }, () => {
 				y: rect.top + rect.height * input.y,
 			}
 			dragOver(editor, point)
-
 			drop(editor, point)
 
 			expect(rightSideTitles(editor)).toEqual(expected)
@@ -1056,7 +1039,6 @@ describe("Drag", { concurrent: false }, () => {
 			const rect = target.getBoundingClientRect()
 			const point = { x: rect.left + rect.width / 2, y: rect.bottom - 2 }
 			dragOver(editor, point)
-
 			drop(editor, point)
 
 			expect(editor.state.doc.lastChild?.textContent).toBe("one")
@@ -1077,7 +1059,6 @@ describe("Drag", { concurrent: false }, () => {
 			startDrag(editor, posOfMetricBlock(editor, "x"))
 			const box = blockElement(editor, "b").getBoundingClientRect()
 			const point = pointIn(blockElement(editor, "b"), 0.1, 0.5)
-
 			dragOver(editor, point)
 
 			expect(lineOf()).toEqual({
@@ -1127,7 +1108,6 @@ describe("Drag", { concurrent: false }, () => {
 			startDrag(editor, posOfMetricBlock(editor, "a"))
 			const box = blockElement(editor, "a").getBoundingClientRect()
 			const next = blockElement(editor, "b").getBoundingClientRect()
-
 			dragOver(editor, pointIn(blockElement(editor, "a"), 0.5, 0.9), COPY_KEYS)
 
 			// the copy lands at the start of the next row, which is free under
@@ -1148,7 +1128,6 @@ describe("Drag", { concurrent: false }, () => {
 			)
 			startDrag(editor, posOfMetricBlock(editor, "a"))
 			const point = pointIn(blockElement(editor, "a"), 0.5, 0.5)
-
 			dragOver(editor, point)
 
 			expect(cursorVisible()).toBe(false)
@@ -1235,7 +1214,6 @@ describe("Drag", { concurrent: false }, () => {
 		}) => {
 			const editor = mountEditor([paragraph("one"), paragraph("two")])
 			startDrag(editor, 0)
-
 			const event = globalDragOver(bottomOf(q(editor, "p", 1)))
 
 			expect(cursorVisible()).toBe(true)
@@ -1247,7 +1225,6 @@ describe("Drag", { concurrent: false }, () => {
 		}) => {
 			const editor = mountEditor([paragraph("one"), paragraph("two")])
 			startDrag(editor, 0)
-
 			const event = globalDragOver(centerOf(q(editor, "p", 0)))
 
 			expect(cursorVisible()).toBe(false)
@@ -1269,7 +1246,6 @@ describe("Drag", { concurrent: false }, () => {
 		it("ignores a drop with no cursor shown", ({ expect }) => {
 			const editor = mountEditor([paragraph("one"), paragraph("two")])
 			startDrag(editor, 0)
-
 			globalDrop(bottomOf(q(editor, "p", 1)))
 
 			expect(editor.state.doc.toString()).toBe(

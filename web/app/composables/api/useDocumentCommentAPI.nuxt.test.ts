@@ -27,7 +27,6 @@ const COMMENT_ID_2 = "commentid20000000002"
 const REPLY_ID = "replyid1000000000001"
 const REPLY_ID_2 = "replyid2000000000002"
 const USER_ID = "userid10000000000001"
-const USER_ID_2 = "userid20000000000002"
 const ORG_ID = "orgid100000000000001"
 const NON_XID_ID = "nano1"
 
@@ -138,7 +137,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			const comments = runInApp(() =>
 				api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID),
 			)
-
 			const result = await comments.refresh()
 
 			expect(result.data).toEqual(serverComments)
@@ -376,7 +374,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			seedComments([existing])
 			const getCalls = mockEndpoint("GET", COMMENTS_URL, () => [])
 			const postCalls = mockEndpoint("POST", COMMENTS_URL, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
@@ -436,7 +434,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 				content: { text: "divergent" },
 			})
 			seedComments([divergent])
-			rejectPost(createError({ statusCode: 500 }))
+			rejectPost(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(postCalls).toHaveLength(1)
@@ -470,7 +468,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 				anchorBlockID: "block-9",
 				branchId: BRANCH_ID,
 			}
-
 			await api.updateDocumentCommentByCommentId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -501,7 +498,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			seedComments([target])
 			const getCalls = mockEndpoint("GET", COMMENTS_URL, () => [])
 			const putCalls = mockEndpoint("PUT", COMMENT_URL, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
@@ -565,7 +562,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 				content: { text: "divergent" },
 			})
 			seedComments([divergent])
-			rejectPut(createError({ statusCode: 500 }))
+			rejectPut(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(putCalls).toHaveLength(1)
@@ -592,7 +589,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			await api.updateDocumentCommentStatusByCommentId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -621,7 +617,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			await api.updateDocumentCommentStatusByCommentId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -644,7 +639,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			seedComments([target])
 			const getCalls = mockEndpoint("GET", COMMENTS_URL, () => [])
 			const putCalls = mockEndpoint("PUT", STATUS_URL, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
@@ -700,7 +695,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 				content: { text: "divergent" },
 			})
 			seedComments([divergent])
-			rejectPut(createError({ statusCode: 500 }))
+			rejectPut(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(putCalls).toHaveLength(1)
@@ -712,31 +707,16 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 	describe("deleteDocumentCommentByCommentId", () => {
 		it.for([
 			{
-				name: "replaces the deleted comment with its promoted oldest reply",
+				name: "keeps a deleted comment with replies as the start of its thread",
 				makeSeed: () => [
-					makeComment(COMMENT_ID, {
-						replies: [
-							makeReply(REPLY_ID_2, { createdAt: "2024-01-04T00:00:00.000Z" }),
-							makeReply(REPLY_ID, {
-								userId: USER_ID_2,
-								content: { text: "first reply" },
-								createdAt: "2024-01-02T00:00:00.000Z",
-								updatedAt: "2024-01-03T00:00:00.000Z",
-							}),
-						],
-					}),
+					makeComment(COMMENT_ID, { replies: [makeReply(REPLY_ID)] }),
 					makeComment(COMMENT_ID_2),
 				],
 				makeExpectedAtRequest: () => [
 					{
-						...makeComment(COMMENT_ID),
-						userId: USER_ID_2,
-						content: { text: "first reply" },
-						createdAt: "2024-01-02T00:00:00.000Z",
-						updatedAt: "2024-01-03T00:00:00.000Z",
-						replies: [
-							makeReply(REPLY_ID_2, { createdAt: "2024-01-04T00:00:00.000Z" }),
-						],
+						...makeComment(COMMENT_ID, { replies: [makeReply(REPLY_ID)] }),
+						content: null,
+						deletedAt: ANY_STRING,
 					},
 					makeComment(COMMENT_ID_2),
 				],
@@ -761,7 +741,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			await api.deleteDocumentCommentByCommentId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -782,7 +761,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			seedComments([target])
 			const getCalls = mockEndpoint("GET", COMMENTS_URL, () => [])
 			const deleteCalls = mockEndpoint("DELETE", COMMENT_URL, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
@@ -836,7 +815,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 				content: { text: "divergent" },
 			})
 			seedComments([divergent])
-			rejectDelete(createError({ statusCode: 500 }))
+			rejectDelete(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(deleteCalls).toHaveLength(1)
@@ -867,7 +846,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			const result =
 				await api.createDocumentCommentReplyByCommentId.mutateAsync({
 					docId: DOC_ID,
@@ -915,7 +893,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			await api.createDocumentCommentReplyByCommentId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -946,7 +923,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			await api.createDocumentCommentReplyByCommentId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -970,7 +946,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			seedComments([target])
 			const getCalls = mockEndpoint("GET", COMMENTS_URL, () => [])
 			const postCalls = mockEndpoint("POST", REPLIES_URL, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
@@ -1028,7 +1004,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 				content: { text: "divergent" },
 			})
 			seedComments([divergent])
-			rejectPost(createError({ statusCode: 500 }))
+			rejectPost(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(postCalls).toHaveLength(1)
@@ -1062,7 +1038,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
 			const req = { content: { text: "edited" } }
-
 			await api.updateDocumentCommentReplyByReplyId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -1099,7 +1074,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			seedComments([target])
 			const getCalls = mockEndpoint("GET", COMMENTS_URL, () => [])
 			const putCalls = mockEndpoint("PUT", REPLY_URL, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
@@ -1161,7 +1136,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 				content: { text: "divergent" },
 			})
 			seedComments([divergent])
-			rejectPut(createError({ statusCode: 500 }))
+			rejectPut(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(putCalls).toHaveLength(1)
@@ -1193,7 +1168,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			await api.deleteDocumentCommentReplyByReplyId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -1208,6 +1182,39 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			])
 			expect(getCalls).toHaveLength(1)
 			expect(readComments()).toEqual(serverComments)
+		})
+
+		it("removes a deleted comment once its last reply is deleted", async ({
+			expect,
+		}) => {
+			seedAuth()
+			const target = makeComment(COMMENT_ID, {
+				content: null,
+				deletedAt: "2024-01-05T00:00:00.000Z",
+				replies: [makeReply(REPLY_ID)],
+			})
+			const other = makeComment(COMMENT_ID_2)
+			seedComments([target, other])
+			const getCalls = mockEndpoint("GET", COMMENTS_URL, () => [other])
+			let commentsAtRequest: DocumentCommentsResponse | undefined
+			const deleteCalls = mockEndpoint("DELETE", REPLY_URL, () => {
+				commentsAtRequest = readComments()
+
+				return {}
+			})
+			const api = makeCommentAPI()
+			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
+			await api.deleteDocumentCommentReplyByReplyId.mutateAsync({
+				docId: DOC_ID,
+				branchId: BRANCH_ID,
+				commentId: COMMENT_ID,
+				replyId: REPLY_ID,
+			})
+
+			expect(deleteCalls).toHaveLength(1)
+			expect(commentsAtRequest).toEqual([other])
+			expect(getCalls).toHaveLength(1)
+			expect(readComments()).toEqual([other])
 		})
 
 		it("leaves the replies unchanged when the reply is not cached", async ({
@@ -1232,7 +1239,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			)
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
-
 			await api.deleteDocumentCommentReplyByReplyId.mutateAsync({
 				docId: DOC_ID,
 				branchId: BRANCH_ID,
@@ -1256,7 +1262,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			seedComments([target])
 			const getCalls = mockEndpoint("GET", COMMENTS_URL, () => [])
 			const deleteCalls = mockEndpoint("DELETE", REPLY_URL, () => {
-				throw createError({ statusCode: 500 })
+				throw createError({ status: 500 })
 			})
 			const api = makeCommentAPI()
 			runInApp(() => api.useFetchDocumentCommentsByDocId(DOC_ID, BRANCH_ID))
@@ -1316,7 +1322,7 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 				content: { text: "divergent" },
 			})
 			seedComments([divergent])
-			rejectDelete(createError({ statusCode: 500 }))
+			rejectDelete(createError({ status: 500 }))
 
 			await expect(pending).rejects.toThrow()
 			expect(deleteCalls).toHaveLength(1)
@@ -1330,7 +1336,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			seedAuth()
 			const getCalls = mockEndpoint("GET", COMMENTS_URL, () => [])
 			const api = makeCommentAPI()
-
 			api.patchOptimisticCommentEntry(
 				DOC_ID,
 				BRANCH_ID,
@@ -1366,7 +1371,6 @@ describe("useDocumentCommentAPI", { concurrent: false }, () => {
 			const serverComment = makeComment(COMMENT_ID, {
 				content: { text: "server" },
 			})
-
 			api.patchOptimisticCommentEntry(DOC_ID, BRANCH_ID, serverComment)
 
 			expect(readComments()).toEqual(makeExpected(serverComment))

@@ -1115,13 +1115,24 @@ func Test_mysqlNormalizeValue(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Value  any
-		Result any
+		Value   any
+		ColType string
+		Result  any
 	}{
 		"Bytes become a string":           {Value: []byte("web-1"), Result: "web-1"},
 		"FLOAT becomes float64":           {Value: float32(1.5), Result: 1.5},
 		"BIGINT becomes float64":          {Value: int64(7), Result: float64(7)},
 		"Unsigned BIGINT becomes float64": {Value: uint64(5), Result: float64(5)},
+		"Unsigned BIGINT bytes become float64": {
+			Value:   []byte("9223372036854775808"),
+			ColType: "UNSIGNED BIGINT",
+			Result:  float64(9223372036854775808),
+		},
+		"Unsigned BIGINT bytes that are no number stay a string": {
+			Value:   []byte("web-1"),
+			ColType: "UNSIGNED BIGINT",
+			Result:  "web-1",
+		},
 		"Date becomes an RFC3339 string": {
 			Value:  time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
 			Result: "2024-01-01T00:00:00Z",
@@ -1134,7 +1145,7 @@ func Test_mysqlNormalizeValue(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, c.Result, mysqlNormalizeValue(c.Value))
+			assert.Equal(t, c.Result, mysqlNormalizeValue(c.Value, c.ColType))
 		})
 	}
 }

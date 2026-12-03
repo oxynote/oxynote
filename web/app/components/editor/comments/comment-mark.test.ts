@@ -89,7 +89,6 @@ describe("CommentMark", () => {
 			})
 			const { chain, calls } = chainStub()
 			vi.stubGlobal("requestAnimationFrame", vi.fn())
-
 			const res = runCommand(
 				commands.addCommentMark?.({ commentId: "c2" }),
 				state,
@@ -114,7 +113,6 @@ describe("CommentMark", () => {
 			const { chain } = chainStub()
 			const raf = vi.fn()
 			vi.stubGlobal("requestAnimationFrame", raf)
-
 			runCommand(commands.addCommentMark?.({ commentId: "c2" }), state, {
 				chain,
 			})
@@ -134,7 +132,6 @@ describe("CommentMark", () => {
 			const { chain, calls } = chainStub()
 			const raf = vi.fn()
 			vi.stubGlobal("requestAnimationFrame", raf)
-
 			const res = runCommand(
 				commands.addCommentMark?.({ commentId: "c2" }),
 				state,
@@ -156,7 +153,6 @@ describe("CommentMark", () => {
 			const { chain, calls } = chainStub()
 			const raf = vi.fn()
 			vi.stubGlobal("requestAnimationFrame", raf)
-
 			const res = runCommand(
 				commands.addCommentMark?.({ commentId: "c2" }),
 				state,
@@ -172,7 +168,6 @@ describe("CommentMark", () => {
 	describe("updateCommentMarkId", () => {
 		it("rewrites the mark range to the new id", ({ expect }) => {
 			const { commands } = markCommands()
-
 			const res = runCommand(
 				commands.updateCommentMarkId?.("c1", "c2"),
 				markedState(),
@@ -188,7 +183,6 @@ describe("CommentMark", () => {
 
 		it("returns false when no mark carries the old id", ({ expect }) => {
 			const { commands } = markCommands()
-
 			const res = runCommand(
 				commands.updateCommentMarkId?.("missing", "c2"),
 				markedState(),
@@ -209,7 +203,6 @@ describe("CommentMark", () => {
 				doc: base.doc,
 				selection: TextSelection.create(base.doc, 7, 13),
 			})
-
 			const res = runCommand(commands.removeCommentMark?.(), state)
 
 			expect(res.result).toBe(true)
@@ -225,7 +218,6 @@ describe("CommentMark", () => {
 				doc: base.doc,
 				selection: TextSelection.create(base.doc, 9),
 			})
-
 			const res = runCommand(commands.removeCommentMark?.(), state)
 
 			expect(res.result).toBe(false)
@@ -240,7 +232,6 @@ describe("CommentMark", () => {
 					paragraph(null, commented("second", "c1"), commented("kept", "c2")),
 				),
 			})
-
 			const res = runCommand(commands.removeCommentMark?.("c1"), state)
 
 			expect(res.result).toBe(true)
@@ -253,7 +244,6 @@ describe("CommentMark", () => {
 
 		it("returns false when the id matches no mark", ({ expect }) => {
 			const { commands } = markCommands()
-
 			const res = runCommand(
 				commands.removeCommentMark?.("missing"),
 				markedState(),
@@ -271,7 +261,6 @@ describe("CommentMark", () => {
 	describe("setCommentMarkForcedHighlight", () => {
 		it("adds the id to the forced highlights and refreshes", ({ expect }) => {
 			const { commands, storage } = markCommands()
-
 			const res = runCommand(
 				commands.setCommentMarkForcedHighlight?.("c1", true),
 				markedState(),
@@ -286,7 +275,6 @@ describe("CommentMark", () => {
 		it("removes the id when active is false", ({ expect }) => {
 			const { commands, storage } = markCommands()
 			storage.forcedHighlights.add("c1")
-
 			const res = runCommand(
 				commands.setCommentMarkForcedHighlight?.("c1", false),
 				markedState(),
@@ -302,7 +290,6 @@ describe("CommentMark", () => {
 	describe("refreshTextCommentIndicators", () => {
 		it("invokes the stored refresh callback", ({ expect }) => {
 			const { commands, storage } = markCommands()
-
 			const res = runCommand(
 				commands.refreshTextCommentIndicators?.(),
 				markedState(),
@@ -315,7 +302,6 @@ describe("CommentMark", () => {
 		it("returns true when no refresh callback is registered", ({ expect }) => {
 			const { commands, storage } = markCommands()
 			storage.refreshIndicators = null
-
 			const res = runCommand(
 				commands.refreshTextCommentIndicators?.(),
 				markedState(),
@@ -415,7 +401,6 @@ describe("deletePendingCommentMarks", () => {
 			),
 		)
 		const onDelete = vi.fn()
-
 		deletePendingCommentMarks(editor, "u1", onDelete)
 
 		expect(commentShape(state().doc)).toEqual([
@@ -441,7 +426,6 @@ describe("deletePendingCommentMarks", () => {
 			),
 		)
 		const onDelete = vi.fn()
-
 		deletePendingCommentMarks(editor, "u1", onDelete)
 
 		expect(commentShape(state().doc)).toEqual([
@@ -465,7 +449,6 @@ describe("deletePendingCommentMarks", () => {
 			),
 		)
 		const onDelete = vi.fn()
-
 		deletePendingCommentMarks(editor, "u1", onDelete, false, "pending-u1-1")
 
 		expect(commentShape(state().doc)).toEqual([
@@ -481,7 +464,6 @@ describe("deletePendingCommentMarks", () => {
 			doc(paragraph(null, commented("saved", "c1"))),
 		)
 		const onDelete = vi.fn()
-
 		deletePendingCommentMarks(editor, "u1", onDelete)
 
 		expect(dispatched).toHaveLength(0)
@@ -494,7 +476,6 @@ describe("deletePendingCommentMarks", () => {
 		const { editor, dispatched } = makeEditor(
 			doc(paragraph(null, commented("mine", "pending-u1-1"))),
 		)
-
 		deletePendingCommentMarks(editor, "u1", undefined, true)
 
 		expect(dispatched[0]?.getMeta(DIFF_COMMENT_TX_META)).toBe(true)
@@ -554,7 +535,6 @@ describe("reinjectDeletedContentMarks", () => {
 				textAnchors: [{ nodeUid: "u1", fromOffset: 1, toOffset: 8 }],
 			},
 		})
-
 		reinjectDeletedContentMarks(editor, [], [comment])
 
 		expect(commentShape(state().doc)).toEqual([
@@ -585,7 +565,6 @@ describe("reinjectDeletedContentMarks", () => {
 				textAnchors: [{ nodeUid: "m1", fromOffset: 1, toOffset: 4 }],
 			},
 		})
-
 		reinjectDeletedContentMarks(editor, [], [comment])
 
 		expect(commentShape(state().doc)).toEqual([
@@ -616,7 +595,6 @@ describe("reinjectDeletedContentMarks", () => {
 				],
 			},
 		})
-
 		reinjectDeletedContentMarks(editor, [], [comment])
 
 		expect(commentShape(state().doc)).toEqual([
@@ -647,7 +625,6 @@ describe("reinjectDeletedContentMarks", () => {
 				],
 			},
 		})
-
 		reinjectDeletedContentMarks(editor, [], [comment])
 
 		expect(commentShape(state().doc)).toEqual([
@@ -683,7 +660,6 @@ describe("reinjectDeletedContentMarks", () => {
 				},
 			}),
 		]
-
 		reinjectDeletedContentMarks(editor, [], comments)
 
 		expect(dispatched).toHaveLength(0)
@@ -699,7 +675,6 @@ describe("reinjectDeletedContentMarks", () => {
 				textAnchors: [{ nodeUid: "u1", fromOffset: 1, toOffset: 3 }],
 			},
 		})
-
 		reinjectDeletedContentMarks(editor, [], [comment])
 
 		expect(dispatched).toHaveLength(0)

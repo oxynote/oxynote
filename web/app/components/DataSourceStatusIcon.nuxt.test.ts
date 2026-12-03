@@ -30,31 +30,12 @@ describe("<DataSourceStatusIcon>", () => {
 		expect(renderedIconNames(wrapper)).toEqual([])
 	})
 
-	it.for([
-		{ type: DataSourceType.Prometheus, expected: "devicon:prometheus" },
-		{ type: DataSourceType.Loki, expected: "custom-icons:loki" },
-		{ type: DataSourceType.PostgreSQL, expected: "devicon:postgresql" },
-		{ type: DataSourceType.Supabase, expected: "devicon:supabase" },
-		{ type: DataSourceType.MySQL, expected: "devicon:mysql" },
-		{ type: DataSourceType.MariaDB, expected: "devicon:mariadb" },
-	])("shows the $type logo", async ({ type, expected }, { expect }) => {
+	it("shows the logo of the data source's type", async ({ expect }) => {
 		const wrapper = await mountSuspended(DataSourceStatusIcon, {
-			props: { dataSource: makeDataSource(type) },
+			props: { dataSource: makeDataSource(DataSourceType.Loki) },
 		})
 
-		expect(renderedIconNames(wrapper)[0]).toBe(expected)
-	})
-
-	it("falls back to the prometheus logo for a type this build does not know", async ({
-		expect,
-	}) => {
-		const wrapper = await mountSuspended(DataSourceStatusIcon, {
-			props: {
-				dataSource: makeDataSource("clickhouse" as unknown as DataSourceType),
-			},
-		})
-
-		expect(renderedIconNames(wrapper)[0]).toBe("devicon:prometheus")
+		expect(renderedIconNames(wrapper)[0]).toBe("custom-icons:loki")
 	})
 
 	it("marks a reachable data source with a green check badge", async ({

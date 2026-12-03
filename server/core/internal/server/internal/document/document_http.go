@@ -11,6 +11,7 @@ import (
 
 	"github.com/guregu/null/v5"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/file"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook/manager"
@@ -23,10 +24,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
 )
-
-// ErrBranchMismatch is returned when the requested branch does not belong to
-// the document identified by the request path.
-var ErrBranchMismatch = errutil.New(http.StatusNotFound, "document.branch_mismatch", "branch does not belong to the document")
 
 // ErrInvalidDocumentParent is returned when a document would be moved under
 // itself or one of its own descendants.
@@ -189,7 +186,7 @@ func (h *Handler) FetchBranchReviewers(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if branchDoc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -233,7 +230,7 @@ func (h *Handler) RequestBranchReviewer(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if branchDoc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -257,14 +254,35 @@ func (h *Handler) RequestBranchReviewer(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	err = h.upsertBranchReviewer(
+	tx, err := sqlutil.BeginTx[Tx](r.Context(), h.db)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	reset, err := upsertBranchReviewer(
 		r.Context(),
+		tx,
 		branchDoc.BranchID,
 		inp.UserID,
 		session.ActiveOrganizationID,
 		false,
 	)
 	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	entry := activity.NewReviewRequested(activity.UserActor(session.UserID), *branchDoc, inp.UserID, reset)
+
+	if err = tx.InsertDocumentActivityEntries(r.Context(), entry); err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	if err = tx.Commit(); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -325,11 +343,34 @@ func (h *Handler) RemoveBranchReviewer(w http.ResponseWriter, r *http.Request) {
 	// mismatched request would announce the removal to watchers of an
 	// unrelated document.
 	if branchDoc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
-	if err := h.db.DeleteBranchReviewer(r.Context(), branchID, userID, session.ActiveOrganizationID); err != nil {
+	tx, err := sqlutil.BeginTx[Tx](r.Context(), h.db)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	removed, err := tx.DeleteBranchReviewer(r.Context(), branchID, userID, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	if removed {
+		entry := activity.NewReviewWithdrawn(activity.UserActor(session.UserID), *branchDoc, userID)
+
+		if err = tx.InsertDocumentActivityEntries(r.Context(), entry); err != nil {
+			httpserver.RespondError(h.log, w, err)
+			return
+		}
+	}
+
+	if err = tx.Commit(); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -618,7 +659,9 @@ func (h *Handler) CreateDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.insertDocumentTx(r.Context(), doc, null.Value[xid.ID]{}, nil, session); err != nil {
+	entry := activity.NewDocumentCreated(activity.UserActor(session.UserID), doc)
+
+	if err := h.insertDocumentTx(r.Context(), doc, entry, null.Value[xid.ID]{}, nil, session); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -664,7 +707,7 @@ func (h *Handler) UpdateBranchReviewApproval(w http.ResponseWriter, r *http.Requ
 	// mismatched request would announce the approval to watchers of an
 	// unrelated document.
 	if branchDoc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -677,14 +720,55 @@ func (h *Handler) UpdateBranchReviewApproval(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	err = h.upsertBranchReviewer(
-		r.Context(),
-		branchDoc.BranchID,
-		session.UserID,
-		session.ActiveOrganizationID,
-		inp.Approved,
-	)
+	tx, err := sqlutil.BeginTx[Tx](r.Context(), h.db)
 	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	var changed bool
+
+	// approving makes the user a reviewer. Unapproving only changes an
+	// approval the user already holds.
+	if inp.Approved {
+		changed, err = upsertBranchReviewer(
+			r.Context(),
+			tx,
+			branchDoc.BranchID,
+			session.UserID,
+			session.ActiveOrganizationID,
+			true,
+		)
+	} else {
+		changed, err = tx.UpdateBranchReviewer(r.Context(), documentCore.BranchReviewer{
+			BranchID:       branchDoc.BranchID,
+			UserID:         session.UserID,
+			OrganizationID: session.ActiveOrganizationID,
+		})
+	}
+
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	if changed {
+		tp := activity.TypeReviewUnapproved
+		if inp.Approved {
+			tp = activity.TypeReviewApproved
+		}
+
+		entry := activity.NewReviewEntry(activity.UserActor(session.UserID), tp, *branchDoc)
+
+		if err = tx.InsertDocumentActivityEntries(r.Context(), entry); err != nil {
+			httpserver.RespondError(h.log, w, err)
+			return
+		}
+	}
+
+	if err = tx.Commit(); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -786,7 +870,9 @@ func (h *Handler) DuplicateDocument(w http.ResponseWriter, r *http.Request) {
 
 	duplDoc, files, newBlockIDs := doc.Duplicate(session.UserID)
 
-	if err := h.insertDocumentTx(r.Context(), duplDoc, null.ValueFrom(doc.BranchID), newBlockIDs, session); err != nil {
+	entry := activity.NewDocumentDuplicated(activity.UserActor(session.UserID), duplDoc, doc.ID)
+
+	if err := h.insertDocumentTx(r.Context(), duplDoc, entry, null.ValueFrom(doc.BranchID), newBlockIDs, session); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -867,17 +953,19 @@ func (h *Handler) copyDocumentFiles(
 	}
 }
 
-// upsertBranchReviewer records the reviewer's approval state, inserting the
-// row when the user is not yet a reviewer of the branch. PreviouslyApproved
-// is never written here: UpdateBranchReviewer persists currently_approved
-// alone, and the promotion on merge owns the other column.
-func (h *Handler) upsertBranchReviewer(
+// upsertBranchReviewer records the reviewer's approval state in the
+// transaction and reports whether it changed, inserting the row when the
+// user is not yet a reviewer of the branch. PreviouslyApproved is never
+// written here: UpdateBranchReviewer persists currently_approved alone,
+// and the promotion on merge owns the other column.
+func upsertBranchReviewer(
 	ctx context.Context,
+	tx Tx,
 	branchID xid.ID,
 	userID string,
 	organizationID string,
 	approved bool,
-) error {
+) (bool, error) {
 	reviewer := documentCore.BranchReviewer{
 		BranchID:          branchID,
 		UserID:            userID,
@@ -885,28 +973,37 @@ func (h *Handler) upsertBranchReviewer(
 		CurrentlyApproved: approved,
 	}
 
-	_, err := h.db.FetchBranchReviewer(ctx, branchID, userID, organizationID)
-
-	switch {
-	case err == nil:
-		return h.db.UpdateBranchReviewer(ctx, reviewer)
-	case errutil.IsNotFound(err):
-		return h.db.InsertBranchReviewer(ctx, reviewer)
-	default:
-		return err
+	changed, err := tx.UpdateBranchReviewer(ctx, reviewer)
+	if err != nil || changed {
+		return changed, err
 	}
+
+	inserted, err := tx.InsertBranchReviewer(ctx, reviewer)
+	if err != nil {
+		return false, err
+	}
+
+	if inserted {
+		// a user who was no reviewer had no approval to take back.
+		return approved, nil
+	}
+
+	// another transaction added the reviewer after the update looked, so
+	// a second update sees that row.
+	return tx.UpdateBranchReviewer(ctx, reviewer)
 }
 
-// insertDocumentTx inserts a new document together with its maintainer,
-// its search job and the boundary history entry of its first content, and
-// slots it at the top of its parent's tree, all in one transaction. A
-// document duplicated from a branch also takes that branch's tags and its
-// hooks, re-anchored through newBlockIDs. Copied hooks are set up after
-// the commit. The tree-change notification is left to the caller, since
-// it must not fire before the commit.
+// insertDocumentTx inserts a new document together with its activity
+// entry, its maintainer, its search job and the boundary history entry of
+// its first content, and slots it at the top of its parent's tree, all in
+// one transaction. A document duplicated from a branch also takes that
+// branch's tags and its hooks, re-anchored through newBlockIDs. Copied
+// hooks are set up after the commit. The tree-change notification is left
+// to the caller, since it must not fire before the commit.
 func (h *Handler) insertDocumentTx(
 	ctx context.Context,
 	doc documentCore.Document,
+	entry activity.Entry,
 	sourceBranchID null.Value[xid.ID],
 	newBlockIDs map[string]string,
 	session auth.Session,
@@ -944,6 +1041,10 @@ func (h *Handler) insertDocumentTx(
 		true,
 	)
 	if err != nil {
+		return err
+	}
+
+	if err = tx.InsertDocumentActivityEntries(ctx, entry); err != nil {
 		return err
 	}
 
@@ -1018,6 +1119,7 @@ type Tx interface {
 
 // DBAgent is an interface that handles communication with the document database.
 type DBAgent interface {
+	ActivityDBAgent
 	HooksDBAgent
 	ReviewersDBAgent
 	DocumentsDBAgent
@@ -1027,8 +1129,20 @@ type DBAgent interface {
 	MaintainersDBAgent
 	FilesDBAgent
 
-	// DeleteDocumentCommentsByBranchID should delete all comments for a branch.
+	// DeleteDocumentCommentsByBranchID should soft-delete all comments for
+	// a branch.
 	DeleteDocumentCommentsByBranchID(ctx context.Context, branchID xid.ID, organizationID string) error
+}
+
+// ActivityDBAgent is an interface that handles communication with the
+// activity log database.
+type ActivityDBAgent interface {
+	// InsertDocumentActivityEntries should insert the activity entries.
+	InsertDocumentActivityEntries(ctx context.Context, entries ...activity.Entry) error
+
+	// RecordDocumentContentEdit should credit a persist of the branch to
+	// each editor.
+	RecordDocumentContentEdit(ctx context.Context, doc documentCore.Document, editors []activity.Actor) error
 }
 
 // HooksDBAgent is an interface that handles communication with the document
@@ -1194,17 +1308,18 @@ type ReviewersDBAgent interface {
 	// FetchBranchReviewers should fetch all reviewers for a branch.
 	FetchBranchReviewers(ctx context.Context, branchID xid.ID, organizationID string) ([]documentCore.BranchReviewer, error)
 
-	// FetchBranchReviewer should fetch a single reviewer for a branch by user ID.
-	FetchBranchReviewer(ctx context.Context, branchID xid.ID, userID, organizationID string) (*documentCore.BranchReviewer, error)
+	// InsertBranchReviewer should insert a reviewer for a branch and
+	// report whether it did, leaving a reviewer the branch already has as
+	// it is.
+	InsertBranchReviewer(ctx context.Context, reviewer documentCore.BranchReviewer) (bool, error)
 
-	// InsertBranchReviewer should insert a reviewer for a branch.
-	InsertBranchReviewer(ctx context.Context, reviewer documentCore.BranchReviewer) error
+	// UpdateBranchReviewer should store a reviewer's approval and report
+	// whether it changed.
+	UpdateBranchReviewer(ctx context.Context, reviewer documentCore.BranchReviewer) (bool, error)
 
-	// UpdateBranchReviewer should update the approval state of a branch reviewer.
-	UpdateBranchReviewer(ctx context.Context, reviewer documentCore.BranchReviewer) error
-
-	// DeleteBranchReviewer should remove a reviewer from a branch.
-	DeleteBranchReviewer(ctx context.Context, branchID xid.ID, userID, organizationID string) error
+	// DeleteBranchReviewer should remove a reviewer from a branch and
+	// report whether the user was one.
+	DeleteBranchReviewer(ctx context.Context, branchID xid.ID, userID, organizationID string) (bool, error)
 
 	// PromoteBranchApprovals should promote reviewer approvals from one branch to another.
 	PromoteBranchApprovals(ctx context.Context, fromBranchID, toBranchID xid.ID, organizationID string) error

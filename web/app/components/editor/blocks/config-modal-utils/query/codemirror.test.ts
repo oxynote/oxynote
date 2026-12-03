@@ -43,7 +43,7 @@ const sqlAPIMock = vi.hoisted(() => vi.fn())
 const logAPIMock = vi.hoisted(() => vi.fn())
 const dataSourceAPIMock = vi.hoisted(() => vi.fn())
 
-vi.mock("~/composables/api/usePrometheusDataSourceAPI", () => ({
+vi.mock("~/composables/api/useMetricDataSourceAPI", () => ({
 	default: prometheusAPIMock,
 }))
 
@@ -63,8 +63,10 @@ const t = (key: string) => key
 
 const DATA_SOURCES = [
 	{ id: "prom-1", type: DataSourceType.Prometheus },
+	{ id: "vm-1", type: DataSourceType.VictoriaMetrics },
 	{ id: "pg-1", type: DataSourceType.PostgreSQL },
 	{ id: "loki-1", type: DataSourceType.Loki },
+	{ id: "vl-1", type: DataSourceType.VictoriaLogs },
 ]
 
 interface StubOptions {
@@ -147,7 +149,6 @@ describe("singleLineExtension", () => {
 			doc: "hello",
 			extensions: singleLineExtension(),
 		})
-
 		const tr = state.update({ changes: { from: 5, insert: " world" } })
 
 		expect(tr.state.doc.toString()).toBe("hello world")
@@ -157,7 +158,6 @@ describe("singleLineExtension", () => {
 		expect,
 	}) => {
 		const state = EditorState.create({ extensions: singleLineExtension() })
-
 		const tr = state.update({ changes: { from: 0, insert: "a\nb\nc" } })
 
 		expect(tr.state.doc.toString()).toBe("a b c")
@@ -170,7 +170,6 @@ describe("singleLineExtension", () => {
 			doc: "0123456789",
 			extensions: singleLineExtension(),
 		})
-
 		const tr = state.update({ changes: { from: 0, to: 10, insert: "a\nb" } })
 
 		expect(tr.state.doc.toString()).toBe("a b")
@@ -183,7 +182,6 @@ describe("singleLineExtension", () => {
 			doc: "up",
 			extensions: singleLineExtension(),
 		})
-
 		const tr = state.update({ changes: { from: 2, insert: "\nrate(x[5m])" } })
 
 		expect(tr.state.doc.toString()).toBe("up rate(x[5m])")
@@ -203,7 +201,6 @@ describe("trimEditorWhitespace", () => {
 
 	it("replaces the document with its trimmed content", ({ expect }) => {
 		const { view, dispatch } = makeView("  select 1  ")
-
 		trimEditorWhitespace(view)
 
 		expect(dispatch).toHaveBeenCalledExactlyOnceWith({
@@ -215,7 +212,6 @@ describe("trimEditorWhitespace", () => {
 		expect,
 	}) => {
 		const { view, dispatch } = makeView("select 1")
-
 		trimEditorWhitespace(view)
 
 		expect(dispatch).not.toHaveBeenCalled()
@@ -240,6 +236,24 @@ describe("useQueryEditorExtension", () => {
 
 		expect(labels).toContain("$__interval")
 		expect(labels).toContain("$env")
+	})
+
+	it("wires metricsql completions for a victoriametrics data source", async ({
+		expect,
+	}) => {
+		const { extensions } = makeEditor({ dataSourceId: "vm-1" })
+
+		expect(extensions.value).toBeDefined()
+
+		const labels = await completionLabels(
+			CjsEditorState,
+			CjsCompletionContext,
+			extensions.value as Extension,
+			"median_o",
+			8,
+		)
+
+		expect(labels).toContain("median_over_time")
 	})
 
 	it("wires sql completions for a postgresql data source", async ({
@@ -278,6 +292,24 @@ describe("useQueryEditorExtension", () => {
 		expect(labels).toContain("$env")
 	})
 
+	it("wires variable completions for a victorialogs data source", async ({
+		expect,
+	}) => {
+		const { extensions } = makeEditor({ dataSourceId: "vl-1" })
+
+		expect(extensions.value).toBeDefined()
+
+		const labels = await completionLabels(
+			EditorState,
+			CompletionContext,
+			extensions.value as Extension,
+			"error $",
+			7,
+		)
+
+		expect(labels).toContain("$env")
+	})
+
 	it.for([
 		{ name: "provides no extensions without a data source", id: null },
 		{ name: "provides no extensions for an unknown data source", id: "gone" },
@@ -301,6 +333,12 @@ describe("useQueryEditorExtension", () => {
 			expected: "editor.config-modal-utils.query-placeholder.prometheus",
 		},
 		{
+			name: "prompts with the victoriametrics placeholder",
+			dataSourceId: "vm-1",
+			editingEnabled: true,
+			expected: "editor.config-modal-utils.query-placeholder.victoriametrics",
+		},
+		{
 			name: "prompts with the postgresql placeholder",
 			dataSourceId: "pg-1",
 			editingEnabled: true,
@@ -311,6 +349,12 @@ describe("useQueryEditorExtension", () => {
 			dataSourceId: "loki-1",
 			editingEnabled: true,
 			expected: "editor.config-modal-utils.query-placeholder.loki",
+		},
+		{
+			name: "prompts with the victorialogs placeholder",
+			dataSourceId: "vl-1",
+			editingEnabled: true,
+			expected: "editor.config-modal-utils.query-placeholder.victorialogs",
 		},
 		{
 			name: "prompts with the default placeholder without a data source",
@@ -326,31 +370,33 @@ describe("useQueryEditorExtension", () => {
 })
 
 describe("useLegendEditorExtension", () => {
-	it("routes label names through the prometheus fetcher", async ({
-		expect,
-	}) => {
-		const { prom, sql, fetchAllLabelNames } = makeLegendEditor({
-			dataSourceId: "prom-1",
-			prometheusData: { labels: { result: ["job", "__name__"] } },
-		})
+	it.for(["prom-1", "vm-1"])(
+		"routes label names of %s through the prometheus fetcher",
+		async (dataSourceId, { expect }) => {
+			const { prom, sql, fetchAllLabelNames } = makeLegendEditor({
+				dataSourceId: dataSourceId,
+				prometheusData: { labels: { result: ["job", "__name__"] } },
+			})
 
-		await expect(fetchAllLabelNames()).resolves.toEqual(["job"])
-		expect(prom.api.labels.refresh).toHaveBeenCalledTimes(1)
-		expect(sql.api.labels.refresh).toHaveBeenCalledTimes(0)
-	})
+			await expect(fetchAllLabelNames()).resolves.toEqual(["job"])
+			expect(prom.api.labels.refresh).toHaveBeenCalledTimes(1)
+			expect(sql.api.labels.refresh).toHaveBeenCalledTimes(0)
+		},
+	)
 
-	it("routes example values through the prometheus fetcher", async ({
-		expect,
-	}) => {
-		const { prom, sql, fetchExampleLabelValues } = makeLegendEditor({
-			dataSourceId: "prom-1",
-			prometheusData: { series: { result: [{ job: "api" }] } },
-		})
+	it.for(["prom-1", "vm-1"])(
+		"routes example values of %s through the prometheus fetcher",
+		async (dataSourceId, { expect }) => {
+			const { prom, sql, fetchExampleLabelValues } = makeLegendEditor({
+				dataSourceId: dataSourceId,
+				prometheusData: { series: { result: [{ job: "api" }] } },
+			})
 
-		await expect(fetchExampleLabelValues()).resolves.toEqual({ job: "api" })
-		expect(prom.api.series.refresh).toHaveBeenCalledTimes(1)
-		expect(sql.api.labels.refresh).toHaveBeenCalledTimes(0)
-	})
+			await expect(fetchExampleLabelValues()).resolves.toEqual({ job: "api" })
+			expect(prom.api.series.refresh).toHaveBeenCalledTimes(1)
+			expect(sql.api.labels.refresh).toHaveBeenCalledTimes(0)
+		},
+	)
 
 	it("routes label names through the sql fetcher", async ({ expect }) => {
 		const { prom, sql, fetchAllLabelNames } = makeLegendEditor({

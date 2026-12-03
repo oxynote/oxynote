@@ -111,7 +111,6 @@ describe("LogBlock", () => {
 			const state = EditorState.create({
 				doc: docOf([para("a"), para("b")]),
 			})
-
 			const res = runCommand(logBlockCommands().insertLogBlock?.(1), state)
 
 			expect(res.result).toBe(true)
@@ -128,7 +127,6 @@ describe("LogBlock", () => {
 			const state = EditorState.create({
 				doc: docOf([para("a"), para("b")]),
 			})
-
 			const res = runCommand(logBlockCommands().insertLogBlock?.(0), state)
 
 			expect(res.result).toBe(false)
@@ -156,7 +154,6 @@ describe("insertLogBlock", () => {
 
 		const editor = { chain: () => chain } as unknown as Editor
 		const range: Range = { from: 3, to: 7 }
-
 		insertLogBlock(editor, range)
 
 		expect(calls).toEqual([

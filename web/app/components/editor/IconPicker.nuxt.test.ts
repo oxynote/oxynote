@@ -41,7 +41,6 @@ describe("<IconPicker>", { concurrent: false }, () => {
 
 	it("stays inert in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountPicker({ icon: "mingcute:tag-fill" })
 
 		expect(wrapper.get("button").attributes("data-disabled")).toBe("")
@@ -49,7 +48,6 @@ describe("<IconPicker>", { concurrent: false }, () => {
 
 	it("stays inert while a reviewable diff is shown", async ({ expect }) => {
 		useEditorStore().setReviewableDiffActive(true)
-
 		const wrapper = await mountPicker({ icon: "mingcute:tag-fill" })
 
 		expect(wrapper.get("button").attributes("data-disabled")).toBe("")
@@ -87,7 +85,6 @@ describe("<IconPicker>", { concurrent: false }, () => {
 
 	it("reports nothing on its own when pressed", async ({ expect }) => {
 		const wrapper = await mountPicker({ icon: "mingcute:tag-fill" })
-
 		await wrapper.get("button").trigger("click")
 
 		expect(wrapper.emitted("select")).toBeUndefined()

@@ -26,7 +26,6 @@ describe("<CalloutMainBlock>", { concurrent: false }, () => {
 
 	it("identifies the wrapper by the node's uid", async ({ expect }) => {
 		const wrapper = await mountCallout()
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("id")).toBe("callout-1")
@@ -44,7 +43,6 @@ describe("<CalloutMainBlock>", { concurrent: false }, () => {
 				diffStatus: "added",
 			}),
 		})
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("data-node-comment-id")).toBe("comment-1")
@@ -60,7 +58,6 @@ describe("<CalloutMainBlock>", { concurrent: false }, () => {
 	it("stores a newly picked icon on the node", async ({ expect }) => {
 		const updateAttributes = vi.fn()
 		const wrapper = await mountCallout({ updateAttributes: updateAttributes })
-
 		emitFrom(wrapper, IconPicker, "select", "lucide:triangle-alert")
 
 		expect(updateAttributes).toHaveBeenCalledTimes(1)
@@ -85,7 +82,6 @@ describe("<CalloutMainBlock>", { concurrent: false }, () => {
 
 	it("highlights the icon when the diff changed it", async ({ expect }) => {
 		useEditorStore().setReviewableDiffActive(true)
-
 		const wrapper = await mountCallout({
 			node: makeNode({
 				uid: "callout-1",
@@ -101,7 +97,6 @@ describe("<CalloutMainBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useEditorStore().setReviewableDiffActive(true)
-
 		const wrapper = await mountCallout({
 			node: makeNode({
 				uid: "callout-1",
@@ -117,7 +112,6 @@ describe("<CalloutMainBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useEditorStore().setReviewableDiffActive(true)
-
 		const wrapper = await mountCallout({
 			node: makeNode({
 				uid: "callout-1",
@@ -133,7 +127,6 @@ describe("<CalloutMainBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useEditorStore().setReviewableDiffActive(true)
-
 		const wrapper = await mountCallout({
 			node: makeNode({
 				uid: "callout-1",

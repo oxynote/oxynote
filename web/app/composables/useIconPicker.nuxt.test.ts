@@ -25,7 +25,6 @@ describe("useIconPicker", () => {
 	it("opens the picker anchored to an element", ({ expect }) => {
 		const ctx = mountPicker()
 		const anchorEl = document.createElement("div")
-
 		ctx.openIconPicker(anchorEl, vi.fn())
 
 		expect(ctx.open.value).toBe(true)
@@ -35,7 +34,6 @@ describe("useIconPicker", () => {
 	it("closes the picker", ({ expect }) => {
 		const ctx = mountPicker()
 		ctx.openIconPicker(document.createElement("div"), vi.fn())
-
 		ctx.closeIconPicker()
 
 		expect(ctx.open.value).toBe(false)
@@ -45,7 +43,6 @@ describe("useIconPicker", () => {
 		const ctx = mountPicker()
 		const onSelect = vi.fn()
 		ctx.openIconPicker(document.createElement("div"), onSelect)
-
 		ctx.selectIcon("mdi:home")
 
 		expect(onSelect).toHaveBeenCalledExactlyOnceWith("mdi:home")
@@ -54,7 +51,6 @@ describe("useIconPicker", () => {
 
 	it("ignores a selection before the picker was ever opened", ({ expect }) => {
 		const ctx = mountPicker()
-
 		ctx.selectIcon("mdi:home")
 
 		expect(ctx.open.value).toBe(false)
@@ -78,7 +74,6 @@ describe("useIconPicker", () => {
 				return () => h(Child)
 			},
 		})
-
 		mount(Parent)
 
 		expect(childCtx).toBe(parentCtx)
