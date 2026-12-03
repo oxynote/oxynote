@@ -53,6 +53,10 @@ const UNPACK_PIPES: Record<LineFormat, string> = {
 // log's own fields.
 const LINE_KEY_PREFIX = "__oxynote_line."
 
+// a temporary field that holds every field of a log as JSON while the
+// search runs. The name is unlikely to clash with a real field.
+const SEARCH_FIELD = "__oxynote_search"
+
 // victoriaLogsDialect writes LogsQL and names keys as VictoriaLogs' unpack
 // pipes do
 export const victoriaLogsDialect: LogDialect = {
@@ -75,9 +79,12 @@ export const victoriaLogsDialect: LogDialect = {
 // a new line, because a comment at the end of the query would hide it.
 //
 // An indexed filter is a stream filter and any other one an exact match.
-// The search is a case-insensitive match on the message. A filter on a
-// key read from the line unpacks that key first, and removes it after
-// the match so the rows keep their fields.
+// The search packs every field into a temporary JSON field, runs a
+// case-insensitive match on it, and removes it after (using pack_json
+// instead of *:~ keeps compatibility with VictoriaLogs before v1.50.0).
+// A filter on a key read from the line unpacks that key first, and
+// removes it after the match so the rows keep their fields.
+
 function withViewFilters(
 	query: string,
 	filters: LogFilter[],
@@ -88,11 +95,18 @@ function withViewFilters(
 		.map((f) => (f.indexed ? streamMatcher(f) : fieldMatcher(f.key, f)))
 	const term = search.trim()
 
-	if (term) {
-		matchers.push(`*:~${quote(`(?i)${term.replace(REGEX_SPECIAL, "\\$&")}`)}`)
-	}
-
 	const pipes = matchers.length ? [`filter ${matchers.join(" ")}`] : []
+
+	// the search runs on every stored field, not just _msg, so the fields
+	// are packed into one JSON string, matched, and the string is dropped.
+	// It comes before the line pipes, so it never packs their fields.
+	if (term) {
+		pipes.push(
+			`pack_json as ${SEARCH_FIELD}`,
+			`filter ${SEARCH_FIELD}:~${quote(`(?i)${term.replace(REGEX_SPECIAL, "\\$&")}`)}`,
+			`delete ${SEARCH_FIELD}`,
+		)
+	}
 
 	for (const format of Object.values(LineFormat)) {
 		const lineFilters = filters.filter((f) => f.format === format)

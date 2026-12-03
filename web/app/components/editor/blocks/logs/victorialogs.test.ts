@@ -71,15 +71,24 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 | filter "k8s.pod name":="a \"b\"\nc"`,
 		},
 		{
-			name: "adds the search as a case-insensitive match on every field",
+			name: "packs every field and runs the search as a case-insensitive match",
 			input: { query: "*", filters: [], search: "Timeout" },
-			expected: '*\n| filter *:~"(?i)Timeout"',
+			expected: [
+				"*",
+				"| pack_json as __oxynote_search",
+				'| filter __oxynote_search:~"(?i)Timeout"',
+				"| delete __oxynote_search",
+			].join("\n"),
 		},
 		{
 			name: "matches the regex characters of a search literally",
 			input: { query: "*", filters: [], search: "a.b*(c)" },
-			expected: String.raw`*
-| filter *:~"(?i)a\\.b\\*\\(c\\)"`,
+			expected: [
+				"*",
+				"| pack_json as __oxynote_search",
+				String.raw`| filter __oxynote_search:~"(?i)a\\.b\\*\\(c\\)"`,
+				"| delete __oxynote_search",
+			].join("\n"),
 		},
 		{
 			name: "ignores a search of only white space",
@@ -87,7 +96,7 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 			expected: "*",
 		},
 		{
-			name: "joins the filters and the search in one pipe",
+			name: "runs the field filters in one pipe before the search",
 			input: {
 				query: "*",
 				filters: [
@@ -96,7 +105,13 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 				],
 				search: " timeout ",
 			},
-			expected: '*\n| filter {"env"="prod"} "status":="500" *:~"(?i)timeout"',
+			expected: [
+				"*",
+				'| filter {"env"="prod"} "status":="500"',
+				"| pack_json as __oxynote_search",
+				'| filter __oxynote_search:~"(?i)timeout"',
+				"| delete __oxynote_search",
+			].join("\n"),
 		},
 		{
 			name: "keeps the pipes of the query before its own",
@@ -178,7 +193,10 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 			},
 			expected: [
 				"*",
-				'| filter {"env"="prod"} *:~"(?i)x"',
+				'| filter {"env"="prod"}',
+				"| pack_json as __oxynote_search",
+				'| filter __oxynote_search:~"(?i)x"',
+				"| delete __oxynote_search",
 				'| unpack_json fields ("status") result_prefix "__oxynote_line."',
 				'| filter "__oxynote_line.status":="500"',
 				'| delete "__oxynote_line.status"',
