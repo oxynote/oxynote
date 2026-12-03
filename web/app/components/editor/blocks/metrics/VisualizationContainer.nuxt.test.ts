@@ -309,13 +309,14 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 	it("uses the queried calendar range for the chart after midnight", async ({
 		expect,
 	}) => {
-		vi.useFakeTimers({ toFake: ["Date"] })
+		vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] })
 		vi.setSystemTime(new Date(2026, 5, 15, 23, 59, 59))
 		const query = mockDeferredEndpoint("GET", QUERY_URL)
 		const wrapper = await mountContainer(
 			metricConfig({ timeRange: TimeRangePreset.Yesterday }),
 		)
 		await query.reached
+		await vi.advanceTimersByTimeAsync(3000)
 
 		const queriedRange = {
 			from: new Date(query.calls[0]?.query.from as string),
@@ -328,9 +329,9 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			expect(chartNames(wrapper)).toEqual(["LineChart"])
 		}, WAIT_FOR_OPTIONS)
 
-		expect(wrapper.findComponent({ name: "LineChart" }).props("timeRange")).toEqual(
-			queriedRange,
-		)
+		expect(
+			wrapper.findComponent({ name: "LineChart" }).props("timeRange"),
+		).toEqual(queriedRange)
 	})
 
 	it("refetches Yesterday for a new calendar day after remount", async ({
