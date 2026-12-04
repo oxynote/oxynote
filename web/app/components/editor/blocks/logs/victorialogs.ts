@@ -64,7 +64,7 @@ const INTERNAL_JSON_FIELDS = String.raw`([{,])"(?:_time|_stream|_stream_id)":"(?
 // matches inside a packed JSON string value after a ":" key-value separator,
 // stopping at the closing quote so a search never matches field names or
 // JSON punctuation
-const JSON_VALUE_PREFIX = String.raw`":"(?:[^"\\]|\\(?:u[0-9a-f]{4}|.))*`
+const JSON_VALUE_PREFIX = String.raw`":"(?:[^"\\]|\\(?:u[0-9a-f]{4}|["\\/bfnrt]))*`
 
 // victoriaLogsDialect writes LogsQL and names keys as VictoriaLogs' unpack
 // pipes do
