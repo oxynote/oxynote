@@ -1483,7 +1483,7 @@ type Tx interface {
 	) error
 
 	// RecordDocumentBranchHistoryEntry should record the branch as it
-	// stands, with its hooks. Used by create_document.
+	// stands, with its hooks.
 	RecordDocumentBranchHistoryEntry(
 		ctx context.Context,
 		branchID xid.ID,
