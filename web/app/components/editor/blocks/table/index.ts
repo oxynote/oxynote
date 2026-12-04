@@ -1,5 +1,5 @@
 import { InputRule } from "@tiptap/core"
-import type { Fragment, Node as PMNode, Schema } from "@tiptap/pm/model"
+import { Fragment, type Node as PMNode, type Schema } from "@tiptap/pm/model"
 import {
 	type EditorState,
 	Plugin,
@@ -185,7 +185,9 @@ function insertTableFromRow({
 	}
 
 	const headers = rowCells($from.parent)
-	const table = createTable(state.schema, 2, headers.length, headers)
+	const table = headers.length
+		? createTable(state.schema, 2, headers.length, headers)
+		: null
 
 	if (!table) {
 		return null
@@ -203,30 +205,49 @@ function insertTableFromRow({
 
 // rowCells cuts a paragraph that holds a markdown table row into the
 // content between its pipes. Marks, links and comments stay on the text.
-// Each cell drops the spaces around it.
+// Each cell drops the spaces around it. As in markdown, "\|" is a pipe
+// inside a cell, and the backslash goes. Any other backslash stays as
+// typed, but it still escapes the next character, so "\\|" ends a cell.
+// A row that does not end with a pipe of its own has no cells.
 function rowCells(paragraph: PMNode): Fragment[] {
+	// an inline leaf node takes one position, so it reads as one character
+	// here too, and an index in text is a position in the paragraph
+	const text = paragraph.textBetween(0, paragraph.content.size, "", "\ufffc")
 	const pipes: number[] = []
+	const escapes: number[] = []
 
-	paragraph.forEach((child, offset) => {
-		const text = child.text ?? ""
-		for (
-			let at = text.indexOf("|");
-			at !== -1;
-			at = text.indexOf("|", at + 1)
-		) {
-			pipes.push(offset + at)
+	for (let at = 0; at < text.length; at++) {
+		if (text[at] === "\\" && at + 1 < text.length) {
+			if (text[at + 1] === "|") {
+				escapes.push(at)
+			}
+
+			at++
+		} else if (text[at] === "|") {
+			pipes.push(at)
 		}
-	})
+	}
+
+	if (pipes[pipes.length - 1] !== text.trimEnd().length - 1) {
+		return []
+	}
 
 	return pipes.slice(1).map((end, index) => {
-		const cell = paragraph.content.cut((pipes[index] ?? 0) + 1, end)
-		// an inline leaf node takes one position, so it reads as one
-		// character here too
-		const text = cell.textBetween(0, cell.size, "", "\ufffc")
-		const before = text.length - text.trimStart().length
-		const after = text.length - text.trimEnd().length
+		const start = (pipes[index] ?? 0) + 1
+		const raw = text.slice(start, end)
+		const from = start + raw.length - raw.trimStart().length
+		const to = end - (raw.length - raw.trimEnd().length)
+		let cell = Fragment.empty
+		let at = from
 
-		return cell.cut(before, cell.size - after)
+		for (const escape of escapes) {
+			if (escape >= from && escape < to) {
+				cell = cell.append(paragraph.content.cut(at, escape))
+				at = escape + 1
+			}
+		}
+
+		return cell.append(paragraph.content.cut(at, to))
 	})
 }
 

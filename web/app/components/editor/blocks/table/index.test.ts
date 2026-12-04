@@ -165,6 +165,16 @@ describe("TableBlock", () => {
 			input: "| Name |  | Owner |",
 			expected: ["Name", "", "Owner"],
 		},
+		{
+			name: "keeps an escaped pipe inside its cell",
+			input: "| a\\|b | c |",
+			expected: ["a|b", "c"],
+		},
+		{
+			name: "splits after an escaped backslash",
+			input: "| a\\\\| b |",
+			expected: ["a\\\\", "b"],
+		},
 	])(
 		"turns a markdown row into a table that $name",
 		({ input, expected }, { expect }) => {
@@ -200,6 +210,48 @@ describe("TableBlock", () => {
 		expect.soft(guide?.marks.map((mark) => mark.type.name)).toEqual(["bold"])
 		expect.soft(owner?.text).toBe("Owner")
 		expect.soft(owner?.marks).toEqual([])
+	})
+
+	it("keeps an escaped pipe whose backslash has other marks", ({ expect }) => {
+		const doc = docNode({
+			type: Paragraph.name,
+			content: [
+				{ type: "text", text: "| a\\" },
+				{ type: "text", text: "|b", marks: [{ type: "bold" }] },
+				{ type: "text", text: " | c |" },
+			],
+		})
+
+		const after = pressEnter(stateAt(doc, doc.content.size - 1))
+		const header = after.doc.child(0).child(0)
+
+		expect.soft(rowTexts(after.doc)[0]).toEqual(["a|b", "c"])
+		expect
+			.soft(
+				header
+					.child(0)
+					.child(0)
+					.content.content.map((text) => ({
+						text: text.text,
+						marks: text.marks.map((mark) => mark.type.name),
+					})),
+			)
+			.toEqual([
+				{ text: "a", marks: [] },
+				{ text: "|b", marks: ["bold"] },
+			])
+	})
+
+	it.for([
+		{ name: "has no cells between its pipes", input: "| a \\|" },
+		{ name: "ends in an escaped pipe", input: "| a | b \\|" },
+	])("leaves a row as text that $name", ({ input }, { expect }) => {
+		const doc = docNode(paragraph(input))
+		const state = stateAt(doc, doc.content.size - 1)
+
+		const after = pressEnter(state)
+
+		expect(after.doc).toBe(state.doc)
 	})
 
 	it("leaves a markdown row as text when the rule sees only its end", ({
