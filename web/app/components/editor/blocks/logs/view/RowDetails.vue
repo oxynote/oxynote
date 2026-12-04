@@ -13,6 +13,7 @@ const props = defineProps<{
 	log: Log
 	dialect: LogDialect
 	lineFilterFormats: LineFormat[]
+	search?: string
 }>()
 const emit = defineEmits<{
 	(e: "filter", filter: LogFilter): void
@@ -165,6 +166,7 @@ function extractedRow(field: ExtractedField): FieldRow {
 			</div>
 			<FieldTable
 				:entries="section.entries"
+				:search="props.search"
 				@filter="(filter) => emit('filter', filter)"
 			/>
 		</section>
