@@ -58,6 +58,13 @@ const (
 )
 
 var (
+	// _listTypes lists the types of list blocks.
+	_listTypes = []document.BlockNodeType{
+		document.BlockNodeBulletList,
+		document.BlockNodeOrderedList,
+		document.BlockNodeTaskList,
+	}
+
 	// _parser parses CommonMark with the GFM extensions, footnotes,
 	// wikilinks and the callout syntaxes of the common docs sites.
 	_parser = goldmark.New(goldmark.WithExtensions(
@@ -248,12 +255,6 @@ func (c *converter) block(n ast.Node) []document.Block {
 			return nil
 		}
 
-		if c.mdx && _mdxComment.MatchString(blockText(n, c.src)) {
-			c.addLoss(LossComment, c.line(n))
-
-			return nil
-		}
-
 		return c.paragraphs(c.inlines(n, nil))
 	case *ast.TextBlock:
 		return c.paragraphs(c.inlines(n, nil))
@@ -390,39 +391,60 @@ func (c *converter) blockquote(n *ast.Blockquote) []document.Block {
 }
 
 // list converts a list. A list that mixes task and plain items becomes
-// one list per run of the same kind.
+// one list per run of the same kind. The blocks an item moves out end the
+// list, and the items after them start a new one.
 func (c *converter) list(n *ast.List) []document.Block {
-	var lists []document.Block
+	var (
+		blocks []document.Block
+		mixed  bool
+		tasks  bool
+	)
 
-	start := n.Start
+	current, start := -1, n.Start
 
 	for item := n.FirstChild(); item != nil; item = item.NextSibling() {
-		li := c.listItem(item)
+		li, rest := c.listItem(item)
 
 		task := li.Type == document.BlockNodeTaskItem
-		if len(lists) == 0 || task != (lists[len(lists)-1].Type == document.BlockNodeTaskList) {
-			if len(lists) == 1 {
-				c.addLoss(LossMixedTaskList, c.line(n))
-			}
+		if item != n.FirstChild() && task != tasks && !mixed {
+			c.addLoss(LossMixedTaskList, c.line(n))
 
-			lists = append(lists, c.newList(n, task, start))
+			mixed = true
 		}
 
-		last := &lists[len(lists)-1]
-		last.Content = append(last.Content, li)
+		// an item whose content all moved out leaves no empty item behind.
+		emptied := len(rest) > 0 && len(li.Content) == 1 && len(li.Content[0].Content) == 0
+
+		if !emptied {
+			if current < 0 || task != tasks {
+				blocks = append(blocks, c.newList(n, task, start))
+				current = len(blocks) - 1
+			}
+
+			blocks[current].Content = append(blocks[current].Content, li)
+		}
+
+		tasks = task
 		start++
+
+		if len(rest) > 0 {
+			blocks = append(blocks, rest...)
+			current = -1
+		}
 	}
 
-	if n.IsOrdered() && slices.ContainsFunc(lists, func(l document.Block) bool { return l.Type == document.BlockNodeTaskList }) {
+	if n.IsOrdered() && slices.ContainsFunc(blocks, func(l document.Block) bool { return l.Type == document.BlockNodeTaskList }) {
 		c.addLoss(LossOrderedTaskList, c.line(n))
 	}
 
-	return lists
+	return blocks
 }
 
 // listItem converts a list item into a task item when it starts with a
-// check box, and a plain item otherwise.
-func (c *converter) listItem(item ast.Node) document.Block {
+// check box, and a plain item otherwise. The editor's item holds one
+// paragraph and the lists under it, so the blocks after them are returned
+// apart, to follow the list.
+func (c *converter) listItem(item ast.Node) (document.Block, []document.Block) {
 	content := c.children(item)
 	if len(content) > 0 && content[0].Type != document.BlockNodeParagraph {
 		c.addLoss(LossListItemStart, c.line(item))
@@ -430,11 +452,21 @@ func (c *converter) listItem(item ast.Node) document.Block {
 
 	content = startWithParagraph(content)
 
-	if checked, task := taskState(item); task {
-		return newBlock(document.BlockNodeTaskItem, document.Attributes{document.AttrChecked: checked}, content)
+	kept := 1
+	for kept < len(content) && slices.Contains(_listTypes, content[kept].Type) {
+		kept++
 	}
 
-	return newBlock(document.BlockNodeListItem, nil, content)
+	content, rest := content[:kept], content[kept:]
+	if len(rest) > 0 {
+		c.addLoss(LossListItemContent, c.line(item))
+	}
+
+	if checked, task := taskState(item); task {
+		return newBlock(document.BlockNodeTaskItem, document.Attributes{document.AttrChecked: checked}, content), rest
+	}
+
+	return newBlock(document.BlockNodeListItem, nil, content), rest
 }
 
 // newList returns an empty list of the kind n and task call for. An
@@ -474,19 +506,28 @@ func (c *converter) fencedCode(n *ast.FencedCodeBlock) document.Block {
 	}
 }
 
-// htmlBlock converts an HTML block into the blocks it shows, or else into
-// an HTML code block. A lone comment is dropped.
+// htmlBlock converts an HTML block.
 func (c *converter) htmlBlock(n *ast.HTMLBlock) []document.Block {
 	raw := blockText(n, c.src)
 	if n.HasClosure() {
 		raw += string(n.ClosureLine.Value(c.src))
 	}
 
-	raw = strings.TrimRight(raw, "\n")
+	return c.html(raw, c.line(n))
+}
+
+// html converts HTML into the blocks it shows, or else into an HTML code
+// block. A lone comment is dropped.
+func (c *converter) html(raw string, line int) []document.Block {
+	raw = strings.Trim(raw, "\n")
 
 	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+
 	if strings.HasPrefix(trimmed, "<!--") && strings.HasSuffix(trimmed, "-->") && strings.Count(trimmed, "<!--") == 1 {
-		c.addLoss(LossHTMLComment, c.line(n))
+		c.addLoss(LossHTMLComment, line)
 
 		return nil
 	}
@@ -494,12 +535,12 @@ func (c *converter) htmlBlock(n *ast.HTMLBlock) []document.Block {
 	// a README header converts, and keeps its text, links and images.
 	// The losses of a failed attempt are dropped with it.
 	losses := len(c.losses)
-	if blocks, ok := c.htmlContent(raw, c.line(n)); ok {
+	if blocks, ok := c.htmlContent(raw, line); ok {
 		return blocks
 	}
 
 	c.losses = c.losses[:losses]
-	c.addLoss(LossHTMLBlock, c.line(n))
+	c.addLoss(LossHTMLBlock, line)
 
 	return []document.Block{newCodeBlock(document.BlockNodeCodeBlock, "xml", raw)}
 }

@@ -142,11 +142,13 @@ func Test_resolver_resolveImage(t *testing.T) {
 
 	sources := []Source{
 		sourceOf("img/logo.png", _png),
+		sourceOf("img/wide.png", pngOf(t, 640)),
 		sourceOf("img/anim.gif", "GIF89a\x01\x00\x01\x00\x00\x00\x00;"),
 	}
 
 	cc := map[string]struct {
 		Src      string
+		Alt      string
 		Wikilink bool
 		Result   string
 		Losses   int
@@ -155,17 +157,23 @@ func Test_resolver_resolveImage(t *testing.T) {
 			Src:    "img/logo.png",
 			Result: `{"type":"imageBlock","attrs":{"src":"FILE","alt":""}}`,
 		},
+		"Image with a width": {
+			Src:    "img/wide.png",
+			Result: `{"type":"imageBlock","attrs":{"src":"FILE","alt":"","width":640}}`,
+		},
 		"Image the editor does not show": {
 			Src:    "img/anim.gif",
 			Result: `{"type":"fileBlock","attrs":{"src":"FILE","name":"anim.gif","size":14,"contentType":"image/gif"}}`,
 		},
-		"Remote image": {
-			Src:    "https://x.io/a.png",
-			Result: `{"type":"imageBlock","attrs":{"src":"https://x.io/a.png","alt":""}}`,
-		},
 		"Missing image": {
 			Src:    "img/missing.png",
-			Result: `{"type":"imageBlock","attrs":{"src":"img/missing.png","alt":""}}`,
+			Result: `{"type":"paragraph","content":[{"type":"text","text":"img/missing.png"}]}`,
+			Losses: 1,
+		},
+		"Missing image with alternative text": {
+			Src:    "img/missing.png",
+			Alt:    "Logo",
+			Result: `{"type":"paragraph","content":[{"type":"text","text":"Logo"}]}`,
 			Losses: 1,
 		},
 		"Embed of a missing file": {
@@ -183,7 +191,7 @@ func Test_resolver_resolveImage(t *testing.T) {
 			p := newPlanned(t, sourceOf("a.md", "A"))
 			r := newResolver(sources)
 
-			b := newImageBlock(&image{src: c.Src, wikilink: c.Wikilink})
+			b := newImageBlock(&image{src: c.Src, alt: c.Alt, wikilink: c.Wikilink})
 
 			out := r.resolveImage(p, b)
 			result := c.Result

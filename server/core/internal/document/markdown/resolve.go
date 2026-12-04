@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"cmp"
 	"net/url"
 	"path"
 	"slices"
@@ -210,7 +211,7 @@ func (r *resolver) resolveMarks(p *plannedPage, marks []document.Mark) []documen
 
 // resolveImage resolves an image's source. A file of the import is stored
 // with the page, as a file block when it is no image the editor shows.
-// An embed of no file becomes its name as text.
+// An image of no file becomes its alternative text, or its name.
 func (r *resolver) resolveImage(p *plannedPage, b document.Block) document.Block {
 	src := b.Attrs.Get(document.AttrSrc).String()
 	wikilink := b.Attrs.Get(_attrWikilink).Bool()
@@ -219,17 +220,9 @@ func (r *resolver) resolveImage(p *plannedPage, b document.Block) document.Block
 
 	filePath, ok := r.findLocalFile(p, src, wikilink)
 	if !ok {
-		if wikilink {
-			r.reportUnresolved(p, src)
+		r.reportUnresolved(p, src)
 
-			return newBlock(document.BlockNodeParagraph, nil, newTextContent(src, nil))
-		}
-
-		if document.LinkScheme(src) == "" && !strings.HasPrefix(src, "//") {
-			r.reportUnresolved(p, src)
-		}
-
-		return b
+		return newBlock(document.BlockNodeParagraph, nil, newTextContent(cmp.Or(b.Attrs.Get(document.AttrAlt).String(), src), nil))
 	}
 
 	f := r.storeFile(p, filePath)
@@ -245,6 +238,12 @@ func (r *resolver) resolveImage(p *plannedPage, b document.Block) document.Block
 	}
 
 	b.Attrs[document.AttrSrc] = r.fileURL(p, f)
+
+	// the editor shows an image with no width as a small thumbnail. Its
+	// own width shows it whole, and the editor caps it at the page width.
+	if width := f.Source.imageWidth(); width > 0 {
+		b.Attrs[document.AttrWidth] = width
+	}
 
 	return b
 }

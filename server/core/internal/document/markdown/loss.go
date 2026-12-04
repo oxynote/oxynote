@@ -17,7 +17,9 @@ const (
 	LossUnsafeLink         LossKind = "unsafe-link"
 	LossImageInText        LossKind = "image-in-text"
 	LossImageInLink        LossKind = "image-in-link"
+	LossRemoteImage        LossKind = "remote-image"
 	LossListItemStart      LossKind = "list-item-start"
+	LossListItemContent    LossKind = "list-item-content"
 	LossMixedTaskList      LossKind = "mixed-task-list"
 	LossOrderedTaskList    LossKind = "ordered-task-list"
 	LossCalloutTitle       LossKind = "callout-title"
@@ -62,7 +64,9 @@ func (k LossKind) Validate() error {
 		LossUnsafeLink,
 		LossImageInText,
 		LossImageInLink,
+		LossRemoteImage,
 		LossListItemStart,
+		LossListItemContent,
 		LossMixedTaskList,
 		LossOrderedTaskList,
 		LossCalloutTitle,

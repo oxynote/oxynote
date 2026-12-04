@@ -117,6 +117,15 @@ func Test_converter_inline(t *testing.T) {
 			Src:    "- [ ] a",
 			Result: []run{{text: "a"}},
 		},
+		"Obsidian comment": {
+			Src:    "a %%b%%",
+			Result: []run{{text: "a "}},
+			Losses: []loss{{Kind: LossComment, Line: 1}},
+		},
+		"MDX comment in Markdown": {
+			Src:    "a {/* b\nc */}",
+			Result: []run{{text: "a "}, {text: "{/* b c */}"}},
+		},
 	}
 
 	for cn, c := range cc {
@@ -421,6 +430,11 @@ func Test_converter_paragraphLine(t *testing.T) {
 			Result: `[{"type":"imageBlock","attrs":{"src":"1.png","alt":""}},{"type":"imageBlock","attrs":{"src":"2.png","alt":""}}]`,
 			Losses: []loss{{Kind: LossImageInLink, Line: 2}},
 		},
+		"Remote images only": {
+			Runs:   []run{{image: &image{src: "https://x.io/1.png", alt: "a", line: 1}}, {text: " "}, {image: &image{src: "//x.io/2.png", alt: "b", line: 1}}},
+			Result: `[{"type":"paragraph","content":[{"type":"text","text":"a","marks":[{"type":"link","attrs":{"href":"https://x.io/1.png"}}]},{"type":"text","text":" "},{"type":"text","text":"b","marks":[{"type":"link","attrs":{"href":"//x.io/2.png"}}]}]}]`,
+			Losses: []loss{{Kind: LossRemoteImage, Line: 1}, {Kind: LossRemoteImage, Line: 1}},
+		},
 		"Image and text": {
 			Runs:   []run{{text: "a "}, {image: &image{src: "1.png", alt: "b", line: 1}}},
 			Result: `[{"type":"paragraph","content":[{"type":"text","text":"a "},{"type":"text","text":"b","marks":[{"type":"link","attrs":{"href":"1.png"}}]}]}]`,
@@ -466,6 +480,13 @@ func Test_converter_textNodes(t *testing.T) {
 		"Hard break reads as a space": {
 			Runs:   []run{{text: "a"}, {hard: true}, {text: "b"}},
 			Result: []document.Block{{Type: document.BlockNodeText, Text: "a b"}},
+		},
+		"Remote image inside a link": {
+			Runs: []run{{marks: []document.Mark{link}, image: &image{src: "https://x.io/b.svg", alt: "build", linked: true, line: 3}}},
+			Result: []document.Block{
+				{Type: document.BlockNodeText, Text: "build", Marks: []document.Mark{link}},
+			},
+			Losses: []loss{{Kind: LossRemoteImage, Line: 3}},
 		},
 		"Image with no alt text inside a link": {
 			Runs: []run{{marks: []document.Mark{link}, image: &image{src: "i.png", linked: true, line: 3}}},

@@ -132,8 +132,13 @@ func Test_htmlWalker_node(t *testing.T) {
 			]}]`,
 			OK: true,
 		},
+		"List": {
+			HTML:   "<div>a<ol><li>b</li></ol></div>",
+			Result: `[{"type":"paragraph","content":[{"type":"text","text":"a"}]},{"type":"orderedList","attrs":{"start":1},"content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"b"}]}]}]}]`,
+			OK:     true,
+		},
 		"Element that does not convert": {
-			HTML:   "<ul><li>a</li></ul>",
+			HTML:   "<table><tr><td>a</td></tr></table>",
 			Result: `[]`,
 		},
 	}
@@ -161,6 +166,80 @@ func Test_htmlWalker_children(t *testing.T) {
 
 	w.children(parseHTMLNode(t, "<span>a<b>b</b></span>"), nil)
 	assert.Equal(t, []run{{text: "a"}, {text: "b", marks: []document.Mark{{Type: _markBold}}}}, w.runs)
+}
+
+func Test_htmlWalker_list(t *testing.T) {
+	cc := map[string]struct {
+		HTML   string
+		Result string
+		OK     bool
+		Losses []loss
+	}{
+		"Bullet list": {
+			HTML:   "<ul>\n  <li>a</li>\n  <!-- b -->\n</ul>",
+			Result: `[{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]}]`,
+			OK:     true,
+			Losses: []loss{{Kind: LossHTMLComment, Line: 1}},
+		},
+		"Ordered list": {
+			HTML:   "<ol><li>a</li></ol>",
+			Result: `[{"type":"orderedList","attrs":{"start":1},"content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]}]`,
+			OK:     true,
+		},
+		"Text outside an item": {
+			HTML:   "<ul>a</ul>",
+			Result: `[{"type":"bulletList"}]`,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			w := &htmlWalker{c: &converter{}, line: 1, ok: true}
+
+			w.list(parseHTMLNode(t, c.HTML))
+
+			assert.Equal(t, c.OK, w.ok)
+			assert.JSONEq(t, c.Result, blocksJSON(t, w.blocks))
+			assert.Equal(t, c.Losses, w.c.losses)
+		})
+	}
+}
+
+func Test_htmlWalker_item(t *testing.T) {
+	cc := map[string]struct {
+		HTML   string
+		Result string
+		OK     bool
+	}{
+		"Item with a nested list": {
+			HTML:   `<li><a href="#a">A</a><ul><li>b</li></ul></li>`,
+			Result: `{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"A","marks":[{"type":"link","attrs":{"href":"#a"}}]}]},{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"b"}]}]}]}]}`,
+			OK:     true,
+		},
+		"Item with two paragraphs": {
+			HTML:   "<li><p>a</p><p>b</p></li>",
+			Result: `{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]},{"type":"paragraph","content":[{"type":"text","text":"b"}]}]}`,
+		},
+		"Item with an element that does not convert": {
+			HTML:   "<li><table></table></li>",
+			Result: `{"type":"listItem","content":[{"type":"paragraph"}]}`,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			w := &htmlWalker{c: &converter{}, line: 1, ok: true}
+
+			item := w.item(parseHTMLNode(t, c.HTML))
+
+			assert.Equal(t, c.OK, w.ok)
+			assert.JSONEq(t, "["+c.Result+"]", blocksJSON(t, []document.Block{item}))
+		})
+	}
 }
 
 func Test_htmlWalker_lineBreak(t *testing.T) {

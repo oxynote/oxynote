@@ -20,18 +20,37 @@
       "type": "heading"
     },
     {
-      "attrs": {
-        "alt": "CI",
-        "src": "https://github.com/acme/radar/actions/workflows/ci.yml/badge.svg"
-      },
-      "type": "imageBlock"
-    },
-    {
-      "attrs": {
-        "alt": "License",
-        "src": "https://img.shields.io/badge/license-MIT-blue"
-      },
-      "type": "imageBlock"
+      "content": [
+        {
+          "marks": [
+            {
+              "attrs": {
+                "href": "https://github.com/acme/radar/actions"
+              },
+              "type": "link"
+            }
+          ],
+          "text": "CI",
+          "type": "text"
+        },
+        {
+          "text": " ",
+          "type": "text"
+        },
+        {
+          "marks": [
+            {
+              "attrs": {
+                "href": "https://img.shields.io/badge/license-MIT-blue"
+              },
+              "type": "link"
+            }
+          ],
+          "text": "License",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
     },
     {
       "content": [
@@ -70,18 +89,37 @@
       "type": "paragraph"
     },
     {
-      "attrs": {
-        "alt": "CI",
-        "src": "https://github.com/acme/radar/actions/workflows/ci.yml/badge.svg"
-      },
-      "type": "imageBlock"
-    },
-    {
-      "attrs": {
-        "alt": "License",
-        "src": "https://img.shields.io/badge/license-MIT-blue"
-      },
-      "type": "imageBlock"
+      "content": [
+        {
+          "marks": [
+            {
+              "attrs": {
+                "href": "https://github.com/acme/radar/actions"
+              },
+              "type": "link"
+            }
+          ],
+          "text": "CI",
+          "type": "text"
+        },
+        {
+          "text": " ",
+          "type": "text"
+        },
+        {
+          "marks": [
+            {
+              "attrs": {
+                "href": "https://img.shields.io/badge/license-MIT-blue"
+              },
+              "type": "link"
+            }
+          ],
+          "text": "License",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
     },
     {
       "content": [
@@ -254,22 +292,30 @@
                 }
               ],
               "type": "paragraph"
-            },
-            {
-              "attrs": {
-                "language": "bash"
-              },
-              "content": [
-                {
-                  "text": "install -m 755 radar /usr/local/bin/radar",
-                  "type": "text"
-                }
-              ],
-              "type": "codeBlock"
             }
           ],
           "type": "listItem"
-        },
+        }
+      ],
+      "type": "orderedList"
+    },
+    {
+      "attrs": {
+        "language": "bash"
+      },
+      "content": [
+        {
+          "text": "install -m 755 radar /usr/local/bin/radar",
+          "type": "text"
+        }
+      ],
+      "type": "codeBlock"
+    },
+    {
+      "attrs": {
+        "start": 3
+      },
+      "content": [
         {
           "content": [
             {
@@ -482,7 +528,11 @@
       "line": 3
     },
     {
-      "kind": "image-in-link",
+      "kind": "remote-image",
+      "line": 3
+    },
+    {
+      "kind": "remote-image",
       "line": 3
     },
     {
@@ -490,8 +540,16 @@
       "line": 3
     },
     {
-      "kind": "image-in-link",
+      "kind": "remote-image",
       "line": 19
+    },
+    {
+      "kind": "remote-image",
+      "line": 19
+    },
+    {
+      "kind": "list-item-content",
+      "line": 34
     },
     {
       "kind": "table-as-code",

@@ -119,8 +119,9 @@ var (
 	// with its summary when it shares the line.
 	_detailsOpen = regexp.MustCompile(`^<details(?:\s[^>]*)?>[ \t]*(?:<summary(?:\s[^>]*)?>(.*)</summary>)?[ \t]*$`)
 
-	// _summaryLine matches an HTML summary element on a line of its own.
-	_summaryLine = regexp.MustCompile(`(?is)^[ \t]*<summary(?:\s[^>]*)?>(.*)</summary>[ \t]*$`)
+	// _summaryStart matches an HTML summary element at the start of an
+	// HTML block.
+	_summaryStart = regexp.MustCompile(`(?is)^[ \t]*<summary(?:\s[^>]*)?>(.*?)</summary>`)
 
 	// _htmlTag matches one HTML tag.
 	_htmlTag = regexp.MustCompile(`<[^>]*>`)
@@ -502,18 +503,29 @@ func (c *converter) admonition(n *admonition) []document.Block {
 func (c *converter) details(n *admonition) []document.Block {
 	c.addLoss(LossDetails, c.line(n))
 
+	var (
+		blocks []document.Block
+		rest   []document.Block
+	)
+
 	title, first := n.marker.title, n.FirstChild()
 
+	// the HTML block that starts with the summary runs on to the next
+	// blank line, so the HTML after the summary is content.
 	if html, ok := first.(*ast.HTMLBlock); ok && title == "" {
-		if m := _summaryLine.FindStringSubmatch(strings.TrimSpace(blockText(html, c.src))); m != nil {
-			title, first = htmlText(m[1]), first.NextSibling()
+		raw := blockText(html, c.src)
+
+		if m := _summaryStart.FindStringSubmatchIndex(raw); m != nil {
+			title, first = htmlText(raw[m[2]:m[3]]), first.NextSibling()
+			rest = c.html(raw[m[1]:], c.line(html))
 		}
 	}
 
-	var blocks []document.Block
 	if title != "" {
 		blocks = append(blocks, newBoldParagraph(title))
 	}
+
+	blocks = append(blocks, rest...)
 
 	for child := first; child != nil; child = child.NextSibling() {
 		blocks = append(blocks, c.block(child)...)
@@ -721,7 +733,7 @@ func closerOf(line string) string {
 		return m[1]
 	}
 
-	if _commentLine.MatchString(line) {
+	if closesComment(line) {
 		return string(_commentMarker)
 	}
 

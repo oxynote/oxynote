@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"cmp"
 	"hash/crc32"
+	stdimage "image"
+	"image/png"
 	"io"
 	"io/fs"
 	"os"
@@ -114,6 +116,34 @@ func Test_Source_contentType(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, c.Result, c.Source.contentType())
+		})
+	}
+}
+
+func Test_Source_imageWidth(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Source Source
+		Result int
+	}{
+		"Error returned by open": {
+			Source: Source{open: func() (io.ReadCloser, error) { return nil, assert.AnError }},
+		},
+		"File that is not an image": {
+			Source: sourceOf("a.png", _png),
+		},
+		"Image": {
+			Source: sourceOf("a.png", pngOf(t, 640)),
+			Result: 640,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, c.Source.imageWidth())
 		})
 	}
 }
@@ -630,6 +660,17 @@ func sourceOf(p, data string) Source {
 		Size: int64(len(data)),
 		open: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(data)), nil },
 	}
+}
+
+// pngOf returns a PNG image of the given width, one pixel high.
+func pngOf(t *testing.T, width int) string {
+	t.Helper()
+
+	var buf bytes.Buffer
+
+	require.NoError(t, png.Encode(&buf, stdimage.NewGray(stdimage.Rect(0, 0, width, 1))))
+
+	return buf.String()
 }
 
 // repaired returns s with its name marked as repaired.

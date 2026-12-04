@@ -471,9 +471,14 @@ func Test_converter_details(t *testing.T) {
 			Losses: []loss{{Kind: LossDetails, Line: 1}, {Kind: LossDetails, Line: 3}},
 		},
 		"Summary followed by HTML": {
-			Src:    "<details>\n<summary>T</summary>\n<p>a</p>\n</details>",
-			Result: `[{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<summary>T</summary>\n<p>a</p>"}]}]`,
-			Losses: []loss{{Kind: LossDetails, Line: 1}, {Kind: LossHTMLBlock, Line: 2}},
+			Src:    "<details>\n  <summary>T</summary>\n  <ul><li>a</li></ul>\n</details>",
+			Result: `[{"type":"paragraph","content":[{"type":"text","text":"T","marks":[{"type":"bold"}]}]},{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]}]`,
+			Losses: []loss{{Kind: LossDetails, Line: 1}, {Kind: LossHTMLLayout, Line: 2}},
+		},
+		"Summary followed by text": {
+			Src:    "<details>\n<summary>T</summary>\nBecause.\n</details>",
+			Result: `[{"type":"paragraph","content":[{"type":"text","text":"T","marks":[{"type":"bold"}]}]},{"type":"paragraph","content":[{"type":"text","text":"Because."}]}]`,
+			Losses: []loss{{Kind: LossDetails, Line: 1}},
 		},
 	}
 

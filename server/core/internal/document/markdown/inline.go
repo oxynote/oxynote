@@ -83,6 +83,12 @@ type image struct {
 	line int
 }
 
+// remote reports whether the image is on another site. The editor shows
+// only the images stored with a page.
+func (img *image) remote() bool {
+	return document.LinkScheme(img.src) != "" || strings.HasPrefix(img.src, "//")
+}
+
 // inlines returns the inline content of n with marks applied to it.
 func (c *converter) inlines(n ast.Node, marks []document.Mark) []run {
 	var runs []run
@@ -138,6 +144,10 @@ func (c *converter) inline(n ast.Node, marks []document.Mark) []run {
 	case *shortcode:
 		return c.shortcode(n, marks)
 	case *inlineComment:
+		if n.mdx != "" && !c.mdx {
+			return []run{{text: strings.ReplaceAll(n.mdx, "\n", " "), marks: marks}}
+		}
+
 		c.addLoss(LossComment, c.line(n.Parent()))
 
 		return nil
@@ -331,15 +341,15 @@ func (c *converter) paragraphs(runs []run) []document.Block {
 }
 
 // paragraphLine converts runs that hold no hard line break. A line of
-// only images becomes image blocks.
+// only images of the import becomes image blocks.
 func (c *converter) paragraphLine(runs []run) []document.Block {
 	var images []*image
 
 	for _, r := range runs {
 		switch {
-		case r.image != nil:
+		case r.image != nil && !r.image.remote():
 			images = append(images, r.image)
-		case r.soft, strings.TrimSpace(r.text) == "":
+		case r.image == nil && (r.soft || strings.TrimSpace(r.text) == ""):
 		default:
 			return []document.Block{newBlock(document.BlockNodeParagraph, nil, c.textNodes(runs))}
 		}
@@ -363,7 +373,7 @@ func (c *converter) paragraphLine(runs []run) []document.Block {
 }
 
 // textNodes turns runs into text nodes and merges neighbours with the
-// same marks. An image becomes a link to it.
+// same marks. An image becomes a link to it, unless it is in a link.
 func (c *converter) textNodes(runs []run) []document.Block {
 	var nodes []document.Block
 
@@ -374,7 +384,11 @@ func (c *converter) textNodes(runs []run) []document.Block {
 		case r.soft, r.hard:
 			t.Text = " "
 		case r.image != nil:
-			c.addLoss(LossImageInText, r.image.line)
+			if r.image.remote() {
+				c.addLoss(LossRemoteImage, r.image.line)
+			} else {
+				c.addLoss(LossImageInText, r.image.line)
+			}
 
 			t.Text = cmp.Or(r.image.alt, r.image.src)
 			if !r.image.linked {

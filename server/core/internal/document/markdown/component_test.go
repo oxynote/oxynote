@@ -393,9 +393,10 @@ func Test_shortcodeParser_Parse(t *testing.T) {
 			Result:  &component{name: "a", attributes: " b=\"1\"\nc=\"2\"", shortcode: true},
 			Advance: len("{{< a b=\"1\"\nc=\"2\" >}}"),
 		},
-		"Template expression":       {Src: "{{ .Title }}"},
-		"Escaped shortcode":         {Src: "{{</* a */>}}"},
-		"Shortcode that never ends": {Src: "{{< a"},
+		"Template expression":          {Src: "{{ .Title }}"},
+		"Shortcode with no end nearby": {Src: "{{< a " + strings.Repeat("b", _maxTagBytes) + " >}}"},
+		"Escaped shortcode":            {Src: "{{</* a */>}}"},
+		"Shortcode that never ends":    {Src: "{{< a"},
 	}
 
 	for cn, c := range cc {
@@ -749,6 +750,25 @@ func Test_refLinks(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, c.Result, refLinks(c.Src))
+		})
+	}
+}
+
+func Test_sourceOffset(t *testing.T) {
+	cc := map[string]struct {
+		Seg    text.Segment
+		Pos    int
+		Result int
+	}{
+		"Line":             {Seg: text.NewSegment(10, 20), Pos: 2, Result: 12},
+		"Line after a tab": {Seg: text.NewSegmentPadding(10, 20, 2), Pos: 2, Result: 10},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, sourceOffset(c.Seg, c.Pos))
 		})
 	}
 }

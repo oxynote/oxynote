@@ -48,9 +48,6 @@ var (
 	// _componentAttribute matches one name="value" attribute of a tag.
 	_componentAttribute = regexp.MustCompile(`([A-Za-z][\w-]*)=(?:"([^"]*)"|'([^']*)'|\{["'` + "`" + `]([^"'` + "`" + `]*)["'` + "`" + `]\})`)
 
-	// _mdxComment matches a paragraph that holds only MDX comments.
-	_mdxComment = regexp.MustCompile(`^(?:[ \t]*\{/\*(?s:.*?)\*/\}[ \t]*\n?)+$`)
-
 	// _componentGroups lists the components that only group others, such
 	// as tabs or cards. Their content says what is lost.
 	_componentGroups = map[string]struct{}{
@@ -189,7 +186,7 @@ func (componentParser) Open(_ ast.Node, reader text.Reader, pc parser.Context) (
 	}
 
 	src := reader.Source()
-	start := seg.Start + pos
+	start := sourceOffset(seg, pos)
 
 	n, end := openingTag(src[start:min(len(src), start+_maxTagBytes)])
 	if n == nil {
@@ -219,7 +216,7 @@ func (componentParser) Open(_ ast.Node, reader text.Reader, pc parser.Context) (
 	state.components[n] = open
 
 	if open.tagEnd <= seg.Stop {
-		reader.Advance(open.tagEnd - seg.Start)
+		reader.Advance(pos + open.tagEnd - start)
 	} else {
 		reader.AdvanceToEOL()
 	}
@@ -284,7 +281,7 @@ func (componentParser) Continue(node ast.Node, reader text.Reader, pc parser.Con
 	// a nested opening tag of the same name waits for the next closing
 	// line, unless it closes on its own line.
 	src := reader.Source()
-	start := seg.Start + pos
+	start := sourceOffset(seg, pos)
 
 	if tag, end := openingTag(src[start:min(len(src), start+_maxTagBytes)]); tag != nil && tag.closer() == open.closer {
 		if !closesItself(src[start:start+end]) && !closesLine(strings.TrimSpace(lineRest(src, start+end)), open.closer) {
@@ -322,7 +319,18 @@ func (shortcodeParser) Trigger() []byte {
 
 // Parse reads a shortcode and skips past it.
 func (shortcodeParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast.Node {
-	if line, _ := block.PeekLine(); !bytes.HasPrefix(line, []byte("{{<")) && !bytes.HasPrefix(line, []byte("{{%")) {
+	line, seg := block.PeekLine()
+	if !bytes.HasPrefix(line, []byte("{{<")) && !bytes.HasPrefix(line, []byte("{{%")) {
+		return nil
+	}
+
+	// the match below reads on to the end of the paragraph when the tag
+	// never ends. So a tag must end within _maxTagBytes, or a paragraph
+	// of open tags takes quadratic time.
+	src := block.Source()
+	window := src[seg.Start:min(len(src), seg.Start+_maxTagBytes)]
+
+	if !bytes.Contains(window, []byte(">}}")) && !bytes.Contains(window, []byte("%}}")) {
 		return nil
 	}
 
@@ -552,6 +560,13 @@ func closesLine(line, closer string) bool {
 // in code too.
 func refLinks(src string) string {
 	return _refLink.ReplaceAllString(src, "](<$1$2>)")
+}
+
+// sourceOffset returns the source offset of byte pos of the line seg
+// holds. A tab that indents a nested block is only partly used up, so
+// the line starts with padding spaces the source does not have.
+func sourceOffset(seg text.Segment, pos int) int {
+	return seg.Start + pos - seg.Padding
 }
 
 // tagEnd returns the length of the tag that src starts with, up to and

@@ -4,6 +4,9 @@ import (
 	"archive/zip"
 	"errors"
 	"fmt"
+	stdimage "image"
+	_ "image/jpeg" // registers the JPEG decoder for imageWidth
+	_ "image/png"  // registers the PNG decoder for imageWidth
 	"io"
 	"io/fs"
 	"net/http"
@@ -15,6 +18,7 @@ import (
 
 	"github.com/oxynote/oxynote/server/core/internal/storage"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
+	_ "golang.org/x/image/webp" // registers the WebP decoder for imageWidth
 	"golang.org/x/text/encoding/charmap"
 )
 
@@ -156,6 +160,23 @@ func (s Source) contentType() string {
 	}
 
 	return contentType
+}
+
+// imageWidth returns the image's width in pixels, or 0 when the file
+// cannot be read as an image.
+func (s Source) imageWidth() int {
+	rc, err := s.open()
+	if err != nil {
+		return 0
+	}
+	defer rc.Close() //nolint:errcheck // error provides no meaningful info
+
+	cfg, _, err := stdimage.DecodeConfig(rc)
+	if err != nil {
+		return 0
+	}
+
+	return cfg.Width
 }
 
 // Skipped is a file an import left out.

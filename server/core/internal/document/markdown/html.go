@@ -94,6 +94,9 @@ func (w *htmlWalker) node(n *html.Node, marks []document.Mark) {
 	case atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
 		w.flush()
 		w.heading(n)
+	case atom.Ul, atom.Ol:
+		w.flush()
+		w.list(n)
 	case atom.Hr:
 		w.flush()
 		w.blocks = append(w.blocks, newBlock(document.BlockNodeHorizontalRule, nil, nil))
@@ -123,6 +126,49 @@ func (w *htmlWalker) children(n *html.Node, marks []document.Mark) {
 	for child := n.FirstChild; child != nil; child = child.NextSibling {
 		w.node(child, marks)
 	}
+}
+
+// list converts a list. Each item holds one paragraph and the lists
+// under it, as an item of the editor does.
+func (w *htmlWalker) list(n *html.Node) {
+	var items []document.Block
+
+	for li := n.FirstChild; li != nil; li = li.NextSibling {
+		switch {
+		case li.Type == html.TextNode && strings.TrimSpace(li.Data) == "":
+		case li.Type == html.CommentNode:
+			w.node(li, nil)
+		case li.DataAtom == atom.Li:
+			items = append(items, w.item(li))
+		default:
+			w.ok = false
+		}
+	}
+
+	if n.DataAtom == atom.Ol {
+		w.blocks = append(w.blocks, newBlock(document.BlockNodeOrderedList, document.Attributes{document.AttrStart: 1}, items))
+
+		return
+	}
+
+	w.blocks = append(w.blocks, newBlock(document.BlockNodeBulletList, nil, items))
+}
+
+// item converts a list item. One that holds more than a paragraph and
+// lists does not convert.
+func (w *htmlWalker) item(li *html.Node) document.Block {
+	sub := &htmlWalker{c: w.c, line: w.line, ok: true}
+	sub.children(li, nil)
+	sub.flush()
+
+	content := startWithParagraph(sub.blocks)
+	if slices.ContainsFunc(content[1:], func(b document.Block) bool { return !slices.Contains(_listTypes, b.Type) }) {
+		w.ok = false
+	}
+
+	w.ok = w.ok && sub.ok
+
+	return newBlock(document.BlockNodeListItem, nil, content)
 }
 
 // lineBreak breaks the line. HTML stacks breaks for spacing, so a break

@@ -277,14 +277,11 @@ func Test_convert(t *testing.T) {
 		},
 		"List item that does not start with a paragraph": {
 			Src: "- ```\n  x\n  ```\n-",
-			Content: `[{"type":"bulletList","content":[
-				{"type":"listItem","content":[
-					{"type":"paragraph"},
-					{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"x"}]}
-				]},
-				{"type":"listItem","content":[{"type":"paragraph"}]}
-			]}]`,
-			Losses: []loss{{Kind: LossListItemStart, Line: 1}},
+			Content: `[
+				{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"x"}]},
+				{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph"}]}]}
+			]`,
+			Losses: []loss{{Kind: LossListItemStart, Line: 1}, {Kind: LossListItemContent, Line: 1}},
 		},
 		"Blockquote": {
 			Src:     "> quote",
@@ -430,7 +427,23 @@ func Test_convert(t *testing.T) {
 			Src:     "{/* a */}\n{/* b\nc */}\n\nd",
 			MDX:     true,
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"d"}]}]`,
-			Losses:  []loss{{Kind: LossComment, Line: 1}},
+			Losses:  []loss{{Kind: LossComment, Line: 1}, {Kind: LossComment, Line: 1}},
+		},
+		"MDX comments around text": {
+			Src:     "{/* vale off */}\nThe API uses words.\n{/* vale on */}",
+			MDX:     true,
+			Content: `[{"type":"paragraph","content":[{"type":"text","text":"The API uses words."}]}]`,
+			Losses:  []loss{{Kind: LossComment, Line: 1}, {Kind: LossComment, Line: 1}},
+		},
+		"Component in a list indented with a tab": {
+			Src:     "1. a\n\n\t<Note>\n\tb\n\t</Note>",
+			MDX:     true,
+			Content: `[{"type":"orderedList","attrs":{"start":1},"content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]},{"type":"calloutBlock","attrs":{"icon":"mingcute:information-fill"},"content":[{"type":"paragraph","content":[{"type":"text","text":"b"}]}]}]`,
+			Losses:  []loss{{Kind: LossListItemContent, Line: 1}},
+		},
+		"Brace at the end of a tab-indented line": {
+			Src:     "- a\n\t{",
+			Content: `[{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"a {"}]}]}]}]`,
 		},
 		"MDX comment in Markdown": {
 			Src:     "{/* a */}",
@@ -864,6 +877,32 @@ func Test_converter_blockquote(t *testing.T) {
 	}
 }
 
+func Test_converter_headingText(t *testing.T) {
+	cc := map[string]struct {
+		Src    string
+		Result string
+		Losses []loss
+	}{
+		"Plain heading": {Src: "# A b", Result: "A b"},
+		"Formatted heading": {
+			Src:    "# A **b**",
+			Result: "A b",
+			Losses: []loss{{Kind: LossHeadingFormatting, Line: 1}},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			conv, root := parse(c.Src)
+
+			assert.Equal(t, c.Result, conv.headingText(find[*ast.Heading](t, root)))
+			assert.Equal(t, c.Losses, conv.losses)
+		})
+	}
+}
+
 func Test_converter_list(t *testing.T) {
 	cc := map[string]struct {
 		Src    string
@@ -894,8 +933,29 @@ func Test_converter_list(t *testing.T) {
 		},
 		"Item that starts with a quote": {
 			Src:    "- > a",
-			Result: `[{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph"},{"type":"blockquote","content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]}]}]`,
-			Losses: []loss{{Kind: LossListItemStart, Line: 1}},
+			Result: `[{"type":"blockquote","content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]`,
+			Losses: []loss{{Kind: LossListItemStart, Line: 1}, {Kind: LossListItemContent, Line: 1}},
+		},
+		"Item with code under it": {
+			Src: "1. a\n\n   ```\n   x\n   ```\n2. b\n3. c",
+			Result: `[
+				{"type":"orderedList","attrs":{"start":1},"content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]},
+				{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"x"}]},
+				{"type":"orderedList","attrs":{"start":2},"content":[
+					{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"b"}]}]},
+					{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"c"}]}]}
+				]}
+			]`,
+			Losses: []loss{{Kind: LossListItemContent, Line: 1}},
+		},
+		"Task item with a second paragraph": {
+			Src: "- [ ] a\n\n  b\n- c",
+			Result: `[
+				{"type":"taskList","content":[{"type":"taskItem","attrs":{"checked":false},"content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]},
+				{"type":"paragraph","content":[{"type":"text","text":"b"}]},
+				{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"c"}]}]}]}
+			]`,
+			Losses: []loss{{Kind: LossListItemContent, Line: 1}, {Kind: LossMixedTaskList, Line: 1}},
 		},
 	}
 
@@ -915,11 +975,18 @@ func Test_converter_listItem(t *testing.T) {
 	cc := map[string]struct {
 		Src    string
 		Result string
+		Rest   string
 		Losses []loss
 	}{
 		"Plain item": {
 			Src:    "- a",
 			Result: `{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}`,
+		},
+		"Item with a nested list and a paragraph": {
+			Src:    "- a\n  - b\n\n  c",
+			Result: `{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]},{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"b"}]}]}]}]}`,
+			Rest:   `{"type":"paragraph","content":[{"type":"text","text":"c"}]}`,
+			Losses: []loss{{Kind: LossListItemContent, Line: 1}},
 		},
 		"Task item": {
 			Src:    "- [x] a",
@@ -931,8 +998,9 @@ func Test_converter_listItem(t *testing.T) {
 		},
 		"Item that starts with code": {
 			Src:    "\n-     code",
-			Result: `{"type":"listItem","content":[{"type":"paragraph"},{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"code"}]}]}`,
-			Losses: []loss{{Kind: LossListItemStart, Line: 2}},
+			Result: `{"type":"listItem","content":[{"type":"paragraph"}]}`,
+			Rest:   `{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"code"}]}`,
+			Losses: []loss{{Kind: LossListItemStart, Line: 2}, {Kind: LossListItemContent, Line: 2}},
 		},
 	}
 
@@ -942,8 +1010,9 @@ func Test_converter_listItem(t *testing.T) {
 
 			conv, root := parse(c.Src)
 
-			item := conv.listItem(find[*ast.ListItem](t, root))
+			item, rest := conv.listItem(find[*ast.ListItem](t, root))
 			assert.JSONEq(t, "["+c.Result+"]", blocksJSON(t, []document.Block{item}))
+			assert.JSONEq(t, "["+c.Rest+"]", blocksJSON(t, orNoBlocks(rest)))
 			assert.Equal(t, c.Losses, conv.losses)
 		})
 	}
@@ -1016,25 +1085,10 @@ func Test_converter_htmlBlock(t *testing.T) {
 		Result string
 		Losses []loss
 	}{
-		"Comment": {
-			Src:    "<!-- a -->",
-			Result: `[]`,
-			Losses: []loss{{Kind: LossHTMLComment, Line: 1}},
-		},
-		"Two comments": {
-			Src:    "<!-- a --><!-- b -->",
-			Result: `[]`,
-			Losses: []loss{{Kind: LossHTMLComment, Line: 1}, {Kind: LossHTMLComment, Line: 1}},
-		},
-		"README header": {
-			Src:    "<p align=\"center\">\n  <img src=\"logo.png\" width=\"200\">\n</p>",
-			Result: `[{"type":"imageBlock","attrs":{"src":"logo.png","alt":""}}]`,
+		"Block": {
+			Src:    "<p>a</p>",
+			Result: `[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]`,
 			Losses: []loss{{Kind: LossHTMLLayout, Line: 1}},
-		},
-		"HTML that does not convert": {
-			Src:    "<div><a href=\"javascript:x\">a</a><table></table></div>",
-			Result: `[{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<div><a href=\"javascript:x\">a</a><table></table></div>"}]}]`,
-			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
 		},
 		"Block with a closing line": {
 			Src:    "<pre>\na\n</pre>",
@@ -1055,6 +1109,50 @@ func Test_converter_htmlBlock(t *testing.T) {
 			}
 
 			assert.JSONEq(t, c.Result, blocksJSON(t, blocks))
+			assert.Equal(t, c.Losses, conv.losses)
+		})
+	}
+}
+
+func Test_converter_html(t *testing.T) {
+	cc := map[string]struct {
+		Raw    string
+		Result string
+		Losses []loss
+	}{
+		"Blank": {
+			Raw:    "\n  \n",
+			Result: `[]`,
+		},
+		"Comment": {
+			Raw:    "<!-- a -->",
+			Result: `[]`,
+			Losses: []loss{{Kind: LossHTMLComment, Line: 3}},
+		},
+		"Two comments": {
+			Raw:    "<!-- a --><!-- b -->",
+			Result: `[]`,
+			Losses: []loss{{Kind: LossHTMLComment, Line: 3}, {Kind: LossHTMLComment, Line: 3}},
+		},
+		"README header": {
+			Raw:    "<p align=\"center\">\n  <img src=\"logo.png\" width=\"200\">\n</p>",
+			Result: `[{"type":"imageBlock","attrs":{"src":"logo.png","alt":""}}]`,
+			Losses: []loss{{Kind: LossHTMLLayout, Line: 3}},
+		},
+		"HTML that does not convert": {
+			Raw:    "\n<div><a href=\"javascript:x\">a</a><table></table></div>\n",
+			Result: `[{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<div><a href=\"javascript:x\">a</a><table></table></div>"}]}]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 3}},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			conv := &converter{}
+
+			assert.JSONEq(t, c.Result, blocksJSON(t, orNoBlocks(conv.html(c.Raw, 3))))
 			assert.Equal(t, c.Losses, conv.losses)
 		})
 	}

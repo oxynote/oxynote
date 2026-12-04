@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -44,9 +45,11 @@ func Test_commentParser_Open(t *testing.T) {
 		Src    string
 		Result bool
 	}{
-		"Comment block":        {Src: "%%\na\n %% ", Result: true},
-		"Comment never closed": {Src: "%%\na"},
-		"Inline comment":       {Src: "%%a%%\n%%"},
+		"Comment block":                  {Src: "%%\na\n %% ", Result: true},
+		"Comment with text on its lines": {Src: "%%a\nb %%", Result: true},
+		"Comment never closed":           {Src: "%%\na"},
+		"Inline comment":                 {Src: "%%a%%\n%%"},
+		"Text":                           {Src: "a\n%%"},
 	}
 
 	for cn, c := range cc {
@@ -65,8 +68,9 @@ func Test_commentParser_Continue(t *testing.T) {
 		Line  string
 		State parser.State
 	}{
-		"Comment line": {Line: "a\n", State: parser.Continue | parser.NoChildren},
-		"Closing line": {Line: "%%\n", State: parser.Close},
+		"Comment line":          {Line: "a\n", State: parser.Continue | parser.NoChildren},
+		"Closing line":          {Line: "%%\n", State: parser.Close},
+		"Text before the close": {Line: "a %%\n", State: parser.Close},
 	}
 
 	for cn, c := range cc {
@@ -137,13 +141,81 @@ func Test_inlineCommentParser_Parse(t *testing.T) {
 	}
 }
 
+func Test_closesComment(t *testing.T) {
+	cc := map[string]struct {
+		Line   string
+		Result bool
+	}{
+		"Marker alone":           {Line: " %% \n", Result: true},
+		"Text before the marker": {Line: "a %%", Result: true},
+		"Marker before text":     {Line: "%% a"},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, closesComment(c.Line))
+		})
+	}
+}
+
+func Test_mdxCommentParser_Trigger(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []byte{'{'}, mdxCommentParser{}.Trigger())
+}
+
+func Test_mdxCommentParser_Parse(t *testing.T) {
+	cc := map[string]struct {
+		Src     string
+		Result  string
+		Advance int
+	}{
+		"Comment":                {Src: "{/* a */} b", Result: "{/* a */}", Advance: len("{/* a */}")},
+		"Comment over two lines": {Src: "{/* a\nb */} c", Result: "{/* a\nb */}", Advance: len("{/* a\nb */}")},
+		"Two comments":           {Src: "{/* a */} b {/* c */}", Result: "{/* a */}", Advance: len("{/* a */}")},
+		"Expression":             {Src: "{a}"},
+		"Comment never closed":   {Src: "{/* a"},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			lines := text.NewSegments()
+
+			offset := 0
+			for line := range strings.Lines(c.Src) {
+				lines.Append(text.NewSegment(offset, offset+len(line)))
+				offset += len(line)
+			}
+
+			reader := text.NewBlockReader([]byte(c.Src), lines)
+
+			n := mdxCommentParser{}.Parse(nil, reader, parser.NewContext())
+			if c.Result == "" {
+				assert.Nil(t, n)
+
+				return
+			}
+
+			assert.Equal(t, c.Result, n.(*inlineComment).mdx)
+
+			_, pos := reader.Position()
+			assert.Equal(t, c.Advance, pos.Start)
+		})
+	}
+}
+
 func Test_comments_Extend(t *testing.T) {
 	t.Parallel()
 
 	md := goldmark.New()
 	comments{}.Extend(md)
 
-	root := md.Parser().Parse(text.NewReader([]byte("a %%b%%\n\n%%\nc\n%%")))
+	root := md.Parser().Parse(text.NewReader([]byte("a %%b%% {/* c */}\n\n%%\nc\n%%")))
 	assert.Equal(t, _kindComment, root.FirstChild().LastChild().Kind())
 	assert.Equal(t, _kindComment, root.LastChild().Kind())
+	assert.Equal(t, _kindComment, root.FirstChild().LastChild().PreviousSibling().PreviousSibling().Kind())
 }
