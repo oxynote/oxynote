@@ -30,7 +30,8 @@ func (h *Handler) server(r *http.Request) *mcp.Server {
 		Title:   "Oxynote",
 		Version: h.version,
 	}, &mcp.ServerOptions{
-		Logger:       h.log,
+		// NOTE: no Logger. A stateless server opens a session for every
+		// request, and the SDK logs each one at info level.
 		Instructions: assistant.MCPInstructions(),
 	})
 

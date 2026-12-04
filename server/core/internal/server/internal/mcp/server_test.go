@@ -113,7 +113,7 @@ func Test_Handler_server(t *testing.T) {
 				require.True(t, ok)
 				assert.NotContains(t, schema, "required")
 			},
-			FetchDocumentTreeCalls: _serverBuilds,
+			FetchDocumentTreeCalls: 1,
 		},
 		"Write scope lists the write tools": {
 			Role:   org.RoleEditor,
@@ -124,7 +124,7 @@ func Test_Handler_server(t *testing.T) {
 			Role:                   org.RoleEditor,
 			Scopes:                 []string{ScopeDocumentRead, ScopeDocumentWrite},
 			Names:                  slices.Concat(_readToolNames, _writeToolNames),
-			FetchDocumentTreeCalls: _serverBuilds,
+			FetchDocumentTreeCalls: 1,
 		},
 		// a data-source tool reaches the wire as a read that reaches
 		// outside Oxynote.
@@ -161,7 +161,7 @@ func Test_Handler_server(t *testing.T) {
 			Role:                   org.RoleViewer,
 			Scopes:                 []string{ScopeDocumentRead, ScopeDocumentWrite, ScopeDataSourceRead},
 			Names:                  slices.Concat(_readToolNames, _dataSourceToolNames, []string{"set_variable_value"}),
-			FetchDocumentTreeCalls: _serverBuilds,
+			FetchDocumentTreeCalls: 1,
 		},
 		"Unknown role lists no tools": {
 			Role:   "owner",
@@ -172,7 +172,7 @@ func Test_Handler_server(t *testing.T) {
 			Role:                   org.RoleEditor,
 			Scopes:                 []string{ScopeDocumentRead, ScopeDataSourceRead},
 			Names:                  slices.Concat(_readToolNames, _dataSourceToolNames),
-			FetchDocumentTreeCalls: _serverBuilds,
+			FetchDocumentTreeCalls: 1,
 		},
 	}
 
@@ -222,7 +222,7 @@ func Test_Handler_server(t *testing.T) {
 			}
 
 			toolSetCalls := man.ToolSetCalls()
-			require.Len(t, toolSetCalls, _serverBuilds)
+			require.Len(t, toolSetCalls, 1)
 
 			for _, call := range toolSetCalls {
 				assert.Equal(t, "org1", call.OrgID)
