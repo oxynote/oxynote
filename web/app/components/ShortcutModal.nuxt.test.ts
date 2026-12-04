@@ -119,16 +119,40 @@ describe("<ShortcutModal>", { concurrent: false }, () => {
 		withMarkdown.forEach((item) => {
 			const id = `markdown-${item.titleI18nKey}`
 			const pattern = item.shortcut ?? ""
-			const keys = pattern.endsWith(" ")
-				? [pattern.trimEnd(), t("shortcuts.modal.space-key")]
-				: [pattern]
+			const keys = [pattern.trimEnd()]
+			if (pattern.endsWith(" ")) {
+				keys.push(t("shortcuts.modal.space-key"))
+			} else if (pattern.endsWith("\n")) {
+				keys.push(t("shortcuts.modal.enter-key"))
+			}
 
 			expect(row(id).textContent).toContain(t(item.titleI18nKey))
 			expect(rowKeys(id)).toEqual(keys)
-			expect(rowDescription(id)).toBe(
+			expect(rowDescription(id)).toContain(
 				`${t(item.descriptionI18nKey)} ${t("shortcuts.modal.markdown-block-hint")}`,
 			)
 		})
+	})
+
+	it("tells the writer that the table's column names are their own", async ({
+		expect,
+	}) => {
+		await mountModal()
+
+		const id = "markdown-editor.slash-commands.items.table.title"
+
+		expect
+			.soft(rowKeys(id))
+			.toEqual(["| A | B |", t("shortcuts.modal.enter-key")])
+		expect
+			.soft(rowDescription(id))
+			.toBe(
+				[
+					t("editor.slash-commands.items.table.description"),
+					t("shortcuts.modal.markdown-block-hint"),
+					t("editor.slash-commands.items.table.shortcut-hint"),
+				].join(" "),
+			)
 	})
 
 	it("lists every slash command by the text that opens it", async ({

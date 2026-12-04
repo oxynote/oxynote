@@ -1,8 +1,10 @@
+import { InputRule } from "@tiptap/core"
 import type { Node as PMNode, Schema } from "@tiptap/pm/model"
 import {
 	type EditorState,
 	Plugin,
 	PluginKey,
+	TextSelection,
 	type Transaction,
 } from "@tiptap/pm/state"
 import type { EditorView } from "@tiptap/pm/view"
@@ -20,6 +22,12 @@ import {
 
 const CELL_CONTENT = `${Paragraph.name}+`
 
+// a paragraph that is one markdown table row, such as "| Name | Owner |",
+// when Enter is pressed at its end. Its first group holds the cells. The
+// row has to start and end with a pipe, because a single pipe is common in
+// plain text.
+const PIPE_ROW = /^\|((?:[^|\n]*\|)+) *\n$/
+
 const cellFixKey = new PluginKey("tableCellFix")
 const tripleClickKey = new PluginKey("tableTripleClick")
 
@@ -31,6 +39,15 @@ export const TableBlock = Table.extend({
 	selectable: false,
 	addNodeView() {
 		return VueNodeViewRenderer(TableView)
+	},
+	addInputRules() {
+		return [
+			preventTiptapInputRuleInNode(
+				new InputRule({ find: PIPE_ROW, handler: insertTableFromRow }),
+				[],
+				true,
+			),
+		]
 	},
 	addProseMirrorPlugins() {
 		return [
@@ -71,28 +88,33 @@ export const TableBlockCell = TableCell.extend({
 })
 
 // createTable builds a table with a header row and body rows of empty
-// cells.
+// cells. The header cells hold the texts of headers, in order.
 export function createTable(
 	schema: Schema,
 	rows: number,
 	columns: number,
+	headers: string[] = [],
 ): PMNode | null {
 	const table = schema.nodes[TABLE_NAME]
 	const row = schema.nodes[TABLE_ROW_NAME]
 	const header = schema.nodes[TABLE_HEADER_NAME]
 	const cell = schema.nodes[TABLE_CELL_NAME]
+	const paragraph = schema.nodes[Paragraph.name]
 
-	if (!table || !row || !header || !cell) {
+	if (!table || !row || !header || !cell || !paragraph) {
 		return null
 	}
 
 	const tableRows = Array.from({ length: rows }, (_, index) =>
 		row.create(
 			null,
-			Array.from({ length: columns }, () =>
-				// eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- createAndFill only gives null when it cannot build the required content, and a cell's empty paragraph always can
-				(index === 0 ? header : cell).createAndFill()!,
-			),
+			Array.from({ length: columns }, (__, column) => {
+				const text = index === 0 ? headers[column] : undefined
+				const content = text ? paragraph.create(null, schema.text(text)) : null
+
+				// eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- createAndFill only gives null when it cannot build the required content, and a cell's paragraph always can
+				return (index === 0 ? header : cell).createAndFill(null, content)!
+			}),
 		),
 	)
 
@@ -144,6 +166,44 @@ export function fixCells(
 	})
 
 	return tr.docChanged ? tr : null
+}
+
+// insertTableFromRow turns the paragraph of a markdown table row into a
+// table. The row's cells become the header, and the caret goes to the
+// empty body row below it. The rule only sees the text before the caret,
+// so Enter inside the row leaves it as text.
+function insertTableFromRow({
+	state,
+	range,
+	match,
+}: {
+	state: EditorState
+	range: { from: number; to: number }
+	match: RegExpMatchArray
+}): null | undefined {
+	const $from = state.doc.resolve(range.from)
+	if (range.to !== $from.end()) {
+		return null
+	}
+
+	const headers = (match[1] ?? "")
+		.split("|")
+		.slice(0, -1)
+		.map((text) => text.trim())
+	const table = createTable(state.schema, 2, headers.length, headers)
+
+	if (!table) {
+		return null
+	}
+
+	const start = $from.before()
+	const { tr } = state
+	tr.replaceWith(start, $from.after(), table)
+	tr.setSelection(
+		TextSelection.near(tr.doc.resolve(start + 1 + table.child(0).nodeSize)),
+	)
+
+	return undefined
 }
 
 // selectCellText selects all text of the cell clicked. It answers false

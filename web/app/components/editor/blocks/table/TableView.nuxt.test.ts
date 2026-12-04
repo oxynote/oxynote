@@ -708,6 +708,33 @@ describe("<TableView>", { concurrent: false }, () => {
 				.toEqual(["c2", "d2"])
 		})
 
+		it("drops a press that has not moved yet when someone else adds a row", async ({
+			expect,
+		}) => {
+			const { wrapper, on, setNode, dispatch } = await mountTable()
+			await hover(wrapper, 2, 0)
+			press(rowHandle(wrapper), 0, 100)
+
+			await setNode(
+				tableNode(
+					["h", "x", "r1", "r2"],
+					[
+						["Service", "Team"],
+						["x1", "y1"],
+						["a1", "b1"],
+						["c2", "d2"],
+					],
+				),
+			)
+			endTransaction(on)
+			window.dispatchEvent(pointer("pointermove", 0, 45))
+			window.dispatchEvent(pointer("pointerup", 0, 45))
+			await flushPromises()
+
+			expect.soft(dispatch).not.toHaveBeenCalled()
+			expect.soft(document.body.querySelector(GHOST)).toBeNull()
+		})
+
 		it("stops when someone else removes a row", async ({ expect }) => {
 			const { wrapper, on, setNode, dispatch } = await mountTable()
 			await hover(wrapper, 1, 0)

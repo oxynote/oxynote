@@ -67,8 +67,11 @@ export interface CommandItem {
 	icon: string
 	group: CommandGroup
 	// the markdown that inserts the same block when typed; a trailing space
-	// means the rule only fires on the space that follows it
+	// means the rule only fires on the space that follows it, and a
+	// trailing newline that it fires on Enter
 	shortcut?: string
+	// says how to fill in a shortcut whose text is the writer's own
+	shortcutHintI18nKey?: string
 	disabled?: boolean
 	specialContext?: boolean
 	command: (data: CommandData) => void
@@ -386,6 +389,8 @@ export const allItems: CommandItem[] = [
 		nodeType: TABLE_NAME,
 		icon: BLOCK_ICONS.table,
 		group: CommandGroup.BasicBlock,
+		shortcut: "| A | B |\n",
+		shortcutHintI18nKey: "editor.slash-commands.items.table.shortcut-hint",
 		command: ({ editor, range }: CommandData) => {
 			const { state, view } = editor
 

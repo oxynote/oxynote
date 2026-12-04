@@ -232,7 +232,8 @@
 				},
 				"table": {
 					"title": "Table",
-					"description": "Adds a table."
+					"description": "Adds a table.",
+					"shortcut-hint": "Put your own column names between the pipes."
 				},
 				"image": {
 					"title": "Image",

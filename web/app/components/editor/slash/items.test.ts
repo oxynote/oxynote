@@ -518,6 +518,7 @@ function blockInputRules(): InputRule[] {
 		[TaskItem.configure({ nested: true }), TaskItem.name],
 		[HorizontalRule, HorizontalRule.name],
 		[InputRules, InputRules.name],
+		[TableBlock, TABLE_NAME],
 	]
 
 	return sources.flatMap(([extension, name]) => {

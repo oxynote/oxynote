@@ -2,6 +2,7 @@ import {
 	getExtensionField,
 	getSchema,
 	type Editor,
+	type InputRule,
 	type JSONContent,
 } from "@tiptap/core"
 import Blockquote from "@tiptap/extension-blockquote"
@@ -38,6 +39,7 @@ import {
 	TableBlockCell,
 	TableBlockHeader,
 } from "."
+import { caretCell } from "./structure"
 import { tableJSON, tableSchema } from "./test-helpers"
 
 const docNode = jsonDocBuilder(tableSchema)
@@ -117,6 +119,89 @@ describe("TableBlock", () => {
 
 		expect.soft(handled).toBe(false)
 		expect.soft(after).toBe(state)
+	})
+
+	it.for([
+		{ name: "a row of cells", input: "| Name | Owner |\n", expected: true },
+		{ name: "a row of one cell", input: "|a|\n", expected: true },
+		{
+			name: "a row with spaces after it",
+			input: "| a | b |  \n",
+			expected: true,
+		},
+		{ name: "a row without Enter", input: "| a | b |", expected: false },
+		{
+			name: "a row without its last pipe",
+			input: "| a | b\n",
+			expected: false,
+		},
+		{
+			name: "a row without its first pipe",
+			input: "a | b |\n",
+			expected: false,
+		},
+		{ name: "a single pipe", input: "|\n", expected: false },
+		{ name: "a row after other text", input: "x\n| a |\n", expected: false },
+	])(
+		"matches $name as a markdown table row: $expected",
+		({ input, expected }, { expect }) => {
+			const { find } = pipeRowRule()
+			if (!(find instanceof RegExp)) {
+				throw new Error("the table's input rule is not a regular expression")
+			}
+
+			expect(find.test(input)).toBe(expected)
+		},
+	)
+
+	it.for([
+		{
+			name: "names its columns",
+			input: "| Name | Owner |",
+			expected: ["Name", "Owner"],
+		},
+		{
+			name: "keeps an empty column",
+			input: "| Name |  | Owner |",
+			expected: ["Name", "", "Owner"],
+		},
+	])(
+		"turns a markdown row into a table that $name",
+		({ input, expected }, { expect }) => {
+			const doc = docNode(paragraph(input))
+
+			const after = pressEnter(stateAt(doc, doc.content.size - 1))
+
+			expect.soft(after.doc.childCount).toBe(1)
+			expect.soft(after.doc.child(0).type.name).toBe(TABLE_NAME)
+			expect
+				.soft(rowTexts(after.doc))
+				.toEqual([expected, expected.map(() => "")])
+			expect.soft(caretCell(after, 0)).toEqual({ row: 1, column: 0 })
+		},
+	)
+
+	it("leaves a markdown row as text when Enter is pressed inside it", ({
+		expect,
+	}) => {
+		const doc = docNode(paragraph("| a | b |"))
+		const state = stateAt(doc, 1 + "| a |".length)
+
+		const after = pressEnter(state)
+
+		expect(after.doc).toBe(state.doc)
+	})
+
+	it("leaves a markdown row inside another block as text", ({ expect }) => {
+		const doc = docNode({
+			type: Blockquote.name,
+			content: [paragraph("| a |")],
+		})
+		const state = stateAt(doc, doc.content.size - 2)
+
+		const after = pressEnter(state)
+
+		expect(after.doc).toBe(state.doc)
 	})
 
 	it("leaves a transaction that changes no document alone", ({ expect }) => {
@@ -212,6 +297,15 @@ describe("TableBlockCell", () => {
 })
 
 describe("createTable", () => {
+	it("writes the given texts into the header row", ({ expect }) => {
+		const table = createTable(tableSchema, 2, 3, ["Name", "", "Owner"])
+
+		expect(table && rowTexts(docNode(table.toJSON() as JSONContent))).toEqual([
+			["Name", "", "Owner"],
+			["", "", ""],
+		])
+	})
+
 	it("builds a header row over empty body rows", ({ expect }) => {
 		const table = createTable(tableSchema, 3, 2)
 
@@ -303,6 +397,62 @@ function ownAttributes(
 		"addAttributes",
 		extensionContext(extension, extension.name),
 	)()
+}
+
+// pipeRowRule is the input rule that turns a markdown row into a table
+function pipeRowRule(): InputRule {
+	const [rule] = getExtensionField<() => InputRule[]>(
+		TableBlock,
+		"addInputRules",
+		extensionContext(TableBlock, TABLE_NAME),
+	)()
+	if (!rule) {
+		throw new Error("the table defines no input rule")
+	}
+
+	return rule
+}
+
+// pressEnter runs the table's input rule as the editor does when Enter is
+// pressed at the caret. The rule writes into the one transaction its
+// state hands out.
+function pressEnter(state: EditorState): EditorState {
+	const rule = pipeRowRule()
+	const { $from } = state.selection
+	const text = `${$from.parent.textBetween(0, $from.parentOffset)}\n`
+	const match = rule.find instanceof RegExp ? text.match(rule.find) : null
+
+	if (!match) {
+		return state
+	}
+
+	const tr = state.tr
+	rule.handler({
+		state: {
+			doc: state.doc,
+			schema: state.schema,
+			selection: state.selection,
+			tr: tr,
+		},
+		range: { from: $from.start(), to: $from.pos },
+		match: match,
+		commands: {},
+		chain: () => ({}),
+		can: () => ({}),
+	} as unknown as Parameters<InputRule["handler"]>[0])
+
+	return tr.docChanged ? state.apply(tr) : state
+}
+
+function rowTexts(doc: PMNode): string[][] {
+	const texts: string[][] = []
+	doc.child(0).forEach((row) => {
+		const cells: string[] = []
+		row.forEach((cell) => cells.push(cell.textContent))
+		texts.push(cells)
+	})
+
+	return texts
 }
 
 function table() {

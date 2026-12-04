@@ -334,9 +334,9 @@ function cellBox(row: number, column: number) {
 
 // the editor hands this view its new node before it writes the new cells
 // into the table. So the table is measured after the transaction, and only
-// when its node changed. A menu or a drag holds the index of its row or
-// column. So when someone else adds, removes or moves one, the menu
-// closes and the drag stops, before they act on the wrong one.
+// when its node changed. A menu, a press or a drag holds the index of its
+// row or column. So when someone else adds, removes or moves one, the menu
+// closes and the press or drag stops, before they act on the wrong one.
 function onTransaction() {
 	updateCaret()
 
@@ -344,7 +344,10 @@ function onTransaction() {
 		return
 	}
 
-	if ((menu.value || drag.value) && shape(props.node) !== shape(measuredNode)) {
+	if (
+		(menu.value || press || drag.value) &&
+		shape(props.node) !== shape(measuredNode)
+	) {
 		menu.value = null
 		stopPress()
 	}
