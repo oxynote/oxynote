@@ -37,14 +37,14 @@ func Test_newVerifier(t *testing.T) {
 
 	verifier := newVerifier(client, _testSessionURL)
 
-	info, err := verifier(context.Background(), "tok", nil)
+	info, err := verifier(t.Context(), "tok", nil)
 	assert.Error(t, err)
 	assert.Nil(t, info)
 
 	// success
 	mt.RegisterResponder(http.MethodGet, _testSessionURL, httpmock.NewStringResponder(http.StatusOK, _stubSessionJSON))
 
-	info, err = verifier(context.Background(), "tok", nil)
+	info, err = verifier(t.Context(), "tok", nil)
 	require.NoError(t, err)
 	require.NotNil(t, info)
 
@@ -71,7 +71,7 @@ func Test_sessionFromContext(t *testing.T) {
 		Err     error
 	}{
 		"No token info in context": {
-			Context: context.Background(),
+			Context: t.Context(),
 			Err:     httpserver.ErrNotAuthenticated,
 		},
 		"Token info without an mcp session": {
@@ -209,7 +209,7 @@ func Test_fetchSession(t *testing.T) {
 				mt.RegisterResponder(http.MethodGet, c.URL, c.Resp)
 			}
 
-			session, err := fetchSession(context.Background(), client, c.URL, "tok")
+			session, err := fetchSession(t.Context(), client, c.URL, "tok")
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

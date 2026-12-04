@@ -3053,7 +3053,7 @@ func Test_Handler_copyDocumentFiles(t *testing.T) {
 			hdl, _ := newTestHandler(c.DB, &fakePublisher{})
 			hdl.storer = c.Storer
 
-			hdl.copyDocumentFiles(context.Background(), c.Files, toDocumentID, "org1")
+			hdl.copyDocumentFiles(t.Context(), c.Files, toDocumentID, "org1")
 
 			assert.Len(t, c.DB.FetchDocumentFileCalls(), c.FetchDocumentFile)
 
@@ -3185,7 +3185,7 @@ func Test_upsertBranchReviewer(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			changed, err := upsertBranchReviewer(context.Background(), c.Tx, branchID, "u1", "org1", c.Approved)
+			changed, err := upsertBranchReviewer(t.Context(), c.Tx, branchID, "u1", "org1", c.Approved)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			reviewer := documentCore.BranchReviewer{

@@ -304,7 +304,7 @@ func Test_Manager_CreateHook(t *testing.T) {
 
 			man.BindHookChange(func(h hook.Hook) { changes = append(changes, h) })
 
-			hk, err := man.CreateHook(context.Background(), hook.CreateInput{
+			hk, err := man.CreateHook(t.Context(), hook.CreateInput{
 				Type:     c.Type,
 				BranchID: branchID,
 				BlockID:  c.BlockID,
@@ -560,7 +560,7 @@ func Test_Manager_UpdateHook(t *testing.T) {
 
 			man.BindHookChange(func(h hook.Hook) { changes = append(changes, h) })
 
-			ctx := context.Background()
+			ctx := t.Context()
 
 			if c.Held {
 				unlock, err := man.hookMu.Lock(ctx, stored.ID)
@@ -901,7 +901,7 @@ func Test_Manager_DeleteHook(t *testing.T) {
 
 			man.BindHookChange(func(h hook.Hook) { changes = append(changes, h) })
 
-			ctx := context.Background()
+			ctx := t.Context()
 
 			if c.Held {
 				unlock, err := man.hookMu.Lock(ctx, hk.ID)
@@ -1174,7 +1174,7 @@ func Test_Manager_ResetHook(t *testing.T) {
 
 			man.BindHookChange(func(h hook.Hook) { changes = append(changes, h) })
 
-			ctx := context.Background()
+			ctx := t.Context()
 
 			if c.Held {
 				unlock, err := man.hookMu.Lock(ctx, stored.ID)

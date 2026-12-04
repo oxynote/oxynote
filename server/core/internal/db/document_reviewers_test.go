@@ -65,7 +65,7 @@ func prepBranchReviewers(t *testing.T, db *DB, count int, fn func(int, *document
 func fetchStoredBranchReviewer(t *testing.T, db *DB, r document.BranchReviewer) *document.BranchReviewer {
 	t.Helper()
 
-	reviewers, err := db.FetchBranchReviewers(context.Background(), r.BranchID, r.OrganizationID)
+	reviewers, err := db.FetchBranchReviewers(t.Context(), r.BranchID, r.OrganizationID)
 	require.NoError(t, err)
 
 	for _, stored := range reviewers {
@@ -81,7 +81,7 @@ func Test_agent_FetchBranchReviewers(t *testing.T) {
 	db := prepTempDB(t)
 
 	// error - cancelled context
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	res, err := db.FetchBranchReviewers(ctx, xid.New(), "org-id")
@@ -89,14 +89,14 @@ func Test_agent_FetchBranchReviewers(t *testing.T) {
 	assert.Nil(t, res)
 
 	// success - no reviewers
-	res, err = db.FetchBranchReviewers(context.Background(), xid.New(), "non-existent-org-id")
+	res, err = db.FetchBranchReviewers(t.Context(), xid.New(), "non-existent-org-id")
 	require.NoError(t, err)
 	assert.Empty(t, res)
 
 	// success
 	reviewers := prepBranchReviewers(t, db, 2, nil)
 
-	res, err = db.FetchBranchReviewers(context.Background(), reviewers[0].BranchID, reviewers[0].OrganizationID)
+	res, err = db.FetchBranchReviewers(t.Context(), reviewers[0].BranchID, reviewers[0].OrganizationID)
 	assert.NoError(t, err)
 	assert.ElementsMatch(t, reviewers, res)
 }
@@ -160,7 +160,7 @@ func Test_agent_InsertBranchReviewer(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			inserted, err := db.InsertBranchReviewer(context.Background(), c.Reviewer)
+			inserted, err := db.InsertBranchReviewer(t.Context(), c.Reviewer)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -230,7 +230,7 @@ func Test_agent_UpdateBranchReviewer(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -293,7 +293,7 @@ func Test_agent_DeleteBranchReviewer(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -478,7 +478,7 @@ func Test_agent_PromoteBranchApprovals(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -499,11 +499,11 @@ func Test_agent_PromoteBranchApprovals(t *testing.T) {
 			}
 
 			// the source branch is cleared.
-			res, err := db.FetchBranchReviewers(context.Background(), c.FromBranchID, c.OrganizationID)
+			res, err := db.FetchBranchReviewers(t.Context(), c.FromBranchID, c.OrganizationID)
 			require.NoError(t, err)
 			assert.Empty(t, res)
 
-			res, err = db.FetchBranchReviewers(context.Background(), c.ToBranchID, c.OrganizationID)
+			res, err = db.FetchBranchReviewers(t.Context(), c.ToBranchID, c.OrganizationID)
 			require.NoError(t, err)
 			assert.ElementsMatch(t, c.Result, res)
 		})

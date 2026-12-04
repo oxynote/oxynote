@@ -49,7 +49,7 @@ func Test_BeginTx(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			tx, err := BeginTx[fetchTx](context.Background(), c.DB)
+			tx, err := BeginTx[fetchTx](t.Context(), c.DB)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Result, tx)
 			assert.Equal(t, c.Rollbacks, c.Tx.rollbacks)
@@ -336,7 +336,7 @@ func Test_WrapTx(t *testing.T) {
 				m.ExpectRollback()
 			},
 			Agent: func(t *testing.T, db *sqlx.DB) any {
-				tx, err := db.BeginTxx(context.Background(), nil)
+				tx, err := db.BeginTxx(t.Context(), nil)
 				require.NoError(t, err)
 
 				return tx
@@ -374,10 +374,10 @@ func Test_WrapTx(t *testing.T) {
 
 			if c.Panic != nil {
 				assert.PanicsWithValue(t, c.Panic, func() {
-					err = WrapTx(context.Background(), agent, fn)
+					err = WrapTx(t.Context(), agent, fn)
 				})
 			} else {
-				err = WrapTx(context.Background(), agent, fn)
+				err = WrapTx(t.Context(), agent, fn)
 			}
 
 			assert.Equal(t, c.Err, err)

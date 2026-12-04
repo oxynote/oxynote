@@ -241,6 +241,9 @@ linters:
     thelper:
       test:
         begin: false
+    usetesting:
+      context-background: true
+      context-todo: true
     wsl_v5:
       allow-first-in-block: true
   exclusions:
@@ -294,9 +297,6 @@ linters:
       - linters:
           - dupword
         source: '^//go:generate '
-      - linters:
-          - usetesting
-        text: could be replaced by t.Context()
       - linters:
           - revive
         text: Import alias "v1" is redundant

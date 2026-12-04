@@ -1,7 +1,6 @@
 package assistant
 
 import (
-	"context"
 	"errors"
 	"testing"
 
@@ -37,7 +36,7 @@ func Test_turn_fail(t *testing.T) {
 	s, rec := prepSession(t, m)
 	tn := s.newTurn()
 
-	tn.fail(context.Background(), "assistant run failed", assert.AnError)
+	tn.fail(t.Context(), "assistant run failed", assert.AnError)
 
 	assert.Len(t, rec.types(), 2)
 
@@ -141,7 +140,7 @@ func Test_turn_run(t *testing.T) {
 
 			gen.Close()
 
-			pending := tn.run(context.Background(), iter)
+			pending := tn.run(t.Context(), iter)
 
 			assert.Equal(t, c.Pending, pending != nil)
 			st.assertCalls(t, c.Stores)
@@ -158,7 +157,7 @@ func Test_turn_finish(t *testing.T) {
 	s, rec := prepSession(t, m)
 	tn := s.newTurn()
 
-	tn.finish(context.Background())
+	tn.finish(t.Context())
 
 	assert.Len(t, rec.types(), 1)
 	assert.Contains(t, rec.types(), string(protocol.ServerTypeDone))
@@ -223,7 +222,7 @@ func Test_turn_relayOutput(t *testing.T) {
 			s, rec := prepSession(t, m)
 			tn := s.newTurn()
 
-			tn.relayOutput(context.Background(), c.Out)
+			tn.relayOutput(t.Context(), c.Out)
 
 			assert.Equal(t, c.Result, rec.deltaText())
 			assert.Len(t, rec.types(), c.Writes)
@@ -268,7 +267,7 @@ func Test_turn_relayMessage(t *testing.T) {
 			s, rec := prepSession(t, m)
 			tn := s.newTurn()
 
-			tn.relayMessage(context.Background(), c.Msg)
+			tn.relayMessage(t.Context(), c.Msg)
 
 			assert.Equal(t, c.Result, rec.deltaText())
 			assert.Len(t, rec.types(), c.Writes)
@@ -345,7 +344,7 @@ func Test_turn_relayStream(t *testing.T) {
 			s, rec := prepSession(t, m)
 			tn := s.newTurn()
 
-			tn.relayStream(context.Background(), c.Stream)
+			tn.relayStream(t.Context(), c.Stream)
 
 			assert.Equal(t, c.Result, rec.deltaText())
 			assert.Len(t, rec.types(), c.Writes)
@@ -473,7 +472,7 @@ func Test_turn_confirmation(t *testing.T) {
 			s, rec := prepSession(t, m)
 			tn := s.newTurn()
 
-			pending := tn.confirmation(context.Background(), c.Info)
+			pending := tn.confirmation(t.Context(), c.Info)
 
 			st.assertCalls(t, c.Stores)
 			assert.Len(t, rec.types(), c.Writes)

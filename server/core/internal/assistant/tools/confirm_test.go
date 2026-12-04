@@ -184,7 +184,7 @@ func Test_confirming_InvokableRun(t *testing.T) {
 				// the tool would refuse this payload on resume, so it
 				// is refused now, as the call's result for the model
 				// to fix.
-				res, err = ct.InvokableRun(context.Background(), c.Args)
+				res, err = ct.InvokableRun(t.Context(), c.Args)
 				require.NoError(t, err, "bad arguments must not end the turn")
 				assert.Contains(t, res, c.Rejected)
 			case c.AutoApprove:
@@ -192,8 +192,8 @@ func Test_confirming_InvokableRun(t *testing.T) {
 				// adk run.
 				ag := &sessionAgent{tool: ct, args: c.Args}
 
-				iter := adk.NewRunner(context.Background(), adk.RunnerConfig{Agent: ag}).Run(
-					context.Background(),
+				iter := adk.NewRunner(t.Context(), adk.RunnerConfig{Agent: ag}).Run(
+					t.Context(),
 					[]adk.Message{schema.UserMessage("go")},
 					adk.WithSessionValues(map[string]any{SessionKeyAutoApprove: true}),
 				)
@@ -219,21 +219,21 @@ func Test_confirming_InvokableRun(t *testing.T) {
 				require.NoError(t, g.AddEdge("gate", compose.END))
 
 				r, cerr := g.Compile(
-					context.Background(),
+					t.Context(),
 					compose.WithCheckPointStore(&memStore{m: map[string][]byte{}}),
 				)
 				require.NoError(t, cerr)
 
-				_, err = r.Invoke(context.Background(), "go", compose.WithCheckPointID("cp"))
+				_, err = r.Invoke(t.Context(), "go", compose.WithCheckPointID("cp"))
 				id := requireConfirmInterrupt(t, err, c.Name)
 
 				// a case without an answer leaves the confirmation pending.
 				switch {
 				case c.ResumeOther:
-					ctx := compose.ResumeWithData(context.Background(), "not-this-confirmation", Decision{Approved: true})
+					ctx := compose.ResumeWithData(t.Context(), "not-this-confirmation", Decision{Approved: true})
 					res, err = r.Invoke(ctx, "go", compose.WithCheckPointID("cp"))
 				case c.Decision != nil:
-					ctx := compose.ResumeWithData(context.Background(), id, *c.Decision)
+					ctx := compose.ResumeWithData(t.Context(), id, *c.Decision)
 					res, err = r.Invoke(ctx, "go", compose.WithCheckPointID("cp"))
 				}
 			}
@@ -323,7 +323,7 @@ func Test_confirming_run(t *testing.T) {
 			ct, ok := New(testDeps(db, applier, nil), org.RoleAdmin).tools[NameReplaceBlocks].(*confirming)
 			require.True(t, ok)
 
-			res, err := ct.run(context.Background(), writeArgs)
+			res, err := ct.run(t.Context(), writeArgs)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			calls := db.FetchOrganizationMemberRoleCalls()
@@ -470,7 +470,7 @@ func Test_confirming_interrupt(t *testing.T) {
 			applier := stubApplier()
 			gate := &confirming{einoTool: newEinoTool(register[replaceBlocks](), testDeps(db, applier, nil))}
 
-			res, err := gate.interrupt(context.Background(), json.RawMessage(c.Args))
+			res, err := gate.interrupt(t.Context(), json.RawMessage(c.Args))
 
 			assert.Len(t, db.FetchDocumentByBranchIDCalls(), c.FetchDocumentByBranchIDCalls)
 			assert.Empty(t, db.FetchDocumentBranchesCalls())
@@ -523,7 +523,7 @@ func Test_autoApproved(t *testing.T) {
 			t.Parallel()
 
 			if c.Session == nil {
-				assert.Equal(t, c.Result, autoApproved(context.Background()))
+				assert.Equal(t, c.Result, autoApproved(t.Context()))
 
 				return
 			}
@@ -537,8 +537,8 @@ func Test_autoApproved(t *testing.T) {
 				args: `{}`,
 			}
 
-			iter := adk.NewRunner(context.Background(), adk.RunnerConfig{Agent: ag}).Run(
-				context.Background(),
+			iter := adk.NewRunner(t.Context(), adk.RunnerConfig{Agent: ag}).Run(
+				t.Context(),
 				[]adk.Message{schema.UserMessage("go")},
 				adk.WithSessionValues(c.Session),
 			)

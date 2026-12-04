@@ -153,7 +153,7 @@ func prepSession(t *testing.T, m *Manager) (*session, *recorder) {
 
 	rec, writer := newRecorder()
 
-	s, err := m.newSession(context.Background(), "org", "user", org.RoleEditor, writer)
+	s, err := m.newSession(t.Context(), "org", "user", org.RoleEditor, writer)
 	require.NoError(t, err)
 
 	t.Cleanup(func() {
@@ -207,7 +207,7 @@ func Test_Manager_newSession(t *testing.T) {
 
 			rec, writer := newRecorder()
 
-			s, err := m.newSession(context.Background(), "org", "user", c.Role, writer)
+			s, err := m.newSession(t.Context(), "org", "user", c.Role, writer)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			st.assertCalls(t, c.Stores)
@@ -247,7 +247,7 @@ func Test_session_Close(t *testing.T) {
 	m, _ := testManagerStores()
 	rec, writer := newRecorder()
 
-	s, err := m.newSession(context.Background(), "org", "user", org.RoleEditor, writer)
+	s, err := m.newSession(t.Context(), "org", "user", org.RoleEditor, writer)
 	require.NoError(t, err)
 
 	require.NoError(t, s.Close())
@@ -315,7 +315,7 @@ func Test_session_sendHistory(t *testing.T) {
 			s, rec := prepSession(t, m)
 
 			s.messages = c.Messages
-			s.sendHistory(context.Background())
+			s.sendHistory(t.Context())
 
 			assert.Len(t, rec.types(), c.Writes)
 
@@ -493,7 +493,7 @@ func Test_session_Process(t *testing.T) {
 
 			s, rec := prepSession(t, m)
 
-			s.Process(context.Background(), []byte(c.JSON))
+			s.Process(t.Context(), []byte(c.JSON))
 
 			st.assertCalls(t, c.Stores)
 			assert.Len(t, rec.types(), c.Writes)
@@ -677,14 +677,14 @@ func Test_session_handleMessage(t *testing.T) {
 			s, rec := prepSession(t, m)
 
 			if c.Pending {
-				m.pendings.Save(context.Background(), s.key, persist.PendingConfirm{
+				m.pendings.Save(t.Context(), s.key, persist.PendingConfirm{
 					TurnID:       "stale",
 					InterruptIDs: []string{"i1"},
 				})
 			}
 
 			if c.Orphaned {
-				require.NoError(t, m.checkpoints.Set(context.Background(), s.key, []byte("checkpoint")))
+				require.NoError(t, m.checkpoints.Set(t.Context(), s.key, []byte("checkpoint")))
 			}
 
 			if c.Stored != nil {
@@ -697,7 +697,7 @@ func Test_session_handleMessage(t *testing.T) {
 				s.mu.Unlock()
 			}
 
-			s.handleMessage(context.Background(), c.Content)
+			s.handleMessage(t.Context(), c.Content)
 
 			if c.Settles {
 				rec.wait(t)
@@ -782,7 +782,7 @@ func Test_session_handleReset(t *testing.T) {
 				require.True(t, m.claimTurn(s.key))
 			}
 
-			s.handleReset(context.Background())
+			s.handleReset(t.Context())
 
 			st.assertCalls(t, c.Stores)
 			assert.Len(t, rec.types(), c.Writes)
@@ -1022,7 +1022,7 @@ func Test_session_handleConfirmResponse(t *testing.T) {
 			s, rec := prepSession(t, m)
 			s.SetActiveDocument(docID.String(), branchID.String())
 
-			s.handleMessage(context.Background(), "reword the intro")
+			s.handleMessage(t.Context(), "reword the intro")
 			rec.wait(t)
 
 			req, ok := find[protocol.ConfirmRequest](rec)
@@ -1036,7 +1036,7 @@ func Test_session_handleConfirmResponse(t *testing.T) {
 
 			if c.CorruptCheckpoint {
 				require.NoError(t, m.checkpoints.Set(
-					context.Background(),
+					t.Context(),
 					s.key,
 					[]byte("not a checkpoint"),
 				))
@@ -1058,7 +1058,7 @@ func Test_session_handleConfirmResponse(t *testing.T) {
 				}
 			}
 
-			s.handleConfirmResponse(context.Background(), turnID, c.Approved, c.All)
+			s.handleConfirmResponse(t.Context(), turnID, c.Approved, c.All)
 
 			// a refused answer starts no turn, so there is nothing to
 			// wait for.
@@ -1094,7 +1094,7 @@ func Test_session_handleConfirmResponse(t *testing.T) {
 			if c.StaleTurn {
 				assert.Empty(t, applier.ApplyCalls())
 
-				stored := m.pendings.Load(context.Background(), s.key)
+				stored := m.pendings.Load(t.Context(), s.key)
 				require.NotNil(t, stored)
 				assert.Equal(t, req.TurnID, stored.TurnID)
 
@@ -1106,12 +1106,12 @@ func Test_session_handleConfirmResponse(t *testing.T) {
 
 			// the answered confirmation is forgotten, so a reconnect
 			// does not re-ask a question the user already settled.
-			assert.Nil(t, m.pendings.Load(context.Background(), s.key))
+			assert.Nil(t, m.pendings.Load(t.Context(), s.key))
 
 			// and the checkpoint goes with it: nothing can reach a
 			// paused turn once the question behind it is answered, so
 			// leaving one behind only wastes the conversation's TTL.
-			_, found, err := m.checkpoints.Get(context.Background(), s.key)
+			_, found, err := m.checkpoints.Get(t.Context(), s.key)
 			require.NoError(t, err)
 			assert.False(t, found)
 
@@ -1178,14 +1178,14 @@ func Test_session_beginTurn(t *testing.T) {
 			}
 
 			if c.Held {
-				require.True(t, holder.beginTurn(context.Background()))
+				require.True(t, holder.beginTurn(t.Context()))
 			}
 
 			if c.Released {
 				m.releaseTurn(holder.key)
 			}
 
-			assert.Equal(t, c.Result, s.beginTurn(context.Background()))
+			assert.Equal(t, c.Result, s.beginTurn(t.Context()))
 			assert.Len(t, rec.types(), c.Writes)
 
 			msg, ok := find[protocol.ErrorMessage](rec)
@@ -1250,7 +1250,7 @@ func Test_session_goTurn(t *testing.T) {
 				return nil
 			}
 
-			ctx := context.Background()
+			ctx := t.Context()
 
 			if c.CancelCtx {
 				cctx, cancel := context.WithCancel(ctx)
@@ -1259,7 +1259,7 @@ func Test_session_goTurn(t *testing.T) {
 				ctx = cctx
 			}
 
-			require.True(t, s.beginTurn(context.Background()))
+			require.True(t, s.beginTurn(t.Context()))
 
 			s.goTurn(ctx, func(context.Context) *persist.PendingConfirm {
 				if c.Panic {
@@ -1375,7 +1375,7 @@ func Test_session_resendPendingConfirmation(t *testing.T) {
 			var first protocol.ConfirmRequest
 
 			if c.Parked {
-				s.handleMessage(context.Background(), "make a runbook")
+				s.handleMessage(t.Context(), "make a runbook")
 				rec.wait(t)
 
 				var ok bool

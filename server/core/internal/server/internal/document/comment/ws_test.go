@@ -1,7 +1,6 @@
 package comment
 
 import (
-	"context"
 	"testing"
 
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
@@ -39,21 +38,21 @@ func Test_Handler_BindCommentsChange(t *testing.T) {
 
 	// subscriber viewing the right document in the right organization.
 	match := wsserver.NewTopicParamsContext(
-		auth.AddSessionToContext(context.Background(), session),
+		auth.AddSessionToContext(t.Context(), session),
 		map[string]string{"documentId": _documentID.String()},
 	)
 	assert.True(t, pubs[0].Filter(match, "topic"))
 
 	// subscriber viewing a different document.
 	wrongDoc := wsserver.NewTopicParamsContext(
-		auth.AddSessionToContext(context.Background(), session),
+		auth.AddSessionToContext(t.Context(), session),
 		map[string]string{"documentId": _commentID.String()},
 	)
 	assert.False(t, pubs[0].Filter(wrongDoc, "topic"))
 
 	// subscriber from another organization.
 	wrongOrg := wsserver.NewTopicParamsContext(
-		auth.AddSessionToContext(context.Background(), auth.Session{
+		auth.AddSessionToContext(t.Context(), auth.Session{
 			UserID:               "u1",
 			ActiveOrganizationID: "org2",
 		}),

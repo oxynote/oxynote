@@ -260,7 +260,7 @@ func Test_agent_InsertTag(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -342,7 +342,7 @@ func Test_agent_FetchTag(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -472,21 +472,21 @@ func Test_agent_FetchTagTree(t *testing.T) {
 			users := prepUsers(t, db, 2)
 
 			require.NoError(t, db.SetTagVisibility(
-				context.Background(),
+				t.Context(),
 				tags[0].OrganizationID,
 				users[0],
 				tags[0].ID,
 				tag.VisibilityInput{Hidden: true},
 			))
 			require.NoError(t, db.SetTagVisibility(
-				context.Background(),
+				t.Context(),
 				tags[0].OrganizationID,
 				users[0],
 				tags[1].ID,
 				tag.VisibilityInput{Hidden: false},
 			))
 			require.NoError(t, db.SetTagVisibility(
-				context.Background(),
+				t.Context(),
 				tags[0].OrganizationID,
 				users[1],
 				tags[2].ID,
@@ -512,7 +512,7 @@ func Test_agent_FetchTagTree(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -612,7 +612,7 @@ func Test_agent_FetchBranchTagIDs(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -712,7 +712,7 @@ func Test_agent_FetchBranchTags(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -784,7 +784,7 @@ func Test_agent_UpdateTagTree(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -877,7 +877,7 @@ func Test_agent_UpdateTag(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -947,7 +947,7 @@ func Test_agent_SetTagVisibility(t *testing.T) {
 			users := prepUsers(t, db, 2)
 
 			require.NoError(t, db.SetTagVisibility(
-				context.Background(),
+				t.Context(),
 				tg.OrganizationID,
 				users[1],
 				tg.ID,
@@ -967,7 +967,7 @@ func Test_agent_SetTagVisibility(t *testing.T) {
 			user := prepUsers(t, db, 1)[0]
 
 			require.NoError(t, db.SetTagVisibility(
-				context.Background(),
+				t.Context(),
 				tg.OrganizationID,
 				user,
 				tg.ID,
@@ -1011,7 +1011,7 @@ func Test_agent_SetTagVisibility(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -1047,7 +1047,7 @@ func Test_agent_DeleteTag(t *testing.T) {
 		doc := prepTaggedDocument(t, db, tg)
 
 		require.NoError(t, db.SetTagVisibility(
-			context.Background(),
+			t.Context(),
 			tg.OrganizationID,
 			prepUsers(t, db, 1)[0],
 			tg.ID,
@@ -1100,7 +1100,7 @@ func Test_agent_DeleteTag(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -1229,7 +1229,7 @@ func Test_agent_AssignBranchTag(t *testing.T) {
 				Result:         []xid.ID{tg.ID},
 				Changed:        true,
 				Check: func(t *testing.T, db *DB) {
-					require.NoError(t, db.DeleteDocumentBranchByID(context.Background(), doc.BranchID, doc.OrganizationID))
+					require.NoError(t, db.DeleteDocumentBranchByID(t.Context(), doc.BranchID, doc.OrganizationID))
 
 					assert.Empty(t, branchTagIDs(t, db, doc.BranchID))
 					assert.Equal(t, []xid.ID{tg.ID}, tagOrder(t, db, tg.OrganizationID))
@@ -1250,7 +1250,7 @@ func Test_agent_AssignBranchTag(t *testing.T) {
 				Result:         []xid.ID{tg.ID},
 				Changed:        true,
 				Check: func(t *testing.T, db *DB) {
-					_, err := db.DeleteDocument(context.Background(), doc.ID, doc.OrganizationID)
+					_, err := db.DeleteDocument(t.Context(), doc.ID, doc.OrganizationID)
 					require.NoError(t, err)
 
 					assert.Empty(t, branchTagIDs(t, db, doc.BranchID))
@@ -1267,7 +1267,7 @@ func Test_agent_AssignBranchTag(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -1362,7 +1362,7 @@ func Test_agent_UnassignBranchTag(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -1473,7 +1473,7 @@ func Test_agent_CopyBranchTags(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -1549,7 +1549,7 @@ func Test_agent_ReplaceBranchTags(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {

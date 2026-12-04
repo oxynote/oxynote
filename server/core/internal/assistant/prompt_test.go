@@ -206,7 +206,7 @@ func Test_genModelInput(t *testing.T) {
 				err  error
 			)
 
-			agent, aerr := adk.NewChatModelAgent(context.Background(), &adk.ChatModelAgentConfig{
+			agent, aerr := adk.NewChatModelAgent(t.Context(), &adk.ChatModelAgentConfig{
 				Name:        _agentName,
 				Description: _agentDescription,
 				Model:       stubChatModel(),
@@ -218,8 +218,8 @@ func Test_genModelInput(t *testing.T) {
 			})
 			require.NoError(t, aerr)
 
-			iter := adk.NewRunner(context.Background(), adk.RunnerConfig{Agent: agent}).Run(
-				context.Background(),
+			iter := adk.NewRunner(t.Context(), adk.RunnerConfig{Agent: agent}).Run(
+				t.Context(),
 				[]*schema.Message{schema.UserMessage("hi")},
 				adk.WithSessionValues(c.Values),
 			)
@@ -271,7 +271,7 @@ func Test_sessionValue(t *testing.T) {
 			t.Parallel()
 
 			if !c.InRun {
-				assert.Equal(t, c.Result, sessionValue[string](context.Background(), _sessionKeyActiveDocument))
+				assert.Equal(t, c.Result, sessionValue[string](t.Context(), _sessionKeyActiveDocument))
 
 				return
 			}
@@ -280,7 +280,7 @@ func Test_sessionValue(t *testing.T) {
 			// so the value is read from inside one.
 			var got string
 
-			agent, err := adk.NewChatModelAgent(context.Background(), &adk.ChatModelAgentConfig{
+			agent, err := adk.NewChatModelAgent(t.Context(), &adk.ChatModelAgentConfig{
 				Name:        _agentName,
 				Description: _agentDescription,
 				Model:       stubChatModel(),
@@ -292,8 +292,8 @@ func Test_sessionValue(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			iter := adk.NewRunner(context.Background(), adk.RunnerConfig{Agent: agent}).Run(
-				context.Background(),
+			iter := adk.NewRunner(t.Context(), adk.RunnerConfig{Agent: agent}).Run(
+				t.Context(),
 				[]*schema.Message{schema.UserMessage("hi")},
 				adk.WithSessionValues(c.Values),
 			)

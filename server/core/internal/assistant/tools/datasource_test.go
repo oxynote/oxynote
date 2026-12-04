@@ -222,7 +222,7 @@ func runDataSourceCase(t *testing.T, c dataSourceCase) {
 	}
 
 	inp := &InputMock{
-		ContextFunc: context.Background,
+		ContextFunc: t.Context,
 		DataSourceRunnerFunc: func(xid.ID) (datasource.Runner, error) {
 			if c.RunnerErr != nil {
 				return nil, c.RunnerErr
@@ -1628,7 +1628,7 @@ func Test_queryLogs(t *testing.T) {
 				},
 			}
 
-			got, err := queryLogs(&InputMock{ContextFunc: context.Background}, runner, c.Query, processor.TimeRange{})
+			got, err := queryLogs(&InputMock{ContextFunc: t.Context}, runner, c.Query, processor.TimeRange{})
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

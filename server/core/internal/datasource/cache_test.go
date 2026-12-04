@@ -201,19 +201,19 @@ func Test_cachedMetrics_QueryRange(t *testing.T) {
 
 	tr := processor.TimeRange{From: _testCacheFrom, To: _testCacheFrom.Add(time.Hour)}
 
-	fresh, err := cp.QueryRange(context.Background(), "up", tr)
+	fresh, err := cp.QueryRange(t.Context(), "up", tr)
 	require.NoError(t, err)
 
 	// a viewer a few seconds later in the same step reads the same answer,
 	// which comes back as the matrix the assistant's caps rely on.
 	later := processor.TimeRange{From: tr.From.Add(5 * time.Second), To: tr.To.Add(5 * time.Second)}
 
-	kept, err := cp.QueryRange(context.Background(), "up", later)
+	kept, err := cp.QueryRange(t.Context(), "up", later)
 	require.NoError(t, err)
 	assert.Equal(t, fresh, kept)
 	assert.IsType(t, model.Matrix{}, kept.Result)
 
-	_, err = cp.QueryRange(context.Background(), "rate(up[5m])", tr)
+	_, err = cp.QueryRange(t.Context(), "rate(up[5m])", tr)
 	require.NoError(t, err)
 
 	// the client aligns the range itself, so it is given the one asked.
@@ -221,7 +221,7 @@ func Test_cachedMetrics_QueryRange(t *testing.T) {
 
 	// what the cache does not cover reaches the data source every time.
 	for range 2 {
-		_, err = cp.LabelNames(context.Background(), nil, tr)
+		_, err = cp.LabelNames(t.Context(), nil, tr)
 		require.NoError(t, err)
 	}
 
@@ -248,13 +248,13 @@ func Test_cachedPostgreSQL_Query(t *testing.T) {
 
 	tr := processor.TimeRange{From: _testCacheFrom, To: _testCacheFrom.Add(time.Hour)}
 
-	fresh, err := cp.Query(context.Background(), "SELECT $env", tr, map[string]string{"env": "prod"})
+	fresh, err := cp.Query(t.Context(), "SELECT $env", tr, map[string]string{"env": "prod"})
 	require.NoError(t, err)
 
 	// a viewer a few seconds later on the same grid reads the same answer.
 	later := processor.TimeRange{From: tr.From.Add(3 * time.Second), To: tr.To.Add(3 * time.Second)}
 
-	kept, err := cp.Query(context.Background(), "SELECT $env", later, map[string]string{"env": "prod"})
+	kept, err := cp.Query(t.Context(), "SELECT $env", later, map[string]string{"env": "prod"})
 	require.NoError(t, err)
 
 	// the kept answer draws the same chart as the fresh one.
@@ -271,11 +271,11 @@ func Test_cachedPostgreSQL_Query(t *testing.T) {
 	assert.Len(t, keptRes.Data[0].Metrics, 2)
 
 	// another query is another answer.
-	_, err = cp.Query(context.Background(), "SELECT 2", tr, map[string]string{"env": "prod"})
+	_, err = cp.Query(t.Context(), "SELECT 2", tr, map[string]string{"env": "prod"})
 	require.NoError(t, err)
 
 	// so is the same query with another variable value.
-	_, err = cp.Query(context.Background(), "SELECT $env", tr, map[string]string{"env": "dev"})
+	_, err = cp.Query(t.Context(), "SELECT $env", tr, map[string]string{"env": "dev"})
 	require.NoError(t, err)
 
 	assert.Equal(t, []processor.TimeRange{tr.AlignTo(_cacheGrid), tr.AlignTo(_cacheGrid), tr.AlignTo(_cacheGrid)}, inner.ranges)
@@ -302,13 +302,13 @@ func Test_cachedMySQL_Query(t *testing.T) {
 
 	tr := processor.TimeRange{From: _testCacheFrom, To: _testCacheFrom.Add(time.Hour)}
 
-	fresh, err := cm.Query(context.Background(), "SELECT $env", tr, map[string]string{"env": "prod"})
+	fresh, err := cm.Query(t.Context(), "SELECT $env", tr, map[string]string{"env": "prod"})
 	require.NoError(t, err)
 
 	// a viewer a few seconds later on the same grid reads the same answer.
 	later := processor.TimeRange{From: tr.From.Add(3 * time.Second), To: tr.To.Add(3 * time.Second)}
 
-	kept, err := cm.Query(context.Background(), "SELECT $env", later, map[string]string{"env": "prod"})
+	kept, err := cm.Query(t.Context(), "SELECT $env", later, map[string]string{"env": "prod"})
 	require.NoError(t, err)
 
 	// the column types travel with the answer, so the VARCHAR of numbers
@@ -329,11 +329,11 @@ func Test_cachedMySQL_Query(t *testing.T) {
 	assert.Len(t, keptRes.Data[0].Metrics, 2)
 
 	// another query is another answer.
-	_, err = cm.Query(context.Background(), "SELECT 2", tr, map[string]string{"env": "prod"})
+	_, err = cm.Query(t.Context(), "SELECT 2", tr, map[string]string{"env": "prod"})
 	require.NoError(t, err)
 
 	// so is the same query with another variable value.
-	_, err = cm.Query(context.Background(), "SELECT $env", tr, map[string]string{"env": "dev"})
+	_, err = cm.Query(t.Context(), "SELECT $env", tr, map[string]string{"env": "dev"})
 	require.NoError(t, err)
 
 	assert.Equal(t, []processor.TimeRange{tr.AlignTo(_cacheGrid), tr.AlignTo(_cacheGrid), tr.AlignTo(_cacheGrid)}, inner.ranges)
@@ -344,7 +344,7 @@ func Test_cachedLogs_TestConnection(t *testing.T) {
 
 	cl := cachedLogs{client: &recordingLogs{status: processor.ConnectionStatusUnreachable}}
 
-	cs, err := cl.TestConnection(context.Background())
+	cs, err := cl.TestConnection(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, processor.ConnectionStatusUnreachable, cs)
 }
@@ -378,32 +378,32 @@ func Test_cachedLogs_Logs(t *testing.T) {
 	tr := processor.TimeRange{From: _testCacheFrom, To: _testCacheFrom.Add(time.Hour)}
 
 	// error
-	_, err := cl.Logs(context.Background(), `{app="api"}`, tr, processor.LogsPage{Limit: 10, Cursor: null.ValueFrom(processor.Cursor{})})
+	_, err := cl.Logs(t.Context(), `{app="api"}`, tr, processor.LogsPage{Limit: 10, Cursor: null.ValueFrom(processor.Cursor{})})
 	assert.Error(t, err)
 	assert.Empty(t, inner.ranges)
 
 	// success
 	page := processor.LogsPage{Limit: 10, Cursor: null.ValueFrom(*cursor)}
 
-	fresh, err := cl.Logs(context.Background(), `{app="api"}`, tr, page)
+	fresh, err := cl.Logs(t.Context(), `{app="api"}`, tr, page)
 	require.NoError(t, err)
 
 	// a viewer a few seconds later on the same grid reads the same answer.
 	later := processor.TimeRange{From: tr.From.Add(3 * time.Second), To: tr.To.Add(3 * time.Second)}
 
-	kept, err := cl.Logs(context.Background(), `{app="api"}`, later, page)
+	kept, err := cl.Logs(t.Context(), `{app="api"}`, later, page)
 	require.NoError(t, err)
 	assert.Equal(t, fresh, kept)
 
 	// a page of another size is another answer, and so is another query.
-	_, err = cl.Logs(context.Background(), `{app="api"}`, tr, processor.LogsPage{Limit: 20, Cursor: page.Cursor})
+	_, err = cl.Logs(t.Context(), `{app="api"}`, tr, processor.LogsPage{Limit: 20, Cursor: page.Cursor})
 	require.NoError(t, err)
 
-	_, err = cl.Logs(context.Background(), `{app="web"}`, tr, page)
+	_, err = cl.Logs(t.Context(), `{app="web"}`, tr, page)
 	require.NoError(t, err)
 
 	// so is a page read in another order.
-	_, err = cl.Logs(context.Background(), `{app="api"}`, tr, processor.LogsPage{Limit: 10, Cursor: page.Cursor, Order: processor.LogsOrderAsc})
+	_, err = cl.Logs(t.Context(), `{app="api"}`, tr, processor.LogsPage{Limit: 10, Cursor: page.Cursor, Order: processor.LogsOrderAsc})
 	require.NoError(t, err)
 
 	assert.Equal(t, []processor.TimeRange{tr.AlignTo(_cacheGrid), tr.AlignTo(_cacheGrid), tr.AlignTo(_cacheGrid), tr.AlignTo(_cacheGrid)}, inner.ranges)
@@ -426,13 +426,13 @@ func Test_cachedLogs_LogsVolume(t *testing.T) {
 
 	tr := processor.TimeRange{From: _testCacheFrom, To: _testCacheFrom.Add(time.Hour)}
 
-	fresh, err := cl.LogsVolume(context.Background(), `{app="api"}`, tr)
+	fresh, err := cl.LogsVolume(t.Context(), `{app="api"}`, tr)
 	require.NoError(t, err)
 
 	// a viewer a few seconds later on the same grid reads the same answer.
 	later := processor.TimeRange{From: tr.From.Add(3 * time.Second), To: tr.To.Add(3 * time.Second)}
 
-	kept, err := cl.LogsVolume(context.Background(), `{app="api"}`, later)
+	kept, err := cl.LogsVolume(t.Context(), `{app="api"}`, later)
 	require.NoError(t, err)
 
 	// numbers come back from JSON as float64, so the answer is compared
@@ -446,7 +446,7 @@ func Test_cachedLogs_LogsVolume(t *testing.T) {
 	assert.JSONEq(t, string(freshJSON), string(keptJSON))
 
 	// another query is another answer.
-	_, err = cl.LogsVolume(context.Background(), `{app="web"}`, tr)
+	_, err = cl.LogsVolume(t.Context(), `{app="web"}`, tr)
 	require.NoError(t, err)
 
 	assert.Equal(t, []processor.TimeRange{tr.AlignTo(_cacheGrid), tr.AlignTo(_cacheGrid)}, inner.ranges)
@@ -466,18 +466,18 @@ func Test_cachedLogs_LogFields(t *testing.T) {
 
 	tr := processor.TimeRange{From: _testCacheFrom, To: _testCacheFrom.Add(time.Hour)}
 
-	fresh, err := cl.LogFields(context.Background(), "", tr)
+	fresh, err := cl.LogFields(t.Context(), "", tr)
 	require.NoError(t, err)
 
 	// a viewer a few seconds later on the same grid reads the same answer.
 	later := processor.TimeRange{From: tr.From.Add(3 * time.Second), To: tr.To.Add(3 * time.Second)}
 
-	kept, err := cl.LogFields(context.Background(), "", later)
+	kept, err := cl.LogFields(t.Context(), "", later)
 	require.NoError(t, err)
 	assert.Equal(t, fresh, kept)
 
 	// another query is another answer.
-	_, err = cl.LogFields(context.Background(), `{app="web"}`, tr)
+	_, err = cl.LogFields(t.Context(), `{app="web"}`, tr)
 	require.NoError(t, err)
 
 	assert.Equal(t, []processor.TimeRange{tr.AlignTo(_cacheGrid), tr.AlignTo(_cacheGrid)}, inner.ranges)
@@ -497,21 +497,21 @@ func Test_cachedLogs_LogFieldValues(t *testing.T) {
 
 	tr := processor.TimeRange{From: _testCacheFrom, To: _testCacheFrom.Add(time.Hour)}
 
-	fresh, err := cl.LogFieldValues(context.Background(), "app", "", tr)
+	fresh, err := cl.LogFieldValues(t.Context(), "app", "", tr)
 	require.NoError(t, err)
 
 	// a viewer a few seconds later on the same grid reads the same answer.
 	later := processor.TimeRange{From: tr.From.Add(3 * time.Second), To: tr.To.Add(3 * time.Second)}
 
-	kept, err := cl.LogFieldValues(context.Background(), "app", "", later)
+	kept, err := cl.LogFieldValues(t.Context(), "app", "", later)
 	require.NoError(t, err)
 	assert.Equal(t, fresh, kept)
 
 	// another field is another answer, and so is another query.
-	_, err = cl.LogFieldValues(context.Background(), "level", "", tr)
+	_, err = cl.LogFieldValues(t.Context(), "level", "", tr)
 	require.NoError(t, err)
 
-	_, err = cl.LogFieldValues(context.Background(), "app", `{app="web"}`, tr)
+	_, err = cl.LogFieldValues(t.Context(), "app", `{app="web"}`, tr)
 	require.NoError(t, err)
 
 	assert.Equal(t, []processor.TimeRange{tr.AlignTo(_cacheGrid), tr.AlignTo(_cacheGrid), tr.AlignTo(_cacheGrid)}, inner.ranges)
@@ -525,7 +525,7 @@ func Test_cachedQuery(t *testing.T) {
 		Rows:    [][]any{{1704110400.0, 10.0}},
 	}
 
-	cancelled, cancel := context.WithCancel(context.Background())
+	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	cc := map[string]struct {
@@ -713,7 +713,7 @@ func Test_cachedQuery(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				ctx := c.Context
 				if ctx == nil {
-					ctx = context.Background()
+					ctx = t.Context()
 				}
 
 				cache := stubCache(c.Kept, c.GetErr, c.SetErr)

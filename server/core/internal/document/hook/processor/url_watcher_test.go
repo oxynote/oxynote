@@ -182,7 +182,7 @@ func Test_URLWatcher_Process(t *testing.T) {
 
 			uw := URLWatcher{URL: "https://example.com"}
 
-			res, err := uw.Process(context.Background(), stubInput{state: c.State, cd: c.CD})
+			res, err := uw.Process(t.Context(), stubInput{state: c.State, cd: c.CD})
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Equal(t, c.Fetched, c.CD.fetchedIDs)
@@ -294,7 +294,7 @@ func Test_URLWatcher_Reset(t *testing.T) {
 
 			uw := URLWatcher{URL: "https://example.com"}
 
-			res, err := uw.Reset(context.Background(), stubInput{state: c.State, cd: c.CD})
+			res, err := uw.Reset(t.Context(), stubInput{state: c.State, cd: c.CD})
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Equal(t, c.Fetched, c.CD.fetchedIDs)
@@ -350,7 +350,7 @@ func Test_URLWatcher_Delete(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			err := (&URLWatcher{}).Delete(context.Background(), stubInput{state: c.State, cd: c.CD})
+			err := (&URLWatcher{}).Delete(t.Context(), stubInput{state: c.State, cd: c.CD})
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Equal(t, c.Deleted, c.CD.deletedIDs)

@@ -1,7 +1,6 @@
 package hook
 
 import (
-	"context"
 	"testing"
 
 	"github.com/oxynote/oxynote/server/core/internal/apps/github"
@@ -41,7 +40,7 @@ func Test_Input_Github(t *testing.T) {
 	inp, _ := stubInput(t)
 
 	// the unconfigured manager surfaces its sentinel through the getter.
-	_, err := inp.Github(context.Background())
+	_, err := inp.Github(t.Context())
 	testutil.AssertEqualError(t, github.ErrNotConfigured, err)
 }
 

@@ -1,7 +1,6 @@
 package processor
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -429,7 +428,7 @@ func Test_MySQL_Close(t *testing.T) {
 			})
 
 			if c.Used {
-				_, err := m.Query(context.Background(), "SELECT 1", _testTimeRange, nil)
+				_, err := m.Query(t.Context(), "SELECT 1", _testTimeRange, nil)
 				require.NoError(t, err)
 			}
 
@@ -443,7 +442,7 @@ func Test_MySQL_Close(t *testing.T) {
 
 			if c.Used {
 				require.NotNil(t, m.db)
-				assert.Error(t, m.db.PingContext(context.Background()))
+				assert.Error(t, m.db.PingContext(t.Context()))
 			}
 		})
 	}
@@ -508,7 +507,7 @@ func Test_MySQL_TestConnection(t *testing.T) {
 
 			t.Cleanup(func() { assert.NoError(t, m.Close()) })
 
-			cs, err := m.TestConnection(context.Background())
+			cs, err := m.TestConnection(t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, c.Result, cs)
 			assert.Len(t, inp.URLCalls(), 1)
@@ -570,7 +569,7 @@ func Test_MySQL_Metadata(t *testing.T) {
 
 			t.Cleanup(func() { assert.NoError(t, m.Close()) })
 
-			result, err := m.Metadata(context.Background())
+			result, err := m.Metadata(t.Context())
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, inp.URLCalls(), 1)
 			assert.Len(t, inp.CredentialsCalls(), c.CredentialsCalls)
@@ -633,7 +632,7 @@ func Test_MySQL_QueryLabels(t *testing.T) {
 
 			t.Cleanup(func() { assert.NoError(t, m.Close()) })
 
-			labels, err := m.QueryLabels(context.Background(), c.Query, _testTimeRange, nil)
+			labels, err := m.QueryLabels(t.Context(), c.Query, _testTimeRange, nil)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, inp.URLCalls(), 1)
 			assert.Len(t, inp.CredentialsCalls(), c.CredentialsCalls)
@@ -658,7 +657,7 @@ func Test_MySQL_Query(t *testing.T) {
 	connectionID := func(t *testing.T, m *MySQL) any {
 		t.Helper()
 
-		res, err := m.Query(context.Background(), "SELECT CONNECTION_ID()", _testTimeRange, nil)
+		res, err := m.Query(t.Context(), "SELECT CONNECTION_ID()", _testTimeRange, nil)
 		require.NoError(t, err)
 		require.Len(t, res.Rows, 1)
 
@@ -797,14 +796,14 @@ func Test_MySQL_Query(t *testing.T) {
 				require.NoError(t, derr)
 
 				for range _mysqlMaxConns - 1 {
-					held, cerr := db.Conn(context.Background())
+					held, cerr := db.Conn(t.Context())
 					require.NoError(t, cerr)
 
 					t.Cleanup(func() { assert.NoError(t, held.Close()) })
 				}
 			}
 
-			result, err := m.Query(context.Background(), c.Query, _testTimeRange, c.Vars)
+			result, err := m.Query(t.Context(), c.Query, _testTimeRange, c.Vars)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, inp.URLCalls(), 1)
 			assert.Len(t, inp.CredentialsCalls(), c.CredentialsCalls)
@@ -1098,7 +1097,7 @@ func Test_mysqlCheckReadOnly(t *testing.T) {
 				exp.WillReturnRows(c.Rows)
 			}
 
-			readOnly, err := mysqlCheckReadOnly(context.Background(), db)
+			readOnly, err := mysqlCheckReadOnly(t.Context(), db)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.NoError(t, mock.ExpectationsWereMet())
 
@@ -1331,12 +1330,12 @@ func checkMySQLMacroCorpus(t *testing.T, m *MySQL) {
 		"CREATE TEMPORARY TABLE macro_corpus (ts DATETIME, createdAt DATETIME, epoch BIGINT, epoch_ns BIGINT, host VARCHAR(64), value DOUBLE)",
 		"INSERT INTO macro_corpus VALUES ('2024-01-15 10:30:00', '2024-01-15 10:30:00', 1705314600, 1705314600000000000, 'web-1', 1.5)",
 	} {
-		_, err := m.Query(context.Background(), q, _testTimeRange, nil)
+		_, err := m.Query(t.Context(), q, _testTimeRange, nil)
 		require.NoError(t, err)
 	}
 
 	for _, q := range _mysqlMacroCorpus {
-		_, err := m.Query(context.Background(), q, _testTimeRange, _macroCorpusVars)
+		_, err := m.Query(t.Context(), q, _testTimeRange, _macroCorpusVars)
 		assert.NoError(t, err, q)
 	}
 }
@@ -1348,7 +1347,7 @@ func checkMySQLValuesReadBack(t *testing.T, m *MySQL) {
 
 	for _, v := range _macroNastyValues {
 		for _, q := range []string{"SELECT '$v' AS v", `SELECT "$v" AS v`, "SELECT 1 AS `$v`"} {
-			res, err := m.Query(context.Background(), q, _testTimeRange, map[string]string{"v": v})
+			res, err := m.Query(t.Context(), q, _testTimeRange, map[string]string{"v": v})
 			if !assert.NoError(t, err, "%s with %q", q, v) {
 				continue
 			}

@@ -82,7 +82,7 @@ func Test_PeriodicExec_Start(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			var runs int
@@ -166,9 +166,9 @@ func Test_PeriodicExec_exec(t *testing.T) {
 			}, recovery, false)
 
 			if c.Panics {
-				assert.Panics(t, func() { pe.exec(context.Background()) })
+				assert.Panics(t, func() { pe.exec(t.Context()) })
 			} else {
-				assert.NotPanics(t, func() { pe.exec(context.Background()) })
+				assert.NotPanics(t, func() { pe.exec(t.Context()) })
 			}
 
 			assert.Equal(t, 1, runs)

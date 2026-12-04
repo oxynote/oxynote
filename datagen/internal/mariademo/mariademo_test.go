@@ -276,7 +276,7 @@ func Test_Generator_Run(t *testing.T) {
 			var seeded int
 
 			if c.Seed {
-				require.NoError(t, g.insertTick(context.Background(), open(t, g.dsn), _tick))
+				require.NoError(t, g.insertTick(t.Context(), open(t, g.dsn), _tick))
 
 				seeded = count(t, g.dsn, "deployments")
 				require.Positive(t, seeded)
@@ -347,14 +347,14 @@ func Test_Generator_needsBackfill(t *testing.T) {
 			db := open(t, g.dsn)
 
 			if c.Seed {
-				require.NoError(t, g.insertTick(context.Background(), db, _tick))
+				require.NoError(t, g.insertTick(t.Context(), db, _tick))
 			}
 
 			if c.DropTable {
 				exec(t, g.dsn, "DROP TABLE deployments")
 			}
 
-			res, err := g.needsBackfill(context.Background(), db)
+			res, err := g.needsBackfill(t.Context(), db)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -392,7 +392,7 @@ func Test_Generator_backfill(t *testing.T) {
 				exec(t, g.dsn, "DROP TABLE "+c.DropTable)
 			}
 
-			err := g.backfill(context.Background(), open(t, g.dsn))
+			err := g.backfill(t.Context(), open(t, g.dsn))
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -455,7 +455,7 @@ func Test_Generator_insertTick(t *testing.T) {
 				require.NoError(t, db.Close())
 			}
 
-			err := g.insertTick(context.Background(), db, _tick)
+			err := g.insertTick(t.Context(), db, _tick)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -509,7 +509,7 @@ func open(t *testing.T, dsn string) *sql.DB {
 		db.Close() //nolint:errcheck,gosec // the pool may already be closed
 	})
 
-	require.NoError(t, db.PingContext(context.Background()))
+	require.NoError(t, db.PingContext(t.Context()))
 
 	return db
 }
@@ -523,7 +523,7 @@ func exec(t *testing.T, dsn, query string) {
 
 	defer db.Close() //nolint:errcheck // error provides no meaningful info
 
-	_, err = db.ExecContext(context.Background(), query)
+	_, err = db.ExecContext(t.Context(), query)
 	require.NoError(t, err)
 }
 
@@ -539,7 +539,7 @@ func count(t *testing.T, dsn, table string) int {
 
 	var n int
 
-	require.NoError(t, db.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM "+table).Scan(&n))
+	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+table).Scan(&n))
 
 	return n
 }

@@ -124,7 +124,7 @@ func Test_Handler_toolHandler(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			res, err := hdl.toolHandler(c.Entry)(context.Background(), &mcp.CallToolRequest{
+			res, err := hdl.toolHandler(c.Entry)(t.Context(), &mcp.CallToolRequest{
 				Params: &mcp.CallToolParamsRaw{
 					Name:      "stub",
 					Arguments: json.RawMessage(c.Args),

@@ -1,7 +1,6 @@
 package edit
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -222,7 +221,7 @@ func Test_Client_Apply(t *testing.T) {
 
 			client := NewClient(srv.Client(), baseURL)
 
-			res, err := client.Apply(context.Background(), docID, branchID, c.Ops, c.Actor, c.System)
+			res, err := client.Apply(t.Context(), docID, branchID, c.Ops, c.Actor, c.System)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Requests, requests)
 
@@ -329,7 +328,7 @@ func Test_Client_Flush(t *testing.T) {
 				srv.Close()
 			}
 
-			err := NewClient(srv.Client(), base).Flush(context.Background(), docID, branchID)
+			err := NewClient(srv.Client(), base).Flush(t.Context(), docID, branchID)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Requests, requests)
 
