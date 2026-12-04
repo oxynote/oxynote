@@ -501,23 +501,32 @@ func Test_convert(t *testing.T) {
 				{Kind: LossHTMLComment, Line: 1},
 			},
 		},
-		"Table": {
-			Src:     "| a | b |\n|---|---|\n| 1 | 2 |",
-			Content: `[{"type":"codeBlock","attrs":{"language":"markdown"},"content":[{"type":"text","text":"| a | b |\n|---|---|\n| 1 | 2 |"}]}]`,
-			Losses:  []loss{{Kind: LossTableAsCode, Line: 1}},
-		},
 		"Table right after a paragraph": {
 			Src: "Results:\n| a |\n|---|",
 			Content: `[
 				{"type":"paragraph","content":[{"type":"text","text":"Results:"}]},
-				{"type":"codeBlock","attrs":{"language":"markdown"},"content":[{"type":"text","text":"| a |\n|---|"}]}
+				{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableHeader","content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]}]}
 			]`,
-			Losses: []loss{{Kind: LossTableAsCode, Line: 2}},
 		},
 		"Table inside a blockquote": {
 			Src:     "> | a |\n> |---|",
-			Content: `[{"type":"blockquote","content":[{"type":"codeBlock","attrs":{"language":"markdown"},"content":[{"type":"text","text":"| a |\n|---|"}]}]}]`,
-			Losses:  []loss{{Kind: LossTableAsCode, Line: 1}},
+			Content: `[{"type":"blockquote","content":[{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableHeader","content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]}]}]}]`,
+		},
+		"Table inside a callout": {
+			Src: "> [!NOTE]\n> | a |\n> |---|",
+			Content: `[{"type":"blockquote","content":[
+				{"type":"paragraph","content":[{"type":"text","text":"Note","marks":[{"type":"bold"}]}]},
+				{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableHeader","content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]}]}
+			]}]`,
+			Losses: []loss{{Kind: LossCalloutContent, Line: 1}},
+		},
+		"Table inside a list item": {
+			Src: "- a\n\n  | b |\n  |---|",
+			Content: `[
+				{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]},
+				{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableHeader","content":[{"type":"paragraph","content":[{"type":"text","text":"b"}]}]}]}]}
+			]`,
+			Losses: []loss{{Kind: LossListItemContent, Line: 1}},
 		},
 		"Footnotes": {
 			Src: "a[^1]\n\n[^1]: note",
@@ -724,10 +733,10 @@ func Test_converter_addLoss(t *testing.T) {
 
 	c := &converter{}
 
-	c.addLoss(LossTableAsCode, 3)
+	c.addLoss(LossComment, 3)
 	c.addLoss(LossFootnote, 1)
 
-	assert.Equal(t, []loss{{Kind: LossTableAsCode, Line: 3}, {Kind: LossFootnote, Line: 1}}, c.losses)
+	assert.Equal(t, []loss{{Kind: LossComment, Line: 3}, {Kind: LossFootnote, Line: 1}}, c.losses)
 }
 
 func Test_converter_line(t *testing.T) {
@@ -765,7 +774,7 @@ func Test_converter_block(t *testing.T) {
 		"Fenced code":    {Src: "```go\na\n```", Result: `[{"type":"codeBlock","attrs":{"language":"go"},"content":[{"type":"text","text":"a"}]}]`},
 		"Indented code":  {Src: "    a", Result: `[{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"a"}]}]`},
 		"HTML block":     {Src: "<table>a</table>", Result: `[{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<table>a</table>"}]}]`},
-		"Table":          {Src: "| a |\n|---|", Result: `[{"type":"codeBlock","attrs":{"language":"markdown"},"content":[{"type":"text","text":"| a |\n|---|"}]}]`},
+		"Table":          {Src: "| a |\n|---|", Result: `[{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableHeader","content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]}]}]`},
 	}
 
 	for cn, c := range cc {
@@ -941,7 +950,7 @@ func Test_converter_list(t *testing.T) {
 			Result: `[
 				{"type":"orderedList","attrs":{"start":1},"content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]},
 				{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"x"}]},
-				{"type":"orderedList","attrs":{"start":2},"content":[
+				{"type":"orderedList","attrs":{"start":1},"content":[
 					{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"b"}]}]},
 					{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"c"}]}]}
 				]}
@@ -1159,30 +1168,27 @@ func Test_converter_html(t *testing.T) {
 }
 
 func Test_converter_table(t *testing.T) {
-	t.Parallel()
-
-	c, root := parse("text\n\n| a |\n|---|\n| 1 |")
-
-	block := c.table(find[*east.Table](t, root))
-	assert.JSONEq(t, `[{"type":"codeBlock","attrs":{"language":"markdown"},"content":[{"type":"text","text":"| a |\n|---|\n| 1 |"}]}]`, blocksJSON(t, []document.Block{block}))
-	assert.Equal(t, []loss{{Kind: LossTableAsCode, Line: 3}}, c.losses)
-}
-
-func Test_converter_tableSource(t *testing.T) {
 	cc := map[string]struct {
 		Src    string
 		Result string
 	}{
-		"Top level":                 {Src: "| a |\n|---|\n| 1 |", Result: "| a |\n|---|\n| 1 |"},
-		"Header only":               {Src: "| a |\n|---|", Result: "| a |\n|---|"},
-		"Inside a quote":            {Src: "> | a |\n> |---|\n> | 1 |", Result: "| a |\n|---|\n| 1 |"},
-		"Inside a list":             {Src: "- x\n\n  | a |\n  |---|", Result: "| a |\n|---|"},
-		"After a paragraph":         {Src: "> text\n> | a |\n> |---|", Result: "| a |\n|---|"},
-		"Without pipes":             {Src: "a | b\n--|--\n1 | 2", Result: "a | b\n--|--\n1 | 2"},
-		"Lazy row in a quote":       {Src: "> | a |\n> |---|\n| 1 |", Result: "| a |\n|---|\n| 1 |"},
-		"Row left of the list item": {Src: "- x\n\n  | a |\n  |---|\n | 1 |", Result: "| a |\n|---|\n| 1 |"},
-		"On a list marker's line":   {Src: "- | a |\n  |---|\n  | 1 |", Result: "| a |\n|---|\n| 1 |"},
-		"On a quote in a list":      {Src: "1. > | a |\n   > |---|", Result: "| a |\n|---|"},
+		"Header only": {
+			Src:    "| a |\n|---|",
+			Result: `{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableHeader","content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]}]}`,
+		},
+		"Aligned columns and a short row": {
+			Src: "| a | b |\n|:-:|--:|\n| 1 |",
+			Result: `{"type":"table","content":[
+				{"type":"tableRow","content":[
+					{"type":"tableHeader","attrs":{"align":"center"},"content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]},
+					{"type":"tableHeader","attrs":{"align":"right"},"content":[{"type":"paragraph","content":[{"type":"text","text":"b"}]}]}
+				]},
+				{"type":"tableRow","content":[
+					{"type":"tableCell","attrs":{"align":"center"},"content":[{"type":"paragraph","content":[{"type":"text","text":"1"}]}]},
+					{"type":"tableCell","attrs":{"align":"right"},"content":[{"type":"paragraph"}]}
+				]}
+			]}`,
+		},
 	}
 
 	for cn, c := range cc {
@@ -1191,7 +1197,51 @@ func Test_converter_tableSource(t *testing.T) {
 
 			conv, root := parse(c.Src)
 
-			assert.Equal(t, c.Result, conv.tableSource(find[*east.Table](t, root)))
+			block := conv.table(find[*east.Table](t, root))
+			assert.JSONEq(t, "["+c.Result+"]", blocksJSON(t, []document.Block{block}))
+		})
+	}
+}
+
+func Test_converter_tableCell(t *testing.T) {
+	cc := map[string]struct {
+		Src    string
+		Align  east.Alignment
+		Result string
+		Losses []loss
+	}{
+		"Text": {
+			Src:    "| **a** b |\n|---|",
+			Align:  east.AlignLeft,
+			Result: `{"type":"tableHeader","content":[{"type":"paragraph","content":[{"type":"text","text":"a","marks":[{"type":"bold"}]},{"type":"text","text":" b"}]}]}`,
+		},
+		"Empty cell": {
+			Src:    "| |\n|---|",
+			Align:  east.AlignNone,
+			Result: `{"type":"tableHeader","content":[{"type":"paragraph"}]}`,
+		},
+		"Line breaks": {
+			Src:    "| a<br>b<br><br>c |\n|---|",
+			Align:  east.AlignCenter,
+			Result: `{"type":"tableHeader","attrs":{"align":"center"},"content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]},{"type":"paragraph","content":[{"type":"text","text":"b"}]},{"type":"paragraph"},{"type":"paragraph","content":[{"type":"text","text":"c"}]}]}`,
+		},
+		"Image": {
+			Src:    "| ![a](i.png) |\n|---|",
+			Align:  east.AlignRight,
+			Result: `{"type":"tableHeader","attrs":{"align":"right"},"content":[{"type":"paragraph","content":[{"type":"text","text":"a","marks":[{"type":"link","attrs":{"href":"i.png"}}]}]}]}`,
+			Losses: []loss{{Kind: LossImageInText, Line: 1}},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			conv, root := parse(c.Src)
+
+			cell := conv.tableCell(find[*east.TableCell](t, root), document.BlockNodeTableHeader, c.Align)
+			assert.JSONEq(t, "["+c.Result+"]", blocksJSON(t, []document.Block{cell}))
+			assert.Equal(t, c.Losses, conv.losses)
 		})
 	}
 }
@@ -1485,27 +1535,6 @@ func Test_lineStarts(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, c.Result, lineStarts([]byte(c.Src)))
-		})
-	}
-}
-
-func Test_lastOffset(t *testing.T) {
-	_, root := parse("| a |\n|---|\n| 1 |\n\nx")
-
-	cc := map[string]struct {
-		Node   ast.Node
-		Result int
-	}{
-		"Table":                {Node: find[*east.Table](t, root), Result: len("| a |\n|---|\n| ")},
-		"Whole document":       {Node: root, Result: len("| a |\n|---|\n| 1 |\n\n")},
-		"Node with no segment": {Node: ast.NewThematicBreak(), Result: -1},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, c.Result, lastOffset(c.Node))
 		})
 	}
 }

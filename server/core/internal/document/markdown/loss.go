@@ -32,7 +32,6 @@ const (
 	LossComment            LossKind = "comment"
 	LossTableOfContents    LossKind = "table-of-contents"
 	LossComponent          LossKind = "component"
-	LossTableAsCode        LossKind = "table-as-code"
 	LossFenceAttributes    LossKind = "fence-attributes"
 	LossHTMLBlock          LossKind = "html-block"
 	LossHTMLLayout         LossKind = "html-layout"
@@ -79,7 +78,6 @@ func (k LossKind) Validate() error {
 		LossComment,
 		LossTableOfContents,
 		LossComponent,
-		LossTableAsCode,
 		LossFenceAttributes,
 		LossHTMLBlock,
 		LossHTMLLayout,

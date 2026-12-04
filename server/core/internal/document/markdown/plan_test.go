@@ -71,7 +71,7 @@ func Test_Plan(t *testing.T) {
 		"Folder with pages, a folder page and an image": {
 			Sources: []Source{
 				sourceOf("docs/README.md", "# Docs\n\n![logo](img/logo.png)"),
-				sourceOf("docs/10-deploy.md", "# Deploy\n\n| a |\n|---|"),
+				sourceOf("docs/10-deploy.md", "# Deploy\n\nA %%b%%"),
 				sourceOf("docs/2-setup.md", "Setup"),
 				sourceOf("docs/guides/a.md", "A"),
 				sourceOf("docs/img/logo.png", "\x89PNG\r\n\x1a\n"),
@@ -82,7 +82,7 @@ func Test_Plan(t *testing.T) {
 			Tree:    []string{"export < parent", "2-setup < export", "Deploy < export", "guides < export", "a < guides", "Docs < export"},
 			Files:   1,
 			Report: Report{
-				Losses:  []LossGroup{{Kind: LossTableAsCode, Count: 1, Places: []Place{{Path: "docs/10-deploy.md", Line: 3}}}},
+				Losses:  []LossGroup{{Kind: LossComment, Count: 1, Places: []Place{{Path: "docs/10-deploy.md", Line: 3}}}},
 				Skipped: []Skipped{{Path: "docs/.DS_Store", Reason: SkipHidden}, {Path: "docs/data.csv", Reason: SkipUnreferenced}},
 			},
 		},

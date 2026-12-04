@@ -38,7 +38,7 @@ const _png = "\x89PNG\r\n\x1a\n"
 
 func Test_Handler_ImportDocuments(t *testing.T) {
 	docs := map[string]string{
-		"docs/a.md":     "# Alpha\n\n![logo](logo.png)\n\n| x |\n|---|",
+		"docs/a.md":     "# Alpha\n\n![logo](logo.png)\n\nA %%x%%",
 		"docs/logo.png": _png,
 	}
 
@@ -164,7 +164,7 @@ func Test_Handler_ImportDocuments(t *testing.T) {
 			assert.Equal(t, tx.InsertDocumentCalls()[0].Doc.ID, resp.DocumentID)
 			assert.Equal(t, "/api/documents/"+resp.DocumentID.String(), rec.Header().Get("Location"))
 			assert.Equal(t, 2, resp.Pages)
-			assert.Equal(t, []markdown.LossGroup{{Kind: markdown.LossTableAsCode, Count: 1, Places: []markdown.Place{{Path: "docs/a.md", Line: 5}}}}, resp.Losses)
+			assert.Equal(t, []markdown.LossGroup{{Kind: markdown.LossComment, Count: 1, Places: []markdown.Place{{Path: "docs/a.md", Line: 5}}}}, resp.Losses)
 			assert.Empty(t, resp.Skipped)
 			assert.Len(t, checker.CheckDocumentsCalls()[0].Docs, 2)
 		})

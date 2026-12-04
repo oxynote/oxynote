@@ -79,9 +79,7 @@ test.describe("markdown import", () => {
 
 		const result = (await response.json()) as ImportResult
 		expect(result.pages).toBe(4)
-		expect(result.losses).toEqual([
-			expect.objectContaining({ kind: "table-as-code", count: 1 }),
-		])
+		expect(result.losses).toEqual([])
 
 		// the tree change reaches the sidebar over the realtime socket, and
 		// the pages sit below the one that holds the import
@@ -124,9 +122,9 @@ test.describe("markdown import", () => {
 		await expect(
 			contentEditor(page).locator(`[id="${target.hash.slice(1)}"]`),
 		).toHaveText("Install")
-		await expect(contentEditor(page).locator("pre code")).toContainText(
-			"| a | b |",
-		)
+		await expect(
+			contentEditor(page).getByRole("cell", { name: "2", exact: true }),
+		).toBeVisible()
 	})
 
 	test("removes every imported page when the page holding them is deleted", async ({

@@ -158,23 +158,77 @@
       "type": "imageBlock"
     },
     {
-      "attrs": {
-        "language": "markdown"
-      },
       "content": [
         {
-          "text": "| Day | Session |\n| --- | --- |\n| Mon | Welcome |",
-          "type": "text"
+          "content": [
+            {
+              "content": [
+                {
+                  "content": [
+                    {
+                      "text": "Day",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "paragraph"
+                }
+              ],
+              "type": "tableHeader"
+            },
+            {
+              "content": [
+                {
+                  "content": [
+                    {
+                      "text": "Session",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "paragraph"
+                }
+              ],
+              "type": "tableHeader"
+            }
+          ],
+          "type": "tableRow"
+        },
+        {
+          "content": [
+            {
+              "content": [
+                {
+                  "content": [
+                    {
+                      "text": "Mon",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "paragraph"
+                }
+              ],
+              "type": "tableCell"
+            },
+            {
+              "content": [
+                {
+                  "content": [
+                    {
+                      "text": "Welcome",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "paragraph"
+                }
+              ],
+              "type": "tableCell"
+            }
+          ],
+          "type": "tableRow"
         }
       ],
-      "type": "codeBlock"
+      "type": "table"
     }
   ],
-  "losses": [
-    {
-      "kind": "table-as-code",
-      "line": 24
-    }
-  ],
+  "losses": [],
   "name": "Onboarding plan"
 }

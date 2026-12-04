@@ -313,7 +313,7 @@
     },
     {
       "attrs": {
-        "start": 3
+        "start": 1
       },
       "content": [
         {
@@ -420,16 +420,168 @@
       "type": "taskList"
     },
     {
-      "attrs": {
-        "language": "markdown"
-      },
       "content": [
         {
-          "text": "| Ecosystem | Supported | Since |\n|-----------|:---------:|------:|\n| npm       | yes       | 1.0   |\n| PyPI      | yes       | 1.2   |",
-          "type": "text"
+          "content": [
+            {
+              "content": [
+                {
+                  "content": [
+                    {
+                      "text": "Ecosystem",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "paragraph"
+                }
+              ],
+              "type": "tableHeader"
+            },
+            {
+              "attrs": {
+                "align": "center"
+              },
+              "content": [
+                {
+                  "content": [
+                    {
+                      "text": "Supported",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "paragraph"
+                }
+              ],
+              "type": "tableHeader"
+            },
+            {
+              "attrs": {
+                "align": "right"
+              },
+              "content": [
+                {
+                  "content": [
+                    {
+                      "text": "Since",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "paragraph"
+                }
+              ],
+              "type": "tableHeader"
+            }
+          ],
+          "type": "tableRow"
+        },
+        {
+          "content": [
+            {
+              "content": [
+                {
+                  "content": [
+                    {
+                      "text": "npm",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "paragraph"
+                }
+              ],
+              "type": "tableCell"
+            },
+            {
+              "attrs": {
+                "align": "center"
+              },
+              "content": [
+                {
+                  "content": [
+                    {
+                      "text": "yes",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "paragraph"
+                }
+              ],
+              "type": "tableCell"
+            },
+            {
+              "attrs": {
+                "align": "right"
+              },
+              "content": [
+                {
+                  "content": [
+                    {
+                      "text": "1.0",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "paragraph"
+                }
+              ],
+              "type": "tableCell"
+            }
+          ],
+          "type": "tableRow"
+        },
+        {
+          "content": [
+            {
+              "content": [
+                {
+                  "content": [
+                    {
+                      "text": "PyPI",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "paragraph"
+                }
+              ],
+              "type": "tableCell"
+            },
+            {
+              "attrs": {
+                "align": "center"
+              },
+              "content": [
+                {
+                  "content": [
+                    {
+                      "text": "yes",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "paragraph"
+                }
+              ],
+              "type": "tableCell"
+            },
+            {
+              "attrs": {
+                "align": "right"
+              },
+              "content": [
+                {
+                  "content": [
+                    {
+                      "text": "1.2",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "paragraph"
+                }
+              ],
+              "type": "tableCell"
+            }
+          ],
+          "type": "tableRow"
         }
       ],
-      "type": "codeBlock"
+      "type": "table"
     },
     {
       "content": [
@@ -550,10 +702,6 @@
     {
       "kind": "list-item-content",
       "line": 34
-    },
-    {
-      "kind": "table-as-code",
-      "line": 46
     },
     {
       "kind": "details",

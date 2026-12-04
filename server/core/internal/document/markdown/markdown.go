@@ -427,9 +427,11 @@ func (c *converter) list(n *ast.List) []document.Block {
 		tasks = task
 		start++
 
+		// the items after the blocks that moved out start a new list,
+		// which counts from 1.
 		if len(rest) > 0 {
 			blocks = append(blocks, rest...)
-			current = -1
+			current, start = -1, 1
 		}
 	}
 
@@ -545,47 +547,60 @@ func (c *converter) html(raw string, line int) []document.Block {
 	return []document.Block{newCodeBlock(document.BlockNodeCodeBlock, "xml", raw)}
 }
 
-// table converts a table into a Markdown code block of its source. The
-// editor has no table node yet.
+// table converts a table. Its first row is the header row, and each cell
+// takes the alignment of its column.
 func (c *converter) table(n *east.Table) document.Block {
-	c.addLoss(LossTableAsCode, c.line(n.FirstChild()))
+	var rows []document.Block
 
-	return newCodeBlock(document.BlockNodeCodeBlock, "markdown", c.tableSource(n))
-}
-
-// tableSource returns a table's source lines without the prefix of the
-// blockquote or list it sits in.
-func (c *converter) tableSource(n *east.Table) string {
-	// a table that interrupts a paragraph has the paragraph's position, so
-	// the header row's is used. The delimiter row under it has no node.
-	header := n.FirstChild()
-	first := c.line(header)
-	last := max(c.lineOf(lastOffset(n)), first+1)
-
-	column := header.Pos() - c.lineStarts[first-1]
-
-	lines := make([]string, 0, last-first+1)
-
-	for l := first; l <= last; l++ {
-		end := len(c.src)
-		if l < len(c.lineStarts) {
-			end = c.lineStarts[l] - 1
+	for row := n.FirstChild(); row != nil; row = row.NextSibling() {
+		typ := document.BlockNodeTableCell
+		if row.Kind() == east.KindTableHeader {
+			typ = document.BlockNodeTableHeader
 		}
 
-		// the header row is cut at its column, which may follow a list
-		// marker. Each later row is cut by its own prefix, up to that
-		// column, since a row can sit further left than the header.
-		line := string(c.src[c.lineStarts[l-1]:end])
+		var cells []document.Block
 
-		cut := column
-		if l > first {
-			cut = min(column, len(line)-len(strings.TrimLeft(line, " \t>")))
+		for cell := row.FirstChild(); cell != nil; cell = cell.NextSibling() {
+			cells = append(cells, c.tableCell(cell, typ, n.Alignments[len(cells)]))
 		}
 
-		lines = append(lines, line[cut:])
+		rows = append(rows, newBlock(document.BlockNodeTableRow, nil, cells))
 	}
 
-	return strings.Join(lines, "\n")
+	return newBlock(document.BlockNodeTable, nil, rows)
+}
+
+// tableCell converts a cell of type typ in a column aligned by align. A
+// cell holds only lines of text, so each line break starts a line and an
+// image becomes a link to it.
+func (c *converter) tableCell(n ast.Node, typ document.BlockNodeType, align east.Alignment) document.Block {
+	var (
+		lines []document.Block
+		start int
+	)
+
+	runs := c.inlines(n, nil)
+
+	for i := 0; i <= len(runs); i++ {
+		if i < len(runs) && !runs[i].hard {
+			continue
+		}
+
+		lines = append(lines, newBlock(document.BlockNodeParagraph, nil, c.textNodes(runs[start:i])))
+		start = i + 1
+	}
+
+	var attrs document.Attributes
+
+	switch align {
+	case east.AlignCenter:
+		attrs = document.Attributes{document.AttrAlign: "center"}
+	case east.AlignRight:
+		attrs = document.Attributes{document.AttrAlign: "right"}
+	case east.AlignLeft, east.AlignNone:
+	}
+
+	return newBlock(typ, attrs, lines)
 }
 
 // footnotes converts the footnote definitions into a numbered list at the
@@ -779,22 +794,4 @@ func lineStarts(src []byte) []int {
 	}
 
 	return starts
-}
-
-// lastOffset returns the last source offset that a segment in n or below
-// it points to, or -1 when there is none.
-func lastOffset(n ast.Node) int {
-	last := -1
-
-	if t, ok := n.(*ast.Text); ok {
-		last = t.Segment.Stop - 1
-	} else if n.Type() == ast.TypeBlock && n.Lines().Len() > 0 {
-		last = n.Lines().At(n.Lines().Len()-1).Stop - 1
-	}
-
-	for child := n.FirstChild(); child != nil; child = child.NextSibling() {
-		last = max(last, lastOffset(child))
-	}
-
-	return last
 }

@@ -15,7 +15,7 @@ func Test_LossKind_Validate(t *testing.T) {
 		Kind LossKind
 		Err  error
 	}{
-		"Known kind":   {Kind: LossTableAsCode},
+		"Known kind":   {Kind: LossFootnote},
 		"Unknown kind": {Kind: "table", Err: ErrInvalidLossKind},
 		"Empty kind":   {Kind: "", Err: ErrInvalidLossKind},
 	}
@@ -42,6 +42,6 @@ func Test_LossKind_UnmarshalText(t *testing.T) {
 
 	var kind LossKind
 
-	require.NoError(t, kind.UnmarshalText([]byte("  Table-As-Code ")))
-	assert.Equal(t, LossTableAsCode, kind)
+	require.NoError(t, kind.UnmarshalText([]byte("  Footnote ")))
+	assert.Equal(t, LossFootnote, kind)
 }
