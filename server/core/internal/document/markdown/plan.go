@@ -68,8 +68,8 @@ type Options struct {
 	// the top level.
 	ParentID null.Value[xid.ID]
 
-	// Name specifies the name of the page that holds the import. Empty
-	// names it after today's date in UTC.
+	// Name specifies the name of the page that holds the import. A blank
+	// one names it after today's date in UTC.
 	Name string
 
 	// AppURL specifies the web app's base URL, which page links start with.
@@ -171,7 +171,7 @@ type planner struct {
 // its files. All of it goes under one new, empty page. A top folder that
 // holds every file makes no page of its own.
 func Plan(sources []Source, skipped []Skipped, opts Options) (Import, error) {
-	root, count := buildTree(sources, cmp.Or(opts.Name, _namePrefix+timeutil.Now().Format(time.DateOnly)))
+	root, count := buildTree(sources, cmp.Or(strings.TrimSpace(opts.Name), _namePrefix+timeutil.Now().Format(time.DateOnly)))
 	if count == 0 {
 		return Import{}, ErrNoMarkdown
 	}
@@ -189,7 +189,7 @@ func Plan(sources []Source, skipped []Skipped, opts Options) (Import, error) {
 	}
 
 	for _, s := range sources {
-		if s.RepairedName {
+		if s.repairedName {
 			pl.report.addLoss(LossInvalidUTF8, Place{Path: s.Path})
 		}
 

@@ -62,9 +62,9 @@ func Test_Plan(t *testing.T) {
 			Sources: []Source{{Path: "a.md", open: func() (io.ReadCloser, error) { return nil, assert.AnError }}},
 			Err:     assert.AnError,
 		},
-		"Single file": {
+		"Single file with a blank name": {
 			Sources: []Source{sourceOf("notes.md", "Text")},
-			Opts:    Options{ParentID: null.ValueFrom(parentID)},
+			Opts:    Options{ParentID: null.ValueFrom(parentID), Name: "  "},
 			Tree:    []string{today + " < parent", "notes < " + today},
 			Report:  Report{Losses: []LossGroup{}, Skipped: []Skipped{}},
 		},

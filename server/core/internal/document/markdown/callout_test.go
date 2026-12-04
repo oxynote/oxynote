@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
 )
@@ -136,6 +137,7 @@ func Test_fencedParser_Trigger(t *testing.T) {
 
 func Test_fencedParser_Open(t *testing.T) {
 	cc := map[string]struct {
+		Deep   bool
 		Src    string
 		Marker *marker
 		Closer string
@@ -200,6 +202,11 @@ func Test_fencedParser_Open(t *testing.T) {
 			Src:   "{% raw %}\n{% endhint %}",
 			State: parser.NoChildren,
 		},
+		"Admonition nested too deep": {
+			Deep:  true,
+			Src:   ":::note\na\n:::",
+			State: parser.NoChildren,
+		},
 	}
 
 	for cn, c := range cc {
@@ -208,7 +215,12 @@ func Test_fencedParser_Open(t *testing.T) {
 
 			pc := parser.NewContext()
 
-			n, state := fencedParser{}.Open(nil, text.NewReader([]byte(c.Src)), pc)
+			var parent ast.Node
+			if c.Deep {
+				parent = nestedNode(_maxNesting + 1)
+			}
+
+			n, state := fencedParser{}.Open(parent, text.NewReader([]byte(c.Src)), pc)
 			assert.Equal(t, c.State, state)
 
 			if c.Marker == nil {
@@ -602,6 +614,15 @@ func Test_converter_callout(t *testing.T) {
 				{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"x"}]}
 			]}]`,
 			Losses: []loss{{Kind: LossCalloutContent, Line: 4}},
+		},
+		"Body the callout cannot hold, of a type that starts with a non-ASCII letter": {
+			Kind: "önemli",
+			Body: []document.Block{code},
+			Result: `[{"type":"blockquote","content":[
+				{"type":"paragraph","content":[{"type":"text","text":"Önemli","marks":[{"type":"bold"}]}]},
+				{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"x"}]}
+			]}]`,
+			Losses: []loss{{Kind: LossCalloutType, Line: 4}, {Kind: LossCalloutContent, Line: 4}},
 		},
 		"Titled body the callout cannot hold": {
 			Kind:  "tip",

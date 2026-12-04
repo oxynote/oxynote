@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path"
-	"strings"
 	"time"
 
 	"github.com/guregu/null/v5"
@@ -298,7 +297,7 @@ func readImport(w http.ResponseWriter, r *http.Request, spool *os.File) (importR
 				return importRequest{}, uploadError(readErr)
 			}
 
-			req.name = strings.TrimSpace(string(value))
+			req.name = string(value)
 		case "file":
 			size, copyErr := io.Copy(spool, part)
 			if copyErr != nil {

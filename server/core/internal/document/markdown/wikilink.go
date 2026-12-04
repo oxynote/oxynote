@@ -131,9 +131,10 @@ func (wikilinkParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast
 		return nil
 	}
 
+	// a table cell escapes the pipe, as in [[Page\|alias]].
 	target, label := inner, ""
 	if before, after, ok := strings.Cut(inner, "|"); ok {
-		target, label = before, strings.TrimSpace(after)
+		target, label = strings.TrimSuffix(before, `\`), strings.TrimSpace(after)
 	}
 
 	target = strings.TrimSpace(target)

@@ -156,23 +156,16 @@ func (mdxCommentParser) Trigger() []byte {
 }
 
 // Parse reads a {/* comment */} and skips past it. The comment must end
-// within _maxTagBytes, so a paragraph of comments that never end stays
-// linear.
+// within _maxTagBytes.
 func (mdxCommentParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast.Node {
-	line, seg := block.PeekLine()
-	if !bytes.HasPrefix(line, []byte("{/*")) {
-		return nil
-	}
-
-	src := block.Source()
-	if !bytes.Contains(src[seg.Start:min(len(src), seg.Start+_maxTagBytes)], []byte("*/}")) {
+	line, _ := block.PeekLine()
+	if !bytes.HasPrefix(line, []byte("{/*")) || !endsNearby(block, "*/}") {
 		return nil
 	}
 
 	m := block.FindSubMatch(_mdxCommentTag)
 	if m == nil {
-		// NOCOV: the end found above sits in the paragraph, which holds
-		// the whole comment.
+		// NOCOV: endsNearby found the end on the lines the match reads.
 		return nil
 	}
 

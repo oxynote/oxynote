@@ -8,6 +8,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/stretchr/testify/assert"
 	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
 )
@@ -106,6 +107,7 @@ func Test_componentParser_Trigger(t *testing.T) {
 
 func Test_componentParser_Open(t *testing.T) {
 	cc := map[string]struct {
+		Deep      bool
 		Src       string
 		Component *component
 		Closed    bool
@@ -158,6 +160,7 @@ func Test_componentParser_Open(t *testing.T) {
 		"Tag that never ends":                             {Src: "<Note title=\"a"},
 		"Indented line":                                   {Src: "    <Note>\n</Note>"},
 		"HTML element":                                    {Src: "<div>\n</div>"},
+		"Component nested too deep":                       {Deep: true, Src: "<Note>\na\n</Note>"},
 	}
 
 	for cn, c := range cc {
@@ -167,7 +170,12 @@ func Test_componentParser_Open(t *testing.T) {
 			pc := parser.NewContext()
 			reader := text.NewReader([]byte(c.Src))
 
-			n, state := componentParser{}.Open(nil, reader, pc)
+			var parent ast.Node
+			if c.Deep {
+				parent = nestedNode(_maxNesting + 1)
+			}
+
+			n, state := componentParser{}.Open(parent, reader, pc)
 			if c.Component == nil {
 				assert.Nil(t, n)
 				assert.Equal(t, parser.NoChildren, state)
@@ -199,8 +207,15 @@ func Test_componentParser_Continue(t *testing.T) {
 		Code    string
 	}{
 		"Line of the opening tag": {
-			Open:    openComponent{tagEnd: 10, indent: -1},
+			Open:    openComponent{tagEnd: len("  title=\"T\">\n"), indent: -1},
 			Src:     "  title=\"T\">\n",
+			State:   parser.Continue | parser.HasChildren,
+			Advance: len("  title=\"T\">"),
+			Indent:  -1,
+		},
+		"Last line of the opening tag with content after it": {
+			Open:    openComponent{tagEnd: len("  title=\"T\">"), indent: -1},
+			Src:     "  title=\"T\">a\n",
 			State:   parser.Continue | parser.HasChildren,
 			Advance: len("  title=\"T\">"),
 			Indent:  -1,
@@ -208,7 +223,7 @@ func Test_componentParser_Continue(t *testing.T) {
 		"Last line of a self-closing tag": {
 			Open:    openComponent{openFence: openFence{closed: true}, tagEnd: 3, indent: -1},
 			Src:     "/>\n",
-			State:   parser.Close,
+			State:   parser.Continue | parser.HasChildren,
 			Advance: len("/>"),
 			Indent:  -1,
 		},
@@ -754,6 +769,67 @@ func Test_refLinks(t *testing.T) {
 	}
 }
 
+func Test_endsNearby(t *testing.T) {
+	cc := map[string]struct {
+		Src    string
+		Lines  int
+		Result bool
+	}{
+		"End on the line":         {Src: "a b */}", Lines: 1, Result: true},
+		"End on a later line":     {Src: "a\nb */}", Lines: 2, Result: true},
+		"End after the paragraph": {Src: "a\n\n*/}", Lines: 1},
+		"End too far away":        {Src: strings.Repeat("a", _maxTagBytes) + "*/}", Lines: 1},
+		"No end":                  {Src: "a\nb", Lines: 2},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			lines := text.NewSegments()
+			offset := 0
+
+			for line := range strings.Lines(c.Src) {
+				if lines.Len() < c.Lines {
+					lines.Append(text.NewSegment(offset, offset+len(line)))
+				}
+
+				offset += len(line)
+			}
+
+			reader := text.NewBlockReader([]byte(c.Src), lines)
+
+			assert.Equal(t, c.Result, endsNearby(reader, "*/}", "%}}"))
+
+			line, pos := reader.Position()
+			assert.Equal(t, 0, line)
+			assert.Equal(t, 0, pos.Start)
+		})
+	}
+}
+
+func Test_tooDeep(t *testing.T) {
+	cc := map[string]struct {
+		Parent ast.Node
+		Result bool
+	}{
+		"No parent":                   {},
+		"Parent at the deepest level": {Parent: nestedNode(_maxNesting)},
+		"Parent below the deepest level": {
+			Parent: nestedNode(_maxNesting + 1),
+			Result: true,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, tooDeep(c.Parent))
+		})
+	}
+}
+
 func Test_sourceOffset(t *testing.T) {
 	cc := map[string]struct {
 		Seg    text.Segment
@@ -801,4 +877,18 @@ func Test_lineRest(t *testing.T) {
 
 	assert.Equal(t, "b", lineRest([]byte("ab\nc"), 1))
 	assert.Equal(t, "c", lineRest([]byte("ab\nc"), 3))
+}
+
+// nestedNode returns the innermost of depth blockquotes, each inside the
+// one before.
+func nestedNode(depth int) ast.Node {
+	var n ast.Node = ast.NewBlockquote()
+
+	for range depth - 1 {
+		child := ast.NewBlockquote()
+		n.AppendChild(n, child)
+		n = child
+	}
+
+	return n
 }

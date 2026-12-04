@@ -75,6 +75,11 @@ func Test_htmlWalker_node(t *testing.T) {
 			Result: `[{"type":"paragraph","content":[{"type":"text","text":"a b"}]}]`,
 			OK:     true,
 		},
+		"White space after white space": {
+			HTML:   "<span>a<br>\n<br>\n<br>b</span>",
+			Result: `[{"type":"paragraph","content":[{"type":"text","text":"a"}]},{"type":"paragraph","content":[{"type":"text","text":"b"}]}]`,
+			OK:     true,
+		},
 		"Whitespace between tags": {
 			HTML:   "<span><b>a</b>\n<i>b</i></span>",
 			Result: `[{"type":"paragraph","content":[{"type":"text","text":"a","marks":[{"type":"bold"}]},{"type":"text","text":" "},{"type":"text","text":"b","marks":[{"type":"italic"}]}]}]`,
@@ -191,9 +196,15 @@ func Test_htmlWalker_list(t *testing.T) {
 			Result: `[{"type":"orderedList","attrs":{"start":1},"content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]}]`,
 			OK:     true,
 		},
+		"List with no items": {
+			HTML:   "<ul>\n  <!-- a -->\n</ul>",
+			Result: `[]`,
+			OK:     true,
+			Losses: []loss{{Kind: LossHTMLComment, Line: 1}},
+		},
 		"Text outside an item": {
 			HTML:   "<ul>a</ul>",
-			Result: `[{"type":"bulletList"}]`,
+			Result: `[]`,
 		},
 	}
 
@@ -206,7 +217,7 @@ func Test_htmlWalker_list(t *testing.T) {
 			w.list(parseHTMLNode(t, c.HTML))
 
 			assert.Equal(t, c.OK, w.ok)
-			assert.JSONEq(t, c.Result, blocksJSON(t, w.blocks))
+			assert.JSONEq(t, c.Result, blocksJSON(t, orNoBlocks(w.blocks)))
 			assert.Equal(t, c.Losses, w.c.losses)
 		})
 	}
@@ -249,23 +260,26 @@ func Test_htmlWalker_item(t *testing.T) {
 
 func Test_htmlWalker_lineBreak(t *testing.T) {
 	cc := map[string]struct {
-		Runs   []run
-		Result []run
+		Runs    []run
+		Checked int
+		Result  []run
 	}{
-		"After text":                {Runs: []run{{text: "a"}}, Result: []run{{text: "a"}, {hard: true}}},
-		"After an image":            {Runs: []run{{image: &image{}}}, Result: []run{{image: &image{}}, {hard: true}}},
-		"After a break and a space": {Runs: []run{{text: "a"}, {hard: true}, {text: " "}}, Result: []run{{text: "a"}, {hard: true}, {text: " "}}},
-		"At the start":              {Runs: []run{{text: " "}}, Result: []run{{text: " "}}},
+		"After text":                  {Runs: []run{{text: "a"}}, Result: []run{{text: "a"}, {hard: true}}},
+		"After runs looked at before": {Runs: []run{{text: "a"}, {text: ""}}, Checked: 2, Result: []run{{text: "a"}, {text: ""}}},
+		"After an image":              {Runs: []run{{image: &image{}}}, Result: []run{{image: &image{}}, {hard: true}}},
+		"After a break and a space":   {Runs: []run{{text: "a"}, {hard: true}, {text: " "}}, Result: []run{{text: "a"}, {hard: true}, {text: " "}}},
+		"At the start":                {Runs: []run{{text: " "}}, Result: []run{{text: " "}}},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			w := &htmlWalker{runs: c.Runs}
+			w := &htmlWalker{runs: c.Runs, checked: c.Checked}
 
 			w.lineBreak()
 			assert.Equal(t, c.Result, w.runs)
+			assert.Equal(t, len(c.Result), w.checked)
 		})
 	}
 }
@@ -306,6 +320,10 @@ func Test_htmlWalker_heading(t *testing.T) {
 		"Empty heading": {
 			HTML:   "<h1> </h1>",
 			Result: `[]`,
+		},
+		"Heading with a line break": {
+			HTML:   "<h1>a<br>b</h1>",
+			Result: `[{"type":"heading","attrs":{"level":1},"content":[{"type":"text","text":"a b"}]}]`,
 		},
 	}
 
@@ -429,6 +447,48 @@ func Test_htmlWalker_code(t *testing.T) {
 			w := &htmlWalker{c: &converter{}, line: 1}
 
 			w.code(parseHTMLNode(t, "<code>a</code>"), c.Marks)
+			assert.Equal(t, c.Result, w.runs)
+			assert.Equal(t, c.Losses, w.c.losses)
+		})
+	}
+}
+
+func Test_htmlWalker_resolveCodeMarks(t *testing.T) {
+	code := []document.Mark{{Type: _markCode}}
+	link := newLinkMark("/x", "", false)
+
+	cc := map[string]struct {
+		Runs   []run
+		Result []run
+		Losses []loss
+	}{
+		"Code alone": {
+			Runs:   []run{{text: "a", marks: code}, {text: "b"}},
+			Result: []run{{text: "a", marks: code}, {text: "b"}},
+		},
+		"Link inside the code": {
+			Runs:   []run{{text: "a", marks: []document.Mark{code[0], link}}},
+			Result: []run{{text: "a", marks: []document.Mark{link}}},
+			Losses: []loss{{Kind: LossCodeInLink, Line: 1}},
+		},
+		"Marks inside the code": {
+			Runs:   []run{{text: "a", marks: []document.Mark{code[0], {Type: _markBold}}}, {text: "b", marks: []document.Mark{code[0], {Type: _markItalic}}}},
+			Result: []run{{text: "a", marks: code}, {text: "b", marks: code}},
+			Losses: []loss{{Kind: LossCodeWithMark, Line: 1}},
+		},
+		"Image inside the code": {
+			Runs:   []run{{marks: code, image: &image{src: "i.png"}}},
+			Result: []run{{marks: []document.Mark{}, image: &image{src: "i.png"}}},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			w := &htmlWalker{c: &converter{}, line: 1, runs: c.Runs}
+
+			w.resolveCodeMarks()
 			assert.Equal(t, c.Result, w.runs)
 			assert.Equal(t, c.Losses, w.c.losses)
 		})

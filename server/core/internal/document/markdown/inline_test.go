@@ -43,6 +43,26 @@ func Test_converter_inlines(t *testing.T) {
 	}
 }
 
+func Test_image_remote(t *testing.T) {
+	cc := map[string]struct {
+		Src    string
+		Result bool
+	}{
+		"Path":                      {Src: "img/a.png"},
+		"Address":                   {Src: "https://x.test/a.png", Result: true},
+		"Address with no scheme":    {Src: "//x.test/a.png", Result: true},
+		"Path from the import root": {Src: "/img/a.png"},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, (&image{src: c.Src}).remote())
+		})
+	}
+}
+
 func Test_converter_inline(t *testing.T) {
 	link := func(href string, wikilink bool) document.Mark {
 		return newLinkMark(href, "", wikilink)

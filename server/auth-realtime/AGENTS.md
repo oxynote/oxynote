@@ -40,7 +40,8 @@ callbacks), `roles.ts` (the member roles, mirrored by web),
 `hocuspocus.ts` (`createHocuspocus`, `createDocumentHooks`,
 `flushDocument`), `routes.ts` (`createRoutes` → Hono app), `operations.ts`
 (pure: assistant edit ops on a Y.Doc), `validate.ts` (pure: checks those ops
-against the editor schema), `merge.ts` (pure: three-way merge of a
+and imported documents against the editor schema), `merge.ts` (pure:
+three-way merge of a
 replaced block by uid), `patch.ts` (pure: patches a live element to a
 new version, touching only what differs), `ydocument.ts` (pure:
 replacing Y.Doc content and converting elements to and from JSON),

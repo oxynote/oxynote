@@ -83,6 +83,11 @@ func Test_wikilinkParser_Parse(t *testing.T) {
 			Result:  &wikilink{target: "Page#H", label: "label"},
 			Advance: len("[[Page#H| label ]]"),
 		},
+		"Wikilink in a table cell": {
+			Line:    `[[Page\|label]]`,
+			Result:  &wikilink{target: "Page", label: "label"},
+			Advance: len(`[[Page\|label]]`),
+		},
 		"Embed with a width": {
 			Line:    "![[pic.png|300x200]]",
 			Result:  &wikilink{target: "pic.png", embed: true},

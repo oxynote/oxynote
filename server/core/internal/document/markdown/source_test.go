@@ -675,7 +675,7 @@ func pngOf(t *testing.T, width int) string {
 
 // repaired returns s with its name marked as repaired.
 func repaired(s Source) Source {
-	s.RepairedName = true
+	s.repairedName = true
 
 	return s
 }
@@ -747,7 +747,7 @@ func describeSources(t *testing.T, sources []Source) []string {
 		require.NoError(t, err)
 
 		prefix := ""
-		if s.RepairedName {
+		if s.repairedName {
 			prefix = "repaired "
 		}
 

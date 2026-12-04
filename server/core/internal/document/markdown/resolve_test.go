@@ -410,6 +410,56 @@ func Test_resolver_importPaths(t *testing.T) {
 	}
 }
 
+func Test_resolver_resolveImportPaths(t *testing.T) {
+	t.Parallel()
+
+	sources := []Source{
+		sourceOf("docs/guide/setup.md", "Setup"),
+		sourceOf("docs/files/spec.pdf", "%PDF-1.4"),
+	}
+
+	setup := newPlanned(t, sources[0])
+
+	cc := map[string]struct {
+		Paths  []string
+		Result string
+		OK     bool
+	}{
+		"Page":                     {Paths: []string{"docs/guide/setup.md"}, Result: "https://app.test/acme/setup-" + setup.doc.ID.String(), OK: true},
+		"Page with no extension":   {Paths: []string{"docs/guide/setup"}, Result: "https://app.test/acme/setup-" + setup.doc.ID.String(), OK: true},
+		"File":                     {Paths: []string{"docs/files/spec.pdf"}, Result: "FILE", OK: true},
+		"Second path names a page": {Paths: []string{"docs/setup.md", "docs/guide/setup.md"}, Result: "https://app.test/acme/setup-" + setup.doc.ID.String(), OK: true},
+		"Nothing":                  {Paths: []string{"docs/setup.md"}},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			r := newResolver(sources)
+			r.indexPage(setup)
+
+			result, ok := r.resolveImportPaths(setup, c.Paths, "")
+
+			if c.Result == "FILE" {
+				c.Result = r.fileURL(setup, r.stored[r.order[0]])
+			}
+
+			assert.Equal(t, c.Result, result)
+			assert.Equal(t, c.OK, ok)
+		})
+	}
+}
+
+func Test_resolver_wikilinkPaths(t *testing.T) {
+	t.Parallel()
+
+	r := newResolver(nil)
+	r.root = "docs"
+
+	assert.Equal(t, []string{"docs/x/b", "x/b", "docs/guide/x/b"}, r.wikilinkPaths(&plannedPage{path: "docs/guide/a.md"}, "x/b"))
+}
+
 func Test_resolver_storeFile(t *testing.T) {
 	t.Parallel()
 

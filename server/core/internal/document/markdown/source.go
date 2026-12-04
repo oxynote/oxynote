@@ -121,9 +121,9 @@ type Source struct {
 	// Size specifies the number of the file's bytes.
 	Size int64
 
-	// RepairedName indicates that Path was not valid UTF-8, so it was
+	// repairedName indicates that Path was not valid UTF-8, so it was
 	// read as code page 437.
-	RepairedName bool
+	repairedName bool
 
 	// open returns a reader of the file's bytes.
 	open func() (io.ReadCloser, error)
@@ -259,7 +259,7 @@ func readZip(spool Spool, archive *io.SectionReader, budget int64, unwrap bool) 
 		sources = append(sources, Source{
 			Path:         name,
 			Size:         int64(f.UncompressedSize64),
-			RepairedName: repaired,
+			repairedName: repaired,
 			open:         func() (io.ReadCloser, error) { return openEntry(f) },
 		})
 	}
@@ -306,7 +306,7 @@ func readFiles(spool io.ReaderAt, parts []Part) ([]Source, []Skipped, error) {
 		sources = append(sources, Source{
 			Path:         name,
 			Size:         p.Size,
-			RepairedName: repaired,
+			repairedName: repaired,
 			open: func() (io.ReadCloser, error) {
 				return io.NopCloser(io.NewSectionReader(spool, p.Offset, p.Size)), nil
 			},
@@ -390,7 +390,7 @@ func separateNames(sources []Source) {
 	taken := make(map[string]bool, len(sources))
 
 	for _, s := range sources {
-		if !s.RepairedName {
+		if !s.repairedName {
 			taken[s.Path] = true
 		}
 	}
@@ -398,7 +398,7 @@ func separateNames(sources []Source) {
 	kept := make(map[string]bool, len(sources))
 
 	for i, s := range sources {
-		if !s.RepairedName && !kept[s.Path] {
+		if !s.repairedName && !kept[s.Path] {
 			kept[s.Path] = true
 
 			continue

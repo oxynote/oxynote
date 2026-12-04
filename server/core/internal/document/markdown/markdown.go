@@ -528,7 +528,7 @@ func (c *converter) html(raw string, line int) []document.Block {
 		return nil
 	}
 
-	if strings.HasPrefix(trimmed, "<!--") && strings.HasSuffix(trimmed, "-->") && strings.Count(trimmed, "<!--") == 1 {
+	if strings.HasPrefix(trimmed, "<!--") && strings.Index(trimmed, "-->") == len(trimmed)-len("-->") {
 		c.addLoss(LossHTMLComment, line)
 
 		return nil

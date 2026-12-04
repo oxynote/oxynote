@@ -429,6 +429,12 @@ func Test_convert(t *testing.T) {
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"d"}]}]`,
 			Losses:  []loss{{Kind: LossComment, Line: 1}, {Kind: LossComment, Line: 2}},
 		},
+		"Component whose opening tag ends before its content": {
+			Src:     "<Note\n  title=\"T\">a\n</Note>",
+			MDX:     true,
+			Content: `[{"type":"calloutBlock","attrs":{"icon":"mingcute:information-fill"},"content":[{"type":"paragraph","content":[{"type":"text","text":"T","marks":[{"type":"bold"}]}]},{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]`,
+			Losses:  []loss{{Kind: LossCalloutTitle, Line: 1}},
+		},
 		"MDX comments around text": {
 			Src:     "{/* vale off */}\nThe API uses words.\n{/* vale on */}",
 			MDX:     true,
@@ -1137,6 +1143,16 @@ func Test_converter_html(t *testing.T) {
 			Raw:    "<!-- a -->",
 			Result: `[]`,
 			Losses: []loss{{Kind: LossHTMLComment, Line: 3}},
+		},
+		"Code that holds a paragraph": {
+			Raw:    "<code>\n<p><b>a</b> <a href=\"/x\">b</a></p>\n</code>",
+			Result: `[{"type":"paragraph","content":[{"type":"text","text":"a ","marks":[{"type":"code"}]},{"type":"text","text":"b","marks":[{"type":"link","attrs":{"href":"/x"}}]}]}]`,
+			Losses: []loss{{Kind: LossCodeInLink, Line: 3}, {Kind: LossCodeWithMark, Line: 3}, {Kind: LossHTMLLayout, Line: 3}},
+		},
+		"Comment followed by more HTML": {
+			Raw:    "<!-- a --> <b>b</b> -->",
+			Result: `[{"type":"paragraph","content":[{"type":"text","text":"b","marks":[{"type":"bold"}]},{"type":"text","text":" --\u003e"}]}]`,
+			Losses: []loss{{Kind: LossHTMLComment, Line: 3}, {Kind: LossHTMLLayout, Line: 3}},
 		},
 		"Two comments": {
 			Raw:    "<!-- a --><!-- b -->",

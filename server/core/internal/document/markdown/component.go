@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -177,7 +178,11 @@ func (componentParser) Trigger() []byte {
 
 // Open starts a component when the line opens one and it closes later.
 // Its content starts after the opening tag.
-func (componentParser) Open(_ ast.Node, reader text.Reader, pc parser.Context) (ast.Node, parser.State) {
+func (componentParser) Open(parent ast.Node, reader text.Reader, pc parser.Context) (ast.Node, parser.State) {
+	if tooDeep(parent) {
+		return nil, parser.NoChildren
+	}
+
 	line, seg := reader.PeekLine()
 
 	width, pos := util.IndentWidth(line, reader.LineOffset())
@@ -233,11 +238,13 @@ func (componentParser) Continue(node ast.Node, reader text.Reader, pc parser.Con
 
 	open := fenceState(pc, reader.Source()).components[node]
 
+	// the lines of a long opening tag are skipped. Content may follow the
+	// tag on the line where it ends.
 	if seg.Start < open.tagEnd {
-		reader.AdvanceToEOL()
-
-		if seg.Stop >= open.tagEnd && open.closed {
-			return parser.Close
+		if seg.Stop <= open.tagEnd {
+			reader.AdvanceToEOL()
+		} else {
+			reader.Advance(open.tagEnd - seg.Start + seg.Padding)
 		}
 
 		return parser.Continue | parser.HasChildren
@@ -319,18 +326,12 @@ func (shortcodeParser) Trigger() []byte {
 
 // Parse reads a shortcode and skips past it.
 func (shortcodeParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast.Node {
-	line, seg := block.PeekLine()
+	line, _ := block.PeekLine()
 	if !bytes.HasPrefix(line, []byte("{{<")) && !bytes.HasPrefix(line, []byte("{{%")) {
 		return nil
 	}
 
-	// the match below reads on to the end of the paragraph when the tag
-	// never ends. So a tag must end within _maxTagBytes, or a paragraph
-	// of open tags takes quadratic time.
-	src := block.Source()
-	window := src[seg.Start:min(len(src), seg.Start+_maxTagBytes)]
-
-	if !bytes.Contains(window, []byte(">}}")) && !bytes.Contains(window, []byte("%}}")) {
+	if !endsNearby(block, ">}}", "%}}") {
 		return nil
 	}
 
@@ -560,6 +561,51 @@ func closesLine(line, closer string) bool {
 // in code too.
 func refLinks(src string) string {
 	return _refLink.ReplaceAllString(src, "](<$1$2>)")
+}
+
+// endsNearby reports whether one of ends follows in block, within
+// _maxTagBytes of where it reads. The tag matches below read on to the end
+// of the paragraph when the tag never ends, so a paragraph of open tags
+// would otherwise take quadratic time. The reader is left where it was.
+func endsNearby(block text.Reader, ends ...string) bool {
+	line, pos := block.Position()
+	defer block.SetPosition(line, pos)
+
+	for read := 0; read < _maxTagBytes; {
+		next, _ := block.PeekLine()
+		if next == nil {
+			return false
+		}
+
+		window := next[:min(len(next), _maxTagBytes-read)]
+		found := slices.ContainsFunc(ends, func(end string) bool { return bytes.Contains(window, []byte(end)) })
+
+		if found {
+			return true
+		}
+
+		read += len(next)
+
+		block.AdvanceLine()
+	}
+
+	return false
+}
+
+// tooDeep reports whether a block opened under parent would sit more than
+// _maxNesting blocks deep. Each opener on a line reads the rest of the
+// line, so a line of many openers would otherwise take quadratic time.
+func tooDeep(parent ast.Node) bool {
+	depth := 0
+
+	for n := parent; n != nil; n = n.Parent() {
+		depth++
+		if depth > _maxNesting {
+			return true
+		}
+	}
+
+	return false
 }
 
 // sourceOffset returns the source offset of byte pos of the line seg

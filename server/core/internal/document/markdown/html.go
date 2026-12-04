@@ -51,6 +51,9 @@ type htmlWalker struct {
 	// runs holds the inline content of the paragraph being made.
 	runs []run
 
+	// checked is how many of runs lineBreak has looked at.
+	checked int
+
 	// ok is false once an element that is not converted was met.
 	ok bool
 
@@ -131,7 +134,8 @@ func (w *htmlWalker) children(n *html.Node, marks []document.Mark) {
 }
 
 // list converts a list. Each item holds one paragraph and the lists
-// under it, as an item of the editor does.
+// under it, as an item of the editor does. A list with no items shows
+// nothing, so it is dropped.
 func (w *htmlWalker) list(n *html.Node) {
 	var items []document.Block
 
@@ -145,6 +149,10 @@ func (w *htmlWalker) list(n *html.Node) {
 		default:
 			w.ok = false
 		}
+	}
+
+	if len(items) == 0 {
+		return
 	}
 
 	if n.DataAtom == atom.Ol {
@@ -174,11 +182,17 @@ func (w *htmlWalker) item(li *html.Node) document.Block {
 }
 
 // lineBreak breaks the line. HTML stacks breaks for spacing, so a break
-// right after another, or at the start of a paragraph, is dropped.
+// right after another, or at the start of a paragraph, is dropped. Each
+// run is looked at once, since a line of empty runs and breaks would
+// otherwise take quadratic time.
 func (w *htmlWalker) lineBreak() {
-	for _, r := range slices.Backward(w.runs) {
+	unchecked := w.runs[w.checked:]
+	w.checked = len(w.runs)
+
+	for _, r := range slices.Backward(unchecked) {
 		if r.image != nil || strings.TrimSpace(r.text) != "" {
 			w.runs = append(w.runs, run{hard: true})
+			w.checked = len(w.runs)
 
 			return
 		}
@@ -191,8 +205,41 @@ func (w *htmlWalker) lineBreak() {
 
 // flush ends the paragraph being made.
 func (w *htmlWalker) flush() {
+	w.resolveCodeMarks()
+
 	w.blocks = append(w.blocks, w.c.paragraphs(w.runs)...)
-	w.runs = nil
+	w.runs, w.checked = nil, 0
+}
+
+// resolveCodeMarks leaves no code mark beside another mark, since the
+// editor refuses that. A link or an image inside code drops the code
+// mark, and any other mark inside code gives way to it.
+func (w *htmlWalker) resolveCodeMarks() {
+	var inLink, marked bool
+
+	for i := range w.runs {
+		r := &w.runs[i]
+		if !hasMark(r.marks, _markCode) || (len(r.marks) == 1 && r.image == nil) {
+			continue
+		}
+
+		if r.image != nil || hasMark(r.marks, _markLink) {
+			inLink = inLink || r.image == nil
+			r.marks = slices.DeleteFunc(slices.Clone(r.marks), func(m document.Mark) bool { return m.Type == _markCode })
+
+			continue
+		}
+
+		r.marks, marked = []document.Mark{{Type: _markCode}}, true
+	}
+
+	if inLink {
+		w.c.addLoss(LossCodeInLink, w.line)
+	}
+
+	if marked {
+		w.c.addLoss(LossCodeWithMark, w.line)
+	}
 }
 
 // heading converts a heading. Its images come first, as image blocks, and
@@ -208,15 +255,18 @@ func (w *htmlWalker) heading(n *html.Node) {
 	formatted := false
 
 	for _, r := range w.runs {
-		if r.image != nil {
+		switch {
+		case r.image != nil:
 			images = append(images, r)
-		} else {
+		case r.hard:
+			sb.WriteString(" ")
+		default:
 			sb.WriteString(r.text)
 			formatted = formatted || len(r.marks) > 0
 		}
 	}
 
-	w.runs = nil
+	w.runs, w.checked = nil, 0
 	w.blocks = append(w.blocks, w.c.paragraphs(images)...)
 
 	text := strings.Join(strings.Fields(sb.String()), " ")
@@ -280,7 +330,8 @@ func (w *htmlWalker) link(n *html.Node, marks []document.Mark) {
 }
 
 // code converts inline code. The code mark shares text with no other
-// mark, so it gives way to a link and wins over the rest.
+// mark, so it gives way to a link around it and wins over the rest. The
+// marks inside it are resolved when the paragraph is flushed.
 func (w *htmlWalker) code(n *html.Node, marks []document.Mark) {
 	switch {
 	case hasMark(marks, _markLink):

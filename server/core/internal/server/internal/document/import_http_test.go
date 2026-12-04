@@ -554,7 +554,7 @@ func Test_readImport(t *testing.T) {
 			Fields:  map[string]string{"parentId": parentID.String(), "name": " Team docs ", "other": "x"},
 			Files:   map[string]string{"docs/a.md": "a", "docs/.DS_Store": "x", "docs/b.md": "bb"},
 			Parent:  null.ValueFrom(parentID),
-			Name:    "Team docs",
+			Name:    " Team docs ",
 			Sources: []string{"docs/a.md 1", "docs/b.md 2"},
 			Skipped: []markdown.Skipped{{Path: "docs/.DS_Store", Reason: markdown.SkipHidden}},
 		},

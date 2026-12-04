@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/yuin/goldmark"
@@ -328,7 +329,11 @@ func (fencedParser) Trigger() []byte {
 
 // Open starts an admonition when the line opens one and a closing line
 // for it follows. An opening line with no closing line stays text.
-func (fencedParser) Open(_ ast.Node, reader text.Reader, pc parser.Context) (ast.Node, parser.State) {
+func (fencedParser) Open(parent ast.Node, reader text.Reader, pc parser.Context) (ast.Node, parser.State) {
+	if tooDeep(parent) {
+		return nil, parser.NoChildren
+	}
+
 	line, seg := reader.PeekLine()
 
 	width, pos := util.IndentWidth(line, reader.LineOffset())
@@ -597,7 +602,8 @@ func (c *converter) callout(kind string, title []document.Block, fold string, li
 		c.addLoss(LossCalloutContent, line)
 
 		if len(title) == 0 {
-			body = append([]document.Block{newBoldParagraph(strings.ToUpper(kind[:1]) + kind[1:])}, body...)
+			first, size := utf8.DecodeRuneInString(kind)
+			body = append([]document.Block{newBoldParagraph(string(unicode.ToUpper(first)) + kind[size:])}, body...)
 		}
 
 		return []document.Block{newBlock(document.BlockNodeBlockquote, nil, body)}
