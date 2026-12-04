@@ -136,16 +136,59 @@ const nodeUid = computed(() => {
 	)
 })
 
-async function addNodeComment() {
-	// Wait for next tick to allow dropdown menu to fully close
-	// before making document changes that trigger plugin updates
-	await nextTick()
+function resolveCurrentHoveredPos(
+	pos: number,
+	uid: string | null | undefined,
+): number | null {
+	const doc = props.editor.state.doc
 
+	if (!uid) {
+		return pos
+	}
+
+	const content = (doc as { content?: { size: number } }).content
+	if (
+		(content == null || pos <= content.size) &&
+		doc.nodeAt(pos)?.attrs.uid === uid
+	) {
+		return pos
+	}
+
+	if (typeof doc.descendants !== "function") {
+		return pos
+	}
+
+	let resolved: number | null = null
+	doc.descendants((node, nodePos) => {
+		if (node.attrs.uid === uid) {
+			resolved = nodePos
+
+			return false
+		}
+	})
+
+	return resolved
+}
+
+async function addNodeComment() {
 	if (!props.hovered) {
 		return
 	}
 
-	emit("add-node-comment", props.hovered.nodePos)
+	const initialPos = props.hovered.nodePos
+	const uid =
+		(props.hovered.node.attrs.uid as string | null | undefined) ?? nodeUid.value
+
+	// Wait for next tick to allow dropdown menu to fully close
+	// before making document changes that trigger plugin updates
+	await nextTick()
+
+	const pos = resolveCurrentHoveredPos(initialPos, uid)
+	if (pos === null) {
+		return
+	}
+
+	emit("add-node-comment", pos)
 }
 
 function showNodeComment() {
@@ -153,7 +196,14 @@ function showNodeComment() {
 		return
 	}
 
-	emit("open-node-comment", props.hovered.nodePos)
+	const uid =
+		(props.hovered.node.attrs.uid as string | null | undefined) ?? nodeUid.value
+	const pos = resolveCurrentHoveredPos(props.hovered.nodePos, uid)
+	if (pos === null) {
+		return
+	}
+
+	emit("open-node-comment", pos)
 }
 
 const { t } = useI18n({ useScope: "global" })

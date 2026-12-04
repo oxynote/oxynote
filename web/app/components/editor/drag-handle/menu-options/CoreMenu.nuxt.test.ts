@@ -436,6 +436,60 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 		)
 	})
 
+	it("resolves the current block position by uid if a collaborator's edit shifted it", async ({
+		expect,
+	}) => {
+		const { editor } = makeMenuEditor({
+			nodeAtPos: { typeName: "paragraph", attrs: { uid: "other-block" } },
+		})
+		const doc = editor.state.doc as unknown as {
+			descendants: (
+				cb: (
+					node: { attrs: Record<string, unknown> },
+					pos: number,
+				) => boolean | undefined,
+			) => void
+		}
+		doc.descendants = (cb) => {
+			if (cb({ attrs: { uid: "other-block" } }, 10) === false) return
+			cb({ attrs: { uid: "block-1" } }, 24)
+		}
+
+		const wrapper = await mountCoreMenu(
+			editor,
+			block("paragraph", { uid: "block-1" }),
+		)
+
+		menuItem(t(ADD_COMMENT)).click()
+		await nextTick()
+
+		expect(wrapper.findComponent(CoreMenu).emitted("add-node-comment")).toEqual(
+			[[24]],
+		)
+	})
+
+	it("does not emit add-node-comment when the hovered block was deleted", async ({
+		expect,
+	}) => {
+		const { editor } = makeMenuEditor({ nodeAtPos: null })
+		const doc = editor.state.doc as unknown as {
+			descendants: () => void
+		}
+		doc.descendants = () => undefined
+
+		const wrapper = await mountCoreMenu(
+			editor,
+			block("paragraph", { uid: "block-1" }),
+		)
+
+		menuItem(t(ADD_COMMENT)).click()
+		await nextTick()
+
+		expect(
+			wrapper.findComponent(CoreMenu).emitted("add-node-comment"),
+		).toBeUndefined()
+	})
+
 	it("asks to open the comment a block already carries", async ({ expect }) => {
 		const { editor } = makeMenuEditor({ hasNodeComment: true })
 		const wrapper = await mountCoreMenu(
