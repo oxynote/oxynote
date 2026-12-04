@@ -255,52 +255,16 @@ describe("<McpPage>", { concurrent: false }, () => {
 		expect.soft(revokeButtons(wrapper)).toHaveLength(1)
 	})
 
-	it("revokes the client whose row was acted on", async ({ expect }) => {
+	it("asks for confirmation before revoking a client", async ({ expect }) => {
 		mockClientName("Claude Code")
-		const revocations = mockEndpoint(
-			"POST",
-			`${AUTH_REALTIME_BASE}/oauth2/delete-consent`,
-			() => ({}),
-		)
-
 		seedConsents([makeConsent()])
-		mockEndpoint("GET", `${AUTH_REALTIME_BASE}/oauth2/get-consents`, () => [])
 
 		const wrapper = await mountPage()
 		await findButtonByText(wrapper, t("settings.mcp.revoke")).trigger("click")
-		await settleMutations()
 
-		expect(revocations).toHaveLength(1)
-		expect(revocations[0]?.body).toEqual({ id: "consent1" })
-		expect(toast.custom).toHaveBeenCalledTimes(0)
-	})
-
-	it("reports a revoke the server refused", async ({ expect }) => {
-		mockClientName("Claude Code")
-		const revocations = mockEndpoint(
-			"POST",
-			`${AUTH_REALTIME_BASE}/oauth2/delete-consent`,
-			() => {
-				throw createError({ status: 500 })
-			},
-		)
-		seedConsents([makeConsent()])
-		// the mutation invalidates the list whether it succeeded or not, so
-		// the refetch needs an answer either way
-		mockEndpoint("GET", `${AUTH_REALTIME_BASE}/oauth2/get-consents`, () => [
-			makeConsent(),
+		expect(wrapper.emitted("mcp-revocation")).toEqual([
+			[{ id: "consent1", name: "Claude Code" }],
 		])
-
-		const wrapper = await mountPage()
-		await findButtonByText(wrapper, t("settings.mcp.revoke")).trigger("click")
-		await settleMutations()
-		await settleMutations()
-
-		expect(revocations).toHaveLength(1)
-
-		// the row stays: nothing was revoked, so nothing should look like it
-		expect(revokeButtons(wrapper)).toHaveLength(1)
-		expect(toast.custom).toHaveBeenCalledTimes(1)
 	})
 })
 

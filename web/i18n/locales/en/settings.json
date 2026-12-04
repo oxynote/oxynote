@@ -514,6 +514,19 @@
 					"title": "{name} couldn't be removed",
 					"description": "An error occurred while trying to remove {name}. Please try again"
 				}
+			},
+			"mcp-revocation": {
+				"title": "Revoke MCP connection",
+				"description": "Are you sure you want to revoke access for {name}? It will no longer be able to access your Oxynote workspace.",
+				"submit-button": "Revoke",
+				"cancel-button": "Cancel",
+				"success-message": {
+					"title": "{name} access has been revoked"
+				},
+				"error-message": {
+					"title": "Client couldn't be revoked",
+					"description": "An error occurred while trying to revoke {name}. Please try again"
+				}
 			}
 		},
 		"profile": {

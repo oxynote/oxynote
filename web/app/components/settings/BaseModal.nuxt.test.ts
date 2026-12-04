@@ -12,6 +12,7 @@ import {
 import BaseModal from "./BaseModal.vue"
 import DataSourcesPage from "./data-sources/DataSourcesPage.vue"
 import GeneralPage from "./general/GeneralPage.vue"
+import McpPage from "./mcp/McpPage.vue"
 import MembersPage from "./members/MembersPage.vue"
 import ProfilePage from "./profile/ProfilePage.vue"
 import {
@@ -378,6 +379,26 @@ describe("<BaseModal>", { concurrent: false }, () => {
 			expect(dialogText()).toContain(
 				t("settings.action-modals.data-source-removal.title.prometheus"),
 			)
+		})
+
+		it("opens the mcp revocation action for the picked client", async ({
+			expect,
+		}) => {
+			const wrapper = await mountModal()
+
+			navRow(t("settings.mcp.title")).click()
+			await nextTick()
+
+			emitFrom(wrapper, McpPage, "mcp-revocation", {
+				id: "consent-1",
+				name: "Claude Code",
+			})
+			await nextTick()
+
+			expect(dialogText()).toContain(
+				t("settings.action-modals.mcp-revocation.title"),
+			)
+			expect(dialogText()).toContain("Claude Code")
 		})
 	})
 

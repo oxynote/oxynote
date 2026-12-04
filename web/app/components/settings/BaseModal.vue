@@ -2,6 +2,7 @@
 import AppsPage from "./apps/AppsPage.vue"
 import DataSourcesPage from "./data-sources/DataSourcesPage.vue"
 import GeneralPage from "./general/GeneralPage.vue"
+import type { McpRevocationTarget } from "./mcp/mcp"
 import McpPage from "./mcp/McpPage.vue"
 import MembersPage from "./members/MembersPage.vue"
 import type { OrganizationMember } from "./members/workspace"
@@ -40,10 +41,11 @@ const openAction = ref<
 	| "data-source-creation"
 	| "data-source-update"
 	| "data-source-removal"
+	| "mcp-revocation"
 >(null)
-const actionOpts = ref<OrganizationMember | DataSourceType | DataSource | null>(
-	null,
-)
+const actionOpts = ref<
+	OrganizationMember | DataSourceType | DataSource | McpRevocationTarget | null
+>(null)
 const selectedPage = ref<SettingsPageID | null>(null)
 const content = useTemplateRef<HTMLElement>("content")
 const groups = computed<SettingsNavGroup[]>(() => [
@@ -237,6 +239,12 @@ async function returnToPageList() {
 								(ds: DataSource) => {
 									openAction = 'data-source-removal'
 									actionOpts = ds
+								}
+							"
+							@mcp-revocation="
+								(client: McpRevocationTarget) => {
+									openAction = 'mcp-revocation'
+									actionOpts = client
 								}
 							"
 						/>

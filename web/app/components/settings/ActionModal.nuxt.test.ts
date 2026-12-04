@@ -7,6 +7,7 @@ import {
 } from "~/composables/api/test-helpers"
 import ActionModal from "./ActionModal.vue"
 import WorkspaceURLChangeAction from "./general/WorkspaceURLChangeAction.vue"
+import type { McpRevocationTarget } from "./mcp/mcp"
 import type { OrganizationMember } from "./members/workspace"
 import {
 	clearTeleportedOverlays,
@@ -39,6 +40,11 @@ const MEMBER: OrganizationMember = {
 	userId: "u2",
 	role: "member",
 	user: { name: "Linus", email: "linus@oxynote.test" },
+}
+
+const MCP_CLIENT: McpRevocationTarget = {
+	id: "consent-1",
+	name: "Claude Code",
 }
 
 function mountModal(props: Record<string, unknown>) {
@@ -240,14 +246,27 @@ describe("<ActionModal>", { concurrent: false }, () => {
 		expect(dialogText()).toContain("Prod metrics")
 	})
 
-	it.for(["data-source-creation", "data-source-update", "data-source-removal"])(
-		"renders nothing for %s without a target",
-		async (action, { expect }) => {
-			await mountModal({ modelValue: action, opts: null })
+	it("titles the mcp revocation modal and names the client", async ({
+		expect,
+	}) => {
+		await mountModal({ modelValue: "mcp-revocation", opts: MCP_CLIENT })
 
-			expect(dialogText()).toBe("")
-		},
-	)
+		expect(dialogText()).toContain(
+			t("settings.action-modals.mcp-revocation.title"),
+		)
+		expect(dialogText()).toContain("Claude Code")
+	})
+
+	it.for([
+		"data-source-creation",
+		"data-source-update",
+		"data-source-removal",
+		"mcp-revocation",
+	])("renders nothing for %s without a target", async (action, { expect }) => {
+		await mountModal({ modelValue: action, opts: null })
+
+		expect(dialogText()).toBe("")
+	})
 
 	it("renders nothing for an action it does not know", async ({ expect }) => {
 		await mountModal({ modelValue: "teleport-the-workspace" })

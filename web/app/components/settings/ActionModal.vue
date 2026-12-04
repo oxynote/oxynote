@@ -6,11 +6,18 @@ import WorkspaceMemberRemovalAction from "./members/WorkspaceMemberRemovalAction
 import DataSourceUpsertAction from "./data-sources/DataSourceUpsertAction.vue"
 import DataSourceRemovalAction from "./data-sources/DataSourceRemovalAction.vue"
 import WorkspaceURLChangeAction from "./general/WorkspaceURLChangeAction.vue"
+import type { McpRevocationTarget } from "./mcp/mcp"
+import McpRevocationAction from "./mcp/McpRevocationAction.vue"
 import type { OrganizationMember } from "./members/workspace"
 import AccountDeletionAction from "./profile/AccountDeletionAction.vue"
 
 const props = defineProps<{
-	opts?: OrganizationMember | DataSourceType | DataSource | null
+	opts?:
+		| OrganizationMember
+		| DataSourceType
+		| DataSource
+		| McpRevocationTarget
+		| null
 }>()
 const openType = defineModel<
 	| "email-change"
@@ -22,6 +29,7 @@ const openType = defineModel<
 	| "data-source-creation"
 	| "data-source-update"
 	| "data-source-removal"
+	| "mcp-revocation"
 	| null
 >({
 	default: null,
@@ -142,6 +150,18 @@ const action = computed(() => {
 				component: DataSourceRemovalAction,
 				opts: {
 					data: props.opts as DataSource,
+				},
+			}
+		case "mcp-revocation":
+			if (!props.opts) {
+				return null
+			}
+
+			return {
+				title: t("settings.action-modals.mcp-revocation.title"),
+				component: McpRevocationAction,
+				opts: {
+					client: props.opts as McpRevocationTarget,
 				},
 			}
 		default:
