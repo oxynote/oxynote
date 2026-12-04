@@ -3,6 +3,8 @@ package markdown
 import (
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"golang.org/x/net/html"
@@ -61,11 +63,11 @@ func (w *htmlWalker) node(n *html.Node, marks []document.Mark) {
 	switch n.Type {
 	case html.TextNode:
 		if text := strings.Join(strings.Fields(n.Data), " "); text != "" {
-			if strings.TrimSpace(n.Data[:1]) == "" {
+			if first, _ := utf8.DecodeRuneInString(n.Data); unicode.IsSpace(first) {
 				text = " " + text
 			}
 
-			if strings.TrimSpace(n.Data[len(n.Data)-1:]) == "" {
+			if last, _ := utf8.DecodeLastRuneInString(n.Data); unicode.IsSpace(last) {
 				text += " "
 			}
 

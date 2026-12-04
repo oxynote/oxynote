@@ -316,13 +316,15 @@ func Test_resolver_resolvePath(t *testing.T) {
 		Result string
 		OK     bool
 	}{
-		"Sibling page":       {Target: "setup.md", Result: "https://app.test/acme/setup-" + setup.doc.ID.String(), OK: true},
-		"Folder page":        {Target: "../guide/", Result: "https://app.test/acme/index-" + guide.doc.ID.String(), OK: true},
-		"File":               {Target: "../files/spec.pdf", Result: "FILE", OK: true},
-		"Page by name alone": {Target: "elsewhere/setup", Result: "https://app.test/acme/setup-" + setup.doc.ID.String(), OK: true},
-		"Other file by name": {Target: "setup.txt"},
-		"Nothing":            {Target: "missing.md"},
-		"Plain text page":    {Target: "notes", Result: "NOTES", OK: true},
+		"Sibling page":              {Target: "setup.md", Result: "https://app.test/acme/setup-" + setup.doc.ID.String(), OK: true},
+		"Folder page":               {Target: "../guide/", Result: "https://app.test/acme/index-" + guide.doc.ID.String(), OK: true},
+		"File":                      {Target: "../files/spec.pdf", Result: "FILE", OK: true},
+		"Page by name alone":        {Target: "setup", Result: "https://app.test/acme/setup-" + setup.doc.ID.String(), OK: true},
+		"Path from the root":        {Target: "docs/guide/setup.md", Result: "https://app.test/acme/setup-" + setup.doc.ID.String(), OK: true},
+		"Folder that names nothing": {Target: "elsewhere/setup.md"},
+		"Other file by name":        {Target: "setup.txt"},
+		"Nothing":                   {Target: "missing.md"},
+		"Plain text page":           {Target: "notes", Result: "NOTES", OK: true},
 	}
 
 	for cn, c := range cc {

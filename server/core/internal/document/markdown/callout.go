@@ -442,7 +442,8 @@ func (o *openFence) passCodeFence(line string) bool {
 }
 
 // openerOf returns the admonition a line opens and the closer it waits
-// for, or nil when the line opens none.
+// for, or nil when the line opens none. A Notion callout that closes on
+// its own line waits for no closer.
 func openerOf(line string) (*admonition, string) {
 	line = strings.TrimRight(line, "\n")
 
@@ -454,7 +455,11 @@ func openerOf(line string) (*admonition, string) {
 		return &admonition{marker: marker{kind: strings.ToLower(m[1])}}, _gitbookCloser
 	}
 
-	if _asideOpen.MatchString(line) {
+	if m := _asideOpen.FindStringSubmatch(line); m != nil {
+		if m[2] != "" {
+			return &admonition{aside: true}, ""
+		}
+
 		return &admonition{aside: true}, _asideCloser
 	}
 

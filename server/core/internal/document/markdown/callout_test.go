@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"cmp"
 	"io"
 	"os"
 	"testing"
@@ -174,7 +175,6 @@ func Test_fencedParser_Open(t *testing.T) {
 		"Notion callout on one line": {
 			Src:    "<aside> 💡 a </aside>",
 			Marker: &marker{},
-			Closer: _asideCloser,
 			Closed: true,
 			State:  parser.HasChildren,
 		},
@@ -225,6 +225,7 @@ func Test_fencedParser_Open(t *testing.T) {
 
 func Test_fencedParser_Continue(t *testing.T) {
 	cc := map[string]struct {
+		Closer      string
 		Code        string
 		Nested      int
 		Closed      bool
@@ -242,6 +243,11 @@ func Test_fencedParser_Continue(t *testing.T) {
 			Line:        ":::note\n",
 			State:       parser.Continue | parser.HasChildren,
 			NestedAfter: 1,
+		},
+		"Nested Notion callout on one line": {
+			Closer: _asideCloser,
+			Line:   "<aside> a </aside>\n",
+			State:  parser.Continue | parser.HasChildren,
 		},
 		"Closing line of a nested admonition": {
 			Nested: 1,
@@ -301,7 +307,7 @@ func Test_fencedParser_Continue(t *testing.T) {
 			pc := parser.NewContext()
 			n := &admonition{}
 
-			fenceState(pc, nil).open[n] = &openFence{closer: ":::", code: c.Code, nested: c.Nested, closed: c.Closed}
+			fenceState(pc, nil).open[n] = &openFence{closer: cmp.Or(c.Closer, ":::"), code: c.Code, nested: c.Nested, closed: c.Closed}
 
 			assert.Equal(t, c.State, fencedParser{}.Continue(n, text.NewReader([]byte(c.Line)), pc))
 			assert.Equal(t, c.After, fenceState(pc, nil).open[n].code)
@@ -378,7 +384,7 @@ func Test_openerOf(t *testing.T) {
 			Admonition: &admonition{marker: marker{title: "A & B"}, details: true},
 			Closer:     _detailsCloser,
 		},
-		"Notion callout on one line": {Line: "<aside> 💡 a </aside>", Admonition: &admonition{aside: true}, Closer: _asideCloser},
+		"Notion callout on one line": {Line: "<aside> 💡 a </aside>", Admonition: &admonition{aside: true}},
 		"Text":                       {Line: "a"},
 	}
 

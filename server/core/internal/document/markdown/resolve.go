@@ -302,11 +302,16 @@ func (r *resolver) resolveLink(p *plannedPage, href string, wikilink bool) (stri
 }
 
 // resolvePath returns where a path to a page or file of the import,
-// written on page p, points. Obsidian writes a link to a note by its file
-// name alone, so a path that names nothing is tried as a page's name.
+// written on page p, points. Obsidian writes a link to a note from the
+// vault's root, or by its file name alone, so a path that names nothing is
+// tried from the root, and a bare name as a page's name.
 func (r *resolver) resolvePath(p *plannedPage, target, fragment string) (string, bool) {
 	if resolved, ok := r.resolveImportPaths(p, r.importPaths(p, target), fragment); ok {
 		return resolved, true
+	}
+
+	if strings.Contains(target, "/") {
+		return r.resolveImportPaths(p, r.importPaths(p, "/"+target), fragment)
 	}
 
 	page, ok := r.names[strings.ToLower(fileStem(target))]

@@ -80,6 +80,11 @@ func Test_htmlWalker_node(t *testing.T) {
 			Result: `[{"type":"paragraph","content":[{"type":"text","text":"a","marks":[{"type":"bold"}]},{"type":"text","text":" "},{"type":"text","text":"b","marks":[{"type":"italic"}]}]}]`,
 			OK:     true,
 		},
+		"Non-breaking space at the edge of text": {
+			HTML:   "<span>Made with&nbsp;<b>love</b></span>",
+			Result: `[{"type":"paragraph","content":[{"type":"text","text":"Made with "},{"type":"text","text":"love","marks":[{"type":"bold"}]}]}]`,
+			OK:     true,
+		},
 		"Comment": {
 			HTML:   "<span><!-- a --></span>",
 			Result: `[]`,

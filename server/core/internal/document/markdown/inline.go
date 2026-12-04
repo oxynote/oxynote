@@ -148,7 +148,7 @@ func (c *converter) inline(n ast.Node, marks []document.Mark) []run {
 			return []run{{text: strings.ReplaceAll(n.mdx, "\n", " "), marks: marks}}
 		}
 
-		c.addLoss(LossComment, c.line(n.Parent()))
+		c.addLoss(LossComment, c.line(n))
 
 		return nil
 	case *east.TaskCheckBox, *east.FootnoteBacklink:

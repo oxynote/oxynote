@@ -427,13 +427,13 @@ func Test_convert(t *testing.T) {
 			Src:     "{/* a */}\n{/* b\nc */}\n\nd",
 			MDX:     true,
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"d"}]}]`,
-			Losses:  []loss{{Kind: LossComment, Line: 1}, {Kind: LossComment, Line: 1}},
+			Losses:  []loss{{Kind: LossComment, Line: 1}, {Kind: LossComment, Line: 2}},
 		},
 		"MDX comments around text": {
 			Src:     "{/* vale off */}\nThe API uses words.\n{/* vale on */}",
 			MDX:     true,
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"The API uses words."}]}]`,
-			Losses:  []loss{{Kind: LossComment, Line: 1}, {Kind: LossComment, Line: 1}},
+			Losses:  []loss{{Kind: LossComment, Line: 1}, {Kind: LossComment, Line: 3}},
 		},
 		"Component in a list indented with a tab": {
 			Src:     "1. a\n\n\t<Note>\n\tb\n\t</Note>",
