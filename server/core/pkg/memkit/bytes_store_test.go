@@ -27,7 +27,7 @@ func Test_BytesStore_Start(t *testing.T) {
 
 	bs := NewBytesStore(time.Hour*168, 0)
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
 	done := make(chan struct{})
@@ -74,7 +74,7 @@ func Test_BytesStore_Set(t *testing.T) {
 				bs.cache.Set("test", c.Existing, ttlcache.DefaultTTL)
 			}
 
-			err := bs.Set(context.Background(), "test", c.Value)
+			err := bs.Set(t.Context(), "test", c.Value)
 			assert.NoError(t, err)
 
 			item := bs.cache.Get("test")
@@ -136,7 +136,7 @@ func Test_BytesStore_Get(t *testing.T) {
 				time.Sleep(time.Millisecond * 20)
 			}
 
-			res, err := bs.Get(context.Background(), "test")
+			res, err := bs.Get(t.Context(), "test")
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -175,7 +175,7 @@ func Test_BytesStore_Delete(t *testing.T) {
 				bs.cache.Set("test", c.Stored, ttlcache.DefaultTTL)
 			}
 
-			err := bs.Delete(context.Background(), "test")
+			err := bs.Delete(t.Context(), "test")
 			assert.NoError(t, err)
 			assert.Zero(t, bs.cache.Len())
 		})

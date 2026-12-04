@@ -70,7 +70,7 @@ func Test_Offload_Write(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			err := NewOffload(c.Store).Write(context.Background(), c.Req)
+			err := NewOffload(c.Store).Write(t.Context(), c.Req)
 
 			require.Len(t, c.Store.SetCalls(), 1)
 			assert.Equal(t, "assistant:offload:trunc/1", c.Store.SetCalls()[0].Key)
@@ -118,7 +118,7 @@ func Test_Offload_Read(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			res, err := NewOffload(c.Store).Read(context.Background(), "trunc/1")
+			res, err := NewOffload(c.Store).Read(t.Context(), "trunc/1")
 			assert.Len(t, c.Store.GetCalls(), 1)
 			testutil.AssertEqualError(t, c.Err, err)
 

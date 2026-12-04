@@ -1,7 +1,6 @@
 package credentials
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -615,7 +614,7 @@ func authorizationHeader(t *testing.T, auth Auth) string {
 		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
 	}))
 
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://localhost", http.NoBody)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost", http.NoBody)
 	require.NoError(t, err)
 
 	resp, err := rt.RoundTrip(req)

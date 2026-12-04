@@ -308,6 +308,7 @@ dependency.
 `cancel()` from inside a mock. `time.Sleep` is a last resort with a comment.
 Logging is asserted, not mocked: `slog.NewTextHandler` over a `bytes.Buffer`
 (`testutil.NewBuffer()` for concurrent paths); `slog.DiscardHandler` where
-logs don't matter. Use `context.Background()`, not `t.Context()`.
+logs don't matter. Use `t.Context()`, except in `t.Cleanup`, which runs
+after it is cancelled.
 
 **Hygiene.** Golden files in `testdata/`. `t.Helper()` in named helpers.

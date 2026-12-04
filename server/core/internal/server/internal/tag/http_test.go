@@ -724,11 +724,11 @@ func Test_Handler_SetTagVisibility(t *testing.T) {
 			assert.True(t, call.Inp.Hidden)
 
 			// the change is one user's own, so only their sessions hear it
-			owner := auth.AddSessionToContext(context.Background(), auth.Session{
+			owner := auth.AddSessionToContext(t.Context(), auth.Session{
 				UserID:               "u1",
 				ActiveOrganizationID: "org1",
 			})
-			other := auth.AddSessionToContext(context.Background(), auth.Session{
+			other := auth.AddSessionToContext(t.Context(), auth.Session{
 				UserID:               "u2",
 				ActiveOrganizationID: "org1",
 			})

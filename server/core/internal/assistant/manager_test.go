@@ -328,7 +328,7 @@ func Test_Manager_Start(t *testing.T) {
 		stores: []persist.Starter{stores[0], stores[1], stores[2]},
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
 	done := make(chan struct{})
@@ -605,7 +605,7 @@ func Test_Manager_Chat(t *testing.T) {
 			}
 			m.db = db
 
-			err := m.Chat(context.Background(), "org", "user", org.RoleEditor, c.Conn)
+			err := m.Chat(t.Context(), "org", "user", org.RoleEditor, c.Conn)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, c.Conn.ReadCalls(), c.Reads)

@@ -668,7 +668,7 @@ func Test_Checker_Check(t *testing.T) {
 
 			for range calls {
 				res, err = checker.Check(
-					context.Background(),
+					t.Context(),
 					documentID,
 					branchID,
 					probed,
@@ -779,7 +779,7 @@ func Test_probeSpan(t *testing.T) {
 func Test_Checker_Start(t *testing.T) {
 	t.Parallel()
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	checker := NewChecker(
 		slog.New(slog.DiscardHandler),
 		&DBMock{},

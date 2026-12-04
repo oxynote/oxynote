@@ -44,7 +44,7 @@ func readAllLogs(t *testing.T, q string, tr processor.TimeRange, order processor
 	page := processor.LogsPage{Limit: 1000, Order: order}
 
 	for {
-		res, err := _client.Logs(context.Background(), q, tr, page)
+		res, err := _client.Logs(t.Context(), q, tr, page)
 		require.NoError(t, err)
 
 		lines = append(lines, res.Lines...)
@@ -71,7 +71,7 @@ func Test_Client_Logs(t *testing.T) {
 		},
 		"Window past the retention holds no lines": {
 			Check: func(t *testing.T) {
-				res, err := _client.Logs(context.Background(), `{env="production"}`, _logExpired, processor.LogsPage{Limit: 10})
+				res, err := _client.Logs(t.Context(), `{env="production"}`, _logExpired, processor.LogsPage{Limit: 10})
 				require.NoError(t, err)
 				assert.Equal(t, processor.QueryStatusNoData, res.Status)
 			},
@@ -80,7 +80,7 @@ func Test_Client_Logs(t *testing.T) {
 			Check: func(t *testing.T) {
 				oldest := timeutil.Now().Add(-_logsRetention)
 
-				res, err := _client.Logs(context.Background(), `{env="production"}`, _logStraddling, processor.LogsPage{Limit: 1000})
+				res, err := _client.Logs(t.Context(), `{env="production"}`, _logStraddling, processor.LogsPage{Limit: 1000})
 				require.NoError(t, err)
 				require.NotEmpty(t, res.Lines)
 
@@ -93,10 +93,10 @@ func Test_Client_Logs(t *testing.T) {
 			Check: func(t *testing.T) {
 				page := processor.LogsPage{Limit: 100}
 
-				a, err := _client.Logs(context.Background(), `{env="production"}`, hour, page)
+				a, err := _client.Logs(t.Context(), `{env="production"}`, hour, page)
 				require.NoError(t, err)
 
-				b, err := _client.Logs(context.Background(), `{env="production"}`, hour, page)
+				b, err := _client.Logs(t.Context(), `{env="production"}`, hour, page)
 				require.NoError(t, err)
 
 				rawA, err := json.Marshal(a)
@@ -186,7 +186,7 @@ func Test_Client_Logs(t *testing.T) {
 				from := timeutil.Now().Add(-3 * 24 * time.Hour)
 				window := processor.TimeRange{From: from, To: from.Add(time.Hour)}
 
-				res, err := _client.Logs(context.Background(), `{env="production"}`, window, processor.LogsPage{Limit: 100})
+				res, err := _client.Logs(t.Context(), `{env="production"}`, window, processor.LogsPage{Limit: 100})
 				require.NoError(t, err)
 				require.Len(t, res.Lines, 100)
 
@@ -202,7 +202,7 @@ func Test_Client_Logs(t *testing.T) {
 				window := processor.TimeRange{From: from, To: from.Add(time.Hour)}
 				page := processor.LogsPage{Limit: 100, Order: processor.LogsOrderAsc}
 
-				res, err := _client.Logs(context.Background(), `{env="production"}`, window, page)
+				res, err := _client.Logs(t.Context(), `{env="production"}`, window, page)
 				require.NoError(t, err)
 				require.Len(t, res.Lines, 100)
 
@@ -252,7 +252,7 @@ func Test_Client_Logs(t *testing.T) {
 				return
 			}
 
-			_, err := _client.Logs(context.Background(), c.Query, hour, processor.LogsPage{Limit: 10})
+			_, err := _client.Logs(t.Context(), c.Query, hour, processor.LogsPage{Limit: 10})
 			testutil.AssertEqualError(t, c.Err, err)
 		})
 	}
@@ -370,7 +370,7 @@ func Test_Client_LogsVolume(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.Cancelled {
@@ -390,7 +390,7 @@ func Test_Client_LogsVolume(t *testing.T) {
 				return
 			}
 
-			want, err := _client.LogsVolume(context.Background(), c.Compare, c.Range)
+			want, err := _client.LogsVolume(t.Context(), c.Compare, c.Range)
 			require.NoError(t, err)
 			require.Equal(t, processor.QueryStatusOK, res.Status)
 			assert.Equal(t, want, res)
@@ -437,7 +437,7 @@ func Test_Client_LogFields(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			res, err := _client.LogFields(context.Background(), c.Query, _logDay)
+			res, err := _client.LogFields(t.Context(), c.Query, _logDay)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -524,7 +524,7 @@ func Test_Client_LogFieldValues(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.Cancelled {
@@ -573,7 +573,7 @@ func Test_Client_fetchLines(t *testing.T) {
 		"Cancelled context": {
 			Query: `{env="production"}`,
 			Context: func() context.Context {
-				ctx, cancel := context.WithCancel(context.Background())
+				ctx, cancel := context.WithCancel(t.Context())
 				cancel()
 
 				return ctx
@@ -604,7 +604,7 @@ func Test_Client_fetchLines(t *testing.T) {
 			lq, err := _client.parseLogQuery(c.Query)
 			require.NoError(t, err)
 
-			ctx := context.Background()
+			ctx := t.Context()
 			if c.Context != nil {
 				ctx = c.Context()
 			}

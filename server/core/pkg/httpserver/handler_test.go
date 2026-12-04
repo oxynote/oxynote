@@ -583,7 +583,7 @@ func Test_ExtractNamedID(t *testing.T) {
 			req := httptest.NewRequest("GET", "http://test.com/", http.NoBody)
 
 			if c.Param != "" {
-				req = req.WithContext(testutil.AddChiCtx(context.Background(), "id", c.Param))
+				req = req.WithContext(testutil.AddChiCtx(t.Context(), "id", c.Param))
 			}
 
 			res, err := ExtractNamedID(req, "id")
@@ -621,7 +621,7 @@ func Test_ExtractParam(t *testing.T) {
 			req := httptest.NewRequest("GET", "http://test.com/", http.NoBody)
 
 			if c.Param != "" {
-				req = req.WithContext(testutil.AddChiCtx(context.Background(), "key", c.Param))
+				req = req.WithContext(testutil.AddChiCtx(t.Context(), "key", c.Param))
 			}
 
 			res, err := ExtractParam(req, "key")

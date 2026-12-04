@@ -178,7 +178,7 @@ func Test_Interpreter_InterpretNotification(t *testing.T) {
 			i := NewInterpreter(db, NewSlackFormatter(), "https://app.test")
 
 			res, err := i.InterpretNotification(
-				context.Background(),
+				t.Context(),
 				notification.Notification{
 					Core:           c.Core,
 					OrganizationID: "org1",
@@ -272,7 +272,7 @@ func Test_Interpreter_interpretDocumentReviewRequestNotification(t *testing.T) {
 			i := NewInterpreter(c.DB, NewSlackFormatter(), "https://app.test")
 
 			res, err := i.interpretDocumentReviewRequestNotification(
-				context.Background(),
+				t.Context(),
 				notification.Notification{
 					Core:           c.Core,
 					OrganizationID: "org1",
@@ -462,7 +462,7 @@ func Test_Interpreter_interpretDocumentHookNotification(t *testing.T) {
 			}
 
 			res, err := i.interpretDocumentHookNotification(
-				context.Background(),
+				t.Context(),
 				notification.Notification{
 					Core:           c.Core,
 					OrganizationID: "org1",
@@ -693,7 +693,7 @@ func Test_Interpreter_interpretDocumentCommentNotification(t *testing.T) {
 			i := NewInterpreter(c.DB, NewSlackFormatter(), "https://app.test")
 
 			res, err := i.interpretDocumentCommentNotification(
-				context.Background(),
+				t.Context(),
 				notification.Notification{
 					Core:           c.Core,
 					OrganizationID: "org1",

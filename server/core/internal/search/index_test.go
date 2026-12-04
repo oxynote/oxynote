@@ -70,7 +70,7 @@ func stubDocument(name, text string) document.Document {
 func openIndex(t *testing.T, path string, src Source) *Index {
 	t.Helper()
 
-	idx, err := Open(context.Background(), slog.New(slog.DiscardHandler), path, src)
+	idx, err := Open(t.Context(), slog.New(slog.DiscardHandler), path, src)
 	require.NoError(t, err)
 	require.NotNil(t, idx)
 
@@ -82,7 +82,7 @@ func openIndex(t *testing.T, path string, src Source) *Index {
 func texts(t *testing.T, idx *Index, q string) []string {
 	t.Helper()
 
-	blocks, err := idx.SearchDocumentBlocks(context.Background(), "org-1", q, 50)
+	blocks, err := idx.SearchDocumentBlocks(t.Context(), "org-1", q, 50)
 	require.NoError(t, err)
 
 	return blockTexts(blocks)
@@ -229,7 +229,7 @@ func Test_Open(t *testing.T) {
 
 			c := c(t)
 
-			idx, err := Open(context.Background(), slog.New(slog.DiscardHandler), c.Path, c.Source)
+			idx, err := Open(t.Context(), slog.New(slog.DiscardHandler), c.Path, c.Source)
 
 			if c.Err != nil {
 				require.Error(t, err)
@@ -312,7 +312,7 @@ func Test_build(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "index")
 	src := &stubSource{err: assert.AnError}
 
-	idx, err := build(context.Background(), log, path, src)
+	idx, err := build(t.Context(), log, path, src)
 	require.Error(t, err)
 	assert.Nil(t, idx)
 	assert.Equal(t, 1, src.calls)
@@ -325,7 +325,7 @@ func Test_build(t *testing.T) {
 
 	src = &stubSource{}
 
-	idx, err = build(context.Background(), log, path, src)
+	idx, err = build(t.Context(), log, path, src)
 	require.NoError(t, err)
 	require.NotNil(t, idx)
 	require.NoError(t, idx.Close())
@@ -348,7 +348,7 @@ func Test_fill(t *testing.T) {
 
 	src := &stubSource{err: assert.AnError}
 
-	require.Error(t, fill(context.Background(), slog.New(slog.DiscardHandler), idx.idx, src))
+	require.Error(t, fill(t.Context(), slog.New(slog.DiscardHandler), idx.idx, src))
 	assert.Equal(t, 1, src.calls)
 
 	// success: every page is read until a short one, and the version is
@@ -362,12 +362,12 @@ func Test_fill(t *testing.T) {
 	src = &stubSource{docs: docs}
 
 	require.NoError(t, idx.idx.DeleteInternal([]byte(_mappingVersionKey)))
-	require.NoError(t, fill(context.Background(), slog.New(slog.DiscardHandler), idx.idx, src))
+	require.NoError(t, fill(t.Context(), slog.New(slog.DiscardHandler), idx.idx, src))
 
 	assert.Equal(t, 2, src.calls)
 
 	// one paragraph and one document-name entry per branch.
-	ids, err := idx.ids(context.Background(), _fieldOrganizationID, "org-1")
+	ids, err := idx.ids(t.Context(), _fieldOrganizationID, "org-1")
 	require.NoError(t, err)
 	assert.Len(t, ids, 2*(_buildPage+1))
 
@@ -426,7 +426,7 @@ func Test_Index_ReplaceBranch(t *testing.T) {
 
 			one := stubScope()
 
-			require.NoError(t, idx.ReplaceBranch(context.Background(), one.BranchID, map[string]Block{
+			require.NoError(t, idx.ReplaceBranch(t.Context(), one.BranchID, map[string]Block{
 				"a": one.Block("a", "paragraph", "alpha"),
 			}))
 
@@ -450,11 +450,11 @@ func Test_Index_ReplaceBranch(t *testing.T) {
 
 			one, two := stubScope(), stubScope()
 
-			require.NoError(t, idx.ReplaceBranch(context.Background(), one.BranchID, map[string]Block{
+			require.NoError(t, idx.ReplaceBranch(t.Context(), one.BranchID, map[string]Block{
 				"a": one.Block("a", "paragraph", "alpha"),
 				"b": one.Block("b", "paragraph", "beta"),
 			}))
-			require.NoError(t, idx.ReplaceBranch(context.Background(), two.BranchID, map[string]Block{
+			require.NoError(t, idx.ReplaceBranch(t.Context(), two.BranchID, map[string]Block{
 				"c": two.Block("c", "paragraph", "gamma"),
 			}))
 
@@ -466,7 +466,7 @@ func Test_Index_ReplaceBranch(t *testing.T) {
 					"d": one.Block("d", "paragraph", "delta"),
 				},
 				Check: func(t *testing.T, idx *Index) {
-					ids, err := idx.ids(context.Background(), _fieldBranchID, one.BranchID.String())
+					ids, err := idx.ids(t.Context(), _fieldBranchID, one.BranchID.String())
 					require.NoError(t, err)
 					assert.ElementsMatch(t, []string{one.BranchID.String() + "-a", one.BranchID.String() + "-d"}, ids)
 					assert.Equal(t, []string{"alpha changed"}, texts(t, idx, "alpha"))
@@ -481,7 +481,7 @@ func Test_Index_ReplaceBranch(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			err := c.Index.ReplaceBranch(context.Background(), c.BranchID, c.Entries)
+			err := c.Index.ReplaceBranch(t.Context(), c.BranchID, c.Entries)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if c.Check != nil {
@@ -499,16 +499,16 @@ func Test_Index_DeleteBranch(t *testing.T) {
 
 	one, two := stubScope(), stubScope()
 
-	require.NoError(t, idx.ReplaceBranch(context.Background(), one.BranchID, map[string]Block{"a": one.Block("a", "paragraph", "alpha")}))
-	require.NoError(t, idx.ReplaceBranch(context.Background(), two.BranchID, map[string]Block{"b": two.Block("b", "paragraph", "beta")}))
+	require.NoError(t, idx.ReplaceBranch(t.Context(), one.BranchID, map[string]Block{"a": one.Block("a", "paragraph", "alpha")}))
+	require.NoError(t, idx.ReplaceBranch(t.Context(), two.BranchID, map[string]Block{"b": two.Block("b", "paragraph", "beta")}))
 
-	require.NoError(t, idx.DeleteBranch(context.Background(), one.BranchID))
+	require.NoError(t, idx.DeleteBranch(t.Context(), one.BranchID))
 
-	ids, err := idx.ids(context.Background(), _fieldBranchID, one.BranchID.String())
+	ids, err := idx.ids(t.Context(), _fieldBranchID, one.BranchID.String())
 	require.NoError(t, err)
 	assert.Empty(t, ids)
 
-	ids, err = idx.ids(context.Background(), _fieldBranchID, two.BranchID.String())
+	ids, err = idx.ids(t.Context(), _fieldBranchID, two.BranchID.String())
 	require.NoError(t, err)
 	assert.Len(t, ids, 1)
 }
@@ -523,17 +523,17 @@ func Test_Index_DeleteDocument(t *testing.T) {
 	fork := one
 	fork.BranchID = xid.New()
 
-	require.NoError(t, idx.ReplaceBranch(context.Background(), one.BranchID, map[string]Block{"a": one.Block("a", "paragraph", "alpha")}))
-	require.NoError(t, idx.ReplaceBranch(context.Background(), fork.BranchID, map[string]Block{"a": fork.Block("a", "paragraph", "alpha")}))
-	require.NoError(t, idx.ReplaceBranch(context.Background(), two.BranchID, map[string]Block{"b": two.Block("b", "paragraph", "beta")}))
+	require.NoError(t, idx.ReplaceBranch(t.Context(), one.BranchID, map[string]Block{"a": one.Block("a", "paragraph", "alpha")}))
+	require.NoError(t, idx.ReplaceBranch(t.Context(), fork.BranchID, map[string]Block{"a": fork.Block("a", "paragraph", "alpha")}))
+	require.NoError(t, idx.ReplaceBranch(t.Context(), two.BranchID, map[string]Block{"b": two.Block("b", "paragraph", "beta")}))
 
-	require.NoError(t, idx.DeleteDocument(context.Background(), one.DocumentID))
+	require.NoError(t, idx.DeleteDocument(t.Context(), one.DocumentID))
 
-	ids, err := idx.ids(context.Background(), _fieldDocumentID, one.DocumentID.String())
+	ids, err := idx.ids(t.Context(), _fieldDocumentID, one.DocumentID.String())
 	require.NoError(t, err)
 	assert.Empty(t, ids)
 
-	ids, err = idx.ids(context.Background(), _fieldDocumentID, two.DocumentID.String())
+	ids, err = idx.ids(t.Context(), _fieldDocumentID, two.DocumentID.String())
 	require.NoError(t, err)
 	assert.Len(t, ids, 1)
 }
@@ -547,16 +547,16 @@ func Test_Index_DeleteOrganization(t *testing.T) {
 	one, two := stubScope(), stubScope()
 	two.OrganizationID = "org-2"
 
-	require.NoError(t, idx.ReplaceBranch(context.Background(), one.BranchID, map[string]Block{"a": one.Block("a", "paragraph", "alpha")}))
-	require.NoError(t, idx.ReplaceBranch(context.Background(), two.BranchID, map[string]Block{"b": two.Block("b", "paragraph", "beta")}))
+	require.NoError(t, idx.ReplaceBranch(t.Context(), one.BranchID, map[string]Block{"a": one.Block("a", "paragraph", "alpha")}))
+	require.NoError(t, idx.ReplaceBranch(t.Context(), two.BranchID, map[string]Block{"b": two.Block("b", "paragraph", "beta")}))
 
-	require.NoError(t, idx.DeleteOrganization(context.Background(), "org-1"))
+	require.NoError(t, idx.DeleteOrganization(t.Context(), "org-1"))
 
-	ids, err := idx.ids(context.Background(), _fieldOrganizationID, "org-1")
+	ids, err := idx.ids(t.Context(), _fieldOrganizationID, "org-1")
 	require.NoError(t, err)
 	assert.Empty(t, ids)
 
-	ids, err = idx.ids(context.Background(), _fieldOrganizationID, "org-2")
+	ids, err = idx.ids(t.Context(), _fieldOrganizationID, "org-2")
 	require.NoError(t, err)
 	assert.Len(t, ids, 1)
 }
@@ -590,13 +590,13 @@ func Test_Index_deleteByTerm(t *testing.T) {
 
 			scope := stubScope()
 
-			require.NoError(t, idx.ReplaceBranch(context.Background(), scope.BranchID, map[string]Block{"a": scope.Block("a", "paragraph", "alpha")}))
+			require.NoError(t, idx.ReplaceBranch(t.Context(), scope.BranchID, map[string]Block{"a": scope.Block("a", "paragraph", "alpha")}))
 
 			return tcase{
 				Index: idx,
 				Value: "missing",
 				Check: func(t *testing.T, idx *Index) {
-					ids, err := idx.ids(context.Background(), _fieldBranchID, scope.BranchID.String())
+					ids, err := idx.ids(t.Context(), _fieldBranchID, scope.BranchID.String())
 					require.NoError(t, err)
 					assert.Len(t, ids, 1)
 				},
@@ -608,13 +608,13 @@ func Test_Index_deleteByTerm(t *testing.T) {
 
 			scope := stubScope()
 
-			require.NoError(t, idx.ReplaceBranch(context.Background(), scope.BranchID, map[string]Block{"a": scope.Block("a", "paragraph", "alpha")}))
+			require.NoError(t, idx.ReplaceBranch(t.Context(), scope.BranchID, map[string]Block{"a": scope.Block("a", "paragraph", "alpha")}))
 
 			return tcase{
 				Index: idx,
 				Value: scope.BranchID.String(),
 				Check: func(t *testing.T, idx *Index) {
-					ids, err := idx.ids(context.Background(), _fieldBranchID, scope.BranchID.String())
+					ids, err := idx.ids(t.Context(), _fieldBranchID, scope.BranchID.String())
 					require.NoError(t, err)
 					assert.Empty(t, ids)
 				},
@@ -626,7 +626,7 @@ func Test_Index_deleteByTerm(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			err := c.Index.deleteByTerm(context.Background(), _fieldBranchID, c.Value)
+			err := c.Index.deleteByTerm(t.Context(), _fieldBranchID, c.Value)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if c.Check != nil {
@@ -650,10 +650,10 @@ func Test_Index_ids(t *testing.T) {
 		entries[uid] = scope.Block(uid, "paragraph", "filler")
 	}
 
-	require.NoError(t, idx.ReplaceBranch(context.Background(), scope.BranchID, entries))
+	require.NoError(t, idx.ReplaceBranch(t.Context(), scope.BranchID, entries))
 
 	// every page is read, without duplicates.
-	ids, err := idx.ids(context.Background(), _fieldBranchID, scope.BranchID.String())
+	ids, err := idx.ids(t.Context(), _fieldBranchID, scope.BranchID.String())
 	require.NoError(t, err)
 	assert.Len(t, ids, _idsPage+1)
 
@@ -666,7 +666,7 @@ func Test_Index_ids(t *testing.T) {
 	assert.Len(t, seen, _idsPage+1)
 
 	// a cancelled context fails the lookup.
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	_, err = idx.ids(ctx, _fieldBranchID, scope.BranchID.String())

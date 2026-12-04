@@ -202,7 +202,7 @@ func Test_DetectError(t *testing.T) {
 			second := branches[1]
 			second.BranchName = branches[0].BranchName
 
-			err := db.UpdateDocumentBranchMetadata(context.Background(), *second)
+			err := db.UpdateDocumentBranchMetadata(t.Context(), *second)
 			require.Error(t, err)
 
 			return tcase{
@@ -215,7 +215,7 @@ func Test_DetectError(t *testing.T) {
 
 			f := prepDocumentFiles(t, db, 1, nil)[0]
 
-			err := db.InsertDocumentFile(context.Background(), f)
+			err := db.InsertDocumentFile(t.Context(), f)
 			require.Error(t, err)
 
 			return tcase{
@@ -230,7 +230,7 @@ func Test_DetectError(t *testing.T) {
 
 			dup := prepNewTag(t, existing.TagName, existing.OrganizationID, prepUsers(t, db, 1)[0])
 
-			err := db.InsertTag(context.Background(), dup)
+			err := db.InsertTag(t.Context(), dup)
 			require.Error(t, err)
 
 			return tcase{
@@ -277,7 +277,7 @@ func Test_DB_migrateUp(t *testing.T) {
 	// rolling back to before the variables migration (008) and up again
 	// runs its backfill over an organization that existed before it, and
 	// the palette name migration (010) over tags stored as hex.
-	_, err := db.migrations.DownTo(context.Background(), 7)
+	_, err := db.migrations.DownTo(t.Context(), 7)
 	require.NoError(t, err)
 
 	// the member roles migration (012) turns every owner into an admin and
@@ -329,7 +329,7 @@ func Test_DB_migrateUp(t *testing.T) {
 
 	require.NoError(t, db.migrateUp())
 
-	tags, err := db.FetchTagTree(context.Background(), organizationID, "")
+	tags, err := db.FetchTagTree(t.Context(), organizationID, "")
 	require.NoError(t, err)
 
 	colors := make([]string, 0, len(tags))
@@ -340,7 +340,7 @@ func Test_DB_migrateUp(t *testing.T) {
 
 	assert.Equal(t, []string{"orange", "red", "blue", "green"}, colors)
 
-	tree, err := db.FetchVariableTree(context.Background(), organizationID, "")
+	tree, err := db.FetchVariableTree(t.Context(), organizationID, "")
 	require.NoError(t, err)
 	require.Len(t, tree, 1)
 	require.Len(t, tree[0].Variables, 2)
@@ -359,7 +359,7 @@ func Test_DB_migrateUp(t *testing.T) {
 	testutil.AssertFilterEqual(t, exp, tree[0], xid.ID{}, time.Time{})
 
 	for i, role := range []org.Role{org.RoleAdmin, org.RoleEditor} {
-		res, err := db.FetchOrganizationMemberRole(context.Background(), organizationID, users[i])
+		res, err := db.FetchOrganizationMemberRole(t.Context(), organizationID, users[i])
 		require.NoError(t, err)
 		assert.Equal(t, role, res)
 	}
@@ -508,7 +508,7 @@ func Test_migrateDataSourceCredentialsKind(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			tx, err := db.sql.BeginTx(ctx, nil)
@@ -636,8 +636,8 @@ func Test_backfillDocumentCommentRevisions(t *testing.T) {
 		},
 		"Deleted comments and replies gain no revision": func(t *testing.T, db *DB) tcase {
 			c, r := prep(t, db)
-			require.NoError(t, db.DeleteDocumentCommentReply(context.Background(), r.ID, r.CommentID, r.OrganizationID))
-			require.NoError(t, db.DeleteDocumentComment(context.Background(), c.ID, c.DocumentID, c.OrganizationID))
+			require.NoError(t, db.DeleteDocumentCommentReply(t.Context(), r.ID, r.CommentID, r.OrganizationID))
+			require.NoError(t, db.DeleteDocumentComment(t.Context(), c.ID, c.DocumentID, c.OrganizationID))
 
 			return tcase{
 				Check: func(t *testing.T, db *DB) {
@@ -684,7 +684,7 @@ func Test_backfillDocumentCommentRevisions(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			tx, err := db.sql.BeginTx(ctx, nil)
@@ -865,12 +865,12 @@ func Test_backfillDocumentActivityEntries(t *testing.T) {
 			edited := c
 			edited.Content = comment.Content{"text": "edited"}
 			edited.UpdatedAt = null.TimeFrom(c.CreatedAt.Add(time.Minute))
-			_, err := db.UpdateDocumentComment(context.Background(), edited)
+			_, err := db.UpdateDocumentComment(t.Context(), edited)
 			require.NoError(t, err)
 
 			edited.Resolved = true
 			edited.ResolvedAt = null.TimeFrom(c.CreatedAt.Add(2 * time.Minute))
-			_, err = db.UpdateDocumentCommentStatus(context.Background(), edited)
+			_, err = db.UpdateDocumentCommentStatus(t.Context(), edited)
 			require.NoError(t, err)
 
 			var newest xid.ID
@@ -896,8 +896,8 @@ func Test_backfillDocumentActivityEntries(t *testing.T) {
 		"Deleted comments and replies gain no entries": func(t *testing.T, db *DB) tcase {
 			r := prepDocumentCommentReplies(t, db, 1, nil)[0]
 			c := fetchStoredDocumentComment(t, db, r.CommentID)
-			require.NoError(t, db.DeleteDocumentCommentReply(context.Background(), r.ID, r.CommentID, r.OrganizationID))
-			require.NoError(t, db.DeleteDocumentComment(context.Background(), c.ID, c.DocumentID, c.OrganizationID))
+			require.NoError(t, db.DeleteDocumentCommentReply(t.Context(), r.ID, r.CommentID, r.OrganizationID))
+			require.NoError(t, db.DeleteDocumentComment(t.Context(), c.ID, c.DocumentID, c.OrganizationID))
 
 			return tcase{
 				Check: func(t *testing.T, db *DB) {
@@ -927,7 +927,7 @@ func Test_backfillDocumentActivityEntries(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			tx, err := db.sql.BeginTx(ctx, nil)
@@ -1001,7 +1001,7 @@ func Test_DB_moveSQLMigrateHistory(t *testing.T) {
 			// a database from before goose stops at 012. Roll the schema
 			// back to it, or goose sees the newer migrations as unapplied
 			// and runs them again on tables that already exist.
-			_, err := db.migrations.DownTo(context.Background(), 12)
+			_, err := db.migrations.DownTo(t.Context(), 12)
 			require.NoError(t, err)
 
 			_, err = db.sql.Exec("DROP TABLE goose_db_version")
@@ -1014,7 +1014,7 @@ func Test_DB_moveSQLMigrateHistory(t *testing.T) {
 			}
 		},
 		"History behind the migrations": func(t *testing.T, db *DB) tcase {
-			_, err := db.migrations.DownTo(context.Background(), 10)
+			_, err := db.migrations.DownTo(t.Context(), 10)
 			require.NoError(t, err)
 
 			_, err = db.sql.Exec("DROP TABLE goose_db_version")
@@ -1030,7 +1030,7 @@ func Test_DB_moveSQLMigrateHistory(t *testing.T) {
 			// a database from before goose stops at 012. Roll the schema
 			// back to it, or goose sees the newer migrations as unapplied
 			// and runs them again on tables that already exist.
-			_, err := db.migrations.DownTo(context.Background(), 12)
+			_, err := db.migrations.DownTo(t.Context(), 12)
 			require.NoError(t, err)
 
 			_, err = db.sql.Exec("DROP TABLE goose_db_version")
@@ -1111,7 +1111,7 @@ func Test_DB_moveSQLMigrateHistory(t *testing.T) {
 				db = c.DB
 			}
 
-			err := db.moveSQLMigrateHistory(context.Background())
+			err := db.moveSQLMigrateHistory(t.Context())
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -1154,7 +1154,7 @@ func Test_DB_BeginTx(t *testing.T) {
 
 			db := prepTempDB(t)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -1177,7 +1177,7 @@ func Test_DB_BeginTx(t *testing.T) {
 func Test_Tx_SQLTx(t *testing.T) {
 	db := prepTempDB(t)
 
-	ntx, err := sqlutil.BeginTx[*Tx](context.Background(), db)
+	ntx, err := sqlutil.BeginTx[*Tx](t.Context(), db)
 	require.NoError(t, err)
 
 	defer ntx.Rollback() //nolint:errcheck // error provides no meaningful info
@@ -1190,7 +1190,7 @@ func Test_Tx_SQLTx(t *testing.T) {
 func Test_Tx_Commit(t *testing.T) {
 	db := prepTempDB(t)
 
-	ntx, err := db.BeginTx(context.Background())
+	ntx, err := db.BeginTx(t.Context())
 	require.NoError(t, err)
 	require.NoError(t, ntx.Commit())
 	require.Error(t, ntx.Commit())
@@ -1199,7 +1199,7 @@ func Test_Tx_Commit(t *testing.T) {
 func Test_Tx_Rollback(t *testing.T) {
 	db := prepTempDB(t)
 
-	ntx, err := db.BeginTx(context.Background())
+	ntx, err := db.BeginTx(t.Context())
 	require.NoError(t, err)
 	require.NoError(t, ntx.Rollback())
 	require.Error(t, ntx.Rollback())

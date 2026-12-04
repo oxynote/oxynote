@@ -1,7 +1,6 @@
 package hook
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -109,7 +108,7 @@ func Test_NewHook(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			h, err := NewHook(context.Background(), c.Inp, documentID, branchID, "org-1", c.Input)
+			h, err := NewHook(t.Context(), c.Inp, documentID, branchID, "org-1", c.Input)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -218,13 +217,13 @@ func Test_Hook_ApplyUpdate(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			h, err := NewHook(context.Background(), CreateInput{
+			h, err := NewHook(t.Context(), CreateInput{
 				Type:     TypeScheduledReminder,
 				Settings: reminderSettings(t, time.Now().Add(time.Hour)),
 			}, xid.New(), xid.New(), "org-1", nil)
 			require.NoError(t, err)
 
-			err = h.ApplyUpdate(context.Background(), UpdateInput{Settings: c.Settings}, nil)
+			err = h.ApplyUpdate(t.Context(), UpdateInput{Settings: c.Settings}, nil)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -314,7 +313,7 @@ func Test_Hook_Process(t *testing.T) {
 
 			h := c.Hook
 
-			err := h.Process(context.Background(), c.Input)
+			err := h.Process(t.Context(), c.Input)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -363,7 +362,7 @@ func Test_Hook_Delete(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			testutil.AssertEqualError(t, c.Err, c.Hook.Delete(context.Background(), nil))
+			testutil.AssertEqualError(t, c.Err, c.Hook.Delete(t.Context(), nil))
 		})
 	}
 }

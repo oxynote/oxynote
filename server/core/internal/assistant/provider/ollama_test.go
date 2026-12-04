@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -87,10 +86,10 @@ func Test_newOllama(t *testing.T) {
 			// the expected model is built through the same SDK call with
 			// the configuration newOllama should assemble, then the two
 			// models are compared field by field.
-			exp, err := ollama.NewChatModel(context.Background(), c.Config)
+			exp, err := ollama.NewChatModel(t.Context(), c.Config)
 			require.NoError(t, err)
 
-			cm, err := newOllama(context.Background(), c.Opts)
+			cm, err := newOllama(t.Context(), c.Opts)
 			require.NoError(t, err)
 
 			testutil.AssertFilterEqual(t, exp, cm)

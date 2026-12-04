@@ -456,7 +456,7 @@ func Test_Deps_newInput(t *testing.T) {
 	t.Parallel()
 
 	d := testDeps(nil, nil, nil)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	i := d.newInput(ctx, NameGetDocument)
 	require.NotNil(t, i)
@@ -494,7 +494,7 @@ func Test_input_HasRole(t *testing.T) {
 				},
 			}
 
-			res, err := testDeps(db, nil, nil).newInput(context.Background(), NameSetVariableValue).HasRole(c.Least)
+			res, err := testDeps(db, nil, nil).newInput(t.Context(), NameSetVariableValue).HasRole(c.Least)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			calls := db.FetchOrganizationMemberRoleCalls()
@@ -516,7 +516,7 @@ func Test_input_Context(t *testing.T) {
 
 	type callKey struct{}
 
-	ctx := context.WithValue(context.Background(), callKey{}, "call")
+	ctx := context.WithValue(t.Context(), callKey{}, "call")
 
 	assert.Same(t, ctx, (&input{ctx: ctx}).Context())
 }
@@ -524,13 +524,13 @@ func Test_input_Context(t *testing.T) {
 func Test_input_OrganizationID(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "org", testDeps(nil, nil, nil).newInput(context.Background(), NameListTags).OrganizationID())
+	assert.Equal(t, "org", testDeps(nil, nil, nil).newInput(t.Context(), NameListTags).OrganizationID())
 }
 
 func Test_input_UserID(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "user", testDeps(nil, nil, nil).newInput(context.Background(), NameListTags).UserID())
+	assert.Equal(t, "user", testDeps(nil, nil, nil).newInput(t.Context(), NameListTags).UserID())
 }
 
 func Test_input_ReadToolOutput(t *testing.T) {
@@ -562,7 +562,7 @@ func Test_input_ReadToolOutput(t *testing.T) {
 			d := testDeps(nil, nil, nil)
 			d.offload = &offloadReaderMock{read: c.Read}
 
-			res, err := d.newInput(context.Background(), NameReadToolOutput).ReadToolOutput("out/1")
+			res, err := d.newInput(t.Context(), NameReadToolOutput).ReadToolOutput("out/1")
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Equal(t, c.Result, res)
@@ -603,7 +603,7 @@ func Test_input_SearchDocumentBlocks(t *testing.T) {
 			d := testDeps(nil, nil, nil)
 			d.search = c.Searcher
 
-			res, err := d.newInput(context.Background(), NameSearchDocuments).SearchDocumentBlocks("deploy", 5)
+			res, err := d.newInput(t.Context(), NameSearchDocuments).SearchDocumentBlocks("deploy", 5)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Equal(t, c.Result, res)
@@ -656,7 +656,7 @@ func Test_input_FetchDataSource(t *testing.T) {
 				d.db = c.DB
 			}
 
-			ds, err := d.newInput(context.Background(), NameQueryDataSource).FetchDataSource(c.ID)
+			ds, err := d.newInput(t.Context(), NameQueryDataSource).FetchDataSource(c.ID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, d.db.(*DBMock).FetchDataSourceCalls(), 1)
@@ -676,7 +676,7 @@ func Test_input_FetchDataSources(t *testing.T) {
 
 	d := dataSourceDeps(t, nil)
 
-	got, err := d.newInput(context.Background(), NameListDataSources).FetchDataSources()
+	got, err := d.newInput(t.Context(), NameListDataSources).FetchDataSources()
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, "prod", got[0].Name)
@@ -731,7 +731,7 @@ func Test_input_CheckDataSources(t *testing.T) {
 			t.Parallel()
 
 			d := dataSourceDeps(t, nil)
-			inp := d.newInput(context.Background(), NameInsertBlocks)
+			inp := d.newInput(t.Context(), NameInsertBlocks)
 
 			testutil.AssertEqualError(t, c.Err, inp.CheckDataSources(c.Blocks))
 
@@ -767,7 +767,7 @@ func Test_input_DataSourceRunner(t *testing.T) {
 			runner := &datasourceMock.Runner{}
 			d := dataSourceDeps(t, runner)
 
-			got, err := d.newInput(context.Background(), NameQueryDataSource).DataSourceRunner(c.ID)
+			got, err := d.newInput(t.Context(), NameQueryDataSource).DataSourceRunner(c.ID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, d.db.(*DBMock).FetchDataSourceCalls(), 1)
@@ -845,7 +845,7 @@ func Test_input_FetchDocument(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			doc, err := testDeps(c.DB, nil, nil).newInput(context.Background(), NameGetDocument).FetchDocument(c.ID)
+			doc, err := testDeps(c.DB, nil, nil).newInput(t.Context(), NameGetDocument).FetchDocument(c.ID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, c.DB.FetchDocumentCalls(), 1)
@@ -934,7 +934,7 @@ func Test_input_FetchBranch(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			inp := testDeps(c.DB, nil, nil).newInput(context.Background(), NameGetDocument)
+			inp := testDeps(c.DB, nil, nil).newInput(t.Context(), NameGetDocument)
 
 			doc, err := inp.FetchBranch(_testDocID, c.Branch)
 			testutil.AssertEqualError(t, c.Err, err)
@@ -1003,7 +1003,7 @@ func Test_input_unknownBranchError(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			err := testDeps(c.DB, nil, nil).newInput(context.Background(), NameGetDocument).unknownBranchError(_testDocID, _unknownBranchID)
+			err := testDeps(c.DB, nil, nil).newInput(t.Context(), NameGetDocument).unknownBranchError(_testDocID, _unknownBranchID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, c.DB.FetchDocumentBranchesCalls(), 1)
@@ -1051,7 +1051,7 @@ func Test_input_FetchDocumentBranches(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := testDeps(c.DB, nil, nil).newInput(context.Background(), NameGetDocument).FetchDocumentBranches(_testDocID)
+			got, err := testDeps(c.DB, nil, nil).newInput(t.Context(), NameGetDocument).FetchDocumentBranches(_testDocID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, c.DB.FetchDocumentBranchesCalls(), 1)
@@ -1088,7 +1088,7 @@ func Test_input_UpsertBase(t *testing.T) {
 			d := testDeps(nil, nil, nil)
 			d.bases = bases
 
-			err := d.newInput(context.Background(), NameGetDocument).UpsertBase(_stubMainBranchID, stubContentRoot())
+			err := d.newInput(t.Context(), NameGetDocument).UpsertBase(_stubMainBranchID, stubContentRoot())
 			testutil.AssertEqualError(t, c.Err, err)
 
 			require.Len(t, bases.SetCalls(), 1)
@@ -1119,7 +1119,7 @@ func Test_input_FetchLiveBranch(t *testing.T) {
 			applier := &EditApplierMock{
 				FlushFunc: func(context.Context, xid.ID, xid.ID) error { return c.FlushErr },
 			}
-			inp := testDeps(db, applier, nil).newInput(context.Background(), NameReplaceBlocks)
+			inp := testDeps(db, applier, nil).newInput(t.Context(), NameReplaceBlocks)
 
 			_, err := inp.FetchBranch(_testDocID, _stubMainBranchID)
 			require.NoError(t, err)
@@ -1223,7 +1223,7 @@ func Test_input_UpsertBaseBlock(t *testing.T) {
 			d := testDeps(nil, nil, nil)
 			d.bases = bases
 
-			err := d.newInput(context.Background(), NameGetDocument).UpsertBaseBlock(_stubMainBranchID, c.Block)
+			err := d.newInput(t.Context(), NameGetDocument).UpsertBaseBlock(_stubMainBranchID, c.Block)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			require.Len(t, bases.SetCalls(), c.Sets)
@@ -1276,7 +1276,7 @@ func Test_input_FetchBaseBlock(t *testing.T) {
 			d := testDeps(nil, nil, nil)
 			d.bases = bases
 
-			got, err := d.newInput(context.Background(), NameReplaceBlocks).FetchBaseBlock(_stubMainBranchID, stored)
+			got, err := d.newInput(t.Context(), NameReplaceBlocks).FetchBaseBlock(_stubMainBranchID, stored)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			require.Len(t, bases.GetCalls(), 1)
@@ -1355,7 +1355,7 @@ func Test_input_updateBase(t *testing.T) {
 			d := testDeps(nil, nil, nil)
 			d.bases = bases
 
-			err := d.newInput(context.Background(), NameDeleteBlock).updateBase(_stubMainBranchID, c.Ops)
+			err := d.newInput(t.Context(), NameDeleteBlock).updateBase(_stubMainBranchID, c.Ops)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			require.Len(t, bases.SetCalls(), c.Sets)
@@ -1392,7 +1392,7 @@ func Test_input_baseKey(t *testing.T) {
 			d := testDeps(nil, nil, nil)
 			d.actor = c.Actor
 
-			assert.Equal(t, c.Result+_stubMainBranchID.String(), d.newInput(context.Background(), NameGetDocument).baseKey(_stubMainBranchID))
+			assert.Equal(t, c.Result+_stubMainBranchID.String(), d.newInput(t.Context(), NameGetDocument).baseKey(_stubMainBranchID))
 		})
 	}
 }
@@ -1448,7 +1448,7 @@ func Test_input_DescendantCount(t *testing.T) {
 				},
 			}
 
-			got, err := testDeps(db, nil, nil).newInput(context.Background(), NameDeleteDocument).DescendantCount(c.ID)
+			got, err := testDeps(db, nil, nil).newInput(t.Context(), NameDeleteDocument).DescendantCount(c.ID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			require.Len(t, db.FetchDocumentTreeCalls(), 1)
@@ -1496,7 +1496,7 @@ func Test_input_FetchDocumentTree(t *testing.T) {
 				},
 			}
 
-			got, err := testDeps(db, nil, nil).newInput(context.Background(), NameListDocuments).FetchDocumentTree()
+			got, err := testDeps(db, nil, nil).newInput(t.Context(), NameListDocuments).FetchDocumentTree()
 			testutil.AssertEqualError(t, c.Err, err)
 
 			require.Len(t, db.FetchDocumentTreeCalls(), 1)
@@ -1554,7 +1554,7 @@ func Test_input_FetchBranchesByDocument(t *testing.T) {
 				},
 			}
 
-			got, err := testDeps(db, nil, nil).newInput(context.Background(), NameListDocuments).FetchBranchesByDocument()
+			got, err := testDeps(db, nil, nil).newInput(t.Context(), NameListDocuments).FetchBranchesByDocument()
 			testutil.AssertEqualError(t, c.Err, err)
 
 			require.Len(t, db.FetchDocumentBranchesByOrganizationIDCalls(), 1)
@@ -1631,7 +1631,7 @@ func Test_input_FetchDocumentChildren(t *testing.T) {
 				},
 			}
 
-			got, err := testDeps(db, nil, nil).newInput(context.Background(), NameListDocuments).FetchDocumentChildren(parentID)
+			got, err := testDeps(db, nil, nil).newInput(t.Context(), NameListDocuments).FetchDocumentChildren(parentID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			require.Len(t, db.FetchDocumentTreeByDocumentParentIDCalls(), 1)
@@ -1769,7 +1769,7 @@ func Test_input_CreateDocument(t *testing.T) {
 			tree := &TreeNotifierMock{}
 			deps := testDeps(c.DB, nil, tree)
 			deps.searchQueue = c.Queue
-			inp := deps.newInput(context.Background(), NameCreateDocument)
+			inp := deps.newInput(t.Context(), NameCreateDocument)
 
 			doc := document.Document{ID: xid.New(), BranchID: xid.New(), ParentID: c.Parent}
 
@@ -1913,7 +1913,7 @@ func Test_input_DeleteDocument(t *testing.T) {
 			tree := &TreeNotifierMock{}
 			deps := testDeps(c.DB, nil, tree)
 			deps.searchQueue = c.Queue
-			inp := deps.newInput(context.Background(), NameDeleteDocument)
+			inp := deps.newInput(t.Context(), NameDeleteDocument)
 
 			err := inp.DeleteDocument(docID)
 			testutil.AssertEqualError(t, c.Err, err)
@@ -2033,7 +2033,7 @@ func Test_input_MoveDocument(t *testing.T) {
 			t.Parallel()
 
 			tree := &TreeNotifierMock{}
-			inp := testDeps(c.DB, nil, tree).newInput(context.Background(), NameUpdateDocument)
+			inp := testDeps(c.DB, nil, tree).newInput(t.Context(), NameUpdateDocument)
 
 			err := inp.MoveDocument(&document.Document{ID: docID, BranchID: branchID}, c.Parent)
 			testutil.AssertEqualError(t, c.Err, err)
@@ -2095,7 +2095,7 @@ func Test_input_RenameDocument(t *testing.T) {
 
 			db := stubDocumentDB()
 			tree := &TreeNotifierMock{}
-			inp := testDeps(db, c.Applier, tree).newInput(context.Background(), NameUpdateDocument)
+			inp := testDeps(db, c.Applier, tree).newInput(t.Context(), NameUpdateDocument)
 
 			err := inp.RenameDocument(doc, c.Name, c.Icon)
 			testutil.AssertEqualError(t, c.Err, err)
@@ -2131,7 +2131,7 @@ func Test_input_Warn(t *testing.T) {
 	d := testDeps(nil, nil, nil)
 	d.log = slog.New(slog.NewTextHandler(&buf, nil))
 
-	d.newInput(context.Background(), NameSearchDocuments).Warn("something degraded", slog.String("key", "value"))
+	d.newInput(t.Context(), NameSearchDocuments).Warn("something degraded", slog.String("key", "value"))
 
 	assert.Contains(t, buf.String(), "something degraded")
 	assert.Contains(t, buf.String(), "search_documents")
@@ -2166,7 +2166,7 @@ func Test_input_protectedBranchError(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			err := testDeps(c.DB, nil, nil).newInput(context.Background(), NameInsertBlocks).protectedBranchError(doc)
+			err := testDeps(c.DB, nil, nil).newInput(t.Context(), NameInsertBlocks).protectedBranchError(doc)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, c.DB.FetchDocumentBranchesCalls(), 1)
@@ -2301,7 +2301,7 @@ func Test_input_ApplyEdit(t *testing.T) {
 				d.bases = c.Bases
 			}
 
-			inp := d.newInput(context.Background(), NameInsertBlocks)
+			inp := d.newInput(t.Context(), NameInsertBlocks)
 
 			branch := c.Branch
 			if branch.IsNil() {
@@ -2372,7 +2372,7 @@ func Test_input_notifyTreeChange(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			testDeps(nil, nil, c.Tree).newInput(context.Background(), NameCreateDocument).notifyTreeChange(parentID)
+			testDeps(nil, nil, c.Tree).newInput(t.Context(), NameCreateDocument).notifyTreeChange(parentID)
 
 			if c.Tree == nil {
 				return
@@ -2408,7 +2408,7 @@ func Test_input_FetchTagTree(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			tree, err := testDeps(c.DB, nil, nil).newInput(context.Background(), NameListTags).FetchTagTree()
+			tree, err := testDeps(c.DB, nil, nil).newInput(t.Context(), NameListTags).FetchTagTree()
 			testutil.AssertEqualError(t, c.Err, err)
 
 			// the tree is scoped to the session's pair, so the hidden
@@ -2457,7 +2457,7 @@ func Test_input_FetchTag(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			tg, err := testDeps(c.DB, nil, nil).newInput(context.Background(), NameDeleteTag).FetchTag(c.ID)
+			tg, err := testDeps(c.DB, nil, nil).newInput(t.Context(), NameDeleteTag).FetchTag(c.ID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, c.DB.FetchTagTreeCalls(), 1)
@@ -2477,7 +2477,7 @@ func Test_input_FetchVariableTree(t *testing.T) {
 
 	man := stubVariableManager()
 
-	tree, err := variableDeps(man).newInput(context.Background(), NameListVariables).FetchVariableTree()
+	tree, err := variableDeps(man).newInput(t.Context(), NameListVariables).FetchVariableTree()
 	require.NoError(t, err)
 	assert.Equal(t, stubVariableTree(), tree)
 
@@ -2520,7 +2520,7 @@ func Test_input_VariableValues(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			res, err := variableDeps(c.Man).newInput(context.Background(), NameQueryDataSource).VariableValues(c.Texts...)
+			res, err := variableDeps(c.Man).newInput(t.Context(), NameQueryDataSource).VariableValues(c.Texts...)
 			assert.Len(t, c.Man.FetchTreeCalls(), c.Calls)
 			testutil.AssertEqualError(t, c.Err, err)
 
@@ -2566,7 +2566,7 @@ func Test_input_SubstituteVariables(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			res, err := variableDeps(c.Man).newInput(context.Background(), NameQueryDataSource).SubstituteVariables(c.Texts...)
+			res, err := variableDeps(c.Man).newInput(t.Context(), NameQueryDataSource).SubstituteVariables(c.Texts...)
 			assert.Len(t, c.Man.FetchTreeCalls(), c.Calls)
 			testutil.AssertEqualError(t, c.Err, err)
 
@@ -2601,7 +2601,7 @@ func Test_input_FetchVariableGroup(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			g, err := variableDeps(c.Man).newInput(context.Background(), NameDeleteVariableGroup).FetchVariableGroup(c.ID)
+			g, err := variableDeps(c.Man).newInput(t.Context(), NameDeleteVariableGroup).FetchVariableGroup(c.ID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, c.Man.FetchTreeCalls(), 1)
@@ -2637,7 +2637,7 @@ func Test_input_FetchVariable(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			v, err := variableDeps(c.Man).newInput(context.Background(), NameDeleteVariable).FetchVariable(c.ID)
+			v, err := variableDeps(c.Man).newInput(t.Context(), NameDeleteVariable).FetchVariable(c.ID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, c.Man.FetchTreeCalls(), 1)
@@ -2657,7 +2657,7 @@ func Test_input_CreateVariableGroup(t *testing.T) {
 	man := stubVariableManager()
 	inp := variable.GroupCreateInput{GroupName: "Deploys", Color: "orange"}
 
-	g, err := variableDeps(man).newInput(context.Background(), NameCreateVariableGroup).CreateVariableGroup(inp)
+	g, err := variableDeps(man).newInput(t.Context(), NameCreateVariableGroup).CreateVariableGroup(inp)
 	require.NoError(t, err)
 	assert.Equal(t, _testVariableGroupID, g.ID)
 
@@ -2700,7 +2700,7 @@ func Test_input_UpdateVariableGroup(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			err := variableDeps(c.Man).newInput(context.Background(), NameUpdateVariableGroup).UpdateVariableGroup(_testVariableGroupID, variable.GroupUpdateInput{GroupName: null.StringFrom("Env")})
+			err := variableDeps(c.Man).newInput(t.Context(), NameUpdateVariableGroup).UpdateVariableGroup(_testVariableGroupID, variable.GroupUpdateInput{GroupName: null.StringFrom("Env")})
 			testutil.AssertEqualError(t, c.Err, err)
 
 			ff := c.Man.UpdateGroupCalls()
@@ -2744,7 +2744,7 @@ func Test_input_DeleteVariableGroup(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			err := variableDeps(c.Man).newInput(context.Background(), NameDeleteVariableGroup).DeleteVariableGroup(_testVariableGroupID)
+			err := variableDeps(c.Man).newInput(t.Context(), NameDeleteVariableGroup).DeleteVariableGroup(_testVariableGroupID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			ff := c.Man.DeleteGroupCalls()
@@ -2787,7 +2787,7 @@ func Test_input_CreateVariable(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			v, err := variableDeps(c.Man).newInput(context.Background(), NameCreateVariable).CreateVariable(inp)
+			v, err := variableDeps(c.Man).newInput(t.Context(), NameCreateVariable).CreateVariable(inp)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			ff := c.Man.CreateVariableCalls()
@@ -2852,7 +2852,7 @@ func Test_input_UpdateVariable(t *testing.T) {
 
 			inp := variable.Input{GroupID: c.GroupID, Key: "zone"}
 
-			err := variableDeps(c.Man).newInput(context.Background(), NameUpdateVariable).UpdateVariable(_testVariableID, inp)
+			err := variableDeps(c.Man).newInput(t.Context(), NameUpdateVariable).UpdateVariable(_testVariableID, inp)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, c.Man.FetchTreeCalls(), c.TreeFetches)
@@ -2898,7 +2898,7 @@ func Test_input_DeleteVariable(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			err := variableDeps(c.Man).newInput(context.Background(), NameDeleteVariable).DeleteVariable(_testVariableID)
+			err := variableDeps(c.Man).newInput(t.Context(), NameDeleteVariable).DeleteVariable(_testVariableID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			ff := c.Man.DeleteVariableCalls()
@@ -2941,7 +2941,7 @@ func Test_input_SetVariableValue(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			err := variableDeps(c.Man).newInput(context.Background(), NameSetVariableValue).SetVariableValue(_testVariableID, "x")
+			err := variableDeps(c.Man).newInput(t.Context(), NameSetVariableValue).SetVariableValue(_testVariableID, "x")
 			testutil.AssertEqualError(t, c.Err, err)
 
 			ff := c.Man.SetValueCalls()
@@ -2986,7 +2986,7 @@ func Test_input_SetVariableDefault(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			err := variableDeps(c.Man).newInput(context.Background(), NameSetVariableValue).SetVariableDefault(_testVariableID, "x")
+			err := variableDeps(c.Man).newInput(t.Context(), NameSetVariableValue).SetVariableDefault(_testVariableID, "x")
 			testutil.AssertEqualError(t, c.Err, err)
 
 			ff := c.Man.SetDefaultValueCalls()
@@ -3030,7 +3030,7 @@ func Test_input_ResetVariableValue(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			err := variableDeps(c.Man).newInput(context.Background(), NameSetVariableValue).ResetVariableValue(_testVariableID)
+			err := variableDeps(c.Man).newInput(t.Context(), NameSetVariableValue).ResetVariableValue(_testVariableID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			ff := c.Man.ResetValueCalls()
@@ -3074,7 +3074,7 @@ func Test_input_FetchBranchTags(t *testing.T) {
 				},
 			}
 
-			tags, err := testDeps(db, nil, nil).newInput(context.Background(), NameGetDocument).FetchBranchTags(_testDocID, c.BranchID)
+			tags, err := testDeps(db, nil, nil).newInput(t.Context(), NameGetDocument).FetchBranchTags(_testDocID, c.BranchID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, db.FetchBranchTagsCalls(), 1)
@@ -3121,7 +3121,7 @@ func Test_input_CreateTag(t *testing.T) {
 			d := testDeps(c.DB, nil, nil)
 			d.tags = tags
 
-			err := d.newInput(context.Background(), NameCreateTag).CreateTag(tg)
+			err := d.newInput(t.Context(), NameCreateTag).CreateTag(tg)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, tags.NotifyTreeChangeCalls(), c.Notifies)
@@ -3206,7 +3206,7 @@ func Test_input_UpdateTag(t *testing.T) {
 			d := testDeps(c.DB, nil, nil)
 			d.tags = tags
 
-			err := d.newInput(context.Background(), NameUpdateTag).UpdateTag(_testTagID, c.Inp)
+			err := d.newInput(t.Context(), NameUpdateTag).UpdateTag(_testTagID, c.Inp)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, tags.NotifyTreeChangeCalls(), c.Notifies)
@@ -3259,7 +3259,7 @@ func Test_input_DeleteTag(t *testing.T) {
 			d := testDeps(c.DB, nil, nil)
 			d.tags = tags
 
-			err := d.newInput(context.Background(), NameDeleteTag).DeleteTag(_testTagID)
+			err := d.newInput(t.Context(), NameDeleteTag).DeleteTag(_testTagID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, tags.NotifyTreeChangeCalls(), c.Notifies)
@@ -3412,7 +3412,7 @@ func Test_input_AssignTag(t *testing.T) {
 			tags := &TagNotifierMock{}
 			d := testDeps(c.DB, nil, nil)
 			d.tags = tags
-			inp := d.newInput(context.Background(), NameSetTagAssignment)
+			inp := d.newInput(t.Context(), NameSetTagAssignment)
 
 			err := inp.AssignTag(_testDocID, c.Branch, _testTagID)
 			testutil.AssertEqualError(t, c.Err, err)
@@ -3579,7 +3579,7 @@ func Test_input_UnassignTag(t *testing.T) {
 			tags := &TagNotifierMock{}
 			d := testDeps(c.DB, nil, nil)
 			d.tags = tags
-			inp := d.newInput(context.Background(), NameSetTagAssignment)
+			inp := d.newInput(t.Context(), NameSetTagAssignment)
 
 			err := inp.UnassignTag(_testDocID, c.Branch, c.Tag)
 			testutil.AssertEqualError(t, c.Err, err)
@@ -3683,7 +3683,7 @@ func Test_input_MoveTag(t *testing.T) {
 			d := testDeps(c.DB, nil, nil)
 			d.tags = tags
 
-			err := d.newInput(context.Background(), NameUpdateTag).MoveTag(c.Tag, c.SortIndex)
+			err := d.newInput(t.Context(), NameUpdateTag).MoveTag(c.Tag, c.SortIndex)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, c.DB.FetchTagTreeCalls(), 1)
@@ -3729,7 +3729,7 @@ func Test_input_notifyTagTreeChange(t *testing.T) {
 				d.tags = c.Tags
 			}
 
-			d.newInput(context.Background(), NameCreateTag).notifyTagTreeChange()
+			d.newInput(t.Context(), NameCreateTag).notifyTagTreeChange()
 
 			if c.Tags == nil {
 				return
@@ -3762,7 +3762,7 @@ func Test_input_notifyBranchTagsChange(t *testing.T) {
 				d.tags = c.Tags
 			}
 
-			d.newInput(context.Background(), NameSetTagAssignment).notifyBranchTagsChange(_testDocID, _stubBranchID)
+			d.newInput(t.Context(), NameSetTagAssignment).notifyBranchTagsChange(_testDocID, _stubBranchID)
 
 			if c.Tags == nil {
 				return
@@ -3823,7 +3823,7 @@ func Test_input_FetchHooks(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := testDeps(c.DB, nil, nil).newInput(context.Background(), NameListHooks).FetchHooks(_testDocID, c.Branch)
+			got, err := testDeps(c.DB, nil, nil).newInput(t.Context(), NameListHooks).FetchHooks(_testDocID, c.Branch)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), 1)
@@ -3911,7 +3911,7 @@ func Test_input_FetchHook(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			hk, err := testDeps(c.DB, nil, nil).newInput(context.Background(), NameUpdateHook).FetchHook(_testDocID, c.ID)
+			hk, err := testDeps(c.DB, nil, nil).newInput(t.Context(), NameUpdateHook).FetchHook(_testDocID, c.ID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			ff := c.DB.FetchDocumentHookCalls()
@@ -4026,7 +4026,7 @@ func Test_input_CreateHook(t *testing.T) {
 			t.Parallel()
 
 			d := hookDeps(c.DB, c.Man)
-			inp := d.newInput(context.Background(), NameCreateHook)
+			inp := d.newInput(t.Context(), NameCreateHook)
 
 			hk, err := inp.CreateHook(_testDocID, c.Branch, c.BlockUID, c.Type, c.Settings)
 			testutil.AssertEqualError(t, c.Err, err)
@@ -4094,7 +4094,7 @@ func Test_input_UpdateHook(t *testing.T) {
 			t.Parallel()
 
 			d := hookDeps(c.DB, c.Man)
-			inp := d.newInput(context.Background(), NameUpdateHook)
+			inp := d.newInput(t.Context(), NameUpdateHook)
 			hk := stubHook()
 
 			err := inp.UpdateHook(hk, c.Settings)
@@ -4156,7 +4156,7 @@ func Test_input_ResetHook(t *testing.T) {
 			t.Parallel()
 
 			d := hookDeps(c.DB, c.Man)
-			inp := d.newInput(context.Background(), NameUpdateHook)
+			inp := d.newInput(t.Context(), NameUpdateHook)
 
 			err := inp.ResetHook(c.Hook)
 			testutil.AssertEqualError(t, c.Err, err)
@@ -4233,7 +4233,7 @@ func Test_input_DeleteHook(t *testing.T) {
 			t.Parallel()
 
 			d := hookDeps(c.DB, c.Man)
-			inp := d.newInput(context.Background(), NameDeleteHook)
+			inp := d.newInput(t.Context(), NameDeleteHook)
 
 			err := inp.DeleteHook(c.Hook)
 			testutil.AssertEqualError(t, c.Err, err)

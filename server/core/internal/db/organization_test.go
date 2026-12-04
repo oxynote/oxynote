@@ -105,7 +105,7 @@ func Test_agent_FetchOrganizationMembers(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -176,7 +176,7 @@ func Test_agent_CheckOrganizationMember(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -268,7 +268,7 @@ func Test_agent_FetchOrganizationMemberRole(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -318,7 +318,7 @@ func Test_agent_FetchOrganizationSlug(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			slug, err := db.FetchOrganizationSlug(context.Background(), c.OrganizationID)
+			slug, err := db.FetchOrganizationSlug(t.Context(), c.OrganizationID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -368,7 +368,7 @@ func Test_agent_UpdateOrganizationLogo(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {

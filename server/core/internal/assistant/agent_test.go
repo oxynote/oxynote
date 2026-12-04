@@ -1,7 +1,6 @@
 package assistant
 
 import (
-	"context"
 	"testing"
 
 	"github.com/oxynote/oxynote/server/core/internal/assistant/middleware"
@@ -46,7 +45,7 @@ func Test_Manager_newAgent(t *testing.T) {
 			toolSet := m.ToolSet("org", activity.AssistantActor("user"), org.RoleAdmin)
 
 			agent, err := m.newAgent(
-				context.Background(),
+				t.Context(),
 				toolSet,
 				middleware.NewObserver(toolSet, nil, nil, nil),
 			)
@@ -57,7 +56,7 @@ func Test_Manager_newAgent(t *testing.T) {
 			}
 
 			require.NotNil(t, agent)
-			assert.Equal(t, _agentName, agent.Name(context.Background()))
+			assert.Equal(t, _agentName, agent.Name(t.Context()))
 		})
 	}
 }

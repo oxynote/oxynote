@@ -251,7 +251,7 @@ func Test_Handler_readDocument(t *testing.T) {
 
 			hdl := &Handler{log: slog.New(slog.DiscardHandler)}
 
-			res, err := hdl.readDocument(stubSet(c.ToolsDB, org.RoleEditor))(context.Background(), &mcp.ReadResourceRequest{
+			res, err := hdl.readDocument(stubSet(c.ToolsDB, org.RoleEditor))(t.Context(), &mcp.ReadResourceRequest{
 				Params: &mcp.ReadResourceParams{URI: c.URI},
 			})
 

@@ -3,7 +3,6 @@ package processor
 import (
 	"bytes"
 	"cmp"
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -131,7 +130,7 @@ func Test_httpClient_fetch(t *testing.T) {
 
 			hc := &httpClient{inp: inp}
 
-			body, err := hc.fetch(context.Background(), http.MethodGet, _testPath, nil, nil)
+			body, err := hc.fetch(t.Context(), http.MethodGet, _testPath, nil, nil)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -169,7 +168,7 @@ func Test_httpClient_fetchJSON(t *testing.T) {
 
 			hc := &httpClient{inp: prepHTTPInput(t, "", c.Handler)}
 
-			res, err := hc.fetchJSON[map[string][]string](context.Background(), _testPath, nil, nil)
+			res, err := hc.fetchJSON[map[string][]string](t.Context(), _testPath, nil, nil)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -258,7 +257,7 @@ func Test_httpClient_doRequest(t *testing.T) {
 			hc := &httpClient{inp: inp}
 
 			status, body, err := hc.doRequest(
-				context.Background(),
+				t.Context(),
 				&http.Client{},
 				cmp.Or(c.Method, http.MethodGet),
 				_testPath,
@@ -360,7 +359,7 @@ func Test_httpClient_authClient(t *testing.T) {
 
 			require.NotNil(t, client.CheckRedirect)
 
-			req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, inp.URL(), http.NoBody)
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, inp.URL(), http.NoBody)
 			require.NoError(t, err)
 
 			resp, err := client.Do(req)

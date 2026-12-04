@@ -115,7 +115,7 @@ func prepHandler(
 func rpc(t *testing.T, hdl http.Handler, body string) (int, map[string]any) {
 	t.Helper()
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "http://test.com/", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -359,7 +359,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 				return c.Session(r)
 			}, man, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 
 			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "http://test.com/", strings.NewReader(c.Body))
 			maps.Copy(req.Header, c.Header)

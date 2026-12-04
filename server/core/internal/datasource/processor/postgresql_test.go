@@ -1,7 +1,6 @@
 package processor
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -567,7 +566,7 @@ func Test_PostgreSQL_Close(t *testing.T) {
 			})
 
 			if c.Used {
-				_, err := p.Query(context.Background(), "SELECT 1", _testTimeRange, nil)
+				_, err := p.Query(t.Context(), "SELECT 1", _testTimeRange, nil)
 				require.NoError(t, err)
 			}
 
@@ -576,12 +575,12 @@ func Test_PostgreSQL_Close(t *testing.T) {
 
 			// a closed processor hands out no connection, and builds no new
 			// pool that nothing would close.
-			_, err := p.connect(context.Background())
+			_, err := p.connect(t.Context())
 			testutil.AssertEqualError(t, _errClosed, err)
 
 			if c.Used {
 				require.NotNil(t, p.pool)
-				assert.Error(t, p.pool.Ping(context.Background()))
+				assert.Error(t, p.pool.Ping(t.Context()))
 			}
 		})
 	}
@@ -649,7 +648,7 @@ func Test_PostgreSQL_TestConnection(t *testing.T) {
 
 			t.Cleanup(func() { assert.NoError(t, p.Close()) })
 
-			cs, err := p.TestConnection(context.Background())
+			cs, err := p.TestConnection(t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, c.Result, cs)
 			assert.Len(t, inp.URLCalls(), 1)
@@ -801,7 +800,7 @@ func Test_PostgreSQL_Metadata(t *testing.T) {
 
 			t.Cleanup(func() { assert.NoError(t, p.Close()) })
 
-			result, err := p.Metadata(context.Background())
+			result, err := p.Metadata(t.Context())
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, inp.URLCalls(), 1)
 			assert.Len(t, inp.CredentialsCalls(), c.CredentialsCalls)
@@ -873,7 +872,7 @@ func Test_PostgreSQL_QueryLabels(t *testing.T) {
 
 			t.Cleanup(func() { assert.NoError(t, p.Close()) })
 
-			labels, err := p.QueryLabels(context.Background(), c.Query, _testTimeRange, nil)
+			labels, err := p.QueryLabels(t.Context(), c.Query, _testTimeRange, nil)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, inp.URLCalls(), 1)
 			assert.Len(t, inp.CredentialsCalls(), c.CredentialsCalls)
@@ -1051,11 +1050,11 @@ func Test_PostgreSQL_Query(t *testing.T) {
 			// with all but one connection held until the test ends, every
 			// query lands on the one left.
 			if len(c.Before) > 0 || c.Check != nil {
-				pool, perr := p.connect(context.Background())
+				pool, perr := p.connect(t.Context())
 				require.NoError(t, perr)
 
 				for range _pgMaxConns - 1 {
-					held, aerr := pool.Acquire(context.Background())
+					held, aerr := pool.Acquire(t.Context())
 					require.NoError(t, aerr)
 
 					t.Cleanup(held.Release)
@@ -1063,11 +1062,11 @@ func Test_PostgreSQL_Query(t *testing.T) {
 			}
 
 			for _, q := range c.Before {
-				_, berr := p.Query(context.Background(), q, _testTimeRange, nil)
+				_, berr := p.Query(t.Context(), q, _testTimeRange, nil)
 				require.NoError(t, berr)
 			}
 
-			result, err := p.Query(context.Background(), c.Query, _testTimeRange, c.Vars)
+			result, err := p.Query(t.Context(), c.Query, _testTimeRange, c.Vars)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, inp.URLCalls(), 1)
 			assert.Len(t, inp.CredentialsCalls(), c.CredentialsCalls)
@@ -1197,7 +1196,7 @@ func Test_PostgreSQL_connect(t *testing.T) {
 				require.NoError(t, p.Close())
 			}
 
-			pool, err := p.connect(context.Background())
+			pool, err := p.connect(t.Context())
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, inp.CredentialsCalls(), c.CredentialsCalls)
 
@@ -1223,7 +1222,7 @@ func Test_PostgreSQL_connect(t *testing.T) {
 			}
 
 			// the pool is built once and handed to every later call.
-			again, err := p.connect(context.Background())
+			again, err := p.connect(t.Context())
 			require.NoError(t, err)
 			assert.Same(t, pool, again)
 			assert.Len(t, inp.URLCalls(), 1)
@@ -1461,12 +1460,12 @@ func checkPostgreSQLMacroCorpus(t *testing.T, p *PostgreSQL) {
 		`CREATE TEMP TABLE macro_corpus (ts timestamptz, "createdAt" timestamptz, epoch bigint, epoch_ns bigint, host text, value double precision)`,
 		"INSERT INTO macro_corpus VALUES ('2024-01-15 10:30:00Z', '2024-01-15 10:30:00Z', 1705314600, 1705314600000000000, 'web-1', 1.5)",
 	} {
-		_, err := p.Query(context.Background(), q, _testTimeRange, nil)
+		_, err := p.Query(t.Context(), q, _testTimeRange, nil)
 		require.NoError(t, err)
 	}
 
 	for _, q := range _pgMacroCorpus {
-		_, err := p.Query(context.Background(), q, _testTimeRange, _macroCorpusVars)
+		_, err := p.Query(t.Context(), q, _testTimeRange, _macroCorpusVars)
 		assert.NoError(t, err, q)
 	}
 }
@@ -1478,7 +1477,7 @@ func checkPostgreSQLValuesReadBack(t *testing.T, p *PostgreSQL) {
 
 	for _, v := range _macroNastyValues {
 		for _, q := range []string{"SELECT '$v' AS v", "SELECT E'$v' AS v", "SELECT $q$$v$q$ AS v", `SELECT 1 AS "$v"`} {
-			res, err := p.Query(context.Background(), q, _testTimeRange, map[string]string{"v": v})
+			res, err := p.Query(t.Context(), q, _testTimeRange, map[string]string{"v": v})
 			if strings.Contains(q, "$q$") && strings.Contains(v, "$") {
 				assert.Error(t, err, q)
 

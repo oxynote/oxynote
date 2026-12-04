@@ -276,18 +276,18 @@ func Test_FilterOrganization(t *testing.T) {
 		Result bool
 	}{
 		"No session in context": {
-			Ctx:    context.Background(),
+			Ctx:    t.Context(),
 			Result: false,
 		},
 		"Mismatched organization": {
-			Ctx: AddSessionToContext(context.Background(), Session{
+			Ctx: AddSessionToContext(t.Context(), Session{
 				UserID:               "u1",
 				ActiveOrganizationID: "org2",
 			}),
 			Result: false,
 		},
 		"Matching organization": {
-			Ctx: AddSessionToContext(context.Background(), Session{
+			Ctx: AddSessionToContext(t.Context(), Session{
 				UserID:               "u1",
 				ActiveOrganizationID: "org1",
 			}),
@@ -309,7 +309,7 @@ func Test_FilterOrganizationDocument(t *testing.T) {
 
 	docID := xid.New()
 
-	session := AddSessionToContext(context.Background(), Session{
+	session := AddSessionToContext(t.Context(), Session{
 		UserID:               "u1",
 		ActiveOrganizationID: "org1",
 	})
@@ -319,7 +319,7 @@ func Test_FilterOrganizationDocument(t *testing.T) {
 		Result bool
 	}{
 		"No session in context": {
-			Ctx: wsserver.NewTopicParamsContext(context.Background(), map[string]string{"documentId": docID.String()}),
+			Ctx: wsserver.NewTopicParamsContext(t.Context(), map[string]string{"documentId": docID.String()}),
 		},
 		"No document in context": {
 			Ctx: session,
@@ -328,7 +328,7 @@ func Test_FilterOrganizationDocument(t *testing.T) {
 			Ctx: wsserver.NewTopicParamsContext(session, map[string]string{"documentId": xid.New().String()}),
 		},
 		"Another organization": {
-			Ctx: wsserver.NewTopicParamsContext(AddSessionToContext(context.Background(), Session{
+			Ctx: wsserver.NewTopicParamsContext(AddSessionToContext(t.Context(), Session{
 				UserID:               "u1",
 				ActiveOrganizationID: "org2",
 			}), map[string]string{"documentId": docID.String()}),
@@ -356,25 +356,25 @@ func Test_FilterUser(t *testing.T) {
 		Result bool
 	}{
 		"No session in context": {
-			Ctx:    context.Background(),
+			Ctx:    t.Context(),
 			Result: false,
 		},
 		"Mismatched organization": {
-			Ctx: AddSessionToContext(context.Background(), Session{
+			Ctx: AddSessionToContext(t.Context(), Session{
 				UserID:               "u1",
 				ActiveOrganizationID: "org2",
 			}),
 			Result: false,
 		},
 		"Mismatched user": {
-			Ctx: AddSessionToContext(context.Background(), Session{
+			Ctx: AddSessionToContext(t.Context(), Session{
 				UserID:               "u2",
 				ActiveOrganizationID: "org1",
 			}),
 			Result: false,
 		},
 		"Matching organization and user": {
-			Ctx: AddSessionToContext(context.Background(), Session{
+			Ctx: AddSessionToContext(t.Context(), Session{
 				UserID:               "u1",
 				ActiveOrganizationID: "org1",
 			}),
@@ -399,7 +399,7 @@ func Test_AddSessionToContext(t *testing.T) {
 		ActiveOrganizationID: "org1",
 	}
 
-	got, err := ExtractSessionFromContext(AddSessionToContext(context.Background(), session))
+	got, err := ExtractSessionFromContext(AddSessionToContext(t.Context(), session))
 	require.NoError(t, err)
 	assert.Equal(t, session, got)
 }
@@ -420,12 +420,12 @@ func Test_RequireSession(t *testing.T) {
 		RespJSON string
 	}{
 		"No session in context": {
-			Ctx:      context.Background(),
+			Ctx:      t.Context(),
 			RespCode: http.StatusUnauthorized,
 			RespJSON: `{"code":"account.not_authenticated","message":"not authenticated"}`,
 		},
 		"Session present": {
-			Ctx:      AddSessionToContext(context.Background(), session),
+			Ctx:      AddSessionToContext(t.Context(), session),
 			Result:   session,
 			OK:       true,
 			RespCode: http.StatusOK,
@@ -474,14 +474,14 @@ func Test_RequireRole(t *testing.T) {
 		RespJSON  string
 	}{
 		"No session in context": {
-			Ctx:      context.Background(),
+			Ctx:      t.Context(),
 			DB:       stubDB(org.RoleAdmin, nil),
 			Least:    org.RoleViewer,
 			RespCode: http.StatusUnauthorized,
 			RespJSON: `{"code":"account.not_authenticated","message":"not authenticated"}`,
 		},
 		"Error returned by DB.FetchOrganizationMemberRole": {
-			Ctx:       AddSessionToContext(context.Background(), session),
+			Ctx:       AddSessionToContext(t.Context(), session),
 			DB:        stubDB("", assert.AnError),
 			Least:     org.RoleViewer,
 			RoleCalls: 1,
@@ -489,7 +489,7 @@ func Test_RequireRole(t *testing.T) {
 			RespJSON:  `{"code":"general","message":"internal server error"}`,
 		},
 		"User is no longer a member": {
-			Ctx:       AddSessionToContext(context.Background(), session),
+			Ctx:       AddSessionToContext(t.Context(), session),
 			DB:        stubDB("", sql.ErrNoRows),
 			Least:     org.RoleViewer,
 			RoleCalls: 1,
@@ -497,7 +497,7 @@ func Test_RequireRole(t *testing.T) {
 			RespJSON:  `{"code":"member.forbidden","message":"forbidden"}`,
 		},
 		"Role below the least": {
-			Ctx:       AddSessionToContext(context.Background(), session),
+			Ctx:       AddSessionToContext(t.Context(), session),
 			DB:        stubDB(org.RoleViewer, nil),
 			Least:     org.RoleEditor,
 			RoleCalls: 1,
@@ -505,7 +505,7 @@ func Test_RequireRole(t *testing.T) {
 			RespJSON:  `{"code":"member.forbidden","message":"forbidden"}`,
 		},
 		"Role at the least": {
-			Ctx:       AddSessionToContext(context.Background(), session),
+			Ctx:       AddSessionToContext(t.Context(), session),
 			DB:        stubDB(org.RoleEditor, nil),
 			Least:     org.RoleEditor,
 			Next:      true,
@@ -513,7 +513,7 @@ func Test_RequireRole(t *testing.T) {
 			RespCode:  http.StatusNoContent,
 		},
 		"Role above the least": {
-			Ctx:       AddSessionToContext(context.Background(), session),
+			Ctx:       AddSessionToContext(t.Context(), session),
 			DB:        stubDB(org.RoleAdmin, nil),
 			Least:     org.RoleEditor,
 			Next:      true,
@@ -592,7 +592,7 @@ func Test_FetchRole(t *testing.T) {
 				},
 			}
 
-			res, err := FetchRole(context.Background(), db, session)
+			res, err := FetchRole(t.Context(), db, session)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			calls := db.FetchOrganizationMemberRoleCalls()
@@ -623,11 +623,11 @@ func Test_ExtractSessionFromContext(t *testing.T) {
 		Err    error
 	}{
 		"No session in context": {
-			Ctx: context.Background(),
+			Ctx: t.Context(),
 			Err: httpserver.ErrNotAuthenticated,
 		},
 		"Session present": {
-			Ctx:    AddSessionToContext(context.Background(), session),
+			Ctx:    AddSessionToContext(t.Context(), session),
 			Result: session,
 		},
 	}

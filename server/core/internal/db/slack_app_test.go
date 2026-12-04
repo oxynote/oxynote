@@ -178,7 +178,7 @@ func Test_agent_InsertSlackApp(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.InsertSlackApp(context.Background(), c.App)
+			err := db.InsertSlackApp(t.Context(), c.App)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -264,7 +264,7 @@ func Test_agent_InsertSlackMessage(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.InsertSlackMessage(context.Background(), c.Message)
+			err := db.InsertSlackMessage(t.Context(), c.Message)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -286,7 +286,7 @@ func Test_agent_InsertSlackMessage(t *testing.T) {
 				return
 			}
 
-			res, err := db.FetchSlackMessages(context.Background(), c.Message.OrganizationID)
+			res, err := db.FetchSlackMessages(t.Context(), c.Message.OrganizationID)
 			require.NoError(t, err)
 			require.Len(t, res, c.Remaining)
 
@@ -352,7 +352,7 @@ func Test_agent_FetchSlackMessages(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -418,7 +418,7 @@ func Test_agent_UpdateSlackAppOrganizationID(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.UpdateSlackAppOrganizationID(context.Background(), c.TeamID, c.OrganizationID)
+			err := db.UpdateSlackAppOrganizationID(t.Context(), c.TeamID, c.OrganizationID)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if !c.Result.Valid {
@@ -444,14 +444,14 @@ func Test_agent_FetchSlackAppByTeamID(t *testing.T) {
 	db := prepTempDB(t)
 
 	// error - not found
-	res, err := db.FetchSlackAppByTeamID(context.Background(), "non-existent-team-id")
+	res, err := db.FetchSlackAppByTeamID(t.Context(), "non-existent-team-id")
 	testutil.AssertEqualError(t, sql.ErrNoRows, err)
 	assert.Nil(t, res)
 
 	// success
 	app := prepSlackApps(t, db, 1, nil)[0]
 
-	res, err = db.FetchSlackAppByTeamID(context.Background(), app.TeamID)
+	res, err = db.FetchSlackAppByTeamID(t.Context(), app.TeamID)
 	assert.NoError(t, err)
 	assert.Equal(t, &app, res)
 }
@@ -460,7 +460,7 @@ func Test_agent_FetchSlackAppByOrganizationID(t *testing.T) {
 	db := prepTempDB(t)
 
 	// error - not found
-	res, err := db.FetchSlackAppByOrganizationID(context.Background(), "non-existent-org-id")
+	res, err := db.FetchSlackAppByOrganizationID(t.Context(), "non-existent-org-id")
 	testutil.AssertEqualError(t, sql.ErrNoRows, err)
 	assert.Nil(t, res)
 
@@ -470,7 +470,7 @@ func Test_agent_FetchSlackAppByOrganizationID(t *testing.T) {
 		app.OrganizationID = null.StringFrom(org)
 	})[0]
 
-	res, err = db.FetchSlackAppByOrganizationID(context.Background(), org)
+	res, err = db.FetchSlackAppByOrganizationID(t.Context(), org)
 	assert.NoError(t, err)
 	assert.Equal(t, &app, res)
 }
@@ -508,7 +508,7 @@ func Test_agent_DeleteSlackApp(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -578,7 +578,7 @@ func Test_agent_UnassignSlackAppOrganization(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -653,7 +653,7 @@ func Test_agent_DeleteSlackAppsByOrganizationID(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
