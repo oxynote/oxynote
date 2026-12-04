@@ -175,7 +175,15 @@ func (gd getDocument) Exec(inp Input) (any, error) {
 			return nil, fmt.Errorf("block %s: %w", gd.BlockUID, _errUnknownBlock)
 		}
 
+		// the caller sees only b, so the rest of its base stays as it
+		// last read it.
+		if err := inp.UpsertBaseBlock(gd.BranchID, b); err != nil {
+			return nil, err
+		}
+
 		blocks = []document.Block{b}
+	} else if err := inp.UpsertBase(gd.BranchID, doc.Content); err != nil {
+		return nil, err
 	}
 
 	out := getDocumentResult{
@@ -612,10 +620,6 @@ type DocumentInput interface {
 	// organisation, keyed by document.
 	FetchBranchesByDocument() (map[xid.ID][]document.BranchSummary, error)
 
-	// FetchDocumentBlock should return the block the uid names on the
-	// branch.
-	FetchDocumentBlock(documentID, branchID xid.ID, blockUID string) (document.Block, error)
-
 	// CreateDocument should store the new document.
 	CreateDocument(doc document.Document) error
 
@@ -631,4 +635,14 @@ type DocumentInput interface {
 
 	// ApplyEdit should apply the operations to the branch.
 	ApplyEdit(documentID, branchID xid.ID, ops []edit.Operation) error
+}
+
+// BaseInput stores what the caller last read of a branch.
+type BaseInput interface {
+	// UpsertBase should store content as the caller's base of the branch.
+	UpsertBase(branchID xid.ID, content document.RootBlock) error
+
+	// UpsertBaseBlock should store b in the caller's base of the branch,
+	// leaving the rest of the base as it is.
+	UpsertBaseBlock(branchID xid.ID, b document.Block) error
 }

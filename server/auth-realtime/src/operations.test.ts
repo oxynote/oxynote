@@ -1,6 +1,11 @@
 import { describe, it } from "vitest"
 import * as Y from "yjs"
-import { replaceYdocContent } from "./ydocument.js"
+import { textParagraph } from "./test-helpers.js"
+import {
+	fromXmlElement,
+	replaceYdocContent,
+	toXmlElement,
+} from "./ydocument.js"
 import {
 	applyOperations,
 	type InsertOp,
@@ -11,14 +16,6 @@ import {
 
 const SAMPLE_NAME = "Runbook"
 const SAMPLE_ICON = "lucide:file"
-
-function textParagraph(uid: string, text: string): PMNode {
-	return {
-		type: "paragraph",
-		attrs: { uid },
-		content: [{ type: "text", text }],
-	}
-}
 
 function emptyParagraph(uid: string): PMNode {
 	return { type: "paragraph", attrs: { uid } }
@@ -167,6 +164,12 @@ function blockByUid(doc: Y.Doc, uid: string): Y.XmlElement {
 	return found
 }
 
+// liveBlock returns the block uid names as a writer reading the document
+// now would see it.
+function liveBlock(doc: Y.Doc, uid: string): PMNode {
+	return fromXmlElement(blockByUid(doc, uid))
+}
+
 // getAttributes is declared as a string map, but the runtime keeps
 // whatever value it was given — numbers and arrays included — so
 // assertions widen it once here.
@@ -231,6 +234,224 @@ function placesIn(doc: Y.Doc, gridUid: string): string[] {
 		.sort()
 }
 
+// servicesTable is a table of services and their owners. withDb adds
+// the row r3 the writer adds in the replace tests.
+function servicesTable(withDb = false): PMNode {
+	const row = (
+		uid: string,
+		type: string,
+		...texts: string[]
+	): PMNode => ({
+		type: "tableRow",
+		attrs: { uid },
+		content: texts.map((text, i) => ({
+			type,
+			attrs: { uid: `${uid}-${String(i)}` },
+			content: [textParagraph(`${uid}-${String(i)}-p`, text)],
+		})),
+	})
+
+	return {
+		type: "table",
+		attrs: { uid: "services" },
+		content: [
+			row("r0", "tableHeader", "Service", "Owner"),
+			row("r1", "tableCell", "api", "Ada"),
+			row("r2", "tableCell", "web", "Bo"),
+			...(withDb ? [row("r3", "tableCell", "db", "Cy")] : []),
+		],
+	}
+}
+
+// replica returns a person's editor in sync with doc.
+function replica(doc: Y.Doc): Y.Doc {
+	const copy = new Y.Doc()
+	Y.applyUpdate(copy, Y.encodeStateAsUpdate(doc))
+
+	return copy
+}
+
+function sync(from: Y.Doc, to: Y.Doc): void {
+	Y.applyUpdate(to, Y.encodeStateAsUpdate(from, Y.encodeStateVector(to)))
+}
+
+// typeAtEnd appends text to the paragraph uid names.
+function typeAtEnd(doc: Y.Doc, uid: string, text: string): void {
+	const line = blockByUid(doc, uid).get(0) as Y.XmlText
+	line.insert(line.length, text)
+}
+
+// Change is one edit a person or the writer makes to a table.
+type Change =
+	| { kind: "text"; row: number; col: number }
+	| { kind: "addRow"; at: number }
+	| { kind: "deleteRow"; row: number }
+	| { kind: "addColumn"; at: number }
+
+interface Cell {
+	uid: string
+	text: string
+}
+
+interface Row {
+	uid: string
+	cells: Cell[]
+}
+
+// ConcurrentEdits is what a person and the writer each do to one table.
+interface ConcurrentEdits {
+	person: Change[]
+	writer: Change[]
+	personSyncsLate: boolean
+}
+
+// itemAt returns the item at index, wrapping around the list.
+function itemAt<T>(list: T[], index: number): T {
+	const item = list[index % list.length]
+
+	if (item === undefined) {
+		throw new Error("itemAt on an empty list")
+	}
+
+	return item
+}
+
+function tableRows(rows: number, cols: number): Row[] {
+	return Array.from({ length: rows }, (_, r) => ({
+		uid: `r${String(r)}`,
+		cells: Array.from({ length: cols }, (_, c) => ({
+			uid: `r${String(r)}x${String(c)}`,
+			text: `v${String(r)}`,
+		})),
+	}))
+}
+
+// tableCell returns a cell of type, its one line holding text.
+function tableCell(type: string, uid: string, text: string): PMNode {
+	return {
+		type,
+		attrs: { uid, colspan: 1, rowspan: 1 },
+		content: [textParagraph(`${uid}p`, text)],
+	}
+}
+
+function buildTable(rows: Row[]): PMNode {
+	return {
+		type: "table",
+		attrs: { uid: "t" },
+		content: rows.map((row, r) => ({
+			type: "tableRow",
+			attrs: { uid: row.uid },
+			content: row.cells.map((cell) =>
+				tableCell(
+					r === 0 ? "tableHeader" : "tableCell",
+					cell.uid,
+					cell.text,
+				),
+			),
+		})),
+	}
+}
+
+// moveFirstColumnLast moves a table's first column to its end, as the
+// editor's column move does.
+function moveFirstColumnLast(table: Y.XmlElement): void {
+	for (const row of table.toArray() as Y.XmlElement[]) {
+		const cell = row.get(0) as Y.XmlElement
+		const copy = toXmlElement(fromXmlElement(cell))
+		row.delete(0, 1)
+		row.insert(row.length, [copy])
+	}
+}
+
+// tableTexts returns the text of each cell of table t, row by row.
+function tableTexts(doc: Y.Doc): string[][] {
+	const rows = (findBlock(doc, "t")?.toArray() ?? []) as Y.XmlElement[]
+
+	return rows.map((row) =>
+		(row.toArray() as Y.XmlElement[]).map((cell) => {
+			const line = (cell.get(0) as Y.XmlElement).get(0)
+
+			return line instanceof Y.XmlText ? line.toJSON() : ""
+		}),
+	)
+}
+
+// applyPersonChanges changes a replica the way an editor would. It returns
+// the cells whose text changed.
+function applyPersonChanges(doc: Y.Doc, changes: Change[]): string[] {
+	const table = findBlock(doc, "t")
+	const edited: string[] = []
+
+	for (const change of changes) {
+		const rows = (table?.toArray() ?? []) as Y.XmlElement[]
+
+		if (change.kind === "text") {
+			const row = itemAt(rows, change.row)
+			const cell = row.get(
+				change.col % row.length,
+			) as Y.XmlElement
+			const line = (cell.get(0) as Y.XmlElement).get(
+				0,
+			) as Y.XmlText
+
+			line.insert(line.length, " person")
+			edited.push(String(cell.getAttribute("uid")))
+		} else if (change.kind === "deleteRow" && rows.length > 2) {
+			table?.delete(1 + (change.row % (rows.length - 1)), 1)
+		}
+	}
+
+	return edited
+}
+
+// applyWriterChanges changes rows the way the writer would. It returns
+// the cells whose text changed and the rows it added.
+function applyWriterChanges(rows: Row[], changes: Change[]) {
+	const edited: string[] = []
+	const added = new Set<string>()
+
+	changes.forEach((change, i) => {
+		const cols = itemAt(rows, 0).cells.length
+		const id = String(i)
+
+		if (change.kind === "text") {
+			const cell = itemAt(
+				itemAt(rows, change.row).cells,
+				change.col,
+			)
+
+			cell.text += " writer"
+			edited.push(cell.uid)
+		} else if (change.kind === "addRow") {
+			rows.splice(1 + (change.at % rows.length), 0, {
+				uid: `new${id}`,
+				cells: Array.from({ length: cols }, (_, c) => ({
+					uid: `new${id}x${String(c)}`,
+					text: "new",
+				})),
+			})
+			added.add(`new${id}`)
+		} else if (change.kind === "deleteRow" && rows.length > 2) {
+			const [gone] = rows.splice(
+				1 + (change.row % (rows.length - 1)),
+				1,
+			)
+
+			added.delete(gone?.uid ?? "")
+		} else if (change.kind === "addColumn") {
+			rows.forEach((row, r) =>
+				row.cells.splice(change.at % (cols + 1), 0, {
+					uid: `col${id}r${String(r)}`,
+					text: "col",
+				}),
+			)
+		}
+	})
+
+	return { edited, added }
+}
+
 describe("applyOperations", () => {
 	it("applies nothing when one operation fails", ({ expect }) => {
 		const doc = docWith(sampleBlocks())
@@ -272,8 +493,8 @@ describe("applyOperations", () => {
 				{
 					index: 0,
 					message:
-						`block_uid ${input} is a table row or cell. Replace a ` +
-						"cell with one cell of its kind, or change the table through its id",
+						`block_uid ${input} is a table row or cell. Change ` +
+						"the table through its id",
 				},
 			],
 		})
@@ -839,6 +1060,465 @@ describe("applyOperations", () => {
 	})
 
 	describe("replace", () => {
+		it.for([
+			{
+				name: "edits of different cells",
+				input: {
+					person: [
+						{
+							kind: "text",
+							row: 1,
+							col: 0,
+						},
+					],
+					writer: [
+						{
+							kind: "text",
+							row: 2,
+							col: 1,
+						},
+					],
+					personSyncsLate: false,
+				},
+				expected: [
+					["v0", "v0"],
+					["v1 person", "v1"],
+					["v2", "v2 writer"],
+				],
+			},
+			{
+				name: "edits of one cell, which the writer wins",
+				input: {
+					person: [
+						{
+							kind: "text",
+							row: 1,
+							col: 0,
+						},
+					],
+					writer: [
+						{
+							kind: "text",
+							row: 1,
+							col: 0,
+						},
+					],
+					personSyncsLate: false,
+				},
+				expected: [
+					["v0", "v0"],
+					["v1 writer", "v1"],
+					["v2", "v2"],
+				],
+			},
+			{
+				name: "a row the person deleted and the writer edited",
+				input: {
+					person: [{ kind: "deleteRow", row: 0 }],
+					writer: [
+						{
+							kind: "text",
+							row: 1,
+							col: 0,
+						},
+					],
+					personSyncsLate: false,
+				},
+				expected: [
+					["v0", "v0"],
+					["v2", "v2"],
+				],
+			},
+			{
+				name: "a row the writer deleted and the person edited",
+				input: {
+					person: [
+						{
+							kind: "text",
+							row: 1,
+							col: 0,
+						},
+					],
+					writer: [{ kind: "deleteRow", row: 0 }],
+					personSyncsLate: false,
+				},
+				expected: [
+					["v0", "v0"],
+					["v2", "v2"],
+				],
+			},
+			{
+				name: "a cell edit and a row the writer added",
+				input: {
+					person: [
+						{
+							kind: "text",
+							row: 2,
+							col: 1,
+						},
+					],
+					writer: [{ kind: "addRow", at: 1 }],
+					personSyncsLate: false,
+				},
+				expected: [
+					["v0", "v0"],
+					["v1", "v1"],
+					["new", "new"],
+					["v2", "v2 person"],
+				],
+			},
+			{
+				name: "a cell edit and a column the writer added",
+				input: {
+					person: [
+						{
+							kind: "text",
+							row: 1,
+							col: 1,
+						},
+					],
+					writer: [{ kind: "addColumn", at: 1 }],
+					personSyncsLate: false,
+				},
+				expected: [
+					["v0", "col", "v0"],
+					["v1", "col", "v1 person"],
+					["v2", "col", "v2"],
+				],
+			},
+			{
+				name: "a person's edits that arrive after the replace",
+				input: {
+					person: [
+						{
+							kind: "text",
+							row: 1,
+							col: 0,
+						},
+						{ kind: "deleteRow", row: 1 },
+					],
+					writer: [
+						{ kind: "addRow", at: 0 },
+						{
+							kind: "text",
+							row: 2,
+							col: 1,
+						},
+					],
+					personSyncsLate: true,
+				},
+				expected: [
+					["v0", "v0"],
+					["new", "new"],
+					["v1 person", "v1 writer"],
+				],
+			},
+		] satisfies {
+			name: string
+			input: ConcurrentEdits
+			expected: string[][]
+		}[])(
+			"keeps each side's table edits and converges: $name",
+			({ input, expected }, { expect }) => {
+				const base = buildTable(tableRows(3, 2))
+				const doc = docWith([base])
+				const person = replica(doc)
+				applyPersonChanges(person, input.person)
+
+				if (!input.personSyncsLate) {
+					sync(person, doc)
+				}
+
+				const writerRows = tableRows(3, 2)
+				applyWriterChanges(writerRows, input.writer)
+
+				const result = applyOperations(doc, [
+					{
+						kind: "replace",
+						block_uid: "t",
+						block: buildTable(writerRows),
+						base,
+					},
+				])
+				sync(person, doc)
+				sync(doc, person)
+
+				expect(result.errors).toEqual([])
+				expect(tableTexts(doc)).toEqual(expected)
+				expect(
+					person
+						.getXmlFragment("content")
+						.toJSON(),
+				).toBe(doc.getXmlFragment("content").toJSON())
+			},
+		)
+
+		it.for([
+			{
+				name: "a row the person added and a column the writer added",
+				input: {
+					person: (table: Y.XmlElement) => {
+						table.insert(2, [
+							toXmlElement({
+								type: "tableRow",
+								attrs: {
+									uid: "pr",
+								},
+								content: [
+									tableCell(
+										"tableCell",
+										"pr0",
+										"p",
+									),
+									tableCell(
+										"tableCell",
+										"pr1",
+										"p",
+									),
+								],
+							}),
+						])
+					},
+					writer: [
+						{ kind: "addColumn", at: 1 },
+					] satisfies Change[],
+				},
+			},
+			{
+				name: "a column the person added and a row the writer added",
+				input: {
+					person: (table: Y.XmlElement) => {
+						;(
+							table.toArray() as Y.XmlElement[]
+						).forEach((row, r) => {
+							row.insert(1, [
+								toXmlElement(
+									tableCell(
+										r ===
+											0
+											? "tableHeader"
+											: "tableCell",
+										`pc${String(r)}`,
+										"p",
+									),
+								),
+							])
+						})
+					},
+					writer: [
+						{ kind: "addRow", at: 1 },
+					] satisfies Change[],
+				},
+			},
+			{
+				name: "a column the person moved and a cell the writer edited",
+				input: {
+					person: moveFirstColumnLast,
+					writer: [
+						{
+							kind: "text",
+							row: 1,
+							col: 0,
+						},
+					] satisfies Change[],
+				},
+			},
+			{
+				name: "a column the person moved and a row the writer added",
+				input: {
+					person: moveFirstColumnLast,
+					writer: [
+						{ kind: "addRow", at: 1 },
+					] satisfies Change[],
+				},
+			},
+			{
+				name: "a row the person moved and a cell the writer edited",
+				input: {
+					person: (table: Y.XmlElement) => {
+						const row = table.get(
+							1,
+						) as Y.XmlElement
+						const copy = toXmlElement(
+							fromXmlElement(row),
+						)
+						table.delete(1, 1)
+						table.insert(2, [copy])
+					},
+					writer: [
+						{
+							kind: "text",
+							row: 2,
+							col: 1,
+						},
+					] satisfies Change[],
+				},
+			},
+		])(
+			"refuses a merge after a person changed the table's shape: $name",
+			({ input }, { expect }) => {
+				const base = buildTable(tableRows(3, 2))
+				const doc = docWith([base])
+				const before = doc
+					.getXmlFragment("content")
+					.toJSON()
+				const person = replica(doc)
+				const table = findBlock(person, "t")
+
+				if (!table) {
+					throw new Error("no table")
+				}
+
+				input.person(table)
+				sync(person, doc)
+
+				const live = doc
+					.getXmlFragment("content")
+					.toJSON()
+				const writerRows = tableRows(3, 2)
+				applyWriterChanges(writerRows, input.writer)
+
+				const result = applyOperations(doc, [
+					{
+						kind: "replace",
+						block_uid: "t",
+						block: buildTable(writerRows),
+						base,
+					},
+				])
+
+				expect(result.errors).toEqual([
+					{
+						index: 0,
+						message: "the table's rows or columns changed while you wrote it; call get_document for the branch, then send the write again",
+					},
+				])
+				expect(live).not.toBe(before)
+				expect(
+					doc.getXmlFragment("content").toJSON(),
+				).toBe(live)
+			},
+		)
+
+		it("keeps an edit made after the writer read the block", ({
+			expect,
+		}) => {
+			const doc = docWith([servicesTable()])
+			const person = replica(doc)
+			typeAtEnd(person, "r1-1-p", " (on call)")
+			sync(person, doc)
+
+			const result = applyOperations(doc, [
+				{
+					kind: "replace",
+					block_uid: "services",
+					block: servicesTable(true),
+					base: servicesTable(),
+				},
+			])
+
+			expect.soft(result.errors).toEqual([])
+			expect.soft(serialize(blockByUid(doc, "r3"))).toContain(
+				">db<",
+			)
+			expect.soft(
+				serialize(blockByUid(doc, "r1-1")),
+			).toContain(">Ada (on call)<")
+		})
+
+		it("keeps a person's typing that arrives after the replace", ({
+			expect,
+		}) => {
+			const doc = docWith([servicesTable()])
+			const person = replica(doc)
+			typeAtEnd(person, "r2-1-p", " and Di")
+
+			const result = applyOperations(doc, [
+				{
+					kind: "replace",
+					block_uid: "services",
+					block: servicesTable(true),
+					base: servicesTable(),
+				},
+			])
+			sync(person, doc)
+			sync(doc, person)
+
+			expect.soft(result.errors).toEqual([])
+			expect.soft(
+				serialize(blockByUid(doc, "r2-1")),
+			).toContain(">Bo and Di<")
+			expect.soft(serialize(blockByUid(doc, "r3"))).toContain(
+				">db<",
+			)
+			expect.soft(
+				person.getXmlFragment("content").toJSON(),
+			).toBe(doc.getXmlFragment("content").toJSON())
+		})
+
+		it("changes a kept block in place", ({ expect }) => {
+			const doc = docWith(sampleBlocks())
+			const nested = blockByUid(doc, "nested")
+
+			const result = applyOperations(doc, [
+				{
+					kind: "replace",
+					block_uid: "callout",
+					base: liveBlock(doc, "callout"),
+					block: {
+						type: "calloutBlock",
+						attrs: {
+							uid: "callout",
+							icon: "lucide:flame",
+						},
+						content: [
+							textParagraph(
+								"nested",
+								"Nested line",
+							),
+						],
+					},
+				},
+			])
+
+			expect.soft(result.errors).toEqual([])
+			expect.soft(blockByUid(doc, "callout").get(0)).toBe(
+				nested,
+			)
+			expect.soft(
+				attrsOf(blockByUid(doc, "callout")).icon,
+			).toBe("lucide:flame")
+		})
+
+		it("refuses a kept block the schema does not take", ({
+			expect,
+		}) => {
+			const doc = docWith(sampleBlocks())
+
+			const result = applyOperations(doc, [
+				{
+					kind: "replace",
+					block_uid: "intro",
+					base: liveBlock(doc, "intro"),
+					block: {
+						type: "paragraph",
+						attrs: { uid: "intro" },
+						content: [
+							textParagraph(
+								"inner",
+								"Inner",
+							),
+						],
+					},
+				},
+			])
+
+			expect.soft(result.errors).toHaveLength(1)
+			expect.soft(
+				serialize(blockByUid(doc, "intro")),
+			).toContain(">Intro line<")
+		})
+
 		it("refuses a block its container does not take, leaving the old one", ({
 			expect,
 		}) => {
@@ -847,6 +1527,7 @@ describe("applyOperations", () => {
 				{
 					kind: "replace",
 					block_uid: "nested",
+					base: liveBlock(doc, "nested"),
 					block: {
 						type: "heading",
 						attrs: {
@@ -882,6 +1563,7 @@ describe("applyOperations", () => {
 				{
 					kind: "replace",
 					block_uid: "callout",
+					base: liveBlock(doc, "callout"),
 					block: textParagraph("fresh", "Fresh"),
 				},
 			])
@@ -899,6 +1581,7 @@ describe("applyOperations", () => {
 				{
 					kind: "replace",
 					block_uid: "nested",
+					base: liveBlock(doc, "nested"),
 					block: textParagraph("fresh", "Fresh"),
 				},
 			])
@@ -913,40 +1596,11 @@ describe("applyOperations", () => {
 			])
 		})
 
-		it("swaps a table cell for one of its kind, keeping the rest of the table", ({
-			expect,
-		}) => {
-			const doc = docWith([tableBlock()])
-			const header = findBlock(doc, "header")
-
-			const result = applyOperations(doc, [
-				{
-					kind: "replace",
-					block_uid: "cell",
-					block: {
-						type: "tableCell",
-						attrs: { uid: "cell" },
-						content: [
-							textParagraph(
-								"cell-p",
-								"Atlas",
-							),
-						],
-					},
-				},
-			])
-
-			expect.soft(result.errors).toEqual([])
-			expect.soft(blockByUid(doc, "row").get(0)).toBe(
-				blockByUid(doc, "cell"),
-			)
-			expect.soft(
-				serialize(blockByUid(doc, "cell-p")),
-			).toContain(">Atlas<")
-			expect.soft(findBlock(doc, "header")).toBe(header)
-		})
-
 		it.for([
+			{
+				name: "a cell by one of its kind",
+				input: { uid: "cell", type: "tableCell" },
+			},
 			{
 				name: "a cell by a header cell",
 				input: { uid: "cell", type: "tableHeader" },
@@ -962,6 +1616,7 @@ describe("applyOperations", () => {
 				{
 					kind: "replace",
 					block_uid: input.uid,
+					base: liveBlock(doc, input.uid),
 					block: {
 						type: input.type,
 						attrs: { uid: input.uid },
@@ -970,8 +1625,8 @@ describe("applyOperations", () => {
 			])
 
 			expect(result.errors[0]?.message).toBe(
-				`block_uid ${input.uid} is a table row or cell. Replace a ` +
-					"cell with one cell of its kind, or change the table through its id",
+				`block_uid ${input.uid} is a table row or cell. Change ` +
+					"the table through its id",
 			)
 		})
 
@@ -983,6 +1638,7 @@ describe("applyOperations", () => {
 				{
 					kind: "replace",
 					block_uid: "ghost",
+					base: textParagraph("ghost", "Ghost"),
 					block: textParagraph("fresh", "Fresh"),
 				},
 			])
@@ -1724,6 +2380,7 @@ describe("applyOperations", () => {
 				{
 					kind: "replace",
 					block_uid: "a",
+					base: liveBlock(doc, "a"),
 					block: gridBlock("a", {
 						title: "Renamed",
 						widePosX: 12,
@@ -1762,6 +2419,7 @@ describe("applyOperations", () => {
 				{
 					kind: "replace",
 					block_uid: "a",
+					base: liveBlock(doc, "a"),
 					block: gridBlock("a", {
 						width: 12,
 						height: 1,
@@ -1807,6 +2465,7 @@ describe("applyOperations", () => {
 				{
 					kind: "replace",
 					block_uid: "a",
+					base: liveBlock(doc, "a"),
 					block: gridBlock("a", {
 						title: "Renamed",
 						queries: [
@@ -1833,6 +2492,7 @@ describe("applyOperations", () => {
 				{
 					kind: "replace",
 					block_uid: "b",
+					base: liveBlock(doc, "b"),
 					block: {
 						type: "logBlock",
 						attrs: {
@@ -1877,6 +2537,7 @@ describe("applyOperations", () => {
 				{
 					kind: "replace",
 					block_uid: "a",
+					base: liveBlock(doc, "a"),
 					block: gridBlock("n"),
 				},
 			])

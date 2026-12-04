@@ -299,7 +299,7 @@ func Test_einoTool_Title(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			db := stubContentDB(nil)
+			db := stubContentDB()
 
 			got := newEinoTool(c.Tool, testDeps(db, nil, nil)).Title(context.Background(), json.RawMessage(c.Args))
 			assert.Len(t, db.FetchDocumentByBranchIDCalls(), c.FetchDocumentByBranchIDCalls)

@@ -63,6 +63,10 @@ var _contentDescription = "The blocks as XML, one element per block, with all te
 // a grid. insert_blocks and move_block share it.
 var _gridPositionDescription = "above and below need a reference block in a <grid>, where before and after are its left and right."
 
+// _errChangedBlock is what replace_blocks reports when it would write a
+// block whole that changed since the caller read it.
+var _errChangedBlock = errors.New("this write replaces a block whole, and someone changed it since your last get_document; call get_document for the branch, then send the write again built on what it returns")
+
 // _errGridReplaced is what replace_blocks reports for a grid. A list of
 // blocks cannot say whether a block sits beside or below another, so a
 // grid changes one block at a time. The message names the tools that do.
@@ -138,6 +142,10 @@ func (ib insertBlocks) Summary(inp DescribeInput) (ActionSummary, error) {
 		return ActionSummary{}, fmt.Errorf("fetching document: %w", err)
 	}
 
+	if nw, ok := ib.findNestedInsert(doc); ok {
+		return nw.summary(inp, NameInsertBlocks, fmt.Sprintf("Insert content %s a block in %s", ib.Position, doc.Title()))
+	}
+
 	blocks, err := markup.Build(ib.Content, document.Block{})
 	if err != nil {
 		return ActionSummary{}, err
@@ -164,6 +172,15 @@ func (ib insertBlocks) Summary(inp DescribeInput) (ActionSummary, error) {
 
 // Exec builds the blocks and inserts them in one batch.
 func (ib insertBlocks) Exec(inp Input) (any, error) {
+	doc, err := inp.FetchBranch(ib.DocumentID, ib.BranchID)
+	if err != nil {
+		return nil, fmt.Errorf("fetching document: %w", err)
+	}
+
+	if nw, ok := ib.findNestedInsert(doc); ok {
+		return nw.exec(inp)
+	}
+
 	// the zero block gives no id a block to keep, so every element is new.
 	blocks, err := markup.Build(ib.Content, document.Block{})
 	if err != nil {
@@ -179,6 +196,24 @@ func (ib insertBlocks) Exec(inp Input) (any, error) {
 	}
 
 	return blockIDsResult{BlockUIDs: markup.IDs(blocks)}, nil
+}
+
+// findNestedInsert returns the write that inserts beside a table row or
+// cell, or a param. It reports false for any other reference, and for a
+// position other than before or after.
+func (ib insertBlocks) findNestedInsert(doc *document.Document) (nestedWrite, bool) {
+	var pos markup.Position
+
+	switch ib.Position {
+	case _positionBefore:
+		pos = markup.PositionBefore
+	case _positionAfter:
+		pos = markup.PositionAfter
+	default:
+		return nestedWrite{}, false
+	}
+
+	return findNestedWrite(ib.docTarget, doc, ib.ReferenceBlockUID, ib.Content, pos)
 }
 
 // insertOps returns the operations that insert blocks, at least one, at
@@ -214,7 +249,7 @@ func (replaceBlocks) Info() Info {
 	return Info{
 		Name:        NameReplaceBlocks,
 		Traits:      Traits{Write: true, Overwrites: true, Role: org.RoleEditor},
-		Description: "Replace one block with the blocks in content, in the XML insert_blocks describes. Returns the ids of the written blocks, in the order of the XML. Start from the block's current XML: read it with get_document, with block_uid to narrow the read, or reuse what you wrote since the user's last message, matched to the ids the write returned. Then edit it and send it back. Keep the id of every element that stays, so it keeps its comments, hooks and files, and unchanged content stays as stored. An element without an id is new. An id from outside the replaced block is refused, and so is a <grid>.",
+		Description: "Replace one block with the blocks in content, in the XML insert_blocks describes. Returns the ids of the written blocks, in the order of the XML. Start from the block's current XML: read it with get_document, with block_uid to narrow the read, or reuse what you wrote since your last get_document of the branch, matched to the ids the write returned. Then edit it and send it back. Keep the id of every element that stays, so it keeps its comments, hooks and files, and unchanged content stays as stored. An element without an id is new. An id from outside the replaced block is refused, and so is a <grid>.",
 		Properties: map[string]any{
 			"document_id": map[string]any{"type": "string", "description": _documentIDDescription},
 			"branch_id":   map[string]any{"type": "string", "description": _writeBranchIDDescription},
@@ -249,19 +284,11 @@ func (rb replaceBlocks) Summary(inp DescribeInput) (ActionSummary, error) {
 		return ActionSummary{}, fmt.Errorf("fetching document: %w", err)
 	}
 
-	// the markup is built as Exec builds it, against the replaced
-	// block only, so the user is not asked to approve a write that is
-	// then refused.
-	target, ok := doc.Content.FindByUID(rb.BlockUID)
-	if !ok {
-		return ActionSummary{}, fmt.Errorf("block %s: %w", rb.BlockUID, _errUnknownBlock)
+	if nw, ok := findNestedWrite(rb.docTarget, doc, rb.BlockUID, rb.Content, markup.PositionInstead); ok {
+		return nw.summary(inp, NameReplaceBlocks, "Replace a block in "+doc.Title())
 	}
 
-	if target.Type.IsGrid() {
-		return ActionSummary{}, _errGridReplaced
-	}
-
-	blocks, err := markup.Build(rb.Content, target)
+	_, blocks, err := rb.buildReplacement(inp, doc)
 	if err != nil {
 		return ActionSummary{}, err
 	}
@@ -276,18 +303,16 @@ func (rb replaceBlocks) Summary(inp DescribeInput) (ActionSummary, error) {
 
 // Exec builds the replacement and writes it where the block was.
 func (rb replaceBlocks) Exec(inp Input) (any, error) {
-	target, err := inp.FetchDocumentBlock(rb.DocumentID, rb.BranchID, rb.BlockUID)
+	doc, err := inp.FetchBranch(rb.DocumentID, rb.BranchID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("fetching document: %w", err)
 	}
 
-	if target.Type.IsGrid() {
-		return nil, _errGridReplaced
+	if nw, ok := findNestedWrite(rb.docTarget, doc, rb.BlockUID, rb.Content, markup.PositionInstead); ok {
+		return nw.exec(inp)
 	}
 
-	// only the replaced block's ids can be kept. Another block stays
-	// where it is, so keeping its id would put it in the document twice.
-	blocks, err := markup.Build(rb.Content, target)
+	base, blocks, err := rb.buildReplacement(inp, doc)
 	if err != nil {
 		return nil, err
 	}
@@ -296,11 +321,80 @@ func (rb replaceBlocks) Exec(inp Input) (any, error) {
 		return nil, err
 	}
 
-	if err := inp.ApplyEdit(rb.DocumentID, rb.BranchID, insertAfterPrevious(edit.Replace(rb.BlockUID, blocks[0]), blocks)); err != nil {
+	if err := inp.ApplyEdit(rb.DocumentID, rb.BranchID, insertAfterPrevious(edit.Replace(rb.BlockUID, blocks[0], base), blocks)); err != nil {
 		return nil, err
 	}
 
 	return blockIDsResult{BlockUIDs: markup.IDs(blocks)}, nil
+}
+
+// buildReplacement returns the replaced block as the caller's base holds
+// it, and the blocks content builds against it. Summary and Exec both
+// build this way, so the user is not asked to approve a write that is
+// then refused.
+func (rb replaceBlocks) buildReplacement(inp DescribeInput, doc *document.Document) (document.Block, []document.Block, error) {
+	target, ok := doc.Content.FindByUID(rb.BlockUID)
+	if !ok {
+		return document.Block{}, nil, fmt.Errorf("block %s: %w", rb.BlockUID, _errUnknownBlock)
+	}
+
+	if target.Type.IsGrid() {
+		return document.Block{}, nil, _errGridReplaced
+	}
+
+	base, err := inp.FetchBaseBlock(rb.BranchID, target)
+	if err != nil {
+		return document.Block{}, nil, err
+	}
+
+	// only the replaced block's ids can be kept. Another block stays
+	// where it is, so keeping its id would put it in the document twice.
+	blocks, err := markup.Build(rb.Content, base)
+	if err != nil {
+		return document.Block{}, nil, err
+	}
+
+	// the realtime service merges only a block that keeps its id and
+	// type outside a grid. It writes any other block whole, so the write
+	// is refused when a person changed the block since the caller's read,
+	// up to their latest keystroke. Otherwise the kept parts come from the
+	// live block, with the state the markup does not show.
+	if uid, hasUID := blocks[0].UID(); !hasUID || uid != rb.BlockUID || blocks[0].Type != target.Type || inGrid(doc.Content.Content, rb.BlockUID) {
+		live, err := inp.FetchLiveBranch(rb.DocumentID, rb.BranchID)
+		if err != nil {
+			return document.Block{}, nil, err
+		}
+
+		if target, ok = live.Content.FindByUID(rb.BlockUID); !ok {
+			return document.Block{}, nil, fmt.Errorf("block %s: %w", rb.BlockUID, _errUnknownBlock)
+		}
+
+		if markup.Render([]document.Block{base}) != markup.Render([]document.Block{target}) {
+			return document.Block{}, nil, _errChangedBlock
+		}
+
+		if blocks, err = markup.Build(rb.Content, target); err != nil {
+			// NOCOV: base and target render the same, so the markup builds against both.
+			return document.Block{}, nil, err
+		}
+	}
+
+	return base, blocks, nil
+}
+
+// inGrid reports whether uid names a block inside a grid among blocks.
+func inGrid(blocks []document.Block, uid string) bool {
+	for _, b := range blocks {
+		if b.Type.IsGrid() && (document.RootBlock{Content: b.Content}).HasBlock(uid) {
+			return true
+		}
+
+		if inGrid(b.Content, uid) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // deleteBlock removes a block from a document.
@@ -346,6 +440,10 @@ func (db deleteBlock) Summary(inp DescribeInput) (ActionSummary, error) {
 		return ActionSummary{}, fmt.Errorf("fetching document: %w", err)
 	}
 
+	if nw, ok := findNestedWrite(db.docTarget, doc, db.BlockUID, "", markup.PositionInstead); ok {
+		return nw.summary(inp, NameDeleteBlock, "Delete a block in "+doc.Title())
+	}
+
 	return ActionSummary{
 		Tool:         NameDeleteBlock,
 		DocumentID:   doc.ID,
@@ -356,6 +454,19 @@ func (db deleteBlock) Summary(inp DescribeInput) (ActionSummary, error) {
 
 // Exec removes the block.
 func (db deleteBlock) Exec(inp Input) (any, error) {
+	doc, err := inp.FetchBranch(db.DocumentID, db.BranchID)
+	if err != nil {
+		return nil, fmt.Errorf("fetching document: %w", err)
+	}
+
+	if nw, ok := findNestedWrite(db.docTarget, doc, db.BlockUID, "", markup.PositionInstead); ok {
+		if _, err := nw.exec(inp); err != nil {
+			return nil, err
+		}
+
+		return deleteBlockResult{Deleted: db.BlockUID}, nil
+	}
+
 	if err := inp.ApplyEdit(db.DocumentID, db.BranchID, []edit.Operation{edit.Delete(db.BlockUID)}); err != nil {
 		return nil, err
 	}
@@ -480,6 +591,113 @@ func (mb moveBlock) Exec(inp Input) (any, error) {
 	}
 
 	return blockIDsResult{BlockUIDs: []string{mb.BlockUID}}, nil
+}
+
+// nestedWrite is a write to a table row or cell, or a param. These
+// change only with the block holding them, so the write replaces that
+// block whole.
+type nestedWrite struct {
+	docTarget
+
+	// doc is the document the write goes to.
+	doc *document.Document
+
+	// holder is the block holding uid, as stored.
+	holder document.Block
+
+	// holderUID is the uid of holder.
+	holderUID string
+
+	// uid is the row, cell or param the write is aimed at.
+	uid string
+
+	// content is the markup written at uid.
+	content string
+
+	// pos is where content goes against uid.
+	pos markup.Position
+}
+
+// findNestedWrite returns the write of content at uid when uid names a
+// table row or cell, or a param, in doc.
+func findNestedWrite(t docTarget, doc *document.Document, uid, content string, pos markup.Position) (nestedWrite, bool) {
+	b, ok := doc.Content.FindByUID(uid)
+	if !ok {
+		return nestedWrite{}, false
+	}
+
+	switch b.Type {
+	case document.BlockNodeTableRow, document.BlockNodeTableHeader, document.BlockNodeTableCell, document.BlockNodeParamListItem:
+	default:
+		return nestedWrite{}, false
+	}
+
+	holder, found := markup.Readable(doc.Content.Content, uid)
+	holderUID, hasUID := holder.UID()
+
+	if !found || !hasUID {
+		return nestedWrite{}, false
+	}
+
+	return nestedWrite{
+		docTarget: t,
+		doc:       doc,
+		holder:    holder,
+		holderUID: holderUID,
+		uid:       uid,
+		content:   content,
+		pos:       pos,
+	}, true
+}
+
+// summary describes the write with text after building it as exec
+// does.
+func (nw nestedWrite) summary(inp DescribeInput, tool Name, text string) (ActionSummary, error) {
+	if _, _, _, err := nw.rebuildHolder(inp); err != nil {
+		return ActionSummary{}, err
+	}
+
+	return ActionSummary{
+		Tool:         tool,
+		DocumentID:   nw.doc.ID,
+		DocumentName: nw.doc.DocumentName,
+		Summary:      text,
+	}, nil
+}
+
+// exec replaces the holder with content placed at uid. It returns the
+// ids content wrote.
+func (nw nestedWrite) exec(inp Input) (blockIDsResult, error) {
+	base, rebuilt, written, err := nw.rebuildHolder(inp)
+	if err != nil {
+		return blockIDsResult{}, err
+	}
+
+	if err := inp.CheckDataSources([]document.Block{rebuilt}); err != nil {
+		return blockIDsResult{}, err
+	}
+
+	if err := inp.ApplyEdit(nw.DocumentID, nw.BranchID, []edit.Operation{edit.Replace(nw.holderUID, rebuilt, base)}); err != nil {
+		return blockIDsResult{}, err
+	}
+
+	return blockIDsResult{BlockUIDs: written}, nil
+}
+
+// rebuildHolder returns the holder as the caller's base holds it, that
+// block rebuilt with content placed at uid, and the ids content wrote.
+func (nw nestedWrite) rebuildHolder(inp DescribeInput) (document.Block, document.Block, []string, error) {
+	base, err := inp.FetchBaseBlock(nw.BranchID, nw.holder)
+	if err != nil {
+		return document.Block{}, document.Block{}, nil, err
+	}
+
+	rebuilt, written, err := markup.Rebuild(base, nw.uid, nw.content, nw.pos)
+	if err != nil {
+		return document.Block{}, document.Block{}, nil, err
+	}
+
+	return base, rebuilt, written, nil
 }
 
 // blockIDsResult is what a block insert, replace or move returns.

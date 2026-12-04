@@ -2,6 +2,7 @@ import * as Y from "yjs"
 import { ProsemirrorTransformer } from "@hocuspocus/transformer"
 import { getSchema } from "@tiptap/core"
 import { getEditorExtensions } from "./schema/index.js"
+import type { PMNode } from "./operations.js"
 
 export interface DocumentData {
 	name: string
@@ -72,6 +73,53 @@ export function cloneXmlFragment(
 			target.insert(i, [newText])
 		}
 	}
+}
+
+// toXmlElement builds a detached Y.XmlElement from a block.
+export function toXmlElement(block: PMNode): Y.XmlElement {
+	const first = transformer
+		.toYdoc({ type: "doc", content: [block] }, "content")
+		.getXmlFragment("content")
+		.get(0)
+
+	// a bare text node becomes a Y.XmlText.
+	if (!(first instanceof Y.XmlElement)) {
+		throw new Error(`${block.type} is not a block`)
+	}
+
+	// the element belongs to the transformer's own Y.Doc.
+	return cloneXmlElement(first)
+}
+
+// fromXmlElement reads a Y.XmlElement back as a block.
+export function fromXmlElement(element: Y.XmlElement): PMNode {
+	// the transformer reads a whole Y.Doc, so the element is copied into
+	// a scratch one.
+	const scratch = new Y.Doc()
+	scratch.getXmlFragment("content").insert(0, [cloneXmlElement(element)])
+
+	const json = transformer.fromYdoc(scratch, "content") as {
+		content: [PMNode]
+	}
+
+	return json.content[0]
+}
+
+// setAttr sets an attribute of element, or removes it when value is
+// undefined or null.
+export function setAttr(
+	element: Y.XmlElement,
+	key: string,
+	value: unknown,
+): void {
+	if (value === undefined || value === null) {
+		element.removeAttribute(key)
+
+		return
+	}
+
+	// the default attribute type is string, but attrs hold any JSON.
+	;(element as Y.XmlElement<Record<string, any>>).setAttribute(key, value)
 }
 
 function toNameContent(name: string) {

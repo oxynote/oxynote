@@ -94,6 +94,7 @@ func testDeps(db *DBMock, applier *EditApplierMock, tree *TreeNotifierMock) *Dep
 		variableMan:     stubVariableManager(),
 		applier:         applier,
 		offload:         &offloadReaderMock{},
+		bases:           stubBaseStore(),
 		orgID:           "org",
 		actor:           _testActor,
 	}
@@ -105,6 +106,18 @@ func testDeps(db *DBMock, applier *EditApplierMock, tree *TreeNotifierMock) *Dep
 	}
 
 	return d
+}
+
+// stubBaseStore answers every base lookup with stubContentRoot, as if the
+// caller had just read it.
+func stubBaseStore() *BaseStoreMock {
+	return &BaseStoreMock{
+		GetFunc: func(context.Context, string) (*document.RootBlock, error) {
+			content := stubContentRoot()
+
+			return &content, nil
+		},
+	}
 }
 
 // requiredArgs builds the smallest payload the named tool's Decode
@@ -406,6 +419,7 @@ func Test_NewDeps(t *testing.T) {
 		tree     = &TreeNotifierMock{}
 		tags     = &TagNotifierMock{}
 		offload  = &offloadReaderMock{}
+		bases    = &BaseStoreMock{}
 		wc       = webchange.NewClient("", "")
 		hookMan  = &HookManagerMock{}
 		varMan   = &VariableManagerMock{}
@@ -417,7 +431,7 @@ func Test_NewDeps(t *testing.T) {
 
 	queue := &SearchQueueMock{}
 
-	d := NewDeps(slog.New(slog.DiscardHandler), db, searcher, queue, runners, gh, wc, hookMan, varMan, applier, tree, tags, offload, "org", _testActor)
+	d := NewDeps(slog.New(slog.DiscardHandler), db, searcher, queue, runners, gh, wc, hookMan, varMan, applier, tree, tags, offload, bases, "org", _testActor)
 	require.NotNil(t, d)
 
 	assert.NotNil(t, d.log)
@@ -433,6 +447,7 @@ func Test_NewDeps(t *testing.T) {
 	assert.Same(t, tree, d.tree)
 	assert.Same(t, tags, d.tags)
 	assert.Same(t, offload, d.offload)
+	assert.Same(t, bases, d.bases)
 	assert.Equal(t, "org", d.orgID)
 	assert.Equal(t, _testActor, d.actor)
 }
@@ -1051,39 +1066,272 @@ func Test_input_FetchDocumentBranches(t *testing.T) {
 	}
 }
 
-func Test_input_FetchDocumentBlock(t *testing.T) {
+func Test_input_UpsertBase(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		DB     *DBMock
-		Branch xid.ID
-		UID    string
-		Result string
+		SetErr error
 		Err    error
 	}{
-		"Error returned by db.FetchDocumentByBranchID": {
-			DB:     stubContentDB(assert.AnError),
-			Branch: _stubMainBranchID,
-			UID:    _stubContentUID,
-			Err:    assert.AnError,
+		"Error returned by BaseStore.Set": {SetErr: assert.AnError, Err: assert.AnError},
+		"Base stored":                     {},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			bases := &BaseStoreMock{
+				SetFunc: func(context.Context, string, document.RootBlock) error { return c.SetErr },
+			}
+
+			d := testDeps(nil, nil, nil)
+			d.bases = bases
+
+			err := d.newInput(context.Background(), NameGetDocument).UpsertBase(_stubMainBranchID, stubContentRoot())
+			testutil.AssertEqualError(t, c.Err, err)
+
+			require.Len(t, bases.SetCalls(), 1)
+			assert.Equal(t, "mcp/user/client/"+_stubMainBranchID.String(), bases.SetCalls()[0].Key)
+			assert.Equal(t, stubContentRoot(), bases.SetCalls()[0].Content)
+		})
+	}
+}
+
+func Test_input_FetchLiveBranch(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		FlushErr error
+		Lookups  int
+		Err      error
+	}{
+		"Error returned by EditApplier.Flush": {FlushErr: assert.AnError, Lookups: 1, Err: assert.AnError},
+		// the branch the call already read is read again once flushed.
+		"Branch read again after the flush": {Lookups: 2},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := stubDocumentDB()
+			applier := &EditApplierMock{
+				FlushFunc: func(context.Context, xid.ID, xid.ID) error { return c.FlushErr },
+			}
+			inp := testDeps(db, applier, nil).newInput(context.Background(), NameReplaceBlocks)
+
+			_, err := inp.FetchBranch(_testDocID, _stubMainBranchID)
+			require.NoError(t, err)
+
+			doc, err := inp.FetchLiveBranch(_testDocID, _stubMainBranchID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			require.Len(t, applier.FlushCalls(), 1)
+			assert.Equal(t, _testDocID, applier.FlushCalls()[0].DocumentID)
+			assert.Equal(t, _stubMainBranchID, applier.FlushCalls()[0].BranchID)
+			assert.Len(t, db.FetchDocumentByBranchIDCalls(), c.Lookups)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, _testDocID, doc.ID)
+		})
+	}
+}
+
+func Test_input_UpsertBaseBlock(t *testing.T) {
+	t.Parallel()
+
+	// fresh is the callout's paragraph as read now. base is what the
+	// caller read before, with older text in the first paragraph.
+	fresh := document.Block{
+		Type:    document.BlockNodeParagraph,
+		Attrs:   document.Attributes{document.AttrUID: "cp"},
+		Content: []document.Block{{Type: document.BlockNodeText, Text: "now"}},
+	}
+	base := stubContentRoot()
+	base.Content[0].Content[0].Text = "before"
+
+	replaced := stubContentRoot()
+	replaced.Content[0].Content[0].Text = "before"
+	replaced.Content[1].Content[0] = fresh
+
+	other := document.Block{Type: document.BlockNodeParagraph, Attrs: document.Attributes{document.AttrUID: "n"}}
+
+	// inner is a base that read the callout's paragraph alone.
+	inner := document.RootBlock{Content: []document.Block{base.Content[0], fresh}}
+	callout := stubContentRoot().Content[1]
+	bare := document.Block{Type: document.BlockNodeHorizontalRule}
+
+	cc := map[string]struct {
+		Base   *document.RootBlock
+		GetErr error
+		SetErr error
+		Block  document.Block
+		Result document.RootBlock
+		Sets   int
+		Err    error
+	}{
+		"Error returned by BaseStore.Get": {GetErr: assert.AnError, Block: fresh, Err: assert.AnError},
+		"No base": {
+			GetErr: errutil.ErrNotFound,
+			Block:  fresh,
+			Result: document.RootBlock{Type: document.BlockNodeDoc, Content: []document.Block{fresh}},
+			Sets:   1,
 		},
-		"Block found on another branch": {
-			DB:     stubContentDB(nil),
-			Branch: _stubBranchID,
-			UID:    _stubContentUID,
-			Result: "hello",
+		"Block replaced and the rest kept": {Base: &base, Block: fresh, Result: replaced, Sets: 1},
+		"Block the base lacks added at its end": {
+			Base:   &base,
+			Block:  other,
+			Result: document.RootBlock{Content: append(slices.Clone(base.Content), other)},
+			Sets:   1,
 		},
-		"Uid the document does not hold": {
-			DB:     stubContentDB(nil),
-			Branch: _stubMainBranchID,
-			UID:    "zzz",
-			Err:    fmt.Errorf("block zzz: %w", _errUnknownBlock),
+		"Block holding a block the base read alone replaces that copy": {
+			Base:   &inner,
+			Block:  callout,
+			Result: document.RootBlock{Content: []document.Block{base.Content[0], callout}},
+			Sets:   1,
 		},
-		"Block found": {
-			DB:     stubContentDB(nil),
-			Branch: _stubMainBranchID,
-			UID:    _stubContentUID,
-			Result: "hello",
+		"Block without an id added at its end": {
+			Base:   &base,
+			Block:  bare,
+			Result: document.RootBlock{Content: append(slices.Clone(base.Content), bare)},
+			Sets:   1,
+		},
+		"Error returned by BaseStore.Set": {Base: &base, SetErr: assert.AnError, Block: fresh, Sets: 1, Err: assert.AnError},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			bases := &BaseStoreMock{
+				GetFunc: func(context.Context, string) (*document.RootBlock, error) {
+					if c.Base == nil {
+						return nil, c.GetErr
+					}
+
+					content := *c.Base
+
+					return &content, nil
+				},
+				SetFunc: func(context.Context, string, document.RootBlock) error { return c.SetErr },
+			}
+
+			d := testDeps(nil, nil, nil)
+			d.bases = bases
+
+			err := d.newInput(context.Background(), NameGetDocument).UpsertBaseBlock(_stubMainBranchID, c.Block)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			require.Len(t, bases.SetCalls(), c.Sets)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, "mcp/user/client/"+_stubMainBranchID.String(), bases.SetCalls()[0].Key)
+			assert.Equal(t, c.Result, bases.SetCalls()[0].Content)
+		})
+	}
+}
+
+func Test_input_FetchBaseBlock(t *testing.T) {
+	t.Parallel()
+
+	stored := stubContentRoot().Content[0]
+
+	// base holds the paragraph with older text. other holds the callout
+	// under the paragraph's uid, as if the block changed type.
+	base := stubContentRoot()
+	base.Content[0].Content[0].Text = "before"
+
+	other := stubContentRoot()
+	other.Content[0] = other.Content[1]
+	other.Content[0].Attrs = document.Attributes{document.AttrUID: _stubContentUID}
+
+	cc := map[string]struct {
+		Base   *document.RootBlock
+		GetErr error
+		Result document.Block
+		Err    error
+	}{
+		"Error returned by BaseStore.Get": {GetErr: assert.AnError, Err: assert.AnError},
+		"No base":                         {GetErr: errutil.ErrNotFound, Err: _errUnreadBlock},
+		"Block not in the base":           {Base: &document.RootBlock{}, Err: _errUnreadBlock},
+		"Block of another type":           {Base: &other, Err: _errUnreadBlock},
+		"Block as the base holds it":      {Base: &base, Result: base.Content[0]},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			bases := &BaseStoreMock{
+				GetFunc: func(context.Context, string) (*document.RootBlock, error) { return c.Base, c.GetErr },
+			}
+
+			d := testDeps(nil, nil, nil)
+			d.bases = bases
+
+			got, err := d.newInput(context.Background(), NameReplaceBlocks).FetchBaseBlock(_stubMainBranchID, stored)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			require.Len(t, bases.GetCalls(), 1)
+			assert.Equal(t, "mcp/user/client/"+_stubMainBranchID.String(), bases.GetCalls()[0].Key)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, got)
+		})
+	}
+}
+
+func Test_input_updateBase(t *testing.T) {
+	t.Parallel()
+
+	base := stubContentRoot()
+	block, ok := base.FindByUID(_stubContentUID)
+	require.True(t, ok)
+
+	block.Content = []document.Block{{Type: document.BlockNodeText, Text: "new"}}
+	added := document.Block{Type: document.BlockNodeParagraph, Attrs: document.Attributes{document.AttrUID: "n"}}
+
+	cc := map[string]struct {
+		Base   *document.RootBlock
+		GetErr error
+		SetErr error
+		Ops    []edit.Operation
+		Result document.RootBlock
+		Sets   int
+		Err    error
+	}{
+		"Error returned by BaseStore.Get": {GetErr: assert.AnError, Ops: []edit.Operation{edit.Delete(_stubContentUID)}, Err: assert.AnError},
+		"No base":                         {GetErr: errutil.ErrNotFound, Ops: []edit.Operation{edit.Delete(_stubContentUID)}},
+		"Error returned by BaseStore.Set": {
+			Base: &base, SetErr: assert.AnError, Ops: []edit.Operation{edit.Delete(_stubContentUID)}, Sets: 1, Err: assert.AnError,
+		},
+		"Op replayed onto the base": {
+			Base:   &base,
+			Ops:    []edit.Operation{edit.Delete(_stubContentUID)},
+			Result: edit.Delete(_stubContentUID).Replay(base),
+			Sets:   1,
+		},
+		"Insert beside a block the base lacks kept at its end": {
+			Base:   &base,
+			Ops:    []edit.Operation{edit.Insert(edit.PositionAfter, "unread", added)},
+			Result: document.RootBlock{Type: base.Type, Content: append(slices.Clone(base.Content), added)},
+			Sets:   1,
+		},
+		"Replace and an insert after it replayed in order": {
+			Base:   &base,
+			Ops:    []edit.Operation{edit.Replace(_stubContentUID, block, base.Content[0]), edit.Insert(edit.PositionAfter, _stubContentUID, added)},
+			Result: document.RootBlock{Type: base.Type, Content: append([]document.Block{block, added}, base.Content[1:]...)},
+			Sets:   1,
 		},
 	}
 
@@ -1091,20 +1339,60 @@ func Test_input_FetchDocumentBlock(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			inp := testDeps(c.DB, nil, nil).newInput(context.Background(), NameReplaceBlocks)
+			bases := &BaseStoreMock{
+				GetFunc: func(context.Context, string) (*document.RootBlock, error) {
+					if c.Base == nil {
+						return nil, c.GetErr
+					}
 
-			b, err := inp.FetchDocumentBlock(_testDocID, c.Branch, c.UID)
+					content := *c.Base
+
+					return &content, c.GetErr
+				},
+				SetFunc: func(context.Context, string, document.RootBlock) error { return c.SetErr },
+			}
+
+			d := testDeps(nil, nil, nil)
+			d.bases = bases
+
+			err := d.newInput(context.Background(), NameDeleteBlock).updateBase(_stubMainBranchID, c.Ops)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), 1)
-			assert.Empty(t, c.DB.FetchDocumentBranchesCalls())
+			require.Len(t, bases.SetCalls(), c.Sets)
 
-			if err != nil {
+			if c.Sets == 0 || err != nil {
 				return
 			}
 
-			require.NotEmpty(t, b.Content)
-			assert.Equal(t, c.Result, b.Content[0].Text)
+			assert.Equal(t, "mcp/user/client/"+_stubMainBranchID.String(), bases.SetCalls()[0].Key)
+			assert.Equal(t, c.Result, bases.SetCalls()[0].Content)
+		})
+	}
+}
+
+func Test_input_baseKey(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Actor  activity.Actor
+		Result string
+	}{
+		"MCP client": {Actor: activity.MCPActor("user", "client"), Result: "mcp/user/client/"},
+		"Other MCP client of the user": {
+			Actor:  activity.MCPActor("user", "other"),
+			Result: "mcp/user/other/",
+		},
+		"Assistant": {Actor: activity.AssistantActor("user"), Result: "assistant/user//"},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			d := testDeps(nil, nil, nil)
+			d.actor = c.Actor
+
+			assert.Equal(t, c.Result+_stubMainBranchID.String(), d.newInput(context.Background(), NameGetDocument).baseKey(_stubMainBranchID))
 		})
 	}
 }
@@ -1875,12 +2163,15 @@ func Test_input_ApplyEdit(t *testing.T) {
 		DB       *DBMock
 		Applier  *EditApplierMock
 		Branch   xid.ID
+		Bases    *BaseStoreMock
 		Listings int
 		Applies  int
 
 		// Ops is how many operations the batch holds; 0 means one.
-		Ops int
-		Err error
+		Ops  int
+		Sets int
+		Log  string
+		Err  error
 	}
 
 	cc := map[string]tcase{
@@ -1959,10 +2250,21 @@ func Test_input_ApplyEdit(t *testing.T) {
 			Applies: 1,
 			Err:     fmt.Errorf("applying edit: %w", errors.New("nothing was applied; operation 2: uid not found")),
 		},
+		"Error returned by BaseStore.Get is logged": {
+			DB:      stubDocumentDB(),
+			Applier: stubApplier(),
+			Bases: &BaseStoreMock{
+				GetFunc: func(context.Context, string) (*document.RootBlock, error) { return nil, assert.AnError },
+			},
+			Applies: 1,
+			Log:     "cannot update the base",
+		},
 		"Applied": {
 			DB:      stubDocumentDB(),
 			Applier: stubApplier(),
+			Bases:   stubBaseStore(),
 			Applies: 1,
+			Sets:    1,
 		},
 	}
 
@@ -1970,7 +2272,16 @@ func Test_input_ApplyEdit(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			inp := testDeps(c.DB, c.Applier, nil).newInput(context.Background(), NameInsertBlocks)
+			var log bytes.Buffer
+
+			d := testDeps(c.DB, c.Applier, nil)
+			d.log = slog.New(slog.NewTextHandler(&log, nil))
+
+			if c.Bases != nil {
+				d.bases = c.Bases
+			}
+
+			inp := d.newInput(context.Background(), NameInsertBlocks)
 
 			branch := c.Branch
 			if branch.IsNil() {
@@ -1998,6 +2309,16 @@ func Test_input_ApplyEdit(t *testing.T) {
 
 			if err != nil {
 				return
+			}
+
+			if c.Bases != nil {
+				assert.Len(t, c.Bases.SetCalls(), c.Sets)
+			}
+
+			if c.Log == "" {
+				assert.Empty(t, log.String())
+			} else {
+				assert.Contains(t, log.String(), c.Log)
 			}
 
 			// a tool's write is a person's, never core's own: an

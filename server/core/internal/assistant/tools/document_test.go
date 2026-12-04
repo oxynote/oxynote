@@ -42,6 +42,10 @@ func stubDocumentInput() *InputMock {
 		FetchDocumentBranchesFunc: func(xid.ID) ([]document.BranchSummary, error) {
 			return stubBranches(false, false)(context.Background(), _testDocID, "org")
 		},
+		// the caller read every block as stored.
+		FetchBaseBlockFunc: func(_ xid.ID, stored document.Block) (document.Block, error) {
+			return stored, nil
+		},
 		OrganizationIDFunc: func() string { return "org" },
 		UserIDFunc:         func() string { return "user" },
 	}
@@ -285,6 +289,8 @@ func Test_getDocument_Exec(t *testing.T) {
 		Tool           getDocument
 		BranchListings int
 		TagFetches     int
+		BaseUpserts    int
+		BlockUpserts   int
 		Result         any
 		Err            error
 	}{
@@ -309,6 +315,25 @@ func Test_getDocument_Exec(t *testing.T) {
 			TagFetches:     1,
 			Err:            assert.AnError,
 		},
+		"Error returned by Input.UpsertBase": {
+			Input: withInput(func(inp *InputMock) {
+				inp.UpsertBaseFunc = func(xid.ID, document.RootBlock) error { return assert.AnError }
+			}),
+			BranchListings: 1,
+			TagFetches:     1,
+			BaseUpserts:    1,
+			Err:            assert.AnError,
+		},
+		"Error returned by Input.UpsertBaseBlock": {
+			Input: withInput(func(inp *InputMock) {
+				inp.UpsertBaseBlockFunc = func(xid.ID, document.Block) error { return assert.AnError }
+			}),
+			Tool:           getDocument{BlockUID: "cp"},
+			BranchListings: 1,
+			TagFetches:     1,
+			BlockUpserts:   1,
+			Err:            assert.AnError,
+		},
 		"Metadata branches tags and content are returned": {
 			Input: withInput(func(inp *InputMock) {
 				fetch := inp.FetchBranchFunc
@@ -326,6 +351,7 @@ func Test_getDocument_Exec(t *testing.T) {
 			}),
 			BranchListings: 1,
 			TagFetches:     1,
+			BaseUpserts:    1,
 			Result: getDocumentResult{
 				DocumentID: _testDocID,
 				Name:       _stubDocumentName,
@@ -342,6 +368,7 @@ func Test_getDocument_Exec(t *testing.T) {
 			Tool:           getDocument{BlockUID: "cp"},
 			BranchListings: 1,
 			TagFetches:     1,
+			BlockUpserts:   1,
 			Result: getDocumentResult{
 				DocumentID: _testDocID,
 				Name:       _stubDocumentName,
@@ -372,6 +399,8 @@ func Test_getDocument_Exec(t *testing.T) {
 			assert.Len(t, c.Input.FetchBranchCalls(), 1)
 			assert.Len(t, c.Input.FetchDocumentBranchesCalls(), c.BranchListings)
 			assert.Len(t, c.Input.FetchBranchTagsCalls(), c.TagFetches)
+			assert.Len(t, c.Input.UpsertBaseCalls(), c.BaseUpserts)
+			assert.Len(t, c.Input.UpsertBaseBlockCalls(), c.BlockUpserts)
 
 			if err != nil {
 				return

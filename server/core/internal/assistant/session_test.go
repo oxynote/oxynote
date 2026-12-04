@@ -444,11 +444,14 @@ func Test_session_Process(t *testing.T) {
 				assert.True(t, ok)
 			},
 		},
-		"Stale confirm response is ignored": {
+		"Confirm response with nothing pending is refused": {
 			JSON:   `{"type":"confirm_response","turnId":"gone","approved":true}`,
 			Stores: storeCalls{HistoryGet: 1, PendingGet: 2},
+			Writes: 1,
 			Expect: func(t *testing.T, _ *session, rec *recorder) {
-				assert.Empty(t, rec.types())
+				msg, ok := find[protocol.ErrorMessage](rec)
+				require.True(t, ok)
+				assert.Equal(t, _confirmGoneMessage, msg.Message)
 			},
 		},
 		"Malformed confirm response is refused": {
@@ -508,6 +511,7 @@ func Test_session_handleMessage(t *testing.T) {
 		Content   string
 		Stored    []*schema.Message
 		Pending   bool
+		Orphaned  bool
 		Settles   bool
 		Stores    storeCalls
 		Writes    int
@@ -522,7 +526,7 @@ func Test_session_handleMessage(t *testing.T) {
 				schema.AssistantMessage("noted", nil),
 			},
 			Settles: true,
-			Stores:  storeCalls{HistoryGet: 2, HistorySet: 1, BlobDelete: 1, PendingGet: 2},
+			Stores:  storeCalls{HistoryGet: 2, HistorySet: 1, BlobDelete: 2, PendingGet: 1, PendingDelete: 1},
 			Writes:  3,
 			Streams: 1,
 			Expect: func(t *testing.T, _ *recorder, cm *mock.ChatModel, _ *stores) {
@@ -555,7 +559,7 @@ func Test_session_handleMessage(t *testing.T) {
 				HistoryGet:    2,
 				HistorySet:    1,
 				BlobDelete:    2,
-				PendingGet:    2,
+				PendingGet:    1,
 				PendingSet:    1,
 				PendingDelete: 1,
 			},
@@ -570,6 +574,30 @@ func Test_session_handleMessage(t *testing.T) {
 				assert.Contains(t, rec.types(), string(protocol.ServerTypeDone))
 			},
 		},
+		"Checkpoint of an expired confirmation is cleared": {
+			Responses: []*schema.Message{
+				schema.AssistantMessage("fresh answer", nil),
+			},
+			Content:  "and now this",
+			Orphaned: true,
+			Settles:  true,
+			Stores: storeCalls{
+				HistoryGet:    2,
+				HistorySet:    1,
+				BlobSet:       1,
+				BlobDelete:    2,
+				PendingGet:    1,
+				PendingDelete: 1,
+			},
+			Writes:  3,
+			Streams: 1,
+			Expect: func(t *testing.T, _ *recorder, _ *mock.ChatModel, st *stores) {
+				// the confirmation expired, but its checkpoint stayed.
+				// The new turn must not find it.
+				require.Len(t, st.blobs.DeleteCalls(), 2)
+				assert.Equal(t, st.blobs.SetCalls()[0].Key, st.blobs.DeleteCalls()[0].Key)
+			},
+		},
 		"Read turn answers without asking": {
 			Responses: []*schema.Message{
 				toolCall("1", string(tools.NameSearchDocuments), `{"query":"rate limit"}`),
@@ -577,7 +605,7 @@ func Test_session_handleMessage(t *testing.T) {
 			},
 			Content:  "what documents do we have",
 			Settles:  true,
-			Stores:   storeCalls{HistoryGet: 2, HistorySet: 1, BlobDelete: 1, PendingGet: 2},
+			Stores:   storeCalls{HistoryGet: 2, HistorySet: 1, BlobDelete: 2, PendingGet: 1, PendingDelete: 1},
 			Writes:   4,
 			Streams:  2,
 			Searches: 1,
@@ -617,7 +645,7 @@ func Test_session_handleMessage(t *testing.T) {
 			},
 			Content: "make a runbook",
 			Settles: true,
-			Stores:  storeCalls{HistoryGet: 2, BlobSet: 1, PendingGet: 2, PendingSet: 1},
+			Stores:  storeCalls{HistoryGet: 2, BlobSet: 1, BlobDelete: 1, PendingGet: 1, PendingSet: 1, PendingDelete: 1},
 			Writes:  2,
 			Streams: 1,
 			Expect: func(t *testing.T, rec *recorder, _ *mock.ChatModel, _ *stores) {
@@ -653,6 +681,10 @@ func Test_session_handleMessage(t *testing.T) {
 					TurnID:       "stale",
 					InterruptIDs: []string{"i1"},
 				})
+			}
+
+			if c.Orphaned {
+				require.NoError(t, m.checkpoints.Set(context.Background(), s.key, []byte("checkpoint")))
 			}
 
 			if c.Stored != nil {
@@ -793,7 +825,11 @@ func Test_session_handleConfirmResponse(t *testing.T) {
 	edit1 := `{"document_id":"` + docID.String() + `","branch_id":"` + branchID.String() + `","block_uid":"a","content":"<p id=\"a\">one</p>"}`
 	edit2 := `{"document_id":"` + docID.String() + `","branch_id":"` + branchID.String() + `","block_uid":"b","content":"<p id=\"b\">two</p>"}`
 
+	// a write builds on the caller's base, so every turn reads first.
+	read := toolCall("0", string(tools.NameGetDocument), `{"document_id":"`+docID.String()+`","branch_id":"`+branchID.String()+`"}`)
+
 	oneWrite := []*schema.Message{
+		read,
 		toolCall("1", string(tools.NameReplaceBlocks), edit1),
 		schema.AssistantMessage("updated the intro", nil),
 	}
@@ -802,6 +838,7 @@ func Test_session_handleConfirmResponse(t *testing.T) {
 		Responses           []*schema.Message
 		StaleTurn           bool
 		AbandonedUnderClaim bool
+		Refused             bool
 		CorruptCheckpoint   bool
 		Approved            bool
 		All                 bool
@@ -811,25 +848,28 @@ func Test_session_handleConfirmResponse(t *testing.T) {
 		Streams             int
 		Fetches             int
 	}{
-		"Answer abandoned between the look and the claim is dropped": {
+		"Answer abandoned between the look and the claim is refused": {
 			// between the answer's first look at the pending record and
 			// its claim of the conversation, a new message on another
 			// connection of the same user can abandon the confirmation
 			// and delete its checkpoint; the re-read under the claim has
-			// to catch that and drop the answer instead of resuming into
+			// to catch that and refuse the answer instead of resuming into
 			// a checkpoint that no longer exists.
 			Responses:           oneWrite,
 			AbandonedUnderClaim: true,
+			Refused:             true,
 			Approved:            true,
 			Stores: storeCalls{
-				HistoryGet: 2,
-				BlobSet:    1,
-				PendingGet: 4,
-				PendingSet: 1,
+				HistoryGet:    2,
+				BlobSet:       1,
+				BlobDelete:    1,
+				PendingGet:    3,
+				PendingSet:    1,
+				PendingDelete: 1,
 			},
-			Writes:  2,
-			Streams: 1,
-			Fetches: 2,
+			Writes:  4,
+			Streams: 2,
+			Fetches: 4,
 		},
 		"Approving resumes the parked write": {
 			Responses: oneWrite,
@@ -840,14 +880,14 @@ func Test_session_handleConfirmResponse(t *testing.T) {
 				HistorySet:    1,
 				BlobGet:       1,
 				BlobSet:       1,
-				BlobDelete:    1,
-				PendingGet:    4,
+				BlobDelete:    2,
+				PendingGet:    3,
 				PendingSet:    1,
-				PendingDelete: 1,
+				PendingDelete: 2,
 			},
-			Writes:  6,
-			Streams: 2,
-			Fetches: 4,
+			Writes:  7,
+			Streams: 3,
+			Fetches: 6,
 		},
 		"Unresumable checkpoint fails the turn": {
 			// the pending record is the only route back to a checkpoint,
@@ -862,14 +902,14 @@ func Test_session_handleConfirmResponse(t *testing.T) {
 				HistoryGet:    2,
 				BlobGet:       1,
 				BlobSet:       2,
-				BlobDelete:    1,
-				PendingGet:    4,
+				BlobDelete:    2,
+				PendingGet:    3,
 				PendingSet:    1,
-				PendingDelete: 1,
+				PendingDelete: 2,
 			},
-			Writes:  4,
-			Streams: 1,
-			Fetches: 2,
+			Writes:  5,
+			Streams: 2,
+			Fetches: 4,
 		},
 		"Declining finishes the turn without writing": {
 			Responses: oneWrite,
@@ -878,19 +918,20 @@ func Test_session_handleConfirmResponse(t *testing.T) {
 				HistorySet:    1,
 				BlobGet:       1,
 				BlobSet:       1,
-				BlobDelete:    1,
-				PendingGet:    4,
+				BlobDelete:    2,
+				PendingGet:    3,
 				PendingSet:    1,
-				PendingDelete: 1,
+				PendingDelete: 2,
 			},
-			Writes:  6,
-			Streams: 2,
-			Fetches: 3,
+			Writes:  7,
+			Streams: 3,
+			Fetches: 5,
 		},
 		"Approving all covers later writes in the same turn": {
 			// two separate write batches: the first is confirmed, the
 			// second must ride on the same answer.
 			Responses: []*schema.Message{
+				read,
 				toolCall("1", string(tools.NameReplaceBlocks), edit1),
 				toolCall("2", string(tools.NameReplaceBlocks), edit2),
 				schema.AssistantMessage("both edits applied", nil),
@@ -903,30 +944,33 @@ func Test_session_handleConfirmResponse(t *testing.T) {
 				HistorySet:    1,
 				BlobGet:       1,
 				BlobSet:       1,
-				BlobDelete:    1,
-				PendingGet:    4,
+				BlobDelete:    2,
+				PendingGet:    3,
 				PendingSet:    1,
-				PendingDelete: 1,
+				PendingDelete: 2,
 			},
-			Writes:  7,
-			Streams: 3,
-			Fetches: 6,
+			Writes:  8,
+			Streams: 4,
+			Fetches: 8,
 		},
-		"Answer to another turn is ignored": {
+		"Answer to another turn is refused": {
 			// only the outstanding confirmation can be answered, or a
 			// stale reply would approve writes the user never saw.
 			Responses: oneWrite,
 			StaleTurn: true,
+			Refused:   true,
 			Approved:  true,
 			Stores: storeCalls{
-				HistoryGet: 2,
-				BlobSet:    1,
-				PendingGet: 3,
-				PendingSet: 1,
+				HistoryGet:    2,
+				BlobSet:       1,
+				BlobDelete:    1,
+				PendingGet:    2,
+				PendingSet:    1,
+				PendingDelete: 1,
 			},
-			Writes:  2,
-			Streams: 1,
-			Fetches: 2,
+			Writes:  4,
+			Streams: 2,
+			Fetches: 4,
 		},
 	}
 
@@ -964,6 +1008,9 @@ func Test_session_handleConfirmResponse(t *testing.T) {
 						ID:             docID,
 						OrganizationID: orgID,
 					}, nil
+				},
+				FetchDocumentBranchesFunc: func(context.Context, xid.ID, string) ([]document.BranchSummary, error) {
+					return []document.BranchSummary{{BranchID: branchID, DocumentID: docID, Default: true}}, nil
 				},
 			}
 
@@ -1013,7 +1060,7 @@ func Test_session_handleConfirmResponse(t *testing.T) {
 
 			s.handleConfirmResponse(context.Background(), turnID, c.Approved, c.All)
 
-			// a dropped answer starts no turn, so there is nothing to
+			// a refused answer starts no turn, so there is nothing to
 			// wait for.
 			if !c.AbandonedUnderClaim && !c.StaleTurn {
 				rec.wait(t)
@@ -1024,10 +1071,15 @@ func Test_session_handleConfirmResponse(t *testing.T) {
 			assert.Len(t, cm.StreamCalls(), c.Streams)
 			assert.Len(t, db.FetchDocumentByBranchIDCalls(), c.Fetches)
 
-			// the branch resolves and the edits hold no metric, so no
-			// branch list or data source is read.
-			assert.Empty(t, db.FetchDocumentBranchesCalls())
+			// only get_document lists the branches. The edits hold no
+			// metric, so no data source is read.
+			assert.Len(t, db.FetchDocumentBranchesCalls(), 1)
 			assert.Empty(t, db.FetchDataSourceCalls())
+
+			// the client waits for an answer, so a refused one is told
+			// the confirmation is gone.
+			msg, ok := find[protocol.ErrorMessage](rec)
+			assert.Equal(t, c.Refused, ok && msg.Message == _confirmGoneMessage)
 
 			if c.AbandonedUnderClaim {
 				// nothing resumed and nothing was applied, and the claim
@@ -1297,10 +1349,12 @@ func Test_session_resendPendingConfirmation(t *testing.T) {
 		"Pending confirmation is re-delivered": {
 			Parked: true,
 			Stores: storeCalls{
-				HistoryGet: 3,
-				BlobSet:    1,
-				PendingGet: 3,
-				PendingSet: 1,
+				HistoryGet:    3,
+				BlobSet:       1,
+				BlobDelete:    1,
+				PendingGet:    2,
+				PendingSet:    1,
+				PendingDelete: 1,
 			},
 			Writes: 1,
 		},

@@ -21,6 +21,10 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+// _confirmGoneMessage answers a confirmation that is no longer pending.
+// The client waits for an answer, so it is never dropped silently.
+const _confirmGoneMessage = "this confirmation has expired or was already answered, so send your request again"
+
 // session holds per-connection state for an AI assistant session.
 type session struct {
 	man    *Manager
@@ -222,15 +226,12 @@ func (s *session) handleMessage(ctx context.Context, content string) {
 		return
 	}
 
-	// a new message abandons an unanswered confirmation: this turn
-	// finishes under the same checkpoint id the parked turn would
-	// resume from, so treat the confirmation as declined and clear
-	// both records rather than leaving a pending entry whose
-	// checkpoint is about to be deleted.
-	if s.man.pendings.Load(ctx, s.key) != nil {
-		s.man.pendings.Clear(ctx, s.key)
-		s.man.checkpoints.Clear(ctx, s.key)
-	}
+	// a new message abandons a parked turn, since this turn finishes
+	// under the checkpoint id the parked one would resume from. Its
+	// confirmation counts as declined. Both records are cleared, even
+	// when the confirmation has expired and left the checkpoint behind.
+	s.man.pendings.Clear(ctx, s.key)
+	s.man.checkpoints.Clear(ctx, s.key)
 
 	tn := s.newTurn()
 
@@ -272,15 +273,16 @@ func (s *session) handleReset(ctx context.Context) {
 	s.man.history.Clear(ctx, s.key)
 }
 
-// handleConfirmResponse resumes a turn parked on a confirmation. A
-// mismatched turn id is dropped: only the outstanding confirmation can
-// be answered, and a stale reply from a previous turn must not fire.
+// handleConfirmResponse resumes a turn parked on a confirmation. Only
+// the outstanding confirmation can be answered, so a reply to an
+// expired, answered or older one is refused and nothing fires.
 func (s *session) handleConfirmResponse(ctx context.Context, turnID string, approved, all bool) {
-	// looked up before claiming so a duplicate answer to an already
-	// consumed confirmation is dropped silently instead of being told
-	// the session is busy.
+	// looked up before claiming, so such a reply is told the
+	// confirmation is gone instead of that the session is busy.
 	pending := s.man.pendings.Load(ctx, s.key)
 	if pending == nil || pending.TurnID != turnID {
+		s.writer.WriteJSON(ctx, protocol.NewErrorMessage(_confirmGoneMessage))
+
 		return
 	}
 
@@ -294,6 +296,7 @@ func (s *session) handleConfirmResponse(ctx context.Context, turnID string, appr
 	pending = s.man.pendings.Load(ctx, s.key)
 	if pending == nil || pending.TurnID != turnID {
 		s.man.releaseTurn(s.key)
+		s.writer.WriteJSON(ctx, protocol.NewErrorMessage(_confirmGoneMessage))
 
 		return
 	}

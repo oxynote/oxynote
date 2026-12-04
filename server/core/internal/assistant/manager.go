@@ -24,6 +24,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/assistant/persist"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/protocol"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
@@ -37,9 +38,18 @@ import (
 var ErrNotConfigured = errutil.New(http.StatusConflict, "assistant.not_configured", "assistant is not configured")
 
 // _sessionExpiration is how long an idle conversation is retained.
-// Conversations resume from this history, and a turn paused on a
-// confirmation resumes from its checkpoint, for this long.
+// Conversations resume from this history for this long.
 const _sessionExpiration = time.Hour * 24 * 7
+
+// _confirmExpiration is how long a write waits for the user's approval.
+// The write is built again on approval, from a base that expires
+// _baseExpiration after the caller's last read or write. A short wait
+// makes an expired base rare, but not impossible.
+const _confirmExpiration = 5 * time.Minute
+
+// _baseExpiration is how long a caller's base of a branch is kept. Each
+// read and write starts it again.
+const _baseExpiration = 15 * time.Minute
 
 // Manager holds dependencies shared across assistant sessions.
 type Manager struct {
@@ -63,6 +73,10 @@ type Manager struct {
 	checkpoints *persist.Checkpoints
 	pendings    *persist.Pendings
 	offload     *persist.Offload
+
+	// bases holds each caller's base of a branch. It stays in process,
+	// since the search index already pins a deployment to one core.
+	bases tools.BaseStore
 
 	// stores holds the conversation stores themselves, which the
 	// persist types above wrap. Start runs the background maintenance
@@ -129,12 +143,14 @@ func NewManager(
 	if pool != nil {
 		blobs = redkit.NewBytesStore(pool, _sessionExpiration)
 		history = redkit.NewValueStore[[]*schema.Message](pool, _sessionExpiration)
-		pendings = redkit.NewValueStore[persist.PendingConfirm](pool, _sessionExpiration)
+		pendings = redkit.NewValueStore[persist.PendingConfirm](pool, _confirmExpiration)
 	} else {
 		blobs = memkit.NewBytesStore(_sessionExpiration, 0)
 		history = memkit.NewValueStore[[]*schema.Message](_sessionExpiration)
-		pendings = memkit.NewValueStore[persist.PendingConfirm](_sessionExpiration)
+		pendings = memkit.NewValueStore[persist.PendingConfirm](_confirmExpiration)
 	}
+
+	bases := memkit.NewValueStore[document.RootBlock](_baseExpiration)
 
 	m := &Manager{
 		log:         log,
@@ -155,8 +171,9 @@ func NewManager(
 		checkpoints: persist.NewCheckpoints(log, blobs),
 		pendings:    persist.NewPendings(log, pendings),
 		offload:     persist.NewOffload(blobs),
+		bases:       bases,
 
-		stores: []persist.Starter{blobs, history, pendings},
+		stores: []persist.Starter{blobs, history, pendings, bases},
 
 		loadToolsOnRequest: loadToolsOnRequest,
 
@@ -224,6 +241,7 @@ func (m *Manager) ToolSet(orgID string, actor activity.Actor, role org.Role) *to
 		m.tree,
 		m.tags,
 		m.offload,
+		m.bases,
 		orgID,
 		actor,
 	), role)

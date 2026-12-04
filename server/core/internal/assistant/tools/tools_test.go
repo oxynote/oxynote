@@ -100,7 +100,7 @@ func Test_New(t *testing.T) {
 		require.Equal(t, tr.Write, summarizes, "%s declares Write=%v but summarizer=%v", name, tr.Write, summarizes)
 
 		if summarizes {
-			sum, serr := s.Summary(testDeps(stubContentDB(nil), nil, nil).newInput(context.Background(), name))
+			sum, serr := s.Summary(testDeps(stubContentDB(), nil, nil).newInput(context.Background(), name))
 			require.NoError(t, serr)
 			assert.NotEmpty(t, sum.Summary, "%s has an empty summary", name)
 		}
@@ -368,9 +368,9 @@ func Test_Set_Label(t *testing.T) {
 		},
 		// a write is announced by the summary its approval card shows.
 		"Write is announced by its summary": {
-			DB:            stubContentDB(nil),
+			DB:            stubContentDB(),
 			Name:          NameReplaceBlocks,
-			Args:          `{` + targetArgs(_stubMainBranchID) + `,"block_uid":"a","content":"<p>t</p>"}`,
+			Args:          `{` + targetArgs(_stubMainBranchID) + `,"block_uid":"a","content":"<p id=\"a\">t</p>"}`,
 			Result:        "Replace a block in Runbook with 1 block",
 			BranchFetches: 1,
 		},

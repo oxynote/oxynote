@@ -25,7 +25,15 @@ import {
 	stackPosOf,
 	withoutPlaces,
 } from "@oxynote/common/grid"
-import { transformer, cloneXmlElement, cloneXmlFragment } from "./ydocument.js"
+import { mergeBlock } from "./merge.js"
+import { patchElement } from "./patch.js"
+import {
+	cloneXmlElement,
+	cloneXmlFragment,
+	fromXmlElement,
+	setAttr,
+	toXmlElement,
+} from "./ydocument.js"
 import { checkBlock, checkChildren } from "./validate.js"
 
 /** Canonical attribute name carried on every editor block. */
@@ -53,7 +61,6 @@ const GRID_NAMES = new Set(["blockGrid", "metricGrid"])
 // the parts of a table. Changing one alone could leave a row short of
 // cells or move the header row, so they change only with their table.
 const TABLE_PART_NAMES = new Set(["tableRow", "tableHeader", "tableCell"])
-const TABLE_CELL_NAMES = new Set(["tableHeader", "tableCell"])
 
 /**
  * One batched operation against a document. Shapes mirror the Go
@@ -111,6 +118,9 @@ export interface ReplaceOp {
 	kind: "replace"
 	block_uid: string
 	block: PMNode
+	// the block as the writer last read or wrote it. A node the writer
+	// left as in base keeps its live version.
+	base: PMNode
 }
 
 /**
@@ -350,8 +360,27 @@ function opPrepend(doc: Y.Doc, op: PrependOp): void {
 }
 
 function opReplace(doc: Y.Doc, op: ReplaceOp): void {
-	const found = blockByUid(doc, op.block_uid, "block_uid", op.block.type)
+	const found = blockByUid(doc, op.block_uid, "block_uid")
 	const grid = gridOf(found.parent)
+	const inPlace =
+		op.block.attrs?.[UID_ATTR] === op.block_uid &&
+		op.block.type === found.element.nodeName
+
+	// the same block outside a grid changes only where it differs from
+	// the live one, so a person's edits to the rest survive.
+	if (!grid && inPlace) {
+		// check what the writer sent first, so a refusal names its own
+		// block and not a person's edit.
+		checkBlock(op.block)
+
+		const live = fromXmlElement(found.element)
+		const merged = mergeBlock(op.base, live, op.block)
+
+		checkBlock(merged)
+		patchElement(found.element, live, merged)
+
+		return
+	}
 
 	if (!grid) {
 		found.parent.delete(found.index, 1)
@@ -364,18 +393,15 @@ function opReplace(doc: Y.Doc, op: ReplaceOp): void {
 
 	// the same block changes in place. So a user's concurrent edit
 	// survives on every attribute that the replacement leaves unchanged.
-	if (
-		op.block.attrs?.[UID_ATTR] === op.block_uid &&
-		op.block.type === found.element.nodeName
-	) {
+	if (inPlace) {
 		checkBlock(op.block)
-		updateInPlace(found.element, op.block.attrs)
+		updateInPlace(found.element, op.block.attrs ?? {})
 		resizeIfSized(layout, found.index)
 
 		return
 	}
 
-	const stackPos = stackPosOf(attrsOf(found.element))
+	const stackPos = stackPosOf(found.element.getAttributes())
 
 	found.parent.delete(found.index, 1)
 	insertBlock(found.parent, found.index, {
@@ -408,7 +434,7 @@ function opUpdateAttrs(doc: Y.Doc, op: UpdateAttrsOp): void {
 			Object.hasOwn(op.attrs, "height"))
 			? gridLayout(grid)
 			: null
-	const current = attrsOf(found.element)
+	const current = found.element.getAttributes()
 
 	for (const [key, value] of Object.entries(op.attrs)) {
 		if (key === UID_ATTR) {
@@ -565,7 +591,7 @@ function moveInStack(
 	const { blocks, rects } = gridLayout(grid)
 	const order = stackOrder(
 		rects,
-		blocks.map((block) => stackPosOf(attrsOf(block))),
+		blocks.map((block) => stackPosOf(block.getAttributes())),
 	).filter((index) => index !== found.index)
 	const at =
 		order.indexOf(reference.index) + (landsAfter(position) ? 1 : 0)
@@ -575,7 +601,7 @@ function moveInStack(
 	stackPlaces(order).forEach((place, index) => {
 		const block = blocks[index]
 
-		if (block && stackPosOf(attrsOf(block)) !== place) {
+		if (block && stackPosOf(block.getAttributes()) !== place) {
 			setAttr(block, "stackPos", place)
 		}
 	})
@@ -682,7 +708,9 @@ function gridLayout(grid: Y.XmlElement): GridLayout {
 	return {
 		blocks: blocks,
 		rects: layoutGrid(
-			blocks.map((block) => gridItemOf(attrsOf(block))),
+			blocks.map((block) =>
+				gridItemOf(block.getAttributes()),
+			),
 		),
 	}
 }
@@ -720,7 +748,7 @@ function placeInGrid(
 	draggedIndex: number | null,
 	target: GridDropTarget,
 ): void {
-	const size = gridItemOf(attrsOf(dragged))
+	const size = gridItemOf(dragged.getAttributes())
 	const rects = dropInGrid(
 		layout.rects,
 		{ index: draggedIndex, w: size.w, h: size.h },
@@ -767,7 +795,7 @@ function resizedLayout(
 		return null
 	}
 
-	const size = gridItemOf(attrsOf(block))
+	const size = gridItemOf(block.getAttributes())
 
 	return size.w === rect.w && size.h === rect.h
 		? null
@@ -786,7 +814,7 @@ function writeCells(blocks: Y.XmlElement[], rects: readonly GridRect[]): void {
 		}
 
 		for (const [key, value] of Object.entries(
-			cellChanges(attrsOf(block), rect),
+			cellChanges(block.getAttributes(), rect),
 		)) {
 			setAttr(block, key, value)
 		}
@@ -800,7 +828,7 @@ function updateInPlace(
 	element: Y.XmlElement,
 	next: Record<string, unknown>,
 ): void {
-	const current = attrsOf(element)
+	const current = element.getAttributes()
 
 	for (const key of new Set([
 		...Object.keys(current),
@@ -814,33 +842,13 @@ function updateInPlace(
 			continue
 		}
 
-		if (next[key] === undefined) {
-			element.removeAttribute(key)
-		} else {
-			setAttr(element, key, next[key])
-		}
+		setAttr(element, key, next[key])
 	}
-}
-
-// getAttributes is declared as a string map, but attrs hold any JSON
-function attrsOf(element: Y.XmlElement): Record<string, unknown> {
-	return element.getAttributes()
-}
-
-function setAttr(element: Y.XmlElement, key: string, value: unknown): void {
-	;(element as Y.XmlElement<Record<string, any>>).setAttribute(key, value)
 }
 
 // blockByUid returns the block carrying uid, with its parent and its
 // index there. field names the op field that held uid, for the error.
-// replacementType is the type of the block that replaces it, for a
-// replace.
-function blockByUid(
-	doc: Y.Doc,
-	uid: string,
-	field: string,
-	replacementType?: string,
-) {
+function blockByUid(doc: Y.Doc, uid: string, field: string) {
 	const [element] = doc
 		.getXmlFragment("content")
 		.createTreeWalker(
@@ -853,15 +861,10 @@ function blockByUid(
 		throw new Error(`${field} not found: ${uid}`)
 	}
 
-	const name = element.nodeName
-	// a cell replaced by one of its own type keeps the table's shape
-	const keepsShape =
-		TABLE_CELL_NAMES.has(name) && replacementType === name
-
-	if (TABLE_PART_NAMES.has(name) && !keepsShape) {
+	if (TABLE_PART_NAMES.has(element.nodeName)) {
 		throw new Error(
-			`${field} ${uid} is a table row or cell. Replace a cell with ` +
-				`one cell of its kind, or change the table through its id`,
+			`${field} ${uid} is a table row or cell. Change the table ` +
+				`through its id`,
 		)
 	}
 
@@ -886,18 +889,7 @@ function insertBlock(
 		throw new Error(`${block.type} must hold at least one block`)
 	}
 
-	const first = transformer
-		.toYdoc({ type: "doc", content: [block] }, "content")
-		.getXmlFragment("content")
-		.get(0)
-
-	// a bare text node passes checkBlock but becomes a Y.XmlText.
-	if (!(first instanceof Y.XmlElement)) {
-		throw new Error(`${block.type} is not a block`)
-	}
-
-	// the element belongs to the transformer's own Y.Doc.
-	parent.insert(index, [cloneXmlElement(first)])
+	parent.insert(index, [toXmlElement(block)])
 	checkChildrenOf(parent, advice)
 }
 
