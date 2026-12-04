@@ -459,6 +459,30 @@ describe("deletePendingCommentMarks", () => {
 		expect(onDelete).toHaveBeenCalledWith("pending-u1-2")
 	})
 
+	it("preserves overlapping comment marks when removing a pending mark", ({
+		expect,
+	}) => {
+		const { editor, state } = makeEditor(
+			doc(
+				paragraph(
+					null,
+					commented("draft only ", "pending-u1-1"),
+					commented("overlap", "pending-u1-1", "c1"),
+					commented(" saved only", "c1"),
+				),
+			),
+		)
+		const onDelete = vi.fn()
+		deletePendingCommentMarks(editor, "u1", onDelete)
+
+		expect(commentShape(state().doc)).toEqual([
+			["draft only ", null],
+			["overlap saved only", "c1"],
+		])
+		expect(onDelete).toHaveBeenCalledTimes(1)
+		expect(onDelete).toHaveBeenCalledWith("pending-u1-1")
+	})
+
 	it("does not dispatch when there is nothing to remove", ({ expect }) => {
 		const { editor, dispatched } = makeEditor(
 			doc(paragraph(null, commented("saved", "c1"))),

@@ -77,10 +77,13 @@ export function text(str: string): PMNode {
 	return schema.text(str)
 }
 
-export function commented(str: string, commentId: string): PMNode {
-	return schema.text(str, [
-		schema.marks[COMMENT_MARK_NAME].create({ commentId }),
-	])
+export function commented(str: string, ...commentIds: string[]): PMNode {
+	return schema.text(
+		str,
+		commentIds.map((commentId) =>
+			schema.marks[COMMENT_MARK_NAME].create({ commentId }),
+		),
+	)
 }
 
 // a text node carrying both marks, standing in for a comment run that

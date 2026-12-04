@@ -553,7 +553,7 @@ export function deletePendingCommentMarks(
 				pendingCommentBelongsToActiveUser(id, activeUserId) &&
 				id !== excludeId
 			) {
-				tr.removeMark(pos, pos + node.nodeSize, mark.type)
+				tr.removeMark(pos, pos + node.nodeSize, mark)
 
 				if (!deletedIds.has(id)) {
 					deletedIds.add(id)
