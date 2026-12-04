@@ -1,5 +1,5 @@
 import { InputRule } from "@tiptap/core"
-import type { Node as PMNode, Schema } from "@tiptap/pm/model"
+import type { Fragment, Node as PMNode, Schema } from "@tiptap/pm/model"
 import {
 	type EditorState,
 	Plugin,
@@ -23,9 +23,8 @@ import {
 const CELL_CONTENT = `${Paragraph.name}+`
 
 // a paragraph that is one markdown table row, such as "| Name | Owner |",
-// when Enter is pressed at its end. Its first group holds the cells. The
-// row has to start and end with a pipe, because a single pipe is common in
-// plain text.
+// when Enter is pressed at its end. The row has to start and end with a
+// pipe, because a single pipe is common in plain text.
 const PIPE_ROW = /^\|((?:[^|\n]*\|)+) *\n$/
 
 const cellFixKey = new PluginKey("tableCellFix")
@@ -88,12 +87,12 @@ export const TableBlockCell = TableCell.extend({
 })
 
 // createTable builds a table with a header row and body rows of empty
-// cells. The header cells hold the texts of headers, in order.
+// cells. The header cells hold the inline content of headers, in order.
 export function createTable(
 	schema: Schema,
 	rows: number,
 	columns: number,
-	headers: string[] = [],
+	headers: Fragment[] = [],
 ): PMNode | null {
 	const table = schema.nodes[TABLE_NAME]
 	const row = schema.nodes[TABLE_ROW_NAME]
@@ -109,8 +108,8 @@ export function createTable(
 		row.create(
 			null,
 			Array.from({ length: columns }, (__, column) => {
-				const text = index === 0 ? headers[column] : undefined
-				const content = text ? paragraph.create(null, schema.text(text)) : null
+				const inline = index === 0 ? headers[column] : undefined
+				const content = inline?.size ? paragraph.create(null, inline) : null
 
 				// eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- createAndFill only gives null when it cannot build the required content, and a cell's paragraph always can
 				return (index === 0 ? header : cell).createAndFill(null, content)!
@@ -170,26 +169,22 @@ export function fixCells(
 
 // insertTableFromRow turns the paragraph of a markdown table row into a
 // table. The row's cells become the header, and the caret goes to the
-// empty body row below it. The rule only sees the text before the caret,
-// so Enter inside the row leaves it as text.
+// empty body row below it. The rule only sees the last 500 characters
+// before the caret. So the row must fill the whole paragraph, or Enter
+// leaves it as text.
 function insertTableFromRow({
 	state,
 	range,
-	match,
 }: {
 	state: EditorState
 	range: { from: number; to: number }
-	match: RegExpMatchArray
 }): null | undefined {
 	const $from = state.doc.resolve(range.from)
-	if (range.to !== $from.end()) {
+	if (range.from !== $from.start() || range.to !== $from.end()) {
 		return null
 	}
 
-	const headers = (match[1] ?? "")
-		.split("|")
-		.slice(0, -1)
-		.map((text) => text.trim())
+	const headers = rowCells($from.parent)
 	const table = createTable(state.schema, 2, headers.length, headers)
 
 	if (!table) {
@@ -204,6 +199,35 @@ function insertTableFromRow({
 	)
 
 	return undefined
+}
+
+// rowCells cuts a paragraph that holds a markdown table row into the
+// content between its pipes. Marks, links and comments stay on the text.
+// Each cell drops the spaces around it.
+function rowCells(paragraph: PMNode): Fragment[] {
+	const pipes: number[] = []
+
+	paragraph.forEach((child, offset) => {
+		const text = child.text ?? ""
+		for (
+			let at = text.indexOf("|");
+			at !== -1;
+			at = text.indexOf("|", at + 1)
+		) {
+			pipes.push(offset + at)
+		}
+	})
+
+	return pipes.slice(1).map((end, index) => {
+		const cell = paragraph.content.cut((pipes[index] ?? 0) + 1, end)
+		// an inline leaf node takes one position, so it reads as one
+		// character here too
+		const text = cell.textBetween(0, cell.size, "", "\ufffc")
+		const before = text.length - text.trimStart().length
+		const after = text.length - text.trimEnd().length
+
+		return cell.cut(before, cell.size - after)
+	})
 }
 
 // selectCellText selects all text of the cell clicked. It answers false

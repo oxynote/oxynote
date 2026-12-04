@@ -1,5 +1,6 @@
 import { getSchema, type JSONContent } from "@tiptap/core"
 import Blockquote from "@tiptap/extension-blockquote"
+import Bold from "@tiptap/extension-bold"
 import Document from "@tiptap/extension-document"
 import Paragraph from "@tiptap/extension-paragraph"
 import Text from "@tiptap/extension-text"
@@ -27,10 +28,11 @@ const nodes = [
 
 const types = nodes.filter((node) => node !== Text).map((node) => node.name)
 
-// the table nodes with the uid every node carries in the editor, and the
-// diff status the diff editor gives them
+// the table nodes with the uid every node carries in the editor, the diff
+// status the diff editor gives them, and one mark for text in cells
 export const tableSchema = getSchema([
 	...nodes,
+	Bold,
 	UniqueID.configure({ types: types, attributeName: "uid" }),
 	DiffAttributes.configure({ types: types }),
 ])

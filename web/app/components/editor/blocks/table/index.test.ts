@@ -9,7 +9,7 @@ import Blockquote from "@tiptap/extension-blockquote"
 import Document from "@tiptap/extension-document"
 import Paragraph from "@tiptap/extension-paragraph"
 import Text from "@tiptap/extension-text"
-import type { Node as PMNode } from "@tiptap/pm/model"
+import { Fragment, type Node as PMNode } from "@tiptap/pm/model"
 import {
 	EditorState,
 	NodeSelection,
@@ -181,6 +181,38 @@ describe("TableBlock", () => {
 		},
 	)
 
+	it("keeps the marks of a markdown row's text in its header cells", ({
+		expect,
+	}) => {
+		const doc = docNode({
+			type: Paragraph.name,
+			content: [
+				{ type: "text", text: "| " },
+				{ type: "text", text: "Guide", marks: [{ type: "bold" }] },
+				{ type: "text", text: " | Owner |" },
+			],
+		})
+
+		const after = pressEnter(stateAt(doc, doc.content.size - 1))
+		const [guide, owner] = headerTexts(after.doc)
+
+		expect.soft(guide?.text).toBe("Guide")
+		expect.soft(guide?.marks.map((mark) => mark.type.name)).toEqual(["bold"])
+		expect.soft(owner?.text).toBe("Owner")
+		expect.soft(owner?.marks).toEqual([])
+	})
+
+	it("leaves a markdown row as text when the rule sees only its end", ({
+		expect,
+	}) => {
+		const doc = docNode(paragraph(`${"x".repeat(100)}|${"a".repeat(498)}|`))
+		const state = stateAt(doc, doc.content.size - 1)
+
+		const after = pressEnter(state)
+
+		expect(after.doc).toBe(state.doc)
+	})
+
 	it("leaves a markdown row as text when Enter is pressed inside it", ({
 		expect,
 	}) => {
@@ -298,7 +330,14 @@ describe("TableBlockCell", () => {
 
 describe("createTable", () => {
 	it("writes the given texts into the header row", ({ expect }) => {
-		const table = createTable(tableSchema, 2, 3, ["Name", "", "Owner"])
+		const table = createTable(
+			tableSchema,
+			2,
+			3,
+			["Name", "", "Owner"].map((text) =>
+				text ? Fragment.from(tableSchema.text(text)) : Fragment.empty,
+			),
+		)
 
 		expect(table && rowTexts(docNode(table.toJSON() as JSONContent))).toEqual([
 			["Name", "", "Owner"],
@@ -419,7 +458,12 @@ function pipeRowRule(): InputRule {
 function pressEnter(state: EditorState): EditorState {
 	const rule = pipeRowRule()
 	const { $from } = state.selection
-	const text = `${$from.parent.textBetween(0, $from.parentOffset)}\n`
+	// the editor hands the rule at most the last 500 characters before the
+	// caret
+	const text = `${$from.parent.textBetween(
+		Math.max(0, $from.parentOffset - 500),
+		$from.parentOffset,
+	)}\n`
 	const match = rule.find instanceof RegExp ? text.match(rule.find) : null
 
 	if (!match) {
@@ -434,7 +478,7 @@ function pressEnter(state: EditorState): EditorState {
 			selection: state.selection,
 			tr: tr,
 		},
-		range: { from: $from.start(), to: $from.pos },
+		range: { from: $from.pos - match[0].length + 1, to: $from.pos },
 		match: match,
 		commands: {},
 		chain: () => ({}),
@@ -442,6 +486,16 @@ function pressEnter(state: EditorState): EditorState {
 	} as unknown as Parameters<InputRule["handler"]>[0])
 
 	return tr.docChanged ? state.apply(tr) : state
+}
+
+// headerTexts lists the first text node of each header cell
+function headerTexts(doc: PMNode): (PMNode | null | undefined)[] {
+	const texts: (PMNode | null | undefined)[] = []
+	doc
+		.child(0)
+		.firstChild?.forEach((cell) => texts.push(cell.firstChild?.firstChild))
+
+	return texts
 }
 
 function rowTexts(doc: PMNode): string[][] {
