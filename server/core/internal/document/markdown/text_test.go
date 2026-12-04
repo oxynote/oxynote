@@ -1,9 +1,11 @@
 package markdown
 
 import (
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func Test_convertText(t *testing.T) {
@@ -47,4 +49,13 @@ func Test_convertText(t *testing.T) {
 			assert.Equal(t, c.Losses, p.Losses)
 		})
 	}
+
+	t.Run("notes.txt", func(t *testing.T) {
+		t.Parallel()
+
+		src, err := os.ReadFile("testdata/notes.txt")
+		require.NoError(t, err)
+
+		assertGolden(t, "notes.txt", convertText(src))
+	})
 }

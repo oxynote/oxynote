@@ -3094,21 +3094,127 @@ func Test_Handler_copyDocumentFiles(t *testing.T) {
 func Test_Handler_insertDocument(t *testing.T) {
 	doc := documentCore.Document{ID: xid.New(), BranchID: xid.New()}
 	sourceBranchID := xid.New()
+	entry := activity.NewDocumentCreated(activity.UserActor("u1"), doc)
+
+	type check func(*testing.T, *TxMock, *SearchQueueMock)
+
+	checks := func(cc ...check) []check { return cc }
+
+	wasInsertDocumentCalled := func(count int) check {
+		return func(t *testing.T, tx *TxMock, _ *SearchQueueMock) {
+			ff := tx.InsertDocumentCalls()
+			require.Len(t, ff, count)
+
+			if count == 0 {
+				return
+			}
+
+			assert.Equal(t, doc, ff[0].Doc)
+		}
+	}
+
+	wasFetchHooksCalled := func(count int) check {
+		return func(t *testing.T, tx *TxMock, _ *SearchQueueMock) {
+			ff := tx.FetchDocumentHooksByBranchIDCalls()
+			require.Len(t, ff, count)
+
+			if count == 0 {
+				return
+			}
+
+			assert.Equal(t, sourceBranchID, ff[0].BranchID)
+			assert.Equal(t, "org1", ff[0].OrganizationID)
+		}
+	}
+
+	wasRecordHistoryCalled := func(count int) check {
+		return func(t *testing.T, tx *TxMock, _ *SearchQueueMock) {
+			ff := tx.RecordDocumentBranchHistoryEntryCalls()
+			require.Len(t, ff, count)
+
+			if count == 0 {
+				return
+			}
+
+			assert.Equal(t, doc.BranchID, ff[0].BranchID)
+			assert.Equal(t, "org1", ff[0].OrganizationID)
+			assert.Equal(t, null.StringFrom("u1"), ff[0].By)
+			assert.True(t, ff[0].Boundary)
+		}
+	}
+
+	wasInsertActivityCalled := func(count int) check {
+		return func(t *testing.T, tx *TxMock, _ *SearchQueueMock) {
+			ff := tx.InsertDocumentActivityEntriesCalls()
+			require.Len(t, ff, count)
+
+			if count == 0 {
+				return
+			}
+
+			assert.Equal(t, []activity.Entry{entry}, ff[0].Entries)
+		}
+	}
+
+	wasCopyTagsCalled := func(count int) check {
+		return func(t *testing.T, tx *TxMock, _ *SearchQueueMock) {
+			ff := tx.CopyBranchTagsCalls()
+			require.Len(t, ff, count)
+
+			if count == 0 {
+				return
+			}
+
+			assert.Equal(t, "org1", ff[0].OrganizationID)
+			assert.Equal(t, sourceBranchID, ff[0].FromBranchID)
+			assert.Equal(t, doc.BranchID, ff[0].ToBranchID)
+		}
+	}
+
+	wasUpsertMaintainersCalled := func(count int) check {
+		return func(t *testing.T, tx *TxMock, _ *SearchQueueMock) {
+			ff := tx.UpsertDocumentMaintainersCalls()
+			require.Len(t, ff, count)
+
+			if count == 0 {
+				return
+			}
+
+			assert.Equal(t, doc.ID, ff[0].DocumentID)
+			assert.Equal(t, "org1", ff[0].OrganizationID)
+			assert.Equal(t, []string{"u1"}, ff[0].MaintainerIDs)
+		}
+	}
+
+	wasEnqueueCalled := func(count int) check {
+		return func(t *testing.T, tx *TxMock, queue *SearchQueueMock) {
+			ff := queue.EnqueueCalls()
+			require.Len(t, ff, count)
+
+			if count == 0 {
+				return
+			}
+
+			assert.Same(t, tx, ff[0].Tx)
+			assert.Equal(t, search.BranchScope("org1", doc.ID, doc.BranchID), ff[0].J)
+		}
+	}
 
 	cc := map[string]struct {
-		Tx          *TxMock
-		Queue       *SearchQueueMock
-		Source      null.Value[xid.ID]
-		Err         error
-		History     int
-		Activity    int
-		Tags        int
-		Maintainers int
-		Enqueue     int
+		Tx     *TxMock
+		Queue  *SearchQueueMock
+		Source null.Value[xid.ID]
+		Err    error
+		Checks []check
 	}{
 		"Error returned by Tx.InsertDocument": {
 			Tx:  &TxMock{InsertDocumentFunc: func(context.Context, documentCore.Document) error { return assert.AnError }},
 			Err: assert.AnError,
+			Checks: checks(
+				wasInsertDocumentCalled(1),
+				wasRecordHistoryCalled(0),
+				wasEnqueueCalled(0),
+			),
 		},
 		"Error returned by Tx.FetchDocumentHooksByBranchID": {
 			Tx: &TxMock{FetchDocumentHooksByBranchIDFunc: func(context.Context, xid.ID, string) ([]hookCore.Hook, error) {
@@ -3116,59 +3222,88 @@ func Test_Handler_insertDocument(t *testing.T) {
 			}},
 			Source: null.ValueFrom(sourceBranchID),
 			Err:    assert.AnError,
+			Checks: checks(
+				wasInsertDocumentCalled(1),
+				wasFetchHooksCalled(1),
+				wasRecordHistoryCalled(0),
+				wasEnqueueCalled(0),
+			),
 		},
 		"Error returned by Tx.RecordDocumentBranchHistoryEntry": {
 			Tx: &TxMock{RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) error {
 				return assert.AnError
 			}},
-			Err:     assert.AnError,
-			History: 1,
+			Err: assert.AnError,
+			Checks: checks(
+				wasFetchHooksCalled(0),
+				wasRecordHistoryCalled(1),
+				wasInsertActivityCalled(0),
+				wasEnqueueCalled(0),
+			),
 		},
 		"Error returned by Tx.InsertDocumentActivityEntries": {
-			Tx:       &TxMock{InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error { return assert.AnError }},
-			Err:      assert.AnError,
-			History:  1,
-			Activity: 1,
+			Tx:  &TxMock{InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error { return assert.AnError }},
+			Err: assert.AnError,
+			Checks: checks(
+				wasRecordHistoryCalled(1),
+				wasInsertActivityCalled(1),
+				wasUpsertMaintainersCalled(0),
+				wasEnqueueCalled(0),
+			),
 		},
 		"Error returned by Tx.CopyBranchTags": {
-			Tx:       &TxMock{CopyBranchTagsFunc: func(context.Context, string, xid.ID, xid.ID) error { return assert.AnError }},
-			Source:   null.ValueFrom(sourceBranchID),
-			Err:      assert.AnError,
-			History:  1,
-			Activity: 1,
-			Tags:     1,
+			Tx:     &TxMock{CopyBranchTagsFunc: func(context.Context, string, xid.ID, xid.ID) error { return assert.AnError }},
+			Source: null.ValueFrom(sourceBranchID),
+			Err:    assert.AnError,
+			Checks: checks(
+				wasInsertActivityCalled(1),
+				wasCopyTagsCalled(1),
+				wasUpsertMaintainersCalled(0),
+				wasEnqueueCalled(0),
+			),
 		},
 		"Error returned by Tx.UpsertDocumentMaintainers": {
-			Tx:          &TxMock{UpsertDocumentMaintainersFunc: func(context.Context, xid.ID, string, []string) error { return assert.AnError }},
-			Err:         assert.AnError,
-			History:     1,
-			Activity:    1,
-			Maintainers: 1,
+			Tx:  &TxMock{UpsertDocumentMaintainersFunc: func(context.Context, xid.ID, string, []string) error { return assert.AnError }},
+			Err: assert.AnError,
+			Checks: checks(
+				wasCopyTagsCalled(0),
+				wasUpsertMaintainersCalled(1),
+				wasEnqueueCalled(0),
+			),
 		},
 		"Error returned by SearchQueue.Enqueue": {
-			Tx:          &TxMock{},
-			Queue:       &SearchQueueMock{EnqueueFunc: func(context.Context, sqlutil.Tx, search.Job) error { return assert.AnError }},
-			Err:         assert.AnError,
-			History:     1,
-			Activity:    1,
-			Maintainers: 1,
-			Enqueue:     1,
+			Tx:    &TxMock{},
+			Queue: &SearchQueueMock{EnqueueFunc: func(context.Context, sqlutil.Tx, search.Job) error { return assert.AnError }},
+			Err:   assert.AnError,
+			Checks: checks(
+				wasUpsertMaintainersCalled(1),
+				wasEnqueueCalled(1),
+			),
 		},
 		"New document": {
-			Tx:          &TxMock{},
-			History:     1,
-			Activity:    1,
-			Maintainers: 1,
-			Enqueue:     1,
+			Tx: &TxMock{},
+			Checks: checks(
+				wasInsertDocumentCalled(1),
+				wasFetchHooksCalled(0),
+				wasRecordHistoryCalled(1),
+				wasInsertActivityCalled(1),
+				wasCopyTagsCalled(0),
+				wasUpsertMaintainersCalled(1),
+				wasEnqueueCalled(1),
+			),
 		},
 		"Copy of another branch": {
-			Tx:          &TxMock{},
-			Source:      null.ValueFrom(sourceBranchID),
-			History:     1,
-			Activity:    1,
-			Tags:        1,
-			Maintainers: 1,
-			Enqueue:     1,
+			Tx:     &TxMock{},
+			Source: null.ValueFrom(sourceBranchID),
+			Checks: checks(
+				wasInsertDocumentCalled(1),
+				wasFetchHooksCalled(1),
+				wasRecordHistoryCalled(1),
+				wasInsertActivityCalled(1),
+				wasCopyTagsCalled(1),
+				wasUpsertMaintainersCalled(1),
+				wasEnqueueCalled(1),
+			),
 		},
 	}
 
@@ -3184,17 +3319,12 @@ func Test_Handler_insertDocument(t *testing.T) {
 			hdl, _ := newTestHandler(&DBMock{}, &fakePublisher{})
 			hdl.searchQueue = queue
 
-			entry := activity.NewDocumentCreated(activity.UserActor("u1"), doc)
-
 			err := hdl.insertDocument(context.Background(), c.Tx, doc, entry, c.Source, nil, auth.Session{UserID: "u1", ActiveOrganizationID: "org1"})
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assert.Len(t, c.Tx.InsertDocumentCalls(), 1)
-			assert.Len(t, c.Tx.RecordDocumentBranchHistoryEntryCalls(), c.History)
-			assert.Len(t, c.Tx.InsertDocumentActivityEntriesCalls(), c.Activity)
-			assert.Len(t, c.Tx.CopyBranchTagsCalls(), c.Tags)
-			assert.Len(t, c.Tx.UpsertDocumentMaintainersCalls(), c.Maintainers)
-			assert.Len(t, queue.EnqueueCalls(), c.Enqueue)
+			for _, ch := range c.Checks {
+				ch(t, c.Tx, queue)
+			}
 		})
 	}
 }

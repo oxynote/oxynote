@@ -9,16 +9,38 @@ import (
 )
 
 func Test_converter_inlines(t *testing.T) {
-	t.Parallel()
-
-	c, root := parse("a *b*")
 	bold := []document.Mark{{Type: _markBold}}
 
-	runs := c.inlines(root.FirstChild(), bold)
-	assert.Equal(t, []run{
-		{text: "a ", marks: bold},
-		{text: "b", marks: []document.Mark{{Type: _markBold}, {Type: _markItalic}}},
-	}, runs)
+	cc := map[string]struct {
+		Src    string
+		Result []run
+	}{
+		"Marks": {
+			Src: "a *b*",
+			Result: []run{
+				{text: "a ", marks: bold},
+				{text: "b", marks: []document.Mark{{Type: _markBold}, {Type: _markItalic}}},
+			},
+		},
+		"Tag dropped between spaces": {
+			Src:    "a <kbd> b",
+			Result: []run{{text: "a", marks: bold}, {text: " b", marks: bold}},
+		},
+		"Tag dropped after a space": {
+			Src:    "a <kbd>b",
+			Result: []run{{text: "a ", marks: bold}, {text: "b", marks: bold}},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			conv, root := parse(c.Src)
+
+			assert.Equal(t, c.Result, conv.inlines(root.FirstChild(), bold))
+		})
+	}
 }
 
 func Test_converter_inline(t *testing.T) {
@@ -311,15 +333,19 @@ func Test_converter_rawHTML(t *testing.T) {
 
 	cc := map[string]struct {
 		Src    string
+		MDX    bool
 		Result []run
 		Losses []loss
 	}{
-		"Line break":           {Src: "a <BR/>", Result: []run{{hard: true}}},
-		"Comment":              {Src: "a <!-- c -->", Losses: []loss{{Kind: LossHTMLComment, Line: 1}}},
-		"HTML element":         {Src: "a <kbd>", Losses: []loss{{Kind: LossInlineHTML, Line: 1}}},
-		"Closing HTML element": {Src: "a </kbd>"},
-		"Other tag":            {Src: "a <Foo bar>", Result: []run{{text: "<Foo bar>", marks: bold}}},
-		"Processing directive": {Src: "a <?php x ?>", Result: []run{{text: "<?php x ?>", marks: bold}}},
+		"Component tag in MDX":         {Src: "a <Icon icon=\"x\" />", MDX: true, Losses: []loss{{Kind: LossComponent, Line: 1}}},
+		"Closing component tag in MDX": {Src: "a </Tooltip>", MDX: true},
+		"Closing component tag":        {Src: "a </Note>"},
+		"Line break":                   {Src: "a <BR/>", Result: []run{{hard: true}}},
+		"Comment":                      {Src: "a <!-- c -->", Losses: []loss{{Kind: LossHTMLComment, Line: 1}}},
+		"HTML element":                 {Src: "a <kbd>", Losses: []loss{{Kind: LossInlineHTML, Line: 1}}},
+		"Closing HTML element":         {Src: "a </kbd>"},
+		"Other tag":                    {Src: "a <Foo bar>", Result: []run{{text: "<Foo bar>", marks: bold}}},
+		"Processing directive":         {Src: "a <?php x ?>", Result: []run{{text: "<?php x ?>", marks: bold}}},
 	}
 
 	for cn, c := range cc {
@@ -327,6 +353,7 @@ func Test_converter_rawHTML(t *testing.T) {
 			t.Parallel()
 
 			conv, root := parse(c.Src)
+			conv.mdx = c.MDX
 
 			assert.Equal(t, c.Result, conv.rawHTML(find[*ast.RawHTML](t, root), bold))
 			assert.Equal(t, c.Losses, conv.losses)
@@ -354,8 +381,13 @@ func Test_converter_paragraphs(t *testing.T) {
 			Runs: []run{{text: "a"}, {hard: true}, {hard: true}, {text: "b"}},
 			Result: `[
 				{"type":"paragraph","content":[{"type":"text","text":"a"}]},
+				{"type":"paragraph"},
 				{"type":"paragraph","content":[{"type":"text","text":"b"}]}
 			]`,
+		},
+		"Hard break at the start": {
+			Runs:   []run{{hard: true}, {text: "a"}},
+			Result: `[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]`,
 		},
 	}
 
@@ -541,6 +573,10 @@ func Test_trimText(t *testing.T) {
 		"Only spaces": {
 			Nodes:  []document.Block{{Text: " "}},
 			Result: []document.Block{},
+		},
+		"Code at both ends": {
+			Nodes:  []document.Block{{Text: "  ", Marks: []document.Mark{{Type: _markCode}}}, {Text: " a "}, {Text: " b ", Marks: []document.Mark{{Type: _markCode}}}},
+			Result: []document.Block{{Text: "  ", Marks: []document.Mark{{Type: _markCode}}}, {Text: " a "}, {Text: " b ", Marks: []document.Mark{{Type: _markCode}}}},
 		},
 	}
 

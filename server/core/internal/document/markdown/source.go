@@ -15,6 +15,7 @@ import (
 
 	"github.com/oxynote/oxynote/server/core/internal/storage"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
+	"golang.org/x/text/encoding/charmap"
 )
 
 // MaxUploadBytes is the most bytes an import upload may hold. The front
@@ -116,8 +117,8 @@ type Source struct {
 	// Size specifies the number of the file's bytes.
 	Size int64
 
-	// RepairedName indicates that Path was not valid UTF-8, so its bad
-	// bytes were replaced.
+	// RepairedName indicates that Path was not valid UTF-8, so it was
+	// read as code page 437.
 	RepairedName bool
 
 	// open returns a reader of the file's bytes.
@@ -242,7 +243,7 @@ func readZip(spool Spool, archive *io.SectionReader, budget int64, unwrap bool) 
 		})
 	}
 
-	separateRepairedNames(sources)
+	separateNames(sources)
 
 	// a zip made with Finder holds hidden files beside the export.
 	onlyHidden := !slices.ContainsFunc(skipped, func(s Skipped) bool { return s.Reason != SkipHidden })
@@ -291,7 +292,7 @@ func readFiles(spool io.ReaderAt, parts []Part) ([]Source, []Skipped, error) {
 		})
 	}
 
-	separateRepairedNames(sources)
+	separateNames(sources)
 
 	sources, tooLarge := dropOversized(sources)
 
@@ -341,22 +342,30 @@ func innerArchive(spool Spool, archive io.ReaderAt, f *zip.File) (*io.SectionRea
 	return io.NewSectionReader(spool, offset, size), nil
 }
 
-// repairName returns name with every byte that is not valid UTF-8
-// replaced, and reports whether it replaced any. A zip made on Windows
-// writes names in the system's own code page.
+// repairName returns name as UTF-8, and reports whether it was not. A zip
+// made on Windows writes names in the system's code page. The zip format
+// names code page 437 for them, which shares its accented Latin letters
+// with the Western European one. Each byte reads as a letter of its own,
+// so different names stay different.
 func repairName(name string) (string, bool) {
 	if utf8.ValidString(name) {
 		return name, false
 	}
 
-	return strings.ToValidUTF8(name, "\uFFFD"), true
+	decoded, err := charmap.CodePage437.NewDecoder().String(name)
+	if err != nil {
+		// NOCOV: code page 437 maps every byte, so decoding cannot fail.
+		return strings.ToValidUTF8(name, "\uFFFD"), true
+	}
+
+	return decoded, true
 }
 
-// separateRepairedNames numbers each repaired name that another file
-// already has, such as "�.md" and "� 2.md". A name in a code
-// page loses every letter in the repair, so different files can end up
-// with one name.
-func separateRepairedNames(sources []Source) {
+// separateNames numbers each path that another file already has, such
+// as "a.md" and "a 2.md". An upload can hold one path twice, and a name
+// read from a code page can match another file's. The first file with an
+// unrepaired path keeps it.
+func separateNames(sources []Source) {
 	taken := make(map[string]bool, len(sources))
 
 	for _, s := range sources {
@@ -365,8 +374,12 @@ func separateRepairedNames(sources []Source) {
 		}
 	}
 
+	kept := make(map[string]bool, len(sources))
+
 	for i, s := range sources {
-		if !s.RepairedName {
+		if !s.RepairedName && !kept[s.Path] {
+			kept[s.Path] = true
+
 			continue
 		}
 

@@ -265,6 +265,12 @@ func (r *resolver) resolveLink(p *plannedPage, href string, wikilink bool) (stri
 
 		return "#" + uid, true
 	case wikilink:
+		if strings.Contains(target, "/") {
+			if resolved, ok := r.resolveImportPaths(p, r.wikilinkPaths(p, target), fragment); ok {
+				return resolved, true
+			}
+		}
+
 		name := path.Base(target)
 		if isPage(name) {
 			name = fileStem(name)
@@ -283,6 +289,12 @@ func (r *resolver) resolveLink(p *plannedPage, href string, wikilink bool) (stri
 		return href, true
 	}
 
+	// a query means nothing to a page or file of the import.
+	target, _, _ = strings.Cut(target, "?")
+	if target == "" {
+		return href, false
+	}
+
 	if resolved, ok := r.resolvePath(p, unescapePath(target), fragment); ok {
 		return resolved, true
 	}
@@ -294,7 +306,22 @@ func (r *resolver) resolveLink(p *plannedPage, href string, wikilink bool) (stri
 // written on page p, points. Obsidian writes a link to a note by its file
 // name alone, so a path that names nothing is tried as a page's name.
 func (r *resolver) resolvePath(p *plannedPage, target, fragment string) (string, bool) {
-	for _, full := range r.importPaths(p, target) {
+	if resolved, ok := r.resolveImportPaths(p, r.importPaths(p, target), fragment); ok {
+		return resolved, true
+	}
+
+	page, ok := r.names[strings.ToLower(fileStem(target))]
+	if ok && (path.Ext(target) == "" || strings.EqualFold(path.Ext(target), path.Ext(page.path))) {
+		return r.pageURL(page, fragment), true
+	}
+
+	return "", false
+}
+
+// resolveImportPaths returns where the first of paths that names a page
+// or file of the import points, for a link on page p.
+func (r *resolver) resolveImportPaths(p *plannedPage, paths []string, fragment string) (string, bool) {
+	for _, full := range paths {
 		for _, candidate := range []string{full, full + ".md", full + ".markdown", full + ".mdx", full + ".txt", strings.TrimSuffix(full, "/")} {
 			if page, ok := r.pages[candidate]; ok {
 				return r.pageURL(page, fragment), true
@@ -306,11 +333,6 @@ func (r *resolver) resolvePath(p *plannedPage, target, fragment string) (string,
 		}
 	}
 
-	page, ok := r.names[strings.ToLower(fileStem(target))]
-	if ok && (path.Ext(target) == "" || strings.EqualFold(path.Ext(target), path.Ext(page.path))) {
-		return r.pageURL(page, fragment), true
-	}
-
 	return "", false
 }
 
@@ -318,9 +340,14 @@ func (r *resolver) resolvePath(p *plannedPage, target, fragment string) (string,
 // names, and false when it names none.
 func (r *resolver) findLocalFile(p *plannedPage, src string, wikilink bool) (string, bool) {
 	if wikilink {
-		name := src
-		if i := strings.IndexByte(name, '#'); i >= 0 {
-			name = name[:i]
+		name, _, _ := strings.Cut(src, "#")
+
+		if strings.Contains(name, "/") {
+			for _, full := range r.wikilinkPaths(p, name) {
+				if _, ok := r.sources[full]; ok {
+					return full, true
+				}
+			}
 		}
 
 		filePath, ok := r.files[strings.ToLower(path.Base(name))]
@@ -361,6 +388,13 @@ func (r *resolver) importPaths(p *plannedPage, target string) []string {
 	}
 
 	return []string{path.Join(parentDir(p.path), target)}
+}
+
+// wikilinkPaths returns the paths inside the import that a wikilink
+// written with a folder, on page p, may name. Obsidian writes the folder
+// when two notes share a name, from the vault's root or from the page.
+func (r *resolver) wikilinkPaths(p *plannedPage, target string) []string {
+	return append(r.importPaths(p, "/"+target), r.importPaths(p, target)...)
 }
 
 // storeFile returns the file stored for page p from the import's file at

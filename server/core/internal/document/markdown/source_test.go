@@ -212,22 +212,25 @@ func Test_readZip(t *testing.T) {
 			Sources: []string{},
 			Skipped: []Skipped{{Path: "../a.md", Reason: SkipUnsafePath}, {Path: "/b.md", Reason: SkipUnsafePath}, {Path: `c\d.md`, Reason: SkipUnsafePath}},
 		},
-		"Name in another code page": {
+		"Names in another code page": {
 			Data: func() []byte {
 				var buf bytes.Buffer
 
 				w := zip.NewWriter(&buf)
 
-				f, err := w.CreateHeader(&zip.FileHeader{Name: "\x8eemai/Gr\x81n.md", NonUTF8: true})
-				require.NoError(t, err)
+				for _, name := range []string{"\x8eemai/Gr\x81n.md", "\x8e/a.md", "\x99/b.md"} {
+					f, err := w.CreateHeader(&zip.FileHeader{Name: name, NonUTF8: true})
+					require.NoError(t, err)
 
-				_, err = f.Write([]byte("a"))
-				require.NoError(t, err)
+					_, err = f.Write([]byte("a"))
+					require.NoError(t, err)
+				}
+
 				require.NoError(t, w.Close())
 
 				return buf.Bytes()
 			}(),
-			Sources: []string{"repaired �emai/Gr�n.md=a"},
+			Sources: []string{"repaired Äemai/Grün.md=a", "repaired Ä/a.md=a", "repaired Ö/b.md=a"},
 		},
 		"Files past the budget": {
 			Data:   zipOf(t, map[string]string{"a.md": "abc", "b.md": "def"}),
@@ -314,8 +317,13 @@ func Test_readFiles(t *testing.T) {
 		},
 		"Name that is not UTF-8": {
 			Spool:   "b",
-			Parts:   []Part{{Path: "a/\xffb.md", Size: 1}},
-			Sources: []string{"repaired a/�b.md=b"},
+			Parts:   []Part{{Path: "a/Gr\x81n.md", Size: 1}},
+			Sources: []string{"repaired a/Grün.md=b"},
+		},
+		"Same path twice": {
+			Spool:   "ab",
+			Parts:   []Part{{Path: "a.md", Size: 1}, {Path: "a.md", Offset: 1, Size: 1}},
+			Sources: []string{"a.md=a", "a 2.md=b"},
 		},
 		"Oversized file": {
 			Spool:   "",
@@ -466,8 +474,8 @@ func Test_repairName(t *testing.T) {
 		Result   string
 		Repaired bool
 	}{
-		"UTF-8 name":          {Name: "Žemaičiai/a.md", Result: "Žemaičiai/a.md"},
-		"Name with bad bytes": {Name: "\x8eemai/a.md", Result: "\uFFFDemai/a.md", Repaired: true},
+		"UTF-8 name":            {Name: "Žemaičiai/a.md", Result: "Žemaičiai/a.md"},
+		"Name in code page 437": {Name: "\x8eemai/Gr\x81n.md", Result: "Äemai/Grün.md", Repaired: true},
 	}
 
 	for cn, c := range cc {
@@ -481,25 +489,28 @@ func Test_repairName(t *testing.T) {
 	}
 }
 
-func Test_separateRepairedNames(t *testing.T) {
+func Test_separateNames(t *testing.T) {
 	t.Parallel()
 
 	sources := []Source{
-		{Path: "\uFFFD.md"},
-		repaired(Source{Path: "\uFFFD.md"}),
-		repaired(Source{Path: "\uFFFD.md"}),
-		repaired(Source{Path: "\uFFFD/a"}),
+		{Path: "Ä.md"},
+		repaired(Source{Path: "Ä.md"}),
+		repaired(Source{Path: "Ä.md"}),
+		repaired(Source{Path: "Ä/a"}),
 		repaired(Source{Path: "b.md"}),
+		{Path: "c.md"},
+		{Path: "c.md"},
+		{Path: "c 2.md"},
 	}
 
-	separateRepairedNames(sources)
+	separateNames(sources)
 
 	paths := make([]string, 0, len(sources))
 	for _, s := range sources {
 		paths = append(paths, s.Path)
 	}
 
-	assert.Equal(t, []string{"\uFFFD.md", "\uFFFD 2.md", "\uFFFD 3.md", "\uFFFD/a", "b.md"}, paths)
+	assert.Equal(t, []string{"Ä.md", "Ä 2.md", "Ä 3.md", "Ä/a", "b.md", "c.md", "c 3.md", "c 2.md"}, paths)
 }
 
 func Test_skipReason(t *testing.T) {

@@ -101,8 +101,8 @@ func (wikilinkParser) Trigger() []byte {
 	return []byte{'[', '!'}
 }
 
-// Parse reads a wikilink that closes on the same line. An embed's label
-// that is a number, such as Obsidian's image width, is dropped.
+// Parse reads a wikilink that closes on the same line. An image embed's
+// label that is a number, such as Obsidian's image width, is dropped.
 func (wikilinkParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast.Node {
 	line, _ := block.PeekLine()
 
@@ -141,13 +141,14 @@ func (wikilinkParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast
 		return nil
 	}
 
-	if embed && strings.Trim(label, "0123456789x") == "" {
-		label = ""
+	n := &wikilink{target: target, label: label, embed: embed}
+	if embed && n.isImage() && strings.Trim(label, "0123456789x") == "" {
+		n.label = ""
 	}
 
 	block.Advance(open + end + len(_wikilinkClose))
 
-	return &wikilink{target: target, label: label, embed: embed}
+	return n
 }
 
 // wikilinks adds the wikilink parser to goldmark.

@@ -88,6 +88,11 @@ func Test_wikilinkParser_Parse(t *testing.T) {
 			Result:  &wikilink{target: "pic.png", embed: true},
 			Advance: len("![[pic.png|300x200]]"),
 		},
+		"Embed of a page with a number for a label": {
+			Line:    "![[Report|2024]]",
+			Result:  &wikilink{target: "Report", label: "2024", embed: true},
+			Advance: len("![[Report|2024]]"),
+		},
 		"Embed with a label": {
 			Line:    "![[pic.png|A pic]]",
 			Result:  &wikilink{target: "pic.png", label: "A pic", embed: true},

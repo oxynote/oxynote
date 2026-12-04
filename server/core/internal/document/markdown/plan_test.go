@@ -87,11 +87,11 @@ func Test_Plan(t *testing.T) {
 			},
 		},
 		"File whose name was repaired": {
-			Sources: []Source{repaired(sourceOf("Gr\uFFFDn.md", "Text"))},
+			Sources: []Source{repaired(sourceOf("Grün.md", "Text"))},
 			Opts:    Options{Name: "export"},
-			Tree:    []string{"export < parent", "Gr\uFFFDn < export"},
+			Tree:    []string{"export < parent", "Grün < export"},
 			Report: Report{
-				Losses:  []LossGroup{{Kind: LossInvalidUTF8, Count: 1, Places: []Place{{Path: "Gr\uFFFDn.md"}}}},
+				Losses:  []LossGroup{{Kind: LossInvalidUTF8, Count: 1, Places: []Place{{Path: "Grün.md"}}}},
 				Skipped: []Skipped{},
 			},
 		},

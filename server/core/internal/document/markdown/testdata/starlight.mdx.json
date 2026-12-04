@@ -1,0 +1,212 @@
+{
+  "content": [
+    {
+      "content": [
+        {
+          "text": "Pages support components.",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "attrs": {
+        "icon": "mingcute:alert-octagon-fill"
+      },
+      "content": [
+        {
+          "content": [
+            {
+              "marks": [
+                {
+                  "type": "bold"
+                }
+              ],
+              "text": "Watch out",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "content": [
+            {
+              "text": "Drafts are not published.",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "type": "calloutBlock"
+    },
+    {
+      "attrs": {
+        "icon": "mingcute:information-fill"
+      },
+      "content": [
+        {
+          "content": [
+            {
+              "text": "A plain aside is a note.",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "type": "calloutBlock"
+    },
+    {
+      "content": [
+        {
+          "marks": [
+            {
+              "type": "bold"
+            }
+          ],
+          "text": "npm",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "text": "npm create astro",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "marks": [
+            {
+              "type": "bold"
+            }
+          ],
+          "text": "yarn",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "text": "yarn create astro",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "attrs": {
+        "start": 1
+      },
+      "content": [
+        {
+          "content": [
+            {
+              "content": [
+                {
+                  "text": "Create a page in ",
+                  "type": "text"
+                },
+                {
+                  "marks": [
+                    {
+                      "type": "code"
+                    }
+                  ],
+                  "text": "src/content/docs/",
+                  "type": "text"
+                },
+                {
+                  "text": ".",
+                  "type": "text"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ],
+          "type": "listItem"
+        },
+        {
+          "content": [
+            {
+              "content": [
+                {
+                  "text": "Run the dev server.",
+                  "type": "text"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ],
+          "type": "listItem"
+        }
+      ],
+      "type": "orderedList"
+    },
+    {
+      "content": [
+        {
+          "marks": [
+            {
+              "type": "bold"
+            },
+            {
+              "attrs": {
+                "href": "/guides/customization/"
+              },
+              "type": "link"
+            }
+          ],
+          "text": "Customise Starlight",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "text": "Change the look of your site.",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    }
+  ],
+  "losses": [
+    {
+      "kind": "mdx-module",
+      "line": 5
+    },
+    {
+      "kind": "component",
+      "line": 7
+    },
+    {
+      "kind": "callout-title",
+      "line": 9
+    },
+    {
+      "kind": "content-tab",
+      "line": 16
+    },
+    {
+      "kind": "content-tab",
+      "line": 17
+    },
+    {
+      "kind": "component",
+      "line": 27
+    }
+  ],
+  "name": "Authoring content"
+}

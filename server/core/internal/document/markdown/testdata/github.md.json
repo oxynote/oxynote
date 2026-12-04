@@ -1,0 +1,514 @@
+{
+  "content": [
+    {
+      "attrs": {
+        "alt": "Release Radar logo",
+        "src": "docs/logo.svg"
+      },
+      "type": "imageBlock"
+    },
+    {
+      "attrs": {
+        "level": 3
+      },
+      "content": [
+        {
+          "text": "Know when your dependencies actually change",
+          "type": "text"
+        }
+      ],
+      "type": "heading"
+    },
+    {
+      "attrs": {
+        "alt": "CI",
+        "src": "https://github.com/acme/radar/actions/workflows/ci.yml/badge.svg"
+      },
+      "type": "imageBlock"
+    },
+    {
+      "attrs": {
+        "alt": "License",
+        "src": "https://img.shields.io/badge/license-MIT-blue"
+      },
+      "type": "imageBlock"
+    },
+    {
+      "content": [
+        {
+          "marks": [
+            {
+              "attrs": {
+                "href": "https://radar.example.com/docs"
+              },
+              "type": "link"
+            },
+            {
+              "type": "bold"
+            }
+          ],
+          "text": "Docs",
+          "type": "text"
+        },
+        {
+          "text": " · ",
+          "type": "text"
+        },
+        {
+          "marks": [
+            {
+              "attrs": {
+                "href": "#install"
+              },
+              "type": "link"
+            }
+          ],
+          "text": "Install",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "attrs": {
+        "alt": "CI",
+        "src": "https://github.com/acme/radar/actions/workflows/ci.yml/badge.svg"
+      },
+      "type": "imageBlock"
+    },
+    {
+      "attrs": {
+        "alt": "License",
+        "src": "https://img.shields.io/badge/license-MIT-blue"
+      },
+      "type": "imageBlock"
+    },
+    {
+      "content": [
+        {
+          "text": "Release Radar watches your dependencies and opens a pull request when one ships a ",
+          "type": "text"
+        },
+        {
+          "marks": [
+            {
+              "type": "strike"
+            }
+          ],
+          "text": "breaking",
+          "type": "text"
+        },
+        {
+          "text": " new version.",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "text": "It runs on ",
+          "type": "text"
+        },
+        {
+          "marks": [
+            {
+              "type": "bold"
+            }
+          ],
+          "text": "Linux",
+          "type": "text"
+        },
+        {
+          "text": ", ",
+          "type": "text"
+        },
+        {
+          "marks": [
+            {
+              "type": "italic"
+            }
+          ],
+          "text": "macOS",
+          "type": "text"
+        },
+        {
+          "text": " and ",
+          "type": "text"
+        },
+        {
+          "marks": [
+            {
+              "type": "code"
+            }
+          ],
+          "text": "Windows",
+          "type": "text"
+        },
+        {
+          "text": ".",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "attrs": {
+        "icon": "mingcute:information-fill"
+      },
+      "content": [
+        {
+          "content": [
+            {
+              "text": "Radar reads only public metadata.",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "type": "calloutBlock"
+    },
+    {
+      "attrs": {
+        "icon": "mingcute:warning-fill"
+      },
+      "content": [
+        {
+          "content": [
+            {
+              "text": "Tokens with the ",
+              "type": "text"
+            },
+            {
+              "marks": [
+                {
+                  "type": "code"
+                }
+              ],
+              "text": "repo",
+              "type": "text"
+            },
+            {
+              "text": " scope can see private code.",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "type": "calloutBlock"
+    },
+    {
+      "attrs": {
+        "level": 2
+      },
+      "content": [
+        {
+          "text": "Install",
+          "type": "text"
+        }
+      ],
+      "type": "heading"
+    },
+    {
+      "attrs": {
+        "start": 1
+      },
+      "content": [
+        {
+          "content": [
+            {
+              "content": [
+                {
+                  "text": "Download the binary.",
+                  "type": "text"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ],
+          "type": "listItem"
+        },
+        {
+          "content": [
+            {
+              "content": [
+                {
+                  "text": "Put it on your ",
+                  "type": "text"
+                },
+                {
+                  "marks": [
+                    {
+                      "type": "code"
+                    }
+                  ],
+                  "text": "PATH",
+                  "type": "text"
+                },
+                {
+                  "text": ":",
+                  "type": "text"
+                }
+              ],
+              "type": "paragraph"
+            },
+            {
+              "attrs": {
+                "language": "bash"
+              },
+              "content": [
+                {
+                  "text": "install -m 755 radar /usr/local/bin/radar",
+                  "type": "text"
+                }
+              ],
+              "type": "codeBlock"
+            }
+          ],
+          "type": "listItem"
+        },
+        {
+          "content": [
+            {
+              "content": [
+                {
+                  "text": "Run ",
+                  "type": "text"
+                },
+                {
+                  "marks": [
+                    {
+                      "type": "code"
+                    }
+                  ],
+                  "text": "radar init",
+                  "type": "text"
+                },
+                {
+                  "text": ".",
+                  "type": "text"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ],
+          "type": "listItem"
+        }
+      ],
+      "type": "orderedList"
+    },
+    {
+      "attrs": {
+        "level": 2
+      },
+      "content": [
+        {
+          "text": "Status",
+          "type": "text"
+        }
+      ],
+      "type": "heading"
+    },
+    {
+      "content": [
+        {
+          "attrs": {
+            "checked": true
+          },
+          "content": [
+            {
+              "content": [
+                {
+                  "text": "npm and PyPI",
+                  "type": "text"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ],
+          "type": "taskItem"
+        },
+        {
+          "attrs": {
+            "checked": false
+          },
+          "content": [
+            {
+              "content": [
+                {
+                  "text": "Maven",
+                  "type": "text"
+                }
+              ],
+              "type": "paragraph"
+            },
+            {
+              "content": [
+                {
+                  "attrs": {
+                    "checked": false
+                  },
+                  "content": [
+                    {
+                      "content": [
+                        {
+                          "text": "Gradle plugins",
+                          "type": "text"
+                        }
+                      ],
+                      "type": "paragraph"
+                    }
+                  ],
+                  "type": "taskItem"
+                }
+              ],
+              "type": "taskList"
+            }
+          ],
+          "type": "taskItem"
+        }
+      ],
+      "type": "taskList"
+    },
+    {
+      "attrs": {
+        "language": "markdown"
+      },
+      "content": [
+        {
+          "text": "| Ecosystem | Supported | Since |\n|-----------|:---------:|------:|\n| npm       | yes       | 1.0   |\n| PyPI      | yes       | 1.2   |",
+          "type": "text"
+        }
+      ],
+      "type": "codeBlock"
+    },
+    {
+      "content": [
+        {
+          "marks": [
+            {
+              "type": "bold"
+            }
+          ],
+          "text": "Why not Dependabot?",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "text": "Radar batches updates per week.",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "text": "See the ",
+          "type": "text"
+        },
+        {
+          "marks": [
+            {
+              "attrs": {
+                "href": "docs/README.md#config"
+              },
+              "type": "link"
+            }
+          ],
+          "text": "docs",
+          "type": "text"
+        },
+        {
+          "text": " or ",
+          "type": "text"
+        },
+        {
+          "marks": [
+            {
+              "attrs": {
+                "href": "https://radar.example.com"
+              },
+              "type": "link"
+            }
+          ],
+          "text": "https://radar.example.com",
+          "type": "text"
+        },
+        {
+          "text": ". Thanks to everyone who helped[1].",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "attrs": {
+        "start": 1
+      },
+      "content": [
+        {
+          "content": [
+            {
+              "content": [
+                {
+                  "text": "Especially the early testers.",
+                  "type": "text"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ],
+          "type": "listItem"
+        }
+      ],
+      "type": "orderedList"
+    }
+  ],
+  "losses": [
+    {
+      "kind": "image-in-link",
+      "line": 3
+    },
+    {
+      "kind": "heading-formatting",
+      "line": 3
+    },
+    {
+      "kind": "image-in-link",
+      "line": 3
+    },
+    {
+      "kind": "html-layout",
+      "line": 3
+    },
+    {
+      "kind": "image-in-link",
+      "line": 19
+    },
+    {
+      "kind": "table-as-code",
+      "line": 46
+    },
+    {
+      "kind": "details",
+      "line": 51
+    },
+    {
+      "kind": "footnote",
+      "line": 57
+    },
+    {
+      "kind": "footnote",
+      "line": 60
+    }
+  ],
+  "name": "Release Radar"
+}

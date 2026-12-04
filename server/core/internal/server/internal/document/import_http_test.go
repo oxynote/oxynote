@@ -20,6 +20,7 @@ import (
 
 	"github.com/guregu/null/v5"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/file"
 	"github.com/oxynote/oxynote/server/core/internal/document/markdown"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
@@ -177,46 +178,129 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 		{ID: xid.New(), BranchID: xid.New()},
 	}
 
+	type check func(*testing.T, *TxMock)
+
+	checks := func(cc ...check) []check { return cc }
+
+	wasCheckDocumentExistsCalled := func(count int) check {
+		return func(t *testing.T, tx *TxMock) {
+			ff := tx.CheckDocumentExistsCalls()
+			require.Len(t, ff, count)
+
+			if count == 0 {
+				return
+			}
+
+			assert.Equal(t, parentID, ff[0].ID)
+			assert.Equal(t, "org1", ff[0].OrganizationID)
+		}
+	}
+
+	wasInsertDocumentCalled := func(count int) check {
+		return func(t *testing.T, tx *TxMock) {
+			ff := tx.InsertDocumentCalls()
+			require.Len(t, ff, count)
+
+			for i, f := range ff {
+				assert.Equal(t, docs[i], f.Doc)
+			}
+		}
+	}
+
+	wasInsertActivityCalled := func(count int) check {
+		return func(t *testing.T, tx *TxMock) {
+			ff := tx.InsertDocumentActivityEntriesCalls()
+			require.Len(t, ff, count)
+
+			for i, f := range ff {
+				require.Len(t, f.Entries, 1)
+				assert.Equal(t, activity.TypeDocumentCreated, f.Entries[0].Type)
+				assert.Equal(t, docs[i].ID, f.Entries[0].DocumentID)
+				assert.Equal(t, activity.UserActor("u1"), f.Entries[0].Actor)
+			}
+		}
+	}
+
+	wasUpdateDocumentTreeCalled := func(count int) check {
+		return func(t *testing.T, tx *TxMock) {
+			ff := tx.UpdateDocumentTreeCalls()
+			require.Len(t, ff, count)
+
+			if count == 0 {
+				return
+			}
+
+			require.NotEmpty(t, ff[0].Ss)
+			assert.Equal(t, docs[0].ID, ff[0].Ss[0].ID)
+			assert.Equal(t, "org1", ff[0].OrganizationID)
+		}
+	}
+
+	wasCommitCalled := func(count int) check {
+		return func(t *testing.T, tx *TxMock) {
+			assert.Len(t, tx.CommitCalls(), count)
+		}
+	}
+
+	wasRollbackCalled := func(count int) check {
+		return func(t *testing.T, tx *TxMock) {
+			assert.Len(t, tx.RollbackCalls(), count)
+		}
+	}
+
 	cc := map[string]struct {
-		Tx                  *TxMock
-		BeginErr            error
-		Err                 error
-		CheckDocumentExists int
-		InsertDocument      int
-		UpdateDocumentTree  int
-		Committed           int
-		RolledBack          int
+		Tx       *TxMock
+		BeginErr error
+		Err      error
+		Checks   []check
 	}{
 		"Error returned by DB.BeginTx": {
 			Tx:       &TxMock{},
 			BeginErr: assert.AnError,
 			Err:      assert.AnError,
+			Checks: checks(
+				wasCheckDocumentExistsCalled(0),
+				wasInsertDocumentCalled(0),
+				wasCommitCalled(0),
+				wasRollbackCalled(0),
+			),
 		},
 		"Parent document does not exist": {
 			Tx: &TxMock{CheckDocumentExistsFunc: func(context.Context, xid.ID, string) error {
 				return errutil.ErrNotFound
 			}},
-			Err:                 errutil.ErrNotFound,
-			CheckDocumentExists: 1,
-			RolledBack:          1,
+			Err: errutil.ErrNotFound,
+			Checks: checks(
+				wasCheckDocumentExistsCalled(1),
+				wasInsertDocumentCalled(0),
+				wasCommitCalled(0),
+				wasRollbackCalled(1),
+			),
 		},
 		"Error returned by Tx.InsertDocument": {
 			Tx: &TxMock{InsertDocumentFunc: func(context.Context, documentCore.Document) error {
 				return assert.AnError
 			}},
-			Err:                 assert.AnError,
-			CheckDocumentExists: 1,
-			InsertDocument:      1,
-			RolledBack:          1,
+			Err: assert.AnError,
+			Checks: checks(
+				wasCheckDocumentExistsCalled(1),
+				wasInsertDocumentCalled(1),
+				wasUpdateDocumentTreeCalled(0),
+				wasCommitCalled(0),
+				wasRollbackCalled(1),
+			),
 		},
 		"Error returned by Tx.FetchDocumentTreeByDocumentParentID": {
 			Tx: &TxMock{FetchDocumentTreeByDocumentParentIDFunc: func(context.Context, null.Value[xid.ID], string) (documentCore.Summaries, error) {
 				return nil, assert.AnError
 			}},
-			Err:                 assert.AnError,
-			CheckDocumentExists: 1,
-			InsertDocument:      2,
-			RolledBack:          1,
+			Err: assert.AnError,
+			Checks: checks(
+				wasInsertDocumentCalled(2),
+				wasUpdateDocumentTreeCalled(0),
+				wasCommitCalled(0),
+				wasRollbackCalled(1),
+			),
 		},
 		"Error returned by Tx.UpdateDocumentTree": {
 			Tx: func() *TxMock {
@@ -225,11 +309,13 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 
 				return tx
 			}(),
-			Err:                 assert.AnError,
-			CheckDocumentExists: 1,
-			InsertDocument:      2,
-			UpdateDocumentTree:  1,
-			RolledBack:          1,
+			Err: assert.AnError,
+			Checks: checks(
+				wasInsertDocumentCalled(2),
+				wasUpdateDocumentTreeCalled(1),
+				wasCommitCalled(0),
+				wasRollbackCalled(1),
+			),
 		},
 		"Error returned by Tx.Commit": {
 			Tx: func() *TxMock {
@@ -238,20 +324,23 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 
 				return tx
 			}(),
-			Err:                 assert.AnError,
-			CheckDocumentExists: 1,
-			InsertDocument:      2,
-			UpdateDocumentTree:  1,
-			Committed:           1,
-			RolledBack:          1,
+			Err: assert.AnError,
+			Checks: checks(
+				wasUpdateDocumentTreeCalled(1),
+				wasCommitCalled(1),
+				wasRollbackCalled(1),
+			),
 		},
 		"Successful insert": {
-			Tx:                  importAwareTx(),
-			CheckDocumentExists: 1,
-			InsertDocument:      2,
-			UpdateDocumentTree:  1,
-			Committed:           1,
-			RolledBack:          1,
+			Tx: importAwareTx(),
+			Checks: checks(
+				wasCheckDocumentExistsCalled(1),
+				wasInsertDocumentCalled(2),
+				wasInsertActivityCalled(2),
+				wasUpdateDocumentTreeCalled(1),
+				wasCommitCalled(1),
+				wasRollbackCalled(1),
+			),
 		},
 	}
 
@@ -265,66 +354,102 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			err := hdl.insertDocumentsTx(context.Background(), docs, testSession())
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assert.Len(t, c.Tx.CheckDocumentExistsCalls(), c.CheckDocumentExists)
-			assert.Len(t, c.Tx.InsertDocumentCalls(), c.InsertDocument)
-			assert.Len(t, c.Tx.UpdateDocumentTreeCalls(), c.UpdateDocumentTree)
-			assert.Len(t, c.Tx.CommitCalls(), c.Committed)
-			assert.Len(t, c.Tx.RollbackCalls(), c.RolledBack)
-
-			if err != nil {
-				return
+			for _, ch := range c.Checks {
+				ch(t, c.Tx)
 			}
-
-			assert.Equal(t, parentID, c.Tx.CheckDocumentExistsCalls()[0].ID)
-			assert.Len(t, c.Tx.InsertDocumentActivityEntriesCalls(), 2)
 		})
 	}
 }
 
 func Test_Handler_storeImportFiles(t *testing.T) {
+	row := file.NewFile("a", file.LocationDocument, "organizations/org1/documents/d/files/a", xid.New(), "org1", "a.png", 8, "image/png")
+
+	type check func(*testing.T, *DBMock, *StorerMock, markdown.Report)
+
+	checks := func(cc ...check) []check { return cc }
+
+	hasSkipped := func(skipped ...markdown.Skipped) check {
+		return func(t *testing.T, _ *DBMock, _ *StorerMock, report markdown.Report) {
+			assert.Equal(t, append([]markdown.Skipped{}, skipped...), report.Skipped)
+		}
+	}
+
+	wasInsertCalled := func(count int) check {
+		return func(t *testing.T, db *DBMock, _ *StorerMock, _ markdown.Report) {
+			ff := db.InsertDocumentFileCalls()
+			require.Len(t, ff, count)
+
+			if count == 0 {
+				return
+			}
+
+			assert.Equal(t, row, ff[0].F)
+		}
+	}
+
+	wasUploadCalled := func(count int) check {
+		return func(t *testing.T, _ *DBMock, storer *StorerMock, _ markdown.Report) {
+			ff := storer.UploadCalls()
+			require.Len(t, ff, count)
+
+			if count == 0 {
+				return
+			}
+
+			assert.Equal(t, "organizations/org1/documents/d/files/", ff[0].Folder)
+			assert.Equal(t, "a", ff[0].ID)
+			assert.Equal(t, "image/png", ff[0].ContentType)
+			assert.Equal(t, []byte(_png), ff[0].Data)
+		}
+	}
+
+	notStored := markdown.Skipped{Path: "img/a.png", Reason: markdown.SkipNotStored}
+
 	cc := map[string]struct {
 		Unread    bool
 		Canceled  bool
 		InsertErr error
 		UploadErr error
-		DeleteErr error
-		Inserts   int
-		Uploads   int
-		Deletes   int
-		Skipped   []markdown.Skipped
+		Checks    []check
 	}{
 		"Store time up": {
 			Canceled: true,
-			Skipped:  []markdown.Skipped{{Path: "img/a.png", Reason: markdown.SkipNotStored}},
+			Checks: checks(
+				hasSkipped(notStored),
+				wasInsertCalled(0),
+				wasUploadCalled(0),
+			),
 		},
 		"File that cannot be read": {
-			Unread:  true,
-			Skipped: []markdown.Skipped{{Path: "img/a.png", Reason: markdown.SkipNotStored}},
+			Unread: true,
+			Checks: checks(
+				hasSkipped(notStored),
+				wasInsertCalled(0),
+				wasUploadCalled(0),
+			),
 		},
 		"Error returned by DB.InsertDocumentFile": {
 			InsertErr: assert.AnError,
-			Inserts:   1,
-			Skipped:   []markdown.Skipped{{Path: "img/a.png", Reason: markdown.SkipNotStored}},
+			Checks: checks(
+				hasSkipped(notStored),
+				wasInsertCalled(1),
+				wasUploadCalled(0),
+			),
 		},
 		"Error returned by Storer.Upload": {
 			UploadErr: assert.AnError,
-			Inserts:   1,
-			Uploads:   1,
-			Deletes:   1,
-			Skipped:   []markdown.Skipped{{Path: "img/a.png", Reason: markdown.SkipNotStored}},
-		},
-		"Error returned by DB.DeleteDocumentFile": {
-			UploadErr: assert.AnError,
-			DeleteErr: assert.AnError,
-			Inserts:   1,
-			Uploads:   1,
-			Deletes:   1,
-			Skipped:   []markdown.Skipped{{Path: "img/a.png", Reason: markdown.SkipNotStored}},
+			Checks: checks(
+				hasSkipped(notStored),
+				wasInsertCalled(1),
+				wasUploadCalled(1),
+			),
 		},
 		"Stored file": {
-			Inserts: 1,
-			Uploads: 1,
-			Skipped: []markdown.Skipped{},
+			Checks: checks(
+				hasSkipped(),
+				wasInsertCalled(1),
+				wasUploadCalled(1),
+			),
 		},
 	}
 
@@ -334,7 +459,6 @@ func Test_Handler_storeImportFiles(t *testing.T) {
 
 			db := &DBMock{
 				InsertDocumentFileFunc: func(context.Context, file.File) error { return c.InsertErr },
-				DeleteDocumentFileFunc: func(context.Context, string) error { return c.DeleteErr },
 			}
 			storer := &StorerMock{UploadFunc: func(context.Context, string, string, []byte, string) error { return c.UploadErr }}
 
@@ -357,12 +481,6 @@ func Test_Handler_storeImportFiles(t *testing.T) {
 			upload, err := markdown.ReadUpload(source, []markdown.Part{{Path: "img/a.png", Size: 8}})
 			require.NoError(t, err)
 
-			f := markdown.File{
-				Path:   "img/a.png",
-				Row:    file.NewFile("a", file.LocationDocument, "organizations/org1/documents/d/files/a", xid.New(), "org1", "a.png", 8, "image/png"),
-				Source: upload.Sources[0],
-			}
-
 			report := markdown.Report{Skipped: []markdown.Skipped{}}
 
 			ctx, cancel := context.WithCancel(context.Background())
@@ -372,19 +490,10 @@ func Test_Handler_storeImportFiles(t *testing.T) {
 				cancel()
 			}
 
-			hdl.storeImportFiles(ctx, []markdown.File{f}, &report)
+			hdl.storeImportFiles(ctx, []markdown.File{{Path: "img/a.png", Row: row, Source: upload.Sources[0]}}, &report)
 
-			assert.Len(t, db.InsertDocumentFileCalls(), c.Inserts)
-			assert.Len(t, storer.UploadCalls(), c.Uploads)
-			assert.Len(t, db.DeleteDocumentFileCalls(), c.Deletes)
-			assert.Equal(t, c.Skipped, report.Skipped)
-
-			if c.Uploads > 0 {
-				call := storer.UploadCalls()[0]
-				assert.Equal(t, "organizations/org1/documents/d/files/", call.Folder)
-				assert.Equal(t, "a", call.ID)
-				assert.Equal(t, "image/png", call.ContentType)
-				assert.Equal(t, []byte(_png), call.Data)
+			for _, ch := range c.Checks {
+				ch(t, db, storer, report)
 			}
 		})
 	}

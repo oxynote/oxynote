@@ -1,11 +1,13 @@
 package markdown
 
 import (
+	"bytes"
 	"cmp"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/yuin/goldmark/ast"
@@ -86,7 +88,18 @@ func (c *converter) inlines(n ast.Node, marks []document.Mark) []run {
 	var runs []run
 
 	for child := n.FirstChild(); child != nil; child = child.NextSibling() {
-		runs = append(runs, c.inline(child, marks)...)
+		converted := c.inline(child, marks)
+
+		// a tag dropped between two spaces leaves only one of them.
+		if len(converted) == 0 && len(runs) > 0 {
+			last := &runs[len(runs)-1]
+
+			if next, ok := child.NextSibling().(*ast.Text); ok && strings.HasSuffix(last.text, " ") && bytes.HasPrefix(next.Segment.Value(c.src), []byte(" ")) {
+				last.text = strings.TrimSuffix(last.text, " ")
+			}
+		}
+
+		runs = append(runs, converted...)
 	}
 
 	return runs
@@ -122,6 +135,12 @@ func (c *converter) inline(n ast.Node, marks []document.Mark) []run {
 		c.addLoss(LossFootnote, c.line(n.Parent()))
 
 		return []run{{text: "[" + strconv.Itoa(n.Index) + "]", marks: marks}}
+	case *shortcode:
+		return c.shortcode(n, marks)
+	case *inlineComment:
+		c.addLoss(LossComment, c.line(n.Parent()))
+
+		return nil
 	case *east.TaskCheckBox, *east.FootnoteBacklink:
 		return nil
 	default:
@@ -256,18 +275,33 @@ func (c *converter) rawHTML(n *ast.RawHTML, marks []document.Mark) []run {
 		return nil
 	}
 
-	if m := _tagName.FindStringSubmatch(tag); m != nil {
-		if _, ok := _htmlElements[strings.ToLower(m[1])]; ok {
-			// the closing tag of a pair adds no second loss.
-			if !strings.HasPrefix(tag, "</") {
-				c.addLoss(LossInlineHTML, line)
-			}
-
-			return nil
-		}
+	m := _tagName.FindStringSubmatch(tag)
+	if m == nil {
+		return []run{{text: tag, marks: marks}}
 	}
 
-	return []run{{text: tag, marks: marks}}
+	closing := strings.HasPrefix(tag, "</")
+
+	// a component's closing tag ends a component that sits on one line.
+	// In MDX, every component tag is markup.
+	if unicode.IsUpper(rune(m[1][0])) && (c.mdx || closing) {
+		if !closing {
+			c.addLoss(LossComponent, line)
+		}
+
+		return nil
+	}
+
+	if _, ok := _htmlElements[strings.ToLower(m[1])]; !ok {
+		return []run{{text: tag, marks: marks}}
+	}
+
+	// the closing tag of a pair adds no second loss.
+	if !closing {
+		c.addLoss(LossInlineHTML, line)
+	}
+
+	return nil
 }
 
 // paragraphs converts a paragraph's inline content. Each hard line break
@@ -278,10 +312,19 @@ func (c *converter) paragraphs(runs []run) []document.Block {
 	start := 0
 
 	for i, r := range runs {
-		if r.hard {
-			blocks = append(blocks, c.paragraphLine(runs[start:i])...)
-			start = i + 1
+		if !r.hard {
+			continue
 		}
+
+		// an empty line between two breaks is a blank line the author
+		// wanted, as <br><br> makes.
+		line := c.paragraphLine(runs[start:i])
+		if line == nil && start > 0 {
+			line = []document.Block{newBlock(document.BlockNodeParagraph, nil, nil)}
+		}
+
+		blocks = append(blocks, line...)
+		start = i + 1
 	}
 
 	return append(blocks, c.paragraphLine(runs[start:])...)
@@ -399,9 +442,9 @@ func newImageBlock(img *image) document.Block {
 }
 
 // trimText drops the white space at both ends of nodes, and the nodes
-// left empty by it.
+// left empty by it. Code keeps its spaces, since they are part of it.
 func trimText(nodes []document.Block) []document.Block {
-	for len(nodes) > 0 {
+	for len(nodes) > 0 && !hasMark(nodes[0].Marks, _markCode) {
 		nodes[0].Text = strings.TrimLeft(nodes[0].Text, " \t")
 		if nodes[0].Text != "" {
 			break
@@ -410,7 +453,7 @@ func trimText(nodes []document.Block) []document.Block {
 		nodes = nodes[1:]
 	}
 
-	for len(nodes) > 0 {
+	for len(nodes) > 0 && !hasMark(nodes[len(nodes)-1].Marks, _markCode) {
 		last := &nodes[len(nodes)-1]
 
 		last.Text = strings.TrimRight(last.Text, " \t")

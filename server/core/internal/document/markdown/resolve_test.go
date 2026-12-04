@@ -209,15 +209,19 @@ func Test_resolver_resolveLink(t *testing.T) {
 		sourceOf("docs/files/spec.pdf", "%PDF-1.4"),
 		sourceOf("docs/Release 1.md", "One"),
 		sourceOf("docs/Release 1.2.md", "One two"),
+		sourceOf("docs/a/Notes.md", "A"),
+		sourceOf("docs/b/Notes.md", "B"),
 	}
 
 	setup, guide, mine := newPlanned(t, sources[0]), newPlanned(t, sources[1]), newPlanned(t, sources[2])
 	release1, release12 := newPlanned(t, sources[4]), newPlanned(t, sources[5])
+	notesA, notesB := newPlanned(t, sources[6]), newPlanned(t, sources[7])
 	guide.dir = "docs/guide"
 	install := setup.doc.Content.Content[0].Attrs.Get(document.AttrUID).String()
 
 	setupURL := "https://app.test/acme/setup-" + setup.doc.ID.String()
 	guideURL := "https://app.test/acme/index-" + guide.doc.ID.String()
+	notesAURL := "https://app.test/acme/notes-" + notesA.doc.ID.String()
 
 	cc := map[string]struct {
 		From     *plannedPage
@@ -234,6 +238,8 @@ func Test_resolver_resolveLink(t *testing.T) {
 		"Relative page":                      {Href: "guide/setup.md", Result: setupURL, OK: true},
 		"Page without extension":             {Href: "guide/setup", Result: setupURL, OK: true},
 		"Page with a heading":                {Href: "guide/setup.md#install-it", Result: setupURL + "#" + install, OK: true},
+		"Page with a query":                  {Href: "guide/setup.md?view=print#install-it", Result: setupURL + "#" + install, OK: true},
+		"Query alone":                        {Href: "?view=print", Result: "?view=print", OK: false},
 		"Percent-encoded heading":            {Href: "guide/setup.md#Install%20it", Result: setupURL + "#" + install, OK: true},
 		"Folder":                             {Href: "guide/", Result: guideURL, OK: true},
 		"Root-relative page":                 {Href: "/guide/setup", Result: setupURL, OK: true},
@@ -246,6 +252,8 @@ func Test_resolver_resolveLink(t *testing.T) {
 		"Anchor to no heading":               {Href: "#nothing", Result: "#nothing", OK: false},
 		"Wikilink":                           {Href: "Setup#Install it", Wikilink: true, Result: setupURL + "#" + install, OK: true},
 		"Wikilink by file name":              {Href: "guide/setup", Wikilink: true, Result: setupURL, OK: true},
+		"Wikilink by path from the root":     {From: setup, Href: "a/Notes", Wikilink: true, Result: notesAURL, OK: true},
+		"Wikilink by path from the page":     {From: setup, Href: "../a/Notes", Wikilink: true, Result: notesAURL, OK: true},
 		"Wikilink to a name with a dot":      {Href: "Release 1.2", Wikilink: true, Result: "https://app.test/acme/release-1-2-" + release12.doc.ID.String(), OK: true},
 		"Wikilink with a Markdown extension": {Href: "Release 1.md", Wikilink: true, Result: "https://app.test/acme/release-1-" + release1.doc.ID.String(), OK: true},
 		"Wikilink to a file":                 {Href: "spec.pdf", Wikilink: true, Result: "FILE", OK: true},
@@ -257,7 +265,9 @@ func Test_resolver_resolveLink(t *testing.T) {
 			t.Parallel()
 
 			r := newResolver(sources)
-			for _, p := range []*plannedPage{setup, guide, mine, release1, release12} {
+			r.root = "docs"
+
+			for _, p := range []*plannedPage{setup, guide, mine, release1, release12, notesA, notesB} {
 				r.indexPage(p)
 			}
 
@@ -335,7 +345,7 @@ func Test_resolver_resolvePath(t *testing.T) {
 func Test_resolver_findLocalFile(t *testing.T) {
 	t.Parallel()
 
-	sources := []Source{sourceOf("docs/img/a.png", _png), sourceOf("attachments/b.png", _png), sourceOf("attachments/c d.png", _png)}
+	sources := []Source{sourceOf("docs/img/a.png", _png), sourceOf("attachments/b.png", _png), sourceOf("attachments/c d.png", _png), sourceOf("other/a.png", _png)}
 	p := newPlanned(t, sourceOf("docs/page.md", "x"))
 
 	cc := map[string]struct {
@@ -348,6 +358,7 @@ func Test_resolver_findLocalFile(t *testing.T) {
 		"File name alone":      {Src: "b.png", Result: "attachments/b.png", OK: true},
 		"Percent-encoded name": {Src: "c%20d.png", Result: "attachments/c d.png", OK: true},
 		"Embed with a section": {Src: "B.png#x", Wikilink: true, Result: "attachments/b.png", OK: true},
+		"Embed with a folder":  {Src: "img/a.png", Wikilink: true, Result: "docs/img/a.png", OK: true},
 		"Remote image":         {Src: "https://x.io/a.png"},
 		"Empty source":         {Src: ""},
 		"Missing file":         {Src: "img/c.png"},

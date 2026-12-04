@@ -1368,9 +1368,6 @@ type FilesDBAgent interface {
 
 	// InsertDocumentFile should insert the document file.
 	InsertDocumentFile(ctx context.Context, f file.File) error
-
-	// DeleteDocumentFile should delete the document file's row.
-	DeleteDocumentFile(ctx context.Context, id string) error
 }
 
 // Storer is an interface that defines the object storage operations needed

@@ -57,9 +57,6 @@ var _ Tx = &TxMock{}
 //			DeleteDocumentCommentsByBranchIDFunc: func(ctx context.Context, branchID xid.ID, organizationID string) error {
 //				panic("mock out the DeleteDocumentCommentsByBranchID method")
 //			},
-//			DeleteDocumentFileFunc: func(ctx context.Context, id string) error {
-//				panic("mock out the DeleteDocumentFile method")
-//			},
 //			DetachDocumentHooksByBranchIDFunc: func(ctx context.Context, branchID xid.ID, organizationID string) error {
 //				panic("mock out the DetachDocumentHooksByBranchID method")
 //			},
@@ -198,9 +195,6 @@ type TxMock struct {
 
 	// DeleteDocumentCommentsByBranchIDFunc mocks the DeleteDocumentCommentsByBranchID method.
 	DeleteDocumentCommentsByBranchIDFunc func(ctx context.Context, branchID xid.ID, organizationID string) error
-
-	// DeleteDocumentFileFunc mocks the DeleteDocumentFile method.
-	DeleteDocumentFileFunc func(ctx context.Context, id string) error
 
 	// DetachDocumentHooksByBranchIDFunc mocks the DetachDocumentHooksByBranchID method.
 	DetachDocumentHooksByBranchIDFunc func(ctx context.Context, branchID xid.ID, organizationID string) error
@@ -395,13 +389,6 @@ type TxMock struct {
 			BranchID xid.ID
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
-		}
-		// DeleteDocumentFile holds details about calls to the DeleteDocumentFile method.
-		DeleteDocumentFile []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// ID is the id argument value.
-			ID string
 		}
 		// DetachDocumentHooksByBranchID holds details about calls to the DetachDocumentHooksByBranchID method.
 		DetachDocumentHooksByBranchID []struct {
@@ -712,7 +699,6 @@ type TxMock struct {
 	lockDeleteDocument                      sync.RWMutex
 	lockDeleteDocumentBranchByID            sync.RWMutex
 	lockDeleteDocumentCommentsByBranchID    sync.RWMutex
-	lockDeleteDocumentFile                  sync.RWMutex
 	lockDetachDocumentHooksByBranchID       sync.RWMutex
 	lockFetchBranchReviewers                sync.RWMutex
 	lockFetchDocument                       sync.RWMutex
@@ -1180,45 +1166,6 @@ func (mock *TxMock) DeleteDocumentCommentsByBranchIDCalls() []struct {
 	mock.lockDeleteDocumentCommentsByBranchID.RLock()
 	calls = mock.calls.DeleteDocumentCommentsByBranchID
 	mock.lockDeleteDocumentCommentsByBranchID.RUnlock()
-	return calls
-}
-
-// DeleteDocumentFile calls DeleteDocumentFileFunc.
-func (mock *TxMock) DeleteDocumentFile(ctx context.Context, id string) error {
-	callInfo := struct {
-		Ctx context.Context
-		ID  string
-	}{
-		Ctx: ctx,
-		ID:  id,
-	}
-	mock.lockDeleteDocumentFile.Lock()
-	mock.calls.DeleteDocumentFile = append(mock.calls.DeleteDocumentFile, callInfo)
-	mock.lockDeleteDocumentFile.Unlock()
-	if mock.DeleteDocumentFileFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.DeleteDocumentFileFunc(ctx, id)
-}
-
-// DeleteDocumentFileCalls gets all the calls that were made to DeleteDocumentFile.
-// Check the length with:
-//
-//	len(mockedTx.DeleteDocumentFileCalls())
-func (mock *TxMock) DeleteDocumentFileCalls() []struct {
-	Ctx context.Context
-	ID  string
-} {
-	var calls []struct {
-		Ctx context.Context
-		ID  string
-	}
-	mock.lockDeleteDocumentFile.RLock()
-	calls = mock.calls.DeleteDocumentFile
-	mock.lockDeleteDocumentFile.RUnlock()
 	return calls
 }
 

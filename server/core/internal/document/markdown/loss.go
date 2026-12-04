@@ -25,9 +25,15 @@ const (
 	LossCalloutType        LossKind = "callout-type"
 	LossCalloutContent     LossKind = "callout-content"
 	LossContentTab         LossKind = "content-tab"
+	LossDetails            LossKind = "details"
+	LossTemplateTag        LossKind = "template-tag"
+	LossComment            LossKind = "comment"
+	LossTableOfContents    LossKind = "table-of-contents"
+	LossComponent          LossKind = "component"
 	LossTableAsCode        LossKind = "table-as-code"
 	LossFenceAttributes    LossKind = "fence-attributes"
 	LossHTMLBlock          LossKind = "html-block"
+	LossHTMLLayout         LossKind = "html-layout"
 	LossHTMLComment        LossKind = "html-comment"
 	LossInlineHTML         LossKind = "inline-html"
 	LossFootnote           LossKind = "footnote"
@@ -64,9 +70,15 @@ func (k LossKind) Validate() error {
 		LossCalloutType,
 		LossCalloutContent,
 		LossContentTab,
+		LossDetails,
+		LossTemplateTag,
+		LossComment,
+		LossTableOfContents,
+		LossComponent,
 		LossTableAsCode,
 		LossFenceAttributes,
 		LossHTMLBlock,
+		LossHTMLLayout,
 		LossHTMLComment,
 		LossInlineHTML,
 		LossFootnote,

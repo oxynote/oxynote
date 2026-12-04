@@ -2,6 +2,8 @@ package markdown
 
 import (
 	"encoding/json"
+	"os"
+	"path"
 	"strings"
 	"testing"
 
@@ -386,6 +388,23 @@ func Test_convert(t *testing.T) {
 			]}]`,
 			Losses: []loss{{Kind: LossCalloutContent, Line: 1}},
 		},
+		"Docusaurus admonition in a blockquote": {
+			Src: "> :::tip\n> Body\n> :::",
+			Content: `[{"type":"blockquote","content":[
+				{"type":"calloutBlock","attrs":{"icon":"mingcute:bulb-fill"},"content":[{"type":"paragraph","content":[{"type":"text","text":"Body"}]}]}
+			]}]`,
+		},
+		"Docusaurus admonition holding a fence line with an info string": {
+			Src: ":::note\n```md\n```js\n```\n:::\n\nAfter",
+			Content: `[
+				{"type":"blockquote","content":[
+					{"type":"paragraph","content":[{"type":"text","text":"Note","marks":[{"type":"bold"}]}]},
+					{"type":"codeBlock","attrs":{"language":"markdown"},"content":[{"type":"text","text":"` + "```js" + `"}]}
+				]},
+				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
+			]`,
+			Losses: []loss{{Kind: LossCalloutContent, Line: 1}},
+		},
 		"Docusaurus opening line that never closes": {
 			Src: ":::tip\na\n\n# Later",
 			Content: `[
@@ -397,9 +416,34 @@ func Test_convert(t *testing.T) {
 			Src:     "{% hint style=\"info\" %}\nBody\n{% endhint %}",
 			Content: `[{"type":"calloutBlock","attrs":{"icon":"mingcute:information-fill"},"content":[{"type":"paragraph","content":[{"type":"text","text":"Body"}]}]}]`,
 		},
+		"Table of contents marker": {
+			Src:     "[[TOC]]\n\n[[toc]] here",
+			Content: `[{"type":"paragraph","content":[{"type":"text","text":"toc","marks":[{"type":"link","attrs":{"href":"toc","wikilink":true}}]},{"type":"text","text":" here"}]}]`,
+			Losses:  []loss{{Kind: LossTableOfContents, Line: 1}},
+		},
+		"Obsidian comment block": {
+			Src:     "a\n%%\nhidden\n\nstill hidden\n%%\nb",
+			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a"}]},{"type":"paragraph","content":[{"type":"text","text":"b"}]}]`,
+			Losses:  []loss{{Kind: LossComment, Line: 2}},
+		},
+		"MDX comment": {
+			Src:     "{/* a */}\n{/* b\nc */}\n\nd",
+			MDX:     true,
+			Content: `[{"type":"paragraph","content":[{"type":"text","text":"d"}]}]`,
+			Losses:  []loss{{Kind: LossComment, Line: 1}},
+		},
+		"MDX comment in Markdown": {
+			Src:     "{/* a */}",
+			Content: `[{"type":"paragraph","content":[{"type":"text","text":"{/* a */}"}]}]`,
+		},
+		"Template tag": {
+			Src:     "{% include x.html %}",
+			Content: `[{"type":"paragraph"}]`,
+			Losses:  []loss{{Kind: LossTemplateTag, Line: 1}},
+		},
 		"Text that only looks like an opening line": {
-			Src:     "!!!\n\n{% raw %}",
-			Content: `[{"type":"paragraph","content":[{"type":"text","text":"!!!"}]},{"type":"paragraph","content":[{"type":"text","text":"{% raw %}"}]}]`,
+			Src:     "!!!\n\n{% hint style=\"info\"",
+			Content: `[{"type":"paragraph","content":[{"type":"text","text":"!!!"}]},{"type":"paragraph","content":[{"type":"text","text":"{% hint style=\"info\""}]}]`,
 		},
 		"Code fences": {
 			Src: "```ts\nx\n```\n\n```sh title=\"a\"\ny\n```\n\n``` { .sh .no-copy }\nz\n```\n\n```title=\"a\"\nw\n```\n\n```\n```",
@@ -425,9 +469,9 @@ func Test_convert(t *testing.T) {
 		},
 		"HTML block and comment": {
 			Src:     "<div>\nhi\n</div>\n\n<!-- c -->",
-			Content: `[{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<div>\nhi\n</div>"}]}]`,
+			Content: `[{"type":"paragraph","content":[{"type":"text","text":"hi"}]}]`,
 			Losses: []loss{
-				{Kind: LossHTMLBlock, Line: 1},
+				{Kind: LossHTMLLayout, Line: 1},
 				{Kind: LossHTMLComment, Line: 5},
 			},
 		},
@@ -438,7 +482,7 @@ func Test_convert(t *testing.T) {
 		},
 		"Inline HTML": {
 			Src:     "a <kbd>K</kbd> b <!-- c --> Promise<T>",
-			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a K b  Promise<T>"}]}]`,
+			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a K b Promise<T>"}]}]`,
 			Losses: []loss{
 				{Kind: LossInlineHTML, Line: 1},
 				{Kind: LossHTMLComment, Line: 1},
@@ -562,12 +606,23 @@ func Test_convert(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			page := convert([]byte(c.Src), c.MDX)
+			p := convert([]byte(c.Src), c.MDX)
 
-			assert.Equal(t, c.Name, page.Name)
-			assert.Equal(t, document.BlockNodeDoc, page.Content.Type)
-			assert.JSONEq(t, c.Content, blocksJSON(t, page.Content.Content))
-			assert.Equal(t, c.Losses, page.Losses)
+			assert.Equal(t, c.Name, p.Name)
+			assert.Equal(t, document.BlockNodeDoc, p.Content.Type)
+			assert.JSONEq(t, c.Content, blocksJSON(t, p.Content.Content))
+			assert.Equal(t, c.Losses, p.Losses)
+		})
+	}
+
+	for _, name := range []string{"commonmark.md", "github.md", "obsidian.md", "notion.md", "docusaurus.mdx", "mintlify.mdx", "starlight.mdx", "hugo.md", "mkdocs.md", "gitbook.md", "vitepress.md"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			src, err := os.ReadFile("testdata/" + name) //nolint:gosec // the name is one of this package's own fixtures
+			require.NoError(t, err)
+
+			assertGolden(t, name, convert(src, path.Ext(name) == ".mdx"))
 		})
 	}
 }
@@ -581,6 +636,7 @@ func Test_converter_normalize(t *testing.T) {
 		"Plain text":      {Src: "a\nb", Result: "a\nb"},
 		"Byte order mark": {Src: "\uFEFFa", Result: "a"},
 		"CRLF line ends":  {Src: "a\r\nb\r\n", Result: "a\nb\n"},
+		"CR line ends":    {Src: "a\r\rb\r", Result: "a\n\nb\n"},
 		"Invalid UTF-8":   {Src: "a\xffb", Result: "a\uFFFDb", Losses: []loss{{Kind: LossInvalidUTF8, Line: 1}}},
 		"UTF-16":          {Src: "\xff\xfea\x00\r\x00\n\x00b\x00", Result: "a\nb"},
 		"NUL":             {Src: "a\x00b", Result: "a\uFFFDb"},
@@ -695,7 +751,7 @@ func Test_converter_block(t *testing.T) {
 		"List":           {Src: "- a", Result: `[{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]}]`},
 		"Fenced code":    {Src: "```go\na\n```", Result: `[{"type":"codeBlock","attrs":{"language":"go"},"content":[{"type":"text","text":"a"}]}]`},
 		"Indented code":  {Src: "    a", Result: `[{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"a"}]}]`},
-		"HTML block":     {Src: "<div>a</div>", Result: `[{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<div>a</div>"}]}]`},
+		"HTML block":     {Src: "<table>a</table>", Result: `[{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<table>a</table>"}]}]`},
 		"Table":          {Src: "| a |\n|---|", Result: `[{"type":"codeBlock","attrs":{"language":"markdown"},"content":[{"type":"text","text":"| a |\n|---|"}]}]`},
 	}
 
@@ -967,7 +1023,17 @@ func Test_converter_htmlBlock(t *testing.T) {
 		},
 		"Two comments": {
 			Src:    "<!-- a --><!-- b -->",
-			Result: `[{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<!-- a --><!-- b -->"}]}]`,
+			Result: `[]`,
+			Losses: []loss{{Kind: LossHTMLComment, Line: 1}, {Kind: LossHTMLComment, Line: 1}},
+		},
+		"README header": {
+			Src:    "<p align=\"center\">\n  <img src=\"logo.png\" width=\"200\">\n</p>",
+			Result: `[{"type":"imageBlock","attrs":{"src":"logo.png","alt":""}}]`,
+			Losses: []loss{{Kind: LossHTMLLayout, Line: 1}},
+		},
+		"HTML that does not convert": {
+			Src:    "<div><a href=\"javascript:x\">a</a><table></table></div>",
+			Result: `[{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<div><a href=\"javascript:x\">a</a><table></table></div>"}]}]`,
 			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
 		},
 		"Block with a closing line": {
@@ -1397,6 +1463,36 @@ func blocksJSON(t *testing.T, blocks []document.Block) string {
 	require.NoError(t, err)
 
 	return string(out)
+}
+
+// assertGolden compares p with the golden file of the fixture name in
+// testdata. A conversion change is meant to be reviewed as a golden diff,
+// so UPDATE_GOLDEN rewrites the file.
+func assertGolden(t *testing.T, name string, p page) {
+	t.Helper()
+
+	var content any
+	require.NoError(t, json.Unmarshal([]byte(blocksJSON(t, p.Content.Content)), &content))
+
+	got, err := json.MarshalIndent(map[string]any{
+		"name":    p.Name,
+		"losses":  append([]loss{}, p.Losses...),
+		"content": content,
+	}, "", "  ")
+	require.NoError(t, err)
+
+	got = append(got, '\n')
+	golden := "testdata/" + name + ".json"
+
+	if os.Getenv("UPDATE_GOLDEN") != "" {
+		require.NoError(t, os.WriteFile(golden, got, 0o600))
+
+		return
+	}
+
+	want, err := os.ReadFile(golden) //nolint:gosec // the name is one of this package's own fixtures
+	require.NoError(t, err)
+	assert.Equal(t, string(want), string(got))
 }
 
 // dropUIDs removes the uid of b and of every block below it.

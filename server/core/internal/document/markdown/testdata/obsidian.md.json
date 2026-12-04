@@ -1,0 +1,277 @@
+{
+  "content": [
+    {
+      "content": [
+        {
+          "text": "Links to ",
+          "type": "text"
+        },
+        {
+          "marks": [
+            {
+              "attrs": {
+                "href": "Projects",
+                "wikilink": true
+              },
+              "type": "link"
+            }
+          ],
+          "text": "Projects",
+          "type": "text"
+        },
+        {
+          "text": ", ",
+          "type": "text"
+        },
+        {
+          "marks": [
+            {
+              "attrs": {
+                "href": "Projects#Q4 goals",
+                "wikilink": true
+              },
+              "type": "link"
+            }
+          ],
+          "text": "this quarter",
+          "type": "text"
+        },
+        {
+          "text": " and ",
+          "type": "text"
+        },
+        {
+          "marks": [
+            {
+              "attrs": {
+                "href": "Archive/2025/Projects",
+                "wikilink": true
+              },
+              "type": "link"
+            }
+          ],
+          "text": "Archive/2025/Projects",
+          "type": "text"
+        },
+        {
+          "text": ".",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "marks": [
+            {
+              "attrs": {
+                "href": "diagram.png",
+                "wikilink": true
+              },
+              "type": "link"
+            }
+          ],
+          "text": "diagram.png",
+          "type": "text"
+        },
+        {
+          "text": " ",
+          "type": "text"
+        },
+        {
+          "marks": [
+            {
+              "attrs": {
+                "href": "Meeting notes",
+                "wikilink": true
+              },
+              "type": "link"
+            }
+          ],
+          "text": "Meeting notes",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "attrs": {
+        "icon": "mingcute:bulb-fill"
+      },
+      "content": [
+        {
+          "content": [
+            {
+              "marks": [
+                {
+                  "type": "bold"
+                }
+              ],
+              "text": "Keep it short",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "content": [
+            {
+              "text": "Three bullets per area are enough.",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "type": "calloutBlock"
+    },
+    {
+      "attrs": {
+        "icon": "mingcute:question-fill"
+      },
+      "content": [
+        {
+          "content": [
+            {
+              "marks": [
+                {
+                  "type": "bold"
+                }
+              ],
+              "text": "Open questions",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "content": [
+            {
+              "content": [
+                {
+                  "content": [
+                    {
+                      "text": "Do we hire in Q1?",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "paragraph"
+                }
+              ],
+              "type": "listItem"
+            },
+            {
+              "content": [
+                {
+                  "content": [
+                    {
+                      "text": "Which ",
+                      "type": "text"
+                    },
+                    {
+                      "marks": [
+                        {
+                          "attrs": {
+                            "href": "Vendors",
+                            "wikilink": true
+                          },
+                          "type": "link"
+                        }
+                      ],
+                      "text": "vendor",
+                      "type": "text"
+                    },
+                    {
+                      "text": " wins?",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "paragraph"
+                }
+              ],
+              "type": "listItem"
+            }
+          ],
+          "type": "bulletList"
+        }
+      ],
+      "type": "calloutBlock"
+    },
+    {
+      "content": [
+        {
+          "text": "==Highlighted text== and a #tag stay as they are.",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "attrs": {
+            "checked": false
+          },
+          "content": [
+            {
+              "content": [
+                {
+                  "text": "Plan next week",
+                  "type": "text"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ],
+          "type": "taskItem"
+        },
+        {
+          "attrs": {
+            "checked": true
+          },
+          "content": [
+            {
+              "content": [
+                {
+                  "text": "Clear the inbox",
+                  "type": "text"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ],
+          "type": "taskItem"
+        }
+      ],
+      "type": "taskList"
+    }
+  ],
+  "losses": [
+    {
+      "kind": "front-matter-keys",
+      "line": 1
+    },
+    {
+      "kind": "image-in-text",
+      "line": 11
+    },
+    {
+      "kind": "callout-fold",
+      "line": 14
+    },
+    {
+      "kind": "callout-title",
+      "line": 14
+    },
+    {
+      "kind": "callout-title",
+      "line": 17
+    },
+    {
+      "kind": "comment",
+      "line": 21
+    }
+  ],
+  "name": "Weekly review"
+}

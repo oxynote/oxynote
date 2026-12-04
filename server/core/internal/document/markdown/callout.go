@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	stdhtml "html"
 	"regexp"
 	"slices"
 	"sort"
@@ -34,6 +35,17 @@ const (
 
 	// _gitbookCloser stands for a GitBook hint's closing line.
 	_gitbookCloser = "endhint"
+
+	// _asideCloser stands for the closing line of a Notion callout.
+	_asideCloser = "</aside>"
+
+	// _detailsCloser stands for the closing line of an HTML details
+	// element.
+	_detailsCloser = "</details>"
+
+	// _asideKind is the callout type of a Notion callout whose emoji
+	// names none.
+	_asideKind = "note"
 )
 
 var (
@@ -97,6 +109,44 @@ var (
 	// _gitbookClose matches the closing line of a GitBook hint.
 	_gitbookClose = regexp.MustCompile(`^[ \t]*\{%[ \t]*endhint[ \t]*%\}[ \t]*$`)
 
+	// _asideOpen matches the opening line of a Notion callout. Notion
+	// writes the callout's emoji after the tag, and sometimes the whole
+	// callout on one line. The tag is lowercase, since <Aside> is a
+	// component.
+	_asideOpen = regexp.MustCompile(`^<aside(?:\s[^>]*)?>[ \t]*(.*?)(</aside>)?[ \t]*$`)
+
+	// _detailsOpen matches the opening line of an HTML details element,
+	// with its summary when it shares the line.
+	_detailsOpen = regexp.MustCompile(`^<details(?:\s[^>]*)?>[ \t]*(?:<summary(?:\s[^>]*)?>(.*)</summary>)?[ \t]*$`)
+
+	// _summaryLine matches an HTML summary element on a line of its own.
+	_summaryLine = regexp.MustCompile(`(?is)^[ \t]*<summary(?:\s[^>]*)?>(.*)</summary>[ \t]*$`)
+
+	// _htmlTag matches one HTML tag.
+	_htmlTag = regexp.MustCompile(`<[^>]*>`)
+
+	// _htmlClose matches the closing line of a Notion callout or an HTML
+	// details element.
+	_htmlClose = regexp.MustCompile(`^[ \t]*(</aside>|</details>)[ \t]*$`)
+
+	// _asideEmojiKinds maps the emoji a Notion callout starts with to
+	// the callout type closest to it. A variation selector after the
+	// emoji is ignored.
+	_asideEmojiKinds = map[string]string{
+		"💡": "tip",
+		"⚠": "warning",
+		"ℹ": "info",
+		"❗": "important",
+		"‼": "important",
+		"🚨": "danger",
+		"⛔": "danger",
+		"❌": "error",
+		"✅": "success",
+		"📝": "note",
+		"📌": "note",
+		"❓": "question",
+	}
+
 	// _docusaurusClose matches a line that can close a Docusaurus
 	// admonition.
 	_docusaurusClose = regexp.MustCompile(`^[ \t]*(:{3,})[ \t]*$`)
@@ -140,6 +190,13 @@ type admonition struct {
 
 	// tab indicates a MkDocs content tab.
 	tab bool
+
+	// aside indicates a Notion callout, written as an HTML aside.
+	aside bool
+
+	// details indicates an HTML details element. Its title is the
+	// summary.
+	details bool
 }
 
 // Kind returns the admonition's node kind.
@@ -160,6 +217,9 @@ type fences struct {
 
 	// open maps each open admonition to its state.
 	open map[ast.Node]*openFence
+
+	// components maps each open component to its state.
+	components map[ast.Node]*openComponent
 }
 
 // openFence is the state of one open fenced admonition.
@@ -170,6 +230,13 @@ type openFence struct {
 	// code is the marker of the code fence its body is in, if any. A
 	// closing line there is code.
 	code string
+
+	// nested counts the open admonitions in its body that wait for the
+	// same closer.
+	nested int
+
+	// closed indicates an admonition that closes on its opening line.
+	closed bool
 }
 
 // indentedParser parses MkDocs admonitions and content tabs: an opening
@@ -248,13 +315,14 @@ func (indentedParser) CanAcceptIndentedLine() bool {
 	return false
 }
 
-// fencedParser parses Docusaurus admonitions and GitBook hints: an
-// opening line, a body, and a closing line.
+// fencedParser parses Docusaurus admonitions, GitBook hints, Notion
+// callouts and HTML details elements: an opening line, a body, and a
+// closing line.
 type fencedParser struct{}
 
 // Trigger returns the characters an opening line starts with.
 func (fencedParser) Trigger() []byte {
-	return []byte{':', '{'}
+	return []byte{':', '{', '<'}
 }
 
 // Open starts an admonition when the line opens one and a closing line
@@ -267,22 +335,29 @@ func (fencedParser) Open(_ ast.Node, reader text.Reader, pc parser.Context) (ast
 		return nil, parser.NoChildren
 	}
 
-	opening := strings.TrimRight(string(line[pos:]), "\n")
-	n := &admonition{}
-
-	var closer string
-
-	if m := _docusaurusOpen.FindStringSubmatch(opening); m != nil {
-		n.marker = marker{kind: strings.ToLower(m[2]), title: strings.TrimSpace(m[3] + m[4])}
-		closer = m[1]
-	} else if m := _gitbookOpen.FindStringSubmatch(opening); m != nil {
-		n.marker = marker{kind: strings.ToLower(m[1])}
-		closer = _gitbookCloser
-	} else {
+	n, closer := openerOf(string(line[pos:]))
+	if n == nil {
 		return nil, parser.NoChildren
 	}
 
 	state := fenceState(pc, reader.Source())
+
+	// a Notion callout's content starts after its tag, on the same line.
+	if n.aside {
+		m := _asideOpen.FindStringSubmatchIndex(strings.TrimRight(string(line[pos:]), "\n"))
+
+		closed := m[4] >= 0
+		if !closed && !state.closedAfter(closer, seg.Start) {
+			return nil, parser.NoChildren
+		}
+
+		state.open[n] = &openFence{closer: closer, closed: closed}
+
+		reader.Advance(pos + m[2])
+
+		return n, parser.HasChildren
+	}
+
 	if !state.closedAfter(closer, seg.Start) {
 		return nil, parser.NoChildren
 	}
@@ -295,23 +370,39 @@ func (fencedParser) Open(_ ast.Node, reader text.Reader, pc parser.Context) (ast
 }
 
 // Continue keeps the admonition open until its closing line. A closing
-// line inside a fenced code block of the body is code.
+// line inside a fenced code block of the body is code, and one that
+// closes an admonition nested in the body is left to it.
 func (fencedParser) Continue(node ast.Node, reader text.Reader, pc parser.Context) parser.State {
 	line, _ := reader.PeekLine()
 
 	open := fenceState(pc, reader.Source()).open[node]
-
-	if open.passCodeFence(string(line)) {
-		return parser.Continue | parser.HasChildren
-	}
-
-	if open.code == "" && closerOf(string(line)) == open.closer {
-		reader.AdvanceToEOL()
-
+	if open.closed {
 		return parser.Close
 	}
 
-	return parser.Continue | parser.HasChildren
+	if open.passCodeFence(string(line)) || open.code != "" {
+		return parser.Continue | parser.HasChildren
+	}
+
+	if _, closer := openerOf(strings.TrimLeft(string(line), " \t")); closer == open.closer {
+		open.nested++
+
+		return parser.Continue | parser.HasChildren
+	}
+
+	if closerOf(string(line)) != open.closer {
+		return parser.Continue | parser.HasChildren
+	}
+
+	if open.nested > 0 {
+		open.nested--
+
+		return parser.Continue | parser.HasChildren
+	}
+
+	reader.AdvanceToEOL()
+
+	return parser.Close
 }
 
 // Close forgets the admonition's state.
@@ -337,14 +428,40 @@ func (o *openFence) passCodeFence(line string) bool {
 		return false
 	}
 
+	// a closing fence holds nothing after its marker. A fence line with
+	// an info string inside the block is code.
 	switch marker := m[1]; {
 	case o.code == "":
 		o.code = marker
-	case marker[0] == o.code[0] && len(marker) >= len(o.code):
+	case marker[0] == o.code[0] && len(marker) >= len(o.code) && strings.TrimSpace(line[len(m[0]):]) == "":
 		o.code = ""
 	}
 
 	return true
+}
+
+// openerOf returns the admonition a line opens and the closer it waits
+// for, or nil when the line opens none.
+func openerOf(line string) (*admonition, string) {
+	line = strings.TrimRight(line, "\n")
+
+	if m := _docusaurusOpen.FindStringSubmatch(line); m != nil {
+		return &admonition{marker: marker{kind: strings.ToLower(m[2]), title: strings.TrimSpace(m[3] + m[4])}}, m[1]
+	}
+
+	if m := _gitbookOpen.FindStringSubmatch(line); m != nil {
+		return &admonition{marker: marker{kind: strings.ToLower(m[1])}}, _gitbookCloser
+	}
+
+	if _asideOpen.MatchString(line) {
+		return &admonition{aside: true}, _asideCloser
+	}
+
+	if m := _detailsOpen.FindStringSubmatch(line); m != nil {
+		return &admonition{marker: marker{title: htmlText(m[1])}, details: true}, _detailsCloser
+	}
+
+	return nil, ""
 }
 
 // callouts adds the admonition parsers to goldmark.
@@ -361,6 +478,13 @@ func (callouts) Extend(m goldmark.Markdown) {
 // admonition converts an admonition into a callout. A content tab
 // becomes its title in bold, then its content.
 func (c *converter) admonition(n *admonition) []document.Block {
+	switch {
+	case n.details:
+		return c.details(n)
+	case n.aside:
+		return c.aside(n)
+	}
+
 	body := c.children(n)
 	line := c.line(n)
 
@@ -371,6 +495,64 @@ func (c *converter) admonition(n *admonition) []document.Block {
 	}
 
 	return c.callout(n.marker.kind, newTextContent(n.marker.title, nil), n.marker.fold, line, body)
+}
+
+// details converts an HTML details element into its summary in bold,
+// then its content, which the editor cannot fold.
+func (c *converter) details(n *admonition) []document.Block {
+	c.addLoss(LossDetails, c.line(n))
+
+	title, first := n.marker.title, n.FirstChild()
+
+	if html, ok := first.(*ast.HTMLBlock); ok && title == "" {
+		if m := _summaryLine.FindStringSubmatch(strings.TrimSpace(blockText(html, c.src))); m != nil {
+			title, first = htmlText(m[1]), first.NextSibling()
+		}
+	}
+
+	var blocks []document.Block
+	if title != "" {
+		blocks = append(blocks, newBoldParagraph(title))
+	}
+
+	for child := first; child != nil; child = child.NextSibling() {
+		blocks = append(blocks, c.block(child)...)
+	}
+
+	return blocks
+}
+
+// aside converts a Notion callout. The emoji it starts with picks the
+// icon, and an emoji with no match stays text.
+func (c *converter) aside(n *admonition) []document.Block {
+	body, kind := c.children(n), _asideKind
+
+	if len(body) > 0 && body[0].Type == document.BlockNodeParagraph && len(body[0].Content) > 0 {
+		lead := &body[0].Content[0]
+
+		for emoji, k := range _asideEmojiKinds {
+			if rest, ok := strings.CutPrefix(lead.Text, emoji); ok {
+				kind, lead.Text = k, strings.TrimLeft(rest, "\uFE0F \t")
+
+				break
+			}
+		}
+
+		if lead.Text == "" {
+			body[0].Content = body[0].Content[1:]
+		}
+
+		if len(body[0].Content) == 0 && len(body) > 1 {
+			body = body[1:]
+		}
+	}
+
+	return c.callout(kind, nil, "", c.line(n), body)
+}
+
+// htmlText returns the text of an HTML fragment without its tags.
+func htmlText(s string) string {
+	return strings.TrimSpace(stdhtml.UnescapeString(_htmlTag.ReplaceAllString(s, "")))
 }
 
 // callout returns a callout of kind holding body, or a blockquote when the
@@ -494,14 +676,16 @@ func fenceState(pc parser.Context, src []byte) *fences {
 	}
 
 	state := &fences{
-		closers: map[string][]int{},
-		open:    map[ast.Node]*openFence{},
+		closers:    map[string][]int{},
+		open:       map[ast.Node]*openFence{},
+		components: map[ast.Node]*openComponent{},
 	}
 
 	offset := 0
 
+	// a closing line inside a blockquote starts with its markers.
 	for line := range strings.Lines(string(src)) {
-		if closer := closerOf(line); closer != "" {
+		if closer := closerOf(strings.TrimLeft(line, " \t>")); closer != "" {
 			state.closers[closer] = append(state.closers[closer], offset)
 		}
 
@@ -519,14 +703,34 @@ func (f *fences) closedAfter(closer string, offset int) bool {
 }
 
 // closerOf returns what a line closes: the colons of a Docusaurus
-// admonition, _gitbookCloser for a GitBook hint, or "" for neither.
+// admonition, _gitbookCloser for a GitBook hint, the closing tag of a
+// Notion callout or a details element, %% for an Obsidian comment, the
+// closing tag of a component, {{/name}} for a shortcode, or "" for none.
 func closerOf(line string) string {
-	if m := _docusaurusClose.FindStringSubmatch(strings.TrimRight(line, "\n")); m != nil {
+	line = strings.TrimRight(line, "\n")
+
+	if m := _docusaurusClose.FindStringSubmatch(line); m != nil {
 		return m[1]
 	}
 
-	if _gitbookClose.MatchString(strings.TrimRight(line, "\n")) {
+	if _gitbookClose.MatchString(line) {
 		return _gitbookCloser
+	}
+
+	if m := _htmlClose.FindStringSubmatch(line); m != nil {
+		return m[1]
+	}
+
+	if _commentLine.MatchString(line) {
+		return string(_commentMarker)
+	}
+
+	if m := _componentClose.FindStringSubmatch(line); m != nil {
+		return m[1]
+	}
+
+	if m := _shortcodeClose.FindStringSubmatch(line); m != nil {
+		return "{{/" + m[1] + "}}"
 	}
 
 	return ""

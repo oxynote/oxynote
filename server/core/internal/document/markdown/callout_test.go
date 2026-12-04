@@ -130,7 +130,7 @@ func Test_indentedParser_CanAcceptIndentedLine(t *testing.T) {
 func Test_fencedParser_Trigger(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []byte{':', '{'}, fencedParser{}.Trigger())
+	assert.Equal(t, []byte{':', '{', '<'}, fencedParser{}.Trigger())
 }
 
 func Test_fencedParser_Open(t *testing.T) {
@@ -138,6 +138,7 @@ func Test_fencedParser_Open(t *testing.T) {
 		Src    string
 		Marker *marker
 		Closer string
+		Closed bool
 		State  parser.State
 	}{
 		"Docusaurus admonition with a bracket title": {
@@ -156,6 +157,35 @@ func Test_fencedParser_Open(t *testing.T) {
 			Src:    "{% hint style='danger' %}\n{% endhint %}",
 			Marker: &marker{kind: "danger"},
 			Closer: _gitbookCloser,
+			State:  parser.HasChildren,
+		},
+		"Notion callout": {
+			Src:    "<aside>\na\n</aside>",
+			Marker: &marker{},
+			Closer: _asideCloser,
+			State:  parser.HasChildren,
+		},
+		"Notion callout with an emoji": {
+			Src:    "<aside> 💡\n\na\n</aside>",
+			Marker: &marker{},
+			Closer: _asideCloser,
+			State:  parser.HasChildren,
+		},
+		"Notion callout on one line": {
+			Src:    "<aside> 💡 a </aside>",
+			Marker: &marker{},
+			Closer: _asideCloser,
+			Closed: true,
+			State:  parser.HasChildren,
+		},
+		"Notion callout that never closes": {
+			Src:   "<aside> 💡\na",
+			State: parser.NoChildren,
+		},
+		"Details": {
+			Src:    "<details open><summary>Why <b>not</b></summary>\na\n</details>",
+			Marker: &marker{title: "Why not"},
+			Closer: _detailsCloser,
 			State:  parser.HasChildren,
 		},
 		"Admonition that never closes": {
@@ -188,18 +218,40 @@ func Test_fencedParser_Open(t *testing.T) {
 			}
 
 			assert.Equal(t, *c.Marker, n.(*admonition).marker)
-			assert.Equal(t, &openFence{closer: c.Closer}, fenceState(pc, nil).open[n])
+			assert.Equal(t, &openFence{closer: c.Closer, closed: c.Closed}, fenceState(pc, nil).open[n])
 		})
 	}
 }
 
 func Test_fencedParser_Continue(t *testing.T) {
 	cc := map[string]struct {
-		Code  string
-		Line  string
-		State parser.State
-		After string
+		Code        string
+		Nested      int
+		Closed      bool
+		Line        string
+		State       parser.State
+		After       string
+		NestedAfter int
 	}{
+		"Admonition closed on its opening line": {
+			Closed: true,
+			Line:   "a\n",
+			State:  parser.Close,
+		},
+		"Nested opening line": {
+			Line:        ":::note\n",
+			State:       parser.Continue | parser.HasChildren,
+			NestedAfter: 1,
+		},
+		"Closing line of a nested admonition": {
+			Nested: 1,
+			Line:   ":::\n",
+			State:  parser.Continue | parser.HasChildren,
+		},
+		"Opening line that waits for another closer": {
+			Line:  "::::note\n",
+			State: parser.Continue | parser.HasChildren,
+		},
 		"Body line": {
 			Line:  "a\n",
 			State: parser.Continue | parser.HasChildren,
@@ -249,10 +301,11 @@ func Test_fencedParser_Continue(t *testing.T) {
 			pc := parser.NewContext()
 			n := &admonition{}
 
-			fenceState(pc, nil).open[n] = &openFence{closer: ":::", code: c.Code}
+			fenceState(pc, nil).open[n] = &openFence{closer: ":::", code: c.Code, nested: c.Nested, closed: c.Closed}
 
 			assert.Equal(t, c.State, fencedParser{}.Continue(n, text.NewReader([]byte(c.Line)), pc))
 			assert.Equal(t, c.After, fenceState(pc, nil).open[n].code)
+			assert.Equal(t, c.NestedAfter, fenceState(pc, nil).open[n].nested)
 		})
 	}
 }
@@ -292,6 +345,7 @@ func Test_openFence_passCodeFence(t *testing.T) {
 		"Code fence opens":          {Line: "```go\n", Result: true, After: "```"},
 		"Indented code fence opens": {Line: "   ~~~\n", Result: true, After: "~~~"},
 		"Code fence closes":         {Code: "```", Line: "````\n", Result: true},
+		"Fence with info in code":   {Code: "```", Line: "```js\n", Result: true, After: "```"},
 		"Shorter fence inside code": {Code: "````", Line: "```\n", Result: true, After: "````"},
 		"Other fence inside code":   {Code: "```", Line: "~~~\n", Result: true, After: "```"},
 	}
@@ -304,6 +358,37 @@ func Test_openFence_passCodeFence(t *testing.T) {
 
 			assert.Equal(t, c.Result, o.passCodeFence(c.Line))
 			assert.Equal(t, c.After, o.code)
+		})
+	}
+}
+
+func Test_openerOf(t *testing.T) {
+	cc := map[string]struct {
+		Line       string
+		Admonition *admonition
+		Closer     string
+	}{
+		"Docusaurus admonition": {Line: ":::tip[T]\n", Admonition: &admonition{marker: marker{kind: "tip", title: "T"}}, Closer: ":::"},
+		"GitBook hint":          {Line: "{% hint style=\"info\" %}", Admonition: &admonition{marker: marker{kind: "info"}}, Closer: _gitbookCloser},
+		"Notion callout":        {Line: "<aside>\n", Admonition: &admonition{aside: true}, Closer: _asideCloser},
+		"Component":             {Line: "<Aside>\n"},
+		"Details":               {Line: "<details>", Admonition: &admonition{details: true}, Closer: _detailsCloser},
+		"Details with a summary": {
+			Line:       "<details><summary>A &amp; B</summary>",
+			Admonition: &admonition{marker: marker{title: "A & B"}, details: true},
+			Closer:     _detailsCloser,
+		},
+		"Notion callout on one line": {Line: "<aside> 💡 a </aside>", Admonition: &admonition{aside: true}, Closer: _asideCloser},
+		"Text":                       {Line: "a"},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			n, closer := openerOf(c.Line)
+			assert.Equal(t, c.Admonition, n)
+			assert.Equal(t, c.Closer, closer)
 		})
 	}
 }
@@ -348,6 +433,117 @@ func Test_converter_admonition(t *testing.T) {
 			assert.Equal(t, c.Losses, conv.losses)
 		})
 	}
+}
+
+func Test_converter_details(t *testing.T) {
+	cc := map[string]struct {
+		Src    string
+		Result string
+		Losses []loss
+	}{
+		"Summary on the opening line": {
+			Src: "<details><summary>T</summary>\n\na\n</details>",
+			Result: `[
+				{"type":"paragraph","content":[{"type":"text","text":"T","marks":[{"type":"bold"}]}]},
+				{"type":"paragraph","content":[{"type":"text","text":"a"}]}
+			]`,
+			Losses: []loss{{Kind: LossDetails, Line: 1}},
+		},
+		"Summary on its own line": {
+			Src: "<details>\n<summary>\n<b>T</b>\n</summary>\n\na\n</details>",
+			Result: `[
+				{"type":"paragraph","content":[{"type":"text","text":"T","marks":[{"type":"bold"}]}]},
+				{"type":"paragraph","content":[{"type":"text","text":"a"}]}
+			]`,
+			Losses: []loss{{Kind: LossDetails, Line: 1}},
+		},
+		"No summary": {
+			Src:    "<details>\n\na\n</details>",
+			Result: `[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]`,
+			Losses: []loss{{Kind: LossDetails, Line: 1}},
+		},
+		"Nested details": {
+			Src: "<details>\n\n<details>\n\na\n</details>\n\nb\n</details>",
+			Result: `[
+				{"type":"paragraph","content":[{"type":"text","text":"a"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"b"}]}
+			]`,
+			Losses: []loss{{Kind: LossDetails, Line: 1}, {Kind: LossDetails, Line: 3}},
+		},
+		"Summary followed by HTML": {
+			Src:    "<details>\n<summary>T</summary>\n<p>a</p>\n</details>",
+			Result: `[{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<summary>T</summary>\n<p>a</p>"}]}]`,
+			Losses: []loss{{Kind: LossDetails, Line: 1}, {Kind: LossHTMLBlock, Line: 2}},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			conv, root := parse(c.Src)
+
+			assert.JSONEq(t, c.Result, blocksJSON(t, conv.details(find[*admonition](t, root))))
+			assert.Equal(t, c.Losses, conv.losses)
+		})
+	}
+}
+
+func Test_converter_aside(t *testing.T) {
+	cc := map[string]struct {
+		Src    string
+		Result string
+	}{
+		"Emoji after the tag": {
+			Src:    "<aside> 💡\n\nRead this.\n\n</aside>",
+			Result: `[{"type":"calloutBlock","attrs":{"icon":"mingcute:bulb-fill"},"content":[{"type":"paragraph","content":[{"type":"text","text":"Read this."}]}]}]`,
+		},
+		"Callout on one line": {
+			Src:    "<aside> 💡 Read **this**. </aside>",
+			Result: `[{"type":"calloutBlock","attrs":{"icon":"mingcute:bulb-fill"},"content":[{"type":"paragraph","content":[{"type":"text","text":"Read "},{"type":"text","text":"this","marks":[{"type":"bold"}]},{"type":"text","text":"."}]}]}]`,
+		},
+		"Emoji with a type": {
+			Src:    "<aside>\n💡 Read this.\n\n</aside>",
+			Result: `[{"type":"calloutBlock","attrs":{"icon":"mingcute:bulb-fill"},"content":[{"type":"paragraph","content":[{"type":"text","text":"Read this."}]}]}]`,
+		},
+		"Emoji with a variation selector": {
+			Src:    "<aside>\n⚠️ Careful.\n</aside>",
+			Result: `[{"type":"calloutBlock","attrs":{"icon":"mingcute:warning-fill"},"content":[{"type":"paragraph","content":[{"type":"text","text":"Careful."}]}]}]`,
+		},
+		"Emoji on a line of its own": {
+			Src:    "<aside>\n💡\n\nRead this.\n</aside>",
+			Result: `[{"type":"calloutBlock","attrs":{"icon":"mingcute:bulb-fill"},"content":[{"type":"paragraph","content":[{"type":"text","text":"Read this."}]}]}]`,
+		},
+		"Emoji before formatted text": {
+			Src:    "<aside>\n💡**Bold**\n</aside>",
+			Result: `[{"type":"calloutBlock","attrs":{"icon":"mingcute:bulb-fill"},"content":[{"type":"paragraph","content":[{"type":"text","text":"Bold","marks":[{"type":"bold"}]}]}]}]`,
+		},
+		"Emoji with no type": {
+			Src:    "<aside>\n🦊 Fox.\n</aside>",
+			Result: `[{"type":"calloutBlock","attrs":{"icon":"mingcute:information-fill"},"content":[{"type":"paragraph","content":[{"type":"text","text":"🦊 Fox."}]}]}]`,
+		},
+		"Empty callout": {
+			Src:    "<aside>\n</aside>",
+			Result: `[{"type":"calloutBlock","attrs":{"icon":"mingcute:information-fill"},"content":[{"type":"paragraph"}]}]`,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			conv, root := parse(c.Src)
+
+			assert.JSONEq(t, c.Result, blocksJSON(t, conv.aside(find[*admonition](t, root))))
+			assert.Empty(t, conv.losses)
+		})
+	}
+}
+
+func Test_htmlText(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "Why <not> & B", htmlText(" Why <b>&lt;not&gt;</b> &amp; B "))
 }
 
 func Test_converter_callout(t *testing.T) {
@@ -504,8 +700,8 @@ func Test_fenceState(t *testing.T) {
 
 	pc := parser.NewContext()
 
-	state := fenceState(pc, []byte(":::tip\n:::\n{% endhint %}\n  :::  \n::::"))
-	assert.Equal(t, map[string][]int{":::": {7, 25}, _gitbookCloser: {11}, "::::": {33}}, state.closers)
+	state := fenceState(pc, []byte(":::tip\n:::\n{% endhint %}\n  :::  \n::::\n> > :::"))
+	assert.Equal(t, map[string][]int{":::": {7, 25, 38}, _gitbookCloser: {11}, "::::": {33}}, state.closers)
 	assert.Empty(t, state.open)
 	assert.Same(t, state, fenceState(pc, nil))
 }
@@ -540,6 +736,11 @@ func Test_closerOf(t *testing.T) {
 	}{
 		"Docusaurus closing line": {Line: " :::: \n", Result: "::::"},
 		"GitBook closing line":    {Line: "{%endhint%}", Result: _gitbookCloser},
+		"Notion closing line":     {Line: " </aside>\n", Result: _asideCloser},
+		"Component closing line":  {Line: "</Tabs.Tab>", Result: "</Tabs.Tab>"},
+		"Shortcode closing line":  {Line: "{{% /tab %}}\n", Result: "{{/tab}}"},
+		"Details closing line":    {Line: "</details>", Result: _detailsCloser},
+		"Comment line":            {Line: "%%\n", Result: "%%"},
 		"Too few colons":          {Line: "::"},
 		"Opening line":            {Line: ":::tip"},
 		"Text":                    {Line: "a"},
@@ -560,6 +761,8 @@ func captureStdout(t *testing.T, fn func()) string {
 
 	r, w, err := os.Pipe()
 	require.NoError(t, err)
+
+	t.Cleanup(func() { assert.NoError(t, r.Close()) })
 
 	stdout := os.Stdout
 	os.Stdout = w

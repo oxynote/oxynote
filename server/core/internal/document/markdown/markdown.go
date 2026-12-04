@@ -66,6 +66,9 @@ var (
 		_callouts,
 		_wikilinks,
 		_footnoteDefinitions,
+		_templateTags,
+		_comments,
+		_components,
 	)).Parser()
 
 	// _frontMatter matches a YAML front matter block at the very start.
@@ -77,6 +80,10 @@ var (
 	// _infoAttribute matches a fence info word that is a key=value pair
 	// and not a language.
 	_infoAttribute = regexp.MustCompile(`^[\w-]+=`)
+
+	// _tocMarker matches the [[toc]] line that VitePress and other
+	// markdown-it sites replace with a table of contents.
+	_tocMarker = regexp.MustCompile(`(?i)^[ \t]*\[\[toc\]\][ \t]*\n?$`)
 )
 
 // page is one converted Markdown file.
@@ -106,16 +113,20 @@ type converter struct {
 
 	// depth counts the containers around the block being converted.
 	depth int
+
+	// mdx indicates an MDX page, where a tag with a capital is a
+	// component and {/* */} is a comment.
+	mdx bool
 }
 
 // convert converts one Markdown file. In an MDX file, the import and
 // export blocks are left out.
 func convert(src []byte, mdx bool) page {
-	c := &converter{}
+	c := &converter{mdx: mdx}
 
 	name, content := c.splitFrontMatter(c.normalize(src))
 
-	c.src = []byte(content)
+	c.src = []byte(refLinks(content))
 	c.lineStarts = lineStarts(c.src)
 
 	var blocks []document.Block
@@ -154,7 +165,8 @@ func convert(src []byte, mdx bool) page {
 }
 
 // normalize returns src as UTF-8 text without a byte order mark, with LF
-// line ends, and with every byte that is not valid UTF-8 replaced. A file
+// line ends in place of CRLF and lone CR, and with every byte that is not
+// valid UTF-8 replaced. A file
 // saved as UTF-16, as Windows Notepad does, is decoded first. NUL is
 // replaced too, as CommonMark asks, because Postgres refuses it in JSON.
 func (c *converter) normalize(src []byte) string {
@@ -163,7 +175,7 @@ func (c *converter) normalize(src []byte) string {
 		content = string(src)
 	}
 
-	content = strings.ReplaceAll(strings.TrimPrefix(content, "\uFEFF"), "\r\n", "\n")
+	content = strings.ReplaceAll(strings.ReplaceAll(strings.TrimPrefix(content, "\uFEFF"), "\r\n", "\n"), "\r", "\n")
 	if !utf8.ValidString(content) {
 		c.addLoss(LossInvalidUTF8, 1)
 
@@ -229,7 +241,21 @@ func (c *converter) block(n ast.Node) []document.Block {
 	}
 
 	switch n := n.(type) {
-	case *ast.Paragraph, *ast.TextBlock:
+	case *ast.Paragraph:
+		if n.Lines().Len() == 1 && _tocMarker.MatchString(blockText(n, c.src)) {
+			c.addLoss(LossTableOfContents, c.line(n))
+
+			return nil
+		}
+
+		if c.mdx && _mdxComment.MatchString(blockText(n, c.src)) {
+			c.addLoss(LossComment, c.line(n))
+
+			return nil
+		}
+
+		return c.paragraphs(c.inlines(n, nil))
+	case *ast.TextBlock:
 		return c.paragraphs(c.inlines(n, nil))
 	case *ast.Heading:
 		return []document.Block{c.heading(n)}
@@ -251,6 +277,14 @@ func (c *converter) block(n ast.Node) []document.Block {
 		return []document.Block{c.table(n)}
 	case *east.FootnoteList:
 		return c.footnotes(n)
+	case *templateTag:
+		return c.templateTag(n)
+	case *component:
+		return c.component(n)
+	case *comment:
+		c.addLoss(LossComment, c.line(n))
+
+		return nil
 	default:
 		// NOCOV: link reference definitions are already resolved into
 		// their links, and every other block the parser makes has a case.
@@ -440,8 +474,8 @@ func (c *converter) fencedCode(n *ast.FencedCodeBlock) document.Block {
 	}
 }
 
-// htmlBlock converts an HTML block into an HTML code block. A lone
-// comment is dropped.
+// htmlBlock converts an HTML block into the blocks it shows, or else into
+// an HTML code block. A lone comment is dropped.
 func (c *converter) htmlBlock(n *ast.HTMLBlock) []document.Block {
 	raw := blockText(n, c.src)
 	if n.HasClosure() {
@@ -457,6 +491,14 @@ func (c *converter) htmlBlock(n *ast.HTMLBlock) []document.Block {
 		return nil
 	}
 
+	// a README header converts, and keeps its text, links and images.
+	// The losses of a failed attempt are dropped with it.
+	losses := len(c.losses)
+	if blocks, ok := c.htmlContent(raw, c.line(n)); ok {
+		return blocks
+	}
+
+	c.losses = c.losses[:losses]
 	c.addLoss(LossHTMLBlock, c.line(n))
 
 	return []document.Block{newCodeBlock(document.BlockNodeCodeBlock, "xml", raw)}
@@ -575,7 +617,7 @@ func startWithParagraph(blocks []document.Block) []document.Block {
 // isContainer reports whether n is a block that holds other blocks.
 func isContainer(n ast.Node) bool {
 	switch n.(type) {
-	case *ast.Blockquote, *ast.List, *ast.ListItem, *admonition, *east.FootnoteList, *east.Footnote:
+	case *ast.Blockquote, *ast.List, *ast.ListItem, *admonition, *component, *east.FootnoteList, *east.Footnote:
 		return true
 	default:
 		return false

@@ -176,7 +176,9 @@ func (h *Handler) insertDocumentsTx(ctx context.Context, docs []documentCore.Doc
 
 // storeImportFiles stores the files the imported pages refer to, each
 // row before its object, after the pages are committed. A file that fails
-// is reported as skipped, and its page keeps a broken link to it.
+// is reported as skipped, and its page keeps a broken link to it. A row
+// whose upload failed stays, since the object may exist anyway, and the
+// file manager reclaims the two together.
 func (h *Handler) storeImportFiles(ctx context.Context, files []markdown.File, report *markdown.Report) {
 	for i, f := range files {
 		// once the store time is up, every later call would fail too.
@@ -225,14 +227,6 @@ func (h *Handler) storeImportFiles(ctx context.Context, files []markdown.File, r
 				"cannot upload imported document file",
 				slog.String("file_id", f.Row.ID),
 			)
-
-			if derr := h.db.DeleteDocumentFile(ctx, f.Row.ID); derr != nil {
-				h.log.Error(
-					"cannot delete imported document file row",
-					slog.String("file_id", f.Row.ID),
-					slog.String("error", derr.Error()),
-				)
-			}
 
 			report.Skip(f.Path, markdown.SkipNotStored)
 		}
