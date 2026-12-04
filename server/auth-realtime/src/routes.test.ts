@@ -1996,7 +1996,7 @@ describe("createRoutes", () => {
 							type: "doc",
 							content: [
 								{
-									type: "table",
+									type: "unknownBlock",
 								},
 							],
 						},
@@ -2010,7 +2010,7 @@ describe("createRoutes", () => {
 				errors: [
 					{
 						index: 1,
-						message: "Unknown node type: table",
+						message: "Unknown node type: unknownBlock",
 					},
 				],
 			})

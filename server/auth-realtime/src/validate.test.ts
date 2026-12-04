@@ -154,8 +154,8 @@ describe("checkDocument", () => {
 	it.for([
 		{
 			name: "an unknown node type",
-			input: { type: "doc", content: [{ type: "table" }] },
-			expected: "Unknown node type: table",
+			input: { type: "doc", content: [{ type: "unknownBlock" }] },
+			expected: "Unknown node type: unknownBlock",
 		},
 		{
 			name: "a document with no blocks",
