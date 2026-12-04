@@ -18,12 +18,16 @@ interface Row {
 	mono: boolean
 }
 
-// markdown that inserts a block is typed as written; a trailing space in
-// the pattern is the space the rule waits for, shown as its own key
+// markdown that inserts a block is typed as written. A trailing space or
+// newline in the pattern is the key the rule waits for, shown as its own
+// key.
 function typedTokens(pattern: string): Row["tokens"] {
-	const keys = pattern.endsWith(" ")
-		? [pattern.trimEnd(), t("shortcuts.modal.space-key")]
-		: [pattern]
+	const keys = [pattern.trimEnd()]
+	if (pattern.endsWith(" ")) {
+		keys.push(t("shortcuts.modal.space-key"))
+	} else if (pattern.endsWith("\n")) {
+		keys.push(t("shortcuts.modal.enter-key"))
+	}
 
 	return keys.map((key) => ({ key }))
 }
@@ -64,7 +68,11 @@ const markdownBlockRows = allItems
 	.map((item): Row => ({
 		id: `markdown-${item.titleI18nKey}`,
 		label: t(item.titleI18nKey),
-		description: `${t(item.descriptionI18nKey)} ${t("shortcuts.modal.markdown-block-hint")}`,
+		description: [
+			t(item.descriptionI18nKey),
+			t("shortcuts.modal.markdown-block-hint"),
+			...(item.shortcutHintI18nKey ? [t(item.shortcutHintI18nKey)] : []),
+		].join(" "),
 		tokens: typedTokens(item.shortcut ?? ""),
 		mono: true,
 	}))

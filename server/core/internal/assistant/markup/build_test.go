@@ -29,11 +29,16 @@ func Test_Build(t *testing.T) {
 
 	// edit renders the stored block id names, changed by replacing old
 	// with replacement.
-	edit := func(id, old, replacement string) string {
-		stored, ok := root.FindByUID(id)
+	// block returns the stored block id names.
+	block := func(id string) document.Block {
+		b, ok := root.FindByUID(id)
 		require.True(t, ok)
 
-		return strings.Replace(Render([]document.Block{stored}), old, replacement, 1)
+		return b
+	}
+
+	edit := func(id, old, replacement string) string {
+		return strings.Replace(Render([]document.Block{block(id)}), old, replacement, 1)
 	}
 
 	uids := func(blocks ...document.Block) []string {
@@ -57,7 +62,27 @@ func Test_Build(t *testing.T) {
 		}
 	}
 
+	// columnAligns lists the align of every cell of a table, by row.
+	columnAligns := func(table document.Block) [][]any {
+		out := make([][]any, 0, len(table.Content))
+
+		for _, row := range table.Content {
+			aligns := make([]any, 0, len(row.Content))
+
+			for _, c := range row.Content {
+				aligns = append(aligns, c.Attrs[document.AttrAlign])
+			}
+
+			out = append(out, aligns)
+		}
+
+		return out
+	}
+
 	grid, ok := root.FindByUID("g1")
+	require.True(t, ok)
+
+	table, ok := root.FindByUID("tbl1")
 	require.True(t, ok)
 
 	legacyGrid := grid
@@ -87,7 +112,7 @@ func Test_Build(t *testing.T) {
 
 	type tcase struct {
 		Markup string
-		Stored document.RootBlock
+		Stored document.Block
 
 		// Result is the built blocks rendered without ids; empty skips
 		// the check.
@@ -100,7 +125,7 @@ func Test_Build(t *testing.T) {
 	cc := map[string]tcase{
 		"Comment survives on text the edit left": {
 			Markup: edit("p1", "Plain ", "Simple "),
-			Stored: root,
+			Stored: block("p1"),
 			Check: func(t *testing.T, got []document.Block) {
 				t.Helper()
 
@@ -121,7 +146,7 @@ func Test_Build(t *testing.T) {
 		},
 		"Block comment survives an edit": {
 			Markup: edit("p1", "Plain ", "Simple "),
-			Stored: root,
+			Stored: block("p1"),
 			Check: func(t *testing.T, got []document.Block) {
 				t.Helper()
 				assert.Equal(t, "nc-p1", got[0].Attrs[document.AttrCommentID])
@@ -129,7 +154,7 @@ func Test_Build(t *testing.T) {
 		},
 		"Titled code keeps the uids and comments of its parts": {
 			Markup: edit("tc1", "POST /login", "POST /signin"),
-			Stored: root,
+			Stored: block("tc1"),
 			Check: func(t *testing.T, got []document.Block) {
 				t.Helper()
 				assert.Equal(t, []string{"tct", "tcc"}, uids(got[0].Content...))
@@ -139,7 +164,7 @@ func Test_Build(t *testing.T) {
 		},
 		"Entry keeps its paragraph uid": {
 			Markup: edit("li1", "One", "Uno"),
-			Stored: root,
+			Stored: block("li1"),
 			Check: func(t *testing.T, got []document.Block) {
 				t.Helper()
 				assert.Equal(t, []string{"li1p"}, uids(got[0].Content[0]))
@@ -148,7 +173,7 @@ func Test_Build(t *testing.T) {
 		},
 		"Split doc keeps its sides and unchanged children": {
 			Markup: edit("sd1", "Issues a token.", "Issues a session."),
-			Stored: root,
+			Stored: block("sd1"),
 			Check: func(t *testing.T, got []document.Block) {
 				t.Helper()
 
@@ -160,7 +185,7 @@ func Test_Build(t *testing.T) {
 		},
 		"Parameter row keeps the uids of its parts": {
 			Markup: edit("pl1", `type="string"`, `type="email"`),
-			Stored: root,
+			Stored: block("pl1"),
 			Check: func(t *testing.T, got []document.Block) {
 				t.Helper()
 
@@ -171,7 +196,7 @@ func Test_Build(t *testing.T) {
 		},
 		"Unchanged param row stays as stored": {
 			Markup: edit("pl1", `header="`, `header="New `),
-			Stored: root,
+			Stored: block("pl1"),
 			Check: func(t *testing.T, got []document.Block) {
 				t.Helper()
 
@@ -182,7 +207,7 @@ func Test_Build(t *testing.T) {
 		},
 		"Metric keeps its simulation flag with the same preset": {
 			Markup: edit("mb1", `"width":"standard"`, `"width":"wide"`),
-			Stored: root,
+			Stored: block("mb1"),
 			Check: func(t *testing.T, got []document.Block) {
 				t.Helper()
 				assert.Equal(t, true, got[0].Attrs[document.AttrSimulationActive])
@@ -191,7 +216,7 @@ func Test_Build(t *testing.T) {
 		},
 		"Metric re-sent keeps its cells in the grid": {
 			Markup: edit("mb1", `"refreshInterval":"1m"`, `"refreshInterval":"5m"`),
-			Stored: root,
+			Stored: block("mb1"),
 			Check: func(t *testing.T, got []document.Block) {
 				t.Helper()
 				assert.Equal(t, []any{0.0, 0.0, 12.0, 1.0}, cells(got[0]))
@@ -199,7 +224,7 @@ func Test_Build(t *testing.T) {
 		},
 		"Metric given another named width and height takes their columns and rows": {
 			Markup: strings.Replace(edit("mb1", `"width":"standard"`, `"width":"wide"`), `"height":"standard"`, `"height":"tall"`, 1),
-			Stored: root,
+			Stored: block("mb1"),
 			Check: func(t *testing.T, got []document.Block) {
 				t.Helper()
 				assert.Equal(t, []any{0.0, 0.0, 24, 2}, cells(got[0]))
@@ -207,7 +232,7 @@ func Test_Build(t *testing.T) {
 		},
 		"Metric keeps a width without a name the markup left as it read it": {
 			Markup: strings.Replace(Render([]document.Block{irregular}), `"refreshInterval":"1m"`, `"refreshInterval":"5m"`, 1),
-			Stored: document.RootBlock{Content: []document.Block{irregular}},
+			Stored: irregular,
 			Check: func(t *testing.T, got []document.Block) {
 				t.Helper()
 				assert.Equal(t, []any{0.0, 0.0, 10.0, 1.0}, cells(got[0]))
@@ -215,7 +240,7 @@ func Test_Build(t *testing.T) {
 		},
 		"Log keeps a width name it was saved with when the markup leaves it": {
 			Markup: edit("lb1", `"title":"Errors"`, `"title":"Failures"`),
-			Stored: root,
+			Stored: block("lb1"),
 			Check: func(t *testing.T, got []document.Block) {
 				t.Helper()
 				assert.Equal(t, "standard", got[0].Attrs[document.AttrWidth])
@@ -223,7 +248,7 @@ func Test_Build(t *testing.T) {
 		},
 		"Log saved with a width name given another takes its columns": {
 			Markup: edit("lb1", `"width":"standard"`, `"width":"compact"`),
-			Stored: root,
+			Stored: block("lb1"),
 			Check: func(t *testing.T, got []document.Block) {
 				t.Helper()
 				assert.Equal(t, 8, got[0].Attrs[document.AttrWidth])
@@ -238,7 +263,7 @@ func Test_Build(t *testing.T) {
 		},
 		"Metric re-sent without its window keeps it": {
 			Markup: edit("mb1", `"timeRange":"last_1_hour",`, ""),
-			Stored: root,
+			Stored: block("mb1"),
 			Check: func(t *testing.T, got []document.Block) {
 				t.Helper()
 				assert.Equal(t, "last_1_hour", got[0].Attrs[document.AttrTimeRange])
@@ -284,7 +309,7 @@ func Test_Build(t *testing.T) {
 		},
 		"Legacy grid kept by its id becomes a block grid": {
 			Markup: Render([]document.Block{legacyGrid}),
-			Stored: document.RootBlock{Content: []document.Block{legacyGrid}},
+			Stored: legacyGrid,
 			Check: func(t *testing.T, got []document.Block) {
 				t.Helper()
 				assert.Equal(t, document.BlockNodeBlockGrid, got[0].Type)
@@ -294,7 +319,7 @@ func Test_Build(t *testing.T) {
 		},
 		"Grid keeps a block it cannot write by its id": {
 			Markup: Render([]document.Block{mixedGrid}),
-			Stored: document.RootBlock{Content: []document.Block{mixedGrid}},
+			Stored: mixedGrid,
 			Check: func(t *testing.T, got []document.Block) {
 				t.Helper()
 				assert.Equal(t, mixedGrid.Content, got[0].Content)
@@ -302,7 +327,7 @@ func Test_Build(t *testing.T) {
 		},
 		"Grid with a block removed keeps the cells of the rest": {
 			Markup: `<grid id="pg">` + child("pc") + child("pb") + `</grid>`,
-			Stored: document.RootBlock{Content: []document.Block{placedGrid}},
+			Stored: placedGrid,
 			Check: func(t *testing.T, got []document.Block) {
 				t.Helper()
 				assert.Equal(t, []string{"pc", "pb"}, uids(got[0].Content...))
@@ -312,7 +337,7 @@ func Test_Build(t *testing.T) {
 		},
 		"Grid ignores a row, column and stacked place the markup changed": {
 			Markup: strings.Replace(Render([]document.Block{placedGrid}), `id="pc" row="0" column="0" stack="0"`, `id="pc" row="5" column="3" stack="2"`, 1),
-			Stored: document.RootBlock{Content: []document.Block{placedGrid}},
+			Stored: placedGrid,
 			Check: func(t *testing.T, got []document.Block) {
 				t.Helper()
 				assert.Equal(t, placedGrid, got[0])
@@ -320,7 +345,7 @@ func Test_Build(t *testing.T) {
 		},
 		"Grid with its blocks reordered stays as stored": {
 			Markup: `<grid id="pg">` + child("pb") + child("pc") + child("pa") + `</grid>`,
-			Stored: document.RootBlock{Content: []document.Block{placedGrid}},
+			Stored: placedGrid,
 			Check: func(t *testing.T, got []document.Block) {
 				t.Helper()
 				assert.Equal(t, placedGrid, got[0])
@@ -328,7 +353,7 @@ func Test_Build(t *testing.T) {
 		},
 		"Grid with a new block keeps the places of the others": {
 			Markup: strings.Replace(Render([]document.Block{placedGrid}), "</grid>", "<metrics>{}</metrics></grid>", 1),
-			Stored: document.RootBlock{Content: []document.Block{placedGrid}},
+			Stored: placedGrid,
 			Check: func(t *testing.T, got []document.Block) {
 				t.Helper()
 				require.Len(t, got[0].Content, 4)
@@ -338,11 +363,18 @@ func Test_Build(t *testing.T) {
 			},
 		},
 		"Entry with a kept p keeps it nested": {
-			Markup: `<li id="li1">One<p id="p1">Plain</p></li>`,
-			Stored: root,
+			Markup: `<li id="e1">One<p id="n1">Plain</p></li>`,
+			Stored: document.Block{
+				Type:  document.BlockNodeListItem,
+				Attrs: document.Attributes{document.AttrUID: "e1"},
+				Content: []document.Block{
+					{Type: document.BlockNodeParagraph, Attrs: document.Attributes{document.AttrUID: "e1p"}},
+					{Type: document.BlockNodeParagraph, Attrs: document.Attributes{document.AttrUID: "n1"}},
+				},
+			},
 			Check: func(t *testing.T, got []document.Block) {
 				t.Helper()
-				assert.Equal(t, []string{"li1p", "p1"}, uids(got[0].Content...))
+				assert.Equal(t, []string{"e1p", "n1"}, uids(got[0].Content...))
 			},
 		},
 		"Line breaks in text read as spaces": {
@@ -366,8 +398,8 @@ func Test_Build(t *testing.T) {
 			Result: "<pre>x</pre>\n",
 		},
 		"Malformed markup":        {Markup: "<p>x", Err: errors.New("line 1: <p> is never closed")},
-		"Unknown id":              {Markup: `<p id="nope">x</p>`, Stored: root, Err: errors.New(`line 1: id "nope" is not a block this write can keep; leave id out for a new block`)},
-		"Id used twice":           {Markup: `<p id="p2">x</p><p id="p2">y</p>`, Stored: root, Err: errors.New(`line 1: id "p2" is used twice; leave it out of the copy`)},
+		"Unknown id":              {Markup: `<p id="nope">x</p>`, Err: errors.New(`line 1: id "nope" is not a block this write can keep; leave id out for a new block`)},
+		"Id used twice":           {Markup: `<p id="p2">x</p><p id="p2">y</p>`, Stored: block("p2"), Err: errors.New(`line 1: id "p2" is used twice; leave it out of the copy`)},
 		"Text outside an element": {Markup: "hello", Err: errors.New("line 1: text in the markup has to sit in an element such as <p>")},
 		"Text in a container":     {Markup: "<callout>hi</callout>", Err: errors.New("line 1: text in <callout> has to sit in an element such as <p>")},
 		"Callout icon the picker lacks": {
@@ -380,11 +412,11 @@ func Test_Build(t *testing.T) {
 		},
 		"Kept callout keeps an icon the picker lacks": {
 			Markup: `<callout id="c1" icon="lucide:info"><p>x</p></callout>`,
-			Stored: document.RootBlock{Content: []document.Block{{
+			Stored: document.Block{
 				Type:    document.BlockNodeCalloutBlock,
 				Attrs:   document.Attributes{document.AttrUID: "c1", document.AttrIcon: "lucide:info"},
 				Content: []document.Block{{Type: document.BlockNodeParagraph}},
-			}}},
+			},
 			Result: "<callout icon=\"lucide:info\">\n  <p>x</p>\n</callout>\n",
 		},
 		"Tag in a heading":  {Markup: "<h2>a <b>b</b></h2>", Err: errors.New("line 1: a heading takes plain text, so <b> is not allowed in it")},
@@ -413,7 +445,7 @@ func Test_Build(t *testing.T) {
 		},
 		"Params of the wrong rows":   {Markup: `<params header="h"><p>x</p></params>`, Err: errors.New("line 1: <params> holds only <param>, not <p>")},
 		"Text in params":             {Markup: `<params header="h">x</params>`, Err: errors.New("line 1: text in <params> has to sit in a <param>")},
-		"Param with an unknown id":   {Markup: `<params header="h"><param id="nope" name="a"/></params>`, Stored: root, Err: errors.New(`line 1: id "nope" is not a block this write can keep; leave id out for a new block`)},
+		"Param with an unknown id":   {Markup: `<params header="h"><param id="nope" name="a"/></params>`, Err: errors.New(`line 1: id "nope" is not a block this write can keep; leave id out for a new block`)},
 		"Width that is not a number": {Markup: `<img src="x" width="wide"/>`, Err: errors.New("line 1: <img> width has to be a positive whole number")},
 		"Metric that is not JSON":    {Markup: "<metrics>{</metrics>", Err: assert.AnError},
 		"No block":                   {Markup: "  \n ", Err: errors.New("the markup holds no block; to remove one, use delete_block")},
@@ -427,44 +459,149 @@ func Test_Build(t *testing.T) {
 		"New file":                 {Markup: `<file src="x"/>`, Err: errors.New("line 1: <file> can only keep a block get_document showed as <file>, by its id")},
 		"Unsupported keeping a known block": {
 			Markup: `<unsupported id="p1"/>`,
-			Stored: root,
+			Stored: block("p1"),
 			Err:    errors.New("line 1: <unsupported> can only keep a block get_document showed as <unsupported>, by its id"),
 		},
 		"Id kept as an element and as a part": {
 			Markup: `<li id="li1">One</li><p id="li1p">x</p>`,
-			Stored: root,
+			Stored: block("li1"),
 			Err:    errors.New(`id "li1p" is kept twice: by its own element and as part of another one; leave it out of one of them`),
 		},
 		"Side outside a split doc": {Markup: "<left></left>", Err: errors.New("line 1: <left> belongs inside <split_doc>")},
 		"Param outside params":     {Markup: `<param name="a"/>`, Err: errors.New("line 1: <param> belongs inside <params>; to add one, send the whole <params> to replace_blocks")},
-		"Inline tag at the top":    {Markup: "<b>x</b>", Err: errors.New("line 1: <b> is inline; put it inside a <p>")},
+		"Table written as new": {
+			Markup: "<table><tr><td>A</td><td>B</td></tr><tr><th>1</th><td><p>x</p><p>y</p></td></tr></table>",
+			Result: "<table>\n  <tr>\n    <th>A</th>\n    <th>B</th>\n  </tr>\n  <tr>\n    <td>1</td>\n    <td>\n      <p>x</p>\n      <p>y</p>\n    </td>\n  </tr>\n</table>\n",
+		},
+		"Table aligned by its header cells": {
+			Markup: `<table><tr><th align="right">A</th><th align="left">B</th></tr><tr><td align="center">1</td><td>2</td></tr></table>`,
+			Check: func(t *testing.T, got []document.Block) {
+				t.Helper()
+				require.Len(t, got, 1)
+				assert.Equal(t, [][]any{{"right", nil}, {"right", nil}}, columnAligns(got[0]))
+			},
+		},
+		"Table alignment dropped from a kept row": {
+			Markup: edit("tbl1", `<th id="th2" align="right">`, `<th id="th2">`),
+			Stored: block("tbl1"),
+			Check: func(t *testing.T, got []document.Block) {
+				t.Helper()
+				require.Len(t, got, 1)
+				assert.Equal(t, [][]any{{nil, nil}, {nil, nil}, {nil, nil}}, columnAligns(got[0]))
+			},
+		},
+		"Table cell edited in a kept row": {
+			Markup: edit("tbl1", "<b>api</b>", "web"),
+			Stored: block("tbl1"),
+			Check: func(t *testing.T, got []document.Block) {
+				t.Helper()
+				require.Len(t, got, 1)
+				require.Len(t, got[0].Content, 3)
+				require.Len(t, got[0].Content[1].Content, 2)
+				assert.Equal(t, "web", got[0].Content[1].Content[0].FirstChild(document.BlockNodeParagraph).PlainText())
+			},
+		},
+		"Table column added to kept rows": {
+			Markup: strings.ReplaceAll(Render([]document.Block{table}), "  </tr>", "    <td>x</td>\n  </tr>"),
+			Stored: table,
+			Check: func(t *testing.T, got []document.Block) {
+				t.Helper()
+				require.Len(t, got, 1)
+				assert.Equal(t, [][]any{{nil, "right", nil}, {nil, "right", nil}, {nil, "right", nil}}, columnAligns(got[0]))
+			},
+		},
+		"Table column removed from kept rows": {
+			Markup: `<table id="tbl1"><tr id="tr0"><th id="th1">Service</th></tr><tr id="tr1"><td id="td1"><b>api</b></td></tr><tr id="tr2"><td id="td3"></td></tr></table>`,
+			Stored: table,
+			Check: func(t *testing.T, got []document.Block) {
+				t.Helper()
+				require.Len(t, got, 1)
+				assert.Equal(t, [][]any{{nil}, {nil}, {nil}}, columnAligns(got[0]))
+			},
+		},
+		"Table with an unknown align": {Markup: `<table><tr><th align="middle">A</th></tr></table>`, Err: errors.New(`line 1: align is left, center or right, not "middle"`)},
+		"Table without rows":          {Markup: "<table></table>", Err: errors.New("line 1: <table> holds at least one <tr>")},
+		"Table holding a paragraph":   {Markup: "<table><p>x</p></table>", Err: errors.New("line 1: <table> holds only <tr>, not <p>")},
+		"Text in a table":             {Markup: "<table>x</table>", Err: errors.New("line 1: text in <table> has to sit in a <tr>")},
+		"Row with an unknown id":      {Markup: `<table><tr id="nope"><td>x</td></tr></table>`, Err: errors.New(`line 1: id "nope" is not a block this write can keep; leave id out for a new block`)},
+		"Text in a row":               {Markup: "<table><tr>x</tr></table>", Err: errors.New("line 1: text in <tr> has to sit in a <th> or <td>")},
+		"Row without cells":           {Markup: "<table><tr></tr></table>", Err: errors.New("line 1: every <tr> holds the same number of cells, at least one; this one holds 0 and the first 0")},
+		"Rows of different lengths":   {Markup: "<table><tr><td>a</td><td>b</td></tr>\n<tr><td>c</td></tr></table>", Err: errors.New("line 2: every <tr> holds the same number of cells, at least one; this one holds 1 and the first 2")},
+		"Row holding a paragraph":     {Markup: "<table><tr><p>x</p></tr></table>", Err: errors.New("line 1: <tr> holds only <th> or <td>, not <p>")},
+		"Cell with an unknown id":     {Markup: `<table><tr><td id="nope">x</td></tr></table>`, Err: errors.New(`line 1: id "nope" is not a block this write can keep; leave id out for a new block`)},
+		"Cell holding a list":         {Markup: "<table><tr><td><ul><li>x</li></ul></td></tr></table>", Err: errors.New("line 1: a table cell holds text or <p>, not <ul>")},
+		"Cell mixing text and lines":  {Markup: "<table><tr><td>a<p>b</p></td></tr></table>", Err: errors.New("line 1: text in <td> has to sit in an element such as <p>")},
+		"Cell with a script link":     {Markup: `<table><tr><td><a href="javascript:x">y</a></td></tr></table>`, Err: errors.New("line 1: a link cannot use javascript:; link to a web address instead")},
+		"Row outside a table":         {Markup: "<tr><td>x</td></tr>", Err: errors.New("line 1: <tr> belongs inside <table>; to add or change a row, send the whole <table> with its ids to replace_blocks")},
+		"Cell outside a table":        {Markup: "<td>x</td>", Err: errors.New("line 1: <td> belongs inside <table>; to change one, send it alone to replace_blocks with its id as block_uid")},
+		"Cell replaced alone keeps its uid and its column's align": {
+			Markup: `<td id="td2">Payments</td>`,
+			Stored: block("td2"),
+			Check: func(t *testing.T, got []document.Block) {
+				t.Helper()
+				require.Len(t, got, 1)
+				assert.Equal(t, []string{"td2"}, uids(got[0]))
+				assert.Equal(t, "right", got[0].Attrs[document.AttrAlign])
+				assert.Equal(t, "Payments", got[0].FirstChild(document.BlockNodeParagraph).PlainText())
+			},
+		},
+		"Cell replaced without its id keeps the stored uid": {
+			Markup: "<td>Payments</td>",
+			Stored: block("td2"),
+			Check: func(t *testing.T, got []document.Block) {
+				t.Helper()
+				require.Len(t, got, 1)
+				assert.Equal(t, []string{"td2"}, uids(got[0]))
+			},
+		},
+		"Header cell replaced with its column's align": {
+			Markup: `<th id="th2" align="right">Team</th>`,
+			Stored: block("th2"),
+			Result: `<th align="right">Team</th>` + "\n",
+		},
+		"Header cell changing its column's align": {
+			Markup: `<th id="th2">Team</th>`,
+			Stored: block("th2"),
+			Err:    errors.New("line 1: align sets the whole column; to change it, replace the whole <table>"),
+		},
+		"Header cell with an unknown align": {Markup: `<th align="middle">A</th>`, Stored: block("th1"), Err: errors.New(`line 1: align is left, center or right, not "middle"`)},
+		"Cell replaced by two":              {Markup: "<td>a</td><td>b</td>", Stored: block("td1"), Err: errors.New("a table cell is replaced by one <td>; to change the table's shape, replace the whole <table>")},
+		"Cell replaced by the other kind":   {Markup: "<th>a</th>", Stored: block("td1"), Err: errors.New("a table cell is replaced by one <td>; to change the table's shape, replace the whole <table>")},
+		"Text beside a replaced cell":       {Markup: "x<td>a</td>", Stored: block("td1"), Err: errors.New("line 1: text in the markup has to sit in a <td>")},
+		"Replaced cell with an unknown id":  {Markup: `<td id="nope">a</td>`, Stored: block("td1"), Err: errors.New(`line 1: id "nope" is not a block this write can keep; leave id out for a new block`)},
+		"Replaced cell holding a list":      {Markup: "<td><ul><li>x</li></ul></td>", Stored: block("td1"), Err: errors.New("line 1: a table cell holds text or <p>, not <ul>")},
+		"Inline tag at the top":             {Markup: "<b>x</b>", Err: errors.New("line 1: <b> is inline; put it inside a <p>")},
 		"Entry with text after a list": {
 			Markup: "<ul><li>a<ul><li>b</li></ul>c</li></ul>",
 			Err:    errors.New("line 1: text in <li> after its text has to sit in an element such as <p>"),
 		},
 	}
 
-	// markup read and written back unchanged is the stored document
-	// itself, hidden marks and parts included. Without ids it builds
-	// new blocks that read back the same.
+	// a block read and written back unchanged is the stored block itself,
+	// hidden marks and parts included. Without ids the markup builds new
+	// blocks that read back the same.
 	for _, name := range _fixtures {
 		fixture := loadFixture(t, name)
-		rendered := Render(fixture.Content)
-		withoutIDs := _keptOnly.ReplaceAllString(_idAttr.ReplaceAllString(rendered, ""), "")
+
+		for _, stored := range fixture.Content {
+			uid, _ := stored.UID()
+
+			maps.Copy(cc, map[string]tcase{
+				name + " " + uid + " kept as it is": {
+					Markup: Render([]document.Block{stored}),
+					Stored: stored,
+					Check: func(t *testing.T, got []document.Block) {
+						t.Helper()
+						assert.Equal(t, []document.Block{stored}, got)
+					},
+				},
+			})
+		}
+
+		withoutIDs := _keptOnly.ReplaceAllString(_idAttr.ReplaceAllString(Render(fixture.Content), ""), "")
 
 		maps.Copy(cc, map[string]tcase{
-			name + " kept as it is": {
-				Markup: rendered,
-				Stored: fixture,
-				Check: func(t *testing.T, got []document.Block) {
-					t.Helper()
-					assert.Equal(t, fixture.Content, got)
-				},
-			},
-			name + " written as new": {
-				Markup: withoutIDs,
-				Result: withoutIDs,
-			},
+			name + " written as new": {Markup: withoutIDs, Result: withoutIDs},
 		})
 	}
 
@@ -628,6 +765,72 @@ func Test_keepIfUnchanged(t *testing.T) {
 			assert.Equal(t, c.Result, keepIfUnchanged(c.Stored, c.Built))
 		})
 	}
+}
+
+func Test_columnAligns(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Cells  []node
+		Result []string
+		Err    error
+	}{
+		"Center, right, left and none": {
+			Cells: []node{
+				{attrs: map[string]string{document.AttrAlign: "center"}},
+				{attrs: map[string]string{document.AttrAlign: "right"}},
+				{attrs: map[string]string{document.AttrAlign: "left"}},
+				{},
+			},
+			Result: []string{"center", "right", "", ""},
+		},
+		"Unknown value": {
+			Cells: []node{{line: 3, attrs: map[string]string{document.AttrAlign: "justify"}}},
+			Err:   errors.New(`line 3: align is left, center or right, not "justify"`),
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := columnAligns(c.Cells)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, got)
+		})
+	}
+}
+
+func Test_withAlign(t *testing.T) {
+	t.Parallel()
+
+	stored := document.Block{Attrs: document.Attributes{document.AttrUID: "c", document.AttrAlign: "right"}}
+
+	cc := map[string]struct {
+		Block  document.Block
+		Align  string
+		Result document.Block
+	}{
+		"Same alignment":    {Block: stored, Align: "right", Result: stored},
+		"Changed alignment": {Block: stored, Align: "center", Result: document.Block{Attrs: document.Attributes{document.AttrUID: "c", document.AttrAlign: "center"}}},
+		"Alignment unset":   {Block: stored, Align: "", Result: document.Block{Attrs: document.Attributes{document.AttrUID: "c"}}},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, withAlign(c.Block, c.Align))
+		})
+	}
+
+	// the block it was handed keeps its attributes
+	assert.Equal(t, "right", stored.Attrs[document.AttrAlign])
 }
 
 func Test_findDuplicateUID(t *testing.T) {

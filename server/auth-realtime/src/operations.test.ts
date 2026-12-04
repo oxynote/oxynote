@@ -55,6 +55,46 @@ function quoted(uid: string, paragraphUid: string): PMNode {
 	}
 }
 
+// a table with a header row and one body row of one cell
+function tableBlock(): PMNode {
+	return {
+		type: "table",
+		attrs: { uid: "table" },
+		content: [
+			{
+				type: "tableRow",
+				attrs: { uid: "head" },
+				content: [
+					{
+						type: "tableHeader",
+						attrs: { uid: "header" },
+						content: [
+							emptyParagraph(
+								"header-p",
+							),
+						],
+					},
+				],
+			},
+			{
+				type: "tableRow",
+				attrs: { uid: "row" },
+				content: [
+					{
+						type: "tableCell",
+						attrs: { uid: "cell" },
+						content: [
+							emptyParagraph(
+								"cell-p",
+							),
+						],
+					},
+				],
+			},
+		],
+	}
+}
+
 function docWith(blocks: PMNode[]): Y.Doc {
 	const doc = new Y.Doc()
 	replaceYdocContent(doc, {
@@ -215,6 +255,28 @@ describe("applyOperations", () => {
 			],
 		})
 		expect(topUids(doc)).toEqual(["intro", "callout", "head"])
+	})
+
+	it.for([
+		{ name: "a table row", input: "row" },
+		{ name: "a table cell", input: "cell" },
+	])("refuses to delete $name on its own", ({ input }, { expect }) => {
+		const doc = docWith([tableBlock()])
+
+		const result = applyOperations(doc, [
+			{ kind: "delete", block_uid: input },
+		])
+
+		expect(result).toEqual({
+			errors: [
+				{
+					index: 0,
+					message:
+						`block_uid ${input} is a table row or cell. Replace a ` +
+						"cell with one cell of its kind, or change the table through its id",
+				},
+			],
+		})
 	})
 
 	it("reports only the first failure of a batch", ({ expect }) => {
@@ -849,6 +911,68 @@ describe("applyOperations", () => {
 				"callout",
 				"head",
 			])
+		})
+
+		it("swaps a table cell for one of its kind, keeping the rest of the table", ({
+			expect,
+		}) => {
+			const doc = docWith([tableBlock()])
+			const header = findBlock(doc, "header")
+
+			const result = applyOperations(doc, [
+				{
+					kind: "replace",
+					block_uid: "cell",
+					block: {
+						type: "tableCell",
+						attrs: { uid: "cell" },
+						content: [
+							textParagraph(
+								"cell-p",
+								"Atlas",
+							),
+						],
+					},
+				},
+			])
+
+			expect.soft(result.errors).toEqual([])
+			expect.soft(blockByUid(doc, "row").get(0)).toBe(
+				blockByUid(doc, "cell"),
+			)
+			expect.soft(
+				serialize(blockByUid(doc, "cell-p")),
+			).toContain(">Atlas<")
+			expect.soft(findBlock(doc, "header")).toBe(header)
+		})
+
+		it.for([
+			{
+				name: "a cell by a header cell",
+				input: { uid: "cell", type: "tableHeader" },
+			},
+			{
+				name: "a row by a row",
+				input: { uid: "row", type: "tableRow" },
+			},
+		])("refuses to replace $name", ({ input }, { expect }) => {
+			const doc = docWith([tableBlock()])
+
+			const result = applyOperations(doc, [
+				{
+					kind: "replace",
+					block_uid: input.uid,
+					block: {
+						type: input.type,
+						attrs: { uid: input.uid },
+					},
+				},
+			])
+
+			expect(result.errors[0]?.message).toBe(
+				`block_uid ${input.uid} is a table row or cell. Replace a ` +
+					"cell with one cell of its kind, or change the table through its id",
+			)
 		})
 
 		it("reports an error when the block is absent", ({

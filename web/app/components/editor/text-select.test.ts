@@ -3,7 +3,14 @@ import { EditorState, NodeSelection, TextSelection } from "@tiptap/pm/state"
 import type { EditorView } from "@tiptap/pm/view"
 import { describe, it } from "vitest"
 import { TextSelectClipboard, TextSelectShortcuts } from "./text-select"
-import { blockBuilder, makeDispatchEditor } from "./test-helpers"
+import { tableJSON, tableSchema } from "./blocks/table/test-helpers"
+import {
+	blockBuilder,
+	jsonDocBuilder,
+	makeDispatchEditor,
+	paragraph,
+	startOfText,
+} from "./test-helpers"
 
 const schema = new Schema({
 	nodes: {
@@ -203,6 +210,22 @@ describe("TextSelectShortcuts", () => {
 			expect(dispatched).toHaveLength(1)
 			expect(selection().anchor).toBe(6)
 			expect(selection().head).toBe(9)
+		})
+
+		it("selects every line of the cell holding the caret", ({ expect }) => {
+			const json = tableJSON(["h", "r1"], ["a"], [["Service"], ["a1"]])
+			json.content?.[1]?.content?.[0]?.content?.push(paragraph("more"))
+			const doc = jsonDocBuilder(tableSchema)(json)
+			const start = startOfText(doc, "a1")
+
+			const { handled, selection } = runShortcut(
+				"Mod-a",
+				stateAt(doc, start + 1),
+			)
+
+			expect.soft(handled).toBe(true)
+			expect.soft(selection().from).toBe(start)
+			expect.soft(selection().to).toBe(startOfText(doc, "more") + "more".length)
 		})
 
 		it("does nothing for a node selection", ({ expect }) => {

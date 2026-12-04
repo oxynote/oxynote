@@ -13,6 +13,7 @@ export const BLOCK_ICONS = {
 	codeBlock: "lucide:square-code",
 	codeBlockTitle: "lucide:square-code",
 	calloutBlock: "lucide:square-m",
+	table: "lucide:table",
 	imageBlock: "lucide:image",
 	fileBlock: "mingcute:attachment-line",
 	figmaBlock: "simple-icons:figma",

@@ -8,7 +8,10 @@ import { TaskItem, TaskList } from "@tiptap/extension-list"
 import Paragraph from "@tiptap/extension-paragraph"
 import Text from "@tiptap/extension-text"
 import { describe, it } from "vitest"
-import { IMAGE_BLOCK_NAME } from "~/components/editor/blocks/node-names"
+import {
+	IMAGE_BLOCK_NAME,
+	TABLE_CELL_NAME,
+} from "~/components/editor/blocks/node-names"
 import { DiffAttributes } from "./diff-attributes"
 import { DiffDecorations } from "./diff-decorations"
 import { DiffStatus } from "./position-map"
@@ -44,6 +47,17 @@ const ImageBlockStub = Node.create({
 	},
 })
 
+// a table cell without its table, which is all the decorations read
+const TableCellStub = Node.create({
+	name: TABLE_CELL_NAME,
+	group: "block",
+	content: "paragraph+",
+
+	renderHTML() {
+		return ["div", { "data-type": TABLE_CELL_NAME }, 0]
+	},
+})
+
 function makeEditor(content: JSONContent): Editor {
 	const editor = new Editor({
 		element: document.createElement("div"),
@@ -58,6 +72,7 @@ function makeEditor(content: JSONContent): Editor {
 			TaskList,
 			TaskItem,
 			ImageBlockStub,
+			TableCellStub,
 			DiffAttributes.configure({
 				types: [
 					Paragraph.name,
@@ -140,6 +155,46 @@ describe("DiffDecorations", () => {
 		expect(overlay?.getAttribute("contenteditable")).toBe("false")
 		expect(overlay?.style.top).toBe("-0.2em")
 		expect(overlay?.style.left).toBe("-0.2em")
+
+		editor.destroy()
+	})
+
+	it("tints the text of an added line in a table cell", ({ expect }) => {
+		const editor = makeEditor(
+			doc({
+				type: TABLE_CELL_NAME,
+				content: [
+					paragraph("kept"),
+					paragraph("new", { diffStatus: DiffStatus.Added }),
+				],
+			}),
+		)
+
+		const tinted = editor.view.dom.querySelectorAll(".diff-text-added")
+		expect.soft(Array.from(tinted, (span) => span.textContent)).toEqual(["new"])
+		expect.soft(editor.view.dom.querySelector(".diff-overlay")).toBeNull()
+
+		editor.destroy()
+	})
+
+	it("puts a tinted space on an empty removed line in a table cell", ({
+		expect,
+	}) => {
+		const editor = makeEditor(
+			doc({
+				type: TABLE_CELL_NAME,
+				content: [
+					paragraph("kept"),
+					{ type: "paragraph", attrs: { diffStatus: DiffStatus.Removed } },
+				],
+			}),
+		)
+
+		const tinted = editor.view.dom.querySelectorAll(".diff-text-removed")
+		expect
+			.soft(Array.from(tinted, (span) => span.textContent))
+			.toEqual(["\u00a0"])
+		expect.soft(editor.view.dom.querySelector(".diff-overlay")).toBeNull()
 
 		editor.destroy()
 	})

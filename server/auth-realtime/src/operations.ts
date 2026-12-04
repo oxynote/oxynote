@@ -50,6 +50,11 @@ const MOVE_LAYOUTS: string[] = ["wide", "stacked"]
 // the nodes that hold grid blocks. metricGrid is the legacy name.
 const GRID_NAMES = new Set(["blockGrid", "metricGrid"])
 
+// the parts of a table. Changing one alone could leave a row short of
+// cells or move the header row, so they change only with their table.
+const TABLE_PART_NAMES = new Set(["tableRow", "tableHeader", "tableCell"])
+const TABLE_CELL_NAMES = new Set(["tableHeader", "tableCell"])
+
 /**
  * One batched operation against a document. Shapes mirror the Go
  * edit operations. An op that adds, replaces, moves or deletes a block
@@ -345,7 +350,7 @@ function opPrepend(doc: Y.Doc, op: PrependOp): void {
 }
 
 function opReplace(doc: Y.Doc, op: ReplaceOp): void {
-	const found = blockByUid(doc, op.block_uid, "block_uid")
+	const found = blockByUid(doc, op.block_uid, "block_uid", op.block.type)
 	const grid = gridOf(found.parent)
 
 	if (!grid) {
@@ -828,7 +833,14 @@ function setAttr(element: Y.XmlElement, key: string, value: unknown): void {
 
 // blockByUid returns the block carrying uid, with its parent and its
 // index there. field names the op field that held uid, for the error.
-function blockByUid(doc: Y.Doc, uid: string, field: string) {
+// replacementType is the type of the block that replaces it, for a
+// replace.
+function blockByUid(
+	doc: Y.Doc,
+	uid: string,
+	field: string,
+	replacementType?: string,
+) {
 	const [element] = doc
 		.getXmlFragment("content")
 		.createTreeWalker(
@@ -839,6 +851,18 @@ function blockByUid(doc: Y.Doc, uid: string, field: string) {
 
 	if (!(element instanceof Y.XmlElement)) {
 		throw new Error(`${field} not found: ${uid}`)
+	}
+
+	const name = element.nodeName
+	// a cell replaced by one of its own type keeps the table's shape
+	const keepsShape =
+		TABLE_CELL_NAMES.has(name) && replacementType === name
+
+	if (TABLE_PART_NAMES.has(name) && !keepsShape) {
+		throw new Error(
+			`${field} ${uid} is a table row or cell. Replace a cell with ` +
+				`one cell of its kind, or change the table through its id`,
+		)
 	}
 
 	// the walker only yields nodes inside the fragment.

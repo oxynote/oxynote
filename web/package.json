@@ -65,6 +65,7 @@
 		"@tiptap/extension-collaboration-caret": "^3.35.1",
 		"@tiptap/extension-file-handler": "^3.35.1",
 		"@tiptap/extension-list": "^3.35.1",
+		"@tiptap/extension-table": "^3.35.1",
 		"@tiptap/extension-text-style": "^3.35.1",
 		"@tiptap/extension-typography": "^3.35.1",
 		"@tiptap/extensions": "^3.35.1",

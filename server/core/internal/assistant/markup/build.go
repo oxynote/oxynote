@@ -55,12 +55,13 @@ var _atoms = map[string]struct {
 	_elemFigma: {document.BlockNodeFigmaBlock, []string{document.AttrSrc}, []string{document.AttrWidth, document.AttrHeight}},
 }
 
-// Build turns markup into the blocks it describes, to be written into
-// stored. An element whose id stored holds replaces that block: it keeps
-// the block's uid and block comment, and is the stored block itself when
-// its visible content is unchanged, so what the markup does not show
-// survives. Every other element gets a new uid.
-func Build(markup string, stored document.RootBlock) ([]document.Block, error) {
+// Build turns markup into the blocks it describes. stored is the block
+// they replace, or the zero block for new blocks. An element with the id
+// of stored or of one of its parts keeps that block's uid and block
+// comment, and is the stored block itself when its visible content is
+// unchanged, so what the markup does not show survives. Every other
+// element gets a new uid.
+func Build(markup string, stored document.Block) ([]document.Block, error) {
 	nodes, err := parse(markup)
 	if err != nil {
 		return nil, err
@@ -68,7 +69,15 @@ func Build(markup string, stored document.RootBlock) ([]document.Block, error) {
 
 	b := builder{stored: stored, used: map[string]bool{}}
 
-	blocks, err := b.blocks(nodes, "the markup")
+	var blocks []document.Block
+
+	switch stored.Type {
+	case document.BlockNodeTableHeader, document.BlockNodeTableCell:
+		blocks, err = b.buildCellReplacement(nodes)
+	default:
+		blocks, err = b.blocks(nodes, "the markup")
+	}
+
 	if err != nil {
 		return nil, err
 	}
@@ -92,8 +101,8 @@ func Build(markup string, stored document.RootBlock) ([]document.Block, error) {
 
 // builder turns parsed elements into blocks.
 type builder struct {
-	// stored is the document being written into.
-	stored document.RootBlock
+	// stored is the block the markup replaces, or the zero block.
+	stored document.Block
 
 	// used holds the ids the markup's elements have named, since one id
 	// names one block.
@@ -179,6 +188,8 @@ func (b *builder) build(n node, stored document.Block) (document.Block, error) {
 		return b.buildSplitDoc(n, stored)
 	case _elemParams:
 		return b.buildParams(n, stored)
+	case _elemTable:
+		return b.buildTable(n, stored)
 	case _elemFile, _elemUnsupported:
 		// neither can be written: an uploaded file or a node this model
 		// does not know is only ever kept as it is, by its own element.
@@ -192,6 +203,10 @@ func (b *builder) build(n node, stored document.Block) (document.Block, error) {
 		return document.Block{}, fmt.Errorf("line %d: <%s> belongs inside <%s>", n.line, n.name, _elemSplitDoc)
 	case _elemParam:
 		return document.Block{}, fmt.Errorf("line %d: <%s> belongs inside <%s>; to add one, send the whole <%s> to replace_blocks", n.line, n.name, _elemParams, _elemParams)
+	case _elemRow:
+		return document.Block{}, fmt.Errorf("line %d: <%s> belongs inside <%s>; to add or change a row, send the whole <%s> with its ids to replace_blocks", n.line, n.name, _elemTable, _elemTable)
+	case _elemHeaderCell, _elemCell:
+		return document.Block{}, fmt.Errorf("line %d: <%s> belongs inside <%s>; to change one, send it alone to replace_blocks with its id as block_uid", n.line, n.name, _elemTable)
 	default:
 		return document.Block{}, fmt.Errorf("line %d: <%s> is inline; put it inside a <p>", n.line, n.name)
 	}
@@ -433,6 +448,220 @@ func buildParam(n node, stored document.Block) (document.Block, error) {
 		}),
 		newBlock(document.BlockNodeParagraph, storedDescription, description),
 	}), nil
+}
+
+// buildTable builds a table from its rows. The first row is the header
+// row, whether its cells are written as <th> or <td>, and its cells'
+// align attributes align their columns.
+func (b *builder) buildTable(n node, stored document.Block) (document.Block, error) {
+	rows, err := elements(n.children, "<table>", "a <tr>")
+	if err != nil {
+		return document.Block{}, err
+	}
+
+	if len(rows) == 0 {
+		return document.Block{}, fmt.Errorf("line %d: <table> holds at least one <tr>", n.line)
+	}
+
+	content := make([]document.Block, 0, len(rows))
+	width := 0
+
+	var aligns []string
+
+	for i, rowNode := range rows {
+		if rowNode.name != _elemRow {
+			return document.Block{}, fmt.Errorf("line %d: <table> holds only <tr>, not <%s>", rowNode.line, rowNode.name)
+		}
+
+		storedRow, err := b.replaced(rowNode)
+		if err != nil {
+			return document.Block{}, err
+		}
+
+		cellNodes, err := elements(rowNode.children, "<tr>", "a <th> or <td>")
+		if err != nil {
+			return document.Block{}, err
+		}
+
+		typ := document.BlockNodeTableCell
+		if i == 0 {
+			typ, width = document.BlockNodeTableHeader, len(cellNodes)
+
+			if aligns, err = columnAligns(cellNodes); err != nil {
+				return document.Block{}, err
+			}
+		}
+
+		if len(cellNodes) == 0 || len(cellNodes) != width {
+			return document.Block{}, fmt.Errorf("line %d: every <tr> holds the same number of cells, at least one; this one holds %d and the first %d", rowNode.line, len(cellNodes), width)
+		}
+
+		cells, err := b.buildTableCells(cellNodes, typ, aligns)
+		if err != nil {
+			return document.Block{}, err
+		}
+
+		content = append(content, newBlock(document.BlockNodeTableRow, storedRow, cells))
+	}
+
+	return newBlock(document.BlockNodeTable, stored, content), nil
+}
+
+// buildTableCells builds the cells of one row as cells of type typ, each
+// with the alignment of its column.
+func (b *builder) buildTableCells(cellNodes []node, typ document.BlockNodeType, aligns []string) ([]document.Block, error) {
+	cells := make([]document.Block, 0, len(cellNodes))
+
+	for i, cellNode := range cellNodes {
+		if cellNode.name != _elemHeaderCell && cellNode.name != _elemCell {
+			return nil, fmt.Errorf("line %d: <tr> holds only <th> or <td>, not <%s>", cellNode.line, cellNode.name)
+		}
+
+		storedCell, err := b.replaced(cellNode)
+		if err != nil {
+			return nil, err
+		}
+
+		cell, err := b.buildTableCell(cellNode, typ, aligns[i], storedCell)
+		if err != nil {
+			return nil, err
+		}
+
+		// a body cell shows no align, so a kept one may still hold its
+		// column's old one.
+		cells = append(cells, withAlign(keepIfUnchanged(storedCell, cell), aligns[i]))
+	}
+
+	return cells, nil
+}
+
+// buildTableCell builds a cell of type typ aligned by align. Text written
+// straight in the cell is its one line, and each <p> in it is a line of
+// its own.
+func (b *builder) buildTableCell(n node, typ document.BlockNodeType, align string, stored document.Block) (document.Block, error) {
+	asLines := false
+
+	for _, c := range n.children {
+		if _, inlineTag := _tagMarks[c.name]; c.name != "" && !inlineTag {
+			asLines = true
+
+			if c.name != _elemParagraph {
+				return document.Block{}, fmt.Errorf("line %d: a table cell holds text or <p>, not <%s>", c.line, c.name)
+			}
+		}
+	}
+
+	blk := newBlock(typ, stored, nil)
+	if align != "" {
+		blk.Attrs[document.AttrAlign] = align
+	}
+
+	if asLines {
+		content, err := b.blocks(n.children, "<"+n.name+">")
+		if err != nil {
+			return document.Block{}, err
+		}
+
+		blk.Content = content
+
+		return blk, nil
+	}
+
+	storedParagraph := stored.FirstChild(document.BlockNodeParagraph)
+
+	text, err := inline(n.children, storedParagraph.Content)
+	if err != nil {
+		return document.Block{}, err
+	}
+
+	blk.Content = []document.Block{newBlock(document.BlockNodeParagraph, storedParagraph, text)}
+
+	return blk, nil
+}
+
+// buildCellReplacement builds the one cell that replaces the stored
+// cell, of the same kind, so the table keeps its shape.
+func (b *builder) buildCellReplacement(nodes []node) ([]document.Block, error) {
+	name := _elemCell
+	if b.stored.Type == document.BlockNodeTableHeader {
+		name = _elemHeaderCell
+	}
+
+	elems, err := elements(nodes, "the markup", "a <"+name+">")
+	if err != nil {
+		return nil, err
+	}
+
+	if len(elems) != 1 || elems[0].name != name {
+		return nil, fmt.Errorf("a table cell is replaced by one <%s>; to change the table's shape, replace the whole <table>", name)
+	}
+
+	n := elems[0]
+	align := b.stored.Attrs.Get(document.AttrAlign).String()
+
+	// a header cell shows its column's align. Changing it alone would leave
+	// the column's other cells behind.
+	if name == _elemHeaderCell {
+		var aligns []string
+
+		if aligns, err = columnAligns(elems); err != nil {
+			return nil, err
+		}
+
+		if aligns[0] != align {
+			return nil, fmt.Errorf("line %d: align sets the whole column; to change it, replace the whole <table>", n.line)
+		}
+	}
+
+	// the cell can only be the stored one, so one written without its id
+	// keeps the stored uid too.
+	if _, err = b.replaced(n); err != nil {
+		return nil, err
+	}
+
+	cell, err := b.buildTableCell(n, b.stored.Type, align, b.stored)
+	if err != nil {
+		return nil, err
+	}
+
+	return []document.Block{keepIfUnchanged(b.stored, cell)}, nil
+}
+
+// columnAligns reads the alignment of each column from the align of its
+// header cell. Left is the default, so it reads as unset.
+func columnAligns(cells []node) ([]string, error) {
+	aligns := make([]string, len(cells))
+
+	for i, c := range cells {
+		switch v := c.attrs[document.AttrAlign]; v {
+		case "", "left":
+		case "center", "right":
+			aligns[i] = v
+		default:
+			return nil, fmt.Errorf("line %d: align is left, center or right, not %q", c.line, v)
+		}
+	}
+
+	return aligns, nil
+}
+
+// withAlign returns b with the alignment align, an empty one unset. It
+// copies b's attributes only when the alignment changes.
+func withAlign(b document.Block, align string) document.Block {
+	if b.Attrs.Get(document.AttrAlign).String() == align {
+		return b
+	}
+
+	attrs := maps.Clone(b.Attrs)
+	if align == "" {
+		delete(attrs, document.AttrAlign)
+	} else {
+		attrs[document.AttrAlign] = align
+	}
+
+	b.Attrs = attrs
+
+	return b
 }
 
 // buildMetrics builds a metric block from its JSON attributes.
