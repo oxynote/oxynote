@@ -576,8 +576,9 @@ func (i *input) FetchDocumentChildren(parentID null.Value[xid.ID]) (document.Sum
 	return children, nil
 }
 
-// CreateDocument inserts the document, its maintainer row and its
-// search job in one transaction, after checking the parent exists.
+// CreateDocument inserts the document, its first history entry,
+// its maintainer row and its search job in one transaction,
+// after checking the parent exists.
 func (i *input) CreateDocument(doc document.Document) error {
 	if doc.ParentID.Valid {
 		if err := i.db.CheckDocumentExists(i.ctx, doc.ParentID.V, i.orgID); err != nil {
@@ -598,6 +599,16 @@ func (i *input) CreateDocument(doc document.Document) error {
 
 	if err := tx.InsertDocument(i.ctx, doc); err != nil {
 		return fmt.Errorf("inserting document: %w", err)
+	}
+
+	if err := tx.RecordDocumentBranchHistoryEntry(
+		i.ctx,
+		doc.BranchID,
+		i.orgID,
+		i.actor.UserID,
+		true,
+	); err != nil {
+		return fmt.Errorf("recording history entry: %w", err)
 	}
 
 	if err := tx.InsertDocumentActivityEntries(i.ctx, activity.NewDocumentCreated(i.actor, doc)); err != nil {
@@ -1576,6 +1587,16 @@ type Tx interface {
 		tp activity.Type,
 		doc document.Document,
 		tagID xid.ID,
+	) error
+
+	// RecordDocumentBranchHistoryEntry should record the branch as it
+	// stands, with its hooks.
+	RecordDocumentBranchHistoryEntry(
+		ctx context.Context,
+		branchID xid.ID,
+		organizationID string,
+		by null.String,
+		boundary bool,
 	) error
 }
 

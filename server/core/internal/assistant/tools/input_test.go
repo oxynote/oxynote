@@ -1661,6 +1661,7 @@ func Test_input_CreateDocument(t *testing.T) {
 		Exists   int
 		Begins   int
 		Inserts  int
+		Records  int
 		Entries  int
 		Upserts  int
 		Commits  int
@@ -1677,10 +1678,13 @@ func Test_input_CreateDocument(t *testing.T) {
 		}
 	}
 
-	stubTx := func(insertErr, entryErr, upsertErr, commitErr error) *TxMock {
+	stubTx := func(insertErr, recordErr, entryErr, upsertErr, commitErr error) *TxMock {
 		return &TxMock{
 			InsertDocumentFunc: func(context.Context, document.Document) error {
 				return insertErr
+			},
+			RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) error {
+				return recordErr
 			},
 			InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
 				return entryErr
@@ -1722,34 +1726,39 @@ func Test_input_CreateDocument(t *testing.T) {
 			return tcase{DB: stubDB(nil, assert.AnError), Queue: stubQueue(nil), Begins: 1, Err: assert.AnError}
 		}(),
 		"Error returned by Tx.InsertDocument": func() tcase {
-			tx := stubTx(assert.AnError, nil, nil, nil)
+			tx := stubTx(assert.AnError, nil, nil, nil, nil)
 
 			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Err: assert.AnError}
 		}(),
-		"Error returned by Tx.InsertDocumentActivityEntries": func() tcase {
-			tx := stubTx(nil, assert.AnError, nil, nil)
+		"Error returned by Tx.RecordDocumentBranchHistoryEntry": func() tcase {
+			tx := stubTx(nil, assert.AnError, nil, nil, nil)
 
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Entries: 1, Err: assert.AnError}
+			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Records: 1, Err: assert.AnError}
+		}(),
+		"Error returned by Tx.InsertDocumentActivityEntries": func() tcase {
+			tx := stubTx(nil, nil, assert.AnError, nil, nil)
+
+			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Err: assert.AnError}
 		}(),
 		"Error returned by Tx.UpsertDocumentMaintainers": func() tcase {
-			tx := stubTx(nil, nil, assert.AnError, nil)
+			tx := stubTx(nil, nil, nil, assert.AnError, nil)
 
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Entries: 1, Upserts: 1, Err: assert.AnError}
+			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Upserts: 1, Err: assert.AnError}
 		}(),
 		"Error returned by SearchQueue.Enqueue": func() tcase {
-			tx := stubTx(nil, nil, nil, nil)
+			tx := stubTx(nil, nil, nil, nil, nil)
 
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(assert.AnError), Begins: 1, Inserts: 1, Entries: 1, Upserts: 1, Jobs: 1, Err: assert.AnError}
+			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(assert.AnError), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Upserts: 1, Jobs: 1, Err: assert.AnError}
 		}(),
 		"Error returned by Tx.Commit": func() tcase {
-			tx := stubTx(nil, nil, nil, assert.AnError)
+			tx := stubTx(nil, nil, nil, nil, assert.AnError)
 
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Entries: 1, Upserts: 1, Commits: 1, Jobs: 1, Err: assert.AnError}
+			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Upserts: 1, Commits: 1, Jobs: 1, Err: assert.AnError}
 		}(),
 		"Every write lands together": func() tcase {
-			tx := stubTx(nil, nil, nil, nil)
+			tx := stubTx(nil, nil, nil, nil, nil)
 
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Entries: 1, Upserts: 1, Commits: 1, Jobs: 1, Notifies: 1}
+			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Upserts: 1, Commits: 1, Jobs: 1, Notifies: 1}
 		}(),
 	}
 
@@ -1786,6 +1795,17 @@ func Test_input_CreateDocument(t *testing.T) {
 
 			assert.Len(t, c.Tx.InsertDocumentCalls(), c.Inserts)
 			assert.Len(t, c.Tx.UpsertDocumentMaintainersCalls(), c.Upserts)
+
+			recordCallsList := c.Tx.RecordDocumentBranchHistoryEntryCalls()
+			require.Len(t, recordCallsList, c.Records)
+
+			if c.Records != 0 {
+				entry := recordCallsList[0]
+				assert.Equal(t, "org", entry.OrganizationID)
+				assert.Equal(t, null.StringFrom("user"), entry.By)
+				assert.Equal(t, doc.BranchID, entry.BranchID)
+				assert.True(t, entry.Boundary)
+			}
 
 			ee := c.Tx.InsertDocumentActivityEntriesCalls()
 			require.Len(t, ee, c.Entries)
