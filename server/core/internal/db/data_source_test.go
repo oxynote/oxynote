@@ -132,14 +132,14 @@ func Test_agent_InsertDataSource(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.InsertDataSource(context.Background(), c.DataSource)
+			err := db.InsertDataSource(t.Context(), c.DataSource)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
 				return
 			}
 
-			res, err := db.FetchDataSource(context.Background(), c.DataSource.ID, c.DataSource.OrganizationID)
+			res, err := db.FetchDataSource(t.Context(), c.DataSource.ID, c.DataSource.OrganizationID)
 			require.NoError(t, err)
 			testutil.AssertFilterEqual(t, c.DataSource, res)
 		})
@@ -180,7 +180,7 @@ func Test_agent_UpdateDataSource(t *testing.T) {
 			return tcase{
 				DataSource: &foreign,
 				Check: func(t *testing.T, db *DB) {
-					res, err := db.FetchDataSource(context.Background(), ds.ID, ds.OrganizationID)
+					res, err := db.FetchDataSource(t.Context(), ds.ID, ds.OrganizationID)
 					require.NoError(t, err)
 					assert.Equal(t, ds.Name, res.Name)
 				},
@@ -190,7 +190,7 @@ func Test_agent_UpdateDataSource(t *testing.T) {
 			ds := prepDataSources(t, db, 1, nil)[0]
 			poisonDataSourceCredentials(t, db, ds.ID)
 
-			broken, err := db.FetchDataSource(context.Background(), ds.ID, ds.OrganizationID)
+			broken, err := db.FetchDataSource(t.Context(), ds.ID, ds.OrganizationID)
 			require.NoError(t, err)
 			require.False(t, broken.Credentials.IsValid())
 
@@ -205,7 +205,7 @@ func Test_agent_UpdateDataSource(t *testing.T) {
 			ds := prepDataSources(t, db, 1, nil)[0]
 			poisonDataSourceCredentials(t, db, ds.ID)
 
-			broken, err := db.FetchDataSource(context.Background(), ds.ID, ds.OrganizationID)
+			broken, err := db.FetchDataSource(t.Context(), ds.ID, ds.OrganizationID)
 			require.NoError(t, err)
 
 			// what the user re-enters becomes the whole pair: there was nothing
@@ -220,7 +220,7 @@ func Test_agent_UpdateDataSource(t *testing.T) {
 			return tcase{
 				DataSource: &updated,
 				Check: func(t *testing.T, db *DB) {
-					res, err := db.FetchDataSource(context.Background(), ds.ID, ds.OrganizationID)
+					res, err := db.FetchDataSource(t.Context(), ds.ID, ds.OrganizationID)
 					require.NoError(t, err)
 					assert.True(t, res.Credentials.IsValid())
 					assert.Equal(
@@ -241,7 +241,7 @@ func Test_agent_UpdateDataSource(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.UpdateDataSource(context.Background(), c.DataSource)
+			err := db.UpdateDataSource(t.Context(), c.DataSource)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -254,7 +254,7 @@ func Test_agent_UpdateDataSource(t *testing.T) {
 				return
 			}
 
-			res, err := db.FetchDataSource(context.Background(), c.DataSource.ID, c.DataSource.OrganizationID)
+			res, err := db.FetchDataSource(t.Context(), c.DataSource.ID, c.DataSource.OrganizationID)
 			require.NoError(t, err)
 			testutil.AssertFilterEqual(t, c.DataSource, res)
 		})
@@ -308,7 +308,7 @@ func Test_agent_UpdateDataSourceStatus(t *testing.T) {
 					exp := *ds
 					exp.Status = processor.ConnectionStatusUnreachable
 
-					res, err := db.FetchDataSource(context.Background(), ds.ID, ds.OrganizationID)
+					res, err := db.FetchDataSource(t.Context(), ds.ID, ds.OrganizationID)
 					require.NoError(t, err)
 					testutil.AssertFilterEqual(t, &exp, res)
 
@@ -326,7 +326,7 @@ func Test_agent_UpdateDataSourceStatus(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -400,7 +400,7 @@ func Test_agent_ReencryptDataSourceCredentials(t *testing.T) {
 					// it was written, and nothing the user sees moved.
 					db.opts.DataSourceCredentialsKeys = _dataSourceKeys
 
-					res, err := db.FetchDataSource(context.Background(), retired.ID, retired.OrganizationID)
+					res, err := db.FetchDataSource(t.Context(), retired.ID, retired.OrganizationID)
 					require.NoError(t, err)
 					testutil.AssertFilterEqual(t, retired, res)
 				},
@@ -427,7 +427,7 @@ func Test_agent_ReencryptDataSourceCredentials(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -487,7 +487,7 @@ func Test_agent_DeleteDataSource(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -675,7 +675,7 @@ func Test_agent_FetchDataSource(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			res, err := db.FetchDataSource(context.Background(), c.ID, c.OrganizationID)
+			res, err := db.FetchDataSource(t.Context(), c.ID, c.OrganizationID)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -778,7 +778,7 @@ func Test_agent_FetchDataSources(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -846,7 +846,7 @@ func Test_agent_markCredentialsUndecryptable(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.markCredentialsUndecryptable(context.Background(), c.DataSource)
+			err := db.markCredentialsUndecryptable(t.Context(), c.DataSource)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {

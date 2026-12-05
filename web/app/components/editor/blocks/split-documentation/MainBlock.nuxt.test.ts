@@ -13,7 +13,6 @@ describe("<SplitDocumentationMainBlock>", () => {
 		const wrapper = await mountNodeView(MainBlock, {
 			node: makeNode({ uid: "block-1" }),
 		})
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("id")).toBe("block-1")
@@ -30,7 +29,6 @@ describe("<SplitDocumentationMainBlock>", () => {
 				diffStatus: "added",
 			}),
 		})
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("data-node-comment-id")).toBe("comment-1")

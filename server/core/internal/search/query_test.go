@@ -51,7 +51,7 @@ func seedIndex(t *testing.T) (*Index, Scope) {
 		BranchDefault:  true,
 	}
 
-	require.NoError(t, idx.ReplaceBranch(context.Background(), main.BranchID, map[string]Block{
+	require.NoError(t, idx.ReplaceBranch(t.Context(), main.BranchID, map[string]Block{
 		"docname": main.Block("docname", "document", "Release Checklist"),
 		"h1":      main.Block("h1", "heading", "Release Checklist"),
 		"p1":      main.Block("p1", "paragraph", "Release Checklist"),
@@ -71,11 +71,11 @@ func seedIndex(t *testing.T) (*Index, Scope) {
 		"p10": main.Block("p10", "paragraph", _longText),
 	}))
 
-	require.NoError(t, idx.ReplaceBranch(context.Background(), fork.BranchID, map[string]Block{
+	require.NoError(t, idx.ReplaceBranch(t.Context(), fork.BranchID, map[string]Block{
 		"p1": fork.Block("p1", "paragraph", "Release Checklist"),
 	}))
 
-	require.NoError(t, idx.ReplaceBranch(context.Background(), other.BranchID, map[string]Block{
+	require.NoError(t, idx.ReplaceBranch(t.Context(), other.BranchID, map[string]Block{
 		"p1": other.Block("p1", "paragraph", "Release Checklist"),
 	}))
 
@@ -87,7 +87,7 @@ func Test_Index_SearchDocuments(t *testing.T) {
 
 	idx, main := seedIndex(t)
 
-	data, err := idx.SearchDocuments(context.Background(), "org-1", "kubernetes")
+	data, err := idx.SearchDocuments(t.Context(), "org-1", "kubernetes")
 	require.NoError(t, err)
 
 	exp, err := json.Marshal([]Block{
@@ -107,7 +107,7 @@ func Test_Index_SearchDocuments(t *testing.T) {
 	assert.JSONEq(t, string(exp), string(data))
 
 	// error
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	data, err = idx.SearchDocuments(ctx, "org-1", "kubernetes")
@@ -120,7 +120,7 @@ func Test_Index_SearchDocumentBlocks(t *testing.T) {
 
 	idx, main := seedIndex(t)
 
-	blocks, err := idx.SearchDocumentBlocks(context.Background(), "org-1", "kubernetes", 10)
+	blocks, err := idx.SearchDocumentBlocks(t.Context(), "org-1", "kubernetes", 10)
 	require.NoError(t, err)
 	assert.Equal(t, []Block{
 		{
@@ -137,12 +137,12 @@ func Test_Index_SearchDocumentBlocks(t *testing.T) {
 	}, blocks)
 
 	// the limit caps the hits.
-	blocks, err = idx.SearchDocumentBlocks(context.Background(), "org-1", "release checklist", 2)
+	blocks, err = idx.SearchDocumentBlocks(t.Context(), "org-1", "release checklist", 2)
 	require.NoError(t, err)
 	assert.Len(t, blocks, 2)
 
 	// error
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	blocks, err = idx.SearchDocumentBlocks(ctx, "org-1", "kubernetes", 10)
@@ -386,7 +386,7 @@ func Test_Index_search(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			blocks, err := idx.search(context.Background(), c.OrganizationID, c.Query, c.Limit, c.Highlight)
+			blocks, err := idx.search(t.Context(), c.OrganizationID, c.Query, c.Limit, c.Highlight)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

@@ -84,7 +84,6 @@ describe("useLogQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete, captured } = makeComplete()
-
 			const { labels } = await complete("{¦}")
 
 			expect(labels).toEqual(["app", "level", "$env", "$window"])
@@ -93,7 +92,6 @@ describe("useLogQLQueryExtension", () => {
 
 		it("leaves the variables out while a name is typed", async ({ expect }) => {
 			const { complete } = makeComplete()
-
 			const { labels, from } = await complete('{env="x", ap¦}')
 
 			expect(labels).toEqual(["app", "level"])
@@ -104,7 +102,6 @@ describe("useLogQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete, captured } = makeComplete()
-
 			const { labels } = await complete('{env="prod", app="¦", x=~"y"}')
 
 			expect(labels).toEqual(["api", 'a.b"c', "$env", "$window"])
@@ -132,7 +129,6 @@ describe("useLogQLQueryExtension", () => {
 			},
 		])("$name", async ({ doc, expected }, { expect }) => {
 			const { complete } = makeComplete()
-
 			const { options } = await complete(doc)
 
 			expect(options.find((o) => o.label === 'a.b"c')?.apply).toBe(expected)
@@ -142,7 +138,6 @@ describe("useLogQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete } = makeComplete()
-
 			const { labels } = await complete("{app=$¦}")
 
 			expect(labels).toEqual([])
@@ -154,7 +149,6 @@ describe("useLogQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete, captured } = makeComplete()
-
 			const { labels } = await complete('{app="api"} | ¦')
 
 			expect(labels).toEqual(expect.arrayContaining(STAGES))
@@ -166,7 +160,6 @@ describe("useLogQLQueryExtension", () => {
 
 		it("offers only the variables once a $ is typed", async ({ expect }) => {
 			const { complete } = makeComplete()
-
 			const { labels } = await complete('{app="api"} | json | $¦')
 
 			expect(labels).toEqual(["$env", "$window"])
@@ -176,7 +169,6 @@ describe("useLogQLQueryExtension", () => {
 			expect,
 		}) => {
 			const { complete, captured } = makeComplete()
-
 			const { labels } = await complete('{app="api"} | json | level="¦"')
 
 			expect(labels).toEqual(["api", 'a.b"c', "$env", "$window"])
@@ -195,7 +187,6 @@ describe("useLogQLQueryExtension", () => {
 			},
 		])("offers the field names $name", async ({ doc }, { expect }) => {
 			const { complete } = makeComplete()
-
 			const { labels } = await complete(doc)
 
 			expect(labels).toEqual(expect.arrayContaining(["app", "level"]))
@@ -239,7 +230,6 @@ describe("useLogQLQueryExtension", () => {
 		{ name: "a field", doc: "{¦}", label: "level", key: "field" },
 	])("describes $name", async ({ doc, label, key }, { expect }) => {
 		const { complete } = makeComplete()
-
 		const { options } = await complete(doc, true)
 
 		expect(options.find((o) => o.label === label)?.info).toBe(
@@ -251,7 +241,6 @@ describe("useLogQLQueryExtension", () => {
 		expect,
 	}) => {
 		const { complete, captured } = makeComplete()
-
 		await complete('{env="$env"} | ¦')
 
 		expect(captured.fieldsParams?.value?.variableValues).toEqual({
@@ -263,7 +252,6 @@ describe("useLogQLQueryExtension", () => {
 		expect,
 	}) => {
 		const { complete } = makeComplete()
-
 		const { options } = await complete('{app="api"} | $¦')
 
 		expect(options[0]).toMatchObject({

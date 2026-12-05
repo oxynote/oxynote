@@ -259,7 +259,6 @@ describe("setUpCalloutBlockNode", () => {
 			deleteRange: vi.fn(),
 			insertContent: vi.fn(),
 		} as unknown as SingleCommands
-
 		setUpCalloutBlockNode(range, commands)
 
 		expect(commands.deleteRange).toHaveBeenCalledTimes(1)

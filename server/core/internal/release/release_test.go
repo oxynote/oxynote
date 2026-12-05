@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"regexp"
 	"testing"
 
 	"github.com/blang/semver/v4"
@@ -23,57 +22,66 @@ func TestMain(m *testing.M) {
 }
 
 const (
-	// _testReleaseURL is the GitHub page of the release the tests fetch.
-	_testReleaseURL = "https://github.com/oxynote/oxynote/releases/tag/v0.11.0"
+	// _testURL is the release API the tests ask.
+	_testURL = "https://oxynote.test"
 
-	// _testBlogURL is the blog post that announces v0.11.0.
-	_testBlogURL = "https://oxynote.io/blog/oxynote-v0-11"
+	// _testEndpoint is the latest release endpoint of _testURL, asked by a
+	// checker running 0.11.0.
+	_testEndpoint = "https://oxynote.test/api/releases/latest?currentVersion=0.11.0"
+
+	// _testNotesURL is the notes URL of the release the tests fetch.
+	_testNotesURL = "https://oxynote.io/blog/oxynote-v0-12"
 )
 
+// _testOpts are the options of a checker running 0.11.0.
+var _testOpts = Options{
+	URL:     _testURL,
+	Version: "0.11.0",
+}
+
 // stubMockHTTP returns a client whose transport answers the latest release
-// endpoint with latest, every blog post with blog, and the registry's token
-// and manifest endpoints with a token and with manifest. Each one answers
-// only a request that carries the headers it expects.
-func stubMockHTTP(latest, manifest, blog httpmock.Responder) (*http.Client, *httpmock.MockTransport) {
+// endpoint with resp, but only a request that carries the headers it
+// expects.
+func stubMockHTTP(resp httpmock.Responder) (*http.Client, *httpmock.MockTransport) {
 	client, mt := testutil.MockHTTP()
 
 	mt.RegisterMatcherResponder(
 		http.MethodGet,
-		_latestURL,
-		httpmock.HeaderIs("Accept", "application/vnd.github+json").
+		_testEndpoint,
+		httpmock.HeaderIs("Accept", "application/json").
 			And(httpmock.HeaderIs("User-Agent", "oxynote-core")),
-		latest,
-	)
-
-	mt.RegisterMatcherResponder(
-		http.MethodGet,
-		_registryAuthURL,
-		httpmock.HeaderIs("User-Agent", "oxynote-core"),
-		httpmock.NewStringResponder(http.StatusOK, `{"token":"pull-token"}`),
-	)
-
-	mt.RegisterRegexpMatcherResponder(
-		http.MethodHead,
-		regexp.MustCompile(`^https://ghcr\.io/v2/oxynote/oxynote/manifests/`),
-		httpmock.HeaderIs("Authorization", "Bearer pull-token").
-			And(httpmock.HeaderIs("Accept", _manifestAccept)).
-			And(httpmock.HeaderIs("User-Agent", "oxynote-core")),
-		manifest,
-	)
-
-	mt.RegisterRegexpMatcherResponder(
-		http.MethodHead,
-		regexp.MustCompile(`^https://oxynote\.io/blog/`),
-		httpmock.HeaderIs("User-Agent", "oxynote-core"),
-		blog,
+		resp,
 	)
 
 	return client, mt
 }
 
-// okResp answers 200 with an empty body.
-func okResp() httpmock.Responder {
-	return httpmock.NewStringResponder(http.StatusOK, "")
+func Test_Options_IsEnabled(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Opts   Options
+		Result bool
+	}{
+		"Empty URL": {
+			Opts: Options{Version: "0.11.0"},
+		},
+		"Development build": {
+			Opts: Options{URL: _testURL, Version: "dev"},
+		},
+		"URL and release version": {
+			Opts:   _testOpts,
+			Result: true,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, c.Opts.IsEnabled())
+		})
+	}
 }
 
 func Test_NewChecker(t *testing.T) {
@@ -81,28 +89,25 @@ func Test_NewChecker(t *testing.T) {
 
 	client := &http.Client{}
 
-	c := NewChecker(slog.New(slog.DiscardHandler), client)
+	c := NewChecker(slog.New(slog.DiscardHandler), client, _testOpts)
 	require.NotNil(t, c)
 	assert.NotNil(t, c.log)
 	assert.Same(t, client, c.client)
 	assert.False(t, c.latest.Valid)
+	assert.Equal(t, _testOpts, c.opts)
 }
 
 func Test_Checker_Start(t *testing.T) {
 	t.Parallel()
 
-	client, mt := stubMockHTTP(
-		httpmock.NewStringResponder(http.StatusServiceUnavailable, ""),
-		okResp(),
-		okResp(),
-	)
+	client, mt := stubMockHTTP(httpmock.NewStringResponder(http.StatusServiceUnavailable, ""))
 
 	// the context is cancelled up front, so Start runs its first check and
 	// returns instead of waiting for the next one.
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	NewChecker(slog.New(slog.DiscardHandler), client).Start(ctx)
+	NewChecker(slog.New(slog.DiscardHandler), client, _testOpts).Start(ctx)
 
 	assert.Equal(t, 1, mt.GetTotalCallCount())
 }
@@ -111,8 +116,9 @@ func Test_Checker_Latest(t *testing.T) {
 	t.Parallel()
 
 	rel := Release{
-		Version:  semver.MustParse("0.11.0"),
-		NotesURL: _testBlogURL,
+		Version:         semver.MustParse("0.12.0"),
+		NotesURL:        _testNotesURL,
+		UpdateAvailable: true,
 	}
 
 	cc := map[string]struct {
@@ -141,8 +147,8 @@ func Test_Checker_check(t *testing.T) {
 	t.Parallel()
 
 	prev := Release{
-		Version:  semver.MustParse("0.10.0"),
-		NotesURL: "https://oxynote.io/blog/oxynote-v0-10",
+		Version:  semver.MustParse("0.11.0"),
+		NotesURL: "https://oxynote.io/blog/oxynote-v0-11",
 	}
 
 	cc := map[string]struct {
@@ -165,11 +171,12 @@ func Test_Checker_check(t *testing.T) {
 			Latest: null.ValueFrom(prev),
 			Resp: httpmock.NewStringResponder(
 				http.StatusOK,
-				`{"tag_name":"v0.11.1","html_url":"https://github.com/oxynote/oxynote/releases/tag/v0.11.1"}`,
+				`{"version":"0.12.0","notesUrl":"`+_testNotesURL+`","updateAvailable":true}`,
 			),
 			Result: null.ValueFrom(Release{
-				Version:  semver.MustParse("0.11.1"),
-				NotesURL: "https://github.com/oxynote/oxynote/releases/tag/v0.11.1",
+				Version:         semver.MustParse("0.12.0"),
+				NotesURL:        _testNotesURL,
+				UpdateAvailable: true,
 			}),
 		},
 	}
@@ -178,7 +185,7 @@ func Test_Checker_check(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			client, _ := stubMockHTTP(c.Resp, okResp(), httpmock.NewStringResponder(http.StatusNotFound, ""))
+			client, _ := stubMockHTTP(c.Resp)
 
 			var buf bytes.Buffer
 
@@ -186,9 +193,10 @@ func Test_Checker_check(t *testing.T) {
 				log:    slog.New(slog.NewTextHandler(&buf, nil)),
 				client: client,
 				latest: c.Latest,
+				opts:   _testOpts,
 			}
 
-			ch.check(context.Background())
+			ch.check(t.Context())
 
 			assert.Equal(t, c.Result, ch.Latest())
 
@@ -205,66 +213,70 @@ func Test_Checker_check(t *testing.T) {
 func Test_Checker_fetch(t *testing.T) {
 	t.Parallel()
 
-	minor := `{"tag_name":"v0.11.0","html_url":"` + _testReleaseURL + `"}`
-
 	cc := map[string]struct {
-		Resp         httpmock.Responder
-		ManifestResp httpmock.Responder
-		BlogResp     httpmock.Responder
-		Calls        int
-		Result       Release
-		Err          error
+		URL    string
+		Resp   httpmock.Responder
+		Calls  int
+		Result Release
+		Err    error
 	}{
+		"Invalid release API URL": {
+			URL:  "://oxynote.test",
+			Resp: httpmock.NewStringResponder(http.StatusOK, ""),
+			Err:  assert.AnError,
+		},
 		"Error returned by http.Client.Do": {
-			Resp:         httpmock.NewErrorResponder(assert.AnError),
-			ManifestResp: okResp(),
-			BlogResp:     okResp(),
-			Calls:        1,
-			Err:          assert.AnError,
+			Resp:  httpmock.NewErrorResponder(assert.AnError),
+			Calls: 1,
+			Err:   assert.AnError,
 		},
 		"Unexpected status code": {
-			Resp:         httpmock.NewStringResponder(http.StatusNotFound, `{"message":"Not Found"}`),
-			ManifestResp: okResp(),
-			BlogResp:     okResp(),
-			Calls:        1,
-			Err:          errors.New("latest release endpoint returned status 404"),
+			Resp:  httpmock.NewStringResponder(http.StatusBadRequest, ""),
+			Calls: 1,
+			Err:   errors.New("latest release endpoint returned status 400"),
 		},
 		"Malformed JSON": {
-			Resp:         httpmock.NewStringResponder(http.StatusOK, `{"tag_name":`),
-			ManifestResp: okResp(),
-			BlogResp:     okResp(),
-			Calls:        1,
-			Err:          assert.AnError,
+			Resp:  httpmock.NewStringResponder(http.StatusOK, `{"version":`),
+			Calls: 1,
+			Err:   assert.AnError,
 		},
 		"Invalid version": {
-			Resp:         httpmock.NewStringResponder(http.StatusOK, `{"tag_name":"nightly","html_url":"`+_testReleaseURL+`"}`),
-			ManifestResp: okResp(),
-			BlogResp:     okResp(),
-			Calls:        1,
-			Err:          assert.AnError,
+			Resp:  httpmock.NewStringResponder(http.StatusOK, `{"version":"nightly","notesUrl":"`+_testNotesURL+`"}`),
+			Calls: 1,
+			Err:   assert.AnError,
 		},
-		"Error returned by imagePublished": {
-			Resp:         httpmock.NewStringResponder(http.StatusOK, minor),
-			ManifestResp: httpmock.NewErrorResponder(assert.AnError),
-			BlogResp:     okResp(),
-			Calls:        3,
-			Err:          assert.AnError,
+		"Notes URL that is not a web page": {
+			Resp:  httpmock.NewStringResponder(http.StatusOK, `{"version":"0.12.0","notesUrl":"javascript:alert(1)"}`),
+			Calls: 1,
+			Err:   errors.New("release notes URL is not a web URL"),
 		},
-		"Image not published yet": {
-			Resp:         httpmock.NewStringResponder(http.StatusOK, minor),
-			ManifestResp: httpmock.NewStringResponder(http.StatusNotFound, ""),
-			BlogResp:     okResp(),
-			Calls:        3,
-			Err:          errors.New("image 0.11.0 is not published yet"),
+		"Missing notes URL": {
+			Resp:  httpmock.NewStringResponder(http.StatusOK, `{"version":"0.12.0"}`),
+			Calls: 1,
+			Err:   errors.New("release notes URL is not a web URL"),
 		},
 		"Successful fetch": {
-			Resp:         httpmock.NewStringResponder(http.StatusOK, minor),
-			ManifestResp: okResp(),
-			BlogResp:     okResp(),
-			Calls:        4,
+			Resp: httpmock.NewStringResponder(
+				http.StatusOK,
+				`{"version":"0.12.0","notesUrl":"`+_testNotesURL+`","updateAvailable":true}`,
+			),
+			Calls: 1,
+			Result: Release{
+				Version:         semver.MustParse("0.12.0"),
+				NotesURL:        _testNotesURL,
+				UpdateAvailable: true,
+			},
+		},
+		"Successful fetch with a trailing slash in the URL": {
+			URL: _testURL + "/",
+			Resp: httpmock.NewStringResponder(
+				http.StatusOK,
+				`{"version":"0.11.0","notesUrl":"`+_testNotesURL+`","updateAvailable":false}`,
+			),
+			Calls: 1,
 			Result: Release{
 				Version:  semver.MustParse("0.11.0"),
-				NotesURL: _testBlogURL,
+				NotesURL: _testNotesURL,
 			},
 		},
 	}
@@ -273,13 +285,19 @@ func Test_Checker_fetch(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			client, mt := stubMockHTTP(c.Resp, c.ManifestResp, c.BlogResp)
+			opts := _testOpts
+			if c.URL != "" {
+				opts.URL = c.URL
+			}
+
+			client, mt := stubMockHTTP(c.Resp)
 			ch := &Checker{
 				log:    slog.New(slog.DiscardHandler),
 				client: client,
+				opts:   opts,
 			}
 
-			res, err := ch.fetch(context.Background())
+			res, err := ch.fetch(t.Context())
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Calls, mt.GetTotalCallCount())
 
@@ -288,226 +306,6 @@ func Test_Checker_fetch(t *testing.T) {
 			}
 
 			assert.Equal(t, c.Result, res)
-		})
-	}
-}
-
-func Test_Checker_imagePublished(t *testing.T) {
-	t.Parallel()
-
-	cc := map[string]struct {
-		TokenResp    httpmock.Responder
-		ManifestResp httpmock.Responder
-		Calls        int
-		Result       bool
-		Err          error
-	}{
-		"Error returned by pullToken": {
-			TokenResp:    httpmock.NewErrorResponder(assert.AnError),
-			ManifestResp: okResp(),
-			Calls:        1,
-			Err:          assert.AnError,
-		},
-		"Error returned by http.Client.Do": {
-			ManifestResp: httpmock.NewErrorResponder(assert.AnError),
-			Calls:        2,
-			Err:          assert.AnError,
-		},
-		"Unexpected status code": {
-			ManifestResp: httpmock.NewStringResponder(http.StatusUnauthorized, ""),
-			Calls:        2,
-			Err:          errors.New("image manifest endpoint returned status 401"),
-		},
-		"Image not found": {
-			ManifestResp: httpmock.NewStringResponder(http.StatusNotFound, ""),
-			Calls:        2,
-		},
-		"Image found": {
-			ManifestResp: okResp(),
-			Calls:        2,
-			Result:       true,
-		},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			tokenResp := c.TokenResp
-			if tokenResp == nil {
-				tokenResp = httpmock.NewStringResponder(http.StatusOK, `{"token":"pull-token"}`)
-			}
-
-			client, mt := testutil.MockHTTP()
-			mt.RegisterResponder(http.MethodGet, _registryAuthURL, tokenResp)
-			mt.RegisterMatcherResponder(
-				http.MethodHead,
-				"https://ghcr.io/v2/oxynote/oxynote/manifests/0.11.0",
-				httpmock.HeaderIs("Authorization", "Bearer pull-token").
-					And(httpmock.HeaderIs("Accept", _manifestAccept)).
-					And(httpmock.HeaderIs("User-Agent", "oxynote-core")),
-				c.ManifestResp,
-			)
-
-			ch := &Checker{
-				log:    slog.New(slog.DiscardHandler),
-				client: client,
-			}
-
-			res, err := ch.imagePublished(context.Background(), semver.MustParse("0.11.0"))
-			testutil.AssertEqualError(t, c.Err, err)
-			assert.Equal(t, c.Calls, mt.GetTotalCallCount())
-
-			if err != nil {
-				return
-			}
-
-			assert.Equal(t, c.Result, res)
-		})
-	}
-}
-
-func Test_Checker_pullToken(t *testing.T) {
-	t.Parallel()
-
-	cc := map[string]struct {
-		Resp   httpmock.Responder
-		Result string
-		Err    error
-	}{
-		"Error returned by http.Client.Do": {
-			Resp: httpmock.NewErrorResponder(assert.AnError),
-			Err:  assert.AnError,
-		},
-		"Unexpected status code": {
-			Resp: httpmock.NewStringResponder(http.StatusServiceUnavailable, ""),
-			Err:  errors.New("token endpoint returned status 503"),
-		},
-		"Malformed JSON": {
-			Resp: httpmock.NewStringResponder(http.StatusOK, `{"token":`),
-			Err:  assert.AnError,
-		},
-		"Successful request": {
-			Resp:   httpmock.NewStringResponder(http.StatusOK, `{"token":"pull-token"}`),
-			Result: "pull-token",
-		},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			client, mt := testutil.MockHTTP()
-			mt.RegisterMatcherResponder(
-				http.MethodGet,
-				_registryAuthURL,
-				httpmock.HeaderIs("User-Agent", "oxynote-core"),
-				c.Resp,
-			)
-
-			ch := &Checker{
-				log:    slog.New(slog.DiscardHandler),
-				client: client,
-			}
-
-			res, err := ch.pullToken(context.Background())
-			testutil.AssertEqualError(t, c.Err, err)
-			assert.Equal(t, 1, mt.GetTotalCallCount())
-
-			if err != nil {
-				return
-			}
-
-			assert.Equal(t, c.Result, res)
-		})
-	}
-}
-
-func Test_Checker_notesURL(t *testing.T) {
-	t.Parallel()
-
-	cc := map[string]struct {
-		Version  semver.Version
-		BlogResp httpmock.Responder
-		Calls    int
-		Result   string
-		Log      string
-	}{
-		"Pre-release skips the blog post": {
-			Version:  semver.MustParse("0.11.0-rc.1"),
-			BlogResp: httpmock.NewStringResponder(http.StatusOK, ""),
-			Result:   _testReleaseURL,
-		},
-		"Error returned by http.Client.Do": {
-			Version:  semver.MustParse("0.11.0"),
-			BlogResp: httpmock.NewErrorResponder(assert.AnError),
-			Calls:    1,
-			Result:   _testReleaseURL,
-			Log:      `level=DEBUG msg="cannot check the release blog post"`,
-		},
-		"Blog post not found": {
-			Version:  semver.MustParse("0.11.0"),
-			BlogResp: httpmock.NewStringResponder(http.StatusNotFound, ""),
-			Calls:    1,
-			Result:   _testReleaseURL,
-		},
-		"Blog post found": {
-			Version:  semver.MustParse("0.11.0"),
-			BlogResp: httpmock.NewStringResponder(http.StatusOK, ""),
-			Calls:    1,
-			Result:   _testBlogURL,
-		},
-		"Blog post of a patch release found": {
-			Version:  semver.MustParse("0.11.2"),
-			BlogResp: httpmock.NewStringResponder(http.StatusOK, ""),
-			Calls:    1,
-			Result:   "https://oxynote.io/blog/oxynote-v0-11-2",
-		},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			client, mt := stubMockHTTP(okResp(), okResp(), c.BlogResp)
-
-			var buf bytes.Buffer
-
-			ch := &Checker{
-				log:    slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})),
-				client: client,
-			}
-
-			assert.Equal(t, c.Result, ch.notesURL(context.Background(), c.Version, _testReleaseURL))
-			assert.Equal(t, c.Calls, mt.GetTotalCallCount())
-
-			if c.Log == "" {
-				assert.Empty(t, buf.String())
-				return
-			}
-
-			assert.Contains(t, buf.String(), c.Log)
-		})
-	}
-}
-
-func Test_blogVersion(t *testing.T) {
-	t.Parallel()
-
-	cc := map[string]struct {
-		Version semver.Version
-		Result  string
-	}{
-		"Minor release": {Version: semver.MustParse("0.11.0"), Result: "0-11"},
-		"Patch release": {Version: semver.MustParse("0.11.2"), Result: "0-11-2"},
-		"Major release": {Version: semver.MustParse("1.0.0"), Result: "1-0"},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, c.Result, blogVersion(c.Version))
 		})
 	}
 }

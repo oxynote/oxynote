@@ -39,9 +39,7 @@ describe("<TimestampFormatSelect>", { concurrent: false }, () => {
 		const wrapper = await mountFormatSelect({
 			modelValue: LogTimestampFormat.Readable,
 		})
-
 		await openMenu(wrapper)
-
 		const items = menuItems()
 
 		expect(items).toHaveLength(Object.values(LogTimestampFormat).length)
@@ -57,7 +55,6 @@ describe("<TimestampFormatSelect>", { concurrent: false }, () => {
 		const wrapper = await mountFormatSelect({
 			modelValue: LogTimestampFormat.Readable,
 		})
-
 		await openMenu(wrapper)
 
 		// each separator sits right before the first format of its group
@@ -77,7 +74,6 @@ describe("<TimestampFormatSelect>", { concurrent: false }, () => {
 		const wrapper = await mountFormatSelect({
 			modelValue: LogTimestampFormat.NumericMilli,
 		})
-
 		await openMenu(wrapper)
 
 		expect(
@@ -107,7 +103,6 @@ describe("<TimestampFormatSelect>", { concurrent: false }, () => {
 
 	it("offers no menu in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountFormatSelect({
 			modelValue: LogTimestampFormat.Readable,
 		})
@@ -118,7 +113,6 @@ describe("<TimestampFormatSelect>", { concurrent: false }, () => {
 
 	it("offers no menu while a reviewable diff is shown", async ({ expect }) => {
 		useEditorStore().setReviewableDiffActive(true)
-
 		const wrapper = await mountFormatSelect({
 			modelValue: LogTimestampFormat.Readable,
 		})

@@ -88,6 +88,16 @@ describe("<CommandList>", () => {
 		])
 	})
 
+	it("shows a shortcut that fires on Enter with the Enter key", async ({
+		expect,
+	}) => {
+		const wrapper = await mountList([
+			item("table", CommandGroup.BasicBlock, { shortcut: "| A | B |\n" }),
+		])
+
+		expect(wrapper.get("button").text()).toContain("| A | B | ↵")
+	})
+
 	it("orders the commands by group", async ({ expect }) => {
 		const wrapper = await mountList([
 			item("mermaid-diagram", CommandGroup.PowerBlock),
@@ -137,7 +147,6 @@ describe("<CommandList>", () => {
 			item("heading-1", CommandGroup.Text),
 			item("heading-2", CommandGroup.Text),
 		])
-
 		await at(wrapper.findAll("button"), 1).trigger("mouseover")
 
 		expect(selectedTitle(wrapper)).toBe(title("heading-2"))
@@ -198,7 +207,6 @@ describe("<CommandList>", () => {
 			[item("heading-1", CommandGroup.Text), list],
 			{ command: command },
 		)
-
 		await at(wrapper.findAll("button"), 1).trigger("click")
 
 		expect(command).toHaveBeenCalledTimes(1)
@@ -224,7 +232,6 @@ describe("<CommandList>", () => {
 	}) => {
 		const initClose = vi.fn()
 		const wrapper = await mountList([], { query: "xyz", initClose: initClose })
-
 		await wrapper.get("button").trigger("click")
 
 		expect(initClose).toHaveBeenCalledTimes(1)
@@ -256,7 +263,6 @@ describe("<CommandList>", () => {
 			item("heading-2", CommandGroup.Text),
 		])
 		pressKey(wrapper, "ArrowDown")
-
 		await wrapper.setProps({
 			items: [item("code-block", CommandGroup.BasicBlock)],
 		})

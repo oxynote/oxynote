@@ -4,6 +4,7 @@ import type { CoreClient } from "./core.js"
 import type { Store } from "./db.js"
 import type { Env } from "./env.js"
 import type { Logger } from "./logging.js"
+import type { PMNode } from "./operations.js"
 
 export type StubStore = {
 	[K in keyof Store]: Mock<Store[K]>
@@ -22,6 +23,15 @@ export function stubStore(): StubStore {
 		userOrganizationId: vi.fn().mockResolvedValue("org-1"),
 		hasOAuthConsent: vi.fn().mockResolvedValue(true),
 		memberRole: vi.fn().mockResolvedValue("editor"),
+	}
+}
+
+// textParagraph returns a paragraph carrying uid and holding text.
+export function textParagraph(uid: string, text: string): PMNode {
+	return {
+		type: "paragraph",
+		attrs: { uid },
+		content: [{ type: "text", text }],
 	}
 }
 

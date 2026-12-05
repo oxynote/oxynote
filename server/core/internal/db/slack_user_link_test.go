@@ -119,7 +119,7 @@ func Test_agent_InsertSlackUserLink(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.InsertSlackUserLink(context.Background(), c.Link)
+			err := db.InsertSlackUserLink(t.Context(), c.Link)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -175,7 +175,7 @@ func Test_agent_UpdateSlackUserLink(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -208,14 +208,14 @@ func Test_agent_FetchSlackUserLink(t *testing.T) {
 	db := prepTempDB(t)
 
 	// error - not found
-	res, err := db.FetchSlackUserLink(context.Background(), "non-existent-slack-user-id", "non-existent-team-id")
+	res, err := db.FetchSlackUserLink(t.Context(), "non-existent-slack-user-id", "non-existent-team-id")
 	testutil.AssertEqualError(t, sql.ErrNoRows, err)
 	assert.Nil(t, res)
 
 	// success
 	link := prepSlackUserLinks(t, db, 1, nil)[0]
 
-	res, err = db.FetchSlackUserLink(context.Background(), link.SlackUserID, link.TeamID)
+	res, err = db.FetchSlackUserLink(t.Context(), link.SlackUserID, link.TeamID)
 	assert.NoError(t, err)
 	testutil.AssertFilterEqual(t, &link, res)
 }
@@ -224,7 +224,7 @@ func Test_agent_FetchSlackUserLinkByUserID(t *testing.T) {
 	db := prepTempDB(t)
 
 	// error - not found
-	res, err := db.FetchSlackUserLinkByUserID(context.Background(), "non-existent-user-id", "non-existent-org-id")
+	res, err := db.FetchSlackUserLinkByUserID(t.Context(), "non-existent-user-id", "non-existent-org-id")
 	testutil.AssertEqualError(t, sql.ErrNoRows, err)
 	assert.Nil(t, res)
 
@@ -237,7 +237,7 @@ func Test_agent_FetchSlackUserLinkByUserID(t *testing.T) {
 		link.TeamID = app.TeamID
 	})[0]
 
-	res, err = db.FetchSlackUserLinkByUserID(context.Background(), link.UserID, org)
+	res, err = db.FetchSlackUserLinkByUserID(t.Context(), link.UserID, org)
 	assert.NoError(t, err)
 	testutil.AssertFilterEqual(t, &link, res)
 }
@@ -275,7 +275,7 @@ func Test_agent_DeleteSlackUserLink(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {

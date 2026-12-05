@@ -9,6 +9,7 @@ import {
 	CODE_BLOCK_NAME,
 	CODE_BLOCK_TITLE_NAME,
 	MERMAID_BLOCK_NAME,
+	TABLE_CELL_NAME,
 } from "./blocks/node-names"
 import { SplitDocumentationLeftSide } from "./blocks/split-documentation"
 import {
@@ -43,6 +44,7 @@ const schema = new Schema({
 		[CalloutBlock.name]: { group: "block", content: "block+" },
 		[SplitDocumentationLeftSide.name]: { group: "block", content: "block+" },
 		[ParameterListItem.name]: { group: "block", content: "block+" },
+		[TABLE_CELL_NAME]: { group: "block", content: "block+" },
 		text: { group: "inline" },
 	},
 })
@@ -152,7 +154,6 @@ describe("defaultNamePlaceholder", () => {
 	it("returns the default name placeholder", ({ expect }) => {
 		const doc = block("doc", block("paragraph"))
 		const fn = placeholderFn(defaultNamePlaceholder(t))
-
 		const result = fn({
 			editor: editorFor(doc),
 			node: nodeAt(doc, 0),
@@ -173,7 +174,6 @@ describe("defaultNamePlaceholder", () => {
 			block("paragraph", "x"),
 			block("paragraph"),
 		)
-
 		const set = decorationsOf(
 			defaultNamePlaceholder(t),
 			stateWithAnchor(doc, 1),
@@ -198,7 +198,6 @@ describe("defaultNamePlaceholder", () => {
 	it("skips the empty children of an empty node", ({ expect }) => {
 		// the callout spans [0, 4) with an empty paragraph at [1, 3)
 		const doc = block("doc", block(CalloutBlock.name, block("paragraph")))
-
 		const set = decorationsOf(
 			defaultNamePlaceholder(t),
 			stateWithAnchor(doc, 2),
@@ -216,7 +215,6 @@ describe("defaultNamePlaceholder", () => {
 
 	it("adds the empty editor class when the document is empty", ({ expect }) => {
 		const doc = block("doc", block("paragraph"))
-
 		const set = decorationsOf(
 			defaultNamePlaceholder(t),
 			stateWithAnchor(doc, 1),
@@ -235,7 +233,6 @@ describe("defaultNamePlaceholder", () => {
 
 	it("decorates nothing when the editor is not editable", ({ expect }) => {
 		const doc = block("doc", block("paragraph"))
-
 		const set = decorationsOf(
 			defaultNamePlaceholder(t),
 			stateWithAnchor(doc, 1),
@@ -340,6 +337,12 @@ describe("defaultContentPlaceholder", () => {
 			expected: "editor.placeholders.content.callout.content",
 		},
 		{
+			name: "returns an empty string for a paragraph in a table cell",
+			make: () => block("doc", block(TABLE_CELL_NAME, block("paragraph"))),
+			pos: 1,
+			expected: "",
+		},
+		{
 			name: "returns the paragraph key for a top-level paragraph",
 			make: () => block("doc", block("paragraph")),
 			pos: 0,
@@ -393,7 +396,6 @@ describe("defaultContentPlaceholder", () => {
 			block(SplitDocumentationLeftSide.name, block("heading")),
 		)
 		const fn = placeholderFn(defaultContentPlaceholder(t, ref(true)))
-
 		const result = fn({
 			editor: editorFor(doc),
 			node: nodeAt(doc, 1),
@@ -409,7 +411,6 @@ describe("defaultContentPlaceholder", () => {
 	it("decorates the empty node under the anchor", ({ expect }) => {
 		// paragraphs span [0, 2) and [2, 5)
 		const doc = block("doc", block("paragraph"), block("paragraph", "x"))
-
 		const set = decorationsOf(
 			defaultContentPlaceholder(t, false),
 			stateWithAnchor(doc, 1),
@@ -425,6 +426,20 @@ describe("defaultContentPlaceholder", () => {
 		])
 	})
 
+	it("leaves an empty node under the anchor alone when it has no text", ({
+		expect,
+	}) => {
+		// the cell spans [0, 4) with an empty paragraph at [1, 3)
+		const doc = block("doc", block(TABLE_CELL_NAME, block("paragraph")))
+
+		const set = decorationsOf(
+			defaultContentPlaceholder(t, false),
+			stateWithAnchor(doc, 2),
+		)
+
+		expect(shape(set)).toEqual([])
+	})
+
 	it("decorates empty nodes inside a callout without the anchor", ({
 		expect,
 	}) => {
@@ -435,7 +450,6 @@ describe("defaultContentPlaceholder", () => {
 			block("paragraph", "x"),
 			block(CalloutBlock.name, block("paragraph")),
 		)
-
 		const set = decorationsOf(
 			defaultContentPlaceholder(t, false),
 			stateWithAnchor(doc, 1),
@@ -460,7 +474,6 @@ describe("defaultContentPlaceholder", () => {
 			block("paragraph", "x"),
 			block(SplitDocumentationLeftSide.name, block("heading")),
 		)
-
 		const set = decorationsOf(
 			defaultContentPlaceholder(t, false),
 			stateWithAnchor(doc, 1),
@@ -479,7 +492,6 @@ describe("defaultContentPlaceholder", () => {
 
 	it("decorates nothing when the editor is not editable", ({ expect }) => {
 		const doc = block("doc", block("paragraph"))
-
 		const set = decorationsOf(
 			defaultContentPlaceholder(t, false),
 			stateWithAnchor(doc, 1),

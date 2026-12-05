@@ -138,9 +138,7 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 
 	it("identifies the wrapper by the node's uid", async ({ expect }) => {
 		const uid = nextUid()
-
 		const wrapper = await mountBlock({ uid: uid })
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("id")).toBe(uid)
@@ -153,7 +151,6 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 		const wrapper = await mountBlock({
 			attrs: { nodeCommentId: "comment-1", diffStatus: DiffStatus.Added },
 		})
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("data-node-comment-id")).toBe("comment-1")
@@ -164,7 +161,6 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const uid = nextUid()
-
 		await mountBlock({
 			uid: uid,
 			attrs: { title: "Requests", timeRange: TimeRangePreset.Last1Hour },
@@ -182,7 +178,6 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const uid = nextUid()
-
 		await mountBlock({
 			uid: uid,
 			attrs: {
@@ -210,7 +205,6 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const uid = nextUid()
-
 		await mountBlock({ uid: uid, attrs: { visualizationType: null } })
 
 		expect(storedConfig(uid)?.visualizationType).toBe(
@@ -222,7 +216,6 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const uid = nextUid()
-
 		await mountBlock({ uid: uid, attrs: { diffStatus: DiffStatus.Added } })
 
 		expect(storedConfig(uid)).toBeUndefined()
@@ -235,7 +228,6 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const uid = nextUid()
-
 		await mountBlock({
 			uid: uid,
 			attrs: {
@@ -251,7 +243,6 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 
 	it("counts a modified block's changes", async ({ expect }) => {
 		const uid = nextUid()
-
 		const wrapper = await mountBlock({
 			uid: uid,
 			attrs: {
@@ -268,7 +259,6 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 
 	it("publishes no previous config for an added block", async ({ expect }) => {
 		const uid = nextUid()
-
 		await mountBlock({ uid: uid, attrs: { diffStatus: DiffStatus.Added } })
 
 		expect(
@@ -281,7 +271,6 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 	}) => {
 		useEditorStore().setReviewableDiffActive(true)
 		const uid = nextUid()
-
 		await mountBlock({ uid: uid })
 
 		expect(storedConfig(uid)).toBeUndefined()
@@ -381,7 +370,6 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const uid = nextUid()
-
 		await mountBlock({
 			uid: uid,
 			attrs: {
@@ -401,7 +389,6 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const uid = nextUid()
-
 		await mountBlock({
 			uid: uid,
 			attrs: { simulationPreset: MetricSimulationPreset.DiskUsage },
@@ -439,7 +426,6 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 			uid: uid,
 			setNodeSelection: setNodeSelection,
 		})
-
 		await findButtonByText(
 			wrapper,
 			t("editor.metrics.config.modal-trigger-button-normal"),
@@ -456,7 +442,6 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 		useEditorMeta().setEditable(false)
 		const uid = nextUid()
 		const wrapper = await mountBlock({ uid: uid })
-
 		await findButtonByText(
 			wrapper,
 			t("editor.metrics.config.modal-trigger-button-readonly"),
@@ -475,7 +460,6 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 			getPos: () => undefined,
 			setNodeSelection: setNodeSelection,
 		})
-
 		await findButtonByText(
 			wrapper,
 			t("editor.metrics.config.modal-trigger-button-normal"),
@@ -593,7 +577,6 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 		const uid = nextUid()
 		const nextUidValue = nextUid()
 		const wrapper = await mountBlock({ uid: uid })
-
 		await wrapper.setProps({ node: makeNode({ uid: nextUidValue }) })
 
 		expect(storedConfig(uid)).toBeUndefined()
@@ -602,7 +585,6 @@ describe("<MetricMainBlock>", { concurrent: false }, () => {
 
 	it("names the collaborator editing the block", async ({ expect }) => {
 		const uid = nextUid()
-
 		const wrapper = await mountBlock({
 			uid: uid,
 			editing: { uid: uid, name: "Ada", color: "#ff0000" },

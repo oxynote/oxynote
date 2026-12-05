@@ -1,7 +1,6 @@
 package registry
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"log"
@@ -140,7 +139,7 @@ func Test_Digest(t *testing.T) {
 				reference = host + path
 			}
 
-			digest, err := Digest(context.Background(), reference)
+			digest, err := Digest(t.Context(), reference)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

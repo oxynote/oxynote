@@ -29,7 +29,7 @@ func (i stubInput) ChangeDetection() ChangeDetection {
 func Test_PlainDeleter_Delete(t *testing.T) {
 	t.Parallel()
 
-	assert.NoError(t, (&PlainDeleter{}).Delete(context.Background(), stubInput{}))
+	assert.NoError(t, (&PlainDeleter{}).Delete(t.Context(), stubInput{}))
 }
 
 func Test_PlainSummarizer_Summary(t *testing.T) {

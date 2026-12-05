@@ -159,7 +159,7 @@ func Test_agent_InsertDocument(t *testing.T) {
 			return tcase{
 				Document: doc,
 				Check: func(t *testing.T, db *DB) {
-					err := db.CheckDocumentExists(context.Background(), doc.ID, doc.OrganizationID)
+					err := db.CheckDocumentExists(t.Context(), doc.ID, doc.OrganizationID)
 					testutil.AssertEqualError(t, sql.ErrNoRows, err)
 				},
 				Err: assert.AnError,
@@ -169,10 +169,10 @@ func Test_agent_InsertDocument(t *testing.T) {
 			orgs := prepOrganizations(t, db, 2)
 
 			first := stubDocument(orgs[0])
-			require.NoError(t, db.InsertDocument(context.Background(), first))
+			require.NoError(t, db.InsertDocument(t.Context(), first))
 
 			second := stubDocument(orgs[0])
-			require.NoError(t, db.InsertDocument(context.Background(), second))
+			require.NoError(t, db.InsertDocument(t.Context(), second))
 
 			// a second organization starts its own sequence rather than
 			// colliding with, or counting, the first one's roots.
@@ -224,10 +224,10 @@ func Test_agent_InsertDocument(t *testing.T) {
 
 			for i := range siblings {
 				siblings[i] = stubDocument(org)
-				require.NoError(t, db.InsertDocument(context.Background(), siblings[i]))
+				require.NoError(t, db.InsertDocument(t.Context(), siblings[i]))
 			}
 
-			_, err := db.DeleteDocument(context.Background(), siblings[0].ID, org)
+			_, err := db.DeleteDocument(t.Context(), siblings[0].ID, org)
 			require.NoError(t, err)
 
 			// the survivor keeps sort_index 1, so the insert has to land
@@ -265,7 +265,7 @@ func Test_agent_InsertDocument(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -316,13 +316,13 @@ func Test_agent_CheckDocumentExists(t *testing.T) {
 	db := prepTempDB(t)
 
 	// error - not found
-	err := db.CheckDocumentExists(context.Background(), xid.New(), "non-existent-org-id")
+	err := db.CheckDocumentExists(t.Context(), xid.New(), "non-existent-org-id")
 	testutil.AssertEqualError(t, sql.ErrNoRows, err)
 
 	// success
 	doc := prepDocuments(t, db, 1, nil)[0]
 
-	err = db.CheckDocumentExists(context.Background(), doc.ID, doc.OrganizationID)
+	err = db.CheckDocumentExists(t.Context(), doc.ID, doc.OrganizationID)
 	assert.NoError(t, err)
 }
 
@@ -417,7 +417,7 @@ func Test_agent_CheckDocumentCycle(t *testing.T) {
 				ag = c.Agent
 			}
 
-			res, err := ag.CheckDocumentCycle(context.Background(), c.ID, c.ParentID, organizationID)
+			res, err := ag.CheckDocumentCycle(t.Context(), c.ID, c.ParentID, organizationID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -433,14 +433,14 @@ func Test_agent_FetchDocument(t *testing.T) {
 	db := prepTempDB(t)
 
 	// error - not found
-	res, err := db.FetchDocument(context.Background(), xid.New(), "non-existent-doc-id", document.DefaultBranch)
+	res, err := db.FetchDocument(t.Context(), xid.New(), "non-existent-doc-id", document.DefaultBranch)
 	testutil.AssertEqualError(t, sql.ErrNoRows, err)
 	assert.Nil(t, res)
 
 	// success
 	doc := prepDocuments(t, db, 1, nil)[0]
 
-	res, err = db.FetchDocument(context.Background(), doc.ID, doc.OrganizationID, document.DefaultBranch)
+	res, err = db.FetchDocument(t.Context(), doc.ID, doc.OrganizationID, document.DefaultBranch)
 	assert.NoError(t, err)
 	assert.Equal(t, doc, res)
 }
@@ -543,7 +543,7 @@ func Test_agent_UpdateDocumentTree(t *testing.T) {
 				ag = c.Agent
 			}
 
-			err := ag.UpdateDocumentTree(context.Background(), c.Summaries, c.OrganizationID)
+			err := ag.UpdateDocumentTree(t.Context(), c.Summaries, c.OrganizationID)
 			testutil.AssertEqualError(t, c.Err, err)
 		})
 	}
@@ -553,7 +553,7 @@ func Test_agent_FetchDocumentTree(t *testing.T) {
 	db := prepTempDB(t)
 
 	// error - not found
-	res, err := db.FetchDocumentTree(context.Background(), "123")
+	res, err := db.FetchDocumentTree(t.Context(), "123")
 	require.NoError(t, err)
 	assert.Empty(t, res)
 
@@ -610,7 +610,7 @@ func Test_agent_FetchDocumentTree(t *testing.T) {
 	}
 
 	// success
-	res, err = db.FetchDocumentTree(context.Background(), org)
+	res, err = db.FetchDocumentTree(t.Context(), org)
 	assert.NoError(t, err)
 	assert.Equal(t, exp1, res)
 }
@@ -673,7 +673,7 @@ func Test_agent_fetchDocumentTree(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			res, err := db.FetchDocumentTree(context.Background(), c.OrganizationID)
+			res, err := db.FetchDocumentTree(t.Context(), c.OrganizationID)
 			require.NoError(t, err)
 
 			c.Check(t, res)
@@ -685,7 +685,7 @@ func Test_agent_FetchDocumentTreeByDocumentParentID(t *testing.T) {
 	db := prepTempDB(t)
 
 	// error - cancelled context
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	res, err := db.FetchDocumentTreeByDocumentParentID(ctx, null.Value[xid.ID]{}, "org-id")
@@ -693,7 +693,7 @@ func Test_agent_FetchDocumentTreeByDocumentParentID(t *testing.T) {
 	assert.Nil(t, res)
 
 	// success - no documents
-	res, err = db.FetchDocumentTreeByDocumentParentID(context.Background(), null.Value[xid.ID]{}, "non-existent-org-id")
+	res, err = db.FetchDocumentTreeByDocumentParentID(t.Context(), null.Value[xid.ID]{}, "non-existent-org-id")
 	require.NoError(t, err)
 	assert.Empty(t, res)
 
@@ -720,7 +720,7 @@ func Test_agent_FetchDocumentTreeByDocumentParentID(t *testing.T) {
 	})
 
 	// success - root documents only, children excluded
-	res, err = db.FetchDocumentTreeByDocumentParentID(context.Background(), null.Value[xid.ID]{}, org)
+	res, err = db.FetchDocumentTreeByDocumentParentID(t.Context(), null.Value[xid.ID]{}, org)
 	assert.NoError(t, err)
 	assert.Equal(t, exp, res)
 
@@ -737,7 +737,7 @@ func Test_agent_FetchDocumentTreeByDocumentParentID(t *testing.T) {
 	}
 
 	// success - direct children of the first root
-	res, err = db.FetchDocumentTreeByDocumentParentID(context.Background(), null.ValueFrom(roots[0].ID), org)
+	res, err = db.FetchDocumentTreeByDocumentParentID(t.Context(), null.ValueFrom(roots[0].ID), org)
 	assert.NoError(t, err)
 	assert.Equal(t, exp, res)
 }
@@ -801,7 +801,7 @@ func Test_agent_UpdateDocument(t *testing.T) {
 			}
 
 			for range 3 {
-				err := ag.UpdateDocument(context.Background(), c.Document)
+				err := ag.UpdateDocument(t.Context(), c.Document)
 				testutil.RequireEqualError(t, c.Err, err)
 
 				if err != nil {
@@ -913,7 +913,7 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -954,6 +954,8 @@ func Test_agent_DeleteDocument(t *testing.T) {
 		HookID         xid.ID
 		SubtreeIDs     []xid.ID
 		Err            error
+		// Check inspects what the delete left behind.
+		Check func(t *testing.T, db *DB)
 	}
 
 	cc := map[string]func(*testing.T, *DB) tcase{
@@ -964,6 +966,23 @@ func Test_agent_DeleteDocument(t *testing.T) {
 				ID:             doc.ID,
 				OrganizationID: doc.OrganizationID,
 				SubtreeIDs:     []xid.ID{doc.ID},
+			}
+		},
+		"Activity entries go with the document": func(t *testing.T, db *DB) tcase {
+			entries := prepDocumentActivityEntries(t, db, 2, nil)
+			other := prepDocumentActivityEntries(t, db, 1, nil)[0]
+
+			return tcase{
+				ID:             entries[0].DocumentID,
+				OrganizationID: entries[0].OrganizationID,
+				SubtreeIDs:     []xid.ID{entries[0].DocumentID},
+				Check: func(t *testing.T, db *DB) {
+					assert.Empty(t, fetchStoredDocumentActivityEntries(t, db, entries[0].OrganizationID, entries[0].BranchID))
+
+					kept := fetchStoredDocumentActivityEntries(t, db, other.OrganizationID, other.BranchID)
+					require.Len(t, kept, 1)
+					assert.Equal(t, other.ID, kept[0].ID)
+				},
 			}
 		},
 		// the descendants go away with the cascade, so the delete has to
@@ -1036,7 +1055,7 @@ func Test_agent_DeleteDocument(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ids, err := db.DeleteDocument(context.Background(), c.ID, c.OrganizationID)
+			ids, err := db.DeleteDocument(t.Context(), c.ID, c.OrganizationID)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -1055,6 +1074,10 @@ func Test_agent_DeleteDocument(t *testing.T) {
 
 			err = db.sql.Get(&doc, q, args...)
 			require.Equal(t, sql.ErrNoRows, err)
+
+			if c.Check != nil {
+				c.Check(t, db)
+			}
 
 			if c.FileID == "" {
 				return

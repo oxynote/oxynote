@@ -146,7 +146,7 @@ func Test_Importer_Fill(t *testing.T) {
 
 			before := timeutil.Now()
 
-			err := i.Fill(context.Background(), c.Source)
+			err := i.Fill(t.Context(), c.Source)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Equal(t, 1+c.Imports+c.Flushes, mt.GetTotalCallCount())
@@ -226,7 +226,7 @@ func Test_Importer_WriteSamples(t *testing.T) {
 			i := NewImporter(slog.New(slog.DiscardHandler), client, _testURL)
 			i.buf.WriteString(strings.Repeat("#", c.Buffered))
 
-			err := i.WriteSamples(context.Background(), at, c.Families)
+			err := i.WriteSamples(t.Context(), at, c.Families)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Equal(t, c.Imports, mt.GetTotalCallCount())
@@ -297,7 +297,7 @@ func Test_Importer_Flush(t *testing.T) {
 			i := NewImporter(slog.New(slog.DiscardHandler), client, _testURL)
 			i.buf.WriteString(c.Buf)
 
-			err := i.Flush(context.Background())
+			err := i.Flush(t.Context())
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Equal(t, c.Imports, mt.GetTotalCallCount())
@@ -356,7 +356,7 @@ func Test_Importer_isDone(t *testing.T) {
 
 			i := NewImporter(slog.New(slog.DiscardHandler), client, _testURL)
 
-			res, err := i.isDone(context.Background(), since)
+			res, err := i.isDone(t.Context(), since)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Equal(t, 1, mt.GetTotalCallCount())
@@ -436,7 +436,7 @@ func Test_Importer_do(t *testing.T) {
 
 			i := NewImporter(slog.New(slog.DiscardHandler), client, _testURL)
 
-			res, err := i.do(context.Background(), c.Method, "/path", []byte("payload"))
+			res, err := i.do(t.Context(), c.Method, "/path", []byte("payload"))
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Equal(t, c.Calls, mt.GetTotalCallCount())

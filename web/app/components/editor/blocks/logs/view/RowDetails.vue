@@ -9,9 +9,6 @@ import {
 	type FieldRow,
 } from "../rows"
 
-// how long the copy button shows that it copied
-const COPIED_MS = 700
-
 const props = defineProps<{
 	log: Log
 	dialect: LogDialect
@@ -23,7 +20,6 @@ const emit = defineEmits<{
 
 const { t } = useI18n({ useScope: "global" })
 
-const copied = ref(false)
 const sections = computed<
 	{ heading: string; description: string; entries: FieldRow[] }[]
 >(() => [
@@ -123,18 +119,6 @@ function extractedRow(field: ExtractedField): FieldRow {
 		},
 	}
 }
-
-async function copyLine() {
-	try {
-		await navigator.clipboard.writeText(props.log.line)
-	} catch {
-		// the browser refused the clipboard, so there is no copy to show
-		return
-	}
-
-	copied.value = true
-	setTimeout(() => (copied.value = false), COPIED_MS)
-}
 </script>
 <template>
 	<div
@@ -153,23 +137,13 @@ async function copyLine() {
 				<span v-else class="text-muted-foreground">
 					{{ $t("editor.logs.view.section-empty") }}
 				</span>
-				<ShadcnUiButton
-					variant="ghost-plain"
+				<CopyButton
+					:text="props.log.line"
+					:label="$t('editor.logs.view.copy-line')"
+					:copied-label="$t('editor.logs.view.line-copied')"
 					size="icon-sm"
 					class="absolute top-1.5 right-1.5 size-6 text-muted-foreground hover:text-foreground"
-					@click="copyLine"
-				>
-					<Icon
-						:name="copied ? 'mingcute:check-line' : 'mingcute:copy-2-line'"
-					/>
-					<span class="sr-only">
-						{{
-							copied
-								? $t("editor.logs.view.line-copied")
-								: $t("editor.logs.view.copy-line")
-						}}
-					</span>
-				</ShadcnUiButton>
+				/>
 			</div>
 		</section>
 		<section

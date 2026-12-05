@@ -80,13 +80,13 @@ func Test_Handler_NotifyTreeChange(t *testing.T) {
 
 			assert.Equal(t, TreeChangeMessage{ParentID: parentID}, pubs[0].Payload)
 
-			ctx := auth.AddSessionToContext(context.Background(), auth.Session{
+			ctx := auth.AddSessionToContext(t.Context(), auth.Session{
 				UserID:               "u1",
 				ActiveOrganizationID: "org1",
 			})
 
 			assert.True(t, pubs[0].Filter(ctx, "topic"))
-			assert.False(t, pubs[0].Filter(context.Background(), "topic"))
+			assert.False(t, pubs[0].Filter(t.Context(), "topic"))
 		})
 	}
 }

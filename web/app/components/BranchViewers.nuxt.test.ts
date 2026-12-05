@@ -39,7 +39,6 @@ describe("<BranchViewers>", { concurrent: false }, () => {
 		seedAuthOrganization({
 			members: [member(ADA, "Ada"), member(GRACE, "Grace")],
 		})
-
 		const wrapper = await mountViewers()
 
 		expect(wrapper.text()).toContain(t("editor.navbar.timestamp.viewed-by"))
@@ -56,7 +55,6 @@ describe("<BranchViewers>", { concurrent: false }, () => {
 			{ userId: ADA, viewedAt: "2026-10-25T08:00:00Z" },
 		])
 		seedAuthOrganization({ members: [member(ADA, "Ada")] })
-
 		const wrapper = await mountViewers()
 
 		expect(viewerRows(wrapper)).toEqual([["Ada", "Oct 25"]])
@@ -65,7 +63,6 @@ describe("<BranchViewers>", { concurrent: false }, () => {
 	it("shows nothing while nobody has viewed the branch", async ({ expect }) => {
 		mockEndpoint("GET", VIEWS_URL, () => [])
 		seedAuthOrganization({ members: [member(ADA, "Ada")] })
-
 		const wrapper = await mountViewers()
 
 		expect(wrapper.text()).toBe("")

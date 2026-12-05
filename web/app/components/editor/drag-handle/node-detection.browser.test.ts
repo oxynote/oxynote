@@ -145,7 +145,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		const editor = mountEditor([paragraph("one"), paragraph("two")])
 		const p2 = q(editor, "p", 1)
 		const { x, y } = center(p2)
-
 		const result = findDraggableNodeAtCoords(editor, x, y)
 
 		expect(result?.node.type.name).toBe("paragraph")
@@ -163,7 +162,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		const p2 = q(editor, "p", 1)
 		const y =
 			(p1.getBoundingClientRect().bottom + p2.getBoundingClientRect().top) / 2
-
 		const result = findDraggableNodeAtCoords(editor, center(p1).x, y)
 
 		expect(result?.node.textContent).toBe("one")
@@ -189,7 +187,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		p1.classList.add("drag-handle-ignore")
 		const p2 = q(editor, "p", 1)
 		const { x, y } = center(p2)
-
 		const result = findDraggableNodeAtCoords(editor, x, y)
 
 		expect(result?.node.textContent).toBe("two")
@@ -227,7 +224,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		cleanups.push(() => {
 			overlay.remove()
 		})
-
 		const result = findDraggableNodeAtCoords(editor, center(p2).x, center(p2).y)
 
 		expect(result?.node.textContent).toBe("two")
@@ -253,7 +249,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		cleanups.push(() => {
 			overlay.remove()
 		})
-
 		const result = findDraggableNodeAtCoords(editor, center(p2).x, center(p2).y)
 
 		expect(result?.node.textContent).toBe("two")
@@ -268,7 +263,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		])
 		const hr = q(editor, "hr")
 		const rect = hr.getBoundingClientRect()
-
 		const result = findDraggableNodeAtCoords(
 			editor,
 			center(q(editor, "p", 0)).x,
@@ -288,7 +282,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 			paragraph("three"),
 		])
 		const p3 = q(editor, "p", 1)
-
 		const result = findDraggableNodeAtCoords(editor, center(p3).x, center(p3).y)
 
 		expect(result?.node.type.name).toBe("paragraph")
@@ -307,7 +300,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		])
 		const secondHr = q(editor, "hr", 1)
 		const rect = secondHr.getBoundingClientRect()
-
 		const result = findDraggableNodeAtCoords(
 			editor,
 			center(q(editor, "p", 0)).x,
@@ -332,7 +324,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		})
 		const p2 = q(editor, "p", 1)
 		const editorLeft = editor.view.dom.getBoundingClientRect().left
-
 		const result = findDraggableNodeAtCoords(
 			editor,
 			editorLeft - 30,
@@ -355,7 +346,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		])
 		const ul = q(editor, "ul")
 		const li2 = q(editor, "li", 1)
-
 		// the item marker is painted at the inner edge of the list padding
 		// and answers the hit test for its <li>, so the probe needs room to
 		// its left to reach the <ul> itself
@@ -385,7 +375,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		])
 		const li1 = q(editor, "li")
 		const li2 = q(editor, "li", 1)
-
 		// the gap between the two item boxes belongs to the <ul> itself, so
 		// the hit test lands on the list container rather than an item
 		const result = findDraggableNodeAtCoords(
@@ -407,7 +396,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		])
 		const childP = q(editor, "li li p")
 		const childLi = q(editor, "li li")
-
 		const result = findDraggableNodeAtCoords(
 			editor,
 			center(childP).x,
@@ -426,7 +414,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		])
 		const parentP = q(editor, "li > p")
 		const parentLi = q(editor, "li")
-
 		const result = findDraggableNodeAtCoords(
 			editor,
 			center(parentP).x,
@@ -452,7 +439,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		const parentLi = q(editor, "li")
 		parentLi.style.paddingBottom = "40px"
 		const editorLeft = editor.view.dom.getBoundingClientRect().left
-
 		const result = findDraggableNodeAtCoords(
 			editor,
 			editorLeft - 30,
@@ -474,7 +460,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		const parentLi = q(editor, "li")
 		parentLi.style.paddingBottom = "40px"
 		const childLi = q(editor, "li li")
-
 		const result = findDraggableNodeAtCoords(
 			editor,
 			center(q(editor, "li > p")).x,
@@ -503,7 +488,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		const parentLi = q(editor, "li")
 		parentLi.style.paddingTop = "20px"
 		const editorLeft = editor.view.dom.getBoundingClientRect().left
-
 		// a row inside the padding: no child of the list item covers it, and
 		// the nested list is far below it
 		const result = findDraggableNodeAtCoords(
@@ -541,7 +525,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		])
 		const p = q(editor, "blockquote p")
 		const bq = q(editor, "blockquote")
-
 		const result = findDraggableNodeAtCoords(editor, center(p).x, center(p).y)
 
 		expect(result?.node.type.name).toBe("blockquote")
@@ -558,7 +541,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		const p = q(editor, "blockquote p")
 		const bq = q(editor, "blockquote")
 		const editorLeft = editor.view.dom.getBoundingClientRect().left
-
 		const result = findDraggableNodeAtCoords(
 			editor,
 			editorLeft - 30,
@@ -641,7 +623,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 			paragraph("body"),
 		])
 		const h2 = q(editor, "h2")
-
 		const result = findDraggableNodeAtCoords(editor, center(h2).x, center(h2).y)
 
 		expect(result?.node.type.name).toBe("heading")
@@ -652,7 +633,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		const editor = mountEditor([taskList(taskItem(paragraph("task")))])
 		const p = q(editor, "li p")
 		const li = q(editor, "li")
-
 		const result = findDraggableNodeAtCoords(editor, center(p).x, center(p).y)
 
 		expect(result?.node.type.name).toBe("taskItem")
@@ -667,7 +647,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		])
 		const innerP = q(editor, "li li p")
 		const innerLi = q(editor, "li li")
-
 		const result = findDraggableNodeAtCoords(
 			editor,
 			center(innerP).x,
@@ -707,7 +686,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		const outerLi = q(editor, "li")
 		const innerLi = q(editor, "li li li")
 		const editorLeft = editor.view.dom.getBoundingClientRect().left
-
 		const result = findDraggableNodeAtCoords(
 			editor,
 			editorLeft - 30,
@@ -727,7 +705,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		const middleLi = q(editor, "li li")
 		middleLi.style.paddingBottom = "20px"
 		const editorLeft = editor.view.dom.getBoundingClientRect().left
-
 		const result = findDraggableNodeAtCoords(
 			editor,
 			editorLeft - 30,
@@ -743,7 +720,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		const editor = mountEditor([paragraph("one"), { type: "imageBlock" }])
 		const wrapper = q(editor, "div[data-node-view-wrapper]")
 		const span = q(editor, "div[data-node-view-wrapper] span")
-
 		const result = findDraggableNodeAtCoords(
 			editor,
 			center(span).x,
@@ -776,7 +752,6 @@ describe("findDraggableNodeAtCoords", { concurrent: false }, () => {
 		])
 		const bq = q(editor, "blockquote")
 		const span = q(editor, "div[data-node-view-wrapper] span")
-
 		const result = findDraggableNodeAtCoords(
 			editor,
 			center(span).x,

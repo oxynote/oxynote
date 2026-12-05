@@ -1,10 +1,14 @@
 import { describe, it } from "vitest"
 import * as Y from "yjs"
+import type { PMNode } from "./operations.js"
 import { fragmentXml } from "./test-helpers.js"
 import {
 	cloneXmlElement,
+	fromXmlElement,
 	isSystemContext,
 	replaceYdocContent,
+	setAttr,
+	toXmlElement,
 	transformer,
 	type DocumentData,
 } from "./ydocument.js"
@@ -82,7 +86,6 @@ describe("cloneXmlElement", () => {
 	it("copies string attributes", ({ expect }) => {
 		const source = attached(new Y.XmlElement("paragraph"))
 		source.setAttribute("uid", "p1")
-
 		const clone = attached(cloneXmlElement(source))
 
 		expect(clone.getAttribute("uid")).toBe("p1")
@@ -156,6 +159,77 @@ describe("cloneXmlElement", () => {
 	})
 })
 
+// heading is a block with a number attribute, which a string-typed
+// attribute API would lose.
+function heading(): PMNode {
+	return {
+		type: "heading",
+		attrs: { uid: "h1", level: 2 },
+		content: [{ type: "text", text: "Section" }],
+	}
+}
+
+describe("toXmlElement", () => {
+	it("builds an element that reads back as the block", ({ expect }) => {
+		const element = attached(toXmlElement(heading()))
+
+		expect(fromXmlElement(element)).toMatchObject(heading())
+	})
+
+	it("refuses a node that is not a block", ({ expect }) => {
+		expect(() =>
+			toXmlElement({ type: "text", text: "Section" }),
+		).toThrow("text is not a block")
+	})
+})
+
+describe("fromXmlElement", () => {
+	it("reads an element with its non-string attributes", ({ expect }) => {
+		const element = attached(new Y.XmlElement("heading"))
+		setAnyAttribute(element, "uid", "h1")
+		setAnyAttribute(element, "level", 2)
+		element.insert(0, [new Y.XmlText("Section")])
+
+		expect(fromXmlElement(element)).toMatchObject(heading())
+	})
+
+	it("leaves the element in its own document", ({ expect }) => {
+		const element = attached(toXmlElement(heading()))
+		const doc = element.doc
+
+		fromXmlElement(element)
+
+		expect(element.doc).toBe(doc)
+	})
+})
+
+describe("setAttr", () => {
+	it.for([
+		{
+			name: "sets a value of any JSON type",
+			input: [1, 2],
+			expected: { align: [1, 2] },
+		},
+		{
+			name: "removes the attribute for null",
+			input: null,
+			expected: {},
+		},
+		{
+			name: "removes the attribute for undefined",
+			input: undefined,
+			expected: {},
+		},
+	])("$name", ({ input, expected }, { expect }) => {
+		const element = attached(new Y.XmlElement("tableCell"))
+		setAnyAttribute(element, "align", "left")
+
+		setAttr(element, "align", input)
+
+		expect(element.getAttributes()).toEqual(expected)
+	})
+})
+
 describe("isSystemContext", () => {
 	it("reads the mark core puts on its own transactions", ({ expect }) => {
 		expect(isSystemContext({ system: true })).toBe(true)
@@ -186,7 +260,6 @@ describe("isSystemContext", () => {
 describe("replaceYdocContent", () => {
 	it("writes the name into the name fragment", ({ expect }) => {
 		const ydoc = new Y.Doc()
-
 		replaceYdocContent(ydoc, documentData({ name: "Runbook" }))
 
 		expect(fragmentXml(ydoc, "name")).toContain("Runbook")
@@ -194,7 +267,6 @@ describe("replaceYdocContent", () => {
 
 	it("writes the content into the content fragment", ({ expect }) => {
 		const ydoc = new Y.Doc()
-
 		replaceYdocContent(ydoc, documentData())
 
 		expect(contentXml(ydoc)).toContain("Restart the service")
@@ -202,7 +274,6 @@ describe("replaceYdocContent", () => {
 
 	it("writes the icon into the icon text", ({ expect }) => {
 		const ydoc = new Y.Doc()
-
 		replaceYdocContent(ydoc, documentData({ icon: "lucide:siren" }))
 
 		expect(ydoc.getText("icon").toJSON()).toBe("lucide:siren")
@@ -211,7 +282,6 @@ describe("replaceYdocContent", () => {
 	it("clears the icon when the replacement has none", ({ expect }) => {
 		const ydoc = new Y.Doc()
 		replaceYdocContent(ydoc, documentData({ icon: "lucide:siren" }))
-
 		replaceYdocContent(ydoc, documentData({ icon: "" }))
 
 		expect(ydoc.getText("icon").toJSON()).toBe("")
@@ -236,7 +306,6 @@ describe("replaceYdocContent", () => {
 	}) => {
 		const ydoc = new Y.Doc()
 		replaceYdocContent(ydoc, documentData())
-
 		replaceYdocContent(
 			ydoc,
 			documentData({
@@ -260,7 +329,6 @@ describe("replaceYdocContent", () => {
 	it("replaces the name rather than appending to it", ({ expect }) => {
 		const ydoc = new Y.Doc()
 		replaceYdocContent(ydoc, documentData({ name: "Runbook" }))
-
 		replaceYdocContent(ydoc, documentData({ name: "Playbook" }))
 
 		const name = fragmentXml(ydoc, "name")
@@ -332,7 +400,6 @@ describe("replaceYdocContent", () => {
 		ydoc.on("update", () => {
 			updates++
 		})
-
 		replaceYdocContent(ydoc, documentData())
 
 		expect(updates).toBe(1)

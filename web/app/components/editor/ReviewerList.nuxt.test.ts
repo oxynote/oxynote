@@ -113,7 +113,6 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		seedMembers(member(ADA, "Ada"))
 		seedReviewers(BRANCH_ID, [])
 		seedReviewers(TARGET_BRANCH_ID, [])
-
 		const wrapper = await mountList()
 
 		expect(wrapper.text()).toBe("")
@@ -124,7 +123,6 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		seedMembers(member(ADA, "Ada"))
 		seedReviewers(BRANCH_ID, [])
 		seedReviewers(TARGET_BRANCH_ID, [])
-
 		const wrapper = await mountList()
 
 		expect(wrapper.text()).toContain(t("editor.name-editor.reviewers"))
@@ -137,7 +135,6 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 			{ userId: GRACE, currentlyApproved: false },
 		])
 		seedReviewers(TARGET_BRANCH_ID, [])
-
 		const wrapper = await mountList()
 
 		expect(wrapper.findAll("li")).toHaveLength(2)
@@ -150,7 +147,6 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 			{ userId: GRACE, currentlyApproved: false },
 		])
 		seedReviewers(TARGET_BRANCH_ID, [])
-
 		const wrapper = await mountList()
 
 		expect(wrapper.findAll("li")).toHaveLength(1)
@@ -166,7 +162,6 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		])
 		seedReviewers(TARGET_BRANCH_ID, [])
 		const wrapper = await mountList()
-
 		await openPopover(wrapper)
 
 		expect(popoverText()).toContain(
@@ -186,7 +181,6 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		seedReviewers(BRANCH_ID, [{ userId: ADA, currentlyApproved: true }])
 		seedReviewers(TARGET_BRANCH_ID, [])
 		const wrapper = await mountList()
-
 		await openPopover(wrapper)
 
 		expect(
@@ -206,7 +200,6 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountList()
 		await openPopover(wrapper)
-
 		popoverButton(
 			t(
 				"editor.name-editor.reviewer-popover.request-review-screen-reader-hint",
@@ -262,13 +255,11 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountList()
 		await openPopover(wrapper)
-
 		popoverButton(
 			t(
 				"editor.name-editor.reviewer-popover.request-review-screen-reader-hint",
 			),
 		).click()
-
 		await settleMutations()
 
 		expect(raisedToasts()).toMatchObject([
@@ -288,7 +279,6 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountList()
 		await openPopover(wrapper)
-
 		popoverButton(
 			t("editor.name-editor.reviewer-popover.invite-remove-screen-reader-hint"),
 		).click()
@@ -339,11 +329,9 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountList()
 		await openPopover(wrapper)
-
 		popoverButton(
 			t("editor.name-editor.reviewer-popover.invite-remove-screen-reader-hint"),
 		).click()
-
 		await settleMutations()
 
 		expect(raisedToasts()).toMatchObject([
@@ -368,7 +356,6 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		])
 		seedReviewers(TARGET_BRANCH_ID, [])
 		const wrapper = await mountList()
-
 		await openPopover(wrapper)
 
 		expect(popoverText()).toContain("Ada")
@@ -387,7 +374,6 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		})
 		seedReviewers(BRANCH_ID, [])
 		seedReviewers(TARGET_BRANCH_ID, [])
-
 		const wrapper = await mountList()
 
 		expect(wrapper.text()).toBe("")
@@ -452,7 +438,6 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 			t("editor.name-editor.reviewer-popover.invite-button"),
 		).click()
 		await nextTick()
-
 		menuItem("Alan").click()
 
 		await vi.waitFor(() => {
@@ -469,7 +454,6 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		seedReviewers(BRANCH_ID, [{ userId: ADA, currentlyApproved: false }])
 		seedReviewers(TARGET_BRANCH_ID, [])
 		const wrapper = await mountList()
-
 		await openPopover(wrapper)
 
 		expect(
@@ -499,7 +483,6 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 			subscribe: subscribe,
 		} as unknown as WsState
 		await mountList()
-
 		handlers.forEach((handler) => {
 			handler()
 		})
@@ -519,7 +502,6 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		useWebSocketStateStore().state = {
 			subscribe: subscribe,
 		} as unknown as WsState
-
 		await mountList()
 
 		expect(subscribe).toHaveBeenCalledTimes(0)

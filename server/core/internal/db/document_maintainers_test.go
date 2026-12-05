@@ -56,7 +56,7 @@ func Test_agent_UpsertDocumentMaintainers(t *testing.T) {
 			users := prepUsers(t, db, 2)
 
 			require.NoError(t, db.UpsertDocumentMaintainers(
-				context.Background(),
+				t.Context(),
 				doc.ID,
 				doc.OrganizationID,
 				users[:1],
@@ -81,7 +81,7 @@ func Test_agent_UpsertDocumentMaintainers(t *testing.T) {
 			var err error
 
 			require.NotPanics(t, func() {
-				err = db.UpsertDocumentMaintainers(context.Background(), c.DocumentID, c.OrganizationID, c.MaintainerIDs)
+				err = db.UpsertDocumentMaintainers(t.Context(), c.DocumentID, c.OrganizationID, c.MaintainerIDs)
 			})
 			testutil.RequireEqualError(t, c.Err, err)
 
@@ -89,7 +89,7 @@ func Test_agent_UpsertDocumentMaintainers(t *testing.T) {
 				return
 			}
 
-			res, err := db.FetchDocumentMaintainers(context.Background(), c.DocumentID, c.OrganizationID)
+			res, err := db.FetchDocumentMaintainers(t.Context(), c.DocumentID, c.OrganizationID)
 			require.NoError(t, err)
 			assert.ElementsMatch(t, c.Result, res)
 		})
@@ -124,7 +124,7 @@ func Test_agent_FetchDocumentMaintainers(t *testing.T) {
 			doc := prepDocuments(t, db, 1, nil)[0]
 			users := prepUsers(t, db, 2)
 
-			require.NoError(t, db.UpsertDocumentMaintainers(context.Background(), doc.ID, doc.OrganizationID, users))
+			require.NoError(t, db.UpsertDocumentMaintainers(t.Context(), doc.ID, doc.OrganizationID, users))
 
 			return tcase{
 				DocumentID:     doc.ID,
@@ -141,7 +141,7 @@ func Test_agent_FetchDocumentMaintainers(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {

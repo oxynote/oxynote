@@ -32,7 +32,6 @@ describe("useGitHubAPI", { concurrent: false }, () => {
 				configured: true,
 			}))
 			const api = makeGitHubAPI()
-
 			const result = await api.fetchGitHubConnectionStatus.refresh()
 
 			expect(result.data).toEqual({ connected: true, configured: true })
@@ -51,7 +50,6 @@ describe("useGitHubAPI", { concurrent: false }, () => {
 				configured: true,
 			}))
 			const api = makeGitHubAPI()
-
 			await flushPromises()
 
 			expect(statusCalls).toHaveLength(0)
@@ -82,7 +80,6 @@ describe("useGitHubAPI", { concurrent: false }, () => {
 				url: "https://github.test/i",
 			}))
 			const api = makeGitHubAPI()
-
 			const result = await api.fetchGitHubInstallURL()
 
 			expect(result).toEqual({ url: "https://github.test/i" })
@@ -98,7 +95,6 @@ describe("useGitHubAPI", { concurrent: false }, () => {
 				() => ({}),
 			)
 			const api = makeGitHubAPI()
-
 			await api.connectGitHub.mutateAsync(new URLSearchParams({ code: "c1" }))
 
 			expect(connectCalls).toHaveLength(1)
@@ -112,7 +108,6 @@ describe("useGitHubAPI", { concurrent: false }, () => {
 				() => ({}),
 			)
 			const api = makeGitHubAPI()
-
 			await api.connectGitHub.mutateAsync(new URLSearchParams())
 
 			expect(connectCalls).toHaveLength(1)
@@ -131,7 +126,6 @@ describe("useGitHubAPI", { concurrent: false }, () => {
 			const deleteCalls = mockEndpoint("DELETE", "/api/github", () => ({}))
 			const api = makeGitHubAPI()
 			await api.fetchGitHubConnectionStatus.refresh()
-
 			await api.disconnectGitHub.mutateAsync()
 
 			expect(deleteCalls).toHaveLength(1)
@@ -225,7 +219,6 @@ describe("useGitHubAPI", { concurrent: false }, () => {
 				() => [],
 			)
 			const api = makeGitHubAPI()
-
 			const result = await api.fetchGitHubRepositories.refresh()
 
 			expect(result.data).toEqual([])
@@ -244,7 +237,6 @@ describe("useGitHubAPI", { concurrent: false }, () => {
 				{ name: "acme" },
 			])
 			const api = makeGitHubAPI()
-
 			const result = await api.fetchGitHubRepositories.refresh()
 
 			expect(result.data).toEqual([{ name: "acme" }])
@@ -270,7 +262,6 @@ describe("useGitHubAPI", { concurrent: false }, () => {
 			const branches = runInApp(() =>
 				api.useFetchGitHubBranchesByRepositoryName("acme"),
 			)
-
 			const result = await branches.refresh()
 
 			expect(result.data).toEqual([])
@@ -287,7 +278,6 @@ describe("useGitHubAPI", { concurrent: false }, () => {
 			const branches = runInApp(() =>
 				api.useFetchGitHubBranchesByRepositoryName(null),
 			)
-
 			const result = await branches.refresh()
 
 			expect(result.data).toEqual([])
@@ -308,7 +298,6 @@ describe("useGitHubAPI", { concurrent: false }, () => {
 			const branches = runInApp(() =>
 				api.useFetchGitHubBranchesByRepositoryName("acme"),
 			)
-
 			const result = await branches.refresh()
 
 			expect(result.data).toEqual(["main", "dev"])
@@ -334,7 +323,6 @@ describe("useGitHubAPI", { concurrent: false }, () => {
 			const tree = runInApp(() =>
 				api.useFetchGitHubFileTreeByRepositoryNameAndBranch("acme", "main"),
 			)
-
 			const result = await tree.refresh()
 
 			expect(result.data).toEqual([])
@@ -353,7 +341,6 @@ describe("useGitHubAPI", { concurrent: false }, () => {
 			const tree = runInApp(() =>
 				api.useFetchGitHubFileTreeByRepositoryNameAndBranch(null, "main"),
 			)
-
 			const result = await tree.refresh()
 
 			expect(result.data).toEqual([])
@@ -374,7 +361,6 @@ describe("useGitHubAPI", { concurrent: false }, () => {
 			const tree = runInApp(() =>
 				api.useFetchGitHubFileTreeByRepositoryNameAndBranch("acme", "main"),
 			)
-
 			const result = await tree.refresh()
 
 			expect(result.data).toEqual([{ path: "README.md" }])
@@ -399,7 +385,6 @@ describe("useGitHubAPI", { concurrent: false }, () => {
 			const tree = runInApp(() =>
 				api.useFetchGitHubFileTreeByRepositoryNameAndBranch("acme", null),
 			)
-
 			await tree.refresh()
 
 			expect(treeCalls).toHaveLength(1)

@@ -190,7 +190,6 @@ describe("<ContentEditor>", { concurrent: false }, () => {
 		}, WAIT_FOR_OPTIONS)
 		const editor = wrapper.emitted("editor-ready")?.[0]?.[0] as Editor
 		const disableCollaboration = vi.fn()
-
 		editor.emit("contentError", {
 			editor,
 			error: new Error("invalid content"),
@@ -232,7 +231,6 @@ describe("<ContentEditor>", { concurrent: false }, () => {
 
 	it("marks itself read-only in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountEditor()
 
 		expect(wrapper.classes()).toContain("editor-not-editable")
@@ -240,7 +238,6 @@ describe("<ContentEditor>", { concurrent: false }, () => {
 
 	it("marks itself read-only while a diff is shown", async ({ expect }) => {
 		useEditorStore().setReviewableDiffActive(true)
-
 		const wrapper = await mountEditor()
 
 		expect(wrapper.classes()).toContain("editor-not-editable")
@@ -369,7 +366,6 @@ describe("<ContentEditor>", { concurrent: false }, () => {
 			expect(wrapper.emitted("editor-ready")).toHaveLength(1)
 		}, WAIT_FOR_OPTIONS)
 		editorOf(wrapper).commands.setTextSelection(3)
-
 		wrapper.unmount()
 
 		expect(editingNodeUid(branch)).toBeNull()
@@ -383,7 +379,6 @@ describe("<ContentEditor>", { concurrent: false }, () => {
 			expect(wrapper.emitted("editor-ready")).toHaveLength(1)
 		}, WAIT_FOR_OPTIONS)
 		const called = watchCommands(editorOf(wrapper))
-
 		await wrapper.setProps({
 			activeBranchHooks: [
 				{

@@ -35,6 +35,7 @@ import {
 	SPLIT_DOCUMENTATION_RIGHT_SIDE_NAME,
 	TITLED_CODE_BLOCK_NAME,
 	CALLOUT_BLOCK_NAME,
+	TABLE_NAME,
 } from "../blocks/node-names"
 
 type NodeName =
@@ -47,6 +48,7 @@ type NodeName =
 	| typeof FILE_BLOCK_NAME
 	| typeof FIGMA_BLOCK_NAME
 	| typeof TITLED_CODE_BLOCK_NAME
+	| typeof TABLE_NAME
 	| "text"
 
 // only the node types the two position helpers branch on: everything
@@ -66,6 +68,7 @@ const schema = new Schema<NodeName>({
 		[FILE_BLOCK_NAME]: { group: "block", atom: true },
 		[FIGMA_BLOCK_NAME]: { group: "block", atom: true },
 		[TITLED_CODE_BLOCK_NAME]: { group: "block", content: "text*" },
+		[TABLE_NAME]: { group: "block", content: "text*" },
 		text: { group: "inline" },
 	},
 })
@@ -100,6 +103,7 @@ describe("DRAG_COMPOSITE_DRAG_NODES", () => {
 		{ typeName: TITLED_CODE_BLOCK_NAME, expected: true },
 		{ typeName: SPLIT_DOCUMENTATION_PARAMETER_LIST_ITEM_NAME, expected: true },
 		{ typeName: CALLOUT_BLOCK_NAME, expected: true },
+		{ typeName: TABLE_NAME, expected: true },
 		{ typeName: METRIC_BLOCK_NAME, expected: true },
 		{ typeName: LOG_BLOCK_NAME, expected: true },
 		{ typeName: "taskItem", expected: true },
@@ -119,7 +123,7 @@ describe("DRAG_COMPOSITE_DRAG_NODES", () => {
 	it("absorbs both list item flavours so their children are not targets", ({
 		expect,
 	}) => {
-		expect([...DRAG_COMPOSITE_DRAG_NODES]).toHaveLength(8)
+		expect([...DRAG_COMPOSITE_DRAG_NODES]).toHaveLength(9)
 	})
 })
 
@@ -304,6 +308,15 @@ describe("gapZoneConfigByType", () => {
 		{
 			name: "callout block gaps are a plain row",
 			childNodeType: CALLOUT_BLOCK_NAME,
+			expected: {
+				height: "1.5rem",
+				includeBeforeFirst: true,
+				debugColor: "rgba(128, 0, 64, 0.2)",
+			},
+		},
+		{
+			name: "table gaps are a plain row",
+			childNodeType: TABLE_NAME,
 			expected: {
 				height: "1.5rem",
 				includeBeforeFirst: true,
@@ -551,6 +564,12 @@ describe("cursorOffsetByType", () => {
 			expected: { before: 10, after: -7 },
 		},
 		{
+			name: "table",
+			nodeTypeName: TABLE_NAME,
+			indentationLevel: 0,
+			expected: { before: 10, after: -7 },
+		},
+		{
 			name: "blockquote",
 			nodeTypeName: "blockquote",
 			indentationLevel: 0,
@@ -722,6 +741,7 @@ describe("DRAGGABLE_NODE_TYPES", () => {
 		{ typeName: "taskItem", expected: true },
 		{ typeName: "blockquote", expected: true },
 		{ typeName: CALLOUT_BLOCK_NAME, expected: true },
+		{ typeName: TABLE_NAME, expected: true },
 		{ typeName: CODE_BLOCK_NAME, expected: true },
 		{ typeName: TITLED_CODE_BLOCK_NAME, expected: true },
 		{ typeName: MERMAID_BLOCK_NAME, expected: true },
@@ -793,6 +813,7 @@ describe("DRAG_DISABLED_EXCEPT_RULES", () => {
 
 	it.for([
 		{ typeName: CALLOUT_BLOCK_NAME },
+		{ typeName: TABLE_NAME },
 		{ typeName: METRIC_BLOCK_NAME },
 		{ typeName: "blockquote" },
 		{ typeName: SPLIT_DOCUMENTATION_PARAMETER_LIST_ITEM_NAME },
@@ -887,6 +908,11 @@ describe("handlePositionByNodeType", () => {
 			name: "titled code blocks drop by three pixels",
 			node: () => block(TITLED_CODE_BLOCK_NAME),
 			expected: { placement: "left-start", yOffset: 3, xOffset: 0 },
+		},
+		{
+			name: "tables drop by one pixel",
+			node: () => block(TABLE_NAME),
+			expected: { placement: "left-start", yOffset: 1, xOffset: 0 },
 		},
 		{
 			name: "unhandled node types keep the default offset",

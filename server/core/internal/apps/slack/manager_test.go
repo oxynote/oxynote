@@ -323,7 +323,7 @@ func Test_Manager_ExchangeCode(t *testing.T) {
 
 			man.client = client
 
-			res, err := man.ExchangeCode(context.Background(), "code")
+			res, err := man.ExchangeCode(t.Context(), "code")
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.ExchangeCalls, mt.GetTotalCallCount())
 
@@ -391,7 +391,7 @@ func Test_Manager_GetClient(t *testing.T) {
 				man.db = c.DB
 			}
 
-			client, err := man.GetClient(context.Background(), "team-1")
+			client, err := man.GetClient(t.Context(), "team-1")
 			testutil.AssertEqualError(t, c.Err, err)
 
 			ff := c.DB.FetchSlackAppByTeamIDCalls()
@@ -645,7 +645,7 @@ func Test_Manager_ProcessNotification(t *testing.T) {
 
 			man := newTestManager(t, db, interp)
 
-			man.ProcessNotification(context.Background(), notification.Notification{
+			man.ProcessNotification(t.Context(), notification.Notification{
 				UserID:         "user-1",
 				OrganizationID: "org-1",
 			})

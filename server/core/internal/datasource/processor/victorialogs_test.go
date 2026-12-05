@@ -282,7 +282,7 @@ func Test_VictoriaLogs_TestConnection(t *testing.T) {
 
 			t.Cleanup(func() { assert.NoError(t, vl.Close()) })
 
-			cs, err := vl.TestConnection(context.Background())
+			cs, err := vl.TestConnection(t.Context())
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -417,7 +417,7 @@ func Test_VictoriaLogs_Logs(t *testing.T) {
 			t.Parallel()
 
 			if c.Handler != nil {
-				res, err := NewVictoriaLogs(slog.New(slog.DiscardHandler), prepHTTPInput(t, "", c.Handler)).Logs(context.Background(), c.Query, c.Range, c.Page)
+				res, err := NewVictoriaLogs(slog.New(slog.DiscardHandler), prepHTTPInput(t, "", c.Handler)).Logs(t.Context(), c.Query, c.Range, c.Page)
 				testutil.AssertEqualError(t, c.Err, err)
 
 				if err != nil {
@@ -441,7 +441,7 @@ func Test_VictoriaLogs_Logs(t *testing.T) {
 					want := victoriaLogsCorpusWhere(c.Range, c.Match)
 
 					if c.WalkLimit == 0 {
-						res, err := vl.Logs(context.Background(), c.Query, c.Range, c.Page)
+						res, err := vl.Logs(t.Context(), c.Query, c.Range, c.Page)
 						require.NoError(t, err)
 						require.NotEmpty(t, res.Lines)
 
@@ -542,7 +542,7 @@ func Test_VictoriaLogs_LogsVolume(t *testing.T) {
 			t.Parallel()
 
 			if c.Handler != nil {
-				res, err := NewVictoriaLogs(slog.New(slog.DiscardHandler), prepHTTPInput(t, "", c.Handler)).LogsVolume(context.Background(), "", c.Range)
+				res, err := NewVictoriaLogs(slog.New(slog.DiscardHandler), prepHTTPInput(t, "", c.Handler)).LogsVolume(t.Context(), "", c.Range)
 				testutil.AssertEqualError(t, c.Err, err)
 
 				if err != nil {
@@ -564,7 +564,7 @@ func Test_VictoriaLogs_LogsVolume(t *testing.T) {
 				t.Run(v, func(t *testing.T) {
 					t.Parallel()
 
-					res, err := prepVictoriaLogs(t, v).LogsVolume(context.Background(), "", c.Range)
+					res, err := prepVictoriaLogs(t, v).LogsVolume(t.Context(), "", c.Range)
 					require.NoError(t, err)
 
 					got := map[string]float64{}
@@ -635,7 +635,7 @@ func Test_VictoriaLogs_LogFields(t *testing.T) {
 			t.Parallel()
 
 			if c.Handler != nil {
-				res, err := NewVictoriaLogs(slog.New(slog.DiscardHandler), prepHTTPInput(t, "", c.Handler)).LogFields(context.Background(), c.Query, _logsWindow)
+				res, err := NewVictoriaLogs(slog.New(slog.DiscardHandler), prepHTTPInput(t, "", c.Handler)).LogFields(t.Context(), c.Query, _logsWindow)
 				testutil.AssertEqualError(t, c.Err, err)
 
 				if err != nil {
@@ -651,7 +651,7 @@ func Test_VictoriaLogs_LogFields(t *testing.T) {
 				t.Run(v, func(t *testing.T) {
 					t.Parallel()
 
-					res, err := prepVictoriaLogs(t, v).LogFields(context.Background(), c.Query, _logsWindow)
+					res, err := prepVictoriaLogs(t, v).LogFields(t.Context(), c.Query, _logsWindow)
 					require.NoError(t, err)
 					assert.Equal(t, c.Result, res)
 				})
@@ -737,7 +737,7 @@ func Test_VictoriaLogs_LogFieldValues(t *testing.T) {
 
 			if c.Handler != nil {
 				res, err := NewVictoriaLogs(slog.New(slog.DiscardHandler), prepHTTPInput(t, "", c.Handler)).
-					LogFieldValues(context.Background(), c.Field, c.Query, _logsWindow)
+					LogFieldValues(t.Context(), c.Field, c.Query, _logsWindow)
 				testutil.AssertEqualError(t, c.Err, err)
 
 				if err != nil {
@@ -759,7 +759,7 @@ func Test_VictoriaLogs_LogFieldValues(t *testing.T) {
 				t.Run(v, func(t *testing.T) {
 					t.Parallel()
 
-					res, err := prepVictoriaLogs(t, v).LogFieldValues(context.Background(), c.Field, c.Query, _logsWindow)
+					res, err := prepVictoriaLogs(t, v).LogFieldValues(t.Context(), c.Field, c.Query, _logsWindow)
 					require.NoError(t, err)
 
 					got := map[string]int64{}
@@ -918,7 +918,7 @@ func Test_VictoriaLogs_fetchLines(t *testing.T) {
 			})
 
 			lines, err := NewVictoriaLogs(slog.New(slog.DiscardHandler), prepHTTPInput(t, target, h)).
-				fetchLines(c.Query, c.Range.To)(context.Background(), c.Range.From, c.Range.To, c.Limit, c.Order)
+				fetchLines(c.Query, c.Range.To)(t.Context(), c.Range.From, c.Range.To, c.Limit, c.Order)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -995,7 +995,7 @@ func Test_VictoriaLogs_fetchStoredRows(t *testing.T) {
 			var buf bytes.Buffer
 
 			res := NewVictoriaLogs(slog.New(slog.NewTextHandler(&buf, nil)), prepHTTPInput(t, "", c.Handler)).
-				fetchStoredRows(context.Background(), c.Rows)
+				fetchStoredRows(t.Context(), c.Rows)
 
 			if c.Logged == "" {
 				assert.Empty(t, buf.String())
@@ -1047,7 +1047,7 @@ func Test_VictoriaLogs_fetchRows(t *testing.T) {
 			t.Parallel()
 
 			res, err := NewVictoriaLogs(slog.New(slog.DiscardHandler), prepHTTPInput(t, "", c.Handler)).
-				fetchRows(context.Background(), http.MethodPost, url.Values{"query": {"error"}})
+				fetchRows(t.Context(), http.MethodPost, url.Values{"query": {"error"}})
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

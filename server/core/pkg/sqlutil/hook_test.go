@@ -44,7 +44,7 @@ func Test_Hooks_Before(t *testing.T) {
 		queriesCounter: cv,
 	}
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	nctx, err := h.Before(ctx, "query")
 	require.NoError(t, err)
@@ -84,7 +84,7 @@ func Test_Hooks_OnError(t *testing.T) {
 				errorHandler: c.ErrorHandler,
 			}
 
-			testutil.AssertEqualError(t, c.Err, h.OnError(context.Background(), c.Inp, "query"))
+			testutil.AssertEqualError(t, c.Err, h.OnError(t.Context(), c.Inp, "query"))
 		})
 	}
 }
@@ -95,13 +95,13 @@ func Test_Hooks_After(t *testing.T) {
 		Calls   int
 	}{
 		"Context without start time": {
-			Context: context.Background(),
+			Context: t.Context(),
 		},
 		"Duration below threshold": {
-			Context: context.WithValue(context.Background(), _timeKey, timeutil.Now()),
+			Context: context.WithValue(t.Context(), _timeKey, timeutil.Now()),
 		},
 		"Duration above threshold": {
-			Context: context.WithValue(context.Background(), _timeKey, timeutil.Now().Add(-time.Hour*2)),
+			Context: context.WithValue(t.Context(), _timeKey, timeutil.Now().Add(-time.Hour*2)),
 			Calls:   1,
 		},
 	}

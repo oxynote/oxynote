@@ -36,10 +36,9 @@ server picks it up for free.
   `HookManager` and `VariableManager`, which announce the change as for
   the HTTP handler (hooks also record history); `decodeHookSettings`
   switches on type into the processor's own struct.
-- **Content is markup** (`markup/`): `get_document` renders XML with ids,
-  writes `markup.Build` it against the stored tree (a kept id keeps its
-  uid, unchanged content keeps the stored node) and report from the build,
-  never a re-read.
+- **Content is markup** (`markup/`): `get_document` renders XML with ids
+  and stores the caller's base; writes `markup.Build` against it
+  (`FetchBaseBlock`) and report from the build, never a re-read.
 - **Branches are addressed by id, always.** Every content tool requires
   `branch_id`; listings carry the ids; `FetchDocumentByBranchID` refuses a
   branch of another document; an unknown id is refused naming the
@@ -81,10 +80,8 @@ server picks it up for free.
   and annotations.
 
 Tool descriptions stand alone (an MCP client may never show the prompt):
-what it does and returns, when to use it and which sibling instead, and the
-failure it hits. Each argument gets one sentence. Optionality, fixed
-defaults and ranges are schema keywords, not prose. Nothing about
-confirmation. Plain sentences, no semicolons, caps or em dashes, British
-spelling. `tools/testdata/tool_schemas.golden` pins them; regenerate with
-`UPDATE_GOLDEN=1 go test -run Test_Info_toEino ./internal/assistant/tools/`
-and review its diff.
+what it does, any result its name does not imply, when to use it and which
+sibling instead, and the failure it hits. Each argument gets one sentence.
+Optionality, fixed defaults and ranges are schema keywords, not prose.
+Nothing about confirmation. Plain sentences, no semicolons, caps or em
+dashes, British spelling. `tools/testdata/tool_schemas.golden` pins them.

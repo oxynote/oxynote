@@ -37,7 +37,6 @@ describe("<LinkCreateMenu>", () => {
 	it("creates a link for the address the reader typed", async ({ expect }) => {
 		const { wrapper, commands } = await mountMenu()
 		await typeUrl(wrapper, "oxynote.test/docs")
-
 		await pressKey(wrapper, "Enter")
 
 		expect(commandNames(commands)).toEqual(["focus", "setLink", "run"])
@@ -64,7 +63,6 @@ describe("<LinkCreateMenu>", () => {
 	it("closes itself once the link is made", async ({ expect }) => {
 		const { wrapper } = await mountMenu()
 		await typeUrl(wrapper, "oxynote.test")
-
 		await pressKey(wrapper, "Enter")
 
 		expect(wrapper.emitted("close")).toHaveLength(1)
@@ -74,7 +72,6 @@ describe("<LinkCreateMenu>", () => {
 	it("creates nothing for a blank address", async ({ expect }) => {
 		const { wrapper, commands } = await mountMenu()
 		await typeUrl(wrapper, "   ")
-
 		await pressKey(wrapper, "Enter")
 
 		expect(commands).toEqual([])
@@ -84,7 +81,6 @@ describe("<LinkCreateMenu>", () => {
 	it("abandons the link on escape", async ({ expect }) => {
 		const { wrapper, commands } = await mountMenu()
 		await typeUrl(wrapper, "oxynote.test")
-
 		await pressKey(wrapper, "Escape")
 
 		expect(commands).toEqual([])
@@ -93,7 +89,6 @@ describe("<LinkCreateMenu>", () => {
 
 	it("stays open on any other key", async ({ expect }) => {
 		const { wrapper } = await mountMenu()
-
 		await pressKey(wrapper, "a")
 
 		expect(wrapper.emitted("close")).toBeUndefined()
@@ -102,7 +97,6 @@ describe("<LinkCreateMenu>", () => {
 	it("abandons the link from its close button", async ({ expect }) => {
 		const { wrapper, commands } = await mountMenu()
 		await typeUrl(wrapper, "oxynote.test")
-
 		await wrapper.get("button").trigger("click")
 
 		expect(commands).toEqual([])

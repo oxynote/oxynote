@@ -38,7 +38,7 @@ const mocks = vi.hoisted(() => {
 	const getCookieMock = vi.fn(() => "; ")
 	const registerAuthIpcHandlersMock = vi.fn()
 	const registerFileDownloadIpcHandlerMock = vi.fn()
-	const existsSyncMock = vi.fn(() => false)
+	const statSyncMock = vi.fn()
 	const readFileSyncMock = vi.fn(() => "")
 
 	class BrowserWindowMock {
@@ -81,7 +81,7 @@ const mocks = vi.hoisted(() => {
 		getCookieMock,
 		registerAuthIpcHandlersMock,
 		registerFileDownloadIpcHandlerMock,
-		existsSyncMock,
+		statSyncMock,
 		readFileSyncMock,
 		BrowserWindowMock,
 	}
@@ -139,7 +139,7 @@ vi.mock("./file-download", () => ({
 }))
 
 vi.mock("node:fs", () => ({
-	existsSync: mocks.existsSyncMock,
+	statSync: mocks.statSyncMock,
 	readFileSync: mocks.readFileSyncMock,
 }))
 
@@ -217,7 +217,6 @@ describe("main", { concurrent: false }, () => {
 
 	it("quits immediately under squirrel startup", async () => {
 		state.squirrelStartup = true
-
 		await importMain({ ready: false })
 
 		expect(mocks.quitMock).toHaveBeenCalledTimes(1)
@@ -329,7 +328,6 @@ describe("main", { concurrent: false }, () => {
 			mocks.ipcHandleMock,
 			"shell:openExternal",
 		) as (event: unknown, url: string) => Promise<void>
-
 		await openExternal({}, input)
 
 		expect(mocks.openExternalMock.mock.calls).toEqual(expected ? [[input]] : [])
@@ -353,7 +351,6 @@ describe("main", { concurrent: false }, () => {
 
 		it("appends the relaxed dev policy to existing headers", async () => {
 			await importMain()
-
 			const response = receivedHeaders({ "X-Existing": ["1"] })
 
 			expect(response.responseHeaders["X-Existing"]).toEqual(["1"])
@@ -366,7 +363,6 @@ describe("main", { concurrent: false }, () => {
 		it("allows the inline scripts of the bundled index.html by hash when packaged", async () => {
 			mocks.readFileSyncMock.mockReturnValue(bundledIndexHtml)
 			await importMain({ packaged: true })
-
 			const response = receivedHeaders({})
 
 			expect(response.responseHeaders["Content-Security-Policy"]).toEqual([
@@ -384,7 +380,6 @@ describe("main", { concurrent: false }, () => {
 				'<html><head><script type="module" src="/_nuxt/entry.js"></script></head></html>',
 			)
 			await importMain({ packaged: true })
-
 			const response = receivedHeaders({})
 
 			expect(response.responseHeaders["Content-Security-Policy"]).toEqual([
@@ -442,7 +437,6 @@ describe("main", { concurrent: false }, () => {
 			},
 		])("leaves auth endpoint requests $name untouched", async ({ input }) => {
 			await importMain()
-
 			const headers = injectedHeaders(input, { Accept: "application/json" })
 
 			expect(headers).toEqual({ Accept: "application/json" })
@@ -452,7 +446,6 @@ describe("main", { concurrent: false }, () => {
 		it("passes requests through when no session cookie exists", async () => {
 			await importMain()
 			mocks.getCookieMock.mockReturnValue("; ")
-
 			const headers = injectedHeaders("http://test.local/api/documents", {})
 
 			expect(headers).toEqual({})
@@ -461,7 +454,6 @@ describe("main", { concurrent: false }, () => {
 		it("injects the session cookie and drops stale auth cookies", async () => {
 			await importMain()
 			mocks.getCookieMock.mockReturnValue("; auth.session_token=fresh")
-
 			const headers = injectedHeaders("http://test.local/api/documents", {
 				cookie: "i18n_redirected=en; auth.session_token=stale; foo=bar",
 			})
@@ -474,7 +466,6 @@ describe("main", { concurrent: false }, () => {
 		it("sets the cookie header when the request has none", async () => {
 			await importMain()
 			mocks.getCookieMock.mockReturnValue("; auth.session_token=fresh")
-
 			const headers = injectedHeaders("ws://test.local/hocuspocus", {
 				"User-Agent": "test",
 			})
@@ -502,13 +493,14 @@ describe("main", { concurrent: false }, () => {
 
 		it("serves existing files from the renderer bundle", async () => {
 			await importMain({ packaged: true })
-			mocks.existsSyncMock.mockReturnValue(true)
+			mocks.statSyncMock.mockReturnValue({ isFile: () => true })
 			const candidate = path.join(rendererDist, "/assets/app.js")
-
 			const result = protocolHandler()({ url: "oxynote://app/assets/app.js" })
 
 			await expect(result).resolves.toBe(mocks.responseMarker)
-			expect(mocks.existsSyncMock).toHaveBeenCalledWith(candidate)
+			expect(mocks.statSyncMock).toHaveBeenCalledWith(candidate, {
+				throwIfNoEntry: false,
+			})
 			expect(mocks.netFetchMock).toHaveBeenCalledTimes(1)
 			expect(mocks.netFetchMock).toHaveBeenCalledWith(
 				pathToFileURL(candidate).toString(),
@@ -517,9 +509,8 @@ describe("main", { concurrent: false }, () => {
 
 		it("serves index.html for the root path", async () => {
 			await importMain({ packaged: true })
-			mocks.existsSyncMock.mockReturnValue(true)
+			mocks.statSyncMock.mockReturnValue({ isFile: () => true })
 			const candidate = path.join(rendererDist, "/index.html")
-
 			const result = protocolHandler()({ url: "oxynote://app/" })
 
 			await expect(result).resolves.toBe(mocks.responseMarker)
@@ -530,8 +521,7 @@ describe("main", { concurrent: false }, () => {
 
 		it("falls back to index.html for unresolved paths", async () => {
 			await importMain({ packaged: true })
-			mocks.existsSyncMock.mockReturnValue(false)
-
+			mocks.statSyncMock.mockReturnValue(undefined)
 			const result = protocolHandler()({ url: "oxynote://app/notes/123" })
 
 			await expect(result).resolves.toBe(mocks.responseMarker)
@@ -539,6 +529,27 @@ describe("main", { concurrent: false }, () => {
 				pathToFileURL(path.join(rendererDist, "index.html")).toString(),
 			)
 		})
+
+		it.for(["/login", "/signup"])(
+			"falls back to index.html when %s is a folder",
+			async (route) => {
+				await importMain({ packaged: true })
+				mocks.statSyncMock.mockReturnValue({ isFile: () => false })
+
+				const result = protocolHandler()({ url: `oxynote://app${route}` })
+
+				await expect(result).resolves.toBe(mocks.responseMarker)
+				expect(mocks.statSyncMock).toHaveBeenCalledTimes(1)
+				expect(mocks.statSyncMock).toHaveBeenCalledWith(
+					path.join(rendererDist, route),
+					{ throwIfNoEntry: false },
+				)
+				expect(mocks.netFetchMock).toHaveBeenCalledTimes(1)
+				expect(mocks.netFetchMock).toHaveBeenCalledWith(
+					pathToFileURL(path.join(rendererDist, "index.html")).toString(),
+				)
+			},
+		)
 	})
 
 	describe("window creation", () => {
@@ -601,7 +612,6 @@ describe("main", { concurrent: false }, () => {
 				"will-navigate",
 			) as (event: { preventDefault: () => void }, url: string) => void
 			const preventDefault = vi.fn()
-
 			handler({ preventDefault }, "https://example.com/page")
 
 			expect(preventDefault).toHaveBeenCalledTimes(1)
@@ -618,7 +628,6 @@ describe("main", { concurrent: false }, () => {
 				"will-navigate",
 			) as (event: { preventDefault: () => void }, url: string) => void
 			const preventDefault = vi.fn()
-
 			handler({ preventDefault }, "ftp://example.com/file")
 
 			expect(preventDefault).toHaveBeenCalledTimes(1)
@@ -632,7 +641,6 @@ describe("main", { concurrent: false }, () => {
 				"will-navigate",
 			) as (event: { preventDefault: () => void }, url: string) => void
 			const preventDefault = vi.fn()
-
 			handler({ preventDefault }, "http://localhost:3000/docs")
 
 			expect(preventDefault).toHaveBeenCalledTimes(0)
@@ -684,7 +692,6 @@ describe("main", { concurrent: false }, () => {
 
 		it("quits when the last window closes on non-mac platforms", async () => {
 			await importMain()
-
 			invokeOnPlatform("win32")
 
 			expect(mocks.quitMock).toHaveBeenCalledTimes(1)
@@ -692,7 +699,6 @@ describe("main", { concurrent: false }, () => {
 
 		it("keeps running when the last window closes on macOS", async () => {
 			await importMain()
-
 			invokeOnPlatform("darwin")
 
 			expect(mocks.quitMock).toHaveBeenCalledTimes(0)

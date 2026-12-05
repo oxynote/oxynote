@@ -41,7 +41,7 @@ require (
 	github.com/jellydator/xync v0.0.0-20240601154136-0f038e166df4
 	github.com/jmoiron/sqlx v1.4.0
 	github.com/lann/builder v0.0.0-20180802200727-47ae307949d0
-	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/orlangure/gnomock v0.32.1-0.20260413153725-5ce19d18d84a
 	github.com/oxynote/wetsocks v0.1.0
 	github.com/pressly/goose/v3 v3.30.2

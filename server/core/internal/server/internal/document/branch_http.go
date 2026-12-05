@@ -5,6 +5,7 @@ import (
 
 	"github.com/guregu/null/v5"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook/manager"
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
@@ -40,7 +41,7 @@ func (h *Handler) UpdateDocumentBranch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if doc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -66,6 +67,13 @@ func (h *Handler) UpdateDocumentBranch(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
 
 	if err := tx.UpdateDocumentBranchMetadata(r.Context(), ndoc); err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	entries := activity.NewBranchUpdated(activity.UserActor(session.UserID), *doc, ndoc)
+
+	if err := tx.InsertDocumentActivityEntries(r.Context(), entries...); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -140,7 +148,7 @@ func (h *Handler) FetchDocumentBranchByIDUnsafe(w http.ResponseWriter, r *http.R
 	}
 
 	if doc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -174,7 +182,7 @@ func (h *Handler) UpdateDocumentBranchByIDUnsafe(w http.ResponseWriter, r *http.
 	}
 
 	if doc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -227,6 +235,20 @@ func (h *Handler) UpdateDocumentBranchByIDUnsafe(w http.ResponseWriter, r *http.
 			httpserver.RespondError(h.log, w, err)
 			return
 		}
+	}
+
+	editors, entries := activity.NewPersistActivity(*doc, ndoc, ui)
+
+	if len(editors) > 0 {
+		if err = tx.RecordDocumentContentEdit(r.Context(), ndoc, editors); err != nil {
+			httpserver.RespondError(h.log, w, err)
+			return
+		}
+	}
+
+	if err = tx.InsertDocumentActivityEntries(r.Context(), entries...); err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
 	}
 
 	maintainers, err := tx.FetchDocumentMaintainers(r.Context(), doc.ID, doc.OrganizationID)
@@ -320,7 +342,7 @@ func (h *Handler) MergeBranches(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if fromDoc.ID != id || toDoc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -372,6 +394,13 @@ func (h *Handler) MergeBranches(w http.ResponseWriter, r *http.Request) {
 		true,
 	)
 	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	entries := activity.NewBranchMerged(activity.UserActor(session.UserID), *fromDoc, ndoc)
+
+	if err = tx.InsertDocumentActivityEntries(r.Context(), entries...); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -472,7 +501,7 @@ func (h *Handler) CreateDocumentBranch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if sourceDoc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -518,6 +547,13 @@ func (h *Handler) CreateDocumentBranch(w http.ResponseWriter, r *http.Request) {
 		true,
 	)
 	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	entries := activity.NewBranchForked(activity.UserActor(session.UserID), *sourceDoc, newDoc)
+
+	if err = tx.InsertDocumentActivityEntries(r.Context(), entries...); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -574,7 +610,7 @@ func (h *Handler) DeleteDocumentBranch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if branchDoc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -663,7 +699,7 @@ func (h *Handler) RecordDocumentBranchView(w http.ResponseWriter, r *http.Reques
 	}
 
 	if doc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -714,7 +750,7 @@ func (h *Handler) FetchDocumentBranchViews(w http.ResponseWriter, r *http.Reques
 	}
 
 	if doc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -770,7 +806,7 @@ func (h *Handler) SearchDocumentBranch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if doc.ID != id {
-		httpserver.RespondError(h.log, w, ErrBranchMismatch)
+		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 

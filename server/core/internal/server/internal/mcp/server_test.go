@@ -7,6 +7,7 @@ import (
 
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 	toolsMock "github.com/oxynote/oxynote/server/core/internal/assistant/tools/_mock"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -112,7 +113,7 @@ func Test_Handler_server(t *testing.T) {
 				require.True(t, ok)
 				assert.NotContains(t, schema, "required")
 			},
-			FetchDocumentTreeCalls: _serverBuilds,
+			FetchDocumentTreeCalls: 1,
 		},
 		"Write scope lists the write tools": {
 			Role:   org.RoleEditor,
@@ -123,7 +124,7 @@ func Test_Handler_server(t *testing.T) {
 			Role:                   org.RoleEditor,
 			Scopes:                 []string{ScopeDocumentRead, ScopeDocumentWrite},
 			Names:                  slices.Concat(_readToolNames, _writeToolNames),
-			FetchDocumentTreeCalls: _serverBuilds,
+			FetchDocumentTreeCalls: 1,
 		},
 		// a data-source tool reaches the wire as a read that reaches
 		// outside Oxynote.
@@ -160,7 +161,7 @@ func Test_Handler_server(t *testing.T) {
 			Role:                   org.RoleViewer,
 			Scopes:                 []string{ScopeDocumentRead, ScopeDocumentWrite, ScopeDataSourceRead},
 			Names:                  slices.Concat(_readToolNames, _dataSourceToolNames, []string{"set_variable_value"}),
-			FetchDocumentTreeCalls: _serverBuilds,
+			FetchDocumentTreeCalls: 1,
 		},
 		"Unknown role lists no tools": {
 			Role:   "owner",
@@ -171,7 +172,7 @@ func Test_Handler_server(t *testing.T) {
 			Role:                   org.RoleEditor,
 			Scopes:                 []string{ScopeDocumentRead, ScopeDataSourceRead},
 			Names:                  slices.Concat(_readToolNames, _dataSourceToolNames),
-			FetchDocumentTreeCalls: _serverBuilds,
+			FetchDocumentTreeCalls: 1,
 		},
 	}
 
@@ -180,7 +181,7 @@ func Test_Handler_server(t *testing.T) {
 			t.Parallel()
 
 			man := &ManagerMock{
-				ToolSetFunc: func(_, _ string, role org.Role) *tools.Set {
+				ToolSetFunc: func(_ string, _ activity.Actor, role org.Role) *tools.Set {
 					return stubSet(&toolsMock.DB{}, role)
 				},
 			}
@@ -221,11 +222,11 @@ func Test_Handler_server(t *testing.T) {
 			}
 
 			toolSetCalls := man.ToolSetCalls()
-			require.Len(t, toolSetCalls, _serverBuilds)
+			require.Len(t, toolSetCalls, 1)
 
 			for _, call := range toolSetCalls {
 				assert.Equal(t, "org1", call.OrgID)
-				assert.Equal(t, "user1", call.UserID)
+				assert.Equal(t, activity.MCPActor("user1", "client1"), call.Actor)
 				assert.Equal(t, c.Role, call.Role)
 			}
 

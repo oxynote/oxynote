@@ -72,7 +72,6 @@ describe("<MermaidPreview>", { concurrent: false }, () => {
 
 	it("reports that the diagram engine is still loading", async ({ expect }) => {
 		mermaid.isLoading.value = true
-
 		const wrapper = await mountPreview("")
 
 		expect(wrapper.text()).toContain(t("editor.mermaid.preview.loading"))
@@ -80,7 +79,6 @@ describe("<MermaidPreview>", { concurrent: false }, () => {
 
 	it("reports a diagram engine that failed to load", async ({ expect }) => {
 		mermaid.loadError.value = "network down"
-
 		const wrapper = await mountPreview("")
 
 		expect(wrapper.text()).toContain(t("editor.mermaid.preview.load-error"))
@@ -111,7 +109,6 @@ describe("<MermaidPreview>", { concurrent: false }, () => {
 		mermaid.render.mockResolvedValue({
 			svg: "<svg><text>kept</text><script>alert(1)</script></svg>",
 		})
-
 		const wrapper = await mountPreview("graph TD; A-->B;")
 
 		await vi.waitFor(() => {
@@ -132,7 +129,6 @@ describe("<MermaidPreview>", { concurrent: false }, () => {
 
 	it("reports a diagram the engine could not draw", async ({ expect }) => {
 		mermaid.render.mockResolvedValue({ error: "syntax error in graph" })
-
 		const wrapper = await mountPreview("graph TD; A-->")
 
 		await vi.waitFor(() => {
@@ -148,7 +144,6 @@ describe("<MermaidPreview>", { concurrent: false }, () => {
 				resolveRender = resolve
 			}),
 		)
-
 		const wrapper = await mountPreview("graph TD; A-->B;")
 
 		expect(wrapper.get(".mermaid-preview").classes()).toContain("opacity-0")
@@ -267,7 +262,6 @@ describe("<MermaidPreview>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		mermaid.render.mockResolvedValue({ error: "syntax error in graph" })
-
 		const wrapper = await mountPreview("graph TD; A-->", "settle-error")
 
 		await vi.waitFor(() => {
@@ -295,7 +289,6 @@ describe("<MermaidPreview>", { concurrent: false }, () => {
 		useEditorStore().updateActiveDocumentId("doc-before")
 		const wrapper = await mountPreview("graph TD; A-->B;", "settle-switched")
 		useEditorStore().updateActiveDocumentId("doc-after")
-
 		wrapper.unmount()
 
 		expect(settled("settle-switched")).toBe(false)
@@ -323,7 +316,6 @@ describe("<MermaidPreview>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		document.documentElement.classList.add("dark")
-
 		const wrapper = await mountPreview("graph TD; A-->B;")
 
 		await vi.waitFor(() => {

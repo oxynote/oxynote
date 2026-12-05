@@ -290,7 +290,6 @@ describe("SlashCommands", { concurrent: false }, () => {
 			const { suggestion } = suggestionOptions(storage, editor)
 			const item = commandItem("Heading 1")
 			const range = { from: 1, to: 2 }
-
 			suggestion.command?.({ editor, range, props: item })
 
 			expect(vi.mocked(item.command)).toHaveBeenCalledExactlyOnceWith({
@@ -371,7 +370,6 @@ describe("SlashCommands", { concurrent: false }, () => {
 		}) => {
 			const { renderer } = setUp()
 			const props = startProps()
-
 			renderer.onStart?.(props)
 
 			expect(rendererInstances).toHaveLength(1)
@@ -418,7 +416,6 @@ describe("SlashCommands", { concurrent: false }, () => {
 			},
 		])("skips mounting the list when $name", ({ overrides }, { expect }) => {
 			const { renderer, appendChild } = setUp()
-
 			renderer.onStart?.(startProps(overrides))
 
 			expect(appendChild).toHaveBeenCalledTimes(0)
@@ -430,7 +427,6 @@ describe("SlashCommands", { concurrent: false }, () => {
 		}) => {
 			rendererControl.elementless = true
 			const { renderer, appendChild } = setUp()
-
 			renderer.onStart?.(startProps())
 
 			expect(rendererInstances).toHaveLength(1)
@@ -478,7 +474,6 @@ describe("SlashCommands", { concurrent: false }, () => {
 			expect,
 		}) => {
 			const { renderer } = setUp()
-
 			renderer.onUpdate?.(startProps())
 
 			expect(rendererInstances).toHaveLength(0)
@@ -510,7 +505,6 @@ describe("SlashCommands", { concurrent: false }, () => {
 		}) => {
 			const { renderer, storage, dispatch } = setUp()
 			storage.sequenceWithTriggerChar = true
-
 			const handled = keyDown(renderer, { key: "Escape" })
 
 			expect(handled).toBe(true)
@@ -537,7 +531,6 @@ describe("SlashCommands", { concurrent: false }, () => {
 
 		it("reports the key as unhandled without a mounted list", ({ expect }) => {
 			const { renderer } = setUp()
-
 			renderer.onStart?.(startProps())
 
 			expect(keyDown(renderer, { key: "ArrowDown" })).toBe(false)
@@ -546,7 +539,6 @@ describe("SlashCommands", { concurrent: false }, () => {
 		it("swallows typed characters while nothing matches", ({ expect }) => {
 			const { renderer, storage, dispatch } = setUp()
 			storage.sequenceWithTriggerChar = true
-
 			renderer.onStart?.(startProps({ items: [] }))
 
 			expect(keyDown(renderer, { key: "z" })).toBe(false)
@@ -689,7 +681,6 @@ describe("SlashCommands", { concurrent: false }, () => {
 		}) => {
 			const { renderer, storage } = setUp()
 			storage.sequenceWithTriggerChar = true
-
 			renderer.onExit?.(undefined as never)
 
 			expect(storage.sequenceWithTriggerChar).toBe(false)
@@ -744,7 +735,6 @@ describe("processSlashCommandTransaction", () => {
 		expect,
 	}) => {
 		const { editor, dispatch, setMeta, storage } = stubTransactionEditor()
-
 		processSlashCommandTransaction(editor, typed("/"))
 
 		expect(storage.sequenceWithTriggerChar).toBe(true)
@@ -754,7 +744,6 @@ describe("processSlashCommandTransaction", () => {
 
 	it("opens the sequence for a paste starting with a slash", ({ expect }) => {
 		const { editor, storage } = stubTransactionEditor()
-
 		processSlashCommandTransaction(editor, typed("/head"))
 
 		expect(storage.sequenceWithTriggerChar).toBe(true)
@@ -781,7 +770,6 @@ describe("processSlashCommandTransaction", () => {
 		{ name: "punctuation was typed", make: () => typed("-") },
 	])("stays idle when $name", ({ make }, { expect }) => {
 		const { editor, dispatch, setMeta, storage } = stubTransactionEditor()
-
 		processSlashCommandTransaction(editor, make())
 
 		expect(storage.sequenceWithTriggerChar).toBe(false)

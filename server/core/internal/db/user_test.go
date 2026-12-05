@@ -81,7 +81,7 @@ func Test_agent_UpdateUserImage(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -114,14 +114,14 @@ func Test_agent_FetchUserName(t *testing.T) {
 	db := prepTempDB(t)
 
 	// error - not found
-	name, err := db.FetchUserName(context.Background(), "non-existent-user-id")
+	name, err := db.FetchUserName(t.Context(), "non-existent-user-id")
 	testutil.AssertEqualError(t, sql.ErrNoRows, err)
 	assert.Empty(t, name)
 
 	// success
 	users := prepUsers(t, db, 1)
 
-	name, err = db.FetchUserName(context.Background(), users[0])
+	name, err = db.FetchUserName(t.Context(), users[0])
 	assert.NoError(t, err)
 	assert.Equal(t, "User 0", name)
 }

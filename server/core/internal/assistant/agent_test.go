@@ -1,10 +1,10 @@
 package assistant
 
 import (
-	"context"
 	"testing"
 
 	"github.com/oxynote/oxynote/server/core/internal/assistant/middleware"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/stretchr/testify/assert"
@@ -42,10 +42,10 @@ func Test_Manager_newAgent(t *testing.T) {
 
 			m.loadToolsOnRequest = c.LoadToolsOnRequest
 
-			toolSet := m.ToolSet("org", "user", org.RoleAdmin)
+			toolSet := m.ToolSet("org", activity.AssistantActor("user"), org.RoleAdmin)
 
 			agent, err := m.newAgent(
-				context.Background(),
+				t.Context(),
 				toolSet,
 				middleware.NewObserver(toolSet, nil, nil, nil),
 			)
@@ -56,7 +56,7 @@ func Test_Manager_newAgent(t *testing.T) {
 			}
 
 			require.NotNil(t, agent)
-			assert.Equal(t, _agentName, agent.Name(context.Background()))
+			assert.Equal(t, _agentName, agent.Name(t.Context()))
 		})
 	}
 }

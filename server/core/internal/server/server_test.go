@@ -305,7 +305,7 @@ func Test_Server_Listen(t *testing.T) {
 					// give ListenAndServe a moment to start before shutting down.
 					time.Sleep(50 * time.Millisecond)
 
-					s.http.Shutdown(context.Background()) //nolint:errcheck,gosec // error provides no meaningful info
+					s.http.Shutdown(t.Context()) //nolint:errcheck,gosec // error provides no meaningful info
 				}()
 			}
 
@@ -357,7 +357,7 @@ func Test_Server_Close(t *testing.T) {
 					BaseContext: func(net.Listener) context.Context {
 						close(serving)
 
-						return context.Background()
+						return t.Context()
 					},
 				},
 			}
@@ -466,11 +466,11 @@ func Test_Server_bindVersionPing(t *testing.T) {
 			for _, evt := range c.Events {
 				assert.NotPanics(t, func() {
 					if evt == "sub" {
-						first(context.Background())
+						first(t.Context())
 						return
 					}
 
-					last(context.Background())
+					last(t.Context())
 				})
 			}
 
@@ -492,7 +492,7 @@ func Test_Server_bindVersionPing(t *testing.T) {
 			}
 
 			// the balancing unsubscribe stops the cron.
-			last(context.Background())
+			last(t.Context())
 
 			ff := tpc.PublishManyCalls()
 			require.NotEmpty(t, ff)

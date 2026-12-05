@@ -1,7 +1,6 @@
 package redisutil
 
 import (
-	"context"
 	"errors"
 	"testing"
 	"time"
@@ -55,7 +54,7 @@ func Test_NewPool(t *testing.T) {
 			assert.Equal(t, 5, pool.MaxIdle)
 			assert.Equal(t, time.Minute, pool.IdleTimeout)
 
-			conn, err := pool.DialContext(context.Background())
+			conn, err := pool.DialContext(t.Context())
 			require.Error(t, err)
 			require.Nil(t, conn)
 		})

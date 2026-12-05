@@ -62,7 +62,6 @@ describe("<Comment>", () => {
 		await vi.waitFor(() => {
 			expect(wrapper.text()).toContain("First")
 		}, WAIT_FOR_OPTIONS)
-
 		await wrapper.setProps({ content: paragraphDoc("Second") })
 
 		await vi.waitFor(() => {

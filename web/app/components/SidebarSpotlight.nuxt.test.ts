@@ -16,7 +16,6 @@ const PROPS = {
 describe("<SidebarSpotlight>", () => {
 	it("shows its title, text and action link", async ({ expect }) => {
 		const wrapper = await mountSpotlight()
-
 		const link = wrapper.get("a")
 
 		expect.soft(wrapper.text()).toContain(PROPS.title)
@@ -30,7 +29,6 @@ describe("<SidebarSpotlight>", () => {
 
 	it("asks to be dismissed from its close button", async ({ expect }) => {
 		const wrapper = await mountSpotlight()
-
 		await closeButton(wrapper).trigger("click")
 
 		expect.soft(wrapper.emitted("dismiss")).toHaveLength(1)
@@ -39,7 +37,6 @@ describe("<SidebarSpotlight>", () => {
 
 	it("reports that its action link was followed", async ({ expect }) => {
 		const wrapper = await mountSpotlight()
-
 		await wrapper.get("a").trigger("click")
 
 		expect.soft(wrapper.emitted("action")).toHaveLength(1)

@@ -1,7 +1,6 @@
 package hook
 
 import (
-	"context"
 	"testing"
 
 	"github.com/guregu/null/v5"
@@ -74,7 +73,7 @@ func Test_Handler_NotifyHooksChange(t *testing.T) {
 
 			assert.Equal(t, HooksChangeMessage{BranchID: _branchID}, pubs[0].Payload)
 
-			ctx := auth.AddSessionToContext(context.Background(), auth.Session{
+			ctx := auth.AddSessionToContext(t.Context(), auth.Session{
 				UserID:               "u1",
 				ActiveOrganizationID: "org1",
 			})
@@ -83,7 +82,7 @@ func Test_Handler_NotifyHooksChange(t *testing.T) {
 			assert.True(t, pubs[0].Filter(wsserver.NewTopicParamsContext(ctx, map[string]string{"documentId": _documentID.String()}), "topic"))
 			assert.False(t, pubs[0].Filter(wsserver.NewTopicParamsContext(ctx, map[string]string{"documentId": xid.New().String()}), "topic"))
 			assert.False(t, pubs[0].Filter(ctx, "topic"))
-			assert.False(t, pubs[0].Filter(context.Background(), "topic"))
+			assert.False(t, pubs[0].Filter(t.Context(), "topic"))
 		})
 	}
 }

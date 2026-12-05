@@ -27,7 +27,6 @@ describe("load-progress", { concurrent: false }, () => {
 		it("names the section and how long it took", async ({ expect }) => {
 			const { logSectionReady, startLoadProgress } = await loadModule()
 			startLoadProgress()
-
 			logSectionReady("sidebar")
 
 			expect(lines(log)).toEqual([
@@ -42,7 +41,6 @@ describe("load-progress", { concurrent: false }, () => {
 		}) => {
 			const { logAsyncBlockProgress, startLoadProgress } = await loadModule()
 			startLoadProgress()
-
 			logAsyncBlockProgress(2, 4)
 
 			expect(lines(log)).toEqual([

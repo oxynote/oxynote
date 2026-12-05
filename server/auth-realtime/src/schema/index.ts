@@ -24,6 +24,7 @@ import { nanoid } from "nanoid"
 
 // Custom blocks
 import { CalloutBlock } from "./callout.js"
+import { Table, TableBlockCell, TableBlockHeader, TableRow } from "./table.js"
 import { MermaidBlock } from "./mermaid.js"
 import { MetricBlock } from "./metric.js"
 import { BlockGrid, MetricGrid } from "./grid.js"
@@ -69,6 +70,10 @@ const contentExtensionsWithIDs: Extensions = [
 	TaskList,
 	TaskItem.configure({ nested: true }),
 	CalloutBlock,
+	Table,
+	TableRow,
+	TableBlockHeader,
+	TableBlockCell,
 	SplitDocumentation,
 	SplitDocumentationLeftSide,
 	SplitDocumentationRightSide,

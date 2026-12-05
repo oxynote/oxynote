@@ -3,7 +3,14 @@ import { EditorState, NodeSelection, TextSelection } from "@tiptap/pm/state"
 import type { EditorView } from "@tiptap/pm/view"
 import { describe, it } from "vitest"
 import { TextSelectClipboard, TextSelectShortcuts } from "./text-select"
-import { blockBuilder, makeDispatchEditor } from "./test-helpers"
+import { tableJSON, tableSchema } from "./blocks/table/test-helpers"
+import {
+	blockBuilder,
+	jsonDocBuilder,
+	makeDispatchEditor,
+	paragraph,
+	startOfText,
+} from "./test-helpers"
 
 const schema = new Schema({
 	nodes: {
@@ -118,7 +125,6 @@ describe("TextSelectClipboard", () => {
 		expect,
 	}) => {
 		const doc = block("doc", block("paragraph"))
-
 		const result = transformCopied()(doc.slice(0, 2))
 
 		expect(sliceShape(result)).toEqual({
@@ -133,7 +139,6 @@ describe("TextSelectClipboard", () => {
 		expect,
 	}) => {
 		const doc = block("doc", block("paragraph", "   "))
-
 		const result = transformCopied()(doc.slice(0, 5))
 
 		expect(sliceShape(result)).toEqual({
@@ -207,13 +212,28 @@ describe("TextSelectShortcuts", () => {
 			expect(selection().head).toBe(9)
 		})
 
+		it("selects every line of the cell holding the caret", ({ expect }) => {
+			const json = tableJSON(["h", "r1"], ["a"], [["Service"], ["a1"]])
+			json.content?.[1]?.content?.[0]?.content?.push(paragraph("more"))
+			const doc = jsonDocBuilder(tableSchema)(json)
+			const start = startOfText(doc, "a1")
+
+			const { handled, selection } = runShortcut(
+				"Mod-a",
+				stateAt(doc, start + 1),
+			)
+
+			expect.soft(handled).toBe(true)
+			expect.soft(selection().from).toBe(start)
+			expect.soft(selection().to).toBe(startOfText(doc, "more") + "more".length)
+		})
+
 		it("does nothing for a node selection", ({ expect }) => {
 			const doc = block("doc", block("atomBlock"), block("paragraph", "x"))
 			const state = EditorState.create({
 				doc,
 				selection: NodeSelection.create(doc, 0),
 			})
-
 			const { handled, dispatched } = runShortcut("Mod-a", state)
 
 			expect(handled).toBe(false)
@@ -259,7 +279,6 @@ describe("TextSelectShortcuts", () => {
 		}) => {
 			// the empty paragraph spans [0, 2) and "abc" spans [3, 6)
 			const doc = block("doc", block("paragraph"), block("paragraph", "abc"))
-
 			const { selection } = runShortcut("Shift-ArrowUp", stateAt(doc, 3))
 
 			expect(selection().anchor).toBe(3)
@@ -280,7 +299,6 @@ describe("TextSelectShortcuts", () => {
 			const state = EditorState.create({
 				doc: block("doc", block("atomBlock")),
 			})
-
 			const { handled, dispatched } = runShortcut("Shift-ArrowUp", state)
 
 			expect(handled).toBe(true)
@@ -327,7 +345,6 @@ describe("TextSelectShortcuts", () => {
 		}) => {
 			// "abc" spans [1, 4) and the empty paragraph spans [5, 7)
 			const doc = block("doc", block("paragraph", "abc"), block("paragraph"))
-
 			const { selection } = runShortcut("Shift-ArrowDown", stateAt(doc, 4))
 
 			expect(selection().anchor).toBe(4)

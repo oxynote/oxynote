@@ -45,7 +45,6 @@ describe("restore", () => {
 	it("restores a backup into an empty volume", async ({ expect }) => {
 		const dataDir = emptyVolume()
 		const t = harness(await backupOf(), dataDir)
-
 		await restore(t.options)
 
 		expect(read(dataDir, "secrets/auth-secret")).toBe("auth")
@@ -78,7 +77,6 @@ describe("restore", () => {
 		expect,
 	}) => {
 		const dataDir = fakeVolume()
-
 		writeFileSync(join(dataDir, "secrets/auth-secret"), "old")
 
 		const before = volumeState(dataDir)
@@ -108,7 +106,6 @@ describe("restore", () => {
 				replace: true,
 			},
 		)
-
 		await restore(t.options)
 
 		expect(volumeState(join(dataDir, "object-storage"))).toEqual({})
@@ -131,7 +128,6 @@ describe("restore", () => {
 		expect,
 	}) => {
 		const dataDir = fakeVolume()
-
 		writeFileSync(join(dataDir, "postgres/postmaster.pid"), "1")
 
 		const before = volumeState(dataDir)
@@ -207,12 +203,10 @@ describe("restore", () => {
 		const dataDir = fakeVolume()
 		const before = volumeState(dataDir)
 		const tar = await backupOf()
-
 		// the entry's body starts in the block after its header.
 		tar[tar.indexOf("secrets/auth-secret") + 512] = "X".charCodeAt(
 			0,
 		)
-
 		const t = harness(tar, dataDir, { replace: true })
 
 		await expect(restore(t.options)).rejects.toThrow(
@@ -291,7 +285,6 @@ describe("restore", () => {
 		const dataDir = fakeVolume()
 		const before = volumeState(dataDir)
 		const t = harness(await backupOf(), dataDir, { replace: true })
-
 		t.bin.set("fail-load")
 
 		await expect(restore(t.options)).rejects.toThrow(
@@ -307,7 +300,6 @@ describe("restore", () => {
 		const dataDir = fakeVolume()
 		const before = volumeState(dataDir)
 		const t = harness(await backupOf(), dataDir, { replace: true })
-
 		t.bin.set("fail-start")
 
 		await expect(restore(t.options)).rejects.toThrow(
@@ -323,7 +315,6 @@ describe("restore", () => {
 		const t = harness(await backupOf(), dataDir, {
 			remoteObjects: true,
 		})
-
 		await restore(t.options)
 
 		expect(existsSync(join(dataDir, "object-storage"))).toBe(false)
@@ -340,7 +331,6 @@ describe("restore", () => {
 			}),
 			emptyVolume(),
 		)
-
 		await restore(t.options)
 
 		expect(t.log.lines).toContain(
@@ -360,7 +350,6 @@ describe("restore", () => {
 			const t = harness(await backupOf(), dataDir, {
 				instanceRunning: () => Promise.resolve(true),
 			})
-
 			await restore(t.options)
 
 			expect(t.restarts).toEqual(["restart"])
@@ -400,7 +389,6 @@ describe("restore", () => {
 				externalDatabase: external,
 				instanceRunning: () => Promise.resolve(true),
 			})
-
 			await restore(t.options)
 
 			expect(t.restarts).toEqual(["restart"])
@@ -433,7 +421,6 @@ describe("restore", () => {
 
 			mkdirSync(join(dataDir, "restore"))
 			commit(dataDir, { database: "embedded" })
-
 			const t = harness(await backupOf(), dataDir, {
 				instanceRunning: () => Promise.resolve(true),
 			})
@@ -455,7 +442,6 @@ describe("restore", () => {
 				join(dataDir, "restore/database.sql.gz"),
 				"x",
 			)
-
 			const t = harness(await backupOf(), dataDir, {
 				instanceRunning: () => Promise.resolve(true),
 			})
@@ -498,7 +484,6 @@ describe("restore", () => {
 			const t = harness(await backupOf(), dataDir, {
 				externalDatabase: external,
 			})
-
 			await restore(t.options)
 
 			expect(t.bin.loaded()).toBe(
@@ -529,9 +514,7 @@ describe("restore", () => {
 			const t = harness(await backupOf(), emptyVolume(), {
 				externalDatabase: external,
 			})
-
 			t.bin.set("version", "160004")
-
 			await restore(t.options)
 
 			expect(t.bin.loaded()).toBe(
@@ -549,9 +532,7 @@ describe("restore", () => {
 					externalDatabase: external,
 				},
 			)
-
 			t.bin.set("version", "160004")
-
 			await restore(t.options)
 
 			expect(t.bin.loaded()).toBe(
@@ -565,7 +546,6 @@ describe("restore", () => {
 			const t = harness(await backupOf(), emptyVolume(), {
 				externalDatabase: external,
 			})
-
 			t.bin.set("others", "2")
 
 			await expect(restore(t.options)).rejects.toThrow(
@@ -584,7 +564,6 @@ describe("restore", () => {
 			const t = harness(await backupOf(), emptyVolume(), {
 				externalDatabase: external,
 			})
-
 			t.bin.set("tables", "t")
 
 			await expect(restore(t.options)).rejects.toThrow(
@@ -601,7 +580,6 @@ describe("restore", () => {
 				externalDatabase: external,
 				replace: true,
 			})
-
 			t.bin.set("fail-load")
 
 			await expect(restore(t.options)).rejects.toThrow(

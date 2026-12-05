@@ -42,7 +42,6 @@ describe("useChartSize", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const host = await mountHost()
-
 		await measure(host, 525, 318)
 
 		expect.soft(host.size.width.value).toBe(525)
@@ -78,7 +77,6 @@ describe("useChartSize", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const host = await mountHost({ near: false })
-
 		await measure(host, 525, 318)
 
 		expect(host.size.width.value).toBe(525)
@@ -153,7 +151,6 @@ describe("useChartSize", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const host = await mountHost()
-
 		announcePrint(host.printQuery, true)
 
 		expect.soft(host.matchMedia).toHaveBeenCalledTimes(1)

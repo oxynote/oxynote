@@ -1,7 +1,6 @@
 package middleware
 
 import (
-	"context"
 	"errors"
 	"testing"
 
@@ -43,7 +42,7 @@ func Test_NewCompaction(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			mws, err := NewCompaction(context.Background(), c.Model, c.Backend, c.Writes)
+			mws, err := NewCompaction(t.Context(), c.Model, c.Backend, c.Writes)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -103,7 +102,7 @@ func Test_newClearRewriter(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			msgs, err := newClearRewriter(c.Writes)(context.Background(), c.Msg, c.Responses)
+			msgs, err := newClearRewriter(c.Writes)(t.Context(), c.Msg, c.Responses)
 			require.NoError(t, err)
 
 			if c.Untouched {

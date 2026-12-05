@@ -64,6 +64,9 @@ export function useAIChat() {
 			return
 		}
 
+		// the server declines a pending confirmation when a new message
+		// arrives, so its prompt must not stay clickable.
+		pendingConfirm.value = null
 		messages.value.push({ role: ChatMessageRole.User, text: content })
 		isStreaming.value = true
 		streamingText.value = ""

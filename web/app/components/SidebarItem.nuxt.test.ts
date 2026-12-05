@@ -170,7 +170,6 @@ describe("<SidebarItem>", { concurrent: false }, () => {
 	it("runs an urlless item's own click handler", async ({ expect }) => {
 		const onClick = vi.fn()
 		const { wrapper } = await mountItem(makeItem({ url: null, onClick }))
-
 		await wrapper.get("[data-slot='sidebar-menu-button']").trigger("click")
 
 		expect(onClick).toHaveBeenCalledTimes(1)
@@ -212,7 +211,6 @@ describe("<SidebarItem>", { concurrent: false }, () => {
 		const { wrapper, item } = await mountItem(
 			makeItem({ icon: null, dotColor: "#22c55e", url: null }),
 		)
-
 		await at(wrapper.findAll("[data-sidebar='menu-action']"), 1).trigger(
 			"click",
 		)
@@ -224,7 +222,6 @@ describe("<SidebarItem>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { wrapper, item } = await mountItem(makeItem({ url: null }))
-
 		await wrapper.get("[data-slot='sidebar-menu-button']").trigger("click")
 
 		expect(item.emitted("toggle-collapse")).toHaveLength(1)
@@ -234,7 +231,6 @@ describe("<SidebarItem>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { wrapper, item } = await mountItem(makeItem())
-
 		await wrapper.get("[data-slot='sidebar-menu-button']").trigger("click")
 
 		expect(item.emitted("toggle-collapse")).toBeUndefined()
@@ -333,7 +329,6 @@ describe("<SidebarItem>", { concurrent: false }, () => {
 		const { wrapper } = await mountItem(
 			makeItem({ url: null, onClick: onClick, disabled: true }),
 		)
-
 		const button = wrapper.get("[data-slot='sidebar-menu-button']")
 
 		expect(button.classes()).toContain("pointer-events-none")
@@ -354,7 +349,6 @@ describe("<SidebarItem>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const { wrapper, item } = await mountItem(makeItem())
-
 		await at(wrapper.findAll("[data-sidebar='menu-action']"), 1).trigger(
 			"click",
 		)
@@ -378,7 +372,6 @@ describe("<SidebarItem>", { concurrent: false }, () => {
 		const { wrapper, item } = await mountItem(
 			makeItem({ id: SIDEBAR_ITEM_PLACEHOLDER_ID, url: null, icon: null }),
 		)
-
 		await wrapper.get("[data-slot='sidebar-menu-button']").trigger("click")
 
 		expect(item.emitted("create")).toHaveLength(1)
@@ -427,7 +420,6 @@ describe("<SidebarItem>", { concurrent: false }, () => {
 			}),
 		)
 		await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
-
 		const rows = Array.from(
 			document.body.querySelectorAll("[role^='menuitem']"),
 		).map((el) => el.textContent.trim())
@@ -454,7 +446,6 @@ describe("<SidebarItem>", { concurrent: false }, () => {
 			makeItem({ actions: [sideMenuAction()] }),
 		)
 		await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
-
 		await openSubMenu("Edit Tag")
 
 		expect(teleportedButton("Done").textContent).toBe("Done")
@@ -565,7 +556,6 @@ describe("<SidebarItem>", { concurrent: false }, () => {
 	}) => {
 		const dragged = await mountPair()
 		await startDrag()
-
 		endDrag()
 
 		expect(dragged.emitted("update-location")).toBeUndefined()

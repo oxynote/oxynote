@@ -46,7 +46,6 @@ describe("<verify-email>", { concurrent: false }, () => {
 		},
 	])("$name", async ({ query }, { expect }) => {
 		const to = { query: query } as unknown as RouteLocationNormalized
-
 		await pageMiddleware()(to, to)
 
 		expect(navigateToMock).toHaveBeenCalledExactlyOnceWith("/")
@@ -54,7 +53,6 @@ describe("<verify-email>", { concurrent: false }, () => {
 
 	it("lets a visitor with an address through", async ({ expect }) => {
 		const to = { query: { new: ADDRESS } } as unknown as RouteLocationNormalized
-
 		const result = await pageMiddleware()(to, to)
 
 		expect(result).toBeUndefined()
@@ -67,7 +65,6 @@ describe("<verify-email>", { concurrent: false }, () => {
 			() => ({ session: { id: "session-1" }, user: { email: ADDRESS } }),
 			"GET",
 		)
-
 		const wrapper = await mountVerifyEmail({ new: ADDRESS })
 
 		expect(calls).toHaveLength(1)
@@ -121,7 +118,6 @@ describe("<verify-email>", { concurrent: false }, () => {
 	it("leads a new signup back to the login page", async ({ expect }) => {
 		seedAuthSession(null)
 		const wrapper = await mountVerifyEmail({ new: ADDRESS, sent: "true" })
-
 		await findButtonByText(
 			wrapper,
 			t("onboarding.verify-email.back-to-login"),
@@ -133,7 +129,6 @@ describe("<verify-email>", { concurrent: false }, () => {
 	it("leads a verified user into the app", async ({ expect }) => {
 		seedAuthSession({ email: ADDRESS })
 		const wrapper = await mountVerifyEmail({ new: ADDRESS })
-
 		await findButtonByText(
 			wrapper,
 			t("onboarding.verify-email.button"),

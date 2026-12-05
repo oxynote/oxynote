@@ -87,7 +87,6 @@ describe("diffHooks", () => {
 		const active = linked(urlHook("a1", "block-1", "https://b.com"), "x1")
 		const identical = urlHook("t1", "block-1", "https://b.com")
 		const source = linked(urlHook("t2", "block-1", "https://a.com"), "x1")
-
 		const entries = diffHooks([active], [identical, source])
 
 		expect(entries).toEqual([
@@ -103,7 +102,6 @@ describe("diffHooks", () => {
 		const kept = linked(urlHook("a2", "block-1", "https://a.com"), "x1")
 		const source = linked(urlHook("t1", "block-1", "https://a.com"), "x1")
 		const removed = urlHook("t2", "block-1", "https://old.com")
-
 		const entries = diffHooks([added, kept], [removed, source])
 
 		expect(entries).toEqual([

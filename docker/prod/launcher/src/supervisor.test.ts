@@ -103,7 +103,6 @@ describe("createSupervisor", () => {
 			expect,
 		}) => {
 			const h = harness()
-
 			await h.supervisor.start(spec("core"))
 
 			expect(h.spawn).toHaveBeenCalledWith(
@@ -122,7 +121,6 @@ describe("createSupervisor", () => {
 				.mockResolvedValueOnce(false)
 				.mockResolvedValueOnce(false)
 				.mockResolvedValue(true)
-
 			await h.supervisor.start(
 				spec("core", { ready, readyTimeoutMs: 5_000 }),
 			)
@@ -173,7 +171,6 @@ describe("createSupervisor", () => {
 			expect,
 		}) => {
 			const h = harness()
-
 			await h.supervisor.start(spec("core"))
 
 			h.children[0]?.stdout.emit("data", "hello\n")
@@ -189,7 +186,6 @@ describe("createSupervisor", () => {
 			expect,
 		}) => {
 			const h = harness()
-
 			await h.supervisor.start(spec("core"))
 
 			h.children[0]?.exit(2)
@@ -205,7 +201,6 @@ describe("createSupervisor", () => {
 			expect,
 		}) => {
 			const h = harness()
-
 			await h.supervisor.start(spec("core"))
 
 			h.children[0]?.exit(null, "SIGSEGV")
@@ -226,9 +221,7 @@ describe("createSupervisor", () => {
 
 			await h.supervisor.start(spec("core"))
 			await h.supervisor.start(spec("caddy"))
-
 			await h.supervisor.stopAll()
-
 			const stops = h.log.info.mock.calls
 				.map(([message]) => message)
 				.filter((message) =>
@@ -277,12 +270,10 @@ describe("createSupervisor", () => {
 
 		it("skips a child that already exited", async ({ expect }) => {
 			const h = harness()
-
 			await h.supervisor.start(spec("core"))
 
 			h.children[0]?.exit(1)
 			await Promise.resolve()
-
 			await h.supervisor.stopAll()
 
 			expect(h.children[0]?.kill).toHaveBeenCalledTimes(0)

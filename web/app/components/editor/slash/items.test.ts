@@ -24,7 +24,12 @@ import {
 	SPLIT_DOCUMENTATION_LEFT_SIDE_NAME,
 	SPLIT_DOCUMENTATION_PARAMETER_LIST_NAME,
 	SPLIT_DOCUMENTATION_RIGHT_SIDE_NAME,
+	TABLE_CELL_NAME,
+	TABLE_HEADER_NAME,
+	TABLE_NAME,
 } from "../blocks/node-names"
+import { TableRow } from "@tiptap/extension-table"
+import { TableBlock, TableBlockCell, TableBlockHeader } from "../blocks/table"
 import { FileBlock } from "../blocks/file"
 import { ImageBlock } from "../blocks/image"
 import {
@@ -81,6 +86,9 @@ const schema = new Schema({
 			group: "block",
 			content: "block+",
 		},
+		[TABLE_NAME]: { group: "block", content: "block+" },
+		[TABLE_HEADER_NAME]: { group: "block", content: "block+" },
+		[TABLE_CELL_NAME]: { group: "block", content: "block+" },
 		text: { group: "inline" },
 	},
 })
@@ -108,6 +116,11 @@ const pmDoc = schema.nodeFromJSON({
 			block(SPLIT_DOCUMENTATION_PARAMETER_LIST_NAME, paragraph("left-param")),
 		),
 		block(SPLIT_DOCUMENTATION_RIGHT_SIDE_NAME, paragraph("right")),
+		block(
+			TABLE_NAME,
+			block(TABLE_HEADER_NAME, paragraph("header-cell")),
+			block(TABLE_CELL_NAME, paragraph("body-cell")),
+		),
 	],
 })
 
@@ -215,6 +228,8 @@ describe("allowSlashItemsByContext", () => {
 			name: "blocks items in a split documentation right side",
 			text: "right",
 		},
+		{ name: "blocks items in a table header cell", text: "header-cell" },
+		{ name: "blocks items in a table body cell", text: "body-cell" },
 	])("$name", ({ text }, { expect }) => {
 		expect(allowSlashItemsByContext(stateAt(text))).toBe(false)
 	})
@@ -405,6 +420,69 @@ describe("filterSlashItems", () => {
 		},
 	)
 
+	it("returns a Table command that swaps the paragraph for a table with a header row", ({
+		expect,
+	}) => {
+		const editor = new Editor({
+			extensions: [
+				Document,
+				Text,
+				Paragraph,
+				TableBlock,
+				TableRow,
+				TableBlockHeader,
+				TableBlockCell,
+			],
+			content: {
+				type: "doc",
+				content: [paragraph("before"), paragraph("/"), paragraph("after")],
+			},
+		})
+		editor.commands.setTextSelection(10)
+		const from = editor.state.selection.from
+
+		const item = filterSlashItems({ query: "Table", editor, t }).find(
+			(v) => t(v.titleI18nKey) === "Table",
+		)
+		if (!item) {
+			throw new Error("the Table item is missing from the slash menu")
+		}
+
+		item.command({ editor, range: { from, to: from } })
+
+		const table = editor.state.doc.child(1)
+		expect
+			.soft(topLevelTypes(editor))
+			.toEqual(["paragraph", TABLE_NAME, "paragraph"])
+		expect.soft(table.childCount).toBe(3)
+		expect.soft(table.child(0).firstChild?.type.name).toBe(TABLE_HEADER_NAME)
+		expect.soft(table.child(1).childCount).toBe(3)
+		expect
+			.soft(editor.state.selection.$from.node(-1).type.name)
+			.toBe(TABLE_HEADER_NAME)
+	})
+
+	it("returns a Table command that leaves a schema without tables alone", ({
+		expect,
+	}) => {
+		const editor = new Editor({
+			extensions: [Document, Text, Paragraph],
+			content: { type: "doc", content: [paragraph("/")] },
+		})
+		editor.commands.setTextSelection(1)
+
+		const item = filterSlashItems({ query: "Table", editor, t }).find(
+			(v) => t(v.titleI18nKey) === "Table",
+		)
+		if (!item) {
+			throw new Error("the Table item is missing from the slash menu")
+		}
+
+		item.command({ editor, range: { from: 1, to: 1 } })
+
+		expect(topLevelTypes(editor)).toEqual(["paragraph"])
+	})
+
 	it("returns a File command that leaves a schema without the block alone", ({
 		expect,
 	}) => {
@@ -440,6 +518,7 @@ function blockInputRules(): InputRule[] {
 		[TaskItem.configure({ nested: true }), TaskItem.name],
 		[HorizontalRule, HorizontalRule.name],
 		[InputRules, InputRules.name],
+		[TableBlock, TABLE_NAME],
 	]
 
 	return sources.flatMap(([extension, name]) => {

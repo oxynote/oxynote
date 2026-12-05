@@ -14,11 +14,15 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jarcoal/httpmock"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 	toolsMock "github.com/oxynote/oxynote/server/core/internal/assistant/tools/_mock"
+	"github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/org"
+	"github.com/oxynote/oxynote/server/core/pkg/memkit"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -35,11 +39,6 @@ const _testSessionURL = "http://auth.test/api/internal/mcp/session"
 
 // _testResourceURL is the canonical MCP resource URL used across tests.
 const _testResourceURL = "http://front.test/core/api/mcp"
-
-// _serverBuilds is how many times the stateless transport builds the
-// server for one request: once to check the protocol version and once to
-// serve the call.
-const _serverBuilds = 2
 
 // stubSearchQueue satisfies the tools' SearchQueue. Its methods are never
 // called.
@@ -64,8 +63,9 @@ func stubSet(db *toolsMock.DB, role org.Role) *tools.Set {
 		nil,
 		nil,
 		nil,
+		memkit.NewValueStore[document.RootBlock](time.Hour),
 		"org1",
-		"user1",
+		activity.MCPActor("user1", "client1"),
 	), role)
 }
 
@@ -115,13 +115,19 @@ func prepHandler(
 func rpc(t *testing.T, hdl http.Handler, body string) (int, map[string]any) {
 	t.Helper()
 
-	req := httptest.NewRequest(http.MethodPost, "http://test.com/", strings.NewReader(body))
+	ctx, cancel := context.WithCancel(t.Context())
+
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "http://test.com/", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("Authorization", "Bearer tok")
 
 	rec := httptest.NewRecorder()
 	hdl.ServeHTTP(rec, req)
+
+	// the SDK's stream keep-alive goroutine ends with the request context.
+	// net/http cancels it once ServeHTTP returns, but httptest never does.
+	cancel()
 
 	return rec.Code, ssePayload(t, rec.Body.String())
 }
@@ -302,8 +308,8 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 				assert.Contains(t, instructions, "## Content")
 			},
 			SessionCalls:           1,
-			ToolSetCalls:           _serverBuilds,
-			FetchDocumentTreeCalls: _serverBuilds,
+			ToolSetCalls:           1,
+			FetchDocumentTreeCalls: 1,
 		},
 		"Successful initialize on a loopback listener behind a proxy": {
 			Session: stubRoleSession(t, []string{ScopeDocumentRead}, org.RoleEditor),
@@ -329,8 +335,8 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 				assert.Equal(t, "oxynote", info["name"])
 			},
 			SessionCalls:           1,
-			ToolSetCalls:           _serverBuilds,
-			FetchDocumentTreeCalls: _serverBuilds,
+			ToolSetCalls:           1,
+			FetchDocumentTreeCalls: 1,
 		},
 	}
 
@@ -339,7 +345,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 			t.Parallel()
 
 			man := &ManagerMock{
-				ToolSetFunc: func(string, string, org.Role) *tools.Set {
+				ToolSetFunc: func(string, activity.Actor, org.Role) *tools.Set {
 					return stubSet(&toolsMock.DB{}, org.RoleEditor)
 				},
 			}
@@ -353,7 +359,9 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 				return c.Session(r)
 			}, man, db)
 
-			req := httptest.NewRequest(http.MethodPost, "http://test.com/", strings.NewReader(c.Body))
+			ctx, cancel := context.WithCancel(t.Context())
+
+			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "http://test.com/", strings.NewReader(c.Body))
 			maps.Copy(req.Header, c.Header)
 
 			if c.LocalAddr != nil {
@@ -362,6 +370,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 
 			rec := httptest.NewRecorder()
 			hdl.ServeHTTP(rec, req)
+			cancel()
 
 			require.Equal(t, c.Code, rec.Code)
 			c.Check(t, rec)
@@ -373,7 +382,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 
 			for _, call := range toolSetCalls {
 				assert.Equal(t, "org1", call.OrgID)
-				assert.Equal(t, "user1", call.UserID)
+				assert.Equal(t, activity.MCPActor("user1", "client1"), call.Actor)
 			}
 
 			assert.Len(t, db.FetchDocumentTreeCalls(), c.FetchDocumentTreeCalls)

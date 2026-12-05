@@ -12,8 +12,10 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/apps/github"
 	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/edit"
+	"github.com/oxynote/oxynote/server/core/internal/assistant/markup"
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook/processor"
 	"github.com/oxynote/oxynote/server/core/internal/org"
@@ -52,6 +54,10 @@ var _errCyclicParent = errors.New("a document cannot be moved under itself or on
 // document does not hold. The message names the read that lists the
 // current uids, since a stale uid is the usual cause.
 var _errUnknownBlock = errors.New("no block with that uid in this document; call get_document for the current uids")
+
+// _errUnreadBlock is what a write reports when the caller's base is
+// missing or does not hold the block.
+var _errUnreadBlock = errors.New("this write changes a block your last get_document of the branch does not hold, or that read has expired; call get_document for the branch, then send the write again built on what it returns")
 
 // _errUnknownParent is what a create or move reports for a parent id
 // that names no document in the organisation. It says where the ids the
@@ -124,13 +130,15 @@ type Deps struct {
 	// offload retrieves results parked outside the conversation.
 	offload OffloadReader
 
+	// bases holds each caller's base of a branch.
+	bases BaseStore
+
 	// orgID scopes every tool call to one organization.
 	orgID string
 
-	// userID identifies the user the assistant is acting for. Used
-	// when a tool creates audit-relevant rows (the created_by fields
-	// on a new document, for instance).
-	userID string
+	// actor is who the session's writes are credited to in the activity
+	// log: the assistant or an MCP client, acting for the user.
+	actor activity.Actor
 }
 
 // NewDeps creates a fresh instance of Deps. Every dependency is
@@ -151,13 +159,15 @@ func NewDeps(
 	tree TreeNotifier,
 	tags TagNotifier,
 	offload OffloadReader,
-	orgID, userID string,
+	bases BaseStore,
+	orgID string,
+	actor activity.Actor,
 ) *Deps {
 	return &Deps{
 		log: log.With(
 			"component", "assistant-tools",
 			"org_id", orgID,
-			"user_id", userID,
+			"user_id", actor.UserID.String,
 		),
 		db:              db,
 		search:          searcher,
@@ -171,8 +181,9 @@ func NewDeps(
 		tree:            tree,
 		tags:            tags,
 		offload:         offload,
+		bases:           bases,
 		orgID:           orgID,
-		userID:          userID,
+		actor:           actor,
 	}
 }
 
@@ -204,7 +215,7 @@ type input struct {
 // HasRole reports whether the user holds at least the given role now. A
 // user who is no longer a member holds none.
 func (i *input) HasRole(least org.Role) (bool, error) {
-	role, err := i.db.FetchOrganizationMemberRole(i.ctx, i.orgID, i.userID)
+	role, err := i.db.FetchOrganizationMemberRole(i.ctx, i.orgID, i.UserID())
 	if err != nil {
 		if errutil.IsNotFound(err) {
 			return false, nil
@@ -228,7 +239,7 @@ func (i *input) OrganizationID() string {
 
 // UserID returns the user the session acts for.
 func (i *input) UserID() string {
-	return i.userID
+	return i.actor.UserID.String
 }
 
 // ReadToolOutput returns the tool result stored at the path.
@@ -396,20 +407,108 @@ func (i *input) FetchDocumentBranches(documentID xid.ID) ([]document.BranchSumma
 	return branches, nil
 }
 
-// FetchDocumentBlock finds one block of the branch by uid, in the
-// persisted content.
-func (i *input) FetchDocumentBlock(documentID, branchID xid.ID, blockUID string) (document.Block, error) {
-	doc, err := i.FetchBranch(documentID, branchID)
-	if err != nil {
-		return document.Block{}, fmt.Errorf("fetching content: %w", err)
+// UpsertBase stores content as the caller's base of the branch, so a
+// later write can tell what the caller changed.
+func (i *input) UpsertBase(branchID xid.ID, content document.RootBlock) error {
+	if err := i.bases.Set(i.ctx, i.baseKey(branchID), content); err != nil {
+		return fmt.Errorf("storing the base: %w", err)
 	}
 
-	b, ok := doc.Content.FindByUID(blockUID)
+	return nil
+}
+
+// FetchLiveBranch returns the document on the branch as its editors hold
+// it now. The realtime service stores their edits a few seconds late, so
+// it is asked to store them first.
+func (i *input) FetchLiveBranch(documentID, branchID xid.ID) (*document.Document, error) {
+	if err := i.applier.Flush(i.ctx, documentID, branchID); err != nil {
+		return nil, fmt.Errorf("flushing the branch: %w", err)
+	}
+
+	delete(i.branches, branchID)
+
+	return i.FetchBranch(documentID, branchID)
+}
+
+// UpsertBaseBlock stores b in the caller's base of the branch, in place of
+// the block with its uid. A base without that block gets b at its end,
+// in place of any blocks inside b, and a missing base starts with b alone.
+func (i *input) UpsertBaseBlock(branchID xid.ID, b document.Block) error {
+	content, err := i.bases.Get(i.ctx, i.baseKey(branchID))
+	if err != nil {
+		if !errutil.IsNotFound(err) {
+			return fmt.Errorf("fetching the base: %w", err)
+		}
+
+		content = &document.RootBlock{Type: document.BlockNodeDoc}
+	}
+
+	if uid, ok := b.UID(); ok {
+		if _, found := content.FindByUID(uid); found {
+			return i.UpsertBase(branchID, edit.Replace(uid, b, document.Block{}).Replay(*content))
+		}
+	}
+
+	// the base may hold blocks inside b from an earlier read, and it
+	// must hold one copy of each.
+	for _, id := range markup.IDs([]document.Block{b}) {
+		*content = edit.Delete(id).Replay(*content)
+	}
+
+	content.Content = append(content.Content, b)
+
+	return i.UpsertBase(branchID, *content)
+}
+
+// FetchBaseBlock returns stored as the caller's base of the branch holds
+// it. It refuses a block the base does not hold.
+func (i *input) FetchBaseBlock(branchID xid.ID, stored document.Block) (document.Block, error) {
+	content, err := i.bases.Get(i.ctx, i.baseKey(branchID))
+	if err != nil {
+		if errutil.IsNotFound(err) {
+			return document.Block{}, _errUnreadBlock
+		}
+
+		return document.Block{}, fmt.Errorf("fetching the base: %w", err)
+	}
+
+	uid, ok := stored.UID()
 	if !ok {
-		return document.Block{}, fmt.Errorf("block %s: %w", blockUID, _errUnknownBlock)
+		return document.Block{}, _errUnreadBlock
+	}
+
+	b, ok := content.FindByUID(uid)
+	if !ok || b.Type != stored.Type {
+		return document.Block{}, _errUnreadBlock
 	}
 
 	return b, nil
+}
+
+// updateBase replays ops onto the caller's base of the branch, since the
+// caller knows what it wrote. Without a base there is nothing to update.
+func (i *input) updateBase(branchID xid.ID, ops []edit.Operation) error {
+	content, err := i.bases.Get(i.ctx, i.baseKey(branchID))
+	if err != nil {
+		if errutil.IsNotFound(err) {
+			return nil
+		}
+
+		return fmt.Errorf("fetching the base: %w", err)
+	}
+
+	for _, op := range ops {
+		*content = op.Replay(*content)
+	}
+
+	return i.UpsertBase(branchID, *content)
+}
+
+// baseKey returns the store key of the caller's base of the branch. It
+// holds the client id, so two MCP clients of one user keep separate
+// bases.
+func (i *input) baseKey(branchID xid.ID) string {
+	return strings.Join([]string{string(i.actor.Kind), i.actor.UserID.String, i.actor.ClientID.String, branchID.String()}, "/")
 }
 
 // DescendantCount reports how many documents sit under the named one at
@@ -477,8 +576,9 @@ func (i *input) FetchDocumentChildren(parentID null.Value[xid.ID]) (document.Sum
 	return children, nil
 }
 
-// CreateDocument inserts the document, its maintainer row and its
-// search job in one transaction, after checking the parent exists.
+// CreateDocument inserts the document, its first history entry,
+// its maintainer row and its search job in one transaction,
+// after checking the parent exists.
 func (i *input) CreateDocument(doc document.Document) error {
 	if doc.ParentID.Valid {
 		if err := i.db.CheckDocumentExists(i.ctx, doc.ParentID.V, i.orgID); err != nil {
@@ -501,9 +601,23 @@ func (i *input) CreateDocument(doc document.Document) error {
 		return fmt.Errorf("inserting document: %w", err)
 	}
 
+	if err := tx.RecordDocumentBranchHistoryEntry(
+		i.ctx,
+		doc.BranchID,
+		i.orgID,
+		i.actor.UserID,
+		true,
+	); err != nil {
+		return fmt.Errorf("recording history entry: %w", err)
+	}
+
+	if err := tx.InsertDocumentActivityEntries(i.ctx, activity.NewDocumentCreated(i.actor, doc)); err != nil {
+		return fmt.Errorf("recording the creation: %w", err)
+	}
+
 	// mirror the HTTP create path: whoever asked for the document
 	// becomes its first maintainer so they own it from the start.
-	if err := tx.UpsertDocumentMaintainers(i.ctx, doc.ID, i.orgID, []string{i.userID}); err != nil {
+	if err := tx.UpsertDocumentMaintainers(i.ctx, doc.ID, i.orgID, []string{i.UserID()}); err != nil {
 		return fmt.Errorf("upserting maintainers: %w", err)
 	}
 
@@ -671,7 +785,7 @@ func (i *input) ApplyEdit(documentID, branchID xid.ID, ops []edit.Operation) err
 		documentID,
 		branchID,
 		ops,
-		i.userID,
+		i.actor,
 		false,
 	)
 	if err != nil {
@@ -683,6 +797,15 @@ func (i *input) ApplyEdit(documentID, branchID xid.ID, ops []edit.Operation) err
 	// correct. A batch applies whole or not at all, so nothing landed.
 	if err := res.Err(len(ops)); err != nil {
 		return fmt.Errorf("applying edit: %w", err)
+	}
+
+	// the edit landed, so failing the call would make the caller send it
+	// again.
+	if err := i.updateBase(branchID, ops); err != nil {
+		i.log.Error(
+			"cannot update the base",
+			slog.String("error", err.Error()),
+		)
 	}
 
 	i.log.Debug(
@@ -709,7 +832,7 @@ func (i *input) notifyTreeChange(parentID null.Value[xid.ID]) {
 // with the documents whose default branch carries it and whether the
 // session's user hides it.
 func (i *input) FetchTagTree() (tag.Summaries, error) {
-	return i.db.FetchTagTree(i.ctx, i.orgID, i.userID)
+	return i.db.FetchTagTree(i.ctx, i.orgID, i.UserID())
 }
 
 // FetchTag returns the tag the id names, with the documents carrying it. The
@@ -733,7 +856,7 @@ func (i *input) FetchTag(tagID xid.ID) (*tag.Summary, error) {
 // FetchVariableTree returns the organisation's variable groups in order,
 // each with its variables, their options and the user's own values.
 func (i *input) FetchVariableTree() (variable.Tree, error) {
-	return i.variableMan.FetchTree(i.ctx, i.orgID, i.userID)
+	return i.variableMan.FetchTree(i.ctx, i.orgID, i.UserID())
 }
 
 // VariableValues returns the value of each of the user's variables. It
@@ -802,7 +925,7 @@ func (i *input) FetchVariable(variableID xid.ID) (*variable.Entry, error) {
 // CreateVariableGroup creates a variable group at the end of the
 // organisation's groups.
 func (i *input) CreateVariableGroup(inp variable.GroupCreateInput) (*variable.Group, error) {
-	return i.variableMan.CreateGroup(i.ctx, inp, i.orgID, i.userID)
+	return i.variableMan.CreateGroup(i.ctx, inp, i.orgID, i.UserID())
 }
 
 // UpdateVariableGroup renames and/or recolours the variable group the id
@@ -834,7 +957,7 @@ func (i *input) DeleteVariableGroup(groupID xid.ID) error {
 
 // CreateVariable creates a variable at the end of its group.
 func (i *input) CreateVariable(inp variable.Input) (*variable.Variable, error) {
-	v, err := i.variableMan.CreateVariable(i.ctx, inp, i.orgID, i.userID)
+	v, err := i.variableMan.CreateVariable(i.ctx, inp, i.orgID, i.UserID())
 	if err != nil {
 		if errutil.IsNotFound(err) {
 			return nil, fmt.Errorf("variable group %s: %w", inp.GroupID, ErrUnknownVariableGroup)
@@ -881,7 +1004,7 @@ func (i *input) DeleteVariable(variableID xid.ID) error {
 
 // SetVariableValue sets the user's own value of the variable the id names.
 func (i *input) SetVariableValue(variableID xid.ID, value string) error {
-	if err := i.variableMan.SetValue(i.ctx, variableID, value, i.orgID, i.userID); err != nil {
+	if err := i.variableMan.SetValue(i.ctx, variableID, value, i.orgID, i.UserID()); err != nil {
 		if errutil.IsNotFound(err) {
 			return fmt.Errorf("variable %s: %w", variableID, ErrUnknownVariable)
 		}
@@ -909,7 +1032,7 @@ func (i *input) SetVariableDefault(variableID xid.ID, value string) error {
 // ResetVariableValue removes the user's own value of the variable the id
 // names, so they see its default again.
 func (i *input) ResetVariableValue(variableID xid.ID) error {
-	if err := i.variableMan.ResetValue(i.ctx, variableID, i.orgID, i.userID); err != nil {
+	if err := i.variableMan.ResetValue(i.ctx, variableID, i.orgID, i.UserID()); err != nil {
 		if errutil.IsNotFound(err) {
 			return fmt.Errorf("variable %s: %w", variableID, ErrUnknownVariable)
 		}
@@ -997,12 +1120,30 @@ func (i *input) AssignTag(documentID, branchID, tagID xid.ID) error {
 		return i.protectedBranchError(doc)
 	}
 
-	if err := i.db.AssignBranchTag(i.ctx, i.orgID, doc.ID, doc.BranchID, tagID); err != nil {
+	tx, err := sqlutil.BeginTx[Tx](i.ctx, i.db)
+	if err != nil {
+		return fmt.Errorf("beginning transaction: %w", err)
+	}
+
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	changed, err := tx.AssignBranchTag(i.ctx, i.orgID, doc.ID, doc.BranchID, tagID)
+	if err != nil {
 		if errutil.IsNotFound(err) {
 			return fmt.Errorf("tag %s: %w", tagID, ErrUnknownTag)
 		}
 
 		return err
+	}
+
+	if changed {
+		if err = tx.RecordDocumentTagChange(i.ctx, i.actor, activity.TypeTagAssigned, *doc, tagID); err != nil {
+			return fmt.Errorf("recording the tag change: %w", err)
+		}
+	}
+
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("committing: %w", err)
 	}
 
 	i.notifyTagTreeChange()
@@ -1025,12 +1166,30 @@ func (i *input) UnassignTag(documentID, branchID, tagID xid.ID) error {
 		return i.protectedBranchError(doc)
 	}
 
-	if _, err := i.FetchTag(tagID); err != nil {
+	if _, err = i.FetchTag(tagID); err != nil {
 		return err
 	}
 
-	if err := i.db.UnassignBranchTag(i.ctx, i.orgID, doc.ID, doc.BranchID, tagID); err != nil {
+	tx, err := sqlutil.BeginTx[Tx](i.ctx, i.db)
+	if err != nil {
+		return fmt.Errorf("beginning transaction: %w", err)
+	}
+
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	changed, err := tx.UnassignBranchTag(i.ctx, i.orgID, doc.ID, doc.BranchID, tagID)
+	if err != nil {
 		return err
+	}
+
+	if changed {
+		if err = tx.RecordDocumentTagChange(i.ctx, i.actor, activity.TypeTagUnassigned, *doc, tagID); err != nil {
+			return fmt.Errorf("recording the tag change: %w", err)
+		}
+	}
+
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("committing: %w", err)
 	}
 
 	i.notifyTagTreeChange()
@@ -1159,7 +1318,7 @@ func (i *input) CreateHook(documentID, branchID xid.ID, blockUID string, tp hook
 		BranchID: doc.BranchID,
 		BlockID:  null.NewString(blockUID, blockUID != ""),
 		Settings: settings,
-	}, doc.ID, i.orgID, i.userID)
+	}, doc.ID, i.orgID, i.actor)
 	if err != nil {
 		if errors.Is(err, hook.ErrBlockNotFound) {
 			return nil, fmt.Errorf("block %s: %w", blockUID, _errUnknownBlock)
@@ -1174,7 +1333,7 @@ func (i *input) CreateHook(documentID, branchID xid.ID, blockUID string, tp hook
 // UpdateHook replaces the hook's settings and resets its triggered flag and
 // state, as a fresh hook with those settings would have them.
 func (i *input) UpdateHook(hk *hook.Hook, settings processor.Settings) error {
-	updated, err := i.hookMan.UpdateHook(i.ctx, hk.ID, hk.DocumentID.V, i.orgID, hook.UpdateInput{Settings: settings}, i.userID)
+	updated, err := i.hookMan.UpdateHook(i.ctx, hk.ID, hk.DocumentID.V, i.orgID, hook.UpdateInput{Settings: settings}, i.actor)
 	if err != nil {
 		return err
 	}
@@ -1187,7 +1346,7 @@ func (i *input) UpdateHook(hk *hook.Hook, settings processor.Settings) error {
 // ResetHook restores the hook's triggered flag and state, keeping its
 // settings.
 func (i *input) ResetHook(hk *hook.Hook) error {
-	reset, err := i.hookMan.ResetHook(i.ctx, hk.ID, hk.DocumentID.V, i.orgID)
+	reset, err := i.hookMan.ResetHook(i.ctx, hk.ID, hk.DocumentID.V, i.orgID, i.actor)
 	if err != nil {
 		return err
 	}
@@ -1212,7 +1371,7 @@ func (i *input) DeleteHook(hk *hook.Hook) error {
 		}
 	}
 
-	if err := i.hookMan.DeleteHook(i.ctx, hk.ID, hk.DocumentID.V, i.orgID, i.userID); err != nil {
+	if err := i.hookMan.DeleteHook(i.ctx, hk.ID, hk.DocumentID.V, i.orgID, i.actor); err != nil {
 		return err
 	}
 
@@ -1373,14 +1532,6 @@ type TagDB interface {
 	// delete_tag.
 	DeleteTag(ctx context.Context, id xid.ID, organizationID string) error
 
-	// AssignBranchTag should make a document's branch carry a tag,
-	// changing nothing when it already does.
-	AssignBranchTag(ctx context.Context, organizationID string, documentID, branchID, tagID xid.ID) error
-
-	// UnassignBranchTag should stop a document's branch carrying a tag,
-	// changing nothing when it does not.
-	UnassignBranchTag(ctx context.Context, organizationID string, documentID, branchID, tagID xid.ID) error
-
 	// UpdateTagTree should rewrite the display order of the org's tags to
 	// the order of the given tree.
 	UpdateTagTree(ctx context.Context, tree tag.Summaries, organizationID string) error
@@ -1416,6 +1567,37 @@ type Tx interface {
 	// document and of every cascade-deleted descendant. Used by
 	// delete_document.
 	DeleteDocument(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
+
+	// AssignBranchTag should make a document's branch carry a tag and
+	// report whether it did not before. Used by set_tag_assignment.
+	AssignBranchTag(ctx context.Context, organizationID string, documentID, branchID, tagID xid.ID) (bool, error)
+
+	// UnassignBranchTag should stop a document's branch carrying a tag
+	// and report whether it carried it. Used by set_tag_assignment.
+	UnassignBranchTag(ctx context.Context, organizationID string, documentID, branchID, tagID xid.ID) (bool, error)
+
+	// InsertDocumentActivityEntries should insert the activity entries.
+	InsertDocumentActivityEntries(ctx context.Context, entries ...activity.Entry) error
+
+	// RecordDocumentTagChange should record a tag assigned to or
+	// unassigned from the document's branch. Used by set_tag_assignment.
+	RecordDocumentTagChange(
+		ctx context.Context,
+		actor activity.Actor,
+		tp activity.Type,
+		doc document.Document,
+		tagID xid.ID,
+	) error
+
+	// RecordDocumentBranchHistoryEntry should record the branch as it
+	// stands, with its hooks.
+	RecordDocumentBranchHistoryEntry(
+		ctx context.Context,
+		branchID xid.ID,
+		organizationID string,
+		by null.String,
+		boundary bool,
+	) error
 }
 
 // HookManager runs hook writes.
@@ -1423,20 +1605,20 @@ type Tx interface {
 //go:generate ../../../scripts/codegen/mock -t internal HookManager hook_manager
 type HookManager interface {
 	// CreateHook should create the hook on the branch of the document,
-	// credited to updatedBy.
-	CreateHook(ctx context.Context, ci hook.CreateInput, documentID xid.ID, organizationID, updatedBy string) (*hook.Hook, error)
+	// credited to the actor.
+	CreateHook(ctx context.Context, ci hook.CreateInput, documentID xid.ID, organizationID string, actor activity.Actor) (*hook.Hook, error)
 
 	// UpdateHook should replace the settings of the document's hook,
-	// credited to updatedBy, and return the stored hook.
-	UpdateHook(ctx context.Context, id, documentID xid.ID, organizationID string, ui hook.UpdateInput, updatedBy string) (*hook.Hook, error)
+	// credited to the actor, and return the stored hook.
+	UpdateHook(ctx context.Context, id, documentID xid.ID, organizationID string, ui hook.UpdateInput, actor activity.Actor) (*hook.Hook, error)
 
 	// DeleteHook should tear the document's hook down and remove it,
-	// credited to updatedBy.
-	DeleteHook(ctx context.Context, id, documentID xid.ID, organizationID, updatedBy string) error
+	// credited to the actor.
+	DeleteHook(ctx context.Context, id, documentID xid.ID, organizationID string, actor activity.Actor) error
 
-	// ResetHook should reset the document's hook and return the stored
-	// hook.
-	ResetHook(ctx context.Context, id, documentID xid.ID, organizationID string) (*hook.Hook, error)
+	// ResetHook should reset the document's hook, credited to the actor,
+	// and return the stored hook.
+	ResetHook(ctx context.Context, id, documentID xid.ID, organizationID string, actor activity.Actor) (*hook.Hook, error)
 }
 
 // SearchQueue queues search jobs.
@@ -1533,5 +1715,22 @@ type EditApplier interface {
 	// for the (documentID, branchID) document and return the per-op
 	// outcome. A tool's writes are a person's, never core's own, so
 	// this package always asks for an ordinary one.
-	Apply(ctx context.Context, documentID, branchID xid.ID, ops []edit.Operation, userID string, system bool) (edit.Result, error)
+	Apply(ctx context.Context, documentID, branchID xid.ID, ops []edit.Operation, actor activity.Actor, system bool) (edit.Result, error)
+
+	// Flush should have the realtime service store what the editors of
+	// the branch hold, returning once core has it.
+	Flush(ctx context.Context, documentID, branchID xid.ID) error
+}
+
+// BaseStore holds each caller's base of a branch: what it last read or
+// wrote.
+//
+//go:generate ../../../scripts/codegen/mock -t internal BaseStore base_store
+type BaseStore interface {
+	// Set should store the content under the key.
+	Set(ctx context.Context, key string, content document.RootBlock) error
+
+	// Get should return the content stored under the key, or an error
+	// errutil.IsNotFound recognises.
+	Get(ctx context.Context, key string) (*document.RootBlock, error)
 }

@@ -289,7 +289,7 @@ func Test_agent_CreateVariableGroup(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -303,7 +303,7 @@ func Test_agent_CreateVariableGroup(t *testing.T) {
 				return
 			}
 
-			stored, err := db.FetchVariableGroup(context.Background(), c.Group.ID, c.Group.OrganizationID)
+			stored, err := db.FetchVariableGroup(t.Context(), c.Group.ID, c.Group.OrganizationID)
 			require.NoError(t, err)
 
 			exp := c.Group
@@ -380,7 +380,7 @@ func Test_agent_CreateVariable(t *testing.T) {
 
 					assert.Equal(t, []variable.Option{o}, storedVariableOptions(t, db, v.ID))
 
-					_, err := db.FetchVariable(context.Background(), nv.ID, nv.OrganizationID)
+					_, err := db.FetchVariable(t.Context(), nv.ID, nv.OrganizationID)
 					assert.Equal(t, sql.ErrNoRows, err)
 				},
 				Err: variable.ErrUnknownOption,
@@ -426,7 +426,7 @@ func Test_agent_CreateVariable(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -447,7 +447,7 @@ func Test_agent_CreateVariable(t *testing.T) {
 				return
 			}
 
-			stored, err := db.FetchVariable(context.Background(), c.Variable.ID, c.Variable.OrganizationID)
+			stored, err := db.FetchVariable(t.Context(), c.Variable.ID, c.Variable.OrganizationID)
 			require.NoError(t, err)
 
 			exp := c.Variable
@@ -495,7 +495,7 @@ func Test_agent_FetchVariableGroup(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			res, err := db.FetchVariableGroup(context.Background(), c.ID, c.OrganizationID)
+			res, err := db.FetchVariableGroup(t.Context(), c.ID, c.OrganizationID)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Result, res)
 		})
@@ -546,7 +546,7 @@ func Test_agent_FetchVariableGroups(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -597,7 +597,7 @@ func Test_agent_FetchVariable(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			res, err := db.FetchVariable(context.Background(), c.ID, c.OrganizationID)
+			res, err := db.FetchVariable(t.Context(), c.ID, c.OrganizationID)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Result, res)
 		})
@@ -661,7 +661,7 @@ func Test_agent_FetchVariablesByGroupID(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -724,7 +724,7 @@ func Test_agent_fetchVariableOptions(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -822,7 +822,7 @@ func Test_agent_FetchVariableTree(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -898,10 +898,10 @@ func Test_agent_UpdateVariableGroup(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.UpdateVariableGroup(context.Background(), c.Update)
+			err := db.UpdateVariableGroup(t.Context(), c.Update)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			stored, err := db.FetchVariableGroup(context.Background(), c.Group.ID, c.Group.OrganizationID)
+			stored, err := db.FetchVariableGroup(t.Context(), c.Group.ID, c.Group.OrganizationID)
 			require.NoError(t, err)
 			assert.Equal(t, c.Name, stored.GroupName)
 			assert.Equal(t, c.Color, stored.Color)
@@ -950,10 +950,10 @@ func Test_agent_UpdateVariableGroupOrder(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.UpdateVariableGroupOrder(context.Background(), c.OrganizationID, c.IDs)
+			err := db.UpdateVariableGroupOrder(t.Context(), c.OrganizationID, c.IDs)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			groups, err := db.FetchVariableGroups(context.Background(), c.OrganizationID)
+			groups, err := db.FetchVariableGroups(t.Context(), c.OrganizationID)
 			require.NoError(t, err)
 
 			ids := make([]xid.ID, 0, len(groups))
@@ -1044,10 +1044,10 @@ func Test_agent_UpdateVariable(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.UpdateVariable(context.Background(), c.Variable)
+			err := db.UpdateVariable(t.Context(), c.Variable)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			stored, err := db.FetchVariable(context.Background(), c.Variable.ID, c.Result.OrganizationID)
+			stored, err := db.FetchVariable(t.Context(), c.Variable.ID, c.Result.OrganizationID)
 			require.NoError(t, err)
 			assert.Equal(t, c.Result, *stored)
 		})
@@ -1156,14 +1156,14 @@ func Test_agent_UpdateVariableDefault(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			err := db.UpdateVariableDefault(context.Background(), c.Variable)
+			err := db.UpdateVariableDefault(t.Context(), c.Variable)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if c.Fail != "" {
 				return
 			}
 
-			stored, err := db.FetchVariable(context.Background(), c.Result.ID, c.Result.OrganizationID)
+			stored, err := db.FetchVariable(t.Context(), c.Result.ID, c.Result.OrganizationID)
 			require.NoError(t, err)
 			assert.Equal(t, c.Result, *stored)
 		})
@@ -1215,10 +1215,10 @@ func Test_agent_UpdateVariableOrder(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.UpdateVariableOrder(context.Background(), c.OrganizationID, c.GroupID, c.IDs)
+			err := db.UpdateVariableOrder(t.Context(), c.OrganizationID, c.GroupID, c.IDs)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			vars, err := db.FetchVariablesByGroupID(context.Background(), c.GroupID, c.OrganizationID)
+			vars, err := db.FetchVariablesByGroupID(t.Context(), c.GroupID, c.OrganizationID)
 			require.NoError(t, err)
 
 			ids := make([]xid.ID, 0, len(vars))
@@ -1331,7 +1331,7 @@ func Test_agent_ReplaceVariableOptions(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -1423,7 +1423,7 @@ func Test_agent_UpsertVariableValue(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.UpsertVariableValue(context.Background(), c.OrganizationID, c.UserID, c.Variable.ID, c.Value)
+			err := db.UpsertVariableValue(t.Context(), c.OrganizationID, c.UserID, c.Variable.ID, c.Value)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Result, storedVariableValues(t, db, c.Variable.ID))
 		})
@@ -1476,10 +1476,10 @@ func Test_agent_DeleteVariableGroup(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.DeleteVariableGroup(context.Background(), c.Group.ID, c.OrganizationID)
+			err := db.DeleteVariableGroup(t.Context(), c.Group.ID, c.OrganizationID)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			_, err = db.FetchVariableGroup(context.Background(), c.Group.ID, c.Group.OrganizationID)
+			_, err = db.FetchVariableGroup(t.Context(), c.Group.ID, c.Group.OrganizationID)
 			assert.Equal(t, c.Exists, err == nil)
 		})
 	}
@@ -1524,10 +1524,10 @@ func Test_agent_DeleteVariable(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.DeleteVariable(context.Background(), c.Variable.ID, c.OrganizationID)
+			err := db.DeleteVariable(t.Context(), c.Variable.ID, c.OrganizationID)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			_, err = db.FetchVariable(context.Background(), c.Variable.ID, c.Variable.OrganizationID)
+			_, err = db.FetchVariable(t.Context(), c.Variable.ID, c.Variable.OrganizationID)
 			assert.Equal(t, c.Exists, err == nil)
 
 			if c.Exists {
@@ -1589,7 +1589,7 @@ func Test_agent_DeleteVariableValue(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -1649,7 +1649,7 @@ func Test_agent_DeleteVariableValues(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {

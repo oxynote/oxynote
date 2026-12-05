@@ -84,7 +84,6 @@ describe("<DraggableRow>", { concurrent: false }, () => {
 
 	it("shows a ghost of itself once dragged", async ({ expect }) => {
 		await mountPair(true)
-
 		await startDrag()
 
 		expect(document.body.querySelector("[data-ghost]")?.textContent).toBe("a")
@@ -106,7 +105,6 @@ describe("<DraggableRow>", { concurrent: false }, () => {
 			},
 		})
 		await mountSuspended(Rows)
-
 		await startDrag()
 
 		const ghosts = document.body.querySelectorAll("[data-ghost]")
@@ -128,7 +126,6 @@ describe("<DraggableRow>", { concurrent: false }, () => {
 			},
 		})
 		await mountSuspended(Ghosted)
-
 		await startDrag()
 
 		expect(document.body.querySelector("[data-ghost]")?.textContent).toBe(
@@ -169,7 +166,6 @@ describe("<DraggableRow>", { concurrent: false }, () => {
 	}) => {
 		const dragged = await mountPair(true)
 		await startDrag()
-
 		endDrag()
 
 		expect(dragged.emitted("move")).toBeUndefined()

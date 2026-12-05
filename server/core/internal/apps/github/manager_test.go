@@ -317,7 +317,7 @@ func Test_Manager_GetInstallationClient(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			client, err := man.GetInstallationClient(context.Background(), "org-1")
+			client, err := man.GetInstallationClient(t.Context(), "org-1")
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, c.DB.FetchGithubInstallationByOrganizationIDCalls(), c.FetchCalls)
 			assert.Equal(t, c.Requests, requests())
@@ -405,7 +405,7 @@ func Test_InstallationClient_FetchRepositories(t *testing.T) {
 			handler, requests := recordRequests(mux)
 			ic := newTestInstallationClient(t, handler)
 
-			repos, err := ic.FetchRepositories(context.Background())
+			repos, err := ic.FetchRepositories(t.Context())
 
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Requests, requests())
@@ -471,7 +471,7 @@ func Test_InstallationClient_FetchRepositoryBranches(t *testing.T) {
 			handler, requests := recordRequests(mux)
 			ic := newTestInstallationClient(t, handler)
 
-			branches, err := ic.FetchRepositoryBranches(context.Background(), "repo")
+			branches, err := ic.FetchRepositoryBranches(t.Context(), "repo")
 
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Requests, requests())
@@ -616,7 +616,7 @@ func Test_InstallationClient_FetchRepositoryTree(t *testing.T) {
 			handler, requests := recordRequests(mux)
 			ic := newTestInstallationClient(t, handler)
 
-			tree, err := ic.FetchRepositoryTree(context.Background(), "repo", c.Branch)
+			tree, err := ic.FetchRepositoryTree(t.Context(), "repo", c.Branch)
 
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Requests, requests())

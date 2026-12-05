@@ -1,7 +1,6 @@
 package db
 
 import (
-	"context"
 	"database/sql"
 	"net/http"
 	"strconv"
@@ -126,14 +125,14 @@ func Test_agent_InsertDocumentFile(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.InsertDocumentFile(context.Background(), c.File)
+			err := db.InsertDocumentFile(t.Context(), c.File)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
 				return
 			}
 
-			res, err := db.FetchDocumentFile(context.Background(), c.File.ID, c.File.OrganizationID.String)
+			res, err := db.FetchDocumentFile(t.Context(), c.File.ID, c.File.OrganizationID.String)
 			require.NoError(t, err)
 			testutil.AssertFilterEqual(t, &c.File, res)
 		})
@@ -144,14 +143,14 @@ func Test_agent_FetchDocumentFile(t *testing.T) {
 	db := prepTempDB(t)
 
 	// error - not found
-	res, err := db.FetchDocumentFile(context.Background(), "non-existent-file-id", "non-existent-org-id")
+	res, err := db.FetchDocumentFile(t.Context(), "non-existent-file-id", "non-existent-org-id")
 	testutil.AssertEqualError(t, sql.ErrNoRows, err)
 	assert.Nil(t, res)
 
 	// success
 	f := prepDocumentFiles(t, db, 1, nil)[0]
 
-	res, err = db.FetchDocumentFile(context.Background(), f.ID, f.OrganizationID.String)
+	res, err = db.FetchDocumentFile(t.Context(), f.ID, f.OrganizationID.String)
 	assert.NoError(t, err)
 	testutil.AssertFilterEqual(t, &f, res)
 }
@@ -190,7 +189,7 @@ func Test_agent_FetchPaginatedDocumentFiles(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			res, err := db.FetchPaginatedDocumentFiles(context.Background(), c.OffsetID, c.Limit)
+			res, err := db.FetchPaginatedDocumentFiles(t.Context(), c.OffsetID, c.Limit)
 			require.NoError(t, err)
 			require.Len(t, res, len(c.Result))
 
@@ -208,16 +207,16 @@ func Test_agent_UpdateDocumentFileUnreferencedAt(t *testing.T) {
 	at := timeutil.Now().Truncate(time.Second)
 
 	// set
-	require.NoError(t, db.UpdateDocumentFileUnreferencedAt(context.Background(), f.ID, null.TimeFrom(at)))
+	require.NoError(t, db.UpdateDocumentFileUnreferencedAt(t.Context(), f.ID, null.TimeFrom(at)))
 
-	res, err := db.FetchDocumentFile(context.Background(), f.ID, f.OrganizationID.String)
+	res, err := db.FetchDocumentFile(t.Context(), f.ID, f.OrganizationID.String)
 	require.NoError(t, err)
 	assert.Equal(t, at.UTC(), res.UnreferencedAt.Time.UTC())
 
 	// clear
-	require.NoError(t, db.UpdateDocumentFileUnreferencedAt(context.Background(), f.ID, null.Time{}))
+	require.NoError(t, db.UpdateDocumentFileUnreferencedAt(t.Context(), f.ID, null.Time{}))
 
-	res, err = db.FetchDocumentFile(context.Background(), f.ID, f.OrganizationID.String)
+	res, err = db.FetchDocumentFile(t.Context(), f.ID, f.OrganizationID.String)
 	require.NoError(t, err)
 	assert.False(t, res.UnreferencedAt.Valid)
 }
@@ -227,9 +226,9 @@ func Test_agent_DeleteDocumentFile(t *testing.T) {
 
 	f := prepDocumentFiles(t, db, 1, nil)[0]
 
-	require.NoError(t, db.DeleteDocumentFile(context.Background(), f.ID))
+	require.NoError(t, db.DeleteDocumentFile(t.Context(), f.ID))
 
-	_, err := db.FetchDocumentFile(context.Background(), f.ID, f.OrganizationID.String)
+	_, err := db.FetchDocumentFile(t.Context(), f.ID, f.OrganizationID.String)
 	testutil.AssertEqualError(t, sql.ErrNoRows, err)
 }
 
@@ -290,6 +289,30 @@ func Test_agent_CheckDocumentFileReferenced(t *testing.T) {
 
 			return tcase{ID: "file-ref", DocumentID: c.DocumentID, Result: true}
 		},
+		"Referenced by an earlier comment revision": func(t *testing.T, db *DB) tcase {
+			c := prepDocumentComments(t, db, 1, func(_ int, c *comment.Comment) {
+				c.Content = comment.Content{"uid": "file-ref"}
+			})[0]
+
+			// the edit replaced the text, but its revision keeps the file.
+			c.Content = comment.Content{"text": "edited"}
+			c.UpdatedAt = null.TimeFrom(c.CreatedAt.Add(time.Minute))
+			_, err := db.UpdateDocumentComment(t.Context(), c)
+			require.NoError(t, err)
+
+			return tcase{ID: "file-ref", DocumentID: c.DocumentID, Result: true}
+		},
+		"Referenced by a deleted comment reply": func(t *testing.T, db *DB) tcase {
+			r := prepDocumentCommentReplies(t, db, 1, func(_ int, r *comment.Reply) {
+				r.Content = comment.Content{"uid": "file-ref"}
+			})[0]
+
+			require.NoError(t, db.DeleteDocumentCommentReply(t.Context(), r.ID, r.CommentID, r.OrganizationID))
+
+			c := fetchStoredDocumentComment(t, db, r.CommentID)
+
+			return tcase{ID: "file-ref", DocumentID: c.DocumentID, Result: true}
+		},
 		"Referenced by another document": func(t *testing.T, db *DB) tcase {
 			prepDocuments(t, db, 1, func(_ int, doc *document.Document) {
 				doc.Content.Content[0].Attrs = document.Attributes{"uid": "file-ref"}
@@ -313,7 +336,7 @@ func Test_agent_CheckDocumentFileReferenced(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			res, err := db.CheckDocumentFileReferenced(context.Background(), c.ID, c.DocumentID)
+			res, err := db.CheckDocumentFileReferenced(t.Context(), c.ID, c.DocumentID)
 			require.NoError(t, err)
 			assert.Equal(t, c.Result, res)
 		})
@@ -376,14 +399,14 @@ func Test_agent_DeleteExpiredDocumentBranchHistoryEntries(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			require.NoError(t, db.DeleteExpiredDocumentBranchHistoryEntries(context.Background(), c.Before))
+			require.NoError(t, db.DeleteExpiredDocumentBranchHistoryEntries(t.Context(), c.Before))
 
 			for branchID, rows := range c.Rows {
 				assert.Equal(t, rows, countHistoryEntries(t, db, branchID))
 			}
 
 			for branchID, id := range c.Newest {
-				newest, err := db.fetchNewestDocumentBranchHistoryEntry(context.Background(), db.sql, branchID)
+				newest, err := db.fetchNewestDocumentBranchHistoryEntry(t.Context(), db.sql, branchID)
 				require.NoError(t, err)
 				require.NotNil(t, newest)
 				assert.Equal(t, id, newest.ID)

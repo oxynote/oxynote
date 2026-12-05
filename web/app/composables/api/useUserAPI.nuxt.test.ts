@@ -68,7 +68,6 @@ describe("useUserAPI", { concurrent: false }, () => {
 				star: SpotlightState.Shown,
 			}))
 			const api = makeUserAPI()
-
 			const result = await runInApp(() =>
 				api.useFetchUserSpotlights(),
 			).refresh()
@@ -164,7 +163,6 @@ describe("useUserAPI", { concurrent: false }, () => {
 			)
 			const api = makeUserAPI()
 			const file = new File(["x"], "x.png", { type: "image/png" })
-
 			const location = await api.uploadUserImage.mutateAsync(file)
 
 			expect(location).toBe("/files/user-image-1")

@@ -104,7 +104,6 @@ describe("<FileSelectInput>", { concurrent: false }, () => {
 		const wrapper = await mountInput({
 			options: [file("z.md"), folder("docs"), file("a.md")],
 		})
-
 		await openTree(wrapper)
 
 		expect(treeRows()).toEqual(["docs", "a.md", "z.md"])

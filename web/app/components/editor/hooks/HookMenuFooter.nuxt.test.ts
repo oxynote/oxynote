@@ -23,7 +23,6 @@ describe("<HookMenuFooter>", { concurrent: false }, () => {
 		const wrapper = await mountSuspended(HookMenuFooter, {
 			props: { mode: "create" },
 		})
-
 		await findButtonByText(wrapper, t("editor.hooks.create")).trigger("click")
 
 		expect(wrapper.emitted("submit")).toEqual([[]])
@@ -49,7 +48,6 @@ describe("<HookMenuFooter>", { concurrent: false }, () => {
 		const wrapper = await mountSuspended(HookMenuFooter, {
 			props: { mode: "edit" },
 		})
-
 		await findButtonByText(wrapper, t("editor.hooks.update")).trigger("click")
 
 		expect(wrapper.emitted("submit")).toEqual([[]])
@@ -64,7 +62,6 @@ describe("<HookMenuFooter>", { concurrent: false }, () => {
 		const wrapper = await mountSuspended(HookMenuFooter, {
 			props: { mode: "edit" },
 		})
-
 		await findButtonByText(wrapper, t("editor.hooks.delete")).trigger("click")
 
 		expect(wrapper.emitted("delete")).toEqual([[]])
@@ -106,7 +103,6 @@ describe("<HookMenuFooter>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useEditorStore().setActiveBranchProtected(true)
-
 		const wrapper = await mountSuspended(HookMenuFooter, {
 			props: { mode: "read-only" },
 		})
@@ -121,7 +117,6 @@ describe("<HookMenuFooter>", { concurrent: false }, () => {
 		seedAuthSession({ id: "u1" })
 		seedAuthOrganization({ members: [{ userId: "u1", role: "viewer" }] })
 		useEditorStore().setActiveBranchProtected(true)
-
 		const wrapper = await mountSuspended(HookMenuFooter, {
 			props: { mode: "read-only" },
 		})
@@ -135,7 +130,6 @@ describe("<HookMenuFooter>", { concurrent: false }, () => {
 	}) => {
 		seedAuthSession({ id: "u1" })
 		seedAuthOrganization({ members: [{ userId: "u1", role: "viewer" }] })
-
 		const wrapper = await mountSuspended(HookMenuFooter, {
 			props: { mode: "diff" },
 		})

@@ -73,7 +73,7 @@ func Test_New(t *testing.T) {
 		it, ok := s.tools[name]
 		require.True(t, ok, "%s is missing from the registry", name)
 
-		info, err := it.Info(context.Background())
+		info, err := it.Info(t.Context())
 		require.NoError(t, err)
 		assert.Equal(t, string(name), info.Name)
 
@@ -100,7 +100,7 @@ func Test_New(t *testing.T) {
 		require.Equal(t, tr.Write, summarizes, "%s declares Write=%v but summarizer=%v", name, tr.Write, summarizes)
 
 		if summarizes {
-			sum, serr := s.Summary(testDeps(stubContentDB(nil), nil, nil).newInput(context.Background(), name))
+			sum, serr := s.Summary(testDeps(stubContentDB(), nil, nil).newInput(t.Context(), name))
 			require.NoError(t, serr)
 			assert.NotEmpty(t, sum.Summary, "%s has an empty summary", name)
 		}
@@ -304,7 +304,7 @@ func Test_Set_Tools(t *testing.T) {
 	got := make([]Name, 0, len(ts))
 
 	for _, bt := range ts {
-		info, err := bt.Info(context.Background())
+		info, err := bt.Info(t.Context())
 		require.NoError(t, err)
 
 		got = append(got, Name(info.Name))
@@ -324,7 +324,7 @@ func Test_Set_Grouped(t *testing.T) {
 
 	for g, tls := range s.Grouped() {
 		for _, tl := range tls {
-			info, err := tl.Info(context.Background())
+			info, err := tl.Info(t.Context())
 			require.NoError(t, err)
 
 			got[g] = append(got[g], Name(info.Name))
@@ -368,9 +368,9 @@ func Test_Set_Label(t *testing.T) {
 		},
 		// a write is announced by the summary its approval card shows.
 		"Write is announced by its summary": {
-			DB:            stubContentDB(nil),
+			DB:            stubContentDB(),
 			Name:          NameReplaceBlocks,
-			Args:          `{` + targetArgs(_stubMainBranchID) + `,"block_uid":"a","content":"<p>t</p>"}`,
+			Args:          `{` + targetArgs(_stubMainBranchID) + `,"block_uid":"a","content":"<p id=\"a\">t</p>"}`,
 			Result:        "Replace a block in Runbook with 1 block",
 			BranchFetches: 1,
 		},
@@ -416,7 +416,7 @@ func Test_Set_Label(t *testing.T) {
 
 			s := New(testDeps(db, nil, nil), org.RoleAdmin)
 
-			got := s.Label(context.Background(), c.Name, json.RawMessage(c.Args))
+			got := s.Label(t.Context(), c.Name, json.RawMessage(c.Args))
 			assert.Equal(t, c.Result, got)
 
 			assert.Len(t, db.FetchDocumentByBranchIDCalls(), c.BranchFetches)

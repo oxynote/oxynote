@@ -106,9 +106,7 @@ describe("<MermaidMainBlock>", { concurrent: false }, () => {
 
 	it("identifies the wrapper by the node's uid", async ({ expect }) => {
 		const uid = nextUid()
-
 		const wrapper = await mountMermaid({ uid: uid })
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("id")).toBe(uid)
@@ -121,7 +119,6 @@ describe("<MermaidMainBlock>", { concurrent: false }, () => {
 		const wrapper = await mountMermaid({
 			attrs: { nodeCommentId: "comment-1", diffStatus: DiffStatus.Added },
 		})
-
 		const root = wrapper.get("[data-node-view-wrapper]")
 
 		expect(root.attributes("data-node-comment-id")).toBe("comment-1")
@@ -149,7 +146,6 @@ describe("<MermaidMainBlock>", { concurrent: false }, () => {
 	}) => {
 		const uid = nextUid()
 		useEditorStore().setMermaidBlockShowCode(uid, false)
-
 		const wrapper = await mountMermaid({ uid: uid })
 
 		expect(codeVisible(wrapper)).toBe(false)
@@ -157,7 +153,6 @@ describe("<MermaidMainBlock>", { concurrent: false }, () => {
 
 	it("closes the code pane when the reader hides it", async ({ expect }) => {
 		const wrapper = await mountMermaid()
-
 		await toggleButton(wrapper).trigger("click")
 
 		expect(codeVisible(wrapper)).toBe(false)
@@ -168,7 +163,6 @@ describe("<MermaidMainBlock>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountMermaid({ textContent: "graph TD; A-->B;" })
-
 		await toggleButton(wrapper).trigger("click")
 
 		expect(codeVisible(wrapper)).toBe(true)
@@ -181,7 +175,6 @@ describe("<MermaidMainBlock>", { concurrent: false }, () => {
 		const uid = nextUid()
 		const wrapper = await mountMermaid({ uid: uid })
 		await toggleButton(wrapper).trigger("click")
-
 		const other = await mountMermaid({ uid: uid })
 
 		expect(codeVisible(other)).toBe(false)
@@ -210,7 +203,6 @@ describe("<MermaidMainBlock>", { concurrent: false }, () => {
 
 	it("marks an empty block as unfilled in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountMermaid()
 
 		expect(wrapper.text()).toContain(
@@ -287,7 +279,6 @@ describe("<MermaidMainBlock>", { concurrent: false }, () => {
 
 	it("names the collaborator editing the block", async ({ expect }) => {
 		const uid = nextUid()
-
 		const wrapper = await mountMermaid({
 			uid: uid,
 			textContent: "graph TD; A-->B;",
@@ -302,7 +293,6 @@ describe("<MermaidMainBlock>", { concurrent: false }, () => {
 
 	it("names nobody while the block's code pane is open", async ({ expect }) => {
 		const uid = nextUid()
-
 		const wrapper = await mountMermaid({
 			uid: uid,
 			editing: { uid: uid, name: "Ada", color: "#ff0000" },
@@ -314,7 +304,6 @@ describe("<MermaidMainBlock>", { concurrent: false }, () => {
 	it("names nobody in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
 		const uid = nextUid()
-
 		const wrapper = await mountMermaid({
 			uid: uid,
 			textContent: "graph TD; A-->B;",

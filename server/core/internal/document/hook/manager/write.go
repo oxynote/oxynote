@@ -8,6 +8,8 @@ import (
 	"net/http"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook/processor"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
@@ -17,7 +19,7 @@ import (
 )
 
 // CreateHook creates the hook's external resource, then stores the hook
-// and records its branch in history, credited to updatedBy. It fails
+// and records its branch in history, credited to the actor. It fails
 // unless the branch belongs to the document, holds the hook's block and
 // the hook can check its target.
 func (m *Manager) CreateHook(
@@ -25,7 +27,7 @@ func (m *Manager) CreateHook(
 	ci hook.CreateInput,
 	documentID xid.ID,
 	organizationID string,
-	updatedBy string,
+	actor activity.Actor,
 ) (_ *hook.Hook, err error) {
 	ctx, cancel := context.WithTimeout(ctx, _hookTimeout)
 	defer cancel()
@@ -44,7 +46,7 @@ func (m *Manager) CreateHook(
 	// a hook on another document's branch is missed by that document's
 	// cleanup and cites the wrong one in its notifications.
 	if doc.ID != documentID {
-		return nil, hook.ErrBranchMismatch
+		return nil, document.ErrBranchMismatch
 	}
 
 	if err = doc.AllowsDocumentChange(); err != nil {
@@ -79,7 +81,13 @@ func (m *Manager) CreateHook(
 		return nil, err
 	}
 
-	if err = tx.RecordDocumentBranchHistoryEntry(ctx, ci.BranchID, organizationID, null.StringFrom(updatedBy), false); err != nil {
+	entry := activity.NewHookEntry(actor, activity.TypeHookCreated, *hk)
+
+	if err = tx.InsertDocumentActivityEntries(ctx, entry); err != nil {
+		return nil, err
+	}
+
+	if err = tx.RecordDocumentBranchHistoryEntry(ctx, ci.BranchID, organizationID, actor.UserID, false); err != nil {
 		return nil, err
 	}
 
@@ -94,7 +102,7 @@ func (m *Manager) CreateHook(
 
 // UpdateHook applies the new settings, which resets the hook's state, then
 // stores the hook and records its branch in history, credited to
-// updatedBy. It fails unless the hook belongs to the document and can
+// the actor. It fails unless the hook belongs to the document and can
 // check its target with the new settings. The outside calls run before the
 // transaction opens, so no connection waits on them.
 func (m *Manager) UpdateHook(
@@ -103,7 +111,7 @@ func (m *Manager) UpdateHook(
 	documentID xid.ID,
 	organizationID string,
 	ui hook.UpdateInput,
-	updatedBy string,
+	actor activity.Actor,
 ) (_ *hook.Hook, err error) {
 	ctx, cancel := context.WithTimeout(ctx, _hookTimeout)
 	defer cancel()
@@ -156,7 +164,13 @@ func (m *Manager) UpdateHook(
 	}
 
 	if hk.BranchID.Valid {
-		if err = tx.RecordDocumentBranchHistoryEntry(ctx, hk.BranchID.V, organizationID, null.StringFrom(updatedBy), false); err != nil {
+		if err = tx.RecordDocumentBranchHistoryEntry(ctx, hk.BranchID.V, organizationID, actor.UserID, false); err != nil {
+			return nil, err
+		}
+
+		entry := activity.NewHookEntry(actor, activity.TypeHookUpdated, *hk)
+
+		if err = tx.InsertDocumentActivityEntries(ctx, entry); err != nil {
 			return nil, err
 		}
 	}
@@ -171,9 +185,9 @@ func (m *Manager) UpdateHook(
 }
 
 // DeleteHook tears down the hook's external resource, then removes the row
-// and records its branch in history, credited to updatedBy. It fails unless
+// and records its branch in history, credited to the actor. It fails unless
 // the hook belongs to the document.
-func (m *Manager) DeleteHook(ctx context.Context, id, documentID xid.ID, organizationID, updatedBy string) error {
+func (m *Manager) DeleteHook(ctx context.Context, id, documentID xid.ID, organizationID string, actor activity.Actor) error {
 	ctx, cancel := context.WithTimeout(ctx, _hookTimeout)
 	defer cancel()
 
@@ -226,7 +240,13 @@ func (m *Manager) DeleteHook(ctx context.Context, id, documentID xid.ID, organiz
 	}
 
 	if hk.BranchID.Valid {
-		if err = tx.RecordDocumentBranchHistoryEntry(ctx, hk.BranchID.V, organizationID, null.StringFrom(updatedBy), false); err != nil {
+		if err = tx.RecordDocumentBranchHistoryEntry(ctx, hk.BranchID.V, organizationID, actor.UserID, false); err != nil {
+			return err
+		}
+
+		entry := activity.NewHookEntry(actor, activity.TypeHookDeleted, *hk)
+
+		if err = tx.InsertDocumentActivityEntries(ctx, entry); err != nil {
 			return err
 		}
 	}
@@ -241,10 +261,16 @@ func (m *Manager) DeleteHook(ctx context.Context, id, documentID xid.ID, organiz
 }
 
 // ResetHook takes the target as it is now as the hook's new baseline and
-// stores it. History holds no watcher state, so nothing is recorded. A hook
-// that cannot check its target is stored with that status, and its
-// maintainers are told. It fails unless the hook belongs to the document.
-func (m *Manager) ResetHook(ctx context.Context, id, documentID xid.ID, organizationID string) (_ *hook.Hook, err error) {
+// stores it with its activity entry, credited to the actor. History holds
+// no watcher state, so no history entry is recorded. A hook that cannot
+// check its target is stored with that status, and its maintainers are
+// told. It fails unless the hook belongs to the document.
+func (m *Manager) ResetHook(
+	ctx context.Context,
+	id, documentID xid.ID,
+	organizationID string,
+	actor activity.Actor,
+) (_ *hook.Hook, err error) {
 	ctx, cancel := context.WithTimeout(ctx, _hookTimeout)
 	defer cancel()
 
@@ -282,7 +308,26 @@ func (m *Manager) ResetHook(ctx context.Context, id, documentID xid.ID, organiza
 	// the resets a background check does.
 	hk.UpdatedAt = null.TimeFrom(timeutil.Now())
 
-	if err = m.db.UpdateDocumentHook(ctx, *hk); err != nil {
+	tx, err := sqlutil.BeginTx[Tx](ctx, m.db)
+	if err != nil {
+		return nil, err
+	}
+
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	if err = tx.UpdateDocumentHook(ctx, *hk); err != nil {
+		return nil, err
+	}
+
+	if hk.BranchID.Valid {
+		entry := activity.NewHookEntry(actor, activity.TypeHookReset, *hk)
+
+		if err = tx.InsertDocumentActivityEntries(ctx, entry); err != nil {
+			return nil, err
+		}
+	}
+
+	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
 

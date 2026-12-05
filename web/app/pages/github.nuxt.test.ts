@@ -63,7 +63,6 @@ describe("<github>", { concurrent: false }, () => {
 	}) => {
 		const statusCalls = mockStatus()
 		const connectCalls = mockConnect(() => ({}))
-
 		const wrapper = await mountGitHub({
 			installation_id: "42",
 			state: "s1",
@@ -85,7 +84,6 @@ describe("<github>", { concurrent: false }, () => {
 	}) => {
 		mockStatus()
 		const connectCalls = mockConnect(() => ({}))
-
 		await mountGitHub({
 			installation_id: "42",
 			state: "s1",
@@ -107,7 +105,6 @@ describe("<github>", { concurrent: false }, () => {
 		const connectCalls = mockConnect(() => {
 			throw createError({ status: 403 })
 		})
-
 		const wrapper = await mountGitHub({ installation_id: "42", state: "s1" })
 
 		expect.soft(wrapper.text()).toContain(t("apps.github-connect.error"))

@@ -9,6 +9,7 @@ import (
 
 	"github.com/oxynote/oxynote/server/core/internal/assistant/edit"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/rs/xid"
 )
 
@@ -22,8 +23,11 @@ var _ tools.EditApplier = &EditApplier{}
 //
 //		// make and configure a mocked tools.EditApplier
 //		mockedEditApplier := &EditApplier{
-//			ApplyFunc: func(ctx context.Context, documentID xid.ID, branchID xid.ID, ops []edit.Operation, userID string, system bool) (edit.Result, error) {
+//			ApplyFunc: func(ctx context.Context, documentID xid.ID, branchID xid.ID, ops []edit.Operation, actor activity.Actor, system bool) (edit.Result, error) {
 //				panic("mock out the Apply method")
+//			},
+//			FlushFunc: func(ctx context.Context, documentID xid.ID, branchID xid.ID) error {
+//				panic("mock out the Flush method")
 //			},
 //		}
 //
@@ -33,7 +37,10 @@ var _ tools.EditApplier = &EditApplier{}
 //	}
 type EditApplier struct {
 	// ApplyFunc mocks the Apply method.
-	ApplyFunc func(ctx context.Context, documentID xid.ID, branchID xid.ID, ops []edit.Operation, userID string, system bool) (edit.Result, error)
+	ApplyFunc func(ctx context.Context, documentID xid.ID, branchID xid.ID, ops []edit.Operation, actor activity.Actor, system bool) (edit.Result, error)
+
+	// FlushFunc mocks the Flush method.
+	FlushFunc func(ctx context.Context, documentID xid.ID, branchID xid.ID) error
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -47,30 +54,40 @@ type EditApplier struct {
 			BranchID xid.ID
 			// Ops is the ops argument value.
 			Ops []edit.Operation
-			// UserID is the userID argument value.
-			UserID string
+			// Actor is the actor argument value.
+			Actor activity.Actor
 			// System is the system argument value.
 			System bool
 		}
+		// Flush holds details about calls to the Flush method.
+		Flush []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// DocumentID is the documentID argument value.
+			DocumentID xid.ID
+			// BranchID is the branchID argument value.
+			BranchID xid.ID
+		}
 	}
 	lockApply sync.RWMutex
+	lockFlush sync.RWMutex
 }
 
 // Apply calls ApplyFunc.
-func (mock *EditApplier) Apply(ctx context.Context, documentID xid.ID, branchID xid.ID, ops []edit.Operation, userID string, system bool) (edit.Result, error) {
+func (mock *EditApplier) Apply(ctx context.Context, documentID xid.ID, branchID xid.ID, ops []edit.Operation, actor activity.Actor, system bool) (edit.Result, error) {
 	callInfo := struct {
 		Ctx        context.Context
 		DocumentID xid.ID
 		BranchID   xid.ID
 		Ops        []edit.Operation
-		UserID     string
+		Actor      activity.Actor
 		System     bool
 	}{
 		Ctx:        ctx,
 		DocumentID: documentID,
 		BranchID:   branchID,
 		Ops:        ops,
-		UserID:     userID,
+		Actor:      actor,
 		System:     system,
 	}
 	mock.lockApply.Lock()
@@ -83,7 +100,7 @@ func (mock *EditApplier) Apply(ctx context.Context, documentID xid.ID, branchID 
 		)
 		return resultOut, errOut
 	}
-	return mock.ApplyFunc(ctx, documentID, branchID, ops, userID, system)
+	return mock.ApplyFunc(ctx, documentID, branchID, ops, actor, system)
 }
 
 // ApplyCalls gets all the calls that were made to Apply.
@@ -95,7 +112,7 @@ func (mock *EditApplier) ApplyCalls() []struct {
 	DocumentID xid.ID
 	BranchID   xid.ID
 	Ops        []edit.Operation
-	UserID     string
+	Actor      activity.Actor
 	System     bool
 } {
 	var calls []struct {
@@ -103,11 +120,54 @@ func (mock *EditApplier) ApplyCalls() []struct {
 		DocumentID xid.ID
 		BranchID   xid.ID
 		Ops        []edit.Operation
-		UserID     string
+		Actor      activity.Actor
 		System     bool
 	}
 	mock.lockApply.RLock()
 	calls = mock.calls.Apply
 	mock.lockApply.RUnlock()
+	return calls
+}
+
+// Flush calls FlushFunc.
+func (mock *EditApplier) Flush(ctx context.Context, documentID xid.ID, branchID xid.ID) error {
+	callInfo := struct {
+		Ctx        context.Context
+		DocumentID xid.ID
+		BranchID   xid.ID
+	}{
+		Ctx:        ctx,
+		DocumentID: documentID,
+		BranchID:   branchID,
+	}
+	mock.lockFlush.Lock()
+	mock.calls.Flush = append(mock.calls.Flush, callInfo)
+	mock.lockFlush.Unlock()
+	if mock.FlushFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.FlushFunc(ctx, documentID, branchID)
+}
+
+// FlushCalls gets all the calls that were made to Flush.
+// Check the length with:
+//
+//	len(mockedEditApplier.FlushCalls())
+func (mock *EditApplier) FlushCalls() []struct {
+	Ctx        context.Context
+	DocumentID xid.ID
+	BranchID   xid.ID
+} {
+	var calls []struct {
+		Ctx        context.Context
+		DocumentID xid.ID
+		BranchID   xid.ID
+	}
+	mock.lockFlush.RLock()
+	calls = mock.calls.Flush
+	mock.lockFlush.RUnlock()
 	return calls
 }

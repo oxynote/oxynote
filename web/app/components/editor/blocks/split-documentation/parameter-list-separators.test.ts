@@ -117,7 +117,6 @@ describe("ParameterListSeparators", () => {
 			),
 		)
 		const { state, plugin } = makeState(doc)
-
 		const positions = widgetPositions(decorations(state, plugin))
 
 		expect(positions).toHaveLength(2)
@@ -132,7 +131,6 @@ describe("ParameterListSeparators", () => {
 			),
 		)
 		const { state, plugin } = makeState(doc)
-
 		const positions = widgetPositions(decorations(state, plugin))
 
 		expect(positions).toHaveLength(2)
@@ -183,7 +181,6 @@ describe("ParameterListSeparators", () => {
 				splitDoc(paramList("Params", paramItem("id", "string", "the id"))),
 			),
 		)
-
 		const next = state.apply(state.tr)
 
 		expect(decorations(next, plugin)).toBe(decorations(state, plugin))

@@ -149,7 +149,6 @@ describe("singleLineExtension", () => {
 			doc: "hello",
 			extensions: singleLineExtension(),
 		})
-
 		const tr = state.update({ changes: { from: 5, insert: " world" } })
 
 		expect(tr.state.doc.toString()).toBe("hello world")
@@ -159,7 +158,6 @@ describe("singleLineExtension", () => {
 		expect,
 	}) => {
 		const state = EditorState.create({ extensions: singleLineExtension() })
-
 		const tr = state.update({ changes: { from: 0, insert: "a\nb\nc" } })
 
 		expect(tr.state.doc.toString()).toBe("a b c")
@@ -172,7 +170,6 @@ describe("singleLineExtension", () => {
 			doc: "0123456789",
 			extensions: singleLineExtension(),
 		})
-
 		const tr = state.update({ changes: { from: 0, to: 10, insert: "a\nb" } })
 
 		expect(tr.state.doc.toString()).toBe("a b")
@@ -185,7 +182,6 @@ describe("singleLineExtension", () => {
 			doc: "up",
 			extensions: singleLineExtension(),
 		})
-
 		const tr = state.update({ changes: { from: 2, insert: "\nrate(x[5m])" } })
 
 		expect(tr.state.doc.toString()).toBe("up rate(x[5m])")
@@ -205,7 +201,6 @@ describe("trimEditorWhitespace", () => {
 
 	it("replaces the document with its trimmed content", ({ expect }) => {
 		const { view, dispatch } = makeView("  select 1  ")
-
 		trimEditorWhitespace(view)
 
 		expect(dispatch).toHaveBeenCalledExactlyOnceWith({
@@ -217,7 +212,6 @@ describe("trimEditorWhitespace", () => {
 		expect,
 	}) => {
 		const { view, dispatch } = makeView("select 1")
-
 		trimEditorWhitespace(view)
 
 		expect(dispatch).not.toHaveBeenCalled()

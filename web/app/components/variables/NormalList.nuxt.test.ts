@@ -91,7 +91,6 @@ describe("<NormalList>", { concurrent: false }, () => {
 
 	it("shows an empty group under other with a note", async ({ expect }) => {
 		const wrapper = await mountList(fullTree(), [])
-
 		const other = wrapper.findAll("section").at(-1)
 
 		expect(other?.text()).toContain("Deploys")
@@ -113,7 +112,6 @@ describe("<NormalList>", { concurrent: false }, () => {
 
 	it("starts only the built-in group open on this page", async ({ expect }) => {
 		resetGroupState()
-
 		const wrapper = await mountList(fullTree(), [
 			VAR_RANGE,
 			VAR_REFRESH,
@@ -130,7 +128,6 @@ describe("<NormalList>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		resetGroupState()
-
 		const wrapper = await mountList(fullTree(), [])
 
 		expect(variableNames(wrapper)).toEqual([])
@@ -141,7 +138,6 @@ describe("<NormalList>", { concurrent: false }, () => {
 	}) => {
 		resetGroupState()
 		runInApp(() => useGroupOpenState().created.value.push(GROUP_ENV))
-
 		const wrapper = await mountList(fullTree(), [])
 
 		expect(variableNames(wrapper)).toEqual(["Environment", "Region"])
@@ -151,7 +147,6 @@ describe("<NormalList>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountList(fullTree(), [])
-
 		await wrapper.get("[data-slot='collapsible-trigger']").trigger("click")
 
 		expect(variableNames(wrapper)).toEqual(["Environment", "Region"])
@@ -176,7 +171,6 @@ describe("<NormalList>", { concurrent: false }, () => {
 		}) => {
 			seedAuthSession({ id: "u1" })
 			seedAuthOrganization({ members: [{ userId: "u1", role: "viewer" }] })
-
 			const wrapper = await mountList(builtinTree(), [])
 
 			expect
@@ -191,7 +185,6 @@ describe("<NormalList>", { concurrent: false }, () => {
 
 		it("asks for edit mode from the create button", async ({ expect }) => {
 			const wrapper = await mountList(builtinTree(), [])
-
 			await findButtonByText(
 				wrapper,
 				t("variable.empty.builtin-only-action"),

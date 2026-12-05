@@ -35,7 +35,6 @@ describe("useSQLDataSourceAPI", { concurrent: false }, () => {
 			)
 			const api = makeSQLDataSourceAPI()
 			const metadata = runInApp(() => api.useSQLMetadata(null, true))
-
 			const result = await metadata.refresh()
 
 			expect(result.data).toBeNull()
@@ -50,7 +49,6 @@ describe("useSQLDataSourceAPI", { concurrent: false }, () => {
 			)
 			const api = makeSQLDataSourceAPI()
 			const metadata = runInApp(() => api.useSQLMetadata("ds1", true))
-
 			const result = await metadata.refresh()
 
 			expect(result.data).toEqual(METADATA_RESULT)
@@ -79,7 +77,6 @@ describe("useSQLDataSourceAPI", { concurrent: false }, () => {
 					true,
 				),
 			)
-
 			const result = await labels.refresh()
 
 			expect(result.data).toBeNull()
@@ -105,7 +102,6 @@ describe("useSQLDataSourceAPI", { concurrent: false }, () => {
 					true,
 				),
 			)
-
 			const result = await labels.refresh()
 
 			expect(result.data).toEqual({ labels: { hostname: "web-1" } })

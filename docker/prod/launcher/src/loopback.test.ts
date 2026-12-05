@@ -4,7 +4,6 @@ import { checkLoopbackExposure } from "./loopback.js"
 describe("checkLoopbackExposure", () => {
 	it("reports nothing when every dial is refused", async ({ expect }) => {
 		const connects = vi.fn().mockResolvedValue(false)
-
 		const exposed = await checkLoopbackExposure(
 			{ addresses: () => ["172.18.0.5"], connects },
 			[8180, 8181, 3000],
@@ -20,7 +19,6 @@ describe("checkLoopbackExposure", () => {
 			(_host: string, port: number): Promise<boolean> =>
 				Promise.resolve(port === 8180),
 		)
-
 		const exposed = await checkLoopbackExposure(
 			{
 				addresses: () => ["172.18.0.5", "10.0.0.2"],
@@ -34,7 +32,6 @@ describe("checkLoopbackExposure", () => {
 
 	it("passes with no external addresses at all", async ({ expect }) => {
 		const connects = vi.fn().mockResolvedValue(true)
-
 		const exposed = await checkLoopbackExposure(
 			{ addresses: () => [], connects },
 			[8180],

@@ -102,7 +102,7 @@ func Test_wsMetricsBinder(t *testing.T) {
 		hs.Close()
 	})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
 	conn, resp, err := websocket.Dial(ctx, hs.URL, &websocket.DialOptions{HTTPClient: hs.Client()})

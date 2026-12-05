@@ -68,7 +68,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 				timeRange: TimeRangePreset.Last24Hours,
 			}),
 		})
-
 		const editors = queryEditors(wrapper)
 
 		expect(editors).toHaveLength(2)
@@ -124,7 +123,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 	it("adds a numbered query", async ({ expect }) => {
 		const config = configWith({ queries: [query("Errors", "level:error")] })
 		const wrapper = await mountBottom({ modelValue: config })
-
 		await findButtonByText(
 			wrapper,
 			t("editor.logs.config.add-query-button"),
@@ -139,7 +137,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 	it("adds the first query to a config that has none", async ({ expect }) => {
 		const config = configWith({ queries: null })
 		const wrapper = await mountBottom({ modelValue: config })
-
 		await findButtonByText(
 			wrapper,
 			t("editor.logs.config.add-query-button"),
@@ -153,7 +150,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 			queries: [query("Errors", "a"), query("Slow", "b"), query("Audit", "c")],
 		})
 		const wrapper = await mountBottom({ modelValue: config })
-
 		await at(deleteButtons(wrapper), 0).trigger("click")
 
 		expect(config.queries).toEqual([
@@ -170,7 +166,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 		})
 		const wrapper = await mountBottom({ modelValue: config })
 		await at(deleteButtons(wrapper), 0).trigger("click")
-
 		await at(deleteButtons(wrapper), 0).trigger("click")
 
 		expect(config.queries).toEqual([query(defaultName(1), "b")])
@@ -178,7 +173,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 
 	it("offers no editing controls in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountBottom({
 			modelValue: configWith({
 				queries: [query("Errors", "a"), query("Slow", "b")],
@@ -196,7 +190,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useEditorStore().setReviewableDiffActive(true)
-
 		const wrapper = await mountBottom({
 			modelValue: configWith({
 				queries: [query("Errors", "a"), query("Slow", "b")],
@@ -221,7 +214,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 		},
 	])("$name", async ({ input }, { expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountBottom({
 			modelValue: configWith({ queries: input() }),
 		})
@@ -237,7 +229,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		useEditorStore().setReviewableDiffActive(true)
-
 		const wrapper = await mountBottom({
 			modelValue: configWith({ queries: [] }),
 		})
@@ -364,7 +355,6 @@ describe("<BottomConfig>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			useEditorStore().setReviewableDiffActive(true)
-
 			const wrapper = await mountBottom({
 				modelValue: configWith({ queries: [] }),
 				diffStatus: DiffStatus.Modified,

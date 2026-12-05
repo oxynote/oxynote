@@ -210,7 +210,6 @@ describe("createRoutes", () => {
 			expect,
 		}) => {
 			const { app } = build()
-
 			const res = await app.request("/")
 
 			expect(res.status).toBe(200)
@@ -228,7 +227,6 @@ describe("createRoutes", () => {
 					"https://idp.example.com/logout?client_id=oxynote",
 				)
 			const { app } = build({ oidcEndSessionUrl })
-
 			const res = await app.request("/oidc/end-session")
 
 			expect(res.status).toBe(302)
@@ -242,7 +240,6 @@ describe("createRoutes", () => {
 			expect,
 		}) => {
 			const { app } = build()
-
 			const res = await app.request("/oidc/end-session")
 
 			expect(res.status).toBe(302)
@@ -266,7 +263,6 @@ describe("createRoutes", () => {
 					},
 				}),
 			})
-
 			const res = await app.request("/auth-config")
 
 			expect(res.status).toBe(200)
@@ -286,7 +282,6 @@ describe("createRoutes", () => {
 			const { app } = build({
 				env: testEnv({ emailEnabled: false }),
 			})
-
 			const res = await app.request("/auth-config")
 
 			expect(res.status).toBe(200)
@@ -315,7 +310,6 @@ describe("createRoutes", () => {
 					passwordLoginEnabled: false,
 				}),
 			})
-
 			const res = await app.request("/auth-config")
 
 			expect(await res.json()).toMatchObject({
@@ -333,7 +327,6 @@ describe("createRoutes", () => {
 					maxOrganizationMembers: Infinity,
 				}),
 			})
-
 			const res = await app.request("/auth-config")
 
 			expect(await res.json()).toEqual({
@@ -391,7 +384,6 @@ describe("createRoutes", () => {
 				.fn()
 				.mockResolvedValue({ defaultPassword: true })
 			const { app } = build({ findDefaultAdmin })
-
 			const res = await app.request("/auth-config")
 
 			expect(await res.json()).toMatchObject({
@@ -413,7 +405,6 @@ describe("createRoutes", () => {
 						),
 					),
 			})
-
 			const res = await app.request("/auth-config")
 
 			expect(res.status).toBe(200)
@@ -429,7 +420,6 @@ describe("createRoutes", () => {
 			expect,
 		}) => {
 			const { app, auth } = build()
-
 			const res = await app.request("/auth/get-session")
 
 			expect(res.status).toBe(200)
@@ -448,7 +438,6 @@ describe("createRoutes", () => {
 				store,
 				env: testEnv({ maxOrganizations: 50 }),
 			})
-
 			const res = await app.request("/organizations/stats")
 
 			expect(await res.json()).toEqual({ availableSlots: 10 })
@@ -462,7 +451,6 @@ describe("createRoutes", () => {
 				store,
 				env: testEnv({ maxOrganizations: Infinity }),
 			})
-
 			const res = await app.request("/organizations/stats")
 
 			expect(await res.json()).toEqual({
@@ -487,7 +475,6 @@ describe("createRoutes", () => {
 			},
 		])("rejects $name", async ({ input }, { expect }) => {
 			const { app, core, flushDocument } = build()
-
 			const res = await app.request(
 				"/documents/doc1/branches",
 				{
@@ -506,7 +493,6 @@ describe("createRoutes", () => {
 			expect,
 		}) => {
 			const { app, core, flushDocument } = build()
-
 			const res = await app.request(
 				"/documents/doc1/branches",
 				{
@@ -554,7 +540,6 @@ describe("createRoutes", () => {
 				},
 			])
 			const { app, flushDocument } = build({ core })
-
 			await app.request("/documents/doc1/branches", {
 				...json({
 					branch: "draft",
@@ -577,7 +562,6 @@ describe("createRoutes", () => {
 					new Error("core unreachable"),
 				)
 			const { app, core } = build({ flushDocument })
-
 			const res = await app.request(
 				"/documents/doc1/branches",
 				{
@@ -605,7 +589,6 @@ describe("createRoutes", () => {
 				},
 			})
 			const { app } = build({ core })
-
 			const res = await app.request(
 				"/documents/doc1/branches",
 				{
@@ -627,7 +610,6 @@ describe("createRoutes", () => {
 	describe("PUT /documents/:documentId/branches/:branchId", () => {
 		it("rejects a body that is not JSON", async ({ expect }) => {
 			const { app, core, flushDocument } = build()
-
 			const res = await app.request(
 				"/documents/doc1/branches/b1",
 				{
@@ -648,7 +630,6 @@ describe("createRoutes", () => {
 			expect,
 		}) => {
 			const { app, core, flushDocument } = build()
-
 			const res = await app.request(
 				"/documents/doc1/branches/b1",
 				json({ protected: true }, "auth.session=abc"),
@@ -752,7 +733,6 @@ describe("createRoutes", () => {
 				data: { error: "not permitted" },
 			})
 			const { app, resetConnections } = build({ core })
-
 			const res = await app.request(
 				"/documents/doc1/branches/b1",
 				json({ protected: true }),
@@ -773,7 +753,6 @@ describe("createRoutes", () => {
 			const { app, core, resetConnections } = build({
 				flushDocument,
 			})
-
 			const res = await app.request(
 				"/documents/doc1/branches/b1",
 				json({ protected: true }),
@@ -792,7 +771,6 @@ describe("createRoutes", () => {
 				new Error("connect ECONNREFUSED"),
 			)
 			const { app, resetConnections } = build({ core })
-
 			const res = await app.request(
 				"/documents/doc1/branches/b1",
 				json({ protected: true }),
@@ -811,7 +789,6 @@ describe("createRoutes", () => {
 			expect,
 		}) => {
 			const { app, core, flushDocument } = build()
-
 			const res = await app.request(
 				"/documents/doc1/branches/b1",
 				{
@@ -835,7 +812,6 @@ describe("createRoutes", () => {
 			expect,
 		}) => {
 			const { app, resetConnections } = build()
-
 			await app.request("/documents/doc1/branches/b1", {
 				method: "DELETE",
 			})
@@ -856,7 +832,6 @@ describe("createRoutes", () => {
 				data: { code: "document.last_branch" },
 			})
 			const { app, resetConnections } = build({ core })
-
 			const res = await app.request(
 				"/documents/doc1/branches/b1",
 				{ method: "DELETE" },
@@ -877,7 +852,6 @@ describe("createRoutes", () => {
 				new Error("connect ECONNREFUSED"),
 			)
 			const { app, resetConnections } = build({ core })
-
 			const res = await app.request(
 				"/documents/doc1/branches/b1",
 				{ method: "DELETE" },
@@ -896,7 +870,6 @@ describe("createRoutes", () => {
 			expect,
 		}) => {
 			const { app, core, flushDocument } = build()
-
 			await app.request(
 				"/documents/doc1/merge",
 				json({ fromBranchId: "b2", toBranchId: "b1" }),
@@ -916,7 +889,6 @@ describe("createRoutes", () => {
 					new Error("core unreachable"),
 				)
 			const { app, core } = build({ flushDocument })
-
 			const res = await app.request(
 				"/documents/doc1/merge",
 				json({ fromBranchId: "b2", toBranchId: "b1" }),
@@ -943,7 +915,6 @@ describe("createRoutes", () => {
 			},
 		])("rejects $name", async ({ input }, { expect }) => {
 			const { app, core } = build()
-
 			const res = await app.request("/documents/doc1/merge", {
 				method: "PUT",
 				body: input,
@@ -960,7 +931,6 @@ describe("createRoutes", () => {
 			expect,
 		}) => {
 			const { app, core } = build()
-
 			await app.request("/documents/doc1/merge", {
 				method: "PUT",
 				body: JSON.stringify({
@@ -1017,7 +987,6 @@ describe("createRoutes", () => {
 				},
 			})
 			const { app } = build({ hocuspocus: registry, core })
-
 			await app.request("/documents/doc1/merge", {
 				method: "PUT",
 				body: JSON.stringify({
@@ -1059,7 +1028,6 @@ describe("createRoutes", () => {
 					origins.push(origin)
 				},
 			)
-
 			await app.request("/documents/doc1/merge", {
 				method: "PUT",
 				body: JSON.stringify({
@@ -1089,7 +1057,6 @@ describe("createRoutes", () => {
 				documents: new Map([["doc1-b1", target]]),
 			})
 			const { app, core } = build({ hocuspocus: registry })
-
 			await app.request("/documents/doc1/merge", {
 				method: "PUT",
 				body: JSON.stringify({
@@ -1112,7 +1079,6 @@ describe("createRoutes", () => {
 			expect,
 		}) => {
 			const { app, core } = build()
-
 			const res = await app.request("/documents/doc1/merge", {
 				method: "PUT",
 				body: JSON.stringify({
@@ -1143,7 +1109,6 @@ describe("createRoutes", () => {
 				},
 			})
 			const { app } = build({ hocuspocus: registry, core })
-
 			const res = await app.request("/documents/doc1/merge", {
 				method: "PUT",
 				body: JSON.stringify({
@@ -1172,7 +1137,6 @@ describe("createRoutes", () => {
 				new Error("core unreachable"),
 			)
 			const { app } = build({ hocuspocus: registry, core })
-
 			const res = await app.request("/documents/doc1/merge", {
 				method: "PUT",
 				body: JSON.stringify({
@@ -1199,7 +1163,6 @@ describe("createRoutes", () => {
 				},
 			})
 			const { app } = build({ core })
-
 			const res = await app.request("/documents/doc1/merge", {
 				method: "PUT",
 				body: JSON.stringify({
@@ -1238,7 +1201,6 @@ describe("createRoutes", () => {
 			const core = stubCore()
 			core.mergeBranches.mockRejectedValue(input)
 			const { app } = build({ core })
-
 			const res = await app.request("/documents/doc1/merge", {
 				method: "PUT",
 				body: JSON.stringify({
@@ -1264,7 +1226,6 @@ describe("createRoutes", () => {
 				env: testEnv({ mcpResource: undefined }),
 				auth,
 			})
-
 			const res = await app.request(
 				"/internal/mcp/session",
 				bearer("any"),
@@ -1283,7 +1244,6 @@ describe("createRoutes", () => {
 			{ name: "an empty bearer", input: "Bearer" },
 		])("rejects $name", async ({ input }, { expect }) => {
 			const { app } = build()
-
 			const res = await app.request(
 				"/internal/mcp/session",
 				input
@@ -1301,7 +1261,6 @@ describe("createRoutes", () => {
 			expect,
 		}) => {
 			const { app } = build()
-
 			const res = await app.request(
 				"/internal/mcp/session",
 				bearer("not-a-jwt"),
@@ -1384,7 +1343,6 @@ describe("createRoutes", () => {
 			store.hasOAuthConsent.mockResolvedValue(false)
 			const { app } = build({ auth, store })
 			const token = await mcpToken(privateKey)
-
 			const res = await app.request(
 				"/internal/mcp/session",
 				bearer(token),
@@ -1407,7 +1365,6 @@ describe("createRoutes", () => {
 				store: memberlessStore(),
 			})
 			const token = await mcpToken(privateKey)
-
 			const res = await app.request(
 				"/internal/mcp/session",
 				bearer(token),
@@ -1429,7 +1386,6 @@ describe("createRoutes", () => {
 				auth,
 			})
 			const token = await mcpToken(privateKey)
-
 			const res = await app.request(
 				"/internal/mcp/session",
 				bearer(token),
@@ -1455,7 +1411,6 @@ describe("createRoutes", () => {
 			store.memberRole.mockResolvedValue("viewer")
 			const { app } = build({ auth, store })
 			const token = await mcpToken(privateKey)
-
 			const res = await app.request(
 				"/internal/mcp/session",
 				bearer(token),
@@ -1482,7 +1437,6 @@ describe("createRoutes", () => {
 			)
 			const { app } = build({ auth, store })
 			const token = await mcpToken(privateKey)
-
 			const res = await app.request(
 				"/internal/mcp/session",
 				bearer(token),
@@ -1506,12 +1460,10 @@ describe("createRoutes", () => {
 			const token = await mcpToken(privateKey, {
 				scope: undefined,
 			})
-
 			const res = await app.request(
 				"/internal/mcp/session",
 				bearer(token),
 			)
-
 			const body = (await res.json()) as { scopes: string[] }
 
 			expect(body.scopes).toEqual([])
@@ -1529,7 +1481,6 @@ describe("createRoutes", () => {
 			)
 			const { app } = build({ auth, store })
 			const token = await mcpToken(privateKey)
-
 			const res = await app.request(
 				"/internal/mcp/session",
 				bearer(token),
@@ -1580,7 +1531,6 @@ describe("createRoutes", () => {
 				auth,
 			})
 			const token = await mcpToken(current.privateKey)
-
 			const res = await app.request(
 				"/internal/mcp/session",
 				bearer(token),
@@ -1596,7 +1546,6 @@ describe("createRoutes", () => {
 			expect,
 		}) => {
 			const { app, core, flushDocument } = build()
-
 			const res = await app.request(
 				"/internal/documents/doc1/branches/b1/flush",
 				{ method: "POST" },
@@ -1617,7 +1566,6 @@ describe("createRoutes", () => {
 					new Error("core unreachable"),
 				)
 			const { app, core } = build({ flushDocument })
-
 			const res = await app.request(
 				"/internal/documents/doc1/branches/b1/flush",
 				{ method: "POST" },
@@ -1649,7 +1597,6 @@ describe("createRoutes", () => {
 			const { registry, openDirectConnection } =
 				stubRegistry()
 			const { app } = build({ hocuspocus: registry })
-
 			const res = await app.request(path, {
 				method: "POST",
 				body: input,
@@ -1673,7 +1620,6 @@ describe("createRoutes", () => {
 					},
 				})
 			const { app } = build({ hocuspocus: registry })
-
 			const res = await app.request(path, {
 				method: "POST",
 				body: JSON.stringify({
@@ -1714,7 +1660,6 @@ describe("createRoutes", () => {
 				},
 			)
 			const { app } = build({ hocuspocus: registry })
-
 			const res = await app.request(path, {
 				method: "POST",
 				body: JSON.stringify({
@@ -1753,12 +1698,20 @@ describe("createRoutes", () => {
 				input: { system: 1 },
 			},
 			{
-				name: "a userId that is not a string",
-				input: { userId: 1 },
+				name: "an actor that is not an object",
+				input: { actor: 1 },
 			},
 			{
-				name: "an empty userId",
-				input: { userId: "" },
+				name: "an actor without a kind",
+				input: { actor: { userId: "user-1" } },
+			},
+			{
+				name: "an actor without a user",
+				input: { actor: { kind: "mcp" } },
+			},
+			{
+				name: "an actor with an empty user",
+				input: { actor: { kind: "mcp", userId: "" } },
 			},
 		])(
 			"opens the connection as an ordinary one given $name",
@@ -1800,41 +1753,76 @@ describe("createRoutes", () => {
 			},
 		)
 
-		it("opens the connection for the user the batch names", async ({
-			expect,
-		}) => {
-			const doc = new Y.Doc()
-			const { registry, openDirectConnection } = stubRegistry(
-				{
-					documents: new Map([["doc1-b1", doc]]),
-					transact: (fn) => {
-						fn(doc)
-
-						return Promise.resolve()
+		it.for([
+			{
+				name: "the assistant",
+				input: {
+					kind: "assistant",
+					userId: "user-1",
+					clientId: null,
+				},
+				expected: {
+					userId: "user-1",
+					actor: {
+						kind: "assistant",
+						clientId: null,
 					},
 				},
-			)
-			const { app } = build({ hocuspocus: registry })
-
-			await app.request(path, {
-				method: "POST",
-				body: JSON.stringify({
+			},
+			{
+				name: "an MCP client",
+				input: {
+					kind: "mcp",
 					userId: "user-1",
-					operations: [
-						{
-							kind: "set_icon",
-							icon: "lucide:siren",
-						},
-					],
-				}),
-				headers: { "Content-Type": "application/json" },
-			})
+					clientId: "client-1",
+				},
+				expected: {
+					userId: "user-1",
+					actor: {
+						kind: "mcp",
+						clientId: "client-1",
+					},
+				},
+			},
+		])(
+			"opens the connection for $name acting for the user",
+			async ({ input, expected }, { expect }) => {
+				const doc = new Y.Doc()
+				const { registry, openDirectConnection } =
+					stubRegistry({
+						documents: new Map([
+							["doc1-b1", doc],
+						]),
+						transact: (fn) => {
+							fn(doc)
 
-			expect(openDirectConnection).toHaveBeenCalledWith(
-				"doc1-b1",
-				{ userId: "user-1" },
-			)
-		})
+							return Promise.resolve()
+						},
+					})
+				const { app } = build({ hocuspocus: registry })
+
+				await app.request(path, {
+					method: "POST",
+					body: JSON.stringify({
+						actor: input,
+						operations: [
+							{
+								kind: "set_icon",
+								icon: "lucide:siren",
+							},
+						],
+					}),
+					headers: {
+						"Content-Type":
+							"application/json",
+					},
+				})
+
+				expect(
+					openDirectConnection,
+				).toHaveBeenCalledWith("doc1-b1", expected)
+			},
+		)
 
 		it("opens a system batch as core's own even when it names a user", async ({
 			expect,
@@ -1851,12 +1839,15 @@ describe("createRoutes", () => {
 				},
 			)
 			const { app } = build({ hocuspocus: registry })
-
 			await app.request(path, {
 				method: "POST",
 				body: JSON.stringify({
 					system: true,
-					userId: "user-1",
+					actor: {
+						kind: "assistant",
+						userId: "user-1",
+						clientId: null,
+					},
 					operations: [
 						{
 							kind: "set_icon",
@@ -1878,7 +1869,6 @@ describe("createRoutes", () => {
 		}) => {
 			const { registry } = stubRegistry()
 			const { app } = build({ hocuspocus: registry })
-
 			const res = await app.request(path, {
 				method: "POST",
 				body: JSON.stringify({
@@ -1910,7 +1900,6 @@ describe("createRoutes", () => {
 					),
 			})
 			const { app } = build({ hocuspocus: registry })
-
 			const res = await app.request(path, {
 				method: "POST",
 				body: JSON.stringify({ operations: [] }),
@@ -1933,7 +1922,6 @@ describe("createRoutes", () => {
 					),
 			})
 			const { app } = build({ hocuspocus: registry })
-
 			const res = await app.request(path, {
 				method: "POST",
 				body: JSON.stringify({ operations: [] }),
@@ -1955,7 +1943,6 @@ describe("createRoutes", () => {
 				new Error("already closed"),
 			)
 			const { app } = build({ hocuspocus: registry })
-
 			const res = await app.request(path, {
 				method: "POST",
 				body: JSON.stringify({ operations: [] }),
@@ -1971,7 +1958,6 @@ describe("createRoutes", () => {
 			expect,
 		}) => {
 			const { app } = build()
-
 			const res = await app.request("/auth-config", {
 				headers: { Origin: "http://localhost:8080" },
 			})
@@ -1990,7 +1976,6 @@ describe("createRoutes", () => {
 			expect,
 		}) => {
 			const { app } = build()
-
 			const res = await app.request("/auth-config", {
 				headers: { Origin: "oxynote://app" },
 			})

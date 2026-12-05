@@ -23,6 +23,9 @@ import (
 	pgDocker "github.com/orlangure/gnomock/preset/postgres"
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/db/migrations"
+	"github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
+	"github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/internal/variable"
@@ -199,7 +202,7 @@ func Test_DetectError(t *testing.T) {
 			second := branches[1]
 			second.BranchName = branches[0].BranchName
 
-			err := db.UpdateDocumentBranchMetadata(context.Background(), *second)
+			err := db.UpdateDocumentBranchMetadata(t.Context(), *second)
 			require.Error(t, err)
 
 			return tcase{
@@ -212,7 +215,7 @@ func Test_DetectError(t *testing.T) {
 
 			f := prepDocumentFiles(t, db, 1, nil)[0]
 
-			err := db.InsertDocumentFile(context.Background(), f)
+			err := db.InsertDocumentFile(t.Context(), f)
 			require.Error(t, err)
 
 			return tcase{
@@ -227,7 +230,7 @@ func Test_DetectError(t *testing.T) {
 
 			dup := prepNewTag(t, existing.TagName, existing.OrganizationID, prepUsers(t, db, 1)[0])
 
-			err := db.InsertTag(context.Background(), dup)
+			err := db.InsertTag(t.Context(), dup)
 			require.Error(t, err)
 
 			return tcase{
@@ -274,7 +277,7 @@ func Test_DB_migrateUp(t *testing.T) {
 	// rolling back to before the variables migration (008) and up again
 	// runs its backfill over an organization that existed before it, and
 	// the palette name migration (010) over tags stored as hex.
-	_, err := db.migrations.DownTo(context.Background(), 7)
+	_, err := db.migrations.DownTo(t.Context(), 7)
 	require.NoError(t, err)
 
 	// the member roles migration (012) turns every owner into an admin and
@@ -326,7 +329,7 @@ func Test_DB_migrateUp(t *testing.T) {
 
 	require.NoError(t, db.migrateUp())
 
-	tags, err := db.FetchTagTree(context.Background(), organizationID, "")
+	tags, err := db.FetchTagTree(t.Context(), organizationID, "")
 	require.NoError(t, err)
 
 	colors := make([]string, 0, len(tags))
@@ -337,7 +340,7 @@ func Test_DB_migrateUp(t *testing.T) {
 
 	assert.Equal(t, []string{"orange", "red", "blue", "green"}, colors)
 
-	tree, err := db.FetchVariableTree(context.Background(), organizationID, "")
+	tree, err := db.FetchVariableTree(t.Context(), organizationID, "")
 	require.NoError(t, err)
 	require.Len(t, tree, 1)
 	require.Len(t, tree[0].Variables, 2)
@@ -356,7 +359,7 @@ func Test_DB_migrateUp(t *testing.T) {
 	testutil.AssertFilterEqual(t, exp, tree[0], xid.ID{}, time.Time{})
 
 	for i, role := range []org.Role{org.RoleAdmin, org.RoleEditor} {
-		res, err := db.FetchOrganizationMemberRole(context.Background(), organizationID, users[i])
+		res, err := db.FetchOrganizationMemberRole(t.Context(), organizationID, users[i])
 		require.NoError(t, err)
 		assert.Equal(t, role, res)
 	}
@@ -505,7 +508,7 @@ func Test_migrateDataSourceCredentialsKind(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			tx, err := db.sql.BeginTx(ctx, nil)
@@ -541,9 +544,429 @@ func Test_migrateDataSourceCredentialsKind(t *testing.T) {
 	}
 }
 
+func Test_backfillDocumentCommentRevisions(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		Down             bool
+		Err              error
+		// Check inspects the rows the migration left behind.
+		Check func(t *testing.T, db *DB)
+	}
+
+	// prep stores a comment with a reply and drops the revisions the
+	// write recorded, so the rows look as they did before migration 016.
+	prep := func(t *testing.T, db *DB) (comment.Comment, comment.Reply) {
+		t.Helper()
+
+		c := prepDocumentComments(t, db, 1, func(_ int, c *comment.Comment) {
+			c.UpdatedAt = null.TimeFrom(c.CreatedAt.Add(time.Minute))
+		})[0]
+		r := prepDocumentCommentReplies(t, db, 1, func(_ int, r *comment.Reply) {
+			r.CommentID = c.ID
+			r.OrganizationID = c.OrganizationID
+		})[0]
+
+		_, err := db.sql.Exec("DELETE FROM document_comment_revisions")
+		require.NoError(t, err)
+
+		_, err = db.sql.Exec("DELETE FROM document_comment_reply_revisions")
+		require.NoError(t, err)
+
+		return c, r
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			prep(t, db)
+
+			return tcase{
+				CancelledContext: true,
+				Err:              assert.AnError,
+			}
+		},
+		// without the reply revisions table, the comment step succeeds
+		// and the reply step fails after it.
+		"Error returned by the reply backfill": func(t *testing.T, db *DB) tcase {
+			prep(t, db)
+
+			_, err := db.sql.Exec("DROP TABLE document_comment_reply_revisions")
+			require.NoError(t, err)
+
+			return tcase{
+				Err: assert.AnError,
+			}
+		},
+		"Down error returned by the reply delete": func(t *testing.T, db *DB) tcase {
+			_, err := db.sql.Exec("DROP TABLE document_comment_reply_revisions")
+			require.NoError(t, err)
+
+			return tcase{
+				Down: true,
+				Err:  assert.AnError,
+			}
+		},
+		"Every comment and reply gains a revision of its text": func(t *testing.T, db *DB) tcase {
+			c, r := prep(t, db)
+
+			return tcase{
+				Check: func(t *testing.T, db *DB) {
+					var revs []comment.Revision
+
+					require.NoError(t, db.sql.Select(&revs, "SELECT * FROM document_comment_revisions"))
+					require.Len(t, revs, 1)
+					assert.Equal(t, c.ID, revs[0].CommentID)
+					assert.Equal(t, c.OrganizationID, revs[0].OrganizationID)
+					assert.Equal(t, c.Content, revs[0].Content)
+					assert.Equal(t, c.UserID, revs[0].UserID)
+					assert.Equal(t, c.UpdatedAt.Time, revs[0].CreatedAt)
+
+					var replyRevs []comment.ReplyRevision
+
+					require.NoError(t, db.sql.Select(&replyRevs, "SELECT * FROM document_comment_reply_revisions"))
+					require.Len(t, replyRevs, 1)
+					assert.Equal(t, r.ID, replyRevs[0].ReplyID)
+					assert.Equal(t, r.Content, replyRevs[0].Content)
+					assert.Equal(t, r.CreatedAt, replyRevs[0].CreatedAt)
+
+					// the ids are real xids, so they carry the time they
+					// were made.
+					assert.WithinDuration(t, timeutil.Now(), revs[0].ID.Time(), time.Minute)
+				},
+			}
+		},
+		"Deleted comments and replies gain no revision": func(t *testing.T, db *DB) tcase {
+			c, r := prep(t, db)
+			require.NoError(t, db.DeleteDocumentCommentReply(t.Context(), r.ID, r.CommentID, r.OrganizationID))
+			require.NoError(t, db.DeleteDocumentComment(t.Context(), c.ID, c.DocumentID, c.OrganizationID))
+
+			return tcase{
+				Check: func(t *testing.T, db *DB) {
+					var n int
+
+					require.NoError(t, db.sql.Get(&n, `SELECT
+						(SELECT count(*) FROM document_comment_revisions) +
+						(SELECT count(*) FROM document_comment_reply_revisions)`))
+					assert.Zero(t, n)
+				},
+			}
+		},
+		"No comments": func(_ *testing.T, _ *DB) tcase {
+			return tcase{
+				Check: func(t *testing.T, db *DB) {
+					var n int
+
+					require.NoError(t, db.sql.Get(&n, "SELECT count(*) FROM document_comment_revisions"))
+					assert.Zero(t, n)
+				},
+			}
+		},
+		"Down removes every revision": func(t *testing.T, db *DB) tcase {
+			prepDocumentCommentReplies(t, db, 1, nil)
+
+			return tcase{
+				Down: true,
+				Check: func(t *testing.T, db *DB) {
+					var n int
+
+					require.NoError(t, db.sql.Get(&n, `SELECT
+						(SELECT count(*) FROM document_comment_revisions) +
+						(SELECT count(*) FROM document_comment_reply_revisions)`))
+					assert.Zero(t, n)
+				},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			tx, err := db.sql.BeginTx(ctx, nil)
+			require.NoError(t, err)
+
+			t.Cleanup(func() {
+				tx.Rollback() //nolint:errcheck,gosec // the transaction is committed or the test failed
+			})
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			m := migrations.Go(migrations.Deps{})[1]
+			require.Equal(t, int64(16), m.Version)
+
+			run := m.UpFnContext
+			if c.Down {
+				run = m.DownFnContext
+			}
+
+			err = run(ctx, tx)
+			testutil.RequireEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			require.NoError(t, tx.Commit())
+
+			c.Check(t, db)
+		})
+	}
+}
+
+func Test_backfillDocumentActivityEntries(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		Down             bool
+		Err              error
+		// Check inspects the rows the migration left behind.
+		Check func(t *testing.T, db *DB)
+	}
+
+	// countEntries returns how many activity entries are stored.
+	countEntries := func(t *testing.T, db *DB) int {
+		t.Helper()
+
+		var n int
+		require.NoError(t, db.sql.Get(&n, "SELECT count(*) FROM document_activity_entries"))
+
+		return n
+	}
+
+	// user returns the actor of the user.
+	user := func(userID string) activity.Actor {
+		return activity.Actor{
+			Kind:   activity.ActorKindUser,
+			UserID: null.StringFrom(userID),
+		}
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		// without the entries table, the selects succeed and the first
+		// insert fails.
+		"Error returned by the entry insert": func(t *testing.T, db *DB) tcase {
+			prepDocuments(t, db, 1, nil)
+
+			_, err := db.sql.Exec("DROP TABLE document_activity_entries")
+			require.NoError(t, err)
+
+			return tcase{
+				Err: assert.AnError,
+			}
+		},
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			prepDocuments(t, db, 1, nil)
+
+			return tcase{
+				CancelledContext: true,
+				Err:              assert.AnError,
+			}
+		},
+		"No rows": func(_ *testing.T, _ *DB) tcase {
+			return tcase{
+				Check: func(t *testing.T, db *DB) {
+					assert.Zero(t, countEntries(t, db))
+				},
+			}
+		},
+		"Existing rows gain the entries they can tell": func(t *testing.T, db *DB) tcase {
+			users := prepUsers(t, db, 2)
+			alice, bob := users[0], users[1]
+
+			doc := prepDocuments(t, db, 1, func(_ int, d *document.Document) {
+				d.CreatedBy = null.StringFrom(alice)
+			})[0]
+			fork := prepDocumentBranches(t, db, 1, func(_ int, d *document.Document) {
+				d.ID = doc.ID
+				d.OrganizationID = doc.OrganizationID
+				d.CreatedBy = null.StringFrom(alice)
+				d.CreatedAt = doc.CreatedAt.Add(time.Minute)
+			})[0]
+			c := prepDocumentComments(t, db, 1, func(_ int, c *comment.Comment) {
+				c.BranchID = fork.BranchID
+				c.DocumentID = fork.ID
+				c.OrganizationID = fork.OrganizationID
+				c.UserID = null.StringFrom(bob)
+				c.CreatedAt = fork.CreatedAt.Add(time.Minute)
+				c.Resolved = true
+				c.ResolvedBy = null.StringFrom(alice)
+				c.ResolvedAt = null.TimeFrom(c.CreatedAt.Add(2 * time.Minute))
+			})[0]
+			r := prepDocumentCommentReplies(t, db, 1, func(_ int, r *comment.Reply) {
+				r.CommentID = c.ID
+				r.OrganizationID = c.OrganizationID
+				r.UserID = null.StringFrom(alice)
+				r.CreatedAt = c.CreatedAt.Add(time.Minute)
+			})[0]
+
+			rev := fetchFirstDocumentCommentRevision(t, db, c.ID)
+			replyRev := fetchFirstDocumentCommentReplyRevision(t, db, r.ID)
+
+			return tcase{
+				Check: func(t *testing.T, db *DB) {
+					main := fetchStoredDocumentActivityEntries(t, db, doc.OrganizationID, doc.BranchID)
+					require.Len(t, main, 1)
+					assert.Equal(t, user(alice), main[0].Actor)
+					assert.Equal(t, activity.TypeDocumentCreated, main[0].Type)
+					assert.Equal(t, activity.CategoryDocument, main[0].Category)
+					assert.Equal(t, activity.Target{}, main[0].Target)
+					assert.Equal(t, activity.Metadata{}, main[0].Metadata)
+					assert.Equal(t, doc.ID, main[0].DocumentID)
+					assert.Equal(t, doc.OrganizationID, main[0].OrganizationID)
+					assert.Equal(t, doc.CreatedAt, main[0].CreatedAt)
+					assert.Equal(t, doc.CreatedAt, main[0].UpdatedAt)
+
+					// the ids are real xids, so they carry the time they
+					// were made.
+					assert.WithinDuration(t, timeutil.Now(), main[0].ID.Time(), time.Minute)
+
+					entries := fetchStoredDocumentActivityEntries(t, db, fork.OrganizationID, fork.BranchID)
+					require.Len(t, entries, 4)
+
+					assert.Equal(t, user(alice), entries[0].Actor)
+					assert.Equal(t, activity.TypeBranchForked, entries[0].Type)
+					assert.Equal(t, activity.CategoryBranch, entries[0].Category)
+					assert.Equal(t, activity.Metadata{activity.MetaKeyToBranchID: fork.BranchID.String()}, entries[0].Metadata)
+					assert.Equal(t, fork.CreatedAt, entries[0].CreatedAt)
+
+					assert.Equal(t, user(bob), entries[1].Actor)
+					assert.Equal(t, activity.TypeCommentCreated, entries[1].Type)
+					assert.Equal(t, activity.CategoryComment, entries[1].Category)
+					assert.Equal(t, activity.NewTarget(activity.TargetKindCommentRevision, rev.ID.String()), entries[1].Target)
+					assert.Equal(t, activity.Metadata{activity.MetaKeyCommentID: c.ID.String()}, entries[1].Metadata)
+					assert.Equal(t, c.CreatedAt, entries[1].CreatedAt)
+
+					assert.Equal(t, user(alice), entries[2].Actor)
+					assert.Equal(t, activity.TypeCommentReplied, entries[2].Type)
+					assert.Equal(t, activity.NewTarget(activity.TargetKindReplyRevision, replyRev.ID.String()), entries[2].Target)
+					assert.Equal(t, activity.Metadata{
+						activity.MetaKeyCommentID: c.ID.String(),
+						activity.MetaKeyReplyID:   r.ID.String(),
+					}, entries[2].Metadata)
+					assert.Equal(t, r.CreatedAt, entries[2].CreatedAt)
+
+					assert.Equal(t, user(alice), entries[3].Actor)
+					assert.Equal(t, activity.TypeCommentResolved, entries[3].Type)
+					assert.Equal(t, activity.NewTarget(activity.TargetKindCommentRevision, rev.ID.String()), entries[3].Target)
+					assert.Equal(t, c.ResolvedAt.Time, entries[3].CreatedAt)
+				},
+			}
+		},
+		"A comment's creation points at its oldest revision and its resolution at its newest": func(t *testing.T, db *DB) tcase {
+			c := prepDocumentComments(t, db, 1, nil)[0]
+			first := fetchFirstDocumentCommentRevision(t, db, c.ID)
+
+			edited := c
+			edited.Content = comment.Content{"text": "edited"}
+			edited.UpdatedAt = null.TimeFrom(c.CreatedAt.Add(time.Minute))
+			_, err := db.UpdateDocumentComment(t.Context(), edited)
+			require.NoError(t, err)
+
+			edited.Resolved = true
+			edited.ResolvedAt = null.TimeFrom(c.CreatedAt.Add(2 * time.Minute))
+			_, err = db.UpdateDocumentCommentStatus(t.Context(), edited)
+			require.NoError(t, err)
+
+			var newest xid.ID
+			require.NoError(t, db.sql.Get(
+				&newest,
+				"SELECT id FROM document_comment_revisions WHERE fk_document_comment_id = $1 ORDER BY created_at DESC LIMIT 1",
+				c.ID,
+			))
+
+			return tcase{
+				Check: func(t *testing.T, db *DB) {
+					// the comment's branch is a fork, so its first entry is
+					// the fork.
+					entries := fetchStoredDocumentActivityEntries(t, db, c.OrganizationID, c.BranchID)
+					require.Len(t, entries, 3)
+					assert.Equal(t, activity.TypeCommentCreated, entries[1].Type)
+					assert.Equal(t, activity.NewTarget(activity.TargetKindCommentRevision, first.ID.String()), entries[1].Target)
+					assert.Equal(t, activity.TypeCommentResolved, entries[2].Type)
+					assert.Equal(t, activity.NewTarget(activity.TargetKindCommentRevision, newest.String()), entries[2].Target)
+				},
+			}
+		},
+		"Deleted comments and replies gain no entries": func(t *testing.T, db *DB) tcase {
+			r := prepDocumentCommentReplies(t, db, 1, nil)[0]
+			c := fetchStoredDocumentComment(t, db, r.CommentID)
+			require.NoError(t, db.DeleteDocumentCommentReply(t.Context(), r.ID, r.CommentID, r.OrganizationID))
+			require.NoError(t, db.DeleteDocumentComment(t.Context(), c.ID, c.DocumentID, c.OrganizationID))
+
+			return tcase{
+				Check: func(t *testing.T, db *DB) {
+					var n int
+
+					require.NoError(t, db.sql.Get(&n, "SELECT count(*) FROM document_activity_entries WHERE category = 'comment'"))
+					assert.Zero(t, n)
+				},
+			}
+		},
+		"Down removes every entry": func(t *testing.T, db *DB) tcase {
+			prepDocumentActivityEntries(t, db, 2, nil)
+
+			return tcase{
+				Down: true,
+				Check: func(t *testing.T, db *DB) {
+					assert.Zero(t, countEntries(t, db))
+				},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			tx, err := db.sql.BeginTx(ctx, nil)
+			require.NoError(t, err)
+
+			t.Cleanup(func() {
+				tx.Rollback() //nolint:errcheck,gosec // the transaction is committed or the test failed
+			})
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			m := migrations.Go(migrations.Deps{})[2]
+			require.Equal(t, int64(18), m.Version)
+
+			run := m.UpFnContext
+			if c.Down {
+				run = m.DownFnContext
+			}
+
+			err = run(ctx, tx)
+			testutil.RequireEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			require.NoError(t, tx.Commit())
+
+			c.Check(t, db)
+		})
+	}
+}
+
 func Test_DB_moveSQLMigrateHistory(t *testing.T) {
 	// sql-migrate recorded these ids before goose replaced it, so its
-	// history can never list anything newer.
+	// history can never list anything newer. A database with the full
+	// history is therefore at version 12, and later migrations still run.
 	ids := []string{
 		"001_initial.sql",
 		"002_history_entry_snapshot.sql",
@@ -578,7 +1001,7 @@ func Test_DB_moveSQLMigrateHistory(t *testing.T) {
 			// a database from before goose stops at 012. Roll the schema
 			// back to it, or goose sees the newer migrations as unapplied
 			// and runs them again on tables that already exist.
-			_, err := db.migrations.DownTo(context.Background(), 12)
+			_, err := db.migrations.DownTo(t.Context(), 12)
 			require.NoError(t, err)
 
 			_, err = db.sql.Exec("DROP TABLE goose_db_version")
@@ -591,7 +1014,7 @@ func Test_DB_moveSQLMigrateHistory(t *testing.T) {
 			}
 		},
 		"History behind the migrations": func(t *testing.T, db *DB) tcase {
-			_, err := db.migrations.DownTo(context.Background(), 10)
+			_, err := db.migrations.DownTo(t.Context(), 10)
 			require.NoError(t, err)
 
 			_, err = db.sql.Exec("DROP TABLE goose_db_version")
@@ -607,7 +1030,7 @@ func Test_DB_moveSQLMigrateHistory(t *testing.T) {
 			// a database from before goose stops at 012. Roll the schema
 			// back to it, or goose sees the newer migrations as unapplied
 			// and runs them again on tables that already exist.
-			_, err := db.migrations.DownTo(context.Background(), 12)
+			_, err := db.migrations.DownTo(t.Context(), 12)
 			require.NoError(t, err)
 
 			_, err = db.sql.Exec("DROP TABLE goose_db_version")
@@ -688,7 +1111,7 @@ func Test_DB_moveSQLMigrateHistory(t *testing.T) {
 				db = c.DB
 			}
 
-			err := db.moveSQLMigrateHistory(context.Background())
+			err := db.moveSQLMigrateHistory(t.Context())
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -731,7 +1154,7 @@ func Test_DB_BeginTx(t *testing.T) {
 
 			db := prepTempDB(t)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -754,7 +1177,7 @@ func Test_DB_BeginTx(t *testing.T) {
 func Test_Tx_SQLTx(t *testing.T) {
 	db := prepTempDB(t)
 
-	ntx, err := sqlutil.BeginTx[*Tx](context.Background(), db)
+	ntx, err := sqlutil.BeginTx[*Tx](t.Context(), db)
 	require.NoError(t, err)
 
 	defer ntx.Rollback() //nolint:errcheck // error provides no meaningful info
@@ -767,7 +1190,7 @@ func Test_Tx_SQLTx(t *testing.T) {
 func Test_Tx_Commit(t *testing.T) {
 	db := prepTempDB(t)
 
-	ntx, err := db.BeginTx(context.Background())
+	ntx, err := db.BeginTx(t.Context())
 	require.NoError(t, err)
 	require.NoError(t, ntx.Commit())
 	require.Error(t, ntx.Commit())
@@ -776,7 +1199,7 @@ func Test_Tx_Commit(t *testing.T) {
 func Test_Tx_Rollback(t *testing.T) {
 	db := prepTempDB(t)
 
-	ntx, err := db.BeginTx(context.Background())
+	ntx, err := db.BeginTx(t.Context())
 	require.NoError(t, err)
 	require.NoError(t, ntx.Rollback())
 	require.Error(t, ntx.Rollback())

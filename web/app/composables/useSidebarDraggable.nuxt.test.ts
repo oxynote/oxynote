@@ -153,7 +153,6 @@ describe("useSidebarDraggable", { concurrent: false }, () => {
 
 	it("activates the drag after the minimum distance", ({ expect }) => {
 		const item = makeInstance("a")
-
 		startDrag(item)
 
 		expect(item.api.isDraggingGlobal.value).toBe(true)
@@ -320,7 +319,6 @@ describe("useSidebarDraggable", { concurrent: false }, () => {
 		const during = document.documentElement.classList.contains(
 			"[&_*]:pointer-events-none!",
 		)
-
 		item.dragOptions.onEnd?.()
 
 		expect(during).toBe(true)
@@ -338,7 +336,6 @@ describe("useSidebarDraggable", { concurrent: false }, () => {
 		item.dragOptions.onMove?.({ x: 0, y: 0 })
 		const afterMove =
 			document.documentElement.classList.contains("[&_*]:select-none!")
-
 		item.dragOptions.onEnd?.()
 
 		expect(afterPress).toBe(false)
@@ -351,7 +348,6 @@ describe("useSidebarDraggable", { concurrent: false }, () => {
 	it("ends without a confirm when nothing was targeted", ({ expect }) => {
 		const item = makeInstance("a")
 		startDrag(item)
-
 		item.dragOptions.onEnd?.()
 
 		expect(item.onConfirm).toHaveBeenCalledTimes(0)

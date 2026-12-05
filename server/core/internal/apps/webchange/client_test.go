@@ -1,7 +1,6 @@
 package webchange
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -200,7 +199,7 @@ func Test_Client_FetchWatcher(t *testing.T) {
 				client.baseURL = c.BaseURL
 			}
 
-			watch, err := client.FetchWatcher(context.Background(), "uuid-1")
+			watch, err := client.FetchWatcher(t.Context(), "uuid-1")
 
 			assert.Equal(t, c.Requests, captured.requests)
 
@@ -281,7 +280,7 @@ func Test_Client_CreateWatcher(t *testing.T) {
 				client.baseURL = c.BaseURL
 			}
 
-			uuid, err := client.CreateWatcher(context.Background(), "https://example.com")
+			uuid, err := client.CreateWatcher(t.Context(), "https://example.com")
 
 			assert.Equal(t, c.Requests, captured.requests)
 
@@ -354,7 +353,7 @@ func Test_Client_UpdateWatcher(t *testing.T) {
 				client.baseURL = c.BaseURL
 			}
 
-			err := client.UpdateWatcher(context.Background(), "uuid-1", "https://example.com")
+			err := client.UpdateWatcher(t.Context(), "uuid-1", "https://example.com")
 
 			assert.Equal(t, c.Requests, captured.requests)
 
@@ -422,7 +421,7 @@ func Test_Client_DeleteWatcher(t *testing.T) {
 				client.baseURL = c.BaseURL
 			}
 
-			err := client.DeleteWatcher(context.Background(), "uuid-1")
+			err := client.DeleteWatcher(t.Context(), "uuid-1")
 
 			assert.Equal(t, c.Requests, captured.requests)
 

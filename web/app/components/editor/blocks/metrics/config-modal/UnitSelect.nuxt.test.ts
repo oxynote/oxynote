@@ -40,7 +40,6 @@ describe("<UnitSelect>", { concurrent: false }, () => {
 
 	it("reports an unset unit as empty in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountUnitSelect()
 
 		expect(triggerLabel(wrapper)).toBe(
@@ -112,7 +111,6 @@ describe("<UnitSelect>", { concurrent: false }, () => {
 
 	it("offers no menu in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
-
 		const wrapper = await mountUnitSelect()
 
 		expect(wrapper.get("button").attributes("disabled")).toBe("")
@@ -120,7 +118,6 @@ describe("<UnitSelect>", { concurrent: false }, () => {
 
 	it("groups the units by category", async ({ expect }) => {
 		const wrapper = await mountUnitSelect()
-
 		await openMenu(wrapper)
 
 		expect(

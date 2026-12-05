@@ -1,11 +1,12 @@
 package processor
 
 import (
-	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync/atomic"
 	"testing"
 
@@ -182,7 +183,7 @@ func Test_prometheusAPI_TestConnection(t *testing.T) {
 
 			t.Cleanup(func() { assert.NoError(t, pa.Close()) })
 
-			cs, err := pa.TestConnection(context.Background())
+			cs, err := pa.TestConnection(t.Context())
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, inp.URLCalls(), 1)
 			assert.Len(t, inp.CredentialsCalls(), 1)
@@ -296,7 +297,7 @@ func Test_prometheusAPI_Metadata(t *testing.T) {
 
 			pa := &prometheusAPI{inp: inp}
 
-			result, err := pa.Metadata(context.Background())
+			result, err := pa.Metadata(t.Context())
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, inp.URLCalls(), 1)
 			assert.Len(t, inp.CredentialsCalls(), 1)
@@ -311,6 +312,19 @@ func Test_prometheusAPI_Metadata(t *testing.T) {
 }
 
 func Test_prometheusAPI_QueryRange(t *testing.T) {
+	// one series more than the query limit, which VictoriaMetrics returns
+	// because it ignores the limit parameter.
+	long := make(model.Matrix, 0, _queryLimit+1)
+	for i := range _queryLimit + 1 {
+		long = append(long, &model.SampleStream{
+			Metric: model.Metric{"__name__": "up", "instance": model.LabelValue(strconv.Itoa(i))},
+			Values: []model.SamplePair{{Timestamp: 1700000000000, Value: 1}},
+		})
+	}
+
+	longJSON, err := json.Marshal(long)
+	require.NoError(t, err)
+
 	cc := map[string]struct {
 		Inp     *InputMock
 		Handler http.Handler
@@ -384,6 +398,14 @@ func Test_prometheusAPI_QueryRange(t *testing.T) {
 			URLPath: "/select/0/prometheus",
 			Result:  &PrometheusQueryResult{Type: model.ValMatrix, Result: model.Matrix{}},
 		},
+		"Successful query with more series than the query limit": {
+			Handler: testutil.JSONHandler("/api/v1/query_range", http.StatusOK, `{"status":"success","data":{"resultType":"matrix","result":`+string(longJSON)+`}}`),
+			Result: &PrometheusQueryResult{
+				Warnings: []string{"results truncated due to limit"},
+				Type:     model.ValMatrix,
+				Result:   long[:_queryLimit],
+			},
+		},
 		"Successful query": {
 			Handler: testutil.JSONHandler("/api/v1/query_range", http.StatusOK, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"up"},"values":[[1700000000,"1"]]}]}}`),
 			Result: &PrometheusQueryResult{
@@ -411,7 +433,7 @@ func Test_prometheusAPI_QueryRange(t *testing.T) {
 
 						pa := &prometheusAPI{inp: prepVictoriaMetricsInput(t, v)}
 
-						res, err := pa.QueryRange(context.Background(), c.Query, _logsWindow)
+						res, err := pa.QueryRange(t.Context(), c.Query, _logsWindow)
 						assert.Equal(t, c.InvalidQuery, IsInvalidQuery(err))
 
 						if c.InvalidQuery {
@@ -436,7 +458,7 @@ func Test_prometheusAPI_QueryRange(t *testing.T) {
 
 			pa := &prometheusAPI{inp: inp}
 
-			result, err := pa.QueryRange(context.Background(), "up", _testTimeRange)
+			result, err := pa.QueryRange(t.Context(), "up", _testTimeRange)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, inp.URLCalls(), 1)
 			assert.Len(t, inp.CredentialsCalls(), 1)
@@ -505,7 +527,7 @@ func Test_prometheusAPI_LabelNames(t *testing.T) {
 
 						pa := &prometheusAPI{inp: prepVictoriaMetricsInput(t, v)}
 
-						res, err := pa.LabelNames(context.Background(), []string{_victoriaMetricsMatcher}, _logsWindow)
+						res, err := pa.LabelNames(t.Context(), []string{_victoriaMetricsMatcher}, _logsWindow)
 						require.NoError(t, err)
 						assert.Equal(t, c.Result, res)
 					})
@@ -521,7 +543,7 @@ func Test_prometheusAPI_LabelNames(t *testing.T) {
 
 			pa := &prometheusAPI{inp: inp}
 
-			result, err := pa.LabelNames(context.Background(), []string{"up"}, _testTimeRange)
+			result, err := pa.LabelNames(t.Context(), []string{"up"}, _testTimeRange)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, inp.URLCalls(), 1)
 			assert.Len(t, inp.CredentialsCalls(), 1)
@@ -590,7 +612,7 @@ func Test_prometheusAPI_LabelValues(t *testing.T) {
 
 						pa := &prometheusAPI{inp: prepVictoriaMetricsInput(t, v)}
 
-						res, err := pa.LabelValues(context.Background(), "code", []string{_victoriaMetricsMatcher}, _logsWindow)
+						res, err := pa.LabelValues(t.Context(), "code", []string{_victoriaMetricsMatcher}, _logsWindow)
 						require.NoError(t, err)
 						assert.Equal(t, c.Result, res)
 					})
@@ -606,7 +628,7 @@ func Test_prometheusAPI_LabelValues(t *testing.T) {
 
 			pa := &prometheusAPI{inp: inp}
 
-			result, err := pa.LabelValues(context.Background(), "instance", []string{"up"}, _testTimeRange)
+			result, err := pa.LabelValues(t.Context(), "instance", []string{"up"}, _testTimeRange)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, inp.URLCalls(), 1)
 			assert.Len(t, inp.CredentialsCalls(), 1)
@@ -681,7 +703,7 @@ func Test_prometheusAPI_Series(t *testing.T) {
 
 						pa := &prometheusAPI{inp: prepVictoriaMetricsInput(t, v)}
 
-						res, err := pa.Series(context.Background(), []string{_victoriaMetricsMatcher}, _logsWindow)
+						res, err := pa.Series(t.Context(), []string{_victoriaMetricsMatcher}, _logsWindow)
 						require.NoError(t, err)
 						assert.ElementsMatch(t, c.Result.Result, res.Result)
 					})
@@ -697,7 +719,7 @@ func Test_prometheusAPI_Series(t *testing.T) {
 
 			pa := &prometheusAPI{inp: inp}
 
-			result, err := pa.Series(context.Background(), []string{"up"}, _testTimeRange)
+			result, err := pa.Series(t.Context(), []string{"up"}, _testTimeRange)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, inp.URLCalls(), 1)
 			assert.Len(t, inp.CredentialsCalls(), 1)
@@ -797,7 +819,7 @@ func Test_prometheusAPI_client(t *testing.T) {
 				return
 			}
 
-			_, err = client.Buildinfo(context.Background())
+			_, err = client.Buildinfo(t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, c.Auth, auth.Load())
 		})

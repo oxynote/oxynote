@@ -77,7 +77,7 @@ func Test_agent_UpsertDocumentBranchView(t *testing.T) {
 
 			for i, doc := range docs {
 				require.NoError(t, db.UpsertDocumentBranchView(
-					context.Background(),
+					t.Context(),
 					user,
 					doc.OrganizationID,
 					doc.BranchID,
@@ -109,7 +109,7 @@ func Test_agent_UpsertDocumentBranchView(t *testing.T) {
 			user := prepUsers(t, db, 1)[0]
 
 			require.NoError(t, db.UpsertDocumentBranchView(
-				context.Background(),
+				t.Context(),
 				user,
 				doc.OrganizationID,
 				doc.BranchID,
@@ -138,7 +138,7 @@ func Test_agent_UpsertDocumentBranchView(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.UpsertDocumentBranchView(context.Background(), c.UserID, c.OrganizationID, c.BranchID, c.From, c.ViewedAt)
+			err := db.UpsertDocumentBranchView(t.Context(), c.UserID, c.OrganizationID, c.BranchID, c.From, c.ViewedAt)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -146,7 +146,7 @@ func Test_agent_UpsertDocumentBranchView(t *testing.T) {
 			}
 
 			for from, exp := range c.Results {
-				res, err := db.FetchRecentlyViewedDocuments(context.Background(), c.UserID, c.OrganizationID, from, 10)
+				res, err := db.FetchRecentlyViewedDocuments(t.Context(), c.UserID, c.OrganizationID, from, 10)
 				require.NoError(t, err)
 				testutil.AssertFilterEqual(t, exp, res)
 			}
@@ -174,7 +174,7 @@ func Test_agent_FetchRecentlyViewedDocuments(t *testing.T) {
 
 		for i, doc := range docs {
 			require.NoError(t, db.UpsertDocumentBranchView(
-				context.Background(),
+				t.Context(),
 				user,
 				doc.OrganizationID,
 				doc.BranchID,
@@ -264,7 +264,7 @@ func Test_agent_FetchRecentlyViewedDocuments(t *testing.T) {
 
 			view(t, db, user, search.ViewFromAll, docs[0], docs[1])
 
-			require.NoError(t, db.DeleteDocumentBranchByID(context.Background(), docs[0].BranchID, docs[0].OrganizationID))
+			require.NoError(t, db.DeleteDocumentBranchByID(t.Context(), docs[0].BranchID, docs[0].OrganizationID))
 
 			return tcase{
 				UserID:         user,
@@ -285,7 +285,7 @@ func Test_agent_FetchRecentlyViewedDocuments(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -324,7 +324,7 @@ func Test_agent_FetchDocumentBranchViews(t *testing.T) {
 
 		for i, user := range users {
 			require.NoError(t, db.UpsertDocumentBranchView(
-				context.Background(),
+				t.Context(),
 				user,
 				doc.OrganizationID,
 				doc.BranchID,
@@ -435,7 +435,7 @@ func Test_agent_FetchDocumentBranchViews(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
