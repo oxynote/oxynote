@@ -2,7 +2,10 @@ import { showToastMessage } from "~/components/toast"
 
 /** Suppress raw auth messages the app already shows in its own localized form.
  *  Other desktop-only failures still reach the user through this bridge. */
-export function shouldShowAuthErrorToast(_path: string, message: string): boolean {
+export function shouldShowAuthErrorToast(
+	_path: string,
+	message: string,
+): boolean {
 	const text = message.trim().toLowerCase()
 	return text !== "unauthorized" && !text.includes("invalid email or password")
 }
