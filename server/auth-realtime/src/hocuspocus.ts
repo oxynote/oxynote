@@ -8,7 +8,7 @@ import type { Logger as ServiceLogger } from "./logging.js"
 import type { CoreClient, Editor } from "./core.js"
 import type { Store } from "./db.js"
 import { toAxiosHeaders, toHeaders } from "./headers.js"
-import { bestEffort, reportedAsMessage } from "./reporting.js"
+import { bestEffort, reported } from "./reporting.js"
 import { canEdit } from "./roles.js"
 import { classifyChange, type Change } from "./transactions.js"
 import { EDITOR_SCHEMA_VERSION } from "@oxynote/common/schema-version"
@@ -273,21 +273,11 @@ function withLoggedHookErrors<
 						: String(err)
 
 				log.error(
-					{
-						...(documentName
-							? { documentName }
-							: {}),
-						stack,
-					},
+					{ documentName, stack },
 					`${name} failed: ${message}`,
 				)
-
-				// @hocuspocus/server prints `[${name}]` to stderr whenever
-				// the thrown error has a truthy `.message`. Throwing an
-				// Error with an empty message preserves Hocuspocus's failure
-				// handling (closing connections / keeping dirty docs) without
-				// emitting duplicate unformatted lines.
-				// eslint-disable-next-line preserve-caught-error -- already logged above.
+				// hocuspocus prints what a hook throws, axios errors carry the cookie
+				// eslint-disable-next-line preserve-caught-error -- a cause is printed too
 				throw new Error("")
 			}
 		}
@@ -359,7 +349,7 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 			// core's session-authed access endpoint. The caller's
 			// own headers are forwarded, so core rejects a document
 			// the user's organization does not own.
-			await reportedAsMessage(() =>
+			await reported(() =>
 				core.verifyDocumentAccess(documentId, {
 					headers: toAxiosHeaders(requestHeaders),
 				}),
@@ -367,7 +357,7 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 
 			// core has already refused a session without an active
 			// organization. A role that cannot edit only reads.
-			const role = await reportedAsMessage(() =>
+			const role = await reported(() =>
 				store.memberRole(
 					session.user.id,
 					session.session.activeOrganizationId ??
@@ -378,7 +368,7 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 			connectionConfig.readOnly =
 				!canEdit(role) ||
 				!knowsEditorSchema(requestParameters) ||
-				(await reportedAsMessage(() =>
+				(await reported(() =>
 					branchIsProtected(
 						core,
 						documentId,
@@ -507,7 +497,7 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 		}: {
 			documentName: string
 		}): Promise<Y.Doc> {
-			return reportedAsMessage(async () => {
+			return reported(async () => {
 				const { documentId, branchIdentifier } =
 					parseDocumentName(documentName)
 
@@ -661,29 +651,13 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 				await persist
 			} catch (err) {
 				Sentry.captureException(err)
-
-				const message =
-					err instanceof Error
-						? err.message
-						: String(err)
-				const out = new Error(message)
-				if (err instanceof Error && err.stack) {
-					out.stack = err.stack
-				}
-
 				data.document.broadcastStateless(
 					JSON.stringify({
 						type: "error",
 						code: "hocuspocus.store_failed",
 					}),
 				)
-
-				// hocuspocus keeps a document whose store threw in
-				// memory, rather than unloading the unsaved changes.
-				// It also prints what was thrown in full, so only the
-				// message goes back. The flush still gets the original
-				// through lastPersist.
-				throw out
+				throw err
 			}
 		},
 

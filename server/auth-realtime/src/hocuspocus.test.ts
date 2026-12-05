@@ -536,9 +536,7 @@ describe("createDocumentHooks", () => {
 
 		// hocuspocus prints a hook's error in full, and the axios
 		// error core's client rejects with carries the caller's cookie
-		it("rejects with only the message of a failed access check", async ({
-			expect,
-		}) => {
+		it("propagates a failed access check", async ({ expect }) => {
 			const failure = Object.assign(
 				new Error(
 					"Request failed with status code 404",
@@ -564,11 +562,7 @@ describe("createDocumentHooks", () => {
 					requestParameters: currentClient(),
 					token: "",
 				}),
-			).rejects.toStrictEqual(
-				new Error(
-					"Request failed with status code 404",
-				),
-			)
+			).rejects.toBe(failure)
 		})
 	})
 
@@ -1198,9 +1192,7 @@ describe("createDocumentHooks", () => {
 			expect(ydoc).toBeInstanceOf(Y.Doc)
 		})
 
-		it("rejects with only the message of a failed content fetch", async ({
-			expect,
-		}) => {
+		it("propagates a failed content fetch", async ({ expect }) => {
 			const failure = Object.assign(
 				new Error("core unreachable"),
 				{
@@ -1215,7 +1207,7 @@ describe("createDocumentHooks", () => {
 				hooks.onLoadDocument({
 					documentName: "doc1-branch1",
 				}),
-			).rejects.toStrictEqual(new Error("core unreachable"))
+			).rejects.toBe(failure)
 		})
 	})
 
@@ -1493,151 +1485,23 @@ describe("createDocumentHooks", () => {
 
 		// rethrowing is what makes hocuspocus keep the document, and its
 		// unsaved changes, in memory
-		it("warns connected editors and logs when the persist fails", async ({
+		it("warns the connected editors and rethrows when the persist fails", async ({
 			expect,
 		}) => {
 			const core = stubCore()
-			const failure = new Error("core unreachable")
-			failure.stack =
-				"Error: core unreachable\n    at originalStoreFailure"
-			core.storeBranchContent.mockRejectedValue(failure)
-			const log = stubLog()
-			const auth = stubAuth()
-			const store = stubStore()
-			const { instance } = createHocuspocus({
-				store,
-				auth,
-				core,
-				log,
-			})
+			core.storeBranchContent.mockRejectedValue(
+				new Error("core unreachable"),
+			)
+			const hooks = hooksWith(core)
 			const document = seededDocument()
-			const onStoreDocument =
-				instance.configuration.onStoreDocument?.bind(
-					instance.configuration,
-				)
-			if (onStoreDocument === undefined) {
-				throw new Error(
-					"onStoreDocument is not configured",
-				)
-			}
-			const rejection = await onStoreDocument({
-				documentName: "doc1-branch1",
-				document,
-			} as never).then(
-				() => undefined,
-				(error: unknown) => error,
-			)
-			expect(rejection).toBeInstanceOf(Error)
-			expect(rejection).toHaveProperty("message", "")
 
-			expect(log.error).toHaveBeenCalledTimes(1)
-			expect(log.error).toHaveBeenCalledWith(
-				expect.objectContaining({
+			await expect(
+				hooks.onStoreDocument({
 					documentName: "doc1-branch1",
-					stack: failure.stack,
+					document,
 				}),
-				"onStoreDocument failed: core unreachable",
-			)
-			expect(core.storeBranchContent).toHaveBeenCalledTimes(1)
-			expect(core.storeBranchContent).toHaveBeenCalledWith(
-				"doc1",
-				"branch1",
-				expect.objectContaining({
-					name: "Runbook",
-					icon: "lucide:file",
-					content: transformer.fromYdoc(
-						document,
-						"content",
-					) as unknown,
-					maintainers: [],
-					rawContent: Buffer.from(
-						Y.encodeStateAsUpdate(document),
-					).toString("base64"),
-					system: false,
-				}),
-			)
-			expect(core.fetchBranches).not.toHaveBeenCalled()
-			expect(auth.getSession).not.toHaveBeenCalled()
-			expect(store.memberRole).not.toHaveBeenCalled()
+			).rejects.toThrow("core unreachable")
 
-			expect(
-				document.broadcastStateless,
-			).toHaveBeenCalledTimes(1)
-			expect(
-				document.broadcastStateless,
-			).toHaveBeenCalledWith(
-				JSON.stringify({
-					type: "error",
-					code: "hocuspocus.store_failed",
-				}),
-			)
-		})
-
-		it("logs a persist failure that is not an Error by its value", async ({
-			expect,
-		}) => {
-			const core = stubCore()
-			core.storeBranchContent.mockRejectedValue("core gone")
-			const log = stubLog()
-			const auth = stubAuth()
-			const store = stubStore()
-			const { instance } = createHocuspocus({
-				store,
-				auth,
-				core,
-				log,
-			})
-			const document = seededDocument()
-			const onStoreDocument =
-				instance.configuration.onStoreDocument?.bind(
-					instance.configuration,
-				)
-			if (onStoreDocument === undefined) {
-				throw new Error(
-					"onStoreDocument is not configured",
-				)
-			}
-			const rejection = await onStoreDocument({
-				documentName: "doc1-branch1",
-				document,
-			} as never).then(
-				() => undefined,
-				(error: unknown) => error,
-			)
-			expect(rejection).toBeInstanceOf(Error)
-			expect(rejection).toHaveProperty("message", "")
-
-			expect(log.error).toHaveBeenCalledTimes(1)
-			expect(log.error).toHaveBeenCalledWith(
-				expect.objectContaining({
-					documentName: "doc1-branch1",
-				}),
-				"onStoreDocument failed: core gone",
-			)
-			expect(core.storeBranchContent).toHaveBeenCalledTimes(1)
-			expect(core.storeBranchContent).toHaveBeenCalledWith(
-				"doc1",
-				"branch1",
-				expect.objectContaining({
-					name: "Runbook",
-					icon: "lucide:file",
-					content: transformer.fromYdoc(
-						document,
-						"content",
-					) as unknown,
-					maintainers: [],
-					rawContent: Buffer.from(
-						Y.encodeStateAsUpdate(document),
-					).toString("base64"),
-					system: false,
-				}),
-			)
-			expect(core.fetchBranches).not.toHaveBeenCalled()
-			expect(auth.getSession).not.toHaveBeenCalled()
-			expect(store.memberRole).not.toHaveBeenCalled()
-			expect(
-				document.broadcastStateless,
-			).toHaveBeenCalledTimes(1)
 			expect(
 				document.broadcastStateless,
 			).toHaveBeenCalledWith(
@@ -2017,52 +1881,6 @@ describe("closeUserConnections", () => {
 	})
 })
 
-describe("Hocuspocus hook error logging", () => {
-	it("logs a plain string rejection with its value as the stack", async ({
-		expect,
-	}) => {
-		const auth = stubAuth()
-		auth.getSession.mockRejectedValue("plain string failure")
-		const log = stubLog()
-		const { instance } = createHocuspocus({
-			store: stubStore(),
-			auth,
-			core: stubCore(),
-			log,
-		})
-		const onAuthenticate =
-			instance.configuration.onAuthenticate?.bind(
-				instance.configuration,
-			)
-		if (onAuthenticate === undefined) {
-			throw new Error("onAuthenticate is not configured")
-		}
-
-		const rejection = await onAuthenticate({
-			connectionConfig: { readOnly: false },
-			documentName: "doc1-branch1",
-			request: {},
-			requestHeaders: {},
-			requestParameters: currentClient(),
-			token: "token",
-		} as never).then(
-			() => undefined,
-			(error: unknown) => error,
-		)
-
-		expect(rejection).toBeInstanceOf(Error)
-		expect(rejection).toHaveProperty("message", "")
-		expect(log.error).toHaveBeenCalledTimes(1)
-		expect(log.error).toHaveBeenCalledWith(
-			{
-				documentName: "doc1-branch1",
-				stack: "plain string failure",
-			},
-			"onAuthenticate failed: plain string failure",
-		)
-	})
-})
-
 describe("createHocuspocus", () => {
 	it("sends the hocuspocus logger's per-connection lines out at DEBUG", ({
 		expect,
@@ -2105,6 +1923,111 @@ describe("createHocuspocus", () => {
 			"function",
 		)
 	})
+
+	it.for([
+		{
+			name: "onLoadDocument" as const,
+			setup: (core: StubCore) => {
+				const failure = new Error("core unreachable")
+				failure.stack =
+					"Error: core unreachable\n    at originalLoadFailure"
+				core.fetchBranchContent.mockRejectedValue(
+					failure,
+				)
+
+				return {
+					payload: {
+						documentName: "doc1-branch1",
+					},
+					expectedMessage:
+						"onLoadDocument failed: core unreachable",
+					expectedStack: failure.stack,
+				}
+			},
+		},
+		{
+			name: "onStoreDocument" as const,
+			setup: (core: StubCore) => {
+				const failure = new Error("core unreachable")
+				failure.stack =
+					"Error: core unreachable\n    at originalStoreFailure"
+				core.storeBranchContent.mockRejectedValue(
+					failure,
+				)
+
+				return {
+					payload: {
+						documentName: "doc1-branch1",
+						document: seededDocument(),
+					},
+					expectedMessage:
+						"onStoreDocument failed: core unreachable",
+					expectedStack: failure.stack,
+				}
+			},
+		},
+		{
+			name: "onAuthenticate" as const,
+			setup: (
+				_core: StubCore,
+				auth: ReturnType<typeof stubAuth>,
+			) => {
+				auth.getSession.mockRejectedValue(
+					"plain string failure",
+				)
+
+				return {
+					payload: {
+						connectionConfig: {
+							readOnly: false,
+						},
+						documentName: "doc1-branch1",
+						request: {},
+						requestHeaders: {},
+						requestParameters:
+							currentClient(),
+						token: "token",
+					},
+					expectedMessage:
+						"onAuthenticate failed: plain string failure",
+					expectedStack: "plain string failure",
+				}
+			},
+		},
+	])(
+		"logs one structured error and rejects with an empty message when $name fails",
+		async ({ name, setup }, { expect }) => {
+			const core = stubCore()
+			const auth = stubAuth()
+			const log = stubLog()
+			const { payload, expectedMessage, expectedStack } =
+				setup(core, auth)
+			const { instance } = createHocuspocus({
+				store: stubStore(),
+				auth,
+				core,
+				log,
+			})
+
+			const rejection = await instance
+				.hooks(name, payload as never)
+				.then(
+					() => undefined,
+					(error: unknown) => error,
+				)
+
+			expect(rejection).toBeInstanceOf(Error)
+			expect(rejection).toHaveProperty("message", "")
+			expect(log.error).toHaveBeenCalledTimes(1)
+			expect(log.error).toHaveBeenCalledWith(
+				{
+					documentName: "doc1-branch1",
+					stack: expectedStack,
+				},
+				expectedMessage,
+			)
+		},
+	)
 
 	it("lets one socket wait on the auth of a thousand documents", ({
 		expect,

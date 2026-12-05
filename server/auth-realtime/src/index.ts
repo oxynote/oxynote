@@ -15,6 +15,7 @@ import { createHocuspocus } from "./hocuspocus.js"
 import { createLogger } from "./logging.js"
 import { createRoutes } from "./routes.js"
 import { bestEffort } from "./reporting.js"
+import { format } from "node:util"
 
 // the composition root: the only module that reads the environment, opens
 // connections, or listens. Everything below it is a factory taking what it
@@ -22,6 +23,12 @@ import { bestEffort } from "./reporting.js"
 // database, a redis, or a port.
 const env = loadEnv(process.env)
 const log = createLogger(env.logLevel, destination(1))
+console.error = (...args) => {
+	log.error(format(...args))
+}
+console.warn = (...args) => {
+	log.warn(format(...args))
+}
 
 const database = createDatabase(env.databaseDSN)
 const { store, dialect } = database
