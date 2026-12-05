@@ -9,6 +9,7 @@ import {
 	resolveBranchId,
 	type AuthSession,
 } from "./hocuspocus.js"
+import { LoggedError } from "./logging.js"
 import { replaceYdocContent, transformer } from "./ydocument.js"
 import { EDITOR_SCHEMA_VERSION } from "@oxynote/common/schema-version"
 import type { BranchSummary } from "./core.js"
@@ -534,11 +535,7 @@ describe("createDocumentHooks", () => {
 			)
 		})
 
-		// hocuspocus prints a hook's error in full, and the axios
-		// error core's client rejects with carries the caller's cookie
-		it("rejects with only the message of a failed access check", async ({
-			expect,
-		}) => {
+		it("propagates a failed access check", async ({ expect }) => {
 			const failure = Object.assign(
 				new Error(
 					"Request failed with status code 404",
@@ -564,11 +561,7 @@ describe("createDocumentHooks", () => {
 					requestParameters: currentClient(),
 					token: "",
 				}),
-			).rejects.toStrictEqual(
-				new Error(
-					"Request failed with status code 404",
-				),
-			)
+			).rejects.toBe(failure)
 		})
 	})
 
@@ -1198,9 +1191,7 @@ describe("createDocumentHooks", () => {
 			expect(ydoc).toBeInstanceOf(Y.Doc)
 		})
 
-		it("rejects with only the message of a failed content fetch", async ({
-			expect,
-		}) => {
+		it("propagates a failed content fetch", async ({ expect }) => {
 			const failure = Object.assign(
 				new Error("core unreachable"),
 				{
@@ -1215,7 +1206,7 @@ describe("createDocumentHooks", () => {
 				hooks.onLoadDocument({
 					documentName: "doc1-branch1",
 				}),
-			).rejects.toStrictEqual(new Error("core unreachable"))
+			).rejects.toBe(failure)
 		})
 	})
 
@@ -1493,20 +1484,14 @@ describe("createDocumentHooks", () => {
 
 		// rethrowing is what makes hocuspocus keep the document, and its
 		// unsaved changes, in memory
-		it("warns the connected editors, logs and rethrows when the persist fails", async ({
+		it("warns the connected editors and rethrows when the persist fails", async ({
 			expect,
 		}) => {
 			const core = stubCore()
 			core.storeBranchContent.mockRejectedValue(
 				new Error("core unreachable"),
 			)
-			const log = stubLog()
-			const hooks = createDocumentHooks({
-				store: stubStore(),
-				auth: stubAuth(),
-				core,
-				log,
-			})
+			const hooks = hooksWith(core)
 			const document = seededDocument()
 
 			await expect(
@@ -1516,12 +1501,6 @@ describe("createDocumentHooks", () => {
 				}),
 			).rejects.toThrow("core unreachable")
 
-			expect(log.error.mock.calls).toEqual([
-				[
-					"persisting doc1-branch1 failed: core unreachable",
-				],
-			])
-
 			expect(
 				document.broadcastStateless,
 			).toHaveBeenCalledWith(
@@ -1530,31 +1509,6 @@ describe("createDocumentHooks", () => {
 					code: "hocuspocus.store_failed",
 				}),
 			)
-		})
-
-		it("logs a persist failure that is not an Error by its value", async ({
-			expect,
-		}) => {
-			const core = stubCore()
-			core.storeBranchContent.mockRejectedValue("core gone")
-			const log = stubLog()
-			const hooks = createDocumentHooks({
-				store: stubStore(),
-				auth: stubAuth(),
-				core,
-				log,
-			})
-
-			await expect(
-				hooks.onStoreDocument({
-					documentName: "doc1-branch1",
-					document: seededDocument(),
-				}),
-			).rejects.toStrictEqual(new Error("core gone"))
-
-			expect(log.error.mock.calls).toEqual([
-				["persisting doc1-branch1 failed: core gone"],
-			])
 		})
 
 		it("warns the connected editors when the branch cannot be resolved", async ({
@@ -1968,6 +1922,111 @@ describe("createHocuspocus", () => {
 			"function",
 		)
 	})
+
+	it.for([
+		{
+			name: "onLoadDocument" as const,
+			setup: (core: StubCore) => {
+				const failure = new Error("core unreachable")
+				failure.stack =
+					"Error: core unreachable\n    at originalLoadFailure"
+				core.fetchBranchContent.mockRejectedValue(
+					failure,
+				)
+
+				return {
+					payload: {
+						documentName: "doc1-branch1",
+					},
+					expectedMessage:
+						"onLoadDocument failed: core unreachable",
+					expectedStack: failure.stack,
+				}
+			},
+		},
+		{
+			name: "onStoreDocument" as const,
+			setup: (core: StubCore) => {
+				const failure = new Error("core unreachable")
+				failure.stack =
+					"Error: core unreachable\n    at originalStoreFailure"
+				core.storeBranchContent.mockRejectedValue(
+					failure,
+				)
+
+				return {
+					payload: {
+						documentName: "doc1-branch1",
+						document: seededDocument(),
+					},
+					expectedMessage:
+						"onStoreDocument failed: core unreachable",
+					expectedStack: failure.stack,
+				}
+			},
+		},
+		{
+			name: "onAuthenticate" as const,
+			setup: (
+				_core: StubCore,
+				auth: ReturnType<typeof stubAuth>,
+			) => {
+				auth.getSession.mockRejectedValue(
+					"plain string failure",
+				)
+
+				return {
+					payload: {
+						connectionConfig: {
+							readOnly: false,
+						},
+						documentName: "doc1-branch1",
+						request: {},
+						requestHeaders: {},
+						requestParameters:
+							currentClient(),
+						token: "token",
+					},
+					expectedMessage:
+						"onAuthenticate failed: plain string failure",
+					expectedStack: "plain string failure",
+				}
+			},
+		},
+	])(
+		"logs one structured error and rejects with an empty message when $name fails",
+		async ({ name, setup }, { expect }) => {
+			const core = stubCore()
+			const auth = stubAuth()
+			const log = stubLog()
+			const { payload, expectedMessage, expectedStack } =
+				setup(core, auth)
+			const { instance } = createHocuspocus({
+				store: stubStore(),
+				auth,
+				core,
+				log,
+			})
+
+			const rejection = await instance
+				.hooks(name, payload as never)
+				.then(
+					() => undefined,
+					(error: unknown) => error,
+				)
+
+			expect(rejection).toBeInstanceOf(LoggedError)
+			expect(rejection).toHaveProperty("message", "")
+			expect(log.error).toHaveBeenCalledTimes(1)
+			expect(log.error).toHaveBeenCalledWith(
+				{
+					documentName: "doc1-branch1",
+					stack: expectedStack,
+				},
+				expectedMessage,
+			)
+		},
+	)
 
 	it("lets one socket wait on the auth of a thousand documents", ({
 		expect,

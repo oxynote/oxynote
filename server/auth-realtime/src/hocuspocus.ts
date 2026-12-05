@@ -8,7 +8,7 @@ import type { Logger as ServiceLogger } from "./logging.js"
 import type { CoreClient, Editor } from "./core.js"
 import type { Store } from "./db.js"
 import { toAxiosHeaders, toHeaders } from "./headers.js"
-import { bestEffort, reportedAsMessage } from "./reporting.js"
+import { bestEffort, reported } from "./reporting.js"
 import { canEdit } from "./roles.js"
 import { classifyChange, type Change } from "./transactions.js"
 import { EDITOR_SCHEMA_VERSION } from "@oxynote/common/schema-version"
@@ -17,6 +17,7 @@ import {
 	replaceYdocContent,
 	transformer,
 } from "./ydocument.js"
+import { LoggedError } from "./logging.js"
 
 export interface AuthSession {
 	user: { id: string }
@@ -239,12 +240,47 @@ function encodeState(doc: Y.Doc): string {
 	return Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64")
 }
 
-export function createDocumentHooks({
-	auth,
-	store,
-	core,
-	log,
-}: DocumentHookDeps) {
+function withLoggedHookErrors<
+	T extends Record<string, (...args: never[]) => unknown>,
+>(hooks: T, log: ServiceLogger): T {
+	const wrapped: Record<string, (...args: never[]) => unknown> = {}
+	for (const [name, fn] of Object.entries(hooks)) {
+		wrapped[name] = async (...args: never[]) => {
+			try {
+				return await fn(...args)
+			} catch (err) {
+				const payload: unknown = args[0]
+				const message =
+					err instanceof Error
+						? err.message
+						: String(err)
+				const stack =
+					err instanceof Error
+						? err.stack
+						: String(err)
+
+				log.error(
+					{
+						documentName: (
+							payload as {
+								documentName: string
+							}
+						).documentName,
+						stack,
+					},
+					`${name} failed: ${message}`,
+				)
+				// hocuspocus prints what a hook throws, and axios errors
+				// carry the cookie
+				throw new LoggedError()
+			}
+		}
+	}
+
+	return wrapped as T
+}
+
+export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 	// who edited each open document since its last persist. Held per
 	// hooks instance so nothing carries over between servers — or, in a
 	// test, between cases.
@@ -307,7 +343,7 @@ export function createDocumentHooks({
 			// core's session-authed access endpoint. The caller's
 			// own headers are forwarded, so core rejects a document
 			// the user's organization does not own.
-			await reportedAsMessage(() =>
+			await reported(() =>
 				core.verifyDocumentAccess(documentId, {
 					headers: toAxiosHeaders(requestHeaders),
 				}),
@@ -315,7 +351,7 @@ export function createDocumentHooks({
 
 			// core has already refused a session without an active
 			// organization. A role that cannot edit only reads.
-			const role = await reportedAsMessage(() =>
+			const role = await reported(() =>
 				store.memberRole(
 					session.user.id,
 					session.session.activeOrganizationId ??
@@ -326,7 +362,7 @@ export function createDocumentHooks({
 			connectionConfig.readOnly =
 				!canEdit(role) ||
 				!knowsEditorSchema(requestParameters) ||
-				(await reportedAsMessage(() =>
+				(await reported(() =>
 					branchIsProtected(
 						core,
 						documentId,
@@ -455,9 +491,10 @@ export function createDocumentHooks({
 		}: {
 			documentName: string
 		}): Promise<Y.Doc> {
-			return reportedAsMessage(async () => {
+			return reported(async () => {
 				const { documentId, branchIdentifier } =
 					parseDocumentName(documentName)
+
 				const branchId = await resolveBranchId(
 					core,
 					documentId,
@@ -608,32 +645,14 @@ export function createDocumentHooks({
 				await persist
 			} catch (err) {
 				Sentry.captureException(err)
-
-				const message =
-					err instanceof Error
-						? err.message
-						: String(err)
-
-				// changes since the last good persist live only in
-				// memory, so the failure must show without sentry too.
-				log.error(
-					`persisting ${data.documentName} failed: ${message}`,
-				)
-
 				data.document.broadcastStateless(
 					JSON.stringify({
 						type: "error",
 						code: "hocuspocus.store_failed",
 					}),
 				)
-
-				// hocuspocus keeps a document whose store threw in
-				// memory, rather than unloading the unsaved changes.
-				// It also prints what was thrown in full, so only the
-				// message goes back. The flush still gets the original
-				// through lastPersist.
-				// eslint-disable-next-line preserve-caught-error -- a cause is printed too.
-				throw new Error(message)
+				// hocuspocus keeps a document whose store threw in memory
+				throw err
 			}
 		},
 
@@ -697,7 +716,7 @@ export function createHocuspocus(deps: DocumentHookDeps): HocuspocusServer {
 		// on a document with more branches, and the reconnect would fail
 		// the same way.
 		maxPendingDocuments: 1_000,
-		...hooks,
+		...withLoggedHookErrors(hooks, log),
 	})
 
 	return {
