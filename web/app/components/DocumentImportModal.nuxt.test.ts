@@ -142,6 +142,53 @@ describe("<DocumentImportModal>", { concurrent: false }, () => {
 		expect(dialogText()).toContain(t("import.zone.dragging"))
 	})
 
+	it("keeps a file dropped beside the dialog from opening in the tab", async ({
+		expect,
+	}) => {
+		await mountModal()
+		const event = dragEvent("drop", { types: ["Files"], dropEffect: "copy" })
+
+		document.body.dispatchEvent(event)
+
+		expect.soft(event.defaultPrevented).toBe(true)
+		expect
+			.soft(
+				(event as Event & { dataTransfer: DataTransfer }).dataTransfer
+					.dropEffect,
+			)
+			.toBe("none")
+		expect.soft(dialogText()).toContain(t("import.zone.prompt"))
+	})
+
+	it("drops a folder read that ends after the dialog opened again", async ({
+		expect,
+	}) => {
+		const wrapper = await mountModal()
+		let giveFile: (file: File) => void = () => undefined
+		const entry = {
+			isFile: true,
+			isDirectory: false,
+			fullPath: "/late.md",
+			file: (resolve: (file: File) => void) => {
+				giveFile = resolve
+			},
+		}
+		const transfer = {
+			types: ["Files"],
+			items: [{ kind: "file", webkitGetAsEntry: () => entry }],
+			files: [],
+		}
+		dropTarget().dispatchEvent(dragEvent("drop", transfer))
+		await wrapper.setProps({ modelValue: false })
+		await wrapper.setProps({ modelValue: true })
+
+		giveFile(new File(["a"], "late.md"))
+		await flushPromises()
+
+		expect.soft(dialogText()).toContain(t("import.zone.prompt"))
+		expect.soft(dialogText()).not.toContain("late.md")
+	})
+
 	it("takes a dropped zip as the choice", async ({ expect }) => {
 		await mountModal()
 		const transfer = {
@@ -183,31 +230,17 @@ describe("<DocumentImportModal>", { concurrent: false }, () => {
 			expect.soft(clearButton()).toBeUndefined()
 		})
 
-		it.for([
-			{
-				name: "Markdown files it was given",
-				input: () => [new File(["a"], "a.md"), new File(["b"], "b.md")],
-				expected: () => t("import.status.creating", { count: 2 }, 2),
-			},
-			{
-				name: "a zip, whose pages are unknown",
-				input: () => [new File(["zip"], "export.zip")],
-				expected: () => t("import.status.creating-unknown"),
-			},
-		])(
-			"names the pages it creates once the upload ends for $name",
-			async ({ input, expected }, { expect }) => {
-				await mountModal()
-				await chooseFiles(input())
-				vi.useFakeTimers()
-				await startImport()
+		it("says it creates the pages once the upload ends", async ({ expect }) => {
+			await mountModal()
+			await chooseFiles([new File(["a"], "a.md")])
+			vi.useFakeTimers()
+			await startImport()
 
-				requests[0]?.finishUpload()
-				await vi.advanceTimersByTimeAsync(1000)
+			requests[0]?.finishUpload()
+			await vi.advanceTimersByTimeAsync(1000)
 
-				expect(dialogText()).toContain(expected())
-			},
-		)
+			expect(dialogText()).toContain(t("import.status.creating"))
+		})
 
 		it("keeps showing the upload for 1s when it ends sooner", async ({
 			expect,
@@ -221,9 +254,7 @@ describe("<DocumentImportModal>", { concurrent: false }, () => {
 			await vi.advanceTimersByTimeAsync(999)
 
 			expect.soft(dialogText()).toContain(t("import.status.uploading"))
-			expect
-				.soft(dialogText())
-				.not.toContain(t("import.status.creating", { count: 1 }, 1))
+			expect.soft(dialogText()).not.toContain(t("import.status.creating"))
 		})
 
 		it("cancels the request and keeps the choice when Cancel is pressed", async ({
@@ -276,9 +307,7 @@ describe("<DocumentImportModal>", { concurrent: false }, () => {
 		await vi.advanceTimersByTimeAsync(1599)
 
 		expect.soft(wrapper.emitted("update:modelValue")).toBeUndefined()
-		expect
-			.soft(dialogText())
-			.toContain(t("import.status.creating", { count: 1 }, 1))
+		expect.soft(dialogText()).toContain(t("import.status.creating"))
 		expect.soft(raisedToasts()).toEqual([])
 	})
 
@@ -385,6 +414,12 @@ describe("<DocumentImportModal>", { concurrent: false }, () => {
 			status: 403,
 			code: "member.forbidden",
 			key: "role",
+		},
+		{
+			name: "a body the front door refuses",
+			status: 413,
+			code: undefined,
+			key: "too-many-files",
 		},
 		{ name: "an unknown error", status: 500, code: "internal", key: "failed" },
 	])(

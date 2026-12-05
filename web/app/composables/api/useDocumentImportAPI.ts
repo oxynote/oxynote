@@ -1,5 +1,7 @@
 import type { DocumentImportResponse } from "~/utils"
 import { redirectToLogin } from "~/plugins/03.api-fetch"
+import { isRoleRefusal } from "~/utils/auth"
+import { AUTH_SESSION_QUERY_KEYS } from "../useAuthSession"
 import { DOCUMENT_QUERY_KEYS } from "./useDocumentAPI"
 
 export interface DocumentImportFile {
@@ -28,7 +30,8 @@ export default function () {
 
 	// fetch reports no upload progress, so this request goes through
 	// XMLHttpRequest instead of the api client. It sends the same
-	// credentials and leaves the same way on a 401.
+	// credentials, leaves the same way on a 401 and rereads the member
+	// list on a role refusal.
 	const importDocuments = useMutation({
 		mutation: ({
 			files,
@@ -103,6 +106,17 @@ export default function () {
 			}),
 		onSuccess: async () => {
 			await queryCache.invalidateQueries({ key: DOCUMENT_QUERY_KEYS.root })
+		},
+		// the role may have changed since the member list was read, so the
+		// list is read again and the hidden actions follow it. The refusal
+		// shows without waiting for that read, and a failed read keeps the
+		// old list.
+		onError: (err) => {
+			if (isRoleRefusal(err)) {
+				queryCache
+					.invalidateQueries({ key: AUTH_SESSION_QUERY_KEYS.organization })
+					.catch(() => undefined)
+			}
 		},
 	})
 

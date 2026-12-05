@@ -25,8 +25,7 @@
 		"status": {
 			"uploading": "Uploading...",
 			"uploaded": "{loaded} of {total}",
-			"creating": "Creating {count} page... | Creating {count} pages...",
-			"creating-unknown": "Creating pages..."
+			"creating": "Creating pages..."
 		},
 		"errors": {
 			"too-large": "Over the {limit} limit",

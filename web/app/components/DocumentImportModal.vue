@@ -15,10 +15,10 @@ import type { DocumentImportResponse } from "~/utils"
 import { cn } from "#layers/ui/app/lib/utils"
 
 const KIND_ICONS: Record<ImportSelection["kind"], string> = {
-	folder: "lucide:folder",
-	zip: "lucide:file-archive",
-	file: "lucide:file-text",
-	files: "lucide:files",
+	folder: "mingcute:folder-line",
+	zip: "mingcute:file-zip-line",
+	file: "mingcute:document-line",
+	files: "mingcute:documents-line",
 }
 const limit = formatImportSize(MAX_IMPORT_BYTES)
 
@@ -43,6 +43,9 @@ const report = ref<DocumentImportResponse | null>(null)
 // count, not a flag, says when the drag has left the dialog
 const dragDepth = ref(0)
 let abortController: AbortController | null = null
+// counts the times the dialog opened, so a folder that is still being read
+// when the dialog closes does not land in the next one
+let openings = 0
 
 const busy = computed(() => phase.value !== "idle")
 const dragging = computed(() => dragDepth.value > 0)
@@ -122,6 +125,8 @@ useEventListener(dropTargetElem, "dragenter", onDragEnter)
 useEventListener(dropTargetElem, "dragover", onDragOver)
 useEventListener(dropTargetElem, "dragleave", onDragLeave)
 useEventListener(dropTargetElem, "drop", onDrop)
+useEventListener("dragover", refuseOutsideDrop)
+useEventListener("drop", refuseOutsideDrop)
 
 onBeforeUnmount(() => {
 	abortController?.abort()
@@ -131,6 +136,7 @@ onBeforeUnmount(() => {
 // the old content while the dialog fades out.
 watch(open, (value) => {
 	if (value) {
+		openings++
 		selection.value = null
 		failure.value = null
 		report.value = null
@@ -206,6 +212,23 @@ function onDragLeave(event: DragEvent) {
 	}
 }
 
+// a file dropped beside the dialog would also open in the tab. So while
+// the dialog is open, the page refuses every file drop the dialog did not
+// take.
+function refuseOutsideDrop(event: DragEvent) {
+	if (
+		!open.value ||
+		event.defaultPrevented ||
+		!event.dataTransfer ||
+		!carriesFiles(event)
+	) {
+		return
+	}
+
+	event.preventDefault()
+	event.dataTransfer.dropEffect = "none"
+}
+
 function onDrop(event: DragEvent) {
 	dragDepth.value = 0
 
@@ -219,8 +242,17 @@ function onDrop(event: DragEvent) {
 		return
 	}
 
+	const opening = openings
+
 	// a folder that cannot be read leaves the current choice as it is
-	void selectionFromDrop(event.dataTransfer).then(choose, () => undefined)
+	void selectionFromDrop(event.dataTransfer).then(
+		(next) => {
+			if (opening === openings) {
+				choose(next)
+			}
+		},
+		() => undefined,
+	)
 }
 
 function failureText(err: unknown) {
@@ -230,6 +262,11 @@ function failureText(err: unknown) {
 
 	if (err.statusCode === 0) {
 		return t("import.errors.unreachable")
+	}
+
+	// the front door refuses an oversized body before the server reads it
+	if (err.statusCode === 413) {
+		return t("import.errors.too-many-files")
 	}
 
 	switch (err.data?.code) {
@@ -431,7 +468,7 @@ function openReportedDocument() {
 										size="2sm"
 										@click="filesInputElem?.click()"
 									>
-										<Icon name="lucide:file-text" size="0.875rem" />
+										<Icon name="mingcute:document-line" size="0.875rem" />
 										{{ $t("import.zone.choose-files") }}
 									</ShadcnUiButton>
 									<ShadcnUiButton
@@ -440,7 +477,7 @@ function openReportedDocument() {
 										size="2sm"
 										@click="folderInputElem?.click()"
 									>
-										<Icon name="lucide:folder" size="0.875rem" />
+										<Icon name="mingcute:folder-line" size="0.875rem" />
 										{{ $t("import.zone.choose-folder") }}
 									</ShadcnUiButton>
 								</div>
@@ -506,15 +543,7 @@ function openReportedDocument() {
 										</template>
 										<template v-else-if="phase === 'creating'">
 											<span class="truncate">
-												{{
-													selection.kind === "zip"
-														? $t("import.status.creating-unknown")
-														: $t(
-																"import.status.creating",
-																{ count: selection.pages },
-																selection.pages,
-															)
-												}}
+												{{ $t("import.status.creating") }}
 											</span>
 										</template>
 										<template v-else-if="selectionError || failure">
@@ -560,7 +589,7 @@ function openReportedDocument() {
 						<ul class="flex flex-col gap-2 text-2sm text-muted-foreground">
 							<li class="flex gap-1.5">
 								<Icon
-									name="lucide:folder-tree"
+									name="mingcute:folder-tree-line"
 									size="0.875rem"
 									class="mt-px shrink-0"
 								/>
@@ -568,7 +597,7 @@ function openReportedDocument() {
 							</li>
 							<li class="flex gap-1.5">
 								<Icon
-									name="lucide:link"
+									name="mingcute:link-line"
 									size="0.875rem"
 									class="mt-px shrink-0"
 								/>
@@ -576,7 +605,7 @@ function openReportedDocument() {
 							</li>
 							<li class="flex gap-1.5">
 								<Icon
-									name="lucide:undo-2"
+									name="mingcute:back-line"
 									size="0.875rem"
 									class="mt-px shrink-0"
 								/>

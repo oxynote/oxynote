@@ -8,6 +8,9 @@ import type {
 // the most bytes the server takes in one import (100 MB)
 export const MAX_IMPORT_BYTES = 100_000_000
 
+// sizes from here on show in MB, because they would round to "1000 KB"
+const MB_FROM_BYTES = 999_950
+
 // the files the server turns into pages, and the images it shows
 const PAGE_EXTENSIONS = new Set([".md", ".markdown", ".mdx", ".txt"])
 const IMAGE_EXTENSIONS = new Set([
@@ -95,7 +98,7 @@ export function formatImportSize(bytes: number): string {
 		return `${bytes} B`
 	}
 
-	const unit = bytes < 1_000_000 ? "KB" : "MB"
+	const unit = bytes < MB_FROM_BYTES ? "KB" : "MB"
 
 	return `${formatImportAmount(bytes, bytes)} ${unit}`
 }
@@ -107,7 +110,7 @@ export function formatImportAmount(bytes: number, total: number): string {
 		return String(Math.round(bytes))
 	}
 
-	const divisor = total < 1_000_000 ? 1000 : 1_000_000
+	const divisor = total < MB_FROM_BYTES ? 1000 : 1_000_000
 
 	return (bytes / divisor).toFixed(1).replace(/\.0$/, "")
 }
