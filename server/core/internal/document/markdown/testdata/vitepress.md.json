@@ -1,0 +1,125 @@
+{
+  "content": [
+    {
+      "attrs": {
+        "icon": "mingcute:bulb-fill"
+      },
+      "content": [
+        {
+          "content": [
+            {
+              "text": "Files in ",
+              "type": "text"
+            },
+            {
+              "marks": [
+                {
+                  "type": "code"
+                }
+              ],
+              "text": "pages/",
+              "type": "text"
+            },
+            {
+              "text": " become routes.",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "type": "calloutBlock"
+    },
+    {
+      "attrs": {
+        "icon": "mingcute:alert-octagon-fill"
+      },
+      "content": [
+        {
+          "content": [
+            {
+              "marks": [
+                {
+                  "type": "bold"
+                }
+              ],
+              "text": "STOP",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "content": [
+            {
+              "text": "Do not rename ",
+              "type": "text"
+            },
+            {
+              "marks": [
+                {
+                  "type": "code"
+                }
+              ],
+              "text": "index.md",
+              "type": "text"
+            },
+            {
+              "text": ".",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "type": "calloutBlock"
+    },
+    {
+      "attrs": {
+        "language": "typescript"
+      },
+      "content": [
+        {
+          "text": "export default {\n  base: '/docs/',\n  lang: 'en',\n  title: 'Docs',\n}",
+          "type": "text"
+        }
+      ],
+      "type": "codeBlock"
+    },
+    {
+      "attrs": {
+        "language": "javascript"
+      },
+      "content": [
+        {
+          "text": "console.log('hello')",
+          "type": "text"
+        }
+      ],
+      "type": "codeBlock"
+    }
+  ],
+  "losses": [
+    {
+      "kind": "front-matter-keys",
+      "line": 1
+    },
+    {
+      "kind": "table-of-contents",
+      "line": 7
+    },
+    {
+      "kind": "callout-title",
+      "line": 13
+    },
+    {
+      "kind": "fence-attributes",
+      "line": 17
+    },
+    {
+      "kind": "fence-attributes",
+      "line": 25
+    }
+  ],
+  "name": "Routing"
+}

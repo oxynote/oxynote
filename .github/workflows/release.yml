@@ -60,6 +60,9 @@ jobs:
   icons:
     uses: ./.github/workflows/qa-icons.yml
 
+  languages:
+    uses: ./.github/workflows/qa-languages.yml
+
   publish:
     name: Publishing the image
     needs:
@@ -71,6 +74,7 @@ jobs:
       - common
       - e2e-prod
       - icons
+      - languages
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
