@@ -1,11 +1,21 @@
 import { showToastMessage } from "~/components/toast"
 
+/** Suppress raw auth messages the app already shows in its own localized form.
+ *  Other desktop-only failures still reach the user through this bridge. */
+export function shouldShowAuthErrorToast(
+	_path: string,
+	message: string,
+): boolean {
+	const text = message.trim().toLowerCase()
+	return text !== "unauthorized" && !text.includes("invalid email or password")
+}
+
 // Desktop-only: subscribes to Better Auth's renderer bridges exposed by
 // electron/preload.ts (setupRenderer). When main signals that a sign-in or
 // user-update completed via the oxynote:// deep-link, this kicks the
 // composable to refetch — cache-key knowledge stays inside useAuthSession.
 // Tree-shaken out of web builds via the __DESKTOP_BUILD__ literal.
-export default defineNuxtPlugin(() => {
+export default defineNuxtPlugin((nuxtApp) => {
 	if (!__DESKTOP_BUILD__) return
 
 	// NOCOV: desktop-only wiring below; __DESKTOP_BUILD__ is literal false
@@ -26,7 +36,8 @@ export default defineNuxtPlugin(() => {
 	})
 
 	const unsubscribeAuthError = window.onAuthError((ctx) => {
-		// TODO redirect to login?
+		const path = nuxtApp.$router.currentRoute.value.path
+		if (!shouldShowAuthErrorToast(path, ctx.message)) return
 		showToastMessage("error", ctx.message)
 	})
 
