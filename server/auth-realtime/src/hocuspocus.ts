@@ -240,38 +240,38 @@ function encodeState(doc: Y.Doc): string {
 	return Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64")
 }
 
-type HookWithDocument = (payload: { documentName: string }) => Promise<unknown>
-
-function withLoggedHookErrors<T extends Record<string, HookWithDocument>>(
-	hooks: T,
-	log: ServiceLogger,
-): T {
-	const wrapped: Record<string, HookWithDocument> = {}
+function withLoggedHookErrors<
+	T extends Record<string, (...args: never[]) => unknown>,
+>(hooks: T, log: ServiceLogger): T {
+	const wrapped: Record<string, (...args: never[]) => unknown> = {}
 	for (const [name, fn] of Object.entries(hooks)) {
-		wrapped[name] = async (payload) => {
+		wrapped[name] = async (...args: never[]) => {
 			try {
-				return await fn(payload)
+				return await fn(...args)
 			} catch (err) {
+				const payload: unknown = args[0]
 				const message =
 					err instanceof Error
 						? err.message
 						: String(err)
 				const stack =
-					err instanceof Error && err.stack
+					err instanceof Error
 						? err.stack
 						: String(err)
 
 				log.error(
 					{
-						documentName:
-							payload.documentName,
+						documentName: (
+							payload as {
+								documentName: string
+							}
+						).documentName,
 						stack,
 					},
 					`${name} failed: ${message}`,
 				)
 				// hocuspocus prints what a hook throws, and axios errors
 				// carry the cookie
-				// eslint-disable-next-line preserve-caught-error -- a cause is printed too
 				throw new LoggedError()
 			}
 		}
