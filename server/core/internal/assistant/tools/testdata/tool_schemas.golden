@@ -555,7 +555,7 @@
     "name": "list_log_fields"
   },
   "list_metric_labels": {
-    "desc": "List the label names of a metrics data source or, with label, that label's values. matchers narrows either list to the series they select. Use it to find what a query should filter on.",
+    "desc": "List the label names of a metrics data source or, with label, at most 100 of that label's values. matchers narrows either list to the series they select, so use them when values are truncated. Use it to find what a query should filter on.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {

@@ -36,6 +36,10 @@ const (
 
 	// _maxRawLogs caps the logs of a raw logs answer, keeping the newest.
 	_maxRawLogs = 100
+
+	// _maxLabelValues caps the values list_metric_labels returns for a
+	// label.
+	_maxLabelValues = 100
 )
 
 // _maxPreviewSeries caps how many series a chart check describes. A
@@ -266,7 +270,7 @@ func (listMetricLabels) Info() Info {
 	return Info{
 		Name:        NameListMetricLabels,
 		Traits:      Traits{Group: GroupDataSources, DataSource: true, Role: org.RoleViewer},
-		Description: "List the label names of a metrics data source or, with label, that label's values. matchers narrows either list to the series they select. Use it to find what a query should filter on.",
+		Description: fmt.Sprintf("List the label names of a metrics data source or, with label, at most %d of that label's values. matchers narrows either list to the series they select, so use them when values are truncated. Use it to find what a query should filter on.", _maxLabelValues),
 		Properties: map[string]any{
 			"data_source_id": map[string]any{"type": "string", "description": _dataSourceIDDescription},
 			"label":          map[string]any{"type": "string", "description": "A label, such as job, whose values to list."},
@@ -330,7 +334,7 @@ func (lml listMetricLabels) Exec(inp Input) (any, error) {
 			return nil, verr
 		}
 
-		return res, nil
+		return newLabelValues(res), nil
 	}
 
 	res, err := metrics.LabelNames(inp.Context(), matchers, tr)
@@ -766,6 +770,37 @@ func newRawSeries(res *processor.PrometheusQueryResult) rawSeries {
 
 	if cut {
 		out.Truncated = fmt.Sprintf("%d of %d series, each its latest %d points at most; set chart_type to describe them all", len(capped), len(matrix), _maxRawPoints)
+	}
+
+	return out
+}
+
+// labelValues is a label-values answer, cut down to its first
+// _maxLabelValues values.
+type labelValues struct {
+	// Warnings are what Prometheus warned about while answering.
+	Warnings []string `json:"warnings,omitempty"`
+
+	// Result are the label values.
+	Result []string `json:"result,omitempty"`
+
+	// Truncated says what was left out, when anything was.
+	Truncated string `json:"truncated,omitempty"`
+}
+
+// newLabelValues caps a label-values answer so a high-cardinality label
+// does not flood the model.
+func newLabelValues(res *processor.PrometheusLabelValuesResult) labelValues {
+	out := labelValues{
+		Warnings: res.Warnings,
+		Result:   res.Result[:min(len(res.Result), _maxLabelValues)],
+	}
+
+	switch {
+	case res.Truncated:
+		out.Truncated = fmt.Sprintf("%d of more than %d values, sorted; narrow with matchers", len(out.Result), len(res.Result))
+	case len(res.Result) > _maxLabelValues:
+		out.Truncated = fmt.Sprintf("first %d of %d values, sorted; narrow with matchers", len(out.Result), len(res.Result))
 	}
 
 	return out
