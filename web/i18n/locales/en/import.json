@@ -1,0 +1,102 @@
+{
+	"import": {
+		"title": "Import Markdown",
+		"description": "Import a Markdown file, a folder or a zip of up to {limit}. Each Markdown file becomes a page.",
+		"zone": {
+			"prompt": "Drop files, a folder or a zip here",
+			"dragging": "Drop to add",
+			"choose-files": "Choose files",
+			"choose-folder": "Choose folder",
+			"clear": "Clear selection"
+		},
+		"kind": {
+			"folder": "Folder",
+			"zip": "Zip archive",
+			"file": "Markdown file",
+			"files": "File | Files"
+		},
+		"name-and-more": "{name} and {count} more",
+		"found": {
+			"pages": "{count} Markdown file | {count} Markdown files",
+			"images": "{count} image | {count} images",
+			"others": "{count} other file | {count} other files",
+			"zip": "The zip is unpacked on import"
+		},
+		"status": {
+			"uploading": "Uploading...",
+			"uploaded": "{loaded} of {total}",
+			"creating": "Creating {count} page... | Creating {count} pages...",
+			"creating-unknown": "Creating pages..."
+		},
+		"errors": {
+			"too-large": "Over the {limit} limit",
+			"no-markdown": "No Markdown file found",
+			"invalid-zip": "The zip archive cannot be read",
+			"too-many-files": "The import is too large or has too many files",
+			"too-many-pages": "More than 1000 pages in one import",
+			"too-much-text": "More than 16 MB of text in one import",
+			"role": "Your role cannot import pages",
+			"unreachable": "The import failed. The server could not be reached",
+			"failed": "The import failed"
+		},
+		"info": {
+			"folders": "Folders become pages with subpages. A README.md or index.md fills the folder page.",
+			"links": "Links between files, wikilinks, local images and callouts carry over.",
+			"undo": "Everything goes under one new page. Delete that page to undo the import."
+		},
+		"import-button": "Import",
+		"importing-button": "Importing",
+		"retry-button": "Try again",
+		"cancel-button": "Cancel",
+		"success": "Imported {count} page | Imported {count} pages",
+		"report": {
+			"title": "Imported {count} page | Imported {count} pages",
+			"description": "{count} item could not be carried over as it was. Everything else is in place. | {count} items could not be carried over as they were. Everything else is in place.",
+			"open-button": "Open page"
+		},
+		"loss": {
+			"invalid-utf8": "Invalid UTF-8 in a file name or text was replaced",
+			"front-matter-keys": "Front matter other than the title was left out",
+			"invalid-front-matter": "Unreadable front matter was left out",
+			"heading-level": "An h4 to h6 heading became bold text",
+			"heading-formatting": "Formatting inside a heading was removed",
+			"code-in-link": "Code inside a link lost its code style",
+			"code-with-mark": "Other formatting inside code was removed",
+			"unsafe-link": "A link with an unsafe address kept its text only",
+			"image-in-text": "An image inside text became a link to it",
+			"image-in-link": "An image inside a link became a link",
+			"remote-image": "An image from a URL became a link to it",
+			"list-item-start": "A list item that did not start with text was rearranged",
+			"list-item-content": "Blocks inside a list item moved below the list",
+			"mixed-task-list": "A list of tasks and plain items was split into separate lists",
+			"ordered-task-list": "A numbered task list lost its numbers",
+			"callout-title": "A callout title became bold text",
+			"callout-fold": "A foldable callout is always open",
+			"callout-type": "An unknown callout type got the default icon",
+			"callout-content": "A callout holding other blocks became a quote",
+			"content-tab": "Content tabs became bold titles over their content",
+			"details": "A collapsible section is always open",
+			"template-tag": "A template tag was left out",
+			"comment": "A comment was left out",
+			"table-of-contents": "A table of contents marker was left out",
+			"component": "A component kept its content only",
+			"fence-attributes": "Options on a code fence were left out",
+			"html-block": "HTML was kept as a Code Block",
+			"html-layout": "HTML alignment and image sizes were left out",
+			"html-comment": "An HTML comment was left out",
+			"inline-html": "HTML tags were removed and their text kept",
+			"footnote": "A footnote moved to a list at the end of the page",
+			"unresolved-link": "A link or image points to a file not in the import",
+			"mdx-module": "MDX import and export lines were left out",
+			"nesting": "Deeply nested blocks were flattened"
+		},
+		"skipped": {
+			"hidden": "Skipped. Hidden files are not imported",
+			"too-large": "Skipped. The file is too large",
+			"symlink": "Skipped. Symbolic links are not imported",
+			"unsafe-path": "Skipped. The path points outside the import",
+			"unreferenced": "Skipped. No page refers to it",
+			"not-stored": "Skipped. The file could not be stored"
+		}
+	}
+}

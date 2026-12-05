@@ -500,6 +500,18 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		expect(sidebar(wrapper).emitted("toggle-settings")).toHaveLength(1)
 	})
 
+	it("asks to open the import dialog from the workspace header", async ({
+		expect,
+	}) => {
+		stubQueries()
+		const wrapper = await mountSidebar()
+
+		emitFrom(wrapper, "AppSidebarHeader", "open-import")
+		await nextTick()
+
+		expect(sidebar(wrapper).emitted("open-import")).toHaveLength(1)
+	})
+
 	it("sends the user to the login page after signing out", async ({
 		expect,
 	}) => {

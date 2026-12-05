@@ -197,6 +197,67 @@ export interface DocumentCreateRequest {
 }
 
 export type DocumentCreateResponse = Document
+
+// the server's stable keys for what an import changed or left out
+export type DocumentImportLossKind =
+	| "invalid-utf8"
+	| "front-matter-keys"
+	| "invalid-front-matter"
+	| "heading-level"
+	| "heading-formatting"
+	| "code-in-link"
+	| "code-with-mark"
+	| "unsafe-link"
+	| "image-in-text"
+	| "image-in-link"
+	| "remote-image"
+	| "list-item-start"
+	| "list-item-content"
+	| "mixed-task-list"
+	| "ordered-task-list"
+	| "callout-title"
+	| "callout-fold"
+	| "callout-type"
+	| "callout-content"
+	| "content-tab"
+	| "details"
+	| "template-tag"
+	| "comment"
+	| "table-of-contents"
+	| "component"
+	| "fence-attributes"
+	| "html-block"
+	| "html-layout"
+	| "html-comment"
+	| "inline-html"
+	| "footnote"
+	| "unresolved-link"
+	| "mdx-module"
+	| "nesting"
+
+export type DocumentImportSkipReason =
+	| "hidden"
+	| "too-large"
+	| "symlink"
+	| "unsafe-path"
+	| "unreferenced"
+	| "not-stored"
+
+export interface DocumentImportLossGroup {
+	kind: DocumentImportLossKind
+	count: number
+	// at most 20 of the places, so count can be higher
+	places: { path: string; line?: number }[]
+}
+
+export interface DocumentImportResponse {
+	// the page that holds the whole import
+	documentId: string
+	pages: number
+	losses: DocumentImportLossGroup[]
+	skipped: { path: string; reason: DocumentImportSkipReason }[]
+}
+
 export type DocumentHookResponse = DocumentHook
 export type DocumentHooksResponse = DocumentHookResponse[]
 
