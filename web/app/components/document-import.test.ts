@@ -215,6 +215,7 @@ describe("document-import", () => {
 		it.for([
 			{ input: 999, expected: "999 B" },
 			{ input: 1500, expected: "1.5 KB" },
+			{ input: 999_960, expected: "1 MB" },
 			{ input: 12_400_000, expected: "12.4 MB" },
 			{ input: MAX_IMPORT_BYTES, expected: "100 MB" },
 		])(
@@ -230,6 +231,11 @@ describe("document-import", () => {
 			{ name: "bytes", input: [400.4, 900], expected: "400" },
 			{ name: "kilobytes", input: [700, 1500], expected: "0.7" },
 			{ name: "megabytes", input: [7_800_000, 12_400_000], expected: "7.8" },
+			{
+				name: "megabytes near 1 MB",
+				input: [500_000, 999_960],
+				expected: "0.5",
+			},
 		])(
 			"writes the done part in the total's $name",
 			({ input, expected }, { expect }) => {
