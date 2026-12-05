@@ -151,6 +151,7 @@ describe("useMermaid", { concurrent: false }, () => {
 		expect(config.theme).toBe("base")
 		expect(config.darkMode).toBe(true)
 		expect(config.fontFamily).toBe(themeColors.fontFamily)
+		expect(config.themeVariables?.dropShadow).toBe("none")
 	})
 
 	it("spreads the selectable palette over every indexed theme variable", async ({

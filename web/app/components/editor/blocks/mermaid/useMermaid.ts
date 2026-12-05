@@ -73,6 +73,7 @@ function buildMermaidTheme(dark: boolean) {
 		theme: "base",
 		fontFamily: c.fontFamily,
 		themeVariables: {
+			dropShadow: "none",
 			background: c.background,
 			fontFamily: c.fontFamily,
 			primaryColor: c.card,
