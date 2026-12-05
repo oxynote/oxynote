@@ -17,6 +17,7 @@ import {
 	replaceYdocContent,
 	transformer,
 } from "./ydocument.js"
+import { LoggedError } from "./logging.js"
 
 export interface AuthSession {
 	user: { id: string }
@@ -239,46 +240,39 @@ function encodeState(doc: Y.Doc): string {
 	return Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64")
 }
 
-function documentNameFrom(payload: unknown): string | undefined {
-	if (
-		typeof payload === "object" &&
-		payload !== null &&
-		"documentName" in payload &&
-		typeof payload.documentName === "string"
-	) {
-		return payload.documentName
-	}
+type HookWithDocument = (payload: { documentName: string }) => Promise<unknown>
 
-	return undefined
-}
-
-function withLoggedHookErrors<
-	T extends Record<string, (...args: never[]) => unknown>,
->(hooks: T, log: ServiceLogger): T {
-	const wrapped: Record<string, unknown> = {}
-
+function withLoggedHookErrors<T extends Record<string, HookWithDocument>>(
+	hooks: T,
+	log: ServiceLogger,
+): T {
+	const wrapped: Record<string, HookWithDocument> = {}
 	for (const [name, fn] of Object.entries(hooks)) {
-		wrapped[name] = async (...args: never[]) => {
+		wrapped[name] = async (payload) => {
 			try {
-				return await fn(...args)
+				return await fn(payload)
 			} catch (err) {
-				const documentName = documentNameFrom(args[0])
 				const message =
 					err instanceof Error
 						? err.message
 						: String(err)
 				const stack =
-					err instanceof Error
-						? (err.stack ?? err.message)
+					err instanceof Error && err.stack
+						? err.stack
 						: String(err)
 
 				log.error(
-					{ documentName, stack },
+					{
+						documentName:
+							payload.documentName,
+						stack,
+					},
 					`${name} failed: ${message}`,
 				)
-				// hocuspocus prints what a hook throws, axios errors carry the cookie
+				// hocuspocus prints what a hook throws, and axios errors
+				// carry the cookie
 				// eslint-disable-next-line preserve-caught-error -- a cause is printed too
-				throw new Error("")
+				throw new LoggedError()
 			}
 		}
 	}
@@ -657,6 +651,7 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 						code: "hocuspocus.store_failed",
 					}),
 				)
+				// hocuspocus keeps a document whose store threw in memory
 				throw err
 			}
 		},

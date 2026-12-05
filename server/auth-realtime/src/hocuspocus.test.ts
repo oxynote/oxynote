@@ -9,6 +9,7 @@ import {
 	resolveBranchId,
 	type AuthSession,
 } from "./hocuspocus.js"
+import { LoggedError } from "./logging.js"
 import { replaceYdocContent, transformer } from "./ydocument.js"
 import { EDITOR_SCHEMA_VERSION } from "@oxynote/common/schema-version"
 import type { BranchSummary } from "./core.js"
@@ -534,8 +535,6 @@ describe("createDocumentHooks", () => {
 			)
 		})
 
-		// hocuspocus prints a hook's error in full, and the axios
-		// error core's client rejects with carries the caller's cookie
 		it("propagates a failed access check", async ({ expect }) => {
 			const failure = Object.assign(
 				new Error(
@@ -2016,7 +2015,7 @@ describe("createHocuspocus", () => {
 					(error: unknown) => error,
 				)
 
-			expect(rejection).toBeInstanceOf(Error)
+			expect(rejection).toBeInstanceOf(LoggedError)
 			expect(rejection).toHaveProperty("message", "")
 			expect(log.error).toHaveBeenCalledTimes(1)
 			expect(log.error).toHaveBeenCalledWith(

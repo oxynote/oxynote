@@ -12,7 +12,7 @@ import {
 	createDefaultAdminLookup,
 } from "./bootstrap.js"
 import { createHocuspocus } from "./hocuspocus.js"
-import { createLogger } from "./logging.js"
+import { createLogger, LoggedError } from "./logging.js"
 import { createRoutes } from "./routes.js"
 import { bestEffort } from "./reporting.js"
 import { format } from "node:util"
@@ -23,7 +23,12 @@ import { format } from "node:util"
 // database, a redis, or a port.
 const env = loadEnv(process.env)
 const log = createLogger(env.logLevel, destination(1))
+
+// hocuspocus reports some failures through the console alone.
 console.error = (...args) => {
+	if (args.some((arg) => arg instanceof LoggedError)) {
+		return
+	}
 	log.error(format(...args))
 }
 console.warn = (...args) => {

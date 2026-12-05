@@ -12,6 +12,12 @@ export interface Logger {
 	error(fields: Record<string, unknown>, message: string): void
 }
 
+export class LoggedError extends Error {
+	constructor() {
+		super("")
+	}
+}
+
 // the record shape matches core's slog output, so both services in a
 // deployment log alike. A null base drops pino's pid and hostname, which
 // name nothing inside a single-process container.
