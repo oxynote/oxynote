@@ -306,6 +306,96 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		)
 	})
 
+	it("uses the queried calendar range for the chart after midnight", async ({
+		expect,
+	}) => {
+		vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] })
+		vi.setSystemTime(new Date(2026, 5, 15, 23, 59, 59))
+		const query = mockDeferredEndpoint("GET", QUERY_URL)
+		const wrapper = await mountContainer(
+			metricConfig({ timeRange: TimeRangePreset.Yesterday }),
+		)
+		await query.reached
+		await vi.advanceTimersByTimeAsync(3000)
+
+		const queriedRange = {
+			from: new Date(query.calls[0]?.query.from as string),
+			to: new Date(query.calls[0]?.query.to as string),
+		}
+		vi.setSystemTime(new Date(2026, 5, 16, 0, 0, 1))
+		query.resolve(seriesResult())
+
+		await vi.waitFor(() => {
+			expect(chartNames(wrapper)).toEqual(["LineChart"])
+		}, WAIT_FOR_OPTIONS)
+
+		expect(
+			wrapper.findComponent({ name: "LineChart" }).props("timeRange"),
+		).toEqual(queriedRange)
+	})
+
+	it("refetches Yesterday for a new calendar day after remount", async ({
+		expect,
+	}) => {
+		vi.useFakeTimers({ toFake: ["Date"] })
+		vi.setSystemTime(new Date(2026, 5, 15, 12))
+		const calls = mockEndpoint("GET", QUERY_URL, () => seriesResult())
+		const uid = nextUid()
+		const config = metricConfig({ timeRange: TimeRangePreset.Yesterday })
+		const first = await mountContainer(config, { uid: uid })
+
+		await vi.waitFor(() => {
+			expect(chartNames(first)).toEqual(["LineChart"])
+		}, WAIT_FOR_OPTIONS)
+		useEditorStore().setMetricBlockNextRefreshTimestamp(uid, 60_000)
+		first.unmount()
+
+		vi.setSystemTime(new Date(2026, 5, 16, 12))
+		const previousCalls = calls.length
+		await mountContainer(config, { uid: uid })
+
+		await vi.waitFor(() => {
+			expect(calls.length).toBeGreaterThan(previousCalls)
+		}, WAIT_FOR_OPTIONS)
+		expect(Date.parse(calls[previousCalls]?.query.from as string)).not.toBe(
+			Date.parse(calls[0]?.query.from as string),
+		)
+	})
+
+	it("keeps the queried relative range when the title changes", async ({
+		expect,
+	}) => {
+		vi.useFakeTimers({ toFake: ["Date"] })
+		vi.setSystemTime(new Date(2026, 5, 15, 12))
+		const calls = mockEndpoint("GET", QUERY_URL, () => seriesResult())
+		const config = metricConfig({
+			timeRange: TimeRangePreset.Last5Minutes,
+			title: "Original title",
+		})
+		const wrapper = await mountContainer(config)
+
+		await vi.waitFor(() => {
+			expect(chartNames(wrapper)).toEqual(["LineChart"])
+		}, WAIT_FOR_OPTIONS)
+		const chart = wrapper.findComponent({ name: "LineChart" })
+		const queriedRange = chart.props("timeRange") as {
+			from: Date
+			to: Date
+		}
+		const previousCalls = calls.length
+
+		vi.setSystemTime(new Date(2026, 5, 15, 12, 1))
+		await wrapper.setProps({
+			config: { ...config, title: "Updated title" },
+		})
+
+		await vi.waitFor(() => {
+			expect(chart.props("title")).toBe("Updated title")
+		}, WAIT_FOR_OPTIONS)
+		expect(chart.props("timeRange")).toEqual(queriedRange)
+		expect(calls).toHaveLength(previousCalls)
+	})
+
 	it("shows that the data is loading for a new time range after no data", async ({
 		expect,
 	}) => {
@@ -827,6 +917,11 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			expect(
 				wrapper.findComponent({ name: "LineChart" }).props("seriesData"),
 			).toHaveLength(3)
+			const timeRange = wrapper
+				.findComponent({ name: "LineChart" })
+				.props("timeRange") as { from: Date; to: Date }
+			expect(timeRange.from).toBeInstanceOf(Date)
+			expect(timeRange.to).toBeInstanceOf(Date)
 			expect(calls).toHaveLength(0)
 		})
 
@@ -1145,6 +1240,8 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		it("refetches on a clear rather than trusting the cached answer", async ({
 			expect,
 		}) => {
+			vi.useFakeTimers({ toFake: ["Date"] })
+			vi.setSystemTime(new Date(2026, 5, 15, 12))
 			let answered = false
 			const calls = mockEndpoint("GET", QUERY_URL, () => {
 				if (!answered) {
@@ -1172,6 +1269,8 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				},
 			})
 			await nextTick()
+			vi.setSystemTime(new Date(2026, 5, 15, 12, 1))
+
 			await wrapper.setProps({
 				config: { ...config, simulationActive: false },
 			})
@@ -1180,6 +1279,9 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				expect(chartNames(wrapper)).toEqual(["LineChart"])
 			}, WAIT_FOR_OPTIONS)
 			expect(calls.length).toBeGreaterThan(asked)
+			expect(Date.parse(calls[asked]?.query.to as string)).toBe(
+				new Date(2026, 5, 15, 12, 1).getTime(),
+			)
 		})
 
 		it("swaps to real data when the backend clears the simulation", async ({

@@ -13,6 +13,7 @@ import {
 	RefreshInterval,
 	refreshIntervalToMs,
 	resolveTimeRange,
+	TimeRangePreset,
 } from "~/utils/time-range"
 import { paletteColors } from "~/assets/css"
 import {
@@ -29,6 +30,21 @@ import {
 	type MultipleLineChartData,
 } from "./visualizations"
 import { useBlockVariables } from "../variables"
+
+const CALENDAR_ALIGNED_TIME_RANGES = new Set<TimeRangePreset>([
+	TimeRangePreset.Today,
+	TimeRangePreset.Yesterday,
+	TimeRangePreset.TodaySoFar,
+	TimeRangePreset.ThisWeek,
+	TimeRangePreset.ThisWeekSoFar,
+	TimeRangePreset.PreviousWeek,
+	TimeRangePreset.ThisMonth,
+	TimeRangePreset.ThisMonthSoFar,
+	TimeRangePreset.PreviousMonth,
+	TimeRangePreset.ThisYear,
+	TimeRangePreset.ThisYearSoFar,
+	TimeRangePreset.PreviousYear,
+])
 
 const props = defineProps<{
 	config: MetricConfig
@@ -139,44 +155,55 @@ const baseThresholdColor = computed(() => {
 
 	return paletteColors()[color] ?? color
 })
+const queryRefreshVersion = ref(0)
+const queryParams = computed(() => {
+	// resolve relative ranges once per request so the chart axis uses the
+	// same window as the data source query
+	// eslint-disable-next-line @typescript-eslint/no-unused-expressions
+	queryRefreshVersion.value
+
+	const queries = canUseDebouncedConfigInParams.value
+		? debouncedConfig.value.queries
+		: props.config.queries
+	const timeRange = metricVariables.timeRange(
+		canUseDebouncedConfigInParams.value
+			? debouncedConfig.value.timeRange
+			: props.config.timeRange,
+	)
+	const visualizationType = canUseDebouncedConfigInParams.value
+		? debouncedConfig.value.visualizationType
+		: props.config.visualizationType
+
+	if (!queries?.length || !timeRange) {
+		return null
+	}
+
+	const queryStrings = queries.map((q) => q.query)
+	// the values are part of the request's identity, so changing one
+	// makes the chart query again
+	const variableValues = metricVariables.queryValues(queryStrings)
+	if (!variableValues) {
+		return null
+	}
+
+	const resolvedTimeRange = resolveTimeRange(timeRange)
+	const calendarWindowKey = resolvedTimeRange.from.toISOString()
+	const timeRangeKey = CALENDAR_ALIGNED_TIME_RANGES.has(timeRange)
+		? `${timeRange}:${calendarWindowKey}`
+		: timeRange
+
+	return {
+		queries: queryStrings,
+		chartType: visualizationType,
+		from: resolvedTimeRange.from,
+		to: resolvedTimeRange.to,
+		timeRangeKey,
+		variableValues,
+	}
+})
 const fetchMetricData = useMultipleGenericQueries(
 	() => props.config.dataSourceId,
-	() => {
-		const queries = canUseDebouncedConfigInParams.value
-			? debouncedConfig.value.queries
-			: props.config.queries
-		const timeRange = metricVariables.timeRange(
-			canUseDebouncedConfigInParams.value
-				? debouncedConfig.value.timeRange
-				: props.config.timeRange,
-		)
-		const visualizationType = canUseDebouncedConfigInParams.value
-			? debouncedConfig.value.visualizationType
-			: props.config.visualizationType
-
-		if (!queries?.length || !timeRange) {
-			return null
-		}
-
-		const queryStrings = queries.map((q) => q.query)
-		// the values are part of the request's identity, so changing one
-		// makes the chart query again
-		const variableValues = metricVariables.queryValues(queryStrings)
-		if (!variableValues) {
-			return null
-		}
-
-		const resolvedTimeRange = resolveTimeRange(timeRange)
-
-		return {
-			queries: queryStrings,
-			chartType: visualizationType,
-			from: resolvedTimeRange.from,
-			to: resolvedTimeRange.to,
-			timeRangeKey: timeRange,
-			variableValues: variableValues,
-		}
-	},
+	queryParams,
 	// a simulated block draws generated data, so it must not reach the data
 	// source at all until the simulation is cleared
 	() => !!simulationPreset.value,
@@ -330,6 +357,38 @@ const data = computed<{
 	)
 })
 
+const queriedTimeRange = ref<{ from: Date; to: Date } | null>(null)
+watch(
+	() =>
+		[
+			fetchMetricData.state.value.data,
+			fetchMetricData.isPlaceholderData.value,
+		] as const,
+	([result, isPlaceholderData]) => {
+		if (result === undefined || isPlaceholderData) {
+			return
+		}
+
+		const params = queryParams.value
+		queriedTimeRange.value = params
+			? { from: params.from, to: params.to }
+			: null
+	},
+	{ immediate: true },
+)
+
+const activeTimeRange = computed<{ from: Date; to: Date } | null>(() => {
+	if (drawnSimulationPreset.value) {
+		const preset =
+			metricVariables.timeRange(props.config.timeRange) ??
+			TimeRangePreset.Last5Minutes
+
+		return resolveTimeRange(preset, simulationNow.value)
+	}
+
+	return queriedTimeRange.value
+})
+
 // a chart draws its own title, so this one is for every state that shows
 // no chart: loading, no data and errors
 const statusTitle = computed(() => {
@@ -417,6 +476,7 @@ watch(simulationPreset, (preset, previous) => {
 		// still hold an empty result from before. Refetch, but only when the
 		// query can run, because refetch does not check that itself.
 		if (queryRunnable.value) {
+			queryRefreshVersion.value++
 			void fetchMetricData.refetch()
 		}
 	}
@@ -526,6 +586,7 @@ async function refreshData() {
 		return
 	}
 
+	queryRefreshVersion.value++
 	emit("loading", true)
 	await fetchMetricData.refetch() // refetch is intended
 	emit("loading", false)
@@ -597,6 +658,7 @@ function openModal() {
 				:title="debouncedConfig.title || undefined"
 				show-legend
 				:thresholds="processedThresholds"
+				:time-range="activeTimeRange"
 				:title-right-padding="props.titleRightPadding"
 				:title-offset-top="props.titleOffsetTop"
 				:unit="debouncedConfig.unit"
@@ -610,6 +672,7 @@ function openModal() {
 				:series-data="data.data as MultipleBarChartData"
 				show-legend
 				:thresholds="processedThresholds"
+				:time-range="activeTimeRange"
 				:title-right-padding="props.titleRightPadding"
 				:title-offset-top="props.titleOffsetTop"
 				:unit="debouncedConfig.unit"

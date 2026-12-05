@@ -645,8 +645,14 @@ describe("xAxisLabelFormatter", () => {
 			expected: "Jul 3",
 		},
 		{
-			name: "switches to the year at exactly one year of range",
+			name: "keeps month and day for exactly one year of range",
 			points: [at(0, 0, 0, 19, 7, 2025), at(0, 0, 0, 19, 7, 2026)],
+			value: at(0, 0, 0, 19, 7, 2026),
+			expected: "Aug 19",
+		},
+		{
+			name: "switches to the year at exactly two years of range",
+			points: [at(0, 0, 0, 19, 7, 2024), at(0, 0, 0, 19, 7, 2026)],
 			value: at(0, 0, 0, 19, 7, 2026),
 			expected: "2026",
 		},
@@ -665,6 +671,15 @@ describe("xAxisLabelFormatter", () => {
 			{ name: "a", data: [[at(15, 30, 0), 1]] },
 			{ name: "b", data: [[at(17, 30, 0), 1]] },
 		])
+
+		expect(format(at(15, 30, 0).getTime())).toBe("15:30")
+	})
+
+	it("uses timeRange when provided instead of data range", ({ expect }) => {
+		const format = xAxisLabelFormatter(series(at(15, 30, 0), at(15, 30, 30)), {
+			from: at(12, 0, 0),
+			to: at(18, 0, 0),
+		})
 
 		expect(format(at(15, 30, 0).getTime())).toBe("15:30")
 	})
