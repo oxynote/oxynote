@@ -29,7 +29,8 @@ const emit = defineEmits<{
 			| "toggle-variables"
 			| "toggle-search"
 			| "toggle-shortcuts"
-			| "toggle-settings",
+			| "toggle-settings"
+			| "open-import",
 	): void
 	(e: "open-settings", target: "org-members"): void
 	(e: "delete-document" | "duplicate-document", id: string): void
@@ -559,6 +560,7 @@ async function installSlack() {
 							@create-new-item="handleCreate({ parentId: null })"
 							@log-out="handleLogout"
 							@open-settings="toggleSettings"
+							@open-import="emit('open-import')"
 						/>
 					</ShadcnUiSidebarMenu>
 				</ShadcnUiSidebarHeader>
