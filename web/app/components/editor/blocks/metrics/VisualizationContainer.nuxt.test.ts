@@ -345,8 +345,9 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		const first = await mountContainer(config, { uid: uid })
 
 		await vi.waitFor(() => {
-			expect(calls.length).toBeGreaterThan(0)
+			expect(chartNames(first)).toEqual(["LineChart"])
 		}, WAIT_FOR_OPTIONS)
+		useEditorStore().setMetricBlockNextRefreshTimestamp(uid, 60_000)
 		first.unmount()
 
 		vi.setSystemTime(new Date(2026, 5, 16, 12))
