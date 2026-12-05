@@ -265,6 +265,8 @@ auth:
           - server/auth-realtime/src/{auth,roles}.ts
           - server/core/internal/**/auth/**
           - server/core/internal/org/role*
+          - server/core/internal/**/access/**
+          - server/core/internal/db/access_*
           - docker/docker-compose.oidc.yaml
           - e2e/*/{login,logout,signup,password-reset,*oidc*,keycloak,invitation,roles,access,auth}*
 

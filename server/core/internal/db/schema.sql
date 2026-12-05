@@ -1,5 +1,38 @@
 -- generated from migrations/ by Test_Schema. Do not edit; run `make schema` in server/core.
 
+CREATE TABLE public.access_group_members (
+    fk_group_id text NOT NULL,
+    fk_member_id text NOT NULL
+);
+
+ALTER TABLE ONLY public.access_group_members
+    ADD CONSTRAINT access_group_members_pkey PRIMARY KEY (fk_group_id, fk_member_id);
+
+CREATE INDEX access_group_members_fk_member_id_idx ON public.access_group_members USING btree (fk_member_id);
+
+ALTER TABLE ONLY public.access_group_members
+    ADD CONSTRAINT access_group_members_fk_group_id_fkey FOREIGN KEY (fk_group_id) REFERENCES public.access_groups(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.access_group_members
+    ADD CONSTRAINT access_group_members_fk_member_id_fkey FOREIGN KEY (fk_member_id) REFERENCES public.organization_members(id) ON DELETE CASCADE;
+
+CREATE TABLE public.access_groups (
+    id text NOT NULL,
+    fk_organization_id text NOT NULL,
+    name text NOT NULL,
+    created_at timestamp without time zone NOT NULL,
+    updated_at timestamp without time zone NOT NULL
+);
+
+ALTER TABLE ONLY public.access_groups
+    ADD CONSTRAINT access_groups_fk_organization_id_name_key UNIQUE (fk_organization_id, name);
+
+ALTER TABLE ONLY public.access_groups
+    ADD CONSTRAINT access_groups_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.access_groups
+    ADD CONSTRAINT access_groups_fk_organization_id_fkey FOREIGN KEY (fk_organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
+
 CREATE TABLE public.branch_reviewers (
     fk_branch_id text NOT NULL,
     fk_user_id text NOT NULL,
