@@ -20,6 +20,7 @@ import (
 	hookCore "github.com/oxynote/oxynote/server/core/internal/document/hook"
 	notificationCore "github.com/oxynote/oxynote/server/core/internal/notification"
 	"github.com/oxynote/oxynote/server/core/internal/search"
+	accessGroup "github.com/oxynote/oxynote/server/core/internal/server/internal/access/group"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/assistant"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/block"
@@ -130,6 +131,7 @@ type Server struct {
 		organization *org.Handler
 		document     *document.Handler
 		tag          *tag.Handler
+		accessGroup  *accessGroup.Handler
 		variable     *variable.Handler
 		activity     *activity.Handler
 		comment      *comment.Handler
@@ -203,6 +205,7 @@ func NewServer(
 	)
 	srv.handlers.document = document.NewHandler(log, db, hookMan, searcher, searchQueue, notifier, storageClient)
 	srv.handlers.tag = tag.NewHandler(log, db)
+	srv.handlers.accessGroup = accessGroup.NewHandler(log, db)
 	srv.handlers.variable = variable.NewHandler(log, variableMan)
 	srv.handlers.activity = activity.NewHandler(log, db)
 	srv.handlers.comment = comment.NewHandler(log, db, notifier)
@@ -397,6 +400,7 @@ type DB interface {
 	datasource.DB
 	mcp.DB
 	tag.DB
+	accessGroup.DB
 }
 
 // HookManager runs the hook writes and sets up the hooks a branch operation

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access/group"
 	slackCore "github.com/oxynote/oxynote/server/core/internal/apps/slack"
 	datasourceCore "github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/document"
@@ -64,6 +65,9 @@ var _ DB = &DBMock{}
 //			CreateVariableGroupFunc: func(ctx context.Context, g variable.Group) error {
 //				panic("mock out the CreateVariableGroup method")
 //			},
+//			DeleteAccessGroupFunc: func(ctx context.Context, id xid.ID, organizationID string) error {
+//				panic("mock out the DeleteAccessGroup method")
+//			},
 //			DeleteBranchReviewerFunc: func(ctx context.Context, branchID xid.ID, userID string, organizationID string) (bool, error) {
 //				panic("mock out the DeleteBranchReviewer method")
 //			},
@@ -108,6 +112,12 @@ var _ DB = &DBMock{}
 //			},
 //			DetachDocumentHooksByBranchIDFunc: func(ctx context.Context, branchID xid.ID, organizationID string) error {
 //				panic("mock out the DetachDocumentHooksByBranchID method")
+//			},
+//			FetchAccessGroupFunc: func(ctx context.Context, id xid.ID, organizationID string) (*group.Group, error) {
+//				panic("mock out the FetchAccessGroup method")
+//			},
+//			FetchAccessGroupsFunc: func(ctx context.Context, organizationID string) ([]group.Group, error) {
+//				panic("mock out the FetchAccessGroups method")
 //			},
 //			FetchBranchReviewersFunc: func(ctx context.Context, branchID xid.ID, organizationID string) ([]document.BranchReviewer, error) {
 //				panic("mock out the FetchBranchReviewers method")
@@ -226,6 +236,9 @@ var _ DB = &DBMock{}
 //			FetchUserSpotlightsFunc: func(ctx context.Context, userID string) (user.Spotlights, error) {
 //				panic("mock out the FetchUserSpotlights method")
 //			},
+//			InsertAccessGroupFunc: func(ctx context.Context, g group.Group) error {
+//				panic("mock out the InsertAccessGroup method")
+//			},
 //			InsertBranchReviewerFunc: func(ctx context.Context, reviewer document.BranchReviewer) (bool, error) {
 //				panic("mock out the InsertBranchReviewer method")
 //			},
@@ -283,6 +296,9 @@ var _ DB = &DBMock{}
 //			RecordDocumentTagChangeFunc: func(ctx context.Context, actor activity.Actor, tp activity.Type, doc document.Document, tagID xid.ID) error {
 //				panic("mock out the RecordDocumentTagChange method")
 //			},
+//			ReplaceAccessGroupMembersFunc: func(ctx context.Context, id xid.ID, organizationID string, userIDs []string) error {
+//				panic("mock out the ReplaceAccessGroupMembers method")
+//			},
 //			ReplaceBranchTagsFunc: func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error {
 //				panic("mock out the ReplaceBranchTags method")
 //			},
@@ -297,6 +313,9 @@ var _ DB = &DBMock{}
 //			},
 //			UnassignSlackAppOrganizationFunc: func(ctx context.Context, organizationID string) error {
 //				panic("mock out the UnassignSlackAppOrganization method")
+//			},
+//			UpdateAccessGroupFunc: func(ctx context.Context, g group.Group) error {
+//				panic("mock out the UpdateAccessGroup method")
 //			},
 //			UpdateBranchReviewerFunc: func(ctx context.Context, reviewer document.BranchReviewer) (bool, error) {
 //				panic("mock out the UpdateBranchReviewer method")
@@ -389,6 +408,9 @@ type DBMock struct {
 	// CreateVariableGroupFunc mocks the CreateVariableGroup method.
 	CreateVariableGroupFunc func(ctx context.Context, g variable.Group) error
 
+	// DeleteAccessGroupFunc mocks the DeleteAccessGroup method.
+	DeleteAccessGroupFunc func(ctx context.Context, id xid.ID, organizationID string) error
+
 	// DeleteBranchReviewerFunc mocks the DeleteBranchReviewer method.
 	DeleteBranchReviewerFunc func(ctx context.Context, branchID xid.ID, userID string, organizationID string) (bool, error)
 
@@ -433,6 +455,12 @@ type DBMock struct {
 
 	// DetachDocumentHooksByBranchIDFunc mocks the DetachDocumentHooksByBranchID method.
 	DetachDocumentHooksByBranchIDFunc func(ctx context.Context, branchID xid.ID, organizationID string) error
+
+	// FetchAccessGroupFunc mocks the FetchAccessGroup method.
+	FetchAccessGroupFunc func(ctx context.Context, id xid.ID, organizationID string) (*group.Group, error)
+
+	// FetchAccessGroupsFunc mocks the FetchAccessGroups method.
+	FetchAccessGroupsFunc func(ctx context.Context, organizationID string) ([]group.Group, error)
 
 	// FetchBranchReviewersFunc mocks the FetchBranchReviewers method.
 	FetchBranchReviewersFunc func(ctx context.Context, branchID xid.ID, organizationID string) ([]document.BranchReviewer, error)
@@ -551,6 +579,9 @@ type DBMock struct {
 	// FetchUserSpotlightsFunc mocks the FetchUserSpotlights method.
 	FetchUserSpotlightsFunc func(ctx context.Context, userID string) (user.Spotlights, error)
 
+	// InsertAccessGroupFunc mocks the InsertAccessGroup method.
+	InsertAccessGroupFunc func(ctx context.Context, g group.Group) error
+
 	// InsertBranchReviewerFunc mocks the InsertBranchReviewer method.
 	InsertBranchReviewerFunc func(ctx context.Context, reviewer document.BranchReviewer) (bool, error)
 
@@ -608,6 +639,9 @@ type DBMock struct {
 	// RecordDocumentTagChangeFunc mocks the RecordDocumentTagChange method.
 	RecordDocumentTagChangeFunc func(ctx context.Context, actor activity.Actor, tp activity.Type, doc document.Document, tagID xid.ID) error
 
+	// ReplaceAccessGroupMembersFunc mocks the ReplaceAccessGroupMembers method.
+	ReplaceAccessGroupMembersFunc func(ctx context.Context, id xid.ID, organizationID string, userIDs []string) error
+
 	// ReplaceBranchTagsFunc mocks the ReplaceBranchTags method.
 	ReplaceBranchTagsFunc func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error
 
@@ -622,6 +656,9 @@ type DBMock struct {
 
 	// UnassignSlackAppOrganizationFunc mocks the UnassignSlackAppOrganization method.
 	UnassignSlackAppOrganizationFunc func(ctx context.Context, organizationID string) error
+
+	// UpdateAccessGroupFunc mocks the UpdateAccessGroup method.
+	UpdateAccessGroupFunc func(ctx context.Context, g group.Group) error
 
 	// UpdateBranchReviewerFunc mocks the UpdateBranchReviewer method.
 	UpdateBranchReviewerFunc func(ctx context.Context, reviewer document.BranchReviewer) (bool, error)
@@ -763,6 +800,15 @@ type DBMock struct {
 			// G is the g argument value.
 			G variable.Group
 		}
+		// DeleteAccessGroup holds details about calls to the DeleteAccessGroup method.
+		DeleteAccessGroup []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID xid.ID
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
 		// DeleteBranchReviewer holds details about calls to the DeleteBranchReviewer method.
 		DeleteBranchReviewer []struct {
 			// Ctx is the ctx argument value.
@@ -891,6 +937,22 @@ type DBMock struct {
 			Ctx context.Context
 			// BranchID is the branchID argument value.
 			BranchID xid.ID
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
+		// FetchAccessGroup holds details about calls to the FetchAccessGroup method.
+		FetchAccessGroup []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID xid.ID
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
+		// FetchAccessGroups holds details about calls to the FetchAccessGroups method.
+		FetchAccessGroups []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
@@ -1239,6 +1301,13 @@ type DBMock struct {
 			// UserID is the userID argument value.
 			UserID string
 		}
+		// InsertAccessGroup holds details about calls to the InsertAccessGroup method.
+		InsertAccessGroup []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// G is the g argument value.
+			G group.Group
+		}
 		// InsertBranchReviewer holds details about calls to the InsertBranchReviewer method.
 		InsertBranchReviewer []struct {
 			// Ctx is the ctx argument value.
@@ -1394,6 +1463,17 @@ type DBMock struct {
 			// TagID is the tagID argument value.
 			TagID xid.ID
 		}
+		// ReplaceAccessGroupMembers holds details about calls to the ReplaceAccessGroupMembers method.
+		ReplaceAccessGroupMembers []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID xid.ID
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+			// UserIDs is the userIDs argument value.
+			UserIDs []string
+		}
 		// ReplaceBranchTags holds details about calls to the ReplaceBranchTags method.
 		ReplaceBranchTags []struct {
 			// Ctx is the ctx argument value.
@@ -1444,6 +1524,13 @@ type DBMock struct {
 			Ctx context.Context
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
+		}
+		// UpdateAccessGroup holds details about calls to the UpdateAccessGroup method.
+		UpdateAccessGroup []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// G is the g argument value.
+			G group.Group
 		}
 		// UpdateBranchReviewer holds details about calls to the UpdateBranchReviewer method.
 		UpdateBranchReviewer []struct {
@@ -1618,6 +1705,7 @@ type DBMock struct {
 	lockCountDocumentBranches                     sync.RWMutex
 	lockCreateVariable                            sync.RWMutex
 	lockCreateVariableGroup                       sync.RWMutex
+	lockDeleteAccessGroup                         sync.RWMutex
 	lockDeleteBranchReviewer                      sync.RWMutex
 	lockDeleteDataSource                          sync.RWMutex
 	lockDeleteDocument                            sync.RWMutex
@@ -1633,6 +1721,8 @@ type DBMock struct {
 	lockDeleteSlackUserLink                       sync.RWMutex
 	lockDeleteTag                                 sync.RWMutex
 	lockDetachDocumentHooksByBranchID             sync.RWMutex
+	lockFetchAccessGroup                          sync.RWMutex
+	lockFetchAccessGroups                         sync.RWMutex
 	lockFetchBranchReviewers                      sync.RWMutex
 	lockFetchBranchTagIDs                         sync.RWMutex
 	lockFetchDataSource                           sync.RWMutex
@@ -1672,6 +1762,7 @@ type DBMock struct {
 	lockFetchTagTree                              sync.RWMutex
 	lockFetchUserSpotlightActivity                sync.RWMutex
 	lockFetchUserSpotlights                       sync.RWMutex
+	lockInsertAccessGroup                         sync.RWMutex
 	lockInsertBranchReviewer                      sync.RWMutex
 	lockInsertDataSource                          sync.RWMutex
 	lockInsertDocument                            sync.RWMutex
@@ -1691,11 +1782,13 @@ type DBMock struct {
 	lockRecordDocumentBranchHistoryEntry          sync.RWMutex
 	lockRecordDocumentContentEdit                 sync.RWMutex
 	lockRecordDocumentTagChange                   sync.RWMutex
+	lockReplaceAccessGroupMembers                 sync.RWMutex
 	lockReplaceBranchTags                         sync.RWMutex
 	lockSetTagVisibility                          sync.RWMutex
 	lockUnassignBranchTag                         sync.RWMutex
 	lockUnassignGithubInstallationOrganization    sync.RWMutex
 	lockUnassignSlackAppOrganization              sync.RWMutex
+	lockUpdateAccessGroup                         sync.RWMutex
 	lockUpdateBranchReviewer                      sync.RWMutex
 	lockUpdateDataSource                          sync.RWMutex
 	lockUpdateDocument                            sync.RWMutex
@@ -2106,6 +2199,49 @@ func (mock *DBMock) CreateVariableGroupCalls() []struct {
 	mock.lockCreateVariableGroup.RLock()
 	calls = mock.calls.CreateVariableGroup
 	mock.lockCreateVariableGroup.RUnlock()
+	return calls
+}
+
+// DeleteAccessGroup calls DeleteAccessGroupFunc.
+func (mock *DBMock) DeleteAccessGroup(ctx context.Context, id xid.ID, organizationID string) error {
+	callInfo := struct {
+		Ctx            context.Context
+		ID             xid.ID
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		ID:             id,
+		OrganizationID: organizationID,
+	}
+	mock.lockDeleteAccessGroup.Lock()
+	mock.calls.DeleteAccessGroup = append(mock.calls.DeleteAccessGroup, callInfo)
+	mock.lockDeleteAccessGroup.Unlock()
+	if mock.DeleteAccessGroupFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.DeleteAccessGroupFunc(ctx, id, organizationID)
+}
+
+// DeleteAccessGroupCalls gets all the calls that were made to DeleteAccessGroup.
+// Check the length with:
+//
+//	len(mockedDB.DeleteAccessGroupCalls())
+func (mock *DBMock) DeleteAccessGroupCalls() []struct {
+	Ctx            context.Context
+	ID             xid.ID
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		ID             xid.ID
+		OrganizationID string
+	}
+	mock.lockDeleteAccessGroup.RLock()
+	calls = mock.calls.DeleteAccessGroup
+	mock.lockDeleteAccessGroup.RUnlock()
 	return calls
 }
 
@@ -2745,6 +2881,90 @@ func (mock *DBMock) DetachDocumentHooksByBranchIDCalls() []struct {
 	mock.lockDetachDocumentHooksByBranchID.RLock()
 	calls = mock.calls.DetachDocumentHooksByBranchID
 	mock.lockDetachDocumentHooksByBranchID.RUnlock()
+	return calls
+}
+
+// FetchAccessGroup calls FetchAccessGroupFunc.
+func (mock *DBMock) FetchAccessGroup(ctx context.Context, id xid.ID, organizationID string) (*group.Group, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		ID             xid.ID
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		ID:             id,
+		OrganizationID: organizationID,
+	}
+	mock.lockFetchAccessGroup.Lock()
+	mock.calls.FetchAccessGroup = append(mock.calls.FetchAccessGroup, callInfo)
+	mock.lockFetchAccessGroup.Unlock()
+	if mock.FetchAccessGroupFunc == nil {
+		var (
+			groupOut *group.Group
+			errOut   error
+		)
+		return groupOut, errOut
+	}
+	return mock.FetchAccessGroupFunc(ctx, id, organizationID)
+}
+
+// FetchAccessGroupCalls gets all the calls that were made to FetchAccessGroup.
+// Check the length with:
+//
+//	len(mockedDB.FetchAccessGroupCalls())
+func (mock *DBMock) FetchAccessGroupCalls() []struct {
+	Ctx            context.Context
+	ID             xid.ID
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		ID             xid.ID
+		OrganizationID string
+	}
+	mock.lockFetchAccessGroup.RLock()
+	calls = mock.calls.FetchAccessGroup
+	mock.lockFetchAccessGroup.RUnlock()
+	return calls
+}
+
+// FetchAccessGroups calls FetchAccessGroupsFunc.
+func (mock *DBMock) FetchAccessGroups(ctx context.Context, organizationID string) ([]group.Group, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		OrganizationID: organizationID,
+	}
+	mock.lockFetchAccessGroups.Lock()
+	mock.calls.FetchAccessGroups = append(mock.calls.FetchAccessGroups, callInfo)
+	mock.lockFetchAccessGroups.Unlock()
+	if mock.FetchAccessGroupsFunc == nil {
+		var (
+			groupsOut []group.Group
+			errOut    error
+		)
+		return groupsOut, errOut
+	}
+	return mock.FetchAccessGroupsFunc(ctx, organizationID)
+}
+
+// FetchAccessGroupsCalls gets all the calls that were made to FetchAccessGroups.
+// Check the length with:
+//
+//	len(mockedDB.FetchAccessGroupsCalls())
+func (mock *DBMock) FetchAccessGroupsCalls() []struct {
+	Ctx            context.Context
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		OrganizationID string
+	}
+	mock.lockFetchAccessGroups.RLock()
+	calls = mock.calls.FetchAccessGroups
+	mock.lockFetchAccessGroups.RUnlock()
 	return calls
 }
 
@@ -4453,6 +4673,45 @@ func (mock *DBMock) FetchUserSpotlightsCalls() []struct {
 	return calls
 }
 
+// InsertAccessGroup calls InsertAccessGroupFunc.
+func (mock *DBMock) InsertAccessGroup(ctx context.Context, g group.Group) error {
+	callInfo := struct {
+		Ctx context.Context
+		G   group.Group
+	}{
+		Ctx: ctx,
+		G:   g,
+	}
+	mock.lockInsertAccessGroup.Lock()
+	mock.calls.InsertAccessGroup = append(mock.calls.InsertAccessGroup, callInfo)
+	mock.lockInsertAccessGroup.Unlock()
+	if mock.InsertAccessGroupFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.InsertAccessGroupFunc(ctx, g)
+}
+
+// InsertAccessGroupCalls gets all the calls that were made to InsertAccessGroup.
+// Check the length with:
+//
+//	len(mockedDB.InsertAccessGroupCalls())
+func (mock *DBMock) InsertAccessGroupCalls() []struct {
+	Ctx context.Context
+	G   group.Group
+} {
+	var calls []struct {
+		Ctx context.Context
+		G   group.Group
+	}
+	mock.lockInsertAccessGroup.RLock()
+	calls = mock.calls.InsertAccessGroup
+	mock.lockInsertAccessGroup.RUnlock()
+	return calls
+}
+
 // InsertBranchReviewer calls InsertBranchReviewerFunc.
 func (mock *DBMock) InsertBranchReviewer(ctx context.Context, reviewer document.BranchReviewer) (bool, error) {
 	callInfo := struct {
@@ -5241,6 +5500,53 @@ func (mock *DBMock) RecordDocumentTagChangeCalls() []struct {
 	return calls
 }
 
+// ReplaceAccessGroupMembers calls ReplaceAccessGroupMembersFunc.
+func (mock *DBMock) ReplaceAccessGroupMembers(ctx context.Context, id xid.ID, organizationID string, userIDs []string) error {
+	callInfo := struct {
+		Ctx            context.Context
+		ID             xid.ID
+		OrganizationID string
+		UserIDs        []string
+	}{
+		Ctx:            ctx,
+		ID:             id,
+		OrganizationID: organizationID,
+		UserIDs:        userIDs,
+	}
+	mock.lockReplaceAccessGroupMembers.Lock()
+	mock.calls.ReplaceAccessGroupMembers = append(mock.calls.ReplaceAccessGroupMembers, callInfo)
+	mock.lockReplaceAccessGroupMembers.Unlock()
+	if mock.ReplaceAccessGroupMembersFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.ReplaceAccessGroupMembersFunc(ctx, id, organizationID, userIDs)
+}
+
+// ReplaceAccessGroupMembersCalls gets all the calls that were made to ReplaceAccessGroupMembers.
+// Check the length with:
+//
+//	len(mockedDB.ReplaceAccessGroupMembersCalls())
+func (mock *DBMock) ReplaceAccessGroupMembersCalls() []struct {
+	Ctx            context.Context
+	ID             xid.ID
+	OrganizationID string
+	UserIDs        []string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		ID             xid.ID
+		OrganizationID string
+		UserIDs        []string
+	}
+	mock.lockReplaceAccessGroupMembers.RLock()
+	calls = mock.calls.ReplaceAccessGroupMembers
+	mock.lockReplaceAccessGroupMembers.RUnlock()
+	return calls
+}
+
 // ReplaceBranchTags calls ReplaceBranchTagsFunc.
 func (mock *DBMock) ReplaceBranchTags(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error {
 	callInfo := struct {
@@ -5466,6 +5772,45 @@ func (mock *DBMock) UnassignSlackAppOrganizationCalls() []struct {
 	mock.lockUnassignSlackAppOrganization.RLock()
 	calls = mock.calls.UnassignSlackAppOrganization
 	mock.lockUnassignSlackAppOrganization.RUnlock()
+	return calls
+}
+
+// UpdateAccessGroup calls UpdateAccessGroupFunc.
+func (mock *DBMock) UpdateAccessGroup(ctx context.Context, g group.Group) error {
+	callInfo := struct {
+		Ctx context.Context
+		G   group.Group
+	}{
+		Ctx: ctx,
+		G:   g,
+	}
+	mock.lockUpdateAccessGroup.Lock()
+	mock.calls.UpdateAccessGroup = append(mock.calls.UpdateAccessGroup, callInfo)
+	mock.lockUpdateAccessGroup.Unlock()
+	if mock.UpdateAccessGroupFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.UpdateAccessGroupFunc(ctx, g)
+}
+
+// UpdateAccessGroupCalls gets all the calls that were made to UpdateAccessGroup.
+// Check the length with:
+//
+//	len(mockedDB.UpdateAccessGroupCalls())
+func (mock *DBMock) UpdateAccessGroupCalls() []struct {
+	Ctx context.Context
+	G   group.Group
+} {
+	var calls []struct {
+		Ctx context.Context
+		G   group.Group
+	}
+	mock.lockUpdateAccessGroup.RLock()
+	calls = mock.calls.UpdateAccessGroup
+	mock.lockUpdateAccessGroup.RUnlock()
 	return calls
 }
 
