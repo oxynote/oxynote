@@ -143,6 +143,7 @@ const settingModalOpen = ref<
 >(false)
 const searchModalOpen = ref(false)
 const shortcutsModalOpen = ref(false)
+const importModalOpen = ref(false)
 const pendingDocDeletion = ref<{
 	deleteDocument: () => Promise<void>
 	name: string
@@ -801,6 +802,7 @@ function clearLinkedBlock() {
 				@toggle-search="searchModalOpen = !searchModalOpen"
 				@toggle-settings="settingModalOpen = !settingModalOpen"
 				@toggle-shortcuts="shortcutsModalOpen = !shortcutsModalOpen"
+				@open-import="importModalOpen = true"
 				@toggle-notifications="toggleNotificationSidebar"
 				@toggle-variables="toggleVariableSidebar"
 				@initial-load-complete="loadedSections.sidebar = true"
@@ -846,6 +848,10 @@ function clearLinkedBlock() {
 				v-model="pendingDocDeletion"
 			/>
 			<TagDeletionModal v-model="pendingTagDeletion" />
+			<DocumentImportModal
+				v-model="importModalOpen"
+				@open-document="(id) => redirectToDocId(id, fetchOrganization)"
+			/>
 			<main ref="main" class="w-full min-w-0 bg-background">
 				<EditorIconPickerProvider>
 					<DocumentHeader

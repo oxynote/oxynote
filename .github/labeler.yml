@@ -240,6 +240,9 @@ markdown-import:
       - any-glob-to-any-file:
           - server/core/internal/**/markdown/**
           - server/core/internal/server/internal/document/import_http*
+          - web/app/components/{DocumentImportModal,document-import}*
+          - web/app/composables/api/useDocumentImportAPI*
+          - web/i18n/locales/*/import.json
           - e2e/*/markdown-import*
           - scripts/check-languages.mjs
 
