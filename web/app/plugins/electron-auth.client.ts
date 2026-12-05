@@ -1,16 +1,8 @@
 import { showToastMessage } from "~/components/toast"
 
-const AUTH_PAGES = new Set([
-	"/login",
-	"/signup",
-	"/verify-email",
-	"/reset-password",
-	"/forgot-password",
-])
-
-/** The login page owns its own errors; the desktop bridge must not add a raw second toast. */
-export function shouldShowAuthErrorToast(path: string, message: string): boolean {
-	if (AUTH_PAGES.has(path)) return false
+/** Suppress raw auth messages the app already shows in its own localized form.
+ *  Other desktop-only failures still reach the user through this bridge. */
+export function shouldShowAuthErrorToast(_path: string, message: string): boolean {
 	const text = message.trim().toLowerCase()
 	return text !== "unauthorized" && !text.includes("invalid email or password")
 }

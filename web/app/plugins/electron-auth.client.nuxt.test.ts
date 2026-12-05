@@ -19,11 +19,14 @@ describe("electron-auth.client", () => {
 		expect(onAuthError).toHaveBeenCalledTimes(0)
 	})
 
-	it("does not duplicate or raw-show auth errors on the login pages", ({ expect }) => {
-		expect(shouldShowAuthErrorToast("/login", "Unauthorized")).toBe(false)
-		expect(shouldShowAuthErrorToast("/login", "Invalid email or password")).toBe(false)
-		expect(shouldShowAuthErrorToast("/signup", "Session expired")).toBe(false)
-		expect(shouldShowAuthErrorToast("/dashboard", "Unauthorized")).toBe(false)
-		expect(shouldShowAuthErrorToast("/dashboard", "Session expired")).toBe(true)
+	it.for([
+		{ name: "bare Unauthorized on /login", path: "/login", message: "Unauthorized", show: false },
+		{ name: "bare Unauthorized outside auth pages", path: "/dashboard", message: "Unauthorized", show: false },
+		{ name: "duplicate credentials on /login", path: "/login", message: "Invalid email or password", show: false },
+		{ name: "credentials failure outside auth pages", path: "/dashboard", message: "Invalid email or password", show: false },
+		{ name: "desktop social sign-in failure on /signup", path: "/signup", message: "Session expired", show: true },
+		{ name: "other auth failure outside auth pages", path: "/dashboard", message: "Session expired", show: true },
+	])("auth error toast: $name", ({ path, message, show }, { expect }) => {
+		expect(shouldShowAuthErrorToast(path, message)).toBe(show)
 	})
 })
