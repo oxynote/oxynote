@@ -188,6 +188,19 @@
 					"description": "An error occurred while trying to revoke the invitation to {email}. Please try again"
 				}
 			},
+			"mcp-revocation": {
+				"title": "Revoke MCP connection",
+				"description": "Revoke {name}'s access to this workspace? The client will need to authorize again.",
+				"submit-button": "Revoke connection",
+				"cancel-button": "Cancel",
+				"success-message": {
+					"title": "Connection revoked"
+				},
+				"error-message": {
+					"title": "Couldn't revoke the connection",
+					"description": "An error occurred while revoking the connection. Please try again"
+				}
+			},
 			"data-source-upsert": {
 				"hidden-placeholder": "[protected]",
 				"help-button": "Help",

@@ -1,14 +1,15 @@
 <script lang="ts" setup>
 import { cn } from "#layers/ui/app/lib/utils"
-import { showToastMessage } from "../../toast"
+import type { McpRevocationTarget } from "~/utils/api/mcp"
 
 const NAMES_WAIT_MS = 1000
 
 const emit = defineEmits<{
 	(e: "back"): void
+	(e: "mcp-revocation", target: McpRevocationTarget): void
 }>()
 
-const { fetchConsents, fetchPublicClient, revokeConsent } = useMCPAPI()
+const { fetchConsents, fetchPublicClient } = useMCPAPI()
 const { t } = useI18n({ useScope: "global" })
 const config = useRuntimeConfig()
 const isDesktop = useMediaQuery("(min-width: 768px)")
@@ -80,16 +81,8 @@ function scopeLabel(scope: string) {
 	return scope
 }
 
-async function revoke(id: string) {
-	try {
-		await revokeConsent.mutateAsync(id)
-	} catch {
-		showToastMessage(
-			"error",
-			t("settings.mcp.errors.revoke.title"),
-			t("settings.mcp.errors.revoke.description"),
-		)
-	}
+function revoke(consent: McpRevocationTarget) {
+	emit("mcp-revocation", consent)
 }
 </script>
 <template>
@@ -156,7 +149,12 @@ async function revoke(id: string) {
 								type="button"
 								variant="ghost-plain-destructive"
 								:class="cn('p-0 text-sm')"
-								@click="revoke(consent.id)"
+								@click="
+									revoke({
+										...consent,
+										name: clientLabel(consent.clientId),
+									})
+								"
 							>
 								{{ $t("settings.mcp.revoke") }}
 							</ShadcnUiButton>

@@ -10,6 +10,11 @@ export interface OAuthConsent {
 
 // publicly visible OAuth client fields, as returned by
 // /api/auth/oauth2/public-client (OAuth wire naming).
+/** An authorized client shown in the MCP settings list, with its display name. */
+export interface McpRevocationTarget extends OAuthConsent {
+	name: string
+}
+
 export interface OAuthPublicClient {
 	client_id: string
 	client_name?: string

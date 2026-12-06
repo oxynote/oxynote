@@ -40,10 +40,11 @@ const openAction = ref<
 	| "data-source-creation"
 	| "data-source-update"
 	| "data-source-removal"
+	| "mcp-revocation"
 >(null)
-const actionOpts = ref<OrganizationMember | DataSourceType | DataSource | null>(
-	null,
-)
+const actionOpts = ref<
+	OrganizationMember | DataSourceType | DataSource | McpRevocationTarget | null
+>(null)
 const selectedPage = ref<SettingsPageID | null>(null)
 const content = useTemplateRef<HTMLElement>("content")
 const groups = computed<SettingsNavGroup[]>(() => [
@@ -237,6 +238,12 @@ async function returnToPageList() {
 								(ds: DataSource) => {
 									openAction = 'data-source-removal'
 									actionOpts = ds
+								}
+							"
+							@mcp-revocation="
+								(target: McpRevocationTarget) => {
+									openAction = 'mcp-revocation'
+									actionOpts = target
 								}
 							"
 						/>
