@@ -130,10 +130,11 @@ function lineKeyName(key: string, log: Log): string {
 }
 
 // readsLineKey tells whether Loki's label filter on a key read from the line
-// matches the value the view shows. When the query's own parser already
-// extracted that label before decolorize ran, the parsed label may still hold
-// escape bytes that were stripped from the line, so filtering on the cleaned
-// line value would exclude the row.
+// matches the value the view shows. When the query's own parser already ran
+// before decolorize, escape bytes in the raw line can rename or alter the
+// extracted label (for example producing `_31muser` instead of `user`, or
+// keeping escape bytes in the value), so filtering on the cleaned line value
+// would exclude the row.
 function readsLineKey(
 	log: Log,
 	_format: LineFormat,
@@ -144,8 +145,7 @@ function readsLineKey(
 
 	return (
 		!log.parsed ||
-		!Object.hasOwn(log.parsed, name) ||
-		log.parsed[name] === value
+		(Object.hasOwn(log.parsed, name) && log.parsed[name] === value)
 	)
 }
 

@@ -347,6 +347,24 @@ describe("lokiDialect.readsLineKey", () => {
 		).toBe(false)
 	})
 
+	it("rejects a line key missing from parsed labels when escape bytes renamed the key", ({
+		expect,
+	}) => {
+		const log: Log = {
+			id: "l2b",
+			time: "2026-01-01T12:00:00Z",
+			level: LogLevel.Info,
+			line: "user=bob",
+			labels: {},
+			fields: {},
+			parsed: { _31muser: "bob\x1b[0m" },
+		}
+
+		expect(
+			lokiDialect.readsLineKey(log, LineFormat.Logfmt, "user", "bob"),
+		).toBe(false)
+	})
+
 	it("allows a line key when the parsed label has the same value", ({
 		expect,
 	}) => {
