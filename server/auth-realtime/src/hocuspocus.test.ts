@@ -1,5 +1,6 @@
 import { describe, it, vi, type Mock } from "vitest"
 import * as Y from "yjs"
+import { Connection, Document, OutgoingMessage } from "@hocuspocus/server"
 import {
 	createDocumentHooks,
 	createHocuspocus,
@@ -731,6 +732,283 @@ describe("createDocumentHooks", () => {
 			expect.soft(
 				connection.webSocket.close,
 			).not.toHaveBeenCalled()
+		})
+
+		it.for([
+			{ name: "writable", input: false },
+			{ name: "read-only", input: true },
+		])(
+			"validates a $name connection without changing its permissions",
+			async ({ input }, { expect }) => {
+				const auth = stubAuth()
+				const hooks = createDocumentHooks({
+					auth,
+					store: stubStore(),
+					core: stubCore(),
+					log: stubLog(),
+				})
+				const connection = {
+					readOnly: input,
+					context: { session: SESSION },
+					webSocket: { close: vi.fn() },
+				}
+				await hooks.beforeHandleMessage({
+					connection,
+					requestHeaders: {
+						cookie: "session=abc",
+					},
+				})
+
+				expect(auth.getSession.mock.calls).toEqual([
+					[
+						{
+							headers: new Headers({
+								cookie: "session=abc",
+							}),
+							query: {
+								disableRefresh: true,
+								disableCookieCache: true,
+							},
+						},
+					],
+				])
+				expect(connection.readOnly).toBe(input)
+				expect(
+					connection.webSocket.close,
+				).not.toHaveBeenCalled()
+			},
+		)
+
+		it("closes a read-only connection when session lookup fails", async ({
+			expect,
+		}) => {
+			const failure = Object.assign(
+				new Error("lookup failed"),
+				{ cookie: "secret" },
+			)
+			const auth = stubAuth()
+			auth.getSession.mockRejectedValue(failure)
+			const hooks = createDocumentHooks({
+				auth,
+				store: stubStore(),
+				core: stubCore(),
+				log: stubLog(),
+			})
+			const connection = {
+				readOnly: true,
+				context: { session: SESSION },
+				webSocket: { close: vi.fn() },
+			}
+
+			await expect(
+				hooks.beforeHandleMessage({
+					connection,
+					requestHeaders: {},
+				}),
+			).rejects.toBe(failure)
+
+			expect(auth.getSession).toHaveBeenCalledTimes(1)
+			expect(connection.readOnly).toBe(true)
+			expect(connection.webSocket.close.mock.calls).toEqual([
+				[4205, "Reset Connection"],
+			])
+		})
+
+		it("accepts a renewed session instead of using the handshake snapshot", async ({
+			expect,
+		}) => {
+			const previous = {
+				...SESSION,
+				session: {
+					...SESSION.session,
+					expiresAt: new Date(0),
+				},
+			}
+			const renewed = {
+				...SESSION,
+				session: {
+					...SESSION.session,
+					expiresAt: new Date("2100-01-01"),
+				},
+			}
+			const auth = stubAuth(renewed)
+			const hooks = createDocumentHooks({
+				auth,
+				store: stubStore(),
+				core: stubCore(),
+				log: stubLog(),
+			})
+			const connection = {
+				readOnly: false,
+				context: { session: previous },
+				webSocket: { close: vi.fn() },
+			}
+			await hooks.beforeHandleMessage({
+				connection,
+				requestHeaders: {},
+			})
+
+			expect(auth.getSession).toHaveBeenCalledTimes(1)
+			expect(
+				connection.webSocket.close,
+			).not.toHaveBeenCalled()
+		})
+
+		it.for([
+			{
+				name: "valid",
+				input: SESSION,
+				expected: "edit again",
+			},
+			{ name: "expired", input: null, expected: "" },
+		])(
+			"applies an update only with a $name session",
+			async ({ input, expected }, { expect }) => {
+				const pending =
+					Promise.withResolvers<AuthSession | null>()
+				const auth = stubAuth(input)
+				auth.getSession.mockReturnValueOnce(
+					pending.promise,
+				)
+				const hooks = createDocumentHooks({
+					auth,
+					store: stubStore(),
+					core: stubCore(),
+					log: stubLog(),
+				})
+				const document = new Document("doc1-branch1")
+				const source = new Y.Doc()
+				source.getText("test").insert(0, "edit")
+				const firstUpdate =
+					Y.encodeStateAsUpdate(source)
+				const state = Y.encodeStateVector(source)
+				source.getText("test").insert(4, " again")
+				const secondUpdate = Y.encodeStateAsUpdate(
+					source,
+					state,
+				)
+				const socket = {
+					send: vi.fn(),
+					close: vi.fn(),
+					readyState: 1,
+				}
+				const connection = new Connection(
+					socket,
+					new Request("http://localhost"),
+					document,
+					"socket-1",
+					{ session: SESSION },
+				)
+				connection.beforeHandleMessage((connection) =>
+					hooks.beforeHandleMessage({
+						connection,
+						requestHeaders: {},
+					}),
+				)
+				const message = new OutgoingMessage(
+					document.name,
+				)
+					.createSyncMessage()
+					.writeUpdate(firstUpdate)
+					.toUint8Array()
+				const queuedMessage = new OutgoingMessage(
+					document.name,
+				)
+					.createSyncMessage()
+					.writeUpdate(secondUpdate)
+					.toUint8Array()
+
+				try {
+					connection.handleMessage(message)
+					connection.handleMessage(queuedMessage)
+
+					expect(
+						auth.getSession,
+					).toHaveBeenCalledTimes(1)
+					expect(
+						document
+							.getText("test")
+							.toJSON(),
+					).toBe("")
+					pending.resolve(input)
+					await connection.waitForPendingMessages()
+
+					expect(
+						document
+							.getText("test")
+							.toJSON(),
+					).toBe(expected)
+					expect(
+						auth.getSession,
+					).toHaveBeenCalledTimes(input ? 2 : 1)
+					expect(socket.close.mock.calls).toEqual(
+						input
+							? []
+							: [
+									[
+										4205,
+										"Reset Connection",
+									],
+								],
+					)
+				} finally {
+					connection.close()
+					document.destroy()
+					source.destroy()
+				}
+			},
+		)
+
+		it("refuses an expired reconnect but accepts a valid reconnect", async ({
+			expect,
+		}) => {
+			const auth = stubAuth()
+			auth.getSession.mockResolvedValueOnce(null)
+			const hooks = createDocumentHooks({
+				auth,
+				store: stubStore(),
+				core: stubCore(),
+				log: stubLog(),
+			})
+			const input = {
+				connectionConfig: { readOnly: false },
+				documentName: "doc1-branch1",
+				request: {},
+				requestHeaders: {},
+				requestParameters: currentClient(),
+				token: "",
+			}
+
+			await expect(
+				hooks.onAuthenticate(input),
+			).rejects.toThrow("not authenticated")
+			await expect(
+				hooks.onAuthenticate(input),
+			).resolves.toEqual({ session: SESSION, sweeps: 0 })
+
+			expect(auth.getSession).toHaveBeenCalledTimes(2)
+		})
+
+		it("rejects a message when the session has expired", async ({
+			expect,
+		}) => {
+			const hooks = hooksWith(stubCore(), null)
+			const connection = {
+				readOnly: false,
+				context: { session: SESSION },
+				webSocket: { close: vi.fn() },
+			}
+
+			await expect(
+				hooks.beforeHandleMessage({
+					connection,
+					requestHeaders: {},
+				}),
+			).rejects.toThrow("not authenticated")
+			expect(connection.readOnly).toBe(true)
+			expect(connection.webSocket.close.mock.calls).toEqual([
+				[4205, "Reset Connection"],
+			])
 		})
 	})
 
@@ -2146,6 +2424,40 @@ describe("createHocuspocus", () => {
 					expectedMessage:
 						"onAuthenticate failed: plain string failure",
 					expectedStack: "plain string failure",
+				}
+			},
+		},
+		{
+			name: "beforeHandleMessage" as const,
+			setup: (
+				_core: StubCore,
+				auth: ReturnType<typeof stubAuth>,
+			) => {
+				const failure = Object.assign(
+					new Error("lookup failed"),
+					{ cookie: "secret" },
+				)
+				failure.stack =
+					"Error: lookup failed\n    at originalMessageFailure"
+				auth.getSession.mockRejectedValue(failure)
+
+				return {
+					payload: {
+						connection: {
+							readOnly: false,
+							context: {
+								session: SESSION,
+							},
+							webSocket: {
+								close: vi.fn(),
+							},
+						},
+						documentName: "doc1-branch1",
+						requestHeaders: {},
+					},
+					expectedMessage:
+						"beforeHandleMessage failed: lookup failed",
+					expectedStack: failure.stack,
 				}
 			},
 		},

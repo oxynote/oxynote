@@ -27,7 +27,10 @@ export interface AuthSession {
 // keeps the hooks drivable from a test with a two-line stub instead of a
 // configured auth instance.
 export interface SessionResolver {
-	getSession(input: { headers: Headers }): Promise<AuthSession | null>
+	getSession(input: {
+		headers: Headers
+		query?: { disableRefresh: boolean; disableCookieCache: boolean }
+	}): Promise<AuthSession | null>
 }
 
 export interface DocumentHookDeps {
@@ -58,7 +61,7 @@ interface FlushableServer {
 // and the socket behind it. A direct connection has no session.
 interface ClientConnection {
 	readOnly: boolean
-	context: { session?: AuthSession } | undefined
+	context: ConnectionContext | null | undefined
 	webSocket: {
 		close(code?: number, reason?: string): void
 	}
@@ -82,7 +85,9 @@ interface ConnectionContext {
 
 // what hocuspocus hands a hook that runs for one connection.
 interface ConnectionPayload {
-	connection: Pick<ClientConnection, "readOnly" | "webSocket">
+	connection: Pick<ClientConnection, "readOnly" | "webSocket"> & {
+		context?: ConnectionContext | null
+	}
 	context?: ConnectionContext | null
 }
 
@@ -430,24 +435,55 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 			return Promise.resolve()
 		},
 
-		// TODO close the connection of a session that expires (#579).
-		// An expiry fires no event, so no sweep runs for it.
-		// The check below only covers a handshake that a sweep overtook.
-		beforeHandleMessage({
+		// idle connections are checked only when they send a message.
+		async beforeHandleMessage({
 			connection,
 			context,
-		}: ConnectionPayload) {
-			if (sweptSinceHandshake(context)) {
+			requestHeaders,
+		}: ConnectionPayload & { requestHeaders?: unknown }) {
+			const ctx = context ?? connection.context
+			if (sweptSinceHandshake(ctx)) {
 				dropConnection(connection)
-
-				return Promise.reject(
-					new Error(
-						"connections closed during the handshake",
-					),
+				throw new Error(
+					"connections closed during the handshake",
 				)
 			}
 
-			return Promise.resolve()
+			if (!ctx?.session) {
+				return
+			}
+
+			let session: AuthSession | null
+
+			try {
+				session = await reported(() =>
+					auth.getSession({
+						headers: toHeaders(
+							undefined,
+							requestHeaders,
+						),
+						query: {
+							disableRefresh: true,
+							disableCookieCache: true,
+						},
+					}),
+				)
+			} catch (err) {
+				dropConnection(connection)
+				throw err
+			}
+
+			if (sweptSinceHandshake(ctx)) {
+				dropConnection(connection)
+				throw new Error(
+					"connections closed during the handshake",
+				)
+			}
+
+			if (!session) {
+				dropConnection(connection)
+				throw new Error("not authenticated")
+			}
 		},
 
 		afterLoadDocument({ document }: { document: Y.Doc }) {

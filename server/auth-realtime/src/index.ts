@@ -55,7 +55,7 @@ if (env.valkeyDsn) {
 }
 
 // hocuspocus comes first, so auth can drop a user's connections when their
-// role changes. Its session lookup only runs once a client connects.
+// role changes. Its session lookup runs after auth has been created.
 const {
 	instance: hocuspocus,
 	flushDocument,
