@@ -703,16 +703,17 @@ func Test_listMetricLabels_Exec(t *testing.T) {
 			Type:    datasource.TypePrometheus,
 			Tool:    tool("job", `up{region="$region"}`),
 			Metrics: client(),
-			Result:  labelValues{Result: []string{"api"}},
+			Result:  values,
 			Calls:   dataSourceCalls{Runner: 1, Substitute: 1, Metrics: 1, LabelValues: 1},
 		},
 		"Many label values are capped": {
 			Type:    datasource.TypePrometheus,
 			Tool:    tool("many"),
 			Metrics: client(),
-			Result: labelValues{
+			Result: &processor.PrometheusLabelValuesResult{
+				Warnings:  []string{_truncatedLabelValuesWarning},
 				Result:    many[:_maxLabelValues],
-				Truncated: "first 100 of 150 values, sorted; narrow with matchers",
+				Truncated: true,
 			},
 			Calls: dataSourceCalls{Runner: 1, Substitute: 1, Metrics: 1, LabelValues: 1},
 		},
@@ -1763,7 +1764,7 @@ func Test_newRawSeries(t *testing.T) {
 	}
 }
 
-func Test_newLabelValues(t *testing.T) {
+func Test_capLabelValues(t *testing.T) {
 	t.Parallel()
 
 	values := func(n int) []string {
@@ -1778,14 +1779,14 @@ func Test_newLabelValues(t *testing.T) {
 
 	cc := map[string]struct {
 		Input  *processor.PrometheusLabelValuesResult
-		Result labelValues
+		Result *processor.PrometheusLabelValuesResult
 	}{
 		"An answer within the cap is as it was": {
 			Input: &processor.PrometheusLabelValuesResult{
 				Warnings: []string{"partial"},
 				Result:   values(3),
 			},
-			Result: labelValues{
+			Result: &processor.PrometheusLabelValuesResult{
 				Warnings: []string{"partial"},
 				Result:   values(3),
 			},
@@ -1795,10 +1796,10 @@ func Test_newLabelValues(t *testing.T) {
 				Warnings: []string{"partial"},
 				Result:   values(_maxLabelValues + 50),
 			},
-			Result: labelValues{
-				Warnings:  []string{"partial"},
+			Result: &processor.PrometheusLabelValuesResult{
+				Warnings:  []string{"partial", _truncatedLabelValuesWarning},
 				Result:    values(_maxLabelValues),
-				Truncated: "first 100 of 150 values, sorted; narrow with matchers",
+				Truncated: true,
 			},
 		},
 		"Too many values when upstream truncated": {
@@ -1807,10 +1808,10 @@ func Test_newLabelValues(t *testing.T) {
 				Result:    values(_maxLabelValues + 50),
 				Truncated: true,
 			},
-			Result: labelValues{
-				Warnings:  []string{"partial"},
+			Result: &processor.PrometheusLabelValuesResult{
+				Warnings:  []string{"partial", _truncatedLabelValuesWarning},
 				Result:    values(_maxLabelValues),
-				Truncated: "100 of more than 150 values, sorted; narrow with matchers",
+				Truncated: true,
 			},
 		},
 		"An answer within the cap when upstream truncated": {
@@ -1818,9 +1819,10 @@ func Test_newLabelValues(t *testing.T) {
 				Result:    values(5),
 				Truncated: true,
 			},
-			Result: labelValues{
+			Result: &processor.PrometheusLabelValuesResult{
+				Warnings:  []string{_truncatedLabelValuesWarning},
 				Result:    values(5),
-				Truncated: "5 of more than 5 values, sorted; narrow with matchers",
+				Truncated: true,
 			},
 		},
 	}
@@ -1829,7 +1831,7 @@ func Test_newLabelValues(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, c.Result, newLabelValues(c.Input))
+			assert.Equal(t, c.Result, capLabelValues(c.Input))
 		})
 	}
 }
