@@ -20,7 +20,7 @@ import {
 
 export interface AuthSession {
 	user: { id: string }
-	session: { activeOrganizationId?: string | null }
+	session: { activeOrganizationId?: string | null; expiresAt: Date }
 }
 
 // the one thing the document hooks ask of better-auth. Narrowing it here
@@ -29,7 +29,7 @@ export interface AuthSession {
 export interface SessionResolver {
 	getSession(input: {
 		headers: Headers
-		query?: { disableRefresh: boolean; disableCookieCache: boolean }
+		query?: { disableRefresh: boolean }
 	}): Promise<AuthSession | null>
 }
 
@@ -75,12 +75,16 @@ interface ResettableServer {
 
 // a connection's context. onAuthenticate gives a client the session and
 // the number of sweeps of a user's connections that had run when its
-// handshake started. Core's direct connections carry the other two.
+// handshake started. Core's direct connections carry the other fields.
 interface ConnectionContext {
 	session?: AuthSession | null
 	sweeps?: number
 	system?: boolean
 	userId?: string
+	actor?: {
+		kind: string
+		clientId: string | null
+	}
 }
 
 // what hocuspocus hands a hook that runs for one connection.
@@ -449,29 +453,25 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 				)
 			}
 
-			if (!ctx?.session) {
+			// direct connections from core have no session and are
+			// already trusted.
+			const expiresAt = ctx?.session?.session.expiresAt
+			if (
+				!ctx?.session ||
+				(expiresAt && Date.now() < expiresAt.getTime())
+			) {
 				return
 			}
 
-			let session: AuthSession | null
-
-			try {
-				session = await reported(() =>
-					auth.getSession({
-						headers: toHeaders(
-							undefined,
-							requestHeaders,
-						),
-						query: {
-							disableRefresh: true,
-							disableCookieCache: true,
-						},
-					}),
-				)
-			} catch (err) {
-				dropConnection(connection)
-				throw err
-			}
+			const session = await reported(() =>
+				auth.getSession({
+					headers: toHeaders(
+						undefined,
+						requestHeaders,
+					),
+					query: { disableRefresh: true },
+				}),
+			)
 
 			if (sweptSinceHandshake(ctx)) {
 				dropConnection(connection)
@@ -481,9 +481,10 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 			}
 
 			if (!session) {
-				dropConnection(connection)
 				throw new Error("not authenticated")
 			}
+
+			ctx.session = session
 		},
 
 		afterLoadDocument({ document }: { document: Y.Doc }) {
@@ -511,15 +512,7 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 			documentName,
 			transactionOrigin,
 		}: {
-			context?: {
-				session?: AuthSession | null
-				system?: boolean
-				userId?: string
-				actor?: {
-					kind: string
-					clientId: string | null
-				}
-			} | null
+			context?: ConnectionContext | null
 			documentName: string
 			transactionOrigin?: unknown
 		}) {
@@ -673,7 +666,7 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 		async onStoreDocument(data: {
 			documentName: string
 			document: ConnectedDocument
-			lastContext?: { system?: boolean } | null
+			lastContext?: ConnectionContext | null
 		}) {
 			// each map below describes the window this persist
 			// closes, so it is drained before anything that can
@@ -803,7 +796,7 @@ export function createHocuspocus(deps: DocumentHookDeps): HocuspocusServer {
 	const { flushDocument, recordSweep, ...hooks } =
 		createDocumentHooks(deps)
 
-	const instance = new Hocuspocus({
+	const instance = new Hocuspocus<ConnectionContext>({
 		// a line per connection, load, change and persist: a traffic
 		// trace, so DEBUG.
 		extensions: [
