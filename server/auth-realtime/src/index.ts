@@ -29,6 +29,7 @@ console.error = (...args) => {
 	if (args.some((arg) => arg instanceof LoggedError)) {
 		return
 	}
+
 	log.error(format(...args))
 }
 console.warn = (...args) => {

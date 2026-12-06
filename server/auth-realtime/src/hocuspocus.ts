@@ -4,7 +4,7 @@ import { nanoid } from "nanoid"
 import { Hocuspocus } from "@hocuspocus/server"
 import { Logger } from "@hocuspocus/extension-logger"
 // aliased because the extension above already claims the name Logger.
-import type { Logger as ServiceLogger } from "./logging.js"
+import { LoggedError, type Logger as ServiceLogger } from "./logging.js"
 import type { CoreClient, Editor } from "./core.js"
 import type { Store } from "./db.js"
 import { toAxiosHeaders, toHeaders } from "./headers.js"
@@ -17,7 +17,6 @@ import {
 	replaceYdocContent,
 	transformer,
 } from "./ydocument.js"
-import { LoggedError } from "./logging.js"
 
 export interface AuthSession {
 	user: { id: string }
@@ -244,6 +243,7 @@ function withLoggedHookErrors<
 	T extends Record<string, (...args: never[]) => unknown>,
 >(hooks: T, log: ServiceLogger): T {
 	const wrapped: Record<string, (...args: never[]) => unknown> = {}
+
 	for (const [name, fn] of Object.entries(hooks)) {
 		wrapped[name] = async (...args: never[]) => {
 			try {
@@ -271,7 +271,7 @@ function withLoggedHookErrors<
 					`${name} failed: ${message}`,
 				)
 				// hocuspocus prints what a hook throws, and axios errors
-				// carry the cookie
+				// carry the cookie.
 				throw new LoggedError()
 			}
 		}
@@ -494,7 +494,6 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 			return reported(async () => {
 				const { documentId, branchIdentifier } =
 					parseDocumentName(documentName)
-
 				const branchId = await resolveBranchId(
 					core,
 					documentId,
@@ -645,13 +644,15 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 				await persist
 			} catch (err) {
 				Sentry.captureException(err)
+
 				data.document.broadcastStateless(
 					JSON.stringify({
 						type: "error",
 						code: "hocuspocus.store_failed",
 					}),
 				)
-				// hocuspocus keeps a document whose store threw in memory
+
+				// hocuspocus keeps a document whose store threw in memory.
 				throw err
 			}
 		},

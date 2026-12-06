@@ -12,6 +12,9 @@ export interface Logger {
 	error(fields: Record<string, unknown>, message: string): void
 }
 
+// a hook error that is already logged, so the console route drops it.
+// The message stays empty, because hocuspocus prints a hook's error only
+// when it has one.
 export class LoggedError extends Error {
 	constructor() {
 		super("")
