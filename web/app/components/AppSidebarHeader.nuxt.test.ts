@@ -103,6 +103,26 @@ describe("<AppSidebarHeader>", { concurrent: false }, () => {
 		expect(header.emitted("open-settings")).toHaveLength(1)
 	})
 
+	it("asks to open the import dialog from the menu", async ({ expect }) => {
+		const wrapper = await mountHeader("Acme Corp")
+		const header = wrapper.findComponent(AppSidebarHeader)
+		await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
+
+		menuItem(t("sidebar.header.import")).click()
+		await nextTick()
+
+		expect(header.emitted("open-import")).toHaveLength(1)
+	})
+
+	it("offers a viewer no import item", async ({ expect }) => {
+		seedAuthSession({ id: "u1" })
+		seedAuthOrganization({ members: [{ userId: "u1", role: "viewer" }] })
+		const wrapper = await mountHeader("Acme Corp")
+		await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
+
+		expect(() => menuItem(t("sidebar.header.import"))).toThrow()
+	})
+
 	it("asks to log out from the menu", async ({ expect }) => {
 		const wrapper = await mountHeader("Acme Corp")
 		const header = wrapper.findComponent(AppSidebarHeader)

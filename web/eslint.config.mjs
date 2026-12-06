@@ -163,6 +163,7 @@ export default withNuxt([
 						"/^editor\\.logs\\.status\\./",
 						"/^general\\.refresh-interval-options(-short)?\\./",
 						"/^general\\.time-range-options\\./",
+						"/^import\\.(kind|loss|skipped)\\./",
 						"/^general\\.member-role-descriptions\\./",
 						"/^editor\\.metrics\\.config\\.unit-options\\./",
 						"/^editor\\.metrics\\.simulation\\.preset-options\\./",
