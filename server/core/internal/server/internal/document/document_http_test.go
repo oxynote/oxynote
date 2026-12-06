@@ -3319,7 +3319,7 @@ func Test_Handler_insertDocument(t *testing.T) {
 			hdl, _ := newTestHandler(&DBMock{}, &fakePublisher{})
 			hdl.searchQueue = queue
 
-			err := hdl.insertDocument(context.Background(), c.Tx, doc, entry, c.Source, nil, auth.Session{UserID: "u1", ActiveOrganizationID: "org1"})
+			err := hdl.insertDocument(t.Context(), c.Tx, doc, entry, c.Source, nil, auth.Session{UserID: "u1", ActiveOrganizationID: "org1"})
 			testutil.AssertEqualError(t, c.Err, err)
 
 			for _, ch := range c.Checks {
@@ -3371,7 +3371,7 @@ func Test_moveDocumentToTop(t *testing.T) {
 				UpdateDocumentTreeFunc: func(context.Context, documentCore.Summaries, string) error { return c.UpdateErr },
 			}
 
-			err := moveDocumentToTop(context.Background(), tx, doc, "org1")
+			err := moveDocumentToTop(t.Context(), tx, doc, "org1")
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if c.Updated == nil {

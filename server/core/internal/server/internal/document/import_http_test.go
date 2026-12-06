@@ -351,7 +351,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			db := &DBMock{BeginTxFunc: testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr)}
 			hdl, _ := newTestHandler(db, &fakePublisher{})
 
-			err := hdl.insertDocumentsTx(context.Background(), docs, testSession())
+			err := hdl.insertDocumentsTx(t.Context(), docs, testSession())
 			testutil.AssertEqualError(t, c.Err, err)
 
 			for _, ch := range c.Checks {
@@ -483,7 +483,7 @@ func Test_Handler_storeImportFiles(t *testing.T) {
 
 			report := markdown.Report{Skipped: []markdown.Skipped{}}
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.Canceled {

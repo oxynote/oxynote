@@ -462,7 +462,7 @@ func Test_Client_CheckDocuments(t *testing.T) {
 				srv.Close()
 			}
 
-			err := NewClient(srv.Client(), base).CheckDocuments(context.Background(), c.Docs)
+			err := NewClient(srv.Client(), base).CheckDocuments(t.Context(), c.Docs)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Requests, requests)
 
@@ -570,7 +570,7 @@ func Test_Client_post(t *testing.T) {
 				srv.Close()
 			}
 
-			resp, err := NewClient(srv.Client(), base).post(context.Background(), "/api/x", c.Body, http.StatusOK)
+			resp, err := NewClient(srv.Client(), base).post(t.Context(), "/api/x", c.Body, http.StatusOK)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Requests, requests)
 
