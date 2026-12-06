@@ -463,15 +463,22 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 				return
 			}
 
-			const session = await reported(() =>
-				auth.getSession({
-					headers: toHeaders(
-						undefined,
-						requestHeaders,
-					),
-					query: { disableRefresh: true },
-				}),
-			)
+			let session: AuthSession | null
+
+			try {
+				session = await reported(() =>
+					auth.getSession({
+						headers: toHeaders(
+							undefined,
+							requestHeaders,
+						),
+						query: { disableRefresh: true },
+					}),
+				)
+			} catch (err) {
+				dropConnection(connection)
+				throw err
+			}
 
 			if (sweptSinceHandshake(ctx)) {
 				dropConnection(connection)
@@ -481,6 +488,7 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 			}
 
 			if (!session) {
+				dropConnection(connection)
 				throw new Error("not authenticated")
 			}
 

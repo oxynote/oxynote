@@ -799,6 +799,7 @@ describe("createDocumentHooks", () => {
 							),
 						),
 					},
+					webSocket: { close: vi.fn() },
 				}
 
 				await hooks.beforeHandleMessage({
@@ -816,6 +817,9 @@ describe("createDocumentHooks", () => {
 
 				expect(auth.getSession).toHaveBeenCalledTimes(0)
 				expect(connection.readOnly).toBe(input)
+				expect(
+					connection.webSocket.close,
+				).toHaveBeenCalledTimes(0)
 				expectUnused(expect, store, core, log)
 			},
 		)
@@ -842,9 +846,11 @@ describe("createDocumentHooks", () => {
 				log,
 			})
 			const connection = {
+				readOnly: false,
 				context: {
 					session: sessionExpiringAt(expiry),
 				},
+				webSocket: { close: vi.fn() },
 			}
 
 			await hooks.beforeHandleMessage({
@@ -867,6 +873,10 @@ describe("createDocumentHooks", () => {
 				],
 			])
 			expect(connection.context.session).toBe(renewed)
+			expect(connection.readOnly).toBe(false)
+			expect(
+				connection.webSocket.close,
+			).toHaveBeenCalledTimes(0)
 			expectUnused(expect, store, core, log)
 		})
 
@@ -896,6 +906,7 @@ describe("createDocumentHooks", () => {
 			const connection = {
 				readOnly: true,
 				context: { session: sessionExpiringAt(expiry) },
+				webSocket: { close: vi.fn() },
 			}
 
 			await expect(
@@ -907,6 +918,9 @@ describe("createDocumentHooks", () => {
 
 			expect(auth.getSession).toHaveBeenCalledTimes(1)
 			expect(connection.readOnly).toBe(true)
+			expect(connection.webSocket.close.mock.calls).toEqual([
+				[4205, "Reset Connection"],
+			])
 			expectUnused(expect, store, core, log)
 		})
 
@@ -1016,6 +1030,16 @@ describe("createDocumentHooks", () => {
 							connection,
 						),
 					).toBe(Boolean(input))
+					expect(socket.close.mock.calls).toEqual(
+						input
+							? []
+							: [
+									[
+										4205,
+										"Reset Connection",
+									],
+								],
+					)
 					expect(onClose.mock.calls).toEqual(
 						input
 							? []
@@ -1096,7 +1120,9 @@ describe("createDocumentHooks", () => {
 				log,
 			})
 			const connection = {
+				readOnly: false,
 				context: { session: sessionExpiringAt(expiry) },
+				webSocket: { close: vi.fn() },
 			}
 
 			await expect(
@@ -1107,6 +1133,10 @@ describe("createDocumentHooks", () => {
 			).rejects.toThrow("not authenticated")
 
 			expect(auth.getSession).toHaveBeenCalledTimes(1)
+			expect(connection.readOnly).toBe(true)
+			expect(connection.webSocket.close.mock.calls).toEqual([
+				[4205, "Reset Connection"],
+			])
 			expectUnused(expect, store, core, log)
 		})
 	})
@@ -2537,12 +2567,16 @@ describe("createHocuspocus", () => {
 				return {
 					payload: {
 						connection: {
+							readOnly: false,
 							context: {
 								session: sessionExpiringAt(
 									new Date(
 										0,
 									),
 								),
+							},
+							webSocket: {
+								close: vi.fn(),
 							},
 						},
 						documentName: "doc1-branch1",
