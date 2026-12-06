@@ -1,0 +1,31 @@
+---
+title: Authoring content
+---
+
+import { Aside, Tabs, TabItem, Steps, LinkCard, Badge } from '@astrojs/starlight/components';
+
+Pages support <Badge text="New" variant="tip" /> components.
+
+<Aside type="caution" title="Watch out">
+Drafts are not published.
+</Aside>
+
+<Aside>A plain aside is a note.</Aside>
+
+<Tabs syncKey="pkg">
+  <TabItem label="npm">npm create astro</TabItem>
+  <TabItem label="yarn">yarn create astro</TabItem>
+</Tabs>
+
+<Steps>
+
+1. Create a page in `src/content/docs/`.
+2. Run the dev server.
+
+</Steps>
+
+<LinkCard
+  title="Customise Starlight"
+  href="/guides/customization/"
+  description="Change the look of your site."
+/>

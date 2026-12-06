@@ -1,0 +1,205 @@
+{
+  "content": [
+    {
+      "attrs": {
+        "icon": "mingcute:information-fill"
+      },
+      "content": [
+        {
+          "content": [
+            {
+              "marks": [
+                {
+                  "type": "bold"
+                }
+              ],
+              "text": "Before you start",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "content": [
+            {
+              "text": "You need access to the ",
+              "type": "text"
+            },
+            {
+              "marks": [
+                {
+                  "type": "bold"
+                }
+              ],
+              "text": "production",
+              "type": "text"
+            },
+            {
+              "text": " cluster.",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "type": "calloutBlock"
+    },
+    {
+      "attrs": {
+        "icon": "mingcute:warning-fill"
+      },
+      "content": [
+        {
+          "content": [
+            {
+              "marks": [
+                {
+                  "type": "bold"
+                }
+              ],
+              "text": "Rollbacks",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "content": [
+            {
+              "text": "A rollback restores the previous image only.",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "type": "calloutBlock"
+    },
+    {
+      "attrs": {
+        "icon": "mingcute:information-fill"
+      },
+      "content": [
+        {
+          "content": [
+            {
+              "text": "Logs stay for 30 days.",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "type": "calloutBlock"
+    },
+    {
+      "content": [
+        {
+          "marks": [
+            {
+              "type": "bold"
+            }
+          ],
+          "text": "Helm",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "attrs": {
+        "language": "bash"
+      },
+      "content": [
+        {
+          "text": "helm upgrade app ./chart",
+          "type": "text"
+        }
+      ],
+      "type": "codeBlock"
+    },
+    {
+      "content": [
+        {
+          "marks": [
+            {
+              "type": "bold"
+            }
+          ],
+          "text": "kubectl",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "attrs": {
+        "language": "bash"
+      },
+      "content": [
+        {
+          "text": "kubectl apply -f app.yaml",
+          "type": "text"
+        }
+      ],
+      "type": "codeBlock"
+    },
+    {
+      "content": [
+        {
+          "text": "Indented code without a fence:",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "attrs": {
+        "language": null
+      },
+      "content": [
+        {
+          "text": "make deploy",
+          "type": "text"
+        }
+      ],
+      "type": "codeBlock"
+    },
+    {
+      "content": [
+        {
+          "text": "*[HTML]: Hyper Text Markup Language",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    }
+  ],
+  "losses": [
+    {
+      "kind": "callout-title",
+      "line": 3
+    },
+    {
+      "kind": "callout-fold",
+      "line": 6
+    },
+    {
+      "kind": "callout-title",
+      "line": 6
+    },
+    {
+      "kind": "callout-fold",
+      "line": 9
+    },
+    {
+      "kind": "content-tab",
+      "line": 12
+    },
+    {
+      "kind": "content-tab",
+      "line": 18
+    }
+  ],
+  "name": "Deploying"
+}

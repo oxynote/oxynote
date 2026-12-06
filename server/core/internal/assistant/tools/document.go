@@ -15,9 +15,6 @@ import (
 	"github.com/rs/xid"
 )
 
-// _defaultDocumentIcon is the icon a document created without one gets.
-const _defaultDocumentIcon = "mingcute:document-2-fill"
-
 // listDocuments returns the organisation's document tree.
 type listDocuments struct {
 	// ParentID narrows the listing to one parent's children. Null
@@ -279,7 +276,7 @@ func (createDocument) Info() Info {
 			document.AttrIcon: map[string]any{
 				"type":        "string",
 				"description": "An Iconify id from the icon picker, mostly MingCute fills such as mingcute:file-code-fill. Another id is refused, naming the closest ones.",
-				"default":     _defaultDocumentIcon,
+				"default":     document.DefaultIcon,
 			},
 			"parent_id": map[string]any{"type": "string", "description": "The parent document id. Leave it out for the organisation root."},
 		},
@@ -334,7 +331,7 @@ func (cd createDocument) Exec(inp Input) (any, error) {
 func (cd createDocument) input() document.CreateInput {
 	iconID := cd.Icon
 	if iconID == "" {
-		iconID = _defaultDocumentIcon
+		iconID = document.DefaultIcon
 	}
 
 	return document.CreateInput{Name: cd.Name, Icon: iconID, ParentID: cd.ParentID}

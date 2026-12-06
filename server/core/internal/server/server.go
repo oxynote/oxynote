@@ -51,6 +51,9 @@ type Options struct {
 	// PublicURL is the public URL of the server.
 	PublicURL string
 
+	// AppURL is the web app's base URL, which links to pages start with.
+	AppURL string
+
 	// Version specifies the version the server reports. Empty reports
 	// an empty version.
 	Version string
@@ -156,6 +159,7 @@ func NewServer(
 	db DB,
 	fc metricutil.Factory,
 	storageClient Storer,
+	contentChecker document.ContentChecker,
 	assistantMan *assistantCore.Manager,
 	datasourceMan *datasourceCore.Manager,
 	blockRunner block.Runner,
@@ -201,7 +205,18 @@ func NewServer(
 		searchQueue,
 		opts.PublicURL,
 	)
-	srv.handlers.document = document.NewHandler(log, db, hookMan, searcher, searchQueue, notifier, storageClient)
+	srv.handlers.document = document.NewHandler(
+		log,
+		db,
+		hookMan,
+		searcher,
+		searchQueue,
+		notifier,
+		storageClient,
+		contentChecker,
+		opts.PublicURL,
+		opts.AppURL,
+	)
 	srv.handlers.tag = tag.NewHandler(log, db)
 	srv.handlers.variable = variable.NewHandler(log, variableMan)
 	srv.handlers.activity = activity.NewHandler(log, db)

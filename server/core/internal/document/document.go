@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gosimple/slug"
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/document/icon"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
@@ -30,10 +31,14 @@ var (
 	_availableMetrics []byte
 )
 
-// _maxNameLength is the most characters a document name holds, since the
+// DefaultIcon is the icon core gives a document it creates without a
+// chosen one.
+const DefaultIcon = "mingcute:document-2-fill"
+
+// MaxNameLength is the most characters a document name holds, since the
 // whole tree is sent to every member of the organization and the name is
 // indexed for search.
-const _maxNameLength = 200
+const MaxNameLength = 200
 
 var (
 	// ErrInvalidName is returned when a document is given a name that is
@@ -45,7 +50,7 @@ var (
 	ErrInvalidIcon = errutil.New(http.StatusBadRequest, "document.invalid_icon", "document icon is not one the icon picker offers")
 
 	// ErrNameTooLong is returned when a document name holds more than
-	// _maxNameLength characters.
+	// MaxNameLength characters.
 	ErrNameTooLong = errutil.New(http.StatusBadRequest, "document.name_too_long", "document name cannot be longer than 200 characters")
 )
 
@@ -302,6 +307,12 @@ func (d Document) Title() string {
 	return d.DocumentName + " on branch " + d.BranchName
 }
 
+// URL returns the document's address in the web app at appURL, inside the
+// organization with the slug orgSlug.
+func (d Document) URL(appURL, orgSlug string) string {
+	return fmt.Sprintf("%s/%s/%s-%s", appURL, orgSlug, slug.Make(d.DocumentName), d.ID)
+}
+
 // SnapshotEqual reports whether the other document would produce the same
 // snapshot: the same name, icon and content.
 func (d Document) SnapshotEqual(o Document) bool {
@@ -377,9 +388,9 @@ func (ci CreateInput) sanitize() CreateInput {
 }
 
 // ValidateName reports whether a trimmed document name is neither empty nor
-// longer than _maxNameLength characters.
+// longer than MaxNameLength characters.
 func ValidateName(name string) error {
-	return strutil.ValidateName(name, _maxNameLength, ErrInvalidName, ErrNameTooLong)
+	return strutil.ValidateName(name, MaxNameLength, ErrInvalidName, ErrNameTooLong)
 }
 
 // ImportInput is the input structure for importing a document.
