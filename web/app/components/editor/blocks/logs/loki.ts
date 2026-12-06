@@ -37,7 +37,7 @@ export const lokiDialect: LogDialect = {
 	withViewFilters,
 	canFilterLineKey,
 	lineKeyName,
-	readsLineKey: () => true,
+	readsLineKey,
 	logfmtParseFailed,
 	decodeLogfmtValue,
 	repeatsLineKey,
@@ -127,6 +127,26 @@ function lineKeyName(key: string, log: Log): string {
 	return Object.hasOwn(log.labels, safe) || Object.hasOwn(log.fields, safe)
 		? `${safe}${CLASH_SUFFIX}`
 		: safe
+}
+
+// readsLineKey tells whether Loki's label filter on a key read from the line
+// matches the value the view shows. When the query's own parser already
+// extracted that label before decolorize ran, the parsed label may still hold
+// escape bytes that were stripped from the line, so filtering on the cleaned
+// line value would exclude the row.
+function readsLineKey(
+	log: Log,
+	_format: LineFormat,
+	key: string,
+	value: string,
+): boolean {
+	const name = lineKeyName(key, log)
+
+	return (
+		!log.parsed ||
+		!Object.hasOwn(log.parsed, name) ||
+		log.parsed[name] === value
+	)
 }
 
 function logfmtParseFailed(log: Log): boolean {

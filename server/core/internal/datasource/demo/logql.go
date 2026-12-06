@@ -202,8 +202,19 @@ func cutNoopStage(s string) (string, bool) {
 
 	for _, ns := range _noopStages {
 		rest, ok := strings.CutPrefix(trimSpace(stage), ns)
-		if ok && (rest == "" || rest[0] == '|' || rest[0] == '!' || unicode.IsSpace(rune(rest[0]))) {
+		if !ok {
+			continue
+		}
+
+		if rest == "" || rest[0] == '|' || rest[0] == '!' {
 			return rest, true
+		}
+
+		if unicode.IsSpace(rune(rest[0])) {
+			next := trimSpace(rest)
+			if next == "" || next[0] == '|' || next[0] == '!' {
+				return rest, true
+			}
 		}
 	}
 

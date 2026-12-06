@@ -328,6 +328,42 @@ describe("lokiDialect.readsLineKey", () => {
 			lokiDialect.readsLineKey(log, LineFormat.JSON, "status", "200"),
 		).toBe(true)
 	})
+
+	it("rejects a line key whose parsed label still holds uncleaned escape bytes", ({
+		expect,
+	}) => {
+		const log: Log = {
+			id: "l2",
+			time: "2026-01-01T12:00:00Z",
+			level: LogLevel.Info,
+			line: 'user="bob"',
+			labels: {},
+			fields: {},
+			parsed: { user: "\x1b[31mbob\x1b[0m" },
+		}
+
+		expect(
+			lokiDialect.readsLineKey(log, LineFormat.Logfmt, "user", "bob"),
+		).toBe(false)
+	})
+
+	it("allows a line key when the parsed label has the same value", ({
+		expect,
+	}) => {
+		const log: Log = {
+			id: "l3",
+			time: "2026-01-01T12:00:00Z",
+			level: LogLevel.Info,
+			line: 'user="bob"',
+			labels: {},
+			fields: {},
+			parsed: { user: "bob" },
+		}
+
+		expect(
+			lokiDialect.readsLineKey(log, LineFormat.Logfmt, "user", "bob"),
+		).toBe(true)
+	})
 })
 
 describe("lokiDialect.logfmtParseFailed", () => {
