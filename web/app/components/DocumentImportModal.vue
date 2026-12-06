@@ -43,9 +43,16 @@ const report = ref<DocumentImportResponse | null>(null)
 // count, not a flag, says when the drag has left the dialog
 const dragDepth = ref(0)
 let abortController: AbortController | null = null
-// counts the times the dialog opened, so a folder that is still being read
-// when the dialog closes does not land in the next one
-let openings = 0
+// advances with each new choice: an opening, a pick, a drop or a clear. A
+// dropped folder is read in the background, so it applies only when
+// nothing came after it.
+let choiceRevision = 0
+const readingDrop = ref(false)
+// set once the server has answered. Closing the dialog then no longer
+// cancels the import, but ends the wait before the outcome shows.
+let responded = false
+let closedAfterResponse = false
+let endWait: () => void = () => undefined
 
 const busy = computed(() => phase.value !== "idle")
 const dragging = computed(() => dragDepth.value > 0)
@@ -136,7 +143,7 @@ onBeforeUnmount(() => {
 // the old content while the dialog fades out.
 watch(open, (value) => {
 	if (value) {
-		openings++
+		newChoice()
 		selection.value = null
 		failure.value = null
 		report.value = null
@@ -150,12 +157,23 @@ function onOpenChange(value: boolean) {
 		return
 	}
 
+	if (busy.value && responded) {
+		closedAfterResponse = true
+		endWait()
+		return
+	}
+
 	if (busy.value) {
 		abortController?.abort()
 		return
 	}
 
 	open.value = false
+}
+
+function newChoice() {
+	choiceRevision++
+	readingDrop.value = false
 }
 
 function choose(next: ImportSelection | null) {
@@ -168,12 +186,14 @@ function choose(next: ImportSelection | null) {
 }
 
 function clearSelection() {
+	newChoice()
 	selection.value = null
 	failure.value = null
 }
 
 function onFilesChosen(event: Event, folder: boolean) {
 	const input = event.target as HTMLInputElement
+	newChoice()
 	choose(selectionFromFiles(Array.from(input.files ?? []), folder))
 
 	// the same pick again fires no change event otherwise
@@ -242,17 +262,21 @@ function onDrop(event: DragEvent) {
 		return
 	}
 
-	const opening = openings
+	newChoice()
+	const revision = choiceRevision
+	readingDrop.value = true
+
+	const settle = (next: ImportSelection | null) => {
+		if (revision === choiceRevision) {
+			readingDrop.value = false
+			choose(next)
+		}
+	}
 
 	// a folder that cannot be read leaves the current choice as it is
-	void selectionFromDrop(event.dataTransfer).then(
-		(next) => {
-			if (opening === openings) {
-				choose(next)
-			}
-		},
-		() => undefined,
-	)
+	void selectionFromDrop(event.dataTransfer).then(settle, () => {
+		settle(null)
+	})
 }
 
 function failureText(err: unknown) {
@@ -289,7 +313,7 @@ function failureText(err: unknown) {
 
 async function startImport() {
 	const current = selection.value
-	if (!current || selectionError.value || busy.value) {
+	if (!current || selectionError.value || busy.value || readingDrop.value) {
 		return
 	}
 
@@ -319,16 +343,28 @@ async function startImport() {
 	})
 
 	// the response also ends the upload, in case no upload event came
-	request.then(uploaded, () => undefined)
+	request.then(
+		() => {
+			responded = true
+			uploaded()
+		},
+		() => undefined,
+	)
 
-	const steps = Promise.all([uploadEnd, delay(1000)]).then(() => {
-		// a failed or cancelled import is no longer creating pages
-		if (abortController === controller) {
-			phase.value = "creating"
-		}
-
-		return delay(600)
+	const waitEnded = new Promise<void>((resolve) => {
+		endWait = resolve
 	})
+	const steps = Promise.race([
+		Promise.all([uploadEnd, delay(1000)]).then(() => {
+			// a failed or cancelled import is no longer creating pages
+			if (abortController === controller) {
+				phase.value = "creating"
+			}
+
+			return delay(600)
+		}),
+		waitEnded,
+	])
 
 	try {
 		const [response] = await Promise.all([request, steps])
@@ -345,7 +381,10 @@ async function startImport() {
 
 		open.value = false
 
-		emit("open-document", response.documentId)
+		// a dialog the user closed does not take them to the page
+		if (!closedAfterResponse) {
+			emit("open-document", response.documentId)
+		}
 	} catch (err) {
 		if (!controller.signal.aborted) {
 			failure.value = failureText(err)
@@ -354,6 +393,8 @@ async function startImport() {
 		// a cancelled import settles after the next one may have started
 		if (abortController === controller) {
 			abortController = null
+			responded = false
+			closedAfterResponse = false
 			phase.value = "idle"
 		}
 	}
@@ -537,7 +578,10 @@ function openReportedDocument() {
 										)
 									"
 								>
-									<span class="flex min-w-0 items-start gap-1.5">
+									<span
+										class="flex min-w-0 items-start gap-1.5"
+										aria-live="polite"
+									>
 										<template v-if="phase === 'uploading'">
 											{{ $t("import.status.uploading") }}
 										</template>
@@ -618,7 +662,7 @@ function openReportedDocument() {
 							type="button"
 							size="sm"
 							class="text-2sm"
-							:disabled="!selection || !!selectionError || busy"
+							:disabled="!selection || !!selectionError || busy || readingDrop"
 							@click="startImport"
 						>
 							<Icon

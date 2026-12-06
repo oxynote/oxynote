@@ -44,6 +44,13 @@ export default function () {
 			onUploadProgress: (progress: number) => void
 		}) =>
 			new Promise<DocumentImportResponse>((resolve, reject) => {
+				// an abort before the start fires no event the listener below
+				// could hear
+				if (signal.aborted) {
+					reject(new DOMException("the import was cancelled", "AbortError"))
+					return
+				}
+
 				const body = new FormData()
 
 				for (const { path, file } of files) {

@@ -164,29 +164,44 @@ describe("<DocumentImportModal>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		const wrapper = await mountModal()
-		let giveFile: (file: File) => void = () => undefined
-		const entry = {
-			isFile: true,
-			isDirectory: false,
-			fullPath: "/late.md",
-			file: (resolve: (file: File) => void) => {
-				giveFile = resolve
-			},
-		}
-		const transfer = {
-			types: ["Files"],
-			items: [{ kind: "file", webkitGetAsEntry: () => entry }],
-			files: [],
-		}
-		dropTarget().dispatchEvent(dragEvent("drop", transfer))
+		const drop = slowDrop("late.md")
+		dropTarget().dispatchEvent(dragEvent("drop", drop.transfer))
 		await wrapper.setProps({ modelValue: false })
 		await wrapper.setProps({ modelValue: true })
 
-		giveFile(new File(["a"], "late.md"))
+		drop.finish()
 		await flushPromises()
 
 		expect.soft(dialogText()).toContain(t("import.zone.prompt"))
 		expect.soft(dialogText()).not.toContain("late.md")
+	})
+
+	it("keeps a file picked while an earlier drop was still being read", async ({
+		expect,
+	}) => {
+		await mountModal()
+		const drop = slowDrop("late.md")
+		dropTarget().dispatchEvent(dragEvent("drop", drop.transfer))
+		await chooseFiles([new File(["b"], "picked.md")])
+
+		drop.finish()
+		await flushPromises()
+
+		expect.soft(dialogText()).toContain("picked.md")
+		expect.soft(dialogText()).not.toContain("late.md")
+	})
+
+	it("holds Import while a dropped folder is still being read", async ({
+		expect,
+	}) => {
+		await mountModal()
+		await chooseFiles([new File(["a"], "a.md")])
+
+		dropTarget().dispatchEvent(dragEvent("drop", slowDrop("late.md").transfer))
+		await nextTick()
+
+		expect.soft(importButton().disabled).toBe(true)
+		expect.soft(requests).toHaveLength(0)
 	})
 
 	it("takes a dropped zip as the choice", async ({ expect }) => {
@@ -309,6 +324,36 @@ describe("<DocumentImportModal>", { concurrent: false }, () => {
 		expect.soft(wrapper.emitted("update:modelValue")).toBeUndefined()
 		expect.soft(dialogText()).toContain(t("import.status.creating"))
 		expect.soft(raisedToasts()).toEqual([])
+	})
+
+	it("closes without opening the page when closed after the server answered", async ({
+		expect,
+	}) => {
+		const wrapper = await mountModal()
+		await chooseFiles([new File(["a"], "a.md")])
+		vi.useFakeTimers()
+		await startImport()
+		requests[0]?.finishUpload()
+		requests[0]?.respond(201, {
+			documentId: DOC_ID,
+			pages: 2,
+			losses: [],
+			skipped: [],
+		})
+		await vi.advanceTimersByTimeAsync(0)
+
+		teleportedButton(t("import.cancel-button")).click()
+		await vi.advanceTimersByTimeAsync(0)
+
+		expect.soft(requests[0]?.abortCalls).toBe(0)
+		expect.soft(wrapper.emitted("update:modelValue")).toEqual([[false]])
+		expect.soft(wrapper.emitted("open-document")).toBeUndefined()
+		expect.soft(raisedToasts()).toEqual([
+			expect.objectContaining({
+				type: "success",
+				title: t("import.success", { count: 2 }, 2),
+			}),
+		])
 	})
 
 	it("closes, raises the success toast and opens the page when nothing is reported", async ({
@@ -553,4 +598,28 @@ function dragEvent(
 	return Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
 		dataTransfer: transfer,
 	})
+}
+
+// a dropped file whose read ends only when finish is called
+function slowDrop(name: string) {
+	let giveFile: (file: File) => void = () => undefined
+	const entry = {
+		isFile: true,
+		isDirectory: false,
+		fullPath: `/${name}`,
+		file: (resolve: (file: File) => void) => {
+			giveFile = resolve
+		},
+	}
+
+	return {
+		transfer: {
+			types: ["Files"],
+			items: [{ kind: "file", webkitGetAsEntry: () => entry }],
+			files: [],
+		},
+		finish: () => {
+			giveFile(new File(["x"], name))
+		},
+	}
 }

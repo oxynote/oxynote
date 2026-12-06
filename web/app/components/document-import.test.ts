@@ -1,4 +1,4 @@
-import { describe, expect as staticExpect, it } from "vitest"
+import { describe, expect as staticExpect, it, vi } from "vitest"
 import {
 	MAX_IMPORT_BYTES,
 	formatImportAmount,
@@ -145,12 +145,16 @@ describe("document-import", () => {
 		})
 
 		it("ignores dropped items that are not files", async ({ expect }) => {
+			const webkitGetAsEntry = vi.fn(() => null)
 			const transfer = {
-				items: [{ kind: "string", webkitGetAsEntry: () => null }],
+				items: [{ kind: "string", webkitGetAsEntry }],
 				files: [],
 			} as unknown as DataTransfer
 
-			expect(await selectionFromDrop(transfer)).toBeNull()
+			const selection = await selectionFromDrop(transfer)
+
+			expect.soft(selection).toBeNull()
+			expect.soft(webkitGetAsEntry).toHaveBeenCalledTimes(0)
 		})
 
 		it("skips an entry that is neither a file nor a folder", async ({

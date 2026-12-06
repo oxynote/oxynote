@@ -171,6 +171,19 @@ describe("useDocumentImportAPI", { concurrent: false }, () => {
 			expect.soft((err as DocumentImportError).statusCode).toBe(0)
 		})
 
+		it("sends nothing when the signal fired before the start", async ({
+			expect,
+		}) => {
+			const controller = new AbortController()
+			controller.abort()
+
+			const { result } = startImport([makeFile("a.md", "a")], controller)
+			const err: unknown = await result.catch((e: unknown) => e)
+
+			expect.soft((err as DOMException).name).toBe("AbortError")
+			expect.soft(requests).toHaveLength(0)
+		})
+
 		it("aborts the request when the signal fires", async ({ expect }) => {
 			const controller = new AbortController()
 			const { result } = startImport([makeFile("a.md", "a")], controller)
