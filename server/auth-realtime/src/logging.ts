@@ -9,6 +9,16 @@ export interface Logger {
 	info(message: string): void
 	warn(message: string): void
 	error(message: string): void
+	error(fields: Record<string, unknown>, message: string): void
+}
+
+// a hook error that is already logged, so the console route drops it.
+// The message stays empty, because hocuspocus prints a hook's error only
+// when it has one.
+export class LoggedError extends Error {
+	constructor() {
+		super("")
+	}
 }
 
 // the record shape matches core's slog output, so both services in a
