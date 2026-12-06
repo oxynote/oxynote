@@ -21,6 +21,7 @@ import {
 	hardBreak,
 	makeComment,
 	makeEditor,
+	overlappingCommented,
 	paragraph,
 	runCommand,
 	text,
@@ -412,6 +413,27 @@ describe("deletePendingCommentMarks", () => {
 		expect(dispatched[0]?.getMeta(DIFF_COMMENT_TX_META)).toBeUndefined()
 		expect(onDelete).toHaveBeenCalledTimes(1)
 		expect(onDelete).toHaveBeenCalledWith("pending-u1-1")
+	})
+
+	it("keeps another comment's mark when a draft overlaps it", ({ expect }) => {
+		const { editor, state } = makeEditor(
+			doc(
+				paragraph(null, overlappingCommented("shared", "c1", "pending-u1-1")),
+			),
+		)
+		deletePendingCommentMarks(editor, "u1")
+
+		const ids: string[] = []
+		state().doc.descendants((node) => {
+			if (!node.isText) return
+			for (const mark of node.marks) {
+				if (mark.type.name === COMMENT_MARK_NAME) {
+					ids.push(mark.attrs.commentId as string)
+				}
+			}
+		})
+		expect(ids).not.toContain("pending-u1-1")
+		expect(ids).toContain("c1")
 	})
 
 	it("reports a mark split across text nodes once", ({ expect }) => {

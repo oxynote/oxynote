@@ -83,6 +83,18 @@ export function commented(str: string, commentId: string): PMNode {
 	])
 }
 
+// two comments on the same text, which the non-excluding comment mark allows
+export function overlappingCommented(
+	str: string,
+	firstId: string,
+	secondId: string,
+): PMNode {
+	return schema.text(str, [
+		schema.marks[COMMENT_MARK_NAME].create({ commentId: firstId }),
+		schema.marks[COMMENT_MARK_NAME].create({ commentId: secondId }),
+	])
+}
+
 // a text node carrying both marks, standing in for a comment run that
 // another mark splits into several text nodes
 export function commentedAdded(str: string, commentId: string): PMNode {
