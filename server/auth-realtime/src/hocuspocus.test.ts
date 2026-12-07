@@ -2238,11 +2238,12 @@ describe("createHocuspocus", () => {
 					}),
 			),
 		}
+		const log = stubLog()
 		const { instance, closeUserConnections } = createHocuspocus({
 			auth,
 			store: stubStore(),
 			core: stubCore(),
-			log: stubLog(),
+			log,
 		})
 		const hooks = instance.configuration as unknown as ReturnType<
 			typeof createDocumentHooks
@@ -2265,7 +2266,11 @@ describe("createHocuspocus", () => {
 
 		await expect(
 			hooks.beforeHandleMessage({ connection, context }),
-		).rejects.toThrow("connections closed during the handshake")
+		).rejects.toBeInstanceOf(LoggedError)
+		expect.soft(log.error).toHaveBeenCalledWith(
+			expect.anything(),
+			"beforeHandleMessage failed: connections closed during the handshake",
+		)
 		expect.soft(connection.readOnly).toBe(true)
 		expect.soft(connection.webSocket.close.mock.calls).toEqual([
 			[4205, "Reset Connection"],
