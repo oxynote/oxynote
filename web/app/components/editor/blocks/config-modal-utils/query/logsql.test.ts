@@ -328,6 +328,18 @@ describe("useLogsQLQueryExtension", () => {
 			expect(captured.fieldsParams?.value?.q).toBe("app:checkout")
 		})
 
+		it("leaves line comments out of the narrowing filters", async ({
+			expect,
+		}) => {
+			const { complete, captured } = makeComplete()
+
+			await complete("app:checkout # note\nenv:prod level:¦")
+
+			expect(captured.fieldValuesParams?.value?.q).toBe(
+				"app:checkout and env:prod",
+			)
+		})
+
 		it.for([
 			{ name: "an exact match", doc: "level:=¦" },
 			{ name: "a list of values", doc: "level:in(a, ¦)" },

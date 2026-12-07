@@ -231,7 +231,11 @@ function lookupScope(node: SyntaxNode, text: string) {
 	const others: string[] = []
 
 	for (let c = and.firstChild; c; c = c.nextSibling) {
-		if (c.name !== "LogicOperator" && (node.from < c.from || node.to > c.to)) {
+		if (
+			c.name !== "LogicOperator" &&
+			c.name !== "LineComment" &&
+			(node.from < c.from || node.to > c.to)
+		) {
 			others.push(text.slice(c.from, c.to))
 		}
 	}
