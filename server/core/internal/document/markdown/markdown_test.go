@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/strutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -26,6 +27,7 @@ func Test_convert(t *testing.T) {
 		Src     string
 		MDX     bool
 		Name    string
+		Tags    []string
 		Content string
 		Losses  []loss
 	}{
@@ -108,8 +110,8 @@ func Test_convert(t *testing.T) {
 		"Front matter title names the page": {
 			Src:     "---\ntitle: Doc\ntags: [a]\n---\n# Heading\n",
 			Name:    "Doc",
+			Tags:    []string{"a"},
 			Content: `[{"type":"heading","attrs":{"level":1},"content":[{"type":"text","text":"Heading"}]}]`,
-			Losses:  []loss{{Kind: LossFrontMatterKeys, Line: 1}},
 		},
 		"Invalid front matter stays Markdown": {
 			Src: "---\n: [\n---\nText",
@@ -637,6 +639,7 @@ func Test_convert(t *testing.T) {
 			p := convert([]byte(c.Src), c.MDX)
 
 			assert.Equal(t, c.Name, p.Name)
+			assert.Equal(t, c.Tags, p.Tags)
 			assert.Equal(t, document.BlockNodeDoc, p.Content.Type)
 			assert.JSONEq(t, c.Content, blocksJSON(t, p.Content.Content))
 			assert.Equal(t, c.Losses, p.Losses)
@@ -686,6 +689,7 @@ func Test_converter_splitFrontMatter(t *testing.T) {
 	cc := map[string]struct {
 		Src    string
 		Name   string
+		Tags   []string
 		Rest   string
 		Losses []loss
 	}{
@@ -703,9 +707,50 @@ func Test_converter_splitFrontMatter(t *testing.T) {
 			Rest: "\n\n\nx",
 		},
 		"Title and other keys": {
-			Src:    "---\ntitle: T\ntags: [a]\n---\nx",
+			Src:    "---\ntitle: T\nauthor: a\n---\nx",
 			Name:   "T",
 			Rest:   "\n\n\n\nx",
+			Losses: []loss{{Kind: LossFrontMatterKeys, Line: 1}},
+		},
+		"Tags only": {
+			Src:  "---\ntags: [a, b]\n---\nx",
+			Tags: []string{"a", "b"},
+			Rest: "\n\n\nx",
+		},
+		"Tags one per line": {
+			Src:  "---\ntags:\n  - a\n  - b\n---\nx",
+			Tags: []string{"a", "b"},
+			Rest: "\n\n\n\n\nx",
+		},
+		"Tags as one name": {
+			Src:  "---\ntags: a\n---\nx",
+			Tags: []string{"a"},
+			Rest: "\n\n\nx",
+		},
+		"Tags split on commas": {
+			Src:  "---\ntags: a, b\n---\nx",
+			Tags: []string{"a", "b"},
+			Rest: "\n\n\nx",
+		},
+		"Tags without a value": {
+			Src:  "---\ntags:\n---\nx",
+			Rest: "\n\n\nx",
+		},
+		"Tags and other keys": {
+			Src:    "---\ntags: [a]\nauthor: b\n---\nx",
+			Tags:   []string{"a"},
+			Rest:   "\n\n\n\nx",
+			Losses: []loss{{Kind: LossFrontMatterKeys, Line: 1}},
+		},
+		"Tags partly skipped": {
+			Src:    "---\ntags: [a, {b: c}]\n---\nx",
+			Tags:   []string{"a"},
+			Rest:   "\n\n\nx",
+			Losses: []loss{{Kind: LossFrontMatterKeys, Line: 1}},
+		},
+		"Tags of the wrong type": {
+			Src:    "---\ntags: {a: b}\n---\nx",
+			Rest:   "\n\n\nx",
 			Losses: []loss{{Kind: LossFrontMatterKeys, Line: 1}},
 		},
 		"Title that is not text": {
@@ -726,8 +771,9 @@ func Test_converter_splitFrontMatter(t *testing.T) {
 
 			conv := &converter{}
 
-			name, rest := conv.splitFrontMatter(c.Src)
+			name, tags, rest := conv.splitFrontMatter(c.Src)
 			assert.Equal(t, c.Name, name)
+			assert.Equal(t, c.Tags, tags)
 			assert.Equal(t, c.Rest, rest)
 			assert.Equal(t, c.Losses, conv.losses)
 		})
@@ -1665,5 +1711,91 @@ func dropUIDs(t *testing.T, b map[string]any) {
 
 	for _, child := range content {
 		dropUIDs(t, child.(map[string]any))
+	}
+}
+
+func Test_frontMatterTags(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Value  any
+		Result []string
+		All    bool
+	}{
+		"No value": {
+			All: true,
+		},
+		"List": {
+			Value:  []any{"a", "b"},
+			Result: []string{"a", "b"},
+			All:    true,
+		},
+		"One name": {
+			Value:  "a",
+			Result: []string{"a"},
+			All:    true,
+		},
+		"Names split on commas": {
+			Value:  "a, b,c",
+			Result: []string{"a", "b", "c"},
+			All:    true,
+		},
+		"Commas inside a list item": {
+			Value:  []any{"a, b"},
+			Result: []string{"a, b"},
+			All:    true,
+		},
+		"White space and a leading hash": {
+			Value:  []any{" #a ", "##b", "# c"},
+			Result: []string{"a", "#b", "c"},
+			All:    true,
+		},
+		"Nested name": {
+			Value:  []any{"area/team"},
+			Result: []string{"area/team"},
+			All:    true,
+		},
+		"Empty names": {
+			Value:  "a, , #",
+			Result: []string{"a"},
+			All:    true,
+		},
+		"Names that differ only in case": {
+			Value:  []any{"Ops", "ops", "OPS"},
+			Result: []string{"Ops"},
+			All:    true,
+		},
+		"Numbers": {
+			Value:  []any{2024, 1.5},
+			Result: []string{"2024", "1.5"},
+			All:    true,
+		},
+		"Name too long": {
+			Value:  []any{"a", strings.Repeat("é", tag.MaxNameLength+1)},
+			Result: []string{"a"},
+		},
+		"Longest name": {
+			Value:  []any{strings.Repeat("é", tag.MaxNameLength)},
+			Result: []string{strings.Repeat("é", tag.MaxNameLength)},
+			All:    true,
+		},
+		"Item that is not a name": {
+			Value:  []any{"a", true, map[string]any{"b": "c"}, nil},
+			Result: []string{"a"},
+		},
+		"Value of the wrong type": {
+			Value: map[string]any{"a": "b"},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			tags, all := frontMatterTags(c.Value)
+
+			assert.Equal(t, c.Result, tags)
+			assert.Equal(t, c.All, all)
+		})
 	}
 }
