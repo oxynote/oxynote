@@ -552,12 +552,15 @@ func Test_skipReason(t *testing.T) {
 		Reason SkipReason
 		Skip   bool
 	}{
-		"Plain file":     {Name: "a/b.md"},
-		"Parent path":    {Name: "a/../../b.md", Reason: SkipUnsafePath, Skip: true},
-		"Backslash":      {Name: `a\b.md`, Reason: SkipUnsafePath, Skip: true},
-		"Symlink":        {Name: "a.md", Mode: fs.ModeSymlink, Reason: SkipSymlink, Skip: true},
-		"Dot folder":     {Name: ".gitbook/a.md", Reason: SkipHidden, Skip: true},
-		"macOS metadata": {Name: "__MACOSX/a.md", Reason: SkipHidden, Skip: true},
+		"Plain file":                    {Name: "a/b.md"},
+		"Parent path":                   {Name: "a/../../b.md", Reason: SkipUnsafePath, Skip: true},
+		"Backslash":                     {Name: `a\b.md`, Reason: SkipUnsafePath, Skip: true},
+		"Symlink":                       {Name: "a.md", Mode: fs.ModeSymlink, Reason: SkipSymlink, Skip: true},
+		"Dot folder":                    {Name: ".gitbook/a.md", Reason: SkipHidden, Skip: true},
+		"macOS metadata":                {Name: "__MACOSX/a.md", Reason: SkipHidden, Skip: true},
+		"GitBook assets":                {Name: "docs/.gitbook/assets/a.png"},
+		"GitBook assets folder name":    {Name: ".gitbook/assets", Reason: SkipHidden, Skip: true},
+		"Hidden file in GitBook assets": {Name: ".gitbook/assets/.DS_Store", Reason: SkipHidden, Skip: true},
 	}
 
 	for cn, c := range cc {
