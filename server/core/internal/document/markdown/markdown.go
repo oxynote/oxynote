@@ -485,7 +485,7 @@ func (c *converter) newList(n *ast.List, task bool, start int) document.Block {
 }
 
 // fencedCode converts a fenced code block. A mermaid fence becomes a
-// diagram.
+// diagram, and so does a mermaidjs fence, which Outline writes.
 func (c *converter) fencedCode(n *ast.FencedCodeBlock) document.Block {
 	var info []string
 	if n.Info != nil {
@@ -501,7 +501,7 @@ func (c *converter) fencedCode(n *ast.FencedCodeBlock) document.Block {
 	switch {
 	case len(info) == 0 || info[0] == "":
 		return newCodeBlock(document.BlockNodeCodeBlock, nil, code)
-	case strings.EqualFold(info[0], "mermaid"):
+	case strings.EqualFold(info[0], "mermaid"), strings.EqualFold(info[0], "mermaidjs"):
 		return newCodeBlock(document.BlockNodeMermaidBlock, nil, code)
 	default:
 		return newCodeBlock(document.BlockNodeCodeBlock, pickerLanguage(info[0]), code)
