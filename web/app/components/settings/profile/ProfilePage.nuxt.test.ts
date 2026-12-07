@@ -259,6 +259,10 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 			expect(calls).toHaveLength(1)
 		}, WAIT_FOR_OPTIONS)
 		expect(calls[0]?.body).toEqual({ name: value })
+		// the toast lands after the refetches that follow the update
+		await vi.waitFor(() => {
+			expect(toast.custom).toHaveBeenCalledTimes(1)
+		}, WAIT_FOR_OPTIONS)
 	})
 
 	it("rejects a username with characters outside the allowed set", async ({
@@ -347,6 +351,9 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 		await vi.waitFor(() => {
 			expect(toast.custom).toHaveBeenCalledTimes(1)
 		}, WAIT_FOR_OPTIONS)
+		expect(toastTitle()).toBe(
+			t("settings.profile.success-messages.image.title"),
+		)
 	})
 
 	it("warns when the avatar upload fails", async ({ expect }) => {
@@ -458,6 +465,17 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 		})
 	})
 })
+
+// showToastMessage hands vue-sonner a render function, so the toast's
+// props only exist once that is called
+function toastTitle() {
+	const render = vi.mocked(toast.custom).mock.calls[0]?.[0]
+	if (typeof render !== "function") {
+		throw new Error("toast.custom was not called with a render function")
+	}
+
+	return (render as () => { props: { title?: string } })().props.title
+}
 
 // happy-dom does not let a test click through a real file dialog, so the
 // picked file is put on the input directly before its change handler runs
