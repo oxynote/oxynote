@@ -1075,6 +1075,10 @@ func Test_converter_fencedCode(t *testing.T) {
 			Src:    "```Mermaid\ngraph\n```",
 			Result: `{"type":"mermaidBlock","content":[{"type":"text","text":"graph"}]}`,
 		},
+		"Outline mermaid": {
+			Src:    "```mermaidjs\ngraph\n```",
+			Result: `{"type":"mermaidBlock","content":[{"type":"text","text":"graph"}]}`,
+		},
 		"Language alias": {
 			Src:    "```yml\na: 1\n```",
 			Result: `{"type":"codeBlock","attrs":{"language":"yaml"},"content":[{"type":"text","text":"a: 1"}]}`,
