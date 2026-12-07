@@ -45,7 +45,7 @@ func Test_UntilFound(t *testing.T) {
 		},
 		"Context cancelled": {
 			Context: func() context.Context {
-				ctx, cancel := context.WithCancel(context.Background())
+				ctx, cancel := context.WithCancel(t.Context())
 				cancel()
 
 				return ctx
@@ -62,7 +62,7 @@ func Test_UntilFound(t *testing.T) {
 
 			ctx := c.Context
 			if ctx == nil {
-				ctx = context.Background()
+				ctx = t.Context()
 			}
 
 			var calls int
@@ -111,7 +111,7 @@ func Test_Retry(t *testing.T) {
 		},
 		"Context cancelled": {
 			Context: func() context.Context {
-				ctx, cancel := context.WithCancel(context.Background())
+				ctx, cancel := context.WithCancel(t.Context())
 				cancel()
 
 				return ctx
@@ -129,7 +129,7 @@ func Test_Retry(t *testing.T) {
 
 			ctx := c.Context
 			if ctx == nil {
-				ctx = context.Background()
+				ctx = t.Context()
 			}
 
 			var calls int

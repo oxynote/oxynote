@@ -31,7 +31,7 @@ func Test_ValueStore_Start(t *testing.T) {
 
 	vs := &ValueStore[any]{}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
 	done := make(chan struct{})
@@ -151,7 +151,7 @@ func Test_ValueStore_Set(t *testing.T) {
 				expireAfter: expireAfter,
 			}
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.Cancelled {
@@ -262,7 +262,7 @@ func Test_ValueStore_Get(t *testing.T) {
 				expireAfter: time.Hour * 168,
 			}
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.Cancelled {
@@ -348,7 +348,7 @@ func Test_ValueStore_Delete(t *testing.T) {
 				expireAfter: time.Hour * 168,
 			}
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.Cancelled {

@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
@@ -34,12 +33,7 @@ func annotations(e tools.Entry) *mcp.ToolAnnotations {
 // model sees the tool's own error text and can self-correct.
 func (h *Handler) toolHandler(e tools.Entry) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := req.Params.Arguments
-		if len(args) == 0 {
-			args = json.RawMessage("{}")
-		}
-
-		out, err := e.Tool.Run(ctx, args)
+		out, err := e.Tool.Run(ctx, req.Params.Arguments)
 		if err != nil {
 			//nolint:nilerr // execution failures are isError results, not protocol errors
 			return &mcp.CallToolResult{

@@ -46,9 +46,9 @@ deletes write none.
 ## Files and hooks
 
 Files live at `organizations/{org}/documents/{doc}/files/{fileId}`. The id
-is a nanoid the editor mints per upload, not the block uid, and an id that
-already has a row is refused with 409, so a history entry keeps its object
-when a block's file is replaced. `GET
+is a nanoid the editor mints per upload, or core per imported file, not
+the block uid, and an id that already has a row is refused with 409, so a
+history entry keeps its object when a block's file is replaced. `GET
 /api/documents/{id}/files/{fileId}-{fileName}` cuts the 21-char nanoid off
 the front and ignores the name. The key is an S3 object key or a path
 under the storage directory (`internal/storage/{s3,fs}`). Reclamation is

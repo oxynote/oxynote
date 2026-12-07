@@ -22,6 +22,7 @@ import {
 	type ApplyResult,
 	type Operation,
 } from "./operations.js"
+import { checkDocument } from "./validate.js"
 
 // the packaged desktop app loads its pages from this origin. It is trusted
 // here and not through the env, because that list also feeds Better Auth's
@@ -849,6 +850,51 @@ export function createRoutes({
 			}
 		},
 	)
+
+	// core checks documents it writes without the editor, such as
+	// imported pages, against the schema here. It is service-to-service
+	// only and blocked at the front door, like the routes above. It sits
+	// outside /internal/documents/, because a static path beside that
+	// tree's parameter routes makes Hono fall back to its TrieRouter, and
+	// that router does not match the /auth/** mount.
+	app.post("/internal/content/check", async (c) => {
+		let body: unknown
+		try {
+			body = await c.req.json()
+		} catch {
+			return c.json({ error: "invalid request body" }, 400)
+		}
+
+		const documents =
+			body && typeof body === "object"
+				? (body as { documents?: unknown }).documents
+				: undefined
+
+		if (!Array.isArray(documents)) {
+			return c.json(
+				{ error: "documents array is required" },
+				400,
+			)
+		}
+
+		const errors: { index: number; message: string }[] = []
+
+		documents.forEach((document: unknown, index) => {
+			try {
+				checkDocument(document)
+			} catch (err) {
+				errors.push({
+					index,
+					message:
+						err instanceof Error
+							? err.message
+							: String(err),
+				})
+			}
+		})
+
+		return c.json({ errors }, 200)
+	})
 
 	return app
 }

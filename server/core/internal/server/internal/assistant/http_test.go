@@ -31,7 +31,7 @@ func TestMain(m *testing.M) {
 func dial(t *testing.T, srv *httptest.Server) *websocket.Conn {
 	t.Helper()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
 	conn, resp, err := websocket.Dial(ctx, srv.URL, &websocket.DialOptions{
@@ -128,7 +128,7 @@ func Test_Handler_HandleChat(t *testing.T) {
 			RoleCalls: 1,
 			Chats:     1,
 			Client: func(t *testing.T, conn *websocket.Conn) {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 				defer cancel()
 
 				_, _, err := conn.Read(ctx)
@@ -157,7 +157,7 @@ func Test_Handler_HandleChat(t *testing.T) {
 			Client: func(t *testing.T, conn *websocket.Conn) {
 				defer conn.Close(websocket.StatusNormalClosure, "") //nolint:errcheck // already closed by the server
 
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 				defer cancel()
 
 				// a failed chat closes the socket with an internal error status.
@@ -191,7 +191,7 @@ func Test_Handler_HandleChat(t *testing.T) {
 				RoleCalls: 1,
 				Chats:     1,
 				Client: func(t *testing.T, conn *websocket.Conn) {
-					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 					defer cancel()
 
 					require.NoError(t, conn.Write(ctx, websocket.MessageText, []byte(`{"type":"hello"}`)))
@@ -310,7 +310,7 @@ func Test_wsConn_Read(t *testing.T) {
 	}{
 		"Client message is returned": {
 			Do: func(t *testing.T, conn *websocket.Conn) {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 				defer cancel()
 
 				require.NoError(t, conn.Write(ctx, websocket.MessageText, []byte(`{"a":1}`)))
@@ -386,7 +386,7 @@ func Test_wsConn_Read(t *testing.T) {
 			resCh := make(chan readResult, 1)
 
 			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 				defer cancel()
 
 				data, err := wc.Read(ctx)
@@ -425,7 +425,7 @@ func Test_wsConn_WriteJSON(t *testing.T) {
 	}{
 		"Concurrent writes all arrive intact": {
 			Do: func(t *testing.T, wc *wsConn, conn *websocket.Conn) {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 				defer cancel()
 
 				var wg sync.WaitGroup
@@ -460,7 +460,7 @@ func Test_wsConn_WriteJSON(t *testing.T) {
 				// callback, which is what ends the chat loop above it.
 				require.NoError(t, wc.conn.CloseNow())
 
-				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 				defer cancel()
 
 				wc.WriteJSON(ctx, struct{}{})

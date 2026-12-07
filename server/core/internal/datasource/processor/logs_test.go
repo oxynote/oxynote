@@ -1129,7 +1129,7 @@ func Test_PageLogs(t *testing.T) {
 				return
 			}
 
-			res, err := PageLogs(context.Background(), fetch, c.Range, c.Page, c.Unit)
+			res, err := PageLogs(t.Context(), fetch, c.Range, c.Page, c.Unit)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -1322,7 +1322,7 @@ func walkLogs(t *testing.T, fetch LogsFetcher, tr TimeRange, page LogsPage, unit
 	var lines []LogLine
 
 	for {
-		res, err := PageLogs(context.Background(), fetch, tr, page, unit)
+		res, err := PageLogs(t.Context(), fetch, tr, page, unit)
 		require.NoError(t, err)
 
 		lines = append(lines, res.Lines...)

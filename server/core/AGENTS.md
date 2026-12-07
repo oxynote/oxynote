@@ -198,9 +198,10 @@ hook maps constraint violations → user errors; an empty result is a bare
   transacts, calls the domain and responds.
 - A session handler's first statement is `auth.RequireSession(h.log, w, r)`.
   Decoding only through `DecodeJSON`, `DecodeForm`, `ParseQuery`,
-  `ExtractTargetID`; responding only through `Respond` and `RespondError`,
-  then `return`. Mutations 204, creates 201 + Location. Handlers never build
-  error payloads.
+  `ExtractTargetID`, except a streamed upload whose file names carry
+  folders, which reads its own parts; responding only through `Respond`
+  and `RespondError`, then `return`. Mutations 204, creates 201 +
+  Location. Handlers never build error payloads.
 - `ws.go` holds only `Bind*` methods: subscribe to a domain callback on the
   first subscriber, unsubscribe on the last, republish inline anonymous
   payloads. Topics are registered next to the router as
@@ -308,6 +309,7 @@ dependency.
 `cancel()` from inside a mock. `time.Sleep` is a last resort with a comment.
 Logging is asserted, not mocked: `slog.NewTextHandler` over a `bytes.Buffer`
 (`testutil.NewBuffer()` for concurrent paths); `slog.DiscardHandler` where
-logs don't matter. Use `context.Background()`, not `t.Context()`.
+logs don't matter. Use `t.Context()`, except in `t.Cleanup`, which runs
+after it is cancelled.
 
 **Hygiene.** Golden files in `testdata/`. `t.Helper()` in named helpers.

@@ -126,7 +126,7 @@ func Test_Index_SearchGroups(t *testing.T) {
 			"p1": other.Block("p1", "paragraph", "shipment"),
 		},
 	} {
-		require.NoError(t, idx.ReplaceBranch(context.Background(), branchID, entries))
+		require.NoError(t, idx.ReplaceBranch(t.Context(), branchID, entries))
 	}
 
 	// the hits come back with the highlighted text.
@@ -177,7 +177,7 @@ func Test_Index_SearchGroups(t *testing.T) {
 		Query:    "shipment",
 	}.fingerprint()))
 
-	cancelled, cancel := context.WithCancel(context.Background())
+	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	cc := map[string]struct {
@@ -330,7 +330,7 @@ func Test_Index_SearchGroups(t *testing.T) {
 
 			ctx := c.Context
 			if ctx == nil {
-				ctx = context.Background()
+				ctx = t.Context()
 			}
 
 			res, err := idx.SearchGroups(ctx, c.Query)

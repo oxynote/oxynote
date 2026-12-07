@@ -67,7 +67,7 @@ func Test_Handler_addResources(t *testing.T) {
 				},
 			},
 			Result:                 map[string]string{},
-			FetchDocumentTreeCalls: _serverBuilds,
+			FetchDocumentTreeCalls: 1,
 		},
 		// each document is listed on its default branch.
 		"Documents listed depth-first": {
@@ -90,7 +90,7 @@ func Test_Handler_addResources(t *testing.T) {
 				_resourceURIPrefix + parentID.String() + _resourceBranchSegment + parentBranchID.String(): "Parent",
 				_resourceURIPrefix + childID.String() + _resourceBranchSegment + childBranchID.String():   "Child",
 			},
-			FetchDocumentTreeCalls: _serverBuilds,
+			FetchDocumentTreeCalls: 1,
 		},
 		// without the read scope no resources are registered and the
 		// document tree is never even fetched.
@@ -251,7 +251,7 @@ func Test_Handler_readDocument(t *testing.T) {
 
 			hdl := &Handler{log: slog.New(slog.DiscardHandler)}
 
-			res, err := hdl.readDocument(stubSet(c.ToolsDB, org.RoleEditor))(context.Background(), &mcp.ReadResourceRequest{
+			res, err := hdl.readDocument(stubSet(c.ToolsDB, org.RoleEditor))(t.Context(), &mcp.ReadResourceRequest{
 				Params: &mcp.ReadResourceParams{URI: c.URI},
 			})
 

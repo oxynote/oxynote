@@ -203,7 +203,7 @@ func Test_Manager_FetchTree(t *testing.T) {
 
 			m, _ := newTestManager(c.DB)
 
-			res, err := m.FetchTree(context.Background(), _org, _user)
+			res, err := m.FetchTree(t.Context(), _org, _user)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Result, res)
 
@@ -271,7 +271,7 @@ func Test_Manager_CreateGroup(t *testing.T) {
 
 			m, rec := newTestManager(c.DB)
 
-			res, err := m.CreateGroup(context.Background(), c.Inp, _org, _user)
+			res, err := m.CreateGroup(t.Context(), c.Inp, _org, _user)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Result, res)
 			assert.Len(t, c.DB.CreateVariableGroupCalls(), c.Creates)
@@ -369,7 +369,7 @@ func Test_Manager_UpdateGroup(t *testing.T) {
 
 			m, rec := newTestManager(c.DB)
 
-			err := m.UpdateGroup(context.Background(), _group.ID, c.Inp, _org)
+			err := m.UpdateGroup(t.Context(), _group.ID, c.Inp, _org)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, c.DB.FetchVariableGroupCalls(), c.Fetches)
 			assert.Len(t, rec.changes, c.Changes)
@@ -460,7 +460,7 @@ func Test_Manager_MoveGroup(t *testing.T) {
 
 			m, rec := newTestManager(c.DB)
 
-			err := m.MoveGroup(context.Background(), c.Inp, _org)
+			err := m.MoveGroup(t.Context(), c.Inp, _org)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, c.DB.FetchVariableGroupsCalls(), 1)
 			assert.Len(t, rec.changes, c.Changes)
@@ -517,7 +517,7 @@ func Test_Manager_DeleteGroup(t *testing.T) {
 
 			m, rec := newTestManager(c.DB)
 
-			err := m.DeleteGroup(context.Background(), _group.ID, _org)
+			err := m.DeleteGroup(t.Context(), _group.ID, _org)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, c.DB.FetchVariableGroupCalls(), 1)
 			assert.Len(t, c.DB.DeleteVariableGroupCalls(), c.Deletes)
@@ -605,7 +605,7 @@ func Test_Manager_CreateVariable(t *testing.T) {
 
 			m, rec := newTestManager(c.DB)
 
-			res, err := m.CreateVariable(context.Background(), c.Inp, _org, _user)
+			res, err := m.CreateVariable(t.Context(), c.Inp, _org, _user)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, c.DB.FetchVariableGroupCalls(), c.GroupFetches)
 			assert.Len(t, c.DB.FetchVariableCalls(), c.Fetches)
@@ -928,7 +928,7 @@ func Test_Manager_UpdateVariable(t *testing.T) {
 
 			m, rec := newTestManager(c.DB)
 
-			err := m.UpdateVariable(context.Background(), _textVariable.ID, c.Inp, _org)
+			err := m.UpdateVariable(t.Context(), _textVariable.ID, c.Inp, _org)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, c.DB.FetchVariableCalls(), c.Fetches)
 			assert.Len(t, c.DB.FetchVariableGroupCalls(), c.GroupFetches)
@@ -1071,7 +1071,7 @@ func Test_Manager_MoveVariable(t *testing.T) {
 
 			m, rec := newTestManager(c.DB)
 
-			err := m.MoveVariable(context.Background(), c.Inp, _org)
+			err := m.MoveVariable(t.Context(), c.Inp, _org)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, c.DB.FetchVariableCalls(), 1)
 			assert.Len(t, c.DB.FetchVariableGroupCalls(), c.GroupFetches)
@@ -1131,7 +1131,7 @@ func Test_Manager_DeleteVariable(t *testing.T) {
 
 			m, rec := newTestManager(c.DB)
 
-			err := m.DeleteVariable(context.Background(), _textVariable.ID, _org)
+			err := m.DeleteVariable(t.Context(), _textVariable.ID, _org)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, c.DB.FetchVariableCalls(), 1)
 			assert.Len(t, c.DB.DeleteVariableCalls(), c.Deletes)
@@ -1211,7 +1211,7 @@ func Test_Manager_SetDefaultValue(t *testing.T) {
 
 			m, rec := newTestManager(c.DB)
 
-			err := m.SetDefaultValue(context.Background(), _builtinVariable.ID, c.Value, _org)
+			err := m.SetDefaultValue(t.Context(), _builtinVariable.ID, c.Value, _org)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, c.DB.FetchVariableCalls(), 1)
 			assert.Len(t, rec.changes, c.Changes)
@@ -1276,7 +1276,7 @@ func Test_Manager_SetValue(t *testing.T) {
 
 			m, rec := newTestManager(c.DB)
 
-			err := m.SetValue(context.Background(), _listVariable.ID, c.Value, _org, _user)
+			err := m.SetValue(t.Context(), _listVariable.ID, c.Value, _org, _user)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, c.DB.FetchVariableCalls(), 1)
 			assert.Empty(t, rec.changes)
@@ -1331,7 +1331,7 @@ func Test_Manager_ResetValue(t *testing.T) {
 
 			m, rec := newTestManager(c.DB)
 
-			err := m.ResetValue(context.Background(), _textVariable.ID, _org, _user)
+			err := m.ResetValue(t.Context(), _textVariable.ID, _org, _user)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, c.DB.FetchVariableCalls(), 1)
 			assert.Len(t, c.DB.DeleteVariableValueCalls(), c.Deletes)

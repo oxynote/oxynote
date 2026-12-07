@@ -5,7 +5,7 @@
 import { registerEndpoint } from "@nuxt/test-utils/runtime"
 import type { EntryKey } from "@pinia/colada"
 import { getQuery, readBody, type H3Event } from "h3"
-import { expect as staticExpect } from "vitest"
+import { expect as staticExpect, vi } from "vitest"
 import { effectScope, type EffectScope } from "vue"
 
 const scopes: EffectScope[] = []
@@ -170,4 +170,75 @@ export const ANY_DATE = staticExpect.any(Date) as unknown as Date
 
 export function matchingString(pattern: RegExp): string {
 	return staticExpect.stringMatching(pattern) as string
+}
+
+// a stand-in for XMLHttpRequest that a test drives by hand: it records
+// what was sent and settles only when told to
+export class FakeXMLHttpRequest {
+	method = ""
+	url = ""
+	withCredentials = false
+	responseType = ""
+	status = 0
+	response: unknown = null
+	body: FormData | null = null
+	abortCalls = 0
+	upload = new EventTarget()
+	private events = new EventTarget()
+
+	open(method: string, url: string) {
+		this.method = method
+		this.url = url
+	}
+
+	send(body: FormData) {
+		this.body = body
+	}
+
+	abort() {
+		this.abortCalls++
+		this.events.dispatchEvent(new Event("abort"))
+	}
+
+	addEventListener(type: string, listener: EventListener) {
+		this.events.addEventListener(type, listener)
+	}
+
+	progress(loaded: number, total: number, lengthComputable = true) {
+		this.upload.dispatchEvent(
+			Object.assign(new Event("progress"), { loaded, total, lengthComputable }),
+		)
+	}
+
+	finishUpload() {
+		this.upload.dispatchEvent(new Event("load"))
+	}
+
+	respond(status: number, response: unknown) {
+		this.status = status
+		this.response = response
+		this.events.dispatchEvent(new Event("load"))
+	}
+
+	failToConnect() {
+		this.events.dispatchEvent(new Event("error"))
+	}
+}
+
+// replaces the global XMLHttpRequest with FakeXMLHttpRequest. The array
+// fills with each request as it is made.
+export function stubXMLHttpRequest(): FakeXMLHttpRequest[] {
+	const requests: FakeXMLHttpRequest[] = []
+
+	vi.stubGlobal(
+		"XMLHttpRequest",
+		class extends FakeXMLHttpRequest {
+			constructor() {
+				super()
+				requests.push(this)
+			}
+		},
+	)
+
+	return requests
 }

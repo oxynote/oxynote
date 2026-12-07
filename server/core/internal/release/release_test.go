@@ -104,7 +104,7 @@ func Test_Checker_Start(t *testing.T) {
 
 	// the context is cancelled up front, so Start runs its first check and
 	// returns instead of waiting for the next one.
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	NewChecker(slog.New(slog.DiscardHandler), client, _testOpts).Start(ctx)
@@ -196,7 +196,7 @@ func Test_Checker_check(t *testing.T) {
 				opts:   _testOpts,
 			}
 
-			ch.check(context.Background())
+			ch.check(t.Context())
 
 			assert.Equal(t, c.Result, ch.Latest())
 
@@ -297,7 +297,7 @@ func Test_Checker_fetch(t *testing.T) {
 				opts:   opts,
 			}
 
-			res, err := ch.fetch(context.Background())
+			res, err := ch.fetch(t.Context())
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Calls, mt.GetTotalCallCount())
 

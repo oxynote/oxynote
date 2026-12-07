@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -29,7 +28,7 @@ func Test_newOpenRouter(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			cm, err := newOpenRouter(context.Background(), c.Opts)
+			cm, err := newOpenRouter(t.Context(), c.Opts)
 
 			require.NoError(t, err)
 			require.NotNil(t, cm)

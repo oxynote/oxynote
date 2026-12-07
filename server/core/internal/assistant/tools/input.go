@@ -12,6 +12,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/apps/github"
 	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/edit"
+	"github.com/oxynote/oxynote/server/core/internal/assistant/markup"
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
@@ -53,6 +54,10 @@ var _errCyclicParent = errors.New("a document cannot be moved under itself or on
 // document does not hold. The message names the read that lists the
 // current uids, since a stale uid is the usual cause.
 var _errUnknownBlock = errors.New("no block with that uid in this document; call get_document for the current uids")
+
+// _errUnreadBlock is what a write reports when the caller's base is
+// missing or does not hold the block.
+var _errUnreadBlock = errors.New("this write changes a block your last get_document of the branch does not hold, or that read has expired; call get_document for the branch, then send the write again built on what it returns")
 
 // _errUnknownParent is what a create or move reports for a parent id
 // that names no document in the organisation. It says where the ids the
@@ -125,6 +130,9 @@ type Deps struct {
 	// offload retrieves results parked outside the conversation.
 	offload OffloadReader
 
+	// bases holds each caller's base of a branch.
+	bases BaseStore
+
 	// orgID scopes every tool call to one organization.
 	orgID string
 
@@ -151,6 +159,7 @@ func NewDeps(
 	tree TreeNotifier,
 	tags TagNotifier,
 	offload OffloadReader,
+	bases BaseStore,
 	orgID string,
 	actor activity.Actor,
 ) *Deps {
@@ -172,6 +181,7 @@ func NewDeps(
 		tree:            tree,
 		tags:            tags,
 		offload:         offload,
+		bases:           bases,
 		orgID:           orgID,
 		actor:           actor,
 	}
@@ -397,20 +407,108 @@ func (i *input) FetchDocumentBranches(documentID xid.ID) ([]document.BranchSumma
 	return branches, nil
 }
 
-// FetchDocumentBlock finds one block of the branch by uid, in the
-// persisted content.
-func (i *input) FetchDocumentBlock(documentID, branchID xid.ID, blockUID string) (document.Block, error) {
-	doc, err := i.FetchBranch(documentID, branchID)
-	if err != nil {
-		return document.Block{}, fmt.Errorf("fetching content: %w", err)
+// UpsertBase stores content as the caller's base of the branch, so a
+// later write can tell what the caller changed.
+func (i *input) UpsertBase(branchID xid.ID, content document.RootBlock) error {
+	if err := i.bases.Set(i.ctx, i.baseKey(branchID), content); err != nil {
+		return fmt.Errorf("storing the base: %w", err)
 	}
 
-	b, ok := doc.Content.FindByUID(blockUID)
+	return nil
+}
+
+// FetchLiveBranch returns the document on the branch as its editors hold
+// it now. The realtime service stores their edits a few seconds late, so
+// it is asked to store them first.
+func (i *input) FetchLiveBranch(documentID, branchID xid.ID) (*document.Document, error) {
+	if err := i.applier.Flush(i.ctx, documentID, branchID); err != nil {
+		return nil, fmt.Errorf("flushing the branch: %w", err)
+	}
+
+	delete(i.branches, branchID)
+
+	return i.FetchBranch(documentID, branchID)
+}
+
+// UpsertBaseBlock stores b in the caller's base of the branch, in place of
+// the block with its uid. A base without that block gets b at its end,
+// in place of any blocks inside b, and a missing base starts with b alone.
+func (i *input) UpsertBaseBlock(branchID xid.ID, b document.Block) error {
+	content, err := i.bases.Get(i.ctx, i.baseKey(branchID))
+	if err != nil {
+		if !errutil.IsNotFound(err) {
+			return fmt.Errorf("fetching the base: %w", err)
+		}
+
+		content = &document.RootBlock{Type: document.BlockNodeDoc}
+	}
+
+	if uid, ok := b.UID(); ok {
+		if _, found := content.FindByUID(uid); found {
+			return i.UpsertBase(branchID, edit.Replace(uid, b, document.Block{}).Replay(*content))
+		}
+	}
+
+	// the base may hold blocks inside b from an earlier read, and it
+	// must hold one copy of each.
+	for _, id := range markup.IDs([]document.Block{b}) {
+		*content = edit.Delete(id).Replay(*content)
+	}
+
+	content.Content = append(content.Content, b)
+
+	return i.UpsertBase(branchID, *content)
+}
+
+// FetchBaseBlock returns stored as the caller's base of the branch holds
+// it. It refuses a block the base does not hold.
+func (i *input) FetchBaseBlock(branchID xid.ID, stored document.Block) (document.Block, error) {
+	content, err := i.bases.Get(i.ctx, i.baseKey(branchID))
+	if err != nil {
+		if errutil.IsNotFound(err) {
+			return document.Block{}, _errUnreadBlock
+		}
+
+		return document.Block{}, fmt.Errorf("fetching the base: %w", err)
+	}
+
+	uid, ok := stored.UID()
 	if !ok {
-		return document.Block{}, fmt.Errorf("block %s: %w", blockUID, _errUnknownBlock)
+		return document.Block{}, _errUnreadBlock
+	}
+
+	b, ok := content.FindByUID(uid)
+	if !ok || b.Type != stored.Type {
+		return document.Block{}, _errUnreadBlock
 	}
 
 	return b, nil
+}
+
+// updateBase replays ops onto the caller's base of the branch, since the
+// caller knows what it wrote. Without a base there is nothing to update.
+func (i *input) updateBase(branchID xid.ID, ops []edit.Operation) error {
+	content, err := i.bases.Get(i.ctx, i.baseKey(branchID))
+	if err != nil {
+		if errutil.IsNotFound(err) {
+			return nil
+		}
+
+		return fmt.Errorf("fetching the base: %w", err)
+	}
+
+	for _, op := range ops {
+		*content = op.Replay(*content)
+	}
+
+	return i.UpsertBase(branchID, *content)
+}
+
+// baseKey returns the store key of the caller's base of the branch. It
+// holds the client id, so two MCP clients of one user keep separate
+// bases.
+func (i *input) baseKey(branchID xid.ID) string {
+	return strings.Join([]string{string(i.actor.Kind), i.actor.UserID.String, i.actor.ClientID.String, branchID.String()}, "/")
 }
 
 // DescendantCount reports how many documents sit under the named one at
@@ -478,8 +576,9 @@ func (i *input) FetchDocumentChildren(parentID null.Value[xid.ID]) (document.Sum
 	return children, nil
 }
 
-// CreateDocument inserts the document, its maintainer row and its
-// search job in one transaction, after checking the parent exists.
+// CreateDocument inserts the document, its first history entry,
+// its maintainer row and its search job in one transaction,
+// after checking the parent exists.
 func (i *input) CreateDocument(doc document.Document) error {
 	if doc.ParentID.Valid {
 		if err := i.db.CheckDocumentExists(i.ctx, doc.ParentID.V, i.orgID); err != nil {
@@ -500,6 +599,16 @@ func (i *input) CreateDocument(doc document.Document) error {
 
 	if err := tx.InsertDocument(i.ctx, doc); err != nil {
 		return fmt.Errorf("inserting document: %w", err)
+	}
+
+	if err := tx.RecordDocumentBranchHistoryEntry(
+		i.ctx,
+		doc.BranchID,
+		i.orgID,
+		i.actor.UserID,
+		true,
+	); err != nil {
+		return fmt.Errorf("recording history entry: %w", err)
 	}
 
 	if err := tx.InsertDocumentActivityEntries(i.ctx, activity.NewDocumentCreated(i.actor, doc)); err != nil {
@@ -688,6 +797,15 @@ func (i *input) ApplyEdit(documentID, branchID xid.ID, ops []edit.Operation) err
 	// correct. A batch applies whole or not at all, so nothing landed.
 	if err := res.Err(len(ops)); err != nil {
 		return fmt.Errorf("applying edit: %w", err)
+	}
+
+	// the edit landed, so failing the call would make the caller send it
+	// again.
+	if err := i.updateBase(branchID, ops); err != nil {
+		i.log.Error(
+			"cannot update the base",
+			slog.String("error", err.Error()),
+		)
 	}
 
 	i.log.Debug(
@@ -1470,6 +1588,16 @@ type Tx interface {
 		doc document.Document,
 		tagID xid.ID,
 	) error
+
+	// RecordDocumentBranchHistoryEntry should record the branch as it
+	// stands, with its hooks.
+	RecordDocumentBranchHistoryEntry(
+		ctx context.Context,
+		branchID xid.ID,
+		organizationID string,
+		by null.String,
+		boundary bool,
+	) error
 }
 
 // HookManager runs hook writes.
@@ -1588,4 +1716,21 @@ type EditApplier interface {
 	// outcome. A tool's writes are a person's, never core's own, so
 	// this package always asks for an ordinary one.
 	Apply(ctx context.Context, documentID, branchID xid.ID, ops []edit.Operation, actor activity.Actor, system bool) (edit.Result, error)
+
+	// Flush should have the realtime service store what the editors of
+	// the branch hold, returning once core has it.
+	Flush(ctx context.Context, documentID, branchID xid.ID) error
+}
+
+// BaseStore holds each caller's base of a branch: what it last read or
+// wrote.
+//
+//go:generate ../../../scripts/codegen/mock -t internal BaseStore base_store
+type BaseStore interface {
+	// Set should store the content under the key.
+	Set(ctx context.Context, key string, content document.RootBlock) error
+
+	// Get should return the content stored under the key, or an error
+	// errutil.IsNotFound recognises.
+	Get(ctx context.Context, key string) (*document.RootBlock, error)
 }

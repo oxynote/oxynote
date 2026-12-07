@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/oxynote/oxynote/server/core/internal/document"
 )
@@ -19,14 +18,6 @@ var (
 	_leadingBreak  = regexp.MustCompile(`^[ \t]*\r?\n[ \t\r\n]*`)
 	_trailingBreak = regexp.MustCompile(`\r?\n[ \t\r\n]*$`)
 )
-
-// _linkScheme matches the scheme a link starts with.
-var _linkScheme = regexp.MustCompile(`^([a-z][a-z0-9+.-]*):`)
-
-// _unsafeLinkSchemes are the schemes a written link may not use: the
-// editor opens a link as it is, so these would run code or open a local
-// file on a click. Any other scheme is a link someone may have stored.
-var _unsafeLinkSchemes = map[string]bool{"javascript": true, "vbscript": true, "data": true, "file": true}
 
 // run is a stretch of text sharing its visible marks.
 type run struct {
@@ -78,7 +69,7 @@ func textRuns(nodes []node, marks []document.Mark) ([]run, error) {
 		m := document.Mark{Type: markType}
 
 		if n.name == _tagLink {
-			if scheme := linkScheme(n.attrs[_attrHref]); _unsafeLinkSchemes[scheme] {
+			if scheme := document.LinkScheme(n.attrs[_attrHref]); document.IsUnsafeLinkScheme(scheme) {
 				return nil, fmt.Errorf("line %d: a link cannot use %s:; link to a web address instead", n.line, scheme)
 			}
 
@@ -103,25 +94,6 @@ func textRuns(nodes []node, marks []document.Mark) ([]run, error) {
 	}
 
 	return runs, nil
-}
-
-// linkScheme returns the lowercase scheme href starts with, or "" for a
-// path. Browsers ignore white space and control characters in a scheme,
-// so they are dropped before reading it.
-func linkScheme(href string) string {
-	cleaned := strings.Map(func(r rune) rune {
-		if r <= ' ' {
-			return -1
-		}
-
-		return r
-	}, strings.ToLower(href))
-
-	if m := _linkScheme.FindStringSubmatch(cleaned); m != nil {
-		return m[1]
-	}
-
-	return ""
 }
 
 // collapseWhiteSpace drops a line break at either end of the text and

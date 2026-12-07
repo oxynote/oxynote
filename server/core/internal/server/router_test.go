@@ -197,6 +197,7 @@ func Test_Server_router(t *testing.T) {
 		"GET /variables/tree/":                           orgCore.RoleViewer,
 		"POST /data-sources/":                            orgCore.RoleAdmin,
 		"POST /documents/":                               orgCore.RoleEditor,
+		"POST /documents/import":                         orgCore.RoleEditor,
 		"POST /documents/{documentId}/branches/{branchId}/blocks/{blockUid}/run": orgCore.RoleViewer,
 		"POST /documents/{documentId}/branches/{branchId}/reviewers/":            orgCore.RoleEditor,
 		"POST /documents/{documentId}/branches/{branchId}/tags/":                 orgCore.RoleEditor,
@@ -379,7 +380,7 @@ func stubRoleServer(t *testing.T, db *DBMock) *Server {
 
 	s.handlers.github = github.NewHandler(s.log, nil, githubMan)
 	s.handlers.slack = slack.NewHandler(s.log, nil, nil, slackMan)
-	s.handlers.document = document.NewHandler(s.log, db, nil, nil, nil, nil, nil)
+	s.handlers.document = document.NewHandler(s.log, db, nil, nil, nil, nil, nil, nil, "", "")
 
 	return s
 }

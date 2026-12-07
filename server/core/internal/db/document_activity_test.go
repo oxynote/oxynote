@@ -66,7 +66,7 @@ func prepDocumentActivityEntries(t *testing.T, db *DB, count int, fn func(int, *
 
 		res[i] = e
 
-		require.NoError(t, db.InsertDocumentActivityEntries(context.Background(), e))
+		require.NoError(t, db.InsertDocumentActivityEntries(t.Context(), e))
 	}
 
 	return res
@@ -83,7 +83,7 @@ func fetchStoredDocumentActivityEntries(t *testing.T, db *DB, organizationID str
 		MustSql()
 
 	entries := []activity.Entry{}
-	require.NoError(t, sqlx.SelectContext(context.Background(), db.sql, &entries, q, args...))
+	require.NoError(t, sqlx.SelectContext(t.Context(), db.sql, &entries, q, args...))
 
 	return entries
 }
@@ -126,11 +126,11 @@ func Test_agent_InsertDocumentActivityEntries(t *testing.T) {
 
 	// error
 	dup := e
-	require.Error(t, db.InsertDocumentActivityEntries(context.Background(), dup))
+	require.Error(t, db.InsertDocumentActivityEntries(t.Context(), dup))
 
 	// success
 	e.ID = xid.New()
-	require.NoError(t, db.InsertDocumentActivityEntries(context.Background(), e))
+	require.NoError(t, db.InsertDocumentActivityEntries(t.Context(), e))
 	assert.Len(t, fetchStoredDocumentActivityEntries(t, db, e.OrganizationID, e.BranchID), 2)
 }
 
@@ -214,7 +214,7 @@ func Test_agent_insertDocumentActivityEntries(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.insertDocumentActivityEntries(context.Background(), db.sql, c.Entries...)
+			err := db.insertDocumentActivityEntries(t.Context(), db.sql, c.Entries...)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil || len(c.Result) == 0 {
@@ -445,7 +445,7 @@ func Test_agent_RecordDocumentContentEdit(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.RecordDocumentContentEdit(context.Background(), c.Doc, c.Editors)
+			err := db.RecordDocumentContentEdit(t.Context(), c.Doc, c.Editors)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -524,7 +524,7 @@ func Test_agent_RecordDocumentTagChange(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.RecordDocumentTagChange(context.Background(), actor, activity.TypeTagAssigned, c.Doc, c.TagID)
+			err := db.RecordDocumentTagChange(t.Context(), actor, activity.TypeTagAssigned, c.Doc, c.TagID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -613,7 +613,7 @@ func Test_agent_FetchDocumentActivityEntries(t *testing.T) {
 
 						var err error
 
-						page, err = db.FetchDocumentActivityEntries(context.Background(), entries[0].BranchID, entries[0].OrganizationID, qr)
+						page, err = db.FetchDocumentActivityEntries(t.Context(), entries[0].BranchID, entries[0].OrganizationID, qr)
 						require.NoError(t, err)
 
 						walked = append(walked, page.Entries...)
@@ -731,9 +731,9 @@ func Test_agent_FetchDocumentActivityEntries(t *testing.T) {
 			edited := c
 			edited.Content = comment.Content{"text": "edited"}
 			edited.UpdatedAt = null.TimeFrom(c.CreatedAt.Add(time.Minute))
-			_, err := db.UpdateDocumentComment(context.Background(), edited)
+			_, err := db.UpdateDocumentComment(t.Context(), edited)
 			require.NoError(t, err)
-			require.NoError(t, db.DeleteDocumentComment(context.Background(), c.ID, c.DocumentID, c.OrganizationID))
+			require.NoError(t, db.DeleteDocumentComment(t.Context(), c.ID, c.DocumentID, c.OrganizationID))
 
 			entries[0].Subject = replyRev
 			entries[1].Subject = rev
@@ -754,7 +754,7 @@ func Test_agent_FetchDocumentActivityEntries(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -840,7 +840,7 @@ func Test_agent_attachDocumentActivitySubjects(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -934,7 +934,7 @@ func Test_agent_fetchDocumentActivitySubjects(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {

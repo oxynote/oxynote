@@ -84,8 +84,8 @@ func prepDocumentComments(t *testing.T, db *DB, count int, fn func(int, *comment
 		// a live comment has a revision of its text. A deleted one has no
 		// text to record.
 		if c.Content != nil {
-			require.NoError(t, sqlutil.WrapTx(context.Background(), db.sql, func(tx *sqlx.Tx) error {
-				return db.recordDocumentCommentRevision(context.Background(), tx, comment.NewRevision(c))
+			require.NoError(t, sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
+				return db.recordDocumentCommentRevision(t.Context(), tx, comment.NewRevision(c))
 			}))
 		}
 	}
@@ -103,7 +103,7 @@ func fetchStoredDocumentComment(t *testing.T, db *DB, id xid.ID) comment.Comment
 		MustSql()
 
 	var c comment.Comment
-	require.NoError(t, sqlx.GetContext(context.Background(), db.sql, &c, q, args...))
+	require.NoError(t, sqlx.GetContext(t.Context(), db.sql, &c, q, args...))
 
 	return c
 }
@@ -118,7 +118,7 @@ func fetchStoredDocumentCommentReply(t *testing.T, db *DB, id xid.ID) comment.Re
 		MustSql()
 
 	var r comment.Reply
-	require.NoError(t, sqlx.GetContext(context.Background(), db.sql, &r, q, args...))
+	require.NoError(t, sqlx.GetContext(t.Context(), db.sql, &r, q, args...))
 
 	return r
 }
@@ -179,8 +179,8 @@ func prepDocumentCommentReplies(t *testing.T, db *DB, count int, fn func(int, *c
 		// a live reply has a revision of its text. A deleted one has no
 		// text to record.
 		if r.Content != nil {
-			require.NoError(t, sqlutil.WrapTx(context.Background(), db.sql, func(tx *sqlx.Tx) error {
-				return db.recordDocumentCommentReplyRevision(context.Background(), tx, comment.NewReplyRevision(r))
+			require.NoError(t, sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
+				return db.recordDocumentCommentReplyRevision(t.Context(), tx, comment.NewReplyRevision(r))
 			}))
 		}
 	}
@@ -240,18 +240,18 @@ func Test_agent_InsertDocumentComment(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			rev, err := db.InsertDocumentComment(context.Background(), c.Comment)
+			rev, err := db.InsertDocumentComment(t.Context(), c.Comment)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
 				return
 			}
 
-			newest, err := db.FetchNewestDocumentCommentRevision(context.Background(), c.Comment.ID, c.Comment.OrganizationID)
+			newest, err := db.FetchNewestDocumentCommentRevision(t.Context(), c.Comment.ID, c.Comment.OrganizationID)
 			require.NoError(t, err)
 			assert.Equal(t, newest, rev)
 
-			res, err := db.FetchDocumentComment(context.Background(), c.Comment.ID, c.Comment.DocumentID, c.Comment.OrganizationID)
+			res, err := db.FetchDocumentComment(t.Context(), c.Comment.ID, c.Comment.DocumentID, c.Comment.OrganizationID)
 			require.NoError(t, err)
 			testutil.AssertFilterEqual(t, &c.Comment, res)
 		})
@@ -306,18 +306,18 @@ func Test_agent_InsertDocumentCommentReply(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			rev, err := db.InsertDocumentCommentReply(context.Background(), c.Reply)
+			rev, err := db.InsertDocumentCommentReply(t.Context(), c.Reply)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
 				return
 			}
 
-			newest, err := db.FetchNewestDocumentCommentReplyRevision(context.Background(), c.Reply.ID, c.Reply.OrganizationID)
+			newest, err := db.FetchNewestDocumentCommentReplyRevision(t.Context(), c.Reply.ID, c.Reply.OrganizationID)
 			require.NoError(t, err)
 			assert.Equal(t, newest, rev)
 
-			res, err := db.FetchDocumentCommentReply(context.Background(), c.Reply.ID, c.Reply.CommentID, c.Reply.OrganizationID)
+			res, err := db.FetchDocumentCommentReply(t.Context(), c.Reply.ID, c.Reply.CommentID, c.Reply.OrganizationID)
 			require.NoError(t, err)
 			testutil.AssertFilterEqual(t, &c.Reply, res)
 		})
@@ -434,7 +434,7 @@ func Test_agent_FetchDocumentComment(t *testing.T) {
 				ag = c.Agent
 			}
 
-			res, err := ag.FetchDocumentComment(context.Background(), c.ID, c.DocumentID, c.OrganizationID)
+			res, err := ag.FetchDocumentComment(t.Context(), c.ID, c.DocumentID, c.OrganizationID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -451,7 +451,7 @@ func Test_agent_FetchDocumentCommentReply(t *testing.T) {
 	db := prepTempDB(t)
 
 	// error - not found
-	res, err := db.FetchDocumentCommentReply(context.Background(), xid.New(), xid.New(), "non-existent-org-id")
+	res, err := db.FetchDocumentCommentReply(t.Context(), xid.New(), xid.New(), "non-existent-org-id")
 	testutil.AssertEqualError(t, sql.ErrNoRows, err)
 	assert.Nil(t, res)
 
@@ -461,14 +461,14 @@ func Test_agent_FetchDocumentCommentReply(t *testing.T) {
 		r.DeletedAt = null.TimeFrom(timeutil.Now().Truncate(time.Second))
 	})[0]
 
-	res, err = db.FetchDocumentCommentReply(context.Background(), deleted.ID, deleted.CommentID, deleted.OrganizationID)
+	res, err = db.FetchDocumentCommentReply(t.Context(), deleted.ID, deleted.CommentID, deleted.OrganizationID)
 	testutil.AssertEqualError(t, sql.ErrNoRows, err)
 	assert.Nil(t, res)
 
 	// success
 	r := prepDocumentCommentReplies(t, db, 1, nil)[0]
 
-	res, err = db.FetchDocumentCommentReply(context.Background(), r.ID, r.CommentID, r.OrganizationID)
+	res, err = db.FetchDocumentCommentReply(t.Context(), r.ID, r.CommentID, r.OrganizationID)
 	assert.NoError(t, err)
 	testutil.AssertFilterEqual(t, &r, res)
 }
@@ -494,7 +494,7 @@ func Test_agent_UpdateDocumentComment(t *testing.T) {
 		},
 		"Deleted comment": func(t *testing.T, db *DB) tcase {
 			c := prepDocumentComments(t, db, 1, nil)[0]
-			require.NoError(t, db.DeleteDocumentComment(context.Background(), c.ID, c.DocumentID, c.OrganizationID))
+			require.NoError(t, db.DeleteDocumentComment(t.Context(), c.ID, c.DocumentID, c.OrganizationID))
 
 			c.Content = comment.Content{"text": "edited after the delete"}
 
@@ -513,7 +513,7 @@ func Test_agent_UpdateDocumentComment(t *testing.T) {
 			resolved.ResolvedBy = null.StringFrom(users[0])
 			resolved.ResolvedAt = null.TimeFrom(timeutil.Now().Truncate(time.Second))
 
-			changed, err := db.UpdateDocumentCommentStatus(context.Background(), resolved)
+			changed, err := db.UpdateDocumentCommentStatus(t.Context(), resolved)
 			require.NoError(t, err)
 			require.True(t, changed)
 
@@ -549,7 +549,7 @@ func Test_agent_UpdateDocumentComment(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -563,11 +563,11 @@ func Test_agent_UpdateDocumentComment(t *testing.T) {
 				return
 			}
 
-			newest, err := db.FetchNewestDocumentCommentRevision(context.Background(), c.Comment.ID, c.Comment.OrganizationID)
+			newest, err := db.FetchNewestDocumentCommentRevision(t.Context(), c.Comment.ID, c.Comment.OrganizationID)
 			require.NoError(t, err)
 			assert.Equal(t, newest, rev)
 
-			res, err := db.FetchDocumentComment(context.Background(), c.Comment.ID, c.Comment.DocumentID, c.Comment.OrganizationID)
+			res, err := db.FetchDocumentComment(t.Context(), c.Comment.ID, c.Comment.DocumentID, c.Comment.OrganizationID)
 			require.NoError(t, err)
 			testutil.AssertFilterEqual(t, &c.Result, res)
 		})
@@ -620,7 +620,7 @@ func Test_agent_UpdateDocumentCommentStatus(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -636,7 +636,7 @@ func Test_agent_UpdateDocumentCommentStatus(t *testing.T) {
 
 			assert.Equal(t, c.Changed, changed)
 
-			res, err := db.FetchDocumentComment(context.Background(), c.Comment.ID, c.Comment.DocumentID, c.Comment.OrganizationID)
+			res, err := db.FetchDocumentComment(t.Context(), c.Comment.ID, c.Comment.DocumentID, c.Comment.OrganizationID)
 			require.NoError(t, err)
 			testutil.AssertFilterEqual(t, &c.Comment, res)
 
@@ -645,7 +645,7 @@ func Test_agent_UpdateDocumentCommentStatus(t *testing.T) {
 			var revisions int
 
 			require.NoError(t, sqlx.GetContext(
-				context.Background(),
+				t.Context(),
 				db.sql,
 				&revisions,
 				`SELECT COUNT(*) FROM document_comment_revisions WHERE fk_document_comment_id = $1`,
@@ -675,7 +675,7 @@ func Test_agent_UpdateDocumentCommentReply(t *testing.T) {
 		},
 		"Deleted reply": func(t *testing.T, db *DB) tcase {
 			r := prepDocumentCommentReplies(t, db, 1, nil)[0]
-			require.NoError(t, db.DeleteDocumentCommentReply(context.Background(), r.ID, r.CommentID, r.OrganizationID))
+			require.NoError(t, db.DeleteDocumentCommentReply(t.Context(), r.ID, r.CommentID, r.OrganizationID))
 
 			r.Content = comment.Content{"text": "edited after the delete"}
 
@@ -705,7 +705,7 @@ func Test_agent_UpdateDocumentCommentReply(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -719,11 +719,11 @@ func Test_agent_UpdateDocumentCommentReply(t *testing.T) {
 				return
 			}
 
-			newest, err := db.FetchNewestDocumentCommentReplyRevision(context.Background(), c.Reply.ID, c.Reply.OrganizationID)
+			newest, err := db.FetchNewestDocumentCommentReplyRevision(t.Context(), c.Reply.ID, c.Reply.OrganizationID)
 			require.NoError(t, err)
 			assert.Equal(t, newest, rev)
 
-			res, err := db.FetchDocumentCommentReply(context.Background(), c.Reply.ID, c.Reply.CommentID, c.Reply.OrganizationID)
+			res, err := db.FetchDocumentCommentReply(t.Context(), c.Reply.ID, c.Reply.CommentID, c.Reply.OrganizationID)
 			require.NoError(t, err)
 			testutil.AssertFilterEqual(t, &c.Reply, res)
 		})
@@ -758,7 +758,7 @@ func Test_agent_DeleteDocumentComment(t *testing.T) {
 		},
 		"Already deleted": func(t *testing.T, db *DB) tcase {
 			c := prepDeleted(t, db)
-			require.NoError(t, db.DeleteDocumentComment(context.Background(), c.ID, c.DocumentID, c.OrganizationID))
+			require.NoError(t, db.DeleteDocumentComment(t.Context(), c.ID, c.DocumentID, c.OrganizationID))
 
 			return tcase{
 				Comment: c,
@@ -779,7 +779,7 @@ func Test_agent_DeleteDocumentComment(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -801,7 +801,7 @@ func Test_agent_DeleteDocumentComment(t *testing.T) {
 			c.Comment.DeletedAt = stored.DeletedAt
 			testutil.AssertFilterEqual(t, c.Comment, stored)
 
-			res, err := db.FetchDocumentComment(context.Background(), c.Comment.ID, c.Comment.DocumentID, c.Comment.OrganizationID)
+			res, err := db.FetchDocumentComment(t.Context(), c.Comment.ID, c.Comment.DocumentID, c.Comment.OrganizationID)
 			testutil.AssertEqualError(t, sql.ErrNoRows, err)
 			assert.Nil(t, res)
 		})
@@ -836,7 +836,7 @@ func Test_agent_DeleteDocumentCommentReply(t *testing.T) {
 		},
 		"Already deleted": func(t *testing.T, db *DB) tcase {
 			r := prepDeleted(t, db)
-			require.NoError(t, db.DeleteDocumentCommentReply(context.Background(), r.ID, r.CommentID, r.OrganizationID))
+			require.NoError(t, db.DeleteDocumentCommentReply(t.Context(), r.ID, r.CommentID, r.OrganizationID))
 
 			return tcase{
 				Reply: r,
@@ -857,7 +857,7 @@ func Test_agent_DeleteDocumentCommentReply(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -877,7 +877,7 @@ func Test_agent_DeleteDocumentCommentReply(t *testing.T) {
 			c.Reply.DeletedAt = stored.DeletedAt
 			testutil.AssertFilterEqual(t, c.Reply, stored)
 
-			res, err := db.FetchDocumentCommentReply(context.Background(), c.Reply.ID, c.Reply.CommentID, c.Reply.OrganizationID)
+			res, err := db.FetchDocumentCommentReply(t.Context(), c.Reply.ID, c.Reply.CommentID, c.Reply.OrganizationID)
 			testutil.AssertEqualError(t, sql.ErrNoRows, err)
 			assert.Nil(t, res)
 		})
@@ -1023,7 +1023,7 @@ func Test_agent_FetchDocumentCommentsByBranchID(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -1088,7 +1088,7 @@ func Test_agent_DeleteDocumentCommentsByBranchID(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -1102,7 +1102,7 @@ func Test_agent_DeleteDocumentCommentsByBranchID(t *testing.T) {
 				return
 			}
 
-			res, err := db.FetchDocumentCommentsByBranchID(context.Background(), c.Comments[0].BranchID, c.Comments[0].OrganizationID, false)
+			res, err := db.FetchDocumentCommentsByBranchID(t.Context(), c.Comments[0].BranchID, c.Comments[0].OrganizationID, false)
 			require.NoError(t, err)
 			assert.Empty(t, res)
 

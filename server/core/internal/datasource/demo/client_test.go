@@ -45,7 +45,7 @@ func Test_newEngine(t *testing.T) {
 	// a subquery with no step of its own is evaluated at the tick, so a
 	// ten minute window holds ten points.
 	q, err := newEngine().NewInstantQuery(
-		context.Background(),
+		t.Context(),
 		queryable{registry: newRegistry()},
 		nil,
 		"count_over_time("+_namespace+"deploy_confidence_index[10m:])",
@@ -55,7 +55,7 @@ func Test_newEngine(t *testing.T) {
 
 	defer q.Close()
 
-	res := q.Exec(context.Background())
+	res := q.Exec(t.Context())
 	require.NoError(t, res.Err)
 
 	v, ok := res.Value.(promql.Vector)
@@ -109,7 +109,7 @@ func Test_Client_TestConnection(t *testing.T) {
 	t.Parallel()
 
 	// the demo is this process, so the connection cannot be down.
-	cs, err := _client.TestConnection(context.Background())
+	cs, err := _client.TestConnection(t.Context())
 
 	require.NoError(t, err)
 	assert.Equal(t, processor.ConnectionStatusSuccess, cs)
@@ -120,7 +120,7 @@ func Test_Client_Metadata(t *testing.T) {
 
 	c := _client
 
-	res, err := c.Metadata(context.Background())
+	res, err := c.Metadata(t.Context())
 	require.NoError(t, err)
 	require.NotNil(t, res)
 
@@ -164,7 +164,7 @@ func Test_Client_QueryRange(t *testing.T) {
 			Query: name,
 			Range: tr,
 			Context: func() context.Context {
-				ctx, cancel := context.WithCancel(context.Background())
+				ctx, cancel := context.WithCancel(t.Context())
 				cancel()
 
 				return ctx
@@ -220,7 +220,7 @@ func Test_Client_QueryRange(t *testing.T) {
 			Range:  tr,
 			Series: 3,
 			Check: func(t *testing.T, first *processor.PrometheusQueryResult) {
-				second, err := c.QueryRange(context.Background(), stale, tr)
+				second, err := c.QueryRange(t.Context(), stale, tr)
 				require.NoError(t, err)
 
 				// the same window answers bit-identically, which is what
@@ -236,7 +236,7 @@ func Test_Client_QueryRange(t *testing.T) {
 				// and a window inside it answers the same values for the
 				// timestamps the two share: history does not depend on how
 				// it was asked for.
-				inner, err := c.QueryRange(context.Background(), stale, processor.TimeRange{
+				inner, err := c.QueryRange(t.Context(), stale, processor.TimeRange{
 					From: tr.From.Add(time.Hour),
 					To:   tr.To,
 				})
@@ -254,7 +254,7 @@ func Test_Client_QueryRange(t *testing.T) {
 
 			ctx := c2.Context
 			if ctx == nil {
-				ctx = context.Background()
+				ctx = t.Context()
 			}
 
 			res, err := c.QueryRange(ctx, c2.Query, c2.Range)
@@ -344,7 +344,7 @@ func Test_Client_LabelNames(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			res, err := _client.LabelNames(context.Background(), c.Matchers, tr)
+			res, err := _client.LabelNames(t.Context(), c.Matchers, tr)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Result, res)
 		})
@@ -405,7 +405,7 @@ func Test_Client_LabelValues(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			res, err := _client.LabelValues(context.Background(), c.Label, c.Matchers, tr)
+			res, err := _client.LabelValues(t.Context(), c.Label, c.Matchers, tr)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Result, res)
 		})
@@ -464,7 +464,7 @@ func Test_Client_Series(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			res, err := _client.Series(context.Background(), c.Matchers, tr)
+			res, err := _client.Series(t.Context(), c.Matchers, tr)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -589,7 +589,7 @@ func Test_welcomeDocumentQueries(t *testing.T) {
 			t.Run(q.Query, func(t *testing.T) {
 				t.Parallel()
 
-				res, err := c.QueryRange(context.Background(), q.Query, tr)
+				res, err := c.QueryRange(t.Context(), q.Query, tr)
 				require.NoError(t, err)
 
 				m := resultMatrix(t, res)

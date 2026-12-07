@@ -81,7 +81,7 @@ func Test_Observer_AfterAgent(t *testing.T) {
 
 			o := NewObserver(&LabellerMock{}, &WriterMock{}, history, nil)
 
-			ctx, err := o.AfterAgent(context.Background(), c.State)
+			ctx, err := o.AfterAgent(t.Context(), c.State)
 			require.NoError(t, err)
 			assert.NotNil(t, ctx)
 
@@ -167,13 +167,13 @@ func Test_Observer_WrapInvokableToolCall(t *testing.T) {
 			}
 
 			wrapped, err := o.WrapInvokableToolCall(
-				context.Background(),
+				t.Context(),
 				endpoint,
 				&adk.ToolContext{Name: string(tools.NameGetDocument), CallID: "1"},
 			)
 			require.NoError(t, err)
 
-			res, err := wrapped(context.Background(), `{"document_id":"d"}`)
+			res, err := wrapped(t.Context(), `{"document_id":"d"}`)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			// interrupts pause the tool rather than finish it, so they

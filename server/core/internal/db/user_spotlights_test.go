@@ -36,7 +36,7 @@ func Test_agent_UpsertUserSpotlights(t *testing.T) {
 		t.Helper()
 
 		require.NoError(t, db.UpsertUserSpotlights(
-			context.Background(),
+			t.Context(),
 			userID,
 			user.SpotlightsInput{Star: state},
 		))
@@ -94,7 +94,7 @@ func Test_agent_UpsertUserSpotlights(t *testing.T) {
 				Input:  user.SpotlightsInput{Star: user.SpotlightStateDismissed},
 				Result: user.Spotlights{Star: null.ValueFrom(user.SpotlightStateDismissed)},
 				Check: func(t *testing.T, db *DB) {
-					spotlights, err := db.FetchUserSpotlights(context.Background(), users[1])
+					spotlights, err := db.FetchUserSpotlights(t.Context(), users[1])
 					require.NoError(t, err)
 					assert.Equal(t, user.Spotlights{Star: null.ValueFrom(user.SpotlightStateShown)}, spotlights)
 				},
@@ -134,7 +134,7 @@ func Test_agent_UpsertUserSpotlights(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -148,7 +148,7 @@ func Test_agent_UpsertUserSpotlights(t *testing.T) {
 				return
 			}
 
-			spotlights, err := db.FetchUserSpotlights(context.Background(), c.UserID)
+			spotlights, err := db.FetchUserSpotlights(t.Context(), c.UserID)
 			require.NoError(t, err)
 			assert.Equal(t, c.Result, spotlights)
 
@@ -191,7 +191,7 @@ func Test_agent_FetchUserSpotlights(t *testing.T) {
 
 			for i, state := range []user.SpotlightState{user.SpotlightStateDismissed, user.SpotlightStateShown} {
 				require.NoError(t, db.UpsertUserSpotlights(
-					context.Background(),
+					t.Context(),
 					users[i],
 					user.SpotlightsInput{Star: state},
 				))
@@ -211,7 +211,7 @@ func Test_agent_FetchUserSpotlights(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -428,7 +428,7 @@ func Test_agent_FetchUserSpotlightActivity(t *testing.T) {
 				{UserID: otherID, Doc: docs[1], At: now},
 			} {
 				require.NoError(t, db.UpsertDocumentBranchView(
-					context.Background(),
+					t.Context(),
 					v.UserID,
 					organizationID,
 					v.Doc.BranchID,
@@ -460,7 +460,7 @@ func Test_agent_FetchUserSpotlightActivity(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {

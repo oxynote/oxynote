@@ -40,7 +40,7 @@ func Test_factory_CollectRuntimeMetrics(t *testing.T) {
 	// the bubble's clock moves only while every goroutine in it is blocked.
 	// So the deadline lets exactly one tick run and no real time passes.
 	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond*75)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond*75)
 		defer cancel()
 
 		assert.NotPanics(t, func() {

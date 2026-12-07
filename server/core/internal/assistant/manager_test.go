@@ -19,6 +19,7 @@ import (
 	protocolMock "github.com/oxynote/oxynote/server/core/internal/assistant/protocol/_mock"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 	toolsMock "github.com/oxynote/oxynote/server/core/internal/assistant/tools/_mock"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
@@ -224,6 +225,7 @@ func testManagerStores() (*Manager, *stores) {
 		checkpoints: persist.NewCheckpoints(log, st.blobs),
 		pendings:    persist.NewPendings(log, st.pendings),
 		offload:     persist.NewOffload(st.blobs),
+		bases:       memkit.NewValueStore[document.RootBlock](time.Hour),
 		metrics:     newMetrics(metricutil.NewFactory("test", prometheus.NewRegistry()), "claude"),
 		model:       stubChatModel(),
 		summary:     stubChatModel(),
@@ -287,11 +289,14 @@ func Test_NewManager(t *testing.T) {
 			assert.Nil(t, m.tags)
 
 			// the checkpoint and the offloaded results share one byte
-			// store, so three stores back the four persist types and
-			// the shared one is swept once.
-			require.Len(t, m.stores, 3)
+			// store, so three stores back the four persist types, and
+			// the bases add a fourth. The shared byte store is swept
+			// once.
+			require.Len(t, m.stores, 4)
 			assert.IsType(t, c.Blobs, m.stores[0])
 			assert.IsType(t, c.Values, m.stores[1])
+			assert.IsType(t, &memkit.ValueStore[document.RootBlock]{}, m.stores[3])
+			assert.Same(t, m.stores[3], m.bases)
 
 			// an unset summarization model falls back to the chat
 			// model, so summarization costs nothing to configure.
@@ -323,7 +328,7 @@ func Test_Manager_Start(t *testing.T) {
 		stores: []persist.Starter{stores[0], stores[1], stores[2]},
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
 	done := make(chan struct{})
@@ -600,7 +605,7 @@ func Test_Manager_Chat(t *testing.T) {
 			}
 			m.db = db
 
-			err := m.Chat(context.Background(), "org", "user", org.RoleEditor, c.Conn)
+			err := m.Chat(t.Context(), "org", "user", org.RoleEditor, c.Conn)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, c.Conn.ReadCalls(), c.Reads)

@@ -15,6 +15,8 @@
 package edit
 
 import (
+	"slices"
+
 	"github.com/oxynote/oxynote/server/core/internal/document"
 )
 
@@ -65,6 +67,11 @@ type Operation struct {
 	// prepend, and replace.
 	Block *document.Block `json:"block,omitempty"`
 
+	// Base is the block as the caller last read or wrote it; replace only.
+	// A node the replacement leaves as in Base keeps its live version, so
+	// a person's edit to it survives.
+	Base *document.Block `json:"base,omitempty"`
+
 	// Attrs holds the attributes to set; update_attrs only.
 	Attrs map[string]any `json:"attrs,omitempty"`
 
@@ -77,6 +84,49 @@ type Operation struct {
 	// Layout is the grid layout a move changes. It is empty for a move in
 	// the wide layout; move only.
 	Layout Layout `json:"layout,omitempty"`
+}
+
+// Replay returns content with o applied, as the caller that sent o now
+// knows it. Only insert, append, prepend, replace, delete and move change
+// it.
+func (o Operation) Replay(content document.RootBlock) document.RootBlock {
+	switch o.Kind {
+	case "insert":
+		// the caller may know only part of the document, so a block placed
+		// beside one it does not know goes at its end.
+		if _, found := content.FindByUID(o.ReferenceUID); !found {
+			return Append(*o.Block).Replay(content)
+		}
+
+		content.Content = rewrite(content.Content, o.ReferenceUID, func(ref document.Block) []document.Block {
+			if o.Position == PositionBefore || o.Position == PositionAbove {
+				return []document.Block{*o.Block, ref}
+			}
+
+			return []document.Block{ref, *o.Block}
+		})
+	case "append":
+		content.Content = append(slices.Clone(content.Content), *o.Block)
+	case "prepend":
+		content.Content = append([]document.Block{*o.Block}, content.Content...)
+	case "replace":
+		content.Content = rewrite(content.Content, o.BlockUID, func(document.Block) []document.Block {
+			return []document.Block{*o.Block}
+		})
+	case "delete":
+		content.Content = rewrite(content.Content, o.BlockUID, func(document.Block) []document.Block {
+			return nil
+		})
+	case "move":
+		moved, ok := content.FindByUID(o.BlockUID)
+		if !ok {
+			return content
+		}
+
+		return Insert(o.Position, o.ReferenceUID, moved).Replay(Delete(o.BlockUID).Replay(content))
+	}
+
+	return content
 }
 
 // Position is where an insert or move lands next to its reference block.
@@ -117,12 +167,14 @@ func Prepend(b document.Block) Operation {
 
 // Replace builds an operation that replaces the block identified by
 // blockUID with b. The replacement preserves the original position
-// in its parent and lands with the uids b carries.
-func Replace(blockUID string, b document.Block) Operation {
+// in its parent and lands with the uids b carries. base is the block as
+// the caller last read or wrote it.
+func Replace(blockUID string, b, base document.Block) Operation {
 	return Operation{
 		Kind:     "replace",
 		BlockUID: blockUID,
 		Block:    &b,
+		Base:     &base,
 	}
 }
 
@@ -189,4 +241,26 @@ func SetIcon(icon string) Operation {
 		Kind: "set_icon",
 		Icon: icon,
 	}
+}
+
+// rewrite returns blocks with the block uid names, at any depth, swapped
+// for the blocks f makes of it.
+func rewrite(blocks []document.Block, uid string, f func(document.Block) []document.Block) []document.Block {
+	out := make([]document.Block, 0, len(blocks))
+
+	for _, b := range blocks {
+		if id, ok := b.UID(); ok && id == uid {
+			out = append(out, f(b)...)
+
+			continue
+		}
+
+		if len(b.Content) > 0 {
+			b.Content = rewrite(b.Content, uid, f)
+		}
+
+		out = append(out, b)
+	}
+
+	return out
 }

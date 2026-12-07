@@ -109,7 +109,7 @@ func Test_Manager_Enqueue(t *testing.T) {
 
 			man := &Manager{queue: c.Queue}
 
-			err := man.Enqueue(context.Background(), tx, scope)
+			err := man.Enqueue(t.Context(), tx, scope)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			ff := c.Queue.EnqueueCalls()
@@ -231,20 +231,20 @@ func Test_Manager_processJob(t *testing.T) {
 				var expected []search.Block
 
 				for i, order := range c.Orders {
-					idx, err := search.Open(context.Background(), slog.New(slog.DiscardHandler), filepath.Join(t.TempDir(), "index"), emptySource{})
+					idx, err := search.Open(t.Context(), slog.New(slog.DiscardHandler), filepath.Join(t.TempDir(), "index"), emptySource{})
 					require.NoError(t, err)
 
 					// the branches to remove start out present, so the
 					// removals have something to do.
-					require.NoError(t, idx.ReplaceBranch(context.Background(), c.Seed.BranchID, search.Entries(*c.Seed)))
+					require.NoError(t, idx.ReplaceBranch(t.Context(), c.Seed.BranchID, search.Entries(*c.Seed)))
 
 					man := &Manager{db: c.DB, index: idx}
 
 					for _, j := range order {
-						require.NoError(t, man.processJob(context.Background(), c.Set[j]))
+						require.NoError(t, man.processJob(t.Context(), c.Set[j]))
 					}
 
-					blocks, err := idx.SearchDocumentBlocks(context.Background(), "org-1", "hello runbook", 50)
+					blocks, err := idx.SearchDocumentBlocks(t.Context(), "org-1", "hello runbook", 50)
 					require.NoError(t, err)
 					require.NoError(t, idx.Close())
 
@@ -266,7 +266,7 @@ func Test_Manager_processJob(t *testing.T) {
 
 				man := &Manager{db: c.DB, index: idx}
 
-				err := man.processJob(context.Background(), c.Job)
+				err := man.processJob(t.Context(), c.Job)
 
 				if c.Err != nil {
 					require.Error(t, err)
@@ -352,7 +352,7 @@ func Test_Manager_syncBranch(t *testing.T) {
 
 			man := &Manager{db: db, index: idx}
 
-			err := man.syncBranch(context.Background(), branchID)
+			err := man.syncBranch(t.Context(), branchID)
 
 			if c.Err != nil {
 				require.Error(t, err)
@@ -443,7 +443,7 @@ func Test_Manager_syncDocument(t *testing.T) {
 
 			man := &Manager{db: db, index: idx}
 
-			err := man.syncDocument(context.Background(), documentID)
+			err := man.syncDocument(t.Context(), documentID)
 
 			if c.Err != nil {
 				require.Error(t, err)

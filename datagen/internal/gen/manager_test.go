@@ -166,7 +166,7 @@ func Test_Manager_Run(t *testing.T) {
 	m := NewManager(fc, slog.New(slog.DiscardHandler))
 	m.interval = time.Hour
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 
 	stopCh := make(chan struct{})
 
@@ -259,7 +259,7 @@ func Test_Manager_Backfill(t *testing.T) {
 				m.g = c.Gatherer
 			}
 
-			err := m.Backfill(context.Background(), from, c.To, c.Writer)
+			err := m.Backfill(t.Context(), from, c.To, c.Writer)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			calls := c.Writer.WriteSamplesCalls()

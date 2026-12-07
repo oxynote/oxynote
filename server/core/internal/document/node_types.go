@@ -54,6 +54,21 @@ const (
 	// rendered with an icon and accent background.
 	BlockNodeCalloutBlock BlockNodeType = "calloutBlock"
 
+	// BlockNodeTable is a table block. Its first row is the header
+	// row.
+	BlockNodeTable BlockNodeType = "table"
+
+	// BlockNodeTableRow is one row of a table.
+	BlockNodeTableRow BlockNodeType = "tableRow"
+
+	// BlockNodeTableHeader is a cell of a table's header row. It
+	// holds paragraphs.
+	BlockNodeTableHeader BlockNodeType = "tableHeader"
+
+	// BlockNodeTableCell is a cell of a table's body row. It holds
+	// paragraphs.
+	BlockNodeTableCell BlockNodeType = "tableCell"
+
 	// BlockNodeCodeBlock is a fenced code block with language
 	// highlighting.
 	BlockNodeCodeBlock BlockNodeType = "codeBlock"

@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -156,7 +155,7 @@ func Test_New(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			cm, err := New(context.Background(), c.Opts)
+			cm, err := New(t.Context(), c.Opts)
 
 			testutil.RequireEqualError(t, c.Err, err)
 

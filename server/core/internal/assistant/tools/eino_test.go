@@ -111,7 +111,7 @@ func Test_readToolOutput_Exec(t *testing.T) {
 func Test_einoTool_Info(t *testing.T) {
 	t.Parallel()
 
-	info, err := newEinoTool(register[getDocument](), testDeps(nil, nil, nil)).Info(context.Background())
+	info, err := newEinoTool(register[getDocument](), testDeps(nil, nil, nil)).Info(t.Context())
 	require.NoError(t, err)
 
 	assert.Equal(t, string(NameGetDocument), info.Name)
@@ -162,7 +162,7 @@ func Test_einoTool_Run(t *testing.T) {
 			d := testDeps(db, nil, nil)
 			d.offload = &offloadReaderMock{read: func(string) (string, error) { return `{"stored":true}`, nil }}
 
-			out, err := newEinoTool(c.Tool, d).Run(context.Background(), json.RawMessage(c.Args))
+			out, err := newEinoTool(c.Tool, d).Run(t.Context(), json.RawMessage(c.Args))
 
 			assert.Empty(t, db.FetchDocumentByBranchIDCalls())
 			assert.Empty(t, db.FetchDocumentBranchesCalls())
@@ -236,7 +236,7 @@ func Test_einoTool_InvokableRun(t *testing.T) {
 			d := dataSourceDeps(t, runner)
 			db := d.db.(*DBMock)
 
-			res, err := newEinoTool(c.Tool, d).InvokableRun(context.Background(), c.Args)
+			res, err := newEinoTool(c.Tool, d).InvokableRun(t.Context(), c.Args)
 			require.NoError(t, err)
 
 			assert.Len(t, db.FetchDocumentTreeCalls(), c.FetchDocumentTreeCalls)
@@ -299,9 +299,9 @@ func Test_einoTool_Title(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			db := stubContentDB(nil)
+			db := stubContentDB()
 
-			got := newEinoTool(c.Tool, testDeps(db, nil, nil)).Title(context.Background(), json.RawMessage(c.Args))
+			got := newEinoTool(c.Tool, testDeps(db, nil, nil)).Title(t.Context(), json.RawMessage(c.Args))
 			assert.Len(t, db.FetchDocumentByBranchIDCalls(), c.FetchDocumentByBranchIDCalls)
 			assert.Empty(t, db.FetchDocumentBranchesCalls())
 			assert.Equal(t, c.Result, got)
@@ -353,7 +353,7 @@ func Test_einoTool_Summary(t *testing.T) {
 
 			db := stubDocumentDB()
 
-			got, err := newEinoTool(c.Tool, testDeps(db, nil, nil)).Summary(context.Background(), json.RawMessage(c.Args))
+			got, err := newEinoTool(c.Tool, testDeps(db, nil, nil)).Summary(t.Context(), json.RawMessage(c.Args))
 			assert.Len(t, db.FetchDocumentCalls(), c.FetchDocumentCalls)
 			assert.Len(t, db.FetchDocumentTreeCalls(), c.FetchDocumentTreeCalls)
 			testutil.AssertEqualError(t, c.Err, err)
@@ -396,7 +396,7 @@ func Test_Info_toEino(t *testing.T) {
 	got := map[string]any{}
 
 	for _, bt := range s.Tools() {
-		info, ierr := bt.Info(context.Background())
+		info, ierr := bt.Info(t.Context())
 		require.NoError(t, ierr)
 
 		raw, merr := json.Marshal(info)
@@ -413,7 +413,7 @@ func Test_Info_toEino(t *testing.T) {
 
 	// every session sends the whole tool list, and an MCP client keeps
 	// it in context, so it stays under about 7k tokens.
-	assert.Less(t, len(data), 32000, "the tool list has grown past its budget")
+	assert.Less(t, len(data), 32500, "the tool list has grown past its budget")
 
 	// a description change is meant to be reviewed as a golden diff, so
 	// the file is rewritten on request rather than by hand.

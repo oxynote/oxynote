@@ -8,7 +8,7 @@ const props = defineProps<{
 	}
 }>()
 const emit = defineEmits<{
-	(e: "create-new-item" | "open-settings" | "log-out"): void
+	(e: "create-new-item" | "open-settings" | "open-import" | "log-out"): void
 }>()
 
 const { changeColorTheme, color } = useAppearance()
@@ -94,6 +94,13 @@ const { canRoleEdit } = useAuthSession()
 						</ShadcnUiDropdownMenuItem>
 					</ShadcnUiDropdownMenuSubContent>
 				</ShadcnUiDropdownMenuSub>
+				<ShadcnUiDropdownMenuItem
+					v-if="canRoleEdit"
+					@click="$emit('open-import')"
+				>
+					<Icon name="mingcute:upload-line" class="shrink-0" />
+					{{ $t("sidebar.header.import") }}
+				</ShadcnUiDropdownMenuItem>
 				<ShadcnUiDropdownMenuSeparator />
 				<ShadcnUiDropdownMenuItem @click="$emit('log-out')">
 					<Icon name="lucide:log-out" class="shrink-0" />

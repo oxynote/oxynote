@@ -1066,7 +1066,7 @@ func Test_Handler_storeLogo(t *testing.T) {
 				publicURL: "loc",
 			}
 
-			location, err := hdl.storeLogo(context.Background(), "org1", _testPNG, "image/png")
+			location, err := hdl.storeLogo(t.Context(), "org1", _testPNG, "image/png")
 			testutil.AssertEqualError(t, c.Err, err)
 
 			for _, ch := range c.Checks {

@@ -70,7 +70,7 @@ func stubHookManager() *HookManagerMock {
 // holds the stub paragraph, the draft branch carries the test hook, and
 // every hook write is accepted.
 func stubHookDB() *DBMock {
-	db := stubContentDB(nil)
+	db := stubContentDB()
 	db.FetchDocumentHooksByBranchIDFunc = func(_ context.Context, branchID xid.ID, _ string) ([]hook.Hook, error) {
 		if branchID != _stubBranchID {
 			return []hook.Hook{}, nil

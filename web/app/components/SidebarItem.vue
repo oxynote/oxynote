@@ -180,7 +180,7 @@ function runAction(fn: PlainActionFn) {
 				:class="
 					cn(
 						props.item.disabled && 'pointer-events-none',
-						'flex items-center gap-1 group-data-dragged-on/sidebar-item:data-[placeholder-variant=false]:bg-drag-target/40 group-data-dragged-on/sidebar-item:data-[placeholder-variant=false]:hover:bg-drag-target/40 dark:group-data-dragged-on/sidebar-item:data-[placeholder-variant=false]:bg-drag-target dark:group-data-dragged-on/sidebar-item:data-[placeholder-variant=false]:hover:bg-drag-target',
+						'flex items-center gap-1 leading-4 group-data-dragged-on/sidebar-item:data-[placeholder-variant=false]:bg-drag-target/40 group-data-dragged-on/sidebar-item:data-[placeholder-variant=false]:hover:bg-drag-target/40 dark:group-data-dragged-on/sidebar-item:data-[placeholder-variant=false]:bg-drag-target dark:group-data-dragged-on/sidebar-item:data-[placeholder-variant=false]:hover:bg-drag-target',
 						'group-data-ghost/sidebar-item:bg-sidebar-accent group-data-ghost/sidebar-item:text-sidebar-accent-foreground',
 						'group-data-ghost/sidebar-item:data-[active=true]:bg-sidebar-accent group-data-ghost/sidebar-item:data-[active=true]:text-sidebar-accent-foreground',
 					)

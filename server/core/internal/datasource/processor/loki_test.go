@@ -416,7 +416,7 @@ func Test_Loki_TestConnection(t *testing.T) {
 
 			t.Cleanup(func() { assert.NoError(t, l.Close()) })
 
-			cs, err := l.TestConnection(context.Background())
+			cs, err := l.TestConnection(t.Context())
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -560,7 +560,7 @@ func Test_Loki_Logs(t *testing.T) {
 			t.Parallel()
 
 			if c.Handler != nil {
-				res, err := NewLoki(prepHTTPInput(t, "", c.Handler)).Logs(context.Background(), c.Query, c.Range, c.Page)
+				res, err := NewLoki(prepHTTPInput(t, "", c.Handler)).Logs(t.Context(), c.Query, c.Range, c.Page)
 				testutil.AssertEqualError(t, c.Err, err)
 
 				if err != nil {
@@ -584,7 +584,7 @@ func Test_Loki_Logs(t *testing.T) {
 					want := corpusWhere(c.Range, c.Match)
 
 					if c.WalkLimit == 0 {
-						res, err := l.Logs(context.Background(), c.Query, c.Range, c.Page)
+						res, err := l.Logs(t.Context(), c.Query, c.Range, c.Page)
 						require.NoError(t, err)
 						require.NotEmpty(t, res.Lines)
 
@@ -683,7 +683,7 @@ func Test_Loki_fetchLines(t *testing.T) {
 
 			fetch := NewLoki(prepHTTPInput(t, "", h)).fetchLines(`{a="b"}`)
 
-			lines, err := fetch(context.Background(), time.Unix(0, 0), time.Unix(0, 10), c.Limit, c.Order)
+			lines, err := fetch(t.Context(), time.Unix(0, 0), time.Unix(0, 10), c.Limit, c.Order)
 
 			assert.Equal(t, _lokiCategorizeLabels, query.Get(_lokiEncodingFlagsHeader))
 			assert.Equal(t, c.Direction, params.Get("direction"))
@@ -789,7 +789,7 @@ func Test_Loki_LogsVolume(t *testing.T) {
 			t.Parallel()
 
 			if c.Handler != nil {
-				res, err := NewLoki(prepHTTPInput(t, "", c.Handler)).LogsVolume(context.Background(), `{a="b"}`, c.Range)
+				res, err := NewLoki(prepHTTPInput(t, "", c.Handler)).LogsVolume(t.Context(), `{a="b"}`, c.Range)
 				testutil.AssertEqualError(t, c.Err, err)
 
 				if err != nil {
@@ -812,7 +812,7 @@ func Test_Loki_LogsVolume(t *testing.T) {
 					t.Parallel()
 
 					res, err := NewLoki(prepHTTPInput(t, "http://"+_lokiAddrs[v], nil)).
-						LogsVolume(context.Background(), `{env="prod"}`, c.Range)
+						LogsVolume(t.Context(), `{env="prod"}`, c.Range)
 					require.NoError(t, err)
 
 					got := map[string]float64{}
@@ -908,7 +908,7 @@ func Test_Loki_LogFields(t *testing.T) {
 			t.Parallel()
 
 			if c.Handler != nil {
-				res, err := NewLoki(prepHTTPInput(t, "", c.Handler)).LogFields(context.Background(), c.Query, _logsWindow)
+				res, err := NewLoki(prepHTTPInput(t, "", c.Handler)).LogFields(t.Context(), c.Query, _logsWindow)
 				testutil.AssertEqualError(t, c.Err, err)
 
 				if err != nil {
@@ -925,7 +925,7 @@ func Test_Loki_LogFields(t *testing.T) {
 					t.Parallel()
 
 					res, err := NewLoki(prepHTTPInput(t, "http://"+_lokiAddrs[v], nil)).
-						LogFields(context.Background(), c.Query, _logsWindow)
+						LogFields(t.Context(), c.Query, _logsWindow)
 					require.NoError(t, err)
 					assert.Subset(t, res.Fields, c.Contain[v])
 				})
@@ -1028,7 +1028,7 @@ func Test_Loki_LogFieldValues(t *testing.T) {
 
 			if c.Handler != nil {
 				res, err := NewLoki(prepHTTPInput(t, "", c.Handler)).
-					LogFieldValues(context.Background(), c.Field, c.Query, _logsWindow)
+					LogFieldValues(t.Context(), c.Field, c.Query, _logsWindow)
 				testutil.AssertEqualError(t, c.Err, err)
 
 				if err != nil {
@@ -1051,7 +1051,7 @@ func Test_Loki_LogFieldValues(t *testing.T) {
 					t.Parallel()
 
 					res, err := NewLoki(prepHTTPInput(t, "http://"+_lokiAddrs[v], nil)).
-						LogFieldValues(context.Background(), c.Field, c.Query, _logsWindow)
+						LogFieldValues(t.Context(), c.Field, c.Query, _logsWindow)
 					require.NoError(t, err)
 
 					if c.Result != nil {

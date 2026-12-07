@@ -49,7 +49,7 @@ func Test_Manager_Start(t *testing.T) {
 
 	fetched := make(chan struct{})
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
 	db := &DBMock{
@@ -228,7 +228,7 @@ func Test_Manager_processFiles(t *testing.T) {
 
 			m := NewManager(slog.New(slog.DiscardHandler), c.DB, c.Storer, c.Opts)
 
-			err := m.processFiles(context.Background())
+			err := m.processFiles(t.Context())
 
 			for _, ch := range c.Checks {
 				ch(t, c.DB, c.Storer, err)
@@ -435,7 +435,7 @@ func Test_Manager_processFile(t *testing.T) {
 
 			m := NewManager(slog.New(slog.DiscardHandler), c.DB, c.Storer, Options{})
 
-			m.processFile(context.Background(), c.File())
+			m.processFile(t.Context(), c.File())
 
 			for _, ch := range c.Checks {
 				ch(t, c.DB, c.Storer)
@@ -469,7 +469,7 @@ func Test_Manager_markFile(t *testing.T) {
 
 			m := NewManager(slog.New(slog.DiscardHandler), c.DB, &StorerMock{}, Options{})
 
-			m.markFile(context.Background(), stubFile(), c.At)
+			m.markFile(t.Context(), stubFile(), c.At)
 
 			ff := c.DB.UpdateDocumentFileUnreferencedAtCalls()
 			require.Len(t, ff, 1)
@@ -516,7 +516,7 @@ func Test_Manager_deleteFile(t *testing.T) {
 
 			m := NewManager(slog.New(slog.DiscardHandler), c.DB, c.Storer, Options{})
 
-			m.deleteFile(context.Background(), stubFile())
+			m.deleteFile(t.Context(), stubFile())
 
 			ff := c.Storer.DeleteCalls()
 			require.Len(t, ff, 1)
@@ -563,7 +563,7 @@ func Test_Manager_trimHistoryEntries(t *testing.T) {
 
 			m := NewManager(slog.New(slog.DiscardHandler), c.DB, &StorerMock{}, c.Opts)
 
-			err := m.trimHistoryEntries(context.Background())
+			err := m.trimHistoryEntries(t.Context())
 
 			testutil.AssertEqualError(t, c.Err, err)
 

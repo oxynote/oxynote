@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/rs/xid"
 )
@@ -82,37 +83,11 @@ func (c *Client) Apply(
 		return Result{}, fmt.Errorf("marshaling operations: %w", err)
 	}
 
-	endpoint, err := c.endpoint(documentID, branchID, "operations")
+	resp, err := c.post(ctx, branchPath(documentID, branchID, "operations"), body, http.StatusOK)
 	if err != nil {
 		return Result{}, err
 	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
-	if err != nil {
-		// NOCOV: the URL is pre-validated by endpoint, so the only
-		// remaining failure is a nil context, which cannot be
-		// simulated in tests without violating the API contract.
-		return Result{}, fmt.Errorf("building request: %w", err)
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return Result{}, fmt.Errorf("posting operations: %w", err)
-	}
 	defer resp.Body.Close() //nolint:errcheck // error provides no meaningful info
-
-	if resp.StatusCode != http.StatusOK {
-		// Surface up to ~1 KiB of the response body so callers can
-		// see the Node-side error without us pre-parsing.
-		preview, err := io.ReadAll(io.LimitReader(resp.Body, _maxErrorPreviewBytes))
-		if err != nil {
-			return Result{}, fmt.Errorf("node operations endpoint: status %d: reading response body: %w", resp.StatusCode, err)
-		}
-
-		return Result{}, fmt.Errorf("node operations endpoint: status %d: %s", resp.StatusCode, string(preview))
-	}
 
 	var out Result
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
@@ -125,48 +100,91 @@ func (c *Client) Apply(
 // Flush has the Node service store what the editors of the branch hold
 // and returns once core has it.
 func (c *Client) Flush(ctx context.Context, documentID, branchID xid.ID) error {
-	endpoint, err := c.endpoint(documentID, branchID, "flush")
+	resp, err := c.post(ctx, branchPath(documentID, branchID, "flush"), nil, http.StatusNoContent)
 	if err != nil {
 		return err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, http.NoBody)
+	return resp.Body.Close()
+}
+
+// CheckDocuments has the Node service check documents against the editor schema,
+// in one request. It returns an error naming the first document the
+// schema refuses.
+func (c *Client) CheckDocuments(ctx context.Context, docs []document.RootBlock) error {
+	body, err := json.Marshal(struct {
+		Documents []document.RootBlock `json:"documents"`
+	}{Documents: docs})
 	if err != nil {
-		// NOCOV: the URL is pre-validated by endpoint, so the only
-		// remaining failure is a nil context.
-		return fmt.Errorf("building request: %w", err)
+		return fmt.Errorf("marshaling documents: %w", err)
 	}
 
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.post(ctx, "/api/internal/content/check", body, http.StatusOK)
 	if err != nil {
-		return fmt.Errorf("posting flush: %w", err)
+		return err
 	}
 	defer resp.Body.Close() //nolint:errcheck // error provides no meaningful info
 
-	if resp.StatusCode != http.StatusNoContent {
-		preview, err := io.ReadAll(io.LimitReader(resp.Body, _maxErrorPreviewBytes))
-		if err != nil {
-			return fmt.Errorf("node flush endpoint: status %d: reading response body: %w", resp.StatusCode, err)
-		}
+	var out struct {
+		Errors []struct {
+			Index   int    `json:"index"`
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
 
-		return fmt.Errorf("node flush endpoint: status %d: %s", resp.StatusCode, string(preview))
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return fmt.Errorf("decoding response: %w", err)
+	}
+
+	if len(out.Errors) > 0 {
+		return fmt.Errorf("document %d does not fit the schema: %s", out.Errors[0].Index, out.Errors[0].Message)
 	}
 
 	return nil
 }
 
-// endpoint builds the URL of a per-branch action.
-func (c *Client) endpoint(documentID, branchID xid.ID, action string) (string, error) {
-	base, err := url.Parse(c.baseURL)
+// post sends a JSON body to path on the Node service and returns the
+// response when its status is want. Any other status is an error that
+// shows the start of the response body. The caller closes the body.
+func (c *Client) post(ctx context.Context, path string, body []byte, want int) (*http.Response, error) {
+	endpoint, err := url.Parse(c.baseURL)
 	if err != nil {
-		return "", fmt.Errorf("parsing base url: %w", err)
+		return nil, fmt.Errorf("parsing base url: %w", err)
 	}
 
-	base.Path = fmt.Sprintf("/api/internal/documents/%s/branches/%s/%s",
-		documentID,
-		branchID,
-		action,
-	)
+	endpoint.Path = path
 
-	return base.String(), nil
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), bytes.NewReader(body))
+	if err != nil {
+		// NOCOV: the URL was just parsed, so the only remaining failure
+		// is a nil context.
+		return nil, fmt.Errorf("building request: %w", err)
+	}
+
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("posting to %s: %w", path, err)
+	}
+
+	if resp.StatusCode == want {
+		return resp, nil
+	}
+
+	defer resp.Body.Close() //nolint:errcheck // error provides no meaningful info
+
+	preview, err := io.ReadAll(io.LimitReader(resp.Body, _maxErrorPreviewBytes))
+	if err != nil {
+		return nil, fmt.Errorf("node %s: status %d: reading response body: %w", path, resp.StatusCode, err)
+	}
+
+	return nil, fmt.Errorf("node %s: status %d: %s", path, resp.StatusCode, string(preview))
+}
+
+// branchPath returns the path of a per-branch action on the Node service.
+func branchPath(documentID, branchID xid.ID, action string) string {
+	return fmt.Sprintf("/api/internal/documents/%s/branches/%s/%s", documentID, branchID, action)
 }
