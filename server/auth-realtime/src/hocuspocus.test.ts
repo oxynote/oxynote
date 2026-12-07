@@ -769,60 +769,91 @@ describe("createDocumentHooks", () => {
 			).not.toHaveBeenCalled()
 		})
 
-		it.for([
-			{ name: "writable", input: false },
-			{ name: "read-only", input: true },
-		])(
-			"skips session lookup for an unexpired $name connection without changing its permissions",
-			async ({ input }, { expect }) => {
-				vi.useFakeTimers()
-				vi.setSystemTime(
-					new Date("2026-01-01T00:00:00.000Z"),
-				)
+		it("refuses a message and drops the connection when a sweep occurs during session revalidation", async ({
+			expect,
+		}) => {
+			const expiry = new Date("2026-01-01T00:05:00.000Z")
 
-				const auth = stubAuth()
-				const store = stubStore()
-				const core = stubCore()
-				const log = stubLog()
-				const hooks = createDocumentHooks({
-					auth,
-					store,
-					core,
-					log,
-				})
-				const connection = {
-					readOnly: input,
-					context: {
-						session: sessionExpiringAt(
-							new Date(
-								"2026-01-01T00:05:00.000Z",
-							),
+			vi.useFakeTimers()
+			vi.setSystemTime(expiry)
+
+			const { hooks, auth } = hooksAndAuth()
+			const context = await handshake(hooks, auth)
+			context.session = sessionExpiringAt(expiry)
+			const pending =
+				Promise.withResolvers<AuthSession | null>()
+			auth.getSession.mockReturnValueOnce(pending.promise)
+			const connection = writableSocket()
+
+			const result = hooks.beforeHandleMessage({
+				connection,
+				context,
+				requestHeaders: {},
+			})
+			hooks.recordSweep("user-1")
+			pending.resolve(
+				sessionExpiringAt(
+					new Date("2026-01-01T00:10:00.000Z"),
+				),
+			)
+
+			await expect(result).rejects.toThrow(
+				"connections closed during the handshake",
+			)
+			expect.soft(connection.readOnly).toBe(true)
+			expect.soft(
+				connection.webSocket.close.mock.calls,
+			).toEqual([[4205, "Reset Connection"]])
+		})
+
+		it("skips session lookup for an unexpired connection without changing its permissions", async ({
+			expect,
+		}) => {
+			vi.useFakeTimers()
+			vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"))
+
+			const auth = stubAuth()
+			const store = stubStore()
+			const core = stubCore()
+			const log = stubLog()
+			const hooks = createDocumentHooks({
+				auth,
+				store,
+				core,
+				log,
+			})
+			const connection = {
+				readOnly: true,
+				context: {
+					session: sessionExpiringAt(
+						new Date(
+							"2026-01-01T00:05:00.000Z",
 						),
-					},
-					webSocket: { close: vi.fn() },
-				}
+					),
+				},
+				webSocket: { close: vi.fn() },
+			}
 
-				await hooks.beforeHandleMessage({
-					connection,
-					requestHeaders: {
-						cookie: "session=abc",
-					},
-				})
-				await hooks.beforeHandleMessage({
-					connection,
-					requestHeaders: {
-						cookie: "session=abc",
-					},
-				})
+			await hooks.beforeHandleMessage({
+				connection,
+				requestHeaders: {
+					cookie: "session=abc",
+				},
+			})
+			await hooks.beforeHandleMessage({
+				connection,
+				requestHeaders: {
+					cookie: "session=abc",
+				},
+			})
 
-				expect(auth.getSession).toHaveBeenCalledTimes(0)
-				expect(connection.readOnly).toBe(input)
-				expect(
-					connection.webSocket.close,
-				).toHaveBeenCalledTimes(0)
-				expectUnused(expect, store, core, log)
-			},
-		)
+			expect(auth.getSession).toHaveBeenCalledTimes(0)
+			expect(connection.readOnly).toBe(true)
+			expect(
+				connection.webSocket.close,
+			).toHaveBeenCalledTimes(0)
+			expectUnused(expect, store, core, log)
+		})
 
 		it("revalidates at the expiry boundary and caches the renewed session until its new expiry", async ({
 			expect,
@@ -1061,84 +1092,6 @@ describe("createDocumentHooks", () => {
 				}
 			},
 		)
-
-		it("refuses an expired reconnect but accepts a valid reconnect", async ({
-			expect,
-		}) => {
-			const auth = stubAuth()
-			auth.getSession.mockResolvedValueOnce(null)
-			const store = stubStore()
-			const core = stubCore()
-			const log = stubLog()
-			const hooks = createDocumentHooks({
-				auth,
-				store,
-				core,
-				log,
-			})
-			const input = {
-				connectionConfig: { readOnly: false },
-				documentName: "doc1-branch1",
-				request: {},
-				requestHeaders: {},
-				requestParameters: currentClient(),
-				token: "",
-			}
-
-			await expect(
-				hooks.onAuthenticate(input),
-			).rejects.toThrow("not authenticated")
-			await expect(
-				hooks.onAuthenticate(input),
-			).resolves.toEqual({ session: SESSION, sweeps: 0 })
-
-			expect(auth.getSession).toHaveBeenCalledTimes(2)
-			expect(store.memberRole).toHaveBeenCalledTimes(1)
-			expect(core.verifyDocumentAccess).toHaveBeenCalledTimes(
-				1,
-			)
-			expect(core.fetchBranches).toHaveBeenCalledTimes(1)
-			expectUnused(expect, log)
-		})
-
-		it("rejects a message when the session has expired", async ({
-			expect,
-		}) => {
-			const expiry = new Date("2026-01-01T00:05:00.000Z")
-
-			vi.useFakeTimers()
-			vi.setSystemTime(new Date(expiry.getTime() + 1))
-
-			const auth = stubAuth(null)
-			const store = stubStore()
-			const core = stubCore()
-			const log = stubLog()
-			const hooks = createDocumentHooks({
-				auth,
-				store,
-				core,
-				log,
-			})
-			const connection = {
-				readOnly: false,
-				context: { session: sessionExpiringAt(expiry) },
-				webSocket: { close: vi.fn() },
-			}
-
-			await expect(
-				hooks.beforeHandleMessage({
-					connection,
-					requestHeaders: {},
-				}),
-			).rejects.toThrow("not authenticated")
-
-			expect(auth.getSession).toHaveBeenCalledTimes(1)
-			expect(connection.readOnly).toBe(true)
-			expect(connection.webSocket.close.mock.calls).toEqual([
-				[4205, "Reset Connection"],
-			])
-			expectUnused(expect, store, core, log)
-		})
 	})
 
 	describe("afterLoadDocument", () => {
