@@ -559,7 +559,7 @@
 				}
 			},
 			"errors": {
-				"username-regex": "Only letters, numbers, hyphens, and underscores can be used",
+				"username-regex": "Only letters, numbers, spaces, dots, hyphens, and underscores can be used",
 				"toasts": {
 					"image": {
 						"title": "Profile picture couldn't be changed",

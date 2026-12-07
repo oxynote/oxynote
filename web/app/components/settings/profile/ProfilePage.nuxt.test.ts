@@ -246,6 +246,21 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 		expect(calls).toHaveLength(0)
 	})
 
+	it.for([
+		{ name: "accepts a display name with a space", value: "Ada Lovelace" },
+		{ name: "accepts a display name with a dot", value: "ada.lovelace" },
+	])("$name", async ({ value }, { expect }) => {
+		const calls = mockAuthEndpoint("update-user", () => ({ status: true }))
+		const wrapper = await mountSection()
+
+		await saveUsername(wrapper, value)
+
+		await vi.waitFor(() => {
+			expect(calls).toHaveLength(1)
+		}, WAIT_FOR_OPTIONS)
+		expect(calls[0]?.body).toEqual({ name: value })
+	})
+
 	it("rejects a username with characters outside the allowed set", async ({
 		expect,
 	}) => {
@@ -257,7 +272,9 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 		// vee-validate renders the message on its own scheduler, with no
 		// signal the component surfaces
 		await vi.waitFor(() => {
-			expect(wrapper.text()).toContain("Only letters, numbers, hyphens")
+			expect(wrapper.text()).toContain(
+				t("settings.profile.errors.username-regex"),
+			)
 		}, WAIT_FOR_OPTIONS)
 	})
 
@@ -297,6 +314,36 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 		expect(updates[0]?.body).toEqual({ image: "https://cdn.test/new.png" })
 		// the confirmation lands after the refetches that follow the update;
 		// leaving it in flight would spill into the next test
+		await vi.waitFor(() => {
+			expect(toast.custom).toHaveBeenCalledTimes(1)
+		}, WAIT_FOR_OPTIONS)
+	})
+
+	it("updates the avatar when the pre-filled name has a space", async ({
+		expect,
+	}) => {
+		seedAuthSession({
+			id: "u1",
+			email: "ada@oxynote.test",
+			name: "Ada Lovelace",
+			image: "https://cdn.test/ada.png",
+		})
+		mockEndpoint("PUT", "/api/users/image", (_call, event) => {
+			setResponseHeader(event, "location", "https://cdn.test/new.png")
+
+			return null
+		})
+		const updates = mockAuthEndpoint("update-user", () => ({ status: true }))
+		const wrapper = await mountSection()
+
+		expect(usernameInput(wrapper).element.value).toBe("Ada Lovelace")
+
+		await pickAvatar(wrapper)
+
+		await vi.waitFor(() => {
+			expect(updates).toHaveLength(1)
+		}, WAIT_FOR_OPTIONS)
+		expect(updates[0]?.body).toEqual({ image: "https://cdn.test/new.png" })
 		await vi.waitFor(() => {
 			expect(toast.custom).toHaveBeenCalledTimes(1)
 		}, WAIT_FOR_OPTIONS)
