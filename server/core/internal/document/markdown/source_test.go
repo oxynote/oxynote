@@ -238,9 +238,13 @@ func Test_readZip(t *testing.T) {
 			},
 		},
 		"Unsafe paths": {
-			Data:    zipOf(t, map[string]string{"../a.md": "a", "/b.md": "b", `c\d.md`: "c"}),
+			Data:    zipOf(t, map[string]string{"../a.md": "a", "/../b.md": "b", `c\d.md`: "c"}),
 			Sources: []string{},
-			Skipped: []Skipped{{Path: "../a.md", Reason: SkipUnsafePath}, {Path: "/b.md", Reason: SkipUnsafePath}, {Path: `c\d.md`, Reason: SkipUnsafePath}},
+			Skipped: []Skipped{{Path: "../a.md", Reason: SkipUnsafePath}, {Path: "../b.md", Reason: SkipUnsafePath}, {Path: `c\d.md`, Reason: SkipUnsafePath}},
+		},
+		"Docmost attachments": {
+			Data:    zipOf(t, map[string]string{"a.md": "![x](files/1/x.png)", "/files/": "", "/files/1/x.png": "png"}),
+			Sources: []string{"files/1/x.png=png", "a.md=![x](files/1/x.png)"},
 		},
 		"Names in another code page": {
 			Data: func() []byte {
