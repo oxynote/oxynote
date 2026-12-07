@@ -654,6 +654,12 @@ func Test_listMetricLabels_Exec(t *testing.T) {
 	names := &processor.PrometheusLabelNamesResult{Result: []string{"job"}}
 	values := &processor.PrometheusLabelValuesResult{Result: []string{"api"}}
 
+	many := make([]string, _maxLabelValues+50)
+
+	for i := range many {
+		many[i] = fmt.Sprintf("v%03d", i)
+	}
+
 	client := func() *datasourceMock.Metrics {
 		return &datasourceMock.Metrics{
 			LabelNamesFunc: func(_ context.Context, matchers []string, tr processor.TimeRange) (*processor.PrometheusLabelNamesResult, error) {
@@ -668,6 +674,10 @@ func Test_listMetricLabels_Exec(t *testing.T) {
 			LabelValuesFunc: func(_ context.Context, label string, matchers []string, _ processor.TimeRange) (*processor.PrometheusLabelValuesResult, error) {
 				if label == "boom" || (len(matchers) > 0 && strings.Contains(matchers[0], "$")) {
 					return nil, assert.AnError
+				}
+
+				if label == "many" {
+					return &processor.PrometheusLabelValuesResult{Result: many}, nil
 				}
 
 				return values, nil
@@ -695,6 +705,17 @@ func Test_listMetricLabels_Exec(t *testing.T) {
 			Metrics: client(),
 			Result:  values,
 			Calls:   dataSourceCalls{Runner: 1, Substitute: 1, Metrics: 1, LabelValues: 1},
+		},
+		"Many label values are capped": {
+			Type:    datasource.TypePrometheus,
+			Tool:    tool("many"),
+			Metrics: client(),
+			Result: &processor.PrometheusLabelValuesResult{
+				Warnings:  []string{_truncatedLabelValuesWarning},
+				Result:    many[:_maxLabelValues],
+				Truncated: true,
+			},
+			Calls: dataSourceCalls{Runner: 1, Substitute: 1, Metrics: 1, LabelValues: 1},
 		},
 		"Error returned by Input.SubstituteVariables": {
 			Type:         datasource.TypePrometheus,
@@ -1739,6 +1760,78 @@ func Test_newRawSeries(t *testing.T) {
 			assert.Len(t, m[0].Values, c.Points)
 			// the points kept are the latest ones.
 			assert.InDelta(t, float64(len(c.Input.Result.(model.Matrix)[0].Values)-1), float64(m[0].Values[len(m[0].Values)-1].Value), 0)
+		})
+	}
+}
+
+func Test_capLabelValues(t *testing.T) {
+	t.Parallel()
+
+	values := func(n int) []string {
+		out := make([]string, n)
+
+		for i := range n {
+			out[i] = fmt.Sprintf("v%03d", i)
+		}
+
+		return out
+	}
+
+	cc := map[string]struct {
+		Input  *processor.PrometheusLabelValuesResult
+		Result *processor.PrometheusLabelValuesResult
+	}{
+		"An answer within the cap is as it was": {
+			Input: &processor.PrometheusLabelValuesResult{
+				Warnings: []string{"partial"},
+				Result:   values(3),
+			},
+			Result: &processor.PrometheusLabelValuesResult{
+				Warnings: []string{"partial"},
+				Result:   values(3),
+			},
+		},
+		"Too many values keeps the first ones": {
+			Input: &processor.PrometheusLabelValuesResult{
+				Warnings: []string{"partial"},
+				Result:   values(_maxLabelValues + 50),
+			},
+			Result: &processor.PrometheusLabelValuesResult{
+				Warnings:  []string{"partial", _truncatedLabelValuesWarning},
+				Result:    values(_maxLabelValues),
+				Truncated: true,
+			},
+		},
+		"Too many values when upstream truncated": {
+			Input: &processor.PrometheusLabelValuesResult{
+				Warnings:  []string{"partial"},
+				Result:    values(_maxLabelValues + 50),
+				Truncated: true,
+			},
+			Result: &processor.PrometheusLabelValuesResult{
+				Warnings:  []string{"partial", _truncatedLabelValuesWarning},
+				Result:    values(_maxLabelValues),
+				Truncated: true,
+			},
+		},
+		"An answer within the cap when upstream truncated": {
+			Input: &processor.PrometheusLabelValuesResult{
+				Result:    values(5),
+				Truncated: true,
+			},
+			Result: &processor.PrometheusLabelValuesResult{
+				Warnings:  []string{_truncatedLabelValuesWarning},
+				Result:    values(5),
+				Truncated: true,
+			},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, capLabelValues(c.Input))
 		})
 	}
 }

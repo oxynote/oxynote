@@ -24,6 +24,9 @@ const (
 
 	// _labelLimit defines the maximum number of labels to return.
 	_labelLimit = 100
+
+	// _labelValuesLimit defines the maximum number of label values to return.
+	_labelValuesLimit = 10000
 )
 
 // prometheusAPI sends the calls of a data source that serves the
@@ -193,13 +196,16 @@ func (pa *prometheusAPI) LabelValues(ctx context.Context, label string, matchers
 
 	ntr := tr.Normalize()
 
+	// VictoriaMetrics returns an arbitrary subset when a limit applies.
+	// Request one value past the cap to detect truncation, then sort
+	// before cutting so a complete answer comes back in a stable order.
 	values, warns, _, err := client.LabelValues(
 		ctx,
 		label,
 		matchers,
 		ntr.From,
 		ntr.To,
-		v1.WithLimit(_labelLimit),
+		v1.WithLimit(_labelValuesLimit+1),
 	)
 	if err != nil {
 		return nil, prometheusAPIError(err, "error fetching label values")
@@ -210,9 +216,17 @@ func (pa *prometheusAPI) LabelValues(ctx context.Context, label string, matchers
 		result[i] = string(v)
 	}
 
+	slices.Sort(result)
+
+	truncated := len(result) > _labelValuesLimit
+	if truncated {
+		result = result[:_labelValuesLimit]
+	}
+
 	return &PrometheusLabelValuesResult{
-		Warnings: warns,
-		Result:   result,
+		Warnings:  warns,
+		Result:    result,
+		Truncated: truncated,
 	}, nil
 }
 
@@ -585,6 +599,9 @@ type PrometheusLabelValuesResult struct {
 
 	// Result contains the label values.
 	Result []string `json:"result,omitempty"`
+
+	// Truncated indicates the data source holds more values than Result.
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 // PrometheusSeriesResult represents the result of a series query.
