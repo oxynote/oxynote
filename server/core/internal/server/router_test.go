@@ -380,7 +380,7 @@ func stubRoleServer(t *testing.T, db *DBMock) *Server {
 
 	s.handlers.github = github.NewHandler(s.log, nil, githubMan)
 	s.handlers.slack = slack.NewHandler(s.log, nil, nil, slackMan)
-	s.handlers.document = document.NewHandler(s.log, db, nil, nil, nil, nil, nil, nil, "", "")
+	s.handlers.document = document.NewHandler(s.log, db, nil, nil, nil, nil, nil, nil, nil, "", "")
 
 	return s
 }

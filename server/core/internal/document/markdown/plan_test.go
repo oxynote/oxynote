@@ -36,6 +36,7 @@ func Test_Plan(t *testing.T) {
 		Opts    Options
 		Tree    []string
 		Files   int
+		Tags    map[string][]string
 		Report  Report
 		Err     error
 	}{
@@ -101,6 +102,13 @@ func Test_Plan(t *testing.T) {
 			Tree:    []string{"export < parent", "a < export", "b < export"},
 			Report:  Report{Losses: []LossGroup{}, Skipped: []Skipped{}},
 		},
+		"Pages with front matter tags": {
+			Sources: []Source{sourceOf("a.md", "---\ntags: [ops, live]\n---\nA"), sourceOf("b.md", "B")},
+			Opts:    Options{Name: "export"},
+			Tree:    []string{"export < parent", "a < export", "b < export"},
+			Tags:    map[string][]string{"a": {"ops", "live"}},
+			Report:  Report{Losses: []LossGroup{}, Skipped: []Skipped{}},
+		},
 	}
 
 	for cn, c := range cc {
@@ -119,6 +127,10 @@ func Test_Plan(t *testing.T) {
 			assert.Equal(t, c.Tree, tree(out.Documents, c.Opts.ParentID))
 			assert.Len(t, out.Files, c.Files)
 			assert.Equal(t, c.Report, out.Report)
+
+			for _, d := range out.Documents {
+				assert.Equal(t, c.Tags[d.DocumentName], out.Tags[d.ID], d.DocumentName)
+			}
 		})
 	}
 }

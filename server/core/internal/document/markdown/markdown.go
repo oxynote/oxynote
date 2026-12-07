@@ -5,6 +5,7 @@ package markdown
 import (
 	"bufio"
 	"bytes"
+	"fmt"
 	stdhtml "html"
 	"maps"
 	"regexp"
@@ -14,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/strutil"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -99,6 +101,9 @@ type page struct {
 	// then leaves the content. It is empty when there is neither.
 	Name string
 
+	// Tags specifies the tag names the front matter gives, each once.
+	Tags []string
+
 	// Content specifies the converted document.
 	Content document.RootBlock
 
@@ -131,7 +136,7 @@ type converter struct {
 func convert(src []byte, mdx bool) page {
 	c := &converter{mdx: mdx}
 
-	name, content := c.splitFrontMatter(c.normalize(src))
+	name, tags, content := c.splitFrontMatter(c.normalize(src))
 
 	c.src = []byte(refLinks(content))
 	c.lineStarts = lineStarts(c.src)
@@ -163,6 +168,7 @@ func convert(src []byte, mdx bool) page {
 
 	return page{
 		Name: name,
+		Tags: tags,
 		Content: document.RootBlock{
 			Type:    document.BlockNodeDoc,
 			Content: orEmptyParagraph(blocks),
@@ -192,19 +198,19 @@ func (c *converter) normalize(src []byte) string {
 	return strings.ReplaceAll(content, "\x00", "\uFFFD")
 }
 
-// splitFrontMatter returns the front matter title and the source with the
-// front matter blanked out, so line numbers hold.
-func (c *converter) splitFrontMatter(src string) (string, string) {
+// splitFrontMatter returns the front matter title and tags, and the source
+// with the front matter blanked out, so line numbers hold.
+func (c *converter) splitFrontMatter(src string) (string, []string, string) {
 	m := _frontMatter.FindStringSubmatchIndex(src)
 	if m == nil {
-		return "", src
+		return "", nil, src
 	}
 
 	var fields map[string]any
 	if err := yaml.Unmarshal([]byte(src[m[2]:m[3]]), &fields); err != nil {
 		c.addLoss(LossInvalidFrontMatter, 1)
 
-		return "", src
+		return "", nil, src
 	}
 
 	// a title that is not text, such as a year, stays among the
@@ -214,11 +220,17 @@ func (c *converter) splitFrontMatter(src string) (string, string) {
 		delete(fields, "title")
 	}
 
+	// tags that were only partly imported stay among the reported keys.
+	tags, ok := frontMatterTags(fields["tags"])
+	if ok {
+		delete(fields, "tags")
+	}
+
 	if len(fields) > 0 {
 		c.addLoss(LossFrontMatterKeys, 1)
 	}
 
-	return strings.TrimSpace(title), strings.Repeat("\n", strings.Count(src[:m[1]], "\n")) + src[m[1]:]
+	return strings.TrimSpace(title), tags, strings.Repeat("\n", strings.Count(src[:m[1]], "\n")) + src[m[1]:]
 }
 
 // addLoss records a loss of kind on line.
@@ -794,4 +806,63 @@ func lineStarts(src []byte) []int {
 	}
 
 	return starts
+}
+
+// frontMatterTags returns the tag names a front matter tags value gives,
+// and whether every item became one. A string is split on commas, as
+// Obsidian reads it. Empty names and names that differ only in case are
+// dropped.
+func frontMatterTags(v any) ([]string, bool) {
+	var items []any
+
+	switch v := v.(type) {
+	case nil:
+		return nil, true
+	case string:
+		for item := range strings.SplitSeq(v, ",") {
+			items = append(items, item)
+		}
+	case []any:
+		items = v
+	default:
+		return nil, false
+	}
+
+	var tags []string
+
+	seen := map[string]bool{}
+	all := true
+
+	for _, item := range items {
+		var name string
+
+		switch item := item.(type) {
+		case string:
+			name = item
+		case int, float64:
+			name = fmt.Sprint(item)
+		default:
+			all = false
+
+			continue
+		}
+
+		name = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(name), "#"))
+		key := strings.ToLower(name)
+
+		if name == "" || seen[key] {
+			continue
+		}
+
+		if utf8.RuneCountInString(name) > tag.MaxNameLength {
+			all = false
+
+			continue
+		}
+
+		tags = append(tags, name)
+		seen[key] = true
+	}
+
+	return tags, all
 }

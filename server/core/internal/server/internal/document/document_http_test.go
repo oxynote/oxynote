@@ -75,6 +75,7 @@ func newTestHandler(db DB, pub *fakePublisher) (*Handler, *callbackCounts) {
 		storer:      &StorerMock{},
 		hookMan:     &HookManagerMock{},
 		searchQueue: &SearchQueueMock{},
+		tags:        &TagNotifierMock{},
 	}
 
 	hdl.tree.changeCallback = func(string, null.Value[xid.ID]) { cnt.tree++ }
@@ -158,8 +159,9 @@ func Test_NewHandler(t *testing.T) {
 	st := &StorerMock{}
 	man := &HookManagerMock{}
 	checker := &ContentCheckerMock{}
+	tags := &TagNotifierMock{}
 
-	hdl := NewHandler(slog.New(slog.DiscardHandler), db, man, searcher, queue, pub, st, checker, "https://api.test", "https://app.test")
+	hdl := NewHandler(slog.New(slog.DiscardHandler), db, man, searcher, queue, pub, st, checker, tags, "https://api.test", "https://app.test")
 	require.NotNil(t, hdl)
 	assert.NotNil(t, hdl.log)
 	assert.Same(t, db, hdl.db)
@@ -169,6 +171,7 @@ func Test_NewHandler(t *testing.T) {
 	assert.Same(t, pub, hdl.notifPub)
 	assert.Same(t, st, hdl.storer)
 	assert.Same(t, checker, hdl.checker)
+	assert.Same(t, tags, hdl.tags)
 	assert.Equal(t, "https://api.test", hdl.publicURL)
 	assert.Equal(t, "https://app.test", hdl.appURL)
 }

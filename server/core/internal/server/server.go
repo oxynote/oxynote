@@ -205,6 +205,7 @@ func NewServer(
 		searchQueue,
 		opts.PublicURL,
 	)
+	srv.handlers.tag = tag.NewHandler(log, db)
 	srv.handlers.document = document.NewHandler(
 		log,
 		db,
@@ -214,10 +215,10 @@ func NewServer(
 		notifier,
 		storageClient,
 		contentChecker,
+		srv.handlers.tag,
 		opts.PublicURL,
 		opts.AppURL,
 	)
-	srv.handlers.tag = tag.NewHandler(log, db)
 	srv.handlers.variable = variable.NewHandler(log, variableMan)
 	srv.handlers.activity = activity.NewHandler(log, db)
 	srv.handlers.comment = comment.NewHandler(log, db, notifier)

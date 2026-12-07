@@ -2,6 +2,7 @@
 package tag
 
 import (
+	"math/rand/v2"
 	"net/http"
 	"slices"
 	"strings"
@@ -16,9 +17,9 @@ import (
 	"github.com/rs/xid"
 )
 
-// _maxTagNameLength is the most characters a tag name holds, since the
+// MaxNameLength is the most characters a tag name holds, since the
 // whole tag tree is sent to every member of the organization.
-const _maxTagNameLength = 64
+const MaxNameLength = 64
 
 var (
 	// ErrInvalidTagName is returned when a tag is given a name that is
@@ -26,7 +27,7 @@ var (
 	ErrInvalidTagName = errutil.New(http.StatusBadRequest, "tag.invalid_name", "tag name cannot be empty")
 
 	// ErrTagNameTooLong is returned when a tag name holds more than
-	// _maxTagNameLength characters.
+	// MaxNameLength characters.
 	ErrTagNameTooLong = errutil.New(http.StatusBadRequest, "tag.name_too_long", "tag name cannot be longer than 64 characters")
 
 	// ErrInvalidTagColor is returned when a tag carries a colour outside
@@ -237,6 +238,44 @@ func (ss Summaries) Swap(id xid.ID, sortIndex int) (Summaries, error) {
 	return nss, nil
 }
 
+// Find returns the tag with the given name, or else the first one, in
+// display order, whose name differs only in case.
+func (ss Summaries) Find(name string) (Summary, bool) {
+	if i := slices.IndexFunc(ss, func(s Summary) bool { return s.TagName == name }); i >= 0 {
+		return ss[i], true
+	}
+
+	if i := slices.IndexFunc(ss, func(s Summary) bool { return strings.EqualFold(s.TagName, name) }); i >= 0 {
+		return ss[i], true
+	}
+
+	return Summary{}, false
+}
+
+// LeastUsedColor returns a palette colour that the fewest tags carry,
+// picked at random when several are tied.
+func (ss Summaries) LeastUsedColor() string {
+	counts := map[string]int{}
+	for _, s := range ss {
+		counts[s.Color]++
+	}
+
+	fewest := counts[_palette[0]]
+	for _, c := range _palette {
+		fewest = min(fewest, counts[c])
+	}
+
+	var least []string
+
+	for _, c := range _palette {
+		if counts[c] == fewest {
+			least = append(least, c)
+		}
+	}
+
+	return least[rand.IntN(len(least))] //nolint:gosec // a tag colour needs no secure randomness
+}
+
 // Summary represents a tag together with the documents carrying it.
 type Summary struct {
 	// ID is the unique identifier of the tag.
@@ -261,5 +300,5 @@ type Summary struct {
 // validateTagName reports whether a trimmed tag name is neither empty nor
 // too long.
 func validateTagName(name string) error {
-	return strutil.ValidateName(name, _maxTagNameLength, ErrInvalidTagName, ErrTagNameTooLong)
+	return strutil.ValidateName(name, MaxNameLength, ErrInvalidTagName, ErrTagNameTooLong)
 }

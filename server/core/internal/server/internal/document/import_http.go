@@ -18,6 +18,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/markdown"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
+	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
 	"github.com/oxynote/oxynote/server/core/pkg/logutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
@@ -110,7 +111,7 @@ func (h *Handler) ImportDocuments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.insertDocumentsTx(ctx, plan.Documents, session); err != nil {
+	if err := h.insertDocumentsTx(ctx, plan.Documents, plan.Tags, session); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -121,6 +122,10 @@ func (h *Handler) ImportDocuments(w http.ResponseWriter, r *http.Request) {
 	h.storeImportFiles(storeCtx, plan.Files, &plan.Report)
 
 	h.NotifyTreeChange(session.ActiveOrganizationID, req.parentID)
+
+	if len(plan.Tags) > 0 {
+		h.tags.NotifyTreeChange(session.ActiveOrganizationID)
+	}
 
 	httpserver.Respond(
 		h.log,
@@ -142,9 +147,15 @@ func (h *Handler) ImportDocuments(w http.ResponseWriter, r *http.Request) {
 }
 
 // insertDocumentsTx writes new documents in one transaction, each as a
-// create writes it, and puts the first one first among its siblings. Its
-// parent comes first, and every other parent before its children.
-func (h *Handler) insertDocumentsTx(ctx context.Context, docs []documentCore.Document, session auth.Session) error {
+// create writes it with the tags it is given, and puts the first one first
+// among its siblings. Its parent comes first, and every other parent before
+// its children.
+func (h *Handler) insertDocumentsTx(
+	ctx context.Context,
+	docs []documentCore.Document,
+	tags map[xid.ID][]string,
+	session auth.Session,
+) error {
 	tx, err := sqlutil.BeginTx[Tx](ctx, h.db)
 	if err != nil {
 		return err
@@ -166,11 +177,80 @@ func (h *Handler) insertDocumentsTx(ctx context.Context, docs []documentCore.Doc
 		}
 	}
 
+	if err = assignImportedTags(ctx, tx, docs, tags, session); err != nil {
+		return err
+	}
+
 	if err = moveDocumentToTop(ctx, tx, docs[0], session.ActiveOrganizationID); err != nil {
 		return err
 	}
 
 	return tx.Commit()
+}
+
+// assignImportedTags makes each document's branch carry the tags named in
+// tags under the document's id. A name matches a tag as tag.Summaries.Find
+// does, and a name with no tag becomes one.
+func assignImportedTags(
+	ctx context.Context,
+	tx Tx,
+	docs []documentCore.Document,
+	tags map[xid.ID][]string,
+	session auth.Session,
+) error {
+	if len(tags) == 0 {
+		return nil
+	}
+
+	tree, err := tx.FetchTagTree(ctx, session.ActiveOrganizationID, session.UserID)
+	if err != nil {
+		return err
+	}
+
+	for _, doc := range docs {
+		for _, name := range tags[doc.ID] {
+			s, ok := tree.Find(name)
+			if !ok {
+				t, err := tag.NewTag(
+					tag.CreateInput{TagName: name, Color: tree.LeastUsedColor()},
+					session.ActiveOrganizationID,
+					session.UserID,
+				)
+				if err != nil {
+					return err
+				}
+
+				if err = tx.InsertTag(ctx, t); err != nil {
+					return err
+				}
+
+				s = t.Summary()
+				tree = append(tree, s)
+			}
+
+			changed, err := tx.AssignBranchTag(ctx, session.ActiveOrganizationID, doc.ID, doc.BranchID, s.ID)
+			if err != nil {
+				return err
+			}
+
+			if !changed {
+				continue
+			}
+
+			err = tx.RecordDocumentTagChange(
+				ctx,
+				activity.UserActor(session.UserID),
+				activity.TypeTagAssigned,
+				doc,
+				s.ID,
+			)
+			if err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
 }
 
 // storeImportFiles stores the files the imported pages refer to, each
@@ -327,6 +407,15 @@ func uploadError(err error) error {
 	}
 
 	return httpserver.ErrInvalidForm
+}
+
+// TagNotifier tells connected clients that the tag tree changed.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal TagNotifier tag_notifier
+type TagNotifier interface {
+	// NotifyTreeChange should tell subscribers that the tag tree of
+	// organizationID changed.
+	NotifyTreeChange(organizationID string)
 }
 
 // ContentChecker checks document content against the editor schema.

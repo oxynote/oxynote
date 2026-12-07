@@ -24,6 +24,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document/file"
 	"github.com/oxynote/oxynote/server/core/internal/document/markdown"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
+	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
@@ -50,12 +51,14 @@ func Test_Handler_ImportDocuments(t *testing.T) {
 		SlugErr     error
 		CheckErr    error
 		BeginErr    error
+		Tagged      bool
 		RespCode    int
 		RespJSON    string
 		Checks      int
 		Inserted    int
 		Uploads     int
 		TreeCbs     int
+		TagTreeCbs  int
 	}{
 		"No session in context": {
 			NoSession: true,
@@ -96,6 +99,15 @@ func Test_Handler_ImportDocuments(t *testing.T) {
 			Uploads:  1,
 			TreeCbs:  1,
 		},
+		"Successful import with tags": {
+			Tagged:     true,
+			RespCode:   http.StatusCreated,
+			Checks:     1,
+			Inserted:   3,
+			Uploads:    1,
+			TreeCbs:    1,
+			TagTreeCbs: 1,
+		},
 	}
 
 	for cn, c := range cc {
@@ -122,7 +134,13 @@ func Test_Handler_ImportDocuments(t *testing.T) {
 			}}
 			hdl.checker, hdl.appURL, hdl.publicURL = checker, "https://app.test", "https://api.test"
 
-			body, contentType := multipartBody(t, nil, docs)
+			files := docs
+			if c.Tagged {
+				files = maps.Clone(docs)
+				files["docs/b.md"] = "---\ntags: [ops]\n---\nB"
+			}
+
+			body, contentType := multipartBody(t, nil, files)
 
 			switch {
 			case c.ContentType != "":
@@ -148,6 +166,7 @@ func Test_Handler_ImportDocuments(t *testing.T) {
 			assert.Len(t, tx.InsertDocumentCalls(), c.Inserted)
 			assert.Len(t, hdl.storer.(*StorerMock).UploadCalls(), c.Uploads)
 			assert.Equal(t, c.TreeCbs, cnt.tree)
+			assert.Len(t, hdl.tags.(*TagNotifierMock).NotifyTreeChangeCalls(), c.TagTreeCbs)
 
 			if c.RespCode != http.StatusCreated {
 				return
@@ -163,10 +182,10 @@ func Test_Handler_ImportDocuments(t *testing.T) {
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 			assert.Equal(t, tx.InsertDocumentCalls()[0].Doc.ID, resp.DocumentID)
 			assert.Equal(t, "/api/documents/"+resp.DocumentID.String(), rec.Header().Get("Location"))
-			assert.Equal(t, 2, resp.Pages)
+			assert.Equal(t, c.Inserted, resp.Pages)
 			assert.Equal(t, []markdown.LossGroup{{Kind: markdown.LossComment, Count: 1, Places: []markdown.Place{{Path: "docs/a.md", Line: 5}}}}, resp.Losses)
 			assert.Empty(t, resp.Skipped)
-			assert.Len(t, checker.CheckDocumentsCalls()[0].Docs, 2)
+			assert.Len(t, checker.CheckDocumentsCalls()[0].Docs, c.Inserted)
 		})
 	}
 }
@@ -236,6 +255,23 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 		}
 	}
 
+	wasInsertTagCalled := func(count int) check {
+		return func(t *testing.T, tx *TxMock) {
+			assert.Len(t, tx.InsertTagCalls(), count)
+		}
+	}
+
+	wasAssignBranchTagCalled := func(count int) check {
+		return func(t *testing.T, tx *TxMock) {
+			ff := tx.AssignBranchTagCalls()
+			require.Len(t, ff, count)
+
+			for _, f := range ff {
+				assert.Equal(t, docs[1].BranchID, f.BranchID)
+			}
+		}
+	}
+
 	wasCommitCalled := func(count int) check {
 		return func(t *testing.T, tx *TxMock) {
 			assert.Len(t, tx.CommitCalls(), count)
@@ -248,8 +284,11 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 		}
 	}
 
+	tags := map[xid.ID][]string{docs[1].ID: {"ops"}}
+
 	cc := map[string]struct {
 		Tx       *TxMock
+		Tags     map[xid.ID][]string
 		BeginErr error
 		Err      error
 		Checks   []check
@@ -285,6 +324,34 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			Checks: checks(
 				wasCheckDocumentExistsCalled(1),
 				wasInsertDocumentCalled(1),
+				wasUpdateDocumentTreeCalled(0),
+				wasCommitCalled(0),
+				wasRollbackCalled(1),
+			),
+		},
+		"Error returned by Tx.FetchTagTree": {
+			Tx: &TxMock{FetchTagTreeFunc: func(context.Context, string, string) (tag.Summaries, error) {
+				return nil, assert.AnError
+			}},
+			Tags: tags,
+			Err:  assert.AnError,
+			Checks: checks(
+				wasInsertDocumentCalled(2),
+				wasInsertTagCalled(0),
+				wasUpdateDocumentTreeCalled(0),
+				wasCommitCalled(0),
+				wasRollbackCalled(1),
+			),
+		},
+		"Error returned by Tx.AssignBranchTag after a tag was created": {
+			Tx: &TxMock{AssignBranchTagFunc: func(context.Context, string, xid.ID, xid.ID, xid.ID) (bool, error) {
+				return false, assert.AnError
+			}},
+			Tags: tags,
+			Err:  assert.AnError,
+			Checks: checks(
+				wasInsertTagCalled(1),
+				wasAssignBranchTagCalled(1),
 				wasUpdateDocumentTreeCalled(0),
 				wasCommitCalled(0),
 				wasRollbackCalled(1),
@@ -337,6 +404,20 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 				wasCheckDocumentExistsCalled(1),
 				wasInsertDocumentCalled(2),
 				wasInsertActivityCalled(2),
+				wasInsertTagCalled(0),
+				wasAssignBranchTagCalled(0),
+				wasUpdateDocumentTreeCalled(1),
+				wasCommitCalled(1),
+				wasRollbackCalled(1),
+			),
+		},
+		"Successful insert with tags": {
+			Tx:   importAwareTx(),
+			Tags: tags,
+			Checks: checks(
+				wasInsertDocumentCalled(2),
+				wasInsertTagCalled(1),
+				wasAssignBranchTagCalled(1),
 				wasUpdateDocumentTreeCalled(1),
 				wasCommitCalled(1),
 				wasRollbackCalled(1),
@@ -351,7 +432,209 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			db := &DBMock{BeginTxFunc: testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr)}
 			hdl, _ := newTestHandler(db, &fakePublisher{})
 
-			err := hdl.insertDocumentsTx(t.Context(), docs, testSession())
+			err := hdl.insertDocumentsTx(t.Context(), docs, c.Tags, testSession())
+			testutil.AssertEqualError(t, c.Err, err)
+
+			for _, ch := range c.Checks {
+				ch(t, c.Tx)
+			}
+		})
+	}
+}
+
+func Test_assignImportedTags(t *testing.T) {
+	ops := tag.Summary{ID: xid.New(), TagName: "Ops", Color: "red"}
+	docs := []documentCore.Document{
+		{ID: xid.New(), BranchID: xid.New()},
+		{ID: xid.New(), BranchID: xid.New()},
+	}
+
+	type check func(*testing.T, *TxMock)
+
+	checks := func(cc ...check) []check { return cc }
+
+	stubTx := func(fetchErr, insertErr, assignErr, recordErr error) *TxMock {
+		return &TxMock{
+			FetchTagTreeFunc: func(context.Context, string, string) (tag.Summaries, error) {
+				return tag.Summaries{ops}, fetchErr
+			},
+			InsertTagFunc: func(context.Context, tag.Tag) error {
+				return insertErr
+			},
+			AssignBranchTagFunc: func(context.Context, string, xid.ID, xid.ID, xid.ID) (bool, error) {
+				return true, assignErr
+			},
+			RecordDocumentTagChangeFunc: func(context.Context, activity.Actor, activity.Type, documentCore.Document, xid.ID) error {
+				return recordErr
+			},
+		}
+	}
+
+	wasFetchTagTreeCalled := func(count int) check {
+		return func(t *testing.T, tx *TxMock) {
+			ff := tx.FetchTagTreeCalls()
+			require.Len(t, ff, count)
+
+			for _, f := range ff {
+				assert.Equal(t, "org1", f.OrganizationID)
+				assert.Equal(t, "u1", f.UserID)
+			}
+		}
+	}
+
+	hasCreatedTags := func(names ...string) check {
+		return func(t *testing.T, tx *TxMock) {
+			created := make([]string, 0, len(names))
+
+			for _, f := range tx.InsertTagCalls() {
+				created = append(created, f.T.TagName)
+				assert.Equal(t, "org1", f.T.OrganizationID)
+				assert.True(t, tag.ValidColor(f.T.Color))
+			}
+
+			assert.Equal(t, append([]string{}, names...), created)
+		}
+	}
+
+	// hasAssigned takes "<document index> <tag name>" for each assignment.
+	hasAssigned := func(assignments ...string) check {
+		return func(t *testing.T, tx *TxMock) {
+			names := map[xid.ID]string{ops.ID: ops.TagName}
+			for _, f := range tx.InsertTagCalls() {
+				names[f.T.ID] = f.T.TagName
+			}
+
+			got := make([]string, 0, len(assignments))
+
+			for _, f := range tx.AssignBranchTagCalls() {
+				i := slices.IndexFunc(docs, func(d documentCore.Document) bool { return d.ID == f.DocumentID })
+				require.NotEqual(t, -1, i)
+				assert.Equal(t, docs[i].BranchID, f.BranchID)
+				assert.Equal(t, "org1", f.OrganizationID)
+
+				got = append(got, fmt.Sprintf("%d %s", i, names[f.TagID]))
+			}
+
+			assert.Equal(t, append([]string{}, assignments...), got)
+		}
+	}
+
+	wasRecordDocumentTagChangeCalled := func(count int) check {
+		return func(t *testing.T, tx *TxMock) {
+			ff := tx.RecordDocumentTagChangeCalls()
+			require.Len(t, ff, count)
+
+			assigned := tx.AssignBranchTagCalls()
+
+			for i, f := range ff {
+				assert.Equal(t, activity.UserActor("u1"), f.Actor)
+				assert.Equal(t, activity.TypeTagAssigned, f.Tp)
+				assert.Equal(t, assigned[i].DocumentID, f.Doc.ID)
+				assert.Equal(t, assigned[i].TagID, f.TagID)
+			}
+		}
+	}
+
+	cc := map[string]struct {
+		Tx     *TxMock
+		Tags   map[xid.ID][]string
+		Err    error
+		Checks []check
+	}{
+		"No tags": {
+			Tx: stubTx(nil, nil, nil, nil),
+			Checks: checks(
+				wasFetchTagTreeCalled(0),
+				hasAssigned(),
+			),
+		},
+		"Error returned by Tx.FetchTagTree": {
+			Tx:   stubTx(assert.AnError, nil, nil, nil),
+			Tags: map[xid.ID][]string{docs[0].ID: {"ops"}},
+			Err:  assert.AnError,
+			Checks: checks(
+				wasFetchTagTreeCalled(1),
+				hasAssigned(),
+			),
+		},
+		"Name that cannot be a tag": {
+			Tx:   stubTx(nil, nil, nil, nil),
+			Tags: map[xid.ID][]string{docs[0].ID: {" "}},
+			Err:  tag.ErrInvalidTagName,
+			Checks: checks(
+				hasCreatedTags(),
+				hasAssigned(),
+			),
+		},
+		"Error returned by Tx.InsertTag": {
+			Tx:   stubTx(nil, assert.AnError, nil, nil),
+			Tags: map[xid.ID][]string{docs[0].ID: {"new"}},
+			Err:  assert.AnError,
+			Checks: checks(
+				hasCreatedTags("new"),
+				hasAssigned(),
+			),
+		},
+		"Error returned by Tx.AssignBranchTag": {
+			Tx:   stubTx(nil, nil, assert.AnError, nil),
+			Tags: map[xid.ID][]string{docs[0].ID: {"ops"}},
+			Err:  assert.AnError,
+			Checks: checks(
+				hasAssigned("0 Ops"),
+				wasRecordDocumentTagChangeCalled(0),
+			),
+		},
+		"Error returned by Tx.RecordDocumentTagChange": {
+			Tx:   stubTx(nil, nil, nil, assert.AnError),
+			Tags: map[xid.ID][]string{docs[0].ID: {"ops"}},
+			Err:  assert.AnError,
+			Checks: checks(
+				hasAssigned("0 Ops"),
+				wasRecordDocumentTagChangeCalled(1),
+			),
+		},
+		"Tag the branch already carries": {
+			Tx: func() *TxMock {
+				tx := stubTx(nil, nil, nil, nil)
+				tx.AssignBranchTagFunc = func(context.Context, string, xid.ID, xid.ID, xid.ID) (bool, error) {
+					return false, nil
+				}
+
+				return tx
+			}(),
+			Tags: map[xid.ID][]string{docs[0].ID: {"ops"}},
+			Checks: checks(
+				hasAssigned("0 Ops"),
+				wasRecordDocumentTagChangeCalled(0),
+			),
+		},
+		"Tag that differs only in case is reused": {
+			Tx:   stubTx(nil, nil, nil, nil),
+			Tags: map[xid.ID][]string{docs[0].ID: {"OPS"}},
+			Checks: checks(
+				wasFetchTagTreeCalled(1),
+				hasCreatedTags(),
+				hasAssigned("0 Ops"),
+				wasRecordDocumentTagChangeCalled(1),
+			),
+		},
+		"Missing tag is created once for two pages": {
+			Tx:   stubTx(nil, nil, nil, nil),
+			Tags: map[xid.ID][]string{docs[0].ID: {"runbook", "ops"}, docs[1].ID: {"Runbook"}},
+			Checks: checks(
+				wasFetchTagTreeCalled(1),
+				hasCreatedTags("runbook"),
+				hasAssigned("0 runbook", "0 Ops", "1 runbook"),
+				wasRecordDocumentTagChangeCalled(3),
+			),
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			err := assignImportedTags(t.Context(), c.Tx, docs, c.Tags, testSession())
 			testutil.AssertEqualError(t, c.Err, err)
 
 			for _, ch := range c.Checks {

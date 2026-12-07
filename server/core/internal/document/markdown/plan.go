@@ -92,6 +92,10 @@ type Import struct {
 	// Files specifies the files the pages refer to.
 	Files []File
 
+	// Tags maps a page's document id to the tag names its front matter
+	// gives. A page without tags is left out.
+	Tags map[xid.ID][]string
+
 	// Report specifies what the import changed or left out.
 	Report Report
 }
@@ -217,11 +221,17 @@ func Plan(sources []Source, skipped []Skipped, opts Options) (Import, error) {
 	files := resolve(pl.pages, sources, opts, &pl.report)
 
 	docs := make([]document.Document, 0, len(pl.pages))
+	tags := map[xid.ID][]string{}
+
 	for _, p := range pl.pages {
 		docs = append(docs, p.doc)
+
+		if len(p.converted.Tags) > 0 {
+			tags[p.doc.ID] = p.converted.Tags
+		}
 	}
 
-	return Import{Documents: docs, Files: files, Report: pl.report}, nil
+	return Import{Documents: docs, Files: files, Tags: tags, Report: pl.report}, nil
 }
 
 // buildTree arranges the Markdown files of an import under one empty root
