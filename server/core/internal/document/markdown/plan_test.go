@@ -162,6 +162,16 @@ func Test_buildTree(t *testing.T) {
 			Root:  "export{a=a/index.md{_index=a/_index.md, README=a/README.md}, b=b.md{c=b/c.md}, index=index.md}",
 			Count: 7,
 		},
+		"Notion folders named without ids": {
+			Sources: []Source{
+				{Path: "Private & Shared/Wiki 42ff0fe7103880db883fe6f57f13f055.md"},
+				{Path: "Private & Shared/Wiki/Runbooks 42ff0fe710388040b758f22f4df4201c.md"},
+				{Path: "Private & Shared/Wiki/Runbooks/Failed 42ff0fe7103880b6afaae69bf91336ec.md"},
+			},
+			Name:  "export",
+			Root:  "export{Wiki=Private & Shared/Wiki 42ff0fe7103880db883fe6f57f13f055.md{Runbooks=Private & Shared/Wiki/Runbooks 42ff0fe710388040b758f22f4df4201c.md{Failed 42ff0fe7103880b6afaae69bf91336ec=Private & Shared/Wiki/Runbooks/Failed 42ff0fe7103880b6afaae69bf91336ec.md}}}",
+			Count: 4,
+		},
 	}
 
 	for cn, c := range cc {
@@ -213,6 +223,50 @@ func Test_treeBuilder_addPages(t *testing.T) {
 
 	assert.Equal(t, "root{b=b.md{c=b/c.md}, a=a.md}", describe(root))
 	assert.Equal(t, 3, tb.count)
+}
+
+func Test_treeBuilder_folderOf(t *testing.T) {
+	t.Parallel()
+
+	root := &plannedPage{label: "root"}
+	tb := &treeBuilder{folders: map[string]*plannedPage{"": root}}
+	a := tb.folder("a")
+	b := tb.folder("b")
+	tb.folder("c").path = "c/index.md"
+
+	cc := map[string]struct {
+		Rel    string
+		Result *plannedPage
+	}{
+		"Folder named after the file": {
+			Rel:    "a.md",
+			Result: a,
+		},
+		"Folder named without the Notion id": {
+			Rel:    "b 42ff0fe7103880db883fe6f57f13f055.md",
+			Result: b,
+		},
+		"Folder with a page already": {
+			Rel: "c.md",
+		},
+		"Id too short to strip": {
+			Rel: "b 42ff.md",
+		},
+		"Blank name without the id": {
+			Rel: " 42ff0fe7103880db883fe6f57f13f055.md",
+		},
+		"No folder": {
+			Rel: "d.md",
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Same(t, c.Result, tb.folderOf(c.Rel))
+		})
+	}
 }
 
 func Test_planner_createPage(t *testing.T) {
