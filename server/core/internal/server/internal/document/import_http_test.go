@@ -59,6 +59,7 @@ func Test_Handler_ImportDocuments(t *testing.T) {
 		Uploads     int
 		TreeCbs     int
 		TagTreeCbs  int
+		TagsAdded   int
 	}{
 		"No session in context": {
 			NoSession: true,
@@ -107,6 +108,7 @@ func Test_Handler_ImportDocuments(t *testing.T) {
 			Uploads:    1,
 			TreeCbs:    1,
 			TagTreeCbs: 1,
+			TagsAdded:  1,
 		},
 	}
 
@@ -167,6 +169,22 @@ func Test_Handler_ImportDocuments(t *testing.T) {
 			assert.Len(t, hdl.storer.(*StorerMock).UploadCalls(), c.Uploads)
 			assert.Equal(t, c.TreeCbs, cnt.tree)
 			assert.Len(t, hdl.tags.(*TagNotifierMock).NotifyTreeChangeCalls(), c.TagTreeCbs)
+
+			created, assigned := tx.InsertTagCalls(), tx.AssignBranchTagCalls()
+			require.Len(t, created, c.TagsAdded)
+			require.Len(t, assigned, c.TagsAdded)
+
+			inserted := map[xid.ID]documentCore.Document{}
+			for _, f := range tx.InsertDocumentCalls() {
+				inserted[f.Doc.ID] = f.Doc
+			}
+
+			for i, f := range assigned {
+				assert.Equal(t, "b", inserted[f.DocumentID].DocumentName)
+				assert.Equal(t, inserted[f.DocumentID].BranchID, f.BranchID)
+				assert.Equal(t, "ops", created[i].T.TagName)
+				assert.Equal(t, created[i].T.ID, f.TagID)
+			}
 
 			if c.RespCode != http.StatusCreated {
 				return
