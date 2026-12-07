@@ -331,10 +331,12 @@ describe("useLogsQLQueryExtension", () => {
 		it("leaves line comments out of the narrowing filters", async ({
 			expect,
 		}) => {
-			const { complete, captured } = makeComplete()
+			const { complete, captured, api } = makeComplete()
 
 			await complete("app:checkout # note\nenv:prod level:¦")
 
+			expect(api.fieldValues.refresh).toHaveBeenCalledTimes(1)
+			expect(api.fields.refresh).not.toHaveBeenCalled()
 			expect(captured.fieldValuesParams?.value?.q).toBe(
 				"app:checkout and env:prod",
 			)
