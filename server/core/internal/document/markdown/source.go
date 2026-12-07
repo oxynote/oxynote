@@ -241,6 +241,12 @@ func readZip(spool Spool, archive *io.SectionReader, budget int64, unwrap bool) 
 
 		name, repaired := repairName(f.Name)
 
+		// Docmost writes attachments as /files/<id>/<name>, and beside a
+		// nested page as <page>//files/<id>/<name>. Unzip tools drop the
+		// empty segments, so the import does too.
+		segments := strings.FieldsFunc(name, func(r rune) bool { return r == '/' })
+		name = strings.Join(segments, "/")
+
 		if reason, skip := skipReason(name, f.Mode()); skip {
 			skipped = append(skipped, Skipped{Path: name, Reason: reason})
 
