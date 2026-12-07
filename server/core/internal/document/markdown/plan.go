@@ -298,8 +298,7 @@ func (tb *treeBuilder) claimFolderPages(markdown []string) map[string]bool {
 
 // addPages adds the Markdown files not claimed yet: a file named after a
 // folder beside it is that folder's own page, and any other file is a page
-// in its folder. Notion adds an id to a page's file name but not to the
-// folder of its subpages, so the name without that id matches too.
+// in its folder.
 func (tb *treeBuilder) addPages(markdown []string, claimed map[string]bool) {
 	for _, rel := range markdown {
 		if claimed[rel] {
@@ -318,13 +317,17 @@ func (tb *treeBuilder) addPages(markdown []string, claimed map[string]bool) {
 	}
 }
 
-// folderOf returns the folder beside the Markdown file rel that is named
-// after it, with or without a Notion id, when that folder has no page of
-// its own yet. It returns nil when there is none.
+// folderOf returns the folder beside rel named after it that has no page
+// yet. Notion adds an id to a page's file but not to the folder of its
+// subpages, so the name without that id matches too.
 func (tb *treeBuilder) folderOf(rel string) *plannedPage {
 	stem := fileStem(rel)
 
 	for _, name := range []string{stem, _notionID.ReplaceAllString(stem, "")} {
+		if name == "" {
+			continue
+		}
+
 		if f, ok := tb.folders[path.Join(parentDir(rel), name)]; ok && f.path == "" {
 			return f
 		}

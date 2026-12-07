@@ -234,11 +234,39 @@ func Test_treeBuilder_folderOf(t *testing.T) {
 	b := tb.folder("b")
 	tb.folder("c").path = "c/index.md"
 
-	assert.Same(t, a, tb.folderOf("a.md"))
-	assert.Same(t, b, tb.folderOf("b 42ff0fe7103880db883fe6f57f13f055.md"))
-	assert.Nil(t, tb.folderOf("c.md"))
-	assert.Nil(t, tb.folderOf("b 42ff.md"))
-	assert.Nil(t, tb.folderOf("d.md"))
+	cc := map[string]struct {
+		Rel    string
+		Result *plannedPage
+	}{
+		"Folder named after the file": {
+			Rel:    "a.md",
+			Result: a,
+		},
+		"Folder named without the Notion id": {
+			Rel:    "b 42ff0fe7103880db883fe6f57f13f055.md",
+			Result: b,
+		},
+		"Folder with a page already": {
+			Rel: "c.md",
+		},
+		"Id too short to strip": {
+			Rel: "b 42ff.md",
+		},
+		"Blank name without the id": {
+			Rel: " 42ff0fe7103880db883fe6f57f13f055.md",
+		},
+		"No folder": {
+			Rel: "d.md",
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Same(t, c.Result, tb.folderOf(c.Rel))
+		})
+	}
 }
 
 func Test_planner_createPage(t *testing.T) {
