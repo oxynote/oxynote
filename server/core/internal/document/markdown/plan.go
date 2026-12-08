@@ -92,6 +92,10 @@ type Import struct {
 	// Files specifies the files the pages refer to.
 	Files []File
 
+	// Tags maps a page's document id to the tag names its front matter
+	// gives. A page without tags is left out.
+	Tags map[xid.ID][]string
+
 	// Report specifies what the import changed or left out.
 	Report Report
 }
@@ -217,11 +221,17 @@ func Plan(sources []Source, skipped []Skipped, opts Options) (Import, error) {
 	files := resolve(pl.pages, sources, opts, &pl.report)
 
 	docs := make([]document.Document, 0, len(pl.pages))
+	tags := map[xid.ID][]string{}
+
 	for _, p := range pl.pages {
 		docs = append(docs, p.doc)
+
+		if len(p.converted.Tags) > 0 {
+			tags[p.doc.ID] = p.converted.Tags
+		}
 	}
 
-	return Import{Documents: docs, Files: files, Report: pl.report}, nil
+	return Import{Documents: docs, Files: files, Tags: tags, Report: pl.report}, nil
 }
 
 // buildTree arranges the Markdown files of an import under one empty root
@@ -305,7 +315,7 @@ func (tb *treeBuilder) addPages(markdown []string, claimed map[string]bool) {
 			continue
 		}
 
-		if f, ok := tb.folders[path.Join(parentDir(rel), fileStem(rel))]; ok && f.path == "" {
+		if f := tb.folderOf(rel); f != nil {
 			f.path = tb.prefix + rel
 
 			continue
@@ -315,6 +325,25 @@ func (tb *treeBuilder) addPages(markdown []string, claimed map[string]bool) {
 		dir.children = append(dir.children, &plannedPage{path: tb.prefix + rel, label: fileStem(rel)})
 		tb.count++
 	}
+}
+
+// folderOf returns the folder beside rel named after it that has no page
+// yet. Notion adds an id to a page's file but not to the folder of its
+// subpages, so the name without that id matches too.
+func (tb *treeBuilder) folderOf(rel string) *plannedPage {
+	stem := fileStem(rel)
+
+	for _, name := range []string{stem, _notionID.ReplaceAllString(stem, "")} {
+		if name == "" {
+			continue
+		}
+
+		if f, ok := tb.folders[path.Join(parentDir(rel), name)]; ok && f.path == "" {
+			return f
+		}
+	}
+
+	return nil
 }
 
 // createPage converts p's Markdown file, makes its document under

@@ -241,6 +241,12 @@ func readZip(spool Spool, archive *io.SectionReader, budget int64, unwrap bool) 
 
 		name, repaired := repairName(f.Name)
 
+		// Docmost writes attachments as /files/<id>/<name>, and beside a
+		// nested page as <page>//files/<id>/<name>. Unzip tools drop the
+		// empty segments, so the import does too.
+		segments := strings.FieldsFunc(name, func(r rune) bool { return r == '/' })
+		name = strings.Join(segments, "/")
+
 		if reason, skip := skipReason(name, f.Mode()); skip {
 			skipped = append(skipped, Skipped{Path: name, Reason: reason})
 
@@ -416,6 +422,8 @@ func separateNames(sources []Source) {
 
 // skipReason reports whether an import leaves the file at name out, and
 // why: a hidden file, a link, or a path that could leave the import.
+// GitBook keeps a space's images in .gitbook/assets, which is hidden, so
+// the files in it are kept.
 func skipReason(name string, mode fs.FileMode) (SkipReason, bool) {
 	if strings.Contains(name, `\`) || !fs.ValidPath(name) {
 		return SkipUnsafePath, true
@@ -425,7 +433,12 @@ func skipReason(name string, mode fs.FileMode) (SkipReason, bool) {
 		return SkipSymlink, true
 	}
 
-	for segment := range strings.SplitSeq(name, "/") {
+	segments := strings.Split(name, "/")
+	for i, segment := range segments {
+		if segment == ".gitbook" && i+2 < len(segments) && segments[i+1] == "assets" {
+			continue
+		}
+
 		if strings.HasPrefix(segment, ".") || segment == "__MACOSX" {
 			return SkipHidden, true
 		}

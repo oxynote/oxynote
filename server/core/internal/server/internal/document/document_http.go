@@ -18,6 +18,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/notification"
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
+	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
 	"github.com/oxynote/oxynote/server/core/pkg/logutil"
@@ -39,6 +40,7 @@ type Handler struct {
 	notifPub    notification.Publisher
 	storer      Storer
 	checker     ContentChecker
+	tags        TagNotifier
 	publicURL   string
 	appURL      string
 
@@ -69,6 +71,7 @@ func NewHandler(
 	notifPub notification.Publisher,
 	storer Storer,
 	checker ContentChecker,
+	tags TagNotifier,
 	publicURL string,
 	appURL string,
 ) *Handler {
@@ -81,6 +84,7 @@ func NewHandler(
 		notifPub:    notifPub,
 		storer:      storer,
 		checker:     checker,
+		tags:        tags,
 		publicURL:   publicURL,
 		appURL:      appURL,
 	}
@@ -1148,6 +1152,8 @@ type Tx interface {
 }
 
 // DBAgent is an interface that handles communication with the document database.
+//
+//nolint:interfacebloat // facade composed of the agent interfaces
 type DBAgent interface {
 	ActivityDBAgent
 	HooksDBAgent
@@ -1158,6 +1164,7 @@ type DBAgent interface {
 	TreeDBAgent
 	MaintainersDBAgent
 	FilesDBAgent
+	TagsDBAgent
 
 	// DeleteDocumentCommentsByBranchID should soft-delete all comments for
 	// a branch.
@@ -1368,6 +1375,31 @@ type FilesDBAgent interface {
 
 	// InsertDocumentFile should insert the document file.
 	InsertDocumentFile(ctx context.Context, f file.File) error
+}
+
+// TagsDBAgent is an interface that handles communication with the tags
+// database, covering the tags an import gives its pages.
+type TagsDBAgent interface {
+	// FetchTagTree should fetch the organization's tags in their display
+	// order.
+	FetchTagTree(ctx context.Context, organizationID, userID string) (tag.Summaries, error)
+
+	// InsertTag should store a new tag at the end of its organization's tags.
+	InsertTag(ctx context.Context, t tag.Tag) error
+
+	// AssignBranchTag should make a document's branch carry a tag and
+	// report whether it did not before.
+	AssignBranchTag(ctx context.Context, organizationID string, documentID, branchID, tagID xid.ID) (bool, error)
+
+	// RecordDocumentTagChange should record a tag assigned to or
+	// unassigned from the document's branch.
+	RecordDocumentTagChange(
+		ctx context.Context,
+		actor activity.Actor,
+		tp activity.Type,
+		doc documentCore.Document,
+		tagID xid.ID,
+	) error
 }
 
 // Storer is an interface that defines the object storage operations needed

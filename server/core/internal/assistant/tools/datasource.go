@@ -3,6 +3,7 @@ package tools
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
@@ -36,7 +37,15 @@ const (
 
 	// _maxRawLogs caps the logs of a raw logs answer, keeping the newest.
 	_maxRawLogs = 100
+
+	// _maxLabelValues caps the values list_metric_labels returns for a
+	// label.
+	_maxLabelValues = 100
 )
+
+// _truncatedLabelValuesWarning is appended to Warnings when
+// list_metric_labels returns a partial list of values.
+const _truncatedLabelValuesWarning = "result was truncated; narrow with matchers"
 
 // _maxPreviewSeries caps how many series a chart check describes. A
 // query behind a metric block draws a handful; one answering with more
@@ -330,7 +339,7 @@ func (lml listMetricLabels) Exec(inp Input) (any, error) {
 			return nil, verr
 		}
 
-		return res, nil
+		return capLabelValues(res), nil
 	}
 
 	res, err := metrics.LabelNames(inp.Context(), matchers, tr)
@@ -769,6 +778,20 @@ func newRawSeries(res *processor.PrometheusQueryResult) rawSeries {
 	}
 
 	return out
+}
+
+// capLabelValues caps a label-values answer so a high-cardinality label
+// does not flood the model.
+func capLabelValues(res *processor.PrometheusLabelValuesResult) *processor.PrometheusLabelValuesResult {
+	if !res.Truncated && len(res.Result) <= _maxLabelValues {
+		return res
+	}
+
+	return &processor.PrometheusLabelValuesResult{
+		Warnings:  append(slices.Clone(res.Warnings), _truncatedLabelValuesWarning),
+		Result:    res.Result[:min(len(res.Result), _maxLabelValues)],
+		Truncated: true,
+	}
 }
 
 // rawLogs is a raw logs answer, cut down to its newest _maxRawLogs logs.
