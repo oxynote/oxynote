@@ -343,9 +343,12 @@ type Index struct {
 
 // RoleFor returns the role the caller holds on a document. The rules of
 // the document or of its nearest ancestor with rules decide, and without
-// any everyone is an editor. A document outside the index is hidden.
+// any everyone is an editor. A document outside the index is hidden, and
+// so is one in a parent cycle that holds no rules.
 func (ix Index) RoleFor(id xid.ID, c Caller) Role {
-	for {
+	// a cycle never reaches a top-level document, so the walk stops once
+	// it has taken more steps than there are documents.
+	for range len(ix.Parents) {
 		parentID, ok := ix.Parents[id]
 		if !ok {
 			return RoleHidden
@@ -361,11 +364,15 @@ func (ix Index) RoleFor(id xid.ID, c Caller) Role {
 
 		id = parentID.V
 	}
+
+	return RoleHidden
 }
 
 // Viewable returns the documents the caller can view and the ones hidden
 // from them.
-func (ix Index) Viewable(c Caller) (visible, hidden []xid.ID) {
+func (ix Index) Viewable(c Caller) ([]xid.ID, []xid.ID) {
+	var visible, hidden []xid.ID
+
 	for id := range ix.Parents {
 		if ix.RoleFor(id, c) == RoleHidden {
 			hidden = append(hidden, id)

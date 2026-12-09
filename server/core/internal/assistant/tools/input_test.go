@@ -1990,6 +1990,7 @@ func Test_input_MoveDocument(t *testing.T) {
 		Updates  int
 		Notifies int
 		Moves    int
+		TagTrees int
 		Err      error
 	}{
 		"Error returned by db.CheckDocumentExists": {
@@ -2035,6 +2036,7 @@ func Test_input_MoveDocument(t *testing.T) {
 			Updates:  1,
 			Notifies: 2,
 			Moves:    1,
+			TagTrees: 1,
 		},
 		// the document already sat at the root, so one subtree changes.
 		"A move to the root has no destination to check": {
@@ -2050,8 +2052,10 @@ func Test_input_MoveDocument(t *testing.T) {
 
 			tree := &TreeNotifierMock{}
 			maintainers := &MaintainersNotifierMock{}
+			tags := &TagNotifierMock{}
 			d := testDeps(c.DB, nil, tree)
 			d.maintainers = maintainers
+			d.tags = tags
 			inp := d.newInput(t.Context(), NameUpdateDocument)
 
 			err := inp.MoveDocument(&document.Document{ID: docID, BranchID: branchID}, c.Parent)
@@ -2062,6 +2066,7 @@ func Test_input_MoveDocument(t *testing.T) {
 			assert.Len(t, c.DB.CheckDocumentCycleCalls(), c.Cycles)
 			assert.Len(t, c.DB.UpdateDocumentParentIDCalls(), c.Updates)
 			assert.Len(t, tree.NotifyTreeChangeCalls(), c.Notifies)
+			assert.Len(t, tags.NotifyTreeChangeCalls(), c.TagTrees)
 
 			mm := maintainers.NotifyMaintainersChangeCalls()
 			require.Len(t, mm, c.Moves)

@@ -365,7 +365,7 @@ test.describe("access", () => {
 		await member.context.close()
 	})
 
-	test("shows a member the hidden parent of a page they can view by name only", async ({
+	test("shows a member an unnamed placeholder for the hidden parent of a page they can view", async ({
 		page,
 		request,
 		browser,
@@ -383,10 +383,12 @@ test.describe("access", () => {
 		await setEveryone(page, childId, "viewer")
 
 		const tree = await member.page.request.get(coreURL("/api/documents/tree"))
+
 		expect(await tree.json()).toMatchObject([
 			{
 				id: parentId,
-				documentName: "Welcome to Oxynote!",
+				documentName: "",
+				icon: "",
 				defaultBranchId: null,
 				role: "hidden",
 				children: [{ id: childId, role: "viewer" }],
@@ -396,6 +398,7 @@ test.describe("access", () => {
 		const branches = await member.page.request.get(
 			coreURL(`/api/documents/${parentId}/branches`),
 		)
+
 		expect(branches.status()).toBe(404)
 
 		await member.context.close()

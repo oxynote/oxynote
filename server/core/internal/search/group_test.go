@@ -252,6 +252,30 @@ func Test_Index_SearchGroups(t *testing.T) {
 				TotalDocuments: 3,
 			},
 		},
+		"Filter terms do not count against the term cap": {
+			Query: GroupQuery{
+				OrganizationID: "org-1",
+				Query:          "shipment",
+				Documents: DocumentFilter{
+					IDs: func() []xid.ID {
+						ids := make([]xid.ID, 0, _maxTermSearchers+1)
+						ids = append(ids, kafka.DocumentID)
+
+						for range _maxTermSearchers {
+							ids = append(ids, xid.New())
+						}
+
+						return ids
+					}(),
+					Only: true,
+				},
+			},
+			Result: GroupPage{
+				Groups:         []Group{kafkaGroup},
+				TotalHits:      1,
+				TotalDocuments: 1,
+			},
+		},
 		"First page": {
 			Query: GroupQuery{OrganizationID: "org-1", Query: "shipment", Limit: 2},
 			Result: GroupPage{

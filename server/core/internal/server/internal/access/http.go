@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/guregu/null/v5"
 	accessCore "github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
@@ -19,6 +20,8 @@ type Handler struct {
 	log      *slog.Logger
 	db       DB
 	realtime ConnectionResetter
+	tree     TreeNotifier
+	tags     TagNotifier
 
 	maintainers struct {
 		changeCallback func(ctx context.Context, organizationID string, documentID xid.ID)
@@ -26,11 +29,13 @@ type Handler struct {
 }
 
 // NewHandler creates a new access rule handling instance.
-func NewHandler(log *slog.Logger, db DB, realtime ConnectionResetter) *Handler {
+func NewHandler(log *slog.Logger, db DB, realtime ConnectionResetter, tree TreeNotifier, tags TagNotifier) *Handler {
 	return &Handler{
 		log:      log.With("component", "access-handler"),
 		db:       db,
 		realtime: realtime,
+		tree:     tree,
+		tags:     tags,
 	}
 }
 
@@ -126,6 +131,7 @@ func (h *Handler) UpdateDocumentRules(w http.ResponseWriter, r *http.Request) {
 	h.NotifyMaintainersChange(r.Context(), session.ActiveOrganizationID, id)
 
 	h.resetDocumentConnections(r.Context(), id, session.ActiveOrganizationID)
+	h.notifyListChange(session.ActiveOrganizationID)
 
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
 }
@@ -163,6 +169,7 @@ func (h *Handler) DeleteDocumentRules(w http.ResponseWriter, r *http.Request) {
 	h.NotifyMaintainersChange(r.Context(), session.ActiveOrganizationID, id)
 
 	h.resetDocumentConnections(r.Context(), id, session.ActiveOrganizationID)
+	h.notifyListChange(session.ActiveOrganizationID)
 
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
 }
@@ -281,6 +288,14 @@ func (h *Handler) fetchRules(ctx context.Context, documentID xid.ID, session aut
 	return rules, caller, nil
 }
 
+// notifyListChange tells every client in the organization to refetch
+// its trees. A change of access can show or hide a page anywhere in them,
+// so no parent is named.
+func (h *Handler) notifyListChange(organizationID string) {
+	h.tree.NotifyTreeChange(organizationID, null.Value[xid.ID]{})
+	h.tags.NotifyTreeChange(organizationID)
+}
+
 // DB is an interface that handles communication with the access
 // database.
 //
@@ -319,4 +334,22 @@ type ConnectionResetter interface {
 	// ResetConnections should drop every connection to the given
 	// documents and every connection of the given users.
 	ResetConnections(ctx context.Context, documentIDs []xid.ID, userIDs []string) error
+}
+
+// TreeNotifier tells connected clients to refetch the document tree.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal TreeNotifier tree_notifier
+type TreeNotifier interface {
+	// NotifyTreeChange should tell subscribers that the tree under
+	// parentID (a null value means the root) changed in organizationID.
+	NotifyTreeChange(organizationID string, parentID null.Value[xid.ID])
+}
+
+// TagNotifier tells connected clients to refetch the tag tree.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal TagNotifier tag_notifier
+type TagNotifier interface {
+	// NotifyTreeChange should tell subscribers that the tag tree of
+	// organizationID changed.
+	NotifyTreeChange(organizationID string)
 }

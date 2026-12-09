@@ -240,12 +240,16 @@ func (ss Summaries) Swap(id xid.ID, sortIndex int) (Summaries, error) {
 }
 
 // Shown returns a copy of the tree with each tag's documents limited to
-// the ones in roles, as document.Summaries.Shown does.
+// the ones in roles, as document.Summaries.Shown does. A tagged document
+// the caller cannot view is left out with its subtree, because a
+// placeholder would tell them the tags of a hidden page.
 func (ss Summaries) Shown(roles map[xid.ID]access.Role) Summaries {
 	res := make(Summaries, 0, len(ss))
 
 	for _, s := range ss {
-		s.Documents = s.Documents.Shown(roles)
+		s.Documents = slices.DeleteFunc(s.Documents.Shown(roles), func(d document.Summary) bool {
+			return d.Role == access.RoleHidden
+		})
 		res = append(res, s)
 	}
 

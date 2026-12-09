@@ -541,7 +541,10 @@ func Test_Index_RoleFor(t *testing.T) {
 		},
 	}
 
+	cycleA, cycleB := xid.New(), xid.New()
+
 	cc := map[string]struct {
+		Index  Index
 		ID     xid.ID
 		Caller Caller
 		Result Role
@@ -571,13 +574,36 @@ func Test_Index_RoleFor(t *testing.T) {
 			Caller: Caller{UserID: "user-1", Owner: true},
 			Result: RoleAdmin,
 		},
+		"Chain as long as the index": {
+			Index: Index{Parents: map[xid.ID]null.Value[xid.ID]{
+				root:       {},
+				child:      null.ValueFrom(root),
+				grandchild: null.ValueFrom(child),
+			}},
+			ID:     grandchild,
+			Caller: Caller{UserID: "user-1"},
+			Result: RoleEditor,
+		},
+		"Document in a parent cycle": {
+			Index: Index{Parents: map[xid.ID]null.Value[xid.ID]{
+				cycleA: null.ValueFrom(cycleB),
+				cycleB: null.ValueFrom(cycleA),
+			}},
+			ID:     cycleA,
+			Caller: Caller{UserID: "user-1", Owner: true},
+			Result: RoleHidden,
+		},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, c.Result, ix.RoleFor(c.ID, c.Caller))
+			if c.Index.Parents == nil {
+				c.Index = ix
+			}
+
+			assert.Equal(t, c.Result, c.Index.RoleFor(c.ID, c.Caller))
 		})
 	}
 }
@@ -655,7 +681,10 @@ func Test_Index_Shown(t *testing.T) {
 		},
 	}
 
+	cycleA, cycleB, cycleChild, closedA, closedB := xid.New(), xid.New(), xid.New(), xid.New(), xid.New()
+
 	cc := map[string]struct {
+		Index  Index
 		Caller Caller
 		Result map[xid.ID]Role
 	}{
@@ -681,13 +710,40 @@ func Test_Index_Shown(t *testing.T) {
 				hidden:     RoleAdmin,
 			},
 		},
+		// the cycle with rules is shown, and the walk up from its child
+		// stops once it comes round again. The cycle without rules is
+		// hidden.
+		"Documents in parent cycles": {
+			Index: Index{
+				Parents: map[xid.ID]null.Value[xid.ID]{
+					cycleA:     null.ValueFrom(cycleB),
+					cycleB:     null.ValueFrom(cycleA),
+					cycleChild: null.ValueFrom(cycleB),
+					closedA:    null.ValueFrom(closedB),
+					closedB:    null.ValueFrom(closedA),
+				},
+				Rules: map[xid.ID]Rules{
+					cycleA: {Everyone: RoleViewer},
+				},
+			},
+			Caller: Caller{UserID: "user-1"},
+			Result: map[xid.ID]Role{
+				cycleA:     RoleViewer,
+				cycleB:     RoleViewer,
+				cycleChild: RoleViewer,
+			},
+		},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, c.Result, ix.Shown(c.Caller))
+			if c.Index.Parents == nil {
+				c.Index = ix
+			}
+
+			assert.Equal(t, c.Result, c.Index.Shown(c.Caller))
 		})
 	}
 }
