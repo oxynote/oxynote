@@ -1,5 +1,5 @@
 // Package access provides HTTP handlers for the access rules of
-// documents.
+// documents and the managers of resources.
 package access
 
 import (
@@ -160,15 +160,90 @@ func (h *Handler) DeleteDocumentRules(w http.ResponseWriter, r *http.Request) {
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
 }
 
+// FetchResourceManagers handles the retrieval of who manages each
+// resource, with whether the caller may edit it.
+func (h *Handler) FetchResourceManagers(w http.ResponseWriter, r *http.Request) {
+	session, ok := auth.RequireSession(h.log, w, r)
+	if !ok {
+		return
+	}
+
+	caller, err := h.fetchCaller(r.Context(), session)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	managers, err := h.db.FetchResourceManagers(r.Context(), session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	type resourceManagers struct {
+		Resource accessCore.Resource  `json:"resource"`
+		Managers []accessCore.Subject `json:"managers"`
+		CanEdit  bool                 `json:"canEdit"`
+	}
+
+	res := make([]resourceManagers, 0, len(managers))
+
+	for _, m := range managers {
+		res = append(res, resourceManagers{
+			Resource: m.Resource,
+			Managers: m.Subjects,
+			CanEdit:  m.CanEdit(caller),
+		})
+	}
+
+	httpserver.Respond(h.log, w, res, http.StatusOK)
+}
+
+// UpdateResourceManagers handles setting who manages a resource.
+func (h *Handler) UpdateResourceManagers(w http.ResponseWriter, r *http.Request) {
+	session, ok := auth.RequireSession(h.log, w, r)
+	if !ok {
+		return
+	}
+
+	param, err := httpserver.ExtractParam(r, "resource")
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	var resource accessCore.Resource
+
+	if err = resource.UnmarshalText([]byte(param)); err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	var inp accessCore.ManagersInput
+
+	if err = httpserver.DecodeJSON(r, &inp); err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	managers, err := accessCore.NewManagers(inp, resource)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	if err = h.db.ReplaceResourceManagers(r.Context(), managers, session.ActiveOrganizationID); err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
+}
+
 // fetchRules retrieves the rules a document follows and the session's
 // member they are checked for.
 func (h *Handler) fetchRules(ctx context.Context, documentID xid.ID, session auth.Session) (accessCore.Rules, accessCore.Caller, error) {
-	role, err := auth.FetchRole(ctx, h.db, session)
-	if err != nil {
-		return accessCore.Rules{}, accessCore.Caller{}, err
-	}
-
-	groupIDs, err := h.db.FetchUserAccessGroupIDs(ctx, session.UserID, session.ActiveOrganizationID)
+	caller, err := h.fetchCaller(ctx, session)
 	if err != nil {
 		return accessCore.Rules{}, accessCore.Caller{}, err
 	}
@@ -178,10 +253,26 @@ func (h *Handler) fetchRules(ctx context.Context, documentID xid.ID, session aut
 		return accessCore.Rules{}, accessCore.Caller{}, err
 	}
 
-	return rules, accessCore.NewCaller(session.UserID, groupIDs, role), nil
+	return rules, caller, nil
 }
 
-// DB is an interface that handles communication with the access rule
+// fetchCaller retrieves the session's member with their role and access
+// groups.
+func (h *Handler) fetchCaller(ctx context.Context, session auth.Session) (accessCore.Caller, error) {
+	role, err := auth.FetchRole(ctx, h.db, session)
+	if err != nil {
+		return accessCore.Caller{}, err
+	}
+
+	groupIDs, err := h.db.FetchUserAccessGroupIDs(ctx, session.UserID, session.ActiveOrganizationID)
+	if err != nil {
+		return accessCore.Caller{}, err
+	}
+
+	return accessCore.NewCaller(session.UserID, groupIDs, role), nil
+}
+
+// DB is an interface that handles communication with the access
 // database.
 //
 //go:generate ../../../../scripts/codegen/mock -t internal DB db
@@ -205,4 +296,12 @@ type DB interface {
 	// FetchInheritingDocumentIDs should retrieve the IDs of a document
 	// and of every document below it that follows the same rules.
 	FetchInheritingDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
+
+	// FetchResourceManagers should retrieve the managers of every
+	// resource of an organization.
+	FetchResourceManagers(ctx context.Context, organizationID string) ([]accessCore.Managers, error)
+
+	// ReplaceResourceManagers should make the given members and groups
+	// the only managers of a resource.
+	ReplaceResourceManagers(ctx context.Context, managers accessCore.Managers, organizationID string) error
 }

@@ -302,6 +302,34 @@ test.describe("access", () => {
 		await member.context.close()
 	})
 
+	test("refuses resource managers from a member who is not an admin", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		// two signups and verifications, plus an invitation and its
+		// acceptance
+		test.slow()
+
+		await signUpWithWorkspace(page, request)
+		const member = await joinAsSecondUser(browser, page, request)
+		const memberId = await userId(member.page)
+		const response = await member.page.request.put(
+			coreURL("/api/access/resources/tags"),
+			{ data: { managers: [{ type: "user", id: memberId }] } },
+		)
+
+		expect(response.status()).toBe(403)
+		const managers = await page.request.get(coreURL("/api/access/resources"))
+		expect(await managers.json()).toContainEqual({
+			resource: "tags",
+			managers: [],
+			canEdit: true,
+		})
+
+		await member.context.close()
+	})
+
 	test("refuses access rules from a member who is not an admin of the document", async ({
 		page,
 		request,

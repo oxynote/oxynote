@@ -237,6 +237,9 @@ var _ DB = &DBMock{}
 //			FetchRecentlyViewedDocumentsFunc: func(ctx context.Context, userID string, organizationID string, from search.ViewFrom, limit int) ([]search.RecentDocument, error) {
 //				panic("mock out the FetchRecentlyViewedDocuments method")
 //			},
+//			FetchResourceManagersFunc: func(ctx context.Context, organizationID string) ([]access.Managers, error) {
+//				panic("mock out the FetchResourceManagers method")
+//			},
 //			FetchSlackAppByOrganizationIDFunc: func(ctx context.Context, organizationID string) (*slackCore.App, error) {
 //				panic("mock out the FetchSlackAppByOrganizationID method")
 //			},
@@ -335,6 +338,9 @@ var _ DB = &DBMock{}
 //			},
 //			ReplaceDocumentRulesFunc: func(ctx context.Context, rules access.Rules, organizationID string) error {
 //				panic("mock out the ReplaceDocumentRules method")
+//			},
+//			ReplaceResourceManagersFunc: func(ctx context.Context, managers access.Managers, organizationID string) error {
+//				panic("mock out the ReplaceResourceManagers method")
 //			},
 //			SetTagVisibilityFunc: func(ctx context.Context, organizationID string, userID string, id xid.ID, inp tag.VisibilityInput) error {
 //				panic("mock out the SetTagVisibility method")
@@ -610,6 +616,9 @@ type DBMock struct {
 	// FetchRecentlyViewedDocumentsFunc mocks the FetchRecentlyViewedDocuments method.
 	FetchRecentlyViewedDocumentsFunc func(ctx context.Context, userID string, organizationID string, from search.ViewFrom, limit int) ([]search.RecentDocument, error)
 
+	// FetchResourceManagersFunc mocks the FetchResourceManagers method.
+	FetchResourceManagersFunc func(ctx context.Context, organizationID string) ([]access.Managers, error)
+
 	// FetchSlackAppByOrganizationIDFunc mocks the FetchSlackAppByOrganizationID method.
 	FetchSlackAppByOrganizationIDFunc func(ctx context.Context, organizationID string) (*slackCore.App, error)
 
@@ -708,6 +717,9 @@ type DBMock struct {
 
 	// ReplaceDocumentRulesFunc mocks the ReplaceDocumentRules method.
 	ReplaceDocumentRulesFunc func(ctx context.Context, rules access.Rules, organizationID string) error
+
+	// ReplaceResourceManagersFunc mocks the ReplaceResourceManagers method.
+	ReplaceResourceManagersFunc func(ctx context.Context, managers access.Managers, organizationID string) error
 
 	// SetTagVisibilityFunc mocks the SetTagVisibility method.
 	SetTagVisibilityFunc func(ctx context.Context, organizationID string, userID string, id xid.ID, inp tag.VisibilityInput) error
@@ -1370,6 +1382,13 @@ type DBMock struct {
 			// Limit is the limit argument value.
 			Limit int
 		}
+		// FetchResourceManagers holds details about calls to the FetchResourceManagers method.
+		FetchResourceManagers []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
 		// FetchSlackAppByOrganizationID holds details about calls to the FetchSlackAppByOrganizationID method.
 		FetchSlackAppByOrganizationID []struct {
 			// Ctx is the ctx argument value.
@@ -1643,6 +1662,15 @@ type DBMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
+		// ReplaceResourceManagers holds details about calls to the ReplaceResourceManagers method.
+		ReplaceResourceManagers []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Managers is the managers argument value.
+			Managers access.Managers
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
 		// SetTagVisibility holds details about calls to the SetTagVisibility method.
 		SetTagVisibility []struct {
 			// Ctx is the ctx argument value.
@@ -1909,6 +1937,7 @@ type DBMock struct {
 	lockFetchOrganizationOwners                   sync.RWMutex
 	lockFetchOrganizationSlug                     sync.RWMutex
 	lockFetchRecentlyViewedDocuments              sync.RWMutex
+	lockFetchResourceManagers                     sync.RWMutex
 	lockFetchSlackAppByOrganizationID             sync.RWMutex
 	lockFetchSlackAppByTeamID                     sync.RWMutex
 	lockFetchSlackMessages                        sync.RWMutex
@@ -1942,6 +1971,7 @@ type DBMock struct {
 	lockReplaceAccessGroupMembers                 sync.RWMutex
 	lockReplaceBranchTags                         sync.RWMutex
 	lockReplaceDocumentRules                      sync.RWMutex
+	lockReplaceResourceManagers                   sync.RWMutex
 	lockSetTagVisibility                          sync.RWMutex
 	lockUnassignBranchTag                         sync.RWMutex
 	lockUnassignGithubInstallationOrganization    sync.RWMutex
@@ -4844,6 +4874,46 @@ func (mock *DBMock) FetchRecentlyViewedDocumentsCalls() []struct {
 	return calls
 }
 
+// FetchResourceManagers calls FetchResourceManagersFunc.
+func (mock *DBMock) FetchResourceManagers(ctx context.Context, organizationID string) ([]access.Managers, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		OrganizationID: organizationID,
+	}
+	mock.lockFetchResourceManagers.Lock()
+	mock.calls.FetchResourceManagers = append(mock.calls.FetchResourceManagers, callInfo)
+	mock.lockFetchResourceManagers.Unlock()
+	if mock.FetchResourceManagersFunc == nil {
+		var (
+			managerssOut []access.Managers
+			errOut       error
+		)
+		return managerssOut, errOut
+	}
+	return mock.FetchResourceManagersFunc(ctx, organizationID)
+}
+
+// FetchResourceManagersCalls gets all the calls that were made to FetchResourceManagers.
+// Check the length with:
+//
+//	len(mockedDB.FetchResourceManagersCalls())
+func (mock *DBMock) FetchResourceManagersCalls() []struct {
+	Ctx            context.Context
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		OrganizationID string
+	}
+	mock.lockFetchResourceManagers.RLock()
+	calls = mock.calls.FetchResourceManagers
+	mock.lockFetchResourceManagers.RUnlock()
+	return calls
+}
+
 // FetchSlackAppByOrganizationID calls FetchSlackAppByOrganizationIDFunc.
 func (mock *DBMock) FetchSlackAppByOrganizationID(ctx context.Context, organizationID string) (*slackCore.App, error) {
 	callInfo := struct {
@@ -6225,6 +6295,49 @@ func (mock *DBMock) ReplaceDocumentRulesCalls() []struct {
 	mock.lockReplaceDocumentRules.RLock()
 	calls = mock.calls.ReplaceDocumentRules
 	mock.lockReplaceDocumentRules.RUnlock()
+	return calls
+}
+
+// ReplaceResourceManagers calls ReplaceResourceManagersFunc.
+func (mock *DBMock) ReplaceResourceManagers(ctx context.Context, managers access.Managers, organizationID string) error {
+	callInfo := struct {
+		Ctx            context.Context
+		Managers       access.Managers
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		Managers:       managers,
+		OrganizationID: organizationID,
+	}
+	mock.lockReplaceResourceManagers.Lock()
+	mock.calls.ReplaceResourceManagers = append(mock.calls.ReplaceResourceManagers, callInfo)
+	mock.lockReplaceResourceManagers.Unlock()
+	if mock.ReplaceResourceManagersFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.ReplaceResourceManagersFunc(ctx, managers, organizationID)
+}
+
+// ReplaceResourceManagersCalls gets all the calls that were made to ReplaceResourceManagers.
+// Check the length with:
+//
+//	len(mockedDB.ReplaceResourceManagersCalls())
+func (mock *DBMock) ReplaceResourceManagersCalls() []struct {
+	Ctx            context.Context
+	Managers       access.Managers
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		Managers       access.Managers
+		OrganizationID string
+	}
+	mock.lockReplaceResourceManagers.RLock()
+	calls = mock.calls.ReplaceResourceManagers
+	mock.lockReplaceResourceManagers.RUnlock()
 	return calls
 }
 

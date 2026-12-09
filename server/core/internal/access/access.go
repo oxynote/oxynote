@@ -1,5 +1,5 @@
 // Package access provides the rules that decide what a member may do with
-// a document.
+// a document or an organization-wide resource.
 package access
 
 import (
