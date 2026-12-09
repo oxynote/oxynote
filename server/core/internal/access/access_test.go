@@ -1,0 +1,515 @@
+package access
+
+import (
+	"testing"
+
+	"github.com/oxynote/oxynote/server/core/internal/org"
+	"github.com/oxynote/oxynote/server/core/pkg/errutil"
+	"github.com/oxynote/oxynote/server/core/pkg/testutil"
+	"github.com/rs/xid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/goleak"
+)
+
+func TestMain(m *testing.M) {
+	goleak.VerifyTestMain(m)
+}
+
+func Test_Role_Validate(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Role Role
+		Err  error
+	}{
+		"Hidden":  {Role: RoleHidden},
+		"Viewer":  {Role: RoleViewer},
+		"Editor":  {Role: RoleEditor},
+		"Admin":   {Role: RoleAdmin},
+		"Unknown": {Role: "owner", Err: ErrInvalidRole},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			testutil.AssertEqualError(t, c.Err, c.Role.Validate())
+		})
+	}
+}
+
+func Test_Role_MarshalText(t *testing.T) {
+	t.Parallel()
+
+	text, err := RoleEditor.MarshalText()
+	require.NoError(t, err)
+	assert.Equal(t, "editor", string(text))
+}
+
+func Test_Role_UnmarshalText(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Text   string
+		Result Role
+	}{
+		"Known role with padding and capitals": {
+			Text:   " Admin ",
+			Result: RoleAdmin,
+		},
+		"Unknown role": {
+			Text:   "owner",
+			Result: "owner",
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			var r Role
+
+			require.NoError(t, r.UnmarshalText([]byte(c.Text)))
+			assert.Equal(t, c.Result, r)
+		})
+	}
+}
+
+func Test_SubjectType_MarshalText(t *testing.T) {
+	t.Parallel()
+
+	text, err := SubjectGroup.MarshalText()
+	require.NoError(t, err)
+	assert.Equal(t, "group", string(text))
+}
+
+func Test_SubjectType_UnmarshalText(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Text   string
+		Result SubjectType
+	}{
+		"Known type with padding and capitals": {
+			Text:   " User ",
+			Result: SubjectUser,
+		},
+		"Unknown type": {
+			Text:   "team",
+			Result: "team",
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			var st SubjectType
+
+			require.NoError(t, st.UnmarshalText([]byte(c.Text)))
+			assert.Equal(t, c.Result, st)
+		})
+	}
+}
+
+func Test_SubjectType_Validate(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Type SubjectType
+		Err  error
+	}{
+		"User":    {Type: SubjectUser},
+		"Group":   {Type: SubjectGroup},
+		"Unknown": {Type: "team", Err: ErrInvalidSubject},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			testutil.AssertEqualError(t, c.Err, c.Type.Validate())
+		})
+	}
+}
+
+func Test_Subject_validate(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Subject Subject
+		Err     error
+	}{
+		"User":              {Subject: Subject{Type: SubjectUser, ID: "user-1"}},
+		"User without id":   {Subject: Subject{Type: SubjectUser}, Err: ErrInvalidSubject},
+		"Group":             {Subject: Subject{Type: SubjectGroup, ID: xid.New().String()}},
+		"Group with bad id": {Subject: Subject{Type: SubjectGroup, ID: "group-1"}, Err: ErrInvalidSubject},
+		"Group without id":  {Subject: Subject{Type: SubjectGroup}, Err: ErrInvalidSubject},
+		"Unknown type":      {Subject: Subject{Type: "team", ID: "user-1"}, Err: ErrInvalidSubject},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			testutil.AssertEqualError(t, c.Err, c.Subject.validate())
+		})
+	}
+}
+
+func Test_Grant_validate(t *testing.T) {
+	t.Parallel()
+
+	user := Subject{Type: SubjectUser, ID: "user-1"}
+
+	cc := map[string]struct {
+		Grant Grant
+		Err   error
+	}{
+		"Unknown role":         {Grant: Grant{Subject: user, Role: "owner"}, Err: ErrInvalidRole},
+		"Hidden role":          {Grant: Grant{Subject: user, Role: RoleHidden}, Err: ErrInvalidRole},
+		"Invalid subject":      {Grant: Grant{Subject: Subject{Type: SubjectUser}, Role: RoleViewer}, Err: ErrInvalidSubject},
+		"Viewer maintainer":    {Grant: Grant{Subject: user, Role: RoleViewer, Maintainer: true}, Err: ErrViewerMaintainer},
+		"Viewer":               {Grant: Grant{Subject: user, Role: RoleViewer}},
+		"Editor maintainer":    {Grant: Grant{Subject: user, Role: RoleEditor, Maintainer: true}},
+		"Admin maintainer":     {Grant: Grant{Subject: user, Role: RoleAdmin, Maintainer: true}},
+		"Admin not maintainer": {Grant: Grant{Subject: user, Role: RoleAdmin}},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			testutil.AssertEqualError(t, c.Err, c.Grant.validate())
+		})
+	}
+}
+
+func Test_NewRules(t *testing.T) {
+	t.Parallel()
+
+	documentID := xid.New()
+	admin := Grant{Subject: Subject{Type: SubjectUser, ID: "user-1"}, Role: RoleAdmin, Maintainer: true}
+
+	cc := map[string]struct {
+		Inp    RulesInput
+		Result Rules
+		Err    error
+	}{
+		"Invalid input": {
+			Inp: RulesInput{Everyone: RoleEditor},
+			Err: ErrNoAdmin,
+		},
+		"Valid input": {
+			Inp: RulesInput{Everyone: RoleHidden, Grants: []Grant{admin}},
+			Result: Rules{
+				SourceDocumentID: documentID,
+				Everyone:         RoleHidden,
+				Grants:           []Grant{admin},
+			},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			res, err := NewRules(c.Inp, documentID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, res)
+		})
+	}
+}
+
+func Test_Rules_roleFor(t *testing.T) {
+	t.Parallel()
+
+	groupID := xid.New()
+	caller := Caller{UserID: "user-1", GroupIDs: []xid.ID{groupID}}
+
+	cc := map[string]struct {
+		Rules  Rules
+		Caller Caller
+		Result Role
+	}{
+		"Owner under a hidden rule": {
+			Rules:  Rules{Everyone: RoleHidden},
+			Caller: Caller{UserID: "user-1", Owner: true},
+			Result: RoleAdmin,
+		},
+		"Everyone only": {
+			Rules:  Rules{Everyone: RoleViewer},
+			Caller: caller,
+			Result: RoleViewer,
+		},
+		"Person grant": {
+			Rules: Rules{
+				Everyone: RoleHidden,
+				Grants:   []Grant{{Subject: Subject{Type: SubjectUser, ID: "user-1"}, Role: RoleEditor}},
+			},
+			Caller: caller,
+			Result: RoleEditor,
+		},
+		"Group grant": {
+			Rules: Rules{
+				Everyone: RoleHidden,
+				Grants:   []Grant{{Subject: Subject{Type: SubjectGroup, ID: groupID.String()}, Role: RoleViewer}},
+			},
+			Caller: caller,
+			Result: RoleViewer,
+		},
+		"Grant of another member": {
+			Rules: Rules{
+				Everyone: RoleHidden,
+				Grants: []Grant{
+					{Subject: Subject{Type: SubjectUser, ID: "user-2"}, Role: RoleAdmin},
+					{Subject: Subject{Type: SubjectGroup, ID: xid.New().String()}, Role: RoleAdmin},
+				},
+			},
+			Caller: caller,
+			Result: RoleHidden,
+		},
+		"Highest grant wins": {
+			Rules: Rules{
+				Everyone: RoleHidden,
+				Grants: []Grant{
+					{Subject: Subject{Type: SubjectGroup, ID: groupID.String()}, Role: RoleAdmin},
+					{Subject: Subject{Type: SubjectUser, ID: "user-1"}, Role: RoleViewer},
+				},
+			},
+			Caller: caller,
+			Result: RoleAdmin,
+		},
+		"Grant below everyone": {
+			Rules: Rules{
+				Everyone: RoleEditor,
+				Grants:   []Grant{{Subject: Subject{Type: SubjectUser, ID: "user-1"}, Role: RoleViewer}},
+			},
+			Caller: caller,
+			Result: RoleEditor,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, c.Rules.roleFor(c.Caller))
+		})
+	}
+}
+
+func Test_Rules_AllowsView(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Rules Rules
+		Err   error
+	}{
+		"Hidden": {Rules: Rules{Everyone: RoleHidden}, Err: errutil.ErrNotFound},
+		"Viewer": {Rules: Rules{Everyone: RoleViewer}},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			testutil.AssertEqualError(t, c.Err, c.Rules.AllowsView(Caller{UserID: "user-1"}))
+		})
+	}
+}
+
+func Test_Rules_AllowsManage(t *testing.T) {
+	t.Parallel()
+
+	admin := Rules{
+		Everyone: RoleEditor,
+		Grants:   []Grant{{Subject: Subject{Type: SubjectUser, ID: "user-1"}, Role: RoleAdmin}},
+	}
+
+	cc := map[string]struct {
+		Rules  Rules
+		Caller Caller
+		Err    error
+	}{
+		"Hidden": {
+			Rules:  Rules{Everyone: RoleHidden},
+			Caller: Caller{UserID: "user-2"},
+			Err:    errutil.ErrNotFound,
+		},
+		"Editor": {
+			Rules:  admin,
+			Caller: Caller{UserID: "user-2"},
+			Err:    ErrForbidden,
+		},
+		"Admin": {
+			Rules:  admin,
+			Caller: Caller{UserID: "user-1"},
+		},
+		"Owner": {
+			Rules:  Rules{Everyone: RoleHidden},
+			Caller: Caller{UserID: "user-2", Owner: true},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			testutil.AssertEqualError(t, c.Err, c.Rules.AllowsManage(c.Caller))
+		})
+	}
+}
+
+func Test_Rules_CanManage(t *testing.T) {
+	t.Parallel()
+
+	rules := Rules{
+		Everyone: RoleEditor,
+		Grants:   []Grant{{Subject: Subject{Type: SubjectUser, ID: "user-2"}, Role: RoleAdmin}},
+	}
+
+	cc := map[string]struct {
+		Caller Caller
+		Result bool
+	}{
+		"Editor": {Caller: Caller{UserID: "user-1"}},
+		"Admin":  {Caller: Caller{UserID: "user-2"}, Result: true},
+		"Owner":  {Caller: Caller{UserID: "user-1", Owner: true}, Result: true},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, rules.CanManage(c.Caller))
+		})
+	}
+}
+
+func Test_NewCaller(t *testing.T) {
+	t.Parallel()
+
+	groupIDs := []xid.ID{xid.New()}
+
+	cc := map[string]struct {
+		Role   org.Role
+		Result Caller
+	}{
+		"Organization admin": {
+			Role:   org.RoleAdmin,
+			Result: Caller{UserID: "user-1", GroupIDs: groupIDs, Owner: true},
+		},
+		"Organization editor": {
+			Role:   org.RoleEditor,
+			Result: Caller{UserID: "user-1", GroupIDs: groupIDs},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, NewCaller("user-1", groupIDs, c.Role))
+		})
+	}
+}
+
+func Test_Caller_isSubject(t *testing.T) {
+	t.Parallel()
+
+	groupID := xid.New()
+	caller := Caller{UserID: "user-1", GroupIDs: []xid.ID{groupID}}
+
+	cc := map[string]struct {
+		Subject Subject
+		Result  bool
+	}{
+		"Own user":     {Subject: Subject{Type: SubjectUser, ID: "user-1"}, Result: true},
+		"Other user":   {Subject: Subject{Type: SubjectUser, ID: "user-2"}},
+		"Own group":    {Subject: Subject{Type: SubjectGroup, ID: groupID.String()}, Result: true},
+		"Other group":  {Subject: Subject{Type: SubjectGroup, ID: xid.New().String()}},
+		"Unknown type": {Subject: Subject{Type: "team", ID: "user-1"}},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, caller.isSubject(c.Subject))
+		})
+	}
+}
+
+func Test_RulesInput_Validate(t *testing.T) {
+	t.Parallel()
+
+	admin := Grant{Subject: Subject{Type: SubjectUser, ID: "user-1"}, Role: RoleAdmin, Maintainer: true}
+	group := Grant{Subject: Subject{Type: SubjectGroup, ID: xid.New().String()}, Role: RoleViewer}
+
+	cc := map[string]struct {
+		Inp RulesInput
+		Err error
+	}{
+		"Unknown everyone role": {
+			Inp: RulesInput{Everyone: "owner", Grants: []Grant{admin}},
+			Err: ErrInvalidRole,
+		},
+		"Admin as everyone": {
+			Inp: RulesInput{Everyone: RoleAdmin, Grants: []Grant{admin}},
+			Err: ErrInvalidRole,
+		},
+		"Invalid grant": {
+			Inp: RulesInput{Everyone: RoleHidden, Grants: []Grant{admin, {Subject: group.Subject, Role: RoleHidden}}},
+			Err: ErrInvalidRole,
+		},
+		"Duplicate subject": {
+			Inp: RulesInput{Everyone: RoleHidden, Grants: []Grant{admin, group, group}},
+			Err: ErrDuplicateSubject,
+		},
+		"No grants": {
+			Inp: RulesInput{Everyone: RoleEditor},
+			Err: ErrNoAdmin,
+		},
+		"No admin": {
+			Inp: RulesInput{
+				Everyone: RoleEditor,
+				Grants:   []Grant{{Subject: admin.Subject, Role: RoleEditor, Maintainer: true}},
+			},
+			Err: ErrNoAdmin,
+		},
+		"No maintainer": {
+			Inp: RulesInput{
+				Everyone: RoleEditor,
+				Grants:   []Grant{{Subject: admin.Subject, Role: RoleAdmin}},
+			},
+			Err: ErrNoMaintainer,
+		},
+		"Admin and maintainer in different grants": {
+			Inp: RulesInput{
+				Everyone: RoleViewer,
+				Grants: []Grant{
+					{Subject: admin.Subject, Role: RoleAdmin},
+					{Subject: group.Subject, Role: RoleEditor, Maintainer: true},
+				},
+			},
+		},
+		"Valid rules": {
+			Inp: RulesInput{Everyone: RoleHidden, Grants: []Grant{admin, group}},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			testutil.AssertEqualError(t, c.Err, c.Inp.Validate())
+		})
+	}
+}

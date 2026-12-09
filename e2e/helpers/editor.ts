@@ -338,6 +338,41 @@ export async function openDocumentActions(
 		.click()
 }
 
+// addSubPage nests a new page under the named one through its sidebar
+// menu and returns the new page's id, once the server has stored it.
+export async function addSubPage(page: Page, parent: string): Promise<string> {
+	await openDocumentActions(page, parent)
+	await page
+		.getByRole("menuitem", {
+			name: t("sidebar.item-dropdown-menu-buttons.add-sub-page"),
+		})
+		.click()
+
+	const parentRow = sidebarDocumentRow(page, parent)
+	await expect(parentRow).toHaveAttribute("data-item-children", "1")
+	// the child list is collapsed until the parent is expanded
+	await parentRow.hover()
+	await parentRow
+		.getByRole("button", {
+			name: t("sidebar.item-collapse-trigger-button.open-screen-reader-hint"),
+		})
+		.click()
+
+	const child = parentRow.locator(
+		'[data-sidebar="menu-badge"] a[data-sidebar="menu-button"]',
+	)
+	// the optimistic row has no href. The row the server stored has one.
+	await expect(child).toHaveAttribute("href", /-[a-z0-9]{20}$/)
+
+	const id = /-([a-z0-9]{20})$/.exec((await child.getAttribute("href")) ?? "")
+
+	if (!id?.[1]) {
+		throw new Error(`the sub page of ${parent} has no id in its link`)
+	}
+
+	return id[1]
+}
+
 // createDocument adds a page at the workspace root and opens it. The
 // new row appears at once as an optimistic insert with no href; the real
 // one, with a navigable href, replaces it when the server answers. The

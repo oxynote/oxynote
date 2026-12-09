@@ -1,7 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
-import { coreURL } from "../helpers/api"
+import { coreURL, userId } from "../helpers/api"
 import { joinAsSecondUser } from "../helpers/collaboration"
-import { BASE_URL } from "../helpers/config"
 import { t } from "../helpers/i18n"
 import { visit } from "../helpers/page"
 import { memberRow, openSettings, openSettingsPage } from "../helpers/settings"
@@ -15,17 +14,6 @@ interface AccessGroup {
 
 // the web app has no access group page yet, so these tests drive core's
 // routes directly.
-async function userId(page: Page): Promise<string> {
-	const response = await page.request.get(
-		`${BASE_URL}/auth-realtime/api/auth/get-session`,
-	)
-	expect(response.ok()).toBe(true)
-
-	const { user } = (await response.json()) as { user: { id: string } }
-
-	return user.id
-}
-
 async function createGroup(page: Page, name: string): Promise<string> {
 	const response = await page.request.post(coreURL("/api/access-groups"), {
 		data: { name },
