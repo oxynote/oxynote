@@ -201,10 +201,8 @@ func Test_Summaries_Shown(t *testing.T) {
 			},
 			Result: Summaries{
 				{
-					ID:           root,
-					DocumentName: "Root",
-					Icon:         "icon",
-					Role:         access.RoleHidden,
+					ID:   root,
+					Role: access.RoleHidden,
 					Children: Summaries{
 						{ID: child, DocumentName: "Child", DefaultBranchID: branchID, Role: access.RoleViewer},
 					},
@@ -222,6 +220,7 @@ func Test_Summaries_Shown(t *testing.T) {
 			// the receiver is left untouched.
 			assert.Len(t, ss[0].Children, 2)
 			assert.Empty(t, ss[0].Role)
+			assert.Equal(t, "Root", ss[0].DocumentName)
 		})
 	}
 }

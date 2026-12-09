@@ -278,7 +278,7 @@ func FetchDocumentRoles(ctx context.Context, db DocumentDB, userID, organization
 
 // FetchViewableDocuments returns the documents a member of the
 // organization can view and the ones hidden from them.
-func FetchViewableDocuments(ctx context.Context, db DocumentDB, userID, organizationID string) (visible, hidden []xid.ID, err error) {
+func FetchViewableDocuments(ctx context.Context, db DocumentDB, userID, organizationID string) ([]xid.ID, []xid.ID, error) {
 	caller, err := FetchCaller(ctx, db, userID, organizationID)
 	if err != nil {
 		return nil, nil, err
@@ -289,7 +289,7 @@ func FetchViewableDocuments(ctx context.Context, db DocumentDB, userID, organiza
 		return nil, nil, err
 	}
 
-	visible, hidden = ix.Viewable(caller)
+	visible, hidden := ix.Viewable(caller)
 
 	return visible, hidden, nil
 }
@@ -373,7 +373,7 @@ type DB interface {
 	CanManageResource(ctx context.Context, resource access.Resource, userID, organizationID string) (bool, error)
 }
 
-// DocumentDB is the database the document role checks read.
+// DocumentDB reads the caller and the access index of an organization.
 //
 //go:generate ../../../../scripts/codegen/mock -t internal DocumentDB document_db
 type DocumentDB interface {
@@ -384,7 +384,7 @@ type DocumentDB interface {
 	FetchAccessIndex(ctx context.Context, organizationID string) (access.Index, error)
 }
 
-// ViewerDB is the database FilterDocumentViewer reads.
+// ViewerDB reads the caller and the rules a document follows.
 //
 //go:generate ../../../../scripts/codegen/mock -t internal ViewerDB viewer_db
 type ViewerDB interface {

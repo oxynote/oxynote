@@ -361,19 +361,30 @@ func Test_Summaries_Swap(t *testing.T) {
 func Test_Summaries_Shown(t *testing.T) {
 	t.Parallel()
 
-	shown, hidden := xid.New(), xid.New()
+	shown, hidden, parent, child := xid.New(), xid.New(), xid.New(), xid.New()
 	ss := Summaries{
 		{
 			TagName: "a",
 			Documents: document.Summaries{
 				{ID: shown, DocumentName: "Shown"},
 				{ID: hidden, DocumentName: "Hidden"},
+				{
+					ID:           parent,
+					DocumentName: "Parent",
+					Children:     document.Summaries{{ID: child, DocumentName: "Child"}},
+				},
 			},
 		},
 		{TagName: "b"},
 	}
 
-	res := ss.Shown(map[xid.ID]access.Role{shown: access.RoleViewer})
+	// the parent is a placeholder in the sidebar, above the child the
+	// caller can view, but it is not listed under its tag.
+	res := ss.Shown(map[xid.ID]access.Role{
+		shown:  access.RoleViewer,
+		parent: access.RoleHidden,
+		child:  access.RoleViewer,
+	})
 	assert.Equal(t, Summaries{
 		{
 			TagName: "a",
@@ -388,7 +399,7 @@ func Test_Summaries_Shown(t *testing.T) {
 	}, res)
 
 	// the receiver is left untouched.
-	assert.Len(t, ss[0].Documents, 2)
+	assert.Len(t, ss[0].Documents, 3)
 }
 
 func Test_Summaries_Find(t *testing.T) {

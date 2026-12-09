@@ -174,6 +174,21 @@ func stubIndex(roles map[xid.ID]access.Role) func(context.Context, string) (acce
 	}
 }
 
+// assertAccessRead checks that every access read was for the session's
+// member and organization.
+func assertAccessRead(t *testing.T, db *DBMock) {
+	t.Helper()
+
+	for _, call := range db.FetchOrganizationMemberRoleCalls() {
+		assert.Equal(t, "org1", call.OrganizationID)
+		assert.Equal(t, "u1", call.UserID)
+	}
+
+	for _, call := range db.FetchAccessIndexCalls() {
+		assert.Equal(t, "org1", call.OrganizationID)
+	}
+}
+
 // insertAwareTx builds a Tx mock whose parent subtree holds the freshly
 // inserted document, so the sort-index swap can find it.
 func insertAwareTx() *TxMock {
@@ -1845,12 +1860,19 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 	ownerDB := func() *DBMock {
 		return &DBMock{
 			FetchOrganizationMemberRoleFunc: stubRole(org.RoleOwner),
-			FetchAccessIndexFunc: stubIndex(map[xid.ID]access.Role{
-				_documentID: access.RoleEditor,
-				siblingID:   access.RoleEditor,
-				hiddenID:    access.RoleEditor,
-			}),
 		}
+	}
+
+	// ownerTx gives the transaction the roles an owner is shown.
+	ownerTx := func(tx *TxMock) *TxMock {
+		tx.FetchOrganizationMemberRoleFunc = stubRole(org.RoleOwner)
+		tx.FetchAccessIndexFunc = stubIndex(map[xid.ID]access.Role{
+			_documentID: access.RoleEditor,
+			siblingID:   access.RoleEditor,
+			hiddenID:    access.RoleEditor,
+		})
+
+		return tx
 	}
 
 	// memberDB gives the caller, a member, one role on the document and
@@ -1865,12 +1887,20 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 
 				return access.Rules{Everyone: docRole}, nil
 			},
-			FetchAccessIndexFunc: stubIndex(map[xid.ID]access.Role{
-				_documentID: docRole,
-				siblingID:   access.RoleViewer,
-				hiddenID:    access.RoleHidden,
-			}),
 		}
+	}
+
+	// memberTx gives the transaction the roles a member is shown: one
+	// role on the document, viewer on the sibling, the other hidden.
+	memberTx := func(tx *TxMock, docRole access.Role) *TxMock {
+		tx.FetchOrganizationMemberRoleFunc = stubRole(org.RoleMember)
+		tx.FetchAccessIndexFunc = stubIndex(map[xid.ID]access.Role{
+			_documentID: docRole,
+			siblingID:   access.RoleViewer,
+			hiddenID:    access.RoleHidden,
+		})
+
+		return tx
 	}
 
 	cc := map[string]struct {
@@ -1884,6 +1914,7 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 		Committed                           int
 		TreeCbs                             int
 		Maintainers                         int
+		TagTreeCbs                          int
 		BeginTx                             int
 		FetchDocument                       int
 		FetchDocumentRules                  int
@@ -1932,14 +1963,14 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 		},
 		"Document missing from tree": {
 			DB: ownerDB(),
-			Tx: &TxMock{
+			Tx: ownerTx(&TxMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
 					return storedDoc(), nil
 				},
 				FetchDocumentTreeByDocumentParentIDFunc: func(context.Context, null.Value[xid.ID], string) (documentCore.Summaries, error) {
 					return documentCore.Summaries{{ID: siblingID}}, nil
 				},
-			},
+			}),
 			Body:                                sameParentBody,
 			RespCode:                            http.StatusNotFound,
 			FetchAccessIndex:                    1,
@@ -1951,7 +1982,7 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 		},
 		"Error returned by Tx.UpdateDocumentTree": {
 			DB: ownerDB(),
-			Tx: &TxMock{
+			Tx: ownerTx(&TxMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
 					return storedDoc(), nil
 				},
@@ -1961,7 +1992,7 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 				UpdateDocumentTreeFunc: func(context.Context, documentCore.Summaries, string) error {
 					return errors.New("boom")
 				},
-			},
+			}),
 			Body:                                sameParentBody,
 			RespCode:                            http.StatusInternalServerError,
 			FetchAccessIndex:                    1,
@@ -1974,7 +2005,7 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 		},
 		"Error returned by Tx.Commit": {
 			DB: ownerDB(),
-			Tx: &TxMock{
+			Tx: ownerTx(&TxMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
 					return storedDoc(), nil
 				},
@@ -1984,7 +2015,7 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 				CommitFunc: func() error {
 					return errors.New("boom")
 				},
-			},
+			}),
 			Body:                                sameParentBody,
 			RespCode:                            http.StatusInternalServerError,
 			Committed:                           1,
@@ -1998,14 +2029,14 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 		},
 		"Successful reorder within the same parent": {
 			DB: memberDB(access.RoleEditor, access.RoleHidden),
-			Tx: &TxMock{
+			Tx: memberTx(&TxMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
 					return storedDoc(), nil
 				},
 				FetchDocumentTreeByDocumentParentIDFunc: func(context.Context, null.Value[xid.ID], string) (documentCore.Summaries, error) {
 					return documentCore.Summaries{{ID: _documentID}, {ID: siblingID}}, nil
 				},
-			},
+			}, access.RoleEditor),
 			Body:                                sameParentBody,
 			RespCode:                            http.StatusOK,
 			Committed:                           1,
@@ -2027,7 +2058,7 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 
 				return db
 			}(),
-			Tx: &TxMock{
+			Tx: ownerTx(&TxMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
 					return storedDoc(), nil
 				},
@@ -2040,12 +2071,13 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 					// the old (root) subtree still holding the document.
 					return documentCore.Summaries{{ID: _documentID}, {ID: siblingID}}, nil
 				},
-			},
+			}),
 			Body:                                newParentBody,
 			RespCode:                            http.StatusOK,
 			Committed:                           1,
 			TreeCbs:                             2,
 			Maintainers:                         1,
+			TagTreeCbs:                          1,
 			FetchAccessIndex:                    1,
 			BeginTx:                             1,
 			FetchDocument:                       1,
@@ -2157,7 +2189,6 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			},
 			Body:               newParentBody,
 			RespCode:           http.StatusInternalServerError,
-			FetchAccessIndex:   1,
 			BeginTx:            1,
 			FetchDocument:      1,
 			FetchDocumentRules: 2,
@@ -2176,7 +2207,6 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			},
 			Body:               newParentBody,
 			RespCode:           http.StatusBadRequest,
-			FetchAccessIndex:   1,
 			BeginTx:            1,
 			FetchDocument:      1,
 			FetchDocumentRules: 2,
@@ -2202,7 +2232,6 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			},
 			Body:                                newParentBody,
 			RespCode:                            http.StatusInternalServerError,
-			FetchAccessIndex:                    1,
 			BeginTx:                             1,
 			FetchDocument:                       1,
 			FetchDocumentRules:                  2,
@@ -2211,38 +2240,108 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			UpdateDocumentParentID:              1,
 			Rollback:                            1,
 		},
-		"Error returned by DB.FetchAccessIndex": {
-			DB: func() *DBMock {
-				db := ownerDB()
-				db.FetchAccessIndexFunc = func(context.Context, string) (access.Index, error) {
-					return access.Index{}, assert.AnError
-				}
-
-				return db
-			}(),
+		"Error returned by Tx.FetchAccessIndex": {
+			DB: ownerDB(),
 			Tx: &TxMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
 					return storedDoc(), nil
 				},
+				FetchDocumentTreeByDocumentParentIDFunc: func(context.Context, null.Value[xid.ID], string) (documentCore.Summaries, error) {
+					return documentCore.Summaries{{ID: _documentID}, {ID: siblingID}}, nil
+				},
+				FetchOrganizationMemberRoleFunc: stubRole(org.RoleOwner),
+				FetchAccessIndexFunc: func(context.Context, string) (access.Index, error) {
+					return access.Index{}, assert.AnError
+				},
 			},
-			Body:               sameParentBody,
-			RespCode:           http.StatusInternalServerError,
-			BeginTx:            1,
-			FetchDocument:      1,
-			FetchDocumentRules: 1,
-			FetchAccessIndex:   1,
-			Rollback:           1,
+			Body:                                sameParentBody,
+			RespCode:                            http.StatusInternalServerError,
+			BeginTx:                             1,
+			FetchDocument:                       1,
+			FetchDocumentRules:                  1,
+			FetchAccessIndex:                    1,
+			FetchDocumentTreeByDocumentParentID: 1,
+			Rollback:                            1,
+		},
+		// the member is admin on the document through its old place and
+		// only editor under the new parent.
+		"Move gives the document the role of its new parent": {
+			DB: func() *DBMock {
+				db := memberDB(access.RoleAdmin, access.RoleEditor)
+				db.FetchInheritingDocumentIDsFunc = func(context.Context, xid.ID, string) ([]xid.ID, error) {
+					return []xid.ID{_documentID}, nil
+				}
+
+				return db
+			}(),
+			Tx: func() *TxMock {
+				var moved bool
+
+				return &TxMock{
+					FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
+						return storedDoc(), nil
+					},
+					FetchDocumentTreeByDocumentParentIDFunc: func(_ context.Context, parentID null.Value[xid.ID], _ string) (documentCore.Summaries, error) {
+						if parentID.Valid {
+							return documentCore.Summaries{{ID: siblingID}}, nil
+						}
+
+						return documentCore.Summaries{{ID: _documentID}, {ID: siblingID}}, nil
+					},
+					UpdateDocumentParentIDFunc: func(context.Context, xid.ID, null.Value[xid.ID], string) error {
+						moved = true
+
+						return nil
+					},
+					FetchOrganizationMemberRoleFunc: stubRole(org.RoleMember),
+					FetchAccessIndexFunc: func(ctx context.Context, organizationID string) (access.Index, error) {
+						role := access.RoleAdmin
+						if moved {
+							role = access.RoleEditor
+						}
+
+						return stubIndex(map[xid.ID]access.Role{
+							_documentID: role,
+							siblingID:   access.RoleViewer,
+						})(ctx, organizationID)
+					},
+				}
+			}(),
+			Body:                                newParentBody,
+			RespCode:                            http.StatusOK,
+			Committed:                           1,
+			TreeCbs:                             2,
+			TagTreeCbs:                          1,
+			Maintainers:                         1,
+			FetchAccessIndex:                    1,
+			BeginTx:                             1,
+			FetchDocument:                       1,
+			FetchDocumentRules:                  2,
+			CheckDocumentCycle:                  1,
+			FetchDocumentTreeByDocumentParentID: 2,
+			UpdateDocumentTree:                  1,
+			UpdateDocumentParentID:              1,
+			Rollback:                            1,
+			ResetConnections:                    1,
+			Check: func(t *testing.T, rec *httptest.ResponseRecorder, _ *TxMock) {
+				t.Helper()
+
+				assert.JSONEq(t, `[`+
+					`{"id":"`+_documentID.String()+`","documentName":"Doc","defaultBranchId":null,"icon":"","protected":false,"role":"editor"},`+
+					`{"id":"`+siblingID.String()+`","documentName":"","defaultBranchId":null,"icon":"","protected":false,"role":"viewer"}`+
+					`]`, rec.Body.String())
+			},
 		},
 		"Reorder keeps a hidden sibling in place": {
 			DB: memberDB(access.RoleEditor, access.RoleHidden),
-			Tx: &TxMock{
+			Tx: memberTx(&TxMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
 					return storedDoc(), nil
 				},
 				FetchDocumentTreeByDocumentParentIDFunc: func(context.Context, null.Value[xid.ID], string) (documentCore.Summaries, error) {
 					return documentCore.Summaries{{ID: hiddenID}, {ID: siblingID}, {ID: _documentID}}, nil
 				},
-			},
+			}, access.RoleEditor),
 			Body:                                sameParentBody,
 			RespCode:                            http.StatusOK,
 			Committed:                           1,
@@ -2271,14 +2370,14 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 		},
 		"Response carries the swapped ordering": {
 			DB: ownerDB(),
-			Tx: &TxMock{
+			Tx: ownerTx(&TxMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
 					return storedDoc(), nil
 				},
 				FetchDocumentTreeByDocumentParentIDFunc: func(context.Context, null.Value[xid.ID], string) (documentCore.Summaries, error) {
 					return documentCore.Summaries{{ID: siblingID}, {ID: _documentID}}, nil
 				},
-			},
+			}),
 			Body:                                sameParentBody,
 			RespCode:                            http.StatusOK,
 			Committed:                           1,
@@ -2328,7 +2427,7 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			assert.Len(t, c.DB.BeginTxCalls(), c.BeginTx)
 			assert.Len(t, c.Tx.FetchDocumentCalls(), c.FetchDocument)
 			assert.Len(t, c.DB.FetchDocumentRulesCalls(), c.FetchDocumentRules)
-			assert.Len(t, c.DB.FetchAccessIndexCalls(), c.FetchAccessIndex)
+			assert.Len(t, c.Tx.FetchAccessIndexCalls(), c.FetchAccessIndex)
 			assert.Len(t, c.Tx.CheckDocumentCycleCalls(), c.CheckDocumentCycle)
 			assert.Len(t, c.Tx.FetchDocumentTreeByDocumentParentIDCalls(), c.FetchDocumentTreeByDocumentParentID)
 			assert.Len(t, c.Tx.UpdateDocumentTreeCalls(), c.UpdateDocumentTree)
@@ -2336,6 +2435,16 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			assert.Len(t, c.Tx.CommitCalls(), c.Committed)
 			assert.Len(t, c.Tx.RollbackCalls(), c.Rollback)
 			assert.Equal(t, c.TreeCbs, cnt.tree)
+			assert.Len(t, hdl.tags.(*TagNotifierMock).NotifyTreeChangeCalls(), c.TagTreeCbs)
+
+			if c.FetchAccessIndex > 0 {
+				assert.Equal(t, "org1", c.Tx.FetchAccessIndexCalls()[0].OrganizationID)
+
+				mm := c.Tx.FetchOrganizationMemberRoleCalls()
+				require.Len(t, mm, 1)
+				assert.Equal(t, "org1", mm[0].OrganizationID)
+				assert.Equal(t, "u1", mm[0].UserID)
+			}
 
 			mm := hdl.maintainers.(*MaintainersNotifierMock).NotifyMaintainersChangeCalls()
 			require.Len(t, mm, c.Maintainers)
@@ -2637,6 +2746,7 @@ func Test_Handler_SearchDocuments(t *testing.T) {
 			assert.Equal(t, c.RespCode, rec.Code)
 			assert.Len(t, c.Searcher.SearchGroupsCalls(), c.SearchGroups)
 			assert.Len(t, c.DB.FetchDocumentsByBranchIDsCalls(), c.FetchDocumentsByBranchIDs)
+			assertAccessRead(t, c.DB)
 
 			if c.RespJSON != "" {
 				assert.JSONEq(t, c.RespJSON, rec.Body.String())
@@ -2716,10 +2826,20 @@ func Test_Handler_FetchRecentlyViewedDocuments(t *testing.T) {
 					return []search.RecentDocument{doc, hidden}, nil
 				},
 				FetchOrganizationMemberRoleFunc: stubRole(org.RoleMember),
-				FetchAccessIndexFunc: stubIndex(map[xid.ID]access.Role{
-					_documentID: access.RoleViewer,
-					hidden.ID:   access.RoleHidden,
-				}),
+				// the hidden document is the parent of the viewable one, so
+				// the member is shown it only as a placeholder.
+				FetchAccessIndexFunc: func(context.Context, string) (access.Index, error) {
+					return access.Index{
+						Parents: map[xid.ID]null.Value[xid.ID]{
+							hidden.ID:   {},
+							_documentID: null.ValueFrom(hidden.ID),
+						},
+						Rules: map[xid.ID]access.Rules{
+							hidden.ID:   {Everyone: access.RoleHidden},
+							_documentID: {Everyone: access.RoleViewer},
+						},
+					}, nil
+				},
 			},
 			Query:    "?from=search&limit=5",
 			RespCode: http.StatusOK,
@@ -2776,6 +2896,8 @@ func Test_Handler_FetchRecentlyViewedDocuments(t *testing.T) {
 			if c.RespJSON != "" {
 				assert.JSONEq(t, c.RespJSON, rec.Body.String())
 			}
+
+			assertAccessRead(t, c.DB)
 
 			ff := c.DB.FetchRecentlyViewedDocumentsCalls()
 
@@ -2886,6 +3008,8 @@ func Test_Handler_SearchDocumentsLegacy(t *testing.T) {
 			hdl.SearchDocumentsLegacy(rec, req)
 
 			assert.Equal(t, c.RespCode, rec.Code)
+			assertAccessRead(t, c.DB)
+
 			ss := c.Searcher.SearchDocumentsCalls()
 			require.Len(t, ss, c.SearchDocuments)
 

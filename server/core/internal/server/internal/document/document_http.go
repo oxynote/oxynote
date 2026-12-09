@@ -558,12 +558,6 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	roles, err := auth.FetchDocumentRoles(r.Context(), h.db, session.UserID, session.ActiveOrganizationID)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
 	changedParentID := doc.ParentID != data.ParentID
 
 	if data.ParentID.Valid {
@@ -601,6 +595,14 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	// the roles are read after the move, because the document may now
+	// inherit other rules.
+	roles, err := auth.FetchDocumentRoles(r.Context(), tx, session.UserID, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
 	swappedTree, err := tree.SwapShown(data.ID, data.SortIndex, roles)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
@@ -624,6 +626,10 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 	if changedParentID {
 		h.NotifyTreeChange(session.ActiveOrganizationID, doc.ParentID)
 		h.resetDocumentConnections(r.Context(), doc.ID, session.ActiveOrganizationID)
+
+		// a tag lists each tagged document with its subtree, filtered by
+		// roles the move may have changed.
+		h.tags.NotifyTreeChange(session.ActiveOrganizationID)
 	}
 
 	// a document that inherits takes its new parent's maintainers.
@@ -1406,6 +1412,7 @@ type DB interface {
 type Tx interface {
 	sqlutil.Tx
 	DBAgent
+	auth.DocumentDB
 }
 
 // DBAgent is an interface that handles communication with the document database.

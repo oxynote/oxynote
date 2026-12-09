@@ -162,6 +162,15 @@ func Test_Handler_FetchTagTree(t *testing.T) {
 			assert.Equal(t, c.Code, rec.Code)
 			assert.Len(t, c.DB.FetchTagTreeCalls(), c.Fetches)
 
+			for _, call := range c.DB.FetchOrganizationMemberRoleCalls() {
+				assert.Equal(t, "org1", call.OrganizationID)
+				assert.Equal(t, "u1", call.UserID)
+			}
+
+			for _, call := range c.DB.FetchAccessIndexCalls() {
+				assert.Equal(t, "org1", call.OrganizationID)
+			}
+
 			if c.Fetches > 0 {
 				assert.Equal(t, "org1", c.DB.FetchTagTreeCalls()[0].OrganizationID)
 				assert.Equal(t, "u1", c.DB.FetchTagTreeCalls()[0].UserID)
@@ -323,6 +332,15 @@ func Test_Handler_UpdateTagTree(t *testing.T) {
 			assert.Len(t, c.DB.FetchTagTreeCalls(), c.Fetches)
 			assert.Len(t, c.DB.UpdateTagTreeCalls(), c.Updates)
 			assert.Len(t, tpc.PublishManyCalls(), c.Notifies)
+
+			for _, call := range c.DB.FetchOrganizationMemberRoleCalls() {
+				assert.Equal(t, "org1", call.OrganizationID)
+				assert.Equal(t, "u1", call.UserID)
+			}
+
+			for _, call := range c.DB.FetchAccessIndexCalls() {
+				assert.Equal(t, "org1", call.OrganizationID)
+			}
 
 			if c.Body != "" {
 				assert.JSONEq(t, c.Body, rec.Body.String())

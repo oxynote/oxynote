@@ -216,6 +216,11 @@ func Test_Index_SearchDocuments(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, string(exp), string(data))
 
+	// the filter leaves the only matching document out.
+	data, err = idx.SearchDocuments(t.Context(), "org-1", "kubernetes", DocumentFilter{IDs: []xid.ID{main.DocumentID}})
+	require.NoError(t, err)
+	assert.JSONEq(t, `[]`, string(data))
+
 	// error
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

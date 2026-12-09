@@ -713,10 +713,12 @@ func (i *input) MoveDocument(doc *document.Document, parentID null.Value[xid.ID]
 	}
 
 	// the move changes the shape of both subtrees; when they are the
-	// same one, one notification covers it. A document that inherits
-	// takes its new parent's maintainers.
+	// same one, one notification covers it. A tag lists each tagged
+	// document with its subtree, filtered by roles the move may change.
+	// A document that inherits takes its new parent's maintainers.
 	if doc.ParentID != parentID {
 		i.notifyTreeChange(doc.ParentID)
+		i.notifyTagTreeChange()
 
 		if i.maintainers != nil {
 			i.maintainers.NotifyMaintainersChange(i.ctx, i.orgID, doc.ID)

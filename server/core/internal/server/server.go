@@ -202,18 +202,6 @@ func NewServer(
 	}
 
 	srv.handlers.user = user.NewHandler(log, db, storageClient, opts.PublicURL)
-	srv.handlers.access = access.NewHandler(log, db, realtimeClient)
-	srv.handlers.organization = org.NewHandler(
-		log,
-		db,
-		storageClient,
-		githubMan,
-		webchangeClient,
-		searchQueue,
-		notifier,
-		srv.handlers.access,
-		opts.PublicURL,
-	)
 	srv.handlers.tag = tag.NewHandler(log, db)
 	srv.handlers.document = document.NewHandler(
 		log,
@@ -229,8 +217,20 @@ func NewServer(
 		opts.PublicURL,
 		opts.AppURL,
 	)
+	srv.handlers.access = access.NewHandler(log, db, realtimeClient, srv.handlers.document, srv.handlers.tag)
 	srv.handlers.document.SetMaintainersNotifier(srv.handlers.access)
-	srv.handlers.accessGroup = accessGroup.NewHandler(log, db, realtimeClient, srv.handlers.access)
+	srv.handlers.organization = org.NewHandler(
+		log,
+		db,
+		storageClient,
+		githubMan,
+		webchangeClient,
+		searchQueue,
+		notifier,
+		srv.handlers.access,
+		opts.PublicURL,
+	)
+	srv.handlers.accessGroup = accessGroup.NewHandler(log, db, realtimeClient, srv.handlers.document, srv.handlers.tag, srv.handlers.access)
 	srv.handlers.variable = variable.NewHandler(log, variableMan)
 	srv.handlers.activity = activity.NewHandler(log, db)
 	srv.handlers.comment = comment.NewHandler(log, db, notifier)
