@@ -930,6 +930,34 @@ ALTER TABLE ONLY public.personal_variables
 ALTER TABLE ONLY public.personal_variables
     ADD CONSTRAINT personal_variables_fk_variable_group_id_fkey FOREIGN KEY (fk_variable_group_id) REFERENCES public.personal_variable_groups(id);
 
+CREATE TABLE public.resource_group_managers (
+    resource text NOT NULL,
+    fk_group_id text NOT NULL,
+    CONSTRAINT resource_group_managers_resource_check CHECK ((resource = ANY (ARRAY['tags'::text, 'variables'::text, 'data-sources'::text])))
+);
+
+ALTER TABLE ONLY public.resource_group_managers
+    ADD CONSTRAINT resource_group_managers_pkey PRIMARY KEY (resource, fk_group_id);
+
+CREATE INDEX resource_group_managers_fk_group_id_idx ON public.resource_group_managers USING btree (fk_group_id);
+
+ALTER TABLE ONLY public.resource_group_managers
+    ADD CONSTRAINT resource_group_managers_fk_group_id_fkey FOREIGN KEY (fk_group_id) REFERENCES public.access_groups(id) ON DELETE CASCADE;
+
+CREATE TABLE public.resource_member_managers (
+    resource text NOT NULL,
+    fk_member_id text NOT NULL,
+    CONSTRAINT resource_member_managers_resource_check CHECK ((resource = ANY (ARRAY['tags'::text, 'variables'::text, 'data-sources'::text])))
+);
+
+ALTER TABLE ONLY public.resource_member_managers
+    ADD CONSTRAINT resource_member_managers_pkey PRIMARY KEY (resource, fk_member_id);
+
+CREATE INDEX resource_member_managers_fk_member_id_idx ON public.resource_member_managers USING btree (fk_member_id);
+
+ALTER TABLE ONLY public.resource_member_managers
+    ADD CONSTRAINT resource_member_managers_fk_member_id_fkey FOREIGN KEY (fk_member_id) REFERENCES public.organization_members(id) ON DELETE CASCADE;
+
 CREATE TABLE public.slack_apps (
     team_id text NOT NULL,
     fk_organization_id text,

@@ -35,11 +35,11 @@ var (
 )
 
 // serve runs a handler method on a request with the given method carrying
-// the body, the document id path parameter and, unless noSession is set, a
-// session of u1 in org1.
-func serve(handle http.HandlerFunc, method, body, documentID string, noSession bool) *httptest.ResponseRecorder {
+// the body, one path parameter and, unless noSession is set, a session of
+// u1 in org1.
+func serve(handle http.HandlerFunc, method, body, param, value string, noSession bool) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, "http://test.com/", strings.NewReader(body))
-	ctx := testutil.AddChiCtx(req.Context(), "documentId", documentID)
+	ctx := testutil.AddChiCtx(req.Context(), param, value)
 
 	if !noSession {
 		ctx = auth.AddSessionToContext(ctx, auth.Session{
@@ -241,7 +241,7 @@ func Test_Handler_FetchDocumentRules(t *testing.T) {
 			t.Parallel()
 
 			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
-			rec := serve(hdl.FetchDocumentRules, http.MethodGet, "", c.DocumentID, c.NoSession)
+			rec := serve(hdl.FetchDocumentRules, http.MethodGet, "", "documentId", c.DocumentID, c.NoSession)
 
 			for _, ch := range c.Checks {
 				ch(t, c.DB, rec)
@@ -452,7 +452,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				changes++
 			}
 
-			rec := serve(hdl.UpdateDocumentRules, http.MethodPut, c.JSON, c.DocumentID, c.NoSession)
+			rec := serve(hdl.UpdateDocumentRules, http.MethodPut, c.JSON, "documentId", c.DocumentID, c.NoSession)
 
 			for _, ch := range c.Checks {
 				ch(t, c.DB, changes, rec)
@@ -603,10 +603,258 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 				changes++
 			}
 
-			rec := serve(hdl.DeleteDocumentRules, http.MethodDelete, "", c.DocumentID, c.NoSession)
+			rec := serve(hdl.DeleteDocumentRules, http.MethodDelete, "", "documentId", c.DocumentID, c.NoSession)
 
 			for _, ch := range c.Checks {
 				ch(t, c.DB, changes, rec)
+			}
+		})
+	}
+}
+
+// stubManagersDB returns a database in which u1 holds the organization
+// role and is in _groupID, tags are managed by u2 and _groupID, and data
+// sources by u2.
+func stubManagersDB(role orgCore.Role) *DBMock {
+	db := stubDB(role, accessCore.Rules{})
+	db.FetchResourceManagersFunc = func(context.Context, string) ([]accessCore.Managers, error) {
+		return []accessCore.Managers{
+			{
+				Resource: accessCore.ResourceTags,
+				Subjects: []accessCore.Subject{
+					{Type: accessCore.SubjectUser, ID: "u2"},
+					{Type: accessCore.SubjectGroup, ID: _groupID.String()},
+				},
+			},
+			{Resource: accessCore.ResourceVariables, Subjects: []accessCore.Subject{}},
+			{
+				Resource: accessCore.ResourceDataSources,
+				Subjects: []accessCore.Subject{{Type: accessCore.SubjectUser, ID: "u2"}},
+			},
+		}, nil
+	}
+
+	return db
+}
+
+func Test_Handler_FetchResourceManagers(t *testing.T) {
+	t.Parallel()
+
+	type check func(*testing.T, *DBMock, *httptest.ResponseRecorder)
+
+	checks := func(cc ...check) []check { return cc }
+
+	hasResp := func(code int, body string) check {
+		return func(t *testing.T, _ *DBMock, rec *httptest.ResponseRecorder) {
+			testutil.AssertResponse(t, rec, code, body)
+		}
+	}
+
+	wasFetchManagersCalled := func(count int) check {
+		return func(t *testing.T, db *DBMock, _ *httptest.ResponseRecorder) {
+			ff := db.FetchResourceManagersCalls()
+			require.Len(t, ff, count)
+
+			for _, f := range ff {
+				assert.Equal(t, "org1", f.OrganizationID)
+			}
+		}
+	}
+
+	cc := map[string]struct {
+		DB        *DBMock
+		NoSession bool
+		Checks    []check
+	}{
+		"No session in context": {
+			DB:        &DBMock{},
+			NoSession: true,
+			Checks: checks(
+				hasResp(http.StatusUnauthorized, `{"code":"account.not_authenticated","message":"not authenticated"}`),
+				wasFetchManagersCalled(0),
+			),
+		},
+		"Error returned by DB.FetchOrganizationMemberRole": {
+			DB: &DBMock{
+				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (orgCore.Role, error) {
+					return "", assert.AnError
+				},
+			},
+			Checks: checks(
+				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
+				wasFetchManagersCalled(0),
+			),
+		},
+		"Error returned by DB.FetchResourceManagers": {
+			DB: &DBMock{
+				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (orgCore.Role, error) {
+					return orgCore.RoleEditor, nil
+				},
+				FetchResourceManagersFunc: func(context.Context, string) ([]accessCore.Managers, error) {
+					return nil, assert.AnError
+				},
+			},
+			Checks: checks(
+				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
+				wasFetchManagersCalled(1),
+			),
+		},
+		"Member managing through a group": {
+			DB: stubManagersDB(orgCore.RoleEditor),
+			Checks: checks(
+				hasResp(http.StatusOK, `[
+					{"resource":"tags","managers":[{"type":"user","id":"u2"},{"type":"group","id":"`+_groupID.String()+`"}],"canEdit":true},
+					{"resource":"variables","managers":[],"canEdit":false},
+					{"resource":"data-sources","managers":[{"type":"user","id":"u2"}],"canEdit":false}
+				]`),
+				wasFetchManagersCalled(1),
+			),
+		},
+		"Owner": {
+			DB: stubManagersDB(orgCore.RoleAdmin),
+			Checks: checks(
+				hasResp(http.StatusOK, `[
+					{"resource":"tags","managers":[{"type":"user","id":"u2"},{"type":"group","id":"`+_groupID.String()+`"}],"canEdit":true},
+					{"resource":"variables","managers":[],"canEdit":true},
+					{"resource":"data-sources","managers":[{"type":"user","id":"u2"}],"canEdit":true}
+				]`),
+				wasFetchManagersCalled(1),
+			),
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
+			rec := serve(hdl.FetchResourceManagers, http.MethodGet, "", "", "", c.NoSession)
+
+			for _, ch := range c.Checks {
+				ch(t, c.DB, rec)
+			}
+		})
+	}
+}
+
+func Test_Handler_UpdateResourceManagers(t *testing.T) {
+	t.Parallel()
+
+	type check func(*testing.T, *DBMock, *httptest.ResponseRecorder)
+
+	checks := func(cc ...check) []check { return cc }
+
+	hasResp := func(code int, body string) check {
+		return func(t *testing.T, _ *DBMock, rec *httptest.ResponseRecorder) {
+			testutil.AssertResponse(t, rec, code, body)
+		}
+	}
+
+	wasReplaceManagersCalled := func(count int) check {
+		return func(t *testing.T, db *DBMock, _ *httptest.ResponseRecorder) {
+			rr := db.ReplaceResourceManagersCalls()
+			require.Len(t, rr, count)
+
+			for _, r := range rr {
+				assert.Equal(t, accessCore.Managers{
+					Resource: accessCore.ResourceVariables,
+					Subjects: []accessCore.Subject{
+						{Type: accessCore.SubjectUser, ID: "u2"},
+						{Type: accessCore.SubjectGroup, ID: _groupID.String()},
+					},
+				}, r.Managers)
+				assert.Equal(t, "org1", r.OrganizationID)
+			}
+		}
+	}
+
+	validJSON := `{"managers":[{"type":"user","id":"u2"},{"type":"group","id":"` + _groupID.String() + `"}]}`
+
+	cc := map[string]struct {
+		DB        *DBMock
+		NoSession bool
+		Resource  string
+		JSON      string
+		Checks    []check
+	}{
+		"No session in context": {
+			DB:        &DBMock{},
+			NoSession: true,
+			Resource:  "variables",
+			JSON:      validJSON,
+			Checks: checks(
+				hasResp(http.StatusUnauthorized, `{"code":"account.not_authenticated","message":"not authenticated"}`),
+				wasReplaceManagersCalled(0),
+			),
+		},
+		"Missing resource": {
+			DB:   &DBMock{},
+			JSON: validJSON,
+			Checks: checks(
+				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
+				wasReplaceManagersCalled(0),
+			),
+		},
+		"Invalid JSON": {
+			DB:       &DBMock{},
+			Resource: "variables",
+			JSON:     `{`,
+			Checks: checks(
+				hasResp(http.StatusBadRequest, `{"code":"request.invalid_json","message":"invalid JSON body"}`),
+				wasReplaceManagersCalled(0),
+			),
+		},
+		"Unknown resource": {
+			DB:       &DBMock{},
+			Resource: "documents",
+			JSON:     validJSON,
+			Checks: checks(
+				hasResp(http.StatusNotFound, `{"code":"resource_access.invalid_resource","message":"the resource must be tags, variables or data-sources"}`),
+				wasReplaceManagersCalled(0),
+			),
+		},
+		"Duplicate manager": {
+			DB:       &DBMock{},
+			Resource: "variables",
+			JSON:     `{"managers":[{"type":"user","id":"u2"},{"type":"user","id":"u2"}]}`,
+			Checks: checks(
+				hasResp(http.StatusBadRequest, `{"code":"resource_access.duplicate_manager","message":"a user or a group can be listed only once"}`),
+				wasReplaceManagersCalled(0),
+			),
+		},
+		"Error returned by DB.ReplaceResourceManagers": {
+			DB: &DBMock{
+				ReplaceResourceManagersFunc: func(context.Context, accessCore.Managers, string) error {
+					return accessCore.ErrUnknownManager
+				},
+			},
+			Resource: "variables",
+			JSON:     validJSON,
+			Checks: checks(
+				hasResp(http.StatusBadRequest, `{"code":"resource_access.unknown_manager","message":"managers must be members and groups of the organization"}`),
+				wasReplaceManagersCalled(1),
+			),
+		},
+		"Successful replacement": {
+			DB:       &DBMock{},
+			Resource: " Variables ",
+			JSON:     validJSON,
+			Checks: checks(
+				hasResp(http.StatusNoContent, ""),
+				wasReplaceManagersCalled(1),
+			),
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
+			rec := serve(hdl.UpdateResourceManagers, http.MethodPut, c.JSON, "resource", c.Resource, c.NoSession)
+
+			for _, ch := range c.Checks {
+				ch(t, c.DB, rec)
 			}
 		})
 	}
@@ -630,25 +878,6 @@ func Test_Handler_fetchRules(t *testing.T) {
 			DB: &DBMock{
 				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (orgCore.Role, error) {
 					return "", assert.AnError
-				},
-			},
-			Err: assert.AnError,
-		},
-		"Member no longer in the organization": {
-			DB: &DBMock{
-				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (orgCore.Role, error) {
-					return "", sql.ErrNoRows
-				},
-			},
-			Err: orgCore.ErrForbidden,
-		},
-		"Error returned by DB.FetchUserAccessGroupIDs": {
-			DB: &DBMock{
-				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (orgCore.Role, error) {
-					return orgCore.RoleEditor, nil
-				},
-				FetchUserAccessGroupIDsFunc: func(context.Context, string, string) ([]xid.ID, error) {
-					return nil, assert.AnError
 				},
 			},
 			Err: assert.AnError,
@@ -697,6 +926,86 @@ func Test_Handler_fetchRules(t *testing.T) {
 			}
 
 			assert.Equal(t, c.Rules, rules)
+			assert.Equal(t, c.Caller, caller)
+
+			ff := c.DB.FetchDocumentRulesCalls()
+			require.Len(t, ff, 1)
+			assert.Equal(t, _documentID, ff[0].DocumentID)
+			assert.Equal(t, "org1", ff[0].OrganizationID)
+		})
+	}
+}
+
+func Test_Handler_fetchCaller(t *testing.T) {
+	t.Parallel()
+
+	session := auth.Session{
+		UserID:               "u1",
+		ActiveOrganizationID: "org1",
+	}
+
+	cc := map[string]struct {
+		DB     *DBMock
+		Caller accessCore.Caller
+		Err    error
+	}{
+		"Error returned by DB.FetchOrganizationMemberRole": {
+			DB: &DBMock{
+				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (orgCore.Role, error) {
+					return "", assert.AnError
+				},
+			},
+			Err: assert.AnError,
+		},
+		"Member no longer in the organization": {
+			DB: &DBMock{
+				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (orgCore.Role, error) {
+					return "", sql.ErrNoRows
+				},
+			},
+			Err: orgCore.ErrForbidden,
+		},
+		"Error returned by DB.FetchUserAccessGroupIDs": {
+			DB: &DBMock{
+				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (orgCore.Role, error) {
+					return orgCore.RoleEditor, nil
+				},
+				FetchUserAccessGroupIDsFunc: func(context.Context, string, string) ([]xid.ID, error) {
+					return nil, assert.AnError
+				},
+			},
+			Err: assert.AnError,
+		},
+		"Member": {
+			DB: stubDB(orgCore.RoleEditor, editorRules()),
+			Caller: accessCore.Caller{
+				UserID:   "u1",
+				GroupIDs: []xid.ID{_groupID},
+			},
+		},
+		"Owner": {
+			DB: stubDB(orgCore.RoleAdmin, editorRules()),
+			Caller: accessCore.Caller{
+				UserID:   "u1",
+				GroupIDs: []xid.ID{_groupID},
+				Owner:    true,
+			},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
+
+			caller, err := hdl.fetchCaller(t.Context(), session)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
 			assert.Equal(t, c.Caller, caller)
 
 			rr := c.DB.FetchOrganizationMemberRoleCalls()
