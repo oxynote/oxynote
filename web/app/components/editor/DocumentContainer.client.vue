@@ -25,6 +25,10 @@ let unsubWsHooksChange: (() => void) | null | undefined = null
 // there is none.
 let roleRead: Promise<unknown> = Promise.resolve()
 
+// a document the realtime service keeps refusing under a valid session
+// gets this many reconnects before the reader is told.
+const MAX_REFUSED_RECONNECTS = 3
+
 // NOTE: this component is remounted every time the document ID
 // is changed (page change)
 const props = defineProps<{
@@ -64,6 +68,10 @@ const fetchTargetBranchHooks = documentHookAPI.useFetchDocumentHooksByDocID(
 const queryCache = useQueryCache()
 const wsState = useWebSocketStateStore()
 const realtimeSocket = useRealtimeSocketStore()
+// every document on the socket is refused at once, and a second read
+// would cancel the first. So the refusals that arrive while the session
+// is being read share that read.
+let sessionRead: ReturnType<typeof fetchAuthSession.refetch> | null = null
 
 const userCaretDetails = computed(() => {
 	const caretColors = editorCaretColors()
@@ -361,6 +369,30 @@ function destroyBranchProviders(): void {
 	editorStore.setActiveBranchReadOnly(false)
 }
 
+function syncsDocument(ydoc: Y.Doc): boolean {
+	for (const [, entry] of branchProviders) {
+		if (entry.ydoc === ydoc) {
+			return true
+		}
+	}
+
+	return false
+}
+
+function showRealtimeError(): void {
+	showToastMessage(
+		"error",
+		t("editor.realtime-error.title"),
+		t("editor.realtime-error.description"),
+		{
+			label: t("editor.reload-page"),
+			onClick: () => {
+				reloadNuxtApp({ force: true })
+			},
+		},
+	)
+}
+
 function createBranchProvider(
 	streamName: string,
 	isInitial: boolean,
@@ -369,6 +401,46 @@ function createBranchProvider(
 	const synced = ref(false)
 	const readOnly = ref(false)
 	let authenticated = false
+	let refusedReconnects = 0
+
+	// a refused document stays unauthenticated on its open connection
+	// while the editor stays writable, and what is typed then is lost.
+	async function recoverFromRefusal(): Promise<void> {
+		// the cached session can be minutes old, and the redirect
+		// middleware would send a reader it still holds straight back
+		// here. So the session is read again before anything else.
+		sessionRead ??= fetchAuthSession.refetch().finally(() => {
+			sessionRead = null
+		})
+		const read = await sessionRead
+
+		// the page or the branch can change while the read runs.
+		if (!syncsDocument(ydoc)) {
+			return
+		}
+
+		const session = read.status === "success" ? read.data : undefined
+		if (session && !session.error && !session.data) {
+			void redirectToLogin(route.fullPath, true, nuxtApp)
+
+			return
+		}
+
+		// the session is valid, so the connection was opened before its
+		// cookie arrived, as after a password change on a slow network.
+		// A failed read tells nothing, so it gets the same reconnect.
+		// The document keeps what was typed meanwhile and syncs it once
+		// the service lets it back in.
+		if (refusedReconnects < MAX_REFUSED_RECONNECTS) {
+			refusedReconnects += 1
+			realtimeSocket.reconnect(session?.data?.session.id ?? "")
+
+			return
+		}
+
+		showRealtimeError()
+	}
+
 	const provider = new HocuspocusProvider({
 		websocketProvider: realtimeSocket.socketFor(
 			`${config.public.authRealtimeAPIBaseWsURL}?schemaVersion=${EDITOR_SCHEMA_VERSION}`,
@@ -389,26 +461,17 @@ function createBranchProvider(
 			}
 
 			authenticated = true
+			refusedReconnects = 0
 			readOnly.value = scope === "readonly"
 		},
 		onAuthenticationFailed() {
-			void redirectToLogin(route.fullPath, true, nuxtApp)
+			void recoverFromRefusal()
 		},
 		onStateless({ payload }) {
 			const data = JSON.parse(payload) as { type?: string }
 			if (data.type === "error") {
 				console.error(`Error in provider ${streamName}:`, data)
-				showToastMessage(
-					"error",
-					t("editor.realtime-error.title"),
-					t("editor.realtime-error.description"),
-					{
-						label: t("editor.reload-page"),
-						onClick: () => {
-							reloadNuxtApp({ force: true })
-						},
-					},
-				)
+				showRealtimeError()
 			}
 		},
 		onConnect: () => {
