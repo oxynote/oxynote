@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
@@ -38,6 +40,23 @@ var (
 	_branchID = xid.New()
 )
 
+// stubIndex lets every member view _documentID and hides the other
+// document.
+func stubIndex(hiddenID xid.ID) func(context.Context, string) (access.Index, error) {
+	return func(context.Context, string) (access.Index, error) {
+		return access.Index{
+			Parents: map[xid.ID]null.Value[xid.ID]{
+				_documentID: {},
+				hiddenID:    {},
+			},
+			Rules: map[xid.ID]access.Rules{
+				_documentID: {Everyone: access.RoleViewer},
+				hiddenID:    {Everyone: access.RoleHidden},
+			},
+		}, nil
+	}
+}
+
 func Test_NewHandler(t *testing.T) {
 	t.Parallel()
 
@@ -51,6 +70,8 @@ func Test_NewHandler(t *testing.T) {
 
 func Test_Handler_FetchTagTree(t *testing.T) {
 	t.Parallel()
+
+	hiddenID := xid.New()
 
 	cc := map[string]struct {
 		DB        *DBMock
@@ -75,7 +96,17 @@ func Test_Handler_FetchTagTree(t *testing.T) {
 			Body:    `{"code":"general","message":"internal server error"}`,
 			Fetches: 1,
 		},
-		"Successful fetch": {
+		"Error returned by DB.FetchAccessIndex": {
+			DB: &DBMock{
+				FetchAccessIndexFunc: func(context.Context, string) (access.Index, error) {
+					return access.Index{}, assert.AnError
+				},
+			},
+			Code:    http.StatusInternalServerError,
+			Body:    `{"code":"general","message":"internal server error"}`,
+			Fetches: 1,
+		},
+		"Successful fetch of the documents the member is shown": {
 			DB: &DBMock{
 				FetchTagTreeFunc: func(context.Context, string, string) (tagCore.Summaries, error) {
 					return tagCore.Summaries{
@@ -85,12 +116,28 @@ func Test_Handler_FetchTagTree(t *testing.T) {
 							Color:   "green",
 							Documents: documentCore.Summaries{
 								{ID: _documentID, DocumentName: "Runbook", Icon: "lucide:file"},
+								{ID: hiddenID, DocumentName: "Hidden"},
 							},
 						},
 					}, nil
 				},
+				FetchAccessIndexFunc: stubIndex(hiddenID),
 			},
-			Code:    http.StatusOK,
+			Code: http.StatusOK,
+			Body: `[{
+				"id": "` + _tagID.String() + `",
+				"tagName": "Production",
+				"color": "green",
+				"hidden": false,
+				"documents": [{
+					"id": "` + _documentID.String() + `",
+					"documentName": "Runbook",
+					"defaultBranchId": null,
+					"icon": "lucide:file",
+					"protected": false,
+					"role": "viewer"
+				}]
+			}]`,
 			Fetches: 1,
 		},
 	}
@@ -122,12 +169,6 @@ func Test_Handler_FetchTagTree(t *testing.T) {
 
 			if c.Body != "" {
 				assert.JSONEq(t, c.Body, rec.Body.String())
-				return
-			}
-
-			if c.Code == http.StatusOK {
-				assert.Contains(t, rec.Body.String(), `"tagName":"Production"`)
-				assert.Contains(t, rec.Body.String(), `"documentName":"Runbook"`)
 			}
 		})
 	}
@@ -135,6 +176,8 @@ func Test_Handler_FetchTagTree(t *testing.T) {
 
 func Test_Handler_UpdateTagTree(t *testing.T) {
 	t.Parallel()
+
+	hiddenID := xid.New()
 
 	tree := tagCore.Summaries{
 		{
@@ -151,6 +194,7 @@ func Test_Handler_UpdateTagTree(t *testing.T) {
 			Color:   "green",
 			Documents: documentCore.Summaries{
 				{ID: _documentID, DocumentName: "Runbook", Icon: "lucide:file"},
+				{ID: hiddenID, DocumentName: "Hidden"},
 			},
 		},
 	}
@@ -185,6 +229,20 @@ func Test_Handler_UpdateTagTree(t *testing.T) {
 				},
 			},
 			Payload: `{"id":"` + _tagID.String() + `","sortIndex":0}`,
+			Code:    http.StatusInternalServerError,
+			Body:    `{"code":"general","message":"internal server error"}`,
+			Fetches: 1,
+		},
+		"Error returned by DB.FetchAccessIndex": {
+			DB: &DBMock{
+				FetchTagTreeFunc: func(context.Context, string, string) (tagCore.Summaries, error) {
+					return tree, nil
+				},
+				FetchAccessIndexFunc: func(context.Context, string) (access.Index, error) {
+					return access.Index{}, assert.AnError
+				},
+			},
+			Payload: `{"id":"` + _tagID.String() + `","sortIndex":1}`,
 			Code:    http.StatusInternalServerError,
 			Body:    `{"code":"general","message":"internal server error"}`,
 			Fetches: 1,
@@ -231,6 +289,7 @@ func Test_Handler_UpdateTagTree(t *testing.T) {
 				FetchTagTreeFunc: func(context.Context, string, string) (tagCore.Summaries, error) {
 					return tree, nil
 				},
+				FetchAccessIndexFunc: stubIndex(hiddenID),
 			},
 			Payload:  `{"id":"` + _tagID.String() + `","sortIndex":1}`,
 			Code:     http.StatusOK,
@@ -275,6 +334,11 @@ func Test_Handler_UpdateTagTree(t *testing.T) {
 				require.Len(t, persisted, 2)
 				assert.Equal(t, _tagID, persisted[1].ID)
 				assert.Contains(t, rec.Body.String(), `"tagName":"Staging"`)
+
+				// the hidden document stays saved under its tag, but the
+				// member is not shown it.
+				assert.Len(t, persisted[0].Documents, 2)
+				assert.NotContains(t, rec.Body.String(), hiddenID.String())
 			}
 		})
 	}

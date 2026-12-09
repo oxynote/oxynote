@@ -1,8 +1,11 @@
 package tag
 
 import (
+	"context"
+	"log/slog"
 	"testing"
 
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/wetsocks/wsserver"
 	wsMock "github.com/oxynote/wetsocks/wsserver/_mock"
@@ -179,10 +182,21 @@ func Test_Handler_notifyUserTreeChange(t *testing.T) {
 	}
 }
 
+// stubViewerRules lets only u1 view every document.
+func stubViewerRules(context.Context, xid.ID, string) (access.Rules, error) {
+	return access.Rules{
+		Everyone: access.RoleHidden,
+		Grants: []access.Grant{{
+			Subject: access.Subject{Type: access.SubjectUser, ID: "u1"},
+			Role:    access.RoleViewer,
+		}},
+	}, nil
+}
+
 func Test_Handler_BindBranchTagsChange(t *testing.T) {
 	t.Parallel()
 
-	hdl := &Handler{}
+	hdl := &Handler{log: slog.New(slog.DiscardHandler), db: &DBMock{FetchDocumentRulesFunc: stubViewerRules}}
 	tpc := &wsMock.Topic{}
 
 	hdl.BindBranchTagsChange(tpc)
@@ -213,6 +227,13 @@ func Test_Handler_BindBranchTagsChange(t *testing.T) {
 	assert.False(t, pubs[0].Filter(otherDoc, "topic"))
 	assert.False(t, pubs[0].Filter(otherOrg, "topic"))
 	assert.False(t, pubs[0].Filter(member, "topic"))
+
+	// a member the document is hidden from.
+	hidden := auth.AddSessionToContext(t.Context(), auth.Session{
+		UserID:               "u2",
+		ActiveOrganizationID: "org1",
+	})
+	assert.False(t, pubs[0].Filter(wsserver.NewTopicParamsContext(hidden, map[string]string{"documentId": _documentID.String()}), "topic"))
 }
 
 func Test_Handler_NotifyBranchTagsChange(t *testing.T) {
@@ -234,7 +255,7 @@ func Test_Handler_NotifyBranchTagsChange(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			hdl := &Handler{}
+			hdl := &Handler{log: slog.New(slog.DiscardHandler), db: &DBMock{FetchDocumentRulesFunc: stubViewerRules}}
 			tpc := &wsMock.Topic{}
 
 			if !c.BindLate {

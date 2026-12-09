@@ -524,6 +524,203 @@ func Test_Subtree_AllowsDelete(t *testing.T) {
 	}
 }
 
+func Test_Index_RoleFor(t *testing.T) {
+	t.Parallel()
+
+	root, child, grandchild, open := xid.New(), xid.New(), xid.New(), xid.New()
+	ix := Index{
+		Parents: map[xid.ID]null.Value[xid.ID]{
+			root:       {},
+			child:      null.ValueFrom(root),
+			grandchild: null.ValueFrom(child),
+			open:       {},
+		},
+		Rules: map[xid.ID]Rules{
+			root:  {Everyone: RoleHidden},
+			child: {Everyone: RoleViewer},
+		},
+	}
+
+	cc := map[string]struct {
+		ID     xid.ID
+		Caller Caller
+		Result Role
+	}{
+		"Document outside the index": {
+			ID:     xid.New(),
+			Caller: Caller{UserID: "user-1", Owner: true},
+			Result: RoleHidden,
+		},
+		"Document with its own rules": {
+			ID:     root,
+			Caller: Caller{UserID: "user-1"},
+			Result: RoleHidden,
+		},
+		"Document that inherits from its nearest ancestor": {
+			ID:     grandchild,
+			Caller: Caller{UserID: "user-1"},
+			Result: RoleViewer,
+		},
+		"Top-level document without rules": {
+			ID:     open,
+			Caller: Caller{UserID: "user-1"},
+			Result: RoleEditor,
+		},
+		"Owner of the organization": {
+			ID:     root,
+			Caller: Caller{UserID: "user-1", Owner: true},
+			Result: RoleAdmin,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, ix.RoleFor(c.ID, c.Caller))
+		})
+	}
+}
+
+func Test_Index_Viewable(t *testing.T) {
+	t.Parallel()
+
+	root, child, hidden := xid.New(), xid.New(), xid.New()
+	ix := Index{
+		Parents: map[xid.ID]null.Value[xid.ID]{
+			root:   {},
+			child:  null.ValueFrom(root),
+			hidden: {},
+		},
+		Rules: map[xid.ID]Rules{
+			root:   {Everyone: RoleViewer},
+			hidden: {Everyone: RoleHidden},
+		},
+	}
+
+	cc := map[string]struct {
+		Caller  Caller
+		Visible []xid.ID
+		Hidden  []xid.ID
+	}{
+		"Member": {
+			Caller:  Caller{UserID: "user-1"},
+			Visible: []xid.ID{root, child},
+			Hidden:  []xid.ID{hidden},
+		},
+		"Owner of the organization": {
+			Caller:  Caller{UserID: "user-1", Owner: true},
+			Visible: []xid.ID{root, child, hidden},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			visible, hidden := ix.Viewable(c.Caller)
+			assert.ElementsMatch(t, c.Visible, visible)
+			assert.ElementsMatch(t, c.Hidden, hidden)
+		})
+	}
+}
+
+func Test_Index_Shown(t *testing.T) {
+	t.Parallel()
+
+	groupID := xid.New()
+	root, child, grandchild, sibling, hidden := xid.New(), xid.New(), xid.New(), xid.New(), xid.New()
+
+	// only the grandchild is shared with the group, so its two hidden
+	// ancestors become placeholders. The hidden page and its sibling
+	// under the root show nothing.
+	ix := Index{
+		Parents: map[xid.ID]null.Value[xid.ID]{
+			root:       {},
+			child:      null.ValueFrom(root),
+			grandchild: null.ValueFrom(child),
+			sibling:    null.ValueFrom(root),
+			hidden:     {},
+		},
+		Rules: map[xid.ID]Rules{
+			root: {Everyone: RoleHidden},
+			grandchild: {
+				Everyone: RoleHidden,
+				Grants: []Grant{{
+					Subject: Subject{Type: SubjectGroup, ID: groupID.String()},
+					Role:    RoleEditor,
+				}},
+			},
+			hidden: {Everyone: RoleHidden},
+		},
+	}
+
+	cc := map[string]struct {
+		Caller Caller
+		Result map[xid.ID]Role
+	}{
+		"Member without access": {
+			Caller: Caller{UserID: "user-1"},
+			Result: map[xid.ID]Role{},
+		},
+		"Member granted a deep document through a group": {
+			Caller: Caller{UserID: "user-1", GroupIDs: []xid.ID{groupID}},
+			Result: map[xid.ID]Role{
+				root:       RoleHidden,
+				child:      RoleHidden,
+				grandchild: RoleEditor,
+			},
+		},
+		"Owner of the organization": {
+			Caller: Caller{UserID: "user-1", Owner: true},
+			Result: map[xid.ID]Role{
+				root:       RoleAdmin,
+				child:      RoleAdmin,
+				grandchild: RoleAdmin,
+				sibling:    RoleAdmin,
+				hidden:     RoleAdmin,
+			},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, ix.Shown(c.Caller))
+		})
+	}
+}
+
+func Benchmark_Index_Shown(b *testing.B) {
+	// 1,000 top-level documents with 9 children each. Everyone can view
+	// one in ten, and the rest are hidden.
+	ix := Index{
+		Parents: make(map[xid.ID]null.Value[xid.ID], 10_000),
+		Rules:   make(map[xid.ID]Rules, 1_000),
+	}
+
+	for i := range 1_000 {
+		root := xid.New()
+		ix.Parents[root] = null.Value[xid.ID]{}
+		ix.Rules[root] = Rules{Everyone: RoleHidden}
+
+		if i%10 == 0 {
+			ix.Rules[root] = Rules{Everyone: RoleViewer}
+		}
+
+		for range 9 {
+			ix.Parents[xid.New()] = null.ValueFrom(root)
+		}
+	}
+
+	caller := Caller{UserID: "user-1"}
+
+	for b.Loop() {
+		ix.Shown(caller)
+	}
+}
+
 func Test_NewCaller(t *testing.T) {
 	t.Parallel()
 

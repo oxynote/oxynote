@@ -48,7 +48,7 @@ func (h *Handler) BindBranchTagsChange(tpc wsserver.Topic) {
 		tpc.PublishMany(
 			ctx,
 			BranchTagsChangeMessage{BranchID: branchID},
-			auth.FilterOrganizationDocument(organizationID, documentID),
+			auth.FilterDocumentViewer(ctx, h.log, h.db, organizationID, documentID),
 		)
 	}
 }

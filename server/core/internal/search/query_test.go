@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blevesearch/bleve/v2"
 	"github.com/blevesearch/bleve/v2/search/query"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
@@ -82,12 +83,121 @@ func seedIndex(t *testing.T) (*Index, Scope) {
 	return idx, main
 }
 
+func Test_NewDocumentFilter(t *testing.T) {
+	t.Parallel()
+
+	a, b, c := xid.New(), xid.New(), xid.New()
+
+	cc := map[string]struct {
+		Visible []xid.ID
+		Hidden  []xid.ID
+		Result  DocumentFilter
+	}{
+		"Fewer hidden documents": {
+			Visible: []xid.ID{a, b},
+			Hidden:  []xid.ID{c},
+			Result:  DocumentFilter{IDs: []xid.ID{c}},
+		},
+		"Nothing hidden": {
+			Visible: []xid.ID{a},
+			Result:  DocumentFilter{},
+		},
+		"Fewer visible documents": {
+			Visible: []xid.ID{a},
+			Hidden:  []xid.ID{b, c},
+			Result: DocumentFilter{
+				IDs:  []xid.ID{a},
+				Only: true,
+			},
+		},
+		"Nothing visible": {
+			Hidden: []xid.ID{a},
+			Result: DocumentFilter{Only: true},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, NewDocumentFilter(c.Visible, c.Hidden))
+		})
+	}
+}
+
+func Test_DocumentFilter_restrict(t *testing.T) {
+	t.Parallel()
+
+	idx, main := seedIndex(t)
+	q := idx.query("org-1", "release checklist")
+
+	// scores lists each hit's score by its entry ID.
+	scores := func(t *testing.T, q query.Query) map[string]float64 {
+		t.Helper()
+
+		res, err := idx.idx.Search(bleve.NewSearchRequestOptions(q, 10, 0, false))
+		require.NoError(t, err)
+
+		hits := make(map[string]float64, len(res.Hits))
+
+		for _, h := range res.Hits {
+			hits[h.ID] = h.Score
+		}
+
+		return hits
+	}
+
+	all := scores(t, q)
+	require.Len(t, all, 4)
+
+	cc := map[string]struct {
+		Documents DocumentFilter
+		Result    map[string]float64
+	}{
+		"Zero filter": {
+			Result: all,
+		},
+		"Visible document listed": {
+			Documents: DocumentFilter{
+				IDs:  []xid.ID{main.DocumentID},
+				Only: true,
+			},
+			Result: all,
+		},
+		"Visible document missing from the list": {
+			Documents: DocumentFilter{
+				IDs:  []xid.ID{xid.New()},
+				Only: true,
+			},
+			Result: map[string]float64{},
+		},
+		"Other document left out": {
+			Documents: DocumentFilter{IDs: []xid.ID{xid.New()}},
+			Result:    all,
+		},
+		"Document left out": {
+			Documents: DocumentFilter{IDs: []xid.ID{main.DocumentID}},
+			Result:    map[string]float64{},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			// the scores match the unfiltered ones exactly, so the filter
+			// never changes the ranking.
+			assert.Equal(t, c.Result, scores(t, c.Documents.restrict(q)))
+		})
+	}
+}
+
 func Test_Index_SearchDocuments(t *testing.T) {
 	t.Parallel()
 
 	idx, main := seedIndex(t)
 
-	data, err := idx.SearchDocuments(t.Context(), "org-1", "kubernetes")
+	data, err := idx.SearchDocuments(t.Context(), "org-1", "kubernetes", DocumentFilter{})
 	require.NoError(t, err)
 
 	exp, err := json.Marshal([]Block{
@@ -110,7 +220,7 @@ func Test_Index_SearchDocuments(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	data, err = idx.SearchDocuments(ctx, "org-1", "kubernetes")
+	data, err = idx.SearchDocuments(ctx, "org-1", "kubernetes", DocumentFilter{})
 	require.Error(t, err)
 	assert.Nil(t, data)
 }
@@ -199,6 +309,7 @@ func Test_Index_search(t *testing.T) {
 	cc := map[string]struct {
 		OrganizationID string
 		Query          string
+		Documents      DocumentFilter
 		Limit          int
 		Highlight      bool
 		Check          func(t *testing.T, blocks []Block)
@@ -303,6 +414,75 @@ func Test_Index_search(t *testing.T) {
 				assert.False(t, blocks[3].BranchDefault)
 			},
 		},
+		"Filter keeps the ranking of the documents it searches": {
+			OrganizationID: "org-1",
+			Query:          "release checklist",
+			Documents: DocumentFilter{
+				IDs:  []xid.ID{main.DocumentID},
+				Only: true,
+			},
+			Limit: 10,
+			Check: func(t *testing.T, blocks []Block) {
+				require.Len(t, blocks, 4)
+				assert.Equal(t, "document", blocks[0].Type)
+				assert.Equal(t, "heading", blocks[1].Type)
+				assert.Equal(t, "paragraph", blocks[2].Type)
+				assert.True(t, blocks[2].BranchDefault)
+				assert.Equal(t, "paragraph", blocks[3].Type)
+				assert.False(t, blocks[3].BranchDefault)
+			},
+		},
+		"Filter searching other documents finds nothing": {
+			OrganizationID: "org-1",
+			Query:          "release checklist",
+			Documents: DocumentFilter{
+				IDs:  []xid.ID{xid.New()},
+				Only: true,
+			},
+			Limit: 10,
+			Check: func(t *testing.T, blocks []Block) {
+				assert.Empty(t, blocks)
+			},
+		},
+		"Filter searching no document finds nothing": {
+			OrganizationID: "org-1",
+			Query:          "release checklist",
+			Documents:      DocumentFilter{Only: true},
+			Limit:          10,
+			Check: func(t *testing.T, blocks []Block) {
+				assert.Empty(t, blocks)
+			},
+		},
+		"Filter leaves out the hidden documents": {
+			OrganizationID: "org-1",
+			Query:          "release checklist",
+			Documents:      DocumentFilter{IDs: []xid.ID{main.DocumentID}},
+			Limit:          10,
+			Check: func(t *testing.T, blocks []Block) {
+				assert.Empty(t, blocks)
+			},
+		},
+		"Filter terms do not count against the term cap": {
+			OrganizationID: "org-1",
+			Query:          "release checklist",
+			Documents: DocumentFilter{
+				IDs: func() []xid.ID {
+					ids := make([]xid.ID, 0, _maxTermSearchers+1)
+					ids = append(ids, main.DocumentID)
+
+					for range _maxTermSearchers {
+						ids = append(ids, xid.New())
+					}
+
+					return ids
+				}(),
+				Only: true,
+			},
+			Limit: 10,
+			Check: func(t *testing.T, blocks []Block) {
+				assert.Len(t, blocks, 4)
+			},
+		},
 		"Entries of another organization are never returned": {
 			OrganizationID: "org-2",
 			Query:          "release checklist",
@@ -386,7 +566,7 @@ func Test_Index_search(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			blocks, err := idx.search(t.Context(), c.OrganizationID, c.Query, c.Limit, c.Highlight)
+			blocks, err := idx.search(t.Context(), c.OrganizationID, c.Query, c.Documents, c.Limit, c.Highlight)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

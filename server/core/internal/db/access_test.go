@@ -705,6 +705,241 @@ func Test_agent_FetchInheritingDocumentIDs(t *testing.T) {
 	}
 }
 
+func Test_agent_FetchAccessIndex(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		OrganizationID   string
+		Result           access.Index
+		Err              error
+		Check            func(*testing.T, *DB, access.Index)
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+
+			return tcase{
+				CancelledContext: true,
+				OrganizationID:   org,
+				Err:              assert.AnError,
+			}
+		},
+		"Organization without documents": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+
+			return tcase{
+				OrganizationID: org,
+				Result: access.Index{
+					Parents: map[xid.ID]null.Value[xid.ID]{},
+					Rules:   map[xid.ID]access.Rules{},
+				},
+			}
+		},
+		"Successful fetch": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 2)
+			readers := prepAccessGroup(t, db, org, "Readers", users[1])
+			admins := prepAccessGroup(t, db, org, "Admins")
+			docs := prepAccessChain(t, db, org, 3)
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleHidden,
+				groupGrant(readers.ID, access.RoleViewer, false),
+				userGrant(users[1], access.RoleEditor, true),
+				groupGrant(admins.ID, access.RoleAdmin, false),
+				userGrant(users[0], access.RoleViewer, false),
+			)
+			prepAccessRules(t, db, docs[2].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
+
+			// another organization's documents and grants stay out.
+			other, otherUsers := prepAccessGroupOrganization(t, db, 1)
+			otherDoc := prepAccessChain(t, db, other, 1)[0]
+			prepAccessRules(t, db, otherDoc.ID, other, access.RoleEditor, userGrant(otherUsers[0], access.RoleAdmin, true))
+
+			return tcase{
+				OrganizationID: org,
+				Result: access.Index{
+					Parents: map[xid.ID]null.Value[xid.ID]{
+						docs[0].ID: {},
+						docs[1].ID: null.ValueFrom(docs[0].ID),
+						docs[2].ID: null.ValueFrom(docs[1].ID),
+					},
+					Rules: map[xid.ID]access.Rules{
+						docs[0].ID: {
+							SourceDocumentID: docs[0].ID,
+							Everyone:         access.RoleHidden,
+							Grants: []access.Grant{
+								userGrant(users[0], access.RoleViewer, false),
+								userGrant(users[1], access.RoleEditor, true),
+								groupGrant(admins.ID, access.RoleAdmin, false),
+								groupGrant(readers.ID, access.RoleViewer, false),
+							},
+						},
+						docs[2].ID: {
+							SourceDocumentID: docs[2].ID,
+							Everyone:         access.RoleViewer,
+							Grants:           []access.Grant{userGrant(users[0], access.RoleAdmin, true)},
+						},
+					},
+				},
+				// the index decides every role the way a single
+				// document's rules do.
+				Check: func(t *testing.T, db *DB, ix access.Index) {
+					for _, userID := range users {
+						groupIDs, err := db.FetchUserAccessGroupIDs(t.Context(), userID, org)
+						require.NoError(t, err)
+
+						caller := access.Caller{UserID: userID, GroupIDs: groupIDs}
+
+						for _, d := range docs {
+							rules, err := db.FetchDocumentRules(t.Context(), d.ID, org)
+							require.NoError(t, err)
+							assert.Equal(t, rules.RoleFor(caller), ix.RoleFor(d.ID, caller), userID)
+						}
+					}
+				},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			res, err := db.FetchAccessIndex(ctx, c.OrganizationID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, res)
+
+			if c.Check != nil {
+				c.Check(t, db, res)
+			}
+		})
+	}
+}
+
+func Test_agent_appendIndexGrants(t *testing.T) {
+	const q = `
+		SELECT document_member_grants.fk_document_id, organization_members.fk_user_id,
+			document_member_grants.role, document_member_grants.maintainer
+		FROM document_member_grants
+		JOIN organization_members ON organization_members.id = document_member_grants.fk_member_id
+		WHERE organization_members.fk_organization_id = $1
+		ORDER BY organization_members.created_at, organization_members.id`
+
+	type tcase struct {
+		CancelledContext bool
+		Index            access.Index
+		Query            string
+		OrganizationID   string
+		Result           map[xid.ID]access.Rules
+		Err              error
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+
+			return tcase{
+				CancelledContext: true,
+				Index:            access.Index{Rules: map[xid.ID]access.Rules{}},
+				Query:            q,
+				OrganizationID:   org,
+				Err:              assert.AnError,
+			}
+		},
+		"Columns that do not scan": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			doc := prepAccessChain(t, db, org, 1)[0]
+			prepAccessRules(t, db, doc.ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
+
+			return tcase{
+				Index: access.Index{Rules: map[xid.ID]access.Rules{}},
+				Query: `
+					SELECT 'not an id', fk_user_id, role, maintainer
+					FROM document_member_grants
+					JOIN organization_members ON organization_members.id = document_member_grants.fk_member_id
+					WHERE organization_members.fk_organization_id = $1`,
+				OrganizationID: org,
+				Err:            assert.AnError,
+			}
+		},
+		"Grants appended in query order": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 2)
+			doc := prepAccessChain(t, db, org, 1)[0]
+			prepAccessRules(t, db, doc.ID, org, access.RoleViewer,
+				userGrant(users[1], access.RoleEditor, false),
+				userGrant(users[0], access.RoleAdmin, true),
+			)
+
+			return tcase{
+				Index: access.Index{Rules: map[xid.ID]access.Rules{
+					doc.ID: {SourceDocumentID: doc.ID, Grants: []access.Grant{}},
+				}},
+				Query:          q,
+				OrganizationID: org,
+				Result: map[xid.ID]access.Rules{
+					doc.ID: {
+						SourceDocumentID: doc.ID,
+						Grants: []access.Grant{
+							userGrant(users[0], access.RoleAdmin, true),
+							userGrant(users[1], access.RoleEditor, false),
+						},
+					},
+				},
+			}
+		},
+		"Grant of a document the index saw without rules": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			doc := prepAccessChain(t, db, org, 1)[0]
+			prepAccessRules(t, db, doc.ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
+
+			return tcase{
+				Index:          access.Index{Rules: map[xid.ID]access.Rules{}},
+				Query:          q,
+				OrganizationID: org,
+				Result:         map[xid.ID]access.Rules{},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			err := db.appendIndexGrants(ctx, c.Index, access.SubjectUser, c.Query, c.OrganizationID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, c.Index.Rules)
+		})
+	}
+}
+
 func Test_agent_ReplaceDocumentRules(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool

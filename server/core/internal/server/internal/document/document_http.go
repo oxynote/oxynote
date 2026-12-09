@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"time"
 
 	"github.com/guregu/null/v5"
@@ -523,7 +524,8 @@ func (h *Handler) RemoveBranchReviewer(w http.ResponseWriter, r *http.Request) {
 	)
 }
 
-// UpdateDocumentTree handles the update of the document tree.
+// UpdateDocumentTree handles the update of the document tree. The sort
+// index counts only the siblings the caller is shown.
 func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 	session, ok := auth.RequireSession(h.log, w, r)
 	if !ok {
@@ -556,6 +558,12 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	roles, err := auth.FetchDocumentRoles(r.Context(), h.db, session.UserID, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
 	changedParentID := doc.ParentID != data.ParentID
 
 	if data.ParentID.Valid {
@@ -579,33 +587,8 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if changedParentID { //nolint:nestif // the branching is sequential and readable
-		var previousTree documentCore.Summaries
-
-		previousTree, err = tx.FetchDocumentTreeByDocumentParentID(r.Context(), doc.ParentID, session.ActiveOrganizationID)
-		if err != nil {
-			httpserver.RespondError(h.log, w, err)
-			return
-		}
-
-		var removedTree documentCore.Summaries
-
-		removedTree, err = previousTree.Remove(data.ID)
-		if err != nil {
-			httpserver.RespondError(h.log, w, err)
-			return
-		}
-
-		if len(removedTree) != 1 {
-			err = tx.UpdateDocumentTree(r.Context(), removedTree, session.ActiveOrganizationID)
-			if err != nil {
-				httpserver.RespondError(h.log, w, err)
-				return
-			}
-		}
-
-		err = tx.UpdateDocumentParentID(r.Context(), doc.ID, data.ParentID, session.ActiveOrganizationID)
-		if err != nil {
+	if changedParentID {
+		if err = reparentDocument(r.Context(), tx, *doc, data.ParentID); err != nil {
 			httpserver.RespondError(h.log, w, err)
 			return
 		}
@@ -618,7 +601,7 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	swappedTree, err := tree.Swap(data.ID, data.SortIndex)
+	swappedTree, err := tree.SwapShown(data.ID, data.SortIndex, roles)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -640,6 +623,7 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 
 	if changedParentID {
 		h.NotifyTreeChange(session.ActiveOrganizationID, doc.ParentID)
+		h.resetDocumentConnections(r.Context(), doc.ID, session.ActiveOrganizationID)
 	}
 
 	// a document that inherits takes its new parent's maintainers.
@@ -647,19 +631,38 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 		h.maintainers.NotifyMaintainersChange(r.Context(), session.ActiveOrganizationID, doc.ID)
 	}
 
-	if changedParentID {
-		h.resetDocumentConnections(r.Context(), doc.ID, session.ActiveOrganizationID)
-	}
-
 	httpserver.Respond(
 		h.log,
 		w,
-		swappedTree,
+		swappedTree.Shown(roles),
 		http.StatusOK,
 	)
 }
 
-// FetchDocumentTree handles the retrieval of the document tree.
+// reparentDocument takes the document out of its old parent's children
+// and gives it the new parent.
+func reparentDocument(ctx context.Context, tx Tx, doc documentCore.Document, parentID null.Value[xid.ID]) error {
+	previousTree, err := tx.FetchDocumentTreeByDocumentParentID(ctx, doc.ParentID, doc.OrganizationID)
+	if err != nil {
+		return err
+	}
+
+	removedTree, err := previousTree.Remove(doc.ID)
+	if err != nil {
+		return err
+	}
+
+	if len(removedTree) != 1 {
+		if err = tx.UpdateDocumentTree(ctx, removedTree, doc.OrganizationID); err != nil {
+			return err
+		}
+	}
+
+	return tx.UpdateDocumentParentID(ctx, doc.ID, parentID, doc.OrganizationID)
+}
+
+// FetchDocumentTree handles the retrieval of the document tree the caller
+// is shown.
 func (h *Handler) FetchDocumentTree(w http.ResponseWriter, r *http.Request) {
 	session, ok := auth.RequireSession(h.log, w, r)
 	if !ok {
@@ -672,10 +675,16 @@ func (h *Handler) FetchDocumentTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	roles, err := auth.FetchDocumentRoles(r.Context(), h.db, session.UserID, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
 	httpserver.Respond(
 		h.log,
 		w,
-		ds,
+		ds.Shown(roles),
 		http.StatusOK,
 	)
 }
@@ -712,6 +721,14 @@ func (h *Handler) SearchDocuments(w http.ResponseWriter, r *http.Request) {
 	if !inp.CurrentDocumentID.IsZero() {
 		gq.CurrentDocumentID = null.ValueFrom(inp.CurrentDocumentID)
 	}
+
+	visible, hidden, err := auth.FetchViewableDocuments(r.Context(), h.db, session.UserID, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	gq.Documents = search.NewDocumentFilter(visible, hidden)
 
 	page, err := h.searcher.SearchGroups(r.Context(), gq)
 	if err != nil {
@@ -761,6 +778,18 @@ func (h *Handler) FetchRecentlyViewedDocuments(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	roles, err := auth.FetchDocumentRoles(r.Context(), h.db, session.UserID, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	// the limit applies before the filter, so a member can get fewer
+	// documents than they asked for.
+	docs = slices.DeleteFunc(docs, func(d search.RecentDocument) bool {
+		return roles[d.ID].Allows(access.RoleViewer) != nil
+	})
+
 	httpserver.Respond(h.log, w, search.NewRecentResponse(docs), http.StatusOK)
 }
 
@@ -772,7 +801,18 @@ func (h *Handler) SearchDocumentsLegacy(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	data, err := h.searcher.SearchDocuments(r.Context(), session.ActiveOrganizationID, r.URL.Query().Get("q"))
+	visible, hidden, err := auth.FetchViewableDocuments(r.Context(), h.db, session.UserID, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	data, err := h.searcher.SearchDocuments(
+		r.Context(),
+		session.ActiveOrganizationID,
+		r.URL.Query().Get("q"),
+		search.NewDocumentFilter(visible, hidden),
+	)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -1357,7 +1397,7 @@ type DB interface {
 	sqlutil.DB
 	DBAgent
 	auth.DB
-	auth.CallerDB
+	auth.DocumentDB
 }
 
 // Tx is an interface that combines sqlutil.Tx and DBAgent.
@@ -1658,7 +1698,7 @@ type SearchQueue interface {
 type Searcher interface {
 	// SearchDocuments should find the blocks matching the query, as a
 	// flat JSON list.
-	SearchDocuments(ctx context.Context, organizationID, query string) ([]byte, error)
+	SearchDocuments(ctx context.Context, organizationID, query string, df search.DocumentFilter) ([]byte, error)
 
 	// SearchGroups should find one page of the branches matching the
 	// query.

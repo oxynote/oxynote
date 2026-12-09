@@ -3,6 +3,7 @@ package document
 import (
 	"testing"
 
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
@@ -82,6 +83,145 @@ func Test_Summaries_Swap(t *testing.T) {
 
 			// the receiver is left untouched.
 			assert.Equal(t, names, summaryNames(c.Summaries))
+		})
+	}
+}
+
+func Test_Summaries_SwapShown(t *testing.T) {
+	t.Parallel()
+
+	ids := []xid.ID{xid.New(), xid.New(), xid.New(), xid.New()}
+	ss := Summaries{
+		{ID: ids[0], DocumentName: "a"},
+		{ID: ids[1], DocumentName: "hidden"},
+		{ID: ids[2], DocumentName: "b"},
+		{ID: ids[3], DocumentName: "c"},
+	}
+
+	// the caller is shown a, b and c.
+	roles := map[xid.ID]access.Role{
+		ids[0]: access.RoleEditor,
+		ids[2]: access.RoleEditor,
+		ids[3]: access.RoleEditor,
+	}
+
+	cc := map[string]struct {
+		ID        xid.ID
+		SortIndex int
+		Result    []string
+		Err       error
+	}{
+		"Index above the shown range fails": {
+			ID:        ids[3],
+			SortIndex: 3,
+			Err:       ErrInvalidSortIndex,
+		},
+		"Index below the shown range fails": {
+			ID:        ids[3],
+			SortIndex: -1,
+			Err:       ErrInvalidSortIndex,
+		},
+		"Summary moved up among the shown ones": {
+			ID:        ids[3],
+			SortIndex: 1,
+			Result:    []string{"a", "hidden", "c", "b"},
+		},
+		"Summary moved down among the shown ones": {
+			ID:        ids[0],
+			SortIndex: 1,
+			Result:    []string{"hidden", "b", "a", "c"},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			res, err := ss.SwapShown(c.ID, c.SortIndex, roles)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, summaryNames(res))
+		})
+	}
+}
+
+func Test_Summaries_Shown(t *testing.T) {
+	t.Parallel()
+
+	root, child, hidden, branchID := xid.New(), xid.New(), xid.New(), xid.New()
+	ss := Summaries{
+		{
+			ID:              root,
+			DocumentName:    "Root",
+			DefaultBranchID: branchID,
+			Icon:            "icon",
+			Protected:       true,
+			Children: Summaries{
+				{ID: child, DocumentName: "Child", DefaultBranchID: branchID},
+				{ID: hidden, DocumentName: "Hidden", DefaultBranchID: branchID},
+			},
+		},
+	}
+
+	cc := map[string]struct {
+		Roles  map[xid.ID]access.Role
+		Result Summaries
+	}{
+		"Nothing shown": {
+			Roles:  map[xid.ID]access.Role{},
+			Result: Summaries{},
+		},
+		"Every shown document with its role": {
+			Roles: map[xid.ID]access.Role{
+				root:  access.RoleViewer,
+				child: access.RoleEditor,
+			},
+			Result: Summaries{
+				{
+					ID:              root,
+					DocumentName:    "Root",
+					DefaultBranchID: branchID,
+					Icon:            "icon",
+					Protected:       true,
+					Role:            access.RoleViewer,
+					Children: Summaries{
+						{ID: child, DocumentName: "Child", DefaultBranchID: branchID, Role: access.RoleEditor},
+					},
+				},
+			},
+		},
+		"Hidden parent as a placeholder": {
+			Roles: map[xid.ID]access.Role{
+				root:  access.RoleHidden,
+				child: access.RoleViewer,
+			},
+			Result: Summaries{
+				{
+					ID:           root,
+					DocumentName: "Root",
+					Icon:         "icon",
+					Role:         access.RoleHidden,
+					Children: Summaries{
+						{ID: child, DocumentName: "Child", DefaultBranchID: branchID, Role: access.RoleViewer},
+					},
+				},
+			},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, ss.Shown(c.Roles))
+
+			// the receiver is left untouched.
+			assert.Len(t, ss[0].Children, 2)
+			assert.Empty(t, ss[0].Role)
 		})
 	}
 }

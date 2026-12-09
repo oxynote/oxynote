@@ -329,6 +329,83 @@ func (s Subtree) AllowsDelete(c Caller) error {
 	return nil
 }
 
+// Index represents the access rules of every document in an
+// organization.
+type Index struct {
+	// Parents specifies the parent of each document, invalid for a
+	// top-level one.
+	Parents map[xid.ID]null.Value[xid.ID]
+
+	// Rules specifies the rules of each document that owns them, keyed by
+	// the document's id.
+	Rules map[xid.ID]Rules
+}
+
+// RoleFor returns the role the caller holds on a document. The rules of
+// the document or of its nearest ancestor with rules decide, and without
+// any everyone is an editor. A document outside the index is hidden.
+func (ix Index) RoleFor(id xid.ID, c Caller) Role {
+	for {
+		parentID, ok := ix.Parents[id]
+		if !ok {
+			return RoleHidden
+		}
+
+		if rules, ok := ix.Rules[id]; ok {
+			return rules.RoleFor(c)
+		}
+
+		if !parentID.Valid {
+			return Rules{Everyone: RoleEditor}.RoleFor(c)
+		}
+
+		id = parentID.V
+	}
+}
+
+// Viewable returns the documents the caller can view and the ones hidden
+// from them.
+func (ix Index) Viewable(c Caller) (visible, hidden []xid.ID) {
+	for id := range ix.Parents {
+		if ix.RoleFor(id, c) == RoleHidden {
+			hidden = append(hidden, id)
+			continue
+		}
+
+		visible = append(visible, id)
+	}
+
+	return visible, hidden
+}
+
+// Shown returns the role of every document the caller is shown: each one
+// they can view, and each hidden ancestor of those as RoleHidden, so a
+// tree can still place them.
+func (ix Index) Shown(c Caller) map[xid.ID]Role {
+	res := make(map[xid.ID]Role, len(ix.Parents))
+
+	for id := range ix.Parents {
+		role := ix.RoleFor(id, c)
+		if role == RoleHidden {
+			continue
+		}
+
+		res[id] = role
+
+		// an ancestor already in the result has its own ancestors there
+		// too, so the walk stops at it.
+		for parentID := ix.Parents[id]; parentID.Valid; parentID = ix.Parents[parentID.V] {
+			if _, ok := res[parentID.V]; ok {
+				break
+			}
+
+			res[parentID.V] = RoleHidden
+		}
+	}
+
+	return res
+}
+
 // Caller represents the member whose access is decided.
 type Caller struct {
 	// UserID specifies the member's user id.
