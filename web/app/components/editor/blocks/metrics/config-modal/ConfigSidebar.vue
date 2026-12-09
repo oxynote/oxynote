@@ -28,9 +28,10 @@ const emit = defineEmits<{
 }>()
 
 const { isEditable } = useEditorMeta()
-const { canRoleManage } = useAuthSession()
+const { canManage } = useAccessAPI()
 const editorStore = useEditorStore()
 
+const canManageDataSources = canManage("data-sources")
 const isEditingDisabled = computed(() => {
 	return !isEditable.value || editorStore.reviewableDiffActive
 })
@@ -304,7 +305,7 @@ function removeThreshold(index: number) {
 					:types="dataSourceTypes"
 					:empty-title="$t('editor.metrics.config.data-source-empty-title')"
 					:empty-description="
-						canRoleManage
+						canManageDataSources
 							? $t('editor.metrics.config.data-source-empty-description')
 							: $t(
 									'editor.metrics.config.data-source-empty-description-non-admin',
@@ -319,7 +320,7 @@ function removeThreshold(index: number) {
 					:types="dataSourceTypes"
 					:empty-title="$t('editor.metrics.config.data-source-empty-title')"
 					:empty-description="
-						canRoleManage
+						canManageDataSources
 							? $t('editor.metrics.config.data-source-empty-description')
 							: $t(
 									'editor.metrics.config.data-source-empty-description-non-admin',

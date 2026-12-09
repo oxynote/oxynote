@@ -38,21 +38,21 @@ describe("<ToastMessage>", () => {
 				title: "Member role changed",
 				description: {
 					keypath:
-						"settings.workspace.success-messages.role.description.viewer",
-					params: { name: "Linus", role: "Viewer" },
+						"settings.workspace.success-messages.role.description.member",
+					params: { name: "Linus", role: "Member" },
 				},
 			},
 		})
 
 		expect(wrapper.text()).toContain(
-			t("settings.workspace.success-messages.role.description.viewer", {
+			t("settings.workspace.success-messages.role.description.member", {
 				name: "Linus",
-				role: "Viewer",
+				role: "Member",
 			}),
 		)
 		expect(
 			wrapper.findAll(".font-medium.text-foreground").map((el) => el.text()),
-		).toEqual(["Linus", "Viewer"])
+		).toEqual(["Linus", "Member"])
 	})
 
 	it("shows the description alongside the title", async ({ expect }) => {

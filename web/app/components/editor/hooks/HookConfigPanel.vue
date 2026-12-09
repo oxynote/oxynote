@@ -32,7 +32,6 @@ const open = defineModel<boolean>("open", { default: false })
 
 const editorStore = useEditorStore()
 const { isEditable } = useEditorMeta()
-const { canRoleEdit } = useAuthSession()
 
 const status = computed(() => (props.hook ? hookStatus(props.hook) : null))
 const isSettingUp = computed(() => props.hook?.status === "initializing")
@@ -61,16 +60,13 @@ const shownNoticeIcon = computed(() =>
 		: (props.noticeIcon ?? props.icon),
 )
 // the diff shows two branches at once, so a hook is dismissed only once it
-// is off. A read-only reader still dismisses one, unless they are a viewer.
+// is off. A read-only reader still dismisses one.
 const canAcknowledge = computed(
-	() => !!props.acknowledgeLabel && mode.value !== "diff" && canRoleEdit.value,
+	() => !!props.acknowledgeLabel && mode.value !== "diff",
 )
 const showsDismissHint = computed(
 	() =>
-		mode.value === "diff" &&
-		status.value === "triggered" &&
-		!isRemoved.value &&
-		canRoleEdit.value,
+		mode.value === "diff" && status.value === "triggered" && !isRemoved.value,
 )
 </script>
 

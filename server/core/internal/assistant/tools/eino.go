@@ -34,7 +34,7 @@ type readToolOutput struct {
 func (readToolOutput) Info() Info {
 	return Info{
 		Name:        NameReadToolOutput,
-		Traits:      Traits{Internal: true, Role: org.RoleViewer},
+		Traits:      Traits{Internal: true, Role: org.RoleMember},
 		Description: "Return the full output of an earlier tool call that was too large to keep in the conversation.",
 		Properties: map[string]any{
 			"file_path": map[string]any{"type": "string", "description": "The path shown in the truncation notice."},

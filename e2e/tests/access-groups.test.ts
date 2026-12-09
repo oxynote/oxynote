@@ -29,7 +29,7 @@ test.describe("access groups", () => {
 		test.slow()
 	})
 
-	test("lists a member in every group the admin adds them to", async ({
+	test("lists a member in every group the owner adds them to", async ({
 		page,
 		request,
 		browser,

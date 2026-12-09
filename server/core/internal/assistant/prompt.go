@@ -40,20 +40,20 @@ Read tools run immediately. Independent calls go in one turn. Read an id or para
 
 `
 
-// _chatWriteSection holds the chat rules for a user who may edit: when
-// to write rather than interview, and the confirmation flow that writes
-// wait on. Its clients own their approval story, so MCP never gets it.
+// _chatWriteSection holds the chat rules for an owner: when to write
+// rather than interview, and the confirmation flow that writes wait on.
+// Its clients own their approval story, so MCP never gets it.
 const _chatWriteSection = `## Writing
 
 When someone asks for text, write it: a request to add, change or remove content is an instruction, not an invitation to interview them first. Write tools wait for the user's confirmation, and every write in a turn shares one confirmation, so make all the related edits in the same turn. A protected branch is read-only, so write to another branch of the document or say there is none rather than retrying.
 
 `
 
-// _readOnlySection tells the model that the user may only read, apart
-// from their own variable values.
+// _readOnlySection tells the model that its tools only read for this
+// user, apart from their own variable values.
 const _readOnlySection = `## Read only
 
-This person can read the organisation's documents but not change them. When they ask for a change, say what to change and where, and suggest an editor makes it. They can still set their own variable values.
+You can read the organisation's documents for this person but not change them. When they ask for a change, say what to change and where, so they can make it in the editor. They can still set their own variable values.
 
 `
 
@@ -126,12 +126,12 @@ Read before you answer, ask at most one question, and keep the reply brief.
 `
 
 // _basePrompt is the system prompt sent to the model on every
-// assistant turn for a user who may edit: the read rules, then the write
-// rules, then the closing reminder.
+// assistant turn for an owner: the read rules, then the write rules,
+// then the closing reminder.
 const _basePrompt = _personaSection + _chatWriteSection + _workflowSection + _blockModelSection + _etiquetteSection + _aestheticsSection + _reminderSection
 
-// _readOnlyPrompt is the system prompt for a user who may only read: the
-// read rules alone, with none of the write ones.
+// _readOnlyPrompt is the system prompt for anyone but an owner: the read
+// rules alone, with none of the write ones.
 const _readOnlyPrompt = _personaSection + _readOnlySection + _workflowReadSection + _blockModelReadSection + _readOnlyReminderSection
 
 // _mcpIntroSection frames the shared sections for an agent connecting
@@ -155,10 +155,11 @@ func MCPInstructions() string {
 // document the user is currently viewing, useful for resolving
 // "this document" or "here" references without forcing the user to
 // spell out an id; activeBranchID names the branch the client reported.
-// A role that may not edit gets the read-only prompt.
+// Only an owner gets the write tools, so anyone else gets the read-only
+// prompt.
 func buildSystemPrompt(activeDocumentID, activeBranchID string, role org.Role) string {
 	base := _basePrompt
-	if !role.CanEdit() {
+	if role != org.RoleOwner {
 		base = _readOnlyPrompt
 	}
 

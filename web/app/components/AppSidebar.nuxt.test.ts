@@ -18,6 +18,7 @@ import {
 	emitFromNth,
 	menuItem,
 	mockAuthEndpoint,
+	mockResourceManagers,
 	mountUnderSidebarProvider,
 	openSubMenu,
 	raisedToasts,
@@ -162,6 +163,15 @@ function tagNames(wrapper: Awaited<ReturnType<typeof mountSidebar>>) {
 
 function tagIds(wrapper: Awaited<ReturnType<typeof mountSidebar>>) {
 	return tagRows(wrapper).map((row) => row.attributes("data-item-id"))
+}
+
+function tagDraggability(wrapper: Awaited<ReturnType<typeof mountSidebar>>) {
+	return wrapper
+		.findAllComponents({ name: "SidebarItem" })
+		.filter((item) =>
+			tagIds(wrapper).includes((item.props("item") as SidebarItem).id),
+		)
+		.map((item) => (item.props("item") as SidebarItem).draggable)
 }
 
 // opens the options menu of the row whose own label carries the given
@@ -767,7 +777,7 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			},
 		)
 
-		it("keeps the integrations out of the next steps of a member who is not an admin", async ({
+		it("keeps the integrations out of the next steps of a member who is not an owner", async ({
 			expect,
 		}) => {
 			seedAuthSession({ id: "u1" })
@@ -775,8 +785,8 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 				id: "org-1",
 				name: "Acme Corp",
 				members: [
-					{ id: "m1", userId: "u1", role: "editor", user: { name: "Ada" } },
-					{ id: "m2", userId: "u2", role: "admin", user: { name: "Linus" } },
+					{ id: "m1", userId: "u1", role: "member", user: { name: "Ada" } },
+					{ id: "m2", userId: "u2", role: "owner", user: { name: "Linus" } },
 				],
 				invitations: [],
 			})
@@ -1263,99 +1273,70 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		})
 	})
 
-	describe("for a viewer", { concurrent: false }, () => {
+	describe("for a member who is not an owner", { concurrent: false }, () => {
 		beforeEach(() => {
 			seedAuthSession({ id: "u1" })
 			seedAuthOrganization({
 				id: "org-1",
 				name: "Acme Corp",
 				members: [
-					{ id: "m1", userId: "u1", role: "viewer", user: { name: "Ada" } },
-					{ id: "m2", userId: "u2", role: "admin", user: { name: "Linus" } },
+					{ id: "m1", userId: "u1", role: "member", user: { name: "Ada" } },
+					{ id: "m2", userId: "u2", role: "owner", user: { name: "Linus" } },
 				],
 				invitations: [],
 			})
 		})
 
-		it("lists the pages without a way to add, move or change them", async ({
-			expect,
-		}) => {
-			stubQueries({ tree: [treeElement()] })
-
-			const wrapper = await mountSidebar()
-			await settleMutations()
-
-			expect.soft(wrapper.text()).toContain("Runbook")
-			expect
-				.soft(wrapper.text())
-				.not.toContain(t("sidebar.item-placeholder-name"))
-			expect
-				.soft(wrapper.find("[data-sidebar='group-action']").exists())
-				.toBe(false)
-			expect
-				.soft(
-					wrapper
-						.get(`[data-item-id='${DOC_ID}']`)
-						.find("[data-slot='dropdown-menu-trigger']")
-						.exists(),
-				)
-				.toBe(false)
-			expect
-				.soft(
-					wrapper
-						.findAllComponents({ name: "SidebarItem" })
-						.some((item) => (item.props("item") as SidebarItem).draggable),
-				)
-				.toBe(false)
-		})
-
-		it("ignores the new page shortcut", async ({ expect }) => {
-			stubQueries()
-			const wrapper = await mountSidebar()
-			await pressNewPageShortcut()
-
-			expect(sidebar(wrapper).emitted("create-document")).toBeUndefined()
-		})
-
 		it("offers only the hide action on a tag", async ({ expect }) => {
 			stubQueries({ tags: seededTags() })
+			const accessCalls = mockResourceManagers()
 			const wrapper = await mountSidebar()
 			await settleMutations()
 			await openRowMenu(wrapper, "Production")
 
-			expect(openMenuRows()).toEqual([
-				t("sidebar.item-dropdown-menu-buttons.hide-tag"),
-			])
+			expect
+				.soft(openMenuRows())
+				.toEqual([t("sidebar.item-dropdown-menu-buttons.hide-tag")])
+			expect.soft(accessCalls).toHaveLength(1)
 		})
 
-		it("offers no detach action on a tagged document", async ({ expect }) => {
+		it("offers every action on a tag to a tag manager", async ({ expect }) => {
 			stubQueries({ tags: seededTags() })
+			const accessCalls = mockResourceManagers(["tags"])
 			const wrapper = await mountSidebar()
 			await settleMutations()
-			await openFirstTag(wrapper)
+			await openRowMenu(wrapper, "Production")
 
-			const row = wrapper
-				.findAll("[data-item-id]")
-				.find((el) => el.attributes("data-item-id") === DOC_ID)
-			expect(row?.find("[data-slot='dropdown-menu-trigger']").exists()).toBe(
-				false,
-			)
+			expect
+				.soft(openMenuRows())
+				.toEqual([
+					t("sidebar.item-dropdown-menu-buttons.edit-tag"),
+					t("sidebar.item-dropdown-menu-buttons.hide-tag"),
+					t("sidebar.item-dropdown-menu-buttons.delete-tag"),
+				])
+			expect.soft(accessCalls).toHaveLength(1)
 		})
 
 		it("keeps the tags in place", async ({ expect }) => {
 			stubQueries({ tags: seededTags() })
+			const accessCalls = mockResourceManagers()
 
 			const wrapper = await mountSidebar()
 			await settleMutations()
 
-			expect(
-				wrapper
-					.findAllComponents({ name: "SidebarItem" })
-					.filter((item) =>
-						tagIds(wrapper).includes((item.props("item") as SidebarItem).id),
-					)
-					.map((item) => (item.props("item") as SidebarItem).draggable),
-			).toEqual([false, false])
+			expect.soft(tagDraggability(wrapper)).toEqual([false, false])
+			expect.soft(accessCalls).toHaveLength(1)
+		})
+
+		it("lets a tag manager move the tags", async ({ expect }) => {
+			stubQueries({ tags: seededTags() })
+			const accessCalls = mockResourceManagers(["tags"])
+
+			const wrapper = await mountSidebar()
+			await settleMutations()
+
+			expect.soft(tagDraggability(wrapper)).toEqual([true, true])
+			expect.soft(accessCalls).toHaveLength(1)
 		})
 	})
 

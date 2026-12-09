@@ -10,13 +10,15 @@ import (
 	accessCore "github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
+	"github.com/oxynote/oxynote/server/core/pkg/logutil"
 	"github.com/rs/xid"
 )
 
 // Handler holds dependencies required for access rule operations.
 type Handler struct {
-	log *slog.Logger
-	db  DB
+	log      *slog.Logger
+	db       DB
+	realtime ConnectionResetter
 
 	maintainers struct {
 		changeCallback func(ctx context.Context, organizationID string, documentID xid.ID)
@@ -24,10 +26,11 @@ type Handler struct {
 }
 
 // NewHandler creates a new access rule handling instance.
-func NewHandler(log *slog.Logger, db DB) *Handler {
+func NewHandler(log *slog.Logger, db DB, realtime ConnectionResetter) *Handler {
 	return &Handler{
-		log: log.With("component", "access-handler"),
-		db:  db,
+		log:      log.With("component", "access-handler"),
+		db:       db,
+		realtime: realtime,
 	}
 }
 
@@ -122,6 +125,8 @@ func (h *Handler) UpdateDocumentRules(w http.ResponseWriter, r *http.Request) {
 
 	h.NotifyMaintainersChange(r.Context(), session.ActiveOrganizationID, id)
 
+	h.resetDocumentConnections(r.Context(), id, session.ActiveOrganizationID)
+
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
 }
 
@@ -157,6 +162,8 @@ func (h *Handler) DeleteDocumentRules(w http.ResponseWriter, r *http.Request) {
 
 	h.NotifyMaintainersChange(r.Context(), session.ActiveOrganizationID, id)
 
+	h.resetDocumentConnections(r.Context(), id, session.ActiveOrganizationID)
+
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
 }
 
@@ -168,7 +175,7 @@ func (h *Handler) FetchResourceManagers(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	caller, err := h.fetchCaller(r.Context(), session)
+	caller, err := auth.FetchCaller(r.Context(), h.db, session.UserID, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -240,10 +247,28 @@ func (h *Handler) UpdateResourceManagers(w http.ResponseWriter, r *http.Request)
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
 }
 
+// resetDocumentConnections drops the connections to a document and to
+// every document that follows its rules, so each one learns its new
+// role. The change has committed, so a failure is only logged, and a
+// client that leaves does not stop the reset.
+func (h *Handler) resetDocumentConnections(ctx context.Context, documentID xid.ID, organizationID string) {
+	ctx = context.WithoutCancel(ctx)
+
+	ids, err := h.db.FetchInheritingDocumentIDs(ctx, documentID, organizationID)
+	if err != nil {
+		logutil.Critical(h.log, err).Error("cannot fetch the documents whose connections to reset")
+		return
+	}
+
+	if err = h.realtime.ResetConnections(ctx, ids, nil); err != nil {
+		logutil.Critical(h.log, err).Error("cannot reset document connections")
+	}
+}
+
 // fetchRules retrieves the rules a document follows and the session's
 // member they are checked for.
 func (h *Handler) fetchRules(ctx context.Context, documentID xid.ID, session auth.Session) (accessCore.Rules, accessCore.Caller, error) {
-	caller, err := h.fetchCaller(ctx, session)
+	caller, err := auth.FetchCaller(ctx, h.db, session.UserID, session.ActiveOrganizationID)
 	if err != nil {
 		return accessCore.Rules{}, accessCore.Caller{}, err
 	}
@@ -256,32 +281,12 @@ func (h *Handler) fetchRules(ctx context.Context, documentID xid.ID, session aut
 	return rules, caller, nil
 }
 
-// fetchCaller retrieves the session's member with their role and access
-// groups.
-func (h *Handler) fetchCaller(ctx context.Context, session auth.Session) (accessCore.Caller, error) {
-	role, err := auth.FetchRole(ctx, h.db, session)
-	if err != nil {
-		return accessCore.Caller{}, err
-	}
-
-	groupIDs, err := h.db.FetchUserAccessGroupIDs(ctx, session.UserID, session.ActiveOrganizationID)
-	if err != nil {
-		return accessCore.Caller{}, err
-	}
-
-	return accessCore.NewCaller(session.UserID, groupIDs, role), nil
-}
-
 // DB is an interface that handles communication with the access
 // database.
 //
 //go:generate ../../../../scripts/codegen/mock -t internal DB db
 type DB interface {
-	auth.DB
-
-	// FetchUserAccessGroupIDs should retrieve the access groups a user is
-	// in within an organization.
-	FetchUserAccessGroupIDs(ctx context.Context, userID, organizationID string) ([]xid.ID, error)
+	auth.CallerDB
 
 	// FetchDocumentRules should retrieve the access rules a document
 	// follows.
@@ -304,4 +309,14 @@ type DB interface {
 	// ReplaceResourceManagers should make the given members and groups
 	// the only managers of a resource.
 	ReplaceResourceManagers(ctx context.Context, managers accessCore.Managers, organizationID string) error
+}
+
+// ConnectionResetter drops the open document connections that a change
+// of access makes stale.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal ConnectionResetter connection_resetter
+type ConnectionResetter interface {
+	// ResetConnections should drop every connection to the given
+	// documents and every connection of the given users.
+	ResetConnections(ctx context.Context, documentIDs []xid.ID, userIDs []string) error
 }

@@ -109,6 +109,16 @@ func Test_Plan(t *testing.T) {
 			Tags:    map[string][]string{"a": {"ops", "live"}},
 			Report:  Report{Losses: []LossGroup{}, Skipped: []Skipped{}},
 		},
+		"Pages with tags that are not kept": {
+			Sources: []Source{sourceOf("a.md", "---\ntags: [ops, live, new]\n---\nA"), sourceOf("b.md", "---\ntags: [new]\n---\nB")},
+			Opts:    Options{Name: "export", KeepTag: func(name string) bool { return name != "new" && name != "live" }},
+			Tree:    []string{"export < parent", "a < export", "b < export"},
+			Tags:    map[string][]string{"a": {"ops"}},
+			Report: Report{
+				Losses:  []LossGroup{{Kind: LossNewTag, Count: 3, Places: []Place{{Path: "a.md"}, {Path: "a.md"}, {Path: "b.md"}}}},
+				Skipped: []Skipped{},
+			},
+		},
 	}
 
 	for cn, c := range cc {

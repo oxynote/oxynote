@@ -339,46 +339,6 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		])
 	})
 
-	it("shows a viewer the reviewers without the controls that change them", async ({
-		expect,
-	}) => {
-		useEditorStore().setBranchReviewableActionsActive(true)
-		seedAuthOrganization({
-			members: [
-				{ ...member(ME, "Me"), role: "viewer" },
-				member(ADA, "Ada"),
-				member(GRACE, "Grace"),
-			],
-		})
-		seedReviewers(BRANCH_ID, [
-			{ userId: ADA, currentlyApproved: true },
-			{ userId: GRACE, currentlyApproved: false },
-		])
-		seedReviewers(TARGET_BRANCH_ID, [])
-		const wrapper = await mountList()
-		await openPopover(wrapper)
-
-		expect(popoverText()).toContain("Ada")
-		expect(popoverText()).toContain("Grace")
-		expect(
-			document.body.querySelectorAll("[data-slot='popover-content'] button"),
-		).toHaveLength(0)
-	})
-
-	it("stays hidden from a viewer while nobody reviews the branch", async ({
-		expect,
-	}) => {
-		useEditorStore().setBranchReviewableActionsActive(true)
-		seedAuthOrganization({
-			members: [{ ...member(ME, "Me"), role: "viewer" }, member(ADA, "Ada")],
-		})
-		seedReviewers(BRANCH_ID, [])
-		seedReviewers(TARGET_BRANCH_ID, [])
-		const wrapper = await mountList()
-
-		expect(wrapper.text()).toBe("")
-	})
-
 	it("suggests the reviewers of the branch being merged into", async ({
 		expect,
 	}) => {

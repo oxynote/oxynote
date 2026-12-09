@@ -23,12 +23,12 @@ func Test_buildSystemPrompt(t *testing.T) {
 		NotContains []string
 	}{
 		"No active document returns the base prompt verbatim": {
-			Role:   org.RoleEditor,
+			Role:   org.RoleOwner,
 			Result: _basePrompt,
 		},
 		"Active document appends the current context section": {
 			DocumentID: "doc-123",
-			Role:       org.RoleEditor,
+			Role:       org.RoleOwner,
 			Contains: []string{
 				_basePrompt,
 				"## Current context",
@@ -46,20 +46,20 @@ func Test_buildSystemPrompt(t *testing.T) {
 			},
 			NotContains: []string{"on branch"},
 		},
-		"Viewer gets the read-only prompt verbatim": {
-			Role:   org.RoleViewer,
+		"Member gets the read-only prompt verbatim": {
+			Role:   org.RoleMember,
 			Result: _readOnlyPrompt,
 		},
 		"Unknown role gets the read-only prompt verbatim": {
 			Result: _readOnlyPrompt,
 		},
-		"Viewer with an active document": {
+		"Member with an active document": {
 			DocumentID: "doc-123",
-			Role:       org.RoleViewer,
+			Role:       org.RoleMember,
 			Contains: []string{
 				_readOnlyPrompt,
 				"## Read only",
-				"but not change them",
+				"so they can make it in the editor",
 				"their own variable values",
 				"`doc-123`",
 			},
@@ -80,7 +80,7 @@ func Test_buildSystemPrompt(t *testing.T) {
 			// model is told to read and write with it.
 			DocumentID: "doc-123",
 			BranchID:   "draft",
-			Role:       org.RoleEditor,
+			Role:       org.RoleOwner,
 			Contains: []string{
 				"`doc-123` on branch `draft`",
 				"write with branch_id `draft`",
@@ -168,7 +168,7 @@ func Test_genModelInput(t *testing.T) {
 			// the prompt is prepended to every run rather than stored in
 			// the conversation, so it cannot be summarised or cleared
 			// away.
-			Values:   map[string]any{_sessionKeyRole: string(org.RoleEditor)},
+			Values:   map[string]any{_sessionKeyRole: string(org.RoleOwner)},
 			Messages: []*schema.Message{schema.UserMessage("hello")},
 			Prompt:   _basePrompt,
 			Result:   []string{"hello"},
@@ -177,7 +177,7 @@ func Test_genModelInput(t *testing.T) {
 			// a restored conversation carries the system prompts
 			// previous runs prepended; only the fresh one may reach the
 			// model, or the prompt stacks up a copy per turn.
-			Values: map[string]any{_sessionKeyRole: string(org.RoleEditor)},
+			Values: map[string]any{_sessionKeyRole: string(org.RoleOwner)},
 			Messages: []*schema.Message{
 				schema.SystemMessage("stale prompt"),
 				schema.UserMessage("hello"),
@@ -187,8 +187,8 @@ func Test_genModelInput(t *testing.T) {
 			Prompt: _basePrompt,
 			Result: []string{"hello", "hi"},
 		},
-		"Viewer session gets the read-only prompt": {
-			Values:   map[string]any{_sessionKeyRole: string(org.RoleViewer)},
+		"Member session gets the read-only prompt": {
+			Values:   map[string]any{_sessionKeyRole: string(org.RoleMember)},
 			Messages: []*schema.Message{schema.UserMessage("hello")},
 			Prompt:   _readOnlyPrompt,
 			Result:   []string{"hello"},

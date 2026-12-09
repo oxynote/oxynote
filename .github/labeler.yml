@@ -271,7 +271,8 @@ auth:
           - web/app/components/settings/{profile,members}/*Action.vue
           - web/app/plugins/{02.auth,electron-auth.client}.ts
           - web/app/composables/{useAuthSession,api/useAuthAPI}.ts
-          - web/app/utils/{auth,member-roles,api/auth}.ts
+          - web/app/composables/api/useAccessAPI*
+          - web/app/utils/{auth,member-roles,api/auth,api/access}.ts
           - web/i18n/locales/*/oauth.json
           - server/auth-realtime/src/{auth,roles}.ts
           - server/core/internal/**/auth/**

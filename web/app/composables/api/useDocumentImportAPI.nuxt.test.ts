@@ -12,7 +12,6 @@ import useDocumentImportAPI, {
 	type DocumentImportFile,
 } from "./useDocumentImportAPI"
 import { DOCUMENT_QUERY_KEYS } from "./useDocumentAPI"
-import { AUTH_SESSION_QUERY_KEYS } from "../useAuthSession"
 
 const { navigateToMock } = vi.hoisted(() => ({ navigateToMock: vi.fn() }))
 
@@ -107,22 +106,6 @@ describe("useDocumentImportAPI", { concurrent: false }, () => {
 				.soft((err as DocumentImportError).data)
 				.toEqual({ code: "import.no_markdown" })
 			expect.soft(invalidate).toHaveBeenCalledTimes(0)
-			expect.soft(navigateToMock).toHaveBeenCalledTimes(0)
-		})
-
-		it("rereads the member list when the role refuses the import", async ({
-			expect,
-		}) => {
-			const invalidate = spyOnInvalidate()
-			const { result } = startImport([makeFile("a.md", "a")])
-			await flushPromises()
-
-			requests[0]?.respond(403, { code: "member.forbidden" })
-
-			await expect(result).rejects.toBeInstanceOf(DocumentImportError)
-			expect.soft(invalidate).toHaveBeenCalledExactlyOnceWith({
-				key: AUTH_SESSION_QUERY_KEYS.organization,
-			})
 			expect.soft(navigateToMock).toHaveBeenCalledTimes(0)
 		})
 

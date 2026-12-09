@@ -3,6 +3,7 @@ package document
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -17,6 +18,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook/manager"
 	"github.com/oxynote/oxynote/server/core/internal/notification"
+	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
@@ -27,9 +29,22 @@ import (
 	"github.com/rs/xid"
 )
 
-// ErrInvalidDocumentParent is returned when a document would be moved under
-// itself or one of its own descendants.
-var ErrInvalidDocumentParent = errutil.New(http.StatusBadRequest, "document.invalid_parent", "document cannot be moved under itself or its descendant")
+// _contextKeyDocumentRole keys the caller's role on the path document,
+// which RequireDocumentAccess stores on the request.
+const _contextKeyDocumentRole contextKey = iota
+
+var (
+	// ErrInvalidDocumentParent is returned when a document would be moved
+	// under itself or one of its own descendants.
+	ErrInvalidDocumentParent = errutil.New(http.StatusBadRequest, "document.invalid_parent", "document cannot be moved under itself or its descendant")
+
+	// ErrNoDocumentRole is returned when a request reaches a document
+	// route without RequireDocumentAccess.
+	ErrNoDocumentRole = errors.New("no document role on the request context")
+)
+
+// contextKey keys the values this package stores on a request context.
+type contextKey int
 
 // Handler holds dependencies required for tenant app-related operations.
 type Handler struct {
@@ -41,6 +56,7 @@ type Handler struct {
 	notifPub    notification.Publisher
 	storer      Storer
 	checker     ContentChecker
+	realtime    ConnectionResetter
 	tags        TagNotifier
 	maintainers MaintainersNotifier
 	publicURL   string
@@ -69,6 +85,7 @@ func NewHandler(
 	notifPub notification.Publisher,
 	storer Storer,
 	checker ContentChecker,
+	realtime ConnectionResetter,
 	tags TagNotifier,
 	publicURL string,
 	appURL string,
@@ -82,6 +99,7 @@ func NewHandler(
 		notifPub:    notifPub,
 		storer:      storer,
 		checker:     checker,
+		realtime:    realtime,
 		tags:        tags,
 		publicURL:   publicURL,
 		appURL:      appURL,
@@ -95,12 +113,10 @@ func (h *Handler) SetMaintainersNotifier(maintainers MaintainersNotifier) {
 	h.maintainers = maintainers
 }
 
-// RequireDocumentAccess rejects a request whose path document does not exist
-// within the caller's organization. A handler that only filters its query by
-// organization answers such a request with an empty success, which tells a
-// caller enumerating ids that the document exists somewhere else; behind this
-// every route under a document answers not found instead, the same as one
-// naming an id that exists nowhere.
+// RequireDocumentAccess resolves the caller's role on the path document
+// and stores it on the request. A document the caller cannot see is not
+// found, the same as one in another organization or one that exists
+// nowhere.
 func (h *Handler) RequireDocumentAccess(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session, ok := auth.RequireSession(h.log, w, r)
@@ -114,13 +130,111 @@ func (h *Handler) RequireDocumentAccess(next http.Handler) http.Handler {
 			return
 		}
 
-		if err := h.db.CheckDocumentExists(r.Context(), id, session.ActiveOrganizationID); err != nil {
+		role, err := h.fetchDocumentRole(r.Context(), session.UserID, session.ActiveOrganizationID, id)
+		if err != nil {
 			httpserver.RespondError(h.log, w, err)
 			return
 		}
 
-		next.ServeHTTP(w, r)
+		if err := role.Allows(access.RoleViewer); err != nil {
+			httpserver.RespondError(h.log, w, err)
+			return
+		}
+
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), _contextKeyDocumentRole, role)))
 	})
+}
+
+// RequireDocumentRole lets a request through only when the role that
+// RequireDocumentAccess stored reaches the given least role.
+func (h *Handler) RequireDocumentRole(least access.Role) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			role, err := extractDocumentRole(r.Context())
+			if err != nil {
+				httpserver.RespondError(h.log, w, err)
+				return
+			}
+
+			if err := role.Allows(least); err != nil {
+				httpserver.RespondError(h.log, w, err)
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// fetchDocumentRole returns the role a member of the organization holds on
+// a document. A document outside the organization is not found.
+func (h *Handler) fetchDocumentRole(ctx context.Context, userID, organizationID string, id xid.ID) (access.Role, error) {
+	caller, err := auth.FetchCaller(ctx, h.db, userID, organizationID)
+	if err != nil {
+		return "", err
+	}
+
+	return h.callerDocumentRole(ctx, caller, organizationID, id)
+}
+
+// callerDocumentRole returns the role the caller holds on a document.
+func (h *Handler) callerDocumentRole(ctx context.Context, caller access.Caller, organizationID string, id xid.ID) (access.Role, error) {
+	rules, err := h.db.FetchDocumentRules(ctx, id, organizationID)
+	if err != nil {
+		return "", err
+	}
+
+	return rules.RoleFor(caller), nil
+}
+
+// allowsNewChild checks that the session's member may add a document
+// under the parent, which needs editor on it.
+func (h *Handler) allowsNewChild(ctx context.Context, session auth.Session, parentID xid.ID) error {
+	role, err := h.fetchDocumentRole(ctx, session.UserID, session.ActiveOrganizationID, parentID)
+	if err != nil {
+		return err
+	}
+
+	return role.Allows(access.RoleEditor)
+}
+
+// allowsMove checks that the session's member may place the document
+// under the given parent. A new parent can change the rules the document
+// follows, so only its admins move it there.
+func (h *Handler) allowsMove(
+	ctx context.Context,
+	session auth.Session,
+	doc documentCore.Document,
+	parentID null.Value[xid.ID],
+) error {
+	caller, err := auth.FetchCaller(ctx, h.db, session.UserID, session.ActiveOrganizationID)
+	if err != nil {
+		return err
+	}
+
+	role, err := h.callerDocumentRole(ctx, caller, session.ActiveOrganizationID, doc.ID)
+	if err != nil {
+		return err
+	}
+
+	if doc.ParentID == parentID {
+		return role.Allows(access.RoleEditor)
+	}
+
+	if err = role.Allows(access.RoleAdmin); err != nil {
+		return err
+	}
+
+	if !parentID.Valid {
+		return nil
+	}
+
+	parentRole, err := h.callerDocumentRole(ctx, caller, session.ActiveOrganizationID, parentID.V)
+	if err != nil {
+		return err
+	}
+
+	return parentRole.Allows(access.RoleEditor)
 }
 
 // FetchDocumentMaintainers handles the retrieval of document maintainers by document ID.
@@ -150,22 +264,14 @@ func (h *Handler) FetchDocumentMaintainers(w http.ResponseWriter, r *http.Reques
 	)
 }
 
-// VerifyDocumentAccess handles the access check for a document: it responds
-// with no content when the document is visible to the caller's organization
-// and with not found when it does not exist or belongs to another one.
+// VerifyDocumentAccess responds with the caller's role on the document.
 func (h *Handler) VerifyDocumentAccess(w http.ResponseWriter, r *http.Request) {
-	session, ok := auth.RequireSession(h.log, w, r)
-	if !ok {
+	if _, ok := auth.RequireSession(h.log, w, r); !ok {
 		return
 	}
 
-	id, err := httpserver.ExtractNamedID(r, "documentId")
+	role, err := extractDocumentRole(r.Context())
 	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if _, err := h.db.FetchDocument(r.Context(), id, session.ActiveOrganizationID, documentCore.DefaultBranch); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -173,8 +279,12 @@ func (h *Handler) VerifyDocumentAccess(w http.ResponseWriter, r *http.Request) {
 	httpserver.Respond(
 		h.log,
 		w,
-		nil,
-		http.StatusNoContent,
+		struct {
+			Role access.Role `json:"role"`
+		}{
+			Role: role,
+		},
+		http.StatusOK,
 	)
 }
 
@@ -261,14 +371,22 @@ func (h *Handler) RequestBranchReviewer(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	ok, err = h.db.CheckOrganizationMember(r.Context(), session.ActiveOrganizationID, inp.UserID)
+	// a user outside the organization is refused like one who cannot view
+	// the document.
+	role, err := h.fetchDocumentRole(r.Context(), inp.UserID, session.ActiveOrganizationID, id)
 	if err != nil {
+		if errors.Is(err, org.ErrForbidden) {
+			httpserver.RespondError(h.log, w, access.ErrReviewerNoAccess)
+			return
+		}
+
 		httpserver.RespondError(h.log, w, err)
+
 		return
 	}
 
-	if !ok {
-		httpserver.RespondError(h.log, w, httpserver.ErrNotPermitted)
+	if role.Allows(access.RoleViewer) != nil {
+		httpserver.RespondError(h.log, w, access.ErrReviewerNoAccess)
 		return
 	}
 
@@ -433,12 +551,14 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if data.ParentID.Valid {
-		if err = tx.CheckDocumentExists(r.Context(), data.ParentID.V, session.ActiveOrganizationID); err != nil {
-			httpserver.RespondError(h.log, w, err)
-			return
-		}
+	if err = h.allowsMove(r.Context(), session, *doc, data.ParentID); err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
 
+	changedParentID := doc.ParentID != data.ParentID
+
+	if data.ParentID.Valid {
 		var cycle bool
 
 		cycle, err = tx.CheckDocumentCycle(r.Context(), doc.ID, data.ParentID.V, session.ActiveOrganizationID)
@@ -458,8 +578,6 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
-
-	changedParentID := doc.ParentID != data.ParentID
 
 	if changedParentID { //nolint:nestif // the branching is sequential and readable
 		var previousTree documentCore.Summaries
@@ -527,6 +645,10 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 	// a document that inherits takes its new parent's maintainers.
 	if changedParentID && h.maintainers != nil {
 		h.maintainers.NotifyMaintainersChange(r.Context(), session.ActiveOrganizationID, doc.ID)
+	}
+
+	if changedParentID {
+		h.resetDocumentConnections(r.Context(), doc.ID, session.ActiveOrganizationID)
 	}
 
 	httpserver.Respond(
@@ -825,6 +947,23 @@ func (h *Handler) DeleteDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	caller, err := auth.FetchCaller(r.Context(), h.db, session.UserID, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	subtree, err := h.db.FetchSubtreeAccess(r.Context(), doc.ID, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	if err = subtree.AllowsDelete(caller); err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
 	// the document's hooks, and those of its descendants, lose their
 	// document with it. The hook manager tears down what they hold.
 	tx, err := sqlutil.BeginTx[Tx](r.Context(), h.db)
@@ -898,7 +1037,7 @@ func (h *Handler) DuplicateDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.copyDocumentFiles(r.Context(), files, duplDoc.ID, session.ActiveOrganizationID)
+	h.copyDocumentFiles(r.Context(), files, doc.ID, duplDoc.ID, session.ActiveOrganizationID)
 
 	if h.tree.changeCallback != nil {
 		h.tree.changeCallback(session.ActiveOrganizationID, duplDoc.ParentID)
@@ -924,6 +1063,7 @@ func (h *Handler) DuplicateDocument(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) copyDocumentFiles(
 	ctx context.Context,
 	files map[string]string,
+	fromDocumentID xid.ID,
 	toDocumentID xid.ID,
 	organizationID string,
 ) {
@@ -936,6 +1076,18 @@ func (h *Handler) copyDocumentFiles(
 			h.log.Warn(
 				"cannot fetch document file for duplication",
 				slog.String("error", err.Error()),
+				slog.String("file_id", oldID),
+			)
+
+			continue
+		}
+
+		// the content can name a file of another document, which may be
+		// hidden from the caller. So only the source's own files are
+		// copied, as a download of the source would serve.
+		if f.DocumentID != null.ValueFrom(fromDocumentID) {
+			h.log.Warn(
+				"cannot duplicate a file of another document",
 				slog.String("file_id", oldID),
 			)
 
@@ -1032,18 +1184,18 @@ func (h *Handler) insertDocumentTx(
 	newBlockIDs map[string]string,
 	session auth.Session,
 ) error {
+	if doc.ParentID.Valid {
+		if err := h.allowsNewChild(ctx, session, doc.ParentID.V); err != nil {
+			return err
+		}
+	}
+
 	tx, err := sqlutil.BeginTx[Tx](ctx, h.db)
 	if err != nil {
 		return err
 	}
 
 	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
-
-	if doc.ParentID.Valid {
-		if err = tx.CheckDocumentExists(ctx, doc.ParentID.V, session.ActiveOrganizationID); err != nil {
-			return err
-		}
-	}
 
 	if err = h.insertDocument(ctx, tx, doc, entry, sourceBranchID, newBlockIDs, session); err != nil {
 		return err
@@ -1139,6 +1291,45 @@ func moveDocumentToTop(ctx context.Context, tx Tx, doc documentCore.Document, or
 	return tx.UpdateDocumentTree(ctx, swappedTree, organizationID)
 }
 
+// resetDocumentConnections drops the connections to a document and to
+// every document that follows its rules, so each one learns its new
+// role. The move has committed, so a failure is only logged, and a
+// client that leaves does not stop the reset.
+func (h *Handler) resetDocumentConnections(ctx context.Context, documentID xid.ID, organizationID string) {
+	ctx = context.WithoutCancel(ctx)
+
+	ids, err := h.db.FetchInheritingDocumentIDs(ctx, documentID, organizationID)
+	if err != nil {
+		logutil.Critical(h.log, err).Error("cannot fetch the documents whose connections to reset")
+		return
+	}
+
+	if err = h.realtime.ResetConnections(ctx, ids, nil); err != nil {
+		logutil.Critical(h.log, err).Error("cannot reset document connections")
+	}
+}
+
+// extractDocumentRole returns the role RequireDocumentAccess stored on the
+// context.
+func extractDocumentRole(ctx context.Context) (access.Role, error) {
+	role, ok := ctx.Value(_contextKeyDocumentRole).(access.Role)
+	if !ok {
+		return "", ErrNoDocumentRole
+	}
+
+	return role, nil
+}
+
+// ConnectionResetter drops the open document connections that a change
+// of access makes stale.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal ConnectionResetter connection_resetter
+type ConnectionResetter interface {
+	// ResetConnections should drop every connection to the given
+	// documents and every connection of the given users.
+	ResetConnections(ctx context.Context, documentIDs []xid.ID, userIDs []string) error
+}
+
 // HookManager sets up the hooks a branch operation copied.
 //
 //go:generate ../../../../scripts/codegen/mock -t internal HookManager hook_manager
@@ -1165,6 +1356,8 @@ type MaintainersNotifier interface {
 type DB interface {
 	sqlutil.DB
 	DBAgent
+	auth.DB
+	auth.CallerDB
 }
 
 // Tx is an interface that combines sqlutil.Tx and DBAgent.
@@ -1226,9 +1419,6 @@ type HooksDBAgent interface {
 type DocumentsDBAgent interface {
 	// InsertDocument should insert the document.
 	InsertDocument(ctx context.Context, doc documentCore.Document) error
-
-	// CheckDocumentExists returns nil if the document exists and belongs to the given organization.
-	CheckDocumentExists(ctx context.Context, id xid.ID, organizationID string) error
 
 	// CheckDocumentCycle should report whether making parentID the parent of id
 	// would create a cycle in the document tree.
@@ -1358,6 +1548,18 @@ type TreeDBAgent interface {
 // MaintainersDBAgent is an interface that handles communication with the
 // document rules and maintainers database.
 type MaintainersDBAgent interface {
+	// FetchDocumentRules should retrieve the access rules a document
+	// follows.
+	FetchDocumentRules(ctx context.Context, documentID xid.ID, organizationID string) (access.Rules, error)
+
+	// FetchSubtreeAccess should retrieve who created a document and each
+	// document below it, and the rules they follow.
+	FetchSubtreeAccess(ctx context.Context, id xid.ID, organizationID string) (access.Subtree, error)
+
+	// FetchInheritingDocumentIDs should retrieve the IDs of a document
+	// and of every document below it that follows the same rules.
+	FetchInheritingDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
+
 	// CopyDocumentRules should give a new document the rules fromID owns,
 	// as they are.
 	CopyDocumentRules(ctx context.Context, fromID, documentID xid.ID, organizationID string) error
@@ -1367,9 +1569,6 @@ type MaintainersDBAgent interface {
 
 	// FetchDocumentMaintainers should fetch the document maintainers.
 	FetchDocumentMaintainers(ctx context.Context, documentID xid.ID, organizationID string) ([]string, error)
-
-	// CheckOrganizationMember should check if a user is a member of the organization.
-	CheckOrganizationMember(ctx context.Context, organizationID, userID string) (bool, error)
 }
 
 // ReviewersDBAgent is an interface that handles communication with the branch reviewers database.

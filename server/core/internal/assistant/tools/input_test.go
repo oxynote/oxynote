@@ -126,7 +126,7 @@ func stubBaseStore() *BaseStoreMock {
 func requiredArgs(t *testing.T, name Name) string {
 	t.Helper()
 
-	e, ok := New(testDeps(nil, nil, nil), org.RoleAdmin).Entry(name)
+	e, ok := New(testDeps(nil, nil, nil), org.RoleOwner).Entry(name)
 	require.True(t, ok, "%s is not in the registry", name)
 
 	vals := map[string]any{}
@@ -223,9 +223,9 @@ const _stubDocumentName = "Runbook"
 // document, so a tool can name its target.
 func stubDocumentDB() *DBMock {
 	return &DBMock{
-		// the session's user may edit, so a confirmed write runs.
+		// the session's user may write, so a confirmed write runs.
 		FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (org.Role, error) {
-			return org.RoleEditor, nil
+			return org.RoleOwner, nil
 		},
 		FetchDocumentFunc: func(_ context.Context, id xid.ID, orgID, branchName string) (*document.Document, error) {
 			return stubBranchDocument(id, orgID, _stubMainBranchID, branchName), nil
@@ -481,10 +481,10 @@ func Test_input_HasRole(t *testing.T) {
 		Result  bool
 		Err     error
 	}{
-		"Error returned by DB.FetchOrganizationMemberRole": {RoleErr: assert.AnError, Least: org.RoleViewer, Err: assert.AnError},
-		"User is no longer a member":                       {RoleErr: sql.ErrNoRows, Least: org.RoleViewer},
-		"Role below the least":                             {Role: org.RoleViewer, Least: org.RoleEditor},
-		"Role at the least":                                {Role: org.RoleEditor, Least: org.RoleEditor, Result: true},
+		"Error returned by DB.FetchOrganizationMemberRole": {RoleErr: assert.AnError, Least: org.RoleMember, Err: assert.AnError},
+		"User is no longer a member":                       {RoleErr: sql.ErrNoRows, Least: org.RoleMember},
+		"Role below the least":                             {Role: org.RoleMember, Least: org.RoleOwner},
+		"Role at the least":                                {Role: org.RoleMember, Least: org.RoleMember, Result: true},
 	}
 
 	for cn, c := range cc {

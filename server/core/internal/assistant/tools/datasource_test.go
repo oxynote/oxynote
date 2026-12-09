@@ -297,7 +297,7 @@ func Test_listDataSources_Info(t *testing.T) {
 
 	info := listDataSources{}.Info()
 
-	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources, Role: org.RoleViewer}, info.Traits)
+	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources, Role: org.RoleMember}, info.Traits)
 
 	assert.Equal(t, NameListDataSources, info.Name)
 	assert.Empty(t, info.Required)
@@ -367,7 +367,7 @@ func Test_getDataSourceMetadata_Info(t *testing.T) {
 
 	info := getDataSourceMetadata{}.Info()
 
-	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources, Role: org.RoleViewer}, info.Traits)
+	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources, Role: org.RoleMember}, info.Traits)
 
 	assert.Equal(t, NameGetDataSourceMetadata, info.Name)
 	assert.Equal(t, []string{"data_source_id"}, info.Required)
@@ -576,7 +576,7 @@ func Test_listMetricLabels_Info(t *testing.T) {
 
 	info := listMetricLabels{}.Info()
 
-	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources, Role: org.RoleViewer}, info.Traits)
+	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources, Role: org.RoleMember}, info.Traits)
 
 	assert.Equal(t, NameListMetricLabels, info.Name)
 	assert.Equal(t, []string{"data_source_id"}, info.Required)
@@ -781,7 +781,7 @@ func Test_listMetricSeries_Info(t *testing.T) {
 
 	info := listMetricSeries{}.Info()
 
-	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources, Role: org.RoleViewer}, info.Traits)
+	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources, Role: org.RoleMember}, info.Traits)
 
 	assert.Equal(t, NameListMetricSeries, info.Name)
 	assert.Equal(t, []string{"data_source_id", "matchers"}, info.Required)
@@ -935,7 +935,7 @@ func Test_listLogFields_Info(t *testing.T) {
 
 	info := listLogFields{}.Info()
 
-	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources, Role: org.RoleViewer}, info.Traits)
+	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources, Role: org.RoleMember}, info.Traits)
 
 	assert.Equal(t, NameListLogFields, info.Name)
 	assert.Equal(t, []string{"data_source_id"}, info.Required)
@@ -1155,7 +1155,7 @@ func Test_queryDataSource_Info(t *testing.T) {
 
 	info := queryDataSource{}.Info()
 
-	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources, Role: org.RoleViewer}, info.Traits)
+	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources, Role: org.RoleMember}, info.Traits)
 
 	assert.Equal(t, NameQueryDataSource, info.Name)
 	assert.Equal(t, []string{"data_source_id", "query"}, info.Required)

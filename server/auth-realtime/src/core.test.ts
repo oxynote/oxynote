@@ -221,21 +221,25 @@ describe("createCoreClient", () => {
 		})
 	})
 
-	describe("verifyDocumentAccess", () => {
+	describe("fetchDocumentRole", () => {
 		// the check goes through core's session-authed surface rather
 		// than /api/x, because core decides from the forwarded headers
 		// whether the caller may see the document
-		it("gets core's public access route with the caller's headers", async ({
+		it("returns the caller's role from core's public access route", async ({
 			expect,
 		}) => {
-			const http = stubHttp({ status: 204, data: null })
+			const http = stubHttp({
+				status: 200,
+				data: { role: "viewer" },
+			})
 			const headers = new AxiosHeaders()
 			headers.set("cookie", "auth.session=abc")
-			await createCoreClient(
+			const role = await createCoreClient(
 				BASE_URL,
 				http,
-			).verifyDocumentAccess("doc-1", { headers })
+			).fetchDocumentRole("doc-1", { headers })
 
+			expect(role).toBe("viewer")
 			expect(http.get).toHaveBeenCalledTimes(1)
 			expect(http.get).toHaveBeenCalledWith(
 				"http://core:8080/api/documents/doc-1/access",
@@ -260,7 +264,7 @@ describe("createCoreClient", () => {
 				createCoreClient(
 					BASE_URL,
 					http,
-				).verifyDocumentAccess("doc-1", {}),
+				).fetchDocumentRole("doc-1", {}),
 			).rejects.toBe(failure)
 		})
 	})

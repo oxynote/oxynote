@@ -6,10 +6,8 @@ import { Logger } from "@hocuspocus/extension-logger"
 // aliased because the extension above already claims the name Logger.
 import { LoggedError, type Logger as ServiceLogger } from "./logging.js"
 import type { CoreClient, Editor } from "./core.js"
-import type { Store } from "./db.js"
 import { toAxiosHeaders, toHeaders } from "./headers.js"
 import { bestEffort, reported } from "./reporting.js"
-import { canEdit } from "./roles.js"
 import { classifyChange, type Change } from "./transactions.js"
 import { EDITOR_SCHEMA_VERSION } from "@oxynote/common/schema-version"
 import {
@@ -35,7 +33,6 @@ export interface SessionResolver {
 
 export interface DocumentHookDeps {
 	auth: SessionResolver
-	store: Pick<Store, "memberRole">
 	core: CoreClient
 	log: ServiceLogger
 }
@@ -73,11 +70,12 @@ interface ResettableServer {
 	documents: Map<string, { connections: Map<ClientConnection, unknown> }>
 }
 
-// a connection's context. onAuthenticate gives a client the session and
-// the number of sweeps of a user's connections that had run when its
-// handshake started. Core's direct connections carry the other fields.
+// a connection's context. onAuthenticate gives a client the session, its
+// document and the number of sweeps that had run when its handshake
+// started. Core's direct connections carry the other fields.
 interface ConnectionContext {
 	session?: AuthSession | null
+	documentId?: string
 	sweeps?: number
 	system?: boolean
 	userId?: string
@@ -126,6 +124,23 @@ export function resetConnections(
 
 	for (const [connection] of document.connections) {
 		dropConnection(connection)
+	}
+}
+
+// closeDocumentConnections drops every socket on every open branch of a
+// document, so a new access rule applies at once.
+export function closeDocumentConnections(
+	server: ResettableServer,
+	documentId: string,
+): void {
+	for (const [name, document] of server.documents) {
+		if (parseDocumentName(name).documentId !== documentId) {
+			continue
+		}
+
+		for (const [connection] of document.connections) {
+			dropConnection(connection)
+		}
 	}
 }
 
@@ -307,7 +322,7 @@ function withLoggedHookErrors<
 	return wrapped as T
 }
 
-export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
+export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 	// who changed the content, title or icon of each open document since
 	// its last persist. Held per hooks instance so nothing carries over between servers — or, in a
 	// test, between cases.
@@ -340,13 +355,14 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 	// reaches the caller that needed the content stored.
 	const lastPersist = new Map<string, Promise<void>>()
 
-	// closeUserConnections only reaches a connection that is already on
-	// its document. A handshake still running is not, and it would attach
-	// with the session it read before the sweep. So the sweeps are
-	// counted, and each connection remembers the count its handshake
-	// started at.
+	// a close only reaches a connection that is already on its document.
+	// A handshake still running is not, and it would attach with the
+	// session and role it read before the sweep. So the sweeps of each
+	// user and each document are counted, and each connection remembers
+	// the count its handshake started at.
 	let sweeps = 0
-	const lastSweep = new Map<string, number>()
+	const lastUserSweep = new Map<string, number>()
+	const lastDocumentSweep = new Map<string, number>()
 
 	function sweptSinceHandshake(
 		context: ConnectionContext | null | undefined,
@@ -356,13 +372,29 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 			return false
 		}
 
-		return (lastSweep.get(userId) ?? 0) > context.sweeps
+		const documentSweep =
+			context.documentId === undefined
+				? 0
+				: (lastDocumentSweep.get(context.documentId) ??
+					0)
+
+		return (
+			Math.max(
+				lastUserSweep.get(userId) ?? 0,
+				documentSweep,
+			) > context.sweeps
+		)
 	}
 
 	return {
-		recordSweep: (userId: string): void => {
+		recordUserSweep: (userId: string): void => {
 			sweeps += 1
-			lastSweep.set(userId, sweeps)
+			lastUserSweep.set(userId, sweeps)
+		},
+
+		recordDocumentSweep: (documentId: string): void => {
+			sweeps += 1
+			lastDocumentSweep.set(documentId, sweeps)
 		},
 
 		async onAuthenticate({
@@ -394,28 +426,18 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 				throw new Error("not authenticated")
 			}
 
-			// verify the user has access to this document through
-			// core's session-authed access endpoint. The caller's
-			// own headers are forwarded, so core rejects a document
-			// the user's organization does not own.
-			await reported(() =>
-				core.verifyDocumentAccess(documentId, {
+			// core decides the user's role on this document. The
+			// caller's own headers are forwarded, so core rejects a
+			// document the user cannot see. Only an editor or an admin
+			// writes, so a role core adds later only reads.
+			const role = await reported(() =>
+				core.fetchDocumentRole(documentId, {
 					headers: toAxiosHeaders(requestHeaders),
 				}),
 			)
 
-			// core has already refused a session without an active
-			// organization. A role that cannot edit only reads.
-			const role = await reported(() =>
-				store.memberRole(
-					session.user.id,
-					session.session.activeOrganizationId ??
-						"",
-				),
-			)
-
 			connectionConfig.readOnly =
-				!canEdit(role) ||
+				!(role === "editor" || role === "admin") ||
 				!knowsEditorSchema(requestParameters) ||
 				(await reported(() =>
 					branchIsProtected(
@@ -425,7 +447,7 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 					),
 				))
 
-			return { session, sweeps: sweepsAtStart }
+			return { session, documentId, sweeps: sweepsAtStart }
 		},
 
 		// hocuspocus calls this once the connection is on its document.
@@ -799,13 +821,18 @@ interface HocuspocusServer {
 	instance: Hocuspocus
 	flushDocument: (documentName: string) => Promise<void>
 	resetConnections: (documentName: string) => void
+	closeDocumentConnections: (documentId: string) => void
 	closeUserConnections: (userId: string) => void
 }
 
 export function createHocuspocus(deps: DocumentHookDeps): HocuspocusServer {
 	const { log } = deps
-	const { flushDocument, recordSweep, ...hooks } =
-		createDocumentHooks(deps)
+	const {
+		flushDocument,
+		recordUserSweep,
+		recordDocumentSweep,
+		...hooks
+	} = createDocumentHooks(deps)
 
 	const instance = new Hocuspocus<ConnectionContext>({
 		// a line per connection, load, change and persist: a traffic
@@ -838,8 +865,12 @@ export function createHocuspocus(deps: DocumentHookDeps): HocuspocusServer {
 		resetConnections: (documentName) => {
 			resetConnections(instance, documentName)
 		},
+		closeDocumentConnections: (documentId) => {
+			recordDocumentSweep(documentId)
+			closeDocumentConnections(instance, documentId)
+		},
 		closeUserConnections: (userId) => {
-			recordSweep(userId)
+			recordUserSweep(userId)
 			closeUserConnections(instance, userId)
 		},
 	}

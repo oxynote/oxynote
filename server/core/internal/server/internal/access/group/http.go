@@ -6,10 +6,12 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"slices"
 
 	groupCore "github.com/oxynote/oxynote/server/core/internal/access/group"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
+	"github.com/oxynote/oxynote/server/core/pkg/logutil"
 	"github.com/rs/xid"
 )
 
@@ -17,14 +19,16 @@ import (
 type Handler struct {
 	log         *slog.Logger
 	db          DB
+	realtime    ConnectionResetter
 	maintainers MaintainersNotifier
 }
 
 // NewHandler creates a new access group handling instance.
-func NewHandler(log *slog.Logger, db DB, maintainers MaintainersNotifier) *Handler {
+func NewHandler(log *slog.Logger, db DB, realtime ConnectionResetter, maintainers MaintainersNotifier) *Handler {
 	return &Handler{
 		log:         log.With("component", "access-group-handler"),
 		db:          db,
+		realtime:    realtime,
 		maintainers: maintainers,
 	}
 }
@@ -136,6 +140,12 @@ func (h *Handler) UpdateAccessGroupMembers(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	g, err := h.db.FetchAccessGroup(r.Context(), id, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
 	maintained, err := h.db.FetchGroupMaintainedDocumentIDs(r.Context(), id, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
@@ -147,6 +157,7 @@ func (h *Handler) UpdateAccessGroupMembers(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	h.resetUserConnections(r.Context(), slices.Concat(g.UserIDs, inp.Users()))
 	h.maintainers.NotifyMaintainersChange(r.Context(), session.ActiveOrganizationID, maintained...)
 
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
@@ -165,6 +176,12 @@ func (h *Handler) DeleteAccessGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	g, err := h.db.FetchAccessGroup(r.Context(), id, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
 	// the deletion drops the group's grants, so they are read first.
 	maintained, err := h.db.FetchGroupMaintainedDocumentIDs(r.Context(), id, session.ActiveOrganizationID)
 	if err != nil {
@@ -177,9 +194,20 @@ func (h *Handler) DeleteAccessGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.resetUserConnections(r.Context(), g.UserIDs)
 	h.maintainers.NotifyMaintainersChange(r.Context(), session.ActiveOrganizationID, maintained...)
 
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
+}
+
+// resetUserConnections drops every document connection of the users whose
+// groups changed, so each one learns their new roles. The change has
+// committed, so a failure is only logged, and a client that leaves does
+// not stop the reset.
+func (h *Handler) resetUserConnections(ctx context.Context, userIDs []string) {
+	if err := h.realtime.ResetConnections(context.WithoutCancel(ctx), nil, userIDs); err != nil {
+		logutil.Critical(h.log, err).Error("cannot reset user connections")
+	}
 }
 
 // DB is an interface that handles communication with the access group
@@ -222,4 +250,14 @@ type MaintainersNotifier interface {
 	// and of every document that inherits its rules, that its
 	// maintainers changed.
 	NotifyMaintainersChange(ctx context.Context, organizationID string, documentIDs ...xid.ID)
+}
+
+// ConnectionResetter drops the open document connections that a change
+// of access makes stale.
+//
+//go:generate ../../../../../scripts/codegen/mock -t internal ConnectionResetter connection_resetter
+type ConnectionResetter interface {
+	// ResetConnections should drop every connection to the given
+	// documents and every connection of the given users.
+	ResetConnections(ctx context.Context, documentIDs []xid.ID, userIDs []string) error
 }

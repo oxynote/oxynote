@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/rs/xid"
@@ -71,6 +72,19 @@ var (
 	// keep changing while the move copies them.
 	ErrRulesChanged = errutil.New(http.StatusConflict, "document_access.rules_changed", "the access rules changed during the move, try again")
 
+	// ErrInsufficientRole is returned when a member's role on a document
+	// is too low for an action.
+	ErrInsufficientRole = errutil.New(http.StatusForbidden, "document_access.insufficient_role", "your role on this document does not allow this")
+
+	// ErrRestrictedSubtree is returned when a member deletes a document
+	// together with everything below it, without being an admin of every
+	// one or their creator who can still edit them all.
+	ErrRestrictedSubtree = errutil.New(http.StatusForbidden, "document_access.restricted_subtree", "only admins of every document below, or the person who created them all and can still edit them, can delete this document")
+
+	// ErrReviewerNoAccess is returned when a review is requested from a
+	// member who cannot see the document.
+	ErrReviewerNoAccess = errutil.New(http.StatusBadRequest, "document_access.reviewer_no_access", "the reviewer cannot see this document")
+
 	// ErrForbidden is returned when a member who is not an admin of the
 	// document changes its rules.
 	ErrForbidden = errutil.New(http.StatusForbidden, "document_access.forbidden", "only admins can change the access rules")
@@ -86,6 +100,20 @@ type Role string
 func (r Role) Validate() error {
 	if !slices.Contains(_roleOrder, r) {
 		return ErrInvalidRole
+	}
+
+	return nil
+}
+
+// Allows checks that the role may do what the given least role may do. A
+// hidden document is not found, so its existence stays unknown.
+func (r Role) Allows(least Role) error {
+	if r == RoleHidden {
+		return errutil.ErrNotFound
+	}
+
+	if slices.Index(_roleOrder, r) < slices.Index(_roleOrder, least) {
+		return ErrInsufficientRole
 	}
 
 	return nil
@@ -234,10 +262,10 @@ func CreatorRules(documentID xid.ID, creatorID string) Rules {
 	}
 }
 
-// roleFor returns the role the caller holds: the highest of Everyone and
+// RoleFor returns the role the caller holds: the highest of Everyone and
 // every grant that names the caller or one of their groups. An owner is an
 // admin everywhere.
-func (r Rules) roleFor(c Caller) Role {
+func (r Rules) RoleFor(c Caller) Role {
 	if c.Owner {
 		return RoleAdmin
 	}
@@ -257,20 +285,15 @@ func (r Rules) roleFor(c Caller) Role {
 	return role
 }
 
-// AllowsView reports whether the caller may see the document. A hidden
-// document is not found, so its existence stays unknown.
+// AllowsView reports whether the caller may see the document.
 func (r Rules) AllowsView(c Caller) error {
-	if r.roleFor(c) == RoleHidden {
-		return errutil.ErrNotFound
-	}
-
-	return nil
+	return r.RoleFor(c).Allows(RoleViewer)
 }
 
 // AllowsManage reports whether the caller may change the rules. A document
 // hidden from the caller is not found, as in AllowsView.
 func (r Rules) AllowsManage(c Caller) error {
-	switch r.roleFor(c) {
+	switch r.RoleFor(c) {
 	case RoleAdmin:
 		return nil
 	case RoleHidden:
@@ -282,7 +305,39 @@ func (r Rules) AllowsManage(c Caller) error {
 
 // CanManage reports whether the caller is an admin of the document.
 func (r Rules) CanManage(c Caller) bool {
-	return r.roleFor(c) == RoleAdmin
+	return r.RoleFor(c) == RoleAdmin
+}
+
+// Subtree represents what decides who may delete a document together with
+// every document below it.
+type Subtree struct {
+	// CreatorIDs specifies the user who created each document. It is
+	// invalid for a document whose creator is unknown.
+	CreatorIDs []null.String
+
+	// Rules specifies the rules of the root document and of every
+	// document below it that owns rules.
+	Rules []Rules
+}
+
+// AllowsDelete reports whether the caller may delete the subtree: an admin
+// of every document in it, or the creator of them all who can still edit
+// each of them.
+func (s Subtree) AllowsDelete(c Caller) error {
+	created := !slices.ContainsFunc(s.CreatorIDs, func(id null.String) bool {
+		return id.ValueOrZero() != c.UserID
+	})
+
+	for _, r := range s.Rules {
+		role := r.RoleFor(c)
+		if role == RoleAdmin || (created && role == RoleEditor) {
+			continue
+		}
+
+		return ErrRestrictedSubtree
+	}
+
+	return nil
 }
 
 // Caller represents the member whose access is decided.
@@ -298,12 +353,12 @@ type Caller struct {
 }
 
 // NewCaller creates the caller for a member with the given role in the
-// organization. An admin of the organization owns it.
+// organization.
 func NewCaller(userID string, groupIDs []xid.ID, role org.Role) Caller {
 	return Caller{
 		UserID:   userID,
 		GroupIDs: groupIDs,
-		Owner:    role == org.RoleAdmin,
+		Owner:    role == org.RoleOwner,
 	}
 }
 

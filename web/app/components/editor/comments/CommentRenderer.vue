@@ -110,7 +110,7 @@ const editor = useEditor({
 	content: "",
 })
 
-const { fetchOrganization, fetchAuthSession, canRoleEdit } = useAuthSession()
+const { fetchOrganization, fetchAuthSession } = useAuthSession()
 const commentAPI = useDocumentCommentAPI()
 const editorStore = useEditorStore()
 const fetchComments = commentAPI.useFetchDocumentCommentsByDocId(
@@ -1921,9 +1921,7 @@ function updateNodeCommentIdInEditor(
 											</div>
 										</div>
 										<div>
-											<ShadcnUiDropdownMenu
-												v-if="item.author.self && canRoleEdit"
-											>
+											<ShadcnUiDropdownMenu v-if="item.author.self">
 												<ShadcnUiDropdownMenuTrigger as-child>
 													<ShadcnUiButton
 														variant="ghost-plain"
@@ -2019,7 +2017,6 @@ function updateNodeCommentIdInEditor(
 				</Transition>
 			</div>
 			<div
-				v-if="canRoleEdit"
 				:data-has-comments="!!loadedCommentThread.length"
 				:class="
 					cn(
@@ -2132,11 +2129,7 @@ function updateNodeCommentIdInEditor(
 					</ShadcnUiButton>
 				</div>
 			</div>
-			<div
-				v-if="canRoleEdit"
-				ref="editor-container"
-				class="flex w-full flex-col gap-2 p-2"
-			>
+			<div ref="editor-container" class="flex w-full flex-col gap-2 p-2">
 				<template v-if="editor">
 					<LinkBubbleMenu
 						ref="link-bubble-menu"

@@ -1,8 +1,9 @@
 import { flushPromises, type VueWrapper } from "@vue/test-utils"
-import { beforeEach, describe, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, it, vi } from "vitest"
 import { toast } from "vue-sonner"
 import {
 	clearQueryCache,
+	disposeMockEndpoints,
 	runInApp,
 	seedQueryData,
 } from "~/composables/api/test-helpers"
@@ -15,11 +16,13 @@ import {
 	clearTeleportedOverlays,
 	findButtonByText,
 	menuItem,
+	mockResourceManagers,
 	mountUnderTooltipProvider,
 	openTooltipText,
 	raisedToasts,
 	seedAuthOrganization,
 	seedAuthSession,
+	settleMutations,
 	stubViewportMatches,
 	t,
 } from "../../test-helpers"
@@ -53,8 +56,10 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 		clearTeleportedOverlays()
 		vi.mocked(toast.custom).mockReset()
 		seedAuthSession({ id: "u1" })
-		seedAuthOrganization({ members: [{ userId: "u1", role: "admin" }] })
+		seedAuthOrganization({ members: [{ userId: "u1", role: "owner" }] })
 	})
+
+	afterEach(disposeMockEndpoints)
 
 	it("shows the page's title and description", async ({ expect }) => {
 		seedDataSources([])
@@ -563,57 +568,119 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 		})
 	})
 
-	describe("for a member who is not an admin", { concurrent: false }, () => {
-		it.for(["editor", "viewer"])(
-			"lists the connections to a %s without the types to connect",
-			async (role, { expect }) => {
-				seedAuthOrganization({ members: [{ userId: "u1", role: role }] })
+	describe(
+		"for a member who does not manage data sources",
+		{ concurrent: false },
+		() => {
+			beforeEach(() => {
+				seedAuthOrganization({ members: [{ userId: "u1", role: "member" }] })
+			})
+
+			it("lists the connections without the types to connect", async ({
+				expect,
+			}) => {
 				seedDataSources([makeDataSource()])
+				const accessCalls = mockResourceManagers()
 
 				const { wrapper } = await mountPage()
+				await settleMutations()
 
 				expect.soft(connectedNames(wrapper)).toEqual(["Prod metrics"])
 				expect
 					.soft(wrapper.findAll("h3").map((label) => label.text()))
 					.toEqual([t("settings.data-sources.connected-title", { count: 1 })])
 				expect.soft(availableLabels(wrapper)).toEqual([])
-			},
-		)
+				expect.soft(accessCalls).toHaveLength(1)
+			})
 
-		it("tells the member to ask an admin when nothing is connected", async ({
-			expect,
-		}) => {
-			seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
-			seedDataSources([])
-			const { wrapper } = await mountPage()
+			it("tells the member to ask an owner when nothing is connected", async ({
+				expect,
+			}) => {
+				seedDataSources([])
+				const accessCalls = mockResourceManagers()
 
-			expect(wrapper.findComponent(SettingsCard).text()).toBe(
-				t("settings.data-sources.none-connected-non-admin"),
-			)
-		})
+				const { wrapper } = await mountPage()
+				await settleMutations()
 
-		it("offers only the URL copy in a data source's options menu", async ({
-			expect,
-		}) => {
-			seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
-			seedDataSources([makeDataSource()])
-			const { wrapper } = await mountPage()
-			await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
+				expect
+					.soft(wrapper.findComponent(SettingsCard).text())
+					.toBe(t("settings.data-sources.none-connected-non-admin"))
+				expect.soft(accessCalls).toHaveLength(1)
+			})
 
-			expect(openMenuItems()).toEqual([t("settings.data-sources.copy-url")])
-		})
+			it("offers only the URL copy in a data source's options menu", async ({
+				expect,
+			}) => {
+				seedDataSources([makeDataSource()])
+				const accessCalls = mockResourceManagers()
+				const { wrapper } = await mountPage()
+				await settleMutations()
+				await wrapper
+					.get("[data-slot='dropdown-menu-trigger']")
+					.trigger("click")
 
-		it("keeps the filter for the connected list", async ({ expect }) => {
-			seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
-			seedDataSources(oneOfEachType())
-			const { wrapper } = await mountPage()
-			await pickFilter(wrapper, "logs")
+				expect
+					.soft(openMenuItems())
+					.toEqual([t("settings.data-sources.copy-url")])
+				expect.soft(accessCalls).toHaveLength(1)
+			})
 
-			expect(connectedNames(wrapper)).toEqual(
-				typesFeeding("logs").map((type) => `${type} source`),
-			)
-		})
-	})
+			it("keeps the filter for the connected list", async ({ expect }) => {
+				seedDataSources(oneOfEachType())
+				mockResourceManagers()
+				const { wrapper } = await mountPage()
+				await pickFilter(wrapper, "logs")
+
+				expect(connectedNames(wrapper)).toEqual(
+					typesFeeding("logs").map((type) => `${type} source`),
+				)
+			})
+		},
+	)
+
+	describe(
+		"for a member who manages data sources",
+		{ concurrent: false },
+		() => {
+			beforeEach(() => {
+				seedAuthOrganization({ members: [{ userId: "u1", role: "member" }] })
+			})
+
+			it("lists the types to connect", async ({ expect }) => {
+				seedDataSources([])
+				const accessCalls = mockResourceManagers(["data-sources"])
+
+				const { wrapper } = await mountPage()
+				await settleMutations()
+
+				expect
+					.soft(availableLabels(wrapper))
+					.toEqual(TYPES.map(({ type }) => creationLabel(type)))
+				expect.soft(accessCalls).toHaveLength(1)
+			})
+
+			it("offers the update and the removal in a data source's options menu", async ({
+				expect,
+			}) => {
+				seedDataSources([makeDataSource()])
+				const accessCalls = mockResourceManagers(["data-sources"])
+				const { wrapper } = await mountPage()
+				await settleMutations()
+				await wrapper
+					.get("[data-slot='dropdown-menu-trigger']")
+					.trigger("click")
+
+				expect
+					.soft(openMenuItems())
+					.toEqual([
+						t("settings.data-sources.copy-url"),
+						t("settings.data-sources.prometheus.options.update.title"),
+						t("settings.data-sources.prometheus.options.delete.title"),
+					])
+				expect.soft(accessCalls).toHaveLength(1)
+			})
+		},
+	)
 })
 
 function makeDataSource(overrides: Partial<DataSource> = {}): DataSource {

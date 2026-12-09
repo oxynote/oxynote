@@ -25,6 +25,10 @@ const (
 	// _versionDocumentRulesBackfill gives every top-level document its
 	// own access rules.
 	_versionDocumentRulesBackfill version = 21
+
+	// _versionOwnerMemberRoles replaces the admin, editor and viewer roles
+	// with owner and member.
+	_versionOwnerMemberRoles version = 24
 )
 
 // version is the number a Go migration shares with the SQL ones.
@@ -46,5 +50,6 @@ func Go(deps Deps) []*goose.Migration {
 		backfillDocumentCommentRevisions(),
 		backfillDocumentActivityEntries(),
 		backfillDocumentRules(),
+		migrateOwnerMemberRoles(),
 	}
 }

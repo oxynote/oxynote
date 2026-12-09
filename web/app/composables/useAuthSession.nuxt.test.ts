@@ -199,9 +199,9 @@ const DELEGATION_CASES: {
 	{
 		name: "inviteOrganizationMember",
 		invoke: (auth) =>
-			auth.inviteOrganizationMember({ email: "a@b.co", role: "editor" }),
+			auth.inviteOrganizationMember({ email: "a@b.co", role: "member" }),
 		mock: () => authClientStub.organization.inviteMember,
-		expectedArgs: [{ email: "a@b.co", role: "editor" }],
+		expectedArgs: [{ email: "a@b.co", role: "member" }],
 	},
 	{
 		name: "cancelOrganizationInvitation",
@@ -219,9 +219,9 @@ const DELEGATION_CASES: {
 	{
 		name: "updateOrganizationMemberRole",
 		invoke: (auth) =>
-			auth.updateOrganizationMemberRole({ memberId: "m1", role: "viewer" }),
+			auth.updateOrganizationMemberRole({ memberId: "m1", role: "member" }),
 		mock: () => authClientStub.organization.updateMemberRole,
-		expectedArgs: [{ memberId: "m1", role: "viewer" }],
+		expectedArgs: [{ memberId: "m1", role: "member" }],
 	},
 ]
 
@@ -302,44 +302,33 @@ describe("useAuthSession", { concurrent: false }, () => {
 		})
 	})
 
-	describe("canRoleEdit and canRoleManage", () => {
+	describe("canRoleManage", () => {
 		beforeEach(() => {
 			clearQueryCache()
 			seedAuthSession("u1")
 		})
 
 		it.for([
-			{ input: "admin", expected: { canRoleEdit: true, canRoleManage: true } },
-			{
-				input: "editor",
-				expected: { canRoleEdit: true, canRoleManage: false },
-			},
-			{
-				input: "viewer",
-				expected: { canRoleEdit: false, canRoleManage: false },
-			},
+			{ input: "owner", expected: true },
+			{ input: "member", expected: false },
 		])(
-			"reads what the $input role allows from the user's own member entry",
+			"reads whether the $input role manages from the user's own member entry",
 			({ input, expected }, { expect }) => {
 				seedMembers([
-					{ userId: "u2", role: "viewer" },
+					{ userId: "u2", role: "member" },
 					{ userId: "u1", role: input },
 				])
 
-				const { canRoleEdit, canRoleManage } = makeAuthSession()
+				const { canRoleManage } = makeAuthSession()
 
-				expect({
-					canRoleEdit: canRoleEdit.value,
-					canRoleManage: canRoleManage.value,
-				}).toEqual(expected)
+				expect(canRoleManage.value).toBe(expected)
 			},
 		)
 
 		it("hides nothing while the member list is unknown", ({ expect }) => {
 			seedQueryData(["auth", "organization"], { data: null, error: null })
-			const { canRoleEdit, canRoleManage } = makeAuthSession()
+			const { canRoleManage } = makeAuthSession()
 
-			expect(canRoleEdit.value).toBe(true)
 			expect(canRoleManage.value).toBe(true)
 		})
 	})

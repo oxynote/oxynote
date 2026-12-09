@@ -3,6 +3,7 @@ package access
 import (
 	"testing"
 
+	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
@@ -35,6 +36,32 @@ func Test_Role_Validate(t *testing.T) {
 			t.Parallel()
 
 			testutil.AssertEqualError(t, c.Err, c.Role.Validate())
+		})
+	}
+}
+
+func Test_Role_Allows(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Role  Role
+		Least Role
+		Err   error
+	}{
+		"Hidden is not found":         {Role: RoleHidden, Least: RoleViewer, Err: errutil.ErrNotFound},
+		"Viewer reaches viewer":       {Role: RoleViewer, Least: RoleViewer},
+		"Viewer misses editor":        {Role: RoleViewer, Least: RoleEditor, Err: ErrInsufficientRole},
+		"Editor reaches editor":       {Role: RoleEditor, Least: RoleEditor},
+		"Editor misses admin":         {Role: RoleEditor, Least: RoleAdmin, Err: ErrInsufficientRole},
+		"Admin reaches every role":    {Role: RoleAdmin, Least: RoleAdmin},
+		"Unknown role reaches no one": {Role: "owner", Least: RoleViewer, Err: ErrInsufficientRole},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			testutil.AssertEqualError(t, c.Err, c.Role.Allows(c.Least))
 		})
 	}
 }
@@ -243,7 +270,7 @@ func Test_CreatorRules(t *testing.T) {
 	}, CreatorRules(documentID, "user-1"))
 }
 
-func Test_Rules_roleFor(t *testing.T) {
+func Test_Rules_RoleFor(t *testing.T) {
 	t.Parallel()
 
 	groupID := xid.New()
@@ -316,7 +343,7 @@ func Test_Rules_roleFor(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, c.Result, c.Rules.roleFor(c.Caller))
+			assert.Equal(t, c.Result, c.Rules.RoleFor(c.Caller))
 		})
 	}
 }
@@ -409,6 +436,94 @@ func Test_Rules_CanManage(t *testing.T) {
 	}
 }
 
+func Test_Subtree_AllowsDelete(t *testing.T) {
+	t.Parallel()
+
+	admin := Rules{
+		Everyone: RoleViewer,
+		Grants:   []Grant{{Subject: Subject{Type: SubjectUser, ID: "user-1"}, Role: RoleAdmin}},
+	}
+	editor := Rules{Everyone: RoleEditor}
+	viewer := Rules{Everyone: RoleViewer}
+	hidden := Rules{Everyone: RoleHidden}
+
+	cc := map[string]struct {
+		Subtree Subtree
+		Caller  Caller
+		Err     error
+	}{
+		"Owner deletes anything": {
+			Subtree: Subtree{CreatorIDs: []null.String{null.StringFrom("user-2")}, Rules: []Rules{editor}},
+			Caller:  Caller{UserID: "user-1", Owner: true},
+		},
+		"Creator of every document": {
+			Subtree: Subtree{
+				CreatorIDs: []null.String{null.StringFrom("user-1"), null.StringFrom("user-1")},
+				Rules:      []Rules{editor},
+			},
+			Caller: Caller{UserID: "user-1"},
+		},
+		"Admin of every document": {
+			Subtree: Subtree{
+				CreatorIDs: []null.String{null.StringFrom("user-2"), {}},
+				Rules:      []Rules{admin, admin},
+			},
+			Caller: Caller{UserID: "user-1"},
+		},
+		"Creator of some documents and admin of others": {
+			Subtree: Subtree{
+				CreatorIDs: []null.String{null.StringFrom("user-1"), null.StringFrom("user-2")},
+				Rules:      []Rules{admin, editor},
+			},
+			Caller: Caller{UserID: "user-1"},
+			Err:    ErrRestrictedSubtree,
+		},
+		"Creator who can only view the root": {
+			Subtree: Subtree{
+				CreatorIDs: []null.String{null.StringFrom("user-1"), null.StringFrom("user-1")},
+				Rules:      []Rules{viewer},
+			},
+			Caller: Caller{UserID: "user-1"},
+			Err:    ErrRestrictedSubtree,
+		},
+		"Creator of a document hidden from them": {
+			Subtree: Subtree{
+				CreatorIDs: []null.String{null.StringFrom("user-1"), null.StringFrom("user-1")},
+				Rules:      []Rules{editor, hidden},
+			},
+			Caller: Caller{UserID: "user-1"},
+			Err:    ErrRestrictedSubtree,
+		},
+		"Creator who administers some documents and edits the rest": {
+			Subtree: Subtree{
+				CreatorIDs: []null.String{null.StringFrom("user-1"), null.StringFrom("user-1")},
+				Rules:      []Rules{admin, editor},
+			},
+			Caller: Caller{UserID: "user-1"},
+		},
+		"Owner who can only view as a member": {
+			Subtree: Subtree{CreatorIDs: []null.String{null.StringFrom("user-2")}, Rules: []Rules{viewer, hidden}},
+			Caller:  Caller{UserID: "user-1", Owner: true},
+		},
+		"Document with an unknown creator": {
+			Subtree: Subtree{
+				CreatorIDs: []null.String{null.StringFrom("user-1"), {}},
+				Rules:      []Rules{editor},
+			},
+			Caller: Caller{UserID: "user-1"},
+			Err:    ErrRestrictedSubtree,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			testutil.AssertEqualError(t, c.Err, c.Subtree.AllowsDelete(c.Caller))
+		})
+	}
+}
+
 func Test_NewCaller(t *testing.T) {
 	t.Parallel()
 
@@ -418,12 +533,12 @@ func Test_NewCaller(t *testing.T) {
 		Role   org.Role
 		Result Caller
 	}{
-		"Organization admin": {
-			Role:   org.RoleAdmin,
+		"Organization owner": {
+			Role:   org.RoleOwner,
 			Result: Caller{UserID: "user-1", GroupIDs: groupIDs, Owner: true},
 		},
-		"Organization editor": {
-			Role:   org.RoleEditor,
+		"Organization member": {
+			Role:   org.RoleMember,
 			Result: Caller{UserID: "user-1", GroupIDs: groupIDs},
 		},
 	}

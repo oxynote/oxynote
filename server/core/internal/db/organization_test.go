@@ -316,7 +316,7 @@ func Test_agent_FetchOrganizationMemberRole(t *testing.T) {
 			prepOrganizationMembers(t, db, organizationID, users)
 
 			q, args := db.builder.Update("organization_members").
-				Set("role", "viewer").
+				Set("role", "owner").
 				Where(sq.Eq{"fk_user_id": users[1]}).
 				MustSql()
 
@@ -326,7 +326,7 @@ func Test_agent_FetchOrganizationMemberRole(t *testing.T) {
 			return tcase{
 				OrganizationID: organizationID,
 				UserID:         users[1],
-				Result:         org.RoleViewer,
+				Result:         org.RoleOwner,
 			}
 		},
 	}
@@ -472,7 +472,7 @@ func prepOrganizationOwner(t *testing.T, db *DB, organizationID, userID string) 
 	t.Helper()
 
 	q, args := db.builder.Update("organization_members").
-		Set("role", org.RoleAdmin).
+		Set("role", org.RoleOwner).
 		Where(sq.Eq{
 			"fk_organization_id": organizationID,
 			"fk_user_id":         userID,

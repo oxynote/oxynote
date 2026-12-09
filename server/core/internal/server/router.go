@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
+	accessCore "github.com/oxynote/oxynote/server/core/internal/access"
 	orgCore "github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
@@ -171,7 +172,7 @@ func (s *Server) internalRouter() chi.Router {
 		sr.Group(func(ssr chi.Router) {
 			ssr.Use(auth.Middleware(s.log, s.opts.Auth, s.client))
 			ssr.Use(s.handlers.document.RequireDocumentAccess)
-			ssr.Use(auth.RequireRole(s.log, s.db, orgCore.RoleEditor))
+			ssr.Use(s.handlers.document.RequireDocumentRole(accessCore.RoleEditor))
 			ssr.Put("/merge", s.handlers.document.MergeBranches)
 			ssr.Post("/branches", s.handlers.document.CreateDocumentBranch)
 			ssr.Put("/branches/{branchId}", s.handlers.document.UpdateDocumentBranch)
@@ -219,10 +220,14 @@ func (s *Server) router() chi.Router { //nolint:maintidx // a flat route table g
 	s.setupCORS(r)
 	r.Use(auth.Middleware(s.log, s.opts.Auth, s.client))
 
-	// every member may read, so a route without a role check is open to
-	// viewers. Writes name the least role they need.
-	requireEditor := auth.RequireRole(s.log, s.db, orgCore.RoleEditor)
-	requireAdmin := auth.RequireRole(s.log, s.db, orgCore.RoleAdmin)
+	// a route without a check is open to every member. Under a document,
+	// RequireDocumentAccess hides what the member cannot see, and editor
+	// routes name the least role they need on it.
+	requireOwner := auth.RequireRole(s.log, s.db, orgCore.RoleOwner)
+	requireDocumentEditor := s.handlers.document.RequireDocumentRole(accessCore.RoleEditor)
+	requireTagManager := auth.RequireResourceManager(s.log, s.db, accessCore.ResourceTags)
+	requireVariableManager := auth.RequireResourceManager(s.log, s.db, accessCore.ResourceVariables)
+	requireDataSourceManager := auth.RequireResourceManager(s.log, s.db, accessCore.ResourceDataSources)
 
 	r.Handle("/ws", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.ws.ServeHTTP(w, r)
@@ -237,7 +242,7 @@ func (s *Server) router() chi.Router { //nolint:maintidx // a flat route table g
 		sr.Get("/", s.handlers.github.CheckInstallation)
 
 		sr.Group(func(ssr chi.Router) {
-			ssr.Use(requireAdmin)
+			ssr.Use(requireOwner)
 			ssr.Use(s.handlers.github.RequireConfigured)
 			ssr.Delete("/", s.handlers.github.DisconnectOrganization)
 			ssr.Get("/install", s.handlers.github.FetchInstall)
@@ -265,18 +270,18 @@ func (s *Server) router() chi.Router { //nolint:maintidx // a flat route table g
 		sr.Put("/spotlights", s.handlers.user.UpdateUserSpotlights)
 	})
 	r.Route("/organizations/logo", func(sr chi.Router) {
-		sr.With(requireAdmin).Put("/", s.handlers.organization.UploadOrganizationLogo)
+		sr.With(requireOwner).Put("/", s.handlers.organization.UploadOrganizationLogo)
 		sr.Get("/", s.handlers.organization.RetrieveOrganizationLogo)
 	})
 	r.Route("/access/resources", func(sr chi.Router) {
 		sr.Get("/", s.handlers.access.FetchResourceManagers)
-		sr.With(requireAdmin).Put("/{resource}", s.handlers.access.UpdateResourceManagers)
+		sr.With(requireOwner).Put("/{resource}", s.handlers.access.UpdateResourceManagers)
 	})
 	r.Route("/access-groups", func(sr chi.Router) {
 		sr.Get("/", s.handlers.accessGroup.FetchAccessGroups)
-		sr.With(requireAdmin).Post("/", s.handlers.accessGroup.CreateAccessGroup)
+		sr.With(requireOwner).Post("/", s.handlers.accessGroup.CreateAccessGroup)
 		sr.Route("/{groupId}", func(ssr chi.Router) {
-			ssr.Use(requireAdmin)
+			ssr.Use(requireOwner)
 			ssr.Put("/", s.handlers.accessGroup.UpdateAccessGroup)
 			ssr.Delete("/", s.handlers.accessGroup.DeleteAccessGroup)
 			ssr.Put("/members", s.handlers.accessGroup.UpdateAccessGroupMembers)
@@ -289,7 +294,7 @@ func (s *Server) router() chi.Router { //nolint:maintidx // a flat route table g
 		sr.Get("/", s.handlers.slack.CheckInstallation)
 
 		sr.Group(func(ssr chi.Router) {
-			ssr.Use(requireAdmin)
+			ssr.Use(requireOwner)
 			ssr.Use(s.handlers.slack.RequireConfigured)
 			ssr.Delete("/", s.handlers.slack.DisconnectOrganization)
 			ssr.Get("/install", s.handlers.slack.FetchInstall)
@@ -316,12 +321,12 @@ func (s *Server) router() chi.Router { //nolint:maintidx // a flat route table g
 
 	r.Route("/data-sources", func(sr chi.Router) {
 		sr.Get("/", s.handlers.datasource.FetchDataSources)
-		sr.With(requireAdmin).Post("/", s.handlers.datasource.CreateDataSource)
+		sr.With(requireDataSourceManager).Post("/", s.handlers.datasource.CreateDataSource)
 		sr.Route("/{dataSourceId}", func(ssr chi.Router) {
 			ssr.Get("/", s.handlers.datasource.FetchDataSource)
-			ssr.With(requireAdmin).Put("/", s.handlers.datasource.UpdateDataSource)
-			ssr.With(requireAdmin).Delete("/", s.handlers.datasource.DeleteDataSource)
-			ssr.With(requireAdmin).Get("/connection", s.handlers.datasource.TestDataSourceConnection)
+			ssr.With(requireDataSourceManager).Put("/", s.handlers.datasource.UpdateDataSource)
+			ssr.With(requireDataSourceManager).Delete("/", s.handlers.datasource.DeleteDataSource)
+			ssr.With(requireDataSourceManager).Get("/connection", s.handlers.datasource.TestDataSourceConnection)
 			ssr.Get("/query", s.handlers.datasource.QueryDataSource)
 			ssr.Route("/logs", func(sssr chi.Router) {
 				sssr.Get("/", s.handlers.datasource.FetchDataSourceLogs)
@@ -352,8 +357,8 @@ func (s *Server) router() chi.Router { //nolint:maintidx // a flat route table g
 		sr.Get("/search", s.handlers.document.SearchDocuments)
 		sr.Get("/search/legacy", s.handlers.document.SearchDocumentsLegacy)
 		sr.Get("/recent", s.handlers.document.FetchRecentlyViewedDocuments)
-		sr.With(requireEditor).Post("/", s.handlers.document.CreateDocument)
-		sr.With(requireEditor).Post("/import", s.handlers.document.ImportDocuments)
+		sr.Post("/", s.handlers.document.CreateDocument)
+		sr.Post("/import", s.handlers.document.ImportDocuments)
 		sr.Route("/{documentId}", func(ssr chi.Router) {
 			ssr.Use(s.handlers.document.RequireDocumentAccess)
 			ssr.Get("/access", s.handlers.document.VerifyDocumentAccess)
@@ -363,8 +368,8 @@ func (s *Server) router() chi.Router { //nolint:maintidx // a flat route table g
 				sssr.Delete("/", s.handlers.access.DeleteDocumentRules)
 			})
 			ssr.Get("/maintainers", s.handlers.document.FetchDocumentMaintainers)
-			ssr.With(requireEditor).Delete("/", s.handlers.document.DeleteDocument)
-			ssr.With(requireEditor).Post("/duplicate", s.handlers.document.DuplicateDocument)
+			ssr.Delete("/", s.handlers.document.DeleteDocument)
+			ssr.Post("/duplicate", s.handlers.document.DuplicateDocument)
 			ssr.Route("/branches", func(sssr chi.Router) {
 				sssr.Get("/", s.handlers.document.FetchDocumentBranches)
 				sssr.Route("/{branchId}", func(ssssr chi.Router) {
@@ -376,28 +381,28 @@ func (s *Server) router() chi.Router { //nolint:maintidx // a flat route table g
 					ssssr.Post("/blocks/{blockUid}/run", s.handlers.block.RunBlock)
 					ssssr.Route("/reviewers", func(sssssr chi.Router) {
 						sssssr.Get("/", s.handlers.document.FetchBranchReviewers)
-						sssssr.With(requireEditor).Post("/", s.handlers.document.RequestBranchReviewer)
-						sssssr.With(requireEditor).Delete("/", s.handlers.document.RemoveBranchReviewer)
+						sssssr.With(requireDocumentEditor).Post("/", s.handlers.document.RequestBranchReviewer)
+						sssssr.With(requireDocumentEditor).Delete("/", s.handlers.document.RemoveBranchReviewer)
 					})
 					ssssr.Route("/tags", func(sssssr chi.Router) {
 						sssssr.Get("/", s.handlers.tag.FetchBranchTags)
-						sssssr.With(requireEditor).Post("/", s.handlers.tag.AssignBranchTag)
-						sssssr.With(requireEditor).Delete("/{tagId}", s.handlers.tag.UnassignBranchTag)
+						sssssr.With(requireDocumentEditor).Post("/", s.handlers.tag.AssignBranchTag)
+						sssssr.With(requireDocumentEditor).Delete("/{tagId}", s.handlers.tag.UnassignBranchTag)
 					})
 				})
 			})
 			ssr.Route("/hooks", func(sssr chi.Router) {
 				sssr.Get("/", s.handlers.hook.FetchDocumentHooks)
-				sssr.With(requireEditor).Post("/", s.handlers.hook.CreateDocumentHook)
+				sssr.With(requireDocumentEditor).Post("/", s.handlers.hook.CreateDocumentHook)
 				sssr.Route("/{hookId}", func(ssssr chi.Router) {
-					ssssr.Use(requireEditor)
+					ssssr.Use(requireDocumentEditor)
 					ssssr.Put("/", s.handlers.hook.UpdateDocumentHook)
 					ssssr.Delete("/", s.handlers.hook.DeleteDocumentHook)
 					ssssr.Put("/reset", s.handlers.hook.ResetDocumentHook)
 				})
 			})
 			ssr.Route("/files", func(sssr chi.Router) {
-				sssr.With(requireEditor).Post("/", s.handlers.files.UploadDocumentFile)
+				sssr.With(requireDocumentEditor).Post("/", s.handlers.files.UploadDocumentFile)
 				sssr.Get("/{ref}", s.handlers.files.RetrieveDocumentFile)
 			})
 
@@ -407,14 +412,14 @@ func (s *Server) router() chi.Router { //nolint:maintidx // a flat route table g
 				// written without editing the document. The anchor is a mark
 				// a read-only connection cannot write, and resolving removes
 				// it.
-				sssr.With(requireEditor).Post("/", s.handlers.comment.CreateDocumentComment)
+				sssr.With(requireDocumentEditor).Post("/", s.handlers.comment.CreateDocumentComment)
 				sssr.Route("/{commentId}", func(ssssr chi.Router) {
 					ssssr.Get("/", s.handlers.comment.FetchDocumentComment)
-					ssssr.With(requireEditor).Put("/", s.handlers.comment.UpdateDocumentComment)
-					ssssr.With(requireEditor).Put("/status", s.handlers.comment.UpdateDocumentCommentStatus)
-					ssssr.With(requireEditor).Delete("/", s.handlers.comment.DeleteDocumentComment)
+					ssssr.With(requireDocumentEditor).Put("/", s.handlers.comment.UpdateDocumentComment)
+					ssssr.With(requireDocumentEditor).Put("/status", s.handlers.comment.UpdateDocumentCommentStatus)
+					ssssr.With(requireDocumentEditor).Delete("/", s.handlers.comment.DeleteDocumentComment)
 					ssssr.Route("/replies", func(sssssr chi.Router) {
-						sssssr.Use(requireEditor)
+						sssssr.Use(requireDocumentEditor)
 						sssssr.Post("/", s.handlers.comment.CreateDocumentCommentReply)
 						sssssr.Route("/{replyId}", func(ssssssr chi.Router) {
 							ssssssr.Put("/", s.handlers.comment.UpdateDocumentCommentReply)
@@ -426,41 +431,41 @@ func (s *Server) router() chi.Router { //nolint:maintidx // a flat route table g
 		})
 
 		sr.Route("/tree", func(ssr chi.Router) {
-			ssr.With(requireEditor).Put("/", s.handlers.document.UpdateDocumentTree)
+			ssr.Put("/", s.handlers.document.UpdateDocumentTree)
 			ssr.Get("/", s.handlers.document.FetchDocumentTree)
 		})
 	})
 
 	r.Route("/variables", func(sr chi.Router) {
-		sr.With(requireEditor).Post("/", s.handlers.variable.CreateVariable)
+		sr.With(requireVariableManager).Post("/", s.handlers.variable.CreateVariable)
 		sr.Route("/tree", func(ssr chi.Router) {
 			ssr.Get("/", s.handlers.variable.FetchVariableTree)
-			ssr.With(requireEditor).Put("/", s.handlers.variable.UpdateVariableTree)
+			ssr.With(requireVariableManager).Put("/", s.handlers.variable.UpdateVariableTree)
 		})
 		sr.Route("/groups", func(ssr chi.Router) {
-			ssr.Use(requireEditor)
+			ssr.Use(requireVariableManager)
 			ssr.Post("/", s.handlers.variable.CreateVariableGroup)
 			ssr.Put("/tree", s.handlers.variable.UpdateVariableGroupTree)
 			ssr.Put("/{groupId}", s.handlers.variable.UpdateVariableGroup)
 			ssr.Delete("/{groupId}", s.handlers.variable.DeleteVariableGroup)
 		})
 		sr.Route("/{variableId}", func(ssr chi.Router) {
-			ssr.With(requireEditor).Put("/", s.handlers.variable.UpdateVariable)
-			ssr.With(requireEditor).Delete("/", s.handlers.variable.DeleteVariable)
-			ssr.With(requireEditor).Put("/default", s.handlers.variable.SetVariableDefault)
+			ssr.With(requireVariableManager).Put("/", s.handlers.variable.UpdateVariable)
+			ssr.With(requireVariableManager).Delete("/", s.handlers.variable.DeleteVariable)
+			ssr.With(requireVariableManager).Put("/default", s.handlers.variable.SetVariableDefault)
 			ssr.Put("/value", s.handlers.variable.SetVariableValue)
 			ssr.Delete("/value", s.handlers.variable.ResetVariableValue)
 		})
 	})
 
 	r.Route("/tags", func(sr chi.Router) {
-		sr.With(requireEditor).Post("/", s.handlers.tag.CreateTag)
-		sr.With(requireEditor).Put("/{tagId}", s.handlers.tag.UpdateTag)
+		sr.With(requireTagManager).Post("/", s.handlers.tag.CreateTag)
+		sr.With(requireTagManager).Put("/{tagId}", s.handlers.tag.UpdateTag)
 		sr.Put("/{tagId}/visibility", s.handlers.tag.SetTagVisibility)
-		sr.With(requireEditor).Delete("/{tagId}", s.handlers.tag.DeleteTag)
+		sr.With(requireTagManager).Delete("/{tagId}", s.handlers.tag.DeleteTag)
 		sr.Route("/tree", func(ssr chi.Router) {
 			ssr.Get("/", s.handlers.tag.FetchTagTree)
-			ssr.With(requireEditor).Put("/", s.handlers.tag.UpdateTagTree)
+			ssr.With(requireTagManager).Put("/", s.handlers.tag.UpdateTagTree)
 		})
 	})
 

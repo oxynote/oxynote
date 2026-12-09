@@ -86,6 +86,12 @@ func (h *Handler) ImportDocuments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	keepTag, err := h.fetchKeepTag(ctx, session)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
 	plan, err := markdown.Plan(req.upload.Sources, req.upload.Skipped, markdown.Options{
 		OrganizationID:   session.ActiveOrganizationID,
 		UserID:           session.UserID,
@@ -94,6 +100,7 @@ func (h *Handler) ImportDocuments(w http.ResponseWriter, r *http.Request) {
 		AppURL:           h.appURL,
 		PublicURL:        h.publicURL,
 		OrganizationSlug: slug,
+		KeepTag:          keepTag,
 	})
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
@@ -147,6 +154,30 @@ func (h *Handler) ImportDocuments(w http.ResponseWriter, r *http.Request) {
 	)
 }
 
+// fetchKeepTag returns which tag names an import by the session's user
+// keeps. Only owners and tag managers create tags, so anyone else keeps
+// the names of tags that exist.
+func (h *Handler) fetchKeepTag(ctx context.Context, session auth.Session) (func(string) bool, error) {
+	manager, err := auth.CanManageResource(ctx, h.db, session, access.ResourceTags)
+	if err != nil {
+		return nil, err
+	}
+
+	if manager {
+		return func(string) bool { return true }, nil
+	}
+
+	tree, err := h.db.FetchTagTree(ctx, session.ActiveOrganizationID, session.UserID)
+	if err != nil {
+		return nil, err
+	}
+
+	return func(name string) bool {
+		_, ok := tree.Find(name)
+		return ok
+	}, nil
+}
+
 // insertDocumentsTx writes new documents in one transaction, each as a
 // create writes it with the tags it is given, and puts the first one first
 // among its siblings. Its parent comes first, and every other parent before
@@ -157,18 +188,18 @@ func (h *Handler) insertDocumentsTx(
 	tags map[xid.ID][]string,
 	session auth.Session,
 ) error {
+	if docs[0].ParentID.Valid {
+		if err := h.allowsNewChild(ctx, session, docs[0].ParentID.V); err != nil {
+			return err
+		}
+	}
+
 	tx, err := sqlutil.BeginTx[Tx](ctx, h.db)
 	if err != nil {
 		return err
 	}
 
 	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
-
-	if docs[0].ParentID.Valid {
-		if err = tx.CheckDocumentExists(ctx, docs[0].ParentID.V, session.ActiveOrganizationID); err != nil {
-			return err
-		}
-	}
 
 	for _, doc := range docs {
 		entry := activity.NewDocumentCreated(activity.UserActor(session.UserID), doc)

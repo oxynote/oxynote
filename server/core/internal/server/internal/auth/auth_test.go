@@ -12,6 +12,7 @@ import (
 	"testing/iotest"
 
 	"github.com/jarcoal/httpmock"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
@@ -475,15 +476,15 @@ func Test_RequireRole(t *testing.T) {
 	}{
 		"No session in context": {
 			Ctx:      t.Context(),
-			DB:       stubDB(org.RoleAdmin, nil),
-			Least:    org.RoleViewer,
+			DB:       stubDB(org.RoleOwner, nil),
+			Least:    org.RoleMember,
 			RespCode: http.StatusUnauthorized,
 			RespJSON: `{"code":"account.not_authenticated","message":"not authenticated"}`,
 		},
 		"Error returned by DB.FetchOrganizationMemberRole": {
 			Ctx:       AddSessionToContext(t.Context(), session),
 			DB:        stubDB("", assert.AnError),
-			Least:     org.RoleViewer,
+			Least:     org.RoleMember,
 			RoleCalls: 1,
 			RespCode:  http.StatusInternalServerError,
 			RespJSON:  `{"code":"general","message":"internal server error"}`,
@@ -491,31 +492,31 @@ func Test_RequireRole(t *testing.T) {
 		"User is no longer a member": {
 			Ctx:       AddSessionToContext(t.Context(), session),
 			DB:        stubDB("", sql.ErrNoRows),
-			Least:     org.RoleViewer,
+			Least:     org.RoleMember,
 			RoleCalls: 1,
 			RespCode:  http.StatusForbidden,
 			RespJSON:  `{"code":"member.forbidden","message":"forbidden"}`,
 		},
 		"Role below the least": {
 			Ctx:       AddSessionToContext(t.Context(), session),
-			DB:        stubDB(org.RoleViewer, nil),
-			Least:     org.RoleEditor,
+			DB:        stubDB(org.RoleMember, nil),
+			Least:     org.RoleOwner,
 			RoleCalls: 1,
 			RespCode:  http.StatusForbidden,
 			RespJSON:  `{"code":"member.forbidden","message":"forbidden"}`,
 		},
 		"Role at the least": {
 			Ctx:       AddSessionToContext(t.Context(), session),
-			DB:        stubDB(org.RoleEditor, nil),
-			Least:     org.RoleEditor,
+			DB:        stubDB(org.RoleOwner, nil),
+			Least:     org.RoleOwner,
 			Next:      true,
 			RoleCalls: 1,
 			RespCode:  http.StatusNoContent,
 		},
 		"Role above the least": {
 			Ctx:       AddSessionToContext(t.Context(), session),
-			DB:        stubDB(org.RoleAdmin, nil),
-			Least:     org.RoleEditor,
+			DB:        stubDB(org.RoleOwner, nil),
+			Least:     org.RoleMember,
 			Next:      true,
 			RoleCalls: 1,
 			RespCode:  http.StatusNoContent,
@@ -554,13 +555,240 @@ func Test_RequireRole(t *testing.T) {
 	}
 }
 
-func Test_FetchRole(t *testing.T) {
+func Test_RequireResourceManager(t *testing.T) {
 	t.Parallel()
 
 	session := Session{
 		UserID:               "u1",
 		ActiveOrganizationID: "org1",
 	}
+
+	stubDB := func(role org.Role, roleErr error, manager bool, managerErr error) *DBMock {
+		return &DBMock{
+			FetchOrganizationMemberRoleFunc: func(_ context.Context, _, _ string) (org.Role, error) {
+				return role, roleErr
+			},
+			CanManageResourceFunc: func(_ context.Context, _ access.Resource, _, _ string) (bool, error) {
+				return manager, managerErr
+			},
+		}
+	}
+
+	cc := map[string]struct {
+		Ctx          context.Context
+		DB           *DBMock
+		Next         bool
+		ManagerCalls int
+		RespCode     int
+		RespJSON     string
+	}{
+		"No session in context": {
+			Ctx:      t.Context(),
+			DB:       stubDB(org.RoleOwner, nil, false, nil),
+			RespCode: http.StatusUnauthorized,
+			RespJSON: `{"code":"account.not_authenticated","message":"not authenticated"}`,
+		},
+		"Error returned by DB.FetchOrganizationMemberRole": {
+			Ctx:      AddSessionToContext(t.Context(), session),
+			DB:       stubDB("", assert.AnError, false, nil),
+			RespCode: http.StatusInternalServerError,
+			RespJSON: `{"code":"general","message":"internal server error"}`,
+		},
+		"Owner manages every resource": {
+			Ctx:      AddSessionToContext(t.Context(), session),
+			DB:       stubDB(org.RoleOwner, nil, false, nil),
+			Next:     true,
+			RespCode: http.StatusNoContent,
+		},
+		"Error returned by DB.CanManageResource": {
+			Ctx:          AddSessionToContext(t.Context(), session),
+			DB:           stubDB(org.RoleMember, nil, false, assert.AnError),
+			ManagerCalls: 1,
+			RespCode:     http.StatusInternalServerError,
+			RespJSON:     `{"code":"general","message":"internal server error"}`,
+		},
+		"Member who does not manage the resource": {
+			Ctx:          AddSessionToContext(t.Context(), session),
+			DB:           stubDB(org.RoleMember, nil, false, nil),
+			ManagerCalls: 1,
+			RespCode:     http.StatusForbidden,
+			RespJSON:     `{"code":"resource_access.forbidden","message":"only owners and managers can change this"}`,
+		},
+		"Member who manages the resource": {
+			Ctx:          AddSessionToContext(t.Context(), session),
+			DB:           stubDB(org.RoleMember, nil, true, nil),
+			Next:         true,
+			ManagerCalls: 1,
+			RespCode:     http.StatusNoContent,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			var called bool
+
+			next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				called = true
+
+				w.WriteHeader(http.StatusNoContent)
+			})
+
+			req := httptest.NewRequest(http.MethodPut, "http://test.com/", http.NoBody)
+			req = req.WithContext(c.Ctx)
+			rec := httptest.NewRecorder()
+
+			RequireResourceManager(slog.New(slog.DiscardHandler), c.DB, access.ResourceTags)(next).ServeHTTP(rec, req)
+
+			assert.Equal(t, c.Next, called)
+			testutil.AssertResponse(t, rec, c.RespCode, c.RespJSON)
+
+			calls := c.DB.CanManageResourceCalls()
+			require.Len(t, calls, c.ManagerCalls)
+
+			for _, call := range calls {
+				assert.Equal(t, access.ResourceTags, call.Resource)
+				assert.Equal(t, "u1", call.UserID)
+				assert.Equal(t, "org1", call.OrganizationID)
+			}
+		})
+	}
+}
+
+func Test_CanManageResource(t *testing.T) {
+	t.Parallel()
+
+	session := Session{
+		UserID:               "u1",
+		ActiveOrganizationID: "org1",
+	}
+
+	cc := map[string]struct {
+		Role         org.Role
+		RoleErr      error
+		Manager      bool
+		ManagerErr   error
+		ManagerCalls int
+		Result       bool
+		Err          error
+	}{
+		"Error returned by DB.FetchOrganizationMemberRole": {
+			RoleErr: assert.AnError,
+			Err:     assert.AnError,
+		},
+		"Owner manages every resource": {
+			Role:   org.RoleOwner,
+			Result: true,
+		},
+		"Error returned by DB.CanManageResource": {
+			Role:         org.RoleMember,
+			ManagerErr:   assert.AnError,
+			ManagerCalls: 1,
+			Err:          assert.AnError,
+		},
+		"Member who does not manage the resource": {
+			Role:         org.RoleMember,
+			ManagerCalls: 1,
+		},
+		"Member who manages the resource": {
+			Role:         org.RoleMember,
+			Manager:      true,
+			ManagerCalls: 1,
+			Result:       true,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := &DBMock{
+				FetchOrganizationMemberRoleFunc: func(_ context.Context, _, _ string) (org.Role, error) {
+					return c.Role, c.RoleErr
+				},
+				CanManageResourceFunc: func(_ context.Context, _ access.Resource, _, _ string) (bool, error) {
+					return c.Manager, c.ManagerErr
+				},
+			}
+
+			res, err := CanManageResource(t.Context(), db, session, access.ResourceTags)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			calls := db.CanManageResourceCalls()
+			require.Len(t, calls, c.ManagerCalls)
+
+			for _, call := range calls {
+				assert.Equal(t, access.ResourceTags, call.Resource)
+				assert.Equal(t, "u1", call.UserID)
+				assert.Equal(t, "org1", call.OrganizationID)
+			}
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, res)
+		})
+	}
+}
+
+func Test_FetchCaller(t *testing.T) {
+	t.Parallel()
+
+	groupIDs := []xid.ID{xid.New()}
+
+	cc := map[string]struct {
+		RoleErr  error
+		GroupErr error
+		Result   access.Caller
+		Err      error
+	}{
+		"Error returned by DB.FetchOrganizationMemberRole": {
+			RoleErr: assert.AnError,
+			Err:     assert.AnError,
+		},
+		"Error returned by DB.FetchUserAccessGroupIDs": {
+			GroupErr: assert.AnError,
+			Err:      assert.AnError,
+		},
+		"Successful fetch": {
+			Result: access.Caller{UserID: "u1", GroupIDs: groupIDs, Owner: true},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := &CallerDBMock{
+				FetchOrganizationMemberRoleFunc: func(_ context.Context, _, _ string) (org.Role, error) {
+					return org.RoleOwner, c.RoleErr
+				},
+				FetchUserAccessGroupIDsFunc: func(_ context.Context, _, _ string) ([]xid.ID, error) {
+					return groupIDs, c.GroupErr
+				},
+			}
+
+			res, err := FetchCaller(t.Context(), db, "u1", "org1")
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, res)
+
+			calls := db.FetchUserAccessGroupIDsCalls()
+			require.Len(t, calls, 1)
+			assert.Equal(t, "u1", calls[0].UserID)
+			assert.Equal(t, "org1", calls[0].OrganizationID)
+		})
+	}
+}
+
+func Test_FetchRole(t *testing.T) {
+	t.Parallel()
 
 	cc := map[string]struct {
 		Role    org.Role
@@ -577,8 +805,8 @@ func Test_FetchRole(t *testing.T) {
 			Err:     org.ErrForbidden,
 		},
 		"Successful fetch": {
-			Role:   org.RoleViewer,
-			Result: org.RoleViewer,
+			Role:   org.RoleMember,
+			Result: org.RoleMember,
 		},
 	}
 
@@ -592,7 +820,7 @@ func Test_FetchRole(t *testing.T) {
 				},
 			}
 
-			res, err := FetchRole(t.Context(), db, session)
+			res, err := FetchRole(t.Context(), db, "u1", "org1")
 			testutil.AssertEqualError(t, c.Err, err)
 
 			calls := db.FetchOrganizationMemberRoleCalls()

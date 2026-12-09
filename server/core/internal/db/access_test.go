@@ -528,6 +528,111 @@ func Test_agent_FetchUserAccessGroupIDs(t *testing.T) {
 	}
 }
 
+func Test_agent_FetchSubtreeAccess(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		OrganizationID   string
+		ID               xid.ID
+		Result           access.Subtree
+		Err              error
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			docs := prepAccessChain(t, db, org, 1)
+
+			return tcase{
+				CancelledContext: true,
+				OrganizationID:   org,
+				ID:               docs[0].ID,
+				Err:              assert.AnError,
+			}
+		},
+		"Document of another organization": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			other, _ := prepAccessGroupOrganization(t, db, 0)
+			docs := prepAccessChain(t, db, other, 1)
+
+			return tcase{
+				OrganizationID: org,
+				ID:             docs[0].ID,
+				Err:            sql.ErrNoRows,
+			}
+		},
+		"Creators and the rules the subtree follows": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 2)
+
+			// the subtree starts at the second document, which follows
+			// the rules of the first.
+			docs := prepAccessTree(t, db, org, -1, 0, 1, 2, 1)
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleEditor, userGrant(users[0], access.RoleAdmin, true))
+			prepAccessRules(t, db, docs[3].ID, org, access.RoleHidden, userGrant(users[1], access.RoleAdmin, true))
+
+			for i, userID := range []string{users[1], users[0], users[0], ""} {
+				_, err := db.sql.Exec(
+					"UPDATE documents SET fk_created_by = NULLIF($1, '') WHERE id = $2",
+					userID,
+					docs[i+1].ID,
+				)
+				require.NoError(t, err)
+			}
+
+			return tcase{
+				OrganizationID: org,
+				ID:             docs[1].ID,
+				Result: access.Subtree{
+					CreatorIDs: []null.String{
+						null.StringFrom(users[0]),
+						null.StringFrom(users[0]),
+						null.StringFrom(users[1]),
+						{},
+					},
+					Rules: []access.Rules{
+						{
+							SourceDocumentID: docs[0].ID,
+							Everyone:         access.RoleEditor,
+							Grants:           []access.Grant{userGrant(users[0], access.RoleAdmin, true)},
+						},
+						{
+							SourceDocumentID: docs[3].ID,
+							Everyone:         access.RoleHidden,
+							Grants:           []access.Grant{userGrant(users[1], access.RoleAdmin, true)},
+						},
+					},
+				},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			res, err := db.FetchSubtreeAccess(ctx, c.ID, c.OrganizationID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			// the walk returns the documents in no set order.
+			assert.ElementsMatch(t, c.Result.CreatorIDs, res.CreatorIDs)
+			assert.ElementsMatch(t, c.Result.Rules, res.Rules)
+		})
+	}
+}
+
 func Test_agent_FetchInheritingDocumentIDs(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool

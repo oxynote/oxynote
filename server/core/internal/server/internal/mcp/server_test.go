@@ -72,7 +72,7 @@ func Test_Handler_server(t *testing.T) {
 		FetchDocumentTreeCalls int
 	}{
 		"No scopes lists nothing": {
-			Role:   org.RoleEditor,
+			Role:   org.RoleMember,
 			Scopes: []string{},
 			Names:  []string{},
 		},
@@ -80,7 +80,7 @@ func Test_Handler_server(t *testing.T) {
 		// tool's prose, the tool's argument schema, and the annotations a
 		// client gates calls on.
 		"Read scope lists the read tools": {
-			Role:   org.RoleEditor,
+			Role:   org.RoleMember,
 			Scopes: []string{ScopeDocumentRead},
 			Names:  _readToolNames,
 			Check: func(t *testing.T, defs map[string]map[string]any) {
@@ -116,12 +116,12 @@ func Test_Handler_server(t *testing.T) {
 			FetchDocumentTreeCalls: 1,
 		},
 		"Write scope lists the write tools": {
-			Role:   org.RoleEditor,
+			Role:   org.RoleOwner,
 			Scopes: []string{ScopeDocumentWrite},
 			Names:  _writeToolNames,
 		},
 		"Both document scopes list every document and tag tool and no data-source tool": {
-			Role:                   org.RoleEditor,
+			Role:                   org.RoleOwner,
 			Scopes:                 []string{ScopeDocumentRead, ScopeDocumentWrite},
 			Names:                  slices.Concat(_readToolNames, _writeToolNames),
 			FetchDocumentTreeCalls: 1,
@@ -129,7 +129,7 @@ func Test_Handler_server(t *testing.T) {
 		// a data-source tool reaches the wire as a read that reaches
 		// outside Oxynote.
 		"Data-source scope lists only the data-source tools": {
-			Role:   org.RoleEditor,
+			Role:   org.RoleMember,
 			Scopes: []string{ScopeDataSourceRead},
 			Names:  _dataSourceToolNames,
 			Check: func(t *testing.T, defs map[string]map[string]any) {
@@ -154,22 +154,22 @@ func Test_Handler_server(t *testing.T) {
 				assert.Equal(t, true, ann["openWorldHint"])
 			},
 		},
-		// a viewer's token may carry the write scope, but the role
-		// decides: only the write to their own variable values is
-		// offered, so a call to any other fails as an unknown tool.
-		"Viewer with every scope lists only the viewer's write": {
-			Role:                   org.RoleViewer,
+		// a member's token may carry the write scope, but the role
+		// decides: only the member's own variable values are offered, so
+		// a call to any other write fails as an unknown tool.
+		"Member with every scope lists only the member's writes": {
+			Role:                   org.RoleMember,
 			Scopes:                 []string{ScopeDocumentRead, ScopeDocumentWrite, ScopeDataSourceRead},
 			Names:                  slices.Concat(_readToolNames, _dataSourceToolNames, []string{"set_variable_value"}),
 			FetchDocumentTreeCalls: 1,
 		},
 		"Unknown role lists no tools": {
-			Role:   "owner",
+			Role:   "viewer",
 			Scopes: []string{ScopeDocumentWrite},
 			Names:  []string{},
 		},
 		"Read and data-source scopes list both groups": {
-			Role:                   org.RoleEditor,
+			Role:                   org.RoleMember,
 			Scopes:                 []string{ScopeDocumentRead, ScopeDataSourceRead},
 			Names:                  slices.Concat(_readToolNames, _dataSourceToolNames),
 			FetchDocumentTreeCalls: 1,
