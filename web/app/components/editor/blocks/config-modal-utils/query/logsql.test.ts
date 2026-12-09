@@ -58,6 +58,7 @@ const DATA: LogStubData = {
 
 const VARIABLES = ["$env", "$window"]
 const INFO_KEY = "query-languages.victorialogs"
+const OFFERED_PIPES = pipeNames.filter((name) => name !== "decolorize")
 
 describe("useLogsQLQueryExtension", () => {
 	describe("in a stream filter", () => {
@@ -404,6 +405,15 @@ describe("useLogsQLQueryExtension", () => {
 			expect(labels).not.toContain(missing)
 		})
 
+		it("does not offer decolorize, which the view adds itself", async ({
+			expect,
+		}) => {
+			const { complete } = makeComplete()
+			const { labels } = await complete("* | ¦")
+
+			expect(labels).not.toContain("decolorize")
+		})
+
 		it("reads the fields through the pipes before the cursor", async ({
 			expect,
 		}) => {
@@ -577,7 +587,7 @@ describe("useLogsQLQueryExtension", () => {
 	})
 
 	it.for([
-		{ name: "pipes", doc: "* | ¦", names: pipeNames },
+		{ name: "pipes", doc: "* | ¦", names: OFFERED_PIPES },
 		{ name: "filter functions", doc: "x:¦", names: filterFunctions },
 		{ name: "stats functions", doc: "* | stats ¦", names: statsFunctions },
 		{

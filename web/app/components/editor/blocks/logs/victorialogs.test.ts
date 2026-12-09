@@ -20,9 +20,9 @@ const LOG: Log = {
 describe("victoriaLogsDialect.withViewFilters", () => {
 	it.for([
 		{
-			name: "returns the query unchanged without filters or search",
+			name: "removes color codes after the query",
 			input: { query: "_time:5m error", filters: [], search: "" },
-			expected: "_time:5m error",
+			expected: "_time:5m error\n| decolorize",
 		},
 		{
 			name: "adds an indexed filter as a stream filter",
@@ -31,7 +31,7 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 				filters: [filter("env", "prod", { indexed: true })],
 				search: "",
 			},
-			expected: 'error\n| filter {"env"="prod"}',
+			expected: 'error\n| filter {"env"="prod"}\n| decolorize',
 		},
 		{
 			name: "adds an excluding indexed filter as a negative stream filter",
@@ -40,7 +40,7 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 				filters: [filter("env", "prod", { indexed: true, exclude: true })],
 				search: "",
 			},
-			expected: 'error\n| filter {"env"!="prod"}',
+			expected: 'error\n| filter {"env"!="prod"}\n| decolorize',
 		},
 		{
 			name: "adds any other filter as an exact match",
@@ -49,7 +49,7 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 				filters: [filter("status", "500")],
 				search: "",
 			},
-			expected: 'error\n| filter "status":="500"',
+			expected: 'error\n| filter "status":="500"\n| decolorize',
 		},
 		{
 			name: "negates an excluding filter",
@@ -58,7 +58,7 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 				filters: [filter("status", "500", { exclude: true })],
 				search: "",
 			},
-			expected: 'error\n| filter !"status":="500"',
+			expected: 'error\n| filter !"status":="500"\n| decolorize',
 		},
 		{
 			name: "quotes a field name and a value that hold special characters",
@@ -68,26 +68,28 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 				search: "",
 			},
 			expected: String.raw`*
-| filter "k8s.pod name":="a \"b\"\nc"`,
+| filter "k8s.pod name":="a \"b\"\nc"
+| decolorize`,
 		},
 		{
 			name: "adds the search as a case-insensitive match on the message",
 			input: { query: "*", filters: [], search: "Timeout" },
-			expected: '*\n| filter _msg:~"(?i)Timeout"',
+			expected: '*\n| decolorize\n| filter _msg:~"(?i)Timeout"',
 		},
 		{
 			name: "matches the regex characters of a search literally",
 			input: { query: "*", filters: [], search: "a.b*(c)" },
 			expected: String.raw`*
+| decolorize
 | filter _msg:~"(?i)a\\.b\\*\\(c\\)"`,
 		},
 		{
 			name: "ignores a search of only white space",
 			input: { query: "*", filters: [], search: "   " },
-			expected: "*",
+			expected: "*\n| decolorize",
 		},
 		{
-			name: "joins the filters and the search in one pipe",
+			name: "joins the filters in one pipe and searches the message without color codes",
 			input: {
 				query: "*",
 				filters: [
@@ -97,7 +99,7 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 				search: " timeout ",
 			},
 			expected:
-				'*\n| filter {"env"="prod"} "status":="500" _msg:~"(?i)timeout"',
+				'*\n| filter {"env"="prod"} "status":="500"\n| decolorize\n| filter _msg:~"(?i)timeout"',
 		},
 		{
 			name: "keeps the pipes of the query before its own",
@@ -106,7 +108,7 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 				filters: [filter("status", "500")],
 				search: "",
 			},
-			expected: 'error | unpack_json\n| filter "status":="500"',
+			expected: 'error | unpack_json\n| filter "status":="500"\n| decolorize',
 		},
 		{
 			name: "starts its pipe on a new line after a comment",
@@ -115,7 +117,7 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 				filters: [filter("status", "500")],
 				search: "",
 			},
-			expected: 'error # only errors\n| filter "status":="500"',
+			expected: 'error # only errors\n| filter "status":="500"\n| decolorize',
 		},
 		{
 			name: "unpacks a key read from a JSON line under a prefix and removes it",
@@ -126,6 +128,7 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 			},
 			expected: [
 				"*",
+				"| decolorize",
 				'| unpack_json fields ("status") result_prefix "__oxynote_line."',
 				'| filter "__oxynote_line.status":="500"',
 				'| delete "__oxynote_line.status"',
@@ -145,6 +148,7 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 			},
 			expected: [
 				"*",
+				"| decolorize",
 				'| unpack_logfmt fields ("status") result_prefix "__oxynote_line."',
 				'| filter !"__oxynote_line.status":="500"',
 				'| delete "__oxynote_line.status"',
@@ -162,6 +166,7 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 			},
 			expected: [
 				"*",
+				"| decolorize",
 				'| unpack_json fields ("status", "user") result_prefix "__oxynote_line."',
 				'| filter "__oxynote_line.status":="500" "__oxynote_line.user":="ann"',
 				'| delete "__oxynote_line.status", "__oxynote_line.user"',
@@ -179,7 +184,9 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 			},
 			expected: [
 				"*",
-				'| filter {"env"="prod"} _msg:~"(?i)x"',
+				'| filter {"env"="prod"}',
+				"| decolorize",
+				'| filter _msg:~"(?i)x"',
 				'| unpack_json fields ("status") result_prefix "__oxynote_line."',
 				'| filter "__oxynote_line.status":="500"',
 				'| delete "__oxynote_line.status"',

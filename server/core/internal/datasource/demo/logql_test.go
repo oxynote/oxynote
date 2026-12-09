@@ -98,6 +98,8 @@ func Test_Client_parseLogQuery(t *testing.T) {
 		"Selector only":            {Query: ` {service_name="deploy-bot"} `, Selectors: 1},
 		"Brace inside a value":     {Query: `{service_name=~"a{2}"}`, Selectors: 1},
 		"Every supported stage":    {Query: "{env=\"production\"} |= \"a\" != `b` |~ \"c+\" !~ \"d\" | outcome=\"rolled_back\" | user!=\"ada\"", Selectors: 1, Filters: 6},
+		"Stages the view adds":     {Query: "{env=\"production\"} |= \"a\"\n| decolorize | outcome=\"rolled_back\" | line_format \"{{__line__}}\" |~ \"(?i)b\"", Selectors: 1, Filters: 3},
+		"Label named decolorize":   {Query: `{env="production"} | decolorize = "a"`, Selectors: 1, Filters: 1},
 		"Metric query":             {Query: `rate({env="production"}[5m])`, Err: _errUnsupportedLogQuery},
 		"Empty query":              {Query: ``, Err: _errUnsupportedLogQuery},
 		"Empty selector":           {Query: `{}`, Err: _errEmptyCompatibleSelector},
@@ -150,6 +152,34 @@ func Test_parseLogFilters(t *testing.T) {
 			}
 
 			assert.Len(t, filters, c.Filters)
+		})
+	}
+}
+
+func Test_cutNoopStage(t *testing.T) {
+	cc := map[string]struct {
+		Input string
+		Rest  string
+		Ok    bool
+	}{
+		"Decolorize at the end":        {Input: `| decolorize`, Rest: ``, Ok: true},
+		"Decolorize before a stage":    {Input: `|decolorize| a="b"`, Rest: `| a="b"`, Ok: true},
+		"Decolorize before a filter":   {Input: `| decolorize != "a"`, Rest: ` != "a"`, Ok: true},
+		"Line format of the same line": {Input: `| line_format "{{__line__}}" |~ "a"`, Rest: ` |~ "a"`, Ok: true},
+		"Another line format":          {Input: `| line_format "{{.msg}}"`, Rest: `| line_format "{{.msg}}"`, Ok: false},
+		"Label that starts the same":   {Input: `| decolorized="a"`, Rest: `| decolorized="a"`, Ok: false},
+		"Label named decolorize":       {Input: `| decolorize = "a"`, Rest: `| decolorize = "a"`, Ok: false},
+		"Label named decolorize regex": {Input: `| decolorize =~ "a.*"`, Rest: `| decolorize =~ "a.*"`, Ok: false},
+		"Line filter":                  {Input: `|= "decolorize"`, Rest: `|= "decolorize"`, Ok: false},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			rest, ok := cutNoopStage(c.Input)
+			assert.Equal(t, c.Rest, rest)
+			assert.Equal(t, c.Ok, ok)
 		})
 	}
 }
