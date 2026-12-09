@@ -84,9 +84,10 @@ var _victoriaLogsStreamIDPattern = regexp.MustCompile(`^[0-9a-f]+$`)
 // level in severity.
 var _victoriaLogsLevelFields = []string{"level", "detected_level", "lvl", "loglevel", "severity"}
 
-// _victoriaLogsLogfmtLevel matches a level field in a logfmt message. The
-// value is in group 2 when quoted and in group 3 when bare.
-var _victoriaLogsLogfmtLevel = regexp.MustCompile(`(?:^|\s)(` + strings.Join(_victoriaLogsLevelFields, "|") + `)=(?:"([^"]*)"|(\S+))`)
+// _victoriaLogsLogfmtPair matches a key=value pair of a logfmt message. The
+// value is in group 2 when quoted and in group 3 when bare. A quoted value
+// is matched whole, so a pair written inside it is not read as a field.
+var _victoriaLogsLogfmtPair = regexp.MustCompile(`(?:^|\s)([^\s=]+)=(?:"((?:[^"\\]|\\.)*)"|(\S+))`)
 
 // _victoriaLogsWord matches a word of a message. An underscore is part of
 // a word, so trace_id does not read as the level trace.
@@ -686,7 +687,7 @@ func parseVictoriaLogsMessageLevel(msg string) string {
 	}
 
 	logfmt := map[string]string{}
-	for _, m := range _victoriaLogsLogfmtLevel.FindAllStringSubmatch(msg, -1) {
+	for _, m := range _victoriaLogsLogfmtPair.FindAllStringSubmatch(msg, -1) {
 		logfmt[m[1]] = m[2] + m[3]
 	}
 

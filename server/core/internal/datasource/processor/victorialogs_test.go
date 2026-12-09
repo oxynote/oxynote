@@ -1365,17 +1365,19 @@ func Test_parseVictoriaLogsMessageLevel(t *testing.T) {
 		Msg    string
 		Result string
 	}{
-		"Empty message":                    {},
-		"Message without a level":          {Msg: "order placed"},
-		"Logfmt level":                     {Msg: `level=error msg="charge failed"`, Result: "error"},
-		"Logfmt quoted level":              {Msg: `ts=1 lvl="warn" msg=x`, Result: "warn"},
-		"Logfmt level field order":         {Msg: "severity=info level=error", Result: "error"},
-		"JSON level":                       {Msg: `{"msg":"charge failed","level":"error"}`, Result: "error"},
-		"JSON level that is no text":       {Msg: `{"level":3,"msg":"x"}`},
-		"JSON message without a level key": {Msg: `{"msg":"warn me"}`, Result: "warn"},
-		"Level word":                       {Msg: "ERROR disk full", Result: "ERROR"},
-		"First level word wins":            {Msg: "[warn] retrying after error", Result: "warn"},
-		"Word inside an identifier":        {Msg: "charge ok trace_id=abc123"},
+		"Empty message":                      {},
+		"Message without a level":            {Msg: "order placed"},
+		"Logfmt level":                       {Msg: `level=error msg="charge failed"`, Result: "error"},
+		"Logfmt quoted level":                {Msg: `ts=1 lvl="warn" msg=x`, Result: "warn"},
+		"Logfmt level field order":           {Msg: "severity=info level=error", Result: "error"},
+		"Logfmt level inside a quoted value": {Msg: `level=error msg="retry level=debug later"`, Result: "error"},
+		"Logfmt escaped quote in a value":    {Msg: `level=error msg="say \"hi level=debug"`, Result: "error"},
+		"JSON level":                         {Msg: `{"msg":"charge failed","level":"error"}`, Result: "error"},
+		"JSON level that is no text":         {Msg: `{"level":3,"msg":"x"}`},
+		"JSON message without a level key":   {Msg: `{"msg":"warn me"}`, Result: "warn"},
+		"Level word":                         {Msg: "ERROR disk full", Result: "ERROR"},
+		"First level word wins":              {Msg: "[warn] retrying after error", Result: "warn"},
+		"Word inside an identifier":          {Msg: "charge ok trace_id=abc123"},
 	}
 
 	for cn, c := range cc {
