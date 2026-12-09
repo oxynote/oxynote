@@ -19,8 +19,9 @@ const editing = defineModel<boolean>("editing", { default: false })
 
 const { t } = useI18n({ useScope: "global" })
 const { fetchVariables, deleteVariable, deleteVariableGroup } = useVariableAPI()
-const { canRoleEdit } = useAuthSession()
+const { canManage } = useAccessAPI()
 
+const canManageVariables = canManage("variables")
 const view = ref<View>({ kind: "list" })
 // normal mode puts the variables this page uses first, in their own section
 const byPage = ref(true)
@@ -38,9 +39,10 @@ onBeforeMount(() => {
 	void fetchVariables.refresh()
 })
 
-// a reader whose role changes to viewer mid-edit leaves edit mode and
-// any open deletion dialog, since a viewer changes no variables
-watch(canRoleEdit, (allowed) => {
+// a reader who stops managing variables mid-edit leaves edit mode and any
+// open deletion dialog, since only owners and variable managers change
+// variables
+watch(canManageVariables, (allowed) => {
 	if (!allowed) {
 		stopEditing()
 		pendingDeletion.value = null
@@ -125,7 +127,7 @@ function requestGroupDeletion(group: VariableGroupTreeElement) {
 							{{ t("variable.actions.done") }}
 						</ShadcnUiButton>
 						<ShadcnUiButton
-							v-else-if="canRoleEdit"
+							v-else-if="canManageVariables"
 							variant="ghost"
 							size="icon-sm"
 							class="shrink-0"

@@ -1,13 +1,10 @@
 import { flushPromises } from "@vue/test-utils"
 import { beforeEach, describe, it } from "vitest"
 import AppSidebarHeader from "./AppSidebarHeader.vue"
-import { clearQueryCache } from "~/composables/api/test-helpers"
 import {
 	clearTeleportedOverlays,
 	menuItem,
 	mountUnderSidebarProvider,
-	seedAuthOrganization,
-	seedAuthSession,
 	t,
 } from "./test-helpers"
 
@@ -20,11 +17,10 @@ function mountHeader(workspaceName: string | null) {
 }
 
 // the dropdown body is teleported into the shared <body>, and the colour
-// theme and the auth cache are app-wide state every mount in the file sees
+// theme is app-wide state every mount in the file sees
 describe("<AppSidebarHeader>", { concurrent: false }, () => {
 	beforeEach(() => {
 		clearTeleportedOverlays()
-		clearQueryCache()
 		useAppearance().changeColorTheme("auto")
 	})
 
@@ -61,14 +57,6 @@ describe("<AppSidebarHeader>", { concurrent: false }, () => {
 		await header.get("[data-sidebar='menu-action']").trigger("click")
 
 		expect(header.emitted("create-new-item")).toHaveLength(1)
-	})
-
-	it("offers a viewer no compose action", async ({ expect }) => {
-		seedAuthSession({ id: "u1" })
-		seedAuthOrganization({ members: [{ userId: "u1", role: "viewer" }] })
-		const wrapper = await mountHeader("Acme Corp")
-
-		expect(wrapper.find("[data-sidebar='menu-action']").exists()).toBe(false)
 	})
 
 	it("keeps the menu closed until the workspace button is pressed", async ({
@@ -112,15 +100,6 @@ describe("<AppSidebarHeader>", { concurrent: false }, () => {
 		await nextTick()
 
 		expect(header.emitted("open-import")).toHaveLength(1)
-	})
-
-	it("offers a viewer no import item", async ({ expect }) => {
-		seedAuthSession({ id: "u1" })
-		seedAuthOrganization({ members: [{ userId: "u1", role: "viewer" }] })
-		const wrapper = await mountHeader("Acme Corp")
-		await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
-
-		expect(() => menuItem(t("sidebar.header.import"))).toThrow()
 	})
 
 	it("asks to log out from the menu", async ({ expect }) => {

@@ -1,7 +1,9 @@
 package document
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -18,6 +20,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document/file"
 	hookCore "github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/notification"
+	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
@@ -139,6 +142,20 @@ func branchDoc(branchID xid.ID) *documentCore.Document {
 	}
 }
 
+// stubRole makes the caller hold the given role in the organization.
+func stubRole(role org.Role) func(context.Context, string, string) (org.Role, error) {
+	return func(context.Context, string, string) (org.Role, error) {
+		return role, nil
+	}
+}
+
+// stubRules makes every member hold the given role on every document.
+func stubRules(role access.Role) func(context.Context, xid.ID, string) (access.Rules, error) {
+	return func(context.Context, xid.ID, string) (access.Rules, error) {
+		return access.Rules{Everyone: role}, nil
+	}
+}
+
 // insertAwareTx builds a Tx mock whose parent subtree holds the freshly
 // inserted document, so the sort-index swap can find it.
 func insertAwareTx() *TxMock {
@@ -160,9 +177,10 @@ func Test_NewHandler(t *testing.T) {
 	st := &StorerMock{}
 	man := &HookManagerMock{}
 	checker := &ContentCheckerMock{}
+	realtime := &ConnectionResetterMock{}
 	tags := &TagNotifierMock{}
 
-	hdl := NewHandler(slog.New(slog.DiscardHandler), db, man, searcher, queue, pub, st, checker, tags, "https://api.test", "https://app.test")
+	hdl := NewHandler(slog.New(slog.DiscardHandler), db, man, searcher, queue, pub, st, checker, realtime, tags, "https://api.test", "https://app.test")
 	require.NotNil(t, hdl)
 	assert.NotNil(t, hdl.log)
 	assert.Same(t, db, hdl.db)
@@ -172,6 +190,7 @@ func Test_NewHandler(t *testing.T) {
 	assert.Same(t, pub, hdl.notifPub)
 	assert.Same(t, st, hdl.storer)
 	assert.Same(t, checker, hdl.checker)
+	assert.Same(t, realtime, hdl.realtime)
 	assert.Same(t, tags, hdl.tags)
 	assert.Equal(t, "https://api.test", hdl.publicURL)
 	assert.Equal(t, "https://app.test", hdl.appURL)
@@ -179,12 +198,13 @@ func Test_NewHandler(t *testing.T) {
 
 func Test_Handler_RequireDocumentAccess(t *testing.T) {
 	cc := map[string]struct {
-		DB                  *DBMock
-		NoSession           bool
-		OmitDoc             bool
-		RespCode            int
-		Passed              bool
-		CheckDocumentExists int
+		DB        *DBMock
+		NoSession bool
+		OmitDoc   bool
+		RespCode  int
+		// Role is the role the next handler finds on the request. It is
+		// empty when the next handler is not called.
+		Role access.Role
 	}{
 		"No session in context": {
 			DB:        &DBMock{},
@@ -196,29 +216,44 @@ func Test_Handler_RequireDocumentAccess(t *testing.T) {
 			OmitDoc:  true,
 			RespCode: http.StatusNotFound,
 		},
-		"Error returned by DB.CheckDocumentExists": {
+		"Error returned by DB.FetchOrganizationMemberRole": {
 			DB: &DBMock{
-				CheckDocumentExistsFunc: func(context.Context, xid.ID, string) error {
-					return errors.New("boom")
+				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (org.Role, error) {
+					return "", assert.AnError
 				},
 			},
-			RespCode:            http.StatusInternalServerError,
-			CheckDocumentExists: 1,
+			RespCode: http.StatusInternalServerError,
 		},
-		"Document in another organization": {
+		"Error returned by DB.FetchDocumentRules": {
 			DB: &DBMock{
-				CheckDocumentExistsFunc: func(context.Context, xid.ID, string) error {
-					return errutil.ErrNotFound
+				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
+					return access.Rules{}, assert.AnError
 				},
 			},
-			RespCode:            http.StatusNotFound,
-			CheckDocumentExists: 1,
+			RespCode: http.StatusInternalServerError,
 		},
-		"Document in the active organization": {
-			DB:                  &DBMock{},
-			RespCode:            http.StatusTeapot,
-			Passed:              true,
-			CheckDocumentExists: 1,
+		"Document hidden from the caller": {
+			DB: &DBMock{
+				FetchOrganizationMemberRoleFunc: stubRole(org.RoleMember),
+				FetchDocumentRulesFunc:          stubRules(access.RoleHidden),
+			},
+			RespCode: http.StatusNotFound,
+		},
+		"Viewer of the document": {
+			DB: &DBMock{
+				FetchOrganizationMemberRoleFunc: stubRole(org.RoleMember),
+				FetchDocumentRulesFunc:          stubRules(access.RoleViewer),
+			},
+			RespCode: http.StatusTeapot,
+			Role:     access.RoleViewer,
+		},
+		"Owner of the organization": {
+			DB: &DBMock{
+				FetchOrganizationMemberRoleFunc: stubRole(org.RoleOwner),
+				FetchDocumentRulesFunc:          stubRules(access.RoleHidden),
+			},
+			RespCode: http.StatusTeapot,
+			Role:     access.RoleAdmin,
 		},
 	}
 
@@ -228,10 +263,13 @@ func Test_Handler_RequireDocumentAccess(t *testing.T) {
 
 			hdl, _ := newTestHandler(c.DB, &fakePublisher{})
 
-			var passed bool
+			var role access.Role
 
-			next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				passed = true
+			next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var err error
+
+				role, err = extractDocumentRole(r.Context())
+				assert.NoError(t, err)
 
 				w.WriteHeader(http.StatusTeapot)
 			})
@@ -242,16 +280,329 @@ func Test_Handler_RequireDocumentAccess(t *testing.T) {
 				ServeHTTP(rec, newRequest(http.MethodGet, "", c.NoSession, c.OmitDoc, true))
 
 			assert.Equal(t, c.RespCode, rec.Code)
-			assert.Equal(t, c.Passed, passed)
-			assert.Len(t, c.DB.CheckDocumentExistsCalls(), c.CheckDocumentExists)
+			assert.Equal(t, c.Role, role)
 
-			if !c.Passed {
+			if c.Role == "" {
 				return
 			}
 
-			ff := c.DB.CheckDocumentExistsCalls()
+			ff := c.DB.FetchDocumentRulesCalls()
 			require.Len(t, ff, 1)
-			assert.Equal(t, _documentID, ff[0].ID)
+			assert.Equal(t, _documentID, ff[0].DocumentID)
+			assert.Equal(t, "org1", ff[0].OrganizationID)
+		})
+	}
+}
+
+func Test_Handler_RequireDocumentRole(t *testing.T) {
+	cc := map[string]struct {
+		Role     access.Role
+		RespCode int
+		RespJSON string
+	}{
+		"No stored role": {
+			RespCode: http.StatusInternalServerError,
+		},
+		"Role below the least role": {
+			Role:     access.RoleViewer,
+			RespCode: http.StatusForbidden,
+			RespJSON: `{"code":"document_access.insufficient_role","message":"your role on this document does not allow this"}`,
+		},
+		"Role at the least role": {
+			Role:     access.RoleEditor,
+			RespCode: http.StatusTeapot,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			hdl, _ := newTestHandler(&DBMock{}, &fakePublisher{})
+
+			next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusTeapot)
+			})
+
+			req := newRequest(http.MethodGet, "", false, false, true)
+			if c.Role != "" {
+				req = req.WithContext(context.WithValue(req.Context(), _contextKeyDocumentRole, c.Role))
+			}
+
+			rec := httptest.NewRecorder()
+
+			hdl.RequireDocumentRole(access.RoleEditor)(next).ServeHTTP(rec, req)
+
+			assert.Equal(t, c.RespCode, rec.Code)
+
+			if c.RespJSON != "" {
+				assert.JSONEq(t, c.RespJSON, rec.Body.String())
+			}
+		})
+	}
+}
+
+func Test_Handler_fetchDocumentRole(t *testing.T) {
+	groupID := xid.New()
+	rules := access.Rules{
+		Everyone: access.RoleViewer,
+		Grants: []access.Grant{{
+			Subject: access.Subject{Type: access.SubjectGroup, ID: groupID.String()},
+			Role:    access.RoleEditor,
+		}},
+	}
+
+	cc := map[string]struct {
+		Role      org.Role
+		RoleErr   error
+		GroupsErr error
+		RulesErr  error
+		Result    access.Role
+		Err       error
+	}{
+		"Error returned by DB.FetchOrganizationMemberRole": {
+			RoleErr: assert.AnError,
+			Err:     assert.AnError,
+		},
+		"Error returned by DB.FetchUserAccessGroupIDs": {
+			Role:      org.RoleMember,
+			GroupsErr: assert.AnError,
+			Err:       assert.AnError,
+		},
+		"Error returned by DB.FetchDocumentRules": {
+			Role:     org.RoleMember,
+			RulesErr: assert.AnError,
+			Err:      assert.AnError,
+		},
+		"Member granted a role through a group": {
+			Role:   org.RoleMember,
+			Result: access.RoleEditor,
+		},
+		"Owner of the organization": {
+			Role:   org.RoleOwner,
+			Result: access.RoleAdmin,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := &DBMock{
+				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (org.Role, error) {
+					return c.Role, c.RoleErr
+				},
+				FetchUserAccessGroupIDsFunc: func(context.Context, string, string) ([]xid.ID, error) {
+					return []xid.ID{groupID}, c.GroupsErr
+				},
+				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
+					return rules, c.RulesErr
+				},
+			}
+			hdl, _ := newTestHandler(db, &fakePublisher{})
+
+			role, err := hdl.fetchDocumentRole(t.Context(), testSession().UserID, testSession().ActiveOrganizationID, _documentID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, role)
+
+			ff := db.FetchDocumentRulesCalls()
+			require.Len(t, ff, 1)
+			assert.Equal(t, _documentID, ff[0].DocumentID)
+			assert.Equal(t, "org1", ff[0].OrganizationID)
+		})
+	}
+}
+
+func Test_Handler_callerDocumentRole(t *testing.T) {
+	cc := map[string]struct {
+		RulesErr error
+		Result   access.Role
+		Err      error
+	}{
+		"Error returned by DB.FetchDocumentRules": {
+			RulesErr: assert.AnError,
+			Err:      assert.AnError,
+		},
+		"Successful fetch": {
+			Result: access.RoleEditor,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := &DBMock{
+				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
+					return access.Rules{Everyone: access.RoleEditor}, c.RulesErr
+				},
+			}
+			hdl, _ := newTestHandler(db, &fakePublisher{})
+
+			role, err := hdl.callerDocumentRole(t.Context(), access.Caller{UserID: "u1"}, "org1", _documentID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			ff := db.FetchDocumentRulesCalls()
+			require.Len(t, ff, 1)
+			assert.Equal(t, _documentID, ff[0].DocumentID)
+			assert.Equal(t, "org1", ff[0].OrganizationID)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, role)
+		})
+	}
+}
+
+func Test_Handler_allowsMove(t *testing.T) {
+	oldParentID := xid.New()
+	newParentID := xid.New()
+	doc := documentCore.Document{ID: xid.New(), ParentID: null.ValueFrom(oldParentID)}
+
+	cc := map[string]struct {
+		ParentID   null.Value[xid.ID]
+		RoleErr    error
+		Document   access.Role
+		Parent     access.Role
+		RulesErr   error
+		RulesCalls int
+		Err        error
+	}{
+		"Error returned by DB.FetchOrganizationMemberRole": {
+			ParentID: null.ValueFrom(oldParentID),
+			RoleErr:  assert.AnError,
+			Err:      assert.AnError,
+		},
+		"Error returned by DB.FetchDocumentRules": {
+			ParentID:   null.ValueFrom(oldParentID),
+			RulesErr:   assert.AnError,
+			RulesCalls: 1,
+			Err:        assert.AnError,
+		},
+		"Reorder by a viewer": {
+			ParentID:   null.ValueFrom(oldParentID),
+			Document:   access.RoleViewer,
+			RulesCalls: 1,
+			Err:        access.ErrInsufficientRole,
+		},
+		"Reorder by an editor": {
+			ParentID:   null.ValueFrom(oldParentID),
+			Document:   access.RoleEditor,
+			RulesCalls: 1,
+		},
+		"Move by an editor": {
+			ParentID:   null.ValueFrom(newParentID),
+			Document:   access.RoleEditor,
+			RulesCalls: 1,
+			Err:        access.ErrInsufficientRole,
+		},
+		"Move under a parent the admin only views": {
+			ParentID:   null.ValueFrom(newParentID),
+			Document:   access.RoleAdmin,
+			Parent:     access.RoleViewer,
+			RulesCalls: 2,
+			Err:        access.ErrInsufficientRole,
+		},
+		"Move under a parent the admin edits": {
+			ParentID:   null.ValueFrom(newParentID),
+			Document:   access.RoleAdmin,
+			Parent:     access.RoleEditor,
+			RulesCalls: 2,
+		},
+		"Move to the top level by an admin": {
+			Document:   access.RoleAdmin,
+			RulesCalls: 1,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := &DBMock{
+				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (org.Role, error) {
+					return org.RoleMember, c.RoleErr
+				},
+				FetchDocumentRulesFunc: func(_ context.Context, id xid.ID, _ string) (access.Rules, error) {
+					if id == newParentID {
+						return access.Rules{Everyone: c.Parent}, nil
+					}
+
+					return access.Rules{Everyone: c.Document}, c.RulesErr
+				},
+			}
+			hdl, _ := newTestHandler(db, &fakePublisher{})
+
+			err := hdl.allowsMove(t.Context(), testSession(), doc, c.ParentID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			// the caller is fetched once for both documents.
+			assert.Len(t, db.FetchOrganizationMemberRoleCalls(), 1)
+
+			ff := db.FetchDocumentRulesCalls()
+			require.Len(t, ff, c.RulesCalls)
+
+			if c.RulesCalls > 0 {
+				assert.Equal(t, doc.ID, ff[0].DocumentID)
+			}
+
+			if c.RulesCalls == 2 {
+				assert.Equal(t, newParentID, ff[1].DocumentID)
+			}
+		})
+	}
+}
+
+func Test_Handler_allowsNewChild(t *testing.T) {
+	parentID := xid.New()
+
+	cc := map[string]struct {
+		Role     access.Role
+		RulesErr error
+		Err      error
+	}{
+		"Error returned by DB.FetchDocumentRules": {
+			RulesErr: assert.AnError,
+			Err:      assert.AnError,
+		},
+		"Parent hidden from the member": {
+			Role: access.RoleHidden,
+			Err:  errutil.ErrNotFound,
+		},
+		"Viewer of the parent": {
+			Role: access.RoleViewer,
+			Err:  access.ErrInsufficientRole,
+		},
+		"Editor of the parent": {
+			Role: access.RoleEditor,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := &DBMock{
+				FetchOrganizationMemberRoleFunc: stubRole(org.RoleMember),
+				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
+					return access.Rules{Everyone: c.Role}, c.RulesErr
+				},
+			}
+			hdl, _ := newTestHandler(db, &fakePublisher{})
+
+			err := hdl.allowsNewChild(t.Context(), testSession(), parentID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			ff := db.FetchDocumentRulesCalls()
+			require.Len(t, ff, 1)
+			assert.Equal(t, parentID, ff[0].DocumentID)
 			assert.Equal(t, "org1", ff[0].OrganizationID)
 		})
 	}
@@ -318,49 +669,27 @@ func Test_Handler_FetchDocumentMaintainers(t *testing.T) {
 }
 
 func Test_Handler_VerifyDocumentAccess(t *testing.T) {
+	t.Parallel()
+
 	cc := map[string]struct {
-		DB            *DBMock
-		NoSession     bool
-		OmitDoc       bool
-		RespCode      int
-		FetchDocument int
+		NoSession bool
+		Role      access.Role
+		RespCode  int
+		RespJSON  string
 	}{
 		"No session in context": {
-			DB:        &DBMock{},
 			NoSession: true,
+			Role:      access.RoleEditor,
 			RespCode:  http.StatusUnauthorized,
+			RespJSON:  `{"code":"account.not_authenticated","message":"not authenticated"}`,
 		},
-		"Missing document ID parameter": {
-			DB:       &DBMock{},
-			OmitDoc:  true,
-			RespCode: http.StatusNotFound,
+		"No stored role": {
+			RespCode: http.StatusInternalServerError,
 		},
-		"Error returned by DB.FetchDocument": {
-			DB: &DBMock{
-				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
-					return nil, errors.New("boom")
-				},
-			},
-			RespCode:      http.StatusInternalServerError,
-			FetchDocument: 1,
-		},
-		"Document in another organization": {
-			DB: &DBMock{
-				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
-					return nil, errutil.ErrNotFound
-				},
-			},
-			RespCode:      http.StatusNotFound,
-			FetchDocument: 1,
-		},
-		"Successful check": {
-			DB: &DBMock{
-				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
-					return storedDoc(), nil
-				},
-			},
-			RespCode:      http.StatusNoContent,
-			FetchDocument: 1,
+		"Successful fetch": {
+			Role:     access.RoleEditor,
+			RespCode: http.StatusOK,
+			RespJSON: `{"role":"editor"}`,
 		},
 	}
 
@@ -368,23 +697,21 @@ func Test_Handler_VerifyDocumentAccess(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			hdl, _ := newTestHandler(c.DB, &fakePublisher{})
+			hdl, _ := newTestHandler(&DBMock{}, &fakePublisher{})
+
+			req := newRequest(http.MethodGet, "", c.NoSession, false, true)
+			if c.Role != "" {
+				req = req.WithContext(context.WithValue(req.Context(), _contextKeyDocumentRole, c.Role))
+			}
 
 			rec := httptest.NewRecorder()
 
-			hdl.VerifyDocumentAccess(rec, newRequest(http.MethodGet, "", c.NoSession, c.OmitDoc, true))
+			hdl.VerifyDocumentAccess(rec, req)
 
 			assert.Equal(t, c.RespCode, rec.Code)
-			assert.Len(t, c.DB.FetchDocumentCalls(), c.FetchDocument)
 
-			if c.RespCode == http.StatusNoContent {
-				assert.Zero(t, rec.Body.Len(), rec.Body.String())
-
-				ff := c.DB.FetchDocumentCalls()
-				require.Len(t, ff, 1)
-				assert.Equal(t, _documentID, ff[0].ID)
-				assert.Equal(t, "org1", ff[0].OrganizationID)
-				assert.Equal(t, documentCore.DefaultBranch, ff[0].BranchName)
+			if c.RespJSON != "" {
+				assert.JSONEq(t, c.RespJSON, rec.Body.String())
 			}
 		})
 	}
@@ -489,15 +816,14 @@ func Test_Handler_RequestBranchReviewer(t *testing.T) {
 	validBody := `{"userId":"u2"}`
 
 	// memberDB serves the branch and confirms the requested user is a
-	// member.
+	// member who views the document.
 	memberDB := func() *DBMock {
 		return &DBMock{
 			FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
 				return storedDoc(), nil
 			},
-			CheckOrganizationMemberFunc: func(context.Context, string, string) (bool, error) {
-				return true, nil
-			},
+			FetchOrganizationMemberRoleFunc: stubRole(org.RoleMember),
+			FetchDocumentRulesFunc:          stubRules(access.RoleViewer),
 		}
 	}
 
@@ -516,16 +842,19 @@ func Test_Handler_RequestBranchReviewer(t *testing.T) {
 		OmitDoc                 bool
 		Body                    string
 		RespCode                int
+		RespJSON                string
 		Inserted                int
 		Updated                 int
 		Notified                int
 		Reviewers               int
 		FetchDocumentByBranchID int
-		CheckOrganizationMember int
-		BeginTx                 int
-		Entries                 int
-		Committed               int
-		Rollback                int
+		// FetchOrganizationMemberRole counts the role lookups of the
+		// requested reviewer.
+		FetchOrganizationMemberRole int
+		BeginTx                     int
+		Entries                     int
+		Committed                   int
+		Rollback                    int
 		// ApprovalReset tells whether the request cleared an approval.
 		ApprovalReset bool
 	}{
@@ -579,45 +908,60 @@ func Test_Handler_RequestBranchReviewer(t *testing.T) {
 			RespCode:                http.StatusBadRequest,
 			FetchDocumentByBranchID: 1,
 		},
-		"Error returned by DB.CheckOrganizationMember": {
-			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
-					return storedDoc(), nil
-				},
-				CheckOrganizationMemberFunc: func(context.Context, string, string) (bool, error) {
-					return false, errors.New("boom")
-				},
-			},
-			Tx:                      &TxMock{},
-			Body:                    validBody,
-			RespCode:                http.StatusInternalServerError,
-			FetchDocumentByBranchID: 1,
-			CheckOrganizationMember: 1,
-		},
 		"Not an organization member": {
-			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
-					return storedDoc(), nil
-				},
-				CheckOrganizationMemberFunc: func(context.Context, string, string) (bool, error) {
-					return false, nil
-				},
-			},
-			Tx:                      &TxMock{},
-			Body:                    validBody,
-			RespCode:                http.StatusForbidden,
-			FetchDocumentByBranchID: 1,
-			CheckOrganizationMember: 1,
+			DB: func() *DBMock {
+				db := memberDB()
+				db.FetchOrganizationMemberRoleFunc = func(context.Context, string, string) (org.Role, error) {
+					return "", sql.ErrNoRows
+				}
+
+				return db
+			}(),
+			Tx:                          &TxMock{},
+			Body:                        validBody,
+			RespCode:                    http.StatusBadRequest,
+			RespJSON:                    `{"code":"document_access.reviewer_no_access","message":"the reviewer cannot see this document"}`,
+			FetchDocumentByBranchID:     1,
+			FetchOrganizationMemberRole: 1,
+		},
+		"Error returned by DB.FetchOrganizationMemberRole": {
+			DB: func() *DBMock {
+				db := memberDB()
+				db.FetchOrganizationMemberRoleFunc = func(context.Context, string, string) (org.Role, error) {
+					return "", assert.AnError
+				}
+
+				return db
+			}(),
+			Tx:                          &TxMock{},
+			Body:                        validBody,
+			RespCode:                    http.StatusInternalServerError,
+			FetchDocumentByBranchID:     1,
+			FetchOrganizationMemberRole: 1,
+		},
+		"Reviewer cannot see the document": {
+			DB: func() *DBMock {
+				db := memberDB()
+				db.FetchDocumentRulesFunc = stubRules(access.RoleHidden)
+
+				return db
+			}(),
+			Tx:                          &TxMock{},
+			Body:                        validBody,
+			RespCode:                    http.StatusBadRequest,
+			RespJSON:                    `{"code":"document_access.reviewer_no_access","message":"the reviewer cannot see this document"}`,
+			FetchDocumentByBranchID:     1,
+			FetchOrganizationMemberRole: 1,
 		},
 		"Error returned by DB.BeginTx": {
-			DB:                      memberDB(),
-			Tx:                      &TxMock{},
-			BeginErr:                errors.New("boom"),
-			Body:                    validBody,
-			RespCode:                http.StatusInternalServerError,
-			FetchDocumentByBranchID: 1,
-			CheckOrganizationMember: 1,
-			BeginTx:                 1,
+			DB:                          memberDB(),
+			Tx:                          &TxMock{},
+			BeginErr:                    errors.New("boom"),
+			Body:                        validBody,
+			RespCode:                    http.StatusInternalServerError,
+			FetchDocumentByBranchID:     1,
+			FetchOrganizationMemberRole: 1,
+			BeginTx:                     1,
 		},
 		"Error returned by Tx.UpdateBranchReviewer": {
 			DB: memberDB(),
@@ -626,13 +970,13 @@ func Test_Handler_RequestBranchReviewer(t *testing.T) {
 					return false, errors.New("boom")
 				},
 			},
-			Body:                    validBody,
-			RespCode:                http.StatusInternalServerError,
-			Updated:                 1,
-			FetchDocumentByBranchID: 1,
-			CheckOrganizationMember: 1,
-			BeginTx:                 1,
-			Rollback:                1,
+			Body:                        validBody,
+			RespCode:                    http.StatusInternalServerError,
+			Updated:                     1,
+			FetchDocumentByBranchID:     1,
+			FetchOrganizationMemberRole: 1,
+			BeginTx:                     1,
+			Rollback:                    1,
 		},
 		"Error returned by Tx.InsertBranchReviewer": {
 			DB: memberDB(),
@@ -641,14 +985,14 @@ func Test_Handler_RequestBranchReviewer(t *testing.T) {
 					return false, errors.New("boom")
 				},
 			},
-			Body:                    validBody,
-			RespCode:                http.StatusInternalServerError,
-			Updated:                 1,
-			Inserted:                1,
-			FetchDocumentByBranchID: 1,
-			CheckOrganizationMember: 1,
-			BeginTx:                 1,
-			Rollback:                1,
+			Body:                        validBody,
+			RespCode:                    http.StatusInternalServerError,
+			Updated:                     1,
+			Inserted:                    1,
+			FetchDocumentByBranchID:     1,
+			FetchOrganizationMemberRole: 1,
+			BeginTx:                     1,
+			Rollback:                    1,
 		},
 		"Error returned by Tx.InsertDocumentActivityEntries": {
 			DB: memberDB(),
@@ -658,15 +1002,15 @@ func Test_Handler_RequestBranchReviewer(t *testing.T) {
 					return errors.New("boom")
 				},
 			},
-			Body:                    validBody,
-			RespCode:                http.StatusInternalServerError,
-			Updated:                 1,
-			Inserted:                1,
-			FetchDocumentByBranchID: 1,
-			CheckOrganizationMember: 1,
-			BeginTx:                 1,
-			Entries:                 1,
-			Rollback:                1,
+			Body:                        validBody,
+			RespCode:                    http.StatusInternalServerError,
+			Updated:                     1,
+			Inserted:                    1,
+			FetchDocumentByBranchID:     1,
+			FetchOrganizationMemberRole: 1,
+			BeginTx:                     1,
+			Entries:                     1,
+			Rollback:                    1,
 		},
 		"Error returned by Tx.Commit": {
 			DB: memberDB(),
@@ -676,66 +1020,66 @@ func Test_Handler_RequestBranchReviewer(t *testing.T) {
 					return errors.New("boom")
 				},
 			},
-			Body:                    validBody,
-			RespCode:                http.StatusInternalServerError,
-			Updated:                 1,
-			Inserted:                1,
-			FetchDocumentByBranchID: 1,
-			CheckOrganizationMember: 1,
-			BeginTx:                 1,
-			Entries:                 1,
-			Committed:               1,
-			Rollback:                1,
+			Body:                        validBody,
+			RespCode:                    http.StatusInternalServerError,
+			Updated:                     1,
+			Inserted:                    1,
+			FetchDocumentByBranchID:     1,
+			FetchOrganizationMemberRole: 1,
+			BeginTx:                     1,
+			Entries:                     1,
+			Committed:                   1,
+			Rollback:                    1,
 		},
 		"Existing reviewer requested again": {
-			DB:                      memberDB(),
-			Tx:                      &TxMock{},
-			Body:                    validBody,
-			RespCode:                http.StatusCreated,
-			Inserted:                1,
-			Updated:                 2,
-			Notified:                1,
-			Reviewers:               1,
-			FetchDocumentByBranchID: 1,
-			CheckOrganizationMember: 1,
-			BeginTx:                 1,
-			Entries:                 1,
-			Committed:               1,
-			Rollback:                1,
+			DB:                          memberDB(),
+			Tx:                          &TxMock{},
+			Body:                        validBody,
+			RespCode:                    http.StatusCreated,
+			Inserted:                    1,
+			Updated:                     2,
+			Notified:                    1,
+			Reviewers:                   1,
+			FetchDocumentByBranchID:     1,
+			FetchOrganizationMemberRole: 1,
+			BeginTx:                     1,
+			Entries:                     1,
+			Committed:                   1,
+			Rollback:                    1,
 		},
 		"Approved reviewer requested again": {
-			DB:                      memberDB(),
-			Tx:                      &TxMock{UpdateBranchReviewerFunc: reports(true)},
-			Body:                    validBody,
-			RespCode:                http.StatusCreated,
-			Updated:                 1,
-			Notified:                1,
-			Reviewers:               1,
-			FetchDocumentByBranchID: 1,
-			CheckOrganizationMember: 1,
-			BeginTx:                 1,
-			Entries:                 1,
-			Committed:               1,
-			Rollback:                1,
-			ApprovalReset:           true,
+			DB:                          memberDB(),
+			Tx:                          &TxMock{UpdateBranchReviewerFunc: reports(true)},
+			Body:                        validBody,
+			RespCode:                    http.StatusCreated,
+			Updated:                     1,
+			Notified:                    1,
+			Reviewers:                   1,
+			FetchDocumentByBranchID:     1,
+			FetchOrganizationMemberRole: 1,
+			BeginTx:                     1,
+			Entries:                     1,
+			Committed:                   1,
+			Rollback:                    1,
+			ApprovalReset:               true,
 		},
 		"New reviewer request": {
 			DB: memberDB(),
 			Tx: &TxMock{
 				InsertBranchReviewerFunc: reports(true),
 			},
-			Body:                    validBody,
-			RespCode:                http.StatusCreated,
-			Updated:                 1,
-			Inserted:                1,
-			Notified:                1,
-			Reviewers:               1,
-			FetchDocumentByBranchID: 1,
-			CheckOrganizationMember: 1,
-			BeginTx:                 1,
-			Entries:                 1,
-			Committed:               1,
-			Rollback:                1,
+			Body:                        validBody,
+			RespCode:                    http.StatusCreated,
+			Updated:                     1,
+			Inserted:                    1,
+			Notified:                    1,
+			Reviewers:                   1,
+			FetchDocumentByBranchID:     1,
+			FetchOrganizationMemberRole: 1,
+			BeginTx:                     1,
+			Entries:                     1,
+			Committed:                   1,
+			Rollback:                    1,
 		},
 	}
 
@@ -753,8 +1097,21 @@ func Test_Handler_RequestBranchReviewer(t *testing.T) {
 			hdl.RequestBranchReviewer(rec, newRequest(http.MethodPost, c.Body, c.NoSession, c.OmitDoc, false))
 
 			assert.Equal(t, c.RespCode, rec.Code)
+
+			if c.RespJSON != "" {
+				assert.JSONEq(t, c.RespJSON, rec.Body.String())
+			}
+
 			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), c.FetchDocumentByBranchID)
-			assert.Len(t, c.DB.CheckOrganizationMemberCalls(), c.CheckOrganizationMember)
+
+			rr := c.DB.FetchOrganizationMemberRoleCalls()
+			require.Len(t, rr, c.FetchOrganizationMemberRole)
+
+			for _, r := range rr {
+				assert.Equal(t, "u2", r.UserID)
+				assert.Equal(t, "org1", r.OrganizationID)
+			}
+
 			assert.Len(t, c.DB.BeginTxCalls(), c.BeginTx)
 			assert.Len(t, c.Tx.InsertBranchReviewerCalls(), c.Inserted)
 			assert.Len(t, c.Tx.UpdateBranchReviewerCalls(), c.Updated)
@@ -1332,38 +1689,66 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 	sameParentBody := `{"id":"` + _documentID.String() + `","sortIndex":0}`
 	newParentID := xid.New()
 	newParentBody := `{"id":"` + _documentID.String() + `","parentId":"` + newParentID.String() + `","sortIndex":0}`
+	insufficientRole := `{"code":"document_access.insufficient_role","message":"your role on this document does not allow this"}`
+
+	// ownerDB makes the caller an owner, who edits and moves every
+	// document.
+	ownerDB := func() *DBMock {
+		return &DBMock{FetchOrganizationMemberRoleFunc: stubRole(org.RoleOwner)}
+	}
+
+	// memberDB gives the caller, a member, one role on the document and
+	// another on the new parent.
+	memberDB := func(docRole, parentRole access.Role) *DBMock {
+		return &DBMock{
+			FetchOrganizationMemberRoleFunc: stubRole(org.RoleMember),
+			FetchDocumentRulesFunc: func(_ context.Context, id xid.ID, _ string) (access.Rules, error) {
+				if id == newParentID {
+					return access.Rules{Everyone: parentRole}, nil
+				}
+
+				return access.Rules{Everyone: docRole}, nil
+			},
+		}
+	}
 
 	cc := map[string]struct {
+		DB                                  *DBMock
 		Tx                                  *TxMock
 		BeginErr                            error
 		NoSession                           bool
 		Body                                string
 		RespCode                            int
+		RespJSON                            string
 		Committed                           int
 		TreeCbs                             int
 		Maintainers                         int
 		BeginTx                             int
 		FetchDocument                       int
-		CheckDocumentExists                 int
+		FetchDocumentRules                  int
 		CheckDocumentCycle                  int
 		FetchDocumentTreeByDocumentParentID int
 		UpdateDocumentTree                  int
 		UpdateDocumentParentID              int
 		Rollback                            int
+		ResetConnections                    int
 		Check                               func(*testing.T, *httptest.ResponseRecorder)
 	}{
 		"No session in context": {
+			DB:        &DBMock{},
 			Tx:        &TxMock{},
 			NoSession: true,
 			Body:      sameParentBody,
 			RespCode:  http.StatusUnauthorized,
 		},
 		"Invalid JSON body": {
+			DB:       &DBMock{},
 			Tx:       &TxMock{},
 			Body:     "{",
 			RespCode: http.StatusBadRequest,
 		},
 		"Error returned by DB.BeginTx": {
+			DB:       &DBMock{},
 			Tx:       &TxMock{},
 			BeginErr: errors.New("boom"),
 			Body:     sameParentBody,
@@ -1371,6 +1756,7 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			BeginTx:  1,
 		},
 		"Error returned by Tx.FetchDocument": {
+			DB: &DBMock{},
 			Tx: &TxMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
 					return nil, errors.New("boom")
@@ -1383,6 +1769,7 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			Rollback:      1,
 		},
 		"Document missing from tree": {
+			DB: ownerDB(),
 			Tx: &TxMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
 					return storedDoc(), nil
@@ -1395,10 +1782,12 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			RespCode:                            http.StatusNotFound,
 			BeginTx:                             1,
 			FetchDocument:                       1,
+			FetchDocumentRules:                  1,
 			FetchDocumentTreeByDocumentParentID: 1,
 			Rollback:                            1,
 		},
 		"Error returned by Tx.UpdateDocumentTree": {
+			DB: ownerDB(),
 			Tx: &TxMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
 					return storedDoc(), nil
@@ -1414,11 +1803,13 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			RespCode:                            http.StatusInternalServerError,
 			BeginTx:                             1,
 			FetchDocument:                       1,
+			FetchDocumentRules:                  1,
 			FetchDocumentTreeByDocumentParentID: 1,
 			UpdateDocumentTree:                  1,
 			Rollback:                            1,
 		},
 		"Error returned by Tx.Commit": {
+			DB: ownerDB(),
 			Tx: &TxMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
 					return storedDoc(), nil
@@ -1435,11 +1826,13 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			Committed:                           1,
 			BeginTx:                             1,
 			FetchDocument:                       1,
+			FetchDocumentRules:                  1,
 			FetchDocumentTreeByDocumentParentID: 1,
 			UpdateDocumentTree:                  1,
 			Rollback:                            1,
 		},
 		"Successful reorder within the same parent": {
+			DB: memberDB(access.RoleEditor, access.RoleHidden),
 			Tx: &TxMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
 					return storedDoc(), nil
@@ -1454,11 +1847,20 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			TreeCbs:                             1,
 			BeginTx:                             1,
 			FetchDocument:                       1,
+			FetchDocumentRules:                  1,
 			FetchDocumentTreeByDocumentParentID: 1,
 			UpdateDocumentTree:                  1,
 			Rollback:                            1,
 		},
 		"Successful move to a new parent": {
+			DB: func() *DBMock {
+				db := ownerDB()
+				db.FetchInheritingDocumentIDsFunc = func(context.Context, xid.ID, string) ([]xid.ID, error) {
+					return []xid.ID{_documentID}, nil
+				}
+
+				return db
+			}(),
 			Tx: &TxMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
 					return storedDoc(), nil
@@ -1480,30 +1882,104 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			Maintainers:                         1,
 			BeginTx:                             1,
 			FetchDocument:                       1,
-			CheckDocumentExists:                 1,
+			FetchDocumentRules:                  2,
 			CheckDocumentCycle:                  1,
 			FetchDocumentTreeByDocumentParentID: 2,
 			UpdateDocumentTree:                  1,
 			UpdateDocumentParentID:              1,
 			Rollback:                            1,
+			ResetConnections:                    1,
 		},
 		"New parent does not exist": {
+			DB: func() *DBMock {
+				db := ownerDB()
+				db.FetchDocumentRulesFunc = func(_ context.Context, id xid.ID, _ string) (access.Rules, error) {
+					if id == newParentID {
+						return access.Rules{}, errutil.ErrNotFound
+					}
+
+					return access.Rules{}, nil
+				}
+
+				return db
+			}(),
 			Tx: &TxMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
 					return storedDoc(), nil
 				},
-				CheckDocumentExistsFunc: func(context.Context, xid.ID, string) error {
-					return errutil.ErrNotFound
+			},
+			Body:               newParentBody,
+			RespCode:           http.StatusNotFound,
+			BeginTx:            1,
+			FetchDocument:      1,
+			FetchDocumentRules: 2,
+			Rollback:           1,
+		},
+		"Error returned by DB.FetchDocumentRules": {
+			DB: &DBMock{
+				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
+					return access.Rules{}, assert.AnError
 				},
 			},
-			Body:                newParentBody,
-			RespCode:            http.StatusNotFound,
-			BeginTx:             1,
-			FetchDocument:       1,
-			CheckDocumentExists: 1,
-			Rollback:            1,
+			Tx: &TxMock{
+				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
+					return storedDoc(), nil
+				},
+			},
+			Body:               sameParentBody,
+			RespCode:           http.StatusInternalServerError,
+			BeginTx:            1,
+			FetchDocument:      1,
+			FetchDocumentRules: 1,
+			Rollback:           1,
+		},
+		"Reorder by a viewer": {
+			DB: memberDB(access.RoleViewer, access.RoleHidden),
+			Tx: &TxMock{
+				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
+					return storedDoc(), nil
+				},
+			},
+			Body:               sameParentBody,
+			RespCode:           http.StatusForbidden,
+			RespJSON:           insufficientRole,
+			BeginTx:            1,
+			FetchDocument:      1,
+			FetchDocumentRules: 1,
+			Rollback:           1,
+		},
+		"Move by an editor of the document": {
+			DB: memberDB(access.RoleEditor, access.RoleEditor),
+			Tx: &TxMock{
+				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
+					return storedDoc(), nil
+				},
+			},
+			Body:               newParentBody,
+			RespCode:           http.StatusForbidden,
+			RespJSON:           insufficientRole,
+			BeginTx:            1,
+			FetchDocument:      1,
+			FetchDocumentRules: 1,
+			Rollback:           1,
+		},
+		"Move under a parent the admin only views": {
+			DB: memberDB(access.RoleAdmin, access.RoleViewer),
+			Tx: &TxMock{
+				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
+					return storedDoc(), nil
+				},
+			},
+			Body:               newParentBody,
+			RespCode:           http.StatusForbidden,
+			RespJSON:           insufficientRole,
+			BeginTx:            1,
+			FetchDocument:      1,
+			FetchDocumentRules: 2,
+			Rollback:           1,
 		},
 		"Error returned by Tx.CheckDocumentCycle": {
+			DB: ownerDB(),
 			Tx: &TxMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
 					return storedDoc(), nil
@@ -1512,15 +1988,16 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 					return false, errors.New("boom")
 				},
 			},
-			Body:                newParentBody,
-			RespCode:            http.StatusInternalServerError,
-			BeginTx:             1,
-			FetchDocument:       1,
-			CheckDocumentExists: 1,
-			CheckDocumentCycle:  1,
-			Rollback:            1,
+			Body:               newParentBody,
+			RespCode:           http.StatusInternalServerError,
+			BeginTx:            1,
+			FetchDocument:      1,
+			FetchDocumentRules: 2,
+			CheckDocumentCycle: 1,
+			Rollback:           1,
 		},
 		"New parent is the document or its descendant": {
+			DB: ownerDB(),
 			Tx: &TxMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
 					return storedDoc(), nil
@@ -1529,15 +2006,16 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 					return true, nil
 				},
 			},
-			Body:                newParentBody,
-			RespCode:            http.StatusBadRequest,
-			BeginTx:             1,
-			FetchDocument:       1,
-			CheckDocumentExists: 1,
-			CheckDocumentCycle:  1,
-			Rollback:            1,
+			Body:               newParentBody,
+			RespCode:           http.StatusBadRequest,
+			BeginTx:            1,
+			FetchDocument:      1,
+			FetchDocumentRules: 2,
+			CheckDocumentCycle: 1,
+			Rollback:           1,
 		},
 		"Error returned by Tx.UpdateDocumentParentID": {
+			DB: ownerDB(),
 			Tx: &TxMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
 					return storedDoc(), nil
@@ -1557,13 +2035,14 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			RespCode:                            http.StatusInternalServerError,
 			BeginTx:                             1,
 			FetchDocument:                       1,
-			CheckDocumentExists:                 1,
+			FetchDocumentRules:                  2,
 			CheckDocumentCycle:                  1,
 			FetchDocumentTreeByDocumentParentID: 2,
 			UpdateDocumentParentID:              1,
 			Rollback:                            1,
 		},
 		"Response carries the swapped ordering": {
+			DB: ownerDB(),
 			Tx: &TxMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
 					return storedDoc(), nil
@@ -1578,6 +2057,7 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			TreeCbs:                             1,
 			BeginTx:                             1,
 			FetchDocument:                       1,
+			FetchDocumentRules:                  1,
 			FetchDocumentTreeByDocumentParentID: 1,
 			UpdateDocumentTree:                  1,
 			Rollback:                            1,
@@ -1599,17 +2079,26 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			db := &DBMock{BeginTxFunc: testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr)}
-			hdl, cnt := newTestHandler(db, &fakePublisher{})
+			c.DB.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr)
+
+			hdl, cnt := newTestHandler(c.DB, &fakePublisher{})
+
+			realtime := &ConnectionResetterMock{}
+			hdl.realtime = realtime
 
 			rec := httptest.NewRecorder()
 
 			hdl.UpdateDocumentTree(rec, newRequest(http.MethodPut, c.Body, c.NoSession, true, true))
 
 			assert.Equal(t, c.RespCode, rec.Code)
-			assert.Len(t, db.BeginTxCalls(), c.BeginTx)
+
+			if c.RespJSON != "" {
+				assert.JSONEq(t, c.RespJSON, rec.Body.String())
+			}
+
+			assert.Len(t, c.DB.BeginTxCalls(), c.BeginTx)
 			assert.Len(t, c.Tx.FetchDocumentCalls(), c.FetchDocument)
-			assert.Len(t, c.Tx.CheckDocumentExistsCalls(), c.CheckDocumentExists)
+			assert.Len(t, c.DB.FetchDocumentRulesCalls(), c.FetchDocumentRules)
 			assert.Len(t, c.Tx.CheckDocumentCycleCalls(), c.CheckDocumentCycle)
 			assert.Len(t, c.Tx.FetchDocumentTreeByDocumentParentIDCalls(), c.FetchDocumentTreeByDocumentParentID)
 			assert.Len(t, c.Tx.UpdateDocumentTreeCalls(), c.UpdateDocumentTree)
@@ -1624,6 +2113,21 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			for _, m := range mm {
 				assert.Equal(t, "org1", m.OrganizationID)
 				assert.Equal(t, []xid.ID{_documentID}, m.DocumentIDs)
+			}
+
+			// a move drops the connections to the document and to every
+			// document that follows its rules.
+			ii := c.DB.FetchInheritingDocumentIDsCalls()
+			require.Len(t, ii, c.ResetConnections)
+
+			rr := realtime.ResetConnectionsCalls()
+			require.Len(t, rr, c.ResetConnections)
+
+			if c.ResetConnections > 0 {
+				assert.Equal(t, _documentID, ii[0].ID)
+				assert.Equal(t, "org1", ii[0].OrganizationID)
+				assert.Equal(t, []xid.ID{_documentID}, rr[0].DocumentIDs)
+				assert.Nil(t, rr[0].UserIDs)
 			}
 
 			if c.Check != nil {
@@ -2101,9 +2605,11 @@ func Test_Handler_SearchDocumentsLegacy(t *testing.T) {
 
 func Test_Handler_CreateDocument(t *testing.T) {
 	validBody := `{"name":"New doc","icon":"mingcute:rocket-fill"}`
-	parentBody := `{"name":"New doc","icon":"mingcute:rocket-fill","parentId":"` + xid.New().String() + `"}`
+	parentID := xid.New()
+	parentBody := `{"name":"New doc","icon":"mingcute:rocket-fill","parentId":"` + parentID.String() + `"}`
 
 	cc := map[string]struct {
+		DB                                  *DBMock
 		Tx                                  *TxMock
 		Queue                               *SearchQueueMock
 		BeginErr                            error
@@ -2111,10 +2617,10 @@ func Test_Handler_CreateDocument(t *testing.T) {
 		Body                                string
 		RespCode                            int
 		RespJSON                            string
+		FetchDocumentRules                  int
 		Committed                           int
 		TreeCbs                             int
 		BeginTx                             int
-		CheckDocumentExists                 int
 		InsertDocument                      int
 		InsertDocumentActivityEntries       int
 		RecordDocumentBranchHistoryEntry    int
@@ -2167,16 +2673,26 @@ func Test_Handler_CreateDocument(t *testing.T) {
 			BeginTx:  1,
 		},
 		"Parent document does not exist": {
-			Tx: &TxMock{
-				CheckDocumentExistsFunc: func(context.Context, xid.ID, string) error {
-					return errutil.ErrNotFound
+			DB: &DBMock{
+				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
+					return access.Rules{}, errutil.ErrNotFound
 				},
 			},
-			Body:                parentBody,
-			RespCode:            http.StatusNotFound,
-			BeginTx:             1,
-			CheckDocumentExists: 1,
-			Rollback:            1,
+			Tx:                 &TxMock{},
+			Body:               parentBody,
+			RespCode:           http.StatusNotFound,
+			FetchDocumentRules: 1,
+		},
+		"Parent the member cannot edit": {
+			DB: &DBMock{
+				FetchOrganizationMemberRoleFunc: stubRole(org.RoleMember),
+				FetchDocumentRulesFunc:          stubRules(access.RoleViewer),
+			},
+			Tx:                 &TxMock{},
+			Body:               parentBody,
+			RespCode:           http.StatusForbidden,
+			RespJSON:           `{"code":"document_access.insufficient_role","message":"your role on this document does not allow this"}`,
+			FetchDocumentRules: 1,
 		},
 		"Error returned by Tx.InsertDocument": {
 			Tx: &TxMock{
@@ -2323,13 +2839,17 @@ func Test_Handler_CreateDocument(t *testing.T) {
 			Rollback:                            1,
 		},
 		"Successful nested creation": {
+			DB: &DBMock{
+				FetchOrganizationMemberRoleFunc: stubRole(org.RoleMember),
+				FetchDocumentRulesFunc:          stubRules(access.RoleEditor),
+			},
 			Tx:                                  insertAwareTx(),
 			Body:                                parentBody,
 			RespCode:                            http.StatusCreated,
+			FetchDocumentRules:                  1,
 			Committed:                           1,
 			TreeCbs:                             1,
 			BeginTx:                             1,
-			CheckDocumentExists:                 1,
 			InsertDocument:                      1,
 			InsertDocumentActivityEntries:       1,
 			RecordDocumentBranchHistoryEntry:    1,
@@ -2365,7 +2885,13 @@ func Test_Handler_CreateDocument(t *testing.T) {
 				queue = &SearchQueueMock{}
 			}
 
-			db := &DBMock{BeginTxFunc: testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr)}
+			db := c.DB
+			if db == nil {
+				db = &DBMock{}
+			}
+
+			db.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr)
+
 			hdl, cnt := newTestHandler(db, &fakePublisher{})
 			hdl.searchQueue = queue
 
@@ -2380,7 +2906,15 @@ func Test_Handler_CreateDocument(t *testing.T) {
 			}
 
 			assert.Len(t, db.BeginTxCalls(), c.BeginTx)
-			assert.Len(t, c.Tx.CheckDocumentExistsCalls(), c.CheckDocumentExists)
+
+			ff := db.FetchDocumentRulesCalls()
+			require.Len(t, ff, c.FetchDocumentRules)
+
+			if c.FetchDocumentRules > 0 {
+				assert.Equal(t, parentID, ff[0].DocumentID)
+				assert.Equal(t, "org1", ff[0].OrganizationID)
+			}
+
 			assert.Len(t, c.Tx.InsertDocumentCalls(), c.InsertDocument)
 			assert.Len(t, c.Tx.InsertDocumentActivityEntriesCalls(), c.InsertDocumentActivityEntries)
 			assert.Len(t, c.Tx.RecordDocumentBranchHistoryEntryCalls(), c.RecordDocumentBranchHistoryEntry)
@@ -2429,21 +2963,40 @@ func Test_Handler_CreateDocument(t *testing.T) {
 }
 
 func Test_Handler_DeleteDocument(t *testing.T) {
+	// subtreeDB serves the document and a subtree whose single page u2
+	// created and whose rules make everyone an editor.
+	subtreeDB := func(role org.Role) *DBMock {
+		return &DBMock{
+			FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
+				return storedDoc(), nil
+			},
+			FetchOrganizationMemberRoleFunc: stubRole(role),
+			FetchSubtreeAccessFunc: func(context.Context, xid.ID, string) (access.Subtree, error) {
+				return access.Subtree{
+					CreatorIDs: []null.String{null.StringFrom("u2")},
+					Rules:      []access.Rules{{Everyone: access.RoleEditor}},
+				}, nil
+			},
+		}
+	}
+
 	cc := map[string]struct {
-		DB             *DBMock
-		Tx             *TxMock
-		Queue          *SearchQueueMock
-		BeginErr       error
-		NoSession      bool
-		OmitDoc        bool
-		RespCode       int
-		Committed      int
-		TreeCbs        int
-		FetchDocument  int
-		BeginTx        int
-		DeleteDocument int
-		Enqueue        int
-		Rollback       int
+		DB                 *DBMock
+		Tx                 *TxMock
+		Queue              *SearchQueueMock
+		BeginErr           error
+		NoSession          bool
+		OmitDoc            bool
+		RespCode           int
+		RespJSON           string
+		Committed          int
+		TreeCbs            int
+		FetchDocument      int
+		FetchSubtreeAccess int
+		BeginTx            int
+		DeleteDocument     int
+		Enqueue            int
+		Rollback           int
 	}{
 		"No session in context": {
 			DB:        &DBMock{},
@@ -2467,41 +3020,66 @@ func Test_Handler_DeleteDocument(t *testing.T) {
 			RespCode:      http.StatusInternalServerError,
 			FetchDocument: 1,
 		},
-		"Error returned by DB.BeginTx": {
+		"Error returned by DB.FetchOrganizationMemberRole": {
 			DB: &DBMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
 					return storedDoc(), nil
+				},
+				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (org.Role, error) {
+					return "", assert.AnError
 				},
 			},
 			Tx:            &TxMock{},
-			BeginErr:      errors.New("boom"),
 			RespCode:      http.StatusInternalServerError,
 			FetchDocument: 1,
-			BeginTx:       1,
 		},
-		"Error returned by Tx.DeleteDocument": {
+		"Error returned by DB.FetchSubtreeAccess": {
 			DB: &DBMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
 					return storedDoc(), nil
 				},
+				FetchSubtreeAccessFunc: func(context.Context, xid.ID, string) (access.Subtree, error) {
+					return access.Subtree{}, assert.AnError
+				},
 			},
+			Tx:                 &TxMock{},
+			RespCode:           http.StatusInternalServerError,
+			FetchDocument:      1,
+			FetchSubtreeAccess: 1,
+		},
+		"Subtree the member neither created nor administers": {
+			DB:                 subtreeDB(org.RoleMember),
+			Tx:                 &TxMock{},
+			RespCode:           http.StatusForbidden,
+			RespJSON:           `{"code":"document_access.restricted_subtree","message":"only admins of every document below, or the person who created them all and can still edit them, can delete this document"}`,
+			FetchDocument:      1,
+			FetchSubtreeAccess: 1,
+		},
+		"Error returned by DB.BeginTx": {
+			DB:                 subtreeDB(org.RoleOwner),
+			Tx:                 &TxMock{},
+			BeginErr:           errors.New("boom"),
+			RespCode:           http.StatusInternalServerError,
+			FetchDocument:      1,
+			FetchSubtreeAccess: 1,
+			BeginTx:            1,
+		},
+		"Error returned by Tx.DeleteDocument": {
+			DB: subtreeDB(org.RoleOwner),
 			Tx: &TxMock{
 				DeleteDocumentFunc: func(context.Context, xid.ID, string) ([]xid.ID, error) {
 					return nil, errors.New("boom")
 				},
 			},
-			RespCode:       http.StatusInternalServerError,
-			FetchDocument:  1,
-			BeginTx:        1,
-			DeleteDocument: 1,
-			Rollback:       1,
+			RespCode:           http.StatusInternalServerError,
+			FetchDocument:      1,
+			FetchSubtreeAccess: 1,
+			BeginTx:            1,
+			DeleteDocument:     1,
+			Rollback:           1,
 		},
 		"Error returned by SearchQueue.Enqueue": {
-			DB: &DBMock{
-				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
-					return storedDoc(), nil
-				},
-			},
+			DB: subtreeDB(org.RoleOwner),
 			Tx: &TxMock{
 				DeleteDocumentFunc: func(context.Context, xid.ID, string) ([]xid.ID, error) {
 					return []xid.ID{_documentID}, nil
@@ -2512,35 +3090,57 @@ func Test_Handler_DeleteDocument(t *testing.T) {
 					return errors.New("boom")
 				},
 			},
-			RespCode:       http.StatusInternalServerError,
-			FetchDocument:  1,
-			BeginTx:        1,
-			DeleteDocument: 1,
-			Enqueue:        1,
-			Rollback:       1,
+			RespCode:           http.StatusInternalServerError,
+			FetchDocument:      1,
+			FetchSubtreeAccess: 1,
+			BeginTx:            1,
+			DeleteDocument:     1,
+			Enqueue:            1,
+			Rollback:           1,
 		},
 		"Error returned by Tx.Commit": {
-			DB: &DBMock{
-				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
-					return storedDoc(), nil
-				},
-			},
+			DB: subtreeDB(org.RoleOwner),
 			Tx: &TxMock{
 				CommitFunc: func() error {
 					return errors.New("boom")
 				},
 			},
-			RespCode:       http.StatusInternalServerError,
-			Committed:      1,
-			FetchDocument:  1,
-			BeginTx:        1,
-			DeleteDocument: 1,
-			Rollback:       1,
+			RespCode:           http.StatusInternalServerError,
+			Committed:          1,
+			FetchDocument:      1,
+			FetchSubtreeAccess: 1,
+			BeginTx:            1,
+			DeleteDocument:     1,
+			Rollback:           1,
 		},
-		"Successful deletion": {
+		"Owner deletes a subtree they did not create": {
+			DB: subtreeDB(org.RoleOwner),
+			Tx: &TxMock{
+				DeleteDocumentFunc: func(_ context.Context, id xid.ID, _ string) ([]xid.ID, error) {
+					return []xid.ID{id}, nil
+				},
+			},
+			RespCode:           http.StatusOK,
+			Committed:          1,
+			TreeCbs:            1,
+			FetchDocument:      1,
+			FetchSubtreeAccess: 1,
+			BeginTx:            1,
+			DeleteDocument:     1,
+			Enqueue:            1,
+			Rollback:           1,
+		},
+		"Successful deletion by the creator of every page": {
 			DB: &DBMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
 					return storedDoc(), nil
+				},
+				FetchOrganizationMemberRoleFunc: stubRole(org.RoleMember),
+				FetchSubtreeAccessFunc: func(context.Context, xid.ID, string) (access.Subtree, error) {
+					return access.Subtree{
+						CreatorIDs: []null.String{null.StringFrom("u1")},
+						Rules:      []access.Rules{{Everyone: access.RoleEditor}},
+					}, nil
 				},
 			},
 			Tx: &TxMock{
@@ -2548,14 +3148,15 @@ func Test_Handler_DeleteDocument(t *testing.T) {
 					return []xid.ID{id}, nil
 				},
 			},
-			RespCode:       http.StatusOK,
-			Committed:      1,
-			TreeCbs:        1,
-			FetchDocument:  1,
-			BeginTx:        1,
-			DeleteDocument: 1,
-			Enqueue:        1,
-			Rollback:       1,
+			RespCode:           http.StatusOK,
+			Committed:          1,
+			TreeCbs:            1,
+			FetchDocument:      1,
+			FetchSubtreeAccess: 1,
+			BeginTx:            1,
+			DeleteDocument:     1,
+			Enqueue:            1,
+			Rollback:           1,
 		},
 	}
 
@@ -2578,7 +3179,21 @@ func Test_Handler_DeleteDocument(t *testing.T) {
 			hdl.DeleteDocument(rec, newRequest(http.MethodDelete, "", c.NoSession, c.OmitDoc, true))
 
 			assert.Equal(t, c.RespCode, rec.Code)
+
+			if c.RespJSON != "" {
+				assert.JSONEq(t, c.RespJSON, rec.Body.String())
+			}
+
 			assert.Len(t, c.DB.FetchDocumentCalls(), c.FetchDocument)
+
+			ss := c.DB.FetchSubtreeAccessCalls()
+			require.Len(t, ss, c.FetchSubtreeAccess)
+
+			if c.FetchSubtreeAccess > 0 {
+				assert.Equal(t, _documentID, ss[0].ID)
+				assert.Equal(t, "org1", ss[0].OrganizationID)
+			}
+
 			assert.Len(t, c.DB.BeginTxCalls(), c.BeginTx)
 			assert.Len(t, c.Tx.DeleteDocumentCalls(), c.DeleteDocument)
 			assert.Len(t, queue.EnqueueCalls(), c.Enqueue)
@@ -2647,6 +3262,7 @@ func Test_Handler_DuplicateDocument(t *testing.T) {
 		// to.
 		CopiedUID                           string
 		FetchDocument                       int
+		FetchDocumentRules                  int
 		BeginTx                             int
 		InsertDocument                      int
 		InsertDocumentActivityEntries       int
@@ -2682,6 +3298,22 @@ func Test_Handler_DuplicateDocument(t *testing.T) {
 			Tx:            &TxMock{},
 			RespCode:      http.StatusInternalServerError,
 			FetchDocument: 1,
+		},
+		"Parent the member cannot edit": {
+			DB: &DBMock{
+				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*documentCore.Document, error) {
+					doc := storedDoc()
+					doc.ParentID = null.ValueFrom(xid.New())
+
+					return doc, nil
+				},
+				FetchOrganizationMemberRoleFunc: stubRole(org.RoleMember),
+				FetchDocumentRulesFunc:          stubRules(access.RoleViewer),
+			},
+			Tx:                 &TxMock{},
+			RespCode:           http.StatusForbidden,
+			FetchDocument:      1,
+			FetchDocumentRules: 1,
 		},
 		"Error returned by DB.BeginTx": {
 			DB: &DBMock{
@@ -2971,8 +3603,7 @@ func Test_Handler_DuplicateDocument(t *testing.T) {
 			assert.Len(t, man.SetUpBranchCalls(), c.SetUpBranch)
 			assert.Equal(t, c.TreeCbs, cnt.tree)
 
-			// the source document has no parent to check.
-			assert.Empty(t, c.Tx.CheckDocumentExistsCalls())
+			assert.Len(t, c.DB.FetchDocumentRulesCalls(), c.FetchDocumentRules)
 
 			assert.Len(t, c.DB.FetchDocumentFileCalls(), c.Copies)
 			assert.Len(t, c.DB.InsertDocumentFileCalls(), c.Copies)
@@ -3069,6 +3700,19 @@ func Test_Handler_copyDocumentFiles(t *testing.T) {
 			Files:             map[string]string{"old-1": "new-1"},
 			FetchDocumentFile: 1,
 		},
+		"File of another document": {
+			DB: &DBMock{
+				FetchDocumentFileFunc: func(_ context.Context, id, organizationID string) (*file.File, error) {
+					other := xid.New()
+					f := file.NewFile(id, file.LocationComment, file.Key(organizationID, other, id), other, organizationID, "shot.png", 1024, "image/png")
+
+					return &f, nil
+				},
+			},
+			Storer:            &StorerMock{},
+			Files:             map[string]string{"old-1": "new-1"},
+			FetchDocumentFile: 1,
+		},
 		"Error returned by DB.InsertDocumentFile": {
 			DB: func() *DBMock {
 				db := fileDB()
@@ -3112,7 +3756,7 @@ func Test_Handler_copyDocumentFiles(t *testing.T) {
 			hdl, _ := newTestHandler(c.DB, &fakePublisher{})
 			hdl.storer = c.Storer
 
-			hdl.copyDocumentFiles(t.Context(), c.Files, toDocumentID, "org1")
+			hdl.copyDocumentFiles(t.Context(), c.Files, _documentID, toDocumentID, "org1")
 
 			assert.Len(t, c.DB.FetchDocumentFileCalls(), c.FetchDocumentFile)
 
@@ -3414,6 +4058,123 @@ func Test_moveDocumentToTop(t *testing.T) {
 			}
 
 			assert.Equal(t, c.Updated, ids)
+		})
+	}
+}
+
+func Test_Handler_resetDocumentConnections(t *testing.T) {
+	ids := []xid.ID{_documentID, xid.New()}
+
+	cc := map[string]struct {
+		FetchErr         error
+		ResetErr         error
+		ResetConnections int
+		Log              string
+	}{
+		"Error returned by DB.FetchInheritingDocumentIDs": {
+			FetchErr: assert.AnError,
+			Log:      "cannot fetch the documents whose connections to reset",
+		},
+		"Error returned by ConnectionResetter.ResetConnections": {
+			ResetErr:         assert.AnError,
+			ResetConnections: 1,
+			Log:              "cannot reset document connections",
+		},
+		"Successful reset": {
+			ResetConnections: 1,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			var buf bytes.Buffer
+
+			db := &DBMock{
+				FetchInheritingDocumentIDsFunc: func(context.Context, xid.ID, string) ([]xid.ID, error) {
+					return ids, c.FetchErr
+				},
+			}
+			realtime := &ConnectionResetterMock{
+				ResetConnectionsFunc: func(context.Context, []xid.ID, []string) error {
+					return c.ResetErr
+				},
+			}
+			hdl, _ := newTestHandler(db, &fakePublisher{})
+			hdl.log = slog.New(slog.NewTextHandler(&buf, nil))
+			hdl.realtime = realtime
+
+			// the request is gone, but the reset still runs.
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+
+			hdl.resetDocumentConnections(ctx, _documentID, "org1")
+
+			ff := db.FetchInheritingDocumentIDsCalls()
+			require.Len(t, ff, 1)
+			assert.NoError(t, ff[0].Ctx.Err())
+			assert.Equal(t, _documentID, ff[0].ID)
+			assert.Equal(t, "org1", ff[0].OrganizationID)
+
+			rr := realtime.ResetConnectionsCalls()
+			require.Len(t, rr, c.ResetConnections)
+
+			if c.ResetConnections > 0 {
+				assert.NoError(t, rr[0].Ctx.Err())
+				assert.Equal(t, ids, rr[0].DocumentIDs)
+				assert.Nil(t, rr[0].UserIDs)
+			}
+
+			if c.Log == "" {
+				assert.Empty(t, buf.String())
+
+				return
+			}
+
+			assert.Contains(t, buf.String(), c.Log)
+		})
+	}
+}
+
+func Test_extractDocumentRole(t *testing.T) {
+	cc := map[string]struct {
+		// Value is what the context holds under the role key, nothing
+		// when nil.
+		Value  any
+		Result access.Role
+		Err    error
+	}{
+		"Context without a role": {
+			Err: ErrNoDocumentRole,
+		},
+		"Context with a value of another type": {
+			Value: "editor",
+			Err:   ErrNoDocumentRole,
+		},
+		"Context with a role": {
+			Value:  access.RoleEditor,
+			Result: access.RoleEditor,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := t.Context()
+			if c.Value != nil {
+				ctx = context.WithValue(ctx, _contextKeyDocumentRole, c.Value)
+			}
+
+			role, err := extractDocumentRole(ctx)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, role)
 		})
 	}
 }

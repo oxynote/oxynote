@@ -793,10 +793,10 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		expect(showToastMessageMock).not.toHaveBeenCalled()
 	})
 
-	it("shows a viewer the read-only page without a warning", async ({
+	it("shows a member the read-only page without a warning", async ({
 		expect,
 	}) => {
-		seedAuthOrganization(organization("viewer"))
+		seedAuthOrganization(organization("member"))
 		await mountContainer()
 
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
@@ -809,10 +809,10 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	it("reads the role again once a connection comes back", async ({
 		expect,
 	}) => {
-		seedAuthOrganization(organization("viewer"))
+		seedAuthOrganization(organization("member"))
 		const reads = mockAuthEndpoint(
 			"organization/get-full-organization",
-			() => organization("editor"),
+			() => organization("owner"),
 			"GET",
 		)
 		await mountContainer()
@@ -828,13 +828,13 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		expect(showToastMessageMock).not.toHaveBeenCalled()
 	})
 
-	it("holds the warning back from an editor who comes back as a viewer", async ({
+	it("holds the warning back from an owner who comes back as a member", async ({
 		expect,
 	}) => {
-		seedAuthOrganization(organization("editor"))
+		seedAuthOrganization(organization("owner"))
 		const reads = mockAuthEndpoint(
 			"organization/get-full-organization",
-			() => organization("viewer"),
+			() => organization("member"),
 			"GET",
 		)
 		await mountContainer()
@@ -854,10 +854,10 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	it("holds the warning back until the latest role read has answered", async ({
 		expect,
 	}) => {
-		seedAuthOrganization(organization("editor"))
+		seedAuthOrganization(organization("owner"))
 		mockAuthEndpoint(
 			"organization/get-full-organization",
-			() => organization("viewer"),
+			() => organization("member"),
 			"GET",
 		)
 		await mountContainer()
@@ -877,10 +877,10 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	it("warns once when the connection turns read-only again during the role read", async ({
 		expect,
 	}) => {
-		seedAuthOrganization(organization("editor"))
+		seedAuthOrganization(organization("owner"))
 		mockAuthEndpoint(
 			"organization/get-full-organization",
-			() => organization("editor"),
+			() => organization("owner"),
 			"GET",
 		)
 		await mountContainer()
@@ -897,13 +897,13 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		expect(showToastMessageMock).toHaveBeenCalledTimes(1)
 	})
 
-	it("warns an editor whose connection comes back read-only for another reason", async ({
+	it("warns an owner whose connection comes back read-only for another reason", async ({
 		expect,
 	}) => {
-		seedAuthOrganization(organization("editor"))
+		seedAuthOrganization(organization("owner"))
 		mockAuthEndpoint(
 			"organization/get-full-organization",
-			() => organization("editor"),
+			() => organization("owner"),
 			"GET",
 		)
 		await mountContainer()

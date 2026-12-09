@@ -22,10 +22,11 @@ const emit = defineEmits<{
 }>()
 
 const { isEditable } = useEditorMeta()
-const { canRoleManage } = useAuthSession()
+const { canManage } = useAccessAPI()
 const { fetchDataSources } = useDataSourceAPI()
 const editorStore = useEditorStore()
 
+const canManageDataSources = canManage("data-sources")
 const isEditingDisabled = computed(() => {
 	return !isEditable.value || editorStore.reviewableDiffActive
 })
@@ -159,9 +160,9 @@ function handleDataSourceSelection(dataSourceId: string) {
 						</ShadcnUiEmptyDescription>
 					</ShadcnUiEmptyHeader>
 				</ShadcnUiEmpty>
-				<ShadcnUiDropdownMenuSeparator v-if="canRoleManage" />
+				<ShadcnUiDropdownMenuSeparator v-if="canManageDataSources" />
 				<ShadcnUiDropdownMenuItem
-					v-if="canRoleManage"
+					v-if="canManageDataSources"
 					@click="emit('open-settings')"
 				>
 					<Icon name="mingcute:add-line" class="shrink-0" />

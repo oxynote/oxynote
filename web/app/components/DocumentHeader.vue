@@ -20,7 +20,6 @@ const {
 	toggleCompactView,
 } = useEditorMeta()
 const editorStore = useEditorStore()
-const { canRoleEdit } = useAuthSession()
 const { isAssistantEnabled } = useCapabilitiesAPI()
 const { useFetchDocumentBranchesByDocId } = useDocumentAPI()
 const fetchBranches = useFetchDocumentBranchesByDocId(
@@ -297,7 +296,7 @@ function activateBranch(branch: "default" | "draft") {
 								</ShadcnUiDropdownMenuItem>
 							</ShadcnUiDropdownMenuContent>
 						</ShadcnUiDropdownMenu>
-						<ShadcnUiTooltip v-if="canRoleEdit" :delay-duration="600">
+						<ShadcnUiTooltip :delay-duration="600">
 							<ShadcnUiTooltipTrigger as-child>
 								<ShadcnUiButton
 									variant="ghost"
@@ -336,9 +335,7 @@ function activateBranch(branch: "default" | "draft") {
 								</div>
 							</ShadcnUiTooltipContent>
 						</ShadcnUiTooltip>
-						<ShadcnUiDropdownMenu
-							v-if="canRoleEdit || editorStore.compactViewAvailable"
-						>
+						<ShadcnUiDropdownMenu>
 							<ShadcnUiDropdownMenuTrigger as-child>
 								<ShadcnUiButton
 									variant="ghost"
@@ -375,10 +372,7 @@ function activateBranch(branch: "default" | "draft") {
 										}}
 									</span>
 								</ShadcnUiDropdownMenuItem>
-								<ShadcnUiDropdownMenuItem
-									v-if="canRoleEdit"
-									@click="requestToggleReviewability"
-								>
+								<ShadcnUiDropdownMenuItem @click="requestToggleReviewability">
 									<Icon
 										:name="
 											isReviewable
@@ -398,19 +392,13 @@ function activateBranch(branch: "default" | "draft") {
 										}}
 									</span>
 								</ShadcnUiDropdownMenuItem>
-								<ShadcnUiDropdownMenuItem
-									v-if="canRoleEdit"
-									@click="emit('duplicate-document')"
-								>
+								<ShadcnUiDropdownMenuItem @click="emit('duplicate-document')">
 									<Icon name="mingcute:copy-2-line" />
 									<span>
 										{{ $t("editor.navbar.document-options.duplicate.title") }}
 									</span>
 								</ShadcnUiDropdownMenuItem>
-								<ShadcnUiDropdownMenuItem
-									v-if="canRoleEdit"
-									@click="emit('delete-document')"
-								>
+								<ShadcnUiDropdownMenuItem @click="emit('delete-document')">
 									<Icon name="lucide:trash-2" />
 									<span>
 										{{ $t("editor.navbar.document-options.delete.title") }}

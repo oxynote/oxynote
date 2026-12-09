@@ -46,7 +46,7 @@ const emit = defineEmits<{
 const config = useRuntimeConfig()
 const documentHookAPI = useDocumentHookAPI()
 const { t } = useI18n({ useScope: "global" })
-const { fetchAuthSession, fetchOrganization, canRoleEdit } = useAuthSession()
+const { fetchAuthSession, fetchOrganization, canRoleManage } = useAuthSession()
 const editorStore = useEditorStore()
 const { useFetchDocumentBranchesByDocId } = useDocumentAPI()
 const fetchBranches = useFetchDocumentBranchesByDocId(
@@ -104,11 +104,11 @@ const activeBranchProvider = computed<BranchProviderEntry | null>(() => {
 const activeBranchReadOnly = computed(
 	() => activeBranchProvider.value?.readOnly.value ?? false,
 )
-// a viewer's connection is always read-only, so only an editor's can be
-// unexpected
+// an owner may edit every page, so only an owner's read-only connection is
+// unexpected. A member's may be read-only because of the page's access.
 const unexpectedReadOnly = computed(
 	() =>
-		canRoleEdit.value &&
+		canRoleManage.value &&
 		!!activeBranch.value &&
 		!activeBranch.value.protected &&
 		activeBranchReadOnly.value,
@@ -325,9 +325,9 @@ watch(unexpectedReadOnly, async (readOnly, _, onCleanup) => {
 		latest.abort()
 	})
 
-	// a demoted editor's connection comes back read-only before the role
+	// a demoted owner's connection comes back read-only before the role
 	// read that its reconnect started has answered. So the warning waits for
-	// that read, and shows only if the user may still edit. Another
+	// that read, and shows only if the user is still an owner. Another
 	// reconnect can replace the read while it runs, so wait for the latest.
 	let read: Promise<unknown>
 	do {

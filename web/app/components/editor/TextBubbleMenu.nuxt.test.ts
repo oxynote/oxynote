@@ -13,18 +13,11 @@ import Strike from "@tiptap/extension-strike"
 import Text from "@tiptap/extension-text"
 import Underline from "@tiptap/extension-underline"
 import { enableAutoUnmount, type VueWrapper } from "@vue/test-utils"
-import { afterEach, beforeEach, describe, it } from "vitest"
+import { afterEach, describe, it } from "vitest"
 import TextBubbleMenu from "./TextBubbleMenu.vue"
 import { CommentMark } from "./comments/comment-mark"
 import LinkCreateMenu from "./link/LinkCreateMenu.vue"
-import { clearQueryCache } from "~/composables/api/test-helpers"
-import {
-	at,
-	renderedIconNames,
-	seedAuthOrganization,
-	seedAuthSession,
-	t,
-} from "~/components/test-helpers"
+import { at, renderedIconNames, t } from "~/components/test-helpers"
 
 let editor: Editor | null = null
 
@@ -253,59 +246,6 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 		})
 
 		expect(shouldShow(wrapper, target)).toBe(true)
-	})
-
-	// the role is read from the auth cache, which every mount shares
-	describe("for a viewer", { concurrent: false }, () => {
-		beforeEach(() => {
-			seedAuthSession({ id: "u1" })
-			seedAuthOrganization({ members: [{ userId: "u1", role: "viewer" }] })
-		})
-
-		afterEach(clearQueryCache)
-
-		it("shows no diff menu, since its only action is a comment", async ({
-			expect,
-		}) => {
-			const target = makeMenuEditor("<p>hello world</p>")
-			selectAll(target)
-			const wrapper = await mountMenu(target, {
-				diffContext: { positionMap: [] },
-			})
-
-			expect(shouldShow(wrapper, target)).toBe(false)
-			expect(wrapper.findAll("button")).toHaveLength(0)
-		})
-
-		it("keeps the formatting menu outside a diff", async ({ expect }) => {
-			const target = makeMenuEditor("<p>hello world</p>")
-			selectAll(target)
-			const wrapper = await mountMenu(target)
-
-			expect(shouldShow(wrapper, target)).toBe(true)
-		})
-	})
-
-	describe("when the role changes", { concurrent: false }, () => {
-		afterEach(clearQueryCache)
-
-		it("removes an open diff menu once the role turns to viewer", async ({
-			expect,
-		}) => {
-			seedAuthSession({ id: "u1" })
-			seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
-			const target = makeMenuEditor("<p>hello world</p>")
-			selectAll(target)
-			const wrapper = await mountMenu(target, {
-				diffContext: { positionMap: [] },
-			})
-			expect(wrapper.findAll("button")).toHaveLength(1)
-
-			seedAuthOrganization({ members: [{ userId: "u1", role: "viewer" }] })
-			await nextTick()
-
-			expect(wrapper.findAll("button")).toHaveLength(0)
-		})
 	})
 
 	it("stays invisible until the menu is positioned", async ({ expect }) => {

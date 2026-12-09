@@ -17,8 +17,10 @@ import {
 	clearTeleportedOverlays,
 	emitFrom,
 	findButtonByText,
+	mockResourceManagers,
 	seedAuthOrganization,
 	seedAuthSession,
+	settleMutations,
 	t,
 } from "~/components/test-helpers"
 import {
@@ -497,16 +499,34 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 		)
 	})
 
-	it("tells a member who is not an admin to ask one for a data source", async ({
+	it("tells a member who does not manage data sources to ask an owner for one", async ({
 		expect,
 	}) => {
 		seedAuthSession({ id: "u1" })
-		seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
+		seedAuthOrganization({ members: [{ userId: "u1", role: "member" }] })
+		const accessCalls = mockResourceManagers()
 		const wrapper = await mountSidebar()
+		await settleMutations()
 
-		expect(
-			wrapper.getComponent(DataSourceSelect).props("emptyDescription"),
-		).toBe(t("editor.metrics.config.data-source-empty-description-non-admin"))
+		expect
+			.soft(wrapper.getComponent(DataSourceSelect).props("emptyDescription"))
+			.toBe(t("editor.metrics.config.data-source-empty-description-non-admin"))
+		expect.soft(accessCalls).toHaveLength(1)
+	})
+
+	it("tells a member who manages data sources to connect one", async ({
+		expect,
+	}) => {
+		seedAuthSession({ id: "u1" })
+		seedAuthOrganization({ members: [{ userId: "u1", role: "member" }] })
+		const accessCalls = mockResourceManagers(["data-sources"])
+		const wrapper = await mountSidebar()
+		await settleMutations()
+
+		expect
+			.soft(wrapper.getComponent(DataSourceSelect).props("emptyDescription"))
+			.toBe(t("editor.metrics.config.data-source-empty-description"))
+		expect.soft(accessCalls).toHaveLength(1)
 	})
 
 	it("lets both data source pickers of a diff offer only metric sources", async ({

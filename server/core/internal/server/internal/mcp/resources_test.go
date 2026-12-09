@@ -107,10 +107,10 @@ func Test_Handler_addResources(t *testing.T) {
 
 			man := &ManagerMock{
 				ToolSetFunc: func(string, activity.Actor, org.Role) *tools.Set {
-					return stubSet(&toolsMock.DB{}, org.RoleEditor)
+					return stubSet(&toolsMock.DB{}, org.RoleMember)
 				},
 			}
-			hdl := prepHandler(t, stubRoleSession(t, c.Scopes, org.RoleEditor), man, c.DB)
+			hdl := prepHandler(t, stubRoleSession(t, c.Scopes, org.RoleMember), man, c.DB)
 
 			code, payload := rpc(t, hdl, `{"jsonrpc":"2.0","id":1,"method":"resources/list","params":{}}`)
 			require.Equal(t, http.StatusOK, code)
@@ -251,7 +251,7 @@ func Test_Handler_readDocument(t *testing.T) {
 
 			hdl := &Handler{log: slog.New(slog.DiscardHandler)}
 
-			res, err := hdl.readDocument(stubSet(c.ToolsDB, org.RoleEditor))(t.Context(), &mcp.ReadResourceRequest{
+			res, err := hdl.readDocument(stubSet(c.ToolsDB, org.RoleMember))(t.Context(), &mcp.ReadResourceRequest{
 				Params: &mcp.ReadResourceParams{URI: c.URI},
 			})
 

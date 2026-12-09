@@ -455,9 +455,9 @@ describe("<DocumentImportModal>", { concurrent: false }, () => {
 			key: "too-much-text",
 		},
 		{
-			name: "a role refusal",
+			name: "a role refusal on the parent page",
 			status: 403,
-			code: "member.forbidden",
+			code: "document_access.insufficient_role",
 			key: "role",
 		},
 		{

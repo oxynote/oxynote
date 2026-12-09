@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jarcoal/httpmock"
+	accessCore "github.com/oxynote/oxynote/server/core/internal/access"
 	githubCore "github.com/oxynote/oxynote/server/core/internal/apps/github"
 	slackCore "github.com/oxynote/oxynote/server/core/internal/apps/slack"
 	orgCore "github.com/oxynote/oxynote/server/core/internal/org"
@@ -123,134 +124,135 @@ func Test_Server_httpRouter(t *testing.T) {
 	assert.True(t, routes["GET /api/*/documents/{documentId}/branches/"])
 }
 
-// Every route under the session surface names the least role it needs.
+// Every route under the session surface names the gate it sits behind.
 // A route missing from the table fails the test, so a new route cannot
-// ship without a decision.
+// ship without a decision. Delete, duplicate and the access rule writes
+// check the rest of their access in the handler.
 func Test_Server_router(t *testing.T) {
 	t.Parallel()
 
-	least := map[string]orgCore.Role{
-		"DELETE /access-groups/{groupId}/":                                       orgCore.RoleAdmin,
-		"DELETE /data-sources/{dataSourceId}/":                                   orgCore.RoleAdmin,
-		"DELETE /documents/{documentId}/":                                        orgCore.RoleEditor,
-		"DELETE /documents/{documentId}/access/rules/":                           orgCore.RoleViewer,
-		"DELETE /documents/{documentId}/branches/{branchId}/reviewers/":          orgCore.RoleEditor,
-		"DELETE /documents/{documentId}/branches/{branchId}/tags/{tagId}":        orgCore.RoleEditor,
-		"DELETE /documents/{documentId}/comments/{commentId}/":                   orgCore.RoleEditor,
-		"DELETE /documents/{documentId}/comments/{commentId}/replies/{replyId}/": orgCore.RoleEditor,
-		"DELETE /documents/{documentId}/hooks/{hookId}/":                         orgCore.RoleEditor,
-		"DELETE /github/":                                                        orgCore.RoleAdmin,
-		"DELETE /slack/":                                                         orgCore.RoleAdmin,
-		"DELETE /slack/users/":                                                   orgCore.RoleViewer,
-		"DELETE /tags/{tagId}":                                                   orgCore.RoleEditor,
-		"DELETE /variables/groups/{groupId}":                                     orgCore.RoleEditor,
-		"DELETE /variables/{variableId}/":                                        orgCore.RoleEditor,
-		"DELETE /variables/{variableId}/value":                                   orgCore.RoleViewer,
-		"GET /access/resources/":                                                 orgCore.RoleViewer,
-		"GET /access-groups/":                                                    orgCore.RoleViewer,
-		"GET /ai/chat":                                                           orgCore.RoleViewer,
-		"GET /capabilities":                                                      orgCore.RoleViewer,
-		"GET /data-sources/":                                                     orgCore.RoleViewer,
-		"GET /data-sources/{dataSourceId}/":                                      orgCore.RoleViewer,
-		"GET /data-sources/{dataSourceId}/connection":                            orgCore.RoleAdmin,
-		"GET /data-sources/{dataSourceId}/logs/":                                 orgCore.RoleViewer,
-		"GET /data-sources/{dataSourceId}/logs/fields/":                          orgCore.RoleViewer,
-		"GET /data-sources/{dataSourceId}/logs/fields/{field}/values":            orgCore.RoleViewer,
-		"GET /data-sources/{dataSourceId}/logs/volume":                           orgCore.RoleViewer,
-		"GET /data-sources/{dataSourceId}/metrics/labels/":                       orgCore.RoleViewer,
-		"GET /data-sources/{dataSourceId}/metrics/labels/{label}/values":         orgCore.RoleViewer,
-		"GET /data-sources/{dataSourceId}/metrics/metadata":                      orgCore.RoleViewer,
-		"GET /data-sources/{dataSourceId}/metrics/series":                        orgCore.RoleViewer,
-		"GET /data-sources/{dataSourceId}/query":                                 orgCore.RoleViewer,
-		"GET /data-sources/{dataSourceId}/sql/metadata":                          orgCore.RoleViewer,
-		"GET /data-sources/{dataSourceId}/sql/query-labels":                      orgCore.RoleViewer,
-		"GET /documents/recent":                                                  orgCore.RoleViewer,
-		"GET /documents/search":                                                  orgCore.RoleViewer,
-		"GET /documents/search/legacy":                                           orgCore.RoleViewer,
-		"GET /documents/tree/":                                                   orgCore.RoleViewer,
-		"GET /documents/{documentId}/access":                                     orgCore.RoleViewer,
-		"GET /documents/{documentId}/access/rules/":                              orgCore.RoleViewer,
-		"GET /documents/{documentId}/branches/":                                  orgCore.RoleViewer,
-		"GET /documents/{documentId}/branches/{branchId}/activity":               orgCore.RoleViewer,
-		"GET /documents/{documentId}/branches/{branchId}/reviewers/":             orgCore.RoleViewer,
-		"GET /documents/{documentId}/branches/{branchId}/search":                 orgCore.RoleViewer,
-		"GET /documents/{documentId}/branches/{branchId}/tags/":                  orgCore.RoleViewer,
-		"GET /documents/{documentId}/branches/{branchId}/views":                  orgCore.RoleViewer,
-		"GET /documents/{documentId}/comments/":                                  orgCore.RoleViewer,
-		"GET /documents/{documentId}/comments/{commentId}/":                      orgCore.RoleViewer,
-		"GET /documents/{documentId}/files/{ref}":                                orgCore.RoleViewer,
-		"GET /documents/{documentId}/hooks/":                                     orgCore.RoleViewer,
-		"GET /documents/{documentId}/maintainers":                                orgCore.RoleViewer,
-		"GET /github/":                                                           orgCore.RoleViewer,
-		"GET /github/connect":                                                    orgCore.RoleAdmin,
-		"GET /github/install":                                                    orgCore.RoleAdmin,
-		"GET /github/repositories/":                                              orgCore.RoleViewer,
-		"GET /github/repositories/{repository}/branches":                         orgCore.RoleViewer,
-		"GET /github/repositories/{repository}/tree":                             orgCore.RoleViewer,
-		"GET /notifications/":                                                    orgCore.RoleViewer,
-		"GET /notifications/count":                                               orgCore.RoleViewer,
-		"GET /organizations/logo/":                                               orgCore.RoleViewer,
-		"GET /releases/latest":                                                   orgCore.RoleViewer,
-		"GET /slack/":                                                            orgCore.RoleViewer,
-		"GET /slack/connect":                                                     orgCore.RoleAdmin,
-		"GET /slack/install":                                                     orgCore.RoleAdmin,
-		"GET /slack/messages":                                                    orgCore.RoleViewer,
-		"GET /slack/users/":                                                      orgCore.RoleViewer,
-		"GET /slack/users/link":                                                  orgCore.RoleViewer,
-		"GET /tags/tree/":                                                        orgCore.RoleViewer,
-		"GET /users/spotlights":                                                  orgCore.RoleViewer,
-		"GET /users/{userId}/image":                                              orgCore.RoleViewer,
-		"GET /variables/tree/":                                                   orgCore.RoleViewer,
-		"POST /access-groups/":                                                   orgCore.RoleAdmin,
-		"POST /data-sources/":                                                    orgCore.RoleAdmin,
-		"POST /documents/":                                                       orgCore.RoleEditor,
-		"POST /documents/import":                                                 orgCore.RoleEditor,
-		"POST /documents/{documentId}/branches/{branchId}/blocks/{blockUid}/run": orgCore.RoleViewer,
-		"POST /documents/{documentId}/branches/{branchId}/reviewers/":            orgCore.RoleEditor,
-		"POST /documents/{documentId}/branches/{branchId}/tags/":                 orgCore.RoleEditor,
-		"POST /documents/{documentId}/branches/{branchId}/views":                 orgCore.RoleViewer,
-		"POST /documents/{documentId}/comments/":                                 orgCore.RoleEditor,
-		"POST /documents/{documentId}/comments/{commentId}/replies/":             orgCore.RoleEditor,
-		"POST /documents/{documentId}/duplicate":                                 orgCore.RoleEditor,
-		"POST /documents/{documentId}/files/":                                    orgCore.RoleEditor,
-		"POST /documents/{documentId}/hooks/":                                    orgCore.RoleEditor,
-		"POST /tags/":                                                            orgCore.RoleEditor,
-		"POST /variables/":                                                       orgCore.RoleEditor,
-		"POST /variables/groups/":                                                orgCore.RoleEditor,
-		"PUT /access/resources/{resource}":                                       orgCore.RoleAdmin,
-		"PUT /access-groups/{groupId}/":                                          orgCore.RoleAdmin,
-		"PUT /access-groups/{groupId}/members":                                   orgCore.RoleAdmin,
-		"PUT /data-sources/{dataSourceId}/":                                      orgCore.RoleAdmin,
-		"PUT /documents/tree/":                                                   orgCore.RoleEditor,
-		"PUT /documents/{documentId}/access/rules/":                              orgCore.RoleViewer,
-		"PUT /documents/{documentId}/branches/{branchId}/review-approve":         orgCore.RoleViewer,
-		"PUT /documents/{documentId}/comments/{commentId}/":                      orgCore.RoleEditor,
-		"PUT /documents/{documentId}/comments/{commentId}/replies/{replyId}/":    orgCore.RoleEditor,
-		"PUT /documents/{documentId}/comments/{commentId}/status":                orgCore.RoleEditor,
-		"PUT /documents/{documentId}/hooks/{hookId}/":                            orgCore.RoleEditor,
-		"PUT /documents/{documentId}/hooks/{hookId}/reset":                       orgCore.RoleEditor,
-		"PUT /notifications/read-status":                                         orgCore.RoleViewer,
-		"PUT /organizations/logo/":                                               orgCore.RoleAdmin,
-		"PUT /slack/users/settings":                                              orgCore.RoleViewer,
-		"PUT /tags/tree/":                                                        orgCore.RoleEditor,
-		"PUT /tags/{tagId}":                                                      orgCore.RoleEditor,
-		"PUT /tags/{tagId}/visibility":                                           orgCore.RoleViewer,
-		"PUT /users/image":                                                       orgCore.RoleViewer,
-		"PUT /users/spotlights":                                                  orgCore.RoleViewer,
-		"PUT /variables/groups/tree":                                             orgCore.RoleEditor,
-		"PUT /variables/groups/{groupId}":                                        orgCore.RoleEditor,
-		"PUT /variables/tree/":                                                   orgCore.RoleEditor,
-		"PUT /variables/{variableId}/":                                           orgCore.RoleEditor,
-		"PUT /variables/{variableId}/default":                                    orgCore.RoleEditor,
-		"PUT /variables/{variableId}/value":                                      orgCore.RoleViewer,
+	cc := map[string]struct {
+		Gate gate
+	}{
+		"DELETE /access-groups/{groupId}/":                                       {Gate: _gateOwner},
+		"DELETE /data-sources/{dataSourceId}/":                                   {Gate: _gateDataSourceManager},
+		"DELETE /documents/{documentId}/":                                        {Gate: _gateDocumentViewer},
+		"DELETE /documents/{documentId}/access/rules/":                           {Gate: _gateDocumentViewer},
+		"DELETE /documents/{documentId}/branches/{branchId}/reviewers/":          {Gate: _gateDocumentEditor},
+		"DELETE /documents/{documentId}/branches/{branchId}/tags/{tagId}":        {Gate: _gateDocumentEditor},
+		"DELETE /documents/{documentId}/comments/{commentId}/":                   {Gate: _gateDocumentEditor},
+		"DELETE /documents/{documentId}/comments/{commentId}/replies/{replyId}/": {Gate: _gateDocumentEditor},
+		"DELETE /documents/{documentId}/hooks/{hookId}/":                         {Gate: _gateDocumentEditor},
+		"DELETE /github/":                                                        {Gate: _gateOwner},
+		"DELETE /slack/":                                                         {Gate: _gateOwner},
+		"DELETE /slack/users/":                                                   {Gate: _gateMember},
+		"DELETE /tags/{tagId}":                                                   {Gate: _gateTagManager},
+		"DELETE /variables/groups/{groupId}":                                     {Gate: _gateVariableManager},
+		"DELETE /variables/{variableId}/":                                        {Gate: _gateVariableManager},
+		"DELETE /variables/{variableId}/value":                                   {Gate: _gateMember},
+		"GET /access-groups/":                                                    {Gate: _gateMember},
+		"GET /access/resources/":                                                 {Gate: _gateMember},
+		"GET /ai/chat":                                                           {Gate: _gateMember},
+		"GET /capabilities":                                                      {Gate: _gateMember},
+		"GET /data-sources/":                                                     {Gate: _gateMember},
+		"GET /data-sources/{dataSourceId}/":                                      {Gate: _gateMember},
+		"GET /data-sources/{dataSourceId}/connection":                            {Gate: _gateDataSourceManager},
+		"GET /data-sources/{dataSourceId}/logs/":                                 {Gate: _gateMember},
+		"GET /data-sources/{dataSourceId}/logs/fields/":                          {Gate: _gateMember},
+		"GET /data-sources/{dataSourceId}/logs/fields/{field}/values":            {Gate: _gateMember},
+		"GET /data-sources/{dataSourceId}/logs/volume":                           {Gate: _gateMember},
+		"GET /data-sources/{dataSourceId}/metrics/labels/":                       {Gate: _gateMember},
+		"GET /data-sources/{dataSourceId}/metrics/labels/{label}/values":         {Gate: _gateMember},
+		"GET /data-sources/{dataSourceId}/metrics/metadata":                      {Gate: _gateMember},
+		"GET /data-sources/{dataSourceId}/metrics/series":                        {Gate: _gateMember},
+		"GET /data-sources/{dataSourceId}/query":                                 {Gate: _gateMember},
+		"GET /data-sources/{dataSourceId}/sql/metadata":                          {Gate: _gateMember},
+		"GET /data-sources/{dataSourceId}/sql/query-labels":                      {Gate: _gateMember},
+		"GET /documents/recent":                                                  {Gate: _gateMember},
+		"GET /documents/search":                                                  {Gate: _gateMember},
+		"GET /documents/search/legacy":                                           {Gate: _gateMember},
+		"GET /documents/tree/":                                                   {Gate: _gateMember},
+		"GET /documents/{documentId}/access":                                     {Gate: _gateDocumentViewer},
+		"GET /documents/{documentId}/access/rules/":                              {Gate: _gateDocumentViewer},
+		"GET /documents/{documentId}/branches/":                                  {Gate: _gateDocumentViewer},
+		"GET /documents/{documentId}/branches/{branchId}/activity":               {Gate: _gateDocumentViewer},
+		"GET /documents/{documentId}/branches/{branchId}/reviewers/":             {Gate: _gateDocumentViewer},
+		"GET /documents/{documentId}/branches/{branchId}/search":                 {Gate: _gateDocumentViewer},
+		"GET /documents/{documentId}/branches/{branchId}/tags/":                  {Gate: _gateDocumentViewer},
+		"GET /documents/{documentId}/branches/{branchId}/views":                  {Gate: _gateDocumentViewer},
+		"GET /documents/{documentId}/comments/":                                  {Gate: _gateDocumentViewer},
+		"GET /documents/{documentId}/comments/{commentId}/":                      {Gate: _gateDocumentViewer},
+		"GET /documents/{documentId}/files/{ref}":                                {Gate: _gateDocumentViewer},
+		"GET /documents/{documentId}/hooks/":                                     {Gate: _gateDocumentViewer},
+		"GET /documents/{documentId}/maintainers":                                {Gate: _gateDocumentViewer},
+		"GET /github/":                                                           {Gate: _gateMember},
+		"GET /github/connect":                                                    {Gate: _gateOwner},
+		"GET /github/install":                                                    {Gate: _gateOwner},
+		"GET /github/repositories/":                                              {Gate: _gateMember},
+		"GET /github/repositories/{repository}/branches":                         {Gate: _gateMember},
+		"GET /github/repositories/{repository}/tree":                             {Gate: _gateMember},
+		"GET /notifications/":                                                    {Gate: _gateMember},
+		"GET /notifications/count":                                               {Gate: _gateMember},
+		"GET /organizations/logo/":                                               {Gate: _gateMember},
+		"GET /releases/latest":                                                   {Gate: _gateMember},
+		"GET /slack/":                                                            {Gate: _gateMember},
+		"GET /slack/connect":                                                     {Gate: _gateOwner},
+		"GET /slack/install":                                                     {Gate: _gateOwner},
+		"GET /slack/messages":                                                    {Gate: _gateMember},
+		"GET /slack/users/":                                                      {Gate: _gateMember},
+		"GET /slack/users/link":                                                  {Gate: _gateMember},
+		"GET /tags/tree/":                                                        {Gate: _gateMember},
+		"GET /users/spotlights":                                                  {Gate: _gateMember},
+		"GET /users/{userId}/image":                                              {Gate: _gateMember},
+		"GET /variables/tree/":                                                   {Gate: _gateMember},
+		"POST /access-groups/":                                                   {Gate: _gateOwner},
+		"POST /data-sources/":                                                    {Gate: _gateDataSourceManager},
+		"POST /documents/":                                                       {Gate: _gateMember},
+		"POST /documents/import":                                                 {Gate: _gateMember},
+		"POST /documents/{documentId}/branches/{branchId}/blocks/{blockUid}/run": {Gate: _gateDocumentViewer},
+		"POST /documents/{documentId}/branches/{branchId}/reviewers/":            {Gate: _gateDocumentEditor},
+		"POST /documents/{documentId}/branches/{branchId}/tags/":                 {Gate: _gateDocumentEditor},
+		"POST /documents/{documentId}/branches/{branchId}/views":                 {Gate: _gateDocumentViewer},
+		"POST /documents/{documentId}/comments/":                                 {Gate: _gateDocumentEditor},
+		"POST /documents/{documentId}/comments/{commentId}/replies/":             {Gate: _gateDocumentEditor},
+		"POST /documents/{documentId}/duplicate":                                 {Gate: _gateDocumentViewer},
+		"POST /documents/{documentId}/files/":                                    {Gate: _gateDocumentEditor},
+		"POST /documents/{documentId}/hooks/":                                    {Gate: _gateDocumentEditor},
+		"POST /tags/":                                                            {Gate: _gateTagManager},
+		"POST /variables/":                                                       {Gate: _gateVariableManager},
+		"POST /variables/groups/":                                                {Gate: _gateVariableManager},
+		"PUT /access-groups/{groupId}/":                                          {Gate: _gateOwner},
+		"PUT /access-groups/{groupId}/members":                                   {Gate: _gateOwner},
+		"PUT /access/resources/{resource}":                                       {Gate: _gateOwner},
+		"PUT /data-sources/{dataSourceId}/":                                      {Gate: _gateDataSourceManager},
+		"PUT /documents/tree/":                                                   {Gate: _gateMember},
+		"PUT /documents/{documentId}/access/rules/":                              {Gate: _gateDocumentViewer},
+		"PUT /documents/{documentId}/branches/{branchId}/review-approve":         {Gate: _gateDocumentViewer},
+		"PUT /documents/{documentId}/comments/{commentId}/":                      {Gate: _gateDocumentEditor},
+		"PUT /documents/{documentId}/comments/{commentId}/replies/{replyId}/":    {Gate: _gateDocumentEditor},
+		"PUT /documents/{documentId}/comments/{commentId}/status":                {Gate: _gateDocumentEditor},
+		"PUT /documents/{documentId}/hooks/{hookId}/":                            {Gate: _gateDocumentEditor},
+		"PUT /documents/{documentId}/hooks/{hookId}/reset":                       {Gate: _gateDocumentEditor},
+		"PUT /notifications/read-status":                                         {Gate: _gateMember},
+		"PUT /organizations/logo/":                                               {Gate: _gateOwner},
+		"PUT /slack/users/settings":                                              {Gate: _gateMember},
+		"PUT /tags/tree/":                                                        {Gate: _gateTagManager},
+		"PUT /tags/{tagId}":                                                      {Gate: _gateTagManager},
+		"PUT /tags/{tagId}/visibility":                                           {Gate: _gateMember},
+		"PUT /users/image":                                                       {Gate: _gateMember},
+		"PUT /users/spotlights":                                                  {Gate: _gateMember},
+		"PUT /variables/groups/tree":                                             {Gate: _gateVariableManager},
+		"PUT /variables/groups/{groupId}":                                        {Gate: _gateVariableManager},
+		"PUT /variables/tree/":                                                   {Gate: _gateVariableManager},
+		"PUT /variables/{variableId}/":                                           {Gate: _gateVariableManager},
+		"PUT /variables/{variableId}/default":                                    {Gate: _gateVariableManager},
+		"PUT /variables/{variableId}/value":                                      {Gate: _gateMember},
 	}
 
 	routes := make(map[string]bool)
 
 	require.NoError(t, chi.Walk(
-		func() chi.Router {
-			return stubRoleServer(t, stubRoleDB(orgCore.RoleViewer)).router()
-		}(),
+		stubRoleServer(t, stubCallerDB(stubCaller{Role: orgCore.RoleMember})).router(),
 		func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 			// the websocket upgrade takes every method and is open to
 			// every member. Its topics only read.
@@ -263,50 +265,71 @@ func Test_Server_router(t *testing.T) {
 	))
 
 	for route := range routes {
-		assert.Contains(t, least, route, "%s names no least role", route)
+		assert.Contains(t, cc, route, "%s names no gate", route)
 	}
 
-	for route := range least {
-		assert.True(t, routes[route], "%s is not routed", route)
-	}
-
-	for route, role := range least {
-		t.Run(route, func(t *testing.T) {
-			t.Parallel()
-
-			assertRoleCheck(t, "/api", route, role)
-		})
-	}
-}
-
-// The branch operations auth-realtime forwards need an editor, the same
-// as every other write.
-func Test_Server_internalRouter(t *testing.T) {
-	t.Parallel()
-
-	cc := map[string]struct {
-		Least orgCore.Role
-	}{
-		"PUT /documents/{documentId}/merge":                  {Least: orgCore.RoleEditor},
-		"POST /documents/{documentId}/branches":              {Least: orgCore.RoleEditor},
-		"PUT /documents/{documentId}/branches/{branchId}":    {Least: orgCore.RoleEditor},
-		"DELETE /documents/{documentId}/branches/{branchId}": {Least: orgCore.RoleEditor},
+	for cn := range cc {
+		assert.True(t, routes[cn], "%s is not routed", cn)
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			assertRoleCheck(t, "/api/x", cn, c.Least)
+			assertGate(t, "/api", cn, c.Gate)
 		})
 	}
 }
 
-// assertRoleCheck sends the route a request from the role just below its
-// least role, which must be refused, and one from the least role, which
-// must pass the check. A route open to viewers must not look the role up
-// at all.
-func assertRoleCheck(t *testing.T, prefix, route string, least orgCore.Role) {
+// The branch operations auth-realtime forwards need an editor on the
+// document, the same as every other write.
+func Test_Server_internalRouter(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Gate gate
+	}{
+		"PUT /documents/{documentId}/merge":                  {Gate: _gateDocumentEditor},
+		"POST /documents/{documentId}/branches":              {Gate: _gateDocumentEditor},
+		"PUT /documents/{documentId}/branches/{branchId}":    {Gate: _gateDocumentEditor},
+		"DELETE /documents/{documentId}/branches/{branchId}": {Gate: _gateDocumentEditor},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assertGate(t, "/api/x", cn, c.Gate)
+		})
+	}
+}
+
+// All available gate constants.
+const (
+	_gateMember            gate = "member"
+	_gateOwner             gate = "owner"
+	_gateTagManager        gate = "tag-manager"
+	_gateVariableManager   gate = "variable-manager"
+	_gateDataSourceManager gate = "data-source-manager"
+	_gateDocumentViewer    gate = "document-viewer"
+	_gateDocumentEditor    gate = "document-editor"
+)
+
+// gate names the check a route sits behind.
+type gate string
+
+// stubCaller describes who sends a request: their organization role,
+// their role on every document and whether they manage every resource.
+type stubCaller struct {
+	Role     orgCore.Role
+	Document accessCore.Role
+	Manager  bool
+}
+
+// assertGate sends the route a request from a caller the gate must
+// refuse, then one from a caller it must let through. A route open to
+// every member must not look the caller up at all.
+func assertGate(t *testing.T, prefix, route string, g gate) {
 	t.Helper()
 
 	method, pattern, found := strings.Cut(route, " ")
@@ -316,45 +339,83 @@ func assertRoleCheck(t *testing.T, prefix, route string, least orgCore.Role) {
 		return xid.New().String()
 	})
 
-	below := map[orgCore.Role]orgCore.Role{
-		orgCore.RoleEditor: orgCore.RoleViewer,
-		orgCore.RoleAdmin:  orgCore.RoleEditor,
-	}
-
-	if lower, ok := below[least]; ok {
-		db := stubRoleDB(lower)
-		s := stubRoleServer(t, db)
+	send := func(c stubCaller) (*DBMock, *httptest.ResponseRecorder) {
+		db := stubCallerDB(c)
 		rec := httptest.NewRecorder()
 
-		s.httpRouter().ServeHTTP(rec, httptest.NewRequest(method, "http://test.com"+path, http.NoBody))
+		stubRoleServer(t, db).httpRouter().ServeHTTP(rec, httptest.NewRequest(method, "http://test.com"+path, http.NoBody))
 
-		assert.Equal(t, http.StatusForbidden, rec.Code, "%s as %s", route, lower)
-		assert.JSONEq(t, `{"code":"member.forbidden","message":"forbidden"}`, rec.Body.String())
+		return db, rec
+	}
+
+	refuse := func(c stubCaller, code int, body string) {
+		db, rec := send(c)
+		assert.Equal(t, code, rec.Code, "%s refuses %+v", route, c)
+		assert.JSONEq(t, body, rec.Body.String())
 		assert.Len(t, db.FetchOrganizationMemberRoleCalls(), 1)
 	}
 
-	db := stubRoleDB(least)
-	s := stubRoleServer(t, db)
-	rec := httptest.NewRecorder()
-
-	s.httpRouter().ServeHTTP(rec, httptest.NewRequest(method, "http://test.com"+path, http.NoBody))
-
-	assert.NotEqual(t, http.StatusForbidden, rec.Code, "%s as %s", route, least)
-
-	calls := 1
-	if least == orgCore.RoleViewer {
-		calls = 0
+	pass := func(c stubCaller, refusedCode int, refusedBody string) {
+		_, rec := send(c)
+		if rec.Code == refusedCode {
+			assert.NotEqual(t, refusedBody, strings.TrimSpace(rec.Body.String()), "%s lets %+v through", route, c)
+		}
 	}
 
-	assert.Len(t, db.FetchOrganizationMemberRoleCalls(), calls)
+	member := stubCaller{Role: orgCore.RoleMember, Document: accessCore.RoleHidden}
+	forbidden := `{"code":"member.forbidden","message":"forbidden"}`
+	notFound := `{"code":"general","message":"not found"}`
+	notManager := `{"code":"resource_access.forbidden","message":"only owners and managers can change this"}`
+	insufficient := `{"code":"document_access.insufficient_role","message":"your role on this document does not allow this"}`
+
+	switch g {
+	case _gateMember:
+		db, rec := send(member)
+		assert.NotEqual(t, http.StatusForbidden, rec.Code, "%s as a member", route)
+		assert.Empty(t, db.FetchOrganizationMemberRoleCalls())
+		assert.Empty(t, db.FetchDocumentRulesCalls())
+	case _gateOwner:
+		refuse(member, http.StatusForbidden, forbidden)
+		pass(stubCaller{Role: orgCore.RoleOwner}, http.StatusForbidden, forbidden)
+	case _gateTagManager, _gateVariableManager, _gateDataSourceManager:
+		resource := map[gate]accessCore.Resource{
+			_gateTagManager:        accessCore.ResourceTags,
+			_gateVariableManager:   accessCore.ResourceVariables,
+			_gateDataSourceManager: accessCore.ResourceDataSources,
+		}[g]
+
+		db, rec := send(member)
+		assert.Equal(t, http.StatusForbidden, rec.Code, "%s refuses a member", route)
+		assert.JSONEq(t, notManager, rec.Body.String())
+
+		checks := db.CanManageResourceCalls()
+		require.Len(t, checks, 1)
+		assert.Equal(t, resource, checks[0].Resource)
+
+		pass(stubCaller{Role: orgCore.RoleMember, Manager: true}, http.StatusForbidden, notManager)
+	case _gateDocumentViewer:
+		refuse(member, http.StatusNotFound, notFound)
+		pass(stubCaller{Role: orgCore.RoleMember, Document: accessCore.RoleViewer}, http.StatusNotFound, notFound)
+	case _gateDocumentEditor:
+		refuse(stubCaller{Role: orgCore.RoleMember, Document: accessCore.RoleViewer}, http.StatusForbidden, insufficient)
+		pass(stubCaller{Role: orgCore.RoleMember, Document: accessCore.RoleEditor}, http.StatusForbidden, insufficient)
+	default:
+		t.Errorf("%s has no gate", route)
+	}
 }
 
-// stubRoleDB builds a database mock that answers every role lookup with
-// the given role.
-func stubRoleDB(role orgCore.Role) *DBMock {
+// stubCallerDB builds a database mock that answers every caller lookup
+// as the given caller.
+func stubCallerDB(c stubCaller) *DBMock {
 	return &DBMock{
-		FetchOrganizationMemberRoleFunc: func(_ context.Context, _, _ string) (orgCore.Role, error) {
-			return role, nil
+		FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (orgCore.Role, error) {
+			return c.Role, nil
+		},
+		FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (accessCore.Rules, error) {
+			return accessCore.Rules{Everyone: c.Document}, nil
+		},
+		CanManageResourceFunc: func(context.Context, accessCore.Resource, string, string) (bool, error) {
+			return c.Manager, nil
 		},
 	}
 }
@@ -391,7 +452,7 @@ func stubRoleServer(t *testing.T, db *DBMock) *Server {
 
 	s.handlers.github = github.NewHandler(s.log, nil, githubMan)
 	s.handlers.slack = slack.NewHandler(s.log, nil, nil, slackMan)
-	s.handlers.document = document.NewHandler(s.log, db, nil, nil, nil, nil, nil, nil, nil, "", "")
+	s.handlers.document = document.NewHandler(s.log, db, nil, nil, nil, nil, nil, nil, nil, nil, "", "")
 
 	return s
 }

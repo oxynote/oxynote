@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test"
+import { setEveryone } from "../helpers/access"
+import { documentId } from "../helpers/api"
 import { joinAsSecondUser } from "../helpers/collaboration"
 import { addComment, commentPopover } from "../helpers/comments"
 import {
@@ -19,7 +21,7 @@ import {
 import { memberRow, openSettings, openSettingsPage } from "../helpers/settings"
 import { signUpWithWorkspace } from "../helpers/workspace"
 
-test.describe("member roles", () => {
+test.describe("page roles", () => {
 	// every test runs two signups, two email verifications, an invitation
 	// and its acceptance before the first assertion.
 	test.beforeEach(() => {
@@ -36,7 +38,8 @@ test.describe("member roles", () => {
 		await contentEditor(page).click()
 		await page.keyboard.type("Written by the editor")
 		await addComment(page, "Read this first")
-		const viewer = await joinAsSecondUser(browser, page, request, "viewer")
+		await setEveryone(page, documentId(page), "viewer")
+		const viewer = await joinAsSecondUser(browser, page, request)
 
 		await expect
 			.poll(() => editorText(contentEditor(viewer.page)))
@@ -56,7 +59,8 @@ test.describe("member roles", () => {
 	test("lets a viewer approve a draft", async ({ page, request, browser }) => {
 		await signUpWithWorkspace(page, request)
 		await createDocument(page)
-		const viewer = await joinAsSecondUser(browser, page, request, "viewer")
+		await setEveryone(page, documentId(page), "viewer")
+		const viewer = await joinAsSecondUser(browser, page, request)
 		// the owner's member list predates the viewer, so a reload picks
 		// them up before the reviewer invite looks for them.
 		await visit(page, page.url())
@@ -86,14 +90,13 @@ test.describe("member roles", () => {
 		await viewer.context.close()
 	})
 
-	test("turns a demoted editor read-only without a reload", async ({
+	test("turns an editor read-only without a reload when the page's rules change", async ({
 		page,
 		request,
 		browser,
 	}) => {
-		const { workspace } = await signUpWithWorkspace(page, request)
+		await signUpWithWorkspace(page, request)
 		await createDocument(page)
-		const url = page.url()
 		const editor = await joinAsSecondUser(browser, page, request)
 		await contentEditor(editor.page).click()
 		await editor.page.keyboard.type("From the editor")
@@ -101,30 +104,9 @@ test.describe("member roles", () => {
 			.poll(() => editorText(contentEditor(page)))
 			.toBe("From the editor")
 
-		// the owner's member list predates the editor joining, so a reload
-		// picks them up as a member rather than a pending invitation.
-		await visit(page, url)
-		await waitForEditor(page)
-		const settings = await openSettings(page, workspace.name)
-		await openSettingsPage(settings, t("settings.workspace.members-title"))
-		const row = memberRow(settings, editor.credentials.email)
-		await row.getByRole("combobox").click()
-		// an option's name is the role followed by its description, and the
-		// editor's description names the viewer role too
-		await page
-			.getByRole("option", {
-				name: new RegExp(`^${t("general.member-roles.viewer")}`),
-			})
-			.click()
-		await expect(row).toContainText(t("general.member-roles.viewer"))
-		await expect(async () => {
-			await page.keyboard.press("Escape")
-			await expect(page.getByRole("dialog")).toHaveCount(0, {
-				timeout: 1_000,
-			})
-		}).toPass()
+		await setEveryone(page, documentId(page), "viewer")
 
-		// the demotion closes the editor's connection. It comes back
+		// the new rules close the editor's connection. It comes back
 		// read-only, and the owner's next change still reaches it.
 		await expect(contentEditor(editor.page)).toHaveAttribute(
 			"contenteditable",
@@ -142,5 +124,46 @@ test.describe("member roles", () => {
 			.toBe("From the editor and the owner")
 
 		await editor.context.close()
+	})
+})
+
+test.describe("workspace roles", () => {
+	test("lets a member made owner manage the other members", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		test.slow()
+		const { credentials, workspace } = await signUpWithWorkspace(page, request)
+		const member = await joinAsSecondUser(browser, page, request)
+		// the owner's member list predates the member, so a reload picks
+		// them up.
+		await visit(page, page.url())
+		const settings = await openSettings(page, workspace.name)
+		await openSettingsPage(settings, t("settings.workspace.members-title"))
+		const row = memberRow(settings, member.credentials.email)
+		await row.getByRole("combobox").click()
+		// an option's name is the role followed by its description
+		await page
+			.getByRole("option", {
+				name: new RegExp(`^${t("general.member-roles.owner")}`),
+			})
+			.click()
+		await expect(row).toContainText(t("general.member-roles.owner"))
+
+		// the new owner's member list predates the change, so a reload
+		// reads their role again.
+		await visit(member.page, member.page.url())
+		const memberSettings = await openSettings(member.page, workspace.name)
+		await openSettingsPage(
+			memberSettings,
+			t("settings.workspace.members-title"),
+		)
+
+		await expect(
+			memberRow(memberSettings, credentials.email).getByRole("combobox"),
+		).toBeVisible()
+
+		await member.context.close()
 	})
 })

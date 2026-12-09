@@ -205,6 +205,7 @@ func Test_NewServer(t *testing.T) {
 				fc,
 				storer,
 				nil,
+				nil,
 				// a manager of this subtest's own: NewServer calls
 				// SetTreeNotifier, which must not race another parallel
 				// case's identical call on a shared manager.

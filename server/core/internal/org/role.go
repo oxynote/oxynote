@@ -9,17 +9,13 @@ import (
 )
 
 const (
-	// RoleAdmin represents a member who manages the organization, its
-	// members, integrations and data sources, and edits everything else.
-	RoleAdmin Role = "admin"
+	// RoleOwner represents a member who manages the organization and sees
+	// and changes everything in it.
+	RoleOwner Role = "owner"
 
-	// RoleEditor represents a member who edits documents, branches,
-	// variables, tags and hooks.
-	RoleEditor Role = "editor"
-
-	// RoleViewer represents a member who reads, queries data sources and
-	// changes only their own settings.
-	RoleViewer Role = "viewer"
+	// RoleMember represents a member whose access to documents comes from
+	// their access rules.
+	RoleMember Role = "member"
 )
 
 // ErrForbidden is returned when a member's role does not allow an
@@ -27,7 +23,7 @@ const (
 var ErrForbidden = errutil.New(http.StatusForbidden, "member.forbidden", "forbidden")
 
 // _roleOrder lists the roles from least to most permitted.
-var _roleOrder = []Role{RoleViewer, RoleEditor, RoleAdmin}
+var _roleOrder = []Role{RoleMember, RoleOwner}
 
 // Role represents a member's role in an organization. auth-realtime owns
 // the list and stores it on the member.
@@ -50,11 +46,6 @@ func (r Role) Allows(least Role) error {
 // do. It gates what a member is offered, where Allows refuses a request.
 func (r Role) AtLeast(least Role) bool {
 	return r.Allows(least) == nil
-}
-
-// CanEdit reports whether the role may change content.
-func (r Role) CanEdit() bool {
-	return r.AtLeast(RoleEditor)
 }
 
 // MarshalText returns the role as text.

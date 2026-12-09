@@ -253,7 +253,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 		FetchDocumentTreeCalls int
 	}{
 		"Missing bearer token": {
-			Session: stubRoleSession(t, []string{ScopeDocumentRead}, org.RoleEditor),
+			Session: stubRoleSession(t, []string{ScopeDocumentRead}, org.RoleMember),
 			Body:    "{}",
 			Code:    http.StatusUnauthorized,
 			Check: func(t *testing.T, rec *httptest.ResponseRecorder) {
@@ -279,7 +279,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 			SessionCalls: 1,
 		},
 		"Successful initialize": {
-			Session: stubRoleSession(t, []string{ScopeDocumentRead}, org.RoleEditor),
+			Session: stubRoleSession(t, []string{ScopeDocumentRead}, org.RoleMember),
 			Header: http.Header{
 				"Content-Type":  {"application/json"},
 				"Accept":        {"application/json, text/event-stream"},
@@ -313,7 +313,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 			FetchDocumentTreeCalls: 1,
 		},
 		"Successful initialize on a loopback listener behind a proxy": {
-			Session: stubRoleSession(t, []string{ScopeDocumentRead}, org.RoleEditor),
+			Session: stubRoleSession(t, []string{ScopeDocumentRead}, org.RoleMember),
 			Header: http.Header{
 				"Content-Type":  {"application/json"},
 				"Accept":        {"application/json, text/event-stream"},
@@ -347,7 +347,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 
 			man := &ManagerMock{
 				ToolSetFunc: func(string, activity.Actor, org.Role) *tools.Set {
-					return stubSet(&toolsMock.DB{}, org.RoleEditor)
+					return stubSet(&toolsMock.DB{}, org.RoleMember)
 				},
 			}
 			db := &DBMock{}

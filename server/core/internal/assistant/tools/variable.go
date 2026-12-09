@@ -28,7 +28,7 @@ type listVariables struct{}
 func (listVariables) Info() Info {
 	return Info{
 		Name:        NameListVariables,
-		Traits:      Traits{Group: GroupVariables, Role: org.RoleViewer},
+		Traits:      Traits{Group: GroupVariables, Role: org.RoleMember},
 		Description: "List the global variables by group as [{id, name, color, builtin, variables: [{id, key, name, description, type, builtin, default, value, options}]}]. Queries and metrics reference a variable as $key, so one change updates every metric using it. Each user picks their own value. default is what anyone without one sees, and for a list it is its first option's id. value is the user's own, or null. A built-in's definition is fixed apart from its default, which update_variable sets. set_variable_value sets the user's own value.",
 		Properties:  map[string]any{},
 	}
@@ -162,7 +162,7 @@ type createVariableGroup struct {
 func (createVariableGroup) Info() Info {
 	return Info{
 		Name:        NameCreateVariableGroup,
-		Traits:      Traits{Group: GroupVariables, Write: true, Role: org.RoleEditor},
+		Traits:      Traits{Group: GroupVariables, Write: true, Role: org.RoleOwner},
 		Description: "Create a variable group, last in order, and return {group_id}. The name must be unused.",
 		Properties: map[string]any{
 			"name":  map[string]any{"type": "string", "description": "The display name."},
@@ -225,7 +225,7 @@ type updateVariableGroup struct {
 func (updateVariableGroup) Info() Info {
 	return Info{
 		Name:        NameUpdateVariableGroup,
-		Traits:      Traits{Group: GroupVariables, Write: true, Idempotent: true, Role: org.RoleEditor},
+		Traits:      Traits{Group: GroupVariables, Write: true, Idempotent: true, Role: org.RoleOwner},
 		Description: "Rename or recolour a variable group other than the built-in one. Give only what changes. Returns {group_id}.",
 		Properties: map[string]any{
 			"group_id": map[string]any{"type": "string", "description": _variableGroupIDDescription},
@@ -314,7 +314,7 @@ type deleteVariableGroup struct {
 func (deleteVariableGroup) Info() Info {
 	return Info{
 		Name:        NameDeleteVariableGroup,
-		Traits:      Traits{Group: GroupVariables, Write: true, Destructive: true, Role: org.RoleEditor},
+		Traits:      Traits{Group: GroupVariables, Write: true, Destructive: true, Role: org.RoleOwner},
 		Description: "Delete an empty variable group other than the built-in one. Returns {group_id, deleted}.",
 		Properties: map[string]any{
 			"group_id": map[string]any{"type": "string", "description": _variableGroupIDDescription},
@@ -392,7 +392,7 @@ type createVariable struct {
 func (createVariable) Info() Info {
 	return Info{
 		Name:        NameCreateVariable,
-		Traits:      Traits{Group: GroupVariables, Write: true, Role: org.RoleEditor},
+		Traits:      Traits{Group: GroupVariables, Write: true, Role: org.RoleOwner},
 		Description: "Create a global variable, last in its group, and return {variable_id}. The key must be unused and match ^[a-z][a-z0-9_]*$. A list takes options, and the first is its default. Other types take a default, which a time range requires.",
 		Properties: map[string]any{
 			"group_id":    map[string]any{"type": "string", "description": _variableGroupIDDescription},
@@ -504,7 +504,7 @@ type updateVariable struct {
 func (updateVariable) Info() Info {
 	return Info{
 		Name:        NameUpdateVariable,
-		Traits:      Traits{Group: GroupVariables, Write: true, Overwrites: true, Idempotent: true, Role: org.RoleEditor},
+		Traits:      Traits{Group: GroupVariables, Write: true, Overwrites: true, Idempotent: true, Role: org.RoleOwner},
 		Description: "Change a global variable and return {variable_id}. Give only what changes. A type change resets everyone's value. New options replace a list's options, and users who picked a removed value see the default again. A built-in variable takes only a new default.",
 		Properties: map[string]any{
 			"variable_id": map[string]any{"type": "string", "description": _variableIDDescription},
@@ -656,7 +656,7 @@ type deleteVariable struct {
 func (deleteVariable) Info() Info {
 	return Info{
 		Name:        NameDeleteVariable,
-		Traits:      Traits{Group: GroupVariables, Write: true, Destructive: true, Role: org.RoleEditor},
+		Traits:      Traits{Group: GroupVariables, Write: true, Destructive: true, Role: org.RoleOwner},
 		Description: "Delete a global variable other than a built-in one, with everyone's value. Returns {variable_id, deleted}.",
 		Properties: map[string]any{
 			"variable_id": map[string]any{"type": "string", "description": _variableIDDescription},
@@ -723,7 +723,7 @@ type setVariableValue struct {
 func (setVariableValue) Info() Info {
 	return Info{
 		Name:        NameSetVariableValue,
-		Traits:      Traits{Group: GroupVariables, Write: true, Idempotent: true, Role: org.RoleViewer},
+		Traits:      Traits{Group: GroupVariables, Write: true, Idempotent: true, Role: org.RoleMember},
 		Description: "Set the current user's own value of a global variable, built-ins included. With default it resets that value, so the user sees the default again. Set metric_range to show every chart over another period. A list takes an option id, a number a decimal, a time range a preset such as last_24_hours, and text anything. Returns {variable_id, value, default}.",
 		Properties: map[string]any{
 			"variable_id": map[string]any{"type": "string", "description": _variableIDDescription},

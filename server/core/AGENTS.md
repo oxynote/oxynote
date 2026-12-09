@@ -89,7 +89,7 @@ embedded fields first. Tiny stateless embeds are the mixin mechanism.
   runs on the success path.
 - Never discard `json.Unmarshal` errors. Permission checks are methods
   returning `error` (`AllowsX() error`); a check that only gates what is
-  offered may add a bool form (`CanEdit()`).
+  offered may add a bool form (`CanManage(c)`).
 - Wrap with `fmt.Errorf("<gerund phrase>: %w", err)` at every hop that adds
   context.
 - At trust boundaries classify once in `error.go`: 4xx pass through,

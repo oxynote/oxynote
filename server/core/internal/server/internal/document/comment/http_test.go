@@ -1,7 +1,9 @@
 package comment
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -11,10 +13,12 @@ import (
 	"time"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	commentCore "github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/internal/notification"
+	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
@@ -133,6 +137,11 @@ func storedReply(userID string) commentCore.Reply {
 		OrganizationID: "org1",
 		UserID:         null.StringFrom(userID),
 	}
+}
+
+// stubViewableRules lets every member view the document.
+func stubViewableRules(context.Context, xid.ID, string) (access.Rules, error) {
+	return access.Rules{Everyone: access.RoleViewer}, nil
 }
 
 // stubTx returns the transaction the database mock begins, an empty one
@@ -559,6 +568,7 @@ func Test_Handler_CreateDocumentCommentReply(t *testing.T) {
 				FetchDocumentCommentFunc: func(context.Context, xid.ID, xid.ID, string) (*commentCore.Comment, error) {
 					return storedComment("u2", storedReply("u1"), storedReply("u3")), nil
 				},
+				FetchDocumentRulesFunc: stubViewableRules,
 			},
 			Tx:          &TxMock{InsertDocumentCommentReplyFunc: stubReplyRevision},
 			Body:        validBody,
@@ -1396,6 +1406,7 @@ func Test_Handler_UpdateDocumentCommentStatus(t *testing.T) {
 
 					return c, nil
 				},
+				FetchDocumentRulesFunc: stubViewableRules,
 			},
 			Tx:          &TxMock{UpdateDocumentCommentStatusFunc: changed, FetchNewestDocumentCommentRevisionFunc: stubNewestRevision},
 			Body:        `{"resolved":true}`,
@@ -2041,6 +2052,99 @@ func Test_Handler_DeleteDocumentCommentReply(t *testing.T) {
 
 			require.Len(t, cpt.calls, 1)
 			assert.Equal(t, c.ChangeType, cpt.calls[0].Type)
+		})
+	}
+}
+
+func Test_Handler_notifyViewers(t *testing.T) {
+	t.Parallel()
+
+	// u1 is a member who can view, u2 is hidden from the page, u3 left
+	// the organization.
+	rules := access.Rules{
+		Everyone: access.RoleHidden,
+		Grants: []access.Grant{{
+			Subject: access.Subject{Type: access.SubjectUser, ID: "u1"},
+			Role:    access.RoleViewer,
+		}},
+	}
+
+	cc := map[string]struct {
+		RulesErr  error
+		RoleErr   error
+		RoleCalls int
+		Notified  []string
+		Log       string
+	}{
+		"Error returned by DB.FetchDocumentRules": {
+			RulesErr: assert.AnError,
+			Log:      "cannot fetch the rules of a commented document",
+		},
+		"Error returned by DB.FetchOrganizationMemberRole": {
+			RoleErr:   assert.AnError,
+			RoleCalls: 1,
+			Log:       "cannot fetch a comment participant",
+		},
+		"Only viewers are notified": {
+			RoleCalls: 3,
+			Notified:  []string{"u1"},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			var buf bytes.Buffer
+
+			db := &DBMock{
+				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
+					return rules, c.RulesErr
+				},
+				FetchOrganizationMemberRoleFunc: func(_ context.Context, _, userID string) (org.Role, error) {
+					if c.RoleErr != nil {
+						return "", c.RoleErr
+					}
+
+					if userID == "u3" {
+						return "", sql.ErrNoRows
+					}
+
+					return org.RoleMember, nil
+				},
+			}
+			pub := &fakePublisher{}
+			hdl := Handler{
+				log:      slog.New(slog.NewTextHandler(&buf, nil)),
+				db:       db,
+				notifPub: pub,
+			}
+
+			hdl.notifyViewers(
+				t.Context(),
+				"org1",
+				_documentID,
+				notification.Core{Code: notification.NotificationDocumentCommentResolved},
+				[]string{"u1", "u2", "u3"},
+			)
+
+			rr := db.FetchDocumentRulesCalls()
+			require.Len(t, rr, 1)
+			assert.Equal(t, _documentID, rr[0].DocumentID)
+			assert.Equal(t, "org1", rr[0].OrganizationID)
+			assert.Len(t, db.FetchOrganizationMemberRoleCalls(), c.RoleCalls)
+
+			if c.Log != "" {
+				assert.Contains(t, buf.String(), c.Log)
+				assert.Empty(t, pub.calls)
+
+				return
+			}
+
+			assert.Empty(t, buf.String())
+			require.Len(t, pub.calls, 1)
+			assert.Equal(t, "org1", pub.calls[0].OrganizationID)
+			assert.Equal(t, c.Notified, pub.calls[0].UserIDs)
 		})
 	}
 }

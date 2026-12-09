@@ -3,13 +3,16 @@ package comment
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	commentCore "github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/internal/notification"
+	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
@@ -244,8 +247,10 @@ func (h *Handler) CreateDocumentCommentReply(w http.ResponseWriter, r *http.Requ
 		})
 	}
 
-	h.notifPub.PublishNotifications(
+	h.notifyViewers(
+		r.Context(),
 		session.ActiveOrganizationID,
+		documentID,
 		notification.NewDocumentNewCommentReplyNotification(
 			session.UserID,
 			documentID,
@@ -255,7 +260,7 @@ func (h *Handler) CreateDocumentCommentReply(w http.ResponseWriter, r *http.Requ
 			c.BranchID,
 			reply.Content.Excerpt(),
 		),
-		commentCore.Recipients(c.Participants(), session.UserID)...,
+		commentCore.Recipients(c.Participants(), session.UserID),
 	)
 
 	httpserver.Respond(
@@ -667,8 +672,10 @@ func (h *Handler) UpdateDocumentCommentStatus(w http.ResponseWriter, r *http.Req
 	}
 
 	if nc.Resolved {
-		h.notifPub.PublishNotifications(
+		h.notifyViewers(
+			r.Context(),
 			session.ActiveOrganizationID,
+			documentID,
 			notification.NewDocumentCommentResolvedNotification(
 				session.UserID,
 				documentID,
@@ -677,7 +684,7 @@ func (h *Handler) UpdateDocumentCommentStatus(w http.ResponseWriter, r *http.Req
 				nc.BranchID,
 				nc.Excerpt(),
 			),
-			commentCore.Recipients(nc.Participants(), session.UserID)...,
+			commentCore.Recipients(nc.Participants(), session.UserID),
 		)
 	}
 
@@ -878,12 +885,59 @@ func (h *Handler) DeleteDocumentCommentReply(w http.ResponseWriter, r *http.Requ
 	)
 }
 
+// notifyViewers sends the notification to the users who can still see the
+// document. A participant may have lost access since they commented. The
+// comment is already stored, so a failed lookup only skips the
+// notification.
+func (h *Handler) notifyViewers(
+	ctx context.Context,
+	organizationID string,
+	documentID xid.ID,
+	n notification.Core,
+	userIDs []string,
+) {
+	rules, err := h.db.FetchDocumentRules(ctx, documentID, organizationID)
+	if err != nil {
+		logutil.Critical(h.log, err).Error("cannot fetch the rules of a commented document")
+		return
+	}
+
+	viewers := make([]string, 0, len(userIDs))
+
+	for _, userID := range userIDs {
+		var caller access.Caller
+
+		caller, err = auth.FetchCaller(ctx, h.db, userID, organizationID)
+		if err != nil {
+			// a participant who left the organization sees nothing.
+			if errors.Is(err, org.ErrForbidden) {
+				continue
+			}
+
+			logutil.Critical(h.log, err).Error("cannot fetch a comment participant")
+
+			return
+		}
+
+		if rules.AllowsView(caller) == nil {
+			viewers = append(viewers, userID)
+		}
+	}
+
+	h.notifPub.PublishNotifications(organizationID, n, viewers...)
+}
+
 // DB is an interface that combines sqlutil.DB and DBAgent.
 //
 //go:generate ../../../../../scripts/codegen/mock -t internal DB db
 type DB interface {
 	sqlutil.DB
 	DBAgent
+	auth.CallerDB
+
+	// FetchDocumentRules should retrieve the access rules a document
+	// follows.
+	FetchDocumentRules(ctx context.Context, documentID xid.ID, organizationID string) (access.Rules, error)
 }
 
 // Tx is an interface that combines sqlutil.Tx and DBAgent.

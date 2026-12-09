@@ -45,8 +45,8 @@ const { fetchDocumentTree, updateDocumentTree } = useDocumentAPI()
 const { fetchTagTree, updateTagTree, updateTagVisibility, unassignBranchTag } =
 	useTagAPI()
 const { fetchVariables } = useVariableAPI()
-const { fetchOrganization, safeSignOut, canRoleEdit, canRoleManage } =
-	useAuthSession()
+const { fetchOrganization, safeSignOut, canRoleManage } = useAuthSession()
+const { canManage } = useAccessAPI()
 const { fetchGitHubConnectionStatus, gitHubConfigured, fetchGitHubInstallURL } =
 	useGitHubAPI()
 const { fetchSlackConnectionStatus, slackConfigured, fetchSlackInstallURL } =
@@ -83,9 +83,7 @@ useShortcut(SHORTCUT_ACTIONS.toggleVariables.keyboardKey, () => {
 	emit("toggle-variables")
 })
 useShortcut(SHORTCUT_ACTIONS.createNewDocument.keyboardKey, () => {
-	if (canRoleEdit.value) {
-		handleCreate({ parentId: null })
-	}
+	handleCreate({ parentId: null })
 })
 useShortcut(SHORTCUT_ACTIONS.toggleSettings.keyboardKey, () => {
 	toggleSettings()
@@ -113,6 +111,7 @@ interface Section {
 	onUpdateLocation?: (data: SidebarItemLocationUpdate) => void | Promise<void>
 }
 
+const canManageTags = canManage("tags")
 const sections = computed<Section[]>(() => {
 	const topSection: Section = {
 		id: "top",
@@ -124,23 +123,20 @@ const sections = computed<Section[]>(() => {
 		{
 			id: "workspace",
 			heading: t("sidebar.sections.main-workspace.heading"),
-			headingAction: canRoleEdit.value
-				? {
-						title: t("sidebar.sections.main-workspace.heading-action-title"),
-						icon: "lucide:plus",
-						shortcutTooltip: SHORTCUT_ACTIONS.createNewDocument,
-						fn: () => {
-							handleCreate({ parentId: null })
-						},
-					}
-				: undefined,
+			headingAction: {
+				title: t("sidebar.sections.main-workspace.heading-action-title"),
+				icon: "lucide:plus",
+				shortcutTooltip: SHORTCUT_ACTIONS.createNewDocument,
+				fn: () => {
+					handleCreate({ parentId: null })
+				},
+			},
 			items: processDocumentTree(
 				fetchDocumentTree.data.value ?? [],
 				editorStore.activeDocumentId,
 				t("sidebar.item-placeholder-name"),
 				fetchOrganization.data.value?.data?.name || "",
 				documentActions,
-				canRoleEdit.value,
 			),
 			isEmptyAfterLoad:
 				!fetchDocumentTree.data.value?.length &&
@@ -154,7 +150,7 @@ const sections = computed<Section[]>(() => {
 		fetchOrganization.data.value?.data?.name || "",
 		tagActions,
 		taggedDocumentActions,
-		canRoleEdit.value,
+		canManageTags.value,
 	)
 
 	// the section stays as long as the organization has any tag at all: it
@@ -373,10 +369,6 @@ function handleCreate(data: SidebarItemCreate) {
 }
 
 function documentActions(documentId: string): SidebarItemAction[] {
-	if (!canRoleEdit.value) {
-		return []
-	}
-
 	return [
 		{
 			id: "duplicate-page",
@@ -438,9 +430,9 @@ function tagActions(tag: TagTreeElement): SidebarItemAction[] {
 		},
 	]
 
-	// hiding a tag changes only the reader's own sidebar, so a viewer keeps
-	// that one
-	return canRoleEdit.value
+	// hiding a tag changes only the reader's own sidebar, so a member who
+	// does not manage tags keeps that one
+	return canManageTags.value
 		? actions
 		: actions.filter((action) => action.id === "hide-tag")
 }
@@ -450,10 +442,6 @@ function taggedDocumentActions(
 	defaultBranchId: string,
 	tagId: string,
 ): SidebarItemAction[] {
-	if (!canRoleEdit.value) {
-		return []
-	}
-
 	return [
 		{
 			id: "remove-tag",

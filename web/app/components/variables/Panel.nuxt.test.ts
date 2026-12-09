@@ -13,6 +13,7 @@ import {
 	clearTeleportedOverlays,
 	emitFrom,
 	findButtonByText,
+	mockResourceManagers,
 	mountUnderTooltipProvider,
 	raisedToasts,
 	refuseForRole,
@@ -160,31 +161,49 @@ describe("<Panel>", { concurrent: false }, () => {
 		})
 	})
 
-	describe("for a viewer", { concurrent: false }, () => {
+	describe("for a member", { concurrent: false }, () => {
 		beforeEach(() => {
 			seedAuthSession({ id: "u1" })
-			seedAuthOrganization({ members: [{ userId: "u1", role: "viewer" }] })
+			seedAuthOrganization({ members: [{ userId: "u1", role: "member" }] })
 		})
 
-		it("offers no edit mode", async ({ expect }) => {
+		it("offers no edit mode when they do not manage variables", async ({
+			expect,
+		}) => {
 			mockTree(fullTree())
+			const accessCalls = mockResourceManagers()
 			const wrapper = await mountPanel()
+			await settleMutations()
 
-			expect(() =>
-				findButtonByText(wrapper, t("variable.actions.edit")),
-			).toThrow()
+			expect
+				.soft(() => findButtonByText(wrapper, t("variable.actions.edit")))
+				.toThrow()
+			expect.soft(accessCalls).toHaveLength(1)
+		})
+
+		it("offers edit mode when they manage variables", async ({ expect }) => {
+			mockTree(fullTree())
+			const accessCalls = mockResourceManagers(["variables"])
+			const wrapper = await mountPanel()
+			await settleMutations()
+
+			expect
+				.soft(() => findButtonByText(wrapper, t("variable.actions.edit")))
+				.not.toThrow()
+			expect.soft(accessCalls).toHaveLength(1)
 		})
 	})
 
-	it("leaves edit mode once the reader's role turns to viewer", async ({
+	it("leaves edit mode once the reader's role turns to member", async ({
 		expect,
 	}) => {
 		mockTree(fullTree())
+		mockResourceManagers()
 		seedAuthSession({ id: "u1" })
-		seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
+		seedAuthOrganization({ members: [{ userId: "u1", role: "owner" }] })
 		const wrapper = await mountEditing()
 
-		seedAuthOrganization({ members: [{ userId: "u1", role: "viewer" }] })
+		seedAuthOrganization({ members: [{ userId: "u1", role: "member" }] })
 		await nextTick()
 
 		expect.soft(wrapper.findComponent(EditList).exists()).toBe(false)
@@ -256,17 +275,18 @@ describe("<Panel>", { concurrent: false }, () => {
 		})
 	})
 
-	it("closes an open deletion dialog once the reader's role turns to viewer", async ({
+	it("closes an open deletion dialog once the reader's role turns to member", async ({
 		expect,
 	}) => {
 		mockTree(fullTree())
+		mockResourceManagers()
 		seedAuthSession({ id: "u1" })
-		seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
+		seedAuthOrganization({ members: [{ userId: "u1", role: "owner" }] })
 		const wrapper = await mountEditing()
 		await askToDeleteRegion(wrapper)
 		expect(dialogText()).toContain("Region")
 
-		seedAuthOrganization({ members: [{ userId: "u1", role: "viewer" }] })
+		seedAuthOrganization({ members: [{ userId: "u1", role: "member" }] })
 		await flushPromises()
 
 		expect(dialogText()).toBe("")

@@ -7,6 +7,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 )
 
@@ -20,6 +21,9 @@ var _ DB = &DBMock{}
 //
 //		// make and configure a mocked DB
 //		mockedDB := &DBMock{
+//			CanManageResourceFunc: func(ctx context.Context, resource access.Resource, userID string, organizationID string) (bool, error) {
+//				panic("mock out the CanManageResource method")
+//			},
 //			FetchOrganizationMemberRoleFunc: func(ctx context.Context, organizationID string, userID string) (org.Role, error) {
 //				panic("mock out the FetchOrganizationMemberRole method")
 //			},
@@ -30,11 +34,25 @@ var _ DB = &DBMock{}
 //
 //	}
 type DBMock struct {
+	// CanManageResourceFunc mocks the CanManageResource method.
+	CanManageResourceFunc func(ctx context.Context, resource access.Resource, userID string, organizationID string) (bool, error)
+
 	// FetchOrganizationMemberRoleFunc mocks the FetchOrganizationMemberRole method.
 	FetchOrganizationMemberRoleFunc func(ctx context.Context, organizationID string, userID string) (org.Role, error)
 
 	// calls tracks calls to the methods.
 	calls struct {
+		// CanManageResource holds details about calls to the CanManageResource method.
+		CanManageResource []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Resource is the resource argument value.
+			Resource access.Resource
+			// UserID is the userID argument value.
+			UserID string
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
 		// FetchOrganizationMemberRole holds details about calls to the FetchOrganizationMemberRole method.
 		FetchOrganizationMemberRole []struct {
 			// Ctx is the ctx argument value.
@@ -45,7 +63,56 @@ type DBMock struct {
 			UserID string
 		}
 	}
+	lockCanManageResource           sync.RWMutex
 	lockFetchOrganizationMemberRole sync.RWMutex
+}
+
+// CanManageResource calls CanManageResourceFunc.
+func (mock *DBMock) CanManageResource(ctx context.Context, resource access.Resource, userID string, organizationID string) (bool, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		Resource       access.Resource
+		UserID         string
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		Resource:       resource,
+		UserID:         userID,
+		OrganizationID: organizationID,
+	}
+	mock.lockCanManageResource.Lock()
+	mock.calls.CanManageResource = append(mock.calls.CanManageResource, callInfo)
+	mock.lockCanManageResource.Unlock()
+	if mock.CanManageResourceFunc == nil {
+		var (
+			bOut   bool
+			errOut error
+		)
+		return bOut, errOut
+	}
+	return mock.CanManageResourceFunc(ctx, resource, userID, organizationID)
+}
+
+// CanManageResourceCalls gets all the calls that were made to CanManageResource.
+// Check the length with:
+//
+//	len(mockedDB.CanManageResourceCalls())
+func (mock *DBMock) CanManageResourceCalls() []struct {
+	Ctx            context.Context
+	Resource       access.Resource
+	UserID         string
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		Resource       access.Resource
+		UserID         string
+		OrganizationID string
+	}
+	mock.lockCanManageResource.RLock()
+	calls = mock.calls.CanManageResource
+	mock.lockCanManageResource.RUnlock()
+	return calls
 }
 
 // FetchOrganizationMemberRole calls FetchOrganizationMemberRoleFunc.
