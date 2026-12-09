@@ -447,26 +447,6 @@ ALTER TABLE ONLY public.document_hooks
 ALTER TABLE ONLY public.document_hooks
     ADD CONSTRAINT document_hooks_fk_organization_id_fkey FOREIGN KEY (fk_organization_id) REFERENCES public.organizations(id) ON DELETE SET NULL;
 
-CREATE TABLE public.document_maintainers (
-    fk_document_id text NOT NULL,
-    fk_user_id text NOT NULL,
-    fk_organization_id text NOT NULL
-);
-
-ALTER TABLE ONLY public.document_maintainers
-    ADD CONSTRAINT document_maintainers_pkey PRIMARY KEY (fk_document_id, fk_user_id);
-
-CREATE INDEX document_maintainers_fk_document_id_idx ON public.document_maintainers USING btree (fk_document_id);
-
-ALTER TABLE ONLY public.document_maintainers
-    ADD CONSTRAINT document_maintainers_fk_document_id_fkey FOREIGN KEY (fk_document_id) REFERENCES public.documents(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY public.document_maintainers
-    ADD CONSTRAINT document_maintainers_fk_organization_id_fkey FOREIGN KEY (fk_organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY public.document_maintainers
-    ADD CONSTRAINT document_maintainers_fk_user_id_fkey FOREIGN KEY (fk_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
-
 CREATE TABLE public.document_member_grants (
     fk_document_id text NOT NULL,
     fk_member_id text NOT NULL,

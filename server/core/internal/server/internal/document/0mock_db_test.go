@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/file"
@@ -46,6 +47,9 @@ var _ DB = &DBMock{}
 //			},
 //			CopyBranchTagsFunc: func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error {
 //				panic("mock out the CopyBranchTags method")
+//			},
+//			CopyDocumentRulesFunc: func(ctx context.Context, fromID xid.ID, documentID xid.ID, organizationID string) error {
+//				panic("mock out the CopyDocumentRules method")
 //			},
 //			CountDocumentBranchesFunc: func(ctx context.Context, docID xid.ID, organizationID string) (int, error) {
 //				panic("mock out the CountDocumentBranches method")
@@ -149,6 +153,9 @@ var _ DB = &DBMock{}
 //			ReplaceBranchTagsFunc: func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error {
 //				panic("mock out the ReplaceBranchTags method")
 //			},
+//			ReplaceDocumentRulesFunc: func(ctx context.Context, rules access.Rules, organizationID string) error {
+//				panic("mock out the ReplaceDocumentRules method")
+//			},
 //			UpdateBranchReviewerFunc: func(ctx context.Context, reviewer documentCore.BranchReviewer) (bool, error) {
 //				panic("mock out the UpdateBranchReviewer method")
 //			},
@@ -166,9 +173,6 @@ var _ DB = &DBMock{}
 //			},
 //			UpsertDocumentBranchViewFunc: func(ctx context.Context, userID string, organizationID string, branchID xid.ID, from search.ViewFrom, viewedAt time.Time) error {
 //				panic("mock out the UpsertDocumentBranchView method")
-//			},
-//			UpsertDocumentMaintainersFunc: func(ctx context.Context, documentID xid.ID, organizationID string, maintainerIDs []string) error {
-//				panic("mock out the UpsertDocumentMaintainers method")
 //			},
 //		}
 //
@@ -194,6 +198,9 @@ type DBMock struct {
 
 	// CopyBranchTagsFunc mocks the CopyBranchTags method.
 	CopyBranchTagsFunc func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error
+
+	// CopyDocumentRulesFunc mocks the CopyDocumentRules method.
+	CopyDocumentRulesFunc func(ctx context.Context, fromID xid.ID, documentID xid.ID, organizationID string) error
 
 	// CountDocumentBranchesFunc mocks the CountDocumentBranches method.
 	CountDocumentBranchesFunc func(ctx context.Context, docID xid.ID, organizationID string) (int, error)
@@ -297,6 +304,9 @@ type DBMock struct {
 	// ReplaceBranchTagsFunc mocks the ReplaceBranchTags method.
 	ReplaceBranchTagsFunc func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error
 
+	// ReplaceDocumentRulesFunc mocks the ReplaceDocumentRules method.
+	ReplaceDocumentRulesFunc func(ctx context.Context, rules access.Rules, organizationID string) error
+
 	// UpdateBranchReviewerFunc mocks the UpdateBranchReviewer method.
 	UpdateBranchReviewerFunc func(ctx context.Context, reviewer documentCore.BranchReviewer) (bool, error)
 
@@ -314,9 +324,6 @@ type DBMock struct {
 
 	// UpsertDocumentBranchViewFunc mocks the UpsertDocumentBranchView method.
 	UpsertDocumentBranchViewFunc func(ctx context.Context, userID string, organizationID string, branchID xid.ID, from search.ViewFrom, viewedAt time.Time) error
-
-	// UpsertDocumentMaintainersFunc mocks the UpsertDocumentMaintainers method.
-	UpsertDocumentMaintainersFunc func(ctx context.Context, documentID xid.ID, organizationID string, maintainerIDs []string) error
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -377,6 +384,17 @@ type DBMock struct {
 			FromBranchID xid.ID
 			// ToBranchID is the toBranchID argument value.
 			ToBranchID xid.ID
+		}
+		// CopyDocumentRules holds details about calls to the CopyDocumentRules method.
+		CopyDocumentRules []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// FromID is the fromID argument value.
+			FromID xid.ID
+			// DocumentID is the documentID argument value.
+			DocumentID xid.ID
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
 		}
 		// CountDocumentBranches holds details about calls to the CountDocumentBranches method.
 		CountDocumentBranches []struct {
@@ -682,6 +700,15 @@ type DBMock struct {
 			// ToBranchID is the toBranchID argument value.
 			ToBranchID xid.ID
 		}
+		// ReplaceDocumentRules holds details about calls to the ReplaceDocumentRules method.
+		ReplaceDocumentRules []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Rules is the rules argument value.
+			Rules access.Rules
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
 		// UpdateBranchReviewer holds details about calls to the UpdateBranchReviewer method.
 		UpdateBranchReviewer []struct {
 			// Ctx is the ctx argument value.
@@ -738,17 +765,6 @@ type DBMock struct {
 			// ViewedAt is the viewedAt argument value.
 			ViewedAt time.Time
 		}
-		// UpsertDocumentMaintainers holds details about calls to the UpsertDocumentMaintainers method.
-		UpsertDocumentMaintainers []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// DocumentID is the documentID argument value.
-			DocumentID xid.ID
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-			// MaintainerIDs is the maintainerIDs argument value.
-			MaintainerIDs []string
-		}
 	}
 	lockAssignBranchTag                     sync.RWMutex
 	lockBeginTx                             sync.RWMutex
@@ -756,6 +772,7 @@ type DBMock struct {
 	lockCheckDocumentExists                 sync.RWMutex
 	lockCheckOrganizationMember             sync.RWMutex
 	lockCopyBranchTags                      sync.RWMutex
+	lockCopyDocumentRules                   sync.RWMutex
 	lockCountDocumentBranches               sync.RWMutex
 	lockDeleteBranchReviewer                sync.RWMutex
 	lockDeleteDocument                      sync.RWMutex
@@ -790,13 +807,13 @@ type DBMock struct {
 	lockRecordDocumentContentEdit           sync.RWMutex
 	lockRecordDocumentTagChange             sync.RWMutex
 	lockReplaceBranchTags                   sync.RWMutex
+	lockReplaceDocumentRules                sync.RWMutex
 	lockUpdateBranchReviewer                sync.RWMutex
 	lockUpdateDocument                      sync.RWMutex
 	lockUpdateDocumentBranchMetadata        sync.RWMutex
 	lockUpdateDocumentParentID              sync.RWMutex
 	lockUpdateDocumentTree                  sync.RWMutex
 	lockUpsertDocumentBranchView            sync.RWMutex
-	lockUpsertDocumentMaintainers           sync.RWMutex
 }
 
 // AssignBranchTag calls AssignBranchTagFunc.
@@ -1066,6 +1083,53 @@ func (mock *DBMock) CopyBranchTagsCalls() []struct {
 	mock.lockCopyBranchTags.RLock()
 	calls = mock.calls.CopyBranchTags
 	mock.lockCopyBranchTags.RUnlock()
+	return calls
+}
+
+// CopyDocumentRules calls CopyDocumentRulesFunc.
+func (mock *DBMock) CopyDocumentRules(ctx context.Context, fromID xid.ID, documentID xid.ID, organizationID string) error {
+	callInfo := struct {
+		Ctx            context.Context
+		FromID         xid.ID
+		DocumentID     xid.ID
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		FromID:         fromID,
+		DocumentID:     documentID,
+		OrganizationID: organizationID,
+	}
+	mock.lockCopyDocumentRules.Lock()
+	mock.calls.CopyDocumentRules = append(mock.calls.CopyDocumentRules, callInfo)
+	mock.lockCopyDocumentRules.Unlock()
+	if mock.CopyDocumentRulesFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.CopyDocumentRulesFunc(ctx, fromID, documentID, organizationID)
+}
+
+// CopyDocumentRulesCalls gets all the calls that were made to CopyDocumentRules.
+// Check the length with:
+//
+//	len(mockedDB.CopyDocumentRulesCalls())
+func (mock *DBMock) CopyDocumentRulesCalls() []struct {
+	Ctx            context.Context
+	FromID         xid.ID
+	DocumentID     xid.ID
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		FromID         xid.ID
+		DocumentID     xid.ID
+		OrganizationID string
+	}
+	mock.lockCopyDocumentRules.RLock()
+	calls = mock.calls.CopyDocumentRules
+	mock.lockCopyDocumentRules.RUnlock()
 	return calls
 }
 
@@ -2547,6 +2611,49 @@ func (mock *DBMock) ReplaceBranchTagsCalls() []struct {
 	return calls
 }
 
+// ReplaceDocumentRules calls ReplaceDocumentRulesFunc.
+func (mock *DBMock) ReplaceDocumentRules(ctx context.Context, rules access.Rules, organizationID string) error {
+	callInfo := struct {
+		Ctx            context.Context
+		Rules          access.Rules
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		Rules:          rules,
+		OrganizationID: organizationID,
+	}
+	mock.lockReplaceDocumentRules.Lock()
+	mock.calls.ReplaceDocumentRules = append(mock.calls.ReplaceDocumentRules, callInfo)
+	mock.lockReplaceDocumentRules.Unlock()
+	if mock.ReplaceDocumentRulesFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.ReplaceDocumentRulesFunc(ctx, rules, organizationID)
+}
+
+// ReplaceDocumentRulesCalls gets all the calls that were made to ReplaceDocumentRules.
+// Check the length with:
+//
+//	len(mockedDB.ReplaceDocumentRulesCalls())
+func (mock *DBMock) ReplaceDocumentRulesCalls() []struct {
+	Ctx            context.Context
+	Rules          access.Rules
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		Rules          access.Rules
+		OrganizationID string
+	}
+	mock.lockReplaceDocumentRules.RLock()
+	calls = mock.calls.ReplaceDocumentRules
+	mock.lockReplaceDocumentRules.RUnlock()
+	return calls
+}
+
 // UpdateBranchReviewer calls UpdateBranchReviewerFunc.
 func (mock *DBMock) UpdateBranchReviewer(ctx context.Context, reviewer documentCore.BranchReviewer) (bool, error) {
 	callInfo := struct {
@@ -2807,52 +2914,5 @@ func (mock *DBMock) UpsertDocumentBranchViewCalls() []struct {
 	mock.lockUpsertDocumentBranchView.RLock()
 	calls = mock.calls.UpsertDocumentBranchView
 	mock.lockUpsertDocumentBranchView.RUnlock()
-	return calls
-}
-
-// UpsertDocumentMaintainers calls UpsertDocumentMaintainersFunc.
-func (mock *DBMock) UpsertDocumentMaintainers(ctx context.Context, documentID xid.ID, organizationID string, maintainerIDs []string) error {
-	callInfo := struct {
-		Ctx            context.Context
-		DocumentID     xid.ID
-		OrganizationID string
-		MaintainerIDs  []string
-	}{
-		Ctx:            ctx,
-		DocumentID:     documentID,
-		OrganizationID: organizationID,
-		MaintainerIDs:  maintainerIDs,
-	}
-	mock.lockUpsertDocumentMaintainers.Lock()
-	mock.calls.UpsertDocumentMaintainers = append(mock.calls.UpsertDocumentMaintainers, callInfo)
-	mock.lockUpsertDocumentMaintainers.Unlock()
-	if mock.UpsertDocumentMaintainersFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.UpsertDocumentMaintainersFunc(ctx, documentID, organizationID, maintainerIDs)
-}
-
-// UpsertDocumentMaintainersCalls gets all the calls that were made to UpsertDocumentMaintainers.
-// Check the length with:
-//
-//	len(mockedDB.UpsertDocumentMaintainersCalls())
-func (mock *DBMock) UpsertDocumentMaintainersCalls() []struct {
-	Ctx            context.Context
-	DocumentID     xid.ID
-	OrganizationID string
-	MaintainerIDs  []string
-} {
-	var calls []struct {
-		Ctx            context.Context
-		DocumentID     xid.ID
-		OrganizationID string
-		MaintainerIDs  []string
-	}
-	mock.lockUpsertDocumentMaintainers.RLock()
-	calls = mock.calls.UpsertDocumentMaintainers
-	mock.lockUpsertDocumentMaintainers.RUnlock()
 	return calls
 }

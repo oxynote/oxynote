@@ -588,7 +588,7 @@ export function createRoutes({
 				name: merged.documentName,
 				icon: merged.icon,
 				content: merged.content,
-				maintainers: [],
+				authors: [],
 				editors: [],
 				renamer: null,
 				rawContent: Buffer.from(

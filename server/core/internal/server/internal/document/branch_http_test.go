@@ -159,8 +159,8 @@ func Test_Handler_FetchDocumentBranchByIDUnsafe(t *testing.T) {
 }
 
 func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
-	validBody := `{"name":"Renamed","maintainers":["u1","u9"],"editors":[{"userId":"u1","kind":"user"},{"userId":"u9","kind":"mcp","clientId":"c1"}],"renamer":{"userId":"u9","kind":"mcp","clientId":"c1"}}`
-	editBody := `{"name":"Doc","content":{"type":"doc","content":[{"type":"paragraph"}]},"maintainers":["u1","u9"],"editors":[{"userId":"u1","kind":"user"},{"userId":"u9","kind":"mcp","clientId":"c1"}]}`
+	validBody := `{"name":"Renamed","authors":["u1","u9"],"editors":[{"userId":"u1","kind":"user"},{"userId":"u9","kind":"mcp","clientId":"c1"}],"renamer":{"userId":"u9","kind":"mcp","clientId":"c1"}}`
+	editBody := `{"name":"Doc","content":{"type":"doc","content":[{"type":"paragraph"}]},"authors":["u1","u9"],"editors":[{"userId":"u1","kind":"user"},{"userId":"u9","kind":"mcp","clientId":"c1"}]}`
 
 	// textDoc serves the stored document holding one line of text.
 	textDoc := func(context.Context, xid.ID) (*documentCore.Document, error) {
@@ -177,19 +177,18 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 	}
 
 	cc := map[string]struct {
-		DB          *DBMock
-		Tx          *TxMock
-		Queue       *SearchQueueMock
-		BeginErr    error
-		OmitDoc     bool
-		OmitBranch  bool
-		Body        string
-		RespCode    int
-		Committed   int
-		Metadata    int
-		Maintainers int
-		SearchJobs  int
-		BranchID    xid.ID
+		DB         *DBMock
+		Tx         *TxMock
+		Queue      *SearchQueueMock
+		BeginErr   error
+		OmitDoc    bool
+		OmitBranch bool
+		Body       string
+		RespCode   int
+		Committed  int
+		Metadata   int
+		SearchJobs int
+		BranchID   xid.ID
 		// History is how many history entries the persist records.
 		History int
 		// HistoryBy is who the recorded entry is credited to.
@@ -197,8 +196,6 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 		FetchDocumentUnsafeByBranchID int
 		BeginTx                       int
 		UpdateDocument                int
-		FetchDocumentMaintainers      int
-		UpsertDocumentMaintainers     int
 		Rollback                      int
 		// Edits is how many times the persist records a content edit.
 		Edits int
@@ -216,17 +213,14 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 				},
 			},
 			Tx:                            &TxMock{},
-			Body:                          `{"name":"Doc","maintainers":["u1","u9"],"editors":[{"userId":"u1","kind":"user"},{"userId":"u9","kind":"mcp","clientId":"c1"}]}`,
+			Body:                          `{"name":"Doc","authors":["u1","u9"],"editors":[{"userId":"u1","kind":"user"},{"userId":"u9","kind":"mcp","clientId":"c1"}]}`,
 			RespCode:                      http.StatusOK,
 			Committed:                     1,
 			Metadata:                      1,
-			Maintainers:                   1,
 			SearchJobs:                    1,
 			FetchDocumentUnsafeByBranchID: 1,
 			BeginTx:                       1,
 			UpdateDocument:                1,
-			FetchDocumentMaintainers:      1,
-			UpsertDocumentMaintainers:     1,
 			Entries:                       1,
 			Rollback:                      1,
 		},
@@ -259,11 +253,7 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 					return doc, nil
 				},
 			},
-			Tx: &TxMock{
-				FetchDocumentMaintainersFunc: func(context.Context, xid.ID, string) ([]string, error) {
-					return []string{"u1", "u9"}, nil
-				},
-			},
+			Tx:                            &TxMock{},
 			Body:                          `{"name":"Renamed","system":true}`,
 			RespCode:                      http.StatusOK,
 			Committed:                     1,
@@ -273,11 +263,10 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			FetchDocumentUnsafeByBranchID: 1,
 			BeginTx:                       1,
 			UpdateDocument:                1,
-			FetchDocumentMaintainers:      1,
 			Entries:                       1,
 			Rollback:                      1,
 		},
-		"Edit naming no maintainers records an unattributed entry": {
+		"Edit naming no authors records an unattributed entry": {
 			DB: &DBMock{
 				FetchDocumentUnsafeByBranchIDFunc: func(context.Context, xid.ID) (*documentCore.Document, error) {
 					doc := storedDoc()
@@ -296,7 +285,6 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			FetchDocumentUnsafeByBranchID: 1,
 			BeginTx:                       1,
 			UpdateDocument:                1,
-			FetchDocumentMaintainers:      1,
 			Entries:                       1,
 			Rollback:                      1,
 		},
@@ -306,11 +294,7 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 					return storedDoc(), nil
 				},
 			},
-			Tx: &TxMock{
-				FetchDocumentMaintainersFunc: func(context.Context, xid.ID, string) ([]string, error) {
-					return []string{"u1", "u9"}, nil
-				},
-			},
+			Tx:                            &TxMock{},
 			Body:                          editBody,
 			RespCode:                      http.StatusOK,
 			Committed:                     1,
@@ -321,20 +305,15 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			FetchDocumentUnsafeByBranchID: 1,
 			BeginTx:                       1,
 			UpdateDocument:                1,
-			FetchDocumentMaintainers:      1,
 			Edits:                         1,
 			Editors:                       []activity.Actor{activity.UserActor("u1"), activity.MCPActor("u9", "c1")},
 			Entries:                       1,
 			Rollback:                      1,
 		},
 		"Comment mark alone is no edit": {
-			DB: &DBMock{FetchDocumentUnsafeByBranchIDFunc: textDoc},
-			Tx: &TxMock{
-				FetchDocumentMaintainersFunc: func(context.Context, xid.ID, string) ([]string, error) {
-					return []string{"u1", "u9"}, nil
-				},
-			},
-			Body:                          `{"name":"Doc","content":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"hi","marks":[{"type":"comment","attrs":{"commentId":"c1"}}]}]}]},"maintainers":["u1","u9"],"editors":[{"userId":"u1","kind":"user"},{"userId":"u9","kind":"mcp","clientId":"c1"}]}`,
+			DB:                            &DBMock{FetchDocumentUnsafeByBranchIDFunc: textDoc},
+			Tx:                            &TxMock{},
+			Body:                          `{"name":"Doc","content":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"hi","marks":[{"type":"comment","attrs":{"commentId":"c1"}}]}]}]},"authors":["u1","u9"],"editors":[{"userId":"u1","kind":"user"},{"userId":"u9","kind":"mcp","clientId":"c1"}]}`,
 			RespCode:                      http.StatusOK,
 			Committed:                     1,
 			Metadata:                      1,
@@ -344,18 +323,13 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			FetchDocumentUnsafeByBranchID: 1,
 			BeginTx:                       1,
 			UpdateDocument:                1,
-			FetchDocumentMaintainers:      1,
 			Entries:                       1,
 			Rollback:                      1,
 		},
 		"Comment on part of the text is no edit": {
-			DB: &DBMock{FetchDocumentUnsafeByBranchIDFunc: textDoc},
-			Tx: &TxMock{
-				FetchDocumentMaintainersFunc: func(context.Context, xid.ID, string) ([]string, error) {
-					return []string{"u1", "u9"}, nil
-				},
-			},
-			Body:                          `{"name":"Doc","content":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"h"},{"type":"text","text":"i","marks":[{"type":"comment","attrs":{"commentId":"c1"}}]}]}]},"maintainers":["u1","u9"],"editors":[{"userId":"u1","kind":"user"},{"userId":"u9","kind":"mcp","clientId":"c1"}]}`,
+			DB:                            &DBMock{FetchDocumentUnsafeByBranchIDFunc: textDoc},
+			Tx:                            &TxMock{},
+			Body:                          `{"name":"Doc","content":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"h"},{"type":"text","text":"i","marks":[{"type":"comment","attrs":{"commentId":"c1"}}]}]}]},"authors":["u1","u9"],"editors":[{"userId":"u1","kind":"user"},{"userId":"u9","kind":"mcp","clientId":"c1"}]}`,
 			RespCode:                      http.StatusOK,
 			Committed:                     1,
 			Metadata:                      1,
@@ -365,7 +339,6 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			FetchDocumentUnsafeByBranchID: 1,
 			BeginTx:                       1,
 			UpdateDocument:                1,
-			FetchDocumentMaintainers:      1,
 			Entries:                       1,
 			Rollback:                      1,
 		},
@@ -508,64 +481,13 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			UpdateDocument:                1,
 			Rollback:                      1,
 		},
-		"Error returned by Tx.FetchDocumentMaintainers": {
-			DB: &DBMock{
-				FetchDocumentUnsafeByBranchIDFunc: func(context.Context, xid.ID) (*documentCore.Document, error) {
-					return storedDoc(), nil
-				},
-			},
-			Tx: &TxMock{
-				FetchDocumentMaintainersFunc: func(context.Context, xid.ID, string) ([]string, error) {
-					return nil, errors.New("boom")
-				},
-			},
-			Body:                          validBody,
-			RespCode:                      http.StatusInternalServerError,
-			History:                       1,
-			HistoryBy:                     null.StringFrom("u9"),
-			FetchDocumentUnsafeByBranchID: 1,
-			BeginTx:                       1,
-			UpdateDocument:                1,
-			FetchDocumentMaintainers:      1,
-			Entries:                       1,
-			Renamed:                       true,
-			Rollback:                      1,
-		},
-		"Error returned by Tx.UpsertDocumentMaintainers": {
-			DB: &DBMock{
-				FetchDocumentUnsafeByBranchIDFunc: func(context.Context, xid.ID) (*documentCore.Document, error) {
-					return storedDoc(), nil
-				},
-			},
-			Tx: &TxMock{
-				UpsertDocumentMaintainersFunc: func(context.Context, xid.ID, string, []string) error {
-					return errors.New("boom")
-				},
-			},
-			Body:                          validBody,
-			RespCode:                      http.StatusInternalServerError,
-			History:                       1,
-			HistoryBy:                     null.StringFrom("u9"),
-			FetchDocumentUnsafeByBranchID: 1,
-			BeginTx:                       1,
-			UpdateDocument:                1,
-			FetchDocumentMaintainers:      1,
-			UpsertDocumentMaintainers:     1,
-			Entries:                       1,
-			Renamed:                       true,
-			Rollback:                      1,
-		},
 		"Error returned by SearchQueue.Enqueue": {
 			DB: &DBMock{
 				FetchDocumentUnsafeByBranchIDFunc: func(context.Context, xid.ID) (*documentCore.Document, error) {
 					return storedDoc(), nil
 				},
 			},
-			Tx: &TxMock{
-				FetchDocumentMaintainersFunc: func(context.Context, xid.ID, string) ([]string, error) {
-					return []string{"u1", "u9"}, nil
-				},
-			},
+			Tx: &TxMock{},
 			Queue: &SearchQueueMock{
 				EnqueueFunc: func(context.Context, sqlutil.Tx, search.Job) error {
 					return errors.New("boom")
@@ -579,7 +501,6 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			FetchDocumentUnsafeByBranchID: 1,
 			BeginTx:                       1,
 			UpdateDocument:                1,
-			FetchDocumentMaintainers:      1,
 			Entries:                       1,
 			Renamed:                       true,
 			Rollback:                      1,
@@ -591,9 +512,6 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 				},
 			},
 			Tx: &TxMock{
-				FetchDocumentMaintainersFunc: func(context.Context, xid.ID, string) ([]string, error) {
-					return []string{"u1", "u9"}, nil
-				},
 				CommitFunc: func() error {
 					return errors.New("boom")
 				},
@@ -607,12 +525,11 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			FetchDocumentUnsafeByBranchID: 1,
 			BeginTx:                       1,
 			UpdateDocument:                1,
-			FetchDocumentMaintainers:      1,
 			Entries:                       1,
 			Renamed:                       true,
 			Rollback:                      1,
 		},
-		"Successful update with new maintainers": {
+		"Successful update": {
 			DB: &DBMock{
 				FetchDocumentUnsafeByBranchIDFunc: func(context.Context, xid.ID) (*documentCore.Document, error) {
 					return storedDoc(), nil
@@ -623,41 +540,12 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			RespCode:                      http.StatusOK,
 			Committed:                     1,
 			Metadata:                      1,
-			Maintainers:                   1,
 			SearchJobs:                    1,
 			History:                       1,
 			HistoryBy:                     null.StringFrom("u9"),
 			FetchDocumentUnsafeByBranchID: 1,
 			BeginTx:                       1,
 			UpdateDocument:                1,
-			FetchDocumentMaintainers:      1,
-			UpsertDocumentMaintainers:     1,
-			Entries:                       1,
-			Renamed:                       true,
-			Rollback:                      1,
-		},
-		"Successful update without new maintainers": {
-			DB: &DBMock{
-				FetchDocumentUnsafeByBranchIDFunc: func(context.Context, xid.ID) (*documentCore.Document, error) {
-					return storedDoc(), nil
-				},
-			},
-			Tx: &TxMock{
-				FetchDocumentMaintainersFunc: func(context.Context, xid.ID, string) ([]string, error) {
-					return []string{"u1", "u9"}, nil
-				},
-			},
-			Body:                          validBody,
-			RespCode:                      http.StatusOK,
-			Committed:                     1,
-			Metadata:                      1,
-			SearchJobs:                    1,
-			History:                       1,
-			HistoryBy:                     null.StringFrom("u9"),
-			FetchDocumentUnsafeByBranchID: 1,
-			BeginTx:                       1,
-			UpdateDocument:                1,
-			FetchDocumentMaintainers:      1,
 			Entries:                       1,
 			Renamed:                       true,
 			Rollback:                      1,
@@ -668,11 +556,7 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 					return branchDoc(_branchID2), nil
 				},
 			},
-			Tx: &TxMock{
-				FetchDocumentMaintainersFunc: func(context.Context, xid.ID, string) ([]string, error) {
-					return []string{"u1", "u9"}, nil
-				},
-			},
+			Tx:                            &TxMock{},
 			Body:                          validBody,
 			RespCode:                      http.StatusOK,
 			Committed:                     1,
@@ -684,7 +568,6 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			FetchDocumentUnsafeByBranchID: 1,
 			BeginTx:                       1,
 			UpdateDocument:                1,
-			FetchDocumentMaintainers:      1,
 			Entries:                       1,
 			Renamed:                       true,
 			Rollback:                      1,
@@ -713,12 +596,9 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			assert.Len(t, c.DB.FetchDocumentUnsafeByBranchIDCalls(), c.FetchDocumentUnsafeByBranchID)
 			assert.Len(t, c.DB.BeginTxCalls(), c.BeginTx)
 			assert.Len(t, c.Tx.UpdateDocumentCalls(), c.UpdateDocument)
-			assert.Len(t, c.Tx.FetchDocumentMaintainersCalls(), c.FetchDocumentMaintainers)
-			assert.Len(t, c.Tx.UpsertDocumentMaintainersCalls(), c.UpsertDocumentMaintainers)
 			assert.Len(t, c.Tx.CommitCalls(), c.Committed)
 			assert.Len(t, c.Tx.RollbackCalls(), c.Rollback)
 			assert.Equal(t, c.Metadata, cnt.metadata)
-			assert.Equal(t, c.Maintainers, cnt.maintainers)
 
 			qq := queue.EnqueueCalls()
 			require.Len(t, qq, c.SearchJobs)
@@ -728,7 +608,7 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			}
 
 			// the entry is ordinary and records the persisted branch,
-			// credited to the last maintainer. A system write is not
+			// credited to the last author. A system write is not
 			// credited to anyone.
 			hh := c.Tx.RecordDocumentBranchHistoryEntryCalls()
 			require.Len(t, hh, c.History)

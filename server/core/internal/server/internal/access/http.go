@@ -17,6 +17,10 @@ import (
 type Handler struct {
 	log *slog.Logger
 	db  DB
+
+	maintainers struct {
+		changeCallback func(organizationID string, documentID xid.ID)
+	}
 }
 
 // NewHandler creates a new access rule handling instance.
@@ -116,6 +120,10 @@ func (h *Handler) UpdateDocumentRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.maintainers.changeCallback != nil {
+		h.maintainers.changeCallback(session.ActiveOrganizationID, id)
+	}
+
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
 }
 
@@ -147,6 +155,10 @@ func (h *Handler) DeleteDocumentRules(w http.ResponseWriter, r *http.Request) {
 	if err = h.db.ClearDocumentRules(r.Context(), id, session.ActiveOrganizationID); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
+	}
+
+	if h.maintainers.changeCallback != nil {
+		h.maintainers.changeCallback(session.ActiveOrganizationID, id)
 	}
 
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)

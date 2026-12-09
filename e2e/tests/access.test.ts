@@ -336,7 +336,7 @@ test.describe("access", () => {
 			coreURL(`/api/documents/${id}/access/rules`),
 		)
 		expect(await rules.json()).toMatchObject({
-			sourceDocumentId: null,
+			sourceDocumentId: id,
 			everyone: "editor",
 		})
 

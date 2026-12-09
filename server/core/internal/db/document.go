@@ -261,9 +261,17 @@ func (a *agent) UpdateDocument(ctx context.Context, doc document.Document) error
 // to the previous parent's sequence and would otherwise collide with an
 // existing sibling at the destination. One past the highest sibling index,
 // not the sibling count — a destination whose sequence has gaps from
-// deletions would make the count collide with a surviving sibling.
+// deletions would make the count collide with a surviving sibling. A
+// document moved to the top level keeps the rules it followed.
 func (a *agent) UpdateDocumentParentID(ctx context.Context, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		// a top-level document must own rules.
+		if !parentID.Valid {
+			if err := a.keepInheritedDocumentRules(ctx, tx, id, organizationID); err != nil {
+				return err
+			}
+		}
+
 		var pos int64
 
 		q, args := a.builder.Select("COALESCE(MAX(sort_index) + 1, 0)").From("documents").
@@ -290,6 +298,59 @@ func (a *agent) UpdateDocumentParentID(ctx context.Context, id xid.ID, parentID 
 
 		return err
 	})
+}
+
+// keepInheritedDocumentRules gives a document that inherits its rules a
+// copy of them, so it keeps them once it owns none above it. The row locks
+// make a rules clear on either document wait, so the copy is current. A
+// source that lost its rules before the lock is not found.
+func (a *agent) keepInheritedDocumentRules(ctx context.Context, tx *sqlx.Tx, id xid.ID, organizationID string) error {
+	q, args := a.builder.Select("id").
+		From("documents").
+		Where(sq.Eq{
+			"id":                 id,
+			"fk_organization_id": organizationID,
+		}).
+		Suffix("FOR UPDATE").
+		MustSql()
+
+	var lockedID xid.ID
+
+	if err := sqlx.GetContext(ctx, tx, &lockedID, q, args...); err != nil {
+		return err
+	}
+
+	q, args = a.builder.Select("id").
+		Prefix(_rulesSourceCTE, id, organizationID, organizationID).
+		From("ancestors").
+		Where("everyone_access IS NOT NULL").
+		MustSql()
+
+	var sourceIDs []xid.ID
+
+	if err := sqlx.SelectContext(ctx, tx, &sourceIDs, q, args...); err != nil {
+		return err
+	}
+
+	if len(sourceIDs) != 1 || sourceIDs[0] == id {
+		return nil
+	}
+
+	q, args = a.builder.Select("id").
+		From("documents").
+		Where(sq.Eq{
+			"id":                 sourceIDs[0],
+			"fk_organization_id": organizationID,
+		}).
+		Where("everyone_access IS NOT NULL").
+		Suffix("FOR UPDATE").
+		MustSql()
+
+	if err := sqlx.GetContext(ctx, tx, &lockedID, q, args...); err != nil {
+		return err
+	}
+
+	return a.copyDocumentRules(ctx, tx, sourceIDs[0], id, organizationID)
 }
 
 // DeleteDocument deletes a document from the database, returning the ids

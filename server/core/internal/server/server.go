@@ -207,6 +207,7 @@ func NewServer(
 		githubMan,
 		webchangeClient,
 		searchQueue,
+		notifier,
 		opts.PublicURL,
 	)
 	srv.handlers.tag = tag.NewHandler(log, db)
