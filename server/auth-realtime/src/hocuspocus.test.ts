@@ -1129,7 +1129,7 @@ describe("createDocumentHooks", () => {
 
 			const update =
 				core.storeBranchContent.mock.calls[0]?.[2]
-			expect(update?.maintainers).toEqual([])
+			expect(update?.authors).toEqual([])
 			expect(update?.editors).toEqual([])
 			expect(update?.renamer).toBeNull()
 		})
@@ -1160,7 +1160,7 @@ describe("createDocumentHooks", () => {
 			})
 
 			const first = core.storeBranchContent.mock.calls[0]?.[2]
-			expect(first?.maintainers).toEqual(["user-1"])
+			expect(first?.authors).toEqual(["user-1"])
 			expect(first?.editors).toEqual([])
 			expect(first?.renamer).toEqual({
 				userId: "user-1",
@@ -1174,7 +1174,7 @@ describe("createDocumentHooks", () => {
 			).toBeNull()
 		})
 
-		it("credits an icon change to a maintainer alone", async ({
+		it("credits an icon change to an author alone", async ({
 			expect,
 		}) => {
 			const core = stubCore()
@@ -1200,7 +1200,7 @@ describe("createDocumentHooks", () => {
 
 			const update =
 				core.storeBranchContent.mock.calls[0]?.[2]
-			expect(update?.maintainers).toEqual(["user-1"])
+			expect(update?.authors).toEqual(["user-1"])
 			expect(update?.editors).toEqual([])
 			expect(update?.renamer).toBeNull()
 		})
@@ -1245,7 +1245,7 @@ describe("createDocumentHooks", () => {
 	})
 
 	describe("onChange", () => {
-		it("records the editing user as a maintainer of the document", async ({
+		it("records the editing user as an author of the next persist", async ({
 			expect,
 		}) => {
 			const core = stubCore()
@@ -1262,7 +1262,7 @@ describe("createDocumentHooks", () => {
 
 			expect(
 				core.storeBranchContent.mock.calls[0]?.[2]
-					.maintainers,
+					.authors,
 			).toEqual(["user-1"])
 		})
 
@@ -1294,7 +1294,7 @@ describe("createDocumentHooks", () => {
 
 			expect(
 				core.storeBranchContent.mock.calls[0]?.[2]
-					.maintainers,
+					.authors,
 			).toEqual(["user-1", "user-2"])
 		})
 
@@ -1326,7 +1326,7 @@ describe("createDocumentHooks", () => {
 
 			expect(
 				core.storeBranchContent.mock.calls[0]?.[2]
-					.maintainers,
+					.authors,
 			).toEqual(["user-2", "user-1"])
 		})
 
@@ -1347,7 +1347,7 @@ describe("createDocumentHooks", () => {
 
 			expect(
 				core.storeBranchContent.mock.calls[0]?.[2]
-					.maintainers,
+					.authors,
 			).toEqual(["user-3"])
 		})
 
@@ -1461,7 +1461,7 @@ describe("createDocumentHooks", () => {
 			])
 			expect.soft(
 				core.storeBranchContent.mock.calls[0]?.[2]
-					.maintainers,
+					.authors,
 			).toEqual(["user-1"])
 		})
 
@@ -1507,7 +1507,7 @@ describe("createDocumentHooks", () => {
 
 			expect(
 				core.storeBranchContent.mock.calls[0]?.[2]
-					.maintainers,
+					.authors,
 			).toEqual([])
 		})
 
@@ -1528,7 +1528,7 @@ describe("createDocumentHooks", () => {
 
 			expect(
 				core.storeBranchContent.mock.calls[0]?.[2]
-					.maintainers,
+					.authors,
 			).toEqual([])
 		})
 	})
@@ -1615,7 +1615,7 @@ describe("createDocumentHooks", () => {
 			expect(documentId).toBe("doc1")
 			expect(branchId).toBe("branch1")
 			expect(update?.system).toBe(true)
-			expect(update?.maintainers).toEqual([])
+			expect(update?.authors).toEqual([])
 			expect(update?.rawContent).not.toBe("")
 		})
 
@@ -1817,10 +1817,9 @@ describe("createDocumentHooks", () => {
 			).toEqual(transformer.fromYdoc(document, "content"))
 		})
 
-		// the maintainers field is who edited during this persist, not
-		// the document's whole maintainer set, so it has to start empty
-		// again after every write
-		it("sends no maintainers on a second persist with no edits between", async ({
+		// the authors field is who edited during this persist, so it
+		// starts empty again after every write
+		it("sends no authors on a second persist with no edits between", async ({
 			expect,
 		}) => {
 			const core = stubCore()
@@ -1841,7 +1840,7 @@ describe("createDocumentHooks", () => {
 
 			expect(
 				core.storeBranchContent.mock.calls[1]?.[2]
-					.maintainers,
+					.authors,
 			).toEqual([])
 		})
 

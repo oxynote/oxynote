@@ -105,6 +105,36 @@ describe("createCoreClient", () => {
 		})
 	})
 
+	describe("leaveOrganization", () => {
+		it("posts to the member's leave endpoint", async ({
+			expect,
+		}) => {
+			const http = stubHttp()
+			await createCoreClient(
+				BASE_URL,
+				http,
+			).leaveOrganization("org-1", "user-1")
+
+			expect(http.post).toHaveBeenCalledTimes(1)
+			expect(http.post).toHaveBeenCalledWith(
+				"http://core:8080/api/x/organizations/org-1/members/user-1/leave",
+			)
+		})
+
+		it("propagates a failed leave", async ({ expect }) => {
+			const failure = new Error("leave failed")
+			const http = stubHttp()
+			http.post.mockRejectedValue(failure)
+
+			await expect(
+				createCoreClient(
+					BASE_URL,
+					http,
+				).leaveOrganization("org-1", "user-1"),
+			).rejects.toBe(failure)
+		})
+	})
+
 	describe("fetchBranches", () => {
 		it("returns the branch list core responded with", async ({
 			expect,
@@ -160,7 +190,7 @@ describe("createCoreClient", () => {
 				name: "Runbook",
 				icon: "lucide:file",
 				content: { type: "doc", content: [] },
-				maintainers: ["user-1"],
+				authors: ["user-1"],
 				editors: [
 					{
 						userId: "user-1",

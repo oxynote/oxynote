@@ -191,7 +191,7 @@ func (g Grant) validate() error {
 type Rules struct {
 	// SourceDocumentID specifies the document that owns the rules: the
 	// document itself or its nearest ancestor with rules. It is zero when
-	// none has them; then everyone is an editor.
+	// none has them; then the document is hidden from everyone but owners.
 	SourceDocumentID xid.ID `json:"sourceDocumentId"`
 
 	// Everyone specifies the role every member of the organization holds.
@@ -214,6 +214,20 @@ func NewRules(inp RulesInput, documentID xid.ID) (Rules, error) {
 		Everyone:         inp.Everyone,
 		Grants:           inp.Grants,
 	}, nil
+}
+
+// CreatorRules returns the rules a new top-level document starts with:
+// everyone is an editor, and its creator is admin and maintainer.
+func CreatorRules(documentID xid.ID, creatorID string) Rules {
+	return Rules{
+		SourceDocumentID: documentID,
+		Everyone:         RoleEditor,
+		Grants: []Grant{{
+			Subject:    Subject{Type: SubjectUser, ID: creatorID},
+			Role:       RoleAdmin,
+			Maintainer: true,
+		}},
+	}
 }
 
 // roleFor returns the role the caller holds: the highest of Everyone and

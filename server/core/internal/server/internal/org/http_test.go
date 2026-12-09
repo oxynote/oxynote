@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/apps/github"
 	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
@@ -19,6 +20,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook/processor"
+	"github.com/oxynote/oxynote/server/core/internal/notification"
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/internal/storage"
@@ -50,6 +52,7 @@ func Test_NewHandler(t *testing.T) {
 	webchangeClient := &webchange.Client{}
 
 	searchQueue := &SearchQueueMock{}
+	notifPub := &NotificationPublisherMock{}
 
 	hdl := NewHandler(
 		slog.New(slog.DiscardHandler),
@@ -58,6 +61,7 @@ func Test_NewHandler(t *testing.T) {
 		githubMan,
 		webchangeClient,
 		searchQueue,
+		notifPub,
 		"loc",
 	)
 	require.NotNil(t, hdl)
@@ -67,6 +71,7 @@ func Test_NewHandler(t *testing.T) {
 	assert.Same(t, githubMan, hdl.githubMan)
 	assert.Same(t, webchangeClient, hdl.webchangeClient)
 	assert.Same(t, searchQueue, hdl.searchQueue)
+	assert.Same(t, notifPub, hdl.notifPub)
 	assert.Equal(t, "loc", hdl.publicURL)
 }
 
@@ -231,17 +236,19 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 		}
 	}
 
-	wasUpsertMaintainersCalled := func(count int) check {
+	wasReplaceRulesCalled := func(count int) check {
 		return func(t *testing.T, _ *DBMock, tx *TxMock, _ *SearchQueueMock, _ *httptest.ResponseRecorder) {
-			ff := tx.UpsertDocumentMaintainersCalls()
+			ff := tx.ReplaceDocumentRulesCalls()
 			require.Len(t, ff, count)
 
 			if count == 0 {
 				return
 			}
 
+			ii := tx.InsertDocumentCalls()
+			require.Len(t, ii, 1)
+			assert.Equal(t, access.CreatorRules(ii[0].Doc.ID, "member1"), ff[0].Rules)
 			assert.Equal(t, "org2", ff[0].OrganizationID)
-			assert.Equal(t, []string{"member1"}, ff[0].MaintainerIDs)
 		}
 	}
 
@@ -323,7 +330,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasBeginTxCalled(0),
 				wasInsertDocumentCalled(0),
 				wasInsertActivityEntriesCalled(0),
-				wasUpsertMaintainersCalled(0),
+				wasReplaceRulesCalled(0),
 				wasInsertTagCalled(0),
 				wasAssignBranchTagCalled(0),
 				wasCreateVariableGroupCalled(0),
@@ -344,7 +351,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(0),
 				wasInsertActivityEntriesCalled(0),
-				wasUpsertMaintainersCalled(0),
+				wasReplaceRulesCalled(0),
 				wasInsertTagCalled(0),
 				wasAssignBranchTagCalled(0),
 				wasCreateVariableGroupCalled(0),
@@ -366,7 +373,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasBeginTxCalled(0),
 				wasInsertDocumentCalled(0),
 				wasInsertActivityEntriesCalled(0),
-				wasUpsertMaintainersCalled(0),
+				wasReplaceRulesCalled(0),
 				wasInsertTagCalled(0),
 				wasAssignBranchTagCalled(0),
 				wasCreateVariableGroupCalled(0),
@@ -385,7 +392,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasBeginTxCalled(0),
 				wasInsertDocumentCalled(0),
 				wasInsertActivityEntriesCalled(0),
-				wasUpsertMaintainersCalled(0),
+				wasReplaceRulesCalled(0),
 				wasInsertTagCalled(0),
 				wasAssignBranchTagCalled(0),
 				wasCreateVariableGroupCalled(0),
@@ -412,7 +419,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(1),
-				wasUpsertMaintainersCalled(1),
+				wasReplaceRulesCalled(1),
 				wasInsertTagCalled(3),
 				wasAssignBranchTagCalled(1),
 				wasCreateVariableGroupCalled(1),
@@ -447,7 +454,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(0),
-				wasUpsertMaintainersCalled(0),
+				wasReplaceRulesCalled(0),
 				wasInsertTagCalled(0),
 				wasAssignBranchTagCalled(0),
 				wasCreateVariableGroupCalled(0),
@@ -471,7 +478,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(1),
-				wasUpsertMaintainersCalled(0),
+				wasReplaceRulesCalled(0),
 				wasInsertTagCalled(0),
 				wasAssignBranchTagCalled(0),
 				wasCreateVariableGroupCalled(0),
@@ -481,10 +488,10 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasRollbackCalled(1),
 			),
 		},
-		"Error returned by Tx.UpsertDocumentMaintainers": {
+		"Error returned by Tx.ReplaceDocumentRules": {
 			Members: []string{"member1"},
 			Tx: &TxMock{
-				UpsertDocumentMaintainersFunc: func(context.Context, xid.ID, string, []string) error {
+				ReplaceDocumentRulesFunc: func(context.Context, access.Rules, string) error {
 					return assert.AnError
 				},
 			},
@@ -495,7 +502,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(1),
-				wasUpsertMaintainersCalled(1),
+				wasReplaceRulesCalled(1),
 				wasInsertTagCalled(0),
 				wasAssignBranchTagCalled(0),
 				wasCreateVariableGroupCalled(0),
@@ -519,7 +526,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(1),
-				wasUpsertMaintainersCalled(1),
+				wasReplaceRulesCalled(1),
 				wasInsertTagCalled(1),
 				wasAssignBranchTagCalled(0),
 				wasCreateVariableGroupCalled(0),
@@ -543,7 +550,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(1),
-				wasUpsertMaintainersCalled(1),
+				wasReplaceRulesCalled(1),
 				wasInsertTagCalled(3),
 				wasAssignBranchTagCalled(1),
 				wasCreateVariableGroupCalled(0),
@@ -567,7 +574,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(1),
-				wasUpsertMaintainersCalled(1),
+				wasReplaceRulesCalled(1),
 				wasInsertTagCalled(3),
 				wasAssignBranchTagCalled(1),
 				wasCreateVariableGroupCalled(1),
@@ -591,7 +598,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(1),
-				wasUpsertMaintainersCalled(1),
+				wasReplaceRulesCalled(1),
 				wasInsertTagCalled(3),
 				wasAssignBranchTagCalled(1),
 				wasCreateVariableGroupCalled(1),
@@ -616,7 +623,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(1),
-				wasUpsertMaintainersCalled(1),
+				wasReplaceRulesCalled(1),
 				wasInsertTagCalled(3),
 				wasAssignBranchTagCalled(1),
 				wasCreateVariableGroupCalled(1),
@@ -640,7 +647,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(1),
-				wasUpsertMaintainersCalled(1),
+				wasReplaceRulesCalled(1),
 				wasInsertTagCalled(3),
 				wasAssignBranchTagCalled(1),
 				wasCreateVariableGroupCalled(1),
@@ -663,7 +670,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(1),
-				wasUpsertMaintainersCalled(1),
+				wasReplaceRulesCalled(1),
 				wasInsertTagCalled(3),
 				wasAssignBranchTagCalled(1),
 				wasCreateVariableGroupCalled(1),
@@ -1562,6 +1569,332 @@ func Test_Handler_TeardownOrganization(t *testing.T) {
 
 			for _, ch := range c.Checks {
 				ch(t, c.DB, c.Tx, queue, storer, rec)
+			}
+		})
+	}
+}
+
+func Test_Handler_LeaveOrganization(t *testing.T) {
+	type check func(*testing.T, *DBMock, *NotificationPublisherMock, string, *httptest.ResponseRecorder)
+
+	checks := func(cc ...check) []check { return cc }
+
+	first, second := xid.New(), xid.New()
+
+	hasResp := func(code int, body string) check {
+		return func(t *testing.T, _ *DBMock, _ *NotificationPublisherMock, _ string, rec *httptest.ResponseRecorder) {
+			testutil.AssertResponse(t, rec, code, body)
+		}
+	}
+
+	hasLog := func(line string) check {
+		return func(t *testing.T, _ *DBMock, _ *NotificationPublisherMock, log string, _ *httptest.ResponseRecorder) {
+			assert.Contains(t, log, line)
+		}
+	}
+
+	wasDeleteMemberAccessCalled := func(count int) check {
+		return func(t *testing.T, db *DBMock, _ *NotificationPublisherMock, _ string, _ *httptest.ResponseRecorder) {
+			ff := db.DeleteMemberAccessCalls()
+			require.Len(t, ff, count)
+
+			if count == 0 {
+				return
+			}
+
+			assert.Equal(t, "org2", ff[0].OrganizationID)
+			assert.Equal(t, "user1", ff[0].UserID)
+		}
+	}
+
+	// wasPublishCalled checks that each listed document was announced, in
+	// order.
+	wasPublishCalled := func(documentIDs ...xid.ID) check {
+		return func(t *testing.T, _ *DBMock, pub *NotificationPublisherMock, _ string, _ *httptest.ResponseRecorder) {
+			ff := pub.PublishNotificationsCalls()
+			require.Len(t, ff, len(documentIDs))
+
+			for i, f := range ff {
+				assert.Equal(t, documentIDs[i], f.Nc.Metadata[notification.MetaKeyDocumentID])
+			}
+		}
+	}
+
+	// stubDB orphans the given documents. Fetching the failing one fails.
+	stubDB := func(orphaned []xid.ID, deleteErr error, failing xid.ID) *DBMock {
+		return &DBMock{
+			DeleteMemberAccessFunc: func(context.Context, string, string) ([]xid.ID, error) {
+				return orphaned, deleteErr
+			},
+			FetchDocumentFunc: func(_ context.Context, id xid.ID, _, _ string) (*document.Document, error) {
+				if id == failing {
+					return nil, assert.AnError
+				}
+
+				return &document.Document{ID: id}, nil
+			},
+			FetchDocumentAdminsFunc: func(context.Context, xid.ID, string) ([]string, error) {
+				return []string{"admin1"}, nil
+			},
+		}
+	}
+
+	cc := map[string]struct {
+		DB       *DBMock
+		OmitOrg  bool
+		OmitUser bool
+		Checks   []check
+	}{
+		"Missing organization ID parameter": {
+			DB:      stubDB(nil, nil, xid.ID{}),
+			OmitOrg: true,
+			Checks: checks(
+				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
+				wasDeleteMemberAccessCalled(0),
+				wasPublishCalled(),
+			),
+		},
+		"Missing user ID parameter": {
+			DB:       stubDB(nil, nil, xid.ID{}),
+			OmitUser: true,
+			Checks: checks(
+				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
+				wasDeleteMemberAccessCalled(0),
+				wasPublishCalled(),
+			),
+		},
+		"Error returned by DB.DeleteMemberAccess": {
+			DB: stubDB(nil, assert.AnError, xid.ID{}),
+			Checks: checks(
+				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
+				wasDeleteMemberAccessCalled(1),
+				wasPublishCalled(),
+			),
+		},
+		// the access is gone, so a failed notice is logged and the next
+		// one still goes out.
+		"Error returned by DB.FetchDocument": {
+			DB: stubDB([]xid.ID{first, second}, nil, first),
+			Checks: checks(
+				hasResp(http.StatusNoContent, ""),
+				hasLog("cannot notify about a missing maintainer"),
+				hasLog(first.String()),
+				wasDeleteMemberAccessCalled(1),
+				wasPublishCalled(second),
+			),
+		},
+		"No document left without a maintainer": {
+			DB: stubDB([]xid.ID{}, nil, xid.ID{}),
+			Checks: checks(
+				hasResp(http.StatusNoContent, ""),
+				wasDeleteMemberAccessCalled(1),
+				wasPublishCalled(),
+			),
+		},
+		"Successful leave": {
+			DB: stubDB([]xid.ID{first, second}, nil, xid.ID{}),
+			Checks: checks(
+				hasResp(http.StatusNoContent, ""),
+				wasDeleteMemberAccessCalled(1),
+				wasPublishCalled(first, second),
+			),
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			var buf bytes.Buffer
+
+			pub := &NotificationPublisherMock{}
+			hdl := Handler{
+				log:      slog.New(slog.NewTextHandler(&buf, nil)),
+				db:       c.DB,
+				notifPub: pub,
+			}
+
+			req := httptest.NewRequest(http.MethodPost, "http://test.com/", http.NoBody)
+			ctx := req.Context()
+
+			if !c.OmitOrg {
+				ctx = testutil.AddChiCtx(ctx, "organizationId", "org2")
+			}
+
+			if !c.OmitUser {
+				ctx = testutil.AddChiCtx(ctx, "userId", "user1")
+			}
+
+			rec := httptest.NewRecorder()
+
+			hdl.LeaveOrganization(rec, req.WithContext(ctx))
+
+			for _, ch := range c.Checks {
+				ch(t, c.DB, pub, buf.String(), rec)
+			}
+		})
+	}
+}
+
+func Test_Handler_notifyMaintainerMissing(t *testing.T) {
+	type check func(*testing.T, *DBMock, *NotificationPublisherMock)
+
+	checks := func(cc ...check) []check { return cc }
+
+	documentID, branchID := xid.New(), xid.New()
+
+	wasFetchDocumentCalled := func(count int) check {
+		return func(t *testing.T, db *DBMock, _ *NotificationPublisherMock) {
+			ff := db.FetchDocumentCalls()
+			require.Len(t, ff, count)
+
+			for _, f := range ff {
+				assert.Equal(t, documentID, f.ID)
+				assert.Equal(t, "org2", f.OrganizationID)
+				assert.Equal(t, document.DefaultBranch, f.BranchName)
+			}
+		}
+	}
+
+	wasFetchAdminsCalled := func(count int) check {
+		return func(t *testing.T, db *DBMock, _ *NotificationPublisherMock) {
+			ff := db.FetchDocumentAdminsCalls()
+			require.Len(t, ff, count)
+
+			for _, f := range ff {
+				assert.Equal(t, documentID, f.DocumentID)
+				assert.Equal(t, "org2", f.OrganizationID)
+			}
+		}
+	}
+
+	wasFetchOwnersCalled := func(count int) check {
+		return func(t *testing.T, db *DBMock, _ *NotificationPublisherMock) {
+			ff := db.FetchOrganizationOwnersCalls()
+			require.Len(t, ff, count)
+
+			for _, f := range ff {
+				assert.Equal(t, "org2", f.OrganizationID)
+			}
+		}
+	}
+
+	// wasPublishCalled checks that the notice went to the recipients. A
+	// nil list means it was not published.
+	wasPublishCalled := func(recipients []string) check {
+		return func(t *testing.T, _ *DBMock, pub *NotificationPublisherMock) {
+			ff := pub.PublishNotificationsCalls()
+
+			if recipients == nil {
+				assert.Empty(t, ff)
+
+				return
+			}
+
+			require.Len(t, ff, 1)
+			assert.Equal(t, "org2", ff[0].OrganizationID)
+			assert.Equal(t, notification.NewDocumentMaintainerMissingNotification(documentID, branchID), ff[0].Nc)
+			assert.Equal(t, recipients, ff[0].UserIDs)
+		}
+	}
+
+	stubDB := func(admins, owners []string, fetchErr, adminsErr, ownersErr error) *DBMock {
+		return &DBMock{
+			FetchDocumentFunc: func(_ context.Context, id xid.ID, _, _ string) (*document.Document, error) {
+				return &document.Document{ID: id, BranchID: branchID}, fetchErr
+			},
+			FetchDocumentAdminsFunc: func(context.Context, xid.ID, string) ([]string, error) {
+				return admins, adminsErr
+			},
+			FetchOrganizationOwnersFunc: func(context.Context, string) ([]string, error) {
+				return owners, ownersErr
+			},
+		}
+	}
+
+	owners := []string{"owner1", "user1", "owner2"}
+
+	cc := map[string]struct {
+		DB     *DBMock
+		Err    error
+		Checks []check
+	}{
+		"Error returned by DB.FetchDocument": {
+			DB:  stubDB(nil, owners, assert.AnError, nil, nil),
+			Err: assert.AnError,
+			Checks: checks(
+				wasFetchDocumentCalled(1),
+				wasFetchAdminsCalled(0),
+				wasFetchOwnersCalled(0),
+				wasPublishCalled(nil),
+			),
+		},
+		"Error returned by DB.FetchDocumentAdmins": {
+			DB:  stubDB(nil, owners, nil, assert.AnError, nil),
+			Err: assert.AnError,
+			Checks: checks(
+				wasFetchDocumentCalled(1),
+				wasFetchAdminsCalled(1),
+				wasFetchOwnersCalled(0),
+				wasPublishCalled(nil),
+			),
+		},
+		"Error returned by DB.FetchOrganizationOwners": {
+			DB:  stubDB([]string{}, owners, nil, nil, assert.AnError),
+			Err: assert.AnError,
+			Checks: checks(
+				wasFetchDocumentCalled(1),
+				wasFetchAdminsCalled(1),
+				wasFetchOwnersCalled(1),
+				wasPublishCalled(nil),
+			),
+		},
+		"Admins are told": {
+			DB: stubDB([]string{"admin1", "admin2"}, owners, nil, nil, nil),
+			Checks: checks(
+				wasFetchDocumentCalled(1),
+				wasFetchAdminsCalled(1),
+				wasFetchOwnersCalled(0),
+				wasPublishCalled([]string{"admin1", "admin2"}),
+			),
+		},
+		// the leaving user is no longer an owner to tell.
+		"Owners are told when no admin is left": {
+			DB: stubDB([]string{}, owners, nil, nil, nil),
+			Checks: checks(
+				wasFetchDocumentCalled(1),
+				wasFetchAdminsCalled(1),
+				wasFetchOwnersCalled(1),
+				wasPublishCalled([]string{"owner1", "owner2"}),
+			),
+		},
+		"Leaving user was the only owner": {
+			DB: stubDB([]string{}, []string{"user1"}, nil, nil, nil),
+			Checks: checks(
+				wasFetchDocumentCalled(1),
+				wasFetchAdminsCalled(1),
+				wasFetchOwnersCalled(1),
+				wasPublishCalled([]string{}),
+			),
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			pub := &NotificationPublisherMock{}
+			hdl := Handler{
+				log:      slog.New(slog.DiscardHandler),
+				db:       c.DB,
+				notifPub: pub,
+			}
+
+			err := hdl.notifyMaintainerMissing(t.Context(), "org2", "user1", documentID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			for _, ch := range c.Checks {
+				ch(t, c.DB, pub)
 			}
 		})
 	}

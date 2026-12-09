@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/file"
@@ -60,7 +61,7 @@ func (p *fakePublisher) PublishNotifications(organizationID string, nc notificat
 
 // callbackCounts tracks how many times each ws change callback fired.
 type callbackCounts struct {
-	tree, metadata, reviewers, maintainers int
+	tree, metadata, reviewers int
 }
 
 // newTestHandler builds a Handler with all ws change callbacks counting
@@ -81,7 +82,6 @@ func newTestHandler(db DB, pub *fakePublisher) (*Handler, *callbackCounts) {
 	hdl.tree.changeCallback = func(string, null.Value[xid.ID]) { cnt.tree++ }
 	hdl.metadata.changeCallback = func(string, documentCore.Document) { cnt.metadata++ }
 	hdl.reviewers.changeCallback = func(string, xid.ID) { cnt.reviewers++ }
-	hdl.maintainers.changeCallback = func(string, xid.ID) { cnt.maintainers++ }
 
 	return hdl, cnt
 }
@@ -2097,7 +2097,7 @@ func Test_Handler_CreateDocument(t *testing.T) {
 		InsertDocument                      int
 		InsertDocumentActivityEntries       int
 		RecordDocumentBranchHistoryEntry    int
-		UpsertDocumentMaintainers           int
+		ReplaceDocumentRules                int
 		Enqueue                             int
 		FetchDocumentTreeByDocumentParentID int
 		UpdateDocumentTree                  int
@@ -2196,21 +2196,6 @@ func Test_Handler_CreateDocument(t *testing.T) {
 			RecordDocumentBranchHistoryEntry: 1,
 			Rollback:                         1,
 		},
-		"Error returned by Tx.UpsertDocumentMaintainers": {
-			Tx: &TxMock{
-				UpsertDocumentMaintainersFunc: func(context.Context, xid.ID, string, []string) error {
-					return errors.New("boom")
-				},
-			},
-			Body:                             validBody,
-			RespCode:                         http.StatusInternalServerError,
-			BeginTx:                          1,
-			InsertDocument:                   1,
-			InsertDocumentActivityEntries:    1,
-			RecordDocumentBranchHistoryEntry: 1,
-			UpsertDocumentMaintainers:        1,
-			Rollback:                         1,
-		},
 		"Error returned by SearchQueue.Enqueue": {
 			Tx: &TxMock{},
 			Queue: &SearchQueueMock{
@@ -2224,8 +2209,23 @@ func Test_Handler_CreateDocument(t *testing.T) {
 			InsertDocument:                   1,
 			InsertDocumentActivityEntries:    1,
 			RecordDocumentBranchHistoryEntry: 1,
-			UpsertDocumentMaintainers:        1,
 			Enqueue:                          1,
+			Rollback:                         1,
+		},
+		"Error returned by Tx.ReplaceDocumentRules": {
+			Tx: &TxMock{
+				ReplaceDocumentRulesFunc: func(context.Context, access.Rules, string) error {
+					return assert.AnError
+				},
+			},
+			Body:                             validBody,
+			RespCode:                         http.StatusInternalServerError,
+			BeginTx:                          1,
+			InsertDocument:                   1,
+			InsertDocumentActivityEntries:    1,
+			RecordDocumentBranchHistoryEntry: 1,
+			Enqueue:                          1,
+			ReplaceDocumentRules:             1,
 			Rollback:                         1,
 		},
 		"Error returned by Tx.FetchDocumentTreeByDocumentParentID": {
@@ -2240,7 +2240,7 @@ func Test_Handler_CreateDocument(t *testing.T) {
 			InsertDocument:                      1,
 			InsertDocumentActivityEntries:       1,
 			RecordDocumentBranchHistoryEntry:    1,
-			UpsertDocumentMaintainers:           1,
+			ReplaceDocumentRules:                1,
 			Enqueue:                             1,
 			FetchDocumentTreeByDocumentParentID: 1,
 			Rollback:                            1,
@@ -2253,7 +2253,7 @@ func Test_Handler_CreateDocument(t *testing.T) {
 			InsertDocument:                      1,
 			InsertDocumentActivityEntries:       1,
 			RecordDocumentBranchHistoryEntry:    1,
-			UpsertDocumentMaintainers:           1,
+			ReplaceDocumentRules:                1,
 			Enqueue:                             1,
 			FetchDocumentTreeByDocumentParentID: 1,
 			Rollback:                            1,
@@ -2273,7 +2273,7 @@ func Test_Handler_CreateDocument(t *testing.T) {
 			InsertDocument:                      1,
 			InsertDocumentActivityEntries:       1,
 			RecordDocumentBranchHistoryEntry:    1,
-			UpsertDocumentMaintainers:           1,
+			ReplaceDocumentRules:                1,
 			Enqueue:                             1,
 			FetchDocumentTreeByDocumentParentID: 1,
 			UpdateDocumentTree:                  1,
@@ -2295,7 +2295,23 @@ func Test_Handler_CreateDocument(t *testing.T) {
 			InsertDocument:                      1,
 			InsertDocumentActivityEntries:       1,
 			RecordDocumentBranchHistoryEntry:    1,
-			UpsertDocumentMaintainers:           1,
+			ReplaceDocumentRules:                1,
+			Enqueue:                             1,
+			FetchDocumentTreeByDocumentParentID: 1,
+			UpdateDocumentTree:                  1,
+			Rollback:                            1,
+		},
+		"Successful nested creation": {
+			Tx:                                  insertAwareTx(),
+			Body:                                parentBody,
+			RespCode:                            http.StatusCreated,
+			Committed:                           1,
+			TreeCbs:                             1,
+			BeginTx:                             1,
+			CheckDocumentExists:                 1,
+			InsertDocument:                      1,
+			InsertDocumentActivityEntries:       1,
+			RecordDocumentBranchHistoryEntry:    1,
 			Enqueue:                             1,
 			FetchDocumentTreeByDocumentParentID: 1,
 			UpdateDocumentTree:                  1,
@@ -2311,7 +2327,7 @@ func Test_Handler_CreateDocument(t *testing.T) {
 			InsertDocument:                      1,
 			InsertDocumentActivityEntries:       1,
 			RecordDocumentBranchHistoryEntry:    1,
-			UpsertDocumentMaintainers:           1,
+			ReplaceDocumentRules:                1,
 			Enqueue:                             1,
 			FetchDocumentTreeByDocumentParentID: 1,
 			UpdateDocumentTree:                  1,
@@ -2347,7 +2363,8 @@ func Test_Handler_CreateDocument(t *testing.T) {
 			assert.Len(t, c.Tx.InsertDocumentCalls(), c.InsertDocument)
 			assert.Len(t, c.Tx.InsertDocumentActivityEntriesCalls(), c.InsertDocumentActivityEntries)
 			assert.Len(t, c.Tx.RecordDocumentBranchHistoryEntryCalls(), c.RecordDocumentBranchHistoryEntry)
-			assert.Len(t, c.Tx.UpsertDocumentMaintainersCalls(), c.UpsertDocumentMaintainers)
+			assert.Len(t, c.Tx.ReplaceDocumentRulesCalls(), c.ReplaceDocumentRules)
+			assert.Empty(t, c.Tx.CopyDocumentRulesCalls())
 			assert.Len(t, queue.EnqueueCalls(), c.Enqueue)
 			assert.Len(t, c.Tx.FetchDocumentTreeByDocumentParentIDCalls(), c.FetchDocumentTreeByDocumentParentID)
 			assert.Len(t, c.Tx.UpdateDocumentTreeCalls(), c.UpdateDocumentTree)
@@ -2357,7 +2374,15 @@ func Test_Handler_CreateDocument(t *testing.T) {
 
 			if c.RespCode == http.StatusCreated {
 				assert.Contains(t, rec.Body.String(), `"New doc"`)
-				assert.Equal(t, []string{"u1"}, c.Tx.UpsertDocumentMaintainersCalls()[0].MaintainerIDs)
+
+				doc := c.Tx.InsertDocumentCalls()[0].Doc
+				// a nested document inherits, so only a top-level one
+				// gets rules.
+				if c.ReplaceDocumentRules != 0 {
+					rules := c.Tx.ReplaceDocumentRulesCalls()[0]
+					assert.Equal(t, access.CreatorRules(doc.ID, "u1"), rules.Rules)
+					assert.Equal(t, "org1", rules.OrganizationID)
+				}
 
 				// the first content is a boundary entry, so a later edit
 				// can be rolled back to it.
@@ -2608,7 +2633,7 @@ func Test_Handler_DuplicateDocument(t *testing.T) {
 		InsertDocumentHook                  int
 		RecordDocumentBranchHistoryEntry    int
 		CopyBranchTags                      int
-		UpsertDocumentMaintainers           int
+		CopyDocumentRules                   int
 		Enqueue                             int
 		FetchDocumentTreeByDocumentParentID int
 		UpdateDocumentTree                  int
@@ -2722,7 +2747,7 @@ func Test_Handler_DuplicateDocument(t *testing.T) {
 			FetchDocumentHooksByBranchID:        1,
 			RecordDocumentBranchHistoryEntry:    1,
 			CopyBranchTags:                      1,
-			UpsertDocumentMaintainers:           1,
+			CopyDocumentRules:                   1,
 			Enqueue:                             1,
 			FetchDocumentTreeByDocumentParentID: 1,
 			Rollback:                            1,
@@ -2750,7 +2775,7 @@ func Test_Handler_DuplicateDocument(t *testing.T) {
 			FetchDocumentHooksByBranchID:        1,
 			RecordDocumentBranchHistoryEntry:    1,
 			CopyBranchTags:                      1,
-			UpsertDocumentMaintainers:           1,
+			CopyDocumentRules:                   1,
 			Enqueue:                             1,
 			FetchDocumentTreeByDocumentParentID: 1,
 			UpdateDocumentTree:                  1,
@@ -2773,7 +2798,7 @@ func Test_Handler_DuplicateDocument(t *testing.T) {
 			FetchDocumentHooksByBranchID:        1,
 			RecordDocumentBranchHistoryEntry:    1,
 			CopyBranchTags:                      1,
-			UpsertDocumentMaintainers:           1,
+			CopyDocumentRules:                   1,
 			Enqueue:                             1,
 			FetchDocumentTreeByDocumentParentID: 1,
 			UpdateDocumentTree:                  1,
@@ -2795,7 +2820,7 @@ func Test_Handler_DuplicateDocument(t *testing.T) {
 			FetchDocumentHooksByBranchID:        1,
 			RecordDocumentBranchHistoryEntry:    1,
 			CopyBranchTags:                      1,
-			UpsertDocumentMaintainers:           1,
+			CopyDocumentRules:                   1,
 			Enqueue:                             1,
 			FetchDocumentTreeByDocumentParentID: 1,
 			UpdateDocumentTree:                  1,
@@ -2821,7 +2846,7 @@ func Test_Handler_DuplicateDocument(t *testing.T) {
 			FetchDocumentHooksByBranchID:        1,
 			RecordDocumentBranchHistoryEntry:    1,
 			CopyBranchTags:                      1,
-			UpsertDocumentMaintainers:           1,
+			CopyDocumentRules:                   1,
 			Enqueue:                             1,
 			FetchDocumentTreeByDocumentParentID: 1,
 			UpdateDocumentTree:                  1,
@@ -2852,7 +2877,7 @@ func Test_Handler_DuplicateDocument(t *testing.T) {
 			InsertDocumentHook:                  1,
 			RecordDocumentBranchHistoryEntry:    1,
 			CopyBranchTags:                      1,
-			UpsertDocumentMaintainers:           1,
+			CopyDocumentRules:                   1,
 			Enqueue:                             1,
 			FetchDocumentTreeByDocumentParentID: 1,
 			UpdateDocumentTree:                  1,
@@ -2915,7 +2940,8 @@ func Test_Handler_DuplicateDocument(t *testing.T) {
 			assert.Len(t, c.Tx.InsertDocumentHookCalls(), c.InsertDocumentHook)
 			assert.Len(t, c.Tx.RecordDocumentBranchHistoryEntryCalls(), c.RecordDocumentBranchHistoryEntry)
 			assert.Len(t, c.Tx.CopyBranchTagsCalls(), c.CopyBranchTags)
-			assert.Len(t, c.Tx.UpsertDocumentMaintainersCalls(), c.UpsertDocumentMaintainers)
+			assert.Len(t, c.Tx.CopyDocumentRulesCalls(), c.CopyDocumentRules)
+			assert.Empty(t, c.Tx.ReplaceDocumentRulesCalls())
 			assert.Len(t, queue.EnqueueCalls(), c.Enqueue)
 			assert.Len(t, c.Tx.FetchDocumentTreeByDocumentParentIDCalls(), c.FetchDocumentTreeByDocumentParentID)
 			assert.Len(t, c.Tx.UpdateDocumentTreeCalls(), c.UpdateDocumentTree)
@@ -2936,7 +2962,12 @@ func Test_Handler_DuplicateDocument(t *testing.T) {
 				require.Len(t, c.Tx.InsertDocumentCalls(), 1)
 				dupl := c.Tx.InsertDocumentCalls()[0].Doc
 				assert.NotEqual(t, _documentID, dupl.ID)
-				assert.Equal(t, []string{"u1"}, c.Tx.UpsertDocumentMaintainersCalls()[0].MaintainerIDs)
+
+				// the duplicate copies the source's rules, not its parent's.
+				rules := c.Tx.CopyDocumentRulesCalls()[0]
+				assert.Equal(t, _documentID, rules.FromID)
+				assert.Equal(t, dupl.ID, rules.DocumentID)
+				assert.Equal(t, "org1", rules.OrganizationID)
 
 				// the entry lands on the copy and points at the source.
 				ee := c.Tx.InsertDocumentActivityEntriesCalls()[0].Entries
@@ -3174,21 +3205,6 @@ func Test_Handler_insertDocument(t *testing.T) {
 		}
 	}
 
-	wasUpsertMaintainersCalled := func(count int) check {
-		return func(t *testing.T, tx *TxMock, _ *SearchQueueMock) {
-			ff := tx.UpsertDocumentMaintainersCalls()
-			require.Len(t, ff, count)
-
-			if count == 0 {
-				return
-			}
-
-			assert.Equal(t, doc.ID, ff[0].DocumentID)
-			assert.Equal(t, "org1", ff[0].OrganizationID)
-			assert.Equal(t, []string{"u1"}, ff[0].MaintainerIDs)
-		}
-	}
-
 	wasEnqueueCalled := func(count int) check {
 		return func(t *testing.T, tx *TxMock, queue *SearchQueueMock) {
 			ff := queue.EnqueueCalls()
@@ -3250,7 +3266,6 @@ func Test_Handler_insertDocument(t *testing.T) {
 			Checks: checks(
 				wasRecordHistoryCalled(1),
 				wasInsertActivityCalled(1),
-				wasUpsertMaintainersCalled(0),
 				wasEnqueueCalled(0),
 			),
 		},
@@ -3261,16 +3276,6 @@ func Test_Handler_insertDocument(t *testing.T) {
 			Checks: checks(
 				wasInsertActivityCalled(1),
 				wasCopyTagsCalled(1),
-				wasUpsertMaintainersCalled(0),
-				wasEnqueueCalled(0),
-			),
-		},
-		"Error returned by Tx.UpsertDocumentMaintainers": {
-			Tx:  &TxMock{UpsertDocumentMaintainersFunc: func(context.Context, xid.ID, string, []string) error { return assert.AnError }},
-			Err: assert.AnError,
-			Checks: checks(
-				wasCopyTagsCalled(0),
-				wasUpsertMaintainersCalled(1),
 				wasEnqueueCalled(0),
 			),
 		},
@@ -3279,7 +3284,6 @@ func Test_Handler_insertDocument(t *testing.T) {
 			Queue: &SearchQueueMock{EnqueueFunc: func(context.Context, sqlutil.Tx, search.Job) error { return assert.AnError }},
 			Err:   assert.AnError,
 			Checks: checks(
-				wasUpsertMaintainersCalled(1),
 				wasEnqueueCalled(1),
 			),
 		},
@@ -3291,7 +3295,6 @@ func Test_Handler_insertDocument(t *testing.T) {
 				wasRecordHistoryCalled(1),
 				wasInsertActivityCalled(1),
 				wasCopyTagsCalled(0),
-				wasUpsertMaintainersCalled(1),
 				wasEnqueueCalled(1),
 			),
 		},
@@ -3304,7 +3307,6 @@ func Test_Handler_insertDocument(t *testing.T) {
 				wasRecordHistoryCalled(1),
 				wasInsertActivityCalled(1),
 				wasCopyTagsCalled(1),
-				wasUpsertMaintainersCalled(1),
 				wasEnqueueCalled(1),
 			),
 		},

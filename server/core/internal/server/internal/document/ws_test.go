@@ -112,26 +112,6 @@ func Test_Handler_BindReviewersChange(t *testing.T) {
 	assert.False(t, pubs[0].Filter(docTopicCtx("org2", _documentID), "topic"))
 }
 
-func Test_Handler_BindMaintainersChange(t *testing.T) {
-	t.Parallel()
-
-	hdl := &Handler{}
-
-	tpc := &wsMock.Topic{}
-
-	hdl.BindMaintainersChange(tpc)
-	require.NotNil(t, hdl.maintainers.changeCallback)
-
-	hdl.maintainers.changeCallback("org1", _documentID)
-
-	pubs := tpc.PublishManyCalls()
-	require.Len(t, pubs, 1)
-
-	assert.True(t, pubs[0].Filter(docTopicCtx("org1", _documentID), "topic"))
-	assert.False(t, pubs[0].Filter(docTopicCtx("org1", xid.New()), "topic"))
-	assert.False(t, pubs[0].Filter(docTopicCtx("org2", _documentID), "topic"))
-}
-
 func Test_Handler_BindMetadataChange(t *testing.T) {
 	t.Parallel()
 

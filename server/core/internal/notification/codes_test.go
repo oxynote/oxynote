@@ -163,3 +163,19 @@ func Test_NewDocumentCommentResolvedNotification(t *testing.T) {
 		},
 	}, nc)
 }
+
+func Test_NewDocumentMaintainerMissingNotification(t *testing.T) {
+	t.Parallel()
+
+	documentID, branchID := xid.New(), xid.New()
+
+	nc := NewDocumentMaintainerMissingNotification(documentID, branchID)
+
+	assert.Equal(t, Core{
+		Code: NotificationDocumentMaintainerMissing,
+		Metadata: Metadata{
+			MetaKeyDocumentID: documentID,
+			MetaKeyBranchID:   branchID,
+		},
+	}, nc)
+}

@@ -6,14 +6,17 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/apps/github"
 	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
+	"github.com/oxynote/oxynote/server/core/internal/notification"
 	orgCore "github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
@@ -37,6 +40,7 @@ type Handler struct {
 	githubMan       *github.Manager
 	webchangeClient *webchange.Client
 	searchQueue     SearchQueue
+	notifPub        NotificationPublisher
 	publicURL       string
 }
 
@@ -49,6 +53,7 @@ func NewHandler(
 	githubMan *github.Manager,
 	webchangeClient *webchange.Client,
 	searchQueue SearchQueue,
+	notifPub NotificationPublisher,
 	publicURL string,
 ) *Handler {
 	return &Handler{
@@ -58,6 +63,7 @@ func NewHandler(
 		githubMan:       githubMan,
 		webchangeClient: webchangeClient,
 		searchQueue:     searchQueue,
+		notifPub:        notifPub,
 		publicURL:       publicURL,
 	}
 }
@@ -137,7 +143,7 @@ func (h *Handler) InitializeOrganization(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if err = tx.UpsertDocumentMaintainers(r.Context(), doc.ID, id, []string{members[0]}); err != nil {
+	if err = tx.ReplaceDocumentRules(r.Context(), access.CreatorRules(doc.ID, members[0]), id); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -364,6 +370,82 @@ func (h *Handler) TeardownOrganization(w http.ResponseWriter, r *http.Request) {
 	)
 }
 
+// LeaveOrganization drops a member's access before they leave the
+// organization, while their membership still exists. Every document left
+// without a maintainer is announced.
+func (h *Handler) LeaveOrganization(w http.ResponseWriter, r *http.Request) {
+	id, err := h.extractOrganizationParameter(r)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	userID, err := httpserver.ExtractParam(r, "userId")
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	orphaned, err := h.db.DeleteMemberAccess(r.Context(), id, userID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	// the access is already gone, so a failed notice must not stop the
+	// member from leaving. It is logged instead.
+	for _, documentID := range orphaned {
+		if err = h.notifyMaintainerMissing(r.Context(), id, userID, documentID); err != nil {
+			h.log.Error(
+				"cannot notify about a missing maintainer",
+				slog.String("document_id", documentID.String()),
+				slog.String("error", err.Error()),
+			)
+		}
+	}
+
+	httpserver.Respond(
+		h.log,
+		w,
+		nil,
+		http.StatusNoContent,
+	)
+}
+
+// notifyMaintainerMissing tells the admins of a document that it has no
+// maintainer, or the owners other than the leaving user when it has no
+// admin either.
+func (h *Handler) notifyMaintainerMissing(ctx context.Context, organizationID, userID string, documentID xid.ID) error {
+	doc, err := h.db.FetchDocument(ctx, documentID, organizationID, document.DefaultBranch)
+	if err != nil {
+		return err
+	}
+
+	recipients, err := h.db.FetchDocumentAdmins(ctx, documentID, organizationID)
+	if err != nil {
+		return err
+	}
+
+	if len(recipients) == 0 {
+		recipients, err = h.db.FetchOrganizationOwners(ctx, organizationID)
+		if err != nil {
+			return err
+		}
+
+		recipients = slices.DeleteFunc(recipients, func(id string) bool {
+			return id == userID
+		})
+	}
+
+	h.notifPub.PublishNotifications(
+		organizationID,
+		notification.NewDocumentMaintainerMissingNotification(doc.ID, doc.BranchID),
+		recipients...,
+	)
+
+	return nil
+}
+
 // extractOrganizationParameter extracts the document ID from the request parameters.
 func (h *Handler) extractOrganizationParameter(r *http.Request) (string, error) {
 	return httpserver.ExtractParam(r, "organizationId")
@@ -375,6 +457,15 @@ func (h *Handler) extractOrganizationParameter(r *http.Request) (string, error) 
 type DB interface {
 	sqlutil.DB
 	DBAgent
+}
+
+// NotificationPublisher publishes notifications.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal NotificationPublisher notification_publisher
+type NotificationPublisher interface {
+	// PublishNotifications should store the notification for each user
+	// and deliver it.
+	PublishNotifications(organizationID string, nc notification.Core, userIDs ...string)
 }
 
 // SearchQueue queues search jobs.
@@ -397,6 +488,7 @@ type Tx interface {
 // DBAgent is an interface that handles communication with the document database.
 type DBAgent interface {
 	SeedDBAgent
+	AccessDBAgent
 
 	// InsertDataSource inserts a data source into the database.
 	InsertDataSource(ctx context.Context, ds *datasource.DataSource) error
@@ -424,9 +516,28 @@ type DBAgent interface {
 
 	// FetchOrganizationMembers should return all member user IDs for the organization.
 	FetchOrganizationMembers(ctx context.Context, organizationID string) ([]string, error)
+}
 
-	// UpsertDocumentMaintainers should insert or update maintainers for a document.
-	UpsertDocumentMaintainers(ctx context.Context, documentID xid.ID, organizationID string, maintainerIDs []string) error
+// AccessDBAgent is an interface that handles communication with the
+// document access database.
+type AccessDBAgent interface {
+	// ReplaceDocumentRules should replace the access rules of a document.
+	ReplaceDocumentRules(ctx context.Context, rules access.Rules, organizationID string) error
+
+	// DeleteMemberAccess should delete a member's grants and group
+	// memberships, and return the documents left without a maintainer.
+	DeleteMemberAccess(ctx context.Context, organizationID, userID string) ([]xid.ID, error)
+
+	// FetchDocument should retrieve a document on the named branch.
+	FetchDocument(ctx context.Context, id xid.ID, organizationID, branchName string) (*document.Document, error)
+
+	// FetchDocumentAdmins should retrieve the users who are admins of a
+	// document.
+	FetchDocumentAdmins(ctx context.Context, documentID xid.ID, organizationID string) ([]string, error)
+
+	// FetchOrganizationOwners should retrieve the users who own an
+	// organization.
+	FetchOrganizationOwners(ctx context.Context, organizationID string) ([]string, error)
 }
 
 // SeedDBAgent is an interface that handles communication with the tag and

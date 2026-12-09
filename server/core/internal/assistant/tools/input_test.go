@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/apps/github"
 	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/edit"
@@ -1663,7 +1664,7 @@ func Test_input_CreateDocument(t *testing.T) {
 		Inserts  int
 		Records  int
 		Entries  int
-		Upserts  int
+		Rules    int
 		Commits  int
 		Jobs     int
 		Notifies int
@@ -1678,7 +1679,7 @@ func Test_input_CreateDocument(t *testing.T) {
 		}
 	}
 
-	stubTx := func(insertErr, recordErr, entryErr, upsertErr, commitErr error) *TxMock {
+	stubTx := func(insertErr, recordErr, entryErr, rulesErr, commitErr error) *TxMock {
 		return &TxMock{
 			InsertDocumentFunc: func(context.Context, document.Document) error {
 				return insertErr
@@ -1689,8 +1690,8 @@ func Test_input_CreateDocument(t *testing.T) {
 			InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
 				return entryErr
 			},
-			UpsertDocumentMaintainersFunc: func(context.Context, xid.ID, string, []string) error {
-				return upsertErr
+			ReplaceDocumentRulesFunc: func(context.Context, access.Rules, string) error {
+				return rulesErr
 			},
 			CommitFunc: func() error { return commitErr },
 		}
@@ -1740,25 +1741,30 @@ func Test_input_CreateDocument(t *testing.T) {
 
 			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Err: assert.AnError}
 		}(),
-		"Error returned by Tx.UpsertDocumentMaintainers": func() tcase {
+		"Error returned by Tx.ReplaceDocumentRules": func() tcase {
 			tx := stubTx(nil, nil, nil, assert.AnError, nil)
 
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Upserts: 1, Err: assert.AnError}
+			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Rules: 1, Err: assert.AnError}
 		}(),
 		"Error returned by SearchQueue.Enqueue": func() tcase {
 			tx := stubTx(nil, nil, nil, nil, nil)
 
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(assert.AnError), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Upserts: 1, Jobs: 1, Err: assert.AnError}
+			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(assert.AnError), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Rules: 1, Jobs: 1, Err: assert.AnError}
 		}(),
 		"Error returned by Tx.Commit": func() tcase {
 			tx := stubTx(nil, nil, nil, nil, assert.AnError)
 
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Upserts: 1, Commits: 1, Jobs: 1, Err: assert.AnError}
+			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Rules: 1, Commits: 1, Jobs: 1, Err: assert.AnError}
 		}(),
 		"Every write lands together": func() tcase {
 			tx := stubTx(nil, nil, nil, nil, nil)
 
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Upserts: 1, Commits: 1, Jobs: 1, Notifies: 1}
+			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Rules: 1, Commits: 1, Jobs: 1, Notifies: 1}
+		}(),
+		"Nested document inherits its rules": func() tcase {
+			tx := stubTx(nil, nil, nil, nil, nil)
+
+			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Parent: null.ValueFrom(xid.New()), Exists: 1, Begins: 1, Inserts: 1, Records: 1, Entries: 1, Commits: 1, Jobs: 1, Notifies: 1}
 		}(),
 	}
 
@@ -1794,7 +1800,13 @@ func Test_input_CreateDocument(t *testing.T) {
 			}
 
 			assert.Len(t, c.Tx.InsertDocumentCalls(), c.Inserts)
-			assert.Len(t, c.Tx.UpsertDocumentMaintainersCalls(), c.Upserts)
+			rr := c.Tx.ReplaceDocumentRulesCalls()
+			require.Len(t, rr, c.Rules)
+
+			if c.Rules != 0 {
+				assert.Equal(t, access.CreatorRules(doc.ID, "user"), rr[0].Rules)
+				assert.Equal(t, "org", rr[0].OrganizationID)
+			}
 
 			recordCallsList := c.Tx.RecordDocumentBranchHistoryEntryCalls()
 			require.Len(t, recordCallsList, c.Records)
