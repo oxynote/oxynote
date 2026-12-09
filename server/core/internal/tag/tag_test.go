@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
@@ -354,6 +356,39 @@ func Test_Summaries_Swap(t *testing.T) {
 			assert.Equal(t, []xid.ID{idA, idB, idC}, []xid.ID{original[0].ID, original[1].ID, original[2].ID})
 		})
 	}
+}
+
+func Test_Summaries_Shown(t *testing.T) {
+	t.Parallel()
+
+	shown, hidden := xid.New(), xid.New()
+	ss := Summaries{
+		{
+			TagName: "a",
+			Documents: document.Summaries{
+				{ID: shown, DocumentName: "Shown"},
+				{ID: hidden, DocumentName: "Hidden"},
+			},
+		},
+		{TagName: "b"},
+	}
+
+	res := ss.Shown(map[xid.ID]access.Role{shown: access.RoleViewer})
+	assert.Equal(t, Summaries{
+		{
+			TagName: "a",
+			Documents: document.Summaries{
+				{ID: shown, DocumentName: "Shown", Role: access.RoleViewer},
+			},
+		},
+		{
+			TagName:   "b",
+			Documents: document.Summaries{},
+		},
+	}, res)
+
+	// the receiver is left untouched.
+	assert.Len(t, ss[0].Documents, 2)
 }
 
 func Test_Summaries_Find(t *testing.T) {

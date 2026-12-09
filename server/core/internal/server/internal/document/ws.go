@@ -2,11 +2,16 @@ package document
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
+	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
 	"github.com/oxynote/wetsocks/wsserver"
 	"github.com/rs/xid"
@@ -69,17 +74,17 @@ type BranchMetadata struct {
 
 // BindReviewersChange binds a reviewers change event to the given topic.
 func (h *Handler) BindReviewersChange(tpc wsserver.Topic) {
-	h.reviewers.changeCallback = publishDocumentChange(tpc)
+	h.reviewers.changeCallback = h.publishDocumentChange(tpc)
 }
 
 // publishDocumentChange builds the callback that announces a bare change of
 // a document to its watchers.
-func publishDocumentChange(tpc wsserver.Topic) func(organizationID string, documentID xid.ID) {
+func (h *Handler) publishDocumentChange(tpc wsserver.Topic) func(organizationID string, documentID xid.ID) {
 	return func(organizationID string, documentID xid.ID) {
 		ctx, cancel := context.WithTimeout(context.Background(), httpserver.WSPublishTimeout)
 		defer cancel()
 
-		tpc.PublishMany(ctx, struct{}{}, auth.FilterOrganizationDocument(organizationID, documentID))
+		tpc.PublishMany(ctx, struct{}{}, auth.FilterDocumentViewer(ctx, h.log, h.db, organizationID, documentID))
 	}
 }
 
@@ -94,6 +99,22 @@ func (h *Handler) BindMetadataChange(tpc wsserver.Topic) {
 
 		documentID, err := xid.FromString(wsserver.TopicParamFromContext(ctx, "documentId"))
 		if err != nil {
+			return
+		}
+
+		role, err := h.fetchDocumentRole(ctx, session.UserID, session.ActiveOrganizationID, documentID)
+		if err != nil {
+			// a member who has left the organization, or a document that
+			// is gone, is not an error.
+			if !errors.Is(err, org.ErrForbidden) && !errutil.IsNotFound(err) {
+				h.log.Error("cannot fetch document role", slog.String("error", err.Error()))
+			}
+
+			return
+		}
+
+		// a hidden document's branch names stay unknown to the subscriber.
+		if role.Allows(access.RoleViewer) != nil {
 			return
 		}
 
@@ -125,7 +146,7 @@ func (h *Handler) BindMetadataChange(tpc wsserver.Topic) {
 		tpc.PublishMany(
 			pubCtx,
 			branchMetadataFrom(doc),
-			auth.FilterOrganizationDocument(organizationID, doc.ID),
+			auth.FilterDocumentViewer(pubCtx, h.log, h.db, organizationID, doc.ID),
 		)
 	}
 }

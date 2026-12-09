@@ -129,6 +129,9 @@ var _ DB = &DBMock{}
 //			FetchAccessGroupsFunc: func(ctx context.Context, organizationID string) ([]group.Group, error) {
 //				panic("mock out the FetchAccessGroups method")
 //			},
+//			FetchAccessIndexFunc: func(ctx context.Context, organizationID string) (accessCore.Index, error) {
+//				panic("mock out the FetchAccessIndex method")
+//			},
 //			FetchBranchReviewersFunc: func(ctx context.Context, branchID xid.ID, organizationID string) ([]document.BranchReviewer, error) {
 //				panic("mock out the FetchBranchReviewers method")
 //			},
@@ -510,6 +513,9 @@ type DBMock struct {
 
 	// FetchAccessGroupsFunc mocks the FetchAccessGroups method.
 	FetchAccessGroupsFunc func(ctx context.Context, organizationID string) ([]group.Group, error)
+
+	// FetchAccessIndexFunc mocks the FetchAccessIndex method.
+	FetchAccessIndexFunc func(ctx context.Context, organizationID string) (accessCore.Index, error)
 
 	// FetchBranchReviewersFunc mocks the FetchBranchReviewers method.
 	FetchBranchReviewersFunc func(ctx context.Context, branchID xid.ID, organizationID string) ([]document.BranchReviewer, error)
@@ -1061,6 +1067,13 @@ type DBMock struct {
 		}
 		// FetchAccessGroups holds details about calls to the FetchAccessGroups method.
 		FetchAccessGroups []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
+		// FetchAccessIndex holds details about calls to the FetchAccessIndex method.
+		FetchAccessIndex []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// OrganizationID is the organizationID argument value.
@@ -1918,6 +1931,7 @@ type DBMock struct {
 	lockDetachDocumentHooksByBranchID             sync.RWMutex
 	lockFetchAccessGroup                          sync.RWMutex
 	lockFetchAccessGroups                         sync.RWMutex
+	lockFetchAccessIndex                          sync.RWMutex
 	lockFetchBranchReviewers                      sync.RWMutex
 	lockFetchBranchTagIDs                         sync.RWMutex
 	lockFetchDataSource                           sync.RWMutex
@@ -3308,6 +3322,46 @@ func (mock *DBMock) FetchAccessGroupsCalls() []struct {
 	mock.lockFetchAccessGroups.RLock()
 	calls = mock.calls.FetchAccessGroups
 	mock.lockFetchAccessGroups.RUnlock()
+	return calls
+}
+
+// FetchAccessIndex calls FetchAccessIndexFunc.
+func (mock *DBMock) FetchAccessIndex(ctx context.Context, organizationID string) (accessCore.Index, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		OrganizationID: organizationID,
+	}
+	mock.lockFetchAccessIndex.Lock()
+	mock.calls.FetchAccessIndex = append(mock.calls.FetchAccessIndex, callInfo)
+	mock.lockFetchAccessIndex.Unlock()
+	if mock.FetchAccessIndexFunc == nil {
+		var (
+			indexOut accessCore.Index
+			errOut   error
+		)
+		return indexOut, errOut
+	}
+	return mock.FetchAccessIndexFunc(ctx, organizationID)
+}
+
+// FetchAccessIndexCalls gets all the calls that were made to FetchAccessIndex.
+// Check the length with:
+//
+//	len(mockedDB.FetchAccessIndexCalls())
+func (mock *DBMock) FetchAccessIndexCalls() []struct {
+	Ctx            context.Context
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		OrganizationID string
+	}
+	mock.lockFetchAccessIndex.RLock()
+	calls = mock.calls.FetchAccessIndex
+	mock.lockFetchAccessIndex.RUnlock()
 	return calls
 }
 

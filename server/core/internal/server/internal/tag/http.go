@@ -39,7 +39,8 @@ func NewHandler(log *slog.Logger, db DB) *Handler {
 	}
 }
 
-// FetchTagTree handles the retrieval of the organization's tag tree.
+// FetchTagTree handles the retrieval of the organization's tag tree, with
+// the documents the caller is shown.
 func (h *Handler) FetchTagTree(w http.ResponseWriter, r *http.Request) {
 	session, ok := auth.RequireSession(h.log, w, r)
 	if !ok {
@@ -52,7 +53,13 @@ func (h *Handler) FetchTagTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpserver.Respond(h.log, w, tree, http.StatusOK)
+	roles, err := auth.FetchDocumentRoles(r.Context(), h.db, session.UserID, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	httpserver.Respond(h.log, w, tree.Shown(roles), http.StatusOK)
 }
 
 // UpdateTagTree handles moving a tag to another position in the tree.
@@ -75,6 +82,12 @@ func (h *Handler) UpdateTagTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	roles, err := auth.FetchDocumentRoles(r.Context(), h.db, session.UserID, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
 	swapped, err := tree.Swap(data.ID, data.SortIndex)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
@@ -88,7 +101,7 @@ func (h *Handler) UpdateTagTree(w http.ResponseWriter, r *http.Request) {
 
 	h.NotifyTreeChange(session.ActiveOrganizationID)
 
-	httpserver.Respond(h.log, w, swapped, http.StatusOK)
+	httpserver.Respond(h.log, w, swapped.Shown(roles), http.StatusOK)
 }
 
 // CreateTag handles the creation of a new tag.
@@ -423,6 +436,8 @@ func extractBranchPath(r *http.Request) (xid.ID, xid.ID, error) {
 //go:generate ../../../../scripts/codegen/mock -t internal DB db
 type DB interface {
 	sqlutil.DB
+	auth.DocumentDB
+	auth.ViewerDB
 	TreeDB
 	BranchTagDB
 }

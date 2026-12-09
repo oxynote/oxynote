@@ -225,6 +225,33 @@ func Test_Index_SearchGroups(t *testing.T) {
 				TotalDocuments: 3,
 			},
 		},
+		"Hidden document left out of the totals": {
+			Query: GroupQuery{
+				OrganizationID: "org-1",
+				Query:          "shipment",
+				Documents:      DocumentFilter{IDs: []xid.ID{shipments.DocumentID}},
+			},
+			Result: GroupPage{
+				Groups:         []Group{kafkaGroup},
+				TotalHits:      1,
+				TotalDocuments: 1,
+			},
+		},
+		"Visible documents keep their match order": {
+			Query: GroupQuery{
+				OrganizationID: "org-1",
+				Query:          "shipment",
+				Documents: DocumentFilter{
+					IDs:  []xid.ID{kafka.DocumentID, shipments.DocumentID},
+					Only: true,
+				},
+			},
+			Result: GroupPage{
+				Groups:         []Group{shipmentsGroup, kafkaGroup, forkGroup},
+				TotalHits:      5,
+				TotalDocuments: 3,
+			},
+		},
 		"First page": {
 			Query: GroupQuery{OrganizationID: "org-1", Query: "shipment", Limit: 2},
 			Result: GroupPage{

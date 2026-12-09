@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"io"
@@ -8,9 +9,11 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/iotest"
 
+	"github.com/guregu/null/v5"
 	"github.com/jarcoal/httpmock"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/org"
@@ -305,37 +308,82 @@ func Test_FilterOrganization(t *testing.T) {
 	}
 }
 
-func Test_FilterOrganizationDocument(t *testing.T) {
+func Test_FilterDocumentViewer(t *testing.T) {
 	t.Parallel()
 
 	docID := xid.New()
 
-	session := AddSessionToContext(t.Context(), Session{
-		UserID:               "u1",
-		ActiveOrganizationID: "org1",
-	})
+	// subscriber builds a subscriber's context on the document's topic.
+	subscriber := func(organizationID string) context.Context {
+		return wsserver.NewTopicParamsContext(AddSessionToContext(t.Context(), Session{
+			UserID:               "u1",
+			ActiveOrganizationID: organizationID,
+		}), map[string]string{"documentId": docID.String()})
+	}
 
 	cc := map[string]struct {
-		Ctx    context.Context
-		Result bool
+		Ctx        context.Context
+		Role       org.Role
+		RoleErr    error
+		Rules      access.Rules
+		RulesErr   error
+		Result     bool
+		SkipsRules bool
+		Log        string
+		Logged     int
 	}{
 		"No session in context": {
-			Ctx: wsserver.NewTopicParamsContext(t.Context(), map[string]string{"documentId": docID.String()}),
-		},
-		"No document in context": {
-			Ctx: session,
+			Ctx:        wsserver.NewTopicParamsContext(t.Context(), map[string]string{"documentId": docID.String()}),
+			SkipsRules: true,
 		},
 		"Another document": {
-			Ctx: wsserver.NewTopicParamsContext(session, map[string]string{"documentId": xid.New().String()}),
-		},
-		"Another organization": {
 			Ctx: wsserver.NewTopicParamsContext(AddSessionToContext(t.Context(), Session{
 				UserID:               "u1",
-				ActiveOrganizationID: "org2",
-			}), map[string]string{"documentId": docID.String()}),
+				ActiveOrganizationID: "org1",
+			}), map[string]string{"documentId": xid.New().String()}),
+			SkipsRules: true,
 		},
-		"Matching organization and document": {
-			Ctx:    wsserver.NewTopicParamsContext(session, map[string]string{"documentId": docID.String()}),
+		"Another organization": {
+			Ctx:        subscriber("org2"),
+			SkipsRules: true,
+		},
+		"Error returned by DB.FetchDocumentRules": {
+			Ctx:      subscriber("org1"),
+			RulesErr: assert.AnError,
+			Log:      "cannot fetch document rules",
+			Logged:   1,
+		},
+		"Document deleted since the change": {
+			Ctx:      subscriber("org1"),
+			RulesErr: sql.ErrNoRows,
+		},
+		"Error returned by DB.FetchOrganizationMemberRole": {
+			Ctx:     subscriber("org1"),
+			RoleErr: assert.AnError,
+			Rules:   access.Rules{Everyone: access.RoleViewer},
+			Log:     "cannot fetch subscriber",
+			Logged:  2,
+		},
+		"Subscriber no longer a member": {
+			Ctx:     subscriber("org1"),
+			RoleErr: sql.ErrNoRows,
+			Rules:   access.Rules{Everyone: access.RoleViewer},
+		},
+		"Subscriber the document is hidden from": {
+			Ctx:   subscriber("org1"),
+			Role:  org.RoleMember,
+			Rules: access.Rules{Everyone: access.RoleHidden},
+		},
+		"Subscriber who can view the document": {
+			Ctx:    subscriber("org1"),
+			Role:   org.RoleMember,
+			Rules:  access.Rules{Everyone: access.RoleViewer},
+			Result: true,
+		},
+		"Owner of the organization": {
+			Ctx:    subscriber("org1"),
+			Role:   org.RoleOwner,
+			Rules:  access.Rules{Everyone: access.RoleHidden},
 			Result: true,
 		},
 	}
@@ -344,7 +392,41 @@ func Test_FilterOrganizationDocument(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, c.Result, FilterOrganizationDocument("org1", docID)(c.Ctx, "topic"))
+			db := &ViewerDBMock{
+				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (org.Role, error) {
+					return c.Role, c.RoleErr
+				},
+				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
+					return c.Rules, c.RulesErr
+				},
+			}
+
+			var buf bytes.Buffer
+
+			filter := FilterDocumentViewer(t.Context(), slog.New(slog.NewTextHandler(&buf, nil)), db, "org1", docID)
+
+			// two subscribers of one publish share a single rules fetch.
+			assert.Equal(t, c.Result, filter(c.Ctx, "topic"))
+			assert.Equal(t, c.Result, filter(c.Ctx, "topic"))
+
+			rr := db.FetchDocumentRulesCalls()
+
+			if c.SkipsRules {
+				assert.Empty(t, rr)
+			} else {
+				require.Len(t, rr, 1)
+				assert.Equal(t, docID, rr[0].DocumentID)
+				assert.Equal(t, "org1", rr[0].OrganizationID)
+			}
+
+			if c.Log == "" {
+				assert.Empty(t, buf.String())
+				return
+			}
+
+			// the rules are logged once per publish, a subscriber once
+			// per filter call.
+			assert.Equal(t, c.Logged, strings.Count(buf.String(), c.Log))
 		})
 	}
 }
@@ -782,6 +864,135 @@ func Test_FetchCaller(t *testing.T) {
 			calls := db.FetchUserAccessGroupIDsCalls()
 			require.Len(t, calls, 1)
 			assert.Equal(t, "u1", calls[0].UserID)
+			assert.Equal(t, "org1", calls[0].OrganizationID)
+		})
+	}
+}
+
+func Test_FetchViewableDocuments(t *testing.T) {
+	t.Parallel()
+
+	shown, hidden := xid.New(), xid.New()
+	ix := access.Index{
+		Parents: map[xid.ID]null.Value[xid.ID]{
+			shown:  {},
+			hidden: {},
+		},
+		Rules: map[xid.ID]access.Rules{
+			shown:  {Everyone: access.RoleViewer},
+			hidden: {Everyone: access.RoleHidden},
+		},
+	}
+
+	cc := map[string]struct {
+		RoleErr  error
+		IndexErr error
+		Visible  []xid.ID
+		Hidden   []xid.ID
+		Err      error
+	}{
+		"Error returned by DB.FetchOrganizationMemberRole": {
+			RoleErr: assert.AnError,
+			Err:     assert.AnError,
+		},
+		"Error returned by DB.FetchAccessIndex": {
+			IndexErr: assert.AnError,
+			Err:      assert.AnError,
+		},
+		"Successful fetch": {
+			Visible: []xid.ID{shown},
+			Hidden:  []xid.ID{hidden},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := &DocumentDBMock{
+				FetchOrganizationMemberRoleFunc: func(_ context.Context, _, _ string) (org.Role, error) {
+					return org.RoleMember, c.RoleErr
+				},
+				FetchAccessIndexFunc: func(context.Context, string) (access.Index, error) {
+					return ix, c.IndexErr
+				},
+			}
+
+			visible, hidden, err := FetchViewableDocuments(t.Context(), db, "u1", "org1")
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Visible, visible)
+			assert.Equal(t, c.Hidden, hidden)
+
+			calls := db.FetchAccessIndexCalls()
+			require.Len(t, calls, 1)
+			assert.Equal(t, "org1", calls[0].OrganizationID)
+		})
+	}
+}
+
+func Test_FetchDocumentRoles(t *testing.T) {
+	t.Parallel()
+
+	shown, hidden := xid.New(), xid.New()
+	ix := access.Index{
+		Parents: map[xid.ID]null.Value[xid.ID]{
+			shown:  {},
+			hidden: {},
+		},
+		Rules: map[xid.ID]access.Rules{
+			shown:  {Everyone: access.RoleViewer},
+			hidden: {Everyone: access.RoleHidden},
+		},
+	}
+
+	cc := map[string]struct {
+		RoleErr  error
+		IndexErr error
+		Result   map[xid.ID]access.Role
+		Err      error
+	}{
+		"Error returned by DB.FetchOrganizationMemberRole": {
+			RoleErr: assert.AnError,
+			Err:     assert.AnError,
+		},
+		"Error returned by DB.FetchAccessIndex": {
+			IndexErr: assert.AnError,
+			Err:      assert.AnError,
+		},
+		"Successful fetch": {
+			Result: map[xid.ID]access.Role{shown: access.RoleViewer},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := &DocumentDBMock{
+				FetchOrganizationMemberRoleFunc: func(_ context.Context, _, _ string) (org.Role, error) {
+					return org.RoleMember, c.RoleErr
+				},
+				FetchAccessIndexFunc: func(context.Context, string) (access.Index, error) {
+					return ix, c.IndexErr
+				},
+			}
+
+			res, err := FetchDocumentRoles(t.Context(), db, "u1", "org1")
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, res)
+
+			calls := db.FetchAccessIndexCalls()
+			require.Len(t, calls, 1)
 			assert.Equal(t, "org1", calls[0].OrganizationID)
 		})
 	}
