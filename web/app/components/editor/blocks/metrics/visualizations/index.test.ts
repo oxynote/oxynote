@@ -905,6 +905,18 @@ describe("yAxisLabelFormatter", () => {
 		).toBe("2e-7%")
 	})
 
+	it("keeps every digit of a value too large to hold more decimals", ({
+		expect,
+	}) => {
+		expect(
+			yAxisLabelFormatter(
+				{ type: VisualizationMiscUnit.Percent0to100 },
+				204657836349.69128,
+				5,
+			),
+		).toBe("204657836349.69128%")
+	})
+
 	it("abbreviates a very large value instead of rendering NaN", ({
 		expect,
 	}) => {

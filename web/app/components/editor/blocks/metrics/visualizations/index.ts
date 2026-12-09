@@ -98,12 +98,6 @@ function truncToDecimals(num: number, decimals: number | null) {
 		}
 	}
 
-	// toFixed throws above 100 digits. Values that small print in exponent
-	// form anyway.
-	if (decimals > 100) {
-		return num
-	}
-
 	return roundDecimal(num, decimals)
 }
 
@@ -121,7 +115,9 @@ function roundDecimal(num: number, decimals: number) {
 		return num
 	}
 	const shifted = shiftDecimal(Math.abs(num), decimals)
-	if (!Number.isFinite(shifted)) {
+	// Above 2^52 the value has no more decimals than requested; rounding there
+	// would lose the last digit. Also covers Infinity.
+	if (shifted > 2 ** 52) {
 		return num
 	}
 	const rounded = shiftDecimal(Math.round(shifted), -decimals)
@@ -528,8 +524,7 @@ export function yAxisLabelFormatter(
 		case VisualizationMiscUnit.Percent0to100:
 			return `${formatScaledNumber(value)}%`
 		case VisualizationMiscUnit.Percent0to1:
-			// toPrecision drops the binary tail of the multiply (0.145 * 100 = 14.4999...)
-			return `${formatScaledNumber(Number((value * 100).toPrecision(15)))}%`
+			return `${formatScaledNumber(shiftDecimal(value, 2))}%`
 	}
 
 	return formatShortNumber(value)
