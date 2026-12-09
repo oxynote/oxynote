@@ -352,6 +352,11 @@ func (s *Server) router() chi.Router { //nolint:maintidx // a flat route table g
 		sr.Route("/{documentId}", func(ssr chi.Router) {
 			ssr.Use(s.handlers.document.RequireDocumentAccess)
 			ssr.Get("/access", s.handlers.document.VerifyDocumentAccess)
+			ssr.Route("/access/rules", func(sssr chi.Router) {
+				sssr.Get("/", s.handlers.access.FetchDocumentRules)
+				sssr.Put("/", s.handlers.access.UpdateDocumentRules)
+				sssr.Delete("/", s.handlers.access.DeleteDocumentRules)
+			})
 			ssr.Get("/maintainers", s.handlers.document.FetchDocumentMaintainers)
 			ssr.With(requireEditor).Delete("/", s.handlers.document.DeleteDocument)
 			ssr.With(requireEditor).Post("/duplicate", s.handlers.document.DuplicateDocument)

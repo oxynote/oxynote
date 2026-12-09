@@ -5,6 +5,7 @@ import (
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/jmoiron/sqlx"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/access/group"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
@@ -113,7 +114,8 @@ func (a *agent) UpdateAccessGroup(ctx context.Context, g group.Group) error {
 
 // ReplaceAccessGroupMembers makes the given users the only members of an
 // access group. Every user must be a member of the group's organization,
-// and appear once.
+// and appear once. A group that is the only admin or the only maintainer
+// of a document keeps at least one member.
 func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, id xid.ID, organizationID string, userIDs []string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		// the row lock keeps two replacements of one group from mixing
@@ -131,6 +133,13 @@ func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, id xid.ID, organi
 
 		if err := sqlx.GetContext(ctx, tx, &locked, q, args...); err != nil {
 			return err
+		}
+
+		// a group without members is no admin or maintainer.
+		if len(userIDs) == 0 {
+			if err := a.checkGroupRemovable(ctx, tx, id, organizationID); err != nil {
+				return err
+			}
 		}
 
 		q, args = a.builder.Delete("access_group_members").
@@ -177,27 +186,133 @@ func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, id xid.ID, organi
 	})
 }
 
-// DeleteAccessGroup deletes an access group and its memberships.
+// DeleteAccessGroup deletes an access group, its memberships and its
+// grants. A group that is the only admin or the only maintainer of a
+// document is kept.
 func (a *agent) DeleteAccessGroup(ctx context.Context, id xid.ID, organizationID string) error {
-	q, args := a.builder.Delete("access_groups").
+	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		if err := a.checkGroupRemovable(ctx, tx, id, organizationID); err != nil {
+			return err
+		}
+
+		q, args := a.builder.Delete("access_groups").
+			Where(sq.Eq{
+				"id":                 id,
+				"fk_organization_id": organizationID,
+			}).
+			MustSql()
+
+		res, err := tx.ExecContext(ctx, q, args...)
+		if err != nil {
+			return err
+		}
+
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+
+		if n == 0 {
+			return errutil.ErrNotFound
+		}
+
+		return nil
+	})
+}
+
+// checkGroupRemovable returns an error when an access group is the only
+// admin or the only maintainer of a document. Another group counts only
+// with members.
+func (a *agent) checkGroupRemovable(ctx context.Context, tx *sqlx.Tx, id xid.ID, organizationID string) error {
+	// replacing a document's rules locks its row too. So the checks below
+	// cannot race a replacement that removes the other admin or
+	// maintainer.
+	q, args := a.builder.Select("documents.id").
+		From("documents").
+		Join("document_group_grants ON document_group_grants.fk_document_id = documents.id").
 		Where(sq.Eq{
-			"id":                 id,
-			"fk_organization_id": organizationID,
+			"document_group_grants.fk_group_id": id,
+			"documents.fk_organization_id":      organizationID,
 		}).
+		Where(sq.Or{
+			sq.Eq{"document_group_grants.role": access.RoleAdmin},
+			sq.Eq{"document_group_grants.maintainer": true},
+		}).
+		OrderBy("documents.id").
+		Suffix("FOR UPDATE OF documents").
 		MustSql()
 
-	res, err := a.sql.ExecContext(ctx, q, args...)
-	if err != nil {
+	var locked []xid.ID
+
+	if err := sqlx.SelectContext(ctx, tx, &locked, q, args...); err != nil {
 		return err
 	}
 
-	n, err := res.RowsAffected()
-	if err != nil {
+	// the group is an admin or maintainer only of documents just locked,
+	// which are all in the organization. So the checks need no
+	// organization scope, and run only when there is something to check.
+	if len(locked) == 0 {
+		return nil
+	}
+
+	q, args = a.builder.Select("1").
+		From("document_group_grants g").
+		Where(sq.Eq{
+			"g.fk_group_id": id,
+			"g.role":        access.RoleAdmin,
+		}).
+		Where(`NOT EXISTS (
+			SELECT 1 FROM document_member_grants m
+			WHERE m.fk_document_id = g.fk_document_id AND m.role = ?
+		)`, access.RoleAdmin).
+		Where(`NOT EXISTS (
+			SELECT 1 FROM document_group_grants o
+			JOIN access_group_members ON access_group_members.fk_group_id = o.fk_group_id
+			WHERE o.fk_document_id = g.fk_document_id
+			AND o.fk_group_id <> g.fk_group_id AND o.role = ?
+		)`, access.RoleAdmin).
+		Prefix("SELECT EXISTS (").
+		Suffix(")").
+		MustSql()
+
+	var lastAdmin bool
+
+	if err := sqlx.GetContext(ctx, tx, &lastAdmin, q, args...); err != nil {
 		return err
 	}
 
-	if n == 0 {
-		return errutil.ErrNotFound
+	if lastAdmin {
+		return group.ErrLastAdmin
+	}
+
+	q, args = a.builder.Select("1").
+		From("document_group_grants g").
+		Where(sq.Eq{
+			"g.fk_group_id": id,
+			"g.maintainer":  true,
+		}).
+		Where(`NOT EXISTS (
+			SELECT 1 FROM document_member_grants m
+			WHERE m.fk_document_id = g.fk_document_id AND m.maintainer
+		)`).
+		Where(`NOT EXISTS (
+			SELECT 1 FROM document_group_grants o
+			JOIN access_group_members ON access_group_members.fk_group_id = o.fk_group_id
+			WHERE o.fk_document_id = g.fk_document_id
+			AND o.fk_group_id <> g.fk_group_id AND o.maintainer
+		)`).
+		Prefix("SELECT EXISTS (").
+		Suffix(")").
+		MustSql()
+
+	var lastMaintainer bool
+
+	if err := sqlx.GetContext(ctx, tx, &lastMaintainer, q, args...); err != nil {
+		return err
+	}
+
+	if lastMaintainer {
+		return group.ErrLastMaintainer
 	}
 
 	return nil

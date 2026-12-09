@@ -20,6 +20,7 @@ import (
 	hookCore "github.com/oxynote/oxynote/server/core/internal/document/hook"
 	notificationCore "github.com/oxynote/oxynote/server/core/internal/notification"
 	"github.com/oxynote/oxynote/server/core/internal/search"
+	"github.com/oxynote/oxynote/server/core/internal/server/internal/access"
 	accessGroup "github.com/oxynote/oxynote/server/core/internal/server/internal/access/group"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/assistant"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
@@ -134,6 +135,7 @@ type Server struct {
 		organization *org.Handler
 		document     *document.Handler
 		tag          *tag.Handler
+		access       *access.Handler
 		accessGroup  *accessGroup.Handler
 		variable     *variable.Handler
 		activity     *activity.Handler
@@ -221,6 +223,7 @@ func NewServer(
 		opts.PublicURL,
 		opts.AppURL,
 	)
+	srv.handlers.access = access.NewHandler(log, db)
 	srv.handlers.accessGroup = accessGroup.NewHandler(log, db)
 	srv.handlers.variable = variable.NewHandler(log, variableMan)
 	srv.handlers.activity = activity.NewHandler(log, db)
@@ -416,6 +419,7 @@ type DB interface {
 	datasource.DB
 	mcp.DB
 	tag.DB
+	access.DB
 	accessGroup.DB
 }
 
