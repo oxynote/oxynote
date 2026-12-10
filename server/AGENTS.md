@@ -19,10 +19,6 @@ Core domain rules sit beside their packages:
 - `datagen/`: separate Go module synthesising demo Postgres, MariaDB and
   VictoriaLogs content.
 
-datagen shares core's test/lint workflow with its own copy of the
-golangci-lint profile; its `pgdemo`/`mariademo` suites start throwaway
-containers.
-
 ## Caddy / ports
 
 `docker/Caddyfile` also serves `:8082` changedetection.io and `:8083`
@@ -66,9 +62,11 @@ Grafana (direct). GitHub and Slack callback URLs point at
   proxies to core's session-authed `/api/x` group with the caller's headers.
   After a protection change or a delete it drops every client socket on the
   document (`resetConnections`; hocuspocus's `closeConnections` is not
-  that), since read-only is decided per connection in `onAuthenticate`. A
-  merge mutates the in-memory target Y.Doc via `replaceYdocContent` and
-  persists `rawContent` immediately.
+  that), since read-only is decided per connection in `onAuthenticate`.
+  Core resets them the same way after every access change
+  (`realtime.Client.ResetConnections`). A merge mutates the in-memory
+  target Y.Doc via `replaceYdocContent` and persists `rawContent`
+  immediately.
 - The ProseMirror schema is `auth-realtime/src/schema/`; its Go mirror is
   `core/internal/document/node.go`.
 

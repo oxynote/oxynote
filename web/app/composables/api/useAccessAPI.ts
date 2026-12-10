@@ -1,4 +1,4 @@
-const ACCESS_QUERY_KEYS = {
+export const ACCESS_QUERY_KEYS = {
 	resources: ["access", "resources"] as const,
 }
 

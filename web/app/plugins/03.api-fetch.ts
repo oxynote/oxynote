@@ -1,6 +1,7 @@
 import { showToastMessage } from "~/components/toast"
+import { ACCESS_QUERY_KEYS } from "~/composables/api/useAccessAPI"
 import { AUTH_SESSION_QUERY_KEYS } from "~/composables/useAuthSession"
-import { ROLE_REFUSAL_CODE } from "~/utils/auth"
+import { RESOURCE_REFUSAL_CODE, ROLE_REFUSAL_CODE } from "~/utils/auth"
 
 export default defineNuxtPlugin((nuxtApp) => {
 	const config = useRuntimeConfig()
@@ -43,6 +44,7 @@ export default defineNuxtPlugin((nuxtApp) => {
 			}
 
 			notifyRoleNotAllowed(response, nuxtApp)
+			rereadResourceManagers(response, nuxtApp)
 		},
 	})
 
@@ -128,6 +130,33 @@ function notifyRoleNotAllowed(
 		.finally(() => {
 			organizationReread = null
 		})
+}
+
+// a member refused a resource may have stopped managing it since the
+// managers were read. So the list is read again, and the hidden actions
+// follow it.
+function rereadResourceManagers(
+	response: Response & { _data?: unknown },
+	nuxtApp: { runWithContext: <T>(fn: () => Promise<T>) => Promise<T> },
+) {
+	if (
+		!import.meta.client ||
+		response.status !== 403 ||
+		(response._data as { code?: unknown } | undefined)?.code !==
+			RESOURCE_REFUSAL_CODE
+	) {
+		return
+	}
+
+	void nuxtApp
+		.runWithContext(() =>
+			useQueryCache().invalidateQueries({
+				key: [...ACCESS_QUERY_KEYS.resources],
+			}),
+		)
+		// a failed read keeps its error in the query state and the old list
+		// stays, so nothing else needs the rejection
+		.catch(() => undefined)
 }
 
 export function redirectToLogin(
