@@ -1077,6 +1077,47 @@ func Test_Handler_resetDocumentConnections(t *testing.T) {
 	}
 }
 
+func Test_Handler_RefreshLists(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		OrganizationID string
+		RespCode       int
+		Notifies       int
+	}{
+		"Missing organization id": {
+			RespCode: http.StatusNotFound,
+		},
+		"Lists refreshed": {
+			OrganizationID: "org2",
+			RespCode:       http.StatusNoContent,
+			Notifies:       1,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			tree := &TreeNotifierMock{}
+			tags := &TagNotifierMock{}
+			hdl := Handler{log: slog.New(slog.DiscardHandler), tree: tree, tags: tags}
+			rec := serve(hdl.RefreshLists, http.MethodPost, "", "organizationId", c.OrganizationID, true)
+
+			assert.Equal(t, c.RespCode, rec.Code)
+
+			tt := tree.NotifyTreeChangeCalls()
+			require.Len(t, tt, c.Notifies)
+
+			for _, call := range tt {
+				assert.Equal(t, c.OrganizationID, call.OrganizationID)
+			}
+
+			assert.Len(t, tags.NotifyTreeChangeCalls(), c.Notifies)
+		})
+	}
+}
+
 func Test_Handler_notifyListChange(t *testing.T) {
 	t.Parallel()
 

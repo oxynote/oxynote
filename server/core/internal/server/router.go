@@ -154,6 +154,7 @@ func (s *Server) internalRouter() chi.Router {
 	r.Post("/organizations/{organizationId}/initialize", s.handlers.organization.InitializeOrganization)
 	r.Post("/organizations/{organizationId}/teardown", s.handlers.organization.TeardownOrganization)
 	r.Post("/organizations/{organizationId}/members/{userId}/leave", s.handlers.organization.LeaveOrganization)
+	r.Post("/organizations/{organizationId}/lists/refresh", s.handlers.access.RefreshLists)
 
 	r.Route("/documents/{documentId}", func(sr chi.Router) {
 		sr.Get("/branches", s.handlers.document.FetchDocumentBranchesUnsafe)

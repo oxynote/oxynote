@@ -322,10 +322,20 @@ export function createOrganizationHooks({
 			return Promise.resolve()
 		},
 
-		afterUpdateMemberRole: ({ user }: { user: { id: string } }) => {
+		// the role decides which pages the member is shown, so core tells
+		// every client to refetch its lists. The role has changed
+		// already, so a failed refresh is only reported.
+		afterUpdateMemberRole: async ({
+			user,
+			organization,
+		}: {
+			user: { id: string }
+			organization: { id: string }
+		}) => {
 			closeUserConnections(user.id)
-
-			return Promise.resolve()
+			await bestEffort(() =>
+				core.refreshLists(organization.id),
+			)
 		},
 
 		// core drops the member's grants while the membership still
