@@ -417,17 +417,6 @@ func uploadError(err error) error {
 	return httpserver.ErrInvalidForm
 }
 
-// MaintainersNotifier tells connected clients to refetch the maintainers
-// of documents.
-//
-//go:generate ../../../../scripts/codegen/mock -t internal MaintainersNotifier maintainers_notifier
-type MaintainersNotifier interface {
-	// NotifyMaintainersChange should tell the clients of each document,
-	// and of every document that inherits its rules, that its
-	// maintainers changed.
-	NotifyMaintainersChange(ctx context.Context, organizationID string, documentIDs ...xid.ID)
-}
-
 // TagNotifier tells connected clients that the tag tree changed.
 //
 //go:generate ../../../../scripts/codegen/mock -t internal TagNotifier tag_notifier

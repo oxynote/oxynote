@@ -518,7 +518,16 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.notifyDocumentMoved(r.Context(), session.ActiveOrganizationID, doc, data.ParentID)
+	h.NotifyTreeChange(session.ActiveOrganizationID, data.ParentID)
+
+	if changedParentID {
+		h.NotifyTreeChange(session.ActiveOrganizationID, doc.ParentID)
+	}
+
+	// a document that inherits takes its new parent's maintainers.
+	if changedParentID && h.maintainers != nil {
+		h.maintainers.NotifyMaintainersChange(r.Context(), session.ActiveOrganizationID, doc.ID)
+	}
 
 	httpserver.Respond(
 		h.log,
@@ -526,25 +535,6 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 		swappedTree,
 		http.StatusOK,
 	)
-}
-
-// notifyDocumentMoved tells clients that the tree under the document's old
-// and new parent changed. A document that inherits takes its new parent's
-// maintainers, so a new parent announces them too.
-func (h *Handler) notifyDocumentMoved(ctx context.Context, organizationID string, doc *documentCore.Document, parentID null.Value[xid.ID]) {
-	changedParentID := doc.ParentID != parentID
-
-	if h.tree.changeCallback != nil {
-		if changedParentID {
-			h.tree.changeCallback(organizationID, doc.ParentID)
-		}
-
-		h.tree.changeCallback(organizationID, parentID)
-	}
-
-	if changedParentID && h.maintainers != nil {
-		h.maintainers.NotifyMaintainersChange(ctx, organizationID, doc.ID)
-	}
 }
 
 // FetchDocumentTree handles the retrieval of the document tree.
@@ -1156,6 +1146,17 @@ type HookManager interface {
 	// SetUpBranch should set up the branch's hooks that are not set up
 	// yet, leaving any it cannot to a later pass.
 	SetUpBranch(ctx context.Context, branchID xid.ID, organizationID string)
+}
+
+// MaintainersNotifier tells connected clients to refetch the maintainers
+// of documents.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal MaintainersNotifier maintainers_notifier
+type MaintainersNotifier interface {
+	// NotifyMaintainersChange should tell the clients of each document,
+	// and of every document that inherits its rules, that its
+	// maintainers changed.
+	NotifyMaintainersChange(ctx context.Context, organizationID string, documentIDs ...xid.ID)
 }
 
 // DB is an interface that combines sqlutil.DB and DBAgent.

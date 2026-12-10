@@ -359,8 +359,8 @@ func (a *agent) DeleteMemberAccess(ctx context.Context, organizationID, userID s
 			return err
 		}
 
-		// the locks follow the order of a rules replacement: groups,
-		// documents, then the member row its grant inserts check.
+		// the locks follow the order of a rules replacement: groups, then
+		// documents.
 		q, args = a.builder.Select("id").
 			From("access_groups").
 			Where(a.builder.Select("fk_group_id").
@@ -376,22 +376,6 @@ func (a *agent) DeleteMemberAccess(ctx context.Context, organizationID, userID s
 			return err
 		}
 
-		if err := a.lockMemberDocuments(ctx, tx, memberID, organizationID); err != nil {
-			return err
-		}
-
-		q, args = a.builder.Select("id").
-			From("organization_members").
-			Where(sq.Eq{"id": memberID}).
-			Suffix("FOR UPDATE").
-			MustSql()
-
-		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
-			return err
-		}
-
-		// the member lock waited for every grant still being added. So
-		// the documents are read again, and the new ones locked too.
 		if err := a.lockMemberDocuments(ctx, tx, memberID, organizationID); err != nil {
 			return err
 		}
@@ -459,7 +443,7 @@ func (a *agent) lockMemberDocuments(ctx context.Context, tx *sqlx.Tx, memberID, 
 		From("documents").
 		Where(sq.Eq{"id": ids}).
 		OrderBy("id").
-		Suffix("FOR UPDATE").
+		Suffix("FOR NO KEY UPDATE").
 		MustSql()
 
 	_, err = tx.ExecContext(ctx, q, args...)
@@ -605,7 +589,10 @@ func (a *agent) insertDocumentGrant(ctx context.Context, tx *sqlx.Tx, documentID
 func (a *agent) copyDocumentRules(ctx context.Context, tx *sqlx.Tx, fromID, documentID xid.ID, organizationID string) error {
 	q, args := a.builder.Select("id").
 		From("documents").
-		Where(sq.Eq{"id": fromID}).
+		Where(sq.Eq{
+			"id":                 fromID,
+			"fk_organization_id": organizationID,
+		}).
 		Suffix("FOR SHARE").
 		MustSql()
 
