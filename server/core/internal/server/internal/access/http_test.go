@@ -1,0 +1,662 @@
+package access
+
+import (
+	"context"
+	"database/sql"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	accessCore "github.com/oxynote/oxynote/server/core/internal/access"
+	orgCore "github.com/oxynote/oxynote/server/core/internal/org"
+	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
+	"github.com/oxynote/oxynote/server/core/pkg/testutil"
+	"github.com/rs/xid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/goleak"
+)
+
+func TestMain(m *testing.M) {
+	goleak.VerifyTestMain(m)
+}
+
+var (
+	// _documentID is the document the tests operate on.
+	_documentID = xid.New()
+
+	// _parentID is the parent _documentID inherits from.
+	_parentID = xid.New()
+
+	// _groupID is the access group u1 is in.
+	_groupID = xid.New()
+)
+
+// serve runs a handler method on a request with the given method carrying
+// the body, the document id path parameter and, unless noSession is set, a
+// session of u1 in org1.
+func serve(handle http.HandlerFunc, method, body, documentID string, noSession bool) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, "http://test.com/", strings.NewReader(body))
+	ctx := testutil.AddChiCtx(req.Context(), "documentId", documentID)
+
+	if !noSession {
+		ctx = auth.AddSessionToContext(ctx, auth.Session{
+			UserID:               "u1",
+			ActiveOrganizationID: "org1",
+		})
+	}
+
+	rec := httptest.NewRecorder()
+	handle(rec, req.WithContext(ctx))
+
+	return rec
+}
+
+// stubDB returns a database in which u1 holds the organization role and is
+// in _groupID, and the document follows the rules.
+func stubDB(role orgCore.Role, rules accessCore.Rules) *DBMock {
+	return &DBMock{
+		FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (orgCore.Role, error) {
+			return role, nil
+		},
+		FetchUserAccessGroupIDsFunc: func(context.Context, string, string) ([]xid.ID, error) {
+			return []xid.ID{_groupID}, nil
+		},
+		FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (accessCore.Rules, error) {
+			return rules, nil
+		},
+	}
+}
+
+// adminRules returns the document's own rules, with u1's group as admin.
+func adminRules() accessCore.Rules {
+	return accessCore.Rules{
+		SourceDocumentID: _documentID,
+		Everyone:         accessCore.RoleViewer,
+		Grants: []accessCore.Grant{{
+			Subject:    accessCore.Subject{Type: accessCore.SubjectGroup, ID: _groupID.String()},
+			Role:       accessCore.RoleAdmin,
+			Maintainer: true,
+		}},
+	}
+}
+
+// editorRules returns the parent's rules, which make u1 an editor.
+func editorRules() accessCore.Rules {
+	return accessCore.Rules{
+		SourceDocumentID: _parentID,
+		Everyone:         accessCore.RoleEditor,
+		Grants: []accessCore.Grant{{
+			Subject:    accessCore.Subject{Type: accessCore.SubjectUser, ID: "u2"},
+			Role:       accessCore.RoleAdmin,
+			Maintainer: true,
+		}},
+	}
+}
+
+// hiddenRules returns rules that hide the document from u1.
+func hiddenRules() accessCore.Rules {
+	rules := editorRules()
+	rules.Everyone = accessCore.RoleHidden
+
+	return rules
+}
+
+// _validJSON is a rules body that Validate accepts.
+const _validJSON = `{"everyone":"hidden","grants":[{"subject":{"type":"user","id":"u1"},"role":"admin","maintainer":true}]}`
+
+func Test_NewHandler(t *testing.T) {
+	t.Parallel()
+
+	db := &DBMock{}
+	hdl := NewHandler(slog.New(slog.DiscardHandler), db)
+
+	require.NotNil(t, hdl)
+	assert.NotNil(t, hdl.log)
+	assert.Equal(t, db, hdl.db)
+}
+
+func Test_Handler_FetchDocumentRules(t *testing.T) {
+	t.Parallel()
+
+	type check func(*testing.T, *DBMock, *httptest.ResponseRecorder)
+
+	checks := func(cc ...check) []check { return cc }
+
+	hasResp := func(code int, body string) check {
+		return func(t *testing.T, _ *DBMock, rec *httptest.ResponseRecorder) {
+			testutil.AssertResponse(t, rec, code, body)
+		}
+	}
+
+	wasFetchRulesCalled := func(count int) check {
+		return func(t *testing.T, db *DBMock, _ *httptest.ResponseRecorder) {
+			ff := db.FetchDocumentRulesCalls()
+			require.Len(t, ff, count)
+
+			for _, f := range ff {
+				assert.Equal(t, _documentID, f.DocumentID)
+				assert.Equal(t, "org1", f.OrganizationID)
+			}
+		}
+	}
+
+	cc := map[string]struct {
+		DB         *DBMock
+		NoSession  bool
+		DocumentID string
+		Checks     []check
+	}{
+		"No session in context": {
+			DB:         &DBMock{},
+			NoSession:  true,
+			DocumentID: _documentID.String(),
+			Checks: checks(
+				hasResp(http.StatusUnauthorized, `{"code":"account.not_authenticated","message":"not authenticated"}`),
+				wasFetchRulesCalled(0),
+			),
+		},
+		"Invalid document id": {
+			DB:         &DBMock{},
+			DocumentID: "bogus",
+			Checks: checks(
+				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
+				wasFetchRulesCalled(0),
+			),
+		},
+		"Error returned by DB.FetchDocumentRules": {
+			DB: &DBMock{
+				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (accessCore.Rules, error) {
+					return accessCore.Rules{}, assert.AnError
+				},
+			},
+			DocumentID: _documentID.String(),
+			Checks: checks(
+				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
+				wasFetchRulesCalled(1),
+			),
+		},
+		"Hidden document": {
+			DB:         stubDB(orgCore.RoleEditor, hiddenRules()),
+			DocumentID: _documentID.String(),
+			Checks: checks(
+				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
+				wasFetchRulesCalled(1),
+			),
+		},
+		"Inherited rules for an editor": {
+			DB:         stubDB(orgCore.RoleEditor, editorRules()),
+			DocumentID: _documentID.String(),
+			Checks: checks(
+				hasResp(http.StatusOK, `{
+					"sourceDocumentId":"`+_parentID.String()+`",
+					"inherited":true,
+					"everyone":"editor",
+					"grants":[{"subject":{"type":"user","id":"u2"},"role":"admin","maintainer":true}],
+					"canManage":false
+				}`),
+				wasFetchRulesCalled(1),
+			),
+		},
+		"Default rules for an owner": {
+			DB: stubDB(orgCore.RoleAdmin, accessCore.Rules{
+				Everyone: accessCore.RoleEditor,
+				Grants:   []accessCore.Grant{},
+			}),
+			DocumentID: _documentID.String(),
+			Checks: checks(
+				hasResp(http.StatusOK, `{
+					"sourceDocumentId":null,
+					"inherited":false,
+					"everyone":"editor",
+					"grants":[],
+					"canManage":true
+				}`),
+				wasFetchRulesCalled(1),
+			),
+		},
+		"Own rules for an admin": {
+			DB:         stubDB(orgCore.RoleViewer, adminRules()),
+			DocumentID: _documentID.String(),
+			Checks: checks(
+				hasResp(http.StatusOK, `{
+					"sourceDocumentId":"`+_documentID.String()+`",
+					"inherited":false,
+					"everyone":"viewer",
+					"grants":[{"subject":{"type":"group","id":"`+_groupID.String()+`"},"role":"admin","maintainer":true}],
+					"canManage":true
+				}`),
+				wasFetchRulesCalled(1),
+			),
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
+			rec := serve(hdl.FetchDocumentRules, http.MethodGet, "", c.DocumentID, c.NoSession)
+
+			for _, ch := range c.Checks {
+				ch(t, c.DB, rec)
+			}
+		})
+	}
+}
+
+func Test_Handler_UpdateDocumentRules(t *testing.T) {
+	t.Parallel()
+
+	type check func(*testing.T, *DBMock, *httptest.ResponseRecorder)
+
+	checks := func(cc ...check) []check { return cc }
+
+	hasResp := func(code int, body string) check {
+		return func(t *testing.T, _ *DBMock, rec *httptest.ResponseRecorder) {
+			testutil.AssertResponse(t, rec, code, body)
+		}
+	}
+
+	wasFetchRulesCalled := func(count int) check {
+		return func(t *testing.T, db *DBMock, _ *httptest.ResponseRecorder) {
+			assert.Len(t, db.FetchDocumentRulesCalls(), count)
+		}
+	}
+
+	wasReplaceCalled := func(count int) check {
+		return func(t *testing.T, db *DBMock, _ *httptest.ResponseRecorder) {
+			rr := db.ReplaceDocumentRulesCalls()
+			require.Len(t, rr, count)
+
+			for _, r := range rr {
+				assert.Equal(t, "org1", r.OrganizationID)
+				assert.Equal(t, accessCore.Rules{
+					SourceDocumentID: _documentID,
+					Everyone:         accessCore.RoleHidden,
+					Grants: []accessCore.Grant{{
+						Subject:    accessCore.Subject{Type: accessCore.SubjectUser, ID: "u1"},
+						Role:       accessCore.RoleAdmin,
+						Maintainer: true,
+					}},
+				}, r.Rules)
+			}
+		}
+	}
+
+	replaceFails := func(db *DBMock) *DBMock {
+		db.ReplaceDocumentRulesFunc = func(context.Context, accessCore.Rules, string) error {
+			return assert.AnError
+		}
+
+		return db
+	}
+
+	cc := map[string]struct {
+		DB         *DBMock
+		NoSession  bool
+		DocumentID string
+		JSON       string
+		Checks     []check
+	}{
+		"No session in context": {
+			DB:         &DBMock{},
+			NoSession:  true,
+			DocumentID: _documentID.String(),
+			JSON:       _validJSON,
+			Checks: checks(
+				hasResp(http.StatusUnauthorized, `{"code":"account.not_authenticated","message":"not authenticated"}`),
+				wasFetchRulesCalled(0),
+				wasReplaceCalled(0),
+			),
+		},
+		"Invalid document id": {
+			DB:         &DBMock{},
+			DocumentID: "bogus",
+			JSON:       _validJSON,
+			Checks: checks(
+				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
+				wasFetchRulesCalled(0),
+				wasReplaceCalled(0),
+			),
+		},
+		"Error returned by DB.FetchDocumentRules": {
+			DB: &DBMock{
+				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (accessCore.Rules, error) {
+					return accessCore.Rules{}, assert.AnError
+				},
+			},
+			DocumentID: _documentID.String(),
+			JSON:       _validJSON,
+			Checks: checks(
+				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
+				wasFetchRulesCalled(1),
+				wasReplaceCalled(0),
+			),
+		},
+		"Hidden document": {
+			DB:         stubDB(orgCore.RoleEditor, hiddenRules()),
+			DocumentID: _documentID.String(),
+			JSON:       _validJSON,
+			Checks: checks(
+				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
+				wasFetchRulesCalled(1),
+				wasReplaceCalled(0),
+			),
+		},
+		"Editor who is not an admin": {
+			DB:         stubDB(orgCore.RoleEditor, editorRules()),
+			DocumentID: _documentID.String(),
+			JSON:       _validJSON,
+			Checks: checks(
+				hasResp(http.StatusForbidden, `{"code":"document_access.forbidden","message":"only admins can change the access rules"}`),
+				wasFetchRulesCalled(1),
+				wasReplaceCalled(0),
+			),
+		},
+		"Malformed body on a hidden document": {
+			DB:         stubDB(orgCore.RoleEditor, hiddenRules()),
+			DocumentID: _documentID.String(),
+			JSON:       `{`,
+			Checks: checks(
+				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
+				wasFetchRulesCalled(1),
+				wasReplaceCalled(0),
+			),
+		},
+		"Malformed body": {
+			DB:         stubDB(orgCore.RoleViewer, adminRules()),
+			DocumentID: _documentID.String(),
+			JSON:       `{`,
+			Checks: checks(
+				hasResp(http.StatusBadRequest, `{"code":"request.invalid_json","message":"invalid JSON body"}`),
+				wasFetchRulesCalled(1),
+				wasReplaceCalled(0),
+			),
+		},
+		"Rules without a maintainer": {
+			DB:         stubDB(orgCore.RoleViewer, adminRules()),
+			DocumentID: _documentID.String(),
+			JSON:       `{"everyone":"hidden","grants":[{"subject":{"type":"user","id":"u1"},"role":"admin","maintainer":false}]}`,
+			Checks: checks(
+				hasResp(http.StatusBadRequest, `{"code":"document_access.no_maintainer","message":"a document needs at least one maintainer"}`),
+				wasFetchRulesCalled(1),
+				wasReplaceCalled(0),
+			),
+		},
+		"Error returned by DB.ReplaceDocumentRules": {
+			DB:         replaceFails(stubDB(orgCore.RoleViewer, adminRules())),
+			DocumentID: _documentID.String(),
+			JSON:       _validJSON,
+			Checks: checks(
+				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
+				wasFetchRulesCalled(1),
+				wasReplaceCalled(1),
+			),
+		},
+		"Successful update by an admin": {
+			DB:         stubDB(orgCore.RoleViewer, adminRules()),
+			DocumentID: _documentID.String(),
+			JSON:       _validJSON,
+			Checks: checks(
+				hasResp(http.StatusNoContent, ""),
+				wasFetchRulesCalled(1),
+				wasReplaceCalled(1),
+			),
+		},
+		"Successful update by an owner": {
+			DB:         stubDB(orgCore.RoleAdmin, hiddenRules()),
+			DocumentID: _documentID.String(),
+			JSON:       _validJSON,
+			Checks: checks(
+				hasResp(http.StatusNoContent, ""),
+				wasFetchRulesCalled(1),
+				wasReplaceCalled(1),
+			),
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
+			rec := serve(hdl.UpdateDocumentRules, http.MethodPut, c.JSON, c.DocumentID, c.NoSession)
+
+			for _, ch := range c.Checks {
+				ch(t, c.DB, rec)
+			}
+		})
+	}
+}
+
+func Test_Handler_DeleteDocumentRules(t *testing.T) {
+	t.Parallel()
+
+	type check func(*testing.T, *DBMock, *httptest.ResponseRecorder)
+
+	checks := func(cc ...check) []check { return cc }
+
+	hasResp := func(code int, body string) check {
+		return func(t *testing.T, _ *DBMock, rec *httptest.ResponseRecorder) {
+			testutil.AssertResponse(t, rec, code, body)
+		}
+	}
+
+	wasFetchRulesCalled := func(count int) check {
+		return func(t *testing.T, db *DBMock, _ *httptest.ResponseRecorder) {
+			assert.Len(t, db.FetchDocumentRulesCalls(), count)
+		}
+	}
+
+	wasClearCalled := func(count int) check {
+		return func(t *testing.T, db *DBMock, _ *httptest.ResponseRecorder) {
+			cc := db.ClearDocumentRulesCalls()
+			require.Len(t, cc, count)
+
+			for _, c := range cc {
+				assert.Equal(t, _documentID, c.DocumentID)
+				assert.Equal(t, "org1", c.OrganizationID)
+			}
+		}
+	}
+
+	clearFails := func(db *DBMock) *DBMock {
+		db.ClearDocumentRulesFunc = func(context.Context, xid.ID, string) error {
+			return accessCore.ErrTopLevelRules
+		}
+
+		return db
+	}
+
+	cc := map[string]struct {
+		DB         *DBMock
+		NoSession  bool
+		DocumentID string
+		Checks     []check
+	}{
+		"No session in context": {
+			DB:         &DBMock{},
+			NoSession:  true,
+			DocumentID: _documentID.String(),
+			Checks: checks(
+				hasResp(http.StatusUnauthorized, `{"code":"account.not_authenticated","message":"not authenticated"}`),
+				wasFetchRulesCalled(0),
+				wasClearCalled(0),
+			),
+		},
+		"Invalid document id": {
+			DB:         &DBMock{},
+			DocumentID: "bogus",
+			Checks: checks(
+				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
+				wasFetchRulesCalled(0),
+				wasClearCalled(0),
+			),
+		},
+		"Error returned by DB.FetchDocumentRules": {
+			DB: &DBMock{
+				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (accessCore.Rules, error) {
+					return accessCore.Rules{}, assert.AnError
+				},
+			},
+			DocumentID: _documentID.String(),
+			Checks: checks(
+				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
+				wasFetchRulesCalled(1),
+				wasClearCalled(0),
+			),
+		},
+		"Hidden document": {
+			DB:         stubDB(orgCore.RoleEditor, hiddenRules()),
+			DocumentID: _documentID.String(),
+			Checks: checks(
+				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
+				wasFetchRulesCalled(1),
+				wasClearCalled(0),
+			),
+		},
+		"Editor who is not an admin": {
+			DB:         stubDB(orgCore.RoleEditor, editorRules()),
+			DocumentID: _documentID.String(),
+			Checks: checks(
+				hasResp(http.StatusForbidden, `{"code":"document_access.forbidden","message":"only admins can change the access rules"}`),
+				wasFetchRulesCalled(1),
+				wasClearCalled(0),
+			),
+		},
+		"Error returned by DB.ClearDocumentRules": {
+			DB:         clearFails(stubDB(orgCore.RoleViewer, adminRules())),
+			DocumentID: _documentID.String(),
+			Checks: checks(
+				hasResp(http.StatusConflict, `{"code":"document_access.top_level_rules","message":"a top-level document must keep its own rules"}`),
+				wasFetchRulesCalled(1),
+				wasClearCalled(1),
+			),
+		},
+		"Successful delete": {
+			DB:         stubDB(orgCore.RoleViewer, adminRules()),
+			DocumentID: _documentID.String(),
+			Checks: checks(
+				hasResp(http.StatusNoContent, ""),
+				wasFetchRulesCalled(1),
+				wasClearCalled(1),
+			),
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
+			rec := serve(hdl.DeleteDocumentRules, http.MethodDelete, "", c.DocumentID, c.NoSession)
+
+			for _, ch := range c.Checks {
+				ch(t, c.DB, rec)
+			}
+		})
+	}
+}
+
+func Test_Handler_fetchRules(t *testing.T) {
+	t.Parallel()
+
+	session := auth.Session{
+		UserID:               "u1",
+		ActiveOrganizationID: "org1",
+	}
+
+	cc := map[string]struct {
+		DB     *DBMock
+		Rules  accessCore.Rules
+		Caller accessCore.Caller
+		Err    error
+	}{
+		"Error returned by DB.FetchOrganizationMemberRole": {
+			DB: &DBMock{
+				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (orgCore.Role, error) {
+					return "", assert.AnError
+				},
+			},
+			Err: assert.AnError,
+		},
+		"Member no longer in the organization": {
+			DB: &DBMock{
+				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (orgCore.Role, error) {
+					return "", sql.ErrNoRows
+				},
+			},
+			Err: orgCore.ErrForbidden,
+		},
+		"Error returned by DB.FetchUserAccessGroupIDs": {
+			DB: &DBMock{
+				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (orgCore.Role, error) {
+					return orgCore.RoleEditor, nil
+				},
+				FetchUserAccessGroupIDsFunc: func(context.Context, string, string) ([]xid.ID, error) {
+					return nil, assert.AnError
+				},
+			},
+			Err: assert.AnError,
+		},
+		"Error returned by DB.FetchDocumentRules": {
+			DB: &DBMock{
+				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (orgCore.Role, error) {
+					return orgCore.RoleEditor, nil
+				},
+				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (accessCore.Rules, error) {
+					return accessCore.Rules{}, assert.AnError
+				},
+			},
+			Err: assert.AnError,
+		},
+		"Member": {
+			DB:    stubDB(orgCore.RoleEditor, editorRules()),
+			Rules: editorRules(),
+			Caller: accessCore.Caller{
+				UserID:   "u1",
+				GroupIDs: []xid.ID{_groupID},
+			},
+		},
+		"Owner": {
+			DB:    stubDB(orgCore.RoleAdmin, editorRules()),
+			Rules: editorRules(),
+			Caller: accessCore.Caller{
+				UserID:   "u1",
+				GroupIDs: []xid.ID{_groupID},
+				Owner:    true,
+			},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
+
+			rules, caller, err := hdl.fetchRules(t.Context(), _documentID, session)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Rules, rules)
+			assert.Equal(t, c.Caller, caller)
+
+			rr := c.DB.FetchOrganizationMemberRoleCalls()
+			require.Len(t, rr, 1)
+			assert.Equal(t, "org1", rr[0].OrganizationID)
+			assert.Equal(t, "u1", rr[0].UserID)
+
+			gg := c.DB.FetchUserAccessGroupIDsCalls()
+			require.Len(t, gg, 1)
+			assert.Equal(t, "u1", gg[0].UserID)
+			assert.Equal(t, "org1", gg[0].OrganizationID)
+		})
+	}
+}
