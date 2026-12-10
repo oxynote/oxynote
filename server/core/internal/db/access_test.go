@@ -765,6 +765,7 @@ func Test_agent_CopyDocumentRules(t *testing.T) {
 		FromID           xid.ID
 		DocumentID       xid.ID
 		OrganizationID   string
+		Hold             func(*testing.T, *sqlx.Tx)
 		Result           access.Rules
 		Err              error
 	}
@@ -833,6 +834,37 @@ func Test_agent_CopyDocumentRules(t *testing.T) {
 				},
 			}
 		},
+		// the copy waits for the source, then takes its new rules whole.
+		"Source rules replaced while held": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 2)
+			docs := prepAccessChain(t, db, org, 2)
+			prepAccessRules(t, db, docs[1].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
+			dupl := prepDocuments(t, db, 1, func(_ int, d *document.Document) {
+				d.OrganizationID = org
+				d.ParentID = null.ValueFrom(docs[0].ID)
+			})[0]
+
+			return tcase{
+				FromID:         docs[1].ID,
+				DocumentID:     dupl.ID,
+				OrganizationID: org,
+				Hold: func(t *testing.T, tx *sqlx.Tx) {
+					_, err := tx.Exec("UPDATE documents SET everyone_access = 'editor' WHERE id = $1", docs[1].ID)
+					require.NoError(t, err)
+
+					_, err = tx.Exec(`
+						UPDATE document_member_grants SET fk_member_id = (
+							SELECT id FROM organization_members WHERE fk_user_id = $2
+						) WHERE fk_document_id = $1`, docs[1].ID, users[1])
+					require.NoError(t, err)
+				},
+				Result: access.Rules{
+					SourceDocumentID: dupl.ID,
+					Everyone:         access.RoleEditor,
+					Grants:           []access.Grant{userGrant(users[1], access.RoleAdmin, true)},
+				},
+			}
+		},
 		"Source with rules": func(t *testing.T, db *DB) tcase {
 			org, users := prepAccessGroupOrganization(t, db, 2)
 			g := prepAccessGroup(t, db, org, "Readers")
@@ -876,7 +908,18 @@ func Test_agent_CopyDocumentRules(t *testing.T) {
 				cancel()
 			}
 
-			err := db.CopyDocumentRules(ctx, c.FromID, c.DocumentID, c.OrganizationID)
+			copyRules := func() error {
+				return db.CopyDocumentRules(ctx, c.FromID, c.DocumentID, c.OrganizationID)
+			}
+
+			var err error
+
+			if c.Hold != nil {
+				err = runWhileHeld(t, db, c.Hold, copyRules)
+			} else {
+				err = copyRules()
+			}
+
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
