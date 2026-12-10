@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"slices"
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/guregu/null/v5"
@@ -126,9 +127,24 @@ func (a *agent) FetchUserAccessGroupIDs(ctx context.Context, userID, organizatio
 
 // ReplaceDocumentRules gives a document the rules it owns, replacing the
 // ones it had. Every grant must name a member or an access group of the
-// organization.
+// organization. A group without members is no admin or maintainer.
 func (a *agent) ReplaceDocumentRules(ctx context.Context, rules access.Rules, organizationID string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		// the group locks come before the document lock, as in a member
+		// replacement or a group deletion. They also keep the groups'
+		// members fixed until the grants commit.
+		groupIDs := make([]string, 0, len(rules.Grants))
+
+		for _, g := range rules.Grants {
+			if g.Subject.Type == access.SubjectGroup {
+				groupIDs = append(groupIDs, g.Subject.ID)
+			}
+		}
+
+		if err := a.shareAccessGroups(ctx, tx, groupIDs, organizationID); err != nil {
+			return err
+		}
+
 		// the update locks the document row, so two replacements never
 		// mix their grants.
 		q, args := a.builder.Update("documents").
@@ -163,7 +179,7 @@ func (a *agent) ReplaceDocumentRules(ctx context.Context, rules access.Rules, or
 			}
 		}
 
-		return nil
+		return a.checkGrantHolders(ctx, tx, rules, groupIDs)
 	})
 }
 
@@ -204,6 +220,69 @@ func (a *agent) ClearDocumentRules(ctx context.Context, documentID xid.ID, organ
 
 		return a.deleteDocumentGrants(ctx, tx, documentID)
 	})
+}
+
+// shareAccessGroups locks the given access groups of the organization
+// against member changes and deletion, in a fixed order.
+func (a *agent) shareAccessGroups(ctx context.Context, tx *sqlx.Tx, ids []string, organizationID string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+
+	q, args := a.builder.Select("id").
+		From("access_groups").
+		Where(sq.Eq{
+			"id":                 ids,
+			"fk_organization_id": organizationID,
+		}).
+		OrderBy("id").
+		Suffix("FOR SHARE").
+		MustSql()
+
+	_, err := tx.ExecContext(ctx, q, args...)
+
+	return err
+}
+
+// checkGrantHolders returns an error when only access groups without
+// members hold the admin or the maintainer grant of the rules. The given
+// groups are the ones the rules grant.
+func (a *agent) checkGrantHolders(ctx context.Context, tx *sqlx.Tx, rules access.Rules, groupIDs []string) error {
+	if len(groupIDs) == 0 {
+		return nil
+	}
+
+	q, args := a.builder.Select("DISTINCT fk_group_id").
+		From("access_group_members").
+		Where(sq.Eq{"fk_group_id": groupIDs}).
+		MustSql()
+
+	var populated []string
+
+	if err := sqlx.SelectContext(ctx, tx, &populated, q, args...); err != nil {
+		return err
+	}
+
+	var admin, maintainer bool
+
+	for _, g := range rules.Grants {
+		if g.Subject.Type == access.SubjectGroup && !slices.Contains(populated, g.Subject.ID) {
+			continue
+		}
+
+		admin = admin || g.Role == access.RoleAdmin
+		maintainer = maintainer || g.Maintainer
+	}
+
+	if !admin {
+		return access.ErrNoAdmin
+	}
+
+	if !maintainer {
+		return access.ErrNoMaintainer
+	}
+
+	return nil
 }
 
 // insertDocumentGrant stores one grant of a document. A subject outside

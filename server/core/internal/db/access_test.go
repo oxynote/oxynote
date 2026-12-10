@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/guregu/null/v5"
+	"github.com/jellydator/xync"
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
@@ -49,6 +51,97 @@ func prepAccessRules(t *testing.T, db *DB, documentID xid.ID, organizationID str
 		},
 		organizationID,
 	))
+}
+
+// runWhileHeld runs run while hold's changes sit in an open transaction,
+// and commits them once run waits on a lock.
+func runWhileHeld(t *testing.T, db *DB, hold func(*testing.T, *sqlx.Tx), run func() error) error {
+	t.Helper()
+
+	// deferred first so it runs last: a failed step below rolls back
+	// the held rows, and only then can run finish.
+	supv := xync.NewSupervisor()
+	defer supv.Wait()
+
+	tx, err := db.sql.BeginTxx(t.Context(), nil)
+	require.NoError(t, err)
+
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	hold(t, tx)
+
+	var runErr error
+
+	supv.Go(func(context.Context) {
+		runErr = run()
+	})
+
+	// nothing reports that run waits on a held row, so the test asks the
+	// server until it does. Eventually runs this in its own goroutine, so
+	// a failed probe is asserted after it returns.
+	var probeErr error
+
+	require.Eventually(t, func() bool {
+		var waiting int
+
+		probeErr = db.sql.GetContext(t.Context(), &waiting, `
+			SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`)
+
+		return probeErr != nil || waiting > 0
+	}, 10*time.Second, 10*time.Millisecond)
+	require.NoError(t, probeErr)
+
+	require.NoError(t, tx.Commit())
+	supv.Wait()
+
+	return runErr
+}
+
+// tryAccessGroupLock takes the lock of the given mode on an access group
+// without waiting, and returns the error of a lock held elsewhere.
+func tryAccessGroupLock(t *testing.T, db *DB, id xid.ID, mode string) error {
+	t.Helper()
+
+	_, err := db.sql.Exec("SELECT id FROM access_groups WHERE id = $1 FOR "+mode+" NOWAIT", id)
+
+	return err
+}
+
+// holdGroupEmptied removes every member of an access group the way a
+// member replacement does, group lock first.
+func holdGroupEmptied(groupID xid.ID) func(*testing.T, *sqlx.Tx) {
+	return func(t *testing.T, tx *sqlx.Tx) {
+		t.Helper()
+
+		_, err := tx.Exec("SELECT id FROM access_groups WHERE id = $1 FOR NO KEY UPDATE", groupID)
+		require.NoError(t, err)
+
+		_, err = tx.Exec("DELETE FROM access_group_members WHERE fk_group_id = $1", groupID)
+		require.NoError(t, err)
+	}
+}
+
+// holdGroupGranted makes an access group the only admin and maintainer
+// of a document the way a rules replacement does, group lock first.
+func holdGroupGranted(groupID, documentID xid.ID) func(*testing.T, *sqlx.Tx) {
+	return func(t *testing.T, tx *sqlx.Tx) {
+		t.Helper()
+
+		_, err := tx.Exec("SELECT id FROM access_groups WHERE id = $1 FOR SHARE", groupID)
+		require.NoError(t, err)
+
+		_, err = tx.Exec("UPDATE documents SET everyone_access = 'viewer' WHERE id = $1", documentID)
+		require.NoError(t, err)
+
+		_, err = tx.Exec("DELETE FROM document_member_grants WHERE fk_document_id = $1", documentID)
+		require.NoError(t, err)
+
+		_, err = tx.Exec(`
+			INSERT INTO document_group_grants (fk_document_id, fk_group_id, role, maintainer)
+			VALUES ($1, $2, 'admin', TRUE)`, documentID, groupID)
+		require.NoError(t, err)
+	}
 }
 
 // userGrant returns a grant to one user.
@@ -145,7 +238,7 @@ func Test_agent_FetchDocumentRules(t *testing.T) {
 		"Own rules in grant order": func(t *testing.T, db *DB) tcase {
 			org, users := prepAccessGroupOrganization(t, db, 2)
 			readers := prepAccessGroup(t, db, org, "Readers")
-			admins := prepAccessGroup(t, db, org, "Admins")
+			admins := prepAccessGroup(t, db, org, "Admins", users[0])
 			docs := prepAccessChain(t, db, org, 1)
 			prepAccessRules(t, db, docs[0].ID, org, access.RoleHidden,
 				groupGrant(readers.ID, access.RoleViewer, false),
@@ -386,6 +479,7 @@ func Test_agent_ReplaceDocumentRules(t *testing.T) {
 		DocumentID       xid.ID
 		OrganizationID   string
 		Inp              access.RulesInput
+		Hold             func(*testing.T, *sqlx.Tx)
 		Result           access.Rules
 		Err              error
 	}
@@ -506,9 +600,62 @@ func Test_agent_ReplaceDocumentRules(t *testing.T) {
 				Err:    assert.AnError,
 			}
 		},
+		"Group without members as the only admin": func(t *testing.T, db *DB) tcase {
+			org, users, doc, rules := prepReplaced(t, db)
+			g := prepAccessGroup(t, db, org, "Writers")
+
+			return tcase{
+				DocumentID:     doc.ID,
+				OrganizationID: org,
+				Inp: access.RulesInput{
+					Everyone: access.RoleHidden,
+					Grants: []access.Grant{
+						groupGrant(g.ID, access.RoleAdmin, false),
+						userGrant(users[1], access.RoleEditor, true),
+					},
+				},
+				Result: rules,
+				Err:    access.ErrNoAdmin,
+			}
+		},
+		"Group without members as the only maintainer": func(t *testing.T, db *DB) tcase {
+			org, users, doc, rules := prepReplaced(t, db)
+			g := prepAccessGroup(t, db, org, "Writers")
+
+			return tcase{
+				DocumentID:     doc.ID,
+				OrganizationID: org,
+				Inp: access.RulesInput{
+					Everyone: access.RoleHidden,
+					Grants: []access.Grant{
+						groupGrant(g.ID, access.RoleEditor, true),
+						userGrant(users[1], access.RoleAdmin, false),
+					},
+				},
+				Result: rules,
+				Err:    access.ErrNoMaintainer,
+			}
+		},
+		// the replacement waits for the group, then sees it empty.
+		"Group emptied while held": func(t *testing.T, db *DB) tcase {
+			org, users, doc, rules := prepReplaced(t, db)
+			g := prepAccessGroup(t, db, org, "Writers", users[1])
+
+			return tcase{
+				DocumentID:     doc.ID,
+				OrganizationID: org,
+				Inp: access.RulesInput{
+					Everyone: access.RoleHidden,
+					Grants:   []access.Grant{groupGrant(g.ID, access.RoleAdmin, true)},
+				},
+				Hold:   holdGroupEmptied(g.ID),
+				Result: rules,
+				Err:    access.ErrNoAdmin,
+			}
+		},
 		"Successful replacement": func(t *testing.T, db *DB) tcase {
 			org, users, doc, _ := prepReplaced(t, db)
-			g := prepAccessGroup(t, db, org, "Writers")
+			g := prepAccessGroup(t, db, org, "Writers", users[0])
 
 			return tcase{
 				DocumentID:     doc.ID,
@@ -546,15 +693,26 @@ func Test_agent_ReplaceDocumentRules(t *testing.T) {
 				cancel()
 			}
 
-			err := db.ReplaceDocumentRules(
-				ctx,
-				access.Rules{
-					SourceDocumentID: c.DocumentID,
-					Everyone:         c.Inp.Everyone,
-					Grants:           c.Inp.Grants,
-				},
-				c.OrganizationID,
-			)
+			replace := func() error {
+				return db.ReplaceDocumentRules(
+					ctx,
+					access.Rules{
+						SourceDocumentID: c.DocumentID,
+						Everyone:         c.Inp.Everyone,
+						Grants:           c.Inp.Grants,
+					},
+					c.OrganizationID,
+				)
+			}
+
+			var err error
+
+			if c.Hold != nil {
+				err = runWhileHeld(t, db, c.Hold, replace)
+			} else {
+				err = replace()
+			}
+
 			testutil.AssertEqualError(t, c.Err, err)
 
 			res, err := db.FetchDocumentRules(t.Context(), c.DocumentID, documentOrganization(t, db, c.DocumentID))
@@ -679,6 +837,178 @@ func Test_agent_ClearDocumentRules(t *testing.T) {
 			res, err := db.FetchDocumentRules(t.Context(), c.DocumentID, documentOrganization(t, db, c.DocumentID))
 			require.NoError(t, err)
 			assert.Equal(t, c.Result, res)
+		})
+	}
+}
+
+func Test_agent_shareAccessGroups(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		IDs              []string
+		OrganizationID   string
+		Locked           []xid.ID
+		Unlocked         []xid.ID
+		Err              error
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			g := prepAccessGroup(t, db, org, "Writers")
+
+			return tcase{
+				CancelledContext: true,
+				IDs:              []string{g.ID.String()},
+				OrganizationID:   org,
+				Unlocked:         []xid.ID{g.ID},
+				Err:              assert.AnError,
+			}
+		},
+		"No groups": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			g := prepAccessGroup(t, db, org, "Writers")
+
+			return tcase{
+				OrganizationID: org,
+				Unlocked:       []xid.ID{g.ID},
+			}
+		},
+		"Groups of the organization only": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			other, _ := prepAccessGroupOrganization(t, db, 0)
+			writers := prepAccessGroup(t, db, org, "Writers")
+			readers := prepAccessGroup(t, db, org, "Readers")
+			foreign := prepAccessGroup(t, db, other, "Writers")
+
+			return tcase{
+				IDs:            []string{writers.ID.String(), readers.ID.String(), foreign.ID.String()},
+				OrganizationID: org,
+				Locked:         []xid.ID{writers.ID, readers.ID},
+				Unlocked:       []xid.ID{foreign.ID},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			tx, err := db.sql.BeginTxx(t.Context(), nil)
+			require.NoError(t, err)
+
+			defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+			err = db.shareAccessGroups(ctx, tx, c.IDs, c.OrganizationID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			for _, id := range c.Locked {
+				assert.Error(t, tryAccessGroupLock(t, db, id, "NO KEY UPDATE"))
+				assert.NoError(t, tryAccessGroupLock(t, db, id, "KEY SHARE"))
+			}
+
+			for _, id := range c.Unlocked {
+				assert.NoError(t, tryAccessGroupLock(t, db, id, "NO KEY UPDATE"))
+			}
+		})
+	}
+}
+
+func Test_agent_checkGrantHolders(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		Grants           []access.Grant
+		GroupIDs         []string
+		Err              error
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			g := prepAccessGroup(t, db, org, "Writers")
+
+			return tcase{
+				CancelledContext: true,
+				Grants:           []access.Grant{groupGrant(g.ID, access.RoleAdmin, true)},
+				GroupIDs:         []string{g.ID.String()},
+				Err:              assert.AnError,
+			}
+		},
+		"No groups": func(t *testing.T, db *DB) tcase {
+			_, users := prepAccessGroupOrganization(t, db, 1)
+
+			return tcase{
+				Grants: []access.Grant{userGrant(users[0], access.RoleAdmin, true)},
+			}
+		},
+		"Group without members as the only admin": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			g := prepAccessGroup(t, db, org, "Writers")
+
+			return tcase{
+				Grants: []access.Grant{
+					groupGrant(g.ID, access.RoleAdmin, false),
+					userGrant(users[0], access.RoleEditor, true),
+				},
+				GroupIDs: []string{g.ID.String()},
+				Err:      access.ErrNoAdmin,
+			}
+		},
+		"Group without members as the only maintainer": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			g := prepAccessGroup(t, db, org, "Writers")
+
+			return tcase{
+				Grants: []access.Grant{
+					groupGrant(g.ID, access.RoleEditor, true),
+					userGrant(users[0], access.RoleAdmin, false),
+				},
+				GroupIDs: []string{g.ID.String()},
+				Err:      access.ErrNoMaintainer,
+			}
+		},
+		"Group with members as the admin and maintainer": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			g := prepAccessGroup(t, db, org, "Writers", users[0])
+			empty := prepAccessGroup(t, db, org, "Empty")
+
+			return tcase{
+				Grants: []access.Grant{
+					groupGrant(g.ID, access.RoleAdmin, true),
+					groupGrant(empty.ID, access.RoleAdmin, true),
+				},
+				GroupIDs: []string{g.ID.String(), empty.ID.String()},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			err := sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
+				return db.checkGrantHolders(ctx, tx, access.Rules{Grants: c.Grants}, c.GroupIDs)
+			})
+			testutil.AssertEqualError(t, c.Err, err)
 		})
 	}
 }
