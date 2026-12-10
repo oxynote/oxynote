@@ -351,6 +351,7 @@ export const DragHandlePlugin = ({
 	let currentNode: Node | null = null
 	let currentNodePos = -1
 	let currentNodeRelPos: Y.RelativePosition | null = null // needed for yjs mapping
+	let pendingPositionNotification = false
 	let animationFrameId: number | null = null
 	let pendingMouseCoords: { x: number; y: number } | null = null
 	// the editor sees no mouse events while a modal menu is up, so the
@@ -674,6 +675,7 @@ export const DragHandlePlugin = ({
 						locked = false
 						currentNode = null
 						currentNodePos = -1
+						pendingPositionNotification = false
 
 						onNodeChange?.({ editor, node: null, pos: -1, depth: 0 })
 
@@ -696,6 +698,7 @@ export const DragHandlePlugin = ({
 								hideHandle()
 								currentNode = null
 								currentNodePos = -1
+								pendingPositionNotification = false
 								onNodeChange?.({ editor, node: null, pos: -1, depth: 0 })
 								return {
 									...value,
@@ -714,6 +717,7 @@ export const DragHandlePlugin = ({
 								currentNodePos = newPos
 								// update currentNode to match the new position in the updated doc
 								currentNode = state.doc.nodeAt(currentNodePos)
+								pendingPositionNotification = true
 							}
 						} else {
 							// For local changes, use ProseMirror's mapping
@@ -724,6 +728,7 @@ export const DragHandlePlugin = ({
 
 								currentNode = null
 								currentNodePos = -1
+								pendingPositionNotification = false
 								onNodeChange?.({ editor, node: null, pos: -1, depth: 0 })
 								return {
 									...value,
@@ -735,7 +740,9 @@ export const DragHandlePlugin = ({
 							const newPos = tr.mapping.map(currentNodePos)
 							if (newPos !== currentNodePos) {
 								currentNodePos = newPos
+								currentNode = state.doc.nodeAt(currentNodePos)
 								currentNodeRelPos = findRelativePos(state, currentNodePos)
+								pendingPositionNotification = true
 							}
 						}
 					}
@@ -851,6 +858,20 @@ export const DragHandlePlugin = ({
 				return {
 					update(_, oldState) {
 						element.draggable = editor.isEditable
+
+						// notify after apply so editor.state holds the updated
+						// document, and even while locked so an open block menu
+						// keeps the block's new position
+						if (pendingPositionNotification) {
+							pendingPositionNotification = false
+
+							onNodeChange?.({
+								editor,
+								node: currentNode,
+								pos: currentNodePos,
+								depth: view.state.doc.resolve(currentNodePos).depth + 1,
+							})
+						}
 
 						if (locked) {
 							element.draggable = false
