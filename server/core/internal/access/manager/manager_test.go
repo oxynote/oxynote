@@ -475,7 +475,12 @@ func Test_Manager_FetchDocumentRoles(t *testing.T) {
 	shown := xid.New()
 	db := stubMember(org.RoleMember, nil)
 	db.FetchAccessIndexFunc = func(context.Context, string) (access.Index, error) {
-		return access.Index{Parents: map[xid.ID]null.Value[xid.ID]{shown: {}}}, nil
+		return access.Index{
+			Parents: map[xid.ID]null.Value[xid.ID]{shown: {}},
+			Rules: map[xid.ID]access.Rules{
+				shown: {SourceDocumentID: shown, Everyone: access.RoleEditor},
+			},
+		}, nil
 	}
 
 	m := NewManager(slog.New(slog.DiscardHandler), db)
