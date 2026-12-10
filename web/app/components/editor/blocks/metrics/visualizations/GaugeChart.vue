@@ -16,6 +16,7 @@ import {
 	type GaugeChartThreshold,
 	type MultipleGaugeChartData,
 } from "."
+import { useStickyPercentageAxisBounds } from "./percentage-axis-bounds"
 import type { VisualizationUnit } from "../utils"
 
 // Register ECharts modules
@@ -39,6 +40,21 @@ const props = defineProps<{
 	titleOffsetTop?: number
 	disableAnimation?: boolean
 }>()
+
+const percentageAxisBounds = useStickyPercentageAxisBounds(
+	() => props.unit.type,
+	() => props.axisBounds,
+	() => [props.gauges, props.thresholds],
+	(previous) =>
+		calculateGaugeAxisBounds(
+			props.gauges,
+			props.thresholds,
+			0.1,
+			props.axisBounds,
+			props.unit.type,
+			previous,
+		),
+)
 
 const { color } = useAppearance()
 const containerRef = useTemplateRef<HTMLDivElement>("chart-container")
@@ -303,13 +319,15 @@ const option = computed<ECOption>(() => {
 	}
 
 	// Calculate shared bounds for all gauges (includes thresholds)
-	const bounds = calculateGaugeAxisBounds(
-		props.gauges,
-		props.thresholds,
-		0.1,
-		props.axisBounds,
-		props.unit.type,
-	)
+	const bounds =
+		percentageAxisBounds.value ??
+		calculateGaugeAxisBounds(
+			props.gauges,
+			props.thresholds,
+			0.1,
+			props.axisBounds,
+			props.unit.type,
+		)
 	const series: GaugeSeriesOption[] = []
 
 	// Calculate offset to center gauges when container is wider than needed

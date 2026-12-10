@@ -28,6 +28,7 @@ import {
 	type LegendSelectChangedPayload,
 	type MultipleBarChartData,
 } from "."
+import { useStickyPercentageAxisBounds } from "./percentage-axis-bounds"
 import type { VisualizationUnit } from "../utils"
 import ChartTooltip from "./ChartTooltip.vue"
 import { useTooltipPin } from "./tooltip-pin"
@@ -66,6 +67,21 @@ const props = defineProps<{
 	titleOffsetTop?: number
 	disableAnimation?: boolean
 }>()
+
+const percentageAxisBounds = useStickyPercentageAxisBounds(
+	() => props.unit.type,
+	() => props.axisBounds,
+	() => [props.seriesData, props.thresholds],
+	(previous) =>
+		calculateYAxisBounds(
+			props.seriesData,
+			props.thresholds,
+			0.1,
+			props.axisBounds,
+			props.unit.type,
+			previous,
+		),
+)
 
 const containerElem = useTemplateRef<HTMLDivElement>("chart-container")
 const chartElem = useTemplateRef<InstanceType<typeof VChart>>("chart")
@@ -181,13 +197,14 @@ const option = computed<ECOption>(() => {
 		},
 		yAxis: {
 			type: "value",
-			...calculateYAxisBounds(
-				props.seriesData,
-				props.thresholds,
-				0.1,
-				props.axisBounds,
-				unit.type,
-			),
+			...(percentageAxisBounds.value ??
+				calculateYAxisBounds(
+					props.seriesData,
+					props.thresholds,
+					0.1,
+					props.axisBounds,
+					unit.type,
+				)),
 			axisTick: {
 				show: false,
 			},

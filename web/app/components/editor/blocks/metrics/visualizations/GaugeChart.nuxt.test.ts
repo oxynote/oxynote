@@ -247,9 +247,7 @@ describe("<GaugeChart>", { concurrent: false }, () => {
 		expect(ring.max).toBe(200)
 	})
 
-	it("uses the configured percentage bounds even when a threshold exceeds them", async ({
-		expect,
-	}) => {
+	it("expands percentage bounds to include a threshold", async ({ expect }) => {
 		const wrapper = await mountGauge({
 			gauges: [{ name: "cpu", value: 29 }],
 			unit: { type: VisualizationMiscUnit.Percent0to100, custom: null },
@@ -259,7 +257,24 @@ describe("<GaugeChart>", { concurrent: false }, () => {
 		const ring = valueRing(chartOption(wrapper), 1)
 
 		expect(ring.min).toBe(0)
-		expect(ring.max).toBe(100)
+		expect(ring.max).toBe(120)
+	})
+
+	it("retains an expanded percentage range across gauge refreshes", async ({
+		expect,
+	}) => {
+		const wrapper = await mountGauge({
+			gauges: [{ name: "cpu", value: 108 }],
+			unit: { type: VisualizationMiscUnit.Percent0to100, custom: null },
+		})
+
+		expect(valueRing(chartOption(wrapper)).max).toBe(110)
+
+		await wrapper.setProps({ gauges: [{ name: "cpu", value: 80 }] })
+		expect(valueRing(chartOption(wrapper)).max).toBe(110)
+
+		await wrapper.setProps({ gauges: [{ name: "cpu", value: 112 }] })
+		expect(valueRing(chartOption(wrapper)).max).toBe(120)
 	})
 
 	it("keeps the percentage default on an unconfigured bound", async ({

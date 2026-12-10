@@ -212,7 +212,7 @@ describe("<BarChart>", { concurrent: false }, () => {
 		expect(option.yAxis.max).toBe(50)
 	})
 
-	it("keeps a 0-to-100 scale for percentage data and thresholds", async ({
+	it("expands a 0-to-100 scale to include percentage data and thresholds", async ({
 		expect,
 	}) => {
 		const wrapper = await mountBar({
@@ -230,7 +230,7 @@ describe("<BarChart>", { concurrent: false }, () => {
 		})
 
 		expect(chartOption(wrapper).yAxis.min).toBe(0)
-		expect(chartOption(wrapper).yAxis.max).toBe(100)
+		expect(chartOption(wrapper).yAxis.max).toBe(130)
 	})
 
 	it("labels the value axis in the configured unit", async ({ expect }) => {

@@ -559,6 +559,8 @@ function roundDownToStep(value: number, step: number): number {
 function getPercentageBounds(
 	unit?: VisualizationUnit | null,
 	bounds?: { min?: number | null; max?: number | null },
+	values: number[] = [],
+	previousBounds?: { min: number; max: number },
 ): { min: number; max: number } | null {
 	let defaults: { min: number; max: number } | null = null
 
@@ -578,10 +580,29 @@ function getPercentageBounds(
 	const min = bounds?.min ?? defaults.min
 	const max = bounds?.max ?? defaults.max
 	if (!Number.isFinite(min) || !Number.isFinite(max) || min >= max) {
-		return defaults
+		return getPercentageBounds(unit, undefined, values, previousBounds)
 	}
 
-	return { min, max }
+	const step = unit === VisualizationMiscUnit.Percent0to1 ? 0.1 : 10
+	let expandedMin =
+		bounds?.min ?? Math.min(defaults.min, previousBounds?.min ?? min)
+	let expandedMax =
+		bounds?.max ?? Math.max(defaults.max, previousBounds?.max ?? max)
+
+	for (const value of values) {
+		if (!Number.isFinite(value)) {
+			continue
+		}
+
+		if (bounds?.min == null && value < expandedMin) {
+			expandedMin = roundDownToStep(value, step)
+		}
+		if (bounds?.max == null && value > expandedMax) {
+			expandedMax = roundUpToStep(value, step)
+		}
+	}
+
+	return { min: expandedMin, max: expandedMax }
 }
 
 /**
@@ -613,8 +634,32 @@ export function calculateYAxisBounds(
 	margin = 0.1,
 	bounds?: { min?: number | null; max?: number | null },
 	unit?: VisualizationUnit | null,
+	previousPercentageBounds?: { min: number; max: number },
 ): { min: number; max: number } {
-	const percentageBounds = getPercentageBounds(unit, bounds)
+	const percentageValues: number[] = []
+	if (
+		unit === VisualizationMiscUnit.Percent0to100 ||
+		unit === VisualizationMiscUnit.Percent0to1
+	) {
+		for (const series of data) {
+			for (const [, value] of series.data) {
+				if (value !== null) {
+					percentageValues.push(value)
+				}
+			}
+		}
+		if (thresholds) {
+			for (const threshold of thresholds) {
+				percentageValues.push(threshold.value)
+			}
+		}
+	}
+	const percentageBounds = getPercentageBounds(
+		unit,
+		bounds,
+		percentageValues,
+		previousPercentageBounds,
+	)
 	if (percentageBounds) {
 		return percentageBounds
 	}
@@ -699,8 +744,25 @@ export function calculateGaugeAxisBounds(
 	margin = 0.1,
 	bounds?: { min?: number | null; max?: number | null },
 	unit?: VisualizationUnit | null,
+	previousPercentageBounds?: { min: number; max: number },
 ): { min: number; max: number } {
-	const percentageBounds = getPercentageBounds(unit, bounds)
+	const percentageUnit =
+		unit === VisualizationMiscUnit.Percent0to100 ||
+		unit === VisualizationMiscUnit.Percent0to1
+	const percentageValues = percentageUnit
+		? gauges.map((gauge) => gauge.value)
+		: []
+	if (percentageUnit && thresholds) {
+		for (const threshold of thresholds) {
+			percentageValues.push(threshold.value)
+		}
+	}
+	const percentageBounds = getPercentageBounds(
+		unit,
+		bounds,
+		percentageValues,
+		previousPercentageBounds,
+	)
 	if (percentageBounds) {
 		return percentageBounds
 	}

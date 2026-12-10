@@ -1078,18 +1078,18 @@ describe("calculateYAxisBounds", () => {
 
 	it.for([
 		{
-			name: "uses 0 to 100 for Percent (0-100)",
+			name: "expands Percent (0-100) to include values and thresholds",
 			values: [29, 120],
 			threshold: 130,
 			unit: VisualizationMiscUnit.Percent0to100,
-			expected: { min: 0, max: 100 },
+			expected: { min: 0, max: 130 },
 		},
 		{
-			name: "uses 0 to 1 for Percent (0-1)",
+			name: "expands Percent (0-1) to include values and thresholds",
 			values: [0.29, 1.2],
 			threshold: 1.3,
 			unit: VisualizationMiscUnit.Percent0to1,
-			expected: { min: 0, max: 1 },
+			expected: { min: 0, max: 1.3 },
 		},
 	])("$name", ({ values, threshold, unit, expected }, { expect }) => {
 		expect(
@@ -1134,18 +1134,76 @@ describe("calculateYAxisBounds", () => {
 		).toEqual(expected)
 	})
 
+	it("expands percentage bounds in fixed steps and retains prior expansion", ({
+		expect,
+	}) => {
+		const expanded = calculateYAxisBounds(
+			bars(109),
+			undefined,
+			0.1,
+			undefined,
+			VisualizationMiscUnit.Percent0to100,
+		)
+
+		expect(expanded).toEqual({ min: 0, max: 110 })
+		expect(
+			calculateYAxisBounds(
+				bars(85),
+				undefined,
+				0.1,
+				undefined,
+				VisualizationMiscUnit.Percent0to100,
+				expanded,
+			),
+		).toEqual({ min: 0, max: 110 })
+		expect(
+			calculateYAxisBounds(
+				bars(112),
+				undefined,
+				0.1,
+				undefined,
+				VisualizationMiscUnit.Percent0to100,
+				expanded,
+			),
+		).toEqual({ min: 0, max: 120 })
+	})
+
+	it("expands Percent (0-1) by 0.1 and preserves manual bounds", ({
+		expect,
+	}) => {
+		expect(
+			calculateYAxisBounds(
+				bars(-0.01, 1.02),
+				undefined,
+				0.1,
+				undefined,
+				VisualizationMiscUnit.Percent0to1,
+			),
+		).toEqual({ min: -0.1, max: 1.1 })
+		expect(
+			calculateYAxisBounds(
+				bars(-0.01, 1.02),
+				undefined,
+				0.1,
+				{ min: -0.05, max: 1.05 },
+				VisualizationMiscUnit.Percent0to1,
+				{ min: -0.2, max: 1.2 },
+			),
+		).toEqual({ min: -0.05, max: 1.05 })
+	})
+
 	it.for([
 		{
 			name: "falls back when the minimum equals the default maximum",
 			unit: VisualizationMiscUnit.Percent0to1,
 			bounds: { min: 1 },
-			expected: { min: 0, max: 1 },
+			expected: { min: 0, max: 1.2 },
 		},
 		{
 			name: "falls back when the minimum exceeds the default maximum",
 			unit: VisualizationMiscUnit.Percent0to1,
 			bounds: { min: 20 },
-			expected: { min: 0, max: 1 },
+			expected: { min: 0, max: 1.2 },
 		},
 		{
 			name: "falls back when manual bounds are reversed",
@@ -1259,18 +1317,18 @@ describe("calculateGaugeAxisBounds", () => {
 
 	it.for([
 		{
-			name: "uses 0 to 100 for Percent (0-100)",
+			name: "expands Percent (0-100) to include values and thresholds",
 			values: [29, 120],
 			threshold: 130,
 			unit: VisualizationMiscUnit.Percent0to100,
-			expected: { min: 0, max: 100 },
+			expected: { min: 0, max: 130 },
 		},
 		{
-			name: "uses 0 to 1 for Percent (0-1)",
+			name: "expands Percent (0-1) to include values and thresholds",
 			values: [0.29, 1.2],
 			threshold: 1.3,
 			unit: VisualizationMiscUnit.Percent0to1,
-			expected: { min: 0, max: 1 },
+			expected: { min: 0, max: 1.3 },
 		},
 	])("$name", ({ values, threshold, unit, expected }, { expect }) => {
 		expect(
@@ -1315,24 +1373,56 @@ describe("calculateGaugeAxisBounds", () => {
 		).toEqual(expected)
 	})
 
+	it("retains and extends prior percentage bounds", ({ expect }) => {
+		const expanded = calculateGaugeAxisBounds(
+			gauges(1.02),
+			undefined,
+			0.1,
+			undefined,
+			VisualizationMiscUnit.Percent0to1,
+		)
+
+		expect(expanded).toEqual({ min: 0, max: 1.1 })
+		expect(
+			calculateGaugeAxisBounds(
+				gauges(0.9),
+				undefined,
+				0.1,
+				undefined,
+				VisualizationMiscUnit.Percent0to1,
+				expanded,
+			),
+		).toEqual({ min: 0, max: 1.1 })
+		expect(
+			calculateGaugeAxisBounds(
+				gauges(1.12),
+				undefined,
+				0.1,
+				undefined,
+				VisualizationMiscUnit.Percent0to1,
+				expanded,
+			),
+		).toEqual({ min: 0, max: 1.2 })
+	})
+
 	it.for([
 		{
 			name: "falls back when the minimum equals the default maximum",
 			unit: VisualizationMiscUnit.Percent0to1,
 			bounds: { min: 1 },
-			expected: { min: 0, max: 1 },
+			expected: { min: 0, max: 1.2 },
 		},
 		{
 			name: "falls back when the minimum exceeds the default maximum",
 			unit: VisualizationMiscUnit.Percent0to1,
 			bounds: { min: 20 },
-			expected: { min: 0, max: 1 },
+			expected: { min: 0, max: 1.2 },
 		},
 		{
 			name: "falls back when the maximum is below the default minimum",
 			unit: VisualizationMiscUnit.Percent0to1,
 			bounds: { max: -0.1 },
-			expected: { min: 0, max: 1 },
+			expected: { min: 0, max: 1.2 },
 		},
 		{
 			name: "falls back when manual bounds are reversed",

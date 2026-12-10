@@ -386,6 +386,26 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		)
 	})
 
+	it("remounts its chart when the active branch changes", async ({
+		expect,
+	}) => {
+		mockEndpoint("GET", QUERY_URL, () => seriesResult())
+		const wrapper = await mountContainer(metricConfig())
+
+		await vi.waitFor(() => {
+			expect(chartNames(wrapper)).toEqual(["LineChart"])
+		}, WAIT_FOR_OPTIONS)
+		const previousChart = wrapper.findComponent({ name: "LineChart" })
+			.element as Element
+
+		useEditorStore().updateActiveBranchId(makeXid("other-branch"))
+		await flushPromises()
+
+		const currentChart = wrapper.findComponent({ name: "LineChart" })
+			.element as Element
+		expect(currentChart).not.toBe(previousChart)
+	})
+
 	it("draws a bar chart when that is the chosen type", async ({ expect }) => {
 		mockEndpoint("GET", QUERY_URL, () => seriesResult())
 

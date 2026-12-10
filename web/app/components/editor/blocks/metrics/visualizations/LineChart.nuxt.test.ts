@@ -212,7 +212,7 @@ describe("<LineChart>", { concurrent: false }, () => {
 		expect(option.yAxis.max).toBe(50)
 	})
 
-	it("keeps a 0-to-1 scale for percentage data and thresholds", async ({
+	it("expands a 0-to-1 scale to include percentage data and thresholds", async ({
 		expect,
 	}) => {
 		const wrapper = await mountLine({
@@ -230,7 +230,29 @@ describe("<LineChart>", { concurrent: false }, () => {
 		})
 
 		expect(chartOption(wrapper).yAxis.min).toBe(0)
-		expect(chartOption(wrapper).yAxis.max).toBe(1)
+		expect(chartOption(wrapper).yAxis.max).toBe(1.3)
+	})
+
+	it("retains an expanded percentage range across data refreshes", async ({
+		expect,
+	}) => {
+		const date = new Date("2026-01-01T00:00:00Z")
+		const wrapper = await mountLine({
+			seriesData: [{ name: "success rate", data: [[date, 109]] }],
+			unit: { type: VisualizationMiscUnit.Percent0to100, custom: null },
+		})
+
+		expect(chartOption(wrapper).yAxis.max).toBe(110)
+
+		await wrapper.setProps({
+			seriesData: [{ name: "success rate", data: [[date, 80]] }],
+		})
+		expect(chartOption(wrapper).yAxis.max).toBe(110)
+
+		await wrapper.setProps({
+			seriesData: [{ name: "success rate", data: [[date, 112]] }],
+		})
+		expect(chartOption(wrapper).yAxis.max).toBe(120)
 	})
 
 	it("labels the value axis in the configured unit", async ({ expect }) => {

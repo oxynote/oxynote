@@ -49,6 +49,10 @@ const { fetchDataSources, useMultipleGenericQueries } = useDataSourceAPI()
 const { checkMetricBlockSimulation } = useDocumentAPI()
 const { isEditable } = useEditorMeta()
 const editorStore = useEditorStore()
+const chartScope = computed(
+	() =>
+		`${editorStore.activeDocumentId ?? ""}:${editorStore.activeBranchId ?? ""}:${props.uid}`,
+)
 const metricVariables = useBlockVariables()
 const isEditingDisabled = computed(() => {
 	return !isEditable.value || editorStore.reviewableDiffActive
@@ -593,6 +597,7 @@ function openModal() {
 		>
 			<LineChart
 				v-if="props.config.visualizationType === GenericQueryChartType.Line"
+				:key="chartScope"
 				:series-data="data.data as MultipleLineChartData"
 				:title="debouncedConfig.title || undefined"
 				show-legend
@@ -606,6 +611,7 @@ function openModal() {
 			/>
 			<BarChart
 				v-else-if="props.config.visualizationType === GenericQueryChartType.Bar"
+				:key="chartScope"
 				:title="debouncedConfig.title || undefined"
 				:series-data="data.data as MultipleBarChartData"
 				show-legend
@@ -621,6 +627,7 @@ function openModal() {
 				v-else-if="
 					props.config.visualizationType === GenericQueryChartType.Gauge
 				"
+				:key="chartScope"
 				:gauges="data.data as MultipleGaugeChartData"
 				:title="debouncedConfig.title || undefined"
 				:base-threshold-color="baseThresholdColor"
