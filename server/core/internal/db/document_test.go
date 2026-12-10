@@ -12,6 +12,7 @@ import (
 	sq "github.com/Masterminds/squirrel"
 	"github.com/guregu/null/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jellydator/xync"
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
@@ -837,7 +838,8 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 		// Hold, when set, changes rows in a transaction that stays open
 		// until the move waits on one of its locks.
 		Hold func(*testing.T, *sqlx.Tx)
-		// Check, when set, replaces the parent and sort index checks.
+		// Check, when set, inspects the database after the move, whether
+		// it failed or not.
 		Check func(*testing.T, *DB)
 	}
 
@@ -952,6 +954,7 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 			return tcase{
 				ID:             docs[1].ID,
 				OrganizationID: org,
+				SortIndex:      1,
 				Check: func(t *testing.T, db *DB) {
 					rules, err := db.FetchDocumentRules(t.Context(), docs[1].ID, org)
 					require.NoError(t, err)
@@ -968,6 +971,7 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 			return tcase{
 				ID:             docs[1].ID,
 				OrganizationID: org,
+				SortIndex:      1,
 				Hold: func(t *testing.T, tx *sqlx.Tx) {
 					clearRules(t, tx, docs[1].ID)
 				},
@@ -1064,8 +1068,6 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 
 			if c.Check != nil {
 				c.Check(t, db)
-
-				return
 			}
 
 			if err != nil {
@@ -1352,6 +1354,11 @@ func Test_agent_keepInheritedDocumentRules(t *testing.T) {
 func moveWhileHeld(t *testing.T, db *DB, hold func(*testing.T, *sqlx.Tx), move func() error) error {
 	t.Helper()
 
+	// deferred first so it runs last: a failed step below rolls back
+	// the held rows, and only then can the move finish.
+	supv := xync.NewSupervisor()
+	defer supv.Wait()
+
 	tx, err := db.sql.BeginTxx(t.Context(), nil)
 	require.NoError(t, err)
 
@@ -1359,27 +1366,32 @@ func moveWhileHeld(t *testing.T, db *DB, hold func(*testing.T, *sqlx.Tx), move f
 
 	hold(t, tx)
 
-	done := make(chan error, 1)
+	var moveErr error
 
-	go func() {
-		done <- move()
-	}()
+	supv.Go(func(context.Context) {
+		moveErr = move()
+	})
 
 	// nothing reports that the move waits on the held row, so the test
-	// asks the server until it does.
+	// asks the server until it does. Eventually runs this in its own
+	// goroutine, so a failed probe is asserted after it returns.
+	var probeErr error
+
 	require.Eventually(t, func() bool {
 		var waiting int
 
-		require.NoError(t, db.sql.GetContext(t.Context(), &waiting, `
+		probeErr = db.sql.GetContext(t.Context(), &waiting, `
 			SELECT count(*) FROM pg_stat_activity
-			WHERE datname = current_database() AND wait_event_type = 'Lock'`))
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`)
 
-		return waiting > 0
+		return probeErr != nil || waiting > 0
 	}, 10*time.Second, 10*time.Millisecond)
+	require.NoError(t, probeErr)
 
 	require.NoError(t, tx.Commit())
+	supv.Wait()
 
-	return <-done
+	return moveErr
 }
 
 // clearRules clears a document's rules inside the transaction, as
