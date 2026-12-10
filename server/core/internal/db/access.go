@@ -248,78 +248,57 @@ func (a *agent) FetchInheritingDocumentIDs(ctx context.Context, id xid.ID, organ
 // organization. A group without members is no admin or maintainer.
 func (a *agent) ReplaceDocumentRules(ctx context.Context, rules access.Rules, organizationID string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
-		return a.replaceDocumentRules(ctx, tx, rules, organizationID, nil)
-	})
-}
+		// the group locks come before the document lock, as in a member
+		// replacement or a group deletion. They also keep the groups'
+		// members fixed until the grants commit.
+		groupIDs := make([]string, 0, len(rules.Grants))
 
-// ReplaceDocumentRulesAs replaces a document's rules like
-// ReplaceDocumentRules, for a caller who must still manage the rules the
-// document follows once it is locked.
-func (a *agent) ReplaceDocumentRulesAs(ctx context.Context, caller access.Caller, rules access.Rules, organizationID string) error {
-	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
-		return a.replaceDocumentRules(ctx, tx, rules, organizationID, &caller)
-	})
-}
-
-// replaceDocumentRules replaces a document's rules. A caller, when given,
-// is checked once the document is locked.
-func (a *agent) replaceDocumentRules(ctx context.Context, tx *sqlx.Tx, rules access.Rules, organizationID string, caller *access.Caller) error {
-	// the group locks come before the document lock, as in a member
-	// replacement or a group deletion. They also keep the groups'
-	// members fixed until the grants commit.
-	groupIDs := make([]string, 0, len(rules.Grants))
-
-	for _, g := range rules.Grants {
-		if g.Subject.Type == access.SubjectGroup {
-			groupIDs = append(groupIDs, g.Subject.ID)
+		for _, g := range rules.Grants {
+			if g.Subject.Type == access.SubjectGroup {
+				groupIDs = append(groupIDs, g.Subject.ID)
+			}
 		}
-	}
 
-	if err := a.lockAccessGroupsShared(ctx, tx, groupIDs, organizationID); err != nil {
-		return err
-	}
-
-	if caller != nil {
-		if err := a.checkRulesManager(ctx, tx, rules.SourceDocumentID, *caller, organizationID); err != nil {
+		if err := a.lockAccessGroupsShared(ctx, tx, groupIDs, organizationID); err != nil {
 			return err
 		}
-	}
 
-	// the update locks the document row, so two replacements never
-	// mix their grants.
-	q, args := a.builder.Update("documents").
-		Set("everyone_access", rules.Everyone).
-		Where(sq.Eq{
-			"id":                 rules.SourceDocumentID,
-			"fk_organization_id": organizationID,
-		}).
-		MustSql()
+		// the update locks the document row, so two replacements never
+		// mix their grants.
+		q, args := a.builder.Update("documents").
+			Set("everyone_access", rules.Everyone).
+			Where(sq.Eq{
+				"id":                 rules.SourceDocumentID,
+				"fk_organization_id": organizationID,
+			}).
+			MustSql()
 
-	res, err := tx.ExecContext(ctx, q, args...)
-	if err != nil {
-		return err
-	}
-
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-
-	if n == 0 {
-		return errutil.ErrNotFound
-	}
-
-	if err = a.deleteDocumentGrants(ctx, tx, rules.SourceDocumentID); err != nil {
-		return err
-	}
-
-	for _, g := range rules.Grants {
-		if err = a.insertDocumentGrant(ctx, tx, rules.SourceDocumentID, organizationID, g); err != nil {
+		res, err := tx.ExecContext(ctx, q, args...)
+		if err != nil {
 			return err
 		}
-	}
 
-	return a.checkGrantHolders(ctx, tx, rules, groupIDs)
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+
+		if n == 0 {
+			return errutil.ErrNotFound
+		}
+
+		if err = a.deleteDocumentGrants(ctx, tx, rules.SourceDocumentID); err != nil {
+			return err
+		}
+
+		for _, g := range rules.Grants {
+			if err = a.insertDocumentGrant(ctx, tx, rules.SourceDocumentID, organizationID, g); err != nil {
+				return err
+			}
+		}
+
+		return a.checkGrantHolders(ctx, tx, rules, groupIDs)
+	})
 }
 
 // CopyDocumentRules gives a new document the rules fromID owns, as they
@@ -333,13 +312,8 @@ func (a *agent) CopyDocumentRules(ctx context.Context, fromID, documentID xid.ID
 
 // ClearDocumentRules removes a document's own access rules, so it takes
 // its nearest ancestor's again. A top-level document must keep its own.
-// The caller must still manage the rules once the document is locked.
-func (a *agent) ClearDocumentRules(ctx context.Context, caller access.Caller, documentID xid.ID, organizationID string) error {
+func (a *agent) ClearDocumentRules(ctx context.Context, documentID xid.ID, organizationID string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
-		if err := a.checkRulesManager(ctx, tx, documentID, caller, organizationID); err != nil {
-			return err
-		}
-
 		q, args := a.builder.Select("fk_parent_id").
 			From("documents").
 			Where(sq.Eq{
@@ -373,37 +347,6 @@ func (a *agent) ClearDocumentRules(ctx context.Context, caller access.Caller, do
 
 		return a.deleteDocumentGrants(ctx, tx, documentID)
 	})
-}
-
-// checkRulesManager locks a document and checks that the caller manages
-// the rules it follows. So a change that removed the caller while the
-// request waited refuses it.
-func (a *agent) checkRulesManager(ctx context.Context, tx *sqlx.Tx, documentID xid.ID, caller access.Caller, organizationID string) error {
-	q, args := a.builder.Select("id").
-		From("documents").
-		Where(sq.Eq{
-			"id":                 documentID,
-			"fk_organization_id": organizationID,
-		}).
-		Suffix("FOR NO KEY UPDATE").
-		MustSql()
-
-	var id xid.ID
-
-	if err := sqlx.GetContext(ctx, tx, &id, q, args...); err != nil {
-		return err
-	}
-
-	locked := agent{sql: tx, builder: a.builder, opts: a.opts}
-
-	rules, err := locked.FetchDocumentRules(ctx, documentID, organizationID)
-	if err != nil {
-		// NOCOV: the document is locked, so only a lost connection fails
-		// here.
-		return err
-	}
-
-	return rules.AllowsManage(caller)
 }
 
 // lockAccessGroupsShared locks the given access groups of the organization
