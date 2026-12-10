@@ -1463,16 +1463,19 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			})
 			hover(editor, handle.plugin, 5)
 			onNodeChange.mockClear()
+			const seen = recordNodesAtNotification(onNodeChange)
 
 			editor.view.dispatch(editor.state.tr.insertText("XY", 1))
 
+			const movedNode = editor.state.doc.nodeAt(7)
 			expect(onNodeChange).toHaveBeenCalledTimes(1)
 			expect(onNodeChange).toHaveBeenCalledWith({
 				editor,
-				node: editor.state.doc.nodeAt(7),
+				node: movedNode,
 				pos: 7,
 				depth: 1,
 			})
+			expect(seen).toEqual([movedNode])
 		})
 
 		it("notifies the host when a local change shifts a locked handle", ({
@@ -1485,16 +1488,19 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", true))
 			onNodeChange.mockClear()
 			vi.mocked(computePosition).mockClear()
+			const seen = recordNodesAtNotification(onNodeChange)
 
 			editor.view.dispatch(editor.state.tr.insertText("XY", 1))
 
+			const movedNode = editor.state.doc.nodeAt(7)
 			expect(onNodeChange).toHaveBeenCalledTimes(1)
 			expect(onNodeChange).toHaveBeenCalledWith({
 				editor,
-				node: editor.state.doc.nodeAt(7),
+				node: movedNode,
 				pos: 7,
 				depth: 1,
 			})
+			expect(seen).toEqual([movedNode])
 			expect(computePosition).toHaveBeenCalledTimes(0)
 		})
 
@@ -2043,18 +2049,21 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			])
 			hover(editor, handle.plugin, 5)
 			onNodeChange.mockClear()
+			const seen = recordNodesAtNotification(onNodeChange)
 
 			insertRemoteParagraph(ydoc)
 			await flushMicrotasks()
 
 			const movedPos = posOfParagraph(editor, "two")
+			const movedNode = editor.state.doc.nodeAt(movedPos)
 			expect(onNodeChange).toHaveBeenCalledTimes(1)
 			expect(onNodeChange).toHaveBeenCalledWith({
 				editor,
-				node: editor.state.doc.nodeAt(movedPos),
+				node: movedNode,
 				pos: movedPos,
 				depth: 1,
 			})
+			expect(seen).toEqual([movedNode])
 		})
 
 		it("notifies the host when a remote insertion shifts a locked handle", async ({
@@ -2068,18 +2077,21 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", true))
 			onNodeChange.mockClear()
 			vi.mocked(computePosition).mockClear()
+			const seen = recordNodesAtNotification(onNodeChange)
 
 			insertRemoteParagraph(ydoc)
 			await flushMicrotasks()
 
 			const movedPos = posOfParagraph(editor, "two")
+			const movedNode = editor.state.doc.nodeAt(movedPos)
 			expect(onNodeChange).toHaveBeenCalledTimes(1)
 			expect(onNodeChange).toHaveBeenCalledWith({
 				editor,
-				node: editor.state.doc.nodeAt(movedPos),
+				node: movedNode,
 				pos: movedPos,
 				depth: 1,
 			})
+			expect(seen).toEqual([movedNode])
 			expect(computePosition).toHaveBeenCalledTimes(0)
 		})
 
@@ -2093,6 +2105,7 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			hover(editor, handle.plugin, 5)
 			editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", true))
 			onNodeChange.mockClear()
+			const seen = recordNodesAtNotification(onNodeChange)
 
 			ydoc.transact(() => {
 				const first = ydoc.getXmlFragment("default").get(0) as Y.XmlElement
@@ -2102,13 +2115,15 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			await flushMicrotasks()
 
 			const movedPos = posOfParagraph(editor, "two")
+			const movedNode = editor.state.doc.nodeAt(movedPos)
 			expect(onNodeChange).toHaveBeenCalledTimes(1)
 			expect(onNodeChange).toHaveBeenCalledWith({
 				editor,
-				node: editor.state.doc.nodeAt(movedPos),
+				node: movedNode,
 				pos: movedPos,
 				depth: 1,
 			})
+			expect(seen).toEqual([movedNode])
 		})
 
 		it("keeps the tracked position when a remote change lands below it", async ({
@@ -2226,4 +2241,20 @@ function touchAt(
 	clientY: number,
 ) {
 	target.dispatchEvent(touchPointer(type, clientX, clientY))
+}
+
+// records what editor.state.doc.nodeAt(pos) returns at the moment
+// onNodeChange runs, so tests catch notifications sent before state updates
+function recordNodesAtNotification(
+	onNodeChange: ReturnType<typeof vi.fn>,
+): (PMNode | null)[] {
+	const seen: (PMNode | null)[] = []
+
+	onNodeChange.mockImplementation(
+		({ editor, pos }: { editor: Editor; pos: number }) => {
+			seen.push(editor.state.doc.nodeAt(pos))
+		},
+	)
+
+	return seen
 }
