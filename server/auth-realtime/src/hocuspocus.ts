@@ -20,14 +20,17 @@ import {
 
 export interface AuthSession {
 	user: { id: string }
-	session: { activeOrganizationId?: string | null }
+	session: { activeOrganizationId?: string | null; expiresAt: Date }
 }
 
 // the one thing the document hooks ask of better-auth. Narrowing it here
 // keeps the hooks drivable from a test with a two-line stub instead of a
 // configured auth instance.
 export interface SessionResolver {
-	getSession(input: { headers: Headers }): Promise<AuthSession | null>
+	getSession(input: {
+		headers: Headers
+		query?: { disableRefresh: boolean }
+	}): Promise<AuthSession | null>
 }
 
 export interface DocumentHookDeps {
@@ -58,7 +61,7 @@ interface FlushableServer {
 // and the socket behind it. A direct connection has no session.
 interface ClientConnection {
 	readOnly: boolean
-	context: { session?: AuthSession } | undefined
+	context: ConnectionContext | null | undefined
 	webSocket: {
 		close(code?: number, reason?: string): void
 	}
@@ -72,17 +75,23 @@ interface ResettableServer {
 
 // a connection's context. onAuthenticate gives a client the session and
 // the number of sweeps of a user's connections that had run when its
-// handshake started. Core's direct connections carry the other two.
+// handshake started. Core's direct connections carry the other fields.
 interface ConnectionContext {
 	session?: AuthSession | null
 	sweeps?: number
 	system?: boolean
 	userId?: string
+	actor?: {
+		kind: string
+		clientId: string | null
+	}
 }
 
 // what hocuspocus hands a hook that runs for one connection.
 interface ConnectionPayload {
-	connection: Pick<ClientConnection, "readOnly" | "webSocket">
+	connection: Pick<ClientConnection, "readOnly" | "webSocket"> & {
+		context?: ConnectionContext | null
+	}
 	context?: ConnectionContext | null
 }
 
@@ -430,24 +439,64 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 			return Promise.resolve()
 		},
 
-		// TODO close the connection of a session that expires (#579).
-		// An expiry fires no event, so no sweep runs for it.
-		// The check below only covers a handshake that a sweep overtook.
-		beforeHandleMessage({
+		// idle connections are checked only when they send a message.
+		async beforeHandleMessage({
 			connection,
 			context,
-		}: ConnectionPayload) {
-			if (sweptSinceHandshake(context)) {
+			requestHeaders,
+		}: ConnectionPayload & { requestHeaders?: unknown }) {
+			const ctx = context ?? connection.context
+			if (sweptSinceHandshake(ctx)) {
 				dropConnection(connection)
-
-				return Promise.reject(
-					new Error(
-						"connections closed during the handshake",
-					),
+				throw new Error(
+					"connections closed during the handshake",
 				)
 			}
 
-			return Promise.resolve()
+			// direct connections from core have no session and are
+			// already trusted.
+			const expiresAt = ctx?.session?.session.expiresAt
+			if (
+				!ctx?.session ||
+				(expiresAt && Date.now() < expiresAt.getTime())
+			) {
+				return
+			}
+
+			let session: AuthSession | null
+
+			try {
+				session = await reported(() =>
+					auth.getSession({
+						headers: toHeaders(
+							undefined,
+							requestHeaders,
+						),
+						query: { disableRefresh: true },
+					}),
+				)
+			} catch (err) {
+				dropConnection(connection)
+				throw err
+			}
+
+			if (sweptSinceHandshake(ctx)) {
+				dropConnection(connection)
+				throw new Error(
+					"connections closed during the handshake",
+				)
+			}
+
+			if (
+				!session ||
+				session.session.expiresAt.getTime() <=
+					Date.now()
+			) {
+				dropConnection(connection)
+				throw new Error("not authenticated")
+			}
+
+			ctx.session = session
 		},
 
 		afterLoadDocument({ document }: { document: Y.Doc }) {
@@ -475,15 +524,7 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 			documentName,
 			transactionOrigin,
 		}: {
-			context?: {
-				session?: AuthSession | null
-				system?: boolean
-				userId?: string
-				actor?: {
-					kind: string
-					clientId: string | null
-				}
-			} | null
+			context?: ConnectionContext | null
 			documentName: string
 			transactionOrigin?: unknown
 		}) {
@@ -637,7 +678,7 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 		async onStoreDocument(data: {
 			documentName: string
 			document: ConnectedDocument
-			lastContext?: { system?: boolean } | null
+			lastContext?: ConnectionContext | null
 		}) {
 			// each map below describes the window this persist
 			// closes, so it is drained before anything that can
@@ -767,7 +808,7 @@ export function createHocuspocus(deps: DocumentHookDeps): HocuspocusServer {
 	const { flushDocument, recordSweep, ...hooks } =
 		createDocumentHooks(deps)
 
-	const instance = new Hocuspocus({
+	const instance = new Hocuspocus<ConnectionContext>({
 		// a line per connection, load, change and persist: a traffic
 		// trace, so DEBUG.
 		extensions: [
