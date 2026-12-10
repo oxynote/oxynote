@@ -1125,6 +1125,14 @@ func Test_input_AllowsDocumentMoving(t *testing.T) {
 				access.ErrInsufficientRole,
 			),
 		},
+		// the top level has no parent to edit.
+		"Role too low for the top level names only the admin role": {
+			AllowErr: access.ErrInsufficientRole,
+			Err: fmt.Errorf(
+				"moving a document to the top level needs the admin role on it: %w; ask one of its admins for it",
+				access.ErrInsufficientRole,
+			),
+		},
 		// under the same parent the move only reorders, so the editor role
 		// is enough.
 		"Role too low under the same parent names the editor role": {

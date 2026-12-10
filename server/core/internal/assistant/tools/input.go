@@ -399,27 +399,24 @@ func (i *input) AllowsDocumentCreating(parentID xid.ID) error {
 // AllowsDocumentMoving checks that the user may move the document under the
 // parent. Under the same parent it needs the editor role on the document. Under
 // a new parent it needs the admin role on the document and the editor role on
-// the parent. A parent hidden from them is unknown, like one that does not
-// exist.
+// the parent, and at the top level only the admin role. A parent hidden from
+// them is unknown, like one that does not exist.
 func (i *input) AllowsDocumentMoving(doc *document.Document, parentID null.Value[xid.ID]) error {
 	err := i.access.AllowsDocumentMoving(i.ctx, i.UserID(), i.orgID, doc.ID, doc.ParentID, parentID)
-	if err != nil {
-		if errutil.IsNotFound(err) {
-			return fmt.Errorf("new parent %s: %w", parentID.V, _errUnknownParent)
-		}
-
-		if errors.Is(err, access.ErrInsufficientRole) {
-			if doc.ParentID == parentID {
-				return fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", doc.ID, err)
-			}
-
-			return fmt.Errorf("moving a document needs the admin role on it and the editor role on its new parent: %w; ask their admins for them", err)
-		}
-
+	switch {
+	case err == nil:
+		return nil
+	case errutil.IsNotFound(err):
+		return fmt.Errorf("new parent %s: %w", parentID.V, _errUnknownParent)
+	case !errors.Is(err, access.ErrInsufficientRole):
 		return err
+	case doc.ParentID == parentID:
+		return fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", doc.ID, err)
+	case !parentID.Valid:
+		return fmt.Errorf("moving a document to the top level needs the admin role on it: %w; ask one of its admins for it", err)
+	default:
+		return fmt.Errorf("moving a document needs the admin role on it and the editor role on its new parent: %w; ask their admins for them", err)
 	}
-
-	return nil
 }
 
 // AllowsDocumentDeleting checks that the user may delete the document together
