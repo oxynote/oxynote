@@ -2,6 +2,8 @@ package db
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/jmoiron/sqlx"
@@ -118,20 +120,7 @@ func (a *agent) UpdateAccessGroup(ctx context.Context, g group.Group) error {
 // of a document keeps at least one member.
 func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, id xid.ID, organizationID string, userIDs []string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
-		// the row lock keeps two replacements of one group from mixing
-		// their members.
-		q, args := a.builder.Select("id").
-			From("access_groups").
-			Where(sq.Eq{
-				"id":                 id,
-				"fk_organization_id": organizationID,
-			}).
-			Suffix("FOR UPDATE").
-			MustSql()
-
-		var locked xid.ID
-
-		if err := sqlx.GetContext(ctx, tx, &locked, q, args...); err != nil {
+		if err := a.lockAccessGroup(ctx, tx, id, organizationID); err != nil {
 			return err
 		}
 
@@ -142,7 +131,7 @@ func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, id xid.ID, organi
 			}
 		}
 
-		q, args = a.builder.Delete("access_group_members").
+		q, args := a.builder.Delete("access_group_members").
 			Where(sq.Eq{"fk_group_id": id}).
 			MustSql()
 
@@ -191,33 +180,46 @@ func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, id xid.ID, organi
 // document is kept.
 func (a *agent) DeleteAccessGroup(ctx context.Context, id xid.ID, organizationID string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		if err := a.lockAccessGroup(ctx, tx, id, organizationID); err != nil {
+			return err
+		}
+
 		if err := a.checkGroupRemovable(ctx, tx, id, organizationID); err != nil {
 			return err
 		}
 
 		q, args := a.builder.Delete("access_groups").
-			Where(sq.Eq{
-				"id":                 id,
-				"fk_organization_id": organizationID,
-			}).
+			Where(sq.Eq{"id": id}).
 			MustSql()
 
-		res, err := tx.ExecContext(ctx, q, args...)
-		if err != nil {
-			return err
-		}
+		_, err := tx.ExecContext(ctx, q, args...)
 
-		n, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
-
-		if n == 0 {
-			return errutil.ErrNotFound
-		}
-
-		return nil
+		return err
 	})
+}
+
+// lockAccessGroup locks an access group of the organization against
+// member changes and deletion. Every lock on groups comes before any lock
+// on documents, so these writes cannot deadlock. A grant insert only needs
+// the group to exist, so FOR UPDATE would make it wait for nothing.
+func (a *agent) lockAccessGroup(ctx context.Context, tx *sqlx.Tx, id xid.ID, organizationID string) error {
+	q, args := a.builder.Select("id").
+		From("access_groups").
+		Where(sq.Eq{
+			"id":                 id,
+			"fk_organization_id": organizationID,
+		}).
+		Suffix("FOR NO KEY UPDATE").
+		MustSql()
+
+	var locked xid.ID
+
+	err := sqlx.GetContext(ctx, tx, &locked, q, args...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errutil.ErrNotFound
+	}
+
+	return err
 }
 
 // checkGroupRemovable returns an error when an access group is the only
