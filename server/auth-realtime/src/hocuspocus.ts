@@ -3,6 +3,7 @@ import * as Y from "yjs"
 import { nanoid } from "nanoid"
 import { Hocuspocus } from "@hocuspocus/server"
 import { Logger } from "@hocuspocus/extension-logger"
+import { isAxiosError } from "axios"
 // aliased because the extension above already claims the name Logger.
 import { LoggedError, type Logger as ServiceLogger } from "./logging.js"
 import type { CoreClient, Editor } from "./core.js"
@@ -430,11 +431,36 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 			// caller's own headers are forwarded, so core rejects a
 			// document the user cannot see. Only an editor or an admin
 			// writes, so a role core adds later only reads.
-			const role = await reported(() =>
-				core.fetchDocumentRole(documentId, {
-					headers: toAxiosHeaders(requestHeaders),
-				}),
-			)
+			const role = await reported(async () => {
+				try {
+					return await core.fetchDocumentRole(
+						documentId,
+						{
+							headers: toAxiosHeaders(
+								requestHeaders,
+							),
+						},
+					)
+				} catch (err) {
+					// core answers 403 or 404 for a
+					// document the user may not open.
+					// That refusal is expected, so it is
+					// not reported.
+					if (
+						isAxiosError(err) &&
+						(err.response?.status === 403 ||
+							err.response?.status ===
+								404)
+					) {
+						return null
+					}
+
+					throw err
+				}
+			})
+			if (role === null) {
+				throw new Error("not authenticated")
+			}
 
 			connectionConfig.readOnly =
 				!(role === "editor" || role === "admin") ||
