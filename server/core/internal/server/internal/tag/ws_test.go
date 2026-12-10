@@ -191,7 +191,8 @@ func stubViewerCheck(context.Context, string, xid.ID) (func(string) (bool, error
 func Test_Handler_BindBranchTagsChange(t *testing.T) {
 	t.Parallel()
 
-	hdl := &Handler{log: slog.New(slog.DiscardHandler), access: &AccessManagerMock{NewViewerCheckFunc: stubViewerCheck}}
+	am := &AccessManagerMock{NewViewerCheckFunc: stubViewerCheck}
+	hdl := &Handler{log: slog.New(slog.DiscardHandler), access: am}
 	tpc := &wsMock.Topic{}
 
 	hdl.BindBranchTagsChange(tpc)
@@ -229,6 +230,12 @@ func Test_Handler_BindBranchTagsChange(t *testing.T) {
 		ActiveOrganizationID: "org1",
 	})
 	assert.False(t, pubs[0].Filter(wsserver.NewTopicParamsContext(hidden, map[string]string{"documentId": _documentID.String()}), "topic"))
+
+	// the rules are read once, for the document that changed.
+	vv := am.NewViewerCheckCalls()
+	require.Len(t, vv, 1)
+	assert.Equal(t, "org1", vv[0].OrganizationID)
+	assert.Equal(t, _documentID, vv[0].DocumentID)
 }
 
 func Test_Handler_NotifyBranchTagsChange(t *testing.T) {
@@ -250,7 +257,8 @@ func Test_Handler_NotifyBranchTagsChange(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			hdl := &Handler{log: slog.New(slog.DiscardHandler), access: &AccessManagerMock{NewViewerCheckFunc: stubViewerCheck}}
+			am := &AccessManagerMock{NewViewerCheckFunc: stubViewerCheck}
+			hdl := &Handler{log: slog.New(slog.DiscardHandler), access: am}
 			tpc := &wsMock.Topic{}
 
 			if !c.BindLate {
@@ -268,6 +276,8 @@ func Test_Handler_NotifyBranchTagsChange(t *testing.T) {
 			require.Len(t, pubs, c.Published)
 
 			if c.Published == 0 {
+				assert.Empty(t, am.NewViewerCheckCalls())
+
 				return
 			}
 
@@ -285,6 +295,11 @@ func Test_Handler_NotifyBranchTagsChange(t *testing.T) {
 			assert.False(t, pubs[0].Filter(otherDoc, "topic"))
 			assert.False(t, pubs[0].Filter(member, "topic"))
 			assert.False(t, pubs[0].Filter(t.Context(), "topic"))
+
+			vv := am.NewViewerCheckCalls()
+			require.Len(t, vv, 1)
+			assert.Equal(t, "org1", vv[0].OrganizationID)
+			assert.Equal(t, _documentID, vv[0].DocumentID)
 		})
 	}
 }

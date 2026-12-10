@@ -201,6 +201,10 @@ type DocumentAccessInput interface {
 	// AllowsDocumentDeleting should check that the user may delete the document
 	// together with everything below it.
 	AllowsDocumentDeleting(documentID xid.ID) error
+
+	// AllowsBranchWriting should check that the document's branch takes
+	// writes.
+	AllowsBranchWriting(doc *document.Document) error
 }
 
 // ResourceAccessInput checks what the user may do to tags and variables.
