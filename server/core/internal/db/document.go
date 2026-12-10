@@ -9,6 +9,7 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
@@ -28,6 +29,10 @@ const _insertDocumentMaxAttempts = 5
 
 // _insertDocumentSavepoint names the savepoint isolating one insert attempt.
 const _insertDocumentSavepoint = "document_insert"
+
+// _rulesSourceAttempts caps how often a move looks up the rules to keep
+// again after a rules change moved them.
+const _rulesSourceAttempts = 3
 
 // InsertDocument inserts a new document and its first branch atomically.
 // Concurrent inserts under the same parent race on the sort_index unique
@@ -301,9 +306,9 @@ func (a *agent) UpdateDocumentParentID(ctx context.Context, id xid.ID, parentID 
 }
 
 // keepInheritedDocumentRules gives a document that inherits its rules a
-// copy of them, so it keeps them once it owns none above it. The row locks
-// make a rules clear on either document wait, so the copy is current. A
-// source that lost its rules before the lock is not found.
+// copy of them, so it keeps them once it owns none above it. A rules
+// change may move the source while this waits for its lock. So the source
+// is looked up again once locked, and the copy runs only when it held.
 func (a *agent) keepInheritedDocumentRules(ctx context.Context, tx *sqlx.Tx, id xid.ID, organizationID string) error {
 	q, args := a.builder.Select("id").
 		From("documents").
@@ -320,37 +325,68 @@ func (a *agent) keepInheritedDocumentRules(ctx context.Context, tx *sqlx.Tx, id 
 		return err
 	}
 
-	q, args = a.builder.Select("id").
+	for range _rulesSourceAttempts {
+		sourceID, err := a.fetchRulesSourceID(ctx, tx, id, organizationID)
+		if err != nil {
+			return err
+		}
+
+		if sourceID.IsZero() || sourceID == id {
+			return nil
+		}
+
+		q, args = a.builder.Select("id").
+			From("documents").
+			Where(sq.Eq{"id": sourceID}).
+			Where("everyone_access IS NOT NULL").
+			Suffix("FOR SHARE").
+			MustSql()
+
+		res, err := tx.ExecContext(ctx, q, args...)
+		if err != nil {
+			return err
+		}
+
+		locked, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+
+		current, err := a.fetchRulesSourceID(ctx, tx, id, organizationID)
+		if err != nil {
+			return err
+		}
+
+		if locked == 1 && current == sourceID {
+			return a.copyDocumentRules(ctx, tx, sourceID, id, organizationID)
+		}
+	}
+
+	// NOCOV: a test cannot change the rules again on every attempt.
+	return access.ErrRulesChanged
+}
+
+// fetchRulesSourceID retrieves the nearest document a document takes its
+// rules from, itself included. It is zero when no document in the chain
+// owns rules.
+func (a *agent) fetchRulesSourceID(ctx context.Context, tx *sqlx.Tx, id xid.ID, organizationID string) (xid.ID, error) {
+	q, args := a.builder.Select("id").
 		Prefix(_rulesSourceCTE, id, organizationID, organizationID).
 		From("ancestors").
 		Where("everyone_access IS NOT NULL").
 		MustSql()
 
-	var sourceIDs []xid.ID
+	var ids []xid.ID
 
-	if err := sqlx.SelectContext(ctx, tx, &sourceIDs, q, args...); err != nil {
-		return err
+	if err := sqlx.SelectContext(ctx, tx, &ids, q, args...); err != nil {
+		return xid.ID{}, err
 	}
 
-	if len(sourceIDs) != 1 || sourceIDs[0] == id {
-		return nil
+	if len(ids) == 0 {
+		return xid.ID{}, nil
 	}
 
-	q, args = a.builder.Select("id").
-		From("documents").
-		Where(sq.Eq{
-			"id":                 sourceIDs[0],
-			"fk_organization_id": organizationID,
-		}).
-		Where("everyone_access IS NOT NULL").
-		Suffix("FOR UPDATE").
-		MustSql()
-
-	if err := sqlx.GetContext(ctx, tx, &lockedID, q, args...); err != nil {
-		return err
-	}
-
-	return a.copyDocumentRules(ctx, tx, sourceIDs[0], id, organizationID)
+	return ids[0], nil
 }
 
 // DeleteDocument deletes a document from the database, returning the ids

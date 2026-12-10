@@ -67,6 +67,10 @@ var (
 	// inherit, since there is nothing to inherit from.
 	ErrTopLevelRules = errutil.New(http.StatusConflict, "document_access.top_level_rules", "a top-level document must keep its own rules")
 
+	// ErrRulesChanged is returned when the rules a moved document follows
+	// keep changing while the move copies them.
+	ErrRulesChanged = errutil.New(http.StatusConflict, "document_access.rules_changed", "the access rules changed during the move, try again")
+
 	// ErrForbidden is returned when a member who is not an admin of the
 	// document changes its rules.
 	ErrForbidden = errutil.New(http.StatusForbidden, "document_access.forbidden", "only admins can change the access rules")
