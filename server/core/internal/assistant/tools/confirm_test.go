@@ -291,7 +291,7 @@ func Test_confirming_run(t *testing.T) {
 		},
 		"User who left is refused": {
 			RoleErr:  org.ErrForbidden,
-			RespJSON: `{"approved":false,"reason":"your role does not allow this"}`,
+			RespJSON: `{"approved":false,"reason":"you are no longer a member of this workspace"}`,
 		},
 		"Member's write runs": {
 			RespJSON:                     `{"block_uids":["a"]}`,

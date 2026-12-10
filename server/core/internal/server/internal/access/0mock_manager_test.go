@@ -21,6 +21,9 @@ var _ Manager = &ManagerMock{}
 //
 //		// make and configure a mocked Manager
 //		mockedManager := &ManagerMock{
+//			CanManageResourceFunc: func(ctx context.Context, userID string, organizationID string, resource accessCore.Resource) (bool, error) {
+//				panic("mock out the CanManageResource method")
+//			},
 //			FetchCallerFunc: func(ctx context.Context, userID string, organizationID string) (accessCore.Caller, error) {
 //				panic("mock out the FetchCaller method")
 //			},
@@ -34,6 +37,9 @@ var _ Manager = &ManagerMock{}
 //
 //	}
 type ManagerMock struct {
+	// CanManageResourceFunc mocks the CanManageResource method.
+	CanManageResourceFunc func(ctx context.Context, userID string, organizationID string, resource accessCore.Resource) (bool, error)
+
 	// FetchCallerFunc mocks the FetchCaller method.
 	FetchCallerFunc func(ctx context.Context, userID string, organizationID string) (accessCore.Caller, error)
 
@@ -42,6 +48,17 @@ type ManagerMock struct {
 
 	// calls tracks calls to the methods.
 	calls struct {
+		// CanManageResource holds details about calls to the CanManageResource method.
+		CanManageResource []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// UserID is the userID argument value.
+			UserID string
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+			// Resource is the resource argument value.
+			Resource accessCore.Resource
+		}
 		// FetchCaller holds details about calls to the FetchCaller method.
 		FetchCaller []struct {
 			// Ctx is the ctx argument value.
@@ -61,8 +78,57 @@ type ManagerMock struct {
 			DocumentID xid.ID
 		}
 	}
-	lockFetchCaller    sync.RWMutex
-	lockNewViewerCheck sync.RWMutex
+	lockCanManageResource sync.RWMutex
+	lockFetchCaller       sync.RWMutex
+	lockNewViewerCheck    sync.RWMutex
+}
+
+// CanManageResource calls CanManageResourceFunc.
+func (mock *ManagerMock) CanManageResource(ctx context.Context, userID string, organizationID string, resource accessCore.Resource) (bool, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		UserID         string
+		OrganizationID string
+		Resource       accessCore.Resource
+	}{
+		Ctx:            ctx,
+		UserID:         userID,
+		OrganizationID: organizationID,
+		Resource:       resource,
+	}
+	mock.lockCanManageResource.Lock()
+	mock.calls.CanManageResource = append(mock.calls.CanManageResource, callInfo)
+	mock.lockCanManageResource.Unlock()
+	if mock.CanManageResourceFunc == nil {
+		var (
+			bOut   bool
+			errOut error
+		)
+		return bOut, errOut
+	}
+	return mock.CanManageResourceFunc(ctx, userID, organizationID, resource)
+}
+
+// CanManageResourceCalls gets all the calls that were made to CanManageResource.
+// Check the length with:
+//
+//	len(mockedManager.CanManageResourceCalls())
+func (mock *ManagerMock) CanManageResourceCalls() []struct {
+	Ctx            context.Context
+	UserID         string
+	OrganizationID string
+	Resource       accessCore.Resource
+} {
+	var calls []struct {
+		Ctx            context.Context
+		UserID         string
+		OrganizationID string
+		Resource       accessCore.Resource
+	}
+	mock.lockCanManageResource.RLock()
+	calls = mock.calls.CanManageResource
+	mock.lockCanManageResource.RUnlock()
+	return calls
 }
 
 // FetchCaller calls FetchCallerFunc.

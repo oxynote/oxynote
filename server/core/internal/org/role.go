@@ -42,12 +42,6 @@ func (r Role) Allows(least Role) error {
 	return nil
 }
 
-// AtLeast reports whether the role may do what the given least role may
-// do. It gates what a member is offered, where Allows refuses a request.
-func (r Role) AtLeast(least Role) bool {
-	return r.Allows(least) == nil
-}
-
 // MarshalText returns the role as text.
 func (r Role) MarshalText() ([]byte, error) {
 	return []byte(r), nil

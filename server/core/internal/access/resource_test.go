@@ -121,38 +121,6 @@ func Test_NewManagers(t *testing.T) {
 	}
 }
 
-func Test_Managers_CanEdit(t *testing.T) {
-	t.Parallel()
-
-	groupID := xid.New()
-	managers := Managers{
-		Resource: ResourceTags,
-		Subjects: []Subject{
-			{Type: SubjectUser, ID: "user-2"},
-			{Type: SubjectGroup, ID: groupID.String()},
-		},
-	}
-
-	cc := map[string]struct {
-		Caller Caller
-		Result bool
-	}{
-		"Not listed":        {Caller: Caller{UserID: "user-1"}},
-		"Listed user":       {Caller: Caller{UserID: "user-2"}, Result: true},
-		"Member of a group": {Caller: Caller{UserID: "user-1", GroupIDs: []xid.ID{groupID}}, Result: true},
-		"Owner not listed":  {Caller: Caller{UserID: "user-1", Owner: true}, Result: true},
-		"Group not listed":  {Caller: Caller{UserID: "user-1", GroupIDs: []xid.ID{xid.New()}}},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, c.Result, managers.CanEdit(c.Caller))
-		})
-	}
-}
-
 func Test_ManagersInput_Validate(t *testing.T) {
 	t.Parallel()
 

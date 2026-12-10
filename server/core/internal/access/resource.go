@@ -97,12 +97,6 @@ func NewManagers(inp ManagersInput, resource Resource) (Managers, error) {
 	}, nil
 }
 
-// CanEdit reports whether the caller may edit the resource: they own the
-// organization or are one of the managers, directly or through a group.
-func (m Managers) CanEdit(c Caller) bool {
-	return c.Owner || slices.ContainsFunc(m.Subjects, c.isSubject)
-}
-
 // ManagersInput is the input for setting who manages a resource.
 type ManagersInput struct {
 	// Managers specifies the members and groups that manage it. An empty

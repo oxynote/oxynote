@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -808,6 +809,20 @@ func stubManagersDB() *DBMock {
 	return db
 }
 
+// stubManaging returns an access manager under which the caller manages
+// the given resources, or fails with err.
+func stubManaging(err error, managed ...accessCore.Resource) *ManagerMock {
+	return &ManagerMock{
+		CanManageResourceFunc: func(_ context.Context, _, _ string, resource accessCore.Resource) (bool, error) {
+			if err != nil {
+				return false, err
+			}
+
+			return slices.Contains(managed, resource), nil
+		},
+	}
+}
+
 func Test_Handler_FetchResourceManagers(t *testing.T) {
 	t.Parallel()
 
@@ -846,16 +861,8 @@ func Test_Handler_FetchResourceManagers(t *testing.T) {
 				wasFetchManagersCalled(0),
 			),
 		},
-		"Error returned by AccessManager.FetchCaller": {
-			Access: stubAccess("", assert.AnError),
-			DB:     &DBMock{},
-			Checks: checks(
-				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
-				wasFetchManagersCalled(0),
-			),
-		},
 		"Error returned by DB.FetchResourceManagers": {
-			Access: stubAccess(orgCore.RoleMember, nil),
+			Access: &ManagerMock{},
 			DB: &DBMock{
 				FetchResourceManagersFunc: func(context.Context, string) ([]accessCore.Managers, error) {
 					return nil, assert.AnError
@@ -866,8 +873,16 @@ func Test_Handler_FetchResourceManagers(t *testing.T) {
 				wasFetchManagersCalled(1),
 			),
 		},
-		"Member managing through a group": {
-			Access: stubAccess(orgCore.RoleMember, nil),
+		"Error returned by AccessManager.CanManageResource": {
+			Access: stubManaging(assert.AnError),
+			DB:     stubManagersDB(),
+			Checks: checks(
+				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
+				wasFetchManagersCalled(1),
+			),
+		},
+		"Member managing tags": {
+			Access: stubManaging(nil, accessCore.ResourceTags),
 			DB:     stubManagersDB(),
 			Checks: checks(
 				hasResp(http.StatusOK, `[
@@ -878,8 +893,8 @@ func Test_Handler_FetchResourceManagers(t *testing.T) {
 				wasFetchManagersCalled(1),
 			),
 		},
-		"Owner": {
-			Access: stubAccess(orgCore.RoleOwner, nil),
+		"Member managing everything": {
+			Access: stubManaging(nil, accessCore.Resources()...),
 			DB:     stubManagersDB(),
 			Checks: checks(
 				hasResp(http.StatusOK, `[

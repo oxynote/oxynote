@@ -159,8 +159,7 @@ func resourceMetadataURL(resource string) (string, error) {
 //go:generate ../../../../scripts/codegen/mock -t internal Manager
 type Manager interface {
 	// ToolSet should build the tool registry scoped to the organization
-	// and the actor working in it, holding only the tools the given role
-	// may call.
+	// and the actor working in it.
 	ToolSet(orgID string, actor activity.Actor) *tools.Set
 }
 
