@@ -54,7 +54,7 @@ var _ DB = &DBMock{}
 //			CheckDocumentExistsFunc: func(ctx context.Context, id xid.ID, organizationID string) error {
 //				panic("mock out the CheckDocumentExists method")
 //			},
-//			ClearDocumentRulesFunc: func(ctx context.Context, documentID xid.ID, organizationID string) error {
+//			ClearDocumentRulesFunc: func(ctx context.Context, caller accessCore.Caller, documentID xid.ID, organizationID string) error {
 //				panic("mock out the ClearDocumentRules method")
 //			},
 //			CopyBranchTagsFunc: func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error {
@@ -342,6 +342,9 @@ var _ DB = &DBMock{}
 //			ReplaceDocumentRulesFunc: func(ctx context.Context, rules accessCore.Rules, organizationID string) error {
 //				panic("mock out the ReplaceDocumentRules method")
 //			},
+//			ReplaceDocumentRulesAsFunc: func(ctx context.Context, caller accessCore.Caller, rules accessCore.Rules, organizationID string) error {
+//				panic("mock out the ReplaceDocumentRulesAs method")
+//			},
 //			ReplaceResourceManagersFunc: func(ctx context.Context, managers accessCore.Managers, organizationID string) error {
 //				panic("mock out the ReplaceResourceManagers method")
 //			},
@@ -437,7 +440,7 @@ type DBMock struct {
 	CheckDocumentExistsFunc func(ctx context.Context, id xid.ID, organizationID string) error
 
 	// ClearDocumentRulesFunc mocks the ClearDocumentRules method.
-	ClearDocumentRulesFunc func(ctx context.Context, documentID xid.ID, organizationID string) error
+	ClearDocumentRulesFunc func(ctx context.Context, caller accessCore.Caller, documentID xid.ID, organizationID string) error
 
 	// CopyBranchTagsFunc mocks the CopyBranchTags method.
 	CopyBranchTagsFunc func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error
@@ -724,6 +727,9 @@ type DBMock struct {
 	// ReplaceDocumentRulesFunc mocks the ReplaceDocumentRules method.
 	ReplaceDocumentRulesFunc func(ctx context.Context, rules accessCore.Rules, organizationID string) error
 
+	// ReplaceDocumentRulesAsFunc mocks the ReplaceDocumentRulesAs method.
+	ReplaceDocumentRulesAsFunc func(ctx context.Context, caller accessCore.Caller, rules accessCore.Rules, organizationID string) error
+
 	// ReplaceResourceManagersFunc mocks the ReplaceResourceManagers method.
 	ReplaceResourceManagersFunc func(ctx context.Context, managers accessCore.Managers, organizationID string) error
 
@@ -851,6 +857,8 @@ type DBMock struct {
 		ClearDocumentRules []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// Caller is the caller argument value.
+			Caller accessCore.Caller
 			// DocumentID is the documentID argument value.
 			DocumentID xid.ID
 			// OrganizationID is the organizationID argument value.
@@ -1679,6 +1687,17 @@ type DBMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
+		// ReplaceDocumentRulesAs holds details about calls to the ReplaceDocumentRulesAs method.
+		ReplaceDocumentRulesAs []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Caller is the caller argument value.
+			Caller accessCore.Caller
+			// Rules is the rules argument value.
+			Rules accessCore.Rules
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
 		// ReplaceResourceManagers holds details about calls to the ReplaceResourceManagers method.
 		ReplaceResourceManagers []struct {
 			// Ctx is the ctx argument value.
@@ -1989,6 +2008,7 @@ type DBMock struct {
 	lockReplaceAccessGroupMembers                 sync.RWMutex
 	lockReplaceBranchTags                         sync.RWMutex
 	lockReplaceDocumentRules                      sync.RWMutex
+	lockReplaceDocumentRulesAs                    sync.RWMutex
 	lockReplaceResourceManagers                   sync.RWMutex
 	lockSetTagVisibility                          sync.RWMutex
 	lockUnassignBranchTag                         sync.RWMutex
@@ -2243,13 +2263,15 @@ func (mock *DBMock) CheckDocumentExistsCalls() []struct {
 }
 
 // ClearDocumentRules calls ClearDocumentRulesFunc.
-func (mock *DBMock) ClearDocumentRules(ctx context.Context, documentID xid.ID, organizationID string) error {
+func (mock *DBMock) ClearDocumentRules(ctx context.Context, caller accessCore.Caller, documentID xid.ID, organizationID string) error {
 	callInfo := struct {
 		Ctx            context.Context
+		Caller         accessCore.Caller
 		DocumentID     xid.ID
 		OrganizationID string
 	}{
 		Ctx:            ctx,
+		Caller:         caller,
 		DocumentID:     documentID,
 		OrganizationID: organizationID,
 	}
@@ -2262,7 +2284,7 @@ func (mock *DBMock) ClearDocumentRules(ctx context.Context, documentID xid.ID, o
 		)
 		return errOut
 	}
-	return mock.ClearDocumentRulesFunc(ctx, documentID, organizationID)
+	return mock.ClearDocumentRulesFunc(ctx, caller, documentID, organizationID)
 }
 
 // ClearDocumentRulesCalls gets all the calls that were made to ClearDocumentRules.
@@ -2271,11 +2293,13 @@ func (mock *DBMock) ClearDocumentRules(ctx context.Context, documentID xid.ID, o
 //	len(mockedDB.ClearDocumentRulesCalls())
 func (mock *DBMock) ClearDocumentRulesCalls() []struct {
 	Ctx            context.Context
+	Caller         accessCore.Caller
 	DocumentID     xid.ID
 	OrganizationID string
 } {
 	var calls []struct {
 		Ctx            context.Context
+		Caller         accessCore.Caller
 		DocumentID     xid.ID
 		OrganizationID string
 	}
@@ -6361,6 +6385,53 @@ func (mock *DBMock) ReplaceDocumentRulesCalls() []struct {
 	mock.lockReplaceDocumentRules.RLock()
 	calls = mock.calls.ReplaceDocumentRules
 	mock.lockReplaceDocumentRules.RUnlock()
+	return calls
+}
+
+// ReplaceDocumentRulesAs calls ReplaceDocumentRulesAsFunc.
+func (mock *DBMock) ReplaceDocumentRulesAs(ctx context.Context, caller accessCore.Caller, rules accessCore.Rules, organizationID string) error {
+	callInfo := struct {
+		Ctx            context.Context
+		Caller         accessCore.Caller
+		Rules          accessCore.Rules
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		Caller:         caller,
+		Rules:          rules,
+		OrganizationID: organizationID,
+	}
+	mock.lockReplaceDocumentRulesAs.Lock()
+	mock.calls.ReplaceDocumentRulesAs = append(mock.calls.ReplaceDocumentRulesAs, callInfo)
+	mock.lockReplaceDocumentRulesAs.Unlock()
+	if mock.ReplaceDocumentRulesAsFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.ReplaceDocumentRulesAsFunc(ctx, caller, rules, organizationID)
+}
+
+// ReplaceDocumentRulesAsCalls gets all the calls that were made to ReplaceDocumentRulesAs.
+// Check the length with:
+//
+//	len(mockedDB.ReplaceDocumentRulesAsCalls())
+func (mock *DBMock) ReplaceDocumentRulesAsCalls() []struct {
+	Ctx            context.Context
+	Caller         accessCore.Caller
+	Rules          accessCore.Rules
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		Caller         accessCore.Caller
+		Rules          accessCore.Rules
+		OrganizationID string
+	}
+	mock.lockReplaceDocumentRulesAs.RLock()
+	calls = mock.calls.ReplaceDocumentRulesAs
+	mock.lockReplaceDocumentRulesAs.RUnlock()
 	return calls
 }
 

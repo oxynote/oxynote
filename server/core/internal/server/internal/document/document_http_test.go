@@ -4092,12 +4092,24 @@ func Test_Handler_resetDocumentConnections(t *testing.T) {
 			var buf bytes.Buffer
 
 			db := &DBMock{
-				FetchInheritingDocumentIDsFunc: func(context.Context, xid.ID, string) ([]xid.ID, error) {
+				FetchInheritingDocumentIDsFunc: func(ctx context.Context, _ xid.ID, _ string) ([]xid.ID, error) {
+					// the request is gone, but the reset runs with its own deadline.
+					assert.NoError(t, ctx.Err())
+
+					_, ok := ctx.Deadline()
+					assert.True(t, ok)
+
 					return ids, c.FetchErr
 				},
 			}
 			realtime := &ConnectionResetterMock{
-				ResetConnectionsFunc: func(context.Context, []xid.ID, []string) error {
+				ResetConnectionsFunc: func(ctx context.Context, _ []xid.ID, _ []string) error {
+					// the request is gone, but the reset runs with its own deadline.
+					assert.NoError(t, ctx.Err())
+
+					_, ok := ctx.Deadline()
+					assert.True(t, ok)
+
 					return c.ResetErr
 				},
 			}
@@ -4105,7 +4117,6 @@ func Test_Handler_resetDocumentConnections(t *testing.T) {
 			hdl.log = slog.New(slog.NewTextHandler(&buf, nil))
 			hdl.realtime = realtime
 
-			// the request is gone, but the reset still runs.
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
 
@@ -4113,7 +4124,6 @@ func Test_Handler_resetDocumentConnections(t *testing.T) {
 
 			ff := db.FetchInheritingDocumentIDsCalls()
 			require.Len(t, ff, 1)
-			assert.NoError(t, ff[0].Ctx.Err())
 			assert.Equal(t, _documentID, ff[0].ID)
 			assert.Equal(t, "org1", ff[0].OrganizationID)
 
@@ -4121,7 +4131,6 @@ func Test_Handler_resetDocumentConnections(t *testing.T) {
 			require.Len(t, rr, c.ResetConnections)
 
 			if c.ResetConnections > 0 {
-				assert.NoError(t, rr[0].Ctx.Err())
 				assert.Equal(t, ids, rr[0].DocumentIDs)
 				assert.Nil(t, rr[0].UserIDs)
 			}

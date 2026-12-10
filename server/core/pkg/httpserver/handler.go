@@ -29,6 +29,10 @@ const _criticalSkipFrames = 2
 // callback.
 const WSPublishTimeout = 5 * time.Second
 
+// DetachedTimeout bounds the work a handler finishes after its client may
+// have left, such as a connection reset after a commit.
+const DetachedTimeout = 15 * time.Second
+
 var (
 	// ErrNotAuthenticated is returned when authorization process fails.
 	ErrNotAuthenticated = errutil.New(http.StatusUnauthorized, "account.not_authenticated", "not authenticated")
