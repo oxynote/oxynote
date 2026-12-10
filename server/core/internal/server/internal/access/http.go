@@ -190,12 +190,6 @@ func (h *Handler) FetchResourceManagers(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	caller, err := h.access.FetchCaller(r.Context(), session.UserID, session.ActiveOrganizationID)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
 	managers, err := h.db.FetchResourceManagers(r.Context(), session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
@@ -211,10 +205,16 @@ func (h *Handler) FetchResourceManagers(w http.ResponseWriter, r *http.Request) 
 	res := make([]resourceManagers, 0, len(managers))
 
 	for _, m := range managers {
+		canEdit, err := h.access.CanManageResource(r.Context(), session.UserID, session.ActiveOrganizationID, m.Resource)
+		if err != nil {
+			httpserver.RespondError(h.log, w, err)
+			return
+		}
+
 		res = append(res, resourceManagers{
 			Resource: m.Resource,
 			Managers: m.Subjects,
-			CanEdit:  m.CanEdit(caller),
+			CanEdit:  canEdit,
 		})
 	}
 
@@ -319,8 +319,8 @@ func (h *Handler) notifyListChange(organizationID string) {
 	h.tags.NotifyTreeChange(organizationID)
 }
 
-// Manager reads the member a rules change is checked for, and who can
-// view a document.
+// Manager reads the member a rules change is checked for, who can view a
+// document, and who manages a resource.
 //
 //go:generate ../../../../scripts/codegen/mock -t internal Manager manager
 type Manager interface {
@@ -329,6 +329,10 @@ type Manager interface {
 	// FetchCaller should return a member of an organization with their
 	// role and access groups.
 	FetchCaller(ctx context.Context, userID, organizationID string) (accessCore.Caller, error)
+
+	// CanManageResource should report whether a member is an owner or
+	// manages the resource.
+	CanManageResource(ctx context.Context, userID, organizationID string, resource accessCore.Resource) (bool, error)
 }
 
 // DB is an interface that handles communication with the access
