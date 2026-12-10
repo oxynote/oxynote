@@ -995,52 +995,14 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 			return tcase{
 				ID:             docs[2].ID,
 				OrganizationID: org,
-				SortIndex:      1,
 				Hold: func(t *testing.T, tx *sqlx.Tx) {
 					clearRules(t, tx, docs[1].ID)
 				},
+				Err: access.ErrRulesChanged,
 				Check: func(t *testing.T, db *DB) {
 					rules, err := db.FetchDocumentRules(t.Context(), docs[2].ID, org)
 					require.NoError(t, err)
-					assert.Equal(t, access.Rules{
-						SourceDocumentID: docs[2].ID,
-						Everyone:         access.RoleViewer,
-						Grants:           []access.Grant{userGrant(users[0], access.RoleAdmin, true)},
-					}, rules)
-				},
-			}
-		},
-		"Ancestor given rules while the move waits": func(t *testing.T, db *DB) tcase {
-			org, users := prepAccessGroupOrganization(t, db, 1)
-			docs := prepAccessChain(t, db, org, 3)
-			prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
-
-			return tcase{
-				ID:             docs[2].ID,
-				OrganizationID: org,
-				SortIndex:      1,
-				// the move waits on the old source, then finds the new one.
-				Hold: func(t *testing.T, tx *sqlx.Tx) {
-					_, err := tx.Exec("UPDATE documents SET everyone_access = everyone_access WHERE id = $1", docs[0].ID)
-					require.NoError(t, err)
-
-					_, err = tx.Exec("UPDATE documents SET everyone_access = 'editor' WHERE id = $1", docs[1].ID)
-					require.NoError(t, err)
-
-					_, err = tx.Exec(`
-						INSERT INTO document_member_grants (fk_document_id, fk_member_id, role, maintainer)
-						SELECT $1, id, 'admin', TRUE FROM organization_members WHERE fk_user_id = $2`,
-						docs[1].ID, users[0])
-					require.NoError(t, err)
-				},
-				Check: func(t *testing.T, db *DB) {
-					rules, err := db.FetchDocumentRules(t.Context(), docs[2].ID, org)
-					require.NoError(t, err)
-					assert.Equal(t, access.Rules{
-						SourceDocumentID: docs[2].ID,
-						Everyone:         access.RoleEditor,
-						Grants:           []access.Grant{userGrant(users[0], access.RoleAdmin, true)},
-					}, rules)
+					assert.Equal(t, docs[0].ID, rules.SourceDocumentID)
 				},
 			}
 		},

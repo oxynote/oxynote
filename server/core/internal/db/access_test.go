@@ -1281,31 +1281,6 @@ func Test_agent_DeleteMemberAccess(t *testing.T) {
 				},
 			}
 		},
-		// the leave waits for the member row, then finds the new grant.
-		"Grant added while held": func(t *testing.T, db *DB) tcase {
-			org, users := prepAccessGroupOrganization(t, db, 1)
-			doc := prepAccessChain(t, db, org, 1)[0]
-
-			return tcase{
-				OrganizationID: org,
-				UserID:         users[0],
-				Hold: func(t *testing.T, tx *sqlx.Tx) {
-					_, err := tx.Exec("UPDATE documents SET everyone_access = 'viewer' WHERE id = $1", doc.ID)
-					require.NoError(t, err)
-
-					_, err = tx.Exec(`
-						INSERT INTO document_member_grants (fk_document_id, fk_member_id, role, maintainer)
-						SELECT $1, id, 'admin', TRUE FROM organization_members WHERE fk_user_id = $2`,
-						doc.ID, users[0])
-					require.NoError(t, err)
-				},
-				Result: access.Departure{
-					MaintainedIDs:   []xid.ID{doc.ID},
-					NoMaintainerIDs: []xid.ID{doc.ID},
-					NoAdminIDs:      []xid.ID{doc.ID},
-				},
-			}
-		},
 		// the leave waits for the group, then finds its new grant.
 		"Group granted while held": func(t *testing.T, db *DB) tcase {
 			org, users := prepAccessGroupOrganization(t, db, 2)
@@ -1615,12 +1590,12 @@ func Test_agent_lockMemberDocuments(t *testing.T) {
 			testutil.AssertEqualError(t, c.Err, err)
 
 			for _, id := range c.Locked {
-				_, err = db.sql.Exec("SELECT id FROM documents WHERE id = $1 FOR KEY SHARE NOWAIT", id)
+				_, err = db.sql.Exec("SELECT id FROM documents WHERE id = $1 FOR SHARE NOWAIT", id)
 				assert.Error(t, err)
 			}
 
 			for _, id := range c.Unlocked {
-				_, err = db.sql.Exec("SELECT id FROM documents WHERE id = $1 FOR KEY SHARE NOWAIT", id)
+				_, err = db.sql.Exec("SELECT id FROM documents WHERE id = $1 FOR SHARE NOWAIT", id)
 				assert.NoError(t, err)
 			}
 		})

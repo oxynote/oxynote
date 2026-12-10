@@ -30,10 +30,6 @@ const _insertDocumentMaxAttempts = 5
 // _insertDocumentSavepoint names the savepoint isolating one insert attempt.
 const _insertDocumentSavepoint = "document_insert"
 
-// _rulesSourceAttempts caps how often a move looks up the rules to keep
-// again after a rules change moved them.
-const _rulesSourceAttempts = 3
-
 // InsertDocument inserts a new document and its first branch atomically.
 // Concurrent inserts under the same parent race on the sort_index unique
 // constraint; the constraint guarantees correctness and a short retry loop
@@ -306,9 +302,8 @@ func (a *agent) UpdateDocumentParentID(ctx context.Context, id xid.ID, parentID 
 }
 
 // keepInheritedDocumentRules gives a document that inherits its rules a
-// copy of them, so it keeps them once it owns none above it. A rules
-// change may move the source while this waits for its lock. So the source
-// is looked up again once locked, and the copy runs only when it held.
+// copy of them, so it keeps them once it owns none above it. A source that
+// lost its rules before its lock is refused, so the move can be retried.
 func (a *agent) keepInheritedDocumentRules(ctx context.Context, tx *sqlx.Tx, id xid.ID, organizationID string) error {
 	q, args := a.builder.Select("id").
 		From("documents").
@@ -325,45 +320,40 @@ func (a *agent) keepInheritedDocumentRules(ctx context.Context, tx *sqlx.Tx, id 
 		return err
 	}
 
-	for range _rulesSourceAttempts {
-		sourceID, err := a.fetchRulesSourceID(ctx, tx, id, organizationID)
-		if err != nil {
-			return err
-		}
-
-		if sourceID.IsZero() || sourceID == id {
-			return nil
-		}
-
-		q, args = a.builder.Select("id").
-			From("documents").
-			Where(sq.Eq{"id": sourceID}).
-			Where("everyone_access IS NOT NULL").
-			Suffix("FOR SHARE").
-			MustSql()
-
-		res, err := tx.ExecContext(ctx, q, args...)
-		if err != nil {
-			return err
-		}
-
-		locked, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
-
-		current, err := a.fetchRulesSourceID(ctx, tx, id, organizationID)
-		if err != nil {
-			return err
-		}
-
-		if locked == 1 && current == sourceID {
-			return a.copyDocumentRules(ctx, tx, sourceID, id, organizationID)
-		}
+	sourceID, err := a.fetchRulesSourceID(ctx, tx, id, organizationID)
+	if err != nil {
+		return err
 	}
 
-	// NOCOV: a test cannot change the rules again on every attempt.
-	return access.ErrRulesChanged
+	if sourceID.IsZero() || sourceID == id {
+		return nil
+	}
+
+	q, args = a.builder.Select("id").
+		From("documents").
+		Where(sq.Eq{
+			"id":                 sourceID,
+			"fk_organization_id": organizationID,
+		}).
+		Where("everyone_access IS NOT NULL").
+		Suffix("FOR SHARE").
+		MustSql()
+
+	res, err := tx.ExecContext(ctx, q, args...)
+	if err != nil {
+		return err
+	}
+
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if n == 0 {
+		return access.ErrRulesChanged
+	}
+
+	return a.copyDocumentRules(ctx, tx, sourceID, id, organizationID)
 }
 
 // fetchRulesSourceID retrieves the nearest document a document takes its
