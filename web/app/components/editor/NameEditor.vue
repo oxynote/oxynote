@@ -72,7 +72,7 @@ const fetchCurrentBranchReviewers = useFetchBranchReviewers(
 	() => editorStore.activeDocumentId,
 	() => editorStore.activeBranchId,
 )
-const { fetchAuthSession, canRoleEdit } = useAuthSession()
+const { fetchAuthSession } = useAuthSession()
 
 const isReviewable = computed(() => {
 	// NOTE this will be removed in the future
@@ -151,11 +151,7 @@ const processedReviewableAction = computed<ReviewableAction | null>({
 			return null
 		}
 
-		// a viewer approves but never merges, even when merge was picked
-		// before their role changed
-		return canRoleEdit.value
-			? selectedReviewableAction.value
-			: ReviewableAction.ApproveUnapprove
+		return selectedReviewableAction.value
 	},
 	set: (val: ReviewableAction | null) => {
 		if (!editorStore.branchReviewableActionsActive) {
@@ -396,13 +392,6 @@ async function executeReviewableAction() {
 
 	// TODO make editor read only during loading (styles shouldn't changed)
 
-	// a user who lost the editor role during the delay no longer merges
-	if (action === ReviewableAction.Merge && !canRoleEdit.value) {
-		reviewableActionLoading.value = false
-
-		return
-	}
-
 	switch (action) {
 		case ReviewableAction.ApproveUnapprove: {
 			const newStatus = !approvedByActiveUser.value
@@ -615,8 +604,8 @@ async function executeReviewableAction() {
 								: $t(`editor.name-editor.review-workflow.merge.title`)
 						}}
 					</ShadcnUiButton>
-					<ShadcnUiButtonGroupSeparator v-if="canRoleEdit" />
-					<ShadcnUiDropdownMenu v-if="canRoleEdit">
+					<ShadcnUiButtonGroupSeparator />
+					<ShadcnUiDropdownMenu>
 						<ShadcnUiDropdownMenuTrigger as-child>
 							<ShadcnUiButton
 								size="2sm"

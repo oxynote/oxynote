@@ -22,7 +22,7 @@ import (
 const _stubSessionJSON = `{
 	"userId": "user1",
 	"organizationId": "org1",
-	"role": " Viewer ",
+	"role": " Member ",
 	"clientId": "client1",
 	"scopes": ["documents:read", "documents:write"],
 	"expiresAt": 1755772800
@@ -54,7 +54,7 @@ func Test_newVerifier(t *testing.T) {
 	assert.Equal(t, Session{
 		UserID:         "user1",
 		OrganizationID: "org1",
-		Role:           org.RoleViewer,
+		Role:           org.RoleMember,
 		ClientID:       "client1",
 		Scopes:         []string{"documents:read", "documents:write"},
 		ExpiresAt:      1755772800,
@@ -191,7 +191,7 @@ func Test_fetchSession(t *testing.T) {
 			Result: Session{
 				UserID:         "user1",
 				OrganizationID: "org1",
-				Role:           org.RoleViewer,
+				Role:           org.RoleMember,
 				ClientID:       "client1",
 				Scopes:         []string{"documents:read", "documents:write"},
 				ExpiresAt:      1755772800,

@@ -12,7 +12,6 @@ const emit = defineEmits<{
 }>()
 
 const { changeColorTheme, color } = useAppearance()
-const { canRoleEdit } = useAuthSession()
 </script>
 
 <template>
@@ -94,10 +93,7 @@ const { canRoleEdit } = useAuthSession()
 						</ShadcnUiDropdownMenuItem>
 					</ShadcnUiDropdownMenuSubContent>
 				</ShadcnUiDropdownMenuSub>
-				<ShadcnUiDropdownMenuItem
-					v-if="canRoleEdit"
-					@click="$emit('open-import')"
-				>
+				<ShadcnUiDropdownMenuItem @click="$emit('open-import')">
 					<Icon name="mingcute:upload-line" class="shrink-0" />
 					{{ $t("sidebar.header.import") }}
 				</ShadcnUiDropdownMenuItem>
@@ -108,7 +104,6 @@ const { canRoleEdit } = useAuthSession()
 				</ShadcnUiDropdownMenuItem>
 			</ShadcnUiDropdownMenuContent>
 			<ShortcutTooltip
-				v-if="canRoleEdit"
 				side="bottom"
 				:shortcut="SHORTCUT_ACTIONS.createNewDocument"
 			>

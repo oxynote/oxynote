@@ -60,10 +60,10 @@ const {
 	instance: hocuspocus,
 	flushDocument,
 	resetConnections,
+	closeDocumentConnections,
 	closeUserConnections,
 } = createHocuspocus({
 	auth: { getSession: (input) => auth.api.getSession(input) },
-	store,
 	core,
 	log,
 })
@@ -126,6 +126,8 @@ app.route(
 		hocuspocus,
 		flushDocument,
 		resetConnections,
+		closeDocumentConnections,
+		closeUserConnections,
 		// the redirect configured on the provider brings the browser back.
 		oidcEndSessionUrl: async () => {
 			const url = await oidcProvider?.createEndSessionURL?.(

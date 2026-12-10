@@ -20,7 +20,7 @@ import type { CoreClient, EmailTemplate } from "./core.js"
 import type { Env, SocialProviderName } from "./env.js"
 import type { Logger, LogLevel } from "./logging.js"
 import { bestEffort, reported } from "./reporting.js"
-import { ac, ADMIN_ROLE, isRole, roles } from "./roles.js"
+import { ac, isRole, OWNER_ROLE, roles } from "./roles.js"
 
 export type AuthMethod =
 	"email-password" | "google" | "github" | "slack" | "oidc"
@@ -304,9 +304,8 @@ export function createOrganizationHooks({
 			)
 		},
 
-		// better-auth always accepts its own owner, admin and member
-		// roles next to the configured ones, so the list is enforced
-		// here.
+		// better-auth always accepts its built-in admin role next to
+		// the configured ones, so the list is enforced here.
 		beforeCreateInvitation: ({
 			invitation,
 		}: {
@@ -522,12 +521,12 @@ export async function checkSignUpAllowed(
 	})
 }
 
-// an organization with other members keeps at least one admin, because
-// only an admin can manage them. A single-organization deployment also
+// an organization with other members keeps at least one owner, because
+// only an owner can manage them. A single-organization deployment also
 // keeps at least one member, because nobody can sign up to take over an
 // empty organization. The callback is checked too, since members may
 // leave or change roles between the request and the link.
-export async function refuseLastMemberOrAdminDeletion(
+export async function refuseLastMemberOrOwnerDeletion(
 	env: Env,
 	store: Store,
 	path: string,
@@ -556,16 +555,16 @@ export async function refuseLastMemberOrAdminDeletion(
 		}
 
 		const role = await store.memberRole(user.id, organizationId)
-		if (role !== ADMIN_ROLE) {
+		if (role !== OWNER_ROLE) {
 			return null
 		}
 
-		const admins = await store.organizationMemberCount(
+		const owners = await store.organizationMemberCount(
 			organizationId,
-			ADMIN_ROLE,
+			OWNER_ROLE,
 		)
 
-		return admins <= 1 ? "last-admin" : null
+		return owners <= 1 ? "last-owner" : null
 	})
 
 	if (refusal === "last-member") {
@@ -575,10 +574,10 @@ export async function refuseLastMemberOrAdminDeletion(
 		})
 	}
 
-	if (refusal === "last-admin") {
+	if (refusal === "last-owner") {
 		throw APIError.from("FORBIDDEN", {
-			code: "LAST_ORGANIZATION_ADMIN",
-			message: "The last admin of the organization cannot be deleted",
+			code: "LAST_ORGANIZATION_OWNER",
+			message: "The last owner of the organization cannot be deleted",
 		})
 	}
 }
@@ -984,8 +983,8 @@ export function createAuth({
 				ac,
 				roles,
 				// better-auth keeps at least one member with the
-				// creator role, so this protects the last admin.
-				creatorRole: ADMIN_ROLE,
+				// creator role, so this protects the last owner.
+				creatorRole: OWNER_ROLE,
 				organizationLimit: 1,
 				// better-auth also passes the limit to the database
 				// as the page size of a member list, which cannot be
@@ -1241,7 +1240,7 @@ export function createAuth({
 				const currentUser = async () =>
 					(await getSessionFromCtx(ctx))?.user
 
-				await refuseLastMemberOrAdminDeletion(
+				await refuseLastMemberOrOwnerDeletion(
 					env,
 					store,
 					ctx.path,

@@ -42,7 +42,7 @@ func Test_Manager_newAgent(t *testing.T) {
 
 			m.loadToolsOnRequest = c.LoadToolsOnRequest
 
-			toolSet := m.ToolSet("org", activity.AssistantActor("user"), org.RoleAdmin)
+			toolSet := m.ToolSet("org", activity.AssistantActor("user"), org.RoleOwner)
 
 			agent, err := m.newAgent(
 				t.Context(),

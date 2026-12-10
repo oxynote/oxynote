@@ -37,7 +37,7 @@ async function managers(page: Page): Promise<ResourceManagers[]> {
 }
 
 test.describe("resource managers", () => {
-	test("lets an admin pick who manages tags and data sources", async ({
+	test("lets an owner pick who manages tags and data sources", async ({
 		page,
 		request,
 		browser,

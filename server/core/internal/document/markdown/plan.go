@@ -81,6 +81,10 @@ type Options struct {
 
 	// OrganizationSlug specifies the organization's slug in page links.
 	OrganizationSlug string
+
+	// KeepTag reports whether a front matter tag name stays on its page.
+	// Nil keeps every name.
+	KeepTag func(name string) bool
 }
 
 // Import is what an import writes.
@@ -226,8 +230,19 @@ func Plan(sources []Source, skipped []Skipped, opts Options) (Import, error) {
 	for _, p := range pl.pages {
 		docs = append(docs, p.doc)
 
-		if len(p.converted.Tags) > 0 {
-			tags[p.doc.ID] = p.converted.Tags
+		var names []string
+
+		for _, name := range p.converted.Tags {
+			if opts.KeepTag != nil && !opts.KeepTag(name) {
+				pl.report.addLoss(LossNewTag, Place{Path: p.path})
+				continue
+			}
+
+			names = append(names, name)
+		}
+
+		if len(names) > 0 {
+			tags[p.doc.ID] = names
 		}
 	}
 

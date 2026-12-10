@@ -88,7 +88,7 @@ function handleMemberDelete(member: OrganizationMember) {
 	emit("member-removal", member)
 }
 
-// an admin changes the roles of the other members, never their own. A
+// an owner changes the roles of the other members, never their own. A
 // pending invitation keeps the role it was sent with, because a new role
 // needs a new invitation.
 function canChangeRole(member: OrganizationMember) {

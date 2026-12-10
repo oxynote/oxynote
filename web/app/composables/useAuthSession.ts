@@ -69,7 +69,7 @@ export default function () {
 
 	// the signed-in user's own entry in the member list holds their role.
 	// The role is null until the session and the member list have loaded.
-	// While it is null, both checks allow everything, so no action is hidden.
+	// While it is null, the check allows everything, so no action is hidden.
 	// This is safe because the server checks each request anyway.
 	const role = computed(() => {
 		const userId = fetchAuthSession.state.value.data?.data?.user.id
@@ -79,9 +79,8 @@ export default function () {
 
 		return isRole(memberRole) ? memberRole : null
 	})
-	const canRoleEdit = computed(() => role.value !== "viewer")
 	const canRoleManage = computed(
-		() => role.value === null || role.value === "admin",
+		() => role.value === null || role.value === "owner",
 	)
 
 	const fetchAccounts = useQuery({
@@ -344,7 +343,6 @@ export default function () {
 		fetchAuthSession,
 		fetchOrganization,
 		fetchAccounts,
-		canRoleEdit,
 		canRoleManage,
 		hasPassword,
 		updateSessionOnInviteAccept,

@@ -10,7 +10,7 @@ import {
 	localSignOut,
 	invitationLink,
 	organizationClaims,
-	refuseLastMemberOrAdminDeletion,
+	refuseLastMemberOrOwnerDeletion,
 	sendChangeEmailConfirmation,
 	toPublicAuthUrl,
 	verificationTemplate,
@@ -450,7 +450,7 @@ describe("createOrganizationHooks", () => {
 	})
 
 	describe("beforeCreateInvitation", () => {
-		it.for(["admin", "editor", "viewer"])(
+		it.for(["owner", "member"])(
 			"accepts an invitation as %s",
 			async (role, { expect }) => {
 				const hooks = stubHooks()
@@ -463,9 +463,9 @@ describe("createOrganizationHooks", () => {
 			},
 		)
 
-		// better-auth accepts its built-in roles next to the
+		// better-auth accepts its built-in admin role next to the
 		// configured ones.
-		it.for(["owner", "member", "editor,viewer", ""])(
+		it.for(["admin", "editor", "viewer", "owner,member", ""])(
 			"refuses an invitation as %j",
 			(role, { expect }) => {
 				const hooks = stubHooks()
@@ -490,13 +490,13 @@ describe("createOrganizationHooks", () => {
 
 			await expect(
 				hooks.beforeUpdateMemberRole({
-					newRole: "viewer",
+					newRole: "member",
 				}),
 			).resolves.toBeUndefined()
 		})
 
-		it.for(["owner", "member"])(
-			"refuses the built-in role %s",
+		it.for(["admin", "editor", "viewer"])(
+			"refuses the role %s",
 			(role, { expect }) => {
 				const hooks = stubHooks()
 
@@ -988,20 +988,20 @@ describe("checkSignUpAllowed", () => {
 	})
 })
 
-describe("refuseLastMemberOrAdminDeletion", () => {
+describe("refuseLastMemberOrOwnerDeletion", () => {
 	const signedIn = () => Promise.resolve({ id: "u1", email: "a@b.c" })
 
-	// the member count answers with members, and with admins once it is
-	// asked for admins only.
+	// the member count answers with members, and with owners once it is
+	// asked for owners only.
 	const stubCounts = (
 		store: StubStore,
 		members: number,
-		admins: number,
+		owners: number,
 	) =>
 		store.organizationMemberCount.mockImplementation(
 			(_organizationId, role) =>
 				Promise.resolve(
-					role === undefined ? members : admins,
+					role === undefined ? members : owners,
 				),
 		)
 
@@ -1018,7 +1018,7 @@ describe("refuseLastMemberOrAdminDeletion", () => {
 			store.organizationMemberCount.mockResolvedValue(1)
 
 			await expect(
-				refuseLastMemberOrAdminDeletion(
+				refuseLastMemberOrOwnerDeletion(
 					testEnv({ maxOrganizations: 1 }),
 					store,
 					input,
@@ -1045,14 +1045,14 @@ describe("refuseLastMemberOrAdminDeletion", () => {
 			input: "/delete-user/callback",
 		},
 	])(
-		"refuses $name from the last admin while others remain",
+		"refuses $name from the last owner while others remain",
 		async ({ input }, { expect }) => {
 			const store = stubStore()
-			store.memberRole.mockResolvedValue("admin")
+			store.memberRole.mockResolvedValue("owner")
 			stubCounts(store, 2, 1)
 
 			await expect(
-				refuseLastMemberOrAdminDeletion(
+				refuseLastMemberOrOwnerDeletion(
 					testEnv({ maxOrganizations: 100 }),
 					store,
 					input,
@@ -1060,7 +1060,7 @@ describe("refuseLastMemberOrAdminDeletion", () => {
 				),
 			).rejects.toMatchObject({
 				statusCode: 403,
-				body: { code: "LAST_ORGANIZATION_ADMIN" },
+				body: { code: "LAST_ORGANIZATION_OWNER" },
 			})
 			expect.soft(store.memberRole).toHaveBeenCalledWith(
 				"u1",
@@ -1068,7 +1068,7 @@ describe("refuseLastMemberOrAdminDeletion", () => {
 			)
 			expect.soft(
 				store.organizationMemberCount.mock.calls,
-			).toEqual([["org-1"], ["org-1", "admin"]])
+			).toEqual([["org-1"], ["org-1", "owner"]])
 		},
 	)
 
@@ -1078,28 +1078,28 @@ describe("refuseLastMemberOrAdminDeletion", () => {
 			input: {
 				maxOrganizations: 100,
 				members: 1,
-				role: "admin",
+				role: "owner",
 			},
 			expected: { roleCalls: 0, counts: [["org-1"]] },
 		},
 		{
-			name: "an admin while another admin remains",
+			name: "an owner while another owner remains",
 			input: {
 				maxOrganizations: 1,
 				members: 2,
-				role: "admin",
+				role: "owner",
 			},
 			expected: {
 				roleCalls: 1,
-				counts: [["org-1"], ["org-1", "admin"]],
+				counts: [["org-1"], ["org-1", "owner"]],
 			},
 		},
 		{
-			name: "a non-admin member while others remain",
+			name: "a non-owner member while others remain",
 			input: {
 				maxOrganizations: 1,
 				members: 2,
-				role: "editor",
+				role: "member",
 			},
 			expected: { roleCalls: 1, counts: [["org-1"]] },
 		},
@@ -1109,7 +1109,7 @@ describe("refuseLastMemberOrAdminDeletion", () => {
 		stubCounts(store, input.members, 2)
 
 		await expect(
-			refuseLastMemberOrAdminDeletion(
+			refuseLastMemberOrOwnerDeletion(
 				testEnv({
 					maxOrganizations:
 						input.maxOrganizations,
@@ -1132,7 +1132,7 @@ describe("refuseLastMemberOrAdminDeletion", () => {
 		store.userOrganizationId.mockResolvedValue(null)
 
 		await expect(
-			refuseLastMemberOrAdminDeletion(
+			refuseLastMemberOrOwnerDeletion(
 				testEnv({ maxOrganizations: 1 }),
 				store,
 				"/delete-user",
@@ -1150,7 +1150,7 @@ describe("refuseLastMemberOrAdminDeletion", () => {
 		const store = stubStore()
 
 		await expect(
-			refuseLastMemberOrAdminDeletion(
+			refuseLastMemberOrOwnerDeletion(
 				testEnv({ maxOrganizations: 1 }),
 				store,
 				"/delete-user",
@@ -1165,7 +1165,7 @@ describe("refuseLastMemberOrAdminDeletion", () => {
 		const currentUser = vi.fn(signedIn)
 
 		await expect(
-			refuseLastMemberOrAdminDeletion(
+			refuseLastMemberOrOwnerDeletion(
 				testEnv({ maxOrganizations: 1 }),
 				store,
 				"/change-email",
@@ -1194,7 +1194,7 @@ describe("refuseLastMemberOrAdminDeletion", () => {
 				store.memberRole.mockRejectedValue(failure),
 		},
 		{
-			name: "admin count",
+			name: "owner count",
 			input: (store, failure) =>
 				store.organizationMemberCount
 					.mockResolvedValueOnce(2)
@@ -1207,11 +1207,11 @@ describe("refuseLastMemberOrAdminDeletion", () => {
 		async ({ input }, { expect }) => {
 			const failure = new Error("connection terminated")
 			const store = stubStore()
-			store.memberRole.mockResolvedValue("admin")
+			store.memberRole.mockResolvedValue("owner")
 			input(store, failure)
 
 			await expect(
-				refuseLastMemberOrAdminDeletion(
+				refuseLastMemberOrOwnerDeletion(
 					testEnv({ maxOrganizations: 1 }),
 					store,
 					"/delete-user",
@@ -1571,8 +1571,8 @@ describe("createAuth", () => {
 	)
 
 	// better-auth keeps at least one member holding the creator role, so
-	// the creator role is what protects the last admin.
-	it("makes the creator an admin and knows only the three roles", ({
+	// the creator role is what protects the last owner.
+	it("makes the creator an owner and knows only the two roles", ({
 		expect,
 	}) => {
 		const { auth } = buildAuth()
@@ -1587,16 +1587,15 @@ describe("createAuth", () => {
 			}
 		}
 
-		expect(organization.options.creatorRole).toBe("admin")
+		expect(organization.options.creatorRole).toBe("owner")
 		// a resend keeps the old role, so a re-invite replaces the
 		// pending invitation.
 		expect(
 			organization.options.cancelPendingInvitationsOnReInvite,
 		).toBe(true)
 		expect(Object.keys(organization.options.roles)).toEqual([
-			"admin",
-			"editor",
-			"viewer",
+			"owner",
+			"member",
 		])
 		expect(
 			Object.keys(

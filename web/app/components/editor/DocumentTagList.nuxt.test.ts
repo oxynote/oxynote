@@ -15,10 +15,13 @@ import TagPill from "./TagPill.vue"
 import ColorSelect from "../ColorSelect.vue"
 import {
 	clearTeleportedOverlays,
+	mockResourceManagers,
 	mountUnderSidebarProvider,
 	raisedToasts,
 	refuseForRole,
 	renderedIconNames,
+	seedAuthOrganization,
+	seedAuthSession,
 	settleMutations,
 	t,
 	WAIT_FOR_OPTIONS,
@@ -72,6 +75,18 @@ function makeTag(
 function stubTags(tags: unknown[], carried: string[] = []) {
 	mockEndpoint("GET", "/api/tags/tree", () => tags)
 	mockEndpoint("GET", BRANCH_TAGS_URL, () => carried)
+}
+
+function seedMember() {
+	seedAuthSession({ id: "u1" })
+	seedAuthOrganization({
+		id: "org-1",
+		name: "Acme Corp",
+		members: [
+			{ id: "m1", userId: "u1", role: "member", user: { name: "Ada" } },
+		],
+		invitations: [],
+	})
 }
 
 async function mountTags() {
@@ -745,6 +760,44 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		expect(
 			document.body.querySelectorAll("[data-slot='popover-content'] button"),
 		).toHaveLength(PALETTE_COLORS.length)
+	})
+
+	it("offers a member who does not manage tags no way to create one", async ({
+		expect,
+	}) => {
+		seedMember()
+		const accessCalls = mockResourceManagers()
+		stubTags([makeTag(TAG_A, "Production", "green")])
+		const wrapper = await mountTags()
+		await openPicker(wrapper)
+		await search("runbooks")
+
+		expect
+			.soft(pickerRows().filter((row) => row.includes(t("editor.tags.create"))))
+			.toEqual([])
+		expect
+			.soft(
+				document.body.querySelector("[data-slot='dropdown-menu-content']")
+					?.textContent,
+			)
+			.not.toContain(t("editor.tags.create-hint"))
+		expect.soft(accessCalls).toHaveLength(1)
+	})
+
+	it("offers a member who manages tags a row to create one", async ({
+		expect,
+	}) => {
+		seedMember()
+		const accessCalls = mockResourceManagers(["tags"])
+		stubTags([makeTag(TAG_A, "Production", "green")])
+		const wrapper = await mountTags()
+		await openPicker(wrapper)
+		await search("runbooks")
+
+		expect
+			.soft(pickerRows().filter((row) => row.includes(t("editor.tags.create"))))
+			.toHaveLength(1)
+		expect.soft(accessCalls).toHaveLength(1)
 	})
 
 	it("offers no create row for a name that already exists", async ({

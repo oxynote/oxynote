@@ -984,68 +984,6 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		])
 	})
 
-	it("neither merges nor approves once the role turns to viewer during the delay", async ({
-		expect,
-	}) => {
-		useEditorStore().setBranchReviewableActionsActive(true)
-		const mergeCalls = mockMergeEndpoint(() => null)
-		const approvalCalls = mockEndpoint(
-			"PUT",
-			`/api/documents/${DOCUMENT_ID}/branches/${BRANCH_ID}/review-approve`,
-			() => null,
-		)
-		const wrapper = await mountEditor()
-		await openActionMenu(wrapper)
-		menuItem(t("editor.name-editor.review-workflow.merge.title")).click()
-		await nextTick()
-		vi.useFakeTimers()
-		await findButtonByText(
-			wrapper,
-			t("editor.name-editor.review-workflow.merge.title"),
-		).trigger("click")
-
-		seedAuthOrganization({ members: [{ userId: ME, role: "viewer" }] })
-		await vi.advanceTimersByTimeAsync(REVIEWABLE_ACTION_DELAY_MS)
-		await settleMutations()
-
-		expect(mergeCalls).toHaveLength(0)
-		expect(approvalCalls).toHaveLength(0)
-		expect(toast.custom).toHaveBeenCalledTimes(0)
-	})
-
-	it("offers a viewer the approval but no switch to merging", async ({
-		expect,
-	}) => {
-		seedAuthOrganization({ members: [{ userId: ME, role: "viewer" }] })
-		useEditorStore().setBranchReviewableActionsActive(true)
-		const wrapper = await mountEditor()
-
-		expect(
-			wrapper
-				.get("[data-slot='button-group']")
-				.findAll("button")
-				.map((button) => button.text()),
-		).toEqual([t("editor.name-editor.review-workflow.approve.title")])
-	})
-
-	it("goes back to approving once the reader's role no longer lets them merge", async ({
-		expect,
-	}) => {
-		seedAuthOrganization({ members: [{ userId: ME, role: "editor" }] })
-		useEditorStore().setBranchReviewableActionsActive(true)
-		const wrapper = await mountEditor()
-		await openActionMenu(wrapper)
-		menuItem(t("editor.name-editor.review-workflow.merge.title")).click()
-		await nextTick()
-
-		seedAuthOrganization({ members: [{ userId: ME, role: "viewer" }] })
-		await nextTick()
-
-		expect(wrapper.get("[data-slot='button-group']").text()).toBe(
-			t("editor.name-editor.review-workflow.approve.title"),
-		)
-	})
-
 	it("turns the diff on and off", async ({ expect }) => {
 		useEditorStore().setBranchReviewableActionsActive(true)
 		const wrapper = await mountEditor({ target: makeBranch() })

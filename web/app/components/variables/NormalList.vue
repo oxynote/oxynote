@@ -17,8 +17,9 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n({ useScope: "global" })
-const { canRoleEdit } = useAuthSession()
+const { canManage } = useAccessAPI()
 
+const canManageVariables = canManage("variables")
 const sections = computed<VariableSection[]>(() =>
 	props.byPage
 		? variableSections(props.tree, props.usedIds)
@@ -98,13 +99,13 @@ function sectionLabel(id: VariableSection["id"]) {
 					</ShadcnUiEmptyTitle>
 					<ShadcnUiEmptyDescription>
 						{{
-							canRoleEdit
+							canManageVariables
 								? t("variable.empty.builtin-only-description")
-								: t("variable.empty.builtin-only-description-viewer")
+								: t("variable.empty.builtin-only-description-member")
 						}}
 					</ShadcnUiEmptyDescription>
 				</ShadcnUiEmptyHeader>
-				<ShadcnUiEmptyContent v-if="canRoleEdit">
+				<ShadcnUiEmptyContent v-if="canManageVariables">
 					<ShadcnUiButton size="sm" class="text-2sm" @click="emit('edit')">
 						<Icon name="mingcute:add-line" />
 						{{ t("variable.empty.builtin-only-action") }}

@@ -17,20 +17,20 @@ import { fetchInviteLink } from "./mailpit"
 import { visit } from "./page"
 
 // MemberRole is a role a workspace member can hold.
-export type MemberRole = "admin" | "editor" | "viewer"
+export type MemberRole = "owner" | "member"
 
 // inviteTeamMember sends a workspace invitation from settings and hands
-// back the accept link the invitee is emailed. The admin's page is left
+// back the accept link the invitee is emailed. The owner's page is left
 // with every dialog closed, on whatever it was showing before. The
-// invitation carries the given role, editor when none is given.
+// invitation carries the given role, member when none is given.
 export async function inviteTeamMember(
 	page: Page,
 	request: APIRequestContext,
 	email: string,
-	role: MemberRole = "editor",
+	role: MemberRole = "member",
 ): Promise<string> {
-	// the sidebar's next-steps entry is only offered while the admin is
-	// alone in the workspace, which every fresh workspace's admin is
+	// the sidebar's next-steps entry is only offered while the owner is
+	// alone in the workspace, which every fresh workspace's owner is
 	await page
 		.getByText(t("sidebar.sections.next-steps.items.invite-team-members"))
 		.click()
@@ -43,8 +43,8 @@ export async function inviteTeamMember(
 		)
 		.fill(email)
 
-	// the dialog preselects editor.
-	if (role !== "editor") {
+	// the dialog preselects member.
+	if (role !== "member") {
 		await page
 			.getByRole("combobox", {
 				name: t("settings.action-modals.workspace-invitation.role-label"),
@@ -80,29 +80,22 @@ export async function inviteTeamMember(
 }
 
 // joinAsSecondUser brings a second, distinct user into the first user's
-// workspace and opens the same document in a fresh browser context: the
-// admin sends an invitation from settings, and the invitee signs up,
-// verifies, logs in and accepts it — the whole journey a real teammate
-// takes, nothing granted behind the product's back.
+// workspace as a member and opens the same document in a fresh browser
+// context: the owner sends an invitation from settings, and the invitee
+// signs up, verifies, logs in and accepts it — the whole journey a real
+// teammate takes, nothing granted behind the product's back.
 //
-// The admin's page ends up back on the document it was on, dialogs
-// closed, so a test can continue driving it immediately. The second user
-// joins with the given role, editor when none is given.
+// The owner's page ends up back on the document it was on, dialogs
+// closed, so a test can continue driving it immediately.
 export async function joinAsSecondUser(
 	browser: Browser,
 	page: Page,
 	request: APIRequestContext,
-	role: MemberRole = "editor",
 ): Promise<{ context: BrowserContext; page: Page; credentials: Credentials }> {
 	const credentials = newCredentials()
 	const documentUrl = page.url()
 
-	const inviteLink = await inviteTeamMember(
-		page,
-		request,
-		credentials.email,
-		role,
-	)
+	const inviteLink = await inviteTeamMember(page, request, credentials.email)
 
 	const context = await browser.newContext()
 	const invitee = await context.newPage()

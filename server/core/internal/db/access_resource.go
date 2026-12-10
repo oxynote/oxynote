@@ -6,6 +6,7 @@ import (
 	sq "github.com/Masterminds/squirrel"
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/access"
+	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 )
 
@@ -63,6 +64,41 @@ func (a *agent) FetchResourceManagers(ctx context.Context, organizationID string
 	}
 
 	return res, nil
+}
+
+// CanManageResource reports whether a user manages a resource of an
+// organization, directly or through one of their access groups.
+func (a *agent) CanManageResource(ctx context.Context, resource access.Resource, userID, organizationID string) (bool, error) {
+	q, args := a.builder.Select("1").
+		From("organization_members").
+		Where(sq.Eq{
+			"fk_organization_id": organizationID,
+			"fk_user_id":         userID,
+		}).
+		Where(sq.Or{
+			sq.Expr(`EXISTS (
+				SELECT 1 FROM resource_member_managers
+				WHERE resource = ? AND fk_member_id = organization_members.id
+			)`, resource),
+			sq.Expr(`EXISTS (
+				SELECT 1 FROM resource_group_managers
+				JOIN access_group_members ON access_group_members.fk_group_id = resource_group_managers.fk_group_id
+				WHERE resource_group_managers.resource = ? AND access_group_members.fk_member_id = organization_members.id
+			)`, resource),
+		}).
+		MustSql()
+
+	var exists int
+
+	if err := sqlx.GetContext(ctx, a.sql, &exists, q, args...); err != nil {
+		if errutil.IsNotFound(err) {
+			return false, nil
+		}
+
+		return false, err
+	}
+
+	return true, nil
 }
 
 // ReplaceResourceManagers makes the given members and groups the only

@@ -35,7 +35,7 @@ func (a *agent) FetchOrganizationOwners(ctx context.Context, organizationID stri
 		From("organization_members").
 		Where(sq.Eq{
 			"fk_organization_id": organizationID,
-			"role":               org.RoleAdmin,
+			"role":               org.RoleOwner,
 		}).
 		OrderBy("created_at", "id").
 		MustSql()

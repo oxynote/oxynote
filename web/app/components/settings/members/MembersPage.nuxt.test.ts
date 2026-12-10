@@ -120,7 +120,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			seedWorkspace({
-				members: [member("u1", "ada"), member("u2", "linus", "admin")],
+				members: [member("u1", "ada"), member("u2", "linus", "owner")],
 			})
 			const { wrapper } = await mountPage()
 
@@ -170,7 +170,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			seedWorkspace({
-				members: [member("u1", "ada", "admin"), member("u2", "linus")],
+				members: [member("u1", "ada", "owner"), member("u2", "linus")],
 			})
 			const { wrapper } = await mountPage()
 
@@ -225,7 +225,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			seedWorkspace({
-				members: [member("u1", "ada", "admin"), member("u2", "linus")],
+				members: [member("u1", "ada", "owner"), member("u2", "linus")],
 				invitations: [invitation("u2")],
 			})
 			const { wrapper } = await mountPage()
@@ -238,7 +238,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 		it("shows no member limit when there is none", async ({ expect }) => {
 			seedAuthConfig({ maxOrganizationMembers: null })
 			seedWorkspace({
-				members: [member("u1", "ada", "admin"), member("u2", "linus")],
+				members: [member("u1", "ada", "owner"), member("u2", "linus")],
 			})
 			const { wrapper } = await mountPage()
 
@@ -296,7 +296,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 
 		it("gives a joined member their default avatar", async ({ expect }) => {
 			seedWorkspace({
-				members: [member("u1", "ada", "admin"), member("u2", "linus")],
+				members: [member("u1", "ada", "owner"), member("u2", "linus")],
 			})
 
 			const { wrapper } = await mountPage()
@@ -342,7 +342,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 		}) => {
 			stubViewportMatches(true)
 			seedWorkspace({
-				members: [member("u1", "ada", "admin"), member("u2", "linus")],
+				members: [member("u1", "ada", "owner"), member("u2", "linus")],
 			})
 			const { wrapper } = await mountPage()
 			await openMemberOptions(wrapper, "linus@oxynote.test")
@@ -385,7 +385,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 				.spyOn(navigator.clipboard, "writeText")
 				.mockResolvedValue(undefined)
 			seedWorkspace({
-				members: [member("u1", "ada", "admin"), member("u2", "linus")],
+				members: [member("u1", "ada", "owner"), member("u2", "linus")],
 			})
 			const { wrapper } = await mountPage()
 			await openMemberOptions(wrapper, "linus@oxynote.test")
@@ -404,16 +404,16 @@ describe("<MembersPage>", { concurrent: false }, () => {
 		}) => {
 			stubViewportMatches(true)
 			seedWorkspace({
-				members: [member("u1", "ada", "admin"), member("u2", "linus")],
+				members: [member("u1", "ada", "owner"), member("u2", "linus")],
 				invitations: [invitation("u2")],
 			})
 			const { wrapper } = await mountPage()
 
 			const rows = memberRows(wrapper).map((row) => row.text())
 			expect(rows).toHaveLength(3)
-			expect(rows[0]).toContain(t("general.member-roles.admin"))
-			expect(rows[1]).toContain(t("general.member-roles.editor"))
-			expect(rows[2]).toContain(t("general.member-roles.viewer"))
+			expect(rows[0]).toContain(t("general.member-roles.owner"))
+			expect(rows[1]).toContain(t("general.member-roles.member"))
+			expect(rows[2]).toContain(t("general.member-roles.owner"))
 		})
 
 		it("offers a role picker only on the other joined members' rows", async ({
@@ -421,7 +421,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 		}) => {
 			stubViewportMatches(true)
 			seedWorkspace({
-				members: [member("u1", "ada", "admin"), member("u2", "linus")],
+				members: [member("u1", "ada", "owner"), member("u2", "linus")],
 				invitations: [invitation("u2")],
 			})
 			const { wrapper } = await mountPage()
@@ -437,7 +437,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			seedWorkspace({
-				members: [member("u1", "ada", "admin"), member("u2", "linus")],
+				members: [member("u1", "ada", "owner"), member("u2", "linus")],
 			})
 			const { wrapper } = await mountPage()
 
@@ -447,14 +447,14 @@ describe("<MembersPage>", { concurrent: false }, () => {
 				.toEqual([false, false])
 			expect
 				.soft(at(rows, 0).text())
-				.not.toContain(t("general.member-roles.admin"))
+				.not.toContain(t("general.member-roles.owner"))
 		})
 
 		it("changes a role from the options menu on a narrow screen", async ({
 			expect,
 		}) => {
 			seedWorkspace({
-				members: [member("u1", "ada", "admin"), member("u2", "linus")],
+				members: [member("u1", "ada", "owner"), member("u2", "linus")],
 			})
 			const calls = mockAuthEndpoint("organization/update-member-role", () => ({
 				id: "member-u2",
@@ -463,50 +463,50 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			await openMemberOptions(wrapper, "linus@oxynote.test")
 			await openSubMenu(t("settings.workspace.member-options.role.title"))
 
-			menuItem(t("general.member-role-descriptions.viewer")).click()
+			menuItem(t("general.member-role-descriptions.owner")).click()
 			await settleMutations()
 
 			expect(calls).toHaveLength(1)
-			expect(calls[0]?.body).toEqual({ memberId: "member-u2", role: "viewer" })
+			expect(calls[0]?.body).toEqual({ memberId: "member-u2", role: "owner" })
 		})
 
 		it("marks the member's role in the options menu on a narrow screen", async ({
 			expect,
 		}) => {
 			seedWorkspace({
-				members: [member("u1", "ada", "admin"), member("u2", "linus")],
+				members: [member("u1", "ada", "owner"), member("u2", "linus")],
 			})
 			const { wrapper } = await mountPage()
 			await openMemberOptions(wrapper, "linus@oxynote.test")
 			await openSubMenu(t("settings.workspace.member-options.role.title"))
 
 			expect(
-				(["admin", "editor", "viewer"] as const).map(
+				(["owner", "member"] as const).map(
 					(role) =>
 						menuItem(
 							t(`general.member-role-descriptions.${role}`),
 						).querySelector("[class*='i-lucide:check']") !== null,
 				),
-			).toEqual([false, true, false])
+			).toEqual([false, true])
 		})
 
 		it("disables the role list in the options menu on the user's own row", async ({
 			expect,
 		}) => {
 			seedWorkspace({
-				members: [member("u1", "ada", "admin"), member("u2", "linus")],
+				members: [member("u1", "ada", "owner"), member("u2", "linus")],
 			})
 			const { wrapper } = await mountPage()
 			await openMemberOptions(wrapper, "ada@oxynote.test")
 			await openSubMenu(t("settings.workspace.member-options.role.title"))
 
 			expect(
-				(["admin", "editor", "viewer"] as const).map((role) =>
+				(["owner", "member"] as const).map((role) =>
 					menuItem(t(`general.member-role-descriptions.${role}`)).hasAttribute(
 						"data-disabled",
 					),
 				),
-			).toEqual([true, true, true])
+			).toEqual([true, true])
 		})
 
 		it("keeps the role out of the options menu on a wide screen", async ({
@@ -514,7 +514,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 		}) => {
 			stubViewportMatches(true)
 			seedWorkspace({
-				members: [member("u1", "ada", "admin"), member("u2", "linus")],
+				members: [member("u1", "ada", "owner"), member("u2", "linus")],
 			})
 			const { wrapper } = await mountPage()
 			await openMemberOptions(wrapper, "linus@oxynote.test")
@@ -527,7 +527,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 		it("explains each role in the role picker", async ({ expect }) => {
 			stubViewportMatches(true)
 			seedWorkspace({
-				members: [member("u1", "ada", "admin"), member("u2", "linus")],
+				members: [member("u1", "ada", "owner"), member("u2", "linus")],
 			})
 			const { wrapper } = await mountPage()
 			await openRolePicker(wrapper)
@@ -537,7 +537,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 					o.textContent.replace(/\s+/g, " ").trim(),
 				),
 			).toEqual(
-				(["admin", "editor", "viewer"] as const).map(
+				(["owner", "member"] as const).map(
 					(role) =>
 						`${t(`general.member-roles.${role}`)}${t(`general.member-role-descriptions.${role}`)}`,
 				),
@@ -549,12 +549,12 @@ describe("<MembersPage>", { concurrent: false }, () => {
 		}) => {
 			stubViewportMatches(true)
 			seedWorkspace({
-				members: [member("u1", "ada", "admin"), member("u2", "linus")],
+				members: [member("u1", "ada", "owner"), member("u2", "linus")],
 			})
 			const calls = mockAuthEndpoint("organization/update-member-role", () => ({
 				id: "member-u2",
 			}))
-			// the cache keeps the editor, so only a refetch shows the viewer.
+			// the cache keeps the member, so only a refetch shows the owner.
 			mockAuthEndpoint(
 				"organization/get-full-organization",
 				() => ({
@@ -563,8 +563,8 @@ describe("<MembersPage>", { concurrent: false }, () => {
 					slug: "acme-corp",
 					logo: "",
 					members: [
-						member("u1", "ada", "admin"),
-						member("u2", "linus", "viewer"),
+						member("u1", "ada", "owner"),
+						member("u2", "linus", "owner"),
 					],
 					invitations: [],
 				}),
@@ -573,13 +573,13 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			const { wrapper } = await mountPage()
 			await openRolePicker(wrapper)
 
-			pickRole(t("general.member-roles.viewer"))
+			pickRole(t("general.member-roles.owner"))
 			await settleMutations()
 
 			expect(calls).toHaveLength(1)
-			expect(calls[0]?.body).toEqual({ memberId: "member-u2", role: "viewer" })
+			expect(calls[0]?.body).toEqual({ memberId: "member-u2", role: "owner" })
 			expect(at(memberRows(wrapper), 1).text()).toContain(
-				t("general.member-roles.viewer"),
+				t("general.member-roles.owner"),
 			)
 			expect(raisedToasts()).toMatchObject([
 				{
@@ -587,8 +587,8 @@ describe("<MembersPage>", { concurrent: false }, () => {
 					title: t("settings.workspace.success-messages.role.title"),
 					description: {
 						keypath:
-							"settings.workspace.success-messages.role.description.viewer",
-						params: { name: "linus", role: t("general.member-roles.viewer") },
+							"settings.workspace.success-messages.role.description.owner",
+						params: { name: "linus", role: t("general.member-roles.owner") },
 					},
 				},
 			])
@@ -599,7 +599,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 		}) => {
 			stubViewportMatches(true)
 			seedWorkspace({
-				members: [member("u1", "ada", "admin"), member("u2", "linus")],
+				members: [member("u1", "ada", "owner"), member("u2", "linus")],
 			})
 			const calls = mockAuthEndpoint("organization/update-member-role", () => ({
 				id: "member-u2",
@@ -607,29 +607,29 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			const { wrapper } = await mountPage()
 			await openRolePicker(wrapper)
 
-			pickRole(t("general.member-roles.editor"))
+			pickRole(t("general.member-roles.member"))
 			await settleMutations()
 
 			expect(calls).toHaveLength(0)
 		})
 
-		it("tells the admin why a role change failed", async ({ expect }) => {
+		it("tells the owner why a role change failed", async ({ expect }) => {
 			stubViewportMatches(true)
 			seedWorkspace({
-				members: [member("u1", "ada", "admin"), member("u2", "linus")],
+				members: [member("u1", "ada", "owner"), member("u2", "linus")],
 			})
 			mockAuthEndpoint("organization/update-member-role", (_, event) => {
 				setResponseStatus(event, 400)
 
 				return {
 					code: "ROLE_NOT_FOUND",
-					message: "ROLE_NOT_FOUND: viewer",
+					message: "ROLE_NOT_FOUND: owner",
 				}
 			})
 			const { wrapper } = await mountPage()
 			await openRolePicker(wrapper)
 
-			pickRole(t("general.member-roles.viewer"))
+			pickRole(t("general.member-roles.owner"))
 			await settleMutations()
 
 			expect(raisedToasts()).toMatchObject([
@@ -645,7 +645,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			seedWorkspace({
-				members: [member("u1", "ada", "admin"), member("u2", "linus")],
+				members: [member("u1", "ada", "owner"), member("u2", "linus")],
 			})
 			const { wrapper, page } = await mountPage()
 			await openMemberOptions(wrapper, "linus@oxynote.test")
@@ -683,7 +683,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 				.spyOn(navigator.clipboard, "writeText")
 				.mockResolvedValue(undefined)
 			seedWorkspace({
-				members: [member("u1", "ada", "admin"), member("u2", "linus")],
+				members: [member("u1", "ada", "owner"), member("u2", "linus")],
 				invitations: [invitation("u2")],
 			})
 			const { wrapper } = await mountPage()
@@ -723,7 +723,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 		})
 	})
 
-	describe("for a member who is not an admin", { concurrent: false }, () => {
+	describe("for a member who is not an owner", { concurrent: false }, () => {
 		beforeEach(() => {
 			clearTeleportedOverlays()
 			seedAuthConfig()
@@ -733,7 +733,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			seedWorkspace({
-				members: [member("u1", "ada"), member("u2", "linus", "admin")],
+				members: [member("u1", "ada"), member("u2", "linus", "owner")],
 				invitations: [invitation("u2")],
 			})
 			const { wrapper } = await mountPage()
@@ -748,7 +748,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 		}) => {
 			stubViewportMatches(true)
 			seedWorkspace({
-				members: [member("u1", "ada"), member("u2", "linus", "admin")],
+				members: [member("u1", "ada"), member("u2", "linus", "owner")],
 			})
 			const { wrapper } = await mountPage()
 
@@ -761,7 +761,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 		}) => {
 			stubViewportMatches(true)
 			seedWorkspace({
-				members: [member("u1", "ada"), member("u2", "linus", "admin")],
+				members: [member("u1", "ada"), member("u2", "linus", "owner")],
 				invitations: [invitation("u2")],
 			})
 			const { wrapper } = await mountPage()
@@ -776,7 +776,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			expect,
 		}) => {
 			seedWorkspace({
-				members: [member("u1", "ada"), member("u2", "linus", "admin")],
+				members: [member("u1", "ada"), member("u2", "linus", "owner")],
 				invitations: [invitation("u2")],
 			})
 			const { wrapper } = await mountPage()
@@ -790,7 +790,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 	})
 })
 
-function member(id: string, name: string, role = "editor") {
+function member(id: string, name: string, role = "member") {
 	return {
 		id: `member-${id}`,
 		organizationId: "org-1",
@@ -807,7 +807,7 @@ function invitation(inviterId: string, createdAt?: string) {
 		organizationId: "org-1",
 		status: "pending",
 		email: "grace@oxynote.test",
-		role: "viewer",
+		role: "owner",
 		inviterId: inviterId,
 		createdAt: createdAt,
 	}
@@ -821,7 +821,7 @@ function seedWorkspace(
 		name: "Acme",
 		slug: "acme-corp",
 		logo: "",
-		members: overrides.members ?? [member("u1", "ada", "admin")],
+		members: overrides.members ?? [member("u1", "ada", "owner")],
 		invitations: overrides.invitations ?? [],
 	})
 }

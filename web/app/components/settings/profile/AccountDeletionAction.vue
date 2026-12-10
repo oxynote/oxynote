@@ -99,12 +99,12 @@ const onSubmit = form.handleSubmit(async (values) => {
 			return
 		}
 
-		if (error.code === "LAST_ORGANIZATION_ADMIN") {
+		if (error.code === "LAST_ORGANIZATION_OWNER") {
 			showToastMessage(
 				"error",
-				t("settings.action-modals.account-deletion.errors.last-admin.title"),
+				t("settings.action-modals.account-deletion.errors.last-owner.title"),
 				t(
-					"settings.action-modals.account-deletion.errors.last-admin.description",
+					"settings.action-modals.account-deletion.errors.last-owner.description",
 				),
 			)
 

@@ -109,20 +109,20 @@ limit. Members are unlimited by default.
 The workspace limit defaults to `1`, which runs the image as a single
 workspace:
 
-- The first boot creates a workspace and its admin. The workspace gets the
+- The first boot creates a workspace and its owner. The workspace gets the
   name of a place in space, such as Sea of Clouds, picked at random. Sign in
   as `admin@example.com` with the password `oxynote-admin-1234`, then change
   the email address, the password and the workspace name in the settings.
-  The admin's address receives no email, so a new address is confirmed by a
+  The owner's address receives no email, so a new address is confirmed by a
   link sent to the new address only.
-  With password login disabled the first user becomes the admin instead,
+  With password login disabled the first user becomes the owner instead,
   as [Single sign-on](#single-sign-on-oidc) describes.
 - Nobody can sign up without an invitation. The signup page sends other
   visitors to the login page, and an invited address can create its account
   from the invitation link.
 - The last member cannot delete their account.
 
-The login page shows the default email and password until the admin
+The login page shows the default email and password until the owner
 changes the password. Anyone who can reach the instance can sign in with
 them until then, so change the password before exposing the instance.
 
@@ -174,12 +174,12 @@ user logs out at Authelia itself.
 `OXYNOTE_EMAIL_PASSWORD_LOGIN_DISABLED=true` removes email and password sign-in,
 sign-up and password reset. It needs OIDC or a social login provider.
 
-On a single workspace this also changes the first boot. No default admin is
+On a single workspace this also changes the first boot. No default owner is
 created. Instead, the first user to sign in creates the workspace and
-becomes its admin, and everyone after that needs an invitation. So sign in
+becomes its owner, and everyone after that needs an invitation. So sign in
 right after the first boot.
 
-On an existing deployment, the admin should first sign in once through the
+On an existing deployment, the owner should first sign in once through the
 provider with the same verified email. Then disable password login, or
 nobody may be left who can manage the workspace.
 

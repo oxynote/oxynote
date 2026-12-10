@@ -1,13 +1,19 @@
 import type { VueWrapper } from "@vue/test-utils"
-import { beforeEach, describe, it } from "vitest"
+import { afterEach, beforeEach, describe, it } from "vitest"
 import type { VariableTreeResponse } from "~/utils"
-import { clearQueryCache, runInApp } from "~/composables/api/test-helpers"
+import {
+	clearQueryCache,
+	disposeMockEndpoints,
+	runInApp,
+} from "~/composables/api/test-helpers"
 import {
 	at,
 	findButtonByText,
+	mockResourceManagers,
 	mountUnderTooltipProvider,
 	seedAuthOrganization,
 	seedAuthSession,
+	settleMutations,
 	t,
 } from "../test-helpers"
 import NormalList from "./NormalList.vue"
@@ -30,6 +36,8 @@ describe("<NormalList>", { concurrent: false }, () => {
 		clearQueryCache()
 		openAllGroups()
 	})
+
+	afterEach(disposeMockEndpoints)
 
 	it("lists the variables the page uses under on this page", async ({
 		expect,
@@ -166,21 +174,44 @@ describe("<NormalList>", { concurrent: false }, () => {
 			)
 		})
 
-		it("tells a viewer who adds variables and offers no button for it", async ({
+		it("tells a member who does not manage variables who adds them and offers no button for it", async ({
 			expect,
 		}) => {
 			seedAuthSession({ id: "u1" })
-			seedAuthOrganization({ members: [{ userId: "u1", role: "viewer" }] })
+			seedAuthOrganization({ members: [{ userId: "u1", role: "member" }] })
+			const accessCalls = mockResourceManagers()
 			const wrapper = await mountList(builtinTree(), [])
+			await settleMutations()
 
 			expect
 				.soft(wrapper.text())
-				.toContain(t("variable.empty.builtin-only-description-viewer"))
+				.toContain(t("variable.empty.builtin-only-description-member"))
 			expect
 				.soft(() =>
 					findButtonByText(wrapper, t("variable.empty.builtin-only-action")),
 				)
 				.toThrow()
+			expect.soft(accessCalls).toHaveLength(1)
+		})
+
+		it("offers a member who manages variables the create button", async ({
+			expect,
+		}) => {
+			seedAuthSession({ id: "u1" })
+			seedAuthOrganization({ members: [{ userId: "u1", role: "member" }] })
+			const accessCalls = mockResourceManagers(["variables"])
+			const wrapper = await mountList(builtinTree(), [])
+			await settleMutations()
+
+			expect
+				.soft(wrapper.text())
+				.toContain(t("variable.empty.builtin-only-description"))
+			expect
+				.soft(() =>
+					findButtonByText(wrapper, t("variable.empty.builtin-only-action")),
+				)
+				.not.toThrow()
+			expect.soft(accessCalls).toHaveLength(1)
 		})
 
 		it("asks for edit mode from the create button", async ({ expect }) => {

@@ -304,7 +304,7 @@ function failureText(err: unknown) {
 			return t("import.errors.too-many-pages")
 		case "import.too_much_text":
 			return t("import.errors.too-much-text")
-		case ROLE_REFUSAL_CODE:
+		case "document_access.insufficient_role":
 			return t("import.errors.role")
 		default:
 			return t("import.errors.failed")

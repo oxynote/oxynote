@@ -19,7 +19,6 @@ import {
 	raisedToasts,
 	refuseForRole,
 	seedAuthOrganization,
-	seedAuthSession,
 	seedCapabilities,
 	seedPersistentState,
 	settleMutations,
@@ -656,50 +655,5 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 				"--document-header-height",
 			),
 		).toBe("0px")
-	})
-
-	describe("for a viewer", { concurrent: false }, () => {
-		beforeEach(() => {
-			seedAuthSession({ id: "u1" })
-			seedAuthOrganization({ members: [{ userId: "u1", role: "viewer" }] })
-			mainOnly()
-		})
-
-		it("offers no read and edit toggle", async ({ expect }) => {
-			const wrapper = await mountHeader()
-
-			expect
-				.soft(() =>
-					findButtonByText(wrapper, t("editor.navbar.toggle-edit-mode")),
-				)
-				.toThrow()
-			expect
-				.soft(() =>
-					findButtonByText(wrapper, t("editor.navbar.toggle-read-mode")),
-				)
-				.toThrow()
-		})
-
-		it("keeps only the view option in the document options", async ({
-			expect,
-		}) => {
-			useEditorStore().updateMainAreaWidth(1400)
-			const wrapper = await mountHeader()
-			await openOptionsMenu(wrapper)
-
-			expect(menuItemTexts()).toEqual([
-				t("editor.navbar.document-options.view.full-title"),
-			])
-		})
-
-		it("offers no document options on a screen too narrow for the view option", async ({
-			expect,
-		}) => {
-			const wrapper = await mountHeader()
-
-			expect(wrapper.find("[data-slot='dropdown-menu-trigger']").exists()).toBe(
-				false,
-			)
-		})
 	})
 })

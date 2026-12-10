@@ -22,7 +22,7 @@ export function stubStore(): StubStore {
 		credentialPasswordHash: vi.fn().mockResolvedValue(null),
 		userOrganizationId: vi.fn().mockResolvedValue("org-1"),
 		hasOAuthConsent: vi.fn().mockResolvedValue(true),
-		memberRole: vi.fn().mockResolvedValue("editor"),
+		memberRole: vi.fn().mockResolvedValue("member"),
 	}
 }
 
@@ -62,7 +62,7 @@ export function stubCore(): StubCore {
 			rawContent: null,
 		}),
 		storeBranchContent: vi.fn().mockResolvedValue(undefined),
-		verifyDocumentAccess: vi.fn().mockResolvedValue(undefined),
+		fetchDocumentRole: vi.fn().mockResolvedValue("editor"),
 		mergeBranches: vi.fn().mockResolvedValue({
 			status: 200,
 			data: {

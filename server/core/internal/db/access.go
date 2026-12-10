@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"slices"
 
 	sq "github.com/Masterminds/squirrel"
@@ -141,6 +142,79 @@ func (a *agent) FetchUserAccessGroupIDs(ctx context.Context, userID, organizatio
 	}
 
 	return ids, nil
+}
+
+// FetchSubtreeAccess retrieves who created a document and each document
+// below it, and the rules they follow: those of the document, and those
+// of every document below it that owns rules.
+func (a *agent) FetchSubtreeAccess(ctx context.Context, id xid.ID, organizationID string) (access.Subtree, error) {
+	const q = `
+		WITH RECURSIVE subtree AS (
+			SELECT id, fk_created_by, everyone_access
+			FROM documents
+			WHERE id = $1 AND fk_organization_id = $2
+			UNION ALL
+			SELECT d.id, d.fk_created_by, d.everyone_access
+			FROM documents d
+			JOIN subtree s ON d.fk_parent_id = s.id
+			WHERE d.fk_organization_id = $2
+		)
+		SELECT id, fk_created_by, everyone_access IS NOT NULL FROM subtree`
+
+	rows, err := a.sql.QueryContext(ctx, q, id, organizationID)
+	if err != nil {
+		return access.Subtree{}, err
+	}
+
+	defer rows.Close() //nolint:errcheck // rows.Err reports what went wrong
+
+	var (
+		res       access.Subtree
+		sourceIDs []xid.ID
+	)
+
+	for rows.Next() {
+		var (
+			docID     xid.ID
+			createdBy null.String
+			ownsRules bool
+		)
+
+		if err = rows.Scan(&docID, &createdBy, &ownsRules); err != nil {
+			// NOCOV: the select lists the columns in this order.
+			return access.Subtree{}, err
+		}
+
+		res.CreatorIDs = append(res.CreatorIDs, createdBy)
+
+		if docID == id || ownsRules {
+			sourceIDs = append(sourceIDs, docID)
+		}
+	}
+
+	if err = rows.Err(); err != nil {
+		// NOCOV: a test cannot break the connection between two rows.
+		return access.Subtree{}, err
+	}
+
+	if len(res.CreatorIDs) == 0 {
+		return access.Subtree{}, sql.ErrNoRows
+	}
+
+	for _, sourceID := range sourceIDs {
+		var rules access.Rules
+
+		rules, err = a.FetchDocumentRules(ctx, sourceID, organizationID)
+		if err != nil {
+			// NOCOV: the walk has just read these documents, so only a
+			// concurrent change or a lost connection fails here.
+			return access.Subtree{}, err
+		}
+
+		res.Rules = append(res.Rules, rules)
+	}
+
+	return res, nil
 }
 
 // FetchInheritingDocumentIDs retrieves the IDs of a document and of every

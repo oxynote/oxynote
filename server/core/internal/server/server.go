@@ -19,6 +19,7 @@ import (
 	datasourceCore "github.com/oxynote/oxynote/server/core/internal/datasource"
 	hookCore "github.com/oxynote/oxynote/server/core/internal/document/hook"
 	notificationCore "github.com/oxynote/oxynote/server/core/internal/notification"
+	"github.com/oxynote/oxynote/server/core/internal/realtime"
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/access"
 	accessGroup "github.com/oxynote/oxynote/server/core/internal/server/internal/access/group"
@@ -164,6 +165,7 @@ func NewServer(
 	fc metricutil.Factory,
 	storageClient Storer,
 	contentChecker document.ContentChecker,
+	realtimeClient *realtime.Client,
 	assistantMan *assistantCore.Manager,
 	datasourceMan *datasourceCore.Manager,
 	blockRunner block.Runner,
@@ -200,7 +202,7 @@ func NewServer(
 	}
 
 	srv.handlers.user = user.NewHandler(log, db, storageClient, opts.PublicURL)
-	srv.handlers.access = access.NewHandler(log, db)
+	srv.handlers.access = access.NewHandler(log, db, realtimeClient)
 	srv.handlers.organization = org.NewHandler(
 		log,
 		db,
@@ -222,12 +224,13 @@ func NewServer(
 		notifier,
 		storageClient,
 		contentChecker,
+		realtimeClient,
 		srv.handlers.tag,
 		opts.PublicURL,
 		opts.AppURL,
 	)
 	srv.handlers.document.SetMaintainersNotifier(srv.handlers.access)
-	srv.handlers.accessGroup = accessGroup.NewHandler(log, db, srv.handlers.access)
+	srv.handlers.accessGroup = accessGroup.NewHandler(log, db, realtimeClient, srv.handlers.access)
 	srv.handlers.variable = variable.NewHandler(log, variableMan)
 	srv.handlers.activity = activity.NewHandler(log, db)
 	srv.handlers.comment = comment.NewHandler(log, db, notifier)
