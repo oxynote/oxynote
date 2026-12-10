@@ -12,12 +12,12 @@ import (
 	sq "github.com/Masterminds/squirrel"
 	"github.com/guregu/null/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jellydator/xync"
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/file"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
+	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
 	"github.com/rs/xid"
@@ -995,15 +995,52 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 			return tcase{
 				ID:             docs[2].ID,
 				OrganizationID: org,
+				SortIndex:      1,
 				Hold: func(t *testing.T, tx *sqlx.Tx) {
 					clearRules(t, tx, docs[1].ID)
 				},
-				Err: sql.ErrNoRows,
 				Check: func(t *testing.T, db *DB) {
 					rules, err := db.FetchDocumentRules(t.Context(), docs[2].ID, org)
 					require.NoError(t, err)
-					assert.Equal(t, docs[0].ID, rules.SourceDocumentID)
-					assert.Equal(t, access.RoleViewer, rules.Everyone)
+					assert.Equal(t, access.Rules{
+						SourceDocumentID: docs[2].ID,
+						Everyone:         access.RoleViewer,
+						Grants:           []access.Grant{userGrant(users[0], access.RoleAdmin, true)},
+					}, rules)
+				},
+			}
+		},
+		"Ancestor given rules while the move waits": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			docs := prepAccessChain(t, db, org, 3)
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
+
+			return tcase{
+				ID:             docs[2].ID,
+				OrganizationID: org,
+				SortIndex:      1,
+				// the move waits on the old source, then finds the new one.
+				Hold: func(t *testing.T, tx *sqlx.Tx) {
+					_, err := tx.Exec("UPDATE documents SET everyone_access = everyone_access WHERE id = $1", docs[0].ID)
+					require.NoError(t, err)
+
+					_, err = tx.Exec("UPDATE documents SET everyone_access = 'editor' WHERE id = $1", docs[1].ID)
+					require.NoError(t, err)
+
+					_, err = tx.Exec(`
+						INSERT INTO document_member_grants (fk_document_id, fk_member_id, role, maintainer)
+						SELECT $1, id, 'admin', TRUE FROM organization_members WHERE fk_user_id = $2`,
+						docs[1].ID, users[0])
+					require.NoError(t, err)
+				},
+				Check: func(t *testing.T, db *DB) {
+					rules, err := db.FetchDocumentRules(t.Context(), docs[2].ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, access.Rules{
+						SourceDocumentID: docs[2].ID,
+						Everyone:         access.RoleEditor,
+						Grants:           []access.Grant{userGrant(users[0], access.RoleAdmin, true)},
+					}, rules)
 				},
 			}
 		},
@@ -1057,7 +1094,7 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 			var err error
 
 			if c.Hold != nil {
-				err = moveWhileHeld(t, db, c.Hold, func() error {
+				err = runWhileHeld(t, db, c.Hold, func() error {
 					return db.UpdateDocumentParentID(ctx, c.ID, c.ParentID, c.OrganizationID)
 				})
 			} else {
@@ -1349,49 +1386,100 @@ func Test_agent_keepInheritedDocumentRules(t *testing.T) {
 	}
 }
 
-// moveWhileHeld runs move while hold's changes sit in an open
-// transaction, and commits them once move waits on a lock.
-func moveWhileHeld(t *testing.T, db *DB, hold func(*testing.T, *sqlx.Tx), move func() error) error {
-	t.Helper()
+func Test_agent_fetchRulesSourceID(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		ID               xid.ID
+		OrganizationID   string
+		Result           xid.ID
+		Err              error
+	}
 
-	// deferred first so it runs last: a failed step below rolls back
-	// the held rows, and only then can the move finish.
-	supv := xync.NewSupervisor()
-	defer supv.Wait()
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			docs := prepAccessChain(t, db, org, 1)
 
-	tx, err := db.sql.BeginTxx(t.Context(), nil)
-	require.NoError(t, err)
+			return tcase{
+				CancelledContext: true,
+				ID:               docs[0].ID,
+				OrganizationID:   org,
+				Err:              assert.AnError,
+			}
+		},
+		"Document of another organization": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			other, users := prepAccessGroupOrganization(t, db, 1)
+			docs := prepAccessChain(t, db, other, 1)
+			prepAccessRules(t, db, docs[0].ID, other, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
 
-	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+			return tcase{
+				ID:             docs[0].ID,
+				OrganizationID: org,
+			}
+		},
+		"No rules in the chain": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			docs := prepAccessChain(t, db, org, 2)
 
-	hold(t, tx)
+			return tcase{
+				ID:             docs[1].ID,
+				OrganizationID: org,
+			}
+		},
+		"Own rules": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			docs := prepAccessChain(t, db, org, 2)
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
+			prepAccessRules(t, db, docs[1].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
 
-	var moveErr error
+			return tcase{
+				ID:             docs[1].ID,
+				OrganizationID: org,
+				Result:         docs[1].ID,
+			}
+		},
+		"Nearest ancestor with rules": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			docs := prepAccessChain(t, db, org, 4)
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
+			prepAccessRules(t, db, docs[1].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
 
-	supv.Go(func(context.Context) {
-		moveErr = move()
-	})
+			return tcase{
+				ID:             docs[3].ID,
+				OrganizationID: org,
+				Result:         docs[1].ID,
+			}
+		},
+	}
 
-	// nothing reports that the move waits on the held row, so the test
-	// asks the server until it does. Eventually runs this in its own
-	// goroutine, so a failed probe is asserted after it returns.
-	var probeErr error
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
 
-	require.Eventually(t, func() bool {
-		var waiting int
+			db := prepTempDB(t)
+			c := cfn(t, db)
 
-		probeErr = db.sql.GetContext(t.Context(), &waiting, `
-			SELECT count(*) FROM pg_stat_activity
-			WHERE datname = current_database() AND wait_event_type = 'Lock'`)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
 
-		return probeErr != nil || waiting > 0
-	}, 10*time.Second, 10*time.Millisecond)
-	require.NoError(t, probeErr)
+			if c.CancelledContext {
+				cancel()
+			}
 
-	require.NoError(t, tx.Commit())
-	supv.Wait()
+			var res xid.ID
 
-	return moveErr
+			err := sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
+				var err error
+
+				res, err = db.fetchRulesSourceID(ctx, tx, c.ID, c.OrganizationID)
+
+				return err
+			})
+			testutil.AssertEqualError(t, c.Err, err)
+			assert.Equal(t, c.Result, res)
+		})
+	}
 }
 
 // clearRules clears a document's rules inside the transaction, as
