@@ -738,7 +738,7 @@ func Test_agent_FetchAccessIndex(t *testing.T) {
 		"Successful fetch": func(t *testing.T, db *DB) tcase {
 			org, users := prepAccessGroupOrganization(t, db, 2)
 			readers := prepAccessGroup(t, db, org, "Readers", users[1])
-			admins := prepAccessGroup(t, db, org, "Admins")
+			admins := prepAccessGroup(t, db, org, "Admins", users[0])
 			docs := prepAccessChain(t, db, org, 3)
 			prepAccessRules(t, db, docs[0].ID, org, access.RoleHidden,
 				groupGrant(readers.ID, access.RoleViewer, false),
