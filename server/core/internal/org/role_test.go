@@ -32,27 +32,6 @@ func Test_Role_Allows(t *testing.T) {
 	}
 }
 
-func Test_Role_AtLeast(t *testing.T) {
-	cc := map[string]struct {
-		Role   Role
-		Least  Role
-		Result bool
-	}{
-		"Member reaches member":   {Role: RoleMember, Least: RoleMember, Result: true},
-		"Member misses owner":     {Role: RoleMember, Least: RoleOwner},
-		"Owner reaches member":    {Role: RoleOwner, Least: RoleMember, Result: true},
-		"Unknown role misses all": {Role: "admin", Least: RoleMember},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, c.Result, c.Role.AtLeast(c.Least))
-		})
-	}
-}
-
 func Test_Role_MarshalText(t *testing.T) {
 	t.Parallel()
 

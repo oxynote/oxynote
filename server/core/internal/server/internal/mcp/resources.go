@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 )
@@ -15,7 +16,7 @@ import (
 // JSON the get_document tool produces.
 const _documentMIMEType = "application/json"
 
-// addResources registers the organization's documents as MCP resources,
+// addResources registers the documents the user can view as MCP resources,
 // plus the URI template that names them. Reading a resource goes
 // through the same read tool the assistant uses, so the body is exactly
 // the shape the model already knows.
@@ -49,9 +50,24 @@ func (h *Handler) addResources(
 		return
 	}
 
-	// each document is listed on its default branch, which is what a
-	// reader lands on without picking one.
+	roles, err := h.access.FetchDocumentRoles(ctx, session.UserID, session.OrganizationID)
+	if err != nil {
+		h.log.Error(
+			"cannot fetch document roles for resources",
+			slog.String("organization_id", session.OrganizationID),
+			slog.String("error", err.Error()),
+		)
+
+		return
+	}
+
+	// each document the user can view is listed on its default branch,
+	// which is what a reader lands on without picking one.
 	for _, s := range tree.Descendants() {
+		if role, ok := roles[s.ID]; !ok || role == access.RoleHidden {
+			continue
+		}
+
 		srv.AddResource(&mcp.Resource{
 			URI:      resourceURI(s.ID, s.DefaultBranchID),
 			Name:     s.DocumentName,

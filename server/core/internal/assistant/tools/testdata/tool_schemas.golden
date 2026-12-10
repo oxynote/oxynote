@@ -407,7 +407,7 @@
     "name": "get_data_source_metadata"
   },
   "get_document": {
-    "desc": "Read one document on one branch: its name, icon, parent_id, updated_at, its branches as [{id, name, protected, default, updated_at}], the tags on this branch, and content. content is its blocks as XML, one element per block with its id, in the format insert_blocks describes. Read a document this way before editing it.",
+    "desc": "Read one document on one branch: its name, icon, parent_id, updated_at, your role on it as list_documents gives it, its branches as [{id, name, protected, default, updated_at}], the tags on this branch, and content. content is its blocks as XML, one element per block with its id, in the format insert_blocks describes. Read a document this way before editing it.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {
@@ -486,7 +486,7 @@
     "name": "list_data_sources"
   },
   "list_documents": {
-    "desc": "List the organisation's documents as a tree of {id, name, branches: [{id, name, protected, default}], children}. To find a document by title or content, use search_documents instead.",
+    "desc": "List the organisation's documents as a tree of {id, name, role, branches: [{id, name, protected, default}], children}. role is yours on the document: viewer reads, editor also writes, admin also moves it. A hidden document is listed without a name or branches, only to place the ones under it. To find a document by title or content, use search_documents instead.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {
@@ -789,7 +789,7 @@
     "name": "replace_blocks"
   },
   "search_documents": {
-    "desc": "Search document titles and block text across every branch of every document. Returns {documents: [{document_id, document_name, branch_id, branch_name, default, protected, title_match, hits: [{block_uid, text}]}]}, best match first. A title or block matches when it holds all but one of the query's words, and typos are allowed. So search for a title or a phrase, not both, and check document_name. title_match says the title matched. Each hit is the innermost block holding the text, and get_document with its block_uid reads the element that holds it. A block a fork copied unchanged is found on every branch that holds it.",
+    "desc": "Search document titles and block text across every branch of every document you can view. Returns {documents: [{document_id, document_name, branch_id, branch_name, default, protected, title_match, hits: [{block_uid, text}]}]}, best match first. A title or block matches when it holds all but one of the query's words, and typos are allowed. So search for a title or a phrase, not both, and check document_name. title_match says the title matched. Each hit is the innermost block holding the text, and get_document with its block_uid reads the element that holds it. A block a fork copied unchanged is found on every branch that holds it.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {

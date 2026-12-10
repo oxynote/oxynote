@@ -2,15 +2,16 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/markup"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
@@ -51,12 +52,41 @@ func stubDocumentInput() *InputMock {
 	}
 }
 
+// refuseEditor makes inp refuse the editor role on the test document
+// with assert.AnError, and allow every other check. A check on another id
+// passes, so a summary that checks the wrong document is caught.
+func refuseEditor(inp *InputMock) *InputMock {
+	inp.AllowsDocumentRoleFunc = func(id xid.ID, least access.Role) error {
+		if id == _testDocID && least == access.RoleEditor {
+			return assert.AnError
+		}
+
+		return nil
+	}
+
+	return inp
+}
+
+// refuseResource makes inp refuse the given resource with
+// assert.AnError, and allow every other one.
+func refuseResource(inp *InputMock, resource access.Resource) *InputMock {
+	inp.AllowsResourceManagingFunc = func(r access.Resource) error {
+		if r == resource {
+			return assert.AnError
+		}
+
+		return nil
+	}
+
+	return inp
+}
+
 func Test_listDocuments_Info(t *testing.T) {
 	t.Parallel()
 
 	info := listDocuments{}.Info()
 
-	assert.Equal(t, Traits{Role: org.RoleMember}, info.Traits)
+	assert.Equal(t, Traits{}, info.Traits)
 
 	assert.Equal(t, NameListDocuments, info.Name)
 	assert.NotEmpty(t, info.Description)
@@ -170,7 +200,7 @@ func Test_listDocuments_Exec(t *testing.T) {
 func Test_newDocTreeNodes(t *testing.T) {
 	t.Parallel()
 
-	id, child := xid.New(), xid.New()
+	id, child, hiddenID := xid.New(), xid.New(), xid.New()
 	mainID, draftID := xid.New(), xid.New()
 
 	cc := map[string]struct {
@@ -205,6 +235,24 @@ func Test_newDocTreeNodes(t *testing.T) {
 				Children: []docTreeNode{{ID: child, Name: "Child", Branches: []branchInfo{}, Children: []docTreeNode{}}},
 			}},
 		},
+		// a hidden document only places the ones under it, so its
+		// branches are not listed even when known.
+		"Hidden document keeps its children but no branches": {
+			Summaries: document.Summaries{{
+				ID:       hiddenID,
+				Role:     access.RoleHidden,
+				Children: document.Summaries{{ID: child, DocumentName: "Child", Role: access.RoleViewer}},
+			}},
+			Branches: map[xid.ID][]document.BranchSummary{
+				hiddenID: {{BranchID: mainID, DocumentID: hiddenID, BranchName: "main", Default: true}},
+			},
+			Result: []docTreeNode{{
+				ID:       hiddenID,
+				Role:     access.RoleHidden,
+				Branches: []branchInfo{},
+				Children: []docTreeNode{{ID: child, Name: "Child", Role: access.RoleViewer, Branches: []branchInfo{}, Children: []docTreeNode{}}},
+			}},
+		},
 	}
 
 	for cn, c := range cc {
@@ -221,7 +269,7 @@ func Test_getDocument_Info(t *testing.T) {
 
 	info := getDocument{}.Info()
 
-	assert.Equal(t, Traits{Role: org.RoleMember}, info.Traits)
+	assert.Equal(t, Traits{}, info.Traits)
 
 	assert.Equal(t, NameGetDocument, info.Name)
 	assert.NotEmpty(t, info.Description)
@@ -315,6 +363,14 @@ func Test_getDocument_Exec(t *testing.T) {
 			TagFetches:     1,
 			Err:            assert.AnError,
 		},
+		"Error returned by Input.FetchDocumentRole": {
+			Input: withInput(func(inp *InputMock) {
+				inp.FetchDocumentRoleFunc = func(xid.ID) (access.Role, error) { return "", assert.AnError }
+			}),
+			BranchListings: 1,
+			TagFetches:     1,
+			Err:            assert.AnError,
+		},
 		"Error returned by Input.UpsertBase": {
 			Input: withInput(func(inp *InputMock) {
 				inp.UpsertBaseFunc = func(xid.ID, document.RootBlock) error { return assert.AnError }
@@ -348,6 +404,7 @@ func Test_getDocument_Exec(t *testing.T) {
 				inp.FetchBranchTagsFunc = func(xid.ID, xid.ID) ([]tag.Tag, error) {
 					return []tag.Tag{{ID: _testTagID, TagName: _stubTagName, Color: _stubTagColor}}, nil
 				}
+				inp.FetchDocumentRoleFunc = func(xid.ID) (access.Role, error) { return access.RoleViewer, nil }
 			}),
 			BranchListings: 1,
 			TagFetches:     1,
@@ -358,6 +415,7 @@ func Test_getDocument_Exec(t *testing.T) {
 				Icon:       "lucide:rocket",
 				ParentID:   null.ValueFrom(parentID),
 				UpdatedAt:  "2026-11-08T12:00:00Z",
+				Role:       access.RoleViewer,
 				Branches:   branches,
 				Tags:       []documentTag{{ID: _testTagID, Name: _stubTagName, ColorName: _stubTagColor}},
 				Content:    markup.Render(stubContentRoot().Content),
@@ -402,6 +460,11 @@ func Test_getDocument_Exec(t *testing.T) {
 			assert.Len(t, c.Input.UpsertBaseCalls(), c.BaseUpserts)
 			assert.Len(t, c.Input.UpsertBaseBlockCalls(), c.BlockUpserts)
 
+			// the role is the caller's on the document read.
+			for _, call := range c.Input.FetchDocumentRoleCalls() {
+				assert.Equal(t, _testDocID, call.DocumentID)
+			}
+
 			if err != nil {
 				return
 			}
@@ -416,7 +479,7 @@ func Test_createDocument_Info(t *testing.T) {
 
 	info := createDocument{}.Info()
 
-	assert.Equal(t, Traits{Write: true, Role: org.RoleOwner}, info.Traits)
+	assert.Equal(t, Traits{Write: true}, info.Traits)
 
 	assert.Equal(t, NameCreateDocument, info.Name)
 	assert.Equal(t, []string{"name"}, info.Required)
@@ -473,18 +536,45 @@ func Test_createDocument_Validate(t *testing.T) {
 func Test_createDocument_Summary(t *testing.T) {
 	t.Parallel()
 
+	parentID := xid.New()
+
 	cc := map[string]struct {
+		Input  *InputMock
 		Tool   createDocument
+		Checks int
 		Result ActionSummary
+		Err    error
 	}{
 		// a document that does not exist yet has no id to name.
 		"Document to create has no id": {
+			Input:  &InputMock{},
 			Tool:   createDocument{Name: "Runbook"},
 			Result: ActionSummary{Tool: NameCreateDocument, Summary: `Create document "Runbook"`},
 		},
 		// the card names the document as it will be stored.
 		"Name with white space around it": {
+			Input:  &InputMock{},
 			Tool:   createDocument{Name: "  Runbook \n"},
+			Result: ActionSummary{Tool: NameCreateDocument, Summary: `Create document "Runbook"`},
+		},
+		"Error returned by Input.AllowsDocumentCreating": {
+			Input: &InputMock{
+				AllowsDocumentCreatingFunc: func(id xid.ID) error {
+					if id == parentID {
+						return assert.AnError
+					}
+
+					return nil
+				},
+			},
+			Tool:   createDocument{Name: "Runbook", ParentID: null.ValueFrom(parentID)},
+			Checks: 1,
+			Err:    assert.AnError,
+		},
+		"Nested document": {
+			Input:  &InputMock{},
+			Tool:   createDocument{Name: "Runbook", ParentID: null.ValueFrom(parentID)},
+			Checks: 1,
 			Result: ActionSummary{Tool: NameCreateDocument, Summary: `Create document "Runbook"`},
 		},
 	}
@@ -493,8 +583,19 @@ func Test_createDocument_Summary(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := c.Tool.Summary(&InputMock{})
-			require.NoError(t, err)
+			got, err := c.Tool.Summary(c.Input)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			calls := c.Input.AllowsDocumentCreatingCalls()
+			require.Len(t, calls, c.Checks)
+
+			for _, call := range calls {
+				assert.Equal(t, parentID, call.ParentID)
+			}
+
+			if err != nil {
+				return
+			}
 
 			assert.Equal(t, c.Result, got)
 		})
@@ -587,7 +688,7 @@ func Test_deleteDocument_Info(t *testing.T) {
 	info := deleteDocument{}.Info()
 
 	// a delete stays outside any "approve all" answer.
-	assert.Equal(t, Traits{Write: true, Destructive: true, Role: org.RoleOwner}, info.Traits)
+	assert.Equal(t, Traits{Write: true, Destructive: true}, info.Traits)
 
 	assert.Equal(t, NameDeleteDocument, info.Name)
 	assert.Contains(t, info.Description, "cannot be restored")
@@ -669,6 +770,21 @@ func Test_deleteDocument_Summary(t *testing.T) {
 			Counts: 1,
 			Result: summary("Delete Runbook"),
 		},
+		"Error returned by Input.AllowsDocumentDeleting": {
+			Input: func() *InputMock {
+				inp := stubDocumentInput()
+				inp.AllowsDocumentDeletingFunc = func(id xid.ID) error {
+					if id == _testDocID {
+						return assert.AnError
+					}
+
+					return nil
+				}
+
+				return inp
+			}(),
+			Err: assert.AnError,
+		},
 		"Error returned by Input.FetchDocument": {
 			Input: &InputMock{
 				FetchDocumentFunc: func(xid.ID) (*document.Document, error) { return nil, assert.AnError },
@@ -739,7 +855,7 @@ func Test_updateDocument_Info(t *testing.T) {
 
 	info := updateDocument{}.Info()
 
-	assert.Equal(t, Traits{Write: true, Idempotent: true, Role: org.RoleOwner}, info.Traits)
+	assert.Equal(t, Traits{Write: true, Idempotent: true}, info.Traits)
 
 	assert.Equal(t, NameUpdateDocument, info.Name)
 	assert.Equal(t, []string{"document_id"}, info.Required)
@@ -831,6 +947,11 @@ func Test_updateDocument_Summary(t *testing.T) {
 			Tool: updateDocument{Name: "Playbook"},
 			Err:  assert.AnError,
 		},
+		"Change the user may not make": {
+			Input: refuseEditor(stubDocumentInput()),
+			Tool:  updateDocument{Name: "Playbook"},
+			Err:   assert.AnError,
+		},
 		// the card names the document as it will be stored.
 		"Rename with white space around the name": {
 			Input:  stubDocumentInput(),
@@ -886,6 +1007,7 @@ func Test_updateDocument_Exec(t *testing.T) {
 	cc := map[string]struct {
 		Input   *InputMock
 		Tool    updateDocument
+		Writes  int
 		Renames int
 		Moves   int
 		Parent  null.Value[xid.ID]
@@ -903,22 +1025,34 @@ func Test_updateDocument_Exec(t *testing.T) {
 			Input: withInput(func(inp *InputMock) {
 				inp.RenameDocumentFunc = func(*document.Document, string, string) error { return assert.AnError }
 			}),
+			Writes:  1,
 			Tool:    updateDocument{Name: "Playbook"},
 			Renames: 1,
 			Err:     assert.AnError,
 		},
+		// a protected branch refuses the rename before the move commits.
+		"Error returned by Input.AllowsBranchWriting": {
+			Input: withInput(func(inp *InputMock) {
+				inp.AllowsBranchWritingFunc = func(*document.Document) error { return assert.AnError }
+			}),
+			Tool:   updateDocument{Name: "Playbook", ParentID: &root},
+			Writes: 1,
+			Err:    assert.AnError,
+		},
+		// a refused move leaves the name as it was.
 		"Error returned by Input.MoveDocument": {
 			Input: withInput(func(inp *InputMock) {
 				inp.MoveDocumentFunc = func(*document.Document, null.Value[xid.ID]) error { return assert.AnError }
 			}),
-			Tool:    updateDocument{ParentID: &root},
-			Renames: 1,
-			Moves:   1,
-			Err:     assert.AnError,
+			Writes: 1,
+			Tool:   updateDocument{Name: "Playbook", ParentID: &root},
+			Moves:  1,
+			Err:    assert.AnError,
 		},
 		// the name is stored trimmed, and the result says so.
 		"Renamed": {
 			Input:   stubDocumentInput(),
+			Writes:  1,
 			Tool:    updateDocument{Name: " Playbook "},
 			Renames: 1,
 			Result:  updateDocumentResult{DocumentID: _testDocID, Name: "Playbook"},
@@ -931,7 +1065,16 @@ func Test_updateDocument_Exec(t *testing.T) {
 			Result:  updateDocumentResult{DocumentID: _testDocID, ParentID: &root},
 		},
 		"Renamed and moved under a parent": {
-			Input:   stubDocumentInput(),
+			Input: withInput(func(inp *InputMock) {
+				inp.RenameDocumentFunc = func(*document.Document, string, string) error {
+					if len(inp.MoveDocumentCalls()) == 0 {
+						return errors.New("renamed before the move")
+					}
+
+					return nil
+				}
+			}),
+			Writes:  1,
 			Tool:    updateDocument{Name: "Playbook", ParentID: &parent},
 			Renames: 1,
 			Moves:   1,
@@ -949,8 +1092,11 @@ func Test_updateDocument_Exec(t *testing.T) {
 			res, err := c.Tool.Exec(c.Input)
 			testutil.AssertEqualError(t, c.Err, err)
 
+			assert.Len(t, c.Input.AllowsBranchWritingCalls(), c.Writes)
 			assert.Len(t, c.Input.RenameDocumentCalls(), c.Renames)
 			assert.Len(t, c.Input.MoveDocumentCalls(), c.Moves)
+			assert.Empty(t, c.Input.AllowsDocumentRoleCalls())
+			assert.Empty(t, c.Input.AllowsDocumentMovingCalls())
 
 			if moves := c.Input.MoveDocumentCalls(); len(moves) == 1 {
 				assert.Equal(t, c.Parent, moves[0].ParentID)
@@ -961,6 +1107,100 @@ func Test_updateDocument_Exec(t *testing.T) {
 			}
 
 			assert.Equal(t, c.Result, res)
+		})
+	}
+}
+
+func Test_updateDocument_allows(t *testing.T) {
+	t.Parallel()
+
+	root := ""
+	doc := stubBranchDocument(_testDocID, "org", _stubMainBranchID, document.DefaultBranch)
+
+	cc := map[string]struct {
+		Tool      updateDocument
+		EditErr   error
+		BranchErr error
+		MoveErr   error
+		Edits     int
+		Writes    int
+		Moves     int
+		Err       error
+	}{
+		"Nothing to change": {},
+		"Rename the user may not make": {
+			Tool:    updateDocument{Name: "Playbook"},
+			EditErr: assert.AnError,
+			Edits:   1,
+			Err:     assert.AnError,
+		},
+		"Rename and move on a protected branch": {
+			Tool:      updateDocument{Name: "Playbook", ParentID: &root},
+			BranchErr: assert.AnError,
+			Edits:     1,
+			Writes:    1,
+			Err:       assert.AnError,
+		},
+		"Icon the user may not set": {
+			Tool:    updateDocument{Icon: "mingcute:rocket-fill"},
+			EditErr: assert.AnError,
+			Edits:   1,
+			Err:     assert.AnError,
+		},
+		"Move the user may not make": {
+			Tool:    updateDocument{ParentID: &root},
+			MoveErr: assert.AnError,
+			Moves:   1,
+			Err:     assert.AnError,
+		},
+		"Move alone on a protected branch": {
+			Tool:      updateDocument{ParentID: &root},
+			BranchErr: assert.AnError,
+			Moves:     1,
+		},
+		"Rename and move": {
+			Tool:   updateDocument{Name: "Playbook", ParentID: &root},
+			Edits:  1,
+			Writes: 1,
+			Moves:  1,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			inp := &InputMock{
+				AllowsDocumentRoleFunc:   func(xid.ID, access.Role) error { return c.EditErr },
+				AllowsBranchWritingFunc:  func(*document.Document) error { return c.BranchErr },
+				AllowsDocumentMovingFunc: func(*document.Document, null.Value[xid.ID]) error { return c.MoveErr },
+			}
+
+			err := c.Tool.allows(inp, doc)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			edits := inp.AllowsDocumentRoleCalls()
+			require.Len(t, edits, c.Edits)
+
+			for _, e := range edits {
+				assert.Equal(t, _testDocID, e.DocumentID)
+				assert.Equal(t, access.RoleEditor, e.Least)
+			}
+
+			writes := inp.AllowsBranchWritingCalls()
+			require.Len(t, writes, c.Writes)
+
+			for _, w := range writes {
+				assert.Same(t, doc, w.Doc)
+			}
+
+			moves := inp.AllowsDocumentMovingCalls()
+			require.Len(t, moves, c.Moves)
+
+			for _, m := range moves {
+				assert.Same(t, doc, m.Doc)
+				assert.Equal(t, null.Value[xid.ID]{}, m.ParentID)
+			}
 		})
 	}
 }

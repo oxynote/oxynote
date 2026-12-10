@@ -15,7 +15,7 @@ import (
 // topic.
 func (h *Handler) BindMaintainersChange(tpc wsserver.Topic) {
 	h.maintainers.changeCallback = func(ctx context.Context, organizationID string, documentID xid.ID) {
-		tpc.PublishMany(ctx, struct{}{}, auth.FilterDocumentViewer(ctx, h.log, h.db, organizationID, documentID))
+		tpc.PublishMany(ctx, struct{}{}, auth.FilterDocumentViewer(ctx, h.log, h.access, organizationID, documentID))
 	}
 }
 

@@ -21,7 +21,6 @@ import (
 	toolsMock "github.com/oxynote/oxynote/server/core/internal/assistant/tools/_mock"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/memkit"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/stretchr/testify/assert"
@@ -46,12 +45,13 @@ type stubSearchQueue struct {
 	tools.SearchQueue
 }
 
-// stubSet builds a real tool set for the given role over the given tools
-// DB mock, so the bridged tools behave exactly as the assistant's would.
-func stubSet(db *toolsMock.DB, role org.Role) *tools.Set {
+// stubSet builds a real tool set over the given tools DB and access
+// mocks, so the bridged tools behave exactly as the assistant's would.
+func stubSet(db *toolsMock.DB, am *toolsMock.AccessManager) *tools.Set {
 	return tools.New(tools.NewDeps(
 		slog.New(slog.DiscardHandler),
 		db,
+		am,
 		&toolsMock.Searcher{},
 		stubSearchQueue{},
 		nil,
@@ -60,6 +60,7 @@ func stubSet(db *toolsMock.DB, role org.Role) *tools.Set {
 		nil,
 		nil,
 		&toolsMock.EditApplier{},
+		&toolsMock.ConnectionResetter{},
 		nil,
 		nil,
 		nil,
@@ -67,12 +68,12 @@ func stubSet(db *toolsMock.DB, role org.Role) *tools.Set {
 		memkit.NewValueStore[document.RootBlock](time.Hour),
 		"org1",
 		activity.MCPActor("user1", "client1"),
-	), role)
+	))
 }
 
-// stubRoleSession answers the session endpoint with a valid session of a
-// member holding the given role and scopes.
-func stubRoleSession(t *testing.T, scopes []string, role org.Role) httpmock.Responder {
+// stubSession answers the session endpoint with a valid session holding
+// the given scopes.
+func stubSession(t *testing.T, scopes []string) httpmock.Responder {
 	t.Helper()
 
 	scopesJSON, err := json.Marshal(scopes)
@@ -81,8 +82,7 @@ func stubRoleSession(t *testing.T, scopes []string, role org.Role) httpmock.Resp
 	return httpmock.NewStringResponder(
 		http.StatusOK,
 		fmt.Sprintf(
-			`{"userId":"user1","organizationId":"org1","role":%q,"clientId":"client1","scopes":%s,"expiresAt":32503680000}`,
-			role,
+			`{"userId":"user1","organizationId":"org1","clientId":"client1","scopes":%s,"expiresAt":32503680000}`,
 			scopesJSON,
 		),
 	)
@@ -95,13 +95,14 @@ func prepHandler(
 	session httpmock.Responder,
 	man *ManagerMock,
 	db *DBMock,
+	am *AccessManagerMock,
 ) *Handler {
 	t.Helper()
 
 	client, mt := testutil.MockHTTP()
 	mt.RegisterResponder(http.MethodGet, _testSessionURL, session)
 
-	hdl, err := NewHandler(slog.New(slog.DiscardHandler), man, db, client, Options{
+	hdl, err := NewHandler(slog.New(slog.DiscardHandler), man, db, am, client, Options{
 		SessionURL:  _testSessionURL,
 		ResourceURL: _testResourceURL,
 	})
@@ -217,8 +218,9 @@ func Test_NewHandler(t *testing.T) {
 
 			man := &ManagerMock{}
 			db := &DBMock{}
+			am := &AccessManagerMock{}
 
-			hdl, err := NewHandler(slog.New(slog.DiscardHandler), man, db, http.DefaultClient, c.Options)
+			hdl, err := NewHandler(slog.New(slog.DiscardHandler), man, db, am, http.DefaultClient, c.Options)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -232,6 +234,7 @@ func Test_NewHandler(t *testing.T) {
 			assert.NotNil(t, hdl.log)
 			assert.Same(t, man, hdl.man)
 			assert.Same(t, db, hdl.db)
+			assert.Same(t, am, hdl.access)
 			assert.NotNil(t, hdl.handler)
 			assert.Equal(t, c.Options.Version, hdl.version)
 		})
@@ -253,7 +256,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 		FetchDocumentTreeCalls int
 	}{
 		"Missing bearer token": {
-			Session: stubRoleSession(t, []string{ScopeDocumentRead}, org.RoleMember),
+			Session: stubSession(t, []string{ScopeDocumentRead}),
 			Body:    "{}",
 			Code:    http.StatusUnauthorized,
 			Check: func(t *testing.T, rec *httptest.ResponseRecorder) {
@@ -279,7 +282,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 			SessionCalls: 1,
 		},
 		"Successful initialize": {
-			Session: stubRoleSession(t, []string{ScopeDocumentRead}, org.RoleMember),
+			Session: stubSession(t, []string{ScopeDocumentRead}),
 			Header: http.Header{
 				"Content-Type":  {"application/json"},
 				"Accept":        {"application/json, text/event-stream"},
@@ -313,7 +316,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 			FetchDocumentTreeCalls: 1,
 		},
 		"Successful initialize on a loopback listener behind a proxy": {
-			Session: stubRoleSession(t, []string{ScopeDocumentRead}, org.RoleMember),
+			Session: stubSession(t, []string{ScopeDocumentRead}),
 			Header: http.Header{
 				"Content-Type":  {"application/json"},
 				"Accept":        {"application/json, text/event-stream"},
@@ -346,8 +349,8 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 			t.Parallel()
 
 			man := &ManagerMock{
-				ToolSetFunc: func(string, activity.Actor, org.Role) *tools.Set {
-					return stubSet(&toolsMock.DB{}, org.RoleMember)
+				ToolSetFunc: func(string, activity.Actor) *tools.Set {
+					return stubSet(&toolsMock.DB{}, &toolsMock.AccessManager{})
 				},
 			}
 			db := &DBMock{}
@@ -358,7 +361,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 				sessionCalls.Add(1)
 
 				return c.Session(r)
-			}, man, db)
+			}, man, db, &AccessManagerMock{})
 
 			ctx, cancel := context.WithCancel(t.Context())
 

@@ -7,11 +7,11 @@ import (
 	"time"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/edit"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/icon"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/markup"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/rs/xid"
 )
 
@@ -26,8 +26,7 @@ type listDocuments struct {
 func (listDocuments) Info() Info {
 	return Info{
 		Name:        NameListDocuments,
-		Traits:      Traits{Role: org.RoleMember},
-		Description: "List the organisation's documents as a tree of {id, name, branches: [{id, name, protected, default}], children}. To find a document by title or content, use search_documents instead.",
+		Description: "List the organisation's documents as a tree of {id, name, role, branches: [{id, name, protected, default}], children}. role is yours on the document: viewer reads, editor also writes, admin also moves it. A hidden document is listed without a name or branches, only to place the ones under it. To find a document by title or content, use search_documents instead.",
 		Properties: map[string]any{
 			"parent_id": map[string]any{"type": "string", "description": "The document whose direct children to list. Without it the whole tree is listed."},
 		},
@@ -79,13 +78,14 @@ type listDocumentsResult struct {
 type docTreeNode struct {
 	ID       xid.ID        `json:"id"`
 	Name     string        `json:"name"`
+	Role     access.Role   `json:"role"`
 	Branches []branchInfo  `json:"branches"`
 	Children []docTreeNode `json:"children,omitempty"`
 }
 
 // newDocTreeNodes converts the document package's nested Summary tree
 // into list_documents' shape, with each document's branches taken from
-// branches, keyed by document.
+// branches, keyed by document. A hidden document gets none.
 func newDocTreeNodes(ss document.Summaries, branches map[xid.ID][]document.BranchSummary) []docTreeNode {
 	out := make([]docTreeNode, 0, len(ss))
 
@@ -93,8 +93,14 @@ func newDocTreeNodes(ss document.Summaries, branches map[xid.ID][]document.Branc
 		node := docTreeNode{
 			ID:       s.ID,
 			Name:     s.DocumentName,
-			Branches: make([]branchInfo, 0, len(branches[s.ID])),
+			Role:     s.Role,
+			Branches: []branchInfo{},
 			Children: newDocTreeNodes(s.Children, branches),
+		}
+
+		if s.Role == access.RoleHidden {
+			out = append(out, node)
+			continue
 		}
 
 		for _, b := range branches[s.ID] {
@@ -125,8 +131,7 @@ type getDocument struct {
 func (getDocument) Info() Info {
 	return Info{
 		Name:        NameGetDocument,
-		Traits:      Traits{Role: org.RoleMember},
-		Description: "Read one document on one branch: its name, icon, parent_id, updated_at, its branches as [{id, name, protected, default, updated_at}], the tags on this branch, and content. content is its blocks as XML, one element per block with its id, in the format insert_blocks describes. Read a document this way before editing it.",
+		Description: "Read one document on one branch: its name, icon, parent_id, updated_at, your role on it as list_documents gives it, its branches as [{id, name, protected, default, updated_at}], the tags on this branch, and content. content is its blocks as XML, one element per block with its id, in the format insert_blocks describes. Read a document this way before editing it.",
 		Properties: map[string]any{
 			"document_id": map[string]any{"type": "string", "description": _documentIDDescription},
 			"branch_id":   map[string]any{"type": "string", "description": _branchIDDescription},
@@ -164,6 +169,11 @@ func (gd getDocument) Exec(inp Input) (any, error) {
 		return nil, fmt.Errorf("fetching tags: %w", err)
 	}
 
+	role, err := inp.FetchDocumentRole(gd.DocumentID)
+	if err != nil {
+		return nil, fmt.Errorf("fetching role: %w", err)
+	}
+
 	blocks := doc.Content.Content
 
 	if gd.BlockUID != "" {
@@ -189,6 +199,7 @@ func (gd getDocument) Exec(inp Input) (any, error) {
 		Icon:       doc.Icon,
 		ParentID:   doc.ParentID,
 		UpdatedAt:  doc.UpdatedAt.UTC().Format(time.RFC3339),
+		Role:       role,
 		Branches:   make([]branchInfo, 0, len(branches)),
 		Tags:       make([]documentTag, 0, len(tags)),
 		Content:    markup.Render(blocks),
@@ -227,6 +238,9 @@ type getDocumentResult struct {
 
 	// UpdatedAt is when the branch read last changed, as RFC3339.
 	UpdatedAt string `json:"updated_at"`
+
+	// Role is the caller's role on the document.
+	Role access.Role `json:"role"`
 
 	// Branches is every branch the document has, the one read among
 	// them.
@@ -269,7 +283,7 @@ type createDocument struct {
 func (createDocument) Info() Info {
 	return Info{
 		Name:        NameCreateDocument,
-		Traits:      Traits{Write: true, Role: org.RoleOwner},
+		Traits:      Traits{Write: true},
 		Description: "Create a document and return {document_id, branch_id}, the branch being its default one. It starts with one empty paragraph, so fill it with insert_blocks at position end on that branch.",
 		Properties: map[string]any{
 			"name": map[string]any{"type": "string", "description": "The display name."},
@@ -300,7 +314,13 @@ func (cd createDocument) Validate() error {
 }
 
 // Summary describes the document the model wants to create.
-func (cd createDocument) Summary(_ DescribeInput) (ActionSummary, error) {
+func (cd createDocument) Summary(inp DescribeInput) (ActionSummary, error) {
+	if cd.ParentID.Valid {
+		if err := inp.AllowsDocumentCreating(cd.ParentID.V); err != nil {
+			return ActionSummary{}, err
+		}
+	}
+
 	// a document that does not exist yet has no id to resolve, so this
 	// is the one write whose summary names no target.
 	return ActionSummary{
@@ -357,7 +377,7 @@ type deleteDocument struct {
 func (deleteDocument) Info() Info {
 	return Info{
 		Name:        NameDeleteDocument,
-		Traits:      Traits{Write: true, Destructive: true, Role: org.RoleOwner},
+		Traits:      Traits{Write: true, Destructive: true},
 		Description: "Delete a document and every document nested under it. Returns {document_id, deleted}. It cannot be restored, so check the tree with list_documents first. update_document moves a document instead.",
 		Properties:  map[string]any{"document_id": map[string]any{"type": "string", "description": _documentIDDescription}},
 		Required:    []string{"document_id"},
@@ -378,6 +398,10 @@ func (dd deleteDocument) Summary(inp DescribeInput) (ActionSummary, error) {
 	doc, err := inp.FetchDocument(dd.DocumentID)
 	if err != nil {
 		return ActionSummary{}, fmt.Errorf("fetching document: %w", err)
+	}
+
+	if err = inp.AllowsDocumentDeleting(doc.ID); err != nil {
+		return ActionSummary{}, err
 	}
 
 	summary := "Delete " + doc.DocumentName
@@ -440,7 +464,7 @@ type updateDocument struct {
 func (updateDocument) Info() Info {
 	return Info{
 		Name:        NameUpdateDocument,
-		Traits:      Traits{Write: true, Idempotent: true, Role: org.RoleOwner},
+		Traits:      Traits{Write: true, Idempotent: true},
 		Description: "Change a document's name, icon or parent. Returns {document_id} and the fields that changed. Give only what changes, but give at least one. Content is not touched. A parent that is the document itself or one of its descendants is refused.",
 		Properties: map[string]any{
 			"document_id":     map[string]any{"type": "string", "description": _documentIDDescription},
@@ -490,6 +514,10 @@ func (ud updateDocument) Summary(inp DescribeInput) (ActionSummary, error) {
 		return ActionSummary{}, fmt.Errorf("fetching document: %w", err)
 	}
 
+	if err = ud.allows(inp, doc); err != nil {
+		return ActionSummary{}, err
+	}
+
 	return ActionSummary{
 		Tool:         NameUpdateDocument,
 		DocumentID:   doc.ID,
@@ -508,8 +536,14 @@ func (ud updateDocument) Exec(inp Input) (any, error) {
 		return nil, fmt.Errorf("fetching document: %w", err)
 	}
 
-	if err := inp.RenameDocument(doc, name, ud.Icon); err != nil {
-		return nil, err
+	// the move goes first, so a refused move leaves nothing half done.
+	// A move that lands leaves the user at least an editor, which is all
+	// the rename needs. But a protected branch refuses the rename, so it
+	// is checked before the move commits.
+	if name != "" || ud.Icon != "" {
+		if err := inp.AllowsBranchWriting(doc); err != nil {
+			return nil, err
+		}
 	}
 
 	if parent, moved := ud.parent(); moved {
@@ -518,10 +552,34 @@ func (ud updateDocument) Exec(inp Input) (any, error) {
 		}
 	}
 
+	if err := inp.RenameDocument(doc, name, ud.Icon); err != nil {
+		return nil, err
+	}
+
 	out := updateDocumentResult(ud)
 	out.Name = name
 
 	return out, nil
+}
+
+// allows checks that the user may make every change the arguments ask
+// for.
+func (ud updateDocument) allows(inp DescribeInput, doc *document.Document) error {
+	if ud.Name != "" || ud.Icon != "" {
+		if err := inp.AllowsDocumentRole(doc.ID, access.RoleEditor); err != nil {
+			return err
+		}
+
+		if err := inp.AllowsBranchWriting(doc); err != nil {
+			return err
+		}
+	}
+
+	if parent, moved := ud.parent(); moved {
+		return inp.AllowsDocumentMoving(doc, parent)
+	}
+
+	return nil
 }
 
 // parent returns the destination the arguments name, and whether they
@@ -604,12 +662,16 @@ type branchInfo struct {
 // DocumentInput is what the document and block tools reach on top of
 // DescribeInput.
 type DocumentInput interface {
-	// FetchDocumentTree should return the organisation's document tree.
+	// FetchDocumentTree should return the documents the user is shown,
+	// as a tree, each with the user's role.
 	FetchDocumentTree() (document.Summaries, error)
 
 	// FetchDocumentChildren should return the direct children of the
-	// parent, or the root documents when it is null.
+	// parent that the user is shown.
 	FetchDocumentChildren(parentID null.Value[xid.ID]) (document.Summaries, error)
+
+	// FetchDocumentRole should return the user's role on the document.
+	FetchDocumentRole(documentID xid.ID) (access.Role, error)
 
 	// FetchDocumentBranches should return the branches of the document.
 	FetchDocumentBranches(documentID xid.ID) ([]document.BranchSummary, error)
