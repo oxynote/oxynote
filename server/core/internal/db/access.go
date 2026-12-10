@@ -472,8 +472,20 @@ func (a *agent) insertDocumentGrant(ctx context.Context, tx *sqlx.Tx, documentID
 }
 
 // copyDocumentRules gives a document without rules the rules fromID owns.
+// The source row lock keeps a rules change on it from landing between the
+// copies.
 func (a *agent) copyDocumentRules(ctx context.Context, tx *sqlx.Tx, fromID, documentID xid.ID, organizationID string) error {
-	q, args := a.builder.Update("documents").
+	q, args := a.builder.Select("id").
+		From("documents").
+		Where(sq.Eq{"id": fromID}).
+		Suffix("FOR SHARE").
+		MustSql()
+
+	if _, err := tx.ExecContext(ctx, q, args...); err != nil {
+		return err
+	}
+
+	q, args = a.builder.Update("documents").
 		Set("everyone_access", sq.Expr("source.everyone_access")).
 		From("documents source").
 		Where(sq.Eq{
