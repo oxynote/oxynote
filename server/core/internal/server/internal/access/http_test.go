@@ -274,10 +274,12 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 
 	wasReplaceCalled := func(count int) check {
 		return func(t *testing.T, db *DBMock, _ *ConnectionResetterMock, _ int, _ *httptest.ResponseRecorder) {
-			rr := db.ReplaceDocumentRulesCalls()
+			rr := db.ReplaceDocumentRulesAsCalls()
 			require.Len(t, rr, count)
 
 			for _, r := range rr {
+				assert.Equal(t, "u1", r.Caller.UserID)
+				assert.Equal(t, []xid.ID{_groupID}, r.Caller.GroupIDs)
 				assert.Equal(t, "org1", r.OrganizationID)
 				assert.Equal(t, accessCore.Rules{
 					SourceDocumentID: _documentID,
@@ -311,7 +313,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 	}
 
 	replaceFails := func(db *DBMock) *DBMock {
-		db.ReplaceDocumentRulesFunc = func(context.Context, accessCore.Rules, string) error {
+		db.ReplaceDocumentRulesAsFunc = func(context.Context, accessCore.Caller, accessCore.Rules, string) error {
 			return assert.AnError
 		}
 
@@ -426,7 +428,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				wasResetCalled(0),
 			),
 		},
-		"Error returned by DB.ReplaceDocumentRules": {
+		"Error returned by DB.ReplaceDocumentRulesAs": {
 			DB:         replaceFails(stubDB(orgCore.RoleMember, adminRules())),
 			DocumentID: _documentID.String(),
 			JSON:       _validJSON,
@@ -513,6 +515,8 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 			require.Len(t, cc, count)
 
 			for _, c := range cc {
+				assert.Equal(t, "u1", c.Caller.UserID)
+				assert.Equal(t, []xid.ID{_groupID}, c.Caller.GroupIDs)
 				assert.Equal(t, _documentID, c.DocumentID)
 				assert.Equal(t, "org1", c.OrganizationID)
 			}
@@ -538,7 +542,7 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 	}
 
 	clearFails := func(db *DBMock) *DBMock {
-		db.ClearDocumentRulesFunc = func(context.Context, xid.ID, string) error {
+		db.ClearDocumentRulesFunc = func(context.Context, accessCore.Caller, xid.ID, string) error {
 			return accessCore.ErrTopLevelRules
 		}
 
@@ -939,12 +943,24 @@ func Test_Handler_resetDocumentConnections(t *testing.T) {
 			var buf bytes.Buffer
 
 			db := &DBMock{
-				FetchInheritingDocumentIDsFunc: func(context.Context, xid.ID, string) ([]xid.ID, error) {
+				FetchInheritingDocumentIDsFunc: func(ctx context.Context, _ xid.ID, _ string) ([]xid.ID, error) {
+					// the request is gone, but the reset runs with its own deadline.
+					assert.NoError(t, ctx.Err())
+
+					_, ok := ctx.Deadline()
+					assert.True(t, ok)
+
 					return ids, c.FetchErr
 				},
 			}
 			realtime := &ConnectionResetterMock{
-				ResetConnectionsFunc: func(context.Context, []xid.ID, []string) error {
+				ResetConnectionsFunc: func(ctx context.Context, _ []xid.ID, _ []string) error {
+					// the request is gone, but the reset runs with its own deadline.
+					assert.NoError(t, ctx.Err())
+
+					_, ok := ctx.Deadline()
+					assert.True(t, ok)
+
 					return c.ResetErr
 				},
 			}
@@ -954,7 +970,6 @@ func Test_Handler_resetDocumentConnections(t *testing.T) {
 				realtime: realtime,
 			}
 
-			// the request is gone, but the reset still runs.
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
 
@@ -962,7 +977,6 @@ func Test_Handler_resetDocumentConnections(t *testing.T) {
 
 			fetches := db.FetchInheritingDocumentIDsCalls()
 			require.Len(t, fetches, 1)
-			assert.NoError(t, fetches[0].Ctx.Err())
 			assert.Equal(t, _documentID, fetches[0].ID)
 			assert.Equal(t, "org1", fetches[0].OrganizationID)
 
@@ -970,7 +984,6 @@ func Test_Handler_resetDocumentConnections(t *testing.T) {
 			require.Len(t, resets, c.ResetCalls)
 
 			for _, r := range resets {
-				assert.NoError(t, r.Ctx.Err())
 				assert.Equal(t, ids, r.DocumentIDs)
 				assert.Empty(t, r.UserIDs)
 			}

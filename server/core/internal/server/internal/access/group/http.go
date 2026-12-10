@@ -205,7 +205,10 @@ func (h *Handler) DeleteAccessGroup(w http.ResponseWriter, r *http.Request) {
 // committed, so a failure is only logged, and a client that leaves does
 // not stop the reset.
 func (h *Handler) resetUserConnections(ctx context.Context, userIDs []string) {
-	if err := h.realtime.ResetConnections(context.WithoutCancel(ctx), nil, userIDs); err != nil {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), httpserver.DetachedTimeout)
+	defer cancel()
+
+	if err := h.realtime.ResetConnections(ctx, nil, userIDs); err != nil {
 		logutil.Critical(h.log, err).Error("cannot reset user connections")
 	}
 }

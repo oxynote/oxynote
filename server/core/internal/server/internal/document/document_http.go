@@ -1296,7 +1296,8 @@ func moveDocumentToTop(ctx context.Context, tx Tx, doc documentCore.Document, or
 // role. The move has committed, so a failure is only logged, and a
 // client that leaves does not stop the reset.
 func (h *Handler) resetDocumentConnections(ctx context.Context, documentID xid.ID, organizationID string) {
-	ctx = context.WithoutCancel(ctx)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), httpserver.DetachedTimeout)
+	defer cancel()
 
 	ids, err := h.db.FetchInheritingDocumentIDs(ctx, documentID, organizationID)
 	if err != nil {

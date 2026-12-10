@@ -613,13 +613,18 @@ func Test_Handler_resetUserConnections(t *testing.T) {
 			var buf bytes.Buffer
 
 			realtime := &ConnectionResetterMock{
-				ResetConnectionsFunc: func(context.Context, []xid.ID, []string) error {
+				ResetConnectionsFunc: func(ctx context.Context, _ []xid.ID, _ []string) error {
+					// the request is gone, but the reset runs with its own deadline.
+					assert.NoError(t, ctx.Err())
+
+					_, ok := ctx.Deadline()
+					assert.True(t, ok)
+
 					return c.ResetErr
 				},
 			}
 			hdl := Handler{log: slog.New(slog.NewTextHandler(&buf, nil)), realtime: realtime}
 
-			// the request is gone, but the reset still runs.
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
 
@@ -627,7 +632,6 @@ func Test_Handler_resetUserConnections(t *testing.T) {
 
 			rr := realtime.ResetConnectionsCalls()
 			require.Len(t, rr, 1)
-			assert.NoError(t, rr[0].Ctx.Err())
 			assert.Empty(t, rr[0].DocumentIDs)
 			assert.Equal(t, []string{"u1"}, rr[0].UserIDs)
 
