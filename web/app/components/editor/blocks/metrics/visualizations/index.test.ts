@@ -905,6 +905,16 @@ describe("yAxisLabelFormatter", () => {
 		).toBe("2e-7%")
 	})
 
+	it("rounds a value whose shifted form is large", ({ expect }) => {
+		expect(
+			yAxisLabelFormatter(
+				{ type: VisualizationMiscUnit.Percent0to100 },
+				45.985516687982596,
+				14,
+			),
+		).toBe("45.9855166879826%")
+	})
+
 	it("keeps every digit of a value too large to hold more decimals", ({
 		expect,
 	}) => {

@@ -114,12 +114,14 @@ function roundDecimal(num: number, decimals: number) {
 	if (!Number.isFinite(num)) {
 		return num
 	}
-	const shifted = shiftDecimal(Math.abs(num), decimals)
-	// Above 2^52 the value has no more decimals than requested; rounding there
-	// would lose the last digit. Also covers Infinity.
-	if (shifted > 2 ** 52) {
+	// A value with no more decimals than requested is already rounded, and
+	// shifting a large one past 2^53 would change its last digit.
+	const [mantissa = "", exp = "0"] = num.toExponential().split("e")
+	const fractionDigits = mantissa.replace(/^-?\d\.?/, "").length - Number(exp)
+	if (fractionDigits <= decimals) {
 		return num
 	}
+	const shifted = shiftDecimal(Math.abs(num), decimals)
 	const rounded = shiftDecimal(Math.round(shifted), -decimals)
 	return num < 0 ? -rounded : rounded
 }
