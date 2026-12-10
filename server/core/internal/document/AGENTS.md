@@ -10,9 +10,6 @@ Cross-service storage rules (Hocuspocus, Yjs) live in
 - **The main branch is identified by its `default` flag, not its name**: the
   tree join keys on it, and `Document.ApplyBranchUpdate` refuses to rename
   it. `NewDocument` and `Duplicate` set `Default: true`; forks must not.
-- **Maintainers accumulate.** The `maintainers` field on a branch update is
-  who edited in that persist; `UpsertDocumentMaintainers` only adds. There
-  is no removal path.
 - **Duplication copies, never shares**: `Document.Duplicate` regenerates
   every block uid, rewrites image/file `src` paths to the new document (the
   file id is read off the src), and returns old→new maps for files (copied

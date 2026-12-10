@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/apps/github"
 	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/edit"
@@ -418,6 +419,7 @@ func Test_NewDeps(t *testing.T) {
 		applier  = &EditApplierMock{}
 		tree     = &TreeNotifierMock{}
 		tags     = &TagNotifierMock{}
+		maint    = &MaintainersNotifierMock{}
 		offload  = &offloadReaderMock{}
 		bases    = &BaseStoreMock{}
 		wc       = webchange.NewClient("", "")
@@ -431,7 +433,7 @@ func Test_NewDeps(t *testing.T) {
 
 	queue := &SearchQueueMock{}
 
-	d := NewDeps(slog.New(slog.DiscardHandler), db, searcher, queue, runners, gh, wc, hookMan, varMan, applier, tree, tags, offload, bases, "org", _testActor)
+	d := NewDeps(slog.New(slog.DiscardHandler), db, searcher, queue, runners, gh, wc, hookMan, varMan, applier, tree, tags, maint, offload, bases, "org", _testActor)
 	require.NotNil(t, d)
 
 	assert.NotNil(t, d.log)
@@ -446,6 +448,7 @@ func Test_NewDeps(t *testing.T) {
 	assert.Same(t, applier, d.applier)
 	assert.Same(t, tree, d.tree)
 	assert.Same(t, tags, d.tags)
+	assert.Same(t, maint, d.maintainers)
 	assert.Same(t, offload, d.offload)
 	assert.Same(t, bases, d.bases)
 	assert.Equal(t, "org", d.orgID)
@@ -1663,7 +1666,7 @@ func Test_input_CreateDocument(t *testing.T) {
 		Inserts  int
 		Records  int
 		Entries  int
-		Upserts  int
+		Rules    int
 		Commits  int
 		Jobs     int
 		Notifies int
@@ -1678,7 +1681,7 @@ func Test_input_CreateDocument(t *testing.T) {
 		}
 	}
 
-	stubTx := func(insertErr, recordErr, entryErr, upsertErr, commitErr error) *TxMock {
+	stubTx := func(insertErr, recordErr, entryErr, rulesErr, commitErr error) *TxMock {
 		return &TxMock{
 			InsertDocumentFunc: func(context.Context, document.Document) error {
 				return insertErr
@@ -1689,8 +1692,8 @@ func Test_input_CreateDocument(t *testing.T) {
 			InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
 				return entryErr
 			},
-			UpsertDocumentMaintainersFunc: func(context.Context, xid.ID, string, []string) error {
-				return upsertErr
+			ReplaceDocumentRulesFunc: func(context.Context, access.Rules, string) error {
+				return rulesErr
 			},
 			CommitFunc: func() error { return commitErr },
 		}
@@ -1740,25 +1743,30 @@ func Test_input_CreateDocument(t *testing.T) {
 
 			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Err: assert.AnError}
 		}(),
-		"Error returned by Tx.UpsertDocumentMaintainers": func() tcase {
+		"Error returned by Tx.ReplaceDocumentRules": func() tcase {
 			tx := stubTx(nil, nil, nil, assert.AnError, nil)
 
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Upserts: 1, Err: assert.AnError}
+			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Rules: 1, Err: assert.AnError}
 		}(),
 		"Error returned by SearchQueue.Enqueue": func() tcase {
 			tx := stubTx(nil, nil, nil, nil, nil)
 
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(assert.AnError), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Upserts: 1, Jobs: 1, Err: assert.AnError}
+			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(assert.AnError), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Rules: 1, Jobs: 1, Err: assert.AnError}
 		}(),
 		"Error returned by Tx.Commit": func() tcase {
 			tx := stubTx(nil, nil, nil, nil, assert.AnError)
 
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Upserts: 1, Commits: 1, Jobs: 1, Err: assert.AnError}
+			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Rules: 1, Commits: 1, Jobs: 1, Err: assert.AnError}
 		}(),
 		"Every write lands together": func() tcase {
 			tx := stubTx(nil, nil, nil, nil, nil)
 
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Upserts: 1, Commits: 1, Jobs: 1, Notifies: 1}
+			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Begins: 1, Inserts: 1, Records: 1, Entries: 1, Rules: 1, Commits: 1, Jobs: 1, Notifies: 1}
+		}(),
+		"Nested document inherits its rules": func() tcase {
+			tx := stubTx(nil, nil, nil, nil, nil)
+
+			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Parent: null.ValueFrom(xid.New()), Exists: 1, Begins: 1, Inserts: 1, Records: 1, Entries: 1, Commits: 1, Jobs: 1, Notifies: 1}
 		}(),
 	}
 
@@ -1794,7 +1802,13 @@ func Test_input_CreateDocument(t *testing.T) {
 			}
 
 			assert.Len(t, c.Tx.InsertDocumentCalls(), c.Inserts)
-			assert.Len(t, c.Tx.UpsertDocumentMaintainersCalls(), c.Upserts)
+			rr := c.Tx.ReplaceDocumentRulesCalls()
+			require.Len(t, rr, c.Rules)
+
+			if c.Rules != 0 {
+				assert.Equal(t, access.CreatorRules(doc.ID, "user"), rr[0].Rules)
+				assert.Equal(t, "org", rr[0].OrganizationID)
+			}
 
 			recordCallsList := c.Tx.RecordDocumentBranchHistoryEntryCalls()
 			require.Len(t, recordCallsList, c.Records)
@@ -1975,6 +1989,7 @@ func Test_input_MoveDocument(t *testing.T) {
 		Cycles   int
 		Updates  int
 		Notifies int
+		Moves    int
 		Err      error
 	}{
 		"Error returned by db.CheckDocumentExists": {
@@ -2019,6 +2034,7 @@ func Test_input_MoveDocument(t *testing.T) {
 			Cycles:   1,
 			Updates:  1,
 			Notifies: 2,
+			Moves:    1,
 		},
 		// the document already sat at the root, so one subtree changes.
 		"A move to the root has no destination to check": {
@@ -2033,7 +2049,10 @@ func Test_input_MoveDocument(t *testing.T) {
 			t.Parallel()
 
 			tree := &TreeNotifierMock{}
-			inp := testDeps(c.DB, nil, tree).newInput(t.Context(), NameUpdateDocument)
+			maintainers := &MaintainersNotifierMock{}
+			d := testDeps(c.DB, nil, tree)
+			d.maintainers = maintainers
+			inp := d.newInput(t.Context(), NameUpdateDocument)
 
 			err := inp.MoveDocument(&document.Document{ID: docID, BranchID: branchID}, c.Parent)
 			testutil.AssertEqualError(t, c.Err, err)
@@ -2043,6 +2062,14 @@ func Test_input_MoveDocument(t *testing.T) {
 			assert.Len(t, c.DB.CheckDocumentCycleCalls(), c.Cycles)
 			assert.Len(t, c.DB.UpdateDocumentParentIDCalls(), c.Updates)
 			assert.Len(t, tree.NotifyTreeChangeCalls(), c.Notifies)
+
+			mm := maintainers.NotifyMaintainersChangeCalls()
+			require.Len(t, mm, c.Moves)
+
+			for _, m := range mm {
+				assert.Equal(t, "org", m.OrganizationID)
+				assert.Equal(t, []xid.ID{docID}, m.DocumentIDs)
+			}
 		})
 	}
 }

@@ -43,7 +43,9 @@ export interface BranchUpdate {
 	name: string
 	icon: string
 	content: unknown
-	maintainers: string[]
+	// authors is who changed the content, title or icon in this update,
+	// the latest last.
+	authors: string[]
 	editors: Editor[]
 	// renamer is who changed the title in this update, if anyone did.
 	renamer: Editor | null
@@ -104,6 +106,7 @@ export interface CoreClient {
 	): Promise<void>
 	initializeOrganization(organizationId: string): Promise<void>
 	teardownOrganization(organizationId: string): Promise<void>
+	leaveOrganization(organizationId: string, userId: string): Promise<void>
 	fetchBranches(documentId: string): Promise<BranchSummary[]>
 	fetchBranchContent(
 		documentId: string,
@@ -166,6 +169,12 @@ export function createCoreClient(
 		async teardownOrganization(organizationId) {
 			await http.post(
 				internal`/organizations/${organizationId}/teardown`,
+			)
+		},
+
+		async leaveOrganization(organizationId, userId) {
+			await http.post(
+				internal`/organizations/${organizationId}/members/${userId}/leave`,
 			)
 		},
 

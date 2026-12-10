@@ -28,6 +28,27 @@ func (a *agent) FetchOrganizationMembers(ctx context.Context, organizationID str
 	return userIDs, nil
 }
 
+// FetchOrganizationOwners retrieves the user IDs of the members who own an
+// organization, in the order they joined it.
+func (a *agent) FetchOrganizationOwners(ctx context.Context, organizationID string) ([]string, error) {
+	q, args := a.builder.Select("fk_user_id").
+		From("organization_members").
+		Where(sq.Eq{
+			"fk_organization_id": organizationID,
+			"role":               org.RoleAdmin,
+		}).
+		OrderBy("created_at", "id").
+		MustSql()
+
+	userIDs := []string{}
+
+	if err := sqlx.SelectContext(ctx, a.sql, &userIDs, q, args...); err != nil {
+		return nil, err
+	}
+
+	return userIDs, nil
+}
+
 // CheckOrganizationMember checks if a user is a member of an organization.
 func (a *agent) CheckOrganizationMember(ctx context.Context, organizationID, userID string) (bool, error) {
 	q, args := a.builder.Select("1").

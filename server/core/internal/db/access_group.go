@@ -114,6 +114,29 @@ func (a *agent) UpdateAccessGroup(ctx context.Context, g group.Group) error {
 	return nil
 }
 
+// FetchGroupMaintainedDocumentIDs retrieves the documents whose rules
+// make an access group a maintainer.
+func (a *agent) FetchGroupMaintainedDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error) {
+	q, args := a.builder.Select("documents.id").
+		From("documents").
+		Join("document_group_grants ON document_group_grants.fk_document_id = documents.id").
+		Where(sq.Eq{
+			"document_group_grants.fk_group_id": id,
+			"document_group_grants.maintainer":  true,
+			"documents.fk_organization_id":      organizationID,
+		}).
+		OrderBy("documents.id").
+		MustSql()
+
+	ids := []xid.ID{}
+
+	if err := sqlx.SelectContext(ctx, a.sql, &ids, q, args...); err != nil {
+		return nil, err
+	}
+
+	return ids, nil
+}
+
 // ReplaceAccessGroupMembers makes the given users the only members of an
 // access group. Every user must be a member of the group's organization,
 // and appear once. A group that is the only admin or the only maintainer

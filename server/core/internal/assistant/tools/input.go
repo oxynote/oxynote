@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/apps/github"
 	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/edit"
@@ -127,6 +128,10 @@ type Deps struct {
 	// a tag or what carries it.
 	tags TagNotifier
 
+	// maintainers notifies the clients of a moved document that its
+	// maintainers changed.
+	maintainers MaintainersNotifier
+
 	// offload retrieves results parked outside the conversation.
 	offload OffloadReader
 
@@ -158,6 +163,7 @@ func NewDeps(
 	applier EditApplier,
 	tree TreeNotifier,
 	tags TagNotifier,
+	maintainers MaintainersNotifier,
 	offload OffloadReader,
 	bases BaseStore,
 	orgID string,
@@ -180,6 +186,7 @@ func NewDeps(
 		applier:         applier,
 		tree:            tree,
 		tags:            tags,
+		maintainers:     maintainers,
 		offload:         offload,
 		bases:           bases,
 		orgID:           orgID,
@@ -576,9 +583,9 @@ func (i *input) FetchDocumentChildren(parentID null.Value[xid.ID]) (document.Sum
 	return children, nil
 }
 
-// CreateDocument inserts the document, its first history entry,
-// its maintainer row and its search job in one transaction,
-// after checking the parent exists.
+// CreateDocument inserts the document, its first history entry, a copy
+// of its parent's rules and its search job in one transaction, after
+// checking the parent exists.
 func (i *input) CreateDocument(doc document.Document) error {
 	if doc.ParentID.Valid {
 		if err := i.db.CheckDocumentExists(i.ctx, doc.ParentID.V, i.orgID); err != nil {
@@ -615,10 +622,11 @@ func (i *input) CreateDocument(doc document.Document) error {
 		return fmt.Errorf("recording the creation: %w", err)
 	}
 
-	// mirror the HTTP create path: whoever asked for the document
-	// becomes its first maintainer so they own it from the start.
-	if err := tx.UpsertDocumentMaintainers(i.ctx, doc.ID, i.orgID, []string{i.UserID()}); err != nil {
-		return fmt.Errorf("upserting maintainers: %w", err)
+	// a nested document inherits its parent's rules.
+	if !doc.ParentID.Valid {
+		if err := tx.ReplaceDocumentRules(i.ctx, access.CreatorRules(doc.ID, i.UserID()), i.orgID); err != nil {
+			return fmt.Errorf("setting the rules: %w", err)
+		}
 	}
 
 	// without this the document is invisible to search until someone
@@ -705,9 +713,14 @@ func (i *input) MoveDocument(doc *document.Document, parentID null.Value[xid.ID]
 	}
 
 	// the move changes the shape of both subtrees; when they are the
-	// same one, one notification covers it.
+	// same one, one notification covers it. A document that inherits
+	// takes its new parent's maintainers.
 	if doc.ParentID != parentID {
 		i.notifyTreeChange(doc.ParentID)
+
+		if i.maintainers != nil {
+			i.maintainers.NotifyMaintainersChange(i.ctx, i.orgID, doc.ID)
+		}
 	}
 
 	i.notifyTreeChange(parentID)
@@ -1559,9 +1572,8 @@ type Tx interface {
 	// InsertDocument should create a new document. Used by create_document.
 	InsertDocument(ctx context.Context, doc document.Document) error
 
-	// UpsertDocumentMaintainers should add the given user ids to a
-	// document's maintainer set. Used by create_document.
-	UpsertDocumentMaintainers(ctx context.Context, documentID xid.ID, organizationID string, maintainerIDs []string) error
+	// ReplaceDocumentRules should replace the access rules of a document.
+	ReplaceDocumentRules(ctx context.Context, rules access.Rules, organizationID string) error
 
 	// DeleteDocument should remove a document and report the ids of the
 	// document and of every cascade-deleted descendant. Used by
@@ -1688,6 +1700,17 @@ type TreeNotifier interface {
 	// organizationID. Implementations must be safe to call
 	// concurrently.
 	NotifyTreeChange(organizationID string, parentID null.Value[xid.ID])
+}
+
+// MaintainersNotifier tells connected clients to refetch the maintainers
+// of documents.
+//
+//go:generate ../../../scripts/codegen/mock -t internal MaintainersNotifier maintainers_notifier
+type MaintainersNotifier interface {
+	// NotifyMaintainersChange should tell the clients of each document,
+	// and of every document that inherits its rules, that its
+	// maintainers changed.
+	NotifyMaintainersChange(ctx context.Context, organizationID string, documentIDs ...xid.ID)
 }
 
 // TagNotifier tells connected clients to refresh the tag tree and a

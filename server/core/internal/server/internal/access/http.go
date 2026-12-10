@@ -17,6 +17,10 @@ import (
 type Handler struct {
 	log *slog.Logger
 	db  DB
+
+	maintainers struct {
+		changeCallback func(ctx context.Context, organizationID string, documentID xid.ID)
+	}
 }
 
 // NewHandler creates a new access rule handling instance.
@@ -116,6 +120,8 @@ func (h *Handler) UpdateDocumentRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.NotifyMaintainersChange(r.Context(), session.ActiveOrganizationID, id)
+
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
 }
 
@@ -148,6 +154,8 @@ func (h *Handler) DeleteDocumentRules(w http.ResponseWriter, r *http.Request) {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
+
+	h.NotifyMaintainersChange(r.Context(), session.ActiveOrganizationID, id)
 
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
 }
@@ -193,4 +201,8 @@ type DB interface {
 
 	// ClearDocumentRules should remove a document's own access rules.
 	ClearDocumentRules(ctx context.Context, documentID xid.ID, organizationID string) error
+
+	// FetchInheritingDocumentIDs should retrieve the IDs of a document
+	// and of every document below it that follows the same rules.
+	FetchInheritingDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
 }

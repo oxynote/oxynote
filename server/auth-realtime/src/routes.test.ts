@@ -1072,7 +1072,7 @@ describe("createRoutes", () => {
 			expect(documentId).toBe("doc1")
 			expect(branchId).toBe("b1")
 			expect(update?.system).toBe(true)
-			expect(update?.maintainers).toEqual([])
+			expect(update?.authors).toEqual([])
 		})
 
 		it("leaves nothing to mirror when the branch has no open document", async ({

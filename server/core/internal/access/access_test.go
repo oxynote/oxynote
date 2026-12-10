@@ -227,6 +227,22 @@ func Test_NewRules(t *testing.T) {
 	}
 }
 
+func Test_CreatorRules(t *testing.T) {
+	t.Parallel()
+
+	documentID := xid.New()
+
+	assert.Equal(t, Rules{
+		SourceDocumentID: documentID,
+		Everyone:         RoleEditor,
+		Grants: []Grant{{
+			Subject:    Subject{Type: SubjectUser, ID: "user-1"},
+			Role:       RoleAdmin,
+			Maintainer: true,
+		}},
+	}, CreatorRules(documentID, "user-1"))
+}
+
 func Test_Rules_roleFor(t *testing.T) {
 	t.Parallel()
 

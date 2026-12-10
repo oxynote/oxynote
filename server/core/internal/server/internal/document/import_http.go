@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/markdown"
@@ -173,6 +174,13 @@ func (h *Handler) insertDocumentsTx(
 		entry := activity.NewDocumentCreated(activity.UserActor(session.UserID), doc)
 
 		if err = h.insertDocument(ctx, tx, doc, entry, null.Value[xid.ID]{}, nil, session); err != nil {
+			return err
+		}
+	}
+
+	// the other documents sit below the first, so they inherit its rules.
+	if !docs[0].ParentID.Valid {
+		if err = tx.ReplaceDocumentRules(ctx, access.CreatorRules(docs[0].ID, session.UserID), session.ActiveOrganizationID); err != nil {
 			return err
 		}
 	}

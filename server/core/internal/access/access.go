@@ -67,6 +67,10 @@ var (
 	// inherit, since there is nothing to inherit from.
 	ErrTopLevelRules = errutil.New(http.StatusConflict, "document_access.top_level_rules", "a top-level document must keep its own rules")
 
+	// ErrRulesChanged is returned when the rules a moved document follows
+	// keep changing while the move copies them.
+	ErrRulesChanged = errutil.New(http.StatusConflict, "document_access.rules_changed", "the access rules changed during the move, try again")
+
 	// ErrForbidden is returned when a member who is not an admin of the
 	// document changes its rules.
 	ErrForbidden = errutil.New(http.StatusForbidden, "document_access.forbidden", "only admins can change the access rules")
@@ -191,7 +195,7 @@ func (g Grant) validate() error {
 type Rules struct {
 	// SourceDocumentID specifies the document that owns the rules: the
 	// document itself or its nearest ancestor with rules. It is zero when
-	// none has them; then everyone is an editor.
+	// none has them; then the document is hidden from everyone but owners.
 	SourceDocumentID xid.ID `json:"sourceDocumentId"`
 
 	// Everyone specifies the role every member of the organization holds.
@@ -214,6 +218,20 @@ func NewRules(inp RulesInput, documentID xid.ID) (Rules, error) {
 		Everyone:         inp.Everyone,
 		Grants:           inp.Grants,
 	}, nil
+}
+
+// CreatorRules returns the rules a new top-level document starts with:
+// everyone is an editor, and its creator is admin and maintainer.
+func CreatorRules(documentID xid.ID, creatorID string) Rules {
+	return Rules{
+		SourceDocumentID: documentID,
+		Everyone:         RoleEditor,
+		Grants: []Grant{{
+			Subject:    Subject{Type: SubjectUser, ID: creatorID},
+			Role:       RoleAdmin,
+			Maintainer: true,
+		}},
+	}
 }
 
 // roleFor returns the role the caller holds: the highest of Everyone and
@@ -301,6 +319,19 @@ func (c Caller) isSubject(s Subject) bool {
 	default:
 		return false
 	}
+}
+
+// Departure lists the documents whose rules lost a member who left the
+// organization.
+type Departure struct {
+	// MaintainedIDs specifies the documents the member maintained.
+	MaintainedIDs []xid.ID
+
+	// NoMaintainerIDs specifies the documents left without a maintainer.
+	NoMaintainerIDs []xid.ID
+
+	// NoAdminIDs specifies the documents left without an admin.
+	NoAdminIDs []xid.ID
 }
 
 // RulesInput is the input for giving a document its own rules.
