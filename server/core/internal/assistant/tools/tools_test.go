@@ -11,7 +11,6 @@ import (
 
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
 	"github.com/stretchr/testify/assert"
@@ -62,7 +61,7 @@ func allToolNames() []Name {
 func Test_New(t *testing.T) {
 	t.Parallel()
 
-	s := New(testDeps(nil, nil, nil), org.RoleOwner)
+	s := New(testDeps(nil, nil, nil))
 	require.NotNil(t, s)
 
 	// every tool the model is told about has to be reachable by the
@@ -86,9 +85,6 @@ func Test_New(t *testing.T) {
 		require.True(t, ok, "the registry holds an unexpected %T", it)
 
 		tr := et.info.Traits
-
-		// a tool without a known role is offered to nobody.
-		assert.Contains(t, []org.Role{org.RoleMember, org.RoleOwner}, tr.Role, "%s names no known role", name)
 
 		tl, derr := et.reg.decode(json.RawMessage(requiredArgs(t, name)))
 		require.NoError(t, derr)
@@ -124,35 +120,12 @@ func Test_New(t *testing.T) {
 		// a batch of text edits is not consent to delete.
 		assert.Equal(t, tr.Destructive, c.destructive, "%s gate destructive flag", name)
 	}
-
-	// a member's set keeps exactly the tools a member may call, on every
-	// surface it feeds. Each group the model can load keeps one, so
-	// loading one is never empty.
-	ms := New(testDeps(nil, nil, nil), org.RoleMember)
-
-	kept := 0
-
-	for _, e := range s.Entries() {
-		_, ok := ms.tools[e.Info.Name]
-		assert.Equal(t, e.Info.Traits.Role == org.RoleMember, ok, "%s kept=%v in a member's set", e.Info.Name, ok)
-
-		if ok {
-			kept++
-		}
-	}
-
-	assert.Len(t, ms.Tools(), kept)
-	assert.Len(t, ms.Entries(), kept)
-
-	for group := range s.Grouped() {
-		assert.NotEmpty(t, ms.Grouped()[group], "group %s is empty in a member's set", group)
-	}
 }
 
 func Test_Set_Entries(t *testing.T) {
 	t.Parallel()
 
-	s := New(testDeps(nil, nil, nil), org.RoleOwner)
+	s := New(testDeps(nil, nil, nil))
 
 	entries := s.Entries()
 	require.Len(t, entries, len(allToolNames()))
@@ -255,17 +228,17 @@ func Test_Set_Entry(t *testing.T) {
 			Name: NameGetDocument,
 		},
 		"Unknown name": {
-			Set:  New(testDeps(nil, nil, nil), org.RoleOwner),
+			Set:  New(testDeps(nil, nil, nil)),
 			Name: "not_a_tool",
 		},
 		"Registered read tool": {
-			Set:    New(testDeps(nil, nil, nil), org.RoleOwner),
+			Set:    New(testDeps(nil, nil, nil)),
 			Name:   NameGetDocument,
 			Result: NameGetDocument,
 			Found:  true,
 		},
 		"Registered write tool comes back ungated": {
-			Set:    New(testDeps(nil, nil, nil), org.RoleOwner),
+			Set:    New(testDeps(nil, nil, nil)),
 			Name:   NameDeleteDocument,
 			Result: NameDeleteDocument,
 			Found:  true,
@@ -296,7 +269,7 @@ func Test_Set_Entry(t *testing.T) {
 func Test_Set_Tools(t *testing.T) {
 	t.Parallel()
 
-	ts := New(testDeps(nil, nil, nil), org.RoleOwner).Tools()
+	ts := New(testDeps(nil, nil, nil)).Tools()
 	require.Len(t, ts, len(allToolNames()))
 
 	got := make([]Name, 0, len(ts))
@@ -316,7 +289,7 @@ func Test_Set_Tools(t *testing.T) {
 func Test_Set_Grouped(t *testing.T) {
 	t.Parallel()
 
-	s := New(testDeps(nil, nil, nil), org.RoleOwner)
+	s := New(testDeps(nil, nil, nil))
 
 	got := map[Group][]Name{}
 
@@ -412,7 +385,7 @@ func Test_Set_Label(t *testing.T) {
 				db = stubDocumentDB()
 			}
 
-			s := New(testDeps(db, nil, nil), org.RoleOwner)
+			s := New(testDeps(db, nil, nil))
 
 			got := s.Label(t.Context(), c.Name, json.RawMessage(c.Args))
 			assert.Equal(t, c.Result, got)
@@ -427,7 +400,7 @@ func Test_Set_Label(t *testing.T) {
 func Test_Set_WriteNames(t *testing.T) {
 	t.Parallel()
 
-	s := New(testDeps(nil, nil, nil), org.RoleOwner)
+	s := New(testDeps(nil, nil, nil))
 
 	got := s.WriteNames()
 

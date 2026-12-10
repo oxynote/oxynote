@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
@@ -42,7 +42,7 @@ func Test_listTags_Info(t *testing.T) {
 
 	info := listTags{}.Info()
 
-	assert.Equal(t, Traits{Group: GroupTags, Role: org.RoleMember}, info.Traits)
+	assert.Equal(t, Traits{Group: GroupTags}, info.Traits)
 
 	assert.Equal(t, NameListTags, info.Name)
 	assert.NotEmpty(t, info.Description)
@@ -138,7 +138,7 @@ func Test_createTag_Info(t *testing.T) {
 
 	info := createTag{}.Info()
 
-	assert.Equal(t, Traits{Write: true, Group: GroupTags, Role: org.RoleOwner}, info.Traits)
+	assert.Equal(t, Traits{Write: true, Group: GroupTags}, info.Traits)
 
 	assert.Equal(t, NameCreateTag, info.Name)
 	assert.NotEmpty(t, info.Description)
@@ -177,10 +177,31 @@ func Test_createTag_Summary(t *testing.T) {
 	t.Parallel()
 
 	// a tag that does not exist yet has no id to name, and no document.
-	got, err := createTag{Name: "Release", ColorName: "blue"}.Summary(&InputMock{})
-	require.NoError(t, err)
+	cc := map[string]struct {
+		Input *InputMock
+		Err   error
+	}{
+		"Error returned by Input.AllowsResourceManaging": {
+			Input: refuseResource(&InputMock{}, access.ResourceTags),
+			Err:   assert.AnError,
+		},
+		"Successful summary": {Input: &InputMock{}},
+	}
 
-	assert.Equal(t, ActionSummary{Tool: NameCreateTag, Summary: "Create tag Release (blue)"}, got)
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := createTag{Name: "Release", ColorName: "blue"}.Summary(c.Input)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, ActionSummary{Tool: NameCreateTag, Summary: "Create tag Release (blue)"}, got)
+		})
+	}
 }
 
 func Test_createTag_Exec(t *testing.T) {
@@ -251,7 +272,7 @@ func Test_updateTag_Info(t *testing.T) {
 
 	info := updateTag{}.Info()
 
-	assert.Equal(t, Traits{Write: true, Idempotent: true, Group: GroupTags, Role: org.RoleOwner}, info.Traits)
+	assert.Equal(t, Traits{Write: true, Idempotent: true, Group: GroupTags}, info.Traits)
 
 	assert.Equal(t, NameUpdateTag, info.Name)
 	assert.NotEmpty(t, info.Description)
@@ -294,22 +315,30 @@ func Test_updateTag_Summary(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Input  *InputMock
-		Tool   updateTag
-		Result ActionSummary
-		Err    error
+		Input   *InputMock
+		Tool    updateTag
+		Fetches int
+		Result  ActionSummary
+		Err     error
 	}{
+		"Error returned by Input.AllowsResourceManaging": {
+			Input: refuseResource(stubTagInput(), access.ResourceTags),
+			Tool:  updateTag{TagID: _testTagID, Name: "Release"},
+			Err:   assert.AnError,
+		},
 		"Error returned by Input.FetchTag": {
 			Input: &InputMock{
 				FetchTagFunc: func(xid.ID) (*tag.Summary, error) { return nil, assert.AnError },
 			},
-			Tool: updateTag{TagID: _unknownTagID, Name: "Release"},
-			Err:  assert.AnError,
+			Tool:    updateTag{TagID: _unknownTagID, Name: "Release"},
+			Fetches: 1,
+			Err:     assert.AnError,
 		},
 		"Rename and move": {
-			Input:  stubTagInput(),
-			Tool:   updateTag{TagID: _testTagID, Name: "Release", SortIndex: null.ValueFrom(0)},
-			Result: ActionSummary{Tool: NameUpdateTag, Summary: `Rename Production to "Release" and move it to position 1`},
+			Input:   stubTagInput(),
+			Tool:    updateTag{TagID: _testTagID, Name: "Release", SortIndex: null.ValueFrom(0)},
+			Fetches: 1,
+			Result:  ActionSummary{Tool: NameUpdateTag, Summary: `Rename Production to "Release" and move it to position 1`},
 		},
 	}
 
@@ -321,8 +350,11 @@ func Test_updateTag_Summary(t *testing.T) {
 			testutil.AssertEqualError(t, c.Err, err)
 
 			ff := c.Input.FetchTagCalls()
-			require.Len(t, ff, 1)
-			assert.Equal(t, c.Tool.TagID, ff[0].TagID)
+			require.Len(t, ff, c.Fetches)
+
+			for _, f := range ff {
+				assert.Equal(t, c.Tool.TagID, f.TagID)
+			}
 
 			if err != nil {
 				return
@@ -505,7 +537,7 @@ func Test_deleteTag_Info(t *testing.T) {
 	info := deleteTag{}.Info()
 
 	// a delete stays outside any "approve all" answer.
-	assert.Equal(t, Traits{Write: true, Destructive: true, Group: GroupTags, Role: org.RoleOwner}, info.Traits)
+	assert.Equal(t, Traits{Write: true, Destructive: true, Group: GroupTags}, info.Traits)
 
 	assert.Equal(t, NameDeleteTag, info.Name)
 	assert.Contains(t, info.Description, "cannot be restored")
@@ -536,27 +568,35 @@ func Test_deleteTag_Summary(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Input  *InputMock
-		Result string
-		Err    error
+		Input   *InputMock
+		Fetches int
+		Result  string
+		Err     error
 	}{
+		"Error returned by Input.AllowsResourceManaging": {
+			Input: refuseResource(stubTagInput(), access.ResourceTags),
+			Err:   assert.AnError,
+		},
 		"Error returned by Input.FetchTag": {
 			Input: &InputMock{
 				FetchTagFunc: func(xid.ID) (*tag.Summary, error) { return nil, assert.AnError },
 			},
-			Err: assert.AnError,
+			Fetches: 1,
+			Err:     assert.AnError,
 		},
 		// the delete takes the tag off every document carrying it, so
 		// the card says how many.
 		"Tag carried by a document": {
-			Input:  stubTagInput(),
-			Result: "Delete tag Production and take it off the 1 page carrying it",
+			Input:   stubTagInput(),
+			Fetches: 1,
+			Result:  "Delete tag Production and take it off the 1 page carrying it",
 		},
 		"Tag carried by nothing": {
 			Input: &InputMock{
 				FetchTagFunc: func(xid.ID) (*tag.Summary, error) { return &stubTagTree()[1], nil },
 			},
-			Result: "Delete tag Staging",
+			Fetches: 1,
+			Result:  "Delete tag Staging",
 		},
 	}
 
@@ -567,7 +607,7 @@ func Test_deleteTag_Summary(t *testing.T) {
 			got, err := deleteTag{TagID: _testTagID}.Summary(c.Input)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			require.Len(t, c.Input.FetchTagCalls(), 1)
+			require.Len(t, c.Input.FetchTagCalls(), c.Fetches)
 
 			if err != nil {
 				return
@@ -621,7 +661,7 @@ func Test_setTagAssignment_Info(t *testing.T) {
 
 	info := setTagAssignment{}.Info()
 
-	assert.Equal(t, Traits{Write: true, Idempotent: true, Group: GroupTags, Role: org.RoleOwner}, info.Traits)
+	assert.Equal(t, Traits{Write: true, Idempotent: true, Group: GroupTags}, info.Traits)
 
 	assert.Equal(t, NameSetTagAssignment, info.Name)
 	assert.NotEmpty(t, info.Description)
@@ -683,6 +723,11 @@ func Test_setTagAssignment_Summary(t *testing.T) {
 		Result  ActionSummary
 		Err     error
 	}{
+		"Error returned by Input.AllowsDocumentRole": {
+			Input: refuseEditor(stubTagInput()),
+			Tool:  tool(_stubBranchID, true),
+			Err:   assert.AnError,
+		},
 		"Error returned by Input.FetchBranch": {
 			Input: &InputMock{
 				FetchBranchFunc: func(xid.ID, xid.ID) (*document.Document, error) { return nil, assert.AnError },

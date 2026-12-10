@@ -14,10 +14,11 @@ import (
 
 	sdkauth "github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
-	"github.com/oxynote/oxynote/server/core/internal/org"
+	"github.com/rs/xid"
 )
 
 // OAuth scopes the MCP surface understands. auth-realtime advertises
@@ -76,6 +77,7 @@ type Handler struct {
 	log     *slog.Logger
 	man     Manager
 	db      DB
+	access  AccessManager
 	handler http.Handler
 	version string
 }
@@ -85,6 +87,7 @@ func NewHandler(
 	log *slog.Logger,
 	man Manager,
 	db DB,
+	accessMan AccessManager,
 	client *http.Client,
 	opts Options,
 ) (*Handler, error) {
@@ -101,6 +104,7 @@ func NewHandler(
 		log:     log.With("component", "mcp-handler"),
 		man:     man,
 		db:      db,
+		access:  accessMan,
 		version: opts.Version,
 	}
 
@@ -157,7 +161,16 @@ type Manager interface {
 	// ToolSet should build the tool registry scoped to the organization
 	// and the actor working in it, holding only the tools the given role
 	// may call.
-	ToolSet(orgID string, actor activity.Actor, role org.Role) *tools.Set
+	ToolSet(orgID string, actor activity.Actor) *tools.Set
+}
+
+// AccessManager reads which documents the user can view.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal AccessManager access_manager
+type AccessManager interface {
+	// FetchDocumentRoles should return the role of every document a
+	// member is shown.
+	FetchDocumentRoles(ctx context.Context, userID, organizationID string) (map[xid.ID]access.Role, error)
 }
 
 // DB is the persistence surface the MCP resources require. The db

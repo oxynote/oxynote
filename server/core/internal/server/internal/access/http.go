@@ -18,6 +18,7 @@ import (
 type Handler struct {
 	log      *slog.Logger
 	db       DB
+	access   Manager
 	realtime ConnectionResetter
 	tree     TreeNotifier
 	tags     TagNotifier
@@ -28,10 +29,18 @@ type Handler struct {
 }
 
 // NewHandler creates a new access rule handling instance.
-func NewHandler(log *slog.Logger, db DB, realtime ConnectionResetter, tree TreeNotifier, tags TagNotifier) *Handler {
+func NewHandler(
+	log *slog.Logger,
+	db DB,
+	accessMan Manager,
+	realtime ConnectionResetter,
+	tree TreeNotifier,
+	tags TagNotifier,
+) *Handler {
 	return &Handler{
 		log:      log.With("component", "access-handler"),
 		db:       db,
+		access:   accessMan,
 		realtime: realtime,
 		tree:     tree,
 		tags:     tags,
@@ -181,7 +190,7 @@ func (h *Handler) FetchResourceManagers(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	caller, err := auth.FetchCaller(r.Context(), h.db, session.UserID, session.ActiveOrganizationID)
+	caller, err := h.access.FetchCaller(r.Context(), session.UserID, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -274,7 +283,7 @@ func (h *Handler) resetDocumentConnections(ctx context.Context, documentID xid.I
 // fetchRules retrieves the rules a document follows and the session's
 // member they are checked for.
 func (h *Handler) fetchRules(ctx context.Context, documentID xid.ID, session auth.Session) (accessCore.Rules, accessCore.Caller, error) {
-	caller, err := auth.FetchCaller(ctx, h.db, session.UserID, session.ActiveOrganizationID)
+	caller, err := h.access.FetchCaller(ctx, session.UserID, session.ActiveOrganizationID)
 	if err != nil {
 		return accessCore.Rules{}, accessCore.Caller{}, err
 	}
@@ -310,13 +319,23 @@ func (h *Handler) notifyListChange(organizationID string) {
 	h.tags.NotifyTreeChange(organizationID)
 }
 
+// Manager reads the member a rules change is checked for, and who can
+// view a document.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal Manager manager
+type Manager interface {
+	auth.ViewerChecker
+
+	// FetchCaller should return a member of an organization with their
+	// role and access groups.
+	FetchCaller(ctx context.Context, userID, organizationID string) (accessCore.Caller, error)
+}
+
 // DB is an interface that handles communication with the access
 // database.
 //
 //go:generate ../../../../scripts/codegen/mock -t internal DB db
 type DB interface {
-	auth.CallerDB
-
 	// FetchDocumentRules should retrieve the access rules a document
 	// follows.
 	FetchDocumentRules(ctx context.Context, documentID xid.ID, organizationID string) (accessCore.Rules, error)

@@ -21,7 +21,7 @@ var _ tools.Searcher = &Searcher{}
 //
 //		// make and configure a mocked tools.Searcher
 //		mockedSearcher := &Searcher{
-//			SearchDocumentBlocksFunc: func(ctx context.Context, organizationID string, query string, limit int) ([]search.Block, error) {
+//			SearchDocumentBlocksFunc: func(ctx context.Context, organizationID string, query string, df search.DocumentFilter, limit int) ([]search.Block, error) {
 //				panic("mock out the SearchDocumentBlocks method")
 //			},
 //		}
@@ -32,7 +32,7 @@ var _ tools.Searcher = &Searcher{}
 //	}
 type Searcher struct {
 	// SearchDocumentBlocksFunc mocks the SearchDocumentBlocks method.
-	SearchDocumentBlocksFunc func(ctx context.Context, organizationID string, query string, limit int) ([]search.Block, error)
+	SearchDocumentBlocksFunc func(ctx context.Context, organizationID string, query string, df search.DocumentFilter, limit int) ([]search.Block, error)
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -44,6 +44,8 @@ type Searcher struct {
 			OrganizationID string
 			// Query is the query argument value.
 			Query string
+			// Df is the df argument value.
+			Df search.DocumentFilter
 			// Limit is the limit argument value.
 			Limit int
 		}
@@ -52,16 +54,18 @@ type Searcher struct {
 }
 
 // SearchDocumentBlocks calls SearchDocumentBlocksFunc.
-func (mock *Searcher) SearchDocumentBlocks(ctx context.Context, organizationID string, query string, limit int) ([]search.Block, error) {
+func (mock *Searcher) SearchDocumentBlocks(ctx context.Context, organizationID string, query string, df search.DocumentFilter, limit int) ([]search.Block, error) {
 	callInfo := struct {
 		Ctx            context.Context
 		OrganizationID string
 		Query          string
+		Df             search.DocumentFilter
 		Limit          int
 	}{
 		Ctx:            ctx,
 		OrganizationID: organizationID,
 		Query:          query,
+		Df:             df,
 		Limit:          limit,
 	}
 	mock.lockSearchDocumentBlocks.Lock()
@@ -74,7 +78,7 @@ func (mock *Searcher) SearchDocumentBlocks(ctx context.Context, organizationID s
 		)
 		return blocksOut, errOut
 	}
-	return mock.SearchDocumentBlocksFunc(ctx, organizationID, query, limit)
+	return mock.SearchDocumentBlocksFunc(ctx, organizationID, query, df, limit)
 }
 
 // SearchDocumentBlocksCalls gets all the calls that were made to SearchDocumentBlocks.
@@ -85,12 +89,14 @@ func (mock *Searcher) SearchDocumentBlocksCalls() []struct {
 	Ctx            context.Context
 	OrganizationID string
 	Query          string
+	Df             search.DocumentFilter
 	Limit          int
 } {
 	var calls []struct {
 		Ctx            context.Context
 		OrganizationID string
 		Query          string
+		Df             search.DocumentFilter
 		Limit          int
 	}
 	mock.lockSearchDocumentBlocks.RLock()

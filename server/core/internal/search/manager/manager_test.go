@@ -244,7 +244,7 @@ func Test_Manager_processJob(t *testing.T) {
 						require.NoError(t, man.processJob(t.Context(), c.Set[j]))
 					}
 
-					blocks, err := idx.SearchDocumentBlocks(t.Context(), "org-1", "hello runbook", 50)
+					blocks, err := idx.SearchDocumentBlocks(t.Context(), "org-1", "hello runbook", search.DocumentFilter{}, 50)
 					require.NoError(t, err)
 					require.NoError(t, idx.Close())
 

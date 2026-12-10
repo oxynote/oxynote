@@ -127,14 +127,14 @@ func (c *confirming) InvokableRun(
 	return c.run(ctx, argumentsInJSON, opts...)
 }
 
-// run runs the wrapped tool while the user may still edit. A chat outlives
-// a role change, so the role is read again before every write.
+// run runs the wrapped tool while the user is still a member. A chat
+// outlives a membership, so it is checked again before every write.
 func (c *confirming) run(
 	ctx context.Context,
 	argumentsInJSON string,
 	opts ...tool.Option,
 ) (string, error) {
-	allowed, err := c.deps.newInput(ctx, c.info.Name).HasRole(c.info.Traits.Role)
+	allowed, err := c.deps.newInput(ctx, c.info.Name).IsMember()
 	if err != nil {
 		return "", err
 	}

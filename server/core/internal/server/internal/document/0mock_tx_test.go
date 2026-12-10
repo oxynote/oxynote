@@ -33,6 +33,9 @@ var _ Tx = &TxMock{}
 //			AssignBranchTagFunc: func(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) (bool, error) {
 //				panic("mock out the AssignBranchTag method")
 //			},
+//			CanManageResourceFunc: func(ctx context.Context, resource access.Resource, userID string, organizationID string) (bool, error) {
+//				panic("mock out the CanManageResource method")
+//			},
 //			CheckDocumentCycleFunc: func(ctx context.Context, id xid.ID, parentID xid.ID, organizationID string) (bool, error) {
 //				panic("mock out the CheckDocumentCycle method")
 //			},
@@ -120,7 +123,7 @@ var _ Tx = &TxMock{}
 //			FetchRecentlyViewedDocumentsFunc: func(ctx context.Context, userID string, organizationID string, from search.ViewFrom, limit int) ([]search.RecentDocument, error) {
 //				panic("mock out the FetchRecentlyViewedDocuments method")
 //			},
-//			FetchSubtreeAccessFunc: func(ctx context.Context, id xid.ID, organizationID string) (access.Subtree, error) {
+//			FetchSubtreeAccessFunc: func(ctx context.Context, documentID xid.ID, organizationID string) (access.Subtree, error) {
 //				panic("mock out the FetchSubtreeAccess method")
 //			},
 //			FetchTagTreeFunc: func(ctx context.Context, organizationID string, userID string) (tag.Summaries, error) {
@@ -198,6 +201,9 @@ var _ Tx = &TxMock{}
 type TxMock struct {
 	// AssignBranchTagFunc mocks the AssignBranchTag method.
 	AssignBranchTagFunc func(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) (bool, error)
+
+	// CanManageResourceFunc mocks the CanManageResource method.
+	CanManageResourceFunc func(ctx context.Context, resource access.Resource, userID string, organizationID string) (bool, error)
 
 	// CheckDocumentCycleFunc mocks the CheckDocumentCycle method.
 	CheckDocumentCycleFunc func(ctx context.Context, id xid.ID, parentID xid.ID, organizationID string) (bool, error)
@@ -287,7 +293,7 @@ type TxMock struct {
 	FetchRecentlyViewedDocumentsFunc func(ctx context.Context, userID string, organizationID string, from search.ViewFrom, limit int) ([]search.RecentDocument, error)
 
 	// FetchSubtreeAccessFunc mocks the FetchSubtreeAccess method.
-	FetchSubtreeAccessFunc func(ctx context.Context, id xid.ID, organizationID string) (access.Subtree, error)
+	FetchSubtreeAccessFunc func(ctx context.Context, documentID xid.ID, organizationID string) (access.Subtree, error)
 
 	// FetchTagTreeFunc mocks the FetchTagTree method.
 	FetchTagTreeFunc func(ctx context.Context, organizationID string, userID string) (tag.Summaries, error)
@@ -369,6 +375,17 @@ type TxMock struct {
 			BranchID xid.ID
 			// TagID is the tagID argument value.
 			TagID xid.ID
+		}
+		// CanManageResource holds details about calls to the CanManageResource method.
+		CanManageResource []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Resource is the resource argument value.
+			Resource access.Resource
+			// UserID is the userID argument value.
+			UserID string
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
 		}
 		// CheckDocumentCycle holds details about calls to the CheckDocumentCycle method.
 		CheckDocumentCycle []struct {
@@ -633,8 +650,8 @@ type TxMock struct {
 		FetchSubtreeAccess []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
-			// ID is the id argument value.
-			ID xid.ID
+			// DocumentID is the documentID argument value.
+			DocumentID xid.ID
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
@@ -832,6 +849,7 @@ type TxMock struct {
 		}
 	}
 	lockAssignBranchTag                     sync.RWMutex
+	lockCanManageResource                   sync.RWMutex
 	lockCheckDocumentCycle                  sync.RWMutex
 	lockCommit                              sync.RWMutex
 	lockCopyBranchTags                      sync.RWMutex
@@ -935,6 +953,54 @@ func (mock *TxMock) AssignBranchTagCalls() []struct {
 	mock.lockAssignBranchTag.RLock()
 	calls = mock.calls.AssignBranchTag
 	mock.lockAssignBranchTag.RUnlock()
+	return calls
+}
+
+// CanManageResource calls CanManageResourceFunc.
+func (mock *TxMock) CanManageResource(ctx context.Context, resource access.Resource, userID string, organizationID string) (bool, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		Resource       access.Resource
+		UserID         string
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		Resource:       resource,
+		UserID:         userID,
+		OrganizationID: organizationID,
+	}
+	mock.lockCanManageResource.Lock()
+	mock.calls.CanManageResource = append(mock.calls.CanManageResource, callInfo)
+	mock.lockCanManageResource.Unlock()
+	if mock.CanManageResourceFunc == nil {
+		var (
+			bOut   bool
+			errOut error
+		)
+		return bOut, errOut
+	}
+	return mock.CanManageResourceFunc(ctx, resource, userID, organizationID)
+}
+
+// CanManageResourceCalls gets all the calls that were made to CanManageResource.
+// Check the length with:
+//
+//	len(mockedTx.CanManageResourceCalls())
+func (mock *TxMock) CanManageResourceCalls() []struct {
+	Ctx            context.Context
+	Resource       access.Resource
+	UserID         string
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		Resource       access.Resource
+		UserID         string
+		OrganizationID string
+	}
+	mock.lockCanManageResource.RLock()
+	calls = mock.calls.CanManageResource
+	mock.lockCanManageResource.RUnlock()
 	return calls
 }
 
@@ -2204,14 +2270,14 @@ func (mock *TxMock) FetchRecentlyViewedDocumentsCalls() []struct {
 }
 
 // FetchSubtreeAccess calls FetchSubtreeAccessFunc.
-func (mock *TxMock) FetchSubtreeAccess(ctx context.Context, id xid.ID, organizationID string) (access.Subtree, error) {
+func (mock *TxMock) FetchSubtreeAccess(ctx context.Context, documentID xid.ID, organizationID string) (access.Subtree, error) {
 	callInfo := struct {
 		Ctx            context.Context
-		ID             xid.ID
+		DocumentID     xid.ID
 		OrganizationID string
 	}{
 		Ctx:            ctx,
-		ID:             id,
+		DocumentID:     documentID,
 		OrganizationID: organizationID,
 	}
 	mock.lockFetchSubtreeAccess.Lock()
@@ -2224,7 +2290,7 @@ func (mock *TxMock) FetchSubtreeAccess(ctx context.Context, id xid.ID, organizat
 		)
 		return subtreeOut, errOut
 	}
-	return mock.FetchSubtreeAccessFunc(ctx, id, organizationID)
+	return mock.FetchSubtreeAccessFunc(ctx, documentID, organizationID)
 }
 
 // FetchSubtreeAccessCalls gets all the calls that were made to FetchSubtreeAccess.
@@ -2233,12 +2299,12 @@ func (mock *TxMock) FetchSubtreeAccess(ctx context.Context, id xid.ID, organizat
 //	len(mockedTx.FetchSubtreeAccessCalls())
 func (mock *TxMock) FetchSubtreeAccessCalls() []struct {
 	Ctx            context.Context
-	ID             xid.ID
+	DocumentID     xid.ID
 	OrganizationID string
 } {
 	var calls []struct {
 		Ctx            context.Context
-		ID             xid.ID
+		DocumentID     xid.ID
 		OrganizationID string
 	}
 	mock.lockFetchSubtreeAccess.RLock()

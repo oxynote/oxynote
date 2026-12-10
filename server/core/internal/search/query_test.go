@@ -235,7 +235,7 @@ func Test_Index_SearchDocumentBlocks(t *testing.T) {
 
 	idx, main := seedIndex(t)
 
-	blocks, err := idx.SearchDocumentBlocks(t.Context(), "org-1", "kubernetes", 10)
+	blocks, err := idx.SearchDocumentBlocks(t.Context(), "org-1", "kubernetes", DocumentFilter{}, 10)
 	require.NoError(t, err)
 	assert.Equal(t, []Block{
 		{
@@ -252,15 +252,20 @@ func Test_Index_SearchDocumentBlocks(t *testing.T) {
 	}, blocks)
 
 	// the limit caps the hits.
-	blocks, err = idx.SearchDocumentBlocks(t.Context(), "org-1", "release checklist", 2)
+	blocks, err = idx.SearchDocumentBlocks(t.Context(), "org-1", "release checklist", DocumentFilter{}, 2)
 	require.NoError(t, err)
 	assert.Len(t, blocks, 2)
+
+	// a filter leaves out the documents it hides.
+	blocks, err = idx.SearchDocumentBlocks(t.Context(), "org-1", "kubernetes", DocumentFilter{IDs: []xid.ID{main.DocumentID}}, 10)
+	require.NoError(t, err)
+	assert.Empty(t, blocks)
 
 	// error
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	blocks, err = idx.SearchDocumentBlocks(ctx, "org-1", "kubernetes", 10)
+	blocks, err = idx.SearchDocumentBlocks(ctx, "org-1", "kubernetes", DocumentFilter{}, 10)
 	require.Error(t, err)
 	assert.Nil(t, blocks)
 }
