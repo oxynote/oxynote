@@ -2780,25 +2780,13 @@ func Test_input_resetConnections(t *testing.T) {
 			t.Parallel()
 
 			db := &DBMock{
-				FetchInheritingDocumentIDsFunc: func(ctx context.Context, _ xid.ID, _ string) ([]xid.ID, error) {
-					// the request is gone, but the reset runs with its own deadline.
-					assert.NoError(t, ctx.Err())
-
-					_, ok := ctx.Deadline()
-					assert.True(t, ok)
-
+				FetchInheritingDocumentIDsFunc: func(context.Context, xid.ID, string) ([]xid.ID, error) {
 					return ids, c.FetchErr
 				},
 			}
 
 			realtime := &ConnectionResetterMock{
-				ResetConnectionsFunc: func(ctx context.Context, _ []xid.ID, _ []string) error {
-					// the request is gone, but the reset runs with its own deadline.
-					assert.NoError(t, ctx.Err())
-
-					_, ok := ctx.Deadline()
-					assert.True(t, ok)
-
+				ResetConnectionsFunc: func(context.Context, []xid.ID, []string) error {
 					return c.ResetErr
 				},
 			}
@@ -2812,12 +2800,15 @@ func Test_input_resetConnections(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
 
+			// the move has landed, so a caller that left does not stop the
+			// reset.
 			d.newInput(ctx, NameUpdateDocument).resetConnections(_testDocID)
 
 			ff := db.FetchInheritingDocumentIDsCalls()
 			require.Len(t, ff, 1)
 			assert.Equal(t, _testDocID, ff[0].ID)
 			assert.Equal(t, "org", ff[0].OrganizationID)
+			require.NoError(t, ff[0].Ctx.Err())
 
 			rr := realtime.ResetConnectionsCalls()
 			require.Len(t, rr, c.Resets)

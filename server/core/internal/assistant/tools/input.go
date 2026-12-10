@@ -24,7 +24,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
-	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
 	"github.com/oxynote/oxynote/server/core/pkg/logutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
@@ -872,8 +871,7 @@ func (i *input) MoveDocument(doc *document.Document, parentID null.Value[xid.ID]
 // document that follows its rules, so each one learns its new role. The
 // move has landed, so a failure is only logged.
 func (i *input) resetConnections(documentID xid.ID) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(i.ctx), httpserver.DetachedTimeout)
-	defer cancel()
+	ctx := context.WithoutCancel(i.ctx)
 
 	ids, err := i.db.FetchInheritingDocumentIDs(ctx, documentID, i.orgID)
 	if err != nil {
