@@ -44,8 +44,6 @@ func (h *Handler) server(r *http.Request) *mcp.Server {
 		return srv
 	}
 
-	// a member is offered only the tools their role may call, so a call
-	// to another fails as an unknown tool.
 	set := h.man.ToolSet(session.OrganizationID, activity.MCPActor(session.UserID, session.ClientID))
 
 	for _, e := range set.Entries() {

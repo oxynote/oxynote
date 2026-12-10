@@ -17,9 +17,9 @@ import (
 const _declinedResult = `{"approved":false,"reason":"user declined"}`
 
 // _notAllowedResult is the tool result reported to the model when the
-// user's role no longer allows a write. Like a refusal, it lets the model
-// tell the user and carry on.
-const _notAllowedResult = `{"approved":false,"reason":"your role does not allow this"}`
+// user is no longer a member. Like a refusal, it lets the model tell the
+// user and carry on.
+const _notAllowedResult = `{"approved":false,"reason":"you are no longer a member of this workspace"}`
 
 // SessionKeyAutoApprove marks a turn in which the user answered a
 // confirmation with "approve all". It lives in the agent session so it
