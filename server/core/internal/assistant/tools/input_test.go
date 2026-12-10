@@ -1932,12 +1932,12 @@ func Test_input_DeleteDocument(t *testing.T) {
 			err := inp.DeleteDocument(docID)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			// only a committed delete changes the subtree it sat in.
+			// only a committed delete changes the tree.
 			if err != nil {
 				assert.Empty(t, tree.NotifyTreeChangeCalls())
 			} else {
 				require.Len(t, tree.NotifyTreeChangeCalls(), 1)
-				assert.Equal(t, parentID, tree.NotifyTreeChangeCalls()[0].ParentID)
+				assert.Equal(t, "org", tree.NotifyTreeChangeCalls()[0].OrganizationID)
 			}
 
 			assert.Len(t, c.DB.FetchDocumentCalls(), 1)
@@ -2034,7 +2034,7 @@ func Test_input_MoveDocument(t *testing.T) {
 			Checks:   1,
 			Cycles:   1,
 			Updates:  1,
-			Notifies: 2,
+			Notifies: 1,
 			Moves:    1,
 			TagTrees: 1,
 		},
@@ -2138,12 +2138,12 @@ func Test_input_RenameDocument(t *testing.T) {
 			calls := c.Applier.ApplyCalls()
 			require.Len(t, calls, c.Applies)
 
-			// the document's own row shows the change, under its parent.
+			// the document's own row in the tree shows the change.
 			ff := tree.NotifyTreeChangeCalls()
 			require.Len(t, ff, c.Notify)
 
 			if c.Notify > 0 {
-				assert.Equal(t, parentID, ff[0].ParentID)
+				assert.Equal(t, "org", ff[0].OrganizationID)
 			}
 
 			if err != nil || c.Applies == 0 {
@@ -2390,8 +2390,6 @@ func Test_input_ApplyEdit(t *testing.T) {
 func Test_input_notifyTreeChange(t *testing.T) {
 	t.Parallel()
 
-	parentID := null.ValueFrom(xid.New())
-
 	cc := map[string]struct {
 		Tree *TreeNotifierMock
 	}{
@@ -2404,7 +2402,7 @@ func Test_input_notifyTreeChange(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			testDeps(nil, nil, c.Tree).newInput(t.Context(), NameCreateDocument).notifyTreeChange(parentID)
+			testDeps(nil, nil, c.Tree).newInput(t.Context(), NameCreateDocument).notifyTreeChange()
 
 			if c.Tree == nil {
 				return
@@ -2413,7 +2411,6 @@ func Test_input_notifyTreeChange(t *testing.T) {
 			ff := c.Tree.NotifyTreeChangeCalls()
 			require.Len(t, ff, 1)
 			assert.Equal(t, "org", ff[0].OrganizationID)
-			assert.Equal(t, parentID, ff[0].ParentID)
 		})
 	}
 }

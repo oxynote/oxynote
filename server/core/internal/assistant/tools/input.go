@@ -639,7 +639,7 @@ func (i *input) CreateDocument(doc document.Document) error {
 		return fmt.Errorf("committing: %w", err)
 	}
 
-	i.notifyTreeChange(doc.ParentID)
+	i.notifyTreeChange()
 
 	return nil
 }
@@ -648,10 +648,9 @@ func (i *input) CreateDocument(doc document.Document) error {
 // search removal in the same transaction, since nothing else knows the
 // ids after the commit. A delete that matched nothing is an error.
 func (i *input) DeleteDocument(id xid.ID) error {
-	// the parent is read before the row goes, to tell the subtree that
-	// changed.
-	doc, err := i.FetchDocument(id)
-	if err != nil {
+	// the lookup tells a branch id given by mistake apart from an unknown
+	// document, which the delete alone cannot.
+	if _, err := i.FetchDocument(id); err != nil {
 		return err
 	}
 
@@ -681,7 +680,7 @@ func (i *input) DeleteDocument(id xid.ID) error {
 		return fmt.Errorf("committing: %w", err)
 	}
 
-	i.notifyTreeChange(doc.ParentID)
+	i.notifyTreeChange()
 
 	return nil
 }
@@ -712,12 +711,10 @@ func (i *input) MoveDocument(doc *document.Document, parentID null.Value[xid.ID]
 		return fmt.Errorf("updating parent: %w", err)
 	}
 
-	// the move changes the shape of both subtrees; when they are the
-	// same one, one notification covers it. A tag lists each tagged
-	// document with its subtree, filtered by roles the move may change.
-	// A document that inherits takes its new parent's maintainers.
+	// a tag lists each tagged document with its subtree, filtered by
+	// roles the move may change. A document that inherits takes its new
+	// parent's maintainers.
 	if doc.ParentID != parentID {
-		i.notifyTreeChange(doc.ParentID)
 		i.notifyTagTreeChange()
 
 		if i.maintainers != nil {
@@ -725,7 +722,7 @@ func (i *input) MoveDocument(doc *document.Document, parentID null.Value[xid.ID]
 		}
 	}
 
-	i.notifyTreeChange(parentID)
+	i.notifyTreeChange()
 
 	return nil
 }
@@ -752,7 +749,7 @@ func (i *input) RenameDocument(doc *document.Document, name, icon string) error 
 		return err
 	}
 
-	i.notifyTreeChange(doc.ParentID)
+	i.notifyTreeChange()
 
 	return nil
 }
@@ -835,12 +832,12 @@ func (i *input) ApplyEdit(documentID, branchID xid.ID, ops []edit.Operation) err
 
 // notifyTreeChange invokes the tree notifier when one is configured. A
 // nil notifier does nothing, so tests that wire none do not trip.
-func (i *input) notifyTreeChange(parentID null.Value[xid.ID]) {
+func (i *input) notifyTreeChange() {
 	if i.tree == nil {
 		return
 	}
 
-	i.tree.NotifyTreeChange(i.orgID, parentID)
+	i.tree.NotifyTreeChange(i.orgID)
 }
 
 // FetchTagTree returns every tag in the organisation in display order, each
@@ -1697,11 +1694,10 @@ type Searcher interface {
 //
 //go:generate ../../../scripts/codegen/mock -t internal TreeNotifier tree_notifier
 type TreeNotifier interface {
-	// NotifyTreeChange should tell subscribers that the tree under
-	// parentID (a null value means the root) changed in
-	// organizationID. Implementations must be safe to call
+	// NotifyTreeChange should tell subscribers that the document tree
+	// of organizationID changed. Implementations must be safe to call
 	// concurrently.
-	NotifyTreeChange(organizationID string, parentID null.Value[xid.ID])
+	NotifyTreeChange(organizationID string)
 }
 
 // MaintainersNotifier tells connected clients to refetch the maintainers

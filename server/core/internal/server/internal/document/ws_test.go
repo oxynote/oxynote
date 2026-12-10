@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/org"
@@ -66,9 +65,7 @@ func Test_Handler_NotifyTreeChange(t *testing.T) {
 				hdl.BindTreeChange(tpc)
 			}
 
-			parentID := null.ValueFrom(xid.New())
-
-			hdl.NotifyTreeChange("org1", parentID)
+			hdl.NotifyTreeChange("org1")
 
 			// a later bind must not replay the dropped change.
 			if !c.Bound {
@@ -82,7 +79,7 @@ func Test_Handler_NotifyTreeChange(t *testing.T) {
 				return
 			}
 
-			assert.Equal(t, TreeChangeMessage{ParentID: parentID}, pubs[0].Payload)
+			assert.Equal(t, struct{}{}, pubs[0].Payload)
 
 			ctx := auth.AddSessionToContext(t.Context(), auth.Session{
 				UserID:               "u1",
