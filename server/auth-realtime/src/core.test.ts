@@ -135,19 +135,22 @@ describe("createCoreClient", () => {
 		})
 	})
 
-	describe("refreshLists", () => {
-		it("posts to the organization's list refresh endpoint", async ({
+	describe("refreshTrees", () => {
+		it("posts to the organization's tree refresh endpoint", async ({
 			expect,
 		}) => {
 			const http = stubHttp()
-			await createCoreClient(BASE_URL, http).refreshLists(
+			await createCoreClient(BASE_URL, http).refreshTrees(
 				"org-1",
 			)
 
 			expect(http.post).toHaveBeenCalledTimes(1)
 			expect(http.post).toHaveBeenCalledWith(
-				"http://core:8080/api/x/organizations/org-1/lists/refresh",
+				"http://core:8080/api/x/organizations/org-1/trees/refresh",
 			)
+			expect(http.get).not.toHaveBeenCalled()
+			expect(http.put).not.toHaveBeenCalled()
+			expect(http.delete).not.toHaveBeenCalled()
 		})
 
 		it("propagates a failed refresh", async ({ expect }) => {
@@ -156,7 +159,7 @@ describe("createCoreClient", () => {
 			http.post.mockRejectedValue(failure)
 
 			await expect(
-				createCoreClient(BASE_URL, http).refreshLists(
+				createCoreClient(BASE_URL, http).refreshTrees(
 					"org-1",
 				),
 			).rejects.toBe(failure)

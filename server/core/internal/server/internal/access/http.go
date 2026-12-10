@@ -287,10 +287,10 @@ func (h *Handler) fetchRules(ctx context.Context, documentID xid.ID, session aut
 	return rules, caller, nil
 }
 
-// RefreshLists handles a change of a member's organization role. The role
+// RefreshTrees handles a change of a member's organization role. The role
 // decides which pages the member is shown, so every client in the
 // organization refetches its trees.
-func (h *Handler) RefreshLists(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) RefreshTrees(w http.ResponseWriter, r *http.Request) {
 	id, err := httpserver.ExtractParam(r, "organizationId")
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)

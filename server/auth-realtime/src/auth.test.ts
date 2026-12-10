@@ -547,7 +547,7 @@ describe("createOrganizationHooks", () => {
 				organization: { id: "org-1" },
 			})
 
-			expect(core.refreshLists.mock.calls).toEqual([
+			expect(core.refreshTrees.mock.calls).toEqual([
 				["org-1"],
 			])
 		})
@@ -556,7 +556,7 @@ describe("createOrganizationHooks", () => {
 			expect,
 		}) => {
 			const core = stubCore()
-			core.refreshLists.mockRejectedValue(
+			core.refreshTrees.mockRejectedValue(
 				new Error("core unreachable"),
 			)
 			const hooks = stubHooks({ core })

@@ -334,7 +334,7 @@ export function createOrganizationHooks({
 		}) => {
 			closeUserConnections(user.id)
 			await bestEffort(() =>
-				core.refreshLists(organization.id),
+				core.refreshTrees(organization.id),
 			)
 		},
 
