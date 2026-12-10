@@ -84,10 +84,6 @@ var (
 	// ErrReviewerNoAccess is returned when a review is requested from a
 	// member who cannot see the document.
 	ErrReviewerNoAccess = errutil.New(http.StatusBadRequest, "document_access.reviewer_no_access", "the reviewer cannot see this document")
-
-	// ErrForbidden is returned when a member who is not an admin of the
-	// document changes its rules.
-	ErrForbidden = errutil.New(http.StatusForbidden, "document_access.forbidden", "only admins can change the access rules")
 )
 
 // _roleOrder lists the roles from least to most permitted.
@@ -293,14 +289,7 @@ func (r Rules) AllowsView(c Caller) error {
 // AllowsManage reports whether the caller may change the rules. A document
 // hidden from the caller is not found, as in AllowsView.
 func (r Rules) AllowsManage(c Caller) error {
-	switch r.RoleFor(c) {
-	case RoleAdmin:
-		return nil
-	case RoleHidden:
-		return errutil.ErrNotFound
-	default:
-		return ErrForbidden
-	}
+	return r.RoleFor(c).Allows(RoleAdmin)
 }
 
 // CanManage reports whether the caller is an admin of the document.

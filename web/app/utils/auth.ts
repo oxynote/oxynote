@@ -2,6 +2,10 @@
 // an action. Other 403s are each caller's to explain.
 export const ROLE_REFUSAL_CODE = "member.forbidden"
 
+// the code core answers a 403 with when the member does not manage a
+// resource, such as tags.
+export const RESOURCE_REFUSAL_CODE = "resource_access.forbidden"
+
 export interface AuthError {
 	message?: string | undefined
 	status: number

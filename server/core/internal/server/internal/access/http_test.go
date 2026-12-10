@@ -383,7 +383,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 			DocumentID: _documentID.String(),
 			JSON:       _validJSON,
 			Checks: checks(
-				hasResp(http.StatusForbidden, `{"code":"document_access.forbidden","message":"only admins can change the access rules"}`),
+				hasResp(http.StatusForbidden, `{"code":"document_access.insufficient_role","message":"your role on this document does not allow this"}`),
 				wasFetchRulesCalled(1),
 				wasReplaceCalled(0),
 				wasChangeCalled(0),
@@ -604,7 +604,7 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 			DB:         stubDB(orgCore.RoleMember, editorRules()),
 			DocumentID: _documentID.String(),
 			Checks: checks(
-				hasResp(http.StatusForbidden, `{"code":"document_access.forbidden","message":"only admins can change the access rules"}`),
+				hasResp(http.StatusForbidden, `{"code":"document_access.insufficient_role","message":"your role on this document does not allow this"}`),
 				wasFetchRulesCalled(1),
 				wasClearCalled(0),
 				wasChangeCalled(0),

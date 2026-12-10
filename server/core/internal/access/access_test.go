@@ -389,7 +389,7 @@ func Test_Rules_AllowsManage(t *testing.T) {
 		"Editor": {
 			Rules:  admin,
 			Caller: Caller{UserID: "user-2"},
-			Err:    ErrForbidden,
+			Err:    ErrInsufficientRole,
 		},
 		"Admin": {
 			Rules:  admin,
