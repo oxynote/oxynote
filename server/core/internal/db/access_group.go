@@ -199,9 +199,9 @@ func (a *agent) DeleteAccessGroup(ctx context.Context, id xid.ID, organizationID
 }
 
 // lockAccessGroup locks an access group of the organization against
-// member changes and deletion. Every lock on groups comes before any lock
-// on documents, so these writes cannot deadlock. A grant insert only needs
-// the group to exist, so FOR UPDATE would make it wait for nothing.
+// member changes and deletion. Locks on groups come before locks on
+// documents. A grant insert only needs the group to exist, so FOR UPDATE
+// would make it wait for nothing.
 func (a *agent) lockAccessGroup(ctx context.Context, tx *sqlx.Tx, id xid.ID, organizationID string) error {
 	q, args := a.builder.Select("id").
 		From("access_groups").

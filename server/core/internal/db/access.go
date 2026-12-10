@@ -141,7 +141,7 @@ func (a *agent) ReplaceDocumentRules(ctx context.Context, rules access.Rules, or
 			}
 		}
 
-		if err := a.shareAccessGroups(ctx, tx, groupIDs, organizationID); err != nil {
+		if err := a.lockAccessGroupsShared(ctx, tx, groupIDs, organizationID); err != nil {
 			return err
 		}
 
@@ -222,9 +222,9 @@ func (a *agent) ClearDocumentRules(ctx context.Context, documentID xid.ID, organ
 	})
 }
 
-// shareAccessGroups locks the given access groups of the organization
+// lockAccessGroupsShared locks the given access groups of the organization
 // against member changes and deletion, in a fixed order.
-func (a *agent) shareAccessGroups(ctx context.Context, tx *sqlx.Tx, ids []string, organizationID string) error {
+func (a *agent) lockAccessGroupsShared(ctx context.Context, tx *sqlx.Tx, ids []string, organizationID string) error {
 	if len(ids) == 0 {
 		return nil
 	}

@@ -841,7 +841,7 @@ func Test_agent_ClearDocumentRules(t *testing.T) {
 	}
 }
 
-func Test_agent_shareAccessGroups(t *testing.T) {
+func Test_agent_lockAccessGroupsShared(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
 		IDs              []string
@@ -908,7 +908,7 @@ func Test_agent_shareAccessGroups(t *testing.T) {
 
 			defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
 
-			err = db.shareAccessGroups(ctx, tx, c.IDs, c.OrganizationID)
+			err = db.lockAccessGroupsShared(ctx, tx, c.IDs, c.OrganizationID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			for _, id := range c.Locked {
