@@ -253,6 +253,7 @@ func Test_Handler_fetchKeepTag(t *testing.T) {
 		Manager     bool
 		ResourceErr error
 		TagTreeErr  error
+		TagTrees    int
 		Kept        []string
 		Err         error
 	}{
@@ -266,10 +267,12 @@ func Test_Handler_fetchKeepTag(t *testing.T) {
 		},
 		"Error returned by DB.FetchTagTree": {
 			TagTreeErr: assert.AnError,
+			TagTrees:   1,
 			Err:        assert.AnError,
 		},
 		"Member keeps only tags that exist": {
-			Kept: []string{"ops"},
+			TagTrees: 1,
+			Kept:     []string{"ops"},
 		},
 	}
 
@@ -297,6 +300,14 @@ func Test_Handler_fetchKeepTag(t *testing.T) {
 			assert.Equal(t, "u1", rr[0].UserID)
 			assert.Equal(t, "org1", rr[0].OrganizationID)
 			assert.Equal(t, access.ResourceTags, rr[0].Resource)
+
+			tt := db.FetchTagTreeCalls()
+			require.Len(t, tt, c.TagTrees)
+
+			for _, tr := range tt {
+				assert.Equal(t, "org1", tr.OrganizationID)
+				assert.Equal(t, "u1", tr.UserID)
+			}
 
 			if err != nil {
 				return

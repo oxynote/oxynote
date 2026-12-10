@@ -90,7 +90,6 @@ func Test_searchDocuments_Exec(t *testing.T) {
 		Tool     searchDocuments
 		Limit    int
 		Result   any
-		Warns    int
 		Fetches  int
 		Err      error
 	}{
@@ -120,16 +119,24 @@ func Test_searchDocuments_Exec(t *testing.T) {
 				return d
 			}()}},
 		},
-		// the names decorate the hits, so losing them is warned about
-		// rather than failing the search.
 		"Error returned by Input.FetchBranchesByDocument": {
 			Blocks:   []search.Block{hit},
 			Branches: assert.AnError,
 			Tool:     searchDocuments{Query: "rate limit"},
 			Limit:    _searchLimitDefault,
 			Fetches:  1,
-			Warns:    1,
-			Result:   searchDocumentsResult{Documents: []searchDocument{hitDocument()}},
+			Err:      assert.AnError,
+		},
+		// the index keeps a deleted page until its removal job runs.
+		"Hits of branches that no longer exist are dropped": {
+			Blocks: []search.Block{
+				{DocumentID: docID, BranchID: xid.New(), BranchName: "old", ID: "x-b1", Text: "rate limiting"},
+				{DocumentID: xid.New(), BranchID: xid.New(), BranchName: "main", ID: "y-b1", Text: "rate limiting"},
+			},
+			Tool:    searchDocuments{Query: "rate limit"},
+			Limit:   _searchLimitDefault,
+			Fetches: 1,
+			Result:  searchDocumentsResult{Documents: []searchDocument{}},
 		},
 		// the name's entry is a flag on its branch, never a hit, so a
 		// title-only match lists no hits.
@@ -157,14 +164,12 @@ func Test_searchDocuments_Exec(t *testing.T) {
 				{DocumentID: docID, BranchID: mainID, BranchName: "main", BranchDefault: true, ID: mainID.String() + "-b2", Text: "two"},
 				{DocumentID: docID, BranchID: branchID, BranchName: "draft", ID: branchID.String() + "-b3", Text: "three"},
 			},
-			Branches: assert.AnError,
-			Tool:     searchDocuments{Query: "rate limit"},
-			Limit:    _searchLimitDefault,
-			Fetches:  1,
-			Warns:    1,
+			Tool:    searchDocuments{Query: "rate limit"},
+			Limit:   _searchLimitDefault,
+			Fetches: 1,
 			Result: searchDocumentsResult{Documents: []searchDocument{
-				{DocumentID: docID, BranchID: branchID, BranchName: "draft", Hits: []searchHit{{BlockUID: "b1", Text: "one"}, {BlockUID: "b3", Text: "three"}}},
-				{DocumentID: docID, BranchID: mainID, BranchName: "main", Default: true, Hits: []searchHit{{BlockUID: "b2", Text: "two"}}},
+				{DocumentID: docID, DocumentName: "Runbook", BranchID: branchID, BranchName: "draft", Protected: new(false), Hits: []searchHit{{BlockUID: "b1", Text: "one"}, {BlockUID: "b3", Text: "three"}}},
+				{DocumentID: docID, DocumentName: "Runbook", BranchID: mainID, BranchName: "main", Default: true, Protected: new(true), Hits: []searchHit{{BlockUID: "b2", Text: "two"}}},
 			}},
 		},
 		"Requested limit is honoured": {
@@ -205,7 +210,6 @@ func Test_searchDocuments_Exec(t *testing.T) {
 			assert.Equal(t, c.Limit, ff[0].Limit)
 
 			assert.Len(t, inp.FetchBranchesByDocumentCalls(), c.Fetches)
-			assert.Len(t, inp.WarnCalls(), c.Warns)
 
 			if err != nil {
 				return

@@ -538,7 +538,14 @@ func (ud updateDocument) Exec(inp Input) (any, error) {
 
 	// the move goes first, so a refused move leaves nothing half done.
 	// A move that lands leaves the user at least an editor, which is all
-	// the rename needs.
+	// the rename needs. But a protected branch refuses the rename, so it
+	// is checked before the move commits.
+	if name != "" || ud.Icon != "" {
+		if err := inp.AllowsBranchWriting(doc); err != nil {
+			return nil, err
+		}
+	}
+
 	if parent, moved := ud.parent(); moved {
 		if err := inp.MoveDocument(doc, parent); err != nil {
 			return nil, err
@@ -560,6 +567,10 @@ func (ud updateDocument) Exec(inp Input) (any, error) {
 func (ud updateDocument) allows(inp DescribeInput, doc *document.Document) error {
 	if ud.Name != "" || ud.Icon != "" {
 		if err := inp.AllowsDocumentRole(doc.ID, access.RoleEditor); err != nil {
+			return err
+		}
+
+		if err := inp.AllowsBranchWriting(doc); err != nil {
 			return err
 		}
 	}
