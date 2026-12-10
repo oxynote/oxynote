@@ -101,7 +101,9 @@ declare global {
 		getUser: () => Promise<unknown>
 		onAuthenticated: (cb: (user: unknown) => unknown) => () => void
 		onUserUpdated: (cb: (user: unknown) => unknown) => () => void
-		onAuthError: (cb: (ctx: { message: string }) => unknown) => () => void
+		onAuthError: (
+			cb: (ctx: { message: string; path: unknown }) => unknown,
+		) => () => void
 	}
 }
 

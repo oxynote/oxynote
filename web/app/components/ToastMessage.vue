@@ -1,5 +1,4 @@
 <script lang="ts" setup>
-import { cn } from "#layers/ui/app/lib/utils"
 import type { ToastText } from "./toast"
 
 const props = defineProps<{
@@ -42,11 +41,11 @@ function runAction() {
 </script>
 <template>
 	<div
-		class="flex w-full min-w-0 gap-1.75 rounded-lg border border-border bg-popover px-3 py-2.5 shadow-md sm:min-w-95"
+		class="flex w-full min-w-0 items-center gap-1.75 rounded-lg border border-border bg-popover px-3 py-2.5 shadow-md sm:min-w-95"
 	>
 		<Icon
 			:name="typeToIcon[props.type].icon"
-			:class="cn('mt-px', typeToIcon[props.type].class)"
+			:class="typeToIcon[props.type].class"
 			size="1rem"
 		/>
 		<div class="flex flex-1 flex-col gap-0.5">
@@ -84,7 +83,7 @@ function runAction() {
 		</div>
 		<ShadcnUiButton
 			variant="ghost-plain"
-			class="mt-px size-4 p-0"
+			class="size-4 p-0"
 			@click="closeToast"
 		>
 			<Icon name="lucide:x" size="1rem" />

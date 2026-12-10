@@ -50,6 +50,7 @@ const emailPasswordForm = useForm({
 const loading = ref<
 	ProviderAuthMethod | "email-password" | "password-reset" | null
 >(null)
+const emailPasswordSignInInFlight = ref(false)
 const view = ref<"methods" | "email-password" | "reset-request" | "reset-sent">(
 	"methods",
 )
@@ -210,7 +211,12 @@ async function logInWithProvider(provider: ProviderAuthMethod) {
 }
 
 const onEmailPasswordSubmit = emailPasswordForm.handleSubmit(async (values) => {
+	if (loading.value !== null || emailPasswordSignInInFlight.value) {
+		return
+	}
+
 	loading.value = "email-password"
+	emailPasswordSignInInFlight.value = true
 
 	// the callbackURL does two jobs: the verification link an unverified
 	// sign-in attempt re-sends drops the user there with the confirmation
@@ -238,6 +244,8 @@ const onEmailPasswordSubmit = emailPasswordForm.handleSubmit(async (values) => {
 		showToastMessage("error", t("onboarding.login.errors.login-failed"))
 
 		return
+	} finally {
+		emailPasswordSignInInFlight.value = false
 	}
 
 	if (res.error) {
@@ -259,6 +267,9 @@ const onEmailPasswordSubmit = emailPasswordForm.handleSubmit(async (values) => {
 			showToastMessage(
 				"error",
 				t("onboarding.login.errors.invalid-credentials"),
+				undefined,
+				undefined,
+				{ id: "login-invalid-credentials" },
 			)
 
 			return
@@ -305,10 +316,17 @@ const onEmailPasswordSubmit = emailPasswordForm.handleSubmit(async (values) => {
 // password field is not rendered in this view — so the one relevant
 // field is validated explicitly and its value read from the form state.
 async function onPasswordResetSubmit() {
+	if (emailPasswordSignInInFlight.value) {
+		return
+	}
+
 	const { valid } = await emailPasswordForm.validateField("email")
+	if (emailPasswordSignInInFlight.value) {
+		return
+	}
 
 	const email = emailPasswordForm.values.email
-	if (!valid || !email) {
+	if (!valid || !email || loading.value !== null) {
 		return
 	}
 
@@ -669,6 +687,7 @@ function methodVariant(method: AuthMethod) {
 						variant="ghost-plain"
 						size="custom"
 						class="text-xs font-semibold text-accent-foreground transition-none hover:opacity-70 focus:text-accent-foreground active:opacity-50 [&:not(:disabled):hover:not(:active)]:text-accent-foreground"
+						:disabled="loading !== null || emailPasswordSignInInFlight"
 						@click="view = 'reset-request'"
 					>
 						{{ $t("onboarding.login.forgot-password.placeholders.reset") }}

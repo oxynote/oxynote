@@ -26,6 +26,20 @@ export default defineNuxtPlugin(() => {
 	})
 
 	const unsubscribeAuthError = window.onAuthError((ctx) => {
+		if (
+			String(ctx.path).includes("/sign-in/email") ||
+			ctx.message === "Invalid email or password"
+		) {
+			return
+		}
+		if (
+			ctx.message === "Unauthorized" &&
+			String(ctx.path).includes("/get-session") &&
+			!fetchAuthSession.state.value.data?.data?.session
+		) {
+			return
+		}
+
 		// TODO redirect to login?
 		showToastMessage("error", ctx.message)
 	})

@@ -15,8 +15,14 @@ export function showToastMessage(
 	description?: string | ToastText,
 	action?: { label: string; onClick: () => void },
 	// a persistent toast stays until the user closes it
-	options?: { persistent?: boolean },
+	options?: { persistent?: boolean; id?: string },
 ) {
+	const toastOptions = {
+		...(action || options?.persistent
+			? { duration: Number.POSITIVE_INFINITY }
+			: {}),
+		...(options?.id && { id: options.id }),
+	}
 	const toastId = toast.custom(
 		() =>
 			h(markRaw(ToastMessage), {
@@ -28,9 +34,7 @@ export function showToastMessage(
 					toast.dismiss(toastId)
 				},
 			}),
-		action || options?.persistent
-			? { duration: Number.POSITIVE_INFINITY }
-			: undefined,
+		Object.keys(toastOptions).length > 0 ? toastOptions : undefined,
 	)
 }
 

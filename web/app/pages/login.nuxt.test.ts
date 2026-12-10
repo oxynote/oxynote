@@ -1,5 +1,9 @@
 import { mockNuxtImport, mountSuspended } from "@nuxt/test-utils/runtime"
-import { enableAutoUnmount, type VueWrapper } from "@vue/test-utils"
+import {
+	enableAutoUnmount,
+	flushPromises,
+	type VueWrapper,
+} from "@vue/test-utils"
 import { setResponseStatus } from "h3"
 import { afterEach, beforeEach, describe, it, vi } from "vitest"
 import { toast } from "vue-sonner"
@@ -609,7 +613,75 @@ describe("<login>", { concurrent: false }, () => {
 			path: "/verify-email",
 			query: { new: "ada@example.com", sent: "true" },
 		})
+		expect(
+			findButtonByText(
+				wrapper,
+				t("onboarding.login.forgot-password.placeholders.reset"),
+			).attributes("disabled"),
+		).toBeDefined()
 		expect.soft(toast.custom).not.toHaveBeenCalled()
+	})
+
+	it("blocks duplicate sign-in submissions while pending and allows retry after failure", async ({
+		expect,
+	}) => {
+		seedAuthConfig()
+		const failedSignIn = {
+			data: null,
+			error: {
+				code: "INVALID_EMAIL_OR_PASSWORD",
+				message: "Invalid email or password",
+			},
+		}
+		let resolveSignIn: (result: unknown) => void = () => undefined
+		const pendingSignIn = new Promise<unknown>((resolve) => {
+			resolveSignIn = resolve
+		})
+		signInEmailPasswordMock.mockReturnValueOnce(pendingSignIn)
+		const wrapper = await mountSuspended(Login)
+
+		await submitCredentials(wrapper)
+		await vi.waitFor(() => {
+			expect(signInEmailPasswordMock).toHaveBeenCalledTimes(1)
+		}, WAIT_FOR_OPTIONS)
+
+		const forgotPasswordButton = findButtonByText(
+			wrapper,
+			t("onboarding.login.forgot-password.placeholders.reset"),
+		)
+		expect(forgotPasswordButton.attributes("disabled")).toBeDefined()
+
+		await wrapper.get("form").trigger("submit")
+		await flushPromises()
+
+		expect(signInEmailPasswordMock).toHaveBeenCalledTimes(1)
+		expect(forgotPasswordButton.attributes("disabled")).toBeDefined()
+
+		resolveSignIn(failedSignIn)
+		await vi.waitFor(() => {
+			expect(toast.custom).toHaveBeenCalledTimes(1)
+		}, WAIT_FOR_OPTIONS)
+		expect(raisedToasts()).toMatchObject([
+			{
+				type: "error",
+				title: t("onboarding.login.errors.invalid-credentials"),
+			},
+		])
+
+		const continueButton = findButtonByText(
+			wrapper,
+			t("onboarding.login.email-password-form.continue"),
+		)
+		await vi.waitFor(() => {
+			expect(forgotPasswordButton.attributes("disabled")).toBeUndefined()
+			expect(continueButton.attributes("disabled")).toBeUndefined()
+		}, WAIT_FOR_OPTIONS)
+
+		signInEmailPasswordMock.mockResolvedValueOnce(failedSignIn)
+		await wrapper.get("form").trigger("submit")
+		await vi.waitFor(() => {
+			expect(signInEmailPasswordMock).toHaveBeenCalledTimes(2)
+		}, WAIT_FOR_OPTIONS)
 	})
 
 	it("reports wrong credentials", async ({ expect }) => {
@@ -638,6 +710,12 @@ describe("<login>", { concurrent: false }, () => {
 			},
 		])
 		expect.soft(navigateToMock).not.toHaveBeenCalled()
+		expect(
+			findButtonByText(
+				wrapper,
+				t("onboarding.login.forgot-password.placeholders.reset"),
+			).attributes("disabled"),
+		).toBeUndefined()
 	})
 
 	it("reports an email/password sign-in the server refused", async ({
