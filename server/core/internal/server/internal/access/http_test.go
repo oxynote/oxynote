@@ -1077,7 +1077,7 @@ func Test_Handler_resetDocumentConnections(t *testing.T) {
 	}
 }
 
-func Test_Handler_RefreshLists(t *testing.T) {
+func Test_Handler_RefreshTrees(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
@@ -1102,7 +1102,7 @@ func Test_Handler_RefreshLists(t *testing.T) {
 			tree := &TreeNotifierMock{}
 			tags := &TagNotifierMock{}
 			hdl := Handler{log: slog.New(slog.DiscardHandler), tree: tree, tags: tags}
-			rec := serve(hdl.RefreshLists, http.MethodPost, "", "organizationId", c.OrganizationID, true)
+			rec := serve(hdl.RefreshTrees, http.MethodPost, "", "organizationId", c.OrganizationID, true)
 
 			assert.Equal(t, c.RespCode, rec.Code)
 
