@@ -144,6 +144,18 @@ through the install and the steps after it: Docker Compose, another port or
 domain, a first page with a metric chart, backups and upgrades. To run
 from source, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+### Deploy on Floo
+
+[Floo](https://getfloo.com) runs web apps in production with managed
+Postgres, sign-in, scheduled jobs and file storage, all managed through
+its API and MCP server. Oxynote fits that shape as one container plus one
+database. Deploy the published image, expose port 8080, point
+`OXYNOTE_DB_DSN` at the managed Postgres and set `OXYNOTE_PUBLIC_URL` to
+the app's `https://` origin. The
+[production image guide](docker/prod/README.md#deploying-on-floo) lists
+every variable and the data volume requirement. Change the default admin
+password before anyone else can reach the instance, as above.
+
 ## Features
 
 Oxynote keeps the pages about your systems, such as architecture notes, API

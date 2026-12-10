@@ -35,6 +35,52 @@ On Kubernetes, install the official Helm chart instead,
 [README](../../helm/README.md) covers the values, secrets and
 exposing it through an Ingress or a Gateway.
 
+## Deploying on Floo
+
+[Floo](https://getfloo.com) runs web apps in production with managed
+Postgres, sign-in, scheduled jobs, file storage and secrets, managed
+through its API and its MCP server at `https://api.getfloo.com/mcp`
+([docs](https://getfloo.com/docs/guides/mcp)). So an agent can create the
+app and its database, set the variables below as secrets and deploy the
+image, with no server to run Docker or Kubernetes on.
+
+Deploy the published image, `ghcr.io/oxynote/oxynote`, as the app's
+container and expose port **8080**. The image serves plain HTTP there, so
+let Floo terminate TLS in front of it. Pin an image tag instead of
+`latest`, and check the signature first, as
+[Verifying the image](#verifying-the-image) describes. Run one instance
+only. The search index lives on the data volume, so the image runs as a
+single instance.
+
+Set these variables. Everything else stays as
+[Configuration](#configuration) describes, so the optional groups (email,
+object storage, single sign-on, the AI assistant) work the same way.
+
+| Variable | Value on Floo |
+| --- | --- |
+| `OXYNOTE_DB_DSN` | the Floo managed Postgres, e.g. `postgresql://user:pass@host/db?sslmode=require`. The embedded PostgreSQL then never starts. The role needs `CREATE` on the database, since core keeps its job queue in a `dbos` schema. Migrations run automatically at boot. |
+| `OXYNOTE_PUBLIC_URL` | the app's public `https://` origin on Floo, or your own domain pointed at it. Scheme and host only. The `https://` origin also turns the MCP server on. |
+
+Mount persistent storage at `/oxynote/data` and keep it. The generated
+secrets live there, and so do the uploaded images and the search index.
+Losing it signs everyone out and permanently orphans every stored
+data-source credential, as
+[Secrets and the data volume](#secrets-and-the-data-volume) explains. If
+the app's filesystem does not persist across deploys, set
+`OXYNOTE_AUTH_SECRET` and `OXYNOTE_DATA_SOURCE_ENCRYPTION_KEYS` as Floo
+secrets instead, and point `OXYNOTE_OBJECT_STORAGE_DSN` at an
+S3-compatible store for the uploads. The search index then rebuilds from
+PostgreSQL at the next start.
+
+Two last steps:
+
+- Give the container a 60 second shutdown grace period if the platform
+  lets you set one. The image shuts its services down in order, flushing
+  open documents last.
+- Sign in as `admin@example.com` with the password `oxynote-admin-1234`
+  and change the password at once. The login page shows both until you
+  do, so change it before anyone else can reach the instance.
+
 ## Verifying the image
 
 Each release is signed in its release workflow. Check it before you run it:
