@@ -133,10 +133,15 @@ test.describe("document maintainers", () => {
 		await expect(submit).toBeHidden()
 		await expect(row).toHaveCount(0)
 
+		// the member was the page's only admin and only maintainer, so the
+		// owners hear about both.
 		expect(await maintainers(page, id)).toEqual([])
 		await expect
-			.poll(() => notificationCodes(page, id))
-			.toEqual(["notification.document.maintainer_missing"])
+			.poll(async () => (await notificationCodes(page, id)).sort())
+			.toEqual([
+				"notification.document.admin_missing",
+				"notification.document.maintainer_missing",
+			])
 
 		await member.context.close()
 	})
