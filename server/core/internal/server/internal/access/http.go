@@ -19,7 +19,7 @@ type Handler struct {
 	db  DB
 
 	maintainers struct {
-		changeCallback func(organizationID string, documentID xid.ID)
+		changeCallback func(ctx context.Context, organizationID string, documentID xid.ID)
 	}
 }
 
@@ -120,9 +120,7 @@ func (h *Handler) UpdateDocumentRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if h.maintainers.changeCallback != nil {
-		h.maintainers.changeCallback(session.ActiveOrganizationID, id)
-	}
+	h.NotifyMaintainersChange(r.Context(), session.ActiveOrganizationID, id)
 
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
 }
@@ -157,9 +155,7 @@ func (h *Handler) DeleteDocumentRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if h.maintainers.changeCallback != nil {
-		h.maintainers.changeCallback(session.ActiveOrganizationID, id)
-	}
+	h.NotifyMaintainersChange(r.Context(), session.ActiveOrganizationID, id)
 
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
 }
@@ -205,4 +201,8 @@ type DB interface {
 
 	// ClearDocumentRules should remove a document's own access rules.
 	ClearDocumentRules(ctx context.Context, documentID xid.ID, organizationID string) error
+
+	// FetchInheritingDocumentIDs should retrieve the IDs of a document
+	// and of every document below it that follows the same rules.
+	FetchInheritingDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
 }

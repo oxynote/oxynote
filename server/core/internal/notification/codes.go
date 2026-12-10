@@ -52,6 +52,10 @@ const (
 	// NotificationDocumentMaintainerMissing is the notification code for a
 	// document whose last maintainer left the organization.
 	NotificationDocumentMaintainerMissing Code = "notification.document.maintainer_missing"
+
+	// NotificationDocumentAdminMissing is the notification code for a
+	// document whose last admin left the organization.
+	NotificationDocumentAdminMissing Code = "notification.document.admin_missing"
 )
 
 // NewDocumentReviewRequestNotification creates a new document review request notification core.
@@ -187,6 +191,18 @@ func NewDocumentCommentResolvedNotification(
 func NewDocumentMaintainerMissingNotification(documentID, branchID xid.ID) Core {
 	return Core{
 		Code: NotificationDocumentMaintainerMissing,
+		Metadata: map[string]any{
+			MetaKeyDocumentID: documentID,
+			MetaKeyBranchID:   branchID,
+		},
+	}
+}
+
+// NewDocumentAdminMissingNotification creates a new notification core for
+// a document whose last admin left the organization.
+func NewDocumentAdminMissingNotification(documentID, branchID xid.ID) Core {
+	return Core{
+		Code: NotificationDocumentAdminMissing,
 		Metadata: map[string]any{
 			MetaKeyDocumentID: documentID,
 			MetaKeyBranchID:   branchID,

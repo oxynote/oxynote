@@ -200,6 +200,7 @@ func NewServer(
 	}
 
 	srv.handlers.user = user.NewHandler(log, db, storageClient, opts.PublicURL)
+	srv.handlers.access = access.NewHandler(log, db)
 	srv.handlers.organization = org.NewHandler(
 		log,
 		db,
@@ -208,6 +209,7 @@ func NewServer(
 		webchangeClient,
 		searchQueue,
 		notifier,
+		srv.handlers.access,
 		opts.PublicURL,
 	)
 	srv.handlers.tag = tag.NewHandler(log, db)
@@ -224,8 +226,8 @@ func NewServer(
 		opts.PublicURL,
 		opts.AppURL,
 	)
-	srv.handlers.access = access.NewHandler(log, db)
-	srv.handlers.accessGroup = accessGroup.NewHandler(log, db)
+	srv.handlers.document.SetMaintainersNotifier(srv.handlers.access)
+	srv.handlers.accessGroup = accessGroup.NewHandler(log, db, srv.handlers.access)
 	srv.handlers.variable = variable.NewHandler(log, variableMan)
 	srv.handlers.activity = activity.NewHandler(log, db)
 	srv.handlers.comment = comment.NewHandler(log, db, notifier)
@@ -239,6 +241,7 @@ func NewServer(
 	// rename/set-icon.
 	assistantMan.SetTreeNotifier(srv.handlers.document)
 	assistantMan.SetTagNotifier(srv.handlers.tag)
+	assistantMan.SetMaintainersNotifier(srv.handlers.access)
 	hookMan.BindHookChange(func(h hookCore.Hook) {
 		srv.handlers.hook.NotifyHooksChange(h.OrganizationID.String, h.DocumentID, h.BranchID)
 	})

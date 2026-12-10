@@ -376,6 +376,16 @@ func Test_Manager_SetTagNotifier(t *testing.T) {
 	assert.Nil(t, m.tags)
 }
 
+func Test_Manager_SetMaintainersNotifier(t *testing.T) {
+	t.Parallel()
+
+	m, _ := testManagerStores()
+	require.Nil(t, m.maintainers)
+
+	m.SetMaintainersNotifier(nil)
+	assert.Nil(t, m.maintainers)
+}
+
 func Test_Manager_ToolSet(t *testing.T) {
 	t.Parallel()
 

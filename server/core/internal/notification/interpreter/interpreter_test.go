@@ -176,6 +176,14 @@ func Test_Interpreter_InterpretNotification(t *testing.T) {
 			DocumentFetches: 1,
 			SlugFetches:     1,
 		},
+		"Document admin missing": {
+			Core: notification.NewDocumentAdminMissingNotification(_testDocID, _testBranchID),
+			Result: &Message{
+				Text: fmt.Sprintf("<%s|My Doc> has no admin left", _testDocURL),
+			},
+			DocumentFetches: 1,
+			SlugFetches:     1,
+		},
 	}
 
 	for cn, c := range cc {
@@ -304,7 +312,7 @@ func Test_Interpreter_interpretDocumentReviewRequestNotification(t *testing.T) {
 	}
 }
 
-func Test_Interpreter_interpretDocumentMaintainerMissingNotification(t *testing.T) {
+func Test_Interpreter_interpretDocumentMissingNotification(t *testing.T) {
 	cc := map[string]struct {
 		DB              *DBMock
 		Core            notification.Core
@@ -365,12 +373,13 @@ func Test_Interpreter_interpretDocumentMaintainerMissingNotification(t *testing.
 
 			i := NewInterpreter(c.DB, NewSlackFormatter(), "https://app.test")
 
-			res, err := i.interpretDocumentMaintainerMissingNotification(
+			res, err := i.interpretDocumentMissingNotification(
 				t.Context(),
 				notification.Notification{
 					Core:           c.Core,
 					OrganizationID: "org1",
 				},
+				"maintainer",
 			)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), c.DocumentFetches)

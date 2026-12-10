@@ -77,6 +77,7 @@ func newTestHandler(db DB, pub *fakePublisher) (*Handler, *callbackCounts) {
 		hookMan:     &HookManagerMock{},
 		searchQueue: &SearchQueueMock{},
 		tags:        &TagNotifierMock{},
+		maintainers: &MaintainersNotifierMock{},
 	}
 
 	hdl.tree.changeCallback = func(string, null.Value[xid.ID]) { cnt.tree++ }
@@ -1317,6 +1318,16 @@ func Test_Handler_FetchDocumentTree(t *testing.T) {
 	}
 }
 
+func Test_Handler_SetMaintainersNotifier(t *testing.T) {
+	t.Parallel()
+
+	hdl := &Handler{}
+	maintainers := &MaintainersNotifierMock{}
+
+	hdl.SetMaintainersNotifier(maintainers)
+	assert.Same(t, maintainers, hdl.maintainers)
+}
+
 func Test_Handler_UpdateDocumentTree(t *testing.T) {
 	sameParentBody := `{"id":"` + _documentID.String() + `","sortIndex":0}`
 	newParentID := xid.New()
@@ -1330,6 +1341,7 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 		RespCode                            int
 		Committed                           int
 		TreeCbs                             int
+		Maintainers                         int
 		BeginTx                             int
 		FetchDocument                       int
 		CheckDocumentExists                 int
@@ -1465,6 +1477,7 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			RespCode:                            http.StatusOK,
 			Committed:                           1,
 			TreeCbs:                             2,
+			Maintainers:                         1,
 			BeginTx:                             1,
 			FetchDocument:                       1,
 			CheckDocumentExists:                 1,
@@ -1605,8 +1618,74 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			assert.Len(t, c.Tx.RollbackCalls(), c.Rollback)
 			assert.Equal(t, c.TreeCbs, cnt.tree)
 
+			mm := hdl.maintainers.(*MaintainersNotifierMock).NotifyMaintainersChangeCalls()
+			require.Len(t, mm, c.Maintainers)
+
+			for _, m := range mm {
+				assert.Equal(t, "org1", m.OrganizationID)
+				assert.Equal(t, []xid.ID{_documentID}, m.DocumentIDs)
+			}
+
 			if c.Check != nil {
 				c.Check(t, rec)
+			}
+		})
+	}
+}
+
+func Test_Handler_notifyDocumentMoved(t *testing.T) {
+	t.Parallel()
+
+	oldParentID, newParentID := null.ValueFrom(xid.New()), null.ValueFrom(xid.New())
+
+	cc := map[string]struct {
+		NoNotifiers bool
+		ParentID    null.Value[xid.ID]
+		Trees       []null.Value[xid.ID]
+		Maintainers int
+	}{
+		"No notifiers wired": {
+			NoNotifiers: true,
+			ParentID:    newParentID,
+		},
+		"Same parent": {
+			ParentID: oldParentID,
+			Trees:    []null.Value[xid.ID]{oldParentID},
+		},
+		"New parent": {
+			ParentID:    newParentID,
+			Trees:       []null.Value[xid.ID]{oldParentID, newParentID},
+			Maintainers: 1,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			var trees []null.Value[xid.ID]
+
+			maintainers := &MaintainersNotifierMock{}
+			hdl := &Handler{}
+
+			if !c.NoNotifiers {
+				hdl.maintainers = maintainers
+				hdl.tree.changeCallback = func(orgID string, parentID null.Value[xid.ID]) {
+					assert.Equal(t, "org1", orgID)
+
+					trees = append(trees, parentID)
+				}
+			}
+
+			hdl.notifyDocumentMoved(t.Context(), "org1", &documentCore.Document{ID: _documentID, ParentID: oldParentID}, c.ParentID)
+			assert.Equal(t, c.Trees, trees)
+
+			mm := maintainers.NotifyMaintainersChangeCalls()
+			require.Len(t, mm, c.Maintainers)
+
+			for _, m := range mm {
+				assert.Equal(t, "org1", m.OrganizationID)
+				assert.Equal(t, []xid.ID{_documentID}, m.DocumentIDs)
 			}
 		})
 	}

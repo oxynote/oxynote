@@ -42,6 +42,7 @@ type Handler struct {
 	storer      Storer
 	checker     ContentChecker
 	tags        TagNotifier
+	maintainers MaintainersNotifier
 	publicURL   string
 	appURL      string
 
@@ -85,6 +86,13 @@ func NewHandler(
 		publicURL:   publicURL,
 		appURL:      appURL,
 	}
+}
+
+// SetMaintainersNotifier wires the notifier a move uses to tell clients
+// that the moved document's maintainers changed. Call it once during
+// startup, before serving traffic.
+func (h *Handler) SetMaintainersNotifier(maintainers MaintainersNotifier) {
+	h.maintainers = maintainers
 }
 
 // RequireDocumentAccess rejects a request whose path document does not exist
@@ -510,13 +518,7 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if h.tree.changeCallback != nil {
-		if changedParentID {
-			h.tree.changeCallback(session.ActiveOrganizationID, doc.ParentID)
-		}
-
-		h.tree.changeCallback(session.ActiveOrganizationID, data.ParentID)
-	}
+	h.notifyDocumentMoved(r.Context(), session.ActiveOrganizationID, doc, data.ParentID)
 
 	httpserver.Respond(
 		h.log,
@@ -524,6 +526,25 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 		swappedTree,
 		http.StatusOK,
 	)
+}
+
+// notifyDocumentMoved tells clients that the tree under the document's old
+// and new parent changed. A document that inherits takes its new parent's
+// maintainers, so a new parent announces them too.
+func (h *Handler) notifyDocumentMoved(ctx context.Context, organizationID string, doc *documentCore.Document, parentID null.Value[xid.ID]) {
+	changedParentID := doc.ParentID != parentID
+
+	if h.tree.changeCallback != nil {
+		if changedParentID {
+			h.tree.changeCallback(organizationID, doc.ParentID)
+		}
+
+		h.tree.changeCallback(organizationID, parentID)
+	}
+
+	if changedParentID && h.maintainers != nil {
+		h.maintainers.NotifyMaintainersChange(ctx, organizationID, doc.ID)
+	}
 }
 
 // FetchDocumentTree handles the retrieval of the document tree.

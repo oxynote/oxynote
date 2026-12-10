@@ -41,6 +41,7 @@ type Handler struct {
 	webchangeClient *webchange.Client
 	searchQueue     SearchQueue
 	notifPub        NotificationPublisher
+	maintainers     MaintainersNotifier
 	publicURL       string
 }
 
@@ -54,6 +55,7 @@ func NewHandler(
 	webchangeClient *webchange.Client,
 	searchQueue SearchQueue,
 	notifPub NotificationPublisher,
+	maintainers MaintainersNotifier,
 	publicURL string,
 ) *Handler {
 	return &Handler{
@@ -64,6 +66,7 @@ func NewHandler(
 		webchangeClient: webchangeClient,
 		searchQueue:     searchQueue,
 		notifPub:        notifPub,
+		maintainers:     maintainers,
 		publicURL:       publicURL,
 	}
 }
@@ -372,7 +375,7 @@ func (h *Handler) TeardownOrganization(w http.ResponseWriter, r *http.Request) {
 
 // LeaveOrganization drops a member's access before they leave the
 // organization, while their membership still exists. Every document left
-// without a maintainer is announced.
+// without a maintainer or an admin is announced.
 func (h *Handler) LeaveOrganization(w http.ResponseWriter, r *http.Request) {
 	id, err := h.extractOrganizationParameter(r)
 	if err != nil {
@@ -386,18 +389,30 @@ func (h *Handler) LeaveOrganization(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	orphaned, err := h.db.DeleteMemberAccess(r.Context(), id, userID)
+	departure, err := h.db.DeleteMemberAccess(r.Context(), id, userID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
 
+	h.maintainers.NotifyMaintainersChange(r.Context(), id, departure.MaintainedIDs...)
+
 	// the access is already gone, so a failed notice must not stop the
 	// member from leaving. It is logged instead.
-	for _, documentID := range orphaned {
+	for _, documentID := range departure.NoMaintainerIDs {
 		if err = h.notifyMaintainerMissing(r.Context(), id, userID, documentID); err != nil {
 			h.log.Error(
 				"cannot notify about a missing maintainer",
+				slog.String("document_id", documentID.String()),
+				slog.String("error", err.Error()),
+			)
+		}
+	}
+
+	for _, documentID := range departure.NoAdminIDs {
+		if err = h.notifyAdminMissing(r.Context(), id, userID, documentID); err != nil {
+			h.log.Error(
+				"cannot notify about a missing admin",
 				slog.String("document_id", documentID.String()),
 				slog.String("error", err.Error()),
 			)
@@ -427,14 +442,10 @@ func (h *Handler) notifyMaintainerMissing(ctx context.Context, organizationID, u
 	}
 
 	if len(recipients) == 0 {
-		recipients, err = h.db.FetchOrganizationOwners(ctx, organizationID)
+		recipients, err = h.fetchOtherOwners(ctx, organizationID, userID)
 		if err != nil {
 			return err
 		}
-
-		recipients = slices.DeleteFunc(recipients, func(id string) bool {
-			return id == userID
-		})
 	}
 
 	h.notifPub.PublishNotifications(
@@ -444,6 +455,41 @@ func (h *Handler) notifyMaintainerMissing(ctx context.Context, organizationID, u
 	)
 
 	return nil
+}
+
+// notifyAdminMissing tells the owners other than the leaving user that a
+// document has no admin.
+func (h *Handler) notifyAdminMissing(ctx context.Context, organizationID, userID string, documentID xid.ID) error {
+	doc, err := h.db.FetchDocument(ctx, documentID, organizationID, document.DefaultBranch)
+	if err != nil {
+		return err
+	}
+
+	recipients, err := h.fetchOtherOwners(ctx, organizationID, userID)
+	if err != nil {
+		return err
+	}
+
+	h.notifPub.PublishNotifications(
+		organizationID,
+		notification.NewDocumentAdminMissingNotification(doc.ID, doc.BranchID),
+		recipients...,
+	)
+
+	return nil
+}
+
+// fetchOtherOwners retrieves the owners of an organization other than the
+// given user.
+func (h *Handler) fetchOtherOwners(ctx context.Context, organizationID, userID string) ([]string, error) {
+	owners, err := h.db.FetchOrganizationOwners(ctx, organizationID)
+	if err != nil {
+		return nil, err
+	}
+
+	return slices.DeleteFunc(owners, func(id string) bool {
+		return id == userID
+	}), nil
 }
 
 // extractOrganizationParameter extracts the document ID from the request parameters.
@@ -466,6 +512,17 @@ type NotificationPublisher interface {
 	// PublishNotifications should store the notification for each user
 	// and deliver it.
 	PublishNotifications(organizationID string, nc notification.Core, userIDs ...string)
+}
+
+// MaintainersNotifier tells connected clients to refetch the maintainers
+// of documents.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal MaintainersNotifier maintainers_notifier
+type MaintainersNotifier interface {
+	// NotifyMaintainersChange should tell the clients of each document,
+	// and of every document that inherits its rules, that its
+	// maintainers changed.
+	NotifyMaintainersChange(ctx context.Context, organizationID string, documentIDs ...xid.ID)
 }
 
 // SearchQueue queues search jobs.
@@ -525,8 +582,9 @@ type AccessDBAgent interface {
 	ReplaceDocumentRules(ctx context.Context, rules access.Rules, organizationID string) error
 
 	// DeleteMemberAccess should delete a member's grants and group
-	// memberships, and return the documents left without a maintainer.
-	DeleteMemberAccess(ctx context.Context, organizationID, userID string) ([]xid.ID, error)
+	// memberships, and return the documents whose maintainers or admins
+	// this changed.
+	DeleteMemberAccess(ctx context.Context, organizationID, userID string) (access.Departure, error)
 
 	// FetchDocument should retrieve a document on the named branch.
 	FetchDocument(ctx context.Context, id xid.ID, organizationID, branchName string) (*document.Document, error)

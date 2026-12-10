@@ -63,6 +63,7 @@ func stubSet(db *toolsMock.DB, role org.Role) *tools.Set {
 		nil,
 		nil,
 		nil,
+		nil,
 		memkit.NewValueStore[document.RootBlock](time.Hour),
 		"org1",
 		activity.MCPActor("user1", "client1"),

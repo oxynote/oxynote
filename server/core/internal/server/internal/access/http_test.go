@@ -67,6 +67,9 @@ func stubDB(role orgCore.Role, rules accessCore.Rules) *DBMock {
 		FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (accessCore.Rules, error) {
 			return rules, nil
 		},
+		FetchInheritingDocumentIDsFunc: func(_ context.Context, id xid.ID, _ string) ([]xid.ID, error) {
+			return []xid.ID{id}, nil
+		},
 	}
 }
 
@@ -442,7 +445,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 			var changes int
 
 			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
-			hdl.maintainers.changeCallback = func(orgID string, documentID xid.ID) {
+			hdl.maintainers.changeCallback = func(_ context.Context, orgID string, documentID xid.ID) {
 				assert.Equal(t, "org1", orgID)
 				assert.Equal(t, _documentID, documentID)
 
@@ -593,7 +596,7 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 			var changes int
 
 			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
-			hdl.maintainers.changeCallback = func(orgID string, documentID xid.ID) {
+			hdl.maintainers.changeCallback = func(_ context.Context, orgID string, documentID xid.ID) {
 				assert.Equal(t, "org1", orgID)
 				assert.Equal(t, _documentID, documentID)
 
