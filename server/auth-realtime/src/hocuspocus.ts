@@ -487,7 +487,11 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 				)
 			}
 
-			if (!session) {
+			if (
+				!session ||
+				session.session.expiresAt.getTime() <=
+					Date.now()
+			) {
 				dropConnection(connection)
 				throw new Error("not authenticated")
 			}

@@ -964,6 +964,13 @@ describe("createDocumentHooks", () => {
 				expected: "edit again",
 			},
 			{ name: "expired", input: null, expected: "" },
+			{
+				name: "non-null expired",
+				input: sessionExpiringAt(
+					new Date("2026-01-01T00:05:00.000Z"),
+				),
+				expected: "",
+			},
 		])(
 			"applies an update only with a $name session",
 			async ({ input, expected }, { expect }) => {
@@ -1060,9 +1067,9 @@ describe("createDocumentHooks", () => {
 						document.hasConnection(
 							connection,
 						),
-					).toBe(Boolean(input))
+					).toBe(Boolean(expected))
 					expect(socket.close.mock.calls).toEqual(
-						input
+						expected
 							? []
 							: [
 									[
@@ -1072,7 +1079,7 @@ describe("createDocumentHooks", () => {
 								],
 					)
 					expect(onClose.mock.calls).toEqual(
-						input
+						expected
 							? []
 							: [
 									[
