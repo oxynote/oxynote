@@ -500,7 +500,6 @@ func Test_Handler_UpdateAccessGroupMembers(t *testing.T) {
 
 			assert.Zero(t, rec.Body.Len())
 			assert.Equal(t, "org1", tt[0].OrganizationID)
-			assert.False(t, tt[0].ParentID.Valid)
 			assert.Equal(t, "org1", tg[0].OrganizationID)
 			assert.Equal(t, _groupID, ff[0].ID)
 			assert.Equal(t, "org1", ff[0].OrganizationID)
@@ -628,7 +627,6 @@ func Test_Handler_DeleteAccessGroup(t *testing.T) {
 
 			assert.Zero(t, rec.Body.Len())
 			assert.Equal(t, "org1", tt[0].OrganizationID)
-			assert.False(t, tt[0].ParentID.Valid)
 			assert.Equal(t, "org1", tg[0].OrganizationID)
 			assert.Equal(t, _groupID, ff[0].ID)
 			assert.Equal(t, "org1", ff[0].OrganizationID)
@@ -695,7 +693,6 @@ func Test_Handler_notifyListChange(t *testing.T) {
 	tt := tree.NotifyTreeChangeCalls()
 	require.Len(t, tt, 1)
 	assert.Equal(t, "org1", tt[0].OrganizationID)
-	assert.False(t, tt[0].ParentID.Valid)
 
 	tg := tags.NotifyTreeChangeCalls()
 	require.Len(t, tg, 1)

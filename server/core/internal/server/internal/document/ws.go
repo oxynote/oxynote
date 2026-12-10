@@ -17,21 +17,15 @@ import (
 	"github.com/rs/xid"
 )
 
-// TreeChangeMessage represents a change in the tree of a document.
-type TreeChangeMessage struct {
-	// ParentID is the id of the parent document that has changed.
-	ParentID null.Value[xid.ID] `json:"parentId"`
-}
-
 // BindTreeChange binds a tree change event to the given topic.
 func (h *Handler) BindTreeChange(tpc wsserver.Topic) {
-	h.tree.changeCallback = func(organizationID string, parentId null.Value[xid.ID]) {
+	h.tree.changeCallback = func(organizationID string) {
 		ctx, cancel := context.WithTimeout(context.Background(), httpserver.WSPublishTimeout)
 		defer cancel()
 
-		tpc.PublishMany(ctx, TreeChangeMessage{
-			ParentID: parentId,
-		}, auth.FilterOrganization(organizationID))
+		// the payload is empty, because each member is shown a different
+		// tree and refetches their own.
+		tpc.PublishMany(ctx, struct{}{}, auth.FilterOrganization(organizationID))
 	}
 }
 
@@ -40,12 +34,12 @@ func (h *Handler) BindTreeChange(tpc wsserver.Topic) {
 // (the AI assistant) that mutate the document tree directly. Safe to
 // call before BindTreeChange has been invoked — no subscribers means
 // it's a no-op.
-func (h *Handler) NotifyTreeChange(organizationID string, parentID null.Value[xid.ID]) {
+func (h *Handler) NotifyTreeChange(organizationID string) {
 	if h.tree.changeCallback == nil {
 		return
 	}
 
-	h.tree.changeCallback(organizationID, parentID)
+	h.tree.changeCallback(organizationID)
 }
 
 // BranchMetadata represents the metadata of a document branch published over WebSocket.

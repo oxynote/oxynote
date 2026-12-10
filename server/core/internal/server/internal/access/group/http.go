@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/guregu/null/v5"
 	groupCore "github.com/oxynote/oxynote/server/core/internal/access/group"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
@@ -221,7 +220,7 @@ func (h *Handler) resetUserConnections(ctx context.Context, userIDs []string) {
 // its trees. A change of access can show or hide a page anywhere in them,
 // so no parent is named.
 func (h *Handler) notifyListChange(organizationID string) {
-	h.tree.NotifyTreeChange(organizationID, null.Value[xid.ID]{})
+	h.tree.NotifyTreeChange(organizationID)
 	h.tags.NotifyTreeChange(organizationID)
 }
 
@@ -281,9 +280,9 @@ type ConnectionResetter interface {
 //
 //go:generate ../../../../../scripts/codegen/mock -t internal TreeNotifier tree_notifier
 type TreeNotifier interface {
-	// NotifyTreeChange should tell subscribers that the tree under
-	// parentID (a null value means the root) changed in organizationID.
-	NotifyTreeChange(organizationID string, parentID null.Value[xid.ID])
+	// NotifyTreeChange should tell subscribers that the document tree
+	// of the organization changed.
+	NotifyTreeChange(organizationID string)
 }
 
 // TagNotifier tells connected clients to refetch the tag tree.

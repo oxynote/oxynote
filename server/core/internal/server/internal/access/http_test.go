@@ -324,7 +324,6 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 
 			for _, call := range trees {
 				assert.Equal(t, "org1", call.OrganizationID)
-				assert.False(t, call.ParentID.Valid)
 			}
 
 			tags := d.tags.NotifyTreeChangeCalls()
@@ -598,7 +597,6 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 
 			for _, call := range trees {
 				assert.Equal(t, "org1", call.OrganizationID)
-				assert.False(t, call.ParentID.Valid)
 			}
 
 			tags := d.tags.NotifyTreeChangeCalls()
@@ -1091,7 +1089,6 @@ func Test_Handler_notifyListChange(t *testing.T) {
 	tt := tree.NotifyTreeChangeCalls()
 	require.Len(t, tt, 1)
 	assert.Equal(t, "org1", tt[0].OrganizationID)
-	assert.False(t, tt[0].ParentID.Valid)
 
 	tg := tags.NotifyTreeChangeCalls()
 	require.Len(t, tg, 1)

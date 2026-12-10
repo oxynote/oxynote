@@ -83,7 +83,7 @@ func newTestHandler(db DB, pub *fakePublisher) (*Handler, *callbackCounts) {
 		maintainers: &MaintainersNotifierMock{},
 	}
 
-	hdl.tree.changeCallback = func(string, null.Value[xid.ID]) { cnt.tree++ }
+	hdl.tree.changeCallback = func(string) { cnt.tree++ }
 	hdl.metadata.changeCallback = func(string, documentCore.Document) { cnt.metadata++ }
 	hdl.reviewers.changeCallback = func(string, xid.ID) { cnt.reviewers++ }
 
@@ -2075,7 +2075,7 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			Body:                                newParentBody,
 			RespCode:                            http.StatusOK,
 			Committed:                           1,
-			TreeCbs:                             2,
+			TreeCbs:                             1,
 			Maintainers:                         1,
 			TagTreeCbs:                          1,
 			FetchAccessIndex:                    1,
@@ -2310,7 +2310,7 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			Body:                                newParentBody,
 			RespCode:                            http.StatusOK,
 			Committed:                           1,
-			TreeCbs:                             2,
+			TreeCbs:                             1,
 			TagTreeCbs:                          1,
 			Maintainers:                         1,
 			FetchAccessIndex:                    1,
@@ -2446,13 +2446,8 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 				assert.Equal(t, "u1", mm[0].UserID)
 			}
 
-			mm := hdl.maintainers.(*MaintainersNotifierMock).NotifyMaintainersChangeCalls()
-			require.Len(t, mm, c.Maintainers)
-
-			for _, m := range mm {
-				assert.Equal(t, "org1", m.OrganizationID)
-				assert.Equal(t, []xid.ID{_documentID}, m.DocumentIDs)
-			}
+			// notifyDocumentMoved has its own test of what is announced.
+			assert.Len(t, hdl.maintainers.(*MaintainersNotifierMock).NotifyMaintainersChangeCalls(), c.Maintainers)
 
 			// a move drops the connections to the document and to every
 			// document that follows its rules.

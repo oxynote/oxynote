@@ -64,7 +64,7 @@ type Handler struct {
 	appURL      string
 
 	tree struct {
-		changeCallback func(organizationID string, parentId null.Value[xid.ID])
+		changeCallback func(organizationID string)
 	}
 
 	metadata struct {
@@ -621,10 +621,9 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.NotifyTreeChange(session.ActiveOrganizationID, data.ParentID)
+	h.NotifyTreeChange(session.ActiveOrganizationID)
 
 	if changedParentID {
-		h.NotifyTreeChange(session.ActiveOrganizationID, doc.ParentID)
 		h.resetDocumentConnections(r.Context(), doc.ID, session.ActiveOrganizationID)
 
 		// a tag lists each tagged document with its subtree, filtered by
@@ -856,7 +855,7 @@ func (h *Handler) CreateDocument(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if h.tree.changeCallback != nil {
-		h.tree.changeCallback(session.ActiveOrganizationID, doc.ParentID)
+		h.tree.changeCallback(session.ActiveOrganizationID)
 	}
 
 	httpserver.Respond(
@@ -1044,7 +1043,7 @@ func (h *Handler) DeleteDocument(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if h.tree.changeCallback != nil {
-		h.tree.changeCallback(session.ActiveOrganizationID, doc.ParentID)
+		h.tree.changeCallback(session.ActiveOrganizationID)
 	}
 
 	httpserver.Respond(
@@ -1086,7 +1085,7 @@ func (h *Handler) DuplicateDocument(w http.ResponseWriter, r *http.Request) {
 	h.copyDocumentFiles(r.Context(), files, doc.ID, duplDoc.ID, session.ActiveOrganizationID)
 
 	if h.tree.changeCallback != nil {
-		h.tree.changeCallback(session.ActiveOrganizationID, duplDoc.ParentID)
+		h.tree.changeCallback(session.ActiveOrganizationID)
 	}
 
 	httpserver.Respond(
