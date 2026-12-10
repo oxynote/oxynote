@@ -135,6 +135,34 @@ describe("createCoreClient", () => {
 		})
 	})
 
+	describe("refreshLists", () => {
+		it("posts to the organization's list refresh endpoint", async ({
+			expect,
+		}) => {
+			const http = stubHttp()
+			await createCoreClient(BASE_URL, http).refreshLists(
+				"org-1",
+			)
+
+			expect(http.post).toHaveBeenCalledTimes(1)
+			expect(http.post).toHaveBeenCalledWith(
+				"http://core:8080/api/x/organizations/org-1/lists/refresh",
+			)
+		})
+
+		it("propagates a failed refresh", async ({ expect }) => {
+			const failure = new Error("refresh failed")
+			const http = stubHttp()
+			http.post.mockRejectedValue(failure)
+
+			await expect(
+				createCoreClient(BASE_URL, http).refreshLists(
+					"org-1",
+				),
+			).rejects.toBe(failure)
+		})
+	})
+
 	describe("fetchBranches", () => {
 		it("returns the branch list core responded with", async ({
 			expect,

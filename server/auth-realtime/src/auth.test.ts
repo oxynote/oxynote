@@ -528,12 +528,45 @@ describe("createOrganizationHooks", () => {
 			})
 			await hooks.afterUpdateMemberRole({
 				user: { id: "user-2" },
+				organization: { id: "org-1" },
 			})
 
 			expect(closeUserConnections.mock.calls).toEqual([
 				["user-2"],
 			])
 			expect.soft(revokeUserSessions).not.toHaveBeenCalled()
+		})
+
+		it("asks core to refresh the organization's lists", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			const hooks = stubHooks({ core })
+			await hooks.afterUpdateMemberRole({
+				user: { id: "user-2" },
+				organization: { id: "org-1" },
+			})
+
+			expect(core.refreshLists.mock.calls).toEqual([
+				["org-1"],
+			])
+		})
+
+		it("keeps the role change when the refresh fails", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			core.refreshLists.mockRejectedValue(
+				new Error("core unreachable"),
+			)
+			const hooks = stubHooks({ core })
+
+			await expect(
+				hooks.afterUpdateMemberRole({
+					user: { id: "user-2" },
+					organization: { id: "org-1" },
+				}),
+			).resolves.toBeUndefined()
 		})
 	})
 

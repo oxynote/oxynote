@@ -287,6 +287,21 @@ func (h *Handler) fetchRules(ctx context.Context, documentID xid.ID, session aut
 	return rules, caller, nil
 }
 
+// RefreshLists handles a change of a member's organization role. The role
+// decides which pages the member is shown, so every client in the
+// organization refetches its trees.
+func (h *Handler) RefreshLists(w http.ResponseWriter, r *http.Request) {
+	id, err := httpserver.ExtractParam(r, "organizationId")
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	h.notifyListChange(id)
+
+	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
+}
+
 // notifyListChange tells every client in the organization to refetch
 // its trees. A change of access can show or hide a page anywhere in them,
 // so no parent is named.
