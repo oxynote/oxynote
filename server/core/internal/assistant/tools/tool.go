@@ -4,10 +4,11 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/rs/xid"
@@ -93,11 +94,6 @@ type Traits struct {
 	// request. Empty is a tool every conversation starts with. Other
 	// surfaces offer every tool either way.
 	Group Group
-
-	// Role specifies the least role that may call the tool. Every tool
-	// names one, and a tool without one is offered to nobody. A write a
-	// member may make changes only the caller's own settings.
-	Role org.Role
 }
 
 // Tool is a tool the model can call. Its fields are the call's
@@ -141,6 +137,9 @@ type summarizer interface {
 // a write cannot perform it.
 type DescribeInput interface {
 	ContentInput
+	DocumentAccessInput
+	ResourceAccessInput
+	SubjectInput
 
 	// Context should return the context of the call being described.
 	Context() context.Context
@@ -161,9 +160,14 @@ type DescribeInput interface {
 	// named one, at any depth, for a description that has to say how
 	// far a cascade reaches.
 	DescendantCount(id xid.ID) (int, error)
+}
 
-	// FetchTag should return the tag the id names, with the documents
-	// carrying it, for a description that has to name its subject.
+// SubjectInput looks up the tags, variables and hooks a description
+// names.
+type SubjectInput interface {
+	// FetchTag should return the tag the id names, with every document
+	// carrying it, hidden ones included, for a description that has to
+	// name its subject or count what it changes.
 	FetchTag(tagID xid.ID) (*tag.Summary, error)
 
 	// FetchVariableGroup should return the variable group the id names,
@@ -177,6 +181,33 @@ type DescribeInput interface {
 	// FetchHook should return the hook the id names on the document, for
 	// a description that has to name its subject.
 	FetchHook(documentID, hookID xid.ID) (*hook.Hook, error)
+}
+
+// DocumentAccessInput checks what the user may do to documents, so a card
+// never offers a write they cannot make.
+type DocumentAccessInput interface {
+	// AllowsDocumentRole should check that the user holds at least the given
+	// role on the document.
+	AllowsDocumentRole(documentID xid.ID, least access.Role) error
+
+	// AllowsDocumentCreating should check that the user may add a document
+	// under the parent.
+	AllowsDocumentCreating(parentID xid.ID) error
+
+	// AllowsDocumentMoving should check that the user may move the document
+	// under the parent, or to the root when it is null.
+	AllowsDocumentMoving(doc *document.Document, parentID null.Value[xid.ID]) error
+
+	// AllowsDocumentDeleting should check that the user may delete the document
+	// together with everything below it.
+	AllowsDocumentDeleting(documentID xid.ID) error
+}
+
+// ResourceAccessInput checks what the user may do to tags and variables.
+type ResourceAccessInput interface {
+	// AllowsResourceManaging should check that the user owns the organisation
+	// or manages the resource.
+	AllowsResourceManaging(resource access.Resource) error
 }
 
 // ContentInput reads what a content write builds on.

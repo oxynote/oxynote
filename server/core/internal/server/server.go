@@ -118,8 +118,8 @@ type Server struct {
 	fc     metricutil.Factory
 	client *http.Client
 
-	// db is the database the per-route role checks read.
-	db auth.DB
+	// access decides the per-route role checks.
+	access AccessManager
 
 	ws wsserver.Pool
 
@@ -162,6 +162,7 @@ func NewServer(
 	log *slog.Logger,
 	opts Options,
 	db DB,
+	accessMan AccessManager,
 	fc metricutil.Factory,
 	storageClient Storer,
 	contentChecker document.ContentChecker,
@@ -190,7 +191,7 @@ func NewServer(
 		opts:     opts,
 		fc:       fc,
 		client:   client,
-		db:       db,
+		access:   accessMan,
 		releases: releases,
 		capabilities: Capabilities{
 			GitHub:          githubMan.Configured(),
@@ -202,10 +203,11 @@ func NewServer(
 	}
 
 	srv.handlers.user = user.NewHandler(log, db, storageClient, opts.PublicURL)
-	srv.handlers.tag = tag.NewHandler(log, db)
+	srv.handlers.tag = tag.NewHandler(log, db, accessMan)
 	srv.handlers.document = document.NewHandler(
 		log,
 		db,
+		accessMan,
 		hookMan,
 		searcher,
 		searchQueue,
@@ -217,7 +219,7 @@ func NewServer(
 		opts.PublicURL,
 		opts.AppURL,
 	)
-	srv.handlers.access = access.NewHandler(log, db, realtimeClient, srv.handlers.document, srv.handlers.tag)
+	srv.handlers.access = access.NewHandler(log, db, accessMan, realtimeClient, srv.handlers.document, srv.handlers.tag)
 	srv.handlers.document.SetMaintainersNotifier(srv.handlers.access)
 	srv.handlers.organization = org.NewHandler(
 		log,
@@ -233,9 +235,9 @@ func NewServer(
 	srv.handlers.accessGroup = accessGroup.NewHandler(log, db, realtimeClient, srv.handlers.document, srv.handlers.tag, srv.handlers.access)
 	srv.handlers.variable = variable.NewHandler(log, variableMan)
 	srv.handlers.activity = activity.NewHandler(log, db)
-	srv.handlers.comment = comment.NewHandler(log, db, notifier)
+	srv.handlers.comment = comment.NewHandler(log, db, accessMan, notifier)
 	srv.handlers.files = files.NewHandler(log, db, storageClient, opts.PublicURL)
-	srv.handlers.hook = hook.NewHandler(log, db, hookMan)
+	srv.handlers.hook = hook.NewHandler(log, db, accessMan, hookMan)
 
 	// The assistant's CRUD tools mutate the document tree directly
 	// via the DB layer, bypassing the HTTP handlers that normally
@@ -254,7 +256,7 @@ func NewServer(
 	// Model Context Protocol; it must be built after the tree notifier
 	// is wired so MCP-driven mutations notify sidebars too.
 	if opts.MCP.Enabled() {
-		mcpHandler, err := mcp.NewHandler(log, assistantMan, db, client, opts.MCP)
+		mcpHandler, err := mcp.NewHandler(log, assistantMan, db, accessMan, client, opts.MCP)
 		if err != nil {
 			return nil, fmt.Errorf("building mcp handler: %w", err)
 		}
@@ -275,7 +277,7 @@ func NewServer(
 	}
 	srv.handlers.ai = assistant.NewHandler(
 		log,
-		db,
+		accessMan,
 		assistantMan,
 		wsAcceptOpts,
 	)
@@ -411,8 +413,6 @@ func (s *Server) bindVersionPing(tpc wsserver.Topic) {
 //go:generate ../../scripts/codegen/mock -t internal DB db
 //nolint:interfacebloat // facade composed of the handlers' interfaces
 type DB interface {
-	auth.DB
-	assistant.DB
 	document.DB
 	activity.DB
 	comment.DB
@@ -428,6 +428,20 @@ type DB interface {
 	tag.DB
 	access.DB
 	accessGroup.DB
+}
+
+// AccessManager decides what a member may see and do.
+//
+//go:generate ../../scripts/codegen/mock -t internal AccessManager access_manager
+type AccessManager interface {
+	auth.AccessManager
+	document.AccessManager
+	comment.AccessManager
+	hook.AccessManager
+	access.Manager
+	tag.AccessManager
+	assistant.RoleChecker
+	mcp.AccessManager
 }
 
 // HookManager runs the hook writes and sets up the hooks a branch operation

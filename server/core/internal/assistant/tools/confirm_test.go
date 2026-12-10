@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -64,7 +63,7 @@ type gateCase struct {
 	// applier.
 	ApplyCalls int
 
-	// RoleCalls is the number of role reads before a write runs.
+	// RoleCalls is the number of membership checks before a write runs.
 	RoleCalls int
 }
 
@@ -168,10 +167,14 @@ func Test_confirming_InvokableRun(t *testing.T) {
 
 			db := stubContentDB()
 			applier := stubApplier()
+			am := stubAccess()
+
+			d := testDeps(db, applier, nil)
+			d.access = am
 
 			// the tool as the registry stored it, wrapper and all, so the
 			// test exercises what the agent actually runs.
-			ct, ok := New(testDeps(db, applier, nil), org.RoleOwner).tools[c.Name]
+			ct, ok := New(d).tools[c.Name]
 			require.True(t, ok, "%s is not in the registry", c.Name)
 
 			var (
@@ -246,14 +249,14 @@ func Test_confirming_InvokableRun(t *testing.T) {
 			assert.Len(t, db.FetchDocumentByBranchIDCalls(), c.FetchDocumentByBranchIDCalls)
 			assert.Len(t, db.FetchDocumentTreeCalls(), c.FetchDocumentTreeCalls)
 			assert.Len(t, applier.ApplyCalls(), c.ApplyCalls)
-			assert.Len(t, db.FetchOrganizationMemberRoleCalls(), c.RoleCalls)
+			assert.Len(t, am.AllowsRoleCalls(), c.RoleCalls)
 
 			// no case fails a branch lookup, names a data source or a
 			// parent, or runs create_document or delete_document past
 			// the gate.
 			assert.Empty(t, db.FetchDocumentBranchesCalls())
 			assert.Empty(t, db.FetchDataSourceCalls())
-			assert.Empty(t, db.CheckDocumentExistsCalls())
+			assert.Empty(t, am.AllowsDocumentMovingCalls())
 			assert.Empty(t, db.CheckDocumentCycleCalls())
 			assert.Empty(t, db.UpdateDocumentParentIDCalls())
 			assert.Empty(t, db.BeginTxCalls())
@@ -268,39 +271,29 @@ func Test_confirming_InvokableRun(t *testing.T) {
 	}
 }
 
-// A chat outlives a role change, so the role is read again when a
-// confirmed write runs.
+// A chat outlives a membership, so it is checked again when a confirmed
+// write runs.
 func Test_confirming_run(t *testing.T) {
 	t.Parallel()
 
 	writeArgs := `{` + targetArgs(_stubMainBranchID) + `,"block_uid":"a","content":"<p id=\"a\">hi</p>"}`
 
 	cc := map[string]struct {
-		Role                         org.Role
 		RoleErr                      error
 		Err                          error
 		RespJSON                     string
 		FetchDocumentByBranchIDCalls int
 		ApplyCalls                   int
 	}{
-		"Error returned by DB.FetchOrganizationMemberRole": {
+		"Error returned by AccessManager.AllowsRole": {
 			RoleErr: assert.AnError,
 			Err:     assert.AnError,
 		},
-		"Removed user is refused": {
-			RoleErr:  sql.ErrNoRows,
+		"User who left is refused": {
+			RoleErr:  org.ErrForbidden,
 			RespJSON: `{"approved":false,"reason":"your role does not allow this"}`,
 		},
-		"Role the server no longer knows is refused": {
-			Role:     "viewer",
-			RespJSON: `{"approved":false,"reason":"your role does not allow this"}`,
-		},
-		"Member's write is refused": {
-			Role:     org.RoleMember,
-			RespJSON: `{"approved":false,"reason":"your role does not allow this"}`,
-		},
-		"Owner's write runs": {
-			Role:                         org.RoleOwner,
+		"Member's write runs": {
 			RespJSON:                     `{"block_uids":["a"]}`,
 			FetchDocumentByBranchIDCalls: 1,
 			ApplyCalls:                   1,
@@ -312,21 +305,27 @@ func Test_confirming_run(t *testing.T) {
 			t.Parallel()
 
 			db := stubContentDB()
-			db.FetchOrganizationMemberRoleFunc = func(context.Context, string, string) (org.Role, error) {
-				return c.Role, c.RoleErr
-			}
-
 			applier := stubApplier()
 
-			ct, ok := New(testDeps(db, applier, nil), org.RoleOwner).tools[NameReplaceBlocks].(*confirming)
+			am := stubAccess()
+			am.AllowsRoleFunc = func(context.Context, string, string, org.Role) error {
+				return c.RoleErr
+			}
+
+			d := testDeps(db, applier, nil)
+			d.access = am
+
+			ct, ok := New(d).tools[NameReplaceBlocks].(*confirming)
 			require.True(t, ok)
 
 			res, err := ct.run(t.Context(), writeArgs)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			calls := db.FetchOrganizationMemberRoleCalls()
+			calls := am.AllowsRoleCalls()
 			require.Len(t, calls, 1)
 			assert.Equal(t, "org", calls[0].OrganizationID)
+			assert.Equal(t, "user", calls[0].UserID)
+			assert.Equal(t, org.RoleMember, calls[0].Least)
 			assert.Len(t, db.FetchDocumentByBranchIDCalls(), c.FetchDocumentByBranchIDCalls)
 			assert.Len(t, applier.ApplyCalls(), c.ApplyCalls)
 

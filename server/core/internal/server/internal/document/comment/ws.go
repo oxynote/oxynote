@@ -38,6 +38,6 @@ func (h *Handler) BindCommentsChange(tpc wsserver.Topic) {
 		ctx, cancel := context.WithTimeout(context.Background(), httpserver.WSPublishTimeout)
 		defer cancel()
 
-		tpc.PublishMany(ctx, msg, auth.FilterDocumentViewer(ctx, h.log, h.db, organizationID, documentId))
+		tpc.PublishMany(ctx, msg, auth.FilterDocumentViewer(ctx, h.log, h.access, organizationID, documentId))
 	}
 }

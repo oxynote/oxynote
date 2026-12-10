@@ -28,7 +28,7 @@ func (h *Handler) BindHooksChange(tpc wsserver.Topic) {
 		tpc.PublishMany(
 			ctx,
 			HooksChangeMessage{BranchID: branchID},
-			auth.FilterDocumentViewer(ctx, h.log, h.db, organizationID, documentID),
+			auth.FilterDocumentViewer(ctx, h.log, h.access, organizationID, documentID),
 		)
 	}
 }

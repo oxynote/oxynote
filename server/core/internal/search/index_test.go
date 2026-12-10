@@ -82,7 +82,7 @@ func openIndex(t *testing.T, path string, src Source) *Index {
 func texts(t *testing.T, idx *Index, q string) []string {
 	t.Helper()
 
-	blocks, err := idx.SearchDocumentBlocks(t.Context(), "org-1", q, 50)
+	blocks, err := idx.SearchDocumentBlocks(t.Context(), "org-1", q, DocumentFilter{}, 50)
 	require.NoError(t, err)
 
 	return blockTexts(blocks)

@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/guregu/null/v5"
-	"github.com/oxynote/oxynote/server/core/internal/org"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/rs/xid"
 )
@@ -22,7 +22,7 @@ type listTags struct {
 func (listTags) Info() Info {
 	return Info{
 		Name:        NameListTags,
-		Traits:      Traits{Group: GroupTags, Role: org.RoleMember},
+		Traits:      Traits{Group: GroupTags},
 		Description: "List the organisation's tags in sidebar order as [{id, name, color}]. With include_documents each tag also lists the documents whose default branch carries the tag. A tag on another branch shows only in get_document for that branch.",
 		Properties: map[string]any{
 			"include_documents": map[string]any{
@@ -124,7 +124,7 @@ type createTag struct {
 func (createTag) Info() Info {
 	return Info{
 		Name:        NameCreateTag,
-		Traits:      Traits{Group: GroupTags, Write: true, Role: org.RoleOwner},
+		Traits:      Traits{Group: GroupTags, Write: true},
 		Description: "Create a tag and return {tag_id}. The tag goes last in the sidebar order. update_tag moves it and set_tag_assignment puts it on a document. The name must be unused in the organisation.",
 		Properties: map[string]any{
 			"name":  map[string]any{"type": "string", "description": "The display name."},
@@ -148,7 +148,11 @@ func (ct createTag) Validate() error {
 }
 
 // Summary describes the tag the model wants to create.
-func (ct createTag) Summary(_ DescribeInput) (ActionSummary, error) {
+func (ct createTag) Summary(inp DescribeInput) (ActionSummary, error) {
+	if err := inp.AllowsResourceManaging(access.ResourceTags); err != nil {
+		return ActionSummary{}, err
+	}
+
 	return ActionSummary{
 		Tool:    NameCreateTag,
 		Summary: fmt.Sprintf("Create tag %s (%s)", ct.Name, ct.ColorName),
@@ -201,7 +205,7 @@ type updateTag struct {
 func (updateTag) Info() Info {
 	return Info{
 		Name:        NameUpdateTag,
-		Traits:      Traits{Group: GroupTags, Write: true, Idempotent: true, Role: org.RoleOwner},
+		Traits:      Traits{Group: GroupTags, Write: true, Idempotent: true},
 		Description: "Rename, recolour or move a tag in the sidebar order, giving only what changes. Returns {tag_id} with what changed. A new name must be unused, and a call that changes nothing is refused. set_tag_assignment changes which documents carry it.",
 		Properties: map[string]any{
 			"tag_id":     map[string]any{"type": "string", "description": _tagIDDescription},
@@ -232,6 +236,10 @@ func (ut updateTag) Validate() error {
 
 // Summary lists exactly the changes the model asked for.
 func (ut updateTag) Summary(inp DescribeInput) (ActionSummary, error) {
+	if err := inp.AllowsResourceManaging(access.ResourceTags); err != nil {
+		return ActionSummary{}, err
+	}
+
 	tg, err := inp.FetchTag(ut.TagID)
 	if err != nil {
 		return ActionSummary{}, fmt.Errorf("fetching tag: %w", err)
@@ -347,7 +355,7 @@ type deleteTag struct {
 func (deleteTag) Info() Info {
 	return Info{
 		Name:        NameDeleteTag,
-		Traits:      Traits{Group: GroupTags, Write: true, Destructive: true, Role: org.RoleOwner},
+		Traits:      Traits{Group: GroupTags, Write: true, Destructive: true},
 		Description: "Delete a tag from every document and branch. Returns {tag_id, deleted}. It cannot be restored. set_tag_assignment takes it off one document instead.",
 		Properties: map[string]any{
 			"tag_id": map[string]any{"type": "string", "description": _tagIDDescription},
@@ -367,6 +375,10 @@ func (dt deleteTag) Validate() error {
 
 // Summary describes the tag the model wants to delete.
 func (dt deleteTag) Summary(inp DescribeInput) (ActionSummary, error) {
+	if err := inp.AllowsResourceManaging(access.ResourceTags); err != nil {
+		return ActionSummary{}, err
+	}
+
 	tg, err := inp.FetchTag(dt.TagID)
 	if err != nil {
 		return ActionSummary{}, fmt.Errorf("fetching tag: %w", err)
@@ -422,7 +434,7 @@ type setTagAssignment struct {
 func (setTagAssignment) Info() Info {
 	return Info{
 		Name:        NameSetTagAssignment,
-		Traits:      Traits{Group: GroupTags, Write: true, Idempotent: true, Role: org.RoleOwner},
+		Traits:      Traits{Group: GroupTags, Write: true, Idempotent: true},
 		Description: "Put a tag on one branch of a document, or take it off. Returns {document_id, branch_id, tag_id, assigned}. The sidebar lists the document under the tag while its default branch carries it. Setting what is already the case changes nothing. delete_tag removes a tag everywhere.",
 		Properties: map[string]any{
 			"document_id": map[string]any{"type": "string", "description": _documentIDDescription},
@@ -457,6 +469,10 @@ func (sta setTagAssignment) Summary(inp DescribeInput) (ActionSummary, error) {
 	doc, err := inp.FetchBranch(sta.DocumentID, sta.BranchID)
 	if err != nil {
 		return ActionSummary{}, fmt.Errorf("fetching document: %w", err)
+	}
+
+	if err = inp.AllowsDocumentRole(doc.ID, access.RoleEditor); err != nil {
+		return ActionSummary{}, err
 	}
 
 	tg, err := inp.FetchTag(sta.TagID)

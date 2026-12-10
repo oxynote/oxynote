@@ -157,11 +157,12 @@ func (i *Index) SearchDocuments(ctx context.Context, organizationID, q string, d
 }
 
 // SearchDocumentBlocks returns the raw matching blocks for the query,
-// scoped to the organization. Unlike SearchDocuments it returns plain
-// block values (no highlight markup or cropping) so callers, the AI
-// assistant's search tool, can consume the text directly.
-func (i *Index) SearchDocumentBlocks(ctx context.Context, organizationID, q string, limit int) ([]Block, error) {
-	return i.search(ctx, organizationID, q, DocumentFilter{}, limit, false)
+// scoped to the organization and the filter's documents. Unlike
+// SearchDocuments it returns plain block values (no highlight markup or
+// cropping) so callers, the AI assistant's search tool, can consume the
+// text directly.
+func (i *Index) SearchDocumentBlocks(ctx context.Context, organizationID, q string, df DocumentFilter, limit int) ([]Block, error) {
+	return i.search(ctx, organizationID, q, df, limit, false)
 }
 
 // search runs the query and decodes the hits.

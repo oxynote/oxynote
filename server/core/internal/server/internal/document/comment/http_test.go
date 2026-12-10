@@ -3,7 +3,6 @@ package comment
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -13,12 +12,10 @@ import (
 	"time"
 
 	"github.com/guregu/null/v5"
-	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	commentCore "github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/internal/notification"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
@@ -68,6 +65,7 @@ func newTestHandler(db DB, pub *fakePublisher, cpt *capturedChange) *Handler {
 	hdl := &Handler{
 		log:      slog.New(slog.DiscardHandler),
 		db:       db,
+		access:   &AccessManagerMock{FilterViewersFunc: stubAllViewers},
 		notifPub: pub,
 	}
 
@@ -139,9 +137,9 @@ func storedReply(userID string) commentCore.Reply {
 	}
 }
 
-// stubViewableRules lets every member view the document.
-func stubViewableRules(context.Context, xid.ID, string) (access.Rules, error) {
-	return access.Rules{Everyone: access.RoleViewer}, nil
+// stubAllViewers lets every user view the document.
+func stubAllViewers(_ context.Context, _ string, _ xid.ID, userIDs []string) ([]string, error) {
+	return userIDs, nil
 }
 
 // stubTx returns the transaction the database mock begins, an empty one
@@ -213,12 +211,14 @@ func Test_NewHandler(t *testing.T) {
 	t.Parallel()
 
 	db := &DBMock{}
+	am := &AccessManagerMock{}
 	pub := &fakePublisher{}
 
-	hdl := NewHandler(slog.New(slog.DiscardHandler), db, pub)
+	hdl := NewHandler(slog.New(slog.DiscardHandler), db, am, pub)
 	require.NotNil(t, hdl)
 	assert.NotNil(t, hdl.log)
 	assert.Same(t, db, hdl.db)
+	assert.Same(t, am, hdl.access)
 	assert.Same(t, pub, hdl.notifPub)
 }
 
@@ -568,7 +568,6 @@ func Test_Handler_CreateDocumentCommentReply(t *testing.T) {
 				FetchDocumentCommentFunc: func(context.Context, xid.ID, xid.ID, string) (*commentCore.Comment, error) {
 					return storedComment("u2", storedReply("u1"), storedReply("u3")), nil
 				},
-				FetchDocumentRulesFunc: stubViewableRules,
 			},
 			Tx:          &TxMock{InsertDocumentCommentReplyFunc: stubReplyRevision},
 			Body:        validBody,
@@ -1406,7 +1405,6 @@ func Test_Handler_UpdateDocumentCommentStatus(t *testing.T) {
 
 					return c, nil
 				},
-				FetchDocumentRulesFunc: stubViewableRules,
 			},
 			Tx:          &TxMock{UpdateDocumentCommentStatusFunc: changed, FetchNewestDocumentCommentRevisionFunc: stubNewestRevision},
 			Body:        `{"resolved":true}`,
@@ -2059,35 +2057,19 @@ func Test_Handler_DeleteDocumentCommentReply(t *testing.T) {
 func Test_Handler_notifyViewers(t *testing.T) {
 	t.Parallel()
 
-	// u1 is a member who can view, u2 is hidden from the page, u3 left
-	// the organization.
-	rules := access.Rules{
-		Everyone: access.RoleHidden,
-		Grants: []access.Grant{{
-			Subject: access.Subject{Type: access.SubjectUser, ID: "u1"},
-			Role:    access.RoleViewer,
-		}},
-	}
-
 	cc := map[string]struct {
-		RulesErr  error
-		RoleErr   error
-		RoleCalls int
-		Notified  []string
-		Log       string
+		Viewers  []string
+		Err      error
+		Notified []string
+		Log      string
 	}{
-		"Error returned by DB.FetchDocumentRules": {
-			RulesErr: assert.AnError,
-			Log:      "cannot fetch the rules of a commented document",
-		},
-		"Error returned by DB.FetchOrganizationMemberRole": {
-			RoleErr:   assert.AnError,
-			RoleCalls: 1,
-			Log:       "cannot fetch a comment participant",
+		"Error returned by AccessManager.FilterViewers": {
+			Err: assert.AnError,
+			Log: "cannot filter the viewers of a commented document",
 		},
 		"Only viewers are notified": {
-			RoleCalls: 3,
-			Notified:  []string{"u1"},
+			Viewers:  []string{"u1"},
+			Notified: []string{"u1"},
 		},
 	}
 
@@ -2097,26 +2079,15 @@ func Test_Handler_notifyViewers(t *testing.T) {
 
 			var buf bytes.Buffer
 
-			db := &DBMock{
-				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
-					return rules, c.RulesErr
-				},
-				FetchOrganizationMemberRoleFunc: func(_ context.Context, _, userID string) (org.Role, error) {
-					if c.RoleErr != nil {
-						return "", c.RoleErr
-					}
-
-					if userID == "u3" {
-						return "", sql.ErrNoRows
-					}
-
-					return org.RoleMember, nil
+			am := &AccessManagerMock{
+				FilterViewersFunc: func(context.Context, string, xid.ID, []string) ([]string, error) {
+					return c.Viewers, c.Err
 				},
 			}
 			pub := &fakePublisher{}
 			hdl := Handler{
 				log:      slog.New(slog.NewTextHandler(&buf, nil)),
-				db:       db,
+				access:   am,
 				notifPub: pub,
 			}
 
@@ -2128,11 +2099,11 @@ func Test_Handler_notifyViewers(t *testing.T) {
 				[]string{"u1", "u2", "u3"},
 			)
 
-			rr := db.FetchDocumentRulesCalls()
-			require.Len(t, rr, 1)
-			assert.Equal(t, _documentID, rr[0].DocumentID)
-			assert.Equal(t, "org1", rr[0].OrganizationID)
-			assert.Len(t, db.FetchOrganizationMemberRoleCalls(), c.RoleCalls)
+			ff := am.FilterViewersCalls()
+			require.Len(t, ff, 1)
+			assert.Equal(t, "org1", ff[0].OrganizationID)
+			assert.Equal(t, _documentID, ff[0].DocumentID)
+			assert.Equal(t, []string{"u1", "u2", "u3"}, ff[0].UserIDs)
 
 			if c.Log != "" {
 				assert.Contains(t, buf.String(), c.Log)

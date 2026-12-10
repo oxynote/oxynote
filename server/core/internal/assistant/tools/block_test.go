@@ -10,7 +10,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/assistant/edit"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/markup"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
 	"github.com/stretchr/testify/assert"
@@ -329,7 +328,7 @@ func Test_insertBlocks_Info(t *testing.T) {
 
 	info := insertBlocks{}.Info()
 
-	assert.Equal(t, Traits{Write: true, Role: org.RoleOwner}, info.Traits)
+	assert.Equal(t, Traits{Write: true}, info.Traits)
 
 	assert.Equal(t, NameInsertBlocks, info.Name)
 	assert.Equal(t, []string{"document_id", "branch_id", "position", "content"}, info.Required)
@@ -388,6 +387,11 @@ func Test_insertBlocks_Summary(t *testing.T) {
 		Result string
 		Err    error
 	}{
+		"Error returned by Input.AllowsDocumentRole": {
+			Input: refuseEditor(stubDocumentInput()),
+			Tool:  insertBlocks{docTarget: target, Position: _positionEnd, Content: "<p>a</p>"},
+			Err:   assert.AnError,
+		},
 		"At the start": {
 			Input:  stubDocumentInput(),
 			Tool:   insertBlocks{docTarget: target, Position: _positionStart, Content: "<p>a</p><p>b</p>"},
@@ -633,7 +637,7 @@ func Test_replaceBlocks_Info(t *testing.T) {
 
 	info := replaceBlocks{}.Info()
 
-	assert.Equal(t, Traits{Write: true, Overwrites: true, Role: org.RoleOwner}, info.Traits)
+	assert.Equal(t, Traits{Write: true, Overwrites: true}, info.Traits)
 
 	assert.Equal(t, NameReplaceBlocks, info.Name)
 	assert.Equal(t, []string{"document_id", "branch_id", "block_uid", "content"}, info.Required)
@@ -685,6 +689,11 @@ func Test_replaceBlocks_Summary(t *testing.T) {
 	}
 
 	cc := map[string]tcase{
+		"Error returned by Input.AllowsDocumentRole": {
+			Input: refuseEditor(stubDocumentInput()),
+			Tool:  replaceBlocks{docTarget: target, BlockUID: "a", Content: `<p id="a">x</p><p>y</p>`},
+			Err:   assert.AnError,
+		},
 		"Successful summary": {
 			Input:  stubDocumentInput(),
 			Tool:   replaceBlocks{docTarget: target, BlockUID: "a", Content: `<p id="a">x</p><p>y</p>`},
@@ -1117,7 +1126,7 @@ func Test_deleteBlock_Info(t *testing.T) {
 	info := deleteBlock{}.Info()
 
 	// a delete stays outside any "approve all" answer.
-	assert.Equal(t, Traits{Write: true, Destructive: true, Role: org.RoleOwner}, info.Traits)
+	assert.Equal(t, Traits{Write: true, Destructive: true}, info.Traits)
 
 	assert.Equal(t, NameDeleteBlock, info.Name)
 	assert.Contains(t, info.Description, "cannot be restored")
@@ -1164,6 +1173,11 @@ func Test_deleteBlock_Summary(t *testing.T) {
 		Result ActionSummary
 		Err    error
 	}{
+		"Error returned by Input.AllowsDocumentRole": {
+			Input: refuseEditor(stubDocumentInput()),
+			Tool:  tool,
+			Err:   assert.AnError,
+		},
 		"Successful summary": {
 			Input: stubDocumentInput(),
 			Tool:  tool,
@@ -1274,7 +1288,7 @@ func Test_moveBlock_Info(t *testing.T) {
 
 	info := moveBlock{}.Info()
 
-	assert.Equal(t, Traits{Write: true, Role: org.RoleOwner}, info.Traits)
+	assert.Equal(t, Traits{Write: true}, info.Traits)
 
 	assert.Equal(t, NameMoveBlock, info.Name)
 	assert.Contains(t, info.Description, "keeps its id")
@@ -1345,6 +1359,10 @@ func Test_moveBlock_Summary(t *testing.T) {
 		Result ActionSummary
 		Err    error
 	}{
+		"Error returned by Input.AllowsDocumentRole": {
+			Input: refuseEditor(stubDocumentInput()),
+			Err:   assert.AnError,
+		},
 		"Successful summary": {
 			Input: stubDocumentInput(),
 			Result: ActionSummary{

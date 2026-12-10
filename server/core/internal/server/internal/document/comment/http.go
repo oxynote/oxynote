@@ -3,16 +3,13 @@ package comment
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"net/http"
 
-	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	commentCore "github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/internal/notification"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
@@ -29,6 +26,7 @@ var ErrInvalidResolvedFilter = errutil.New(http.StatusBadRequest, "comment.inval
 type Handler struct {
 	log      *slog.Logger
 	db       DB
+	access   AccessManager
 	notifPub notification.Publisher
 
 	comments struct {
@@ -40,11 +38,13 @@ type Handler struct {
 func NewHandler(
 	log *slog.Logger,
 	db DB,
+	accessMan AccessManager,
 	notifPub notification.Publisher,
 ) *Handler {
 	return &Handler{
 		log:      log,
 		db:       db,
+		access:   accessMan,
 		notifPub: notifPub,
 	}
 }
@@ -896,35 +896,24 @@ func (h *Handler) notifyViewers(
 	n notification.Core,
 	userIDs []string,
 ) {
-	rules, err := h.db.FetchDocumentRules(ctx, documentID, organizationID)
+	viewers, err := h.access.FilterViewers(ctx, organizationID, documentID, userIDs)
 	if err != nil {
-		logutil.Critical(h.log, err).Error("cannot fetch the rules of a commented document")
+		logutil.Critical(h.log, err).Error("cannot filter the viewers of a commented document")
 		return
 	}
 
-	viewers := make([]string, 0, len(userIDs))
-
-	for _, userID := range userIDs {
-		var caller access.Caller
-
-		caller, err = auth.FetchCaller(ctx, h.db, userID, organizationID)
-		if err != nil {
-			// a participant who left the organization sees nothing.
-			if errors.Is(err, org.ErrForbidden) {
-				continue
-			}
-
-			logutil.Critical(h.log, err).Error("cannot fetch a comment participant")
-
-			return
-		}
-
-		if rules.AllowsView(caller) == nil {
-			viewers = append(viewers, userID)
-		}
-	}
-
 	h.notifPub.PublishNotifications(organizationID, n, viewers...)
+}
+
+// AccessManager decides who can view a commented document.
+//
+//go:generate ../../../../../scripts/codegen/mock -t internal AccessManager access_manager
+type AccessManager interface {
+	auth.ViewerChecker
+
+	// FilterViewers should return the users who are members and can view
+	// the document.
+	FilterViewers(ctx context.Context, organizationID string, documentID xid.ID, userIDs []string) ([]string, error)
 }
 
 // DB is an interface that combines sqlutil.DB and DBAgent.
@@ -933,11 +922,6 @@ func (h *Handler) notifyViewers(
 type DB interface {
 	sqlutil.DB
 	DBAgent
-	auth.CallerDB
-
-	// FetchDocumentRules should retrieve the access rules a document
-	// follows.
-	FetchDocumentRules(ctx context.Context, documentID xid.ID, organizationID string) (access.Rules, error)
 }
 
 // Tx is an interface that combines sqlutil.Tx and DBAgent.

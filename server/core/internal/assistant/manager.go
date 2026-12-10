@@ -55,12 +55,14 @@ const _baseExpiration = 15 * time.Minute
 type Manager struct {
 	log         *slog.Logger
 	db          tools.DB
+	access      tools.AccessManager
 	search      tools.Searcher
 	searchQueue tools.SearchQueue
 	runners     tools.DataSourceRunners
 	model       model.ToolCallingChatModel
 	summary     model.ToolCallingChatModel
 	applier     tools.EditApplier
+	realtime    tools.ConnectionResetter
 	tree        tools.TreeNotifier
 	tags        tools.TagNotifier
 	maintainers tools.MaintainersNotifier
@@ -111,11 +113,13 @@ type Manager struct {
 func NewManager(
 	log *slog.Logger,
 	db tools.DB,
+	accessMan tools.AccessManager,
 	pool *redis.Pool,
 	chatModel model.ToolCallingChatModel,
 	summaryModel model.ToolCallingChatModel,
 	fc metricutil.Factory,
 	editClient tools.EditApplier,
+	realtime tools.ConnectionResetter,
 	searcher tools.Searcher,
 	searchQueue tools.SearchQueue,
 	runners tools.DataSourceRunners,
@@ -156,12 +160,14 @@ func NewManager(
 	m := &Manager{
 		log:         log,
 		db:          db,
+		access:      accessMan,
 		search:      searcher,
 		searchQueue: searchQueue,
 		runners:     runners,
 		model:       chatModel,
 		summary:     summaryModel,
 		applier:     editClient,
+		realtime:    realtime,
 
 		githubMan:       githubMan,
 		webchangeClient: webchangeClient,
@@ -233,11 +239,12 @@ func (m *Manager) SetMaintainersNotifier(maintainers tools.MaintainersNotifier) 
 // ToolSet builds the tool registry for one organization and the actor
 // working in it from the manager's shared wiring. The MCP surface uses it
 // to serve the same tools the assistant's sessions get, scoped the same
-// way. The registry holds only the tools the given role may call.
-func (m *Manager) ToolSet(orgID string, actor activity.Actor, role org.Role) *tools.Set {
+// way.
+func (m *Manager) ToolSet(orgID string, actor activity.Actor) *tools.Set {
 	return tools.New(tools.NewDeps(
 		m.log,
 		m.db,
+		m.access,
 		m.search,
 		m.searchQueue,
 		m.runners,
@@ -246,6 +253,7 @@ func (m *Manager) ToolSet(orgID string, actor activity.Actor, role org.Role) *to
 		m.hookMan,
 		m.variableMan,
 		m.applier,
+		m.realtime,
 		m.tree,
 		m.tags,
 		m.maintainers,
@@ -253,7 +261,7 @@ func (m *Manager) ToolSet(orgID string, actor activity.Actor, role org.Role) *to
 		m.bases,
 		orgID,
 		actor,
-	), role)
+	))
 }
 
 // claimTurn claims the conversation key for one turn, reporting whether
@@ -283,10 +291,9 @@ func (m *Manager) releaseTurn(key string) {
 // Chat runs an assistant chat over the connection for the organisation
 // and user. It reads messages until the connection closes: io.EOF
 // returns nil, any other failure is returned. The client names the open
-// document with set_active_document right after connecting. The chat
-// gets only the tools the given role may call.
-func (m *Manager) Chat(ctx context.Context, orgID, userID string, role org.Role, conn protocol.SessionConn) error {
-	s, err := m.newSession(ctx, orgID, userID, role, conn)
+// document with set_active_document right after connecting.
+func (m *Manager) Chat(ctx context.Context, orgID, userID string, conn protocol.SessionConn) error {
+	s, err := m.newSession(ctx, orgID, userID, conn)
 	if err != nil {
 		return err
 	}

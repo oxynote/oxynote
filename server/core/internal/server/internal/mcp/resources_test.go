@@ -1,17 +1,18 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"net/http"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 	toolsMock "github.com/oxynote/oxynote/server/core/internal/assistant/tools/_mock"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
@@ -50,53 +51,107 @@ func Test_Handler_addResources(t *testing.T) {
 	parentBranchID := xid.New()
 	childBranchID := xid.New()
 	childID := xid.New()
+	hiddenID := xid.New()
+
+	tree := func(context.Context, string) (document.Summaries, error) {
+		return document.Summaries{
+			{
+				ID:              parentID,
+				DocumentName:    "Parent",
+				DefaultBranchID: parentBranchID,
+				Children: document.Summaries{{
+					ID:              childID,
+					DocumentName:    "Child",
+					DefaultBranchID: childBranchID,
+				}},
+			},
+			{
+				ID:              hiddenID,
+				DocumentName:    "Hidden",
+				DefaultBranchID: xid.New(),
+			},
+		}, nil
+	}
 
 	cc := map[string]struct {
-		Scopes                 []string
-		DB                     *DBMock
-		Result                 map[string]string
-		FetchDocumentTreeCalls int
+		Scopes                  []string
+		DB                      *DBMock
+		Access                  *AccessManagerMock
+		Result                  map[string]string
+		Log                     string
+		FetchDocumentTreeCalls  int
+		FetchDocumentRolesCalls int
 	}{
 		// the listing failure degrades to an empty resource list, not a
 		// failed request.
-		"Error returned by db.FetchDocumentTree": {
+		"Error returned by DB.FetchDocumentTree": {
 			Scopes: []string{ScopeDocumentRead},
 			DB: &DBMock{
 				FetchDocumentTreeFunc: func(context.Context, string) (document.Summaries, error) {
 					return nil, assert.AnError
 				},
 			},
+			Access:                 &AccessManagerMock{},
 			Result:                 map[string]string{},
+			Log:                    "cannot list documents for resources",
 			FetchDocumentTreeCalls: 1,
 		},
-		// each document is listed on its default branch.
-		"Documents listed depth-first": {
+		"Error returned by AccessManager.FetchDocumentRoles": {
 			Scopes: []string{ScopeDocumentRead},
-			DB: &DBMock{
-				FetchDocumentTreeFunc: func(context.Context, string) (document.Summaries, error) {
-					return document.Summaries{{
-						ID:              parentID,
-						DocumentName:    "Parent",
-						DefaultBranchID: parentBranchID,
-						Children: document.Summaries{{
-							ID:              childID,
-							DocumentName:    "Child",
-							DefaultBranchID: childBranchID,
-						}},
-					}}, nil
+			DB:     &DBMock{FetchDocumentTreeFunc: tree},
+			Access: &AccessManagerMock{
+				FetchDocumentRolesFunc: func(context.Context, string, string) (map[xid.ID]access.Role, error) {
+					return nil, assert.AnError
+				},
+			},
+			Result:                  map[string]string{},
+			Log:                     "cannot fetch document roles for resources",
+			FetchDocumentTreeCalls:  1,
+			FetchDocumentRolesCalls: 1,
+		},
+		// each document the user can view is listed on its default
+		// branch. A hidden one that only places a viewable one is not.
+		"Viewable documents listed depth-first": {
+			Scopes: []string{ScopeDocumentRead},
+			DB:     &DBMock{FetchDocumentTreeFunc: tree},
+			Access: &AccessManagerMock{
+				FetchDocumentRolesFunc: func(context.Context, string, string) (map[xid.ID]access.Role, error) {
+					return map[xid.ID]access.Role{
+						parentID: access.RoleHidden,
+						childID:  access.RoleViewer,
+					}, nil
+				},
+			},
+			Result: map[string]string{
+				_resourceURIPrefix + childID.String() + _resourceBranchSegment + childBranchID.String(): "Child",
+			},
+			FetchDocumentTreeCalls:  1,
+			FetchDocumentRolesCalls: 1,
+		},
+		"Every document listed for a user who views them all": {
+			Scopes: []string{ScopeDocumentRead},
+			DB:     &DBMock{FetchDocumentTreeFunc: tree},
+			Access: &AccessManagerMock{
+				FetchDocumentRolesFunc: func(context.Context, string, string) (map[xid.ID]access.Role, error) {
+					return map[xid.ID]access.Role{
+						parentID: access.RoleEditor,
+						childID:  access.RoleViewer,
+					}, nil
 				},
 			},
 			Result: map[string]string{
 				_resourceURIPrefix + parentID.String() + _resourceBranchSegment + parentBranchID.String(): "Parent",
 				_resourceURIPrefix + childID.String() + _resourceBranchSegment + childBranchID.String():   "Child",
 			},
-			FetchDocumentTreeCalls: 1,
+			FetchDocumentTreeCalls:  1,
+			FetchDocumentRolesCalls: 1,
 		},
 		// without the read scope no resources are registered and the
 		// document tree is never even fetched.
 		"Write-only tokens get no resources": {
 			Scopes: []string{ScopeDocumentWrite},
 			DB:     &DBMock{},
+			Access: &AccessManagerMock{},
 			Result: map[string]string{},
 		},
 	}
@@ -106,11 +161,15 @@ func Test_Handler_addResources(t *testing.T) {
 			t.Parallel()
 
 			man := &ManagerMock{
-				ToolSetFunc: func(string, activity.Actor, org.Role) *tools.Set {
-					return stubSet(&toolsMock.DB{}, org.RoleMember)
+				ToolSetFunc: func(string, activity.Actor) *tools.Set {
+					return stubSet(&toolsMock.DB{}, &toolsMock.AccessManager{})
 				},
 			}
-			hdl := prepHandler(t, stubRoleSession(t, c.Scopes, org.RoleMember), man, c.DB)
+			hdl := prepHandler(t, stubSession(t, c.Scopes), man, c.DB, c.Access)
+
+			var logs bytes.Buffer
+
+			hdl.log = slog.New(slog.NewTextHandler(&logs, nil))
 
 			code, payload := rpc(t, hdl, `{"jsonrpc":"2.0","id":1,"method":"resources/list","params":{}}`)
 			require.Equal(t, http.StatusOK, code)
@@ -139,10 +198,24 @@ func Test_Handler_addResources(t *testing.T) {
 
 			assert.Equal(t, c.Result, got)
 
+			if c.Log == "" {
+				assert.Empty(t, logs.String())
+			} else {
+				assert.Contains(t, logs.String(), c.Log)
+			}
+
 			calls := c.DB.FetchDocumentTreeCalls()
 			require.Len(t, calls, c.FetchDocumentTreeCalls)
 
 			for _, call := range calls {
+				assert.Equal(t, "org1", call.OrganizationID)
+			}
+
+			roleCalls := c.Access.FetchDocumentRolesCalls()
+			require.Len(t, roleCalls, c.FetchDocumentRolesCalls)
+
+			for _, call := range roleCalls {
+				assert.Equal(t, "user1", call.UserID)
 				assert.Equal(t, "org1", call.OrganizationID)
 			}
 		})
@@ -158,6 +231,7 @@ func Test_Handler_readDocument(t *testing.T) {
 	cc := map[string]struct {
 		URI     string
 		ToolsDB *toolsMock.DB
+		Access  *toolsMock.AccessManager
 		Text    string
 		Err     error
 
@@ -217,6 +291,22 @@ func Test_Handler_readDocument(t *testing.T) {
 			FetchDocumentByBranchIDCalls: 1,
 			FetchDocumentBranchesCalls:   1,
 		},
+		// a page hidden from the user reads as one that does not exist.
+		"Hidden document maps to resource not found": {
+			URI: resourceURI(docID, _stubDraftBranchID),
+			ToolsDB: &toolsMock.DB{
+				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
+					return nil, errutil.ErrNotFound
+				},
+			},
+			Access: &toolsMock.AccessManager{
+				AllowsDocumentRoleFunc: func(context.Context, string, string, xid.ID, access.Role) error {
+					return errutil.ErrNotFound
+				},
+			},
+			Err:                          mcp.ResourceNotFoundError(resourceURI(docID, _stubDraftBranchID)),
+			FetchDocumentByBranchIDCalls: 1,
+		},
 		"Branch segment that is not an id": {
 			URI:     _resourceURIPrefix + docID.String() + _resourceBranchSegment + "draft",
 			ToolsDB: &toolsMock.DB{},
@@ -249,9 +339,14 @@ func Test_Handler_readDocument(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
+			am := c.Access
+			if am == nil {
+				am = &toolsMock.AccessManager{}
+			}
+
 			hdl := &Handler{log: slog.New(slog.DiscardHandler)}
 
-			res, err := hdl.readDocument(stubSet(c.ToolsDB, org.RoleMember))(t.Context(), &mcp.ReadResourceRequest{
+			res, err := hdl.readDocument(stubSet(c.ToolsDB, am))(t.Context(), &mcp.ReadResourceRequest{
 				Params: &mcp.ReadResourceParams{URI: c.URI},
 			})
 

@@ -19,6 +19,7 @@ import (
 	"github.com/cloudwego/eino/components/model"
 	"github.com/gomodule/redigo/redis"
 	"github.com/jellydator/xync"
+	accessMan "github.com/oxynote/oxynote/server/core/internal/access/manager"
 	"github.com/oxynote/oxynote/server/core/internal/apps/github"
 	"github.com/oxynote/oxynote/server/core/internal/apps/slack"
 	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
@@ -341,15 +342,18 @@ func main() { //nolint:maintidx,cyclop // main performs linear wiring of all com
 
 	hooksMan := hookMan.NewManager(log, dbc, editClient, githubMan, webchangeClient, notifMan)
 	variablesMan := variableMan.NewManager(log, dbc)
+	accessesMan := accessMan.NewManager(log, dbc)
 
 	assistantMan := assistant.NewManager(
 		log,
 		dbc,
+		accessesMan,
 		rdb,
 		chatModel,
 		summaryModel,
 		metrics,
 		editClient,
+		realtimeClient,
 		searchIndex,
 		searchJobMan,
 		datasourceMan,
@@ -407,6 +411,7 @@ func main() { //nolint:maintidx,cyclop // main performs linear wiring of all com
 			MCP: mcpOpts,
 		},
 		dbc,
+		accessesMan,
 		metrics,
 		storageClient,
 		editClient,
