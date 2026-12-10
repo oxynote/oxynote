@@ -7,6 +7,7 @@ import {
 	type Mock,
 } from "vitest"
 import * as Y from "yjs"
+import { AxiosError, type AxiosResponse } from "axios"
 import { Connection, Document, OutgoingMessage } from "@hocuspocus/server"
 import {
 	createDocumentHooks,
@@ -112,6 +113,17 @@ function hooksWith(core: StubCore, session: AuthSession | null = SESSION) {
 		core,
 		log: stubLog(),
 	})
+}
+
+// coreFailure is the error axios throws when core answers with status.
+function coreFailure(status: number): AxiosError {
+	return new AxiosError(
+		`Request failed with status code ${String(status)}`,
+		AxiosError.ERR_BAD_RESPONSE,
+		undefined,
+		undefined,
+		{ status } as AxiosResponse,
+	)
 }
 
 describe("parseDocumentName", () => {
@@ -533,19 +545,36 @@ describe("createDocumentHooks", () => {
 			expect(core.fetchDocumentRole).toHaveBeenCalledTimes(0)
 		})
 
-		it("propagates a failed access check", async ({ expect }) => {
-			const failure = Object.assign(
-				new Error(
-					"Request failed with status code 404",
-				),
-				{
-					config: {
-						headers: {
-							cookie: "session=secret",
+		it.for([403, 404])(
+			"refuses a document core answers %i for",
+			async (status, { expect }) => {
+				const core = stubCore()
+				core.fetchDocumentRole.mockRejectedValue(
+					coreFailure(status),
+				)
+				const hooks = hooksWith(core)
+
+				await expect(
+					hooks.onAuthenticate({
+						connectionConfig: {
+							readOnly: false,
 						},
-					},
-				},
-			)
+						documentName: "doc1-branch1",
+						request: {},
+						requestHeaders: {},
+						requestParameters:
+							currentClient(),
+						token: "",
+					}),
+				).rejects.toThrow("not authenticated")
+				expect(
+					core.fetchDocumentRole,
+				).toHaveBeenCalledTimes(1)
+			},
+		)
+
+		it("propagates a failed access check", async ({ expect }) => {
+			const failure = coreFailure(500)
 			const core = stubCore()
 			core.fetchDocumentRole.mockRejectedValue(failure)
 			const hooks = hooksWith(core)
