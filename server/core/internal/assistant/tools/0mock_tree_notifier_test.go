@@ -5,9 +5,6 @@ package tools
 
 import (
 	"sync"
-
-	"github.com/guregu/null/v5"
-	"github.com/rs/xid"
 )
 
 // Ensure, that TreeNotifierMock does implement TreeNotifier.
@@ -20,7 +17,7 @@ var _ TreeNotifier = &TreeNotifierMock{}
 //
 //		// make and configure a mocked TreeNotifier
 //		mockedTreeNotifier := &TreeNotifierMock{
-//			NotifyTreeChangeFunc: func(organizationID string, parentID null.Value[xid.ID])  {
+//			NotifyTreeChangeFunc: func(organizationID string)  {
 //				panic("mock out the NotifyTreeChange method")
 //			},
 //		}
@@ -31,7 +28,7 @@ var _ TreeNotifier = &TreeNotifierMock{}
 //	}
 type TreeNotifierMock struct {
 	// NotifyTreeChangeFunc mocks the NotifyTreeChange method.
-	NotifyTreeChangeFunc func(organizationID string, parentID null.Value[xid.ID])
+	NotifyTreeChangeFunc func(organizationID string)
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -39,21 +36,17 @@ type TreeNotifierMock struct {
 		NotifyTreeChange []struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
-			// ParentID is the parentID argument value.
-			ParentID null.Value[xid.ID]
 		}
 	}
 	lockNotifyTreeChange sync.RWMutex
 }
 
 // NotifyTreeChange calls NotifyTreeChangeFunc.
-func (mock *TreeNotifierMock) NotifyTreeChange(organizationID string, parentID null.Value[xid.ID]) {
+func (mock *TreeNotifierMock) NotifyTreeChange(organizationID string) {
 	callInfo := struct {
 		OrganizationID string
-		ParentID       null.Value[xid.ID]
 	}{
 		OrganizationID: organizationID,
-		ParentID:       parentID,
 	}
 	mock.lockNotifyTreeChange.Lock()
 	mock.calls.NotifyTreeChange = append(mock.calls.NotifyTreeChange, callInfo)
@@ -61,7 +54,7 @@ func (mock *TreeNotifierMock) NotifyTreeChange(organizationID string, parentID n
 	if mock.NotifyTreeChangeFunc == nil {
 		return
 	}
-	mock.NotifyTreeChangeFunc(organizationID, parentID)
+	mock.NotifyTreeChangeFunc(organizationID)
 }
 
 // NotifyTreeChangeCalls gets all the calls that were made to NotifyTreeChange.
@@ -70,11 +63,9 @@ func (mock *TreeNotifierMock) NotifyTreeChange(organizationID string, parentID n
 //	len(mockedTreeNotifier.NotifyTreeChangeCalls())
 func (mock *TreeNotifierMock) NotifyTreeChangeCalls() []struct {
 	OrganizationID string
-	ParentID       null.Value[xid.ID]
 } {
 	var calls []struct {
 		OrganizationID string
-		ParentID       null.Value[xid.ID]
 	}
 	mock.lockNotifyTreeChange.RLock()
 	calls = mock.calls.NotifyTreeChange

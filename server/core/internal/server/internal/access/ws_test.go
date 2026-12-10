@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"testing"
 
+	accessCore "github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/wetsocks/wsserver"
 	wsMock "github.com/oxynote/wetsocks/wsserver/_mock"
@@ -13,6 +14,17 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// stubViewerRules lets only u1 view every document.
+func stubViewerRules(context.Context, xid.ID, string) (accessCore.Rules, error) {
+	return accessCore.Rules{
+		Everyone: accessCore.RoleHidden,
+		Grants: []accessCore.Grant{{
+			Subject: accessCore.Subject{Type: accessCore.SubjectUser, ID: "u1"},
+			Role:    accessCore.RoleViewer,
+		}},
+	}, nil
+}
 
 func Test_Handler_BindMaintainersChange(t *testing.T) {
 	t.Parallel()
@@ -27,7 +39,7 @@ func Test_Handler_BindMaintainersChange(t *testing.T) {
 		)
 	}
 
-	hdl := &Handler{}
+	hdl := &Handler{log: slog.New(slog.DiscardHandler), db: &DBMock{FetchDocumentRulesFunc: stubViewerRules}}
 	tpc := &wsMock.Topic{}
 
 	hdl.BindMaintainersChange(tpc)
@@ -42,6 +54,16 @@ func Test_Handler_BindMaintainersChange(t *testing.T) {
 	assert.True(t, pubs[0].Filter(topicCtx("org1", _documentID), "topic"))
 	assert.False(t, pubs[0].Filter(topicCtx("org1", xid.New()), "topic"))
 	assert.False(t, pubs[0].Filter(topicCtx("org2", _documentID), "topic"))
+
+	// a member the document is hidden from.
+	hidden := wsserver.NewTopicParamsContext(
+		auth.AddSessionToContext(t.Context(), auth.Session{
+			UserID:               "u2",
+			ActiveOrganizationID: "org1",
+		}),
+		map[string]string{"documentId": _documentID.String()},
+	)
+	assert.False(t, pubs[0].Filter(hidden, "topic"))
 }
 
 func Test_Handler_NotifyMaintainersChange(t *testing.T) {

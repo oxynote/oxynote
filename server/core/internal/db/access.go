@@ -243,6 +243,89 @@ func (a *agent) FetchInheritingDocumentIDs(ctx context.Context, id xid.ID, organ
 	return ids, nil
 }
 
+// FetchAccessIndex retrieves the parent of every document in the
+// organization and the rules of each one that owns them.
+func (a *agent) FetchAccessIndex(ctx context.Context, organizationID string) (access.Index, error) {
+	q, args := a.builder.Select("id", "fk_parent_id", "everyone_access").
+		From("documents").
+		Where(sq.Eq{"fk_organization_id": organizationID}).
+		MustSql()
+
+	rows, err := a.sql.QueryContext(ctx, q, args...)
+	if err != nil {
+		return access.Index{}, err
+	}
+
+	defer rows.Close() //nolint:errcheck // rows.Err reports what went wrong
+
+	ix := access.Index{
+		Parents: make(map[xid.ID]null.Value[xid.ID]),
+		Rules:   make(map[xid.ID]access.Rules),
+	}
+
+	for rows.Next() {
+		var (
+			id       xid.ID
+			parentID null.Value[xid.ID]
+			everyone null.String
+		)
+
+		if err = rows.Scan(&id, &parentID, &everyone); err != nil {
+			// NOCOV: the select lists the columns in this order.
+			return access.Index{}, err
+		}
+
+		ix.Parents[id] = parentID
+
+		if everyone.Valid {
+			ix.Rules[id] = access.Rules{
+				SourceDocumentID: id,
+				Everyone:         access.Role(everyone.String),
+				Grants:           []access.Grant{},
+			}
+		}
+	}
+
+	if err = rows.Err(); err != nil {
+		// NOCOV: a test cannot break the connection between two rows.
+		return access.Index{}, err
+	}
+
+	q1, args := a.builder.Select(
+		"document_member_grants.fk_document_id",
+		"organization_members.fk_user_id",
+		"document_member_grants.role",
+		"document_member_grants.maintainer",
+	).
+		From("document_member_grants").
+		Join("organization_members ON organization_members.id = document_member_grants.fk_member_id").
+		Where(sq.Eq{"organization_members.fk_organization_id": organizationID}).
+		OrderBy("organization_members.created_at", "organization_members.id").
+		MustSql()
+
+	if err = a.appendIndexGrants(ctx, ix, access.SubjectUser, q1, args...); err != nil {
+		return access.Index{}, err
+	}
+
+	q2, args := a.builder.Select(
+		"document_group_grants.fk_document_id",
+		"document_group_grants.fk_group_id",
+		"document_group_grants.role",
+		"document_group_grants.maintainer",
+	).
+		From("document_group_grants").
+		Join("access_groups ON access_groups.id = document_group_grants.fk_group_id").
+		Where(sq.Eq{"access_groups.fk_organization_id": organizationID}).
+		OrderBy("access_groups.name", "access_groups.id").
+		MustSql()
+
+	if err = a.appendIndexGrants(ctx, ix, access.SubjectGroup, q2, args...); err != nil {
+		return access.Index{}, err
+	}
+
+	return ix, nil
+}
+
 // ReplaceDocumentRules gives a document the rules it owns, replacing the
 // ones it had. Every grant must name a member or an access group of the
 // organization. A group without members is no admin or maintainer.
@@ -745,6 +828,44 @@ func (a *agent) deleteDocumentGrants(ctx context.Context, tx *sqlx.Tx, documentI
 	_, err := tx.ExecContext(ctx, q, args...)
 
 	return err
+}
+
+// appendIndexGrants adds the grants the query selects to the rules of
+// their documents. The query selects the document id, the subject id, the
+// role and the maintainer flag, in that order.
+func (a *agent) appendIndexGrants(ctx context.Context, ix access.Index, subjectType access.SubjectType, q string, args ...any) error {
+	rows, err := a.sql.QueryContext(ctx, q, args...)
+	if err != nil {
+		return err
+	}
+
+	defer rows.Close() //nolint:errcheck // rows.Err reports what went wrong
+
+	for rows.Next() {
+		var (
+			documentID xid.ID
+			g          access.Grant
+		)
+
+		g.Subject.Type = subjectType
+
+		if err = rows.Scan(&documentID, &g.Subject.ID, &g.Role, &g.Maintainer); err != nil {
+			return err
+		}
+
+		// a rules write between the index's selects can name a document
+		// the first select saw without rules. The grant is dropped, and
+		// the next read sees both.
+		rules, ok := ix.Rules[documentID]
+		if !ok {
+			continue
+		}
+
+		rules.Grants = append(rules.Grants, g)
+		ix.Rules[documentID] = rules
+	}
+
+	return rows.Err()
 }
 
 // fetchDocumentGrantUserIDs retrieves the users the rules of a document

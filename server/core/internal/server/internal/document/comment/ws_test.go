@@ -1,19 +1,34 @@
 package comment
 
 import (
+	"context"
+	"log/slog"
 	"testing"
 
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/wetsocks/wsserver"
 	wsMock "github.com/oxynote/wetsocks/wsserver/_mock"
+	"github.com/rs/xid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
+// stubViewerRules lets only u1 view every document.
+func stubViewerRules(context.Context, xid.ID, string) (access.Rules, error) {
+	return access.Rules{
+		Everyone: access.RoleHidden,
+		Grants: []access.Grant{{
+			Subject: access.Subject{Type: access.SubjectUser, ID: "u1"},
+			Role:    access.RoleViewer,
+		}},
+	}, nil
+}
+
 func Test_Handler_BindCommentsChange(t *testing.T) {
 	t.Parallel()
 
-	hdl := &Handler{}
+	hdl := &Handler{log: slog.New(slog.DiscardHandler), db: &DBMock{FetchDocumentRulesFunc: stubViewerRules}}
 
 	tpc := &wsMock.Topic{}
 
@@ -42,6 +57,16 @@ func Test_Handler_BindCommentsChange(t *testing.T) {
 		map[string]string{"documentId": _documentID.String()},
 	)
 	assert.True(t, pubs[0].Filter(match, "topic"))
+
+	// member the document is hidden from.
+	hidden := wsserver.NewTopicParamsContext(
+		auth.AddSessionToContext(t.Context(), auth.Session{
+			UserID:               "u2",
+			ActiveOrganizationID: "org1",
+		}),
+		map[string]string{"documentId": _documentID.String()},
+	)
+	assert.False(t, pubs[0].Filter(hidden, "topic"))
 
 	// subscriber viewing a different document.
 	wrongDoc := wsserver.NewTopicParamsContext(

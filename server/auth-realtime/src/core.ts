@@ -107,6 +107,7 @@ export interface CoreClient {
 	initializeOrganization(organizationId: string): Promise<void>
 	teardownOrganization(organizationId: string): Promise<void>
 	leaveOrganization(organizationId: string, userId: string): Promise<void>
+	refreshTrees(organizationId: string): Promise<void>
 	fetchBranches(documentId: string): Promise<BranchSummary[]>
 	fetchBranchContent(
 		documentId: string,
@@ -175,6 +176,12 @@ export function createCoreClient(
 		async leaveOrganization(organizationId, userId) {
 			await http.post(
 				internal`/organizations/${organizationId}/members/${userId}/leave`,
+			)
+		},
+
+		async refreshTrees(organizationId) {
+			await http.post(
+				internal`/organizations/${organizationId}/trees/refresh`,
 			)
 		},
 

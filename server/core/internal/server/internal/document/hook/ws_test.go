@@ -1,9 +1,12 @@
 package hook
 
 import (
+	"context"
+	"log/slog"
 	"testing"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/wetsocks/wsserver"
 	wsMock "github.com/oxynote/wetsocks/wsserver/_mock"
@@ -20,6 +23,17 @@ func Test_Handler_BindHooksChange(t *testing.T) {
 
 	hdl.BindHooksChange(tpc)
 	require.NotNil(t, hdl.hooks.changeCallback)
+}
+
+// stubViewerRules lets only u1 view every document.
+func stubViewerRules(context.Context, xid.ID, string) (access.Rules, error) {
+	return access.Rules{
+		Everyone: access.RoleHidden,
+		Grants: []access.Grant{{
+			Subject: access.Subject{Type: access.SubjectUser, ID: "u1"},
+			Role:    access.RoleViewer,
+		}},
+	}, nil
 }
 
 func Test_Handler_NotifyHooksChange(t *testing.T) {
@@ -55,7 +69,7 @@ func Test_Handler_NotifyHooksChange(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			hdl := &Handler{}
+			hdl := &Handler{log: slog.New(slog.DiscardHandler), db: &DBMock{FetchDocumentRulesFunc: stubViewerRules}}
 			tpc := &wsMock.Topic{}
 
 			if c.Bound {
@@ -83,6 +97,13 @@ func Test_Handler_NotifyHooksChange(t *testing.T) {
 			assert.False(t, pubs[0].Filter(wsserver.NewTopicParamsContext(ctx, map[string]string{"documentId": xid.New().String()}), "topic"))
 			assert.False(t, pubs[0].Filter(ctx, "topic"))
 			assert.False(t, pubs[0].Filter(t.Context(), "topic"))
+
+			// nor does a member the document is hidden from.
+			hidden := auth.AddSessionToContext(t.Context(), auth.Session{
+				UserID:               "u2",
+				ActiveOrganizationID: "org1",
+			})
+			assert.False(t, pubs[0].Filter(wsserver.NewTopicParamsContext(hidden, map[string]string{"documentId": _documentID.String()}), "topic"))
 		})
 	}
 }

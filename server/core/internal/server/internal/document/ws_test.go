@@ -1,13 +1,16 @@
 package document
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"testing"
 
-	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/wetsocks/wsserver"
 	wsMock "github.com/oxynote/wetsocks/wsserver/_mock"
@@ -62,9 +65,7 @@ func Test_Handler_NotifyTreeChange(t *testing.T) {
 				hdl.BindTreeChange(tpc)
 			}
 
-			parentID := null.ValueFrom(xid.New())
-
-			hdl.NotifyTreeChange("org1", parentID)
+			hdl.NotifyTreeChange("org1")
 
 			// a later bind must not replay the dropped change.
 			if !c.Bound {
@@ -78,7 +79,7 @@ func Test_Handler_NotifyTreeChange(t *testing.T) {
 				return
 			}
 
-			assert.Equal(t, TreeChangeMessage{ParentID: parentID}, pubs[0].Payload)
+			assert.Equal(t, struct{}{}, pubs[0].Payload)
 
 			ctx := auth.AddSessionToContext(t.Context(), auth.Session{
 				UserID:               "u1",
@@ -91,10 +92,21 @@ func Test_Handler_NotifyTreeChange(t *testing.T) {
 	}
 }
 
+// stubViewerRules lets only u1 view every document.
+func stubViewerRules(context.Context, xid.ID, string) (access.Rules, error) {
+	return access.Rules{
+		Everyone: access.RoleHidden,
+		Grants: []access.Grant{{
+			Subject: access.Subject{Type: access.SubjectUser, ID: "u1"},
+			Role:    access.RoleViewer,
+		}},
+	}, nil
+}
+
 func Test_Handler_BindReviewersChange(t *testing.T) {
 	t.Parallel()
 
-	hdl := &Handler{}
+	hdl := &Handler{log: slog.New(slog.DiscardHandler), db: &DBMock{FetchDocumentRulesFunc: stubViewerRules}}
 
 	tpc := &wsMock.Topic{}
 
@@ -110,6 +122,16 @@ func Test_Handler_BindReviewersChange(t *testing.T) {
 	assert.True(t, pubs[0].Filter(docTopicCtx("org1", _documentID), "topic"))
 	assert.False(t, pubs[0].Filter(docTopicCtx("org1", xid.New()), "topic"))
 	assert.False(t, pubs[0].Filter(docTopicCtx("org2", _documentID), "topic"))
+
+	// a member the document is hidden from.
+	hidden := wsserver.NewTopicParamsContext(
+		auth.AddSessionToContext(t.Context(), auth.Session{
+			UserID:               "u2",
+			ActiveOrganizationID: "org1",
+		}),
+		map[string]string{"documentId": _documentID.String()},
+	)
+	assert.False(t, pubs[0].Filter(hidden, "topic"))
 }
 
 func Test_Handler_BindMetadataChange(t *testing.T) {
@@ -120,17 +142,50 @@ func Test_Handler_BindMetadataChange(t *testing.T) {
 		Published               int
 		FetchDocumentBranches   int
 		FetchDocumentByBranchID int
+		Viewer                  bool
+		Log                     string
 	}{
+		"Error returned by DB.FetchDocumentRules": {
+			DB: &DBMock{
+				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
+					return access.Rules{}, assert.AnError
+				},
+			},
+			Log: "cannot fetch document role",
+		},
+		"Unknown document": {
+			DB: &DBMock{
+				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
+					return access.Rules{}, sql.ErrNoRows
+				},
+			},
+		},
+		"Subscriber no longer a member": {
+			DB: &DBMock{
+				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (org.Role, error) {
+					return "", sql.ErrNoRows
+				},
+				FetchDocumentRulesFunc: stubViewerRules,
+			},
+		},
+		"Subscriber the document is hidden from": {
+			DB: &DBMock{
+				FetchDocumentRulesFunc: stubRules(access.RoleHidden),
+			},
+		},
 		"Error returned by DB.FetchDocumentBranches": {
 			DB: &DBMock{
+				FetchDocumentRulesFunc: stubViewerRules,
 				FetchDocumentBranchesFunc: func(context.Context, xid.ID, string) ([]documentCore.BranchSummary, error) {
 					return nil, errors.New("boom")
 				},
 			},
 			FetchDocumentBranches: 1,
+			Viewer:                true,
 		},
 		"Error returned by DB.FetchDocumentByBranchID skips the branch": {
 			DB: &DBMock{
+				FetchDocumentRulesFunc: stubViewerRules,
 				FetchDocumentBranchesFunc: func(context.Context, xid.ID, string) ([]documentCore.BranchSummary, error) {
 					return []documentCore.BranchSummary{{BranchID: _branchID}, {BranchID: _branchID2}}, nil
 				},
@@ -145,9 +200,11 @@ func Test_Handler_BindMetadataChange(t *testing.T) {
 			Published:               1,
 			FetchDocumentBranches:   1,
 			FetchDocumentByBranchID: 2,
+			Viewer:                  true,
 		},
 		"Initial state sync publishes each branch": {
 			DB: &DBMock{
+				FetchDocumentRulesFunc: stubViewerRules,
 				FetchDocumentBranchesFunc: func(context.Context, xid.ID, string) ([]documentCore.BranchSummary, error) {
 					return []documentCore.BranchSummary{{BranchID: _branchID}, {BranchID: _branchID2}}, nil
 				},
@@ -158,6 +215,7 @@ func Test_Handler_BindMetadataChange(t *testing.T) {
 			Published:               2,
 			FetchDocumentBranches:   1,
 			FetchDocumentByBranchID: 2,
+			Viewer:                  true,
 		},
 	}
 
@@ -165,8 +223,10 @@ func Test_Handler_BindMetadataChange(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
+			var buf bytes.Buffer
+
 			hdl := &Handler{
-				log: slog.New(slog.DiscardHandler),
+				log: slog.New(slog.NewTextHandler(&buf, nil)),
 				db:  c.DB,
 			}
 
@@ -182,6 +242,13 @@ func Test_Handler_BindMetadataChange(t *testing.T) {
 			require.NotNil(t, hdl.metadata.changeCallback)
 
 			assert.Len(t, tpc.OnSubCalls(), 1)
+
+			if c.Log == "" {
+				assert.NotContains(t, buf.String(), "cannot fetch document role")
+			} else {
+				assert.Contains(t, buf.String(), c.Log)
+			}
+
 			assert.Len(t, c.DB.FetchDocumentBranchesCalls(), c.FetchDocumentBranches)
 			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), c.FetchDocumentByBranchID)
 			assert.Len(t, tpc.PublishOneCalls(), c.Published)
@@ -203,7 +270,7 @@ func Test_Handler_BindMetadataChange(t *testing.T) {
 			require.True(t, ok)
 			assert.Equal(t, _branchID, meta.BranchID)
 
-			assert.True(t, pubs[0].Filter(docTopicCtx("org1", _documentID), "topic"))
+			assert.Equal(t, c.Viewer, pubs[0].Filter(docTopicCtx("org1", _documentID), "topic"))
 			assert.False(t, pubs[0].Filter(docTopicCtx("org1", xid.New()), "topic"))
 			assert.False(t, pubs[0].Filter(docTopicCtx("org2", _documentID), "topic"))
 		})

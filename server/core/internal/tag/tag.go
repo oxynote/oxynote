@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sliceutil"
@@ -236,6 +237,23 @@ func (ss Summaries) Swap(id xid.ID, sortIndex int) (Summaries, error) {
 	sliceutil.Move(nss, index, sortIndex)
 
 	return nss, nil
+}
+
+// Shown returns a copy of the tree with each tag's documents limited to
+// the ones in roles, as document.Summaries.Shown does. A tagged document
+// the caller cannot view is left out with its subtree, because a
+// placeholder would tell them the tags of a hidden page.
+func (ss Summaries) Shown(roles map[xid.ID]access.Role) Summaries {
+	res := make(Summaries, 0, len(ss))
+
+	for _, s := range ss {
+		s.Documents = slices.DeleteFunc(s.Documents.Shown(roles), func(d document.Summary) bool {
+			return d.Role == access.RoleHidden
+		})
+		res = append(res, s)
+	}
+
+	return res
 }
 
 // Find returns the tag with the given name, or else the first one, in

@@ -19,6 +19,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/github"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/slack"
+	"github.com/oxynote/oxynote/server/core/internal/server/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/metricutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/prometheus/client_golang/prometheus"
@@ -168,10 +169,10 @@ func Test_Server_router(t *testing.T) {
 		"GET /data-sources/{dataSourceId}/query":                                 {Gate: _gateMember},
 		"GET /data-sources/{dataSourceId}/sql/metadata":                          {Gate: _gateMember},
 		"GET /data-sources/{dataSourceId}/sql/query-labels":                      {Gate: _gateMember},
-		"GET /documents/recent":                                                  {Gate: _gateMember},
-		"GET /documents/search":                                                  {Gate: _gateMember},
-		"GET /documents/search/legacy":                                           {Gate: _gateMember},
-		"GET /documents/tree/":                                                   {Gate: _gateMember},
+		"GET /documents/recent":                                                  {Gate: _gateMemberLists},
+		"GET /documents/search":                                                  {Gate: _gateMemberLists},
+		"GET /documents/search/legacy":                                           {Gate: _gateMemberLists},
+		"GET /documents/tree/":                                                   {Gate: _gateMemberLists},
 		"GET /documents/{documentId}/access":                                     {Gate: _gateDocumentViewer},
 		"GET /documents/{documentId}/access/rules/":                              {Gate: _gateDocumentViewer},
 		"GET /documents/{documentId}/branches/":                                  {Gate: _gateDocumentViewer},
@@ -201,7 +202,7 @@ func Test_Server_router(t *testing.T) {
 		"GET /slack/messages":                                                    {Gate: _gateMember},
 		"GET /slack/users/":                                                      {Gate: _gateMember},
 		"GET /slack/users/link":                                                  {Gate: _gateMember},
-		"GET /tags/tree/":                                                        {Gate: _gateMember},
+		"GET /tags/tree/":                                                        {Gate: _gateMemberLists},
 		"GET /users/spotlights":                                                  {Gate: _gateMember},
 		"GET /users/{userId}/image":                                              {Gate: _gateMember},
 		"GET /variables/tree/":                                                   {Gate: _gateMember},
@@ -307,6 +308,7 @@ func Test_Server_internalRouter(t *testing.T) {
 // All available gate constants.
 const (
 	_gateMember            gate = "member"
+	_gateMemberLists       gate = "member-lists"
 	_gateOwner             gate = "owner"
 	_gateTagManager        gate = "tag-manager"
 	_gateVariableManager   gate = "variable-manager"
@@ -328,7 +330,8 @@ type stubCaller struct {
 
 // assertGate sends the route a request from a caller the gate must
 // refuse, then one from a caller it must let through. A route open to
-// every member must not look the caller up at all.
+// every member must not look the caller up at all, unless it lists
+// documents, which it limits to the ones the caller is shown.
 func assertGate(t *testing.T, prefix, route string, g gate) {
 	t.Helper()
 
@@ -374,6 +377,11 @@ func assertGate(t *testing.T, prefix, route string, g gate) {
 		assert.NotEqual(t, http.StatusForbidden, rec.Code, "%s as a member", route)
 		assert.Empty(t, db.FetchOrganizationMemberRoleCalls())
 		assert.Empty(t, db.FetchDocumentRulesCalls())
+	case _gateMemberLists:
+		db, rec := send(member)
+		assert.NotEqual(t, http.StatusForbidden, rec.Code, "%s as a member", route)
+		assert.NotEqual(t, http.StatusNotFound, rec.Code, "%s as a member", route)
+		assert.Len(t, db.FetchAccessIndexCalls(), 1, "%s lists every document", route)
 	case _gateOwner:
 		refuse(member, http.StatusForbidden, forbidden)
 		pass(stubCaller{Role: orgCore.RoleOwner}, http.StatusForbidden, forbidden)
@@ -453,6 +461,7 @@ func stubRoleServer(t *testing.T, db *DBMock) *Server {
 	s.handlers.github = github.NewHandler(s.log, nil, githubMan)
 	s.handlers.slack = slack.NewHandler(s.log, nil, nil, slackMan)
 	s.handlers.document = document.NewHandler(s.log, db, nil, nil, nil, nil, nil, nil, nil, nil, "", "")
+	s.handlers.tag = tag.NewHandler(s.log, db)
 
 	return s
 }

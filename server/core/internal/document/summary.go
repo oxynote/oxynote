@@ -5,10 +5,15 @@ import (
 	"slices"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sliceutil"
 	"github.com/rs/xid"
 )
+
+// ErrInvalidSortIndex is returned when a sort index is outside the list
+// of siblings.
+var ErrInvalidSortIndex = errutil.New(http.StatusBadRequest, "document_summary.invalid_sort_index", "sort index is out of range")
 
 // Summaries is a collection of Summary objects.
 type Summaries []Summary
@@ -17,11 +22,7 @@ type Summaries []Summary
 // given sort index. The receiver is left untouched.
 func (ss Summaries) Swap(id xid.ID, sortIndex int) (Summaries, error) {
 	if sortIndex < 0 || sortIndex >= len(ss) {
-		return nil, errutil.New(
-			http.StatusBadRequest,
-			"document_summary.invalid_sort_index",
-			"sort index is out of range",
-		)
+		return nil, ErrInvalidSortIndex
 	}
 
 	index := slices.IndexFunc(ss, func(d Summary) bool {
@@ -35,6 +36,55 @@ func (ss Summaries) Swap(id xid.ID, sortIndex int) (Summaries, error) {
 	sliceutil.Move(nss, index, sortIndex)
 
 	return nss, nil
+}
+
+// SwapShown is Swap with the sort index counted among the summaries in
+// roles, the ones the caller is shown. The other summaries keep their
+// place.
+func (ss Summaries) SwapShown(id xid.ID, sortIndex int, roles map[xid.ID]access.Role) (Summaries, error) {
+	shown := ss.Shown(roles)
+	if sortIndex < 0 || sortIndex >= len(shown) {
+		return nil, ErrInvalidSortIndex
+	}
+
+	// the summary takes the place of the shown one it lands on, so it
+	// ends up beside the same shown neighbours in the full list.
+	index := slices.IndexFunc(ss, func(s Summary) bool {
+		return s.ID == shown[sortIndex].ID
+	})
+
+	return ss.Swap(id, index)
+}
+
+// Shown returns a copy of the tree holding only the summaries in roles,
+// each with its role. A hidden one is a placeholder that keeps only its
+// id, so the summaries below it still have a place.
+func (ss Summaries) Shown(roles map[xid.ID]access.Role) Summaries {
+	res := make(Summaries, 0, len(ss))
+
+	for _, s := range ss {
+		role, ok := roles[s.ID]
+		if !ok {
+			continue
+		}
+
+		s.Role = role
+
+		if s.Children != nil {
+			s.Children = s.Children.Shown(roles)
+		}
+
+		if role == access.RoleHidden {
+			s.DocumentName = ""
+			s.DefaultBranchID = xid.ID{}
+			s.Icon = ""
+			s.Protected = false
+		}
+
+		res = append(res, s)
+	}
+
+	return res
 }
 
 // Remove returns a copy of the Summaries slice without the summary carrying
@@ -81,6 +131,11 @@ type Summary struct {
 
 	// Protected indicates whether the document is protected.
 	Protected bool `json:"protected" db:"protected"`
+
+	// Role specifies the caller's role on the document. A hidden
+	// document is listed only as an unnamed placeholder above ones they
+	// can view.
+	Role access.Role `json:"role,omitempty" db:"-"`
 
 	// Children are the child elements of this document.
 	Children Summaries `json:"children,omitempty" db:"children"`

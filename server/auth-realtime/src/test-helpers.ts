@@ -54,6 +54,7 @@ export function stubCore(): StubCore {
 		initializeOrganization: vi.fn().mockResolvedValue(undefined),
 		teardownOrganization: vi.fn().mockResolvedValue(undefined),
 		leaveOrganization: vi.fn().mockResolvedValue(undefined),
+		refreshTrees: vi.fn().mockResolvedValue(undefined),
 		fetchBranches: vi.fn().mockResolvedValue([]),
 		fetchBranchContent: vi.fn().mockResolvedValue({
 			documentName: "Doc",

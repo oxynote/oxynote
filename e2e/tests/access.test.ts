@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test"
+import { randomUUID } from "node:crypto"
+import { expect, test, type Page } from "@playwright/test"
 import { setEveryone } from "../helpers/access"
 import {
 	coreURL,
@@ -13,7 +14,7 @@ import {
 	submitLoginForm,
 } from "../helpers/auth"
 import { inviteTeamMember, joinAsSecondUser } from "../helpers/collaboration"
-import { waitForEditor } from "../helpers/editor"
+import { addSubPage, titleEditor, waitForEditor } from "../helpers/editor"
 import { t } from "../helpers/i18n"
 import {
 	authorizeMCPClient,
@@ -27,6 +28,28 @@ import {
 	signUpWithSeparateWorkspace,
 	signUpWithWorkspace,
 } from "../helpers/workspace"
+
+// listedIn reports which of the user's page lists name the document.
+async function listedIn(
+	page: Page,
+	id: string,
+	word: string,
+): Promise<{ tree: boolean; search: boolean; recent: boolean }> {
+	const names = async (path: string): Promise<boolean> => {
+		const response = await page.request.get(coreURL(path))
+		expect(response.ok()).toBe(true)
+
+		return (await response.text()).includes(id)
+	}
+
+	const [tree, search, recent] = await Promise.all([
+		names("/api/documents/tree"),
+		names(`/api/documents/search?q=${word}`),
+		names("/api/documents/recent"),
+	])
+
+	return { tree, search, recent }
+}
 
 test.describe("access", () => {
 	test("keeps another workspace's document out of the api", async ({
@@ -300,6 +323,82 @@ test.describe("access", () => {
 		const branches = await member.page.request.get(
 			coreURL(`/api/documents/${id}/branches`),
 		)
+		expect(branches.status()).toBe(404)
+
+		await member.context.close()
+	})
+
+	test("keeps a hidden page out of a member's tree, search and recent pages", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		// two signups and verifications, plus an invitation and its
+		// acceptance
+		test.slow()
+
+		const word = `hidden${randomUUID().slice(0, 8)}`
+
+		await signUpWithWorkspace(page, request)
+		await titleEditor(page).click()
+		await page.keyboard.press("ControlOrMeta+A")
+		await page.keyboard.type(word)
+		await expect(page).toHaveURL(new RegExp(`${word}-[a-z0-9]{20}$`))
+		const id = documentId(page)
+		// the member opens the page, which puts it in their recent pages
+		const member = await joinAsSecondUser(browser, page, request)
+
+		await expect
+			.poll(() => listedIn(member.page, id, word), {
+				message: "every list names the page before it is hidden",
+			})
+			.toEqual({ tree: true, search: true, recent: true })
+
+		await setEveryone(page, id, "hidden")
+
+		expect(await listedIn(member.page, id, word)).toEqual({
+			tree: false,
+			search: false,
+			recent: false,
+		})
+
+		await member.context.close()
+	})
+
+	test("shows a member an unnamed placeholder for the hidden parent of a page they can view", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		// two signups and verifications, plus an invitation and its
+		// acceptance
+		test.slow()
+
+		await signUpWithWorkspace(page, request)
+		const parentId = documentId(page)
+		const member = await joinAsSecondUser(browser, page, request)
+		const childId = await addSubPage(page, "Welcome to Oxynote!")
+
+		await setEveryone(page, parentId, "hidden")
+		await setEveryone(page, childId, "viewer")
+
+		const tree = await member.page.request.get(coreURL("/api/documents/tree"))
+
+		expect(await tree.json()).toMatchObject([
+			{
+				id: parentId,
+				documentName: "",
+				icon: "",
+				defaultBranchId: null,
+				role: "hidden",
+				children: [{ id: childId, role: "viewer" }],
+			},
+		])
+
+		const branches = await member.page.request.get(
+			coreURL(`/api/documents/${parentId}/branches`),
+		)
+
 		expect(branches.status()).toBe(404)
 
 		await member.context.close()

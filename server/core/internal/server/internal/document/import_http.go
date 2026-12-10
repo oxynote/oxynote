@@ -129,7 +129,7 @@ func (h *Handler) ImportDocuments(w http.ResponseWriter, r *http.Request) {
 
 	h.storeImportFiles(storeCtx, plan.Files, &plan.Report)
 
-	h.NotifyTreeChange(session.ActiveOrganizationID, req.parentID)
+	h.NotifyTreeChange(session.ActiveOrganizationID)
 
 	if len(plan.Tags) > 0 {
 		h.tags.NotifyTreeChange(session.ActiveOrganizationID)
