@@ -78,7 +78,7 @@ func (h *Handler) publishDocumentChange(tpc wsserver.Topic) func(organizationID 
 		ctx, cancel := context.WithTimeout(context.Background(), httpserver.WSPublishTimeout)
 		defer cancel()
 
-		tpc.PublishMany(ctx, struct{}{}, auth.FilterDocumentViewer(ctx, h.log, h.db, organizationID, documentID))
+		tpc.PublishMany(ctx, struct{}{}, auth.FilterDocumentViewer(ctx, h.log, h.access, organizationID, documentID))
 	}
 }
 
@@ -96,7 +96,7 @@ func (h *Handler) BindMetadataChange(tpc wsserver.Topic) {
 			return
 		}
 
-		role, err := h.fetchDocumentRole(ctx, session.UserID, session.ActiveOrganizationID, documentID)
+		role, err := h.access.FetchDocumentRole(ctx, session.UserID, session.ActiveOrganizationID, documentID)
 		if err != nil {
 			// a member who has left the organization, or a document that
 			// is gone, is not an error.
@@ -140,7 +140,7 @@ func (h *Handler) BindMetadataChange(tpc wsserver.Topic) {
 		tpc.PublishMany(
 			pubCtx,
 			branchMetadataFrom(doc),
-			auth.FilterDocumentViewer(pubCtx, h.log, h.db, organizationID, doc.ID),
+			auth.FilterDocumentViewer(pubCtx, h.log, h.access, organizationID, doc.ID),
 		)
 	}
 }

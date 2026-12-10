@@ -218,9 +218,11 @@ func testManagerStores() (*Manager, *stores) {
 	m := &Manager{
 		log:         log,
 		db:          &toolsMock.DB{},
+		access:      &toolsMock.AccessManager{},
 		search:      &toolsMock.Searcher{},
 		searchQueue: &stubSearchQueue{},
 		applier:     &toolsMock.EditApplier{},
+		realtime:    &toolsMock.ConnectionResetter{},
 		history:     persist.NewHistory(log, st.history),
 		checkpoints: persist.NewCheckpoints(log, st.blobs),
 		pendings:    persist.NewPendings(log, st.pendings),
@@ -270,7 +272,9 @@ func Test_NewManager(t *testing.T) {
 			wc := &webchange.Client{}
 			hm := &stubHookManager{}
 			vm := &stubVariableManager{}
-			m := NewManager(slog.New(slog.DiscardHandler), nil, c.Pool, nil, nil, fc, nil, nil, &stubSearchQueue{}, nil, gh, wc, hm, vm, "claude", true)
+			am := &toolsMock.AccessManager{}
+			rt := &toolsMock.ConnectionResetter{}
+			m := NewManager(slog.New(slog.DiscardHandler), nil, am, c.Pool, nil, nil, fc, nil, rt, nil, &stubSearchQueue{}, nil, gh, wc, hm, vm, "claude", true)
 
 			require.NotNil(t, m)
 			assert.NotNil(t, m.log)
@@ -280,6 +284,8 @@ func Test_NewManager(t *testing.T) {
 			assert.NotNil(t, m.offload)
 			assert.NotNil(t, m.metrics)
 			assert.NotNil(t, m.turns.m)
+			assert.Same(t, am, m.access)
+			assert.Same(t, rt, m.realtime)
 			assert.Same(t, gh, m.githubMan)
 			assert.Same(t, wc, m.webchangeClient)
 			assert.Same(t, hm, m.hookMan)
@@ -389,63 +395,40 @@ func Test_Manager_SetMaintainersNotifier(t *testing.T) {
 func Test_Manager_ToolSet(t *testing.T) {
 	t.Parallel()
 
-	cc := map[string]struct {
-		Role       org.Role
-		Tools      int
-		WriteNames []string
-	}{
-		// the full registry: ten document tools, five tag tools, eight
-		// variable tools, four hook tools, six data-source tools and the
-		// offloaded-result reader.
-		"Owner set": {
-			Role:  org.RoleOwner,
-			Tools: 34,
-			WriteNames: []string{
-				"create_document",
-				"delete_document",
-				"update_document",
-				"insert_blocks",
-				"replace_blocks",
-				"delete_block",
-				"move_block",
-				"create_tag",
-				"update_tag",
-				"delete_tag",
-				"set_tag_assignment",
-				"create_variable_group",
-				"update_variable_group",
-				"delete_variable_group",
-				"create_variable",
-				"update_variable",
-				"delete_variable",
-				"set_variable_value",
-				"create_hook",
-				"update_hook",
-				"delete_hook",
-			},
-		},
-		// a member only sets their own variable values, because the
-		// document tools do not check the page's access rules.
-		"Member set": {
-			Role:       org.RoleMember,
-			Tools:      14,
-			WriteNames: []string{"set_variable_value"},
-		},
+	// the full registry: ten document tools, five tag tools, eight
+	// variable tools, four hook tools, six data-source tools and the
+	// offloaded-result reader.
+	writes := []string{
+		"create_document",
+		"delete_document",
+		"update_document",
+		"insert_blocks",
+		"replace_blocks",
+		"delete_block",
+		"move_block",
+		"create_tag",
+		"update_tag",
+		"delete_tag",
+		"set_tag_assignment",
+		"create_variable_group",
+		"update_variable_group",
+		"delete_variable_group",
+		"create_variable",
+		"update_variable",
+		"delete_variable",
+		"set_variable_value",
+		"create_hook",
+		"update_hook",
+		"delete_hook",
 	}
 
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
+	m, _ := testManagerStores()
 
-			m, _ := testManagerStores()
+	s := m.ToolSet("org1", activity.AssistantActor("user1"))
+	require.NotNil(t, s)
 
-			s := m.ToolSet("org1", activity.AssistantActor("user1"), c.Role)
-			require.NotNil(t, s)
-
-			assert.Len(t, s.Tools(), c.Tools)
-			assert.Equal(t, c.WriteNames, s.WriteNames())
-		})
-	}
+	assert.Len(t, s.Tools(), 34)
+	assert.Equal(t, writes, s.WriteNames())
 }
 
 func Test_Manager_claimTurn(t *testing.T) {
@@ -615,7 +598,7 @@ func Test_Manager_Chat(t *testing.T) {
 			}
 			m.db = db
 
-			err := m.Chat(t.Context(), "org", "user", org.RoleMember, c.Conn)
+			err := m.Chat(t.Context(), "org", "user", c.Conn)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, c.Conn.ReadCalls(), c.Reads)

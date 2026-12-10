@@ -407,7 +407,7 @@
     "name": "get_data_source_metadata"
   },
   "get_document": {
-    "desc": "Read one document on one branch: its name, icon, parent_id, updated_at, its branches as [{id, name, protected, default, updated_at}], the tags on this branch, and content. content is its blocks as XML, one element per block with its id, in the format insert_blocks describes. Read a document this way before editing it.",
+    "desc": "Read one document on one branch: its name, icon, parent_id, updated_at, your role on it as list_documents gives it, its branches as [{id, name, protected, default, updated_at}], the tags on this branch, and content. content is its blocks as XML, one element per block with its id, in the format insert_blocks describes. Read a document this way before editing it.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {
@@ -486,7 +486,7 @@
     "name": "list_data_sources"
   },
   "list_documents": {
-    "desc": "List the organisation's documents as a tree of {id, name, branches: [{id, name, protected, default}], children}. To find a document by title or content, use search_documents instead.",
+    "desc": "List the organisation's documents as a tree of {id, name, role, branches: [{id, name, protected, default}], children}. role is yours on the document: viewer reads, editor also writes, admin also moves it. A hidden document is listed without a name or branches, only to place the ones under it. To find a document by title or content, use search_documents instead.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {

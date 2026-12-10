@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"testing"
 
-	accessCore "github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/wetsocks/wsserver"
 	wsMock "github.com/oxynote/wetsocks/wsserver/_mock"
@@ -15,14 +14,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// stubViewerRules lets only u1 view every document.
-func stubViewerRules(context.Context, xid.ID, string) (accessCore.Rules, error) {
-	return accessCore.Rules{
-		Everyone: accessCore.RoleHidden,
-		Grants: []accessCore.Grant{{
-			Subject: accessCore.Subject{Type: accessCore.SubjectUser, ID: "u1"},
-			Role:    accessCore.RoleViewer,
-		}},
+// stubViewerCheck lets only u1 view every document.
+func stubViewerCheck(context.Context, string, xid.ID) (func(string) (bool, error), error) {
+	return func(userID string) (bool, error) {
+		return userID == "u1", nil
 	}, nil
 }
 
@@ -39,7 +34,7 @@ func Test_Handler_BindMaintainersChange(t *testing.T) {
 		)
 	}
 
-	hdl := &Handler{log: slog.New(slog.DiscardHandler), db: &DBMock{FetchDocumentRulesFunc: stubViewerRules}}
+	hdl := &Handler{log: slog.New(slog.DiscardHandler), access: &ManagerMock{NewViewerCheckFunc: stubViewerCheck}}
 	tpc := &wsMock.Topic{}
 
 	hdl.BindMaintainersChange(tpc)

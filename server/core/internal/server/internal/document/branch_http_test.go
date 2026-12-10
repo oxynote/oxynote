@@ -71,7 +71,7 @@ func Test_Handler_FetchDocumentBranchesUnsafe(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			hdl, _ := newTestHandler(c.DB, &fakePublisher{})
+			hdl, _ := newTestHandler(c.DB, &AccessManagerMock{}, &fakePublisher{})
 
 			rec := httptest.NewRecorder()
 
@@ -142,7 +142,7 @@ func Test_Handler_FetchDocumentBranchByIDUnsafe(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			hdl, _ := newTestHandler(c.DB, &fakePublisher{})
+			hdl, _ := newTestHandler(c.DB, &AccessManagerMock{}, &fakePublisher{})
 
 			rec := httptest.NewRecorder()
 
@@ -585,7 +585,7 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 
 			c.DB.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr)
 
-			hdl, cnt := newTestHandler(c.DB, &fakePublisher{})
+			hdl, cnt := newTestHandler(c.DB, &AccessManagerMock{}, &fakePublisher{})
 			hdl.searchQueue = queue
 
 			rec := httptest.NewRecorder()
@@ -1008,7 +1008,7 @@ func Test_Handler_MergeBranches(t *testing.T) {
 
 			c.DB.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr)
 
-			hdl, cnt := newTestHandler(c.DB, &fakePublisher{})
+			hdl, cnt := newTestHandler(c.DB, &AccessManagerMock{}, &fakePublisher{})
 
 			queue := &SearchQueueMock{}
 			hdl.searchQueue = queue
@@ -1142,7 +1142,7 @@ func Test_Handler_FetchDocumentBranches(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			hdl, _ := newTestHandler(c.DB, &fakePublisher{})
+			hdl, _ := newTestHandler(c.DB, &AccessManagerMock{}, &fakePublisher{})
 
 			rec := httptest.NewRecorder()
 
@@ -1487,7 +1487,7 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 
 			c.DB.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr)
 
-			hdl, _ := newTestHandler(c.DB, &fakePublisher{})
+			hdl, _ := newTestHandler(c.DB, &AccessManagerMock{}, &fakePublisher{})
 			hdl.searchQueue = queue
 
 			man := &HookManagerMock{}
@@ -1746,7 +1746,7 @@ func Test_Handler_DeleteDocumentBranch(t *testing.T) {
 
 			c.DB.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](tx, nil)
 
-			hdl, _ := newTestHandler(c.DB, &fakePublisher{})
+			hdl, _ := newTestHandler(c.DB, &AccessManagerMock{}, &fakePublisher{})
 			hdl.searchQueue = queue
 
 			rec := httptest.NewRecorder()
@@ -2058,7 +2058,7 @@ func Test_Handler_UpdateDocumentBranch(t *testing.T) {
 
 			c.DB.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](tx, c.BeginErr)
 
-			hdl, cnt := newTestHandler(c.DB, &fakePublisher{})
+			hdl, cnt := newTestHandler(c.DB, &AccessManagerMock{}, &fakePublisher{})
 			hdl.searchQueue = queue
 
 			rec := httptest.NewRecorder()
@@ -2210,7 +2210,7 @@ func Test_Handler_RecordDocumentBranchView(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			hdl, _ := newTestHandler(c.DB, &fakePublisher{})
+			hdl, _ := newTestHandler(c.DB, &AccessManagerMock{}, &fakePublisher{})
 
 			req := newRequest(http.MethodPost, "", c.NoSession, c.OmitDoc, c.OmitBranch)
 			req.URL.RawQuery = c.Query
@@ -2328,7 +2328,7 @@ func Test_Handler_FetchDocumentBranchViews(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			hdl, _ := newTestHandler(c.DB, &fakePublisher{})
+			hdl, _ := newTestHandler(c.DB, &AccessManagerMock{}, &fakePublisher{})
 
 			rec := httptest.NewRecorder()
 
@@ -2543,7 +2543,7 @@ func Test_Handler_SearchDocumentBranch(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			hdl, _ := newTestHandler(c.DB, &fakePublisher{})
+			hdl, _ := newTestHandler(c.DB, &AccessManagerMock{}, &fakePublisher{})
 			hdl.searcher = c.Searcher
 
 			req := newRequest(http.MethodGet, "", c.NoSession, c.OmitDoc, c.OmitBranch)

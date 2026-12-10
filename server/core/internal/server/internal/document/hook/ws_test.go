@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/guregu/null/v5"
-	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/wetsocks/wsserver"
 	wsMock "github.com/oxynote/wetsocks/wsserver/_mock"
@@ -25,14 +24,10 @@ func Test_Handler_BindHooksChange(t *testing.T) {
 	require.NotNil(t, hdl.hooks.changeCallback)
 }
 
-// stubViewerRules lets only u1 view every document.
-func stubViewerRules(context.Context, xid.ID, string) (access.Rules, error) {
-	return access.Rules{
-		Everyone: access.RoleHidden,
-		Grants: []access.Grant{{
-			Subject: access.Subject{Type: access.SubjectUser, ID: "u1"},
-			Role:    access.RoleViewer,
-		}},
+// stubViewerCheck lets only u1 view every document.
+func stubViewerCheck(context.Context, string, xid.ID) (func(string) (bool, error), error) {
+	return func(userID string) (bool, error) {
+		return userID == "u1", nil
 	}, nil
 }
 
@@ -69,7 +64,7 @@ func Test_Handler_NotifyHooksChange(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			hdl := &Handler{log: slog.New(slog.DiscardHandler), db: &DBMock{FetchDocumentRulesFunc: stubViewerRules}}
+			hdl := &Handler{log: slog.New(slog.DiscardHandler), access: &AccessManagerMock{NewViewerCheckFunc: stubViewerCheck}}
 			tpc := &wsMock.Topic{}
 
 			if c.Bound {

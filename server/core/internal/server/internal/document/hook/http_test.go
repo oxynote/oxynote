@@ -37,13 +37,14 @@ func Test_NewHandler(t *testing.T) {
 	t.Parallel()
 
 	db := &DBMock{}
-
+	am := &AccessManagerMock{}
 	man := &ManagerMock{}
 
-	hdl := NewHandler(slog.New(slog.DiscardHandler), db, man)
+	hdl := NewHandler(slog.New(slog.DiscardHandler), db, am, man)
 	require.NotNil(t, hdl)
 	assert.NotNil(t, hdl.log)
 	assert.Same(t, db, hdl.db)
+	assert.Same(t, am, hdl.access)
 	assert.Same(t, man, hdl.hookMan)
 }
 
@@ -341,7 +342,7 @@ func Test_Handler_CreateDocumentHook(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			hdl := NewHandler(slog.New(slog.DiscardHandler), &DBMock{}, c.Man)
+			hdl := NewHandler(slog.New(slog.DiscardHandler), &DBMock{}, &AccessManagerMock{}, c.Man)
 
 			rec := httptest.NewRecorder()
 
@@ -448,7 +449,7 @@ func Test_Handler_UpdateDocumentHook(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			hdl := NewHandler(slog.New(slog.DiscardHandler), &DBMock{}, c.Man)
+			hdl := NewHandler(slog.New(slog.DiscardHandler), &DBMock{}, &AccessManagerMock{}, c.Man)
 
 			rec := httptest.NewRecorder()
 
@@ -538,7 +539,7 @@ func Test_Handler_ResetDocumentHook(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			hdl := NewHandler(slog.New(slog.DiscardHandler), &DBMock{}, c.Man)
+			hdl := NewHandler(slog.New(slog.DiscardHandler), &DBMock{}, &AccessManagerMock{}, c.Man)
 
 			rec := httptest.NewRecorder()
 
@@ -612,7 +613,7 @@ func Test_Handler_DeleteDocumentHook(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			hdl := NewHandler(slog.New(slog.DiscardHandler), &DBMock{}, c.Man)
+			hdl := NewHandler(slog.New(slog.DiscardHandler), &DBMock{}, &AccessManagerMock{}, c.Man)
 
 			rec := httptest.NewRecorder()
 

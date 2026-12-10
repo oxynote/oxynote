@@ -158,7 +158,7 @@ func (h *Handler) ImportDocuments(w http.ResponseWriter, r *http.Request) {
 // keeps. Only owners and tag managers create tags, so anyone else keeps
 // the names of tags that exist.
 func (h *Handler) fetchKeepTag(ctx context.Context, session auth.Session) (func(string) bool, error) {
-	manager, err := auth.CanManageResource(ctx, h.db, session, access.ResourceTags)
+	manager, err := h.access.CanManageResource(ctx, session.UserID, session.ActiveOrganizationID, access.ResourceTags)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +189,14 @@ func (h *Handler) insertDocumentsTx(
 	session auth.Session,
 ) error {
 	if docs[0].ParentID.Valid {
-		if err := h.allowsNewChild(ctx, session, docs[0].ParentID.V); err != nil {
+		err := h.access.AllowsDocumentRole(
+			ctx,
+			session.UserID,
+			session.ActiveOrganizationID,
+			docs[0].ParentID.V,
+			access.RoleEditor,
+		)
+		if err != nil {
 			return err
 		}
 	}

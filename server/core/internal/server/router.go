@@ -224,11 +224,11 @@ func (s *Server) router() chi.Router { //nolint:maintidx // a flat route table g
 	// a route without a check is open to every member. Under a document,
 	// RequireDocumentAccess hides what the member cannot see, and editor
 	// routes name the least role they need on it.
-	requireOwner := auth.RequireRole(s.log, s.db, orgCore.RoleOwner)
+	requireOwner := auth.RequireRole(s.log, s.access, orgCore.RoleOwner)
 	requireDocumentEditor := s.handlers.document.RequireDocumentRole(accessCore.RoleEditor)
-	requireTagManager := auth.RequireResourceManager(s.log, s.db, accessCore.ResourceTags)
-	requireVariableManager := auth.RequireResourceManager(s.log, s.db, accessCore.ResourceVariables)
-	requireDataSourceManager := auth.RequireResourceManager(s.log, s.db, accessCore.ResourceDataSources)
+	requireTagManager := auth.RequireResourceManager(s.log, s.access, accessCore.ResourceTags)
+	requireVariableManager := auth.RequireResourceManager(s.log, s.access, accessCore.ResourceVariables)
+	requireDataSourceManager := auth.RequireResourceManager(s.log, s.access, accessCore.ResourceDataSources)
 
 	r.Handle("/ws", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.ws.ServeHTTP(w, r)

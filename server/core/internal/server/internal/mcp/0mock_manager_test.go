@@ -8,7 +8,6 @@ import (
 
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 )
 
 // Ensure, that ManagerMock does implement Manager.
@@ -21,7 +20,7 @@ var _ Manager = &ManagerMock{}
 //
 //		// make and configure a mocked Manager
 //		mockedManager := &ManagerMock{
-//			ToolSetFunc: func(orgID string, actor activity.Actor, role org.Role) *tools.Set {
+//			ToolSetFunc: func(orgID string, actor activity.Actor) *tools.Set {
 //				panic("mock out the ToolSet method")
 //			},
 //		}
@@ -32,7 +31,7 @@ var _ Manager = &ManagerMock{}
 //	}
 type ManagerMock struct {
 	// ToolSetFunc mocks the ToolSet method.
-	ToolSetFunc func(orgID string, actor activity.Actor, role org.Role) *tools.Set
+	ToolSetFunc func(orgID string, actor activity.Actor) *tools.Set
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -42,23 +41,19 @@ type ManagerMock struct {
 			OrgID string
 			// Actor is the actor argument value.
 			Actor activity.Actor
-			// Role is the role argument value.
-			Role org.Role
 		}
 	}
 	lockToolSet sync.RWMutex
 }
 
 // ToolSet calls ToolSetFunc.
-func (mock *ManagerMock) ToolSet(orgID string, actor activity.Actor, role org.Role) *tools.Set {
+func (mock *ManagerMock) ToolSet(orgID string, actor activity.Actor) *tools.Set {
 	callInfo := struct {
 		OrgID string
 		Actor activity.Actor
-		Role  org.Role
 	}{
 		OrgID: orgID,
 		Actor: actor,
-		Role:  role,
 	}
 	mock.lockToolSet.Lock()
 	mock.calls.ToolSet = append(mock.calls.ToolSet, callInfo)
@@ -69,7 +64,7 @@ func (mock *ManagerMock) ToolSet(orgID string, actor activity.Actor, role org.Ro
 		)
 		return setOut
 	}
-	return mock.ToolSetFunc(orgID, actor, role)
+	return mock.ToolSetFunc(orgID, actor)
 }
 
 // ToolSetCalls gets all the calls that were made to ToolSet.
@@ -79,12 +74,10 @@ func (mock *ManagerMock) ToolSet(orgID string, actor activity.Actor, role org.Ro
 func (mock *ManagerMock) ToolSetCalls() []struct {
 	OrgID string
 	Actor activity.Actor
-	Role  org.Role
 } {
 	var calls []struct {
 		OrgID string
 		Actor activity.Actor
-		Role  org.Role
 	}
 	mock.lockToolSet.RLock()
 	calls = mock.calls.ToolSet

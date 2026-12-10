@@ -7,7 +7,6 @@ import (
 
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/schema"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 )
 
 // _sessionKeyActiveDocument carries the document the user is looking
@@ -17,11 +16,6 @@ const _sessionKeyActiveDocument = "oxynote_assistant_active_document"
 // _sessionKeyActiveBranch carries the id of the branch of that document
 // the user is looking at.
 const _sessionKeyActiveBranch = "oxynote_assistant_active_branch"
-
-// _sessionKeyRole carries the role the user holds. It is a plain string,
-// because the checkpoint of a paused turn cannot encode a type it has
-// not registered.
-const _sessionKeyRole = "oxynote_assistant_role"
 
 // _personaSection is the chat-only opening of the system prompt: the
 // Rubber Duck persona, how it works with the user and the tool-use rules
@@ -40,7 +34,7 @@ Read tools run immediately. Independent calls go in one turn. Read an id or para
 
 `
 
-// _chatWriteSection holds the chat rules for an owner: when to write
+// _chatWriteSection holds the chat rules for writing: when to write
 // rather than interview, and the confirmation flow that writes wait on.
 // Its clients own their approval story, so MCP never gets it.
 const _chatWriteSection = `## Writing
@@ -49,49 +43,27 @@ When someone asks for text, write it: a request to add, change or remove content
 
 `
 
-// _readOnlySection tells the model that its tools only read for this
-// user, apart from their own variable values.
-const _readOnlySection = `## Read only
-
-You can read the organisation's documents for this person but not change them. When they ask for a change, say what to change and where, so they can make it in the editor. They can still set their own variable values.
-
-`
-
-// _workflowReadSection is the cross-tool workflow for reading. Every
-// surface ships it.
-const _workflowReadSection = `## Workflow
+// _workflowSection is the cross-tool workflow, shared verbatim between the
+// chat prompt and the MCP instructions.
+const _workflowSection = `## Workflow
 
 Find the document with list_documents or search_documents and read it with get_document. Every content tool names a branch by branch_id: listings and search hits carry one, and get_document lists every branch. Metrics follow the built-in metric_range and metric_refresh variables, so to show another period, set the variable rather than editing charts.
 
-`
-
-// _workflowWriteParagraph is the cross-tool workflow for writing.
-const _workflowWriteParagraph = `Read before you write, since a protected branch is read-only. Before adding a metric or logs block, find names with get_data_source_metadata and run the query through query_data_source, with the chart_type you intend for a metric, so you know it renders.
+Read before you write, since a protected branch is read-only. Before adding a metric or logs block, find names with get_data_source_metadata and run the query through query_data_source, with the chart_type you intend for a metric, so you know it renders.
 
 `
 
-// _workflowSection is the whole workflow, shared verbatim between the
-// chat prompt and the MCP instructions.
-const _workflowSection = _workflowReadSection + _workflowWriteParagraph
-
-// _blockModelReadSection explains how content is read as markup. Every
-// surface ships it.
-const _blockModelReadSection = `## Content
+// _blockModelSection explains how content is read and written as markup,
+// shared verbatim between the chat prompt and the MCP instructions. The
+// elements themselves are in insert_blocks' description, which every
+// client shows in full.
+const _blockModelSection = `## Content
 
 get_document returns a document's blocks as XML, one element per block with its id.
 
-`
-
-// _blockModelWriteParagraph explains how content is written as markup.
-// The elements themselves are in insert_blocks' description, which every
-// client shows in full.
-const _blockModelWriteParagraph = `To change blocks, edit that XML and send it back with replace_blocks, keeping the id of every element that stays: a kept id keeps the block's comments, hooks and files. insert_blocks adds new blocks, many in one call, and its description lists every element.
+To change blocks, edit that XML and send it back with replace_blocks, keeping the id of every element that stays: a kept id keeps the block's comments, hooks and files. insert_blocks adds new blocks, many in one call, and its description lists every element.
 
 `
-
-// _blockModelSection is the whole content model, shared verbatim between
-// the chat prompt and the MCP instructions.
-const _blockModelSection = _blockModelReadSection + _blockModelWriteParagraph
 
 // _etiquetteSection codifies how edits are shaped. Shared verbatim
 // between the chat prompt and the MCP instructions.
@@ -118,21 +90,10 @@ const _reminderSection = `## Before you reply
 Read before you write, put every related edit in this turn, ask at most one question, and keep the reply brief.
 `
 
-// _readOnlyReminderSection is the closing reminder for a user who may
-// only read.
-const _readOnlyReminderSection = `## Before you reply
-
-Read before you answer, ask at most one question, and keep the reply brief.
-`
-
 // _basePrompt is the system prompt sent to the model on every
-// assistant turn for an owner: the read rules, then the write rules,
-// then the closing reminder.
+// assistant turn: the read rules, then the write rules, then the closing
+// reminder.
 const _basePrompt = _personaSection + _chatWriteSection + _workflowSection + _blockModelSection + _etiquetteSection + _aestheticsSection + _reminderSection
-
-// _readOnlyPrompt is the system prompt for anyone but an owner: the read
-// rules alone, with none of the write ones.
-const _readOnlyPrompt = _personaSection + _readOnlySection + _workflowReadSection + _blockModelReadSection + _readOnlyReminderSection
 
 // _mcpIntroSection frames the shared sections for an agent connecting
 // over MCP: unlike the chat model, it knows nothing about Oxynote, and
@@ -155,20 +116,13 @@ func MCPInstructions() string {
 // document the user is currently viewing, useful for resolving
 // "this document" or "here" references without forcing the user to
 // spell out an id; activeBranchID names the branch the client reported.
-// Only an owner gets the write tools, so anyone else gets the read-only
-// prompt.
-func buildSystemPrompt(activeDocumentID, activeBranchID string, role org.Role) string {
-	base := _basePrompt
-	if role != org.RoleOwner {
-		base = _readOnlyPrompt
-	}
-
+func buildSystemPrompt(activeDocumentID, activeBranchID string) string {
 	if activeDocumentID == "" {
-		return base
+		return _basePrompt
 	}
 
 	var sb strings.Builder
-	sb.WriteString(base)
+	sb.WriteString(_basePrompt)
 	sb.WriteString("\n## Current context\n\n")
 
 	if activeBranchID == "" {
@@ -188,7 +142,6 @@ func genModelInput(ctx context.Context, _ string, input *adk.AgentInput) ([]*sch
 	msgs = append(msgs, schema.SystemMessage(buildSystemPrompt(
 		sessionValue[string](ctx, _sessionKeyActiveDocument),
 		sessionValue[string](ctx, _sessionKeyActiveBranch),
-		org.Role(sessionValue[string](ctx, _sessionKeyRole)),
 	)))
 
 	// the conversation a completed run leaves behind includes the system

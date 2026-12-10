@@ -6,7 +6,6 @@ import (
 
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/schema"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -17,18 +16,15 @@ func Test_buildSystemPrompt(t *testing.T) {
 	cc := map[string]struct {
 		DocumentID  string
 		BranchID    string
-		Role        org.Role
 		Result      string
 		Contains    []string
 		NotContains []string
 	}{
 		"No active document returns the base prompt verbatim": {
-			Role:   org.RoleOwner,
 			Result: _basePrompt,
 		},
 		"Active document appends the current context section": {
 			DocumentID: "doc-123",
-			Role:       org.RoleOwner,
 			Contains: []string{
 				_basePrompt,
 				"## Current context",
@@ -46,41 +42,11 @@ func Test_buildSystemPrompt(t *testing.T) {
 			},
 			NotContains: []string{"on branch"},
 		},
-		"Member gets the read-only prompt verbatim": {
-			Role:   org.RoleMember,
-			Result: _readOnlyPrompt,
-		},
-		"Unknown role gets the read-only prompt verbatim": {
-			Result: _readOnlyPrompt,
-		},
-		"Member with an active document": {
-			DocumentID: "doc-123",
-			Role:       org.RoleMember,
-			Contains: []string{
-				_readOnlyPrompt,
-				"## Read only",
-				"so they can make it in the editor",
-				"their own variable values",
-				"`doc-123`",
-			},
-			// a reader gets the read rules alone, so nothing tells the
-			// model how to write.
-			NotContains: []string{
-				_chatWriteSection,
-				_workflowWriteParagraph,
-				_blockModelWriteParagraph,
-				_etiquetteSection,
-				_aestheticsSection,
-				"replace_blocks",
-				"confirmation",
-			},
-		},
 		"Active branch is named": {
 			// a branch other than the default one is named, and the
 			// model is told to read and write with it.
 			DocumentID: "doc-123",
 			BranchID:   "draft",
-			Role:       org.RoleOwner,
 			Contains: []string{
 				"`doc-123` on branch `draft`",
 				"write with branch_id `draft`",
@@ -92,7 +58,7 @@ func Test_buildSystemPrompt(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			got := buildSystemPrompt(c.DocumentID, c.BranchID, c.Role)
+			got := buildSystemPrompt(c.DocumentID, c.BranchID)
 
 			if c.Result != "" {
 				assert.Equal(t, c.Result, got)
@@ -168,7 +134,6 @@ func Test_genModelInput(t *testing.T) {
 			// the prompt is prepended to every run rather than stored in
 			// the conversation, so it cannot be summarised or cleared
 			// away.
-			Values:   map[string]any{_sessionKeyRole: string(org.RoleOwner)},
 			Messages: []*schema.Message{schema.UserMessage("hello")},
 			Prompt:   _basePrompt,
 			Result:   []string{"hello"},
@@ -177,7 +142,6 @@ func Test_genModelInput(t *testing.T) {
 			// a restored conversation carries the system prompts
 			// previous runs prepended; only the fresh one may reach the
 			// model, or the prompt stacks up a copy per turn.
-			Values: map[string]any{_sessionKeyRole: string(org.RoleOwner)},
 			Messages: []*schema.Message{
 				schema.SystemMessage("stale prompt"),
 				schema.UserMessage("hello"),
@@ -187,10 +151,10 @@ func Test_genModelInput(t *testing.T) {
 			Prompt: _basePrompt,
 			Result: []string{"hello", "hi"},
 		},
-		"Member session gets the read-only prompt": {
-			Values:   map[string]any{_sessionKeyRole: string(org.RoleMember)},
+		"Active document reaches the prompt": {
+			Values:   map[string]any{_sessionKeyActiveDocument: "doc-1"},
 			Messages: []*schema.Message{schema.UserMessage("hello")},
-			Prompt:   _readOnlyPrompt,
+			Prompt:   buildSystemPrompt("doc-1", ""),
 			Result:   []string{"hello"},
 		},
 	}
