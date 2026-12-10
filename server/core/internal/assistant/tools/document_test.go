@@ -1007,6 +1007,7 @@ func Test_updateDocument_Exec(t *testing.T) {
 	cc := map[string]struct {
 		Input   *InputMock
 		Tool    updateDocument
+		Writes  int
 		Renames int
 		Moves   int
 		Parent  null.Value[xid.ID]
@@ -1024,22 +1025,34 @@ func Test_updateDocument_Exec(t *testing.T) {
 			Input: withInput(func(inp *InputMock) {
 				inp.RenameDocumentFunc = func(*document.Document, string, string) error { return assert.AnError }
 			}),
+			Writes:  1,
 			Tool:    updateDocument{Name: "Playbook"},
 			Renames: 1,
 			Err:     assert.AnError,
+		},
+		// a protected branch refuses the rename before the move commits.
+		"Error returned by Input.AllowsBranchWriting": {
+			Input: withInput(func(inp *InputMock) {
+				inp.AllowsBranchWritingFunc = func(*document.Document) error { return assert.AnError }
+			}),
+			Tool:   updateDocument{Name: "Playbook", ParentID: &root},
+			Writes: 1,
+			Err:    assert.AnError,
 		},
 		// a refused move leaves the name as it was.
 		"Error returned by Input.MoveDocument": {
 			Input: withInput(func(inp *InputMock) {
 				inp.MoveDocumentFunc = func(*document.Document, null.Value[xid.ID]) error { return assert.AnError }
 			}),
-			Tool:  updateDocument{Name: "Playbook", ParentID: &root},
-			Moves: 1,
-			Err:   assert.AnError,
+			Writes: 1,
+			Tool:   updateDocument{Name: "Playbook", ParentID: &root},
+			Moves:  1,
+			Err:    assert.AnError,
 		},
 		// the name is stored trimmed, and the result says so.
 		"Renamed": {
 			Input:   stubDocumentInput(),
+			Writes:  1,
 			Tool:    updateDocument{Name: " Playbook "},
 			Renames: 1,
 			Result:  updateDocumentResult{DocumentID: _testDocID, Name: "Playbook"},
@@ -1061,6 +1074,7 @@ func Test_updateDocument_Exec(t *testing.T) {
 					return nil
 				}
 			}),
+			Writes:  1,
 			Tool:    updateDocument{Name: "Playbook", ParentID: &parent},
 			Renames: 1,
 			Moves:   1,
@@ -1078,6 +1092,7 @@ func Test_updateDocument_Exec(t *testing.T) {
 			res, err := c.Tool.Exec(c.Input)
 			testutil.AssertEqualError(t, c.Err, err)
 
+			assert.Len(t, c.Input.AllowsBranchWritingCalls(), c.Writes)
 			assert.Len(t, c.Input.RenameDocumentCalls(), c.Renames)
 			assert.Len(t, c.Input.MoveDocumentCalls(), c.Moves)
 			assert.Empty(t, c.Input.AllowsDocumentRoleCalls())
@@ -1103,12 +1118,14 @@ func Test_updateDocument_allows(t *testing.T) {
 	doc := stubBranchDocument(_testDocID, "org", _stubMainBranchID, document.DefaultBranch)
 
 	cc := map[string]struct {
-		Tool    updateDocument
-		EditErr error
-		MoveErr error
-		Edits   int
-		Moves   int
-		Err     error
+		Tool      updateDocument
+		EditErr   error
+		BranchErr error
+		MoveErr   error
+		Edits     int
+		Writes    int
+		Moves     int
+		Err       error
 	}{
 		"Nothing to change": {},
 		"Rename the user may not make": {
@@ -1116,6 +1133,13 @@ func Test_updateDocument_allows(t *testing.T) {
 			EditErr: assert.AnError,
 			Edits:   1,
 			Err:     assert.AnError,
+		},
+		"Rename and move on a protected branch": {
+			Tool:      updateDocument{Name: "Playbook", ParentID: &root},
+			BranchErr: assert.AnError,
+			Edits:     1,
+			Writes:    1,
+			Err:       assert.AnError,
 		},
 		"Icon the user may not set": {
 			Tool:    updateDocument{Icon: "mingcute:rocket-fill"},
@@ -1129,10 +1153,16 @@ func Test_updateDocument_allows(t *testing.T) {
 			Moves:   1,
 			Err:     assert.AnError,
 		},
+		"Move alone on a protected branch": {
+			Tool:      updateDocument{ParentID: &root},
+			BranchErr: assert.AnError,
+			Moves:     1,
+		},
 		"Rename and move": {
-			Tool:  updateDocument{Name: "Playbook", ParentID: &root},
-			Edits: 1,
-			Moves: 1,
+			Tool:   updateDocument{Name: "Playbook", ParentID: &root},
+			Edits:  1,
+			Writes: 1,
+			Moves:  1,
 		},
 	}
 
@@ -1142,6 +1172,7 @@ func Test_updateDocument_allows(t *testing.T) {
 
 			inp := &InputMock{
 				AllowsDocumentRoleFunc:   func(xid.ID, access.Role) error { return c.EditErr },
+				AllowsBranchWritingFunc:  func(*document.Document) error { return c.BranchErr },
 				AllowsDocumentMovingFunc: func(*document.Document, null.Value[xid.ID]) error { return c.MoveErr },
 			}
 
@@ -1154,6 +1185,13 @@ func Test_updateDocument_allows(t *testing.T) {
 			for _, e := range edits {
 				assert.Equal(t, _testDocID, e.DocumentID)
 				assert.Equal(t, access.RoleEditor, e.Least)
+			}
+
+			writes := inp.AllowsBranchWritingCalls()
+			require.Len(t, writes, c.Writes)
+
+			for _, w := range writes {
+				assert.Same(t, doc, w.Doc)
 			}
 
 			moves := inp.AllowsDocumentMovingCalls()

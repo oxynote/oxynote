@@ -236,6 +236,7 @@ func Test_Handler_RequireDocumentAccess(t *testing.T) {
 		NoSession bool
 		OmitDoc   bool
 		RespCode  int
+		Lookups   int
 		// Role is the role the next handler finds on the request. It is
 		// empty when the next handler is not called.
 		Role access.Role
@@ -257,18 +258,21 @@ func Test_Handler_RequireDocumentAccess(t *testing.T) {
 				},
 			},
 			RespCode: http.StatusInternalServerError,
+			Lookups:  1,
 		},
 		"Document hidden from the caller": {
 			Access: &AccessManagerMock{
 				FetchDocumentRoleFunc: stubDocumentRole(access.RoleHidden),
 			},
 			RespCode: http.StatusNotFound,
+			Lookups:  1,
 		},
 		"Viewer of the document": {
 			Access: &AccessManagerMock{
 				FetchDocumentRoleFunc: stubDocumentRole(access.RoleViewer),
 			},
 			RespCode: http.StatusTeapot,
+			Lookups:  1,
 			Role:     access.RoleViewer,
 		},
 	}
@@ -298,15 +302,14 @@ func Test_Handler_RequireDocumentAccess(t *testing.T) {
 			assert.Equal(t, c.RespCode, rec.Code)
 			assert.Equal(t, c.Role, role)
 
-			if c.Role == "" {
-				return
-			}
-
 			ff := c.Access.FetchDocumentRoleCalls()
-			require.Len(t, ff, 1)
-			assert.Equal(t, "u1", ff[0].UserID)
-			assert.Equal(t, "org1", ff[0].OrganizationID)
-			assert.Equal(t, _documentID, ff[0].DocumentID)
+			require.Len(t, ff, c.Lookups)
+
+			for _, f := range ff {
+				assert.Equal(t, "u1", f.UserID)
+				assert.Equal(t, "org1", f.OrganizationID)
+				assert.Equal(t, _documentID, f.DocumentID)
+			}
 		})
 	}
 }

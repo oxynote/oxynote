@@ -2,7 +2,7 @@ package tools
 
 import (
 	"fmt"
-	"log/slog"
+	"slices"
 
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/search"
@@ -92,17 +92,9 @@ func (sd searchDocuments) Exec(inp Input) (any, error) {
 	branches := map[xid.ID][]document.BranchSummary{}
 
 	if len(blocks) > 0 {
-		found, berr := inp.FetchBranchesByDocument()
-		if berr != nil {
-			// the names and flags decorate the hits; losing them is not
-			// worth failing the search over, but it should not pass
-			// unnoticed either.
-			inp.Warn(
-				"cannot fetch the branches for search hits",
-				slog.String("error", berr.Error()),
-			)
-		} else {
-			branches = found
+		branches, err = inp.FetchBranchesByDocument()
+		if err != nil {
+			return nil, err
 		}
 	}
 
@@ -114,6 +106,15 @@ func (sd searchDocuments) Exec(inp Input) (any, error) {
 	)
 
 	for _, b := range blocks {
+		// a deleted page stays in the index until its removal job runs,
+		// and the access filter knows nothing of it. So a hit counts only
+		// while its branch exists.
+		if !slices.ContainsFunc(branches[b.DocumentID], func(br document.BranchSummary) bool {
+			return br.BranchID == b.BranchID
+		}) {
+			continue
+		}
+
 		at, seen := index[b.BranchID]
 		if !seen {
 			at = len(out.Documents)

@@ -667,8 +667,10 @@ func Test_input_SearchDocumentBlocks(t *testing.T) {
 			ViewableErr: assert.AnError,
 			Err:         assert.AnError,
 		},
+		// the searcher's answer passes through as it is, error included.
 		"Error returned by Searcher.SearchDocumentBlocks": {
 			SearchErr:   assert.AnError,
+			Result:      []search.Block{{ID: "b1"}},
 			SearchCalls: 1,
 			Err:         assert.AnError,
 		},
@@ -714,10 +716,6 @@ func Test_input_SearchDocumentBlocks(t *testing.T) {
 				assert.Equal(t, "deploy", f.Query)
 				assert.Equal(t, search.NewDocumentFilter([]xid.ID{visible}, []xid.ID{hidden}), f.Df)
 				assert.Equal(t, 5, f.Limit)
-			}
-
-			if err != nil {
-				return
 			}
 
 			assert.Equal(t, c.Result, res)
@@ -2054,24 +2052,47 @@ func Test_input_FetchDocumentTree(t *testing.T) {
 func Test_input_FetchDocumentRole(t *testing.T) {
 	t.Parallel()
 
-	am := &AccessManagerMock{
-		FetchDocumentRoleFunc: func(context.Context, string, string, xid.ID) (access.Role, error) {
-			return access.RoleViewer, nil
+	cc := map[string]struct {
+		Err  error
+		Role access.Role
+	}{
+		"Error returned by AccessManager.FetchDocumentRole": {
+			Err: assert.AnError,
+		},
+		"Success": {
+			Role: access.RoleViewer,
 		},
 	}
 
-	d := testDeps(nil, nil, nil)
-	d.access = am
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
 
-	role, err := d.newInput(t.Context(), NameGetDocument).FetchDocumentRole(_testDocID)
-	require.NoError(t, err)
-	assert.Equal(t, access.RoleViewer, role)
+			am := &AccessManagerMock{
+				FetchDocumentRoleFunc: func(context.Context, string, string, xid.ID) (access.Role, error) {
+					return c.Role, c.Err
+				},
+			}
 
-	calls := am.FetchDocumentRoleCalls()
-	require.Len(t, calls, 1)
-	assert.Equal(t, "user", calls[0].UserID)
-	assert.Equal(t, "org", calls[0].OrganizationID)
-	assert.Equal(t, _testDocID, calls[0].DocumentID)
+			d := testDeps(nil, nil, nil)
+			d.access = am
+
+			role, err := d.newInput(t.Context(), NameGetDocument).FetchDocumentRole(_testDocID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			calls := am.FetchDocumentRoleCalls()
+			require.Len(t, calls, 1)
+			assert.Equal(t, "user", calls[0].UserID)
+			assert.Equal(t, "org", calls[0].OrganizationID)
+			assert.Equal(t, _testDocID, calls[0].DocumentID)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Role, role)
+		})
+	}
 }
 
 func Test_input_FetchBranchesByDocument(t *testing.T) {
@@ -2896,6 +2917,37 @@ func Test_input_Warn(t *testing.T) {
 	assert.Contains(t, buf.String(), "something degraded")
 	assert.Contains(t, buf.String(), "search_documents")
 	assert.Contains(t, buf.String(), "value")
+}
+
+func Test_input_AllowsBranchWriting(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Protected bool
+		Lookups   int
+		Err       error
+	}{
+		"Protected branch": {
+			Protected: true,
+			Lookups:   1,
+			Err:       fmt.Errorf("branch main: %w; write to one of draft (%s)", _errBranchProtected, _stubBranchID),
+		},
+		"Unprotected branch": {},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := protectedDocumentDB()
+			doc := &document.Document{ID: _testDocID, BranchName: document.DefaultBranch, Protected: c.Protected}
+
+			err := testDeps(db, nil, nil).newInput(t.Context(), NameUpdateDocument).AllowsBranchWriting(doc)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			assert.Len(t, db.FetchDocumentBranchesCalls(), c.Lookups)
+		})
+	}
 }
 
 func Test_input_protectedBranchError(t *testing.T) {

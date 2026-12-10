@@ -917,6 +917,15 @@ func (i *input) Warn(msg string, attrs ...slog.Attr) {
 		append([]slog.Attr{slog.String("tool", string(i.name))}, attrs...)...)
 }
 
+// AllowsBranchWriting checks that the document's branch takes writes.
+func (i *input) AllowsBranchWriting(doc *document.Document) error {
+	if doc.Protected {
+		return i.protectedBranchError(doc)
+	}
+
+	return nil
+}
+
 // protectedBranchError returns the refusal of a write to a protected
 // branch, naming the branches that take writes, if any.
 func (i *input) protectedBranchError(doc *document.Document) error {
@@ -949,8 +958,8 @@ func (i *input) ApplyEdit(documentID, branchID xid.ID, ops []edit.Operation) err
 	// Node applies the batch to the live Y.Doc even on a protected
 	// branch and only refuses the persist, so the edit would show and
 	// then vanish. It is refused here instead.
-	if doc.Protected {
-		return i.protectedBranchError(doc)
+	if err = i.AllowsBranchWriting(doc); err != nil {
+		return err
 	}
 
 	res, err := i.applier.Apply(

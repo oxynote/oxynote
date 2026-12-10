@@ -31,6 +31,9 @@ var _ Input = &InputMock{}
 //
 //		// make and configure a mocked Input
 //		mockedInput := &InputMock{
+//			AllowsBranchWritingFunc: func(doc *document.Document) error {
+//				panic("mock out the AllowsBranchWriting method")
+//			},
 //			AllowsDocumentCreatingFunc: func(parentID xid.ID) error {
 //				panic("mock out the AllowsDocumentCreating method")
 //			},
@@ -221,6 +224,9 @@ var _ Input = &InputMock{}
 //
 //	}
 type InputMock struct {
+	// AllowsBranchWritingFunc mocks the AllowsBranchWriting method.
+	AllowsBranchWritingFunc func(doc *document.Document) error
+
 	// AllowsDocumentCreatingFunc mocks the AllowsDocumentCreating method.
 	AllowsDocumentCreatingFunc func(parentID xid.ID) error
 
@@ -406,6 +412,11 @@ type InputMock struct {
 
 	// calls tracks calls to the methods.
 	calls struct {
+		// AllowsBranchWriting holds details about calls to the AllowsBranchWriting method.
+		AllowsBranchWriting []struct {
+			// Doc is the doc argument value.
+			Doc *document.Document
+		}
 		// AllowsDocumentCreating holds details about calls to the AllowsDocumentCreating method.
 		AllowsDocumentCreating []struct {
 			// ParentID is the parentID argument value.
@@ -760,6 +771,7 @@ type InputMock struct {
 			Attrs []slog.Attr
 		}
 	}
+	lockAllowsBranchWriting     sync.RWMutex
 	lockAllowsDocumentCreating  sync.RWMutex
 	lockAllowsDocumentDeleting  sync.RWMutex
 	lockAllowsDocumentMoving    sync.RWMutex
@@ -821,6 +833,41 @@ type InputMock struct {
 	lockUserID                  sync.RWMutex
 	lockVariableValues          sync.RWMutex
 	lockWarn                    sync.RWMutex
+}
+
+// AllowsBranchWriting calls AllowsBranchWritingFunc.
+func (mock *InputMock) AllowsBranchWriting(doc *document.Document) error {
+	callInfo := struct {
+		Doc *document.Document
+	}{
+		Doc: doc,
+	}
+	mock.lockAllowsBranchWriting.Lock()
+	mock.calls.AllowsBranchWriting = append(mock.calls.AllowsBranchWriting, callInfo)
+	mock.lockAllowsBranchWriting.Unlock()
+	if mock.AllowsBranchWritingFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.AllowsBranchWritingFunc(doc)
+}
+
+// AllowsBranchWritingCalls gets all the calls that were made to AllowsBranchWriting.
+// Check the length with:
+//
+//	len(mockedInput.AllowsBranchWritingCalls())
+func (mock *InputMock) AllowsBranchWritingCalls() []struct {
+	Doc *document.Document
+} {
+	var calls []struct {
+		Doc *document.Document
+	}
+	mock.lockAllowsBranchWriting.RLock()
+	calls = mock.calls.AllowsBranchWriting
+	mock.lockAllowsBranchWriting.RUnlock()
+	return calls
 }
 
 // AllowsDocumentCreating calls AllowsDocumentCreatingFunc.
