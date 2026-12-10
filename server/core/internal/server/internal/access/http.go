@@ -118,7 +118,7 @@ func (h *Handler) UpdateDocumentRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err = h.db.ReplaceDocumentRulesAs(r.Context(), caller, replacement, session.ActiveOrganizationID); err != nil {
+	if err = h.db.ReplaceDocumentRules(r.Context(), replacement, session.ActiveOrganizationID); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -155,7 +155,7 @@ func (h *Handler) DeleteDocumentRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err = h.db.ClearDocumentRules(r.Context(), caller, id, session.ActiveOrganizationID); err != nil {
+	if err = h.db.ClearDocumentRules(r.Context(), id, session.ActiveOrganizationID); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -293,13 +293,11 @@ type DB interface {
 	// follows.
 	FetchDocumentRules(ctx context.Context, documentID xid.ID, organizationID string) (accessCore.Rules, error)
 
-	// ReplaceDocumentRulesAs should give a document the rules it owns,
-	// if the caller still manages its rules once it is locked.
-	ReplaceDocumentRulesAs(ctx context.Context, caller accessCore.Caller, rules accessCore.Rules, organizationID string) error
+	// ReplaceDocumentRules should give a document the rules it owns.
+	ReplaceDocumentRules(ctx context.Context, rules accessCore.Rules, organizationID string) error
 
-	// ClearDocumentRules should remove a document's own access rules, if
-	// the caller still manages them once it is locked.
-	ClearDocumentRules(ctx context.Context, caller accessCore.Caller, documentID xid.ID, organizationID string) error
+	// ClearDocumentRules should remove a document's own access rules.
+	ClearDocumentRules(ctx context.Context, documentID xid.ID, organizationID string) error
 
 	// FetchInheritingDocumentIDs should retrieve the IDs of a document
 	// and of every document below it that follows the same rules.
