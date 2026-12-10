@@ -568,7 +568,7 @@ func Test_createDocument_input(t *testing.T) {
 		},
 		"Icon omitted falls back to the default": {
 			Tool:   createDocument{Name: "n"},
-			Result: document.CreateInput{Name: "n", Icon: _defaultDocumentIcon},
+			Result: document.CreateInput{Name: "n", Icon: document.DefaultIcon},
 		},
 	}
 

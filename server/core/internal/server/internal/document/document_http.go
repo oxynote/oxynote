@@ -18,6 +18,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/notification"
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
+	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
 	"github.com/oxynote/oxynote/server/core/pkg/logutil"
@@ -38,6 +39,10 @@ type Handler struct {
 	searchQueue SearchQueue
 	notifPub    notification.Publisher
 	storer      Storer
+	checker     ContentChecker
+	tags        TagNotifier
+	publicURL   string
+	appURL      string
 
 	tree struct {
 		changeCallback func(organizationID string, parentId null.Value[xid.ID])
@@ -65,6 +70,10 @@ func NewHandler(
 	searchQueue SearchQueue,
 	notifPub notification.Publisher,
 	storer Storer,
+	checker ContentChecker,
+	tags TagNotifier,
+	publicURL string,
+	appURL string,
 ) *Handler {
 	return &Handler{
 		log:         log,
@@ -74,6 +83,10 @@ func NewHandler(
 		searchQueue: searchQueue,
 		notifPub:    notifPub,
 		storer:      storer,
+		checker:     checker,
+		tags:        tags,
+		publicURL:   publicURL,
+		appURL:      appURL,
 	}
 }
 
@@ -1021,63 +1034,11 @@ func (h *Handler) insertDocumentTx(
 		}
 	}
 
-	if err = tx.InsertDocument(ctx, doc); err != nil {
+	if err = h.insertDocument(ctx, tx, doc, entry, sourceBranchID, newBlockIDs, session); err != nil {
 		return err
 	}
 
-	// the copies go in before the entry is recorded, so it lists them.
-	if sourceBranchID.Valid {
-		err = manager.CopyHooks(ctx, tx, sourceBranchID.V, doc.BranchID, doc.ID, session.ActiveOrganizationID, newBlockIDs)
-		if err != nil {
-			return err
-		}
-	}
-
-	err = tx.RecordDocumentBranchHistoryEntry(
-		ctx,
-		doc.BranchID,
-		session.ActiveOrganizationID,
-		null.StringFrom(session.UserID),
-		true,
-	)
-	if err != nil {
-		return err
-	}
-
-	if err = tx.InsertDocumentActivityEntries(ctx, entry); err != nil {
-		return err
-	}
-
-	if sourceBranchID.Valid {
-		if err = tx.CopyBranchTags(ctx, session.ActiveOrganizationID, sourceBranchID.V, doc.BranchID); err != nil {
-			return err
-		}
-	}
-
-	if err = tx.UpsertDocumentMaintainers(
-		ctx,
-		doc.ID,
-		session.ActiveOrganizationID,
-		[]string{session.UserID},
-	); err != nil {
-		return err
-	}
-
-	if err = h.searchQueue.Enqueue(ctx, tx, search.BranchScope(session.ActiveOrganizationID, doc.ID, doc.BranchID)); err != nil {
-		return err
-	}
-
-	tree, err := tx.FetchDocumentTreeByDocumentParentID(ctx, doc.ParentID, session.ActiveOrganizationID)
-	if err != nil {
-		return err
-	}
-
-	swappedTree, err := tree.Swap(doc.ID, 0)
-	if err != nil {
-		return err
-	}
-
-	if err = tx.UpdateDocumentTree(ctx, swappedTree, session.ActiveOrganizationID); err != nil {
+	if err = moveDocumentToTop(ctx, tx, doc, session.ActiveOrganizationID); err != nil {
 		return err
 	}
 
@@ -1090,6 +1051,79 @@ func (h *Handler) insertDocumentTx(
 	}
 
 	return nil
+}
+
+// insertDocument writes a new document in tx with everything a create
+// writes beside it: its history entry, activity entry, maintainer and
+// search job. A copy of another branch also gets its hooks and tags.
+func (h *Handler) insertDocument(
+	ctx context.Context,
+	tx Tx,
+	doc documentCore.Document,
+	entry activity.Entry,
+	sourceBranchID null.Value[xid.ID],
+	newBlockIDs map[string]string,
+	session auth.Session,
+) error {
+	if err := tx.InsertDocument(ctx, doc); err != nil {
+		return err
+	}
+
+	// the copies go in before the entry is recorded, so it lists them.
+	if sourceBranchID.Valid {
+		err := manager.CopyHooks(ctx, tx, sourceBranchID.V, doc.BranchID, doc.ID, session.ActiveOrganizationID, newBlockIDs)
+		if err != nil {
+			return err
+		}
+	}
+
+	err := tx.RecordDocumentBranchHistoryEntry(
+		ctx,
+		doc.BranchID,
+		session.ActiveOrganizationID,
+		null.StringFrom(session.UserID),
+		true,
+	)
+	if err != nil {
+		return err
+	}
+
+	if err := tx.InsertDocumentActivityEntries(ctx, entry); err != nil {
+		return err
+	}
+
+	if sourceBranchID.Valid {
+		if err := tx.CopyBranchTags(ctx, session.ActiveOrganizationID, sourceBranchID.V, doc.BranchID); err != nil {
+			return err
+		}
+	}
+
+	if err := tx.UpsertDocumentMaintainers(
+		ctx,
+		doc.ID,
+		session.ActiveOrganizationID,
+		[]string{session.UserID},
+	); err != nil {
+		return err
+	}
+
+	return h.searchQueue.Enqueue(ctx, tx, search.BranchScope(session.ActiveOrganizationID, doc.ID, doc.BranchID))
+}
+
+// moveDocumentToTop puts a new document first among its siblings, where a
+// create shows it.
+func moveDocumentToTop(ctx context.Context, tx Tx, doc documentCore.Document, organizationID string) error {
+	tree, err := tx.FetchDocumentTreeByDocumentParentID(ctx, doc.ParentID, organizationID)
+	if err != nil {
+		return err
+	}
+
+	swappedTree, err := tree.Swap(doc.ID, 0)
+	if err != nil {
+		return err
+	}
+
+	return tx.UpdateDocumentTree(ctx, swappedTree, organizationID)
 }
 
 // HookManager sets up the hooks a branch operation copied.
@@ -1118,6 +1152,8 @@ type Tx interface {
 }
 
 // DBAgent is an interface that handles communication with the document database.
+//
+//nolint:interfacebloat // facade composed of the agent interfaces
 type DBAgent interface {
 	ActivityDBAgent
 	HooksDBAgent
@@ -1128,6 +1164,7 @@ type DBAgent interface {
 	TreeDBAgent
 	MaintainersDBAgent
 	FilesDBAgent
+	TagsDBAgent
 
 	// DeleteDocumentCommentsByBranchID should soft-delete all comments for
 	// a branch.
@@ -1201,6 +1238,10 @@ type DocumentsDBAgent interface {
 	// DeleteDocument should delete the document and report the ids of
 	// the document and of every cascade-deleted descendant.
 	DeleteDocument(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
+
+	// FetchOrganizationSlug should fetch the slug of the organization, which
+	// links to its documents carry.
+	FetchOrganizationSlug(ctx context.Context, organizationID string) (string, error)
 }
 
 // BranchesDBAgent is an interface that handles communication with the
@@ -1336,6 +1377,31 @@ type FilesDBAgent interface {
 	InsertDocumentFile(ctx context.Context, f file.File) error
 }
 
+// TagsDBAgent is an interface that handles communication with the tags
+// database, covering the tags an import gives its pages.
+type TagsDBAgent interface {
+	// FetchTagTree should fetch the organization's tags in their display
+	// order.
+	FetchTagTree(ctx context.Context, organizationID, userID string) (tag.Summaries, error)
+
+	// InsertTag should store a new tag at the end of its organization's tags.
+	InsertTag(ctx context.Context, t tag.Tag) error
+
+	// AssignBranchTag should make a document's branch carry a tag and
+	// report whether it did not before.
+	AssignBranchTag(ctx context.Context, organizationID string, documentID, branchID, tagID xid.ID) (bool, error)
+
+	// RecordDocumentTagChange should record a tag assigned to or
+	// unassigned from the document's branch.
+	RecordDocumentTagChange(
+		ctx context.Context,
+		actor activity.Actor,
+		tp activity.Type,
+		doc documentCore.Document,
+		tagID xid.ID,
+	) error
+}
+
 // Storer is an interface that defines the object storage operations needed
 // when a document is duplicated.
 //
@@ -1343,6 +1409,10 @@ type FilesDBAgent interface {
 type Storer interface {
 	// Copy should copy an object within the storage.
 	Copy(ctx context.Context, srcFolder, srcID, dstFolder, dstID string) error
+
+	// Upload should store the object's bytes under the given content
+	// type.
+	Upload(ctx context.Context, folder, id string, data []byte, contentType string) error
 }
 
 // SearchQueue queues search jobs.

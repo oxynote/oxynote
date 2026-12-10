@@ -37,7 +37,7 @@ export const lokiDialect: LogDialect = {
 	withViewFilters,
 	canFilterLineKey,
 	lineKeyName,
-	readsLineKey: () => true,
+	readsLineKey,
 	logfmtParseFailed,
 	decodeLogfmtValue,
 	repeatsLineKey,
@@ -47,13 +47,18 @@ export const lokiDialect: LogDialect = {
 	indexesAllFields: false,
 }
 
-// withViewFilters returns the query narrowed by the view's filters and
-// search. An indexed filter joins the stream selector. Any other filter,
-// and an indexed one when the query has no selector to join, follows the
-// query as a label filter. A filter on a key read from the line brings the
-// parser for its format. The parser goes right after the stream selector,
-// but only when the query has no parser of its own. The search follows as
-// a case-insensitive line filter.
+// withViewFilters returns the query with ANSI color codes removed from its
+// lines, narrowed by the view's filters and search. The codes are removed
+// after the query's own stages, so the query matches the same logs as it
+// does without the view. The view's stages come after that, so they read
+// the line as the row shows it. They start a new line, because a comment at
+// the end of the query would hide them.
+//
+// An indexed filter joins the stream selector. Any other filter, and an
+// indexed one when the query has no selector to join, is a label filter. A
+// filter on a key read from the line brings the parser for its format, but
+// only when the query has no parser of its own. The search is a
+// case-insensitive line filter.
 function withViewFilters(
 	query: string,
 	filters: LogFilter[],
@@ -70,14 +75,15 @@ function withViewFilters(
 		result = `${query.slice(0, selector.from)}{${matchers.join(", ")}}${query.slice(selector.to + 1)}`
 	}
 
+	if (selector && takesStages(query)) {
+		result += "\n| decolorize"
+	}
+
 	const parsers = new Set(
 		filters.flatMap((f) => (f.format ? PARSERS[f.format] : [])),
 	)
-	const end = streamSelector(result)?.to
-	if (parsers.size && end !== undefined && !queryStages(query).parsers.length) {
-		const stages = [...parsers].map((p) => ` | ${p}`).join("")
-
-		result = `${result.slice(0, end + 1)}${stages}${result.slice(end + 1)}`
+	if (parsers.size && !queryStages(query).parsers.length) {
+		result += [...parsers].map((p) => ` | ${p}`).join("")
 	}
 
 	for (const filter of filters) {
@@ -88,7 +94,10 @@ function withViewFilters(
 
 	const term = search.trim()
 	if (term) {
-		result += ` |~ ${quote(`(?i)${term.replace(REGEX_SPECIAL, "\\$&")}`)}`
+		// Loki runs a line filter before the stages in front of it, so the
+		// search would read the line with its color codes. Only line_format
+		// keeps its place, so this one writes the line as it is.
+		result += ` | line_format "{{__line__}}" |~ ${quote(`(?i)${term.replace(REGEX_SPECIAL, "\\$&")}`)}`
 	}
 
 	return result
@@ -118,6 +127,26 @@ function lineKeyName(key: string, log: Log): string {
 	return Object.hasOwn(log.labels, safe) || Object.hasOwn(log.fields, safe)
 		? `${safe}${CLASH_SUFFIX}`
 		: safe
+}
+
+// readsLineKey tells whether Loki's label filter on a key read from the line
+// matches the value the view shows. When the query's own parser already ran
+// before decolorize, escape bytes in the raw line can rename or alter the
+// extracted label (for example producing `_31muser` instead of `user`, or
+// keeping escape bytes in the value), so filtering on the cleaned line value
+// would exclude the row.
+function readsLineKey(
+	log: Log,
+	_format: LineFormat,
+	key: string,
+	value: string,
+): boolean {
+	const name = lineKeyName(key, log)
+
+	return (
+		!log.parsed ||
+		(Object.hasOwn(log.parsed, name) && log.parsed[name] === value)
+	)
 }
 
 function logfmtParseFailed(log: Log): boolean {
@@ -219,6 +248,14 @@ function streamSelector(query: string): { from: number; to: number } | null {
 	}
 
 	return null
+}
+
+// takesStages tells whether stages can follow the query. They can follow a
+// log query, but not a metric query or a log query in parentheses.
+function takesStages(query: string): boolean {
+	const expr = parser.parse(query).topNode.getChild("Expr")
+
+	return expr?.getChild("LogExpr")?.firstChild?.name === "Selector"
 }
 
 // queryStages lists the parsers of the query's pipeline, as a line format

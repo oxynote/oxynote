@@ -99,11 +99,6 @@ function stageCompletions(t: (key: string) => string): Completion[] {
 			type: "keyword",
 			info: t("query-languages.loki.keep"),
 		},
-		{
-			label: "decolorize",
-			type: "keyword",
-			info: t("query-languages.loki.decolorize"),
-		},
 	]
 }
 

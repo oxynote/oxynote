@@ -371,7 +371,10 @@ and workspaces without a picture.
 15px muted text.
 
 **Loading.** One spinner everywhere: `svg-spinners:blocks-shuffle-3`.
-Skeletons are `rounded-md bg-primary/10` with a pulse.
+Skeletons are `rounded-md bg-primary/10` with a pulse. A 2px progress
+track is a `border`-grey line that fills in navy. While the progress is
+unknown, a navy segment a third of its width slides across it every
+1.4s, and it stays full and still under reduced motion.
 
 **Editor blocks.**
 

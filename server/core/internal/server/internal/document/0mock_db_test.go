@@ -14,6 +14,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document/file"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/search"
+	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
 )
@@ -28,6 +29,9 @@ var _ DB = &DBMock{}
 //
 //		// make and configure a mocked DB
 //		mockedDB := &DBMock{
+//			AssignBranchTagFunc: func(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) (bool, error) {
+//				panic("mock out the AssignBranchTag method")
+//			},
 //			BeginTxFunc: func(ctx context.Context) (sqlutil.Tx, error) {
 //				panic("mock out the BeginTx method")
 //			},
@@ -100,8 +104,14 @@ var _ DB = &DBMock{}
 //			FetchDocumentsByBranchIDsFunc: func(ctx context.Context, branchIDs []xid.ID, organizationID string) ([]documentCore.Document, error) {
 //				panic("mock out the FetchDocumentsByBranchIDs method")
 //			},
+//			FetchOrganizationSlugFunc: func(ctx context.Context, organizationID string) (string, error) {
+//				panic("mock out the FetchOrganizationSlug method")
+//			},
 //			FetchRecentlyViewedDocumentsFunc: func(ctx context.Context, userID string, organizationID string, from search.ViewFrom, limit int) ([]search.RecentDocument, error) {
 //				panic("mock out the FetchRecentlyViewedDocuments method")
+//			},
+//			FetchTagTreeFunc: func(ctx context.Context, organizationID string, userID string) (tag.Summaries, error) {
+//				panic("mock out the FetchTagTree method")
 //			},
 //			InsertBranchReviewerFunc: func(ctx context.Context, reviewer documentCore.BranchReviewer) (bool, error) {
 //				panic("mock out the InsertBranchReviewer method")
@@ -121,6 +131,9 @@ var _ DB = &DBMock{}
 //			InsertDocumentHookFunc: func(ctx context.Context, hk hook.Hook) error {
 //				panic("mock out the InsertDocumentHook method")
 //			},
+//			InsertTagFunc: func(ctx context.Context, t tag.Tag) error {
+//				panic("mock out the InsertTag method")
+//			},
 //			PromoteBranchApprovalsFunc: func(ctx context.Context, fromBranchID xid.ID, toBranchID xid.ID, organizationID string) error {
 //				panic("mock out the PromoteBranchApprovals method")
 //			},
@@ -129,6 +142,9 @@ var _ DB = &DBMock{}
 //			},
 //			RecordDocumentContentEditFunc: func(ctx context.Context, doc documentCore.Document, editors []activity.Actor) error {
 //				panic("mock out the RecordDocumentContentEdit method")
+//			},
+//			RecordDocumentTagChangeFunc: func(ctx context.Context, actor activity.Actor, tp activity.Type, doc documentCore.Document, tagID xid.ID) error {
+//				panic("mock out the RecordDocumentTagChange method")
 //			},
 //			ReplaceBranchTagsFunc: func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error {
 //				panic("mock out the ReplaceBranchTags method")
@@ -161,6 +177,9 @@ var _ DB = &DBMock{}
 //
 //	}
 type DBMock struct {
+	// AssignBranchTagFunc mocks the AssignBranchTag method.
+	AssignBranchTagFunc func(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) (bool, error)
+
 	// BeginTxFunc mocks the BeginTx method.
 	BeginTxFunc func(ctx context.Context) (sqlutil.Tx, error)
 
@@ -233,8 +252,14 @@ type DBMock struct {
 	// FetchDocumentsByBranchIDsFunc mocks the FetchDocumentsByBranchIDs method.
 	FetchDocumentsByBranchIDsFunc func(ctx context.Context, branchIDs []xid.ID, organizationID string) ([]documentCore.Document, error)
 
+	// FetchOrganizationSlugFunc mocks the FetchOrganizationSlug method.
+	FetchOrganizationSlugFunc func(ctx context.Context, organizationID string) (string, error)
+
 	// FetchRecentlyViewedDocumentsFunc mocks the FetchRecentlyViewedDocuments method.
 	FetchRecentlyViewedDocumentsFunc func(ctx context.Context, userID string, organizationID string, from search.ViewFrom, limit int) ([]search.RecentDocument, error)
+
+	// FetchTagTreeFunc mocks the FetchTagTree method.
+	FetchTagTreeFunc func(ctx context.Context, organizationID string, userID string) (tag.Summaries, error)
 
 	// InsertBranchReviewerFunc mocks the InsertBranchReviewer method.
 	InsertBranchReviewerFunc func(ctx context.Context, reviewer documentCore.BranchReviewer) (bool, error)
@@ -254,6 +279,9 @@ type DBMock struct {
 	// InsertDocumentHookFunc mocks the InsertDocumentHook method.
 	InsertDocumentHookFunc func(ctx context.Context, hk hook.Hook) error
 
+	// InsertTagFunc mocks the InsertTag method.
+	InsertTagFunc func(ctx context.Context, t tag.Tag) error
+
 	// PromoteBranchApprovalsFunc mocks the PromoteBranchApprovals method.
 	PromoteBranchApprovalsFunc func(ctx context.Context, fromBranchID xid.ID, toBranchID xid.ID, organizationID string) error
 
@@ -262,6 +290,9 @@ type DBMock struct {
 
 	// RecordDocumentContentEditFunc mocks the RecordDocumentContentEdit method.
 	RecordDocumentContentEditFunc func(ctx context.Context, doc documentCore.Document, editors []activity.Actor) error
+
+	// RecordDocumentTagChangeFunc mocks the RecordDocumentTagChange method.
+	RecordDocumentTagChangeFunc func(ctx context.Context, actor activity.Actor, tp activity.Type, doc documentCore.Document, tagID xid.ID) error
 
 	// ReplaceBranchTagsFunc mocks the ReplaceBranchTags method.
 	ReplaceBranchTagsFunc func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error
@@ -289,6 +320,19 @@ type DBMock struct {
 
 	// calls tracks calls to the methods.
 	calls struct {
+		// AssignBranchTag holds details about calls to the AssignBranchTag method.
+		AssignBranchTag []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+			// DocumentID is the documentID argument value.
+			DocumentID xid.ID
+			// BranchID is the branchID argument value.
+			BranchID xid.ID
+			// TagID is the tagID argument value.
+			TagID xid.ID
+		}
 		// BeginTx holds details about calls to the BeginTx method.
 		BeginTx []struct {
 			// Ctx is the ctx argument value.
@@ -503,6 +547,13 @@ type DBMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
+		// FetchOrganizationSlug holds details about calls to the FetchOrganizationSlug method.
+		FetchOrganizationSlug []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
 		// FetchRecentlyViewedDocuments holds details about calls to the FetchRecentlyViewedDocuments method.
 		FetchRecentlyViewedDocuments []struct {
 			// Ctx is the ctx argument value.
@@ -515,6 +566,15 @@ type DBMock struct {
 			From search.ViewFrom
 			// Limit is the limit argument value.
 			Limit int
+		}
+		// FetchTagTree holds details about calls to the FetchTagTree method.
+		FetchTagTree []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+			// UserID is the userID argument value.
+			UserID string
 		}
 		// InsertBranchReviewer holds details about calls to the InsertBranchReviewer method.
 		InsertBranchReviewer []struct {
@@ -558,6 +618,13 @@ type DBMock struct {
 			// Hk is the hk argument value.
 			Hk hook.Hook
 		}
+		// InsertTag holds details about calls to the InsertTag method.
+		InsertTag []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// T is the t argument value.
+			T tag.Tag
+		}
 		// PromoteBranchApprovals holds details about calls to the PromoteBranchApprovals method.
 		PromoteBranchApprovals []struct {
 			// Ctx is the ctx argument value.
@@ -590,6 +657,19 @@ type DBMock struct {
 			Doc documentCore.Document
 			// Editors is the editors argument value.
 			Editors []activity.Actor
+		}
+		// RecordDocumentTagChange holds details about calls to the RecordDocumentTagChange method.
+		RecordDocumentTagChange []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor activity.Actor
+			// Tp is the tp argument value.
+			Tp activity.Type
+			// Doc is the doc argument value.
+			Doc documentCore.Document
+			// TagID is the tagID argument value.
+			TagID xid.ID
 		}
 		// ReplaceBranchTags holds details about calls to the ReplaceBranchTags method.
 		ReplaceBranchTags []struct {
@@ -670,6 +750,7 @@ type DBMock struct {
 			MaintainerIDs []string
 		}
 	}
+	lockAssignBranchTag                     sync.RWMutex
 	lockBeginTx                             sync.RWMutex
 	lockCheckDocumentCycle                  sync.RWMutex
 	lockCheckDocumentExists                 sync.RWMutex
@@ -694,16 +775,20 @@ type DBMock struct {
 	lockFetchDocumentTreeByDocumentParentID sync.RWMutex
 	lockFetchDocumentUnsafeByBranchID       sync.RWMutex
 	lockFetchDocumentsByBranchIDs           sync.RWMutex
+	lockFetchOrganizationSlug               sync.RWMutex
 	lockFetchRecentlyViewedDocuments        sync.RWMutex
+	lockFetchTagTree                        sync.RWMutex
 	lockInsertBranchReviewer                sync.RWMutex
 	lockInsertDocument                      sync.RWMutex
 	lockInsertDocumentActivityEntries       sync.RWMutex
 	lockInsertDocumentBranch                sync.RWMutex
 	lockInsertDocumentFile                  sync.RWMutex
 	lockInsertDocumentHook                  sync.RWMutex
+	lockInsertTag                           sync.RWMutex
 	lockPromoteBranchApprovals              sync.RWMutex
 	lockRecordDocumentBranchHistoryEntry    sync.RWMutex
 	lockRecordDocumentContentEdit           sync.RWMutex
+	lockRecordDocumentTagChange             sync.RWMutex
 	lockReplaceBranchTags                   sync.RWMutex
 	lockUpdateBranchReviewer                sync.RWMutex
 	lockUpdateDocument                      sync.RWMutex
@@ -712,6 +797,58 @@ type DBMock struct {
 	lockUpdateDocumentTree                  sync.RWMutex
 	lockUpsertDocumentBranchView            sync.RWMutex
 	lockUpsertDocumentMaintainers           sync.RWMutex
+}
+
+// AssignBranchTag calls AssignBranchTagFunc.
+func (mock *DBMock) AssignBranchTag(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) (bool, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		OrganizationID string
+		DocumentID     xid.ID
+		BranchID       xid.ID
+		TagID          xid.ID
+	}{
+		Ctx:            ctx,
+		OrganizationID: organizationID,
+		DocumentID:     documentID,
+		BranchID:       branchID,
+		TagID:          tagID,
+	}
+	mock.lockAssignBranchTag.Lock()
+	mock.calls.AssignBranchTag = append(mock.calls.AssignBranchTag, callInfo)
+	mock.lockAssignBranchTag.Unlock()
+	if mock.AssignBranchTagFunc == nil {
+		var (
+			bOut   bool
+			errOut error
+		)
+		return bOut, errOut
+	}
+	return mock.AssignBranchTagFunc(ctx, organizationID, documentID, branchID, tagID)
+}
+
+// AssignBranchTagCalls gets all the calls that were made to AssignBranchTag.
+// Check the length with:
+//
+//	len(mockedDB.AssignBranchTagCalls())
+func (mock *DBMock) AssignBranchTagCalls() []struct {
+	Ctx            context.Context
+	OrganizationID string
+	DocumentID     xid.ID
+	BranchID       xid.ID
+	TagID          xid.ID
+} {
+	var calls []struct {
+		Ctx            context.Context
+		OrganizationID string
+		DocumentID     xid.ID
+		BranchID       xid.ID
+		TagID          xid.ID
+	}
+	mock.lockAssignBranchTag.RLock()
+	calls = mock.calls.AssignBranchTag
+	mock.lockAssignBranchTag.RUnlock()
+	return calls
 }
 
 // BeginTx calls BeginTxFunc.
@@ -1761,6 +1898,46 @@ func (mock *DBMock) FetchDocumentsByBranchIDsCalls() []struct {
 	return calls
 }
 
+// FetchOrganizationSlug calls FetchOrganizationSlugFunc.
+func (mock *DBMock) FetchOrganizationSlug(ctx context.Context, organizationID string) (string, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		OrganizationID: organizationID,
+	}
+	mock.lockFetchOrganizationSlug.Lock()
+	mock.calls.FetchOrganizationSlug = append(mock.calls.FetchOrganizationSlug, callInfo)
+	mock.lockFetchOrganizationSlug.Unlock()
+	if mock.FetchOrganizationSlugFunc == nil {
+		var (
+			sOut   string
+			errOut error
+		)
+		return sOut, errOut
+	}
+	return mock.FetchOrganizationSlugFunc(ctx, organizationID)
+}
+
+// FetchOrganizationSlugCalls gets all the calls that were made to FetchOrganizationSlug.
+// Check the length with:
+//
+//	len(mockedDB.FetchOrganizationSlugCalls())
+func (mock *DBMock) FetchOrganizationSlugCalls() []struct {
+	Ctx            context.Context
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		OrganizationID string
+	}
+	mock.lockFetchOrganizationSlug.RLock()
+	calls = mock.calls.FetchOrganizationSlug
+	mock.lockFetchOrganizationSlug.RUnlock()
+	return calls
+}
+
 // FetchRecentlyViewedDocuments calls FetchRecentlyViewedDocumentsFunc.
 func (mock *DBMock) FetchRecentlyViewedDocuments(ctx context.Context, userID string, organizationID string, from search.ViewFrom, limit int) ([]search.RecentDocument, error) {
 	callInfo := struct {
@@ -1810,6 +1987,50 @@ func (mock *DBMock) FetchRecentlyViewedDocumentsCalls() []struct {
 	mock.lockFetchRecentlyViewedDocuments.RLock()
 	calls = mock.calls.FetchRecentlyViewedDocuments
 	mock.lockFetchRecentlyViewedDocuments.RUnlock()
+	return calls
+}
+
+// FetchTagTree calls FetchTagTreeFunc.
+func (mock *DBMock) FetchTagTree(ctx context.Context, organizationID string, userID string) (tag.Summaries, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		OrganizationID string
+		UserID         string
+	}{
+		Ctx:            ctx,
+		OrganizationID: organizationID,
+		UserID:         userID,
+	}
+	mock.lockFetchTagTree.Lock()
+	mock.calls.FetchTagTree = append(mock.calls.FetchTagTree, callInfo)
+	mock.lockFetchTagTree.Unlock()
+	if mock.FetchTagTreeFunc == nil {
+		var (
+			summariesOut tag.Summaries
+			errOut       error
+		)
+		return summariesOut, errOut
+	}
+	return mock.FetchTagTreeFunc(ctx, organizationID, userID)
+}
+
+// FetchTagTreeCalls gets all the calls that were made to FetchTagTree.
+// Check the length with:
+//
+//	len(mockedDB.FetchTagTreeCalls())
+func (mock *DBMock) FetchTagTreeCalls() []struct {
+	Ctx            context.Context
+	OrganizationID string
+	UserID         string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		OrganizationID string
+		UserID         string
+	}
+	mock.lockFetchTagTree.RLock()
+	calls = mock.calls.FetchTagTree
+	mock.lockFetchTagTree.RUnlock()
 	return calls
 }
 
@@ -2048,6 +2269,45 @@ func (mock *DBMock) InsertDocumentHookCalls() []struct {
 	return calls
 }
 
+// InsertTag calls InsertTagFunc.
+func (mock *DBMock) InsertTag(ctx context.Context, t tag.Tag) error {
+	callInfo := struct {
+		Ctx context.Context
+		T   tag.Tag
+	}{
+		Ctx: ctx,
+		T:   t,
+	}
+	mock.lockInsertTag.Lock()
+	mock.calls.InsertTag = append(mock.calls.InsertTag, callInfo)
+	mock.lockInsertTag.Unlock()
+	if mock.InsertTagFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.InsertTagFunc(ctx, t)
+}
+
+// InsertTagCalls gets all the calls that were made to InsertTag.
+// Check the length with:
+//
+//	len(mockedDB.InsertTagCalls())
+func (mock *DBMock) InsertTagCalls() []struct {
+	Ctx context.Context
+	T   tag.Tag
+} {
+	var calls []struct {
+		Ctx context.Context
+		T   tag.Tag
+	}
+	mock.lockInsertTag.RLock()
+	calls = mock.calls.InsertTag
+	mock.lockInsertTag.RUnlock()
+	return calls
+}
+
 // PromoteBranchApprovals calls PromoteBranchApprovalsFunc.
 func (mock *DBMock) PromoteBranchApprovals(ctx context.Context, fromBranchID xid.ID, toBranchID xid.ID, organizationID string) error {
 	callInfo := struct {
@@ -2186,6 +2446,57 @@ func (mock *DBMock) RecordDocumentContentEditCalls() []struct {
 	mock.lockRecordDocumentContentEdit.RLock()
 	calls = mock.calls.RecordDocumentContentEdit
 	mock.lockRecordDocumentContentEdit.RUnlock()
+	return calls
+}
+
+// RecordDocumentTagChange calls RecordDocumentTagChangeFunc.
+func (mock *DBMock) RecordDocumentTagChange(ctx context.Context, actor activity.Actor, tp activity.Type, doc documentCore.Document, tagID xid.ID) error {
+	callInfo := struct {
+		Ctx   context.Context
+		Actor activity.Actor
+		Tp    activity.Type
+		Doc   documentCore.Document
+		TagID xid.ID
+	}{
+		Ctx:   ctx,
+		Actor: actor,
+		Tp:    tp,
+		Doc:   doc,
+		TagID: tagID,
+	}
+	mock.lockRecordDocumentTagChange.Lock()
+	mock.calls.RecordDocumentTagChange = append(mock.calls.RecordDocumentTagChange, callInfo)
+	mock.lockRecordDocumentTagChange.Unlock()
+	if mock.RecordDocumentTagChangeFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.RecordDocumentTagChangeFunc(ctx, actor, tp, doc, tagID)
+}
+
+// RecordDocumentTagChangeCalls gets all the calls that were made to RecordDocumentTagChange.
+// Check the length with:
+//
+//	len(mockedDB.RecordDocumentTagChangeCalls())
+func (mock *DBMock) RecordDocumentTagChangeCalls() []struct {
+	Ctx   context.Context
+	Actor activity.Actor
+	Tp    activity.Type
+	Doc   documentCore.Document
+	TagID xid.ID
+} {
+	var calls []struct {
+		Ctx   context.Context
+		Actor activity.Actor
+		Tp    activity.Type
+		Doc   documentCore.Document
+		TagID xid.ID
+	}
+	mock.lockRecordDocumentTagChange.RLock()
+	calls = mock.calls.RecordDocumentTagChange
+	mock.lockRecordDocumentTagChange.RUnlock()
 	return calls
 }
 

@@ -1,0 +1,362 @@
+{
+  "content": [
+    {
+      "attrs": {
+        "icon": "mingcute:information-fill"
+      },
+      "content": [
+        {
+          "content": [
+            {
+              "text": "You need Node.js 20 or later.",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "type": "calloutBlock"
+    },
+    {
+      "attrs": {
+        "icon": "mingcute:warning-fill"
+      },
+      "content": [
+        {
+          "content": [
+            {
+              "marks": [
+                {
+                  "type": "bold"
+                }
+              ],
+              "text": "Back up your config",
+              "type": "text"
+            },
+            {
+              "text": " before you upgrade.",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "content": [
+            {
+              "text": "Old keys are removed.",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "type": "calloutBlock"
+    },
+    {
+      "attrs": {
+        "icon": "mingcute:information-fill"
+      },
+      "content": [
+        {
+          "content": [
+            {
+              "text": "Keys rotate every 90 days.",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "type": "calloutBlock"
+    },
+    {
+      "content": [
+        {
+          "marks": [
+            {
+              "type": "bold"
+            }
+          ],
+          "text": "1. Install the CLI",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "text": "Run this in a terminal:",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "attrs": {
+        "language": "bash"
+      },
+      "content": [
+        {
+          "text": "npm i -g acme",
+          "type": "text"
+        }
+      ],
+      "type": "codeBlock"
+    },
+    {
+      "content": [
+        {
+          "marks": [
+            {
+              "type": "bold"
+            }
+          ],
+          "text": "2. Log in",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "text": "Use your GitHub account.",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "marks": [
+            {
+              "type": "bold"
+            }
+          ],
+          "text": "npm",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "attrs": {
+        "language": "bash"
+      },
+      "content": [
+        {
+          "text": "npm run dev",
+          "type": "text"
+        }
+      ],
+      "type": "codeBlock"
+    },
+    {
+      "content": [
+        {
+          "marks": [
+            {
+              "type": "bold"
+            }
+          ],
+          "text": "pnpm",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "attrs": {
+        "language": "bash"
+      },
+      "content": [
+        {
+          "text": "pnpm dev",
+          "type": "text"
+        }
+      ],
+      "type": "codeBlock"
+    },
+    {
+      "content": [
+        {
+          "marks": [
+            {
+              "type": "bold"
+            },
+            {
+              "attrs": {
+                "href": "/api-reference"
+              },
+              "type": "link"
+            }
+          ],
+          "text": "API reference",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "text": "Every endpoint, with examples.",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "marks": [
+            {
+              "type": "bold"
+            },
+            {
+              "attrs": {
+                "href": "/guides"
+              },
+              "type": "link"
+            }
+          ],
+          "text": "Guides",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "text": "Step-by-step walkthroughs.",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "marks": [
+            {
+              "type": "bold"
+            }
+          ],
+          "text": "Why is my build slow?",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "text": "Large images slow it down.",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "marks": [
+            {
+              "type": "bold"
+            }
+          ],
+          "text": "id",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "text": "The page's unique ID.",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "attrs": {
+        "alt": "Dashboard",
+        "src": "/images/dashboard.png"
+      },
+      "type": "imageBlock"
+    },
+    {
+      "content": [
+        {
+          "text": "The dashboard after setup",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    }
+  ],
+  "losses": [
+    {
+      "kind": "front-matter-keys",
+      "line": 1
+    },
+    {
+      "kind": "mdx-module",
+      "line": 7
+    },
+    {
+      "kind": "comment",
+      "line": 9
+    },
+    {
+      "kind": "component",
+      "line": 22
+    },
+    {
+      "kind": "component",
+      "line": 29
+    },
+    {
+      "kind": "component",
+      "line": 30
+    },
+    {
+      "kind": "content-tab",
+      "line": 35
+    },
+    {
+      "kind": "content-tab",
+      "line": 40
+    },
+    {
+      "kind": "component",
+      "line": 48
+    },
+    {
+      "kind": "component",
+      "line": 55
+    },
+    {
+      "kind": "details",
+      "line": 59
+    },
+    {
+      "kind": "component",
+      "line": 64
+    },
+    {
+      "kind": "component",
+      "line": 68
+    },
+    {
+      "kind": "component",
+      "line": 72
+    }
+  ],
+  "name": "Quickstart"
+}

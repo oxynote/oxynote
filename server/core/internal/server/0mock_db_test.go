@@ -196,6 +196,9 @@ var _ DB = &DBMock{}
 //			FetchOrganizationMembersFunc: func(ctx context.Context, organizationID string) ([]string, error) {
 //				panic("mock out the FetchOrganizationMembers method")
 //			},
+//			FetchOrganizationSlugFunc: func(ctx context.Context, organizationID string) (string, error) {
+//				panic("mock out the FetchOrganizationSlug method")
+//			},
 //			FetchRecentlyViewedDocumentsFunc: func(ctx context.Context, userID string, organizationID string, from search.ViewFrom, limit int) ([]search.RecentDocument, error) {
 //				panic("mock out the FetchRecentlyViewedDocuments method")
 //			},
@@ -520,6 +523,9 @@ type DBMock struct {
 
 	// FetchOrganizationMembersFunc mocks the FetchOrganizationMembers method.
 	FetchOrganizationMembersFunc func(ctx context.Context, organizationID string) ([]string, error)
+
+	// FetchOrganizationSlugFunc mocks the FetchOrganizationSlug method.
+	FetchOrganizationSlugFunc func(ctx context.Context, organizationID string) (string, error)
 
 	// FetchRecentlyViewedDocumentsFunc mocks the FetchRecentlyViewedDocuments method.
 	FetchRecentlyViewedDocumentsFunc func(ctx context.Context, userID string, organizationID string, from search.ViewFrom, limit int) ([]search.RecentDocument, error)
@@ -1155,6 +1161,13 @@ type DBMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
+		// FetchOrganizationSlug holds details about calls to the FetchOrganizationSlug method.
+		FetchOrganizationSlug []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
 		// FetchRecentlyViewedDocuments holds details about calls to the FetchRecentlyViewedDocuments method.
 		FetchRecentlyViewedDocuments []struct {
 			// Ctx is the ctx argument value.
@@ -1662,6 +1675,7 @@ type DBMock struct {
 	lockFetchNotificationCount                    sync.RWMutex
 	lockFetchOrganizationMemberRole               sync.RWMutex
 	lockFetchOrganizationMembers                  sync.RWMutex
+	lockFetchOrganizationSlug                     sync.RWMutex
 	lockFetchRecentlyViewedDocuments              sync.RWMutex
 	lockFetchSlackAppByOrganizationID             sync.RWMutex
 	lockFetchSlackAppByTeamID                     sync.RWMutex
@@ -4022,6 +4036,46 @@ func (mock *DBMock) FetchOrganizationMembersCalls() []struct {
 	mock.lockFetchOrganizationMembers.RLock()
 	calls = mock.calls.FetchOrganizationMembers
 	mock.lockFetchOrganizationMembers.RUnlock()
+	return calls
+}
+
+// FetchOrganizationSlug calls FetchOrganizationSlugFunc.
+func (mock *DBMock) FetchOrganizationSlug(ctx context.Context, organizationID string) (string, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		OrganizationID: organizationID,
+	}
+	mock.lockFetchOrganizationSlug.Lock()
+	mock.calls.FetchOrganizationSlug = append(mock.calls.FetchOrganizationSlug, callInfo)
+	mock.lockFetchOrganizationSlug.Unlock()
+	if mock.FetchOrganizationSlugFunc == nil {
+		var (
+			sOut   string
+			errOut error
+		)
+		return sOut, errOut
+	}
+	return mock.FetchOrganizationSlugFunc(ctx, organizationID)
+}
+
+// FetchOrganizationSlugCalls gets all the calls that were made to FetchOrganizationSlug.
+// Check the length with:
+//
+//	len(mockedDB.FetchOrganizationSlugCalls())
+func (mock *DBMock) FetchOrganizationSlugCalls() []struct {
+	Ctx            context.Context
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		OrganizationID string
+	}
+	mock.lockFetchOrganizationSlug.RLock()
+	calls = mock.calls.FetchOrganizationSlug
+	mock.lockFetchOrganizationSlug.RUnlock()
 	return calls
 }
 

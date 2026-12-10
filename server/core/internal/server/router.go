@@ -338,6 +338,7 @@ func (s *Server) router() chi.Router { //nolint:maintidx // a flat route table g
 		sr.Get("/search/legacy", s.handlers.document.SearchDocumentsLegacy)
 		sr.Get("/recent", s.handlers.document.FetchRecentlyViewedDocuments)
 		sr.With(requireEditor).Post("/", s.handlers.document.CreateDocument)
+		sr.With(requireEditor).Post("/import", s.handlers.document.ImportDocuments)
 		sr.Route("/{documentId}", func(ssr chi.Router) {
 			ssr.Use(s.handlers.document.RequireDocumentAccess)
 			ssr.Get("/access", s.handlers.document.VerifyDocumentAccess)

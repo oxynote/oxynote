@@ -1,6 +1,7 @@
 import { mockNuxtImport, mountSuspended } from "@nuxt/test-utils/runtime"
 import type { onAuthenticatedParameters } from "@hocuspocus/provider"
 import { enableAutoUnmount, type VueWrapper } from "@vue/test-utils"
+import { setResponseStatus } from "h3"
 import { afterEach, beforeEach, describe, it, vi } from "vitest"
 import DocumentContainer from "./DocumentContainer.client.vue"
 import {
@@ -420,6 +421,21 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		)
 	})
 
+	it("syncs no preloaded branch the server is still creating", async ({
+		expect,
+	}) => {
+		useEditorStore().updatePreloadedBranchIds([
+			TARGET_BRANCH_ID,
+			"DpDX-i1IHEFTlJSxdTPRq",
+		])
+		await mountContainer()
+
+		expect(providers.created.map((entry) => entry.name)).toEqual([
+			`${DOCUMENT_ID}-${TARGET_BRANCH_ID}`,
+			`${DOCUMENT_ID}-${BRANCH_ID}`,
+		])
+	})
+
 	it("syncs the branch a diff compares against", async ({ expect }) => {
 		useEditorStore().updateTargetBranchId(TARGET_BRANCH_ID)
 		await mountContainer()
@@ -546,13 +562,171 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		expect(wrapper.emitted("fade-in-complete")).toHaveLength(1)
 	})
 
-	it("sends the reader to the login page when the sync is rejected", async ({
+	// the session the suite seeds is the cached one, so each of these
+	// answers the read that a refusal starts
+	const NEW_SESSION = {
+		session: { id: "session-2" },
+		user: { id: USER_ID, name: "Me" },
+	}
+
+	it("sends the reader to the login page when the sync is refused and the session is gone", async ({
 		expect,
 	}) => {
+		const reads = mockAuthEndpoint("get-session", () => null, "GET")
+		await mountContainer()
+		const reconnect = vi.spyOn(useRealtimeSocketStore(), "reconnect")
+		providerFor(BRANCH_ID).options.onAuthenticationFailed()
+		await settleMutations()
+
+		expect(reads).toHaveLength(1)
+		expect(redirectToLogin).toHaveBeenCalledTimes(1)
+		expect(reconnect).not.toHaveBeenCalled()
+	})
+
+	it("reconnects when the sync is refused and the session is still valid", async ({
+		expect,
+	}) => {
+		const reads = mockAuthEndpoint("get-session", () => NEW_SESSION, "GET")
+		await mountContainer()
+		const reconnect = vi.spyOn(useRealtimeSocketStore(), "reconnect")
+		providerFor(BRANCH_ID).options.onAuthenticationFailed()
+		await settleMutations()
+
+		expect(reads).toHaveLength(1)
+		expect(reconnect).toHaveBeenCalledExactlyOnceWith("session-2")
+		expect(redirectToLogin).not.toHaveBeenCalled()
+		expect(showToastMessageMock).not.toHaveBeenCalled()
+	})
+
+	// a failed read does not say the session is gone, so the reader stays
+	it("reconnects when the session cannot be read", async ({ expect }) => {
+		mockAuthEndpoint(
+			"get-session",
+			(_call, event) => {
+				setResponseStatus(event, 500)
+
+				return { code: "BOOM", message: "boom" }
+			},
+			"GET",
+		)
+		await mountContainer()
+		const reconnect = vi.spyOn(useRealtimeSocketStore(), "reconnect")
+		providerFor(BRANCH_ID).options.onAuthenticationFailed()
+		await settleMutations()
+
+		expect(reconnect).toHaveBeenCalledExactlyOnceWith("")
+		expect(redirectToLogin).not.toHaveBeenCalled()
+	})
+
+	it("reads the session once for the documents refused together", async ({
+		expect,
+	}) => {
+		useEditorStore().updateTargetBranchId(TARGET_BRANCH_ID)
+		const reads = mockAuthEndpoint("get-session", () => null, "GET")
 		await mountContainer()
 		providerFor(BRANCH_ID).options.onAuthenticationFailed()
+		providerFor(TARGET_BRANCH_ID).options.onAuthenticationFailed()
+		await settleMutations()
 
-		expect(redirectToLogin).toHaveBeenCalledTimes(1)
+		expect(reads).toHaveLength(1)
+		expect(redirectToLogin).toHaveBeenCalledTimes(2)
+	})
+
+	it("offers a page reload once the reconnects keep being refused", async ({
+		expect,
+	}) => {
+		mockAuthEndpoint("get-session", () => NEW_SESSION, "GET")
+		await mountContainer()
+		const reconnect = vi.spyOn(useRealtimeSocketStore(), "reconnect")
+		const { onAuthenticationFailed } = providerFor(BRANCH_ID).options
+		onAuthenticationFailed()
+		await settleMutations()
+		onAuthenticationFailed()
+		await settleMutations()
+		onAuthenticationFailed()
+		await settleMutations()
+		expect(showToastMessageMock).not.toHaveBeenCalled()
+
+		onAuthenticationFailed()
+		await settleMutations()
+
+		expect(reconnect).toHaveBeenCalledTimes(3)
+		expect(redirectToLogin).not.toHaveBeenCalled()
+		expect(showToastMessageMock).toHaveBeenCalledExactlyOnceWith(
+			"error",
+			t("editor.realtime-error.title"),
+			t("editor.realtime-error.description"),
+			{
+				label: t("editor.reload-page"),
+				onClick: expect.any(Function) as () => void,
+			},
+		)
+		const action = showToastMessageMock.mock.calls[0]?.[3] as {
+			onClick: () => void
+		}
+		action.onClick()
+		expect(reloadPage).toHaveBeenCalledExactlyOnceWith({ force: true })
+	})
+
+	it("counts the refused reconnects anew once the sync is let in", async ({
+		expect,
+	}) => {
+		mockAuthEndpoint("get-session", () => NEW_SESSION, "GET")
+		await mountContainer()
+		const reconnect = vi.spyOn(useRealtimeSocketStore(), "reconnect")
+		const { onSynced, onAuthenticationFailed } = providerFor(BRANCH_ID).options
+		onAuthenticationFailed()
+		await settleMutations()
+		onAuthenticationFailed()
+		await settleMutations()
+		onAuthenticationFailed()
+		await settleMutations()
+		onSynced()
+
+		onAuthenticationFailed()
+		await settleMutations()
+
+		expect(reconnect).toHaveBeenCalledTimes(4)
+		expect(showToastMessageMock).not.toHaveBeenCalled()
+	})
+
+	// the service authenticates a document before it loads it, so a
+	// document it cannot load is let in and then refused on every
+	// reconnect.
+	it("offers a page reload when every reconnect is let in and then refused", async ({
+		expect,
+	}) => {
+		mockAuthEndpoint("get-session", () => NEW_SESSION, "GET")
+		await mountContainer()
+		const reconnect = vi.spyOn(useRealtimeSocketStore(), "reconnect")
+		const { onAuthenticated, onAuthenticationFailed } =
+			providerFor(BRANCH_ID).options
+		for (let attempt = 0; attempt < 4; attempt++) {
+			onAuthenticated({ scope: "read-write" })
+			onAuthenticationFailed()
+			await settleMutations()
+		}
+
+		expect(reconnect).toHaveBeenCalledTimes(3)
+		expect(showToastMessageMock).toHaveBeenCalledExactlyOnceWith(
+			"error",
+			t("editor.realtime-error.title"),
+			t("editor.realtime-error.description"),
+			{
+				label: t("editor.reload-page"),
+				onClick: expect.any(Function) as () => void,
+			},
+		)
+	})
+
+	it("leaves a refusal alone once the page has closed", async ({ expect }) => {
+		mockAuthEndpoint("get-session", () => null, "GET")
+		const wrapper = await mountContainer()
+		providerFor(BRANCH_ID).options.onAuthenticationFailed()
+		wrapper.unmount()
+		await settleMutations()
+
+		expect(redirectToLogin).not.toHaveBeenCalled()
 	})
 
 	it("tells the reader about an error the realtime service sends", async ({

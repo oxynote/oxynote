@@ -55,7 +55,7 @@ func Test_NewDocument(t *testing.T) {
 			Err:   ErrInvalidName,
 		},
 		"Name over the length limit": {
-			Input: CreateInput{Name: strings.Repeat("a", _maxNameLength+1)},
+			Input: CreateInput{Name: strings.Repeat("a", MaxNameLength+1)},
 			Err:   ErrNameTooLong,
 		},
 		"Icon the picker does not offer": {
@@ -404,6 +404,15 @@ func Test_Document_Title(t *testing.T) {
 	}
 }
 
+func Test_Document_URL(t *testing.T) {
+	t.Parallel()
+
+	doc := stubDocument()
+	doc.DocumentName = "Release Notes"
+
+	assert.Equal(t, "https://app.example.com/acme/release-notes-"+doc.ID.String(), doc.URL("https://app.example.com", "acme"))
+}
+
 func Test_Document_SnapshotEqual(t *testing.T) {
 	t.Parallel()
 
@@ -607,7 +616,7 @@ func Test_CreateInput_Validate(t *testing.T) {
 			Input: CreateInput{Name: "Runbook", Icon: "mingcute:rocket-fill"},
 		},
 		"Name of 200 characters": {
-			Input: CreateInput{Name: strings.Repeat("é", _maxNameLength)},
+			Input: CreateInput{Name: strings.Repeat("é", MaxNameLength)},
 		},
 		"Empty name": {
 			Input: CreateInput{},
@@ -618,11 +627,11 @@ func Test_CreateInput_Validate(t *testing.T) {
 			Err:   ErrInvalidName,
 		},
 		"Name over 200 characters": {
-			Input: CreateInput{Name: strings.Repeat("é", _maxNameLength+1)},
+			Input: CreateInput{Name: strings.Repeat("é", MaxNameLength+1)},
 			Err:   ErrNameTooLong,
 		},
 		"White space does not count toward the limit": {
-			Input: CreateInput{Name: " " + strings.Repeat("a", _maxNameLength) + " "},
+			Input: CreateInput{Name: " " + strings.Repeat("a", MaxNameLength) + " "},
 		},
 		"Icon the picker does not offer": {
 			Input: CreateInput{Name: "Runbook", Icon: "lucide:rocket"},

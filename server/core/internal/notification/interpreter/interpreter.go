@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/gosimple/slug"
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
@@ -197,7 +196,7 @@ func (i *Interpreter) resolveDocument(
 // documentURL builds the front-end URL of a document, anchored at a block
 // when the notification names one.
 func (i *Interpreter) documentURL(doc *document.Document, orgSlug string, anchor null.String) string {
-	url := fmt.Sprintf("%s/%s/%s-%s", i.appURL, orgSlug, slug.Make(doc.DocumentName), doc.ID.String())
+	url := doc.URL(i.appURL, orgSlug)
 	if anchor.Valid {
 		return fmt.Sprintf("%s#%s", url, anchor.String)
 	}

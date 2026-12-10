@@ -1,0 +1,38 @@
+---
+title: Configuration
+sidebar_position: 2
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+The server reads `config.yaml` at start.
+
+:::tip[Hot reload]
+Send `SIGHUP` to reload without a restart.
+:::
+
+:::danger
+Never commit secrets.
+:::
+
+```yaml title="config.yaml" {2}
+server:
+  port: 8080
+```
+
+<Tabs>
+  <TabItem value="docker" label="Docker">
+    Mount the file at `/etc/app/config.yaml`.
+  </TabItem>
+</Tabs>
+
+:::note
+
+A note can hold code:
+
+```js
+const x = 1;
+```
+
+:::

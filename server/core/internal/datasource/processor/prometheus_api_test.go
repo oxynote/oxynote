@@ -210,6 +210,13 @@ func Test_prometheusAPI_Metadata(t *testing.T) {
 		return mux
 	}
 
+	vmNames := victoriaMetricsMetricNames()
+	oldestVMMetadata := make(map[string][]v1.Metadata, len(vmNames))
+
+	for _, n := range vmNames {
+		oldestVMMetadata[n] = []v1.Metadata{}
+	}
+
 	cc := map[string]struct {
 		Inp     *InputMock
 		Handler http.Handler
@@ -257,10 +264,7 @@ func Test_prometheusAPI_Metadata(t *testing.T) {
 		},
 		"Metric names on the oldest VictoriaMetrics": {
 			Version: _victoriaMetricsVersions[0],
-			Result: &PrometheusMetadataResult{Result: map[string][]v1.Metadata{
-				"vm_test_requests_total": {},
-				"vm_test_up":             {},
-			}},
+			Result:  &PrometheusMetadataResult{Result: oldestVMMetadata},
 		},
 		"Metadata on the newest VictoriaMetrics": {
 			Version: _victoriaMetricsVersions[1],
@@ -558,16 +562,40 @@ func Test_prometheusAPI_LabelNames(t *testing.T) {
 }
 
 func Test_prometheusAPI_LabelValues(t *testing.T) {
+	// one value past the limit, with the smallest value last so the test
+	// fails if the result is cut before sorting.
+	manySorted := make([]string, _labelValuesLimit+1)
+	for i := range manySorted {
+		manySorted[i] = fmt.Sprintf("v%05d", i)
+	}
+
+	manyUnsorted := append(append([]string(nil), manySorted[1:]...), manySorted[0])
+
+	manyJSON, err := json.Marshal(manyUnsorted)
+	require.NoError(t, err)
+
 	// a case with neither Inp nor Handler runs against every
 	// VictoriaMetrics container.
 	cc := map[string]struct {
 		Inp     *InputMock
 		Handler http.Handler
-		Result  *PrometheusLabelValuesResult
-		Err     error
+
+		// Label and Matchers are passed to LabelValues when neither Inp
+		// nor Handler is set.
+		Label    string
+		Matchers []string
+
+		Result *PrometheusLabelValuesResult
+		Err    error
 	}{
 		"Label values on VictoriaMetrics": {
-			Result: &PrometheusLabelValuesResult{Result: []string{"200", "500"}},
+			Label:    "code",
+			Matchers: []string{_victoriaMetricsMatcher},
+			Result:   &PrometheusLabelValuesResult{Result: []string{"200", "500"}},
+		},
+		"All metric names on VictoriaMetrics": {
+			Label:  model.MetricNameLabel,
+			Result: &PrometheusLabelValuesResult{Result: victoriaMetricsMetricNames()},
 		},
 		"Error returned by prometheusAPI.client": {
 			Inp: &InputMock{URLFunc: func() string { return "://" }},
@@ -599,6 +627,28 @@ func Test_prometheusAPI_LabelValues(t *testing.T) {
 				Result: []string{"a", "b"},
 			},
 		},
+		"Unsorted values are sorted": {
+			Handler: testutil.JSONHandler("/api/v1/label/instance/values", http.StatusOK, `{"status":"success","data":["b","a"]}`),
+			Result: &PrometheusLabelValuesResult{
+				Result: []string{"a", "b"},
+			},
+		},
+		"More values than the limit": {
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if got := r.URL.Query().Get("limit"); r.URL.Path != "/api/v1/label/instance/values" ||
+					got != strconv.Itoa(_labelValuesLimit+1) {
+					http.Error(w, fmt.Sprintf("unexpected request %s?limit=%s", r.URL.Path, got), http.StatusBadRequest)
+					return
+				}
+
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprintf(w, `{"status":"success","data":%s}`, manyJSON) //nolint:errcheck // error provides no meaningful info
+			}),
+			Result: &PrometheusLabelValuesResult{
+				Result:    manySorted[:_labelValuesLimit],
+				Truncated: true,
+			},
+		},
 	}
 
 	for cn, c := range cc {
@@ -612,7 +662,7 @@ func Test_prometheusAPI_LabelValues(t *testing.T) {
 
 						pa := &prometheusAPI{inp: prepVictoriaMetricsInput(t, v)}
 
-						res, err := pa.LabelValues(t.Context(), "code", []string{_victoriaMetricsMatcher}, _logsWindow)
+						res, err := pa.LabelValues(t.Context(), c.Label, c.Matchers, _logsWindow)
 						require.NoError(t, err)
 						assert.Equal(t, c.Result, res)
 					})

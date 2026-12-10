@@ -22,8 +22,8 @@ export interface LogFilter {
 // LogDialect holds what the view needs to know about a log source's query
 // language and how the source names the keys it parses
 export interface LogDialect {
-	// withViewFilters returns the query narrowed by the view's filters and
-	// search
+	// withViewFilters returns the query with ANSI color codes removed from
+	// its lines, narrowed by the view's filters and search
 	withViewFilters(query: string, filters: LogFilter[], search: string): string
 	// canFilterLineKey tells whether a filter on a key read from a line of
 	// the given format can run on the query
