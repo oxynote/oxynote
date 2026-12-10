@@ -201,7 +201,10 @@ watchImmediate(
 			return
 		}
 
-		preloadedBranchIds.forEach((branchId) => {
+		// a branch being created is listed under a client id until the
+		// server answers. The realtime service has no document for that id,
+		// so it refuses the sync.
+		preloadedBranchIds.filter(isXid).forEach((branchId) => {
 			if (!branchProviders.has(branchId)) {
 				const entry = createBranchProvider(
 					`${documentId}-${branchId}`,
@@ -461,7 +464,6 @@ function createBranchProvider(
 			}
 
 			authenticated = true
-			refusedReconnects = 0
 			readOnly.value = scope === "readonly"
 		},
 		onAuthenticationFailed() {
@@ -479,7 +481,11 @@ function createBranchProvider(
 				refreshGapDecorationsInBackground(contentEditor as Ref<Editor | null>)
 			}
 		},
+		// the service authenticates a document before it loads it, and a
+		// load that fails refuses the document after all. So only a sync
+		// shows that the service let the document back in.
 		onSynced: () => {
+			refusedReconnects = 0
 			synced.value = true
 			if (isInitial) {
 				if (import.meta.dev) {

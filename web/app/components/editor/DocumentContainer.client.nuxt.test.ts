@@ -421,6 +421,21 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		)
 	})
 
+	it("syncs no preloaded branch the server is still creating", async ({
+		expect,
+	}) => {
+		useEditorStore().updatePreloadedBranchIds([
+			TARGET_BRANCH_ID,
+			"DpDX-i1IHEFTlJSxdTPRq",
+		])
+		await mountContainer()
+
+		expect(providers.created.map((entry) => entry.name)).toEqual([
+			`${DOCUMENT_ID}-${TARGET_BRANCH_ID}`,
+			`${DOCUMENT_ID}-${BRANCH_ID}`,
+		])
+	})
+
 	it("syncs the branch a diff compares against", async ({ expect }) => {
 		useEditorStore().updateTargetBranchId(TARGET_BRANCH_ID)
 		await mountContainer()
@@ -659,21 +674,49 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		mockAuthEndpoint("get-session", () => NEW_SESSION, "GET")
 		await mountContainer()
 		const reconnect = vi.spyOn(useRealtimeSocketStore(), "reconnect")
-		const { onAuthenticated, onAuthenticationFailed } =
-			providerFor(BRANCH_ID).options
+		const { onSynced, onAuthenticationFailed } = providerFor(BRANCH_ID).options
 		onAuthenticationFailed()
 		await settleMutations()
 		onAuthenticationFailed()
 		await settleMutations()
 		onAuthenticationFailed()
 		await settleMutations()
-		onAuthenticated({ scope: "read-write" })
+		onSynced()
 
 		onAuthenticationFailed()
 		await settleMutations()
 
 		expect(reconnect).toHaveBeenCalledTimes(4)
 		expect(showToastMessageMock).not.toHaveBeenCalled()
+	})
+
+	// the service authenticates a document before it loads it, so a
+	// document it cannot load is let in and then refused on every
+	// reconnect.
+	it("offers a page reload when every reconnect is let in and then refused", async ({
+		expect,
+	}) => {
+		mockAuthEndpoint("get-session", () => NEW_SESSION, "GET")
+		await mountContainer()
+		const reconnect = vi.spyOn(useRealtimeSocketStore(), "reconnect")
+		const { onAuthenticated, onAuthenticationFailed } =
+			providerFor(BRANCH_ID).options
+		for (let attempt = 0; attempt < 4; attempt++) {
+			onAuthenticated({ scope: "read-write" })
+			onAuthenticationFailed()
+			await settleMutations()
+		}
+
+		expect(reconnect).toHaveBeenCalledTimes(3)
+		expect(showToastMessageMock).toHaveBeenCalledExactlyOnceWith(
+			"error",
+			t("editor.realtime-error.title"),
+			t("editor.realtime-error.description"),
+			{
+				label: t("editor.reload-page"),
+				onClick: expect.any(Function) as () => void,
+			},
+		)
 	})
 
 	it("leaves a refusal alone once the page has closed", async ({ expect }) => {
