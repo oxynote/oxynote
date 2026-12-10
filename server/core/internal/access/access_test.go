@@ -567,7 +567,12 @@ func Test_Index_RoleFor(t *testing.T) {
 		"Top-level document without rules": {
 			ID:     open,
 			Caller: Caller{UserID: "user-1"},
-			Result: RoleEditor,
+			Result: RoleHidden,
+		},
+		"Owner on a top-level document without rules": {
+			ID:     open,
+			Caller: Caller{UserID: "user-1", Owner: true},
+			Result: RoleAdmin,
 		},
 		"Owner of the organization": {
 			ID:     root,
@@ -575,11 +580,16 @@ func Test_Index_RoleFor(t *testing.T) {
 			Result: RoleAdmin,
 		},
 		"Chain as long as the index": {
-			Index: Index{Parents: map[xid.ID]null.Value[xid.ID]{
-				root:       {},
-				child:      null.ValueFrom(root),
-				grandchild: null.ValueFrom(child),
-			}},
+			Index: Index{
+				Parents: map[xid.ID]null.Value[xid.ID]{
+					root:       {},
+					child:      null.ValueFrom(root),
+					grandchild: null.ValueFrom(child),
+				},
+				Rules: map[xid.ID]Rules{
+					root: {SourceDocumentID: root, Everyone: RoleEditor},
+				},
+			},
 			ID:     grandchild,
 			Caller: Caller{UserID: "user-1"},
 			Result: RoleEditor,
