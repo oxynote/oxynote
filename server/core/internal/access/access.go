@@ -321,6 +321,19 @@ func (c Caller) isSubject(s Subject) bool {
 	}
 }
 
+// Departure lists the documents whose rules lost a member who left the
+// organization.
+type Departure struct {
+	// MaintainedIDs specifies the documents the member maintained.
+	MaintainedIDs []xid.ID
+
+	// NoMaintainerIDs specifies the documents left without a maintainer.
+	NoMaintainerIDs []xid.ID
+
+	// NoAdminIDs specifies the documents left without an admin.
+	NoAdminIDs []xid.ID
+}
+
 // RulesInput is the input for giving a document its own rules.
 type RulesInput struct {
 	// Everyone specifies the role every member of the organization holds.

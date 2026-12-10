@@ -15,15 +15,17 @@ import (
 
 // Handler holds dependencies required for access group operations.
 type Handler struct {
-	log *slog.Logger
-	db  DB
+	log         *slog.Logger
+	db          DB
+	maintainers MaintainersNotifier
 }
 
 // NewHandler creates a new access group handling instance.
-func NewHandler(log *slog.Logger, db DB) *Handler {
+func NewHandler(log *slog.Logger, db DB, maintainers MaintainersNotifier) *Handler {
 	return &Handler{
-		log: log.With("component", "access-group-handler"),
-		db:  db,
+		log:         log.With("component", "access-group-handler"),
+		db:          db,
+		maintainers: maintainers,
 	}
 }
 
@@ -134,10 +136,18 @@ func (h *Handler) UpdateAccessGroupMembers(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	maintained, err := h.db.FetchGroupMaintainedDocumentIDs(r.Context(), id, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
 	if err = h.db.ReplaceAccessGroupMembers(r.Context(), id, session.ActiveOrganizationID, inp.Users()); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
+
+	h.maintainers.NotifyMaintainersChange(r.Context(), session.ActiveOrganizationID, maintained...)
 
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
 }
@@ -155,10 +165,19 @@ func (h *Handler) DeleteAccessGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// the deletion drops the group's grants, so they are read first.
+	maintained, err := h.db.FetchGroupMaintainedDocumentIDs(r.Context(), id, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
 	if err = h.db.DeleteAccessGroup(r.Context(), id, session.ActiveOrganizationID); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
+
+	h.maintainers.NotifyMaintainersChange(r.Context(), session.ActiveOrganizationID, maintained...)
 
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
 }
@@ -188,4 +207,19 @@ type DB interface {
 
 	// DeleteAccessGroup should delete an access group and its memberships.
 	DeleteAccessGroup(ctx context.Context, id xid.ID, organizationID string) error
+
+	// FetchGroupMaintainedDocumentIDs should retrieve the documents whose
+	// rules make an access group a maintainer.
+	FetchGroupMaintainedDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
+}
+
+// MaintainersNotifier tells connected clients to refetch the maintainers
+// of documents.
+//
+//go:generate ../../../../../scripts/codegen/mock -t internal MaintainersNotifier maintainers_notifier
+type MaintainersNotifier interface {
+	// NotifyMaintainersChange should tell the clients of each document,
+	// and of every document that inherits its rules, that its
+	// maintainers changed.
+	NotifyMaintainersChange(ctx context.Context, organizationID string, documentIDs ...xid.ID)
 }

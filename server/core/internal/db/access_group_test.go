@@ -9,6 +9,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/access/group"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
@@ -385,6 +386,83 @@ func Test_agent_UpdateAccessGroup(t *testing.T) {
 			res, err := db.FetchAccessGroup(t.Context(), c.Result.ID, c.Result.OrganizationID)
 			require.NoError(t, err)
 			assert.Equal(t, c.Result, *res)
+		})
+	}
+}
+
+func Test_agent_FetchGroupMaintainedDocumentIDs(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		GroupID          xid.ID
+		OrganizationID   string
+		Result           []xid.ID
+		Err              error
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			g := prepAccessGroup(t, db, org, "Writers")
+
+			return tcase{
+				CancelledContext: true,
+				GroupID:          g.ID,
+				OrganizationID:   org,
+				Err:              assert.AnError,
+			}
+		},
+		"Group of another organization": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			other, users := prepAccessGroupOrganization(t, db, 1)
+			g := prepAccessGroup(t, db, other, "Writers", users[0])
+			doc := prepAccessChain(t, db, other, 1)[0]
+			prepAccessRules(t, db, doc.ID, other, access.RoleViewer, groupGrant(g.ID, access.RoleAdmin, true))
+
+			return tcase{
+				GroupID:        g.ID,
+				OrganizationID: org,
+				Result:         []xid.ID{},
+			}
+		},
+		"Maintained documents only": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			g := prepAccessGroup(t, db, org, "Writers", users[0])
+			docs := prepDocuments(t, db, 2, func(_ int, d *document.Document) {
+				d.OrganizationID = org
+			})
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer, groupGrant(g.ID, access.RoleAdmin, true))
+			prepAccessRules(t, db, docs[1].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true), groupGrant(g.ID, access.RoleEditor, false))
+
+			return tcase{
+				GroupID:        g.ID,
+				OrganizationID: org,
+				Result:         []xid.ID{docs[0].ID},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			res, err := db.FetchGroupMaintainedDocumentIDs(ctx, c.GroupID, c.OrganizationID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, res)
 		})
 	}
 }

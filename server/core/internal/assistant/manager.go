@@ -63,6 +63,7 @@ type Manager struct {
 	applier     tools.EditApplier
 	tree        tools.TreeNotifier
 	tags        tools.TagNotifier
+	maintainers tools.MaintainersNotifier
 
 	githubMan       *github.Manager
 	webchangeClient *webchange.Client
@@ -222,6 +223,13 @@ func (m *Manager) SetTagNotifier(tags tools.TagNotifier) {
 	m.tags = tags
 }
 
+// SetMaintainersNotifier wires the notifier a move uses to tell clients
+// that the moved document's maintainers changed. Like SetTreeNotifier,
+// call it once during startup, before serving traffic.
+func (m *Manager) SetMaintainersNotifier(maintainers tools.MaintainersNotifier) {
+	m.maintainers = maintainers
+}
+
 // ToolSet builds the tool registry for one organization and the actor
 // working in it from the manager's shared wiring. The MCP surface uses it
 // to serve the same tools the assistant's sessions get, scoped the same
@@ -240,6 +248,7 @@ func (m *Manager) ToolSet(orgID string, actor activity.Actor, role org.Role) *to
 		m.applier,
 		m.tree,
 		m.tags,
+		m.maintainers,
 		m.offload,
 		m.bases,
 		orgID,

@@ -419,6 +419,7 @@ func Test_NewDeps(t *testing.T) {
 		applier  = &EditApplierMock{}
 		tree     = &TreeNotifierMock{}
 		tags     = &TagNotifierMock{}
+		maint    = &MaintainersNotifierMock{}
 		offload  = &offloadReaderMock{}
 		bases    = &BaseStoreMock{}
 		wc       = webchange.NewClient("", "")
@@ -432,7 +433,7 @@ func Test_NewDeps(t *testing.T) {
 
 	queue := &SearchQueueMock{}
 
-	d := NewDeps(slog.New(slog.DiscardHandler), db, searcher, queue, runners, gh, wc, hookMan, varMan, applier, tree, tags, offload, bases, "org", _testActor)
+	d := NewDeps(slog.New(slog.DiscardHandler), db, searcher, queue, runners, gh, wc, hookMan, varMan, applier, tree, tags, maint, offload, bases, "org", _testActor)
 	require.NotNil(t, d)
 
 	assert.NotNil(t, d.log)
@@ -447,6 +448,7 @@ func Test_NewDeps(t *testing.T) {
 	assert.Same(t, applier, d.applier)
 	assert.Same(t, tree, d.tree)
 	assert.Same(t, tags, d.tags)
+	assert.Same(t, maint, d.maintainers)
 	assert.Same(t, offload, d.offload)
 	assert.Same(t, bases, d.bases)
 	assert.Equal(t, "org", d.orgID)
@@ -1987,6 +1989,7 @@ func Test_input_MoveDocument(t *testing.T) {
 		Cycles   int
 		Updates  int
 		Notifies int
+		Moves    int
 		Err      error
 	}{
 		"Error returned by db.CheckDocumentExists": {
@@ -2031,6 +2034,7 @@ func Test_input_MoveDocument(t *testing.T) {
 			Cycles:   1,
 			Updates:  1,
 			Notifies: 2,
+			Moves:    1,
 		},
 		// the document already sat at the root, so one subtree changes.
 		"A move to the root has no destination to check": {
@@ -2045,7 +2049,10 @@ func Test_input_MoveDocument(t *testing.T) {
 			t.Parallel()
 
 			tree := &TreeNotifierMock{}
-			inp := testDeps(c.DB, nil, tree).newInput(t.Context(), NameUpdateDocument)
+			maintainers := &MaintainersNotifierMock{}
+			d := testDeps(c.DB, nil, tree)
+			d.maintainers = maintainers
+			inp := d.newInput(t.Context(), NameUpdateDocument)
 
 			err := inp.MoveDocument(&document.Document{ID: docID, BranchID: branchID}, c.Parent)
 			testutil.AssertEqualError(t, c.Err, err)
@@ -2055,6 +2062,14 @@ func Test_input_MoveDocument(t *testing.T) {
 			assert.Len(t, c.DB.CheckDocumentCycleCalls(), c.Cycles)
 			assert.Len(t, c.DB.UpdateDocumentParentIDCalls(), c.Updates)
 			assert.Len(t, tree.NotifyTreeChangeCalls(), c.Notifies)
+
+			mm := maintainers.NotifyMaintainersChangeCalls()
+			require.Len(t, mm, c.Moves)
+
+			for _, m := range mm {
+				assert.Equal(t, "org", m.OrganizationID)
+				assert.Equal(t, []xid.ID{docID}, m.DocumentIDs)
+			}
 		})
 	}
 }

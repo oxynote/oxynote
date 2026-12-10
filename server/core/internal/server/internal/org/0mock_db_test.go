@@ -43,7 +43,7 @@ var _ DB = &DBMock{}
 //			DeleteGithubInstallationsByOrganizationIDFunc: func(ctx context.Context, organizationID string) error {
 //				panic("mock out the DeleteGithubInstallationsByOrganizationID method")
 //			},
-//			DeleteMemberAccessFunc: func(ctx context.Context, organizationID string, userID string) ([]xid.ID, error) {
+//			DeleteMemberAccessFunc: func(ctx context.Context, organizationID string, userID string) (access.Departure, error) {
 //				panic("mock out the DeleteMemberAccess method")
 //			},
 //			DeleteSlackAppsByOrganizationIDFunc: func(ctx context.Context, organizationID string) error {
@@ -105,7 +105,7 @@ type DBMock struct {
 	DeleteGithubInstallationsByOrganizationIDFunc func(ctx context.Context, organizationID string) error
 
 	// DeleteMemberAccessFunc mocks the DeleteMemberAccess method.
-	DeleteMemberAccessFunc func(ctx context.Context, organizationID string, userID string) ([]xid.ID, error)
+	DeleteMemberAccessFunc func(ctx context.Context, organizationID string, userID string) (access.Departure, error)
 
 	// DeleteSlackAppsByOrganizationIDFunc mocks the DeleteSlackAppsByOrganizationID method.
 	DeleteSlackAppsByOrganizationIDFunc func(ctx context.Context, organizationID string) error
@@ -514,7 +514,7 @@ func (mock *DBMock) DeleteGithubInstallationsByOrganizationIDCalls() []struct {
 }
 
 // DeleteMemberAccess calls DeleteMemberAccessFunc.
-func (mock *DBMock) DeleteMemberAccess(ctx context.Context, organizationID string, userID string) ([]xid.ID, error) {
+func (mock *DBMock) DeleteMemberAccess(ctx context.Context, organizationID string, userID string) (access.Departure, error) {
 	callInfo := struct {
 		Ctx            context.Context
 		OrganizationID string
@@ -529,10 +529,10 @@ func (mock *DBMock) DeleteMemberAccess(ctx context.Context, organizationID strin
 	mock.lockDeleteMemberAccess.Unlock()
 	if mock.DeleteMemberAccessFunc == nil {
 		var (
-			iDsOut []xid.ID
-			errOut error
+			departureOut access.Departure
+			errOut       error
 		)
-		return iDsOut, errOut
+		return departureOut, errOut
 	}
 	return mock.DeleteMemberAccessFunc(ctx, organizationID, userID)
 }

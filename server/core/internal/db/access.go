@@ -143,6 +143,32 @@ func (a *agent) FetchUserAccessGroupIDs(ctx context.Context, userID, organizatio
 	return ids, nil
 }
 
+// FetchInheritingDocumentIDs retrieves the IDs of a document and of every
+// document below it that follows the same rules, so it stops at each
+// document that owns rules.
+func (a *agent) FetchInheritingDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error) {
+	const q = `
+		WITH RECURSIVE inheriting AS (
+			SELECT id
+			FROM documents
+			WHERE id = $1 AND fk_organization_id = $2
+			UNION ALL
+			SELECT d.id
+			FROM documents d
+			JOIN inheriting i ON d.fk_parent_id = i.id
+			WHERE d.fk_organization_id = $2 AND d.everyone_access IS NULL
+		)
+		SELECT id FROM inheriting`
+
+	ids := []xid.ID{}
+
+	if err := sqlx.SelectContext(ctx, a.sql, &ids, q, id, organizationID); err != nil {
+		return nil, err
+	}
+
+	return ids, nil
+}
+
 // ReplaceDocumentRules gives a document the rules it owns, replacing the
 // ones it had. Every grant must name a member or an access group of the
 // organization. A group without members is no admin or maintainer.
@@ -312,10 +338,11 @@ func (a *agent) checkGrantHolders(ctx context.Context, tx *sqlx.Tx, rules access
 	return nil
 }
 
-// DeleteMemberAccess deletes a member's grants and group memberships, and
-// returns the documents with rules this leaves without a maintainer.
-func (a *agent) DeleteMemberAccess(ctx context.Context, organizationID, userID string) ([]xid.ID, error) {
-	orphaned := []xid.ID{}
+// DeleteMemberAccess deletes a member's grants and group memberships. It
+// returns the documents the member maintained, and those this leaves
+// without a maintainer or an admin.
+func (a *agent) DeleteMemberAccess(ctx context.Context, organizationID, userID string) (access.Departure, error) {
+	var res access.Departure
 
 	err := sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		q, args := a.builder.Select("id").
@@ -332,37 +359,52 @@ func (a *agent) DeleteMemberAccess(ctx context.Context, organizationID, userID s
 			return err
 		}
 
-		// replacing a document's rules locks its row too. So no rules
-		// change can add or drop a maintainer while this decides.
+		// the locks follow the order of a rules replacement: groups,
+		// documents, then the member row its grant inserts check.
 		q, args = a.builder.Select("id").
-			From("documents").
-			Where(sq.Eq{"fk_organization_id": organizationID}).
-			Where(sq.Or{
-				a.builder.Select("fk_document_id").
-					From("document_member_grants").
-					Where(sq.Eq{
-						"fk_member_id": memberID,
-						"maintainer":   true,
-					}).
-					Prefix("id IN (").
-					Suffix(")"),
-				a.builder.Select("document_group_grants.fk_document_id").
-					From("document_group_grants").
-					Join("access_group_members ON access_group_members.fk_group_id = document_group_grants.fk_group_id").
-					Where(sq.Eq{
-						"access_group_members.fk_member_id": memberID,
-						"document_group_grants.maintainer":  true,
-					}).
-					Prefix("id IN (").
-					Suffix(")"),
-			}).
+			From("access_groups").
+			Where(a.builder.Select("fk_group_id").
+				From("access_group_members").
+				Where(sq.Eq{"fk_member_id": memberID}).
+				Prefix("id IN (").
+				Suffix(")")).
 			OrderBy("id").
+			Suffix("FOR NO KEY UPDATE").
+			MustSql()
+
+		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
+			return err
+		}
+
+		if err := a.lockMemberDocuments(ctx, tx, memberID, organizationID); err != nil {
+			return err
+		}
+
+		q, args = a.builder.Select("id").
+			From("organization_members").
+			Where(sq.Eq{"id": memberID}).
 			Suffix("FOR UPDATE").
 			MustSql()
 
-		var maintained []xid.ID
+		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
+			return err
+		}
 
-		if err := sqlx.SelectContext(ctx, tx, &maintained, q, args...); err != nil {
+		// the member lock waited for every grant still being added. So
+		// the documents are read again, and the new ones locked too.
+		if err := a.lockMemberDocuments(ctx, tx, memberID, organizationID); err != nil {
+			return err
+		}
+
+		var err error
+
+		res.MaintainedIDs, err = a.fetchMemberDocumentIDs(ctx, tx, memberID, organizationID, sq.Eq{"maintainer": true})
+		if err != nil {
+			return err
+		}
+
+		administered, err := a.fetchMemberDocumentIDs(ctx, tx, memberID, organizationID, sq.Eq{"role": access.RoleAdmin})
+		if err != nil {
 			return err
 		}
 
@@ -370,7 +412,7 @@ func (a *agent) DeleteMemberAccess(ctx context.Context, organizationID, userID s
 			Where(sq.Eq{"fk_member_id": memberID}).
 			MustSql()
 
-		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
+		if _, err = tx.ExecContext(ctx, q, args...); err != nil {
 			return err
 		}
 
@@ -378,36 +420,122 @@ func (a *agent) DeleteMemberAccess(ctx context.Context, organizationID, userID s
 			Where(sq.Eq{"fk_member_id": memberID}).
 			MustSql()
 
-		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
+		if _, err = tx.ExecContext(ctx, q, args...); err != nil {
 			return err
 		}
 
-		if len(maintained) == 0 {
-			return nil
+		res.NoMaintainerIDs, err = a.fetchUngrantedDocumentIDs(ctx, tx, res.MaintainedIDs, sq.Eq{"maintainer": true})
+		if err != nil {
+			return err
 		}
 
-		q, args = a.builder.Select("documents.id").
-			From("documents").
-			Where(sq.Eq{"documents.id": maintained}).
-			Where(`NOT EXISTS (
-				SELECT 1 FROM document_member_grants m
-				WHERE m.fk_document_id = documents.id AND m.maintainer
-			)`).
-			Where(`NOT EXISTS (
-				SELECT 1 FROM document_group_grants g
-				JOIN access_group_members ON access_group_members.fk_group_id = g.fk_group_id
-				WHERE g.fk_document_id = documents.id AND g.maintainer
-			)`).
-			OrderBy("documents.id").
-			MustSql()
+		res.NoAdminIDs, err = a.fetchUngrantedDocumentIDs(ctx, tx, administered, sq.Eq{"role": access.RoleAdmin})
 
-		return sqlx.SelectContext(ctx, tx, &orphaned, q, args...)
+		return err
 	})
 	if err != nil {
+		return access.Departure{}, err
+	}
+
+	return res, nil
+}
+
+// lockMemberDocuments locks every document whose rules make a member an
+// admin or a maintainer, directly or through a group.
+func (a *agent) lockMemberDocuments(ctx context.Context, tx *sqlx.Tx, memberID, organizationID string) error {
+	ids, err := a.fetchMemberDocumentIDs(ctx, tx, memberID, organizationID, sq.Or{
+		sq.Eq{"role": access.RoleAdmin},
+		sq.Eq{"maintainer": true},
+	})
+	if err != nil {
+		return err
+	}
+
+	if len(ids) == 0 {
+		return nil
+	}
+
+	q, args := a.builder.Select("id").
+		From("documents").
+		Where(sq.Eq{"id": ids}).
+		OrderBy("id").
+		Suffix("FOR UPDATE").
+		MustSql()
+
+	_, err = tx.ExecContext(ctx, q, args...)
+
+	return err
+}
+
+// fetchMemberDocumentIDs retrieves the documents whose grants that match
+// the filter name a member, directly or through a group. The filter
+// columns are not qualified, so both grant tables must have them.
+func (a *agent) fetchMemberDocumentIDs(ctx context.Context, tx *sqlx.Tx, memberID, organizationID string, filter sq.Sqlizer) ([]xid.ID, error) {
+	q, args := a.builder.Select("id").
+		From("documents").
+		Where(sq.Eq{"fk_organization_id": organizationID}).
+		Where(sq.Or{
+			a.builder.Select("fk_document_id").
+				From("document_member_grants").
+				Where(sq.Eq{"fk_member_id": memberID}).
+				Where(filter).
+				Prefix("id IN (").
+				Suffix(")"),
+			a.builder.Select("document_group_grants.fk_document_id").
+				From("document_group_grants").
+				Join("access_group_members ON access_group_members.fk_group_id = document_group_grants.fk_group_id").
+				Where(sq.Eq{"access_group_members.fk_member_id": memberID}).
+				Where(filter).
+				Prefix("id IN (").
+				Suffix(")"),
+		}).
+		OrderBy("id").
+		MustSql()
+
+	ids := []xid.ID{}
+
+	if err := sqlx.SelectContext(ctx, tx, &ids, q, args...); err != nil {
 		return nil, err
 	}
 
-	return orphaned, nil
+	return ids, nil
+}
+
+// fetchUngrantedDocumentIDs retrieves the given documents that no grant
+// matching the filter names a member through. A group grant counts only
+// with members. The filter columns are not qualified, so both grant
+// tables must have them.
+func (a *agent) fetchUngrantedDocumentIDs(ctx context.Context, tx *sqlx.Tx, ids []xid.ID, filter sq.Eq) ([]xid.ID, error) {
+	res := []xid.ID{}
+
+	if len(ids) == 0 {
+		return res, nil
+	}
+
+	q, args := a.builder.Select("id").
+		From("documents").
+		Where(sq.Eq{"id": ids}).
+		Where(a.builder.Select("1").
+			From("document_member_grants").
+			Where("document_member_grants.fk_document_id = documents.id").
+			Where(filter).
+			Prefix("NOT EXISTS (").
+			Suffix(")")).
+		Where(a.builder.Select("1").
+			From("document_group_grants").
+			Join("access_group_members ON access_group_members.fk_group_id = document_group_grants.fk_group_id").
+			Where("document_group_grants.fk_document_id = documents.id").
+			Where(filter).
+			Prefix("NOT EXISTS (").
+			Suffix(")")).
+		OrderBy("id").
+		MustSql()
+
+	if err := sqlx.SelectContext(ctx, tx, &res, q, args...); err != nil {
+		return nil, err
+	}
+
+	return res, nil
 }
 
 // insertDocumentGrant stores one grant of a document. A subject outside

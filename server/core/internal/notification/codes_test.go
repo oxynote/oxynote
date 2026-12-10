@@ -179,3 +179,19 @@ func Test_NewDocumentMaintainerMissingNotification(t *testing.T) {
 		},
 	}, nc)
 }
+
+func Test_NewDocumentAdminMissingNotification(t *testing.T) {
+	t.Parallel()
+
+	documentID, branchID := xid.New(), xid.New()
+
+	nc := NewDocumentAdminMissingNotification(documentID, branchID)
+
+	assert.Equal(t, Core{
+		Code: NotificationDocumentAdminMissing,
+		Metadata: Metadata{
+			MetaKeyDocumentID: documentID,
+			MetaKeyBranchID:   branchID,
+		},
+	}, nc)
+}

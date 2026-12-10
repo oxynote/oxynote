@@ -39,6 +39,24 @@ func prepAccessChain(t *testing.T, db *DB, organizationID string, depth int) []*
 	})
 }
 
+// prepAccessTree stores documents in the organization, each under the
+// document at its parent index, or at the top level for -1.
+func prepAccessTree(t *testing.T, db *DB, organizationID string, parents ...int) []*document.Document {
+	t.Helper()
+
+	var docs []*document.Document
+
+	return prepDocuments(t, db, len(parents), func(i int, d *document.Document) {
+		d.OrganizationID = organizationID
+
+		if parents[i] >= 0 {
+			d.ParentID = null.ValueFrom(docs[parents[i]].ID)
+		}
+
+		docs = append(docs, d)
+	})
+}
+
 // prepAccessRules gives a document its own rules.
 func prepAccessRules(t *testing.T, db *DB, documentID xid.ID, organizationID string, everyone access.Role, grants ...access.Grant) {
 	t.Helper()
@@ -506,6 +524,78 @@ func Test_agent_FetchUserAccessGroupIDs(t *testing.T) {
 			}
 
 			assert.Equal(t, c.Result, res)
+		})
+	}
+}
+
+func Test_agent_FetchInheritingDocumentIDs(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		OrganizationID   string
+		ID               xid.ID
+		Result           []xid.ID
+		Err              error
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			docs := prepAccessChain(t, db, org, 1)
+
+			return tcase{
+				CancelledContext: true,
+				OrganizationID:   org,
+				ID:               docs[0].ID,
+				Err:              assert.AnError,
+			}
+		},
+		"Document of another organization": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			other, _ := prepAccessGroupOrganization(t, db, 0)
+			docs := prepAccessChain(t, db, other, 1)
+
+			return tcase{
+				OrganizationID: org,
+				ID:             docs[0].ID,
+				Result:         []xid.ID{},
+			}
+		},
+		"Stops at documents that own rules": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			docs := prepAccessTree(t, db, org, -1, 0, 1, 2, 0)
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleEditor, userGrant(users[0], access.RoleAdmin, true))
+			prepAccessRules(t, db, docs[2].ID, org, access.RoleHidden, userGrant(users[0], access.RoleAdmin, true))
+
+			return tcase{
+				OrganizationID: org,
+				ID:             docs[0].ID,
+				Result:         []xid.ID{docs[0].ID, docs[1].ID, docs[4].ID},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			res, err := db.FetchInheritingDocumentIDs(ctx, c.ID, c.OrganizationID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.ElementsMatch(t, c.Result, res)
 		})
 	}
 }
@@ -1059,9 +1149,21 @@ func Test_agent_DeleteMemberAccess(t *testing.T) {
 		CancelledContext bool
 		OrganizationID   string
 		UserID           string
-		Result           []xid.ID
+		Hold             func(*testing.T, *sqlx.Tx)
+		Result           access.Departure
 		Err              error
 		Check            func(*testing.T, *DB)
+	}
+
+	sorted := func(ids ...xid.ID) []xid.ID {
+		slices.SortFunc(ids, func(a, b xid.ID) int { return a.Compare(b) })
+		return ids
+	}
+
+	none := access.Departure{
+		MaintainedIDs:   []xid.ID{},
+		NoMaintainerIDs: []xid.ID{},
+		NoAdminIDs:      []xid.ID{},
 	}
 
 	cc := map[string]func(*testing.T, *DB) tcase{
@@ -1098,7 +1200,7 @@ func Test_agent_DeleteMemberAccess(t *testing.T) {
 			return tcase{
 				OrganizationID: org,
 				UserID:         users[1],
-				Result:         []xid.ID{},
+				Result:         none,
 				Check: func(t *testing.T, db *DB) {
 					t.Helper()
 
@@ -1157,13 +1259,14 @@ func Test_agent_DeleteMemberAccess(t *testing.T) {
 				userGrant(users[0], access.RoleAdmin, true),
 			)
 
-			orphaned := []xid.ID{docs[0].ID, docs[2].ID}
-			slices.SortFunc(orphaned, func(a, b xid.ID) int { return a.Compare(b) })
-
 			return tcase{
 				OrganizationID: org,
 				UserID:         users[0],
-				Result:         orphaned,
+				Result: access.Departure{
+					MaintainedIDs:   sorted(docs[0].ID, docs[1].ID, docs[2].ID, docs[3].ID),
+					NoMaintainerIDs: sorted(docs[0].ID, docs[2].ID),
+					NoAdminIDs:      sorted(docs[1].ID, docs[4].ID),
+				},
 				Check: func(t *testing.T, db *DB) {
 					t.Helper()
 
@@ -1175,6 +1278,49 @@ func Test_agent_DeleteMemberAccess(t *testing.T) {
 					res, err := db.FetchDocumentMaintainers(t.Context(), docs[3].ID, org)
 					require.NoError(t, err)
 					assert.Equal(t, []string{users[2]}, res)
+				},
+			}
+		},
+		// the leave waits for the member row, then finds the new grant.
+		"Grant added while held": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			doc := prepAccessChain(t, db, org, 1)[0]
+
+			return tcase{
+				OrganizationID: org,
+				UserID:         users[0],
+				Hold: func(t *testing.T, tx *sqlx.Tx) {
+					_, err := tx.Exec("UPDATE documents SET everyone_access = 'viewer' WHERE id = $1", doc.ID)
+					require.NoError(t, err)
+
+					_, err = tx.Exec(`
+						INSERT INTO document_member_grants (fk_document_id, fk_member_id, role, maintainer)
+						SELECT $1, id, 'admin', TRUE FROM organization_members WHERE fk_user_id = $2`,
+						doc.ID, users[0])
+					require.NoError(t, err)
+				},
+				Result: access.Departure{
+					MaintainedIDs:   []xid.ID{doc.ID},
+					NoMaintainerIDs: []xid.ID{doc.ID},
+					NoAdminIDs:      []xid.ID{doc.ID},
+				},
+			}
+		},
+		// the leave waits for the group, then finds its new grant.
+		"Group granted while held": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 2)
+			g := prepAccessGroup(t, db, org, "Writers", users[0])
+			doc := prepAccessChain(t, db, org, 1)[0]
+			prepAccessRules(t, db, doc.ID, org, access.RoleViewer, userGrant(users[1], access.RoleAdmin, true))
+
+			return tcase{
+				OrganizationID: org,
+				UserID:         users[0],
+				Hold:           holdGroupGranted(g.ID, doc.ID),
+				Result: access.Departure{
+					MaintainedIDs:   []xid.ID{doc.ID},
+					NoMaintainerIDs: []xid.ID{doc.ID},
+					NoAdminIDs:      []xid.ID{doc.ID},
 				},
 			}
 		},
@@ -1194,7 +1340,24 @@ func Test_agent_DeleteMemberAccess(t *testing.T) {
 				cancel()
 			}
 
-			res, err := db.DeleteMemberAccess(ctx, c.OrganizationID, c.UserID)
+			var res access.Departure
+
+			leave := func() error {
+				var err error
+
+				res, err = db.DeleteMemberAccess(ctx, c.OrganizationID, c.UserID)
+
+				return err
+			}
+
+			var err error
+
+			if c.Hold != nil {
+				err = runWhileHeld(t, db, c.Hold, leave)
+			} else {
+				err = leave()
+			}
+
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -1378,6 +1541,264 @@ func Test_agent_checkGrantHolders(t *testing.T) {
 				return db.checkGrantHolders(ctx, tx, access.Rules{Grants: c.Grants}, c.GroupIDs)
 			})
 			testutil.AssertEqualError(t, c.Err, err)
+		})
+	}
+}
+
+func Test_agent_lockMemberDocuments(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		UserID           string
+		OrganizationID   string
+		Locked           []xid.ID
+		Unlocked         []xid.ID
+		Err              error
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			doc := prepAccessChain(t, db, org, 1)[0]
+			prepAccessRules(t, db, doc.ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
+
+			return tcase{
+				CancelledContext: true,
+				UserID:           users[0],
+				OrganizationID:   org,
+				Unlocked:         []xid.ID{doc.ID},
+				Err:              assert.AnError,
+			}
+		},
+		"Admin and maintainer documents only": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 2)
+			g := prepAccessGroup(t, db, org, "Writers", users[0])
+			docs := prepDocuments(t, db, 3, func(_ int, d *document.Document) {
+				d.OrganizationID = org
+			})
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, false), userGrant(users[1], access.RoleEditor, true))
+			prepAccessRules(t, db, docs[1].ID, org, access.RoleViewer, userGrant(users[1], access.RoleAdmin, false), groupGrant(g.ID, access.RoleEditor, true))
+			prepAccessRules(t, db, docs[2].ID, org, access.RoleViewer, userGrant(users[1], access.RoleAdmin, true), userGrant(users[0], access.RoleEditor, false))
+
+			return tcase{
+				UserID:         users[0],
+				OrganizationID: org,
+				Locked:         []xid.ID{docs[0].ID, docs[1].ID},
+				Unlocked:       []xid.ID{docs[2].ID},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			var memberID string
+
+			require.NoError(t, db.sql.Get(&memberID, "SELECT id FROM organization_members WHERE fk_user_id = $1", c.UserID))
+
+			tx, err := db.sql.BeginTxx(t.Context(), nil)
+			require.NoError(t, err)
+
+			defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+			err = db.lockMemberDocuments(ctx, tx, memberID, c.OrganizationID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			for _, id := range c.Locked {
+				_, err = db.sql.Exec("SELECT id FROM documents WHERE id = $1 FOR KEY SHARE NOWAIT", id)
+				assert.Error(t, err)
+			}
+
+			for _, id := range c.Unlocked {
+				_, err = db.sql.Exec("SELECT id FROM documents WHERE id = $1 FOR KEY SHARE NOWAIT", id)
+				assert.NoError(t, err)
+			}
+		})
+	}
+}
+
+func Test_agent_fetchMemberDocumentIDs(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		UserID           string
+		OrganizationID   string
+		Filter           sq.Sqlizer
+		Result           []xid.ID
+		Err              error
+	}
+
+	// prepGrants stores a member admin of one document, a maintainer of
+	// another through a group, and the same in another organization.
+	prepGrants := func(t *testing.T, db *DB) (string, string, []*document.Document) {
+		t.Helper()
+
+		org, users := prepAccessGroupOrganization(t, db, 2)
+		g := prepAccessGroup(t, db, org, "Writers", users[0])
+		docs := prepDocuments(t, db, 2, func(_ int, d *document.Document) {
+			d.OrganizationID = org
+		})
+		prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, false), userGrant(users[1], access.RoleEditor, true))
+		prepAccessRules(t, db, docs[1].ID, org, access.RoleViewer, userGrant(users[1], access.RoleAdmin, false), groupGrant(g.ID, access.RoleEditor, true))
+
+		other, _ := prepAccessGroupOrganization(t, db, 0)
+		prepOrganizationMembers(t, db, other, users[:1])
+		otherDoc := prepAccessChain(t, db, other, 1)[0]
+		prepAccessRules(t, db, otherDoc.ID, other, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
+
+		return org, users[0], docs
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			org, user, _ := prepGrants(t, db)
+
+			return tcase{
+				CancelledContext: true,
+				UserID:           user,
+				OrganizationID:   org,
+				Filter:           sq.Eq{"maintainer": true},
+				Err:              assert.AnError,
+			}
+		},
+		"Maintained through a group": func(t *testing.T, db *DB) tcase {
+			org, user, docs := prepGrants(t, db)
+
+			return tcase{
+				UserID:         user,
+				OrganizationID: org,
+				Filter:         sq.Eq{"maintainer": true},
+				Result:         []xid.ID{docs[1].ID},
+			}
+		},
+		"Administered directly": func(t *testing.T, db *DB) tcase {
+			org, user, docs := prepGrants(t, db)
+
+			return tcase{
+				UserID:         user,
+				OrganizationID: org,
+				Filter:         sq.Eq{"role": access.RoleAdmin},
+				Result:         []xid.ID{docs[0].ID},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			var memberID string
+
+			require.NoError(t, db.sql.Get(&memberID, `
+				SELECT id FROM organization_members
+				WHERE fk_user_id = $1 AND fk_organization_id = $2`, c.UserID, c.OrganizationID))
+
+			var res []xid.ID
+
+			err := sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
+				var err error
+
+				res, err = db.fetchMemberDocumentIDs(ctx, tx, memberID, c.OrganizationID, c.Filter)
+
+				return err
+			})
+			testutil.AssertEqualError(t, c.Err, err)
+			assert.Equal(t, c.Result, res)
+		})
+	}
+}
+
+func Test_agent_fetchUngrantedDocumentIDs(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		IDs              []xid.ID
+		Filter           sq.Eq
+		Result           []xid.ID
+		Err              error
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			doc := prepAccessChain(t, db, org, 1)[0]
+
+			return tcase{
+				CancelledContext: true,
+				IDs:              []xid.ID{doc.ID},
+				Filter:           sq.Eq{"maintainer": true},
+				Err:              assert.AnError,
+			}
+		},
+		"No documents": func(*testing.T, *DB) tcase {
+			return tcase{
+				Filter: sq.Eq{"maintainer": true},
+				Result: []xid.ID{},
+			}
+		},
+		"Only documents without a matching grant": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 2)
+			g := prepAccessGroup(t, db, org, "Writers", users[1])
+			empty := prepAccessGroup(t, db, org, "Empty", users[1])
+			docs := prepDocuments(t, db, 3, func(_ int, d *document.Document) {
+				d.OrganizationID = org
+			})
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
+			prepAccessRules(t, db, docs[1].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, false), groupGrant(g.ID, access.RoleEditor, true))
+			prepAccessRules(t, db, docs[2].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, false), groupGrant(empty.ID, access.RoleEditor, true))
+			emptyAccessGroup(t, db, empty.ID)
+
+			return tcase{
+				IDs:    []xid.ID{docs[0].ID, docs[1].ID, docs[2].ID},
+				Filter: sq.Eq{"maintainer": true},
+				Result: []xid.ID{docs[2].ID},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			var res []xid.ID
+
+			err := sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
+				var err error
+
+				res, err = db.fetchUngrantedDocumentIDs(ctx, tx, c.IDs, c.Filter)
+
+				return err
+			})
+			testutil.AssertEqualError(t, c.Err, err)
+			assert.Equal(t, c.Result, res)
 		})
 	}
 }
