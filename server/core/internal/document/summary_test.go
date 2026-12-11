@@ -201,8 +201,10 @@ func Test_Summaries_Shown(t *testing.T) {
 			},
 			Result: Summaries{
 				{
-					ID:   root,
-					Role: access.RoleHidden,
+					ID:           root,
+					DocumentName: "Root",
+					Icon:         "icon",
+					Role:         access.RoleHidden,
 					Children: Summaries{
 						{ID: child, DocumentName: "Child", DefaultBranchID: branchID, Role: access.RoleViewer},
 					},

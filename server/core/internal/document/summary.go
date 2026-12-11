@@ -58,7 +58,7 @@ func (ss Summaries) SwapShown(id xid.ID, sortIndex int, roles map[xid.ID]access.
 
 // Shown returns a copy of the tree holding only the summaries in roles,
 // each with its role. A hidden one is a placeholder that keeps only its
-// id, so the summaries below it still have a place.
+// id, name and icon, so the summaries below it still have a place.
 func (ss Summaries) Shown(roles map[xid.ID]access.Role) Summaries {
 	res := make(Summaries, 0, len(ss))
 
@@ -75,9 +75,7 @@ func (ss Summaries) Shown(roles map[xid.ID]access.Role) Summaries {
 		}
 
 		if role == access.RoleHidden {
-			s.DocumentName = ""
 			s.DefaultBranchID = xid.ID{}
-			s.Icon = ""
 			s.Protected = false
 		}
 
@@ -133,8 +131,7 @@ type Summary struct {
 	Protected bool `json:"protected" db:"protected"`
 
 	// Role specifies the caller's role on the document. A hidden
-	// document is listed only as an unnamed placeholder above ones they
-	// can view.
+	// document is listed only as a placeholder above ones they can view.
 	Role access.Role `json:"role,omitempty" db:"-"`
 
 	// Children are the child elements of this document.
