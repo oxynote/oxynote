@@ -100,6 +100,7 @@ describe("victoriaLogsDialect.withViewFilters", () => {
 			input: { query: "*", filters: [], search: 'a"b<c>' },
 			expected: [
 				"*",
+				"| decolorize",
 				"| pack_json as __oxynote_search",
 				String.raw`| replace_regexp ("([{,])\"(?:_time|_stream|_stream_id)\":\"(?:[^\"\\\\]|\\\\.)*\"", "$1") at __oxynote_search`,
 				String.raw`| filter __oxynote_search:~"(?i)\":\"(?:[^\"\\\\]|\\\\(?:u[0-9a-f]{4}|[\"\\\\/bfnrt]))*a\\\\\"b(?:<|\\\\u003c)c>"`,
