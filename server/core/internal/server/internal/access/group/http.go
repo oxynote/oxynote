@@ -215,11 +215,11 @@ func (h *Handler) DeleteAccessGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// the group is gone, so a failure only leaves its image behind.
-	if g.Image.Valid {
-		if err = h.storer.Delete(r.Context(), groupCore.ImageFolder(session.ActiveOrganizationID), id.String()); err != nil {
-			logutil.Critical(h.log, err).Error("cannot delete access group image")
-		}
+	// the image is deleted even when the group had none, since an upload
+	// may have landed after the group was read. The group is gone, so a
+	// failure only leaves its image behind.
+	if err = h.storer.Delete(r.Context(), groupCore.ImageFolder(session.ActiveOrganizationID), id.String()); err != nil {
+		logutil.Critical(h.log, err).Error("cannot delete access group image")
 	}
 
 	h.resetUserConnections(r.Context(), g.UserIDs)
@@ -260,24 +260,18 @@ func (h *Handler) UploadAccessGroupImage(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	folder := groupCore.ImageFolder(session.ActiveOrganizationID)
-
-	if err = h.storer.Upload(r.Context(), folder, id.String(), data, contentType); err != nil {
+	if err = h.storer.Upload(r.Context(), groupCore.ImageFolder(session.ActiveOrganizationID), id.String(), data, contentType); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
 
 	imageLocation := httpserver.CacheBust(h.publicURL + groupCore.ImagePath(id))
 
+	// the upload overwrote the object under the same key. Deleting it on a
+	// failed update would also delete the image the row still points to.
 	err = h.db.UpdateAccessGroupImage(r.Context(), id, session.ActiveOrganizationID, imageLocation)
 	if err != nil {
-		derr := h.storer.Delete(r.Context(), folder, id.String())
-		if derr != nil {
-			h.log.Error("deleting object after DB failure", slog.String("error", derr.Error()))
-		}
-
 		httpserver.RespondError(h.log, w, err)
-
 		return
 	}
 

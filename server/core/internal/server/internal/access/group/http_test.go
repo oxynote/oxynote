@@ -600,7 +600,7 @@ func Test_Handler_DeleteAccessGroup(t *testing.T) {
 			Deletes:  1,
 		},
 		"Error returned by Storer.Delete": {
-			DB: withImage(stubGroupDB(nil)),
+			DB: stubGroupDB(nil),
 			Storer: &StorerMock{
 				DeleteFunc: func(context.Context, string, string) error {
 					return assert.AnError
@@ -625,14 +625,15 @@ func Test_Handler_DeleteAccessGroup(t *testing.T) {
 			Resets:       1,
 			Notifies:     1,
 		},
-		"Successful deletion": {
-			DB:       stubGroupDB(nil),
-			GroupID:  _groupID.String(),
-			RespCode: http.StatusNoContent,
-			Fetches:  1,
-			Deletes:  1,
-			Resets:   1,
-			Notifies: 1,
+		"Successful deletion of a group without an image": {
+			DB:           stubGroupDB(nil),
+			GroupID:      _groupID.String(),
+			RespCode:     http.StatusNoContent,
+			Fetches:      1,
+			Deletes:      1,
+			ImageDeletes: 1,
+			Resets:       1,
+			Notifies:     1,
 		},
 	}
 
@@ -716,24 +717,18 @@ func Test_Handler_DeleteAccessGroup(t *testing.T) {
 }
 
 func Test_Handler_UploadAccessGroupImage(t *testing.T) {
-	type check func(*testing.T, *DBMock, *StorerMock, *httptest.ResponseRecorder, string)
+	type check func(*testing.T, *DBMock, *StorerMock, *httptest.ResponseRecorder)
 
 	checks := func(cc ...check) []check { return cc }
 
 	hasResp := func(code int, body string) check {
-		return func(t *testing.T, _ *DBMock, _ *StorerMock, rec *httptest.ResponseRecorder, _ string) {
+		return func(t *testing.T, _ *DBMock, _ *StorerMock, rec *httptest.ResponseRecorder) {
 			testutil.AssertResponse(t, rec, code, body)
 		}
 	}
 
-	hasLog := func(msg string) check {
-		return func(t *testing.T, _ *DBMock, _ *StorerMock, _ *httptest.ResponseRecorder, log string) {
-			assert.Contains(t, log, msg)
-		}
-	}
-
 	wasFetchAccessGroupCalled := func(count int) check {
-		return func(t *testing.T, db *DBMock, _ *StorerMock, _ *httptest.ResponseRecorder, _ string) {
+		return func(t *testing.T, db *DBMock, _ *StorerMock, _ *httptest.ResponseRecorder) {
 			ff := db.FetchAccessGroupCalls()
 			require.Len(t, ff, count)
 
@@ -747,7 +742,7 @@ func Test_Handler_UploadAccessGroupImage(t *testing.T) {
 	}
 
 	wasUploadCalled := func(count int) check {
-		return func(t *testing.T, _ *DBMock, storer *StorerMock, _ *httptest.ResponseRecorder, _ string) {
+		return func(t *testing.T, _ *DBMock, storer *StorerMock, _ *httptest.ResponseRecorder) {
 			ff := storer.UploadCalls()
 			require.Len(t, ff, count)
 
@@ -763,7 +758,7 @@ func Test_Handler_UploadAccessGroupImage(t *testing.T) {
 	}
 
 	wasUpdateAccessGroupImageCalled := func(count int) check {
-		return func(t *testing.T, db *DBMock, _ *StorerMock, _ *httptest.ResponseRecorder, _ string) {
+		return func(t *testing.T, db *DBMock, _ *StorerMock, _ *httptest.ResponseRecorder) {
 			ff := db.UpdateAccessGroupImageCalls()
 			require.Len(t, ff, count)
 
@@ -778,7 +773,7 @@ func Test_Handler_UploadAccessGroupImage(t *testing.T) {
 	}
 
 	wasDeleteCalled := func(count int) check {
-		return func(t *testing.T, _ *DBMock, storer *StorerMock, _ *httptest.ResponseRecorder, _ string) {
+		return func(t *testing.T, _ *DBMock, storer *StorerMock, _ *httptest.ResponseRecorder) {
 			ff := storer.DeleteCalls()
 			require.Len(t, ff, count)
 
@@ -885,30 +880,7 @@ func Test_Handler_UploadAccessGroupImage(t *testing.T) {
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasUploadCalled(1),
 				wasUpdateAccessGroupImageCalled(1),
-				wasDeleteCalled(1),
-			),
-		},
-		"Error returned by Storer.Delete": {
-			DB: func() *DBMock {
-				db := stubGroupDB(nil)
-				db.UpdateAccessGroupImageFunc = func(context.Context, xid.ID, string, string) error {
-					return assert.AnError
-				}
-
-				return db
-			}(),
-			Storer: &StorerMock{
-				DeleteFunc: func(context.Context, string, string) error {
-					return assert.AnError
-				},
-			},
-			GroupID: _groupID.String(),
-			Checks: checks(
-				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
-				hasLog("deleting object after DB failure"),
-				wasUploadCalled(1),
-				wasUpdateAccessGroupImageCalled(1),
-				wasDeleteCalled(1),
+				wasDeleteCalled(0),
 			),
 		},
 		"Successful upload": {
@@ -916,7 +888,7 @@ func Test_Handler_UploadAccessGroupImage(t *testing.T) {
 			Storer:  &StorerMock{},
 			GroupID: _groupID.String(),
 			Checks: checks(
-				func(t *testing.T, _ *DBMock, _ *StorerMock, rec *httptest.ResponseRecorder, _ string) {
+				func(t *testing.T, _ *DBMock, _ *StorerMock, rec *httptest.ResponseRecorder) {
 					assert.Equal(t, http.StatusCreated, rec.Code)
 					assert.Zero(t, rec.Body.Len(), rec.Body.String())
 					assert.Regexp(t, `^loc/api/access-groups/`+_groupID.String()+`/image\?v=\d{14}$`, rec.Header().Get("Location"))
@@ -933,10 +905,8 @@ func Test_Handler_UploadAccessGroupImage(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			var buf bytes.Buffer
-
 			hdl := Handler{
-				log:       slog.New(slog.NewTextHandler(&buf, nil)),
+				log:       slog.New(slog.DiscardHandler),
 				db:        c.DB,
 				storer:    c.Storer,
 				publicURL: "loc",
@@ -976,7 +946,7 @@ func Test_Handler_UploadAccessGroupImage(t *testing.T) {
 			hdl.UploadAccessGroupImage(rec, req.WithContext(ctx))
 
 			for _, ch := range c.Checks {
-				ch(t, c.DB, c.Storer, rec, buf.String())
+				ch(t, c.DB, c.Storer, rec)
 			}
 		})
 	}

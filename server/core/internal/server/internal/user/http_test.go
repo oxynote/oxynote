@@ -313,25 +313,7 @@ func Test_Handler_UploadUserImage(t *testing.T) {
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasUploadCalled(1),
 				wasUpdateUserImageCalled(1),
-				wasDeleteCalled(1),
-			),
-		},
-		"Error returned by Storer.Delete": {
-			DB: &DBMock{
-				UpdateUserImageFunc: func(context.Context, string, string) error {
-					return assert.AnError
-				},
-			},
-			Storer: &StorerMock{
-				DeleteFunc: func(context.Context, string, string) error {
-					return assert.AnError
-				},
-			},
-			Checks: checks(
-				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
-				wasUploadCalled(1),
-				wasUpdateUserImageCalled(1),
-				wasDeleteCalled(1),
+				wasDeleteCalled(0),
 			),
 		},
 		"Successful upload": {
