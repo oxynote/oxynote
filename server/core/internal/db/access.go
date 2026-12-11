@@ -125,12 +125,8 @@ func (a *agent) FetchDocumentRules(ctx context.Context, documentID xid.ID, organ
 		return access.Rules{}, err
 	}
 
-	for i := range memberGrants {
-		memberGrants[i].MaintainerIDs = []string{}
-	}
-
 	for i, g := range groupGrants {
-		groupGrants[i].MaintainerIDs = listed.of(sourceID, g.Subject.ID)
+		groupGrants[i].Options = access.GroupOptions{MaintainerIDs: listed.of(sourceID, g.Subject.ID)}
 	}
 
 	grants := make([]access.Grant, 0, len(memberGrants)+len(groupGrants))
@@ -366,7 +362,7 @@ func (a *agent) FetchAccessIndex(ctx context.Context, organizationID string) (ac
 	for id, rules := range ix.Rules {
 		for i, g := range rules.Grants {
 			if g.Subject.Type == access.SubjectGroup {
-				rules.Grants[i].MaintainerIDs = listed.of(id, g.Subject.ID)
+				rules.Grants[i].Options = access.GroupOptions{MaintainerIDs: listed.of(id, g.Subject.ID)}
 			}
 		}
 	}
@@ -530,7 +526,7 @@ func (a *agent) checkGrantHolders(ctx context.Context, tx *sqlx.Tx, rules access
 		}
 
 		admin = admin || g.Role == access.RoleAdmin
-		maintainer = maintainer || g.Maintainer || len(g.MaintainerIDs) > 0
+		maintainer = maintainer || g.HasMaintainer()
 	}
 
 	if !admin {
@@ -809,16 +805,17 @@ func (a *agent) insertDocumentGrant(ctx context.Context, tx *sqlx.Tx, documentID
 		return access.ErrUnknownSubject
 	}
 
-	if len(g.MaintainerIDs) == 0 {
+	o, ok := g.Options.(access.GroupOptions)
+	if !ok || len(o.MaintainerIDs) == 0 {
 		return nil
 	}
 
-	return a.insertGrantMaintainers(ctx, tx, documentID, g)
+	return a.insertGrantMaintainers(ctx, tx, documentID, g.Subject.ID, o.MaintainerIDs)
 }
 
 // insertGrantMaintainers stores the users a group grant lists as
 // maintainers. A user outside the group inserts nothing and fails.
-func (a *agent) insertGrantMaintainers(ctx context.Context, tx *sqlx.Tx, documentID xid.ID, g access.Grant) error {
+func (a *agent) insertGrantMaintainers(ctx context.Context, tx *sqlx.Tx, documentID xid.ID, groupID string, userIDs []string) error {
 	q, args := a.builder.Insert("document_group_grant_maintainers").
 		Columns("fk_document_id", "fk_group_id", "fk_member_id").
 		Select(
@@ -828,8 +825,8 @@ func (a *agent) insertGrantMaintainers(ctx context.Context, tx *sqlx.Tx, documen
 				From("access_group_members").
 				Join("organization_members ON organization_members.id = access_group_members.fk_member_id").
 				Where(sq.Eq{
-					"access_group_members.fk_group_id": g.Subject.ID,
-					"organization_members.fk_user_id":  g.MaintainerIDs,
+					"access_group_members.fk_group_id": groupID,
+					"organization_members.fk_user_id":  userIDs,
 				}),
 		).
 		MustSql()
@@ -844,7 +841,7 @@ func (a *agent) insertGrantMaintainers(ctx context.Context, tx *sqlx.Tx, documen
 		return err
 	}
 
-	if n != int64(len(g.MaintainerIDs)) {
+	if n != int64(len(userIDs)) {
 		return access.ErrUnknownMaintainer
 	}
 
@@ -972,7 +969,6 @@ func (a *agent) appendIndexGrants(ctx context.Context, ix access.Index, subjectT
 		)
 
 		g.Subject.Type = subjectType
-		g.MaintainerIDs = []string{}
 
 		if err = rows.Scan(&documentID, &g.Subject.ID, &g.Role, &g.Maintainer); err != nil {
 			return err

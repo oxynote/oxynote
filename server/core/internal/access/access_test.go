@@ -1,6 +1,7 @@
 package access
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/guregu/null/v5"
@@ -185,6 +186,69 @@ func Test_Subject_validate(t *testing.T) {
 	}
 }
 
+func Test_Grant_UnmarshalJSON(t *testing.T) {
+	t.Parallel()
+
+	groupID := xid.New().String()
+
+	cc := map[string]struct {
+		JSON  string
+		Grant Grant
+		Err   bool
+	}{
+		"Invalid grant": {
+			JSON: `{"subject":"user-1"}`,
+			Err:  true,
+		},
+		"Invalid group options": {
+			JSON: `{"subject":{"type":"group","id":"` + groupID + `"},"options":{"maintainerIds":"user-2"}}`,
+			Err:  true,
+		},
+		"Options on a user grant": {
+			JSON: `{"subject":{"type":"user","id":"user-1"},"options":{"maintainerIds":["user-2"]}}`,
+			Err:  true,
+		},
+		"User grant": {
+			JSON:  `{"subject":{"type":"user","id":"user-1"},"role":"editor","maintainer":true}`,
+			Grant: Grant{Subject: Subject{Type: SubjectUser, ID: "user-1"}, Role: RoleEditor, Maintainer: true},
+		},
+		"User grant with null options": {
+			JSON:  `{"subject":{"type":"user","id":"user-1"},"role":"editor","options":null}`,
+			Grant: Grant{Subject: Subject{Type: SubjectUser, ID: "user-1"}, Role: RoleEditor},
+		},
+		"Group grant without options": {
+			JSON:  `{"subject":{"type":"group","id":"` + groupID + `"},"role":"editor"}`,
+			Grant: Grant{Subject: Subject{Type: SubjectGroup, ID: groupID}, Role: RoleEditor},
+		},
+		"Group grant with options": {
+			JSON: `{"subject":{"type":"group","id":"` + groupID + `"},"role":"editor","options":{"maintainerIds":["user-2"]}}`,
+			Grant: Grant{
+				Subject: Subject{Type: SubjectGroup, ID: groupID},
+				Role:    RoleEditor,
+				Options: GroupOptions{MaintainerIDs: []string{"user-2"}},
+			},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			var g Grant
+
+			err := json.Unmarshal([]byte(c.JSON), &g)
+
+			if c.Err {
+				assert.Error(t, err)
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, c.Grant, g)
+		})
+	}
+}
+
 func Test_Grant_validate(t *testing.T) {
 	t.Parallel()
 
@@ -195,29 +259,21 @@ func Test_Grant_validate(t *testing.T) {
 		Grant Grant
 		Err   error
 	}{
-		"Listed maintainers on a user grant": {
-			Grant: Grant{Subject: user, Role: RoleEditor, MaintainerIDs: []string{"user-2"}},
+		"Unknown role":      {Grant: Grant{Subject: user, Role: "owner"}, Err: ErrInvalidRole},
+		"Hidden role":       {Grant: Grant{Subject: user, Role: RoleHidden}, Err: ErrInvalidRole},
+		"Invalid subject":   {Grant: Grant{Subject: Subject{Type: SubjectUser}, Role: RoleViewer}, Err: ErrInvalidSubject},
+		"Viewer maintainer": {Grant: Grant{Subject: user, Role: RoleViewer, Maintainer: true}, Err: ErrViewerMaintainer},
+		"Group options on a user grant": {
+			Grant: Grant{Subject: user, Role: RoleEditor, Options: GroupOptions{}},
 			Err:   ErrGroupMaintainers,
 		},
-		"Listed maintainers with the group flag": {
-			Grant: Grant{Subject: group, Role: RoleEditor, Maintainer: true, MaintainerIDs: []string{"user-2"}},
+		"Invalid group options": {
+			Grant: Grant{Subject: group, Role: RoleEditor, Maintainer: true, Options: GroupOptions{MaintainerIDs: []string{"user-2"}}},
 			Err:   ErrGroupMaintainers,
 		},
-		"Listed maintainers on a viewer grant": {
-			Grant: Grant{Subject: group, Role: RoleViewer, MaintainerIDs: []string{"user-2"}},
-			Err:   ErrViewerMaintainer,
+		"Group options": {
+			Grant: Grant{Subject: group, Role: RoleEditor, Options: GroupOptions{MaintainerIDs: []string{"user-2"}}},
 		},
-		"Listed maintainer twice": {
-			Grant: Grant{Subject: group, Role: RoleEditor, MaintainerIDs: []string{"user-2", "user-3", "user-2"}},
-			Err:   ErrGroupMaintainers,
-		},
-		"Listed maintainers": {
-			Grant: Grant{Subject: group, Role: RoleEditor, MaintainerIDs: []string{"user-3", "user-2"}},
-		},
-		"Unknown role":         {Grant: Grant{Subject: user, Role: "owner"}, Err: ErrInvalidRole},
-		"Hidden role":          {Grant: Grant{Subject: user, Role: RoleHidden}, Err: ErrInvalidRole},
-		"Invalid subject":      {Grant: Grant{Subject: Subject{Type: SubjectUser}, Role: RoleViewer}, Err: ErrInvalidSubject},
-		"Viewer maintainer":    {Grant: Grant{Subject: user, Role: RoleViewer, Maintainer: true}, Err: ErrViewerMaintainer},
 		"Viewer":               {Grant: Grant{Subject: user, Role: RoleViewer}},
 		"Editor maintainer":    {Grant: Grant{Subject: user, Role: RoleEditor, Maintainer: true}},
 		"Admin maintainer":     {Grant: Grant{Subject: user, Role: RoleAdmin, Maintainer: true}},
@@ -231,6 +287,82 @@ func Test_Grant_validate(t *testing.T) {
 			testutil.AssertEqualError(t, c.Err, c.Grant.validate())
 		})
 	}
+}
+
+func Test_Grant_HasMaintainer(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Grant  Grant
+		Result bool
+	}{
+		"No maintainer":                  {Grant: Grant{}},
+		"Options without maintainers":    {Grant: Grant{Options: GroupOptions{}}},
+		"Maintainer flag":                {Grant: Grant{Maintainer: true}, Result: true},
+		"Options with listed maintainer": {Grant: Grant{Options: GroupOptions{MaintainerIDs: []string{"user-2"}}}, Result: true},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, c.Grant.HasMaintainer())
+		})
+	}
+}
+
+func Test_GroupOptions_Type(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, SubjectGroup, GroupOptions{}.Type())
+}
+
+func Test_GroupOptions_Validate(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Options GroupOptions
+		Grant   Grant
+		Err     error
+	}{
+		"Listed maintainers with the group flag": {
+			Options: GroupOptions{MaintainerIDs: []string{"user-2"}},
+			Grant:   Grant{Role: RoleEditor, Maintainer: true},
+			Err:     ErrGroupMaintainers,
+		},
+		"Listed maintainers on a viewer grant": {
+			Options: GroupOptions{MaintainerIDs: []string{"user-2"}},
+			Grant:   Grant{Role: RoleViewer},
+			Err:     ErrViewerMaintainer,
+		},
+		"Listed maintainer twice": {
+			Options: GroupOptions{MaintainerIDs: []string{"user-2", "user-3", "user-2"}},
+			Grant:   Grant{Role: RoleEditor},
+			Err:     ErrGroupMaintainers,
+		},
+		"No listed maintainers": {
+			Grant: Grant{Role: RoleViewer},
+		},
+		"Listed maintainers": {
+			Options: GroupOptions{MaintainerIDs: []string{"user-3", "user-2"}},
+			Grant:   Grant{Role: RoleEditor},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			testutil.AssertEqualError(t, c.Err, c.Options.Validate(c.Grant))
+		})
+	}
+}
+
+func Test_GroupOptions_HasMaintainers(t *testing.T) {
+	t.Parallel()
+
+	assert.False(t, GroupOptions{MaintainerIDs: []string{}}.HasMaintainers())
+	assert.True(t, GroupOptions{MaintainerIDs: []string{"user-2"}}.HasMaintainers())
 }
 
 func Test_NewRules(t *testing.T) {
@@ -910,7 +1042,7 @@ func Test_RulesInput_Validate(t *testing.T) {
 				Everyone: RoleViewer,
 				Grants: []Grant{
 					{Subject: admin.Subject, Role: RoleAdmin},
-					{Subject: group.Subject, Role: RoleEditor, MaintainerIDs: []string{"user-2"}},
+					{Subject: group.Subject, Role: RoleEditor, Options: GroupOptions{MaintainerIDs: []string{"user-2"}}},
 				},
 			},
 		},
