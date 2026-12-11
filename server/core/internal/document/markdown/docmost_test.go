@@ -41,6 +41,21 @@ func Test_readDocmostPositions(t *testing.T) {
 			Positions: map[string]string{},
 			Files:     map[string]bool{},
 		},
+		"Metadata file without pages": {
+			Sources:   []Source{sourceOf("docmost-metadata.json", `{"source":"docmost"}`)},
+			Positions: map[string]string{},
+			Files:     map[string]bool{},
+		},
+		"Metadata file without positions": {
+			Sources:   []Source{sourceOf("docmost-metadata.json", `{"source":"docmost","pages":{"a.md":null}}`)},
+			Positions: map[string]string{},
+			Files:     map[string]bool{},
+		},
+		"Page without a position": {
+			Sources:   []Source{sourceOf("docmost-metadata.json", `{"source":"docmost","pages":{"a.md":{},"b.md":{"position":"a0"}}}`)},
+			Positions: map[string]string{"b.md": "a0"},
+			Files:     map[string]bool{"docmost-metadata.json": true},
+		},
 		"Metadata file at the top": {
 			Sources: []Source{sourceOf("docmost-metadata.json", `{
 				"source": "docmost",

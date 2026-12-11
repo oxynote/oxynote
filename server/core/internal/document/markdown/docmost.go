@@ -35,8 +35,8 @@ type docmostPage struct {
 
 // readDocmostPositions returns the position a Docmost export gives each of
 // its pages, keyed by the page's path inside the import, and the metadata
-// files it read them from. A metadata file that is not JSON or has another
-// shape is left out.
+// files it read them from. A metadata file that is not JSON, has another
+// shape or gives no position is left out.
 func readDocmostPositions(sources []Source) (map[string]string, map[string]bool, error) {
 	positions := map[string]string{}
 	files := map[string]bool{}
@@ -60,14 +60,13 @@ func readDocmostPositions(sources []Source) (map[string]string, map[string]bool,
 
 		for key, p := range meta.Pages {
 			rel, err := url.PathUnescape(key)
-			if err != nil {
+			if err != nil || p.Position == "" {
 				continue
 			}
 
 			positions[path.Join(path.Dir(s.Path), rel)] = p.Position
+			files[s.Path] = true
 		}
-
-		files[s.Path] = true
 	}
 
 	return positions, files, nil
