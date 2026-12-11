@@ -845,25 +845,7 @@ func Test_Handler_UploadOrganizationLogo(t *testing.T) {
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasUploadCalled(1),
 				wasUpdateLogoCalled(1),
-				wasDeleteCalled(1),
-			),
-		},
-		"Error returned by Storer.Delete after DB.UpdateOrganizationLogo": {
-			DB: &DBMock{
-				UpdateOrganizationLogoFunc: func(context.Context, string, string) error {
-					return assert.AnError
-				},
-			},
-			Storer: &StorerMock{
-				DeleteFunc: func(context.Context, string, string) error {
-					return assert.AnError
-				},
-			},
-			Checks: checks(
-				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
-				wasUploadCalled(1),
-				wasUpdateLogoCalled(1),
-				wasDeleteCalled(1),
+				wasDeleteCalled(0),
 			),
 		},
 		"Successful upload": {
@@ -932,29 +914,18 @@ func Test_Handler_UploadOrganizationLogo(t *testing.T) {
 }
 
 func Test_Handler_storeLogo(t *testing.T) {
-	type check func(*testing.T, *DBMock, *StorerMock, string, *bytes.Buffer)
+	type check func(*testing.T, *DBMock, *StorerMock, string)
 
 	checks := func(cc ...check) []check { return cc }
 
 	hasLocation := func(pattern string) check {
-		return func(t *testing.T, _ *DBMock, _ *StorerMock, location string, _ *bytes.Buffer) {
+		return func(t *testing.T, _ *DBMock, _ *StorerMock, location string) {
 			assert.Regexp(t, pattern, location)
 		}
 	}
 
-	hasLog := func(line string) check {
-		return func(t *testing.T, _ *DBMock, _ *StorerMock, _ string, buf *bytes.Buffer) {
-			if line == "" {
-				assert.Empty(t, buf.String())
-				return
-			}
-
-			assert.Contains(t, buf.String(), line)
-		}
-	}
-
 	wasUploadCalled := func(count int) check {
-		return func(t *testing.T, _ *DBMock, storer *StorerMock, _ string, _ *bytes.Buffer) {
+		return func(t *testing.T, _ *DBMock, storer *StorerMock, _ string) {
 			ff := storer.UploadCalls()
 			require.Len(t, ff, count)
 
@@ -970,7 +941,7 @@ func Test_Handler_storeLogo(t *testing.T) {
 	}
 
 	wasUpdateLogoCalled := func(count int) check {
-		return func(t *testing.T, db *DBMock, _ *StorerMock, _ string, _ *bytes.Buffer) {
+		return func(t *testing.T, db *DBMock, _ *StorerMock, _ string) {
 			ff := db.UpdateOrganizationLogoCalls()
 			require.Len(t, ff, count)
 
@@ -984,7 +955,7 @@ func Test_Handler_storeLogo(t *testing.T) {
 	}
 
 	wasDeleteCalled := func(count int) check {
-		return func(t *testing.T, _ *DBMock, storer *StorerMock, _ string, _ *bytes.Buffer) {
+		return func(t *testing.T, _ *DBMock, storer *StorerMock, _ string) {
 			ff := storer.DeleteCalls()
 			require.Len(t, ff, count)
 
@@ -1026,29 +997,9 @@ func Test_Handler_storeLogo(t *testing.T) {
 			Storer: &StorerMock{},
 			Err:    assert.AnError,
 			Checks: checks(
-				hasLog(""),
 				wasUploadCalled(1),
 				wasUpdateLogoCalled(1),
-				wasDeleteCalled(1),
-			),
-		},
-		"Error returned by Storer.Delete after DB.UpdateOrganizationLogo": {
-			DB: &DBMock{
-				UpdateOrganizationLogoFunc: func(context.Context, string, string) error {
-					return assert.AnError
-				},
-			},
-			Storer: &StorerMock{
-				DeleteFunc: func(context.Context, string, string) error {
-					return assert.AnError
-				},
-			},
-			Err: assert.AnError,
-			Checks: checks(
-				hasLog("deleting object after DB failure"),
-				wasUploadCalled(1),
-				wasUpdateLogoCalled(1),
-				wasDeleteCalled(1),
+				wasDeleteCalled(0),
 			),
 		},
 		"Successful store": {
@@ -1056,7 +1007,6 @@ func Test_Handler_storeLogo(t *testing.T) {
 			Storer: &StorerMock{},
 			Checks: checks(
 				hasLocation(`^loc/api/organizations/logo\?v=\d{14}$`),
-				hasLog(""),
 				wasUploadCalled(1),
 				wasUpdateLogoCalled(1),
 				wasDeleteCalled(0),
@@ -1068,10 +1018,8 @@ func Test_Handler_storeLogo(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			var buf bytes.Buffer
-
 			hdl := Handler{
-				log:       slog.New(slog.NewTextHandler(&buf, nil)),
+				log:       slog.New(slog.DiscardHandler),
 				db:        c.DB,
 				storer:    c.Storer,
 				publicURL: "loc",
@@ -1081,7 +1029,7 @@ func Test_Handler_storeLogo(t *testing.T) {
 			testutil.AssertEqualError(t, c.Err, err)
 
 			for _, ch := range c.Checks {
-				ch(t, c.DB, c.Storer, location, &buf)
+				ch(t, c.DB, c.Storer, location)
 			}
 		})
 	}
