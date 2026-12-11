@@ -179,12 +179,15 @@ func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, id xid.ID, organi
 			return err
 		}
 
+		// the members are locked, so none can leave before the insert
+		// below. A member who left would be skipped by the insert.
 		q, args := a.builder.Select("id").
 			From("organization_members").
 			Where(sq.Eq{
 				"fk_organization_id": organizationID,
 				"fk_user_id":         userIDs,
 			}).
+			Suffix("FOR SHARE").
 			MustSql()
 
 		memberIDs := []string{}
