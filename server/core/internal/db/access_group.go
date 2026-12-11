@@ -171,8 +171,8 @@ func (a *agent) FetchGroupMaintainedDocumentIDs(ctx context.Context, id xid.ID, 
 // ReplaceAccessGroupMembers makes the given users the only members of an
 // access group. Every user must be a member of the group's organization,
 // and appear once. A group that is the only admin or the only maintainer
-// of a document keeps at least one member. A member listed as the only
-// maintainer of a document stays.
+// of a document keeps at least one member. A replacement that drops a
+// member listed as a document's only maintainer fails.
 func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, id xid.ID, organizationID string, userIDs []string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		if err := a.lockAccessGroup(ctx, tx, id, organizationID); err != nil {
