@@ -82,15 +82,16 @@ func stubDB(rules accessCore.Rules) *DBMock {
 	}
 }
 
-// adminRules returns the document's own rules, with u1's group as admin.
+// adminRules returns the document's own rules, with u1's group as admin
+// and u1 listed as its maintainer.
 func adminRules() accessCore.Rules {
 	return accessCore.Rules{
 		SourceDocumentID: _documentID,
 		Everyone:         accessCore.RoleViewer,
 		Grants: []accessCore.Grant{{
-			Subject:    accessCore.Subject{Type: accessCore.SubjectGroup, ID: _groupID.String()},
-			Role:       accessCore.RoleAdmin,
-			Maintainer: true,
+			Subject:       accessCore.Subject{Type: accessCore.SubjectGroup, ID: _groupID.String()},
+			Role:          accessCore.RoleAdmin,
+			MaintainerIDs: []string{"u1"},
 		}},
 	}
 }
@@ -101,9 +102,10 @@ func editorRules() accessCore.Rules {
 		SourceDocumentID: _parentID,
 		Everyone:         accessCore.RoleEditor,
 		Grants: []accessCore.Grant{{
-			Subject:    accessCore.Subject{Type: accessCore.SubjectUser, ID: "u2"},
-			Role:       accessCore.RoleAdmin,
-			Maintainer: true,
+			Subject:       accessCore.Subject{Type: accessCore.SubjectUser, ID: "u2"},
+			Role:          accessCore.RoleAdmin,
+			Maintainer:    true,
+			MaintainerIDs: []string{},
 		}},
 	}
 }
@@ -218,7 +220,7 @@ func Test_Handler_FetchDocumentRules(t *testing.T) {
 					"sourceDocumentId":"`+_parentID.String()+`",
 					"inherited":true,
 					"everyone":"editor",
-					"grants":[{"subject":{"type":"user","id":"u2"},"role":"admin","maintainer":true}],
+					"grants":[{"subject":{"type":"user","id":"u2"},"role":"admin","maintainer":true,"maintainerIds":[]}],
 					"canManage":false
 				}`),
 				wasFetchRulesCalled(1),
@@ -251,7 +253,7 @@ func Test_Handler_FetchDocumentRules(t *testing.T) {
 					"sourceDocumentId":"`+_documentID.String()+`",
 					"inherited":false,
 					"everyone":"viewer",
-					"grants":[{"subject":{"type":"group","id":"`+_groupID.String()+`"},"role":"admin","maintainer":true}],
+					"grants":[{"subject":{"type":"group","id":"`+_groupID.String()+`"},"role":"admin","maintainer":false,"maintainerIds":["u1"]}],
 					"canManage":true
 				}`),
 				wasFetchRulesCalled(1),

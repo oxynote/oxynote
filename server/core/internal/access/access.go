@@ -54,6 +54,15 @@ var (
 	// maintainer.
 	ErrViewerMaintainer = errutil.New(http.StatusBadRequest, "document_access.viewer_maintainer", "only editors and admins can be maintainers")
 
+	// ErrGroupMaintainers is returned when a grant lists maintainers but
+	// is not a group grant without the maintainer flag, or lists one
+	// person twice.
+	ErrGroupMaintainers = errutil.New(http.StatusBadRequest, "document_access.group_maintainers", "only a group grant without the maintainer flag lists maintainers, each once")
+
+	// ErrUnknownMaintainer is returned when a group grant lists a
+	// maintainer who is not in the group.
+	ErrUnknownMaintainer = errutil.New(http.StatusBadRequest, "document_access.unknown_maintainer", "listed maintainers must be members of their group")
+
 	// ErrNoAdmin is returned when the grants hold no admin.
 	ErrNoAdmin = errutil.New(http.StatusBadRequest, "document_access.no_admin", "a document needs at least one admin")
 
@@ -190,8 +199,13 @@ type Grant struct {
 	// Role specifies the role the grant gives.
 	Role Role `json:"role" db:"role"`
 
-	// Maintainer indicates whether the subject maintains the document.
+	// Maintainer indicates whether the subject maintains the document. On
+	// a group grant it covers every member of the group.
 	Maintainer bool `json:"maintainer" db:"maintainer"`
+
+	// MaintainerIDs specifies the users of a group grant who maintain the
+	// document when the whole group does not.
+	MaintainerIDs []string `json:"maintainerIds" db:"-"`
 }
 
 // validate reports whether the grant gives a grant role to a valid subject.
@@ -208,8 +222,27 @@ func (g Grant) validate() error {
 		return err
 	}
 
-	if g.Maintainer && g.Role == RoleViewer {
+	if len(g.MaintainerIDs) == 0 {
+		if g.Maintainer && g.Role == RoleViewer {
+			return ErrViewerMaintainer
+		}
+
+		return nil
+	}
+
+	if g.Subject.Type != SubjectGroup || g.Maintainer {
+		return ErrGroupMaintainers
+	}
+
+	if g.Role == RoleViewer {
 		return ErrViewerMaintainer
+	}
+
+	ids := slices.Clone(g.MaintainerIDs)
+	slices.Sort(ids)
+
+	if len(slices.Compact(ids)) != len(g.MaintainerIDs) {
+		return ErrGroupMaintainers
 	}
 
 	return nil
@@ -499,7 +532,7 @@ func (inp RulesInput) Validate() error {
 
 		seen[g.Subject] = true
 		admin = admin || g.Role == RoleAdmin
-		maintainer = maintainer || g.Maintainer
+		maintainer = maintainer || g.Maintainer || len(g.MaintainerIDs) > 0
 	}
 
 	if !admin {
