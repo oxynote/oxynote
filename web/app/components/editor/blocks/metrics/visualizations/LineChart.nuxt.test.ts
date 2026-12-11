@@ -1,5 +1,7 @@
 import { enableAutoUnmount } from "@vue/test-utils"
+import { mountSuspended } from "@nuxt/test-utils/runtime"
 import { afterEach, beforeEach, describe, it, vi } from "vitest"
+import { defineComponent, h, nextTick, ref } from "vue"
 import LineChart from "./LineChart.vue"
 import ChartTitle from "./ChartTitle.vue"
 import {
@@ -12,6 +14,7 @@ import {
 import { stubChartColorContext } from "../test-helpers"
 import { VisualizationDataUnit, VisualizationMiscUnit } from "../utils"
 import type { MultipleLineChartData } from "."
+import { provideStickyPercentageAxisBounds } from "./percentage-axis-bounds"
 
 // what the stand-in chart hands the tooltip slot, and the actions the
 // component dispatches on it
@@ -253,6 +256,60 @@ describe("<LineChart>", { concurrent: false }, () => {
 			seriesData: [{ name: "success rate", data: [[date, 112]] }],
 		})
 		expect(chartOption(wrapper).yAxis.max).toBe(120)
+	})
+
+	it("retains an expanded range after a temporary unmount", async ({
+		expect,
+	}) => {
+		const date = new Date("2026-01-01T00:00:00Z")
+		const wrapper = await mountSuspended(
+			defineComponent({
+				setup() {
+					provideStickyPercentageAxisBounds()
+					const seriesData = ref<MultipleLineChartData>([
+						{ name: "success rate", data: [[date, 138]] },
+					])
+					const showChart = ref(true)
+
+					return () =>
+						h("div", [
+							h("button", {
+								"data-test": "show-error",
+								onClick: () => {
+									showChart.value = false
+								},
+							}),
+							h("button", {
+								"data-test": "recover",
+								onClick: () => {
+									seriesData.value = [
+										{ name: "success rate", data: [[date, 80]] },
+									]
+									showChart.value = true
+								},
+							}),
+							showChart.value
+								? h(LineChart, {
+										seriesData: seriesData.value,
+										unit: {
+											type: VisualizationMiscUnit.Percent0to100,
+											custom: null,
+										},
+									})
+								: null,
+						])
+				},
+			}),
+		)
+		const lineChart = () => wrapper.findComponent(LineChart)
+
+		expect(chartOption(lineChart()).yAxis.max).toBe(140)
+		await wrapper.get('[data-test="show-error"]').trigger("click")
+		expect(lineChart().exists()).toBe(false)
+
+		await wrapper.get('[data-test="recover"]').trigger("click")
+		await nextTick()
+		expect(chartOption(lineChart()).yAxis.max).toBe(140)
 	})
 
 	it("labels the value axis in the configured unit", async ({ expect }) => {

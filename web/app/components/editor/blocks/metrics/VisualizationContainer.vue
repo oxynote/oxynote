@@ -28,6 +28,7 @@ import {
 	type MultipleGaugeChartData,
 	type MultipleLineChartData,
 } from "./visualizations"
+import { provideStickyPercentageAxisBounds } from "./visualizations/percentage-axis-bounds"
 import { useBlockVariables } from "../variables"
 
 const props = defineProps<{
@@ -53,6 +54,7 @@ const chartScope = computed(
 	() =>
 		`${editorStore.activeDocumentId ?? ""}:${editorStore.activeBranchId ?? ""}:${props.uid}`,
 )
+const rememberedPercentageAxisBounds = provideStickyPercentageAxisBounds()
 const metricVariables = useBlockVariables()
 const isEditingDisabled = computed(() => {
 	return !isEditable.value || editorStore.reviewableDiffActive
@@ -106,6 +108,22 @@ watchDebounced(
 		debouncedConfig.value = clone(newV)
 	},
 	{ debounce: CONFIG_DEBOUNCE_MS, deep: true },
+)
+
+watch(
+	[
+		chartScope,
+		() => props.config.dataSourceId,
+		() => props.config.queries,
+		() => props.config.visualizationType,
+		() => props.config.unit.type,
+		() => props.config.axisBounds.min,
+		() => props.config.axisBounds.max,
+	],
+	() => {
+		rememberedPercentageAxisBounds.value = undefined
+	},
+	{ deep: true, flush: "sync" },
 )
 
 // after mount and uid changes we wait a bit before using the debounced config

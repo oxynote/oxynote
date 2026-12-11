@@ -1,10 +1,29 @@
-import { computed, shallowRef, watch, type ComputedRef } from "vue"
+import {
+	computed,
+	inject,
+	provide,
+	shallowRef,
+	watch,
+	type ComputedRef,
+	type InjectionKey,
+	type ShallowRef,
+} from "vue"
 import { VisualizationMiscUnit } from "../utils"
 import type { VisualizationUnit } from "../utils"
 
 interface AxisBounds {
 	min: number
 	max: number
+}
+
+const STICKY_PERCENTAGE_AXIS_BOUNDS_KEY: InjectionKey<
+	ShallowRef<AxisBounds | undefined>
+> = Symbol("stickyPercentageAxisBounds")
+
+export function provideStickyPercentageAxisBounds() {
+	const bounds = shallowRef<AxisBounds>()
+	provide(STICKY_PERCENTAGE_AXIS_BOUNDS_KEY, bounds)
+	return bounds
 }
 
 interface AxisBoundsConfig {
@@ -20,9 +39,8 @@ function isPercentageUnit(unit: VisualizationUnit | null | undefined): boolean {
 }
 
 /**
- * Keeps automatic percentage-axis expansions for the lifetime of a chart.
- * Remounting the chart (for example, when its document or branch changes)
- * starts again from the percentage defaults.
+ * Keeps automatic percentage-axis expansions for the lifetime of the
+ * provided owner, or the chart when it is used without one.
  */
 export function useStickyPercentageAxisBounds(
 	unit: () => VisualizationUnit | null | undefined,
@@ -30,7 +48,8 @@ export function useStickyPercentageAxisBounds(
 	data: () => unknown[],
 	calculateBounds: (previous?: AxisBounds) => AxisBounds,
 ): ComputedRef<AxisBounds | undefined> {
-	const rememberedBounds = shallowRef<AxisBounds>()
+	const rememberedBounds =
+		inject(STICKY_PERCENTAGE_AXIS_BOUNDS_KEY) ?? shallowRef<AxisBounds>()
 
 	function updateBounds() {
 		if (!isPercentageUnit(unit())) {
