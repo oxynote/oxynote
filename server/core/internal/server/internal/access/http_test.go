@@ -826,23 +826,36 @@ func stubManaging(err error, managed ...accessCore.Resource) *ManagerMock {
 func Test_Handler_FetchResourceManagers(t *testing.T) {
 	t.Parallel()
 
-	type check func(*testing.T, *DBMock, *httptest.ResponseRecorder)
+	type check func(*testing.T, *DBMock, *ManagerMock, *httptest.ResponseRecorder)
 
 	checks := func(cc ...check) []check { return cc }
 
 	hasResp := func(code int, body string) check {
-		return func(t *testing.T, _ *DBMock, rec *httptest.ResponseRecorder) {
+		return func(t *testing.T, _ *DBMock, _ *ManagerMock, rec *httptest.ResponseRecorder) {
 			testutil.AssertResponse(t, rec, code, body)
 		}
 	}
 
 	wasFetchManagersCalled := func(count int) check {
-		return func(t *testing.T, db *DBMock, _ *httptest.ResponseRecorder) {
+		return func(t *testing.T, db *DBMock, _ *ManagerMock, _ *httptest.ResponseRecorder) {
 			ff := db.FetchResourceManagersCalls()
 			require.Len(t, ff, count)
 
 			for _, f := range ff {
 				assert.Equal(t, "org1", f.OrganizationID)
+			}
+		}
+	}
+
+	wasCanManageCalled := func(resources ...accessCore.Resource) check {
+		return func(t *testing.T, _ *DBMock, am *ManagerMock, _ *httptest.ResponseRecorder) {
+			cc := am.CanManageResourceCalls()
+			require.Len(t, cc, len(resources))
+
+			for i, c := range cc {
+				assert.Equal(t, "u1", c.UserID)
+				assert.Equal(t, "org1", c.OrganizationID)
+				assert.Equal(t, resources[i], c.Resource)
 			}
 		}
 	}
@@ -854,11 +867,13 @@ func Test_Handler_FetchResourceManagers(t *testing.T) {
 		Checks    []check
 	}{
 		"No session in context": {
+			Access:    &ManagerMock{},
 			DB:        &DBMock{},
 			NoSession: true,
 			Checks: checks(
 				hasResp(http.StatusUnauthorized, `{"code":"account.not_authenticated","message":"not authenticated"}`),
 				wasFetchManagersCalled(0),
+				wasCanManageCalled(),
 			),
 		},
 		"Error returned by DB.FetchResourceManagers": {
@@ -871,6 +886,7 @@ func Test_Handler_FetchResourceManagers(t *testing.T) {
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasFetchManagersCalled(1),
+				wasCanManageCalled(),
 			),
 		},
 		"Error returned by AccessManager.CanManageResource": {
@@ -879,6 +895,7 @@ func Test_Handler_FetchResourceManagers(t *testing.T) {
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasFetchManagersCalled(1),
+				wasCanManageCalled(accessCore.ResourceTags),
 			),
 		},
 		"Member managing tags": {
@@ -891,6 +908,7 @@ func Test_Handler_FetchResourceManagers(t *testing.T) {
 					{"resource":"data-sources","managers":[{"type":"user","id":"u2"}],"canEdit":false}
 				]`),
 				wasFetchManagersCalled(1),
+				wasCanManageCalled(accessCore.Resources()...),
 			),
 		},
 		"Member managing everything": {
@@ -903,6 +921,7 @@ func Test_Handler_FetchResourceManagers(t *testing.T) {
 					{"resource":"data-sources","managers":[{"type":"user","id":"u2"}],"canEdit":true}
 				]`),
 				wasFetchManagersCalled(1),
+				wasCanManageCalled(accessCore.Resources()...),
 			),
 		},
 	}
@@ -915,7 +934,7 @@ func Test_Handler_FetchResourceManagers(t *testing.T) {
 			rec := serve(hdl.FetchResourceManagers, http.MethodGet, "", "", "", c.NoSession)
 
 			for _, ch := range c.Checks {
-				ch(t, c.DB, rec)
+				ch(t, c.DB, c.Access, rec)
 			}
 		})
 	}
