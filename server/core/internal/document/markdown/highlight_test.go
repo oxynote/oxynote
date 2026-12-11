@@ -1,0 +1,66 @@
+package markdown
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/parser"
+	"github.com/yuin/goldmark/text"
+)
+
+func Test_inlineHighlight_Kind(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, _kindHighlight, (&inlineHighlight{}).Kind())
+}
+
+func Test_inlineHighlight_Dump(t *testing.T) {
+	assert.Contains(t, captureStdout(t, func() {
+		(&inlineHighlight{}).Dump(nil, 0)
+	}), "Highlight")
+}
+
+func Test_highlightParser_Trigger(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []byte{'='}, highlightParser{}.Trigger())
+}
+
+func Test_highlightParser_Parse(t *testing.T) {
+	cc := map[string]struct {
+		Line    string
+		Result  bool
+		Advance int
+	}{
+		"Highlight":     {Line: "==a== b", Result: true, Advance: len("==a==")},
+		"Not closed":    {Line: "==a b"},
+		"Single equals": {Line: "=a=="},
+		"Two equals":    {Line: "=="},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			reader := text.NewReader([]byte(c.Line))
+
+			n := highlightParser{}.Parse(nil, reader, parser.NewContext())
+			assert.Equal(t, c.Result, n != nil)
+
+			_, pos := reader.Position()
+			assert.Equal(t, c.Advance, pos.Start)
+		})
+	}
+}
+
+func Test_highlights_Extend(t *testing.T) {
+	t.Parallel()
+
+	md := goldmark.New()
+	highlights{}.Extend(md)
+
+	root := md.Parser().Parse(text.NewReader([]byte("a ==b== c")))
+
+	find[*inlineHighlight](t, root)
+}

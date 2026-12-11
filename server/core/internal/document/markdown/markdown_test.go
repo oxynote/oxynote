@@ -431,6 +431,33 @@ func Test_convert(t *testing.T) {
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"d"}]}]`,
 			Losses:  []loss{{Kind: LossComment, Line: 1}, {Kind: LossComment, Line: 2}},
 		},
+		"Obsidian highlight": {
+			Src:     "a ==b== c",
+			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a ==b== c"}]}]`,
+			Losses:  []loss{{Kind: LossHighlight, Line: 1}},
+		},
+		"Two highlights on one line": {
+			Src:     "==a== and ==b==",
+			Content: `[{"type":"paragraph","content":[{"type":"text","text":"==a== and ==b=="}]}]`,
+			Losses:  []loss{{Kind: LossHighlight, Line: 1}},
+		},
+		"Highlight in a code span": {
+			Src:     "`==a==`",
+			Content: `[{"type":"paragraph","content":[{"type":"text","text":"==a==","marks":[{"type":"code"}]}]}]`,
+		},
+		"Highlight in a code fence": {
+			Src:     "```\n==a==\n```",
+			Content: `[{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"==a=="}]}]`,
+		},
+		"Unmatched double equals": {
+			Src:     "a == b",
+			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a == b"}]}]`,
+		},
+		"Highlight with an entity": {
+			Src:     "a ==b &amp; c== d",
+			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a ==b & c== d"}]}]`,
+			Losses:  []loss{{Kind: LossHighlight, Line: 1}},
+		},
 		"Component whose opening tag ends before its content": {
 			Src:     "<Note\n  title=\"T\">a\n</Note>",
 			MDX:     true,

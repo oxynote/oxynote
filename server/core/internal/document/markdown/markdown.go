@@ -77,6 +77,7 @@ var (
 		_footnoteDefinitions,
 		_templateTags,
 		_comments,
+		_highlights,
 		_components,
 	)).Parser()
 
@@ -236,6 +237,19 @@ func (c *converter) splitFrontMatter(src string) (string, []string, string) {
 // addLoss records a loss of kind on line.
 func (c *converter) addLoss(kind LossKind, line int) {
 	c.losses = append(c.losses, loss{Kind: kind, Line: line})
+}
+
+// addHighlightLoss records a highlight loss once per line.
+func (c *converter) addHighlightLoss(n ast.Node) {
+	line := c.line(n)
+
+	for _, l := range c.losses {
+		if l.Kind == LossHighlight && l.Line == line {
+			return
+		}
+	}
+
+	c.addLoss(LossHighlight, line)
 }
 
 // line returns the 1-based line n starts on. A node added after parsing

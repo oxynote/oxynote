@@ -151,6 +151,10 @@ func (c *converter) inline(n ast.Node, marks []document.Mark) []run {
 		c.addLoss(LossComment, c.line(n))
 
 		return nil
+	case *inlineHighlight:
+		c.addHighlightLoss(n)
+
+		return []run{{text: n.span, marks: marks}}
 	case *east.TaskCheckBox, *east.FootnoteBacklink:
 		return nil
 	default:

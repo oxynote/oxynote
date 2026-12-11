@@ -77,6 +77,7 @@
 			"details": "A collapsible section is always open",
 			"template-tag": "A template tag was left out",
 			"comment": "A comment was left out",
+			"highlight": "A highlight keeps its == marks",
 			"table-of-contents": "A table of contents marker was left out",
 			"component": "A component kept its content only",
 			"fence-attributes": "Options on a code fence were left out",
