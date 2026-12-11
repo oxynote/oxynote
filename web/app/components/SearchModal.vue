@@ -356,7 +356,7 @@ function suggestedDocuments(viewed: ListedDocument[]): ListedDocument[] {
 	const viewedIds = new Set(viewed.map((document) => document.id))
 
 	return documentTreeByLevel(fetchDocumentTree.data.value ?? [])
-		.filter((elem) => !viewedIds.has(elem.id))
+		.filter((elem) => !viewedIds.has(elem.id) && !isDocumentRestricted(elem))
 		.flatMap((elem) =>
 			// a page still being created has no branch to open yet
 			elem.defaultBranchId

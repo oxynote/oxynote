@@ -1,15 +1,15 @@
 <script lang="ts" setup>
-import type { SettingsSubject } from "./subject"
+import type { ListedSubject } from "./subject"
 
 const props = defineProps<{
 	// who can still be added. A subject leaves the list once it is added.
-	subjects: SettingsSubject[]
+	subjects: ListedSubject[]
 	placeholder: string
 	// the list takes the width of a trigger that spans the row
 	fill?: boolean
 }>()
 const emit = defineEmits<{
-	(e: "select", subject: SettingsSubject): void
+	(e: "select", subject: ListedSubject): void
 }>()
 
 const query = ref("")
@@ -25,12 +25,12 @@ const groups = computed(() => {
 	return [
 		{
 			type: "group" as const,
-			label: "settings.workspace.editors.teams-group",
+			label: "access.teams-group",
 			subjects: matching.filter((s) => s.type === "group"),
 		},
 		{
 			type: "user" as const,
-			label: "settings.workspace.editors.people-group",
+			label: "access.people-group",
 			subjects: matching.filter((s) => s.type === "user"),
 		},
 	].filter((group) => group.subjects.length > 0)
@@ -79,7 +79,7 @@ function onOpenChange(open: boolean) {
 						@select="(event: Event) => event.preventDefault()"
 						@click="emit('select', subject)"
 					>
-						<SettingsSubjectAvatar :subject="subject" />
+						<AccessSubjectAvatar :subject="subject" />
 						<div class="flex min-w-0 flex-col">
 							<span class="truncate text-sm">{{ subject.name }}</span>
 							<span class="truncate text-xs text-muted-foreground">
@@ -90,7 +90,7 @@ function onOpenChange(open: boolean) {
 				</template>
 			</div>
 			<div v-else class="px-2 py-1.25 text-xs text-muted-foreground">
-				{{ $t("settings.teams.no-results") }}
+				{{ $t("access.no-results") }}
 			</div>
 		</ShadcnUiDropdownMenuContent>
 	</ShadcnUiDropdownMenu>

@@ -27,6 +27,7 @@ import {
 	clearTeleportedOverlays,
 	emitFrom,
 	raisedToasts,
+	seedPageRole,
 	settleMutations,
 	t,
 	WAIT_FOR_OPTIONS,
@@ -92,6 +93,7 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 		clearQueryCache()
 		vi.mocked(toast.custom).mockReset()
 		useEditorStore().updateActiveDocumentId(DOCUMENT_ID)
+		seedPageRole(DOCUMENT_ID, "admin")
 		useEditorStore().updateActiveBranchId(BRANCH_ID)
 		useEditorStore().setReviewableDiffActive(false)
 		useEditorStore().setActiveBranchProtected(false)
@@ -538,6 +540,14 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 					{ type: "error", title: t("editor.hooks.errors.renew-failed") },
 				])
 			}, WAIT_FOR_OPTIONS)
+		})
+
+		it("offers no renewal to a viewer of the page", async ({ expect }) => {
+			seedPageRole(DOCUMENT_ID, "viewer")
+			await mountMenu({ hook: reminderHook({ triggered: true }) })
+			await openHookSubMenu(t(TITLE))
+
+			expect(menuButtonLabels()).toEqual([])
 		})
 
 		it("renews nothing for a reminder without a preset", async ({ expect }) => {

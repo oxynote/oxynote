@@ -32,6 +32,7 @@ const open = defineModel<boolean>("open", { default: false })
 
 const editorStore = useEditorStore()
 const { isEditable } = useEditorMeta()
+const { canEditPage } = useActiveDocumentRole()
 
 const status = computed(() => (props.hook ? hookStatus(props.hook) : null))
 const isSettingUp = computed(() => props.hook?.status === "initializing")
@@ -60,9 +61,10 @@ const shownNoticeIcon = computed(() =>
 		: (props.noticeIcon ?? props.icon),
 )
 // the diff shows two branches at once, so a hook is dismissed only once it
-// is off. A read-only reader still dismisses one.
+// is off. Dismissing needs an editor of the page, but a read-only branch
+// does not stop one.
 const canAcknowledge = computed(
-	() => !!props.acknowledgeLabel && mode.value !== "diff",
+	() => !!props.acknowledgeLabel && mode.value !== "diff" && canEditPage.value,
 )
 const showsDismissHint = computed(
 	() =>

@@ -1,10 +1,10 @@
 <script lang="ts" setup>
 import type { HTMLAttributes } from "vue"
 import { cn } from "#layers/ui/app/lib/utils"
-import type { SettingsSubject } from "./subject"
+import type { ListedSubject } from "./subject"
 
 const props = defineProps<{
-	subject: Pick<SettingsSubject, "type" | "id" | "name" | "image">
+	subject: Pick<ListedSubject, "type" | "id" | "name" | "image">
 	class?: HTMLAttributes["class"]
 }>()
 </script>
@@ -24,7 +24,7 @@ const props = defineProps<{
 			:src="props.subject.image"
 			:alt="
 				props.subject.type === 'group'
-					? $t('settings.teams.picture-alt')
+					? $t('access.team-picture-alt')
 					: $t('settings.profile.image-alt')
 			"
 		/>

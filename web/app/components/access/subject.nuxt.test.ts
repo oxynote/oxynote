@@ -6,7 +6,7 @@ import {
 	seedQueryData,
 } from "../../composables/api/test-helpers"
 import { seedAuthOrganization, seedAuthSession, t } from "../test-helpers"
-import { useSettingsSubjects } from "./subject"
+import { useListedSubjects } from "./subject"
 
 describe("subject", { concurrent: false }, () => {
 	// the suites share the app-wide query cache, so they cannot interleave
@@ -31,7 +31,7 @@ describe("subject", { concurrent: false }, () => {
 		)
 	})
 
-	describe("useSettingsSubjects", () => {
+	describe("useListedSubjects", () => {
 		it("lists the workspace's people", async ({ expect }) => {
 			const subjects = await mountSubjects()
 
@@ -63,21 +63,15 @@ describe("subject", { concurrent: false }, () => {
 					type: "group",
 					id: "g1",
 					name: "Platform",
-					description: t(
-						"settings.workspace.editors.team-description",
-						{ count: 1 },
-						1,
-					),
+					description: t("access.team-description", { count: 1 }, 1),
+					image: null,
 				},
 				{
 					type: "group",
 					id: "g2",
 					name: "On-call",
-					description: t(
-						"settings.workspace.editors.team-description",
-						{ count: 2 },
-						2,
-					),
+					description: t("access.team-description", { count: 2 }, 2),
+					image: null,
 				},
 			])
 		})
@@ -105,12 +99,12 @@ describe("subject", { concurrent: false }, () => {
 // the composables need a component instance for useI18n, so each test
 // mounts a small host and keeps what it returned
 async function mountSubjects() {
-	let subjects!: ReturnType<typeof useSettingsSubjects>
+	let subjects!: ReturnType<typeof useListedSubjects>
 
 	await mountSuspended(
 		defineComponent({
 			setup() {
-				subjects = useSettingsSubjects()
+				subjects = useListedSubjects()
 
 				return () => h("div")
 			},
@@ -136,6 +130,7 @@ function makeGroup(id: string, name: string, userIds: string[]): AccessGroup {
 		id: id,
 		organizationId: "o1",
 		name: name,
+		image: null,
 		userIds: userIds,
 		createdAt: "2026-11-14T00:00:00Z",
 		updatedAt: "2026-11-14T00:00:00Z",

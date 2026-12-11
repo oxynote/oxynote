@@ -1,0 +1,61 @@
+{
+	"access": {
+		"teams-group": "Teams",
+		"people-group": "People",
+		"team-description": "Team, {count} person | Team, {count} people",
+		"no-results": "No matches",
+		"team-picture-alt": "Team picture",
+		"page": {
+			"title": "Access",
+			"description": "Who can open and edit this page.",
+			"search-placeholder": "Add people or teams",
+			"everyone-name": "Everyone in {workspace}",
+			"everyone-description": "{count} person | {count} people",
+			"workspace-logo-alt": "Workspace logo",
+			"owners-name": "Workspace owners",
+			"owners-description": "Admins on every page",
+			"footer": "People get the highest role that applies to them.",
+			"read-only-footer": "Only admins of this page can change access.",
+			"inherited": "Inherited from {page}",
+			"customize": "Customize",
+			"own-rules": "Own rules for this page",
+			"no-rules": "No page above has rules, so only owners can open it",
+			"reset": "Reset to inherited",
+			"maintainer": "Maintainer",
+			"maintainer-description": "Shown in the page header. Notified about reviews and hooks.",
+			"team-maintainers": "{count} maintainer | {count} maintainers",
+			"remove": "Remove",
+			"keeps-admin-and-maintainer": "A page always keeps one admin and one maintainer.",
+			"person-maintainer-tooltip": "Maintainer of this page",
+			"person-maintainer-screen-reader-hint": "Maintainer: {name}",
+			"show-team-people": "Show the people in {name}",
+			"hide-team-people": "Hide the people in {name}",
+			"change-role-screen-reader-hint": "Change the role of {name}",
+			"roles": {
+				"hidden": "Hidden",
+				"viewer": "Viewer",
+				"editor": "Editor",
+				"admin": "Admin"
+			},
+			"everyone-role-descriptions": {
+				"viewer": "Everyone can read",
+				"editor": "Everyone can edit",
+				"hidden": "Only the people and teams above can open it"
+			},
+			"grant-role-descriptions": {
+				"viewer": "Can read",
+				"editor": "Can edit",
+				"admin": "Can edit and change access"
+			},
+			"updated": "Access updated",
+			"errors": {
+				"update-failed": "Failed to update the access. Please try again",
+				"reset-failed": "Failed to reset the access. Please try again",
+				"unknown-subject": "A person or team you chose is no longer in the workspace",
+				"unknown-maintainer": "A person you chose is no longer in the team",
+				"rules-changed": "The access changed while saving",
+				"load-failed": "Failed to load the access. Please try again"
+			}
+		}
+	}
+}

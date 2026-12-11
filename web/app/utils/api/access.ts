@@ -35,8 +35,7 @@ export interface AccessGroup {
 	organizationId: string
 	name: string
 	// the uploaded picture. Without one the team gets a generated picture.
-	// TODO: core does not store a team picture yet, so this is never set.
-	image?: string | null
+	image: string | null
 	// in the order the users joined the workspace
 	userIds: string[]
 	createdAt: string
@@ -50,4 +49,41 @@ export interface AccessGroupRequest {
 export interface AccessGroupMembersRequest {
 	// every user the group holds after the change
 	userIds: string[]
+}
+
+// the roles a page can give everyone, and the roles a person or a team can
+// be given on one. Only people and teams named on the page can be admins,
+// and only everyone can be hidden from it.
+export type DocumentEveryoneRole = Exclude<DocumentRole, "admin">
+export type DocumentGrantRole = Exclude<DocumentRole, "hidden">
+
+export interface DocumentGrant {
+	subject: AccessSubject
+	role: DocumentGrantRole
+	// a maintainer is shown in the page header and is told about reviews and
+	// hooks. Only an editor or an admin can be one. On a team it covers
+	// everyone in the team, including people who join later.
+	maintainer: boolean
+	// only a team's grant has options. Core refuses them on a person's.
+	options?: {
+		// the people in the team who maintain the page while the whole team
+		// does not
+		maintainerIds: string[]
+	}
+}
+
+export interface DocumentAccessRules {
+	// the page whose rules apply. It is an ancestor while the page inherits,
+	// and null when no page above has rules.
+	sourceDocumentId: string | null
+	inherited: boolean
+	everyone: DocumentEveryoneRole
+	grants: DocumentGrant[]
+	// whether the signed-in user may change the rules
+	canManage: boolean
+}
+
+export interface DocumentAccessRulesRequest {
+	everyone: DocumentEveryoneRole
+	grants: DocumentGrant[]
 }

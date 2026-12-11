@@ -87,7 +87,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
 		)
 		const docTree = await fetchDocumentTree.refresh()
 
-		const firstDoc = docTree.data?.[0]
+		const firstDoc = firstOpenableDocument(docTree.data ?? [])
 		if (!firstDoc) {
 			return nuxtApp.runWithContext(() => {
 				return navigateTo(`/${createNameSlug(orgName)}`, {

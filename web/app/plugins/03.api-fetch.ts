@@ -1,7 +1,13 @@
 import { showToastMessage } from "~/components/toast"
 import { ACCESS_QUERY_KEYS } from "~/composables/api/useAccessAPI"
+import { DOCUMENT_QUERY_KEYS } from "~/composables/api/useDocumentAPI"
 import { AUTH_SESSION_QUERY_KEYS } from "~/composables/useAuthSession"
-import { RESOURCE_REFUSAL_CODE, ROLE_REFUSAL_CODE } from "~/utils/auth"
+import {
+	PAGE_ROLE_REFUSAL_CODE,
+	PAGE_SUBTREE_REFUSAL_CODE,
+	RESOURCE_REFUSAL_CODE,
+	ROLE_REFUSAL_CODE,
+} from "~/utils/auth"
 
 export default defineNuxtPlugin((nuxtApp) => {
 	const config = useRuntimeConfig()
@@ -44,6 +50,7 @@ export default defineNuxtPlugin((nuxtApp) => {
 			}
 
 			notifyRoleNotAllowed(response, nuxtApp)
+			notifyPageRoleNotAllowed(response, nuxtApp)
 			rereadResourceManagers(response, nuxtApp)
 		},
 	})
@@ -77,6 +84,7 @@ export default defineNuxtPlugin((nuxtApp) => {
 			}
 
 			notifyRoleNotAllowed(response, nuxtApp)
+			notifyPageRoleNotAllowed(response, nuxtApp)
 		},
 	})
 
@@ -91,6 +99,7 @@ export default defineNuxtPlugin((nuxtApp) => {
 // invalidating a query cancels its fetch in flight and starts a new one.
 // So without this, every refusal in a burst would send its own request.
 let organizationReread: Promise<unknown> | null = null
+let documentTreeReread: Promise<unknown> | null = null
 
 // a role refusal reaches the user as one toast, whichever call hit it.
 // The role may have changed since the member list was read, so the list is
@@ -129,6 +138,47 @@ function notifyRoleNotAllowed(
 		.catch(() => undefined)
 		.finally(() => {
 			organizationReread = null
+		})
+}
+
+// a page refusal reaches the user as one toast too. The roles on the pages
+// come with the page tree, so the tree is read again and the hidden actions
+// follow it.
+function notifyPageRoleNotAllowed(
+	response: Response & { _data?: unknown },
+	nuxtApp: {
+		$i18n: { t: (key: string) => string }
+		runWithContext: <T>(fn: () => Promise<T>) => Promise<T>
+	},
+) {
+	const code = (response._data as { code?: unknown } | undefined)?.code
+	if (
+		!import.meta.client ||
+		response.status !== 403 ||
+		(code !== PAGE_ROLE_REFUSAL_CODE && code !== PAGE_SUBTREE_REFUSAL_CODE)
+	) {
+		return
+	}
+
+	showToastMessage(
+		"error",
+		nuxtApp.$i18n.t("general.errors.role-not-allowed"),
+		code === PAGE_SUBTREE_REFUSAL_CODE
+			? nuxtApp.$i18n.t("general.errors.page-subtree-not-allowed-description")
+			: nuxtApp.$i18n.t("general.errors.page-role-not-allowed-description"),
+	)
+
+	documentTreeReread ??= nuxtApp
+		.runWithContext(() =>
+			useQueryCache().invalidateQueries({
+				key: [...DOCUMENT_QUERY_KEYS.root],
+			}),
+		)
+		// a failed read keeps its error in the query state and the old tree
+		// stays, so nothing else needs the rejection
+		.catch(() => undefined)
+		.finally(() => {
+			documentTreeReread = null
 		})
 }
 
@@ -239,7 +289,7 @@ export async function redirectToFirst(
 		return redirect(`/${createNameSlug(orgRealName)}`)
 	}
 
-	const firstDoc = docTree.data.find((v) => v.id !== pendingDeletionId)
+	const firstDoc = firstOpenableDocument(docTree.data, pendingDeletionId)
 	if (!firstDoc) {
 		return redirect(`/${createNameSlug(orgRealName)}`)
 	}

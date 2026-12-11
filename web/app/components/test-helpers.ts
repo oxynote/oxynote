@@ -185,6 +185,23 @@ export function seedPersistentState(key: string, value: unknown) {
 	state.value = value
 }
 
+// the reader's role on a page comes with the page tree, so a tree holding
+// that one page puts a component into that role
+export function seedPageRole(documentId: string, role: DocumentRole) {
+	seedQueryData(
+		["documents", "tree"],
+		[
+			{
+				id: documentId,
+				documentName: "Runbook",
+				icon: "lucide:file",
+				protected: false,
+				role: role,
+			},
+		],
+	)
+}
+
 export function clearTeleportedOverlays() {
 	Array.from(document.body.children).forEach((child) => {
 		if (child.id !== "__nuxt" && child.id !== "teleports") {

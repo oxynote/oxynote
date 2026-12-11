@@ -5,6 +5,7 @@ import {
 	disposeMockEndpoints,
 	mockDeferredEndpoint,
 	mockEndpoint,
+	mockUploadEndpoint,
 	readQueryData,
 	runInApp,
 	seedQueryData,
@@ -250,13 +251,38 @@ describe("useAccessGroupAPI", { concurrent: false }, () => {
 	})
 
 	describe("uploadAccessGroupImage", () => {
-		it("rejects until core stores team pictures and reads the groups again", async ({
+		it("uploads the picture, returns where it is stored and reads the groups again", async ({
 			expect,
 		}) => {
 			const resourceCalls = mockEndpoint("GET", RESOURCES_URL, () =>
 				makeResources(),
 			)
 			const groupCalls = mockEndpoint("GET", GROUPS_URL, () => [makeGroup()])
+			const uploadCalls = mockUploadEndpoint(
+				`${GROUP_URL}/image`,
+				`${GROUP_URL}/image?v=1`,
+			)
+			const api = await makeLoadedAccessAPI()
+			const location = await api.uploadAccessGroupImage.mutateAsync({
+				id: "g1",
+				file: new File(["png"], "team.png", { type: "image/png" }),
+			})
+			await flushPromises()
+
+			expect.soft(location).toBe(`${GROUP_URL}/image?v=1`)
+			expect.soft(uploadCalls).toEqual([{ fieldNames: ["image"] }])
+			expect.soft(groupCalls).toHaveLength(2)
+			expect.soft(resourceCalls).toHaveLength(1)
+		})
+
+		it("rejects an answer without the picture's address and reads the groups again", async ({
+			expect,
+		}) => {
+			const resourceCalls = mockEndpoint("GET", RESOURCES_URL, () =>
+				makeResources(),
+			)
+			const groupCalls = mockEndpoint("GET", GROUPS_URL, () => [makeGroup()])
+			const uploadCalls = mockUploadEndpoint(`${GROUP_URL}/image`)
 			const api = await makeLoadedAccessAPI()
 
 			await expect(
@@ -264,9 +290,10 @@ describe("useAccessGroupAPI", { concurrent: false }, () => {
 					id: "g1",
 					file: new File(["png"], "team.png", { type: "image/png" }),
 				}),
-			).rejects.toThrow()
+			).rejects.toThrow("missing location header")
 			await flushPromises()
 
+			expect.soft(uploadCalls).toHaveLength(1)
 			expect.soft(groupCalls).toHaveLength(2)
 			expect.soft(resourceCalls).toHaveLength(1)
 		})
@@ -318,6 +345,7 @@ function makeGroup(): AccessGroup {
 		id: "g1",
 		organizationId: "o1",
 		name: "Platform",
+		image: null,
 		userIds: ["u1"],
 		createdAt: "2026-11-14T00:00:00Z",
 		updatedAt: "2026-11-14T00:00:00Z",

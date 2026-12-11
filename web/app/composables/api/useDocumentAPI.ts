@@ -318,8 +318,14 @@ export default function () {
 	})
 
 	const deleteDocument = useMutation({
-		onMutate(id) {
-			if (!isXid(id)) {
+		onMutate({
+			id,
+			skipOptimisticRemoval,
+		}: {
+			id: string
+			skipOptimisticRemoval?: boolean
+		}) {
+			if (skipOptimisticRemoval || !isXid(id)) {
 				// optimisticInserts use nanoid
 				return
 			}
@@ -358,7 +364,7 @@ export default function () {
 
 			return { newTree, oldTree }
 		},
-		mutation: async (id: string) => {
+		mutation: async ({ id }) => {
 			if (!isXid(id)) {
 				// optimisticInserts use nanoid
 				return
@@ -368,7 +374,7 @@ export default function () {
 				method: "DELETE",
 			})
 		},
-		async onSuccess(_data, id) {
+		async onSuccess(_data, { id }) {
 			if (!isXid(id)) {
 				return
 			}

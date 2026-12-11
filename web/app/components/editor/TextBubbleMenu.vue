@@ -34,6 +34,7 @@ const emit = defineEmits<{
 	(e: "add-thread" | "edit-link"): void
 }>()
 
+const { canEditPage } = useActiveDocumentRole()
 const isDiffMode = computed(() => !!props.diffContext)
 const showBubbleMenu = ref(false)
 const showLinkCreateMenu = ref(false)
@@ -78,6 +79,11 @@ function shouldShowDiffBubbleMenu(opts: {
 		return false
 	}
 
+	// the diff menu only adds a comment, which needs an editor of the page
+	if (!canEditPage.value) {
+		return false
+	}
+
 	if (isInsideCommentMark(state)) {
 		return false
 	}
@@ -96,7 +102,10 @@ function shouldShowBubbleMenuWrapped(opts: {
 		return shouldShowDiffBubbleMenu(opts)
 	}
 
-	const shouldShow = shouldShowBubbleMenu(opts)
+	// the menu formats the text or comments on it, so it needs an editor of
+	// the page. A read-only editor hides it too, but this check does not
+	// rely on that.
+	const shouldShow = canEditPage.value && shouldShowBubbleMenu(opts)
 	if (!shouldShow) {
 		closeLinkCreateMenu()
 	}

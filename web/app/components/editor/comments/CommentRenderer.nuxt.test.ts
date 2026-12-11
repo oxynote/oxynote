@@ -31,6 +31,7 @@ import {
 	refuseForRole,
 	seedAuthOrganization,
 	seedAuthSession,
+	seedPageRole,
 	settleMutations,
 	t,
 	WAIT_FOR_OPTIONS,
@@ -285,6 +286,7 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		vi.mocked(toast.custom).mockReset()
 		useEditorMeta().setEditable(true)
 		useEditorStore().updateActiveDocumentId(DOCUMENT_ID)
+		seedPageRole(DOCUMENT_ID, "admin")
 		useEditorStore().updateActiveBranchId(BRANCH_ID)
 		useEditorStore().setReviewableDiffActive(false)
 		useWebSocketStateStore().state = null
@@ -928,6 +930,21 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		await nextTick()
 
 		expect(wrapper.text()).toContain(t("editor.comment-thread.resolve-button"))
+	})
+
+	it("lets a viewer of the page only read a thread", async ({ expect }) => {
+		seedPageRole(DOCUMENT_ID, "viewer")
+		const wrapper = await openThread([myReply()])
+		const buttons = wrapper.findAll("button").map((button) => button.text())
+
+		expect.soft(wrapper.text()).toContain("agreed")
+		expect
+			.soft(wrapper.findAll("[data-slot='dropdown-menu-trigger']"))
+			.toHaveLength(0)
+		expect.soft(buttons).not.toContain(t("editor.comment-thread.reply-button"))
+		expect
+			.soft(buttons)
+			.not.toContain(t("editor.comment-thread.resolve-button"))
 	})
 
 	it("resolves the thread", async ({ expect }) => {

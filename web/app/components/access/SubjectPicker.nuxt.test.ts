@@ -1,23 +1,23 @@
 import { mountSuspended } from "@nuxt/test-utils/runtime"
 import { flushPromises } from "@vue/test-utils"
 import { beforeEach, describe, it } from "vitest"
-import type { SettingsSubject } from "./subject"
+import type { ListedSubject } from "./subject"
 import SubjectPicker from "./SubjectPicker.vue"
 import { clearTeleportedOverlays, menuItem, t } from "../test-helpers"
 
-const TEAM: SettingsSubject = {
+const TEAM: ListedSubject = {
 	type: "group",
 	id: "g1",
 	name: "Platform",
 	description: "Team, 4 people",
 }
-const ADA: SettingsSubject = {
+const ADA: ListedSubject = {
 	type: "user",
 	id: "u1",
 	name: "ada",
 	description: "ada@oxynote.test",
 }
-const LINUS: SettingsSubject = {
+const LINUS: ListedSubject = {
 	type: "user",
 	id: "u2",
 	name: "linus",
@@ -35,8 +35,8 @@ describe("<SubjectPicker>", { concurrent: false }, () => {
 		await openPicker(wrapper)
 
 		expect(groupLabels()).toEqual([
-			t("settings.workspace.editors.teams-group"),
-			t("settings.workspace.editors.people-group"),
+			t("access.teams-group"),
+			t("access.people-group"),
 		])
 		expect(itemNames()).toEqual(["Platform", "ada", "linus"])
 		expect(pickerInput().placeholder).toBe("Search")
@@ -76,14 +76,14 @@ describe("<SubjectPicker>", { concurrent: false }, () => {
 		await search("zzz")
 
 		expect(itemNames()).toEqual([])
-		expect(content()?.textContent).toContain(t("settings.teams.no-results"))
+		expect(content()?.textContent).toContain(t("access.no-results"))
 	})
 
 	it("says nothing matches when nobody is left to add", async ({ expect }) => {
 		const wrapper = await mountPicker([])
 		await openPicker(wrapper)
 
-		expect(content()?.textContent).toContain(t("settings.teams.no-results"))
+		expect(content()?.textContent).toContain(t("access.no-results"))
 	})
 
 	it("asks to add the clicked subject and stays open", async ({ expect }) => {
@@ -127,7 +127,7 @@ describe("<SubjectPicker>", { concurrent: false }, () => {
 	})
 })
 
-async function mountPicker(subjects: SettingsSubject[], fill = false) {
+async function mountPicker(subjects: ListedSubject[], fill = false) {
 	return await mountSuspended(SubjectPicker, {
 		props: { subjects: subjects, placeholder: "Search", fill: fill },
 		slots: { default: () => h("button", { type: "button" }, "Add") },

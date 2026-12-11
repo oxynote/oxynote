@@ -10,13 +10,19 @@ import {
 	openHookSubMenu,
 } from "./test-helpers"
 import { DiffStatus } from "../diff/position-map"
-import { clearTeleportedOverlays, t } from "~/components/test-helpers"
+import { clearQueryCache } from "~/composables/api/test-helpers"
+import {
+	clearTeleportedOverlays,
+	seedPageRole,
+	t,
+} from "~/components/test-helpers"
 
 const TITLE = "Website Changes"
 const NOTICE = "Maintainers are notified"
 const FIELD = "the field"
 const SUBTITLE = "oxynote.test"
 const DETAIL = "unreachable"
+const DOC_ID = "doc".padEnd(20, "0")
 
 // the editor store and the teleported menu bodies are shared, so these
 // tests cannot interleave
@@ -26,6 +32,9 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 		useEditorStore().setReviewableDiffActive(false)
 		useEditorStore().setActiveBranchProtected(false)
 		useEditorMeta().setEditable(true)
+		useEditorStore().updateActiveDocumentId(DOC_ID)
+		clearQueryCache()
+		seedPageRole(DOC_ID, "admin")
 	})
 
 	it("opens its notice, fields and confirm button from its row", async ({
@@ -226,6 +235,19 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 		menuButton(t("editor.hooks.reset")).click()
 
 		expect(onAcknowledge).toHaveBeenCalledTimes(1)
+	})
+
+	it("leaves the dismissal out for a viewer of the page", async ({
+		expect,
+	}) => {
+		seedPageRole(DOC_ID, "viewer")
+		await mountPanel({
+			hook: makeHook({ triggered: true }),
+			acknowledgeLabel: t("editor.hooks.reset"),
+		})
+		await openHookSubMenu(TITLE)
+
+		expect(menuText()).not.toContain(t("editor.hooks.reset"))
 	})
 
 	it("leaves the dismissal out of the diff and says how to get it back", async ({

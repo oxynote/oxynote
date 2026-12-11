@@ -32,7 +32,7 @@ describe("<SubjectAvatar>", () => {
 			},
 		})
 
-		const image = wrapper.find(`img[alt='${t("settings.teams.picture-alt")}']`)
+		const image = wrapper.find(`img[alt='${t("access.team-picture-alt")}']`)
 		expect(image.exists()).toBe(true)
 		expect(image.attributes("src")).toBe("https://oxynote.test/platform.png")
 	})

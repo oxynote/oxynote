@@ -55,7 +55,7 @@ describe("<ResourceEditors>", { concurrent: false }, () => {
 		)
 		expect(rowNames(wrapper)).toEqual(["Platform", "linus"])
 		expect(wrapper.text()).toContain(
-			t("settings.workspace.editors.team-description", { count: 2 }, 2),
+			t("access.team-description", { count: 2 }, 2),
 		)
 		expect(wrapper.text()).toContain("linus@oxynote.test")
 		expect.soft(api.resourceReads).toHaveLength(1)
@@ -248,6 +248,7 @@ function makeTeam(id: string, name: string, userIds: string[]): AccessGroup {
 		id: id,
 		organizationId: "org-1",
 		name: name,
+		image: null,
 		userIds: userIds,
 		createdAt: "2026-01-01T00:00:00Z",
 		updatedAt: "2026-01-01T00:00:00Z",

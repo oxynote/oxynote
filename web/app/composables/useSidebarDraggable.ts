@@ -9,6 +9,9 @@ export interface SidebarDraggableOptions {
 	// a drop here would leave this item where it already is, so it is no
 	// target for it
 	noopFor?: MaybeRefOrGetter<string | null | undefined>
+	// called with the item's move refusal when it is dropped on a target
+	// the refusal names
+	onRefuse?: (message: string) => void
 }
 
 const useSidebarDraggableStore = defineStore("sidebar-draggable", () => {
@@ -27,6 +30,9 @@ const useSidebarDraggableStore = defineStore("sidebar-draggable", () => {
 	// the item at the same time.
 	// The value is the ID of the trigger.
 	const edgeDraggedOn = ref<string | null>(null)
+	// the hovered target that the dragged item refuses. Dropping on it
+	// reports the refusal instead of moving the item.
+	const dropRefusal = ref<{ triggerId: string; message: string } | null>(null)
 
 	function updateDraggedElem(
 		v: {
@@ -67,6 +73,16 @@ const useSidebarDraggableStore = defineStore("sidebar-draggable", () => {
 		}
 	}
 
+	function updateDropRefusal(v: { triggerId: string; message: string } | null) {
+		dropRefusal.value = v
+	}
+
+	function resetDropRefusal(triggerId: string) {
+		if (dropRefusal.value?.triggerId === triggerId) {
+			dropRefusal.value = null
+		}
+	}
+
 	return {
 		draggedElem,
 		updateDraggedElem,
@@ -76,6 +92,9 @@ const useSidebarDraggableStore = defineStore("sidebar-draggable", () => {
 		edgeDraggedOn,
 		updateEdgeDraggedOn,
 		resetEdgeDraggedOn,
+		dropRefusal,
+		updateDropRefusal,
+		resetDropRefusal,
 	}
 })
 
@@ -136,12 +155,15 @@ export function useSidebarDraggable(
 					targetParentId: store.dragTarget.parentId,
 					targetInsertBeforeId: store.dragTarget.insertBeforeId,
 				})
+			} else if (store.dropRefusal) {
+				opts.onRefuse?.(store.dropRefusal.message)
 			}
 
 			dragFirstPosition = null
 			store.updateDraggedElem(null)
 			store.updateDragTarget(null)
 			store.updateEdgeDraggedOn(null)
+			store.updateDropRefusal(null)
 			document.documentElement.classList.remove(
 				cn("select-none!"),
 				cn("[&_*]:select-none!"),
@@ -167,7 +189,7 @@ export function useSidebarDraggable(
 			!isValidDescendent(store.draggedElem.wrapper, toValue(elem))
 		)
 	})
-	const isItemDraggedOn = computed(() => {
+	const isItemHovered = computed(() => {
 		return (
 			store.draggedElem !== null &&
 			!elemMouse.isOutside.value &&
@@ -179,7 +201,7 @@ export function useSidebarDraggable(
 			canDragOn.value
 		)
 	})
-	const isTopEdgeDraggedOn = computed(() => {
+	const isTopEdgeHovered = computed(() => {
 		return (
 			store.draggedElem !== null &&
 			!topEdgeElemMouse.isOutside.value &&
@@ -187,6 +209,23 @@ export function useSidebarDraggable(
 			canDragOn.value
 		)
 	})
+	const hoveredRefusal = computed(() => {
+		if (isItemHovered.value) {
+			return moveRefusal(toValue(elemSidebarItem).id)
+		}
+
+		if (isTopEdgeHovered.value) {
+			return moveRefusal(toValue(elemSidebarItem).parentId)
+		}
+
+		return null
+	})
+	const isItemDraggedOn = computed(
+		() => isItemHovered.value && hoveredRefusal.value === null,
+	)
+	const isTopEdgeDraggedOn = computed(
+		() => isTopEdgeHovered.value && hoveredRefusal.value === null,
+	)
 
 	// we need to have an additional ref/check for edges, because
 	// edges and normal items can be dragged on at the same time.
@@ -235,6 +274,20 @@ export function useSidebarDraggable(
 			store.resetDragTarget(item.id, "top-edge")
 		}
 	})
+
+	watch(hoveredRefusal, (message) => {
+		const item = toValue(elemSidebarItem)
+
+		if (message) {
+			store.updateDropRefusal({ triggerId: item.id, message: message })
+		} else {
+			store.resetDropRefusal(item.id)
+		}
+	})
+
+	function moveRefusal(parentId: string | null) {
+		return store.draggedElem?.item.moveRefusal?.(parentId) ?? null
+	}
 
 	return {
 		isDraggingGlobal: computed(() => {

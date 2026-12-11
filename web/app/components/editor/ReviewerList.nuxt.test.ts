@@ -18,6 +18,7 @@ import {
 	refuseForRole,
 	seedAuthOrganization,
 	seedAuthSession,
+	seedPageRole,
 	settleMutations,
 	t,
 	WAIT_FOR_OPTIONS,
@@ -98,6 +99,7 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		clearQueryCache()
 		vi.mocked(toast.custom).mockReset()
 		useEditorStore().updateActiveDocumentId(DOCUMENT_ID)
+		seedPageRole(DOCUMENT_ID, "admin")
 		useEditorStore().updateActiveBranchId(BRANCH_ID)
 		useEditorStore().updateTargetBranchId(TARGET_BRANCH_ID)
 		useEditorStore().setBranchReviewableActionsActive(false)
@@ -186,6 +188,32 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		expect(
 			document.body.querySelectorAll("[data-slot='popover-content'] button"),
 		).toHaveLength(0)
+	})
+
+	it("shows a viewer of the page the reviewers but no way to ask for reviews", async ({
+		expect,
+	}) => {
+		useEditorStore().setBranchReviewableActionsActive(true)
+		seedPageRole(DOCUMENT_ID, "viewer")
+		seedMembers(member(ADA, "Ada"), member(GRACE, "Grace"))
+		seedReviewers(BRANCH_ID, [
+			{ userId: ADA, currentlyApproved: true },
+			{ userId: GRACE, currentlyApproved: false },
+		])
+		seedReviewers(TARGET_BRANCH_ID, [])
+		const wrapper = await mountList()
+		await openPopover(wrapper)
+		const popover = document.body.querySelector("[data-slot='popover-content']")
+
+		expect.soft(popover?.textContent).toContain("Ada")
+		expect.soft(popover?.textContent).toContain("Grace")
+		expect
+			.soft(popover?.textContent)
+			.toContain(t("editor.name-editor.reviewer-popover.approved-by-label"))
+		expect
+			.soft(popover?.textContent)
+			.toContain(t("editor.name-editor.reviewer-popover.invited-label"))
+		expect.soft(popover?.querySelectorAll("button")).toHaveLength(0)
 	})
 
 	it("asks an approver to review again", async ({ expect }) => {

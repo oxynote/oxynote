@@ -1,8 +1,9 @@
-import { describe, it } from "vitest"
+import { describe, it, vi } from "vitest"
 import {
 	SIDEBAR_ITEM_PLACEHOLDER_ID,
 	documentTreeBreadcrumbs,
 	documentTreeByLevel,
+	documentTreePath,
 	extractDocumentTreeElement,
 	processDocumentTree,
 	processTagTree,
@@ -32,6 +33,12 @@ function action(id: string): SidebarItemAction {
 }
 
 const noActions = () => []
+const noop = () => undefined
+const MOVE_REFUSALS = {
+	move: "Admins only",
+	topLevel: "Admins only at the top",
+	target: "Editors of the target only",
+}
 
 // isXid() only checks for a 20-character length, and
 // createNameSlugWithId() rejects anything shorter
@@ -51,6 +58,7 @@ function treeElement(
 		icon: "lucide:file",
 		protected: false,
 		defaultBranchId: BRANCH_A,
+		role: "admin",
 		children: children,
 	}
 }
@@ -65,6 +73,8 @@ describe("processDocumentTree", () => {
 			"placeholder",
 			"Acme Corp",
 			noActions,
+			noop,
+			MOVE_REFUSALS,
 		)
 
 		expect(items).toEqual([
@@ -75,6 +85,9 @@ describe("processDocumentTree", () => {
 				acceptsChildren: true,
 				active: false,
 				draggable: true,
+				moveRefusal: expect.any(Function) as (
+					parentId: string | null,
+				) => string | null,
 				url: `/Acme-Corp/Runbook-${ID_A}`,
 				prefetchUrlOnInteraction: true,
 				localOptimisticInsert: undefined,
@@ -93,6 +106,8 @@ describe("processDocumentTree", () => {
 			"placeholder",
 			"Acme",
 			noActions,
+			noop,
+			MOVE_REFUSALS,
 		)
 
 		expect(items.map((item) => item.active)).toEqual([false, true])
@@ -107,6 +122,8 @@ describe("processDocumentTree", () => {
 			"placeholder",
 			"Acme",
 			noActions,
+			noop,
+			MOVE_REFUSALS,
 		)
 
 		expect(item?.url).toBe("#")
@@ -120,6 +137,8 @@ describe("processDocumentTree", () => {
 			"placeholder",
 			"Acme",
 			noActions,
+			noop,
+			MOVE_REFUSALS,
 		)
 
 		expect(items[0]?.children).toEqual([
@@ -136,6 +155,8 @@ describe("processDocumentTree", () => {
 			"Add a page",
 			"Acme",
 			noActions,
+			noop,
+			MOVE_REFUSALS,
 		)
 
 		expect(items[0]?.children).toEqual([
@@ -162,6 +183,8 @@ describe("processDocumentTree", () => {
 			"Add a page",
 			"Acme",
 			noActions,
+			noop,
+			MOVE_REFUSALS,
 		)
 
 		expect(items[0]?.children).toEqual([
@@ -170,7 +193,15 @@ describe("processDocumentTree", () => {
 	})
 
 	it("returns a lone placeholder for an empty tree", ({ expect }) => {
-		const items = processDocumentTree([], null, "Add a page", "Acme", noActions)
+		const items = processDocumentTree(
+			[],
+			null,
+			"Add a page",
+			"Acme",
+			noActions,
+			noop,
+			MOVE_REFUSALS,
+		)
 
 		expect(items).toEqual([
 			expect.objectContaining({
@@ -178,6 +209,163 @@ describe("processDocumentTree", () => {
 				name: "Add a page",
 			}),
 		])
+	})
+
+	it("shows a hidden page as a closed row that opens a page below it", async ({
+		expect,
+	}) => {
+		const openRestricted = vi.fn()
+		const actions = vi.fn(() => [action("delete-page")])
+		const [item] = processDocumentTree(
+			[
+				{
+					...treeElement(ID_A, "Secret", [treeElement(ID_B, "Open", [])]),
+					role: "hidden",
+				},
+			],
+			null,
+			"placeholder",
+			"Acme",
+			actions,
+			openRestricted,
+			MOVE_REFUSALS,
+		)
+
+		await item?.onClick?.()
+
+		expect.soft(item).toEqual({
+			id: ID_A,
+			name: "Secret",
+			icon: "lucide:file",
+			acceptsChildren: false,
+			active: false,
+			draggable: false,
+			onClick: expect.any(Function) as () => void,
+			actions: [],
+			children: [expect.objectContaining({ id: ID_B, name: "Open" })],
+		})
+		expect.soft(openRestricted).toHaveBeenCalledExactlyOnceWith(ID_A)
+		expect
+			.soft(actions)
+			.toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: ID_B }))
+	})
+
+	it.for([
+		{
+			name: "keeps a page a viewer cannot edit in place, with nothing to add",
+			role: "viewer",
+		},
+		{
+			name: "keeps a page the server has not confirmed in place, with nothing to add",
+			role: undefined,
+		},
+	] as const)("$name", ({ role }, { expect }) => {
+		const [item] = processDocumentTree(
+			[{ ...treeElement(ID_A, "Read only", []), role: role }],
+			null,
+			"placeholder",
+			"Acme",
+			noActions,
+			noop,
+			MOVE_REFUSALS,
+		)
+
+		expect(item).toEqual(
+			expect.objectContaining({
+				acceptsChildren: false,
+				draggable: false,
+				children: null,
+			}),
+		)
+	})
+
+	it("hands each page's actions the page", ({ expect }) => {
+		const actions = vi.fn(() => [])
+		const parent = treeElement(ID_A, "Parent", [treeElement(ID_B, "Child", [])])
+
+		processDocumentTree(
+			[parent],
+			null,
+			"placeholder",
+			"Acme",
+			actions,
+			noop,
+			MOVE_REFUSALS,
+		)
+
+		expect.soft(actions).toHaveBeenCalledTimes(2)
+		expect
+			.soft(actions)
+			.toHaveBeenNthCalledWith(1, expect.objectContaining({ id: ID_B }))
+		expect.soft(actions).toHaveBeenNthCalledWith(2, parent)
+	})
+
+	it.for([
+		{
+			name: "lets an editor reorder a page under the same parent",
+			role: "editor",
+			target: ID_A,
+			targetRole: "viewer",
+			expected: null,
+		},
+		{
+			name: "keeps an editor from moving a page to another parent",
+			role: "editor",
+			target: ID_C,
+			targetRole: "editor",
+			expected: "move",
+		},
+		{
+			name: "keeps an editor from moving a page to the top level",
+			role: "editor",
+			target: null,
+			targetRole: "editor",
+			expected: "topLevel",
+		},
+		{
+			name: "lets an admin move a page under a parent they edit",
+			role: "admin",
+			target: ID_C,
+			targetRole: "editor",
+			expected: null,
+		},
+		{
+			name: "keeps an admin from moving a page under a parent they only view",
+			role: "admin",
+			target: ID_C,
+			targetRole: "viewer",
+			expected: "target",
+		},
+		{
+			name: "lets an admin move a page to the top level",
+			role: "admin",
+			target: null,
+			targetRole: "viewer",
+			expected: null,
+		},
+	] as const)("$name", ({ role, target, targetRole, expected }, { expect }) => {
+		const items = processDocumentTree(
+			[
+				{
+					...treeElement(ID_A, "Parent", [
+						{ ...treeElement(ID_B, "Moved", []), role: role },
+					]),
+					role: "viewer",
+				},
+				{ ...treeElement(ID_C, "Other", []), role: targetRole },
+			],
+			null,
+			"placeholder",
+			"Acme",
+			noActions,
+			noop,
+			MOVE_REFUSALS,
+		)
+		const moved = items[0]?.children?.[0]
+
+		expect(moved?.moveRefusal?.(target)).toBe(
+			expected ? MOVE_REFUSALS[expected] : null,
+		)
 	})
 })
 
@@ -204,6 +392,7 @@ describe("processTagTree", () => {
 			() => [action("hide-tag")],
 			noActions,
 			true,
+			noop,
 		)
 
 		expect(items).toEqual([
@@ -231,6 +420,7 @@ describe("processTagTree", () => {
 				action(`remove-${documentId}@${branchId}-from-${tagId}`),
 			],
 			true,
+			noop,
 		)
 
 		expect(items[0]?.children).toEqual([
@@ -262,6 +452,7 @@ describe("processTagTree", () => {
 			noActions,
 			() => [action("remove-tag")],
 			true,
+			noop,
 		)
 
 		expect(items[0]?.children?.[0]?.actions).toEqual([])
@@ -279,6 +470,7 @@ describe("processTagTree", () => {
 			noActions,
 			noActions,
 			true,
+			noop,
 		)
 
 		expect(items[0]?.children?.[0]?.children).toEqual([
@@ -299,6 +491,7 @@ describe("processTagTree", () => {
 			noActions,
 			noActions,
 			true,
+			noop,
 		)
 
 		expect(items[0]?.children?.map((child) => child.active)).toEqual([
@@ -321,6 +514,7 @@ describe("processTagTree", () => {
 			noActions,
 			(documentId) => [action(`remove-${documentId}`)],
 			true,
+			noop,
 		)
 		const parent = items[0]?.children?.[0]
 
@@ -339,6 +533,7 @@ describe("processTagTree", () => {
 			noActions,
 			noActions,
 			true,
+			noop,
 		)
 
 		expect(items.map((item) => item.name)).toEqual(["Staging"])
@@ -352,6 +547,7 @@ describe("processTagTree", () => {
 			noActions,
 			noActions,
 			true,
+			noop,
 		)
 
 		expect(items[0]?.children).toBeNull()
@@ -367,9 +563,70 @@ describe("processTagTree", () => {
 			noActions,
 			noActions,
 			false,
+			noop,
 		)
 
 		expect(items[0]?.draggable).toBe(false)
+	})
+
+	it("shows a hidden page below a tagged one as a row that opens a page below it", async ({
+		expect,
+	}) => {
+		const openRestricted = vi.fn()
+		const items = processTagTree(
+			[
+				tagElement(ID_A, "Production", [
+					treeElement(ID_B, "Tagged", [
+						{
+							...treeElement(ID_C, "Secret", [
+								treeElement("d".padEnd(20, "0"), "Open"),
+							]),
+							role: "hidden",
+						},
+					]),
+				]),
+			],
+			null,
+			"Acme",
+			noActions,
+			noActions,
+			true,
+			openRestricted,
+		)
+		const hidden = items[0]?.children?.[0]?.children?.[0]
+
+		await hidden?.onClick?.()
+
+		expect.soft(hidden).toEqual(
+			expect.objectContaining({
+				name: "Secret",
+				icon: "lucide:file",
+				actions: [],
+				children: [expect.objectContaining({ name: "Open" })],
+			}),
+		)
+		expect.soft(hidden?.url).toBeUndefined()
+		expect.soft(openRestricted).toHaveBeenCalledExactlyOnceWith(ID_C)
+	})
+
+	it("offers no detach action on a page the reader cannot edit", ({
+		expect,
+	}) => {
+		const items = processTagTree(
+			[
+				tagElement(ID_A, "Production", [
+					{ ...treeElement(ID_B, "Runbook"), role: "viewer" },
+				]),
+			],
+			null,
+			"Acme",
+			noActions,
+			() => [action("remove-tag")],
+			true,
+			noop,
+		)
+
+		expect(items[0]?.children?.[0]?.actions).toEqual([])
 	})
 })
 
@@ -442,6 +699,45 @@ describe("documentTreeBreadcrumbs", () => {
 	it("returns an empty array for an empty tree", ({ expect }) => {
 		expect(documentTreeBreadcrumbs([], ID_A)).toEqual([])
 	})
+
+	it("names a hidden page's crumb and points it at the closest page below", ({
+		expect,
+	}) => {
+		const tree = [
+			{
+				...treeElement(ID_A, "Secret", [
+					{
+						...treeElement(ID_B, "Also secret", [
+							treeElement(ID_C, "Leaf", []),
+						]),
+						role: "hidden" as const,
+					},
+				]),
+				role: "hidden" as const,
+			},
+		]
+
+		expect(documentTreeBreadcrumbs(tree, ID_C)).toEqual([
+			{
+				id: ID_A,
+				name: "Secret",
+				icon: "lucide:file",
+				href: `/Leaf-${ID_C}`,
+			},
+			{
+				id: ID_B,
+				name: "Also secret",
+				icon: "lucide:file",
+				href: `/Leaf-${ID_C}`,
+			},
+			{
+				id: ID_C,
+				name: "Leaf",
+				icon: "lucide:file",
+				href: `/Leaf-${ID_C}`,
+			},
+		])
+	})
 })
 
 describe("documentTreeByLevel", () => {
@@ -506,5 +802,19 @@ describe("documentTreeByLevel", () => {
 
 	it("returns an empty array for an empty tree", ({ expect }) => {
 		expect(documentTreeByLevel([])).toEqual([])
+	})
+})
+
+describe("documentTreePath", () => {
+	it("returns the elements from the root down to the target", ({ expect }) => {
+		const leaf = treeElement(ID_C, "Leaf", [])
+		const middle = treeElement(ID_B, "Middle", [leaf])
+		const root = treeElement(ID_A, "Root", [middle])
+
+		expect(documentTreePath([root], ID_C)).toEqual([root, middle, leaf])
+	})
+
+	it("returns an empty array when the target is absent", ({ expect }) => {
+		expect(documentTreePath([treeElement(ID_A, "Root", [])], ID_C)).toEqual([])
 	})
 })

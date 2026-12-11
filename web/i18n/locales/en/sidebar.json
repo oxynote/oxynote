@@ -98,7 +98,10 @@
 			"delete-tag-failed": "Failed to delete the tag. Please try again",
 			"remove-document-tag-failed": "Failed to remove the tag from the page. Please try again",
 			"signout-failed": "Failed to log out. Please try again",
-			"search-more-matches-failed": "Failed to load more matches. Please try again"
+			"search-more-matches-failed": "Failed to load more matches. Please try again",
+			"move-not-allowed": "Only admins of this page can move it under another page",
+			"move-to-top-level-not-allowed": "Only admins of this page can move it to the top level",
+			"move-target-not-allowed": "You can only move a page under a page you can edit"
 		},
 		"search": {
 			"title-screen-reader-hint": "Search for Pages",

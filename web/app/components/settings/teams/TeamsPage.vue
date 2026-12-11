@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { useSettingsSubjects } from "../subject"
+import { useListedSubjects } from "~/components/access/subject"
 import TeamPage from "./TeamPage.vue"
 
 const MAX_VISIBLE_PEOPLE = 4
@@ -11,7 +11,7 @@ const emit = defineEmits<{
 
 const { canRoleManage } = useAuthSession()
 const { fetchAccessGroups } = useAccessGroupAPI()
-const { people } = useSettingsSubjects()
+const { people } = useListedSubjects()
 const isDesktop = useMediaQuery("(min-width: 768px)")
 
 const openTeamId = ref<string | null>(null)
@@ -79,7 +79,7 @@ function teamPeople(team: AccessGroup) {
 					@click="openTeamId = team.id"
 				>
 					<div class="flex min-w-0 items-center gap-2">
-						<SettingsSubjectAvatar
+						<AccessSubjectAvatar
 							:subject="{
 								type: 'group',
 								id: team.id,
@@ -110,7 +110,7 @@ function teamPeople(team: AccessGroup) {
 									:key="person.id"
 									class="rounded-full border border-background"
 								>
-									<SettingsSubjectAvatar :subject="person" class="size-5.5" />
+									<AccessSubjectAvatar :subject="person" class="size-5.5" />
 								</li>
 							</ul>
 							<span

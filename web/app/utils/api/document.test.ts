@@ -3,6 +3,9 @@ import {
 	DocumentHookType,
 	docNameByIdInDocumentTree,
 	defaultDocumentHookState,
+	documentRoleAllows,
+	firstOpenableDocument,
+	isDocumentRestricted,
 	isIdInDocumentTree,
 	makeWsDocumentMaintainersChangeTopic,
 	makeWsDocumentMetadataChangeTopic,
@@ -53,6 +56,75 @@ describe("makeWsDocumentReviewersChangeTopic", () => {
 describe("makeWsHooksChangeTopic", () => {
 	it("builds the hooks change topic for the document", ({ expect }) => {
 		expect(makeWsHooksChangeTopic("d1")).toBe("change@documents.d1.hooks")
+	})
+})
+
+describe("documentRoleAllows", () => {
+	it.for([
+		{ role: "admin", least: "editor", expected: true },
+		{ role: "editor", least: "editor", expected: true },
+		{ role: "viewer", least: "editor", expected: false },
+		{ role: "hidden", least: "viewer", expected: false },
+		{ role: undefined, least: "viewer", expected: false },
+	] as const)(
+		"answers $expected for $role against $least",
+		({ role, least, expected }, { expect }) => {
+			expect(documentRoleAllows(role, least)).toBe(expected)
+		},
+	)
+})
+
+describe("isDocumentRestricted", () => {
+	it.for([
+		{ role: "hidden", expected: true },
+		{ role: "viewer", expected: false },
+		{ role: undefined, expected: false },
+	] as const)(
+		"answers $expected for a $role row",
+		({ role, expected }, { expect }) => {
+			expect(isDocumentRestricted({ ...element("a"), role: role })).toBe(
+				expected,
+			)
+		},
+	)
+})
+
+describe("firstOpenableDocument", () => {
+	it("returns the first top-level page the user can open", ({ expect }) => {
+		const open = element("b")
+
+		expect(
+			firstOpenableDocument([{ ...element("a"), role: "hidden" }, open]),
+		).toBe(open)
+	})
+
+	it("looks one level down at a time below hidden pages", ({ expect }) => {
+		const shallow = element("c")
+		const restricted = (id: string, children: DocumentTreeElement[]) => ({
+			...element(id, children),
+			role: "hidden" as const,
+		})
+
+		expect(
+			firstOpenableDocument([
+				restricted("a", [restricted("a1", [element("deep")])]),
+				restricted("b", [shallow]),
+			]),
+		).toBe(shallow)
+	})
+
+	it("passes over the skipped page and everything below it", ({ expect }) => {
+		const next = element("b")
+
+		expect(
+			firstOpenableDocument([element("a", [element("a1")]), next], "a"),
+		).toBe(next)
+	})
+
+	it("returns null when no page can be opened", ({ expect }) => {
+		expect(
+			firstOpenableDocument([{ ...element("a"), role: "hidden" }]),
+		).toBeNull()
 	})
 })
 

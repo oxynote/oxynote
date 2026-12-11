@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import {
 	documentTreeBreadcrumbs,
+	documentTreePath,
 	extractDocumentTreeElement,
 } from "~/components/sidebar"
 import {
@@ -670,15 +671,22 @@ function handleDocumentDeletion(id: string | null | undefined) {
 		return
 	}
 
+	// the open page stays in the tree until the server deletes it, so a
+	// refused deletion keeps it open. Once it is gone, the tree watcher
+	// moves to another page.
+	const holdsOpenPage = documentTreePath(
+		fetchDocumentTree.data.value ?? [],
+		urlDocId.value ?? "",
+	).some((elem) => elem.id === id)
+
 	pendingDocDeletion.value = {
 		name: name,
 		deleteDocument: async () => {
-			if (id === activeDocMetadata.value?.id) {
-				await redirectToFirst(null, fetchOrganization, fetchDocumentTree, id)
-			}
-
 			try {
-				await deleteDocument.mutateAsync(id)
+				await deleteDocument.mutateAsync({
+					id: id,
+					skipOptimisticRemoval: holdsOpenPage,
+				})
 
 				if (!fetchDocumentTree.data.value?.length) {
 					await redirectToOrgRoot(fetchOrganization)
@@ -714,6 +722,17 @@ async function handleDocumentDuplication(id?: string) {
 	}
 
 	if (!id) {
+		return
+	}
+
+	// the copy lands beside the page, so it needs an editor of the parent
+	const parent = documentTreePath(fetchDocumentTree.data.value ?? [], id).at(-2)
+	if (parent && !documentRoleAllows(parent.role, "editor")) {
+		showToastMessage(
+			"error",
+			t("general.errors.role-not-allowed"),
+			t("general.errors.page-duplicate-not-allowed-description"),
+		)
 		return
 	}
 

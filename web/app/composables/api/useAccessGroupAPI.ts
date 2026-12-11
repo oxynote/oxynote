@@ -100,11 +100,27 @@ export default function () {
 		},
 	})
 
-	// TODO: core has no route for a group picture yet. Once it does, send
-	// the file as uploadOrganizationLogo does and resolve to its url.
 	const uploadAccessGroupImage = useMutation({
-		mutation: (_req: { id: string; file: File }): Promise<string> =>
-			Promise.reject(new Error("team pictures are not supported yet")),
+		// no optimistic updates possible here
+		mutation: async ({ id, file }: { id: string; file: File }) => {
+			const body = new FormData()
+			body.append("image", file)
+
+			const response = await $coreAPIClient.raw(
+				`/api/access-groups/${id}/image`,
+				{
+					method: "PUT",
+					body,
+				},
+			)
+			const location = response.headers.get("location")
+
+			if (!location) {
+				throw new Error("missing location header")
+			}
+
+			return location
+		},
 		onSettled: async () => {
 			await queryCache.invalidateQueries({ key: ACCESS_QUERY_KEYS.groups })
 		},

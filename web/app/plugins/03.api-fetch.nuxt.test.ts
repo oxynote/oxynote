@@ -106,7 +106,14 @@ function orgFetcherStub(slug?: string) {
 	}
 }
 
-function docTreeFetcherStub(docs?: { id: string; documentName: string }[]) {
+function docTreeFetcherStub(
+	docs?: {
+		id: string
+		documentName: string
+		role?: string
+		children?: unknown[]
+	}[],
+) {
 	const refresh = vi.fn().mockResolvedValue({ data: docs })
 
 	return {
@@ -272,6 +279,92 @@ describe("03.api-fetch", { concurrent: false }, () => {
 		expect(showToastMessageMock).toHaveBeenCalledTimes(0)
 	})
 
+	it.for([
+		{
+			name: "the core api client shows a page role refusal",
+			index: 0,
+			code: "document_access.insufficient_role",
+			description: "general.errors.page-role-not-allowed-description",
+		},
+		{
+			name: "the auth-realtime api client shows a page role refusal",
+			index: 1,
+			code: "document_access.insufficient_role",
+			description: "general.errors.page-role-not-allowed-description",
+		},
+		{
+			name: "the core api client shows a refused delete below a page",
+			index: 0,
+			code: "document_access.restricted_subtree",
+			description: "general.errors.page-subtree-not-allowed-description",
+		},
+	])(
+		"$name and reads the page tree again",
+		async ({ index, code, description }, { expect }) => {
+			const { created } = arrangeFetch()
+			void plugin(useNuxtApp())
+
+			await created[index]?.onResponseError?.({
+				response: refusal({ code: code }),
+			})
+
+			expect
+				.soft(showToastMessageMock)
+				.toHaveBeenCalledExactlyOnceWith(
+					"error",
+					t("general.errors.role-not-allowed"),
+					t(description),
+				)
+			expect.soft(invalidateQueriesMock).toHaveBeenCalledExactlyOnceWith({
+				key: ["documents", "tree"],
+			})
+			expect.soft(navigateToMock).toHaveBeenCalledTimes(0)
+		},
+	)
+
+	it("reads the page tree again once per burst of page refusals", async ({
+		expect,
+	}) => {
+		const { created } = arrangeFetch()
+		void plugin(useNuxtApp())
+		const read = Promise.withResolvers<never[]>()
+		invalidateQueriesMock.mockReturnValueOnce(read.promise)
+		const refuse = () =>
+			created[0]?.onResponseError?.({
+				response: refusal({ code: "document_access.insufficient_role" }),
+			})
+
+		await refuse()
+		await refuse()
+
+		expect(invalidateQueriesMock).toHaveBeenCalledTimes(1)
+
+		read.resolve([])
+		// the finished read clears its guard in a finally
+		await flushPromises()
+		await refuse()
+
+		expect.soft(invalidateQueriesMock).toHaveBeenCalledTimes(2)
+		expect.soft(showToastMessageMock).toHaveBeenCalledTimes(3)
+	})
+
+	it("reads the page tree again after a failed read", async ({ expect }) => {
+		const { created } = arrangeFetch()
+		void plugin(useNuxtApp())
+		invalidateQueriesMock.mockRejectedValueOnce(new Error("offline"))
+		const refuse = () =>
+			created[0]?.onResponseError?.({
+				response: refusal({ code: "document_access.insufficient_role" }),
+			})
+
+		await refuse()
+		// the failed read clears its guard in a finally
+		await flushPromises()
+		await refuse()
+
+		expect(invalidateQueriesMock).toHaveBeenCalledTimes(2)
+	})
+
 	// other 403s, like a protected branch, are each caller's to explain.
 	it("leaves another 403 to its caller", async ({ expect }) => {
 		const { created } = arrangeFetch()
@@ -435,6 +528,26 @@ describe("redirectToFirst", { concurrent: false }, () => {
 			{ id: DOC_ID_B, documentName: "Other Doc" },
 		])
 		await redirectToFirst(null, org.fetcher, tree.fetcher, DOC_ID_A)
+
+		expect(navigateToMock).toHaveBeenCalledExactlyOnceWith(
+			`/My-Org/Other-Doc-${DOC_ID_B}`,
+			{ replace: true },
+		)
+	})
+
+	it("opens the closest page below a hidden top-level page", async ({
+		expect,
+	}) => {
+		const org = orgFetcherStub("My Org")
+		const tree = docTreeFetcherStub([
+			{
+				id: DOC_ID_A,
+				documentName: "",
+				role: "hidden",
+				children: [{ id: DOC_ID_B, documentName: "Other Doc" }],
+			},
+		])
+		await redirectToFirst(null, org.fetcher, tree.fetcher, null)
 
 		expect(navigateToMock).toHaveBeenCalledExactlyOnceWith(
 			`/My-Org/Other-Doc-${DOC_ID_B}`,

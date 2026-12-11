@@ -165,6 +165,8 @@ export default withNuxt([
 						"/^general\\.time-range-options\\./",
 						"/^import\\.(kind|loss|skipped)\\./",
 						"/^general\\.member-role-descriptions\\./",
+						"/^access\\.page\\.roles\\./",
+						"/^access\\.page\\.(everyone|grant)-role-descriptions\\./",
 						"/^editor\\.metrics\\.config\\.unit-options\\./",
 						"/^editor\\.metrics\\.simulation\\.preset-options\\./",
 						"/^editor\\.navbar\\.document-modes\\./",

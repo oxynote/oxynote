@@ -1,8 +1,8 @@
 <script lang="ts" setup>
-import type { SettingsSubject } from "./subject"
+import type { ListedSubject } from "~/components/access/subject"
 
 const props = defineProps<{
-	subjects: SettingsSubject[]
+	subjects: ListedSubject[]
 	// shown in place of the rows when there are none
 	emptyText: string
 	// the screen reader name of a row's remove button, given the row's name.
@@ -10,7 +10,7 @@ const props = defineProps<{
 	removeHint?: (name: string) => string
 }>()
 const emit = defineEmits<{
-	(e: "remove", subject: SettingsSubject): void
+	(e: "remove", subject: ListedSubject): void
 }>()
 </script>
 <template>
@@ -25,7 +25,7 @@ const emit = defineEmits<{
 			<div v-if="index > 0" class="my-3.5 h-px w-full bg-border" />
 			<div class="flex items-center justify-between gap-4">
 				<div class="flex min-w-0 items-center gap-2">
-					<SettingsSubjectAvatar :subject="subject" />
+					<AccessSubjectAvatar :subject="subject" />
 					<div class="flex min-w-0 flex-col">
 						<div class="truncate text-sm">{{ subject.name }}</div>
 						<div class="truncate text-2sm text-muted-foreground">

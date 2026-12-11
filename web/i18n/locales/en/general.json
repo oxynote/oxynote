@@ -95,7 +95,10 @@
 		},
 		"errors": {
 			"role-not-allowed": "Access denied",
-			"role-not-allowed-description": "Your role in this workspace doesn't allow this action"
+			"role-not-allowed-description": "Your role in this workspace doesn't allow this action",
+			"page-role-not-allowed-description": "Your role on this page doesn't allow this action",
+			"page-subtree-not-allowed-description": "Only admins of every page below it, or the person who created them all, can delete this page",
+			"page-duplicate-not-allowed-description": "You can only duplicate a page if you can edit the page above it"
 		},
 		"member-roles": {
 			"owner": "Owner",

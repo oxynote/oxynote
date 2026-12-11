@@ -42,6 +42,7 @@ mockNuxtImport("navigateTo", () => navigateToMock)
 
 const DOC_ID = "doc1".padEnd(20, "0")
 const BRANCH_ID = "br1".padEnd(20, "0")
+const PARENT_ID = "parent".padEnd(20, "0")
 const TAG_A = "taga".padEnd(20, "0")
 const TAG_B = "tagb".padEnd(20, "0")
 const RELEASE = {
@@ -67,6 +68,7 @@ function treeElement() {
 		icon: "lucide:file",
 		protected: false,
 		defaultBranchId: BRANCH_ID,
+		role: "admin",
 		children: null,
 	}
 }
@@ -1172,6 +1174,89 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		})
 	})
 
+	describe("page roles", { concurrent: false }, () => {
+		it("offers the reader of a top-level page only a copy of it", async ({
+			expect,
+		}) => {
+			stubQueries({ tree: [{ ...treeElement(), role: "viewer" }] })
+			const wrapper = await mountSidebar()
+			await settleMutations()
+
+			await openRowMenu(wrapper, "Runbook")
+
+			expect(openMenuRows()).toEqual([
+				t("sidebar.item-dropdown-menu-buttons.duplicate-page"),
+			])
+		})
+
+		it("offers a copy of a page whose parent the reader cannot edit", async ({
+			expect,
+		}) => {
+			seedPersistentState("sidebar-item-collapse", { [PARENT_ID]: 1 })
+			stubQueries({
+				tree: [
+					{
+						...treeElement(),
+						id: PARENT_ID,
+						documentName: "Handbook",
+						role: "viewer",
+						children: [{ ...treeElement(), role: "editor" }],
+					},
+				],
+			})
+			const wrapper = await mountSidebar()
+			await settleMutations()
+
+			await openRowMenu(wrapper, "Runbook")
+
+			expect(openMenuRows()).toEqual([
+				t("sidebar.item-dropdown-menu-buttons.duplicate-page"),
+				t("sidebar.item-dropdown-menu-buttons.add-sub-page"),
+				t("sidebar.item-dropdown-menu-buttons.delete-page"),
+			])
+		})
+
+		it("opens the closest page below a hidden one and the rows above it", async ({
+			expect,
+		}) => {
+			const hiddenChild = "hidden2".padEnd(20, "0")
+			stubQueries({
+				tree: [
+					{
+						...treeElement(),
+						id: PARENT_ID,
+						documentName: "Operations",
+						defaultBranchId: null,
+						role: "hidden",
+						children: [
+							{
+								...treeElement(),
+								id: hiddenChild,
+								documentName: "Platform",
+								defaultBranchId: null,
+								role: "hidden",
+								children: [treeElement()],
+							},
+						],
+					},
+				],
+			})
+			const wrapper = await mountSidebar()
+			await settleMutations()
+
+			await itemNamed(wrapper, "Operations").trigger("click")
+
+			expect
+				.soft(navigateToMock)
+				.toHaveBeenCalledExactlyOnceWith(`/Acme-Corp/Runbook-${DOC_ID}`)
+			expect.soft(runInApp(() => useSidebarCollapseState()).value).toEqual({
+				seeded: 1,
+				[PARENT_ID]: 1,
+				[hiddenChild]: 1,
+			})
+		})
+	})
+
 	describe("page moves", { concurrent: false }, () => {
 		it("shows only the access denied toast for a refused move", async ({
 			expect,
@@ -1195,6 +1280,57 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			expect(raisedToasts()).toMatchObject([
 				{ type: "error", title: t("general.errors.role-not-allowed") },
 			])
+		})
+
+		it.for([
+			{
+				name: "explains that only an admin moves a page to the top level",
+				role: "editor",
+				target: null,
+				expected: "sidebar.errors.move-to-top-level-not-allowed",
+			},
+			{
+				name: "explains that only an admin moves a page under another one",
+				role: "editor",
+				target: "other",
+				expected: "sidebar.errors.move-not-allowed",
+			},
+			{
+				name: "explains that a page moves only under one the reader edits",
+				role: "admin",
+				target: "other",
+				expected: "sidebar.errors.move-target-not-allowed",
+			},
+		] as const)("$name", async ({ role, target, expected }, { expect }) => {
+			const otherId = "other".padEnd(20, "0")
+			seedPersistentState("sidebar-item-collapse", { [PARENT_ID]: 1 })
+			stubQueries({
+				tree: [
+					{
+						...treeElement(),
+						id: PARENT_ID,
+						documentName: "Handbook",
+						role: "editor",
+						children: [{ ...treeElement(), role: role }],
+					},
+					{
+						...treeElement(),
+						id: otherId,
+						documentName: "Other",
+						role: "viewer",
+					},
+				],
+			})
+			const wrapper = await mountSidebar()
+			await settleMutations()
+
+			const refusal = wrapper
+				.findAllComponents({ name: "SidebarItem" })
+				.map((elem) => elem.props("item") as SidebarItem)
+				.find((item) => item.id === DOC_ID)
+				?.moveRefusal?.(target === null ? null : otherId)
+
+			expect(refusal).toBe(t(expected))
 		})
 
 		it("persists a move requested by the page tree", async ({ expect }) => {

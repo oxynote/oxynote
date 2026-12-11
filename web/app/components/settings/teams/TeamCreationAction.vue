@@ -6,7 +6,10 @@ import * as z from "zod"
 import { FormField as ShadcnUiFormField } from "#layers/ui/app/components/shadcn/ui/form"
 import { cn } from "#layers/ui/app/lib/utils"
 import { showRequestErrorToast, showToastMessage } from "../../toast"
-import { type SettingsSubject, useSettingsSubjects } from "../subject"
+import {
+	type ListedSubject,
+	useListedSubjects,
+} from "~/components/access/subject"
 import { isTeamNameTaken } from "./team"
 
 const emit = defineEmits<{
@@ -15,7 +18,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n({ useScope: "global" })
 const { createAccessGroup, updateAccessGroupMembers } = useAccessGroupAPI()
-const { people } = useSettingsSubjects()
+const { people } = useListedSubjects()
 const formSchema = toTypedSchema(
 	z.object({
 		name: z.string().trim().min(1).max(64).default(""),
@@ -97,11 +100,11 @@ const onSubmit = form.handleSubmit(async (values) => {
 	emit("close")
 })
 
-function addPerson(person: SettingsSubject) {
+function addPerson(person: ListedSubject) {
 	selectedIds.value = [...selectedIds.value, person.id]
 }
 
-function removePerson(person: SettingsSubject) {
+function removePerson(person: ListedSubject) {
 	selectedIds.value = selectedIds.value.filter((id) => id !== person.id)
 }
 </script>
@@ -141,7 +144,7 @@ function removePerson(person: SettingsSubject) {
 				<span :id="peopleLabelId" class="text-2sm leading-none font-medium">
 					{{ $t("settings.action-modals.team-creation.people-label") }}
 				</span>
-				<SettingsSubjectPicker
+				<AccessSubjectPicker
 					:subjects="candidates"
 					:placeholder="
 						$t('settings.action-modals.team-creation.add-people-placeholder')
@@ -166,7 +169,7 @@ function removePerson(person: SettingsSubject) {
 						</span>
 						<Icon name="lucide:chevron-down" class="size-4 shrink-0" />
 					</button>
-				</SettingsSubjectPicker>
+				</AccessSubjectPicker>
 				<SettingsSubjectList
 					v-if="selected.length"
 					:subjects="selected"

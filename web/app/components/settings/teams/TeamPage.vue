@@ -6,7 +6,10 @@ import * as z from "zod"
 import { FormField as ShadcnUiFormField } from "#layers/ui/app/components/shadcn/ui/form"
 import { cn } from "#layers/ui/app/lib/utils"
 import { showRequestErrorToast, showToastMessage } from "../../toast"
-import { type SettingsSubject, useSettingsSubjects } from "../subject"
+import {
+	type ListedSubject,
+	useListedSubjects,
+} from "~/components/access/subject"
 import { isTeamNameTaken } from "./team"
 
 const props = defineProps<{
@@ -21,7 +24,7 @@ const { t, d } = useI18n({ useScope: "global" })
 const { canRoleManage } = useAuthSession()
 const { updateAccessGroup, updateAccessGroupMembers, uploadAccessGroupImage } =
 	useAccessGroupAPI()
-const { people } = useSettingsSubjects()
+const { people } = useListedSubjects()
 const formSchema = toTypedSchema(
 	z.object({
 		name: z.string().trim().min(1).max(64).default(""),
@@ -124,14 +127,14 @@ async function changePicture(event: Event) {
 	)
 }
 
-async function addPerson(person: SettingsSubject) {
+async function addPerson(person: ListedSubject) {
 	await changeMembers(
 		[...props.team.userIds, person.id],
 		t("settings.teams.success-messages.added.title", { name: person.name }),
 	)
 }
 
-async function removePerson(person: SettingsSubject) {
+async function removePerson(person: ListedSubject) {
 	await changeMembers(
 		props.team.userIds.filter((id) => id !== person.id),
 		t("settings.teams.success-messages.removed.title", { name: person.name }),
@@ -187,7 +190,7 @@ async function changeMembers(userIds: string[], message: string) {
 						class="group/avatar relative cursor-pointer rounded-lg"
 						@click="pictureInput?.click()"
 					>
-						<SettingsSubjectAvatar
+						<AccessSubjectAvatar
 							:subject="{
 								type: 'group',
 								id: props.team.id,
@@ -214,7 +217,7 @@ async function changeMembers(userIds: string[], message: string) {
 							{{ $t("settings.teams.picture-change-screen-reader-hint") }}
 						</span>
 					</button>
-					<SettingsSubjectAvatar
+					<AccessSubjectAvatar
 						v-else
 						:subject="{
 							type: 'group',
@@ -272,7 +275,7 @@ async function changeMembers(userIds: string[], message: string) {
 		<SettingsSectionLabel class="mt-6" :count="members.length">
 			{{ $t("settings.teams.people-label") }}
 			<template v-if="canRoleManage" #action>
-				<SettingsSubjectPicker
+				<AccessSubjectPicker
 					:subjects="candidates"
 					:placeholder="$t('settings.teams.search-people-placeholder')"
 					@select="addPerson"
@@ -286,7 +289,7 @@ async function changeMembers(userIds: string[], message: string) {
 						<Icon name="lucide:user-round-plus" class="size-4" />
 						{{ $t("settings.teams.add-people-button") }}
 					</ShadcnUiButton>
-				</SettingsSubjectPicker>
+				</AccessSubjectPicker>
 			</template>
 		</SettingsSectionLabel>
 		<SettingsSubjectList

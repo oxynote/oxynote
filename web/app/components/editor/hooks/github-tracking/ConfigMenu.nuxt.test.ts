@@ -27,6 +27,7 @@ import {
 	clearTeleportedOverlays,
 	emitFrom,
 	emitFromNth,
+	seedPageRole,
 	settleMutations,
 	t,
 	WAIT_FOR_OPTIONS,
@@ -112,6 +113,7 @@ describe("<GitHubTrackingConfigMenu>", { concurrent: false }, () => {
 		clearQueryCache()
 		vi.mocked(toast.custom).mockReset()
 		useEditorStore().updateActiveDocumentId(DOCUMENT_ID)
+		seedPageRole(DOCUMENT_ID, "admin")
 		useEditorStore().updateActiveBranchId(BRANCH_ID)
 		useEditorStore().setReviewableDiffActive(false)
 		useEditorStore().setActiveBranchProtected(false)

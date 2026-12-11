@@ -22,14 +22,24 @@ export interface WSHooksChangePayload {
 	branchId: string
 }
 
+// what the signed-in user may do with a page, from least to most. A hidden
+// page is listed in the tree only above the pages they can open.
+const DOCUMENT_ROLES = ["hidden", "viewer", "editor", "admin"] as const
+
+export type DocumentRole = (typeof DOCUMENT_ROLES)[number]
+
 export interface DocumentTreeElement {
 	id: string
 	documentName: string
 	icon: string
 	protected: boolean
-	// the branch a reader lands on without naming one. A row the tree
-	// edits insert optimistically has none until the server answers
-	defaultBranchId?: string
+	// the branch a reader lands on without naming one. A hidden page has
+	// none, and a row the tree edits insert optimistically has none until
+	// the server answers.
+	defaultBranchId?: string | null
+	// the signed-in user's role on the page. A row the tree edits insert
+	// optimistically has none until the server answers
+	role?: DocumentRole
 	children?: DocumentTreeElement[] | null
 
 	// local-only
@@ -276,6 +286,45 @@ export interface DocumentHookUpdateRequest {
 }
 
 export type DocumentHookUpdateResponse = DocumentHook
+
+// documentRoleAllows reports whether a role may do what the least role may
+// do. Core sends a role with every row, so a row without one is not
+// confirmed yet and allows nothing.
+export function documentRoleAllows(
+	role: DocumentRole | undefined,
+	least: DocumentRole,
+): boolean {
+	return !!role && DOCUMENT_ROLES.indexOf(role) >= DOCUMENT_ROLES.indexOf(least)
+}
+
+// isDocumentRestricted reports whether a tree row is a page the user cannot
+// open. It is listed only because pages below it can be opened.
+export function isDocumentRestricted(elem: DocumentTreeElement): boolean {
+	return elem.role === "hidden"
+}
+
+// firstOpenableDocument returns the first page the user can open, one tree
+// level at a time. The page with skipId is passed over with everything
+// below it.
+export function firstOpenableDocument(
+	tree: DocumentTreeElement[],
+	skipId: string | null = null,
+): DocumentTreeElement | null {
+	let level = tree
+
+	while (level.length) {
+		const kept = level.filter((elem) => elem.id !== skipId)
+
+		const found = kept.find((elem) => !isDocumentRestricted(elem))
+		if (found) {
+			return found
+		}
+
+		level = kept.flatMap((elem) => elem.children ?? [])
+	}
+
+	return null
+}
 
 export function isIdInDocumentTree(
 	tree: DocumentTreeElement[],

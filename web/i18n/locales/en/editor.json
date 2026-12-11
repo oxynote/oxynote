@@ -82,6 +82,9 @@
 					"full-title": "Full view",
 					"compact-title": "Compact view"
 				},
+				"access": {
+					"title": "Access"
+				},
 				"review-workflow": {
 					"enable-title": "Make reviewable",
 					"disable-title": "Make non reviewable",

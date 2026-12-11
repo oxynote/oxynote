@@ -271,9 +271,11 @@ auth:
           - web/app/components/settings/{profile,members}/*Action.vue
           - web/app/plugins/{02.auth,electron-auth.client}.ts
           - web/app/composables/{useAuthSession,api/useAuthAPI}.ts
-          - web/app/composables/api/useAccessAPI*
+          - web/app/composables/api/use{Access,DocumentAccess}API*
+          - web/app/composables/useActiveDocumentRole*
+          - web/app/components/access/**
           - web/app/utils/{auth,member-roles,api/auth,api/access}.ts
-          - web/i18n/locales/*/oauth.json
+          - web/i18n/locales/*/{oauth,access}.json
           - server/auth-realtime/src/{auth,roles}.ts
           - server/core/internal/**/auth/**
           - server/core/internal/org/role*

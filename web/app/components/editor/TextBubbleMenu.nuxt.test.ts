@@ -13,11 +13,19 @@ import Strike from "@tiptap/extension-strike"
 import Text from "@tiptap/extension-text"
 import Underline from "@tiptap/extension-underline"
 import { enableAutoUnmount, type VueWrapper } from "@vue/test-utils"
-import { afterEach, describe, it } from "vitest"
+import { afterEach, beforeEach, describe, it } from "vitest"
 import TextBubbleMenu from "./TextBubbleMenu.vue"
 import { CommentMark } from "./comments/comment-mark"
 import LinkCreateMenu from "./link/LinkCreateMenu.vue"
-import { at, renderedIconNames, t } from "~/components/test-helpers"
+import { clearQueryCache } from "~/composables/api/test-helpers"
+import {
+	at,
+	renderedIconNames,
+	seedPageRole,
+	t,
+} from "~/components/test-helpers"
+
+const DOC_ID = "doc".padEnd(20, "0")
 
 let editor: Editor | null = null
 
@@ -71,6 +79,13 @@ function buttonIcons(wrapper: VueWrapper): string[] {
 // menu and editor down again
 describe("<TextBubbleMenu>", { concurrent: false }, () => {
 	enableAutoUnmount(afterEach)
+
+	// the page role comes from the shared query cache and editor store
+	beforeEach(() => {
+		clearQueryCache()
+		useEditorStore().updateActiveDocumentId(DOC_ID)
+		seedPageRole(DOC_ID, "admin")
+	})
 
 	afterEach(() => {
 		if (editor) {
@@ -238,6 +253,25 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 		expect(wrapper.emitted("add-thread")).toHaveLength(1)
 	})
 
+	it("shows the menu over a focused selection", async ({ expect }) => {
+		const target = makeMenuEditor("<p>hello world</p>")
+		selectAll(target)
+		const wrapper = await mountMenu(target)
+
+		expect(shouldShow(wrapper, target)).toBe(true)
+	})
+
+	it("shows no menu to a viewer of the page in an editable editor", async ({
+		expect,
+	}) => {
+		seedPageRole(DOC_ID, "viewer")
+		const target = makeMenuEditor("<p>hello world</p>")
+		selectAll(target)
+		const wrapper = await mountMenu(target)
+
+		expect(shouldShow(wrapper, target)).toBe(false)
+	})
+
 	it("shows the diff menu over a focused selection", async ({ expect }) => {
 		const target = makeMenuEditor("<p>hello world</p>")
 		selectAll(target)
@@ -246,6 +280,17 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 		})
 
 		expect(shouldShow(wrapper, target)).toBe(true)
+	})
+
+	it("shows no diff menu to a viewer of the page", async ({ expect }) => {
+		seedPageRole(DOC_ID, "viewer")
+		const target = makeMenuEditor("<p>hello world</p>")
+		selectAll(target)
+		const wrapper = await mountMenu(target, {
+			diffContext: { positionMap: [] },
+		})
+
+		expect(shouldShow(wrapper, target)).toBe(false)
 	})
 
 	it("stays invisible until the menu is positioned", async ({ expect }) => {

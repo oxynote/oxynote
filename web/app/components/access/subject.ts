@@ -1,5 +1,5 @@
-// a person or a team as the settings lists show it
-export interface SettingsSubject {
+// a person or a team as the access lists show it
+export interface ListedSubject {
 	type: AccessSubject["type"]
 	id: string
 	name: string
@@ -9,12 +9,12 @@ export interface SettingsSubject {
 }
 
 // the workspace's people and teams as subjects
-export function useSettingsSubjects() {
+export function useListedSubjects() {
 	const { fetchOrganization } = useAuthSession()
 	const { fetchAccessGroups } = useAccessGroupAPI()
 	const { t } = useI18n({ useScope: "global" })
 
-	const people = computed<SettingsSubject[]>(
+	const people = computed<ListedSubject[]>(
 		() =>
 			fetchOrganization.state.value.data?.data?.members.map((m) => ({
 				type: "user",
@@ -25,21 +25,21 @@ export function useSettingsSubjects() {
 			})) ?? [],
 	)
 	// a person who left the workspace is not counted in their teams
-	const teams = computed<SettingsSubject[]>(
+	const teams = computed<ListedSubject[]>(
 		() =>
 			fetchAccessGroups.data.value?.map((g) => ({
 				type: "group",
 				id: g.id,
 				name: g.name,
 				image: g.image,
-				description: t("settings.workspace.editors.team-description", {
+				description: t("access.team-description", {
 					count: people.value.filter((p) => g.userIds.includes(p.id)).length,
 				}),
 			})) ?? [],
 	)
 
 	// a subject that left the workspace has no entry, so it is skipped
-	function resolve(subjects: AccessSubject[]): SettingsSubject[] {
+	function resolve(subjects: AccessSubject[]): ListedSubject[] {
 		return subjects.flatMap((s) => {
 			const found = (s.type === "group" ? teams : people).value.find(
 				(candidate) => candidate.id === s.id,

@@ -24,6 +24,7 @@ const TEAM: AccessGroup = {
 	id: "team1".padEnd(20, "0"),
 	organizationId: "org-1",
 	name: "Platform",
+	image: null,
 	userIds: ["u1"],
 	createdAt: "2026-11-14T00:00:00Z",
 	updatedAt: "2026-11-14T00:00:00Z",

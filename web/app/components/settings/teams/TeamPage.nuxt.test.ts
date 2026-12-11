@@ -1,6 +1,6 @@
 import { mountSuspended } from "@nuxt/test-utils/runtime"
 import type { DOMWrapper } from "@vue/test-utils"
-import { setResponseStatus } from "h3"
+import { createError, setResponseHeader, setResponseStatus } from "h3"
 import { afterEach, beforeEach, describe, it, vi } from "vitest"
 import { defineComponent, h } from "vue"
 import { toast } from "vue-sonner"
@@ -34,6 +34,7 @@ const TEAM: AccessGroup = {
 	id: "team1".padEnd(20, "0"),
 	organizationId: "org-1",
 	name: "Payments",
+	image: null,
 	userIds: ["u2", "u3"],
 	createdAt: "2026-11-21T00:00:00Z",
 	updatedAt: "2026-11-21T00:00:00Z",
@@ -332,14 +333,39 @@ describe("<TeamPage>", { concurrent: false }, () => {
 				.toContain("rounded-lg")
 		})
 
-		it("warns that the picture cannot be changed yet", async ({ expect }) => {
-			const wrapper = await mountPage()
-			const input = wrapper.get<HTMLInputElement>("input[type='file']")
-			Object.defineProperty(input.element, "files", {
-				value: [new File(["png"], "team.png", { type: "image/png" })],
-			})
+		it("uploads a picked picture and reads the teams again", async ({
+			expect,
+		}) => {
+			const uploads = mockEndpoint("PUT", `${TEAM_URL}/image`, (_c, event) => {
+				setResponseHeader(event, "location", `${TEAM_URL}/image?v=1`)
 
-			await input.trigger("change")
+				return null
+			})
+			const groups = mockEndpoint("GET", "/api/access-groups", () => [
+				{ ...TEAM, image: `${TEAM_URL}/image?v=1` },
+				OTHER,
+			])
+			const wrapper = await mountPage()
+			const input = await pickPicture(wrapper)
+			await settleMutations()
+
+			expect.soft(uploads).toHaveLength(1)
+			expect.soft(groups).toHaveLength(2)
+			expect.soft(raisedToasts()).toMatchObject([
+				{
+					type: "success",
+					title: t("settings.teams.success-messages.picture.title"),
+				},
+			])
+			expect.soft(input.element.value).toBe("")
+		})
+
+		it("warns when the picture upload fails", async ({ expect }) => {
+			mockEndpoint("PUT", `${TEAM_URL}/image`, () => {
+				throw createError({ status: 500 })
+			})
+			const wrapper = await mountPage()
+			await pickPicture(wrapper)
 			await settleMutations()
 
 			expect.soft(raisedToasts()).toMatchObject([
@@ -348,7 +374,24 @@ describe("<TeamPage>", { concurrent: false }, () => {
 					title: t("settings.teams.errors.toasts.picture.title"),
 				},
 			])
-			expect.soft(input.element.value).toBe("")
+		})
+
+		it("says why core refused the picture's file", async ({ expect }) => {
+			mockEndpoint("PUT", `${TEAM_URL}/image`, (_c, event) => {
+				setResponseStatus(event, 400)
+
+				return { code: "storage.invalid_content_type" }
+			})
+			const wrapper = await mountPage()
+			await pickPicture(wrapper)
+			await settleMutations()
+
+			expect.soft(raisedToasts()).toMatchObject([
+				{
+					type: "error",
+					title: t("storage-errors.invalid-content-type.title"),
+				},
+			])
 		})
 	})
 
@@ -491,4 +534,14 @@ function pickerNames() {
 	return Array.from(
 		document.body.querySelectorAll("[role='menu'] [role='menuitem']"),
 	).map((el) => el.querySelector(".text-sm")?.textContent.trim())
+}
+
+async function pickPicture(wrapper: Wrapper) {
+	const input = wrapper.get<HTMLInputElement>("input[type='file']")
+	Object.defineProperty(input.element, "files", {
+		value: [new File(["png"], "team.png", { type: "image/png" })],
+	})
+	await input.trigger("change")
+
+	return input
 }

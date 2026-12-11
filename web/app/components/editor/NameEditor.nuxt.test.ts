@@ -37,6 +37,7 @@ import {
 	renderedIconNames,
 	seedAuthOrganization,
 	seedAuthSession,
+	seedPageRole,
 	settleMutations,
 	t,
 	WAIT_FOR_OPTIONS,
@@ -200,6 +201,7 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		vi.mocked(toast.custom).mockReset()
 		useEditorMeta().setEditable(true)
 		useEditorStore().updateActiveDocumentId(DOCUMENT_ID)
+		seedPageRole(DOCUMENT_ID, "admin")
 		useEditorStore().updateActiveBranchId(BRANCH_ID)
 		useEditorStore().updateTargetBranchId(TARGET_BRANCH_ID)
 		useEditorStore().setBranchReviewableActionsActive(false)
@@ -911,6 +913,41 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		expect(wrapper.text()).toContain(
 			t("editor.name-editor.review-workflow.merge.title"),
 		)
+	})
+
+	it("offers a viewer of the page only the approval", async ({ expect }) => {
+		useEditorStore().setBranchReviewableActionsActive(true)
+		seedPageRole(DOCUMENT_ID, "viewer")
+		const wrapper = await mountEditor()
+
+		expect
+			.soft(
+				findButtonByText(
+					wrapper,
+					t("editor.name-editor.review-workflow.approve.title"),
+				).exists(),
+			)
+			.toBe(true)
+		expect
+			.soft(
+				wrapper
+					.findAll("button")
+					.some((b) =>
+						b
+							.text()
+							.includes(t("editor.name-editor.review-workflow.merge.title")),
+					),
+			)
+			.toBe(false)
+		expect
+			.soft(
+				wrapper
+					.find(
+						"[data-slot='button-group'] [data-slot='dropdown-menu-trigger']",
+					)
+					.exists(),
+			)
+			.toBe(false)
 	})
 
 	it("merges the branch", async ({ expect }) => {

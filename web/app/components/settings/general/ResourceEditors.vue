@@ -1,6 +1,9 @@
 <script lang="ts" setup>
 import { showRequestErrorToast, showToastMessage } from "../../toast"
-import { type SettingsSubject, useSettingsSubjects } from "../subject"
+import {
+	type ListedSubject,
+	useListedSubjects,
+} from "~/components/access/subject"
 
 const props = defineProps<{
 	resource: AccessResource
@@ -9,7 +12,7 @@ const props = defineProps<{
 const { t } = useI18n({ useScope: "global" })
 const { canRoleManage, fetchOrganization } = useAuthSession()
 const { fetchResourceManagers, updateResourceManagers } = useAccessAPI()
-const { people, teams, resolve } = useSettingsSubjects()
+const { people, teams, resolve } = useListedSubjects()
 const isDesktop = useMediaQuery("(min-width: 768px)")
 
 const managers = computed(
@@ -31,13 +34,13 @@ const candidates = computed(() => {
 	)
 })
 
-function isEditor(subject: SettingsSubject) {
+function isEditor(subject: ListedSubject) {
 	return managers.value.some(
 		(m) => m.type === subject.type && m.id === subject.id,
 	)
 }
 
-async function addEditor(subject: SettingsSubject) {
+async function addEditor(subject: ListedSubject) {
 	await changeEditors(
 		[...managers.value, { type: subject.type, id: subject.id }],
 		t(`settings.workspace.editors.${props.resource}.added`, {
@@ -46,7 +49,7 @@ async function addEditor(subject: SettingsSubject) {
 	)
 }
 
-async function removeEditor(subject: SettingsSubject) {
+async function removeEditor(subject: ListedSubject) {
 	await changeEditors(
 		managers.value.filter(
 			(m) => m.type !== subject.type || m.id !== subject.id,
@@ -81,7 +84,7 @@ async function changeEditors(next: AccessSubject[], message: string) {
 		<SettingsSectionLabel :count="editors.length">
 			{{ $t(`settings.workspace.editors.${props.resource}.title`) }}
 			<template v-if="canRoleManage" #action>
-				<SettingsSubjectPicker
+				<AccessSubjectPicker
 					:subjects="candidates"
 					:placeholder="$t('settings.workspace.editors.search-placeholder')"
 					@select="addEditor"
@@ -99,7 +102,7 @@ async function changeEditors(next: AccessSubject[], message: string) {
 								: $t("settings.workspace.editors.add-button-short")
 						}}
 					</ShadcnUiButton>
-				</SettingsSubjectPicker>
+				</AccessSubjectPicker>
 			</template>
 		</SettingsSectionLabel>
 		<SettingsSubjectList

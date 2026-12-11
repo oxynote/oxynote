@@ -1,16 +1,16 @@
 import { mountSuspended } from "@nuxt/test-utils/runtime"
 import { describe, it } from "vitest"
-import type { SettingsSubject } from "./subject"
+import type { ListedSubject } from "~/components/access/subject"
 import SubjectList from "./SubjectList.vue"
 import { findButtonByText } from "../test-helpers"
 
-const TEAM: SettingsSubject = {
+const TEAM: ListedSubject = {
 	type: "group",
 	id: "g1",
 	name: "Platform",
 	description: "Team, 4 people",
 }
-const PERSON: SettingsSubject = {
+const PERSON: ListedSubject = {
 	type: "user",
 	id: "u1",
 	name: "ada",

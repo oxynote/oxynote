@@ -20,8 +20,10 @@ import {
 	refuseForRole,
 	seedAuthOrganization,
 	seedCapabilities,
+	seedPageRole,
 	seedPersistentState,
 	settleMutations,
+	stubViewportMatches,
 	t,
 	teleportedButton,
 	WAIT_FOR_OPTIONS,
@@ -89,9 +91,10 @@ function mountHeader(props: Record<string, unknown> = {}) {
 async function openOptionsMenu(
 	wrapper: Awaited<ReturnType<typeof mountHeader>>,
 ) {
-	const triggers = wrapper.findAll("[data-slot='dropdown-menu-trigger']")
-
-	await at(triggers, triggers.length - 1).trigger("click")
+	await findButtonByText(
+		wrapper,
+		t("editor.navbar.open-document-options"),
+	).trigger("click")
 }
 
 function menuItemTexts() {
@@ -122,6 +125,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 
 		const editorStore = useEditorStore()
 		editorStore.activeDocumentId = DOC_ID
+		seedPageRole(DOC_ID, "admin")
 		editorStore.activeBranchId = MAIN_BRANCH
 		editorStore.mappedDefaultBranchId = MAIN_BRANCH
 		editorStore.aiAssistantOpen = false
@@ -656,4 +660,103 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 			),
 		).toBe("0px")
 	})
+
+	it("opens the page access next to the options menu on a wide screen", async ({
+		expect,
+	}) => {
+		stubViewportMatches(true)
+		mainOnly()
+		const rules = mockEndpoint(
+			"GET",
+			`/api/documents/${DOC_ID}/access/rules`,
+			() => accessRules(),
+		)
+		const wrapper = await mountHeader()
+		await openOptionsMenu(wrapper)
+
+		menuItem(t("editor.navbar.document-options.access.title")).click()
+		await settleMutations()
+
+		expect
+			.soft(
+				document.body.querySelector("[data-slot='popover-content']")
+					?.textContent,
+			)
+			.toContain(t("access.page.description"))
+		expect
+			.soft(document.body.querySelector("[data-slot='sheet-content']"))
+			.toBeNull()
+		expect.soft(rules).toHaveLength(1)
+	})
+
+	it("opens the page access as a sheet on a narrow screen", async ({
+		expect,
+	}) => {
+		stubViewportMatches(false)
+		mainOnly()
+		mockEndpoint("GET", `/api/documents/${DOC_ID}/access/rules`, () =>
+			accessRules(),
+		)
+		const wrapper = await mountHeader()
+		await openOptionsMenu(wrapper)
+
+		menuItem(t("editor.navbar.document-options.access.title")).click()
+		await settleMutations()
+
+		expect
+			.soft(
+				document.body.querySelector("[data-slot='sheet-content']")?.textContent,
+			)
+			.toContain(t("access.page.description"))
+		expect
+			.soft(document.body.querySelector("[data-slot='popover-content']"))
+			.toBeNull()
+	})
+
+	it("offers a page viewer only the access and a copy", async ({ expect }) => {
+		mainOnly()
+		seedTree("viewer", "viewer")
+		const wrapper = await mountHeader()
+		await openOptionsMenu(wrapper)
+
+		expect(menuItemTexts()).toEqual([
+			t("editor.navbar.document-options.access.title"),
+			t("editor.navbar.document-options.duplicate.title"),
+		])
+	})
 })
+
+function accessRules(): DocumentAccessRules {
+	return {
+		sourceDocumentId: DOC_ID,
+		inherited: false,
+		everyone: "editor",
+		grants: [],
+		canManage: true,
+	}
+}
+
+// the open page sits below a parent, each with the reader's role on it
+function seedTree(parentRole: DocumentRole, role: DocumentRole) {
+	seedQueryData(
+		["documents", "tree"],
+		[
+			{
+				id: "parent".padEnd(20, "0"),
+				documentName: "Handbook",
+				icon: "lucide:file",
+				protected: false,
+				role: parentRole,
+				children: [
+					{
+						id: DOC_ID,
+						documentName: "Runbook",
+						icon: "lucide:file",
+						protected: false,
+						role: role,
+					},
+				],
+			},
+		],
+	)
+}

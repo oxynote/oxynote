@@ -33,8 +33,13 @@ const fetchTargetBranchReviewers = useFetchBranchReviewers(
 )
 
 const wsState = useWebSocketStateStore()
+const { canEditPage } = useActiveDocumentRole()
 let unsubWsReviewersChange: (() => void) | null | undefined = null
 
+// only an editor of the page asks for reviews or takes a request back
+const canManageReviewers = computed(
+	() => editorStore.branchReviewableActionsActive && canEditPage.value,
+)
 // reviewers that have approved the branch or are invited to review (but
 // haven't approved yet)
 const participatingReviewers = computed<ReviewerEntry[]>(() => {
@@ -205,10 +210,7 @@ async function handleRemoveInvite(reviewer: ReviewerEntry) {
 
 <template>
 	<ShadcnUiPopover
-		v-if="
-			editorStore.branchReviewableActionsActive ||
-			participatingReviewers.length > 0
-		"
+		v-if="canManageReviewers || participatingReviewers.length > 0"
 	>
 		<ShadcnUiPopoverTrigger as-child>
 			<div class="flex">
@@ -255,7 +257,7 @@ async function handleRemoveInvite(reviewer: ReviewerEntry) {
 								</span>
 							</div>
 							<ShadcnUiButton
-								v-if="editorStore.branchReviewableActionsActive"
+								v-if="canManageReviewers"
 								size="icon-xsm"
 								variant="ghost-plain"
 								class="text-muted-foreground"
@@ -303,7 +305,7 @@ async function handleRemoveInvite(reviewer: ReviewerEntry) {
 								</span>
 							</div>
 							<ShadcnUiButton
-								v-if="editorStore.branchReviewableActionsActive"
+								v-if="canManageReviewers"
 								size="icon-xsm"
 								variant="ghost-plain"
 								class="text-muted-foreground"
@@ -321,7 +323,7 @@ async function handleRemoveInvite(reviewer: ReviewerEntry) {
 						</li>
 					</ul>
 				</div>
-				<template v-if="editorStore.branchReviewableActionsActive">
+				<template v-if="canManageReviewers">
 					<ShadcnUiDropdownMenuSeparator
 						v-if="participatingReviewers.length"
 						class="-mx-2 my-0"

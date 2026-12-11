@@ -714,9 +714,6 @@
 				"add-button": "Add people or teams",
 				"add-button-short": "Add",
 				"search-placeholder": "Search people or teams",
-				"teams-group": "Teams",
-				"people-group": "People",
-				"team-description": "Team, {count} person | Team, {count} people",
 				"remove-screen-reader-hint": "Remove {name}",
 				"errors": {
 					"toasts": {
@@ -1089,7 +1086,6 @@
 			"summary": "{count} person, created {date} | {count} people, created {date}",
 			"picture-label": "Team picture",
 			"picture-description": "Recommended size is 256x256px",
-			"picture-alt": "Team picture",
 			"picture-change-screen-reader-hint": "Change team picture",
 			"name-label": "Name",
 			"name-description": "The name used to refer to this team",
@@ -1098,7 +1094,6 @@
 			"add-people-button": "Add people",
 			"search-people-placeholder": "Search people",
 			"no-people": "No people in this team yet",
-			"no-results": "No matches",
 			"remove-person-screen-reader-hint": "Remove {name} from the team",
 			"danger-zone-title": "Danger Zone",
 			"deletion-label": "Delete team",

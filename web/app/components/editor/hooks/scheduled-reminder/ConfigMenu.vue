@@ -22,6 +22,7 @@ const emit = defineEmits<{
 
 const { t, d, locale } = useI18n({ useScope: "global" })
 const { isEditable, isReadOnlyOrDiff } = useEditorMeta()
+const { canEditPage } = useActiveDocumentRole()
 const actions = useHookActions({
 	type: DocumentHookType.ScheduledReminder,
 	nodeId: () => props.nodeId,
@@ -113,10 +114,14 @@ const noticeWhen = computed(() => {
 
 	return null
 })
-// a reader who cannot pick a new date renews a triggered reminder by its
-// own preset. A custom date has no preset to renew by
+// an editor of the page who cannot pick a new date, such as on a protected
+// branch, renews a triggered reminder by its own preset. A custom date has
+// no preset to renew by
 const remindAgainLabel = computed(() =>
-	isTriggered.value && storedPreset.value && !isEditable.value
+	isTriggered.value &&
+	storedPreset.value &&
+	!isEditable.value &&
+	canEditPage.value
 		? t(
 				`editor.hooks.scheduled-reminder.remind-again-options.${storedPreset.value}`,
 			)

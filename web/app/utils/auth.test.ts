@@ -130,6 +130,22 @@ describe("isRoleRefusal", () => {
 			expected: true,
 		},
 		{
+			name: "recognizes a 403 that names the page role",
+			input: {
+				statusCode: 403,
+				data: { code: "document_access.insufficient_role" },
+			},
+			expected: true,
+		},
+		{
+			name: "recognizes a 403 that refuses a delete below a page",
+			input: {
+				statusCode: 403,
+				data: { code: "document_access.restricted_subtree" },
+			},
+			expected: true,
+		},
+		{
 			name: "rejects a 403 with another code",
 			input: { statusCode: 403, data: { code: "document.branch_protected" } },
 			expected: false,

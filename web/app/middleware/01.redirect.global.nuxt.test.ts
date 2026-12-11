@@ -53,7 +53,12 @@ function route(overrides: {
 function arrange(opts: {
 	session?: Session
 	orgSlug?: string
-	docTree?: { id: string; documentName: string }[]
+	docTree?: {
+		id: string
+		documentName: string
+		role?: DocumentRole
+		children?: { id: string; documentName: string }[]
+	}[]
 }) {
 	const fetchAuthSession = {
 		refresh: vi
@@ -351,6 +356,30 @@ describe("01.redirect.global", { concurrent: false }, () => {
 				docTree: [
 					{ id: DOC_ID, documentName: "My Doc" },
 					{ id: "bbbbbbbbbbbbbbbbbbbb", documentName: "Other Doc" },
+				],
+			})
+			const result = await redirectMiddleware(route({ path: "/" }), route({}))
+
+			expect(result).toBe("navigated")
+			expect(navigateToMock).toHaveBeenCalledExactlyOnceWith(
+				`/My-Org/My-Doc-${DOC_ID}`,
+				{ replace: true },
+			)
+		})
+
+		it("redirects to the closest page below a hidden first page", async ({
+			expect,
+		}) => {
+			arrange({
+				session: { activeOrganizationId: "org1" },
+				orgSlug: "My Org",
+				docTree: [
+					{
+						id: "bbbbbbbbbbbbbbbbbbbb",
+						documentName: "",
+						role: "hidden",
+						children: [{ id: DOC_ID, documentName: "My Doc" }],
+					},
 				],
 			})
 			const result = await redirectMiddleware(route({ path: "/" }), route({}))

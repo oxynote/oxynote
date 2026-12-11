@@ -17,6 +17,7 @@ import {
 	clearTeleportedOverlays,
 	menuItem,
 	openSubMenu,
+	seedPageRole,
 	t,
 } from "~/components/test-helpers"
 
@@ -30,6 +31,7 @@ vi.mock("vue-sonner", () => ({
 const COPY_LINK = "editor.drag-handle.options.copy-link"
 const DUPLICATE = "editor.drag-handle.options.default.duplicate-block"
 const ADD_COMMENT = "editor.drag-handle.options.add-node-comment"
+const DOC_ID = "doc".padEnd(20, "0")
 const OPEN_COMMENT = "editor.drag-handle.options.open-node-comment"
 const DELETE = "editor.drag-handle.options.delete-block"
 const WIDTH = "editor.drag-handle.options.grid-item.width"
@@ -149,6 +151,8 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 		useEditorMeta().setEditable(true)
 		useEditorStore().setReviewableDiffActive(false)
 		useEditorStore().setBranchReviewableActionsActive(false)
+		useEditorStore().updateActiveDocumentId(DOC_ID)
+		seedPageRole(DOC_ID, "admin")
 	})
 
 	afterEach(clearTeleportedOverlays)
@@ -174,6 +178,28 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 		await mountCoreMenu(editor, block("paragraph", { uid: "block-1" }))
 
 		expect(menuLabels()).toEqual([t(COPY_LINK), t(ADD_COMMENT)])
+	})
+
+	it("offers a viewer of the page no comment action in read mode", async ({
+		expect,
+	}) => {
+		useEditorMeta().setEditable(false)
+		useEditorStore().setBranchReviewableActionsActive(true)
+		seedPageRole(DOC_ID, "viewer")
+		const { editor } = makeMenuEditor()
+		await mountCoreMenu(editor, block("paragraph", { uid: "block-1" }))
+
+		expect(menuLabels()).toEqual([t(COPY_LINK)])
+	})
+
+	it("offers a viewer of the page no comment action in an editable editor", async ({
+		expect,
+	}) => {
+		seedPageRole(DOC_ID, "viewer")
+		const { editor } = makeMenuEditor()
+		await mountCoreMenu(editor, block("paragraph", { uid: "block-1" }))
+
+		expect(menuLabels()).not.toContain(t(ADD_COMMENT))
 	})
 
 	it("offers no comment action while comments are not allowed", async ({
