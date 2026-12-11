@@ -99,13 +99,32 @@ function truncToDecimals(num: number, decimals: number | null) {
 		}
 	}
 
-	// toFixed throws above 100 digits. Values that small print in exponent
-	// form anyway.
-	if (decimals > 100) {
+	return roundDecimal(num, decimals)
+}
+
+// Moves the decimal point of n by e places using its shortest exponent form,
+// so there is no binary artifact and large values never hit "1e+21e-3".
+function shiftDecimal(n: number, e: number) {
+	const [mantissa = "", exp = "0"] = n.toExponential().split("e")
+	return Number(`${mantissa}e${Number(exp) + e}`)
+}
+
+// Rounds on the shortest decimal form, so 1.005 -> 1.01 where toFixed gives
+// 1.00 and 1.5e-7 at 7 places gives 2e-7.
+function roundDecimal(num: number, decimals: number) {
+	if (!Number.isFinite(num)) {
 		return num
 	}
-
-	return parseFloat(num.toFixed(decimals))
+	// A value with no more decimals than requested is already rounded, and
+	// shifting a large one past 2^53 would change its last digit.
+	const [mantissa = "", exp = "0"] = num.toExponential().split("e")
+	const fractionDigits = mantissa.replace(/^-?\d\.?/, "").length - Number(exp)
+	if (fractionDigits <= decimals) {
+		return num
+	}
+	const shifted = shiftDecimal(Math.abs(num), decimals)
+	const rounded = shiftDecimal(Math.round(shifted), -decimals)
+	return num < 0 ? -rounded : rounded
 }
 
 function extractVisualizationData(
@@ -506,9 +525,9 @@ export function yAxisLabelFormatter(
 
 		// misc
 		case VisualizationMiscUnit.Percent0to100:
-			return `${value}%`
+			return `${formatScaledNumber(value)}%`
 		case VisualizationMiscUnit.Percent0to1:
-			return `${value * 100}%`
+			return `${formatScaledNumber(shiftDecimal(value, 2))}%`
 	}
 
 	return formatShortNumber(value)

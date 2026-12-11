@@ -870,12 +870,107 @@ describe("yAxisLabelFormatter", () => {
 	it.for([
 		{ unit: VisualizationMiscUnit.Percent0to100, value: 42, expected: "42%" },
 		{ unit: VisualizationMiscUnit.Percent0to1, value: 0.5, expected: "50%" },
+		{ unit: VisualizationMiscUnit.Percent0to1, value: 0.57, expected: "57%" },
+		{ unit: VisualizationMiscUnit.Percent0to1, value: 0.07, expected: "7%" },
+		{ unit: VisualizationMiscUnit.Percent0to1, value: 0.29, expected: "29%" },
+		{
+			unit: VisualizationMiscUnit.Percent0to100,
+			value: 0.1 + 0.2,
+			expected: "0.3%",
+		},
+		{
+			unit: VisualizationMiscUnit.Percent0to100,
+			value: 12.345678,
+			expected: "12.346%",
+		},
 	])(
 		"renders $value $unit as $expected",
 		({ unit, value, expected }, { expect }) => {
 			expect(yAxisLabelFormatter({ type: unit }, value)).toBe(expected)
 		},
 	)
+
+	it.for([
+		{ unit: VisualizationMiscUnit.Percent0to100, value: 12.345678 },
+		{ unit: VisualizationMiscUnit.Percent0to1, value: 0.12345678 },
+	])(
+		"applies the configured decimal count to $unit",
+		({ unit, value }, { expect }) => {
+			expect(yAxisLabelFormatter({ type: unit }, value, 2)).toBe("12.35%")
+		},
+	)
+
+	it.for([
+		{
+			unit: VisualizationMiscUnit.Percent0to1,
+			value: 0.145,
+			decimals: 0,
+			expected: "15%",
+		},
+		{
+			unit: VisualizationMiscUnit.Percent0to100,
+			value: 1.005,
+			decimals: 2,
+			expected: "1.01%",
+		},
+		{
+			unit: VisualizationMiscUnit.Percent0to100,
+			value: -1.005,
+			decimals: 2,
+			expected: "-1.01%",
+		},
+	])(
+		"rounds $value $unit to $decimals places by decimal rules",
+		({ unit, value, decimals, expected }, { expect }) => {
+			expect(yAxisLabelFormatter({ type: unit }, value, decimals)).toBe(
+				expected,
+			)
+		},
+	)
+
+	it("rounds a time unit midpoint by decimal rules", ({ expect }) => {
+		expect(
+			yAxisLabelFormatter({ type: VisualizationTimeUnit.Seconds }, 1.005, 2),
+		).toBe("1.01 s")
+	})
+
+	it("rounds an exponent-form midpoint by decimal rules", ({ expect }) => {
+		expect(
+			yAxisLabelFormatter(
+				{ type: VisualizationMiscUnit.Percent0to100 },
+				1.5e-7,
+				7,
+			),
+		).toBe("2e-7%")
+	})
+
+	it("rounds a value whose shifted form is large", ({ expect }) => {
+		expect(
+			yAxisLabelFormatter(
+				{ type: VisualizationMiscUnit.Percent0to100 },
+				45.985516687982596,
+				14,
+			),
+		).toBe("45.9855166879826%")
+	})
+
+	it("keeps every digit of a value too large to hold more decimals", ({
+		expect,
+	}) => {
+		expect(
+			yAxisLabelFormatter(
+				{ type: VisualizationMiscUnit.Percent0to100 },
+				204657836349.69128,
+				5,
+			),
+		).toBe("204657836349.69128%")
+	})
+
+	it("abbreviates a very large value instead of rendering NaN", ({
+		expect,
+	}) => {
+		expect(yAxisLabelFormatter({}, 1e18)).toBe("1000000T")
+	})
 
 	it("applies the configured decimal count to a scaled value", ({ expect }) => {
 		expect(
