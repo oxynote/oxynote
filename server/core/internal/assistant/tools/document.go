@@ -26,7 +26,7 @@ type listDocuments struct {
 func (listDocuments) Info() Info {
 	return Info{
 		Name:        NameListDocuments,
-		Description: "List the organisation's documents as a tree of {id, name, role, branches: [{id, name, protected, default}], children}. role is yours on the document: viewer reads, editor also writes, admin also moves it. A hidden document is listed without a name or branches, only to place the ones under it. To find a document by title or content, use search_documents instead.",
+		Description: "List the organisation's documents as a tree of {id, name, role, branches: [{id, name, protected, default}], children}. role is yours on the document: viewer reads, editor also writes, admin also moves it. A hidden document is listed with its name but no branches, only to place the ones under it. To find a document by title or content, use search_documents instead.",
 		Properties: map[string]any{
 			"parent_id": map[string]any{"type": "string", "description": "The document whose direct children to list. Without it the whole tree is listed."},
 		},

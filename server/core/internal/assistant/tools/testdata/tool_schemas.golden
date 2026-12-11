@@ -486,7 +486,7 @@
     "name": "list_data_sources"
   },
   "list_documents": {
-    "desc": "List the organisation's documents as a tree of {id, name, role, branches: [{id, name, protected, default}], children}. role is yours on the document: viewer reads, editor also writes, admin also moves it. A hidden document is listed without a name or branches, only to place the ones under it. To find a document by title or content, use search_documents instead.",
+    "desc": "List the organisation's documents as a tree of {id, name, role, branches: [{id, name, protected, default}], children}. role is yours on the document: viewer reads, editor also writes, admin also moves it. A hidden document is listed with its name but no branches, only to place the ones under it. To find a document by title or content, use search_documents instead.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {
