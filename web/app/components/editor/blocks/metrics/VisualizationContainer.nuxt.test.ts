@@ -490,6 +490,57 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		expect(axisState()).toBe("81:100")
 	})
 
+	it("keeps expanded percentage bounds when only the legend format changes", async ({
+		expect,
+	}) => {
+		mockEndpoint("GET", QUERY_URL, () => seriesResult(138))
+		const config = metricConfig({
+			unit: {
+				type: VisualizationMiscUnit.Percent0to100,
+				custom: null,
+			},
+		})
+		const wrapper = await mountContainer(config, {}, chartProbeStubs)
+		const axisState = () => wrapper.get('[data-test="axis-maximum"]').text()
+
+		await vi.waitFor(() => {
+			expect(axisState()).toBe("139:140")
+		}, WAIT_FOR_OPTIONS)
+
+		const queryEntry = runInApp(() =>
+			useQueryCache()
+				.getEntries()
+				.find(
+					({ key }) =>
+						key[0] === "generic-query" &&
+						key[1] === DATA_SOURCE_ID &&
+						key[2] === "queries" &&
+						key[3] === "up",
+				),
+		)
+		if (!queryEntry) {
+			throw new Error("Expected to find the active query result")
+		}
+
+		seedQueryData(queryEntry.key, [seriesResult(80)])
+		await flushPromises()
+		expect(axisState()).toBe("81:140")
+
+		await wrapper.setProps({
+			config: {
+				...config,
+				queries:
+					config.queries?.map((query) => ({
+						...query,
+						legendFormat: "{{instance}}",
+					})) ?? [],
+			},
+		})
+		await flushPromises()
+
+		expect(axisState()).toBe("81:140")
+	})
+
 	it("draws a line chart from the returned series", async ({ expect }) => {
 		mockEndpoint("GET", QUERY_URL, () => seriesResult())
 		const wrapper = await mountContainer(metricConfig({ title: "Requests" }))

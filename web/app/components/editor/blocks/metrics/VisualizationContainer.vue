@@ -491,7 +491,8 @@ watch(
 	[
 		chartScope,
 		() => props.config.dataSourceId,
-		() => props.config.queries,
+		() =>
+			JSON.stringify(props.config.queries?.map(({ query }) => query) ?? null),
 		() => props.config.visualizationType,
 		() => props.config.unit.type,
 		() => props.config.axisBounds.min,
@@ -500,7 +501,7 @@ watch(
 	() => {
 		rememberedPercentageAxisBounds.value = undefined
 	},
-	{ deep: true, flush: "sync" },
+	{ flush: "sync" },
 )
 
 // labels series the query gave no legend format for, counting up per
