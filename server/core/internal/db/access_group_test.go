@@ -6,6 +6,7 @@ import (
 	"time"
 
 	sq "github.com/Masterminds/squirrel"
+	"github.com/guregu/null/v5"
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/access/group"
@@ -117,6 +118,7 @@ func Test_agent_InsertAccessGroup(t *testing.T) {
 			g, err := group.NewGroup(group.Input{Name: "Writers"}, org)
 			require.NoError(t, err)
 
+			g.Image = null.StringFrom("http://test.com/image")
 			g.CreatedAt = g.CreatedAt.Truncate(time.Microsecond)
 			g.UpdatedAt = g.CreatedAt
 
@@ -381,6 +383,78 @@ func Test_agent_UpdateAccessGroup(t *testing.T) {
 			}
 
 			err := db.UpdateAccessGroup(ctx, c.Group)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			res, err := db.FetchAccessGroup(t.Context(), c.Result.ID, c.Result.OrganizationID)
+			require.NoError(t, err)
+			assert.Equal(t, c.Result, *res)
+		})
+	}
+}
+
+func Test_agent_UpdateAccessGroupImage(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		ID               xid.ID
+		OrganizationID   string
+		Result           group.Group
+		Err              error
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			g := prepAccessGroup(t, db, org, "Writers")
+
+			return tcase{
+				CancelledContext: true,
+				ID:               g.ID,
+				OrganizationID:   org,
+				Result:           g,
+				Err:              assert.AnError,
+			}
+		},
+		"Group of another organization": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			other, _ := prepAccessGroupOrganization(t, db, 0)
+			g := prepAccessGroup(t, db, other, "Writers")
+
+			return tcase{
+				ID:             g.ID,
+				OrganizationID: org,
+				Result:         g,
+				Err:            errutil.ErrNotFound,
+			}
+		},
+		"Successful update": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			g := prepAccessGroup(t, db, org, "Writers", users[0])
+			upd := g
+			upd.Image = null.StringFrom("http://test.com/image")
+
+			return tcase{
+				ID:             g.ID,
+				OrganizationID: org,
+				Result:         upd,
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			err := db.UpdateAccessGroupImage(ctx, c.ID, c.OrganizationID, "http://test.com/image")
 			testutil.AssertEqualError(t, c.Err, err)
 
 			res, err := db.FetchAccessGroup(t.Context(), c.Result.ID, c.Result.OrganizationID)

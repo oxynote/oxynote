@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
-import { createGroup, setMembers } from "../helpers/access"
+import { createGroup, PNG, putGroupImage, setMembers } from "../helpers/access"
 import { coreURL, userId } from "../helpers/api"
 import { joinAsSecondUser } from "../helpers/collaboration"
 import { t } from "../helpers/i18n"
@@ -49,6 +49,31 @@ test.describe("access groups", () => {
 		]
 		expect(await groups(page)).toEqual(expected)
 		expect(await groups(member.page)).toEqual(expected)
+
+		await member.context.close()
+	})
+
+	test("serves a group's image to its organization's members", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		await signUpWithWorkspace(page, request)
+		const member = await joinAsSecondUser(browser, page, request)
+		const writers = await createGroup(page, "Writers")
+		const upload = await putGroupImage(page, writers)
+
+		expect(upload.status()).toBe(201)
+
+		const listed = await member.page.request.get(coreURL("/api/access-groups"))
+		const [group] = (await listed.json()) as { image: string | null }[]
+		expect(group?.image).toBe(upload.headers().location)
+
+		const image = await member.page.request.get(
+			coreURL(`/api/access-groups/${writers}/image`),
+		)
+		expect(image.status()).toBe(200)
+		expect(await image.body()).toEqual(PNG)
 
 		await member.context.close()
 	})

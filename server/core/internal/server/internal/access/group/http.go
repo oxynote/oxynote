@@ -10,6 +10,8 @@ import (
 
 	groupCore "github.com/oxynote/oxynote/server/core/internal/access/group"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
+	"github.com/oxynote/oxynote/server/core/internal/storage"
+	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
 	"github.com/oxynote/oxynote/server/core/pkg/logutil"
 	"github.com/rs/xid"
@@ -19,21 +21,35 @@ import (
 type Handler struct {
 	log         *slog.Logger
 	db          DB
+	storer      Storer
 	realtime    ConnectionResetter
 	tree        TreeNotifier
 	tags        TagNotifier
 	maintainers MaintainersNotifier
+	publicURL   string
 }
 
-// NewHandler creates a new access group handling instance.
-func NewHandler(log *slog.Logger, db DB, realtime ConnectionResetter, tree TreeNotifier, tags TagNotifier, maintainers MaintainersNotifier) *Handler {
+// NewHandler creates a new access group handling instance. publicURL is
+// the origin the Location of an image is built on.
+func NewHandler(
+	log *slog.Logger,
+	db DB,
+	storer Storer,
+	realtime ConnectionResetter,
+	tree TreeNotifier,
+	tags TagNotifier,
+	maintainers MaintainersNotifier,
+	publicURL string,
+) *Handler {
 	return &Handler{
 		log:         log.With("component", "access-group-handler"),
 		db:          db,
+		storer:      storer,
 		realtime:    realtime,
 		tree:        tree,
 		tags:        tags,
 		maintainers: maintainers,
+		publicURL:   publicURL,
 	}
 }
 
@@ -199,11 +215,121 @@ func (h *Handler) DeleteAccessGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// the group is gone, so a failure only leaves its image behind.
+	if g.Image.Valid {
+		if err = h.storer.Delete(r.Context(), groupCore.ImageFolder(session.ActiveOrganizationID), id.String()); err != nil {
+			logutil.Critical(h.log, err).Error("cannot delete access group image")
+		}
+	}
+
 	h.resetUserConnections(r.Context(), g.UserIDs)
 	h.notifyListChange(session.ActiveOrganizationID)
 	h.maintainers.NotifyMaintainersChange(r.Context(), session.ActiveOrganizationID, maintained...)
 
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
+}
+
+// UploadAccessGroupImage handles the upload of an access group's image.
+func (h *Handler) UploadAccessGroupImage(w http.ResponseWriter, r *http.Request) {
+	session, ok := auth.RequireSession(h.log, w, r)
+	if !ok {
+		return
+	}
+
+	id, err := httpserver.ExtractNamedID(r, "groupId")
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	if _, err = h.db.FetchAccessGroup(r.Context(), id, session.ActiveOrganizationID); err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	file, err := httpserver.FormFile(w, r, "image", storage.ImagePolicy.MaxUploadBytes(), storage.ErrSizeLimitExceeded)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+	defer file.Close() //nolint:errcheck // error provides no meaningful info
+
+	data, contentType, err := storage.ReadObject(file, storage.ImagePolicy)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	folder := groupCore.ImageFolder(session.ActiveOrganizationID)
+
+	if err = h.storer.Upload(r.Context(), folder, id.String(), data, contentType); err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	imageLocation := httpserver.CacheBust(h.publicURL + groupCore.ImagePath(id))
+
+	err = h.db.UpdateAccessGroupImage(r.Context(), id, session.ActiveOrganizationID, imageLocation)
+	if err != nil {
+		derr := h.storer.Delete(r.Context(), folder, id.String())
+		if derr != nil {
+			h.log.Error("deleting object after DB failure", slog.String("error", derr.Error()))
+		}
+
+		httpserver.RespondError(h.log, w, err)
+
+		return
+	}
+
+	httpserver.Respond(
+		h.log,
+		w,
+		nil,
+		http.StatusCreated,
+		httpserver.LocationHeader(imageLocation),
+	)
+}
+
+// RetrieveAccessGroupImage handles the retrieval of an access group's
+// image.
+func (h *Handler) RetrieveAccessGroupImage(w http.ResponseWriter, r *http.Request) {
+	session, ok := auth.RequireSession(h.log, w, r)
+	if !ok {
+		return
+	}
+
+	id, err := httpserver.ExtractNamedID(r, "groupId")
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	if _, err = h.db.FetchAccessGroup(r.Context(), id, session.ActiveOrganizationID); err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	obj, found, err := h.storer.Retrieve(r.Context(), groupCore.ImageFolder(session.ActiveOrganizationID), id.String())
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	if !found {
+		httpserver.RespondError(h.log, w, errutil.ErrNotFound)
+		return
+	}
+
+	defer obj.Body.Close() //nolint:errcheck // error provides no meaningful info
+
+	httpserver.ServeObject(
+		h.log,
+		w,
+		r,
+		obj.ETag,
+		obj.ContentType,
+		obj.Body,
+	)
 }
 
 // resetUserConnections drops every document connection of the users whose
@@ -250,6 +376,9 @@ type DB interface {
 	// DeleteAccessGroup should delete an access group and its memberships.
 	DeleteAccessGroup(ctx context.Context, id xid.ID, organizationID string) error
 
+	// UpdateAccessGroupImage should point an access group at its image.
+	UpdateAccessGroupImage(ctx context.Context, id xid.ID, organizationID, image string) error
+
 	// FetchGroupMaintainedDocumentIDs should retrieve the documents whose
 	// rules make an access group a maintainer.
 	FetchGroupMaintainedDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
@@ -292,4 +421,20 @@ type TagNotifier interface {
 	// NotifyTreeChange should tell subscribers that the tag tree of
 	// organizationID changed.
 	NotifyTreeChange(organizationID string)
+}
+
+// Storer stores, serves and deletes the images of access groups.
+//
+//go:generate ../../../../../scripts/codegen/mock -t internal Storer storer
+type Storer interface {
+	// Upload should store the object's bytes under the given content
+	// type.
+	Upload(ctx context.Context, folder, id string, data []byte, contentType string) error
+
+	// Retrieve should return the object stored under the id, and whether
+	// it exists.
+	Retrieve(ctx context.Context, folder, id string) (*storage.ObjectInfo, bool, error)
+
+	// Delete should delete the object stored under the id.
+	Delete(ctx context.Context, folder, id string) error
 }

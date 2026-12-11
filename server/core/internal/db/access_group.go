@@ -21,6 +21,7 @@ func (a *agent) InsertAccessGroup(ctx context.Context, g group.Group) error {
 			"id":                 g.ID,
 			"fk_organization_id": g.OrganizationID,
 			"name":               g.Name,
+			"image":              g.Image,
 			"created_at":         g.CreatedAt,
 			"updated_at":         g.UpdatedAt,
 		}).
@@ -94,6 +95,33 @@ func (a *agent) UpdateAccessGroup(ctx context.Context, g group.Group) error {
 		Where(sq.Eq{
 			"id":                 g.ID,
 			"fk_organization_id": g.OrganizationID,
+		}).
+		MustSql()
+
+	res, err := a.sql.ExecContext(ctx, q, args...)
+	if err != nil {
+		return err
+	}
+
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if n == 0 {
+		return errutil.ErrNotFound
+	}
+
+	return nil
+}
+
+// UpdateAccessGroupImage points an access group at its image.
+func (a *agent) UpdateAccessGroupImage(ctx context.Context, id xid.ID, organizationID, image string) error {
+	q, args := a.builder.Update("access_groups").
+		Set("image", image).
+		Where(sq.Eq{
+			"id":                 id,
+			"fk_organization_id": organizationID,
 		}).
 		MustSql()
 
@@ -390,6 +418,7 @@ func (a *agent) selectAccessGroup(b sq.SelectBuilder, organizationID string) sq.
 		`access_groups.id AS "id"`,
 		`access_groups.fk_organization_id AS "fk_organization_id"`,
 		`access_groups.name AS "name"`,
+		`access_groups.image AS "image"`,
 		`access_groups.created_at AS "created_at"`,
 		`access_groups.updated_at AS "updated_at"`,
 	).From("access_groups").

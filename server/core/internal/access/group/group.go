@@ -3,19 +3,32 @@
 package group
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/strutil"
 	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
 	"github.com/rs/xid"
 )
 
-// _maxGroupNameLength is the most characters a group name holds.
-const _maxGroupNameLength = 64
+const (
+	// _maxGroupNameLength is the most characters a group name holds.
+	_maxGroupNameLength = 64
+
+	// _imageFolderFormat is the storage folder format for the images of
+	// an organization's groups.
+	_imageFolderFormat = "organizations/%s/access-groups/images"
+
+	// ImagePathFormat is the URL path format a group's image is served
+	// under. The router mounts the image routes on it and the rows store
+	// it, so the two must not drift apart.
+	ImagePathFormat = "/api/access-groups/%s/image"
+)
 
 var (
 	// ErrInvalidGroupName is returned when a group is given a name that is
@@ -54,6 +67,10 @@ type Group struct {
 
 	// Name specifies the name of the group.
 	Name string `json:"name" db:"name"`
+
+	// Image specifies the URL the group's image is served under, if it
+	// has one.
+	Image null.String `json:"image" db:"image"`
 
 	// UserIDs specifies the users in the group, in the order they joined
 	// the organization.
@@ -133,4 +150,15 @@ func (inp MembersInput) Users() []string {
 	slices.Sort(userIDs)
 
 	return slices.Compact(userIDs)
+}
+
+// ImageFolder returns the storage folder holding the images of the given
+// organization's groups, each stored under its group's id.
+func ImageFolder(organizationID string) string {
+	return fmt.Sprintf(_imageFolderFormat, organizationID)
+}
+
+// ImagePath returns the URL path the given group's image is served under.
+func ImagePath(id xid.ID) string {
+	return fmt.Sprintf(ImagePathFormat, id)
 }

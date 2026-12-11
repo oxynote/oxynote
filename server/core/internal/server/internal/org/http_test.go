@@ -12,6 +12,7 @@ import (
 
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/access"
+	"github.com/oxynote/oxynote/server/core/internal/access/group"
 	"github.com/oxynote/oxynote/server/core/internal/apps/github"
 	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
@@ -1222,6 +1223,9 @@ func Test_Handler_RetrieveOrganizationLogo(t *testing.T) {
 	}
 }
 
+// _imageGroupID is an access group that has an image.
+var _imageGroupID = xid.New()
+
 func Test_Handler_TeardownOrganization(t *testing.T) {
 	type check func(*testing.T, *DBMock, *TxMock, *SearchQueueMock, *StorerMock, *httptest.ResponseRecorder)
 
@@ -1303,6 +1307,26 @@ func Test_Handler_TeardownOrganization(t *testing.T) {
 
 			assert.Equal(t, "organizations/org2/logo", ff[0].Folder)
 			assert.Equal(t, "org2", ff[0].ID)
+		}
+	}
+
+	wasFetchAccessGroupsCalled := func(count int) check {
+		return func(t *testing.T, db *DBMock, _ *TxMock, _ *SearchQueueMock, _ *StorerMock, _ *httptest.ResponseRecorder) {
+			assert.Len(t, db.FetchAccessGroupsCalls(), count)
+		}
+	}
+
+	hasDeletedGroupImage := func(id xid.ID) check {
+		return func(t *testing.T, db *DBMock, _ *TxMock, _ *SearchQueueMock, storer *StorerMock, _ *httptest.ResponseRecorder) {
+			gg := db.FetchAccessGroupsCalls()
+			require.Len(t, gg, 1)
+			assert.Equal(t, "org2", gg[0].OrganizationID)
+
+			ff := storer.DeleteCalls()
+			require.Len(t, ff, 2)
+			assert.Equal(t, "organizations/org2/logo", ff[0].Folder)
+			assert.Equal(t, "organizations/org2/access-groups/images", ff[1].Folder)
+			assert.Equal(t, id.String(), ff[1].ID)
 		}
 	}
 
@@ -1503,10 +1527,53 @@ func Test_Handler_TeardownOrganization(t *testing.T) {
 				wasCommitCalled(1),
 				wasRollbackCalled(1),
 				wasDeleteCalled(1),
+				wasFetchAccessGroupsCalled(0),
+			),
+		},
+		"Error returned by DB.FetchAccessGroups": {
+			DB: &DBMock{
+				FetchAccessGroupsFunc: func(context.Context, string) ([]group.Group, error) {
+					return nil, assert.AnError
+				},
+			},
+			Tx: &TxMock{},
+			Checks: checks(
+				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
+				wasCommitCalled(1),
+				wasDeleteCalled(1),
+				wasFetchAccessGroupsCalled(1),
+			),
+		},
+		"Error returned by Storer.Delete for a group image": {
+			DB: &DBMock{
+				FetchAccessGroupsFunc: func(context.Context, string) ([]group.Group, error) {
+					return []group.Group{{ID: _imageGroupID, Image: null.StringFrom("loc/image")}}, nil
+				},
+			},
+			Tx: &TxMock{},
+			Storer: &StorerMock{
+				DeleteFunc: func(_ context.Context, folder, _ string) error {
+					if folder == "organizations/org2/logo" {
+						return nil
+					}
+
+					return assert.AnError
+				},
+			},
+			Checks: checks(
+				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
+				wasFetchAccessGroupsCalled(1),
+				hasDeletedGroupImage(_imageGroupID),
 			),
 		},
 		"Successful teardown": {
 			DB: &DBMock{
+				FetchAccessGroupsFunc: func(context.Context, string) ([]group.Group, error) {
+					return []group.Group{
+						{ID: _imageGroupID, Image: null.StringFrom("loc/image")},
+						{ID: xid.New()},
+					}, nil
+				},
 				FetchDocumentHooksByOrganizationIDFunc: func(context.Context, string) ([]hook.Hook, error) {
 					return []hook.Hook{{
 						ID:             xid.New(),
@@ -1530,7 +1597,8 @@ func Test_Handler_TeardownOrganization(t *testing.T) {
 				wasDeleteGithubInstallationsCalled(1),
 				wasCommitCalled(1),
 				wasRollbackCalled(1),
-				wasDeleteCalled(1),
+				wasFetchAccessGroupsCalled(1),
+				hasDeletedGroupImage(_imageGroupID),
 			),
 		},
 	}

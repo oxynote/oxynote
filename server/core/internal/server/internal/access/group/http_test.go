@@ -3,6 +3,7 @@ package group
 import (
 	"bytes"
 	"context"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -10,8 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/guregu/null/v5"
 	groupCore "github.com/oxynote/oxynote/server/core/internal/access/group"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
+	"github.com/oxynote/oxynote/server/core/internal/storage"
+	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
 	"github.com/stretchr/testify/assert"
@@ -25,6 +29,10 @@ func TestMain(m *testing.M) {
 
 // _groupID is the group the path-addressed tests operate on.
 var _groupID = xid.New()
+
+// _testPNG is a data prefix carrying the PNG magic bytes so content
+// sniffing classifies it as an image.
+var _testPNG = append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte{1}, 1024)...)
 
 // serve runs a handler method on a request carrying the body, the group id
 // path parameter and, unless noSession is set, a session in org1.
@@ -47,19 +55,22 @@ func serve(handle http.HandlerFunc, body, groupID string, noSession bool) *httpt
 
 func Test_NewHandler(t *testing.T) {
 	db := &DBMock{}
+	storer := &StorerMock{}
 	realtime := &ConnectionResetterMock{}
 	tree := &TreeNotifierMock{}
 	tags := &TagNotifierMock{}
 	maintainers := &MaintainersNotifierMock{}
-	hdl := NewHandler(slog.New(slog.DiscardHandler), db, realtime, tree, tags, maintainers)
+	hdl := NewHandler(slog.New(slog.DiscardHandler), db, storer, realtime, tree, tags, maintainers, "loc")
 
 	require.NotNil(t, hdl)
 	assert.NotNil(t, hdl.log)
 	assert.Equal(t, db, hdl.db)
+	assert.Equal(t, storer, hdl.storer)
 	assert.Equal(t, realtime, hdl.realtime)
 	assert.Equal(t, tree, hdl.tree)
 	assert.Equal(t, tags, hdl.tags)
 	assert.Equal(t, maintainers, hdl.maintainers)
+	assert.Equal(t, "loc", hdl.publicURL)
 }
 
 func Test_Handler_FetchAccessGroups(t *testing.T) {
@@ -93,6 +104,7 @@ func Test_Handler_FetchAccessGroups(t *testing.T) {
 						ID:             _groupID,
 						OrganizationID: "org1",
 						Name:           "Writers",
+						Image:          null.StringFrom("loc/image"),
 						UserIDs:        []string{"u1", "u2"},
 						CreatedAt:      time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 						UpdatedAt:      time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
@@ -100,7 +112,7 @@ func Test_Handler_FetchAccessGroups(t *testing.T) {
 				},
 			},
 			RespCode: http.StatusOK,
-			RespJSON: `[{"id":"` + _groupID.String() + `","organizationId":"org1","name":"Writers","userIds":["u1","u2"],` +
+			RespJSON: `[{"id":"` + _groupID.String() + `","organizationId":"org1","name":"Writers","image":"loc/image","userIds":["u1","u2"],` +
 				`"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-02T00:00:00Z"}]`,
 			Fetches: 1,
 		},
@@ -336,6 +348,23 @@ func stubGroupDB(fetchErr error) *DBMock {
 	}
 }
 
+// withImage makes the fetched group carry an image.
+func withImage(db *DBMock) *DBMock {
+	fetch := db.FetchAccessGroupFunc
+	db.FetchAccessGroupFunc = func(ctx context.Context, id xid.ID, organizationID string) (*groupCore.Group, error) {
+		g, err := fetch(ctx, id, organizationID)
+		if err != nil {
+			return nil, err
+		}
+
+		g.Image = null.StringFrom("loc/image")
+
+		return g, nil
+	}
+
+	return db
+}
+
 // _maintainedID is a document _groupID maintains.
 var _maintainedID = xid.New()
 
@@ -515,15 +544,18 @@ func Test_Handler_UpdateAccessGroupMembers(t *testing.T) {
 
 func Test_Handler_DeleteAccessGroup(t *testing.T) {
 	cc := map[string]struct {
-		DB        *DBMock
-		NoSession bool
-		GroupID   string
-		RespCode  int
-		RespJSON  string
-		Fetches   int
-		Deletes   int
-		Resets    int
-		Notifies  int
+		DB           *DBMock
+		Storer       *StorerMock
+		NoSession    bool
+		GroupID      string
+		RespCode     int
+		RespJSON     string
+		Fetches      int
+		Deletes      int
+		ImageDeletes int
+		Resets       int
+		Notifies     int
+		Log          string
 	}{
 		"No session in context": {
 			DB:        &DBMock{},
@@ -567,6 +599,32 @@ func Test_Handler_DeleteAccessGroup(t *testing.T) {
 			Fetches:  1,
 			Deletes:  1,
 		},
+		"Error returned by Storer.Delete": {
+			DB: withImage(stubGroupDB(nil)),
+			Storer: &StorerMock{
+				DeleteFunc: func(context.Context, string, string) error {
+					return assert.AnError
+				},
+			},
+			GroupID:      _groupID.String(),
+			RespCode:     http.StatusNoContent,
+			Fetches:      1,
+			Deletes:      1,
+			ImageDeletes: 1,
+			Resets:       1,
+			Notifies:     1,
+			Log:          "cannot delete access group image",
+		},
+		"Successful deletion of a group with an image": {
+			DB:           withImage(stubGroupDB(nil)),
+			GroupID:      _groupID.String(),
+			RespCode:     http.StatusNoContent,
+			Fetches:      1,
+			Deletes:      1,
+			ImageDeletes: 1,
+			Resets:       1,
+			Notifies:     1,
+		},
 		"Successful deletion": {
 			DB:       stubGroupDB(nil),
 			GroupID:  _groupID.String(),
@@ -582,13 +640,21 @@ func Test_Handler_DeleteAccessGroup(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
+			var buf bytes.Buffer
+
+			storer := c.Storer
+			if storer == nil {
+				storer = &StorerMock{}
+			}
+
 			realtime := &ConnectionResetterMock{}
 			tree := &TreeNotifierMock{}
 			tags := &TagNotifierMock{}
 			maintainers := &MaintainersNotifierMock{}
 			hdl := Handler{
-				log:         slog.New(slog.DiscardHandler),
+				log:         slog.New(slog.NewTextHandler(&buf, nil)),
 				db:          c.DB,
+				storer:      storer,
 				realtime:    realtime,
 				tree:        tree,
 				tags:        tags,
@@ -597,6 +663,19 @@ func Test_Handler_DeleteAccessGroup(t *testing.T) {
 			rec := serve(hdl.DeleteAccessGroup, "", c.GroupID, c.NoSession)
 
 			assert.Equal(t, c.RespCode, rec.Code)
+
+			if c.Log != "" {
+				assert.Contains(t, buf.String(), c.Log)
+			}
+
+			dd := storer.DeleteCalls()
+			require.Len(t, dd, c.ImageDeletes)
+
+			if c.ImageDeletes > 0 {
+				assert.Equal(t, "organizations/org1/access-groups/images", dd[0].Folder)
+				assert.Equal(t, _groupID.String(), dd[0].ID)
+			}
+
 			assertMaintainersNotified(t, c.DB, maintainers, c.RespCode == http.StatusNoContent)
 
 			gg := c.DB.FetchAccessGroupCalls()
@@ -632,6 +711,432 @@ func Test_Handler_DeleteAccessGroup(t *testing.T) {
 			assert.Equal(t, "org1", ff[0].OrganizationID)
 			assert.Empty(t, rr[0].DocumentIDs)
 			assert.Equal(t, []string{"u3"}, rr[0].UserIDs)
+		})
+	}
+}
+
+func Test_Handler_UploadAccessGroupImage(t *testing.T) {
+	type check func(*testing.T, *DBMock, *StorerMock, *httptest.ResponseRecorder, string)
+
+	checks := func(cc ...check) []check { return cc }
+
+	hasResp := func(code int, body string) check {
+		return func(t *testing.T, _ *DBMock, _ *StorerMock, rec *httptest.ResponseRecorder, _ string) {
+			testutil.AssertResponse(t, rec, code, body)
+		}
+	}
+
+	hasLog := func(msg string) check {
+		return func(t *testing.T, _ *DBMock, _ *StorerMock, _ *httptest.ResponseRecorder, log string) {
+			assert.Contains(t, log, msg)
+		}
+	}
+
+	wasFetchAccessGroupCalled := func(count int) check {
+		return func(t *testing.T, db *DBMock, _ *StorerMock, _ *httptest.ResponseRecorder, _ string) {
+			ff := db.FetchAccessGroupCalls()
+			require.Len(t, ff, count)
+
+			if count == 0 {
+				return
+			}
+
+			assert.Equal(t, _groupID, ff[0].ID)
+			assert.Equal(t, "org1", ff[0].OrganizationID)
+		}
+	}
+
+	wasUploadCalled := func(count int) check {
+		return func(t *testing.T, _ *DBMock, storer *StorerMock, _ *httptest.ResponseRecorder, _ string) {
+			ff := storer.UploadCalls()
+			require.Len(t, ff, count)
+
+			if count == 0 {
+				return
+			}
+
+			assert.Equal(t, "organizations/org1/access-groups/images", ff[0].Folder)
+			assert.Equal(t, _groupID.String(), ff[0].ID)
+			assert.Equal(t, _testPNG, ff[0].Data)
+			assert.Equal(t, "image/png", ff[0].ContentType)
+		}
+	}
+
+	wasUpdateAccessGroupImageCalled := func(count int) check {
+		return func(t *testing.T, db *DBMock, _ *StorerMock, _ *httptest.ResponseRecorder, _ string) {
+			ff := db.UpdateAccessGroupImageCalls()
+			require.Len(t, ff, count)
+
+			if count == 0 {
+				return
+			}
+
+			assert.Equal(t, _groupID, ff[0].ID)
+			assert.Equal(t, "org1", ff[0].OrganizationID)
+			assert.Regexp(t, `^loc/api/access-groups/`+_groupID.String()+`/image\?v=\d{14}$`, ff[0].Image)
+		}
+	}
+
+	wasDeleteCalled := func(count int) check {
+		return func(t *testing.T, _ *DBMock, storer *StorerMock, _ *httptest.ResponseRecorder, _ string) {
+			ff := storer.DeleteCalls()
+			require.Len(t, ff, count)
+
+			if count == 0 {
+				return
+			}
+
+			assert.Equal(t, "organizations/org1/access-groups/images", ff[0].Folder)
+			assert.Equal(t, _groupID.String(), ff[0].ID)
+		}
+	}
+
+	cc := map[string]struct {
+		DB        *DBMock
+		Storer    *StorerMock
+		NoSession bool
+		GroupID   string
+		NoFile    bool
+		// Content is the multipart file's bytes; nil sends a PNG.
+		Content []byte
+		Checks  []check
+	}{
+		"No session in context": {
+			DB:        &DBMock{},
+			Storer:    &StorerMock{},
+			NoSession: true,
+			GroupID:   _groupID.String(),
+			Checks: checks(
+				hasResp(http.StatusUnauthorized, `{"code":"account.not_authenticated","message":"not authenticated"}`),
+				wasFetchAccessGroupCalled(0),
+				wasUploadCalled(0),
+			),
+		},
+		"Malformed group id": {
+			DB:      &DBMock{},
+			Storer:  &StorerMock{},
+			GroupID: "not-an-xid",
+			Checks: checks(
+				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
+				wasFetchAccessGroupCalled(0),
+				wasUploadCalled(0),
+			),
+		},
+		"Error returned by DB.FetchAccessGroup": {
+			DB:      stubGroupDB(errutil.ErrNotFound),
+			Storer:  &StorerMock{},
+			GroupID: _groupID.String(),
+			Checks: checks(
+				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
+				wasFetchAccessGroupCalled(1),
+				wasUploadCalled(0),
+				wasUpdateAccessGroupImageCalled(0),
+			),
+		},
+		"Missing multipart image field": {
+			DB:      stubGroupDB(nil),
+			Storer:  &StorerMock{},
+			GroupID: _groupID.String(),
+			NoFile:  true,
+			Checks: checks(
+				hasResp(http.StatusBadRequest, `{"code":"request.invalid_form","message":"invalid form data"}`),
+				wasUploadCalled(0),
+				wasUpdateAccessGroupImageCalled(0),
+			),
+		},
+		"Error returned by storage.ReadObject": {
+			DB:      stubGroupDB(nil),
+			Storer:  &StorerMock{},
+			GroupID: _groupID.String(),
+			Content: []byte("plain text data"),
+			Checks: checks(
+				hasResp(http.StatusBadRequest, `{"code":"storage.invalid_content_type","message":"invalid content type"}`),
+				wasUploadCalled(0),
+				wasUpdateAccessGroupImageCalled(0),
+			),
+		},
+		"Error returned by Storer.Upload": {
+			DB: stubGroupDB(nil),
+			Storer: &StorerMock{
+				UploadFunc: func(context.Context, string, string, []byte, string) error {
+					return assert.AnError
+				},
+			},
+			GroupID: _groupID.String(),
+			Checks: checks(
+				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
+				wasUploadCalled(1),
+				wasUpdateAccessGroupImageCalled(0),
+				wasDeleteCalled(0),
+			),
+		},
+		"Error returned by DB.UpdateAccessGroupImage": {
+			DB: func() *DBMock {
+				db := stubGroupDB(nil)
+				db.UpdateAccessGroupImageFunc = func(context.Context, xid.ID, string, string) error {
+					return assert.AnError
+				}
+
+				return db
+			}(),
+			Storer:  &StorerMock{},
+			GroupID: _groupID.String(),
+			Checks: checks(
+				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
+				wasUploadCalled(1),
+				wasUpdateAccessGroupImageCalled(1),
+				wasDeleteCalled(1),
+			),
+		},
+		"Error returned by Storer.Delete": {
+			DB: func() *DBMock {
+				db := stubGroupDB(nil)
+				db.UpdateAccessGroupImageFunc = func(context.Context, xid.ID, string, string) error {
+					return assert.AnError
+				}
+
+				return db
+			}(),
+			Storer: &StorerMock{
+				DeleteFunc: func(context.Context, string, string) error {
+					return assert.AnError
+				},
+			},
+			GroupID: _groupID.String(),
+			Checks: checks(
+				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
+				hasLog("deleting object after DB failure"),
+				wasUploadCalled(1),
+				wasUpdateAccessGroupImageCalled(1),
+				wasDeleteCalled(1),
+			),
+		},
+		"Successful upload": {
+			DB:      stubGroupDB(nil),
+			Storer:  &StorerMock{},
+			GroupID: _groupID.String(),
+			Checks: checks(
+				func(t *testing.T, _ *DBMock, _ *StorerMock, rec *httptest.ResponseRecorder, _ string) {
+					assert.Equal(t, http.StatusCreated, rec.Code)
+					assert.Zero(t, rec.Body.Len(), rec.Body.String())
+					assert.Regexp(t, `^loc/api/access-groups/`+_groupID.String()+`/image\?v=\d{14}$`, rec.Header().Get("Location"))
+				},
+				wasFetchAccessGroupCalled(1),
+				wasUploadCalled(1),
+				wasUpdateAccessGroupImageCalled(1),
+				wasDeleteCalled(0),
+			),
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			var buf bytes.Buffer
+
+			hdl := Handler{
+				log:       slog.New(slog.NewTextHandler(&buf, nil)),
+				db:        c.DB,
+				storer:    c.Storer,
+				publicURL: "loc",
+			}
+
+			var (
+				body        io.Reader = http.NoBody
+				contentType string
+			)
+
+			if !c.NoFile {
+				content := c.Content
+				if content == nil {
+					content = _testPNG
+				}
+
+				body, contentType = testutil.MultipartBody(t, "image", "img.png", content)
+			}
+
+			req := httptest.NewRequest(http.MethodPut, "http://test.com/", body)
+
+			if contentType != "" {
+				req.Header.Set("Content-Type", contentType)
+			}
+
+			ctx := testutil.AddChiCtx(req.Context(), "groupId", c.GroupID)
+
+			if !c.NoSession {
+				ctx = auth.AddSessionToContext(ctx, auth.Session{
+					UserID:               "u1",
+					ActiveOrganizationID: "org1",
+				})
+			}
+
+			rec := httptest.NewRecorder()
+
+			hdl.UploadAccessGroupImage(rec, req.WithContext(ctx))
+
+			for _, ch := range c.Checks {
+				ch(t, c.DB, c.Storer, rec, buf.String())
+			}
+		})
+	}
+}
+
+func Test_Handler_RetrieveAccessGroupImage(t *testing.T) {
+	type check func(*testing.T, *DBMock, *StorerMock, *httptest.ResponseRecorder)
+
+	checks := func(cc ...check) []check { return cc }
+
+	hasResp := func(code int, body string) check {
+		return func(t *testing.T, _ *DBMock, _ *StorerMock, rec *httptest.ResponseRecorder) {
+			testutil.AssertResponse(t, rec, code, body)
+		}
+	}
+
+	wasFetchAccessGroupCalled := func(count int) check {
+		return func(t *testing.T, db *DBMock, _ *StorerMock, _ *httptest.ResponseRecorder) {
+			ff := db.FetchAccessGroupCalls()
+			require.Len(t, ff, count)
+
+			if count == 0 {
+				return
+			}
+
+			assert.Equal(t, _groupID, ff[0].ID)
+			assert.Equal(t, "org1", ff[0].OrganizationID)
+		}
+	}
+
+	wasRetrieveCalled := func(count int) check {
+		return func(t *testing.T, _ *DBMock, storer *StorerMock, _ *httptest.ResponseRecorder) {
+			ff := storer.RetrieveCalls()
+			require.Len(t, ff, count)
+
+			if count == 0 {
+				return
+			}
+
+			assert.Equal(t, "organizations/org1/access-groups/images", ff[0].Folder)
+			assert.Equal(t, _groupID.String(), ff[0].ID)
+		}
+	}
+
+	cc := map[string]struct {
+		DB        *DBMock
+		Storer    *StorerMock
+		NoSession bool
+		GroupID   string
+		Checks    []check
+	}{
+		"No session in context": {
+			DB:        &DBMock{},
+			Storer:    &StorerMock{},
+			NoSession: true,
+			GroupID:   _groupID.String(),
+			Checks: checks(
+				hasResp(http.StatusUnauthorized, `{"code":"account.not_authenticated","message":"not authenticated"}`),
+				wasFetchAccessGroupCalled(0),
+				wasRetrieveCalled(0),
+			),
+		},
+		"Malformed group id": {
+			DB:      &DBMock{},
+			Storer:  &StorerMock{},
+			GroupID: "not-an-xid",
+			Checks: checks(
+				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
+				wasFetchAccessGroupCalled(0),
+				wasRetrieveCalled(0),
+			),
+		},
+		"Error returned by DB.FetchAccessGroup": {
+			DB:      stubGroupDB(errutil.ErrNotFound),
+			Storer:  &StorerMock{},
+			GroupID: _groupID.String(),
+			Checks: checks(
+				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
+				wasFetchAccessGroupCalled(1),
+				wasRetrieveCalled(0),
+			),
+		},
+		"Error returned by Storer.Retrieve": {
+			DB: stubGroupDB(nil),
+			Storer: &StorerMock{
+				RetrieveFunc: func(context.Context, string, string) (*storage.ObjectInfo, bool, error) {
+					return nil, false, assert.AnError
+				},
+			},
+			GroupID: _groupID.String(),
+			Checks: checks(
+				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
+				wasRetrieveCalled(1),
+			),
+		},
+		"Image not found": {
+			DB: stubGroupDB(nil),
+			Storer: &StorerMock{
+				RetrieveFunc: func(context.Context, string, string) (*storage.ObjectInfo, bool, error) {
+					return nil, false, nil
+				},
+			},
+			GroupID: _groupID.String(),
+			Checks: checks(
+				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
+				wasRetrieveCalled(1),
+			),
+		},
+		"Successful retrieval": {
+			DB: stubGroupDB(nil),
+			Storer: &StorerMock{
+				RetrieveFunc: func(context.Context, string, string) (*storage.ObjectInfo, bool, error) {
+					return &storage.ObjectInfo{
+						Body:        io.NopCloser(strings.NewReader("img-data")),
+						ETag:        "etag1",
+						ContentType: "image/png",
+					}, true, nil
+				},
+			},
+			GroupID: _groupID.String(),
+			Checks: checks(
+				func(t *testing.T, _ *DBMock, _ *StorerMock, rec *httptest.ResponseRecorder) {
+					assert.Equal(t, http.StatusOK, rec.Code)
+					assert.Equal(t, "img-data", rec.Body.String())
+					assert.Equal(t, "etag1", rec.Header().Get("ETag"))
+					assert.Equal(t, "image/png", rec.Header().Get("Content-Type"))
+				},
+				wasFetchAccessGroupCalled(1),
+				wasRetrieveCalled(1),
+			),
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			hdl := Handler{
+				log:    slog.New(slog.DiscardHandler),
+				db:     c.DB,
+				storer: c.Storer,
+			}
+
+			req := httptest.NewRequest(http.MethodGet, "http://test.com/", http.NoBody)
+			ctx := testutil.AddChiCtx(req.Context(), "groupId", c.GroupID)
+
+			if !c.NoSession {
+				ctx = auth.AddSessionToContext(ctx, auth.Session{
+					UserID:               "u1",
+					ActiveOrganizationID: "org1",
+				})
+			}
+
+			rec := httptest.NewRecorder()
+
+			hdl.RetrieveAccessGroupImage(rec, req.WithContext(ctx))
+
+			for _, ch := range c.Checks {
+				ch(t, c.DB, c.Storer, rec)
+			}
 		})
 	}
 }

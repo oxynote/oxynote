@@ -262,8 +262,8 @@ func (s *Server) router() chi.Router { //nolint:maintidx // a flat route table g
 		})
 	})
 
-	// the image and logo routes are mounted on user.ImagePathFormat and
-	// org.LogoPath: the rows store those paths.
+	// the image and logo routes are mounted on user.ImagePathFormat,
+	// org.LogoPath and group.ImagePathFormat: the rows store those paths.
 	r.Route("/users", func(sr chi.Router) {
 		sr.Put("/image", s.handlers.user.UploadUserImage)
 		sr.Get("/{userId}/image", s.handlers.user.RetrieveUserImage)
@@ -282,10 +282,15 @@ func (s *Server) router() chi.Router { //nolint:maintidx // a flat route table g
 		sr.Get("/", s.handlers.accessGroup.FetchAccessGroups)
 		sr.With(requireOwner).Post("/", s.handlers.accessGroup.CreateAccessGroup)
 		sr.Route("/{groupId}", func(ssr chi.Router) {
-			ssr.Use(requireOwner)
-			ssr.Put("/", s.handlers.accessGroup.UpdateAccessGroup)
-			ssr.Delete("/", s.handlers.accessGroup.DeleteAccessGroup)
-			ssr.Put("/members", s.handlers.accessGroup.UpdateAccessGroupMembers)
+			ssr.Get("/image", s.handlers.accessGroup.RetrieveAccessGroupImage)
+
+			ssr.Group(func(sssr chi.Router) {
+				sssr.Use(requireOwner)
+				sssr.Put("/", s.handlers.accessGroup.UpdateAccessGroup)
+				sssr.Delete("/", s.handlers.accessGroup.DeleteAccessGroup)
+				sssr.Put("/members", s.handlers.accessGroup.UpdateAccessGroupMembers)
+				sssr.Put("/image", s.handlers.accessGroup.UploadAccessGroupImage)
+			})
 		})
 	})
 
