@@ -246,6 +246,25 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 		expect(calls).toHaveLength(0)
 	})
 
+	it.for([
+		{ name: "accepts a display name with a space", value: "Ada Lovelace" },
+		{ name: "accepts a display name with a dot", value: "ada.lovelace" },
+	])("$name", async ({ value }, { expect }) => {
+		const calls = mockAuthEndpoint("update-user", () => ({ status: true }))
+		const wrapper = await mountSection()
+
+		await saveUsername(wrapper, value)
+
+		await vi.waitFor(() => {
+			expect(calls).toHaveLength(1)
+		}, WAIT_FOR_OPTIONS)
+		expect(calls[0]?.body).toEqual({ name: value })
+		// the toast lands after the refetches that follow the update
+		await vi.waitFor(() => {
+			expect(toast.custom).toHaveBeenCalledTimes(1)
+		}, WAIT_FOR_OPTIONS)
+	})
+
 	it("rejects a username with characters outside the allowed set", async ({
 		expect,
 	}) => {
@@ -257,7 +276,9 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 		// vee-validate renders the message on its own scheduler, with no
 		// signal the component surfaces
 		await vi.waitFor(() => {
-			expect(wrapper.text()).toContain("Only letters, numbers, hyphens")
+			expect(wrapper.text()).toContain(
+				t("settings.profile.errors.username-regex"),
+			)
 		}, WAIT_FOR_OPTIONS)
 	})
 
@@ -300,6 +321,39 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 		await vi.waitFor(() => {
 			expect(toast.custom).toHaveBeenCalledTimes(1)
 		}, WAIT_FOR_OPTIONS)
+	})
+
+	it("updates the avatar when the pre-filled name has a space", async ({
+		expect,
+	}) => {
+		seedAuthSession({
+			id: "u1",
+			email: "ada@oxynote.test",
+			name: "Ada Lovelace",
+			image: "https://cdn.test/ada.png",
+		})
+		mockEndpoint("PUT", "/api/users/image", (_call, event) => {
+			setResponseHeader(event, "location", "https://cdn.test/new.png")
+
+			return null
+		})
+		const updates = mockAuthEndpoint("update-user", () => ({ status: true }))
+		const wrapper = await mountSection()
+
+		expect(usernameInput(wrapper).element.value).toBe("Ada Lovelace")
+
+		await pickAvatar(wrapper)
+
+		await vi.waitFor(() => {
+			expect(updates).toHaveLength(1)
+		}, WAIT_FOR_OPTIONS)
+		expect(updates[0]?.body).toEqual({ image: "https://cdn.test/new.png" })
+		await vi.waitFor(() => {
+			expect(toast.custom).toHaveBeenCalledTimes(1)
+		}, WAIT_FOR_OPTIONS)
+		expect(toastTitle()).toBe(
+			t("settings.profile.success-messages.image.title"),
+		)
 	})
 
 	it("warns when the avatar upload fails", async ({ expect }) => {
@@ -411,6 +465,17 @@ describe("<ProfilePage>", { concurrent: false }, () => {
 		})
 	})
 })
+
+// showToastMessage hands vue-sonner a render function, so the toast's
+// props only exist once that is called
+function toastTitle() {
+	const render = vi.mocked(toast.custom).mock.calls[0]?.[0]
+	if (typeof render !== "function") {
+		throw new Error("toast.custom was not called with a render function")
+	}
+
+	return (render as () => { props: { title?: string } })().props.title
+}
 
 // happy-dom does not let a test click through a real file dialog, so the
 // picked file is put on the input directly before its change handler runs
