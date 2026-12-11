@@ -61,9 +61,9 @@ var (
 	// maintainer flag, or lists one person twice.
 	ErrGroupMaintainers = errutil.New(http.StatusBadRequest, "document_access.group_maintainers", "only a group grant without the maintainer flag lists maintainers, each once")
 
-	// _errNoOptions is returned when a grant whose subject type has no
+	// ErrNoOptions is returned when a grant whose subject type has no
 	// options is decoded with some.
-	_errNoOptions = errors.New("the subject type has no options")
+	ErrNoOptions = errors.New("the subject type has no options")
 
 	// ErrUnknownMaintainer is returned when a group grant lists a
 	// maintainer who is not in the group.
@@ -244,7 +244,7 @@ func (g *Grant) UnmarshalJSON(data []byte) error {
 
 		return nil
 	default:
-		return _errNoOptions
+		return ErrNoOptions
 	}
 }
 
