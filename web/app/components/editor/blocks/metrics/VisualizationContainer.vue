@@ -5,6 +5,7 @@ import GaugeChart from "./visualizations/GaugeChart.vue"
 import ChartTitle from "./visualizations/ChartTitle.vue"
 import {
 	CONFIG_DEBOUNCE_MS,
+	metricQueryRequestConfigMatches,
 	requestErrorMessage,
 	type MetricConfig,
 	type MetricSimulationPreset,
@@ -186,8 +187,16 @@ const fetchMetricData = useMultipleGenericQueries(
 	// source at all until the simulation is cleared
 	() => !!simulationPreset.value,
 )
+const hasPendingDebouncedQueryConfig = computed(() => {
+	return (
+		canUseDebouncedConfigInParams.value &&
+		!metricQueryRequestConfigMatches(props.config, debouncedConfig.value)
+	)
+})
 const rememberedPercentageAxisBounds = provideStickyPercentageAxisBounds(
-	() => !fetchMetricData.isPlaceholderData.value,
+	() =>
+		!fetchMetricData.isPlaceholderData.value &&
+		!hasPendingDebouncedQueryConfig.value,
 )
 
 // the preset a block simulated until its data arrived. The query starts

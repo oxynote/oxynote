@@ -12,9 +12,14 @@ import {
 	tooltipParam,
 } from "./test-helpers"
 import { stubChartColorContext } from "../test-helpers"
-import { VisualizationDataUnit, VisualizationMiscUnit } from "../utils"
+import {
+	metricQueryRequestConfigMatches,
+	VisualizationDataUnit,
+	VisualizationMiscUnit,
+} from "../utils"
 import type { MultipleLineChartData } from "."
 import { provideStickyPercentageAxisBounds } from "./percentage-axis-bounds"
+import { TimeRangePreset } from "~/utils/time-range"
 
 // what the stand-in chart hands the tooltip slot, and the actions the
 // component dispatches on it
@@ -363,6 +368,69 @@ describe("<LineChart>", { concurrent: false }, () => {
 
 		expect(chartOption(lineChart()).yAxis.max).toBe(140)
 		await wrapper.get('[data-test="change-query"]').trigger("click")
+		await nextTick()
+		await wrapper.get('[data-test="new-query-data"]').trigger("click")
+		await nextTick()
+		expect(chartOption(lineChart()).yAxis.max).toBe(100)
+	})
+
+	it("does not keep the old query's refresh during config debounce", async ({
+		expect,
+	}) => {
+		const date = new Date("2026-01-01T00:00:00Z")
+		const wrapper = await mountSuspended(
+			defineComponent({
+				setup() {
+					const requestedQuery = ref("up")
+					const activeQuery = ref("up")
+					const queryConfig = (query: string) => ({
+						queries: [{ name: "Query 1", query, legendFormat: "" }],
+						timeRange: TimeRangePreset.Last5Minutes,
+						visualizationType: GenericQueryChartType.Line,
+					})
+					const rememberedBounds = provideStickyPercentageAxisBounds(() =>
+						metricQueryRequestConfigMatches(
+							queryConfig(requestedQuery.value),
+							queryConfig(activeQuery.value),
+						),
+					)
+					const seriesData = ref<MultipleLineChartData>([
+						{ name: "success rate", data: [[date, 138]] },
+					])
+
+					return () =>
+						h("div", [
+							h("button", {
+								"data-test": "request-query",
+								onClick: () => {
+									rememberedBounds.value = undefined
+									requestedQuery.value = "rate"
+									seriesData.value = [
+										{ name: "success rate", data: [[date, 138]] },
+									]
+								},
+							}),
+							h("button", {
+								"data-test": "new-query-data",
+								onClick: () => {
+									activeQuery.value = requestedQuery.value
+									seriesData.value = [
+										{ name: "success rate", data: [[date, 80]] },
+									]
+								},
+							}),
+							h(LineChart, {
+								seriesData: seriesData.value,
+								unit: { type: VisualizationMiscUnit.Percent0to100 },
+							}),
+						])
+				},
+			}),
+		)
+		const lineChart = () => wrapper.findComponent(LineChart)
+
+		expect(chartOption(lineChart()).yAxis.max).toBe(140)
+		await wrapper.get('[data-test="request-query"]').trigger("click")
 		await nextTick()
 		await wrapper.get('[data-test="new-query-data"]').trigger("click")
 		await nextTick()
