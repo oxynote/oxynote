@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 import { createGroup, PNG, putGroupImage, setMembers } from "../helpers/access"
-import { coreURL, userId } from "../helpers/api"
+import { coreURL, documentId, userId } from "../helpers/api"
 import { joinAsSecondUser } from "../helpers/collaboration"
 import { t } from "../helpers/i18n"
 import { visit } from "../helpers/page"
@@ -74,6 +74,72 @@ test.describe("access groups", () => {
 		)
 		expect(image.status()).toBe(200)
 		expect(await image.body()).toEqual(PNG)
+
+		await member.context.close()
+	})
+
+	test("makes a listed group member a page maintainer", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		await signUpWithWorkspace(page, request)
+		const id = documentId(page)
+		const ownerId = await userId(page)
+		const member = await joinAsSecondUser(browser, page, request)
+		const memberId = await userId(member.page)
+		const writers = await createGroup(page, "Writers")
+		await setMembers(page, writers, [ownerId, memberId])
+		const rulesURL = coreURL(`/api/documents/${id}/access/rules`)
+		const owner = {
+			subject: { type: "user", id: ownerId },
+			role: "admin",
+			maintainer: false,
+		}
+		const group = {
+			subject: { type: "group", id: writers },
+			role: "editor",
+			maintainer: true,
+			maintainerIds: [memberId],
+		}
+
+		const flagged = await page.request.put(rulesURL, {
+			data: { everyone: "viewer", grants: [owner, group] },
+		})
+
+		expect(flagged.status()).toBe(400)
+		expect(await flagged.json()).toMatchObject({
+			code: "document_access.group_maintainers",
+		})
+
+		const listed = await page.request.put(rulesURL, {
+			data: {
+				everyone: "viewer",
+				grants: [owner, { ...group, maintainer: false }],
+			},
+		})
+
+		expect(listed.status()).toBe(204)
+
+		const maintainers = await page.request.get(
+			coreURL(`/api/documents/${id}/maintainers`),
+		)
+		expect(await maintainers.json()).toEqual([memberId])
+
+		// the member is the page's only maintainer, so they stay in the
+		// group.
+		const removed = await page.request.put(
+			coreURL(`/api/access-groups/${writers}/members`),
+			{ data: { userIds: [ownerId] } },
+		)
+
+		expect(removed.status()).toBe(409)
+		expect(await removed.json()).toMatchObject({
+			code: "access_group.last_maintainer",
+		})
+		expect(await groups(page)).toEqual([
+			{ id: writers, name: "Writers", userIds: [ownerId, memberId] },
+		])
 
 		await member.context.close()
 	})
