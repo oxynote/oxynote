@@ -189,11 +189,31 @@ func Test_Grant_validate(t *testing.T) {
 	t.Parallel()
 
 	user := Subject{Type: SubjectUser, ID: "user-1"}
+	group := Subject{Type: SubjectGroup, ID: xid.New().String()}
 
 	cc := map[string]struct {
 		Grant Grant
 		Err   error
 	}{
+		"Listed maintainers on a user grant": {
+			Grant: Grant{Subject: user, Role: RoleEditor, MaintainerIDs: []string{"user-2"}},
+			Err:   ErrGroupMaintainers,
+		},
+		"Listed maintainers with the group flag": {
+			Grant: Grant{Subject: group, Role: RoleEditor, Maintainer: true, MaintainerIDs: []string{"user-2"}},
+			Err:   ErrGroupMaintainers,
+		},
+		"Listed maintainers on a viewer grant": {
+			Grant: Grant{Subject: group, Role: RoleViewer, MaintainerIDs: []string{"user-2"}},
+			Err:   ErrViewerMaintainer,
+		},
+		"Listed maintainer twice": {
+			Grant: Grant{Subject: group, Role: RoleEditor, MaintainerIDs: []string{"user-2", "user-3", "user-2"}},
+			Err:   ErrGroupMaintainers,
+		},
+		"Listed maintainers": {
+			Grant: Grant{Subject: group, Role: RoleEditor, MaintainerIDs: []string{"user-3", "user-2"}},
+		},
 		"Unknown role":         {Grant: Grant{Subject: user, Role: "owner"}, Err: ErrInvalidRole},
 		"Hidden role":          {Grant: Grant{Subject: user, Role: RoleHidden}, Err: ErrInvalidRole},
 		"Invalid subject":      {Grant: Grant{Subject: Subject{Type: SubjectUser}, Role: RoleViewer}, Err: ErrInvalidSubject},
@@ -884,6 +904,15 @@ func Test_RulesInput_Validate(t *testing.T) {
 				Grants:   []Grant{{Subject: admin.Subject, Role: RoleAdmin}},
 			},
 			Err: ErrNoMaintainer,
+		},
+		"Maintainer listed on a group grant": {
+			Inp: RulesInput{
+				Everyone: RoleViewer,
+				Grants: []Grant{
+					{Subject: admin.Subject, Role: RoleAdmin},
+					{Subject: group.Subject, Role: RoleEditor, MaintainerIDs: []string{"user-2"}},
+				},
+			},
 		},
 		"Admin and maintainer in different grants": {
 			Inp: RulesInput{

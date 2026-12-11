@@ -395,6 +395,23 @@ ALTER TABLE ONLY public.document_files
 ALTER TABLE ONLY public.document_files
     ADD CONSTRAINT document_files_fk_organization_id_fkey FOREIGN KEY (fk_organization_id) REFERENCES public.organizations(id) ON DELETE SET NULL;
 
+CREATE TABLE public.document_group_grant_maintainers (
+    fk_document_id text NOT NULL,
+    fk_group_id text NOT NULL,
+    fk_member_id text NOT NULL
+);
+
+ALTER TABLE ONLY public.document_group_grant_maintainers
+    ADD CONSTRAINT document_group_grant_maintainers_pkey PRIMARY KEY (fk_document_id, fk_group_id, fk_member_id);
+
+CREATE INDEX document_group_grant_maintainers_fk_group_id_fk_member_id_idx ON public.document_group_grant_maintainers USING btree (fk_group_id, fk_member_id);
+
+ALTER TABLE ONLY public.document_group_grant_maintainers
+    ADD CONSTRAINT document_group_grant_maintainer_fk_document_id_fk_group_id_fkey FOREIGN KEY (fk_document_id, fk_group_id) REFERENCES public.document_group_grants(fk_document_id, fk_group_id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.document_group_grant_maintainers
+    ADD CONSTRAINT document_group_grant_maintainers_fk_group_id_fk_member_id_fkey FOREIGN KEY (fk_group_id, fk_member_id) REFERENCES public.access_group_members(fk_group_id, fk_member_id) ON DELETE CASCADE;
+
 CREATE TABLE public.document_group_grants (
     fk_document_id text NOT NULL,
     fk_group_id text NOT NULL,
