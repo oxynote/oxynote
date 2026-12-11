@@ -24,8 +24,11 @@ const formSchema = toTypedSchema(
 			.trim()
 			.min(2)
 			.max(50)
-			.regex(/^[a-zA-Z0-9-_ ]+$/, {
+			.regex(/^[a-zA-Z0-9-_' ]+$/, {
 				message: t("settings.workspace.errors.name-regex"),
+			})
+			.refine((name) => createNameSlug(name).length > 0, {
+				message: t("settings.workspace.errors.name-empty-slug"),
 			})
 			.default(""),
 	}),

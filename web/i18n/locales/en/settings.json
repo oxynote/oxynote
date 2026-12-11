@@ -636,7 +636,8 @@
 				}
 			},
 			"errors": {
-				"name-regex": "Only letters, numbers, spaces, hyphens, and underscores can be used",
+				"name-regex": "Only letters, numbers, spaces, hyphens, underscores, and apostrophes can be used",
+				"name-empty-slug": "Use a workspace name that can form a page URL",
 				"toasts": {
 					"logo": {
 						"title": "Workspace logo couldn't be changed",

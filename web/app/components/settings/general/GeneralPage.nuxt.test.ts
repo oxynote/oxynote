@@ -166,7 +166,7 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 		}))
 		const { wrapper } = await mountPage()
 
-		await nameInput(wrapper).setValue("Acme-EU")
+		await nameInput(wrapper).setValue("Acme's-EU")
 		await nameInput(wrapper).trigger("blur")
 
 		// the save chains vee-validate's validation, the update request and
@@ -175,7 +175,7 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 			expect(calls).toHaveLength(1)
 		}, WAIT_FOR_OPTIONS)
 		expect(calls[0]?.body).toEqual({
-			data: { name: "Acme-EU" },
+			data: { name: "Acme's-EU" },
 			organizationId: "org-1",
 		})
 	})
@@ -297,22 +297,29 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 		expect(calls).toHaveLength(0)
 	})
 
-	it("rejects a name with characters outside the allowed set", async ({
-		expect,
-	}) => {
+	it.for([
+		{
+			name: "rejects a name with characters outside the allowed set",
+			input: "Acme Corp!",
+			expected: "settings.workspace.errors.name-regex",
+		},
+		{
+			name: "rejects an apostrophe-only name",
+			input: "''",
+			expected: "settings.workspace.errors.name-empty-slug",
+		},
+	])("$name", async ({ input, expected }, { expect }) => {
 		seedWorkspace()
 		const calls = mockAuthEndpoint("organization/update", () => ({
 			id: "org-1",
 		}))
 		const { wrapper } = await mountPage()
 
-		await nameInput(wrapper).setValue("Acme Corp!")
+		await nameInput(wrapper).setValue(input)
 		await nameInput(wrapper).trigger("blur")
 
 		await vi.waitFor(() => {
-			expect(wrapper.text()).toContain(
-				t("settings.workspace.errors.name-regex"),
-			)
+			expect(wrapper.text()).toContain(t(expected))
 		}, WAIT_FOR_OPTIONS)
 		expect(calls).toHaveLength(0)
 	})
