@@ -170,3 +170,17 @@ func Test_MembersInput_Users(t *testing.T) {
 		})
 	}
 }
+
+func Test_ImageFolder(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "organizations/org1/access-groups/images", ImageFolder("org1"))
+}
+
+func Test_ImagePath(t *testing.T) {
+	t.Parallel()
+
+	id := xid.New()
+
+	assert.Equal(t, "/api/access-groups/"+id.String()+"/image", ImagePath(id))
+}
