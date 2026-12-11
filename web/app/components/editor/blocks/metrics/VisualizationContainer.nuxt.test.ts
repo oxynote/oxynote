@@ -503,6 +503,8 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		const wrapper = await mountContainer(config, {}, chartProbeStubs)
 		const axisState = () => wrapper.get('[data-test="axis-maximum"]').text()
 
+		// pinia-colada can notify its active observer after the endpoint returns.
+		// Wait for the chart before changing data in its active cache entry.
 		await vi.waitFor(() => {
 			expect(axisState()).toBe("139:140")
 		}, WAIT_FOR_OPTIONS)
