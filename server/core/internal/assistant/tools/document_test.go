@@ -237,17 +237,19 @@ func Test_newDocTreeNodes(t *testing.T) {
 		},
 		// a hidden document only places the ones under it, so its
 		// branches are not listed even when known.
-		"Hidden document keeps its children but no branches": {
+		"Hidden document keeps its name and children but no branches": {
 			Summaries: document.Summaries{{
-				ID:       hiddenID,
-				Role:     access.RoleHidden,
-				Children: document.Summaries{{ID: child, DocumentName: "Child", Role: access.RoleViewer}},
+				ID:           hiddenID,
+				DocumentName: "Hidden",
+				Role:         access.RoleHidden,
+				Children:     document.Summaries{{ID: child, DocumentName: "Child", Role: access.RoleViewer}},
 			}},
 			Branches: map[xid.ID][]document.BranchSummary{
 				hiddenID: {{BranchID: mainID, DocumentID: hiddenID, BranchName: "main", Default: true}},
 			},
 			Result: []docTreeNode{{
 				ID:       hiddenID,
+				Name:     "Hidden",
 				Role:     access.RoleHidden,
 				Branches: []branchInfo{},
 				Children: []docTreeNode{{ID: child, Name: "Child", Role: access.RoleViewer, Branches: []branchInfo{}, Children: []docTreeNode{}}},

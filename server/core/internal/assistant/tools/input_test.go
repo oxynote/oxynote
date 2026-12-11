@@ -2003,9 +2003,10 @@ func Test_input_FetchDocumentTree(t *testing.T) {
 			Result: document.Summaries{
 				{ID: _testDocID, DocumentName: "Shown", Role: access.RoleEditor},
 				{
-					ID:       placeholderID,
-					Role:     access.RoleHidden,
-					Children: document.Summaries{{ID: visibleID, DocumentName: "Visible", Role: access.RoleViewer}},
+					ID:           placeholderID,
+					DocumentName: "Placeholder",
+					Role:         access.RoleHidden,
+					Children:     document.Summaries{{ID: visibleID, DocumentName: "Visible", Role: access.RoleViewer}},
 				},
 			},
 		},
@@ -2203,7 +2204,7 @@ func Test_input_FetchDocumentChildren(t *testing.T) {
 			ChildrenCalls: 1,
 			Result: document.Summaries{
 				{ID: visibleID, DocumentName: "Visible", Role: access.RoleViewer},
-				{ID: placeholderID, Role: access.RoleHidden},
+				{ID: placeholderID, DocumentName: "Placeholder", Role: access.RoleHidden},
 			},
 		},
 	}
