@@ -84,6 +84,15 @@ var _victoriaLogsStreamIDPattern = regexp.MustCompile(`^[0-9a-f]+$`)
 // level in severity.
 var _victoriaLogsLevelFields = []string{"level", "detected_level", "lvl", "loglevel", "severity"}
 
+// _victoriaLogsLogfmtPair matches a key=value pair of a logfmt message. The
+// value is in group 2 when quoted and in group 3 when bare. A quoted value
+// is matched whole, so a pair written inside it is not read as a field.
+var _victoriaLogsLogfmtPair = regexp.MustCompile(`(?:^|\s)([^\s=]+)=(?:"((?:[^"\\]|\\.)*)"|(\S+))`)
+
+// _victoriaLogsWord matches a word of a message. An underscore is part of
+// a word, so trace_id does not read as the level trace.
+var _victoriaLogsWord = regexp.MustCompile(`\w+`)
+
 // _errVictoriaLogsNoTime is returned when the query returns a row without
 // a time, such as the rows of a stats pipe.
 var _errVictoriaLogsNoTime = NewInvalidQueryError("the query returned a row without _time")
@@ -590,9 +599,14 @@ func (vr victoriaLogsRow) logLine() (LogLine, error) {
 		}
 	}
 
+	lvl := parseVictoriaLogsLevel(labels, fields)
+	if lvl == "" {
+		lvl = parseVictoriaLogsMessageLevel(vr[_victoriaLogsMsg])
+	}
+
 	return LogLine{
 		Time:   t.UTC(),
-		Level:  newLogLevel(parseVictoriaLogsLevel(labels, fields)),
+		Level:  newLogLevel(lvl),
 		Line:   vr[_victoriaLogsMsg],
 		Labels: labels,
 		Fields: fields,
@@ -651,6 +665,41 @@ func parseVictoriaLogsLevel(mm ...map[string]string) string {
 			if v := m[f]; v != "" {
 				return v
 			}
+		}
+	}
+
+	return ""
+}
+
+// parseVictoriaLogsMessageLevel returns the level a message names
+// itself, for a log stored without a level field. A level key of a JSON
+// or logfmt message comes first, then the first word that names a level.
+func parseVictoriaLogsMessageLevel(msg string) string {
+	if strings.HasPrefix(strings.TrimSpace(msg), "{") {
+		var obj map[string]any
+		if err := json.Unmarshal([]byte(msg), &obj); err == nil {
+			for _, f := range _victoriaLogsLevelFields {
+				if v, ok := obj[f].(string); ok && v != "" {
+					return v
+				}
+			}
+		}
+	}
+
+	logfmt := map[string]string{}
+	for _, m := range _victoriaLogsLogfmtPair.FindAllStringSubmatch(msg, -1) {
+		logfmt[m[1]] = m[2] + m[3]
+	}
+
+	for _, f := range _victoriaLogsLevelFields {
+		if v := logfmt[f]; v != "" {
+			return v
+		}
+	}
+
+	for _, w := range _victoriaLogsWord.FindAllString(msg, -1) {
+		if _, ok := _logLevelNames[strings.ToLower(w)]; ok {
+			return w
 		}
 	}
 
