@@ -4,6 +4,7 @@ import {
 	defaultMetricConfig,
 	LEGEND_LABEL_NAME,
 	legendLabelStart,
+	metricQueryRequestConfigMatches,
 	MetricSimulationPreset,
 	requestErrorMessage,
 	VisualizationDataUnit,
@@ -14,6 +15,55 @@ import {
 	METRIC_REFRESH_INTERVAL_REFERENCE,
 	METRIC_TIME_RANGE_REFERENCE,
 } from "~/utils/variable"
+
+describe("metricQueryRequestConfigMatches", () => {
+	const effective = {
+		queries: [{ name: "Query 1", query: "up", legendFormat: "" }],
+		timeRange: TimeRangePreset.Last5Minutes,
+		visualizationType: GenericQueryChartType.Line,
+	}
+
+	it("matches the effective request fields", ({ expect }) => {
+		expect(
+			metricQueryRequestConfigMatches(
+				{
+					...effective,
+					queries: [
+						{
+							name: "Requests",
+							query: "up",
+							legendFormat: "{{job}}",
+						},
+					],
+				},
+				effective,
+			),
+		).toBe(true)
+	})
+
+	it.for([
+		{
+			name: "query text",
+			requested: {
+				...effective,
+				queries: [{ name: "Query 1", query: "rate", legendFormat: "" }],
+			},
+		},
+		{
+			name: "time range",
+			requested: { ...effective, timeRange: TimeRangePreset.Last1Hour },
+		},
+		{
+			name: "chart type",
+			requested: {
+				...effective,
+				visualizationType: GenericQueryChartType.Gauge,
+			},
+		},
+	])("rejects changed $name", ({ requested }, { expect }) => {
+		expect(metricQueryRequestConfigMatches(requested, effective)).toBe(false)
+	})
+})
 
 describe("defaultMetricConfig", () => {
 	it("returns a config that follows the built-in time range and refresh variables", ({

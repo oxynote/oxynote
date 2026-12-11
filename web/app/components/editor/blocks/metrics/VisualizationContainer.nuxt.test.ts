@@ -2,17 +2,26 @@ import { mountSuspended } from "@nuxt/test-utils/runtime"
 import {
 	enableAutoUnmount,
 	flushPromises,
+	type Stubs,
 	type VueWrapper,
 } from "@vue/test-utils"
 import { setResponseStatus } from "h3"
 import { afterEach, beforeEach, describe, it, vi } from "vitest"
+import { defineComponent, h, type PropType } from "vue"
 import VisualizationContainer from "./VisualizationContainer.vue"
 import { stubChartColorContext, variableTree } from "./test-helpers"
 import {
+	CONFIG_DEBOUNCE_MS,
 	defaultMetricConfig,
 	MetricSimulationPreset,
 	type MetricConfig,
+	VisualizationMiscUnit,
 } from "./utils"
+import {
+	calculateYAxisBounds,
+	type MultipleLineChartData,
+} from "./visualizations"
+import { useStickyPercentageAxisBounds } from "./visualizations/percentage-axis-bounds"
 import { RefreshInterval, TimeRangePreset } from "~/utils/time-range"
 import {
 	clearQueryCache,
@@ -20,6 +29,7 @@ import {
 	makeXid,
 	mockDeferredEndpoint,
 	mockEndpoint,
+	runInApp,
 	seedQueryData,
 } from "~/composables/api/test-helpers"
 import { VARIABLE_QUERY_KEYS } from "~/composables/api/useVariableAPI"
@@ -54,15 +64,66 @@ const chartStubs = {
 	GaugeChart: true,
 }
 
-function seriesResult(): unknown {
+const percentageAxisBoundsProbe = defineComponent({
+	name: "LineChart",
+	props: {
+		seriesData: {
+			type: Array as PropType<MultipleLineChartData>,
+			required: true,
+		},
+		unit: { type: Object as PropType<MetricConfig["unit"]>, required: true },
+		thresholds: {
+			type: Array as PropType<NonNullable<MetricConfig["thresholds"]>>,
+			default: () => [],
+		},
+		axisBounds: {
+			type: Object as PropType<MetricConfig["axisBounds"]>,
+			default: undefined,
+		},
+	},
+	setup(props) {
+		const thresholds = () =>
+			props.thresholds.flatMap(({ value }) =>
+				typeof value === "number" ? [{ value }] : [],
+			)
+		const bounds = useStickyPercentageAxisBounds(
+			() => props.unit.type,
+			() => props.axisBounds,
+			() => [props.seriesData, thresholds()],
+			(previous) =>
+				calculateYAxisBounds(
+					props.seriesData,
+					thresholds(),
+					0.1,
+					props.axisBounds,
+					props.unit.type,
+					previous,
+				),
+		)
+
+		return () =>
+			h(
+				"output",
+				{ "data-test": "axis-maximum" },
+				`${String(props.seriesData.at(-1)?.data.at(-1)?.[1])}:${String(bounds.value?.max)}`,
+			)
+	},
+})
+
+const chartProbeStubs = {
+	...chartStubs,
+	LineChart: percentageAxisBoundsProbe,
+}
+
+function seriesResult(value = 1): unknown {
 	return {
 		status: GenericQueryResultStatus.Ok,
 		data: [
 			{
 				labels: { instance: "web-1" },
 				metrics: [
-					[1700000000, 1],
-					[1700000060, 2],
+					[1700000000, value],
+					[1700000060, value + 1],
 				],
 			},
 		],
@@ -93,10 +154,11 @@ function nextUid(): string {
 function mountContainer(
 	config: MetricConfig,
 	props: Record<string, unknown> = {},
+	stubs: Stubs = chartStubs,
 ) {
 	return mountSuspended(VisualizationContainer, {
 		props: { config: config, uid: nextUid(), ...props },
-		global: { stubs: chartStubs },
+		global: { stubs },
 	})
 }
 
@@ -373,6 +435,114 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		)
 	})
 
+	it("does not remember an old-query refresh completed during config debounce", async ({
+		expect,
+	}) => {
+		const calls = mockEndpoint("GET", QUERY_URL, () => seriesResult(80))
+		const config = metricConfig({
+			unit: {
+				type: VisualizationMiscUnit.Percent0to100,
+				custom: null,
+			},
+		})
+		const wrapper = await mountContainer(config, {}, chartProbeStubs)
+		const axisState = () => wrapper.get('[data-test="axis-maximum"]').text()
+
+		await vi.waitFor(() => {
+			expect(axisState()).toBe("81:100")
+		}, WAIT_FOR_OPTIONS)
+		await flushPromises()
+
+		vi.useFakeTimers()
+		await wrapper.setProps({ uid: "metric-config-debounce" })
+		await vi.advanceTimersByTimeAsync(3_000)
+
+		await wrapper.setProps({
+			config: {
+				...config,
+				queries: [{ name: "Query 1", query: "rate", legendFormat: "" }],
+			},
+		})
+		await vi.advanceTimersByTimeAsync(CONFIG_DEBOUNCE_MS / 2)
+		const oldQueryEntry = runInApp(() =>
+			useQueryCache()
+				.getEntries()
+				.find(
+					({ key }) =>
+						key[0] === "generic-query" &&
+						key[1] === DATA_SOURCE_ID &&
+						key[2] === "queries" &&
+						key[3] === "up",
+				),
+		)
+		if (!oldQueryEntry) {
+			throw new Error("Expected query A to remain active during the debounce")
+		}
+		// Apply query A's delayed result while the container still renders its
+		// debounced configuration.
+		seedQueryData(oldQueryEntry.key, [seriesResult(138)])
+		await flushPromises()
+		expect(axisState()).toBe("139:140")
+
+		await vi.advanceTimersByTimeAsync(CONFIG_DEBOUNCE_MS / 2)
+		await flushPromises()
+		expect(calls.some((call) => call.query.q === "rate")).toBe(true)
+		expect(axisState()).toBe("81:100")
+	})
+
+	it("keeps expanded percentage bounds when only the legend format changes", async ({
+		expect,
+	}) => {
+		mockEndpoint("GET", QUERY_URL, () => seriesResult(138))
+		const config = metricConfig({
+			unit: {
+				type: VisualizationMiscUnit.Percent0to100,
+				custom: null,
+			},
+		})
+		const wrapper = await mountContainer(config, {}, chartProbeStubs)
+		const axisState = () => wrapper.get('[data-test="axis-maximum"]').text()
+
+		// pinia-colada can notify its active observer after the endpoint returns.
+		// Wait for the chart before changing data in its active cache entry.
+		await vi.waitFor(() => {
+			expect(axisState()).toBe("139:140")
+		}, WAIT_FOR_OPTIONS)
+
+		const queryEntry = runInApp(() =>
+			useQueryCache()
+				.getEntries()
+				.find(
+					({ key }) =>
+						key[0] === "generic-query" &&
+						key[1] === DATA_SOURCE_ID &&
+						key[2] === "queries" &&
+						key[3] === "up",
+				),
+		)
+		if (!queryEntry) {
+			throw new Error("Expected to find the active query result")
+		}
+
+		seedQueryData(queryEntry.key, [seriesResult(80)])
+		await flushPromises()
+		expect(axisState()).toBe("81:140")
+
+		await wrapper.setProps({
+			config: {
+				...config,
+				queries:
+					config.queries?.map((query) => ({
+						...query,
+						legendFormat: "{{instance}}",
+					})) ?? [],
+			},
+		})
+		await flushPromises()
+
+		expect(axisState()).toBe("81:140")
+	})
+
 	it("draws a line chart from the returned series", async ({ expect }) => {
 		mockEndpoint("GET", QUERY_URL, () => seriesResult())
 		const wrapper = await mountContainer(metricConfig({ title: "Requests" }))
@@ -383,6 +553,26 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		expect(wrapper.findComponent({ name: "LineChart" }).props("title")).toBe(
 			"Requests",
 		)
+	})
+
+	it("remounts its chart when the active branch changes", async ({
+		expect,
+	}) => {
+		mockEndpoint("GET", QUERY_URL, () => seriesResult())
+		const wrapper = await mountContainer(metricConfig())
+
+		await vi.waitFor(() => {
+			expect(chartNames(wrapper)).toEqual(["LineChart"])
+		}, WAIT_FOR_OPTIONS)
+		const previousChart = wrapper.findComponent({ name: "LineChart" })
+			.element as Element
+
+		useEditorStore().updateActiveBranchId(makeXid("other-branch"))
+		await flushPromises()
+
+		const currentChart = wrapper.findComponent({ name: "LineChart" })
+			.element as Element
+		expect(currentChart).not.toBe(previousChart)
 	})
 
 	it("draws a bar chart when that is the chosen type", async ({ expect }) => {
@@ -408,6 +598,40 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			expect(chartNames(wrapper)).toEqual(["GaugeChart"])
 		}, WAIT_FOR_OPTIONS)
 	})
+
+	it.for([
+		{
+			name: "line chart",
+			type: GenericQueryChartType.Line,
+			chart: "LineChart",
+		},
+		{ name: "bar chart", type: GenericQueryChartType.Bar, chart: "BarChart" },
+		{ name: "gauge", type: GenericQueryChartType.Gauge, chart: "GaugeChart" },
+	])(
+		"passes percentage units and manual bounds to the $name",
+		async ({ type, chart }, { expect }) => {
+			mockEndpoint("GET", QUERY_URL, () => seriesResult())
+
+			const config = metricConfig({
+				visualizationType: type,
+				unit: { type: VisualizationMiscUnit.Percent0to1, custom: null },
+				axisBounds: { min: 0.25, max: 0.75 },
+			})
+			const wrapper = await mountContainer(config)
+
+			await vi.waitFor(() => {
+				expect(chartNames(wrapper)).toEqual([chart])
+			}, WAIT_FOR_OPTIONS)
+
+			const props = wrapper.findComponent({ name: chart }).props() as {
+				unit: typeof config.unit
+				axisBounds: typeof config.axisBounds
+			}
+
+			expect(props.unit).toEqual(config.unit)
+			expect(props.axisBounds).toEqual(config.axisBounds)
+		},
+	)
 
 	it("passes only the enabled thresholds to the chart", async ({ expect }) => {
 		mockEndpoint("GET", QUERY_URL, () => seriesResult())

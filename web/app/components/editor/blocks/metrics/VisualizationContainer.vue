@@ -5,6 +5,7 @@ import GaugeChart from "./visualizations/GaugeChart.vue"
 import ChartTitle from "./visualizations/ChartTitle.vue"
 import {
 	CONFIG_DEBOUNCE_MS,
+	metricQueryRequestConfigMatches,
 	requestErrorMessage,
 	type MetricConfig,
 	type MetricSimulationPreset,
@@ -28,6 +29,7 @@ import {
 	type MultipleGaugeChartData,
 	type MultipleLineChartData,
 } from "./visualizations"
+import { provideStickyPercentageAxisBounds } from "./visualizations/percentage-axis-bounds"
 import { useBlockVariables } from "../variables"
 
 const props = defineProps<{
@@ -49,6 +51,10 @@ const { fetchDataSources, useMultipleGenericQueries } = useDataSourceAPI()
 const { checkMetricBlockSimulation } = useDocumentAPI()
 const { isEditable } = useEditorMeta()
 const editorStore = useEditorStore()
+const chartScope = computed(
+	() =>
+		`${editorStore.activeDocumentId ?? ""}:${editorStore.activeBranchId ?? ""}:${props.uid}`,
+)
 const metricVariables = useBlockVariables()
 const isEditingDisabled = computed(() => {
 	return !isEditable.value || editorStore.reviewableDiffActive
@@ -181,6 +187,18 @@ const fetchMetricData = useMultipleGenericQueries(
 	// source at all until the simulation is cleared
 	() => !!simulationPreset.value,
 )
+const hasPendingDebouncedQueryConfig = computed(() => {
+	return (
+		canUseDebouncedConfigInParams.value &&
+		!metricQueryRequestConfigMatches(props.config, debouncedConfig.value)
+	)
+})
+const rememberedPercentageAxisBounds = provideStickyPercentageAxisBounds(
+	() =>
+		!fetchMetricData.isPlaceholderData.value &&
+		!hasPendingDebouncedQueryConfig.value,
+)
+
 // the preset a block simulated until its data arrived. The query starts
 // cold the moment the simulation is lifted, and a block being answered is
 // not one whose queries returned nothing — so it keeps drawing what it
@@ -469,6 +487,23 @@ watchImmediate(
 	},
 )
 
+watch(
+	[
+		chartScope,
+		() => props.config.dataSourceId,
+		() =>
+			JSON.stringify(props.config.queries?.map(({ query }) => query) ?? null),
+		() => props.config.visualizationType,
+		() => props.config.unit.type,
+		() => props.config.axisBounds.min,
+		() => props.config.axisBounds.max,
+	],
+	() => {
+		rememberedPercentageAxisBounds.value = undefined
+	},
+	{ flush: "sync" },
+)
+
 // labels series the query gave no legend format for, counting up per
 // merge call ("Line A", "Line B", ...)
 function orderedLegendLabel() {
@@ -593,6 +628,7 @@ function openModal() {
 		>
 			<LineChart
 				v-if="props.config.visualizationType === GenericQueryChartType.Line"
+				:key="chartScope"
 				:series-data="data.data as MultipleLineChartData"
 				:title="debouncedConfig.title || undefined"
 				show-legend
@@ -606,6 +642,7 @@ function openModal() {
 			/>
 			<BarChart
 				v-else-if="props.config.visualizationType === GenericQueryChartType.Bar"
+				:key="chartScope"
 				:title="debouncedConfig.title || undefined"
 				:series-data="data.data as MultipleBarChartData"
 				show-legend
@@ -621,6 +658,7 @@ function openModal() {
 				v-else-if="
 					props.config.visualizationType === GenericQueryChartType.Gauge
 				"
+				:key="chartScope"
 				:gauges="data.data as MultipleGaugeChartData"
 				:title="debouncedConfig.title || undefined"
 				:base-threshold-color="baseThresholdColor"

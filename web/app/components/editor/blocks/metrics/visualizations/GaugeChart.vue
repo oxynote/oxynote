@@ -16,6 +16,7 @@ import {
 	type GaugeChartThreshold,
 	type MultipleGaugeChartData,
 } from "."
+import { useStickyPercentageAxisBounds } from "./percentage-axis-bounds"
 import type { VisualizationUnit } from "../utils"
 
 // Register ECharts modules
@@ -40,6 +41,21 @@ const props = defineProps<{
 	disableAnimation?: boolean
 }>()
 
+const percentageAxisBounds = useStickyPercentageAxisBounds(
+	() => props.unit.type,
+	() => props.axisBounds,
+	() => [props.gauges, props.thresholds],
+	(previous) =>
+		calculateGaugeAxisBounds(
+			props.gauges,
+			props.thresholds,
+			0.1,
+			props.axisBounds,
+			props.unit.type,
+			previous,
+		),
+)
+
 const { color } = useAppearance()
 const containerRef = useTemplateRef<HTMLDivElement>("chart-container")
 const chartElem = useTemplateRef<InstanceType<typeof VChart>>("chart")
@@ -48,6 +64,9 @@ const {
 	height: containerHeight,
 	redraw,
 } = useChartSize(containerRef, chartElem, () => option.value)
+
+const scrollLeft = ref(0)
+const themeVersion = ref(0)
 
 const MIN_GAUGE_SIZE = 180 // minimum size for a single gauge in pixels
 const SIDE_PADDING = 10 // padding on each side in pixels
@@ -93,22 +112,19 @@ const gaugeLayout = computed(() => {
 	return { gaugeSize, totalWidth, scale }
 })
 
-const themeVersion = ref(0)
-watch(
-	() => color.value.theme,
-	async () => {
-		// track theme changes with nextTick/setTimeout to ensure CSS
-		// variables are applied
-		await nextTick()
-		setTimeout(() => {
-			themeVersion.value++
-		}, 30)
-	},
-)
+const hasMoreGauges = computed(() => {
+	const maxScrollLeft = gaugeLayout.value.totalWidth - containerWidth.value
+	return (
+		containerWidth.value > 0 &&
+		containerHeight.value > 0 &&
+		maxScrollLeft > 1 &&
+		scrollLeft.value < maxScrollLeft - 1
+	)
+})
 
-// the canvas host is as wide as the gauges need, which changes with their
-// count while the container keeps its size
-watch(() => gaugeLayout.value.totalWidth, redraw, { flush: "post" })
+function updateScrollPosition(event: Event) {
+	scrollLeft.value = (event.currentTarget as HTMLDivElement).scrollLeft
+}
 
 function buildGaugeSeries(
 	gauge: GaugeChartData,
@@ -303,12 +319,15 @@ const option = computed<ECOption>(() => {
 	}
 
 	// Calculate shared bounds for all gauges (includes thresholds)
-	const bounds = calculateGaugeAxisBounds(
-		props.gauges,
-		props.thresholds,
-		0.1,
-		props.axisBounds,
-	)
+	const bounds =
+		percentageAxisBounds.value ??
+		calculateGaugeAxisBounds(
+			props.gauges,
+			props.thresholds,
+			0.1,
+			props.axisBounds,
+			props.unit.type,
+		)
 	const series: GaugeSeriesOption[] = []
 
 	// Calculate offset to center gauges when container is wider than needed
@@ -359,6 +378,36 @@ const chartStyle = computed(() => {
 		height: `${height}px`,
 	}
 })
+
+watch(
+	() => color.value.theme,
+	async () => {
+		// track theme changes with nextTick/setTimeout to ensure CSS
+		// variables are applied
+		await nextTick()
+		setTimeout(() => {
+			themeVersion.value++
+		}, 30)
+	},
+)
+
+// the canvas host is as wide as the gauges need, which changes with their
+// count while the container keeps its size
+watch(
+	() => gaugeLayout.value.totalWidth,
+	() => {
+		scrollLeft.value = containerRef.value?.scrollLeft ?? 0
+		redraw()
+	},
+	{ flush: "post" },
+)
+watch(
+	containerWidth,
+	() => {
+		scrollLeft.value = containerRef.value?.scrollLeft ?? 0
+	},
+	{ flush: "post" },
+)
 </script>
 
 <template>
@@ -368,13 +417,28 @@ const chartStyle = computed(() => {
 		printing a scrollbar -->
 		<div
 			ref="chart-container"
-			class="size-full min-w-0 overflow-x-auto overflow-y-hidden print:overflow-hidden"
+			role="region"
+			tabindex="0"
+			:aria-label="$t('editor.metrics.gauge-scroll-label')"
+			class="size-full min-w-0 overflow-x-auto overflow-y-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring print:overflow-hidden"
+			@scroll="updateScrollPosition"
 		>
 			<VChart
 				ref="chart"
 				:style="chartStyle"
 				:option="option"
 				:update-options="{ notMerge: true }"
+			/>
+		</div>
+		<div
+			v-if="hasMoreGauges"
+			aria-hidden="true"
+			class="pointer-events-none absolute right-2 bottom-2 z-10 rounded-full border border-border bg-background/90 px-2 py-1 text-xs text-muted-foreground shadow-sm print:hidden"
+		>
+			{{ $t("editor.metrics.gauge-scroll-hint") }}
+			<Icon
+				name="lucide:chevrons-right"
+				class="inline-block size-3.5 align-text-bottom"
 			/>
 		</div>
 		<ChartTitle

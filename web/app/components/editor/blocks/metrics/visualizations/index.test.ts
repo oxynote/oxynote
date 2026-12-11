@@ -1075,6 +1075,147 @@ describe("calculateYAxisBounds", () => {
 			expected,
 		)
 	})
+
+	it.for([
+		{
+			name: "expands Percent (0-100) to include values and thresholds",
+			values: [29, 120],
+			threshold: 130,
+			unit: VisualizationMiscUnit.Percent0to100,
+			expected: { min: 0, max: 130 },
+		},
+		{
+			name: "expands Percent (0-1) to include values and thresholds",
+			values: [0.29, 1.2],
+			threshold: 1.3,
+			unit: VisualizationMiscUnit.Percent0to1,
+			expected: { min: 0, max: 1.3 },
+		},
+	])("$name", ({ values, threshold, unit, expected }, { expect }) => {
+		expect(
+			calculateYAxisBounds(
+				bars(...values),
+				[{ value: threshold }],
+				0.1,
+				undefined,
+				unit,
+			),
+		).toEqual(expected)
+	})
+
+	it.for([
+		{
+			name: "keeps the default maximum when only the minimum is overridden",
+			unit: VisualizationMiscUnit.Percent0to100,
+			bounds: { min: 20 },
+			expected: { min: 20, max: 100 },
+		},
+		{
+			name: "keeps the default minimum when only the maximum is overridden",
+			unit: VisualizationMiscUnit.Percent0to1,
+			bounds: { max: 0.8 },
+			expected: { min: 0, max: 0.8 },
+		},
+		{
+			name: "honours manual bounds beyond the percentage defaults",
+			unit: VisualizationMiscUnit.Percent0to100,
+			bounds: { min: 80, max: 120 },
+			expected: { min: 80, max: 120 },
+		},
+		{
+			name: "honours manual bounds beyond the fraction defaults",
+			unit: VisualizationMiscUnit.Percent0to1,
+			bounds: { min: -0.2, max: 1.2 },
+			expected: { min: -0.2, max: 1.2 },
+		},
+	])("$name", ({ unit, bounds, expected }, { expect }) => {
+		expect(
+			calculateYAxisBounds(bars(0.29, 1.2), undefined, 0.1, bounds, unit),
+		).toEqual(expected)
+	})
+
+	it("expands percentage bounds in fixed steps and retains prior expansion", ({
+		expect,
+	}) => {
+		const expanded = calculateYAxisBounds(
+			bars(109),
+			undefined,
+			0.1,
+			undefined,
+			VisualizationMiscUnit.Percent0to100,
+		)
+
+		expect(expanded).toEqual({ min: 0, max: 110 })
+		expect(
+			calculateYAxisBounds(
+				bars(85),
+				undefined,
+				0.1,
+				undefined,
+				VisualizationMiscUnit.Percent0to100,
+				expanded,
+			),
+		).toEqual({ min: 0, max: 110 })
+		expect(
+			calculateYAxisBounds(
+				bars(112),
+				undefined,
+				0.1,
+				undefined,
+				VisualizationMiscUnit.Percent0to100,
+				expanded,
+			),
+		).toEqual({ min: 0, max: 120 })
+	})
+
+	it("expands Percent (0-1) by 0.1 and preserves manual bounds", ({
+		expect,
+	}) => {
+		expect(
+			calculateYAxisBounds(
+				bars(-0.01, 1.02),
+				undefined,
+				0.1,
+				undefined,
+				VisualizationMiscUnit.Percent0to1,
+			),
+		).toEqual({ min: -0.1, max: 1.1 })
+		expect(
+			calculateYAxisBounds(
+				bars(-0.01, 1.02),
+				undefined,
+				0.1,
+				{ min: -0.05, max: 1.05 },
+				VisualizationMiscUnit.Percent0to1,
+				{ min: -0.2, max: 1.2 },
+			),
+		).toEqual({ min: -0.05, max: 1.05 })
+	})
+
+	it.for([
+		{
+			name: "falls back when the minimum equals the default maximum",
+			unit: VisualizationMiscUnit.Percent0to1,
+			bounds: { min: 1 },
+			expected: { min: 0, max: 1.2 },
+		},
+		{
+			name: "falls back when the minimum exceeds the default maximum",
+			unit: VisualizationMiscUnit.Percent0to1,
+			bounds: { min: 20 },
+			expected: { min: 0, max: 1.2 },
+		},
+		{
+			name: "falls back when manual bounds are reversed",
+			unit: VisualizationMiscUnit.Percent0to100,
+			bounds: { min: 80, max: 40 },
+			expected: { min: 0, max: 100 },
+		},
+	])("$name", ({ unit, bounds, expected }, { expect }) => {
+		expect(
+			calculateYAxisBounds(bars(0.29, 1.2), undefined, 0.1, bounds, unit),
+		).toEqual(expected)
+	})
 })
 
 describe("calculateGaugeAxisBounds", () => {
@@ -1171,6 +1312,127 @@ describe("calculateGaugeAxisBounds", () => {
 	])("$name", ({ values, bounds, expected }, { expect }) => {
 		expect(
 			calculateGaugeAxisBounds(gauges(...values), undefined, 0.1, bounds),
+		).toEqual(expected)
+	})
+
+	it.for([
+		{
+			name: "expands Percent (0-100) to include values and thresholds",
+			values: [29, 120],
+			threshold: 130,
+			unit: VisualizationMiscUnit.Percent0to100,
+			expected: { min: 0, max: 130 },
+		},
+		{
+			name: "expands Percent (0-1) to include values and thresholds",
+			values: [0.29, 1.2],
+			threshold: 1.3,
+			unit: VisualizationMiscUnit.Percent0to1,
+			expected: { min: 0, max: 1.3 },
+		},
+	])("$name", ({ values, threshold, unit, expected }, { expect }) => {
+		expect(
+			calculateGaugeAxisBounds(
+				gauges(...values),
+				[{ value: threshold }],
+				0.1,
+				undefined,
+				unit,
+			),
+		).toEqual(expected)
+	})
+
+	it.for([
+		{
+			name: "keeps the default maximum when only the minimum is overridden",
+			unit: VisualizationMiscUnit.Percent0to100,
+			bounds: { min: 20 },
+			expected: { min: 20, max: 100 },
+		},
+		{
+			name: "keeps the default minimum when only the maximum is overridden",
+			unit: VisualizationMiscUnit.Percent0to1,
+			bounds: { max: 0.8 },
+			expected: { min: 0, max: 0.8 },
+		},
+		{
+			name: "honours manual bounds beyond the percentage defaults",
+			unit: VisualizationMiscUnit.Percent0to100,
+			bounds: { min: 80, max: 120 },
+			expected: { min: 80, max: 120 },
+		},
+		{
+			name: "honours manual bounds beyond the fraction defaults",
+			unit: VisualizationMiscUnit.Percent0to1,
+			bounds: { min: -0.2, max: 1.2 },
+			expected: { min: -0.2, max: 1.2 },
+		},
+	])("$name", ({ unit, bounds, expected }, { expect }) => {
+		expect(
+			calculateGaugeAxisBounds(gauges(0.29, 1.2), undefined, 0.1, bounds, unit),
+		).toEqual(expected)
+	})
+
+	it("retains and extends prior percentage bounds", ({ expect }) => {
+		const expanded = calculateGaugeAxisBounds(
+			gauges(1.02),
+			undefined,
+			0.1,
+			undefined,
+			VisualizationMiscUnit.Percent0to1,
+		)
+
+		expect(expanded).toEqual({ min: 0, max: 1.1 })
+		expect(
+			calculateGaugeAxisBounds(
+				gauges(0.9),
+				undefined,
+				0.1,
+				undefined,
+				VisualizationMiscUnit.Percent0to1,
+				expanded,
+			),
+		).toEqual({ min: 0, max: 1.1 })
+		expect(
+			calculateGaugeAxisBounds(
+				gauges(1.12),
+				undefined,
+				0.1,
+				undefined,
+				VisualizationMiscUnit.Percent0to1,
+				expanded,
+			),
+		).toEqual({ min: 0, max: 1.2 })
+	})
+
+	it.for([
+		{
+			name: "falls back when the minimum equals the default maximum",
+			unit: VisualizationMiscUnit.Percent0to1,
+			bounds: { min: 1 },
+			expected: { min: 0, max: 1.2 },
+		},
+		{
+			name: "falls back when the minimum exceeds the default maximum",
+			unit: VisualizationMiscUnit.Percent0to1,
+			bounds: { min: 20 },
+			expected: { min: 0, max: 1.2 },
+		},
+		{
+			name: "falls back when the maximum is below the default minimum",
+			unit: VisualizationMiscUnit.Percent0to1,
+			bounds: { max: -0.1 },
+			expected: { min: 0, max: 1.2 },
+		},
+		{
+			name: "falls back when manual bounds are reversed",
+			unit: VisualizationMiscUnit.Percent0to100,
+			bounds: { min: 80, max: 40 },
+			expected: { min: 0, max: 100 },
+		},
+	])("$name", ({ unit, bounds, expected }, { expect }) => {
+		expect(
+			calculateGaugeAxisBounds(gauges(0.29, 1.2), undefined, 0.1, bounds, unit),
 		).toEqual(expected)
 	})
 })

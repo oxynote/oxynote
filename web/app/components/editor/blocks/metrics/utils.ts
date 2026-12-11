@@ -122,6 +122,28 @@ export interface MetricConfig {
 	simulationActive: boolean
 }
 
+type MetricQueryRequestConfig = Pick<
+	MetricConfig,
+	"queries" | "timeRange" | "visualizationType"
+>
+
+export function metricQueryRequestConfigMatches(
+	requested: MetricQueryRequestConfig,
+	effective: MetricQueryRequestConfig,
+): boolean {
+	const requestedQueries = requested.queries ?? []
+	const effectiveQueries = effective.queries ?? []
+
+	return (
+		requested.timeRange === effective.timeRange &&
+		requested.visualizationType === effective.visualizationType &&
+		requestedQueries.length === effectiveQueries.length &&
+		requestedQueries.every(
+			(query, index) => query.query === effectiveQueries[index]?.query,
+		)
+	)
+}
+
 export function defaultMetricConfig(): MetricConfig {
 	// NOTE: new fields need to be added to index.ts's addAttributes default
 	// as well for proper Yjs merging and backwards compatibility with existing
