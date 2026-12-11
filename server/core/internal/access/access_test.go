@@ -194,19 +194,19 @@ func Test_Grant_UnmarshalJSON(t *testing.T) {
 	cc := map[string]struct {
 		JSON  string
 		Grant Grant
-		Err   bool
+		Err   error
 	}{
 		"Invalid grant": {
 			JSON: `{"subject":"user-1"}`,
-			Err:  true,
+			Err:  assert.AnError,
 		},
 		"Invalid group options": {
 			JSON: `{"subject":{"type":"group","id":"` + groupID + `"},"options":{"maintainerIds":"user-2"}}`,
-			Err:  true,
+			Err:  assert.AnError,
 		},
 		"Options on a user grant": {
 			JSON: `{"subject":{"type":"user","id":"user-1"},"options":{"maintainerIds":["user-2"]}}`,
-			Err:  true,
+			Err:  ErrNoOptions,
 		},
 		"User grant": {
 			JSON:  `{"subject":{"type":"user","id":"user-1"},"role":"editor","maintainer":true}`,
@@ -237,13 +237,12 @@ func Test_Grant_UnmarshalJSON(t *testing.T) {
 			var g Grant
 
 			err := json.Unmarshal([]byte(c.JSON), &g)
+			testutil.AssertEqualError(t, c.Err, err)
 
-			if c.Err {
-				assert.Error(t, err)
+			if c.Err != nil {
 				return
 			}
 
-			require.NoError(t, err)
 			assert.Equal(t, c.Grant, g)
 		})
 	}

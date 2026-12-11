@@ -219,6 +219,40 @@ func documentOrganization(t *testing.T, db *DB, documentID xid.ID) string {
 	return org
 }
 
+func Test_grantMaintainers_of(t *testing.T) {
+	t.Parallel()
+
+	documentID := xid.New()
+	gm := grantMaintainers{
+		{documentID: documentID, groupID: "group-1"}: {"user-1", "user-2"},
+	}
+
+	cc := map[string]struct {
+		DocumentID xid.ID
+		GroupID    string
+		Result     []string
+	}{
+		"Grant without listed users": {
+			DocumentID: documentID,
+			GroupID:    "group-2",
+			Result:     []string{},
+		},
+		"Grant with listed users": {
+			DocumentID: documentID,
+			GroupID:    "group-1",
+			Result:     []string{"user-1", "user-2"},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, gm.of(c.DocumentID, c.GroupID))
+		})
+	}
+}
+
 func Test_agent_FetchDocumentRules(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
@@ -2302,6 +2336,96 @@ func Test_agent_insertDocumentGrant(t *testing.T) {
 	}
 }
 
+func Test_agent_insertGrantMaintainers(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		DocumentID       xid.ID
+		GroupID          string
+		UserIDs          []string
+		Result           grantMaintainers
+		Err              error
+	}
+
+	// prep returns a document that grants a group of two members, and an
+	// organization member outside that group.
+	prep := func(t *testing.T, db *DB) (xid.ID, xid.ID, []string) {
+		t.Helper()
+
+		org, users := prepAccessGroupOrganization(t, db, 3)
+		g := prepAccessGroup(t, db, org, "Writers", users[0], users[1])
+		docs := prepAccessChain(t, db, org, 1)
+		prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer,
+			userGrant(users[2], access.RoleAdmin, true),
+			groupGrant(g.ID, access.RoleEditor, false),
+		)
+
+		return docs[0].ID, g.ID, users
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			doc, g, users := prep(t, db)
+
+			return tcase{
+				CancelledContext: true,
+				DocumentID:       doc,
+				GroupID:          g.String(),
+				UserIDs:          users[:1],
+				Result:           grantMaintainers{},
+				Err:              assert.AnError,
+			}
+		},
+		"User outside the group": func(t *testing.T, db *DB) tcase {
+			doc, g, users := prep(t, db)
+
+			return tcase{
+				DocumentID: doc,
+				GroupID:    g.String(),
+				UserIDs:    []string{users[0], users[2]},
+				Result:     grantMaintainers{},
+				Err:        access.ErrUnknownMaintainer,
+			}
+		},
+		"Users of the group": func(t *testing.T, db *DB) tcase {
+			doc, g, users := prep(t, db)
+
+			return tcase{
+				DocumentID: doc,
+				GroupID:    g.String(),
+				UserIDs:    users[:2],
+				Result: grantMaintainers{
+					{documentID: doc, groupID: g.String()}: users[:2],
+				},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			err := sqlutil.WrapTx(ctx, db.sql, func(tx *sqlx.Tx) error {
+				return db.insertGrantMaintainers(ctx, tx, c.DocumentID, c.GroupID, c.UserIDs)
+			})
+			testutil.AssertEqualError(t, c.Err, err)
+
+			res, err := db.fetchGrantMaintainers(t.Context(), sq.Eq{"document_group_grant_maintainers.fk_document_id": c.DocumentID})
+			require.NoError(t, err)
+			assert.Equal(t, c.Result, res)
+		})
+	}
+}
+
 func Test_agent_deleteDocumentGrants(t *testing.T) {
 	db := prepTempDB(t)
 	org, users := prepAccessGroupOrganization(t, db, 1)
@@ -2448,6 +2572,89 @@ func Test_agent_fetchDocumentGrantUserIDs(t *testing.T) {
 			}
 
 			res, err := db.fetchDocumentGrantUserIDs(ctx, c.DocumentID, c.OrganizationID, sq.Eq{"maintainer": true}, c.Listed)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, res)
+		})
+	}
+}
+
+func Test_agent_fetchGrantMaintainers(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		Filter           sq.Eq
+		Result           grantMaintainers
+		Err              error
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+
+			return tcase{
+				CancelledContext: true,
+				Filter:           sq.Eq{"organization_members.fk_organization_id": org},
+				Err:              assert.AnError,
+			}
+		},
+		"No listed users": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			g := prepAccessGroup(t, db, org, "Writers", users[0])
+			docs := prepAccessChain(t, db, org, 1)
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer,
+				userGrant(users[0], access.RoleAdmin, true),
+				groupGrant(g.ID, access.RoleEditor, false),
+			)
+
+			return tcase{
+				Filter: sq.Eq{"organization_members.fk_organization_id": org},
+				Result: grantMaintainers{},
+			}
+		},
+		// the filter keeps only the first document, and each grant lists
+		// its users in the order they joined.
+		"Listed users of the filtered grants in join order": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 3)
+			writers := prepAccessGroup(t, db, org, "Writers", users[0], users[1])
+			readers := prepAccessGroup(t, db, org, "Readers", users[2])
+			docs := prepAccessChain(t, db, org, 2)
+
+			for _, doc := range docs {
+				prepAccessRules(t, db, doc.ID, org, access.RoleViewer,
+					listedGrant(writers.ID, access.RoleAdmin, users[1], users[0]),
+					listedGrant(readers.ID, access.RoleEditor, users[2]),
+				)
+			}
+
+			return tcase{
+				Filter: sq.Eq{"document_group_grant_maintainers.fk_document_id": docs[0].ID},
+				Result: grantMaintainers{
+					{documentID: docs[0].ID, groupID: writers.ID.String()}: {users[0], users[1]},
+					{documentID: docs[0].ID, groupID: readers.ID.String()}: {users[2]},
+				},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			res, err := db.fetchGrantMaintainers(ctx, c.Filter)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
