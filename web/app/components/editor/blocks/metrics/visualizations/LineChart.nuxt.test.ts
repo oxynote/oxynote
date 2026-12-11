@@ -312,6 +312,63 @@ describe("<LineChart>", { concurrent: false }, () => {
 		expect(chartOption(lineChart()).yAxis.max).toBe(140)
 	})
 
+	it("does not carry an expanded range into a new query's placeholder data", async ({
+		expect,
+	}) => {
+		const date = new Date("2026-01-01T00:00:00Z")
+		const wrapper = await mountSuspended(
+			defineComponent({
+				setup() {
+					const hasCurrentData = ref(true)
+					const rememberedBounds = provideStickyPercentageAxisBounds(
+						() => hasCurrentData.value,
+					)
+					const seriesData = ref<MultipleLineChartData>([
+						{ name: "success rate", data: [[date, 138]] },
+					])
+
+					return () =>
+						h("div", [
+							h("button", {
+								"data-test": "change-query",
+								onClick: () => {
+									rememberedBounds.value = undefined
+									hasCurrentData.value = false
+									seriesData.value = [
+										{ name: "success rate", data: [[date, 138]] },
+									]
+								},
+							}),
+							h("button", {
+								"data-test": "new-query-data",
+								onClick: () => {
+									hasCurrentData.value = true
+									seriesData.value = [
+										{ name: "success rate", data: [[date, 80]] },
+									]
+								},
+							}),
+							h(LineChart, {
+								seriesData: seriesData.value,
+								unit: {
+									type: VisualizationMiscUnit.Percent0to100,
+									custom: null,
+								},
+							}),
+						])
+				},
+			}),
+		)
+		const lineChart = () => wrapper.findComponent(LineChart)
+
+		expect(chartOption(lineChart()).yAxis.max).toBe(140)
+		await wrapper.get('[data-test="change-query"]').trigger("click")
+		await nextTick()
+		await wrapper.get('[data-test="new-query-data"]').trigger("click")
+		await nextTick()
+		expect(chartOption(lineChart()).yAxis.max).toBe(100)
+	})
+
 	it("labels the value axis in the configured unit", async ({ expect }) => {
 		const wrapper = await mountLine({
 			unit: { type: VisualizationDataUnit.Bytes, custom: null },

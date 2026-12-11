@@ -16,13 +16,19 @@ interface AxisBounds {
 	max: number
 }
 
-const STICKY_PERCENTAGE_AXIS_BOUNDS_KEY: InjectionKey<
-	ShallowRef<AxisBounds | undefined>
-> = Symbol("stickyPercentageAxisBounds")
+interface StickyPercentageAxisBoundsOwner {
+	bounds: ShallowRef<AxisBounds | undefined>
+	canRememberData: () => boolean
+}
 
-export function provideStickyPercentageAxisBounds() {
+const STICKY_PERCENTAGE_AXIS_BOUNDS_KEY: InjectionKey<StickyPercentageAxisBoundsOwner> =
+	Symbol("stickyPercentageAxisBounds")
+
+export function provideStickyPercentageAxisBounds(
+	canRememberData: () => boolean = () => true,
+) {
 	const bounds = shallowRef<AxisBounds>()
-	provide(STICKY_PERCENTAGE_AXIS_BOUNDS_KEY, bounds)
+	provide(STICKY_PERCENTAGE_AXIS_BOUNDS_KEY, { bounds, canRememberData })
 	return bounds
 }
 
@@ -48,12 +54,15 @@ export function useStickyPercentageAxisBounds(
 	data: () => unknown[],
 	calculateBounds: (previous?: AxisBounds) => AxisBounds,
 ): ComputedRef<AxisBounds | undefined> {
-	const rememberedBounds =
-		inject(STICKY_PERCENTAGE_AXIS_BOUNDS_KEY) ?? shallowRef<AxisBounds>()
+	const owner = inject(STICKY_PERCENTAGE_AXIS_BOUNDS_KEY)
+	const rememberedBounds = owner?.bounds ?? shallowRef<AxisBounds>()
 
 	function updateBounds() {
 		if (!isPercentageUnit(unit())) {
 			rememberedBounds.value = undefined
+			return
+		}
+		if (owner && !owner.canRememberData()) {
 			return
 		}
 

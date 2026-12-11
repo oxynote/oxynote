@@ -54,7 +54,6 @@ const chartScope = computed(
 	() =>
 		`${editorStore.activeDocumentId ?? ""}:${editorStore.activeBranchId ?? ""}:${props.uid}`,
 )
-const rememberedPercentageAxisBounds = provideStickyPercentageAxisBounds()
 const metricVariables = useBlockVariables()
 const isEditingDisabled = computed(() => {
 	return !isEditable.value || editorStore.reviewableDiffActive
@@ -108,22 +107,6 @@ watchDebounced(
 		debouncedConfig.value = clone(newV)
 	},
 	{ debounce: CONFIG_DEBOUNCE_MS, deep: true },
-)
-
-watch(
-	[
-		chartScope,
-		() => props.config.dataSourceId,
-		() => props.config.queries,
-		() => props.config.visualizationType,
-		() => props.config.unit.type,
-		() => props.config.axisBounds.min,
-		() => props.config.axisBounds.max,
-	],
-	() => {
-		rememberedPercentageAxisBounds.value = undefined
-	},
-	{ deep: true, flush: "sync" },
 )
 
 // after mount and uid changes we wait a bit before using the debounced config
@@ -203,6 +186,10 @@ const fetchMetricData = useMultipleGenericQueries(
 	// source at all until the simulation is cleared
 	() => !!simulationPreset.value,
 )
+const rememberedPercentageAxisBounds = provideStickyPercentageAxisBounds(
+	() => !fetchMetricData.isPlaceholderData.value,
+)
+
 // the preset a block simulated until its data arrived. The query starts
 // cold the moment the simulation is lifted, and a block being answered is
 // not one whose queries returned nothing — so it keeps drawing what it
@@ -489,6 +476,22 @@ watchImmediate(
 	(visible) => {
 		emit("simulation-visible", visible)
 	},
+)
+
+watch(
+	[
+		chartScope,
+		() => props.config.dataSourceId,
+		() => props.config.queries,
+		() => props.config.visualizationType,
+		() => props.config.unit.type,
+		() => props.config.axisBounds.min,
+		() => props.config.axisBounds.max,
+	],
+	() => {
+		rememberedPercentageAxisBounds.value = undefined
+	},
+	{ deep: true, flush: "sync" },
 )
 
 // labels series the query gave no legend format for, counting up per
