@@ -166,20 +166,19 @@ func holdGroupGranted(groupID, documentID xid.ID) func(*testing.T, *sqlx.Tx) {
 // userGrant returns a grant to one user.
 func userGrant(userID string, role access.Role, maintainer bool) access.Grant {
 	return access.Grant{
-		Subject:       access.Subject{Type: access.SubjectUser, ID: userID},
-		Role:          role,
-		Maintainer:    maintainer,
-		MaintainerIDs: []string{},
+		Subject:    access.Subject{Type: access.SubjectUser, ID: userID},
+		Role:       role,
+		Maintainer: maintainer,
 	}
 }
 
 // groupGrant returns a grant to one access group.
 func groupGrant(groupID xid.ID, role access.Role, maintainer bool) access.Grant {
 	return access.Grant{
-		Subject:       access.Subject{Type: access.SubjectGroup, ID: groupID.String()},
-		Role:          role,
-		Maintainer:    maintainer,
-		MaintainerIDs: []string{},
+		Subject:    access.Subject{Type: access.SubjectGroup, ID: groupID.String()},
+		Role:       role,
+		Maintainer: maintainer,
+		Options:    access.GroupOptions{MaintainerIDs: []string{}},
 	}
 }
 
@@ -187,9 +186,9 @@ func groupGrant(groupID xid.ID, role access.Role, maintainer bool) access.Grant 
 // users as maintainers.
 func listedGrant(groupID xid.ID, role access.Role, userIDs ...string) access.Grant {
 	return access.Grant{
-		Subject:       access.Subject{Type: access.SubjectGroup, ID: groupID.String()},
-		Role:          role,
-		MaintainerIDs: userIDs,
+		Subject: access.Subject{Type: access.SubjectGroup, ID: groupID.String()},
+		Role:    role,
+		Options: access.GroupOptions{MaintainerIDs: userIDs},
 	}
 }
 

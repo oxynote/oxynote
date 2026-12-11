@@ -100,7 +100,7 @@ test.describe("access groups", () => {
 			subject: { type: "group", id: writers },
 			role: "editor",
 			maintainer: true,
-			maintainerIds: [memberId],
+			options: { maintainerIds: [memberId] },
 		}
 
 		const flagged = await page.request.put(rulesURL, {
