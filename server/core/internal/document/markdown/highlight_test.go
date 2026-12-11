@@ -54,6 +54,24 @@ func Test_highlightParser_Parse(t *testing.T) {
 	}
 }
 
+func Test_highlightSpanEnd(t *testing.T) {
+	cc := map[string]struct {
+		Line   string
+		Result int
+	}{
+		"Highlight":          {Line: "==a== b", Result: len("==a==")},
+		"Code span hides it": {Line: "==outside `==inside==` tail", Result: -1},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, highlightSpanEnd([]byte(c.Line)))
+		})
+	}
+}
+
 func Test_highlights_Extend(t *testing.T) {
 	t.Parallel()
 

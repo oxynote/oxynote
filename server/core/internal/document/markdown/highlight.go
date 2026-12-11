@@ -60,15 +60,40 @@ func (highlightParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) as
 		return nil
 	}
 
-	end := bytes.Index(line[len(_highlightMarker):], _highlightMarker)
-	if end < 0 {
+	spanEnd := highlightSpanEnd(line)
+	if spanEnd < 0 {
 		return nil
 	}
 
-	spanEnd := len(_highlightMarker) + end + len(_highlightMarker)
 	block.Advance(spanEnd)
 
 	return &inlineHighlight{span: unescape(line[:spanEnd])}
+}
+
+// highlightSpanEnd returns the offset just past the == that closes the
+// highlight that opens at the start of line, or -1 when line holds no
+// such span. Code spans are skipped, so a == inside one is not a
+// closer.
+func highlightSpanEnd(line []byte) int {
+	i := len(_highlightMarker)
+
+	for i+1 < len(line) {
+		switch {
+		case line[i] == '`':
+			j := bytes.IndexByte(line[i+1:], '`')
+			if j < 0 {
+				return -1
+			}
+
+			i += j + len(_highlightMarker)
+		case line[i] == '=' && line[i+1] == '=':
+			return i + len(_highlightMarker)
+		default:
+			i++
+		}
+	}
+
+	return -1
 }
 
 // highlights adds the highlight parser to goldmark.

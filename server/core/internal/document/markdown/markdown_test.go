@@ -236,6 +236,11 @@ func Test_convert(t *testing.T) {
 			Content: `[{"type":"imageBlock","attrs":{"src":"1.png","alt":"a"}}]`,
 			Losses:  []loss{{Kind: LossImageInLink, Line: 1}},
 		},
+		"Image with a highlight in its label": {
+			Src:     "![==alt==](x.png)",
+			Content: `[{"type":"imageBlock","attrs":{"src":"x.png","alt":"==alt=="}}]`,
+			Losses:  []loss{{Kind: LossHighlight, Line: 1}},
+		},
 		"Nested bullet list": {
 			Src: "- a\n  - b\n- c",
 			Content: `[{"type":"bulletList","content":[
@@ -452,6 +457,14 @@ func Test_convert(t *testing.T) {
 		"Unmatched double equals": {
 			Src:     "a == b",
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a == b"}]}]`,
+		},
+		"Highlight with a code span before its closer": {
+			Src: "==outside `==inside==` tail",
+			Content: `[{"type":"paragraph","content":[
+				{"type":"text","text":"==outside "},
+				{"type":"text","text":"==inside==","marks":[{"type":"code"}]},
+				{"type":"text","text":" tail"}
+			]}]`,
 		},
 		"Highlight with an entity": {
 			Src:     "a ==b &amp; c== d",
@@ -1609,7 +1622,7 @@ func Test_plainText(t *testing.T) {
 
 			conv, root := parse(c.Src)
 
-			assert.Equal(t, c.Result, plainText(root, conv.src))
+			assert.Equal(t, c.Result, conv.plainText(root))
 		})
 	}
 }
