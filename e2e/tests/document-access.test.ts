@@ -12,6 +12,7 @@ interface Rules {
 		subject: { type: string; id: string }
 		role: string
 		maintainer: boolean
+		maintainerIds: string[]
 	}[]
 	canManage: boolean
 }
@@ -48,6 +49,7 @@ test.describe("document access", () => {
 			subject: { type: "user", id: memberId },
 			role: "admin",
 			maintainer: true,
+			maintainerIds: [],
 		}
 
 		const parentRules = await page.request.put(rulesURL(parentId), {
