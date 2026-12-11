@@ -223,6 +223,7 @@ export type DocumentImportLossKind =
 	| "details"
 	| "template-tag"
 	| "comment"
+	| "highlight"
 	| "table-of-contents"
 	| "component"
 	| "fence-attributes"

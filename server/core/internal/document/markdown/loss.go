@@ -30,6 +30,7 @@ const (
 	LossDetails            LossKind = "details"
 	LossTemplateTag        LossKind = "template-tag"
 	LossComment            LossKind = "comment"
+	LossHighlight          LossKind = "highlight"
 	LossTableOfContents    LossKind = "table-of-contents"
 	LossComponent          LossKind = "component"
 	LossFenceAttributes    LossKind = "fence-attributes"
@@ -76,6 +77,7 @@ func (k LossKind) Validate() error {
 		LossDetails,
 		LossTemplateTag,
 		LossComment,
+		LossHighlight,
 		LossTableOfContents,
 		LossComponent,
 		LossFenceAttributes,

@@ -151,6 +151,10 @@ func (c *converter) inline(n ast.Node, marks []document.Mark) []run {
 		c.addLoss(LossComment, c.line(n))
 
 		return nil
+	case *inlineHighlight:
+		c.addHighlightLoss(n)
+
+		return []run{{text: n.span, marks: marks}}
 	case *east.TaskCheckBox, *east.FootnoteBacklink:
 		return nil
 	default:
@@ -206,7 +210,7 @@ func (c *converter) autoLink(n *ast.AutoLink, marks []document.Mark) run {
 // image returns the run of an image for the enclosing block to place. An
 // image with an unsafe scheme keeps its alternative text only.
 func (c *converter) image(n *ast.Image, marks []document.Mark) run {
-	src, alt := unescape(n.Destination), plainText(n, c.src)
+	src, alt := unescape(n.Destination), c.plainText(n)
 	if document.IsUnsafeLinkScheme(document.LinkScheme(src)) {
 		c.addLoss(LossUnsafeLink, c.line(n))
 

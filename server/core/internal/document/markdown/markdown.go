@@ -77,6 +77,7 @@ var (
 		_footnoteDefinitions,
 		_templateTags,
 		_comments,
+		_highlights,
 		_components,
 	)).Parser()
 
@@ -122,6 +123,10 @@ type converter struct {
 
 	// losses collects the losses found so far.
 	losses []loss
+
+	// highlightLines records the lines a highlight loss was already
+	// reported for.
+	highlightLines map[int]bool
 
 	// depth counts the containers around the block being converted.
 	depth int
@@ -236,6 +241,22 @@ func (c *converter) splitFrontMatter(src string) (string, []string, string) {
 // addLoss records a loss of kind on line.
 func (c *converter) addLoss(kind LossKind, line int) {
 	c.losses = append(c.losses, loss{Kind: kind, Line: line})
+}
+
+// addHighlightLoss records a highlight loss once per line.
+func (c *converter) addHighlightLoss(n ast.Node) {
+	line := c.line(n)
+
+	if c.highlightLines == nil {
+		c.highlightLines = make(map[int]bool)
+	}
+
+	if c.highlightLines[line] {
+		return
+	}
+
+	c.highlightLines[line] = true
+	c.addLoss(LossHighlight, line)
 }
 
 // line returns the 1-based line n starts on. A node added after parsing
@@ -770,25 +791,29 @@ func unescape(b []byte) string {
 }
 
 // plainText returns the visible text below n.
-func plainText(n ast.Node, src []byte) string {
+func (c *converter) plainText(n ast.Node) string {
 	var sb strings.Builder
 
 	for child := n.FirstChild(); child != nil; child = child.NextSibling() {
 		switch child := child.(type) {
 		case *ast.Text:
-			sb.WriteString(unescape(child.Segment.Value(src)))
+			sb.WriteString(unescape(child.Segment.Value(c.src)))
 
 			if child.SoftLineBreak() || child.HardLineBreak() {
 				sb.WriteByte(' ')
 			}
 		case *ast.CodeSpan:
-			sb.WriteString(codeSpanValue(child, src))
+			sb.WriteString(codeSpanValue(child, c.src))
 		case *ast.AutoLink:
-			sb.Write(child.Label(src))
+			sb.Write(child.Label(c.src))
 		case *wikilink:
 			sb.WriteString(child.text())
+		case *inlineHighlight:
+			c.addHighlightLoss(child)
+
+			sb.WriteString(child.span)
 		default:
-			sb.WriteString(plainText(child, src))
+			sb.WriteString(c.plainText(child))
 		}
 	}
 
