@@ -143,15 +143,18 @@ func (a *agent) UpdateAccessGroupImage(ctx context.Context, id xid.ID, organizat
 }
 
 // FetchGroupMaintainedDocumentIDs retrieves the documents whose rules
-// make an access group a maintainer.
+// make an access group or some of its members a maintainer.
 func (a *agent) FetchGroupMaintainedDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error) {
 	q, args := a.builder.Select("documents.id").
 		From("documents").
 		Join("document_group_grants ON document_group_grants.fk_document_id = documents.id").
 		Where(sq.Eq{
 			"document_group_grants.fk_group_id": id,
-			"document_group_grants.maintainer":  true,
 			"documents.fk_organization_id":      organizationID,
+		}).
+		Where(sq.Or{
+			sq.Eq{"document_group_grants.maintainer": true},
+			a.listedMaintainers().Prefix("EXISTS (").Suffix(")"),
 		}).
 		OrderBy("documents.id").
 		MustSql()
@@ -168,29 +171,48 @@ func (a *agent) FetchGroupMaintainedDocumentIDs(ctx context.Context, id xid.ID, 
 // ReplaceAccessGroupMembers makes the given users the only members of an
 // access group. Every user must be a member of the group's organization,
 // and appear once. A group that is the only admin or the only maintainer
-// of a document keeps at least one member.
+// of a document keeps at least one member. A member listed as the only
+// maintainer of a document stays.
 func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, id xid.ID, organizationID string, userIDs []string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		if err := a.lockAccessGroup(ctx, tx, id, organizationID); err != nil {
 			return err
 		}
 
-		// a group without members is no admin or maintainer.
-		if len(userIDs) == 0 {
-			if err := a.checkGroupRemovable(ctx, tx, id, organizationID); err != nil {
-				return err
-			}
+		q, args := a.builder.Select("id").
+			From("organization_members").
+			Where(sq.Eq{
+				"fk_organization_id": organizationID,
+				"fk_user_id":         userIDs,
+			}).
+			MustSql()
+
+		memberIDs := []string{}
+
+		if err := sqlx.SelectContext(ctx, tx, &memberIDs, q, args...); err != nil {
+			return err
 		}
 
-		q, args := a.builder.Delete("access_group_members").
+		if len(memberIDs) != len(userIDs) {
+			return group.ErrUnknownMember
+		}
+
+		if err := a.checkGroupRemovable(ctx, tx, id, organizationID, memberIDs); err != nil {
+			return err
+		}
+
+		// members who stay keep their rows, so the documents that list
+		// them as maintainers keep them too.
+		q, args = a.builder.Delete("access_group_members").
 			Where(sq.Eq{"fk_group_id": id}).
+			Where(sq.NotEq{"fk_member_id": memberIDs}).
 			MustSql()
 
 		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
 			return err
 		}
 
-		if len(userIDs) == 0 {
+		if len(memberIDs) == 0 {
 			return nil
 		}
 
@@ -201,28 +223,14 @@ func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, id xid.ID, organi
 					Column("?", id).
 					Column("id").
 					From("organization_members").
-					Where(sq.Eq{
-						"fk_organization_id": organizationID,
-						"fk_user_id":         userIDs,
-					}),
+					Where(sq.Eq{"id": memberIDs}),
 			).
+			Suffix("ON CONFLICT DO NOTHING").
 			MustSql()
 
-		res, err := tx.ExecContext(ctx, q, args...)
-		if err != nil {
-			return err
-		}
+		_, err := tx.ExecContext(ctx, q, args...)
 
-		n, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
-
-		if n != int64(len(userIDs)) {
-			return group.ErrUnknownMember
-		}
-
-		return nil
+		return err
 	})
 }
 
@@ -235,7 +243,7 @@ func (a *agent) DeleteAccessGroup(ctx context.Context, id xid.ID, organizationID
 			return err
 		}
 
-		if err := a.checkGroupRemovable(ctx, tx, id, organizationID); err != nil {
+		if err := a.checkGroupRemovable(ctx, tx, id, organizationID, nil); err != nil {
 			return err
 		}
 
@@ -273,10 +281,10 @@ func (a *agent) lockAccessGroup(ctx context.Context, tx *sqlx.Tx, id xid.ID, org
 	return err
 }
 
-// checkGroupRemovable returns an error when an access group is the only
-// admin or the only maintainer of a document. Another group counts only
-// with members.
-func (a *agent) checkGroupRemovable(ctx context.Context, tx *sqlx.Tx, id xid.ID, organizationID string) error {
+// checkGroupRemovable returns an error when an access group that keeps
+// only the given members would leave a document without an admin or a
+// maintainer. Another group counts only with members.
+func (a *agent) checkGroupRemovable(ctx context.Context, tx *sqlx.Tx, id xid.ID, organizationID string, keptIDs []string) error {
 	// replacing a document's rules locks its row too. So the checks below
 	// cannot race a replacement that removes the other admin or
 	// maintainer.
@@ -290,6 +298,7 @@ func (a *agent) checkGroupRemovable(ctx context.Context, tx *sqlx.Tx, id xid.ID,
 		Where(sq.Or{
 			sq.Eq{"document_group_grants.role": access.RoleAdmin},
 			sq.Eq{"document_group_grants.maintainer": true},
+			a.listedMaintainers().Prefix("EXISTS (").Suffix(")"),
 		}).
 		OrderBy("documents.id").
 		Suffix("FOR UPDATE OF documents").
@@ -308,7 +317,71 @@ func (a *agent) checkGroupRemovable(ctx context.Context, tx *sqlx.Tx, id xid.ID,
 		return nil
 	}
 
+	if len(keptIDs) == 0 {
+		if err := a.checkGroupLastAdmin(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+
+	// the group stops being a maintainer once it has no members. Its
+	// listed maintainers stop when they leave it.
+	leaving := sq.Or{
+		a.builder.Select("1").
+			From("document_group_grant_maintainers l").
+			Where("l.fk_document_id = g.fk_document_id AND l.fk_group_id = g.fk_group_id").
+			Where(sq.NotEq{"l.fk_member_id": keptIDs}).
+			Prefix("EXISTS (").
+			Suffix(")"),
+	}
+
+	if len(keptIDs) == 0 {
+		leaving = append(leaving, sq.Eq{"g.maintainer": true})
+	}
+
 	q, args = a.builder.Select("1").
+		From("document_group_grants g").
+		Where(sq.Eq{"g.fk_group_id": id}).
+		Where(leaving).
+		Where(`NOT EXISTS (
+			SELECT 1 FROM document_member_grants m
+			WHERE m.fk_document_id = g.fk_document_id AND m.maintainer
+		)`).
+		Where(`NOT EXISTS (
+			SELECT 1 FROM document_group_grants o
+			JOIN access_group_members ON access_group_members.fk_group_id = o.fk_group_id
+			WHERE o.fk_document_id = g.fk_document_id
+			AND o.fk_group_id <> g.fk_group_id AND o.maintainer
+		)`).
+		Where(a.builder.Select("1").
+			From("document_group_grant_maintainers l").
+			Where("l.fk_document_id = g.fk_document_id").
+			Where(sq.Or{
+				sq.Expr("l.fk_group_id <> g.fk_group_id"),
+				sq.Eq{"l.fk_member_id": keptIDs},
+			}).
+			Prefix("NOT EXISTS (").
+			Suffix(")")).
+		Prefix("SELECT EXISTS (").
+		Suffix(")").
+		MustSql()
+
+	var lastMaintainer bool
+
+	if err := sqlx.GetContext(ctx, tx, &lastMaintainer, q, args...); err != nil {
+		return err
+	}
+
+	if lastMaintainer {
+		return group.ErrLastMaintainer
+	}
+
+	return nil
+}
+
+// checkGroupLastAdmin returns an error when an access group is the only
+// admin of a document. Another group counts only with members.
+func (a *agent) checkGroupLastAdmin(ctx context.Context, tx *sqlx.Tx, id xid.ID) error {
+	q, args := a.builder.Select("1").
 		From("document_group_grants g").
 		Where(sq.Eq{
 			"g.fk_group_id": id,
@@ -338,37 +411,16 @@ func (a *agent) checkGroupRemovable(ctx context.Context, tx *sqlx.Tx, id xid.ID,
 		return group.ErrLastAdmin
 	}
 
-	q, args = a.builder.Select("1").
-		From("document_group_grants g").
-		Where(sq.Eq{
-			"g.fk_group_id": id,
-			"g.maintainer":  true,
-		}).
-		Where(`NOT EXISTS (
-			SELECT 1 FROM document_member_grants m
-			WHERE m.fk_document_id = g.fk_document_id AND m.maintainer
-		)`).
-		Where(`NOT EXISTS (
-			SELECT 1 FROM document_group_grants o
-			JOIN access_group_members ON access_group_members.fk_group_id = o.fk_group_id
-			WHERE o.fk_document_id = g.fk_document_id
-			AND o.fk_group_id <> g.fk_group_id AND o.maintainer
-		)`).
-		Prefix("SELECT EXISTS (").
-		Suffix(")").
-		MustSql()
-
-	var lastMaintainer bool
-
-	if err := sqlx.GetContext(ctx, tx, &lastMaintainer, q, args...); err != nil {
-		return err
-	}
-
-	if lastMaintainer {
-		return group.ErrLastMaintainer
-	}
-
 	return nil
+}
+
+// listedMaintainers selects the maintainers a group grant of
+// document_group_grants lists.
+func (a *agent) listedMaintainers() sq.SelectBuilder {
+	return a.builder.Select("1").
+		From("document_group_grant_maintainers").
+		Where("document_group_grant_maintainers.fk_document_id = document_group_grants.fk_document_id").
+		Where("document_group_grant_maintainers.fk_group_id = document_group_grants.fk_group_id")
 }
 
 // fetchAccessGroupUserIDs retrieves the users of each given access group,
