@@ -163,6 +163,10 @@ type planner struct {
 	// data maps each file's path inside the import to its bytes.
 	data map[string][]byte
 
+	// positions maps a page's path inside the import to the position its
+	// Docmost export gives it among its siblings.
+	positions map[string]string
+
 	// report collects what the import changes or leaves out.
 	report Report
 
@@ -186,10 +190,16 @@ func Plan(sources []Source, skipped []Skipped, opts Options) (Import, error) {
 
 	var text int64
 
+	positions, metadata, err := readDocmostPositions(sources)
+	if err != nil {
+		return Import{}, err
+	}
+
 	pl := &planner{
-		opts:   opts,
-		data:   make(map[string][]byte, len(sources)),
-		report: newReport(skipped),
+		opts:      opts,
+		data:      make(map[string][]byte, len(sources)),
+		positions: positions,
+		report:    newReport(skipped),
 	}
 
 	for _, s := range sources {
@@ -219,6 +229,10 @@ func Plan(sources []Source, skipped []Skipped, opts Options) (Import, error) {
 	}
 
 	files := resolve(pl.pages, sources, opts, &pl.report)
+
+	// no page links to a Docmost metadata file, but the import used it for
+	// the page order, so it is not reported as left out.
+	pl.report.Skipped = slices.DeleteFunc(pl.report.Skipped, func(s Skipped) bool { return metadata[s.Path] })
 
 	docs := make([]document.Document, 0, len(pl.pages))
 	tags := map[xid.ID][]string{}
@@ -347,8 +361,8 @@ func (tb *treeBuilder) folderOf(rel string) *plannedPage {
 }
 
 // createPage converts p's Markdown file, makes its document under
-// parentID, and does the same for every page below it. Siblings follow the
-// natural order of their file and folder names.
+// parentID, and does the same for every page below it. Siblings follow
+// comparePages.
 func (pl *planner) createPage(p *plannedPage, parentID null.Value[xid.ID]) error {
 	if p.path != "" {
 		switch ext := strings.ToLower(path.Ext(p.path)); ext {
@@ -384,7 +398,7 @@ func (pl *planner) createPage(p *plannedPage, parentID null.Value[xid.ID]) error
 	p.doc = doc
 	pl.pages = append(pl.pages, p)
 
-	slices.SortStableFunc(p.children, func(a, b *plannedPage) int { return strutil.CompareNatural(a.label, b.label) })
+	slices.SortStableFunc(p.children, func(a, b *plannedPage) int { return comparePages(a, b, pl.positions) })
 
 	for _, child := range p.children {
 		if err := pl.createPage(child, null.ValueFrom(doc.ID)); err != nil {
@@ -414,6 +428,25 @@ func commonFolder(sources []Source) string {
 	}
 
 	return top + "/"
+}
+
+// comparePages orders sibling pages. Pages with a position come first, by
+// position byte by byte, then the others. Pages with the same position, or
+// none, follow the natural order of their file and folder names.
+func comparePages(a, b *plannedPage, positions map[string]string) int {
+	pa, aok := positions[a.path]
+	pb, bok := positions[b.path]
+
+	switch {
+	case aok && !bok:
+		return -1
+	case !aok && bok:
+		return 1
+	case pa != pb:
+		return strings.Compare(pa, pb)
+	}
+
+	return strutil.CompareNatural(a.label, b.label)
 }
 
 // parentDir returns the folder a path sits in, "" for the top.
