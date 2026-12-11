@@ -7,6 +7,7 @@ const TITLE = "Page under test"
 const DESCRIPTION = "What the page under test holds"
 const ACTION = "Page action"
 const CONTENT = "Page content"
+const BACK_LABEL = "Parent page"
 
 // the viewport stub replaces a global that every mount reads
 describe("<Page>", { concurrent: false }, () => {
@@ -34,9 +35,29 @@ describe("<Page>", { concurrent: false }, () => {
 		it("has no back button", async ({ expect }) => {
 			const wrapper = await mountPage()
 
-			expect(wrapper.text()).not.toContain(
-				t("settings.back-button-screen-reader-hint"),
-			)
+			expect
+				.soft(wrapper.text())
+				.not.toContain(t("settings.back-button-screen-reader-hint"))
+			expect.soft(wrapper.find("h2").element.previousElementSibling).toBeNull()
+		})
+
+		it("links back to the parent page above the title", async ({ expect }) => {
+			const wrapper = await mountPage({ action: true, backLabel: BACK_LABEL })
+
+			const back = findButtonByText(wrapper, BACK_LABEL)
+			expect
+				.soft(back.element.nextElementSibling?.textContent.trim())
+				.toBe(TITLE)
+			expect.soft(wrapper.get("h2").text()).toBe(TITLE)
+		})
+
+		it("emits back when the link to the parent page is clicked", async ({
+			expect,
+		}) => {
+			const wrapper = await mountPage({ action: true, backLabel: BACK_LABEL })
+			await findButtonByText(wrapper, BACK_LABEL).trigger("click")
+
+			expect(wrapper.emitted("back")).toEqual([[]])
 		})
 	})
 
@@ -78,6 +99,21 @@ describe("<Page>", { concurrent: false }, () => {
 			expect(scrollingBodyTexts(wrapper)).toEqual([DESCRIPTION, CONTENT])
 		})
 
+		it("keeps only the back button when the page names its parent", async ({
+			expect,
+		}) => {
+			const wrapper = await mountPage({ action: true, backLabel: BACK_LABEL })
+
+			const back = findButtonByText(
+				wrapper,
+				t("settings.back-button-screen-reader-hint"),
+			)
+			expect
+				.soft(back.element.nextElementSibling?.textContent.trim())
+				.toBe(TITLE)
+			expect.soft(wrapper.text()).not.toContain(BACK_LABEL)
+		})
+
 		it("emits back when the back button is clicked", async ({ expect }) => {
 			const wrapper = await mountPage()
 			await findButtonByText(
@@ -90,9 +126,15 @@ describe("<Page>", { concurrent: false }, () => {
 	})
 })
 
-function mountPage(options: { action: boolean } = { action: true }) {
+function mountPage(
+	options: { action: boolean; backLabel?: string } = { action: true },
+) {
 	return mountSuspended(Page, {
-		props: { title: TITLE, description: DESCRIPTION },
+		props: {
+			title: TITLE,
+			description: DESCRIPTION,
+			backLabel: options.backLabel,
+		},
 		slots: {
 			default: () => h("section", CONTENT),
 			...(options.action

@@ -166,7 +166,7 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			seedAuthConfig()
 		})
 
-		it("lists the joined members under a label that counts them", async ({
+		it("lists the joined members under a label with their count", async ({
 			expect,
 		}) => {
 			seedWorkspace({
@@ -176,8 +176,8 @@ describe("<MembersPage>", { concurrent: false }, () => {
 
 			expect(wrapper.text()).toContain("ada")
 			expect(wrapper.text()).toContain("linus@oxynote.test")
-			expect(wrapper.findAll("h3").map((label) => label.text())).toEqual([
-				t("settings.workspace.members-label", { count: 2 }),
+			expect(listLabels(wrapper)).toEqual([
+				{ title: t("settings.workspace.members-label"), count: "2" },
 			])
 		})
 
@@ -198,9 +198,9 @@ describe("<MembersPage>", { concurrent: false }, () => {
 			const { wrapper } = await mountPage()
 
 			expect(wrapper.text()).toContain("grace@oxynote.test")
-			expect(wrapper.findAll("h3").map((label) => label.text())).toEqual([
-				t("settings.workspace.members-label", { count: 1 }),
-				t("settings.workspace.pending-label", { count: 1 }),
+			expect(listLabels(wrapper)).toEqual([
+				{ title: t("settings.workspace.members-label"), count: "1" },
+				{ title: t("settings.workspace.pending-label"), count: "1" },
 			])
 		})
 
@@ -846,6 +846,19 @@ function memberRows(wrapper: Awaited<ReturnType<typeof mountPage>>["wrapper"]) {
 	return wrapper
 		.findAll(".justify-between")
 		.filter((el) => optionsButton(el) !== undefined)
+}
+
+// each list's label, and the count in the pill beside it
+function listLabels(wrapper: Awaited<ReturnType<typeof mountPage>>["wrapper"]) {
+	return wrapper.findAll("h3").map((label) => ({
+		// the title is the label's own text, outside the pill
+		title: Array.from(label.element.childNodes)
+			.filter((node) => node.nodeType === Node.TEXT_NODE)
+			.map((node) => node.textContent)
+			.join("")
+			.trim(),
+		count: label.find("span").text(),
+	}))
 }
 
 // the row is found by the email it shows

@@ -118,12 +118,8 @@ async function copyURL(dataSource: DataSource) {
 				</ShadcnUiSelectContent>
 			</ShadcnUiSelect>
 		</template>
-		<SettingsSectionLabel>
-			{{
-				$t("settings.data-sources.connected-title", {
-					count: connected.length,
-				})
-			}}
+		<SettingsSectionLabel :count="connected.length">
+			{{ $t("settings.data-sources.connected-title") }}
 		</SettingsSectionLabel>
 		<SettingsCard>
 			<div v-if="connected.length === 0" class="text-2sm text-muted-foreground">
@@ -134,7 +130,7 @@ async function copyURL(dataSource: DataSource) {
 					{{ $t("settings.data-sources.none-connected") }}
 				</template>
 				<template v-else>
-					{{ $t("settings.data-sources.none-connected-non-admin") }}
+					{{ $t("settings.data-sources.none-connected-non-owner") }}
 				</template>
 			</div>
 			<template
@@ -241,10 +237,8 @@ async function copyURL(dataSource: DataSource) {
 			</template>
 		</SettingsCard>
 		<template v-if="canManageDataSources">
-			<SettingsSectionLabel class="mt-6">
-				{{
-					$t("settings.data-sources.available-title", { count: types.length })
-				}}
+			<SettingsSectionLabel class="mt-6" :count="types.length">
+				{{ $t("settings.data-sources.available-title") }}
 			</SettingsSectionLabel>
 			<div class="grid grid-cols-1 gap-2 lg:grid-cols-2">
 				<button

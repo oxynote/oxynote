@@ -7,6 +7,8 @@
 			"user-unnamed": "User avatar",
 			"organization": "Logo of {name}",
 			"organization-unnamed": "Workspace logo",
+			"team": "Picture of {name}",
+			"team-unnamed": "Team picture",
 			"deleted-user": "Avatar of a deleted user"
 		},
 		"document-page-title": "{suffix} - Oxynote",
@@ -100,8 +102,8 @@
 			"member": "Member"
 		},
 		"member-role-descriptions": {
-			"owner": "Can see and edit everything, plus manage the workspace, members, apps and data sources",
-			"member": "Can read and edit the pages they have access to"
+			"owner": "Can view and change everything",
+			"member": "Cannot change workspace settings or invite people"
 		}
 	},
 	"storage-errors": {

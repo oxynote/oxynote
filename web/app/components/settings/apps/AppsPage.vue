@@ -96,7 +96,7 @@ async function disconnectSlackApp() {
 							{{
 								canRoleManage
 									? $t("settings.apps.github.description")
-									: $t("settings.apps.github.description-non-admin")
+									: $t("settings.apps.github.description-non-owner")
 							}}
 						</div>
 					</div>
@@ -155,7 +155,7 @@ async function disconnectSlackApp() {
 							{{
 								canRoleManage
 									? $t("settings.apps.slack.description")
-									: $t("settings.apps.slack.description-non-admin")
+									: $t("settings.apps.slack.description-non-owner")
 							}}
 						</div>
 					</div>

@@ -887,7 +887,7 @@
 				"legend-format-empty-value-placeholder": "[empty]",
 				"data-source-empty-title": "No metric data sources",
 				"data-source-empty-description": "Connect Prometheus or a SQL database in the settings to chart its data here.",
-				"data-source-empty-description-non-admin": "Ask an owner to connect Prometheus or a SQL database to chart its data here."
+				"data-source-empty-description-non-owner": "Ask an owner to connect Prometheus or a SQL database to chart its data here."
 			},
 			"diff": {
 				"visualization": "Visualization",
@@ -1002,7 +1002,7 @@
 				"no-query": "No query",
 				"data-source-empty-title": "No log data sources",
 				"data-source-empty-description": "Connect Loki or VictoriaLogs in the settings to show its logs here.",
-				"data-source-empty-description-non-admin": "Ask an owner to connect Loki or VictoriaLogs to show its logs here."
+				"data-source-empty-description-non-owner": "Ask an owner to connect Loki or VictoriaLogs to show its logs here."
 			},
 			"levels": {
 				"critical": "Crit",

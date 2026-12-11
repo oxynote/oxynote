@@ -308,7 +308,7 @@ function removeThreshold(index: number) {
 						canManageDataSources
 							? $t('editor.metrics.config.data-source-empty-description')
 							: $t(
-									'editor.metrics.config.data-source-empty-description-non-admin',
+									'editor.metrics.config.data-source-empty-description-non-owner',
 								)
 					"
 					:diff-mode="!!props.diffStatus"
@@ -323,7 +323,7 @@ function removeThreshold(index: number) {
 						canManageDataSources
 							? $t('editor.metrics.config.data-source-empty-description')
 							: $t(
-									'editor.metrics.config.data-source-empty-description-non-admin',
+									'editor.metrics.config.data-source-empty-description-non-owner',
 								)
 					"
 					:diff-mode="!!props.diffStatus"

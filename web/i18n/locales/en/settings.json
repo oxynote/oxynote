@@ -514,6 +514,47 @@
 					"title": "{name} couldn't be removed",
 					"description": "An error occurred while trying to remove {name}. Please try again"
 				}
+			},
+			"team-creation": {
+				"title": "New Team",
+				"description": "A team is a named group of people you can give access to",
+				"name-label": "Name",
+				"name-placeholder": "Name",
+				"people-label": "People",
+				"add-people-placeholder": "Add people",
+				"remove-person-screen-reader-hint": "Remove {name}",
+				"submit-button": "Create team",
+				"cancel-button": "Cancel",
+				"success-message": {
+					"title": "{name} was created"
+				},
+				"error-message": {
+					"title": "Team couldn't be created",
+					"description": "An error occurred while trying to create the team. Please try again"
+				},
+				"people-error-message": {
+					"title": "People couldn't be added",
+					"description": "{name} was created, but its people couldn't be added. Add them on the team's page"
+				}
+			},
+			"team-deletion": {
+				"title": "Delete Team",
+				"description": "Delete {name}? Its people stay in the workspace",
+				"submit-button": "Delete team",
+				"cancel-button": "Cancel",
+				"success-message": {
+					"title": "{name} was deleted"
+				},
+				"error-message": {
+					"title": "{name} couldn't be deleted",
+					"description": "An error occurred while trying to delete {name}. Please try again"
+				},
+				"last-admin-error-message": {
+					"description": "{name} is the only admin of a page. Give the page another admin first"
+				},
+				"last-maintainer-error-message": {
+					"description": "{name} is the only maintainer of a page. Give the page another maintainer first"
+				}
 			}
 		},
 		"profile": {
@@ -579,8 +620,8 @@
 		"workspace": {
 			"general-title": "General",
 			"general-description": "The logo, name and URL of this workspace",
-			"members-title": "Members",
-			"members-description": "Who can access this workspace and what they can do",
+			"members-title": "People",
+			"members-description": "Who is in this workspace and what they can do",
 			"logo-label": "Logo",
 			"logo-alt": "Workspace logo",
 			"logo-description": "Recommended size is 256x256px",
@@ -592,14 +633,14 @@
 			"url-description": "This is the URL you will use to access the workspace",
 			"url-change-button-screen-reader-hint": "Change workspace URL",
 			"invitation-button": "Invite",
-			"members-label": "Members · {count}",
-			"pending-label": "Pending · {count}",
+			"members-label": "People",
+			"pending-label": "Pending",
 			"members-limit": "{current} of {max} members (pending invitations included)",
 			"invitation-pending-description": "Invitation not accepted yet",
-			"members-option-button-screen-reader-hint": "Manage member",
+			"members-option-button-screen-reader-hint": "Manage person",
 			"joined-label": "Joined",
 			"invited-label": "Invited",
-			"email-disabled-notice": "Email sending isn't configured. Copy invitation links from the member list and send them yourself.",
+			"email-disabled-notice": "Email sending isn't configured. Copy invitation links from the people list and send them yourself.",
 			"invitation-link-copied": "Invitation link copied",
 			"email-copied": "Email copied",
 			"member-options": {
@@ -627,10 +668,10 @@
 					"title": "Workspace name changed"
 				},
 				"role": {
-					"title": "Member role changed",
+					"title": "Role changed",
 					"description": {
-						"owner": "{name} is now an {role}. They can manage the workspace, its members, apps and data sources, and edit everything else",
-						"member": "{name} is now a {role}. They can read and edit the pages they have access to"
+						"owner": "{name} is now an {role}. They can view and change everything",
+						"member": "{name} is now a {role}. They cannot change workspace settings or invite people"
 					}
 				}
 			},
@@ -650,6 +691,41 @@
 						"description": "An error occurred while trying to change the member's role. Please try again"
 					}
 				}
+			},
+			"editors": {
+				"variables": {
+					"title": "Variable Editors",
+					"empty": "Only owners can edit variables",
+					"added": "{name} can now edit variables",
+					"removed": "{name} can no longer edit variables"
+				},
+				"data-sources": {
+					"title": "Data Source Editors",
+					"empty": "Only owners can edit data sources",
+					"added": "{name} can now edit data sources",
+					"removed": "{name} can no longer edit data sources"
+				},
+				"tags": {
+					"title": "Tag Editors",
+					"empty": "Only owners can edit tags",
+					"added": "{name} can now edit tags",
+					"removed": "{name} can no longer edit tags"
+				},
+				"add-button": "Add people or teams",
+				"add-button-short": "Add",
+				"search-placeholder": "Search people or teams",
+				"teams-group": "Teams",
+				"people-group": "People",
+				"team-description": "Team, {count} person | Team, {count} people",
+				"remove-screen-reader-hint": "Remove {name}",
+				"errors": {
+					"toasts": {
+						"update": {
+							"title": "Editors couldn't be changed",
+							"description": "An error occurred while trying to change who can edit. Please try again"
+						}
+					}
+				}
 			}
 		},
 		"apps": {
@@ -658,7 +734,7 @@
 			"github": {
 				"title": "GitHub",
 				"description": "Connect your GitHub organization to enable features like freshness hook updates based on your repository activity",
-				"description-non-admin": "Enables features like freshness hook updates based on your repository activity",
+				"description-non-owner": "Enables features like freshness hook updates based on your repository activity",
 				"connect": "Connect",
 				"disconnect": "Disconnect",
 				"connected": "Connected",
@@ -677,7 +753,7 @@
 			"slack": {
 				"title": "Slack",
 				"description": "Connect your Slack workspace to receive notifications and updates directly in your Slack account",
-				"description-non-admin": "Sends notifications and updates directly to your Slack account",
+				"description-non-owner": "Sends notifications and updates directly to your Slack account",
 				"connect": "Connect",
 				"disconnect": "Disconnect",
 				"connected": "Connected",
@@ -701,7 +777,7 @@
 			"endpoint-description": "Add this server in your AI client, then authorize it in the browser",
 			"copy-button-screen-reader-hint": "Copy the server URL",
 			"copied": "Copied to clipboard",
-			"clients-label": "Authorized Clients · {count}",
+			"clients-label": "Authorized Clients",
 			"no-clients": "No clients authorized yet",
 			"unknown-client": "Unknown client",
 			"authorized-label": "Authorized",
@@ -729,12 +805,12 @@
 				"metrics": "Metrics",
 				"logs": "Logs"
 			},
-			"connected-title": "Connected · {count}",
-			"available-title": "Available · {count}",
+			"connected-title": "Connected",
+			"available-title": "Available",
 			"none-connected": "No data sources connected yet",
-			"none-connected-non-admin": "No data sources connected yet. Ask an owner to connect one",
+			"none-connected-non-owner": "No data sources connected yet. Ask an owner to connect one",
 			"none-matching-filter": "No connected data source matches this filter",
-			"type-and-url": "{type} · {url}",
+			"type-and-url": "{type}: {url}",
 			"copy-url": "Copy URL",
 			"url-copied": "URL copied",
 			"prometheus": {
@@ -995,6 +1071,68 @@
 						"title": "MariaDB couldn't be disconnected",
 						"description": "An error occurred while trying to disconnect from MariaDB. Please try again"
 					}
+				}
+			}
+		},
+		"teams": {
+			"title": "Teams",
+			"description": "Named groups of people you can give access to",
+			"nav-label": "Teams",
+			"list-label": "Teams",
+			"new-button": "New team",
+			"empty-title": "No teams yet",
+			"empty-description": "A team is a named group of people. Give access to a team instead of adding people one by one",
+			"people-count": "{count} person | {count} people",
+			"more-people": "+{count}",
+			"created-label": "Created",
+			"back-button": "Teams",
+			"summary": "{count} person, created {date} | {count} people, created {date}",
+			"picture-label": "Team picture",
+			"picture-description": "Recommended size is 256x256px",
+			"picture-alt": "Team picture",
+			"picture-change-screen-reader-hint": "Change team picture",
+			"name-label": "Name",
+			"name-description": "The name used to refer to this team",
+			"name-placeholder": "Name",
+			"people-label": "People",
+			"add-people-button": "Add people",
+			"search-people-placeholder": "Search people",
+			"no-people": "No people in this team yet",
+			"no-results": "No matches",
+			"remove-person-screen-reader-hint": "Remove {name} from the team",
+			"danger-zone-title": "Danger Zone",
+			"deletion-label": "Delete team",
+			"deletion-description": "Removes the team and its access. Its people stay in the workspace",
+			"deletion-button": "Delete team",
+			"errors": {
+				"name-taken": "A team called {name} already exists",
+				"toasts": {
+					"name": {
+						"title": "Team name couldn't be changed",
+						"description": "An error occurred while trying to change the team name. Please try again"
+					},
+					"people": {
+						"title": "People couldn't be changed",
+						"description": "An error occurred while trying to change the people in this team. Please try again"
+					},
+					"picture": {
+						"title": "Team picture couldn't be changed",
+						"description": "An error occurred while trying to change the team picture. Please try again"
+					}
+				}
+			},
+			"success-messages": {
+				"name": {
+					"title": "Team name changed"
+				},
+				"added": {
+					"title": "{name} was added to the team"
+				},
+				"removed": {
+					"title": "{name} was removed from the team"
+				},
+				"picture": {
+					"title": "Team picture changed"
 				}
 			}
 		}

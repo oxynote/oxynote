@@ -3,9 +3,10 @@
 import { Avatar, Style } from "@dicebear/core"
 import planets from "@dicebear/styles/planets.json"
 import shadows from "@dicebear/styles/shadows.json"
+import shapeGrid from "@dicebear/styles/shape-grid.json"
 import { fnv1a } from "~/utils/hash"
 
-export type AvatarKind = "user" | "organization" | "deleted-user"
+export type AvatarKind = "user" | "organization" | "team" | "deleted-user"
 
 // the warm half of the planet colours the style ships
 const PLANET_COLORS = ["e27a8c", "e37f64", "d88a40", "c1982a", "d67cb2"]
@@ -19,9 +20,10 @@ const ANIMATED_ONE_IN = 5
 
 const userStyle = new Style(shadows)
 const organizationStyle = new Style(readablePlanets())
+const teamStyle = new Style(shapeGrid)
 const cache = new Map<string, string>()
 
-// the default picture of a user or an organization, as a data uri. The same
+// the default picture of a user, an organization or a team, as a data uri. The same
 // seed always gives the same picture. Every deleted user shares one grey
 // picture, so that kind takes no seed. The picture carries no title: a
 // screen reader ignores one inside an image, and reads the image's alt text
@@ -46,6 +48,10 @@ export function defaultAvatar(kind: AvatarKind, seed = ""): string {
 function draw(kind: AvatarKind, seed: string) {
 	if (kind === "user") {
 		return new Avatar(userStyle, { seed })
+	}
+
+	if (kind === "team") {
+		return new Avatar(teamStyle, { seed })
 	}
 
 	if (kind === "deleted-user") {

@@ -48,6 +48,16 @@ describe("<DefaultAvatar>", () => {
 			expected: () => t("general.default-avatar.organization-unnamed"),
 		},
 		{
+			name: "names the team it stands for",
+			input: { kind: "team", name: "Platform" },
+			expected: () => t("general.default-avatar.team", { name: "Platform" }),
+		},
+		{
+			name: "describes a team it has no name for",
+			input: { kind: "team" },
+			expected: () => t("general.default-avatar.team-unnamed"),
+		},
+		{
 			name: "says a deleted user's picture is one",
 			input: { kind: "deleted-user", name: "Ada" },
 			expected: () => t("general.default-avatar.deleted-user"),

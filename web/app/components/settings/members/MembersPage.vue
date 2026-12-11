@@ -66,18 +66,14 @@ const pendingMembers = computed<OrganizationMember[]>(() => {
 const lists = computed(() => [
 	{
 		key: "members",
-		label: t("settings.workspace.members-label", {
-			count: members.value.length,
-		}),
+		label: t("settings.workspace.members-label"),
 		members: members.value,
 	},
 	...(pendingMembers.value.length > 0
 		? [
 				{
 					key: "pending",
-					label: t("settings.workspace.pending-label", {
-						count: pendingMembers.value.length,
-					}),
+					label: t("settings.workspace.pending-label"),
 					members: pendingMembers.value,
 				},
 			]
@@ -173,7 +169,10 @@ async function copyEmail(member: OrganizationMember) {
 			<p>{{ $t("settings.workspace.email-disabled-notice") }}</p>
 		</div>
 		<template v-for="(list, listIndex) in lists" :key="list.key">
-			<SettingsSectionLabel :class="listIndex > 0 && 'mt-6'">
+			<SettingsSectionLabel
+				:class="listIndex > 0 && 'mt-6'"
+				:count="list.members.length"
+			>
 				{{ list.label }}
 				<template
 					v-if="list.key === 'members' && !isDesktop && canRoleManage"

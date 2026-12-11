@@ -355,17 +355,22 @@ out there on purpose. Each row opens a page: a 20px semibold title over one
 14px medium label) at the right of the header. On phones the sidebar
 becomes the first screen, a list of 36px rows grouped in cards, with the
 sidebar's 13px text, colours and hover and pressed fills. A page fades in
-over it and has a back button beside its title.
+over it and has a back button beside its title. A sub-page, such as one
+team under Teams, links back to its parent above the title, and on phones
+it is pushed over its parent the same way.
 
 **Settings cards.** `rounded-md border bg-muted/50 px-4 py-3`, rows divided
 by a hairline with 14px above and below it. A row has a 15px label over a
 12px muted line on the left and its control on the right; on phones the
 control moves under the text at full width. A card can carry a 13px medium
-muted label above it, with a count written as "Members · 2". Lists show
-dates in one 6rem column, the word over the date, both 13px muted.
+muted label above it. A list's count follows the label in a pill: 18px
+high, `rounded-full bg-accent px-1.5`, a 12px medium number. Never a
+middle dot as a delimiter; use a comma or a colon. Lists show dates in
+one 6rem column, the word over the date, both 13px muted.
 
 **Avatars.** Circles, 32px by default; generated default avatars for users
-and workspaces without a picture.
+and workspaces without a picture. A team is a `rounded-lg` square, with a
+generated default picture of its own.
 
 **Empty states.** Centred, a 32px icon at 50% opacity over one line of
 15px muted text.

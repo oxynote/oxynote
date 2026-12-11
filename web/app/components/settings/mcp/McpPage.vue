@@ -125,8 +125,8 @@ async function revoke(id: string) {
 			</div>
 		</SettingsCard>
 		<template v-if="clientsReady">
-			<SettingsSectionLabel class="mt-6">
-				{{ $t("settings.mcp.clients-label", { count: consents.length }) }}
+			<SettingsSectionLabel class="mt-6" :count="consents.length">
+				{{ $t("settings.mcp.clients-label") }}
 			</SettingsSectionLabel>
 			<SettingsCard>
 				<div

@@ -8,6 +8,8 @@ import {
 import ActionModal from "./ActionModal.vue"
 import WorkspaceURLChangeAction from "./general/WorkspaceURLChangeAction.vue"
 import type { OrganizationMember } from "./members/workspace"
+import TeamCreationAction from "./teams/TeamCreationAction.vue"
+import TeamDeletionAction from "./teams/TeamDeletionAction.vue"
 import {
 	clearTeleportedOverlays,
 	emitFrom,
@@ -39,6 +41,15 @@ const MEMBER: OrganizationMember = {
 	userId: "u2",
 	role: "member",
 	user: { name: "Linus", email: "linus@oxynote.test" },
+}
+
+const TEAM: AccessGroup = {
+	id: "team1".padEnd(20, "0"),
+	organizationId: "org-1",
+	name: "Platform",
+	userIds: [],
+	createdAt: "2026-01-01T00:00:00Z",
+	updatedAt: "2026-01-01T00:00:00Z",
 }
 
 function mountModal(props: Record<string, unknown>) {
@@ -248,6 +259,39 @@ describe("<ActionModal>", { concurrent: false }, () => {
 			expect(dialogText()).toBe("")
 		},
 	)
+
+	it("opens the team creation form under its title", async ({ expect }) => {
+		mockEndpoint("GET", "/api/access-groups", () => [])
+		const wrapper = await mountModal({ modelValue: "team-creation" })
+
+		expect
+			.soft(dialogText())
+			.toContain(t("settings.action-modals.team-creation.title"))
+		expect.soft(wrapper.findComponent(TeamCreationAction).exists()).toBe(true)
+	})
+
+	it("hands the picked team to the team deletion form", async ({ expect }) => {
+		const wrapper = await mountModal({
+			modelValue: "team-deletion",
+			opts: TEAM,
+		})
+
+		expect
+			.soft(dialogText())
+			.toContain(t("settings.action-modals.team-deletion.title"))
+		expect.soft(dialogText()).toContain("Platform")
+		expect
+			.soft(wrapper.findComponent(TeamDeletionAction).props("team"))
+			.toEqual(TEAM)
+	})
+
+	it("renders nothing for a team deletion without a team", async ({
+		expect,
+	}) => {
+		await mountModal({ modelValue: "team-deletion", opts: null })
+
+		expect(dialogText()).toBe("")
+	})
 
 	it("renders nothing for an action it does not know", async ({ expect }) => {
 		await mountModal({ modelValue: "teleport-the-workspace" })

@@ -11,6 +11,7 @@ import {
 	findButtonByText,
 	mockAuthEndpoint,
 	mockAuthOrganization,
+	mockResourceManagers,
 	mountUnderTooltipProvider,
 	raisedToasts,
 	refuseForRole,
@@ -45,6 +46,24 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 		expect(wrapper.text()).toContain(
 			t("settings.workspace.general-description"),
 		)
+	})
+
+	it("lists the variable, data source and tag editors in that order under the workspace card", async ({
+		expect,
+	}) => {
+		seedWorkspace()
+		const resourceReads = mockResourceManagers()
+		const groupReads = mockEndpoint("GET", "/api/access-groups", () => [])
+		const { wrapper } = await mountPage()
+		await settleMutations()
+
+		expect(wrapper.findAll("h3").map((label) => label.text())).toEqual([
+			`${t("settings.workspace.editors.variables.title")} 0`,
+			`${t("settings.workspace.editors.data-sources.title")} 0`,
+			`${t("settings.workspace.editors.tags.title")} 0`,
+		])
+		expect.soft(resourceReads).toHaveLength(1)
+		expect.soft(groupReads).toHaveLength(1)
 	})
 
 	it("shows the recommended logo size", async ({ expect }) => {

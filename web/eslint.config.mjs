@@ -172,6 +172,7 @@ export default withNuxt([
 						"/^settings\\.action-modals\\.data-source-upsert\\./",
 						"/^settings\\.data-sources\\./",
 						"/^settings\\.workspace\\.success-messages\\.role\\.description\\./",
+						"/^settings\\.workspace\\.editors\\.(variables|data-sources|tags)\\./",
 						// literal keys kept in data structures and passed to
 						// t() later (the rule only tracks direct call sites)
 						"/^editor\\.ai-chat\\.tool-status\\./",

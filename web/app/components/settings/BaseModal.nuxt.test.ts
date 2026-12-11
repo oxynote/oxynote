@@ -14,6 +14,7 @@ import DataSourcesPage from "./data-sources/DataSourcesPage.vue"
 import GeneralPage from "./general/GeneralPage.vue"
 import MembersPage from "./members/MembersPage.vue"
 import ProfilePage from "./profile/ProfilePage.vue"
+import TeamsPage from "./teams/TeamsPage.vue"
 import {
 	clearTeleportedOverlays,
 	emitFrom,
@@ -42,6 +43,14 @@ const DATA_SOURCE: DataSource = {
 	status: DataSourceStatus.Success,
 	createdAt: "2026-01-01T00:00:00Z",
 	updatedAt: null,
+}
+const TEAM: AccessGroup = {
+	id: "team1".padEnd(20, "0"),
+	organizationId: "org-1",
+	name: "Platform",
+	userIds: [],
+	createdAt: "2026-01-01T00:00:00Z",
+	updatedAt: "2026-01-01T00:00:00Z",
 }
 const DEEP_LINKS: { target: SettingsTarget; expectedKey: string }[] = [
 	{ target: "org-members", expectedKey: "settings.workspace.members-title" },
@@ -125,6 +134,7 @@ describe("<BaseModal>", { concurrent: false }, () => {
 				t("settings.groups.workspace"),
 				t("settings.workspace.general-title"),
 				t("settings.workspace.members-title"),
+				t("settings.teams.nav-label"),
 				t("settings.groups.connections"),
 				t("settings.data-sources.nav-label"),
 				t("settings.mcp.title"),
@@ -379,6 +389,37 @@ describe("<BaseModal>", { concurrent: false }, () => {
 				t("settings.action-modals.data-source-removal.title.prometheus"),
 			)
 		})
+
+		it("opens the team creation action from the teams page", async ({
+			expect,
+		}) => {
+			const wrapper = await mountModal()
+			navRow(t("settings.teams.nav-label")).click()
+			await nextTick()
+
+			emitFrom(wrapper, TeamsPage, "team-creation")
+			await nextTick()
+
+			expect(dialogText()).toContain(
+				t("settings.action-modals.team-creation.title"),
+			)
+		})
+
+		it("opens the team deletion action for the picked team", async ({
+			expect,
+		}) => {
+			const wrapper = await mountModal()
+			navRow(t("settings.teams.nav-label")).click()
+			await nextTick()
+
+			emitFrom(wrapper, TeamsPage, "team-deletion", TEAM)
+			await nextTick()
+
+			expect(dialogText()).toContain(
+				t("settings.action-modals.team-deletion.title"),
+			)
+			expect(dialogText()).toContain("Platform")
+		})
 	})
 
 	describe("on a narrow screen", { concurrent: false }, () => {
@@ -398,6 +439,7 @@ describe("<BaseModal>", { concurrent: false }, () => {
 				t("settings.groups.workspace"),
 				t("settings.workspace.general-title"),
 				t("settings.workspace.members-title"),
+				t("settings.teams.nav-label"),
 				t("settings.groups.connections"),
 				t("settings.data-sources.nav-label"),
 				t("settings.mcp.title"),
