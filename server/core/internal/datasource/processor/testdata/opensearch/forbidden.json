@@ -1,0 +1,13 @@
+{
+ "error": {
+  "root_cause": [
+   {
+    "type": "security_exception",
+    "reason": "no permissions for [indices:data/read/search] and User [name=oxy_read, backend_roles=[], requestedTenant=null]"
+   }
+  ],
+  "type": "security_exception",
+  "reason": "no permissions for [indices:data/read/search] and User [name=oxy_read, backend_roles=[], requestedTenant=null]"
+ },
+ "status": 403
+}

@@ -376,7 +376,7 @@ func (p *PostgreSQL) connect(ctx context.Context) (*pgxpool.Pool, error) {
 	defer p.mu.Unlock()
 
 	if p.closed {
-		return nil, _errClosed
+		return nil, ErrClosed
 	}
 
 	if p.pool != nil {

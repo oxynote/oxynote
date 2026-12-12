@@ -24,6 +24,7 @@ func (a *agent) InsertDataSource(ctx context.Context, ds *datasource.DataSource)
 			"name":               ds.Name,
 			"type":               ds.Type,
 			"url":                ds.URL,
+			"settings":           ds.Settings,
 			"credentials":        safeCredentials,
 			"status":             ds.Status,
 			"created_at":         ds.CreatedAt,
@@ -47,6 +48,7 @@ func (a *agent) UpdateDataSource(ctx context.Context, ds *datasource.DataSource)
 		SetMap(map[string]any{
 			"name":        ds.Name,
 			"url":         ds.URL,
+			"settings":    ds.Settings,
 			"credentials": safeCredentials,
 			"status":      ds.Status,
 			"updated_at":  ds.UpdatedAt,
@@ -244,6 +246,7 @@ func (a *agent) selectDataSource(b sq.SelectBuilder) sq.SelectBuilder {
 		"name",
 		"type",
 		"url",
+		"settings",
 		"credentials",
 		"status",
 		"created_at",

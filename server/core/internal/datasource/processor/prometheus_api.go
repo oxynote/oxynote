@@ -278,7 +278,7 @@ func (pa *prometheusAPI) client() (v1.API, error) {
 	}
 
 	if auth != nil {
-		roundTripper = auth.Authorize(roundTripper)
+		roundTripper = auth.Authorize(roundTripper, "")
 	}
 
 	client, err := api.NewClient(api.Config{
@@ -628,7 +628,7 @@ func prometheusAPIError(err error, msg string) error {
 	case perr.Type == v1.ErrClient && (perr.Msg == "client error: 401" || perr.Msg == "client error: 403"):
 		return ConnectionStatusUnauthorized.Error()
 	case perr.Type == v1.ErrClient && perr.Msg == "client error: 429":
-		return _errRateLimited
+		return ErrRateLimited
 	}
 
 	return NewInvalidQueryError(perr.Msg)

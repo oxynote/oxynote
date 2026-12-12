@@ -245,7 +245,7 @@ func Test_prometheusAPI_Metadata(t *testing.T) {
 		},
 		"Rate limited data source": {
 			Handler: testutil.JSONHandler("/api/v1/metadata", http.StatusTooManyRequests, `too many requests`),
-			Err:     _errRateLimited,
+			Err:     ErrRateLimited,
 		},
 		"Data source that is down": {
 			Handler: testutil.JSONHandler("/api/v1/metadata", http.StatusServiceUnavailable, `<html>upstream down</html>`),
@@ -375,7 +375,7 @@ func Test_prometheusAPI_QueryRange(t *testing.T) {
 		},
 		"Rate limited data source": {
 			Handler: testutil.JSONHandler("/api/v1/query_range", http.StatusTooManyRequests, `too many requests`),
-			Err:     _errRateLimited,
+			Err:     ErrRateLimited,
 		},
 		"Data source that is down": {
 			Handler: testutil.JSONHandler("/api/v1/query_range", http.StatusServiceUnavailable, `<html>upstream down</html>`),
@@ -506,7 +506,7 @@ func Test_prometheusAPI_LabelNames(t *testing.T) {
 		},
 		"Rate limited data source": {
 			Handler: testutil.JSONHandler("/api/v1/labels", http.StatusTooManyRequests, `too many requests`),
-			Err:     _errRateLimited,
+			Err:     ErrRateLimited,
 		},
 		"Data source that is down": {
 			Handler: testutil.JSONHandler("/api/v1/labels", http.StatusServiceUnavailable, `<html>upstream down</html>`),
@@ -615,7 +615,7 @@ func Test_prometheusAPI_LabelValues(t *testing.T) {
 		},
 		"Rate limited data source": {
 			Handler: testutil.JSONHandler("/api/v1/label/instance/values", http.StatusTooManyRequests, `too many requests`),
-			Err:     _errRateLimited,
+			Err:     ErrRateLimited,
 		},
 		"Data source that is down": {
 			Handler: testutil.JSONHandler("/api/v1/label/instance/values", http.StatusServiceUnavailable, `<html>upstream down</html>`),
@@ -726,7 +726,7 @@ func Test_prometheusAPI_Series(t *testing.T) {
 		},
 		"Rate limited data source": {
 			Handler: testutil.JSONHandler("/api/v1/series", http.StatusTooManyRequests, `too many requests`),
-			Err:     _errRateLimited,
+			Err:     ErrRateLimited,
 		},
 		"Data source that is down": {
 			Handler: testutil.JSONHandler("/api/v1/series", http.StatusServiceUnavailable, `<html>upstream down</html>`),
@@ -1239,7 +1239,7 @@ func Test_prometheusAPIError(t *testing.T) {
 		},
 		"Rate limited": {
 			Err:    &v1.Error{Type: v1.ErrClient, Msg: "client error: 429"},
-			Result: _errRateLimited,
+			Result: ErrRateLimited,
 		},
 		"Rejected query": {
 			Err:    &v1.Error{Type: v1.ErrBadData, Msg: "parse error"},

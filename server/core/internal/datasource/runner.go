@@ -348,6 +348,17 @@ func (m *Manager) newClient(ds DataSource) (ownedClient, error) {
 		), nil
 	case TypeVictoriaMetrics:
 		return processor.NewVictoriaMetrics(newStateInput(ds.URL, ds.Credentials)), nil
+	case TypeOpenSearch:
+		settings, err := ds.Settings.openSearch()
+		if err != nil {
+			return nil, err
+		}
+
+		return processor.NewOpenSearch(
+			m.log.With(slog.String("data_source_id", ds.ID.String())),
+			newStateInput(ds.URL, ds.Credentials),
+			settings,
+		), nil
 	default:
 		return nil, errors.New("invalid data source type")
 	}
@@ -487,7 +498,7 @@ func (r *runner) SQL(ctx context.Context) (SQL, error) {
 // Logs returns the data source's log client, whose reads are answered out
 // of the query cache.
 func (r *runner) Logs(ctx context.Context) (Logs, error) {
-	client, err := connect[Logs](ctx, r, TypeLoki, TypeVictoriaLogs)
+	client, err := connect[Logs](ctx, r, TypeLoki, TypeVictoriaLogs, TypeOpenSearch)
 	if err != nil {
 		return nil, err
 	}

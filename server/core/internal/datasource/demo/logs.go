@@ -58,16 +58,11 @@ func (c *Client) LogsVolume(ctx context.Context, q string, tr processor.TimeRang
 	// the step follows the window asked for, so a chart's buckets do not
 	// change size when part of the window is past the retention. The
 	// window then grows to whole buckets before the retention cuts it.
-	step := tr.VolumeStep()
-	stepSeconds := int64(step.Seconds())
-	first := tr.From.Unix() / stepSeconds * stepSeconds
-	last := tr.To.Add(-time.Nanosecond).Unix() / stepSeconds * stepSeconds
-	tr = retained(processor.TimeRange{
-		From: time.Unix(first, 0).UTC(),
-		To:   time.Unix(last+stepSeconds, 0).UTC(),
-	})
+	buckets := tr.VolumeBuckets()
+	stepSeconds := buckets.StepSeconds()
+	tr = retained(buckets.Range())
 	end := minTime(tr.To, timeutil.Now().Add(time.Nanosecond))
-	countTicks := len(lq.filters) == 0 && step%_tick == 0
+	countTicks := len(lq.filters) == 0 && buckets.Step%_tick == 0
 	sources := c.logSourcesFor(lq)
 	counts := processor.LogVolume{}
 
@@ -96,7 +91,7 @@ func (c *Client) LogsVolume(ctx context.Context, q string, tr processor.TimeRang
 		}
 	}
 
-	return counts.Result(first, last, stepSeconds), nil
+	return counts.Result(buckets), nil
 }
 
 // LogFields lists the field names the demo's lines carry: its two stream

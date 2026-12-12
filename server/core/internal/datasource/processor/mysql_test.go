@@ -438,7 +438,7 @@ func Test_MySQL_Close(t *testing.T) {
 			// a closed processor hands out no connection, and opens no new
 			// pool that nothing would close.
 			_, err := m.connect()
-			testutil.AssertEqualError(t, _errClosed, err)
+			testutil.AssertEqualError(t, ErrClosed, err)
 
 			if c.Used {
 				require.NotNil(t, m.db)
@@ -844,7 +844,7 @@ func Test_MySQL_connect(t *testing.T) {
 		"Closed processor": {
 			URL:    "mysql://127.0.0.1:1/db",
 			Closed: true,
-			Err:    _errClosed,
+			Err:    ErrClosed,
 		},
 		"Successful pool": {
 			URL:              fmt.Sprintf("mysql://%s:%s@%s/%s", _mysqlRootUser, _mysqlRootPass, _mysqlAddr, _testDB),
