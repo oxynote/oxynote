@@ -309,7 +309,8 @@ func (cd createDocument) Summary(_ DescribeInput) (ActionSummary, error) {
 	}, nil
 }
 
-// Exec creates the document, its maintainer row and its search job.
+// Exec creates the document, its rules at the top level and its search
+// job.
 func (cd createDocument) Exec(inp Input) (any, error) {
 	doc, err := document.NewDocument(cd.input(), inp.OrganizationID(), inp.UserID())
 	if err != nil {

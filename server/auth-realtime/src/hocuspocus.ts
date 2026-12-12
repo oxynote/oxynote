@@ -308,10 +308,10 @@ function withLoggedHookErrors<
 }
 
 export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
-	// who edited each open document since its last persist. Held per
-	// hooks instance so nothing carries over between servers — or, in a
+	// who changed the content, title or icon of each open document since
+	// its last persist. Held per hooks instance so nothing carries over between servers — or, in a
 	// test, between cases.
-	const documentMaintainers = new Map<string, Set<string>>()
+	const documentAuthors = new Map<string, Set<string>>()
 
 	// who edited each open document since its last persist, with what
 	// they edited through. One person's edits through two clients stay
@@ -542,8 +542,8 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 			}
 
 			// a change the listener did not see counts as an edit of
-			// the content. A change to comments alone makes nobody a
-			// maintainer or an editor.
+			// the content. A change to comments alone makes nobody an
+			// author or an editor.
 			const change = changesByOrigin.get(
 				transactionOrigin as object,
 			) ?? {
@@ -555,14 +555,14 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 				return Promise.resolve()
 			}
 
-			let set = documentMaintainers.get(documentName)
+			let set = documentAuthors.get(documentName)
 			if (!set) {
 				set = new Set()
-				documentMaintainers.set(documentName, set)
+				documentAuthors.set(documentName, set)
 			}
 
-			// core takes the last maintainer as the author, so the
-			// latest editor moves to the end.
+			// core records the last author as the one who last updated
+			// the document, so the latest author moves to the end.
 			set.delete(userId)
 			set.add(userId)
 
@@ -660,7 +660,7 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 							name: branch.documentName,
 							icon: branch.icon,
 							content: branch.content,
-							maintainers: [],
+							authors: [],
 							editors: [],
 							renamer: null,
 							rawContent: encodeState(
@@ -684,11 +684,10 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 			// closes, so it is drained before anything that can
 			// fail: a throw on the way to core must not leave one
 			// window's answer standing for the next.
-			const maintainers = Array.from(
-				documentMaintainers.get(data.documentName) ??
-					[],
+			const authors = Array.from(
+				documentAuthors.get(data.documentName) ?? [],
 			)
-			documentMaintainers.delete(data.documentName)
+			documentAuthors.delete(data.documentName)
 
 			const editors = Array.from(
 				documentEditors
@@ -727,7 +726,7 @@ export function createDocumentHooks({ auth, store, core }: DocumentHookDeps) {
 						data.document,
 						"content",
 					) as unknown,
-					maintainers,
+					authors,
 					editors,
 					renamer,
 					rawContent: encodeState(data.document),

@@ -168,6 +168,22 @@ func Test_Interpreter_InterpretNotification(t *testing.T) {
 			SlugFetches:     1,
 			NameFetches:     1,
 		},
+		"Document maintainer missing": {
+			Core: notification.NewDocumentMaintainerMissingNotification(_testDocID, _testBranchID),
+			Result: &Message{
+				Text: fmt.Sprintf("<%s|My Doc> has no maintainer left", _testDocURL),
+			},
+			DocumentFetches: 1,
+			SlugFetches:     1,
+		},
+		"Document admin missing": {
+			Core: notification.NewDocumentAdminMissingNotification(_testDocID, _testBranchID),
+			Result: &Message{
+				Text: fmt.Sprintf("<%s|My Doc> has no admin left", _testDocURL),
+			},
+			DocumentFetches: 1,
+			SlugFetches:     1,
+		},
 	}
 
 	for cn, c := range cc {
@@ -277,6 +293,93 @@ func Test_Interpreter_interpretDocumentReviewRequestNotification(t *testing.T) {
 					Core:           c.Core,
 					OrganizationID: "org1",
 				},
+			)
+			testutil.AssertEqualError(t, c.Err, err)
+			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), c.DocumentFetches)
+			assert.Len(t, c.DB.FetchOrganizationSlugCalls(), c.SlugFetches)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, res)
+
+			ff := c.DB.FetchDocumentByBranchIDCalls()
+			require.Len(t, ff, 1)
+			assert.Equal(t, _testBranchID, ff[0].BranchID)
+			assert.Equal(t, "org1", ff[0].OrganizationID)
+		})
+	}
+}
+
+func Test_Interpreter_interpretDocumentMissingNotification(t *testing.T) {
+	cc := map[string]struct {
+		DB              *DBMock
+		Core            notification.Core
+		Result          *Message
+		DocumentFetches int
+		SlugFetches     int
+		Err             error
+	}{
+		"Invalid branch metadata": {
+			DB: stubDB(),
+			Core: notification.Core{
+				Code:     notification.NotificationDocumentMaintainerMissing,
+				Metadata: notification.Metadata{},
+			},
+			Err: ErrInvalidNotificationMetadata,
+		},
+		"Error returned by db.FetchDocumentByBranchID": {
+			DB: func() *DBMock {
+				db := stubDB()
+				db.FetchDocumentByBranchIDFunc = func(_ context.Context, _ xid.ID, _ string) (*document.Document, error) {
+					return nil, assert.AnError
+				}
+
+				return db
+			}(),
+			Core:            notification.NewDocumentMaintainerMissingNotification(_testDocID, _testBranchID),
+			DocumentFetches: 1,
+			Err:             assert.AnError,
+		},
+		"Error returned by db.FetchOrganizationSlug": {
+			DB: func() *DBMock {
+				db := stubDB()
+				db.FetchOrganizationSlugFunc = func(_ context.Context, _ string) (string, error) {
+					return "", assert.AnError
+				}
+
+				return db
+			}(),
+			Core:            notification.NewDocumentMaintainerMissingNotification(_testDocID, _testBranchID),
+			DocumentFetches: 1,
+			SlugFetches:     1,
+			Err:             assert.AnError,
+		},
+		"Successful interpretation": {
+			DB:   stubDB(),
+			Core: notification.NewDocumentMaintainerMissingNotification(_testDocID, _testBranchID),
+			Result: &Message{
+				Text: fmt.Sprintf("<%s|My Doc> has no maintainer left", _testDocURL),
+			},
+			DocumentFetches: 1,
+			SlugFetches:     1,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			i := NewInterpreter(c.DB, NewSlackFormatter(), "https://app.test")
+
+			res, err := i.interpretDocumentMissingNotification(
+				t.Context(),
+				notification.Notification{
+					Core:           c.Core,
+					OrganizationID: "org1",
+				},
+				"maintainer",
 			)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), c.DocumentFetches)

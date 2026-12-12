@@ -250,7 +250,7 @@ func Test_NewPersistActivity(t *testing.T) {
 		},
 		"Persist without editors or a renamer": {
 			After: both,
-			Input: document.UpdateInput{Maintainers: []string{"user1"}},
+			Input: document.UpdateInput{Authors: []string{"user1"}},
 		},
 		"Persist that changes nothing": {
 			After: before,

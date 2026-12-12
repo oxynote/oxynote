@@ -216,11 +216,11 @@ func (h *Handler) UpdateDocumentBranchByIDUnsafe(w http.ResponseWriter, r *http.
 
 	// a persist that changes nothing, such as the Yjs seed Hocuspocus
 	// sends on first load, leaves history alone. Only a user persist
-	// naming its maintainers is attributed. Otherwise LastUpdatedBy still
+	// naming its authors is attributed. Otherwise LastUpdatedBy still
 	// names an earlier editor.
 	if !doc.SnapshotEqual(ndoc) {
 		var lastUpdatedBy null.String
-		if !ui.System && len(ui.Maintainers) > 0 {
+		if !ui.System && len(ui.Authors) > 0 {
 			lastUpdatedBy = ndoc.LastUpdatedBy
 		}
 
@@ -251,26 +251,6 @@ func (h *Handler) UpdateDocumentBranchByIDUnsafe(w http.ResponseWriter, r *http.
 		return
 	}
 
-	maintainers, err := tx.FetchDocumentMaintainers(r.Context(), doc.ID, doc.OrganizationID)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	maintainersAdded := ui.AddsMaintainers(maintainers)
-
-	if maintainersAdded {
-		if err = tx.UpsertDocumentMaintainers(
-			r.Context(),
-			doc.ID,
-			doc.OrganizationID,
-			ui.Maintainers,
-		); err != nil {
-			httpserver.RespondError(h.log, w, err)
-			return
-		}
-	}
-
 	if err = h.searchQueue.Enqueue(r.Context(), tx, search.BranchScope(doc.OrganizationID, doc.ID, doc.BranchID)); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -284,10 +264,6 @@ func (h *Handler) UpdateDocumentBranchByIDUnsafe(w http.ResponseWriter, r *http.
 
 	if h.metadata.changeCallback != nil {
 		h.metadata.changeCallback(doc.OrganizationID, ndoc)
-	}
-
-	if maintainersAdded && h.maintainers.changeCallback != nil {
-		h.maintainers.changeCallback(doc.OrganizationID, doc.ID)
 	}
 
 	httpserver.Respond(

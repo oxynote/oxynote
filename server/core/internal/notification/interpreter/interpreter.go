@@ -73,6 +73,10 @@ func (i *Interpreter) InterpretNotification(ctx context.Context, n notification.
 		return i.interpretDocumentCommentNotification(ctx, n, _commentReplyVerb)
 	case notification.NotificationDocumentCommentResolved:
 		return i.interpretDocumentCommentNotification(ctx, n, _commentResolvedVerb)
+	case notification.NotificationDocumentMaintainerMissing:
+		return i.interpretDocumentMissingNotification(ctx, n, "maintainer")
+	case notification.NotificationDocumentAdminMissing:
+		return i.interpretDocumentMissingNotification(ctx, n, "admin")
 	}
 
 	return nil, ErrUnknownNotificationCode
@@ -91,6 +95,19 @@ func (i *Interpreter) interpretDocumentReviewRequestNotification(ctx context.Con
 			doc.BranchName,
 			i.fm.Link(i.documentURL(doc, orgSlug, null.String{}), doc.DocumentName),
 		),
+	}, nil
+}
+
+// interpretDocumentMissingNotification interprets a notification about a
+// document left without a maintainer or an admin, as the role names.
+func (i *Interpreter) interpretDocumentMissingNotification(ctx context.Context, n notification.Notification, role string) (*Message, error) {
+	doc, orgSlug, err := i.resolveDocument(ctx, n)
+	if err != nil {
+		return nil, err
+	}
+
+	return &Message{
+		Text: i.fm.Link(i.documentURL(doc, orgSlug, null.String{}), doc.DocumentName) + " has no " + role + " left",
 	}, nil
 }
 

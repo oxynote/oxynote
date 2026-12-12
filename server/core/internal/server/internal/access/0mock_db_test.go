@@ -28,6 +28,9 @@ var _ DB = &DBMock{}
 //			FetchDocumentRulesFunc: func(ctx context.Context, documentID xid.ID, organizationID string) (accessCore.Rules, error) {
 //				panic("mock out the FetchDocumentRules method")
 //			},
+//			FetchInheritingDocumentIDsFunc: func(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error) {
+//				panic("mock out the FetchInheritingDocumentIDs method")
+//			},
 //			FetchOrganizationMemberRoleFunc: func(ctx context.Context, organizationID string, userID string) (org.Role, error) {
 //				panic("mock out the FetchOrganizationMemberRole method")
 //			},
@@ -49,6 +52,9 @@ type DBMock struct {
 
 	// FetchDocumentRulesFunc mocks the FetchDocumentRules method.
 	FetchDocumentRulesFunc func(ctx context.Context, documentID xid.ID, organizationID string) (accessCore.Rules, error)
+
+	// FetchInheritingDocumentIDsFunc mocks the FetchInheritingDocumentIDs method.
+	FetchInheritingDocumentIDsFunc func(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
 
 	// FetchOrganizationMemberRoleFunc mocks the FetchOrganizationMemberRole method.
 	FetchOrganizationMemberRoleFunc func(ctx context.Context, organizationID string, userID string) (org.Role, error)
@@ -76,6 +82,15 @@ type DBMock struct {
 			Ctx context.Context
 			// DocumentID is the documentID argument value.
 			DocumentID xid.ID
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
+		// FetchInheritingDocumentIDs holds details about calls to the FetchInheritingDocumentIDs method.
+		FetchInheritingDocumentIDs []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID xid.ID
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
@@ -109,6 +124,7 @@ type DBMock struct {
 	}
 	lockClearDocumentRules          sync.RWMutex
 	lockFetchDocumentRules          sync.RWMutex
+	lockFetchInheritingDocumentIDs  sync.RWMutex
 	lockFetchOrganizationMemberRole sync.RWMutex
 	lockFetchUserAccessGroupIDs     sync.RWMutex
 	lockReplaceDocumentRules        sync.RWMutex
@@ -198,6 +214,50 @@ func (mock *DBMock) FetchDocumentRulesCalls() []struct {
 	mock.lockFetchDocumentRules.RLock()
 	calls = mock.calls.FetchDocumentRules
 	mock.lockFetchDocumentRules.RUnlock()
+	return calls
+}
+
+// FetchInheritingDocumentIDs calls FetchInheritingDocumentIDsFunc.
+func (mock *DBMock) FetchInheritingDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		ID             xid.ID
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		ID:             id,
+		OrganizationID: organizationID,
+	}
+	mock.lockFetchInheritingDocumentIDs.Lock()
+	mock.calls.FetchInheritingDocumentIDs = append(mock.calls.FetchInheritingDocumentIDs, callInfo)
+	mock.lockFetchInheritingDocumentIDs.Unlock()
+	if mock.FetchInheritingDocumentIDsFunc == nil {
+		var (
+			iDsOut []xid.ID
+			errOut error
+		)
+		return iDsOut, errOut
+	}
+	return mock.FetchInheritingDocumentIDsFunc(ctx, id, organizationID)
+}
+
+// FetchInheritingDocumentIDsCalls gets all the calls that were made to FetchInheritingDocumentIDs.
+// Check the length with:
+//
+//	len(mockedDB.FetchInheritingDocumentIDsCalls())
+func (mock *DBMock) FetchInheritingDocumentIDsCalls() []struct {
+	Ctx            context.Context
+	ID             xid.ID
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		ID             xid.ID
+		OrganizationID string
+	}
+	mock.lockFetchInheritingDocumentIDs.RLock()
+	calls = mock.calls.FetchInheritingDocumentIDs
+	mock.lockFetchInheritingDocumentIDs.RUnlock()
 	return calls
 }
 
