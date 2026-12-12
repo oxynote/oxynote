@@ -34,11 +34,17 @@ var _ DB = &DBMock{}
 //			FetchOrganizationMemberRoleFunc: func(ctx context.Context, organizationID string, userID string) (org.Role, error) {
 //				panic("mock out the FetchOrganizationMemberRole method")
 //			},
+//			FetchResourceManagersFunc: func(ctx context.Context, organizationID string) ([]accessCore.Managers, error) {
+//				panic("mock out the FetchResourceManagers method")
+//			},
 //			FetchUserAccessGroupIDsFunc: func(ctx context.Context, userID string, organizationID string) ([]xid.ID, error) {
 //				panic("mock out the FetchUserAccessGroupIDs method")
 //			},
 //			ReplaceDocumentRulesFunc: func(ctx context.Context, rules accessCore.Rules, organizationID string) error {
 //				panic("mock out the ReplaceDocumentRules method")
+//			},
+//			ReplaceResourceManagersFunc: func(ctx context.Context, managers accessCore.Managers, organizationID string) error {
+//				panic("mock out the ReplaceResourceManagers method")
 //			},
 //		}
 //
@@ -59,11 +65,17 @@ type DBMock struct {
 	// FetchOrganizationMemberRoleFunc mocks the FetchOrganizationMemberRole method.
 	FetchOrganizationMemberRoleFunc func(ctx context.Context, organizationID string, userID string) (org.Role, error)
 
+	// FetchResourceManagersFunc mocks the FetchResourceManagers method.
+	FetchResourceManagersFunc func(ctx context.Context, organizationID string) ([]accessCore.Managers, error)
+
 	// FetchUserAccessGroupIDsFunc mocks the FetchUserAccessGroupIDs method.
 	FetchUserAccessGroupIDsFunc func(ctx context.Context, userID string, organizationID string) ([]xid.ID, error)
 
 	// ReplaceDocumentRulesFunc mocks the ReplaceDocumentRules method.
 	ReplaceDocumentRulesFunc func(ctx context.Context, rules accessCore.Rules, organizationID string) error
+
+	// ReplaceResourceManagersFunc mocks the ReplaceResourceManagers method.
+	ReplaceResourceManagersFunc func(ctx context.Context, managers accessCore.Managers, organizationID string) error
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -103,6 +115,13 @@ type DBMock struct {
 			// UserID is the userID argument value.
 			UserID string
 		}
+		// FetchResourceManagers holds details about calls to the FetchResourceManagers method.
+		FetchResourceManagers []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
 		// FetchUserAccessGroupIDs holds details about calls to the FetchUserAccessGroupIDs method.
 		FetchUserAccessGroupIDs []struct {
 			// Ctx is the ctx argument value.
@@ -121,13 +140,24 @@ type DBMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
+		// ReplaceResourceManagers holds details about calls to the ReplaceResourceManagers method.
+		ReplaceResourceManagers []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Managers is the managers argument value.
+			Managers accessCore.Managers
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
 	}
 	lockClearDocumentRules          sync.RWMutex
 	lockFetchDocumentRules          sync.RWMutex
 	lockFetchInheritingDocumentIDs  sync.RWMutex
 	lockFetchOrganizationMemberRole sync.RWMutex
+	lockFetchResourceManagers       sync.RWMutex
 	lockFetchUserAccessGroupIDs     sync.RWMutex
 	lockReplaceDocumentRules        sync.RWMutex
+	lockReplaceResourceManagers     sync.RWMutex
 }
 
 // ClearDocumentRules calls ClearDocumentRulesFunc.
@@ -305,6 +335,46 @@ func (mock *DBMock) FetchOrganizationMemberRoleCalls() []struct {
 	return calls
 }
 
+// FetchResourceManagers calls FetchResourceManagersFunc.
+func (mock *DBMock) FetchResourceManagers(ctx context.Context, organizationID string) ([]accessCore.Managers, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		OrganizationID: organizationID,
+	}
+	mock.lockFetchResourceManagers.Lock()
+	mock.calls.FetchResourceManagers = append(mock.calls.FetchResourceManagers, callInfo)
+	mock.lockFetchResourceManagers.Unlock()
+	if mock.FetchResourceManagersFunc == nil {
+		var (
+			managerssOut []accessCore.Managers
+			errOut       error
+		)
+		return managerssOut, errOut
+	}
+	return mock.FetchResourceManagersFunc(ctx, organizationID)
+}
+
+// FetchResourceManagersCalls gets all the calls that were made to FetchResourceManagers.
+// Check the length with:
+//
+//	len(mockedDB.FetchResourceManagersCalls())
+func (mock *DBMock) FetchResourceManagersCalls() []struct {
+	Ctx            context.Context
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		OrganizationID string
+	}
+	mock.lockFetchResourceManagers.RLock()
+	calls = mock.calls.FetchResourceManagers
+	mock.lockFetchResourceManagers.RUnlock()
+	return calls
+}
+
 // FetchUserAccessGroupIDs calls FetchUserAccessGroupIDsFunc.
 func (mock *DBMock) FetchUserAccessGroupIDs(ctx context.Context, userID string, organizationID string) ([]xid.ID, error) {
 	callInfo := struct {
@@ -389,5 +459,48 @@ func (mock *DBMock) ReplaceDocumentRulesCalls() []struct {
 	mock.lockReplaceDocumentRules.RLock()
 	calls = mock.calls.ReplaceDocumentRules
 	mock.lockReplaceDocumentRules.RUnlock()
+	return calls
+}
+
+// ReplaceResourceManagers calls ReplaceResourceManagersFunc.
+func (mock *DBMock) ReplaceResourceManagers(ctx context.Context, managers accessCore.Managers, organizationID string) error {
+	callInfo := struct {
+		Ctx            context.Context
+		Managers       accessCore.Managers
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		Managers:       managers,
+		OrganizationID: organizationID,
+	}
+	mock.lockReplaceResourceManagers.Lock()
+	mock.calls.ReplaceResourceManagers = append(mock.calls.ReplaceResourceManagers, callInfo)
+	mock.lockReplaceResourceManagers.Unlock()
+	if mock.ReplaceResourceManagersFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.ReplaceResourceManagersFunc(ctx, managers, organizationID)
+}
+
+// ReplaceResourceManagersCalls gets all the calls that were made to ReplaceResourceManagers.
+// Check the length with:
+//
+//	len(mockedDB.ReplaceResourceManagersCalls())
+func (mock *DBMock) ReplaceResourceManagersCalls() []struct {
+	Ctx            context.Context
+	Managers       accessCore.Managers
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		Managers       accessCore.Managers
+		OrganizationID string
+	}
+	mock.lockReplaceResourceManagers.RLock()
+	calls = mock.calls.ReplaceResourceManagers
+	mock.lockReplaceResourceManagers.RUnlock()
 	return calls
 }

@@ -279,7 +279,7 @@ auth:
           - server/core/internal/**/access/**
           - server/core/internal/db/access*
           - docker/docker-compose.oidc.yaml
-          - e2e/*/{login,logout,signup,password-reset,*oidc*,keycloak,invitation,roles,access,document-access,document-maintainers,auth}*
+          - e2e/*/{login,logout,signup,password-reset,*oidc*,keycloak,invitation,roles,access,document-access,document-maintainers,resource-managers,auth}*
 
 # changes that need a closer look
 

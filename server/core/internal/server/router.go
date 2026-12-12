@@ -268,6 +268,10 @@ func (s *Server) router() chi.Router { //nolint:maintidx // a flat route table g
 		sr.With(requireAdmin).Put("/", s.handlers.organization.UploadOrganizationLogo)
 		sr.Get("/", s.handlers.organization.RetrieveOrganizationLogo)
 	})
+	r.Route("/access/resources", func(sr chi.Router) {
+		sr.Get("/", s.handlers.access.FetchResourceManagers)
+		sr.With(requireAdmin).Put("/{resource}", s.handlers.access.UpdateResourceManagers)
+	})
 	r.Route("/access-groups", func(sr chi.Router) {
 		sr.Get("/", s.handlers.accessGroup.FetchAccessGroups)
 		sr.With(requireAdmin).Post("/", s.handlers.accessGroup.CreateAccessGroup)
