@@ -21,74 +21,80 @@ describe("electron-auth.client", () => {
 })
 
 describe("shouldShowAuthError", () => {
-	it("allows out-of-band deep-link token exchange errors", ({ expect }) => {
-		expect(
-			shouldShowAuthError({
+	it.for([
+		{
+			label: "allows full deep-link token URL",
+			ctx: {
 				path: "http://localhost:8080/api/auth/electron/token",
 				message: "Invalid token",
-			}),
-		).toBe(true)
-
-		expect(
-			shouldShowAuthError({
+			},
+			expected: true,
+		},
+		{
+			label: "allows relative deep-link token path",
+			ctx: {
 				path: "/electron/token",
 				message: "Invalid token",
-			}),
-		).toBe(true)
-
-		expect(
-			shouldShowAuthError({
-				path: new URL("https://app.oxynote.dev/api/auth/electron/token"),
-				message: "Token expired",
-			}),
-		).toBe(true)
-
-		expect(
-			shouldShowAuthError({
-				path: { pathname: "/api/auth/electron/token" },
-				message: "Token expired",
-			}),
-		).toBe(true)
-	})
-
-	it("suppresses renderer-initiated IPC errors and signed-out 401s", ({
-		expect,
-	}) => {
-		expect(
-			shouldShowAuthError({
+			},
+			expected: true,
+		},
+		{
+			label: "suppresses email sign-in errors",
+			ctx: {
 				path: "http://localhost:8080/api/auth/sign-in/email",
 				message: "Invalid email or password",
-			}),
-		).toBe(false)
-
-		expect(
-			shouldShowAuthError({
+			},
+			expected: false,
+		},
+		{
+			label: "suppresses signed-out organization errors",
+			ctx: {
 				path: "http://localhost:8080/api/auth/organization/get-full-organization?membersLimit=100",
 				message: "Unauthorized",
-			}),
-		).toBe(false)
-
-		expect(
-			shouldShowAuthError({
+			},
+			expected: false,
+		},
+		{
+			label: "suppresses signed-out session errors",
+			ctx: {
 				path: "http://localhost:8080/api/auth/get-session",
 				message: "Unauthorized",
-			}),
-		).toBe(false)
-
-		expect(
-			shouldShowAuthError({
+			},
+			expected: false,
+		},
+		{
+			label: "suppresses sign-out errors",
+			ctx: {
 				path: "http://localhost:8080/api/auth/sign-out",
 				message: "Unauthorized",
-			}),
-		).toBe(false)
-	})
-
-	it("suppresses errors with missing path or message", ({ expect }) => {
-		expect(
-			shouldShowAuthError({ path: undefined, message: "Unauthorized" }),
-		).toBe(false)
-		expect(shouldShowAuthError({ path: "/electron/token", message: "" })).toBe(
-			false,
-		)
+			},
+			expected: false,
+		},
+		{
+			label: "suppresses errors with non-string path",
+			ctx: {
+				path: {},
+				message: "Unauthorized",
+			},
+			expected: false,
+		},
+		{
+			label: "suppresses errors with missing path",
+			ctx: {
+				path: undefined,
+				message: "Unauthorized",
+			},
+			expected: false,
+		},
+		{
+			label: "suppresses errors with empty message",
+			ctx: {
+				path: "/electron/token",
+				message: "",
+			},
+			expected: false,
+		},
+	])("$label", ({ ctx, expected }, { expect }) => {
+		expect(shouldShowAuthError(ctx)).toBe(expected)
 	})
 })

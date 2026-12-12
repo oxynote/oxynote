@@ -3,26 +3,15 @@ import { showToastMessage } from "~/components/toast"
 const DEEP_LINK_AUTH_PATH = "/electron/token"
 
 function extractAuthErrorPath(path: unknown): string {
-	if (typeof path === "string") {
-		try {
-			return new URL(path).pathname
-		} catch {
-			return path
-		}
+	if (typeof path !== "string") {
+		return ""
 	}
-	if (path instanceof URL) {
-		return path.pathname
+
+	try {
+		return new URL(path).pathname
+	} catch {
+		return path
 	}
-	if (path && typeof path === "object") {
-		const candidate =
-			(path as { pathname?: unknown }).pathname ??
-			(path as { href?: unknown }).href ??
-			(path as { url?: unknown }).url
-		if (typeof candidate === "string") {
-			return extractAuthErrorPath(candidate)
-		}
-	}
-	return ""
 }
 
 // @better-auth/electron forwards every failed authClient fetch to onAuthError.

@@ -88,3 +88,64 @@ describe("authClient", () => {
 		expect(storeSetMock).toHaveBeenCalledWith("k3", "v3")
 	})
 })
+
+describe("withStringErrorPath", () => {
+	it("converts a URL request path to a string before delegating to onError", async () => {
+		const { withStringErrorPath } = await import("./auth-client")
+		const onError = vi.fn()
+		const wrapped = withStringErrorPath({
+			fetchPlugins: [
+				{
+					id: "electron",
+					name: "Electron",
+					hooks: { onError },
+				},
+			],
+		})
+
+		const url = new URL("http://test.local/api/auth/electron/token")
+		await wrapped.fetchPlugins[0].hooks.onError({
+			request: { url },
+			error: { message: "Invalid token" },
+		})
+
+		expect(onError).toHaveBeenCalledTimes(1)
+		expect(onError).toHaveBeenCalledWith({
+			request: { url: "http://test.local/api/auth/electron/token" },
+			error: { message: "Invalid token" },
+		})
+	})
+
+	it("passes a string request path through unchanged", async () => {
+		const { withStringErrorPath } = await import("./auth-client")
+		const onError = vi.fn()
+		const wrapped = withStringErrorPath({
+			fetchPlugins: [
+				{
+					id: "electron",
+					name: "Electron",
+					hooks: { onError },
+				},
+			],
+		})
+
+		const context = {
+			request: { url: "http://test.local/api/auth/sign-in/email" },
+			error: { message: "Invalid email or password" },
+		}
+		await wrapped.fetchPlugins[0].hooks.onError(context)
+
+		expect(onError).toHaveBeenCalledTimes(1)
+		expect(onError).toHaveBeenCalledWith(context)
+	})
+
+	it("leaves fetch plugins without an onError hook untouched", async () => {
+		const { withStringErrorPath } = await import("./auth-client")
+		const fetchPlugin = { id: "noop", name: "Noop" }
+		const wrapped = withStringErrorPath({
+			fetchPlugins: [fetchPlugin],
+		})
+
+		expect(wrapped.fetchPlugins[0]).toBe(fetchPlugin)
+	})
+})
