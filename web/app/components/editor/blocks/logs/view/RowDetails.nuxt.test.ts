@@ -420,6 +420,52 @@ describe("<RowDetails>", { concurrent: false }, () => {
 		expect(writeText).toHaveBeenCalledWith('level=info msg="deploy finished"')
 		expect(copyButton(wrapper).text()).toBe(t("editor.logs.view.line-copied"))
 	})
+	it("highlights content keys and values on Loki without highlighting origin or metadata", async ({
+		expect,
+	}) => {
+		const wrapper = await mountDetails(
+			makeLog({
+				line: 'level=info msg="deploy finished"',
+				labels: { job: "api", env: "prod" },
+				fields: { trace_id: "api-123" },
+				parsed: { msg: "deploy finished", level: "info", api: "ok" },
+			}),
+			lokiDialect,
+			"api",
+		)
+		const tables = wrapper.findAll(".divide-y")
+		const originTable = tables[0]
+		const metadataTable = tables[1]
+		const contentTable = tables[2]
+
+		expect(originTable?.findAll("mark").length ?? 0).toBe(0)
+		expect(metadataTable?.findAll("mark").length ?? 0).toBe(0)
+		expect(contentTable?.findAll("mark").length ?? 0).toBeGreaterThan(0)
+	})
+
+	it("highlights origin, metadata, and content values plus content keys on VictoriaLogs", async ({
+		expect,
+	}) => {
+		const wrapper = await mountDetails(
+			makeLog({
+				line: 'level=info msg="deploy finished"',
+				labels: { job: "api", env: "prod" },
+				fields: { trace_id: "abc", host: "api-1" },
+				parsed: { msg: "deploy finished", level: "info", api_key: "secret" },
+				storedFieldsOnly: true,
+			}),
+			victoriaLogsDialect,
+			"api",
+		)
+		const tables = wrapper.findAll(".divide-y")
+		const originTable = tables[0]
+		const metadataTable = tables[1]
+		const contentTable = tables[2]
+
+		expect(originTable?.findAll("mark").length ?? 0).toBeGreaterThan(0)
+		expect(metadataTable?.findAll("mark").length ?? 0).toBeGreaterThan(0)
+		expect(contentTable?.findAll("mark").length ?? 0).toBeGreaterThan(0)
+	})
 })
 
 function makeLog(overrides: Partial<Log> = {}): Log {
@@ -436,12 +482,17 @@ function makeLog(overrides: Partial<Log> = {}): Log {
 }
 
 // every line format can be filtered, so no row needs a tooltip provider
-function mountDetails(log: Log, dialect: LogDialect = lokiDialect) {
+function mountDetails(
+	log: Log,
+	dialect: LogDialect = lokiDialect,
+	search?: string,
+) {
 	return mountSuspended(RowDetails, {
 		props: {
 			log,
 			dialect,
 			lineFilterFormats: Object.values(LineFormat),
+			search,
 		},
 	})
 }

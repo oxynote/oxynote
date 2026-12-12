@@ -138,7 +138,7 @@ const groups = computed(() =>
 				:log="props.log"
 				:dialect="props.dialect"
 				:line-filter-formats="props.lineFilterFormats"
-				:search="props.dialect.indexesAllFields ? props.search : ''"
+				:search="props.search"
 				@filter="(filter) => emit('filter', filter)"
 			/>
 		</ShadcnUiCollapsibleContent>
