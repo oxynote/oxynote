@@ -1070,7 +1070,8 @@
 				"no-lines": {
 					"title": "No logs",
 					"description": "Nothing matched in this time range",
-					"search-description": "Search looks only at the raw log line. To narrow by a label such as env, open a log and use its filter buttons."
+					"search-description": "Search looks only at the raw log line. To narrow by a label such as env, open a log and use its filter buttons.",
+					"search-values-description": "Search matches log lines and field values. To narrow by a label such as env, open a log and use its filter buttons."
 				},
 				"query-error": {
 					"title": "Query error",

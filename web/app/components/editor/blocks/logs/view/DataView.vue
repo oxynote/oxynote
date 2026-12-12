@@ -705,7 +705,11 @@ async function readNewData() {
 								state === "query-error"
 									? queryErrorMessage
 									: state === "no-lines" && search.trim()
-										? $t("editor.logs.status.no-lines.search-description")
+										? $t(
+												dialect?.indexesAllFields
+													? "editor.logs.status.no-lines.search-values-description"
+													: "editor.logs.status.no-lines.search-description",
+											)
 										: $t(`editor.logs.status.${state}.description`)
 							}}
 						</ShadcnUiEmptyDescription>
