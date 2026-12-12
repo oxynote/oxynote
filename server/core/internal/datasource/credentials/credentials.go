@@ -371,6 +371,6 @@ type Auth interface {
 	RootCAs() (*x509.CertPool, error)
 
 	// Authorize wraps the round tripper so that each request carries the
-	// credentials.
-	Authorize(rt http.RoundTripper) http.RoundTripper
+	// credentials. A token is sent under the scheme.
+	Authorize(rt http.RoundTripper, scheme string) http.RoundTripper
 }

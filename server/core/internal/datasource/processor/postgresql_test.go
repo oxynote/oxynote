@@ -576,7 +576,7 @@ func Test_PostgreSQL_Close(t *testing.T) {
 			// a closed processor hands out no connection, and builds no new
 			// pool that nothing would close.
 			_, err := p.connect(t.Context())
-			testutil.AssertEqualError(t, _errClosed, err)
+			testutil.AssertEqualError(t, ErrClosed, err)
 
 			if c.Used {
 				require.NotNil(t, p.pool)
@@ -1140,7 +1140,7 @@ func Test_PostgreSQL_connect(t *testing.T) {
 		"Closed processor": {
 			URL:    "postgres://127.0.0.1:1/db",
 			Closed: true,
-			Err:    _errClosed,
+			Err:    ErrClosed,
 		},
 		// connection-string keys outside the allowlist are rejected at
 		// parse, so the simple protocol cannot be re-enabled through the

@@ -334,7 +334,7 @@ func (m *MySQL) connect() (*sql.DB, error) {
 	defer m.mu.Unlock()
 
 	if m.closed {
-		return nil, _errClosed
+		return nil, ErrClosed
 	}
 
 	if m.db != nil {

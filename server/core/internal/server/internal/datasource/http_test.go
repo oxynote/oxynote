@@ -468,6 +468,15 @@ func Test_Handler_CreateDataSource(t *testing.T) {
 				wasDBInsertDataSourceCalled(0),
 			),
 		},
+		"Settings without the index": {
+			Body: `{"type":"opensearch","name":"test-source","url":"http://source.test","settings":{"timeField":"ts"}}`,
+			Checks: checks(
+				hasResp(http.StatusBadRequest, `{"code":"data_source.invalid_settings","message":"data source settings must hold every required option and no unknown one"}`),
+				wasRunnersRunnerCalled(0),
+				wasExecutorTestConnectionCalled(0),
+				wasDBInsertDataSourceCalled(0),
+			),
+		},
 		"Error returned by Runner.TestConnection": {
 			Clients: &clientMocks{status: "", statusErr: assert.AnError},
 			Body:    body,
@@ -992,6 +1001,19 @@ func Test_Handler_UpdateDataSource(t *testing.T) {
 			ID:   _testID.String(),
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
+				wasDBFetchDataSourceCalled(1),
+				wasRunnersRunnerCalled(0),
+				wasExecutorTestConnectionCalled(0),
+				wasDBUpdateDataSourceCalled(0),
+				wasRunnersEvictCalled(0),
+			),
+		},
+		"Settings the type does not take": {
+			DB:   stubDB(stubDataSource(datasourceCore.TypePrometheus), nil),
+			Body: `{"settings":{"index":"logs-*"}}`,
+			ID:   _testID.String(),
+			Checks: checks(
+				hasResp(http.StatusBadRequest, `{"code":"data_source.invalid_settings","message":"data source settings must hold every required option and no unknown one"}`),
 				wasDBFetchDataSourceCalled(1),
 				wasRunnersRunnerCalled(0),
 				wasExecutorTestConnectionCalled(0),

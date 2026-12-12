@@ -27,43 +27,51 @@ const (
 	_columnScanRows = 20
 )
 
-// _errClosed is returned when a closed processor is asked for a
+// ErrClosed is returned when a closed processor is asked for a
 // connection.
-var _errClosed = errors.New("the data source processor is closed")
+var ErrClosed = errors.New("the data source processor is closed")
 
-// _errRateLimited is returned when the data source limits the requests it
+// ErrRateLimited is returned when the data source limits the requests it
 // answers and refused this one.
-var _errRateLimited = errutil.New(
+var ErrRateLimited = errutil.New(
 	http.StatusTooManyRequests,
 	"data_source.rate_limited",
 	"The data source is rate limiting requests. Try again shortly.",
 )
 
-// _errUnauthorized is returned when the data source refused the login.
-var _errUnauthorized = errutil.New(
+// ErrUnauthorized is returned when the data source refused the login.
+var ErrUnauthorized = errutil.New(
 	http.StatusUnauthorized,
 	"data_source.unauthorized",
 	"Unauthorized access to the data source.",
 )
 
-// _errUnreachable is returned when the data source cannot be reached.
-var _errUnreachable = errutil.New(
+// ErrUnreachable is returned when the data source cannot be reached.
+var ErrUnreachable = errutil.New(
 	http.StatusBadRequest,
 	"data_source.unreachable",
 	"The data source is unreachable.",
 )
 
+// ErrInvalidConfiguration is returned when an OpenSearch index is missing
+// or maps its time field as no date.
+var ErrInvalidConfiguration = errutil.New(
+	http.StatusBadRequest,
+	"data_source.invalid_configuration",
+	"The index must exist, and every index that maps the time field must map it as a date.",
+)
+
 // IsConnectionFailure reports whether err says the data source was down or
 // refused the login.
 func IsConnectionFailure(err error) bool {
-	return errors.Is(err, _errUnauthorized) || errors.Is(err, _errUnreachable)
+	return errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrUnreachable)
 }
 
 // IsOutage reports whether err says the data source is down, refused the
 // login or is rate limiting requests. A different query does not fix any
 // of them.
 func IsOutage(err error) bool {
-	return IsConnectionFailure(err) || errors.Is(err, _errRateLimited)
+	return IsConnectionFailure(err) || errors.Is(err, ErrRateLimited)
 }
 
 // IsInvalidQuery reports whether err says the data source rejected the
@@ -101,15 +109,20 @@ const (
 	// carry a CA certificate that does not parse, or that the data source
 	// connects without TLS for it to verify.
 	ConnectionStatusInvalidCACertificate ConnectionStatus = "invalid_ca_certificate"
+
+	// ConnectionStatusInvalidConfiguration indicates that the data source's
+	// settings do not match what it serves, such as an index that does not
+	// exist.
+	ConnectionStatusInvalidConfiguration ConnectionStatus = "invalid_configuration"
 )
 
 // Error returns an error corresponding to the ConnectionStatus.
 func (cs ConnectionStatus) Error() error {
 	switch cs {
 	case ConnectionStatusUnauthorized:
-		return _errUnauthorized
+		return ErrUnauthorized
 	case ConnectionStatusUnreachable:
-		return _errUnreachable
+		return ErrUnreachable
 	case ConnectionStatusVersionNotSupported:
 		return errutil.New(http.StatusBadRequest, "data_source.version_not_supported", "The data source version is not supported.")
 	case ConnectionStatusNotReadOnly:
@@ -126,6 +139,8 @@ func (cs ConnectionStatus) Error() error {
 			"data_source.invalid_ca_certificate",
 			"The CA certificate must be a PEM certificate, and the data source must connect over TLS.",
 		)
+	case ConnectionStatusInvalidConfiguration:
+		return ErrInvalidConfiguration
 	default:
 		return nil
 	}

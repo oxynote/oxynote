@@ -261,6 +261,20 @@ func TestMain(m *testing.M) {
 		panic("cannot set up victoriametrics: " + merr.Error())
 	}
 
+	openSearchContainers, oerr := startVersions(_openSearchVersions, _openSearchAddrs, func(v string) (*gnomock.Container, error) {
+		return startOpenSearch(v, _logsCorpus)
+	})
+
+	defer func() {
+		if serr := gnomock.Stop(openSearchContainers...); serr != nil {
+			panic("cannot clean up opensearch: " + serr.Error())
+		}
+	}()
+
+	if oerr != nil {
+		panic("cannot set up opensearch: " + oerr.Error())
+	}
+
 	// goleak.VerifyTestMain ends in os.Exit, which skips the deferred
 	// container stops. Returning runs them, and the test binary then exits
 	// with the code from m.Run.
@@ -310,6 +324,14 @@ func Test_ConnectionStatus_Error(t *testing.T) {
 				http.StatusBadRequest,
 				"data_source.invalid_ca_certificate",
 				"The CA certificate must be a PEM certificate, and the data source must connect over TLS.",
+			),
+		},
+		"Invalid configuration status": {
+			Status: ConnectionStatusInvalidConfiguration,
+			Err: errutil.New(
+				http.StatusBadRequest,
+				"data_source.invalid_configuration",
+				"The index must exist, and every index that maps the time field must map it as a date.",
 			),
 		},
 		"Success status": {

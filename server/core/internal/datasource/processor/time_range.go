@@ -168,6 +168,19 @@ func (tr TimeRange) VolumeStep() time.Duration {
 	return _volumeSteps[len(_volumeSteps)-1]
 }
 
+// VolumeBuckets returns the buckets of the volume step that hold the
+// range. The first and last bucket are whole, so they can reach past it.
+func (tr TimeRange) VolumeBuckets() VolumeBuckets {
+	step := tr.VolumeStep()
+	seconds := int64(step.Seconds())
+
+	return VolumeBuckets{
+		Step:  step,
+		First: tr.From.Unix() / seconds * seconds,
+		Last:  tr.To.Add(-time.Nanosecond).Unix() / seconds * seconds,
+	}
+}
+
 // Normalize adjusts the From and To times to align with the specified step duration.
 func (tr TimeRange) Normalize() TimeRange {
 	return tr.AlignTo(tr.QueryStep())
@@ -213,6 +226,32 @@ func (tr TimeRange) calculateInterval() time.Duration {
 	interval := duration / time.Duration(_maxDataPoints)
 
 	return roundInterval(interval)
+}
+
+// VolumeBuckets are the whole buckets a log volume counts over a range.
+type VolumeBuckets struct {
+	// Step specifies the width of each bucket.
+	Step time.Duration
+
+	// First specifies the start of the first bucket, in unix seconds.
+	First int64
+
+	// Last specifies the start of the last bucket, in unix seconds.
+	Last int64
+}
+
+// StepSeconds returns the width of each bucket in seconds.
+func (vb VolumeBuckets) StepSeconds() int64 {
+	return int64(vb.Step.Seconds())
+}
+
+// Range returns the range from the start of the first bucket to the end of
+// the last.
+func (vb VolumeBuckets) Range() TimeRange {
+	return TimeRange{
+		From: time.Unix(vb.First, 0).UTC(),
+		To:   time.Unix(vb.Last+vb.StepSeconds(), 0).UTC(),
+	}
 }
 
 // toGoTimeFormat converts a date format string (e.g., "YYYY-MM-DD") to a Go time layout string.

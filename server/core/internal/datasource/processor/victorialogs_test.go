@@ -340,7 +340,7 @@ func Test_VictoriaLogs_Logs(t *testing.T) {
 			Query:   "* | stats count() n",
 			Range:   _logsWindow,
 			Page:    LogsPage{Limit: 10},
-			Err:     _errVictoriaLogsNoTime,
+			Err:     ErrVictoriaLogsNoTime,
 		},
 		"Stream filter": {
 			Query:     `_stream:{service_name="checkout"}`,
@@ -865,7 +865,7 @@ func Test_VictoriaLogs_fetchLines(t *testing.T) {
 			Query:   "* | stats count() n",
 			Range:   _logsWindow,
 			Limit:   10,
-			Err:     _errVictoriaLogsNoTime,
+			Err:     ErrVictoriaLogsNoTime,
 		},
 		"Fields the query made are told apart on the oldest VictoriaLogs": {
 			Version: _victoriaLogsVersions[0],
@@ -1194,7 +1194,7 @@ func Test_victoriaLogsRow_logLine(t *testing.T) {
 		},
 		"Row without a time": {
 			Row: victoriaLogsRow{"n": "3"},
-			Err: _errVictoriaLogsNoTime,
+			Err: ErrVictoriaLogsNoTime,
 		},
 		"Stream fields are labels and the rest are fields": {
 			Row: victoriaLogsRow{

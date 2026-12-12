@@ -52,12 +52,18 @@ func Test_Token_Configured(t *testing.T) {
 func Test_Token_Authorize(t *testing.T) {
 	cc := map[string]struct {
 		Creds  Token
+		Scheme string
 		Header string
 	}{
 		"Credentials without a token": {},
-		"Token": {
+		"Token without a scheme": {
 			Creds:  Token{Token: "secret"},
 			Header: "Bearer secret",
+		},
+		"Token with a scheme": {
+			Creds:  Token{Token: "secret"},
+			Scheme: "ApiKey",
+			Header: "ApiKey secret",
 		},
 	}
 
@@ -65,7 +71,7 @@ func Test_Token_Authorize(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, c.Header, authorizationHeader(t, c.Creds))
+			assert.Equal(t, c.Header, authorizationHeader(t, c.Creds, c.Scheme))
 		})
 	}
 }

@@ -37,7 +37,8 @@ the consumer and risk a cycle.
 per type. Shorts: `cfg`, `opts`, `inp`, `supv`, `res`, `evt`; secondary
 errors `cerr`/`rerr`/`perr`. Acronyms stay uppercase (`httpClient`, `ID`),
 except `Ws` in compounds. Unused parameters are `_`. An exported identifier
-used only inside its package becomes unexported; an unused one is deleted.
+used only inside its package becomes unexported, `Err*` sentinels aside; an
+unused one is deleted.
 
 **Shape (wsl).** Guard clauses, no `else` after a returning `if`. `if err :=
 f(); err != nil {` when `err` is not reused. Blank line before every `return`
