@@ -85,6 +85,14 @@ onUnmounted(() => {
 	unsubWsTreeChange?.()
 })
 
+function subjectName(grant: DocumentGrant) {
+	return resolve([grant.subject])[0]?.name ?? ""
+}
+
+function personName(userId: string) {
+	return people.value.find((p) => p.id === userId)?.name ?? ""
+}
+
 function isSubject(grant: DocumentGrant, subject: ListedSubject) {
 	return grant.subject.type === subject.type && grant.subject.id === subject.id
 }
@@ -148,6 +156,24 @@ function personMaintainerLocked(grant: DocumentGrant, userId: string) {
 	)
 }
 
+function personMaintainerTooltip(grant: DocumentGrant, userId: string) {
+	if (grant.role === "viewer") {
+		return t("access.page.person-maintainer-tooltips.viewer-team")
+	}
+
+	if (grant.maintainer) {
+		return t("access.page.person-maintainer-tooltips.whole-team")
+	}
+
+	if (isLastListedMaintainer(grant, userId)) {
+		return t("access.page.keeps-admin-and-maintainer")
+	}
+
+	return isTeamMaintainer(grant, userId)
+		? t("access.page.person-maintainer-tooltips.remove")
+		: t("access.page.person-maintainer-tooltips.add")
+}
+
 // the last admin keeps that role, and the last maintainer cannot become a
 // viewer, because a viewer is never a maintainer
 function roleLocked(grant: DocumentGrant, role: DocumentGrantRole) {
@@ -158,14 +184,17 @@ function roleLocked(grant: DocumentGrant, role: DocumentGrantRole) {
 }
 
 async function addGrant(subject: ListedSubject) {
-	await save([
-		...grants.value,
-		{
-			subject: { type: subject.type, id: subject.id },
-			role: "editor",
-			maintainer: false,
-		},
-	])
+	await save(
+		[
+			...grants.value,
+			{
+				subject: { type: subject.type, id: subject.id },
+				role: "editor",
+				maintainer: false,
+			},
+		],
+		t("access.page.toasts.granted.editor", { name: subject.name }),
+	)
 }
 
 async function changeRole(grant: DocumentGrant, role: DocumentGrantRole) {
@@ -184,6 +213,7 @@ async function changeRole(grant: DocumentGrant, role: DocumentGrantRole) {
 
 			return { ...g, role: role }
 		}),
+		t(`access.page.toasts.granted.${role}`, { name: subjectName(grant) }),
 	)
 }
 
@@ -196,6 +226,17 @@ async function changeMaintainer(grant: DocumentGrant, maintainer: boolean) {
 				? withListedMaintainers({ ...g, maintainer: maintainer }, [])
 				: g,
 		),
+		!maintainer
+			? t("access.page.toasts.maintainer-removed", {
+					name: subjectName(grant),
+				})
+			: grant.subject.type === "group"
+				? t("access.page.toasts.team-maintainer-added", {
+						name: subjectName(grant),
+					})
+				: t("access.page.toasts.maintainer-added", {
+						name: subjectName(grant),
+					}),
 	)
 }
 
@@ -212,6 +253,11 @@ async function changePersonMaintainer(
 				? withListedMaintainers(g, maintainer ? [...listed, userId] : listed)
 				: g,
 		),
+		maintainer
+			? t("access.page.toasts.maintainer-added", { name: personName(userId) })
+			: t("access.page.toasts.maintainer-removed", {
+					name: personName(userId),
+				}),
 	)
 }
 
@@ -229,11 +275,20 @@ function withListedMaintainers(
 }
 
 async function removeGrant(grant: DocumentGrant) {
-	await save(grants.value.filter((g) => g !== grant))
+	await save(
+		grants.value.filter((g) => g !== grant),
+		t("access.page.toasts.removed", { name: subjectName(grant) }),
+	)
 }
 
 async function changeEveryone(role: DocumentEveryoneRole) {
-	await save(grants.value, role)
+	await save(
+		grants.value,
+		t(`access.page.toasts.everyone.${role}`, {
+			workspace: workspace.value?.name ?? "",
+		}),
+		role,
+	)
 }
 
 // the document gets its own copy of the rules it inherits. Without rules to
@@ -241,7 +296,7 @@ async function changeEveryone(role: DocumentEveryoneRole) {
 // both.
 async function customize() {
 	if (!unruled.value) {
-		await save(grants.value)
+		await save(grants.value, t("access.page.toasts.customized"))
 
 		return
 	}
@@ -251,13 +306,21 @@ async function customize() {
 		return
 	}
 
-	await save([
-		{ subject: { type: "user", id: userId }, role: "admin", maintainer: true },
-	])
+	await save(
+		[
+			{
+				subject: { type: "user", id: userId },
+				role: "admin",
+				maintainer: true,
+			},
+		],
+		t("access.page.toasts.customized"),
+	)
 }
 
 async function save(
 	nextGrants: DocumentGrant[],
+	successMessage: string,
 	everyone = rules.value?.everyone,
 ) {
 	if (!everyone) {
@@ -279,7 +342,7 @@ async function save(
 		return
 	}
 
-	showToastMessage("success", t("access.page.updated"))
+	showToastMessage("success", successMessage)
 }
 
 async function reset() {
@@ -291,7 +354,7 @@ async function reset() {
 		return
 	}
 
-	showToastMessage("success", t("access.page.updated"))
+	showToastMessage("success", t("access.page.toasts.reset"))
 }
 
 function errorDescription(err: unknown) {
@@ -323,7 +386,7 @@ function errorDescription(err: unknown) {
 				v-if="!props.topLevel || unruled"
 				class="mx-3 mb-2 flex items-center justify-between gap-2 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground"
 			>
-				<span class="min-w-0 truncate">
+				<span class="min-w-0">
 					{{
 						unruled
 							? $t("access.page.no-rules")
@@ -353,27 +416,61 @@ function errorDescription(err: unknown) {
 					:placeholder="$t('access.page.search-placeholder')"
 					fill
 					@select="addGrant"
-				>
-					<button
-						type="button"
-						class="flex h-8 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md border border-input bg-transparent px-3 py-1 text-2sm"
-					>
-						<span
-							class="min-w-0 flex-1 truncate text-left text-muted-foreground"
-						>
-							{{ $t("access.page.search-placeholder") }}
-						</span>
-						<Icon name="lucide:chevron-down" class="size-4 shrink-0" />
-					</button>
-				</AccessSubjectPicker>
+				/>
 			</div>
 			<ul v-if="rows.length" class="flex flex-col py-1">
 				<li v-for="row in rows" :key="`${row.subject.type}-${row.subject.id}`">
 					<div class="flex h-12 items-center gap-2.5 px-3">
-						<AccessSubjectAvatar :subject="row.subject" />
-						<div class="flex min-w-0 flex-1 flex-col">
-							<div class="flex min-w-0 items-center gap-2">
-								<div class="flex min-w-0 flex-1 items-center gap-1">
+						<component
+							:is="row.subject.type === 'group' ? 'button' : 'div'"
+							:type="row.subject.type === 'group' ? 'button' : undefined"
+							:aria-expanded="
+								row.subject.type === 'group'
+									? openTeams.includes(row.subject.id)
+									: undefined
+							"
+							:aria-label="
+								row.subject.type !== 'group'
+									? undefined
+									: openTeams.includes(row.subject.id)
+										? $t('access.page.hide-team-people', {
+												name: row.subject.name,
+											})
+										: $t('access.page.show-team-people', {
+												name: row.subject.name,
+											})
+							"
+							:class="
+								cn(
+									'group/subject flex min-w-0 flex-1 items-center gap-2.5 self-stretch text-left',
+									row.subject.type === 'group' && 'cursor-pointer',
+								)
+							"
+							@click="
+								row.subject.type === 'group' && toggleTeam(row.subject.id)
+							"
+						>
+							<div class="relative shrink-0">
+								<AccessSubjectAvatar
+									:subject="row.subject"
+									:class="
+										row.subject.type === 'group' &&
+										'transition-opacity duration-150 group-hover/subject:opacity-30'
+									"
+								/>
+								<Icon
+									v-if="row.subject.type === 'group'"
+									name="mingcute:right-line"
+									:class="
+										cn(
+											'absolute inset-0 m-auto size-4 text-foreground opacity-0 transition-[opacity,rotate] duration-150 group-hover/subject:opacity-100',
+											openTeams.includes(row.subject.id) && 'rotate-90',
+										)
+									"
+								/>
+							</div>
+							<div class="flex min-w-0 flex-1 flex-col">
+								<div class="flex h-5 min-w-0 items-center gap-1">
 									<span class="truncate text-2sm font-medium">
 										{{ row.subject.name }}
 									</span>
@@ -383,7 +480,7 @@ function errorDescription(err: unknown) {
 												? row.grant.maintainer
 												: teamMaintainerCount(row.grant) > 0
 										"
-										class="shrink-0 rounded-full bg-muted px-1.75 py-0.5 text-xs font-semibold text-muted-foreground"
+										class="inline-flex h-4.5 shrink-0 items-center rounded-full border bg-background px-1.5 text-2xs font-medium text-foreground"
 									>
 										{{
 											row.subject.type === "user"
@@ -395,201 +492,180 @@ function errorDescription(err: unknown) {
 										}}
 									</span>
 								</div>
-								<ShadcnUiDropdownMenu v-if="editable">
-									<ShadcnUiDropdownMenuTrigger as-child>
-										<ShadcnUiButton
-											type="button"
-											variant="ghost-plain"
-											size="custom"
-											class="shrink-0 gap-0.5 text-2sm text-foreground"
-										>
-											{{ $t(`access.page.roles.${row.grant.role}`) }}
-											<Icon
-												name="lucide:chevron-down"
-												class="size-3.5 translate-y-0.25 text-muted-foreground"
-											/>
-											<span class="sr-only">
-												{{
-													$t("access.page.change-role-screen-reader-hint", {
-														name: row.subject.name,
-													})
-												}}
-											</span>
-										</ShadcnUiButton>
-									</ShadcnUiDropdownMenuTrigger>
-									<ShadcnUiDropdownMenuContent
-										side="bottom"
-										align="end"
-										class="w-72"
-										:inside-sheet="props.insideSheet"
-									>
-										<ShadcnUiDropdownMenuItem
-											v-for="role in GRANT_ROLES"
-											:key="role"
-											:active="role === row.grant.role"
-											:disabled="roleLocked(row.grant, role)"
-											@click="changeRole(row.grant, role)"
-										>
-											<div class="flex min-w-0 flex-1 flex-col gap-0.5">
-												<span class="text-2sm text-popover-foreground">
-													{{ $t(`access.page.roles.${role}`) }}
-												</span>
-												<span class="text-xs text-muted-foreground">
-													{{
-														$t(`access.page.grant-role-descriptions.${role}`)
-													}}
-												</span>
-											</div>
-										</ShadcnUiDropdownMenuItem>
-										<ShadcnUiDropdownMenuSeparator />
-										<div class="flex items-start gap-3 px-2 py-1.25">
-											<div class="flex min-w-0 flex-1 flex-col gap-0.5">
-												<ShadcnUiLabel
-													:for="`maintainer-${row.subject.id}`"
-													class="text-2sm font-normal"
-												>
-													{{ $t("access.page.maintainer") }}
-												</ShadcnUiLabel>
-												<span class="text-xs text-muted-foreground">
-													{{ $t("access.page.maintainer-description") }}
-												</span>
-											</div>
-											<ShadcnUiSwitch
-												:id="`maintainer-${row.subject.id}`"
-												:model-value="row.grant.maintainer"
-												:disabled="
-													row.grant.role === 'viewer' ||
-													(row.grant.maintainer && isLastMaintainer(row.grant))
-												"
-												class="mt-0.5"
-												@update:model-value="
-													changeMaintainer(row.grant, $event)
-												"
-											/>
-										</div>
-										<ShadcnUiDropdownMenuSeparator />
-										<ShadcnUiDropdownMenuItem
-											variant="destructive"
-											:disabled="
-												isLastAdmin(row.grant) || isLastMaintainer(row.grant)
-											"
-											@click="removeGrant(row.grant)"
-										>
-											{{ $t("access.page.remove") }}
-										</ShadcnUiDropdownMenuItem>
-										<p
-											v-if="
-												isLastAdmin(row.grant) || isLastMaintainer(row.grant)
-											"
-											class="px-2 pt-1 pb-1.25 text-xs text-muted-foreground"
-										>
-											{{ $t("access.page.keeps-admin-and-maintainer") }}
-										</p>
-									</ShadcnUiDropdownMenuContent>
-								</ShadcnUiDropdownMenu>
-								<span v-else class="shrink-0 text-2sm">
-									{{ $t(`access.page.roles.${row.grant.role}`) }}
+								<span class="truncate text-xs text-muted-foreground">
+									{{ row.subject.description }}
 								</span>
 							</div>
-							<div
-								class="flex min-w-0 items-center gap-0.5 text-xs text-muted-foreground"
-							>
-								<span class="truncate">{{ row.subject.description }}</span>
+						</component>
+						<ShadcnUiDropdownMenu v-if="editable">
+							<ShadcnUiDropdownMenuTrigger as-child>
 								<ShadcnUiButton
-									v-if="row.subject.type === 'group'"
 									type="button"
 									variant="ghost-plain"
 									size="custom"
-									class="shrink-0 p-0"
-									:aria-expanded="openTeams.includes(row.subject.id)"
-									@click="toggleTeam(row.subject.id)"
+									class="shrink-0 gap-0.5 text-2sm text-foreground"
 								>
+									{{ $t(`access.page.roles.${row.grant.role}`) }}
 									<Icon
 										name="lucide:chevron-down"
-										:class="
-											cn(
-												'size-3.5 transition-transform',
-												openTeams.includes(row.subject.id) && 'rotate-180',
-											)
-										"
+										class="size-3.5 translate-y-0.25 text-muted-foreground"
 									/>
 									<span class="sr-only">
 										{{
-											openTeams.includes(row.subject.id)
-												? $t("access.page.hide-team-people", {
-														name: row.subject.name,
-													})
-												: $t("access.page.show-team-people", {
-														name: row.subject.name,
-													})
+											$t("access.page.change-role-screen-reader-hint", {
+												name: row.subject.name,
+											})
 										}}
 									</span>
 								</ShadcnUiButton>
-							</div>
-						</div>
-					</div>
-					<div
-						v-if="
-							row.subject.type === 'group' && openTeams.includes(row.subject.id)
-						"
-						class="relative pb-1"
-					>
-						<span
-							aria-hidden="true"
-							class="absolute top-0 bottom-2 left-6.5 w-px bg-border"
-						/>
-						<ul class="flex flex-col">
-							<li
-								v-for="person in teamPeople(row.subject.id)"
-								:key="person.id"
-								class="flex h-8.5 items-center gap-2 pr-3 pl-12.5"
+							</ShadcnUiDropdownMenuTrigger>
+							<ShadcnUiDropdownMenuContent
+								side="bottom"
+								align="end"
+								class="w-72"
+								:inside-sheet="props.insideSheet"
 							>
-								<AccessSubjectAvatar :subject="person" class="size-5.5" />
-								<span class="flex min-w-0 flex-1 items-center gap-1 text-2sm">
-									<span class="truncate">{{ person.name }}</span>
-									<span
-										v-if="isTeamMaintainer(row.grant, person.id)"
-										class="shrink-0 rounded-full bg-muted px-1.75 py-0.5 text-xs font-semibold text-muted-foreground"
+								<ShadcnUiDropdownMenuItem
+									v-for="role in GRANT_ROLES"
+									:key="role"
+									:active="role === row.grant.role"
+									:disabled="roleLocked(row.grant, role)"
+									@click="changeRole(row.grant, role)"
+								>
+									<div class="flex min-w-0 flex-1 flex-col gap-0.5">
+										<span class="text-2sm text-popover-foreground">
+											{{ $t(`access.page.roles.${role}`) }}
+										</span>
+										<span class="text-xs text-muted-foreground">
+											{{ $t(`access.page.grant-role-descriptions.${role}`) }}
+										</span>
+									</div>
+								</ShadcnUiDropdownMenuItem>
+								<ShadcnUiDropdownMenuSeparator />
+								<div class="flex items-start gap-3 px-2 py-1.25">
+									<div class="flex min-w-0 flex-1 flex-col gap-0.5">
+										<ShadcnUiLabel
+											:for="`maintainer-${row.subject.id}`"
+											class="text-2sm font-normal"
+										>
+											{{ $t("access.page.maintainer") }}
+										</ShadcnUiLabel>
+										<span class="text-xs text-muted-foreground">
+											{{ $t("access.page.maintainer-description") }}
+										</span>
+									</div>
+									<ShadcnUiSwitch
+										:id="`maintainer-${row.subject.id}`"
+										:model-value="row.grant.maintainer"
+										:disabled="
+											row.grant.role === 'viewer' ||
+											(row.grant.maintainer && isLastMaintainer(row.grant))
+										"
+										class="mt-0.5"
+										@update:model-value="changeMaintainer(row.grant, $event)"
+									/>
+								</div>
+								<ShadcnUiDropdownMenuSeparator />
+								<ShadcnUiDropdownMenuItem
+									variant="destructive"
+									:disabled="
+										isLastAdmin(row.grant) || isLastMaintainer(row.grant)
+									"
+									@click="removeGrant(row.grant)"
+								>
+									{{ $t("access.page.remove") }}
+								</ShadcnUiDropdownMenuItem>
+								<template
+									v-if="isLastAdmin(row.grant) || isLastMaintainer(row.grant)"
+								>
+									<ShadcnUiDropdownMenuSeparator />
+									<p class="px-2 py-1.25 text-xs text-muted-foreground">
+										{{ $t("access.page.keeps-admin-and-maintainer") }}
+									</p>
+								</template>
+							</ShadcnUiDropdownMenuContent>
+						</ShadcnUiDropdownMenu>
+						<span v-else class="shrink-0 text-2sm">
+							{{ $t(`access.page.roles.${row.grant.role}`) }}
+						</span>
+					</div>
+					<ShadcnUiCollapsible
+						v-if="row.subject.type === 'group'"
+						:open="openTeams.includes(row.subject.id)"
+					>
+						<ShadcnUiCollapsibleContent
+							class="overflow-hidden data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down"
+						>
+							<div class="relative pb-1">
+								<span
+									aria-hidden="true"
+									class="absolute top-0 bottom-2 left-6.5 w-px bg-border"
+								/>
+								<ul class="flex flex-col">
+									<li
+										v-for="person in teamPeople(row.subject.id)"
+										:key="person.id"
+										class="flex h-11 items-center gap-2 pr-3 pl-12.5"
 									>
-										{{ $t("access.page.maintainer") }}
-									</span>
-								</span>
-								<ShadcnUiTooltip v-if="editable">
-									<!--
+										<AccessSubjectAvatar :subject="person" class="size-6" />
+										<div class="flex min-w-0 flex-1 flex-col">
+											<span
+												class="flex h-5 min-w-0 items-center gap-1 text-2sm"
+											>
+												<span class="truncate">{{ person.name }}</span>
+												<span
+													v-if="isTeamMaintainer(row.grant, person.id)"
+													class="inline-flex h-4.5 shrink-0 items-center rounded-full border bg-background px-1.5 text-2xs font-medium text-foreground"
+												>
+													{{ $t("access.page.maintainer") }}
+												</span>
+											</span>
+											<span class="truncate text-xs text-muted-foreground">
+												{{ person.description }}
+											</span>
+										</div>
+										<ShadcnUiTooltip v-if="editable" :delay-duration="600">
+											<!--
 										a disabled switch takes no pointer events, so the
 										tooltip listens on a wrapper
 									-->
-									<ShadcnUiTooltipTrigger as-child>
-										<span class="inline-flex shrink-0">
-											<ShadcnUiSwitch
-												:model-value="isTeamMaintainer(row.grant, person.id)"
-												:disabled="personMaintainerLocked(row.grant, person.id)"
-												:aria-label="
-													$t(
-														'access.page.person-maintainer-screen-reader-hint',
-														{
-															name: person.name,
-														},
-													)
-												"
-												class="shrink-0"
-												@update:model-value="
-													changePersonMaintainer(row.grant, person.id, $event)
-												"
-											/>
-										</span>
-									</ShadcnUiTooltipTrigger>
-									<ShadcnUiTooltipContent>
-										{{
-											isLastListedMaintainer(row.grant, person.id)
-												? $t("access.page.keeps-admin-and-maintainer")
-												: $t("access.page.person-maintainer-tooltip")
-										}}
-									</ShadcnUiTooltipContent>
-								</ShadcnUiTooltip>
-							</li>
-						</ul>
-					</div>
+											<ShadcnUiTooltipTrigger as-child>
+												<span class="inline-flex shrink-0">
+													<ShadcnUiSwitch
+														:model-value="
+															isTeamMaintainer(row.grant, person.id)
+														"
+														:disabled="
+															personMaintainerLocked(row.grant, person.id)
+														"
+														:aria-label="
+															$t(
+																'access.page.person-maintainer-screen-reader-hint',
+																{
+																	name: person.name,
+																},
+															)
+														"
+														class="shrink-0"
+														@update:model-value="
+															changePersonMaintainer(
+																row.grant,
+																person.id,
+																$event,
+															)
+														"
+													/>
+												</span>
+											</ShadcnUiTooltipTrigger>
+											<ShadcnUiTooltipContent>
+												{{ personMaintainerTooltip(row.grant, person.id) }}
+											</ShadcnUiTooltipContent>
+										</ShadcnUiTooltip>
+									</li>
+								</ul>
+							</div>
+						</ShadcnUiCollapsibleContent>
+					</ShadcnUiCollapsible>
 				</li>
 			</ul>
 			<div class="mx-3 h-px bg-border" />
@@ -609,62 +685,58 @@ function errorDescription(err: unknown) {
 						</ShadcnUiAvatarFallback>
 					</ShadcnUiAvatar>
 					<div class="flex min-w-0 flex-1 flex-col">
-						<div class="flex min-w-0 items-center gap-2">
-							<span class="min-w-0 flex-1 truncate text-2sm font-medium">
-								{{
-									$t("access.page.everyone-name", {
-										workspace: workspace?.name ?? "",
-									})
-								}}
-							</span>
-							<ShadcnUiDropdownMenu v-if="editable">
-								<ShadcnUiDropdownMenuTrigger as-child>
-									<ShadcnUiButton
-										type="button"
-										variant="ghost-plain"
-										size="custom"
-										class="shrink-0 gap-0.5 text-2sm text-foreground"
-									>
-										{{ $t(`access.page.roles.${rules.everyone}`) }}
-										<Icon
-											name="lucide:chevron-down"
-											class="size-3.5 translate-y-0.25 text-muted-foreground"
-										/>
-									</ShadcnUiButton>
-								</ShadcnUiDropdownMenuTrigger>
-								<ShadcnUiDropdownMenuContent
-									side="bottom"
-									align="end"
-									class="w-72"
-									:inside-sheet="props.insideSheet"
-								>
-									<ShadcnUiDropdownMenuItem
-										v-for="role in EVERYONE_ROLES"
-										:key="role"
-										:active="role === rules.everyone"
-										@click="changeEveryone(role)"
-									>
-										<div class="flex min-w-0 flex-1 flex-col gap-0.5">
-											<span class="text-2sm text-popover-foreground">
-												{{ $t(`access.page.roles.${role}`) }}
-											</span>
-											<span class="text-xs text-muted-foreground">
-												{{
-													$t(`access.page.everyone-role-descriptions.${role}`)
-												}}
-											</span>
-										</div>
-									</ShadcnUiDropdownMenuItem>
-								</ShadcnUiDropdownMenuContent>
-							</ShadcnUiDropdownMenu>
-							<span v-else class="shrink-0 text-2sm">
-								{{ $t(`access.page.roles.${rules.everyone}`) }}
-							</span>
-						</div>
+						<span class="truncate text-2sm font-medium">
+							{{
+								$t("access.page.everyone-name", {
+									workspace: workspace?.name ?? "",
+								})
+							}}
+						</span>
 						<span class="truncate text-xs text-muted-foreground">
 							{{ $t("access.page.everyone-description", people.length) }}
 						</span>
 					</div>
+					<ShadcnUiDropdownMenu v-if="editable">
+						<ShadcnUiDropdownMenuTrigger as-child>
+							<ShadcnUiButton
+								type="button"
+								variant="ghost-plain"
+								size="custom"
+								class="shrink-0 gap-0.5 text-2sm text-foreground"
+							>
+								{{ $t(`access.page.roles.${rules.everyone}`) }}
+								<Icon
+									name="lucide:chevron-down"
+									class="size-3.5 translate-y-0.25 text-muted-foreground"
+								/>
+							</ShadcnUiButton>
+						</ShadcnUiDropdownMenuTrigger>
+						<ShadcnUiDropdownMenuContent
+							side="bottom"
+							align="end"
+							class="w-72"
+							:inside-sheet="props.insideSheet"
+						>
+							<ShadcnUiDropdownMenuItem
+								v-for="role in EVERYONE_ROLES"
+								:key="role"
+								:active="role === rules.everyone"
+								@click="changeEveryone(role)"
+							>
+								<div class="flex min-w-0 flex-1 flex-col gap-0.5">
+									<span class="text-2sm text-popover-foreground">
+										{{ $t(`access.page.roles.${role}`) }}
+									</span>
+									<span class="text-xs text-muted-foreground">
+										{{ $t(`access.page.everyone-role-descriptions.${role}`) }}
+									</span>
+								</div>
+							</ShadcnUiDropdownMenuItem>
+						</ShadcnUiDropdownMenuContent>
+					</ShadcnUiDropdownMenu>
+					<span v-else class="shrink-0 text-2sm">
+						{{ $t(`access.page.roles.${rules.everyone}`) }}
+					</span>
 				</div>
 				<div class="flex h-12 items-center gap-2.5 px-3">
 					<div
@@ -676,18 +748,16 @@ function errorDescription(err: unknown) {
 						/>
 					</div>
 					<div class="flex min-w-0 flex-1 flex-col">
-						<div class="flex min-w-0 items-center gap-2">
-							<span class="min-w-0 flex-1 truncate text-2sm font-medium">
-								{{ $t("access.page.owners-name") }}
-							</span>
-							<span class="shrink-0 text-2sm text-muted-foreground">
-								{{ $t("access.page.roles.admin") }}
-							</span>
-						</div>
+						<span class="truncate text-2sm font-medium">
+							{{ $t("access.page.owners-name") }}
+						</span>
 						<span class="truncate text-xs text-muted-foreground">
 							{{ $t("access.page.owners-description") }}
 						</span>
 					</div>
+					<span class="shrink-0 text-2sm text-muted-foreground">
+						{{ $t("access.page.roles.admin") }}
+					</span>
 				</div>
 			</div>
 			<p class="border-t px-3 py-2.5 text-xs text-muted-foreground">

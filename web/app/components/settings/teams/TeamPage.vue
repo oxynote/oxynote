@@ -177,8 +177,7 @@ function peopleErrorDescription(err: unknown) {
 	<SettingsPage
 		:title="props.team.name"
 		:description="
-			$t('settings.teams.summary', {
-				count: props.team.userIds.length,
+			$t('settings.teams.created-on', {
 				date: d(new Date(props.team.createdAt), 'short'),
 			})
 		"

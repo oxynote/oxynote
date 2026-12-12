@@ -112,26 +112,94 @@ describe("<SubjectPicker>", { concurrent: false }, () => {
 		expect(itemNames()).toEqual(["Platform", "ada"])
 	})
 
-	it.for([
-		{ name: "aligns the list to the trigger's end", fill: false, align: "end" },
-		{
-			name: "aligns a filling list to the trigger's start",
-			fill: true,
-			align: "start",
-		},
-	])("$name", async ({ fill, align }, { expect }) => {
-		const wrapper = await mountPicker([ADA], fill)
+	it("aligns the list to the trigger's end", async ({ expect }) => {
+		const wrapper = await mountPicker([ADA])
 		await openPicker(wrapper)
 
-		expect(content()?.getAttribute("data-align")).toBe(align)
+		expect(content()?.getAttribute("data-align")).toBe("end")
+	})
+
+	describe("as a search field", () => {
+		it("lists teams and people under their group labels on a click", async ({
+			expect,
+		}) => {
+			const wrapper = await mountField([TEAM, ADA, LINUS])
+			await openField(wrapper)
+
+			expect(fieldGroupLabels()).toEqual([
+				t("access.teams-group"),
+				t("access.people-group"),
+			])
+			expect(fieldItemNames()).toEqual(["Platform", "ada", "linus"])
+			expect(wrapper.get("input").attributes("placeholder")).toBe("Search")
+			expect(wrapper.findAll("button")).toHaveLength(0)
+		})
+
+		it("finds a person by email as they type", async ({ expect }) => {
+			const wrapper = await mountField([TEAM, ADA, LINUS])
+			await openField(wrapper)
+			await wrapper.get("input").setValue("kernel")
+			await flushPromises()
+
+			expect(fieldItemNames()).toEqual(["linus"])
+		})
+
+		it("says nothing matches when the search finds nobody", async ({
+			expect,
+		}) => {
+			const wrapper = await mountField([TEAM, ADA])
+			await openField(wrapper)
+			await wrapper.get("input").setValue("zzz")
+			await flushPromises()
+
+			expect(fieldItemNames()).toEqual([])
+			expect(fieldList()?.textContent).toContain(t("access.no-results"))
+		})
+
+		it("asks to add the clicked subject and stays open", async ({ expect }) => {
+			const wrapper = await mountField([TEAM, ADA])
+			await openField(wrapper)
+			fieldItem("ada").click()
+			await flushPromises()
+
+			expect(wrapper.emitted("select")).toEqual([[ADA]])
+			expect(fieldList()).not.toBeNull()
+		})
+
+		it("names the field by the given label and can be turned off", async ({
+			expect,
+		}) => {
+			const wrapper = await mountField([ADA], {
+				disabled: true,
+				labelledby: "people-label",
+			})
+			const input = wrapper.get("input")
+
+			expect(input.attributes("aria-labelledby")).toBe("people-label")
+			expect(input.attributes("disabled")).toBeDefined()
+		})
 	})
 })
 
-async function mountPicker(subjects: ListedSubject[], fill = false) {
+async function mountPicker(subjects: ListedSubject[]) {
 	return await mountSuspended(SubjectPicker, {
-		props: { subjects: subjects, placeholder: "Search", fill: fill },
+		props: { subjects: subjects, placeholder: "Search" },
 		slots: { default: () => h("button", { type: "button" }, "Add") },
 	})
+}
+
+async function mountField(
+	subjects: ListedSubject[],
+	extra: { disabled?: boolean; labelledby?: string } = {},
+) {
+	return await mountSuspended(SubjectPicker, {
+		props: { subjects: subjects, placeholder: "Search", fill: true, ...extra },
+	})
+}
+
+async function openField(wrapper: Awaited<ReturnType<typeof mountField>>) {
+	await wrapper.get("input").trigger("click")
+	await flushPromises()
 }
 
 async function openPicker(wrapper: Awaited<ReturnType<typeof mountPicker>>) {
@@ -176,4 +244,31 @@ function itemNames() {
 			"[data-slot='dropdown-menu-content'] [data-slot='dropdown-menu-item'] .text-sm",
 		),
 	).map((el) => el.textContent.trim())
+}
+
+function fieldList() {
+	return document.body.querySelector("[data-slot='combobox-list']")
+}
+
+function fieldGroupLabels() {
+	return Array.from(
+		document.body.querySelectorAll("[data-slot='combobox-label']"),
+	).map((el) => el.textContent.trim())
+}
+
+function fieldItemNames() {
+	return Array.from(
+		document.body.querySelectorAll("[data-slot='combobox-item'] .text-sm"),
+	).map((el) => el.textContent.trim())
+}
+
+function fieldItem(name: string): HTMLElement {
+	const item = Array.from(
+		document.body.querySelectorAll<HTMLElement>("[data-slot='combobox-item']"),
+	).find((el) => el.querySelector(".text-sm")?.textContent.trim() === name)
+	if (!item) {
+		throw new Error(`no item named ${name}`)
+	}
+
+	return item
 }

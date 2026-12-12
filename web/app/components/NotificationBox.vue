@@ -196,8 +196,11 @@ async function handleBecomeMaintainer(notification: Notification) {
 		return
 	}
 
+	// the save reads the tree again, so the name is taken before it
+	const page = findDocument(notification)?.documentName ?? ""
+	let saved: boolean
 	try {
-		await becomeDocumentMaintainer.mutateAsync({
+		saved = await becomeDocumentMaintainer.mutateAsync({
 			docId: notification.metadata.documentId,
 			userId: userId,
 		})
@@ -209,6 +212,13 @@ async function handleBecomeMaintainer(notification: Notification) {
 
 		return
 	}
+
+	showToastMessage(
+		"success",
+		saved
+			? t("notification.toasts.became-maintainer", { page: page })
+			: t("notification.toasts.already-maintainer", { page: page }),
+	)
 
 	void handleMarkRead(notification, true) // non blocking
 }

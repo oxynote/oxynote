@@ -204,93 +204,102 @@ const actorClass = computed(() =>
 			<div
 				:class="
 					cn(
-						'truncate text-xs',
+						'flex min-w-0 items-center text-xs',
 						props.notification.read
 							? 'text-muted-foreground/70'
 							: 'text-muted-foreground',
 					)
 				"
 			>
-				<span v-if="hookLine">{{ hookLine.text }}</span>
-				<i18n-t
-					v-else-if="
-						props.notification.code === NotificationCode.DocumentNewComment
-					"
-					scope="global"
-					keypath="notification.messages.document-new-comment-description"
-					tag="span"
-				>
-					<template #user>
-						<span :class="actorClass">{{ props.actor?.name }}</span>
+				<span class="min-w-0 truncate">
+					<span v-if="hookLine">{{ hookLine.text }}</span>
+					<i18n-t
+						v-else-if="
+							props.notification.code === NotificationCode.DocumentNewComment
+						"
+						scope="global"
+						keypath="notification.messages.document-new-comment-description"
+						tag="span"
+					>
+						<template #user>
+							<span :class="actorClass">{{ props.actor?.name }}</span>
+						</template>
+					</i18n-t>
+					<i18n-t
+						v-else-if="
+							props.notification.code ===
+							NotificationCode.DocumentNewCommentReply
+						"
+						scope="global"
+						keypath="notification.messages.document-new-comment-reply-description"
+						tag="span"
+					>
+						<template #user>
+							<span :class="actorClass">{{ props.actor?.name }}</span>
+						</template>
+					</i18n-t>
+					<i18n-t
+						v-else-if="
+							props.notification.code ===
+							NotificationCode.DocumentCommentResolved
+						"
+						scope="global"
+						keypath="notification.messages.document-comment-resolved-description"
+						tag="span"
+					>
+						<template #user>
+							<span :class="actorClass">{{ props.actor?.name }}</span>
+						</template>
+					</i18n-t>
+					<i18n-t
+						v-else-if="
+							props.notification.code === NotificationCode.DocumentReviewRequest
+						"
+						scope="global"
+						keypath="notification.messages.document-review-request-description"
+						tag="span"
+					>
+						<template #user>
+							<span :class="actorClass">{{ props.actor?.name }}</span>
+						</template>
+					</i18n-t>
+					<span v-else-if="isMaintainerMissing">
+						{{
+							t("notification.messages.document-maintainer-missing-description")
+						}}
+					</span>
+					<span
+						v-else-if="
+							props.notification.code === NotificationCode.DocumentAdminMissing
+						"
+					>
+						{{ t("notification.messages.document-admin-missing-description") }}
+					</span>
+					<span v-else>
+						{{ t("notification.messages.default-description") }}
+					</span>
+					<template v-if="detail">
+						<span class="mx-1 text-muted-foreground/40">
+							{{ t("notification.messages.separator") }}
+						</span>
+						<span>{{ detail }}</span>
 					</template>
-				</i18n-t>
-				<i18n-t
-					v-else-if="
-						props.notification.code === NotificationCode.DocumentNewCommentReply
-					"
-					scope="global"
-					keypath="notification.messages.document-new-comment-reply-description"
-					tag="span"
-				>
-					<template #user>
-						<span :class="actorClass">{{ props.actor?.name }}</span>
-					</template>
-				</i18n-t>
-				<i18n-t
-					v-else-if="
-						props.notification.code === NotificationCode.DocumentCommentResolved
-					"
-					scope="global"
-					keypath="notification.messages.document-comment-resolved-description"
-					tag="span"
-				>
-					<template #user>
-						<span :class="actorClass">{{ props.actor?.name }}</span>
-					</template>
-				</i18n-t>
-				<i18n-t
-					v-else-if="
-						props.notification.code === NotificationCode.DocumentReviewRequest
-					"
-					scope="global"
-					keypath="notification.messages.document-review-request-description"
-					tag="span"
-				>
-					<template #user>
-						<span :class="actorClass">{{ props.actor?.name }}</span>
-					</template>
-				</i18n-t>
-				<span v-else-if="isMaintainerMissing">
-					{{
-						t("notification.messages.document-maintainer-missing-description")
-					}}
 				</span>
-				<span
-					v-else-if="
-						props.notification.code === NotificationCode.DocumentAdminMissing
-					"
-				>
-					{{ t("notification.messages.document-admin-missing-description") }}
-				</span>
-				<span v-else>
-					{{ t("notification.messages.default-description") }}
-				</span>
-				<template v-if="detail">
-					<span class="mx-1 text-muted-foreground/40">
+				<template v-if="canBecomeMaintainer">
+					<span class="mx-1 shrink-0 text-muted-foreground/40">
 						{{ t("notification.messages.separator") }}
 					</span>
-					<span>{{ detail }}</span>
+					<ShadcnUiButton
+						type="button"
+						variant="link"
+						size="custom"
+						class="h-fit p-0 text-xs"
+						@click.stop="emit('become-maintainer')"
+					>
+						{{ t("notification.actions.become-maintainer") }}
+					</ShadcnUiButton>
 				</template>
 			</div>
-			<ShadcnUiButton
-				v-if="canBecomeMaintainer"
-				size="2sm"
-				variant="outline"
-				class="mt-1.5 self-start"
-				@click.stop="emit('become-maintainer')"
-			>
-				{{ t("notification.actions.become-maintainer") }}
-			</ShadcnUiButton>
 		</div>
 	</div>
 </template>

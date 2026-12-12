@@ -13,7 +13,6 @@ const { t } = useI18n({ useScope: "global" })
 const { canRoleManage, fetchOrganization } = useAuthSession()
 const { fetchResourceManagers, updateResourceManagers } = useAccessAPI()
 const { people, teams, resolve } = useListedSubjects()
-const isDesktop = useMediaQuery("(min-width: 768px)")
 
 const managers = computed(
 	() =>
@@ -96,11 +95,7 @@ async function changeEditors(next: AccessSubject[], message: string) {
 						class="h-7 gap-1.5 p-0 text-sm"
 					>
 						<Icon name="lucide:user-round-plus" class="size-4" />
-						{{
-							isDesktop
-								? $t("settings.workspace.editors.add-button")
-								: $t("settings.workspace.editors.add-button-short")
-						}}
+						{{ $t("settings.workspace.editors.add-button") }}
 					</ShadcnUiButton>
 				</AccessSubjectPicker>
 			</template>

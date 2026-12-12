@@ -5,8 +5,10 @@ const props = defineProps<{
 	// who can still be added. A subject leaves the list once it is added.
 	subjects: ListedSubject[]
 	placeholder: string
-	// the list takes the width of a trigger that spans the row
+	// a search field that spans the row takes the place of the trigger slot
 	fill?: boolean
+	disabled?: boolean
+	labelledby?: string
 }>()
 const emit = defineEmits<{
 	(e: "select", subject: ListedSubject): void
@@ -46,16 +48,77 @@ function onOpenChange(open: boolean) {
 		query.value = ""
 	}
 }
+
+// the list stays open, so several subjects can be added in a row
+function selectSubject(event: Event, subject: ListedSubject) {
+	event.preventDefault()
+	emit("select", subject)
+}
 </script>
 <template>
-	<ShadcnUiDropdownMenu @update:open="onOpenChange">
+	<ShadcnUiCombobox
+		v-if="props.fill"
+		ignore-filter
+		open-on-click
+		:disabled="props.disabled"
+		@update:open="onOpenChange"
+	>
+		<ShadcnUiComboboxAnchor
+			class="h-8 gap-1.5 rounded-md border border-input px-2.5 has-[input:disabled]:opacity-50"
+		>
+			<Icon
+				name="mingcute:search-line"
+				class="size-4 shrink-0 text-muted-foreground"
+			/>
+			<!--
+				a menu around the field takes ArrowLeft and ArrowRight for its own
+				navigation, so they stop here and only move the caret
+			-->
+			<ShadcnUiComboboxInput
+				v-model="query"
+				:placeholder="props.placeholder"
+				:aria-labelledby="props.labelledby"
+				@keydown.left.stop
+				@keydown.right.stop
+			/>
+		</ShadcnUiComboboxAnchor>
+		<ShadcnUiComboboxList inside-modal>
+			<ShadcnUiComboboxGroup
+				v-for="group in groups"
+				:key="group.type"
+				:heading="showGroupLabels ? $t(group.label) : undefined"
+			>
+				<ShadcnUiComboboxItem
+					v-for="subject in group.subjects"
+					:key="subject.id"
+					:value="`${subject.type}-${subject.id}`"
+					@select="selectSubject($event, subject)"
+				>
+					<AccessSubjectAvatar :subject="subject" />
+					<div class="flex min-w-0 flex-col">
+						<span class="truncate text-sm">{{ subject.name }}</span>
+						<span class="truncate text-xs text-muted-foreground">
+							{{ subject.description }}
+						</span>
+					</div>
+				</ShadcnUiComboboxItem>
+			</ShadcnUiComboboxGroup>
+			<div
+				v-if="!groups.length"
+				class="px-2 py-1.25 text-xs text-muted-foreground"
+			>
+				{{ $t("access.no-results") }}
+			</div>
+		</ShadcnUiComboboxList>
+	</ShadcnUiCombobox>
+	<ShadcnUiDropdownMenu v-else @update:open="onOpenChange">
 		<ShadcnUiDropdownMenuTrigger as-child>
 			<slot />
 		</ShadcnUiDropdownMenuTrigger>
 		<ShadcnUiDropdownMenuContent
 			side="bottom"
-			:align="props.fill ? 'start' : 'end'"
-			:class="props.fill ? 'w-(--reka-dropdown-menu-trigger-width)' : 'w-72'"
+			align="end"
+			class="w-72"
 			inside-modal
 		>
 			<ShadcnUiInput

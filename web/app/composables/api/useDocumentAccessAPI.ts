@@ -163,7 +163,7 @@ export default function () {
 				{ method: "GET" },
 			)
 			if (maintainerIds.includes(userId)) {
-				return
+				return false
 			}
 
 			const groups = await $coreAPIClient<AccessGroup[]>(`/api/access-groups`, {
@@ -180,6 +180,8 @@ export default function () {
 					grants: withMaintainer(rules.grants ?? [], userId, teamIds),
 				},
 			})
+
+			return true
 		},
 		async onSuccess(_data, { docId }) {
 			await invalidateAfterChange(docId)

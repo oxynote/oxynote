@@ -79,6 +79,7 @@ const activeBranchMode = computed(() => {
 const pendingReviewabilityDisable = ref<(() => Promise<void>) | null>(null)
 const isDesktop = useMediaQuery("(min-width: 768px)")
 const accessOpen = ref(false)
+const accessRequested = ref(false)
 
 if (import.meta.client) {
 	watchImmediate(height, (v) => {
@@ -89,12 +90,17 @@ if (import.meta.client) {
 	})
 }
 
-// the menu gives focus back to its trigger as it closes, and the popover
-// would take that for a move away and close
-function keepFocusForAccess(event: Event) {
-	if (accessOpen.value) {
-		event.preventDefault()
+// the menu traps focus while it is open, so the sheet would lose focus to
+// it and close at once. It opens once the menu has closed instead. The menu
+// then must not give focus back to its trigger, or the sheet closes.
+function openAccessAfterMenu(event: Event) {
+	if (!accessRequested.value) {
+		return
 	}
+
+	event.preventDefault()
+	accessRequested.value = false
+	accessOpen.value = true
 }
 
 function requestToggleReviewability() {
@@ -347,111 +353,115 @@ function activateBranch(branch: "default" | "draft") {
 								</div>
 							</ShadcnUiTooltipContent>
 						</ShadcnUiTooltip>
-						<ShadcnUiPopover v-model:open="accessOpen">
-							<ShadcnUiDropdownMenu>
-								<ShadcnUiPopoverAnchor as-child>
-									<ShadcnUiDropdownMenuTrigger as-child>
-										<ShadcnUiButton
-											variant="ghost"
-											size="icon"
-											:class="
-												cn(
-													'h-7 w-7 cursor-pointer hover:bg-accent/50 active:bg-accent',
-												)
-											"
-										>
-											<Icon name="lucide:ellipsis" />
-											<span class="sr-only">
-												{{ $t("editor.navbar.open-document-options") }}
-											</span>
-										</ShadcnUiButton>
-									</ShadcnUiDropdownMenuTrigger>
-								</ShadcnUiPopoverAnchor>
-								<ShadcnUiDropdownMenuContent
-									side="bottom"
-									align="end"
-									loop
-									@close-auto-focus="keepFocusForAccess"
+						<ShadcnUiDropdownMenu>
+							<ShadcnUiDropdownMenuTrigger as-child>
+								<ShadcnUiButton
+									variant="ghost"
+									size="icon"
+									:class="
+										cn(
+											'h-7 w-7 cursor-pointer hover:bg-accent/50 active:bg-accent',
+										)
+									"
 								>
-									<ShadcnUiDropdownMenuItem
-										v-if="editorStore.compactViewAvailable"
-										@click="toggleCompactView"
-									>
-										<Icon
-											:name="
-												isCompactView
-													? 'lucide:maximize-2'
-													: 'lucide:minimize-2'
-											"
-										/>
-										<span>
-											{{
-												isCompactView
-													? $t("editor.navbar.document-options.view.full-title")
-													: $t(
-															"editor.navbar.document-options.view.compact-title",
-														)
-											}}
-										</span>
-									</ShadcnUiDropdownMenuItem>
-									<ShadcnUiDropdownMenuItem @click="accessOpen = true">
+									<Icon name="lucide:ellipsis" />
+									<span class="sr-only">
+										{{ $t("editor.navbar.open-document-options") }}
+									</span>
+								</ShadcnUiButton>
+							</ShadcnUiDropdownMenuTrigger>
+							<ShadcnUiDropdownMenuContent
+								side="bottom"
+								align="end"
+								loop
+								@close-auto-focus="openAccessAfterMenu"
+							>
+								<ShadcnUiDropdownMenuItem
+									v-if="editorStore.compactViewAvailable"
+									@click="toggleCompactView"
+								>
+									<Icon
+										:name="
+											isCompactView ? 'lucide:maximize-2' : 'lucide:minimize-2'
+										"
+									/>
+									<span>
+										{{
+											isCompactView
+												? $t("editor.navbar.document-options.view.full-title")
+												: $t(
+														"editor.navbar.document-options.view.compact-title",
+													)
+										}}
+									</span>
+								</ShadcnUiDropdownMenuItem>
+								<ShadcnUiDropdownMenuSub v-if="isDesktop">
+									<ShadcnUiDropdownMenuSubTrigger>
 										<Icon name="mingcute:lock-line" />
 										<span>
 											{{ $t("editor.navbar.document-options.access.title") }}
 										</span>
-									</ShadcnUiDropdownMenuItem>
-									<ShadcnUiDropdownMenuItem
-										v-if="canManageBranches"
-										@click="requestToggleReviewability"
+									</ShadcnUiDropdownMenuSubTrigger>
+									<ShadcnUiDropdownMenuSubContent
+										side="left"
+										align="start"
+										class="w-100 p-0"
 									>
-										<Icon
-											:name="
-												isReviewable
-													? 'lucide:message-square-off'
-													: 'lucide:message-square-diff'
-											"
+										<AccessDocumentPanel
+											:document-id="editorStore.activeDocumentId"
+											:top-level="isTopLevelDocument"
 										/>
-										<span>
-											{{
-												isReviewable
-													? $t(
-															"editor.navbar.document-options.review-workflow.disable-title",
-														)
-													: $t(
-															"editor.navbar.document-options.review-workflow.enable-title",
-														)
-											}}
-										</span>
-									</ShadcnUiDropdownMenuItem>
-									<ShadcnUiDropdownMenuItem @click="emit('duplicate-document')">
-										<Icon name="mingcute:copy-2-line" />
-										<span>
-											{{ $t("editor.navbar.document-options.duplicate.title") }}
-										</span>
-									</ShadcnUiDropdownMenuItem>
-									<ShadcnUiDropdownMenuItem
-										v-if="canDeleteDocument"
-										@click="emit('delete-document')"
-									>
-										<Icon name="lucide:trash-2" />
-										<span>
-											{{ $t("editor.navbar.document-options.delete.title") }}
-										</span>
-									</ShadcnUiDropdownMenuItem>
-								</ShadcnUiDropdownMenuContent>
-							</ShadcnUiDropdownMenu>
-							<ShadcnUiPopoverContent
-								v-if="isDesktop"
-								side="bottom"
-								align="end"
-								class="w-100 p-0"
-							>
-								<AccessDocumentPanel
-									:document-id="editorStore.activeDocumentId"
-									:top-level="isTopLevelDocument"
-								/>
-							</ShadcnUiPopoverContent>
-						</ShadcnUiPopover>
+									</ShadcnUiDropdownMenuSubContent>
+								</ShadcnUiDropdownMenuSub>
+								<ShadcnUiDropdownMenuItem
+									v-else
+									@click="accessRequested = true"
+								>
+									<Icon name="mingcute:lock-line" />
+									<span>
+										{{ $t("editor.navbar.document-options.access.title") }}
+									</span>
+								</ShadcnUiDropdownMenuItem>
+								<ShadcnUiDropdownMenuItem
+									v-if="canManageBranches"
+									@click="requestToggleReviewability"
+								>
+									<Icon
+										:name="
+											isReviewable
+												? 'lucide:message-square-off'
+												: 'lucide:message-square-diff'
+										"
+									/>
+									<span>
+										{{
+											isReviewable
+												? $t(
+														"editor.navbar.document-options.review-workflow.disable-title",
+													)
+												: $t(
+														"editor.navbar.document-options.review-workflow.enable-title",
+													)
+										}}
+									</span>
+								</ShadcnUiDropdownMenuItem>
+								<ShadcnUiDropdownMenuItem @click="emit('duplicate-document')">
+									<Icon name="mingcute:copy-2-line" />
+									<span>
+										{{ $t("editor.navbar.document-options.duplicate.title") }}
+									</span>
+								</ShadcnUiDropdownMenuItem>
+								<ShadcnUiDropdownMenuItem
+									v-if="canDeleteDocument"
+									@click="emit('delete-document')"
+								>
+									<Icon name="lucide:trash-2" />
+									<span>
+										{{ $t("editor.navbar.document-options.delete.title") }}
+									</span>
+								</ShadcnUiDropdownMenuItem>
+							</ShadcnUiDropdownMenuContent>
+						</ShadcnUiDropdownMenu>
 						<template v-if="isAssistantEnabled">
 							<div class="mx-2 h-5.5 w-px bg-border" />
 							<ShadcnUiTooltip :delay-duration="600">

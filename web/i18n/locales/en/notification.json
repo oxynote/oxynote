@@ -40,8 +40,12 @@
 		},
 		"actions": {
 			"mark-read": "Mark as read",
-			"become-maintainer": "Become a maintainer",
+			"become-maintainer": "Become one",
 			"close-notification-box": "Close notifications"
+		},
+		"toasts": {
+			"became-maintainer": "You now maintain {page}",
+			"already-maintainer": "You already maintain {page}"
 		},
 		"errors": {
 			"mark-read-failed": "Failed to mark the notification as read",

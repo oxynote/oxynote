@@ -539,7 +539,7 @@
 			},
 			"team-deletion": {
 				"title": "Delete Team",
-				"description": "Delete {name}? Its people stay in the workspace",
+				"description": "Delete {name}? Members will lose any page access they have only through this team, but will stay in the workspace",
 				"submit-button": "Delete team",
 				"cancel-button": "Cancel",
 				"success-message": {
@@ -711,8 +711,7 @@
 					"added": "{name} can now edit tags",
 					"removed": "{name} can no longer edit tags"
 				},
-				"add-button": "Add people or teams",
-				"add-button-short": "Add",
+				"add-button": "Add",
 				"search-placeholder": "Search people or teams",
 				"remove-screen-reader-hint": "Remove {name}",
 				"errors": {
@@ -1083,7 +1082,7 @@
 			"more-people": "+{count}",
 			"created-label": "Created",
 			"back-button": "Teams",
-			"summary": "{count} person, created {date} | {count} people, created {date}",
+			"created-on": "Created {date}",
 			"picture-label": "Team picture",
 			"picture-description": "Recommended size is 256x256px",
 			"picture-change-screen-reader-hint": "Change team picture",
@@ -1091,13 +1090,13 @@
 			"name-description": "The name used to refer to this team",
 			"name-placeholder": "Name",
 			"people-label": "People",
-			"add-people-button": "Add people",
+			"add-people-button": "Add",
 			"search-people-placeholder": "Search people",
 			"no-people": "No people in this team yet",
 			"remove-person-screen-reader-hint": "Remove {name} from the team",
 			"danger-zone-title": "Danger Zone",
 			"deletion-label": "Delete team",
-			"deletion-description": "Removes the team and its access. Its people stay in the workspace",
+			"deletion-description": "Deletes the team. Members will lose any page access they have only through it, but will stay in the workspace",
 			"deletion-button": "Delete team",
 			"errors": {
 				"name-taken": "A team called {name} already exists",

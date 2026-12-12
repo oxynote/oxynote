@@ -167,6 +167,7 @@ export default withNuxt([
 						"/^general\\.member-role-descriptions\\./",
 						"/^access\\.page\\.roles\\./",
 						"/^access\\.page\\.(everyone|grant)-role-descriptions\\./",
+						"/^access\\.page\\.toasts\\.(granted|everyone)\\./",
 						"/^editor\\.metrics\\.config\\.unit-options\\./",
 						"/^editor\\.metrics\\.simulation\\.preset-options\\./",
 						"/^editor\\.navbar\\.document-modes\\./",

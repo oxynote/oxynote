@@ -99,7 +99,9 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 		expect.soft(wrapper.text()).toContain(t("access.page.owners-name"))
 		expect.soft(wrapper.text()).toContain(t("access.page.owners-description"))
 		expect.soft(wrapper.text()).toContain(t("access.page.footer"))
-		expect.soft(wrapper.text()).toContain(t("access.page.search-placeholder"))
+		expect
+			.soft(searchField(wrapper).attributes("placeholder"))
+			.toBe(t("access.page.search-placeholder"))
 	})
 
 	it("shows only the field over everyone and the owners without grants", async ({
@@ -109,18 +111,18 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 		const wrapper = await mountPanel()
 
 		expect.soft(wrapper.findAll("li")).toHaveLength(0)
-		expect.soft(wrapper.text()).toContain(t("access.page.search-placeholder"))
+		expect
+			.soft(searchField(wrapper).attributes("placeholder"))
+			.toBe(t("access.page.search-placeholder"))
 	})
 
 	it("adds a person picked in the search as an editor", async ({ expect }) => {
 		const api = mockRules(makeRules([grant("user", "u1", "admin", true)]))
 		const wrapper = await mountPanel()
 
-		await findButtonByText(
-			wrapper,
-			t("access.page.search-placeholder"),
-		).trigger("click")
-		menuItem("grace").click()
+		await searchField(wrapper).trigger("click")
+		await flushPromises()
+		comboboxItem("grace").click()
 		await settleMutations()
 
 		expect.soft(api.updates).toEqual([
@@ -138,7 +140,7 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 		expect.soft(raisedToasts()).toEqual([
 			expect.objectContaining({
 				type: "success",
-				title: t("access.page.updated"),
+				title: t("access.page.toasts.granted.editor", { name: "grace" }),
 			}),
 		])
 	})
@@ -170,6 +172,12 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 				},
 			},
 		])
+		expect.soft(raisedToasts()).toEqual([
+			expect.objectContaining({
+				type: "success",
+				title: t("access.page.toasts.granted.viewer", { name: "linus" }),
+			}),
+		])
 	})
 
 	it("marks a grant as a maintainer with the switch", async ({ expect }) => {
@@ -197,6 +205,12 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 				},
 			},
 		])
+		expect.soft(raisedToasts()).toEqual([
+			expect.objectContaining({
+				type: "success",
+				title: t("access.page.toasts.maintainer-added", { name: "linus" }),
+			}),
+		])
 	})
 
 	it("removes a grant", async ({ expect }) => {
@@ -221,6 +235,12 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 				},
 			},
 		])
+		expect.soft(raisedToasts()).toEqual([
+			expect.objectContaining({
+				type: "success",
+				title: t("access.page.toasts.removed", { name: "linus" }),
+			}),
+		])
 	})
 
 	it("changes what everyone in the workspace may do", async ({ expect }) => {
@@ -241,6 +261,12 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 					grants: [grant("user", "u1", "admin", true)],
 				},
 			},
+		])
+		expect.soft(raisedToasts()).toEqual([
+			expect.objectContaining({
+				type: "success",
+				title: t("access.page.toasts.everyone.hidden"),
+			}),
 		])
 	})
 
@@ -308,10 +334,7 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 		)
 		const wrapper = await mountPanel()
 
-		await findButtonByText(
-			wrapper,
-			t("access.page.show-team-people", { name: "Platform" }),
-		).trigger("click")
+		await openTeam(wrapper)
 
 		const team = wrapper
 			.findAll("li")
@@ -320,7 +343,10 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 
 		expect
 			.soft(people.map((li) => li.text()))
-			.toEqual([`linus${t("access.page.maintainer")}`, "grace"])
+			.toEqual([
+				`linus${t("access.page.maintainer")}linus@oxynote.test`,
+				"gracegrace@oxynote.test",
+			])
 	})
 
 	it.for([
@@ -329,14 +355,16 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 			listed: [] as string[],
 			person: "linus",
 			expected: ["u2"],
+			toastKey: "access.page.toasts.maintainer-added",
 		},
 		{
 			name: "unmarks one person in a team with their switch",
 			listed: ["u2", "u3"],
 			person: "grace",
 			expected: ["u2"],
+			toastKey: "access.page.toasts.maintainer-removed",
 		},
-	])("$name", async ({ listed, person, expected }, { expect }) => {
+	])("$name", async ({ listed, person, expected, toastKey }, { expect }) => {
 		const api = mockRules(
 			makeRules([
 				grant("user", "u1", "admin", true),
@@ -360,6 +388,12 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 					],
 				},
 			},
+		])
+		expect.soft(raisedToasts()).toEqual([
+			expect.objectContaining({
+				type: "success",
+				title: t(toastKey, { name: person }),
+			}),
 		])
 	})
 
@@ -410,20 +444,50 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 			.toContain(t("access.page.team-maintainers", {}, 1))
 	})
 
-	it("says why the only maintainer a team lists is locked", async ({
-		expect,
-	}) => {
-		mockRules(
-			makeRules([
-				grant("user", "u1", "admin", false),
-				teamGrant("editor", false, ["u2"]),
-			]),
-		)
+	it.for([
+		{
+			name: "says why the only maintainer a team lists is locked",
+			team: () => teamGrant("editor", false, ["u2"]),
+			person: "linus",
+			expected: "access.page.keeps-admin-and-maintainer",
+		},
+		{
+			name: "offers to remove a maintainer the team lists",
+			team: () => teamGrant("editor", false, ["u2", "u3"]),
+			person: "linus",
+			expected: "access.page.person-maintainer-tooltips.remove",
+		},
+		{
+			name: "offers to make a maintainer of a person the team does not list",
+			team: () => teamGrant("editor", false, ["u2"]),
+			person: "grace",
+			expected: "access.page.person-maintainer-tooltips.add",
+		},
+		{
+			name: "says the whole team maintains the document",
+			team: () => teamGrant("editor", true, []),
+			person: "linus",
+			expected: "access.page.person-maintainer-tooltips.whole-team",
+		},
+		{
+			name: "says a team of viewers cannot maintain the document",
+			team: () => teamGrant("viewer", false, []),
+			person: "linus",
+			expected: "access.page.person-maintainer-tooltips.viewer-team",
+		},
+	])("$name", async ({ team, person, expected }, { expect }) => {
+		mockRules(makeRules([grant("user", "u1", "admin", false), team()]))
 		const wrapper = await mountPanel()
 		await openTeam(wrapper)
 		const trigger = wrapper
 			.findAll("[data-slot='tooltip-trigger']")
-			.find((elem) => elem.find("button[role='switch']").exists())
+			.find((elem) =>
+				elem
+					.find(
+						`button[aria-label="${t("access.page.person-maintainer-screen-reader-hint", { name: person })}"]`,
+					)
+					.exists(),
+			)
 		expect(trigger).toBeDefined()
 
 		await trigger?.trigger("focus")
@@ -432,7 +496,7 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 		const tooltipId = trigger?.attributes("aria-describedby") ?? ""
 		expect
 			.soft(document.getElementById(tooltipId)?.textContent)
-			.toBe(t("access.page.keeps-admin-and-maintainer"))
+			.toBe(t(expected))
 	})
 
 	it("marks a whole team and forgets the people it listed", async ({
@@ -461,6 +525,14 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 					],
 				},
 			},
+		])
+		expect.soft(raisedToasts()).toEqual([
+			expect.objectContaining({
+				type: "success",
+				title: t("access.page.toasts.team-maintainer-added", {
+					name: "Platform",
+				}),
+			}),
 		])
 	})
 
@@ -491,6 +563,12 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 				},
 			},
 		])
+		expect.soft(raisedToasts()).toEqual([
+			expect.objectContaining({
+				type: "success",
+				title: t("access.page.toasts.granted.viewer", { name: "Platform" }),
+			}),
+		])
 	})
 
 	it("shows a reader who is no admin the people a team lists without switches", async ({
@@ -513,7 +591,10 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 
 		expect
 			.soft(team?.findAll("li").map((li) => li.text()))
-			.toEqual([`linus${t("access.page.maintainer")}`, "grace"])
+			.toEqual([
+				`linus${t("access.page.maintainer")}linus@oxynote.test`,
+				"gracegrace@oxynote.test",
+			])
 		expect.soft(wrapper.find("button[role='switch']").exists()).toBe(false)
 	})
 
@@ -530,9 +611,7 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 		expect
 			.soft(wrapper.text())
 			.toContain(t("access.page.inherited", { page: "Handbook" }))
-		expect
-			.soft(wrapper.text())
-			.not.toContain(t("access.page.search-placeholder"))
+		expect.soft(searchField(wrapper).exists()).toBe(false)
 		expect
 			.soft(wrapper.find("[data-slot='dropdown-menu-trigger']").exists())
 			.toBe(false)
@@ -549,6 +628,12 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 				},
 			},
 		])
+		expect.soft(raisedToasts()).toEqual([
+			expect.objectContaining({
+				type: "success",
+				title: t("access.page.toasts.customized"),
+			}),
+		])
 	})
 
 	it("resets a nested document with its own rules to the inherited ones", async ({
@@ -564,6 +649,12 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 
 		expect.soft(api.resets).toHaveLength(1)
 		expect.soft(api.updates).toHaveLength(0)
+		expect.soft(raisedToasts()).toEqual([
+			expect.objectContaining({
+				type: "success",
+				title: t("access.page.toasts.reset"),
+			}),
+		])
 	})
 
 	it("shows no rules strip on a top-level document", async ({ expect }) => {
@@ -584,19 +675,18 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 		const wrapper = await mountPanel()
 
 		expect.soft(wrapper.text()).toContain(t("access.page.read-only-footer"))
-		expect
-			.soft(wrapper.text())
-			.not.toContain(t("access.page.search-placeholder"))
+		expect.soft(searchField(wrapper).exists()).toBe(false)
 		expect.soft(wrapper.text()).not.toContain(t("access.page.reset"))
 		expect
 			.soft(wrapper.find("[data-slot='dropdown-menu-trigger']").exists())
 			.toBe(false)
 		expect
 			.soft(
-				findButtonByText(
-					wrapper,
-					t("access.page.show-team-people", { name: "Platform" }),
-				).exists(),
+				wrapper
+					.find(
+						`button[aria-label="${t("access.page.show-team-people", { name: "Platform" })}"]`,
+					)
+					.exists(),
 			)
 			.toBe(true)
 	})
@@ -647,9 +737,7 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 		expect.soft(wrapper.text()).toContain(t("access.page.no-rules"))
 		expect.soft(wrapper.text()).toContain(t("access.page.customize"))
 		expect.soft(wrapper.text()).not.toContain(t("access.page.reset"))
-		expect
-			.soft(wrapper.text())
-			.not.toContain(t("access.page.search-placeholder"))
+		expect.soft(searchField(wrapper).exists()).toBe(false)
 	})
 
 	it("starts the rules of a document nothing above gives rules with the owner as admin and maintainer", async ({
@@ -669,6 +757,12 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 					grants: [grant("user", "u1", "admin", true)],
 				},
 			},
+		])
+		expect.soft(raisedToasts()).toEqual([
+			expect.objectContaining({
+				type: "success",
+				title: t("access.page.toasts.customized"),
+			}),
 		])
 	})
 
@@ -844,10 +938,26 @@ async function openRoleMenu(
 }
 
 async function openTeam(wrapper: Awaited<ReturnType<typeof mountPanel>>) {
-	await findButtonByText(
-		wrapper,
-		t("access.page.show-team-people", { name: "Platform" }),
-	).trigger("click")
+	await wrapper
+		.get(
+			`button[aria-label="${t("access.page.show-team-people", { name: "Platform" })}"]`,
+		)
+		.trigger("click")
+}
+
+function searchField(wrapper: Awaited<ReturnType<typeof mountPanel>>) {
+	return wrapper.find("[data-slot='combobox-input']")
+}
+
+function comboboxItem(name: string): HTMLElement {
+	const item = Array.from(
+		document.body.querySelectorAll<HTMLElement>("[data-slot='combobox-item']"),
+	).find((el) => el.querySelector(".text-sm")?.textContent.trim() === name)
+	if (!item) {
+		throw new Error(`no item named ${name}`)
+	}
+
+	return item
 }
 
 function personSwitch(

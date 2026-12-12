@@ -96,26 +96,12 @@ describe("<ResourceEditors>", { concurrent: false }, () => {
 			seedWorkspace("owner")
 		})
 
-		it("offers the add button with its full label on a wide screen", async ({
-			expect,
-		}) => {
+		it("offers the add button", async ({ expect }) => {
 			mockAccess([])
 			const wrapper = await mountEditors("variables")
 
 			expect(addButton(wrapper).text()).toBe(
 				t("settings.workspace.editors.add-button"),
-			)
-		})
-
-		it("offers the add button with a short label on a narrow screen", async ({
-			expect,
-		}) => {
-			stubViewportMatches(false)
-			mockAccess([])
-			const wrapper = await mountEditors("variables")
-
-			expect(addButton(wrapper).text()).toBe(
-				t("settings.workspace.editors.add-button-short"),
 			)
 		})
 

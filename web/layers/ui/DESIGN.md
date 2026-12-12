@@ -35,10 +35,10 @@ neutral base, tightened and desaturated further.
 | Editor | TipTap (ProseMirror) with Yjs collaboration |
 
 Installed shadcn components: accordion, avatar, breadcrumb, button,
-button-group, calendar, collapsible, dialog, drawer, dropdown-menu, empty,
-form, input, input-group, kbd, label, popover, select, separator, sheet,
-sidebar, skeleton, sonner, switch, textarea, tooltip. Reach for one of
-these before drawing a new control.
+button-group, calendar, collapsible, combobox, dialog, drawer,
+dropdown-menu, empty, form, input, input-group, kbd, label, popover,
+select, separator, sheet, sidebar, skeleton, sonner, switch, textarea,
+tooltip. Reach for one of these before drawing a new control.
 
 ## 3. Colour
 
@@ -287,7 +287,7 @@ not a new colour. Disabled is 50% opacity.
 | `dim`, `outline-dim` | text at 30%, for controls that should recede until needed |
 | `destructive` | red fill, white text |
 | `ghost-plain-destructive` | red text, no fill |
-| `link` | link colour, underline on hover |
+| `link` | link colour, always underlined, 80% on hover (matches `.link-primary`) |
 
 Sizes: `default` 36px, `sm` 32px, `2sm` 28px with 13px text, `lg` 40px.
 

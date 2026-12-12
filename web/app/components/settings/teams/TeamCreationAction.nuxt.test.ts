@@ -11,7 +11,6 @@ import TeamCreationAction from "./TeamCreationAction.vue"
 import {
 	clearTeleportedOverlays,
 	findButtonByText,
-	menuItem,
 	mockAuthOrganization,
 	mockResourceManagers,
 	mountWithFrozenClock,
@@ -88,7 +87,7 @@ describe("<TeamCreationAction>", { concurrent: false }, () => {
 		const wrapper = await mountAction()
 		await openPicker(wrapper)
 
-		menuItem("jonas").click()
+		pickerItem("jonas").click()
 		await nextTick()
 
 		expect(selectedNames(wrapper)).toEqual(["jonas"])
@@ -101,7 +100,7 @@ describe("<TeamCreationAction>", { concurrent: false }, () => {
 	it("takes a person off the list with ×", async ({ expect }) => {
 		const wrapper = await mountAction()
 		await openPicker(wrapper)
-		menuItem("jonas").click()
+		pickerItem("jonas").click()
 		await nextTick()
 
 		await findButtonByText(
@@ -151,8 +150,8 @@ describe("<TeamCreationAction>", { concurrent: false }, () => {
 		const wrapper = await mountAction()
 		await nameInput(wrapper).setValue("Design")
 		await openPicker(wrapper)
-		menuItem("lena").click()
-		menuItem("jonas").click()
+		pickerItem("lena").click()
+		pickerItem("jonas").click()
 		await nextTick()
 
 		await submit(wrapper)
@@ -239,7 +238,7 @@ describe("<TeamCreationAction>", { concurrent: false }, () => {
 		const wrapper = await mountAction()
 		await nameInput(wrapper).setValue("Design")
 		await openPicker(wrapper)
-		menuItem("jonas").click()
+		pickerItem("jonas").click()
 		await nextTick()
 
 		await submit(wrapper)
@@ -319,18 +318,26 @@ function submitButton(wrapper: Wrapper) {
 }
 
 async function openPicker(wrapper: Wrapper) {
-	await findButtonByText(
-		wrapper,
-		t("settings.action-modals.team-creation.add-people-placeholder"),
-	).trigger("click")
+	await wrapper.get("[data-slot='combobox-input']").trigger("click")
 	await nextTick()
 }
 
 // the open picker is teleported into <body>
 function pickerNames() {
 	return Array.from(
-		document.body.querySelectorAll("[role='menu'] [role='menuitem']"),
+		document.body.querySelectorAll("[data-slot='combobox-item']"),
 	).map((el) => el.querySelector(".text-sm")?.textContent.trim())
+}
+
+function pickerItem(name: string): HTMLElement {
+	const item = Array.from(
+		document.body.querySelectorAll<HTMLElement>("[data-slot='combobox-item']"),
+	).find((el) => el.querySelector(".text-sm")?.textContent.trim() === name)
+	if (!item) {
+		throw new Error(`no picker item named ${name}`)
+	}
+
+	return item
 }
 
 // a picked person's row shows their name above their email

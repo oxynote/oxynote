@@ -15,6 +15,7 @@ import {
 	clearTeleportedOverlays,
 	findButtonByText,
 	menuItem,
+	openSubMenu,
 	mountUnderSidebarProvider,
 	raisedToasts,
 	refuseForRole,
@@ -661,7 +662,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		).toBe("0px")
 	})
 
-	it("opens the document access next to the options menu on a wide screen", async ({
+	it("opens the document access as a submenu of the options on a wide screen", async ({
 		expect,
 	}) => {
 		stubViewportMatches(true)
@@ -674,12 +675,12 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		const wrapper = await mountHeader()
 		await openOptionsMenu(wrapper)
 
-		menuItem(t("editor.navbar.document-options.access.title")).click()
+		await openSubMenu(t("editor.navbar.document-options.access.title"))
 		await settleMutations()
 
 		expect
 			.soft(
-				document.body.querySelector("[data-slot='popover-content']")
+				document.body.querySelector("[data-slot='dropdown-menu-sub-content']")
 					?.textContent,
 			)
 			.toContain(t("access.page.description"))
@@ -709,7 +710,9 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 			)
 			.toContain(t("access.page.description"))
 		expect
-			.soft(document.body.querySelector("[data-slot='popover-content']"))
+			.soft(
+				document.body.querySelector("[data-slot='dropdown-menu-sub-content']"),
+			)
 			.toBeNull()
 	})
 

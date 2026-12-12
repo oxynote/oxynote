@@ -16,6 +16,7 @@ import {
 	at,
 	findButtonByText,
 	mockAuthOrganization,
+	raisedToasts,
 	renderedIconNames,
 	seedAuthOrganization,
 	seedAuthSession,
@@ -583,7 +584,44 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 				.soft(read.calls.map((call) => call.body))
 				.toEqual([{ ids: ["notif-1"] }])
 			expect.soft(navigateToMock).toHaveBeenCalledTimes(0)
-			expect.soft(toast.custom).toHaveBeenCalledTimes(0)
+			expect.soft(raisedToasts()).toEqual([
+				expect.objectContaining({
+					type: "success",
+					title: t("notification.toasts.became-maintainer", {
+						page: "Runbook",
+					}),
+				}),
+			])
+		})
+
+		it("says so and saves nothing when the reader already maintains the document", async ({
+			expect,
+		}) => {
+			mockEndpoint("GET", `/api/documents/${DOC_ID}/maintainers`, () => [
+				USER_ID,
+			])
+			const updates = mockEndpoint("PUT", RULES_URL, () => null)
+			const read = mockDeferredEndpoint("PUT", "/api/notifications/read-status")
+			seedNotifications([maintainerMissing()])
+			const wrapper = await mountBox()
+
+			await findButtonByText(
+				wrapper,
+				t("notification.actions.become-maintainer"),
+			).trigger("click")
+			await read.reached
+			read.resolve({})
+			await settleMutations()
+
+			expect.soft(updates).toHaveLength(0)
+			expect.soft(raisedToasts()).toEqual([
+				expect.objectContaining({
+					type: "success",
+					title: t("notification.toasts.already-maintainer", {
+						page: "Runbook",
+					}),
+				}),
+			])
 		})
 
 		it("warns and leaves the notice unread when the change fails", async ({

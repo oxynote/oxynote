@@ -150,26 +150,10 @@ function removePerson(person: ListedSubject) {
 						$t('settings.action-modals.team-creation.add-people-placeholder')
 					"
 					fill
+					:disabled="loading"
+					:labelledby="peopleLabelId"
 					@select="addPerson"
-				>
-					<button
-						type="button"
-						:disabled="loading"
-						:aria-labelledby="peopleLabelId"
-						class="flex h-8 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md border border-input bg-transparent px-3 py-1 text-2sm disabled:pointer-events-none disabled:opacity-50"
-					>
-						<span
-							class="min-w-0 flex-1 truncate text-left text-muted-foreground"
-						>
-							{{
-								$t(
-									"settings.action-modals.team-creation.add-people-placeholder",
-								)
-							}}
-						</span>
-						<Icon name="lucide:chevron-down" class="size-4 shrink-0" />
-					</button>
-				</AccessSubjectPicker>
+				/>
 				<SettingsSubjectList
 					v-if="selected.length"
 					:subjects="selected"

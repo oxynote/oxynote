@@ -64,15 +64,14 @@ describe("<TeamPage>", { concurrent: false }, () => {
 
 	afterEach(disposeMockEndpoints)
 
-	it("names the team and sums it up under the name", async ({ expect }) => {
+	it("names the team and shows when it was created under the name", async ({
+		expect,
+	}) => {
 		const wrapper = await mountPage()
 
 		expect(wrapper.get("h2").text()).toBe(TEAM.name)
 		expect(wrapper.text()).toContain(
-			t("settings.teams.summary", {
-				count: 2,
-				date: formatDate(TEAM.createdAt),
-			}),
+			t("settings.teams.created-on", { date: formatDate(TEAM.createdAt) }),
 		)
 	})
 

@@ -69,75 +69,76 @@ function teamPeople(team: AccessGroup) {
 			</SettingsCard>
 			<div
 				v-else
-				class="flex flex-col divide-y overflow-hidden rounded-md border bg-muted/50"
+				class="flex flex-col overflow-hidden rounded-md border bg-muted/50"
 			>
-				<button
-					v-for="team in teams"
-					:key="team.id"
-					type="button"
-					class="flex cursor-pointer items-center justify-between gap-4 px-4 py-3 text-left hover:bg-accent/50 active:bg-accent"
-					@click="openTeamId = team.id"
-				>
-					<div class="flex min-w-0 items-center gap-2">
-						<AccessSubjectAvatar
-							:subject="{
-								type: 'group',
-								id: team.id,
-								name: team.name,
-								image: team.image,
-							}"
-							class="size-8"
-						/>
-						<div class="flex min-w-0 flex-col">
-							<div class="truncate text-sm">{{ team.name }}</div>
-							<div class="truncate text-2sm text-muted-foreground">
-								{{
-									$t("settings.teams.people-count", {
-										count: teamPeople(team).length,
-									})
-								}}
+				<template v-for="(team, index) in teams" :key="team.id">
+					<div v-if="index > 0" class="mx-4 h-px bg-border" />
+					<button
+						type="button"
+						class="flex cursor-pointer items-center justify-between gap-4 px-4 py-3 text-left transition-colors duration-150 hover:bg-accent/50 active:bg-accent"
+						@click="openTeamId = team.id"
+					>
+						<div class="flex min-w-0 items-center gap-2">
+							<AccessSubjectAvatar
+								:subject="{
+									type: 'group',
+									id: team.id,
+									name: team.name,
+									image: team.image,
+								}"
+								class="size-8"
+							/>
+							<div class="flex min-w-0 flex-col">
+								<div class="truncate text-sm">{{ team.name }}</div>
+								<div class="truncate text-2sm text-muted-foreground">
+									{{
+										$t("settings.teams.people-count", {
+											count: teamPeople(team).length,
+										})
+									}}
+								</div>
 							</div>
 						</div>
-					</div>
-					<div class="flex shrink-0 items-center gap-2 md:gap-4">
-						<div v-if="isDesktop" class="flex items-center">
-							<ul class="flex -space-x-1.5">
-								<li
-									v-for="person in teamPeople(team).slice(
-										0,
-										MAX_VISIBLE_PEOPLE,
-									)"
-									:key="person.id"
-									class="rounded-full border border-background"
+						<div class="flex shrink-0 items-center gap-2 md:gap-4">
+							<div v-if="isDesktop" class="flex items-center">
+								<ul class="flex -space-x-1.5">
+									<li
+										v-for="person in teamPeople(team).slice(
+											0,
+											MAX_VISIBLE_PEOPLE,
+										)"
+										:key="person.id"
+										class="rounded-full border border-background"
+									>
+										<AccessSubjectAvatar :subject="person" class="size-5.5" />
+									</li>
+								</ul>
+								<span
+									v-if="teamPeople(team).length > MAX_VISIBLE_PEOPLE"
+									class="ml-1.5 text-2sm text-muted-foreground"
 								>
-									<AccessSubjectAvatar :subject="person" class="size-5.5" />
-								</li>
-							</ul>
-							<span
-								v-if="teamPeople(team).length > MAX_VISIBLE_PEOPLE"
-								class="ml-1.5 text-2sm text-muted-foreground"
-							>
-								{{
-									$t("settings.teams.more-people", {
-										count: teamPeople(team).length - MAX_VISIBLE_PEOPLE,
-									})
-								}}
-							</span>
+									{{
+										$t("settings.teams.more-people", {
+											count: teamPeople(team).length - MAX_VISIBLE_PEOPLE,
+										})
+									}}
+								</span>
+							</div>
+							<SettingsDateColumn
+								v-if="isDesktop"
+								:label="$t('settings.teams.created-label')"
+								:date="team.createdAt"
+							/>
+							<Icon
+								name="mingcute:right-line"
+								class="size-4 shrink-0 text-muted-foreground"
+							/>
 						</div>
-						<SettingsDateColumn
-							v-if="isDesktop"
-							:label="$t('settings.teams.created-label')"
-							:date="team.createdAt"
-						/>
-						<Icon
-							name="mingcute:right-line"
-							class="size-4 shrink-0 text-muted-foreground"
-						/>
-					</div>
-				</button>
+					</button>
+				</template>
 			</div>
 		</SettingsPage>
-		<Transition v-bind="defaultTransitionProps" :css="!isDesktop">
+		<Transition v-bind="defaultTransitionProps">
 			<TeamPage
 				v-if="openTeam"
 				:key="openTeam.id"
