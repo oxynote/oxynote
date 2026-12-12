@@ -78,6 +78,14 @@ func Test_Settings_openSearch(t *testing.T) {
 			Settings: Settings(`{"timeField":"ts"}`),
 			Err:      ErrInvalidSettings,
 		},
+		"Option named in another case": {
+			Settings: Settings(`{"Index":"logs-*"}`),
+			Err:      ErrInvalidSettings,
+		},
+		"Option given twice": {
+			Settings: Settings(`{"index":"logs","index":"logs-*"}`),
+			Err:      ErrInvalidSettings,
+		},
 		"Index of white space only": {
 			Settings: Settings(`{"index":" \t"}`),
 			Err:      ErrInvalidSettings,

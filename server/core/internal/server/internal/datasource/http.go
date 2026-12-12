@@ -286,7 +286,9 @@ func (h *Handler) persistDataSourceStatus(
 
 	ds.Status = status
 
-	if uerr := h.db.UpdateDataSource(r.Context(), ds); uerr != nil {
+	// only the status is written. A test runs on the row read before it, so
+	// a full write could undo an edit saved while the test ran.
+	if uerr := h.db.UpdateDataSourceStatus(r.Context(), ds.ID, ds.OrganizationID, status); uerr != nil {
 		h.log.Error("cannot update data source status", slog.String("error", uerr.Error()))
 	}
 
@@ -356,6 +358,10 @@ type DB interface {
 
 	// UpdateDataSource updates an existing data source in the database.
 	UpdateDataSource(ctx context.Context, ds *datasourceCore.DataSource) error
+
+	// UpdateDataSourceStatus records what a data source's connection last
+	// reported.
+	UpdateDataSourceStatus(ctx context.Context, id xid.ID, organizationID string, status processor.ConnectionStatus) error
 
 	// DeleteDataSource removes a data source from the database.
 	DeleteDataSource(ctx context.Context, id xid.ID, organizationID string) error

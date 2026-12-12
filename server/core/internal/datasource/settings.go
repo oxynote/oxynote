@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql/driver"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/http"
 	"strings"
@@ -63,11 +64,10 @@ func (s Settings) openSearch() (processor.OpenSearchSettings, error) {
 }
 
 // decode decodes the settings into v, refusing an option v does not hold.
+// Names match exactly and appear once, because the database reorders the
+// keys, so an option given twice could change value once stored.
 func (s Settings) decode(v any) error {
-	dec := json.NewDecoder(bytes.NewReader(s))
-	dec.DisallowUnknownFields()
-
-	if err := dec.Decode(v); err != nil {
+	if err := jsonv2.Unmarshal(s, v, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return ErrInvalidSettings
 	}
 

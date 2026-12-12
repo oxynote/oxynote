@@ -463,12 +463,16 @@ func (o *OpenSearch) fieldCaps(ctx context.Context, tr *TimeRange, fields ...str
 	return o.postJSON[openSearchFieldCaps](ctx, _openSearchFieldCapsPath, url.Values{"fields": {strings.Join(fields, ",")}}, body)
 }
 
-// search runs the search the body describes. A search that failed on some
-// shards fails whole, so a page never silently misses lines.
+// search runs the search the body describes. A search that timed out or
+// failed on some shards fails whole, so a page never silently misses lines.
 func (o *OpenSearch) search[A any](ctx context.Context, body map[string]any) (openSearchSearchResponse[A], error) {
 	res, err := o.postJSON[openSearchSearchResponse[A]](ctx, _openSearchSearchPath, nil, body)
 	if err != nil {
 		return res, err
+	}
+
+	if res.TimedOut {
+		return res, NewInvalidQueryError("the search timed out, so narrow the query or the range")
 	}
 
 	if res.Shards.Failed > 0 {
@@ -656,6 +660,10 @@ type openSearchHit struct {
 // openSearchSearchResponse is the answer of the search endpoint, with
 // aggregations of type A.
 type openSearchSearchResponse[A any] struct {
+	// TimedOut specifies whether the search stopped at the cluster's search
+	// timeout and answered what it had read so far.
+	TimedOut bool `json:"timed_out"` //nolint:tagliatelle // opensearch wire format
+
 	// Shards specifies how many shards failed, and why.
 	Shards struct {
 		// Failed specifies how many shards failed.
