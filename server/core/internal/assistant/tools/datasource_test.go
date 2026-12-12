@@ -1608,6 +1608,8 @@ func Test_queryLogs(t *testing.T) {
 				return nil, processor.ErrResponseTooLarge
 			case "down":
 				return nil, processor.ConnectionStatusUnreachable.Error()
+			case "gone":
+				return nil, processor.ErrInvalidConfiguration
 			case "empty":
 				return &processor.LogsResult{Status: processor.QueryStatusNoData}, nil
 			default:
@@ -1667,6 +1669,11 @@ func Test_queryLogs(t *testing.T) {
 		"Logs.Logs that could not serve the query": {
 			Query: "down",
 			Err:   processor.ConnectionStatusUnreachable.Error(),
+		},
+		"Logs.Logs of an index that no longer exists": {
+			Type:  datasource.TypeOpenSearch,
+			Query: "gone",
+			Err:   processor.ErrInvalidConfiguration,
 		},
 	}
 

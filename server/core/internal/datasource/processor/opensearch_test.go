@@ -1330,6 +1330,11 @@ func Test_OpenSearch_search(t *testing.T) {
 			Body:   openSearchTestdata(t, "field-expansion.json"),
 			Err:    NewInvalidQueryError("failed to create query: field expansion for [*] matches too many fields, limit: 1024, got: 2203"),
 		},
+		"Search that timed out": {
+			Status: http.StatusOK,
+			Body:   `{"timed_out":true,"_shards":{"failed":0},"hits":{"hits":[]}}`,
+			Err:    NewInvalidQueryError("the search timed out, so narrow the query or the range"),
+		},
 		"Search that failed on some shards": {
 			Status: http.StatusOK,
 			Body:   openSearchTestdata(t, "shard-failures.json"),

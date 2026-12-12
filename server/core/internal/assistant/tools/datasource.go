@@ -698,8 +698,9 @@ func queryLogs(inp Input, runner datasource.Runner, q string, tr processor.TimeR
 
 	res, err := logs.Logs(inp.Context(), q, tr, page)
 	if err != nil {
-		if processor.IsOutage(err) {
-			// an outage or a rate limit is not fixed by a different query.
+		if processor.IsOutage(err) || errors.Is(err, processor.ErrInvalidConfiguration) {
+			// an outage, a rate limit or a missing index is not fixed by a
+			// different query.
 			return nil, err
 		}
 

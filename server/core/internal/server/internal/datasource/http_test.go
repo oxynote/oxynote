@@ -109,6 +109,21 @@ func wasDBUpdateDataSourceCalled(count int) check {
 	}
 }
 
+// wasDBUpdateDataSourceStatusCalled returns a check asserting the number
+// of UpdateDataSourceStatus calls and their parameters.
+func wasDBUpdateDataSourceStatusCalled(count int) check {
+	return func(t *testing.T, db *DBMock, _ *runnerMock, _ *VariableManagerMock, _ *httptest.ResponseRecorder, _ *bytes.Buffer) {
+		ff := db.UpdateDataSourceStatusCalls()
+		require.Len(t, ff, count)
+
+		for _, f := range ff {
+			assert.Equal(t, _testID, f.ID)
+			assert.Equal(t, _testSession.ActiveOrganizationID, f.OrganizationID)
+			assert.Equal(t, processor.ConnectionStatusUnreachable, f.Status)
+		}
+	}
+}
+
 // wasDBDeleteDataSourceCalled returns a check asserting the number of
 // DeleteDataSource calls and their parameters.
 func wasDBDeleteDataSourceCalled(count int) check {
@@ -717,7 +732,7 @@ func Test_Handler_TestDataSourceConnection(t *testing.T) {
 				wasDBFetchDataSourceCalled(0),
 				wasRunnersRunnerCalled(0),
 				wasExecutorTestConnectionCalled(0),
-				wasDBUpdateDataSourceCalled(0),
+				wasDBUpdateDataSourceStatusCalled(0),
 				wasRunnersEvictCalled(0),
 			),
 		},
@@ -727,7 +742,7 @@ func Test_Handler_TestDataSourceConnection(t *testing.T) {
 				wasDBFetchDataSourceCalled(0),
 				wasRunnersRunnerCalled(0),
 				wasExecutorTestConnectionCalled(0),
-				wasDBUpdateDataSourceCalled(0),
+				wasDBUpdateDataSourceStatusCalled(0),
 				wasRunnersEvictCalled(0),
 			),
 		},
@@ -739,7 +754,7 @@ func Test_Handler_TestDataSourceConnection(t *testing.T) {
 				wasDBFetchDataSourceCalled(1),
 				wasRunnersRunnerCalled(0),
 				wasExecutorTestConnectionCalled(0),
-				wasDBUpdateDataSourceCalled(0),
+				wasDBUpdateDataSourceStatusCalled(0),
 				wasRunnersEvictCalled(0),
 			),
 		},
@@ -752,7 +767,7 @@ func Test_Handler_TestDataSourceConnection(t *testing.T) {
 				wasDBFetchDataSourceCalled(1),
 				wasRunnersRunnerCalled(1),
 				wasExecutorTestConnectionCalled(1),
-				wasDBUpdateDataSourceCalled(0),
+				wasDBUpdateDataSourceStatusCalled(0),
 				wasRunnersEvictCalled(0),
 			),
 		},
@@ -765,7 +780,7 @@ func Test_Handler_TestDataSourceConnection(t *testing.T) {
 				wasDBFetchDataSourceCalled(1),
 				wasRunnersRunnerCalled(1),
 				wasExecutorTestConnectionCalled(1),
-				wasDBUpdateDataSourceCalled(0),
+				wasDBUpdateDataSourceStatusCalled(0),
 				wasRunnersEvictCalled(0),
 			),
 		},
@@ -778,7 +793,7 @@ func Test_Handler_TestDataSourceConnection(t *testing.T) {
 				wasDBFetchDataSourceCalled(1),
 				wasRunnersRunnerCalled(1),
 				wasExecutorTestConnectionCalled(1),
-				wasDBUpdateDataSourceCalled(1),
+				wasDBUpdateDataSourceStatusCalled(1),
 				wasRunnersEvictCalled(1),
 			),
 		},
@@ -796,17 +811,15 @@ func Test_Handler_TestDataSourceConnection(t *testing.T) {
 				wasDBFetchDataSourceCalled(1),
 				wasRunnersRunnerCalled(1),
 				wasExecutorTestConnectionCalled(1),
-				// the read already recorded the status, and a write here
-				// would store an encryption of the credentials it could
-				// not read in place of the ones it could not.
-				wasDBUpdateDataSourceCalled(0),
+				// the read already recorded the status.
+				wasDBUpdateDataSourceStatusCalled(0),
 				wasRunnersEvictCalled(0),
 			),
 		},
-		"Error returned by db.UpdateDataSource": {
+		"Error returned by db.UpdateDataSourceStatus": {
 			DB: func() *DBMock {
 				db := stubDB(stubDataSource(datasourceCore.TypePrometheus), nil)
-				db.UpdateDataSourceFunc = func(_ context.Context, _ *datasourceCore.DataSource) error {
+				db.UpdateDataSourceStatusFunc = func(_ context.Context, _ xid.ID, _ string, _ processor.ConnectionStatus) error {
 					return assert.AnError
 				}
 
@@ -819,7 +832,7 @@ func Test_Handler_TestDataSourceConnection(t *testing.T) {
 				wasDBFetchDataSourceCalled(1),
 				wasRunnersRunnerCalled(1),
 				wasExecutorTestConnectionCalled(1),
-				wasDBUpdateDataSourceCalled(1),
+				wasDBUpdateDataSourceStatusCalled(1),
 				wasRunnersEvictCalled(1),
 				hasUpdateFailedLog(),
 			),
@@ -1342,25 +1355,25 @@ func Test_Handler_persistDataSourceStatus(t *testing.T) {
 		"Unchanged status skips the update": {
 			Status: processor.ConnectionStatusSuccess,
 			Result: processor.ConnectionStatusSuccess,
-			Checks: checks(wasDBUpdateDataSourceCalled(0)),
+			Checks: checks(wasDBUpdateDataSourceStatusCalled(0)),
 		},
-		"Error returned by db.UpdateDataSource": {
+		"Error returned by db.UpdateDataSourceStatus": {
 			DB: &DBMock{
-				UpdateDataSourceFunc: func(_ context.Context, _ *datasourceCore.DataSource) error {
+				UpdateDataSourceStatusFunc: func(_ context.Context, _ xid.ID, _ string, _ processor.ConnectionStatus) error {
 					return assert.AnError
 				},
 			},
 			Status: processor.ConnectionStatusUnreachable,
 			Result: processor.ConnectionStatusUnreachable,
 			Checks: checks(
-				wasDBUpdateDataSourceCalled(1),
+				wasDBUpdateDataSourceStatusCalled(1),
 				hasUpdateFailedLog(),
 			),
 		},
 		"Changed status is stored": {
 			Status: processor.ConnectionStatusUnreachable,
 			Result: processor.ConnectionStatusUnreachable,
-			Checks: checks(wasDBUpdateDataSourceCalled(1)),
+			Checks: checks(wasDBUpdateDataSourceStatusCalled(1)),
 		},
 	}
 
