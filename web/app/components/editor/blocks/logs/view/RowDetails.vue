@@ -22,7 +22,13 @@ const emit = defineEmits<{
 const { t } = useI18n({ useScope: "global" })
 
 const sections = computed<
-	{ heading: string; description: string; entries: FieldRow[] }[]
+	{
+		heading: string
+		description: string
+		entries: FieldRow[]
+		search?: string
+		highlightKeys?: boolean
+	}[]
 >(() => [
 	...(props.dialect.hasLabels ? [originSection()] : []),
 	{
@@ -33,11 +39,14 @@ const sections = computed<
 			value: value,
 			filter: { key: key, value: value, indexed: false },
 		})),
+		search: props.dialect.indexesAllFields ? props.search : undefined,
 	},
 	{
 		heading: t("editor.logs.view.content-heading"),
 		description: t("editor.logs.view.content-description"),
 		entries: extractedFields(props.log, props.dialect).map(extractedRow),
+		search: props.search,
+		highlightKeys: true,
 	},
 ])
 
@@ -172,7 +181,8 @@ function extractedRow(field: ExtractedField): FieldRow {
 			</div>
 			<FieldTable
 				:entries="section.entries"
-				:search="props.search"
+				:search="section.search"
+				:highlight-keys="section.highlightKeys"
 				@filter="(filter) => emit('filter', filter)"
 			/>
 		</section>

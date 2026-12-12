@@ -7,6 +7,7 @@ import HighlightedText from "./HighlightedText.vue"
 const props = defineProps<{
 	entries: FieldRow[]
 	search?: string
+	highlightKeys?: boolean
 }>()
 const emit = defineEmits<{
 	(e: "filter", filter: LogFilter): void
@@ -36,7 +37,12 @@ function filter(row: FieldRow, exclude: boolean) {
 			<div
 				class="flex h-full w-31 shrink-0 items-center border-r border-muted-highlight px-2.5 text-2sm text-muted-foreground @xl:w-44"
 			>
-				<span class="truncate">{{ row.key }}</span>
+				<span class="truncate">
+					<HighlightedText
+						:text="row.key"
+						:search="props.highlightKeys ? (props.search ?? '') : ''"
+					/>
+				</span>
 			</div>
 			<div
 				class="min-w-0 flex-1 truncate px-2.5 text-2sm text-foreground tabular-nums"

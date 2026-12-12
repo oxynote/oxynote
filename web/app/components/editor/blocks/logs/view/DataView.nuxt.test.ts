@@ -1616,6 +1616,50 @@ describe("<DataView>", { concurrent: false }, () => {
 
 			expect(calls).toHaveLength(1)
 		})
+
+		it.for([
+			{
+				name: "explains that search matches lines and field values on VictoriaLogs when nothing matches",
+				dataSourceType: DataSourceType.VictoriaLogs,
+				expectedKey: "editor.logs.status.no-lines.search-values-description",
+			},
+			{
+				name: "explains that search looks only at the raw log line on Loki when nothing matches",
+				dataSourceType: DataSourceType.Loki,
+				expectedKey: "editor.logs.status.no-lines.search-description",
+			},
+		])("$name", async ({ dataSourceType, expectedKey }, { expect }) => {
+			mockEndpoint("GET", "/api/data-sources", () => [
+				{
+					id: DATA_SOURCE_ID,
+					name: "Logs",
+					type: dataSourceType,
+				},
+			])
+			mockEndpoint("GET", LINES_URL, (call) =>
+				call.query.q === '{job="api"}\n| decolorize'
+					? logsResult([makeLog("a1", "11:57:00Z")])
+					: logsResult([]),
+			)
+
+			const wrapper = await mountUnderTooltipProvider(DataView, {
+				props: { config: logConfig(), uid: UID },
+			})
+			await settleLogRequests()
+			fakeTimeouts()
+			await findButtonByText(
+				wrapper,
+				t("editor.logs.view.search-label"),
+			).trigger("click")
+			await wrapper.get("input").setValue("nonexistent")
+			await vi.advanceTimersByTimeAsync(300)
+			await settleLogRequests()
+
+			expect(emptyState(wrapper)).toEqual({
+				title: t("editor.logs.status.no-lines.title"),
+				description: t(expectedKey),
+			})
+		})
 	})
 })
 
