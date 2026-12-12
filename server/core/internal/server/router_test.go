@@ -129,6 +129,7 @@ func Test_Server_router(t *testing.T) {
 	t.Parallel()
 
 	least := map[string]orgCore.Role{
+		"DELETE /access-groups/{groupId}/":                                       orgCore.RoleAdmin,
 		"DELETE /data-sources/{dataSourceId}/":                                   orgCore.RoleAdmin,
 		"DELETE /documents/{documentId}/":                                        orgCore.RoleEditor,
 		"DELETE /documents/{documentId}/branches/{branchId}/reviewers/":          orgCore.RoleEditor,
@@ -143,6 +144,7 @@ func Test_Server_router(t *testing.T) {
 		"DELETE /variables/groups/{groupId}":                             orgCore.RoleEditor,
 		"DELETE /variables/{variableId}/":                                orgCore.RoleEditor,
 		"DELETE /variables/{variableId}/value":                           orgCore.RoleViewer,
+		"GET /access-groups/":                                            orgCore.RoleViewer,
 		"GET /ai/chat":                                                   orgCore.RoleViewer,
 		"GET /capabilities":                                              orgCore.RoleViewer,
 		"GET /data-sources/":                                             orgCore.RoleViewer,
@@ -195,6 +197,7 @@ func Test_Server_router(t *testing.T) {
 		"GET /users/spotlights":                          orgCore.RoleViewer,
 		"GET /users/{userId}/image":                      orgCore.RoleViewer,
 		"GET /variables/tree/":                           orgCore.RoleViewer,
+		"POST /access-groups/":                           orgCore.RoleAdmin,
 		"POST /data-sources/":                            orgCore.RoleAdmin,
 		"POST /documents/":                               orgCore.RoleEditor,
 		"POST /documents/import":                         orgCore.RoleEditor,
@@ -210,6 +213,8 @@ func Test_Server_router(t *testing.T) {
 		"POST /tags/":                                                            orgCore.RoleEditor,
 		"POST /variables/":                                                       orgCore.RoleEditor,
 		"POST /variables/groups/":                                                orgCore.RoleEditor,
+		"PUT /access-groups/{groupId}/":                                          orgCore.RoleAdmin,
+		"PUT /access-groups/{groupId}/members":                                   orgCore.RoleAdmin,
 		"PUT /data-sources/{dataSourceId}/":                                      orgCore.RoleAdmin,
 		"PUT /documents/tree/":                                                   orgCore.RoleEditor,
 		"PUT /documents/{documentId}/branches/{branchId}/review-approve":         orgCore.RoleViewer,
