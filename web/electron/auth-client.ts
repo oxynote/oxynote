@@ -3,47 +3,37 @@ import { electronClient } from "@better-auth/electron/client"
 import { organizationClient } from "better-auth/client/plugins"
 import Store from "electron-store"
 
-interface FetchPluginWithErrorHook {
-	id: string
-	hooks?: {
-		onError?: (context: never) => unknown
-	}
-}
+type ElectronClientPlugin = ReturnType<typeof electronClient>
+
 // @better-auth/electron forwards context.request.url directly over IPC as
 // `path`. When better-fetch provides a URL instance, Electron's Structured
 // Clone Algorithm drops prototype getters (href/pathname) and the renderer
 // receives `{}`. Stringifying it in main preserves the path for filtering.
-export function withStringErrorPath<
-	T extends { fetchPlugins?: FetchPluginWithErrorHook[] },
->(plugin: T): T {
-	if (!plugin.fetchPlugins) {
-		return plugin
-	}
-
+function withStringErrorPath(
+	plugin: ElectronClientPlugin,
+): ElectronClientPlugin {
 	return {
 		...plugin,
 		fetchPlugins: plugin.fetchPlugins.map((fetchPlugin) => {
-			const originalOnError = fetchPlugin.hooks?.onError
-			if (!originalOnError) {
-				return fetchPlugin
-			}
+			const originalOnError = fetchPlugin.hooks.onError
 
 			return {
 				...fetchPlugin,
 				hooks: {
 					...fetchPlugin.hooks,
-					onError(context: { request: { url: unknown } }) {
-						if (typeof context.request.url === "string") {
-							return originalOnError(context as never)
+					onError(context) {
+						const url: unknown = context.request.url
+						if (typeof url === "string") {
+							return originalOnError(context)
 						}
 
 						return originalOnError({
 							...context,
 							request: {
 								...context.request,
-								url: String(context.request.url),
+								url: String(url),
 							},
-						} as never)
+						})
 					},
 				},
 			}

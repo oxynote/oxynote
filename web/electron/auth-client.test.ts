@@ -1,13 +1,29 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, it, vi } from "vitest"
 
-const { createAuthClientMock, electronClientMock, organizationClientMock } =
-	vi.hoisted(() => ({
+const {
+	createAuthClientMock,
+	electronClientMock,
+	electronOnErrorMock,
+	organizationClientMock,
+} = vi.hoisted(() => {
+	const electronOnErrorMock = vi.fn()
+
+	return {
 		createAuthClientMock: vi.fn((_config: unknown) => ({ marker: "client" })),
+		electronOnErrorMock,
 		electronClientMock: vi.fn((_options: unknown) => ({
 			marker: "electron-plugin",
+			fetchPlugins: [
+				{
+					id: "electron",
+					name: "Electron",
+					hooks: { onError: electronOnErrorMock },
+				},
+			],
 		})),
 		organizationClientMock: vi.fn(() => ({ marker: "organization-plugin" })),
-	}))
+	}
+})
 
 const { storeGetMock, storeSetMock, storeCtorMock } = vi.hoisted(() => ({
 	storeGetMock: vi.fn(),
@@ -39,7 +55,9 @@ describe("authClient", () => {
 	// a single test because the unit's one act is its module evaluation:
 	// importing it a second time would hit the module cache, so every
 	// wiring facet is asserted against the same import
-	it("wires the auth client from build-time config and electron storage", async () => {
+	it("wires the auth client from build-time config and electron storage", async ({
+		expect,
+	}) => {
 		await import("./auth-client")
 
 		expect(storeCtorMock).toHaveBeenCalledTimes(1)
@@ -51,13 +69,53 @@ describe("authClient", () => {
 		expect(createAuthClientMock).toHaveBeenCalledTimes(1)
 		const config = createAuthClientMock.mock.calls[0]?.[0] as {
 			baseURL: string
-			plugins: unknown[]
+			plugins: [
+				unknown,
+				{
+					marker: string
+					fetchPlugins: [
+						{
+							id: string
+							name: string
+							hooks: {
+								onError: (context: {
+									request: { url: unknown }
+									error: { message: string }
+								}) => unknown
+							}
+						},
+					]
+				},
+			]
 		}
 		expect(config.baseURL).toBe("http://test.local/core/api/auth")
-		expect(config.plugins).toEqual([
-			{ marker: "organization-plugin" },
-			{ marker: "electron-plugin" },
-		])
+		expect(config.plugins[0]).toEqual({ marker: "organization-plugin" })
+		expect(config.plugins[1].marker).toBe("electron-plugin")
+
+		const wrappedOnError = config.plugins[1].fetchPlugins[0].hooks.onError
+
+		// normalizes URL instances to strings before @better-auth/electron
+		// forwards them over IPC
+		wrappedOnError({
+			request: {
+				url: new URL("http://test.local/api/auth/electron/token"),
+			},
+			error: { message: "Invalid token" },
+		})
+		expect(electronOnErrorMock).toHaveBeenCalledTimes(1)
+		expect(electronOnErrorMock).toHaveBeenLastCalledWith({
+			request: { url: "http://test.local/api/auth/electron/token" },
+			error: { message: "Invalid token" },
+		})
+
+		// leaves string URLs untouched
+		const stringContext = {
+			request: { url: "http://test.local/api/auth/sign-in/email" },
+			error: { message: "Invalid email or password" },
+		}
+		wrappedOnError(stringContext)
+		expect(electronOnErrorMock).toHaveBeenCalledTimes(2)
+		expect(electronOnErrorMock).toHaveBeenLastCalledWith(stringContext)
 
 		const electronOptions = electronClientMock.mock.calls[0]?.[0] as {
 			signInURL: string
@@ -86,66 +144,5 @@ describe("authClient", () => {
 		electronOptions.storage.setItem("k3", "v3")
 		expect(storeSetMock).toHaveBeenCalledTimes(1)
 		expect(storeSetMock).toHaveBeenCalledWith("k3", "v3")
-	})
-})
-
-describe("withStringErrorPath", () => {
-	it("converts a URL request path to a string before delegating to onError", async () => {
-		const { withStringErrorPath } = await import("./auth-client")
-		const onError = vi.fn()
-		const wrapped = withStringErrorPath({
-			fetchPlugins: [
-				{
-					id: "electron",
-					name: "Electron",
-					hooks: { onError },
-				},
-			],
-		})
-
-		const url = new URL("http://test.local/api/auth/electron/token")
-		await wrapped.fetchPlugins[0].hooks.onError({
-			request: { url },
-			error: { message: "Invalid token" },
-		})
-
-		expect(onError).toHaveBeenCalledTimes(1)
-		expect(onError).toHaveBeenCalledWith({
-			request: { url: "http://test.local/api/auth/electron/token" },
-			error: { message: "Invalid token" },
-		})
-	})
-
-	it("passes a string request path through unchanged", async () => {
-		const { withStringErrorPath } = await import("./auth-client")
-		const onError = vi.fn()
-		const wrapped = withStringErrorPath({
-			fetchPlugins: [
-				{
-					id: "electron",
-					name: "Electron",
-					hooks: { onError },
-				},
-			],
-		})
-
-		const context = {
-			request: { url: "http://test.local/api/auth/sign-in/email" },
-			error: { message: "Invalid email or password" },
-		}
-		await wrapped.fetchPlugins[0].hooks.onError(context)
-
-		expect(onError).toHaveBeenCalledTimes(1)
-		expect(onError).toHaveBeenCalledWith(context)
-	})
-
-	it("leaves fetch plugins without an onError hook untouched", async () => {
-		const { withStringErrorPath } = await import("./auth-client")
-		const fetchPlugin = { id: "noop", name: "Noop" }
-		const wrapped = withStringErrorPath({
-			fetchPlugins: [fetchPlugin],
-		})
-
-		expect(wrapped.fetchPlugins[0]).toBe(fetchPlugin)
 	})
 })
