@@ -484,6 +484,69 @@ describe("createOrganizationHooks", () => {
 		)
 	})
 
+	describe("beforeAcceptInvitation", () => {
+		it("allows acceptance when the user has no organization", async ({
+			expect,
+		}) => {
+			const store = stubStore()
+			store.userOrganizationId.mockResolvedValue(null)
+			const hooks = stubHooks({ store })
+
+			await expect(
+				hooks.beforeAcceptInvitation({
+					user: { id: "user-1" },
+				}),
+			).resolves.toBeUndefined()
+
+			expect(store.userOrganizationId).toHaveBeenCalledWith(
+				"user-1",
+			)
+		})
+
+		it("refuses acceptance when the user already belongs to an organization", async ({
+			expect,
+		}) => {
+			const store = stubStore()
+			store.userOrganizationId.mockResolvedValue("org-1")
+			const hooks = stubHooks({ store })
+
+			await expect(
+				hooks.beforeAcceptInvitation({
+					user: { id: "user-1" },
+				}),
+			).rejects.toMatchObject({
+				statusCode: 403,
+				body: {
+					code: "YOU_HAVE_REACHED_THE_MAXIMUM_NUMBER_OF_ORGANIZATIONS",
+					message: "You have reached the maximum number of organizations",
+				},
+			})
+
+			expect(store.userOrganizationId).toHaveBeenCalledWith(
+				"user-1",
+			)
+		})
+
+		it("propagates a membership lookup failure", async ({
+			expect,
+		}) => {
+			const failure = new Error("database unavailable")
+			const store = stubStore()
+			store.userOrganizationId.mockRejectedValue(failure)
+			const hooks = stubHooks({ store })
+
+			await expect(
+				hooks.beforeAcceptInvitation({
+					user: { id: "user-1" },
+				}),
+			).rejects.toBe(failure)
+
+			expect(store.userOrganizationId).toHaveBeenCalledWith(
+				"user-1",
+			)
+		})
+	})
+
 	describe("beforeUpdateMemberRole", () => {
 		it("accepts a configured role", async ({ expect }) => {
 			const hooks = stubHooks()
@@ -1573,6 +1636,7 @@ describe("createAuth", () => {
 			"afterCreateOrganization",
 			"afterRemoveMember",
 			"afterUpdateMemberRole",
+			"beforeAcceptInvitation",
 			"beforeCreateInvitation",
 			"beforeDeleteOrganization",
 			"beforeUpdateMemberRole",
