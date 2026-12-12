@@ -10,9 +10,11 @@ const props = defineProps<{
 	now: Date
 }>()
 const emit = defineEmits<{
-	(event: "open" | "mark-read"): void
+	(event: "open" | "mark-read" | "become-maintainer"): void
 }>()
 const { t, d } = useI18n({ useScope: "global" })
+const { fetchAuthSession } = useAuthSession()
+const { useFetchDocumentMaintainersByDocId } = useDocumentAPI()
 
 const HOOK_ICONS: Record<string, string> = {
 	[DocumentHookType.URLWatcher]: "mingcute:earth-2-line",
@@ -21,23 +23,39 @@ const HOOK_ICONS: Record<string, string> = {
 	[DocumentHookType.ContainerImageWatcher]: "simple-icons:docker",
 }
 const FALLBACK_ICON = "mingcute:notification-line"
+const ROLE_MISSING_ICON = "mingcute:user-question-line"
 
 const isHook = computed(
 	() =>
 		props.notification.code === NotificationCode.DocumentHookTriggered ||
 		props.notification.code === NotificationCode.DocumentHookNeedsAttention,
 )
+const isMaintainerMissing = computed(
+	() => props.notification.code === NotificationCode.DocumentMaintainerMissing,
+)
+const isRoleMissing = computed(
+	() =>
+		isMaintainerMissing.value ||
+		props.notification.code === NotificationCode.DocumentAdminMissing,
+)
+const fetchMaintainers = useFetchDocumentMaintainersByDocId(() =>
+	isMaintainerMissing.value ? props.notification.metadata.documentId : null,
+)
 // a newer server may send a hook type this build does not know
-const circleIcon = computed(() =>
-	isHook.value
+const circleIcon = computed(() => {
+	if (isRoleMissing.value) {
+		return ROLE_MISSING_ICON
+	}
+
+	return isHook.value
 		? (HOOK_ICONS[
 				(
 					props.notification
 						.metadata as NotificationMetadataDocumentHookTriggered
 				).type
 			] ?? FALLBACK_ICON)
-		: FALLBACK_ICON,
-)
+		: FALLBACK_ICON
+})
 const badge = computed(() => {
 	switch (props.notification.code) {
 		case NotificationCode.DocumentNewComment:
@@ -77,6 +95,21 @@ const detail = computed(() =>
 		: (props.notification.metadata as NotificationMetadataDocumentNewComment)
 				.commentExcerpt,
 )
+// the offer stays until the reader maintains the document, and only while
+// they may still change its rules
+const canBecomeMaintainer = computed(() => {
+	const userId = fetchAuthSession.state.value.data?.data?.user.id
+	const maintainerIds = fetchMaintainers.data.value
+
+	return (
+		isMaintainerMissing.value &&
+		!!props.document &&
+		documentPermissions(props.document.role).canManageAccess &&
+		!!userId &&
+		!!maintainerIds &&
+		!maintainerIds.includes(userId)
+	)
+})
 const actorClass = computed(() =>
 	cn("font-medium", !props.notification.read && "text-foreground"),
 )
@@ -227,6 +260,18 @@ const actorClass = computed(() =>
 						<span :class="actorClass">{{ props.actor?.name }}</span>
 					</template>
 				</i18n-t>
+				<span v-else-if="isMaintainerMissing">
+					{{
+						t("notification.messages.document-maintainer-missing-description")
+					}}
+				</span>
+				<span
+					v-else-if="
+						props.notification.code === NotificationCode.DocumentAdminMissing
+					"
+				>
+					{{ t("notification.messages.document-admin-missing-description") }}
+				</span>
 				<span v-else>
 					{{ t("notification.messages.default-description") }}
 				</span>
@@ -237,6 +282,15 @@ const actorClass = computed(() =>
 					<span>{{ detail }}</span>
 				</template>
 			</div>
+			<ShadcnUiButton
+				v-if="canBecomeMaintainer"
+				size="2sm"
+				variant="outline"
+				class="mt-1.5 self-start"
+				@click.stop="emit('become-maintainer')"
+			>
+				{{ t("notification.actions.become-maintainer") }}
+			</ShadcnUiButton>
 		</div>
 	</div>
 </template>

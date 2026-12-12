@@ -5,6 +5,7 @@ import { toast } from "vue-sonner"
 import {
 	clearQueryCache,
 	disposeMockEndpoints,
+	mockDeferredEndpoint,
 	mockEndpoint,
 	type RecordedCall,
 } from "~/composables/api/test-helpers"
@@ -679,6 +680,60 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 
 		expect(wrapper.text()).toContain(t("access.page.errors.load-failed"))
 	})
+
+	describe("when the document tree changes", { concurrent: false }, () => {
+		afterEach(() => {
+			useWebSocketStateStore().state = null
+		})
+
+		it("reads the rules again", async ({ expect }) => {
+			const socket = stubSocket()
+			const reads = mockEndpoint("GET", RULES_URL, () =>
+				makeRules([grant("user", "u1", "admin", true)]),
+			)
+			await mountPanel()
+			const before = reads.length
+
+			socket.fire(WS_DOCUMENT_TREE_CHANGE_TOPIC)
+			await settleMutations()
+
+			expect(reads).toHaveLength(before + 1)
+		})
+
+		it("leaves the rules alone while a change is being saved", async ({
+			expect,
+		}) => {
+			const socket = stubSocket()
+			const reads = mockEndpoint("GET", RULES_URL, () =>
+				makeRules([grant("user", "u1", "admin", true)]),
+			)
+			const update = mockDeferredEndpoint("PUT", RULES_URL)
+			const wrapper = await mountPanel()
+			const before = reads.length
+			await findButtonByText(wrapper, t("access.page.roles.editor")).trigger(
+				"click",
+			)
+			menuItem(t("access.page.everyone-role-descriptions.hidden")).click()
+			await update.reached
+
+			socket.fire(WS_DOCUMENT_TREE_CHANGE_TOPIC)
+			await flushPromises()
+
+			expect(reads).toHaveLength(before)
+			update.resolve(null)
+			await settleMutations()
+		})
+
+		it("stops listening once it closes", async ({ expect }) => {
+			const socket = stubSocket()
+			mockEndpoint("GET", RULES_URL, () => makeRules([]))
+			const wrapper = await mountPanel()
+
+			wrapper.unmount()
+
+			expect(socket.unsubscribe).toHaveBeenCalledTimes(1)
+		})
+	})
 })
 
 function seedWorkspace() {
@@ -813,4 +868,25 @@ function maintainerSwitch() {
 	}
 
 	return found
+}
+
+// stubSocket stands in for the socket. A test fires a topic's message
+// itself.
+function stubSocket() {
+	const handlers = new Map<string, () => void>()
+	const unsubscribe = vi.fn()
+	useWebSocketStateStore().state = {
+		subscribe: (topic: string, handler: () => void) => {
+			handlers.set(topic, handler)
+
+			return unsubscribe
+		},
+	} as never
+
+	return {
+		unsubscribe: unsubscribe,
+		fire: (topic: string) => {
+			handlers.get(topic)?.()
+		},
+	}
 }

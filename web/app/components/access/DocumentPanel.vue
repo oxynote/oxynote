@@ -25,6 +25,8 @@ const {
 } = useDocumentAccessAPI()
 const { people, teams, fetchAccessGroups, resolve } = useListedSubjects()
 const fetchRules = useFetchDocumentAccessRules(() => props.documentId, true)
+const wsState = useWebSocketStateStore()
+let unsubWsTreeChange: (() => void) | null | undefined = null
 
 const rules = computed(() => fetchRules.data.value)
 // no document up to the top has rules, so only owners can open this one
@@ -63,6 +65,25 @@ const sourceName = computed(() => {
 })
 const workspace = computed(() => fetchOrganization.data.value?.data)
 const openTeams = ref<string[]>([])
+
+// core announces no change of rules, but each one changes the tree. A read
+// during a save could undo the save on screen, and the save reads the rules
+// itself.
+onMounted(() => {
+	unsubWsTreeChange = wsState.state?.subscribe(
+		WS_DOCUMENT_TREE_CHANGE_TOPIC,
+		() => {
+			if (updateDocumentAccessRules.asyncStatus.value === "loading") {
+				return
+			}
+
+			void fetchRules.refetch()
+		},
+	)
+})
+onUnmounted(() => {
+	unsubWsTreeChange?.()
+})
 
 function isSubject(grant: DocumentGrant, subject: ListedSubject) {
 	return grant.subject.type === subject.type && grant.subject.id === subject.id

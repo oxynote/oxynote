@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { Notification } from "~/utils/api/notification"
-import { showToastMessage } from "./toast"
+import { showRequestErrorToast, showToastMessage } from "./toast"
 import {
 	NOTIFICATION_DAYS,
 	notificationDay,
@@ -20,7 +20,8 @@ const {
 } = useNotificationAPI()
 const { fetchDocumentTree } = useDocumentAPI()
 const wsState = useWebSocketStateStore()
-const { fetchOrganization } = useAuthSession()
+const { fetchAuthSession, fetchOrganization } = useAuthSession()
+const { becomeDocumentMaintainer } = useDocumentAccessAPI()
 const fetchNotificationCount = useFetchNotificationCount({ read: false })
 const fetchNotifications = useFetchManyNotifications({ limit: 50 })
 const now = useNow({
@@ -130,6 +131,8 @@ async function buildNotificationHref(notification: Notification) {
 
 	switch (notification.code) {
 		case NotificationCode.DocumentReviewRequest:
+		case NotificationCode.DocumentMaintainerMissing:
+		case NotificationCode.DocumentAdminMissing:
 			break
 		case NotificationCode.DocumentHookTriggered:
 		case NotificationCode.DocumentHookNeedsAttention:
@@ -185,6 +188,29 @@ async function handleMarkRead(
 
 		return
 	}
+}
+
+async function handleBecomeMaintainer(notification: Notification) {
+	const userId = fetchAuthSession.state.value.data?.data?.user.id
+	if (!userId) {
+		return
+	}
+
+	try {
+		await becomeDocumentMaintainer.mutateAsync({
+			docId: notification.metadata.documentId,
+			userId: userId,
+		})
+	} catch (err) {
+		showRequestErrorToast(
+			err,
+			t("notification.errors.become-maintainer-failed"),
+		)
+
+		return
+	}
+
+	void handleMarkRead(notification, true) // non blocking
 }
 
 async function handleMarkAllRead() {
@@ -269,6 +295,7 @@ async function handleMarkAllRead() {
 						:now="now"
 						@open="handleNotificationClick(notification)"
 						@mark-read="handleMarkRead(notification)"
+						@become-maintainer="handleBecomeMaintainer(notification)"
 					/>
 				</section>
 				<div

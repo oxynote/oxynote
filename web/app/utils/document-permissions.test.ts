@@ -21,6 +21,7 @@ describe("documentPermissions", () => {
 				canDeleteDocument: editor,
 				canReorderDocument: editor,
 				canMoveDocumentToOtherParent: admin,
+				canManageAccess: admin,
 			})
 		},
 	)

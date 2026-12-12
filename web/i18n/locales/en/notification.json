@@ -19,6 +19,8 @@
 			"document-review-request-description": "{user} requested your review",
 			"document-hook-triggered-description": "{hook} hook was triggered",
 			"document-hook-needs-attention-description": "{hook} hook needs attention",
+			"document-maintainer-missing-description": "Left without a maintainer",
+			"document-admin-missing-description": "Left without an admin",
 			"default-description": "You have a new notification",
 			"hook-triggered": {
 				"url-watcher": "Page changed",
@@ -38,11 +40,13 @@
 		},
 		"actions": {
 			"mark-read": "Mark as read",
+			"become-maintainer": "Become a maintainer",
 			"close-notification-box": "Close notifications"
 		},
 		"errors": {
 			"mark-read-failed": "Failed to mark the notification as read",
-			"mark-all-read-failed": "Failed to mark all notifications as read"
+			"mark-all-read-failed": "Failed to mark all notifications as read",
+			"become-maintainer-failed": "Failed to make you a maintainer"
 		}
 	}
 }

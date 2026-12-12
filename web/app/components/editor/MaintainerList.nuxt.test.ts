@@ -10,6 +10,7 @@ import {
 import {
 	clearTeleportedOverlays,
 	mountUnderTooltipProvider,
+	openTooltipText,
 	seedAuthOrganization,
 	t,
 	WAIT_FOR_OPTIONS,
@@ -54,12 +55,43 @@ describe("<MaintainerList>", { concurrent: false }, () => {
 
 	afterEach(disposeMockEndpoints)
 
-	it("shows nothing while the page has no maintainers", async ({ expect }) => {
-		mockEndpoint("GET", `/api/documents/${DOCUMENT_ID}/maintainers`, () => [])
+	it("shows nothing while the maintainers load", async ({ expect }) => {
+		mockEndpoint(
+			"GET",
+			`/api/documents/${DOCUMENT_ID}/maintainers`,
+			() => new Promise(() => undefined),
+		)
 		seedMembers(member(makeXid("usr"), "Ada"))
 		const wrapper = await mountList()
 
 		expect(wrapper.text()).toBe("")
+	})
+
+	it.for([
+		{ name: "marks a document without maintainers", maintainerIds: () => [] },
+		{
+			name: "marks a document whose maintainer left the workspace",
+			maintainerIds: () => [makeXid("usx")],
+		},
+	])("$name with a question mark", async ({ maintainerIds }, { expect }) => {
+		mockEndpoint(
+			"GET",
+			`/api/documents/${DOCUMENT_ID}/maintainers`,
+			maintainerIds,
+		)
+		seedMembers(member(makeXid("usr"), "Ada"))
+		const wrapper = await mountList()
+		// the maintainers load through the real query after mount
+		await vi.waitFor(() => {
+			expect(wrapper.text()).toContain(t("editor.name-editor.maintainers"))
+		}, WAIT_FOR_OPTIONS)
+		await wrapper.get("[data-slot='tooltip-trigger']").trigger("focus")
+
+		expect.soft(wrapper.find(".border-dashed").exists()).toBe(true)
+		expect.soft(wrapper.text()).toContain(t("editor.name-editor.maintainers"))
+		expect
+			.soft(openTooltipText(wrapper))
+			.toContain(t("editor.name-editor.no-maintainer"))
 	})
 
 	it("names the maintainers of the page", async ({ expect }) => {

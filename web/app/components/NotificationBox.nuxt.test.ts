@@ -18,6 +18,8 @@ import {
 	mockAuthOrganization,
 	renderedIconNames,
 	seedAuthOrganization,
+	seedAuthSession,
+	settleMutations,
 	t,
 } from "./test-helpers"
 
@@ -51,6 +53,7 @@ mockNuxtImport(
 
 const DOC_ID = "doc1".padEnd(20, "0")
 const USER_ID = "user".padEnd(20, "0")
+const RULES_URL = `/api/documents/${DOC_ID}/access/rules`
 const COMMENT_METADATA = {
 	userId: USER_ID,
 	documentId: DOC_ID,
@@ -469,6 +472,22 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 				},
 				expected: `/acme/Runbook-${DOC_ID}?branch=b#block-5`,
 			},
+			{
+				name: "opens a document left without a maintainer",
+				notification: {
+					code: NotificationCode.DocumentMaintainerMissing,
+					metadata: { documentId: DOC_ID, branchId: "b" },
+				},
+				expected: `/acme/Runbook-${DOC_ID}?branch=b`,
+			},
+			{
+				name: "opens a document left without an admin",
+				notification: {
+					code: NotificationCode.DocumentAdminMissing,
+					metadata: { documentId: DOC_ID, branchId: "b" },
+				},
+				expected: `/acme/Runbook-${DOC_ID}?branch=b`,
+			},
 		])("$name", async ({ notification, expected }, { expect }) => {
 			const calls = mockEndpoint(
 				"PUT",
@@ -515,6 +534,83 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 		})
 	})
 
+	describe("becoming a maintainer", { concurrent: false }, () => {
+		beforeEach(() => {
+			seedAuthSession({ id: USER_ID, name: "ada" })
+			seedTree("admin")
+			seedQueryData(["documents", DOC_ID, "maintainers"], [])
+			mockEndpoint("GET", "/api/access-groups", () => [])
+			mockEndpoint("GET", RULES_URL, () => ({
+				sourceDocumentId: DOC_ID,
+				inherited: false,
+				everyone: "viewer",
+				grants: [],
+				canManage: true,
+			}))
+			mockEndpoint("GET", "/api/documents/tree", () => [])
+			mockEndpoint("GET", `/api/documents/${DOC_ID}/maintainers`, () => [])
+		})
+
+		it("makes the reader a maintainer and marks the notice read", async ({
+			expect,
+		}) => {
+			const updates = mockEndpoint("PUT", RULES_URL, () => null)
+			const read = mockDeferredEndpoint("PUT", "/api/notifications/read-status")
+			seedNotifications([maintainerMissing()])
+			const wrapper = await mountBox()
+
+			await findButtonByText(
+				wrapper,
+				t("notification.actions.become-maintainer"),
+			).trigger("click")
+			await read.reached
+			read.resolve({})
+			await settleMutations()
+
+			expect.soft(updates.map((call) => call.body)).toEqual([
+				{
+					everyone: "viewer",
+					grants: [
+						{
+							subject: { type: "user", id: USER_ID },
+							role: "admin",
+							maintainer: true,
+						},
+					],
+				},
+			])
+			expect
+				.soft(read.calls.map((call) => call.body))
+				.toEqual([{ ids: ["notif-1"] }])
+			expect.soft(navigateToMock).toHaveBeenCalledTimes(0)
+			expect.soft(toast.custom).toHaveBeenCalledTimes(0)
+		})
+
+		it("warns and leaves the notice unread when the change fails", async ({
+			expect,
+		}) => {
+			const update = mockDeferredEndpoint("PUT", RULES_URL)
+			const reads = mockEndpoint(
+				"PUT",
+				"/api/notifications/read-status",
+				() => ({}),
+			)
+			seedNotifications([maintainerMissing()])
+			const wrapper = await mountBox()
+
+			await findButtonByText(
+				wrapper,
+				t("notification.actions.become-maintainer"),
+			).trigger("click")
+			await update.reached
+			update.reject(createError({ status: 500 }))
+			await settleMutations()
+
+			expect.soft(toast.custom).toHaveBeenCalledTimes(1)
+			expect.soft(reads).toHaveLength(0)
+		})
+	})
+
 	describe("websocket updates", { concurrent: false }, () => {
 		it("subscribes to notification creations while mounted", async ({
 			expect,
@@ -557,6 +653,13 @@ function makeNotification(overrides: Record<string, unknown> = {}) {
 	}
 }
 
+function maintainerMissing() {
+	return makeNotification({
+		code: NotificationCode.DocumentMaintainerMissing,
+		metadata: { documentId: DOC_ID, branchId: "b" },
+	})
+}
+
 // seeds the pages the box has loaded so far, out of pageCount on the server
 function seedPages(pages: unknown[][], pageCount = pages.length, unread = 0) {
 	// a plain seed leaves the entry without its paging state, and the
@@ -577,7 +680,7 @@ function seedNotifications(notifications: unknown[], unread = 0) {
 	seedPages([notifications], 1, unread)
 }
 
-function seedTree() {
+function seedTree(role?: DocumentRole) {
 	seedQueryData(
 		["documents", "tree"],
 		[
@@ -587,6 +690,7 @@ function seedTree() {
 				icon: "mingcute:book-2-line",
 				protected: false,
 				children: null,
+				role: role,
 			},
 		],
 	)

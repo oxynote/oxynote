@@ -1,7 +1,13 @@
 import { mountSuspended } from "@nuxt/test-utils/runtime"
-import { describe, it } from "vitest"
+import { beforeEach, describe, it } from "vitest"
+import { clearQueryCache, seedQueryData } from "~/composables/api/test-helpers"
 import NotificationRow from "./NotificationRow.vue"
-import { findButtonByText, renderedIconNames, t } from "./test-helpers"
+import {
+	findButtonByText,
+	renderedIconNames,
+	seedAuthSession,
+	t,
+} from "./test-helpers"
 
 const NOW = new Date("2026-03-14T12:00:00Z")
 const DOCUMENT = {
@@ -19,6 +25,9 @@ const COMMENT_METADATA = {
 	commentId: "comment-1",
 	anchorBlockId: null,
 }
+const ROLE_MISSING_METADATA = { documentId: "doc-1", branchId: "branch-1" }
+const ADMIN_DOCUMENT = { ...DOCUMENT, role: "admin" }
+const MAINTAINERS_KEY = ["documents", "doc-1", "maintainers"]
 const HOOK_METADATA = {
 	documentId: "doc-1",
 	branchId: "branch-1",
@@ -253,6 +262,104 @@ describe("<NotificationRow>", () => {
 
 		expect(wrapper.emitted("mark-read")).toHaveLength(1)
 		expect(wrapper.emitted("open")).toBeUndefined()
+	})
+
+	// the signed-in user and the maintainers live in the shared query cache
+	describe("for a document that lost a role", { concurrent: false }, () => {
+		beforeEach(() => {
+			clearQueryCache()
+			seedAuthSession({ id: "user-9", name: "ada" })
+			seedQueryData(MAINTAINERS_KEY, [])
+		})
+
+		it.for([
+			{
+				code: NotificationCode.DocumentMaintainerMissing,
+				expected:
+					"notification.messages.document-maintainer-missing-description",
+			},
+			{
+				code: NotificationCode.DocumentAdminMissing,
+				expected: "notification.messages.document-admin-missing-description",
+			},
+		])(
+			"says what the $code notice is about",
+			async ({ code, expected }, { expect }) => {
+				const wrapper = await mountRow(
+					{ code: code, metadata: ROLE_MISSING_METADATA },
+					{ actor: null },
+				)
+
+				expect.soft(wrapper.text()).toContain(t(expected))
+				expect
+					.soft(renderedIconNames(wrapper))
+					.toContain("mingcute:user-question-line")
+			},
+		)
+
+		it("offers to become a maintainer without opening the document", async ({
+			expect,
+		}) => {
+			const wrapper = await mountRow(
+				{
+					code: NotificationCode.DocumentMaintainerMissing,
+					metadata: ROLE_MISSING_METADATA,
+				},
+				{ actor: null, document: ADMIN_DOCUMENT },
+			)
+			await findButtonByText(
+				wrapper,
+				t("notification.actions.become-maintainer"),
+			).trigger("click")
+
+			expect(wrapper.emitted("become-maintainer")).toHaveLength(1)
+			expect(wrapper.emitted("open")).toBeUndefined()
+		})
+
+		it.for([
+			{
+				name: "offers no way to become a maintainer to one already",
+				code: NotificationCode.DocumentMaintainerMissing,
+				arrange: () => {
+					seedQueryData(MAINTAINERS_KEY, ["user-9"])
+				},
+				document: () => ADMIN_DOCUMENT,
+			},
+			{
+				name: "offers no way to become a maintainer to an editor of the document",
+				code: NotificationCode.DocumentMaintainerMissing,
+				arrange: () => undefined,
+				document: () => ({ ...DOCUMENT, role: "editor" }),
+			},
+			{
+				name: "offers no way to become a maintainer of a hidden document",
+				code: NotificationCode.DocumentMaintainerMissing,
+				arrange: () => undefined,
+				document: () => ({ ...DOCUMENT, role: "hidden" }),
+			},
+			{
+				name: "offers no way to become a maintainer of a deleted document",
+				code: NotificationCode.DocumentMaintainerMissing,
+				arrange: () => undefined,
+				document: () => null,
+			},
+			{
+				name: "offers no way to become a maintainer for a missing admin",
+				code: NotificationCode.DocumentAdminMissing,
+				arrange: () => undefined,
+				document: () => ADMIN_DOCUMENT,
+			},
+		])("$name", async ({ code, arrange, document }, { expect }) => {
+			arrange()
+			const wrapper = await mountRow(
+				{ code: code, metadata: ROLE_MISSING_METADATA },
+				{ actor: null, document: document() },
+			)
+
+			expect(wrapper.text()).not.toContain(
+				t("notification.actions.become-maintainer"),
+			)
+		})
 	})
 })
 

@@ -16,6 +16,7 @@ const RULES_URL = `/api/documents/${DOC_ID}/access/rules`
 const RULES_KEY = ["documents", DOC_ID, "access", "rules"]
 const TREE_URL = "/api/documents/tree"
 const MAINTAINERS_URL = `/api/documents/${DOC_ID}/maintainers`
+const GROUPS_URL = "/api/access-groups"
 
 describe("useDocumentAccessAPI", { concurrent: false }, () => {
 	// the tests share the app-wide query cache and the test-time endpoint
@@ -222,6 +223,180 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 			expect.soft(readQueryData(RULES_KEY)).toEqual(makeRules())
 		})
 	})
+
+	describe("becomeDocumentMaintainer", () => {
+		it.for([
+			{
+				name: "marks the person's own editor grant without changing its role",
+				grants: () => [{ ...makeGrant("u2"), role: "editor" }],
+				teams: () => [],
+				expected: () => [{ ...makeGrant("u2", true), role: "editor" }],
+			},
+			{
+				name: "lists the person on the admin team they belong to",
+				grants: () => [teamGrant("g1", "editor"), teamGrant("g2", "admin")],
+				teams: () => [makeTeam("g1"), makeTeam("g2")],
+				expected: () => [
+					teamGrant("g1", "editor"),
+					teamGrant("g2", "admin", ["u3", "u2"]),
+				],
+			},
+			{
+				name: "lists the person on their editor team instead of raising their viewer grant",
+				grants: () => [
+					{ ...makeGrant("u2"), role: "viewer" },
+					teamGrant("g1", "editor"),
+				],
+				teams: () => [makeTeam("g1")],
+				expected: () => [
+					{ ...makeGrant("u2"), role: "viewer" },
+					teamGrant("g1", "editor", ["u3", "u2"]),
+				],
+			},
+			{
+				name: "leaves out a team the person does not belong to",
+				grants: () => [teamGrant("g1", "admin")],
+				teams: () => [{ ...makeTeam("g1"), userIds: ["u3"] }],
+				expected: () => [teamGrant("g1", "admin"), makeGrant("u2", true)],
+			},
+			{
+				name: "raises an owner's viewer grant to admin",
+				grants: () => [{ ...makeGrant("u2"), role: "viewer" }],
+				teams: () => [],
+				expected: () => [makeGrant("u2", true)],
+			},
+			{
+				name: "adds an owner without a grant as admin and maintainer",
+				grants: () => null,
+				teams: () => [],
+				expected: () => [makeGrant("u2", true)],
+			},
+		])("$name", async ({ grants, teams, expected }, { expect }) => {
+			mockEndpoint("GET", RULES_URL, () => ({
+				...makeRules(),
+				grants: grants(),
+			}))
+			mockEndpoint("GET", GROUPS_URL, teams)
+			mockEndpoint("GET", TREE_URL, () => [])
+			mockEndpoint("GET", MAINTAINERS_URL, () => [])
+			const updates = mockEndpoint("PUT", RULES_URL, () => null)
+			const api = runInApp(() => useDocumentAccessAPI())
+
+			await api.becomeDocumentMaintainer.mutateAsync({
+				docId: DOC_ID,
+				userId: "u2",
+			})
+
+			expect(updates.map((call) => call.body)).toEqual([
+				{ everyone: "editor", grants: expected() },
+			])
+		})
+
+		it("saves nothing for a person who already maintains the document", async ({
+			expect,
+		}) => {
+			mockEndpoint("GET", RULES_URL, () => makeRules())
+			mockEndpoint("GET", MAINTAINERS_URL, () => ["u2"])
+			const groupCalls = mockEndpoint("GET", GROUPS_URL, () => [])
+			const updates = mockEndpoint("PUT", RULES_URL, () => null)
+			const api = runInApp(() => useDocumentAccessAPI())
+
+			await api.becomeDocumentMaintainer.mutateAsync({
+				docId: DOC_ID,
+				userId: "u2",
+			})
+
+			expect.soft(groupCalls).toHaveLength(0)
+			expect.soft(updates).toHaveLength(0)
+		})
+
+		it("rejects and saves nothing for a reader who cannot change the rules", async ({
+			expect,
+		}) => {
+			mockEndpoint("GET", RULES_URL, () => ({
+				...makeRules(),
+				canManage: false,
+			}))
+			const groupCalls = mockEndpoint("GET", GROUPS_URL, () => [])
+			const updates = mockEndpoint("PUT", RULES_URL, () => null)
+			const api = runInApp(() => useDocumentAccessAPI())
+
+			await expect(
+				api.becomeDocumentMaintainer.mutateAsync({
+					docId: DOC_ID,
+					userId: "u2",
+				}),
+			).rejects.toThrow()
+
+			expect.soft(groupCalls).toHaveLength(0)
+			expect.soft(updates).toHaveLength(0)
+		})
+
+		it("reads the rules, the tree and the maintainers again", async ({
+			expect,
+		}) => {
+			const rulesCalls = mockEndpoint("GET", RULES_URL, () => makeRules())
+			const treeCalls = mockEndpoint("GET", TREE_URL, () => [])
+			const maintainerCalls = mockEndpoint("GET", MAINTAINERS_URL, () => [])
+			mockEndpoint("GET", GROUPS_URL, () => [])
+			mockEndpoint("PUT", RULES_URL, () => null)
+			const api = await makeWatchedAPI()
+
+			await api.becomeDocumentMaintainer.mutateAsync({
+				docId: DOC_ID,
+				userId: "u2",
+			})
+			await flushPromises()
+
+			expect.soft(rulesCalls).toHaveLength(3)
+			expect.soft(treeCalls).toHaveLength(2)
+			expect.soft(maintainerCalls).toHaveLength(3)
+		})
+
+		it("rejects and saves nothing for a document that inherits its rules", async ({
+			expect,
+		}) => {
+			mockEndpoint("GET", RULES_URL, () => ({
+				...makeRules(),
+				sourceDocumentId: "parent",
+				inherited: true,
+			}))
+			const updates = mockEndpoint("PUT", RULES_URL, () => null)
+			const api = runInApp(() => useDocumentAccessAPI())
+
+			await expect(
+				api.becomeDocumentMaintainer.mutateAsync({
+					docId: DOC_ID,
+					userId: "u2",
+				}),
+			).rejects.toThrow()
+
+			expect(updates).toHaveLength(0)
+		})
+
+		it("rejects and reads nothing again when the save fails", async ({
+			expect,
+		}) => {
+			const rulesCalls = mockEndpoint("GET", RULES_URL, () => makeRules())
+			mockEndpoint("GET", MAINTAINERS_URL, () => [])
+			mockEndpoint("GET", GROUPS_URL, () => [])
+			const updates = mockEndpoint("PUT", RULES_URL, () => {
+				throw createError({ status: 500 })
+			})
+			const api = runInApp(() => useDocumentAccessAPI())
+
+			await expect(
+				api.becomeDocumentMaintainer.mutateAsync({
+					docId: DOC_ID,
+					userId: "u2",
+				}),
+			).rejects.toThrow()
+			await flushPromises()
+
+			expect.soft(updates).toHaveLength(1)
+			expect.soft(rulesCalls).toHaveLength(1)
+		})
+	})
 })
 
 function makeRules(): DocumentAccessRules {
@@ -257,4 +432,29 @@ async function makeWatchedAPI() {
 
 		return api
 	})
+}
+
+function teamGrant(
+	id: string,
+	role: DocumentGrantRole,
+	maintainerIds = ["u3"],
+): DocumentGrant {
+	return {
+		subject: { type: "group", id: id },
+		role: role,
+		maintainer: false,
+		options: { maintainerIds: maintainerIds },
+	}
+}
+
+function makeTeam(id: string): AccessGroup {
+	return {
+		id: id,
+		organizationId: "org-1",
+		name: id,
+		image: null,
+		userIds: ["u2", "u3"],
+		createdAt: "2026-01-01T00:00:00Z",
+		updatedAt: "2026-01-01T00:00:00Z",
+	}
 }

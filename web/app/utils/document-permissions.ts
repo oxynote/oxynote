@@ -10,6 +10,7 @@ export interface DocumentPermissions {
 	canDeleteDocument: boolean
 	canReorderDocument: boolean
 	canMoveDocumentToOtherParent: boolean
+	canManageAccess: boolean
 }
 
 // documentPermissions lists what a role allows on a document, each with the
@@ -22,6 +23,7 @@ export function documentPermissions(
 	role: DocumentRole | undefined,
 ): DocumentPermissions {
 	const editor = documentRoleAllows(role, "editor")
+	const admin = documentRoleAllows(role, "admin")
 
 	return {
 		canComment: editor,
@@ -32,7 +34,8 @@ export function documentPermissions(
 		canAddChildDocument: editor,
 		canDeleteDocument: editor,
 		canReorderDocument: editor,
-		canMoveDocumentToOtherParent: documentRoleAllows(role, "admin"),
+		canMoveDocumentToOtherParent: admin,
+		canManageAccess: admin,
 	}
 }
 

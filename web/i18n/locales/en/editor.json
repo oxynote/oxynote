@@ -105,6 +105,7 @@
 		},
 		"name-editor": {
 			"maintainers": "Maintainers",
+			"no-maintainer": "No maintainer",
 			"reviewers": "Reviewers",
 			"reviewer-popover": {
 				"approved-by-label": "Approved by",
