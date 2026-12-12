@@ -11,6 +11,7 @@ import (
 	"github.com/guregu/null/v5"
 	slackCore "github.com/oxynote/oxynote/server/core/internal/apps/slack"
 	datasourceCore "github.com/oxynote/oxynote/server/core/internal/datasource"
+	"github.com/oxynote/oxynote/server/core/internal/datasource/processor"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/comment"
@@ -306,6 +307,9 @@ var _ DB = &DBMock{}
 //			},
 //			UpdateDataSourceFunc: func(ctx context.Context, ds *datasourceCore.DataSource) error {
 //				panic("mock out the UpdateDataSource method")
+//			},
+//			UpdateDataSourceStatusFunc: func(ctx context.Context, id xid.ID, organizationID string, status processor.ConnectionStatus) error {
+//				panic("mock out the UpdateDataSourceStatus method")
 //			},
 //			UpdateDocumentFunc: func(ctx context.Context, doc document.Document) error {
 //				panic("mock out the UpdateDocument method")
@@ -634,6 +638,9 @@ type DBMock struct {
 
 	// UpdateDataSourceFunc mocks the UpdateDataSource method.
 	UpdateDataSourceFunc func(ctx context.Context, ds *datasourceCore.DataSource) error
+
+	// UpdateDataSourceStatusFunc mocks the UpdateDataSourceStatus method.
+	UpdateDataSourceStatusFunc func(ctx context.Context, id xid.ID, organizationID string, status processor.ConnectionStatus) error
 
 	// UpdateDocumentFunc mocks the UpdateDocument method.
 	UpdateDocumentFunc func(ctx context.Context, doc document.Document) error
@@ -1472,6 +1479,17 @@ type DBMock struct {
 			// Ds is the ds argument value.
 			Ds *datasourceCore.DataSource
 		}
+		// UpdateDataSourceStatus holds details about calls to the UpdateDataSourceStatus method.
+		UpdateDataSourceStatus []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID xid.ID
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+			// Status is the status argument value.
+			Status processor.ConnectionStatus
+		}
 		// UpdateDocument holds details about calls to the UpdateDocument method.
 		UpdateDocument []struct {
 			// Ctx is the ctx argument value.
@@ -1712,6 +1730,7 @@ type DBMock struct {
 	lockUnassignSlackAppOrganization              sync.RWMutex
 	lockUpdateBranchReviewer                      sync.RWMutex
 	lockUpdateDataSource                          sync.RWMutex
+	lockUpdateDataSourceStatus                    sync.RWMutex
 	lockUpdateDocument                            sync.RWMutex
 	lockUpdateDocumentBranchMetadata              sync.RWMutex
 	lockUpdateDocumentComment                     sync.RWMutex
@@ -5599,6 +5618,53 @@ func (mock *DBMock) UpdateDataSourceCalls() []struct {
 	mock.lockUpdateDataSource.RLock()
 	calls = mock.calls.UpdateDataSource
 	mock.lockUpdateDataSource.RUnlock()
+	return calls
+}
+
+// UpdateDataSourceStatus calls UpdateDataSourceStatusFunc.
+func (mock *DBMock) UpdateDataSourceStatus(ctx context.Context, id xid.ID, organizationID string, status processor.ConnectionStatus) error {
+	callInfo := struct {
+		Ctx            context.Context
+		ID             xid.ID
+		OrganizationID string
+		Status         processor.ConnectionStatus
+	}{
+		Ctx:            ctx,
+		ID:             id,
+		OrganizationID: organizationID,
+		Status:         status,
+	}
+	mock.lockUpdateDataSourceStatus.Lock()
+	mock.calls.UpdateDataSourceStatus = append(mock.calls.UpdateDataSourceStatus, callInfo)
+	mock.lockUpdateDataSourceStatus.Unlock()
+	if mock.UpdateDataSourceStatusFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.UpdateDataSourceStatusFunc(ctx, id, organizationID, status)
+}
+
+// UpdateDataSourceStatusCalls gets all the calls that were made to UpdateDataSourceStatus.
+// Check the length with:
+//
+//	len(mockedDB.UpdateDataSourceStatusCalls())
+func (mock *DBMock) UpdateDataSourceStatusCalls() []struct {
+	Ctx            context.Context
+	ID             xid.ID
+	OrganizationID string
+	Status         processor.ConnectionStatus
+} {
+	var calls []struct {
+		Ctx            context.Context
+		ID             xid.ID
+		OrganizationID string
+		Status         processor.ConnectionStatus
+	}
+	mock.lockUpdateDataSourceStatus.RLock()
+	calls = mock.calls.UpdateDataSourceStatus
+	mock.lockUpdateDataSourceStatus.RUnlock()
 	return calls
 }
 

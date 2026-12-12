@@ -302,8 +302,8 @@ func Test_listDataSources_Info(t *testing.T) {
 	assert.Equal(t, NameListDataSources, info.Name)
 	assert.Empty(t, info.Required)
 	assert.Empty(t, info.Properties)
-	assert.Contains(t, info.Description, "prometheus, victoriametrics, loki, victorialogs, postgresql")
-	assert.Contains(t, info.Description, "loki and victorialogs hold logs")
+	assert.Contains(t, info.Description, "prometheus, victoriametrics, loki, victorialogs, opensearch, postgresql")
+	assert.Contains(t, info.Description, "loki, victorialogs and opensearch hold logs")
 }
 
 func Test_listDataSources_Validate(t *testing.T) {
@@ -491,6 +491,20 @@ func Test_getDataSourceMetadata_Exec(t *testing.T) {
 		},
 		"Fields of a VictoriaLogs data source": {
 			Type: datasource.TypeVictoriaLogs,
+			Tool: tool,
+			Logs: &datasourceMock.Logs{
+				LogFieldsFunc: func(_ context.Context, q string, tr processor.TimeRange) (*processor.LogFieldsResult, error) {
+					assert.Empty(t, q)
+					assert.Equal(t, time.Hour, tr.To.Sub(tr.From))
+
+					return logsResult, nil
+				},
+			},
+			Result: logsResult,
+			Calls:  dataSourceCalls{Runner: 1, Type: 1, Logs: 1, LogFields: 1},
+		},
+		"Fields of an OpenSearch data source": {
+			Type: datasource.TypeOpenSearch,
 			Tool: tool,
 			Logs: &datasourceMock.Logs{
 				LogFieldsFunc: func(_ context.Context, q string, tr processor.TimeRange) (*processor.LogFieldsResult, error) {
@@ -1453,6 +1467,23 @@ func Test_queryDataSource_Exec(t *testing.T) {
 			Err:   _errLogsChartType,
 			Calls: dataSourceCalls{Runner: 1, Values: 1, Type: 1},
 		},
+		"OpenSearch substituted variables": {
+			Type: datasource.TypeOpenSearch,
+			Tool: query(`region:"$region"`, ""),
+			Logs: logs(),
+			Result: rawLogs{
+				Status: processor.QueryStatusOK,
+				Logs:   []rawLog{{Level: processor.LogLevelError, Message: `region:"eu-west-1"`}},
+			},
+			Calls: dataSourceCalls{Runner: 1, Values: 1, Type: 1, Logs: 1, LogsLogs: 1},
+		},
+		"An OpenSearch chart check is refused": {
+			Type:  datasource.TypeOpenSearch,
+			Tool:  query(`app:api`, processor.ChartTypeLine),
+			Logs:  logs(),
+			Err:   _errLogsChartType,
+			Calls: dataSourceCalls{Runner: 1, Values: 1, Type: 1},
+		},
 		"A VictoriaLogs chart check is refused": {
 			Type:  datasource.TypeVictoriaLogs,
 			Tool:  query(`app:="api"`, processor.ChartTypeLine),
@@ -1577,6 +1608,8 @@ func Test_queryLogs(t *testing.T) {
 				return nil, processor.ErrResponseTooLarge
 			case "down":
 				return nil, processor.ConnectionStatusUnreachable.Error()
+			case "gone":
+				return nil, processor.ErrInvalidConfiguration
 			case "empty":
 				return &processor.LogsResult{Status: processor.QueryStatusNoData}, nil
 			default:
@@ -1623,6 +1656,11 @@ func Test_queryLogs(t *testing.T) {
 			Query: "boom",
 			Err:   fmt.Errorf("%w; check the fields with list_log_fields, and use a log query that keeps _time, since stats pipes are not supported", assert.AnError),
 		},
+		"Error returned by Logs.Logs of OpenSearch": {
+			Type:  datasource.TypeOpenSearch,
+			Query: "boom",
+			Err:   fmt.Errorf("%w; check the fields with list_log_fields, and use Lucene syntax such as level:error, where bare words search the message", assert.AnError),
+		},
 		"Logs.Logs that answered too much": {
 			Type:  datasource.TypeVictoriaLogs,
 			Query: "huge",
@@ -1631,6 +1669,11 @@ func Test_queryLogs(t *testing.T) {
 		"Logs.Logs that could not serve the query": {
 			Query: "down",
 			Err:   processor.ConnectionStatusUnreachable.Error(),
+		},
+		"Logs.Logs of an index that no longer exists": {
+			Type:  datasource.TypeOpenSearch,
+			Query: "gone",
+			Err:   processor.ErrInvalidConfiguration,
 		},
 	}
 

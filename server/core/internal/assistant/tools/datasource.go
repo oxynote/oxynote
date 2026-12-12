@@ -81,7 +81,7 @@ func (listDataSources) Info() Info {
 	return Info{
 		Name:        NameListDataSources,
 		Traits:      Traits{Group: GroupDataSources, DataSource: true, Role: org.RoleViewer},
-		Description: "List the organisation's data sources as {id, name, type, status}. type is prometheus, victoriametrics, loki, victorialogs, postgresql, supabase, mariadb or mysql. It decides the query language and which tools serve it, and loki and victorialogs hold logs. Start here, since the other data source tools take an id from this list.",
+		Description: "List the organisation's data sources as {id, name, type, status}. type is prometheus, victoriametrics, loki, victorialogs, opensearch, postgresql, supabase, mariadb or mysql. It decides the query language and which tools serve it, and loki, victorialogs and opensearch hold logs. Start here, since the other data source tools take an id from this list.",
 		Properties:  map[string]any{},
 	}
 }
@@ -130,8 +130,7 @@ type dataSourceInfo struct {
 	// Name is the data source's display name.
 	Name string `json:"name"`
 
-	// Type is what the data source speaks (prometheus, loki, victorialogs,
-	// postgresql, supabase, mariadb, mysql), which decides the tools that
+	// Type is what the data source speaks, which decides the tools that
 	// serve it.
 	Type datasource.Type `json:"type"`
 
@@ -152,7 +151,7 @@ func (getDataSourceMetadata) Info() Info {
 	return Info{
 		Name:        NameGetDataSourceMetadata,
 		Traits:      Traits{Group: GroupDataSources, DataSource: true, Role: org.RoleViewer},
-		Description: "Describe what a data source holds. Prometheus and VictoriaMetrics give each metric with its type, help and unit. Loki gives the labels its logs carried over the last hour and VictoriaLogs all their fields, and list_log_fields with a query finds the rest. SQL gives {default_schema, tables: {table: [columns]}}. Read it before writing a query, so the names in it are real.",
+		Description: "Describe what a data source holds. Prometheus and VictoriaMetrics give each metric with its type, help and unit. Loki gives the labels its logs carried over the last hour, and list_log_fields with a query finds the rest. VictoriaLogs and OpenSearch give all their fields. SQL gives {default_schema, tables: {table: [columns]}}. Read it before writing a query, so the names in it are real.",
 		Properties:  map[string]any{"data_source_id": map[string]any{"type": "string", "description": _dataSourceIDDescription}},
 		Required:    []string{"data_source_id"},
 	}
@@ -200,7 +199,7 @@ func (gm getDataSourceMetadata) Exec(inp Input) (any, error) {
 		return res, nil
 	}
 
-	if typ == datasource.TypeLoki || typ == datasource.TypeVictoriaLogs {
+	if typ == datasource.TypeLoki || typ == datasource.TypeVictoriaLogs || typ == datasource.TypeOpenSearch {
 		logs, lerr := runner.Logs(inp.Context())
 		if lerr != nil {
 			return nil, lerr
@@ -451,11 +450,11 @@ func (listLogFields) Info() Info {
 	return Info{
 		Name:        NameListLogFields,
 		Traits:      Traits{Group: GroupDataSources, DataSource: true, Role: org.RoleViewer},
-		Description: "List the field names the logs of a Loki or VictoriaLogs data source carry. With field, it lists that field's values instead, counted when the source counts them. Without query Loki gives only labels and their values. A query narrows either list to the logs it matches and adds their other fields. Use it to find what a log query should filter on. In LogsQL, filter a field as level:=\"error\". In LogQL, a filter on a field parsed from a log needs a parser stage first: | json for JSON logs, | logfmt for key=value logs. detected_level and other structured metadata need no parser, but they are not labels, so filter them after the selector, as in | detected_level=\"error\".",
+		Description: "List the field names the logs of a Loki, VictoriaLogs or OpenSearch data source carry. With field, it lists that field's values instead, counted when the source counts them. Without query Loki gives only labels and their values. A query narrows the values to the logs it matches. On Loki and VictoriaLogs it also narrows the field list and adds the logs' other fields. Use it to find what a log query should filter on. In LogsQL, filter a field as level:=\"error\". In the Lucene syntax OpenSearch reads, filter a field as level:error, and bare words search the message. In LogQL, a filter on a field parsed from a log needs a parser stage first: | json for JSON logs, | logfmt for key=value logs. detected_level and other structured metadata need no parser, but they are not labels, so filter them after the selector, as in | detected_level=\"error\".",
 		Properties: map[string]any{
 			"data_source_id": map[string]any{"type": "string", "description": _dataSourceIDDescription},
 			"field":          map[string]any{"type": "string", "description": "A field, such as detected_level, whose values to list."},
-			"query":          map[string]any{"type": "string", "description": "A LogQL query, such as {app=\"api\"}, or a LogsQL query, such as app:=\"api\", whose logs to read the fields from."},
+			"query":          map[string]any{"type": "string", "description": "A LogQL query, such as {app=\"api\"}, a LogsQL query, such as app:=\"api\", or a Lucene query, such as app:api, whose logs to read the fields from."},
 			"from":           _timeRangeProps["from"],
 			"to":             _timeRangeProps["to"],
 		},
@@ -534,7 +533,7 @@ type queryDataSource struct {
 	// DataSourceID names the data source.
 	DataSourceID xid.ID `json:"data_source_id"`
 
-	// Query is the PromQL, MetricsQL, LogQL, LogsQL or SQL to run.
+	// Query is the PromQL, MetricsQL, LogQL, LogsQL, Lucene or SQL to run.
 	// Required.
 	Query string `json:"query"`
 
@@ -548,14 +547,14 @@ func (queryDataSource) Info() Info {
 	return Info{
 		Name:        NameQueryDataSource,
 		Traits:      Traits{Group: GroupDataSources, DataSource: true, Role: org.RoleViewer},
-		Description: fmt.Sprintf("Run a query over a time range. Use PromQL for Prometheus, MetricsQL for VictoriaMetrics, a LogQL log query for Loki, LogsQL for VictoriaLogs and read-only SQL for the others. In SQL, $__ macros such as $__timeFilter expand against the range. Without chart_type it returns the raw answer: at most %d series of %d points, %d rows, or the newest %d logs. Each log has its time, level, message, labels and fields. has_more says older logs matched, so narrow the query or the range to see them. With chart_type it returns what a metric block would draw: status, series count, and each series' labels, point count and endpoints. Check a query that way before you put it in a block.", _maxRawSeries, _maxRawPoints, _maxRawRows, _maxRawLogs),
+		Description: fmt.Sprintf("Run a query over a time range. Use PromQL for Prometheus, MetricsQL for VictoriaMetrics, a LogQL log query for Loki, LogsQL for VictoriaLogs, Lucene for OpenSearch and read-only SQL for the others. In SQL, $__ macros such as $__timeFilter expand against the range. Without chart_type it returns the raw answer: at most %d series of %d points, %d rows, or the newest %d logs. Each log has its time, level, message, labels and fields. has_more says older logs matched, so narrow the query or the range to see them. With chart_type it returns what a metric block would draw: status, series count, and each series' labels, point count and endpoints. Check a query that way before you put it in a block.", _maxRawSeries, _maxRawPoints, _maxRawRows, _maxRawLogs),
 		Properties: map[string]any{
 			"data_source_id": map[string]any{"type": "string", "description": _dataSourceIDDescription},
-			"query":          map[string]any{"type": "string", "description": "The PromQL, MetricsQL, LogQL, LogsQL or SQL to run. In LogQL, only labels go inside {}. A field parsed from the line needs | json or | logfmt before its filter, and detected_level goes after the selector, as in | detected_level=\"error\". For a SQL chart, select a time column aliased time and one or more numeric columns."},
+			"query":          map[string]any{"type": "string", "description": "The PromQL, MetricsQL, LogQL, LogsQL, Lucene or SQL to run. In LogQL, only labels go inside {}. A field parsed from the line needs | json or | logfmt before its filter, and detected_level goes after the selector, as in | detected_level=\"error\". For a SQL chart, select a time column aliased time and one or more numeric columns."},
 			"chart_type": map[string]any{
 				"type":        "string",
 				"enum":        []processor.ChartType{processor.ChartTypeLine, processor.ChartTypeBar, processor.ChartTypeGauge},
-				"description": "The chart to check the query against. Leave it out for the values themselves. Not for Loki or VictoriaLogs.",
+				"description": "The chart to check the query against. Leave it out for the values themselves. Not for Loki, VictoriaLogs or OpenSearch.",
 			},
 			"from": _timeRangeProps["from"],
 			"to":   _timeRangeProps["to"],
@@ -630,7 +629,7 @@ func (qd queryDataSource) Exec(inp Input) (any, error) {
 		default:
 			return newChartPreview(res.Transform(qd.ChartType)), nil
 		}
-	case datasource.TypeLoki, datasource.TypeVictoriaLogs:
+	case datasource.TypeLoki, datasource.TypeVictoriaLogs, datasource.TypeOpenSearch:
 		if qd.ChartType != "" {
 			return nil, _errLogsChartType
 		}
@@ -699,8 +698,9 @@ func queryLogs(inp Input, runner datasource.Runner, q string, tr processor.TimeR
 
 	res, err := logs.Logs(inp.Context(), q, tr, page)
 	if err != nil {
-		if processor.IsOutage(err) {
-			// an outage or a rate limit is not fixed by a different query.
+		if processor.IsOutage(err) || errors.Is(err, processor.ErrInvalidConfiguration) {
+			// an outage, a rate limit or a missing index is not fixed by a
+			// different query.
 			return nil, err
 		}
 
@@ -708,11 +708,14 @@ func queryLogs(inp Input, runner datasource.Runner, q string, tr processor.TimeR
 			return nil, fmt.Errorf("%w; narrow the query or the range", err)
 		}
 
-		if runner.Type() == datasource.TypeLoki {
+		switch runner.Type() {
+		case datasource.TypeLoki:
 			return nil, fmt.Errorf("%w; check the fields with list_log_fields, and use a log query, since metric queries such as rate() are not supported", err)
+		case datasource.TypeOpenSearch:
+			return nil, fmt.Errorf("%w; check the fields with list_log_fields, and use Lucene syntax such as level:error, where bare words search the message", err)
+		default:
+			return nil, fmt.Errorf("%w; check the fields with list_log_fields, and use a log query that keeps _time, since stats pipes are not supported", err)
 		}
-
-		return nil, fmt.Errorf("%w; check the fields with list_log_fields, and use a log query that keeps _time, since stats pipes are not supported", err)
 	}
 
 	if !res.HasData() {

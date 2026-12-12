@@ -52,11 +52,17 @@ func Test_Basic_Configured(t *testing.T) {
 func Test_Basic_Authorize(t *testing.T) {
 	cc := map[string]struct {
 		Creds  Basic
+		Scheme string
 		Header string
 	}{
 		"Credentials without a username or password": {},
 		"Username and password": {
 			Creds:  Basic{Username: "user", Password: "pass"},
+			Header: "Basic dXNlcjpwYXNz",
+		},
+		"Username and password with a token scheme": {
+			Creds:  Basic{Username: "user", Password: "pass"},
+			Scheme: "ApiKey",
 			Header: "Basic dXNlcjpwYXNz",
 		},
 	}
@@ -65,7 +71,7 @@ func Test_Basic_Authorize(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, c.Header, authorizationHeader(t, c.Creds))
+			assert.Equal(t, c.Header, authorizationHeader(t, c.Creds, c.Scheme))
 		})
 	}
 }

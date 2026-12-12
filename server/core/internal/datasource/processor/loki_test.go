@@ -743,7 +743,7 @@ func Test_Loki_LogsVolume(t *testing.T) {
 		"Rate limited data source": {
 			Handler: testutil.JSONHandler(_lokiQueryRangePath, http.StatusTooManyRequests, `{"message":"too many requests"}`),
 			Range:   _logsWindow,
-			Err:     _errRateLimited,
+			Err:     ErrRateLimited,
 		},
 		"Data source that is down": {
 			Handler: testutil.JSONHandler(_lokiQueryRangePath, http.StatusServiceUnavailable, `<html>upstream down</html>`),

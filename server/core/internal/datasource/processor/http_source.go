@@ -28,17 +28,17 @@ const (
 // _maxHTTPResponseSize bytes.
 var ErrResponseTooLarge = NewInvalidQueryError("the data source answered with more than 32 MiB")
 
-// _errRedirected is returned when the server answers with a redirect,
+// ErrRedirected is returned when the server answers with a redirect,
 // which the client does not follow.
-var _errRedirected = errutil.New(
+var ErrRedirected = errutil.New(
 	http.StatusBadRequest,
 	"data_source.redirected",
 	"the data source answered with a redirect",
 )
 
-// _errEndpointNotFound is returned when the server has no route for a
+// ErrEndpointNotFound is returned when the server has no route for a
 // request, which is what a URL that points at another server answers.
-var _errEndpointNotFound = errutil.New(
+var ErrEndpointNotFound = errutil.New(
 	http.StatusBadRequest,
 	"data_source.endpoint_not_found",
 	"the data source does not serve this request",
@@ -50,6 +50,9 @@ var _errEndpointNotFound = errutil.New(
 type httpClient struct {
 	inp       Input
 	transport ownTransport
+
+	// tokenScheme is the scheme a token is sent under.
+	tokenScheme string
 }
 
 // fetchJSON sends a GET to the path and decodes the JSON answer as T.
@@ -83,23 +86,12 @@ func (hc *httpClient) fetch(ctx context.Context, method, path string, params url
 		return nil, err
 	}
 
-	switch {
-	case status == http.StatusOK:
+	if status == http.StatusOK {
 		return body, nil
-	case status == http.StatusUnauthorized || status == http.StatusForbidden:
-		return nil, ConnectionStatusUnauthorized.Error()
-	case status >= http.StatusMultipleChoices && status < http.StatusBadRequest:
-		return nil, _errRedirected
-	case status == http.StatusNotFound:
-		return nil, _errEndpointNotFound
-	case status == http.StatusTooManyRequests:
-		return nil, _errRateLimited
-	case status >= http.StatusInternalServerError:
-		return nil, ConnectionStatusUnreachable.Error()
 	}
 
 	// servers answer an error in plain text, but the proxies of hosted
-	// services wrap it as JSON. Either is cut to _maxErrorMessageSize runes.
+	// services wrap it as JSON.
 	var wrapped struct {
 		// Message specifies the error, as proxies write it.
 		Message string `json:"message"`
@@ -114,9 +106,7 @@ func (hc *httpClient) fetch(ctx context.Context, method, path string, params url
 		msg = cmp.Or(wrapped.Message, wrapped.Error, msg)
 	}
 
-	msg = strutil.Ellipsize(msg, _maxErrorMessageSize)
-
-	return nil, NewInvalidQueryError(cmp.Or(msg, "the data source rejected the query"))
+	return nil, statusError(status, msg)
 }
 
 // doRequest sends a request to the path through client and returns the
@@ -156,22 +146,7 @@ func (hc *httpClient) doRequest(
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 
-	resp, err := client.Do(req)
-	if err != nil {
-		return 0, nil, fmt.Errorf("sending request: %w", err)
-	}
-	defer resp.Body.Close() //nolint:errcheck // error provides no meaningful info
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, _maxHTTPResponseSize+1))
-	if err != nil {
-		return 0, nil, fmt.Errorf("reading response: %w", err)
-	}
-
-	if len(body) > _maxHTTPResponseSize {
-		return 0, nil, ErrResponseTooLarge
-	}
-
-	return resp.StatusCode, body, nil
+	return send(client, req)
 }
 
 // authClient returns the HTTP client that authenticates with the data
@@ -190,7 +165,7 @@ func (hc *httpClient) authClient() (*http.Client, error) {
 	}
 
 	if auth != nil {
-		transport = auth.Authorize(transport)
+		transport = auth.Authorize(transport, hc.tokenScheme)
 	}
 
 	return &http.Client{
@@ -201,4 +176,44 @@ func (hc *httpClient) authClient() (*http.Client, error) {
 			return http.ErrUseLastResponse
 		},
 	}, nil
+}
+
+// send sends the request through client and returns the status and body.
+func send(client *http.Client, req *http.Request) (int, []byte, error) {
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, nil, fmt.Errorf("sending request: %w", err)
+	}
+	defer resp.Body.Close() //nolint:errcheck // error provides no meaningful info
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, _maxHTTPResponseSize+1))
+	if err != nil {
+		return 0, nil, fmt.Errorf("reading response: %w", err)
+	}
+
+	if len(body) > _maxHTTPResponseSize {
+		return 0, nil, ErrResponseTooLarge
+	}
+
+	return resp.StatusCode, body, nil
+}
+
+// statusError returns the error a non-200 status means. msg is the
+// server's own message, cut to _maxErrorMessageSize runes, for a query it
+// refused.
+func statusError(status int, msg string) error {
+	switch {
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		return ErrUnauthorized
+	case status >= http.StatusMultipleChoices && status < http.StatusBadRequest:
+		return ErrRedirected
+	case status == http.StatusNotFound:
+		return ErrEndpointNotFound
+	case status == http.StatusTooManyRequests:
+		return ErrRateLimited
+	case status >= http.StatusInternalServerError:
+		return ErrUnreachable
+	default:
+		return NewInvalidQueryError(cmp.Or(strutil.Ellipsize(msg, _maxErrorMessageSize), "the data source rejected the query"))
+	}
 }

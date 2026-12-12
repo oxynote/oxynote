@@ -1,6 +1,7 @@
 package credentials
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 
@@ -43,12 +44,12 @@ func (t Token) Configured() map[string]bool {
 	return configured
 }
 
-// Authorize sends the token as a bearer token. Credentials without a token
-// authenticate nobody.
-func (t Token) Authorize(rt http.RoundTripper) http.RoundTripper {
+// Authorize sends the token under the scheme, or as a bearer token when the
+// scheme is empty. Credentials without a token authenticate nobody.
+func (t Token) Authorize(rt http.RoundTripper, scheme string) http.RoundTripper {
 	if t.Token == "" {
 		return rt
 	}
 
-	return config.NewAuthorizationCredentialsRoundTripper("Bearer", config.NewInlineSecret(t.Token), rt)
+	return config.NewAuthorizationCredentialsRoundTripper(cmp.Or(scheme, "Bearer"), config.NewInlineSecret(t.Token), rt)
 }

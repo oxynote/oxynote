@@ -1,0 +1,44 @@
+{
+ "error": {
+  "root_cause": [
+   {
+    "type": "query_shard_exception",
+    "reason": "failed to create query: field expansion for [*] matches too many fields, limit: 1024, got: 2203",
+    "index": "lab-wide",
+    "index_uuid": "dDZVWOAvRsuvbUnxSFUd8w"
+   }
+  ],
+  "type": "search_phase_execution_exception",
+  "reason": "all shards failed",
+  "phase": "query",
+  "grouped": true,
+  "failed_shards": [
+   {
+    "shard": 0,
+    "index": "lab-wide",
+    "node": "17GlOSdBRvCyFVqalULs4Q",
+    "reason": {
+     "type": "query_shard_exception",
+     "reason": "failed to create query: field expansion for [*] matches too many fields, limit: 1024, got: 2203",
+     "index": "lab-wide",
+     "index_uuid": "dDZVWOAvRsuvbUnxSFUd8w",
+     "caused_by": {
+      "type": "illegal_argument_exception",
+      "reason": "field expansion for [*] matches too many fields, limit: 1024, got: 2203"
+     }
+    }
+   }
+  ],
+  "caused_by": {
+   "type": "query_shard_exception",
+   "reason": "failed to create query: field expansion for [*] matches too many fields, limit: 1024, got: 2203",
+   "index": "lab-wide",
+   "index_uuid": "dDZVWOAvRsuvbUnxSFUd8w",
+   "caused_by": {
+    "type": "illegal_argument_exception",
+    "reason": "field expansion for [*] matches too many fields, limit: 1024, got: 2203"
+   }
+  }
+ },
+ "status": 400
+}

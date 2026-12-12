@@ -35,6 +35,7 @@ func prepDataSources(t *testing.T, db *DB, count int, fn func(int, *datasource.D
 			Name:        "Data Source " + strconv.Itoa(i),
 			Type:        datasource.TypePrometheus,
 			URL:         "http://prometheus-" + strconv.Itoa(i) + ".test",
+			Settings:    datasource.Settings(`{}`),
 			Credentials: stubCredentials(`{"kind":"basic","username":"user","password":"pass"}`),
 			Status:      processor.ConnectionStatusSuccess,
 			// distinct timestamps keep the fetch order deterministic.
@@ -54,6 +55,9 @@ func prepDataSources(t *testing.T, db *DB, count int, fn func(int, *datasource.D
 		safeCredentials, err := ds.Credentials.Encrypt(db.opts.DataSourceCredentialsKeys, ds.ID.Bytes())
 		require.NoError(t, err)
 
+		// the insert leaves settings out, so the row holds the column
+		// default. Test_DB_migrateUp runs it before the column exists, so fn
+		// cannot set settings.
 		q, args := db.builder.Insert("data_sources").
 			SetMap(map[string]any{
 				"id":                 ds.ID,
@@ -80,8 +84,9 @@ func Test_agent_InsertDataSource(t *testing.T) {
 			ID:             xid.New(),
 			OrganizationID: organizationID,
 			Name:           name,
-			Type:           datasource.TypePrometheus,
-			URL:            "http://prometheus.test",
+			Type:           datasource.TypeOpenSearch,
+			URL:            "http://opensearch.test",
+			Settings:       datasource.Settings(`{"index": "logs-*"}`),
 			Credentials:    stubCredentials(`{"token":"secret"}`),
 			Status:         processor.ConnectionStatusSuccess,
 			CreatedAt:      timeutil.Now().Truncate(time.Second),
@@ -160,6 +165,7 @@ func Test_agent_UpdateDataSource(t *testing.T) {
 			ds := prepDataSources(t, db, 1, nil)[0]
 			ds.Name = "Updated Data Source"
 			ds.URL = "http://updated.test"
+			ds.Settings = datasource.Settings(`{"index": "logs-*"}`)
 			ds.Credentials = stubCredentials(`{"token":"rotated"}`)
 			ds.Status = processor.ConnectionStatusSuccess
 			ds.UpdatedAt = null.TimeFrom(timeutil.Now().Truncate(time.Second))

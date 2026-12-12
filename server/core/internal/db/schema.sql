@@ -33,7 +33,8 @@ CREATE TABLE public.data_sources (
     credentials bytea NOT NULL,
     status text NOT NULL,
     created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone
+    updated_at timestamp with time zone,
+    settings jsonb DEFAULT '{}'::jsonb NOT NULL
 );
 
 ALTER TABLE ONLY public.data_sources

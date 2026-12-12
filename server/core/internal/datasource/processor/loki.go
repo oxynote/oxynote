@@ -151,23 +151,21 @@ func (l *Loki) LogsVolume(ctx context.Context, q string, tr TimeRange) (*QueryRe
 	ctx, cancel := context.WithTimeout(ctx, _queryTimeout)
 	defer cancel()
 
-	step := tr.VolumeStep()
-	stepSeconds := int64(step.Seconds())
-	first := tr.From.Unix() / stepSeconds * stepSeconds
-	last := (tr.To.Unix() - 1) / stepSeconds * stepSeconds
+	buckets := tr.VolumeBuckets()
+	stepSeconds := buckets.StepSeconds()
 
 	expr := fmt.Sprintf(
 		"sum by (%s, %s) (count_over_time(%s | drop __error__ [%s]))",
 		_lokiDetectedLevel,
 		_lokiLevel,
 		q,
-		formatInterval(step),
+		formatInterval(buckets.Step),
 	)
 
 	params := url.Values{
 		"query": {expr},
-		"start": {strconv.FormatInt(time.Unix(first+stepSeconds, 0).UnixNano(), 10)},
-		"end":   {strconv.FormatInt(time.Unix(last+stepSeconds, 0).UnixNano(), 10)},
+		"start": {strconv.FormatInt(time.Unix(buckets.First+stepSeconds, 0).UnixNano(), 10)},
+		"end":   {strconv.FormatInt(time.Unix(buckets.Last+stepSeconds, 0).UnixNano(), 10)},
 		"step":  {strconv.FormatInt(stepSeconds, 10)},
 	}
 
@@ -195,7 +193,7 @@ func (l *Loki) LogsVolume(ctx context.Context, q string, tr TimeRange) (*QueryRe
 		}
 	}
 
-	return counts.Result(first, last, stepSeconds), nil
+	return counts.Result(buckets), nil
 }
 
 // LogFields lists the field names the lines carry in the window: the
@@ -265,7 +263,7 @@ func (l *Loki) LogFieldValues(ctx context.Context, field, q string, tr TimeRange
 		if err != nil {
 			// a Loki older than 3.3 has no such endpoint, which leaves the
 			// field without suggestions rather than failing them.
-			if !errors.Is(err, _errEndpointNotFound) {
+			if !errors.Is(err, ErrEndpointNotFound) {
 				return nil, err
 			}
 		}
