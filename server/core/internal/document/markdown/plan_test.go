@@ -102,6 +102,35 @@ func Test_Plan(t *testing.T) {
 			Tree:    []string{"export < parent", "a < export", "b < export"},
 			Report:  Report{Losses: []LossGroup{}, Skipped: []Skipped{}},
 		},
+		"Docmost export": {
+			Sources: []Source{
+				sourceOf("docmost-metadata.json", `{"source":"docmost","pages":{
+					"Zeta.md":{"position":"a0"},
+					"Alpha.md":{"position":"a1"},
+					"Alpha/Second.md":{"position":"a1"},
+					"Alpha/First.md":{"position":"a0"}
+				}}`),
+				sourceOf("Alpha.md", ""),
+				sourceOf("Alpha/Extra.md", ""),
+				sourceOf("Alpha/First.md", ""),
+				sourceOf("Alpha/Second.md", ""),
+				sourceOf("Beta.md", ""),
+				sourceOf("Zeta.md", ""),
+			},
+			Opts:   Options{Name: "export"},
+			Tree:   []string{"export < parent", "Zeta < export", "Alpha < export", "First < Alpha", "Second < Alpha", "Extra < Alpha", "Beta < export"},
+			Report: Report{Losses: []LossGroup{}, Skipped: []Skipped{}},
+		},
+		"Docmost metadata of another shape": {
+			Sources: []Source{sourceOf("docmost-metadata.json", `{"source":"docmost","pages":[]}`), sourceOf("b.md", ""), sourceOf("a.md", "")},
+			Opts:    Options{Name: "export"},
+			Tree:    []string{"export < parent", "a < export", "b < export"},
+			Report:  Report{Losses: []LossGroup{}, Skipped: []Skipped{{Path: "docmost-metadata.json", Reason: SkipUnreferenced}}},
+		},
+		"Docmost metadata that cannot be read": {
+			Sources: []Source{sourceOf("a.md", "A"), {Path: "docmost-metadata.json", open: func() (io.ReadCloser, error) { return nil, assert.AnError }}},
+			Err:     assert.AnError,
+		},
 		"Pages with front matter tags": {
 			Sources: []Source{sourceOf("a.md", "---\ntags: [ops, live]\n---\nA"), sourceOf("b.md", "B")},
 			Opts:    Options{Name: "export"},
@@ -285,12 +314,22 @@ func Test_planner_createPage(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Page   *plannedPage
-		Data   map[string][]byte
-		Tree   []string
-		Losses []LossGroup
-		Err    error
+		Page      *plannedPage
+		Data      map[string][]byte
+		Positions map[string]string
+		Tree      []string
+		Losses    []LossGroup
+		Err       error
 	}{
+		"Docmost positions before names": {
+			Page: &plannedPage{label: "export", children: []*plannedPage{
+				{path: "a.md", label: "a"},
+				{path: "c.md", label: "c"},
+				{path: "b.md", label: "b"},
+			}},
+			Positions: map[string]string{"c.md": "a0", "b.md": "a1"},
+			Tree:      []string{"export < parent", "c < export", "b < export", "a < export"},
+		},
 		"Names from content, labels and Notion ids": {
 			Page: &plannedPage{label: "export", children: []*plannedPage{
 				{path: "b.md", label: "b"},
@@ -329,7 +368,7 @@ func Test_planner_createPage(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			pl := &planner{opts: Options{OrganizationID: "org", UserID: "user"}, data: c.Data, report: newReport(nil)}
+			pl := &planner{opts: Options{OrganizationID: "org", UserID: "user"}, data: c.Data, positions: c.Positions, report: newReport(nil)}
 
 			err := pl.createPage(c.Page, null.Value[xid.ID]{})
 			testutil.AssertEqualError(t, c.Err, err)
@@ -346,6 +385,52 @@ func Test_planner_createPage(t *testing.T) {
 
 			assert.Equal(t, c.Tree, tree(docs, null.Value[xid.ID]{}))
 			assert.Equal(t, append([]LossGroup{}, c.Losses...), pl.report.Losses)
+		})
+	}
+}
+
+func Test_comparePages(t *testing.T) {
+	t.Parallel()
+
+	positions := map[string]string{"a0.md": "a0", "a1.md": "a1", "other-a1.md": "a1"}
+
+	cc := map[string]struct {
+		A      *plannedPage
+		B      *plannedPage
+		Result int
+	}{
+		"Both listed": {
+			A:      &plannedPage{path: "a1.md", label: "a"},
+			B:      &plannedPage{path: "a0.md", label: "b"},
+			Result: 1,
+		},
+		"Same position": {
+			A:      &plannedPage{path: "other-a1.md", label: "b"},
+			B:      &plannedPage{path: "a1.md", label: "a"},
+			Result: 1,
+		},
+		"Only the first listed": {
+			A:      &plannedPage{path: "a1.md", label: "z"},
+			B:      &plannedPage{path: "x.md", label: "a"},
+			Result: -1,
+		},
+		"Only the second listed": {
+			A:      &plannedPage{label: "a"},
+			B:      &plannedPage{path: "a0.md", label: "z"},
+			Result: 1,
+		},
+		"Neither listed": {
+			A:      &plannedPage{path: "x.md", label: "page 2"},
+			B:      &plannedPage{label: "page 10"},
+			Result: -1,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, comparePages(c.A, c.B, positions))
 		})
 	}
 }
