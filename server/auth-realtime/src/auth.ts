@@ -317,6 +317,26 @@ export function createOrganizationHooks({
 			return Promise.resolve()
 		},
 
+		// a user belongs to at most one organization, so refuse any
+		// invitation once they already have a membership.
+		beforeAcceptInvitation: async ({
+			user,
+		}: {
+			user: { id: string }
+		}) => {
+			const organizationId = await reported(() =>
+				store.userOrganizationId(user.id),
+			)
+			if (organizationId === null) {
+				return
+			}
+
+			throw APIError.from("FORBIDDEN", {
+				code: "YOU_HAVE_REACHED_THE_MAXIMUM_NUMBER_OF_ORGANIZATIONS",
+				message: "You have reached the maximum number of organizations",
+			})
+		},
+
 		beforeUpdateMemberRole: ({ newRole }: { newRole: string }) => {
 			refuseUnknownRole(newRole)
 
@@ -1001,6 +1021,8 @@ export function createAuth({
 						organizationHooks.beforeDeleteOrganization,
 					beforeCreateInvitation:
 						organizationHooks.beforeCreateInvitation,
+					beforeAcceptInvitation:
+						organizationHooks.beforeAcceptInvitation,
 					beforeUpdateMemberRole:
 						organizationHooks.beforeUpdateMemberRole,
 					afterUpdateMemberRole:
