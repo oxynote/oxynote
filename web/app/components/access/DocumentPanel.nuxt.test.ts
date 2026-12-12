@@ -8,7 +8,7 @@ import {
 	mockEndpoint,
 	type RecordedCall,
 } from "~/composables/api/test-helpers"
-import PagePanel from "./PagePanel.vue"
+import DocumentPanel from "./DocumentPanel.vue"
 import {
 	clearTeleportedOverlays,
 	findButtonByText,
@@ -39,7 +39,7 @@ vi.mock("vue-sonner", () => ({
 
 // the query cache, the vue-sonner module mock and the teleported menus are
 // app-wide state every mount in the file shares
-describe("<PagePanel>", { concurrent: false }, () => {
+describe("<DocumentPanel>", { concurrent: false }, () => {
 	beforeEach(() => {
 		clearQueryCache()
 		clearTeleportedOverlays()
@@ -364,7 +364,7 @@ describe("<PagePanel>", { concurrent: false }, () => {
 
 	it.for([
 		{
-			name: "locks everyone on in a team that maintains the page as a whole",
+			name: "locks everyone on in a team that maintains the document as a whole",
 			team: () => teamGrant("editor", true, []),
 			checked: "true",
 		},
@@ -516,7 +516,7 @@ describe("<PagePanel>", { concurrent: false }, () => {
 		expect.soft(wrapper.find("button[role='switch']").exists()).toBe(false)
 	})
 
-	it("shows the rules a page inherits as text, with the way to its own", async ({
+	it("shows the rules a document inherits as text, with the way to its own", async ({
 		expect,
 	}) => {
 		const api = mockRules({
@@ -550,7 +550,7 @@ describe("<PagePanel>", { concurrent: false }, () => {
 		])
 	})
 
-	it("resets a nested page with its own rules to the inherited ones", async ({
+	it("resets a nested document with its own rules to the inherited ones", async ({
 		expect,
 	}) => {
 		const api = mockRules(makeRules([grant("user", "u1", "admin", true)]))
@@ -565,7 +565,7 @@ describe("<PagePanel>", { concurrent: false }, () => {
 		expect.soft(api.updates).toHaveLength(0)
 	})
 
-	it("shows no rules strip on a top-level page", async ({ expect }) => {
+	it("shows no rules strip on a top-level document", async ({ expect }) => {
 		mockRules(makeRules([grant("user", "u1", "admin", true)]))
 		const wrapper = await mountPanel(true)
 
@@ -637,7 +637,7 @@ describe("<PagePanel>", { concurrent: false }, () => {
 		},
 	)
 
-	it("says a page nothing above gives rules has none, with no way back or picker", async ({
+	it("says a document nothing above gives rules has none, with no way back or picker", async ({
 		expect,
 	}) => {
 		mockRules(UNRULED())
@@ -651,7 +651,7 @@ describe("<PagePanel>", { concurrent: false }, () => {
 			.not.toContain(t("access.page.search-placeholder"))
 	})
 
-	it("starts the rules of a page nothing above gives rules with the owner as admin and maintainer", async ({
+	it("starts the rules of a document nothing above gives rules with the owner as admin and maintainer", async ({
 		expect,
 	}) => {
 		const api = mockRules(UNRULED())
@@ -770,7 +770,7 @@ function mockRules(rules: DocumentAccessRules, refusal?: string) {
 }
 
 async function mountPanel(topLevel = false) {
-	const wrapper = await mountUnderTooltipProvider(PagePanel, {
+	const wrapper = await mountUnderTooltipProvider(DocumentPanel, {
 		props: { documentId: DOC_ID, topLevel: topLevel },
 	})
 	await settleMutations()

@@ -7,6 +7,7 @@ import { DiffStatus } from "../diff/position-map"
 import type { HookDiffContext } from "./hook-diff"
 import { HOOK_SUBMENU_WIDTH_CLASS } from "./hook-menu"
 import { hookStatus, type HookStatus } from "./hook-status"
+import { useHookEditing } from "./hook-editing"
 
 const props = defineProps<{
 	hook?: DocumentHook | null // null/undefined means creating new
@@ -31,8 +32,7 @@ const emit = defineEmits<{
 const open = defineModel<boolean>("open", { default: false })
 
 const editorStore = useEditorStore()
-const { isEditable } = useEditorMeta()
-const { canEditPage } = useActiveDocumentRole()
+const { canManageHooks, canEditHooks } = useHookEditing()
 
 const status = computed(() => (props.hook ? hookStatus(props.hook) : null))
 const isSettingUp = computed(() => props.hook?.status === "initializing")
@@ -42,7 +42,7 @@ const mode = computed(() => {
 		return "diff"
 	}
 
-	if (!isEditable.value) {
+	if (!canEditHooks.value) {
 		return "read-only"
 	}
 
@@ -61,10 +61,11 @@ const shownNoticeIcon = computed(() =>
 		: (props.noticeIcon ?? props.icon),
 )
 // the diff shows two branches at once, so a hook is dismissed only once it
-// is off. Dismissing needs an editor of the page, but a read-only branch
+// is off. Dismissing needs an editor of the document, but a read-only branch
 // does not stop one.
 const canAcknowledge = computed(
-	() => !!props.acknowledgeLabel && mode.value !== "diff" && canEditPage.value,
+	() =>
+		!!props.acknowledgeLabel && mode.value !== "diff" && canManageHooks.value,
 )
 const showsDismissHint = computed(
 	() =>

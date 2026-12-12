@@ -40,7 +40,7 @@ async function deleteTeam() {
 	emit("close")
 }
 
-// a page keeps at least one admin and one maintainer, so the server refuses
+// a document keeps at least one admin and one maintainer, so the server refuses
 // to delete a team that is the last of either
 function errorDescription(err: unknown) {
 	const code = (err as { data?: { code?: unknown } | null } | null)?.data?.code

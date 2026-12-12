@@ -9,6 +9,7 @@ import { useHookActions } from "../hook-actions"
 import { scalarFieldRows, type HookDiffContext } from "../hook-diff"
 import { hookNoticeKeypath, type HookSubtitle } from "../hook-menu"
 import { hookStatus } from "../hook-status"
+import { useHookEditing } from "../hook-editing"
 
 const props = defineProps<{
 	hook?: DocumentHook | null | undefined // null/undefined means creating new
@@ -21,8 +22,7 @@ const emit = defineEmits<{
 }>()
 
 const { t, d, locale } = useI18n({ useScope: "global" })
-const { isEditable, isReadOnlyOrDiff } = useEditorMeta()
-const { canEditPage } = useActiveDocumentRole()
+const { canManageHooks, canEditHooks, isHookReadOnlyOrDiff } = useHookEditing()
 const actions = useHookActions({
 	type: DocumentHookType.ScheduledReminder,
 	nodeId: () => props.nodeId,
@@ -91,7 +91,8 @@ const subtitle = computed<HookSubtitle>(() => {
 // the notice follows the pick while one is being made, and the stored
 // date otherwise. It is null until there is either
 const noticeWhen = computed(() => {
-	const picking = !isReadOnlyOrDiff.value && (!props.hook || isChanged.value)
+	const picking =
+		!isHookReadOnlyOrDiff.value && (!props.hook || isChanged.value)
 	if (picking && selectedDuration.value === "custom") {
 		return selectedSchedule.value
 			? t("editor.hooks.scheduled-reminder.when-on-date", {
@@ -114,14 +115,14 @@ const noticeWhen = computed(() => {
 
 	return null
 })
-// an editor of the page who cannot pick a new date, such as on a protected
+// an editor of the document who cannot pick a new date, such as on a protected
 // branch, renews a triggered reminder by its own preset. A custom date has
 // no preset to renew by
 const remindAgainLabel = computed(() =>
 	isTriggered.value &&
 	storedPreset.value &&
-	!isEditable.value &&
-	canEditPage.value
+	canManageHooks.value &&
+	!canEditHooks.value
 		? t(
 				`editor.hooks.scheduled-reminder.remind-again-options.${storedPreset.value}`,
 			)
@@ -261,7 +262,7 @@ function close() {
 						/>
 					</template>
 				</i18n-t>
-				<p v-if="isReadOnlyOrDiff && !storedPreset" class="mt-1">
+				<p v-if="isHookReadOnlyOrDiff && !storedPreset" class="mt-1">
 					{{ $t("editor.hooks.scheduled-reminder.one-off-note") }}
 				</p>
 			</template>
@@ -280,7 +281,7 @@ function close() {
 			</i18n-t>
 		</template>
 		<HookReadonlyField
-			v-if="isReadOnlyOrDiff && activeBranchSettings"
+			v-if="isHookReadOnlyOrDiff && activeBranchSettings"
 			:label="$t('editor.hooks.scheduled-reminder.duration-label')"
 			:rows="
 				scalarFieldRows(

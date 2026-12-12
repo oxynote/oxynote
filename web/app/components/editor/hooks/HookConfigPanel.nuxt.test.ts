@@ -13,7 +13,7 @@ import { DiffStatus } from "../diff/position-map"
 import { clearQueryCache } from "~/composables/api/test-helpers"
 import {
 	clearTeleportedOverlays,
-	seedPageRole,
+	seedDocumentRole,
 	t,
 } from "~/components/test-helpers"
 
@@ -34,7 +34,7 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 		useEditorMeta().setEditable(true)
 		useEditorStore().updateActiveDocumentId(DOC_ID)
 		clearQueryCache()
-		seedPageRole(DOC_ID, "admin")
+		seedDocumentRole(DOC_ID, "admin")
 	})
 
 	it("opens its notice, fields and confirm button from its row", async ({
@@ -237,10 +237,10 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 		expect(onAcknowledge).toHaveBeenCalledTimes(1)
 	})
 
-	it("leaves the dismissal out for a viewer of the page", async ({
+	it("leaves the dismissal out for a viewer of the document", async ({
 		expect,
 	}) => {
-		seedPageRole(DOC_ID, "viewer")
+		seedDocumentRole(DOC_ID, "viewer")
 		await mountPanel({
 			hook: makeHook({ triggered: true }),
 			acknowledgeLabel: t("editor.hooks.reset"),

@@ -45,7 +45,7 @@ const { createCurrentUrl } = useCurrentUrl()
 
 const editorStore = useEditorStore()
 const { isEditable } = useEditorMeta()
-const { canEditPage } = useActiveDocumentRole()
+const { canComment } = useActiveDocumentRole()
 const isEditingDisabled = computed(() => {
 	return !isEditable.value || editorStore.reviewableDiffActive
 })
@@ -53,7 +53,7 @@ const canAddComment = computed(() => {
 	// NOTE reviewable actions checks should be removed once we start using more branches
 	return (
 		(isEditable.value || editorStore.branchReviewableActionsActive) &&
-		canEditPage.value
+		canComment.value
 	)
 })
 

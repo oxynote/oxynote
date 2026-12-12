@@ -1108,7 +1108,9 @@
 					},
 					"people": {
 						"title": "People couldn't be changed",
-						"description": "An error occurred while trying to change the people in this team. Please try again"
+						"description": "An error occurred while trying to change the people in this team. Please try again",
+						"last-admin": "This change would leave a page without an admin. Give the page another admin first",
+						"last-maintainer": "This change would leave a page without a maintainer. Give the page another maintainer first"
 					},
 					"picture": {
 						"title": "Team picture couldn't be changed",

@@ -1,3 +1,4 @@
+import { setResponseStatus } from "h3"
 import { afterEach, beforeEach, describe, it, vi } from "vitest"
 import { toast } from "vue-sonner"
 import {
@@ -1174,8 +1175,8 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		})
 	})
 
-	describe("page roles", { concurrent: false }, () => {
-		it("offers the reader of a top-level page only a copy of it", async ({
+	describe("document roles", { concurrent: false }, () => {
+		it("offers the reader of a top-level document only a copy of it", async ({
 			expect,
 		}) => {
 			stubQueries({ tree: [{ ...treeElement(), role: "viewer" }] })
@@ -1189,7 +1190,7 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			])
 		})
 
-		it("offers a copy of a page whose parent the reader cannot edit", async ({
+		it("offers a copy of a document whose parent the reader cannot edit", async ({
 			expect,
 		}) => {
 			seedPersistentState("sidebar-item-collapse", { [PARENT_ID]: 1 })
@@ -1216,7 +1217,7 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			])
 		})
 
-		it("opens the closest page below a hidden one and the rows above it", async ({
+		it("opens the closest document below a hidden one and the rows above it", async ({
 			expect,
 		}) => {
 			const hiddenChild = "hidden2".padEnd(20, "0")
@@ -1282,21 +1283,51 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			])
 		})
 
+		it("explains a move refused because the document's access changed meanwhile", async ({
+			expect,
+		}) => {
+			stubQueries({ tree: [treeElement()] })
+			mockEndpoint("PUT", "/api/documents/tree", (_call, event) => {
+				setResponseStatus(event, 409)
+
+				return { code: "document_access.rules_changed" }
+			})
+			const wrapper = await mountSidebar()
+			await settleMutations()
+
+			emitFromNth(
+				wrapper,
+				"SidebarNestedGroup",
+				groupIndexShowing(wrapper, "Runbook"),
+				"update-location",
+				{ id: DOC_ID, parentId: null, insertBeforeId: null },
+			)
+			await settleMutations()
+
+			expect(raisedToasts()).toMatchObject([
+				{
+					type: "error",
+					title: t("sidebar.errors.update-tree-failed"),
+					description: t("sidebar.errors.move-rules-changed"),
+				},
+			])
+		})
+
 		it.for([
 			{
-				name: "explains that only an admin moves a page to the top level",
+				name: "explains that only an admin moves a document to the top level",
 				role: "editor",
 				target: null,
 				expected: "sidebar.errors.move-to-top-level-not-allowed",
 			},
 			{
-				name: "explains that only an admin moves a page under another one",
+				name: "explains that only an admin moves a document under another one",
 				role: "editor",
 				target: "other",
 				expected: "sidebar.errors.move-not-allowed",
 			},
 			{
-				name: "explains that a page moves only under one the reader edits",
+				name: "explains that a document moves only under one the reader edits",
 				role: "admin",
 				target: "other",
 				expected: "sidebar.errors.move-target-not-allowed",

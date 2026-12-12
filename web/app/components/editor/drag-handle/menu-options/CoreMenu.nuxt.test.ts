@@ -17,7 +17,7 @@ import {
 	clearTeleportedOverlays,
 	menuItem,
 	openSubMenu,
-	seedPageRole,
+	seedDocumentRole,
 	t,
 } from "~/components/test-helpers"
 
@@ -152,7 +152,7 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 		useEditorStore().setReviewableDiffActive(false)
 		useEditorStore().setBranchReviewableActionsActive(false)
 		useEditorStore().updateActiveDocumentId(DOC_ID)
-		seedPageRole(DOC_ID, "admin")
+		seedDocumentRole(DOC_ID, "admin")
 	})
 
 	afterEach(clearTeleportedOverlays)
@@ -180,22 +180,22 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 		expect(menuLabels()).toEqual([t(COPY_LINK), t(ADD_COMMENT)])
 	})
 
-	it("offers a viewer of the page no comment action in read mode", async ({
+	it("offers a viewer of the document no comment action in read mode", async ({
 		expect,
 	}) => {
 		useEditorMeta().setEditable(false)
 		useEditorStore().setBranchReviewableActionsActive(true)
-		seedPageRole(DOC_ID, "viewer")
+		seedDocumentRole(DOC_ID, "viewer")
 		const { editor } = makeMenuEditor()
 		await mountCoreMenu(editor, block("paragraph", { uid: "block-1" }))
 
 		expect(menuLabels()).toEqual([t(COPY_LINK)])
 	})
 
-	it("offers a viewer of the page no comment action in an editable editor", async ({
+	it("offers a viewer of the document no comment action in an editable editor", async ({
 		expect,
 	}) => {
-		seedPageRole(DOC_ID, "viewer")
+		seedDocumentRole(DOC_ID, "viewer")
 		const { editor } = makeMenuEditor()
 		await mountCoreMenu(editor, block("paragraph", { uid: "block-1" }))
 

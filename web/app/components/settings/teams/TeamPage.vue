@@ -151,13 +151,26 @@ async function changeMembers(userIds: string[], message: string) {
 		showRequestErrorToast(
 			err,
 			t("settings.teams.errors.toasts.people.title"),
-			t("settings.teams.errors.toasts.people.description"),
+			peopleErrorDescription(err),
 		)
 
 		return
 	}
 
 	showToastMessage("success", message)
+}
+
+// a document keeps at least one admin and one maintainer, so the server refuses
+// a change that takes the last of either away
+function peopleErrorDescription(err: unknown) {
+	switch ((err as { data?: { code?: unknown } | null }).data?.code) {
+		case ACCESS_GROUP_LAST_ADMIN_CODE:
+			return t("settings.teams.errors.toasts.people.last-admin")
+		case ACCESS_GROUP_LAST_MAINTAINER_CODE:
+			return t("settings.teams.errors.toasts.people.last-maintainer")
+		default:
+			return t("settings.teams.errors.toasts.people.description")
+	}
 }
 </script>
 <template>

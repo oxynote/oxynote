@@ -281,25 +281,25 @@ describe("03.api-fetch", { concurrent: false }, () => {
 
 	it.for([
 		{
-			name: "the core api client shows a page role refusal",
+			name: "the core api client shows a document role refusal",
 			index: 0,
 			code: "document_access.insufficient_role",
 			description: "general.errors.page-role-not-allowed-description",
 		},
 		{
-			name: "the auth-realtime api client shows a page role refusal",
+			name: "the auth-realtime api client shows a document role refusal",
 			index: 1,
 			code: "document_access.insufficient_role",
 			description: "general.errors.page-role-not-allowed-description",
 		},
 		{
-			name: "the core api client shows a refused delete below a page",
+			name: "the core api client shows a refused delete below a document",
 			index: 0,
 			code: "document_access.restricted_subtree",
 			description: "general.errors.page-subtree-not-allowed-description",
 		},
 	])(
-		"$name and reads the page tree again",
+		"$name and reads the document tree again",
 		async ({ index, code, description }, { expect }) => {
 			const { created } = arrangeFetch()
 			void plugin(useNuxtApp())
@@ -322,7 +322,7 @@ describe("03.api-fetch", { concurrent: false }, () => {
 		},
 	)
 
-	it("reads the page tree again once per burst of page refusals", async ({
+	it("reads the document tree again once per burst of document refusals", async ({
 		expect,
 	}) => {
 		const { created } = arrangeFetch()
@@ -348,7 +348,9 @@ describe("03.api-fetch", { concurrent: false }, () => {
 		expect.soft(showToastMessageMock).toHaveBeenCalledTimes(3)
 	})
 
-	it("reads the page tree again after a failed read", async ({ expect }) => {
+	it("reads the document tree again after a failed read", async ({
+		expect,
+	}) => {
 		const { created } = arrangeFetch()
 		void plugin(useNuxtApp())
 		invalidateQueriesMock.mockRejectedValueOnce(new Error("offline"))
@@ -535,7 +537,7 @@ describe("redirectToFirst", { concurrent: false }, () => {
 		)
 	})
 
-	it("opens the closest page below a hidden top-level page", async ({
+	it("opens the closest document below a hidden top-level document", async ({
 		expect,
 	}) => {
 		const org = orgFetcherStub("My Org")

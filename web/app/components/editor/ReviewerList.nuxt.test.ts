@@ -18,7 +18,7 @@ import {
 	refuseForRole,
 	seedAuthOrganization,
 	seedAuthSession,
-	seedPageRole,
+	seedDocumentRole,
 	settleMutations,
 	t,
 	WAIT_FOR_OPTIONS,
@@ -99,7 +99,7 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		clearQueryCache()
 		vi.mocked(toast.custom).mockReset()
 		useEditorStore().updateActiveDocumentId(DOCUMENT_ID)
-		seedPageRole(DOCUMENT_ID, "admin")
+		seedDocumentRole(DOCUMENT_ID, "admin")
 		useEditorStore().updateActiveBranchId(BRANCH_ID)
 		useEditorStore().updateTargetBranchId(TARGET_BRANCH_ID)
 		useEditorStore().setBranchReviewableActionsActive(false)
@@ -190,11 +190,11 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		).toHaveLength(0)
 	})
 
-	it("shows a viewer of the page the reviewers but no way to ask for reviews", async ({
+	it("shows a viewer of the document the reviewers but no way to ask for reviews", async ({
 		expect,
 	}) => {
 		useEditorStore().setBranchReviewableActionsActive(true)
-		seedPageRole(DOCUMENT_ID, "viewer")
+		seedDocumentRole(DOCUMENT_ID, "viewer")
 		seedMembers(member(ADA, "Ada"), member(GRACE, "Grace"))
 		seedReviewers(BRANCH_ID, [
 			{ userId: ADA, currentlyApproved: true },
@@ -292,6 +292,43 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 
 		expect(raisedToasts()).toMatchObject([
 			{ type: "error", title: t("general.errors.role-not-allowed") },
+		])
+	})
+
+	it("explains a review request for someone who cannot open the document", async ({
+		expect,
+	}) => {
+		useEditorStore().setBranchReviewableActionsActive(true)
+		seedMembers(member(ADA, "Ada"))
+		seedReviewers(BRANCH_ID, [{ userId: ADA, currentlyApproved: true }])
+		seedReviewers(TARGET_BRANCH_ID, [])
+		mockEndpoint(
+			"POST",
+			`/api/documents/${DOCUMENT_ID}/branches/${BRANCH_ID}/reviewers`,
+			(_c, event) => {
+				setResponseStatus(event, 400)
+
+				return { code: "document_access.reviewer_no_access" }
+			},
+		)
+		const wrapper = await mountList()
+		await openPopover(wrapper)
+		popoverButton(
+			t(
+				"editor.name-editor.reviewer-popover.request-review-screen-reader-hint",
+			),
+		).click()
+		await settleMutations()
+
+		expect(raisedToasts()).toMatchObject([
+			{
+				type: "error",
+				title: t("editor.name-editor.reviewer-popover.request-review-error"),
+				description: t(
+					"editor.name-editor.reviewer-popover.reviewer-no-access",
+					{ name: "Ada" },
+				),
+			},
 		])
 	})
 

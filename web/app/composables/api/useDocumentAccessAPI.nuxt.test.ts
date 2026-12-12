@@ -25,7 +25,7 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 	afterEach(disposeMockEndpoints)
 
 	describe("useFetchDocumentAccessRules", () => {
-		it("fetches the rules and gives a page without grants an empty list", async ({
+		it("fetches the rules and gives a document without grants an empty list", async ({
 			expect,
 		}) => {
 			const calls = mockEndpoint("GET", RULES_URL, () => ({
@@ -55,7 +55,7 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 			expect.soft(calls).toHaveLength(0)
 		})
 
-		it("returns no rules when asked to read without a page", async ({
+		it("returns no rules when asked to read without a document", async ({
 			expect,
 		}) => {
 			const calls = mockEndpoint("GET", RULES_URL, () => makeRules())
@@ -70,7 +70,7 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 	})
 
 	describe("updateDocumentAccessRules", () => {
-		it("shows the new rules as the page's own before the server answers, then reads again", async ({
+		it("shows the new rules as the document's own before the server answers, then reads again", async ({
 			expect,
 		}) => {
 			const rulesCalls = mockEndpoint("GET", RULES_URL, () => ({
@@ -183,7 +183,7 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 	})
 
 	describe("resetDocumentAccessRules", () => {
-		it("makes the page inherit and reads the rules again", async ({
+		it("makes the document inherit and reads the rules again", async ({
 			expect,
 		}) => {
 			const rulesCalls = mockEndpoint("GET", RULES_URL, () => makeRules())
@@ -242,7 +242,7 @@ function makeGrant(userId: string, maintainer = false): DocumentGrant {
 	}
 }
 
-// a read-again only fetches a query someone watches, so the rules, the page
+// a read-again only fetches a query someone watches, so the rules, the document
 // tree and the maintainers are watched and loaded first
 async function makeWatchedAPI() {
 	return await runInApp(async () => {

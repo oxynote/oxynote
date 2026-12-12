@@ -27,7 +27,7 @@ import {
 	clearTeleportedOverlays,
 	emitFrom,
 	raisedToasts,
-	seedPageRole,
+	seedDocumentRole,
 	settleMutations,
 	t,
 	WAIT_FOR_OPTIONS,
@@ -93,7 +93,7 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 		clearQueryCache()
 		vi.mocked(toast.custom).mockReset()
 		useEditorStore().updateActiveDocumentId(DOCUMENT_ID)
-		seedPageRole(DOCUMENT_ID, "admin")
+		seedDocumentRole(DOCUMENT_ID, "admin")
 		useEditorStore().updateActiveBranchId(BRANCH_ID)
 		useEditorStore().setReviewableDiffActive(false)
 		useEditorStore().setActiveBranchProtected(false)
@@ -542,8 +542,8 @@ describe("<ScheduledReminderConfigMenu>", { concurrent: false }, () => {
 			}, WAIT_FOR_OPTIONS)
 		})
 
-		it("offers no renewal to a viewer of the page", async ({ expect }) => {
-			seedPageRole(DOCUMENT_ID, "viewer")
+		it("offers no renewal to a viewer of the document", async ({ expect }) => {
+			seedDocumentRole(DOCUMENT_ID, "viewer")
 			await mountMenu({ hook: reminderHook({ triggered: true }) })
 			await openHookSubMenu(t(TITLE))
 

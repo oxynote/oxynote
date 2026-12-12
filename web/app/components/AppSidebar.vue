@@ -378,8 +378,6 @@ function handleCreate(data: SidebarItemCreate) {
 	emit("create-document", data.parentId)
 }
 
-// adding a page under this one and deleting it need an editor of it.
-// Deleting needs more below the page, which the server checks.
 function documentActions(elem: DocumentTreeElement): SidebarItemAction[] {
 	const actions: SidebarItemAction[] = [
 		{
@@ -392,32 +390,34 @@ function documentActions(elem: DocumentTreeElement): SidebarItemAction[] {
 		},
 	]
 
-	if (documentRoleAllows(elem.role, "editor")) {
-		actions.push(
-			{
-				id: "add-sub-page",
-				name: t("sidebar.item-dropdown-menu-buttons.add-sub-page"),
-				icon: "lucide:file-plus",
-				fn: () => {
-					emit("create-document", elem.id)
-				},
+	const permissions = documentPermissions(elem.role)
+	if (permissions.canAddChildDocument) {
+		actions.push({
+			id: "add-sub-page",
+			name: t("sidebar.item-dropdown-menu-buttons.add-sub-page"),
+			icon: "lucide:file-plus",
+			fn: () => {
+				emit("create-document", elem.id)
 			},
-			{
-				id: "delete-page",
-				name: t("sidebar.item-dropdown-menu-buttons.delete-page"),
-				icon: "lucide:trash-2",
-				fn: () => {
-					emit("delete-document", elem.id)
-				},
+		})
+	}
+
+	if (permissions.canDeleteDocument) {
+		actions.push({
+			id: "delete-page",
+			name: t("sidebar.item-dropdown-menu-buttons.delete-page"),
+			icon: "lucide:trash-2",
+			fn: () => {
+				emit("delete-document", elem.id)
 			},
-		)
+		})
 	}
 
 	return actions
 }
 
-// a hidden page cannot be opened, so the closest page below it opens
-// instead, with the rows above that page open
+// a hidden document cannot be opened, so the closest document below it opens
+// instead, with the rows above that document open
 function openRestrictedDocument(documentId: string) {
 	const tree = fetchDocumentTree.data.value ?? []
 
@@ -529,7 +529,16 @@ async function handleDocumentLocationUpdate(data: SidebarItemLocationUpdate) {
 			insertBeforeId: data.insertBeforeId,
 		})
 	} catch (err) {
-		showRequestErrorToast(err, t("sidebar.errors.update-tree-failed"))
+		// a move that races a change to the document's access is refused
+		const code = (err as { data?: { code?: unknown } | null }).data?.code
+
+		showRequestErrorToast(
+			err,
+			t("sidebar.errors.update-tree-failed"),
+			code === DOCUMENT_ACCESS_RULES_CHANGED_CODE
+				? t("sidebar.errors.move-rules-changed")
+				: undefined,
+		)
 	}
 }
 

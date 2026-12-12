@@ -3,8 +3,8 @@ import { ACCESS_QUERY_KEYS } from "~/composables/api/useAccessAPI"
 import { DOCUMENT_QUERY_KEYS } from "~/composables/api/useDocumentAPI"
 import { AUTH_SESSION_QUERY_KEYS } from "~/composables/useAuthSession"
 import {
-	PAGE_ROLE_REFUSAL_CODE,
-	PAGE_SUBTREE_REFUSAL_CODE,
+	DOCUMENT_ROLE_REFUSAL_CODE,
+	DOCUMENT_SUBTREE_REFUSAL_CODE,
 	RESOURCE_REFUSAL_CODE,
 	ROLE_REFUSAL_CODE,
 } from "~/utils/auth"
@@ -50,7 +50,7 @@ export default defineNuxtPlugin((nuxtApp) => {
 			}
 
 			notifyRoleNotAllowed(response, nuxtApp)
-			notifyPageRoleNotAllowed(response, nuxtApp)
+			notifyDocumentRoleNotAllowed(response, nuxtApp)
 			rereadResourceManagers(response, nuxtApp)
 		},
 	})
@@ -84,7 +84,7 @@ export default defineNuxtPlugin((nuxtApp) => {
 			}
 
 			notifyRoleNotAllowed(response, nuxtApp)
-			notifyPageRoleNotAllowed(response, nuxtApp)
+			notifyDocumentRoleNotAllowed(response, nuxtApp)
 		},
 	})
 
@@ -141,10 +141,10 @@ function notifyRoleNotAllowed(
 		})
 }
 
-// a page refusal reaches the user as one toast too. The roles on the pages
-// come with the page tree, so the tree is read again and the hidden actions
-// follow it.
-function notifyPageRoleNotAllowed(
+// a document refusal reaches the user as one toast too. The roles on the
+// documents come with the document tree, so the tree is read again and the
+// hidden actions follow it.
+function notifyDocumentRoleNotAllowed(
 	response: Response & { _data?: unknown },
 	nuxtApp: {
 		$i18n: { t: (key: string) => string }
@@ -155,7 +155,8 @@ function notifyPageRoleNotAllowed(
 	if (
 		!import.meta.client ||
 		response.status !== 403 ||
-		(code !== PAGE_ROLE_REFUSAL_CODE && code !== PAGE_SUBTREE_REFUSAL_CODE)
+		(code !== DOCUMENT_ROLE_REFUSAL_CODE &&
+			code !== DOCUMENT_SUBTREE_REFUSAL_CODE)
 	) {
 		return
 	}
@@ -163,7 +164,7 @@ function notifyPageRoleNotAllowed(
 	showToastMessage(
 		"error",
 		nuxtApp.$i18n.t("general.errors.role-not-allowed"),
-		code === PAGE_SUBTREE_REFUSAL_CODE
+		code === DOCUMENT_SUBTREE_REFUSAL_CODE
 			? nuxtApp.$i18n.t("general.errors.page-subtree-not-allowed-description")
 			: nuxtApp.$i18n.t("general.errors.page-role-not-allowed-description"),
 	)

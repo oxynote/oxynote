@@ -33,12 +33,12 @@ const fetchTargetBranchReviewers = useFetchBranchReviewers(
 )
 
 const wsState = useWebSocketStateStore()
-const { canEditPage } = useActiveDocumentRole()
+const { canRequestReview } = useActiveDocumentRole()
 let unsubWsReviewersChange: (() => void) | null | undefined = null
 
-// only an editor of the page asks for reviews or takes a request back
+// only an editor of the document asks for reviews or takes a request back
 const canManageReviewers = computed(
-	() => editorStore.branchReviewableActionsActive && canEditPage.value,
+	() => editorStore.branchReviewableActionsActive && canRequestReview.value,
 )
 // reviewers that have approved the branch or are invited to review (but
 // haven't approved yet)
@@ -177,9 +177,17 @@ async function requestReview(member: ReviewerInviteEntry) {
 			),
 		)
 	} catch (err) {
+		// core refuses a reviewer who cannot open the document
+		const code = (err as { data?: { code?: unknown } | null }).data?.code
+
 		showRequestErrorToast(
 			err,
 			t("editor.name-editor.reviewer-popover.request-review-error"),
+			code === DOCUMENT_ACCESS_REVIEWER_NO_ACCESS_CODE
+				? t("editor.name-editor.reviewer-popover.reviewer-no-access", {
+						name: member.name,
+					})
+				: undefined,
 		)
 	}
 }

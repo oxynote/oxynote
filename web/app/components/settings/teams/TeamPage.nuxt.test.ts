@@ -308,6 +308,41 @@ describe("<TeamPage>", { concurrent: false }, () => {
 		})
 	})
 
+	it.for([
+		{
+			code: "access_group.last_admin",
+			expected: "settings.teams.errors.toasts.people.last-admin",
+		},
+		{
+			code: "access_group.last_maintainer",
+			expected: "settings.teams.errors.toasts.people.last-maintainer",
+		},
+	])(
+		"explains a change to the people refused with $code",
+		async ({ code, expected }, { expect }) => {
+			mockEndpoint("PUT", MEMBERS_URL, (_call, event) => {
+				setResponseStatus(event, 409)
+
+				return { code: code }
+			})
+			const wrapper = await mountPage()
+
+			await findButtonByText(
+				wrapper,
+				t("settings.teams.remove-person-screen-reader-hint", { name: "jonas" }),
+			).trigger("click")
+			await settleMutations()
+
+			expect(raisedToasts()).toMatchObject([
+				{
+					type: "error",
+					title: t("settings.teams.errors.toasts.people.title"),
+					description: t(expected),
+				},
+			])
+		},
+	)
+
 	it("asks to delete the team from the danger zone", async ({ expect }) => {
 		const wrapper = await mountPage()
 

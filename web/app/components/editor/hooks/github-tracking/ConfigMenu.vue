@@ -12,6 +12,7 @@ import {
 } from "../hook-diff"
 import { hookNoticeKeypath, type HookSubtitle } from "../hook-menu"
 import { hookStatus, type HookStatus } from "../hook-status"
+import { useHookEditing } from "../hook-editing"
 
 const props = defineProps<{
 	hook?: DocumentHook | null | undefined // null/undefined means creating new
@@ -25,7 +26,8 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n({ useScope: "global" })
-const { isReadOnlyOrDiff } = useEditorMeta()
+const { isHookReadOnlyOrDiff } = useHookEditing()
+const { canRoleManage } = useAuthSession()
 const actions = useHookActions({
 	type: DocumentHookType.GitHubTracking,
 	nodeId: () => props.nodeId,
@@ -107,14 +109,14 @@ const notice = computed(() => {
 
 	if (
 		failure.value?.notice === "not-connected" ||
-		(!isReadOnlyOrDiff.value &&
+		(!isHookReadOnlyOrDiff.value &&
 			!fetchGitHubConnectionStatus.data.value?.connected)
 	) {
 		return "not-connected"
 	}
 
 	if (
-		!isReadOnlyOrDiff.value &&
+		!isHookReadOnlyOrDiff.value &&
 		!fetchGitHubRepositories.state.value.data?.length
 	) {
 		return "no-repositories"
@@ -148,7 +150,7 @@ const subtitle = computed<HookSubtitle>(() => {
 // the notice names the picks as they are made, and the stored ones where
 // they cannot be changed
 const noticeFiles = computed(() => {
-	const paths = isReadOnlyOrDiff.value
+	const paths = isHookReadOnlyOrDiff.value
 		? activeBranchSettings.value?.paths
 		: selectedPaths.value
 	if (!paths?.length) {
@@ -158,7 +160,7 @@ const noticeFiles = computed(() => {
 	return paths.length > 2 ? fileCount(paths.length) : paths.join(", ")
 })
 const noticeBranch = computed(() =>
-	isReadOnlyOrDiff.value
+	isHookReadOnlyOrDiff.value
 		? activeBranchSettings.value?.branch
 		: selectedBranch.value,
 )
@@ -278,7 +280,7 @@ function close() {
 		</template>
 		<template #notice>
 			<i18n-t
-				v-if="notice === 'not-connected'"
+				v-if="notice === 'not-connected' && canRoleManage"
 				scope="global"
 				keypath="editor.hooks.github-tracking.not-connected.main"
 				tag="span"
@@ -295,6 +297,9 @@ function close() {
 					</ShadcnUiButton>
 				</template>
 			</i18n-t>
+			<template v-else-if="notice === 'not-connected'">
+				{{ $t("editor.hooks.github-tracking.not-connected.non-owner") }}
+			</template>
 			<template v-else-if="notice === 'no-repositories'">
 				{{ $t("editor.hooks.github-tracking.no-repositories") }}
 			</template>
@@ -331,7 +336,7 @@ function close() {
 			</i18n-t>
 		</template>
 		<div
-			v-if="isReadOnlyOrDiff && activeBranchSettings"
+			v-if="isHookReadOnlyOrDiff && activeBranchSettings"
 			class="flex flex-col gap-1"
 		>
 			<HookReadonlyField

@@ -211,7 +211,7 @@ describe("processDocumentTree", () => {
 		])
 	})
 
-	it("shows a hidden page as a closed row that opens a page below it", async ({
+	it("shows a hidden document as a closed row that opens a document below it", async ({
 		expect,
 	}) => {
 		const openRestricted = vi.fn()
@@ -252,11 +252,11 @@ describe("processDocumentTree", () => {
 
 	it.for([
 		{
-			name: "keeps a page a viewer cannot edit in place, with nothing to add",
+			name: "keeps a document a viewer cannot edit in place, with nothing to add",
 			role: "viewer",
 		},
 		{
-			name: "keeps a page the server has not confirmed in place, with nothing to add",
+			name: "keeps a document the server has not confirmed in place, with nothing to add",
 			role: undefined,
 		},
 	] as const)("$name", ({ role }, { expect }) => {
@@ -279,7 +279,7 @@ describe("processDocumentTree", () => {
 		)
 	})
 
-	it("hands each page's actions the page", ({ expect }) => {
+	it("hands each document's actions the document", ({ expect }) => {
 		const actions = vi.fn(() => [])
 		const parent = treeElement(ID_A, "Parent", [treeElement(ID_B, "Child", [])])
 
@@ -302,42 +302,42 @@ describe("processDocumentTree", () => {
 
 	it.for([
 		{
-			name: "lets an editor reorder a page under the same parent",
+			name: "lets an editor reorder a document under the same parent",
 			role: "editor",
 			target: ID_A,
 			targetRole: "viewer",
 			expected: null,
 		},
 		{
-			name: "keeps an editor from moving a page to another parent",
+			name: "keeps an editor from moving a document to another parent",
 			role: "editor",
 			target: ID_C,
 			targetRole: "editor",
 			expected: "move",
 		},
 		{
-			name: "keeps an editor from moving a page to the top level",
+			name: "keeps an editor from moving a document to the top level",
 			role: "editor",
 			target: null,
 			targetRole: "editor",
 			expected: "topLevel",
 		},
 		{
-			name: "lets an admin move a page under a parent they edit",
+			name: "lets an admin move a document under a parent they edit",
 			role: "admin",
 			target: ID_C,
 			targetRole: "editor",
 			expected: null,
 		},
 		{
-			name: "keeps an admin from moving a page under a parent they only view",
+			name: "keeps an admin from moving a document under a parent they only view",
 			role: "admin",
 			target: ID_C,
 			targetRole: "viewer",
 			expected: "target",
 		},
 		{
-			name: "lets an admin move a page to the top level",
+			name: "lets an admin move a document to the top level",
 			role: "admin",
 			target: null,
 			targetRole: "viewer",
@@ -569,7 +569,7 @@ describe("processTagTree", () => {
 		expect(items[0]?.draggable).toBe(false)
 	})
 
-	it("shows a hidden page below a tagged one as a row that opens a page below it", async ({
+	it("shows a hidden document below a tagged one as a row that opens a document below it", async ({
 		expect,
 	}) => {
 		const openRestricted = vi.fn()
@@ -609,7 +609,7 @@ describe("processTagTree", () => {
 		expect.soft(openRestricted).toHaveBeenCalledExactlyOnceWith(ID_C)
 	})
 
-	it("offers no detach action on a page the reader cannot edit", ({
+	it("offers no detach action on a document the reader cannot edit", ({
 		expect,
 	}) => {
 		const items = processTagTree(
@@ -700,7 +700,7 @@ describe("documentTreeBreadcrumbs", () => {
 		expect(documentTreeBreadcrumbs([], ID_A)).toEqual([])
 	})
 
-	it("names a hidden page's crumb and points it at the closest page below", ({
+	it("names a hidden document's crumb and points it at the closest document below", ({
 		expect,
 	}) => {
 		const tree = [

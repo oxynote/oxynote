@@ -181,7 +181,11 @@ describe("isBubbleMenuItemAllowedByContext", () => {
 describe("shouldShowBubbleMenu", () => {
 	function showOpts(
 		state: EditorState,
-		overrides: { focused?: boolean; editable?: boolean } = {},
+		overrides: {
+			focused?: boolean
+			editable?: boolean
+			canComment?: boolean
+		} = {},
 	) {
 		return {
 			editor: { isEditable: overrides.editable ?? true } as unknown as Editor,
@@ -191,6 +195,7 @@ describe("shouldShowBubbleMenu", () => {
 			} as unknown as EditorView,
 			from: state.selection.from,
 			to: state.selection.to,
+			canComment: overrides.canComment ?? true,
 		}
 	}
 
@@ -204,6 +209,24 @@ describe("shouldShowBubbleMenu", () => {
 		expect(shouldShowBubbleMenu(showOpts(stateAt(commentDoc, 15, 17)))).toBe(
 			true,
 		)
+	})
+
+	it("shows the formatting in a paragraph to someone who cannot comment", ({
+		expect,
+	}) => {
+		expect(
+			shouldShowBubbleMenu(
+				showOpts(stateAt(commentDoc, 2, 4), { canComment: false }),
+			),
+		).toBe(true)
+	})
+
+	it("hides in a heading from someone who cannot comment", ({ expect }) => {
+		expect(
+			shouldShowBubbleMenu(
+				showOpts(stateAt(commentDoc, 15, 17), { canComment: false }),
+			),
+		).toBe(false)
 	})
 
 	it("hides when the view has no focus", ({ expect }) => {

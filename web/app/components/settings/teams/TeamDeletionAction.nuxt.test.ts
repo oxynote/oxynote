@@ -84,13 +84,13 @@ describe("<TeamDeletionAction>", { concurrent: false }, () => {
 				"settings.action-modals.team-deletion.error-message.description",
 		},
 		{
-			name: "explains that the team is the last admin of a page",
+			name: "explains that the team is the last admin of a document",
 			code: "access_group.last_admin",
 			description:
 				"settings.action-modals.team-deletion.last-admin-error-message.description",
 		},
 		{
-			name: "explains that the team is the last maintainer of a page",
+			name: "explains that the team is the last maintainer of a document",
 			code: "access_group.last_maintainer",
 			description:
 				"settings.action-modals.team-deletion.last-maintainer-error-message.description",

@@ -21,7 +21,7 @@ import { clearQueryCache } from "~/composables/api/test-helpers"
 import {
 	at,
 	renderedIconNames,
-	seedPageRole,
+	seedDocumentRole,
 	t,
 } from "~/components/test-helpers"
 
@@ -80,11 +80,11 @@ function buttonIcons(wrapper: VueWrapper): string[] {
 describe("<TextBubbleMenu>", { concurrent: false }, () => {
 	enableAutoUnmount(afterEach)
 
-	// the page role comes from the shared query cache and editor store
+	// the document role comes from the shared query cache and editor store
 	beforeEach(() => {
 		clearQueryCache()
 		useEditorStore().updateActiveDocumentId(DOC_ID)
-		seedPageRole(DOC_ID, "admin")
+		seedDocumentRole(DOC_ID, "admin")
 	})
 
 	afterEach(() => {
@@ -261,11 +261,30 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 		expect(shouldShow(wrapper, target)).toBe(true)
 	})
 
-	it("shows no menu to a viewer of the page in an editable editor", async ({
+	it("shows no comment button to a viewer of the document in an editable editor", async ({
 		expect,
 	}) => {
-		seedPageRole(DOC_ID, "viewer")
+		seedDocumentRole(DOC_ID, "viewer")
 		const target = makeMenuEditor("<p>hello world</p>")
+		selectAll(target)
+		const wrapper = await mountMenu(target)
+
+		expect(shouldShow(wrapper, target)).toBe(true)
+		expect(buttonIcons(wrapper)).toEqual([
+			"lucide:bold",
+			"lucide:italic",
+			"lucide:underline",
+			"lucide:strikethrough",
+			"lucide:link",
+			"lucide:square-code",
+		])
+	})
+
+	it("shows no menu to a viewer of the document in a heading", async ({
+		expect,
+	}) => {
+		seedDocumentRole(DOC_ID, "viewer")
+		const target = makeMenuEditor("<h1>hello</h1>")
 		selectAll(target)
 		const wrapper = await mountMenu(target)
 
@@ -282,8 +301,8 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 		expect(shouldShow(wrapper, target)).toBe(true)
 	})
 
-	it("shows no diff menu to a viewer of the page", async ({ expect }) => {
-		seedPageRole(DOC_ID, "viewer")
+	it("shows no diff menu to a viewer of the document", async ({ expect }) => {
+		seedDocumentRole(DOC_ID, "viewer")
 		const target = makeMenuEditor("<p>hello world</p>")
 		selectAll(target)
 		const wrapper = await mountMenu(target, {

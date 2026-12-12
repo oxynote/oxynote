@@ -101,7 +101,8 @@
 			"search-more-matches-failed": "Failed to load more matches. Please try again",
 			"move-not-allowed": "Only admins of this page can move it under another page",
 			"move-to-top-level-not-allowed": "Only admins of this page can move it to the top level",
-			"move-target-not-allowed": "You can only move a page under a page you can edit"
+			"move-target-not-allowed": "You can only move a page under a page you can edit",
+			"move-rules-changed": "The page's access changed during the move. Please try again"
 		},
 		"search": {
 			"title-screen-reader-hint": "Search for Pages",

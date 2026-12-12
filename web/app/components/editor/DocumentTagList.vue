@@ -24,7 +24,8 @@ const {
 	unassignBranchTag,
 } = useTagAPI()
 const editorStore = useEditorStore()
-const { isEditable } = useEditorMeta()
+const { prefersEditing, isBranchProtected } = useEditorMeta()
+const { canTagBranch } = useActiveDocumentRole()
 const { canManage } = useAccessAPI()
 const fetchActiveBranchTags = useFetchBranchTags(
 	() => editorStore.activeDocumentId,
@@ -75,9 +76,13 @@ const open = ref(false)
 // the picker opens on a read only document too, but only to look through.
 // The diff shows two branches at once, so it is read only as well
 const canEdit = computed(
-	() => isEditable.value && !editorStore.reviewableDiffActive,
+	() =>
+		canTagBranch.value &&
+		prefersEditing.value &&
+		!isBranchProtected.value &&
+		!editorStore.reviewableDiffActive,
 )
-// a tag is assigned by whoever edits the page, but only owners and tag
+// a tag is assigned by whoever edits the document, but only owners and tag
 // managers create one
 const canManageTags = canManage("tags")
 const canCreate = computed(() => canEdit.value && canManageTags.value)

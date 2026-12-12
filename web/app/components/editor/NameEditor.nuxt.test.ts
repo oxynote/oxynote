@@ -37,7 +37,7 @@ import {
 	renderedIconNames,
 	seedAuthOrganization,
 	seedAuthSession,
-	seedPageRole,
+	seedDocumentRole,
 	settleMutations,
 	t,
 	WAIT_FOR_OPTIONS,
@@ -201,7 +201,7 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		vi.mocked(toast.custom).mockReset()
 		useEditorMeta().setEditable(true)
 		useEditorStore().updateActiveDocumentId(DOCUMENT_ID)
-		seedPageRole(DOCUMENT_ID, "admin")
+		seedDocumentRole(DOCUMENT_ID, "admin")
 		useEditorStore().updateActiveBranchId(BRANCH_ID)
 		useEditorStore().updateTargetBranchId(TARGET_BRANCH_ID)
 		useEditorStore().setBranchReviewableActionsActive(false)
@@ -915,9 +915,11 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		)
 	})
 
-	it("offers a viewer of the page only the approval", async ({ expect }) => {
+	it("offers a viewer of the document only the approval", async ({
+		expect,
+	}) => {
 		useEditorStore().setBranchReviewableActionsActive(true)
-		seedPageRole(DOCUMENT_ID, "viewer")
+		seedDocumentRole(DOCUMENT_ID, "viewer")
 		const wrapper = await mountEditor()
 
 		expect

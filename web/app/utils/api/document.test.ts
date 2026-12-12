@@ -3,10 +3,8 @@ import {
 	DocumentHookType,
 	docNameByIdInDocumentTree,
 	defaultDocumentHookState,
-	documentRoleAllows,
 	firstOpenableDocument,
 	isDocumentRestricted,
-	isIdInDocumentTree,
 	makeWsDocumentMaintainersChangeTopic,
 	makeWsDocumentMetadataChangeTopic,
 	makeWsDocumentReviewersChangeTopic,
@@ -59,21 +57,6 @@ describe("makeWsHooksChangeTopic", () => {
 	})
 })
 
-describe("documentRoleAllows", () => {
-	it.for([
-		{ role: "admin", least: "editor", expected: true },
-		{ role: "editor", least: "editor", expected: true },
-		{ role: "viewer", least: "editor", expected: false },
-		{ role: "hidden", least: "viewer", expected: false },
-		{ role: undefined, least: "viewer", expected: false },
-	] as const)(
-		"answers $expected for $role against $least",
-		({ role, least, expected }, { expect }) => {
-			expect(documentRoleAllows(role, least)).toBe(expected)
-		},
-	)
-})
-
 describe("isDocumentRestricted", () => {
 	it.for([
 		{ role: "hidden", expected: true },
@@ -90,7 +73,7 @@ describe("isDocumentRestricted", () => {
 })
 
 describe("firstOpenableDocument", () => {
-	it("returns the first top-level page the user can open", ({ expect }) => {
+	it("returns the first top-level document the user can open", ({ expect }) => {
 		const open = element("b")
 
 		expect(
@@ -98,7 +81,7 @@ describe("firstOpenableDocument", () => {
 		).toBe(open)
 	})
 
-	it("looks one level down at a time below hidden pages", ({ expect }) => {
+	it("looks one level down at a time below hidden documents", ({ expect }) => {
 		const shallow = element("c")
 		const restricted = (id: string, children: DocumentTreeElement[]) => ({
 			...element(id, children),
@@ -113,7 +96,9 @@ describe("firstOpenableDocument", () => {
 		).toBe(shallow)
 	})
 
-	it("passes over the skipped page and everything below it", ({ expect }) => {
+	it("passes over the skipped document and everything below it", ({
+		expect,
+	}) => {
 		const next = element("b")
 
 		expect(
@@ -121,25 +106,10 @@ describe("firstOpenableDocument", () => {
 		).toBe(next)
 	})
 
-	it("returns null when no page can be opened", ({ expect }) => {
+	it("returns null when no document can be opened", ({ expect }) => {
 		expect(
 			firstOpenableDocument([{ ...element("a"), role: "hidden" }]),
 		).toBeNull()
-	})
-})
-
-describe("isIdInDocumentTree", () => {
-	it.for([
-		{ name: "finds a top-level element", id: "a", expected: true },
-		{ name: "finds a deeply nested element", id: "c", expected: true },
-		{ name: "handles null children", id: "d", expected: true },
-		{ name: "rejects an unknown id", id: "x", expected: false },
-	])("$name", ({ id, expected }, { expect }) => {
-		expect(isIdInDocumentTree(tree, id)).toBe(expected)
-	})
-
-	it("returns false for an empty tree", ({ expect }) => {
-		expect(isIdInDocumentTree([], "a")).toBe(false)
 	})
 })
 

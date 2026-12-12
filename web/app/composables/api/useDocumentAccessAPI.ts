@@ -35,7 +35,7 @@ export default function () {
 					method: "GET",
 				})
 
-				// core answers null for a page without grants
+				// core answers null for a document without grants
 				return { ...rules, grants: rules.grants ?? [] }
 			},
 			enabled: () => !!toValue(docIdRef) && toValue(enabledRef),
@@ -48,7 +48,7 @@ export default function () {
 	}
 
 	// the rules are saved as a whole, so each change builds on the cached
-	// rules that hold the changes still in flight. A saved page has its own
+	// rules that hold the changes still in flight. A saved document has its own
 	// rules from then on.
 	const updateDocumentAccessRules = useMutation({
 		key: DOCUMENT_ACCESS_MUTATION_KEYS.rules,
@@ -117,7 +117,7 @@ export default function () {
 		},
 	})
 
-	// the page follows its parent's rules again. They are not known here, so
+	// the document follows its parent's rules again. They are not known here, so
 	// nothing changes on screen before the server answers.
 	const resetDocumentAccessRules = useMutation({
 		mutation: async ({ docId }: { docId: string }) => {
@@ -130,7 +130,7 @@ export default function () {
 		},
 	})
 
-	// the rules decide the roles in the page tree and the page's
+	// the rules decide the roles in the document tree and the document's
 	// maintainers, so both are read again with the rules
 	async function invalidateAfterChange(docId: string) {
 		await Promise.all([

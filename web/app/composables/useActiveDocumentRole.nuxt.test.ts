@@ -12,43 +12,45 @@ describe("useActiveDocumentRole", { concurrent: false }, () => {
 		useEditorStore().activeDocumentId = DOC_ID
 	})
 
-	it("lets an editor of the open page edit it", ({ expect }) => {
-		seedTree("viewer", "editor")
-		const { canEditPage, isTopLevelPage } = runInApp(() =>
-			useActiveDocumentRole(),
-		)
+	it.for([
+		{ parentRole: "viewer", role: "editor", expected: true },
+		{ parentRole: "admin", role: "viewer", expected: false },
+	] as const)(
+		"answers $expected for every action of a $role below a $parentRole",
+		({ parentRole, role, expected }, { expect }) => {
+			seedTree(parentRole, role)
+			const permissions = runInApp(() => useActiveDocumentRole())
 
-		expect.soft(canEditPage.value).toBe(true)
-		expect.soft(isTopLevelPage.value).toBe(false)
-	})
+			expect.soft(permissions.canComment.value).toBe(expected)
+			expect.soft(permissions.canManageHooks.value).toBe(expected)
+			expect.soft(permissions.canTagBranch.value).toBe(expected)
+			expect.soft(permissions.canRequestReview.value).toBe(expected)
+			expect.soft(permissions.canManageBranches.value).toBe(expected)
+			expect.soft(permissions.canDeleteDocument.value).toBe(expected)
+			expect.soft(permissions.isTopLevelDocument.value).toBe(false)
+		},
+	)
 
-	it("keeps a viewer of the page from editing it", ({ expect }) => {
-		seedTree("admin", "viewer")
-		const { canEditPage } = runInApp(() => useActiveDocumentRole())
-
-		expect(canEditPage.value).toBe(false)
-	})
-
-	it("knows a page without a parent is at the top level", ({ expect }) => {
+	it("knows a document without a parent is at the top level", ({ expect }) => {
 		seedQueryData(["documents", "tree"], [element(DOC_ID, "viewer")])
-		const { isTopLevelPage } = runInApp(() => useActiveDocumentRole())
+		const { isTopLevelDocument } = runInApp(() => useActiveDocumentRole())
 
-		expect(isTopLevelPage.value).toBe(true)
+		expect(isTopLevelDocument.value).toBe(true)
 	})
 
-	it("allows nothing before the tree knows the page", ({ expect }) => {
+	it("allows nothing before the tree knows the document", ({ expect }) => {
 		seedQueryData(["documents", "tree"], [])
-		const { canEditPage } = runInApp(() => useActiveDocumentRole())
+		const { canComment } = runInApp(() => useActiveDocumentRole())
 
-		expect(canEditPage.value).toBe(false)
+		expect(canComment.value).toBe(false)
 	})
 
-	it("allows nothing while no page is open", ({ expect }) => {
+	it("allows nothing while no document is open", ({ expect }) => {
 		useEditorStore().activeDocumentId = null
-		seedTree("viewer", "viewer")
-		const { canEditPage } = runInApp(() => useActiveDocumentRole())
+		seedTree("editor", "editor")
+		const { canComment } = runInApp(() => useActiveDocumentRole())
 
-		expect(canEditPage.value).toBe(false)
+		expect(canComment.value).toBe(false)
 	})
 })
 

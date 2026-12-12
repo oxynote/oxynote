@@ -385,6 +385,37 @@ describe("<document-editor>", { concurrent: false }, () => {
 			)
 		})
 
+		it("opens the closest document below once the open one turns hidden", async ({
+			expect,
+		}) => {
+			seedWorkspace({
+				tree: [
+					treeElement(DOC_ID, "Intro", [treeElement(OTHER_DOC_ID, "Other")]),
+				],
+			})
+			arrangeRoute()
+			await mountPage()
+
+			seedQueryData(
+				["documents", "tree"],
+				[
+					{
+						...treeElement(DOC_ID, "Intro", [
+							treeElement(OTHER_DOC_ID, "Other"),
+						]),
+						role: "hidden",
+					},
+				],
+			)
+			await settleMutations()
+
+			expect(navigateToMock).toHaveBeenCalledTimes(1)
+			expect(navigateToMock).toHaveBeenCalledWith(
+				`/Acme/Other-${OTHER_DOC_ID}`,
+				{ replace: true },
+			)
+		})
+
 		it("returns to the workspace once its last document leaves the tree", async ({
 			expect,
 		}) => {
@@ -1607,7 +1638,7 @@ describe("<document-editor>", { concurrent: false }, () => {
 			expect(navigateToMock).not.toHaveBeenCalled()
 		})
 
-		it("explains instead of copying a page whose parent the reader cannot edit", async ({
+		it("explains instead of copying a document whose parent the reader cannot edit", async ({
 			expect,
 		}) => {
 			seedWorkspace({

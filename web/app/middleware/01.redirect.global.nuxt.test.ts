@@ -367,7 +367,7 @@ describe("01.redirect.global", { concurrent: false }, () => {
 			)
 		})
 
-		it("redirects to the closest page below a hidden first page", async ({
+		it("redirects to the closest document below a hidden first document", async ({
 			expect,
 		}) => {
 			arrange({

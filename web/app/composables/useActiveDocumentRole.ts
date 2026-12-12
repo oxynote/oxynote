@@ -1,7 +1,8 @@
 import { documentTreePath } from "~/components/sidebar"
 
-// the signed-in user's role on the open page, read from the page tree. Until
-// the tree loads there is no role, which allows nothing.
+// what the signed-in user may do on the open document, from their role on it.
+// The role is read from the document tree. Until the tree loads there is no
+// role, which allows nothing.
 export default function () {
 	const editorStore = useEditorStore()
 	const { fetchDocumentTree } = useDocumentAPI()
@@ -14,13 +15,22 @@ export default function () {
 				)
 			: [],
 	)
-	const canEditPage = computed(() =>
-		documentRoleAllows(path.value.at(-1)?.role, "editor"),
+	const permissions = computed(() =>
+		documentPermissions(path.value.at(-1)?.role),
 	)
-	const isTopLevelPage = computed(() => path.value.length <= 1)
+	const isTopLevelDocument = computed(() => path.value.length <= 1)
+
+	function permission(name: keyof DocumentPermissions) {
+		return computed(() => permissions.value[name])
+	}
 
 	return {
-		canEditPage,
-		isTopLevelPage,
+		canComment: permission("canComment"),
+		canManageHooks: permission("canManageHooks"),
+		canTagBranch: permission("canTagBranch"),
+		canRequestReview: permission("canRequestReview"),
+		canManageBranches: permission("canManageBranches"),
+		canDeleteDocument: permission("canDeleteDocument"),
+		isTopLevelDocument,
 	}
 }

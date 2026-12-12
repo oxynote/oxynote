@@ -20,7 +20,7 @@ import {
 	refuseForRole,
 	seedAuthOrganization,
 	seedCapabilities,
-	seedPageRole,
+	seedDocumentRole,
 	seedPersistentState,
 	settleMutations,
 	stubViewportMatches,
@@ -125,7 +125,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 
 		const editorStore = useEditorStore()
 		editorStore.activeDocumentId = DOC_ID
-		seedPageRole(DOC_ID, "admin")
+		seedDocumentRole(DOC_ID, "admin")
 		editorStore.activeBranchId = MAIN_BRANCH
 		editorStore.mappedDefaultBranchId = MAIN_BRANCH
 		editorStore.aiAssistantOpen = false
@@ -661,7 +661,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		).toBe("0px")
 	})
 
-	it("opens the page access next to the options menu on a wide screen", async ({
+	it("opens the document access next to the options menu on a wide screen", async ({
 		expect,
 	}) => {
 		stubViewportMatches(true)
@@ -689,7 +689,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		expect.soft(rules).toHaveLength(1)
 	})
 
-	it("opens the page access as a sheet on a narrow screen", async ({
+	it("opens the document access as a sheet on a narrow screen", async ({
 		expect,
 	}) => {
 		stubViewportMatches(false)
@@ -713,7 +713,9 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 			.toBeNull()
 	})
 
-	it("offers a page viewer only the access and a copy", async ({ expect }) => {
+	it("offers a document viewer only the access and a copy", async ({
+		expect,
+	}) => {
 		mainOnly()
 		seedTree("viewer", "viewer")
 		const wrapper = await mountHeader()
@@ -736,7 +738,7 @@ function accessRules(): DocumentAccessRules {
 	}
 }
 
-// the open page sits below a parent, each with the reader's role on it
+// the open document sits below a parent, each with the reader's role on it
 function seedTree(parentRole: DocumentRole, role: DocumentRole) {
 	seedQueryData(
 		["documents", "tree"],

@@ -11,6 +11,7 @@ import { DiffStatus } from "../diff/position-map"
 import { diffHooks, type HookDiffEntry } from "./hook-diff"
 import { HOOK_MENU_WIDTH_CLASS, HOOK_SUBMENU_WIDTH_CLASS } from "./hook-menu"
 import { hookStatus } from "./hook-status"
+import { useHookEditing } from "./hook-editing"
 
 const props = defineProps<{
 	activeBranchHooks: DocumentHook[]
@@ -24,7 +25,7 @@ const emit = defineEmits<{
 
 const { gitHubConfigured } = useGitHubAPI()
 const { isChangeDetectionEnabled } = useCapabilitiesAPI()
-const { isReadOnlyOrDiff } = useEditorMeta()
+const { isHookReadOnlyOrDiff } = useHookEditing()
 const editorStore = useEditorStore()
 
 const isSubOpen = ref(false)
@@ -157,7 +158,7 @@ function hookProps(entry: HookDiffEntry): ComputedRef<Record<string, unknown>> {
 				</ShadcnUiEmptyDescription>
 			</ShadcnUiEmptyHeader>
 		</ShadcnUiEmpty>
-		<template v-if="!isReadOnlyOrDiff">
+		<template v-if="!isHookReadOnlyOrDiff">
 			<ShadcnUiDropdownMenuSeparator />
 			<ShadcnUiDropdownMenuSub v-model:open="isSubOpen">
 				<ShadcnUiDropdownMenuSubTrigger>

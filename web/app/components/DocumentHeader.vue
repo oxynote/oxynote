@@ -21,7 +21,8 @@ const {
 } = useEditorMeta()
 const editorStore = useEditorStore()
 const { isAssistantEnabled } = useCapabilitiesAPI()
-const { canEditPage, isTopLevelPage } = useActiveDocumentRole()
+const { canManageBranches, canDeleteDocument, isTopLevelDocument } =
+	useActiveDocumentRole()
 const { useFetchDocumentBranchesByDocId } = useDocumentAPI()
 const fetchBranches = useFetchDocumentBranchesByDocId(
 	() => editorStore.activeDocumentId,
@@ -400,7 +401,7 @@ function activateBranch(branch: "default" | "draft") {
 										</span>
 									</ShadcnUiDropdownMenuItem>
 									<ShadcnUiDropdownMenuItem
-										v-if="canEditPage"
+										v-if="canManageBranches"
 										@click="requestToggleReviewability"
 									>
 										<Icon
@@ -429,7 +430,7 @@ function activateBranch(branch: "default" | "draft") {
 										</span>
 									</ShadcnUiDropdownMenuItem>
 									<ShadcnUiDropdownMenuItem
-										v-if="canEditPage"
+										v-if="canDeleteDocument"
 										@click="emit('delete-document')"
 									>
 										<Icon name="lucide:trash-2" />
@@ -445,9 +446,9 @@ function activateBranch(branch: "default" | "draft") {
 								align="end"
 								class="w-100 p-0"
 							>
-								<AccessPagePanel
+								<AccessDocumentPanel
 									:document-id="editorStore.activeDocumentId"
-									:top-level="isTopLevelPage"
+									:top-level="isTopLevelDocument"
 								/>
 							</ShadcnUiPopoverContent>
 						</ShadcnUiPopover>
@@ -505,9 +506,9 @@ function activateBranch(branch: "default" | "draft") {
 					{{ $t("access.page.description") }}
 				</ShadcnUiSheetDescription>
 			</ShadcnUiSheetHeader>
-			<AccessPagePanel
+			<AccessDocumentPanel
 				:document-id="editorStore.activeDocumentId"
-				:top-level="isTopLevelPage"
+				:top-level="isTopLevelDocument"
 				inside-sheet
 			/>
 		</ShadcnUiSheetContent>

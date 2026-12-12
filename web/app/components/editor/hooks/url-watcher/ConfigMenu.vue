@@ -8,6 +8,7 @@ import { useHookActions } from "../hook-actions"
 import { scalarFieldRows, type HookDiffContext } from "../hook-diff"
 import { hookNoticeKeypath, type HookSubtitle } from "../hook-menu"
 import { hookStatus } from "../hook-status"
+import { useHookEditing } from "../hook-editing"
 
 const props = defineProps<{
 	hook?: DocumentHook | null | undefined // null/undefined means creating new
@@ -20,7 +21,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n({ useScope: "global" })
-const { isReadOnlyOrDiff } = useEditorMeta()
+const { isHookReadOnlyOrDiff } = useHookEditing()
 const actions = useHookActions({
 	type: DocumentHookType.URLWatcher,
 	nodeId: () => props.nodeId,
@@ -83,7 +84,7 @@ const subtitle = computed<HookSubtitle>(() => {
 // the notice names the page as it is typed, and the stored one where it
 // cannot be changed
 const noticeURL = computed(() => {
-	const url = isReadOnlyOrDiff.value
+	const url = isHookReadOnlyOrDiff.value
 		? activeBranchSettings.value?.url
 		: selectedURL.value
 	return url ? displayURL(url) : null
@@ -177,7 +178,7 @@ function close() {
 			</i18n-t>
 		</template>
 		<HookReadonlyField
-			v-if="isReadOnlyOrDiff && activeBranchSettings"
+			v-if="isHookReadOnlyOrDiff && activeBranchSettings"
 			:label="$t('editor.hooks.url-watcher.url-input-label')"
 			:rows="
 				scalarFieldRows(

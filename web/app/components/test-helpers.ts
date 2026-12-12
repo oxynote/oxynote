@@ -185,9 +185,9 @@ export function seedPersistentState(key: string, value: unknown) {
 	state.value = value
 }
 
-// the reader's role on a page comes with the page tree, so a tree holding
-// that one page puts a component into that role
-export function seedPageRole(documentId: string, role: DocumentRole) {
+// the reader's role on a document comes with the document tree, so a tree
+// holding that one document puts a component into that role
+export function seedDocumentRole(documentId: string, role: DocumentRole) {
 	seedQueryData(
 		["documents", "tree"],
 		[

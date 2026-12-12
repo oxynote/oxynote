@@ -11,7 +11,7 @@ import {
 	clearTeleportedOverlays,
 	menuItem,
 	renderedIconNames,
-	seedPageRole,
+	seedDocumentRole,
 	stubViewportMatches,
 	t,
 } from "~/components/test-helpers"
@@ -156,7 +156,7 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		useEditorMeta().updateLock(false)
 		useEditorStore().setReviewableDiffActive(false)
 		useEditorStore().updateActiveDocumentId(DOC_ID)
-		seedPageRole(DOC_ID, "admin")
+		seedDocumentRole(DOC_ID, "admin")
 		document.documentElement.className = ""
 	})
 

@@ -119,6 +119,7 @@
 					"description": "The selected members will receive their review invitations shortly"
 				},
 				"request-review-error": "Failed to send the review request. Please try again",
+				"reviewer-no-access": "{name} can't open this page, so they can't review it",
 				"suggestions-label": "Suggestions"
 			},
 			"review-workflow": {
@@ -504,7 +505,8 @@
 				"branch-fallback": "the selected branch",
 				"not-connected": {
 					"main": "To use this hook, connect your GitHub organization or personal account in the {placeholder}.",
-					"placeholder": "settings"
+					"placeholder": "settings",
+					"non-owner": "To use this hook, ask an owner to connect a GitHub organization or personal account."
 				},
 				"no-repositories": "You have no accessible repositories in the connected GitHub organization or personal account.",
 				"missing-target-repository": "The selected GitHub repository cannot be accessed.",

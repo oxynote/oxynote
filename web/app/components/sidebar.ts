@@ -108,7 +108,7 @@ export function processDocumentTree(
 	collectRoles(data)
 
 	// only an editor can drag a row, and a move within its parent needs no
-	// more. A move to another parent needs an admin of the page and an
+	// more. A move to another parent needs an admin of the document and an
 	// editor of the new parent.
 	const moveRefusal = (
 		elem: DocumentTreeElement,
@@ -119,13 +119,13 @@ export function processDocumentTree(
 			return null
 		}
 
-		if (!documentRoleAllows(elem.role, "admin")) {
+		if (!documentPermissions(elem.role).canMoveDocumentToOtherParent) {
 			return toParentId === null ? moveRefusals.topLevel : moveRefusals.move
 		}
 
 		if (
 			toParentId !== null &&
-			!documentRoleAllows(roles.get(toParentId), "editor")
+			!documentPermissions(roles.get(toParentId)).canAddChildDocument
 		) {
 			return moveRefusals.target
 		}
@@ -156,15 +156,15 @@ export function processDocumentTree(
 				}
 			}
 
-			const editable = documentRoleAllows(v.role, "editor")
+			const permissions = documentPermissions(v.role)
 
 			return {
 				id: v.id,
 				name: v.documentName,
 				icon: v.icon,
-				acceptsChildren: editable,
+				acceptsChildren: permissions.canAddChildDocument,
 				active: v.id === activeDocId,
-				draggable: editable,
+				draggable: permissions.canReorderDocument,
 				moveRefusal: (parentId) => moveRefusal(v, parent?.id ?? null, parentId),
 				url: !v.localOptimisticInsert
 					? `/${createNameSlug(orgName)}/${createNameSlugWithId(v.documentName, v.id)}`
@@ -174,7 +174,9 @@ export function processDocumentTree(
 				actions: actions(v),
 				children:
 					children ??
-					(editable ? [sidebarItemPlaceholder(placeholderName)] : null),
+					(permissions.canAddChildDocument
+						? [sidebarItemPlaceholder(placeholderName)]
+						: null),
 			}
 		})
 	}
@@ -258,8 +260,8 @@ function processTagDocuments(
 				)
 			: null
 
-		// only the pages below a tagged one can be hidden, because core
-		// leaves out a hidden tagged page
+		// only the documents below a tagged one can be hidden, because core
+		// leaves out a hidden tagged document
 		if (isDocumentRestricted(v)) {
 			return {
 				id: v.id,
@@ -288,7 +290,9 @@ function processTagDocuments(
 			url: `/${createNameSlug(orgName)}/${createNameSlugWithId(v.documentName, v.id)}`,
 			prefetchUrlOnInteraction: true,
 			actions:
-				carriesTag && v.defaultBranchId && documentRoleAllows(v.role, "editor")
+				carriesTag &&
+				v.defaultBranchId &&
+				documentPermissions(v.role).canTagBranch
 					? documentActions(v.id, v.defaultBranchId, tagId)
 					: [],
 			children: children,
@@ -326,8 +330,8 @@ export function documentTreeBreadcrumbs(
 	const path = documentTreePath(tree, targetId)
 
 	return path.map((elem, i) => {
-		// a hidden page cannot be opened, so its crumb opens the closest page
-		// below it on the path
+		// a hidden document cannot be opened, so its crumb opens the closest
+		// document below it on the path
 		const opened = path.slice(i).find((e) => !isDocumentRestricted(e)) ?? elem
 		const href = `/${createNameSlugWithId(opened.documentName, opened.id)}`
 

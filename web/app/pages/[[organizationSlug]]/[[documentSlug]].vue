@@ -237,8 +237,10 @@ watch(fetchDocumentTree.state, (newV) => {
 	}
 
 	// handle the case where the current document got deleted or the user lost
-	// access to it, by redirecting to the first available document
-	if (!isIdInDocumentTree(newV.data ?? [], urlDocId.value)) {
+	// access to it, by redirecting to the first available document. A hidden
+	// document stays in the tree while a document below it can be opened.
+	const elem = extractDocumentTreeElement(newV.data ?? [], urlDocId.value)
+	if (!elem || isDocumentRestricted(elem)) {
 		void redirectToFirst(null, fetchOrganization, fetchDocumentTree, null)
 	}
 })
@@ -671,10 +673,10 @@ function handleDocumentDeletion(id: string | null | undefined) {
 		return
 	}
 
-	// the open page stays in the tree until the server deletes it, so a
+	// the open document stays in the tree until the server deletes it, so a
 	// refused deletion keeps it open. Once it is gone, the tree watcher
-	// moves to another page.
-	const holdsOpenPage = documentTreePath(
+	// moves to another document.
+	const holdsOpenDocument = documentTreePath(
 		fetchDocumentTree.data.value ?? [],
 		urlDocId.value ?? "",
 	).some((elem) => elem.id === id)
@@ -685,7 +687,7 @@ function handleDocumentDeletion(id: string | null | undefined) {
 			try {
 				await deleteDocument.mutateAsync({
 					id: id,
-					skipOptimisticRemoval: holdsOpenPage,
+					skipOptimisticRemoval: holdsOpenDocument,
 				})
 
 				if (!fetchDocumentTree.data.value?.length) {
@@ -725,9 +727,9 @@ async function handleDocumentDuplication(id?: string) {
 		return
 	}
 
-	// the copy lands beside the page, so it needs an editor of the parent
+	// the copy lands beside the document, so it needs an editor of the parent
 	const parent = documentTreePath(fetchDocumentTree.data.value ?? [], id).at(-2)
-	if (parent && !documentRoleAllows(parent.role, "editor")) {
+	if (parent && !documentPermissions(parent.role).canAddChildDocument) {
 		showToastMessage(
 			"error",
 			t("general.errors.role-not-allowed"),

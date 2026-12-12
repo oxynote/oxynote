@@ -9,7 +9,7 @@ const GRANT_ROLES: DocumentGrantRole[] = ["viewer", "editor", "admin"]
 
 const props = defineProps<{
 	documentId: string
-	// a top-level page has no parent to inherit from
+	// a top-level document has no parent to inherit from
 	topLevel: boolean
 	// the menus have to rise above a sheet
 	insideSheet?: boolean
@@ -27,7 +27,7 @@ const { people, teams, fetchAccessGroups, resolve } = useListedSubjects()
 const fetchRules = useFetchDocumentAccessRules(() => props.documentId, true)
 
 const rules = computed(() => fetchRules.data.value)
-// no page up to the top has rules, so only owners can open this one
+// no document up to the top has rules, so only owners can open this one
 const unruled = computed(() => rules.value?.sourceDocumentId === null)
 const editable = computed(
 	() => !!rules.value?.canManage && !rules.value.inherited && !unruled.value,
@@ -86,7 +86,7 @@ function teamPeople(id: string) {
 	return people.value.filter((p) => ids.includes(p.id))
 }
 
-// a team maintains the page as a whole or lists its maintainers one by one
+// a team maintains the document as a whole or lists its maintainers one by one
 function isTeamMaintainer(grant: DocumentGrant, userId: string) {
 	return grant.maintainer || listedMaintainerIds(grant).includes(userId)
 }
@@ -117,7 +117,7 @@ function isLastListedMaintainer(grant: DocumentGrant, userId: string) {
 	return isLastMaintainer(grant) && listed.length === 1 && listed[0] === userId
 }
 
-// a person in a team that maintains the page as a whole is one already. A
+// a person in a team that maintains the document as a whole is one already. A
 // team of viewers has no maintainers, and the last maintainer stays.
 function personMaintainerLocked(grant: DocumentGrant, userId: string) {
 	return (
@@ -215,8 +215,8 @@ async function changeEveryone(role: DocumentEveryoneRole) {
 	await save(grants.value, role)
 }
 
-// the page gets its own copy of the rules it inherits. Without rules to
-// copy, the owner starts them as admin and maintainer, because a page needs
+// the document gets its own copy of the rules it inherits. Without rules to
+// copy, the owner starts them as admin and maintainer, because a document needs
 // both.
 async function customize() {
 	if (!unruled.value) {
@@ -275,14 +275,14 @@ async function reset() {
 
 function errorDescription(err: unknown) {
 	switch ((err as { data?: { code?: unknown } | null }).data?.code) {
-		case "document_access.no_admin":
-		case "document_access.no_maintainer":
+		case DOCUMENT_ACCESS_NO_ADMIN_CODE:
+		case DOCUMENT_ACCESS_NO_MAINTAINER_CODE:
 			return t("access.page.keeps-admin-and-maintainer")
-		case "document_access.unknown_subject":
+		case DOCUMENT_ACCESS_UNKNOWN_SUBJECT_CODE:
 			return t("access.page.errors.unknown-subject")
-		case "document_access.unknown_maintainer":
+		case DOCUMENT_ACCESS_UNKNOWN_MAINTAINER_CODE:
 			return t("access.page.errors.unknown-maintainer")
-		case "document_access.rules_changed":
+		case DOCUMENT_ACCESS_RULES_CHANGED_CODE:
 			return t("access.page.errors.rules-changed")
 		default:
 			return undefined

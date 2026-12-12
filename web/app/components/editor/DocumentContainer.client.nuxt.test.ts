@@ -793,7 +793,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		expect(showToastMessageMock).not.toHaveBeenCalled()
 	})
 
-	it("shows a member the read-only page without a warning", async ({
+	it("shows a member the read-only document without a warning", async ({
 		expect,
 	}) => {
 		seedAuthOrganization(organization("member"))

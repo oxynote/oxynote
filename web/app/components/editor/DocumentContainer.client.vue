@@ -104,8 +104,8 @@ const activeBranchProvider = computed<BranchProviderEntry | null>(() => {
 const activeBranchReadOnly = computed(
 	() => activeBranchProvider.value?.readOnly.value ?? false,
 )
-// an owner may edit every page, so only an owner's read-only connection is
-// unexpected. A member's may be read-only because of the page's access.
+// an owner may edit every document, so only an owner's read-only connection is
+// unexpected. A member's may be read-only because of the document's access.
 const unexpectedReadOnly = computed(
 	() =>
 		canRoleManage.value &&

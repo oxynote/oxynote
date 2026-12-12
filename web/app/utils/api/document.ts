@@ -22,9 +22,9 @@ export interface WSHooksChangePayload {
 	branchId: string
 }
 
-// what the signed-in user may do with a page, from least to most. A hidden
-// page is listed in the tree only above the pages they can open.
-const DOCUMENT_ROLES = ["hidden", "viewer", "editor", "admin"] as const
+// what the signed-in user may do with a document, from least to most. A hidden
+// document is listed in the tree only above the documents they can open.
+export const DOCUMENT_ROLES = ["hidden", "viewer", "editor", "admin"] as const
 
 export type DocumentRole = (typeof DOCUMENT_ROLES)[number]
 
@@ -33,11 +33,11 @@ export interface DocumentTreeElement {
 	documentName: string
 	icon: string
 	protected: boolean
-	// the branch a reader lands on without naming one. A hidden page has
+	// the branch a reader lands on without naming one. A hidden document has
 	// none, and a row the tree edits insert optimistically has none until
 	// the server answers.
 	defaultBranchId?: string | null
-	// the signed-in user's role on the page. A row the tree edits insert
+	// the signed-in user's role on the document. A row the tree edits insert
 	// optimistically has none until the server answers
 	role?: DocumentRole
 	children?: DocumentTreeElement[] | null
@@ -287,24 +287,14 @@ export interface DocumentHookUpdateRequest {
 
 export type DocumentHookUpdateResponse = DocumentHook
 
-// documentRoleAllows reports whether a role may do what the least role may
-// do. Core sends a role with every row, so a row without one is not
-// confirmed yet and allows nothing.
-export function documentRoleAllows(
-	role: DocumentRole | undefined,
-	least: DocumentRole,
-): boolean {
-	return !!role && DOCUMENT_ROLES.indexOf(role) >= DOCUMENT_ROLES.indexOf(least)
-}
-
-// isDocumentRestricted reports whether a tree row is a page the user cannot
-// open. It is listed only because pages below it can be opened.
+// isDocumentRestricted reports whether a tree row is a document the user cannot
+// open. It is listed only because documents below it can be opened.
 export function isDocumentRestricted(elem: DocumentTreeElement): boolean {
 	return elem.role === "hidden"
 }
 
-// firstOpenableDocument returns the first page the user can open, one tree
-// level at a time. The page with skipId is passed over with everything
+// firstOpenableDocument returns the first document the user can open, one tree
+// level at a time. The document with skipId is passed over with everything
 // below it.
 export function firstOpenableDocument(
 	tree: DocumentTreeElement[],
@@ -324,23 +314,6 @@ export function firstOpenableDocument(
 	}
 
 	return null
-}
-
-export function isIdInDocumentTree(
-	tree: DocumentTreeElement[],
-	id: string,
-): boolean {
-	for (const elem of tree) {
-		if (elem.id === id) {
-			return true
-		}
-
-		if (elem.children && isIdInDocumentTree(elem.children, id)) {
-			return true
-		}
-	}
-
-	return false
 }
 
 export function docNameByIdInDocumentTree(

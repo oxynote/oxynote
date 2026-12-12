@@ -31,7 +31,7 @@ import {
 	refuseForRole,
 	seedAuthOrganization,
 	seedAuthSession,
-	seedPageRole,
+	seedDocumentRole,
 	settleMutations,
 	t,
 	WAIT_FOR_OPTIONS,
@@ -286,7 +286,7 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		vi.mocked(toast.custom).mockReset()
 		useEditorMeta().setEditable(true)
 		useEditorStore().updateActiveDocumentId(DOCUMENT_ID)
-		seedPageRole(DOCUMENT_ID, "admin")
+		seedDocumentRole(DOCUMENT_ID, "admin")
 		useEditorStore().updateActiveBranchId(BRANCH_ID)
 		useEditorStore().setReviewableDiffActive(false)
 		useWebSocketStateStore().state = null
@@ -932,8 +932,8 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		expect(wrapper.text()).toContain(t("editor.comment-thread.resolve-button"))
 	})
 
-	it("lets a viewer of the page only read a thread", async ({ expect }) => {
-		seedPageRole(DOCUMENT_ID, "viewer")
+	it("lets a viewer of the document only read a thread", async ({ expect }) => {
+		seedDocumentRole(DOCUMENT_ID, "viewer")
 		const wrapper = await openThread([myReply()])
 		const buttons = wrapper.findAll("button").map((button) => button.text())
 

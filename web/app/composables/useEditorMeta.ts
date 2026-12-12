@@ -1,6 +1,7 @@
 export default function () {
-	// the reader's own read/edit choice. Whether the page can actually be
-	// edited also depends on the branch, so consumers read isEditable
+	// the reader's own read/edit choice. Whether the document's content can
+	// actually be edited also depends on the branch, so content edits read
+	// isEditable
 	const editablePreference = usePersistentState<boolean>({
 		key: "editor-editable",
 		defaultValue: true,
@@ -40,6 +41,7 @@ export default function () {
 	}
 
 	return {
+		prefersEditing: readonly(editablePreference),
 		isEditable,
 		// read only, or showing the diff, where two branches render at once
 		// and neither can be edited

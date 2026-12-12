@@ -113,8 +113,7 @@ const editor = useEditor({
 const { fetchOrganization, fetchAuthSession } = useAuthSession()
 const commentAPI = useDocumentCommentAPI()
 const editorStore = useEditorStore()
-// commenting, replying and resolving need an editor of the page
-const { canEditPage } = useActiveDocumentRole()
+const { canComment } = useActiveDocumentRole()
 const fetchComments = commentAPI.useFetchDocumentCommentsByDocId(
 	() => editorStore.activeDocumentId,
 	() => editorStore.activeBranchId,
@@ -1924,7 +1923,7 @@ function updateNodeCommentIdInEditor(
 										</div>
 										<div>
 											<ShadcnUiDropdownMenu
-												v-if="item.author.self && canEditPage"
+												v-if="item.author.self && canComment"
 											>
 												<ShadcnUiDropdownMenuTrigger as-child>
 													<ShadcnUiButton
@@ -2021,7 +2020,7 @@ function updateNodeCommentIdInEditor(
 				</Transition>
 			</div>
 			<div
-				v-if="canEditPage"
+				v-if="canComment"
 				:data-has-comments="!!loadedCommentThread.length"
 				:class="
 					cn(
@@ -2135,7 +2134,7 @@ function updateNodeCommentIdInEditor(
 				</div>
 			</div>
 			<div
-				v-if="canEditPage"
+				v-if="canComment"
 				ref="editor-container"
 				class="flex w-full flex-col gap-2 p-2"
 			>
