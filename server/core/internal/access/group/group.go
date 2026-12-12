@@ -33,6 +33,14 @@ var (
 	// ErrUnknownMember is returned when a group is given a user who is not
 	// a member of its organization.
 	ErrUnknownMember = errutil.New(http.StatusBadRequest, "access_group.unknown_member", "group members must belong to the organization")
+
+	// ErrLastAdmin is returned when a group that is the only admin of a
+	// document is deleted.
+	ErrLastAdmin = errutil.New(http.StatusConflict, "access_group.last_admin", "group is the only admin of a document")
+
+	// ErrLastMaintainer is returned when a group that is the only
+	// maintainer of a document is deleted.
+	ErrLastMaintainer = errutil.New(http.StatusConflict, "access_group.last_maintainer", "group is the only maintainer of a document")
 )
 
 // Group represents a named set of organization members that access is

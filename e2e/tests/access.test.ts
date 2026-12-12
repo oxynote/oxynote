@@ -4,6 +4,7 @@ import {
 	defaultBranchId,
 	documentId,
 	sessionCookie,
+	userId,
 } from "../helpers/api"
 import {
 	newCredentials,
@@ -297,6 +298,47 @@ test.describe("access", () => {
 		expect(response.status()).toBe(403)
 		const groups = await page.request.get(coreURL("/api/access-groups"))
 		expect(await groups.json()).toEqual([])
+
+		await member.context.close()
+	})
+
+	test("refuses access rules from a member who is not an admin of the document", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		// two signups and verifications, plus an invitation and its
+		// acceptance
+		test.slow()
+
+		await signUpWithWorkspace(page, request)
+		const id = documentId(page)
+		const member = await joinAsSecondUser(browser, page, request)
+		const memberId = await userId(member.page)
+		const response = await member.page.request.put(
+			coreURL(`/api/documents/${id}/access/rules`),
+			{
+				data: {
+					everyone: "hidden",
+					grants: [
+						{
+							subject: { type: "user", id: memberId },
+							role: "admin",
+							maintainer: true,
+						},
+					],
+				},
+			},
+		)
+
+		expect(response.status()).toBe(403)
+		const rules = await page.request.get(
+			coreURL(`/api/documents/${id}/access/rules`),
+		)
+		expect(await rules.json()).toMatchObject({
+			sourceDocumentId: null,
+			everyone: "editor",
+		})
 
 		await member.context.close()
 	})
