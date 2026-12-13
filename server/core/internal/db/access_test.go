@@ -178,6 +178,17 @@ func groupGrant(groupID xid.ID, role access.Role, maintainer bool) access.Grant 
 		Subject:    access.Subject{Type: access.SubjectGroup, ID: groupID.String()},
 		Role:       role,
 		Maintainer: maintainer,
+		Options:    access.GroupOptions{MaintainerIDs: []string{}},
+	}
+}
+
+// listedGrant returns a grant to one access group that lists the given
+// users as maintainers.
+func listedGrant(groupID xid.ID, role access.Role, userIDs ...string) access.Grant {
+	return access.Grant{
+		Subject: access.Subject{Type: access.SubjectGroup, ID: groupID.String()},
+		Role:    role,
+		Options: access.GroupOptions{MaintainerIDs: userIDs},
 	}
 }
 
@@ -206,6 +217,40 @@ func documentOrganization(t *testing.T, db *DB, documentID xid.ID) string {
 	require.NoError(t, db.sql.Get(&org, "SELECT fk_organization_id FROM documents WHERE id = $1", documentID))
 
 	return org
+}
+
+func Test_grantMaintainers_of(t *testing.T) {
+	t.Parallel()
+
+	documentID := xid.New()
+	gm := grantMaintainers{
+		{documentID: documentID, groupID: "group-1"}: {"user-1", "user-2"},
+	}
+
+	cc := map[string]struct {
+		DocumentID xid.ID
+		GroupID    string
+		Result     []string
+	}{
+		"Grant without listed users": {
+			DocumentID: documentID,
+			GroupID:    "group-2",
+			Result:     []string{},
+		},
+		"Grant with listed users": {
+			DocumentID: documentID,
+			GroupID:    "group-1",
+			Result:     []string{"user-1", "user-2"},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, gm.of(c.DocumentID, c.GroupID))
+		})
+	}
 }
 
 func Test_agent_FetchDocumentRules(t *testing.T) {
@@ -257,12 +302,12 @@ func Test_agent_FetchDocumentRules(t *testing.T) {
 		"Own rules in grant order": func(t *testing.T, db *DB) tcase {
 			org, users := prepAccessGroupOrganization(t, db, 2)
 			readers := prepAccessGroup(t, db, org, "Readers")
-			admins := prepAccessGroup(t, db, org, "Admins", users[0])
+			admins := prepAccessGroup(t, db, org, "Admins", users[0], users[1])
 			docs := prepAccessChain(t, db, org, 1)
 			prepAccessRules(t, db, docs[0].ID, org, access.RoleHidden,
 				groupGrant(readers.ID, access.RoleViewer, false),
 				userGrant(users[1], access.RoleEditor, true),
-				groupGrant(admins.ID, access.RoleAdmin, false),
+				listedGrant(admins.ID, access.RoleAdmin, users[1], users[0]),
 				userGrant(users[0], access.RoleViewer, false),
 			)
 
@@ -275,7 +320,7 @@ func Test_agent_FetchDocumentRules(t *testing.T) {
 					Grants: []access.Grant{
 						userGrant(users[0], access.RoleViewer, false),
 						userGrant(users[1], access.RoleEditor, true),
-						groupGrant(admins.ID, access.RoleAdmin, false),
+						listedGrant(admins.ID, access.RoleAdmin, users[0], users[1]),
 						groupGrant(readers.ID, access.RoleViewer, false),
 					},
 				},
@@ -418,18 +463,20 @@ func Test_agent_FetchDocumentMaintainers(t *testing.T) {
 	t.Parallel()
 
 	db := prepTempDB(t)
-	org, users := prepAccessGroupOrganization(t, db, 3)
+	org, users := prepAccessGroupOrganization(t, db, 4)
 	g := prepAccessGroup(t, db, org, "Writers", users[2])
+	team := prepAccessGroup(t, db, org, "Team", users[0], users[3])
 	docs := prepAccessChain(t, db, org, 2)
 	prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer,
 		userGrant(users[0], access.RoleAdmin, false),
 		userGrant(users[1], access.RoleEditor, true),
 		groupGrant(g.ID, access.RoleEditor, true),
+		listedGrant(team.ID, access.RoleEditor, users[3]),
 	)
 
 	res, err := db.FetchDocumentMaintainers(t.Context(), docs[1].ID, org)
 	require.NoError(t, err)
-	assert.Equal(t, []string{users[1], users[2]}, res)
+	assert.Equal(t, []string{users[1], users[2], users[3]}, res)
 }
 
 func Test_agent_FetchDocumentAdmins(t *testing.T) {
@@ -743,15 +790,16 @@ func Test_agent_FetchAccessIndex(t *testing.T) {
 			prepAccessRules(t, db, docs[0].ID, org, access.RoleHidden,
 				groupGrant(readers.ID, access.RoleViewer, false),
 				userGrant(users[1], access.RoleEditor, true),
-				groupGrant(admins.ID, access.RoleAdmin, false),
+				listedGrant(admins.ID, access.RoleAdmin, users[0]),
 				userGrant(users[0], access.RoleViewer, false),
 			)
 			prepAccessRules(t, db, docs[2].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
 
 			// another organization's documents and grants stay out.
 			other, otherUsers := prepAccessGroupOrganization(t, db, 1)
+			otherTeam := prepAccessGroup(t, db, other, "Team", otherUsers[0])
 			otherDoc := prepAccessChain(t, db, other, 1)[0]
-			prepAccessRules(t, db, otherDoc.ID, other, access.RoleEditor, userGrant(otherUsers[0], access.RoleAdmin, true))
+			prepAccessRules(t, db, otherDoc.ID, other, access.RoleEditor, listedGrant(otherTeam.ID, access.RoleAdmin, otherUsers[0]))
 
 			return tcase{
 				OrganizationID: org,
@@ -768,7 +816,7 @@ func Test_agent_FetchAccessIndex(t *testing.T) {
 							Grants: []access.Grant{
 								userGrant(users[0], access.RoleViewer, false),
 								userGrant(users[1], access.RoleEditor, true),
-								groupGrant(admins.ID, access.RoleAdmin, false),
+								listedGrant(admins.ID, access.RoleAdmin, users[0]),
 								groupGrant(readers.ID, access.RoleViewer, false),
 							},
 						},
@@ -1035,6 +1083,24 @@ func Test_agent_ReplaceDocumentRules(t *testing.T) {
 				Err:    access.ErrUnknownSubject,
 			}
 		},
+		"Listed maintainer outside the group": func(t *testing.T, db *DB) tcase {
+			org, users, doc, rules := prepReplaced(t, db)
+			g := prepAccessGroup(t, db, org, "Writers", users[0])
+
+			return tcase{
+				DocumentID:     doc.ID,
+				OrganizationID: org,
+				Inp: access.RulesInput{
+					Everyone: access.RoleHidden,
+					Grants: []access.Grant{
+						userGrant(users[0], access.RoleAdmin, false),
+						listedGrant(g.ID, access.RoleEditor, users[0], users[1]),
+					},
+				},
+				Result: rules,
+				Err:    access.ErrUnknownMaintainer,
+			}
+		},
 		"Group viewer marked as maintainer": func(t *testing.T, db *DB) tcase {
 			org, users, doc, rules := prepReplaced(t, db)
 			g := prepAccessGroup(t, db, org, "Writers")
@@ -1123,6 +1189,7 @@ func Test_agent_ReplaceDocumentRules(t *testing.T) {
 		"Successful replacement": func(t *testing.T, db *DB) tcase {
 			org, users, doc, _ := prepReplaced(t, db)
 			g := prepAccessGroup(t, db, org, "Writers", users[0])
+			team := prepAccessGroup(t, db, org, "Team", users[0], users[1])
 
 			return tcase{
 				DocumentID:     doc.ID,
@@ -1132,6 +1199,7 @@ func Test_agent_ReplaceDocumentRules(t *testing.T) {
 					Grants: []access.Grant{
 						groupGrant(g.ID, access.RoleEditor, true),
 						userGrant(users[1], access.RoleAdmin, false),
+						listedGrant(team.ID, access.RoleEditor, users[1]),
 					},
 				},
 				Result: access.Rules{
@@ -1139,6 +1207,7 @@ func Test_agent_ReplaceDocumentRules(t *testing.T) {
 					Everyone:         access.RoleHidden,
 					Grants: []access.Grant{
 						userGrant(users[1], access.RoleAdmin, false),
+						listedGrant(team.ID, access.RoleEditor, users[1]),
 						groupGrant(g.ID, access.RoleEditor, true),
 					},
 				},
@@ -1298,10 +1367,12 @@ func Test_agent_CopyDocumentRules(t *testing.T) {
 		"Source with rules": func(t *testing.T, db *DB) tcase {
 			org, users := prepAccessGroupOrganization(t, db, 2)
 			g := prepAccessGroup(t, db, org, "Readers")
+			team := prepAccessGroup(t, db, org, "Team", users[1])
 			docs := prepAccessChain(t, db, org, 2)
 			prepAccessRules(t, db, docs[1].ID, org, access.RoleViewer,
 				userGrant(users[0], access.RoleAdmin, true),
 				groupGrant(g.ID, access.RoleViewer, false),
+				listedGrant(team.ID, access.RoleEditor, users[1]),
 			)
 			dupl := prepDocuments(t, db, 1, func(_ int, d *document.Document) {
 				d.OrganizationID = org
@@ -1318,6 +1389,7 @@ func Test_agent_CopyDocumentRules(t *testing.T) {
 					Grants: []access.Grant{
 						userGrant(users[0], access.RoleAdmin, true),
 						groupGrant(g.ID, access.RoleViewer, false),
+						listedGrant(team.ID, access.RoleEditor, users[1]),
 					},
 				},
 			}
@@ -1558,7 +1630,7 @@ func Test_agent_DeleteMemberAccess(t *testing.T) {
 			org, users := prepAccessGroupOrganization(t, db, 3)
 			solo := prepAccessGroup(t, db, org, "Solo", users[0])
 			team := prepAccessGroup(t, db, org, "Team", users[0], users[2])
-			docs := prepDocuments(t, db, 5, func(_ int, d *document.Document) {
+			docs := prepDocuments(t, db, 7, func(_ int, d *document.Document) {
 				d.OrganizationID = org
 			})
 
@@ -1592,6 +1664,18 @@ func Test_agent_DeleteMemberAccess(t *testing.T) {
 				userGrant(users[1], access.RoleEditor, true),
 			)
 
+			// the member is the group's only listed maintainer.
+			prepAccessRules(t, db, docs[5].ID, org, access.RoleViewer,
+				userGrant(users[1], access.RoleAdmin, false),
+				listedGrant(team.ID, access.RoleEditor, users[0]),
+			)
+
+			// the group lists another maintainer too.
+			prepAccessRules(t, db, docs[6].ID, org, access.RoleViewer,
+				userGrant(users[1], access.RoleAdmin, false),
+				listedGrant(team.ID, access.RoleEditor, users[0], users[2]),
+			)
+
 			other, _ := prepAccessGroupOrganization(t, db, 0)
 			prepOrganizationMembers(t, db, other, users[:1])
 			otherDocs := prepAccessChain(t, db, other, 1)
@@ -1603,8 +1687,8 @@ func Test_agent_DeleteMemberAccess(t *testing.T) {
 				OrganizationID: org,
 				UserID:         users[0],
 				Result: access.Departure{
-					MaintainedIDs:   sorted(docs[0].ID, docs[1].ID, docs[2].ID, docs[3].ID),
-					NoMaintainerIDs: sorted(docs[0].ID, docs[2].ID),
+					MaintainedIDs:   sorted(docs[0].ID, docs[1].ID, docs[2].ID, docs[3].ID, docs[5].ID, docs[6].ID),
+					NoMaintainerIDs: sorted(docs[0].ID, docs[2].ID, docs[5].ID),
 					NoAdminIDs:      sorted(docs[1].ID, docs[4].ID),
 				},
 				Check: func(t *testing.T, db *DB) {
@@ -1616,6 +1700,10 @@ func Test_agent_DeleteMemberAccess(t *testing.T) {
 					assert.Equal(t, 1, countDocumentGrants(t, db, otherDocs[0].ID))
 
 					res, err := db.FetchDocumentMaintainers(t.Context(), docs[3].ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, []string{users[2]}, res)
+
+					res, err = db.FetchDocumentMaintainers(t.Context(), docs[6].ID, org)
 					require.NoError(t, err)
 					assert.Equal(t, []string{users[2]}, res)
 				},
@@ -1823,6 +1911,18 @@ func Test_agent_checkGrantHolders(t *testing.T) {
 				Err:      access.ErrNoMaintainer,
 			}
 		},
+		"Group listing the only maintainer": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			g := prepAccessGroup(t, db, org, "Writers", users[0])
+
+			return tcase{
+				Grants: []access.Grant{
+					userGrant(users[0], access.RoleAdmin, false),
+					listedGrant(g.ID, access.RoleEditor, users[0]),
+				},
+				GroupIDs: []string{g.ID.String()},
+			}
+		},
 		"Group with members as the admin and maintainer": func(t *testing.T, db *DB) tcase {
 			org, users := prepAccessGroupOrganization(t, db, 1)
 			g := prepAccessGroup(t, db, org, "Writers", users[0])
@@ -1887,17 +1987,18 @@ func Test_agent_lockMemberDocuments(t *testing.T) {
 		"Admin and maintainer documents only": func(t *testing.T, db *DB) tcase {
 			org, users := prepAccessGroupOrganization(t, db, 2)
 			g := prepAccessGroup(t, db, org, "Writers", users[0])
-			docs := prepDocuments(t, db, 3, func(_ int, d *document.Document) {
+			docs := prepDocuments(t, db, 4, func(_ int, d *document.Document) {
 				d.OrganizationID = org
 			})
 			prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, false), userGrant(users[1], access.RoleEditor, true))
 			prepAccessRules(t, db, docs[1].ID, org, access.RoleViewer, userGrant(users[1], access.RoleAdmin, false), groupGrant(g.ID, access.RoleEditor, true))
 			prepAccessRules(t, db, docs[2].ID, org, access.RoleViewer, userGrant(users[1], access.RoleAdmin, true), userGrant(users[0], access.RoleEditor, false))
+			prepAccessRules(t, db, docs[3].ID, org, access.RoleViewer, userGrant(users[1], access.RoleAdmin, false), listedGrant(g.ID, access.RoleEditor, users[0]))
 
 			return tcase{
 				UserID:         users[0],
 				OrganizationID: org,
-				Locked:         []xid.ID{docs[0].ID, docs[1].ID},
+				Locked:         []xid.ID{docs[0].ID, docs[1].ID, docs[3].ID},
 				Unlocked:       []xid.ID{docs[2].ID},
 			}
 		},
@@ -1948,22 +2049,25 @@ func Test_agent_fetchMemberDocumentIDs(t *testing.T) {
 		UserID           string
 		OrganizationID   string
 		Filter           sq.Sqlizer
+		Listed           bool
 		Result           []xid.ID
 		Err              error
 	}
 
 	// prepGrants stores a member admin of one document, a maintainer of
-	// another through a group, and the same in another organization.
+	// another through a group, a listed maintainer of a third, and the
+	// same in another organization.
 	prepGrants := func(t *testing.T, db *DB) (string, string, []*document.Document) {
 		t.Helper()
 
 		org, users := prepAccessGroupOrganization(t, db, 2)
 		g := prepAccessGroup(t, db, org, "Writers", users[0])
-		docs := prepDocuments(t, db, 2, func(_ int, d *document.Document) {
+		docs := prepDocuments(t, db, 3, func(_ int, d *document.Document) {
 			d.OrganizationID = org
 		})
 		prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, false), userGrant(users[1], access.RoleEditor, true))
 		prepAccessRules(t, db, docs[1].ID, org, access.RoleViewer, userGrant(users[1], access.RoleAdmin, false), groupGrant(g.ID, access.RoleEditor, true))
+		prepAccessRules(t, db, docs[2].ID, org, access.RoleViewer, userGrant(users[1], access.RoleAdmin, false), listedGrant(g.ID, access.RoleEditor, users[0]))
 
 		other, _ := prepAccessGroupOrganization(t, db, 0)
 		prepOrganizationMembers(t, db, other, users[:1])
@@ -1993,6 +2097,17 @@ func Test_agent_fetchMemberDocumentIDs(t *testing.T) {
 				OrganizationID: org,
 				Filter:         sq.Eq{"maintainer": true},
 				Result:         []xid.ID{docs[1].ID},
+			}
+		},
+		"Maintained through a group or a listing": func(t *testing.T, db *DB) tcase {
+			org, user, docs := prepGrants(t, db)
+
+			return tcase{
+				UserID:         user,
+				OrganizationID: org,
+				Filter:         sq.Eq{"maintainer": true},
+				Listed:         true,
+				Result:         []xid.ID{docs[1].ID, docs[2].ID},
 			}
 		},
 		"Administered directly": func(t *testing.T, db *DB) tcase {
@@ -2032,7 +2147,7 @@ func Test_agent_fetchMemberDocumentIDs(t *testing.T) {
 			err := sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
 				var err error
 
-				res, err = db.fetchMemberDocumentIDs(ctx, tx, memberID, c.OrganizationID, c.Filter)
+				res, err = db.fetchMemberDocumentIDs(ctx, tx, memberID, c.OrganizationID, c.Filter, c.Listed)
 
 				return err
 			})
@@ -2047,6 +2162,7 @@ func Test_agent_fetchUngrantedDocumentIDs(t *testing.T) {
 		CancelledContext bool
 		IDs              []xid.ID
 		Filter           sq.Eq
+		Listed           bool
 		Result           []xid.ID
 		Err              error
 	}
@@ -2073,17 +2189,19 @@ func Test_agent_fetchUngrantedDocumentIDs(t *testing.T) {
 			org, users := prepAccessGroupOrganization(t, db, 2)
 			g := prepAccessGroup(t, db, org, "Writers", users[1])
 			empty := prepAccessGroup(t, db, org, "Empty", users[1])
-			docs := prepDocuments(t, db, 3, func(_ int, d *document.Document) {
+			docs := prepDocuments(t, db, 4, func(_ int, d *document.Document) {
 				d.OrganizationID = org
 			})
 			prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
 			prepAccessRules(t, db, docs[1].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, false), groupGrant(g.ID, access.RoleEditor, true))
 			prepAccessRules(t, db, docs[2].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, false), groupGrant(empty.ID, access.RoleEditor, true))
+			prepAccessRules(t, db, docs[3].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, false), listedGrant(g.ID, access.RoleEditor, users[1]))
 			emptyAccessGroup(t, db, empty.ID)
 
 			return tcase{
-				IDs:    []xid.ID{docs[0].ID, docs[1].ID, docs[2].ID},
+				IDs:    []xid.ID{docs[0].ID, docs[1].ID, docs[2].ID, docs[3].ID},
 				Filter: sq.Eq{"maintainer": true},
+				Listed: true,
 				Result: []xid.ID{docs[2].ID},
 			}
 		},
@@ -2108,7 +2226,7 @@ func Test_agent_fetchUngrantedDocumentIDs(t *testing.T) {
 			err := sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
 				var err error
 
-				res, err = db.fetchUngrantedDocumentIDs(ctx, tx, c.IDs, c.Filter)
+				res, err = db.fetchUngrantedDocumentIDs(ctx, tx, c.IDs, c.Filter, c.Listed)
 
 				return err
 			})
@@ -2176,6 +2294,30 @@ func Test_agent_insertDocumentGrant(t *testing.T) {
 				Grants:         1,
 			}
 		},
+		"Listed maintainer outside the group": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 2)
+			g := prepAccessGroup(t, db, org, "Writers", users[0])
+			docs := prepAccessChain(t, db, org, 1)
+
+			return tcase{
+				DocumentID:     docs[0].ID,
+				OrganizationID: org,
+				Grant:          listedGrant(g.ID, access.RoleEditor, users[0], users[1]),
+				Err:            access.ErrUnknownMaintainer,
+			}
+		},
+		"Group grant with listed maintainers": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 2)
+			g := prepAccessGroup(t, db, org, "Writers", users[0], users[1])
+			docs := prepAccessChain(t, db, org, 1)
+
+			return tcase{
+				DocumentID:     docs[0].ID,
+				OrganizationID: org,
+				Grant:          listedGrant(g.ID, access.RoleEditor, users[0], users[1]),
+				Grants:         1,
+			}
+		},
 	}
 
 	for cn, cfn := range cc {
@@ -2190,6 +2332,96 @@ func Test_agent_insertDocumentGrant(t *testing.T) {
 			})
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Grants, countDocumentGrants(t, db, c.DocumentID))
+		})
+	}
+}
+
+func Test_agent_insertGrantMaintainers(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		DocumentID       xid.ID
+		GroupID          string
+		UserIDs          []string
+		Result           grantMaintainers
+		Err              error
+	}
+
+	// prep returns a document that grants a group of two members, and an
+	// organization member outside that group.
+	prep := func(t *testing.T, db *DB) (xid.ID, xid.ID, []string) {
+		t.Helper()
+
+		org, users := prepAccessGroupOrganization(t, db, 3)
+		g := prepAccessGroup(t, db, org, "Writers", users[0], users[1])
+		docs := prepAccessChain(t, db, org, 1)
+		prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer,
+			userGrant(users[2], access.RoleAdmin, true),
+			groupGrant(g.ID, access.RoleEditor, false),
+		)
+
+		return docs[0].ID, g.ID, users
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			doc, g, users := prep(t, db)
+
+			return tcase{
+				CancelledContext: true,
+				DocumentID:       doc,
+				GroupID:          g.String(),
+				UserIDs:          users[:1],
+				Result:           grantMaintainers{},
+				Err:              assert.AnError,
+			}
+		},
+		"User outside the group": func(t *testing.T, db *DB) tcase {
+			doc, g, users := prep(t, db)
+
+			return tcase{
+				DocumentID: doc,
+				GroupID:    g.String(),
+				UserIDs:    []string{users[0], users[2]},
+				Result:     grantMaintainers{},
+				Err:        access.ErrUnknownMaintainer,
+			}
+		},
+		"Users of the group": func(t *testing.T, db *DB) tcase {
+			doc, g, users := prep(t, db)
+
+			return tcase{
+				DocumentID: doc,
+				GroupID:    g.String(),
+				UserIDs:    users[:2],
+				Result: grantMaintainers{
+					{documentID: doc, groupID: g.String()}: users[:2],
+				},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			err := sqlutil.WrapTx(ctx, db.sql, func(tx *sqlx.Tx) error {
+				return db.insertGrantMaintainers(ctx, tx, c.DocumentID, c.GroupID, c.UserIDs)
+			})
+			testutil.AssertEqualError(t, c.Err, err)
+
+			res, err := db.fetchGrantMaintainers(t.Context(), sq.Eq{"document_group_grant_maintainers.fk_document_id": c.DocumentID})
+			require.NoError(t, err)
+			assert.Equal(t, c.Result, res)
 		})
 	}
 }
@@ -2221,6 +2453,7 @@ func Test_agent_fetchDocumentGrantUserIDs(t *testing.T) {
 		CancelledContext bool
 		DocumentID       xid.ID
 		OrganizationID   string
+		Listed           bool
 		Result           []string
 		Err              error
 	}
@@ -2291,6 +2524,37 @@ func Test_agent_fetchDocumentGrantUserIDs(t *testing.T) {
 				Result:         []string{users[0], users[3]},
 			}
 		},
+		"Listed maintainers left out": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 2)
+			team := prepAccessGroup(t, db, org, "Team", users[1])
+			docs := prepAccessChain(t, db, org, 1)
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer,
+				userGrant(users[0], access.RoleAdmin, true),
+				listedGrant(team.ID, access.RoleEditor, users[1]),
+			)
+
+			return tcase{
+				DocumentID:     docs[0].ID,
+				OrganizationID: org,
+				Result:         []string{users[0]},
+			}
+		},
+		"Listed maintainers in join order": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 3)
+			team := prepAccessGroup(t, db, org, "Team", users[1], users[2])
+			docs := prepAccessChain(t, db, org, 2)
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer,
+				userGrant(users[0], access.RoleAdmin, false),
+				listedGrant(team.ID, access.RoleEditor, users[2], users[1]),
+			)
+
+			return tcase{
+				DocumentID:     docs[1].ID,
+				OrganizationID: org,
+				Listed:         true,
+				Result:         []string{users[1], users[2]},
+			}
+		},
 	}
 
 	for cn, cfn := range cc {
@@ -2307,7 +2571,90 @@ func Test_agent_fetchDocumentGrantUserIDs(t *testing.T) {
 				cancel()
 			}
 
-			res, err := db.fetchDocumentGrantUserIDs(ctx, c.DocumentID, c.OrganizationID, sq.Eq{"maintainer": true})
+			res, err := db.fetchDocumentGrantUserIDs(ctx, c.DocumentID, c.OrganizationID, sq.Eq{"maintainer": true}, c.Listed)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, res)
+		})
+	}
+}
+
+func Test_agent_fetchGrantMaintainers(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		Filter           sq.Eq
+		Result           grantMaintainers
+		Err              error
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+
+			return tcase{
+				CancelledContext: true,
+				Filter:           sq.Eq{"organization_members.fk_organization_id": org},
+				Err:              assert.AnError,
+			}
+		},
+		"No listed users": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			g := prepAccessGroup(t, db, org, "Writers", users[0])
+			docs := prepAccessChain(t, db, org, 1)
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer,
+				userGrant(users[0], access.RoleAdmin, true),
+				groupGrant(g.ID, access.RoleEditor, false),
+			)
+
+			return tcase{
+				Filter: sq.Eq{"organization_members.fk_organization_id": org},
+				Result: grantMaintainers{},
+			}
+		},
+		// the filter keeps only the first document, and each grant lists
+		// its users in the order they joined.
+		"Listed users of the filtered grants in join order": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 3)
+			writers := prepAccessGroup(t, db, org, "Writers", users[0], users[1])
+			readers := prepAccessGroup(t, db, org, "Readers", users[2])
+			docs := prepAccessChain(t, db, org, 2)
+
+			for _, doc := range docs {
+				prepAccessRules(t, db, doc.ID, org, access.RoleViewer,
+					listedGrant(writers.ID, access.RoleAdmin, users[1], users[0]),
+					listedGrant(readers.ID, access.RoleEditor, users[2]),
+				)
+			}
+
+			return tcase{
+				Filter: sq.Eq{"document_group_grant_maintainers.fk_document_id": docs[0].ID},
+				Result: grantMaintainers{
+					{documentID: docs[0].ID, groupID: writers.ID.String()}: {users[0], users[1]},
+					{documentID: docs[0].ID, groupID: readers.ID.String()}: {users[2]},
+				},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			res, err := db.fetchGrantMaintainers(ctx, c.Filter)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

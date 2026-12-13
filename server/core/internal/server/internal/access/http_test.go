@@ -82,15 +82,16 @@ func stubDB(rules accessCore.Rules) *DBMock {
 	}
 }
 
-// adminRules returns the document's own rules, with u1's group as admin.
+// adminRules returns the document's own rules, with u1's group as admin
+// and u1 listed as its maintainer.
 func adminRules() accessCore.Rules {
 	return accessCore.Rules{
 		SourceDocumentID: _documentID,
 		Everyone:         accessCore.RoleViewer,
 		Grants: []accessCore.Grant{{
-			Subject:    accessCore.Subject{Type: accessCore.SubjectGroup, ID: _groupID.String()},
-			Role:       accessCore.RoleAdmin,
-			Maintainer: true,
+			Subject: accessCore.Subject{Type: accessCore.SubjectGroup, ID: _groupID.String()},
+			Role:    accessCore.RoleAdmin,
+			Options: accessCore.GroupOptions{MaintainerIDs: []string{"u1"}},
 		}},
 	}
 }
@@ -251,7 +252,7 @@ func Test_Handler_FetchDocumentRules(t *testing.T) {
 					"sourceDocumentId":"`+_documentID.String()+`",
 					"inherited":false,
 					"everyone":"viewer",
-					"grants":[{"subject":{"type":"group","id":"`+_groupID.String()+`"},"role":"admin","maintainer":true}],
+					"grants":[{"subject":{"type":"group","id":"`+_groupID.String()+`"},"role":"admin","maintainer":false,"options":{"maintainerIds":["u1"]}}],
 					"canManage":true
 				}`),
 				wasFetchRulesCalled(1),

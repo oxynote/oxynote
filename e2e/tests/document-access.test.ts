@@ -12,6 +12,7 @@ interface Rules {
 		subject: { type: string; id: string }
 		role: string
 		maintainer: boolean
+		options?: { maintainerIds: string[] }
 	}[]
 	canManage: boolean
 }

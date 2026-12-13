@@ -3,6 +3,8 @@
 package access
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -53,6 +55,19 @@ var (
 	// ErrViewerMaintainer is returned when a viewer grant is marked as
 	// maintainer.
 	ErrViewerMaintainer = errutil.New(http.StatusBadRequest, "document_access.viewer_maintainer", "only editors and admins can be maintainers")
+
+	// ErrGroupMaintainers is returned when a grant has the options of
+	// another subject type, lists maintainers next to the whole group's
+	// maintainer flag, or lists one person twice.
+	ErrGroupMaintainers = errutil.New(http.StatusBadRequest, "document_access.group_maintainers", "only a group grant without the maintainer flag lists maintainers, each once")
+
+	// ErrNoOptions is returned when a grant whose subject type has no
+	// options is decoded with some.
+	ErrNoOptions = errors.New("the subject type has no options")
+
+	// ErrUnknownMaintainer is returned when a group grant lists a
+	// maintainer who is not in the group.
+	ErrUnknownMaintainer = errutil.New(http.StatusBadRequest, "document_access.unknown_maintainer", "listed maintainers must be members of their group")
 
 	// ErrNoAdmin is returned when the grants hold no admin.
 	ErrNoAdmin = errutil.New(http.StatusBadRequest, "document_access.no_admin", "a document needs at least one admin")
@@ -190,8 +205,47 @@ type Grant struct {
 	// Role specifies the role the grant gives.
 	Role Role `json:"role" db:"role"`
 
-	// Maintainer indicates whether the subject maintains the document.
+	// Maintainer indicates whether the subject maintains the document. On
+	// a group grant it covers every member of the group.
 	Maintainer bool `json:"maintainer" db:"maintainer"`
+
+	// Options holds the data only the subject's type has, or nil.
+	Options Options `json:"options,omitzero" db:"-"`
+}
+
+// UnmarshalJSON decodes the grant with the options of its subject type.
+func (g *Grant) UnmarshalJSON(data []byte) error {
+	type grant Grant
+
+	var raw struct {
+		grant
+
+		Options *json.RawMessage `json:"options"`
+	}
+
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+
+	*g = Grant(raw.grant)
+
+	if raw.Options == nil {
+		return nil
+	}
+
+	switch g.Subject.Type {
+	case SubjectGroup:
+		var o GroupOptions
+		if err := json.Unmarshal(*raw.Options, &o); err != nil {
+			return err
+		}
+
+		g.Options = o
+
+		return nil
+	default:
+		return ErrNoOptions
+	}
 }
 
 // validate reports whether the grant gives a grant role to a valid subject.
@@ -212,7 +266,62 @@ func (g Grant) validate() error {
 		return ErrViewerMaintainer
 	}
 
+	if g.Options == nil {
+		return nil
+	}
+
+	if g.Options.Type() != g.Subject.Type {
+		return ErrGroupMaintainers
+	}
+
+	return g.Options.Validate(g)
+}
+
+// HasMaintainer reports whether the grant makes anyone a maintainer.
+func (g Grant) HasMaintainer() bool {
+	return g.Maintainer || g.Options != nil && g.Options.HasMaintainers()
+}
+
+// GroupOptions represents the options of a group grant.
+type GroupOptions struct {
+	// MaintainerIDs specifies the users of the group who maintain the
+	// document when the whole group does not.
+	MaintainerIDs []string `json:"maintainerIds"`
+}
+
+// Type returns SubjectGroup.
+func (o GroupOptions) Type() SubjectType {
+	return SubjectGroup
+}
+
+// Validate reports whether the listed maintainers fit the grant: no whole
+// group maintainer flag, no viewer role and no user listed twice.
+func (o GroupOptions) Validate(g Grant) error {
+	if len(o.MaintainerIDs) == 0 {
+		return nil
+	}
+
+	if g.Maintainer {
+		return ErrGroupMaintainers
+	}
+
+	if g.Role == RoleViewer {
+		return ErrViewerMaintainer
+	}
+
+	ids := slices.Clone(o.MaintainerIDs)
+	slices.Sort(ids)
+
+	if len(slices.Compact(ids)) != len(o.MaintainerIDs) {
+		return ErrGroupMaintainers
+	}
+
 	return nil
+}
+
+// HasMaintainers reports whether the group grant lists any maintainer.
+func (o GroupOptions) HasMaintainers() bool {
+	return len(o.MaintainerIDs) > 0
 }
 
 // Rules represents the access rules a document follows.
@@ -499,7 +608,7 @@ func (inp RulesInput) Validate() error {
 
 		seen[g.Subject] = true
 		admin = admin || g.Role == RoleAdmin
-		maintainer = maintainer || g.Maintainer
+		maintainer = maintainer || g.HasMaintainer()
 	}
 
 	if !admin {
@@ -511,4 +620,16 @@ func (inp RulesInput) Validate() error {
 	}
 
 	return nil
+}
+
+// Options represents the grant data only one subject type has.
+type Options interface {
+	// Type returns the subject type the options belong to.
+	Type() SubjectType
+
+	// Validate reports whether the options fit the grant.
+	Validate(g Grant) error
+
+	// HasMaintainers reports whether the options name any maintainer.
+	HasMaintainers() bool
 }

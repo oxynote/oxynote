@@ -28,6 +28,25 @@ const _rulesSourceCTE = `
 		WHERE a.everyone_access IS NULL AND d.fk_organization_id = ?
 	)`
 
+// grantKey names a group grant by its document and its group.
+type grantKey struct {
+	documentID xid.ID
+	groupID    string
+}
+
+// grantMaintainers maps group grants to the users they list as
+// maintainers.
+type grantMaintainers map[grantKey][]string
+
+// of returns the users the group grant lists as maintainers.
+func (gm grantMaintainers) of(documentID xid.ID, groupID string) []string {
+	if ids, ok := gm[grantKey{documentID: documentID, groupID: groupID}]; ok {
+		return ids
+	}
+
+	return []string{}
+}
+
 // FetchDocumentRules retrieves the access rules a document follows: its
 // own, or those of its nearest ancestor that has them. Without any, the
 // rules hide the document from everyone but owners.
@@ -98,6 +117,18 @@ func (a *agent) FetchDocumentRules(ctx context.Context, documentID xid.ID, organ
 		return access.Rules{}, err
 	}
 
+	listed, err := a.fetchGrantMaintainers(ctx, sq.Eq{
+		"document_group_grant_maintainers.fk_document_id": sourceID,
+		"organization_members.fk_organization_id":         organizationID,
+	})
+	if err != nil {
+		return access.Rules{}, err
+	}
+
+	for i, g := range groupGrants {
+		groupGrants[i].Options = access.GroupOptions{MaintainerIDs: listed.of(sourceID, g.Subject.ID)}
+	}
+
 	grants := make([]access.Grant, 0, len(memberGrants)+len(groupGrants))
 	grants = append(grants, memberGrants...)
 
@@ -110,16 +141,16 @@ func (a *agent) FetchDocumentRules(ctx context.Context, documentID xid.ID, organ
 
 // FetchDocumentMaintainers retrieves the users who maintain a document,
 // in the order they joined the organization. A maintainer group counts
-// each of its members.
+// each of its members, and a group grant the users it lists.
 func (a *agent) FetchDocumentMaintainers(ctx context.Context, documentID xid.ID, organizationID string) ([]string, error) {
-	return a.fetchDocumentGrantUserIDs(ctx, documentID, organizationID, sq.Eq{"maintainer": true})
+	return a.fetchDocumentGrantUserIDs(ctx, documentID, organizationID, sq.Eq{"maintainer": true}, true)
 }
 
 // FetchDocumentAdmins retrieves the users who are admins of a document, in
 // the order they joined the organization. An admin group counts each of
 // its members.
 func (a *agent) FetchDocumentAdmins(ctx context.Context, documentID xid.ID, organizationID string) ([]string, error) {
-	return a.fetchDocumentGrantUserIDs(ctx, documentID, organizationID, sq.Eq{"role": access.RoleAdmin})
+	return a.fetchDocumentGrantUserIDs(ctx, documentID, organizationID, sq.Eq{"role": access.RoleAdmin}, false)
 }
 
 // FetchUserAccessGroupIDs retrieves the access groups a user is in within
@@ -323,6 +354,19 @@ func (a *agent) FetchAccessIndex(ctx context.Context, organizationID string) (ac
 		return access.Index{}, err
 	}
 
+	listed, err := a.fetchGrantMaintainers(ctx, sq.Eq{"organization_members.fk_organization_id": organizationID})
+	if err != nil {
+		return access.Index{}, err
+	}
+
+	for id, rules := range ix.Rules {
+		for i, g := range rules.Grants {
+			if g.Subject.Type == access.SubjectGroup {
+				rules.Grants[i].Options = access.GroupOptions{MaintainerIDs: listed.of(id, g.Subject.ID)}
+			}
+		}
+	}
+
 	return ix, nil
 }
 
@@ -455,8 +499,9 @@ func (a *agent) lockAccessGroupsShared(ctx context.Context, tx *sqlx.Tx, ids []s
 }
 
 // checkGrantHolders returns an error when only access groups without
-// members hold the admin or the maintainer grant of the rules. The given
-// groups are the ones the rules grant.
+// members hold the admin or the maintainer grant of the rules. A group
+// that lists maintainers has members. The given groups are the ones the
+// rules grant.
 func (a *agent) checkGrantHolders(ctx context.Context, tx *sqlx.Tx, rules access.Rules, groupIDs []string) error {
 	if len(groupIDs) == 0 {
 		return nil
@@ -481,7 +526,7 @@ func (a *agent) checkGrantHolders(ctx context.Context, tx *sqlx.Tx, rules access
 		}
 
 		admin = admin || g.Role == access.RoleAdmin
-		maintainer = maintainer || g.Maintainer
+		maintainer = maintainer || g.HasMaintainer()
 	}
 
 	if !admin {
@@ -539,12 +584,12 @@ func (a *agent) DeleteMemberAccess(ctx context.Context, organizationID, userID s
 
 		var err error
 
-		res.MaintainedIDs, err = a.fetchMemberDocumentIDs(ctx, tx, memberID, organizationID, sq.Eq{"maintainer": true})
+		res.MaintainedIDs, err = a.fetchMemberDocumentIDs(ctx, tx, memberID, organizationID, sq.Eq{"maintainer": true}, true)
 		if err != nil {
 			return err
 		}
 
-		administered, err := a.fetchMemberDocumentIDs(ctx, tx, memberID, organizationID, sq.Eq{"role": access.RoleAdmin})
+		administered, err := a.fetchMemberDocumentIDs(ctx, tx, memberID, organizationID, sq.Eq{"role": access.RoleAdmin}, false)
 		if err != nil {
 			return err
 		}
@@ -565,12 +610,13 @@ func (a *agent) DeleteMemberAccess(ctx context.Context, organizationID, userID s
 			return err
 		}
 
-		res.NoMaintainerIDs, err = a.fetchUngrantedDocumentIDs(ctx, tx, res.MaintainedIDs, sq.Eq{"maintainer": true})
+		// the member's listed rows go with their group memberships.
+		res.NoMaintainerIDs, err = a.fetchUngrantedDocumentIDs(ctx, tx, res.MaintainedIDs, sq.Eq{"maintainer": true}, true)
 		if err != nil {
 			return err
 		}
 
-		res.NoAdminIDs, err = a.fetchUngrantedDocumentIDs(ctx, tx, administered, sq.Eq{"role": access.RoleAdmin})
+		res.NoAdminIDs, err = a.fetchUngrantedDocumentIDs(ctx, tx, administered, sq.Eq{"role": access.RoleAdmin}, false)
 
 		return err
 	})
@@ -587,7 +633,7 @@ func (a *agent) lockMemberDocuments(ctx context.Context, tx *sqlx.Tx, memberID, 
 	ids, err := a.fetchMemberDocumentIDs(ctx, tx, memberID, organizationID, sq.Or{
 		sq.Eq{"role": access.RoleAdmin},
 		sq.Eq{"maintainer": true},
-	})
+	}, true)
 	if err != nil {
 		return err
 	}
@@ -609,27 +655,39 @@ func (a *agent) lockMemberDocuments(ctx context.Context, tx *sqlx.Tx, memberID, 
 }
 
 // fetchMemberDocumentIDs retrieves the documents whose grants that match
-// the filter name a member, directly or through a group. The filter
-// columns are not qualified, so both grant tables must have them.
-func (a *agent) fetchMemberDocumentIDs(ctx context.Context, tx *sqlx.Tx, memberID, organizationID string, filter sq.Sqlizer) ([]xid.ID, error) {
+// the filter name a member, directly or through a group. With listed, the
+// documents whose group grants list the member as a maintainer count too.
+// The filter columns are not qualified, so both grant tables must have
+// them.
+func (a *agent) fetchMemberDocumentIDs(ctx context.Context, tx *sqlx.Tx, memberID, organizationID string, filter sq.Sqlizer, listed bool) ([]xid.ID, error) {
+	granted := sq.Or{
+		a.builder.Select("fk_document_id").
+			From("document_member_grants").
+			Where(sq.Eq{"fk_member_id": memberID}).
+			Where(filter).
+			Prefix("id IN (").
+			Suffix(")"),
+		a.builder.Select("document_group_grants.fk_document_id").
+			From("document_group_grants").
+			Join("access_group_members ON access_group_members.fk_group_id = document_group_grants.fk_group_id").
+			Where(sq.Eq{"access_group_members.fk_member_id": memberID}).
+			Where(filter).
+			Prefix("id IN (").
+			Suffix(")"),
+	}
+
+	if listed {
+		granted = append(granted, a.builder.Select("fk_document_id").
+			From("document_group_grant_maintainers").
+			Where(sq.Eq{"fk_member_id": memberID}).
+			Prefix("id IN (").
+			Suffix(")"))
+	}
+
 	q, args := a.builder.Select("id").
 		From("documents").
 		Where(sq.Eq{"fk_organization_id": organizationID}).
-		Where(sq.Or{
-			a.builder.Select("fk_document_id").
-				From("document_member_grants").
-				Where(sq.Eq{"fk_member_id": memberID}).
-				Where(filter).
-				Prefix("id IN (").
-				Suffix(")"),
-			a.builder.Select("document_group_grants.fk_document_id").
-				From("document_group_grants").
-				Join("access_group_members ON access_group_members.fk_group_id = document_group_grants.fk_group_id").
-				Where(sq.Eq{"access_group_members.fk_member_id": memberID}).
-				Where(filter).
-				Prefix("id IN (").
-				Suffix(")"),
-		}).
+		Where(granted).
 		OrderBy("id").
 		MustSql()
 
@@ -644,16 +702,17 @@ func (a *agent) fetchMemberDocumentIDs(ctx context.Context, tx *sqlx.Tx, memberI
 
 // fetchUngrantedDocumentIDs retrieves the given documents that no grant
 // matching the filter names a member through. A group grant counts only
-// with members. The filter columns are not qualified, so both grant
-// tables must have them.
-func (a *agent) fetchUngrantedDocumentIDs(ctx context.Context, tx *sqlx.Tx, ids []xid.ID, filter sq.Eq) ([]xid.ID, error) {
+// with members. With listed, a document whose group grants list a
+// maintainer is left out too. The filter columns are not qualified, so
+// both grant tables must have them.
+func (a *agent) fetchUngrantedDocumentIDs(ctx context.Context, tx *sqlx.Tx, ids []xid.ID, filter sq.Eq, listed bool) ([]xid.ID, error) {
 	res := []xid.ID{}
 
 	if len(ids) == 0 {
 		return res, nil
 	}
 
-	q, args := a.builder.Select("id").
+	b := a.builder.Select("id").
 		From("documents").
 		Where(sq.Eq{"id": ids}).
 		Where(a.builder.Select("1").
@@ -669,8 +728,17 @@ func (a *agent) fetchUngrantedDocumentIDs(ctx context.Context, tx *sqlx.Tx, ids 
 			Where(filter).
 			Prefix("NOT EXISTS (").
 			Suffix(")")).
-		OrderBy("id").
-		MustSql()
+		OrderBy("id")
+
+	if listed {
+		b = b.Where(a.builder.Select("1").
+			From("document_group_grant_maintainers").
+			Where("document_group_grant_maintainers.fk_document_id = documents.id").
+			Prefix("NOT EXISTS (").
+			Suffix(")"))
+	}
+
+	q, args := b.MustSql()
 
 	if err := sqlx.SelectContext(ctx, tx, &res, q, args...); err != nil {
 		return nil, err
@@ -735,6 +803,46 @@ func (a *agent) insertDocumentGrant(ctx context.Context, tx *sqlx.Tx, documentID
 
 	if n == 0 {
 		return access.ErrUnknownSubject
+	}
+
+	o, ok := g.Options.(access.GroupOptions)
+	if !ok || len(o.MaintainerIDs) == 0 {
+		return nil
+	}
+
+	return a.insertGrantMaintainers(ctx, tx, documentID, g.Subject.ID, o.MaintainerIDs)
+}
+
+// insertGrantMaintainers stores the users a group grant lists as
+// maintainers. A user outside the group inserts nothing and fails.
+func (a *agent) insertGrantMaintainers(ctx context.Context, tx *sqlx.Tx, documentID xid.ID, groupID string, userIDs []string) error {
+	q, args := a.builder.Insert("document_group_grant_maintainers").
+		Columns("fk_document_id", "fk_group_id", "fk_member_id").
+		Select(
+			a.builder.Select().
+				Column("?", documentID).
+				Columns("access_group_members.fk_group_id", "access_group_members.fk_member_id").
+				From("access_group_members").
+				Join("organization_members ON organization_members.id = access_group_members.fk_member_id").
+				Where(sq.Eq{
+					"access_group_members.fk_group_id": groupID,
+					"organization_members.fk_user_id":  userIDs,
+				}),
+		).
+		MustSql()
+
+	res, err := tx.ExecContext(ctx, q, args...)
+	if err != nil {
+		return err
+	}
+
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if n != int64(len(userIDs)) {
+		return access.ErrUnknownMaintainer
 	}
 
 	return nil
@@ -806,6 +914,19 @@ func (a *agent) copyDocumentRules(ctx context.Context, tx *sqlx.Tx, fromID, docu
 			Where(sq.Eq{"fk_document_id": fromID})).
 		MustSql()
 
+	if _, err = tx.ExecContext(ctx, q, args...); err != nil {
+		return err
+	}
+
+	q, args = a.builder.Insert("document_group_grant_maintainers").
+		Columns("fk_document_id", "fk_group_id", "fk_member_id").
+		Select(a.builder.Select().
+			Column("?", documentID).
+			Columns("fk_group_id", "fk_member_id").
+			From("document_group_grant_maintainers").
+			Where(sq.Eq{"fk_document_id": fromID})).
+		MustSql()
+
 	_, err = tx.ExecContext(ctx, q, args...)
 
 	return err
@@ -870,35 +991,46 @@ func (a *agent) appendIndexGrants(ctx context.Context, ix access.Index, subjectT
 
 // fetchDocumentGrantUserIDs retrieves the users the rules of a document
 // name in grants that match the filter, directly or through a group, in
-// the order they joined the organization. The filter columns are not
+// the order they joined the organization. With listed, the users group
+// grants list as maintainers count too. The filter columns are not
 // qualified, so both grant tables must have them. Otherwise they would
 // match organization_members, which has a role column too.
-func (a *agent) fetchDocumentGrantUserIDs(ctx context.Context, documentID xid.ID, organizationID string, filter sq.Eq) ([]string, error) {
+func (a *agent) fetchDocumentGrantUserIDs(ctx context.Context, documentID xid.ID, organizationID string, filter sq.Eq, listed bool) ([]string, error) {
 	source := a.builder.Select("id").
 		From("ancestors").
 		Where("everyone_access IS NOT NULL").
 		Prefix("fk_document_id = (").
 		Suffix(")")
 
+	granted := sq.Or{
+		a.builder.Select("fk_member_id").
+			From("document_member_grants").
+			Where(source).
+			Where(filter).
+			Prefix("id IN (").
+			Suffix(")"),
+		a.builder.Select("access_group_members.fk_member_id").
+			From("access_group_members").
+			Join("document_group_grants ON document_group_grants.fk_group_id = access_group_members.fk_group_id").
+			Where(source).
+			Where(filter).
+			Prefix("id IN (").
+			Suffix(")"),
+	}
+
+	if listed {
+		granted = append(granted, a.builder.Select("fk_member_id").
+			From("document_group_grant_maintainers").
+			Where(source).
+			Prefix("id IN (").
+			Suffix(")"))
+	}
+
 	q, args := a.builder.Select("fk_user_id").
 		Prefix(_rulesSourceCTE, documentID, organizationID, organizationID).
 		From("organization_members").
 		Where(sq.Eq{"fk_organization_id": organizationID}).
-		Where(sq.Or{
-			a.builder.Select("fk_member_id").
-				From("document_member_grants").
-				Where(source).
-				Where(filter).
-				Prefix("id IN (").
-				Suffix(")"),
-			a.builder.Select("access_group_members.fk_member_id").
-				From("access_group_members").
-				Join("document_group_grants ON document_group_grants.fk_group_id = access_group_members.fk_group_id").
-				Where(source).
-				Where(filter).
-				Prefix("id IN (").
-				Suffix(")"),
-		}).
+		Where(granted).
 		OrderBy("created_at", "id").
 		MustSql()
 
@@ -909,4 +1041,39 @@ func (a *agent) fetchDocumentGrantUserIDs(ctx context.Context, documentID xid.ID
 	}
 
 	return userIDs, nil
+}
+
+// fetchGrantMaintainers retrieves the users group grants list as
+// maintainers, in the order they joined the organization. The filter
+// picks the rows.
+func (a *agent) fetchGrantMaintainers(ctx context.Context, filter sq.Eq) (grantMaintainers, error) {
+	q, args := a.builder.Select(
+		`document_group_grant_maintainers.fk_document_id AS "document_id"`,
+		`document_group_grant_maintainers.fk_group_id AS "group_id"`,
+		`organization_members.fk_user_id AS "user_id"`,
+	).
+		From("document_group_grant_maintainers").
+		Join("organization_members ON organization_members.id = document_group_grant_maintainers.fk_member_id").
+		Where(filter).
+		OrderBy("organization_members.created_at", "organization_members.id").
+		MustSql()
+
+	var rows []struct {
+		DocumentID xid.ID `db:"document_id"`
+		GroupID    string `db:"group_id"`
+		UserID     string `db:"user_id"`
+	}
+
+	if err := sqlx.SelectContext(ctx, a.sql, &rows, q, args...); err != nil {
+		return nil, err
+	}
+
+	res := make(grantMaintainers)
+
+	for _, r := range rows {
+		key := grantKey{documentID: r.DocumentID, groupID: r.GroupID}
+		res[key] = append(res[key], r.UserID)
+	}
+
+	return res, nil
 }
