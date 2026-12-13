@@ -146,18 +146,19 @@ export default function () {
 			return res
 		}
 
-		queryCache.cancelQueries({ key: AUTH_SESSION_QUERY_KEYS.root })
-		queryCache
-			.getEntries({ key: AUTH_SESSION_QUERY_KEYS.root })
-			.forEach((e) => {
-				queryCache.remove(e)
-			})
-		queryCache.cancelQueries({ key: AUTH_SESSION_QUERY_KEYS.organization })
-		queryCache
-			.getEntries({ key: AUTH_SESSION_QUERY_KEYS.organization })
-			.forEach((e) => {
-				queryCache.remove(e)
-			})
+		// cached queries hold the signed-out user's data, so none of them
+		// can stay. The auth config holds no user data. The login page
+		// reads it, so it stays and is fetched again below.
+		const authConfigEntry = queryCache.get(AUTH_QUERY_KEYS.config)
+
+		queryCache.getEntries().forEach((entry) => {
+			if (entry === authConfigEntry) {
+				return
+			}
+
+			queryCache.cancel(entry)
+			queryCache.remove(entry)
+		})
 
 		// the login page shows the default admin password from the auth
 		// config. The cached config can be up to five minutes old, so fetch
