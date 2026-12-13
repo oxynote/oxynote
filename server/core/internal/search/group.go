@@ -68,6 +68,9 @@ type GroupQuery struct {
 
 	// PageToken specifies the page, empty for the first one.
 	PageToken string
+
+	// Documents specifies the documents searched.
+	Documents DocumentFilter
 }
 
 // fingerprint identifies the search a page token belongs to. A token
@@ -185,9 +188,9 @@ func (i *Index) SearchGroups(ctx context.Context, gq GroupQuery) (GroupPage, err
 	ctx, cancel := context.WithTimeout(ctx, _searchTimeout)
 	defer cancel()
 
-	ctx = context.WithValue(ctx, bleveSearch.MaxTermSearchersKey, _maxTermSearchers)
+	ctx = context.WithValue(ctx, bleveSearch.MaxTermSearchersKey, _maxTermSearchers+len(gq.Documents.IDs))
 
-	q := i.query(gq.OrganizationID, gq.Query)
+	q := gq.Documents.restrict(i.query(gq.OrganizationID, gq.Query))
 
 	req := bleve.NewSearchRequestOptions(q, _groupHitCap, 0, false)
 	req.Fields = []string{_fieldDocumentID, _fieldBranchID, _fieldType}

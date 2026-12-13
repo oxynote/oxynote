@@ -63,6 +63,61 @@ const (
 // MaxQueryLength, or when a paged search query is too short.
 var ErrInvalidQuery = errutil.New(http.StatusBadRequest, "document.invalid_search_query", "invalid search query")
 
+// DocumentFilter limits a search to the documents a caller can view. The
+// zero value leaves no document out.
+type DocumentFilter struct {
+	// IDs specifies the documents left out, or the only ones searched
+	// when Only is set.
+	IDs []xid.ID
+
+	// Only indicates whether IDs lists the only documents searched.
+	Only bool
+}
+
+// NewDocumentFilter returns the filter for a caller who can view the
+// visible documents and not the hidden ones. Every listed id costs the
+// search a term, so it lists the shorter of the two.
+func NewDocumentFilter(visible, hidden []xid.ID) DocumentFilter {
+	if len(hidden) <= len(visible) {
+		return DocumentFilter{IDs: hidden}
+	}
+
+	return DocumentFilter{
+		IDs:  visible,
+		Only: true,
+	}
+}
+
+// restrict returns q limited to the filter's documents.
+func (df DocumentFilter) restrict(q query.Query) query.Query {
+	if !df.Only && len(df.IDs) == 0 {
+		return q
+	}
+
+	ids := bleve.NewDisjunctionQuery()
+
+	for _, id := range df.IDs {
+		tq := bleve.NewTermQuery(id.String())
+		tq.SetField(_fieldDocumentID)
+
+		// the filter decides which entries match, never how well.
+		tq.SetBoost(0)
+
+		ids.AddQuery(tq)
+	}
+
+	bq := bleve.NewBooleanQuery()
+	bq.AddMust(q)
+
+	if df.Only {
+		bq.AddMust(ids)
+	} else {
+		bq.AddMustNot(ids)
+	}
+
+	return bq
+}
+
 // ValidateQuery reports whether the query is one the index will run.
 func ValidateQuery(q string) error {
 	if q == "" || utf8.RuneCountInString(q) > MaxQueryLength {
@@ -83,11 +138,12 @@ func validatePagedQuery(q string) error {
 	return ValidateQuery(q)
 }
 
-// SearchDocuments searches the organization's entries and returns them as
-// the search endpoint's JSON: the matched terms wrapped in mark tags and
-// the text cropped to a fragment around the best match.
-func (i *Index) SearchDocuments(ctx context.Context, organizationID, q string) ([]byte, error) {
-	blocks, err := i.search(ctx, organizationID, q, _searchResultLimit, true)
+// SearchDocuments searches the organization's entries in the filter's
+// documents and returns them as the search endpoint's JSON: the matched
+// terms wrapped in mark tags and the text cropped to a fragment around
+// the best match.
+func (i *Index) SearchDocuments(ctx context.Context, organizationID, q string, df DocumentFilter) ([]byte, error) {
+	blocks, err := i.search(ctx, organizationID, q, df, _searchResultLimit, true)
 	if err != nil {
 		return nil, err
 	}
@@ -105,11 +161,11 @@ func (i *Index) SearchDocuments(ctx context.Context, organizationID, q string) (
 // block values (no highlight markup or cropping) so callers, the AI
 // assistant's search tool, can consume the text directly.
 func (i *Index) SearchDocumentBlocks(ctx context.Context, organizationID, q string, limit int) ([]Block, error) {
-	return i.search(ctx, organizationID, q, limit, false)
+	return i.search(ctx, organizationID, q, DocumentFilter{}, limit, false)
 }
 
 // search runs the query and decodes the hits.
-func (i *Index) search(ctx context.Context, organizationID, q string, limit int, highlight bool) ([]Block, error) {
+func (i *Index) search(ctx context.Context, organizationID, q string, df DocumentFilter, limit int, highlight bool) ([]Block, error) {
 	if err := ValidateQuery(q); err != nil {
 		return nil, err
 	}
@@ -117,9 +173,9 @@ func (i *Index) search(ctx context.Context, organizationID, q string, limit int,
 	ctx, cancel := context.WithTimeout(ctx, _searchTimeout)
 	defer cancel()
 
-	ctx = context.WithValue(ctx, bleveSearch.MaxTermSearchersKey, _maxTermSearchers)
+	ctx = context.WithValue(ctx, bleveSearch.MaxTermSearchersKey, _maxTermSearchers+len(df.IDs))
 
-	req := bleve.NewSearchRequestOptions(i.query(organizationID, q), limit, 0, false)
+	req := bleve.NewSearchRequestOptions(df.restrict(i.query(organizationID, q)), limit, 0, false)
 	req.Fields = []string{"*"}
 
 	if highlight {

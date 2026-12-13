@@ -116,12 +116,16 @@ func Test_NewHandler(t *testing.T) {
 
 	db := &DBMock{}
 	realtime := &ConnectionResetterMock{}
-	hdl := NewHandler(slog.New(slog.DiscardHandler), db, realtime)
+	tree := &TreeNotifierMock{}
+	tags := &TagNotifierMock{}
+	hdl := NewHandler(slog.New(slog.DiscardHandler), db, realtime, tree, tags)
 
 	require.NotNil(t, hdl)
 	assert.NotNil(t, hdl.log)
 	assert.Equal(t, db, hdl.db)
 	assert.Equal(t, realtime, hdl.realtime)
+	assert.Equal(t, tree, hdl.tree)
+	assert.Equal(t, tags, hdl.tags)
 }
 
 func Test_Handler_FetchDocumentRules(t *testing.T) {
@@ -256,24 +260,33 @@ func Test_Handler_FetchDocumentRules(t *testing.T) {
 func Test_Handler_UpdateDocumentRules(t *testing.T) {
 	t.Parallel()
 
-	type check func(*testing.T, *DBMock, *ConnectionResetterMock, int, *httptest.ResponseRecorder)
+	// deps holds the collaborators besides the database, and how often
+	// the maintainers changed.
+	type deps struct {
+		realtime *ConnectionResetterMock
+		tree     *TreeNotifierMock
+		tags     *TagNotifierMock
+		changes  int
+	}
+
+	type check func(*testing.T, *DBMock, deps, *httptest.ResponseRecorder)
 
 	checks := func(cc ...check) []check { return cc }
 
 	hasResp := func(code int, body string) check {
-		return func(t *testing.T, _ *DBMock, _ *ConnectionResetterMock, _ int, rec *httptest.ResponseRecorder) {
+		return func(t *testing.T, _ *DBMock, _ deps, rec *httptest.ResponseRecorder) {
 			testutil.AssertResponse(t, rec, code, body)
 		}
 	}
 
 	wasFetchRulesCalled := func(count int) check {
-		return func(t *testing.T, db *DBMock, _ *ConnectionResetterMock, _ int, _ *httptest.ResponseRecorder) {
+		return func(t *testing.T, db *DBMock, _ deps, _ *httptest.ResponseRecorder) {
 			assert.Len(t, db.FetchDocumentRulesCalls(), count)
 		}
 	}
 
 	wasReplaceCalled := func(count int) check {
-		return func(t *testing.T, db *DBMock, _ *ConnectionResetterMock, _ int, _ *httptest.ResponseRecorder) {
+		return func(t *testing.T, db *DBMock, _ deps, _ *httptest.ResponseRecorder) {
 			rr := db.ReplaceDocumentRulesCalls()
 			require.Len(t, rr, count)
 
@@ -293,8 +306,8 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 	}
 
 	wasResetCalled := func(count int) check {
-		return func(t *testing.T, _ *DBMock, realtime *ConnectionResetterMock, _ int, _ *httptest.ResponseRecorder) {
-			calls := realtime.ResetConnectionsCalls()
+		return func(t *testing.T, _ *DBMock, d deps, _ *httptest.ResponseRecorder) {
+			calls := d.realtime.ResetConnectionsCalls()
 			require.Len(t, calls, count)
 
 			for _, call := range calls {
@@ -304,9 +317,27 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 		}
 	}
 
+	wasNotifyCalled := func(count int) check {
+		return func(t *testing.T, _ *DBMock, d deps, _ *httptest.ResponseRecorder) {
+			trees := d.tree.NotifyTreeChangeCalls()
+			require.Len(t, trees, count)
+
+			for _, call := range trees {
+				assert.Equal(t, "org1", call.OrganizationID)
+			}
+
+			tags := d.tags.NotifyTreeChangeCalls()
+			require.Len(t, tags, count)
+
+			for _, call := range tags {
+				assert.Equal(t, "org1", call.OrganizationID)
+			}
+		}
+	}
+
 	wasChangeCalled := func(count int) check {
-		return func(t *testing.T, _ *DBMock, _ *ConnectionResetterMock, changes int, _ *httptest.ResponseRecorder) {
-			assert.Equal(t, count, changes)
+		return func(t *testing.T, _ *DBMock, d deps, _ *httptest.ResponseRecorder) {
+			assert.Equal(t, count, d.changes)
 		}
 	}
 
@@ -336,6 +367,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				wasReplaceCalled(0),
 				wasChangeCalled(0),
 				wasResetCalled(0),
+				wasNotifyCalled(0),
 			),
 		},
 		"Invalid document id": {
@@ -348,6 +380,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				wasReplaceCalled(0),
 				wasChangeCalled(0),
 				wasResetCalled(0),
+				wasNotifyCalled(0),
 			),
 		},
 		"Error returned by DB.FetchDocumentRules": {
@@ -364,6 +397,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				wasReplaceCalled(0),
 				wasChangeCalled(0),
 				wasResetCalled(0),
+				wasNotifyCalled(0),
 			),
 		},
 		"Hidden document": {
@@ -376,6 +410,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				wasReplaceCalled(0),
 				wasChangeCalled(0),
 				wasResetCalled(0),
+				wasNotifyCalled(0),
 			),
 		},
 		"Editor who is not an admin": {
@@ -388,6 +423,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				wasReplaceCalled(0),
 				wasChangeCalled(0),
 				wasResetCalled(0),
+				wasNotifyCalled(0),
 			),
 		},
 		"Malformed body on a hidden document": {
@@ -400,6 +436,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				wasReplaceCalled(0),
 				wasChangeCalled(0),
 				wasResetCalled(0),
+				wasNotifyCalled(0),
 			),
 		},
 		"Malformed body": {
@@ -412,6 +449,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				wasReplaceCalled(0),
 				wasChangeCalled(0),
 				wasResetCalled(0),
+				wasNotifyCalled(0),
 			),
 		},
 		"Rules without a maintainer": {
@@ -424,6 +462,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				wasReplaceCalled(0),
 				wasChangeCalled(0),
 				wasResetCalled(0),
+				wasNotifyCalled(0),
 			),
 		},
 		"Error returned by DB.ReplaceDocumentRules": {
@@ -436,6 +475,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				wasReplaceCalled(1),
 				wasChangeCalled(0),
 				wasResetCalled(0),
+				wasNotifyCalled(0),
 			),
 		},
 		"Successful update by an admin": {
@@ -448,6 +488,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				wasReplaceCalled(1),
 				wasChangeCalled(1),
 				wasResetCalled(1),
+				wasNotifyCalled(1),
 			),
 		},
 		"Successful update by an owner": {
@@ -460,6 +501,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				wasReplaceCalled(1),
 				wasChangeCalled(1),
 				wasResetCalled(1),
+				wasNotifyCalled(1),
 			),
 		},
 	}
@@ -468,21 +510,29 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			var changes int
-
-			realtime := &ConnectionResetterMock{}
-			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB, realtime: realtime}
+			d := deps{
+				realtime: &ConnectionResetterMock{},
+				tree:     &TreeNotifierMock{},
+				tags:     &TagNotifierMock{},
+			}
+			hdl := Handler{
+				log:      slog.New(slog.DiscardHandler),
+				db:       c.DB,
+				realtime: d.realtime,
+				tree:     d.tree,
+				tags:     d.tags,
+			}
 			hdl.maintainers.changeCallback = func(_ context.Context, orgID string, documentID xid.ID) {
 				assert.Equal(t, "org1", orgID)
 				assert.Equal(t, _documentID, documentID)
 
-				changes++
+				d.changes++
 			}
 
 			rec := serve(hdl.UpdateDocumentRules, http.MethodPut, c.JSON, "documentId", c.DocumentID, c.NoSession)
 
 			for _, ch := range c.Checks {
-				ch(t, c.DB, realtime, changes, rec)
+				ch(t, c.DB, d, rec)
 			}
 		})
 	}
@@ -491,24 +541,33 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 func Test_Handler_DeleteDocumentRules(t *testing.T) {
 	t.Parallel()
 
-	type check func(*testing.T, *DBMock, *ConnectionResetterMock, int, *httptest.ResponseRecorder)
+	// deps holds the collaborators besides the database, and how often
+	// the maintainers changed.
+	type deps struct {
+		realtime *ConnectionResetterMock
+		tree     *TreeNotifierMock
+		tags     *TagNotifierMock
+		changes  int
+	}
+
+	type check func(*testing.T, *DBMock, deps, *httptest.ResponseRecorder)
 
 	checks := func(cc ...check) []check { return cc }
 
 	hasResp := func(code int, body string) check {
-		return func(t *testing.T, _ *DBMock, _ *ConnectionResetterMock, _ int, rec *httptest.ResponseRecorder) {
+		return func(t *testing.T, _ *DBMock, _ deps, rec *httptest.ResponseRecorder) {
 			testutil.AssertResponse(t, rec, code, body)
 		}
 	}
 
 	wasFetchRulesCalled := func(count int) check {
-		return func(t *testing.T, db *DBMock, _ *ConnectionResetterMock, _ int, _ *httptest.ResponseRecorder) {
+		return func(t *testing.T, db *DBMock, _ deps, _ *httptest.ResponseRecorder) {
 			assert.Len(t, db.FetchDocumentRulesCalls(), count)
 		}
 	}
 
 	wasClearCalled := func(count int) check {
-		return func(t *testing.T, db *DBMock, _ *ConnectionResetterMock, _ int, _ *httptest.ResponseRecorder) {
+		return func(t *testing.T, db *DBMock, _ deps, _ *httptest.ResponseRecorder) {
 			cc := db.ClearDocumentRulesCalls()
 			require.Len(t, cc, count)
 
@@ -520,8 +579,8 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 	}
 
 	wasResetCalled := func(count int) check {
-		return func(t *testing.T, _ *DBMock, realtime *ConnectionResetterMock, _ int, _ *httptest.ResponseRecorder) {
-			calls := realtime.ResetConnectionsCalls()
+		return func(t *testing.T, _ *DBMock, d deps, _ *httptest.ResponseRecorder) {
+			calls := d.realtime.ResetConnectionsCalls()
 			require.Len(t, calls, count)
 
 			for _, call := range calls {
@@ -531,9 +590,27 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 		}
 	}
 
+	wasNotifyCalled := func(count int) check {
+		return func(t *testing.T, _ *DBMock, d deps, _ *httptest.ResponseRecorder) {
+			trees := d.tree.NotifyTreeChangeCalls()
+			require.Len(t, trees, count)
+
+			for _, call := range trees {
+				assert.Equal(t, "org1", call.OrganizationID)
+			}
+
+			tags := d.tags.NotifyTreeChangeCalls()
+			require.Len(t, tags, count)
+
+			for _, call := range tags {
+				assert.Equal(t, "org1", call.OrganizationID)
+			}
+		}
+	}
+
 	wasChangeCalled := func(count int) check {
-		return func(t *testing.T, _ *DBMock, _ *ConnectionResetterMock, changes int, _ *httptest.ResponseRecorder) {
-			assert.Equal(t, count, changes)
+		return func(t *testing.T, _ *DBMock, d deps, _ *httptest.ResponseRecorder) {
+			assert.Equal(t, count, d.changes)
 		}
 	}
 
@@ -561,6 +638,7 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 				wasClearCalled(0),
 				wasChangeCalled(0),
 				wasResetCalled(0),
+				wasNotifyCalled(0),
 			),
 		},
 		"Invalid document id": {
@@ -572,6 +650,7 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 				wasClearCalled(0),
 				wasChangeCalled(0),
 				wasResetCalled(0),
+				wasNotifyCalled(0),
 			),
 		},
 		"Error returned by DB.FetchDocumentRules": {
@@ -587,6 +666,7 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 				wasClearCalled(0),
 				wasChangeCalled(0),
 				wasResetCalled(0),
+				wasNotifyCalled(0),
 			),
 		},
 		"Hidden document": {
@@ -598,6 +678,7 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 				wasClearCalled(0),
 				wasChangeCalled(0),
 				wasResetCalled(0),
+				wasNotifyCalled(0),
 			),
 		},
 		"Editor who is not an admin": {
@@ -609,6 +690,7 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 				wasClearCalled(0),
 				wasChangeCalled(0),
 				wasResetCalled(0),
+				wasNotifyCalled(0),
 			),
 		},
 		"Error returned by DB.ClearDocumentRules": {
@@ -620,6 +702,7 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 				wasClearCalled(1),
 				wasChangeCalled(0),
 				wasResetCalled(0),
+				wasNotifyCalled(0),
 			),
 		},
 		"Successful delete": {
@@ -631,6 +714,7 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 				wasClearCalled(1),
 				wasChangeCalled(1),
 				wasResetCalled(1),
+				wasNotifyCalled(1),
 			),
 		},
 	}
@@ -639,21 +723,29 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			var changes int
-
-			realtime := &ConnectionResetterMock{}
-			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB, realtime: realtime}
+			d := deps{
+				realtime: &ConnectionResetterMock{},
+				tree:     &TreeNotifierMock{},
+				tags:     &TagNotifierMock{},
+			}
+			hdl := Handler{
+				log:      slog.New(slog.DiscardHandler),
+				db:       c.DB,
+				realtime: d.realtime,
+				tree:     d.tree,
+				tags:     d.tags,
+			}
 			hdl.maintainers.changeCallback = func(_ context.Context, orgID string, documentID xid.ID) {
 				assert.Equal(t, "org1", orgID)
 				assert.Equal(t, _documentID, documentID)
 
-				changes++
+				d.changes++
 			}
 
 			rec := serve(hdl.DeleteDocumentRules, http.MethodDelete, "", "documentId", c.DocumentID, c.NoSession)
 
 			for _, ch := range c.Checks {
-				ch(t, c.DB, realtime, changes, rec)
+				ch(t, c.DB, d, rec)
 			}
 		})
 	}
@@ -983,6 +1075,65 @@ func Test_Handler_resetDocumentConnections(t *testing.T) {
 			assert.Contains(t, buf.String(), c.Log)
 		})
 	}
+}
+
+func Test_Handler_RefreshTrees(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		OrganizationID string
+		RespCode       int
+		Notifies       int
+	}{
+		"Missing organization id": {
+			RespCode: http.StatusNotFound,
+		},
+		"Lists refreshed": {
+			OrganizationID: "org2",
+			RespCode:       http.StatusNoContent,
+			Notifies:       1,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			tree := &TreeNotifierMock{}
+			tags := &TagNotifierMock{}
+			hdl := Handler{log: slog.New(slog.DiscardHandler), tree: tree, tags: tags}
+			rec := serve(hdl.RefreshTrees, http.MethodPost, "", "organizationId", c.OrganizationID, true)
+
+			assert.Equal(t, c.RespCode, rec.Code)
+
+			tt := tree.NotifyTreeChangeCalls()
+			require.Len(t, tt, c.Notifies)
+
+			for _, call := range tt {
+				assert.Equal(t, c.OrganizationID, call.OrganizationID)
+			}
+
+			assert.Len(t, tags.NotifyTreeChangeCalls(), c.Notifies)
+		})
+	}
+}
+
+func Test_Handler_notifyListChange(t *testing.T) {
+	t.Parallel()
+
+	tree := &TreeNotifierMock{}
+	tags := &TagNotifierMock{}
+	hdl := Handler{tree: tree, tags: tags}
+
+	hdl.notifyListChange("org1")
+
+	tt := tree.NotifyTreeChangeCalls()
+	require.Len(t, tt, 1)
+	assert.Equal(t, "org1", tt[0].OrganizationID)
+
+	tg := tags.NotifyTreeChangeCalls()
+	require.Len(t, tg, 1)
+	assert.Equal(t, "org1", tg[0].OrganizationID)
 }
 
 func Test_Handler_fetchRules(t *testing.T) {

@@ -4,9 +4,11 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"sync"
 
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/org"
@@ -73,18 +75,61 @@ func FilterOrganization(organizationID string) func(context.Context, string) boo
 	}
 }
 
-// FilterOrganizationDocument returns a filter function that checks the
-// session's active organization on top of the document the subscriber's
-// topic is bound to, so a publish reaches only those watching that document.
-func FilterOrganizationDocument(organizationID string, documentID xid.ID) func(context.Context, string) bool {
-	organization := FilterOrganization(organizationID)
+// FilterDocumentViewer returns a filter function that passes the
+// subscribers of the document's topic who can view the document. The
+// queries run under ctx, the publish's context. A failed query is logged
+// and skips the subscriber, or every subscriber when the rules fail.
+func FilterDocumentViewer(ctx context.Context, log *slog.Logger, db ViewerDB, organizationID string, documentID xid.ID) func(context.Context, string) bool {
+	// every subscriber shares the rules, so they are read once.
+	rules := sync.OnceValues(func() (access.Rules, bool) {
+		rr, err := db.FetchDocumentRules(ctx, documentID, organizationID)
+		if err != nil {
+			// a document deleted since the change has no one to tell.
+			if errutil.IsNotFound(err) {
+				return access.Rules{}, false
+			}
 
-	return func(ctx context.Context, rawTopic string) bool {
-		if wsserver.TopicParamFromContext(ctx, "documentId") != documentID.String() {
+			log.Error("cannot fetch document rules",
+				slog.String("document_id", documentID.String()),
+				slog.String("error", err.Error()),
+			)
+
+			return access.Rules{}, false
+		}
+
+		return rr, true
+	})
+
+	return func(subCtx context.Context, _ string) bool {
+		if wsserver.TopicParamFromContext(subCtx, "documentId") != documentID.String() {
 			return false
 		}
 
-		return organization(ctx, rawTopic)
+		session, err := ExtractSessionFromContext(subCtx)
+		if err != nil || session.ActiveOrganizationID != organizationID {
+			return false
+		}
+
+		rr, ok := rules()
+		if !ok {
+			return false
+		}
+
+		caller, err := FetchCaller(ctx, db, session.UserID, organizationID)
+		if err != nil {
+			if errors.Is(err, org.ErrForbidden) {
+				return false
+			}
+
+			log.Error("cannot fetch subscriber",
+				slog.String("user_id", session.UserID),
+				slog.String("error", err.Error()),
+			)
+
+			return false
+		}
+
+		return rr.RoleFor(caller).Allows(access.RoleViewer) == nil
 	}
 }
 
@@ -214,6 +259,41 @@ func FetchCaller(ctx context.Context, db CallerDB, userID, organizationID string
 	return access.NewCaller(userID, groupIDs, role), nil
 }
 
+// FetchDocumentRoles returns the role of every document a member of the
+// organization is shown: each one they can view, and each hidden ancestor
+// of those as access.RoleHidden.
+func FetchDocumentRoles(ctx context.Context, db DocumentDB, userID, organizationID string) (map[xid.ID]access.Role, error) {
+	caller, err := FetchCaller(ctx, db, userID, organizationID)
+	if err != nil {
+		return nil, err
+	}
+
+	ix, err := db.FetchAccessIndex(ctx, organizationID)
+	if err != nil {
+		return nil, err
+	}
+
+	return ix.Shown(caller), nil
+}
+
+// FetchViewableDocuments returns the documents a member of the
+// organization can view and the ones hidden from them.
+func FetchViewableDocuments(ctx context.Context, db DocumentDB, userID, organizationID string) ([]xid.ID, []xid.ID, error) {
+	caller, err := FetchCaller(ctx, db, userID, organizationID)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	ix, err := db.FetchAccessIndex(ctx, organizationID)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	visible, hidden := ix.Viewable(caller)
+
+	return visible, hidden, nil
+}
+
 // FetchRole returns the role a user holds in an organization. A user who
 // is not a member is refused with org.ErrForbidden, like a role that is
 // too low.
@@ -291,6 +371,28 @@ type DB interface {
 	// CanManageResource should report whether a user manages a
 	// resource of an organization.
 	CanManageResource(ctx context.Context, resource access.Resource, userID, organizationID string) (bool, error)
+}
+
+// DocumentDB reads the caller and the access index of an organization.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal DocumentDB document_db
+type DocumentDB interface {
+	CallerDB
+
+	// FetchAccessIndex should retrieve the parent of every document in
+	// the organization and the rules of each one that owns them.
+	FetchAccessIndex(ctx context.Context, organizationID string) (access.Index, error)
+}
+
+// ViewerDB reads the caller and the rules a document follows.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal ViewerDB viewer_db
+type ViewerDB interface {
+	CallerDB
+
+	// FetchDocumentRules should retrieve the access rules a document
+	// follows.
+	FetchDocumentRules(ctx context.Context, documentID xid.ID, organizationID string) (access.Rules, error)
 }
 
 // CallerDB is the database FetchCaller reads.

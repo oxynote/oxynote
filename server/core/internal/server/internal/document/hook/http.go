@@ -228,6 +228,8 @@ func (h *Handler) DeleteDocumentHook(w http.ResponseWriter, r *http.Request) {
 //
 //go:generate ../../../../../scripts/codegen/mock -t internal DB db
 type DB interface {
+	auth.ViewerDB
+
 	// FetchDocumentByBranchID should fetch the document joined against the branch identified by branchID.
 	FetchDocumentByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error)
 

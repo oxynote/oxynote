@@ -135,6 +135,37 @@ describe("createCoreClient", () => {
 		})
 	})
 
+	describe("refreshTrees", () => {
+		it("posts to the organization's tree refresh endpoint", async ({
+			expect,
+		}) => {
+			const http = stubHttp()
+			await createCoreClient(BASE_URL, http).refreshTrees(
+				"org-1",
+			)
+
+			expect(http.post).toHaveBeenCalledTimes(1)
+			expect(http.post).toHaveBeenCalledWith(
+				"http://core:8080/api/x/organizations/org-1/trees/refresh",
+			)
+			expect(http.get).not.toHaveBeenCalled()
+			expect(http.put).not.toHaveBeenCalled()
+			expect(http.delete).not.toHaveBeenCalled()
+		})
+
+		it("propagates a failed refresh", async ({ expect }) => {
+			const failure = new Error("refresh failed")
+			const http = stubHttp()
+			http.post.mockRejectedValue(failure)
+
+			await expect(
+				createCoreClient(BASE_URL, http).refreshTrees(
+					"org-1",
+				),
+			).rejects.toBe(failure)
+		})
+	})
+
 	describe("fetchBranches", () => {
 		it("returns the branch list core responded with", async ({
 			expect,

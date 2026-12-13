@@ -48,13 +48,17 @@ func serve(handle http.HandlerFunc, body, groupID string, noSession bool) *httpt
 func Test_NewHandler(t *testing.T) {
 	db := &DBMock{}
 	realtime := &ConnectionResetterMock{}
+	tree := &TreeNotifierMock{}
+	tags := &TagNotifierMock{}
 	maintainers := &MaintainersNotifierMock{}
-	hdl := NewHandler(slog.New(slog.DiscardHandler), db, realtime, maintainers)
+	hdl := NewHandler(slog.New(slog.DiscardHandler), db, realtime, tree, tags, maintainers)
 
 	require.NotNil(t, hdl)
 	assert.NotNil(t, hdl.log)
 	assert.Equal(t, db, hdl.db)
 	assert.Equal(t, realtime, hdl.realtime)
+	assert.Equal(t, tree, hdl.tree)
+	assert.Equal(t, tags, hdl.tags)
 	assert.Equal(t, maintainers, hdl.maintainers)
 }
 
@@ -378,6 +382,7 @@ func Test_Handler_UpdateAccessGroupMembers(t *testing.T) {
 		Fetches   int
 		Replaces  int
 		Resets    int
+		Notifies  int
 	}{
 		"No session in context": {
 			DB:        &DBMock{},
@@ -440,6 +445,7 @@ func Test_Handler_UpdateAccessGroupMembers(t *testing.T) {
 			Fetches:  1,
 			Replaces: 1,
 			Resets:   1,
+			Notifies: 1,
 		},
 	}
 
@@ -448,8 +454,17 @@ func Test_Handler_UpdateAccessGroupMembers(t *testing.T) {
 			t.Parallel()
 
 			realtime := &ConnectionResetterMock{}
+			tree := &TreeNotifierMock{}
+			tags := &TagNotifierMock{}
 			maintainers := &MaintainersNotifierMock{}
-			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB, realtime: realtime, maintainers: maintainers}
+			hdl := Handler{
+				log:         slog.New(slog.DiscardHandler),
+				db:          c.DB,
+				realtime:    realtime,
+				tree:        tree,
+				tags:        tags,
+				maintainers: maintainers,
+			}
 			rec := serve(hdl.UpdateAccessGroupMembers, c.JSON, c.GroupID, c.NoSession)
 
 			assert.Equal(t, c.RespCode, rec.Code)
@@ -469,6 +484,12 @@ func Test_Handler_UpdateAccessGroupMembers(t *testing.T) {
 			rr := realtime.ResetConnectionsCalls()
 			require.Len(t, rr, c.Resets)
 
+			tt := tree.NotifyTreeChangeCalls()
+			require.Len(t, tt, c.Notifies)
+
+			tg := tags.NotifyTreeChangeCalls()
+			require.Len(t, tg, c.Notifies)
+
 			if c.RespCode != http.StatusNoContent {
 				if c.RespJSON != "" {
 					assert.JSONEq(t, c.RespJSON, rec.Body.String())
@@ -478,6 +499,8 @@ func Test_Handler_UpdateAccessGroupMembers(t *testing.T) {
 			}
 
 			assert.Zero(t, rec.Body.Len())
+			assert.Equal(t, "org1", tt[0].OrganizationID)
+			assert.Equal(t, "org1", tg[0].OrganizationID)
 			assert.Equal(t, _groupID, ff[0].ID)
 			assert.Equal(t, "org1", ff[0].OrganizationID)
 			assert.Equal(t, []string{"u1", "u2"}, ff[0].UserIDs)
@@ -500,6 +523,7 @@ func Test_Handler_DeleteAccessGroup(t *testing.T) {
 		Fetches   int
 		Deletes   int
 		Resets    int
+		Notifies  int
 	}{
 		"No session in context": {
 			DB:        &DBMock{},
@@ -550,6 +574,7 @@ func Test_Handler_DeleteAccessGroup(t *testing.T) {
 			Fetches:  1,
 			Deletes:  1,
 			Resets:   1,
+			Notifies: 1,
 		},
 	}
 
@@ -558,8 +583,17 @@ func Test_Handler_DeleteAccessGroup(t *testing.T) {
 			t.Parallel()
 
 			realtime := &ConnectionResetterMock{}
+			tree := &TreeNotifierMock{}
+			tags := &TagNotifierMock{}
 			maintainers := &MaintainersNotifierMock{}
-			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB, realtime: realtime, maintainers: maintainers}
+			hdl := Handler{
+				log:         slog.New(slog.DiscardHandler),
+				db:          c.DB,
+				realtime:    realtime,
+				tree:        tree,
+				tags:        tags,
+				maintainers: maintainers,
+			}
 			rec := serve(hdl.DeleteAccessGroup, "", c.GroupID, c.NoSession)
 
 			assert.Equal(t, c.RespCode, rec.Code)
@@ -579,6 +613,12 @@ func Test_Handler_DeleteAccessGroup(t *testing.T) {
 			rr := realtime.ResetConnectionsCalls()
 			require.Len(t, rr, c.Resets)
 
+			tt := tree.NotifyTreeChangeCalls()
+			require.Len(t, tt, c.Notifies)
+
+			tg := tags.NotifyTreeChangeCalls()
+			require.Len(t, tg, c.Notifies)
+
 			if c.RespJSON != "" {
 				assert.JSONEq(t, c.RespJSON, rec.Body.String())
 
@@ -586,6 +626,8 @@ func Test_Handler_DeleteAccessGroup(t *testing.T) {
 			}
 
 			assert.Zero(t, rec.Body.Len())
+			assert.Equal(t, "org1", tt[0].OrganizationID)
+			assert.Equal(t, "org1", tg[0].OrganizationID)
 			assert.Equal(t, _groupID, ff[0].ID)
 			assert.Equal(t, "org1", ff[0].OrganizationID)
 			assert.Empty(t, rr[0].DocumentIDs)
@@ -639,4 +681,20 @@ func Test_Handler_resetUserConnections(t *testing.T) {
 			assert.Contains(t, buf.String(), c.Log)
 		})
 	}
+}
+
+func Test_Handler_notifyListChange(t *testing.T) {
+	tree := &TreeNotifierMock{}
+	tags := &TagNotifierMock{}
+	hdl := Handler{tree: tree, tags: tags}
+
+	hdl.notifyListChange("org1")
+
+	tt := tree.NotifyTreeChangeCalls()
+	require.Len(t, tt, 1)
+	assert.Equal(t, "org1", tt[0].OrganizationID)
+
+	tg := tags.NotifyTreeChangeCalls()
+	require.Len(t, tg, 1)
+	assert.Equal(t, "org1", tg[0].OrganizationID)
 }

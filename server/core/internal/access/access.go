@@ -329,6 +329,91 @@ func (s Subtree) AllowsDelete(c Caller) error {
 	return nil
 }
 
+// Index represents the access rules of every document in an
+// organization.
+type Index struct {
+	// Parents specifies the parent of each document, invalid for a
+	// top-level one.
+	Parents map[xid.ID]null.Value[xid.ID]
+
+	// Rules specifies the rules of each document that owns them, keyed by
+	// the document's id.
+	Rules map[xid.ID]Rules
+}
+
+// RoleFor returns the role the caller holds on a document. The rules of
+// the document or of its nearest ancestor with rules decide. Without any,
+// the document is hidden from everyone but owners, as FetchDocumentRules
+// has it. A document outside the index is hidden, and so is one in a
+// parent cycle that holds no rules.
+func (ix Index) RoleFor(id xid.ID, c Caller) Role {
+	// a cycle never reaches a top-level document, so the walk stops once
+	// it has taken more steps than there are documents.
+	for range len(ix.Parents) {
+		parentID, ok := ix.Parents[id]
+		if !ok {
+			return RoleHidden
+		}
+
+		if rules, ok := ix.Rules[id]; ok {
+			return rules.RoleFor(c)
+		}
+
+		if !parentID.Valid {
+			return Rules{Everyone: RoleHidden}.RoleFor(c)
+		}
+
+		id = parentID.V
+	}
+
+	return RoleHidden
+}
+
+// Viewable returns the documents the caller can view and the ones hidden
+// from them.
+func (ix Index) Viewable(c Caller) ([]xid.ID, []xid.ID) {
+	var visible, hidden []xid.ID
+
+	for id := range ix.Parents {
+		if ix.RoleFor(id, c) == RoleHidden {
+			hidden = append(hidden, id)
+			continue
+		}
+
+		visible = append(visible, id)
+	}
+
+	return visible, hidden
+}
+
+// Shown returns the role of every document the caller is shown: each one
+// they can view, and each hidden ancestor of those as RoleHidden, so a
+// tree can still place them.
+func (ix Index) Shown(c Caller) map[xid.ID]Role {
+	res := make(map[xid.ID]Role, len(ix.Parents))
+
+	for id := range ix.Parents {
+		role := ix.RoleFor(id, c)
+		if role == RoleHidden {
+			continue
+		}
+
+		res[id] = role
+
+		// an ancestor already in the result has its own ancestors there
+		// too, so the walk stops at it.
+		for parentID := ix.Parents[id]; parentID.Valid; parentID = ix.Parents[parentID.V] {
+			if _, ok := res[parentID.V]; ok {
+				break
+			}
+
+			res[parentID.V] = RoleHidden
+		}
+	}
+
+	return res
+}
+
 // Caller represents the member whose access is decided.
 type Caller struct {
 	// UserID specifies the member's user id.

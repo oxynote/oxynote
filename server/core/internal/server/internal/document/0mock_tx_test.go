@@ -14,6 +14,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/file"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
+	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/rs/xid"
@@ -62,6 +63,9 @@ var _ Tx = &TxMock{}
 //			DetachDocumentHooksByBranchIDFunc: func(ctx context.Context, branchID xid.ID, organizationID string) error {
 //				panic("mock out the DetachDocumentHooksByBranchID method")
 //			},
+//			FetchAccessIndexFunc: func(ctx context.Context, organizationID string) (access.Index, error) {
+//				panic("mock out the FetchAccessIndex method")
+//			},
 //			FetchBranchReviewersFunc: func(ctx context.Context, branchID xid.ID, organizationID string) ([]documentCore.BranchReviewer, error) {
 //				panic("mock out the FetchBranchReviewers method")
 //			},
@@ -107,6 +111,9 @@ var _ Tx = &TxMock{}
 //			FetchInheritingDocumentIDsFunc: func(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error) {
 //				panic("mock out the FetchInheritingDocumentIDs method")
 //			},
+//			FetchOrganizationMemberRoleFunc: func(ctx context.Context, organizationID string, userID string) (org.Role, error) {
+//				panic("mock out the FetchOrganizationMemberRole method")
+//			},
 //			FetchOrganizationSlugFunc: func(ctx context.Context, organizationID string) (string, error) {
 //				panic("mock out the FetchOrganizationSlug method")
 //			},
@@ -118,6 +125,9 @@ var _ Tx = &TxMock{}
 //			},
 //			FetchTagTreeFunc: func(ctx context.Context, organizationID string, userID string) (tag.Summaries, error) {
 //				panic("mock out the FetchTagTree method")
+//			},
+//			FetchUserAccessGroupIDsFunc: func(ctx context.Context, userID string, organizationID string) ([]xid.ID, error) {
+//				panic("mock out the FetchUserAccessGroupIDs method")
 //			},
 //			InsertBranchReviewerFunc: func(ctx context.Context, reviewer documentCore.BranchReviewer) (bool, error) {
 //				panic("mock out the InsertBranchReviewer method")
@@ -219,6 +229,9 @@ type TxMock struct {
 	// DetachDocumentHooksByBranchIDFunc mocks the DetachDocumentHooksByBranchID method.
 	DetachDocumentHooksByBranchIDFunc func(ctx context.Context, branchID xid.ID, organizationID string) error
 
+	// FetchAccessIndexFunc mocks the FetchAccessIndex method.
+	FetchAccessIndexFunc func(ctx context.Context, organizationID string) (access.Index, error)
+
 	// FetchBranchReviewersFunc mocks the FetchBranchReviewers method.
 	FetchBranchReviewersFunc func(ctx context.Context, branchID xid.ID, organizationID string) ([]documentCore.BranchReviewer, error)
 
@@ -264,6 +277,9 @@ type TxMock struct {
 	// FetchInheritingDocumentIDsFunc mocks the FetchInheritingDocumentIDs method.
 	FetchInheritingDocumentIDsFunc func(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
 
+	// FetchOrganizationMemberRoleFunc mocks the FetchOrganizationMemberRole method.
+	FetchOrganizationMemberRoleFunc func(ctx context.Context, organizationID string, userID string) (org.Role, error)
+
 	// FetchOrganizationSlugFunc mocks the FetchOrganizationSlug method.
 	FetchOrganizationSlugFunc func(ctx context.Context, organizationID string) (string, error)
 
@@ -275,6 +291,9 @@ type TxMock struct {
 
 	// FetchTagTreeFunc mocks the FetchTagTree method.
 	FetchTagTreeFunc func(ctx context.Context, organizationID string, userID string) (tag.Summaries, error)
+
+	// FetchUserAccessGroupIDsFunc mocks the FetchUserAccessGroupIDs method.
+	FetchUserAccessGroupIDsFunc func(ctx context.Context, userID string, organizationID string) ([]xid.ID, error)
 
 	// InsertBranchReviewerFunc mocks the InsertBranchReviewer method.
 	InsertBranchReviewerFunc func(ctx context.Context, reviewer documentCore.BranchReviewer) (bool, error)
@@ -443,6 +462,13 @@ type TxMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
+		// FetchAccessIndex holds details about calls to the FetchAccessIndex method.
+		FetchAccessIndex []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
 		// FetchBranchReviewers holds details about calls to the FetchBranchReviewers method.
 		FetchBranchReviewers []struct {
 			// Ctx is the ctx argument value.
@@ -574,6 +600,15 @@ type TxMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
+		// FetchOrganizationMemberRole holds details about calls to the FetchOrganizationMemberRole method.
+		FetchOrganizationMemberRole []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+			// UserID is the userID argument value.
+			UserID string
+		}
 		// FetchOrganizationSlug holds details about calls to the FetchOrganizationSlug method.
 		FetchOrganizationSlug []struct {
 			// Ctx is the ctx argument value.
@@ -611,6 +646,15 @@ type TxMock struct {
 			OrganizationID string
 			// UserID is the userID argument value.
 			UserID string
+		}
+		// FetchUserAccessGroupIDs holds details about calls to the FetchUserAccessGroupIDs method.
+		FetchUserAccessGroupIDs []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// UserID is the userID argument value.
+			UserID string
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
 		}
 		// InsertBranchReviewer holds details about calls to the InsertBranchReviewer method.
 		InsertBranchReviewer []struct {
@@ -798,6 +842,7 @@ type TxMock struct {
 	lockDeleteDocumentBranchByID            sync.RWMutex
 	lockDeleteDocumentCommentsByBranchID    sync.RWMutex
 	lockDetachDocumentHooksByBranchID       sync.RWMutex
+	lockFetchAccessIndex                    sync.RWMutex
 	lockFetchBranchReviewers                sync.RWMutex
 	lockFetchDocument                       sync.RWMutex
 	lockFetchDocumentBranchViews            sync.RWMutex
@@ -813,10 +858,12 @@ type TxMock struct {
 	lockFetchDocumentUnsafeByBranchID       sync.RWMutex
 	lockFetchDocumentsByBranchIDs           sync.RWMutex
 	lockFetchInheritingDocumentIDs          sync.RWMutex
+	lockFetchOrganizationMemberRole         sync.RWMutex
 	lockFetchOrganizationSlug               sync.RWMutex
 	lockFetchRecentlyViewedDocuments        sync.RWMutex
 	lockFetchSubtreeAccess                  sync.RWMutex
 	lockFetchTagTree                        sync.RWMutex
+	lockFetchUserAccessGroupIDs             sync.RWMutex
 	lockInsertBranchReviewer                sync.RWMutex
 	lockInsertDocument                      sync.RWMutex
 	lockInsertDocumentActivityEntries       sync.RWMutex
@@ -1325,6 +1372,46 @@ func (mock *TxMock) DetachDocumentHooksByBranchIDCalls() []struct {
 	mock.lockDetachDocumentHooksByBranchID.RLock()
 	calls = mock.calls.DetachDocumentHooksByBranchID
 	mock.lockDetachDocumentHooksByBranchID.RUnlock()
+	return calls
+}
+
+// FetchAccessIndex calls FetchAccessIndexFunc.
+func (mock *TxMock) FetchAccessIndex(ctx context.Context, organizationID string) (access.Index, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		OrganizationID: organizationID,
+	}
+	mock.lockFetchAccessIndex.Lock()
+	mock.calls.FetchAccessIndex = append(mock.calls.FetchAccessIndex, callInfo)
+	mock.lockFetchAccessIndex.Unlock()
+	if mock.FetchAccessIndexFunc == nil {
+		var (
+			indexOut access.Index
+			errOut   error
+		)
+		return indexOut, errOut
+	}
+	return mock.FetchAccessIndexFunc(ctx, organizationID)
+}
+
+// FetchAccessIndexCalls gets all the calls that were made to FetchAccessIndex.
+// Check the length with:
+//
+//	len(mockedTx.FetchAccessIndexCalls())
+func (mock *TxMock) FetchAccessIndexCalls() []struct {
+	Ctx            context.Context
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		OrganizationID string
+	}
+	mock.lockFetchAccessIndex.RLock()
+	calls = mock.calls.FetchAccessIndex
+	mock.lockFetchAccessIndex.RUnlock()
 	return calls
 }
 
@@ -1980,6 +2067,50 @@ func (mock *TxMock) FetchInheritingDocumentIDsCalls() []struct {
 	return calls
 }
 
+// FetchOrganizationMemberRole calls FetchOrganizationMemberRoleFunc.
+func (mock *TxMock) FetchOrganizationMemberRole(ctx context.Context, organizationID string, userID string) (org.Role, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		OrganizationID string
+		UserID         string
+	}{
+		Ctx:            ctx,
+		OrganizationID: organizationID,
+		UserID:         userID,
+	}
+	mock.lockFetchOrganizationMemberRole.Lock()
+	mock.calls.FetchOrganizationMemberRole = append(mock.calls.FetchOrganizationMemberRole, callInfo)
+	mock.lockFetchOrganizationMemberRole.Unlock()
+	if mock.FetchOrganizationMemberRoleFunc == nil {
+		var (
+			roleOut org.Role
+			errOut  error
+		)
+		return roleOut, errOut
+	}
+	return mock.FetchOrganizationMemberRoleFunc(ctx, organizationID, userID)
+}
+
+// FetchOrganizationMemberRoleCalls gets all the calls that were made to FetchOrganizationMemberRole.
+// Check the length with:
+//
+//	len(mockedTx.FetchOrganizationMemberRoleCalls())
+func (mock *TxMock) FetchOrganizationMemberRoleCalls() []struct {
+	Ctx            context.Context
+	OrganizationID string
+	UserID         string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		OrganizationID string
+		UserID         string
+	}
+	mock.lockFetchOrganizationMemberRole.RLock()
+	calls = mock.calls.FetchOrganizationMemberRole
+	mock.lockFetchOrganizationMemberRole.RUnlock()
+	return calls
+}
+
 // FetchOrganizationSlug calls FetchOrganizationSlugFunc.
 func (mock *TxMock) FetchOrganizationSlug(ctx context.Context, organizationID string) (string, error) {
 	callInfo := struct {
@@ -2157,6 +2288,50 @@ func (mock *TxMock) FetchTagTreeCalls() []struct {
 	mock.lockFetchTagTree.RLock()
 	calls = mock.calls.FetchTagTree
 	mock.lockFetchTagTree.RUnlock()
+	return calls
+}
+
+// FetchUserAccessGroupIDs calls FetchUserAccessGroupIDsFunc.
+func (mock *TxMock) FetchUserAccessGroupIDs(ctx context.Context, userID string, organizationID string) ([]xid.ID, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		UserID         string
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		UserID:         userID,
+		OrganizationID: organizationID,
+	}
+	mock.lockFetchUserAccessGroupIDs.Lock()
+	mock.calls.FetchUserAccessGroupIDs = append(mock.calls.FetchUserAccessGroupIDs, callInfo)
+	mock.lockFetchUserAccessGroupIDs.Unlock()
+	if mock.FetchUserAccessGroupIDsFunc == nil {
+		var (
+			iDsOut []xid.ID
+			errOut error
+		)
+		return iDsOut, errOut
+	}
+	return mock.FetchUserAccessGroupIDsFunc(ctx, userID, organizationID)
+}
+
+// FetchUserAccessGroupIDsCalls gets all the calls that were made to FetchUserAccessGroupIDs.
+// Check the length with:
+//
+//	len(mockedTx.FetchUserAccessGroupIDsCalls())
+func (mock *TxMock) FetchUserAccessGroupIDsCalls() []struct {
+	Ctx            context.Context
+	UserID         string
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		UserID         string
+		OrganizationID string
+	}
+	mock.lockFetchUserAccessGroupIDs.RLock()
+	calls = mock.calls.FetchUserAccessGroupIDs
+	mock.lockFetchUserAccessGroupIDs.RUnlock()
 	return calls
 }
 
