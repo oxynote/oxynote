@@ -13,7 +13,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook/processor"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
 	"github.com/stretchr/testify/assert"
@@ -108,7 +107,7 @@ func Test_listHooks_Info(t *testing.T) {
 
 	info := listHooks{}.Info()
 
-	assert.Equal(t, Traits{Group: GroupHooks, Role: org.RoleMember}, info.Traits)
+	assert.Equal(t, Traits{Group: GroupHooks}, info.Traits)
 
 	assert.Equal(t, NameListHooks, info.Name)
 	assert.NotEmpty(t, info.Description)
@@ -181,7 +180,7 @@ func Test_createHook_Info(t *testing.T) {
 
 	info := createHook{}.Info()
 
-	assert.Equal(t, Traits{Write: true, Group: GroupHooks, Role: org.RoleOwner}, info.Traits)
+	assert.Equal(t, Traits{Write: true, Group: GroupHooks}, info.Traits)
 
 	assert.Equal(t, NameCreateHook, info.Name)
 	assert.NotEmpty(t, info.Description)
@@ -275,6 +274,11 @@ func Test_createHook_Summary(t *testing.T) {
 		Result string
 		Err    error
 	}{
+		"Error returned by Input.AllowsDocumentRole": {
+			Input: refuseEditor(stubHookInput()),
+			Tool:  createHook{docTarget: docTarget{DocumentID: _testDocID, BranchID: _stubMainBranchID}, Settings: scheduled},
+			Err:   assert.AnError,
+		},
 		"Hook on the document": {
 			Input:  stubHookInput(),
 			Tool:   createHook{docTarget: docTarget{DocumentID: _testDocID, BranchID: _stubMainBranchID}, Settings: scheduled},
@@ -386,7 +390,7 @@ func Test_updateHook_Info(t *testing.T) {
 
 	info := updateHook{}.Info()
 
-	assert.Equal(t, Traits{Write: true, Overwrites: true, Group: GroupHooks, Role: org.RoleOwner}, info.Traits)
+	assert.Equal(t, Traits{Write: true, Overwrites: true, Group: GroupHooks}, info.Traits)
 
 	assert.Equal(t, NameUpdateHook, info.Name)
 	assert.NotEmpty(t, info.Description)
@@ -449,6 +453,11 @@ func Test_updateHook_Summary(t *testing.T) {
 		Result string
 		Err    error
 	}{
+		"Error returned by Input.AllowsDocumentRole": {
+			Input: refuseEditor(stubHookInput()),
+			Tool:  updateHook{hookRef: ref},
+			Err:   assert.AnError,
+		},
 		"New settings": {
 			Input:  stubHookInput(),
 			Tool:   updateHook{hookRef: ref, Settings: json.RawMessage(`{"type":"scheduled-reminder","schedule":"` + _stubSchedule + `"}`)},
@@ -646,7 +655,7 @@ func Test_deleteHook_Info(t *testing.T) {
 
 	info := deleteHook{}.Info()
 
-	assert.Equal(t, Traits{Write: true, Destructive: true, Group: GroupHooks, Role: org.RoleOwner}, info.Traits)
+	assert.Equal(t, Traits{Write: true, Destructive: true, Group: GroupHooks}, info.Traits)
 
 	assert.Equal(t, NameDeleteHook, info.Name)
 	assert.NotEmpty(t, info.Description)
@@ -662,6 +671,10 @@ func Test_deleteHook_Summary(t *testing.T) {
 		Result string
 		Err    error
 	}{
+		"Error returned by Input.AllowsDocumentRole": {
+			Input: refuseEditor(stubHookInput()),
+			Err:   assert.AnError,
+		},
 		"Error returned by Input.FetchHook": {
 			Input: &InputMock{
 				FetchHookFunc: func(xid.ID, xid.ID) (*hook.Hook, error) { return nil, assert.AnError },

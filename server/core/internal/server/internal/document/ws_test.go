@@ -92,21 +92,20 @@ func Test_Handler_NotifyTreeChange(t *testing.T) {
 	}
 }
 
-// stubViewerRules lets only u1 view every document.
-func stubViewerRules(context.Context, xid.ID, string) (access.Rules, error) {
-	return access.Rules{
-		Everyone: access.RoleHidden,
-		Grants: []access.Grant{{
-			Subject: access.Subject{Type: access.SubjectUser, ID: "u1"},
-			Role:    access.RoleViewer,
-		}},
+// stubViewerCheck lets only u1 view every document.
+func stubViewerCheck(context.Context, string, xid.ID) (func(string) (bool, error), error) {
+	return func(userID string) (bool, error) {
+		return userID == "u1", nil
 	}, nil
 }
 
 func Test_Handler_BindReviewersChange(t *testing.T) {
 	t.Parallel()
 
-	hdl := &Handler{log: slog.New(slog.DiscardHandler), db: &DBMock{FetchDocumentRulesFunc: stubViewerRules}}
+	hdl := &Handler{
+		log:    slog.New(slog.DiscardHandler),
+		access: &AccessManagerMock{NewViewerCheckFunc: stubViewerCheck},
+	}
 
 	tpc := &wsMock.Topic{}
 
@@ -139,43 +138,46 @@ func Test_Handler_BindMetadataChange(t *testing.T) {
 
 	cc := map[string]struct {
 		DB                      *DBMock
+		Access                  *AccessManagerMock
 		Published               int
 		FetchDocumentBranches   int
 		FetchDocumentByBranchID int
 		Viewer                  bool
 		Log                     string
 	}{
-		"Error returned by DB.FetchDocumentRules": {
-			DB: &DBMock{
-				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
-					return access.Rules{}, assert.AnError
+		"Error returned by AccessManager.FetchDocumentRole": {
+			DB: &DBMock{},
+			Access: &AccessManagerMock{
+				FetchDocumentRoleFunc: func(context.Context, string, string, xid.ID) (access.Role, error) {
+					return "", assert.AnError
 				},
 			},
 			Log: "cannot fetch document role",
 		},
 		"Unknown document": {
-			DB: &DBMock{
-				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
-					return access.Rules{}, sql.ErrNoRows
+			DB: &DBMock{},
+			Access: &AccessManagerMock{
+				FetchDocumentRoleFunc: func(context.Context, string, string, xid.ID) (access.Role, error) {
+					return "", sql.ErrNoRows
 				},
 			},
 		},
 		"Subscriber no longer a member": {
-			DB: &DBMock{
-				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (org.Role, error) {
-					return "", sql.ErrNoRows
+			DB: &DBMock{},
+			Access: &AccessManagerMock{
+				FetchDocumentRoleFunc: func(context.Context, string, string, xid.ID) (access.Role, error) {
+					return "", org.ErrForbidden
 				},
-				FetchDocumentRulesFunc: stubViewerRules,
 			},
 		},
 		"Subscriber the document is hidden from": {
-			DB: &DBMock{
-				FetchDocumentRulesFunc: stubRules(access.RoleHidden),
+			DB: &DBMock{},
+			Access: &AccessManagerMock{
+				FetchDocumentRoleFunc: stubDocumentRole(access.RoleHidden),
 			},
 		},
 		"Error returned by DB.FetchDocumentBranches": {
 			DB: &DBMock{
-				FetchDocumentRulesFunc: stubViewerRules,
 				FetchDocumentBranchesFunc: func(context.Context, xid.ID, string) ([]documentCore.BranchSummary, error) {
 					return nil, errors.New("boom")
 				},
@@ -185,7 +187,6 @@ func Test_Handler_BindMetadataChange(t *testing.T) {
 		},
 		"Error returned by DB.FetchDocumentByBranchID skips the branch": {
 			DB: &DBMock{
-				FetchDocumentRulesFunc: stubViewerRules,
 				FetchDocumentBranchesFunc: func(context.Context, xid.ID, string) ([]documentCore.BranchSummary, error) {
 					return []documentCore.BranchSummary{{BranchID: _branchID}, {BranchID: _branchID2}}, nil
 				},
@@ -204,7 +205,6 @@ func Test_Handler_BindMetadataChange(t *testing.T) {
 		},
 		"Initial state sync publishes each branch": {
 			DB: &DBMock{
-				FetchDocumentRulesFunc: stubViewerRules,
 				FetchDocumentBranchesFunc: func(context.Context, xid.ID, string) ([]documentCore.BranchSummary, error) {
 					return []documentCore.BranchSummary{{BranchID: _branchID}, {BranchID: _branchID2}}, nil
 				},
@@ -225,9 +225,24 @@ func Test_Handler_BindMetadataChange(t *testing.T) {
 
 			var buf bytes.Buffer
 
+			am := c.Access
+			if am == nil {
+				am = &AccessManagerMock{
+					FetchDocumentRoleFunc: stubDocumentRole(access.RoleViewer),
+				}
+			}
+
+			// the subscriber passes the publish filter only as a viewer.
+			am.NewViewerCheckFunc = func(context.Context, string, xid.ID) (func(string) (bool, error), error) {
+				return func(string) (bool, error) {
+					return c.Viewer, nil
+				}, nil
+			}
+
 			hdl := &Handler{
-				log: slog.New(slog.NewTextHandler(&buf, nil)),
-				db:  c.DB,
+				log:    slog.New(slog.NewTextHandler(&buf, nil)),
+				db:     c.DB,
+				access: am,
 			}
 
 			// deliver the OnSub callback immediately with a subscriber
@@ -242,6 +257,12 @@ func Test_Handler_BindMetadataChange(t *testing.T) {
 			require.NotNil(t, hdl.metadata.changeCallback)
 
 			assert.Len(t, tpc.OnSubCalls(), 1)
+
+			rr := am.FetchDocumentRoleCalls()
+			require.Len(t, rr, 1)
+			assert.Equal(t, "u1", rr[0].UserID)
+			assert.Equal(t, "org1", rr[0].OrganizationID)
+			assert.Equal(t, _documentID, rr[0].DocumentID)
 
 			if c.Log == "" {
 				assert.NotContains(t, buf.String(), "cannot fetch document role")

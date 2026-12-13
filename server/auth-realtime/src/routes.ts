@@ -711,22 +711,26 @@ export function createRoutes({
 			return c.json({ error: "invalid token" }, 401)
 		}
 
-		let role: string | null
+		let member: boolean
 
 		try {
 			if (!(await store.hasOAuthConsent(clientId, userId))) {
 				return c.json({ error: "consent revoked" }, 401)
 			}
 
-			// read per request rather than from the token, so a role
-			// change applies to the next tool call.
-			role = await store.memberRole(userId, organizationId)
+			// read per request rather than from the token, so a member
+			// who leaves loses access on the next tool call.
+			member =
+				(await store.memberRole(
+					userId,
+					organizationId,
+				)) !== null
 		} catch (err) {
 			Sentry.captureException(err)
 			return c.json({ error: "token validation failed" }, 500)
 		}
 
-		if (role === null) {
+		if (!member) {
 			return c.json(
 				{ error: "not an organization member" },
 				401,
@@ -736,7 +740,6 @@ export function createRoutes({
 		return c.json({
 			userId,
 			organizationId,
-			role,
 			clientId,
 			scopes,
 			expiresAt: payload.exp,

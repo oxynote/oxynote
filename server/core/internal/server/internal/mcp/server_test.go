@@ -8,7 +8,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 	toolsMock "github.com/oxynote/oxynote/server/core/internal/assistant/tools/_mock"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -65,14 +64,12 @@ func Test_Handler_server(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Role                   org.Role
 		Scopes                 []string
 		Names                  []string
 		Check                  func(t *testing.T, defs map[string]map[string]any)
 		FetchDocumentTreeCalls int
 	}{
 		"No scopes lists nothing": {
-			Role:   org.RoleMember,
 			Scopes: []string{},
 			Names:  []string{},
 		},
@@ -80,7 +77,6 @@ func Test_Handler_server(t *testing.T) {
 		// tool's prose, the tool's argument schema, and the annotations a
 		// client gates calls on.
 		"Read scope lists the read tools": {
-			Role:   org.RoleMember,
 			Scopes: []string{ScopeDocumentRead},
 			Names:  _readToolNames,
 			Check: func(t *testing.T, defs map[string]map[string]any) {
@@ -116,12 +112,10 @@ func Test_Handler_server(t *testing.T) {
 			FetchDocumentTreeCalls: 1,
 		},
 		"Write scope lists the write tools": {
-			Role:   org.RoleOwner,
 			Scopes: []string{ScopeDocumentWrite},
 			Names:  _writeToolNames,
 		},
 		"Both document scopes list every document and tag tool and no data-source tool": {
-			Role:                   org.RoleOwner,
 			Scopes:                 []string{ScopeDocumentRead, ScopeDocumentWrite},
 			Names:                  slices.Concat(_readToolNames, _writeToolNames),
 			FetchDocumentTreeCalls: 1,
@@ -129,7 +123,6 @@ func Test_Handler_server(t *testing.T) {
 		// a data-source tool reaches the wire as a read that reaches
 		// outside Oxynote.
 		"Data-source scope lists only the data-source tools": {
-			Role:   org.RoleMember,
 			Scopes: []string{ScopeDataSourceRead},
 			Names:  _dataSourceToolNames,
 			Check: func(t *testing.T, defs map[string]map[string]any) {
@@ -154,22 +147,12 @@ func Test_Handler_server(t *testing.T) {
 				assert.Equal(t, true, ann["openWorldHint"])
 			},
 		},
-		// a member's token may carry the write scope, but the role
-		// decides: only the member's own variable values are offered, so
-		// a call to any other write fails as an unknown tool.
-		"Member with every scope lists only the member's writes": {
-			Role:                   org.RoleMember,
+		"Every scope lists every tool": {
 			Scopes:                 []string{ScopeDocumentRead, ScopeDocumentWrite, ScopeDataSourceRead},
-			Names:                  slices.Concat(_readToolNames, _dataSourceToolNames, []string{"set_variable_value"}),
+			Names:                  slices.Concat(_readToolNames, _writeToolNames, _dataSourceToolNames),
 			FetchDocumentTreeCalls: 1,
 		},
-		"Unknown role lists no tools": {
-			Role:   "viewer",
-			Scopes: []string{ScopeDocumentWrite},
-			Names:  []string{},
-		},
 		"Read and data-source scopes list both groups": {
-			Role:                   org.RoleMember,
 			Scopes:                 []string{ScopeDocumentRead, ScopeDataSourceRead},
 			Names:                  slices.Concat(_readToolNames, _dataSourceToolNames),
 			FetchDocumentTreeCalls: 1,
@@ -181,12 +164,12 @@ func Test_Handler_server(t *testing.T) {
 			t.Parallel()
 
 			man := &ManagerMock{
-				ToolSetFunc: func(_ string, _ activity.Actor, role org.Role) *tools.Set {
-					return stubSet(&toolsMock.DB{}, role)
+				ToolSetFunc: func(string, activity.Actor) *tools.Set {
+					return stubSet(&toolsMock.DB{}, &toolsMock.AccessManager{})
 				},
 			}
 			db := &DBMock{}
-			hdl := prepHandler(t, stubRoleSession(t, c.Scopes, c.Role), man, db)
+			hdl := prepHandler(t, stubSession(t, c.Scopes), man, db, &AccessManagerMock{})
 
 			code, payload := rpc(t, hdl, `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`)
 			require.Equal(t, http.StatusOK, code)
@@ -227,7 +210,6 @@ func Test_Handler_server(t *testing.T) {
 			for _, call := range toolSetCalls {
 				assert.Equal(t, "org1", call.OrgID)
 				assert.Equal(t, activity.MCPActor("user1", "client1"), call.Actor)
-				assert.Equal(t, c.Role, call.Role)
 			}
 
 			calls := db.FetchDocumentTreeCalls()

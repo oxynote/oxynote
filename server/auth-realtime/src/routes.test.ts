@@ -1382,39 +1382,15 @@ describe("createRoutes", () => {
 			})
 		})
 
+		// the membership is read per request, so a member who leaves
+		// loses access on the next tool call rather than the next token.
 		it("describes the session behind a valid token", async ({
 			expect,
 		}) => {
 			const { privateKey, jwks } = await mcpKeys()
 			const auth = stubAuth()
 			auth.api.getJwks.mockResolvedValue(jwks)
-			const { app } = build({
-				auth,
-			})
-			const token = await mcpToken(privateKey)
-			const res = await app.request(
-				"/internal/mcp/session",
-				bearer(token),
-			)
-
-			expect(res.status).toBe(200)
-			expect(await res.json()).toMatchObject({
-				userId: "user-1",
-				organizationId: "org-1",
-				role: "member",
-				clientId: "client-1",
-				scopes: ["documents:read", "documents:write"],
-			})
-		})
-
-		// the role is read per request, so a change applies to the next
-		// tool call rather than to the next token.
-		it("reports the member's current role", async ({ expect }) => {
-			const { privateKey, jwks } = await mcpKeys()
-			const auth = stubAuth()
-			auth.api.getJwks.mockResolvedValue(jwks)
 			const store = stubStore()
-			store.memberRole.mockResolvedValue("owner")
 			const { app } = build({ auth, store })
 			const token = await mcpToken(privateKey)
 			const res = await app.request(
@@ -1422,16 +1398,22 @@ describe("createRoutes", () => {
 				bearer(token),
 			)
 
+			const body: unknown = await res.json()
+
 			expect(res.status).toBe(200)
-			expect(await res.json()).toMatchObject({
-				role: "owner",
+			expect(body).toMatchObject({
+				userId: "user-1",
+				organizationId: "org-1",
+				clientId: "client-1",
+				scopes: ["documents:read", "documents:write"],
 			})
+			expect(body).not.toHaveProperty("role")
 			expect.soft(store.memberRole.mock.calls).toEqual([
 				["user-1", "org-1"],
 			])
 		})
 
-		it("answers 500 when the role lookup fails", async ({
+		it("answers 500 when the membership lookup fails", async ({
 			expect,
 		}) => {
 			const { privateKey, jwks } = await mcpKeys()

@@ -24,6 +24,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
+	"github.com/oxynote/oxynote/server/core/pkg/logutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
 )
@@ -94,6 +95,9 @@ type Deps struct {
 	// write tools (create/delete/move).
 	db DB
 
+	// access decides what the user may see and do.
+	access AccessManager
+
 	// search is the full-text index behind search_documents.
 	search Searcher
 
@@ -119,6 +123,9 @@ type Deps struct {
 	// applier is the edit client for content mutations and the
 	// rename/set-icon ops that must propagate to connected editors.
 	applier EditApplier
+
+	// realtime drops the editor connections a move changes the role of.
+	realtime ConnectionResetter
 
 	// tree notifies tree-change subscribers after the assistant
 	// mutates the document tree.
@@ -153,6 +160,7 @@ type Deps struct {
 func NewDeps(
 	log *slog.Logger,
 	db DB,
+	accessMan AccessManager,
 	searcher Searcher,
 	searchQueue SearchQueue,
 	runners DataSourceRunners,
@@ -161,6 +169,7 @@ func NewDeps(
 	hookMan HookManager,
 	variableMan VariableManager,
 	applier EditApplier,
+	realtime ConnectionResetter,
 	tree TreeNotifier,
 	tags TagNotifier,
 	maintainers MaintainersNotifier,
@@ -176,6 +185,7 @@ func NewDeps(
 			"user_id", actor.UserID.String,
 		),
 		db:              db,
+		access:          accessMan,
 		search:          searcher,
 		searchQueue:     searchQueue,
 		runners:         runners,
@@ -184,6 +194,7 @@ func NewDeps(
 		hookMan:         hookMan,
 		variableMan:     variableMan,
 		applier:         applier,
+		realtime:        realtime,
 		tree:            tree,
 		tags:            tags,
 		maintainers:     maintainers,
@@ -219,19 +230,19 @@ type input struct {
 	branches map[xid.ID]*document.Document
 }
 
-// HasRole reports whether the user holds at least the given role now. A
-// user who is no longer a member holds none.
-func (i *input) HasRole(least org.Role) (bool, error) {
-	role, err := i.db.FetchOrganizationMemberRole(i.ctx, i.orgID, i.UserID())
+// IsMember reports whether the user is still a member of the
+// organisation.
+func (i *input) IsMember() (bool, error) {
+	err := i.access.AllowsRole(i.ctx, i.UserID(), i.orgID, org.RoleMember)
 	if err != nil {
-		if errutil.IsNotFound(err) {
+		if errors.Is(err, org.ErrForbidden) {
 			return false, nil
 		}
 
-		return false, fmt.Errorf("fetching the member role: %w", err)
+		return false, fmt.Errorf("checking membership: %w", err)
 	}
 
-	return role.AtLeast(least), nil
+	return true, nil
 }
 
 // Context returns the context of the call being served.
@@ -254,10 +265,15 @@ func (i *input) ReadToolOutput(path string) (string, error) {
 	return i.offload.Read(i.ctx, path)
 }
 
-// SearchDocumentBlocks returns at most limit blocks of the
-// organisation's documents whose text matches the query.
+// SearchDocumentBlocks returns at most limit blocks of the documents the
+// user can view whose text matches the query.
 func (i *input) SearchDocumentBlocks(query string, limit int) ([]search.Block, error) {
-	return i.search.SearchDocumentBlocks(i.ctx, i.orgID, query, limit)
+	visible, hidden, err := i.access.FetchViewableDocuments(i.ctx, i.UserID(), i.orgID)
+	if err != nil {
+		return nil, fmt.Errorf("fetching viewable documents: %w", err)
+	}
+
+	return i.search.SearchDocumentBlocks(i.ctx, i.orgID, query, search.NewDocumentFilter(visible, hidden), limit)
 }
 
 // FetchDataSource returns the data source the id names. The lookup is
@@ -321,10 +337,13 @@ func (i *input) DataSourceRunner(id xid.ID) (datasource.Runner, error) {
 }
 
 // FetchDocument returns the document on its default branch. An id naming
-// nothing in the session's organisation is reported as such rather
-// than in the driver's own words, which say nothing a caller can act
-// on.
+// nothing the user can view is reported as such rather than in the
+// driver's own words, which say nothing a caller can act on.
 func (i *input) FetchDocument(documentID xid.ID) (*document.Document, error) {
+	if err := i.AllowsDocumentRole(documentID, access.RoleViewer); err != nil {
+		return nil, err
+	}
+
 	doc, err := i.db.FetchDocument(i.ctx, documentID, i.orgID, document.DefaultBranch)
 	if err != nil {
 		if errutil.IsNotFound(err) {
@@ -337,9 +356,103 @@ func (i *input) FetchDocument(documentID xid.ID) (*document.Document, error) {
 	return doc, nil
 }
 
+// AllowsDocumentRole checks that the user holds at least the given role on
+// the document. A document hidden from them is unknown, like one that
+// does not exist.
+func (i *input) AllowsDocumentRole(documentID xid.ID, least access.Role) error {
+	err := i.access.AllowsDocumentRole(i.ctx, i.UserID(), i.orgID, documentID, least)
+	if err != nil {
+		if errutil.IsNotFound(err) {
+			return i.unknownDocumentError(documentID)
+		}
+
+		if errors.Is(err, access.ErrInsufficientRole) {
+			return fmt.Errorf("document %s needs the %s role: %w; ask one of its admins for it", documentID, least, err)
+		}
+
+		return err
+	}
+
+	return nil
+}
+
+// AllowsDocumentCreating checks that the user may add a document under the
+// parent, which needs the editor role on it. A parent hidden from them is
+// unknown, like one that does not exist.
+func (i *input) AllowsDocumentCreating(parentID xid.ID) error {
+	err := i.access.AllowsDocumentRole(i.ctx, i.UserID(), i.orgID, parentID, access.RoleEditor)
+	if err != nil {
+		if errutil.IsNotFound(err) {
+			return fmt.Errorf("parent %s: %w", parentID, _errUnknownParent)
+		}
+
+		if errors.Is(err, access.ErrInsufficientRole) {
+			return fmt.Errorf("adding a document under %s needs the editor role on it: %w; ask one of its admins for it", parentID, err)
+		}
+
+		return err
+	}
+
+	return nil
+}
+
+// AllowsDocumentMoving checks that the user may move the document under the
+// parent. Under the same parent it needs the editor role on the document. Under
+// a new parent it needs the admin role on the document and the editor role on
+// the parent, and at the top level only the admin role. A parent hidden from
+// them is unknown, like one that does not exist.
+func (i *input) AllowsDocumentMoving(doc *document.Document, parentID null.Value[xid.ID]) error {
+	err := i.access.AllowsDocumentMoving(i.ctx, i.UserID(), i.orgID, doc.ID, doc.ParentID, parentID)
+	switch {
+	case err == nil:
+		return nil
+	case errutil.IsNotFound(err):
+		return fmt.Errorf("new parent %s: %w", parentID.V, _errUnknownParent)
+	case !errors.Is(err, access.ErrInsufficientRole):
+		return err
+	case doc.ParentID == parentID:
+		return fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", doc.ID, err)
+	case !parentID.Valid:
+		return fmt.Errorf("moving a document to the top level needs the admin role on it: %w; ask one of its admins for it", err)
+	default:
+		return fmt.Errorf("moving a document needs the admin role on it and the editor role on its new parent: %w; ask their admins for them", err)
+	}
+}
+
+// AllowsDocumentDeleting checks that the user may delete the document together
+// with everything below it.
+func (i *input) AllowsDocumentDeleting(documentID xid.ID) error {
+	err := i.access.AllowsDocumentDeleting(i.ctx, i.UserID(), i.orgID, documentID)
+	if err != nil {
+		if errors.Is(err, access.ErrRestrictedSubtree) {
+			return fmt.Errorf("%w; ask one of them or an owner to delete it", err)
+		}
+
+		return err
+	}
+
+	return nil
+}
+
+// AllowsResourceManaging checks that the user owns the organisation or manages
+// the resource.
+func (i *input) AllowsResourceManaging(resource access.Resource) error {
+	err := i.access.AllowsResourceManaging(i.ctx, i.UserID(), i.orgID, resource)
+	if err != nil {
+		if errors.Is(err, access.ErrForbiddenResource) {
+			return fmt.Errorf("%s: %w; ask an owner to make you one of their managers", resource, err)
+		}
+
+		return err
+	}
+
+	return nil
+}
+
 // unknownDocumentError returns the error for a document_id that names
 // no document. A branch id is an easy slip, since the two look alike. So when
-// the id names a branch, the error names its document instead.
+// the id names a branch of a document the user can view, the error names
+// that document instead.
 func (i *input) unknownDocumentError(id xid.ID) error {
 	doc, err := i.db.FetchDocumentByBranchID(i.ctx, id, i.orgID)
 	if err != nil {
@@ -348,6 +461,15 @@ func (i *input) unknownDocumentError(id xid.ID) error {
 		}
 
 		return fmt.Errorf("fetching branch: %w", err)
+	}
+
+	err = i.access.AllowsDocumentRole(i.ctx, i.UserID(), i.orgID, doc.ID, access.RoleViewer)
+	if err != nil {
+		if errutil.IsNotFound(err) {
+			return ErrUnknownDocument
+		}
+
+		return err
 	}
 
 	return branchAsDocumentError{
@@ -362,6 +484,10 @@ func (i *input) unknownDocumentError(id xid.ID) error {
 func (i *input) FetchBranch(documentID, branchID xid.ID) (*document.Document, error) {
 	if doc, ok := i.branches[branchID]; ok && doc.ID == documentID {
 		return doc, nil
+	}
+
+	if err := i.AllowsDocumentRole(documentID, access.RoleViewer); err != nil {
+		return nil, err
 	}
 
 	doc, err := i.db.FetchDocumentByBranchID(i.ctx, branchID, i.orgID)
@@ -522,7 +648,7 @@ func (i *input) baseKey(branchID xid.ID) string {
 // any depth. A document that is not in the tree has none, which is what
 // a caller asking about a missing id should hear.
 func (i *input) DescendantCount(id xid.ID) (int, error) {
-	tree, err := i.FetchDocumentTree()
+	tree, err := i.db.FetchDocumentTree(i.ctx, i.orgID)
 	if err != nil {
 		return 0, fmt.Errorf("fetching document tree: %w", err)
 	}
@@ -536,10 +662,26 @@ func (i *input) DescendantCount(id xid.ID) (int, error) {
 	return 0, nil
 }
 
-// FetchDocumentTree returns every document in the organisation as a nested
-// summary tree.
+// FetchDocumentTree returns the documents the user is shown as a nested
+// summary tree, each with the user's role. A hidden one that holds a
+// shown one is a placeholder with its name only.
 func (i *input) FetchDocumentTree() (document.Summaries, error) {
-	return i.db.FetchDocumentTree(i.ctx, i.orgID)
+	tree, err := i.db.FetchDocumentTree(i.ctx, i.orgID)
+	if err != nil {
+		return nil, err
+	}
+
+	roles, err := i.access.FetchDocumentRoles(i.ctx, i.UserID(), i.orgID)
+	if err != nil {
+		return nil, fmt.Errorf("fetching document roles: %w", err)
+	}
+
+	return tree.Shown(roles), nil
+}
+
+// FetchDocumentRole returns the role the user holds on the document.
+func (i *input) FetchDocumentRole(documentID xid.ID) (access.Role, error) {
+	return i.access.FetchDocumentRole(i.ctx, i.UserID(), i.orgID, documentID)
 }
 
 // FetchBranchesByDocument returns every branch of the organisation's
@@ -559,28 +701,25 @@ func (i *input) FetchBranchesByDocument() (map[xid.ID][]document.BranchSummary, 
 	return out, nil
 }
 
-// FetchDocumentChildren returns the direct children of parentID. A
-// parent the organisation does not have is refused rather than listed as
-// childless; only an empty listing needs the check.
+// FetchDocumentChildren returns the direct children of parentID the user
+// is shown, as FetchDocumentTree shows them. A parent the user is not
+// shown is refused rather than listed as childless.
 func (i *input) FetchDocumentChildren(parentID null.Value[xid.ID]) (document.Summaries, error) {
+	roles, err := i.access.FetchDocumentRoles(i.ctx, i.UserID(), i.orgID)
+	if err != nil {
+		return nil, fmt.Errorf("fetching document roles: %w", err)
+	}
+
+	if _, ok := roles[parentID.V]; !ok {
+		return nil, fmt.Errorf("parent %s: %w", parentID.V, ErrUnknownDocument)
+	}
+
 	children, err := i.db.FetchDocumentTreeByDocumentParentID(i.ctx, parentID, i.orgID)
 	if err != nil {
 		return nil, err
 	}
 
-	if len(children) > 0 {
-		return children, nil
-	}
-
-	if cerr := i.db.CheckDocumentExists(i.ctx, parentID.V, i.orgID); cerr != nil {
-		if errutil.IsNotFound(cerr) {
-			return nil, fmt.Errorf("parent %s: %w", parentID.V, ErrUnknownDocument)
-		}
-
-		return nil, fmt.Errorf("checking parent: %w", cerr)
-	}
-
-	return children, nil
+	return children.Shown(roles), nil
 }
 
 // CreateDocument inserts the document, its first history entry, a copy
@@ -588,12 +727,8 @@ func (i *input) FetchDocumentChildren(parentID null.Value[xid.ID]) (document.Sum
 // checking the parent exists.
 func (i *input) CreateDocument(doc document.Document) error {
 	if doc.ParentID.Valid {
-		if err := i.db.CheckDocumentExists(i.ctx, doc.ParentID.V, i.orgID); err != nil {
-			if errutil.IsNotFound(err) {
-				return fmt.Errorf("parent %s: %w", doc.ParentID.V, _errUnknownParent)
-			}
-
-			return fmt.Errorf("checking parent: %w", err)
+		if err := i.AllowsDocumentCreating(doc.ParentID.V); err != nil {
+			return err
 		}
 	}
 
@@ -654,6 +789,10 @@ func (i *input) DeleteDocument(id xid.ID) error {
 		return err
 	}
 
+	if err := i.AllowsDocumentDeleting(id); err != nil {
+		return err
+	}
+
 	tx, err := sqlutil.BeginTx[Tx](i.ctx, i.db)
 	if err != nil {
 		return err
@@ -685,18 +824,15 @@ func (i *input) DeleteDocument(id xid.ID) error {
 	return nil
 }
 
-// MoveDocument re-parents the document. It refuses a missing parent and
-// a parent inside the document's own subtree.
+// MoveDocument re-parents the document. It refuses a move the user may
+// not make, a missing parent and a parent inside the document's own
+// subtree.
 func (i *input) MoveDocument(doc *document.Document, parentID null.Value[xid.ID]) error {
-	if parentID.Valid { //nolint:nestif // the branching is sequential and readable
-		if err := i.db.CheckDocumentExists(i.ctx, parentID.V, i.orgID); err != nil {
-			if errutil.IsNotFound(err) {
-				return fmt.Errorf("new parent %s: %w", parentID.V, _errUnknownParent)
-			}
+	if err := i.AllowsDocumentMoving(doc, parentID); err != nil {
+		return err
+	}
 
-			return fmt.Errorf("checking parent: %w", err)
-		}
-
+	if parentID.Valid {
 		cycle, err := i.db.CheckDocumentCycle(i.ctx, doc.ID, parentID.V, i.orgID)
 		if err != nil {
 			return fmt.Errorf("checking parent: %w", err)
@@ -716,6 +852,7 @@ func (i *input) MoveDocument(doc *document.Document, parentID null.Value[xid.ID]
 	// parent's maintainers.
 	if doc.ParentID != parentID {
 		i.notifyTagTreeChange()
+		i.resetConnections(doc.ID)
 
 		if i.maintainers != nil {
 			i.maintainers.NotifyMaintainersChange(i.ctx, i.orgID, doc.ID)
@@ -725,6 +862,23 @@ func (i *input) MoveDocument(doc *document.Document, parentID null.Value[xid.ID]
 	i.notifyTreeChange()
 
 	return nil
+}
+
+// resetConnections drops the connections to a moved document and to every
+// document that follows its rules, so each one learns its new role. The
+// move has landed, so a failure is only logged.
+func (i *input) resetConnections(documentID xid.ID) {
+	ctx := context.WithoutCancel(i.ctx)
+
+	ids, err := i.db.FetchInheritingDocumentIDs(ctx, documentID, i.orgID)
+	if err != nil {
+		logutil.Critical(i.log, err).Error("cannot fetch the documents whose connections to reset")
+		return
+	}
+
+	if err = i.realtime.ResetConnections(ctx, ids, nil); err != nil {
+		logutil.Critical(i.log, err).Error("cannot reset document connections")
+	}
 }
 
 // RenameDocument sets the document's name and icon through the realtime
@@ -760,6 +914,15 @@ func (i *input) Warn(msg string, attrs ...slog.Attr) {
 		append([]slog.Attr{slog.String("tool", string(i.name))}, attrs...)...)
 }
 
+// AllowsBranchWriting checks that the document's branch takes writes.
+func (i *input) AllowsBranchWriting(doc *document.Document) error {
+	if doc.Protected {
+		return i.protectedBranchError(doc)
+	}
+
+	return nil
+}
+
 // protectedBranchError returns the refusal of a write to a protected
 // branch, naming the branches that take writes, if any.
 func (i *input) protectedBranchError(doc *document.Document) error {
@@ -785,11 +948,15 @@ func (i *input) ApplyEdit(documentID, branchID xid.ID, ops []edit.Operation) err
 		return fmt.Errorf("fetching document: %w", err)
 	}
 
+	if err = i.AllowsDocumentRole(documentID, access.RoleEditor); err != nil {
+		return err
+	}
+
 	// Node applies the batch to the live Y.Doc even on a protected
 	// branch and only refuses the persist, so the edit would show and
 	// then vanish. It is refused here instead.
-	if doc.Protected {
-		return i.protectedBranchError(doc)
+	if err = i.AllowsBranchWriting(doc); err != nil {
+		return err
 	}
 
 	res, err := i.applier.Apply(
@@ -844,14 +1011,25 @@ func (i *input) notifyTreeChange() {
 // with the documents whose default branch carries it and whether the
 // session's user hides it.
 func (i *input) FetchTagTree() (tag.Summaries, error) {
-	return i.db.FetchTagTree(i.ctx, i.orgID, i.UserID())
+	tree, err := i.db.FetchTagTree(i.ctx, i.orgID, i.UserID())
+	if err != nil {
+		return nil, err
+	}
+
+	roles, err := i.access.FetchDocumentRoles(i.ctx, i.UserID(), i.orgID)
+	if err != nil {
+		return nil, fmt.Errorf("fetching document roles: %w", err)
+	}
+
+	return tree.Shown(roles), nil
 }
 
-// FetchTag returns the tag the id names, with the documents carrying it. The
+// FetchTag returns the tag the id names, with every document carrying it,
+// hidden ones included, so a delete card counts every page it changes. The
 // tree is the one read that carries a tag's name, colour and documents
 // together, so a lookup walks it rather than asking for a second shape.
 func (i *input) FetchTag(tagID xid.ID) (*tag.Summary, error) {
-	tree, err := i.FetchTagTree()
+	tree, err := i.db.FetchTagTree(i.ctx, i.orgID, i.UserID())
 	if err != nil {
 		return nil, fmt.Errorf("fetching tags: %w", err)
 	}
@@ -937,12 +1115,20 @@ func (i *input) FetchVariable(variableID xid.ID) (*variable.Entry, error) {
 // CreateVariableGroup creates a variable group at the end of the
 // organisation's groups.
 func (i *input) CreateVariableGroup(inp variable.GroupCreateInput) (*variable.Group, error) {
+	if err := i.AllowsResourceManaging(access.ResourceVariables); err != nil {
+		return nil, err
+	}
+
 	return i.variableMan.CreateGroup(i.ctx, inp, i.orgID, i.UserID())
 }
 
 // UpdateVariableGroup renames and/or recolours the variable group the id
 // names.
 func (i *input) UpdateVariableGroup(groupID xid.ID, inp variable.GroupUpdateInput) error {
+	if err := i.AllowsResourceManaging(access.ResourceVariables); err != nil {
+		return err
+	}
+
 	if err := i.variableMan.UpdateGroup(i.ctx, groupID, inp, i.orgID); err != nil {
 		if errutil.IsNotFound(err) {
 			return fmt.Errorf("variable group %s: %w", groupID, ErrUnknownVariableGroup)
@@ -956,6 +1142,10 @@ func (i *input) UpdateVariableGroup(groupID xid.ID, inp variable.GroupUpdateInpu
 
 // DeleteVariableGroup deletes the empty variable group the id names.
 func (i *input) DeleteVariableGroup(groupID xid.ID) error {
+	if err := i.AllowsResourceManaging(access.ResourceVariables); err != nil {
+		return err
+	}
+
 	if err := i.variableMan.DeleteGroup(i.ctx, groupID, i.orgID); err != nil {
 		if errutil.IsNotFound(err) {
 			return fmt.Errorf("variable group %s: %w", groupID, ErrUnknownVariableGroup)
@@ -969,6 +1159,10 @@ func (i *input) DeleteVariableGroup(groupID xid.ID) error {
 
 // CreateVariable creates a variable at the end of its group.
 func (i *input) CreateVariable(inp variable.Input) (*variable.Variable, error) {
+	if err := i.AllowsResourceManaging(access.ResourceVariables); err != nil {
+		return nil, err
+	}
+
 	v, err := i.variableMan.CreateVariable(i.ctx, inp, i.orgID, i.UserID())
 	if err != nil {
 		if errutil.IsNotFound(err) {
@@ -984,6 +1178,10 @@ func (i *input) CreateVariable(inp variable.Input) (*variable.Variable, error) {
 // UpdateVariable replaces the definition of the variable the id names. A
 // not-found names the group when it is the group that is missing.
 func (i *input) UpdateVariable(variableID xid.ID, inp variable.Input) error {
+	if err := i.AllowsResourceManaging(access.ResourceVariables); err != nil {
+		return err
+	}
+
 	err := i.variableMan.UpdateVariable(i.ctx, variableID, inp, i.orgID)
 	if err == nil {
 		return nil
@@ -1003,6 +1201,10 @@ func (i *input) UpdateVariable(variableID xid.ID, inp variable.Input) error {
 // DeleteVariable deletes the variable the id names, with its options and
 // every user's value.
 func (i *input) DeleteVariable(variableID xid.ID) error {
+	if err := i.AllowsResourceManaging(access.ResourceVariables); err != nil {
+		return err
+	}
+
 	if err := i.variableMan.DeleteVariable(i.ctx, variableID, i.orgID); err != nil {
 		if errutil.IsNotFound(err) {
 			return fmt.Errorf("variable %s: %w", variableID, ErrUnknownVariable)
@@ -1030,6 +1232,10 @@ func (i *input) SetVariableValue(variableID xid.ID, value string) error {
 // SetVariableDefault sets the default of the variable the id names, the
 // value everyone without their own sees.
 func (i *input) SetVariableDefault(variableID xid.ID, value string) error {
+	if err := i.AllowsResourceManaging(access.ResourceVariables); err != nil {
+		return err
+	}
+
 	if err := i.variableMan.SetDefaultValue(i.ctx, variableID, value, i.orgID); err != nil {
 		if errutil.IsNotFound(err) {
 			return fmt.Errorf("variable %s: %w", variableID, ErrUnknownVariable)
@@ -1065,6 +1271,10 @@ func (i *input) FetchBranchTags(documentID, branchID xid.ID) ([]tag.Tag, error) 
 // name the organisation already uses is refused in the repository's own
 // words, which name the clash.
 func (i *input) CreateTag(t tag.Tag) error {
+	if err := i.AllowsResourceManaging(access.ResourceTags); err != nil {
+		return err
+	}
+
 	if err := i.db.InsertTag(i.ctx, t); err != nil {
 		return err
 	}
@@ -1076,6 +1286,10 @@ func (i *input) CreateTag(t tag.Tag) error {
 
 // UpdateTag renames and/or recolours the tag the id names.
 func (i *input) UpdateTag(tagID xid.ID, inp tag.UpdateInput) error {
+	if err := i.AllowsResourceManaging(access.ResourceTags); err != nil {
+		return err
+	}
+
 	t, err := i.db.FetchTag(i.ctx, tagID, i.orgID)
 	if err != nil {
 		if errutil.IsNotFound(err) {
@@ -1106,6 +1320,10 @@ func (i *input) UpdateTag(tagID xid.ID, inp tag.UpdateInput) error {
 // DeleteTag removes the tag the id names together with every assignment
 // of it.
 func (i *input) DeleteTag(tagID xid.ID) error {
+	if err := i.AllowsResourceManaging(access.ResourceTags); err != nil {
+		return err
+	}
+
 	if err := i.db.DeleteTag(i.ctx, tagID, i.orgID); err != nil {
 		if errutil.IsNotFound(err) {
 			return fmt.Errorf("tag %s: %w", tagID, ErrUnknownTag)
@@ -1125,6 +1343,10 @@ func (i *input) DeleteTag(tagID xid.ID) error {
 func (i *input) AssignTag(documentID, branchID, tagID xid.ID) error {
 	doc, err := i.FetchBranch(documentID, branchID)
 	if err != nil {
+		return err
+	}
+
+	if err = i.AllowsDocumentRole(documentID, access.RoleEditor); err != nil {
 		return err
 	}
 
@@ -1174,6 +1396,10 @@ func (i *input) UnassignTag(documentID, branchID, tagID xid.ID) error {
 		return err
 	}
 
+	if err = i.AllowsDocumentRole(documentID, access.RoleEditor); err != nil {
+		return err
+	}
+
 	if err = doc.AllowsDocumentChange(); err != nil {
 		return i.protectedBranchError(doc)
 	}
@@ -1214,6 +1440,10 @@ func (i *input) UnassignTag(documentID, branchID, tagID xid.ID) error {
 // tags, which are then rewritten in the resulting order. The position is
 // a 0-based index into the display order, and one outside it is refused.
 func (i *input) MoveTag(tagID xid.ID, sortIndex int) error {
+	if err := i.AllowsResourceManaging(access.ResourceTags); err != nil {
+		return err
+	}
+
 	tree, err := i.FetchTagTree()
 	if err != nil {
 		return fmt.Errorf("fetching tags: %w", err)
@@ -1278,6 +1508,10 @@ func (i *input) FetchHooks(documentID, branchID xid.ID) ([]hook.Hook, error) {
 // document that was deleted and left it behind, is refused as unknown to
 // the one addressed.
 func (i *input) FetchHook(documentID, hookID xid.ID) (*hook.Hook, error) {
+	if err := i.AllowsDocumentRole(documentID, access.RoleViewer); err != nil {
+		return nil, err
+	}
+
 	hk, err := i.db.FetchDocumentHook(i.ctx, hookID, i.orgID)
 	if err != nil {
 		if errutil.IsNotFound(err) {
@@ -1301,6 +1535,10 @@ func (i *input) FetchHook(documentID, hookID xid.ID) (*hook.Hook, error) {
 func (i *input) CreateHook(documentID, branchID xid.ID, blockUID string, tp hook.Type, settings processor.Settings) (*hook.Hook, error) {
 	doc, err := i.FetchBranch(documentID, branchID)
 	if err != nil {
+		return nil, err
+	}
+
+	if err = i.AllowsDocumentRole(documentID, access.RoleEditor); err != nil {
 		return nil, err
 	}
 
@@ -1345,6 +1583,10 @@ func (i *input) CreateHook(documentID, branchID xid.ID, blockUID string, tp hook
 // UpdateHook replaces the hook's settings and resets its triggered flag and
 // state, as a fresh hook with those settings would have them.
 func (i *input) UpdateHook(hk *hook.Hook, settings processor.Settings) error {
+	if err := i.AllowsDocumentRole(hk.DocumentID.V, access.RoleEditor); err != nil {
+		return err
+	}
+
 	updated, err := i.hookMan.UpdateHook(i.ctx, hk.ID, hk.DocumentID.V, i.orgID, hook.UpdateInput{Settings: settings}, i.actor)
 	if err != nil {
 		return err
@@ -1358,6 +1600,10 @@ func (i *input) UpdateHook(hk *hook.Hook, settings processor.Settings) error {
 // ResetHook restores the hook's triggered flag and state, keeping its
 // settings.
 func (i *input) ResetHook(hk *hook.Hook) error {
+	if err := i.AllowsDocumentRole(hk.DocumentID.V, access.RoleEditor); err != nil {
+		return err
+	}
+
 	reset, err := i.hookMan.ResetHook(i.ctx, hk.ID, hk.DocumentID.V, i.orgID, i.actor)
 	if err != nil {
 		return err
@@ -1372,6 +1618,10 @@ func (i *input) ResetHook(hk *hook.Hook) error {
 // removes its row. A hook on a protected branch stays, as the manager
 // would keep it, and the error names the branches that take changes.
 func (i *input) DeleteHook(hk *hook.Hook) error {
+	if err := i.AllowsDocumentRole(hk.DocumentID.V, access.RoleEditor); err != nil {
+		return err
+	}
+
 	if hk.BranchID.Valid {
 		doc, err := i.FetchBranch(hk.DocumentID.V, hk.BranchID.V)
 		if err != nil {
@@ -1446,16 +1696,11 @@ type DB interface {
 	HookDB
 }
 
-// MemberDB is the membership a chat checks before each message and the
-// member role a write checks before it runs.
+// MemberDB is the membership a chat checks before each message.
 type MemberDB interface {
 	// CheckOrganizationMember should report whether a user is a member
 	// of an organization.
 	CheckOrganizationMember(ctx context.Context, organizationID, userID string) (bool, error)
-
-	// FetchOrganizationMemberRole should retrieve the role a user holds
-	// in an organization.
-	FetchOrganizationMemberRole(ctx context.Context, organizationID, userID string) (org.Role, error)
 }
 
 // DocumentDB is the document tree, its branches and their content as
@@ -1494,15 +1739,14 @@ type DocumentDB interface {
 	// update_document.
 	UpdateDocumentParentID(ctx context.Context, id xid.ID, parentID null.Value[xid.ID], organizationID string) error
 
-	// CheckDocumentExists should report whether the document exists in
-	// the given org. Used by update_document to validate the new
-	// parent before issuing UPDATE.
-	CheckDocumentExists(ctx context.Context, id xid.ID, organizationID string) error
-
 	// CheckDocumentCycle should report whether making parentID the parent
 	// of id would create a cycle in the document tree. Used by
 	// update_document to reject self and descendant parents.
 	CheckDocumentCycle(ctx context.Context, id, parentID xid.ID, organizationID string) (bool, error)
+
+	// FetchInheritingDocumentIDs should retrieve the IDs of a document
+	// and of every document below it that follows the same rules.
+	FetchInheritingDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
 }
 
 // DataSourceDB is the organisation's data sources as the tools look
@@ -1686,8 +1930,70 @@ type VariableManager interface {
 //go:generate ../../../scripts/codegen/mock -t both Searcher searcher
 type Searcher interface {
 	// SearchDocumentBlocks should return blocks whose text matches the
-	// query, scoped to the organization and capped at limit hits.
-	SearchDocumentBlocks(ctx context.Context, organizationID, query string, limit int) ([]search.Block, error)
+	// query, scoped to the organization and the documents df lets
+	// through, capped at limit hits.
+	SearchDocumentBlocks(ctx context.Context, organizationID, query string, df search.DocumentFilter, limit int) ([]search.Block, error)
+}
+
+// AccessManager decides what the user may see and do.
+//
+//go:generate ../../../scripts/codegen/mock -t both AccessManager access_manager
+type AccessManager interface {
+	AccessChecker
+	DocumentAccessChecker
+	AccessReader
+}
+
+// AccessChecker checks what the user may do in the organisation.
+type AccessChecker interface {
+	// AllowsRole should check that a user holds at least the given role
+	// in an organization, refusing a lower role or a former member with
+	// org.ErrForbidden.
+	AllowsRole(ctx context.Context, userID, organizationID string, least org.Role) error
+
+	// AllowsResourceManaging should check that a member owns the organization
+	// or manages the given resource.
+	AllowsResourceManaging(ctx context.Context, userID, organizationID string, resource access.Resource) error
+}
+
+// DocumentAccessChecker checks what the user may do to documents.
+type DocumentAccessChecker interface {
+	// AllowsDocumentRole should check that a member holds at least the given
+	// role on a document. A document hidden from them is not found.
+	AllowsDocumentRole(ctx context.Context, userID, organizationID string, documentID xid.ID, least access.Role) error
+
+	// AllowsDocumentMoving should check that a member may place a document
+	// under the given parent.
+	AllowsDocumentMoving(ctx context.Context, userID, organizationID string, documentID xid.ID, from, to null.Value[xid.ID]) error
+
+	// AllowsDocumentDeleting should check that a member may delete a document
+	// together with everything below it.
+	AllowsDocumentDeleting(ctx context.Context, userID, organizationID string, documentID xid.ID) error
+}
+
+// AccessReader reads the roles the user holds on documents.
+type AccessReader interface {
+	// FetchDocumentRole should return the role a member holds on a
+	// document.
+	FetchDocumentRole(ctx context.Context, userID, organizationID string, documentID xid.ID) (access.Role, error)
+
+	// FetchDocumentRoles should return the role of every document a
+	// member is shown.
+	FetchDocumentRoles(ctx context.Context, userID, organizationID string) (map[xid.ID]access.Role, error)
+
+	// FetchViewableDocuments should return the documents a member can
+	// view and the ones hidden from them.
+	FetchViewableDocuments(ctx context.Context, userID, organizationID string) ([]xid.ID, []xid.ID, error)
+}
+
+// ConnectionResetter drops the editor connections of documents. The
+// realtime client satisfies it.
+//
+//go:generate ../../../scripts/codegen/mock -t both ConnectionResetter connection_resetter
+type ConnectionResetter interface {
+	// ResetConnections should drop every connection to the given
+	// documents and every connection of the given users.
+	ResetConnections(ctx context.Context, documentIDs []xid.ID, userIDs []string) error
 }
 
 // TreeNotifier tells connected clients to refresh the document tree.

@@ -4,10 +4,10 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/edit"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/markup"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/rs/xid"
 )
 
@@ -93,7 +93,7 @@ type insertBlocks struct {
 func (insertBlocks) Info() Info {
 	return Info{
 		Name:        NameInsertBlocks,
-		Traits:      Traits{Write: true, Role: org.RoleOwner},
+		Traits:      Traits{Write: true},
 		Description: "Insert new blocks, written as XML, at a document's start or end or beside the block reference_block_uid names. Returns the ids of the written blocks, in the order of the XML. Every element is a new block, so leave out id, and use replace_blocks to change existing ones. A <metrics> or <logs> goes in a <grid>, beside one of its blocks or as a new grid. A block not allowed where it lands is refused, naming what that place takes.",
 		Properties: map[string]any{
 			"document_id":         map[string]any{"type": "string", "description": _documentIDDescription},
@@ -140,6 +140,10 @@ func (ib insertBlocks) Summary(inp DescribeInput) (ActionSummary, error) {
 	doc, err := inp.FetchBranch(ib.DocumentID, ib.BranchID)
 	if err != nil {
 		return ActionSummary{}, fmt.Errorf("fetching document: %w", err)
+	}
+
+	if err = inp.AllowsDocumentRole(doc.ID, access.RoleEditor); err != nil {
+		return ActionSummary{}, err
 	}
 
 	if nw, ok := ib.findNestedInsert(doc); ok {
@@ -248,7 +252,7 @@ type replaceBlocks struct {
 func (replaceBlocks) Info() Info {
 	return Info{
 		Name:        NameReplaceBlocks,
-		Traits:      Traits{Write: true, Overwrites: true, Role: org.RoleOwner},
+		Traits:      Traits{Write: true, Overwrites: true},
 		Description: "Replace one block with the blocks in content, in the XML insert_blocks describes. Returns the ids of the written blocks, in the order of the XML. Start from the block's current XML: read it with get_document, with block_uid to narrow the read, or reuse what you wrote since your last get_document of the branch, matched to the ids the write returned. Then edit it and send it back. Keep the id of every element that stays, so it keeps its comments, hooks and files, and unchanged content stays as stored. An element without an id is new. An id from outside the replaced block is refused, and so is a <grid>.",
 		Properties: map[string]any{
 			"document_id": map[string]any{"type": "string", "description": _documentIDDescription},
@@ -282,6 +286,10 @@ func (rb replaceBlocks) Summary(inp DescribeInput) (ActionSummary, error) {
 	doc, err := inp.FetchBranch(rb.DocumentID, rb.BranchID)
 	if err != nil {
 		return ActionSummary{}, fmt.Errorf("fetching document: %w", err)
+	}
+
+	if err = inp.AllowsDocumentRole(doc.ID, access.RoleEditor); err != nil {
+		return ActionSummary{}, err
 	}
 
 	if nw, ok := findNestedWrite(rb.docTarget, doc, rb.BlockUID, rb.Content, markup.PositionInstead); ok {
@@ -409,7 +417,7 @@ type deleteBlock struct {
 func (deleteBlock) Info() Info {
 	return Info{
 		Name:        NameDeleteBlock,
-		Traits:      Traits{Write: true, Destructive: true, Role: org.RoleOwner},
+		Traits:      Traits{Write: true, Destructive: true},
 		Description: "Delete one block by id, with everything nested inside it. Returns {deleted: id}. Its comments, hooks and files go with it and cannot be restored. So to reorder blocks, use move_block instead, and to give a block new content, use replace_blocks.",
 		Properties: map[string]any{
 			"document_id": map[string]any{"type": "string", "description": _documentIDDescription},
@@ -438,6 +446,10 @@ func (db deleteBlock) Summary(inp DescribeInput) (ActionSummary, error) {
 	doc, err := inp.FetchBranch(db.DocumentID, db.BranchID)
 	if err != nil {
 		return ActionSummary{}, fmt.Errorf("fetching document: %w", err)
+	}
+
+	if err = inp.AllowsDocumentRole(doc.ID, access.RoleEditor); err != nil {
+		return ActionSummary{}, err
 	}
 
 	if nw, ok := findNestedWrite(db.docTarget, doc, db.BlockUID, "", markup.PositionInstead); ok {
@@ -502,7 +514,7 @@ type moveBlock struct {
 func (moveBlock) Info() Info {
 	return Info{
 		Name:        NameMoveBlock,
-		Traits:      Traits{Write: true, Role: org.RoleOwner},
+		Traits:      Traits{Write: true},
 		Description: "Move a block beside another block of the same document. It keeps its id and nested content, and with them its comments, hooks and files, which a delete and insert would lose. A block not allowed where it lands is refused.",
 		Properties: map[string]any{
 			"document_id": map[string]any{"type": "string", "description": _documentIDDescription},
@@ -559,6 +571,10 @@ func (mb moveBlock) Summary(inp DescribeInput) (ActionSummary, error) {
 	doc, err := inp.FetchBranch(mb.DocumentID, mb.BranchID)
 	if err != nil {
 		return ActionSummary{}, fmt.Errorf("fetching document: %w", err)
+	}
+
+	if err = inp.AllowsDocumentRole(doc.ID, access.RoleEditor); err != nil {
+		return ActionSummary{}, err
 	}
 
 	summary := fmt.Sprintf("Move a block %s another block in %s", mb.Position, doc.Title())

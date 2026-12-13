@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/guregu/null/v5"
-	"github.com/oxynote/oxynote/server/core/internal/org"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
@@ -141,7 +141,7 @@ func Test_listVariables_Info(t *testing.T) {
 
 	info := listVariables{}.Info()
 
-	assert.Equal(t, Traits{Group: GroupVariables, Role: org.RoleMember}, info.Traits)
+	assert.Equal(t, Traits{Group: GroupVariables}, info.Traits)
 	assert.Equal(t, NameListVariables, info.Name)
 	assert.NotEmpty(t, info.Description)
 	assert.Empty(t, info.Properties)
@@ -231,7 +231,7 @@ func Test_createVariableGroup_Info(t *testing.T) {
 
 	info := createVariableGroup{}.Info()
 
-	assert.Equal(t, Traits{Write: true, Group: GroupVariables, Role: org.RoleOwner}, info.Traits)
+	assert.Equal(t, Traits{Write: true, Group: GroupVariables}, info.Traits)
 	assert.Equal(t, NameCreateVariableGroup, info.Name)
 	assert.NotEmpty(t, info.Description)
 	assert.Equal(t, []string{"name", "color"}, info.Required)
@@ -277,10 +277,31 @@ func Test_createVariableGroup_Validate(t *testing.T) {
 func Test_createVariableGroup_Summary(t *testing.T) {
 	t.Parallel()
 
-	got, err := createVariableGroup{Name: "Deploys", ColorName: "orange"}.Summary(&InputMock{})
-	require.NoError(t, err)
+	cc := map[string]struct {
+		Input *InputMock
+		Err   error
+	}{
+		"Error returned by Input.AllowsResourceManaging": {
+			Input: refuseResource(&InputMock{}, access.ResourceVariables),
+			Err:   assert.AnError,
+		},
+		"Successful summary": {Input: &InputMock{}},
+	}
 
-	assert.Equal(t, ActionSummary{Tool: NameCreateVariableGroup, Summary: "Create variable group Deploys (orange)"}, got)
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := createVariableGroup{Name: "Deploys", ColorName: "orange"}.Summary(c.Input)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, ActionSummary{Tool: NameCreateVariableGroup, Summary: "Create variable group Deploys (orange)"}, got)
+		})
+	}
 }
 
 func Test_createVariableGroup_Exec(t *testing.T) {
@@ -338,7 +359,7 @@ func Test_updateVariableGroup_Info(t *testing.T) {
 
 	info := updateVariableGroup{}.Info()
 
-	assert.Equal(t, Traits{Write: true, Idempotent: true, Group: GroupVariables, Role: org.RoleOwner}, info.Traits)
+	assert.Equal(t, Traits{Write: true, Idempotent: true, Group: GroupVariables}, info.Traits)
 	assert.Equal(t, NameUpdateVariableGroup, info.Name)
 	assert.NotEmpty(t, info.Description)
 	assert.Equal(t, []string{"group_id"}, info.Required)
@@ -383,19 +404,26 @@ func Test_updateVariableGroup_Summary(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Input  *InputMock
-		Result string
-		Err    error
+		Input   *InputMock
+		Fetches int
+		Result  string
+		Err     error
 	}{
+		"Error returned by Input.AllowsResourceManaging": {
+			Input: refuseResource(stubVariableInput(), access.ResourceVariables),
+			Err:   assert.AnError,
+		},
 		"Error returned by Input.FetchVariableGroup": {
 			Input: &InputMock{
 				FetchVariableGroupFunc: func(xid.ID) (*variable.GroupTree, error) { return nil, assert.AnError },
 			},
-			Err: assert.AnError,
+			Fetches: 1,
+			Err:     assert.AnError,
 		},
 		"Rename and recolour": {
-			Input:  stubVariableInput(),
-			Result: `Rename variable group Environment to "Env" and set the colour of variable group Environment to orange`,
+			Input:   stubVariableInput(),
+			Fetches: 1,
+			Result:  `Rename variable group Environment to "Env" and set the colour of variable group Environment to orange`,
 		},
 	}
 
@@ -406,7 +434,7 @@ func Test_updateVariableGroup_Summary(t *testing.T) {
 			got, err := updateVariableGroup{GroupID: _testVariableGroupID, Name: "Env", ColorName: "orange"}.Summary(c.Input)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assert.Len(t, c.Input.FetchVariableGroupCalls(), 1)
+			assert.Len(t, c.Input.FetchVariableGroupCalls(), c.Fetches)
 
 			if err != nil {
 				return
@@ -489,7 +517,7 @@ func Test_deleteVariableGroup_Info(t *testing.T) {
 
 	info := deleteVariableGroup{}.Info()
 
-	assert.Equal(t, Traits{Write: true, Destructive: true, Group: GroupVariables, Role: org.RoleOwner}, info.Traits)
+	assert.Equal(t, Traits{Write: true, Destructive: true, Group: GroupVariables}, info.Traits)
 	assert.Equal(t, NameDeleteVariableGroup, info.Name)
 	assert.NotEmpty(t, info.Description)
 	assert.Equal(t, []string{"group_id"}, info.Required)
@@ -524,19 +552,26 @@ func Test_deleteVariableGroup_Summary(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Input  *InputMock
-		Result string
-		Err    error
+		Input   *InputMock
+		Fetches int
+		Result  string
+		Err     error
 	}{
+		"Error returned by Input.AllowsResourceManaging": {
+			Input: refuseResource(stubVariableInput(), access.ResourceVariables),
+			Err:   assert.AnError,
+		},
 		"Error returned by Input.FetchVariableGroup": {
 			Input: &InputMock{
 				FetchVariableGroupFunc: func(xid.ID) (*variable.GroupTree, error) { return nil, assert.AnError },
 			},
-			Err: assert.AnError,
+			Fetches: 1,
+			Err:     assert.AnError,
 		},
 		"Known group": {
-			Input:  stubVariableInput(),
-			Result: "Delete variable group Environment",
+			Input:   stubVariableInput(),
+			Fetches: 1,
+			Result:  "Delete variable group Environment",
 		},
 	}
 
@@ -547,7 +582,7 @@ func Test_deleteVariableGroup_Summary(t *testing.T) {
 			got, err := deleteVariableGroup{GroupID: _testVariableGroupID}.Summary(c.Input)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assert.Len(t, c.Input.FetchVariableGroupCalls(), 1)
+			assert.Len(t, c.Input.FetchVariableGroupCalls(), c.Fetches)
 
 			if err != nil {
 				return
@@ -601,7 +636,7 @@ func Test_createVariable_Info(t *testing.T) {
 
 	info := createVariable{}.Info()
 
-	assert.Equal(t, Traits{Write: true, Group: GroupVariables, Role: org.RoleOwner}, info.Traits)
+	assert.Equal(t, Traits{Write: true, Group: GroupVariables}, info.Traits)
 	assert.Equal(t, NameCreateVariable, info.Name)
 	assert.NotEmpty(t, info.Description)
 	assert.Equal(t, []string{"group_id", "key", "name", "type"}, info.Required)
@@ -658,19 +693,26 @@ func Test_createVariable_Summary(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Input  *InputMock
-		Result string
-		Err    error
+		Input   *InputMock
+		Fetches int
+		Result  string
+		Err     error
 	}{
+		"Error returned by Input.AllowsResourceManaging": {
+			Input: refuseResource(stubVariableInput(), access.ResourceVariables),
+			Err:   assert.AnError,
+		},
 		"Error returned by Input.FetchVariableGroup": {
 			Input: &InputMock{
 				FetchVariableGroupFunc: func(xid.ID) (*variable.GroupTree, error) { return nil, assert.AnError },
 			},
-			Err: assert.AnError,
+			Fetches: 1,
+			Err:     assert.AnError,
 		},
 		"Known group": {
-			Input:  stubVariableInput(),
-			Result: "Create text variable $release in Environment",
+			Input:   stubVariableInput(),
+			Fetches: 1,
+			Result:  "Create text variable $release in Environment",
 		},
 	}
 
@@ -681,7 +723,7 @@ func Test_createVariable_Summary(t *testing.T) {
 			got, err := createVariable{GroupID: _testVariableGroupID, Key: "release", Type: variable.TypeText}.Summary(c.Input)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assert.Len(t, c.Input.FetchVariableGroupCalls(), 1)
+			assert.Len(t, c.Input.FetchVariableGroupCalls(), c.Fetches)
 
 			if err != nil {
 				return
@@ -779,7 +821,7 @@ func Test_updateVariable_Info(t *testing.T) {
 
 	info := updateVariable{}.Info()
 
-	assert.Equal(t, Traits{Write: true, Overwrites: true, Idempotent: true, Group: GroupVariables, Role: org.RoleOwner}, info.Traits)
+	assert.Equal(t, Traits{Write: true, Overwrites: true, Idempotent: true, Group: GroupVariables}, info.Traits)
 	assert.Equal(t, NameUpdateVariable, info.Name)
 	assert.NotEmpty(t, info.Description)
 	assert.Equal(t, []string{"variable_id"}, info.Required)
@@ -829,27 +871,36 @@ func Test_updateVariable_Summary(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Input  *InputMock
-		Tool   updateVariable
-		Result string
-		Err    error
+		Input   *InputMock
+		Tool    updateVariable
+		Fetches int
+		Result  string
+		Err     error
 	}{
+		"Error returned by Input.AllowsResourceManaging": {
+			Input: refuseResource(stubVariableInput(), access.ResourceVariables),
+			Tool:  updateVariable{VariableID: _testVariableID, Name: "Zone"},
+			Err:   assert.AnError,
+		},
 		"Error returned by Input.FetchVariable": {
 			Input: &InputMock{
 				FetchVariableFunc: func(xid.ID) (*variable.Entry, error) { return nil, assert.AnError },
 			},
-			Tool: updateVariable{VariableID: _testVariableID, Name: "Zone"},
-			Err:  assert.AnError,
+			Tool:    updateVariable{VariableID: _testVariableID, Name: "Zone"},
+			Fetches: 1,
+			Err:     assert.AnError,
 		},
 		"Same type": {
-			Input:  stubVariableInput(),
-			Tool:   updateVariable{VariableID: _testVariableID, Type: variable.TypeList},
-			Result: "Update variable $region",
+			Input:   stubVariableInput(),
+			Tool:    updateVariable{VariableID: _testVariableID, Type: variable.TypeList},
+			Fetches: 1,
+			Result:  "Update variable $region",
 		},
 		"Type change": {
-			Input:  stubVariableInput(),
-			Tool:   updateVariable{VariableID: _testVariableID, Type: variable.TypeText},
-			Result: "Update variable $region and make it text, resetting everyone's value",
+			Input:   stubVariableInput(),
+			Tool:    updateVariable{VariableID: _testVariableID, Type: variable.TypeText},
+			Fetches: 1,
+			Result:  "Update variable $region and make it text, resetting everyone's value",
 		},
 	}
 
@@ -860,7 +911,7 @@ func Test_updateVariable_Summary(t *testing.T) {
 			got, err := c.Tool.Summary(c.Input)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assert.Len(t, c.Input.FetchVariableCalls(), 1)
+			assert.Len(t, c.Input.FetchVariableCalls(), c.Fetches)
 
 			if err != nil {
 				return
@@ -1082,7 +1133,7 @@ func Test_deleteVariable_Info(t *testing.T) {
 
 	info := deleteVariable{}.Info()
 
-	assert.Equal(t, Traits{Write: true, Destructive: true, Group: GroupVariables, Role: org.RoleOwner}, info.Traits)
+	assert.Equal(t, Traits{Write: true, Destructive: true, Group: GroupVariables}, info.Traits)
 	assert.Equal(t, NameDeleteVariable, info.Name)
 	assert.NotEmpty(t, info.Description)
 	assert.Equal(t, []string{"variable_id"}, info.Required)
@@ -1117,19 +1168,26 @@ func Test_deleteVariable_Summary(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Input  *InputMock
-		Result string
-		Err    error
+		Input   *InputMock
+		Fetches int
+		Result  string
+		Err     error
 	}{
+		"Error returned by Input.AllowsResourceManaging": {
+			Input: refuseResource(stubVariableInput(), access.ResourceVariables),
+			Err:   assert.AnError,
+		},
 		"Error returned by Input.FetchVariable": {
 			Input: &InputMock{
 				FetchVariableFunc: func(xid.ID) (*variable.Entry, error) { return nil, assert.AnError },
 			},
-			Err: assert.AnError,
+			Fetches: 1,
+			Err:     assert.AnError,
 		},
 		"Known variable": {
-			Input:  stubVariableInput(),
-			Result: "Delete variable $region",
+			Input:   stubVariableInput(),
+			Fetches: 1,
+			Result:  "Delete variable $region",
 		},
 	}
 
@@ -1140,7 +1198,7 @@ func Test_deleteVariable_Summary(t *testing.T) {
 			got, err := deleteVariable{VariableID: _testVariableID}.Summary(c.Input)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assert.Len(t, c.Input.FetchVariableCalls(), 1)
+			assert.Len(t, c.Input.FetchVariableCalls(), c.Fetches)
 
 			if err != nil {
 				return
@@ -1194,7 +1252,7 @@ func Test_setVariableValue_Info(t *testing.T) {
 
 	info := setVariableValue{}.Info()
 
-	assert.Equal(t, Traits{Write: true, Idempotent: true, Group: GroupVariables, Role: org.RoleMember}, info.Traits)
+	assert.Equal(t, Traits{Write: true, Idempotent: true, Group: GroupVariables}, info.Traits)
 	assert.Equal(t, NameSetVariableValue, info.Name)
 	assert.NotEmpty(t, info.Description)
 	assert.Equal(t, []string{"variable_id"}, info.Required)

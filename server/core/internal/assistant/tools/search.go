@@ -2,10 +2,9 @@ package tools
 
 import (
 	"fmt"
-	"log/slog"
+	"slices"
 
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	"github.com/rs/xid"
 )
@@ -34,8 +33,7 @@ type searchDocuments struct {
 func (searchDocuments) Info() Info {
 	return Info{
 		Name:        NameSearchDocuments,
-		Traits:      Traits{Role: org.RoleMember},
-		Description: "Search document titles and block text across every branch of every document. Returns {documents: [{document_id, document_name, branch_id, branch_name, default, protected, title_match, hits: [{block_uid, text}]}]}, best match first. A title or block matches when it holds all but one of the query's words, and typos are allowed. So search for a title or a phrase, not both, and check document_name. title_match says the title matched. Each hit is the innermost block holding the text, and get_document with its block_uid reads the element that holds it. A block a fork copied unchanged is found on every branch that holds it.",
+		Description: "Search document titles and block text across every branch of every document you can view. Returns {documents: [{document_id, document_name, branch_id, branch_name, default, protected, title_match, hits: [{block_uid, text}]}]}, best match first. A title or block matches when it holds all but one of the query's words, and typos are allowed. So search for a title or a phrase, not both, and check document_name. title_match says the title matched. Each hit is the innermost block holding the text, and get_document with its block_uid reads the element that holds it. A block a fork copied unchanged is found on every branch that holds it.",
 		Properties: map[string]any{
 			"query": map[string]any{
 				"type":        "string",
@@ -94,17 +92,9 @@ func (sd searchDocuments) Exec(inp Input) (any, error) {
 	branches := map[xid.ID][]document.BranchSummary{}
 
 	if len(blocks) > 0 {
-		found, berr := inp.FetchBranchesByDocument()
-		if berr != nil {
-			// the names and flags decorate the hits; losing them is not
-			// worth failing the search over, but it should not pass
-			// unnoticed either.
-			inp.Warn(
-				"cannot fetch the branches for search hits",
-				slog.String("error", berr.Error()),
-			)
-		} else {
-			branches = found
+		branches, err = inp.FetchBranchesByDocument()
+		if err != nil {
+			return nil, err
 		}
 	}
 
@@ -116,6 +106,15 @@ func (sd searchDocuments) Exec(inp Input) (any, error) {
 	)
 
 	for _, b := range blocks {
+		// a deleted page stays in the index until its removal job runs,
+		// and the access filter knows nothing of it. So a hit counts only
+		// while its branch exists.
+		if !slices.ContainsFunc(branches[b.DocumentID], func(br document.BranchSummary) bool {
+			return br.BranchID == b.BranchID
+		}) {
+			continue
+		}
+
 		at, seen := index[b.BranchID]
 		if !seen {
 			at = len(out.Documents)
@@ -211,7 +210,7 @@ type searchHit struct {
 
 // SearchInput is what search_documents reaches on top of DescribeInput.
 type SearchInput interface {
-	// SearchDocumentBlocks should return at most limit blocks whose text
-	// matches the query.
+	// SearchDocumentBlocks should return at most limit blocks of the
+	// documents the user can view whose text matches the query.
 	SearchDocumentBlocks(query string, limit int) ([]search.Block, error)
 }

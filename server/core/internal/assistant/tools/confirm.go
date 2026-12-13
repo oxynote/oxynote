@@ -17,9 +17,9 @@ import (
 const _declinedResult = `{"approved":false,"reason":"user declined"}`
 
 // _notAllowedResult is the tool result reported to the model when the
-// user's role no longer allows a write. Like a refusal, it lets the model
-// tell the user and carry on.
-const _notAllowedResult = `{"approved":false,"reason":"your role does not allow this"}`
+// user is no longer a member. Like a refusal, it lets the model tell the
+// user and carry on.
+const _notAllowedResult = `{"approved":false,"reason":"you are no longer a member of this workspace"}`
 
 // SessionKeyAutoApprove marks a turn in which the user answered a
 // confirmation with "approve all". It lives in the agent session so it
@@ -127,14 +127,14 @@ func (c *confirming) InvokableRun(
 	return c.run(ctx, argumentsInJSON, opts...)
 }
 
-// run runs the wrapped tool while the user may still edit. A chat outlives
-// a role change, so the role is read again before every write.
+// run runs the wrapped tool while the user is still a member. A chat
+// outlives a membership, so it is checked again before every write.
 func (c *confirming) run(
 	ctx context.Context,
 	argumentsInJSON string,
 	opts ...tool.Option,
 ) (string, error) {
-	allowed, err := c.deps.newInput(ctx, c.info.Name).HasRole(c.info.Traits.Role)
+	allowed, err := c.deps.newInput(ctx, c.info.Name).IsMember()
 	if err != nil {
 		return "", err
 	}

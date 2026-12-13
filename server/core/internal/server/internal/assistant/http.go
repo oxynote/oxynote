@@ -25,7 +25,7 @@ const _maxMessageBytes = 1 << 20
 // Handler holds dependencies for AI chat operations.
 type Handler struct {
 	log        *slog.Logger
-	db         DB
+	access     RoleChecker
 	assistant  Manager
 	acceptOpts websocket.AcceptOptions
 }
@@ -33,13 +33,13 @@ type Handler struct {
 // NewHandler creates a new AI handler.
 func NewHandler(
 	log *slog.Logger,
-	db DB,
+	accessMan RoleChecker,
 	assistantMan Manager,
 	acceptOpts websocket.AcceptOptions,
 ) *Handler {
 	return &Handler{
 		log:        log.With("component", "assistant-handler"),
-		db:         db,
+		access:     accessMan,
 		assistant:  assistantMan,
 		acceptOpts: acceptOpts,
 	}
@@ -60,7 +60,7 @@ func (h *Handler) HandleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	role, err := auth.FetchRole(r.Context(), h.db, sess.UserID, sess.ActiveOrganizationID)
+	err := h.access.AllowsRole(r.Context(), sess.UserID, sess.ActiveOrganizationID, org.RoleMember)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -86,7 +86,7 @@ func (h *Handler) HandleChat(w http.ResponseWriter, r *http.Request) {
 		cancel: cancel,
 	}
 
-	err = h.assistant.Chat(ctx, sess.ActiveOrganizationID, sess.UserID, role, wc)
+	err = h.assistant.Chat(ctx, sess.ActiveOrganizationID, sess.UserID, wc)
 	if err != nil {
 		h.log.Error("assistant chat failed", slog.String("error", err.Error()))
 
@@ -152,14 +152,15 @@ type Manager interface {
 	Configured() bool
 
 	// Chat should run the chat loop over the connection until the
-	// client disconnects, returning nil on a clean close. The chat
-	// should offer only the tools the given role may call.
-	Chat(ctx context.Context, orgID, userID string, role org.Role, conn protocol.SessionConn) error
+	// client disconnects, returning nil on a clean close.
+	Chat(ctx context.Context, orgID, userID string, conn protocol.SessionConn) error
 }
 
-// DB is the database the chat reads the member's role from.
+// RoleChecker checks the role a member holds.
 //
-//go:generate ../../../../scripts/codegen/mock -t internal DB db
-type DB interface {
-	auth.RoleDB
+//go:generate ../../../../scripts/codegen/mock -t internal RoleChecker role_checker
+type RoleChecker interface {
+	// AllowsRole should check that a user holds at least the given role
+	// in an organization, refusing a user who is not a member.
+	AllowsRole(ctx context.Context, userID, organizationID string, least org.Role) error
 }

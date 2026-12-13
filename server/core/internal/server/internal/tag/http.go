@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
@@ -18,8 +19,9 @@ import (
 
 // Handler holds dependencies required for tag operations.
 type Handler struct {
-	log *slog.Logger
-	db  DB
+	log    *slog.Logger
+	db     DB
+	access AccessManager
 
 	tree struct {
 		changeCallback     func(organizationID string)
@@ -32,10 +34,11 @@ type Handler struct {
 }
 
 // NewHandler creates a new tag handling instance.
-func NewHandler(log *slog.Logger, db DB) *Handler {
+func NewHandler(log *slog.Logger, db DB, accessMan AccessManager) *Handler {
 	return &Handler{
-		log: log.With("component", "tag-handler"),
-		db:  db,
+		log:    log.With("component", "tag-handler"),
+		db:     db,
+		access: accessMan,
 	}
 }
 
@@ -53,7 +56,7 @@ func (h *Handler) FetchTagTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	roles, err := auth.FetchDocumentRoles(r.Context(), h.db, session.UserID, session.ActiveOrganizationID)
+	roles, err := h.access.FetchDocumentRoles(r.Context(), session.UserID, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -82,7 +85,7 @@ func (h *Handler) UpdateTagTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	roles, err := auth.FetchDocumentRoles(r.Context(), h.db, session.UserID, session.ActiveOrganizationID)
+	roles, err := h.access.FetchDocumentRoles(r.Context(), session.UserID, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -431,13 +434,22 @@ func extractBranchPath(r *http.Request) (xid.ID, xid.ID, error) {
 	return documentID, branchID, nil
 }
 
+// AccessManager reads which tagged documents a member is shown.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal AccessManager access_manager
+type AccessManager interface {
+	auth.ViewerChecker
+
+	// FetchDocumentRoles should return the role of every document a
+	// member is shown.
+	FetchDocumentRoles(ctx context.Context, userID, organizationID string) (map[xid.ID]access.Role, error)
+}
+
 // DB is an interface that handles communication with the tag database.
 //
 //go:generate ../../../../scripts/codegen/mock -t internal DB db
 type DB interface {
 	sqlutil.DB
-	auth.DocumentDB
-	auth.ViewerDB
 	TreeDB
 	BranchTagDB
 }
