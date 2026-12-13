@@ -15,33 +15,33 @@ const _documentNameUID = "docname"
 // any other type of content in a document.
 type Block struct {
 	// ID is the unique identifier for the block.
-	ID string `json:"id"`
+	ID string
 
 	// OrganizationID is the identifier for the organization
 	// this block belongs to.
-	OrganizationID string `json:"organizationId"`
+	OrganizationID string
 
 	// DocumentID is the identifier for the document this block belongs to.
-	DocumentID xid.ID `json:"documentId"`
+	DocumentID xid.ID
 
 	// BranchID is the identifier for the branch this block belongs to.
-	BranchID xid.ID `json:"branchId"`
+	BranchID xid.ID
 
 	// BranchName is the name of the branch this block belongs to.
-	BranchName string `json:"branchName"`
+	BranchName string
 
 	// BranchDefault reports whether the branch is the document's default.
-	BranchDefault bool `json:"branchDefault"`
+	BranchDefault bool
 
 	// Type is the type of the block (e.g., "paragraph", "heading").
-	Type string `json:"type"`
+	Type string
 
 	// Text is the text content of the block, if applicable.
-	Text string `json:"text"`
+	Text string
 
 	// Attrs holds the block's attributes worth keeping for its type, see
 	// attrKeys.
-	Attrs map[string]string `json:"attrs,omitempty"`
+	Attrs map[string]string
 }
 
 // record is the shape a block is written to the index in. bleve walks
