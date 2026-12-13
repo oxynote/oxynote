@@ -1,6 +1,7 @@
 import { DOCUMENT_ROLES, type DocumentRole } from "./api/document"
 
 export interface DocumentPermissions {
+	canEditContent: boolean
 	canComment: boolean
 	canManageHooks: boolean
 	canTagBranch: boolean
@@ -26,6 +27,7 @@ export function documentPermissions(
 	const admin = documentRoleAllows(role, "admin")
 
 	return {
+		canEditContent: editor,
 		canComment: editor,
 		canManageHooks: editor,
 		canTagBranch: editor,

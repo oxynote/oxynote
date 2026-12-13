@@ -292,18 +292,26 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		expect(wrapper.text()).toContain(t("editor.navbar.toggle-edit-mode"))
 	})
 
-	it("disables the toggle in read mode while the branch is protected", async ({
+	it("offers no read/edit toggle while the branch is protected", async ({
 		expect,
 	}) => {
 		mainOnly()
 		useEditorStore().setActiveBranchProtected(true)
 		const wrapper = await mountHeader()
 
-		const toggle = findButtonByText(
-			wrapper,
-			t("editor.navbar.toggle-read-mode"),
-		)
-		expect(toggle.attributes("disabled")).toBeDefined()
+		expect(wrapper.text()).not.toContain(t("editor.navbar.toggle-edit-mode"))
+		expect(wrapper.text()).not.toContain(t("editor.navbar.toggle-read-mode"))
+	})
+
+	it("offers a viewer of the document no read/edit toggle", async ({
+		expect,
+	}) => {
+		mainOnly()
+		seedDocumentRole(DOC_ID, "viewer")
+		const wrapper = await mountHeader()
+
+		expect(wrapper.text()).not.toContain(t("editor.navbar.toggle-edit-mode"))
+		expect(wrapper.text()).not.toContain(t("editor.navbar.toggle-read-mode"))
 	})
 
 	it("offers a version picker once the document is reviewable", async ({
@@ -361,6 +369,29 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		expect(editorStore.activeBranchId).toBe(DRAFT_BRANCH)
 		expect(editorStore.targetBranchId).toBe(MAIN_BRANCH)
 	})
+
+	it.for([
+		{
+			role: "editor",
+			expected: "editor.navbar.document-modes.draft.description",
+		},
+		{
+			role: "viewer",
+			expected: "editor.navbar.document-modes.draft.description-viewer",
+		},
+	] as const)(
+		"describes the draft branch to a $role of the document",
+		async ({ role, expected }, { expect }) => {
+			mainAndDraft()
+			seedDocumentRole(DOC_ID, role)
+			const wrapper = await mountHeader()
+			await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
+
+			expect(menuItem(t("general.branch-labels.draft")).textContent).toContain(
+				t(expected),
+			)
+		},
+	)
 
 	it("switches back to the main branch from the version picker", async ({
 		expect,
@@ -720,7 +751,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		mainOnly()
-		seedTree("viewer", "viewer")
+		seedTree("editor", "viewer")
 		const wrapper = await mountHeader()
 		await openOptionsMenu(wrapper)
 
@@ -728,6 +759,19 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 			t("editor.navbar.document-options.access.title"),
 			t("editor.navbar.document-options.duplicate.title"),
 		])
+	})
+
+	it("offers no copy when the reader cannot edit the parent", async ({
+		expect,
+	}) => {
+		mainOnly()
+		seedTree("viewer", "editor")
+		const wrapper = await mountHeader()
+		await openOptionsMenu(wrapper)
+
+		expect(menuItemTexts()).not.toContain(
+			t("editor.navbar.document-options.duplicate.title"),
+		)
 	})
 })
 

@@ -2,7 +2,13 @@ import { mountSuspended } from "@nuxt/test-utils/runtime"
 import { beforeEach, describe, it } from "vitest"
 import { allItems } from "./editor/slash/items"
 import ShortcutModal from "./ShortcutModal.vue"
-import { clearTeleportedOverlays, t, teleportedButton } from "./test-helpers"
+import {
+	clearTeleportedOverlays,
+	seedDocumentRole,
+	t,
+	teleportedButton,
+} from "./test-helpers"
+import { clearQueryCache } from "~/composables/api/test-helpers"
 import { SHORTCUT_GROUPS } from "~/utils/shortcuts"
 
 function mountModal(open = true) {
@@ -38,10 +44,16 @@ function rowDescription(id: string): string {
 
 const entryId = (key: string) => `shortcuts.modal.entries.${key}.label`
 
-// the dialog body is teleported into the shared <body>
+const DOC_ID = "doc".padEnd(20, "0")
+
+// the dialog body is teleported into the shared <body>, and the query
+// cache and the editor store are shared too
 describe("<ShortcutModal>", { concurrent: false }, () => {
 	beforeEach(() => {
 		clearTeleportedOverlays()
+		clearQueryCache()
+		useEditorStore().updateActiveDocumentId(DOC_ID)
+		seedDocumentRole(DOC_ID, "editor")
 	})
 
 	it("stays closed while the model is false", async ({ expect }) => {
@@ -166,6 +178,26 @@ describe("<ShortcutModal>", { concurrent: false }, () => {
 				`${t(item.descriptionI18nKey)} ${t("shortcuts.modal.slash-hint")}`,
 			)
 		})
+	})
+
+	it("lists only the shortcuts that change no document to a viewer", async ({
+		expect,
+	}) => {
+		seedDocumentRole(DOC_ID, "viewer")
+		await mountModal()
+		const rows = Array.from(
+			document.body.querySelectorAll("[data-shortcut-row]"),
+		).map((elem) => elem.getAttribute("data-shortcut-row"))
+		const headings = Array.from(
+			document.body.querySelectorAll("[data-slot='dialog-content'] h3"),
+		).map((heading) => heading.textContent)
+
+		expect(rows).toEqual(
+			SHORTCUT_GROUPS.flatMap((group) => group.shortcuts)
+				.filter((entry) => !entry.editsDocument)
+				.map((entry) => entry.i18nKey),
+		)
+		expect(headings).not.toContain(t("shortcuts.groups.slash-commands"))
 	})
 
 	it("closes when the close button is pressed", async ({ expect }) => {

@@ -228,6 +228,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		seedAuthSession({ id: USER_ID, name: "Me" })
 		seedBranches({ branchId: BRANCH_ID, protected: false })
 		seedQueryData(["documents", "hooks", DOCUMENT_ID, BRANCH_ID], [])
+		mockEndpoint("GET", "/api/documents/tree", () => [])
 	})
 
 	afterEach(disposeMockEndpoints)
@@ -806,6 +807,60 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		expect(showToastMessageMock).not.toHaveBeenCalled()
 	})
 
+	it("warns a member who edits the document when the connection is read-only", async ({
+		expect,
+	}) => {
+		seedAuthOrganization(organization("member"))
+		seedQueryData(["documents", "tree"], [treeElement("editor")])
+		await mountContainer()
+
+		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
+		await nextTick()
+
+		expect(showToastMessageMock).toHaveBeenCalledExactlyOnceWith(
+			"warning",
+			t("editor.readonly-error.title"),
+			t("editor.readonly-error.description"),
+			{
+				label: t("editor.reload-page"),
+				onClick: expect.any(Function) as () => void,
+			},
+		)
+	})
+
+	it("shows a viewer of the document the read-only connection without a warning", async ({
+		expect,
+	}) => {
+		seedAuthOrganization(organization("member"))
+		seedQueryData(["documents", "tree"], [treeElement("viewer")])
+		await mountContainer()
+
+		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
+		await nextTick()
+
+		expect(showToastMessageMock).not.toHaveBeenCalled()
+	})
+
+	it("holds the warning back from an editor who comes back as a viewer", async ({
+		expect,
+	}) => {
+		seedAuthOrganization(organization("member"))
+		seedQueryData(["documents", "tree"], [treeElement("editor")])
+		const treeReads = mockEndpoint("GET", "/api/documents/tree", () => [
+			treeElement("viewer"),
+		])
+		await mountContainer()
+		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "read-write" })
+		await nextTick()
+
+		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
+		await settleMutations()
+
+		expect(treeReads).toHaveLength(1)
+		expect(useEditorMeta().isEditable.value).toBe(false)
+		expect(showToastMessageMock).not.toHaveBeenCalled()
+	})
+
 	it("reads the role again once a connection comes back", async ({
 		expect,
 	}) => {
@@ -815,15 +870,19 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 			() => organization("owner"),
 			"GET",
 		)
+		seedQueryData(["documents", "tree"], [])
+		const treeReads = mockEndpoint("GET", "/api/documents/tree", () => [])
 		await mountContainer()
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
 		await nextTick()
 		expect(reads).toHaveLength(0)
+		expect(treeReads).toHaveLength(0)
 
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "read-write" })
 		await settleMutations()
 
 		expect(reads).toHaveLength(1)
+		expect(treeReads).toHaveLength(1)
 		expect(useEditorMeta().isEditable.value).toBe(true)
 		expect(showToastMessageMock).not.toHaveBeenCalled()
 	})
@@ -1268,5 +1327,15 @@ function organization(role: string) {
 	return {
 		id: "org-1",
 		members: [{ id: "m1", userId: USER_ID, role: role }],
+	}
+}
+
+function treeElement(role: DocumentRole): DocumentTreeElement {
+	return {
+		id: DOCUMENT_ID,
+		documentName: "Runbook",
+		icon: "lucide:file",
+		protected: false,
+		role: role,
 	}
 }

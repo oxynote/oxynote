@@ -93,7 +93,10 @@ export function processDocumentTree(
 	activeDocId: string | null,
 	placeholderName: string,
 	orgName: string,
-	actions: (elem: DocumentTreeElement) => SidebarItemAction[],
+	actions: (
+		elem: DocumentTreeElement,
+		parent: DocumentTreeElement | null,
+	) => SidebarItemAction[],
 	openRestricted: (documentId: string) => void,
 	moveRefusals: DocumentMoveRefusals,
 ): SidebarItem[] {
@@ -171,7 +174,7 @@ export function processDocumentTree(
 					: "#",
 				prefetchUrlOnInteraction: true,
 				localOptimisticInsert: v.localOptimisticInsert,
-				actions: actions(v),
+				actions: actions(v, parent),
 				children:
 					children ??
 					(permissions.canAddChildDocument

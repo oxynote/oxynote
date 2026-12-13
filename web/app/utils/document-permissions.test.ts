@@ -12,6 +12,7 @@ describe("documentPermissions", () => {
 		"gives a $role editor actions $editor and admin actions $admin",
 		({ role, editor, admin }, { expect }) => {
 			expect(documentPermissions(role)).toEqual({
+				canEditContent: editor,
 				canComment: editor,
 				canManageHooks: editor,
 				canTagBranch: editor,

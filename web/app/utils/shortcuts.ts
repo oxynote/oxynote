@@ -8,6 +8,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+\\",
 		},
 		i18nKey: "shortcuts.keys.toggle-sidebar",
+		editsDocument: false,
 	},
 	addSlashCommandQueryAsPlainText: {
 		keyboardKey: {
@@ -15,6 +16,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "esc",
 		},
 		i18nKey: null, // explained in the slash menu already
+		editsDocument: true,
 	},
 	searchForDocuments: {
 		keyboardKey: {
@@ -22,6 +24,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+K",
 		},
 		i18nKey: "shortcuts.keys.search-for-documents",
+		editsDocument: false,
 	},
 	toggleInbox: {
 		keyboardKey: {
@@ -29,6 +32,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+Shift+\\",
 		},
 		i18nKey: "shortcuts.keys.toggle-inbox",
+		editsDocument: false,
 	},
 	toggleVariables: {
 		keyboardKey: {
@@ -36,6 +40,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+Shift+X",
 		},
 		i18nKey: "shortcuts.keys.toggle-variables",
+		editsDocument: false,
 	},
 	createNewDocument: {
 		keyboardKey: {
@@ -43,6 +48,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+.",
 		},
 		i18nKey: "shortcuts.keys.create-new-document",
+		editsDocument: false,
 	},
 	toggleSettings: {
 		keyboardKey: {
@@ -50,6 +56,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+Shift+,",
 		},
 		i18nKey: "shortcuts.keys.toggle-settings",
+		editsDocument: false,
 	},
 	toggleShortcuts: {
 		keyboardKey: {
@@ -57,6 +64,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+/",
 		},
 		i18nKey: "shortcuts.keys.toggle-shortcuts",
+		editsDocument: false,
 	},
 	addParamsToSplitDocLeftSide: {
 		// context-dependent (handle by the node)
@@ -65,6 +73,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+Alt+P",
 		},
 		i18nKey: "shortcuts.keys.add-params-to-split-doc-left-side",
+		editsDocument: true,
 	},
 	addCodeBlockToSplitDocRightSide: {
 		// context-dependent (handle by the node)
@@ -73,6 +82,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+Alt+E",
 		},
 		i18nKey: "shortcuts.keys.add-code-block-to-split-doc-right-side",
+		editsDocument: true,
 	},
 	addMetricsToSplitDocRightSide: {
 		// context-dependent (handle by the node)
@@ -81,6 +91,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+Alt+G",
 		},
 		i18nKey: "shortcuts.keys.add-metrics-to-split-doc-right-side",
+		editsDocument: true,
 	},
 	addDiagramToSplitDocRightSide: {
 		// context-dependent (handle by the node)
@@ -89,6 +100,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+Alt+D",
 		},
 		i18nKey: "shortcuts.keys.add-diagram-to-split-doc-right-side",
+		editsDocument: true,
 	},
 	openEditorCompletionMenu: {
 		keyboardKey: {
@@ -96,12 +108,16 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+Space",
 		},
 		i18nKey: null, // the shortcut is hidden/implicit
+		editsDocument: true,
 	},
 } satisfies Record<string, ShortcutAction>
 
 export interface ShortcutAction {
 	keyboardKey: { macOS: string; other: string }
 	i18nKey: string | null
+	// whether the shortcut changes the open document, so it is of use only
+	// to a reader who may edit it
+	editsDocument: boolean
 }
 
 // one row of the shortcut modal. An "action" is bound app-wide through
@@ -123,12 +139,17 @@ type ShortcutTrigger =
 export type ShortcutEntry = {
 	i18nKey: string
 	descriptionI18nKey: string
+	editsDocument: boolean
 } & ShortcutTrigger
 
+// keys and typed markdown work only inside the editor, so they change the
+// document
 function entry(key: string, trigger: ShortcutTrigger): ShortcutEntry {
 	return {
 		i18nKey: `shortcuts.modal.entries.${key}.label`,
 		descriptionI18nKey: `shortcuts.modal.entries.${key}.description`,
+		editsDocument:
+			trigger.kind === "action" ? trigger.action.editsDocument : true,
 		...trigger,
 	}
 }

@@ -19,18 +19,27 @@ export default function () {
 		documentPermissions(path.value.at(-1)?.role),
 	)
 	const isTopLevelDocument = computed(() => path.value.length <= 1)
+	// a copy lands next to the document, so it needs the parent's permission
+	// to add a page. Any member may add a top-level page.
+	const canDuplicateDocument = computed(
+		() =>
+			isTopLevelDocument.value ||
+			documentPermissions(path.value.at(-2)?.role).canAddChildDocument,
+	)
 
 	function permission(name: keyof DocumentPermissions) {
 		return computed(() => permissions.value[name])
 	}
 
 	return {
+		canEditContent: permission("canEditContent"),
 		canComment: permission("canComment"),
 		canManageHooks: permission("canManageHooks"),
 		canTagBranch: permission("canTagBranch"),
 		canRequestReview: permission("canRequestReview"),
 		canManageBranches: permission("canManageBranches"),
 		canDeleteDocument: permission("canDeleteDocument"),
+		canDuplicateDocument,
 		isTopLevelDocument,
 	}
 }

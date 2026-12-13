@@ -1,16 +1,24 @@
 import { mountSuspended } from "@nuxt/test-utils/runtime"
 import { beforeEach, describe, it } from "vitest"
 import HookMenuFooter from "./HookMenuFooter.vue"
+import { clearQueryCache } from "~/composables/api/test-helpers"
 import {
 	findButtonByText,
 	renderedIconNames,
+	seedDocumentRole,
 	t,
 } from "~/components/test-helpers"
 
-// the editor store is shared, so these tests cannot interleave
+const DOC_ID = "doc".padEnd(20, "0")
+
+// the editor store and the query cache are shared, so these tests cannot
+// interleave
 describe("<HookMenuFooter>", { concurrent: false }, () => {
 	beforeEach(() => {
+		clearQueryCache()
 		useEditorStore().setActiveBranchProtected(false)
+		useEditorStore().updateActiveDocumentId(DOC_ID)
+		seedDocumentRole(DOC_ID, "editor")
 	})
 
 	it("confirms a new hook", async ({ expect }) => {
@@ -103,6 +111,31 @@ describe("<HookMenuFooter>", { concurrent: false }, () => {
 
 		expect(wrapper.text()).toBe(t("editor.hooks.read-only-protected"))
 		expect(wrapper.findAll("button")).toHaveLength(0)
+	})
+
+	it("tells a viewer of the document that only editors change hooks", async ({
+		expect,
+	}) => {
+		seedDocumentRole(DOC_ID, "viewer")
+		const wrapper = await mountSuspended(HookMenuFooter, {
+			props: { mode: "read-only" },
+		})
+
+		expect(wrapper.text()).toBe(t("editor.hooks.read-only-role"))
+		expect(renderedIconNames(wrapper)).toEqual(["mingcute:lock-line"])
+		expect(wrapper.findAll("button")).toHaveLength(0)
+	})
+
+	it("tells a viewer of the document in the diff that only editors change hooks", async ({
+		expect,
+	}) => {
+		seedDocumentRole(DOC_ID, "viewer")
+		const wrapper = await mountSuspended(HookMenuFooter, {
+			props: { mode: "diff" },
+		})
+
+		expect(wrapper.text()).toBe(t("editor.hooks.read-only-role"))
+		expect(renderedIconNames(wrapper)).toEqual(["mingcute:lock-line"])
 	})
 
 	it("tells how to leave the diff to edit", async ({ expect }) => {

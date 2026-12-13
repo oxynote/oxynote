@@ -247,7 +247,10 @@ describe("processDocumentTree", () => {
 		expect.soft(openRestricted).toHaveBeenCalledExactlyOnceWith(ID_A)
 		expect
 			.soft(actions)
-			.toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: ID_B }))
+			.toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ id: ID_B }),
+				expect.objectContaining({ id: ID_A, role: "hidden" }),
+			)
 	})
 
 	it.for([
@@ -279,7 +282,9 @@ describe("processDocumentTree", () => {
 		)
 	})
 
-	it("hands each document's actions the document", ({ expect }) => {
+	it("hands each document's actions the document and its parent", ({
+		expect,
+	}) => {
 		const actions = vi.fn(() => [])
 		const parent = treeElement(ID_A, "Parent", [treeElement(ID_B, "Child", [])])
 
@@ -296,8 +301,8 @@ describe("processDocumentTree", () => {
 		expect.soft(actions).toHaveBeenCalledTimes(2)
 		expect
 			.soft(actions)
-			.toHaveBeenNthCalledWith(1, expect.objectContaining({ id: ID_B }))
-		expect.soft(actions).toHaveBeenNthCalledWith(2, parent)
+			.toHaveBeenNthCalledWith(1, expect.objectContaining({ id: ID_B }), parent)
+		expect.soft(actions).toHaveBeenNthCalledWith(2, parent, null)
 	})
 
 	it.for([

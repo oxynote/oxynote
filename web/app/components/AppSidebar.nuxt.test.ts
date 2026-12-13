@@ -1190,7 +1190,7 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			])
 		})
 
-		it("offers a copy of a document whose parent the reader cannot edit", async ({
+		it("offers no copy of a document whose parent the reader cannot edit", async ({
 			expect,
 		}) => {
 			seedPersistentState("sidebar-item-collapse", { [PARENT_ID]: 1 })
@@ -1211,7 +1211,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			await openRowMenu(wrapper, "Runbook")
 
 			expect(openMenuRows()).toEqual([
-				t("sidebar.item-dropdown-menu-buttons.duplicate-page"),
 				t("sidebar.item-dropdown-menu-buttons.add-sub-page"),
 				t("sidebar.item-dropdown-menu-buttons.delete-page"),
 			])

@@ -62,9 +62,7 @@
 				"edit-line-1": "You are in edit mode. Changes are saved automatically.",
 				"edit-line-2": "Click to switch to read mode.",
 				"read-line-1": "You are in read mode.",
-				"read-line-2": "Click to switch to edit mode.",
-				"protected-line-1": "This version is protected.",
-				"protected-line-2": "Edit mode cannot be turned on here."
+				"read-line-2": "Click to switch to edit mode."
 			},
 			"open-document-options": "Open page options",
 			"close-ai-assistant": "Close Rubber Duck",
@@ -74,7 +72,8 @@
 					"description": "View the main version of the page"
 				},
 				"draft": {
-					"description": "Edit, review, and manage the draft version of the page"
+					"description": "Edit, review, and manage the draft version of the page",
+					"description-viewer": "View the draft version of the page"
 				}
 			},
 			"document-options": {
@@ -408,6 +407,7 @@
 			"dismiss-in-diff": "To dismiss it, turn off {toggle}.",
 			"read-only-protected": "Read-only · change this hook on the draft branch and merge it here",
 			"read-only-mode": "Read-only · switch to edit mode to change this hook",
+			"read-only-role": "Read-only · only editors of this page can change hooks",
 			"showing-changes": "Showing changes · turn off {toggle} to edit",
 			"value-change": "{old} → {new}",
 			"subtext-detail": "{subtext} · {detail}",

@@ -7,6 +7,7 @@ const open = defineModel<boolean>({ default: false })
 
 const { osType } = useDetectHost()
 const { t } = useI18n({ useScope: "global" })
+const { canEditContent } = useActiveDocumentRole()
 
 interface Row {
 	id: string
@@ -88,21 +89,29 @@ const slashRows = allItems.map((item): Row => ({
 	mono: true,
 }))
 
-const sections = computed(() => [
-	...SHORTCUT_GROUPS.map((group) => ({
-		id: group.id,
-		title: t(group.i18nKey),
-		rows: [
-			...group.shortcuts.map(entryRow),
-			...(group.id === "markdown" ? markdownBlockRows : []),
-		],
-	})),
-	{
-		id: "slash-commands",
-		title: t("shortcuts.groups.slash-commands"),
-		rows: slashRows,
-	},
-])
+// the shortcuts that change a document are listed only to a reader who may
+// edit the open one
+const sections = computed(() =>
+	[
+		...SHORTCUT_GROUPS.map((group) => ({
+			id: group.id,
+			title: t(group.i18nKey),
+			rows: [
+				...group.shortcuts
+					.filter((entry) => !entry.editsDocument || canEditContent.value)
+					.map(entryRow),
+				...(group.id === "markdown" && canEditContent.value
+					? markdownBlockRows
+					: []),
+			],
+		})),
+		{
+			id: "slash-commands",
+			title: t("shortcuts.groups.slash-commands"),
+			rows: canEditContent.value ? slashRows : [],
+		},
+	].filter((section) => section.rows.length > 0),
+)
 </script>
 <template>
 	<ShadcnUiDialog :open="open" @update:open="(val) => (open = val)">

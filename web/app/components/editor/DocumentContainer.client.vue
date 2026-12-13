@@ -48,7 +48,8 @@ const documentHookAPI = useDocumentHookAPI()
 const { t } = useI18n({ useScope: "global" })
 const { fetchAuthSession, fetchOrganization, canRoleManage } = useAuthSession()
 const editorStore = useEditorStore()
-const { useFetchDocumentBranchesByDocId } = useDocumentAPI()
+const { useFetchDocumentBranchesByDocId, fetchDocumentTree } = useDocumentAPI()
+const { canEditContent } = useActiveDocumentRole()
 const fetchBranches = useFetchDocumentBranchesByDocId(
 	() => editorStore.activeDocumentId,
 )
@@ -104,11 +105,11 @@ const activeBranchProvider = computed<BranchProviderEntry | null>(() => {
 const activeBranchReadOnly = computed(
 	() => activeBranchProvider.value?.readOnly.value ?? false,
 )
-// an owner may edit every document, so only an owner's read-only connection is
-// unexpected. A member's may be read-only because of the document's access.
+// an owner may edit every document, and an editor may edit this one. So a
+// read-only connection is unexpected for them. Anyone else only reads.
 const unexpectedReadOnly = computed(
 	() =>
-		canRoleManage.value &&
+		(canRoleManage.value || canEditContent.value) &&
 		!!activeBranch.value &&
 		!activeBranch.value.protected &&
 		activeBranchReadOnly.value,
@@ -325,9 +326,9 @@ watch(unexpectedReadOnly, async (readOnly, _, onCleanup) => {
 		latest.abort()
 	})
 
-	// a demoted owner's connection comes back read-only before the role
-	// read that its reconnect started has answered. So the warning waits for
-	// that read, and shows only if the user is still an owner. Another
+	// a demoted user's connection comes back read-only before the role
+	// reads that its reconnect started have answered. So the warning waits
+	// for them, and shows only if the user may still edit. Another
 	// reconnect can replace the read while it runs, so wait for the latest.
 	let read: Promise<unknown>
 	do {
@@ -458,9 +459,12 @@ function createBranchProvider(
 		token: "notoken",
 		onAuthenticated({ scope }) {
 			// a role change drops the user's connections, and each one comes
-			// back under the new role. So a reconnect reads the role again.
+			// back under the new role. So a reconnect reads both roles again.
 			if (authenticated) {
-				roleRead = fetchOrganization.refetch()
+				roleRead = Promise.all([
+					fetchOrganization.refetch(),
+					fetchDocumentTree.refetch(),
+				])
 			}
 
 			authenticated = true
