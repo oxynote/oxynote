@@ -739,35 +739,6 @@ func (h *Handler) FetchRecentlyViewedDocuments(w http.ResponseWriter, r *http.Re
 	httpserver.Respond(h.log, w, search.NewRecentResponse(docs), http.StatusOK)
 }
 
-// SearchDocumentsLegacy handles the search for blocks matching a query,
-// answered as a flat list.
-func (h *Handler) SearchDocumentsLegacy(w http.ResponseWriter, r *http.Request) {
-	session, ok := auth.RequireSession(h.log, w, r)
-	if !ok {
-		return
-	}
-
-	visible, hidden, err := h.access.FetchViewableDocuments(r.Context(), session.UserID, session.ActiveOrganizationID)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	data, err := h.searcher.SearchDocuments(
-		r.Context(),
-		session.ActiveOrganizationID,
-		r.URL.Query().Get("q"),
-		search.NewDocumentFilter(visible, hidden),
-	)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.Write(data) //nolint:errcheck,gosec // client write errors provide no meaningful info
-}
-
 // CreateDocument handles the creation of a new document.
 func (h *Handler) CreateDocument(w http.ResponseWriter, r *http.Request) {
 	session, ok := auth.RequireSession(h.log, w, r)
@@ -1675,10 +1646,6 @@ type SearchQueue interface {
 //
 //go:generate ../../../../scripts/codegen/mock -t internal Searcher searcher
 type Searcher interface {
-	// SearchDocuments should find the blocks matching the query, as a
-	// flat JSON list.
-	SearchDocuments(ctx context.Context, organizationID, query string, df search.DocumentFilter) ([]byte, error)
-
 	// SearchGroups should find one page of the branches matching the
 	// query.
 	SearchGroups(ctx context.Context, gq search.GroupQuery) (search.GroupPage, error)

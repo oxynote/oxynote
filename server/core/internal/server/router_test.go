@@ -172,7 +172,6 @@ func Test_Server_router(t *testing.T) {
 		"GET /data-sources/{dataSourceId}/sql/query-labels":              {Gate: _gateMember},
 		"GET /documents/recent":                                          {Gate: _gateMemberLists},
 		"GET /documents/search":                                          {Gate: _gateMemberLists},
-		"GET /documents/search/legacy":                                   {Gate: _gateMemberLists},
 		"GET /documents/tree/":                                           {Gate: _gateMemberLists},
 		"GET /documents/{documentId}/access":                             {Gate: _gateDocumentViewer},
 		"GET /documents/{documentId}/access/rules/":                      {Gate: _gateDocumentViewer},
