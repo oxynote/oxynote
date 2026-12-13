@@ -26,6 +26,7 @@ const DOC_ID = "doc".padEnd(20, "0")
 const PARENT_ID = "parent".padEnd(20, "0")
 const RULES_URL = `/api/documents/${DOC_ID}/access/rules`
 const PLATFORM = makeTeam("g1", "Platform", ["u2", "u3"])
+const DESIGN = makeTeam("g2", "Design", [])
 const UNRULED = (): DocumentAccessRules => ({
 	sourceDocumentId: null,
 	inherited: false,
@@ -38,6 +39,8 @@ vi.mock("vue-sonner", () => ({
 	toast: { custom: vi.fn(), dismiss: vi.fn() },
 }))
 
+enableAutoUnmount(afterEach)
+
 // the query cache, the vue-sonner module mock and the teleported menus are
 // app-wide state every mount in the file shares
 describe("<DocumentPanel>", { concurrent: false }, () => {
@@ -49,7 +52,7 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 		vi.mocked(toast.custom).mockReset()
 		seedAuthSession({ id: "u1", email: "ada@oxynote.test", name: "ada" })
 		seedWorkspace()
-		mockEndpoint("GET", "/api/access-groups", () => [PLATFORM])
+		mockEndpoint("GET", "/api/access-groups", () => [PLATFORM, DESIGN])
 		mockEndpoint("GET", "/api/documents/tree", () => [
 			{
 				id: PARENT_ID,
@@ -113,6 +116,7 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 		const wrapper = await mountPanel()
 
 		expect.soft(wrapper.findAll("li")).toHaveLength(0)
+		expect.soft(wrapper.find(".h-px.bg-border").exists()).toBe(false)
 		expect
 			.soft(searchField(wrapper).attributes("placeholder"))
 			.toBe(t("access.page.search-placeholder"))
@@ -143,6 +147,47 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 			expect.objectContaining({
 				type: "success",
 				title: t("access.page.toasts.granted.editor", { name: "grace" }),
+			}),
+		])
+	})
+
+	it.for([
+		{
+			name: "makes the first subject added to rules without an admin or maintainer both",
+			grants: () => [],
+			expected: () => grant("user", "u3", "admin", true),
+		},
+		{
+			name: "makes the subject added to rules without an admin an admin",
+			grants: () => [grant("user", "u2", "editor", true)],
+			expected: () => grant("user", "u3", "admin", false),
+		},
+		{
+			name: "makes the subject added to rules without a maintainer a maintainer",
+			grants: () => [grant("user", "u2", "admin", false)],
+			expected: () => grant("user", "u3", "editor", true),
+		},
+	])("$name", async ({ grants, expected }, { expect }) => {
+		const api = mockRules(makeRules(grants()))
+		const wrapper = await mountPanel()
+
+		await searchField(wrapper).trigger("click")
+		await flushPromises()
+		comboboxItem("grace").click()
+		await settleMutations()
+
+		expect.soft(api.updates).toEqual([
+			{
+				query: {},
+				body: { everyone: "editor", grants: [...grants(), expected()] },
+			},
+		])
+		expect.soft(raisedToasts()).toEqual([
+			expect.objectContaining({
+				type: "success",
+				title: t(`access.page.toasts.granted.${expected().role}`, {
+					name: "grace",
+				}),
 			}),
 		])
 	})
@@ -245,6 +290,167 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 		])
 	})
 
+	it.for([
+		{
+			name: "locks everyone's role on rules without an admin or a maintainer and says why",
+			grants: () => [],
+			expected: "access.page.missing-roles-footer.both",
+		},
+		{
+			name: "locks everyone's role on rules without an admin and says why",
+			grants: () => [grant("user", "u2", "editor", true)],
+			expected: "access.page.missing-roles-footer.admin",
+		},
+		{
+			name: "locks everyone's role on rules without a maintainer and says why",
+			grants: () => [grant("user", "u2", "admin", false)],
+			expected: "access.page.missing-roles-footer.maintainer",
+		},
+	])("$name", async ({ grants, expected }, { expect }) => {
+		mockRules(makeRules(grants()))
+		const wrapper = await mountPanel()
+
+		const everyone = wrapper
+			.findAll(".h-12")
+			.filter((div) =>
+				div
+					.text()
+					.startsWith(t("access.page.everyone-name", { workspace: "Acme" })),
+			)
+			.at(-1)
+
+		expect.soft(everyone?.text()).toContain(t("access.page.roles.editor"))
+		expect.soft(everyone?.find("button").exists()).toBe(false)
+		expect
+			.soft(everyone?.find(".text-muted-foreground.shrink-0").text())
+			.toBe(t("access.page.roles.editor"))
+		expect.soft(wrapper.text()).toContain(t(expected))
+		expect.soft(wrapper.text()).not.toContain(t("access.page.footer"))
+	})
+
+	it.for([
+		{
+			name: "makes a listed editor admin and maintainer of rules with neither",
+			grants: () => [grant("user", "u2", "editor", false)],
+			label: "access.page.fill-roles.both",
+			expected: () => [grant("user", "u2", "admin", true)],
+			toast: "access.page.toasts.admin-and-maintainer",
+		},
+		{
+			name: "makes a listed maintainer admin of rules without one",
+			grants: () => [grant("user", "u2", "editor", true)],
+			label: "access.page.fill-roles.admin",
+			expected: () => [grant("user", "u2", "admin", true)],
+			toast: "access.page.toasts.granted.admin",
+		},
+		{
+			name: "makes a listed admin maintainer of rules without one",
+			grants: () => [grant("user", "u2", "admin", false)],
+			label: "access.page.fill-roles.maintainer",
+			expected: () => [grant("user", "u2", "admin", true)],
+			toast: "access.page.toasts.maintainer-added",
+		},
+	])("$name", async ({ grants, label, expected, toast }, { expect }) => {
+		const api = mockRules(makeRules(grants()))
+		const wrapper = await mountPanel()
+		await openRoleMenu(wrapper, "linus")
+
+		menuItem(t(label)).click()
+		await settleMutations()
+
+		expect
+			.soft(api.updates)
+			.toEqual([
+				{ query: {}, body: { everyone: "editor", grants: expected() } },
+			])
+		expect.soft(raisedToasts()).toEqual([
+			expect.objectContaining({
+				type: "success",
+				title: t(toast, { name: "linus" }),
+			}),
+		])
+	})
+
+	it("leaves only the missing roles to change in a grant's menu", async ({
+		expect,
+	}) => {
+		mockRules(makeRules([grant("user", "u2", "editor", false)]))
+		const wrapper = await mountPanel()
+
+		await openRoleMenu(wrapper, "linus")
+
+		for (const role of ["viewer", "editor", "admin"]) {
+			expect
+				.soft(menuItem(t(`access.page.roles.${role}`)).dataset.disabled)
+				.toBe("")
+		}
+
+		expect
+			.soft(menuItem(t("access.page.fill-roles.both")).dataset.disabled)
+			.toBeUndefined()
+		expect.soft(menuItem(t("access.page.remove")).dataset.disabled).toBe("")
+		expect.soft(maintainerSwitch().disabled).toBe(true)
+	})
+
+	it("shows a viewer's role as text when only a maintainer is missing", async ({
+		expect,
+	}) => {
+		mockRules(
+			makeRules([
+				grant("user", "u1", "admin", false),
+				grant("user", "u2", "viewer", false),
+			]),
+		)
+		const wrapper = await mountPanel()
+
+		const viewer = wrapper
+			.findAll("li")
+			.find((li) => li.text().startsWith("linus"))
+
+		expect.soft(viewer?.find("button").exists()).toBe(false)
+		expect.soft(viewer?.text()).toContain(t("access.page.roles.viewer"))
+	})
+
+	it.for([
+		{
+			name: "says you when you change your own role",
+			act: () => {
+				menuItem(t("access.page.roles.editor")).click()
+			},
+			expected: "access.page.toasts.self.granted.editor",
+		},
+		{
+			name: "says you when you stop maintaining",
+			act: () => {
+				maintainerSwitch().click()
+			},
+			expected: "access.page.toasts.self.maintainer-removed",
+		},
+		{
+			name: "says you when you remove yourself",
+			act: () => {
+				menuItem(t("access.page.remove")).click()
+			},
+			expected: "access.page.toasts.self.removed",
+		},
+	])("$name", async ({ act, expected }, { expect }) => {
+		mockRules(
+			makeRules([
+				grant("user", "u1", "admin", true),
+				grant("user", "u2", "admin", true),
+			]),
+		)
+		const wrapper = await mountPanel()
+		await openRoleMenu(wrapper, "ada")
+
+		act()
+		await settleMutations()
+
+		expect(raisedToasts()).toEqual([
+			expect.objectContaining({ type: "success", title: t(expected) }),
+		])
+	})
+
 	it("changes what everyone in the workspace may do", async ({ expect }) => {
 		const api = mockRules(makeRules([grant("user", "u1", "admin", true)]))
 		const wrapper = await mountPanel()
@@ -291,7 +497,14 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 			.toBe("")
 		expect
 			.soft(menuItem(t("access.page.roles.admin")).dataset.disabled)
-			.toBeUndefined()
+			.toBe("")
+		expect
+			.soft(
+				menuItem(t("access.page.roles.admin")).querySelector(
+					".i-lucide\\:check",
+				),
+			)
+			.not.toBeNull()
 		expect.soft(menuItem(t("access.page.remove")).dataset.disabled).toBe("")
 		expect.soft(maintainerSwitch().disabled).toBe(true)
 		expect
@@ -349,6 +562,98 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 				`linus${t("access.page.maintainer")}linus@oxynote.test`,
 				"gracegrace@oxynote.test",
 			])
+	})
+
+	it("offers no way to open a team without people, and marks it", async ({
+		expect,
+	}) => {
+		mockRules(
+			makeRules([
+				grant("user", "u1", "admin", true),
+				grant("group", "g2", "editor", false),
+			]),
+		)
+		const wrapper = await mountPanel()
+
+		const team = wrapper
+			.findAll("li")
+			.find((li) => li.text().startsWith("Design"))
+
+		expect
+			.soft(team?.find("[aria-label]:not([data-slot])").exists())
+			.toBe(false)
+		expect.soft(team?.find(".i-mingcute\\:right-line").exists()).toBe(false)
+		expect.soft(team?.find("[data-slot='collapsible']").exists()).toBe(false)
+		expect
+			.soft(
+				team
+					?.findAll("span")
+					.find(
+						(span) =>
+							span.text() === t("access.team-description", { count: 0 }, 0),
+					)
+					?.classes(),
+			)
+			.toContain("text-destructive-foreground")
+	})
+
+	it("leaves only removal in the menu of a team without people", async ({
+		expect,
+	}) => {
+		mockRules(
+			makeRules([
+				grant("user", "u1", "admin", true),
+				grant("group", "g2", "editor", false),
+			]),
+		)
+		const wrapper = await mountPanel()
+
+		await openRoleMenu(wrapper, "Design")
+
+		for (const role of ["viewer", "editor", "admin"]) {
+			expect
+				.soft(menuItem(t(`access.page.roles.${role}`)).dataset.disabled)
+				.toBe("")
+		}
+
+		expect.soft(maintainerSwitch().disabled).toBe(true)
+		expect
+			.soft(menuItem(t("access.page.remove")).dataset.disabled)
+			.toBeUndefined()
+	})
+
+	it("dims a team without people in the search", async ({ expect }) => {
+		mockRules(makeRules([grant("user", "u1", "admin", true)]))
+		const wrapper = await mountPanel()
+
+		await searchField(wrapper).trigger("click")
+		await flushPromises()
+
+		expect.soft(comboboxItem("Design").dataset.disabled).toBe("")
+		expect.soft(comboboxItem("Platform").dataset.disabled).toBeUndefined()
+	})
+
+	it("counts no team without people as the admin or maintainer that others need", async ({
+		expect,
+	}) => {
+		mockRules(
+			makeRules([
+				grant("user", "u1", "admin", true),
+				grant("group", "g2", "admin", true),
+			]),
+		)
+		const wrapper = await mountPanel()
+
+		await openRoleMenu(wrapper, "ada")
+
+		expect
+			.soft(menuItem(t("access.page.roles.editor")).dataset.disabled)
+			.toBe("")
+		expect.soft(menuItem(t("access.page.remove")).dataset.disabled).toBe("")
+		expect.soft(maintainerSwitch().disabled).toBe(true)
+		expect
+			.soft(document.body.textContent)
+			.toContain(t("access.page.keeps-admin-and-maintainer"))
 	})
 
 	it.for([
@@ -477,8 +782,20 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 			person: "linus",
 			expected: "access.page.person-maintainer-tooltips.viewer-team",
 		},
-	])("$name", async ({ team, person, expected }, { expect }) => {
-		mockRules(makeRules([grant("user", "u1", "admin", false), team()]))
+		{
+			name: "says a document without an admin needs one first",
+			team: () => teamGrant("editor", false, ["u2"]),
+			person: "grace",
+			admin: () => [],
+			expected: "access.page.person-maintainer-tooltips.needs-admin",
+		},
+	])("$name", async ({ team, person, expected, admin }, { expect }) => {
+		mockRules(
+			makeRules([
+				...(admin?.() ?? [grant("user", "u1", "admin", false)]),
+				team(),
+			]),
+		)
 		const wrapper = await mountPanel()
 		await openTeam(wrapper)
 		const trigger = wrapper

@@ -35,11 +35,50 @@ const editable = computed(
 	() => !!rules.value?.canManage && !rules.value.inherited && !unruled.value,
 )
 const grants = computed(() => rules.value?.grants ?? [])
+// core refuses every save of rules without an admin and a maintainer, so
+// only a change that gives the missing roles can be saved
+const missingRoles = computed(() => {
+	const admin = !grants.value.some(holdsAdmin)
+	const maintainer = !grants.value.some(holdsMaintainer)
+
+	return admin || maintainer ? { admin: admin, maintainer: maintainer } : null
+})
+const missingRoleFooter = computed(() => {
+	if (!missingRoles.value) {
+		return null
+	}
+
+	if (missingRoles.value.admin && missingRoles.value.maintainer) {
+		return t("access.page.missing-roles-footer.both")
+	}
+
+	return missingRoles.value.admin
+		? t("access.page.missing-roles-footer.admin")
+		: t("access.page.missing-roles-footer.maintainer")
+})
+const fillRolesLabel = computed(() => {
+	if (!missingRoles.value) {
+		return ""
+	}
+
+	if (missingRoles.value.admin && missingRoles.value.maintainer) {
+		return t("access.page.fill-roles.both")
+	}
+
+	return missingRoles.value.admin
+		? t("access.page.fill-roles.admin")
+		: t("access.page.fill-roles.maintainer")
+})
 const rows = computed(() =>
 	grants.value.flatMap((grant) => {
 		const subject = resolve([grant.subject])[0]
 
-		return subject ? [{ grant: grant, subject: subject }] : []
+		const empty = isEmptyTeam(grant)
+		const openable = grant.subject.type === "group" && !empty
+
+		return subject
+			? [{ grant: grant, subject: subject, openable: openable, empty: empty }]
+			: []
 	}),
 )
 const candidates = computed(() =>
@@ -47,9 +86,7 @@ const candidates = computed(() =>
 		(s) => !grants.value.some((g) => isSubject(g, s)),
 	),
 )
-const adminCount = computed(
-	() => grants.value.filter((g) => g.role === "admin").length,
-)
+const adminCount = computed(() => grants.value.filter(holdsAdmin).length)
 const maintainerCount = computed(
 	() => grants.value.filter((g) => holdsMaintainer(g)).length,
 )
@@ -101,8 +138,31 @@ function listedMaintainerIds(grant: DocumentGrant) {
 	return grant.options?.maintainerIds ?? []
 }
 
+// a team without people gives no one a role, so it counts as neither admin
+// nor maintainer
+function isEmptyTeam(grant: DocumentGrant) {
+	return (
+		grant.subject.type === "group" &&
+		resolve([grant.subject])[0]?.empty !== false
+	)
+}
+
+function holdsAdmin(grant: DocumentGrant) {
+	return grant.role === "admin" && !isEmptyTeam(grant)
+}
+
 function holdsMaintainer(grant: DocumentGrant) {
-	return grant.maintainer || listedMaintainerIds(grant).length > 0
+	if (isEmptyTeam(grant)) {
+		return false
+	}
+
+	if (grant.maintainer) {
+		return true
+	}
+
+	const peopleIds = teamPeople(grant.subject.id).map((p) => p.id)
+
+	return listedMaintainerIds(grant).some((id) => peopleIds.includes(id))
 }
 
 function teamUserIds(id: string) {
@@ -133,7 +193,7 @@ function toggleTeam(id: string) {
 }
 
 function isLastAdmin(grant: DocumentGrant) {
-	return grant.role === "admin" && adminCount.value === 1
+	return holdsAdmin(grant) && adminCount.value === 1
 }
 
 function isLastMaintainer(grant: DocumentGrant) {
@@ -150,6 +210,7 @@ function isLastListedMaintainer(grant: DocumentGrant, userId: string) {
 // team of viewers has no maintainers, and the last maintainer stays.
 function personMaintainerLocked(grant: DocumentGrant, userId: string) {
 	return (
+		!!missingRoles.value?.admin ||
 		grant.role === "viewer" ||
 		grant.maintainer ||
 		isLastListedMaintainer(grant, userId)
@@ -157,6 +218,10 @@ function personMaintainerLocked(grant: DocumentGrant, userId: string) {
 }
 
 function personMaintainerTooltip(grant: DocumentGrant, userId: string) {
+	if (missingRoles.value?.admin) {
+		return t("access.page.person-maintainer-tooltips.needs-admin")
+	}
+
 	if (grant.role === "viewer") {
 		return t("access.page.person-maintainer-tooltips.viewer-team")
 	}
@@ -177,23 +242,27 @@ function personMaintainerTooltip(grant: DocumentGrant, userId: string) {
 // the last admin keeps that role, and the last maintainer cannot become a
 // viewer, because a viewer is never a maintainer
 function roleLocked(grant: DocumentGrant, role: DocumentGrantRole) {
-	return (
-		(role !== "admin" && isLastAdmin(grant)) ||
-		(role === "viewer" && isLastMaintainer(grant))
-	)
+	return isLastAdmin(grant) || (role === "viewer" && isLastMaintainer(grant))
 }
 
+// rules lose their last admin or maintainer when that person leaves the
+// workspace. Core refuses every save until both exist again, so the next
+// grant takes the missing part.
 async function addGrant(subject: ListedSubject) {
+	const role = grants.value.some(holdsAdmin) ? "editor" : "admin"
+
 	await save(
 		[
 			...grants.value,
 			{
 				subject: { type: subject.type, id: subject.id },
-				role: "editor",
-				maintainer: false,
+				role: role,
+				maintainer: !grants.value.some(holdsMaintainer),
 			},
 		],
-		t("access.page.toasts.granted.editor", { name: subject.name }),
+		isSelf(subject)
+			? t(`access.page.toasts.self.granted.${role}`)
+			: t(`access.page.toasts.granted.${role}`, { name: subject.name }),
 	)
 }
 
@@ -213,7 +282,9 @@ async function changeRole(grant: DocumentGrant, role: DocumentGrantRole) {
 
 			return { ...g, role: role }
 		}),
-		t(`access.page.toasts.granted.${role}`, { name: subjectName(grant) }),
+		isSelf(grant.subject)
+			? t(`access.page.toasts.self.granted.${role}`)
+			: t(`access.page.toasts.granted.${role}`, { name: subjectName(grant) }),
 	)
 }
 
@@ -226,17 +297,72 @@ async function changeMaintainer(grant: DocumentGrant, maintainer: boolean) {
 				? withListedMaintainers({ ...g, maintainer: maintainer }, [])
 				: g,
 		),
-		!maintainer
-			? t("access.page.toasts.maintainer-removed", {
-					name: subjectName(grant),
-				})
-			: grant.subject.type === "group"
-				? t("access.page.toasts.team-maintainer-added", {
-						name: subjectName(grant),
-					})
-				: t("access.page.toasts.maintainer-added", {
-						name: subjectName(grant),
-					}),
+		maintainerToast(grant.subject, subjectName(grant), maintainer),
+	)
+}
+
+function maintainerToast(
+	subject: DocumentGrant["subject"],
+	name: string,
+	maintainer: boolean,
+) {
+	if (isSelf(subject)) {
+		return maintainer
+			? t("access.page.toasts.self.maintainer-added")
+			: t("access.page.toasts.self.maintainer-removed")
+	}
+
+	if (!maintainer) {
+		return t("access.page.toasts.maintainer-removed", { name: name })
+	}
+
+	return subject.type === "group"
+		? t("access.page.toasts.team-maintainer-added", { name: name })
+		: t("access.page.toasts.maintainer-added", { name: name })
+}
+
+function isSelf(subject: { type: string; id: string }) {
+	return (
+		subject.type === "user" &&
+		subject.id === fetchAuthSession.state.value.data?.data?.user.id
+	)
+}
+
+// a viewer cannot maintain, so it can only fill a missing admin
+function canFillRoles(grant: DocumentGrant) {
+	return (
+		!isEmptyTeam(grant) &&
+		(!!missingRoles.value?.admin || grant.role !== "viewer")
+	)
+}
+
+async function fillRoles(grant: DocumentGrant) {
+	const missing = missingRoles.value
+	if (!missing) {
+		return
+	}
+
+	const name = subjectName(grant)
+
+	await save(
+		grants.value.map((g) =>
+			g === grant
+				? {
+						...g,
+						role: missing.admin ? "admin" : g.role,
+						maintainer: g.maintainer || missing.maintainer,
+					}
+				: g,
+		),
+		!missing.admin
+			? maintainerToast(grant.subject, name, true)
+			: isSelf(grant.subject)
+				? missing.maintainer
+					? t("access.page.toasts.self.admin-and-maintainer")
+					: t("access.page.toasts.self.granted.admin")
+				: missing.maintainer
+					? t("access.page.toasts.admin-and-maintainer", { name: name })
+					: t("access.page.toasts.granted.admin", { name: name }),
 	)
 }
 
@@ -253,11 +379,11 @@ async function changePersonMaintainer(
 				? withListedMaintainers(g, maintainer ? [...listed, userId] : listed)
 				: g,
 		),
-		maintainer
-			? t("access.page.toasts.maintainer-added", { name: personName(userId) })
-			: t("access.page.toasts.maintainer-removed", {
-					name: personName(userId),
-				}),
+		maintainerToast(
+			{ type: "user", id: userId },
+			personName(userId),
+			maintainer,
+		),
 	)
 }
 
@@ -277,7 +403,9 @@ function withListedMaintainers(
 async function removeGrant(grant: DocumentGrant) {
 	await save(
 		grants.value.filter((g) => g !== grant),
-		t("access.page.toasts.removed", { name: subjectName(grant) }),
+		isSelf(grant.subject)
+			? t("access.page.toasts.self.removed")
+			: t("access.page.toasts.removed", { name: subjectName(grant) }),
 	)
 }
 
@@ -410,7 +538,7 @@ function errorDescription(err: unknown) {
 					}}
 				</ShadcnUiButton>
 			</div>
-			<div v-if="editable" class="px-3 pb-1">
+			<div v-if="editable" class="px-3">
 				<AccessSubjectPicker
 					:subjects="candidates"
 					:placeholder="$t('access.page.search-placeholder')"
@@ -422,15 +550,13 @@ function errorDescription(err: unknown) {
 				<li v-for="row in rows" :key="`${row.subject.type}-${row.subject.id}`">
 					<div class="flex h-12 items-center gap-2.5 px-3">
 						<component
-							:is="row.subject.type === 'group' ? 'button' : 'div'"
-							:type="row.subject.type === 'group' ? 'button' : undefined"
+							:is="row.openable ? 'button' : 'div'"
+							:type="row.openable ? 'button' : undefined"
 							:aria-expanded="
-								row.subject.type === 'group'
-									? openTeams.includes(row.subject.id)
-									: undefined
+								row.openable ? openTeams.includes(row.subject.id) : undefined
 							"
 							:aria-label="
-								row.subject.type !== 'group'
+								!row.openable
 									? undefined
 									: openTeams.includes(row.subject.id)
 										? $t('access.page.hide-team-people', {
@@ -443,23 +569,21 @@ function errorDescription(err: unknown) {
 							:class="
 								cn(
 									'group/subject flex min-w-0 flex-1 items-center gap-2.5 self-stretch text-left',
-									row.subject.type === 'group' && 'cursor-pointer',
+									row.openable && 'cursor-pointer',
 								)
 							"
-							@click="
-								row.subject.type === 'group' && toggleTeam(row.subject.id)
-							"
+							@click="row.openable && toggleTeam(row.subject.id)"
 						>
 							<div class="relative shrink-0">
 								<AccessSubjectAvatar
 									:subject="row.subject"
 									:class="
-										row.subject.type === 'group' &&
+										row.openable &&
 										'transition-opacity duration-150 group-hover/subject:opacity-30'
 									"
 								/>
 								<Icon
-									v-if="row.subject.type === 'group'"
+									v-if="row.openable"
 									name="mingcute:right-line"
 									:class="
 										cn(
@@ -492,12 +616,21 @@ function errorDescription(err: unknown) {
 										}}
 									</span>
 								</div>
-								<span class="truncate text-xs text-muted-foreground">
+								<span
+									:class="
+										cn(
+											'truncate text-xs text-muted-foreground',
+											row.empty && 'text-destructive-foreground',
+										)
+									"
+								>
 									{{ row.subject.description }}
 								</span>
 							</div>
 						</component>
-						<ShadcnUiDropdownMenu v-if="editable">
+						<ShadcnUiDropdownMenu
+							v-if="editable && (!missingRoles || canFillRoles(row.grant))"
+						>
 							<ShadcnUiDropdownMenuTrigger as-child>
 								<ShadcnUiButton
 									type="button"
@@ -525,11 +658,19 @@ function errorDescription(err: unknown) {
 								class="w-72"
 								:inside-sheet="props.insideSheet"
 							>
+								<template v-if="missingRoles">
+									<ShadcnUiDropdownMenuItem @click="fillRoles(row.grant)">
+										{{ fillRolesLabel }}
+									</ShadcnUiDropdownMenuItem>
+									<ShadcnUiDropdownMenuSeparator />
+								</template>
 								<ShadcnUiDropdownMenuItem
 									v-for="role in GRANT_ROLES"
 									:key="role"
 									:active="role === row.grant.role"
-									:disabled="roleLocked(row.grant, role)"
+									:disabled="
+										row.empty || !!missingRoles || roleLocked(row.grant, role)
+									"
 									@click="changeRole(row.grant, role)"
 								>
 									<div class="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -558,6 +699,8 @@ function errorDescription(err: unknown) {
 										:id="`maintainer-${row.subject.id}`"
 										:model-value="row.grant.maintainer"
 										:disabled="
+											row.empty ||
+											!!missingRoles ||
 											row.grant.role === 'viewer' ||
 											(row.grant.maintainer && isLastMaintainer(row.grant))
 										"
@@ -569,7 +712,9 @@ function errorDescription(err: unknown) {
 								<ShadcnUiDropdownMenuItem
 									variant="destructive"
 									:disabled="
-										isLastAdmin(row.grant) || isLastMaintainer(row.grant)
+										!!missingRoles ||
+										isLastAdmin(row.grant) ||
+										isLastMaintainer(row.grant)
 									"
 									@click="removeGrant(row.grant)"
 								>
@@ -585,12 +730,12 @@ function errorDescription(err: unknown) {
 								</template>
 							</ShadcnUiDropdownMenuContent>
 						</ShadcnUiDropdownMenu>
-						<span v-else class="shrink-0 text-2sm">
+						<span v-else class="shrink-0 text-2sm text-muted-foreground">
 							{{ $t(`access.page.roles.${row.grant.role}`) }}
 						</span>
 					</div>
 					<ShadcnUiCollapsible
-						v-if="row.subject.type === 'group'"
+						v-if="row.openable"
 						:open="openTeams.includes(row.subject.id)"
 					>
 						<ShadcnUiCollapsibleContent
@@ -607,7 +752,7 @@ function errorDescription(err: unknown) {
 										:key="person.id"
 										class="flex h-11 items-center gap-2 pr-3 pl-12.5"
 									>
-										<AccessSubjectAvatar :subject="person" class="size-6" />
+										<AccessSubjectAvatar :subject="person" class="size-7" />
 										<div class="flex min-w-0 flex-1 flex-col">
 											<span
 												class="flex h-5 min-w-0 items-center gap-1 text-2sm"
@@ -668,7 +813,7 @@ function errorDescription(err: unknown) {
 					</ShadcnUiCollapsible>
 				</li>
 			</ul>
-			<div class="mx-3 h-px bg-border" />
+			<div v-if="rows.length" class="mx-3 h-px bg-border" />
 			<div class="flex flex-col py-1">
 				<div class="flex h-12 items-center gap-2.5 px-3">
 					<ShadcnUiAvatar class="size-7 shrink-0 rounded-md">
@@ -696,7 +841,7 @@ function errorDescription(err: unknown) {
 							{{ $t("access.page.everyone-description", people.length) }}
 						</span>
 					</div>
-					<ShadcnUiDropdownMenu v-if="editable">
+					<ShadcnUiDropdownMenu v-if="editable && !missingRoleFooter">
 						<ShadcnUiDropdownMenuTrigger as-child>
 							<ShadcnUiButton
 								type="button"
@@ -734,7 +879,7 @@ function errorDescription(err: unknown) {
 							</ShadcnUiDropdownMenuItem>
 						</ShadcnUiDropdownMenuContent>
 					</ShadcnUiDropdownMenu>
-					<span v-else class="shrink-0 text-2sm">
+					<span v-else class="shrink-0 text-2sm text-muted-foreground">
 						{{ $t(`access.page.roles.${rules.everyone}`) }}
 					</span>
 				</div>
@@ -762,9 +907,11 @@ function errorDescription(err: unknown) {
 			</div>
 			<p class="border-t px-3 py-2.5 text-xs text-muted-foreground">
 				{{
-					rules.canManage
-						? $t("access.page.footer")
-						: $t("access.page.read-only-footer")
+					!rules.canManage
+						? $t("access.page.read-only-footer")
+						: editable && missingRoleFooter
+							? missingRoleFooter
+							: $t("access.page.footer")
 				}}
 			</p>
 		</template>

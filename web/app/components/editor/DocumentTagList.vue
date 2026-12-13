@@ -454,7 +454,7 @@ function handleSearchEnter() {
 				<ShadcnUiInput
 					v-model="query"
 					:placeholder="
-						canEdit
+						canCreate
 							? $t('editor.tags.search-placeholder')
 							: $t('editor.tags.search-only-placeholder')
 					"

@@ -40,17 +40,21 @@
 		},
 		"actions": {
 			"mark-read": "Mark as read",
-			"become-maintainer": "Become one",
+			"become-one": "Become one",
 			"close-notification-box": "Close notifications"
 		},
 		"toasts": {
 			"became-maintainer": "You now maintain {page}",
-			"already-maintainer": "You already maintain {page}"
+			"became-admin": "You're now an admin of {page}",
+			"became-admin-and-maintainer": "You're now an admin and maintainer of {page}",
+			"already-maintainer": "You already maintain {page}",
+			"has-admin": "{page} has an admin again"
 		},
 		"errors": {
 			"mark-read-failed": "Failed to mark the notification as read",
 			"mark-all-read-failed": "Failed to mark all notifications as read",
-			"become-maintainer-failed": "Failed to make you a maintainer"
+			"become-maintainer-failed": "Failed to make you a maintainer",
+			"become-admin-failed": "Failed to make you an admin"
 		}
 	}
 }

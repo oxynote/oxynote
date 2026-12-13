@@ -92,6 +92,7 @@ function selectSubject(event: Event, subject: ListedSubject) {
 					v-for="subject in group.subjects"
 					:key="subject.id"
 					:value="`${subject.type}-${subject.id}`"
+					:disabled="subject.empty"
 					@select="selectSubject($event, subject)"
 				>
 					<AccessSubjectAvatar :subject="subject" />
@@ -139,6 +140,7 @@ function selectSubject(event: Event, subject: ListedSubject) {
 					<ShadcnUiDropdownMenuItem
 						v-for="subject in group.subjects"
 						:key="subject.id"
+						:disabled="subject.empty"
 						@select="(event: Event) => event.preventDefault()"
 						@click="emit('select', subject)"
 					>

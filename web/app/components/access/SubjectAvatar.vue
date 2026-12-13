@@ -29,7 +29,7 @@ const props = defineProps<{
 			"
 		/>
 		<ShadcnUiAvatarFallback
-			:class="props.subject.type === 'group' && 'rounded-lg'"
+			:class="props.subject.type === 'group' && 'rounded-none'"
 		>
 			<LazyDefaultAvatar
 				:kind="props.subject.type === 'group' ? 'team' : 'user'"

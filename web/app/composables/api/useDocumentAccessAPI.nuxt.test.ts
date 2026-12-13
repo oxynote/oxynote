@@ -108,6 +108,27 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 			expect.soft(maintainerCalls).toHaveLength(2)
 		})
 
+		it("keeps a save that took the reader's own access", async ({ expect }) => {
+			mockEndpoint("GET", RULES_URL, () => makeRules())
+			mockEndpoint("GET", TREE_URL, () => [])
+			mockEndpoint("GET", MAINTAINERS_URL, () => [])
+			const updates = mockEndpoint("PUT", RULES_URL, () => null)
+			const api = await makeWatchedAPI()
+			// the reader can no longer read the rules once the save lands
+			mockEndpoint("GET", RULES_URL, () => {
+				throw createError({ status: 404 })
+			})
+
+			await expect(
+				api.updateDocumentAccessRules.mutateAsync({
+					docId: DOC_ID,
+					req: { everyone: "hidden", grants: [makeGrant("u1", true)] },
+				}),
+			).resolves.toBeUndefined()
+
+			expect(updates).toHaveLength(1)
+		})
+
 		it("restores the rules and rejects when the request fails", async ({
 			expect,
 		}) => {
@@ -228,9 +249,12 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 		it.for([
 			{
 				name: "marks the person's own editor grant without changing its role",
-				grants: () => [{ ...makeGrant("u2"), role: "editor" }],
+				grants: () => [makeGrant("u1"), { ...makeGrant("u2"), role: "editor" }],
 				teams: () => [],
-				expected: () => [{ ...makeGrant("u2", true), role: "editor" }],
+				expected: () => [
+					makeGrant("u1"),
+					{ ...makeGrant("u2", true), role: "editor" },
+				],
 			},
 			{
 				name: "lists the person on the admin team they belong to",
@@ -244,11 +268,13 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 			{
 				name: "lists the person on their editor team instead of raising their viewer grant",
 				grants: () => [
+					makeGrant("u1"),
 					{ ...makeGrant("u2"), role: "viewer" },
 					teamGrant("g1", "editor"),
 				],
 				teams: () => [makeTeam("g1")],
 				expected: () => [
+					makeGrant("u1"),
 					{ ...makeGrant("u2"), role: "viewer" },
 					teamGrant("g1", "editor", ["u3", "u2"]),
 				],
@@ -271,6 +297,18 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 				teams: () => [],
 				expected: () => [makeGrant("u2", true)],
 			},
+			{
+				name: "raises the person's own editor grant to admin on a document without one",
+				grants: () => [{ ...makeGrant("u2"), role: "editor" }],
+				teams: () => [],
+				expected: () => [makeGrant("u2", true)],
+			},
+			{
+				name: "gives the person a grant of their own instead of a team's on a document without an admin",
+				grants: () => [teamGrant("g1", "editor")],
+				teams: () => [makeTeam("g1")],
+				expected: () => [teamGrant("g1", "editor"), makeGrant("u2", true)],
+			},
 		])("$name", async ({ grants, teams, expected }, { expect }) => {
 			mockEndpoint("GET", RULES_URL, () => ({
 				...makeRules(),
@@ -282,14 +320,18 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 			const updates = mockEndpoint("PUT", RULES_URL, () => null)
 			const api = runInApp(() => useDocumentAccessAPI())
 
-			await api.becomeDocumentMaintainer.mutateAsync({
+			const given = await api.becomeDocumentMaintainer.mutateAsync({
 				docId: DOC_ID,
 				userId: "u2",
 			})
 
-			expect(updates.map((call) => call.body)).toEqual([
-				{ everyone: "editor", grants: expected() },
-			])
+			expect
+				.soft(updates.map((call) => call.body))
+				.toEqual([{ everyone: "editor", grants: expected() }])
+			expect.soft(given).toEqual({
+				admin: !(grants() ?? []).some((grant) => grant.role === "admin"),
+				maintainer: true,
+			})
 		})
 
 		it("saves nothing for a person who already maintains the document", async ({
@@ -301,11 +343,12 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 			const updates = mockEndpoint("PUT", RULES_URL, () => null)
 			const api = runInApp(() => useDocumentAccessAPI())
 
-			await api.becomeDocumentMaintainer.mutateAsync({
+			const given = await api.becomeDocumentMaintainer.mutateAsync({
 				docId: DOC_ID,
 				userId: "u2",
 			})
 
+			expect.soft(given).toBeNull()
 			expect.soft(groupCalls).toHaveLength(0)
 			expect.soft(updates).toHaveLength(0)
 		})
@@ -390,6 +433,134 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 					docId: DOC_ID,
 					userId: "u2",
 				}),
+			).rejects.toThrow()
+			await flushPromises()
+
+			expect.soft(updates).toHaveLength(1)
+			expect.soft(rulesCalls).toHaveLength(1)
+		})
+	})
+
+	describe("becomeDocumentAdmin", () => {
+		it.for([
+			{
+				name: "adds the person as admin and maintainer to rules with neither",
+				grants: () => null,
+				expected: () => [makeGrant("u2", true)],
+				given: { admin: true, maintainer: true },
+			},
+			{
+				name: "adds the person as admin only when the rules keep a maintainer",
+				grants: () => [teamGrant("g1", "editor")],
+				expected: () => [teamGrant("g1", "editor"), makeGrant("u2")],
+				given: { admin: true, maintainer: false },
+			},
+			{
+				name: "raises the person's own grant to admin and keeps its maintainer mark",
+				grants: () => [{ ...makeGrant("u2", true), role: "editor" }],
+				expected: () => [makeGrant("u2", true)],
+				given: { admin: true, maintainer: false },
+			},
+		])("$name", async ({ grants, expected, given }, { expect }) => {
+			mockEndpoint("GET", RULES_URL, () => ({
+				...makeRules(),
+				grants: grants(),
+			}))
+			mockEndpoint("GET", TREE_URL, () => [])
+			mockEndpoint("GET", MAINTAINERS_URL, () => [])
+			const updates = mockEndpoint("PUT", RULES_URL, () => null)
+			const api = runInApp(() => useDocumentAccessAPI())
+
+			const result = await api.becomeDocumentAdmin.mutateAsync({
+				docId: DOC_ID,
+				userId: "u2",
+			})
+
+			expect
+				.soft(updates.map((call) => call.body))
+				.toEqual([{ everyone: "editor", grants: expected() }])
+			expect.soft(result).toEqual(given)
+		})
+
+		it("saves nothing for a document that has an admin again", async ({
+			expect,
+		}) => {
+			mockEndpoint("GET", RULES_URL, () => makeRules())
+			const updates = mockEndpoint("PUT", RULES_URL, () => null)
+			const api = runInApp(() => useDocumentAccessAPI())
+
+			const given = await api.becomeDocumentAdmin.mutateAsync({
+				docId: DOC_ID,
+				userId: "u2",
+			})
+
+			expect.soft(given).toBeNull()
+			expect.soft(updates).toHaveLength(0)
+		})
+
+		it.for([
+			{
+				name: "rejects and saves nothing for a reader who cannot change the rules",
+				rules: () => ({ ...makeRules(), grants: [], canManage: false }),
+			},
+			{
+				name: "rejects and saves nothing for a document that inherits its rules",
+				rules: () => ({
+					...makeRules(),
+					grants: [],
+					sourceDocumentId: "parent",
+					inherited: true,
+				}),
+			},
+		])("$name", async ({ rules }, { expect }) => {
+			mockEndpoint("GET", RULES_URL, rules)
+			const updates = mockEndpoint("PUT", RULES_URL, () => null)
+			const api = runInApp(() => useDocumentAccessAPI())
+
+			await expect(
+				api.becomeDocumentAdmin.mutateAsync({ docId: DOC_ID, userId: "u2" }),
+			).rejects.toThrow()
+
+			expect(updates).toHaveLength(0)
+		})
+
+		it("reads the rules, the tree and the maintainers again", async ({
+			expect,
+		}) => {
+			const rulesCalls = mockEndpoint("GET", RULES_URL, () => ({
+				...makeRules(),
+				grants: [],
+			}))
+			const treeCalls = mockEndpoint("GET", TREE_URL, () => [])
+			const maintainerCalls = mockEndpoint("GET", MAINTAINERS_URL, () => [])
+			mockEndpoint("PUT", RULES_URL, () => null)
+			const api = await makeWatchedAPI()
+
+			await api.becomeDocumentAdmin.mutateAsync({
+				docId: DOC_ID,
+				userId: "u2",
+			})
+			await flushPromises()
+
+			expect.soft(rulesCalls).toHaveLength(3)
+			expect.soft(treeCalls).toHaveLength(2)
+			expect.soft(maintainerCalls).toHaveLength(2)
+		})
+
+		it("rejects and reads nothing again when the save fails", async ({
+			expect,
+		}) => {
+			const rulesCalls = mockEndpoint("GET", RULES_URL, () => ({
+				...makeRules(),
+				grants: [],
+			}))
+			const updates = mockEndpoint("PUT", RULES_URL, () => {
+				throw createError({ status: 500 })
+			})
+			const api = runInApp(() => useDocumentAccessAPI())
+
+			await expect(
+				api.becomeDocumentAdmin.mutateAsync({ docId: DOC_ID, userId: "u2" }),
 			).rejects.toThrow()
 			await flushPromises()
 

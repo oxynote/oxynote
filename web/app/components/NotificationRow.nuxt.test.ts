@@ -1,6 +1,12 @@
 import { mountSuspended } from "@nuxt/test-utils/runtime"
-import { beforeEach, describe, it } from "vitest"
-import { clearQueryCache, seedQueryData } from "~/composables/api/test-helpers"
+import { flushPromises } from "@vue/test-utils"
+import { afterEach, beforeEach, describe, it } from "vitest"
+import {
+	clearQueryCache,
+	disposeMockEndpoints,
+	mockEndpoint,
+	seedQueryData,
+} from "~/composables/api/test-helpers"
 import NotificationRow from "./NotificationRow.vue"
 import {
 	findButtonByText,
@@ -28,6 +34,9 @@ const COMMENT_METADATA = {
 const ROLE_MISSING_METADATA = { documentId: "doc-1", branchId: "branch-1" }
 const ADMIN_DOCUMENT = { ...DOCUMENT, role: "admin" }
 const MAINTAINERS_KEY = ["documents", "doc-1", "maintainers"]
+const RULES_KEY = ["documents", "doc-1", "access", "rules"]
+const RULES_URL = "/api/documents/doc-1/access/rules"
+const MAINTAINERS_URL = "/api/documents/doc-1/maintainers"
 const HOOK_METADATA = {
 	documentId: "doc-1",
 	branchId: "branch-1",
@@ -272,6 +281,8 @@ describe("<NotificationRow>", () => {
 			seedQueryData(MAINTAINERS_KEY, [])
 		})
 
+		afterEach(disposeMockEndpoints)
+
 		it.for([
 			{
 				code: NotificationCode.DocumentMaintainerMissing,
@@ -297,6 +308,26 @@ describe("<NotificationRow>", () => {
 			},
 		)
 
+		it.for([
+			NotificationCode.DocumentMaintainerMissing,
+			NotificationCode.DocumentAdminMissing,
+		])(
+			"reads nothing about a %s document the reader cannot open",
+			async (code, { expect }) => {
+				clearQueryCache()
+				const rulesCalls = mockEndpoint("GET", RULES_URL, () => null)
+				const maintainerCalls = mockEndpoint("GET", MAINTAINERS_URL, () => [])
+				await mountRow(
+					{ code: code, metadata: ROLE_MISSING_METADATA },
+					{ actor: null, document: null },
+				)
+				await flushPromises()
+
+				expect.soft(rulesCalls).toHaveLength(0)
+				expect.soft(maintainerCalls).toHaveLength(0)
+			},
+		)
+
 		it("offers to become a maintainer without opening the document", async ({
 			expect,
 		}) => {
@@ -309,11 +340,32 @@ describe("<NotificationRow>", () => {
 			)
 			await findButtonByText(
 				wrapper,
-				t("notification.actions.become-maintainer"),
+				t("notification.actions.become-one"),
 			).trigger("click")
 
 			expect(wrapper.emitted("become-maintainer")).toHaveLength(1)
 			expect(wrapper.emitted("open")).toBeUndefined()
+		})
+
+		it("offers to become an admin without opening the document", async ({
+			expect,
+		}) => {
+			seedQueryData(RULES_KEY, makeRules([]))
+			const wrapper = await mountRow(
+				{
+					code: NotificationCode.DocumentAdminMissing,
+					metadata: ROLE_MISSING_METADATA,
+				},
+				{ actor: null, document: ADMIN_DOCUMENT },
+			)
+			await findButtonByText(
+				wrapper,
+				t("notification.actions.become-one"),
+			).trigger("click")
+
+			expect.soft(wrapper.emitted("become-admin")).toHaveLength(1)
+			expect.soft(wrapper.emitted("become-maintainer")).toBeUndefined()
+			expect.soft(wrapper.emitted("open")).toBeUndefined()
 		})
 
 		it.for([
@@ -344,10 +396,32 @@ describe("<NotificationRow>", () => {
 				document: () => null,
 			},
 			{
-				name: "offers no way to become a maintainer for a missing admin",
+				name: "offers no way to become an admin of a document that has one again",
 				code: NotificationCode.DocumentAdminMissing,
-				arrange: () => undefined,
+				arrange: () => {
+					seedQueryData(RULES_KEY, makeRules([adminGrant()]))
+				},
 				document: () => ADMIN_DOCUMENT,
+			},
+			{
+				name: "offers no way to become an admin of a document that inherits its rules",
+				code: NotificationCode.DocumentAdminMissing,
+				arrange: () => {
+					seedQueryData(RULES_KEY, {
+						...makeRules([]),
+						sourceDocumentId: "parent-1",
+						inherited: true,
+					})
+				},
+				document: () => ADMIN_DOCUMENT,
+			},
+			{
+				name: "offers no way to become an admin to an editor of the document",
+				code: NotificationCode.DocumentAdminMissing,
+				arrange: () => {
+					seedQueryData(RULES_KEY, makeRules([]))
+				},
+				document: () => ({ ...DOCUMENT, role: "editor" }),
 			},
 		])("$name", async ({ code, arrange, document }, { expect }) => {
 			arrange()
@@ -356,9 +430,7 @@ describe("<NotificationRow>", () => {
 				{ actor: null, document: document() },
 			)
 
-			expect(wrapper.text()).not.toContain(
-				t("notification.actions.become-maintainer"),
-			)
+			expect(wrapper.text()).not.toContain(t("notification.actions.become-one"))
 		})
 	})
 })
@@ -385,4 +457,22 @@ function mountRow(
 			...props,
 		},
 	})
+}
+
+function makeRules(grants: DocumentGrant[]): DocumentAccessRules {
+	return {
+		sourceDocumentId: "doc-1",
+		inherited: false,
+		everyone: "editor",
+		grants: grants,
+		canManage: true,
+	}
+}
+
+function adminGrant(): DocumentGrant {
+	return {
+		subject: { type: "user", id: "user-1" },
+		role: "admin",
+		maintainer: true,
+	}
 }

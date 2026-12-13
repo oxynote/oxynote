@@ -405,7 +405,7 @@ function activateBranch(branch: "default" | "draft") {
 									<ShadcnUiDropdownMenuSubContent
 										side="left"
 										align="start"
-										class="w-100 p-0"
+										class="max-h-[min(36rem,var(--reka-dropdown-menu-content-available-height))] w-100 overflow-auto p-0"
 									>
 										<AccessDocumentPanel
 											:document-id="editorStore.activeDocumentId"

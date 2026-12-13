@@ -10,7 +10,7 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n({ useScope: "global" })
-const { canRoleManage, fetchOrganization } = useAuthSession()
+const { canRoleManage, fetchAuthSession, fetchOrganization } = useAuthSession()
 const { fetchResourceManagers, updateResourceManagers } = useAccessAPI()
 const { people, teams, resolve } = useListedSubjects()
 
@@ -39,12 +39,21 @@ function isEditor(subject: ListedSubject) {
 	)
 }
 
+function isSelf(subject: ListedSubject) {
+	return (
+		subject.type === "user" &&
+		subject.id === fetchAuthSession.state.value.data?.data?.user.id
+	)
+}
+
 async function addEditor(subject: ListedSubject) {
 	await changeEditors(
 		[...managers.value, { type: subject.type, id: subject.id }],
-		t(`settings.workspace.editors.${props.resource}.added`, {
-			name: subject.name,
-		}),
+		isSelf(subject)
+			? t(`settings.workspace.editors.${props.resource}.self-added`)
+			: t(`settings.workspace.editors.${props.resource}.added`, {
+					name: subject.name,
+				}),
 	)
 }
 
@@ -53,9 +62,11 @@ async function removeEditor(subject: ListedSubject) {
 		managers.value.filter(
 			(m) => m.type !== subject.type || m.id !== subject.id,
 		),
-		t(`settings.workspace.editors.${props.resource}.removed`, {
-			name: subject.name,
-		}),
+		isSelf(subject)
+			? t(`settings.workspace.editors.${props.resource}.self-removed`)
+			: t(`settings.workspace.editors.${props.resource}.removed`, {
+					name: subject.name,
+				}),
 	)
 }
 

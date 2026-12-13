@@ -697,19 +697,25 @@
 					"title": "Variable Editors",
 					"empty": "Only owners can edit variables",
 					"added": "{name} can now edit variables",
-					"removed": "{name} can no longer edit variables"
+					"removed": "{name} can no longer edit variables",
+					"self-added": "You can now edit variables",
+					"self-removed": "You can no longer edit variables"
 				},
 				"data-sources": {
 					"title": "Data Source Editors",
 					"empty": "Only owners can edit data sources",
 					"added": "{name} can now edit data sources",
-					"removed": "{name} can no longer edit data sources"
+					"removed": "{name} can no longer edit data sources",
+					"self-added": "You can now edit data sources",
+					"self-removed": "You can no longer edit data sources"
 				},
 				"tags": {
 					"title": "Tag Editors",
 					"empty": "Only owners can edit tags",
 					"added": "{name} can now edit tags",
-					"removed": "{name} can no longer edit tags"
+					"removed": "{name} can no longer edit tags",
+					"self-added": "You can now edit tags",
+					"self-removed": "You can no longer edit tags"
 				},
 				"add-button": "Add",
 				"search-placeholder": "Search people or teams",
@@ -1126,6 +1132,12 @@
 				},
 				"removed": {
 					"title": "{name} was removed from the team"
+				},
+				"self-added": {
+					"title": "You were added to the team"
+				},
+				"self-removed": {
+					"title": "You were removed from the team"
 				},
 				"picture": {
 					"title": "Team picture changed"
