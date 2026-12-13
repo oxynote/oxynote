@@ -11,20 +11,20 @@ import (
 	"github.com/rs/xid"
 )
 
-// BindMaintainersChange binds a maintainers change event to the given
-// topic.
-func (h *Handler) BindMaintainersChange(tpc wsserver.Topic) {
-	h.maintainers.changeCallback = func(ctx context.Context, organizationID string, documentID xid.ID) {
+// BindDocumentAccessChange binds a document access change event to the
+// given topic.
+func (h *Handler) BindDocumentAccessChange(tpc wsserver.Topic) {
+	h.documentAccess.changeCallback = func(ctx context.Context, organizationID string, documentID xid.ID) {
 		tpc.PublishMany(ctx, struct{}{}, auth.FilterDocumentViewer(ctx, h.log, h.access, organizationID, documentID))
 	}
 }
 
-// NotifyMaintainersChange tells the clients of each document, and of
-// every document that inherits its rules, that its maintainers changed.
-// It runs after the change has committed, so a failure is only logged,
-// and a client that leaves does not stop it.
-func (h *Handler) NotifyMaintainersChange(ctx context.Context, organizationID string, documentIDs ...xid.ID) {
-	if h.maintainers.changeCallback == nil {
+// NotifyDocumentAccessChange tells the clients of each document, and of
+// every document that inherits its rules, that its access changed. It
+// runs after the change has committed, so a failure is only logged, and
+// a client that leaves does not stop it.
+func (h *Handler) NotifyDocumentAccessChange(ctx context.Context, organizationID string, documentIDs ...xid.ID) {
+	if h.documentAccess.changeCallback == nil {
 		return
 	}
 
@@ -37,7 +37,7 @@ func (h *Handler) NotifyMaintainersChange(ctx context.Context, organizationID st
 		inheriting, err := h.db.FetchInheritingDocumentIDs(ctx, id, organizationID)
 		if err != nil {
 			h.log.Error(
-				"cannot fetch the documents whose maintainers changed",
+				"cannot fetch the documents whose access changed",
 				slog.String("document_id", id.String()),
 				slog.String("error", err.Error()),
 			)
@@ -51,6 +51,29 @@ func (h *Handler) NotifyMaintainersChange(ctx context.Context, organizationID st
 	slices.SortFunc(ids, xid.ID.Compare)
 
 	for _, id := range slices.Compact(ids) {
-		h.maintainers.changeCallback(ctx, organizationID, id)
+		h.documentAccess.changeCallback(ctx, organizationID, id)
 	}
+}
+
+// BindOrgAccessChange binds an organization access change event to the
+// given topic.
+func (h *Handler) BindOrgAccessChange(tpc wsserver.Topic) {
+	h.orgAccess.changeCallback = func(organizationID string) {
+		ctx, cancel := context.WithTimeout(context.Background(), httpserver.WSPublishTimeout)
+		defer cancel()
+
+		// the payload is empty, because each member holds different roles
+		// and refetches their own.
+		tpc.PublishMany(ctx, struct{}{}, auth.FilterOrganization(organizationID))
+	}
+}
+
+// notifyOrgAccessChange tells every client in the organization that its
+// access to any document may have changed.
+func (h *Handler) notifyOrgAccessChange(organizationID string) {
+	if h.orgAccess.changeCallback == nil {
+		return
+	}
+
+	h.orgAccess.changeCallback(organizationID)
 }

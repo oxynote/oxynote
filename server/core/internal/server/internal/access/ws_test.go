@@ -21,7 +21,7 @@ func stubViewerCheck(context.Context, string, xid.ID) (func(string) (bool, error
 	}, nil
 }
 
-func Test_Handler_BindMaintainersChange(t *testing.T) {
+func Test_Handler_BindDocumentAccessChange(t *testing.T) {
 	t.Parallel()
 
 	topicCtx := func(orgID string, documentID xid.ID) context.Context {
@@ -37,10 +37,10 @@ func Test_Handler_BindMaintainersChange(t *testing.T) {
 	hdl := &Handler{log: slog.New(slog.DiscardHandler), access: &ManagerMock{NewViewerCheckFunc: stubViewerCheck}}
 	tpc := &wsMock.Topic{}
 
-	hdl.BindMaintainersChange(tpc)
-	require.NotNil(t, hdl.maintainers.changeCallback)
+	hdl.BindDocumentAccessChange(tpc)
+	require.NotNil(t, hdl.documentAccess.changeCallback)
 
-	hdl.maintainers.changeCallback(t.Context(), "org1", _documentID)
+	hdl.documentAccess.changeCallback(t.Context(), "org1", _documentID)
 
 	pubs := tpc.PublishManyCalls()
 	require.Len(t, pubs, 1)
@@ -61,7 +61,7 @@ func Test_Handler_BindMaintainersChange(t *testing.T) {
 	assert.False(t, pubs[0].Filter(hidden, "topic"))
 }
 
-func Test_Handler_NotifyMaintainersChange(t *testing.T) {
+func Test_Handler_NotifyDocumentAccessChange(t *testing.T) {
 	t.Parallel()
 
 	first, second, child, failing := xid.New(), xid.New(), xid.New(), xid.New()
@@ -88,7 +88,7 @@ func Test_Handler_NotifyMaintainersChange(t *testing.T) {
 			IDs:       []xid.ID{failing, second},
 			Fetches:   2,
 			Published: []xid.ID{second, child},
-			Log:       "cannot fetch the documents whose maintainers changed",
+			Log:       "cannot fetch the documents whose access changed",
 		},
 	}
 
@@ -113,7 +113,7 @@ func Test_Handler_NotifyMaintainersChange(t *testing.T) {
 			hdl := &Handler{log: slog.New(slog.NewTextHandler(&buf, nil)), db: db}
 
 			if !c.NoCallback {
-				hdl.maintainers.changeCallback = func(ctx context.Context, orgID string, documentID xid.ID) {
+				hdl.documentAccess.changeCallback = func(ctx context.Context, orgID string, documentID xid.ID) {
 					assert.NoError(t, ctx.Err())
 					assert.Equal(t, "org1", orgID)
 
@@ -121,7 +121,7 @@ func Test_Handler_NotifyMaintainersChange(t *testing.T) {
 				}
 			}
 
-			hdl.NotifyMaintainersChange(t.Context(), "org1", c.IDs...)
+			hdl.NotifyDocumentAccessChange(t.Context(), "org1", c.IDs...)
 
 			ff := db.FetchInheritingDocumentIDsCalls()
 			require.Len(t, ff, c.Fetches)
@@ -132,6 +132,68 @@ func Test_Handler_NotifyMaintainersChange(t *testing.T) {
 
 			assert.ElementsMatch(t, c.Published, published)
 			assert.Contains(t, buf.String(), c.Log)
+		})
+	}
+}
+
+func Test_Handler_BindOrgAccessChange(t *testing.T) {
+	t.Parallel()
+
+	sessionCtx := func(orgID string) context.Context {
+		return auth.AddSessionToContext(t.Context(), auth.Session{
+			UserID:               "u1",
+			ActiveOrganizationID: orgID,
+		})
+	}
+
+	hdl := &Handler{}
+	tpc := &wsMock.Topic{}
+
+	hdl.BindOrgAccessChange(tpc)
+	require.NotNil(t, hdl.orgAccess.changeCallback)
+
+	hdl.orgAccess.changeCallback("org1")
+
+	pubs := tpc.PublishManyCalls()
+	require.Len(t, pubs, 1)
+	assert.Equal(t, struct{}{}, pubs[0].Payload)
+
+	assert.True(t, pubs[0].Filter(sessionCtx("org1"), "topic"))
+	assert.False(t, pubs[0].Filter(sessionCtx("org2"), "topic"))
+	assert.False(t, pubs[0].Filter(t.Context(), "topic"))
+}
+
+func Test_Handler_notifyOrgAccessChange(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Bound     bool
+		Published []string
+	}{
+		"No topic bound": {},
+		"Bound topic announced": {
+			Bound:     true,
+			Published: []string{"org1"},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			var published []string
+
+			hdl := &Handler{}
+
+			if c.Bound {
+				hdl.orgAccess.changeCallback = func(orgID string) {
+					published = append(published, orgID)
+				}
+			}
+
+			hdl.notifyOrgAccessChange("org1")
+
+			assert.Equal(t, c.Published, published)
 		})
 	}
 }

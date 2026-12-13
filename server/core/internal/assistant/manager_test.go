@@ -382,14 +382,14 @@ func Test_Manager_SetTagNotifier(t *testing.T) {
 	assert.Nil(t, m.tags)
 }
 
-func Test_Manager_SetMaintainersNotifier(t *testing.T) {
+func Test_Manager_SetAccessNotifier(t *testing.T) {
 	t.Parallel()
 
 	m, _ := testManagerStores()
-	require.Nil(t, m.maintainers)
+	require.Nil(t, m.documentAccess)
 
-	m.SetMaintainersNotifier(nil)
-	assert.Nil(t, m.maintainers)
+	m.SetAccessNotifier(nil)
+	assert.Nil(t, m.documentAccess)
 }
 
 func Test_Manager_ToolSet(t *testing.T) {

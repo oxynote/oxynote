@@ -466,20 +466,20 @@ func Test_NewDeps(t *testing.T) {
 	require.NoError(t, err)
 
 	var (
-		db       = &DBMock{}
-		am       = &AccessManagerMock{}
-		searcher = &SearcherMock{}
-		runner   = &datasourceMock.Runner{}
-		applier  = &EditApplierMock{}
-		realtime = &ConnectionResetterMock{}
-		tree     = &TreeNotifierMock{}
-		tags     = &TagNotifierMock{}
-		maint    = &MaintainersNotifierMock{}
-		offload  = &offloadReaderMock{}
-		bases    = &BaseStoreMock{}
-		wc       = webchange.NewClient("", "")
-		hookMan  = &HookManagerMock{}
-		varMan   = &VariableManagerMock{}
+		db             = &DBMock{}
+		am             = &AccessManagerMock{}
+		searcher       = &SearcherMock{}
+		runner         = &datasourceMock.Runner{}
+		applier        = &EditApplierMock{}
+		realtime       = &ConnectionResetterMock{}
+		tree           = &TreeNotifierMock{}
+		tags           = &TagNotifierMock{}
+		documentAccess = &AccessNotifierMock{}
+		offload        = &offloadReaderMock{}
+		bases          = &BaseStoreMock{}
+		wc             = webchange.NewClient("", "")
+		hookMan        = &HookManagerMock{}
+		varMan         = &VariableManagerMock{}
 	)
 
 	runners := &DataSourceRunnersMock{
@@ -503,7 +503,7 @@ func Test_NewDeps(t *testing.T) {
 		realtime,
 		tree,
 		tags,
-		maint,
+		documentAccess,
 		offload,
 		bases,
 		"org",
@@ -525,7 +525,7 @@ func Test_NewDeps(t *testing.T) {
 	assert.Same(t, realtime, d.realtime)
 	assert.Same(t, tree, d.tree)
 	assert.Same(t, tags, d.tags)
-	assert.Same(t, maint, d.maintainers)
+	assert.Same(t, documentAccess, d.documentAccess)
 	assert.Same(t, offload, d.offload)
 	assert.Same(t, bases, d.bases)
 	assert.Equal(t, "org", d.orgID)
@@ -2705,7 +2705,7 @@ func Test_input_MoveDocument(t *testing.T) {
 			t.Parallel()
 
 			tree := &TreeNotifierMock{}
-			maintainers := &MaintainersNotifierMock{}
+			documentAccess := &AccessNotifierMock{}
 			tags := &TagNotifierMock{}
 			realtime := &ConnectionResetterMock{}
 			am := &AccessManagerMock{
@@ -2715,7 +2715,7 @@ func Test_input_MoveDocument(t *testing.T) {
 			}
 
 			d := testDeps(c.DB, nil, tree)
-			d.maintainers = maintainers
+			d.documentAccess = documentAccess
 			d.tags = tags
 			d.realtime = realtime
 			d.access = am
@@ -2738,7 +2738,7 @@ func Test_input_MoveDocument(t *testing.T) {
 			assert.Len(t, tree.NotifyTreeChangeCalls(), c.Notifies)
 			assert.Len(t, tags.NotifyTreeChangeCalls(), c.TagTrees)
 
-			mm := maintainers.NotifyMaintainersChangeCalls()
+			mm := documentAccess.NotifyDocumentAccessChangeCalls()
 			require.Len(t, mm, c.Moves)
 
 			for _, m := range mm {

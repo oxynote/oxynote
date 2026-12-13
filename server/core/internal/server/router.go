@@ -48,6 +48,12 @@ func (s *Server) wsRouter() *wsserver.Router {
 		},
 	)
 
+	binderFn("change@access",
+		func(tpc wsserver.Topic) {
+			s.handlers.access.BindOrgAccessChange(tpc)
+		},
+	)
+
 	binderFn("change@variables",
 		func(tpc wsserver.Topic) {
 			s.handlers.variable.BindChange(tpc)
@@ -72,9 +78,9 @@ func (s *Server) wsRouter() *wsserver.Router {
 		},
 	)
 
-	binderFn("change@documents.{documentId}.maintainers",
+	binderFn("change@documents.{documentId}.access",
 		func(tpc wsserver.Topic) {
-			s.handlers.access.BindMaintainersChange(tpc)
+			s.handlers.access.BindDocumentAccessChange(tpc)
 		},
 	)
 

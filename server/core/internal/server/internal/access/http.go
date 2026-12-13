@@ -23,8 +23,12 @@ type Handler struct {
 	tree     TreeNotifier
 	tags     TagNotifier
 
-	maintainers struct {
+	documentAccess struct {
 		changeCallback func(ctx context.Context, organizationID string, documentID xid.ID)
+	}
+
+	orgAccess struct {
+		changeCallback func(organizationID string)
 	}
 }
 
@@ -136,7 +140,7 @@ func (h *Handler) UpdateDocumentRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.NotifyMaintainersChange(r.Context(), session.ActiveOrganizationID, id)
+	h.NotifyDocumentAccessChange(r.Context(), session.ActiveOrganizationID, id)
 
 	h.resetDocumentConnections(r.Context(), id, session.ActiveOrganizationID)
 	h.notifyListChange(session.ActiveOrganizationID)
@@ -174,7 +178,7 @@ func (h *Handler) DeleteDocumentRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.NotifyMaintainersChange(r.Context(), session.ActiveOrganizationID, id)
+	h.NotifyDocumentAccessChange(r.Context(), session.ActiveOrganizationID, id)
 
 	h.resetDocumentConnections(r.Context(), id, session.ActiveOrganizationID)
 	h.notifyListChange(session.ActiveOrganizationID)
@@ -297,8 +301,8 @@ func (h *Handler) fetchRules(ctx context.Context, documentID xid.ID, session aut
 }
 
 // RefreshTrees handles a change of a member's organization role. The role
-// decides which pages the member is shown, so every client in the
-// organization refetches its trees.
+// decides which pages the member is shown and their role on each, so
+// every client in the organization refetches its trees and access.
 func (h *Handler) RefreshTrees(w http.ResponseWriter, r *http.Request) {
 	id, err := httpserver.ExtractParam(r, "organizationId")
 	if err != nil {
@@ -307,6 +311,7 @@ func (h *Handler) RefreshTrees(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.notifyListChange(id)
+	h.notifyOrgAccessChange(id)
 
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
 }

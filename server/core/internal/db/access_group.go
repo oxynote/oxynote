@@ -142,19 +142,15 @@ func (a *agent) UpdateAccessGroupImage(ctx context.Context, id xid.ID, organizat
 	return nil
 }
 
-// FetchGroupMaintainedDocumentIDs retrieves the documents whose rules
-// make an access group or some of its members a maintainer.
-func (a *agent) FetchGroupMaintainedDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error) {
+// FetchGroupGrantedDocumentIDs retrieves the documents whose rules grant
+// an access group a role.
+func (a *agent) FetchGroupGrantedDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error) {
 	q, args := a.builder.Select("documents.id").
 		From("documents").
 		Join("document_group_grants ON document_group_grants.fk_document_id = documents.id").
 		Where(sq.Eq{
 			"document_group_grants.fk_group_id": id,
 			"documents.fk_organization_id":      organizationID,
-		}).
-		Where(sq.Or{
-			sq.Eq{"document_group_grants.maintainer": true},
-			a.listedMaintainers().Prefix("EXISTS (").Suffix(")"),
 		}).
 		OrderBy("documents.id").
 		MustSql()
@@ -301,7 +297,12 @@ func (a *agent) checkGroupRemovable(ctx context.Context, tx *sqlx.Tx, id xid.ID,
 		Where(sq.Or{
 			sq.Eq{"document_group_grants.role": access.RoleAdmin},
 			sq.Eq{"document_group_grants.maintainer": true},
-			a.listedMaintainers().Prefix("EXISTS (").Suffix(")"),
+			a.builder.Select("1").
+				From("document_group_grant_maintainers").
+				Where("document_group_grant_maintainers.fk_document_id = document_group_grants.fk_document_id").
+				Where("document_group_grant_maintainers.fk_group_id = document_group_grants.fk_group_id").
+				Prefix("EXISTS (").
+				Suffix(")"),
 		}).
 		OrderBy("documents.id").
 		Suffix("FOR UPDATE OF documents").
@@ -415,15 +416,6 @@ func (a *agent) checkGroupLastAdmin(ctx context.Context, tx *sqlx.Tx, id xid.ID)
 	}
 
 	return nil
-}
-
-// listedMaintainers selects the maintainers a group grant of
-// document_group_grants lists.
-func (a *agent) listedMaintainers() sq.SelectBuilder {
-	return a.builder.Select("1").
-		From("document_group_grant_maintainers").
-		Where("document_group_grant_maintainers.fk_document_id = document_group_grants.fk_document_id").
-		Where("document_group_grant_maintainers.fk_group_id = document_group_grants.fk_group_id")
 }
 
 // fetchAccessGroupUserIDs retrieves the users of each given access group,

@@ -220,7 +220,7 @@ func NewServer(
 		opts.AppURL,
 	)
 	srv.handlers.access = access.NewHandler(log, db, accessMan, realtimeClient, srv.handlers.document, srv.handlers.tag)
-	srv.handlers.document.SetMaintainersNotifier(srv.handlers.access)
+	srv.handlers.document.SetAccessNotifier(srv.handlers.access)
 	srv.handlers.organization = org.NewHandler(
 		log,
 		db,
@@ -255,7 +255,7 @@ func NewServer(
 	// rename/set-icon.
 	assistantMan.SetTreeNotifier(srv.handlers.document)
 	assistantMan.SetTagNotifier(srv.handlers.tag)
-	assistantMan.SetMaintainersNotifier(srv.handlers.access)
+	assistantMan.SetAccessNotifier(srv.handlers.access)
 	hookMan.BindHookChange(func(h hookCore.Hook) {
 		srv.handlers.hook.NotifyHooksChange(h.OrganizationID.String, h.DocumentID, h.BranchID)
 	})
