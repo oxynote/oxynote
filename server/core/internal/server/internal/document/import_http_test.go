@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/file"
@@ -214,6 +215,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 		{ID: xid.New(), BranchID: xid.New(), ParentID: null.ValueFrom(parentID)},
 		{ID: xid.New(), BranchID: xid.New()},
 	}
+	topDoc := documentCore.Document{ID: docs[0].ID, BranchID: docs[0].BranchID}
 
 	type check func(*testing.T, *TxMock)
 
@@ -273,6 +275,18 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 		}
 	}
 
+	wasReplaceRulesCalled := func(count int) check {
+		return func(t *testing.T, tx *TxMock) {
+			ff := tx.ReplaceDocumentRulesCalls()
+			require.Len(t, ff, count)
+
+			for _, f := range ff {
+				assert.Equal(t, access.CreatorRules(docs[0].ID, "u1"), f.Rules)
+				assert.Equal(t, "org1", f.OrganizationID)
+			}
+		}
+	}
+
 	wasInsertTagCalled := func(count int) check {
 		return func(t *testing.T, tx *TxMock) {
 			assert.Len(t, tx.InsertTagCalls(), count)
@@ -306,6 +320,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 
 	cc := map[string]struct {
 		Tx       *TxMock
+		TopLevel bool
 		Tags     map[xid.ID][]string
 		BeginErr error
 		Err      error
@@ -318,6 +333,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			Checks: checks(
 				wasCheckDocumentExistsCalled(0),
 				wasInsertDocumentCalled(0),
+				wasReplaceRulesCalled(0),
 				wasCommitCalled(0),
 				wasRollbackCalled(0),
 			),
@@ -330,6 +346,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			Checks: checks(
 				wasCheckDocumentExistsCalled(1),
 				wasInsertDocumentCalled(0),
+				wasReplaceRulesCalled(0),
 				wasCommitCalled(0),
 				wasRollbackCalled(1),
 			),
@@ -342,6 +359,23 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			Checks: checks(
 				wasCheckDocumentExistsCalled(1),
 				wasInsertDocumentCalled(1),
+				wasReplaceRulesCalled(0),
+				wasUpdateDocumentTreeCalled(0),
+				wasCommitCalled(0),
+				wasRollbackCalled(1),
+			),
+		},
+		"Error returned by Tx.ReplaceDocumentRules": {
+			Tx: &TxMock{ReplaceDocumentRulesFunc: func(context.Context, access.Rules, string) error {
+				return assert.AnError
+			}},
+			TopLevel: true,
+			Tags:     tags,
+			Err:      assert.AnError,
+			Checks: checks(
+				wasCheckDocumentExistsCalled(0),
+				wasReplaceRulesCalled(1),
+				wasInsertTagCalled(0),
 				wasUpdateDocumentTreeCalled(0),
 				wasCommitCalled(0),
 				wasRollbackCalled(1),
@@ -355,6 +389,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			Err:  assert.AnError,
 			Checks: checks(
 				wasInsertDocumentCalled(2),
+				wasReplaceRulesCalled(0),
 				wasInsertTagCalled(0),
 				wasUpdateDocumentTreeCalled(0),
 				wasCommitCalled(0),
@@ -422,8 +457,20 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 				wasCheckDocumentExistsCalled(1),
 				wasInsertDocumentCalled(2),
 				wasInsertActivityCalled(2),
+				wasReplaceRulesCalled(0),
 				wasInsertTagCalled(0),
 				wasAssignBranchTagCalled(0),
+				wasUpdateDocumentTreeCalled(1),
+				wasCommitCalled(1),
+				wasRollbackCalled(1),
+			),
+		},
+		"Successful top-level insert": {
+			Tx:       importAwareTx(),
+			TopLevel: true,
+			Checks: checks(
+				wasCheckDocumentExistsCalled(0),
+				wasReplaceRulesCalled(1),
 				wasUpdateDocumentTreeCalled(1),
 				wasCommitCalled(1),
 				wasRollbackCalled(1),
@@ -450,7 +497,12 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			db := &DBMock{BeginTxFunc: testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr)}
 			hdl, _ := newTestHandler(db, &fakePublisher{})
 
-			err := hdl.insertDocumentsTx(t.Context(), docs, c.Tags, testSession())
+			inp := docs
+			if c.TopLevel {
+				inp = []documentCore.Document{topDoc, docs[1]}
+			}
+
+			err := hdl.insertDocumentsTx(t.Context(), inp, c.Tags, testSession())
 			testutil.AssertEqualError(t, c.Err, err)
 
 			for _, ch := range c.Checks {

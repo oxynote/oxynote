@@ -9,7 +9,6 @@ import (
 	"maps"
 	"math/rand"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
@@ -150,8 +149,8 @@ func (d Document) ApplyUpdate(inp UpdateInput) (Document, error) {
 
 	lastUpdatedBy := d.LastUpdatedBy
 
-	if len(inp.Maintainers) > 0 {
-		lastUpdatedBy = null.StringFrom(inp.Maintainers[len(inp.Maintainers)-1])
+	if len(inp.Authors) > 0 {
+		lastUpdatedBy = null.StringFrom(inp.Authors[len(inp.Authors)-1])
 	}
 
 	if !inp.System {
@@ -419,13 +418,9 @@ type UpdateInput struct {
 	// Content is the content of the document.
 	Content RootBlock `json:"content"`
 
-	// Maintainers specifies the people who initiated this update, not the
-	// document's maintainer set: a content persist carries whoever was
-	// editing at the time, and the store hook sends none at all for a
-	// system write. The set they join is add-only — anyone missing here
-	// stays a maintainer — so this list must never be treated as
-	// authoritative and diffed against the stored one.
-	Maintainers []string `json:"maintainers"`
+	// Authors specifies the people who changed the content, title or
+	// icon in this update, the latest last. A system write has none.
+	Authors []string `json:"authors"`
 
 	// Editors specifies who edited the content this update holds, with
 	// what they edited through: the editor, the assistant or an MCP
@@ -459,21 +454,6 @@ type Editor struct {
 
 	// ClientID specifies the OAuth client of an MCP editor.
 	ClientID null.String `json:"clientId"`
-}
-
-// AddsMaintainers reports whether the update names anyone the stored
-// maintainers do not include. The update carries the editors of one
-// persist, so the set is only ever added to: diffing it against the
-// stored maintainers would drop everyone who happens not to be editing
-// right now.
-func (ui UpdateInput) AddsMaintainers(stored []string) bool {
-	for _, maintainer := range ui.Maintainers {
-		if !slices.Contains(stored, maintainer) {
-			return true
-		}
-	}
-
-	return false
 }
 
 // BranchUpdateInput is the input for renaming a branch or changing its

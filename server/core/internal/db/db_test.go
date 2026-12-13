@@ -21,6 +21,7 @@ import (
 	"github.com/lann/builder"
 	"github.com/orlangure/gnomock"
 	pgDocker "github.com/orlangure/gnomock/preset/postgres"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/db/migrations"
 	"github.com/oxynote/oxynote/server/core/internal/document"
@@ -943,6 +944,204 @@ func Test_backfillDocumentActivityEntries(t *testing.T) {
 
 			m := migrations.Go(migrations.Deps{})[2]
 			require.Equal(t, int64(18), m.Version)
+
+			run := m.UpFnContext
+			if c.Down {
+				run = m.DownFnContext
+			}
+
+			err = run(ctx, tx)
+			testutil.RequireEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			require.NoError(t, tx.Commit())
+
+			c.Check(t, db)
+		})
+	}
+}
+
+func Test_backfillDocumentRules(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		Down             bool
+		Err              error
+		Check            func(*testing.T, *DB)
+	}
+
+	// adminRules returns the rules the backfill gives a document.
+	adminRules := func(documentID xid.ID, userIDs ...string) access.Rules {
+		grants := make([]access.Grant, 0, len(userIDs))
+
+		for _, userID := range userIDs {
+			grants = append(grants, userGrant(userID, access.RoleAdmin, true))
+		}
+
+		return access.Rules{
+			SourceDocumentID: documentID,
+			Everyone:         access.RoleEditor,
+			Grants:           grants,
+		}
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			prepAccessChain(t, db, org, 1)
+
+			return tcase{
+				CancelledContext: true,
+				Err:              assert.AnError,
+			}
+		},
+		"Creator becomes the admin": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 2)
+			prepOrganizationOwner(t, db, org, users[0])
+			docs := prepDocuments(t, db, 1, func(_ int, d *document.Document) {
+				d.OrganizationID = org
+				d.CreatedBy = null.StringFrom(users[1])
+			})
+
+			return tcase{
+				Check: func(t *testing.T, db *DB) {
+					rules, err := db.FetchDocumentRules(t.Context(), docs[0].ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, adminRules(docs[0].ID, users[1]), rules)
+				},
+			}
+		},
+		"Oldest owner stands in for a creator who left": func(t *testing.T, db *DB) tcase {
+			// an older owner of another organization is no owner here.
+			other, otherUsers := prepAccessGroupOrganization(t, db, 1)
+			prepOrganizationOwner(t, db, other, otherUsers[0])
+
+			creator := prepUsers(t, db, 1)[0]
+			org, users := prepAccessGroupOrganization(t, db, 2)
+			prepOrganizationOwner(t, db, org, users[0])
+			prepOrganizationOwner(t, db, org, users[1])
+			docs := prepDocuments(t, db, 1, func(_ int, d *document.Document) {
+				d.OrganizationID = org
+				d.CreatedBy = null.StringFrom(creator)
+			})
+
+			return tcase{
+				Check: func(t *testing.T, db *DB) {
+					rules, err := db.FetchDocumentRules(t.Context(), docs[0].ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, adminRules(docs[0].ID, users[0]), rules)
+				},
+			}
+		},
+		"Organization without a member to grant": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			docs := prepAccessChain(t, db, org, 1)
+
+			return tcase{
+				Check: func(t *testing.T, db *DB) {
+					rules, err := db.FetchDocumentRules(t.Context(), docs[0].ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, adminRules(docs[0].ID), rules)
+				},
+			}
+		},
+		"Nested documents and rules set before stay": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 2)
+			prepOrganizationOwner(t, db, org, users[0])
+
+			var topID xid.ID
+
+			docs := prepDocuments(t, db, 3, func(i int, d *document.Document) {
+				d.OrganizationID = org
+
+				switch i {
+				case 0:
+					topID = d.ID
+				case 1:
+					d.ParentID = null.ValueFrom(topID)
+				}
+			})
+			own := docs[2]
+			prepAccessRules(t, db, own.ID, org, access.RoleHidden, userGrant(users[1], access.RoleAdmin, true))
+
+			return tcase{
+				Check: func(t *testing.T, db *DB) {
+					rules, err := db.FetchDocumentRules(t.Context(), docs[1].ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, adminRules(docs[0].ID, users[0]), rules)
+
+					rules, err = db.FetchDocumentRules(t.Context(), own.ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, access.Rules{
+						SourceDocumentID: own.ID,
+						Everyone:         access.RoleHidden,
+						Grants:           []access.Grant{userGrant(users[1], access.RoleAdmin, true)},
+					}, rules)
+				},
+			}
+		},
+		"Down with a cancelled context": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			prepAccessChain(t, db, org, 1)
+
+			return tcase{
+				CancelledContext: true,
+				Down:             true,
+				Err:              assert.AnError,
+			}
+		},
+		"Down clears the rules of top-level documents": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			g := prepAccessGroup(t, db, org, "Writers", users[0])
+			docs := prepAccessChain(t, db, org, 2)
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleHidden,
+				userGrant(users[0], access.RoleAdmin, true),
+				groupGrant(g.ID, access.RoleEditor, false),
+			)
+			prepAccessRules(t, db, docs[1].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
+
+			return tcase{
+				Down: true,
+				Check: func(t *testing.T, db *DB) {
+					assert.Equal(t, 0, countDocumentGrants(t, db, docs[0].ID))
+					assert.Equal(t, 1, countDocumentGrants(t, db, docs[1].ID))
+
+					rules, err := db.FetchDocumentRules(t.Context(), docs[0].ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, access.Rules{
+						Everyone: access.RoleHidden,
+						Grants:   []access.Grant{},
+					}, rules)
+				},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			tx, err := db.sql.BeginTx(ctx, nil)
+			require.NoError(t, err)
+
+			t.Cleanup(func() {
+				tx.Rollback() //nolint:errcheck,gosec // the transaction is committed or the test failed
+			})
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			m := migrations.Go(migrations.Deps{})[3]
+			require.Equal(t, int64(21), m.Version)
 
 			run := m.UpFnContext
 			if c.Down {

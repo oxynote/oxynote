@@ -537,6 +537,39 @@ describe("createOrganizationHooks", () => {
 		})
 	})
 
+	describe("beforeRemoveMember", () => {
+		it("asks core to drop the member's access", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			const hooks = stubHooks({ core })
+			await hooks.beforeRemoveMember({
+				user: { id: "user-2" },
+				organization: { id: "org-1" },
+			})
+
+			expect(core.leaveOrganization.mock.calls).toEqual([
+				["org-1", "user-2"],
+			])
+		})
+
+		it("propagates a failed leave so the member stays", async ({
+			expect,
+		}) => {
+			const failure = new Error("core unreachable")
+			const core = stubCore()
+			core.leaveOrganization.mockRejectedValue(failure)
+			const hooks = stubHooks({ core })
+
+			await expect(
+				hooks.beforeRemoveMember({
+					user: { id: "user-2" },
+					organization: { id: "org-1" },
+				}),
+			).rejects.toBe(failure)
+		})
+	})
+
 	describe("afterRemoveMember", () => {
 		// the session goes first, so the reconnect the closed socket
 		// starts finds no session.
@@ -1575,6 +1608,7 @@ describe("createAuth", () => {
 			"afterUpdateMemberRole",
 			"beforeCreateInvitation",
 			"beforeDeleteOrganization",
+			"beforeRemoveMember",
 			"beforeUpdateMemberRole",
 		])
 	})
@@ -1794,6 +1828,71 @@ describe("createAuth", () => {
 				auth.options.user.deleteUser
 					.sendDeleteAccountVerification,
 			).toBeUndefined()
+		})
+	})
+
+	describe("account deletion", () => {
+		it("drops the deleted user's access in their organization", async ({
+			expect,
+		}) => {
+			const store = stubStore()
+			const { auth, core } = buildAuth({ store })
+			await configured(
+				auth.options.user.deleteUser.beforeDelete,
+			)({ id: "user-1" } as never)
+
+			expect(store.userOrganizationId.mock.calls).toEqual([
+				["user-1"],
+			])
+			expect(core.leaveOrganization.mock.calls).toEqual([
+				["org-1", "user-1"],
+			])
+		})
+
+		it("leaves nothing for a user without an organization", async ({
+			expect,
+		}) => {
+			const store = stubStore()
+			store.userOrganizationId.mockResolvedValue(null)
+			const { auth, core } = buildAuth({ store })
+			await configured(
+				auth.options.user.deleteUser.beforeDelete,
+			)({ id: "user-1" } as never)
+
+			expect(core.leaveOrganization).not.toHaveBeenCalled()
+		})
+
+		it("propagates a failed lookup so the account stays", async ({
+			expect,
+		}) => {
+			const failure = new Error("connection terminated")
+			const store = stubStore()
+			store.userOrganizationId.mockRejectedValue(failure)
+			const { auth, core } = buildAuth({ store })
+
+			await expect(
+				configured(
+					auth.options.user.deleteUser
+						.beforeDelete,
+				)({ id: "user-1" } as never),
+			).rejects.toBe(failure)
+			expect(core.leaveOrganization).not.toHaveBeenCalled()
+		})
+
+		it("propagates a failed leave so the account stays", async ({
+			expect,
+		}) => {
+			const failure = new Error("core unreachable")
+			const core = stubCore()
+			core.leaveOrganization.mockRejectedValue(failure)
+			const { auth } = buildAuth({ core })
+
+			await expect(
+				configured(
+					auth.options.user.deleteUser
+						.beforeDelete,
+				)({ id: "user-1" } as never),
+			).rejects.toBe(failure)
 		})
 	})
 
@@ -2131,9 +2230,13 @@ describe("createAuth", () => {
 				}),
 				store,
 			})
+			// a plain mock and not a spy, because restoreMocks removes
+			// every spy each time a concurrent test starts.
 			const createOrganization = vi
-				.spyOn(auth.api, "createOrganization")
+				.fn<typeof auth.api.createOrganization>()
 				.mockResolvedValue(null as never)
+			auth.api.createOrganization =
+				createOrganization as never
 			await auth.options.databaseHooks.user.create.after(
 				{ id: "user-1" } as never,
 				{} as never,

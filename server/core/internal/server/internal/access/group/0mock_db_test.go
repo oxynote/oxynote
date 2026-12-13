@@ -30,6 +30,9 @@ var _ DB = &DBMock{}
 //			FetchAccessGroupsFunc: func(ctx context.Context, organizationID string) ([]groupCore.Group, error) {
 //				panic("mock out the FetchAccessGroups method")
 //			},
+//			FetchGroupMaintainedDocumentIDsFunc: func(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error) {
+//				panic("mock out the FetchGroupMaintainedDocumentIDs method")
+//			},
 //			InsertAccessGroupFunc: func(ctx context.Context, g groupCore.Group) error {
 //				panic("mock out the InsertAccessGroup method")
 //			},
@@ -54,6 +57,9 @@ type DBMock struct {
 
 	// FetchAccessGroupsFunc mocks the FetchAccessGroups method.
 	FetchAccessGroupsFunc func(ctx context.Context, organizationID string) ([]groupCore.Group, error)
+
+	// FetchGroupMaintainedDocumentIDsFunc mocks the FetchGroupMaintainedDocumentIDs method.
+	FetchGroupMaintainedDocumentIDsFunc func(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
 
 	// InsertAccessGroupFunc mocks the InsertAccessGroup method.
 	InsertAccessGroupFunc func(ctx context.Context, g groupCore.Group) error
@@ -91,6 +97,15 @@ type DBMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
+		// FetchGroupMaintainedDocumentIDs holds details about calls to the FetchGroupMaintainedDocumentIDs method.
+		FetchGroupMaintainedDocumentIDs []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID xid.ID
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
 		// InsertAccessGroup holds details about calls to the InsertAccessGroup method.
 		InsertAccessGroup []struct {
 			// Ctx is the ctx argument value.
@@ -117,12 +132,13 @@ type DBMock struct {
 			G groupCore.Group
 		}
 	}
-	lockDeleteAccessGroup         sync.RWMutex
-	lockFetchAccessGroup          sync.RWMutex
-	lockFetchAccessGroups         sync.RWMutex
-	lockInsertAccessGroup         sync.RWMutex
-	lockReplaceAccessGroupMembers sync.RWMutex
-	lockUpdateAccessGroup         sync.RWMutex
+	lockDeleteAccessGroup               sync.RWMutex
+	lockFetchAccessGroup                sync.RWMutex
+	lockFetchAccessGroups               sync.RWMutex
+	lockFetchGroupMaintainedDocumentIDs sync.RWMutex
+	lockInsertAccessGroup               sync.RWMutex
+	lockReplaceAccessGroupMembers       sync.RWMutex
+	lockUpdateAccessGroup               sync.RWMutex
 }
 
 // DeleteAccessGroup calls DeleteAccessGroupFunc.
@@ -249,6 +265,50 @@ func (mock *DBMock) FetchAccessGroupsCalls() []struct {
 	mock.lockFetchAccessGroups.RLock()
 	calls = mock.calls.FetchAccessGroups
 	mock.lockFetchAccessGroups.RUnlock()
+	return calls
+}
+
+// FetchGroupMaintainedDocumentIDs calls FetchGroupMaintainedDocumentIDsFunc.
+func (mock *DBMock) FetchGroupMaintainedDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		ID             xid.ID
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		ID:             id,
+		OrganizationID: organizationID,
+	}
+	mock.lockFetchGroupMaintainedDocumentIDs.Lock()
+	mock.calls.FetchGroupMaintainedDocumentIDs = append(mock.calls.FetchGroupMaintainedDocumentIDs, callInfo)
+	mock.lockFetchGroupMaintainedDocumentIDs.Unlock()
+	if mock.FetchGroupMaintainedDocumentIDsFunc == nil {
+		var (
+			iDsOut []xid.ID
+			errOut error
+		)
+		return iDsOut, errOut
+	}
+	return mock.FetchGroupMaintainedDocumentIDsFunc(ctx, id, organizationID)
+}
+
+// FetchGroupMaintainedDocumentIDsCalls gets all the calls that were made to FetchGroupMaintainedDocumentIDs.
+// Check the length with:
+//
+//	len(mockedDB.FetchGroupMaintainedDocumentIDsCalls())
+func (mock *DBMock) FetchGroupMaintainedDocumentIDsCalls() []struct {
+	Ctx            context.Context
+	ID             xid.ID
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		ID             xid.ID
+		OrganizationID string
+	}
+	mock.lockFetchGroupMaintainedDocumentIDs.RLock()
+	calls = mock.calls.FetchGroupMaintainedDocumentIDs
+	mock.lockFetchGroupMaintainedDocumentIDs.RUnlock()
 	return calls
 }
 

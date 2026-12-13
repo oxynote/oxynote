@@ -214,12 +214,6 @@ test.describe("activity log", () => {
 		expect(edits.entries[0]?.actor.userId).not.toBe(teammate)
 		expect(rename?.actor.userId).toBe(edits.entries[0]?.actor.userId)
 
-		const maintainers = await page.request.get(
-			coreURL(`/api/documents/${id}/maintainers`),
-		)
-		expect(maintainers.ok()).toBe(true)
-		expect(await maintainers.json()).not.toContain(teammate)
-
 		await other.context.close()
 	})
 

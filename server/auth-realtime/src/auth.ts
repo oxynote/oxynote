@@ -329,6 +329,23 @@ export function createOrganizationHooks({
 			return Promise.resolve()
 		},
 
+		// core drops the member's grants while the membership still
+		// exists. A failure keeps the member.
+		beforeRemoveMember: async ({
+			user,
+			organization,
+		}: {
+			user: { id: string }
+			organization: { id: string }
+		}) => {
+			await reported(() =>
+				core.leaveOrganization(
+					organization.id,
+					user.id,
+				),
+			)
+		},
+
 		// a removed member's session still names the organization, and
 		// core trusts that name. So the sessions go before the sockets,
 		// and the reconnect finds no session.
@@ -888,6 +905,23 @@ export function createAuth({
 							)
 						}
 					: undefined,
+				// a deleted account loses its membership without the
+				// organization hooks, so core hears of it here, while
+				// the rows still exist.
+				beforeDelete: async (user) => {
+					await reported(async () => {
+						const organizationId =
+							await store.userOrganizationId(
+								user.id,
+							)
+						if (organizationId) {
+							await core.leaveOrganization(
+								organizationId,
+								user.id,
+							)
+						}
+					})
+				},
 				// better-auth calls this once the user and every session
 				// are gone, from valkey too. So the reconnect finds no
 				// session.
@@ -1005,6 +1039,8 @@ export function createAuth({
 						organizationHooks.beforeUpdateMemberRole,
 					afterUpdateMemberRole:
 						organizationHooks.afterUpdateMemberRole,
+					beforeRemoveMember:
+						organizationHooks.beforeRemoveMember,
 					afterRemoveMember:
 						organizationHooks.afterRemoveMember,
 				},

@@ -9,6 +9,7 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
@@ -261,9 +262,17 @@ func (a *agent) UpdateDocument(ctx context.Context, doc document.Document) error
 // to the previous parent's sequence and would otherwise collide with an
 // existing sibling at the destination. One past the highest sibling index,
 // not the sibling count — a destination whose sequence has gaps from
-// deletions would make the count collide with a surviving sibling.
+// deletions would make the count collide with a surviving sibling. A
+// document moved to the top level keeps the rules it followed.
 func (a *agent) UpdateDocumentParentID(ctx context.Context, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		// a top-level document must own rules.
+		if !parentID.Valid {
+			if err := a.keepInheritedDocumentRules(ctx, tx, id, organizationID); err != nil {
+				return err
+			}
+		}
+
 		var pos int64
 
 		q, args := a.builder.Select("COALESCE(MAX(sort_index) + 1, 0)").From("documents").
@@ -290,6 +299,84 @@ func (a *agent) UpdateDocumentParentID(ctx context.Context, id xid.ID, parentID 
 
 		return err
 	})
+}
+
+// keepInheritedDocumentRules gives a document that inherits its rules a
+// copy of them, so it keeps them once it owns none above it. A source that
+// lost its rules before its lock is refused, so the move can be retried.
+func (a *agent) keepInheritedDocumentRules(ctx context.Context, tx *sqlx.Tx, id xid.ID, organizationID string) error {
+	q, args := a.builder.Select("id").
+		From("documents").
+		Where(sq.Eq{
+			"id":                 id,
+			"fk_organization_id": organizationID,
+		}).
+		Suffix("FOR UPDATE").
+		MustSql()
+
+	var lockedID xid.ID
+
+	if err := sqlx.GetContext(ctx, tx, &lockedID, q, args...); err != nil {
+		return err
+	}
+
+	sourceID, err := a.fetchRulesSourceID(ctx, tx, id, organizationID)
+	if err != nil {
+		return err
+	}
+
+	if sourceID.IsZero() || sourceID == id {
+		return nil
+	}
+
+	q, args = a.builder.Select("id").
+		From("documents").
+		Where(sq.Eq{
+			"id":                 sourceID,
+			"fk_organization_id": organizationID,
+		}).
+		Where("everyone_access IS NOT NULL").
+		Suffix("FOR SHARE").
+		MustSql()
+
+	res, err := tx.ExecContext(ctx, q, args...)
+	if err != nil {
+		return err
+	}
+
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if n == 0 {
+		return access.ErrRulesChanged
+	}
+
+	return a.copyDocumentRules(ctx, tx, sourceID, id, organizationID)
+}
+
+// fetchRulesSourceID retrieves the nearest document a document takes its
+// rules from, itself included. It is zero when no document in the chain
+// owns rules.
+func (a *agent) fetchRulesSourceID(ctx context.Context, tx *sqlx.Tx, id xid.ID, organizationID string) (xid.ID, error) {
+	q, args := a.builder.Select("id").
+		Prefix(_rulesSourceCTE, id, organizationID, organizationID).
+		From("ancestors").
+		Where("everyone_access IS NOT NULL").
+		MustSql()
+
+	var ids []xid.ID
+
+	if err := sqlx.SelectContext(ctx, tx, &ids, q, args...); err != nil {
+		return xid.ID{}, err
+	}
+
+	if len(ids) == 0 {
+		return xid.ID{}, nil
+	}
+
+	return ids[0], nil
 }
 
 // DeleteDocument deletes a document from the database, returning the ids

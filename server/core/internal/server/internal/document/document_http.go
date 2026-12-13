@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/file"
@@ -41,6 +42,7 @@ type Handler struct {
 	storer      Storer
 	checker     ContentChecker
 	tags        TagNotifier
+	maintainers MaintainersNotifier
 	publicURL   string
 	appURL      string
 
@@ -53,10 +55,6 @@ type Handler struct {
 	}
 
 	reviewers struct {
-		changeCallback func(organizationID string, documentID xid.ID)
-	}
-
-	maintainers struct {
 		changeCallback func(organizationID string, documentID xid.ID)
 	}
 }
@@ -88,6 +86,13 @@ func NewHandler(
 		publicURL:   publicURL,
 		appURL:      appURL,
 	}
+}
+
+// SetMaintainersNotifier wires the notifier a move uses to tell clients
+// that the moved document's maintainers changed. Call it once during
+// startup, before serving traffic.
+func (h *Handler) SetMaintainersNotifier(maintainers MaintainersNotifier) {
+	h.maintainers = maintainers
 }
 
 // RequireDocumentAccess rejects a request whose path document does not exist
@@ -513,12 +518,15 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if h.tree.changeCallback != nil {
-		if changedParentID {
-			h.tree.changeCallback(session.ActiveOrganizationID, doc.ParentID)
-		}
+	h.NotifyTreeChange(session.ActiveOrganizationID, data.ParentID)
 
-		h.tree.changeCallback(session.ActiveOrganizationID, data.ParentID)
+	if changedParentID {
+		h.NotifyTreeChange(session.ActiveOrganizationID, doc.ParentID)
+	}
+
+	// a document that inherits takes its new parent's maintainers.
+	if changedParentID && h.maintainers != nil {
+		h.maintainers.NotifyMaintainersChange(r.Context(), session.ActiveOrganizationID, doc.ID)
 	}
 
 	httpserver.Respond(
@@ -674,7 +682,7 @@ func (h *Handler) CreateDocument(w http.ResponseWriter, r *http.Request) {
 
 	entry := activity.NewDocumentCreated(activity.UserActor(session.UserID), doc)
 
-	if err := h.insertDocumentTx(r.Context(), doc, entry, null.Value[xid.ID]{}, nil, session); err != nil {
+	if err := h.insertDocumentTx(r.Context(), doc, null.Value[xid.ID]{}, entry, null.Value[xid.ID]{}, nil, session); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -885,7 +893,7 @@ func (h *Handler) DuplicateDocument(w http.ResponseWriter, r *http.Request) {
 
 	entry := activity.NewDocumentDuplicated(activity.UserActor(session.UserID), duplDoc, doc.ID)
 
-	if err := h.insertDocumentTx(r.Context(), duplDoc, entry, null.ValueFrom(doc.BranchID), newBlockIDs, session); err != nil {
+	if err := h.insertDocumentTx(r.Context(), duplDoc, null.ValueFrom(doc.ID), entry, null.ValueFrom(doc.BranchID), newBlockIDs, session); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -1007,15 +1015,18 @@ func upsertBranchReviewer(
 }
 
 // insertDocumentTx inserts a new document together with its activity
-// entry, its maintainer, its search job and the boundary history entry of
-// its first content, and slots it at the top of its parent's tree, all in
-// one transaction. A document duplicated from a branch also takes that
-// branch's tags and its hooks, re-anchored through newBlockIDs. Copied
-// hooks are set up after the commit. The tree-change notification is left
-// to the caller, since it must not fire before the commit.
+// entry, its search job, the boundary history entry of its first content
+// and its rules, and slots it at the top of its parent's tree, all in one
+// transaction. A duplicate takes the rules of rulesFromID as they are; a
+// new top-level document starts with its creator's rules, and a nested one
+// inherits. A document duplicated from a branch also takes that branch's
+// tags and its hooks, re-anchored through newBlockIDs. Copied hooks are set
+// up after the commit. The tree-change notification is left to the caller,
+// since it must not fire before the commit.
 func (h *Handler) insertDocumentTx(
 	ctx context.Context,
 	doc documentCore.Document,
+	rulesFromID null.Value[xid.ID],
 	entry activity.Entry,
 	sourceBranchID null.Value[xid.ID],
 	newBlockIDs map[string]string,
@@ -1038,6 +1049,17 @@ func (h *Handler) insertDocumentTx(
 		return err
 	}
 
+	switch {
+	case rulesFromID.Valid:
+		err = tx.CopyDocumentRules(ctx, rulesFromID.V, doc.ID, session.ActiveOrganizationID)
+	case !doc.ParentID.Valid:
+		err = tx.ReplaceDocumentRules(ctx, access.CreatorRules(doc.ID, session.UserID), session.ActiveOrganizationID)
+	}
+
+	if err != nil {
+		return err
+	}
+
 	if err = moveDocumentToTop(ctx, tx, doc, session.ActiveOrganizationID); err != nil {
 		return err
 	}
@@ -1054,8 +1076,8 @@ func (h *Handler) insertDocumentTx(
 }
 
 // insertDocument writes a new document in tx with everything a create
-// writes beside it: its history entry, activity entry, maintainer and
-// search job. A copy of another branch also gets its hooks and tags.
+// writes beside it: its history entry, activity entry and search job. A
+// copy of another branch also gets its hooks and tags.
 func (h *Handler) insertDocument(
 	ctx context.Context,
 	tx Tx,
@@ -1098,15 +1120,6 @@ func (h *Handler) insertDocument(
 		}
 	}
 
-	if err := tx.UpsertDocumentMaintainers(
-		ctx,
-		doc.ID,
-		session.ActiveOrganizationID,
-		[]string{session.UserID},
-	); err != nil {
-		return err
-	}
-
 	return h.searchQueue.Enqueue(ctx, tx, search.BranchScope(session.ActiveOrganizationID, doc.ID, doc.BranchID))
 }
 
@@ -1133,6 +1146,17 @@ type HookManager interface {
 	// SetUpBranch should set up the branch's hooks that are not set up
 	// yet, leaving any it cannot to a later pass.
 	SetUpBranch(ctx context.Context, branchID xid.ID, organizationID string)
+}
+
+// MaintainersNotifier tells connected clients to refetch the maintainers
+// of documents.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal MaintainersNotifier maintainers_notifier
+type MaintainersNotifier interface {
+	// NotifyMaintainersChange should tell the clients of each document,
+	// and of every document that inherits its rules, that its
+	// maintainers changed.
+	NotifyMaintainersChange(ctx context.Context, organizationID string, documentIDs ...xid.ID)
 }
 
 // DB is an interface that combines sqlutil.DB and DBAgent.
@@ -1332,10 +1356,14 @@ type TreeDBAgent interface {
 }
 
 // MaintainersDBAgent is an interface that handles communication with the
-// document maintainers database.
+// document rules and maintainers database.
 type MaintainersDBAgent interface {
-	// UpsertDocumentMaintainers should upsert the document maintainers.
-	UpsertDocumentMaintainers(ctx context.Context, documentID xid.ID, organizationID string, maintainerIDs []string) error
+	// CopyDocumentRules should give a new document the rules fromID owns,
+	// as they are.
+	CopyDocumentRules(ctx context.Context, fromID, documentID xid.ID, organizationID string) error
+
+	// ReplaceDocumentRules should replace the access rules of a document.
+	ReplaceDocumentRules(ctx context.Context, rules access.Rules, organizationID string) error
 
 	// FetchDocumentMaintainers should fetch the document maintainers.
 	FetchDocumentMaintainers(ctx context.Context, documentID xid.ID, organizationID string) ([]string, error)

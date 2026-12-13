@@ -46,11 +46,48 @@ func serve(handle http.HandlerFunc, body, groupID string, noSession bool) *httpt
 
 func Test_NewHandler(t *testing.T) {
 	db := &DBMock{}
-	hdl := NewHandler(slog.New(slog.DiscardHandler), db)
+	maintainers := &MaintainersNotifierMock{}
+	hdl := NewHandler(slog.New(slog.DiscardHandler), db, maintainers)
 
 	require.NotNil(t, hdl)
 	assert.NotNil(t, hdl.log)
 	assert.Equal(t, db, hdl.db)
+	assert.Equal(t, maintainers, hdl.maintainers)
+}
+
+// _maintainedID is a document _groupID maintains.
+var _maintainedID = xid.New()
+
+// maintainingDB returns a database in which _groupID maintains
+// _maintainedID.
+func maintainingDB() *DBMock {
+	return &DBMock{
+		FetchGroupMaintainedDocumentIDsFunc: func(context.Context, xid.ID, string) ([]xid.ID, error) {
+			return []xid.ID{_maintainedID}, nil
+		},
+	}
+}
+
+// assertMaintainersNotified checks that _maintainedID was announced once,
+// or nothing when notified is false.
+func assertMaintainersNotified(t *testing.T, db *DBMock, maintainers *MaintainersNotifierMock, notified bool) {
+	t.Helper()
+
+	nn := maintainers.NotifyMaintainersChangeCalls()
+
+	if !notified {
+		assert.Empty(t, nn)
+		return
+	}
+
+	ff := db.FetchGroupMaintainedDocumentIDsCalls()
+	require.Len(t, ff, 1)
+	assert.Equal(t, _groupID, ff[0].ID)
+	assert.Equal(t, "org1", ff[0].OrganizationID)
+
+	require.Len(t, nn, 1)
+	assert.Equal(t, "org1", nn[0].OrganizationID)
+	assert.Equal(t, []xid.ID{_maintainedID}, nn[0].DocumentIDs)
 }
 
 func Test_Handler_FetchAccessGroups(t *testing.T) {
@@ -341,6 +378,17 @@ func Test_Handler_UpdateAccessGroupMembers(t *testing.T) {
 			JSON:     `{`,
 			RespCode: http.StatusBadRequest,
 		},
+		"Error returned by DB.FetchGroupMaintainedDocumentIDs": {
+			DB: &DBMock{
+				FetchGroupMaintainedDocumentIDsFunc: func(context.Context, xid.ID, string) ([]xid.ID, error) {
+					return nil, assert.AnError
+				},
+			},
+			GroupID:  _groupID.String(),
+			JSON:     `{"userIds":["u1"]}`,
+			RespCode: http.StatusInternalServerError,
+			RespJSON: `{"code":"general","message":"internal server error"}`,
+		},
 		"Error returned by DB.ReplaceAccessGroupMembers": {
 			DB: &DBMock{
 				ReplaceAccessGroupMembersFunc: func(context.Context, xid.ID, string, []string) error {
@@ -354,7 +402,7 @@ func Test_Handler_UpdateAccessGroupMembers(t *testing.T) {
 			Replaces: 1,
 		},
 		"Successful replacement": {
-			DB:       &DBMock{},
+			DB:       maintainingDB(),
 			GroupID:  _groupID.String(),
 			JSON:     `{"userIds":["u2","u1","u2"]}`,
 			RespCode: http.StatusNoContent,
@@ -366,10 +414,12 @@ func Test_Handler_UpdateAccessGroupMembers(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
+			maintainers := &MaintainersNotifierMock{}
+			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB, maintainers: maintainers}
 			rec := serve(hdl.UpdateAccessGroupMembers, c.JSON, c.GroupID, c.NoSession)
 
 			assert.Equal(t, c.RespCode, rec.Code)
+			assertMaintainersNotified(t, c.DB, maintainers, c.RespCode == http.StatusNoContent)
 
 			ff := c.DB.ReplaceAccessGroupMembersCalls()
 			require.Len(t, ff, c.Replaces)
@@ -412,6 +462,16 @@ func Test_Handler_DeleteAccessGroup(t *testing.T) {
 			RespCode: http.StatusNotFound,
 			RespJSON: `{"code":"general","message":"not found"}`,
 		},
+		"Error returned by DB.FetchGroupMaintainedDocumentIDs": {
+			DB: &DBMock{
+				FetchGroupMaintainedDocumentIDsFunc: func(context.Context, xid.ID, string) ([]xid.ID, error) {
+					return nil, assert.AnError
+				},
+			},
+			GroupID:  _groupID.String(),
+			RespCode: http.StatusInternalServerError,
+			RespJSON: `{"code":"general","message":"internal server error"}`,
+		},
 		"Error returned by DB.DeleteAccessGroup": {
 			DB: &DBMock{
 				DeleteAccessGroupFunc: func(context.Context, xid.ID, string) error {
@@ -424,7 +484,7 @@ func Test_Handler_DeleteAccessGroup(t *testing.T) {
 			Deletes:  1,
 		},
 		"Successful deletion": {
-			DB:       &DBMock{},
+			DB:       maintainingDB(),
 			GroupID:  _groupID.String(),
 			RespCode: http.StatusNoContent,
 			Deletes:  1,
@@ -435,10 +495,12 @@ func Test_Handler_DeleteAccessGroup(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
+			maintainers := &MaintainersNotifierMock{}
+			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB, maintainers: maintainers}
 			rec := serve(hdl.DeleteAccessGroup, "", c.GroupID, c.NoSession)
 
 			assert.Equal(t, c.RespCode, rec.Code)
+			assertMaintainersNotified(t, c.DB, maintainers, c.RespCode == http.StatusNoContent)
 
 			ff := c.DB.DeleteAccessGroupCalls()
 			require.Len(t, ff, c.Deletes)

@@ -124,15 +124,15 @@ func Test_Document_ApplyUpdate(t *testing.T) {
 			},
 			ExpectedLastUpdatedBy: null.StringFrom("user-1"),
 		},
-		"Maintainers set the last updater": {
+		"Authors set the last updater": {
 			Input: UpdateInput{
-				Name:        "New",
-				Branch:      "feature-x",
-				Maintainers: []string{"user-2", "user-3"},
+				Name:    "New",
+				Branch:  "feature-x",
+				Authors: []string{"user-2", "user-3"},
 			},
 			ExpectedLastUpdatedBy: null.StringFrom("user-3"),
 		},
-		"No maintainers keep the previous last updater": {
+		"No authors keep the previous last updater": {
 			Input: UpdateInput{
 				Name:   "New",
 				Branch: "feature-x",
@@ -660,27 +660,6 @@ func Test_NewDocumentContent(t *testing.T) {
 	uid, ok := rb.Content[0].UID()
 	assert.True(t, ok)
 	assert.Len(t, uid, 21)
-}
-
-func Test_UpdateInput_AddsMaintainers(t *testing.T) {
-	cc := map[string]struct {
-		Maintainers []string
-		Stored      []string
-		Result      bool
-	}{
-		"New maintainer":         {Maintainers: []string{"u1", "u2"}, Stored: []string{"u1"}, Result: true},
-		"Known maintainers only": {Maintainers: []string{"u1"}, Stored: []string{"u1", "u2"}},
-		"No maintainers":         {Stored: []string{"u1"}},
-		"Nobody stored yet":      {Maintainers: []string{"u1"}, Result: true},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, c.Result, UpdateInput{Maintainers: c.Maintainers}.AddsMaintainers(c.Stored))
-		})
-	}
 }
 
 func Test_BranchUpdateInput_Validate(t *testing.T) {

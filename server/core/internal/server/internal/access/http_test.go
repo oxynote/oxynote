@@ -67,6 +67,9 @@ func stubDB(role orgCore.Role, rules accessCore.Rules) *DBMock {
 		FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (accessCore.Rules, error) {
 			return rules, nil
 		},
+		FetchInheritingDocumentIDsFunc: func(_ context.Context, id xid.ID, _ string) ([]xid.ID, error) {
+			return []xid.ID{id}, nil
+		},
 	}
 }
 
@@ -250,24 +253,24 @@ func Test_Handler_FetchDocumentRules(t *testing.T) {
 func Test_Handler_UpdateDocumentRules(t *testing.T) {
 	t.Parallel()
 
-	type check func(*testing.T, *DBMock, *httptest.ResponseRecorder)
+	type check func(*testing.T, *DBMock, int, *httptest.ResponseRecorder)
 
 	checks := func(cc ...check) []check { return cc }
 
 	hasResp := func(code int, body string) check {
-		return func(t *testing.T, _ *DBMock, rec *httptest.ResponseRecorder) {
+		return func(t *testing.T, _ *DBMock, _ int, rec *httptest.ResponseRecorder) {
 			testutil.AssertResponse(t, rec, code, body)
 		}
 	}
 
 	wasFetchRulesCalled := func(count int) check {
-		return func(t *testing.T, db *DBMock, _ *httptest.ResponseRecorder) {
+		return func(t *testing.T, db *DBMock, _ int, _ *httptest.ResponseRecorder) {
 			assert.Len(t, db.FetchDocumentRulesCalls(), count)
 		}
 	}
 
 	wasReplaceCalled := func(count int) check {
-		return func(t *testing.T, db *DBMock, _ *httptest.ResponseRecorder) {
+		return func(t *testing.T, db *DBMock, _ int, _ *httptest.ResponseRecorder) {
 			rr := db.ReplaceDocumentRulesCalls()
 			require.Len(t, rr, count)
 
@@ -283,6 +286,12 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 					}},
 				}, r.Rules)
 			}
+		}
+	}
+
+	wasChangeCalled := func(count int) check {
+		return func(t *testing.T, _ *DBMock, changes int, _ *httptest.ResponseRecorder) {
+			assert.Equal(t, count, changes)
 		}
 	}
 
@@ -310,6 +319,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				hasResp(http.StatusUnauthorized, `{"code":"account.not_authenticated","message":"not authenticated"}`),
 				wasFetchRulesCalled(0),
 				wasReplaceCalled(0),
+				wasChangeCalled(0),
 			),
 		},
 		"Invalid document id": {
@@ -320,6 +330,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
 				wasFetchRulesCalled(0),
 				wasReplaceCalled(0),
+				wasChangeCalled(0),
 			),
 		},
 		"Error returned by DB.FetchDocumentRules": {
@@ -334,6 +345,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasFetchRulesCalled(1),
 				wasReplaceCalled(0),
+				wasChangeCalled(0),
 			),
 		},
 		"Hidden document": {
@@ -344,6 +356,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
 				wasFetchRulesCalled(1),
 				wasReplaceCalled(0),
+				wasChangeCalled(0),
 			),
 		},
 		"Editor who is not an admin": {
@@ -354,6 +367,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				hasResp(http.StatusForbidden, `{"code":"document_access.forbidden","message":"only admins can change the access rules"}`),
 				wasFetchRulesCalled(1),
 				wasReplaceCalled(0),
+				wasChangeCalled(0),
 			),
 		},
 		"Malformed body on a hidden document": {
@@ -364,6 +378,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
 				wasFetchRulesCalled(1),
 				wasReplaceCalled(0),
+				wasChangeCalled(0),
 			),
 		},
 		"Malformed body": {
@@ -374,6 +389,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				hasResp(http.StatusBadRequest, `{"code":"request.invalid_json","message":"invalid JSON body"}`),
 				wasFetchRulesCalled(1),
 				wasReplaceCalled(0),
+				wasChangeCalled(0),
 			),
 		},
 		"Rules without a maintainer": {
@@ -384,6 +400,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				hasResp(http.StatusBadRequest, `{"code":"document_access.no_maintainer","message":"a document needs at least one maintainer"}`),
 				wasFetchRulesCalled(1),
 				wasReplaceCalled(0),
+				wasChangeCalled(0),
 			),
 		},
 		"Error returned by DB.ReplaceDocumentRules": {
@@ -394,6 +411,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasFetchRulesCalled(1),
 				wasReplaceCalled(1),
+				wasChangeCalled(0),
 			),
 		},
 		"Successful update by an admin": {
@@ -404,6 +422,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				hasResp(http.StatusNoContent, ""),
 				wasFetchRulesCalled(1),
 				wasReplaceCalled(1),
+				wasChangeCalled(1),
 			),
 		},
 		"Successful update by an owner": {
@@ -414,6 +433,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				hasResp(http.StatusNoContent, ""),
 				wasFetchRulesCalled(1),
 				wasReplaceCalled(1),
+				wasChangeCalled(1),
 			),
 		},
 	}
@@ -422,11 +442,20 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
+			var changes int
+
 			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
+			hdl.maintainers.changeCallback = func(_ context.Context, orgID string, documentID xid.ID) {
+				assert.Equal(t, "org1", orgID)
+				assert.Equal(t, _documentID, documentID)
+
+				changes++
+			}
+
 			rec := serve(hdl.UpdateDocumentRules, http.MethodPut, c.JSON, c.DocumentID, c.NoSession)
 
 			for _, ch := range c.Checks {
-				ch(t, c.DB, rec)
+				ch(t, c.DB, changes, rec)
 			}
 		})
 	}
@@ -435,24 +464,24 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 func Test_Handler_DeleteDocumentRules(t *testing.T) {
 	t.Parallel()
 
-	type check func(*testing.T, *DBMock, *httptest.ResponseRecorder)
+	type check func(*testing.T, *DBMock, int, *httptest.ResponseRecorder)
 
 	checks := func(cc ...check) []check { return cc }
 
 	hasResp := func(code int, body string) check {
-		return func(t *testing.T, _ *DBMock, rec *httptest.ResponseRecorder) {
+		return func(t *testing.T, _ *DBMock, _ int, rec *httptest.ResponseRecorder) {
 			testutil.AssertResponse(t, rec, code, body)
 		}
 	}
 
 	wasFetchRulesCalled := func(count int) check {
-		return func(t *testing.T, db *DBMock, _ *httptest.ResponseRecorder) {
+		return func(t *testing.T, db *DBMock, _ int, _ *httptest.ResponseRecorder) {
 			assert.Len(t, db.FetchDocumentRulesCalls(), count)
 		}
 	}
 
 	wasClearCalled := func(count int) check {
-		return func(t *testing.T, db *DBMock, _ *httptest.ResponseRecorder) {
+		return func(t *testing.T, db *DBMock, _ int, _ *httptest.ResponseRecorder) {
 			cc := db.ClearDocumentRulesCalls()
 			require.Len(t, cc, count)
 
@@ -460,6 +489,12 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 				assert.Equal(t, _documentID, c.DocumentID)
 				assert.Equal(t, "org1", c.OrganizationID)
 			}
+		}
+	}
+
+	wasChangeCalled := func(count int) check {
+		return func(t *testing.T, _ *DBMock, changes int, _ *httptest.ResponseRecorder) {
+			assert.Equal(t, count, changes)
 		}
 	}
 
@@ -485,6 +520,7 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 				hasResp(http.StatusUnauthorized, `{"code":"account.not_authenticated","message":"not authenticated"}`),
 				wasFetchRulesCalled(0),
 				wasClearCalled(0),
+				wasChangeCalled(0),
 			),
 		},
 		"Invalid document id": {
@@ -494,6 +530,7 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
 				wasFetchRulesCalled(0),
 				wasClearCalled(0),
+				wasChangeCalled(0),
 			),
 		},
 		"Error returned by DB.FetchDocumentRules": {
@@ -507,6 +544,7 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasFetchRulesCalled(1),
 				wasClearCalled(0),
+				wasChangeCalled(0),
 			),
 		},
 		"Hidden document": {
@@ -516,6 +554,7 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
 				wasFetchRulesCalled(1),
 				wasClearCalled(0),
+				wasChangeCalled(0),
 			),
 		},
 		"Editor who is not an admin": {
@@ -525,6 +564,7 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 				hasResp(http.StatusForbidden, `{"code":"document_access.forbidden","message":"only admins can change the access rules"}`),
 				wasFetchRulesCalled(1),
 				wasClearCalled(0),
+				wasChangeCalled(0),
 			),
 		},
 		"Error returned by DB.ClearDocumentRules": {
@@ -534,6 +574,7 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 				hasResp(http.StatusConflict, `{"code":"document_access.top_level_rules","message":"a top-level document must keep its own rules"}`),
 				wasFetchRulesCalled(1),
 				wasClearCalled(1),
+				wasChangeCalled(0),
 			),
 		},
 		"Successful delete": {
@@ -543,6 +584,7 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 				hasResp(http.StatusNoContent, ""),
 				wasFetchRulesCalled(1),
 				wasClearCalled(1),
+				wasChangeCalled(1),
 			),
 		},
 	}
@@ -551,11 +593,20 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
+			var changes int
+
 			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
+			hdl.maintainers.changeCallback = func(_ context.Context, orgID string, documentID xid.ID) {
+				assert.Equal(t, "org1", orgID)
+				assert.Equal(t, _documentID, documentID)
+
+				changes++
+			}
+
 			rec := serve(hdl.DeleteDocumentRules, http.MethodDelete, "", c.DocumentID, c.NoSession)
 
 			for _, ch := range c.Checks {
-				ch(t, c.DB, rec)
+				ch(t, c.DB, changes, rec)
 			}
 		})
 	}
