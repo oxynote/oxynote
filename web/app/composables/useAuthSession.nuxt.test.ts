@@ -436,10 +436,13 @@ describe("useAuthSession", { concurrent: false }, () => {
 			const editor = runInApp(() => useEditorStore())
 			editor.updateActiveDocumentId("doc1")
 			editor.updateActiveBranchId("branch1")
-			authClientStub.signOut.mockResolvedValue({ data: {}, error: null })
+			const success = { data: {}, error: null }
+			authClientStub.signOut.mockResolvedValue(success)
 			const auth = makeAuthSession()
-			await auth.safeSignOut()
+			const result = await auth.safeSignOut()
 
+			expect(result).toBe(success)
+			expect(authClientStub.signOut).toHaveBeenCalledTimes(1)
 			expect(readQueryData(["documents"])).toBeUndefined()
 			expect(readQueryData(["notifications", "count"])).toBeUndefined()
 			expect(readQueryData(["auth", "config"])).toEqual({
