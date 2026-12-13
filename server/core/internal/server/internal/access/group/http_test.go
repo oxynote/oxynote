@@ -1,0 +1,457 @@
+package group
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	groupCore "github.com/oxynote/oxynote/server/core/internal/access/group"
+	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
+	"github.com/oxynote/oxynote/server/core/pkg/testutil"
+	"github.com/rs/xid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/goleak"
+)
+
+func TestMain(m *testing.M) {
+	goleak.VerifyTestMain(m)
+}
+
+// _groupID is the group the path-addressed tests operate on.
+var _groupID = xid.New()
+
+// serve runs a handler method on a request carrying the body, the group id
+// path parameter and, unless noSession is set, a session in org1.
+func serve(handle http.HandlerFunc, body, groupID string, noSession bool) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "http://test.com/", strings.NewReader(body))
+	ctx := testutil.AddChiCtx(req.Context(), "groupId", groupID)
+
+	if !noSession {
+		ctx = auth.AddSessionToContext(ctx, auth.Session{
+			UserID:               "u1",
+			ActiveOrganizationID: "org1",
+		})
+	}
+
+	rec := httptest.NewRecorder()
+	handle(rec, req.WithContext(ctx))
+
+	return rec
+}
+
+func Test_NewHandler(t *testing.T) {
+	db := &DBMock{}
+	hdl := NewHandler(slog.New(slog.DiscardHandler), db)
+
+	require.NotNil(t, hdl)
+	assert.NotNil(t, hdl.log)
+	assert.Equal(t, db, hdl.db)
+}
+
+func Test_Handler_FetchAccessGroups(t *testing.T) {
+	cc := map[string]struct {
+		DB        *DBMock
+		NoSession bool
+		RespCode  int
+		RespJSON  string
+		Fetches   int
+	}{
+		"No session in context": {
+			DB:        &DBMock{},
+			NoSession: true,
+			RespCode:  http.StatusUnauthorized,
+			RespJSON:  `{"code":"account.not_authenticated","message":"not authenticated"}`,
+		},
+		"Error returned by DB.FetchAccessGroups": {
+			DB: &DBMock{
+				FetchAccessGroupsFunc: func(context.Context, string) ([]groupCore.Group, error) {
+					return nil, assert.AnError
+				},
+			},
+			RespCode: http.StatusInternalServerError,
+			RespJSON: `{"code":"general","message":"internal server error"}`,
+			Fetches:  1,
+		},
+		"Successful fetch": {
+			DB: &DBMock{
+				FetchAccessGroupsFunc: func(context.Context, string) ([]groupCore.Group, error) {
+					return []groupCore.Group{{
+						ID:             _groupID,
+						OrganizationID: "org1",
+						Name:           "Writers",
+						UserIDs:        []string{"u1", "u2"},
+						CreatedAt:      time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+						UpdatedAt:      time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+					}}, nil
+				},
+			},
+			RespCode: http.StatusOK,
+			RespJSON: `[{"id":"` + _groupID.String() + `","organizationId":"org1","name":"Writers","userIds":["u1","u2"],` +
+				`"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-02T00:00:00Z"}]`,
+			Fetches: 1,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
+			rec := serve(hdl.FetchAccessGroups, "", "", c.NoSession)
+
+			assert.Equal(t, c.RespCode, rec.Code)
+			assert.JSONEq(t, c.RespJSON, rec.Body.String())
+
+			ff := c.DB.FetchAccessGroupsCalls()
+			require.Len(t, ff, c.Fetches)
+
+			if c.Fetches > 0 {
+				assert.Equal(t, "org1", ff[0].OrganizationID)
+			}
+		})
+	}
+}
+
+func Test_Handler_CreateAccessGroup(t *testing.T) {
+	cc := map[string]struct {
+		DB        *DBMock
+		NoSession bool
+		JSON      string
+		RespCode  int
+		RespJSON  string
+		Inserts   int
+	}{
+		"No session in context": {
+			DB:        &DBMock{},
+			NoSession: true,
+			JSON:      `{"name":"Writers"}`,
+			RespCode:  http.StatusUnauthorized,
+			RespJSON:  `{"code":"account.not_authenticated","message":"not authenticated"}`,
+		},
+		"Malformed body": {
+			DB:       &DBMock{},
+			JSON:     `{`,
+			RespCode: http.StatusBadRequest,
+		},
+		"Invalid name": {
+			DB:       &DBMock{},
+			JSON:     `{"name":" "}`,
+			RespCode: http.StatusBadRequest,
+			RespJSON: `{"code":"access_group.invalid_name","message":"group name cannot be empty"}`,
+		},
+		"Error returned by DB.InsertAccessGroup": {
+			DB: &DBMock{
+				InsertAccessGroupFunc: func(context.Context, groupCore.Group) error {
+					return groupCore.ErrDuplicateGroupName
+				},
+			},
+			JSON:     `{"name":"Writers"}`,
+			RespCode: http.StatusConflict,
+			RespJSON: `{"code":"access_group.duplicate_name","message":"group name is already in use"}`,
+			Inserts:  1,
+		},
+		"Successful creation": {
+			DB:       &DBMock{},
+			JSON:     `{"name":" Writers "}`,
+			RespCode: http.StatusCreated,
+			Inserts:  1,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
+			rec := serve(hdl.CreateAccessGroup, c.JSON, "", c.NoSession)
+
+			assert.Equal(t, c.RespCode, rec.Code)
+
+			ff := c.DB.InsertAccessGroupCalls()
+			require.Len(t, ff, c.Inserts)
+
+			if c.RespCode != http.StatusCreated {
+				if c.RespJSON != "" {
+					assert.JSONEq(t, c.RespJSON, rec.Body.String())
+				}
+
+				return
+			}
+
+			assert.Equal(t, "org1", ff[0].G.OrganizationID)
+			assert.Equal(t, "Writers", ff[0].G.Name)
+			assert.Equal(t, []string{}, ff[0].G.UserIDs)
+			assert.Contains(t, rec.Body.String(), `"id":"`+ff[0].G.ID.String()+`"`)
+		})
+	}
+}
+
+func Test_Handler_UpdateAccessGroup(t *testing.T) {
+	stored := &groupCore.Group{
+		ID:             _groupID,
+		OrganizationID: "org1",
+		Name:           "Writers",
+		UserIDs:        []string{"u1"},
+	}
+	fetched := func(context.Context, xid.ID, string) (*groupCore.Group, error) {
+		return stored, nil
+	}
+
+	cc := map[string]struct {
+		DB        *DBMock
+		NoSession bool
+		GroupID   string
+		JSON      string
+		RespCode  int
+		RespJSON  string
+		Fetches   int
+		Updates   int
+	}{
+		"No session in context": {
+			DB:        &DBMock{},
+			NoSession: true,
+			GroupID:   _groupID.String(),
+			JSON:      `{"name":"Editors"}`,
+			RespCode:  http.StatusUnauthorized,
+			RespJSON:  `{"code":"account.not_authenticated","message":"not authenticated"}`,
+		},
+		"Malformed group id": {
+			DB:       &DBMock{},
+			GroupID:  "not-an-xid",
+			JSON:     `{"name":"Editors"}`,
+			RespCode: http.StatusNotFound,
+			RespJSON: `{"code":"general","message":"not found"}`,
+		},
+		"Malformed body": {
+			DB:       &DBMock{},
+			GroupID:  _groupID.String(),
+			JSON:     `{`,
+			RespCode: http.StatusBadRequest,
+		},
+		"Error returned by DB.FetchAccessGroup": {
+			DB: &DBMock{
+				FetchAccessGroupFunc: func(context.Context, xid.ID, string) (*groupCore.Group, error) {
+					return nil, assert.AnError
+				},
+			},
+			GroupID:  _groupID.String(),
+			JSON:     `{"name":"Editors"}`,
+			RespCode: http.StatusInternalServerError,
+			RespJSON: `{"code":"general","message":"internal server error"}`,
+			Fetches:  1,
+		},
+		"Invalid name": {
+			DB:       &DBMock{FetchAccessGroupFunc: fetched},
+			GroupID:  _groupID.String(),
+			JSON:     `{"name":""}`,
+			RespCode: http.StatusBadRequest,
+			RespJSON: `{"code":"access_group.invalid_name","message":"group name cannot be empty"}`,
+			Fetches:  1,
+		},
+		"Error returned by DB.UpdateAccessGroup": {
+			DB: &DBMock{
+				FetchAccessGroupFunc: fetched,
+				UpdateAccessGroupFunc: func(context.Context, groupCore.Group) error {
+					return assert.AnError
+				},
+			},
+			GroupID:  _groupID.String(),
+			JSON:     `{"name":"Editors"}`,
+			RespCode: http.StatusInternalServerError,
+			RespJSON: `{"code":"general","message":"internal server error"}`,
+			Fetches:  1,
+			Updates:  1,
+		},
+		"Successful rename": {
+			DB:       &DBMock{FetchAccessGroupFunc: fetched},
+			GroupID:  _groupID.String(),
+			JSON:     `{"name":"Editors"}`,
+			RespCode: http.StatusNoContent,
+			Fetches:  1,
+			Updates:  1,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
+			rec := serve(hdl.UpdateAccessGroup, c.JSON, c.GroupID, c.NoSession)
+
+			assert.Equal(t, c.RespCode, rec.Code)
+			assert.Len(t, c.DB.UpdateAccessGroupCalls(), c.Updates)
+
+			ff := c.DB.FetchAccessGroupCalls()
+			require.Len(t, ff, c.Fetches)
+
+			if c.Fetches > 0 {
+				assert.Equal(t, _groupID, ff[0].ID)
+				assert.Equal(t, "org1", ff[0].OrganizationID)
+			}
+
+			if c.RespCode != http.StatusNoContent {
+				if c.RespJSON != "" {
+					assert.JSONEq(t, c.RespJSON, rec.Body.String())
+				}
+
+				return
+			}
+
+			assert.Zero(t, rec.Body.Len())
+			assert.Equal(t, "Editors", c.DB.UpdateAccessGroupCalls()[0].G.Name)
+			assert.Equal(t, _groupID, c.DB.UpdateAccessGroupCalls()[0].G.ID)
+		})
+	}
+}
+
+func Test_Handler_UpdateAccessGroupMembers(t *testing.T) {
+	cc := map[string]struct {
+		DB        *DBMock
+		NoSession bool
+		GroupID   string
+		JSON      string
+		RespCode  int
+		RespJSON  string
+		Replaces  int
+	}{
+		"No session in context": {
+			DB:        &DBMock{},
+			NoSession: true,
+			GroupID:   _groupID.String(),
+			JSON:      `{"userIds":["u1"]}`,
+			RespCode:  http.StatusUnauthorized,
+			RespJSON:  `{"code":"account.not_authenticated","message":"not authenticated"}`,
+		},
+		"Malformed group id": {
+			DB:       &DBMock{},
+			GroupID:  "not-an-xid",
+			JSON:     `{"userIds":["u1"]}`,
+			RespCode: http.StatusNotFound,
+			RespJSON: `{"code":"general","message":"not found"}`,
+		},
+		"Malformed body": {
+			DB:       &DBMock{},
+			GroupID:  _groupID.String(),
+			JSON:     `{`,
+			RespCode: http.StatusBadRequest,
+		},
+		"Error returned by DB.ReplaceAccessGroupMembers": {
+			DB: &DBMock{
+				ReplaceAccessGroupMembersFunc: func(context.Context, xid.ID, string, []string) error {
+					return groupCore.ErrUnknownMember
+				},
+			},
+			GroupID:  _groupID.String(),
+			JSON:     `{"userIds":["u1"]}`,
+			RespCode: http.StatusBadRequest,
+			RespJSON: `{"code":"access_group.unknown_member","message":"group members must belong to the organization"}`,
+			Replaces: 1,
+		},
+		"Successful replacement": {
+			DB:       &DBMock{},
+			GroupID:  _groupID.String(),
+			JSON:     `{"userIds":["u2","u1","u2"]}`,
+			RespCode: http.StatusNoContent,
+			Replaces: 1,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
+			rec := serve(hdl.UpdateAccessGroupMembers, c.JSON, c.GroupID, c.NoSession)
+
+			assert.Equal(t, c.RespCode, rec.Code)
+
+			ff := c.DB.ReplaceAccessGroupMembersCalls()
+			require.Len(t, ff, c.Replaces)
+
+			if c.RespCode != http.StatusNoContent {
+				if c.RespJSON != "" {
+					assert.JSONEq(t, c.RespJSON, rec.Body.String())
+				}
+
+				return
+			}
+
+			assert.Zero(t, rec.Body.Len())
+			assert.Equal(t, _groupID, ff[0].ID)
+			assert.Equal(t, "org1", ff[0].OrganizationID)
+			assert.Equal(t, []string{"u1", "u2"}, ff[0].UserIDs)
+		})
+	}
+}
+
+func Test_Handler_DeleteAccessGroup(t *testing.T) {
+	cc := map[string]struct {
+		DB        *DBMock
+		NoSession bool
+		GroupID   string
+		RespCode  int
+		RespJSON  string
+		Deletes   int
+	}{
+		"No session in context": {
+			DB:        &DBMock{},
+			NoSession: true,
+			GroupID:   _groupID.String(),
+			RespCode:  http.StatusUnauthorized,
+			RespJSON:  `{"code":"account.not_authenticated","message":"not authenticated"}`,
+		},
+		"Malformed group id": {
+			DB:       &DBMock{},
+			GroupID:  "not-an-xid",
+			RespCode: http.StatusNotFound,
+			RespJSON: `{"code":"general","message":"not found"}`,
+		},
+		"Error returned by DB.DeleteAccessGroup": {
+			DB: &DBMock{
+				DeleteAccessGroupFunc: func(context.Context, xid.ID, string) error {
+					return assert.AnError
+				},
+			},
+			GroupID:  _groupID.String(),
+			RespCode: http.StatusInternalServerError,
+			RespJSON: `{"code":"general","message":"internal server error"}`,
+			Deletes:  1,
+		},
+		"Successful deletion": {
+			DB:       &DBMock{},
+			GroupID:  _groupID.String(),
+			RespCode: http.StatusNoContent,
+			Deletes:  1,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
+			rec := serve(hdl.DeleteAccessGroup, "", c.GroupID, c.NoSession)
+
+			assert.Equal(t, c.RespCode, rec.Code)
+
+			ff := c.DB.DeleteAccessGroupCalls()
+			require.Len(t, ff, c.Deletes)
+
+			if c.RespJSON != "" {
+				assert.JSONEq(t, c.RespJSON, rec.Body.String())
+
+				return
+			}
+
+			assert.Zero(t, rec.Body.Len())
+			assert.Equal(t, _groupID, ff[0].ID)
+			assert.Equal(t, "org1", ff[0].OrganizationID)
+		})
+	}
+}

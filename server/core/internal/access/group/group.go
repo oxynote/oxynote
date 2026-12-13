@@ -1,0 +1,128 @@
+// Package group provides the domain types for the access groups an
+// organization sorts its members into.
+package group
+
+import (
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/oxynote/oxynote/server/core/pkg/errutil"
+	"github.com/oxynote/oxynote/server/core/pkg/strutil"
+	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
+	"github.com/rs/xid"
+)
+
+// _maxGroupNameLength is the most characters a group name holds.
+const _maxGroupNameLength = 64
+
+var (
+	// ErrInvalidGroupName is returned when a group is given a name that is
+	// empty or only white space.
+	ErrInvalidGroupName = errutil.New(http.StatusBadRequest, "access_group.invalid_name", "group name cannot be empty")
+
+	// ErrGroupNameTooLong is returned when a group name holds more than
+	// _maxGroupNameLength characters.
+	ErrGroupNameTooLong = errutil.New(http.StatusBadRequest, "access_group.name_too_long", "group name cannot be longer than 64 characters")
+
+	// ErrDuplicateGroupName is returned when a group is given a name the
+	// organization already uses.
+	ErrDuplicateGroupName = errutil.New(http.StatusConflict, "access_group.duplicate_name", "group name is already in use")
+
+	// ErrUnknownMember is returned when a group is given a user who is not
+	// a member of its organization.
+	ErrUnknownMember = errutil.New(http.StatusBadRequest, "access_group.unknown_member", "group members must belong to the organization")
+)
+
+// Group represents a named set of organization members that access is
+// granted to. A member may be in many groups.
+type Group struct {
+	// ID specifies the unique identifier of the group.
+	ID xid.ID `json:"id" db:"id"`
+
+	// OrganizationID specifies the organization the group belongs to.
+	OrganizationID string `json:"organizationId" db:"fk_organization_id"`
+
+	// Name specifies the name of the group.
+	Name string `json:"name" db:"name"`
+
+	// UserIDs specifies the users in the group, in the order they joined
+	// the organization.
+	UserIDs []string `json:"userIds" db:"-"`
+
+	// CreatedAt specifies when the group was created.
+	CreatedAt time.Time `json:"createdAt" db:"created_at"`
+
+	// UpdatedAt specifies when the group was last renamed.
+	UpdatedAt time.Time `json:"updatedAt" db:"updated_at"`
+}
+
+// NewGroup creates a group with no members from the given input. It fails on
+// an input Validate refuses.
+func NewGroup(inp Input, organizationID string) (Group, error) {
+	inp = inp.sanitize()
+
+	if err := inp.Validate(); err != nil {
+		return Group{}, err
+	}
+
+	tstamp := timeutil.Now()
+
+	return Group{
+		ID:             xid.New(),
+		OrganizationID: organizationID,
+		Name:           inp.Name,
+		UserIDs:        []string{},
+		CreatedAt:      tstamp,
+		UpdatedAt:      tstamp,
+	}, nil
+}
+
+// ApplyUpdate returns the group renamed as the input describes. It fails on
+// an input Validate refuses. The receiver is left untouched.
+func (g Group) ApplyUpdate(inp Input) (Group, error) {
+	inp = inp.sanitize()
+
+	if err := inp.Validate(); err != nil {
+		return Group{}, err
+	}
+
+	g.Name = inp.Name
+	g.UpdatedAt = timeutil.Now()
+
+	return g, nil
+}
+
+// Input is the input for creating or renaming a group.
+type Input struct {
+	// Name specifies the name of the group.
+	Name string `json:"name"`
+}
+
+// Validate reports whether the input, once sanitized, names a group.
+func (inp Input) Validate() error {
+	return strutil.ValidateName(inp.sanitize().Name, _maxGroupNameLength, ErrInvalidGroupName, ErrGroupNameTooLong)
+}
+
+// sanitize returns the input with the white space around its name
+// removed.
+func (inp Input) sanitize() Input {
+	inp.Name = strings.TrimSpace(inp.Name)
+
+	return inp
+}
+
+// MembersInput is the input for replacing the members of a group.
+type MembersInput struct {
+	// UserIDs specifies every user the group should hold.
+	UserIDs []string `json:"userIds"`
+}
+
+// Users returns the requested users without repeats.
+func (inp MembersInput) Users() []string {
+	userIDs := slices.Clone(inp.UserIDs)
+	slices.Sort(userIDs)
+
+	return slices.Compact(userIDs)
+}

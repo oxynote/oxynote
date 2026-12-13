@@ -267,6 +267,16 @@ func (s *Server) router() chi.Router { //nolint:maintidx // a flat route table g
 		sr.With(requireAdmin).Put("/", s.handlers.organization.UploadOrganizationLogo)
 		sr.Get("/", s.handlers.organization.RetrieveOrganizationLogo)
 	})
+	r.Route("/access-groups", func(sr chi.Router) {
+		sr.Get("/", s.handlers.accessGroup.FetchAccessGroups)
+		sr.With(requireAdmin).Post("/", s.handlers.accessGroup.CreateAccessGroup)
+		sr.Route("/{groupId}", func(ssr chi.Router) {
+			ssr.Use(requireAdmin)
+			ssr.Put("/", s.handlers.accessGroup.UpdateAccessGroup)
+			ssr.Delete("/", s.handlers.accessGroup.DeleteAccessGroup)
+			ssr.Put("/members", s.handlers.accessGroup.UpdateAccessGroupMembers)
+		})
+	})
 
 	r.Route("/slack", func(sr chi.Router) {
 		// the status endpoint stays available when the Slack App is not

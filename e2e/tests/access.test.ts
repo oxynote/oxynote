@@ -10,7 +10,7 @@ import {
 	signUpAndVerify,
 	submitLoginForm,
 } from "../helpers/auth"
-import { inviteTeamMember } from "../helpers/collaboration"
+import { inviteTeamMember, joinAsSecondUser } from "../helpers/collaboration"
 import { waitForEditor } from "../helpers/editor"
 import { t } from "../helpers/i18n"
 import {
@@ -276,6 +276,29 @@ test.describe("access", () => {
 
 		await client.close()
 		await other.context.close()
+	})
+
+	test("refuses an access group from a member who is not an admin", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		// two signups and verifications, plus an invitation and its
+		// acceptance
+		test.slow()
+
+		await signUpWithWorkspace(page, request)
+		const member = await joinAsSecondUser(browser, page, request)
+		const response = await member.page.request.post(
+			coreURL("/api/access-groups"),
+			{ data: { name: "Writers" } },
+		)
+
+		expect(response.status()).toBe(403)
+		const groups = await page.request.get(coreURL("/api/access-groups"))
+		expect(await groups.json()).toEqual([])
+
+		await member.context.close()
 	})
 
 	const BEARERS: { name: string; headers: Record<string, string> }[] = [
