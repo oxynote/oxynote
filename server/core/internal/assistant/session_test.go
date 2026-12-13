@@ -153,7 +153,7 @@ func prepSession(t *testing.T, m *Manager) (*session, *recorder) {
 
 	rec, writer := newRecorder()
 
-	s, err := m.newSession(t.Context(), "org", "user", org.RoleEditor, writer)
+	s, err := m.newSession(t.Context(), "org", "user", org.RoleOwner, writer)
 	require.NoError(t, err)
 
 	t.Cleanup(func() {
@@ -178,12 +178,12 @@ func Test_Manager_newSession(t *testing.T) {
 			Err:         assert.AnError,
 		},
 		"Session restores the conversation": {
-			Role:   org.RoleEditor,
+			Role:   org.RoleOwner,
 			Stores: storeCalls{HistoryGet: 1, PendingGet: 1},
 			Writes: 1,
 		},
-		"Viewer session": {
-			Role:   org.RoleViewer,
+		"Member session": {
+			Role:   org.RoleMember,
 			Stores: storeCalls{HistoryGet: 1, PendingGet: 1},
 			Writes: 1,
 		},
@@ -247,7 +247,7 @@ func Test_session_Close(t *testing.T) {
 	m, _ := testManagerStores()
 	rec, writer := newRecorder()
 
-	s, err := m.newSession(t.Context(), "org", "user", org.RoleEditor, writer)
+	s, err := m.newSession(t.Context(), "org", "user", org.RoleOwner, writer)
 	require.NoError(t, err)
 
 	require.NoError(t, s.Close())
@@ -997,7 +997,7 @@ func Test_session_handleConfirmResponse(t *testing.T) {
 
 			db := &toolsMock.DB{
 				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (org.Role, error) {
-					return org.RoleEditor, nil
+					return org.RoleOwner, nil
 				},
 				FetchDocumentByBranchIDFunc: func(_ context.Context, id xid.ID, orgID string) (*document.Document, error) {
 					return &document.Document{

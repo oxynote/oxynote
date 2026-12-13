@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { setEveryone } from "../helpers/access"
 import {
 	coreURL,
 	defaultBranchId,
@@ -279,7 +280,55 @@ test.describe("access", () => {
 		await other.context.close()
 	})
 
-	test("refuses an access group from a member who is not an admin", async ({
+	test("hides a document from a member its rules hide it from", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		// two signups and verifications, plus an invitation and its
+		// acceptance
+		test.slow()
+
+		await signUpWithWorkspace(page, request)
+		const id = documentId(page)
+		const member = await joinAsSecondUser(browser, page, request)
+
+		await setEveryone(page, id, "hidden")
+
+		// a hidden document is answered exactly as one that does not
+		// exist
+		const branches = await member.page.request.get(
+			coreURL(`/api/documents/${id}/branches`),
+		)
+		expect(branches.status()).toBe(404)
+
+		await member.context.close()
+	})
+
+	test("refuses a tag from a member who does not manage tags", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		// two signups and verifications, plus an invitation and its
+		// acceptance
+		test.slow()
+
+		await signUpWithWorkspace(page, request)
+		const member = await joinAsSecondUser(browser, page, request)
+		const response = await member.page.request.post(coreURL("/api/tags"), {
+			data: { name: "Runbooks" },
+		})
+
+		expect(response.status()).toBe(403)
+		expect(await response.json()).toMatchObject({
+			code: "resource_access.forbidden",
+		})
+
+		await member.context.close()
+	})
+
+	test("refuses an access group from a member who is not an owner", async ({
 		page,
 		request,
 		browser,
@@ -302,7 +351,7 @@ test.describe("access", () => {
 		await member.context.close()
 	})
 
-	test("refuses resource managers from a member who is not an admin", async ({
+	test("refuses resource managers from a member who is not an owner", async ({
 		page,
 		request,
 		browser,

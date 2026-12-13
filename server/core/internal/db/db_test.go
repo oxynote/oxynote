@@ -281,8 +281,9 @@ func Test_DB_migrateUp(t *testing.T) {
 	_, err := db.migrations.DownTo(t.Context(), 7)
 	require.NoError(t, err)
 
-	// the member roles migration (012) turns every owner into an admin and
-	// leaves every other role alone.
+	// the member roles migration (012) turns every owner into an admin.
+	// Then the owner and member roles migration (024) turns an admin back
+	// into an owner and an editor into a member.
 	users := prepUsers(t, db, 2)
 
 	for i, role := range []string{"owner", "editor"} {
@@ -359,7 +360,7 @@ func Test_DB_migrateUp(t *testing.T) {
 
 	testutil.AssertFilterEqual(t, exp, tree[0], xid.ID{}, time.Time{})
 
-	for i, role := range []org.Role{org.RoleAdmin, org.RoleEditor} {
+	for i, role := range []org.Role{org.RoleOwner, org.RoleMember} {
 		res, err := db.FetchOrganizationMemberRole(t.Context(), organizationID, users[i])
 		require.NoError(t, err)
 		assert.Equal(t, role, res)
@@ -368,7 +369,7 @@ func Test_DB_migrateUp(t *testing.T) {
 	var invitationRole string
 
 	require.NoError(t, db.sql.Get(&invitationRole, "SELECT role FROM organization_invitations WHERE id = 'inv-1'"))
-	assert.Equal(t, "admin", invitationRole)
+	assert.Equal(t, "owner", invitationRole)
 
 	assert.JSONEq(t, `{"kind":"basic","username":"user","password":"pass"}`, decryptDataSourceCredentials(t, db, _dataSourceKeys, source.ID))
 }
@@ -964,6 +965,20 @@ func Test_backfillDocumentActivityEntries(t *testing.T) {
 	}
 }
 
+// prepMemberRole stores a role on a member as it is, even one the
+// migrations have since renamed.
+func prepMemberRole(t *testing.T, db *DB, organizationID, userID, role string) {
+	t.Helper()
+
+	_, err := db.sql.Exec(
+		"UPDATE organization_members SET role = $1 WHERE fk_organization_id = $2 AND fk_user_id = $3",
+		role,
+		organizationID,
+		userID,
+	)
+	require.NoError(t, err)
+}
+
 func Test_backfillDocumentRules(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
@@ -999,7 +1014,7 @@ func Test_backfillDocumentRules(t *testing.T) {
 		},
 		"Creator becomes the admin": func(t *testing.T, db *DB) tcase {
 			org, users := prepAccessGroupOrganization(t, db, 2)
-			prepOrganizationOwner(t, db, org, users[0])
+			prepMemberRole(t, db, org, users[0], "admin")
 			docs := prepDocuments(t, db, 1, func(_ int, d *document.Document) {
 				d.OrganizationID = org
 				d.CreatedBy = null.StringFrom(users[1])
@@ -1016,12 +1031,12 @@ func Test_backfillDocumentRules(t *testing.T) {
 		"Oldest owner stands in for a creator who left": func(t *testing.T, db *DB) tcase {
 			// an older owner of another organization is no owner here.
 			other, otherUsers := prepAccessGroupOrganization(t, db, 1)
-			prepOrganizationOwner(t, db, other, otherUsers[0])
+			prepMemberRole(t, db, other, otherUsers[0], "admin")
 
 			creator := prepUsers(t, db, 1)[0]
 			org, users := prepAccessGroupOrganization(t, db, 2)
-			prepOrganizationOwner(t, db, org, users[0])
-			prepOrganizationOwner(t, db, org, users[1])
+			prepMemberRole(t, db, org, users[0], "admin")
+			prepMemberRole(t, db, org, users[1], "admin")
 			docs := prepDocuments(t, db, 1, func(_ int, d *document.Document) {
 				d.OrganizationID = org
 				d.CreatedBy = null.StringFrom(creator)
@@ -1049,7 +1064,7 @@ func Test_backfillDocumentRules(t *testing.T) {
 		},
 		"Nested documents and rules set before stay": func(t *testing.T, db *DB) tcase {
 			org, users := prepAccessGroupOrganization(t, db, 2)
-			prepOrganizationOwner(t, db, org, users[0])
+			prepMemberRole(t, db, org, users[0], "admin")
 
 			var topID xid.ID
 
@@ -1142,6 +1157,503 @@ func Test_backfillDocumentRules(t *testing.T) {
 
 			m := migrations.Go(migrations.Deps{})[3]
 			require.Equal(t, int64(21), m.Version)
+
+			run := m.UpFnContext
+			if c.Down {
+				run = m.DownFnContext
+			}
+
+			err = run(ctx, tx)
+			testutil.RequireEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			require.NoError(t, tx.Commit())
+
+			c.Check(t, db)
+		})
+	}
+}
+
+func Test_migrateOwnerMemberRoles(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		Down             bool
+		Err              error
+		Check            func(*testing.T, *DB)
+	}
+
+	// prepInvitation stores an invitation and returns its id.
+	prepInvitation := func(t *testing.T, db *DB, organizationID, inviterID, role, status string) string {
+		t.Helper()
+
+		id := xid.New().String()
+
+		q, args := db.builder.Insert("organization_invitations").
+			SetMap(map[string]any{
+				"id":                 id,
+				"fk_organization_id": organizationID,
+				"email":              id + "@example.com",
+				"role":               role,
+				"status":             status,
+				"expires_at":         timeutil.Now().Add(time.Hour).Truncate(time.Second),
+				"created_at":         timeutil.Now().Truncate(time.Second),
+				"fk_inviter_id":      inviterID,
+			}).MustSql()
+
+		_, err := db.sql.Exec(q, args...)
+		require.NoError(t, err)
+
+		return id
+	}
+
+	// hasRoles checks each member's stored role, by user id.
+	hasRoles := func(t *testing.T, db *DB, organizationID string, roles map[string]string) {
+		t.Helper()
+
+		for userID, want := range roles {
+			var role string
+
+			require.NoError(t, db.sql.Get(
+				&role,
+				"SELECT role FROM organization_members WHERE fk_organization_id = $1 AND fk_user_id = $2",
+				organizationID,
+				userID,
+			))
+			assert.Equal(t, want, role, userID)
+		}
+	}
+
+	// hasInvitationRole checks an invitation's stored role.
+	hasInvitationRole := func(t *testing.T, db *DB, id, want string) {
+		t.Helper()
+
+		var role string
+
+		require.NoError(t, db.sql.Get(&role, "SELECT role FROM organization_invitations WHERE id = $1", id))
+		assert.Equal(t, want, role)
+	}
+
+	// hasDocumentRoles checks the role each user holds on a document, by
+	// user id, as the stored rules decide it after the migration.
+	hasDocumentRoles := func(t *testing.T, db *DB, organizationID string, documentID xid.ID, roles map[string]access.Role) {
+		t.Helper()
+
+		rules, err := db.FetchDocumentRules(t.Context(), documentID, organizationID)
+		require.NoError(t, err)
+
+		for userID, want := range roles {
+			role, err := db.FetchOrganizationMemberRole(t.Context(), organizationID, userID)
+			require.NoError(t, err)
+
+			groupIDs, err := db.FetchUserAccessGroupIDs(t.Context(), userID, organizationID)
+			require.NoError(t, err)
+
+			assert.Equal(t, want, rules.RoleFor(access.NewCaller(userID, groupIDs, role)), userID)
+		}
+	}
+
+	// hasEditorsGroup checks that the organization has only the editors
+	// group, with the given users managing tags and variables, and
+	// returns its id.
+	hasEditorsGroup := func(t *testing.T, db *DB, organizationID string, userIDs ...string) xid.ID {
+		t.Helper()
+
+		groups, err := db.FetchAccessGroups(t.Context(), organizationID)
+		require.NoError(t, err)
+		require.Len(t, groups, 1)
+		assert.Equal(t, "Editors", groups[0].Name)
+		assert.Equal(t, userIDs, groups[0].UserIDs)
+
+		managers, err := db.FetchResourceManagers(t.Context(), organizationID)
+		require.NoError(t, err)
+		assert.Equal(t, []access.Managers{
+			{Resource: access.ResourceTags, Subjects: []access.Subject{groupSubject(groups[0].ID)}},
+			{Resource: access.ResourceVariables, Subjects: []access.Subject{groupSubject(groups[0].ID)}},
+			{Resource: access.ResourceDataSources, Subjects: []access.Subject{}},
+		}, managers)
+
+		return groups[0].ID
+	}
+
+	// hasNoGroups checks that the organization has no groups and no
+	// managers.
+	hasNoGroups := func(t *testing.T, db *DB, organizationID string) {
+		t.Helper()
+
+		groups, err := db.FetchAccessGroups(t.Context(), organizationID)
+		require.NoError(t, err)
+		assert.Empty(t, groups)
+
+		managers, err := db.FetchResourceManagers(t.Context(), organizationID)
+		require.NoError(t, err)
+		assert.Equal(t, emptyResourceManagers(), managers)
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			prepMemberRole(t, db, org, users[0], "editor")
+
+			return tcase{
+				CancelledContext: true,
+				Err:              assert.AnError,
+			}
+		},
+		"Editors and viewers keep their access": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 4)
+			prepMemberRole(t, db, org, users[0], "admin")
+			prepMemberRole(t, db, org, users[1], "editor")
+			prepMemberRole(t, db, org, users[2], "viewer")
+			prepMemberRole(t, db, org, users[3], "editor")
+
+			// the first two documents are a parent and its child.
+			docs := prepAccessChain(t, db, org, 3)
+			chain := docs[:2]
+			prepAccessRules(t, db, chain[0].ID, org, access.RoleEditor, userGrant(users[0], access.RoleAdmin, true))
+
+			// a document a viewer was given on its own keeps its rules.
+			hidden := docs[2]
+			prepAccessRules(t, db, hidden.ID, org, access.RoleHidden,
+				userGrant(users[0], access.RoleAdmin, true),
+				userGrant(users[2], access.RoleViewer, false),
+			)
+
+			// another organization's documents stay as they are.
+			other, otherUsers := prepAccessGroupOrganization(t, db, 1)
+			prepMemberRole(t, db, other, otherUsers[0], "admin")
+			otherDoc := prepAccessChain(t, db, other, 1)[0]
+			prepAccessRules(t, db, otherDoc.ID, other, access.RoleEditor, userGrant(otherUsers[0], access.RoleAdmin, true))
+
+			return tcase{
+				Check: func(t *testing.T, db *DB) {
+					hasRoles(t, db, org, map[string]string{
+						users[0]: "owner",
+						users[1]: "member",
+						users[2]: "member",
+						users[3]: "member",
+					})
+
+					groupID := hasEditorsGroup(t, db, org, users[1], users[3])
+
+					rules, err := db.FetchDocumentRules(t.Context(), chain[0].ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, access.Rules{
+						SourceDocumentID: chain[0].ID,
+						Everyone:         access.RoleViewer,
+						Grants: []access.Grant{
+							userGrant(users[0], access.RoleAdmin, true),
+							groupGrant(groupID, access.RoleEditor, false),
+						},
+					}, rules)
+
+					for _, d := range chain {
+						hasDocumentRoles(t, db, org, d.ID, map[string]access.Role{
+							users[0]: access.RoleAdmin,
+							users[1]: access.RoleEditor,
+							users[2]: access.RoleViewer,
+							users[3]: access.RoleEditor,
+						})
+					}
+
+					hasDocumentRoles(t, db, org, hidden.ID, map[string]access.Role{
+						users[0]: access.RoleAdmin,
+						users[1]: access.RoleHidden,
+						users[2]: access.RoleViewer,
+					})
+
+					hasNoGroups(t, db, other)
+
+					rules, err = db.FetchDocumentRules(t.Context(), otherDoc.ID, other)
+					require.NoError(t, err)
+					assert.Equal(t, access.RoleEditor, rules.Everyone)
+				},
+			}
+		},
+		"Pending viewer invitation makes documents view only": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 2)
+			prepMemberRole(t, db, org, users[0], "admin")
+			prepMemberRole(t, db, org, users[1], "editor")
+			inv := prepInvitation(t, db, org, users[0], "viewer", "pending")
+
+			doc := prepAccessChain(t, db, org, 1)[0]
+			prepAccessRules(t, db, doc.ID, org, access.RoleEditor, userGrant(users[0], access.RoleAdmin, true))
+
+			return tcase{
+				Check: func(t *testing.T, db *DB) {
+					hasInvitationRole(t, db, inv, "member")
+					hasEditorsGroup(t, db, org, users[1])
+
+					rules, err := db.FetchDocumentRules(t.Context(), doc.ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, access.RoleViewer, rules.Everyone)
+
+					hasDocumentRoles(t, db, org, doc.ID, map[string]access.Role{
+						users[0]: access.RoleAdmin,
+						users[1]: access.RoleEditor,
+					})
+				},
+			}
+		},
+		"Organization with editors only": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 2)
+			prepMemberRole(t, db, org, users[0], "admin")
+			prepMemberRole(t, db, org, users[1], "editor")
+
+			// an invitation that is no longer pending brings no viewer, and
+			// neither does one that has expired.
+			inv := prepInvitation(t, db, org, users[0], "viewer", "accepted")
+			expired := prepInvitation(t, db, org, users[0], "viewer", "pending")
+
+			_, err := db.sql.Exec("UPDATE organization_invitations SET expires_at = now() - interval '1 hour' WHERE id = $1", expired)
+			require.NoError(t, err)
+
+			doc := prepAccessChain(t, db, org, 1)[0]
+			prepAccessRules(t, db, doc.ID, org, access.RoleEditor, userGrant(users[0], access.RoleAdmin, true))
+
+			return tcase{
+				Check: func(t *testing.T, db *DB) {
+					hasRoles(t, db, org, map[string]string{
+						users[0]: "owner",
+						users[1]: "member",
+					})
+					hasInvitationRole(t, db, inv, "member")
+					hasEditorsGroup(t, db, org, users[1])
+
+					rules, err := db.FetchDocumentRules(t.Context(), doc.ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, access.Rules{
+						SourceDocumentID: doc.ID,
+						Everyone:         access.RoleEditor,
+						Grants:           []access.Grant{userGrant(users[0], access.RoleAdmin, true)},
+					}, rules)
+				},
+			}
+		},
+		"Viewer's grants only let them view": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 2)
+			prepMemberRole(t, db, org, users[0], "admin")
+			prepMemberRole(t, db, org, users[1], "viewer")
+
+			// the viewer maintains the first document alone, so the admin
+			// takes it over.
+			docs := prepAccessChain(t, db, org, 2)
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleEditor, userGrant(users[1], access.RoleAdmin, true))
+			prepAccessRules(t, db, docs[1].ID, org, access.RoleHidden,
+				userGrant(users[0], access.RoleAdmin, true),
+				userGrant(users[1], access.RoleEditor, false),
+			)
+
+			return tcase{
+				Check: func(t *testing.T, db *DB) {
+					for _, d := range docs {
+						hasDocumentRoles(t, db, org, d.ID, map[string]access.Role{
+							users[0]: access.RoleAdmin,
+							users[1]: access.RoleViewer,
+						})
+					}
+
+					rules, err := db.FetchDocumentRules(t.Context(), docs[0].ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, access.Rules{
+						SourceDocumentID: docs[0].ID,
+						Everyone:         access.RoleViewer,
+						Grants: []access.Grant{
+							userGrant(users[0], access.RoleAdmin, true),
+							userGrant(users[1], access.RoleViewer, false),
+						},
+					}, rules)
+				},
+			}
+		},
+		"Admin who already has a grant becomes the maintainer": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 2)
+			prepMemberRole(t, db, org, users[0], "admin")
+			prepMemberRole(t, db, org, users[1], "viewer")
+
+			doc := prepAccessChain(t, db, org, 1)[0]
+			prepAccessRules(t, db, doc.ID, org, access.RoleHidden,
+				userGrant(users[0], access.RoleEditor, false),
+				userGrant(users[1], access.RoleAdmin, true),
+			)
+
+			return tcase{
+				Check: func(t *testing.T, db *DB) {
+					rules, err := db.FetchDocumentRules(t.Context(), doc.ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, access.Rules{
+						SourceDocumentID: doc.ID,
+						Everyone:         access.RoleHidden,
+						Grants: []access.Grant{
+							userGrant(users[0], access.RoleAdmin, true),
+							userGrant(users[1], access.RoleViewer, false),
+						},
+					}, rules)
+				},
+			}
+		},
+		"Document a group maintains gets no admin": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 2)
+			prepMemberRole(t, db, org, users[0], "admin")
+			prepMemberRole(t, db, org, users[1], "viewer")
+			g := prepAccessGroup(t, db, org, "Ops", users[0])
+
+			doc := prepAccessChain(t, db, org, 1)[0]
+			prepAccessRules(t, db, doc.ID, org, access.RoleHidden,
+				userGrant(users[1], access.RoleAdmin, true),
+				groupGrant(g.ID, access.RoleAdmin, true),
+			)
+
+			return tcase{
+				Check: func(t *testing.T, db *DB) {
+					rules, err := db.FetchDocumentRules(t.Context(), doc.ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, access.Rules{
+						SourceDocumentID: doc.ID,
+						Everyone:         access.RoleHidden,
+						Grants: []access.Grant{
+							userGrant(users[1], access.RoleViewer, false),
+							groupGrant(g.ID, access.RoleAdmin, true),
+						},
+					}, rules)
+				},
+			}
+		},
+		"Up after a Down reuses the editors group": func(t *testing.T, db *DB) tcase {
+			// a Down leaves the group, its members and its managers.
+			org, users := prepAccessGroupOrganization(t, db, 2)
+			prepMemberRole(t, db, org, users[0], "admin")
+			prepMemberRole(t, db, org, users[1], "editor")
+			g := prepAccessGroup(t, db, org, "Editors", users[1])
+			prepResourceManagers(t, db, org, access.ResourceTags, groupSubject(g.ID))
+			prepResourceManagers(t, db, org, access.ResourceVariables, groupSubject(g.ID))
+
+			return tcase{
+				Check: func(t *testing.T, db *DB) {
+					assert.Equal(t, g.ID, hasEditorsGroup(t, db, org, users[1]))
+				},
+			}
+		},
+		"Organization with viewers and no admin": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			prepMemberRole(t, db, org, users[0], "viewer")
+
+			doc := prepAccessChain(t, db, org, 1)[0]
+			prepAccessRules(t, db, doc.ID, org, access.RoleEditor, userGrant(users[0], access.RoleAdmin, true))
+
+			return tcase{
+				Check: func(t *testing.T, db *DB) {
+					rules, err := db.FetchDocumentRules(t.Context(), doc.ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, access.Rules{
+						SourceDocumentID: doc.ID,
+						Everyone:         access.RoleViewer,
+						Grants:           []access.Grant{userGrant(users[0], access.RoleViewer, false)},
+					}, rules)
+				},
+			}
+		},
+		"Organization with viewers and no editors": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 2)
+			prepMemberRole(t, db, org, users[0], "admin")
+			prepMemberRole(t, db, org, users[1], "viewer")
+
+			doc := prepAccessChain(t, db, org, 1)[0]
+			prepAccessRules(t, db, doc.ID, org, access.RoleEditor, userGrant(users[0], access.RoleAdmin, true))
+
+			return tcase{
+				Check: func(t *testing.T, db *DB) {
+					hasNoGroups(t, db, org)
+
+					rules, err := db.FetchDocumentRules(t.Context(), doc.ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, access.Rules{
+						SourceDocumentID: doc.ID,
+						Everyone:         access.RoleViewer,
+						Grants:           []access.Grant{userGrant(users[0], access.RoleAdmin, true)},
+					}, rules)
+
+					hasDocumentRoles(t, db, org, doc.ID, map[string]access.Role{
+						users[0]: access.RoleAdmin,
+						users[1]: access.RoleViewer,
+					})
+				},
+			}
+		},
+		"Organization with only an admin": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			prepMemberRole(t, db, org, users[0], "admin")
+			inv := prepInvitation(t, db, org, users[0], "admin", "pending")
+
+			return tcase{
+				Check: func(t *testing.T, db *DB) {
+					hasRoles(t, db, org, map[string]string{users[0]: "owner"})
+					hasInvitationRole(t, db, inv, "owner")
+					hasNoGroups(t, db, org)
+				},
+			}
+		},
+		"Down with a cancelled context": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			prepMemberRole(t, db, org, users[0], "owner")
+
+			return tcase{
+				CancelledContext: true,
+				Down:             true,
+				Err:              assert.AnError,
+			}
+		},
+		"Down turns owners into admins and members into editors": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 2)
+			prepMemberRole(t, db, org, users[0], "owner")
+			g := prepAccessGroup(t, db, org, "Editors", users[1])
+			owner := prepInvitation(t, db, org, users[0], "owner", "pending")
+			member := prepInvitation(t, db, org, users[0], "member", "pending")
+
+			return tcase{
+				Down: true,
+				Check: func(t *testing.T, db *DB) {
+					hasRoles(t, db, org, map[string]string{
+						users[0]: "admin",
+						users[1]: "editor",
+					})
+					hasInvitationRole(t, db, owner, "admin")
+					hasInvitationRole(t, db, member, "editor")
+
+					groups, err := db.FetchAccessGroups(t.Context(), org)
+					require.NoError(t, err)
+					require.Len(t, groups, 1)
+					assert.Equal(t, g.ID, groups[0].ID)
+				},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			tx, err := db.sql.BeginTx(ctx, nil)
+			require.NoError(t, err)
+
+			t.Cleanup(func() {
+				tx.Rollback() //nolint:errcheck,gosec // the transaction is committed or the test failed
+			})
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			m := migrations.Go(migrations.Deps{})[4]
+			require.Equal(t, int64(24), m.Version)
 
 			run := m.UpFnContext
 			if c.Down {

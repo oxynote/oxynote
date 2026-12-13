@@ -60,7 +60,7 @@ func (h *Handler) HandleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	role, err := auth.FetchRole(r.Context(), h.db, sess)
+	role, err := auth.FetchRole(r.Context(), h.db, sess.UserID, sess.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -161,7 +161,5 @@ type Manager interface {
 //
 //go:generate ../../../../scripts/codegen/mock -t internal DB db
 type DB interface {
-	// FetchOrganizationMemberRole should retrieve the role a user holds
-	// in an organization.
-	FetchOrganizationMemberRole(ctx context.Context, organizationID, userID string) (org.Role, error)
+	auth.RoleDB
 }

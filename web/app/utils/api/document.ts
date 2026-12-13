@@ -202,6 +202,7 @@ export type DocumentCreateResponse = Document
 export type DocumentImportLossKind =
 	| "invalid-utf8"
 	| "front-matter-keys"
+	| "new-tag"
 	| "invalid-front-matter"
 	| "heading-level"
 	| "heading-formatting"

@@ -39,7 +39,7 @@ test.describe("a single workspace that only keycloak signs in to", () => {
 		await expect(page.locator('input[type="password"]')).toHaveCount(0)
 	})
 
-	test("makes the first user to sign in the workspace's admin", async ({
+	test("makes the first user to sign in the workspace's owner", async ({
 		page,
 		request,
 	}) => {
@@ -51,7 +51,7 @@ test.describe("a single workspace that only keycloak signs in to", () => {
 		await expect(page).toHaveURL(/-[a-z0-9]{20}$/, { timeout: 30_000 })
 		expect(
 			await activeMemberRole(page.request, OIDC_SINGLE_WORKSPACE_URL),
-		).toBe("admin")
+		).toBe("owner")
 	})
 
 	test("refuses the next user without an invitation", async ({
@@ -101,7 +101,7 @@ test.describe("a single workspace that only keycloak signs in to", () => {
 			adminPage,
 			request,
 			invitee.email,
-			"viewer",
+			"owner",
 		)
 
 		const inviteeContext = await browser.newContext()
@@ -127,7 +127,7 @@ test.describe("a single workspace that only keycloak signs in to", () => {
 		await expect(inviteePage).toHaveURL(/-[a-z0-9]{20}$/, { timeout: 30_000 })
 		expect(
 			await activeMemberRole(inviteeContext.request, OIDC_SINGLE_WORKSPACE_URL),
-		).toBe("viewer")
+		).toBe("owner")
 		await inviteeContext.close()
 		await adminContext.close()
 	})

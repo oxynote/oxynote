@@ -397,8 +397,8 @@ func Test_Manager_ToolSet(t *testing.T) {
 		// the full registry: ten document tools, five tag tools, eight
 		// variable tools, four hook tools, six data-source tools and the
 		// offloaded-result reader.
-		"Editor set": {
-			Role:  org.RoleEditor,
+		"Owner set": {
+			Role:  org.RoleOwner,
 			Tools: 34,
 			WriteNames: []string{
 				"create_document",
@@ -424,10 +424,10 @@ func Test_Manager_ToolSet(t *testing.T) {
 				"delete_hook",
 			},
 		},
-		// the twelve reads, the offloaded-result reader and the one write
-		// a viewer may make, to their own variable values.
-		"Viewer set": {
-			Role:       org.RoleViewer,
+		// a member only sets their own variable values, because the
+		// document tools do not check the page's access rules.
+		"Member set": {
+			Role:       org.RoleMember,
 			Tools:      14,
 			WriteNames: []string{"set_variable_value"},
 		},
@@ -615,7 +615,7 @@ func Test_Manager_Chat(t *testing.T) {
 			}
 			m.db = db
 
-			err := m.Chat(t.Context(), "org", "user", org.RoleEditor, c.Conn)
+			err := m.Chat(t.Context(), "org", "user", org.RoleMember, c.Conn)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, c.Conn.ReadCalls(), c.Reads)

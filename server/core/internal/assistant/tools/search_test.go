@@ -20,7 +20,7 @@ func Test_searchDocuments_Info(t *testing.T) {
 
 	info := searchDocuments{}.Info()
 
-	assert.Equal(t, Traits{Role: org.RoleViewer}, info.Traits)
+	assert.Equal(t, Traits{Role: org.RoleMember}, info.Traits)
 
 	assert.Equal(t, NameSearchDocuments, info.Name)
 	assert.Equal(t, []string{"query"}, info.Required)

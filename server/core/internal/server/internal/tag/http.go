@@ -10,6 +10,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	tagCore "github.com/oxynote/oxynote/server/core/internal/tag"
+	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
@@ -272,6 +273,14 @@ func (h *Handler) AssignBranchTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// the route checked the caller's role on the path document only. A
+	// branch of another document may be hidden from them, so it is not
+	// found.
+	if doc.ID != documentID {
+		httpserver.RespondError(h.log, w, errutil.ErrNotFound)
+		return
+	}
+
 	if err = doc.AllowsDocumentChange(); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -338,6 +347,14 @@ func (h *Handler) UnassignBranchTag(w http.ResponseWriter, r *http.Request) {
 	doc, err := h.db.FetchDocumentByBranchID(r.Context(), branchID, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	// the route checked the caller's role on the path document only. A
+	// branch of another document may be hidden from them, so it is not
+	// found.
+	if doc.ID != documentID {
+		httpserver.RespondError(h.log, w, errutil.ErrNotFound)
 		return
 	}
 

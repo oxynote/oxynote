@@ -117,10 +117,10 @@ export interface CoreClient {
 		branchId: string,
 		update: BranchUpdate,
 	): Promise<void>
-	verifyDocumentAccess(
+	fetchDocumentRole(
 		documentId: string,
 		options: RequestOptions,
-	): Promise<void>
+	): Promise<string>
 	mergeBranches(
 		documentId: string,
 		fromBranchId: string,
@@ -205,11 +205,13 @@ export function createCoreClient(
 		// not /api/x: the caller's own headers are forwarded so core
 		// decides whether this user may see the document, and rejects
 		// with core's status when they may not.
-		async verifyDocumentAccess(documentId, options) {
-			await http.get(
+		async fetchDocumentRole(documentId, options) {
+			const response = await http.get(
 				api`/documents/${documentId}/access`,
 				options,
 			)
+
+			return (response.data as { role: string }).role
 		},
 
 		// the branch operations live on /api/x so that only this service

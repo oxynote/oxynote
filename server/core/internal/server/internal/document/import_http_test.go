@@ -24,6 +24,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/file"
 	"github.com/oxynote/oxynote/server/core/internal/document/markdown"
+	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
@@ -50,6 +51,9 @@ func Test_Handler_ImportDocuments(t *testing.T) {
 		Body        string
 		ContentType string
 		SlugErr     error
+		Role        org.Role
+		RoleErr     error
+		TagTreeErr  error
 		CheckErr    error
 		BeginErr    error
 		Tagged      bool
@@ -61,6 +65,7 @@ func Test_Handler_ImportDocuments(t *testing.T) {
 		TreeCbs     int
 		TagTreeCbs  int
 		TagsAdded   int
+		Losses      []markdown.LossGroup
 	}{
 		"No session in context": {
 			NoSession: true,
@@ -79,22 +84,35 @@ func Test_Handler_ImportDocuments(t *testing.T) {
 			SlugErr:  assert.AnError,
 			RespCode: http.StatusInternalServerError,
 		},
+		"Error returned by DB.FetchOrganizationMemberRole": {
+			RoleErr:  assert.AnError,
+			RespCode: http.StatusInternalServerError,
+		},
+		"Error returned by DB.FetchTagTree": {
+			Role:       org.RoleMember,
+			TagTreeErr: assert.AnError,
+			RespCode:   http.StatusInternalServerError,
+		},
 		"Import with no Markdown": {
+			Role:     org.RoleOwner,
 			Body:     "png",
 			RespCode: http.StatusBadRequest,
 			RespJSON: `{"code":"import.no_markdown","message":"the import holds no Markdown file"}`,
 		},
 		"Error returned by ContentChecker.CheckDocuments": {
+			Role:     org.RoleOwner,
 			CheckErr: assert.AnError,
 			RespCode: http.StatusInternalServerError,
 			Checks:   1,
 		},
 		"Error returned by DB.BeginTx": {
+			Role:     org.RoleOwner,
 			BeginErr: assert.AnError,
 			RespCode: http.StatusInternalServerError,
 			Checks:   1,
 		},
 		"Successful import": {
+			Role:     org.RoleOwner,
 			RespCode: http.StatusCreated,
 			Checks:   1,
 			Inserted: 2,
@@ -102,6 +120,7 @@ func Test_Handler_ImportDocuments(t *testing.T) {
 			TreeCbs:  1,
 		},
 		"Successful import with tags": {
+			Role:       org.RoleOwner,
 			Tagged:     true,
 			RespCode:   http.StatusCreated,
 			Checks:     1,
@@ -110,6 +129,16 @@ func Test_Handler_ImportDocuments(t *testing.T) {
 			TreeCbs:    1,
 			TagTreeCbs: 1,
 			TagsAdded:  1,
+		},
+		"Successful import by a member who manages no tags": {
+			Role:     org.RoleMember,
+			Tagged:   true,
+			RespCode: http.StatusCreated,
+			Checks:   1,
+			Inserted: 3,
+			Uploads:  1,
+			TreeCbs:  1,
+			Losses:   []markdown.LossGroup{{Kind: markdown.LossNewTag, Count: 1, Places: []markdown.Place{{Path: "docs/b.md"}}}},
 		},
 	}
 
@@ -128,6 +157,12 @@ func Test_Handler_ImportDocuments(t *testing.T) {
 				BeginTxFunc: testutil.StubBeginTx[sqlutil.Tx](tx, c.BeginErr),
 				FetchOrganizationSlugFunc: func(context.Context, string) (string, error) {
 					return "acme", c.SlugErr
+				},
+				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (org.Role, error) {
+					return c.Role, c.RoleErr
+				},
+				FetchTagTreeFunc: func(context.Context, string, string) (tag.Summaries, error) {
+					return tag.Summaries{}, c.TagTreeErr
 				},
 			}
 
@@ -202,9 +237,83 @@ func Test_Handler_ImportDocuments(t *testing.T) {
 			assert.Equal(t, tx.InsertDocumentCalls()[0].Doc.ID, resp.DocumentID)
 			assert.Equal(t, "/api/documents/"+resp.DocumentID.String(), rec.Header().Get("Location"))
 			assert.Equal(t, c.Inserted, resp.Pages)
-			assert.Equal(t, []markdown.LossGroup{{Kind: markdown.LossComment, Count: 1, Places: []markdown.Place{{Path: "docs/a.md", Line: 5}}}}, resp.Losses)
+
+			comment := markdown.LossGroup{Kind: markdown.LossComment, Count: 1, Places: []markdown.Place{{Path: "docs/a.md", Line: 5}}}
+			assert.Equal(t, slices.Concat([]markdown.LossGroup{comment}, c.Losses), resp.Losses)
 			assert.Empty(t, resp.Skipped)
 			assert.Len(t, checker.CheckDocumentsCalls()[0].Docs, c.Inserted)
+		})
+	}
+}
+
+func Test_Handler_fetchKeepTag(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Role       org.Role
+		RoleErr    error
+		Manager    bool
+		TagTreeErr error
+		Kept       []string
+		Err        error
+	}{
+		"Error returned by DB.FetchOrganizationMemberRole": {
+			RoleErr: assert.AnError,
+			Err:     assert.AnError,
+		},
+		"Owner keeps every tag": {
+			Role: org.RoleOwner,
+			Kept: []string{"ops", "new"},
+		},
+		"Tag manager keeps every tag": {
+			Role:    org.RoleMember,
+			Manager: true,
+			Kept:    []string{"ops", "new"},
+		},
+		"Error returned by DB.FetchTagTree": {
+			Role:       org.RoleMember,
+			TagTreeErr: assert.AnError,
+			Err:        assert.AnError,
+		},
+		"Member keeps only tags that exist": {
+			Role: org.RoleMember,
+			Kept: []string{"ops"},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := &DBMock{
+				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (org.Role, error) {
+					return c.Role, c.RoleErr
+				},
+				CanManageResourceFunc: func(context.Context, access.Resource, string, string) (bool, error) {
+					return c.Manager, nil
+				},
+				FetchTagTreeFunc: func(context.Context, string, string) (tag.Summaries, error) {
+					return tag.Summaries{{ID: xid.New(), TagName: "ops"}}, c.TagTreeErr
+				},
+			}
+			hdl, _ := newTestHandler(db, &fakePublisher{})
+
+			keep, err := hdl.fetchKeepTag(t.Context(), testSession())
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			kept := []string{}
+
+			for _, name := range []string{"ops", "new"} {
+				if keep(name) {
+					kept = append(kept, name)
+				}
+			}
+
+			assert.Equal(t, c.Kept, kept)
 		})
 	}
 }
@@ -217,26 +326,32 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 	}
 	topDoc := documentCore.Document{ID: docs[0].ID, BranchID: docs[0].BranchID}
 
-	type check func(*testing.T, *TxMock)
+	type check func(*testing.T, *DBMock, *TxMock)
 
 	checks := func(cc ...check) []check { return cc }
 
-	wasCheckDocumentExistsCalled := func(count int) check {
-		return func(t *testing.T, tx *TxMock) {
-			ff := tx.CheckDocumentExistsCalls()
+	wasFetchDocumentRulesCalled := func(count int) check {
+		return func(t *testing.T, db *DBMock, _ *TxMock) {
+			ff := db.FetchDocumentRulesCalls()
 			require.Len(t, ff, count)
 
 			if count == 0 {
 				return
 			}
 
-			assert.Equal(t, parentID, ff[0].ID)
+			assert.Equal(t, parentID, ff[0].DocumentID)
 			assert.Equal(t, "org1", ff[0].OrganizationID)
 		}
 	}
 
+	wasBeginTxCalled := func(count int) check {
+		return func(t *testing.T, db *DBMock, _ *TxMock) {
+			assert.Len(t, db.BeginTxCalls(), count)
+		}
+	}
+
 	wasInsertDocumentCalled := func(count int) check {
-		return func(t *testing.T, tx *TxMock) {
+		return func(t *testing.T, _ *DBMock, tx *TxMock) {
 			ff := tx.InsertDocumentCalls()
 			require.Len(t, ff, count)
 
@@ -247,7 +362,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 	}
 
 	wasInsertActivityCalled := func(count int) check {
-		return func(t *testing.T, tx *TxMock) {
+		return func(t *testing.T, _ *DBMock, tx *TxMock) {
 			ff := tx.InsertDocumentActivityEntriesCalls()
 			require.Len(t, ff, count)
 
@@ -261,7 +376,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 	}
 
 	wasUpdateDocumentTreeCalled := func(count int) check {
-		return func(t *testing.T, tx *TxMock) {
+		return func(t *testing.T, _ *DBMock, tx *TxMock) {
 			ff := tx.UpdateDocumentTreeCalls()
 			require.Len(t, ff, count)
 
@@ -276,7 +391,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 	}
 
 	wasReplaceRulesCalled := func(count int) check {
-		return func(t *testing.T, tx *TxMock) {
+		return func(t *testing.T, _ *DBMock, tx *TxMock) {
 			ff := tx.ReplaceDocumentRulesCalls()
 			require.Len(t, ff, count)
 
@@ -288,13 +403,13 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 	}
 
 	wasInsertTagCalled := func(count int) check {
-		return func(t *testing.T, tx *TxMock) {
+		return func(t *testing.T, _ *DBMock, tx *TxMock) {
 			assert.Len(t, tx.InsertTagCalls(), count)
 		}
 	}
 
 	wasAssignBranchTagCalled := func(count int) check {
-		return func(t *testing.T, tx *TxMock) {
+		return func(t *testing.T, _ *DBMock, tx *TxMock) {
 			ff := tx.AssignBranchTagCalls()
 			require.Len(t, ff, count)
 
@@ -305,13 +420,13 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 	}
 
 	wasCommitCalled := func(count int) check {
-		return func(t *testing.T, tx *TxMock) {
+		return func(t *testing.T, _ *DBMock, tx *TxMock) {
 			assert.Len(t, tx.CommitCalls(), count)
 		}
 	}
 
 	wasRollbackCalled := func(count int) check {
-		return func(t *testing.T, tx *TxMock) {
+		return func(t *testing.T, _ *DBMock, tx *TxMock) {
 			assert.Len(t, tx.RollbackCalls(), count)
 		}
 	}
@@ -322,16 +437,21 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 		Tx       *TxMock
 		TopLevel bool
 		Tags     map[xid.ID][]string
-		BeginErr error
-		Err      error
-		Checks   []check
+		// ParentRole is the role the member holds on the parent, editor
+		// when unset.
+		ParentRole access.Role
+		RulesErr   error
+		BeginErr   error
+		Err        error
+		Checks     []check
 	}{
 		"Error returned by DB.BeginTx": {
 			Tx:       &TxMock{},
 			BeginErr: assert.AnError,
 			Err:      assert.AnError,
 			Checks: checks(
-				wasCheckDocumentExistsCalled(0),
+				wasFetchDocumentRulesCalled(1),
+				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(0),
 				wasReplaceRulesCalled(0),
 				wasCommitCalled(0),
@@ -339,16 +459,21 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			),
 		},
 		"Parent document does not exist": {
-			Tx: &TxMock{CheckDocumentExistsFunc: func(context.Context, xid.ID, string) error {
-				return errutil.ErrNotFound
-			}},
-			Err: errutil.ErrNotFound,
+			Tx:       &TxMock{},
+			RulesErr: errutil.ErrNotFound,
+			Err:      errutil.ErrNotFound,
 			Checks: checks(
-				wasCheckDocumentExistsCalled(1),
-				wasInsertDocumentCalled(0),
-				wasReplaceRulesCalled(0),
-				wasCommitCalled(0),
-				wasRollbackCalled(1),
+				wasFetchDocumentRulesCalled(1),
+				wasBeginTxCalled(0),
+			),
+		},
+		"Parent the member cannot edit": {
+			Tx:         &TxMock{},
+			ParentRole: access.RoleViewer,
+			Err:        access.ErrInsufficientRole,
+			Checks: checks(
+				wasFetchDocumentRulesCalled(1),
+				wasBeginTxCalled(0),
 			),
 		},
 		"Error returned by Tx.InsertDocument": {
@@ -357,7 +482,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			}},
 			Err: assert.AnError,
 			Checks: checks(
-				wasCheckDocumentExistsCalled(1),
+				wasFetchDocumentRulesCalled(1),
 				wasInsertDocumentCalled(1),
 				wasReplaceRulesCalled(0),
 				wasUpdateDocumentTreeCalled(0),
@@ -373,7 +498,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			Tags:     tags,
 			Err:      assert.AnError,
 			Checks: checks(
-				wasCheckDocumentExistsCalled(0),
+				wasFetchDocumentRulesCalled(0),
 				wasReplaceRulesCalled(1),
 				wasInsertTagCalled(0),
 				wasUpdateDocumentTreeCalled(0),
@@ -454,7 +579,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 		"Successful insert": {
 			Tx: importAwareTx(),
 			Checks: checks(
-				wasCheckDocumentExistsCalled(1),
+				wasFetchDocumentRulesCalled(1),
 				wasInsertDocumentCalled(2),
 				wasInsertActivityCalled(2),
 				wasReplaceRulesCalled(0),
@@ -469,7 +594,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			Tx:       importAwareTx(),
 			TopLevel: true,
 			Checks: checks(
-				wasCheckDocumentExistsCalled(0),
+				wasFetchDocumentRulesCalled(0),
 				wasReplaceRulesCalled(1),
 				wasUpdateDocumentTreeCalled(1),
 				wasCommitCalled(1),
@@ -494,7 +619,13 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			db := &DBMock{BeginTxFunc: testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr)}
+			db := &DBMock{
+				BeginTxFunc:                     testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr),
+				FetchOrganizationMemberRoleFunc: stubRole(org.RoleMember),
+				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
+					return access.Rules{Everyone: cmp.Or(c.ParentRole, access.RoleEditor)}, c.RulesErr
+				},
+			}
 			hdl, _ := newTestHandler(db, &fakePublisher{})
 
 			inp := docs
@@ -506,7 +637,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			testutil.AssertEqualError(t, c.Err, err)
 
 			for _, ch := range c.Checks {
-				ch(t, c.Tx)
+				ch(t, db, c.Tx)
 			}
 		})
 	}

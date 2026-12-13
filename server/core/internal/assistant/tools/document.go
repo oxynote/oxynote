@@ -26,7 +26,7 @@ type listDocuments struct {
 func (listDocuments) Info() Info {
 	return Info{
 		Name:        NameListDocuments,
-		Traits:      Traits{Role: org.RoleViewer},
+		Traits:      Traits{Role: org.RoleMember},
 		Description: "List the organisation's documents as a tree of {id, name, branches: [{id, name, protected, default}], children}. To find a document by title or content, use search_documents instead.",
 		Properties: map[string]any{
 			"parent_id": map[string]any{"type": "string", "description": "The document whose direct children to list. Without it the whole tree is listed."},
@@ -125,7 +125,7 @@ type getDocument struct {
 func (getDocument) Info() Info {
 	return Info{
 		Name:        NameGetDocument,
-		Traits:      Traits{Role: org.RoleViewer},
+		Traits:      Traits{Role: org.RoleMember},
 		Description: "Read one document on one branch: its name, icon, parent_id, updated_at, its branches as [{id, name, protected, default, updated_at}], the tags on this branch, and content. content is its blocks as XML, one element per block with its id, in the format insert_blocks describes. Read a document this way before editing it.",
 		Properties: map[string]any{
 			"document_id": map[string]any{"type": "string", "description": _documentIDDescription},
@@ -269,7 +269,7 @@ type createDocument struct {
 func (createDocument) Info() Info {
 	return Info{
 		Name:        NameCreateDocument,
-		Traits:      Traits{Write: true, Role: org.RoleEditor},
+		Traits:      Traits{Write: true, Role: org.RoleOwner},
 		Description: "Create a document and return {document_id, branch_id}, the branch being its default one. It starts with one empty paragraph, so fill it with insert_blocks at position end on that branch.",
 		Properties: map[string]any{
 			"name": map[string]any{"type": "string", "description": "The display name."},
@@ -357,7 +357,7 @@ type deleteDocument struct {
 func (deleteDocument) Info() Info {
 	return Info{
 		Name:        NameDeleteDocument,
-		Traits:      Traits{Write: true, Destructive: true, Role: org.RoleEditor},
+		Traits:      Traits{Write: true, Destructive: true, Role: org.RoleOwner},
 		Description: "Delete a document and every document nested under it. Returns {document_id, deleted}. It cannot be restored, so check the tree with list_documents first. update_document moves a document instead.",
 		Properties:  map[string]any{"document_id": map[string]any{"type": "string", "description": _documentIDDescription}},
 		Required:    []string{"document_id"},
@@ -440,7 +440,7 @@ type updateDocument struct {
 func (updateDocument) Info() Info {
 	return Info{
 		Name:        NameUpdateDocument,
-		Traits:      Traits{Write: true, Idempotent: true, Role: org.RoleEditor},
+		Traits:      Traits{Write: true, Idempotent: true, Role: org.RoleOwner},
 		Description: "Change a document's name, icon or parent. Returns {document_id} and the fields that changed. Give only what changes, but give at least one. Content is not touched. A parent that is the document itself or one of its descendants is refused.",
 		Properties: map[string]any{
 			"document_id":     map[string]any{"type": "string", "description": _documentIDDescription},

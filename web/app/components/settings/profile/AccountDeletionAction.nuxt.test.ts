@@ -381,7 +381,7 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 			expect(wrapper.emitted("close")).toBeUndefined()
 		})
 
-		it("explains a refusal for the last admin and stays open", async ({
+		it("explains a refusal for the last owner and stays open", async ({
 			expect,
 		}) => {
 			seedAuthOrganization({ members: [{ id: "m1" }, { id: "m2" }] })
@@ -389,8 +389,8 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 				setResponseStatus(event, 403)
 
 				return {
-					code: "LAST_ORGANIZATION_ADMIN",
-					message: "The last admin of the organization cannot be deleted",
+					code: "LAST_ORGANIZATION_OWNER",
+					message: "The last owner of the organization cannot be deleted",
 				}
 			})
 			const wrapper = await mountAction()
@@ -400,7 +400,7 @@ describe("<AccountDeletionAction>", { concurrent: false }, () => {
 				{
 					type: "error",
 					description: t(
-						"settings.action-modals.account-deletion.errors.last-admin.description",
+						"settings.action-modals.account-deletion.errors.last-owner.description",
 					),
 				},
 			])

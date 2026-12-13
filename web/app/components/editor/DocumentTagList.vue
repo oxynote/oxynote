@@ -25,6 +25,7 @@ const {
 } = useTagAPI()
 const editorStore = useEditorStore()
 const { isEditable } = useEditorMeta()
+const { canManage } = useAccessAPI()
 const fetchActiveBranchTags = useFetchBranchTags(
 	() => editorStore.activeDocumentId,
 	() => editorStore.activeBranchId,
@@ -76,6 +77,10 @@ const open = ref(false)
 const canEdit = computed(
 	() => isEditable.value && !editorStore.reviewableDiffActive,
 )
+// a tag is assigned by whoever edits the page, but only owners and tag
+// managers create one
+const canManageTags = canManage("tags")
+const canCreate = computed(() => canEdit.value && canManageTags.value)
 const query = ref("")
 const newColor = ref<string | undefined>(undefined)
 
@@ -163,7 +168,7 @@ const showCreate = computed(() => {
 	const q = trimmedQuery.value.toLowerCase()
 
 	return (
-		canEdit.value &&
+		canCreate.value &&
 		!!q &&
 		!matchingTags.value.some((tag) => tag.tagName.toLowerCase() === q)
 	)
@@ -568,7 +573,7 @@ function handleSearchEnter() {
 					</ShadcnUiPopover>
 				</div>
 				<div
-					v-else-if="canEdit"
+					v-else-if="canCreate"
 					class="px-2 py-1.25 text-xs text-muted-foreground"
 				>
 					{{ $t("editor.tags.create-hint") }}

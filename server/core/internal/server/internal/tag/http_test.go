@@ -986,6 +986,16 @@ func Test_Handler_AssignBranchTag(t *testing.T) {
 			Body:       `{"code":"general","message":"internal server error"}`,
 			Fetches:    1,
 		},
+		"Branch of another document is not found": {
+			DB:         &DBMock{FetchDocumentByBranchIDFunc: stubBranch(true, nil)},
+			Tx:         &TxMock{},
+			DocumentID: xid.New().String(),
+			BranchID:   _branchID.String(),
+			Payload:    `{"tagId":"` + _tagID.String() + `"}`,
+			Code:       http.StatusNotFound,
+			Body:       `{"code":"general","message":"not found"}`,
+			Fetches:    1,
+		},
 		"Protected branch is refused": {
 			DB:         &DBMock{FetchDocumentByBranchIDFunc: stubBranch(true, nil)},
 			Tx:         &TxMock{},
@@ -1236,6 +1246,16 @@ func Test_Handler_UnassignBranchTag(t *testing.T) {
 			TagID:      _tagID.String(),
 			Code:       http.StatusInternalServerError,
 			Body:       `{"code":"general","message":"internal server error"}`,
+			Fetches:    1,
+		},
+		"Branch of another document is not found": {
+			DB:         &DBMock{FetchDocumentByBranchIDFunc: stubBranch(true, nil)},
+			Tx:         &TxMock{},
+			DocumentID: xid.New().String(),
+			BranchID:   _branchID.String(),
+			TagID:      _tagID.String(),
+			Code:       http.StatusNotFound,
+			Body:       `{"code":"general","message":"not found"}`,
 			Fetches:    1,
 		},
 		"Protected branch is refused": {

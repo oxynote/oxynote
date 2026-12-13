@@ -1125,32 +1125,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		})
 	})
 
-	describe("for a viewer", { concurrent: false }, () => {
-		beforeEach(() => {
-			seedAuthOrganization({
-				members: [
-					{
-						userId: ME,
-						role: "viewer",
-						user: { name: "Me", image: undefined },
-					},
-				],
-			})
-		})
-
-		it("shows the thread, their own comment included, with nothing to write or change", async ({
-			expect,
-		}) => {
-			const wrapper = await openThread()
-
-			expect.soft(wrapper.text()).toContain("looks good")
-			expect
-				.soft(wrapper.find(".z-popover [contenteditable='true']").exists())
-				.toBe(false)
-			expect.soft(wrapper.find(".z-popover button").exists()).toBe(false)
-		})
-	})
-
 	it("refetches the comments when the server says they changed", async ({
 		expect,
 	}) => {

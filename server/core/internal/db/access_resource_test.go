@@ -180,6 +180,118 @@ func Test_agent_FetchResourceManagers(t *testing.T) {
 	}
 }
 
+func Test_agent_CanManageResource(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		OrganizationID   string
+		UserID           string
+		Result           bool
+		Err              error
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			prepResourceManagers(t, db, org, access.ResourceTags, userSubject(users[0]))
+
+			return tcase{
+				CancelledContext: true,
+				OrganizationID:   org,
+				UserID:           users[0],
+				Err:              assert.AnError,
+			}
+		},
+		"Listed member": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			prepResourceManagers(t, db, org, access.ResourceTags, userSubject(users[0]))
+
+			return tcase{
+				OrganizationID: org,
+				UserID:         users[0],
+				Result:         true,
+			}
+		},
+		"Member of a listed group": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 2)
+			g := prepAccessGroup(t, db, org, "Writers", users[1])
+			prepResourceManagers(t, db, org, access.ResourceTags, groupSubject(g.ID))
+
+			return tcase{
+				OrganizationID: org,
+				UserID:         users[1],
+				Result:         true,
+			}
+		},
+		"Member outside the listed group": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 2)
+			g := prepAccessGroup(t, db, org, "Writers", users[1])
+			prepResourceManagers(t, db, org, access.ResourceTags, groupSubject(g.ID))
+
+			return tcase{
+				OrganizationID: org,
+				UserID:         users[0],
+			}
+		},
+		"Manager of another resource": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			g := prepAccessGroup(t, db, org, "Writers", users[0])
+			prepResourceManagers(t, db, org, access.ResourceVariables,
+				userSubject(users[0]),
+				groupSubject(g.ID),
+			)
+
+			return tcase{
+				OrganizationID: org,
+				UserID:         users[0],
+			}
+		},
+		"Manager in another organization": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			other := prepOrganizations(t, db, 1)[0]
+			prepOrganizationMembers(t, db, other, users)
+			prepResourceManagers(t, db, other, access.ResourceTags, userSubject(users[0]))
+
+			return tcase{
+				OrganizationID: org,
+				UserID:         users[0],
+			}
+		},
+		"User outside the organization": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+
+			return tcase{
+				OrganizationID: org,
+				UserID:         prepUsers(t, db, 1)[0],
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			res, err := db.CanManageResource(ctx, access.ResourceTags, c.UserID, c.OrganizationID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, res)
+		})
+	}
+}
+
 func Test_agent_ReplaceResourceManagers(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool

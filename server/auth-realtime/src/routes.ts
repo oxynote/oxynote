@@ -65,6 +65,10 @@ export interface RouteDeps {
 	// drops every client's socket to a document so each reconnects and
 	// authenticates again.
 	resetConnections: (documentName: string) => void
+	// drops every client's socket to every branch of a document.
+	closeDocumentConnections: (documentId: string) => void
+	// drops every socket a user holds.
+	closeUserConnections: (userId: string) => void
 	// the bootstrap admin, while it still has its default email.
 	findDefaultAdmin: () => Promise<DefaultAdmin | null>
 	// where the identity provider ends its session and then returns to
@@ -95,6 +99,25 @@ function readBoolean(source: unknown, key: string): boolean | undefined {
 	const value = (source as Record<string, unknown>)[key]
 
 	return typeof value === "boolean" ? value : undefined
+}
+
+// readStrings reads a list of strings. Go encodes an empty list as null,
+// so a null or missing list is empty.
+function readStrings(source: unknown, key: string): string[] | undefined {
+	if (!source || typeof source !== "object") {
+		return undefined
+	}
+
+	const value = (source as Record<string, unknown>)[key] ?? []
+
+	if (
+		!Array.isArray(value) ||
+		!value.every((item) => typeof item === "string")
+	) {
+		return undefined
+	}
+
+	return value
 }
 
 // readActor reads who an operations batch is made for. A batch with no
@@ -153,6 +176,8 @@ export function createRoutes({
 	hocuspocus,
 	flushDocument,
 	resetConnections,
+	closeDocumentConnections,
+	closeUserConnections,
 	findDefaultAdmin,
 	oidcEndSessionUrl,
 	core,
@@ -850,6 +875,41 @@ export function createRoutes({
 			}
 		},
 	)
+
+	// core calls this after a change of access, such as new rules on a
+	// document or a new member in a group. Every client on those documents
+	// or of those users reconnects, and its access is decided again. It is
+	// service-to-service only and blocked at the front door, like the
+	// routes above.
+	app.post("/internal/connections/reset", async (c) => {
+		let body: unknown
+		try {
+			body = await c.req.json()
+		} catch {
+			return c.json({ error: "invalid request body" }, 400)
+		}
+
+		const documentIds = readStrings(body, "documentIds")
+		const userIds = readStrings(body, "userIds")
+		if (!documentIds || !userIds) {
+			return c.json(
+				{
+					error: "documentIds and userIds must be lists of ids",
+				},
+				400,
+			)
+		}
+
+		for (const documentId of documentIds) {
+			closeDocumentConnections(documentId)
+		}
+
+		for (const userId of userIds) {
+			closeUserConnections(userId)
+		}
+
+		return c.body(null, 204)
+	})
 
 	// core checks documents it writes without the editor, such as
 	// imported pages, against the schema here. It is service-to-service

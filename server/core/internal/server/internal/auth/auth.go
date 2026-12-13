@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
@@ -131,7 +132,7 @@ func RequireSession(log *slog.Logger, w http.ResponseWriter, r *http.Request) (S
 // RequireRole is a middleware that lets a request through only when the
 // session's user holds at least the given role in the active organization.
 // It reads the role on every request, so a role change applies at once.
-func RequireRole(log *slog.Logger, db DB, least org.Role) func(http.Handler) http.Handler {
+func RequireRole(log *slog.Logger, db RoleDB, least org.Role) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			session, ok := RequireSession(log, w, r)
@@ -139,7 +140,7 @@ func RequireRole(log *slog.Logger, db DB, least org.Role) func(http.Handler) htt
 				return
 			}
 
-			role, err := FetchRole(r.Context(), db, session)
+			role, err := FetchRole(r.Context(), db, session.UserID, session.ActiveOrganizationID)
 			if err != nil {
 				httpserver.RespondError(log, w, err)
 				return
@@ -155,11 +156,69 @@ func RequireRole(log *slog.Logger, db DB, least org.Role) func(http.Handler) htt
 	}
 }
 
-// FetchRole returns the role the session's user holds in the active
-// organization. A user who is no longer a member is refused with
-// org.ErrForbidden, like a role that is too low.
-func FetchRole(ctx context.Context, db DB, session Session) (org.Role, error) {
-	role, err := db.FetchOrganizationMemberRole(ctx, session.ActiveOrganizationID, session.UserID)
+// RequireResourceManager is a middleware that lets a request through only
+// when the session's user owns the organization or manages the given
+// resource.
+func RequireResourceManager(log *slog.Logger, db DB, resource access.Resource) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			session, ok := RequireSession(log, w, r)
+			if !ok {
+				return
+			}
+
+			manager, err := CanManageResource(r.Context(), db, session, resource)
+			if err != nil {
+				httpserver.RespondError(log, w, err)
+				return
+			}
+
+			if !manager {
+				httpserver.RespondError(log, w, access.ErrForbiddenResource)
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// CanManageResource reports whether the session's user owns the organization
+// or manages the given resource.
+func CanManageResource(ctx context.Context, db DB, session Session, resource access.Resource) (bool, error) {
+	role, err := FetchRole(ctx, db, session.UserID, session.ActiveOrganizationID)
+	if err != nil {
+		return false, err
+	}
+
+	if role == org.RoleOwner {
+		return true, nil
+	}
+
+	return db.CanManageResource(ctx, resource, session.UserID, session.ActiveOrganizationID)
+}
+
+// FetchCaller returns a member of the organization with their role and
+// access groups.
+func FetchCaller(ctx context.Context, db CallerDB, userID, organizationID string) (access.Caller, error) {
+	role, err := FetchRole(ctx, db, userID, organizationID)
+	if err != nil {
+		return access.Caller{}, err
+	}
+
+	groupIDs, err := db.FetchUserAccessGroupIDs(ctx, userID, organizationID)
+	if err != nil {
+		return access.Caller{}, err
+	}
+
+	return access.NewCaller(userID, groupIDs, role), nil
+}
+
+// FetchRole returns the role a user holds in an organization. A user who
+// is not a member is refused with org.ErrForbidden, like a role that is
+// too low.
+func FetchRole(ctx context.Context, db RoleDB, userID, organizationID string) (org.Role, error) {
+	role, err := db.FetchOrganizationMemberRole(ctx, organizationID, userID)
 	if err != nil {
 		if errutil.IsNotFound(err) {
 			return "", org.ErrForbidden
@@ -223,10 +282,30 @@ func getSession(ctx context.Context, client *http.Client, url string, cookies []
 	return payload.Session, nil
 }
 
-// DB is the database the role check reads.
+// DB is the database the manager checks read.
 //
 //go:generate ../../../../scripts/codegen/mock -t internal DB db
 type DB interface {
+	RoleDB
+
+	// CanManageResource should report whether a user manages a
+	// resource of an organization.
+	CanManageResource(ctx context.Context, resource access.Resource, userID, organizationID string) (bool, error)
+}
+
+// CallerDB is the database FetchCaller reads.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal CallerDB caller_db
+type CallerDB interface {
+	RoleDB
+
+	// FetchUserAccessGroupIDs should retrieve the access groups a user is
+	// in within an organization.
+	FetchUserAccessGroupIDs(ctx context.Context, userID, organizationID string) ([]xid.ID, error)
+}
+
+// RoleDB is the database the role checks read.
+type RoleDB interface {
 	// FetchOrganizationMemberRole should retrieve the role a user holds
 	// in an organization.
 	FetchOrganizationMemberRole(ctx context.Context, organizationID, userID string) (org.Role, error)

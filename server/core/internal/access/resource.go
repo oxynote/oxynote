@@ -34,6 +34,10 @@ var (
 	// ErrUnknownManager is returned when a manager is a user or a group
 	// outside the organization.
 	ErrUnknownManager = errutil.New(http.StatusBadRequest, "resource_access.unknown_manager", "managers must be members and groups of the organization")
+
+	// ErrForbiddenResource is returned when a member who neither owns the
+	// organization nor manages a resource changes it.
+	ErrForbiddenResource = errutil.New(http.StatusForbidden, "resource_access.forbidden", "only owners and managers can change this")
 )
 
 // Resource represents a kind of organization-wide item that members

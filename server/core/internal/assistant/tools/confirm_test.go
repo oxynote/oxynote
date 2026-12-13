@@ -171,7 +171,7 @@ func Test_confirming_InvokableRun(t *testing.T) {
 
 			// the tool as the registry stored it, wrapper and all, so the
 			// test exercises what the agent actually runs.
-			ct, ok := New(testDeps(db, applier, nil), org.RoleAdmin).tools[c.Name]
+			ct, ok := New(testDeps(db, applier, nil), org.RoleOwner).tools[c.Name]
 			require.True(t, ok, "%s is not in the registry", c.Name)
 
 			var (
@@ -291,18 +291,16 @@ func Test_confirming_run(t *testing.T) {
 			RoleErr:  sql.ErrNoRows,
 			RespJSON: `{"approved":false,"reason":"your role does not allow this"}`,
 		},
-		"Demoted user is refused": {
-			Role:     org.RoleViewer,
+		"Role the server no longer knows is refused": {
+			Role:     "viewer",
 			RespJSON: `{"approved":false,"reason":"your role does not allow this"}`,
 		},
-		"Editor's write runs": {
-			Role:                         org.RoleEditor,
-			RespJSON:                     `{"block_uids":["a"]}`,
-			FetchDocumentByBranchIDCalls: 1,
-			ApplyCalls:                   1,
+		"Member's write is refused": {
+			Role:     org.RoleMember,
+			RespJSON: `{"approved":false,"reason":"your role does not allow this"}`,
 		},
-		"Admin's write runs": {
-			Role:                         org.RoleAdmin,
+		"Owner's write runs": {
+			Role:                         org.RoleOwner,
 			RespJSON:                     `{"block_uids":["a"]}`,
 			FetchDocumentByBranchIDCalls: 1,
 			ApplyCalls:                   1,
@@ -320,7 +318,7 @@ func Test_confirming_run(t *testing.T) {
 
 			applier := stubApplier()
 
-			ct, ok := New(testDeps(db, applier, nil), org.RoleAdmin).tools[NameReplaceBlocks].(*confirming)
+			ct, ok := New(testDeps(db, applier, nil), org.RoleOwner).tools[NameReplaceBlocks].(*confirming)
 			require.True(t, ok)
 
 			res, err := ct.run(t.Context(), writeArgs)

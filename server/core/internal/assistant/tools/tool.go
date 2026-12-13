@@ -96,7 +96,7 @@ type Traits struct {
 
 	// Role specifies the least role that may call the tool. Every tool
 	// names one, and a tool without one is offered to nobody. A write a
-	// viewer may make changes only the caller's own settings.
+	// member may make changes only the caller's own settings.
 	Role org.Role
 }
 

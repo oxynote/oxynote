@@ -34,7 +34,7 @@
 			"too-many-files": "The import is too large or has too many files",
 			"too-many-pages": "More than 1000 pages in one import",
 			"too-much-text": "More than 16 MB of text in one import",
-			"role": "Your role cannot import pages",
+			"role": "You can't add pages under this page",
 			"unreachable": "The import failed. The server could not be reached",
 			"failed": "The import failed"
 		},
@@ -56,6 +56,7 @@
 		"loss": {
 			"invalid-utf8": "Invalid UTF-8 in a file name or text was replaced",
 			"front-matter-keys": "Front matter other than the title was left out",
+			"new-tag": "A tag that does not exist yet was left out, because only owners and tag managers create tags",
 			"invalid-front-matter": "Unreadable front matter was left out",
 			"heading-level": "An h4 to h6 heading became bold text",
 			"heading-formatting": "Formatting inside a heading was removed",

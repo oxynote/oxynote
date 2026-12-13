@@ -74,12 +74,12 @@ describe("createStore", () => {
 			expect(
 				await store.organizationMemberCount(
 					"org-1",
-					"admin",
+					"owner",
 				),
 			).toBe(1)
 			expect(chain.where.mock.calls).toEqual([
 				["fk_organization_id", "=", "org-1"],
-				["role", "=", "admin"],
+				["role", "=", "owner"],
 			])
 		})
 
@@ -315,11 +315,11 @@ describe("createStore", () => {
 			expect,
 		}) => {
 			const { store, chain, selectFrom } = stubDb({
-				role: "viewer",
+				role: "member",
 			})
 
 			expect(await store.memberRole("user-1", "org-1")).toBe(
-				"viewer",
+				"member",
 			)
 			expect(selectFrom).toHaveBeenCalledWith(
 				"organization_members",

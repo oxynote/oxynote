@@ -19,9 +19,10 @@ const emit = defineEmits<{
 }>()
 
 const { isEditable } = useEditorMeta()
-const { canRoleManage } = useAuthSession()
+const { canManage } = useAccessAPI()
 const editorStore = useEditorStore()
 
+const canManageDataSources = canManage("data-sources")
 const isEditingDisabled = computed(() => {
 	return !isEditable.value || editorStore.reviewableDiffActive
 })
@@ -67,7 +68,7 @@ const isOrderModified = computed(
 					:types="dataSourceTypes"
 					:empty-title="$t('editor.logs.config.data-source-empty-title')"
 					:empty-description="
-						canRoleManage
+						canManageDataSources
 							? $t('editor.logs.config.data-source-empty-description')
 							: $t('editor.logs.config.data-source-empty-description-non-admin')
 					"
@@ -80,7 +81,7 @@ const isOrderModified = computed(
 					:types="dataSourceTypes"
 					:empty-title="$t('editor.logs.config.data-source-empty-title')"
 					:empty-description="
-						canRoleManage
+						canManageDataSources
 							? $t('editor.logs.config.data-source-empty-description')
 							: $t('editor.logs.config.data-source-empty-description-non-admin')
 					"

@@ -257,6 +257,21 @@ describe("03.api-fetch", { concurrent: false }, () => {
 		expect(invalidateQueriesMock).toHaveBeenCalledTimes(2)
 	})
 
+	it("reads the resource managers again after a resource refusal", async ({
+		expect,
+	}) => {
+		const { created } = arrangeFetch()
+		void plugin(useNuxtApp())
+		await created[0]?.onResponseError?.({
+			response: refusal({ code: "resource_access.forbidden" }),
+		})
+
+		expect(invalidateQueriesMock).toHaveBeenCalledExactlyOnceWith({
+			key: ["access", "resources"],
+		})
+		expect(showToastMessageMock).toHaveBeenCalledTimes(0)
+	})
+
 	// other 403s, like a protected branch, are each caller's to explain.
 	it("leaves another 403 to its caller", async ({ expect }) => {
 		const { created } = arrangeFetch()

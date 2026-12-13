@@ -118,13 +118,13 @@ func Test_Handler_HandleChat(t *testing.T) {
 				assert.JSONEq(t, `{"code":"member.forbidden","message":"forbidden"}`, rec.Body.String())
 			},
 		},
-		"Viewer chats with their role": {
+		"Member chats with their role": {
 			Man: &ManagerMock{
 				ChatFunc: func(context.Context, string, string, org.Role, protocol.SessionConn) error {
 					return nil
 				},
 			},
-			Role:      org.RoleViewer,
+			Role:      org.RoleMember,
 			RoleCalls: 1,
 			Chats:     1,
 			Client: func(t *testing.T, conn *websocket.Conn) {
@@ -138,7 +138,7 @@ func Test_Handler_HandleChat(t *testing.T) {
 		},
 		"Websocket upgrade failure": {
 			Man:       &ManagerMock{},
-			Role:      org.RoleEditor,
+			Role:      org.RoleMember,
 			RoleCalls: 1,
 			Resp: func(t *testing.T, rec *httptest.ResponseRecorder) {
 				// a plain GET without upgrade headers cannot be accepted.
@@ -151,7 +151,7 @@ func Test_Handler_HandleChat(t *testing.T) {
 					return assert.AnError
 				},
 			},
-			Role:      org.RoleEditor,
+			Role:      org.RoleMember,
 			RoleCalls: 1,
 			Chats:     1,
 			Client: func(t *testing.T, conn *websocket.Conn) {
@@ -187,7 +187,7 @@ func Test_Handler_HandleChat(t *testing.T) {
 						return nil
 					},
 				},
-				Role:      org.RoleEditor,
+				Role:      org.RoleMember,
 				RoleCalls: 1,
 				Chats:     1,
 				Client: func(t *testing.T, conn *websocket.Conn) {
@@ -220,7 +220,7 @@ func Test_Handler_HandleChat(t *testing.T) {
 						return nil
 					},
 				},
-				Role:      org.RoleEditor,
+				Role:      org.RoleMember,
 				RoleCalls: 1,
 				Chats:     1,
 				Client: func(t *testing.T, conn *websocket.Conn) {

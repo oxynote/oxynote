@@ -116,9 +116,9 @@
 						"title": "Account couldn't be deleted",
 						"description": "You are the last member of this workspace, and it needs at least one"
 					},
-					"last-admin": {
+					"last-owner": {
 						"title": "Account couldn't be deleted",
-						"description": "You are the last admin of this workspace. Make another member an admin first"
+						"description": "You are the last owner of this workspace. Make another member an owner first"
 					},
 					"password-required": "Please enter your current password",
 					"invalid-password": "Incorrect password",
@@ -629,9 +629,8 @@
 				"role": {
 					"title": "Member role changed",
 					"description": {
-						"admin": "{name} is now an {role}. They can manage the workspace, its members, apps and data sources, and edit everything else",
-						"editor": "{name} is now an {role}. They can edit pages, branches, variables, tags and freshness hooks",
-						"viewer": "{name} is now a {role}. They can read pages and query data sources, but can't change anything outside their own settings"
+						"owner": "{name} is now an {role}. They can manage the workspace, its members, apps and data sources, and edit everything else",
+						"member": "{name} is now a {role}. They can read and edit the pages they have access to"
 					}
 				}
 			},
@@ -733,7 +732,7 @@
 			"connected-title": "Connected · {count}",
 			"available-title": "Available · {count}",
 			"none-connected": "No data sources connected yet",
-			"none-connected-non-admin": "No data sources connected yet. Ask an admin to connect one",
+			"none-connected-non-admin": "No data sources connected yet. Ask an owner to connect one",
 			"none-matching-filter": "No connected data source matches this filter",
 			"type-and-url": "{type} · {url}",
 			"copy-url": "Copy URL",

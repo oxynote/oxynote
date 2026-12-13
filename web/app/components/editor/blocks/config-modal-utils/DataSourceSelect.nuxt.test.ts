@@ -11,8 +11,10 @@ import {
 import {
 	clearTeleportedOverlays,
 	menuItem,
+	mockResourceManagers,
 	seedAuthOrganization,
 	seedAuthSession,
+	settleMutations,
 	t,
 	WAIT_FOR_OPTIONS,
 } from "~/components/test-helpers"
@@ -289,19 +291,43 @@ describe("<DataSourceSelect>", { concurrent: false }, () => {
 		expect(wrapper.emitted("open-settings")).toHaveLength(1)
 	})
 
-	it("offers a member who is not an admin no way to connect one", async ({
+	it("offers a member who does not manage data sources no way to connect one", async ({
 		expect,
 	}) => {
 		seedAuthSession({ id: "u1" })
-		seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
+		seedAuthOrganization({ members: [{ userId: "u1", role: "member" }] })
 		mockEndpoint("GET", "/api/data-sources", () => [])
+		const accessCalls = mockResourceManagers()
 		const wrapper = await mountSelect({ modelValue: configWith(null) })
+		await settleMutations()
 		await openMenu(wrapper)
 
-		expect(document.body.textContent).toContain(EMPTY_TITLE)
-		expect(() =>
-			menuItem(t("editor.config-modal-utils.data-source-empty.connect")),
-		).toThrow()
+		expect.soft(document.body.textContent).toContain(EMPTY_TITLE)
+		expect
+			.soft(() =>
+				menuItem(t("editor.config-modal-utils.data-source-empty.connect")),
+			)
+			.toThrow()
+		expect.soft(accessCalls).toHaveLength(1)
+	})
+
+	it("offers a member who manages data sources the way to connect one", async ({
+		expect,
+	}) => {
+		seedAuthSession({ id: "u1" })
+		seedAuthOrganization({ members: [{ userId: "u1", role: "member" }] })
+		mockEndpoint("GET", "/api/data-sources", () => [])
+		const accessCalls = mockResourceManagers(["data-sources"])
+		const wrapper = await mountSelect({ modelValue: configWith(null) })
+		await settleMutations()
+		await openMenu(wrapper)
+
+		expect
+			.soft(() =>
+				menuItem(t("editor.config-modal-utils.data-source-empty.connect")),
+			)
+			.not.toThrow()
+		expect.soft(accessCalls).toHaveLength(1)
 	})
 
 	it("offers no menu in read mode", async ({ expect }) => {

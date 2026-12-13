@@ -80,6 +80,8 @@ function build(
 	const flushDocument: Mock<(documentName: string) => Promise<void>> =
 		overrides.flushDocument ?? vi.fn().mockResolvedValue(undefined)
 	const resetConnections = vi.fn<(documentName: string) => void>()
+	const closeDocumentConnections = vi.fn<(documentId: string) => void>()
+	const closeUserConnections = vi.fn<(userId: string) => void>()
 	const findDefaultAdmin: Mock<RouteDeps["findDefaultAdmin"]> =
 		overrides.findDefaultAdmin ?? vi.fn().mockResolvedValue(null)
 	const oidcEndSessionUrl: Mock<RouteDeps["oidcEndSessionUrl"]> =
@@ -91,6 +93,8 @@ function build(
 		hocuspocus: overrides.hocuspocus ?? stubRegistry().registry,
 		flushDocument,
 		resetConnections,
+		closeDocumentConnections,
+		closeUserConnections,
 		findDefaultAdmin,
 		oidcEndSessionUrl,
 		core,
@@ -103,6 +107,8 @@ function build(
 		store,
 		flushDocument,
 		resetConnections,
+		closeDocumentConnections,
+		closeUserConnections,
 		findDefaultAdmin,
 	}
 }
@@ -1395,7 +1401,7 @@ describe("createRoutes", () => {
 			expect(await res.json()).toMatchObject({
 				userId: "user-1",
 				organizationId: "org-1",
-				role: "editor",
+				role: "member",
 				clientId: "client-1",
 				scopes: ["documents:read", "documents:write"],
 			})
@@ -1408,7 +1414,7 @@ describe("createRoutes", () => {
 			const auth = stubAuth()
 			auth.api.getJwks.mockResolvedValue(jwks)
 			const store = stubStore()
-			store.memberRole.mockResolvedValue("viewer")
+			store.memberRole.mockResolvedValue("owner")
 			const { app } = build({ auth, store })
 			const token = await mcpToken(privateKey)
 			const res = await app.request(
@@ -1418,7 +1424,7 @@ describe("createRoutes", () => {
 
 			expect(res.status).toBe(200)
 			expect(await res.json()).toMatchObject({
-				role: "viewer",
+				role: "owner",
 			})
 			expect.soft(store.memberRole.mock.calls).toEqual([
 				["user-1", "org-1"],
@@ -1950,6 +1956,94 @@ describe("createRoutes", () => {
 			})
 
 			expect(res.status).toBe(200)
+		})
+	})
+
+	describe("POST /internal/connections/reset", () => {
+		const path = "/internal/connections/reset"
+
+		it.for([
+			{ name: "a body that is not JSON", input: "not json" },
+			{ name: "a body that is not an object", input: "null" },
+			{
+				name: "a document list that is not an array",
+				input: '{"documentIds":"doc1","userIds":[]}',
+			},
+			{
+				name: "a user list holding a non-string",
+				input: '{"documentIds":[],"userIds":[1]}',
+			},
+		])("rejects $name", async ({ input }, { expect }) => {
+			const {
+				app,
+				closeDocumentConnections,
+				closeUserConnections,
+			} = build()
+
+			const res = await app.request(path, {
+				method: "POST",
+				body: input,
+				headers: { "Content-Type": "application/json" },
+			})
+
+			expect(res.status).toBe(400)
+			expect.soft(
+				closeDocumentConnections,
+			).toHaveBeenCalledTimes(0)
+			expect.soft(closeUserConnections).toHaveBeenCalledTimes(
+				0,
+			)
+		})
+
+		it("closes the connections of every listed document and user", async ({
+			expect,
+		}) => {
+			const {
+				app,
+				closeDocumentConnections,
+				closeUserConnections,
+			} = build()
+
+			const res = await app.request(path, {
+				method: "POST",
+				body: JSON.stringify({
+					documentIds: ["doc1", "doc2"],
+					userIds: ["user-1"],
+				}),
+				headers: { "Content-Type": "application/json" },
+			})
+
+			expect(res.status).toBe(204)
+			expect(closeDocumentConnections.mock.calls).toEqual([
+				["doc1"],
+				["doc2"],
+			])
+			expect(closeUserConnections.mock.calls).toEqual([
+				["user-1"],
+			])
+		})
+
+		// Go encodes an empty list as null.
+		it("reads a null list as empty", async ({ expect }) => {
+			const {
+				app,
+				closeDocumentConnections,
+				closeUserConnections,
+			} = build()
+
+			const res = await app.request(path, {
+				method: "POST",
+				body: '{"documentIds":null,"userIds":["user-1"]}',
+				headers: { "Content-Type": "application/json" },
+			})
+
+			expect(res.status).toBe(204)
+			expect(closeDocumentConnections).toHaveBeenCalledTimes(
+				0,
+			)
+			expect(closeUserConnections.mock.calls).toEqual([
+				["user-1"],
+			])
 		})
 	})
 

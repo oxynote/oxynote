@@ -22,7 +22,7 @@ const { t } = useI18n({ useScope: "global" })
 const editorStore = useEditorStore()
 const { useFetchBranchReviewers, inviteBranchReviewer, removeBranchReviewer } =
 	useDocumentAPI()
-const { fetchOrganization, fetchAuthSession, canRoleEdit } = useAuthSession()
+const { fetchOrganization, fetchAuthSession } = useAuthSession()
 const fetchActiveBranchReviewers = useFetchBranchReviewers(
 	() => editorStore.activeDocumentId,
 	() => editorStore.activeBranchId,
@@ -34,11 +34,6 @@ const fetchTargetBranchReviewers = useFetchBranchReviewers(
 
 const wsState = useWebSocketStateStore()
 let unsubWsReviewersChange: (() => void) | null | undefined = null
-
-// a viewer sees who reviews the branch, but asks and removes nobody
-const canChangeReviewers = computed(
-	() => editorStore.branchReviewableActionsActive && canRoleEdit.value,
-)
 
 // reviewers that have approved the branch or are invited to review (but
 // haven't approved yet)
@@ -210,7 +205,10 @@ async function handleRemoveInvite(reviewer: ReviewerEntry) {
 
 <template>
 	<ShadcnUiPopover
-		v-if="canChangeReviewers || participatingReviewers.length > 0"
+		v-if="
+			editorStore.branchReviewableActionsActive ||
+			participatingReviewers.length > 0
+		"
 	>
 		<ShadcnUiPopoverTrigger as-child>
 			<div class="flex">
@@ -257,7 +255,7 @@ async function handleRemoveInvite(reviewer: ReviewerEntry) {
 								</span>
 							</div>
 							<ShadcnUiButton
-								v-if="canChangeReviewers"
+								v-if="editorStore.branchReviewableActionsActive"
 								size="icon-xsm"
 								variant="ghost-plain"
 								class="text-muted-foreground"
@@ -305,7 +303,7 @@ async function handleRemoveInvite(reviewer: ReviewerEntry) {
 								</span>
 							</div>
 							<ShadcnUiButton
-								v-if="canChangeReviewers"
+								v-if="editorStore.branchReviewableActionsActive"
 								size="icon-xsm"
 								variant="ghost-plain"
 								class="text-muted-foreground"
@@ -323,7 +321,7 @@ async function handleRemoveInvite(reviewer: ReviewerEntry) {
 						</li>
 					</ul>
 				</div>
-				<template v-if="canChangeReviewers">
+				<template v-if="editorStore.branchReviewableActionsActive">
 					<ShadcnUiDropdownMenuSeparator
 						v-if="participatingReviewers.length"
 						class="-mx-2 my-0"

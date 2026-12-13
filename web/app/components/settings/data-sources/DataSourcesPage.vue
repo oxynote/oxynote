@@ -52,10 +52,11 @@ const emit = defineEmits<{
 }>()
 
 const { fetchDataSources } = useDataSourceAPI()
-const { canRoleManage } = useAuthSession()
+const { canManage } = useAccessAPI()
 const { t } = useI18n({ useScope: "global" })
 const isDesktop = useMediaQuery("(min-width: 768px)")
 
+const canManageDataSources = canManage("data-sources")
 const filter = ref<(typeof FILTERS)[number]>("all")
 const types = computed(() =>
 	TYPES.filter(
@@ -129,7 +130,7 @@ async function copyURL(dataSource: DataSource) {
 				<template v-if="filter !== 'all'">
 					{{ $t("settings.data-sources.none-matching-filter") }}
 				</template>
-				<template v-else-if="canRoleManage">
+				<template v-else-if="canManageDataSources">
 					{{ $t("settings.data-sources.none-connected") }}
 				</template>
 				<template v-else>
@@ -207,7 +208,7 @@ async function copyURL(dataSource: DataSource) {
 									</span>
 								</ShadcnUiDropdownMenuItem>
 								<ShadcnUiDropdownMenuItem
-									v-if="canRoleManage"
+									v-if="canManageDataSources"
 									@click="emit('data-source-update', dataSource)"
 								>
 									<Icon name="lucide:settings" />
@@ -220,7 +221,7 @@ async function copyURL(dataSource: DataSource) {
 									</span>
 								</ShadcnUiDropdownMenuItem>
 								<ShadcnUiDropdownMenuItem
-									v-if="canRoleManage"
+									v-if="canManageDataSources"
 									variant="destructive"
 									@click="emit('data-source-removal', dataSource)"
 								>
@@ -239,7 +240,7 @@ async function copyURL(dataSource: DataSource) {
 				</div>
 			</template>
 		</SettingsCard>
-		<template v-if="canRoleManage">
+		<template v-if="canManageDataSources">
 			<SettingsSectionLabel class="mt-6">
 				{{
 					$t("settings.data-sources.available-title", { count: types.length })
