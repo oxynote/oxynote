@@ -51,3 +51,15 @@ export async function sessionCookie(page: Page): Promise<string> {
 
 	return cookies.map((c) => `${c.name}=${c.value}`).join("; ")
 }
+
+// userId asks auth-realtime which user the page is signed in as.
+export async function userId(page: Page): Promise<string> {
+	const response = await page.request.get(
+		`${BASE_URL}/auth-realtime/api/auth/get-session`,
+	)
+	expect(response.ok()).toBe(true)
+
+	const { user } = (await response.json()) as { user: { id: string } }
+
+	return user.id
+}

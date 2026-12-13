@@ -394,6 +394,26 @@ ALTER TABLE ONLY public.document_files
 ALTER TABLE ONLY public.document_files
     ADD CONSTRAINT document_files_fk_organization_id_fkey FOREIGN KEY (fk_organization_id) REFERENCES public.organizations(id) ON DELETE SET NULL;
 
+CREATE TABLE public.document_group_grants (
+    fk_document_id text NOT NULL,
+    fk_group_id text NOT NULL,
+    role text NOT NULL,
+    maintainer boolean NOT NULL,
+    CONSTRAINT document_group_grants_check CHECK (((role <> 'viewer'::text) OR (NOT maintainer))),
+    CONSTRAINT document_group_grants_role_check CHECK ((role = ANY (ARRAY['viewer'::text, 'editor'::text, 'admin'::text])))
+);
+
+ALTER TABLE ONLY public.document_group_grants
+    ADD CONSTRAINT document_group_grants_pkey PRIMARY KEY (fk_document_id, fk_group_id);
+
+CREATE INDEX document_group_grants_fk_group_id_idx ON public.document_group_grants USING btree (fk_group_id);
+
+ALTER TABLE ONLY public.document_group_grants
+    ADD CONSTRAINT document_group_grants_fk_document_id_fkey FOREIGN KEY (fk_document_id) REFERENCES public.documents(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.document_group_grants
+    ADD CONSTRAINT document_group_grants_fk_group_id_fkey FOREIGN KEY (fk_group_id) REFERENCES public.access_groups(id) ON DELETE CASCADE;
+
 CREATE TABLE public.document_hooks (
     id text NOT NULL,
     type text NOT NULL,
@@ -447,6 +467,26 @@ ALTER TABLE ONLY public.document_maintainers
 ALTER TABLE ONLY public.document_maintainers
     ADD CONSTRAINT document_maintainers_fk_user_id_fkey FOREIGN KEY (fk_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
 
+CREATE TABLE public.document_member_grants (
+    fk_document_id text NOT NULL,
+    fk_member_id text NOT NULL,
+    role text NOT NULL,
+    maintainer boolean NOT NULL,
+    CONSTRAINT document_member_grants_check CHECK (((role <> 'viewer'::text) OR (NOT maintainer))),
+    CONSTRAINT document_member_grants_role_check CHECK ((role = ANY (ARRAY['viewer'::text, 'editor'::text, 'admin'::text])))
+);
+
+ALTER TABLE ONLY public.document_member_grants
+    ADD CONSTRAINT document_member_grants_pkey PRIMARY KEY (fk_document_id, fk_member_id);
+
+CREATE INDEX document_member_grants_fk_member_id_idx ON public.document_member_grants USING btree (fk_member_id);
+
+ALTER TABLE ONLY public.document_member_grants
+    ADD CONSTRAINT document_member_grants_fk_document_id_fkey FOREIGN KEY (fk_document_id) REFERENCES public.documents(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.document_member_grants
+    ADD CONSTRAINT document_member_grants_fk_member_id_fkey FOREIGN KEY (fk_member_id) REFERENCES public.organization_members(id) ON DELETE CASCADE;
+
 CREATE TABLE public.documents (
     id text NOT NULL,
     sort_index integer NOT NULL,
@@ -455,7 +495,9 @@ CREATE TABLE public.documents (
     created_at timestamp without time zone NOT NULL,
     fk_created_by text,
     updated_at timestamp without time zone NOT NULL,
-    fk_last_updated_by text
+    fk_last_updated_by text,
+    everyone_access text,
+    CONSTRAINT documents_everyone_access_check CHECK ((everyone_access = ANY (ARRAY['hidden'::text, 'viewer'::text, 'editor'::text])))
 );
 
 ALTER TABLE ONLY public.documents
