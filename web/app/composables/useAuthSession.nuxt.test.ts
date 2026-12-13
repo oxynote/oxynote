@@ -3,6 +3,7 @@ import {
 	clearQueryCache,
 	disposeMockEndpoints,
 	mockEndpoint,
+	readQueryData,
 	runInApp,
 	seedAuthSession,
 	seedQueryData,
@@ -410,6 +411,8 @@ describe("useAuthSession", { concurrent: false }, () => {
 		it("returns the auth error without touching the cache", async ({
 			expect,
 		}) => {
+			clearQueryCache()
+			seedQueryData(["documents", "tree"], { data: { id: "d1" } })
 			const failure = { data: null, error: { message: "nope" } }
 			authClientStub.signOut.mockResolvedValue(failure)
 			const auth = makeAuthSession()
@@ -417,6 +420,29 @@ describe("useAuthSession", { concurrent: false }, () => {
 
 			expect(result).toBe(failure)
 			expect(authClientStub.signOut).toHaveBeenCalledTimes(1)
+			expect(readQueryData(["documents", "tree"])).toEqual({
+				data: { id: "d1" },
+			})
+		})
+
+		it("removes cached queries that hold the signed-out user's data", async ({
+			expect,
+		}) => {
+			clearQueryCache()
+			seedQueryData(["auth", "config"], { singleOrganization: true })
+			seedQueryData(["documents", "tree"], { data: { id: "d1" } })
+			seedQueryData(["notifications", "list"], { data: [{ id: "n1" }] })
+			authClientStub.signOut.mockResolvedValue({ data: {}, error: null })
+			const auth = makeAuthSession()
+
+			await auth.safeSignOut()
+
+			expect(authClientStub.signOut).toHaveBeenCalledTimes(1)
+			expect(readQueryData(["documents", "tree"])).toBeUndefined()
+			expect(readQueryData(["notifications", "list"])).toBeUndefined()
+			expect(readQueryData(["auth", "config"])).toEqual({
+				singleOrganization: true,
+			})
 		})
 
 		it("signs out and clears the cached session", async ({ expect }) => {
