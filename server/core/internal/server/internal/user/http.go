@@ -103,15 +103,11 @@ func (h *Handler) UploadUserImage(w http.ResponseWriter, r *http.Request) {
 
 	imageLocation := httpserver.CacheBust(h.publicURL + userCore.ImagePath(session.UserID))
 
+	// the upload overwrote the object under the same key. Deleting it on a
+	// failed update would also delete the image the row still points to.
 	err = h.db.UpdateUserImage(r.Context(), session.UserID, imageLocation)
 	if err != nil {
-		derr := h.storer.Delete(r.Context(), userCore.ImageFolder, session.UserID)
-		if derr != nil {
-			h.log.Error("deleting object after DB failure", slog.String("error", derr.Error()))
-		}
-
 		httpserver.RespondError(h.log, w, err)
-
 		return
 	}
 

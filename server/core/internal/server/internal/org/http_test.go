@@ -12,6 +12,7 @@ import (
 
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/access"
+	"github.com/oxynote/oxynote/server/core/internal/access/group"
 	"github.com/oxynote/oxynote/server/core/internal/apps/github"
 	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
@@ -844,25 +845,7 @@ func Test_Handler_UploadOrganizationLogo(t *testing.T) {
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasUploadCalled(1),
 				wasUpdateLogoCalled(1),
-				wasDeleteCalled(1),
-			),
-		},
-		"Error returned by Storer.Delete after DB.UpdateOrganizationLogo": {
-			DB: &DBMock{
-				UpdateOrganizationLogoFunc: func(context.Context, string, string) error {
-					return assert.AnError
-				},
-			},
-			Storer: &StorerMock{
-				DeleteFunc: func(context.Context, string, string) error {
-					return assert.AnError
-				},
-			},
-			Checks: checks(
-				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
-				wasUploadCalled(1),
-				wasUpdateLogoCalled(1),
-				wasDeleteCalled(1),
+				wasDeleteCalled(0),
 			),
 		},
 		"Successful upload": {
@@ -931,29 +914,18 @@ func Test_Handler_UploadOrganizationLogo(t *testing.T) {
 }
 
 func Test_Handler_storeLogo(t *testing.T) {
-	type check func(*testing.T, *DBMock, *StorerMock, string, *bytes.Buffer)
+	type check func(*testing.T, *DBMock, *StorerMock, string)
 
 	checks := func(cc ...check) []check { return cc }
 
 	hasLocation := func(pattern string) check {
-		return func(t *testing.T, _ *DBMock, _ *StorerMock, location string, _ *bytes.Buffer) {
+		return func(t *testing.T, _ *DBMock, _ *StorerMock, location string) {
 			assert.Regexp(t, pattern, location)
 		}
 	}
 
-	hasLog := func(line string) check {
-		return func(t *testing.T, _ *DBMock, _ *StorerMock, _ string, buf *bytes.Buffer) {
-			if line == "" {
-				assert.Empty(t, buf.String())
-				return
-			}
-
-			assert.Contains(t, buf.String(), line)
-		}
-	}
-
 	wasUploadCalled := func(count int) check {
-		return func(t *testing.T, _ *DBMock, storer *StorerMock, _ string, _ *bytes.Buffer) {
+		return func(t *testing.T, _ *DBMock, storer *StorerMock, _ string) {
 			ff := storer.UploadCalls()
 			require.Len(t, ff, count)
 
@@ -969,7 +941,7 @@ func Test_Handler_storeLogo(t *testing.T) {
 	}
 
 	wasUpdateLogoCalled := func(count int) check {
-		return func(t *testing.T, db *DBMock, _ *StorerMock, _ string, _ *bytes.Buffer) {
+		return func(t *testing.T, db *DBMock, _ *StorerMock, _ string) {
 			ff := db.UpdateOrganizationLogoCalls()
 			require.Len(t, ff, count)
 
@@ -983,7 +955,7 @@ func Test_Handler_storeLogo(t *testing.T) {
 	}
 
 	wasDeleteCalled := func(count int) check {
-		return func(t *testing.T, _ *DBMock, storer *StorerMock, _ string, _ *bytes.Buffer) {
+		return func(t *testing.T, _ *DBMock, storer *StorerMock, _ string) {
 			ff := storer.DeleteCalls()
 			require.Len(t, ff, count)
 
@@ -1025,29 +997,9 @@ func Test_Handler_storeLogo(t *testing.T) {
 			Storer: &StorerMock{},
 			Err:    assert.AnError,
 			Checks: checks(
-				hasLog(""),
 				wasUploadCalled(1),
 				wasUpdateLogoCalled(1),
-				wasDeleteCalled(1),
-			),
-		},
-		"Error returned by Storer.Delete after DB.UpdateOrganizationLogo": {
-			DB: &DBMock{
-				UpdateOrganizationLogoFunc: func(context.Context, string, string) error {
-					return assert.AnError
-				},
-			},
-			Storer: &StorerMock{
-				DeleteFunc: func(context.Context, string, string) error {
-					return assert.AnError
-				},
-			},
-			Err: assert.AnError,
-			Checks: checks(
-				hasLog("deleting object after DB failure"),
-				wasUploadCalled(1),
-				wasUpdateLogoCalled(1),
-				wasDeleteCalled(1),
+				wasDeleteCalled(0),
 			),
 		},
 		"Successful store": {
@@ -1055,7 +1007,6 @@ func Test_Handler_storeLogo(t *testing.T) {
 			Storer: &StorerMock{},
 			Checks: checks(
 				hasLocation(`^loc/api/organizations/logo\?v=\d{14}$`),
-				hasLog(""),
 				wasUploadCalled(1),
 				wasUpdateLogoCalled(1),
 				wasDeleteCalled(0),
@@ -1067,10 +1018,8 @@ func Test_Handler_storeLogo(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			var buf bytes.Buffer
-
 			hdl := Handler{
-				log:       slog.New(slog.NewTextHandler(&buf, nil)),
+				log:       slog.New(slog.DiscardHandler),
 				db:        c.DB,
 				storer:    c.Storer,
 				publicURL: "loc",
@@ -1080,7 +1029,7 @@ func Test_Handler_storeLogo(t *testing.T) {
 			testutil.AssertEqualError(t, c.Err, err)
 
 			for _, ch := range c.Checks {
-				ch(t, c.DB, c.Storer, location, &buf)
+				ch(t, c.DB, c.Storer, location)
 			}
 		})
 	}
@@ -1222,6 +1171,9 @@ func Test_Handler_RetrieveOrganizationLogo(t *testing.T) {
 	}
 }
 
+// _imageGroupID is an access group that has an image.
+var _imageGroupID = xid.New()
+
 func Test_Handler_TeardownOrganization(t *testing.T) {
 	type check func(*testing.T, *DBMock, *TxMock, *SearchQueueMock, *StorerMock, *httptest.ResponseRecorder)
 
@@ -1303,6 +1255,26 @@ func Test_Handler_TeardownOrganization(t *testing.T) {
 
 			assert.Equal(t, "organizations/org2/logo", ff[0].Folder)
 			assert.Equal(t, "org2", ff[0].ID)
+		}
+	}
+
+	wasFetchAccessGroupsCalled := func(count int) check {
+		return func(t *testing.T, db *DBMock, _ *TxMock, _ *SearchQueueMock, _ *StorerMock, _ *httptest.ResponseRecorder) {
+			assert.Len(t, db.FetchAccessGroupsCalls(), count)
+		}
+	}
+
+	hasDeletedGroupImage := func(id xid.ID) check {
+		return func(t *testing.T, db *DBMock, _ *TxMock, _ *SearchQueueMock, storer *StorerMock, _ *httptest.ResponseRecorder) {
+			gg := db.FetchAccessGroupsCalls()
+			require.Len(t, gg, 1)
+			assert.Equal(t, "org2", gg[0].OrganizationID)
+
+			ff := storer.DeleteCalls()
+			require.Len(t, ff, 2)
+			assert.Equal(t, "organizations/org2/logo", ff[0].Folder)
+			assert.Equal(t, "organizations/org2/access-groups/images", ff[1].Folder)
+			assert.Equal(t, id.String(), ff[1].ID)
 		}
 	}
 
@@ -1503,10 +1475,53 @@ func Test_Handler_TeardownOrganization(t *testing.T) {
 				wasCommitCalled(1),
 				wasRollbackCalled(1),
 				wasDeleteCalled(1),
+				wasFetchAccessGroupsCalled(0),
+			),
+		},
+		"Error returned by DB.FetchAccessGroups": {
+			DB: &DBMock{
+				FetchAccessGroupsFunc: func(context.Context, string) ([]group.Group, error) {
+					return nil, assert.AnError
+				},
+			},
+			Tx: &TxMock{},
+			Checks: checks(
+				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
+				wasCommitCalled(1),
+				wasDeleteCalled(1),
+				wasFetchAccessGroupsCalled(1),
+			),
+		},
+		"Error returned by Storer.Delete for a group image": {
+			DB: &DBMock{
+				FetchAccessGroupsFunc: func(context.Context, string) ([]group.Group, error) {
+					return []group.Group{{ID: _imageGroupID, Image: null.StringFrom("loc/image")}}, nil
+				},
+			},
+			Tx: &TxMock{},
+			Storer: &StorerMock{
+				DeleteFunc: func(_ context.Context, folder, _ string) error {
+					if folder == "organizations/org2/logo" {
+						return nil
+					}
+
+					return assert.AnError
+				},
+			},
+			Checks: checks(
+				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
+				wasFetchAccessGroupsCalled(1),
+				hasDeletedGroupImage(_imageGroupID),
 			),
 		},
 		"Successful teardown": {
 			DB: &DBMock{
+				FetchAccessGroupsFunc: func(context.Context, string) ([]group.Group, error) {
+					return []group.Group{
+						{ID: _imageGroupID, Image: null.StringFrom("loc/image")},
+						{ID: xid.New()},
+					}, nil
+				},
 				FetchDocumentHooksByOrganizationIDFunc: func(context.Context, string) ([]hook.Hook, error) {
 					return []hook.Hook{{
 						ID:             xid.New(),
@@ -1530,7 +1545,8 @@ func Test_Handler_TeardownOrganization(t *testing.T) {
 				wasDeleteGithubInstallationsCalled(1),
 				wasCommitCalled(1),
 				wasRollbackCalled(1),
-				wasDeleteCalled(1),
+				wasFetchAccessGroupsCalled(1),
+				hasDeletedGroupImage(_imageGroupID),
 			),
 		},
 	}

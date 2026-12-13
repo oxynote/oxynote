@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { expect, test, type Page } from "@playwright/test"
-import { setEveryone } from "../helpers/access"
+import { createGroup, putGroupImage, setEveryone } from "../helpers/access"
 import {
 	coreURL,
 	defaultBranchId,
@@ -445,6 +445,27 @@ test.describe("access", () => {
 		expect(response.status()).toBe(403)
 		const groups = await page.request.get(coreURL("/api/access-groups"))
 		expect(await groups.json()).toEqual([])
+
+		await member.context.close()
+	})
+
+	test("refuses a group image from a member who is not an owner", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		// two signups and verifications, plus an invitation and its
+		// acceptance
+		test.slow()
+
+		await signUpWithWorkspace(page, request)
+		const member = await joinAsSecondUser(browser, page, request)
+		const writers = await createGroup(page, "Writers")
+		const response = await putGroupImage(member.page, writers)
+
+		expect(response.status()).toBe(403)
+		const groups = await page.request.get(coreURL("/api/access-groups"))
+		expect(await groups.json()).toMatchObject([{ id: writers, image: null }])
 
 		await member.context.close()
 	})

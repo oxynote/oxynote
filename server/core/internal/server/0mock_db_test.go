@@ -347,6 +347,9 @@ var _ DB = &DBMock{}
 //			UpdateAccessGroupFunc: func(ctx context.Context, g group.Group) error {
 //				panic("mock out the UpdateAccessGroup method")
 //			},
+//			UpdateAccessGroupImageFunc: func(ctx context.Context, id xid.ID, organizationID string, image string) error {
+//				panic("mock out the UpdateAccessGroupImage method")
+//			},
 //			UpdateBranchReviewerFunc: func(ctx context.Context, reviewer document.BranchReviewer) (bool, error) {
 //				panic("mock out the UpdateBranchReviewer method")
 //			},
@@ -716,6 +719,9 @@ type DBMock struct {
 
 	// UpdateAccessGroupFunc mocks the UpdateAccessGroup method.
 	UpdateAccessGroupFunc func(ctx context.Context, g group.Group) error
+
+	// UpdateAccessGroupImageFunc mocks the UpdateAccessGroupImage method.
+	UpdateAccessGroupImageFunc func(ctx context.Context, id xid.ID, organizationID string, image string) error
 
 	// UpdateBranchReviewerFunc mocks the UpdateBranchReviewer method.
 	UpdateBranchReviewerFunc func(ctx context.Context, reviewer document.BranchReviewer) (bool, error)
@@ -1672,6 +1678,17 @@ type DBMock struct {
 			// G is the g argument value.
 			G group.Group
 		}
+		// UpdateAccessGroupImage holds details about calls to the UpdateAccessGroupImage method.
+		UpdateAccessGroupImage []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID xid.ID
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+			// Image is the image argument value.
+			Image string
+		}
 		// UpdateBranchReviewer holds details about calls to the UpdateBranchReviewer method.
 		UpdateBranchReviewer []struct {
 			// Ctx is the ctx argument value.
@@ -1928,6 +1945,7 @@ type DBMock struct {
 	lockUnassignGithubInstallationOrganization    sync.RWMutex
 	lockUnassignSlackAppOrganization              sync.RWMutex
 	lockUpdateAccessGroup                         sync.RWMutex
+	lockUpdateAccessGroupImage                    sync.RWMutex
 	lockUpdateBranchReviewer                      sync.RWMutex
 	lockUpdateDataSource                          sync.RWMutex
 	lockUpdateDocument                            sync.RWMutex
@@ -6377,6 +6395,53 @@ func (mock *DBMock) UpdateAccessGroupCalls() []struct {
 	mock.lockUpdateAccessGroup.RLock()
 	calls = mock.calls.UpdateAccessGroup
 	mock.lockUpdateAccessGroup.RUnlock()
+	return calls
+}
+
+// UpdateAccessGroupImage calls UpdateAccessGroupImageFunc.
+func (mock *DBMock) UpdateAccessGroupImage(ctx context.Context, id xid.ID, organizationID string, image string) error {
+	callInfo := struct {
+		Ctx            context.Context
+		ID             xid.ID
+		OrganizationID string
+		Image          string
+	}{
+		Ctx:            ctx,
+		ID:             id,
+		OrganizationID: organizationID,
+		Image:          image,
+	}
+	mock.lockUpdateAccessGroupImage.Lock()
+	mock.calls.UpdateAccessGroupImage = append(mock.calls.UpdateAccessGroupImage, callInfo)
+	mock.lockUpdateAccessGroupImage.Unlock()
+	if mock.UpdateAccessGroupImageFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.UpdateAccessGroupImageFunc(ctx, id, organizationID, image)
+}
+
+// UpdateAccessGroupImageCalls gets all the calls that were made to UpdateAccessGroupImage.
+// Check the length with:
+//
+//	len(mockedDB.UpdateAccessGroupImageCalls())
+func (mock *DBMock) UpdateAccessGroupImageCalls() []struct {
+	Ctx            context.Context
+	ID             xid.ID
+	OrganizationID string
+	Image          string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		ID             xid.ID
+		OrganizationID string
+		Image          string
+	}
+	mock.lockUpdateAccessGroupImage.RLock()
+	calls = mock.calls.UpdateAccessGroupImage
+	mock.lockUpdateAccessGroupImage.RUnlock()
 	return calls
 }
 

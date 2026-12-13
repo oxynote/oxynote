@@ -232,7 +232,16 @@ func NewServer(
 		srv.handlers.access,
 		opts.PublicURL,
 	)
-	srv.handlers.accessGroup = accessGroup.NewHandler(log, db, realtimeClient, srv.handlers.document, srv.handlers.tag, srv.handlers.access)
+	srv.handlers.accessGroup = accessGroup.NewHandler(
+		log,
+		db,
+		storageClient,
+		realtimeClient,
+		srv.handlers.document,
+		srv.handlers.tag,
+		srv.handlers.access,
+		opts.PublicURL,
+	)
 	srv.handlers.variable = variable.NewHandler(log, variableMan)
 	srv.handlers.activity = activity.NewHandler(log, db)
 	srv.handlers.comment = comment.NewHandler(log, db, accessMan, notifier)

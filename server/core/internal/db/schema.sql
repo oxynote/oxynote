@@ -21,7 +21,8 @@ CREATE TABLE public.access_groups (
     fk_organization_id text NOT NULL,
     name text NOT NULL,
     created_at timestamp without time zone NOT NULL,
-    updated_at timestamp without time zone NOT NULL
+    updated_at timestamp without time zone NOT NULL,
+    image text
 );
 
 ALTER TABLE ONLY public.access_groups

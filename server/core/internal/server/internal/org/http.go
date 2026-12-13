@@ -10,6 +10,7 @@ import (
 
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/access"
+	"github.com/oxynote/oxynote/server/core/internal/access/group"
 	"github.com/oxynote/oxynote/server/core/internal/apps/github"
 	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
@@ -245,23 +246,17 @@ func (h *Handler) UploadOrganizationLogo(w http.ResponseWriter, r *http.Request)
 }
 
 // storeLogo stores the organization's logo and points the organization at
-// it, returning the logo's location. The object is removed again when the
-// organization cannot be updated.
+// it, returning the logo's location.
 func (h *Handler) storeLogo(ctx context.Context, organizationID string, data []byte, contentType string) (string, error) {
-	logoFolder := orgCore.LogoFolder(organizationID)
-
-	if err := h.storer.Upload(ctx, logoFolder, organizationID, data, contentType); err != nil {
+	if err := h.storer.Upload(ctx, orgCore.LogoFolder(organizationID), organizationID, data, contentType); err != nil {
 		return "", fmt.Errorf("uploading logo: %w", err)
 	}
 
 	logoLocation := httpserver.CacheBust(h.publicURL + orgCore.LogoPath)
 
+	// the upload overwrote the object under the same key. Deleting it on a
+	// failed update would also delete the image the row still points to.
 	if err := h.db.UpdateOrganizationLogo(ctx, organizationID, logoLocation); err != nil {
-		derr := h.storer.Delete(ctx, logoFolder, organizationID)
-		if derr != nil {
-			h.log.Error("deleting object after DB failure", slog.String("error", derr.Error()))
-		}
-
 		return "", fmt.Errorf("updating organization logo: %w", err)
 	}
 
@@ -356,13 +351,30 @@ func (h *Handler) TeardownOrganization(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// the logo is the organization's own object; the documents' files are
-	// left to the file manager, which reclaims them once the cascade nulls
-	// their foreign keys.
+	// the logo and the group images are the organization's own objects;
+	// the documents' files are left to the file manager, which reclaims
+	// them once the cascade nulls their foreign keys.
 	err = h.storer.Delete(r.Context(), orgCore.LogoFolder(id), id)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
+	}
+
+	groups, err := h.db.FetchAccessGroups(r.Context(), id)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	for _, g := range groups {
+		if !g.Image.Valid {
+			continue
+		}
+
+		if err = h.storer.Delete(r.Context(), group.ImageFolder(id), g.ID.String()); err != nil {
+			httpserver.RespondError(h.log, w, err)
+			return
+		}
 	}
 
 	httpserver.Respond(
@@ -596,6 +608,10 @@ type AccessDBAgent interface {
 	// FetchOrganizationOwners should retrieve the users who own an
 	// organization.
 	FetchOrganizationOwners(ctx context.Context, organizationID string) ([]string, error)
+
+	// FetchAccessGroups should retrieve the access groups of an
+	// organization.
+	FetchAccessGroups(ctx context.Context, organizationID string) ([]group.Group, error)
 }
 
 // SeedDBAgent is an interface that handles communication with the tag and

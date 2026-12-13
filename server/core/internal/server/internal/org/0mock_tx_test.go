@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/oxynote/oxynote/server/core/internal/access"
+	"github.com/oxynote/oxynote/server/core/internal/access/group"
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
@@ -47,6 +48,9 @@ var _ Tx = &TxMock{}
 //			},
 //			DeleteSlackAppsByOrganizationIDFunc: func(ctx context.Context, organizationID string) error {
 //				panic("mock out the DeleteSlackAppsByOrganizationID method")
+//			},
+//			FetchAccessGroupsFunc: func(ctx context.Context, organizationID string) ([]group.Group, error) {
+//				panic("mock out the FetchAccessGroups method")
 //			},
 //			FetchDocumentFunc: func(ctx context.Context, id xid.ID, organizationID string, branchName string) (*document.Document, error) {
 //				panic("mock out the FetchDocument method")
@@ -111,6 +115,9 @@ type TxMock struct {
 
 	// DeleteSlackAppsByOrganizationIDFunc mocks the DeleteSlackAppsByOrganizationID method.
 	DeleteSlackAppsByOrganizationIDFunc func(ctx context.Context, organizationID string) error
+
+	// FetchAccessGroupsFunc mocks the FetchAccessGroups method.
+	FetchAccessGroupsFunc func(ctx context.Context, organizationID string) ([]group.Group, error)
 
 	// FetchDocumentFunc mocks the FetchDocument method.
 	FetchDocumentFunc func(ctx context.Context, id xid.ID, organizationID string, branchName string) (*document.Document, error)
@@ -198,6 +205,13 @@ type TxMock struct {
 		}
 		// DeleteSlackAppsByOrganizationID holds details about calls to the DeleteSlackAppsByOrganizationID method.
 		DeleteSlackAppsByOrganizationID []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
+		// FetchAccessGroups holds details about calls to the FetchAccessGroups method.
+		FetchAccessGroups []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// OrganizationID is the organizationID argument value.
@@ -301,6 +315,7 @@ type TxMock struct {
 	lockDeleteGithubInstallationsByOrganizationID sync.RWMutex
 	lockDeleteMemberAccess                        sync.RWMutex
 	lockDeleteSlackAppsByOrganizationID           sync.RWMutex
+	lockFetchAccessGroups                         sync.RWMutex
 	lockFetchDocument                             sync.RWMutex
 	lockFetchDocumentAdmins                       sync.RWMutex
 	lockFetchDocumentHooksByOrganizationID        sync.RWMutex
@@ -594,6 +609,46 @@ func (mock *TxMock) DeleteSlackAppsByOrganizationIDCalls() []struct {
 	mock.lockDeleteSlackAppsByOrganizationID.RLock()
 	calls = mock.calls.DeleteSlackAppsByOrganizationID
 	mock.lockDeleteSlackAppsByOrganizationID.RUnlock()
+	return calls
+}
+
+// FetchAccessGroups calls FetchAccessGroupsFunc.
+func (mock *TxMock) FetchAccessGroups(ctx context.Context, organizationID string) ([]group.Group, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		OrganizationID: organizationID,
+	}
+	mock.lockFetchAccessGroups.Lock()
+	mock.calls.FetchAccessGroups = append(mock.calls.FetchAccessGroups, callInfo)
+	mock.lockFetchAccessGroups.Unlock()
+	if mock.FetchAccessGroupsFunc == nil {
+		var (
+			groupsOut []group.Group
+			errOut    error
+		)
+		return groupsOut, errOut
+	}
+	return mock.FetchAccessGroupsFunc(ctx, organizationID)
+}
+
+// FetchAccessGroupsCalls gets all the calls that were made to FetchAccessGroups.
+// Check the length with:
+//
+//	len(mockedTx.FetchAccessGroupsCalls())
+func (mock *TxMock) FetchAccessGroupsCalls() []struct {
+	Ctx            context.Context
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		OrganizationID string
+	}
+	mock.lockFetchAccessGroups.RLock()
+	calls = mock.calls.FetchAccessGroups
+	mock.lockFetchAccessGroups.RUnlock()
 	return calls
 }
 
