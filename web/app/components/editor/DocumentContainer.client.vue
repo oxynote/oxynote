@@ -21,9 +21,9 @@ interface BranchProviderEntry {
 }
 
 let unsubWsHooksChange: (() => void) | null | undefined = null
-// the read of the role that a reconnect started. It is resolved while
-// there is none.
-let roleRead: Promise<unknown> = Promise.resolve()
+// the reads of the roles that a reconnect started, true once both
+// succeeded. It is resolved while there is none.
+let roleRead: Promise<boolean> = Promise.resolve(true)
 
 // a document the realtime service keeps refusing under a valid session
 // gets this many reconnects before the reader is told.
@@ -328,15 +328,17 @@ watch(unexpectedReadOnly, async (readOnly, _, onCleanup) => {
 
 	// a demoted user's connection comes back read-only before the role
 	// reads that its reconnect started have answered. So the warning waits
-	// for them, and shows only if the user may still edit. Another
-	// reconnect can replace the read while it runs, so wait for the latest.
-	let read: Promise<unknown>
+	// for them, and shows only if the user may still edit. A failed read
+	// keeps the old role, so it shows no warning. Another reconnect can
+	// replace the read while it runs, so wait for the latest.
+	let read: Promise<boolean>
+	let rolesRead: boolean
 	do {
 		read = roleRead
-		await read
+		rolesRead = await read
 	} while (read !== roleRead)
 
-	if (latest.signal.aborted || !unexpectedReadOnly.value) {
+	if (latest.signal.aborted || !rolesRead || !unexpectedReadOnly.value) {
 		return
 	}
 
@@ -464,7 +466,7 @@ function createBranchProvider(
 				roleRead = Promise.all([
 					fetchOrganization.refetch(),
 					fetchDocumentTree.refetch(),
-				])
+				]).then((states) => states.every((state) => state.status === "success"))
 			}
 
 			authenticated = true

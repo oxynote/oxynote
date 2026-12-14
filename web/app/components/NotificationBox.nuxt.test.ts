@@ -599,7 +599,45 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			])
 		})
 
-		it("makes the reader only a maintainer of a document that has an admin", async ({
+		it("makes the reader only a maintainer through their own editor grant", async ({
+			expect,
+		}) => {
+			const ownEditor: DocumentGrant = {
+				subject: { type: "user", id: USER_ID },
+				role: "editor",
+				maintainer: false,
+			}
+			mockRules([OTHER_ADMIN, ownEditor])
+			const updates = mockEndpoint("PUT", RULES_URL, () => null)
+			const read = mockDeferredEndpoint("PUT", "/api/notifications/read-status")
+			seedNotifications([maintainerMissing()])
+			const wrapper = await mountBox()
+
+			await findButtonByText(
+				wrapper,
+				t("notification.actions.become-one"),
+			).trigger("click")
+			await read.reached
+			read.resolve({})
+			await settleMutations()
+
+			expect.soft(updates.map((call) => call.body)).toEqual([
+				{
+					everyone: "viewer",
+					grants: [OTHER_ADMIN, { ...ownEditor, maintainer: true }],
+				},
+			])
+			expect.soft(raisedToasts()).toEqual([
+				expect.objectContaining({
+					type: "success",
+					title: t("notification.toasts.became-maintainer", {
+						page: "Runbook",
+					}),
+				}),
+			])
+		})
+
+		it("says the reader became admin too when the document's admin grants them nothing", async ({
 			expect,
 		}) => {
 			mockRules([OTHER_ADMIN])
@@ -632,7 +670,7 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 			expect.soft(raisedToasts()).toEqual([
 				expect.objectContaining({
 					type: "success",
-					title: t("notification.toasts.became-maintainer", {
+					title: t("notification.toasts.became-admin-and-maintainer", {
 						page: "Runbook",
 					}),
 				}),
@@ -700,6 +738,8 @@ describe("<NotificationBox>", { concurrent: false }, () => {
 		beforeEach(() => {
 			seedAuthSession({ id: USER_ID, name: "ada" })
 			seedTree("admin")
+			seedQueryData(["access", "groups"], [])
+			mockEndpoint("GET", "/api/access-groups", () => [])
 			mockEndpoint("GET", "/api/documents/tree", () => [])
 			mockEndpoint("GET", `/api/documents/${DOC_ID}/maintainers`, () => [])
 		})

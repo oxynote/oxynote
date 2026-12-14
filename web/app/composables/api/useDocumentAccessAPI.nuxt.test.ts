@@ -25,7 +25,7 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 
 	afterEach(disposeMockEndpoints)
 
-	describe("useFetchDocumentAccessRules", () => {
+	describe("useFetchDocumentAccessRules", { concurrent: false }, () => {
 		it("fetches the rules and gives a document without grants an empty list", async ({
 			expect,
 		}) => {
@@ -70,7 +70,7 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 		})
 	})
 
-	describe("updateDocumentAccessRules", () => {
+	describe("updateDocumentAccessRules", { concurrent: false }, () => {
 		it("shows the new rules as the document's own before the server answers, then reads again", async ({
 			expect,
 		}) => {
@@ -204,7 +204,7 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 		})
 	})
 
-	describe("resetDocumentAccessRules", () => {
+	describe("resetDocumentAccessRules", { concurrent: false }, () => {
 		it("makes the document inherit and reads the rules again", async ({
 			expect,
 		}) => {
@@ -245,12 +245,13 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 		})
 	})
 
-	describe("becomeDocumentMaintainer", () => {
+	describe("becomeDocumentMaintainer", { concurrent: false }, () => {
 		it.for([
 			{
 				name: "marks the person's own editor grant without changing its role",
 				grants: () => [makeGrant("u1"), { ...makeGrant("u2"), role: "editor" }],
 				teams: () => [],
+				admin: false,
 				expected: () => [
 					makeGrant("u1"),
 					{ ...makeGrant("u2", true), role: "editor" },
@@ -260,6 +261,7 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 				name: "lists the person on the admin team they belong to",
 				grants: () => [teamGrant("g1", "editor"), teamGrant("g2", "admin")],
 				teams: () => [makeTeam("g1"), makeTeam("g2")],
+				admin: false,
 				expected: () => [
 					teamGrant("g1", "editor"),
 					teamGrant("g2", "admin", ["u3", "u2"]),
@@ -273,6 +275,7 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 					teamGrant("g1", "editor"),
 				],
 				teams: () => [makeTeam("g1")],
+				admin: false,
 				expected: () => [
 					makeGrant("u1"),
 					{ ...makeGrant("u2"), role: "viewer" },
@@ -283,33 +286,45 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 				name: "leaves out a team the person does not belong to",
 				grants: () => [teamGrant("g1", "admin")],
 				teams: () => [{ ...makeTeam("g1"), userIds: ["u3"] }],
+				admin: true,
 				expected: () => [teamGrant("g1", "admin"), makeGrant("u2", true)],
 			},
 			{
 				name: "raises an owner's viewer grant to admin",
 				grants: () => [{ ...makeGrant("u2"), role: "viewer" }],
 				teams: () => [],
+				admin: true,
 				expected: () => [makeGrant("u2", true)],
 			},
 			{
 				name: "adds an owner without a grant as admin and maintainer",
 				grants: () => null,
 				teams: () => [],
+				admin: true,
 				expected: () => [makeGrant("u2", true)],
 			},
 			{
 				name: "raises the person's own editor grant to admin on a document without one",
 				grants: () => [{ ...makeGrant("u2"), role: "editor" }],
 				teams: () => [],
+				admin: true,
 				expected: () => [makeGrant("u2", true)],
 			},
 			{
 				name: "gives the person a grant of their own instead of a team's on a document without an admin",
 				grants: () => [teamGrant("g1", "editor")],
 				teams: () => [makeTeam("g1")],
+				admin: true,
 				expected: () => [teamGrant("g1", "editor"), makeGrant("u2", true)],
 			},
-		])("$name", async ({ grants, teams, expected }, { expect }) => {
+			{
+				name: "gives the person a grant of their own when only an empty team is admin",
+				grants: () => [teamGrant("g1", "admin")],
+				teams: () => [{ ...makeTeam("g1"), userIds: [] }],
+				admin: true,
+				expected: () => [teamGrant("g1", "admin"), makeGrant("u2", true)],
+			},
+		])("$name", async ({ grants, teams, admin, expected }, { expect }) => {
 			mockEndpoint("GET", RULES_URL, () => ({
 				...makeRules(),
 				grants: grants(),
@@ -328,10 +343,7 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 			expect
 				.soft(updates.map((call) => call.body))
 				.toEqual([{ everyone: "editor", grants: expected() }])
-			expect.soft(given).toEqual({
-				admin: !(grants() ?? []).some((grant) => grant.role === "admin"),
-				maintainer: true,
-			})
+			expect.soft(given).toEqual({ admin: admin, maintainer: true })
 		})
 
 		it("saves nothing for a person who already maintains the document", async ({
@@ -441,31 +453,45 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 		})
 	})
 
-	describe("becomeDocumentAdmin", () => {
+	describe("becomeDocumentAdmin", { concurrent: false }, () => {
 		it.for([
 			{
 				name: "adds the person as admin and maintainer to rules with neither",
 				grants: () => null,
+				teams: () => [],
 				expected: () => [makeGrant("u2", true)],
 				given: { admin: true, maintainer: true },
 			},
 			{
 				name: "adds the person as admin only when the rules keep a maintainer",
 				grants: () => [teamGrant("g1", "editor")],
+				teams: () => [makeTeam("g1")],
 				expected: () => [teamGrant("g1", "editor"), makeGrant("u2")],
 				given: { admin: true, maintainer: false },
 			},
 			{
 				name: "raises the person's own grant to admin and keeps its maintainer mark",
 				grants: () => [{ ...makeGrant("u2", true), role: "editor" }],
+				teams: () => [],
 				expected: () => [makeGrant("u2", true)],
 				given: { admin: true, maintainer: false },
 			},
-		])("$name", async ({ grants, expected, given }, { expect }) => {
+			{
+				name: "adds the person as admin when only an empty team is admin",
+				grants: () => [{ ...teamGrant("g1", "admin"), maintainer: true }],
+				teams: () => [{ ...makeTeam("g1"), userIds: [] }],
+				expected: () => [
+					{ ...teamGrant("g1", "admin"), maintainer: true },
+					makeGrant("u2", true),
+				],
+				given: { admin: true, maintainer: true },
+			},
+		])("$name", async ({ grants, teams, expected, given }, { expect }) => {
 			mockEndpoint("GET", RULES_URL, () => ({
 				...makeRules(),
 				grants: grants(),
 			}))
+			mockEndpoint("GET", GROUPS_URL, teams)
 			mockEndpoint("GET", TREE_URL, () => [])
 			mockEndpoint("GET", MAINTAINERS_URL, () => [])
 			const updates = mockEndpoint("PUT", RULES_URL, () => null)
@@ -486,6 +512,7 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 			expect,
 		}) => {
 			mockEndpoint("GET", RULES_URL, () => makeRules())
+			mockEndpoint("GET", GROUPS_URL, () => [])
 			const updates = mockEndpoint("PUT", RULES_URL, () => null)
 			const api = runInApp(() => useDocumentAccessAPI())
 
@@ -533,6 +560,7 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 			}))
 			const treeCalls = mockEndpoint("GET", TREE_URL, () => [])
 			const maintainerCalls = mockEndpoint("GET", MAINTAINERS_URL, () => [])
+			mockEndpoint("GET", GROUPS_URL, () => [])
 			mockEndpoint("PUT", RULES_URL, () => null)
 			const api = await makeWatchedAPI()
 
@@ -554,6 +582,7 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 				...makeRules(),
 				grants: [],
 			}))
+			mockEndpoint("GET", GROUPS_URL, () => [])
 			const updates = mockEndpoint("PUT", RULES_URL, () => {
 				throw createError({ status: 500 })
 			})

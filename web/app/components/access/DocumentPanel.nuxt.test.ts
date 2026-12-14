@@ -122,6 +122,19 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 			.toBe(t("access.page.search-placeholder"))
 	})
 
+	it("offers no changes until the teams have loaded", async ({ expect }) => {
+		mockRules(makeRules([grant("group", "g1", "admin", true)]))
+		const groups = mockDeferredEndpoint("GET", "/api/access-groups")
+		const wrapper = await mountPanel()
+		await groups.reached
+		expect(searchField(wrapper).exists()).toBe(false)
+
+		groups.resolve([PLATFORM, DESIGN])
+		await settleMutations()
+
+		expect(searchField(wrapper).exists()).toBe(true)
+	})
+
 	it("adds a person picked in the search as an editor", async ({ expect }) => {
 		const api = mockRules(makeRules([grant("user", "u1", "admin", true)]))
 		const wrapper = await mountPanel()

@@ -185,7 +185,7 @@ describe("<ResourceEditors>", { concurrent: false }, () => {
 		})
 
 		it("says you when you remove yourself", async ({ expect }) => {
-			mockAccess(
+			const api = mockAccess(
 				[
 					{ type: "user", id: "u1" },
 					{ type: "user", id: "u2" },
@@ -201,7 +201,11 @@ describe("<ResourceEditors>", { concurrent: false }, () => {
 			).trigger("click")
 			await settleMutations()
 
-			expect(raisedToasts()).toEqual([
+			expect(api.updates).toHaveLength(1)
+			expect.soft(api.updates[0]?.body).toEqual({
+				managers: [{ type: "user", id: "u2" }],
+			})
+			expect.soft(raisedToasts()).toEqual([
 				expect.objectContaining({
 					type: "success",
 					title: t("settings.workspace.editors.tags.self-removed"),

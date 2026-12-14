@@ -1003,7 +1003,8 @@ export default function () {
 		docIdRef: MaybeRefOrGetter<string | null | undefined>,
 	) {
 		return useQuery({
-			key: DOCUMENT_QUERY_KEYS.documentMaintainers(toValue(docIdRef) || ""),
+			key: () =>
+				DOCUMENT_QUERY_KEYS.documentMaintainers(toValue(docIdRef) || ""),
 			query: async () => {
 				const docId = toValue(docIdRef)
 				if (!docId) {
@@ -1017,6 +1018,8 @@ export default function () {
 					},
 				)
 			},
+			enabled: () =>
+				toValue(docIdRef) !== null && toValue(docIdRef) !== undefined,
 			refetchOnMount: false,
 			refetchOnWindowFocus: false,
 			refetchOnReconnect: false,

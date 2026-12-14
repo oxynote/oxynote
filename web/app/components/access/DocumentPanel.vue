@@ -31,8 +31,15 @@ let unsubWsTreeChange: (() => void) | null | undefined = null
 const rules = computed(() => fetchRules.data.value)
 // no document up to the top has rules, so only owners can open this one
 const unruled = computed(() => rules.value?.sourceDocumentId === null)
+// the roles a change gives depend on who is in each team, so nothing
+// changes until the people and the teams have loaded
 const editable = computed(
-	() => !!rules.value?.canManage && !rules.value.inherited && !unruled.value,
+	() =>
+		!!rules.value?.canManage &&
+		!rules.value.inherited &&
+		!unruled.value &&
+		!!fetchOrganization.data.value?.data &&
+		!!fetchAccessGroups.data.value,
 )
 const grants = computed(() => rules.value?.grants ?? [])
 // core refuses every save of rules without an admin and a maintainer, so

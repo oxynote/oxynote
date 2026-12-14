@@ -845,6 +845,11 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		expect,
 	}) => {
 		seedAuthOrganization(organization("member"))
+		mockAuthEndpoint(
+			"organization/get-full-organization",
+			() => organization("member"),
+			"GET",
+		)
 		seedQueryData(["documents", "tree"], [treeElement("editor")])
 		const treeReads = mockEndpoint("GET", "/api/documents/tree", () => [
 			treeElement("viewer"),
@@ -857,6 +862,28 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		await settleMutations()
 
 		expect(treeReads).toHaveLength(1)
+		expect(useEditorMeta().isEditable.value).toBe(false)
+		expect(showToastMessageMock).not.toHaveBeenCalled()
+	})
+
+	it("holds the warning back when the role read fails", async ({ expect }) => {
+		seedAuthOrganization(organization("member"))
+		mockAuthEndpoint(
+			"organization/get-full-organization",
+			() => organization("member"),
+			"GET",
+		)
+		seedQueryData(["documents", "tree"], [treeElement("editor")])
+		mockEndpoint("GET", "/api/documents/tree", () => {
+			throw createError({ status: 500 })
+		})
+		await mountContainer()
+		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "read-write" })
+		await nextTick()
+
+		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
+		await settleMutations()
+
 		expect(useEditorMeta().isEditable.value).toBe(false)
 		expect(showToastMessageMock).not.toHaveBeenCalled()
 	})

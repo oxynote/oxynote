@@ -281,14 +281,16 @@ describe("<TeamPage>", { concurrent: false }, () => {
 		})
 
 		it("says you when you add yourself", async ({ expect }) => {
-			mockEndpoint("PUT", MEMBERS_URL, () => null)
+			const calls = mockEndpoint("PUT", MEMBERS_URL, () => null)
 			const wrapper = await mountPage()
 			await openPicker(wrapper)
 
 			menuItem("ada").click()
 			await settleMutations()
 
-			expect(raisedToasts()).toMatchObject([
+			expect(calls).toHaveLength(1)
+			expect.soft(calls[0]?.body).toEqual({ userIds: ["u2", "u3", "u1"] })
+			expect.soft(raisedToasts()).toMatchObject([
 				{
 					type: "success",
 					title: t("settings.teams.success-messages.self-added.title"),
@@ -301,7 +303,7 @@ describe("<TeamPage>", { concurrent: false }, () => {
 				{ ...TEAM, userIds: ["u1", "u2"] },
 				OTHER,
 			])
-			mockEndpoint("PUT", MEMBERS_URL, () => null)
+			const calls = mockEndpoint("PUT", MEMBERS_URL, () => null)
 			const wrapper = await mountPage()
 			await findButtonByText(
 				wrapper,
@@ -309,7 +311,9 @@ describe("<TeamPage>", { concurrent: false }, () => {
 			).trigger("click")
 			await settleMutations()
 
-			expect(raisedToasts()).toMatchObject([
+			expect(calls).toHaveLength(1)
+			expect.soft(calls[0]?.body).toEqual({ userIds: ["u2"] })
+			expect.soft(raisedToasts()).toMatchObject([
 				{
 					type: "success",
 					title: t("settings.teams.success-messages.self-removed.title"),

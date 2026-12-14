@@ -35,6 +35,7 @@ const ROLE_MISSING_METADATA = { documentId: "doc-1", branchId: "branch-1" }
 const ADMIN_DOCUMENT = { ...DOCUMENT, role: "admin" }
 const MAINTAINERS_KEY = ["documents", "doc-1", "maintainers"]
 const RULES_KEY = ["documents", "doc-1", "access", "rules"]
+const GROUPS_KEY = ["access", "groups"]
 const RULES_URL = "/api/documents/doc-1/access/rules"
 const MAINTAINERS_URL = "/api/documents/doc-1/maintainers"
 const HOOK_METADATA = {
@@ -279,6 +280,7 @@ describe("<NotificationRow>", () => {
 			clearQueryCache()
 			seedAuthSession({ id: "user-9", name: "ada" })
 			seedQueryData(MAINTAINERS_KEY, [])
+			seedQueryData(GROUPS_KEY, [])
 		})
 
 		afterEach(disposeMockEndpoints)
@@ -368,6 +370,22 @@ describe("<NotificationRow>", () => {
 			expect.soft(wrapper.emitted("open")).toBeUndefined()
 		})
 
+		it("offers to become an admin when only an empty team is admin", async ({
+			expect,
+		}) => {
+			seedQueryData(RULES_KEY, makeRules([teamAdminGrant("team-1")]))
+			seedQueryData(GROUPS_KEY, [{ id: "team-1", userIds: [] }])
+			const wrapper = await mountRow(
+				{
+					code: NotificationCode.DocumentAdminMissing,
+					metadata: ROLE_MISSING_METADATA,
+				},
+				{ actor: null, document: ADMIN_DOCUMENT },
+			)
+
+			expect(wrapper.text()).toContain(t("notification.actions.become-one"))
+		})
+
 		it.for([
 			{
 				name: "offers no way to become a maintainer to one already",
@@ -400,6 +418,15 @@ describe("<NotificationRow>", () => {
 				code: NotificationCode.DocumentAdminMissing,
 				arrange: () => {
 					seedQueryData(RULES_KEY, makeRules([adminGrant()]))
+				},
+				document: () => ADMIN_DOCUMENT,
+			},
+			{
+				name: "offers no way to become an admin of a document whose admin team has people",
+				code: NotificationCode.DocumentAdminMissing,
+				arrange: () => {
+					seedQueryData(RULES_KEY, makeRules([teamAdminGrant("team-1")]))
+					seedQueryData(GROUPS_KEY, [{ id: "team-1", userIds: ["user-2"] }])
 				},
 				document: () => ADMIN_DOCUMENT,
 			},
@@ -472,6 +499,14 @@ function makeRules(grants: DocumentGrant[]): DocumentAccessRules {
 function adminGrant(): DocumentGrant {
 	return {
 		subject: { type: "user", id: "user-1" },
+		role: "admin",
+		maintainer: true,
+	}
+}
+
+function teamAdminGrant(teamId: string): DocumentGrant {
+	return {
+		subject: { type: "group", id: teamId },
 		role: "admin",
 		maintainer: true,
 	}

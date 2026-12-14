@@ -15,6 +15,7 @@ const emit = defineEmits<{
 const { t, d } = useI18n({ useScope: "global" })
 const { fetchAuthSession } = useAuthSession()
 const { useFetchDocumentMaintainersByDocId } = useDocumentAPI()
+const { fetchAccessGroups } = useAccessGroupAPI()
 const { useFetchDocumentAccessRules } = useDocumentAccessAPI()
 
 const HOOK_ICONS: Record<string, string> = {
@@ -128,13 +129,15 @@ const canBecomeMaintainer = computed(() => {
 // reader may still change its own rules
 const canBecomeAdmin = computed(() => {
 	const rules = fetchRules.data.value
+	const groups = fetchAccessGroups.data.value
 
 	return (
 		isAdminMissing.value &&
 		canManageAccess.value &&
 		!!rules &&
 		rules.sourceDocumentId === props.notification.metadata.documentId &&
-		!rules.grants.some((grant) => grant.role === "admin")
+		!!groups &&
+		!hasDocumentAdmin(rules.grants, groups)
 	)
 })
 const actorClass = computed(() =>

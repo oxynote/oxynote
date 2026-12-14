@@ -164,6 +164,12 @@ export default function () {
 		return { everyone: rules.everyone, grants: rules.grants ?? [] }
 	}
 
+	async function fetchGroups() {
+		return await $coreAPIClient<AccessGroup[]>(`/api/access-groups`, {
+			method: "GET",
+		})
+	}
+
 	async function saveRules(docId: string, req: DocumentAccessRulesRequest) {
 		await $coreAPIClient(`/api/documents/${docId}/access/rules`, {
 			method: "PUT",
@@ -194,7 +200,8 @@ export default function () {
 				return null
 			}
 
-			if (!hasAdmin(rules.grants)) {
+			const groups = await fetchGroups()
+			if (!hasDocumentAdmin(rules.grants, groups)) {
 				await saveRules(docId, {
 					everyone: rules.everyone,
 					grants: withOwnAdmin(rules.grants, userId, true),
@@ -203,19 +210,19 @@ export default function () {
 				return { admin: true, maintainer: true }
 			}
 
-			const groups = await $coreAPIClient<AccessGroup[]>(`/api/access-groups`, {
-				method: "GET",
-			})
 			const teamIds = groups
 				.filter((group) => group.userIds.includes(userId))
 				.map((group) => group.id)
+			const grants = withMaintainer(rules.grants, userId, teamIds)
 
-			await saveRules(docId, {
-				everyone: rules.everyone,
-				grants: withMaintainer(rules.grants, userId, teamIds),
-			})
+			await saveRules(docId, { everyone: rules.everyone, grants: grants })
 
-			return { admin: false, maintainer: true }
+			return {
+				admin:
+					ownRole(rules.grants, userId) !== "admin" &&
+					ownRole(grants, userId) === "admin",
+				maintainer: true,
+			}
 		},
 		async onSuccess(_data, { docId }) {
 			await invalidateAfterChange(docId)
@@ -234,11 +241,12 @@ export default function () {
 			userId: string
 		}): Promise<DocumentClaim | null> => {
 			const rules = await fetchOwnRules(docId)
-			if (hasAdmin(rules.grants)) {
+			const groups = await fetchGroups()
+			if (hasDocumentAdmin(rules.grants, groups)) {
 				return null
 			}
 
-			const maintainer = !rules.grants.some(holdsMaintainer)
+			const maintainer = !hasDocumentMaintainer(rules.grants, groups)
 
 			await saveRules(docId, {
 				everyone: rules.everyone,
@@ -277,12 +285,10 @@ export default function () {
 	}
 }
 
-function hasAdmin(grants: DocumentGrant[]) {
-	return grants.some((grant) => grant.role === "admin")
-}
-
-function holdsMaintainer(grant: DocumentGrant) {
-	return grant.maintainer || (grant.options?.maintainerIds ?? []).length > 0
+function ownRole(grants: DocumentGrant[], userId: string) {
+	return grants.find(
+		(grant) => grant.subject.type === "user" && grant.subject.id === userId,
+	)?.role
 }
 
 // withOwnAdmin makes the person an admin through a grant of their own. Core

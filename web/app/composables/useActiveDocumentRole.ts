@@ -23,7 +23,7 @@ export default function () {
 	// to add a page. Any member may add a top-level page.
 	const canDuplicateDocument = computed(
 		() =>
-			isTopLevelDocument.value ||
+			path.value.length === 1 ||
 			documentPermissions(path.value.at(-2)?.role).canAddChildDocument,
 	)
 

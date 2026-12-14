@@ -61,9 +61,12 @@ describe("useActiveDocumentRole", { concurrent: false }, () => {
 
 	it("allows nothing before the tree knows the document", ({ expect }) => {
 		seedQueryData(["documents", "tree"], [])
-		const { canComment } = runInApp(() => useActiveDocumentRole())
+		const { canComment, canDuplicateDocument } = runInApp(() =>
+			useActiveDocumentRole(),
+		)
 
 		expect(canComment.value).toBe(false)
+		expect(canDuplicateDocument.value).toBe(false)
 	})
 
 	it("allows nothing while no document is open", ({ expect }) => {
