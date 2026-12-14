@@ -39,8 +39,6 @@ vi.mock("vue-sonner", () => ({
 	toast: { custom: vi.fn(), dismiss: vi.fn() },
 }))
 
-enableAutoUnmount(afterEach)
-
 // the query cache, the vue-sonner module mock and the teleported menus are
 // app-wide state every mount in the file shares
 describe("<DocumentPanel>", { concurrent: false }, () => {
