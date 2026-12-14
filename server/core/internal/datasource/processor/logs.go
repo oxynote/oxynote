@@ -500,13 +500,15 @@ func (lv LogVolume) Add(lvl LogLevel, t int64, n float64) {
 }
 
 // Result returns the counts as one series per level, labelled with the
-// level, levels in order. Each series holds every bucket from first to
-// last, step seconds apart, and zero where no line fell. So a reader
+// level, levels in order. Each series holds every bucket, and zero where
+// no line fell. So a reader
 // gets the step from the buckets and never has to guess it.
 //
 // No count at all is no data. Its one series has no level and holds
 // every bucket as zero, so a reader can still draw the empty window.
-func (lv LogVolume) Result(first, last, step int64) *QueryResult {
+func (lv LogVolume) Result(buckets VolumeBuckets) *QueryResult {
+	first, last, step := buckets.First, buckets.Last, buckets.StepSeconds()
+
 	if len(lv) == 0 {
 		return &QueryResult{
 			Status: QueryStatusNoData,

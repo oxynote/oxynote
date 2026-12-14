@@ -55,6 +55,7 @@ func Test_Type_Validate(t *testing.T) {
 		"Loki":              {Type: TypeLoki},
 		"VictoriaLogs":      {Type: TypeVictoriaLogs},
 		"VictoriaMetrics":   {Type: TypeVictoriaMetrics},
+		"OpenSearch":        {Type: TypeOpenSearch},
 	}
 
 	for cn, c := range cc {
@@ -88,6 +89,10 @@ func Test_Type_credentialsKinds(t *testing.T) {
 		},
 		"VictoriaMetrics": {
 			Type:   TypeVictoriaMetrics,
+			Result: []credentials.Kind{credentials.KindBasic, credentials.KindToken},
+		},
+		"OpenSearch": {
+			Type:   TypeOpenSearch,
 			Result: []credentials.Kind{credentials.KindBasic, credentials.KindToken},
 		},
 		"PostgreSQL": {
@@ -175,6 +180,26 @@ func Test_NewDataSource(t *testing.T) {
 		"URL that does not parse": {
 			Input: CreateInput{Type: TypePrometheus, Name: "test-source", URL: "http://prometheus.test/%"},
 			Err:   ErrInvalidURL,
+		},
+		"Settings without a required key": {
+			Input: CreateInput{Type: TypeOpenSearch, Name: "test-source", URL: "http://opensearch.test"},
+			Err:   ErrInvalidSettings,
+		},
+		"Successful creation with settings": {
+			Input: CreateInput{
+				Type:     TypeOpenSearch,
+				Name:     "test-source",
+				URL:      "http://opensearch.test",
+				Settings: Settings(`{"index":" logs-* "}`),
+			},
+			Result: &DataSource{
+				OrganizationID: "org-1",
+				Name:           "test-source",
+				Type:           TypeOpenSearch,
+				URL:            "http://opensearch.test",
+				Settings:       Settings(`{"index":" logs-* "}`),
+				Status:         processor.ConnectionStatusSuccess,
+			},
 		},
 		"Successful creation": {
 			Input: CreateInput{
@@ -342,6 +367,17 @@ func Test_CreateInput_Validate(t *testing.T) {
 		"MySQL URL": {
 			Input: CreateInput{Type: TypeMySQL, Name: "DB", URL: "mysql://user:pass@db.test:3306/oxynote"}, //nolint:gosec // static test credentials
 		},
+		"Settings the type does not take": {
+			Input: CreateInput{Type: TypePrometheus, Name: "Metrics", URL: "http://source.test", Settings: Settings(`{"index":"logs-*"}`)},
+			Err:   ErrInvalidSettings,
+		},
+		"Setting of white space only": {
+			Input: CreateInput{Type: TypeOpenSearch, Name: "Logs", URL: "http://opensearch.test", Settings: Settings(`{"index":" "}`)},
+			Err:   ErrInvalidSettings,
+		},
+		"OpenSearch settings": {
+			Input: CreateInput{Type: TypeOpenSearch, Name: "Logs", URL: "http://opensearch.test", Settings: Settings(`{"index":"logs-*","timeField":"ts"}`)},
+		},
 	}
 
 	for cn, c := range cc {
@@ -389,6 +425,7 @@ func Test_DataSource_ApplyUpdate(t *testing.T) {
 		Inp        UpdateInput
 		Name       string
 		URL        string
+		Settings   Settings
 		Creds      credentials.Credentials
 		Err        error
 	}{
@@ -436,14 +473,41 @@ func Test_DataSource_ApplyUpdate(t *testing.T) {
 			},
 			Err: assert.AnError,
 		},
-		"Successful update without any fields set": {
+		"Settings the type does not take": {
 			DataSource: &DataSource{
 				Type: TypePrometheus,
 				Name: "old",
 				URL:  "http://old.test",
 			},
-			Name: "old",
-			URL:  "http://old.test",
+			Inp: UpdateInput{
+				Settings: null.ValueFrom(Settings(`{"index":"logs-*"}`)),
+			},
+			Err: ErrInvalidSettings,
+		},
+		"Successful update of settings": {
+			DataSource: &DataSource{
+				Type:     TypeOpenSearch,
+				Name:     "old",
+				URL:      "http://old.test",
+				Settings: Settings(`{"index":"old-*","timeField":"ts"}`),
+			},
+			Inp: UpdateInput{
+				Settings: null.ValueFrom(Settings(`{"index":" new-* "}`)),
+			},
+			Name:     "old",
+			URL:      "http://old.test",
+			Settings: Settings(`{"index":" new-* "}`),
+		},
+		"Successful update without any fields set": {
+			DataSource: &DataSource{
+				Type:     TypeOpenSearch,
+				Name:     "old",
+				URL:      "http://old.test",
+				Settings: Settings(`{"index":"logs-*"}`),
+			},
+			Name:     "old",
+			URL:      "http://old.test",
+			Settings: Settings(`{"index":"logs-*"}`),
 		},
 		"Successful update of name and url": {
 			DataSource: &DataSource{
@@ -555,6 +619,7 @@ func Test_DataSource_ApplyUpdate(t *testing.T) {
 
 			assert.Equal(t, c.Name, res.Name)
 			assert.Equal(t, c.URL, res.URL)
+			assert.Equal(t, c.Settings, res.Settings)
 			assert.Equal(t, c.Creds, res.Credentials)
 			require.True(t, res.UpdatedAt.Valid)
 			assert.WithinDuration(t, timeutil.Now(), res.UpdatedAt.Time, time.Second)

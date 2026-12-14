@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/oxynote/oxynote/server/core/internal/datasource/credentials"
+	"github.com/oxynote/oxynote/server/core/pkg/strutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -63,7 +64,7 @@ func Test_httpClient_fetch(t *testing.T) {
 		},
 		"Endpoint not found": {
 			Handler: testutil.JSONHandler("/elsewhere", http.StatusOK, `{}`),
-			Err:     _errEndpointNotFound,
+			Err:     ErrEndpointNotFound,
 		},
 		"Redirect is not followed": {
 			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -73,11 +74,11 @@ func Test_httpClient_fetch(t *testing.T) {
 
 				http.Redirect(w, r, "/internal/admin", http.StatusFound)
 			}),
-			Err: _errRedirected,
+			Err: ErrRedirected,
 		},
 		"Rate limited": {
 			Handler: testutil.JSONHandler(_testPath, http.StatusTooManyRequests, `{"message":"too many requests"}`),
-			Err:     _errRateLimited,
+			Err:     ErrRateLimited,
 		},
 		"Server error": {
 			Handler: testutil.JSONHandler(_testPath, http.StatusGatewayTimeout, "request timed out\n"),
@@ -212,22 +213,6 @@ func Test_httpClient_doRequest(t *testing.T) {
 			URL: "http://127.0.0.1:1",
 			Err: assert.AnError,
 		},
-		"Answer over the size cap": {
-			Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				_, err := w.Write(bytes.Repeat([]byte("x"), _maxHTTPResponseSize+1))
-				assert.NoError(t, err)
-			}),
-			Err: ErrResponseTooLarge,
-		},
-		"Body cut short": {
-			Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("Content-Length", "10")
-
-				_, err := w.Write([]byte("abc"))
-				assert.NoError(t, err)
-			}),
-			Err: assert.AnError,
-		},
 		"Path prefix params and header reach the server": {
 			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				assert.Equal(t, http.MethodGet, r.Method)
@@ -280,6 +265,7 @@ func Test_httpClient_authClient(t *testing.T) {
 	cc := map[string]struct {
 		URL         string
 		Credentials credentials.Credentials
+		TokenScheme string
 
 		// TLS indicates whether the data source is served over TLS, with
 		// its own certificate as the credentials' CA.
@@ -314,6 +300,11 @@ func Test_httpClient_authClient(t *testing.T) {
 			Credentials: stubCredentials(`{"kind":"token","token":"secret"}`),
 			Auth:        "Bearer secret",
 		},
+		"Token credentials with a scheme": {
+			Credentials: stubCredentials(`{"kind":"token","token":"secret"}`),
+			TokenScheme: "ApiKey",
+			Auth:        "ApiKey secret",
+		},
 		// credentials holding only a CA certificate authenticate nobody.
 		"Only a CA certificate": {
 			TLS: true,
@@ -346,7 +337,7 @@ func Test_httpClient_authClient(t *testing.T) {
 				inp.CredentialsFunc = func() credentials.Credentials { return c.Credentials }
 			}
 
-			hc := &httpClient{inp: inp}
+			hc := &httpClient{inp: inp, tokenScheme: c.TokenScheme}
 
 			t.Cleanup(hc.transport.close)
 
@@ -366,6 +357,103 @@ func Test_httpClient_authClient(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, resp.Body.Close())
 			assert.Equal(t, c.Auth, auth.Load())
+		})
+	}
+}
+
+func Test_send(t *testing.T) {
+	cc := map[string]struct {
+		Handler http.Handler
+		Status  int
+		Body    string
+		Err     error
+	}{
+		"Unreachable server": {
+			Err: assert.AnError,
+		},
+		"Answer over the size cap": {
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, err := w.Write(bytes.Repeat([]byte("x"), _maxHTTPResponseSize+1))
+				assert.NoError(t, err)
+			}),
+			Err: ErrResponseTooLarge,
+		},
+		"Body cut short": {
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Length", "10")
+
+				_, err := w.Write([]byte("abc"))
+				assert.NoError(t, err)
+			}),
+			Err: assert.AnError,
+		},
+		"Answer at the size cap": {
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusTeapot)
+
+				_, err := w.Write(bytes.Repeat([]byte("x"), _maxHTTPResponseSize))
+				assert.NoError(t, err)
+			}),
+			Status: http.StatusTeapot,
+			Body:   strings.Repeat("x", _maxHTTPResponseSize),
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			url := "http://127.0.0.1:1"
+
+			if c.Handler != nil {
+				srv := httptest.NewServer(c.Handler)
+				t.Cleanup(srv.Close)
+
+				url = srv.URL
+			}
+
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, http.NoBody)
+			require.NoError(t, err)
+
+			status, body, err := send(&http.Client{}, req)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Status, status)
+			assert.Equal(t, c.Body, string(body))
+		})
+	}
+}
+
+func Test_statusError(t *testing.T) {
+	cc := map[string]struct {
+		Status int
+		Msg    string
+		Err    error
+	}{
+		"Refused login":            {Status: http.StatusUnauthorized, Err: ErrUnauthorized},
+		"Missing permission":       {Status: http.StatusForbidden, Err: ErrUnauthorized},
+		"Redirect":                 {Status: http.StatusFound, Err: ErrRedirected},
+		"Path that does not exist": {Status: http.StatusNotFound, Err: ErrEndpointNotFound},
+		"Rate limit":               {Status: http.StatusTooManyRequests, Err: ErrRateLimited},
+		"Server error":             {Status: http.StatusBadGateway, Err: ErrUnreachable},
+		"Query error":              {Status: http.StatusBadRequest, Msg: "bad", Err: NewInvalidQueryError("bad")},
+		"Query error over the size cap": {
+			Status: http.StatusBadRequest,
+			Msg:    strings.Repeat("x", _maxErrorMessageSize+1),
+			Err:    NewInvalidQueryError(strutil.Ellipsize(strings.Repeat("x", _maxErrorMessageSize+1), _maxErrorMessageSize)),
+		},
+		"Query error without a message": {Status: http.StatusBadRequest, Err: NewInvalidQueryError("the data source rejected the query")},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			testutil.AssertEqualError(t, c.Err, statusError(c.Status, c.Msg))
 		})
 	}
 }

@@ -192,6 +192,23 @@ func victoriaLogsAPIHandler() http.Handler {
 	return mux
 }
 
+// openSearchAPIHandler answers every OpenSearch read the logs client
+// makes, for the index logs.
+func openSearchAPIHandler() http.Handler {
+	respond := func(body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Write([]byte(body)) //nolint:errcheck,gosec // error provides no meaningful info
+		}
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/logs/_field_caps", respond(`{"indices":["logs"],"fields":{"@timestamp":{"date":{"aggregatable":true}},"app":{"keyword":{"aggregatable":true}}}}`))
+	mux.HandleFunc("/logs/_search", respond(`{"_shards":{"failed":0},"hits":{"hits":[{"_source":{"message":"started","app":"api"},"sort":[1704067200000]}]},`+
+		`"aggregations":{"volume":{"buckets":[]},"values":{"buckets":[{"key":"api","doc_count":1}]}}}`))
+
+	return mux
+}
+
 // prepLokiServer starts a fake Loki serving the provided handler, counting
 // in conns the connections clients open to it. Its cleanup also drops the
 // shared transport's keep-alive connections so goleak stays clean.
@@ -243,14 +260,20 @@ func prepManager(t *testing.T, store *StatusStoreMock) *Manager {
 func prepRunner(t *testing.T, typ Type, url string, store *StatusStoreMock) *runner {
 	t.Helper()
 
-	r, ok := prepManager(t, store).Runner(DataSource{
+	ds := DataSource{
 		ID:             xid.New(),
 		OrganizationID: "org",
 		Name:           "prod",
 		Type:           typ,
 		URL:            url,
 		Status:         processor.ConnectionStatusSuccess,
-	}).(*runner)
+	}
+
+	if typ == TypeOpenSearch {
+		ds.Settings = Settings(`{"index":"logs"}`)
+	}
+
+	r, ok := prepManager(t, store).Runner(ds).(*runner)
 	require.True(t, ok)
 
 	return r
@@ -823,37 +846,41 @@ func Test_Manager_newClient(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Type   Type
-		URL    string
-		Client ownedClient
-		Err    error
+		Type     Type
+		URL      string
+		Settings Settings
+		Client   ownedClient
+		Err      error
 	}{
-		"Prometheus":           {Type: TypePrometheus, Client: &processor.Prometheus{}},
-		"Demo Prometheus":      {Type: TypePrometheus, URL: demo.URL, Client: &demo.Client{}},
-		"Unknown demo source":  {Type: TypePrometheus, URL: demo.Scheme + "nope", Err: demo.ErrUnknownSource},
-		"PostgreSQL":           {Type: TypePostgreSQL, Client: &processor.PostgreSQL{}},
-		"Demo PostgreSQL":      {Type: TypePostgreSQL, URL: demo.URL, Err: _errNoDemo},
-		"Supabase":             {Type: TypeSupabase, Client: &processor.PostgreSQL{}},
-		"Demo Supabase":        {Type: TypeSupabase, URL: demo.URL, Err: _errNoDemo},
-		"MySQL":                {Type: TypeMySQL, Client: &processor.MySQL{}},
-		"Demo MySQL":           {Type: TypeMySQL, URL: demo.URL, Err: _errNoDemo},
-		"MariaDB":              {Type: TypeMariaDB, Client: &processor.MySQL{}},
-		"Demo MariaDB":         {Type: TypeMariaDB, URL: demo.URL, Err: _errNoDemo},
-		"Loki":                 {Type: TypeLoki, Client: &processor.Loki{}},
-		"Demo Loki":            {Type: TypeLoki, URL: demo.URL, Client: &demo.Client{}},
-		"Unknown demo Loki":    {Type: TypeLoki, URL: demo.Scheme + "nope", Err: demo.ErrUnknownSource},
-		"VictoriaLogs":         {Type: TypeVictoriaLogs, Client: &processor.VictoriaLogs{}},
-		"Demo VictoriaLogs":    {Type: TypeVictoriaLogs, URL: demo.URL, Err: _errNoDemo},
-		"VictoriaMetrics":      {Type: TypeVictoriaMetrics, Client: &processor.VictoriaMetrics{}},
-		"Demo VictoriaMetrics": {Type: TypeVictoriaMetrics, URL: demo.URL, Err: _errNoDemo},
-		"Unknown type":         {Type: Type("bogus"), Err: assert.AnError},
+		"Prometheus":                  {Type: TypePrometheus, Client: &processor.Prometheus{}},
+		"Demo Prometheus":             {Type: TypePrometheus, URL: demo.URL, Client: &demo.Client{}},
+		"Unknown demo source":         {Type: TypePrometheus, URL: demo.Scheme + "nope", Err: demo.ErrUnknownSource},
+		"PostgreSQL":                  {Type: TypePostgreSQL, Client: &processor.PostgreSQL{}},
+		"Demo PostgreSQL":             {Type: TypePostgreSQL, URL: demo.URL, Err: _errNoDemo},
+		"Supabase":                    {Type: TypeSupabase, Client: &processor.PostgreSQL{}},
+		"Demo Supabase":               {Type: TypeSupabase, URL: demo.URL, Err: _errNoDemo},
+		"MySQL":                       {Type: TypeMySQL, Client: &processor.MySQL{}},
+		"Demo MySQL":                  {Type: TypeMySQL, URL: demo.URL, Err: _errNoDemo},
+		"MariaDB":                     {Type: TypeMariaDB, Client: &processor.MySQL{}},
+		"Demo MariaDB":                {Type: TypeMariaDB, URL: demo.URL, Err: _errNoDemo},
+		"Loki":                        {Type: TypeLoki, Client: &processor.Loki{}},
+		"Demo Loki":                   {Type: TypeLoki, URL: demo.URL, Client: &demo.Client{}},
+		"Unknown demo Loki":           {Type: TypeLoki, URL: demo.Scheme + "nope", Err: demo.ErrUnknownSource},
+		"VictoriaLogs":                {Type: TypeVictoriaLogs, Client: &processor.VictoriaLogs{}},
+		"Demo VictoriaLogs":           {Type: TypeVictoriaLogs, URL: demo.URL, Err: _errNoDemo},
+		"VictoriaMetrics":             {Type: TypeVictoriaMetrics, Client: &processor.VictoriaMetrics{}},
+		"Demo VictoriaMetrics":        {Type: TypeVictoriaMetrics, URL: demo.URL, Err: _errNoDemo},
+		"OpenSearch":                  {Type: TypeOpenSearch, Settings: Settings(`{"index":"logs-*"}`), Client: &processor.OpenSearch{}},
+		"OpenSearch without an index": {Type: TypeOpenSearch, Err: ErrInvalidSettings},
+		"Demo OpenSearch":             {Type: TypeOpenSearch, URL: demo.URL, Err: _errNoDemo},
+		"Unknown type":                {Type: Type("bogus"), Err: assert.AnError},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			client, err := prepManager(t, nil).newClient(DataSource{Type: c.Type, URL: c.URL})
+			client, err := prepManager(t, nil).newClient(DataSource{Type: c.Type, URL: c.URL, Settings: c.Settings})
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -1247,6 +1274,13 @@ func Test_runner_Logs(t *testing.T) {
 			Type:    TypeVictoriaLogs,
 			Handler: victoriaLogsAPIHandler(),
 			Tests:   1,
+			Conns:   1,
+		},
+		// opensearch has no buildinfo, so its connection test is not
+		// counted.
+		"An OpenSearch data source hands out its client": {
+			Type:    TypeOpenSearch,
+			Handler: openSearchAPIHandler(),
 			Conns:   1,
 		},
 		"The demo answers as Loki": {

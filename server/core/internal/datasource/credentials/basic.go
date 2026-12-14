@@ -53,7 +53,7 @@ func (b Basic) Configured() map[string]bool {
 
 // Authorize sends the username and password as basic auth. Credentials
 // holding neither authenticate nobody.
-func (b Basic) Authorize(rt http.RoundTripper) http.RoundTripper {
+func (b Basic) Authorize(rt http.RoundTripper, _ string) http.RoundTripper {
 	if b.Username == "" && b.Password == "" {
 		return rt
 	}

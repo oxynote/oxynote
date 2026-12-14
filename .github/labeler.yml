@@ -199,6 +199,7 @@ data-sources:
           - server/core/internal/{server/internal/block,document/blockrun}/**
           - server/core/internal/document/metric*
           - server/core/internal/db/data_source*
+          - server/core/internal/db/migrations/*data_source*
           - server/auth-realtime/src/schema/{metric,log,trace}*
           - e2e/*/{logs,traces}*
 

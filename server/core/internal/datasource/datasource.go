@@ -81,6 +81,9 @@ const (
 
 	// TypeVictoriaMetrics represents a VictoriaMetrics data source.
 	TypeVictoriaMetrics Type = "victoriametrics"
+
+	// TypeOpenSearch represents an OpenSearch data source.
+	TypeOpenSearch Type = "opensearch"
 )
 
 // Type represents the type of the data source.
@@ -89,7 +92,7 @@ type Type string
 // Validate reports whether the type is a known one.
 func (ty Type) Validate() error {
 	switch ty {
-	case TypePrometheus, TypePostgreSQL, TypeSupabase, TypeMariaDB, TypeMySQL, TypeLoki, TypeVictoriaLogs, TypeVictoriaMetrics:
+	case TypePrometheus, TypePostgreSQL, TypeSupabase, TypeMariaDB, TypeMySQL, TypeLoki, TypeVictoriaLogs, TypeVictoriaMetrics, TypeOpenSearch:
 		return nil
 	default:
 		return ErrInvalidType
@@ -100,7 +103,7 @@ func (ty Type) Validate() error {
 // unknown type accepts none.
 func (ty Type) credentialsKinds() []credentials.Kind {
 	switch ty {
-	case TypePrometheus, TypeLoki, TypeVictoriaLogs, TypeVictoriaMetrics:
+	case TypePrometheus, TypeLoki, TypeVictoriaLogs, TypeVictoriaMetrics, TypeOpenSearch:
 		return []credentials.Kind{credentials.KindBasic, credentials.KindToken}
 	case TypePostgreSQL, TypeSupabase, TypeMariaDB, TypeMySQL:
 		return []credentials.Kind{credentials.KindBasic}
@@ -139,6 +142,9 @@ type DataSource struct {
 	// URL is the endpoint URL of the data source.
 	URL string `json:"url" db:"url"`
 
+	// Settings holds the options the data source's type reads.
+	Settings Settings `json:"settings" db:"settings"`
+
 	// Credentials holds the authentication credentials for the data source.
 	Credentials credentials.Credentials `json:"-" db:"credentials"`
 
@@ -168,6 +174,7 @@ func NewDataSource(ci CreateInput, organizationID string) (*DataSource, error) {
 		Type:           ci.Type,
 		Name:           ci.Name,
 		URL:            ci.URL,
+		Settings:       ci.Settings,
 		Credentials:    ci.Credentials,
 		Status:         processor.ConnectionStatusSuccess,
 		CreatedAt:      timeutil.Now(),
@@ -216,7 +223,8 @@ func (ds DataSource) Info() Info {
 
 // ApplyUpdate returns the data source with the input's changes. A new
 // name or URL is kept without the white space around it. It fails on an
-// input Validate refuses. The receiver is left untouched.
+// input Validate refuses, or on settings the type does not take. The
+// receiver is left untouched.
 func (ds DataSource) ApplyUpdate(ui UpdateInput) (DataSource, error) {
 	ui = ui.sanitize()
 
@@ -226,6 +234,14 @@ func (ds DataSource) ApplyUpdate(ui UpdateInput) (DataSource, error) {
 
 	if ui.Name.Valid {
 		ds.Name = ui.Name.String
+	}
+
+	if ui.Settings.Valid {
+		if err := ui.Settings.V.validate(ds.Type); err != nil {
+			return DataSource{}, err
+		}
+
+		ds.Settings = ui.Settings.V
 	}
 
 	// credentials belong to the endpoint they were entered for. A new URL
@@ -284,13 +300,17 @@ type CreateInput struct {
 	// URL is the endpoint URL of the data source.
 	URL string `json:"url"`
 
+	// Settings holds the options the data source's type reads.
+	Settings Settings `json:"settings"`
+
 	// Credentials holds the authentication credentials for the data source.
 	Credentials credentials.Credentials `json:"credentials"`
 }
 
 // Validate checks that the type is a known one, that the name, once
 // sanitized, is usable, that the URL, once sanitized, is not empty and
-// parses, and that the credentials can be read. A connection test does not
+// parses, that the type takes the settings, and that the credentials can
+// be read. A connection test does not
 // always read the credentials first: the demo data source passes without
 // them.
 func (ci CreateInput) Validate() error {
@@ -305,6 +325,10 @@ func (ci CreateInput) Validate() error {
 	}
 
 	if err := validateURL(sanitized.URL); err != nil {
+		return err
+	}
+
+	if err := sanitized.Settings.validate(sanitized.Type); err != nil {
 		return err
 	}
 
@@ -336,6 +360,10 @@ type UpdateInput struct {
 
 	// URL is the endpoint URL of the data source.
 	URL null.String `json:"url"`
+
+	// Settings holds the options the data source's type reads. When set, it
+	// replaces all of them.
+	Settings null.Value[Settings] `json:"settings"`
 
 	// Credentials holds the authentication credentials for the data source.
 	Credentials null.Value[credentials.UpdateInput] `json:"credentials"`

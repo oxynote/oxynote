@@ -1,0 +1,39 @@
+{
+ "took": 2,
+ "timed_out": false,
+ "_shards": {
+  "total": 3,
+  "successful": 2,
+  "skipped": 0,
+  "failed": 1,
+  "failures": [
+   {
+    "shard": 0,
+    "index": "lab-daily-2026.11.25",
+    "node": "17GlOSdBRvCyFVqalULs4Q",
+    "reason": {
+     "type": "query_shard_exception",
+     "reason": "Failed to parse query [level:(error]",
+     "index": "lab-daily-2026.11.25",
+     "index_uuid": "rpkszCFIQtesoUKx68Hq6A",
+     "caused_by": {
+      "type": "parse_exception",
+      "reason": "Cannot parse 'level:(error': Encountered \"<EOF>\" at line 1, column 12.\nWas expecting one of:\n    <AND> ...\n    <OR> ...\n    <NOT> ...\n    \"+\" ...\n    \"-\" ...\n    <BAREOPER> ...\n    \"(\" ...\n    \")\" ...\n    \"*\" ...\n    \"^\" ...\n    <QUOTED> ...\n    <TERM> ...\n    <FUZZY_SLOP> ...\n    <PREFIXTERM> ...\n    <WILDTERM> ...\n    <REGEXPTERM> ...\n    \"[\" ...\n    \"{\" ...\n    <NUMBER> ...\n    ",
+      "caused_by": {
+       "type": "parse_exception",
+       "reason": "Encountered \"<EOF>\" at line 1, column 12.\nWas expecting one of:\n    <AND> ...\n    <OR> ...\n    <NOT> ...\n    \"+\" ...\n    \"-\" ...\n    <BAREOPER> ...\n    \"(\" ...\n    \")\" ...\n    \"*\" ...\n    \"^\" ...\n    <QUOTED> ...\n    <TERM> ...\n    <FUZZY_SLOP> ...\n    <PREFIXTERM> ...\n    <WILDTERM> ...\n    <REGEXPTERM> ...\n    \"[\" ...\n    \"{\" ...\n    <NUMBER> ...\n    "
+      }
+     }
+    }
+   }
+  ]
+ },
+ "hits": {
+  "total": {
+   "value": 0,
+   "relation": "eq"
+  },
+  "max_score": null,
+  "hits": []
+ }
+}

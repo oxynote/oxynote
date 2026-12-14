@@ -363,6 +363,34 @@ func Test_TimeRange_VolumeStep(t *testing.T) {
 	}
 }
 
+func Test_TimeRange_VolumeBuckets(t *testing.T) {
+	cc := map[string]struct {
+		Range  TimeRange
+		Result VolumeBuckets
+	}{
+		"Range on bucket starts": {
+			Range:  TimeRange{From: time.Unix(60, 0), To: time.Unix(80, 0)},
+			Result: VolumeBuckets{Step: time.Second, First: 60, Last: 79},
+		},
+		"Range inside a second": {
+			Range:  TimeRange{From: time.Unix(60, 500), To: time.Unix(80, 500)},
+			Result: VolumeBuckets{Step: time.Second, First: 60, Last: 80},
+		},
+		"Range off bucket starts": {
+			Range:  TimeRange{From: time.Unix(90, 0), To: time.Unix(3690, 0)},
+			Result: VolumeBuckets{Step: time.Minute, First: 60, Last: 3660},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, c.Range.VolumeBuckets())
+		})
+	}
+}
+
 func Test_TimeRange_calculateInterval(t *testing.T) {
 	cc := map[string]struct {
 		TimeRange TimeRange
@@ -462,4 +490,19 @@ func Test_roundInterval(t *testing.T) {
 			assert.Equal(t, c.Result, roundInterval(c.Duration))
 		})
 	}
+}
+
+func Test_VolumeBuckets_StepSeconds(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, int64(60), VolumeBuckets{Step: time.Minute}.StepSeconds())
+}
+
+func Test_VolumeBuckets_Range(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, TimeRange{
+		From: time.Unix(60, 0).UTC(),
+		To:   time.Unix(240, 0).UTC(),
+	}, VolumeBuckets{Step: time.Minute, First: 60, Last: 180}.Range())
 }
