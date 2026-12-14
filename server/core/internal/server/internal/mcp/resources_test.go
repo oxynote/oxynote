@@ -300,8 +300,8 @@ func Test_Handler_readDocument(t *testing.T) {
 				},
 			},
 			Access: &toolsMock.AccessManager{
-				AllowsDocumentRoleFunc: func(context.Context, string, string, xid.ID, access.Role) error {
-					return errutil.ErrNotFound
+				FetchDocumentRoleFunc: func(context.Context, string, string, xid.ID) (access.Role, error) {
+					return access.RoleHidden, nil
 				},
 			},
 			Err:                          mcp.ResourceNotFoundError(resourceURI(docID, _stubDraftBranchID)),
@@ -341,7 +341,11 @@ func Test_Handler_readDocument(t *testing.T) {
 
 			am := c.Access
 			if am == nil {
-				am = &toolsMock.AccessManager{}
+				am = &toolsMock.AccessManager{
+					FetchDocumentRoleFunc: func(context.Context, string, string, xid.ID) (access.Role, error) {
+						return access.RoleViewer, nil
+					},
+				}
 			}
 
 			hdl := &Handler{log: slog.New(slog.DiscardHandler)}

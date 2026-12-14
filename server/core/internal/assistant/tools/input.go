@@ -228,6 +228,10 @@ type input struct {
 	// A call reads its branch in several steps, and they share one
 	// fetch.
 	branches map[xid.ID]*document.Document
+
+	// roles holds the roles this call has read, by document id. A call
+	// checks its document in several steps, and they share one lookup.
+	roles map[xid.ID]access.Role
 }
 
 // IsMember reports whether the user is still a member of the
@@ -360,7 +364,11 @@ func (i *input) FetchDocument(documentID xid.ID) (*document.Document, error) {
 // the document. A document hidden from them is unknown, like one that
 // does not exist.
 func (i *input) AllowsDocumentRole(documentID xid.ID, least access.Role) error {
-	err := i.access.AllowsDocumentRole(i.ctx, i.UserID(), i.orgID, documentID, least)
+	role, err := i.FetchDocumentRole(documentID)
+	if err == nil {
+		err = role.Allows(least)
+	}
+
 	if err != nil {
 		if errutil.IsNotFound(err) {
 			return i.unknownDocumentError(documentID)
@@ -681,7 +689,22 @@ func (i *input) FetchDocumentTree() (document.Summaries, error) {
 
 // FetchDocumentRole returns the role the user holds on the document.
 func (i *input) FetchDocumentRole(documentID xid.ID) (access.Role, error) {
-	return i.access.FetchDocumentRole(i.ctx, i.UserID(), i.orgID, documentID)
+	if role, ok := i.roles[documentID]; ok {
+		return role, nil
+	}
+
+	role, err := i.access.FetchDocumentRole(i.ctx, i.UserID(), i.orgID, documentID)
+	if err != nil {
+		return "", err
+	}
+
+	if i.roles == nil {
+		i.roles = map[xid.ID]access.Role{}
+	}
+
+	i.roles[documentID] = role
+
+	return role, nil
 }
 
 // FetchBranchesByDocument returns every branch of the organisation's
@@ -851,6 +874,10 @@ func (i *input) MoveDocument(doc *document.Document, parentID null.Value[xid.ID]
 	// roles the move may change. A document that inherits takes its new
 	// parent's maintainers.
 	if doc.ParentID != parentID {
+		// the move can change the rules the document and its subtree
+		// follow, so a role read before it no longer holds.
+		i.roles = nil
+
 		i.notifyTagTreeChange()
 		i.resetConnections(doc.ID)
 
