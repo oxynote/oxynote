@@ -1,4 +1,4 @@
-import { flushPromises } from "@vue/test-utils"
+import { enableAutoUnmount, flushPromises } from "@vue/test-utils"
 import { setResponseStatus } from "h3"
 import { afterEach, beforeEach, describe, it, vi } from "vitest"
 import { toast } from "vue-sonner"
@@ -41,6 +41,8 @@ vi.mock("vue-sonner", () => ({
 // the query cache, the vue-sonner module mock and the teleported menus are
 // app-wide state every mount in the file shares
 describe("<DocumentPanel>", { concurrent: false }, () => {
+	enableAutoUnmount(afterEach)
+
 	beforeEach(() => {
 		clearQueryCache()
 		clearTeleportedOverlays()

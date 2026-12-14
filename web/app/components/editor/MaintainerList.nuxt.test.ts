@@ -1,4 +1,8 @@
-import { flushPromises, type VueWrapper } from "@vue/test-utils"
+import {
+	enableAutoUnmount,
+	flushPromises,
+	type VueWrapper,
+} from "@vue/test-utils"
 import { afterEach, beforeEach, describe, it, vi } from "vitest"
 import MaintainerList from "./MaintainerList.vue"
 import {
@@ -46,6 +50,8 @@ function stackPictures(wrapper: VueWrapper): (string | undefined)[] {
 // the editor store, the auth cache and the websocket store are shared
 // app-wide, so these tests cannot interleave
 describe("<MaintainerList>", { concurrent: false }, () => {
+	enableAutoUnmount(afterEach)
+
 	beforeEach(() => {
 		clearTeleportedOverlays()
 		clearQueryCache()
