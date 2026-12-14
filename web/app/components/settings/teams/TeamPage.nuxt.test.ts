@@ -281,6 +281,10 @@ describe("<TeamPage>", { concurrent: false }, () => {
 		})
 
 		it("says you when you add yourself", async ({ expect }) => {
+			const groups = mockEndpoint("GET", "/api/access-groups", () => [
+				TEAM,
+				OTHER,
+			])
 			const calls = mockEndpoint("PUT", MEMBERS_URL, () => null)
 			const wrapper = await mountPage()
 			await openPicker(wrapper)
@@ -290,6 +294,7 @@ describe("<TeamPage>", { concurrent: false }, () => {
 
 			expect(calls).toHaveLength(1)
 			expect.soft(calls[0]?.body).toEqual({ userIds: ["u2", "u3", "u1"] })
+			expect.soft(groups).toHaveLength(2)
 			expect.soft(raisedToasts()).toMatchObject([
 				{
 					type: "success",
@@ -299,7 +304,7 @@ describe("<TeamPage>", { concurrent: false }, () => {
 		})
 
 		it("says you when you remove yourself", async ({ expect }) => {
-			mockEndpoint("GET", "/api/access-groups", () => [
+			const groups = mockEndpoint("GET", "/api/access-groups", () => [
 				{ ...TEAM, userIds: ["u1", "u2"] },
 				OTHER,
 			])
@@ -313,6 +318,7 @@ describe("<TeamPage>", { concurrent: false }, () => {
 
 			expect(calls).toHaveLength(1)
 			expect.soft(calls[0]?.body).toEqual({ userIds: ["u2"] })
+			expect.soft(groups).toHaveLength(2)
 			expect.soft(raisedToasts()).toMatchObject([
 				{
 					type: "success",

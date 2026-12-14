@@ -888,6 +888,46 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		expect(showToastMessageMock).not.toHaveBeenCalled()
 	})
 
+	it("warns once a later reconnect reads the role after a failed read", async ({
+		expect,
+	}) => {
+		seedAuthOrganization(organization("member"))
+		mockAuthEndpoint(
+			"organization/get-full-organization",
+			() => organization("member"),
+			"GET",
+		)
+		seedQueryData(["documents", "tree"], [treeElement("editor")])
+		let treeFails = true
+		const treeReads = mockEndpoint("GET", "/api/documents/tree", () => {
+			if (treeFails) {
+				throw createError({ status: 500 })
+			}
+
+			return [treeElement("editor")]
+		})
+		await mountContainer()
+		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "read-write" })
+		await nextTick()
+		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
+		await settleMutations()
+		expect(showToastMessageMock).not.toHaveBeenCalled()
+		treeFails = false
+
+		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
+		await settleMutations()
+
+		// the failed read is sent twice, because a failed GET is retried once
+		expect(treeReads).toHaveLength(3)
+		expect(showToastMessageMock).toHaveBeenCalledTimes(1)
+		expect(showToastMessageMock).toHaveBeenCalledWith(
+			"warning",
+			t("editor.readonly-error.title"),
+			t("editor.readonly-error.description"),
+			expect.objectContaining({ label: t("editor.reload-page") }),
+		)
+	})
+
 	it("reads the role again once a connection comes back", async ({
 		expect,
 	}) => {

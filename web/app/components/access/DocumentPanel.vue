@@ -352,15 +352,7 @@ async function fillRoles(grant: DocumentGrant) {
 	const name = subjectName(grant)
 
 	await save(
-		grants.value.map((g) =>
-			g === grant
-				? {
-						...g,
-						role: missing.admin ? "admin" : g.role,
-						maintainer: g.maintainer || missing.maintainer,
-					}
-				: g,
-		),
+		grants.value.map((g) => (g === grant ? fillGrant(g, missing) : g)),
 		!missing.admin
 			? maintainerToast(grant.subject, name, true)
 			: isSelf(grant.subject)
@@ -371,6 +363,22 @@ async function fillRoles(grant: DocumentGrant) {
 					? t("access.page.toasts.admin-and-maintainer", { name: name })
 					: t("access.page.toasts.granted.admin", { name: name }),
 	)
+}
+
+// a team made maintainer as a whole lists no one, because core refuses a
+// team that is both
+function fillGrant(
+	grant: DocumentGrant,
+	missing: { admin: boolean; maintainer: boolean },
+): DocumentGrant {
+	const filled = {
+		...grant,
+		role: missing.admin ? ("admin" as const) : grant.role,
+	}
+
+	return missing.maintainer
+		? withListedMaintainers({ ...filled, maintainer: true }, [])
+		: filled
 }
 
 async function changePersonMaintainer(

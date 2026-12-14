@@ -21,9 +21,8 @@ interface BranchProviderEntry {
 }
 
 let unsubWsHooksChange: (() => void) | null | undefined = null
-// the reads of the roles that a reconnect started, true once both
-// succeeded. It is resolved while there is none.
-let roleRead: Promise<boolean> = Promise.resolve(true)
+// the read-only warning shows once until the connection may write again
+let readOnlyWarned = false
 
 // a document the realtime service keeps refusing under a valid session
 // gets this many reconnects before the reader is told.
@@ -119,6 +118,9 @@ const targetBranchProvider = computed<BranchProviderEntry | null>(() => {
 	return bid ? (branchProviders.get(bid) ?? null) : null
 })
 
+// the reads of the roles that a reconnect started, true once both
+// succeeded. It is resolved while there is none.
+const roleRead = shallowRef<Promise<boolean>>(Promise.resolve(true))
 const nameEditor = ref<Editor | null>(null)
 const contentEditor = ref<Editor | null>(null)
 
@@ -314,13 +316,19 @@ watchImmediate(
 	},
 )
 
-watch(unexpectedReadOnly, async (readOnly, _, onCleanup) => {
+watch([unexpectedReadOnly, roleRead], async ([readOnly], _, onCleanup) => {
 	if (!readOnly) {
+		readOnlyWarned = false
+
 		return
 	}
 
-	// a branch switch while the wait below runs starts a second wait. Only
-	// the latest one may warn.
+	if (readOnlyWarned) {
+		return
+	}
+
+	// a branch switch or a new role read while the wait below runs starts a
+	// second wait. Only the latest one may warn.
 	const latest = new AbortController()
 	onCleanup(() => {
 		latest.abort()
@@ -329,19 +337,14 @@ watch(unexpectedReadOnly, async (readOnly, _, onCleanup) => {
 	// a demoted user's connection comes back read-only before the role
 	// reads that its reconnect started have answered. So the warning waits
 	// for them, and shows only if the user may still edit. A failed read
-	// keeps the old role, so it shows no warning. Another reconnect can
-	// replace the read while it runs, so wait for the latest.
-	let read: Promise<boolean>
-	let rolesRead: boolean
-	do {
-		read = roleRead
-		rolesRead = await read
-	} while (read !== roleRead)
-
+	// keeps the old role, so it shows no warning. The next reconnect reads
+	// again and may warn then.
+	const rolesRead = await roleRead.value
 	if (latest.signal.aborted || !rolesRead || !unexpectedReadOnly.value) {
 		return
 	}
 
+	readOnlyWarned = true
 	showToastMessage(
 		"warning",
 		t("editor.readonly-error.title"),
@@ -463,7 +466,7 @@ function createBranchProvider(
 			// a role change drops the user's connections, and each one comes
 			// back under the new role. So a reconnect reads both roles again.
 			if (authenticated) {
-				roleRead = Promise.all([
+				roleRead.value = Promise.all([
 					fetchOrganization.refetch(),
 					fetchDocumentTree.refetch(),
 				]).then((states) => states.every((state) => state.status === "success"))

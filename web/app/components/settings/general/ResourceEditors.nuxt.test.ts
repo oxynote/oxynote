@@ -211,6 +211,8 @@ describe("<ResourceEditors>", { concurrent: false }, () => {
 					title: t("settings.workspace.editors.tags.self-removed"),
 				}),
 			])
+			expect.soft(api.resourceReads).toHaveLength(2)
+			expect.soft(api.groupReads).toHaveLength(1)
 		})
 
 		it("shows the saved list again and says so when the change fails", async ({

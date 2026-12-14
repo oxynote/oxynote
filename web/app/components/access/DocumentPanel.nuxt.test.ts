@@ -384,6 +384,32 @@ describe("<DocumentPanel>", { concurrent: false }, () => {
 		])
 	})
 
+	it("drops the people a team lists who left when it makes the team maintainer", async ({
+		expect,
+	}) => {
+		const api = mockRules(makeRules([teamGrant("admin", false, ["u9"])]))
+		const wrapper = await mountPanel()
+		await openRoleMenu(wrapper, "Platform")
+
+		menuItem(t("access.page.fill-roles.maintainer")).click()
+		await settleMutations()
+
+		expect.soft(api.updates).toEqual([
+			{
+				query: {},
+				body: { everyone: "editor", grants: [teamGrant("admin", true, [])] },
+			},
+		])
+		expect.soft(raisedToasts()).toEqual([
+			expect.objectContaining({
+				type: "success",
+				title: t("access.page.toasts.team-maintainer-added", {
+					name: "Platform",
+				}),
+			}),
+		])
+	})
+
 	it("leaves only the missing roles to change in a grant's menu", async ({
 		expect,
 	}) => {
