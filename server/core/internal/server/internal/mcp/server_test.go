@@ -64,10 +64,9 @@ func Test_Handler_server(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Scopes                 []string
-		Names                  []string
-		Check                  func(t *testing.T, defs map[string]map[string]any)
-		FetchDocumentTreeCalls int
+		Scopes []string
+		Names  []string
+		Check  func(t *testing.T, defs map[string]map[string]any)
 	}{
 		"No scopes lists nothing": {
 			Scopes: []string{},
@@ -109,16 +108,14 @@ func Test_Handler_server(t *testing.T) {
 				require.True(t, ok)
 				assert.NotContains(t, schema, "required")
 			},
-			FetchDocumentTreeCalls: 1,
 		},
 		"Write scope lists the write tools": {
 			Scopes: []string{ScopeDocumentWrite},
 			Names:  _writeToolNames,
 		},
 		"Both document scopes list every document and tag tool and no data-source tool": {
-			Scopes:                 []string{ScopeDocumentRead, ScopeDocumentWrite},
-			Names:                  slices.Concat(_readToolNames, _writeToolNames),
-			FetchDocumentTreeCalls: 1,
+			Scopes: []string{ScopeDocumentRead, ScopeDocumentWrite},
+			Names:  slices.Concat(_readToolNames, _writeToolNames),
 		},
 		// a data-source tool reaches the wire as a read that reaches
 		// outside Oxynote.
@@ -148,14 +145,12 @@ func Test_Handler_server(t *testing.T) {
 			},
 		},
 		"Every scope lists every tool": {
-			Scopes:                 []string{ScopeDocumentRead, ScopeDocumentWrite, ScopeDataSourceRead},
-			Names:                  slices.Concat(_readToolNames, _writeToolNames, _dataSourceToolNames),
-			FetchDocumentTreeCalls: 1,
+			Scopes: []string{ScopeDocumentRead, ScopeDocumentWrite, ScopeDataSourceRead},
+			Names:  slices.Concat(_readToolNames, _writeToolNames, _dataSourceToolNames),
 		},
 		"Read and data-source scopes list both groups": {
-			Scopes:                 []string{ScopeDocumentRead, ScopeDataSourceRead},
-			Names:                  slices.Concat(_readToolNames, _dataSourceToolNames),
-			FetchDocumentTreeCalls: 1,
+			Scopes: []string{ScopeDocumentRead, ScopeDataSourceRead},
+			Names:  slices.Concat(_readToolNames, _dataSourceToolNames),
 		},
 	}
 
@@ -212,12 +207,8 @@ func Test_Handler_server(t *testing.T) {
 				assert.Equal(t, activity.MCPActor("user1", "client1"), call.Actor)
 			}
 
-			calls := db.FetchDocumentTreeCalls()
-			require.Len(t, calls, c.FetchDocumentTreeCalls)
-
-			for _, call := range calls {
-				assert.Equal(t, "org1", call.OrganizationID)
-			}
+			// listing the tools reads no document, whatever the scopes.
+			assert.Empty(t, db.FetchDocumentTreeCalls())
 		})
 	}
 }

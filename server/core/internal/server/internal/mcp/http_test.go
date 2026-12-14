@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"net"
@@ -14,9 +15,11 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/jarcoal/httpmock"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 	toolsMock "github.com/oxynote/oxynote/server/core/internal/assistant/tools/_mock"
 	"github.com/oxynote/oxynote/server/core/internal/document"
@@ -254,6 +257,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 		SessionCalls           int
 		ToolSetCalls           int
 		FetchDocumentTreeCalls int
+		BodyRead               bool
 	}{
 		"Missing bearer token": {
 			Session: stubSession(t, []string{ScopeDocumentRead}),
@@ -311,9 +315,9 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 				assert.Contains(t, instructions, "Oxynote")
 				assert.Contains(t, instructions, "## Content")
 			},
-			SessionCalls:           1,
-			ToolSetCalls:           1,
-			FetchDocumentTreeCalls: 1,
+			BodyRead:     true,
+			SessionCalls: 1,
+			ToolSetCalls: 1,
 		},
 		"Successful initialize on a loopback listener behind a proxy": {
 			Session: stubSession(t, []string{ScopeDocumentRead}),
@@ -338,6 +342,31 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 				require.True(t, ok)
 				assert.Equal(t, "oxynote", info["name"])
 			},
+			BodyRead:     true,
+			SessionCalls: 1,
+			ToolSetCalls: 1,
+		},
+		// only the resource list reads the document tree.
+		"Successful resource list": {
+			Session: stubSession(t, []string{ScopeDocumentRead}),
+			Header: http.Header{
+				"Content-Type":  {"application/json"},
+				"Accept":        {"application/json, text/event-stream"},
+				"Authorization": {"Bearer tok"},
+			},
+			Body: `{"jsonrpc":"2.0","id":1,"method":"resources/list","params":{}}`,
+			Code: http.StatusOK,
+			Check: func(t *testing.T, rec *httptest.ResponseRecorder) {
+				t.Helper()
+
+				payload := ssePayload(t, rec.Body.String())
+				require.NotNil(t, payload)
+
+				result, ok := payload["result"].(map[string]any)
+				require.True(t, ok, "payload: %v", payload)
+				assert.Contains(t, result, "resources")
+			},
+			BodyRead:               true,
 			SessionCalls:           1,
 			ToolSetCalls:           1,
 			FetchDocumentTreeCalls: 1,
@@ -365,7 +394,8 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 
 			ctx, cancel := context.WithCancel(t.Context())
 
-			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "http://test.com/", strings.NewReader(c.Body))
+			body := &readTracker{Reader: strings.NewReader(c.Body)}
+			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "http://test.com/", body)
 			maps.Copy(req.Header, c.Header)
 
 			if c.LocalAddr != nil {
@@ -390,6 +420,86 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 			}
 
 			assert.Len(t, db.FetchDocumentTreeCalls(), c.FetchDocumentTreeCalls)
+
+			// a request without a valid token is refused before its body is read.
+			assert.Equal(t, c.BodyRead, body.read.Load())
+		})
+	}
+}
+
+// readTracker records whether its reader was read.
+type readTracker struct {
+	io.Reader
+
+	read atomic.Bool
+}
+
+func (r *readTracker) Read(p []byte) (int, error) {
+	r.read.Store(true)
+
+	return r.Reader.Read(p)
+}
+
+func Test_listsResources(t *testing.T) {
+	t.Parallel()
+
+	// the body is past the transport's limit with the method in reach,
+	// so only the transport's own refusal answers it.
+	large := `{"jsonrpc":"2.0","id":1,"method":"resources/list","params":{"pad":"` +
+		strings.Repeat("a", int(mcp.DefaultMaxRequestBodyBytes)) + `"}}`
+
+	cc := map[string]struct {
+		Body   io.Reader
+		Result bool
+		Rest   string
+		Err    error
+	}{
+		"Error returned by the body": {
+			Body: iotest.ErrReader(assert.AnError),
+			Err:  assert.AnError,
+		},
+		"Body that is not JSON": {
+			Body: strings.NewReader("{"),
+			Rest: "{",
+		},
+		"Tool call": {
+			Body: strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{}}`),
+			Rest: `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{}}`,
+		},
+		"Resource list": {
+			Body:   strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"resources/list","params":{}}`),
+			Result: true,
+			Rest:   `{"jsonrpc":"2.0","id":1,"method":"resources/list","params":{}}`,
+		},
+		"Batch that lists the resources": {
+			Body:   strings.NewReader(`[{"jsonrpc":"2.0","id":1,"method":"tools/list"},{"jsonrpc":"2.0","id":2,"method":"resources/list"}]`),
+			Result: true,
+			Rest:   `[{"jsonrpc":"2.0","id":1,"method":"tools/list"},{"jsonrpc":"2.0","id":2,"method":"resources/list"}]`,
+		},
+		"Body past the transport limit": {
+			Body: strings.NewReader(large),
+			Rest: large,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://test.com/", c.Body)
+
+			assert.Equal(t, c.Result, listsResources(req))
+
+			// the transport still reads the whole body.
+			rest, err := io.ReadAll(req.Body)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Rest, string(rest))
+			assert.NoError(t, req.Body.Close())
 		})
 	}
 }

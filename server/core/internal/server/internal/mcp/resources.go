@@ -16,15 +16,17 @@ import (
 // JSON the get_document tool produces.
 const _documentMIMEType = "application/json"
 
-// addResources registers the documents the user can view as MCP resources,
-// plus the URI template that names them. Reading a resource goes
-// through the same read tool the assistant uses, so the body is exactly
-// the shape the model already knows.
+// addResources registers the URI template that names the documents and,
+// when the request lists the resources, the documents the user can view
+// as MCP resources. Reading a resource goes through the same read tool
+// the assistant uses, so the body is exactly the shape the model
+// already knows.
 func (h *Handler) addResources(
 	ctx context.Context,
 	srv *mcp.Server,
 	session Session,
 	set *tools.Set,
+	lists bool,
 ) {
 	read := h.readDocument(set)
 
@@ -35,6 +37,12 @@ func (h *Handler) addResources(
 		MIMEType:    _documentMIMEType,
 		URITemplate: _resourceURITemplate,
 	}, read)
+
+	// the template alone resolves a read, so any other request skips the
+	// queries the list needs.
+	if !lists {
+		return
+	}
 
 	tree, err := h.db.FetchDocumentTree(ctx, session.OrganizationID)
 	if err != nil {

@@ -16,14 +16,12 @@ import (
 // build, which keeps the tool list and the resource list in step with
 // the token and the document tree.
 //
-// The cost of that is one FetchDocumentTree query per request holding
-// the read scope, whatever the request turns out to be — the transport
-// builds the server before it parses the JSON-RPC body, so there is no
-// method to branch on here. Registering the resources later, from a
-// receiving middleware, would scope the query to resources/list but
-// would also make AddResource fire inside a live session, where it
-// schedules a resources/list_changed notification the client never
-// asked for. One indexed query is the cheaper trade.
+// The transport builds the server before it parses the JSON-RPC body,
+// so ServeHTTP peeks at the body and only a resources/list request
+// fetches the document tree and the roles. The resources are still
+// added before the session starts: added inside a live session, each
+// one would schedule a resources/list_changed notification the client
+// never asked for.
 func (h *Handler) server(r *http.Request) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{
 		Name:    "oxynote",
@@ -66,7 +64,8 @@ func (h *Handler) server(r *http.Request) *mcp.Server {
 	}
 
 	if slices.Contains(session.Scopes, ScopeDocumentRead) {
-		h.addResources(r.Context(), srv, session, set)
+		lists, _ := r.Context().Value(_contextKeyListsResources).(bool)
+		h.addResources(r.Context(), srv, session, set, lists)
 	}
 
 	return srv
