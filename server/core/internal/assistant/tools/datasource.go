@@ -150,7 +150,7 @@ func (getDataSourceMetadata) Info() Info {
 	return Info{
 		Name:        NameGetDataSourceMetadata,
 		Traits:      Traits{Group: GroupDataSources, DataSource: true},
-		Description: "Describe what a data source holds. Prometheus and VictoriaMetrics give each metric with its type, help and unit. Loki gives the labels its logs carried over the last hour, and list_log_fields with a query finds the rest. VictoriaLogs and OpenSearch give all their fields. SQL gives {default_schema, tables: {table: [columns]}}. Read it before writing a query, so the names in it are real.",
+		Description: "Describe what a data source holds. Prometheus and VictoriaMetrics give each metric with its type, help and unit. Loki gives the labels its logs carried over the last hour, and list_log_fields with a query finds the rest. VictoriaLogs and OpenSearch give every field. SQL gives {default_schema, tables: {table: [columns]}}. Read it before writing a query, so the names in it are real.",
 		Properties:  map[string]any{"data_source_id": map[string]any{"type": "string", "description": _dataSourceIDDescription}},
 		Required:    []string{"data_source_id"},
 	}
@@ -449,11 +449,11 @@ func (listLogFields) Info() Info {
 	return Info{
 		Name:        NameListLogFields,
 		Traits:      Traits{Group: GroupDataSources, DataSource: true},
-		Description: "List the field names the logs of a Loki, VictoriaLogs or OpenSearch data source carry. With field, it lists that field's values instead, counted when the source counts them. Without query Loki gives only labels and their values. A query narrows the values to the logs it matches. On Loki and VictoriaLogs it also narrows the field list and adds the logs' other fields. Use it to find what a log query should filter on. In LogsQL, filter a field as level:=\"error\". In the Lucene syntax OpenSearch reads, filter a field as level:error, and bare words search the message. In LogQL, a filter on a field parsed from a log needs a parser stage first: | json for JSON logs, | logfmt for key=value logs. detected_level and other structured metadata need no parser, but they are not labels, so filter them after the selector, as in | detected_level=\"error\".",
+		Description: "List the field names the logs of a Loki, VictoriaLogs or OpenSearch data source carry. With field, it lists that field's values instead, counted when the source counts them. Without query Loki gives only labels and their values. A query narrows the values to the logs it matches. On Loki and VictoriaLogs it also narrows the names and adds their other fields. Use it to find what a log query should filter on. Filter a field as level:=\"error\" in LogsQL and as level:error in Lucene, where bare words search the message. In LogQL, a filter on a field parsed from a log needs a parser stage first: | json for JSON logs, | logfmt for key=value logs. detected_level and other structured metadata need no parser, but they are not labels, so filter them after the selector, as in | detected_level=\"error\".",
 		Properties: map[string]any{
 			"data_source_id": map[string]any{"type": "string", "description": _dataSourceIDDescription},
 			"field":          map[string]any{"type": "string", "description": "A field, such as detected_level, whose values to list."},
-			"query":          map[string]any{"type": "string", "description": "A LogQL query, such as {app=\"api\"}, a LogsQL query, such as app:=\"api\", or a Lucene query, such as app:api, whose logs to read the fields from."},
+			"query":          map[string]any{"type": "string", "description": "A LogQL, LogsQL or Lucene query, such as {app=\"api\"}, app:=\"api\" or app:api, whose logs to read the fields from."},
 			"from":           _timeRangeProps["from"],
 			"to":             _timeRangeProps["to"],
 		},
@@ -553,7 +553,7 @@ func (queryDataSource) Info() Info {
 			"chart_type": map[string]any{
 				"type":        "string",
 				"enum":        []processor.ChartType{processor.ChartTypeLine, processor.ChartTypeBar, processor.ChartTypeGauge},
-				"description": "The chart to check the query against. Leave it out for the values themselves. Not for Loki, VictoriaLogs or OpenSearch.",
+				"description": "The chart to check the query against. Leave it out for the values themselves. Not for logs.",
 			},
 			"from": _timeRangeProps["from"],
 			"to":   _timeRangeProps["to"],
