@@ -383,11 +383,13 @@ function selectIcon(v: string) {
 
 async function executeReviewableAction() {
 	const action = processedReviewableAction.value
+	const targetBranchId = editorStore.targetBranchId
+
 	if (
 		!action ||
 		!editorStore.activeDocumentId ||
 		!editorStore.activeBranchId ||
-		!editorStore.targetBranchId
+		!targetBranchId
 	) {
 		return
 	}
@@ -396,6 +398,17 @@ async function executeReviewableAction() {
 	await delay(300) // small delay to show loading state
 
 	// TODO make editor read only during loading (styles shouldn't changed)
+
+	// the target selector stays usable during the delay. A changed
+	// target cancels the merge.
+	if (
+		action === ReviewableAction.Merge &&
+		editorStore.targetBranchId !== targetBranchId
+	) {
+		reviewableActionLoading.value = false
+
+		return
+	}
 
 	switch (action) {
 		case ReviewableAction.ApproveUnapprove: {
@@ -429,7 +442,7 @@ async function executeReviewableAction() {
 				await mergeDocumentBranches.mutateAsync({
 					docId: editorStore.activeDocumentId,
 					fromBranchId: editorStore.activeBranchId,
-					toBranchId: editorStore.targetBranchId,
+					toBranchId: targetBranchId,
 				})
 				emit("branch-merged", false)
 				showToastMessage(

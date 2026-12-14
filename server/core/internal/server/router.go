@@ -361,7 +361,6 @@ func (s *Server) router() chi.Router { //nolint:maintidx // a flat route table g
 
 	r.Route("/documents", func(sr chi.Router) {
 		sr.Get("/search", s.handlers.document.SearchDocuments)
-		sr.Get("/search/legacy", s.handlers.document.SearchDocumentsLegacy)
 		sr.Get("/recent", s.handlers.document.FetchRecentlyViewedDocuments)
 		sr.Post("/", s.handlers.document.CreateDocument)
 		sr.Post("/import", s.handlers.document.ImportDocuments)

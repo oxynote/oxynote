@@ -204,8 +204,8 @@ function fieldNameText(node: SyntaxNode, text: string) {
 }
 
 // the query whose logs a lookup at node should read. In a pipe, that is
-// everything before the pipe. Before the first pipe, it is the stream
-// filter, when every log has to match it.
+// everything before the pipe. Before the first pipe, it is the other
+// filters that every log has to match, joined with and.
 function lookupScope(node: SyntaxNode, text: string) {
 	const root = closest(node, "Subquery", "Query")
 	if (!root) {
@@ -226,9 +226,25 @@ function lookupScope(node: SyntaxNode, text: string) {
 		return text.slice(start, pipe).trim()
 	}
 
-	const stream = root.getChild("AndFilter")?.getChild("StreamFilter")
+	const and = root.getChild("AndFilter")
+	if (!and || node.from < and.from || node.to > and.to) {
+		return undefined
+	}
 
-	return stream ? text.slice(stream.from, stream.to) : undefined
+	// every filter of the and except the one that holds node
+	const others: string[] = []
+
+	for (let c = and.firstChild; c; c = c.nextSibling) {
+		if (
+			c.name !== "LogicOperator" &&
+			c.name !== "LineComment" &&
+			(node.from < c.from || node.to > c.to)
+		) {
+			others.push(text.slice(c.from, c.to))
+		}
+	}
+
+	return others.length ? others.join(" and ") : undefined
 }
 
 // the other complete matchers of a stream filter. They narrow the values

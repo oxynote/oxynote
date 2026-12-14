@@ -2,7 +2,6 @@ package search
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -26,10 +25,6 @@ const (
 	// searches holds, surrounding spaces excluded. Shorter terms match
 	// too much of the dictionary to rank.
 	_minPagedQueryLength = 2
-
-	// _searchResultLimit caps the number of hits the search endpoint
-	// returns.
-	_searchResultLimit = 30
 
 	// _searchTimeout bounds one search request.
 	_searchTimeout = 10 * time.Second
@@ -138,35 +133,10 @@ func validatePagedQuery(q string) error {
 	return ValidateQuery(q)
 }
 
-// SearchDocuments searches the organization's entries in the filter's
-// documents and returns them as the search endpoint's JSON: the matched
-// terms wrapped in mark tags and the text cropped to a fragment around
-// the best match.
-func (i *Index) SearchDocuments(ctx context.Context, organizationID, q string, df DocumentFilter) ([]byte, error) {
-	blocks, err := i.search(ctx, organizationID, q, df, _searchResultLimit, true)
-	if err != nil {
-		return nil, err
-	}
-
-	data, err := json.Marshal(blocks)
-	if err != nil {
-		return nil, fmt.Errorf("marshaling search results: %w", err)
-	}
-
-	return data, nil
-}
-
-// SearchDocumentBlocks returns the raw matching blocks for the query,
-// scoped to the organization and the filter's documents. Unlike
-// SearchDocuments it returns plain block values (no highlight markup or
-// cropping) so callers, the AI assistant's search tool, can consume the
-// text directly.
+// SearchDocumentBlocks returns at most limit blocks matching the query,
+// scoped to the organization and the filter's documents. The text is
+// plain, with no highlight markup or cropping.
 func (i *Index) SearchDocumentBlocks(ctx context.Context, organizationID, q string, df DocumentFilter, limit int) ([]Block, error) {
-	return i.search(ctx, organizationID, q, df, limit, false)
-}
-
-// search runs the query and decodes the hits.
-func (i *Index) search(ctx context.Context, organizationID, q string, df DocumentFilter, limit int, highlight bool) ([]Block, error) {
 	if err := ValidateQuery(q); err != nil {
 		return nil, err
 	}
@@ -179,11 +149,6 @@ func (i *Index) search(ctx context.Context, organizationID, q string, df Documen
 	req := bleve.NewSearchRequestOptions(df.restrict(i.query(organizationID, q)), limit, 0, false)
 	req.Fields = []string{"*"}
 
-	if highlight {
-		req.Highlight = bleve.NewHighlightWithStyle(_highlighterName)
-		req.Highlight.AddField(_fieldText)
-	}
-
 	res, err := i.idx.SearchInContext(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("searching documents: %w", err)
@@ -195,12 +160,6 @@ func (i *Index) search(ctx context.Context, organizationID, q string, df Documen
 		b, err := i.decodeHit(hit.ID, hit.Fields)
 		if err != nil {
 			return nil, err
-		}
-
-		// a hit reached only through a synonym has no matched term of its
-		// own to fragment around, so it keeps its full text.
-		if fragments := hit.Fragments[_fieldText]; highlight && len(fragments) != 0 {
-			b.Text = fragments[0]
 		}
 
 		blocks = append(blocks, b)

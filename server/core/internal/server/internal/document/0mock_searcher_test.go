@@ -23,9 +23,6 @@ var _ Searcher = &SearcherMock{}
 //			SearchBranchFunc: func(ctx context.Context, bq search.BranchQuery) (search.BranchPage, error) {
 //				panic("mock out the SearchBranch method")
 //			},
-//			SearchDocumentsFunc: func(ctx context.Context, organizationID string, query string, df search.DocumentFilter) ([]byte, error) {
-//				panic("mock out the SearchDocuments method")
-//			},
 //			SearchGroupsFunc: func(ctx context.Context, gq search.GroupQuery) (search.GroupPage, error) {
 //				panic("mock out the SearchGroups method")
 //			},
@@ -39,9 +36,6 @@ type SearcherMock struct {
 	// SearchBranchFunc mocks the SearchBranch method.
 	SearchBranchFunc func(ctx context.Context, bq search.BranchQuery) (search.BranchPage, error)
 
-	// SearchDocumentsFunc mocks the SearchDocuments method.
-	SearchDocumentsFunc func(ctx context.Context, organizationID string, query string, df search.DocumentFilter) ([]byte, error)
-
 	// SearchGroupsFunc mocks the SearchGroups method.
 	SearchGroupsFunc func(ctx context.Context, gq search.GroupQuery) (search.GroupPage, error)
 
@@ -54,17 +48,6 @@ type SearcherMock struct {
 			// Bq is the bq argument value.
 			Bq search.BranchQuery
 		}
-		// SearchDocuments holds details about calls to the SearchDocuments method.
-		SearchDocuments []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-			// Query is the query argument value.
-			Query string
-			// Df is the df argument value.
-			Df search.DocumentFilter
-		}
 		// SearchGroups holds details about calls to the SearchGroups method.
 		SearchGroups []struct {
 			// Ctx is the ctx argument value.
@@ -73,9 +56,8 @@ type SearcherMock struct {
 			Gq search.GroupQuery
 		}
 	}
-	lockSearchBranch    sync.RWMutex
-	lockSearchDocuments sync.RWMutex
-	lockSearchGroups    sync.RWMutex
+	lockSearchBranch sync.RWMutex
+	lockSearchGroups sync.RWMutex
 }
 
 // SearchBranch calls SearchBranchFunc.
@@ -115,54 +97,6 @@ func (mock *SearcherMock) SearchBranchCalls() []struct {
 	mock.lockSearchBranch.RLock()
 	calls = mock.calls.SearchBranch
 	mock.lockSearchBranch.RUnlock()
-	return calls
-}
-
-// SearchDocuments calls SearchDocumentsFunc.
-func (mock *SearcherMock) SearchDocuments(ctx context.Context, organizationID string, query string, df search.DocumentFilter) ([]byte, error) {
-	callInfo := struct {
-		Ctx            context.Context
-		OrganizationID string
-		Query          string
-		Df             search.DocumentFilter
-	}{
-		Ctx:            ctx,
-		OrganizationID: organizationID,
-		Query:          query,
-		Df:             df,
-	}
-	mock.lockSearchDocuments.Lock()
-	mock.calls.SearchDocuments = append(mock.calls.SearchDocuments, callInfo)
-	mock.lockSearchDocuments.Unlock()
-	if mock.SearchDocumentsFunc == nil {
-		var (
-			bytesOut []byte
-			errOut   error
-		)
-		return bytesOut, errOut
-	}
-	return mock.SearchDocumentsFunc(ctx, organizationID, query, df)
-}
-
-// SearchDocumentsCalls gets all the calls that were made to SearchDocuments.
-// Check the length with:
-//
-//	len(mockedSearcher.SearchDocumentsCalls())
-func (mock *SearcherMock) SearchDocumentsCalls() []struct {
-	Ctx            context.Context
-	OrganizationID string
-	Query          string
-	Df             search.DocumentFilter
-} {
-	var calls []struct {
-		Ctx            context.Context
-		OrganizationID string
-		Query          string
-		Df             search.DocumentFilter
-	}
-	mock.lockSearchDocuments.RLock()
-	calls = mock.calls.SearchDocuments
-	mock.lockSearchDocuments.RUnlock()
 	return calls
 }
 
