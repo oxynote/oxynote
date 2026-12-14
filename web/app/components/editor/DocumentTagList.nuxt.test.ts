@@ -22,6 +22,7 @@ import {
 	renderedIconNames,
 	seedAuthOrganization,
 	seedAuthSession,
+	seedDocumentRole,
 	settleMutations,
 	t,
 	WAIT_FOR_OPTIONS,
@@ -165,8 +166,10 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		useEditorStore().activeDocumentId = DOC_ID
 		useEditorStore().activeBranchId = BRANCH_ID
 		useEditorStore().setActiveBranchProtected(false)
+		useEditorStore().setActiveBranchReadOnly(false)
 		useEditorStore().updateTargetBranchId(null)
 		useEditorStore().setReviewableDiffActive(false)
+		seedDocumentRole(DOC_ID, "editor")
 	})
 
 	afterEach(disposeMockEndpoints)
@@ -514,6 +517,51 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 
 		expect(calls).toHaveLength(1)
 		expect(calls[0]?.body).toEqual({ tagId: TAG_A })
+	})
+
+	it("attaches a tag for an editor on a read-only connection", async ({
+		expect,
+	}) => {
+		useEditorStore().setActiveBranchReadOnly(true)
+		stubTags([makeTag(TAG_A, "Production", "green")])
+		const calls = mockEndpoint("POST", BRANCH_TAGS_URL, () => ({}))
+		const wrapper = await mountTags()
+		await openPicker(wrapper)
+
+		pickerItems()[0]?.click()
+		await settleMutations()
+
+		expect(calls).toHaveLength(1)
+		expect(calls[0]?.body).toEqual({ tagId: TAG_A })
+	})
+
+	it("toggles nothing from the picker for a viewer of the document", async ({
+		expect,
+	}) => {
+		seedDocumentRole(DOC_ID, "viewer")
+		stubTags(
+			[
+				makeTag(TAG_A, "Production", "green"),
+				makeTag(TAG_B, "Staging", "orange"),
+			],
+			[TAG_A],
+		)
+		const assigned = mockEndpoint("POST", BRANCH_TAGS_URL, () => ({}))
+		const unassigned = mockEndpoint(
+			"DELETE",
+			`${BRANCH_TAGS_URL}/${TAG_A}`,
+			() => ({}),
+		)
+		const wrapper = await mountTags()
+		await openPicker(wrapper)
+
+		pickerItems().forEach((el) => {
+			el.click()
+		})
+		await settleMutations()
+
+		expect(assigned).toHaveLength(0)
+		expect(unassigned).toHaveLength(0)
 	})
 
 	it("shows only the access denied toast for a refused attachment", async ({

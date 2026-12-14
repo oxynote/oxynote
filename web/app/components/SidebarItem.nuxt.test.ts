@@ -1,6 +1,7 @@
 import { mockNuxtImport } from "@nuxt/test-utils/runtime"
 import { afterEach, beforeEach, describe, it, vi } from "vitest"
 import { defineComponent, h } from "vue"
+import { toast } from "vue-sonner"
 import SidebarItem from "./SidebarItem.vue"
 import {
 	SIDEBAR_ITEM_PLACEHOLDER_ID,
@@ -14,9 +15,15 @@ import {
 	mountUnderSidebarProvider,
 	openSubMenu,
 	openTooltipText,
+	raisedToasts,
 	renderedIconNames,
+	t,
 	teleportedButton,
 } from "./test-helpers"
+
+vi.mock("vue-sonner", () => ({
+	toast: { custom: vi.fn(), dismiss: vi.fn() },
+}))
 
 interface CapturedDragOptions {
 	disabled?: MaybeRefOrGetter<boolean>
@@ -143,6 +150,7 @@ describe("<SidebarItem>", { concurrent: false }, () => {
 		capturedDrags.length = 0
 		capturedMice.length = 0
 		clearTeleportedOverlays()
+		vi.mocked(toast.custom).mockReset()
 	})
 
 	// a drag left in flight keeps its dragged row and drop target in the
@@ -551,6 +559,25 @@ describe("<SidebarItem>", { concurrent: false }, () => {
 		])
 	})
 
+	it("explains a drop on a row its role refuses instead of moving", async ({
+		expect,
+	}) => {
+		const dragged = await mountPair({ moveRefusal: () => "Admins only" })
+		await startDrag()
+
+		await hover(TARGET_ROW)
+		endDrag()
+
+		expect.soft(dragged.emitted("update-location")).toBeUndefined()
+		expect.soft(raisedToasts()).toMatchObject([
+			{
+				type: "error",
+				title: t("general.errors.role-not-allowed"),
+				description: "Admins only",
+			},
+		])
+	})
+
 	it("asks for nothing when the drag ends away from every row", async ({
 		expect,
 	}) => {
@@ -578,7 +605,7 @@ function mountDraggableItem() {
 
 // two rows under one provider — a drop target has to be a different row,
 // and rows coordinate through an app-wide store
-async function mountPair() {
+async function mountPair(dragged: Partial<Item> = {}) {
 	// the props are built once: a fresh item object per render would give
 	// both rows a new identity on every store change and take the captured
 	// pointer stubs down with them
@@ -586,7 +613,7 @@ async function mountPair() {
 		{
 			key: "a",
 			parentId: null,
-			item: makeItem({ id: "a" }),
+			item: makeItem({ id: "a", ...dragged }),
 			wrapper: document.createElement("div"),
 		},
 		{

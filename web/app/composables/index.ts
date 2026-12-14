@@ -2,9 +2,11 @@
 // elsewhere.
 export * from "./api/useAuthAPI"
 export * from "./api/useAccessAPI"
+export * from "./api/useAccessGroupAPI"
 export * from "./api/useCapabilitiesAPI"
 export * from "./api/useMCPAPI"
 export * from "./api/useDocumentAPI"
+export * from "./api/useDocumentAccessAPI"
 export * from "./api/useTagAPI"
 export * from "./api/useVariableAPI"
 export * from "./api/useDocumentHookAPI"

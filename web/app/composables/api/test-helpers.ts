@@ -4,7 +4,13 @@
 // re-export, so nothing here leaks into the app bundle.
 import { registerEndpoint } from "@nuxt/test-utils/runtime"
 import type { EntryKey } from "@pinia/colada"
-import { getQuery, readBody, type H3Event } from "h3"
+import {
+	getQuery,
+	readBody,
+	readFormData,
+	setResponseHeader,
+	type H3Event,
+} from "h3"
 import { expect as staticExpect, vi } from "vitest"
 import { effectScope, type EffectScope } from "vue"
 
@@ -102,6 +108,45 @@ export function mockDeferredEndpoint(
 			rejectRequest(err)
 		},
 	}
+}
+
+interface RecordedUpload {
+	fieldNames: string[]
+}
+
+// registers an upload handler on the test-time h3 app that the real api
+// clients route through, recording the multipart field names of each call
+// for accounting. The test transport hands the fetch body to the handler
+// unserialized (node-mock-http assigns it straight to req.body), so the
+// field names are read off the original FormData rather than parsed from
+// a wire format. The handler answers with the given location header, or
+// with no header at all when location is omitted.
+export function mockUploadEndpoint(
+	url: string,
+	location?: string,
+): RecordedUpload[] {
+	const calls: RecordedUpload[] = []
+
+	const dispose = registerEndpoint(url, {
+		method: "PUT",
+		handler: async (event: H3Event) => {
+			const body = await readFormData(event)
+
+			calls.push({
+				fieldNames: [...body.keys()],
+			})
+
+			if (location !== undefined) {
+				setResponseHeader(event, "location", location)
+			}
+
+			return null
+		},
+	})
+
+	trackEndpointDisposal(dispose)
+
+	return calls
 }
 
 // folds a custom registerEndpoint helper's dispose function into

@@ -84,7 +84,7 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 
 		expect
 			.soft(wrapper.getComponent(DataSourceSelect).props("emptyDescription"))
-			.toBe(t("editor.logs.config.data-source-empty-description-non-admin"))
+			.toBe(t("editor.logs.config.data-source-empty-description-non-owner"))
 		expect.soft(accessCalls).toHaveLength(1)
 	})
 

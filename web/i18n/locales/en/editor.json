@@ -82,6 +82,9 @@
 					"full-title": "Full view",
 					"compact-title": "Compact view"
 				},
+				"access": {
+					"title": "Access"
+				},
 				"review-workflow": {
 					"enable-title": "Make reviewable",
 					"disable-title": "Make non reviewable",
@@ -102,6 +105,7 @@
 		},
 		"name-editor": {
 			"maintainers": "Maintainers",
+			"no-maintainer": "No maintainer",
 			"reviewers": "Reviewers",
 			"reviewer-popover": {
 				"approved-by-label": "Approved by",
@@ -116,6 +120,7 @@
 					"description": "The selected members will receive their review invitations shortly"
 				},
 				"request-review-error": "Failed to send the review request. Please try again",
+				"reviewer-no-access": "{name} can't open this page, so they can't review it",
 				"suggestions-label": "Suggestions"
 			},
 			"review-workflow": {
@@ -501,7 +506,8 @@
 				"branch-fallback": "the selected branch",
 				"not-connected": {
 					"main": "To use this hook, connect your GitHub organization or personal account in the {placeholder}.",
-					"placeholder": "settings"
+					"placeholder": "settings",
+					"non-owner": "To use this hook, ask an owner to connect a GitHub organization or personal account."
 				},
 				"no-repositories": "You have no accessible repositories in the connected GitHub organization or personal account.",
 				"missing-target-repository": "The selected GitHub repository cannot be accessed.",
@@ -887,7 +893,7 @@
 				"legend-format-empty-value-placeholder": "[empty]",
 				"data-source-empty-title": "No metric data sources",
 				"data-source-empty-description": "Connect Prometheus or a SQL database in the settings to chart its data here.",
-				"data-source-empty-description-non-admin": "Ask an owner to connect Prometheus or a SQL database to chart its data here."
+				"data-source-empty-description-non-owner": "Ask an owner to connect Prometheus or a SQL database to chart its data here."
 			},
 			"diff": {
 				"visualization": "Visualization",
@@ -1002,7 +1008,7 @@
 				"no-query": "No query",
 				"data-source-empty-title": "No log data sources",
 				"data-source-empty-description": "Connect Loki or VictoriaLogs in the settings to show its logs here.",
-				"data-source-empty-description-non-admin": "Ask an owner to connect Loki or VictoriaLogs to show its logs here."
+				"data-source-empty-description-non-owner": "Ask an owner to connect Loki or VictoriaLogs to show its logs here."
 			},
 			"levels": {
 				"critical": "Crit",

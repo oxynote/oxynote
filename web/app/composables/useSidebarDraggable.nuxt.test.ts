@@ -95,6 +95,7 @@ function makeInstance(
 	}
 
 	const onConfirm = vi.fn()
+	const onRefuse = vi.fn()
 
 	// each instance lives in its own effect scope so its watchers can be
 	// disposed after the test — a leftover watcher would otherwise react to
@@ -109,11 +110,19 @@ function makeInstance(
 			document.createElement("div"),
 			() => wrapper,
 			onConfirm,
-			{ minDistance: 5, noopFor: opts?.noopFor },
+			{ minDistance: 5, noopFor: opts?.noopFor, onRefuse: onRefuse },
 		)
 	})
 
-	return { api, dragOptions, mouse, topEdgeMouse, onConfirm, wrapper }
+	return {
+		api,
+		dragOptions,
+		mouse,
+		topEdgeMouse,
+		onConfirm,
+		onRefuse,
+		wrapper,
+	}
 }
 
 const activeScopes: EffectScope[] = []
@@ -290,6 +299,74 @@ describe("useSidebarDraggable", { concurrent: false }, () => {
 			targetParentId: null,
 			targetInsertBeforeId: "b",
 		})
+	})
+
+	it("takes only the drops the dragged item may move to", async ({
+		expect,
+	}) => {
+		const moveRefusal = vi.fn((parentId: string | null) =>
+			parentId === "root" ? null : "refused",
+		)
+		const dragged = makeInstance("a", { item: { moveRefusal: moveRefusal } })
+		const target = makeInstance("b", { parentId: "root" })
+		startDrag(dragged)
+
+		target.mouse.isOutside.value = false
+		await nextTick()
+
+		expect(target.api.isItemDraggedOn.value).toBe(false)
+
+		target.topEdgeMouse.isOutside.value = false
+		await nextTick()
+
+		expect(target.api.isTopEdgeDraggedOn.value).toBe(true)
+
+		dragged.dragOptions.onEnd?.()
+
+		expect.soft(dragged.onConfirm).toHaveBeenCalledExactlyOnceWith({
+			targetParentId: "root",
+			targetInsertBeforeId: "b",
+		})
+		expect.soft(dragged.onRefuse).toHaveBeenCalledTimes(0)
+		expect.soft(moveRefusal).toHaveBeenCalledWith("b")
+		expect.soft(moveRefusal).toHaveBeenCalledWith("root")
+	})
+
+	it("reports the refusal of a drop on a target the dragged item refuses", async ({
+		expect,
+	}) => {
+		const dragged = makeInstance("a", {
+			item: { moveRefusal: () => "refused" },
+		})
+		const target = makeInstance("b", { parentId: "root" })
+		startDrag(dragged)
+		target.mouse.isOutside.value = false
+		await nextTick()
+
+		dragged.dragOptions.onEnd?.()
+
+		expect.soft(target.api.isItemDraggedOn.value).toBe(false)
+		expect.soft(dragged.onConfirm).toHaveBeenCalledTimes(0)
+		expect.soft(dragged.onRefuse).toHaveBeenCalledExactlyOnceWith("refused")
+	})
+
+	it("forgets a refused target once the pointer leaves it", async ({
+		expect,
+	}) => {
+		const dragged = makeInstance("a", {
+			item: { moveRefusal: () => "refused" },
+		})
+		const target = makeInstance("b", { parentId: "root" })
+		startDrag(dragged)
+		target.mouse.isOutside.value = false
+		await nextTick()
+		target.mouse.isOutside.value = true
+		await nextTick()
+
+		dragged.dragOptions.onEnd?.()
+
+		expect.soft(dragged.onConfirm).toHaveBeenCalledTimes(0)
+		expect.soft(dragged.onRefuse).toHaveBeenCalledTimes(0)
 	})
 
 	it("does not target an item where a drop would leave the dragged one in place", async ({

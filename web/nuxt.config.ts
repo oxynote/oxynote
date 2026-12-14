@@ -219,6 +219,7 @@ export default defineNuxtConfig({
 					"en/oauth.json",
 					"en/variable.json",
 					"en/import.json",
+					"en/access.json",
 				],
 			},
 		],

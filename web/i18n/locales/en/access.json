@@ -1,0 +1,83 @@
+{
+	"access": {
+		"teams-group": "Teams",
+		"people-group": "People",
+		"team-description": "Team, {count} person | Team, {count} people",
+		"no-results": "No matches",
+		"team-picture-alt": "Team picture",
+		"page": {
+			"title": "Access",
+			"description": "Roles decide who can find, read, edit and manage this page",
+			"search-placeholder": "Add people or teams",
+			"everyone-name": "Everyone in {workspace}",
+			"everyone-description": "{count} person | {count} people",
+			"workspace-logo-alt": "Workspace logo",
+			"owners-name": "Workspace owners",
+			"owners-description": "Admins on every page",
+			"footer": "When several roles apply to someone, they get the highest one",
+			"read-only-footer": "Only admins of this page can add people or change their roles",
+			"inherited": "This page uses the access rules of {page}",
+			"customize": "Customize",
+			"own-rules": "This page has its own access rules",
+			"no-rules": "No page above sets access rules, so only workspace owners can open this page",
+			"reset": "Reset to inherited",
+			"maintainer": "Maintainer",
+			"maintainer-description": "Maintainers appear in the page header and get review requests and freshness hook notifications",
+			"team-maintainers": "{count} maintainer | {count} maintainers",
+			"remove": "Remove",
+			"keeps-admin-and-maintainer": "A page needs at least one admin and one maintainer",
+			"person-maintainer-tooltips": {
+				"add": "Make a maintainer",
+				"remove": "Remove as maintainer",
+				"whole-team": "The whole team maintains this page",
+				"viewer-team": "Viewers can't maintain a page"
+			},
+			"person-maintainer-screen-reader-hint": "Maintainer: {name}",
+			"show-team-people": "Show the people in {name}",
+			"hide-team-people": "Hide the people in {name}",
+			"change-role-screen-reader-hint": "Change the role of {name}",
+			"roles": {
+				"hidden": "Hidden",
+				"viewer": "Viewer",
+				"editor": "Editor",
+				"admin": "Admin"
+			},
+			"everyone-role-descriptions": {
+				"viewer": "Every member can read, but not comment or edit",
+				"editor": "Every member can edit, comment, add pages and request reviews",
+				"hidden": "Members not listed above can't open or find this page"
+			},
+			"grant-role-descriptions": {
+				"viewer": "Can read, but not comment or edit",
+				"editor": "Can edit, comment, add pages and request reviews",
+				"admin": "Can do what editors can, change access and move the page"
+			},
+			"toasts": {
+				"granted": {
+					"viewer": "{name} can now read this page",
+					"editor": "{name} can now edit this page",
+					"admin": "{name} is now an admin of this page"
+				},
+				"removed": "Removed {name} from the access list",
+				"maintainer-added": "{name} now maintains this page",
+				"team-maintainer-added": "Everyone in {name} now maintains this page",
+				"maintainer-removed": "{name} no longer maintains this page",
+				"everyone": {
+					"viewer": "Everyone in {workspace} can now read this page",
+					"editor": "Everyone in {workspace} can now edit this page",
+					"hidden": "Only the people and teams listed can open this page now"
+				},
+				"customized": "This page now has its own access rules",
+				"reset": "This page now inherits access from the page above"
+			},
+			"errors": {
+				"update-failed": "Failed to update the access. Please try again",
+				"reset-failed": "Failed to reset the access. Please try again",
+				"unknown-subject": "A person or team you chose is no longer in the workspace",
+				"unknown-maintainer": "A person you chose is no longer in the team",
+				"rules-changed": "The access changed while saving",
+				"load-failed": "Failed to load the access. Please try again"
+			}
+		}
+	}
+}

@@ -48,6 +48,10 @@ export interface SidebarItem {
 	active: boolean
 	disabled?: boolean
 	draggable: boolean
+	// why the reader's role refuses to drop this item under the given
+	// parent, or null when it allows it. Without it every drop in its drag
+	// group is allowed
+	moveRefusal?: (parentId: string | null) => string | null
 	// items may only be dropped onto or next to items sharing this group,
 	// which keeps each section's rows out of every other section
 	dragGroup?: string
@@ -71,6 +75,12 @@ export interface SidebarItemLocationUpdate {
 	insertBeforeId: string | null
 }
 
+export interface DocumentMoveRefusals {
+	move: string
+	topLevel: string
+	target: string
+}
+
 export interface DocumentBreadcrumb {
 	id: string
 	name: string
@@ -83,36 +93,95 @@ export function processDocumentTree(
 	activeDocId: string | null,
 	placeholderName: string,
 	orgName: string,
-	actions: (documentId: string) => SidebarItemAction[],
+	actions: (elem: DocumentTreeElement) => SidebarItemAction[],
+	openRestricted: (documentId: string) => void,
+	moveRefusals: DocumentMoveRefusals,
 ): SidebarItem[] {
-	const res: SidebarItem[] = []
+	const roles = new Map<string, DocumentRole | undefined>()
+	const collectRoles = (elems: DocumentTreeElement[]) => {
+		for (const elem of elems) {
+			roles.set(elem.id, elem.role)
+			collectRoles(elem.children ?? [])
+		}
+	}
 
-	data.forEach((v) => {
-		res.push({
-			id: v.id,
-			name: v.documentName,
-			icon: v.icon,
-			acceptsChildren: true,
-			active: v.id === activeDocId,
-			draggable: true,
-			url: !v.localOptimisticInsert
-				? `/${createNameSlug(orgName)}/${createNameSlugWithId(v.documentName, v.id)}`
-				: "#",
-			prefetchUrlOnInteraction: true,
-			localOptimisticInsert: v.localOptimisticInsert,
-			actions: actions(v.id),
-			children: v.children?.length
-				? processDocumentTree(
-						v.children,
-						activeDocId,
-						placeholderName,
-						orgName,
-						actions,
-					)
-				: [sidebarItemPlaceholder(placeholderName)],
+	collectRoles(data)
+
+	// only an editor can drag a row, and a move within its parent needs no
+	// more. A move to another parent needs an admin of the document and an
+	// editor of the new parent.
+	const moveRefusal = (
+		elem: DocumentTreeElement,
+		fromParentId: string | null,
+		toParentId: string | null,
+	) => {
+		if (toParentId === fromParentId) {
+			return null
+		}
+
+		if (!documentPermissions(elem.role).canMoveDocumentToOtherParent) {
+			return toParentId === null ? moveRefusals.topLevel : moveRefusals.move
+		}
+
+		if (
+			toParentId !== null &&
+			!documentPermissions(roles.get(toParentId)).canAddChildDocument
+		) {
+			return moveRefusals.target
+		}
+
+		return null
+	}
+
+	const build = (
+		elems: DocumentTreeElement[],
+		parent: DocumentTreeElement | null,
+	): SidebarItem[] => {
+		return elems.map((v) => {
+			const children = v.children?.length ? build(v.children, v) : null
+
+			if (isDocumentRestricted(v)) {
+				return {
+					id: v.id,
+					name: v.documentName,
+					icon: v.icon,
+					acceptsChildren: false,
+					active: false,
+					draggable: false,
+					onClick: () => {
+						openRestricted(v.id)
+					},
+					actions: [],
+					children: children,
+				}
+			}
+
+			const permissions = documentPermissions(v.role)
+
+			return {
+				id: v.id,
+				name: v.documentName,
+				icon: v.icon,
+				acceptsChildren: permissions.canAddChildDocument,
+				active: v.id === activeDocId,
+				draggable: permissions.canReorderDocument,
+				moveRefusal: (parentId) => moveRefusal(v, parent?.id ?? null, parentId),
+				url: !v.localOptimisticInsert
+					? `/${createNameSlug(orgName)}/${createNameSlugWithId(v.documentName, v.id)}`
+					: "#",
+				prefetchUrlOnInteraction: true,
+				localOptimisticInsert: v.localOptimisticInsert,
+				actions: actions(v),
+				children:
+					children ??
+					(permissions.canAddChildDocument
+						? [sidebarItemPlaceholder(placeholderName)]
+						: null),
+			}
 		})
-	})
+	}
 
+	const res = build(data, null)
 	if (res.length === 0) {
 		res.push(sidebarItemPlaceholder(placeholderName))
 	}
@@ -131,6 +200,7 @@ export function processTagTree(
 		tagId: string,
 	) => SidebarItemAction[],
 	manageable: boolean,
+	openRestricted: (documentId: string) => void,
 ): SidebarItem[] {
 	return data
 		.filter((v) => !v.hidden)
@@ -150,6 +220,7 @@ export function processTagTree(
 						orgName,
 						v.id,
 						documentActions,
+						openRestricted,
 					)
 				: null,
 		}))
@@ -173,33 +244,60 @@ function processTagDocuments(
 		defaultBranchId: string,
 		tagId: string,
 	) => SidebarItemAction[],
+	openRestricted: (documentId: string) => void,
 	carriesTag = true,
 ): SidebarItem[] {
-	return data.map((v) => ({
-		id: v.id,
-		name: v.documentName,
-		icon: v.icon,
-		acceptsChildren: true,
-		active: v.id === activeDocId,
-		draggable: false,
-		dragGroup: TAG_DOCUMENT_DRAG_GROUP,
-		url: `/${createNameSlug(orgName)}/${createNameSlugWithId(v.documentName, v.id)}`,
-		prefetchUrlOnInteraction: true,
-		actions:
-			carriesTag && v.defaultBranchId
-				? documentActions(v.id, v.defaultBranchId, tagId)
-				: [],
-		children: v.children?.length
+	return data.map((v) => {
+		const children = v.children?.length
 			? processTagDocuments(
 					v.children,
 					activeDocId,
 					orgName,
 					tagId,
 					documentActions,
+					openRestricted,
 					false,
 				)
-			: null,
-	}))
+			: null
+
+		// only the documents below a tagged one can be hidden, because core
+		// leaves out a hidden tagged document
+		if (isDocumentRestricted(v)) {
+			return {
+				id: v.id,
+				name: v.documentName,
+				icon: v.icon,
+				acceptsChildren: false,
+				active: false,
+				draggable: false,
+				dragGroup: TAG_DOCUMENT_DRAG_GROUP,
+				onClick: () => {
+					openRestricted(v.id)
+				},
+				actions: [],
+				children: children,
+			}
+		}
+
+		return {
+			id: v.id,
+			name: v.documentName,
+			icon: v.icon,
+			acceptsChildren: true,
+			active: v.id === activeDocId,
+			draggable: false,
+			dragGroup: TAG_DOCUMENT_DRAG_GROUP,
+			url: `/${createNameSlug(orgName)}/${createNameSlugWithId(v.documentName, v.id)}`,
+			prefetchUrlOnInteraction: true,
+			actions:
+				carriesTag &&
+				v.defaultBranchId &&
+				documentPermissions(v.role).canTagBranch
+					? documentActions(v.id, v.defaultBranchId, tagId)
+					: [],
+			children: children,
+		}
+	})
 }
 
 export function extractDocumentTreeElement(
@@ -229,34 +327,21 @@ export function documentTreeBreadcrumbs(
 	tree: DocumentTreeElement[],
 	targetId: string,
 ): DocumentBreadcrumb[] {
-	for (const elem of tree) {
-		if (elem.id === targetId) {
-			return [
-				{
-					id: elem.id,
-					name: elem.documentName,
-					icon: elem.icon,
-					href: `/${createNameSlugWithId(elem.documentName, elem.id)}`,
-				},
-			]
+	const path = documentTreePath(tree, targetId)
+
+	return path.map((elem, i) => {
+		// a hidden document cannot be opened, so its crumb opens the closest
+		// document below it on the path
+		const opened = path.slice(i).find((e) => !isDocumentRestricted(e)) ?? elem
+		const href = `/${createNameSlugWithId(opened.documentName, opened.id)}`
+
+		return {
+			id: elem.id,
+			name: elem.documentName,
+			icon: elem.icon,
+			href: href,
 		}
-
-		if (elem.children) {
-			const subBreadcrumbs = documentTreeBreadcrumbs(elem.children, targetId)
-			if (subBreadcrumbs.length) {
-				subBreadcrumbs.unshift({
-					id: elem.id,
-					name: elem.documentName,
-					icon: elem.icon,
-					href: `/${createNameSlugWithId(elem.documentName, elem.id)}`,
-				})
-
-				return subBreadcrumbs
-			}
-		}
-	}
-
-	return []
+	})
 }
 
 // documentTreeByLevel lists the tree one level at a time, the roots first.
@@ -283,4 +368,26 @@ export function documentTreeByLevel(
 	}
 
 	return res
+}
+
+// documentTreePath returns the elements from the top of the tree down to
+// the target, the target last. It is empty when the target is not found.
+export function documentTreePath(
+	tree: DocumentTreeElement[],
+	targetId: string,
+): DocumentTreeElement[] {
+	for (const elem of tree) {
+		if (elem.id === targetId) {
+			return [elem]
+		}
+
+		if (elem.children) {
+			const subPath = documentTreePath(elem.children, targetId)
+			if (subPath.length) {
+				return [elem, ...subPath]
+			}
+		}
+	}
+
+	return []
 }

@@ -22,6 +22,12 @@ const label = computed(() => {
 		return t("general.default-avatar.deleted-user")
 	}
 
+	if (props.kind === "team") {
+		return props.name
+			? t("general.default-avatar.team", { name: props.name })
+			: t("general.default-avatar.team-unnamed")
+	}
+
 	if (props.kind === "organization") {
 		return props.name
 			? t("general.default-avatar.organization", { name: props.name })

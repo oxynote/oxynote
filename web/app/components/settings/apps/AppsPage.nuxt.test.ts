@@ -332,10 +332,10 @@ describe("<AppsPage>", { concurrent: false }, () => {
 		expect.soft(slack.text()).toContain(t("settings.apps.slack.not-connected"))
 		expect
 			.soft(gitHub.text())
-			.toContain(t("settings.apps.github.description-non-admin"))
+			.toContain(t("settings.apps.github.description-non-owner"))
 		expect
 			.soft(slack.text())
-			.toContain(t("settings.apps.slack.description-non-admin"))
+			.toContain(t("settings.apps.slack.description-non-owner"))
 		expect
 			.soft(wrapper.text())
 			.not.toContain(t("settings.apps.github.description"))

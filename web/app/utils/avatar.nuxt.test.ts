@@ -24,6 +24,18 @@ describe("defaultAvatar", () => {
 		)
 	})
 
+	it("draws a team differently from a user and an organization", ({
+		expect,
+	}) => {
+		const team = defaultAvatar("team", "ada")
+
+		expect(team).toMatch(/^data:image\/svg\+xml/)
+		expect.soft(team).toBe(defaultAvatar("team", "ada"))
+		expect.soft(team).not.toBe(defaultAvatar("team", "grace"))
+		expect.soft(team).not.toBe(defaultAvatar("user", "ada"))
+		expect.soft(team).not.toBe(defaultAvatar("organization", "ada"))
+	})
+
 	it("draws every deleted user the same", ({ expect }) => {
 		expect(defaultAvatar("deleted-user", "ada")).toBe(
 			defaultAvatar("deleted-user"),

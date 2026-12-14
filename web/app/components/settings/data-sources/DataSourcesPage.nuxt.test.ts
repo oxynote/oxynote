@@ -140,11 +140,10 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 				expect
 					.soft(connectedNames(wrapper))
 					.toEqual(expected.map((type) => `${type} source`))
-				expect.soft(at(wrapper.findAll("h3"), 0).text()).toBe(
-					t("settings.data-sources.connected-title", {
-						count: expected.length,
-					}),
-				)
+				expect.soft(listLabel(wrapper, 0)).toEqual({
+					title: t("settings.data-sources.connected-title"),
+					count: String(expected.length),
+				})
 			},
 		)
 
@@ -160,11 +159,10 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 				expect
 					.soft(availableLabels(wrapper))
 					.toEqual(expected.map(creationLabel))
-				expect.soft(at(wrapper.findAll("h3"), 1).text()).toBe(
-					t("settings.data-sources.available-title", {
-						count: expected.length,
-					}),
-				)
+				expect.soft(listLabel(wrapper, 1)).toEqual({
+					title: t("settings.data-sources.available-title"),
+					count: String(expected.length),
+				})
 			},
 		)
 
@@ -193,9 +191,10 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 			expect
 				.soft(wrapper.findComponent(SettingsCard).text())
 				.toBe(t("settings.data-sources.none-matching-filter"))
-			expect
-				.soft(at(wrapper.findAll("h3"), 0).text())
-				.toBe(t("settings.data-sources.connected-title", { count: 0 }))
+			expect.soft(listLabel(wrapper, 0)).toEqual({
+				title: t("settings.data-sources.connected-title"),
+				count: String(0),
+			})
 		})
 
 		it("brings both lists back in full when all sources is picked again", async ({
@@ -217,7 +216,7 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 	})
 
 	describe("connected data sources", { concurrent: false }, () => {
-		it("counts the connected data sources in the list's label", async ({
+		it("counts the connected data sources in the pill beside the list's label", async ({
 			expect,
 		}) => {
 			seedDataSources([
@@ -226,9 +225,10 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 			])
 			const { wrapper } = await mountPage()
 
-			expect(at(wrapper.findAll("h3"), 0).text()).toBe(
-				t("settings.data-sources.connected-title", { count: 2 }),
-			)
+			expect(listLabel(wrapper, 0)).toEqual({
+				title: t("settings.data-sources.connected-title"),
+				count: String(2),
+			})
 		})
 
 		it("lists the data sources in the order the API returns them", async ({
@@ -262,9 +262,10 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 			const { wrapper } = await mountPage()
 
 			expect.soft(connectedNames(wrapper)).toEqual(["Saved"])
-			expect
-				.soft(at(wrapper.findAll("h3"), 0).text())
-				.toBe(t("settings.data-sources.connected-title", { count: 1 }))
+			expect.soft(listLabel(wrapper, 0)).toEqual({
+				title: t("settings.data-sources.connected-title"),
+				count: String(1),
+			})
 		})
 
 		it("leaves out a data source of a type this build does not know", async ({
@@ -281,9 +282,10 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 			const { wrapper } = await mountPage()
 
 			expect.soft(connectedNames(wrapper)).toEqual(["Known"])
-			expect
-				.soft(at(wrapper.findAll("h3"), 0).text())
-				.toBe(t("settings.data-sources.connected-title", { count: 1 }))
+			expect.soft(listLabel(wrapper, 0)).toEqual({
+				title: t("settings.data-sources.connected-title"),
+				count: String(1),
+			})
 		})
 
 		it("says nothing is connected yet when the list is empty", async ({
@@ -295,9 +297,10 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 			expect
 				.soft(wrapper.findComponent(SettingsCard).text())
 				.toBe(t("settings.data-sources.none-connected"))
-			expect
-				.soft(at(wrapper.findAll("h3"), 0).text())
-				.toBe(t("settings.data-sources.connected-title", { count: 0 }))
+			expect.soft(listLabel(wrapper, 0)).toEqual({
+				title: t("settings.data-sources.connected-title"),
+				count: String(0),
+			})
 		})
 
 		it.for(TYPES)(
@@ -507,7 +510,7 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 	})
 
 	describe("available types", { concurrent: false }, () => {
-		it("lists every type and counts them in the list's label", async ({
+		it("lists every type and counts them in the pill beside the list's label", async ({
 			expect,
 		}) => {
 			seedDataSources([])
@@ -516,11 +519,10 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 			expect
 				.soft(availableLabels(wrapper))
 				.toEqual(TYPES.map(({ type }) => creationLabel(type)))
-			expect
-				.soft(at(wrapper.findAll("h3"), 1).text())
-				.toBe(
-					t("settings.data-sources.available-title", { count: TYPES.length }),
-				)
+			expect.soft(listLabel(wrapper, 1)).toEqual({
+				title: t("settings.data-sources.available-title"),
+				count: String(TYPES.length),
+			})
 		})
 
 		it.for(TYPES)(
@@ -586,9 +588,11 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 				await settleMutations()
 
 				expect.soft(connectedNames(wrapper)).toEqual(["Prod metrics"])
-				expect
-					.soft(wrapper.findAll("h3").map((label) => label.text()))
-					.toEqual([t("settings.data-sources.connected-title", { count: 1 })])
+				expect.soft(wrapper.findAll("h3")).toHaveLength(1)
+				expect.soft(listLabel(wrapper, 0)).toEqual({
+					title: t("settings.data-sources.connected-title"),
+					count: "1",
+				})
 				expect.soft(availableLabels(wrapper)).toEqual([])
 				expect.soft(accessCalls).toHaveLength(1)
 			})
@@ -604,7 +608,7 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 
 				expect
 					.soft(wrapper.findComponent(SettingsCard).text())
-					.toBe(t("settings.data-sources.none-connected-non-admin"))
+					.toBe(t("settings.data-sources.none-connected-non-owner"))
 				expect.soft(accessCalls).toHaveLength(1)
 			})
 
@@ -796,4 +800,19 @@ function openMenuItems() {
 
 function shortDate(date: string | Date) {
 	return runInApp(() => useNuxtApp().$i18n.d(new Date(date), "short"))
+}
+
+// a list's label, and the count in the pill beside it
+function listLabel(wrapper: VueWrapper, index: number) {
+	const label = at(wrapper.findAll("h3"), index)
+
+	return {
+		// the title is the label's own text, outside the pill
+		title: Array.from(label.element.childNodes)
+			.filter((node) => node.nodeType === Node.TEXT_NODE)
+			.map((node) => node.textContent)
+			.join("")
+			.trim(),
+		count: label.find("span").text(),
+	}
 }

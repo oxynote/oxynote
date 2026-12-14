@@ -534,7 +534,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			)
 			seedQueryData(TREE_KEY, [makeElem(DOC_ID, "Doc A")])
 			const api = makeDocumentAPI()
-			await api.deleteDocument.mutateAsync(SHORT_ID)
+			await api.deleteDocument.mutateAsync({ id: SHORT_ID })
 
 			expect(readQueryData(TREE_KEY)).toEqual([makeElem(DOC_ID, "Doc A")])
 			expect(deleteCalls).toHaveLength(0)
@@ -553,7 +553,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			const tagAPI = runInApp(() => useTagAPI())
 			await tagAPI.fetchTagTree.refresh()
 
-			const pending = api.deleteDocument.mutateAsync(DOC_ID)
+			const pending = api.deleteDocument.mutateAsync({ id: DOC_ID })
 			await del.reached
 
 			expect(readQueryData(TREE_KEY)).toEqual([makeElem(DOC_ID_2, "Doc B")])
@@ -568,6 +568,30 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			expect(tagTreeCalls).toHaveLength(2)
 		})
 
+		it("keeps a document in the tree until the server deletes it when asked", async ({
+			expect,
+		}) => {
+			const treeCalls = mockEndpoint("GET", TREE_URL, () => [])
+			const del = mockDeferredEndpoint("DELETE", `/api/documents/${DOC_ID}`)
+			seedQueryData(TREE_KEY, [makeElem(DOC_ID, "Doc A")])
+			const api = makeDocumentAPI()
+
+			const pending = api.deleteDocument.mutateAsync({
+				id: DOC_ID,
+				skipOptimisticRemoval: true,
+			})
+			await del.reached
+
+			expect(readQueryData(TREE_KEY)).toEqual([makeElem(DOC_ID, "Doc A")])
+			del.resolve(null)
+
+			await pending
+
+			expect.soft(del.calls).toHaveLength(1)
+			expect.soft(treeCalls).toHaveLength(1)
+			expect.soft(readQueryData(TREE_KEY)).toEqual([])
+		})
+
 		it("removes a nested document and drops the emptied children key", async ({
 			expect,
 		}) => {
@@ -578,7 +602,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			])
 			const api = makeDocumentAPI()
 
-			const pending = api.deleteDocument.mutateAsync(CHILD_ID)
+			const pending = api.deleteDocument.mutateAsync({ id: CHILD_ID })
 			await del.reached
 
 			expect(readQueryData(TREE_KEY)).toEqual([
@@ -597,7 +621,9 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			seedQueryData(TREE_KEY, [makeElem(DOC_ID, "Doc A")])
 			const api = makeDocumentAPI()
 
-			await expect(api.deleteDocument.mutateAsync(DOC_ID)).rejects.toThrow()
+			await expect(
+				api.deleteDocument.mutateAsync({ id: DOC_ID }),
+			).rejects.toThrow()
 
 			expect(readQueryData(TREE_KEY)).toEqual([makeElem(DOC_ID, "Doc A")])
 			expect(treeCalls).toHaveLength(0)
@@ -611,7 +637,7 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			seedQueryData(TREE_KEY, [makeElem(DOC_ID, "Doc A")])
 			const api = makeDocumentAPI()
 
-			const pending = api.deleteDocument.mutateAsync(DOC_ID)
+			const pending = api.deleteDocument.mutateAsync({ id: DOC_ID })
 			await del.reached
 
 			seedQueryData(TREE_KEY, [makeElem(CHILD_ID, "Divergent")])

@@ -5,6 +5,7 @@ import {
 	type SidebarItem,
 	type PlainActionFn,
 } from "./sidebar"
+import { showToastMessage } from "./toast"
 import { cn } from "#layers/ui/app/lib/utils"
 
 const props = defineProps<{
@@ -27,6 +28,7 @@ const emit = defineEmits<{
 	): void
 }>()
 
+const { t } = useI18n({ useScope: "global" })
 const itemElem = useTemplateRef("sidebar-item")
 const itemTopEdgeElem = useTemplateRef("sidebar-item-top-edge")
 const {
@@ -54,6 +56,9 @@ const {
 	{
 		disabled: () => !props.item.draggable,
 		minDistance: 5,
+		onRefuse: (message) => {
+			showToastMessage("error", t("general.errors.role-not-allowed"), message)
+		},
 	},
 )
 

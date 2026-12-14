@@ -73,6 +73,7 @@ const fetchCurrentBranchReviewers = useFetchBranchReviewers(
 	() => editorStore.activeBranchId,
 )
 const { fetchAuthSession } = useAuthSession()
+const { canManageBranches } = useActiveDocumentRole()
 
 const isReviewable = computed(() => {
 	// NOTE this will be removed in the future
@@ -149,6 +150,10 @@ const processedReviewableAction = computed<ReviewableAction | null>({
 	get: () => {
 		if (!editorStore.branchReviewableActionsActive) {
 			return null
+		}
+
+		if (!canManageBranches.value) {
+			return ReviewableAction.ApproveUnapprove
 		}
 
 		return selectedReviewableAction.value
@@ -617,8 +622,8 @@ async function executeReviewableAction() {
 								: $t(`editor.name-editor.review-workflow.merge.title`)
 						}}
 					</ShadcnUiButton>
-					<ShadcnUiButtonGroupSeparator />
-					<ShadcnUiDropdownMenu>
+					<ShadcnUiButtonGroupSeparator v-if="canManageBranches" />
+					<ShadcnUiDropdownMenu v-if="canManageBranches">
 						<ShadcnUiDropdownMenuTrigger as-child>
 							<ShadcnUiButton
 								size="2sm"

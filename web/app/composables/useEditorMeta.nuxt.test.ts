@@ -62,6 +62,18 @@ describe("useEditorMeta", { concurrent: false }, () => {
 		expect(meta.isEditable.value).toBe(false)
 	})
 
+	it("keeps the reader's choice on a read-only connection and a protected branch", ({
+		expect,
+	}) => {
+		const meta = useEditorMeta()
+		meta.setEditable(true)
+		useEditorStore().setActiveBranchReadOnly(true)
+		useEditorStore().setActiveBranchProtected(true)
+
+		expect.soft(meta.prefersEditing.value).toBe(true)
+		expect.soft(meta.isEditable.value).toBe(false)
+	})
+
 	it("restores the reader's choice once the branch is unprotected", ({
 		expect,
 	}) => {

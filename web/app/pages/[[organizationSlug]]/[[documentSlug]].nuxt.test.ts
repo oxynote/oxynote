@@ -1,3 +1,4 @@
+import { setResponseStatus } from "h3"
 import { mockNuxtImport, mountSuspended } from "@nuxt/test-utils/runtime"
 import { enableAutoUnmount, type VueWrapper } from "@vue/test-utils"
 import { afterEach, beforeEach, describe, it, vi } from "vitest"
@@ -375,6 +376,37 @@ describe("<document-editor>", { concurrent: false }, () => {
 			await mountPage()
 
 			seedQueryData(["documents", "tree"], [treeElement(OTHER_DOC_ID, "Other")])
+			await settleMutations()
+
+			expect(navigateToMock).toHaveBeenCalledTimes(1)
+			expect(navigateToMock).toHaveBeenCalledWith(
+				`/Acme/Other-${OTHER_DOC_ID}`,
+				{ replace: true },
+			)
+		})
+
+		it("opens the closest document below once the open one turns hidden", async ({
+			expect,
+		}) => {
+			seedWorkspace({
+				tree: [
+					treeElement(DOC_ID, "Intro", [treeElement(OTHER_DOC_ID, "Other")]),
+				],
+			})
+			arrangeRoute()
+			await mountPage()
+
+			seedQueryData(
+				["documents", "tree"],
+				[
+					{
+						...treeElement(DOC_ID, "Intro", [
+							treeElement(OTHER_DOC_ID, "Other"),
+						]),
+						role: "hidden",
+					},
+				],
+			)
 			await settleMutations()
 
 			expect(navigateToMock).toHaveBeenCalledTimes(1)
@@ -1275,7 +1307,7 @@ describe("<document-editor>", { concurrent: false }, () => {
 			])
 		})
 
-		it("moves to another document before deleting the open one", async ({
+		it("leaves the open document once the server deleted it", async ({
 			expect,
 		}) => {
 			seedWorkspace({
@@ -1372,6 +1404,44 @@ describe("<document-editor>", { concurrent: false }, () => {
 				{ type: "error", title: t("general.errors.role-not-allowed") },
 			])
 			expect(navigateToMock).not.toHaveBeenCalled()
+		})
+
+		it("keeps the open document when the server refuses its deletion", async ({
+			expect,
+		}) => {
+			const tree = [
+				treeElement(DOC_ID, "Intro"),
+				treeElement(OTHER_DOC_ID, "Other"),
+			]
+			seedWorkspace({ tree: tree })
+			mockEndpoint("GET", "/api/documents/tree", () => tree)
+			const deletions = mockEndpoint(
+				"DELETE",
+				`/api/documents/${DOC_ID}`,
+				(_call, event) => {
+					setResponseStatus(event, 403)
+
+					return { code: "document_access.restricted_subtree" }
+				},
+			)
+			followRedirects(arrangeRoute())
+			const wrapper = await mountPage()
+			await finishLoading(wrapper)
+			emitFrom(wrapper, { name: "DocumentHeader" }, "delete-document")
+			await nextTick()
+			await pendingDeletion(wrapper, "DocumentDeletionModal").deleteDocument()
+			await settleMutations()
+
+			expect.soft(deletions).toHaveLength(1)
+			expect.soft(navigateToMock).not.toHaveBeenCalled()
+			expect.soft(raisedToasts()).toMatchObject([
+				{
+					type: "error",
+					title: t("general.errors.role-not-allowed"),
+					description: t("general.errors.page-subtree-not-allowed-description"),
+				},
+			])
+			expect.soft(child(wrapper, "DocumentHeader").exists()).toBe(true)
 		})
 
 		it("asks nothing for a document outside the tree", async ({ expect }) => {
@@ -1566,6 +1636,37 @@ describe("<document-editor>", { concurrent: false }, () => {
 				{ type: "error", title: t("general.errors.role-not-allowed") },
 			])
 			expect(navigateToMock).not.toHaveBeenCalled()
+		})
+
+		it("explains instead of copying a document whose parent the reader cannot edit", async ({
+			expect,
+		}) => {
+			seedWorkspace({
+				tree: [
+					{
+						...treeElement(OTHER_DOC_ID, "Handbook", [
+							{ ...treeElement(DOC_ID, "Intro"), role: "editor" },
+						]),
+						role: "viewer",
+					},
+				],
+			})
+			const duplicates = mockDuplication(DOC_ID)
+			arrangeRoute()
+			const wrapper = await mountPage()
+			await callListener(wrapper, "DocumentHeader", "onDuplicateDocument")
+
+			expect.soft(duplicates).toHaveLength(0)
+			expect.soft(navigateToMock).not.toHaveBeenCalled()
+			expect.soft(raisedToasts()).toMatchObject([
+				{
+					type: "error",
+					title: t("general.errors.role-not-allowed"),
+					description: t(
+						"general.errors.page-duplicate-not-allowed-description",
+					),
+				},
+			])
 		})
 
 		it("duplicates nothing when no document is open", async ({ expect }) => {

@@ -10,9 +10,11 @@ const props = defineProps<{
 	now: Date
 }>()
 const emit = defineEmits<{
-	(event: "open" | "mark-read"): void
+	(event: "open" | "mark-read" | "become-maintainer"): void
 }>()
 const { t, d } = useI18n({ useScope: "global" })
+const { fetchAuthSession } = useAuthSession()
+const { useFetchDocumentMaintainersByDocId } = useDocumentAPI()
 
 const HOOK_ICONS: Record<string, string> = {
 	[DocumentHookType.URLWatcher]: "mingcute:earth-2-line",
@@ -21,23 +23,39 @@ const HOOK_ICONS: Record<string, string> = {
 	[DocumentHookType.ContainerImageWatcher]: "simple-icons:docker",
 }
 const FALLBACK_ICON = "mingcute:notification-line"
+const ROLE_MISSING_ICON = "mingcute:user-question-line"
 
 const isHook = computed(
 	() =>
 		props.notification.code === NotificationCode.DocumentHookTriggered ||
 		props.notification.code === NotificationCode.DocumentHookNeedsAttention,
 )
+const isMaintainerMissing = computed(
+	() => props.notification.code === NotificationCode.DocumentMaintainerMissing,
+)
+const isRoleMissing = computed(
+	() =>
+		isMaintainerMissing.value ||
+		props.notification.code === NotificationCode.DocumentAdminMissing,
+)
+const fetchMaintainers = useFetchDocumentMaintainersByDocId(() =>
+	isMaintainerMissing.value ? props.notification.metadata.documentId : null,
+)
 // a newer server may send a hook type this build does not know
-const circleIcon = computed(() =>
-	isHook.value
+const circleIcon = computed(() => {
+	if (isRoleMissing.value) {
+		return ROLE_MISSING_ICON
+	}
+
+	return isHook.value
 		? (HOOK_ICONS[
 				(
 					props.notification
 						.metadata as NotificationMetadataDocumentHookTriggered
 				).type
 			] ?? FALLBACK_ICON)
-		: FALLBACK_ICON,
-)
+		: FALLBACK_ICON
+})
 const badge = computed(() => {
 	switch (props.notification.code) {
 		case NotificationCode.DocumentNewComment:
@@ -77,6 +95,21 @@ const detail = computed(() =>
 		: (props.notification.metadata as NotificationMetadataDocumentNewComment)
 				.commentExcerpt,
 )
+// the offer stays until the reader maintains the document, and only while
+// they may still change its rules
+const canBecomeMaintainer = computed(() => {
+	const userId = fetchAuthSession.state.value.data?.data?.user.id
+	const maintainerIds = fetchMaintainers.data.value
+
+	return (
+		isMaintainerMissing.value &&
+		!!props.document &&
+		documentPermissions(props.document.role).canManageAccess &&
+		!!userId &&
+		!!maintainerIds &&
+		!maintainerIds.includes(userId)
+	)
+})
 const actorClass = computed(() =>
 	cn("font-medium", !props.notification.read && "text-foreground"),
 )
@@ -171,70 +204,100 @@ const actorClass = computed(() =>
 			<div
 				:class="
 					cn(
-						'truncate text-xs',
+						'flex min-w-0 items-center text-xs',
 						props.notification.read
 							? 'text-muted-foreground/70'
 							: 'text-muted-foreground',
 					)
 				"
 			>
-				<span v-if="hookLine">{{ hookLine.text }}</span>
-				<i18n-t
-					v-else-if="
-						props.notification.code === NotificationCode.DocumentNewComment
-					"
-					scope="global"
-					keypath="notification.messages.document-new-comment-description"
-					tag="span"
-				>
-					<template #user>
-						<span :class="actorClass">{{ props.actor?.name }}</span>
+				<span class="min-w-0 truncate">
+					<span v-if="hookLine">{{ hookLine.text }}</span>
+					<i18n-t
+						v-else-if="
+							props.notification.code === NotificationCode.DocumentNewComment
+						"
+						scope="global"
+						keypath="notification.messages.document-new-comment-description"
+						tag="span"
+					>
+						<template #user>
+							<span :class="actorClass">{{ props.actor?.name }}</span>
+						</template>
+					</i18n-t>
+					<i18n-t
+						v-else-if="
+							props.notification.code ===
+							NotificationCode.DocumentNewCommentReply
+						"
+						scope="global"
+						keypath="notification.messages.document-new-comment-reply-description"
+						tag="span"
+					>
+						<template #user>
+							<span :class="actorClass">{{ props.actor?.name }}</span>
+						</template>
+					</i18n-t>
+					<i18n-t
+						v-else-if="
+							props.notification.code ===
+							NotificationCode.DocumentCommentResolved
+						"
+						scope="global"
+						keypath="notification.messages.document-comment-resolved-description"
+						tag="span"
+					>
+						<template #user>
+							<span :class="actorClass">{{ props.actor?.name }}</span>
+						</template>
+					</i18n-t>
+					<i18n-t
+						v-else-if="
+							props.notification.code === NotificationCode.DocumentReviewRequest
+						"
+						scope="global"
+						keypath="notification.messages.document-review-request-description"
+						tag="span"
+					>
+						<template #user>
+							<span :class="actorClass">{{ props.actor?.name }}</span>
+						</template>
+					</i18n-t>
+					<span v-else-if="isMaintainerMissing">
+						{{
+							t("notification.messages.document-maintainer-missing-description")
+						}}
+					</span>
+					<span
+						v-else-if="
+							props.notification.code === NotificationCode.DocumentAdminMissing
+						"
+					>
+						{{ t("notification.messages.document-admin-missing-description") }}
+					</span>
+					<span v-else>
+						{{ t("notification.messages.default-description") }}
+					</span>
+					<template v-if="detail">
+						<span class="mx-1 text-muted-foreground/40">
+							{{ t("notification.messages.separator") }}
+						</span>
+						<span>{{ detail }}</span>
 					</template>
-				</i18n-t>
-				<i18n-t
-					v-else-if="
-						props.notification.code === NotificationCode.DocumentNewCommentReply
-					"
-					scope="global"
-					keypath="notification.messages.document-new-comment-reply-description"
-					tag="span"
-				>
-					<template #user>
-						<span :class="actorClass">{{ props.actor?.name }}</span>
-					</template>
-				</i18n-t>
-				<i18n-t
-					v-else-if="
-						props.notification.code === NotificationCode.DocumentCommentResolved
-					"
-					scope="global"
-					keypath="notification.messages.document-comment-resolved-description"
-					tag="span"
-				>
-					<template #user>
-						<span :class="actorClass">{{ props.actor?.name }}</span>
-					</template>
-				</i18n-t>
-				<i18n-t
-					v-else-if="
-						props.notification.code === NotificationCode.DocumentReviewRequest
-					"
-					scope="global"
-					keypath="notification.messages.document-review-request-description"
-					tag="span"
-				>
-					<template #user>
-						<span :class="actorClass">{{ props.actor?.name }}</span>
-					</template>
-				</i18n-t>
-				<span v-else>
-					{{ t("notification.messages.default-description") }}
 				</span>
-				<template v-if="detail">
-					<span class="mx-1 text-muted-foreground/40">
+				<template v-if="canBecomeMaintainer">
+					<span class="mx-1 shrink-0 text-muted-foreground/40">
 						{{ t("notification.messages.separator") }}
 					</span>
-					<span>{{ detail }}</span>
+					<ShadcnUiButton
+						type="button"
+						variant="link"
+						size="custom"
+						class="h-fit p-0 text-xs"
+						@click.stop="emit('become-maintainer')"
+					>
+						{{ t("notification.actions.become-maintainer") }}
+					</ShadcnUiButton>
 				</template>
 			</div>
 		</div>

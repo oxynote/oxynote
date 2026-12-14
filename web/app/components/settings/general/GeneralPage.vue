@@ -7,6 +7,8 @@ import { FormField as ShadcnUiFormField } from "#layers/ui/app/components/shadcn
 import { cn } from "#layers/ui/app/lib/utils"
 import { showRequestErrorToast, showToastMessage } from "../../toast"
 
+const EDITED_RESOURCES: AccessResource[] = ["variables", "data-sources", "tags"]
+
 const emit = defineEmits<{
 	(event: "back" | "url-change"): void
 }>()
@@ -297,5 +299,11 @@ function handleAvatarClick() {
 				</div>
 			</SettingsCard>
 		</form>
+		<SettingsGeneralResourceEditors
+			v-for="resource in EDITED_RESOURCES"
+			:key="resource"
+			:resource="resource"
+			class="mt-6"
+		/>
 	</SettingsPage>
 </template>

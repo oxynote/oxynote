@@ -70,7 +70,7 @@ const isOrderModified = computed(
 					:empty-description="
 						canManageDataSources
 							? $t('editor.logs.config.data-source-empty-description')
-							: $t('editor.logs.config.data-source-empty-description-non-admin')
+							: $t('editor.logs.config.data-source-empty-description-non-owner')
 					"
 					:diff-mode="!!props.diffStatus"
 					:diff-status="isDataSourceIdModified ? DiffStatus.Added : null"
@@ -83,7 +83,7 @@ const isOrderModified = computed(
 					:empty-description="
 						canManageDataSources
 							? $t('editor.logs.config.data-source-empty-description')
-							: $t('editor.logs.config.data-source-empty-description-non-admin')
+							: $t('editor.logs.config.data-source-empty-description-non-owner')
 					"
 					:diff-mode="!!props.diffStatus"
 					:old-config="modifiedFrom"

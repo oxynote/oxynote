@@ -8,9 +8,11 @@ import DataSourceRemovalAction from "./data-sources/DataSourceRemovalAction.vue"
 import WorkspaceURLChangeAction from "./general/WorkspaceURLChangeAction.vue"
 import type { OrganizationMember } from "./members/workspace"
 import AccountDeletionAction from "./profile/AccountDeletionAction.vue"
+import TeamCreationAction from "./teams/TeamCreationAction.vue"
+import TeamDeletionAction from "./teams/TeamDeletionAction.vue"
 
 const props = defineProps<{
-	opts?: OrganizationMember | DataSourceType | DataSource | null
+	opts?: OrganizationMember | DataSourceType | DataSource | AccessGroup | null
 }>()
 const openType = defineModel<
 	| "email-change"
@@ -22,6 +24,8 @@ const openType = defineModel<
 	| "data-source-creation"
 	| "data-source-update"
 	| "data-source-removal"
+	| "team-creation"
+	| "team-deletion"
 	| null
 >({
 	default: null,
@@ -142,6 +146,23 @@ const action = computed(() => {
 				component: DataSourceRemovalAction,
 				opts: {
 					data: props.opts as DataSource,
+				},
+			}
+		case "team-creation":
+			return {
+				title: t("settings.action-modals.team-creation.title"),
+				component: TeamCreationAction,
+			}
+		case "team-deletion":
+			if (!props.opts) {
+				return null
+			}
+
+			return {
+				title: t("settings.action-modals.team-deletion.title"),
+				component: TeamDeletionAction,
+				opts: {
+					team: props.opts as AccessGroup,
 				},
 			}
 		default:

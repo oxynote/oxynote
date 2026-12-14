@@ -1,5 +1,7 @@
 <script lang="ts" setup>
 import {
+	documentTreePath,
+	extractDocumentTreeElement,
 	processDocumentTree,
 	processTagTree,
 	type PlainActionFn,
@@ -55,6 +57,7 @@ const { useFetchNotificationCount } = useNotificationAPI()
 const fetchNotificationCount = useFetchNotificationCount({ read: false })
 const editorStore = useEditorStore()
 const { openExternalLink } = useExternalLinks()
+const collapseOpen = useSidebarCollapseState()
 const {
 	spotlight,
 	shownSpotlight,
@@ -137,6 +140,12 @@ const sections = computed<Section[]>(() => {
 				t("sidebar.item-placeholder-name"),
 				fetchOrganization.data.value?.data?.name || "",
 				documentActions,
+				openRestrictedDocument,
+				{
+					move: t("sidebar.errors.move-not-allowed"),
+					topLevel: t("sidebar.errors.move-to-top-level-not-allowed"),
+					target: t("sidebar.errors.move-target-not-allowed"),
+				},
 			),
 			isEmptyAfterLoad:
 				!fetchDocumentTree.data.value?.length &&
@@ -151,6 +160,7 @@ const sections = computed<Section[]>(() => {
 		tagActions,
 		taggedDocumentActions,
 		canManageTags.value,
+		openRestrictedDocument,
 	)
 
 	// the section stays as long as the organization has any tag at all: it
@@ -368,33 +378,64 @@ function handleCreate(data: SidebarItemCreate) {
 	emit("create-document", data.parentId)
 }
 
-function documentActions(documentId: string): SidebarItemAction[] {
-	return [
+function documentActions(elem: DocumentTreeElement): SidebarItemAction[] {
+	const actions: SidebarItemAction[] = [
 		{
 			id: "duplicate-page",
 			name: t("sidebar.item-dropdown-menu-buttons.duplicate-page"),
 			icon: "mingcute:copy-2-line",
 			fn: () => {
-				emit("duplicate-document", documentId)
+				emit("duplicate-document", elem.id)
 			},
 		},
-		{
+	]
+
+	const permissions = documentPermissions(elem.role)
+	if (permissions.canAddChildDocument) {
+		actions.push({
 			id: "add-sub-page",
 			name: t("sidebar.item-dropdown-menu-buttons.add-sub-page"),
 			icon: "lucide:file-plus",
 			fn: () => {
-				emit("create-document", documentId)
+				emit("create-document", elem.id)
 			},
-		},
-		{
+		})
+	}
+
+	if (permissions.canDeleteDocument) {
+		actions.push({
 			id: "delete-page",
 			name: t("sidebar.item-dropdown-menu-buttons.delete-page"),
 			icon: "lucide:trash-2",
 			fn: () => {
-				emit("delete-document", documentId)
+				emit("delete-document", elem.id)
 			},
-		},
-	]
+		})
+	}
+
+	return actions
+}
+
+// a hidden document cannot be opened, so the closest document below it opens
+// instead, with the rows above that document open
+function openRestrictedDocument(documentId: string) {
+	const tree = fetchDocumentTree.data.value ?? []
+
+	const target = firstOpenableDocument(
+		extractDocumentTreeElement(tree, documentId)?.children ?? [],
+	)
+	if (!target) {
+		return
+	}
+
+	for (const elem of documentTreePath(tree, target.id).slice(0, -1)) {
+		collapseOpen.value[elem.id] = 1
+	}
+
+	const orgName = fetchOrganization.data.value?.data?.name || ""
+	void navigateTo(
+		`/${createNameSlug(orgName)}/${createNameSlugWithId(target.documentName, target.id)}`,
+	)
 }
 
 function handleTagVisibilityToggle(tag: TagTreeElement) {
@@ -488,7 +529,16 @@ async function handleDocumentLocationUpdate(data: SidebarItemLocationUpdate) {
 			insertBeforeId: data.insertBeforeId,
 		})
 	} catch (err) {
-		showRequestErrorToast(err, t("sidebar.errors.update-tree-failed"))
+		// a move that races a change to the document's access is refused
+		const code = (err as { data?: { code?: unknown } | null }).data?.code
+
+		showRequestErrorToast(
+			err,
+			t("sidebar.errors.update-tree-failed"),
+			code === DOCUMENT_ACCESS_RULES_CHANGED_CODE
+				? t("sidebar.errors.move-rules-changed")
+				: undefined,
+		)
 	}
 }
 

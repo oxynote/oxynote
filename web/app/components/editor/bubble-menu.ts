@@ -67,8 +67,12 @@ export function shouldShowBubbleMenu(opts: {
 	view: EditorView
 	from: number
 	to: number
+	canComment: boolean
 }): boolean {
-	if (!whitelistBubbleMenuItemsByContext(opts.state).length) {
+	const items = whitelistBubbleMenuItemsByContext(opts.state).filter(
+		(item) => opts.canComment || item !== COMMENT_MARK_NAME,
+	)
+	if (!items.length) {
 		return false
 	}
 

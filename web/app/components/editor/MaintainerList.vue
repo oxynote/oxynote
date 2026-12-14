@@ -43,6 +43,14 @@ const maintainers = computed<IconMetadata[]>(() => {
 			})) ?? []
 	)
 })
+// a maintainer who left the workspace is not among its members, so the
+// document counts as having none
+const hasNoMaintainer = computed(
+	() =>
+		!!fetchMaintainers.state.value.data &&
+		!!fetchOrganization.state.value.data?.data &&
+		!maintainers.value.length,
+)
 </script>
 
 <template>
@@ -85,4 +93,25 @@ const maintainers = computed<IconMetadata[]>(() => {
 			</ul>
 		</ShadcnUiPopoverContent>
 	</ShadcnUiPopover>
+	<div v-else-if="hasNoMaintainer" class="flex items-center gap-1">
+		<span class="text-sm font-medium text-muted-foreground">
+			{{ $t("editor.name-editor.maintainers") }}
+		</span>
+		<ShadcnUiTooltip>
+			<ShadcnUiTooltipTrigger as-child>
+				<span
+					tabindex="0"
+					class="flex size-6 items-center justify-center rounded-full border border-dashed border-muted-foreground/60 text-muted-foreground"
+				>
+					<Icon name="ph:question-mark-bold" class="size-3" />
+					<span class="sr-only">
+						{{ $t("editor.name-editor.no-maintainer") }}
+					</span>
+				</span>
+			</ShadcnUiTooltipTrigger>
+			<ShadcnUiTooltipContent class="px-2 py-1">
+				{{ $t("editor.name-editor.no-maintainer") }}
+			</ShadcnUiTooltipContent>
+		</ShadcnUiTooltip>
+	</div>
 </template>

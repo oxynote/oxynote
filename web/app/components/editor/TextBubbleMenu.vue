@@ -34,6 +34,7 @@ const emit = defineEmits<{
 	(e: "add-thread" | "edit-link"): void
 }>()
 
+const { canComment } = useActiveDocumentRole()
 const isDiffMode = computed(() => !!props.diffContext)
 const showBubbleMenu = ref(false)
 const showLinkCreateMenu = ref(false)
@@ -78,6 +79,11 @@ function shouldShowDiffBubbleMenu(opts: {
 		return false
 	}
 
+	// the diff menu only adds a comment
+	if (!canComment.value) {
+		return false
+	}
+
 	if (isInsideCommentMark(state)) {
 		return false
 	}
@@ -96,7 +102,10 @@ function shouldShowBubbleMenuWrapped(opts: {
 		return shouldShowDiffBubbleMenu(opts)
 	}
 
-	const shouldShow = shouldShowBubbleMenu(opts)
+	const shouldShow = shouldShowBubbleMenu({
+		...opts,
+		canComment: canComment.value,
+	})
 	if (!shouldShow) {
 		closeLinkCreateMenu()
 	}
@@ -288,6 +297,7 @@ function hideMenu() {
 					</ShadcnUiButton>
 					<template
 						v-if="
+							canComment &&
 							isBubbleMenuItemAllowedByContext(
 								props.editor.state,
 								COMMENT_MARK_NAME,

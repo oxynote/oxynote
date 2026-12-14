@@ -7,11 +7,13 @@ import MembersPage from "./members/MembersPage.vue"
 import type { OrganizationMember } from "./members/workspace"
 import type { SettingsNavGroup, SettingsPageID } from "./pages"
 import ProfilePage from "./profile/ProfilePage.vue"
+import TeamsPage from "./teams/TeamsPage.vue"
 
 const PAGE_COMPONENTS = {
 	profile: ProfilePage,
 	general: GeneralPage,
 	members: MembersPage,
+	teams: TeamsPage,
 	"data-sources": DataSourcesPage,
 	mcp: McpPage,
 	apps: AppsPage,
@@ -40,10 +42,12 @@ const openAction = ref<
 	| "data-source-creation"
 	| "data-source-update"
 	| "data-source-removal"
+	| "team-creation"
+	| "team-deletion"
 >(null)
-const actionOpts = ref<OrganizationMember | DataSourceType | DataSource | null>(
-	null,
-)
+const actionOpts = ref<
+	OrganizationMember | DataSourceType | DataSource | AccessGroup | null
+>(null)
 const selectedPage = ref<SettingsPageID | null>(null)
 const content = useTemplateRef<HTMLElement>("content")
 const groups = computed<SettingsNavGroup[]>(() => [
@@ -70,6 +74,11 @@ const groups = computed<SettingsNavGroup[]>(() => [
 				title: t("settings.workspace.members-title"),
 				icon: "mingcute:group-line",
 				iconClass: "scale-112",
+			},
+			{
+				id: "teams",
+				title: t("settings.teams.nav-label"),
+				icon: "lucide:network",
 			},
 		],
 	},
@@ -231,6 +240,13 @@ async function returnToPageList() {
 								(ds: DataSource) => {
 									openAction = 'data-source-update'
 									actionOpts = ds
+								}
+							"
+							@team-creation="openAction = 'team-creation'"
+							@team-deletion="
+								(team: AccessGroup) => {
+									openAction = 'team-deletion'
+									actionOpts = team
 								}
 							"
 							@data-source-removal="
