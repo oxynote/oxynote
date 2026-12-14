@@ -10,11 +10,13 @@ const props = defineProps<{
 	now: Date
 }>()
 const emit = defineEmits<{
-	(event: "open" | "mark-read" | "become-maintainer"): void
+	(event: "open" | "mark-read" | "become-maintainer" | "become-admin"): void
 }>()
 const { t, d } = useI18n({ useScope: "global" })
 const { fetchAuthSession } = useAuthSession()
 const { useFetchDocumentMaintainersByDocId } = useDocumentAPI()
+const { fetchAccessGroups } = useAccessGroupAPI()
+const { useFetchDocumentAccessRules } = useDocumentAccessAPI()
 
 const HOOK_ICONS: Record<string, string> = {
 	[DocumentHookType.URLWatcher]: "mingcute:earth-2-line",
@@ -33,13 +35,27 @@ const isHook = computed(
 const isMaintainerMissing = computed(
 	() => props.notification.code === NotificationCode.DocumentMaintainerMissing,
 )
+const isAdminMissing = computed(
+	() => props.notification.code === NotificationCode.DocumentAdminMissing,
+)
 const isRoleMissing = computed(
+	() => isMaintainerMissing.value || isAdminMissing.value,
+)
+// only a reader who may change the rules is offered a role, so only they
+// read what the offer needs
+const canManageAccess = computed(
 	() =>
-		isMaintainerMissing.value ||
-		props.notification.code === NotificationCode.DocumentAdminMissing,
+		!!props.document &&
+		documentPermissions(props.document.role).canManageAccess,
 )
 const fetchMaintainers = useFetchDocumentMaintainersByDocId(() =>
-	isMaintainerMissing.value ? props.notification.metadata.documentId : null,
+	isMaintainerMissing.value && canManageAccess.value
+		? props.notification.metadata.documentId
+		: null,
+)
+const fetchRules = useFetchDocumentAccessRules(
+	() => props.notification.metadata.documentId,
+	() => isAdminMissing.value && canManageAccess.value,
 )
 // a newer server may send a hook type this build does not know
 const circleIcon = computed(() => {
@@ -103,11 +119,25 @@ const canBecomeMaintainer = computed(() => {
 
 	return (
 		isMaintainerMissing.value &&
-		!!props.document &&
-		documentPermissions(props.document.role).canManageAccess &&
+		canManageAccess.value &&
 		!!userId &&
 		!!maintainerIds &&
 		!maintainerIds.includes(userId)
+	)
+})
+// the offer stays until the document has an admin again, and only while the
+// reader may still change its own rules
+const canBecomeAdmin = computed(() => {
+	const rules = fetchRules.data.value
+	const groups = fetchAccessGroups.data.value
+
+	return (
+		isAdminMissing.value &&
+		canManageAccess.value &&
+		!!rules &&
+		rules.sourceDocumentId === props.notification.metadata.documentId &&
+		!!groups &&
+		!hasDocumentAdmin(rules.grants, groups)
 	)
 })
 const actorClass = computed(() =>
@@ -285,7 +315,7 @@ const actorClass = computed(() =>
 						<span>{{ detail }}</span>
 					</template>
 				</span>
-				<template v-if="canBecomeMaintainer">
+				<template v-if="canBecomeMaintainer || canBecomeAdmin">
 					<span class="mx-1 shrink-0 text-muted-foreground/40">
 						{{ t("notification.messages.separator") }}
 					</span>
@@ -294,9 +324,11 @@ const actorClass = computed(() =>
 						variant="link"
 						size="custom"
 						class="h-fit p-0 text-xs"
-						@click.stop="emit('become-maintainer')"
+						@click.stop="
+							emit(canBecomeAdmin ? 'become-admin' : 'become-maintainer')
+						"
 					>
-						{{ t("notification.actions.become-maintainer") }}
+						{{ t("notification.actions.become-one") }}
 					</ShadcnUiButton>
 				</template>
 			</div>

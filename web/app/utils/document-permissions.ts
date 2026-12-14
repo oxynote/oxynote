@@ -1,6 +1,8 @@
+import type { AccessGroup, DocumentGrant } from "./api/access"
 import { DOCUMENT_ROLES, type DocumentRole } from "./api/document"
 
 export interface DocumentPermissions {
+	canEditContent: boolean
 	canComment: boolean
 	canManageHooks: boolean
 	canTagBranch: boolean
@@ -26,6 +28,7 @@ export function documentPermissions(
 	const admin = documentRoleAllows(role, "admin")
 
 	return {
+		canEditContent: editor,
 		canComment: editor,
 		canManageHooks: editor,
 		canTagBranch: editor,
@@ -37,6 +40,39 @@ export function documentPermissions(
 		canMoveDocumentToOtherParent: admin,
 		canManageAccess: admin,
 	}
+}
+
+// hasDocumentAdmin tells whether the grants give someone the admin role.
+// Core counts no role held through a team without members.
+export function hasDocumentAdmin(
+	grants: DocumentGrant[],
+	groups: AccessGroup[],
+): boolean {
+	return grantsWithHolders(grants, groups).some(
+		(grant) => grant.role === "admin",
+	)
+}
+
+// hasDocumentMaintainer tells whether the grants make someone a maintainer,
+// counting teams like hasDocumentAdmin does.
+export function hasDocumentMaintainer(
+	grants: DocumentGrant[],
+	groups: AccessGroup[],
+): boolean {
+	return grantsWithHolders(grants, groups).some(
+		(grant) =>
+			grant.maintainer || (grant.options?.maintainerIds ?? []).length > 0,
+	)
+}
+
+function grantsWithHolders(grants: DocumentGrant[], groups: AccessGroup[]) {
+	return grants.filter(
+		(grant) =>
+			grant.subject.type === "user" ||
+			groups.some(
+				(group) => group.id === grant.subject.id && group.userIds.length > 0,
+			),
+	)
 }
 
 function documentRoleAllows(

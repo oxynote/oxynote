@@ -6,6 +6,8 @@ export interface ListedSubject {
 	// the email of a person, or the size of a team
 	description: string
 	image?: string | null
+	// a team without anyone in the workspace gives no one access
+	empty?: boolean
 }
 
 // the workspace's people and teams as subjects
@@ -27,15 +29,20 @@ export function useListedSubjects() {
 	// a person who left the workspace is not counted in their teams
 	const teams = computed<ListedSubject[]>(
 		() =>
-			fetchAccessGroups.data.value?.map((g) => ({
-				type: "group",
-				id: g.id,
-				name: g.name,
-				image: g.image,
-				description: t("access.team-description", {
-					count: people.value.filter((p) => g.userIds.includes(p.id)).length,
-				}),
-			})) ?? [],
+			fetchAccessGroups.data.value?.map((g) => {
+				const count = people.value.filter((p) =>
+					g.userIds.includes(p.id),
+				).length
+
+				return {
+					type: "group",
+					id: g.id,
+					name: g.name,
+					image: g.image,
+					description: t("access.team-description", { count: count }),
+					empty: count === 0,
+				}
+			}) ?? [],
 	)
 
 	// a subject that left the workspace has no entry, so it is skipped

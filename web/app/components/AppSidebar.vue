@@ -378,17 +378,24 @@ function handleCreate(data: SidebarItemCreate) {
 	emit("create-document", data.parentId)
 }
 
-function documentActions(elem: DocumentTreeElement): SidebarItemAction[] {
-	const actions: SidebarItemAction[] = [
-		{
+// a copy lands next to the document, so duplicating needs the parent's
+// permission to add a page. Any member may add a top-level page.
+function documentActions(
+	elem: DocumentTreeElement,
+	parent: DocumentTreeElement | null,
+): SidebarItemAction[] {
+	const actions: SidebarItemAction[] = []
+
+	if (!parent || documentPermissions(parent.role).canAddChildDocument) {
+		actions.push({
 			id: "duplicate-page",
 			name: t("sidebar.item-dropdown-menu-buttons.duplicate-page"),
 			icon: "mingcute:copy-2-line",
 			fn: () => {
 				emit("duplicate-document", elem.id)
 			},
-		},
-	]
+		})
+	}
 
 	const permissions = documentPermissions(elem.role)
 	if (permissions.canAddChildDocument) {

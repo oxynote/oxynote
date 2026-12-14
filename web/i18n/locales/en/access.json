@@ -15,6 +15,16 @@
 			"owners-name": "Workspace owners",
 			"owners-description": "Admins on every page",
 			"footer": "When several roles apply to someone, they get the highest one",
+			"fill-roles": {
+				"both": "Make admin and maintainer",
+				"admin": "Make admin",
+				"maintainer": "Make maintainer"
+			},
+			"missing-roles-footer": {
+				"both": "This page has no admin or maintainer. The next person or team you add becomes both",
+				"admin": "This page has no admin. The next person or team you add becomes its admin",
+				"maintainer": "This page has no maintainer. The next person or team you add becomes its maintainer"
+			},
 			"read-only-footer": "Only admins of this page can add people or change their roles",
 			"inherited": "This page uses the access rules of {page}",
 			"customize": "Customize",
@@ -30,7 +40,8 @@
 				"add": "Make a maintainer",
 				"remove": "Remove as maintainer",
 				"whole-team": "The whole team maintains this page",
-				"viewer-team": "Viewers can't maintain a page"
+				"viewer-team": "Viewers can't maintain a page",
+				"needs-admin": "This page needs an admin first"
 			},
 			"person-maintainer-screen-reader-hint": "Maintainer: {name}",
 			"show-team-people": "Show the people in {name}",
@@ -59,6 +70,7 @@
 					"admin": "{name} is now an admin of this page"
 				},
 				"removed": "Removed {name} from the access list",
+				"admin-and-maintainer": "{name} is now an admin and maintainer of this page",
 				"maintainer-added": "{name} now maintains this page",
 				"team-maintainer-added": "Everyone in {name} now maintains this page",
 				"maintainer-removed": "{name} no longer maintains this page",
@@ -66,6 +78,17 @@
 					"viewer": "Everyone in {workspace} can now read this page",
 					"editor": "Everyone in {workspace} can now edit this page",
 					"hidden": "Only the people and teams listed can open this page now"
+				},
+				"self": {
+					"granted": {
+						"viewer": "You can now read this page",
+						"editor": "You can now edit this page",
+						"admin": "You're now an admin of this page"
+					},
+					"removed": "You were removed from the access list",
+					"admin-and-maintainer": "You're now an admin and maintainer of this page",
+					"maintainer-added": "You now maintain this page",
+					"maintainer-removed": "You no longer maintain this page"
 				},
 				"customized": "This page now has its own access rules",
 				"reset": "This page now inherits access from the page above"

@@ -190,7 +190,7 @@ function handleAvatarClick() {
 									:src="componentField.modelValue"
 									:alt="$t('settings.workspace.logo-alt')"
 								/>
-								<ShadcnUiAvatarFallback class="rounded-md">
+								<ShadcnUiAvatarFallback class="rounded-none">
 									<LazyDefaultAvatar
 										kind="organization"
 										:seed="fetchOrganization.state.value.data?.data?.id || ''"

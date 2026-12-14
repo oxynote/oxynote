@@ -280,6 +280,53 @@ describe("<TeamPage>", { concurrent: false }, () => {
 			])
 		})
 
+		it("says you when you add yourself", async ({ expect }) => {
+			const groups = mockEndpoint("GET", "/api/access-groups", () => [
+				TEAM,
+				OTHER,
+			])
+			const calls = mockEndpoint("PUT", MEMBERS_URL, () => null)
+			const wrapper = await mountPage()
+			await openPicker(wrapper)
+
+			menuItem("ada").click()
+			await settleMutations()
+
+			expect(calls).toHaveLength(1)
+			expect.soft(calls[0]?.body).toEqual({ userIds: ["u2", "u3", "u1"] })
+			expect.soft(groups).toHaveLength(2)
+			expect.soft(raisedToasts()).toMatchObject([
+				{
+					type: "success",
+					title: t("settings.teams.success-messages.self-added.title"),
+				},
+			])
+		})
+
+		it("says you when you remove yourself", async ({ expect }) => {
+			const groups = mockEndpoint("GET", "/api/access-groups", () => [
+				{ ...TEAM, userIds: ["u1", "u2"] },
+				OTHER,
+			])
+			const calls = mockEndpoint("PUT", MEMBERS_URL, () => null)
+			const wrapper = await mountPage()
+			await findButtonByText(
+				wrapper,
+				t("settings.teams.remove-person-screen-reader-hint", { name: "ada" }),
+			).trigger("click")
+			await settleMutations()
+
+			expect(calls).toHaveLength(1)
+			expect.soft(calls[0]?.body).toEqual({ userIds: ["u2"] })
+			expect.soft(groups).toHaveLength(2)
+			expect.soft(raisedToasts()).toMatchObject([
+				{
+					type: "success",
+					title: t("settings.teams.success-messages.self-removed.title"),
+				},
+			])
+		})
+
 		it("warns and shows the saved people when a change fails", async ({
 			expect,
 		}) => {

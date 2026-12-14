@@ -1634,6 +1634,30 @@ describe("useDocumentAPI", { concurrent: false }, () => {
 			expect(result.data).toEqual([USER_ID])
 			expect(maintainerCalls).toHaveLength(1)
 		})
+		it("stores the maintainers under the document id it is given later", async ({
+			expect,
+		}) => {
+			const calls = mockEndpoint(
+				"GET",
+				`/api/documents/${DOC_ID}/maintainers`,
+				() => [USER_ID],
+			)
+			const docId = ref<string | null>(null)
+			const api = makeDocumentAPI()
+			const maintainers = runInApp(() =>
+				api.useFetchDocumentMaintainersByDocId(docId),
+			)
+			docId.value = DOC_ID
+			await maintainers.refresh()
+
+			expect.soft(calls).toHaveLength(1)
+			expect
+				.soft(readQueryData(["documents", DOC_ID, "maintainers"]))
+				.toEqual([USER_ID])
+			expect
+				.soft(readQueryData(["documents", "", "maintainers"]))
+				.toBeUndefined()
+		})
 	})
 
 	describe("useFetchDocumentBranchesByDocId", () => {

@@ -21,7 +21,7 @@ const emit = defineEmits<{
 }>()
 
 const { t, d } = useI18n({ useScope: "global" })
-const { canRoleManage } = useAuthSession()
+const { canRoleManage, fetchAuthSession } = useAuthSession()
 const { updateAccessGroup, updateAccessGroupMembers, uploadAccessGroupImage } =
 	useAccessGroupAPI()
 const { people } = useListedSubjects()
@@ -127,17 +127,27 @@ async function changePicture(event: Event) {
 	)
 }
 
+function isSelf(person: ListedSubject) {
+	return person.id === fetchAuthSession.state.value.data?.data?.user.id
+}
+
 async function addPerson(person: ListedSubject) {
 	await changeMembers(
 		[...props.team.userIds, person.id],
-		t("settings.teams.success-messages.added.title", { name: person.name }),
+		isSelf(person)
+			? t("settings.teams.success-messages.self-added.title")
+			: t("settings.teams.success-messages.added.title", { name: person.name }),
 	)
 }
 
 async function removePerson(person: ListedSubject) {
 	await changeMembers(
 		props.team.userIds.filter((id) => id !== person.id),
-		t("settings.teams.success-messages.removed.title", { name: person.name }),
+		isSelf(person)
+			? t("settings.teams.success-messages.self-removed.title")
+			: t("settings.teams.success-messages.removed.title", {
+					name: person.name,
+				}),
 	)
 }
 

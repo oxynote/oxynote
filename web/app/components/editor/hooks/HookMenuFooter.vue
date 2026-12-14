@@ -17,8 +17,12 @@ const emit = defineEmits<{
 }>()
 
 const { isBranchProtected } = useEditorMeta()
-</script>
+const { canManageHooks } = useActiveDocumentRole()
 
+const readOnly = computed(
+	() => props.mode === "read-only" || !canManageHooks.value,
+)
+</script>
 <template>
 	<div v-if="props.mode === 'create'" class="px-2 py-1.5">
 		<ShadcnUiButton
@@ -56,22 +60,20 @@ const { isBranchProtected } = useEditorMeta()
 		class="flex items-start gap-1.5 px-2 py-1.5 text-xs leading-4.5 text-muted-foreground"
 	>
 		<Icon
-			:name="
-				props.mode === 'read-only'
-					? 'mingcute:lock-line'
-					: 'mingcute:git-compare-line'
-			"
+			:name="readOnly ? 'mingcute:lock-line' : 'mingcute:git-compare-line'"
 			class="mt-0.5 size-3.5 shrink-0"
 		/>
 		<!--
 			the line wraps to the menu's width. Without a width of its own, it
 			would stretch the menu instead
 		-->
-		<span v-if="props.mode === 'read-only'" class="w-0 flex-1">
+		<span v-if="readOnly" class="w-0 flex-1">
 			{{
-				isBranchProtected
-					? $t("editor.hooks.read-only-protected")
-					: $t("editor.hooks.read-only-mode")
+				!canManageHooks
+					? $t("editor.hooks.read-only-role")
+					: isBranchProtected
+						? $t("editor.hooks.read-only-protected")
+						: $t("editor.hooks.read-only-mode")
 			}}
 		</span>
 		<i18n-t

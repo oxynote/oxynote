@@ -16,6 +16,12 @@ const DOCUMENT_ACCESS_MUTATION_KEYS = {
 	rules: ["documents", "access", "rules"] as const,
 }
 
+// what a person was given on a document that missed an admin or a maintainer
+interface DocumentClaim {
+	admin: boolean
+	maintainer: boolean
+}
+
 export default function () {
 	const { $coreAPIClient } = useNuxtApp()
 	const queryCache = useQueryCache()
@@ -139,22 +145,50 @@ export default function () {
 	// the rules are read fresh, because a notice can be acted on long after
 	// they were last read. A document that lost its own rules since then is
 	// left alone, so that it keeps inheriting.
-	const becomeDocumentMaintainer = useMutation({
-		mutation: async ({ docId, userId }: { docId: string; userId: string }) => {
-			const rules = await $coreAPIClient<
-				Omit<DocumentAccessRules, "grants"> & {
-					grants: DocumentAccessRules["grants"] | null
-				}
-			>(`/api/documents/${docId}/access/rules`, {
-				method: "GET",
-			})
-			if (rules.sourceDocumentId !== docId) {
-				throw new Error("document has no own rules")
+	async function fetchOwnRules(docId: string) {
+		const rules = await $coreAPIClient<
+			Omit<DocumentAccessRules, "grants"> & {
+				grants: DocumentAccessRules["grants"] | null
 			}
+		>(`/api/documents/${docId}/access/rules`, {
+			method: "GET",
+		})
+		if (rules.sourceDocumentId !== docId) {
+			throw new Error("document has no own rules")
+		}
 
-			if (!rules.canManage) {
-				throw new Error("reader cannot manage the rules")
-			}
+		if (!rules.canManage) {
+			throw new Error("reader cannot manage the rules")
+		}
+
+		return { everyone: rules.everyone, grants: rules.grants ?? [] }
+	}
+
+	async function fetchGroups() {
+		return await $coreAPIClient<AccessGroup[]>(`/api/access-groups`, {
+			method: "GET",
+		})
+	}
+
+	async function saveRules(docId: string, req: DocumentAccessRulesRequest) {
+		await $coreAPIClient(`/api/documents/${docId}/access/rules`, {
+			method: "PUT",
+			body: req,
+		})
+	}
+
+	// core refuses rules without an admin, so a document that has none makes
+	// the person its admin too. The answer says what the person was given, or
+	// null when they already maintain the document.
+	const becomeDocumentMaintainer = useMutation({
+		mutation: async ({
+			docId,
+			userId,
+		}: {
+			docId: string
+			userId: string
+		}): Promise<DocumentClaim | null> => {
+			const rules = await fetchOwnRules(docId)
 
 			// a save resets every open editor on the document, so a person who
 			// already maintains it is not saved again
@@ -163,25 +197,63 @@ export default function () {
 				{ method: "GET" },
 			)
 			if (maintainerIds.includes(userId)) {
-				return false
+				return null
 			}
 
-			const groups = await $coreAPIClient<AccessGroup[]>(`/api/access-groups`, {
-				method: "GET",
-			})
+			const groups = await fetchGroups()
+			if (!hasDocumentAdmin(rules.grants, groups)) {
+				await saveRules(docId, {
+					everyone: rules.everyone,
+					grants: withOwnAdmin(rules.grants, userId, true),
+				})
+
+				return { admin: true, maintainer: true }
+			}
+
 			const teamIds = groups
 				.filter((group) => group.userIds.includes(userId))
 				.map((group) => group.id)
+			const grants = withMaintainer(rules.grants, userId, teamIds)
 
-			await $coreAPIClient(`/api/documents/${docId}/access/rules`, {
-				method: "PUT",
-				body: {
-					everyone: rules.everyone,
-					grants: withMaintainer(rules.grants ?? [], userId, teamIds),
-				},
+			await saveRules(docId, { everyone: rules.everyone, grants: grants })
+
+			return {
+				admin:
+					ownRole(rules.grants, userId) !== "admin" &&
+					ownRole(grants, userId) === "admin",
+				maintainer: true,
+			}
+		},
+		async onSuccess(_data, { docId }) {
+			await invalidateAfterChange(docId)
+		},
+	})
+
+	// core refuses rules without a maintainer, so a document that has none
+	// makes the person its maintainer too. The answer says what the person was
+	// given, or null when the document has an admin again.
+	const becomeDocumentAdmin = useMutation({
+		mutation: async ({
+			docId,
+			userId,
+		}: {
+			docId: string
+			userId: string
+		}): Promise<DocumentClaim | null> => {
+			const rules = await fetchOwnRules(docId)
+			const groups = await fetchGroups()
+			if (hasDocumentAdmin(rules.grants, groups)) {
+				return null
+			}
+
+			const maintainer = !hasDocumentMaintainer(rules.grants, groups)
+
+			await saveRules(docId, {
+				everyone: rules.everyone,
+				grants: withOwnAdmin(rules.grants, userId, maintainer),
 			})
 
-			return true
+			return { admin: true, maintainer: maintainer }
 		},
 		async onSuccess(_data, { docId }) {
 			await invalidateAfterChange(docId)
@@ -189,9 +261,11 @@ export default function () {
 	})
 
 	// the rules decide the roles in the document tree and the document's
-	// maintainers, so both are read again with the rules
+	// maintainers, so both are read again with the rules. A read can fail
+	// after a save that took the reader's own access, but the save still
+	// stands.
 	async function invalidateAfterChange(docId: string) {
-		await Promise.all([
+		await Promise.allSettled([
 			queryCache.invalidateQueries({
 				key: DOCUMENT_ACCESS_QUERY_KEYS.rules(docId),
 			}),
@@ -207,7 +281,46 @@ export default function () {
 		updateDocumentAccessRules,
 		resetDocumentAccessRules,
 		becomeDocumentMaintainer,
+		becomeDocumentAdmin,
 	}
+}
+
+function ownRole(grants: DocumentGrant[], userId: string) {
+	return grants.find(
+		(grant) => grant.subject.type === "user" && grant.subject.id === userId,
+	)?.role
+}
+
+// withOwnAdmin makes the person an admin through a grant of their own. Core
+// refuses a second grant for the same person, so an existing one is raised.
+function withOwnAdmin(
+	grants: DocumentGrant[],
+	userId: string,
+	maintainer: boolean,
+): DocumentGrant[] {
+	const own = grants.find(
+		(grant) => grant.subject.type === "user" && grant.subject.id === userId,
+	)
+	if (own) {
+		return grants.map((grant) =>
+			grant === own
+				? {
+						...grant,
+						role: "admin",
+						maintainer: grant.maintainer || maintainer,
+					}
+				: grant,
+		)
+	}
+
+	return [
+		...grants,
+		{
+			subject: { type: "user", id: userId },
+			role: "admin",
+			maintainer: maintainer,
+		},
+	]
 }
 
 // withMaintainer makes the person a maintainer without raising their role.

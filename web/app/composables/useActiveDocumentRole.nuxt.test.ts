@@ -21,6 +21,7 @@ describe("useActiveDocumentRole", { concurrent: false }, () => {
 			seedTree(parentRole, role)
 			const permissions = runInApp(() => useActiveDocumentRole())
 
+			expect.soft(permissions.canEditContent.value).toBe(expected)
 			expect.soft(permissions.canComment.value).toBe(expected)
 			expect.soft(permissions.canManageHooks.value).toBe(expected)
 			expect.soft(permissions.canTagBranch.value).toBe(expected)
@@ -38,11 +39,34 @@ describe("useActiveDocumentRole", { concurrent: false }, () => {
 		expect(isTopLevelDocument.value).toBe(true)
 	})
 
+	it.for([
+		{ parentRole: "editor", expected: true },
+		{ parentRole: "viewer", expected: false },
+	] as const)(
+		"answers $expected for duplicating an admin's document below a $parentRole",
+		({ parentRole, expected }, { expect }) => {
+			seedTree(parentRole, "admin")
+			const { canDuplicateDocument } = runInApp(() => useActiveDocumentRole())
+
+			expect(canDuplicateDocument.value).toBe(expected)
+		},
+	)
+
+	it("lets a viewer duplicate a top-level document", ({ expect }) => {
+		seedQueryData(["documents", "tree"], [element(DOC_ID, "viewer")])
+		const { canDuplicateDocument } = runInApp(() => useActiveDocumentRole())
+
+		expect(canDuplicateDocument.value).toBe(true)
+	})
+
 	it("allows nothing before the tree knows the document", ({ expect }) => {
 		seedQueryData(["documents", "tree"], [])
-		const { canComment } = runInApp(() => useActiveDocumentRole())
+		const { canComment, canDuplicateDocument } = runInApp(() =>
+			useActiveDocumentRole(),
+		)
 
 		expect(canComment.value).toBe(false)
+		expect(canDuplicateDocument.value).toBe(false)
 	})
 
 	it("allows nothing while no document is open", ({ expect }) => {

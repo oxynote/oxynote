@@ -21,8 +21,13 @@ const {
 } = useEditorMeta()
 const editorStore = useEditorStore()
 const { isAssistantEnabled } = useCapabilitiesAPI()
-const { canManageBranches, canDeleteDocument, isTopLevelDocument } =
-	useActiveDocumentRole()
+const {
+	canManageBranches,
+	canDeleteDocument,
+	canDuplicateDocument,
+	canEditContent,
+	isTopLevelDocument,
+} = useActiveDocumentRole()
 const { useFetchDocumentBranchesByDocId } = useDocumentAPI()
 const fetchBranches = useFetchDocumentBranchesByDocId(
 	() => editorStore.activeDocumentId,
@@ -41,13 +46,6 @@ const isReviewable = computed(() => {
 	return !!branches && branches.filter((b) => isXid(b.branchId)).length > 1
 })
 const modeTooltip = computed(() => {
-	if (isBranchProtected.value) {
-		return [
-			t("editor.navbar.mode-tooltip.protected-line-1"),
-			t("editor.navbar.mode-tooltip.protected-line-2"),
-		]
-	}
-
 	if (isEditable.value) {
 		return [
 			t("editor.navbar.mode-tooltip.edit-line-1"),
@@ -308,13 +306,22 @@ function activateBranch(branch: "default" | "draft") {
 											{{ $t(`general.branch-labels.draft`) }}
 										</div>
 										<div class="text-xs text-muted-foreground">
-											{{ $t(`editor.navbar.document-modes.draft.description`) }}
+											{{
+												canEditContent
+													? $t("editor.navbar.document-modes.draft.description")
+													: $t(
+															"editor.navbar.document-modes.draft.description-viewer",
+														)
+											}}
 										</div>
 									</div>
 								</ShadcnUiDropdownMenuItem>
 							</ShadcnUiDropdownMenuContent>
 						</ShadcnUiDropdownMenu>
-						<ShadcnUiTooltip :delay-duration="600">
+						<ShadcnUiTooltip
+							v-if="canEditContent && !isBranchProtected"
+							:delay-duration="600"
+						>
 							<ShadcnUiTooltipTrigger as-child>
 								<ShadcnUiButton
 									variant="ghost"
@@ -324,7 +331,6 @@ function activateBranch(branch: "default" | "draft") {
 											'h-7 w-7 cursor-pointer hover:bg-accent/50 active:bg-accent',
 										)
 									"
-									:disabled="isBranchProtected"
 									@click="toggleIsEditable"
 								>
 									<Icon
@@ -405,7 +411,7 @@ function activateBranch(branch: "default" | "draft") {
 									<ShadcnUiDropdownMenuSubContent
 										side="left"
 										align="start"
-										class="w-100 p-0"
+										class="max-h-[min(36rem,var(--reka-dropdown-menu-content-available-height))] w-100 overflow-auto p-0"
 									>
 										<AccessDocumentPanel
 											:document-id="editorStore.activeDocumentId"
@@ -445,7 +451,10 @@ function activateBranch(branch: "default" | "draft") {
 										}}
 									</span>
 								</ShadcnUiDropdownMenuItem>
-								<ShadcnUiDropdownMenuItem @click="emit('duplicate-document')">
+								<ShadcnUiDropdownMenuItem
+									v-if="canDuplicateDocument"
+									@click="emit('duplicate-document')"
+								>
 									<Icon name="mingcute:copy-2-line" />
 									<span>
 										{{ $t("editor.navbar.document-options.duplicate.title") }}

@@ -663,6 +663,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 			document.body.querySelector("[data-slot='dropdown-menu-content']")
 				?.textContent,
 		).toContain(t("editor.tags.create-hint"))
+		expect(pickerInput().placeholder).toBe(t("editor.tags.search-placeholder"))
 	})
 
 	it("creates the typed tag and attaches it in one go", async ({ expect }) => {
@@ -829,6 +830,9 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 					?.textContent,
 			)
 			.not.toContain(t("editor.tags.create-hint"))
+		expect
+			.soft(pickerInput().placeholder)
+			.toBe(t("editor.tags.search-only-placeholder"))
 		expect.soft(accessCalls).toHaveLength(1)
 	})
 

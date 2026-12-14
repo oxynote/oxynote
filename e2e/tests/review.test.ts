@@ -71,7 +71,7 @@ test.describe("review workflow", () => {
 		await expect(titleEditor(page)).toHaveAttribute("contenteditable", "false")
 	})
 
-	test("disables the read toggle on the locked main branch", async ({
+	test("hides the read toggle on the locked main branch", async ({
 		page,
 		request,
 	}) => {
@@ -80,24 +80,7 @@ test.describe("review workflow", () => {
 
 		await makeReviewable(page)
 
-		await expect(readModeToggle(page)).toBeDisabled()
-	})
-
-	test("explains on the locked main branch why edit mode is off", async ({
-		page,
-		request,
-	}) => {
-		await signUpWithWorkspace(page, request)
-		await createDocument(page)
-		await makeReviewable(page)
-
-		await readModeToggle(page).hover()
-
-		// the element with the tooltip role is a visually hidden copy that
-		// the role query skips, so the visible content is what gets asserted
-		await expect(page.locator('[data-slot="tooltip-content"]')).toContainText(
-			t("editor.navbar.mode-tooltip.protected-line-1"),
-		)
+		await expect(readModeToggle(page)).toBeHidden()
 	})
 
 	test("lets the reader switch the draft to read mode", async ({

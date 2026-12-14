@@ -184,6 +184,37 @@ describe("<ResourceEditors>", { concurrent: false }, () => {
 			])
 		})
 
+		it("says you when you remove yourself", async ({ expect }) => {
+			const api = mockAccess(
+				[
+					{ type: "user", id: "u1" },
+					{ type: "user", id: "u2" },
+				],
+				"tags",
+			)
+			const wrapper = await mountEditors("tags")
+			await findButtonByText(
+				wrapper,
+				t("settings.workspace.editors.remove-screen-reader-hint", {
+					name: "ada",
+				}),
+			).trigger("click")
+			await settleMutations()
+
+			expect(api.updates).toHaveLength(1)
+			expect.soft(api.updates[0]?.body).toEqual({
+				managers: [{ type: "user", id: "u2" }],
+			})
+			expect.soft(raisedToasts()).toEqual([
+				expect.objectContaining({
+					type: "success",
+					title: t("settings.workspace.editors.tags.self-removed"),
+				}),
+			])
+			expect.soft(api.resourceReads).toHaveLength(2)
+			expect.soft(api.groupReads).toHaveLength(1)
+		})
+
 		it("shows the saved list again and says so when the change fails", async ({
 			expect,
 		}) => {

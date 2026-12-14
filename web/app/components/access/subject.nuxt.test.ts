@@ -65,6 +65,7 @@ describe("subject", { concurrent: false }, () => {
 					name: "Platform",
 					description: t("access.team-description", { count: 1 }, 1),
 					image: null,
+					empty: false,
 				},
 				{
 					type: "group",
@@ -72,6 +73,7 @@ describe("subject", { concurrent: false }, () => {
 					name: "On-call",
 					description: t("access.team-description", { count: 2 }, 2),
 					image: null,
+					empty: false,
 				},
 			])
 		})
