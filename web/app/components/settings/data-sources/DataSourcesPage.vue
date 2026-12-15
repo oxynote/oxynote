@@ -28,6 +28,10 @@ const TYPES: {
 		feeds: ["logs"],
 	},
 	{
+		key: DataSourceType.OpenSearch,
+		feeds: ["logs"],
+	},
+	{
 		key: DataSourceType.PostgreSQL,
 		feeds: ["metrics"],
 	},

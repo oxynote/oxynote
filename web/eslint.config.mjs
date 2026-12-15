@@ -151,6 +151,7 @@ export default withNuxt([
 						"/^editor\\.hooks\\.scheduled-reminder\\.(duration|when|remind-again)-options\\./",
 						"/^editor\\.metrics\\.config\\.modal-title-diff-/",
 						"/^editor\\.config-modal-utils\\.query-placeholder\\./",
+						"/^query-languages\\.opensearch\\./",
 						"/^query-languages\\.victorialogs\\./",
 						"/^query-languages\\.victoriametrics\\./",
 						"/^editor\\.diff-change-marker\\.grid-item\\.stacked-place\\./",

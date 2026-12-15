@@ -30,6 +30,7 @@ const DATA_SOURCE: DataSource = {
 	name: "Prod metrics",
 	type: DataSourceType.Prometheus,
 	url: "http://prometheus.test",
+	settings: {},
 	status: DataSourceStatus.Success,
 	createdAt: "2026-01-01T00:00:00Z",
 	updatedAt: null,

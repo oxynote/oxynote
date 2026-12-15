@@ -128,6 +128,7 @@ shared meaning gets its own neutrally named token.
 | | `log-volume-empty` (dash for an interval without lines) | `#a1a1a1` | `#525252` |
 | Data sources | `data-source-victoriametrics` (single-colour brand icon) | `#020202` | `#ffffff` |
 | | `data-source-victorialogs` (the same icon in the VictoriaLogs colour) | `#e94600` | `#e94600` |
+| | `data-source-opensearch` (single-colour brand icon in the OpenSearch blue) | `#005eb8` | `#005eb8` |
 
 Recurring pattern for a tinted feature surface: the feature colour at
 5–15% as the fill, 20–30% as the border, and the matching `-foreground`

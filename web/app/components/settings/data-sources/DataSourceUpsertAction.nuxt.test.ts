@@ -29,6 +29,7 @@ const EXISTING: DataSource = {
 	name: "Prod metrics",
 	type: DataSourceType.Prometheus,
 	url: "http://prometheus.test",
+	settings: {},
 	status: DataSourceStatus.Success,
 	createdAt: "2026-01-01T00:00:00Z",
 	updatedAt: null,
@@ -58,6 +59,14 @@ const EXISTING_WITH_LOGIN_AND_CA: DataSource = {
 		kind: "basic",
 		configured: { username: true, password: true, caCertificate: true },
 	},
+}
+
+const EXISTING_OPENSEARCH: DataSource = {
+	...EXISTING,
+	name: "Prod logs",
+	type: DataSourceType.OpenSearch,
+	url: "https://opensearch.test",
+	settings: { index: "logs-*", timeField: "ts" },
 }
 
 const UPSERT = "settings.action-modals.data-source-upsert"
@@ -92,6 +101,22 @@ function tokenFields(wrapper: Awaited<ReturnType<typeof mountAction>>) {
 		url: at(inputs, 1),
 		token: at(inputs, 2),
 		caCertificate: wrapper.get("textarea"),
+	}
+}
+
+// name, url, index, time, message and level fields, in template order,
+// then the username and password OpenSearch shows below them
+function openSearchFields(wrapper: Awaited<ReturnType<typeof mountAction>>) {
+	const inputs = wrapper.findAll("input")
+
+	return {
+		name: at(inputs, 0),
+		url: at(inputs, 1),
+		index: at(inputs, 2),
+		timeField: at(inputs, 3),
+		messageField: at(inputs, 4),
+		levelField: at(inputs, 5),
+		username: at(inputs, 6),
 	}
 }
 
@@ -721,6 +746,7 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			DataSourceType.VictoriaMetrics,
 			DataSourceType.Loki,
 			DataSourceType.VictoriaLogs,
+			DataSourceType.OpenSearch,
 		])(
 			"offers a %s data source a token, starting on username and password",
 			async (type, { expect }) => {
@@ -1036,21 +1062,22 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 	})
 
 	describe("labels", { concurrent: false }, () => {
-		it.for(Object.values(DataSourceType))(
-			"labels the %s fields plainly",
-			async (type, { expect }) => {
-				const wrapper = await mountAction({ creationType: type })
-				const labels = wrapper.findAll("label").map((l) => l.text())
+		it.for(
+			Object.values(DataSourceType).filter(
+				(type) => type !== DataSourceType.OpenSearch,
+			),
+		)("labels the %s fields plainly", async (type, { expect }) => {
+			const wrapper = await mountAction({ creationType: type })
+			const labels = wrapper.findAll("label").map((l) => l.text())
 
-				expect(labels).toEqual([
-					"Name",
-					"URL",
-					expect.stringMatching(/^Username/),
-					expect.stringMatching(/^Password/),
-					expect.stringMatching(/^Trusted certificate/),
-				])
-			},
-		)
+			expect(labels).toEqual([
+				"Name",
+				"URL",
+				expect.stringMatching(/^Username/),
+				expect.stringMatching(/^Password/),
+				expect.stringMatching(/^Trusted certificate/),
+			])
+		})
 
 		it("labels the token field plainly", async ({ expect }) => {
 			const wrapper = await mountAction({
@@ -1064,6 +1091,160 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 				"Token",
 				expect.stringMatching(/^Trusted certificate/),
 			])
+		})
+	})
+
+	describe("opensearch", { concurrent: false }, () => {
+		beforeEach(clearTeleportedOverlays)
+
+		it("labels the index and its fields after the url", async ({ expect }) => {
+			const wrapper = await mountAction({
+				creationType: DataSourceType.OpenSearch,
+			})
+
+			expect(wrapper.findAll("label").map((l) => l.text())).toEqual([
+				"Name",
+				"URL",
+				t(`${UPSERT}.opensearch-index-field.label`),
+				expect.stringMatching(
+					new RegExp(`^${t(`${UPSERT}.opensearch-time-field.label`)}`),
+				),
+				expect.stringMatching(
+					new RegExp(`^${t(`${UPSERT}.opensearch-message-field.label`)}`),
+				),
+				expect.stringMatching(
+					new RegExp(`^${t(`${UPSERT}.opensearch-level-field.label`)}`),
+				),
+				expect.stringMatching(/^Username/),
+				expect.stringMatching(/^Password/),
+				expect.stringMatching(/^Trusted certificate/),
+			])
+		})
+
+		it("sends the index and its fields with a new data source", async ({
+			expect,
+		}) => {
+			const calls = mockEndpoint("POST", "/api/data-sources", () => ({
+				id: EXISTING.id,
+			}))
+			const wrapper = await mountAction({
+				creationType: DataSourceType.OpenSearch,
+			})
+			await openSearchFields(wrapper).name.setValue("Prod logs")
+			await openSearchFields(wrapper).url.setValue("https://opensearch.test")
+			await openSearchFields(wrapper).index.setValue("logs-*")
+			await openSearchFields(wrapper).levelField.setValue("log.level")
+			await openSearchFields(wrapper).username.setValue("reader")
+			await submit(wrapper)
+
+			expect(calls[0]?.body).toEqual({
+				type: DataSourceType.OpenSearch,
+				name: "Prod logs",
+				url: "https://opensearch.test",
+				settings: {
+					index: "logs-*",
+					timeField: "",
+					messageField: "",
+					levelField: "log.level",
+				},
+				credentials: { kind: "basic", username: "reader", password: "" },
+			})
+		})
+
+		it("rejects an empty index", async ({ expect }) => {
+			const calls = mockEndpoint("POST", "/api/data-sources", () => ({
+				id: EXISTING.id,
+			}))
+			const wrapper = await mountAction({
+				creationType: DataSourceType.OpenSearch,
+			})
+			await openSearchFields(wrapper).name.setValue("Prod logs")
+			await openSearchFields(wrapper).url.setValue("https://opensearch.test")
+			await submit(wrapper)
+
+			expect(calls).toHaveLength(0)
+			expect(wrapper.text()).toContain(
+				t(`${UPSERT}.opensearch-index-field.required`),
+			)
+		})
+
+		it("sends no settings for another type", async ({ expect }) => {
+			const calls = mockEndpoint("POST", "/api/data-sources", () => ({
+				id: EXISTING.id,
+			}))
+			const wrapper = await mountAction({
+				creationType: DataSourceType.Loki,
+			})
+			await fields(wrapper).name.setValue("Prod logs")
+			await fields(wrapper).url.setValue("https://loki.test")
+			await submit(wrapper)
+
+			expect(calls[0]?.body).not.toHaveProperty("settings")
+		})
+
+		it("starts from the stored settings", async ({ expect }) => {
+			const wrapper = await mountAction({ updateTarget: EXISTING_OPENSEARCH })
+
+			expect(openSearchFields(wrapper).index.element.value).toBe("logs-*")
+			expect(openSearchFields(wrapper).timeField.element.value).toBe("ts")
+			expect(openSearchFields(wrapper).messageField.element.value).toBe("")
+		})
+
+		it("sends every setting when one of them changed", async ({ expect }) => {
+			const calls = mockEndpoint(
+				"PUT",
+				`/api/data-sources/${EXISTING.id}`,
+				() => ({ id: EXISTING.id }),
+			)
+			const wrapper = await mountAction({ updateTarget: EXISTING_OPENSEARCH })
+			await openSearchFields(wrapper).messageField.setValue("body")
+			await submit(wrapper)
+
+			expect(calls[0]?.body).toEqual({
+				settings: {
+					index: "logs-*",
+					timeField: "ts",
+					messageField: "body",
+					levelField: "",
+				},
+			})
+		})
+
+		it("sends no settings when only the name changed", async ({ expect }) => {
+			const calls = mockEndpoint(
+				"PUT",
+				`/api/data-sources/${EXISTING.id}`,
+				() => ({ id: EXISTING.id }),
+			)
+			const wrapper = await mountAction({ updateTarget: EXISTING_OPENSEARCH })
+			await openSearchFields(wrapper).name.setValue("Staging logs")
+			await submit(wrapper)
+
+			expect(calls[0]?.body).toEqual({ name: "Staging logs" })
+		})
+
+		it("describes the token as an API key", async ({ expect }) => {
+			const wrapper = await mountAction({
+				creationType: DataSourceType.OpenSearch,
+			})
+			await openKindMenu(wrapper)
+
+			expect(at(kindMenuItems(), 1).textContent).toContain(
+				t(`${UPSERT}.auth-kind-field.token.api-key-description`),
+			)
+		})
+
+		it("explains that the token is sent as an API key", async ({ expect }) => {
+			const wrapper = await mountAction({
+				creationType: DataSourceType.OpenSearch,
+			})
+			await pickKind(wrapper, "token")
+			// the index and its three fields come first, then the token
+			await openPopover(at(helpButtons(wrapper), 4))
+
+			expect(document.body.textContent).toContain(
+				t(`${UPSERT}.creds-token-field.api-key-help`),
+			)
 		})
 	})
 

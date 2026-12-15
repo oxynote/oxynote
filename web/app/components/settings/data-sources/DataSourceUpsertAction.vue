@@ -11,6 +11,13 @@ const KIND_FIELDS = {
 	basic: ["username", "password"],
 	token: ["token"],
 } as const satisfies Record<DataSourceCredentialsKind, string[]>
+// the OpenSearch settings the server fills in when they are empty, each
+// with the name of its texts
+const OPENSEARCH_OPTIONAL_SETTINGS = [
+	{ name: "timeField", texts: "opensearch-time-field" },
+	{ name: "messageField", texts: "opensearch-message-field" },
+	{ name: "levelField", texts: "opensearch-level-field" },
+] as const
 
 const props = defineProps<{
 	creationType?: DataSourceType
@@ -21,6 +28,9 @@ const emit = defineEmits<{
 }>()
 
 const isCreation = computed(() => !!props.creationType && !props.updateTarget)
+// another type's settings are empty, so each field reads as missing
+const storedSettings: Partial<DataSourceOpenSearchSettings> =
+	props.updateTarget?.settings ?? {}
 const { t } = useI18n({ useScope: "global" })
 const config = useRuntimeConfig()
 const formSchema = toTypedSchema(
@@ -53,6 +63,33 @@ const formSchema = toTypedSchema(
 				),
 			),
 		caCertificate: z.string().trim().max(65536).optional(),
+		index: z
+			.string()
+			.trim()
+			.max(512)
+			.refine(
+				(index) =>
+					dataSourceType.value !== DataSourceType.OpenSearch || !!index,
+				t(
+					"settings.action-modals.data-source-upsert.opensearch-index-field.required",
+				),
+			)
+			.default(storedSettings.index ?? ""),
+		timeField: z
+			.string()
+			.trim()
+			.max(256)
+			.default(storedSettings.timeField ?? ""),
+		messageField: z
+			.string()
+			.trim()
+			.max(256)
+			.default(storedSettings.messageField ?? ""),
+		levelField: z
+			.string()
+			.trim()
+			.max(256)
+			.default(storedSettings.levelField ?? ""),
 	}),
 )
 const form = useForm({
@@ -119,7 +156,11 @@ const acceptsTokens = computed(
 		dataSourceType.value === DataSourceType.Prometheus ||
 		dataSourceType.value === DataSourceType.VictoriaMetrics ||
 		dataSourceType.value === DataSourceType.Loki ||
-		dataSourceType.value === DataSourceType.VictoriaLogs,
+		dataSourceType.value === DataSourceType.VictoriaLogs ||
+		dataSourceType.value === DataSourceType.OpenSearch,
+)
+const isOpenSearch = computed(
+	() => dataSourceType.value === DataSourceType.OpenSearch,
 )
 
 const { createDataSource, updateDataSource } = useDataSourceAPI()
@@ -150,6 +191,7 @@ const onSubmit = form.handleSubmit(async (values) => {
 				type: props.creationType,
 				name: values.name,
 				url: values.url,
+				...(isOpenSearch.value && { settings: openSearchSettings(values) }),
 				credentials: credentials,
 			})
 		} catch (err) {
@@ -222,6 +264,19 @@ const onSubmit = form.handleSubmit(async (values) => {
 
 		if (values.url !== props.updateTarget.url) {
 			req.url = values.url
+		}
+
+		// the server replaces every setting at once, so all of them are sent
+		// when any one changed
+		const settings = openSearchSettings(values)
+
+		if (
+			isOpenSearch.value &&
+			(Object.keys(settings) as (keyof DataSourceOpenSearchSettings)[]).some(
+				(key) => settings[key] !== (storedSettings[key] ?? ""),
+			)
+		) {
+			req.settings = settings
 		}
 
 		const keys =
@@ -358,6 +413,28 @@ function isCredentialLocked(key: DataSourceCredentialKey): boolean {
 
 function resetCredential(key: DataSourceCredentialKey) {
 	resetCredentials.value.push(key)
+}
+
+function openSearchSettings(values: {
+	index: string
+	timeField: string
+	messageField: string
+	levelField: string
+}): DataSourceOpenSearchSettings {
+	return {
+		index: values.index,
+		timeField: values.timeField,
+		messageField: values.messageField,
+		levelField: values.levelField,
+	}
+}
+
+// OpenSearch reads a token as an API key, and every other type as a
+// bearer token
+function credentialsKindDescriptionKey(kind: DataSourceCredentialsKind) {
+	return kind === "token" && isOpenSearch.value
+		? "settings.action-modals.data-source-upsert.auth-kind-field.token.api-key-description"
+		: `settings.action-modals.data-source-upsert.auth-kind-field.${kind}.description`
 }
 </script>
 <template>
@@ -516,6 +593,147 @@ function resetCredential(key: DataSourceCredentialKey) {
 					</p>
 				</ShadcnUiFormItem>
 			</ShadcnUiFormField>
+			<template v-if="isOpenSearch">
+				<ShadcnUiFormField
+					v-slot="{ componentField }"
+					name="index"
+					class="w-full"
+				>
+					<ShadcnUiFormItem class="w-full">
+						<div class="flex items-center justify-between">
+							<ShadcnUiFormLabel disable-destructive-effect class="text-2sm">
+								{{
+									$t(
+										"settings.action-modals.data-source-upsert.opensearch-index-field.label",
+									)
+								}}
+							</ShadcnUiFormLabel>
+							<ShadcnUiPopover>
+								<ShadcnUiPopoverTrigger as-child>
+									<ShadcnUiButton
+										type="button"
+										variant="dim"
+										size="custom"
+										class="text-2xs"
+									>
+										{{
+											$t(
+												"settings.action-modals.data-source-upsert.help-button",
+											)
+										}}
+									</ShadcnUiButton>
+								</ShadcnUiPopoverTrigger>
+								<ShadcnUiPopoverContent
+									class="flex w-100 max-w-[85dvw] flex-col px-2 pt-1 pb-1.5 text-2sm leading-4.5"
+									side="bottom"
+									side-flip
+									inside-modal
+									align="end"
+								>
+									<p>
+										{{
+											$t(
+												"settings.action-modals.data-source-upsert.opensearch-index-field.help",
+											)
+										}}
+									</p>
+								</ShadcnUiPopoverContent>
+							</ShadcnUiPopover>
+						</div>
+						<ShadcnUiFormControl>
+							<ShadcnUiInput
+								type="text"
+								:placeholder="
+									$t(
+										'settings.action-modals.data-source-upsert.opensearch-index-field.placeholder',
+									)
+								"
+								disable-focus-effect
+								disable-destructive-effect
+								:class="cn('h-8 text-2sm!', loading && 'pointer-events-none')"
+								v-bind="{
+									...componentField,
+								}"
+							/>
+						</ShadcnUiFormControl>
+						<ShadcnUiFormMessage class="text-2xs" />
+					</ShadcnUiFormItem>
+				</ShadcnUiFormField>
+				<ShadcnUiFormField
+					v-for="setting in OPENSEARCH_OPTIONAL_SETTINGS"
+					:key="setting.name"
+					v-slot="{ componentField }"
+					:name="setting.name"
+					class="w-full"
+				>
+					<ShadcnUiFormItem class="w-full">
+						<div class="flex items-center justify-between">
+							<ShadcnUiFormLabel disable-destructive-effect class="text-2sm">
+								<span class="flex items-center">
+									<span>
+										{{
+											$t(
+												`settings.action-modals.data-source-upsert.${setting.texts}.label`,
+											)
+										}}
+									</span>
+									<span class="ml-0.75 text-2xs text-muted-foreground">
+										{{ $t("settings.optional-label") }}
+									</span>
+								</span>
+							</ShadcnUiFormLabel>
+							<ShadcnUiPopover>
+								<ShadcnUiPopoverTrigger as-child>
+									<ShadcnUiButton
+										type="button"
+										variant="dim"
+										size="custom"
+										class="text-2xs"
+									>
+										{{
+											$t(
+												"settings.action-modals.data-source-upsert.help-button",
+											)
+										}}
+									</ShadcnUiButton>
+								</ShadcnUiPopoverTrigger>
+								<ShadcnUiPopoverContent
+									class="flex w-100 max-w-[85dvw] flex-col px-2 pt-1 pb-1.5 text-2sm leading-4.5"
+									side="bottom"
+									side-flip
+									inside-modal
+									align="end"
+								>
+									<p>
+										{{
+											$t(
+												`settings.action-modals.data-source-upsert.${setting.texts}.help`,
+											)
+										}}
+									</p>
+								</ShadcnUiPopoverContent>
+							</ShadcnUiPopover>
+						</div>
+						<ShadcnUiFormControl>
+							<ShadcnUiInput
+								type="text"
+								:placeholder="
+									$t(
+										`settings.action-modals.data-source-upsert.${setting.texts}.placeholder`,
+									)
+								"
+								disable-focus-effect
+								disable-destructive-effect
+								:class="cn('h-8 text-2sm!', loading && 'pointer-events-none')"
+								v-bind="{
+									...componentField,
+								}"
+							/>
+						</ShadcnUiFormControl>
+						<ShadcnUiFormMessage class="text-2xs" />
+					</ShadcnUiFormItem>
+				</ShadcnUiFormField>
+			</template>
 			<div v-if="acceptsTokens" class="flex w-full flex-col gap-2">
 				<span
 					:id="credentialsKindLabelId"
@@ -575,11 +793,7 @@ function resetCredential(key: DataSourceCredentialKey) {
 								<div
 									class="min-w-0 truncate text-xs whitespace-nowrap text-muted-foreground"
 								>
-									{{
-										$t(
-											`settings.action-modals.data-source-upsert.auth-kind-field.${kind}.description`,
-										)
-									}}
+									{{ $t(credentialsKindDescriptionKey(kind)) }}
 								</div>
 							</div>
 						</ShadcnUiDropdownMenuItem>
@@ -756,9 +970,13 @@ function resetCredential(key: DataSourceCredentialKey) {
 								>
 									<p>
 										{{
-											$t(
-												"settings.action-modals.data-source-upsert.creds-token-field.help",
-											)
+											isOpenSearch
+												? $t(
+														"settings.action-modals.data-source-upsert.creds-token-field.api-key-help",
+													)
+												: $t(
+														"settings.action-modals.data-source-upsert.creds-token-field.help",
+													)
 										}}
 									</p>
 								</ShadcnUiPopoverContent>

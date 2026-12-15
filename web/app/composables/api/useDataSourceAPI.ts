@@ -149,6 +149,7 @@ export default function () {
 				name: req.name,
 				type: req.type,
 				url: req.url,
+				settings: req.settings ?? {},
 				status: DataSourceStatus.LocalOptimisticInsert,
 				createdAt: new Date(),
 				updatedAt: null,
@@ -216,6 +217,10 @@ export default function () {
 						ds.url = req.url
 					}
 
+					if (req.settings) {
+						ds.settings = req.settings
+					}
+
 					ds.updatedAt = new Date()
 
 					break
@@ -229,6 +234,10 @@ export default function () {
 
 				if (req.url) {
 					newDataSourceById.url = req.url
+				}
+
+				if (req.settings) {
+					newDataSourceById.settings = req.settings
 				}
 
 				newDataSourceById.updatedAt = new Date()

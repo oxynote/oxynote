@@ -587,6 +587,7 @@
 				"victoriametrics": "Enter a MetricsQL query...",
 				"loki": "Enter a LogQL query...",
 				"victorialogs": "Enter a LogsQL query...",
+				"opensearch": "Enter a Lucene query...",
 				"postgresql": "Enter a SQL query...",
 				"supabase": "Enter a SQL query...",
 				"mysql": "Enter a SQL query...",

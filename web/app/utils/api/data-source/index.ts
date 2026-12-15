@@ -3,6 +3,7 @@ export enum DataSourceType {
 	VictoriaMetrics = "victoriametrics",
 	Loki = "loki",
 	VictoriaLogs = "victorialogs",
+	OpenSearch = "opensearch",
 
 	// SQL
 	PostgreSQL = "postgresql",
@@ -33,6 +34,7 @@ export enum DataSourceStatus {
 	NotReadOnly = "not_read_only",
 	InvalidEncryptionKey = "invalid_encryption_key",
 	InvalidCACertificate = "invalid_ca_certificate",
+	InvalidConfiguration = "invalid_configuration",
 
 	// local-only
 	LocalOptimisticInsert = "local_optimistic_insert", // aka pending
@@ -45,6 +47,7 @@ export const DataSourceErrorStatuses = [
 	DataSourceStatus.NotReadOnly,
 	DataSourceStatus.InvalidEncryptionKey,
 	DataSourceStatus.InvalidCACertificate,
+	DataSourceStatus.InvalidConfiguration,
 ] as const
 
 export interface DataSource {
@@ -52,11 +55,27 @@ export interface DataSource {
 	name: string
 	type: DataSourceType
 	url: string
+	settings: DataSourceSettings
 	status: DataSourceStatus
 	createdAt: Date | string
 	updatedAt: Date | string | null
 	// the stored credentials, never their values; absent without any
 	credentials?: DataSourceStoredCredentials
+}
+
+// the options a data source's type reads
+export type DataSourceSettings =
+	DataSourceOpenSearchSettings | DataSourceNoSettings
+
+// the settings of a type that reads none
+export type DataSourceNoSettings = Record<string, never>
+
+// an empty or missing field means the server's default
+export interface DataSourceOpenSearchSettings {
+	index: string
+	timeField?: string
+	messageField?: string
+	levelField?: string
 }
 
 export interface DataSourceStoredCredentials {
@@ -96,12 +115,15 @@ export interface DataSourceCreateRequest {
 	type: DataSourceType
 	name: string
 	url: string
+	settings?: DataSourceSettings
 	credentials: DataSourceCredentials
 }
 
 export interface DataSourceUpdateRequest {
 	name?: string | null
 	url?: string | null
+	// replaces every stored setting
+	settings?: DataSourceSettings | null
 	credentials?: DataSourceCredentialsUpdate | null
 }
 

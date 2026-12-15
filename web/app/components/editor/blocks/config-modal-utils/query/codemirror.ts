@@ -5,6 +5,7 @@ import type { TimeRangePreset } from "~/utils/time-range"
 import { useSQLLegendExtension, useSQLQueryExtension } from "./sql"
 import { useLogQLQueryExtension } from "./logql"
 import { useLogsQLQueryExtension } from "./logsql"
+import { useLuceneQueryExtension } from "./lucene"
 import type { VariableTreeResponse } from "~/utils"
 
 export const codemirrorTheme = EditorView.theme({
@@ -230,6 +231,13 @@ export function useQueryEditorExtension(
 		() => selectedDataSourceType.value === DataSourceType.VictoriaLogs,
 		variables,
 	)
+	const luceneExtension = useLuceneQueryExtension(
+		t,
+		dataSourceId,
+		timeRange,
+		() => selectedDataSourceType.value === DataSourceType.OpenSearch,
+		variables,
+	)
 
 	return {
 		extensions: computed(() => {
@@ -242,6 +250,8 @@ export function useQueryEditorExtension(
 					return logqlExtension.extensions.value
 				case DataSourceType.VictoriaLogs:
 					return logsqlExtension.extensions.value
+				case DataSourceType.OpenSearch:
+					return luceneExtension.extensions.value
 				default:
 					if (isDataSourceSQLBased(selectedDataSourceType.value)) {
 						return sqlExtension.extensions.value

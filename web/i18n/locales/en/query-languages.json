@@ -432,6 +432,16 @@
 				"rand": "Returns a random number from 0 up to, but not including, 1.",
 				"round": "Rounds to an integer, or to the nearest multiple of a second argument."
 			}
+		},
+		"opensearch": {
+			"field": "Field found in the logs.",
+			"exists": "Matches logs that have the field written after it.",
+			"keywords": {
+				"and": "Matches logs that match both sides.",
+				"or": "Matches logs that match either side.",
+				"not": "Leaves out the logs that match what follows.",
+				"to": "Separates the two ends of a range."
+			}
 		}
 	}
 }
