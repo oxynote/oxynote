@@ -183,3 +183,86 @@ func Test_NewInvalidQueryError(t *testing.T) {
 		NewInvalidQueryError("boom"),
 	)
 }
+
+func Test_tokenBounds(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Query string
+		At    int
+		More  string
+		From  int
+		To    int
+	}{
+		"Reference on its own":     {Query: "a $b c", At: 2, From: 2, To: 4},
+		"Reference in a word":      {Query: "(a_$b$c)", At: 3, From: 1, To: 7},
+		"Byte that ends the token": {Query: "a:$b:c", At: 2, From: 2, To: 4},
+		"Byte of more":             {Query: "a:$b:c", At: 2, More: ":", From: 0, To: 6},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			from, to := tokenBounds(c.Query, c.At, c.More)
+			assert.Equal(t, c.From, from)
+			assert.Equal(t, c.To, to)
+		})
+	}
+}
+
+func Test_isNumberValue(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Value  string
+		Result bool
+	}{
+		"Integer":         {Value: "5", Result: true},
+		"Negative number": {Value: "-1.5", Result: true},
+		"Leading dot":     {Value: ".5", Result: true},
+		"Exponent":        {Value: "1e-5", Result: true},
+		"Duration":        {Value: "1h30m", Result: true},
+		"Size":            {Value: "10KB", Result: true},
+		"Name":            {Value: "prod"},
+		"Status class":    {Value: "5xx"},
+		"Negative name":   {Value: "-prod"},
+		"Expression":      {Value: "1-2"},
+		"Two words":       {Value: "5 m"},
+		"Minus":           {Value: "-"},
+		"Empty":           {},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, isNumberValue(c.Value))
+		})
+	}
+}
+
+func Test_isRangeValue(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Value  string
+		Result bool
+	}{
+		"Duration":             {Value: "5m", Result: true},
+		"Duration and step":    {Value: "1h:5m", Result: true},
+		"Duration and no step": {Value: "1h:", Result: true},
+		"Placeholder":          {Value: "$__range:5m", Result: true},
+		"Preset":               {Value: "last_24_hours"},
+		"Two words as a step":  {Value: "1h:a b"},
+		"Empty":                {},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, isRangeValue(c.Value))
+		})
+	}
+}

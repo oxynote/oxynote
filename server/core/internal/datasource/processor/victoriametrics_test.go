@@ -13,6 +13,7 @@ import (
 
 	"github.com/cenkalti/backoff/v4"
 	"github.com/orlangure/gnomock"
+	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -148,4 +149,59 @@ func Test_NewVictoriaMetrics(t *testing.T) {
 	vm := NewVictoriaMetrics(inp)
 	require.NotNil(t, vm)
 	assert.Same(t, inp, vm.inp)
+}
+
+func Test_MetricsQLStrings(t *testing.T) {
+	t.Parallel()
+
+	values := map[string]string{"v": "prod eu"}
+
+	cc := map[string]struct {
+		Query  string
+		Result string
+	}{
+		"Metric":                  {Query: `sum($v)`, Result: `sum(prod\u0020eu)`},
+		"Metric with matchers":    {Query: `$v{a="b" or c="d"}`, Result: `prod\u0020eu{a="b" or c="d"}`},
+		"Comment before matchers": {Query: "$v # $v\n{a=\"b\"}", Result: "prod\\u0020eu # $v\n{a=\"b\"}"},
+		"Metric in braces":        {Query: `{$v}`, Result: `{__name__="prod eu"}`},
+		"Label":                   {Query: `sum(up{$v=$v}) by ($v)`, Result: `sum(up{"prod eu"="prod eu"}) by ("prod eu")`},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			res, err := variable.Substitute(values, MetricsQLStrings, c.Query)
+			require.NoError(t, err)
+			assert.Equal(t, []string{c.Result}, res)
+		})
+	}
+}
+
+func Test_escapeMetricsQLName(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Name   string
+		Result string
+		OK     bool
+	}{
+		"Plain name":               {Name: "up_5é", Result: "up_5é", OK: true},
+		"Digit first":              {Name: "5xx", Result: `\u0035xx`, OK: true},
+		"Characters with meaning":  {Name: `a-b\{`, Result: `a\u002db\u005c\u007b`, OK: true},
+		"Line break":               {Name: "a\nb", Result: `a\u000ab`, OK: true},
+		"Wide space":               {Name: "東\u3000大", Result: `東\u3000大`, OK: true},
+		"Emoji":                    {Name: "a😀", Result: `a\😀`, OK: true},
+		"Character with no escape": {Name: "a\U000E0067"},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			res, ok := escapeMetricsQLName(c.Name)
+			assert.Equal(t, c.OK, ok)
+			assert.Equal(t, c.Result, res)
+		})
+	}
 }

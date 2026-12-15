@@ -10,6 +10,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/datasource/credentials"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/demo"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/processor"
+	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/oxynote/oxynote/server/core/pkg/cryptoutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
@@ -118,6 +119,43 @@ func Test_Type_credentialsKinds(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, c.Result, c.Type.credentialsKinds())
+		})
+	}
+}
+
+func Test_Type_QueryStrings(t *testing.T) {
+	// the query tells the languages apart: single quotes open a string in
+	// PromQL and LogsQL only, and # opens a comment in all but Lucene. Each
+	// writes a value without quotes in its own way.
+	q := "\"$v\" '$v' # \"$v\"\n$v"
+	values := map[string]string{"v": `a'b"c`}
+
+	cc := map[string]struct {
+		Type   Type
+		Result string
+		Err    error
+	}{
+		"Unknown type":    {Type: "graphite", Result: `"a'b"c" 'a'b"c' # "a'b"c"` + "\n" + `a'b"c`},
+		"PostgreSQL":      {Type: TypePostgreSQL, Result: `"a'b"c" 'a'b"c' # "a'b"c"` + "\n" + `a'b"c`},
+		"Prometheus":      {Type: TypePrometheus, Result: `"a'b\"c" 'a\'b"c' # "a'b"c"` + "\n" + `{__name__="a'b\"c"}`},
+		"VictoriaMetrics": {Type: TypeVictoriaMetrics, Result: `"a'b\"c" 'a\'b"c' # "a'b"c"` + "\n" + `a\u0027b\u0022c`},
+		"Loki":            {Type: TypeLoki, Err: assert.AnError},
+		"VictoriaLogs":    {Type: TypeVictoriaLogs, Result: `"a'b\"c" 'a\'b"c' # "a'b"c"` + "\n" + `"a'b\"c"`},
+		"OpenSearch":      {Type: TypeOpenSearch, Result: `"a'b\"c" 'a'b\"c' # "a'b\"c"` + "\n" + `a'b\"c`},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			res, err := variable.Substitute(values, c.Type.QueryStrings(), q)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, []string{c.Result}, res)
 		})
 	}
 }

@@ -665,31 +665,38 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			expect(listCalls).toHaveLength(0)
 		})
 
-		it("returns a query-error result when the api reports a query error", async ({
-			expect,
-		}) => {
-			seedQueryData(LIST_KEY, [])
-			const listCalls = mockEndpoint("GET", LIST_URL, () => [])
-			const queryCalls = mockEndpoint("GET", QUERY_URL, (_call, event) => {
-				setResponseStatus(event, 400)
+		it.for([
+			{ name: "a query error", code: "query.error" },
+			{
+				name: "a variable the query cannot hold",
+				code: "variable.unquotable_value",
+			},
+		])(
+			"returns a query-error result when the api reports $name",
+			async ({ code }, { expect }) => {
+				seedQueryData(LIST_KEY, [])
+				const listCalls = mockEndpoint("GET", LIST_URL, () => [])
+				const queryCalls = mockEndpoint("GET", QUERY_URL, (_call, event) => {
+					setResponseStatus(event, 400)
 
-				return { message: "bad query", code: "query.error" }
-			})
-			const api = makeDataSourceAPI()
-			const query = runInApp(() =>
-				api.useGenericQuery(DS_ID, makeQueryParams()),
-			)
-			const result = await query.refresh()
+					return { message: "bad query", code }
+				})
+				const api = makeDataSourceAPI()
+				const query = runInApp(() =>
+					api.useGenericQuery(DS_ID, makeQueryParams()),
+				)
+				const result = await query.refresh()
 
-			expect(result.data).toEqual({
-				status: GenericQueryResultStatus.QueryError,
-				data: [],
-				queryErrorMessage: "bad query",
-			})
-			expect(result.error).toBeNull()
-			expect(queryCalls).toHaveLength(1)
-			expect(listCalls).toHaveLength(0)
-		})
+				expect(result.data).toEqual({
+					status: GenericQueryResultStatus.QueryError,
+					data: [],
+					queryErrorMessage: "bad query",
+				})
+				expect(result.error).toBeNull()
+				expect(queryCalls).toHaveLength(1)
+				expect(listCalls).toHaveLength(0)
+			},
+		)
 
 		it("reports a non-query error through the error state", async ({
 			expect,

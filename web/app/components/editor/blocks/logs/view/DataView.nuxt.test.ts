@@ -372,7 +372,7 @@ describe("<DataView>", { concurrent: false }, () => {
 
 			expect(emptyState(wrapper)).toEqual({
 				title: t("editor.logs.status.query-error.title"),
-				description: "parse error at line 1",
+				description: "Parse error at line 1",
 			})
 			expect(calls).toHaveLength(1)
 		})

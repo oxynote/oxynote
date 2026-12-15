@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"regexp"
+	"strings"
 
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 )
@@ -11,6 +13,14 @@ import (
 // ErrInvalidChartType is returned when a chart type is not one the
 // processors draw.
 var ErrInvalidChartType = errutil.New(http.StatusBadRequest, "chart_type.invalid", "Invalid chart type. Must be one of: line, bar, gauge.")
+
+// _numberPattern matches a number, which can have an exponent or the unit of
+// a size, and a duration of one or more units.
+var _numberPattern = regexp.MustCompile(
+	`(?i)^-?(?:0x[0-9a-f]+` +
+		`|(?:\d+\.?\d*|\.\d+)(?:e[+\-]?\d+)?(?:[kmgtpe]i?b?|b)?` +
+		`|(?:(?:\d+\.?\d*|\.\d+)(?:ns|us|ms|[smhdwyi]))+)$`,
+)
 
 // ChartType represents the type of chart visualization.
 type ChartType string
@@ -140,4 +150,42 @@ func (e invalidQueryError) Unwrap() error {
 // isValidValue returns true if the float64 value is a valid numeric value (not NaN or Inf).
 func isValidValue(v float64) bool {
 	return !math.IsNaN(v) && !math.IsInf(v, 0)
+}
+
+// tokenBounds returns the offsets of the token around the reference at
+// q[at]: the word bytes, references and bytes of more that touch it.
+func tokenBounds(q string, at int, more string) (int, int) {
+	inToken := func(c byte) bool {
+		return isWordByte(c) || c == '$' || strings.IndexByte(more, c) >= 0
+	}
+
+	from, to := at, at
+	for from > 0 && inToken(q[from-1]) {
+		from--
+	}
+
+	for to < len(q) && inToken(q[to]) {
+		to++
+	}
+
+	return from, to
+}
+
+// isNumberValue reports whether v is a number, a size or a duration, such as
+// 1.5, 10KB or 1h30m.
+func isNumberValue(v string) bool {
+	return _numberPattern.MatchString(v)
+}
+
+// isRangeValue reports whether v can stand between the square brackets of a
+// query: a duration and an optional step after a colon. A placeholder such
+// as $__interval counts as a duration.
+func isRangeValue(v string) bool {
+	duration, step, _ := strings.Cut(v, ":")
+
+	valid := func(s string) bool {
+		return strings.HasPrefix(s, _macroPrefix) || isNumberValue(s)
+	}
+
+	return valid(duration) && (step == "" || valid(step))
 }

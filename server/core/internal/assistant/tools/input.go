@@ -1066,14 +1066,14 @@ func (i *input) VariableValues(texts ...string) (map[string]string, error) {
 }
 
 // SubstituteVariables returns the texts with the user's variables
-// substituted as text.
-func (i *input) SubstituteVariables(texts ...string) ([]string, error) {
+// substituted, escaped for the strings of the query language of ty.
+func (i *input) SubstituteVariables(ty datasource.Type, texts ...string) ([]string, error) {
 	values, err := i.VariableValues(texts...)
 	if err != nil {
 		return nil, err
 	}
 
-	return variable.Substitute(values, texts...), nil
+	return variable.Substitute(values, ty.QueryStrings(), texts...)
 }
 
 // FetchVariableGroup returns the variable group the id names, with its

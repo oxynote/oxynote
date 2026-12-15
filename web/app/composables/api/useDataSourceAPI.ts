@@ -569,7 +569,8 @@ export default function () {
 			"message" in err.data &&
 			typeof err.data.message === "string" &&
 			"code" in err.data &&
-			err.data.code === "query.error"
+			(err.data.code === "query.error" ||
+				err.data.code === "variable.unquotable_value")
 		) {
 			return {
 				status: GenericQueryResultStatus.QueryError,

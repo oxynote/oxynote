@@ -46,7 +46,7 @@ func (h *Handler) FetchDataSourceLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	qq, err := h.substitute(r, session, query)
+	qq, err := h.substitute(r, session, ds.Type, query)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -99,7 +99,7 @@ func (h *Handler) FetchDataSourceLogVolume(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	qq, err := h.substitute(r, session, query)
+	qq, err := h.substitute(r, session, ds.Type, query)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -146,7 +146,7 @@ func (h *Handler) FetchDataSourceLogFields(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	qq, err := h.substitute(r, session, r.URL.Query().Get("q"))
+	qq, err := h.substitute(r, session, ds.Type, r.URL.Query().Get("q"))
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -199,7 +199,7 @@ func (h *Handler) FetchDataSourceLogFieldValues(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	qq, err := h.substitute(r, session, r.URL.Query().Get("q"))
+	qq, err := h.substitute(r, session, ds.Type, r.URL.Query().Get("q"))
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return

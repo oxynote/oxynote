@@ -234,7 +234,7 @@ const queryErrorMessage = computed(() => {
 	)?.data
 
 	return typeof data?.message === "string"
-		? data.message
+		? cleanSentenceCase(data.message)
 		: t("editor.logs.status.query-error.description")
 })
 const actionIcon = computed(() =>

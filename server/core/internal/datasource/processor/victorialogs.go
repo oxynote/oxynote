@@ -16,9 +16,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/credentials"
+	"github.com/oxynote/oxynote/server/core/internal/variable"
 )
 
 const (
@@ -78,6 +80,31 @@ const (
 // _victoriaLogsStreamIDPattern matches a stream ID, which goes into a lookup
 // query unquoted.
 var _victoriaLogsStreamIDPattern = regexp.MustCompile(`^[0-9a-f]+$`)
+
+var (
+	// _logsQLWordPattern matches a value that is a LogsQL token without
+	// quotes. A leading minus would negate it.
+	_logsQLWordPattern = regexp.MustCompile(`^[\p{L}\p{N}_.][\p{L}\p{N}_.\-+/]*$`)
+
+	// _logsQLReservedPattern matches the words that LogsQL only reads as a
+	// word to search for in quotes.
+	_logsQLReservedPattern = regexp.MustCompile(
+		`(?i)^(?:and|or|not|in|contains_all|contains_any|contains_common_case|equals_common_case|options)$`,
+	)
+
+	// _logsQLLogicalPattern matches the words that join or negate filters.
+	_logsQLLogicalPattern = regexp.MustCompile(`(?i)^(?:and|or|not)$`)
+
+	// _logsQLOperatorPattern matches a text that ends with an operator
+	// which takes the token after it.
+	_logsQLOperatorPattern = regexp.MustCompile(`(?i)(?:[:=~<>!]|(?:^|[\s(:])(?:-|and|or|not))\s*$`)
+
+	// _logsQLTokenStartPattern matches a text that a new token can follow.
+	_logsQLTokenStartPattern = regexp.MustCompile(`(?:^|[\s:=~<>!(\[{,|*]|(?:^|[\s(:!])-)$`)
+
+	// _logsQLTokenEndPattern matches a text that can follow a whole token.
+	_logsQLTokenEndPattern = regexp.MustCompile(`^(?:$|[\s:=~<>!)\]},|*])`)
+)
 
 // _victoriaLogsLevelFields are the fields a log's level is read from, the
 // first one present winning. VictoriaLogs stores an OpenTelemetry log's
@@ -669,4 +696,91 @@ func createVictoriaLogsWindowParams(q string, tr TimeRange) url.Values {
 		"start": {tr.From.UTC().Format(time.RFC3339Nano)},
 		"end":   {tr.To.UTC().Format(time.RFC3339Nano)},
 	}
+}
+
+// LogsQLStrings returns the parts of q, a LogsQL query, that a value is
+// escaped for. A token is quoted in double quotes, single quotes or
+// backticks. Outside of them the whole token around a value goes into
+// quotes when it needs them.
+func LogsQLStrings(q string) []variable.String {
+	return variable.EscapedStrings(q, `"'`, func(q string, at, _ int) variable.String {
+		from, to := logsQLTokenBounds(q, at)
+
+		return variable.String{
+			From:  from,
+			To:    to,
+			Whole: true,
+			Escape: func(v string) (string, bool) {
+				return logsQLToken(v, q[:from], q[to:])
+			},
+			Needs: "one word",
+		}
+	})
+}
+
+// logsQLTokenBounds returns the offsets of the token around the reference
+// at q[at]. A sign or a slash belongs to the token unless it starts it,
+// where a minus negates the token.
+func logsQLTokenBounds(q string, at int) (int, int) {
+	inToken := func(c byte) bool {
+		return isWordByte(c) || c >= utf8.RuneSelf || c == '$' || c == '.'
+	}
+	joins := func(c byte) bool {
+		return c == '-' || c == '+' || c == '/'
+	}
+
+	from, to := at, at
+	for from > 0 && (inToken(q[from-1]) || (from > 1 && joins(q[from-1]) && inToken(q[from-2]))) {
+		from--
+	}
+
+	for to < len(q) && (inToken(q[to]) || joins(q[to])) {
+		to++
+	}
+
+	return from, to
+}
+
+// logsQLToken returns v written as one LogsQL token between the texts before
+// and after it. It returns false when v would change how the query around it
+// reads.
+func logsQLToken(v, before, after string) (string, bool) {
+	plain := _logsQLWordPattern.MatchString(v)
+	operand := _logsQLOperatorPattern.MatchString(before)
+
+	starts := _logsQLTokenStartPattern.MatchString(before)
+	if starts && _logsQLReservedPattern.MatchString(v) {
+		// a name in front of an argument list is meant as syntax.
+		plain = strings.HasPrefix(strings.TrimSpace(after), "(") && !_logsQLLogicalPattern.MatchString(v)
+	}
+
+	// quotes would turn a function's name into a word.
+	if !starts || !_logsQLTokenEndPattern.MatchString(after) {
+		return v, plain || (v == "" && !operand)
+	}
+
+	// a word that is no operand may be syntax, such as the desc of a sort
+	// pipe, which VictoriaLogs does not read in quotes.
+	if !operand && (plain || v == "") {
+		return v, true
+	}
+
+	prefix, body, suffix := "", v, ""
+
+	// a * next to a quoted token is a wildcard, except in a regular
+	// expression.
+	if s, ok := strings.CutSuffix(v, "*"); ok && !strings.HasSuffix(strings.TrimSpace(before), "~") {
+		body, suffix = s, "*"
+
+		if s, ok = strings.CutPrefix(body, "*"); ok {
+			prefix, body = "*", s
+		}
+
+		// LogsQL reads =* as an error, but not =""*.
+		if body == "" && !strings.HasSuffix(before, "=") {
+			return "*", true
+		}
+	}
+
+	return prefix + strconv.Quote(body) + suffix, true
 }

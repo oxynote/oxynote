@@ -184,7 +184,7 @@ var _ Input = &InputMock{}
 //			SetVariableValueFunc: func(variableID xid.ID, value string) error {
 //				panic("mock out the SetVariableValue method")
 //			},
-//			SubstituteVariablesFunc: func(texts ...string) ([]string, error) {
+//			SubstituteVariablesFunc: func(ty datasource.Type, texts ...string) ([]string, error) {
 //				panic("mock out the SubstituteVariables method")
 //			},
 //			UnassignTagFunc: func(documentID xid.ID, branchID xid.ID, tagID xid.ID) error {
@@ -378,7 +378,7 @@ type InputMock struct {
 	SetVariableValueFunc func(variableID xid.ID, value string) error
 
 	// SubstituteVariablesFunc mocks the SubstituteVariables method.
-	SubstituteVariablesFunc func(texts ...string) ([]string, error)
+	SubstituteVariablesFunc func(ty datasource.Type, texts ...string) ([]string, error)
 
 	// UnassignTagFunc mocks the UnassignTag method.
 	UnassignTagFunc func(documentID xid.ID, branchID xid.ID, tagID xid.ID) error
@@ -701,6 +701,8 @@ type InputMock struct {
 		}
 		// SubstituteVariables holds details about calls to the SubstituteVariables method.
 		SubstituteVariables []struct {
+			// Ty is the ty argument value.
+			Ty datasource.Type
 			// Texts is the texts argument value.
 			Texts []string
 		}
@@ -2704,10 +2706,12 @@ func (mock *InputMock) SetVariableValueCalls() []struct {
 }
 
 // SubstituteVariables calls SubstituteVariablesFunc.
-func (mock *InputMock) SubstituteVariables(texts ...string) ([]string, error) {
+func (mock *InputMock) SubstituteVariables(ty datasource.Type, texts ...string) ([]string, error) {
 	callInfo := struct {
+		Ty    datasource.Type
 		Texts []string
 	}{
+		Ty:    ty,
 		Texts: texts,
 	}
 	mock.lockSubstituteVariables.Lock()
@@ -2720,7 +2724,7 @@ func (mock *InputMock) SubstituteVariables(texts ...string) ([]string, error) {
 		)
 		return stringsOut, errOut
 	}
-	return mock.SubstituteVariablesFunc(texts...)
+	return mock.SubstituteVariablesFunc(ty, texts...)
 }
 
 // SubstituteVariablesCalls gets all the calls that were made to SubstituteVariables.
@@ -2728,9 +2732,11 @@ func (mock *InputMock) SubstituteVariables(texts ...string) ([]string, error) {
 //
 //	len(mockedInput.SubstituteVariablesCalls())
 func (mock *InputMock) SubstituteVariablesCalls() []struct {
+	Ty    datasource.Type
 	Texts []string
 } {
 	var calls []struct {
+		Ty    datasource.Type
 		Texts []string
 	}
 	mock.lockSubstituteVariables.RLock()

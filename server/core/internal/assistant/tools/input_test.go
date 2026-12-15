@@ -3426,6 +3426,7 @@ func Test_input_SubstituteVariables(t *testing.T) {
 
 	cc := map[string]struct {
 		Man    *VariableManagerMock
+		Type   datasource.Type
 		Texts  []string
 		Calls  int
 		Result []string
@@ -3448,13 +3449,20 @@ func Test_input_SubstituteVariables(t *testing.T) {
 			Calls:  1,
 			Result: []string{"up", "eu-west-1 last_7_days"},
 		},
+		"Successful substitution into a string": {
+			Man:    stubVariableManager(),
+			Type:   datasource.TypeLoki,
+			Texts:  []string{"{region=\"$region\"} # \"$region"},
+			Calls:  1,
+			Result: []string{"{region=\"eu-west-1\"} # \"eu-west-1"},
+		},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			res, err := variableDeps(c.Man).newInput(t.Context(), NameQueryDataSource).SubstituteVariables(c.Texts...)
+			res, err := variableDeps(c.Man).newInput(t.Context(), NameQueryDataSource).SubstituteVariables(c.Type, c.Texts...)
 			assert.Len(t, c.Man.FetchTreeCalls(), c.Calls)
 			testutil.AssertEqualError(t, c.Err, err)
 

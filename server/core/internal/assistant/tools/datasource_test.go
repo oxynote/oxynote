@@ -232,13 +232,13 @@ func runDataSourceCase(t *testing.T, c dataSourceCase) {
 		VariableValuesFunc: func(...string) (map[string]string, error) {
 			return values()
 		},
-		SubstituteVariablesFunc: func(texts ...string) ([]string, error) {
+		SubstituteVariablesFunc: func(ty datasource.Type, texts ...string) ([]string, error) {
 			vv, err := values()
 			if err != nil {
 				return nil, err
 			}
 
-			return variable.Substitute(vv, texts...), nil
+			return variable.Substitute(vv, ty.QueryStrings(), texts...)
 		},
 	}
 
@@ -710,14 +710,14 @@ func Test_listMetricLabels_Exec(t *testing.T) {
 			Tool:    tool("", `up{region="$region"}`),
 			Metrics: client(),
 			Result:  names,
-			Calls:   dataSourceCalls{Runner: 1, Substitute: 1, Metrics: 1, LabelNames: 1},
+			Calls:   dataSourceCalls{Runner: 1, Substitute: 1, Type: 1, Metrics: 1, LabelNames: 1},
 		},
 		"The label values with variables substituted": {
 			Type:    datasource.TypePrometheus,
 			Tool:    tool("job", `up{region="$region"}`),
 			Metrics: client(),
 			Result:  values,
-			Calls:   dataSourceCalls{Runner: 1, Substitute: 1, Metrics: 1, LabelValues: 1},
+			Calls:   dataSourceCalls{Runner: 1, Substitute: 1, Type: 1, Metrics: 1, LabelValues: 1},
 		},
 		"Many label values are capped": {
 			Type:    datasource.TypePrometheus,
@@ -728,7 +728,7 @@ func Test_listMetricLabels_Exec(t *testing.T) {
 				Result:    many[:_maxLabelValues],
 				Truncated: true,
 			},
-			Calls: dataSourceCalls{Runner: 1, Substitute: 1, Metrics: 1, LabelValues: 1},
+			Calls: dataSourceCalls{Runner: 1, Substitute: 1, Type: 1, Metrics: 1, LabelValues: 1},
 		},
 		"Error returned by Input.SubstituteVariables": {
 			Type:         datasource.TypePrometheus,
@@ -736,7 +736,7 @@ func Test_listMetricLabels_Exec(t *testing.T) {
 			VariablesErr: assert.AnError,
 			Metrics:      client(),
 			Err:          assert.AnError,
-			Calls:        dataSourceCalls{Runner: 1, Substitute: 1},
+			Calls:        dataSourceCalls{Runner: 1, Substitute: 1, Type: 1},
 		},
 		"An inverted range": {
 			Type: datasource.TypePrometheus,
@@ -762,21 +762,21 @@ func Test_listMetricLabels_Exec(t *testing.T) {
 			Tool:     tool(""),
 			NoClient: true,
 			Err:      assert.AnError,
-			Calls:    dataSourceCalls{Runner: 1, Substitute: 1, Metrics: 1},
+			Calls:    dataSourceCalls{Runner: 1, Substitute: 1, Type: 1, Metrics: 1},
 		},
 		"Error returned by Metrics.LabelNames": {
 			Type:    datasource.TypePrometheus,
 			Tool:    tool("", "boom"),
 			Metrics: client(),
 			Err:     assert.AnError,
-			Calls:   dataSourceCalls{Runner: 1, Substitute: 1, Metrics: 1, LabelNames: 1},
+			Calls:   dataSourceCalls{Runner: 1, Substitute: 1, Type: 1, Metrics: 1, LabelNames: 1},
 		},
 		"Error returned by Metrics.LabelValues": {
 			Type:    datasource.TypePrometheus,
 			Tool:    tool("boom"),
 			Metrics: client(),
 			Err:     assert.AnError,
-			Calls:   dataSourceCalls{Runner: 1, Substitute: 1, Metrics: 1, LabelValues: 1},
+			Calls:   dataSourceCalls{Runner: 1, Substitute: 1, Type: 1, Metrics: 1, LabelValues: 1},
 		},
 	}
 
@@ -891,7 +891,7 @@ func Test_listMetricSeries_Exec(t *testing.T) {
 			Tool:    tool(`{region="$region"}`),
 			Metrics: client(),
 			Result:  series,
-			Calls:   dataSourceCalls{Runner: 1, Substitute: 1, Metrics: 1, Series: 1},
+			Calls:   dataSourceCalls{Runner: 1, Substitute: 1, Type: 1, Metrics: 1, Series: 1},
 		},
 		"Error returned by Input.SubstituteVariables": {
 			Type:         datasource.TypePrometheus,
@@ -899,7 +899,7 @@ func Test_listMetricSeries_Exec(t *testing.T) {
 			VariablesErr: assert.AnError,
 			Metrics:      client(),
 			Err:          assert.AnError,
-			Calls:        dataSourceCalls{Runner: 1, Substitute: 1},
+			Calls:        dataSourceCalls{Runner: 1, Substitute: 1, Type: 1},
 		},
 		"An inverted range": {
 			Type: datasource.TypePrometheus,
@@ -923,14 +923,14 @@ func Test_listMetricSeries_Exec(t *testing.T) {
 			Tool:     tool("up"),
 			NoClient: true,
 			Err:      assert.AnError,
-			Calls:    dataSourceCalls{Runner: 1, Substitute: 1, Metrics: 1},
+			Calls:    dataSourceCalls{Runner: 1, Substitute: 1, Type: 1, Metrics: 1},
 		},
 		"Error returned by Metrics.Series": {
 			Type:    datasource.TypePrometheus,
 			Tool:    tool("boom"),
 			Metrics: client(),
 			Err:     assert.AnError,
-			Calls:   dataSourceCalls{Runner: 1, Substitute: 1, Metrics: 1, Series: 1},
+			Calls:   dataSourceCalls{Runner: 1, Substitute: 1, Type: 1, Metrics: 1, Series: 1},
 		},
 	}
 
@@ -1074,35 +1074,35 @@ func Test_listLogFields_Exec(t *testing.T) {
 			Tool:   tool("", ""),
 			Logs:   client(),
 			Result: fields("app"),
-			Calls:  dataSourceCalls{Runner: 1, Substitute: 1, Logs: 1, LogFields: 1},
+			Calls:  dataSourceCalls{Runner: 1, Substitute: 1, Type: 1, Logs: 1, LogFields: 1},
 		},
 		"The field names of a VictoriaLogs data source": {
 			Type:   datasource.TypeVictoriaLogs,
 			Tool:   tool("", ""),
 			Logs:   client(),
 			Result: fields("app"),
-			Calls:  dataSourceCalls{Runner: 1, Substitute: 1, Logs: 1, LogFields: 1},
+			Calls:  dataSourceCalls{Runner: 1, Substitute: 1, Type: 1, Logs: 1, LogFields: 1},
 		},
 		"The field names of the logs a query matches": {
 			Type:   datasource.TypeLoki,
 			Tool:   tool("", `{region="$region"}`),
 			Logs:   client(),
 			Result: fields("narrowed"),
-			Calls:  dataSourceCalls{Runner: 1, Substitute: 1, Logs: 1, LogFields: 1},
+			Calls:  dataSourceCalls{Runner: 1, Substitute: 1, Type: 1, Logs: 1, LogFields: 1},
 		},
 		"The values a field takes with their counts": {
 			Type:   datasource.TypeLoki,
 			Tool:   tool("app", ""),
 			Logs:   client(),
 			Result: values("api"),
-			Calls:  dataSourceCalls{Runner: 1, Substitute: 1, Logs: 1, LogFieldValues: 1},
+			Calls:  dataSourceCalls{Runner: 1, Substitute: 1, Type: 1, Logs: 1, LogFieldValues: 1},
 		},
 		"The values a field takes in the logs a query matches": {
 			Type:   datasource.TypeLoki,
 			Tool:   tool("app", `{region="$region"}`),
 			Logs:   client(),
 			Result: values("narrowed"),
-			Calls:  dataSourceCalls{Runner: 1, Substitute: 1, Logs: 1, LogFieldValues: 1},
+			Calls:  dataSourceCalls{Runner: 1, Substitute: 1, Type: 1, Logs: 1, LogFieldValues: 1},
 		},
 		"Error returned by Input.SubstituteVariables": {
 			Type:         datasource.TypeLoki,
@@ -1110,7 +1110,7 @@ func Test_listLogFields_Exec(t *testing.T) {
 			VariablesErr: assert.AnError,
 			Logs:         client(),
 			Err:          assert.AnError,
-			Calls:        dataSourceCalls{Runner: 1, Substitute: 1},
+			Calls:        dataSourceCalls{Runner: 1, Substitute: 1, Type: 1},
 		},
 		"An inverted range": {
 			Type: datasource.TypeLoki,
@@ -1136,21 +1136,21 @@ func Test_listLogFields_Exec(t *testing.T) {
 			Tool:     tool("", ""),
 			NoClient: true,
 			Err:      assert.AnError,
-			Calls:    dataSourceCalls{Runner: 1, Substitute: 1, Logs: 1},
+			Calls:    dataSourceCalls{Runner: 1, Substitute: 1, Type: 1, Logs: 1},
 		},
 		"Error returned by Logs.LogFields": {
 			Type:  datasource.TypeLoki,
 			Tool:  tool("", "boom"),
 			Logs:  client(),
 			Err:   assert.AnError,
-			Calls: dataSourceCalls{Runner: 1, Substitute: 1, Logs: 1, LogFields: 1},
+			Calls: dataSourceCalls{Runner: 1, Substitute: 1, Type: 1, Logs: 1, LogFields: 1},
 		},
 		"Error returned by Logs.LogFieldValues": {
 			Type:  datasource.TypeLoki,
 			Tool:  tool("boom", ""),
 			Logs:  client(),
 			Err:   assert.AnError,
-			Calls: dataSourceCalls{Runner: 1, Substitute: 1, Logs: 1, LogFieldValues: 1},
+			Calls: dataSourceCalls{Runner: 1, Substitute: 1, Type: 1, Logs: 1, LogFieldValues: 1},
 		},
 	}
 
@@ -1283,7 +1283,10 @@ func Test_queryDataSource_Exec(t *testing.T) {
 	pg := func() *datasourceMock.PostgreSQL {
 		return &datasourceMock.PostgreSQL{
 			QueryFunc: func(_ context.Context, q string, _ processor.TimeRange, vars map[string]string) (*processor.PostgreSQLQueryResult, error) {
-				q = variable.Substitute(vars, q)[0]
+				qq, err := variable.Substitute(vars, nil, q)
+				require.NoError(t, err)
+
+				q = qq[0]
 
 				switch {
 				case q == "boom", strings.Contains(q, "$"):
@@ -1303,7 +1306,10 @@ func Test_queryDataSource_Exec(t *testing.T) {
 	my := func() *datasourceMock.MySQL {
 		return &datasourceMock.MySQL{
 			QueryFunc: func(_ context.Context, q string, _ processor.TimeRange, vars map[string]string) (*processor.MySQLQueryResult, error) {
-				q = variable.Substitute(vars, q)[0]
+				qq, err := variable.Substitute(vars, nil, q)
+				require.NoError(t, err)
+
+				q = qq[0]
 
 				switch {
 				case q == "boom", strings.Contains(q, "$"):

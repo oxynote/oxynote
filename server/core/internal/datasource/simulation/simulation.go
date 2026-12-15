@@ -231,7 +231,16 @@ func (c *Checker) checkMetricActive(
 			return false
 		}
 
-		timeRange = variable.Substitute(values, timeRange)[0]
+		tt, terr := variable.Substitute(values, nil, timeRange)
+		if terr != nil {
+			// NOCOV: only a value written into a string can fail, and a time
+			// range has no strings.
+			c.log.DebugContext(ctx, "cannot substitute the variables of the time range", "error", terr)
+
+			return false
+		}
+
+		timeRange = tt[0]
 	}
 
 	now := timeutil.Now()

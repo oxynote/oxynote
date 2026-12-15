@@ -10,7 +10,6 @@ import (
 	datasourceCore "github.com/oxynote/oxynote/server/core/internal/datasource"
 	datasourceMock "github.com/oxynote/oxynote/server/core/internal/datasource/_mock"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/processor"
-	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/prometheus/common/model"
 	"github.com/stretchr/testify/assert"
 )
@@ -76,11 +75,11 @@ func Test_Handler_QueryDataSource(t *testing.T) {
 			}
 
 			for _, f := range exec.mySQL.QueryCalls() {
-				assert.Equal(t, "up", variable.Substitute(f.Vars, f.Q)[0])
+				assert.Equal(t, "up", substituted(t, f.Vars, f.Q))
 			}
 
 			for _, f := range exec.postgreSQL.QueryCalls() {
-				assert.Equal(t, "up", variable.Substitute(f.Vars, f.Q)[0])
+				assert.Equal(t, "up", substituted(t, f.Vars, f.Q))
 			}
 		}
 	}

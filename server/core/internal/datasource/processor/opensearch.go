@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/credentials"
+	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/oxynote/oxynote/server/core/pkg/strutil"
 )
 
@@ -62,6 +64,42 @@ const (
 // _openSearchLevelFields are the fields a line's level is read from, the
 // first one present winning.
 var _openSearchLevelFields = []string{"level", "log.level", "severity", "severityText", "severity_text", "loglevel", "lvl"}
+
+var (
+	// _luceneTermEscaper escapes a value for a Lucene term. It leaves the
+	// wildcards * and ? alone, because they match only within the term.
+	_luceneTermEscaper = strings.NewReplacer(
+		" ", `\ `, "\t", "\\\t", "\n", "\\\n", "\r", "\\\r", "\u3000", "\\\u3000",
+		`\`, `\\`, `"`, `\"`, `/`, `\/`, `:`, `\:`, `^`, `\^`, `~`, `\~`,
+		`+`, `\+`, `-`, `\-`, `!`, `\!`, `&`, `\&`, `|`, `\|`,
+		`<`, `\<`, `>`, `\>`, `=`, `\=`,
+		`(`, `\(`, `)`, `\)`, `[`, `\[`, `]`, `\]`, `{`, `\{`, `}`, `\}`,
+	)
+
+	// _lucenePhraseEscaper escapes a value for a Lucene phrase, which reads
+	// a backslash as making the character after it plain text.
+	_lucenePhraseEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
+
+	// _luceneRangeEscaper escapes a value for a bound of a Lucene range,
+	// quoted or not. A backslash does not keep a bound open there, so the
+	// characters that could end it are written as their codes.
+	_luceneRangeEscaper = strings.NewReplacer(
+		`\`, `\u005c`, `"`, `\u0022`, " ", `\u0020`, `]`, `\u005d`, `}`, `\u007d`,
+	)
+
+	// _luceneOperatorPattern matches a text that ends with an operator
+	// which takes the term after it.
+	_luceneOperatorPattern = regexp.MustCompile(`(?:[:<>=]|&&|\|\||(?:^|[\s(])(?:[+\-!]|AND|OR|NOT))\s*$`)
+
+	// _luceneReferencesPattern matches references in a row at the start of a
+	// text. A backslash before them makes the first character plain, which
+	// escaping the value does anyway.
+	_luceneReferencesPattern = regexp.MustCompile(`^\\?(?:\$[A-Za-z_][A-Za-z0-9_]*)+`)
+
+	// _luceneSlashPattern matches a slash, or a backslash together with the
+	// character it escapes.
+	_luceneSlashPattern = regexp.MustCompile(`(?s)\\.|/`)
+)
 
 // ErrOpenSearchNoSort is returned when a hit comes back without the time
 // it was sorted by.
@@ -776,4 +814,242 @@ func openSearchResponseError(status int, body []byte) error {
 	default:
 		return statusError(status, msg)
 	}
+}
+
+// LuceneStrings returns the parts of q, a Lucene query, that a value is
+// escaped for, as the classic query parser reads them: each phrase, pattern
+// and bound of a range, and the references outside of them. An escaped value
+// never reaches past the part it stands in.
+func LuceneStrings(q string) []variable.String {
+	var res []variable.String
+
+	for i := 0; i < len(q); i++ {
+		if part, ok := luceneTermPart(q, i); ok {
+			res = append(res, part)
+			i = part.To - 1
+
+			continue
+		}
+
+		switch q[i] {
+		case '\\':
+			i++
+		case '"':
+			end := lucenePhraseEnd(q, i)
+
+			res = append(res, variable.String{
+				From: i + 1,
+				To:   end,
+				Escape: func(v string) (string, bool) {
+					return _lucenePhraseEscaper.Replace(v), true
+				},
+			})
+			i = end
+		case '[', '{':
+			end := luceneRangeEnd(q, i)
+			res = append(res, luceneRangeParts(q, i+1, end)...)
+			i = end
+		case '/':
+			end := luceneRegexpEnd(q, i)
+			if end == 0 {
+				continue
+			}
+
+			res = append(res, variable.String{
+				From:   i + 1,
+				To:     end - 1,
+				Escape: escapeLuceneRegexp,
+				Needs:  "a pattern that does not end with a backslash",
+			})
+			i = end - 1
+		}
+	}
+
+	return res
+}
+
+// luceneTermPart returns the part that holds the references starting at
+// q[from], outside a phrase, a range and a pattern. It returns false when
+// none starts there.
+func luceneTermPart(q string, from int) (variable.String, bool) {
+	refs := _luceneReferencesPattern.FindString(q[from:])
+	if refs == "" {
+		return variable.String{}, false
+	}
+
+	end := from + len(refs)
+	operand := _luceneOperatorPattern.MatchString(q[:from])
+
+	return variable.String{
+		From:  from,
+		To:    end,
+		Whole: true,
+		Escape: func(v string) (string, bool) {
+			if refs[0] == '\\' {
+				v = v[1:]
+			}
+
+			// the operator would take the next term instead.
+			if v == "" && operand {
+				return emptyLuceneTerm(q[end:]), true
+			}
+
+			return escapeLuceneTerm(v), true
+		},
+	}, true
+}
+
+// emptyLuceneTerm returns what stands for an empty value that an operator
+// takes, when after is the text that follows it.
+func emptyLuceneTerm(after string) string {
+	switch {
+	case after == "", strings.HasPrefix(after, "\u3000"), strings.IndexByte(" \t\r\n)^~", after[0]) >= 0:
+		return `""`
+	case strings.IndexByte("+-!&|:=<>/", after[0]) >= 0:
+		// the term goes on with a character that is an operator at its
+		// start.
+		return `\`
+	default:
+		return ""
+	}
+}
+
+// luceneRangeParts returns the parts of the range in q[from:to], the text
+// between its brackets: each quoted bound, and the references outside of
+// quotes.
+func luceneRangeParts(q string, from, to int) []variable.String {
+	var res []variable.String
+
+	for i := from; i < to; i++ {
+		if q[i] == '"' {
+			end := min(lucenePhraseEnd(q, i), to)
+
+			res = append(res, variable.String{
+				From:   i + 1,
+				To:     end,
+				Escape: escapeLuceneBound,
+			})
+			i = end
+
+			continue
+		}
+
+		refs := _luceneReferencesPattern.FindString(q[i:to])
+		if refs == "" {
+			continue
+		}
+
+		end := i + len(refs)
+		alone := (i == from || q[i-1] == ' ') && (end == to || q[end] == ' ')
+
+		res = append(res, variable.String{
+			From:  i,
+			To:    end,
+			Whole: true,
+			Escape: func(v string) (string, bool) {
+				if refs[0] == '\\' {
+					v = v[1:]
+				}
+
+				if v == "" && alone {
+					return `""`, true
+				}
+
+				return escapeLuceneBound(v)
+			},
+		})
+		i = end - 1
+	}
+
+	return res
+}
+
+// escapeLuceneTerm returns v written as one Lucene term, or as a part of
+// one.
+func escapeLuceneTerm(v string) string {
+	switch v {
+	case "AND", "OR", "NOT":
+		return `\` + v
+	default:
+		return _luceneTermEscaper.Replace(v)
+	}
+}
+
+// escapeLuceneBound returns v written as a bound of a Lucene range. It
+// never fails.
+func escapeLuceneBound(v string) (string, bool) {
+	if v == "TO" {
+		return `\TO`, true
+	}
+
+	return _luceneRangeEscaper.Replace(v), true
+}
+
+// escapeLuceneRegexp returns v written into a Lucene pattern, where it
+// keeps its meaning as a regular expression. It returns false when v ends
+// with a backslash, which would escape what follows it.
+func escapeLuceneRegexp(v string) (string, bool) {
+	if strings.HasSuffix(v, `\`) {
+		return "", false
+	}
+
+	return _luceneSlashPattern.ReplaceAllStringFunc(v, func(m string) string {
+		if m == "/" {
+			return `\/`
+		}
+
+		return m
+	}), true
+}
+
+// lucenePhraseEnd returns the offset of the quote that closes the phrase
+// starting at q[from], or the length of q when none does.
+func lucenePhraseEnd(q string, from int) int {
+	for i := from + 1; i < len(q); i++ {
+		switch q[i] {
+		case '\\':
+			i++
+		case '"':
+			return i
+		}
+	}
+
+	return len(q)
+}
+
+// luceneRangeEnd returns the offset of the bracket that closes the range
+// starting at q[from], or the length of q when none does.
+func luceneRangeEnd(q string, from int) int {
+	for i := from + 1; i < len(q); i++ {
+		switch q[i] {
+		case '"':
+			i = lucenePhraseEnd(q, i)
+		case ']', '}':
+			return i
+		}
+	}
+
+	return len(q)
+}
+
+// luceneRegexpEnd returns the offset after the pattern that starts with
+// the slash at q[from], or 0 when no slash closes it. A slash with a
+// backslash before it may stand inside the pattern or close it. Of the
+// slashes that can close it, the last one wins.
+func luceneRegexpEnd(q string, from int) int {
+	end := 0
+
+	for i := from + 1; i < len(q); i++ {
+		if q[i] != '/' {
+			continue
+		}
+
+		end = i + 1
+
+		if q[i-1] != '\\' {
+			return end
+		}
+	}
+
+	return end
 }

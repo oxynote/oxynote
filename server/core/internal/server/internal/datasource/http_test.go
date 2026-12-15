@@ -48,6 +48,17 @@ type check func(t *testing.T, db *DBMock, exec *runnerMock, vars *VariableManage
 // checks combines the provided checks into a slice.
 func checks(cc ...check) []check { return cc }
 
+// substituted returns q with the variables in vars written in raw, as an
+// SQL client receives them before it expands them itself.
+func substituted(t *testing.T, vars map[string]string, q string) string {
+	t.Helper()
+
+	qq, err := variable.Substitute(vars, nil, q)
+	require.NoError(t, err)
+
+	return qq[0]
+}
+
 // hasResp returns a check asserting the response code and JSON body; an
 // empty body asserts an empty response.
 func hasResp(code int, body string) check {
@@ -1286,6 +1297,7 @@ func Test_Handler_substitute(t *testing.T) {
 	cc := map[string]struct {
 		Variables *VariableManagerMock
 		Target    string
+		Type      datasourceCore.Type
 		Texts     []string
 		Result    []string
 		Err       error
@@ -1315,6 +1327,30 @@ func Test_Handler_substitute(t *testing.T) {
 			Result:    []string{"sum(down)", "$other"},
 			Checks:    checks(wasVariableManagerFetchTreeCalled(1)),
 		},
+		"Successful substitution into a string": {
+			Variables: stubVariables(nil),
+			Target:    `http://test.com/?var-metric=a"b`,
+			Type:      datasourceCore.TypePrometheus,
+			Texts:     []string{`{a="$metric"}`},
+			Result:    []string{`{a="a\"b"}`},
+			Checks:    checks(wasVariableManagerFetchTreeCalled(1)),
+		},
+		"Value that cannot stand outside a string": {
+			Variables: stubVariables(nil),
+			Target:    "http://test.com/?var-metric=a+or+b",
+			Type:      datasourceCore.TypePrometheus,
+			Texts:     []string{"up > $metric"},
+			Err:       assert.AnError,
+			Checks:    checks(wasVariableManagerFetchTreeCalled(1)),
+		},
+		"Value that a string cannot hold": {
+			Variables: stubVariables(nil),
+			Target:    "http://test.com/?var-metric=a%60b",
+			Type:      datasourceCore.TypePrometheus,
+			Texts:     []string{"{a=`$metric`}"},
+			Err:       assert.AnError,
+			Checks:    checks(wasVariableManagerFetchTreeCalled(1)),
+		},
 	}
 
 	for cn, c := range cc {
@@ -1328,7 +1364,7 @@ func Test_Handler_substitute(t *testing.T) {
 				target = "http://test.com/"
 			}
 
-			res, err := hdl.substitute(httptest.NewRequest(http.MethodGet, target, http.NoBody), _testSession, c.Texts...)
+			res, err := hdl.substitute(httptest.NewRequest(http.MethodGet, target, http.NoBody), _testSession, c.Type, c.Texts...)
 
 			for _, ch := range c.Checks {
 				ch(t, db, exec, vars, httptest.NewRecorder(), logs)
