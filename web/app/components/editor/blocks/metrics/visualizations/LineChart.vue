@@ -64,6 +64,9 @@ const props = defineProps<{
 	showLegend?: boolean
 	thresholds?: LineChartThreshold[]
 	axisBounds?: { min?: number | null; max?: number | null }
+	// the block's time range; the x-axis runs across it so a series that
+	// stopped early or started late shows its empty part
+	timeRange?: { from: Date; to: Date } | null
 	disableAnimation?: boolean
 }>()
 
@@ -166,6 +169,8 @@ const option = computed<ECOption>(() => {
 		},
 		xAxis: {
 			type: "time",
+			min: props.timeRange?.from.getTime(),
+			max: props.timeRange?.to.getTime(),
 			axisTick: {
 				show: false,
 			},

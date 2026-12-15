@@ -270,6 +270,17 @@ const processedQueries = computed(() => {
 	}))
 })
 
+// the block's resolved time range, re-resolved on each render so the axis
+// slides with the window on every refresh rather than being fixed at mount
+function chartTimeRange() {
+	const timeRange = metricVariables.timeRange(
+		canUseDebouncedConfigInParams.value
+			? debouncedConfig.value.timeRange
+			: props.config.timeRange,
+	)
+	return timeRange ? resolveTimeRange(timeRange) : null
+}
+
 const data = computed<{
 	status: GenericQueryResultStatus
 	queryErrorMessage?: string
@@ -602,6 +613,7 @@ function openModal() {
 				:unit="debouncedConfig.unit"
 				:decimals="debouncedConfig.decimals ?? null"
 				:axis-bounds="debouncedConfig.axisBounds"
+				:time-range="chartTimeRange()"
 				:disable-animation="props.disableRefresh"
 			/>
 			<BarChart
@@ -615,6 +627,7 @@ function openModal() {
 				:unit="debouncedConfig.unit"
 				:decimals="debouncedConfig.decimals ?? null"
 				:axis-bounds="debouncedConfig.axisBounds"
+				:time-range="chartTimeRange()"
 				:disable-animation="props.disableRefresh"
 			/>
 			<GaugeChart
@@ -630,6 +643,7 @@ function openModal() {
 				:unit="debouncedConfig.unit"
 				:decimals="debouncedConfig.decimals ?? null"
 				:axis-bounds="debouncedConfig.axisBounds"
+				:time-range="chartTimeRange()"
 				:disable-animation="props.disableRefresh"
 			/>
 		</template>

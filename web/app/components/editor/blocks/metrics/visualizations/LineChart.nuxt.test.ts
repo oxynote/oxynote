@@ -212,6 +212,18 @@ describe("<LineChart>", { concurrent: false }, () => {
 		expect(option.yAxis.max).toBe(50)
 	})
 
+	it("runs the time axis across the block's range, not just the data", async ({
+		expect,
+	}) => {
+		const from = new Date("2026-01-01T00:00:00Z")
+		const to = new Date("2026-01-01T03:00:00Z")
+		const wrapper = await mountLine({ timeRange: { from, to } })
+		const option = chartOption(wrapper)
+
+		expect(option.xAxis.min).toBe(from.getTime())
+		expect(option.xAxis.max).toBe(to.getTime())
+	})
+
 	it("labels the value axis in the configured unit", async ({ expect }) => {
 		const wrapper = await mountLine({
 			unit: { type: VisualizationDataUnit.Bytes, custom: null },
