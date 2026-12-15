@@ -22,6 +22,7 @@ import {
 } from "./simulation"
 import {
 	indexToAlphabeticLabel,
+	chartDataDecimals,
 	mergeVisualizationResults,
 	type MultipleBarChartData,
 	type MultipleGaugeChartData,
@@ -286,7 +287,10 @@ const data = computed<{
 				metricVariables.timeRange(props.config.timeRange),
 				simulationNow.value,
 			),
-			debouncedConfig.value.decimals || null,
+			chartDataDecimals(
+				debouncedConfig.value.unit.type,
+				debouncedConfig.value.decimals,
+			),
 			orderedLegendLabel(),
 		)
 	}
@@ -324,7 +328,10 @@ const data = computed<{
 	return mergeVisualizationResults(
 		props.config.visualizationType,
 		processedQueries.value,
-		debouncedConfig.value.decimals || null,
+		chartDataDecimals(
+			debouncedConfig.value.unit.type,
+			debouncedConfig.value.decimals,
+		),
 		orderedLegendLabel(),
 	)
 })

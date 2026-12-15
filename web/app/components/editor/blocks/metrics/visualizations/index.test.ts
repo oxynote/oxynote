@@ -9,6 +9,7 @@ import {
 import {
 	calculateGaugeAxisBounds,
 	calculateYAxisBounds,
+	chartDataDecimals,
 	indexToAlphabeticLabel,
 	installSoloLegendBehavior,
 	mergeVisualizationResults,
@@ -886,6 +887,54 @@ describe("yAxisLabelFormatter", () => {
 			expect(yAxisLabelFormatter({ type: unit }, value, decimals)).toBe(
 				expected,
 			)
+		},
+	)
+
+	it.for([
+		{
+			unit: VisualizationMiscUnit.Percent0to1,
+			value: 0.571234,
+			decimals: 1,
+			expected: "57.1%",
+		},
+		{
+			unit: VisualizationMiscUnit.Percent0to1,
+			value: 0.571234,
+			decimals: 3,
+			expected: "57.123%",
+		},
+		{
+			unit: VisualizationMiscUnit.Percent0to1,
+			value: 0.571234,
+			decimals: 0,
+			expected: "57%",
+		},
+		{
+			unit: VisualizationMiscUnit.Percent0to100,
+			value: 57.1234,
+			decimals: 1,
+			expected: "57.1%",
+		},
+	])(
+		"shows a gauge value of $value $unit at $decimals places as $expected",
+		({ unit, value, decimals, expected }, { expect }) => {
+			const { data } = mergeVisualizationResults(
+				GenericQueryChartType.Gauge,
+				[
+					{
+						name: "q",
+						legendFormat: "",
+						result: okResult([{ labels: {}, metrics: [[0, value]] }]),
+					},
+				],
+				chartDataDecimals(unit, decimals),
+				orderedLabel,
+			)
+			const [gauge] = data as MultipleGaugeChartData
+
+			expect(
+				yAxisLabelFormatter({ type: unit }, gauge?.value ?? NaN, decimals),
+			).toBe(expected)
 		},
 	)
 

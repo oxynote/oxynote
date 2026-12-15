@@ -258,6 +258,19 @@ export interface QueryResultItem {
 	result: GenericQueryResult | null | undefined
 }
 
+// Decimals to keep in the chart data before a label formats it. A 0-1 ratio
+// is shown as a percent, so it needs two more places than the label does.
+export function chartDataDecimals(
+	unit: VisualizationUnit | null | undefined,
+	decimals: number | null | undefined,
+): number | null {
+	if (!decimals) {
+		return null
+	}
+
+	return unit === VisualizationMiscUnit.Percent0to1 ? decimals + 2 : decimals
+}
+
 export function mergeVisualizationResults(
 	visualizationType: GenericQueryChartType,
 	queryResults: QueryResultItem[] | null | undefined,
