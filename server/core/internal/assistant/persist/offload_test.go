@@ -127,6 +127,44 @@ func Test_Offload_Read(t *testing.T) {
 
 	sessionCtx := WithSessionKey(t.Context(), SessionKey("org", "user"))
 
+	newSeededStore := func(t *testing.T) *BlobStoreMock {
+		t.Helper()
+
+		var (
+			mu   sync.Mutex
+			data = map[string][]byte{}
+		)
+
+		store := &BlobStoreMock{
+			SetFunc: func(_ context.Context, key string, value []byte) error {
+				mu.Lock()
+				defer mu.Unlock()
+
+				data[key] = append([]byte(nil), value...)
+
+				return nil
+			},
+			GetFunc: func(_ context.Context, key string) ([]byte, error) {
+				mu.Lock()
+				defer mu.Unlock()
+
+				val, ok := data[key]
+				if !ok {
+					return nil, errutil.ErrNotFound
+				}
+
+				return val, nil
+			},
+		}
+
+		require.NoError(t, NewOffload(store).Write(sessionCtx, &filesystem.WriteRequest{
+			FilePath: "/trunc/1",
+			Content:  "payload",
+		}))
+
+		return store
+	}
+
 	cc := map[string]struct {
 		Ctx    context.Context
 		Store  *BlobStoreMock
@@ -135,14 +173,22 @@ func Test_Offload_Read(t *testing.T) {
 		Err    error
 	}{
 		"Stored output is returned": {
-			Ctx: sessionCtx,
-			Store: &BlobStoreMock{
-				GetFunc: func(_ context.Context, _ string) ([]byte, error) {
-					return []byte("payload"), nil
-				},
-			},
+			Ctx:    sessionCtx,
+			Store:  newSeededStore(t),
 			Calls:  1,
 			Result: "payload",
+		},
+		"Different user in same organisation cannot read output": {
+			Ctx:   WithSessionKey(t.Context(), SessionKey("org", "other-user")),
+			Store: newSeededStore(t),
+			Calls: 1,
+			Err:   errors.New(`no stored output at "trunc/1"; it has expired, so re-run the tool`),
+		},
+		"Same user in different organisation cannot read output": {
+			Ctx:   WithSessionKey(t.Context(), SessionKey("other-org", "user")),
+			Store: newSeededStore(t),
+			Calls: 1,
+			Err:   errors.New(`no stored output at "trunc/1"; it has expired, so re-run the tool`),
 		},
 		"Missing session key": {
 			Ctx:   t.Context(),

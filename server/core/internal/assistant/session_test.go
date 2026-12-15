@@ -1259,7 +1259,16 @@ func Test_session_goTurn(t *testing.T) {
 
 			require.True(t, s.beginTurn(t.Context()))
 
-			s.goTurn(ctx, func(context.Context) *persist.PendingConfirm {
+			var (
+				gotSessionKey atomic.Value
+				hasSessionKey atomic.Bool
+			)
+
+			s.goTurn(ctx, func(turnCtx context.Context) *persist.PendingConfirm {
+				key, ok := persist.SessionKeyFromContext(turnCtx)
+				gotSessionKey.Store(key)
+				hasSessionKey.Store(ok)
+
 				if c.Panic {
 					panic("turn exploded")
 				}
@@ -1272,6 +1281,8 @@ func Test_session_goTurn(t *testing.T) {
 				// client must still hear that the turn ended.
 				s.supv.CloseAndWait()
 
+				assert.True(t, hasSessionKey.Load())
+				assert.Equal(t, s.key, gotSessionKey.Load())
 				st.assertCalls(t, c.Stores)
 				assert.Len(t, rec.types(), c.Writes)
 				assert.Contains(t, rec.types(), string(protocol.ServerTypeError))
@@ -1286,6 +1297,8 @@ func Test_session_goTurn(t *testing.T) {
 				s.supv.Wait()
 			}
 
+			assert.True(t, hasSessionKey.Load())
+			assert.Equal(t, s.key, gotSessionKey.Load())
 			st.assertCalls(t, c.Stores)
 			assert.Len(t, rec.types(), c.Writes)
 
