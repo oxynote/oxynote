@@ -399,6 +399,7 @@ func (s *session) goTurn(ctx context.Context, fn func(context.Context) *persist.
 		stop := context.AfterFunc(sctx, cancel)
 		defer stop()
 
+		turnCtx = persist.WithSessionKey(turnCtx, s.key)
 		pending = fn(turnCtx)
 	})
 }

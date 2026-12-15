@@ -35,7 +35,12 @@ func (o *Offload) Write(ctx context.Context, req *filesystem.WriteRequest) error
 		return errors.New("offload write request is required")
 	}
 
-	if err := o.store.Set(ctx, offloadKey(req.FilePath), []byte(req.Content)); err != nil {
+	key, err := offloadKey(ctx, req.FilePath)
+	if err != nil {
+		return fmt.Errorf("offloading tool result: %w", err)
+	}
+
+	if err := o.store.Set(ctx, key, []byte(req.Content)); err != nil {
 		return fmt.Errorf("offloading tool result: %w", err)
 	}
 
@@ -46,7 +51,12 @@ func (o *Offload) Write(ctx context.Context, req *filesystem.WriteRequest) error
 // expired is reported as an instruction the model can act on rather
 // than an opaque failure.
 func (o *Offload) Read(ctx context.Context, path string) (string, error) {
-	data, err := o.store.Get(ctx, offloadKey(path))
+	key, err := offloadKey(ctx, path)
+	if err != nil {
+		return "", fmt.Errorf("reading offloaded tool result: %w", err)
+	}
+
+	data, err := o.store.Get(ctx, key)
 
 	switch {
 	case err == nil:
@@ -58,7 +68,13 @@ func (o *Offload) Read(ctx context.Context, path string) (string, error) {
 	}
 }
 
-// offloadKey builds the key holding one offloaded result.
-func offloadKey(path string) string {
-	return _offloadKeyPrefix + strings.TrimPrefix(path, "/")
+// offloadKey builds the key holding one offloaded result, scoped to
+// the conversation in ctx.
+func offloadKey(ctx context.Context, path string) (string, error) {
+	sessionKey, ok := SessionKeyFromContext(ctx)
+	if !ok {
+		return "", ErrMissingSessionKey
+	}
+
+	return _offloadKeyPrefix + sessionKey + ":" + strings.TrimPrefix(path, "/"), nil
 }
