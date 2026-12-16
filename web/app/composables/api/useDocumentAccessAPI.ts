@@ -260,6 +260,31 @@ export default function () {
 		},
 	})
 
+	// reads the cached rules of the document again, or of every document
+	// without one. Rules that nothing shows are read too, so a panel opens on
+	// the current rules. A read during a save could undo the save on screen,
+	// and the save reads the rules itself.
+	async function refetchDocumentAccessRules(docId: string | null) {
+		const saving = mutationCache.getEntries({
+			key: DOCUMENT_ACCESS_MUTATION_KEYS.rules,
+			predicate: (entry) => entry.asyncStatus.value === "loading",
+		})
+		if (saving.length) {
+			return
+		}
+
+		await queryCache.invalidateQueries(
+			docId
+				? { key: DOCUMENT_ACCESS_QUERY_KEYS.rules(docId), exact: true }
+				: {
+						key: ["documents"],
+						predicate: (entry) =>
+							entry.key[2] === "access" && entry.key[3] === "rules",
+					},
+			"all",
+		)
+	}
+
 	// the rules decide the roles in the document tree and the document's
 	// maintainers, so both are read again with the rules. A read can fail
 	// after a save that took the reader's own access, but the save still
@@ -279,6 +304,7 @@ export default function () {
 	return {
 		useFetchDocumentAccessRules,
 		updateDocumentAccessRules,
+		refetchDocumentAccessRules,
 		resetDocumentAccessRules,
 		becomeDocumentMaintainer,
 		becomeDocumentAdmin,

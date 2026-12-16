@@ -8,7 +8,7 @@ const fetchMaintainers = useFetchDocumentMaintainersByDocId(
 	() => editorStore.activeDocumentId,
 )
 const wsState = useWebSocketStateStore()
-let unsubWsMaintainersChange: (() => void) | null | undefined = null
+let unsubWsAccessChange: (() => void) | null | undefined = null
 
 watchImmediate(
 	() => editorStore.activeDocumentId,
@@ -17,13 +17,13 @@ watchImmediate(
 			return
 		}
 
-		if (unsubWsMaintainersChange) {
-			unsubWsMaintainersChange()
-			unsubWsMaintainersChange = null
+		if (unsubWsAccessChange) {
+			unsubWsAccessChange()
+			unsubWsAccessChange = null
 		}
 
-		unsubWsMaintainersChange = wsState.state?.subscribe(
-			makeWsDocumentMaintainersChangeTopic(newV),
+		unsubWsAccessChange = wsState.state?.subscribe(
+			makeWsDocumentAccessChangeTopic(newV),
 			() => {
 				void fetchMaintainers.refetch()
 			},
