@@ -8,6 +8,14 @@ import { useLogsQLQueryExtension } from "./logsql"
 import { useLuceneQueryExtension } from "./lucene"
 import type { VariableTreeResponse } from "~/utils"
 
+// the query languages a data source type offers, by key
+const QUERY_LANGUAGES: Partial<Record<DataSourceType, Record<string, string>>> =
+	{
+		// OpenSearch gets its selector once it also supports PPL. With Lucene
+		// alone there is nothing to choose.
+		// [DataSourceType.OpenSearch]: { lucene: "Lucene" },
+	}
+
 export const codemirrorTheme = EditorView.theme({
 	"&": {
 		zIndex: "100 !important",
@@ -269,6 +277,11 @@ export function useQueryEditorExtension(
 				`editor.config-modal-utils.query-placeholder.${selectedDataSourceType.value || "default"}`,
 			)
 		}),
+		languages: computed(() =>
+			selectedDataSourceType.value
+				? (QUERY_LANGUAGES[selectedDataSourceType.value] ?? null)
+				: null,
+		),
 	}
 }
 

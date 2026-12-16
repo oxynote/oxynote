@@ -130,7 +130,7 @@ function storeDetectedLanguage() {
 				ghost
 				size="custom"
 				:disable="!isEditable || !props.editor.isEditable"
-				:class="typeClass"
+				:class="cn('gap-0.5', typeClass)"
 			>
 				<ShadcnUiSelectValue />
 			</ShadcnUiSelectTrigger>

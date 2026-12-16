@@ -1,12 +1,15 @@
 import { describe, it, vi } from "vitest"
 import {
 	EditorState,
+	StateEffect,
 	type Extension,
 	type TransactionSpec,
 } from "@codemirror/state"
 import type { EditorView } from "@codemirror/view"
 import {
+	autocompletion,
 	CompletionContext,
+	completionStatus,
 	type Completion,
 	type CompletionSource,
 } from "@codemirror/autocomplete"
@@ -172,6 +175,35 @@ describe("useLuceneQueryExtension", () => {
 			)
 		})
 
+		it.for([
+			{ label: "level", doc: "level:" },
+			{ label: "_exists_", doc: "_exists_:" },
+		])(
+			"opens the menu again after $label is picked",
+			async ({ label, doc }, { expect }) => {
+				const { complete } = makeComplete()
+				const { options, from, state } = await complete("¦", true)
+				const option = options.find((o) => o.label === label)
+				const view = {
+					state: state.update({
+						effects: StateEffect.appendConfig.of(autocompletion()),
+					}).state,
+					dispatch: (spec: TransactionSpec) => {
+						view.state = view.state.update(spec).state
+					},
+				}
+
+				if (typeof option?.apply !== "function" || from === null) {
+					throw new Error(`${label} does not apply through a function`)
+				}
+
+				option.apply(view as unknown as EditorView, option, from, from)
+
+				expect(view.state.doc.toString()).toBe(doc)
+				expect(completionStatus(view.state)).toBe("pending")
+			},
+		)
+
 		it("offers AND and OR after a clause", async ({ expect }) => {
 			const { complete } = makeComplete()
 			const { labels } = await complete("level:error ¦", true)
@@ -186,11 +218,22 @@ describe("useLuceneQueryExtension", () => {
 			expect(labels).toContain("TO")
 		})
 
-		it("offers nothing while a word is typed without a request", async ({
+		it("offers the fields while a word is typed without a request", async ({
 			expect,
 		}) => {
 			const { complete, api } = makeComplete()
-			const { labels } = await complete("lev¦")
+			const { labels, from } = await complete("lev¦")
+
+			expect(labels).toContain("level")
+			expect(from).toBe(0)
+			expect(api.fields.refresh).toHaveBeenCalledOnce()
+		})
+
+		it("offers nothing before a word is typed without a request", async ({
+			expect,
+		}) => {
+			const { complete, api } = makeComplete()
+			const { labels } = await complete("level:error ¦")
 
 			expect(labels).toEqual([])
 			expect(api.fields.refresh).not.toHaveBeenCalled()

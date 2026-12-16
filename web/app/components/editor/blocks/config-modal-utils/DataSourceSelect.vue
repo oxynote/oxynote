@@ -95,7 +95,7 @@ function handleDataSourceSelection(dataSourceId: string) {
 						<div class="truncate text-sm text-foreground">
 							{{ selectedDataSource.name }}
 						</div>
-						<div class="truncate text-2sm text-muted-foreground">
+						<div class="truncate text-2sm leading-4 text-muted-foreground">
 							{{ selectedDataSource.url }}
 						</div>
 					</template>
@@ -192,7 +192,7 @@ function handleDataSourceSelection(dataSourceId: string) {
 						<DataSourceStatusIcon :data-source="dataSource" size="6.5" />
 						<div class="flex min-w-0 flex-col">
 							<div
-								class="min-w-0 truncate text-2sm whitespace-nowrap text-popover-foreground"
+								class="min-w-0 truncate text-2sm leading-4 whitespace-nowrap text-popover-foreground"
 							>
 								{{ dataSource.name }}
 							</div>

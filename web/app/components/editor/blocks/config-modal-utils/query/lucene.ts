@@ -3,6 +3,7 @@ import { LanguageSupport, LRLanguage } from "@codemirror/language"
 import {
 	insertCompletionText,
 	pickedCompletion,
+	startCompletion,
 	type Completion,
 	type CompletionContext,
 	type CompletionResult,
@@ -157,6 +158,18 @@ function replaceUpTo(text: string, end: number): Completion["apply"] {
 	}
 }
 
+// applyAndContinue gives a completion that opens the menu again after it,
+// so a field name and its : are followed by the field's values
+function applyAndContinue(text: string): Completion["apply"] {
+	return (view, completion, from, to) => {
+		view.dispatch({
+			...insertCompletionText(view.state, text, from, to),
+			annotations: pickedCompletion.of(completion),
+		})
+		startCompletion(view)
+	}
+}
+
 // variableSlot is where a variable would go at the cursor: over the $key
 // typed so far, or at the cursor before anything is typed. Null when the
 // cursor is in the middle of another word or no variable fits there. Any
@@ -211,7 +224,9 @@ export function useLuceneQueryExtension(
 
 		return (res.data?.fields ?? []).map((field) => ({
 			label: field.name,
-			apply: `${escapeName(field.name)}${suffix}`,
+			apply: suffix
+				? applyAndContinue(`${escapeName(field.name)}${suffix}`)
+				: escapeName(field.name),
 			type: "property",
 			info: t(`${INFO_KEY}.field`),
 		}))
@@ -297,9 +312,9 @@ export function useLuceneQueryExtension(
 			return result(await fieldValues(field, quoteValue))
 		}
 
-		// a bare word is a search of the message, so a menu there only gets
-		// in the way
-		if (!ctx.explicit) {
+		// the menu opens on its own once a word is typed. A menu at every
+		// space would get in the way.
+		if (!ctx.explicit && from === ctx.pos) {
 			return null
 		}
 
@@ -309,7 +324,7 @@ export function useLuceneQueryExtension(
 		if (name?.node.name === "FieldName") {
 			options.push(...(await fieldNames(":")), {
 				label: EXISTS_FIELD,
-				apply: `${EXISTS_FIELD}:`,
+				apply: applyAndContinue(`${EXISTS_FIELD}:`),
 				type: "constant",
 				info: t(`${INFO_KEY}.exists`),
 			})
