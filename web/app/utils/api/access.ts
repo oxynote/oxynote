@@ -1,3 +1,7 @@
+// a workspace role can change the access to any document, so its change goes
+// out once to the whole workspace instead of on each document's topic
+export const WS_ACCESS_CHANGE_TOPIC = "change@access"
+
 // the code core answers a 409 with when a group takes a name the
 // workspace already uses.
 export const ACCESS_GROUP_DUPLICATE_NAME_CODE = "access_group.duplicate_name"

@@ -167,7 +167,7 @@ describe("<MaintainerList>", { concurrent: false }, () => {
 		)
 	})
 
-	it("refetches the maintainers when the server says they changed", async ({
+	it("refetches the maintainers when the document's access changes", async ({
 		expect,
 	}) => {
 		const adaId = makeXid("usa")
@@ -200,7 +200,7 @@ describe("<MaintainerList>", { concurrent: false }, () => {
 		}, WAIT_FOR_OPTIONS)
 		expect(subscribe).toHaveBeenCalledTimes(1)
 		expect(subscribe.mock.calls[0]?.[0]).toBe(
-			makeWsDocumentMaintainersChangeTopic(DOCUMENT_ID),
+			makeWsDocumentAccessChangeTopic(DOCUMENT_ID),
 		)
 	})
 

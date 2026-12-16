@@ -13,6 +13,8 @@ import useDocumentAccessAPI from "./useDocumentAccessAPI"
 
 const DOC_ID = "d1"
 const RULES_URL = `/api/documents/${DOC_ID}/access/rules`
+const OTHER_DOC_ID = "d2"
+const OTHER_RULES_URL = `/api/documents/${OTHER_DOC_ID}/access/rules`
 const RULES_KEY = ["documents", DOC_ID, "access", "rules"]
 const TREE_URL = "/api/documents/tree"
 const MAINTAINERS_URL = `/api/documents/${DOC_ID}/maintainers`
@@ -201,6 +203,61 @@ describe("useDocumentAccessAPI", { concurrent: false }, () => {
 
 			expect.soft(rulesCalls).toHaveLength(2)
 			expect.soft(putCalls).toHaveLength(2)
+		})
+	})
+
+	describe("refetchDocumentAccessRules", { concurrent: false }, () => {
+		it("reads the rules of the document again", async ({ expect }) => {
+			const calls = mockEndpoint("GET", RULES_URL, () => makeRules())
+			const otherCalls = mockEndpoint("GET", OTHER_RULES_URL, () => makeRules())
+			const api = await makeCachedAPI()
+
+			await api.refetchDocumentAccessRules(DOC_ID)
+
+			expect.soft(calls).toHaveLength(2)
+			expect.soft(otherCalls).toHaveLength(1)
+		})
+
+		it("reads the rules of every document again, and nothing else", async ({
+			expect,
+		}) => {
+			const calls = mockEndpoint("GET", RULES_URL, () => makeRules())
+			const otherCalls = mockEndpoint("GET", OTHER_RULES_URL, () => makeRules())
+			const maintainerCalls = mockEndpoint("GET", MAINTAINERS_URL, () => [])
+			const api = await makeCachedAPI()
+			await runInApp(() =>
+				useDocumentAPI().useFetchDocumentMaintainersByDocId(DOC_ID),
+			).refresh()
+
+			await api.refetchDocumentAccessRules(null)
+
+			expect.soft(calls).toHaveLength(2)
+			expect.soft(otherCalls).toHaveLength(2)
+			expect.soft(maintainerCalls).toHaveLength(1)
+		})
+
+		it("leaves the rules alone while a change is being saved", async ({
+			expect,
+		}) => {
+			const calls = mockEndpoint("GET", RULES_URL, () => makeRules())
+			mockEndpoint("GET", OTHER_RULES_URL, () => makeRules())
+			const put = mockDeferredEndpoint("PUT", RULES_URL)
+			const api = await makeCachedAPI()
+			const pending = runInApp(() =>
+				useDocumentAccessAPI(),
+			).updateDocumentAccessRules.mutateAsync({
+				docId: DOC_ID,
+				req: { everyone: "viewer", grants: [makeGrant("u1")] },
+			})
+			await put.reached
+
+			await api.refetchDocumentAccessRules(DOC_ID)
+
+			expect(calls).toHaveLength(1)
+			mockEndpoint("GET", TREE_URL, () => [])
+			mockEndpoint("GET", MAINTAINERS_URL, () => [])
+			put.resolve(null)
+			await pending
 		})
 	})
 
@@ -628,6 +685,20 @@ async function makeWatchedAPI() {
 			api.useFetchDocumentAccessRules(DOC_ID, true).refresh(),
 			documentAPI.fetchDocumentTree.refresh(),
 			documentAPI.useFetchDocumentMaintainersByDocId(DOC_ID).refresh(),
+		])
+
+		return api
+	})
+}
+
+// caches the rules of two documents, as earlier panels would have
+async function makeCachedAPI() {
+	return await runInApp(async () => {
+		const api = useDocumentAccessAPI()
+
+		await Promise.all([
+			api.useFetchDocumentAccessRules(DOC_ID, true).refresh(),
+			api.useFetchDocumentAccessRules(OTHER_DOC_ID, true).refresh(),
 		])
 
 		return api

@@ -28,7 +28,7 @@
 			"read-only-footer": "Only admins of this page can add people or change their roles",
 			"inherited": "This page uses the access rules of {page}",
 			"customize": "Customize",
-			"own-rules": "This page has its own access rules",
+			"own-rules": "This page has different access rules from its parent page",
 			"no-rules": "No page above sets access rules, so only workspace owners can open this page",
 			"reset": "Reset to inherited",
 			"maintainer": "Maintainer",

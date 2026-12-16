@@ -5,7 +5,7 @@ import {
 	defaultDocumentHookState,
 	firstOpenableDocument,
 	isDocumentRestricted,
-	makeWsDocumentMaintainersChangeTopic,
+	makeWsDocumentAccessChangeTopic,
 	makeWsDocumentMetadataChangeTopic,
 	makeWsDocumentReviewersChangeTopic,
 	makeWsHooksChangeTopic,
@@ -35,10 +35,10 @@ describe("makeWsDocumentMetadataChangeTopic", () => {
 	})
 })
 
-describe("makeWsDocumentMaintainersChangeTopic", () => {
-	it("builds the maintainers change topic for the document", ({ expect }) => {
-		expect(makeWsDocumentMaintainersChangeTopic("d1")).toBe(
-			"change@documents.d1.maintainers",
+describe("makeWsDocumentAccessChangeTopic", () => {
+	it("builds the access change topic for the document", ({ expect }) => {
+		expect(makeWsDocumentAccessChangeTopic("d1")).toBe(
+			"change@documents.d1.access",
 		)
 	})
 })

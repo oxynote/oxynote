@@ -49,6 +49,7 @@ const { fetchTagTree, updateTagTree, updateTagVisibility, unassignBranchTag } =
 const { fetchVariables } = useVariableAPI()
 const { fetchOrganization, safeSignOut, canRoleManage } = useAuthSession()
 const { canManage } = useAccessAPI()
+const { refetchDocumentAccessRules } = useDocumentAccessAPI()
 const { fetchGitHubConnectionStatus, gitHubConfigured, fetchGitHubInstallURL } =
 	useGitHubAPI()
 const { fetchSlackConnectionStatus, slackConfigured, fetchSlackInstallURL } =
@@ -70,6 +71,8 @@ const wsState = useWebSocketStateStore()
 let unsubWsTreeChange: (() => void) | null | undefined = null
 let unsubWsTagTreeChange: (() => void) | null | undefined = null
 let unsubWsVariablesChange: (() => void) | null | undefined = null
+let unsubWsAccessChange: (() => void) | null | undefined = null
+let unsubWsDocumentAccessChange: (() => void) | null | undefined = null
 let initialLoadComplete = false
 
 const { toggleSidebar } = useSidebar()
@@ -338,14 +341,40 @@ onMounted(() => {
 			void fetchVariables.refetch()
 		},
 	)
+	// a workspace role can change the access to any document, and the access
+	// panel shows cached rules as soon as it opens
+	unsubWsAccessChange = wsState.state?.subscribe(WS_ACCESS_CHANGE_TOPIC, () => {
+		void refetchDocumentAccessRules(null)
+	})
 })
 onUnmounted(() => {
 	unsubWsTreeChange?.()
 	unsubWsTagTreeChange?.()
 	unsubWsVariablesChange?.()
+	unsubWsAccessChange?.()
+	unsubWsDocumentAccessChange?.()
 })
 
 if (import.meta.client) {
+	watchImmediate(
+		() => editorStore.activeDocumentId,
+		(docId) => {
+			unsubWsDocumentAccessChange?.()
+			unsubWsDocumentAccessChange = null
+			if (!docId) {
+				return
+			}
+
+			unsubWsDocumentAccessChange = wsState.state?.subscribe(
+				makeWsDocumentAccessChangeTopic(docId),
+				() => {
+					void refetchDocumentAccessRules(docId)
+				},
+			)
+			// rules cached on an earlier visit missed the changes made since
+			void refetchDocumentAccessRules(docId)
+		},
+	)
 	watchImmediate(
 		() =>
 			sections.value.every(

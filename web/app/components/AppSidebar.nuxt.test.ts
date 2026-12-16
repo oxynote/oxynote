@@ -1,3 +1,4 @@
+import { enableAutoUnmount } from "@vue/test-utils"
 import { setResponseStatus } from "h3"
 import { afterEach, beforeEach, describe, it, vi } from "vitest"
 import { toast } from "vue-sonner"
@@ -260,6 +261,10 @@ function itemNamed(
 // the query cache, the editor store and the vue-sonner module mock are
 // app-wide singletons every mount in the file shares
 describe("<AppSidebar>", { concurrent: false }, () => {
+	// the sidebar watches the editor store, so one left mounted reacts to the
+	// next test's document
+	enableAutoUnmount(afterEach)
+
 	beforeEach(() => {
 		clearQueryCache()
 		vi.mocked(toast.custom).mockReset()
@@ -1509,6 +1514,7 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 	describe("websocket updates", { concurrent: false }, () => {
 		afterEach(() => {
 			useWebSocketStateStore().state = null
+			useEditorStore().activeDocumentId = null
 		})
 
 		it("refetches the variables when they change elsewhere", async ({
@@ -1533,6 +1539,99 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			expect(variableCalls.length).toBe(before + 1)
 		})
 
+		it.for([
+			{
+				name: "reads the cached rules of the open document again when its access changes",
+				topic: () => makeWsDocumentAccessChangeTopic(DOC_ID),
+			},
+			{
+				name: "reads the cached rules again when a workspace role changes",
+				topic: () => WS_ACCESS_CHANGE_TOPIC,
+			},
+		])("$name", async ({ topic }, { expect }) => {
+			const subscribe = vi.fn().mockReturnValue(vi.fn())
+			useWebSocketStateStore().state = { subscribe } as never
+			useEditorStore().activeDocumentId = DOC_ID
+			stubQueries()
+			const reads = mockEndpoint(
+				"GET",
+				`/api/documents/${DOC_ID}/access/rules`,
+				() => ({
+					sourceDocumentId: DOC_ID,
+					inherited: false,
+					everyone: "editor",
+					grants: [],
+					canManage: true,
+				}),
+			)
+			await runInApp(() =>
+				useDocumentAccessAPI().useFetchDocumentAccessRules(DOC_ID, true),
+			).refresh()
+			await mountSidebar()
+			await settleMutations()
+			const before = reads.length
+
+			const [, handler] = at(
+				subscribe.mock.calls.filter(([subscribed]) => subscribed === topic()),
+				0,
+			) as [string, () => void]
+			handler()
+			await settleMutations()
+
+			expect(reads).toHaveLength(before + 1)
+		})
+
+		it("reads the cached rules of a document again when it opens", async ({
+			expect,
+		}) => {
+			useWebSocketStateStore().state = {
+				subscribe: vi.fn().mockReturnValue(vi.fn()),
+			} as never
+			stubQueries()
+			const reads = mockEndpoint(
+				"GET",
+				`/api/documents/${DOC_ID}/access/rules`,
+				() => ({
+					sourceDocumentId: DOC_ID,
+					inherited: false,
+					everyone: "editor",
+					grants: [],
+					canManage: true,
+				}),
+			)
+			await runInApp(() =>
+				useDocumentAccessAPI().useFetchDocumentAccessRules(DOC_ID, true),
+			).refresh()
+			await mountSidebar()
+			await settleMutations()
+			const before = reads.length
+
+			useEditorStore().activeDocumentId = DOC_ID
+			await settleMutations()
+
+			expect(reads).toHaveLength(before + 1)
+		})
+
+		it("reads no rules when it opens a document without cached ones", async ({
+			expect,
+		}) => {
+			useWebSocketStateStore().state = {
+				subscribe: vi.fn().mockReturnValue(vi.fn()),
+			} as never
+			stubQueries()
+			const reads = mockEndpoint(
+				"GET",
+				`/api/documents/${DOC_ID}/access/rules`,
+				() => null,
+			)
+			await mountSidebar()
+
+			useEditorStore().activeDocumentId = DOC_ID
+			await settleMutations()
+
+			expect(reads).toHaveLength(0)
+		})
+
 		it("stops listening for variable changes when it goes away", async ({
 			expect,
 		}) => {
@@ -1543,7 +1642,7 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			const wrapper = await mountSidebar()
 			wrapper.unmount()
 
-			// one unsubscribe per topic: documents, tags and variables
+			// one unsubscribe per topic
 			expect(subscribe.mock.calls.map(([topic]) => topic as string)).toContain(
 				WS_VARIABLES_CHANGE_TOPIC,
 			)

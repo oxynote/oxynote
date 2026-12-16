@@ -4,8 +4,8 @@ export function makeWsDocumentMetadataChangeTopic(docId: string): string {
 	return `change@documents.${docId}.metadata`
 }
 
-export function makeWsDocumentMaintainersChangeTopic(docId: string): string {
-	return `change@documents.${docId}.maintainers`
+export function makeWsDocumentAccessChangeTopic(docId: string): string {
+	return `change@documents.${docId}.access`
 }
 
 export function makeWsDocumentReviewersChangeTopic(docId: string): string {
