@@ -95,17 +95,11 @@ const extensions = computed(() => {
 	return res
 })
 
-watchImmediate(
-	languages,
-	(options) => {
-		if (
-			options &&
-			(!language.value || !Object.hasOwn(options, language.value))
-		) {
-			language.value = Object.keys(options)[0]
-		}
-	},
-)
+watchImmediate(languages, (options) => {
+	if (options && (!language.value || !Object.hasOwn(options, language.value))) {
+		language.value = Object.keys(options)[0]
+	}
+})
 
 function handleFocusChange(focused: boolean) {
 	if (focused) {

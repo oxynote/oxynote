@@ -31,9 +31,12 @@ const EXISTS_FIELD = "_exists_"
 const RANGE_TO = "TO"
 
 // the text a field name or a value is typed in. Lucene ends a word at
-// white space and at the characters it reads as syntax.
-const WORD_BEFORE_CURSOR = /[^\s()[\]{}":^~\\]+$/
-const WORD_CHARS = /^[^\s()[\]{}":^~\\]*$/
+// white space and at the characters it reads as syntax, unless a backslash
+// escapes them. A +, - or ! in front of a word is an operator, so the
+// word starts after it.
+const WORD_BEFORE_CURSOR =
+	/(?:\\[\s\S]|[^\s()[\]{}":^~\\+\-!])(?:\\[\s\S]|[^\s()[\]{}":^~\\])*$/
+const WORD_CHARS = /^(?:\\[\s\S]|[^\s()[\]{}":^~\\])*$/
 const WORD_CHAR = /[^\s()[\]{}":^~\\]/
 
 // a value Lucene reads as one plain term, so it needs no quotes
@@ -222,8 +225,11 @@ export function useLuceneQueryExtension(
 		fieldsParams.value = lookupParams()
 		const res = await fetchFields.refresh()
 
+		// the menu matches the typed text against the label, and that text
+		// is the escaped name
 		return (res.data?.fields ?? []).map((field) => ({
-			label: field.name,
+			label: escapeName(field.name),
+			displayLabel: field.name,
 			apply: suffix
 				? applyAndContinue(`${escapeName(field.name)}${suffix}`)
 				: escapeName(field.name),
@@ -320,11 +326,15 @@ export function useLuceneQueryExtension(
 
 		const options: Completion[] = []
 		const name = at("x", ":")
+		// a field name typed in front of its : keeps that :
+		const colon = doc.charAt(ctx.pos) === ":" ? "" : ":"
 
 		if (name?.node.name === "FieldName") {
-			options.push(...(await fieldNames(":")), {
+			options.push(...(await fieldNames(colon)), {
 				label: EXISTS_FIELD,
-				apply: applyAndContinue(`${EXISTS_FIELD}:`),
+				apply: colon
+					? applyAndContinue(`${EXISTS_FIELD}${colon}`)
+					: EXISTS_FIELD,
 				type: "constant",
 				info: t(`${INFO_KEY}.exists`),
 			})

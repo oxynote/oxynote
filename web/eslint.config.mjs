@@ -162,6 +162,7 @@ export default withNuxt([
 						"/^editor\\.logs\\.levels\\./",
 						"/^editor\\.logs\\.level-names\\./",
 						"/^editor\\.logs\\.status\\./",
+						"/^editor\\.logs\\.view\\.filter-line-/",
 						"/^general\\.refresh-interval-options(-short)?\\./",
 						"/^general\\.time-range-options\\./",
 						"/^import\\.(kind|loss|skipped)\\./",

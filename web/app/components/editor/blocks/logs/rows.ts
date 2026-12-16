@@ -161,8 +161,11 @@ export function highlightParts(text: string, terms: string[]): TextPart[] {
 
 	const parts: TextPart[] = []
 	const lower = text.toLowerCase()
+	// each term's next match, so a term is searched again only once the
+	// text before its match is used up
+	const next = lowered.map((term) => lower.indexOf(term))
 	let start = 0
-	let match = nextMatch(lower, lowered, start)
+	let match = firstMatch(lowered, next)
 
 	while (match) {
 		if (match.from > start) {
@@ -171,7 +174,14 @@ export function highlightParts(text: string, terms: string[]): TextPart[] {
 
 		parts.push({ text: text.slice(match.from, match.to), match: true })
 		start = match.to
-		match = nextMatch(lower, lowered, start)
+
+		for (const [i, term] of lowered.entries()) {
+			if (next[i] !== undefined && next[i] >= 0 && next[i] < start) {
+				next[i] = lower.indexOf(term, start)
+			}
+		}
+
+		match = firstMatch(lowered, next)
 	}
 
 	if (start < text.length) {
@@ -181,17 +191,16 @@ export function highlightParts(text: string, terms: string[]): TextPart[] {
 	return parts
 }
 
-// nextMatch finds the first place from start where a term matches, with
-// the longest term that matches there
-function nextMatch(
-	text: string,
+// firstMatch picks the earliest of the terms' next matches, and the
+// longest term among those that match there
+function firstMatch(
 	terms: string[],
-	start: number,
+	next: number[],
 ): { from: number; to: number } | null {
 	let best: { from: number; to: number } | null = null
 
-	for (const term of terms) {
-		const from = text.indexOf(term, start)
+	for (const [i, term] of terms.entries()) {
+		const from = next[i] ?? -1
 		if (from < 0) {
 			continue
 		}

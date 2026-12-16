@@ -240,6 +240,77 @@ describe("useLuceneQueryExtension", () => {
 		})
 	})
 
+	describe("while typing", () => {
+		it.for(["-", "+", "!"])(
+			"starts the field name after a %s operator",
+			async (operator, { expect }) => {
+				const { complete } = makeComplete()
+				const { labels, from } = await complete(`${operator}lev¦`)
+
+				expect(labels).toContain("level")
+				expect(from).toBe(1)
+			},
+		)
+
+		it("replaces the whole of an escaped field name", async ({ expect }) => {
+			const { complete } = makeComplete()
+			const { options, from, state } = await complete(
+				String.raw`http.status\-co¦`,
+			)
+
+			expect(from).toBe(0)
+			expect(
+				accept(
+					state,
+					options.find((o) => o.displayLabel === "http.status-code"),
+					from,
+				),
+			).toBe(String.raw`http.status\-code:`)
+		})
+
+		it("keeps the : that follows the field name", async ({ expect }) => {
+			const { complete } = makeComplete()
+			const { options, from, state } = await complete("lev¦:error")
+
+			expect(
+				accept(
+					state,
+					options.find((o) => o.label === "level"),
+					from,
+				),
+			).toBe("level:error")
+		})
+	})
+
+	describe("lookups", () => {
+		it("offers no fields when the field lookup fails", async ({ expect }) => {
+			const { complete, api } = makeComplete()
+			api.fields.refresh.mockResolvedValue({ data: undefined })
+			const { labels } = await complete("¦", true)
+
+			expect(labels).toEqual(["_exists_", "NOT", ...VARIABLES])
+		})
+
+		it("offers no values when the value lookup fails", async ({ expect }) => {
+			const { complete, api } = makeComplete()
+			api.fieldValues.refresh.mockResolvedValue({ data: undefined })
+			const { labels } = await complete("level:¦")
+
+			expect(labels).toEqual(VARIABLES)
+		})
+
+		it("looks up the last 5 minutes when the block has no time range", async ({
+			expect,
+		}) => {
+			const { complete, captured } = makeComplete(variableTree(), null)
+			await complete("level:¦")
+
+			expect(captured.fieldValuesParams?.value?.timeRangeKey).toBe(
+				TimeRangePreset.Last5Minutes,
+			)
+		})
+	})
+
 	describe("variables", () => {
 		it("offers only the variables once a $ is typed", async ({ expect }) => {
 			const { complete, api } = makeComplete()
@@ -352,12 +423,15 @@ function accept(
 	return doc
 }
 
-function makeComplete(variables: VariableTreeResponse = variableTree()) {
+function makeComplete(
+	variables: VariableTreeResponse = variableTree(),
+	timeRange: TimeRangePreset | null = TimeRangePreset.Last1Hour,
+) {
 	const stub = stubLogAPI(logAPIMock, DATA)
 	const { extensions } = useLuceneQueryExtension(
 		interpolatingT,
 		() => "os-1",
-		() => TimeRangePreset.Last1Hour,
+		() => timeRange,
 		() => true,
 		() => variables,
 	)
@@ -384,7 +458,12 @@ function makeComplete(variables: VariableTreeResponse = variableTree()) {
 			}
 		}
 
-		return { options, labels: options.map((o) => o.label), from, state }
+		return {
+			options,
+			labels: options.map((o) => o.displayLabel ?? o.label),
+			from,
+			state,
+		}
 	}
 
 	return { ...stub, extensions, complete }
