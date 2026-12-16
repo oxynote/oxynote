@@ -15,6 +15,7 @@ describe("<DataSourceLogo>", () => {
 			type: DataSourceType.VictoriaLogs,
 			expected: "simple-icons:victoriametrics",
 		},
+		{ type: DataSourceType.OpenSearch, expected: "custom-icons:opensearch" },
 		{ type: DataSourceType.PostgreSQL, expected: "devicon:postgresql" },
 		{ type: DataSourceType.Supabase, expected: "devicon:supabase" },
 		{ type: DataSourceType.MySQL, expected: "devicon:mysql" },

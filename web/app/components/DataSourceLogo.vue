@@ -21,10 +21,7 @@ const icon = computed((): { name: string; class?: string } => {
 				class: "text-data-source-victorialogs",
 			}
 		case DataSourceType.OpenSearch:
-			return {
-				name: "simple-icons:opensearch",
-				class: "text-data-source-opensearch",
-			}
+			return { name: "custom-icons:opensearch" }
 		case DataSourceType.PostgreSQL:
 			return { name: "devicon:postgresql" }
 		case DataSourceType.Supabase:

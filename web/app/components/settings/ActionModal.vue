@@ -174,7 +174,7 @@ const action = computed(() => {
 	<ShadcnUiDialog v-model:open="open">
 		<ShadcnUiDialogContent
 			v-if="openType && action"
-			class="max-h-[90dvh] w-[85dvw] overflow-y-auto p-0 text-foreground sm:w-110 md:max-h-[80dvh]"
+			class="max-h-[76.5dvh] w-[85dvw] overflow-y-auto p-0 text-foreground sm:w-110 md:max-h-[min(38.25rem,68dvh)]"
 			@interact-outside="
 				(event) => {
 					const target = event.target as HTMLElement
