@@ -1,4 +1,10 @@
-import { LineFormat, type LogDialect, type LogFilter } from "./dialect"
+import {
+	LineFormat,
+	UnreadLineKeyReason,
+	wholeSearch,
+	type LogDialect,
+	type LogFilter,
+} from "./dialect"
 import { isNumberText, sameValue, type KeyValue } from "./rows"
 
 // RE2 metacharacters, which a search has to match literally
@@ -57,6 +63,7 @@ const LINE_KEY_PREFIX = "__oxynote_line."
 // pipes do
 export const victoriaLogsDialect: LogDialect = {
 	withViewFilters,
+	searchTerms: wholeSearch,
 	canFilterLineKey: () => true,
 	lineKeyName: (key) => key,
 	readsLineKey,
@@ -67,6 +74,8 @@ export const victoriaLogsDialect: LogDialect = {
 	logfmtKeepsLastValue: true,
 	keepsLineKeyNames: true,
 	indexesAllFields: true,
+	hasLabels: true,
+	unreadLineKeyReason: UnreadLineKeyReason.ValueDiffers,
 }
 
 // withViewFilters returns the query with ANSI color codes removed from its

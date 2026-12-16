@@ -54,7 +54,7 @@ describe("openSearchDialect.withViewFilters", () => {
 		{
 			name: "drops a query that matches every log",
 			input: { query: "*", filters: [], search: "timeout" },
-			expected: '"timeout"',
+			expected: '(*timeout* OR "timeout")',
 		},
 		{
 			name: "escapes the syntax characters of a field name",
@@ -81,7 +81,13 @@ describe("openSearchDialect.withViewFilters", () => {
 				filters: [filter("env", "prod"), filter("zone", "eu", true)],
 				search: " disk full ",
 			},
-			expected: '(error) AND env:"prod" AND NOT zone:"eu" AND "disk full"',
+			expected:
+				'(error) AND env:"prod" AND NOT zone:"eu" AND (*disk* OR "disk") AND (*full* OR "full")',
+		},
+		{
+			name: "escapes the syntax characters of a search word",
+			input: { query: "", filters: [], search: '/api/x* a"b' },
+			expected: String.raw`(*\/api\/x\** OR "/api/x*") AND (*a\"b* OR "a\"b")`,
 		},
 	])("$name", ({ input, expected }, { expect }) => {
 		expect(
@@ -91,6 +97,20 @@ describe("openSearchDialect.withViewFilters", () => {
 				input.search,
 			),
 		).toBe(expected)
+	})
+})
+
+describe("openSearchDialect.searchTerms", () => {
+	it.for([
+		{ name: "an empty search", input: "  ", expected: [] },
+		{ name: "one word", input: " reque ", expected: ["reque"] },
+		{
+			name: "several words",
+			input: "reque  users\t/api",
+			expected: ["reque", "users", "/api"],
+		},
+	])("splits $name into words", ({ input, expected }, { expect }) => {
+		expect(openSearchDialect.searchTerms(input)).toEqual(expected)
 	})
 })
 

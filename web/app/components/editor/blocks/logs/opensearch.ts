@@ -1,4 +1,4 @@
-import type { LogDialect, LogFilter } from "./dialect"
+import { UnreadLineKeyReason, type LogDialect, type LogFilter } from "./dialect"
 import { sameValue, type KeyValue } from "./rows"
 
 // the characters Lucene reads as syntax in a term. A backslash before one
@@ -15,6 +15,7 @@ const LOGFMT_PAIR = /\s*([^\s="]+)=("(?:[^"\\]|\\.)*"|[^\s"]*)(?=\s|$)/y
 // key read from the line cannot be filtered on.
 export const openSearchDialect: LogDialect = {
 	withViewFilters,
+	searchTerms: searchWords,
 	canFilterLineKey: () => true,
 	lineKeyName: (key) => key,
 	readsLineKey: () => false,
@@ -25,6 +26,8 @@ export const openSearchDialect: LogDialect = {
 	logfmtKeepsLastValue: true,
 	keepsLineKeyNames: true,
 	indexesAllFields: true,
+	hasLabels: false,
+	unreadLineKeyReason: UnreadLineKeyReason.Unindexed,
 }
 
 // withViewFilters returns the query narrowed by the view's filters and
@@ -33,9 +36,8 @@ export const openSearchDialect: LogDialect = {
 // the filters stand alone.
 //
 // A filter is a phrase match on its field, as OpenSearch Dashboards writes
-// one. The search is a phrase without a field, which OpenSearch matches
-// against the message field. OpenSearch cannot remove ANSI color codes,
-// so the query is otherwise left as it is.
+// one. Each word of the search must match the message field. OpenSearch
+// cannot remove ANSI color codes, so the query is otherwise left as it is.
 function withViewFilters(
 	query: string,
 	filters: LogFilter[],
@@ -44,11 +46,7 @@ function withViewFilters(
 	const clauses = filters.map(
 		(f) => `${f.exclude ? "NOT " : ""}${escapeName(f.key)}:${phrase(f.value)}`,
 	)
-	const term = search.trim()
-
-	if (term) {
-		clauses.push(phrase(term))
-	}
+	clauses.push(...searchWords(search).map(searchWord))
 
 	if (!clauses.length) {
 		return query
@@ -59,6 +57,19 @@ function withViewFilters(
 		trimmed && trimmed !== "*" ? [`(${trimmed})`, ...clauses] : clauses
 
 	return all.join(" AND ")
+}
+
+// searchWords splits the search at white space. Each word must match on
+// its own.
+function searchWords(search: string): string[] {
+	return search.split(/\s+/).filter(Boolean)
+}
+
+// searchWord matches a word anywhere inside a word of the message, in any
+// case. A wildcard is not split into words, so a word with punctuation,
+// such as /api/orders, also matches as a phrase.
+function searchWord(word: string): string {
+	return `(*${word.replace(LUCENE_SPECIAL, "\\$&")}* OR ${phrase(word)})`
 }
 
 // decodeLogfmtValue reads a quoted value as JSON text and keeps a bare one

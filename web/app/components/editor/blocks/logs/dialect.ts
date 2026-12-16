@@ -6,6 +6,14 @@ export enum LineFormat {
 	Logfmt = "logfmt",
 }
 
+// the reasons a source cannot filter on a key of a log's line
+export enum UnreadLineKeyReason {
+	// the source reads a different value for the key than the view shows
+	ValueDiffers = "value-differs",
+	// the source never reads keys from the line
+	Unindexed = "unindexed",
+}
+
 // a filter a reader added from a line's fields. It narrows only the view
 // it was added in and is never saved with the block.
 export interface LogFilter {
@@ -25,6 +33,9 @@ export interface LogDialect {
 	// withViewFilters returns the query with ANSI color codes removed from
 	// its lines, narrowed by the view's filters and search
 	withViewFilters(query: string, filters: LogFilter[], search: string): string
+	// searchTerms splits the search into the texts the source matches, so
+	// the view marks each of them
+	searchTerms(search: string): string[]
 	// canFilterLineKey tells whether a filter on a key read from a line of
 	// the given format can run on the query
 	canFilterLineKey(query: string, format: LineFormat): boolean
@@ -67,4 +78,18 @@ export interface LogDialect {
 	// indexesAllFields tells whether the source indexes every field, and not
 	// only the ones that identify a stream
 	indexesAllFields: boolean
+	// hasLabels tells whether the source gives a log labels, the indexed
+	// fields that identify where it came from
+	hasLabels: boolean
+	// unreadLineKeyReason says why the source cannot filter on a key of the
+	// line that readsLineKey refuses
+	unreadLineKeyReason: UnreadLineKeyReason
+}
+
+// wholeSearch gives the search as one text, for a source that matches it
+// whole
+export function wholeSearch(search: string): string[] {
+	const term = search.trim()
+
+	return term ? [term] : []
 }

@@ -23,15 +23,7 @@ const { t } = useI18n({ useScope: "global" })
 const sections = computed<
 	{ heading: string; description: string; entries: FieldRow[] }[]
 >(() => [
-	{
-		heading: t("editor.logs.view.origin-heading"),
-		description: t("editor.logs.view.origin-description"),
-		entries: sortedEntries(props.log.labels).map(([key, value]) => ({
-			key: key,
-			value: value,
-			filter: { key: key, value: value, indexed: true },
-		})),
-	},
+	...(props.dialect.hasLabels ? [originSection()] : []),
 	{
 		heading: t("editor.logs.view.metadata-heading"),
 		description: metadataDescription(),
@@ -47,6 +39,18 @@ const sections = computed<
 		entries: extractedFields(props.log, props.dialect).map(extractedRow),
 	},
 ])
+
+function originSection() {
+	return {
+		heading: t("editor.logs.view.origin-heading"),
+		description: t("editor.logs.view.origin-description"),
+		entries: sortedEntries(props.log.labels).map(([key, value]) => ({
+			key: key,
+			value: value,
+			filter: { key: key, value: value, indexed: true },
+		})),
+	}
+}
 
 // metadataDescription says whether the metadata fields are indexed. A
 // source that indexes every field is sure of it only when the fields were
@@ -105,7 +109,9 @@ function extractedRow(field: ExtractedField): FieldRow {
 		return {
 			...row,
 			filter: null,
-			disabledReason: t("editor.logs.view.filter-line-unread"),
+			disabledReason: t(
+				`editor.logs.view.filter-line-${props.dialect.unreadLineKeyReason}`,
+			),
 		}
 	}
 

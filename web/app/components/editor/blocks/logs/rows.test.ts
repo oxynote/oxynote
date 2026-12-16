@@ -14,7 +14,7 @@ import {
 	type KeyValue,
 	type LogSummary,
 } from "./rows"
-import { LineFormat, type LogDialect } from "./dialect"
+import { LineFormat, UnreadLineKeyReason, type LogDialect } from "./dialect"
 
 const NOON_MILLIS = BigInt(Date.UTC(2026, 0, 1, 12, 0, 0))
 // 25.0 as the line writes it
@@ -30,6 +30,7 @@ const MULTILINE_LOGFMT = [
 // only the generic rules
 const EXACT_DIALECT: LogDialect = {
 	withViewFilters: (query) => query,
+	searchTerms: (search) => [search],
 	canFilterLineKey: () => true,
 	lineKeyName: (key) => key,
 	readsLineKey: () => true,
@@ -41,6 +42,8 @@ const EXACT_DIALECT: LogDialect = {
 	logfmtKeepsLastValue: false,
 	keepsLineKeyNames: false,
 	indexesAllFields: false,
+	hasLabels: true,
+	unreadLineKeyReason: UnreadLineKeyReason.ValueDiffers,
 }
 // a source that indexes every field, and names the keys of a nested value
 // with a dot
@@ -748,22 +751,22 @@ describe("highlightParts", () => {
 	it.for([
 		{
 			name: "returns the whole text unmarked for an empty search",
-			input: { text: "Timeout", search: "" },
+			input: { text: "Timeout", terms: [] },
 			expected: [{ text: "Timeout", match: false }],
 		},
 		{
-			name: "returns the whole text unmarked for a blank search",
-			input: { text: "Timeout", search: "  " },
+			name: "returns the whole text unmarked for blank terms",
+			input: { text: "Timeout", terms: ["  ", ""] },
 			expected: [{ text: "Timeout", match: false }],
 		},
 		{
 			name: "returns the whole text unmarked when nothing matches",
-			input: { text: "Timeout", search: "error" },
+			input: { text: "Timeout", terms: ["error"] },
 			expected: [{ text: "Timeout", match: false }],
 		},
 		{
 			name: "marks a match in the middle in any case",
-			input: { text: "read TIMEOUT now", search: " timeout " },
+			input: { text: "read TIMEOUT now", terms: [" timeout "] },
 			expected: [
 				{ text: "read ", match: false },
 				{ text: "TIMEOUT", match: true },
@@ -772,7 +775,7 @@ describe("highlightParts", () => {
 		},
 		{
 			name: "marks matches at both ends and repeated ones",
-			input: { text: "abXabab", search: "ab" },
+			input: { text: "abXabab", terms: ["ab"] },
 			expected: [
 				{ text: "ab", match: true },
 				{ text: "X", match: false },
@@ -780,8 +783,26 @@ describe("highlightParts", () => {
 				{ text: "ab", match: true },
 			],
 		},
+		{
+			name: "marks every term on its own",
+			input: { text: "request /api/users", terms: ["reque", "users"] },
+			expected: [
+				{ text: "reque", match: true },
+				{ text: "st /api/", match: false },
+				{ text: "users", match: true },
+			],
+		},
+		{
+			name: "marks the longer of two terms that match at one place",
+			input: { text: "user users", terms: ["user", "users"] },
+			expected: [
+				{ text: "user", match: true },
+				{ text: " ", match: false },
+				{ text: "users", match: true },
+			],
+		},
 	])("$name", ({ input, expected }, { expect }) => {
-		expect(highlightParts(input.text, input.search)).toEqual(expected)
+		expect(highlightParts(input.text, input.terms)).toEqual(expected)
 	})
 })
 

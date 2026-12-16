@@ -152,26 +152,26 @@ export function displayValue(value: string): string {
 }
 
 // highlightParts splits text around every case-insensitive occurrence of
-// the search
-export function highlightParts(text: string, search: string): TextPart[] {
-	const term = search.trim().toLowerCase()
-	if (!term) {
+// any of the terms. Where two terms match at one place, the longer wins.
+export function highlightParts(text: string, terms: string[]): TextPart[] {
+	const lowered = terms.map((t) => t.trim().toLowerCase()).filter(Boolean)
+	if (!lowered.length) {
 		return [{ text: text, match: false }]
 	}
 
 	const parts: TextPart[] = []
 	const lower = text.toLowerCase()
 	let start = 0
-	let found = lower.indexOf(term)
+	let match = nextMatch(lower, lowered, start)
 
-	while (found >= 0) {
-		if (found > start) {
-			parts.push({ text: text.slice(start, found), match: false })
+	while (match) {
+		if (match.from > start) {
+			parts.push({ text: text.slice(start, match.from), match: false })
 		}
 
-		parts.push({ text: text.slice(found, found + term.length), match: true })
-		start = found + term.length
-		found = lower.indexOf(term, start)
+		parts.push({ text: text.slice(match.from, match.to), match: true })
+		start = match.to
+		match = nextMatch(lower, lowered, start)
 	}
 
 	if (start < text.length) {
@@ -179,6 +179,33 @@ export function highlightParts(text: string, search: string): TextPart[] {
 	}
 
 	return parts
+}
+
+// nextMatch finds the first place from start where a term matches, with
+// the longest term that matches there
+function nextMatch(
+	text: string,
+	terms: string[],
+	start: number,
+): { from: number; to: number } | null {
+	let best: { from: number; to: number } | null = null
+
+	for (const term of terms) {
+		const from = text.indexOf(term, start)
+		if (from < 0) {
+			continue
+		}
+
+		if (
+			!best ||
+			from < best.from ||
+			(from === best.from && from + term.length > best.to)
+		) {
+			best = { from: from, to: from + term.length }
+		}
+	}
+
+	return best
 }
 
 // mergeQueryLogs interleaves the logs each query loaded, in the order

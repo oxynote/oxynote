@@ -32,7 +32,8 @@ const time = computed(() =>
 	formatLogTime(props.log.time, props.timestampFormat, d),
 )
 const summary = computed(() => summarizeLog(props.log, props.dialect))
-const searching = computed(() => props.search.trim().length > 0)
+const terms = computed(() => props.dialect.searchTerms(props.search))
+const searching = computed(() => terms.value.length > 0)
 // the search runs on the line only. So only the message and the fields
 // taken from the line can match. While a search is on, the other parts
 // fade and a tooltip says why.
@@ -74,7 +75,7 @@ const groups = computed(() =>
 			<span
 				class="min-w-0 flex-1 [scrollbar-width:none] overflow-x-auto overflow-y-hidden overscroll-x-none text-2sm whitespace-nowrap text-foreground"
 			>
-				<HighlightedText :text="summary.message" :search="props.search" />
+				<HighlightedText :text="summary.message" :terms="terms" />
 				<template v-for="(group, groupIndex) in groups" :key="groupIndex">
 					<span
 						v-if="summary.message || groupIndex > 0"
@@ -91,7 +92,7 @@ const groups = computed(() =>
 							<span class="text-muted-foreground">
 								<HighlightedText
 									:text="key"
-									:search="group.searched ? props.search : ''"
+									:terms="group.searched ? terms : []"
 								/>
 							</span>
 							<span class="text-muted-foreground/70">
@@ -99,7 +100,7 @@ const groups = computed(() =>
 							</span>
 							<HighlightedText
 								:text="value"
-								:search="group.searched ? props.search : ''"
+								:terms="group.searched ? terms : []"
 							/>
 						</template>
 					</component>
