@@ -59,8 +59,8 @@ func Test_NewHandler(t *testing.T) {
 	realtime := &ConnectionResetterMock{}
 	tree := &TreeNotifierMock{}
 	tags := &TagNotifierMock{}
-	maintainers := &MaintainersNotifierMock{}
-	hdl := NewHandler(slog.New(slog.DiscardHandler), db, storer, realtime, tree, tags, maintainers, "loc")
+	documentAccess := &AccessNotifierMock{}
+	hdl := NewHandler(slog.New(slog.DiscardHandler), db, storer, realtime, tree, tags, documentAccess, "loc")
 
 	require.NotNil(t, hdl)
 	assert.NotNil(t, hdl.log)
@@ -69,7 +69,7 @@ func Test_NewHandler(t *testing.T) {
 	assert.Equal(t, realtime, hdl.realtime)
 	assert.Equal(t, tree, hdl.tree)
 	assert.Equal(t, tags, hdl.tags)
-	assert.Equal(t, maintainers, hdl.maintainers)
+	assert.Equal(t, documentAccess, hdl.documentAccess)
 	assert.Equal(t, "loc", hdl.publicURL)
 }
 
@@ -342,8 +342,8 @@ func stubGroupDB(fetchErr error) *DBMock {
 
 			return &groupCore.Group{ID: _groupID, UserIDs: []string{"u3"}}, nil
 		},
-		FetchGroupMaintainedDocumentIDsFunc: func(context.Context, xid.ID, string) ([]xid.ID, error) {
-			return []xid.ID{_maintainedID}, nil
+		FetchGroupGrantedDocumentIDsFunc: func(context.Context, xid.ID, string) ([]xid.ID, error) {
+			return []xid.ID{_grantedID}, nil
 		},
 	}
 }
@@ -365,39 +365,39 @@ func withImage(db *DBMock) *DBMock {
 	return db
 }
 
-// _maintainedID is a document _groupID maintains.
-var _maintainedID = xid.New()
+// _grantedID is a document that grants _groupID a role.
+var _grantedID = xid.New()
 
-// maintainedFails makes the lookup of the documents the group maintains
+// grantedFails makes the lookup of the documents that grant the group
 // fail.
-func maintainedFails(db *DBMock) *DBMock {
-	db.FetchGroupMaintainedDocumentIDsFunc = func(context.Context, xid.ID, string) ([]xid.ID, error) {
+func grantedFails(db *DBMock) *DBMock {
+	db.FetchGroupGrantedDocumentIDsFunc = func(context.Context, xid.ID, string) ([]xid.ID, error) {
 		return nil, assert.AnError
 	}
 
 	return db
 }
 
-// assertMaintainersNotified checks that _maintainedID was announced once,
+// assertAccessNotified checks that _grantedID was announced once,
 // or nothing when notified is false.
-func assertMaintainersNotified(t *testing.T, db *DBMock, maintainers *MaintainersNotifierMock, notified bool) {
+func assertAccessNotified(t *testing.T, db *DBMock, documentAccess *AccessNotifierMock, notified bool) {
 	t.Helper()
 
-	nn := maintainers.NotifyMaintainersChangeCalls()
+	nn := documentAccess.NotifyDocumentAccessChangeCalls()
 
 	if !notified {
 		assert.Empty(t, nn)
 		return
 	}
 
-	ff := db.FetchGroupMaintainedDocumentIDsCalls()
+	ff := db.FetchGroupGrantedDocumentIDsCalls()
 	require.Len(t, ff, 1)
 	assert.Equal(t, _groupID, ff[0].ID)
 	assert.Equal(t, "org1", ff[0].OrganizationID)
 
 	require.Len(t, nn, 1)
 	assert.Equal(t, "org1", nn[0].OrganizationID)
-	assert.Equal(t, []xid.ID{_maintainedID}, nn[0].DocumentIDs)
+	assert.Equal(t, []xid.ID{_grantedID}, nn[0].DocumentIDs)
 }
 
 func Test_Handler_UpdateAccessGroupMembers(t *testing.T) {
@@ -442,8 +442,8 @@ func Test_Handler_UpdateAccessGroupMembers(t *testing.T) {
 			RespJSON: `{"code":"general","message":"internal server error"}`,
 			Fetches:  1,
 		},
-		"Error returned by DB.FetchGroupMaintainedDocumentIDs": {
-			DB:       maintainedFails(stubGroupDB(nil)),
+		"Error returned by DB.FetchGroupGrantedDocumentIDs": {
+			DB:       grantedFails(stubGroupDB(nil)),
 			GroupID:  _groupID.String(),
 			JSON:     `{"userIds":["u1"]}`,
 			RespCode: http.StatusInternalServerError,
@@ -485,19 +485,19 @@ func Test_Handler_UpdateAccessGroupMembers(t *testing.T) {
 			realtime := &ConnectionResetterMock{}
 			tree := &TreeNotifierMock{}
 			tags := &TagNotifierMock{}
-			maintainers := &MaintainersNotifierMock{}
+			documentAccess := &AccessNotifierMock{}
 			hdl := Handler{
-				log:         slog.New(slog.DiscardHandler),
-				db:          c.DB,
-				realtime:    realtime,
-				tree:        tree,
-				tags:        tags,
-				maintainers: maintainers,
+				log:            slog.New(slog.DiscardHandler),
+				db:             c.DB,
+				realtime:       realtime,
+				tree:           tree,
+				tags:           tags,
+				documentAccess: documentAccess,
 			}
 			rec := serve(hdl.UpdateAccessGroupMembers, c.JSON, c.GroupID, c.NoSession)
 
 			assert.Equal(t, c.RespCode, rec.Code)
-			assertMaintainersNotified(t, c.DB, maintainers, c.RespCode == http.StatusNoContent)
+			assertAccessNotified(t, c.DB, documentAccess, c.RespCode == http.StatusNoContent)
 
 			gg := c.DB.FetchAccessGroupCalls()
 			require.Len(t, gg, c.Fetches)
@@ -577,8 +577,8 @@ func Test_Handler_DeleteAccessGroup(t *testing.T) {
 			RespJSON: `{"code":"general","message":"internal server error"}`,
 			Fetches:  1,
 		},
-		"Error returned by DB.FetchGroupMaintainedDocumentIDs": {
-			DB:       maintainedFails(stubGroupDB(nil)),
+		"Error returned by DB.FetchGroupGrantedDocumentIDs": {
+			DB:       grantedFails(stubGroupDB(nil)),
 			GroupID:  _groupID.String(),
 			RespCode: http.StatusInternalServerError,
 			RespJSON: `{"code":"general","message":"internal server error"}`,
@@ -651,15 +651,15 @@ func Test_Handler_DeleteAccessGroup(t *testing.T) {
 			realtime := &ConnectionResetterMock{}
 			tree := &TreeNotifierMock{}
 			tags := &TagNotifierMock{}
-			maintainers := &MaintainersNotifierMock{}
+			documentAccess := &AccessNotifierMock{}
 			hdl := Handler{
-				log:         slog.New(slog.NewTextHandler(&buf, nil)),
-				db:          c.DB,
-				storer:      storer,
-				realtime:    realtime,
-				tree:        tree,
-				tags:        tags,
-				maintainers: maintainers,
+				log:            slog.New(slog.NewTextHandler(&buf, nil)),
+				db:             c.DB,
+				storer:         storer,
+				realtime:       realtime,
+				tree:           tree,
+				tags:           tags,
+				documentAccess: documentAccess,
 			}
 			rec := serve(hdl.DeleteAccessGroup, "", c.GroupID, c.NoSession)
 
@@ -677,7 +677,7 @@ func Test_Handler_DeleteAccessGroup(t *testing.T) {
 				assert.Equal(t, _groupID.String(), dd[0].ID)
 			}
 
-			assertMaintainersNotified(t, c.DB, maintainers, c.RespCode == http.StatusNoContent)
+			assertAccessNotified(t, c.DB, documentAccess, c.RespCode == http.StatusNoContent)
 
 			gg := c.DB.FetchAccessGroupCalls()
 			require.Len(t, gg, c.Fetches)

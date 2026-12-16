@@ -54,7 +54,7 @@ func Test_NewHandler(t *testing.T) {
 
 	searchQueue := &SearchQueueMock{}
 	notifPub := &NotificationPublisherMock{}
-	maintainers := &MaintainersNotifierMock{}
+	documentAccess := &AccessNotifierMock{}
 
 	hdl := NewHandler(
 		slog.New(slog.DiscardHandler),
@@ -64,7 +64,7 @@ func Test_NewHandler(t *testing.T) {
 		webchangeClient,
 		searchQueue,
 		notifPub,
-		maintainers,
+		documentAccess,
 		"loc",
 	)
 	require.NotNil(t, hdl)
@@ -75,7 +75,7 @@ func Test_NewHandler(t *testing.T) {
 	assert.Same(t, webchangeClient, hdl.webchangeClient)
 	assert.Same(t, searchQueue, hdl.searchQueue)
 	assert.Same(t, notifPub, hdl.notifPub)
-	assert.Same(t, maintainers, hdl.maintainers)
+	assert.Same(t, documentAccess, hdl.documentAccess)
 	assert.Equal(t, "loc", hdl.publicURL)
 }
 
@@ -1594,26 +1594,26 @@ func Test_Handler_TeardownOrganization(t *testing.T) {
 }
 
 func Test_Handler_LeaveOrganization(t *testing.T) {
-	type check func(*testing.T, *DBMock, *NotificationPublisherMock, *MaintainersNotifierMock, string, *httptest.ResponseRecorder)
+	type check func(*testing.T, *DBMock, *NotificationPublisherMock, *AccessNotifierMock, string, *httptest.ResponseRecorder)
 
 	checks := func(cc ...check) []check { return cc }
 
 	first, second, third := xid.New(), xid.New(), xid.New()
 
 	hasResp := func(code int, body string) check {
-		return func(t *testing.T, _ *DBMock, _ *NotificationPublisherMock, _ *MaintainersNotifierMock, _ string, rec *httptest.ResponseRecorder) {
+		return func(t *testing.T, _ *DBMock, _ *NotificationPublisherMock, _ *AccessNotifierMock, _ string, rec *httptest.ResponseRecorder) {
 			testutil.AssertResponse(t, rec, code, body)
 		}
 	}
 
 	hasLog := func(line string) check {
-		return func(t *testing.T, _ *DBMock, _ *NotificationPublisherMock, _ *MaintainersNotifierMock, log string, _ *httptest.ResponseRecorder) {
+		return func(t *testing.T, _ *DBMock, _ *NotificationPublisherMock, _ *AccessNotifierMock, log string, _ *httptest.ResponseRecorder) {
 			assert.Contains(t, log, line)
 		}
 	}
 
 	wasDeleteMemberAccessCalled := func(count int) check {
-		return func(t *testing.T, db *DBMock, _ *NotificationPublisherMock, _ *MaintainersNotifierMock, _ string, _ *httptest.ResponseRecorder) {
+		return func(t *testing.T, db *DBMock, _ *NotificationPublisherMock, _ *AccessNotifierMock, _ string, _ *httptest.ResponseRecorder) {
 			ff := db.DeleteMemberAccessCalls()
 			require.Len(t, ff, count)
 
@@ -1626,11 +1626,11 @@ func Test_Handler_LeaveOrganization(t *testing.T) {
 		}
 	}
 
-	// wasMaintainersNotified checks the documents whose maintainers were
+	// wasAccessNotified checks the documents whose access change was
 	// announced. A nil list means no announcement.
-	wasMaintainersNotified := func(documentIDs []xid.ID) check {
-		return func(t *testing.T, _ *DBMock, _ *NotificationPublisherMock, maintainers *MaintainersNotifierMock, _ string, _ *httptest.ResponseRecorder) {
-			ff := maintainers.NotifyMaintainersChangeCalls()
+	wasAccessNotified := func(documentIDs []xid.ID) check {
+		return func(t *testing.T, _ *DBMock, _ *NotificationPublisherMock, documentAccess *AccessNotifierMock, _ string, _ *httptest.ResponseRecorder) {
+			ff := documentAccess.NotifyDocumentAccessChangeCalls()
 
 			if documentIDs == nil {
 				assert.Empty(t, ff)
@@ -1646,7 +1646,7 @@ func Test_Handler_LeaveOrganization(t *testing.T) {
 
 	// wasPublishCalled checks that each notice went out, in order.
 	wasPublishCalled := func(ncs ...notification.Core) check {
-		return func(t *testing.T, _ *DBMock, pub *NotificationPublisherMock, _ *MaintainersNotifierMock, _ string, _ *httptest.ResponseRecorder) {
+		return func(t *testing.T, _ *DBMock, pub *NotificationPublisherMock, _ *AccessNotifierMock, _ string, _ *httptest.ResponseRecorder) {
 			ff := pub.PublishNotificationsCalls()
 			require.Len(t, ff, len(ncs))
 
@@ -1696,7 +1696,7 @@ func Test_Handler_LeaveOrganization(t *testing.T) {
 			Checks: checks(
 				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
 				wasDeleteMemberAccessCalled(0),
-				wasMaintainersNotified(nil),
+				wasAccessNotified(nil),
 				wasPublishCalled(),
 			),
 		},
@@ -1706,7 +1706,7 @@ func Test_Handler_LeaveOrganization(t *testing.T) {
 			Checks: checks(
 				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
 				wasDeleteMemberAccessCalled(0),
-				wasMaintainersNotified(nil),
+				wasAccessNotified(nil),
 				wasPublishCalled(),
 			),
 		},
@@ -1715,7 +1715,7 @@ func Test_Handler_LeaveOrganization(t *testing.T) {
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasDeleteMemberAccessCalled(1),
-				wasMaintainersNotified(nil),
+				wasAccessNotified(nil),
 				wasPublishCalled(),
 			),
 		},
@@ -1728,7 +1728,7 @@ func Test_Handler_LeaveOrganization(t *testing.T) {
 				hasLog("cannot notify about a missing maintainer"),
 				hasLog(first.String()),
 				wasDeleteMemberAccessCalled(1),
-				wasMaintainersNotified(departure.MaintainedIDs),
+				wasAccessNotified(departure.MaintainedIDs),
 				wasPublishCalled(
 					notification.NewDocumentMaintainerMissingNotification(second, xid.ID{}),
 					notification.NewDocumentAdminMissingNotification(third, xid.ID{}),
@@ -1742,7 +1742,7 @@ func Test_Handler_LeaveOrganization(t *testing.T) {
 				hasLog("cannot notify about a missing admin"),
 				hasLog(third.String()),
 				wasDeleteMemberAccessCalled(1),
-				wasMaintainersNotified(departure.MaintainedIDs),
+				wasAccessNotified(departure.MaintainedIDs),
 				wasPublishCalled(
 					notification.NewDocumentMaintainerMissingNotification(first, xid.ID{}),
 					notification.NewDocumentMaintainerMissingNotification(second, xid.ID{}),
@@ -1754,7 +1754,7 @@ func Test_Handler_LeaveOrganization(t *testing.T) {
 			Checks: checks(
 				hasResp(http.StatusNoContent, ""),
 				wasDeleteMemberAccessCalled(1),
-				wasMaintainersNotified([]xid.ID{}),
+				wasAccessNotified([]xid.ID{}),
 				wasPublishCalled(),
 			),
 		},
@@ -1763,7 +1763,7 @@ func Test_Handler_LeaveOrganization(t *testing.T) {
 			Checks: checks(
 				hasResp(http.StatusNoContent, ""),
 				wasDeleteMemberAccessCalled(1),
-				wasMaintainersNotified(departure.MaintainedIDs),
+				wasAccessNotified(departure.MaintainedIDs),
 				wasPublishCalled(
 					notification.NewDocumentMaintainerMissingNotification(first, xid.ID{}),
 					notification.NewDocumentMaintainerMissingNotification(second, xid.ID{}),
@@ -1780,12 +1780,12 @@ func Test_Handler_LeaveOrganization(t *testing.T) {
 			var buf bytes.Buffer
 
 			pub := &NotificationPublisherMock{}
-			maintainers := &MaintainersNotifierMock{}
+			documentAccess := &AccessNotifierMock{}
 			hdl := Handler{
-				log:         slog.New(slog.NewTextHandler(&buf, nil)),
-				db:          c.DB,
-				notifPub:    pub,
-				maintainers: maintainers,
+				log:            slog.New(slog.NewTextHandler(&buf, nil)),
+				db:             c.DB,
+				notifPub:       pub,
+				documentAccess: documentAccess,
 			}
 
 			req := httptest.NewRequest(http.MethodPost, "http://test.com/", http.NoBody)
@@ -1804,7 +1804,7 @@ func Test_Handler_LeaveOrganization(t *testing.T) {
 			hdl.LeaveOrganization(rec, req.WithContext(ctx))
 
 			for _, ch := range c.Checks {
-				ch(t, c.DB, pub, maintainers, buf.String(), rec)
+				ch(t, c.DB, pub, documentAccess, buf.String(), rec)
 			}
 		})
 	}

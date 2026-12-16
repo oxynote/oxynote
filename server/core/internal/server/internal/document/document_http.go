@@ -50,20 +50,20 @@ type contextKey int
 
 // Handler holds dependencies required for tenant app-related operations.
 type Handler struct {
-	log         *slog.Logger
-	db          DB
-	access      AccessManager
-	hookMan     HookManager
-	searcher    Searcher
-	searchQueue SearchQueue
-	notifPub    notification.Publisher
-	storer      Storer
-	checker     ContentChecker
-	realtime    ConnectionResetter
-	tags        TagNotifier
-	maintainers MaintainersNotifier
-	publicURL   string
-	appURL      string
+	log            *slog.Logger
+	db             DB
+	access         AccessManager
+	hookMan        HookManager
+	searcher       Searcher
+	searchQueue    SearchQueue
+	notifPub       notification.Publisher
+	storer         Storer
+	checker        ContentChecker
+	realtime       ConnectionResetter
+	tags           TagNotifier
+	documentAccess AccessNotifier
+	publicURL      string
+	appURL         string
 
 	tree struct {
 		changeCallback func(organizationID string)
@@ -111,11 +111,11 @@ func NewHandler(
 	}
 }
 
-// SetMaintainersNotifier wires the notifier a move uses to tell clients
-// that the moved document's maintainers changed. Call it once during
+// SetAccessNotifier wires the notifier a move uses to tell clients
+// that the moved document's access changed. Call it once during
 // startup, before serving traffic.
-func (h *Handler) SetMaintainersNotifier(maintainers MaintainersNotifier) {
-	h.maintainers = maintainers
+func (h *Handler) SetAccessNotifier(documentAccess AccessNotifier) {
+	h.documentAccess = documentAccess
 }
 
 // RequireDocumentAccess resolves the caller's role on the path document
@@ -572,9 +572,9 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 		h.tags.NotifyTreeChange(session.ActiveOrganizationID)
 	}
 
-	// a document that inherits takes its new parent's maintainers.
-	if changedParentID && h.maintainers != nil {
-		h.maintainers.NotifyMaintainersChange(r.Context(), session.ActiveOrganizationID, doc.ID)
+	// a document that inherits takes its new parent's rules.
+	if changedParentID && h.documentAccess != nil {
+		h.documentAccess.NotifyDocumentAccessChange(r.Context(), session.ActiveOrganizationID, doc.ID)
 	}
 
 	httpserver.Respond(
@@ -1338,15 +1338,15 @@ type HookManager interface {
 	SetUpBranch(ctx context.Context, branchID xid.ID, organizationID string)
 }
 
-// MaintainersNotifier tells connected clients to refetch the maintainers
+// AccessNotifier tells connected clients to refetch the access
 // of documents.
 //
-//go:generate ../../../../scripts/codegen/mock -t internal MaintainersNotifier maintainers_notifier
-type MaintainersNotifier interface {
-	// NotifyMaintainersChange should tell the clients of each document,
-	// and of every document that inherits its rules, that its
-	// maintainers changed.
-	NotifyMaintainersChange(ctx context.Context, organizationID string, documentIDs ...xid.ID)
+//go:generate ../../../../scripts/codegen/mock -t internal AccessNotifier access_notifier
+type AccessNotifier interface {
+	// NotifyDocumentAccessChange should tell the clients of each document,
+	// and of every document that inherits its rules, that its access
+	// changed.
+	NotifyDocumentAccessChange(ctx context.Context, organizationID string, documentIDs ...xid.ID)
 }
 
 // DB is an interface that combines sqlutil.DB and DBAgent.

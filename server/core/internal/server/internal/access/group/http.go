@@ -19,14 +19,14 @@ import (
 
 // Handler holds dependencies required for access group operations.
 type Handler struct {
-	log         *slog.Logger
-	db          DB
-	storer      Storer
-	realtime    ConnectionResetter
-	tree        TreeNotifier
-	tags        TagNotifier
-	maintainers MaintainersNotifier
-	publicURL   string
+	log            *slog.Logger
+	db             DB
+	storer         Storer
+	realtime       ConnectionResetter
+	tree           TreeNotifier
+	tags           TagNotifier
+	documentAccess AccessNotifier
+	publicURL      string
 }
 
 // NewHandler creates a new access group handling instance. publicURL is
@@ -38,18 +38,18 @@ func NewHandler(
 	realtime ConnectionResetter,
 	tree TreeNotifier,
 	tags TagNotifier,
-	maintainers MaintainersNotifier,
+	documentAccess AccessNotifier,
 	publicURL string,
 ) *Handler {
 	return &Handler{
-		log:         log.With("component", "access-group-handler"),
-		db:          db,
-		storer:      storer,
-		realtime:    realtime,
-		tree:        tree,
-		tags:        tags,
-		maintainers: maintainers,
-		publicURL:   publicURL,
+		log:            log.With("component", "access-group-handler"),
+		db:             db,
+		storer:         storer,
+		realtime:       realtime,
+		tree:           tree,
+		tags:           tags,
+		documentAccess: documentAccess,
+		publicURL:      publicURL,
 	}
 }
 
@@ -166,7 +166,7 @@ func (h *Handler) UpdateAccessGroupMembers(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	maintained, err := h.db.FetchGroupMaintainedDocumentIDs(r.Context(), id, session.ActiveOrganizationID)
+	granted, err := h.db.FetchGroupGrantedDocumentIDs(r.Context(), id, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -179,7 +179,7 @@ func (h *Handler) UpdateAccessGroupMembers(w http.ResponseWriter, r *http.Reques
 
 	h.resetUserConnections(r.Context(), slices.Concat(g.UserIDs, inp.Users()))
 	h.notifyListChange(session.ActiveOrganizationID)
-	h.maintainers.NotifyMaintainersChange(r.Context(), session.ActiveOrganizationID, maintained...)
+	h.documentAccess.NotifyDocumentAccessChange(r.Context(), session.ActiveOrganizationID, granted...)
 
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
 }
@@ -204,7 +204,7 @@ func (h *Handler) DeleteAccessGroup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// the deletion drops the group's grants, so they are read first.
-	maintained, err := h.db.FetchGroupMaintainedDocumentIDs(r.Context(), id, session.ActiveOrganizationID)
+	granted, err := h.db.FetchGroupGrantedDocumentIDs(r.Context(), id, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -224,7 +224,7 @@ func (h *Handler) DeleteAccessGroup(w http.ResponseWriter, r *http.Request) {
 
 	h.resetUserConnections(r.Context(), g.UserIDs)
 	h.notifyListChange(session.ActiveOrganizationID)
-	h.maintainers.NotifyMaintainersChange(r.Context(), session.ActiveOrganizationID, maintained...)
+	h.documentAccess.NotifyDocumentAccessChange(r.Context(), session.ActiveOrganizationID, granted...)
 
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
 }
@@ -373,20 +373,20 @@ type DB interface {
 	// UpdateAccessGroupImage should point an access group at its image.
 	UpdateAccessGroupImage(ctx context.Context, id xid.ID, organizationID, image string) error
 
-	// FetchGroupMaintainedDocumentIDs should retrieve the documents whose
-	// rules make an access group a maintainer.
-	FetchGroupMaintainedDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
+	// FetchGroupGrantedDocumentIDs should retrieve the documents whose
+	// rules grant an access group a role.
+	FetchGroupGrantedDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
 }
 
-// MaintainersNotifier tells connected clients to refetch the maintainers
+// AccessNotifier tells connected clients to refetch the access
 // of documents.
 //
-//go:generate ../../../../../scripts/codegen/mock -t internal MaintainersNotifier maintainers_notifier
-type MaintainersNotifier interface {
-	// NotifyMaintainersChange should tell the clients of each document,
-	// and of every document that inherits its rules, that its
-	// maintainers changed.
-	NotifyMaintainersChange(ctx context.Context, organizationID string, documentIDs ...xid.ID)
+//go:generate ../../../../../scripts/codegen/mock -t internal AccessNotifier access_notifier
+type AccessNotifier interface {
+	// NotifyDocumentAccessChange should tell the clients of each document,
+	// and of every document that inherits its rules, that its access
+	// changed.
+	NotifyDocumentAccessChange(ctx context.Context, organizationID string, documentIDs ...xid.ID)
 }
 
 // ConnectionResetter drops the open document connections that a change

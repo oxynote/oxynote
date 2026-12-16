@@ -464,7 +464,7 @@ func Test_agent_UpdateAccessGroupImage(t *testing.T) {
 	}
 }
 
-func Test_agent_FetchGroupMaintainedDocumentIDs(t *testing.T) {
+func Test_agent_FetchGroupGrantedDocumentIDs(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
 		GroupID          xid.ID
@@ -498,20 +498,34 @@ func Test_agent_FetchGroupMaintainedDocumentIDs(t *testing.T) {
 				Result:         []xid.ID{},
 			}
 		},
-		"Maintained documents only": func(t *testing.T, db *DB) tcase {
+		"Group without grants": func(t *testing.T, db *DB) tcase {
 			org, users := prepAccessGroupOrganization(t, db, 1)
 			g := prepAccessGroup(t, db, org, "Writers", users[0])
-			docs := prepDocuments(t, db, 3, func(_ int, d *document.Document) {
+			doc := prepAccessChain(t, db, org, 1)[0]
+			prepAccessRules(t, db, doc.ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
+
+			return tcase{
+				GroupID:        g.ID,
+				OrganizationID: org,
+				Result:         []xid.ID{},
+			}
+		},
+		"Granted documents only": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			g := prepAccessGroup(t, db, org, "Writers", users[0])
+			other := prepAccessGroup(t, db, org, "Readers", users[0])
+			docs := prepDocuments(t, db, 4, func(_ int, d *document.Document) {
 				d.OrganizationID = org
 			})
 			prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer, groupGrant(g.ID, access.RoleAdmin, true))
 			prepAccessRules(t, db, docs[1].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true), groupGrant(g.ID, access.RoleEditor, false))
 			prepAccessRules(t, db, docs[2].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, false), listedGrant(g.ID, access.RoleEditor, users[0]))
+			prepAccessRules(t, db, docs[3].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true), groupGrant(other.ID, access.RoleViewer, false))
 
 			return tcase{
 				GroupID:        g.ID,
 				OrganizationID: org,
-				Result:         []xid.ID{docs[0].ID, docs[2].ID},
+				Result:         []xid.ID{docs[0].ID, docs[1].ID, docs[2].ID},
 			}
 		},
 	}
@@ -530,7 +544,7 @@ func Test_agent_FetchGroupMaintainedDocumentIDs(t *testing.T) {
 				cancel()
 			}
 
-			res, err := db.FetchGroupMaintainedDocumentIDs(ctx, c.GroupID, c.OrganizationID)
+			res, err := db.FetchGroupGrantedDocumentIDs(ctx, c.GroupID, c.OrganizationID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

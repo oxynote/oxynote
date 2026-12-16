@@ -53,19 +53,19 @@ const _baseExpiration = 15 * time.Minute
 
 // Manager holds dependencies shared across assistant sessions.
 type Manager struct {
-	log         *slog.Logger
-	db          tools.DB
-	access      tools.AccessManager
-	search      tools.Searcher
-	searchQueue tools.SearchQueue
-	runners     tools.DataSourceRunners
-	model       model.ToolCallingChatModel
-	summary     model.ToolCallingChatModel
-	applier     tools.EditApplier
-	realtime    tools.ConnectionResetter
-	tree        tools.TreeNotifier
-	tags        tools.TagNotifier
-	maintainers tools.MaintainersNotifier
+	log            *slog.Logger
+	db             tools.DB
+	access         tools.AccessManager
+	search         tools.Searcher
+	searchQueue    tools.SearchQueue
+	runners        tools.DataSourceRunners
+	model          model.ToolCallingChatModel
+	summary        model.ToolCallingChatModel
+	applier        tools.EditApplier
+	realtime       tools.ConnectionResetter
+	tree           tools.TreeNotifier
+	tags           tools.TagNotifier
+	documentAccess tools.AccessNotifier
 
 	githubMan       *github.Manager
 	webchangeClient *webchange.Client
@@ -229,11 +229,11 @@ func (m *Manager) SetTagNotifier(tags tools.TagNotifier) {
 	m.tags = tags
 }
 
-// SetMaintainersNotifier wires the notifier a move uses to tell clients
-// that the moved document's maintainers changed. Like SetTreeNotifier,
+// SetAccessNotifier wires the notifier a move uses to tell clients
+// that the moved document's access changed. Like SetTreeNotifier,
 // call it once during startup, before serving traffic.
-func (m *Manager) SetMaintainersNotifier(maintainers tools.MaintainersNotifier) {
-	m.maintainers = maintainers
+func (m *Manager) SetAccessNotifier(documentAccess tools.AccessNotifier) {
+	m.documentAccess = documentAccess
 }
 
 // ToolSet builds the tool registry for one organization and the actor
@@ -256,7 +256,7 @@ func (m *Manager) ToolSet(orgID string, actor activity.Actor) *tools.Set {
 		m.realtime,
 		m.tree,
 		m.tags,
-		m.maintainers,
+		m.documentAccess,
 		m.offload,
 		m.bases,
 		orgID,

@@ -135,9 +135,9 @@ type Deps struct {
 	// a tag or what carries it.
 	tags TagNotifier
 
-	// maintainers notifies the clients of a moved document that its
-	// maintainers changed.
-	maintainers MaintainersNotifier
+	// documentAccess notifies the clients of a moved document that its
+	// access changed.
+	documentAccess AccessNotifier
 
 	// offload retrieves results parked outside the conversation.
 	offload OffloadReader
@@ -172,7 +172,7 @@ func NewDeps(
 	realtime ConnectionResetter,
 	tree TreeNotifier,
 	tags TagNotifier,
-	maintainers MaintainersNotifier,
+	documentAccess AccessNotifier,
 	offload OffloadReader,
 	bases BaseStore,
 	orgID string,
@@ -197,7 +197,7 @@ func NewDeps(
 		realtime:        realtime,
 		tree:            tree,
 		tags:            tags,
-		maintainers:     maintainers,
+		documentAccess:  documentAccess,
 		offload:         offload,
 		bases:           bases,
 		orgID:           orgID,
@@ -849,13 +849,13 @@ func (i *input) MoveDocument(doc *document.Document, parentID null.Value[xid.ID]
 
 	// a tag lists each tagged document with its subtree, filtered by
 	// roles the move may change. A document that inherits takes its new
-	// parent's maintainers.
+	// parent's rules.
 	if doc.ParentID != parentID {
 		i.notifyTagTreeChange()
 		i.resetConnections(doc.ID)
 
-		if i.maintainers != nil {
-			i.maintainers.NotifyMaintainersChange(i.ctx, i.orgID, doc.ID)
+		if i.documentAccess != nil {
+			i.documentAccess.NotifyDocumentAccessChange(i.ctx, i.orgID, doc.ID)
 		}
 	}
 
@@ -2006,15 +2006,15 @@ type TreeNotifier interface {
 	NotifyTreeChange(organizationID string)
 }
 
-// MaintainersNotifier tells connected clients to refetch the maintainers
+// AccessNotifier tells connected clients to refetch the access
 // of documents.
 //
-//go:generate ../../../scripts/codegen/mock -t internal MaintainersNotifier maintainers_notifier
-type MaintainersNotifier interface {
-	// NotifyMaintainersChange should tell the clients of each document,
-	// and of every document that inherits its rules, that its
-	// maintainers changed.
-	NotifyMaintainersChange(ctx context.Context, organizationID string, documentIDs ...xid.ID)
+//go:generate ../../../scripts/codegen/mock -t internal AccessNotifier access_notifier
+type AccessNotifier interface {
+	// NotifyDocumentAccessChange should tell the clients of each document,
+	// and of every document that inherits its rules, that its access
+	// changed.
+	NotifyDocumentAccessChange(ctx context.Context, organizationID string, documentIDs ...xid.ID)
 }
 
 // TagNotifier tells connected clients to refresh the tag tree and a

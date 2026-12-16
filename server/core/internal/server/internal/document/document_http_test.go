@@ -73,15 +73,15 @@ func newTestHandler(db DB, am AccessManager, pub *fakePublisher) (*Handler, *cal
 	cnt := &callbackCounts{}
 
 	hdl := &Handler{
-		log:         slog.New(slog.DiscardHandler),
-		db:          db,
-		access:      am,
-		notifPub:    pub,
-		storer:      &StorerMock{},
-		hookMan:     &HookManagerMock{},
-		searchQueue: &SearchQueueMock{},
-		tags:        &TagNotifierMock{},
-		maintainers: &MaintainersNotifierMock{},
+		log:            slog.New(slog.DiscardHandler),
+		db:             db,
+		access:         am,
+		notifPub:       pub,
+		storer:         &StorerMock{},
+		hookMan:        &HookManagerMock{},
+		searchQueue:    &SearchQueueMock{},
+		tags:           &TagNotifierMock{},
+		documentAccess: &AccessNotifierMock{},
 	}
 
 	hdl.tree.changeCallback = func(string) { cnt.tree++ }
@@ -1558,14 +1558,14 @@ func Test_reparentDocument(t *testing.T) {
 	}
 }
 
-func Test_Handler_SetMaintainersNotifier(t *testing.T) {
+func Test_Handler_SetAccessNotifier(t *testing.T) {
 	t.Parallel()
 
 	hdl := &Handler{}
-	maintainers := &MaintainersNotifierMock{}
+	documentAccess := &AccessNotifierMock{}
 
-	hdl.SetMaintainersNotifier(maintainers)
-	assert.Same(t, maintainers, hdl.maintainers)
+	hdl.SetAccessNotifier(documentAccess)
+	assert.Same(t, documentAccess, hdl.documentAccess)
 }
 
 func Test_Handler_UpdateDocumentTree(t *testing.T) {
@@ -1606,7 +1606,7 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 		RespJSON                            string
 		Committed                           int
 		TreeCbs                             int
-		Maintainers                         int
+		AccessChanges                       int
 		TagTreeCbs                          int
 		BeginTx                             int
 		FetchDocument                       int
@@ -1771,7 +1771,7 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			RespCode:                            http.StatusOK,
 			Committed:                           1,
 			TreeCbs:                             1,
-			Maintainers:                         1,
+			AccessChanges:                       1,
 			TagTreeCbs:                          1,
 			FetchDocumentRolesTx:                1,
 			BeginTx:                             1,
@@ -1972,7 +1972,7 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			Committed:                           1,
 			TreeCbs:                             1,
 			TagTreeCbs:                          1,
-			Maintainers:                         1,
+			AccessChanges:                       1,
 			FetchDocumentRolesTx:                1,
 			BeginTx:                             1,
 			FetchDocument:                       1,
@@ -2112,7 +2112,7 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			}
 
 			// notifyDocumentMoved has its own test of what is announced.
-			assert.Len(t, hdl.maintainers.(*MaintainersNotifierMock).NotifyMaintainersChangeCalls(), c.Maintainers)
+			assert.Len(t, hdl.documentAccess.(*AccessNotifierMock).NotifyDocumentAccessChangeCalls(), c.AccessChanges)
 
 			// the roles are read through the transaction, after the move.
 			for _, call := range c.Access.FetchDocumentRolesTxCalls() {

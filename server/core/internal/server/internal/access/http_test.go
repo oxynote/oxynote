@@ -278,7 +278,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 	t.Parallel()
 
 	// deps holds the collaborators besides the database, and how often
-	// the maintainers changed.
+	// a document access change was announced.
 	type deps struct {
 		realtime *ConnectionResetterMock
 		tree     *TreeNotifierMock
@@ -550,7 +550,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 				tree:     d.tree,
 				tags:     d.tags,
 			}
-			hdl.maintainers.changeCallback = func(_ context.Context, orgID string, documentID xid.ID) {
+			hdl.documentAccess.changeCallback = func(_ context.Context, orgID string, documentID xid.ID) {
 				assert.Equal(t, "org1", orgID)
 				assert.Equal(t, _documentID, documentID)
 
@@ -570,7 +570,7 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 	t.Parallel()
 
 	// deps holds the collaborators besides the database, and how often
-	// the maintainers changed.
+	// a document access change was announced.
 	type deps struct {
 		realtime *ConnectionResetterMock
 		tree     *TreeNotifierMock
@@ -770,7 +770,7 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 				tree:     d.tree,
 				tags:     d.tags,
 			}
-			hdl.maintainers.changeCallback = func(_ context.Context, orgID string, documentID xid.ID) {
+			hdl.documentAccess.changeCallback = func(_ context.Context, orgID string, documentID xid.ID) {
 				assert.Equal(t, "org1", orgID)
 				assert.Equal(t, _documentID, documentID)
 
@@ -1153,7 +1153,7 @@ func Test_Handler_RefreshTrees(t *testing.T) {
 		"Missing organization id": {
 			RespCode: http.StatusNotFound,
 		},
-		"Lists refreshed": {
+		"Lists and access refreshed": {
 			OrganizationID: "org2",
 			RespCode:       http.StatusNoContent,
 			Notifies:       1,
@@ -1164,12 +1164,23 @@ func Test_Handler_RefreshTrees(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
+			var accessChanges []string
+
 			tree := &TreeNotifierMock{}
 			tags := &TagNotifierMock{}
 			hdl := Handler{log: slog.New(slog.DiscardHandler), tree: tree, tags: tags}
+			hdl.orgAccess.changeCallback = func(orgID string) {
+				accessChanges = append(accessChanges, orgID)
+			}
+
 			rec := serve(hdl.RefreshTrees, http.MethodPost, "", "organizationId", c.OrganizationID, true)
 
 			assert.Equal(t, c.RespCode, rec.Code)
+			assert.Len(t, accessChanges, c.Notifies)
+
+			for _, orgID := range accessChanges {
+				assert.Equal(t, c.OrganizationID, orgID)
+			}
 
 			tt := tree.NotifyTreeChangeCalls()
 			require.Len(t, tt, c.Notifies)

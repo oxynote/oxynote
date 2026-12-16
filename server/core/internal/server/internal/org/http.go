@@ -42,7 +42,7 @@ type Handler struct {
 	webchangeClient *webchange.Client
 	searchQueue     SearchQueue
 	notifPub        NotificationPublisher
-	maintainers     MaintainersNotifier
+	documentAccess  AccessNotifier
 	publicURL       string
 }
 
@@ -56,7 +56,7 @@ func NewHandler(
 	webchangeClient *webchange.Client,
 	searchQueue SearchQueue,
 	notifPub NotificationPublisher,
-	maintainers MaintainersNotifier,
+	documentAccess AccessNotifier,
 	publicURL string,
 ) *Handler {
 	return &Handler{
@@ -67,7 +67,7 @@ func NewHandler(
 		webchangeClient: webchangeClient,
 		searchQueue:     searchQueue,
 		notifPub:        notifPub,
-		maintainers:     maintainers,
+		documentAccess:  documentAccess,
 		publicURL:       publicURL,
 	}
 }
@@ -407,7 +407,7 @@ func (h *Handler) LeaveOrganization(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.maintainers.NotifyMaintainersChange(r.Context(), id, departure.MaintainedIDs...)
+	h.documentAccess.NotifyDocumentAccessChange(r.Context(), id, departure.MaintainedIDs...)
 
 	// the access is already gone, so a failed notice must not stop the
 	// member from leaving. It is logged instead.
@@ -526,15 +526,15 @@ type NotificationPublisher interface {
 	PublishNotifications(organizationID string, nc notification.Core, userIDs ...string)
 }
 
-// MaintainersNotifier tells connected clients to refetch the maintainers
+// AccessNotifier tells connected clients to refetch the access
 // of documents.
 //
-//go:generate ../../../../scripts/codegen/mock -t internal MaintainersNotifier maintainers_notifier
-type MaintainersNotifier interface {
-	// NotifyMaintainersChange should tell the clients of each document,
-	// and of every document that inherits its rules, that its
-	// maintainers changed.
-	NotifyMaintainersChange(ctx context.Context, organizationID string, documentIDs ...xid.ID)
+//go:generate ../../../../scripts/codegen/mock -t internal AccessNotifier access_notifier
+type AccessNotifier interface {
+	// NotifyDocumentAccessChange should tell the clients of each document,
+	// and of every document that inherits its rules, that its access
+	// changed.
+	NotifyDocumentAccessChange(ctx context.Context, organizationID string, documentIDs ...xid.ID)
 }
 
 // SearchQueue queues search jobs.
