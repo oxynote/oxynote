@@ -9,6 +9,7 @@ import { useBlockVariables } from "../../variables"
 import { mergeQueryLogs } from "../rows"
 import { LineFormat, type LogDialect, type LogFilter } from "../dialect"
 import { lokiDialect } from "../loki"
+import { openSearchDialect } from "../opensearch"
 import { victoriaLogsDialect } from "../victorialogs"
 import type { LogConfig } from "../utils"
 import { volumeBuckets } from "../volume"
@@ -59,6 +60,7 @@ const NEAR_VIEWPORT_MARGIN = "100% 0%"
 const DIALECTS: Partial<Record<DataSourceType, LogDialect>> = {
 	[DataSourceType.Loki]: lokiDialect,
 	[DataSourceType.VictoriaLogs]: victoriaLogsDialect,
+	[DataSourceType.OpenSearch]: openSearchDialect,
 }
 
 const props = defineProps<{

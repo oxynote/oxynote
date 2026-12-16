@@ -1,12 +1,15 @@
 import { describe, it, vi } from "vitest"
 import {
 	EditorState,
+	StateEffect,
 	type Extension,
 	type TransactionSpec,
 } from "@codemirror/state"
 import type { EditorView } from "@codemirror/view"
 import {
+	autocompletion,
 	CompletionContext,
+	completionStatus,
 	type Completion,
 	type CompletionSource,
 } from "@codemirror/autocomplete"
@@ -233,15 +236,19 @@ describe("useLogsQLQueryExtension", () => {
 	})
 
 	describe("in a filter", () => {
-		it("offers the fields and filter functions only when asked", async ({
+		it("offers the fields and filter functions once a word is typed or when asked", async ({
 			expect,
 		}) => {
 			const { complete } = makeComplete()
 
+			const idle = await complete("¦")
 			const typed = await complete("err¦")
 			const asked = await complete("¦", true)
 
-			expect(typed.labels).toEqual([])
+			expect(idle.labels).toEqual([])
+			expect(typed.labels).toEqual(
+				expect.arrayContaining(["seq", "app", "level", "_time"]),
+			)
 			expect(asked.labels).toEqual(
 				expect.arrayContaining(["seq", "app", "level", "_time", ...VARIABLES]),
 			)
@@ -253,13 +260,28 @@ describe("useLogsQLQueryExtension", () => {
 			{ name: "an odd field name", label: "odd name", expected: '"odd name":' },
 			{ name: "a reserved field name", label: "by", expected: '"by":' },
 		])(
-			"applies $name with its colon",
+			"applies $name with its colon and opens the menu again",
 			async ({ label, expected }, { expect }) => {
 				const { complete } = makeComplete()
+				const { options, from, state } = await complete("¦", true)
+				const option = options.find((o) => o.label === label)
+				const view = {
+					state: state.update({
+						effects: StateEffect.appendConfig.of(autocompletion()),
+					}).state,
+					dispatch: (spec: TransactionSpec) => {
+						view.state = view.state.update(spec).state
+					},
+				}
 
-				const { options } = await complete("¦", true)
+				if (typeof option?.apply !== "function" || from === null) {
+					throw new Error(`${label} does not apply through a function`)
+				}
 
-				expect(options.find((o) => o.label === label)?.apply).toBe(expected)
+				option.apply(view as unknown as EditorView, option, from, from)
+
+				expect(view.state.doc.toString()).toBe(expected)
+				expect(completionStatus(view.state)).toBe("pending")
 			},
 		)
 

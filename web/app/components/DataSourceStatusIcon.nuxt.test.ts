@@ -12,6 +12,7 @@ function makeDataSource(
 		name: "Metrics",
 		type: type,
 		url: "http://localhost:9090",
+		settings: {},
 		status: status,
 		createdAt: "2026-01-01T00:00:00Z",
 		updatedAt: null,

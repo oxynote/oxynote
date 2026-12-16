@@ -11,6 +11,7 @@ import {
 	insertCompletionText,
 	pickedCompletion,
 	snippetCompletion,
+	startCompletion,
 	type Completion,
 	type CompletionContext,
 	type CompletionResult,
@@ -356,6 +357,18 @@ function replaceUpTo(text: string, end: number): Completion["apply"] {
 	}
 }
 
+// applyAndContinue gives a completion that opens the menu again after it,
+// so a field name and its : are followed by the field's values
+function applyAndContinue(text: string): Completion["apply"] {
+	return (view, completion, from, to) => {
+		view.dispatch({
+			...insertCompletionText(view.state, text, from, to),
+			annotations: pickedCompletion.of(completion),
+		})
+		startCompletion(view)
+	}
+}
+
 function descriptionKey(group: string, name: string) {
 	return `${INFO_KEY}.${group}.${name.replaceAll("_", "-")}`
 }
@@ -395,7 +408,7 @@ function builtinFieldCompletions(
 ): Completion[] {
 	return BUILTIN_FIELDS.map((name) => ({
 		label: name,
-		apply: `${name}${suffix}`,
+		apply: suffix ? applyAndContinue(`${name}${suffix}`) : name,
 		type: "constant",
 		info: t(descriptionKey("fields", name.slice(1))),
 	}))
@@ -477,7 +490,7 @@ export function useLogsQLQueryExtension(
 
 				return {
 					label: field.name,
-					apply: `${name}${suffix}`,
+					apply: suffix ? applyAndContinue(`${name}${suffix}`) : name,
 					type: isLabel ? "constant" : "property",
 					info: t(`${INFO_KEY}.${isLabel ? "label" : "field"}`),
 				}
@@ -590,8 +603,9 @@ export function useLogsQLQueryExtension(
 			filterField?.node.name === "FieldName" &&
 			filterField.node.parent?.name === "FieldFilter"
 
-		// a bare word is a search, so a menu there only gets in the way
-		if (!isPipe && takesFilterField && !ctx.explicit) {
+		// the menu opens on its own once a word is typed. A menu at every
+		// space would get in the way.
+		if (!isPipe && takesFilterField && !ctx.explicit && from === ctx.pos) {
 			return null
 		}
 

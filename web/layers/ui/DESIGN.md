@@ -255,7 +255,8 @@ Page skeleton:
   become 20rem sheets.
 - **Dialogs**: centred, `rounded-lg border bg-background p-6 shadow-lg`.
   Settings is 65rem wide and 45rem tall, at most 90dvw and 80dvh, and only
-  its page body scrolls; search is 40rem wide, pinned at 15dvh from the
+  its page body scrolls. A dialog opened from settings is at most 85% of
+  the settings height, so settings stays visible around it; search is 40rem wide, pinned at 15dvh from the
   top, at most 70dvh.
 - **Auth pages**: a single centred column about 16.75rem wide, logo at
   3rem, full-width 40px buttons stacked with `gap-3`.

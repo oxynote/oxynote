@@ -7,7 +7,11 @@ import DataSourceSelect from "../../config-modal-utils/DataSourceSelect.vue"
 import TimestampFormatSelect from "./TimestampFormatSelect.vue"
 import OrderSelect from "./OrderSelect.vue"
 
-const dataSourceTypes = [DataSourceType.Loki, DataSourceType.VictoriaLogs]
+const dataSourceTypes = [
+	DataSourceType.Loki,
+	DataSourceType.VictoriaLogs,
+	DataSourceType.OpenSearch,
+]
 
 const config = defineModel<LogConfig>({ required: true })
 const props = defineProps<{

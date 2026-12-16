@@ -399,15 +399,13 @@ test context).
 [@oxynote/lezer-logql](https://github.com/oxynote/lezer-logql) fork the
 PromQL and LogQL grammars to add duration placeholders (`$__interval`) and
 variable references (`$env`).
-[@oxynote/lezer-logsql](https://github.com/oxynote/lezer-logsql) is our own
-LogsQL grammar with the same two additions. All three are published
-packages. The PromQL fork reaches the app through a pnpm override in
-[pnpm-workspace.yaml](pnpm-workspace.yaml), so
-`@prometheus-io/codemirror-promql` resolves it too. The other two are plain
-dependencies. The PromQL fork's `metricsql` dialect parses VictoriaMetrics
-queries. The PromQL editor takes it as an option, and `metricsql.ts` adds
-MetricsQL's functions and keywords. A grammar change is a release from its own repo, then a
-bump in the override or `package.json`, and in `minimumReleaseAgeExclude`.
+[@oxynote/lezer-logsql](https://github.com/oxynote/lezer-logsql) and
+[@oxynote/lezer-lucene](https://github.com/oxynote/lezer-lucene) are our
+own grammars with variable references. The PromQL fork reaches the app
+through a pnpm override in [pnpm-workspace.yaml](pnpm-workspace.yaml), so
+`@prometheus-io/codemirror-promql` resolves it too. The others are plain
+dependencies. A grammar change is a release from its own repo, then a bump
+in the override or `package.json`, and in `minimumReleaseAgeExclude`.
 
 ## Electron packaging
 

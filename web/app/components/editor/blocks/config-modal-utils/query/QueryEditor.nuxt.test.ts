@@ -1,11 +1,16 @@
 import { mountSuspended } from "@nuxt/test-utils/runtime"
 import type { VueWrapper } from "@vue/test-utils"
-import { beforeEach, describe, it } from "vitest"
+import { afterEach, beforeEach, describe, it } from "vitest"
 import CodeMirror from "vue-codemirror6"
 import QueryEditor from "./QueryEditor.vue"
 import { TimeRangePreset } from "~/utils/time-range"
-import { makeXid } from "~/composables/api/test-helpers"
-import { emitFrom, t } from "~/components/test-helpers"
+import {
+	clearQueryCache,
+	disposeMockEndpoints,
+	makeXid,
+	mockEndpoint,
+} from "~/composables/api/test-helpers"
+import { emitFrom, settleMutations, t } from "~/components/test-helpers"
 import { DiffStatus } from "~/components/editor/diff/position-map"
 
 const DATA_SOURCE_ID = makeXid("ds")
@@ -19,6 +24,10 @@ function mountEditor(props: Record<string, unknown> = {}) {
 			...props,
 		},
 	})
+}
+
+function field(wrapper: VueWrapper) {
+	return wrapper.get(".query-editor")
 }
 
 function content(wrapper: VueWrapper) {
@@ -41,8 +50,13 @@ async function blurEditor(wrapper: VueWrapper) {
 // app-wide, so these tests cannot interleave
 describe("<QueryEditor>", { concurrent: false }, () => {
 	beforeEach(() => {
+		clearQueryCache()
 		useEditorMeta().setEditable(true)
 		useEditorStore().setReviewableDiffActive(false)
+	})
+
+	afterEach(() => {
+		disposeMockEndpoints()
 	})
 
 	it("shows the query it was given", async ({ expect }) => {
@@ -64,35 +78,35 @@ describe("<QueryEditor>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountEditor()
 
-		expect(wrapper.classes()).not.toContain("opacity-50")
+		expect(field(wrapper).classes()).not.toContain("opacity-50")
 		expect(content(wrapper).attributes("contenteditable")).toBe("true")
 	})
 
 	it("dims itself while no data source is set", async ({ expect }) => {
 		const wrapper = await mountEditor({ dataSourceId: null })
 
-		expect(wrapper.classes()).toContain("opacity-50")
+		expect(field(wrapper).classes()).toContain("opacity-50")
 		expect(content(wrapper).attributes("contenteditable")).toBe("false")
 	})
 
 	it("dims itself while no time range is set", async ({ expect }) => {
 		const wrapper = await mountEditor({ timeRange: null })
 
-		expect(wrapper.classes()).toContain("opacity-50")
+		expect(field(wrapper).classes()).toContain("opacity-50")
 	})
 
 	it("hides its caret in read mode", async ({ expect }) => {
 		useEditorMeta().setEditable(false)
 		const wrapper = await mountEditor()
 
-		expect(wrapper.classes()).toContain("query-editor--readonly")
+		expect(field(wrapper).classes()).toContain("query-editor--readonly")
 	})
 
 	it("hides its caret while a reviewable diff is shown", async ({ expect }) => {
 		useEditorStore().setReviewableDiffActive(true)
 		const wrapper = await mountEditor()
 
-		expect(wrapper.classes()).toContain("query-editor--readonly")
+		expect(field(wrapper).classes()).toContain("query-editor--readonly")
 	})
 
 	it.for([
@@ -103,7 +117,21 @@ describe("<QueryEditor>", { concurrent: false }, () => {
 		async ({ status, expected }, { expect }) => {
 			const wrapper = await mountEditor({ diffStatus: status })
 
-			expect(wrapper.classes()).toContain(expected)
+			expect(field(wrapper).classes()).toContain(expected)
+		},
+	)
+
+	it.for(["opensearch", "loki"])(
+		"offers no query language for a %s data source",
+		async (type, { expect }) => {
+			mockEndpoint("GET", "/api/data-sources", () => [
+				{ id: DATA_SOURCE_ID, name: "Logs", type: type, url: "x" },
+			])
+			const wrapper = await mountEditor()
+			await settleMutations()
+
+			expect(wrapper.find("[data-slot=select-trigger]").exists()).toBe(false)
+			expect(field(wrapper).classes()).not.toContain("[&_.cm-content]:pr-20")
 		},
 	)
 

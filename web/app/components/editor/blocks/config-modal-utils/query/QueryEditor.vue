@@ -52,6 +52,12 @@ const queryExtension = useQueryEditorExtension(
 	variables,
 )
 
+const languages = computed(() => queryExtension.languages.value)
+const showsLanguages = computed(
+	() => !!languages.value && !isEditingDisabled.value,
+)
+const language = ref<string>()
+
 const extensions = computed(() => {
 	const res = [
 		codemirrorTheme,
@@ -89,6 +95,12 @@ const extensions = computed(() => {
 	return res
 })
 
+watchImmediate(languages, (options) => {
+	if (options && (!language.value || !Object.hasOwn(options, language.value))) {
+		language.value = Object.keys(options)[0]
+	}
+})
+
 function handleFocusChange(focused: boolean) {
 	if (focused) {
 		wasFocusedAtLeastOnce = true
@@ -116,25 +128,56 @@ function handleFocusChange(focused: boolean) {
 }
 </script>
 <template>
-	<CodeMirror
-		ref="query-editor"
-		v-model="query"
-		:class="
-			cn(
-				'query-editor pointer-events-auto rounded-md border border-border opacity-100 transition-opacity duration-150',
-				(!props.dataSourceId || !props.timeRange) && 'opacity-50',
-				isEditingDisabled && 'query-editor--readonly',
-				props.diffStatus === DiffStatus.Added && 'bg-diff-field-added',
-				props.diffStatus === DiffStatus.Removed && 'bg-diff-field-removed',
-			)
-		"
-		wrap
-		:readonly="isEditingDisabled"
-		:disabled="!props.dataSourceId || !props.timeRange"
-		:placeholder="queryExtension.placeholder.value"
-		:extensions="[isDark ? githubDark : githubLight, ...extensions]"
-		@focus="handleFocusChange"
-	/>
+	<div class="relative">
+		<CodeMirror
+			ref="query-editor"
+			v-model="query"
+			:class="
+				cn(
+					'query-editor pointer-events-auto rounded-md border border-border opacity-100 transition-opacity duration-150',
+					(!props.dataSourceId || !props.timeRange) && 'opacity-50',
+					isEditingDisabled && 'query-editor--readonly',
+					props.diffStatus === DiffStatus.Added && 'bg-diff-field-added',
+					props.diffStatus === DiffStatus.Removed && 'bg-diff-field-removed',
+					showsLanguages && '[&_.cm-content]:pr-20',
+				)
+			"
+			wrap
+			:readonly="isEditingDisabled"
+			:disabled="!props.dataSourceId || !props.timeRange"
+			:placeholder="queryExtension.placeholder.value"
+			:extensions="[isDark ? githubDark : githubLight, ...extensions]"
+			@focus="handleFocusChange"
+		/>
+		<!--
+			the box is as tall as a one-line field, so the selector is centred
+			on the first line. It sits above the editor, which has z-index 100.
+		-->
+		<div
+			v-if="showsLanguages && languages"
+			class="absolute top-0 right-2 z-101 flex h-[1.7625rem] items-center"
+		>
+			<ShadcnUiSelect v-model="language">
+				<ShadcnUiSelectTrigger
+					ghost
+					size="custom"
+					class="gap-0.5 text-xs text-muted-foreground transition-opacity duration-150 active:opacity-90 [&_svg]:mt-0.5 [&_svg]:size-3"
+				>
+					<ShadcnUiSelectValue />
+				</ShadcnUiSelectTrigger>
+				<ShadcnUiSelectContent side="bottom" align="end" inside-modal>
+					<ShadcnUiSelectItem
+						v-for="[key, name] in Object.entries(languages)"
+						:key="key"
+						:value="key"
+						class="text-xs"
+					>
+						{{ name }}
+					</ShadcnUiSelectItem>
+				</ShadcnUiSelectContent>
+			</ShadcnUiSelect>
+		</div>
+	</div>
 </template>
 
 <style>

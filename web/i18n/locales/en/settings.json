@@ -198,6 +198,7 @@
 						"victoriametrics": "Connect VictoriaMetrics",
 						"loki": "Connect Loki",
 						"victorialogs": "Connect VictoriaLogs",
+						"opensearch": "Connect OpenSearch",
 						"postgresql": "Connect PostgreSQL",
 						"supabase": "Connect Supabase",
 						"mysql": "Connect MySQL",
@@ -208,6 +209,7 @@
 						"victoriametrics": "Update VictoriaMetrics",
 						"loki": "Update Loki",
 						"victorialogs": "Update VictoriaLogs",
+						"opensearch": "Update OpenSearch",
 						"postgresql": "Update PostgreSQL",
 						"supabase": "Update Supabase",
 						"mysql": "Update MySQL",
@@ -220,6 +222,7 @@
 						"victoriametrics": "Connect a new VictoriaMetrics server to use in your workspace.",
 						"loki": "Connect a new Loki server to use in your workspace.",
 						"victorialogs": "Connect a new VictoriaLogs server to use in your workspace.",
+						"opensearch": "Connect a new OpenSearch cluster to use in your workspace.",
 						"postgresql": "Connect a new PostgreSQL server to use in your workspace.",
 						"supabase": "Connect a Supabase project to use in your workspace.",
 						"mysql": "Connect a new MySQL server to use in your workspace.",
@@ -230,6 +233,7 @@
 						"victoriametrics": "Update the settings of your VictoriaMetrics server.",
 						"loki": "Update the settings of your Loki server.",
 						"victorialogs": "Update the settings of your VictoriaLogs server.",
+						"opensearch": "Update the settings of your OpenSearch cluster.",
 						"postgresql": "Update the settings of your PostgreSQL server.",
 						"supabase": "Update the settings of your Supabase project.",
 						"mysql": "Update the settings of your MySQL server.",
@@ -252,6 +256,10 @@
 					"victorialogs": {
 						"label": "Name",
 						"placeholder": "Main VictoriaLogs Server"
+					},
+					"opensearch": {
+						"label": "Name",
+						"placeholder": "Main OpenSearch Cluster"
 					},
 					"postgresql": {
 						"label": "Name",
@@ -287,6 +295,10 @@
 						"label": "URL",
 						"placeholder": "https://victorialogs.example.com:9428"
 					},
+					"opensearch": {
+						"label": "URL",
+						"placeholder": "https://opensearch.example.com:9200"
+					},
 					"postgresql": {
 						"label": "URL",
 						"placeholder": "postgresql://postgres.example.com:5432/main_database"
@@ -315,6 +327,27 @@
 						}
 					}
 				},
+				"opensearch-index-field": {
+					"label": "Index",
+					"placeholder": "logs-*",
+					"help": "The index to read logs from. A pattern such as logs-*, or a list such as logs-web,logs-api, reads several.",
+					"required": "Enter the index."
+				},
+				"opensearch-time-field": {
+					"label": "Time field",
+					"placeholder": "{'@'}timestamp",
+					"help": "The date field that holds the time of each log. Empty reads {'@'}timestamp."
+				},
+				"opensearch-message-field": {
+					"label": "Message field",
+					"placeholder": "message",
+					"help": "The field that holds the log line. A word in a query without a field searches it. Empty reads message."
+				},
+				"opensearch-level-field": {
+					"label": "Level field",
+					"placeholder": "level",
+					"help": "The field that holds the level of each log. Empty reads the first of level, log.level, severity, severityText, severity_text, loglevel and lvl that a log has."
+				},
 				"auth-kind-field": {
 					"label": "Authentication type",
 					"basic": {
@@ -323,7 +356,8 @@
 					},
 					"token": {
 						"title": "Token",
-						"description": "Bearer token. Sent in the Authorization header"
+						"description": "Bearer token. Sent in the Authorization header",
+						"api-key-description": "API key. Sent in the Authorization header"
 					}
 				},
 				"creds-username-field": {
@@ -340,6 +374,10 @@
 						"placeholder": "Username"
 					},
 					"victorialogs": {
+						"label": "Username",
+						"placeholder": "Username"
+					},
+					"opensearch": {
 						"label": "Username",
 						"placeholder": "Username"
 					},
@@ -377,6 +415,10 @@
 						"label": "Password",
 						"placeholder": "Password"
 					},
+					"opensearch": {
+						"label": "Password",
+						"placeholder": "Password"
+					},
 					"postgresql": {
 						"label": "Password",
 						"placeholder": "Password"
@@ -398,6 +440,7 @@
 					"label": "Token",
 					"placeholder": "Token",
 					"help": "Sent as a bearer token in the Authorization header.",
+					"api-key-help": "Sent as an API key in the Authorization header.",
 					"required": "Enter the token."
 				},
 				"creds-ca-field": {
@@ -489,6 +532,13 @@
 								"update": "{name} couldn't be updated"
 							},
 							"description": "The CA certificate must be a PEM certificate, and the data source must connect over TLS"
+						},
+						"invalid_configuration": {
+							"title": {
+								"creation": "{name} couldn't be connected",
+								"update": "{name} couldn't be updated"
+							},
+							"description": "The index must exist, and every index that maps the time field must map it as a date"
 						}
 					}
 				}
@@ -499,6 +549,7 @@
 					"victoriametrics": "Remove VictoriaMetrics Data Source",
 					"loki": "Remove Loki Data Source",
 					"victorialogs": "Remove VictoriaLogs Data Source",
+					"opensearch": "Remove OpenSearch Data Source",
 					"postgresql": "Remove PostgreSQL Data Source",
 					"supabase": "Remove Supabase Data Source",
 					"mysql": "Remove MySQL Data Source",
@@ -940,6 +991,38 @@
 					"disconnect": {
 						"title": "VictoriaLogs couldn't be disconnected",
 						"description": "An error occurred while trying to disconnect from VictoriaLogs. Please try again"
+					}
+				}
+			},
+			"opensearch": {
+				"title": "OpenSearch",
+				"description": "Query OpenSearch logs with Lucene",
+				"connected-label": "Connected",
+				"option-button-screen-reader-hint": "Manage data source",
+				"options": {
+					"update": {
+						"title": "Update"
+					},
+					"delete": {
+						"title": "Remove"
+					}
+				},
+				"status-messages": {
+					"success": "Successfully connected",
+					"unauthorized": "Authentication credentials are incorrect",
+					"unreachable": "OpenSearch cluster is unreachable",
+					"invalid_encryption_key": "Stored credentials can no longer be read",
+					"invalid_ca_certificate": "CA certificate is invalid, or the connection does not use TLS",
+					"invalid_configuration": "Index is missing, or its time field is not a date"
+				},
+				"errors": {
+					"install": {
+						"title": "OpenSearch data source couldn't be connected",
+						"description": "An error occurred while trying to connect to OpenSearch. Please try again"
+					},
+					"disconnect": {
+						"title": "OpenSearch couldn't be disconnected",
+						"description": "An error occurred while trying to disconnect from OpenSearch. Please try again"
 					}
 				}
 			},

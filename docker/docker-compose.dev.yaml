@@ -103,6 +103,7 @@ services:
       - DATAGEN_MARIADB_DSN=demouser:demopass@tcp(mariadb:3306)/demodb?parseTime=true
       - DATAGEN_VICTORIALOGS_URL=http://victorialogs:9428
       - DATAGEN_VICTORIAMETRICS_URL=http://victoriametrics:8428
+      - DATAGEN_OPENSEARCH_URL=http://opensearch:9200
     depends_on:
       postgres:
         condition: service_healthy
@@ -111,6 +112,8 @@ services:
       victorialogs:
         condition: service_started
       victoriametrics:
+        condition: service_healthy
+      opensearch:
         condition: service_healthy
     restart: unless-stopped
     logging:
@@ -131,6 +134,31 @@ services:
     volumes:
       - victorialogs_data:/vlogs
     restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        mode: non-blocking
+        max-size: 10m
+        max-file: "3"
+  opensearch:
+    container_name: opensearch
+    image: opensearchproject/opensearch:3.10.1
+    environment:
+      - discovery.type=single-node
+      - DISABLE_SECURITY_PLUGIN=true
+      - DISABLE_INSTALL_DEMO_CONFIG=true
+      - OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m
+      - logger.level=WARN
+    ports:
+      - "8086:9200"
+    volumes:
+      - opensearch_data:/usr/share/opensearch/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:9200/_cluster/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
     logging:
       driver: local
       options:
@@ -291,3 +319,4 @@ volumes:
   changedetection_data:
   grafana_storage:
   victorialogs_data:
+  opensearch_data:

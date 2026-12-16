@@ -4,6 +4,7 @@ import { describe, it, vi } from "vitest"
 import RowDetails from "./RowDetails.vue"
 import { LineFormat, type LogDialect } from "../dialect"
 import { lokiDialect } from "../loki"
+import { openSearchDialect } from "../opensearch"
 import { victoriaLogsDialect } from "../victorialogs"
 import {
 	findButtonByText,
@@ -28,6 +29,24 @@ describe("<RowDetails>", { concurrent: false }, () => {
 		expect(wrapper.get(".whitespace-pre-wrap > span").text()).toBe(
 			'level=info msg="deploy finished"',
 		)
+	})
+
+	it("leaves out the origin fields for a source without labels", async ({
+		expect,
+	}) => {
+		const wrapper = await mountUnderTooltipProvider(RowDetails, {
+			props: {
+				log: makeLog(),
+				dialect: openSearchDialect,
+				lineFilterFormats: Object.values(LineFormat),
+			},
+		})
+
+		expect(sectionHeadings(wrapper)).toEqual([
+			t("editor.logs.view.line-heading"),
+			t("editor.logs.view.metadata-heading"),
+			t("editor.logs.view.content-heading"),
+		])
 	})
 
 	it("lists each kind of field in its own table, by key", async ({
@@ -324,13 +343,22 @@ describe("<RowDetails>", { concurrent: false }, () => {
 			expected: "editor.logs.view.filter-null",
 		},
 		{
-			name: "turns off the filter of a line key the source cannot read",
+			name: "turns off the filter of a line key the source reads differently",
 			input: {
 				log: { line: ' {"status":200}', fields: {}, parsed: undefined },
 				formats: [LineFormat.JSON],
 				dialect: victoriaLogsDialect,
 			},
-			expected: "editor.logs.view.filter-line-unread",
+			expected: "editor.logs.view.filter-line-value-differs",
+		},
+		{
+			name: "turns off the filter of a line key the source does not index",
+			input: {
+				log: { line: '{"status":200}', fields: {}, parsed: undefined },
+				formats: [LineFormat.JSON],
+				dialect: openSearchDialect,
+			},
+			expected: "editor.logs.view.filter-line-unindexed",
 		},
 	])("$name", async ({ input, expected }, { expect }) => {
 		const wrapper = await mountUnderTooltipProvider(RowDetails, {

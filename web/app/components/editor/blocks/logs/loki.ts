@@ -1,5 +1,11 @@
 import { parser } from "@oxynote/lezer-logql"
-import { LineFormat, type LogDialect, type LogFilter } from "./dialect"
+import {
+	LineFormat,
+	UnreadLineKeyReason,
+	wholeSearch,
+	type LogDialect,
+	type LogFilter,
+} from "./dialect"
 import { isNumberText, sameValue, type KeyValue } from "./rows"
 
 // RE2 metacharacters, which a search has to match literally
@@ -35,6 +41,7 @@ const LOG_CHANGING_STAGES = new Set([
 // lokiDialect reads LogQL queries and names keys as Loki's parsers do
 export const lokiDialect: LogDialect = {
 	withViewFilters,
+	searchTerms: wholeSearch,
 	canFilterLineKey,
 	lineKeyName,
 	readsLineKey,
@@ -45,6 +52,8 @@ export const lokiDialect: LogDialect = {
 	logfmtKeepsLastValue: false,
 	keepsLineKeyNames: false,
 	indexesAllFields: false,
+	hasLabels: true,
+	unreadLineKeyReason: UnreadLineKeyReason.ValueDiffers,
 }
 
 // withViewFilters returns the query with ANSI color codes removed from its

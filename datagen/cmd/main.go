@@ -1,6 +1,7 @@
 // Package main runs the demo data generator: it serves mock engineering
 // metrics for VictoriaMetrics to scrape, backfills their history there,
-// fills the demo databases with rows and writes demo logs to VictoriaLogs.
+// fills the demo databases with rows and writes demo logs to VictoriaLogs
+// and OpenSearch.
 package main
 
 import (
@@ -14,6 +15,7 @@ import (
 
 	"github.com/oxynote/oxynote/datagen/internal/gen"
 	"github.com/oxynote/oxynote/datagen/internal/mariademo"
+	"github.com/oxynote/oxynote/datagen/internal/osdemo"
 	"github.com/oxynote/oxynote/datagen/internal/pgdemo"
 	"github.com/oxynote/oxynote/datagen/internal/server"
 	"github.com/oxynote/oxynote/datagen/internal/vlogsdemo"
@@ -79,6 +81,16 @@ func main() {
 		wg.Go(func() {
 			if err := vlogs.Run(termCtx); err != nil {
 				log.Error("cannot run vlogsdemo generator", slog.String("error", err.Error()))
+			}
+		})
+	}
+
+	if url := os.Getenv("DATAGEN_OPENSEARCH_URL"); url != "" {
+		opensearch := osdemo.NewGenerator(log, url)
+
+		wg.Go(func() {
+			if err := opensearch.Run(termCtx); err != nil {
+				log.Error("cannot run osdemo generator", slog.String("error", err.Error()))
 			}
 		})
 	}

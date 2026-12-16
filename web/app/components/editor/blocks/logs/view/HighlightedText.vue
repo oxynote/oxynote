@@ -3,10 +3,10 @@ import { highlightParts } from "../rows"
 
 const props = defineProps<{
 	text: string
-	search: string
+	terms: string[]
 }>()
 
-const parts = computed(() => highlightParts(props.text, props.search))
+const parts = computed(() => highlightParts(props.text, props.terms))
 </script>
 <template>
 	<template v-for="(part, index) in parts" :key="index">

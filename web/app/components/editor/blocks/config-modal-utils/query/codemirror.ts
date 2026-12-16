@@ -5,7 +5,16 @@ import type { TimeRangePreset } from "~/utils/time-range"
 import { useSQLLegendExtension, useSQLQueryExtension } from "./sql"
 import { useLogQLQueryExtension } from "./logql"
 import { useLogsQLQueryExtension } from "./logsql"
+import { useLuceneQueryExtension } from "./lucene"
 import type { VariableTreeResponse } from "~/utils"
+
+// the query languages a data source type offers, by key
+const QUERY_LANGUAGES: Partial<Record<DataSourceType, Record<string, string>>> =
+	{
+		// OpenSearch gets its selector once it also supports PPL. With Lucene
+		// alone there is nothing to choose.
+		// [DataSourceType.OpenSearch]: { lucene: "Lucene" },
+	}
 
 export const codemirrorTheme = EditorView.theme({
 	"&": {
@@ -230,6 +239,13 @@ export function useQueryEditorExtension(
 		() => selectedDataSourceType.value === DataSourceType.VictoriaLogs,
 		variables,
 	)
+	const luceneExtension = useLuceneQueryExtension(
+		t,
+		dataSourceId,
+		timeRange,
+		() => selectedDataSourceType.value === DataSourceType.OpenSearch,
+		variables,
+	)
 
 	return {
 		extensions: computed(() => {
@@ -242,6 +258,8 @@ export function useQueryEditorExtension(
 					return logqlExtension.extensions.value
 				case DataSourceType.VictoriaLogs:
 					return logsqlExtension.extensions.value
+				case DataSourceType.OpenSearch:
+					return luceneExtension.extensions.value
 				default:
 					if (isDataSourceSQLBased(selectedDataSourceType.value)) {
 						return sqlExtension.extensions.value
@@ -259,6 +277,11 @@ export function useQueryEditorExtension(
 				`editor.config-modal-utils.query-placeholder.${selectedDataSourceType.value || "default"}`,
 			)
 		}),
+		languages: computed(() =>
+			selectedDataSourceType.value
+				? (QUERY_LANGUAGES[selectedDataSourceType.value] ?? null)
+				: null,
+		),
 	}
 }
 

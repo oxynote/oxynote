@@ -11,6 +11,7 @@ describe("isDataSourceSQLBased", () => {
 		{ type: DataSourceType.VictoriaMetrics, expected: false },
 		{ type: DataSourceType.Loki, expected: false },
 		{ type: DataSourceType.VictoriaLogs, expected: false },
+		{ type: DataSourceType.OpenSearch, expected: false },
 		{ type: null, expected: false },
 		{ type: undefined, expected: false },
 	])("returns $expected for $type", ({ type, expected }, { expect }) => {

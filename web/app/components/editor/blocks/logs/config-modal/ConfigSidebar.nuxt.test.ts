@@ -27,7 +27,11 @@ import { DiffStatus } from "~/components/editor/diff/position-map"
 
 const NEW_DATA_SOURCE_ID = makeXid("dsnew")
 const OLD_DATA_SOURCE_ID = makeXid("dsold")
-const LOG_TYPES = [DataSourceType.Loki, DataSourceType.VictoriaLogs]
+const LOG_TYPES = [
+	DataSourceType.Loki,
+	DataSourceType.VictoriaLogs,
+	DataSourceType.OpenSearch,
+]
 
 // the editable flag is a shared cookie state, the editor store and the
 // query cache are app-wide, and the menus are teleported into a shared
