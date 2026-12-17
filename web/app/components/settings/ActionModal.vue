@@ -115,6 +115,7 @@ const action = computed(() => {
 				title: t(
 					`settings.action-modals.data-source-upsert.title.creation.${props.opts as DataSourceType}`,
 				),
+				logo: props.opts as DataSourceType,
 				component: DataSourceUpsertAction,
 				opts: {
 					creationType: props.opts as DataSourceType,
@@ -129,6 +130,7 @@ const action = computed(() => {
 				title: t(
 					`settings.action-modals.data-source-upsert.title.update.${(props.opts as DataSource).type}`,
 				),
+				logo: (props.opts as DataSource).type,
 				component: DataSourceUpsertAction,
 				opts: {
 					updateTarget: props.opts as DataSource,
@@ -187,9 +189,17 @@ const action = computed(() => {
 			<div class="flex flex-col gap-8 p-6">
 				<div class="flex min-h-0 flex-col gap-3">
 					<ShadcnUiDialogHeader>
-						<ShadcnUiDialogTitle class="text-base">
-							{{ action.title }}
-						</ShadcnUiDialogTitle>
+						<div class="flex items-center gap-1.25">
+							<DataSourceLogo
+								v-if="action.logo"
+								:type="action.logo"
+								aria-hidden="true"
+								class="size-7 border"
+							/>
+							<ShadcnUiDialogTitle class="text-base">
+								{{ action.title }}
+							</ShadcnUiDialogTitle>
+						</div>
 						<ShadcnUiButton
 							variant="ghost-plain"
 							class="absolute top-1/2 right-0 shrink-0 -translate-y-1/2 p-0"

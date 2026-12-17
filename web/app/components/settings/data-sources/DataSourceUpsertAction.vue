@@ -18,6 +18,12 @@ const OPENSEARCH_OPTIONAL_SETTINGS = [
 	{ name: "messageField", texts: "opensearch-message-field" },
 	{ name: "levelField", texts: "opensearch-level-field" },
 ] as const
+const ADVANCED_FIELDS = [
+	"timeField",
+	"messageField",
+	"levelField",
+	"caCertificate",
+] as const
 
 const props = defineProps<{
 	creationType?: DataSourceType
@@ -33,6 +39,9 @@ const storedSettings: Partial<DataSourceOpenSearchSettings> =
 	props.updateTarget?.settings ?? {}
 const { t } = useI18n({ useScope: "global" })
 const config = useRuntimeConfig()
+const caCertificateRejection = t(
+	"settings.action-modals.data-source-upsert.error-message.status.invalid_ca_certificate.description",
+)
 const formSchema = toTypedSchema(
 	z.object({
 		name: z
@@ -62,7 +71,15 @@ const formSchema = toTypedSchema(
 					"settings.action-modals.data-source-upsert.creds-token-field.required",
 				),
 			),
-		caCertificate: z.string().trim().max(65536).optional(),
+		caCertificate: z
+			.string()
+			.trim()
+			.max(65536)
+			.optional()
+			.refine(
+				(caCertificate) => !isRejectedCertificate(caCertificate),
+				caCertificateRejection,
+			),
 		index: z
 			.string()
 			.trim()
@@ -97,8 +114,19 @@ const form = useForm({
 })
 const loading = ref(false)
 const resetCredentials = ref<DataSourceCredentialKey[]>([])
+// the certificate and URL the server last rejected. The error stays on the
+// field until either of them changes.
+const rejectedCertificate = ref<{ caCertificate: string; url: string }>()
 const credentialsKind = ref<DataSourceCredentialsKind>(
 	props.updateTarget?.credentials?.kind ?? "basic",
+)
+// when editing, the section starts open if a field inside holds a value
+const advancedOpen = ref(
+	!isCreation.value &&
+		(!!storedSettings.timeField ||
+			!!storedSettings.messageField ||
+			!!storedSettings.levelField ||
+			!!props.updateTarget?.credentials?.configured.caCertificate),
 )
 const credentialsKindLabelId = useId()
 const credentialsKindValueId = useId()
@@ -203,6 +231,13 @@ const onSubmit = form.handleSubmit(async (values) => {
 			const statusParts = data?.code?.split(".")
 			const status =
 				statusParts && statusParts.length > 1 ? statusParts[1] : undefined
+
+			if (
+				status === DataSourceStatus.InvalidCACertificate &&
+				showCACertificateError(values)
+			) {
+				return
+			}
 
 			if (
 				status &&
@@ -333,6 +368,13 @@ const onSubmit = form.handleSubmit(async (values) => {
 				statusParts && statusParts.length > 1 ? statusParts[1] : undefined
 
 			if (
+				status === DataSourceStatus.InvalidCACertificate &&
+				showCACertificateError(values)
+			) {
+				return
+			}
+
+			if (
 				status &&
 				DataSourceErrorStatuses.map((v) => v as string).includes(status)
 			) {
@@ -386,7 +428,7 @@ const onSubmit = form.handleSubmit(async (values) => {
 	}
 
 	emit("close")
-})
+}, openAdvancedOnInvalidField)
 
 // the fields of the other authentication kind unmount and leave the form,
 // so validation never sees them. What was typed there waits here instead,
@@ -413,6 +455,47 @@ function isCredentialLocked(key: DataSourceCredentialKey): boolean {
 
 function resetCredential(key: DataSourceCredentialKey) {
 	resetCredentials.value.push(key)
+}
+
+// a field inside the closed section can't show its error, so the section
+// opens
+function openAdvancedOnInvalidField({
+	errors,
+}: {
+	errors: Partial<Record<string, string>>
+}) {
+	if (ADVANCED_FIELDS.some((field) => errors[field])) {
+		advancedOpen.value = true
+	}
+}
+
+// the field shows the rejection only while it still holds the certificate
+// that was sent. Otherwise the toast reports it.
+function showCACertificateError(values: {
+	caCertificate?: string
+	url: string
+}): boolean {
+	rejectedCertificate.value = {
+		caCertificate: values.caCertificate ?? "",
+		url: values.url,
+	}
+
+	if (!isRejectedCertificate(form.values.caCertificate?.trim())) {
+		return false
+	}
+
+	advancedOpen.value = true
+	form.setFieldError("caCertificate", caCertificateRejection)
+
+	return true
+}
+
+function isRejectedCertificate(caCertificate: string | undefined): boolean {
+	return (
+		!!rejectedCertificate.value &&
+		rejectedCertificate.value.caCertificate === (caCertificate ?? "") &&
+		rejectedCertificate.value.url === form.values.url?.trim()
+	)
 }
 
 function openSearchSettings(values: {
@@ -450,6 +533,32 @@ function credentialsKindDescriptionKey(kind: DataSourceCredentialsKind) {
 						)
 			}}
 		</ShadcnUiDialogDescription>
+		<div
+			v-if="readOnlyWarning.active"
+			class="mt-5 w-full rounded-md border border-status-warning/30 bg-status-warning/5 px-3 pt-1 pb-1.5"
+		>
+			<i18n-t
+				scope="global"
+				:keypath="`settings.action-modals.data-source-upsert.read-only-warning.${dataSourceType}`"
+				tag="div"
+				class="text-2sm leading-4"
+			>
+				<template #link>
+					<a
+						:href="readOnlyWarning.link"
+						target="_blank"
+						rel="noopener noreferrer"
+						class="link-primary"
+					>
+						{{
+							t(
+								`settings.action-modals.data-source-upsert.read-only-warning.${dataSourceType}-link`,
+							)
+						}}
+					</a>
+				</template>
+			</i18n-t>
+		</div>
 		<form
 			class="mt-5 flex w-full flex-col items-center gap-5"
 			autocomplete="off"
@@ -511,7 +620,6 @@ function credentialsKindDescriptionKey(kind: DataSourceCredentialsKind) {
 								side="bottom"
 								side-flip
 								inside-modal
-								align="end"
 							>
 								<i18n-t
 									scope="global"
@@ -628,7 +736,6 @@ function credentialsKindDescriptionKey(kind: DataSourceCredentialsKind) {
 									side="bottom"
 									side-flip
 									inside-modal
-									align="end"
 								>
 									<p>
 										{{
@@ -646,80 +753,6 @@ function credentialsKindDescriptionKey(kind: DataSourceCredentialsKind) {
 								:placeholder="
 									$t(
 										'settings.action-modals.data-source-upsert.opensearch-index-field.placeholder',
-									)
-								"
-								disable-focus-effect
-								disable-destructive-effect
-								:class="cn('h-8 text-2sm!', loading && 'pointer-events-none')"
-								v-bind="{
-									...componentField,
-								}"
-							/>
-						</ShadcnUiFormControl>
-						<ShadcnUiFormMessage class="text-2xs" />
-					</ShadcnUiFormItem>
-				</ShadcnUiFormField>
-				<ShadcnUiFormField
-					v-for="setting in OPENSEARCH_OPTIONAL_SETTINGS"
-					:key="setting.name"
-					v-slot="{ componentField }"
-					:name="setting.name"
-					class="w-full"
-				>
-					<ShadcnUiFormItem class="w-full">
-						<div class="flex items-center justify-between">
-							<ShadcnUiFormLabel disable-destructive-effect class="text-2sm">
-								<span class="flex items-center">
-									<span>
-										{{
-											$t(
-												`settings.action-modals.data-source-upsert.${setting.texts}.label`,
-											)
-										}}
-									</span>
-									<span class="ml-0.75 text-2xs text-muted-foreground">
-										{{ $t("settings.optional-label") }}
-									</span>
-								</span>
-							</ShadcnUiFormLabel>
-							<ShadcnUiPopover>
-								<ShadcnUiPopoverTrigger as-child>
-									<ShadcnUiButton
-										type="button"
-										variant="dim"
-										size="custom"
-										class="text-2xs"
-									>
-										{{
-											$t(
-												"settings.action-modals.data-source-upsert.help-button",
-											)
-										}}
-									</ShadcnUiButton>
-								</ShadcnUiPopoverTrigger>
-								<ShadcnUiPopoverContent
-									class="flex w-100 max-w-[85dvw] flex-col px-2 pt-1 pb-1.5 text-2sm leading-4.5"
-									side="bottom"
-									side-flip
-									inside-modal
-									align="end"
-								>
-									<p>
-										{{
-											$t(
-												`settings.action-modals.data-source-upsert.${setting.texts}.help`,
-											)
-										}}
-									</p>
-								</ShadcnUiPopoverContent>
-							</ShadcnUiPopover>
-						</div>
-						<ShadcnUiFormControl>
-							<ShadcnUiInput
-								type="text"
-								:placeholder="
-									$t(
-										`settings.action-modals.data-source-upsert.${setting.texts}.placeholder`,
 									)
 								"
 								disable-focus-effect
@@ -966,7 +999,6 @@ function credentialsKindDescriptionKey(kind: DataSourceCredentialsKind) {
 									side="bottom"
 									side-flip
 									inside-modal
-									align="end"
 								>
 									<p>
 										{{
@@ -1007,125 +1039,235 @@ function credentialsKindDescriptionKey(kind: DataSourceCredentialsKind) {
 					<ShadcnUiFormMessage class="text-2xs" />
 				</ShadcnUiFormItem>
 			</ShadcnUiFormField>
-			<ShadcnUiFormField
-				v-slot="{ componentField }"
-				name="caCertificate"
-				class="w-full"
+			<ShadcnUiCollapsible
+				v-model:open="advancedOpen"
+				:unmount-on-hide="false"
+				class="w-full border-y"
 			>
-				<ShadcnUiFormItem class="w-full">
-					<div class="flex items-center justify-between">
-						<ShadcnUiFormLabel disable-destructive-effect class="text-2sm">
-							<span class="flex items-center">
-								<span>
-									{{
-										$t(
-											"settings.action-modals.data-source-upsert.creds-ca-field.label",
-										)
-									}}
-								</span>
-								<span class="ml-0.75 text-2xs text-muted-foreground">
-									{{ $t("settings.optional-label") }}
-								</span>
-							</span>
-						</ShadcnUiFormLabel>
-						<div class="flex items-center gap-2">
-							<ShadcnUiButton
-								v-if="isCredentialLocked('caCertificate')"
-								type="button"
-								variant="ghost-plain-destructive"
-								size="custom"
-								class="text-2xs"
-								@click="resetCredential('caCertificate')"
+				<ShadcnUiCollapsibleTrigger
+					class="flex h-10 w-full cursor-pointer items-center justify-between text-2sm leading-none font-medium"
+				>
+					{{ $t("settings.action-modals.data-source-upsert.advanced-section") }}
+					<Icon
+						name="lucide:chevron-down"
+						:class="
+							cn(
+								'-mr-1 size-4 shrink-0 text-muted-foreground transition-[rotate] duration-200 ease-out',
+								advancedOpen && 'rotate-180',
+							)
+						"
+					/>
+				</ShadcnUiCollapsibleTrigger>
+				<ShadcnUiCollapsibleContent
+					class="overflow-hidden data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down"
+				>
+					<div class="flex flex-col gap-5 pt-1 pb-4">
+						<template v-if="isOpenSearch">
+							<ShadcnUiFormField
+								v-for="setting in OPENSEARCH_OPTIONAL_SETTINGS"
+								:key="setting.name"
+								v-slot="{ componentField }"
+								:name="setting.name"
+								class="w-full"
 							>
-								{{
-									$t("settings.action-modals.data-source-upsert.reset-button")
-								}}
-							</ShadcnUiButton>
-							<ShadcnUiPopover>
-								<ShadcnUiPopoverTrigger as-child>
-									<ShadcnUiButton
-										type="button"
-										variant="dim"
-										size="custom"
-										class="text-2xs"
+								<ShadcnUiFormItem class="w-full">
+									<div class="flex items-center justify-between">
+										<ShadcnUiFormLabel
+											disable-destructive-effect
+											class="text-2sm"
+										>
+											<span class="flex items-center">
+												<span>
+													{{
+														$t(
+															`settings.action-modals.data-source-upsert.${setting.texts}.label`,
+														)
+													}}
+												</span>
+												<span class="ml-0.75 text-2xs text-muted-foreground">
+													{{ $t("settings.optional-label") }}
+												</span>
+											</span>
+										</ShadcnUiFormLabel>
+										<ShadcnUiPopover>
+											<ShadcnUiPopoverTrigger as-child>
+												<ShadcnUiButton
+													type="button"
+													variant="dim"
+													size="custom"
+													class="text-2xs"
+												>
+													{{
+														$t(
+															"settings.action-modals.data-source-upsert.help-button",
+														)
+													}}
+												</ShadcnUiButton>
+											</ShadcnUiPopoverTrigger>
+											<ShadcnUiPopoverContent
+												class="flex w-100 max-w-[85dvw] flex-col px-2 pt-1 pb-1.5 text-2sm leading-4.5"
+												side="bottom"
+												side-flip
+												inside-modal
+											>
+												<p>
+													{{
+														$t(
+															`settings.action-modals.data-source-upsert.${setting.texts}.help`,
+														)
+													}}
+												</p>
+											</ShadcnUiPopoverContent>
+										</ShadcnUiPopover>
+									</div>
+									<ShadcnUiFormControl>
+										<ShadcnUiInput
+											type="text"
+											:placeholder="
+												$t(
+													`settings.action-modals.data-source-upsert.${setting.texts}.placeholder`,
+												)
+											"
+											disable-focus-effect
+											disable-destructive-effect
+											:class="
+												cn('h-8 text-2sm!', loading && 'pointer-events-none')
+											"
+											v-bind="{
+												...componentField,
+											}"
+										/>
+									</ShadcnUiFormControl>
+									<ShadcnUiFormMessage class="text-2xs" />
+								</ShadcnUiFormItem>
+							</ShadcnUiFormField>
+						</template>
+						<ShadcnUiFormField
+							v-slot="{ componentField }"
+							name="caCertificate"
+							class="w-full"
+						>
+							<ShadcnUiFormItem class="w-full">
+								<div class="flex items-center justify-between">
+									<ShadcnUiFormLabel
+										disable-destructive-effect
+										class="text-2sm"
 									>
-										{{
-											$t(
-												"settings.action-modals.data-source-upsert.help-button",
-											)
-										}}
-									</ShadcnUiButton>
-								</ShadcnUiPopoverTrigger>
-								<ShadcnUiPopoverContent
-									class="flex w-100 max-w-[85dvw] flex-col px-2 pt-1 pb-1.5 text-2sm leading-4.5"
-									side="bottom"
-									side-flip
-									inside-modal
-									align="end"
-								>
-									<p>
-										{{
-											$t(
-												"settings.action-modals.data-source-upsert.creds-ca-field.help",
-											)
-										}}
-									</p>
-									<i18n-t
-										v-if="dataSourceType === DataSourceType.Supabase"
-										scope="global"
-										keypath="settings.action-modals.data-source-upsert.creds-ca-field.supabase-help.steps"
-										tag="p"
-										class="mt-1.5"
-									>
-										<template #file>
-											<code class="inline-code">
+										<span class="flex items-center">
+											<span>
 												{{
 													$t(
-														"settings.action-modals.data-source-upsert.creds-ca-field.supabase-help.placeholders.file",
-													)
-												}}
-											</code>
-										</template>
-										<template #location>
-											<span class="font-semibold">
-												{{
-													$t(
-														"settings.action-modals.data-source-upsert.creds-ca-field.supabase-help.placeholders.location",
+														"settings.action-modals.data-source-upsert.creds-ca-field.label",
 													)
 												}}
 											</span>
-										</template>
-									</i18n-t>
-								</ShadcnUiPopoverContent>
-							</ShadcnUiPopover>
-						</div>
+											<span class="ml-0.75 text-2xs text-muted-foreground">
+												{{ $t("settings.optional-label") }}
+											</span>
+										</span>
+									</ShadcnUiFormLabel>
+									<div class="flex items-center gap-2">
+										<ShadcnUiButton
+											v-if="isCredentialLocked('caCertificate')"
+											type="button"
+											variant="ghost-plain-destructive"
+											size="custom"
+											class="text-2xs"
+											@click="resetCredential('caCertificate')"
+										>
+											{{
+												$t(
+													"settings.action-modals.data-source-upsert.reset-button",
+												)
+											}}
+										</ShadcnUiButton>
+										<ShadcnUiPopover>
+											<ShadcnUiPopoverTrigger as-child>
+												<ShadcnUiButton
+													type="button"
+													variant="dim"
+													size="custom"
+													class="text-2xs"
+												>
+													{{
+														$t(
+															"settings.action-modals.data-source-upsert.help-button",
+														)
+													}}
+												</ShadcnUiButton>
+											</ShadcnUiPopoverTrigger>
+											<ShadcnUiPopoverContent
+												class="flex w-100 max-w-[85dvw] flex-col px-2 pt-1 pb-1.5 text-2sm leading-4.5"
+												side="bottom"
+												side-flip
+												inside-modal
+											>
+												<p>
+													{{
+														$t(
+															"settings.action-modals.data-source-upsert.creds-ca-field.help",
+														)
+													}}
+												</p>
+												<i18n-t
+													v-if="dataSourceType === DataSourceType.Supabase"
+													scope="global"
+													keypath="settings.action-modals.data-source-upsert.creds-ca-field.supabase-help.steps"
+													tag="p"
+													class="mt-1.5"
+												>
+													<template #file>
+														<code class="inline-code">
+															{{
+																$t(
+																	"settings.action-modals.data-source-upsert.creds-ca-field.supabase-help.placeholders.file",
+																)
+															}}
+														</code>
+													</template>
+													<template #location>
+														<span class="font-semibold">
+															{{
+																$t(
+																	"settings.action-modals.data-source-upsert.creds-ca-field.supabase-help.placeholders.location",
+																)
+															}}
+														</span>
+													</template>
+												</i18n-t>
+											</ShadcnUiPopoverContent>
+										</ShadcnUiPopover>
+									</div>
+								</div>
+								<ShadcnUiFormControl>
+									<ShadcnUiTextarea
+										:disabled="isCredentialLocked('caCertificate')"
+										:placeholder="
+											isCredentialLocked('caCertificate')
+												? $t(
+														'settings.action-modals.data-source-upsert.hidden-placeholder',
+													)
+												: $t(
+														'settings.action-modals.data-source-upsert.creds-ca-field.placeholder',
+													)
+										"
+										:class="
+											cn(
+												'max-h-32 min-h-14 text-2sm focus-visible:border-input focus-visible:ring-0 md:text-2sm',
+												loading && 'pointer-events-none',
+											)
+										"
+										v-bind="{
+											...componentField,
+										}"
+									/>
+								</ShadcnUiFormControl>
+								<ShadcnUiFormMessage class="text-2xs" />
+							</ShadcnUiFormItem>
+						</ShadcnUiFormField>
 					</div>
-					<ShadcnUiFormControl>
-						<ShadcnUiTextarea
-							:disabled="isCredentialLocked('caCertificate')"
-							:placeholder="
-								isCredentialLocked('caCertificate')
-									? $t(
-											'settings.action-modals.data-source-upsert.hidden-placeholder',
-										)
-									: $t(
-											'settings.action-modals.data-source-upsert.creds-ca-field.placeholder',
-										)
-							"
-							:class="
-								cn(
-									'max-h-32 min-h-14 text-2sm focus-visible:border-input focus-visible:ring-0 md:text-2sm',
-									loading && 'pointer-events-none',
-								)
-							"
-							v-bind="{
-								...componentField,
-							}"
-						/>
-					</ShadcnUiFormControl>
-					<ShadcnUiFormMessage class="text-2xs" />
-				</ShadcnUiFormItem>
-			</ShadcnUiFormField>
+				</ShadcnUiCollapsibleContent>
+			</ShadcnUiCollapsible>
 			<div class="flex w-full gap-2">
 				<ShadcnUiButton
 					type="submit"
@@ -1150,32 +1292,6 @@ function credentialsKindDescriptionKey(kind: DataSourceCredentialsKind) {
 				>
 					{{ $t("settings.action-modals.data-source-upsert.cancel-button") }}
 				</ShadcnUiButton>
-			</div>
-			<div
-				v-if="readOnlyWarning.active"
-				class="w-full rounded-md border border-status-warning/30 bg-status-warning/5 px-3 pt-1 pb-1.5"
-			>
-				<i18n-t
-					scope="global"
-					:keypath="`settings.action-modals.data-source-upsert.read-only-warning.${dataSourceType}`"
-					tag="div"
-					class="text-2sm leading-4"
-				>
-					<template #link>
-						<a
-							:href="readOnlyWarning.link"
-							target="_blank"
-							rel="noopener noreferrer"
-							class="link-primary"
-						>
-							{{
-								t(
-									`settings.action-modals.data-source-upsert.read-only-warning.${dataSourceType}-link`,
-								)
-							}}
-						</a>
-					</template>
-				</i18n-t>
 			</div>
 		</form>
 	</div>
