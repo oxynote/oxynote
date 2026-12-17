@@ -1750,6 +1750,10 @@ func Test_LuceneStrings(t *testing.T) {
 		"Wildcard after a number":             {Query: `msg:"a b"~5$star x`, Err: assert.AnError},
 		"Word for a number":                   {Query: `msg:a^$env x`, Err: assert.AnError},
 		"Empty value for a number":            {Query: `msg:a~$empty x`, Result: `msg:a~ x`},
+		"Escape in a value for a number":      {Query: `msg:a^$slash`, Err: assert.AnError},
+		"Escaped reference for a number":      {Query: `msg:a^\$num x`, Result: `msg:a^5 x`},
+		"Empty value after many spaces":       {Query: "level:" + strings.Repeat(" ", 70) + "$empty x", Result: "level:" + strings.Repeat(" ", 70) + `"" x`},
+		"Operator after a quote in a range":   {Query: `k:[a"b TO c] $op x`, Result: `k:[a"b TO c] \OR x`},
 		"Value after an escaped sign":         {Query: `msg:a\~$star`, Result: `msg:a\~*`},
 		"Empty value after a symbol":          {Query: `x && $empty y`, Result: `x && "" y`},
 	}
@@ -1965,11 +1969,13 @@ func Test_luceneRangeEnd(t *testing.T) {
 		Query  string
 		Result int
 	}{
-		"Inclusive range":           {Query: `[a TO b] c`, Result: 7},
-		"Exclusive range":           {Query: `{a TO b} c`, Result: 7},
-		"Bracket in a quoted bound": {Query: `["a]" TO b] c`, Result: 10},
-		"No closing bracket":        {Query: `[a TO`, Result: 5},
-		"No closing quote":          {Query: `["a]`, Result: 4},
+		"Inclusive range":            {Query: `[a TO b] c`, Result: 7},
+		"Exclusive range":            {Query: `{a TO b} c`, Result: 7},
+		"Bracket in a quoted bound":  {Query: `["a]" TO b] c`, Result: 10},
+		"No closing bracket":         {Query: `[a TO`, Result: 5},
+		"No closing quote":           {Query: `["a]`, Result: 4},
+		"Quote inside a bound":       {Query: `[a"b TO c] "d]"`, Result: 9},
+		"Quoted bound after a space": {Query: `[a TO "b]"] c`, Result: 10},
 	}
 
 	for cn, c := range cc {

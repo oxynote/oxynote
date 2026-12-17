@@ -918,8 +918,15 @@ func luceneTermPart(q string, from int) (variable.String, bool) {
 
 	end := from + len(refs)
 
-	// the patterns read their whole text, so they only get its end.
-	before := q[max(0, from-_luceneLookBehind):from]
+	// the patterns read their whole text, so they only get its end. The
+	// spaces before the reference count as one, or an operator before many
+	// of them would be cut off.
+	trimmed := strings.TrimRight(q[:from], " \t\r\n\u3000")
+
+	before := trimmed[max(0, len(trimmed)-_luceneLookBehind):]
+	if len(trimmed) < from {
+		before += " "
+	}
 
 	if number := _luceneNumberStartPattern.FindStringSubmatch(before); number != nil {
 		return variable.String{
@@ -927,7 +934,9 @@ func luceneTermPart(q string, from int) (variable.String, bool) {
 			To:    end,
 			Whole: true,
 			Escape: func(v string) (string, bool) {
-				v = strings.TrimPrefix(v, `\`)
+				if refs[0] == '\\' {
+					v = v[1:]
+				}
 
 				// anything after the number would be a new term.
 				return v, _luceneNumberPattern.MatchString(number[1] + v)
@@ -996,7 +1005,7 @@ func luceneRangeParts(q string, from, to int) []variable.String {
 	var res []variable.String
 
 	for i := from; i < to; i++ {
-		if q[i] == '"' {
+		if isLuceneBoundQuote(q, i) {
 			end := min(lucenePhraseEnd(q, i), to)
 
 			res = append(res, variable.String{
@@ -1105,15 +1114,21 @@ func lucenePhraseEnd(q string, from int) int {
 // starting at q[from], or the length of q when none does.
 func luceneRangeEnd(q string, from int) int {
 	for i := from + 1; i < len(q); i++ {
-		switch q[i] {
-		case '"':
+		switch {
+		case isLuceneBoundQuote(q, i):
 			i = lucenePhraseEnd(q, i)
-		case ']', '}':
+		case q[i] == ']', q[i] == '}':
 			return i
 		}
 	}
 
 	return len(q)
+}
+
+// isLuceneBoundQuote reports whether q[i], inside a range, is a quote that
+// starts a quoted bound. A quote inside a bound is plain text.
+func isLuceneBoundQuote(q string, i int) bool {
+	return q[i] == '"' && (strings.IndexByte("[{ \t\r\n", q[i-1]) >= 0 || strings.HasSuffix(q[:i], "\u3000"))
 }
 
 // luceneRegexpEnd returns the offset after the pattern that starts with
