@@ -1065,8 +1065,8 @@ func (i *input) VariableValues(texts ...string) (map[string]string, error) {
 	return vars.Values(nil)
 }
 
-// SubstituteVariables returns the texts with the user's variables
-// substituted, escaped for the strings of the query language of ty.
+// SubstituteVariables returns the texts with the user's variables written in
+// safely for the query language of ty.
 func (i *input) SubstituteVariables(ty datasource.Type, texts ...string) ([]string, error) {
 	values, err := i.VariableValues(texts...)
 	if err != nil {

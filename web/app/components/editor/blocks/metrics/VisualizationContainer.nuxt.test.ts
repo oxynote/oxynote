@@ -515,8 +515,8 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				setResponseStatus(event, 400)
 
 				return {
-					code: "variable.unquotable_value",
-					message: "the value of $env must be a number here",
+					code: "variable.invalid_query_value",
+					message: "the value of $env must be one word or number here",
 				}
 			}
 
@@ -537,7 +537,7 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			)
 		}, WAIT_FOR_OPTIONS)
 		expect(wrapper.text()).toContain(
-			"Query 2: the value of $env must be a number here",
+			"Query 2: the value of $env must be one word or number here",
 		)
 	})
 

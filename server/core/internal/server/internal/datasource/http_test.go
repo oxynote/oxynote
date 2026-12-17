@@ -48,15 +48,11 @@ type check func(t *testing.T, db *DBMock, exec *runnerMock, vars *VariableManage
 // checks combines the provided checks into a slice.
 func checks(cc ...check) []check { return cc }
 
-// substituted returns q with the variables in vars written in raw, as an
-// SQL client receives them before it expands them itself.
+// substituted returns q with the variables in vars written in raw.
 func substituted(t *testing.T, vars map[string]string, q string) string {
 	t.Helper()
 
-	qq, err := variable.Substitute(vars, nil, q)
-	require.NoError(t, err)
-
-	return qq[0]
+	return variable.SubstituteRaw(vars, q)
 }
 
 // hasResp returns a check asserting the response code and JSON body; an
@@ -1335,19 +1331,11 @@ func Test_Handler_substitute(t *testing.T) {
 			Result:    []string{`{a="a\"b"}`},
 			Checks:    checks(wasVariableManagerFetchTreeCalled(1)),
 		},
-		"Value that cannot stand outside a string": {
+		"Value the query cannot hold": {
 			Variables: stubVariables(nil),
 			Target:    "http://test.com/?var-metric=a+or+b",
 			Type:      datasourceCore.TypePrometheus,
 			Texts:     []string{"up > $metric"},
-			Err:       assert.AnError,
-			Checks:    checks(wasVariableManagerFetchTreeCalled(1)),
-		},
-		"Value that a string cannot hold": {
-			Variables: stubVariables(nil),
-			Target:    "http://test.com/?var-metric=a%60b",
-			Type:      datasourceCore.TypePrometheus,
-			Texts:     []string{"{a=`$metric`}"},
 			Err:       assert.AnError,
 			Checks:    checks(wasVariableManagerFetchTreeCalled(1)),
 		},

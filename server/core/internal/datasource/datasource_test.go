@@ -124,31 +124,33 @@ func Test_Type_credentialsKinds(t *testing.T) {
 }
 
 func Test_Type_QueryStrings(t *testing.T) {
-	// the query tells the languages apart: single quotes open a string in
-	// PromQL and LogsQL only, and # opens a comment in all but Lucene. Each
-	// writes a value without quotes in its own way.
-	q := "\"$v\" '$v' # \"$v\"\n$v"
-	values := map[string]string{"v": `a'b"c`}
+	t.Parallel()
 
 	cc := map[string]struct {
 		Type   Type
+		Query  string
 		Result string
 		Err    error
 	}{
-		"Unknown type":    {Type: "graphite", Result: `"a'b"c" 'a'b"c' # "a'b"c"` + "\n" + `a'b"c`},
-		"PostgreSQL":      {Type: TypePostgreSQL, Result: `"a'b"c" 'a'b"c' # "a'b"c"` + "\n" + `a'b"c`},
-		"Prometheus":      {Type: TypePrometheus, Result: `"a'b\"c" 'a\'b"c' # "a'b"c"` + "\n" + `{__name__="a'b\"c"}`},
-		"VictoriaMetrics": {Type: TypeVictoriaMetrics, Result: `"a'b\"c" 'a\'b"c' # "a'b"c"` + "\n" + `a\u0027b\u0022c`},
-		"Loki":            {Type: TypeLoki, Err: assert.AnError},
-		"VictoriaLogs":    {Type: TypeVictoriaLogs, Result: `"a'b\"c" 'a\'b"c' # "a'b"c"` + "\n" + `"a'b\"c"`},
-		"OpenSearch":      {Type: TypeOpenSearch, Result: `"a'b\"c" 'a'b\"c' # "a'b\"c"` + "\n" + `a'b\"c`},
+		"Unknown type":    {Type: "graphite", Query: "$v", Result: `a'b"c`},
+		"PostgreSQL":      {Type: TypePostgreSQL, Query: "$v", Result: `a'b"c`},
+		"Supabase":        {Type: TypeSupabase, Query: "$v", Result: `a'b"c`},
+		"MariaDB":         {Type: TypeMariaDB, Query: "$v", Result: `a'b"c`},
+		"MySQL":           {Type: TypeMySQL, Query: "$v", Result: `a'b"c`},
+		"Prometheus":      {Type: TypePrometheus, Query: `'$v'`, Result: `'a\'b"c'`},
+		"VictoriaMetrics": {Type: TypeVictoriaMetrics, Query: `'$v'`, Result: `'a\'b"c'`},
+		// single quotes open a string in PromQL, but not in LogQL.
+		"Loki":                  {Type: TypeLoki, Query: `"$v"`, Result: `"a'b\"c"`},
+		"Loki without a string": {Type: TypeLoki, Query: `'$v'`, Err: assert.AnError},
+		"VictoriaLogs":          {Type: TypeVictoriaLogs, Query: `"$v"`, Result: `"a'b\"c"`},
+		"OpenSearch":            {Type: TypeOpenSearch, Query: "$v", Result: `a'b\"c`},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			res, err := variable.Substitute(values, c.Type.QueryStrings(), q)
+			res, err := variable.Substitute(map[string]string{"v": `a'b"c`}, c.Type.QueryStrings(), c.Query)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

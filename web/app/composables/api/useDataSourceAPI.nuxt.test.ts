@@ -669,7 +669,7 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			{ name: "a query error", code: "query.error" },
 			{
 				name: "a variable the query cannot hold",
-				code: "variable.unquotable_value",
+				code: "variable.invalid_query_value",
 			},
 		])(
 			"returns a query-error result when the api reports $name",

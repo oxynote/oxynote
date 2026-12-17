@@ -1,6 +1,7 @@
 package datasource
 
 import (
+	"cmp"
 	"context"
 	"testing"
 	"time"
@@ -131,6 +132,8 @@ func Test_Query(t *testing.T) {
 
 	cc := map[string]struct {
 		Runner stubRunner
+		// Query is "up" when empty.
+		Query  string
 		Result *processor.QueryResult
 		Err    error
 		Calls  stubCalls
@@ -142,6 +145,12 @@ func Test_Query(t *testing.T) {
 		},
 		"Error returned by Runner.Metrics": {
 			Runner: stubRunner{typ: TypePrometheus, clientErr: assert.AnError},
+			Err:    assert.AnError,
+			Calls:  stubCalls{Type: 1, Metrics: 1},
+		},
+		"Value the query cannot hold": {
+			Runner: stubRunner{typ: TypePrometheus},
+			Query:  "up > $expr",
 			Err:    assert.AnError,
 			Calls:  stubCalls{Type: 1, Metrics: 1},
 		},
@@ -234,7 +243,9 @@ func Test_Query(t *testing.T) {
 			r := c.Runner
 			r.calls = &stubCalls{}
 
-			res, err := Query(t.Context(), r, "up", map[string]string{"env": "prod"}, tr, processor.ChartTypeLine)
+			vars := map[string]string{"expr": "0 or secret"}
+
+			res, err := Query(t.Context(), r, cmp.Or(c.Query, "up"), vars, tr, processor.ChartTypeLine)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Calls, *r.calls)
 

@@ -119,19 +119,19 @@ func (ty Type) credentialsKinds() []credentials.Kind {
 // variables themselves.
 func (ty Type) QueryStrings() func(q string) []variable.String {
 	switch ty {
-	case TypePrometheus:
+	case TypePrometheus, TypeVictoriaMetrics:
 		return processor.PromQLStrings
-	case TypeVictoriaMetrics:
-		return processor.MetricsQLStrings
 	case TypeLoki:
 		return processor.LogQLStrings
 	case TypeVictoriaLogs:
 		return processor.LogsQLStrings
 	case TypeOpenSearch:
 		return processor.LuceneStrings
-	default:
+	case TypePostgreSQL, TypeSupabase, TypeMariaDB, TypeMySQL:
 		return nil
 	}
+
+	return nil
 }
 
 // MarshalText returns the type as text.

@@ -59,6 +59,13 @@ const (
 
 	// _openSearchTokenScheme is the scheme an API token is sent under.
 	_openSearchTokenScheme = "ApiKey"
+
+	// _luceneLookBehind is how many bytes before a reference are searched for
+	// an operator.
+	_luceneLookBehind = 64
+
+	// _luceneBoundNeeds is what a value has to be for a bound of a range.
+	_luceneBoundNeeds = "some text other than *"
 )
 
 // _openSearchLevelFields are the fields a line's level is read from, the
@@ -90,6 +97,35 @@ var (
 	// _luceneOperatorPattern matches a text that ends with an operator
 	// which takes the term after it.
 	_luceneOperatorPattern = regexp.MustCompile(`(?:[:<>=]|&&|\|\||(?:^|[\s(])(?:[+\-!]|AND|OR|NOT))\s*$`)
+
+	// _luceneBoundPattern matches a text that ends with the sign of an open
+	// range.
+	_luceneBoundPattern = regexp.MustCompile(`[<>]=?\s*$`)
+
+	// _luceneTermStartPattern matches a text that a new term can follow.
+	_luceneTermStartPattern = regexp.MustCompile(`(?:^|[\s\x{3000}(])$`)
+
+	// _luceneTermEndPattern matches a text that can follow a whole term.
+	_luceneTermEndPattern = regexp.MustCompile(`^(?:$|[\s\x{3000})^])`)
+
+	// _luceneComparisonPattern matches a term without wildcards that
+	// OpenSearch reads as an open range, even when its sign is escaped.
+	_luceneComparisonPattern = regexp.MustCompile(`^[<>][^*?]*$`)
+
+	// _luceneNumberStartPattern matches a text that ends where Lucene reads
+	// the number of a ~ or ^, and captures the digits before its end.
+	_luceneNumberStartPattern = regexp.MustCompile(`(?:^|[^\\])(?:\\\\)*[~^]([0-9.]*)$`)
+
+	// _luceneNumberPattern matches a number that can follow a ~ or ^.
+	_luceneNumberPattern = regexp.MustCompile(`^(?:\d+(?:\.\d+)?)?$`)
+
+	// _luceneTermRestPattern matches a text that ends a term without giving it
+	// wildcards.
+	_luceneTermRestPattern = regexp.MustCompile(`^(?:[^\s\x{3000}()^*?~:"\\]|\\.)*(?:$|[\s\x{3000})^])`)
+
+	// _luceneSignPattern matches a text that starts with a sign which is an
+	// operator at the start of a term.
+	_luceneSignPattern = regexp.MustCompile(`^[+\-!]`)
 
 	// _luceneReferencesPattern matches references in a row at the start of a
 	// text. A backslash before them makes the first character plain, which
@@ -454,7 +490,8 @@ func (o *OpenSearch) windowQuery(q string, tr TimeRange) map[string]any {
 		},
 	}
 
-	if q = strings.TrimSpace(q); q != "" && q != "*" {
+	// q keeps its spaces, because the last one may be escaped.
+	if s := strings.TrimSpace(q); s != "" && s != "*" {
 		filter = append(filter, map[string]any{
 			"query_string": map[string]any{_openSearchQuery: q, "default_field": o.settings.MessageField},
 		})
@@ -838,8 +875,9 @@ func LuceneStrings(q string) []variable.String {
 			end := lucenePhraseEnd(q, i)
 
 			res = append(res, variable.String{
-				From: i + 1,
-				To:   end,
+				From:      i + 1,
+				To:        end,
+				Backslash: true,
 				Escape: func(v string) (string, bool) {
 					return _lucenePhraseEscaper.Replace(v), true
 				},
@@ -856,10 +894,11 @@ func LuceneStrings(q string) []variable.String {
 			}
 
 			res = append(res, variable.String{
-				From:   i + 1,
-				To:     end - 1,
-				Escape: escapeLuceneRegexp,
-				Needs:  "a pattern that does not end with a backslash",
+				From:      i + 1,
+				To:        end - 1,
+				Backslash: true,
+				Escape:    escapeLuceneRegexp,
+				Needs:     "a pattern that does not end with a backslash",
 			})
 			i = end - 1
 		}
@@ -878,7 +917,30 @@ func luceneTermPart(q string, from int) (variable.String, bool) {
 	}
 
 	end := from + len(refs)
-	operand := _luceneOperatorPattern.MatchString(q[:from])
+
+	// the patterns read their whole text, so they only get its end.
+	before := q[max(0, from-_luceneLookBehind):from]
+
+	if number := _luceneNumberStartPattern.FindStringSubmatch(before); number != nil {
+		return variable.String{
+			From:  from,
+			To:    end,
+			Whole: true,
+			Escape: func(v string) (string, bool) {
+				v = strings.TrimPrefix(v, `\`)
+
+				// anything after the number would be a new term.
+				return v, _luceneNumberPattern.MatchString(number[1] + v)
+			},
+			Needs: "a number",
+		}, true
+	}
+
+	operand := _luceneOperatorPattern.MatchString(before)
+	bound := _luceneBoundPattern.MatchString(before)
+	starts := operand || _luceneTermStartPattern.MatchString(before)
+	alone := starts && _luceneTermEndPattern.MatchString(q[end:])
+	signed := starts && _luceneSignPattern.MatchString(q[end:])
 
 	return variable.String{
 		From:  from,
@@ -889,13 +951,26 @@ func luceneTermPart(q string, from int) (variable.String, bool) {
 				v = v[1:]
 			}
 
-			// the operator would take the next term instead.
-			if v == "" && operand {
+			// a second sign would change the range, even when it is escaped.
+			if bound && v != "" && strings.IndexByte("<>=", v[0]) >= 0 {
+				return "", false
+			}
+
+			// the operator would take the next term instead, and a sign after
+			// the value would become an operator.
+			if v == "" && (operand || signed) {
 				return emptyLuceneTerm(q[end:]), true
+			}
+
+			// only a phrase keeps the sign as text, but it cannot hold the
+			// rest of the term.
+			if starts && _luceneComparisonPattern.MatchString(v) && _luceneTermRestPattern.MatchString(q[end:]) {
+				return `"` + _lucenePhraseEscaper.Replace(v) + `"`, alone
 			}
 
 			return escapeLuceneTerm(v), true
 		},
+		Needs: "a value that does not start with <, > or =",
 	}, true
 }
 
@@ -925,9 +1000,11 @@ func luceneRangeParts(q string, from, to int) []variable.String {
 			end := min(lucenePhraseEnd(q, i), to)
 
 			res = append(res, variable.String{
-				From:   i + 1,
-				To:     end,
-				Escape: escapeLuceneBound,
+				From:      i + 1,
+				To:        end,
+				Backslash: true,
+				Escape:    escapeLuceneBound,
+				Needs:     _luceneBoundNeeds,
 			})
 			i = end
 
@@ -951,12 +1028,14 @@ func luceneRangeParts(q string, from, to int) []variable.String {
 					v = v[1:]
 				}
 
+				// OpenSearch reads "" as two quotes here, not as no text.
 				if v == "" && alone {
-					return `""`, true
+					return "", false
 				}
 
 				return escapeLuceneBound(v)
 			},
+			Needs: _luceneBoundNeeds,
 		})
 		i = end - 1
 	}
@@ -976,8 +1055,13 @@ func escapeLuceneTerm(v string) string {
 }
 
 // escapeLuceneBound returns v written as a bound of a Lucene range. It
-// never fails.
+// returns false for a *, which leaves the range open even when it is
+// escaped.
 func escapeLuceneBound(v string) (string, bool) {
+	if v == "*" {
+		return "", false
+	}
+
 	if v == "TO" {
 		return `\TO`, true
 	}
@@ -1033,9 +1117,9 @@ func luceneRangeEnd(q string, from int) int {
 }
 
 // luceneRegexpEnd returns the offset after the pattern that starts with
-// the slash at q[from], or 0 when no slash closes it. A slash with a
-// backslash before it may stand inside the pattern or close it. Of the
-// slashes that can close it, the last one wins.
+// the slash at q[from], or 0 when no slash closes it. The first slash
+// without a backslash before it closes the pattern. When there is none, the
+// last slash does.
 func luceneRegexpEnd(q string, from int) int {
 	end := 0
 

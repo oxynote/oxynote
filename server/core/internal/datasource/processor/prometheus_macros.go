@@ -12,8 +12,10 @@ import (
 const _rateIntervalFactor = 4
 
 // _prometheusMacroPattern matches a global macro, $__name or ${__...}, as a
-// whole, so $__interval_ms is never $__interval followed by _ms.
-var _prometheusMacroPattern = regexp.MustCompile(`\$__\w+|\$\{__[^}]*\}`)
+// whole, so $__interval_ms is never $__interval followed by _ms. A braced
+// macro holds no quote, or one in a variable's value could reach past the
+// string around it.
+var _prometheusMacroPattern = regexp.MustCompile(`\$__\w+|\$\{__[^{}"'\x60\\\n]*\}`)
 
 // ProcessPrometheusQuery returns q with its global macros replaced by their
 // values over tr. A name no macro has stays as written, for Prometheus to

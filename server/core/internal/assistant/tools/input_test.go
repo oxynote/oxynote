@@ -3454,7 +3454,7 @@ func Test_input_SubstituteVariables(t *testing.T) {
 			Type:   datasource.TypeLoki,
 			Texts:  []string{"{region=\"$region\"} # \"$region"},
 			Calls:  1,
-			Result: []string{"{region=\"eu-west-1\"} # \"eu-west-1"},
+			Result: []string{"{region=\"eu-west-1\"} # \" "},
 		},
 	}
 

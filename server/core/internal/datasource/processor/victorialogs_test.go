@@ -1428,21 +1428,48 @@ func uniqueTimeCorpusLine(t *testing.T) corpusLine {
 func Test_LogsQLStrings(t *testing.T) {
 	t.Parallel()
 
-	values := map[string]string{"v": "a\"b'c\\d\ne", "w": "prod", "two": "prod eu", "num": "5"}
+	values := map[string]string{
+		"v":     "a\"b'c\\d\ne",
+		"w":     "prod",
+		"two":   "prod eu",
+		"num":   "5",
+		"minus": "-",
+		"empty": "",
+		"o":     "o",
+		"r":     "r",
+	}
 
 	cc := map[string]struct {
 		Query  string
 		Result string
+		Err    error
 	}{
-		"Value outside a string": {Query: `a:$v x`, Result: `a:"a\"b'c\\d\ne" x`},
-		"Value inside a token":   {Query: `a:api-$two/x* b`, Result: `a:"api-prod eu/x"* b`},
-		"Two values in a token":  {Query: `a:$two$w`, Result: `a:"prod euprod"`},
-		"Comment after a value":  {Query: "a:$two # $two\nb", Result: "a:\"prod eu\" # prod eu\nb"},
-		"Arithmetic":             {Query: `* | math a/$num-$num as b`, Result: `* | math a/5-5 as b`},
-		"Value in double quotes": {Query: `a:"$v"`, Result: `a:"a\"b'c\\d\ne"`},
-		"Value in single quotes": {Query: `a:'$v'`, Result: `a:'a"b\'c\\d\ne'`},
-		"Value in backticks":     {Query: "a:`$v`", Result: "a:`" + values["v"] + "`"},
-		"Quote in a comment":     {Query: "error # don't\n| filter a:\"$v\"", Result: "error # don't\n| filter a:\"a\\\"b'c\\\\d\\ne\""},
+		"Word outside a string":      {Query: `a:$w x`, Result: `a:prod x`},
+		"Two words outside a string": {Query: `a:$two x`, Err: assert.AnError},
+		"Word inside a token":        {Query: `a:api-$w/x* b`, Result: `a:api-prod/x* b`},
+		"Two values in a word":       {Query: `a:$w$num`, Result: `a:prod5`},
+		"Two values that join words": {Query: `a $o$r b`, Err: assert.AnError},
+		"Values around a colon":      {Query: `a:$w:$num`, Result: `a:prod:5`},
+		"Filter in a list":           {Query: `a:in(b:$w | fields a)`, Result: `a:in(b:prod | fields a)`},
+		"Comment after a value":      {Query: "a:$w # $two\nb", Result: "a:prod #  \nb"},
+		"Operator in a string":       {Query: `"[a:" $w:b`, Result: `"[a:" prod:b`},
+		"Pipe in a string":           {Query: `"| math " a-$w`, Result: `"| math " a-prod`},
+		"Arithmetic":                 {Query: `* | math a/$num-$num as b`, Result: `* | math a/5-5 as b`},
+		"Value in double quotes":     {Query: `a:"$v"`, Result: `a:"a\"b'c\\d\ne"`},
+		"Value in single quotes":     {Query: `a:'$v'`, Result: `a:'a"b\'c\\d\ne'`},
+		"Value in backticks":         {Query: "a:`$v`", Result: "a:`" + values["v"] + "`"},
+		"Number in quotes":           {Query: `a:>"$num"`, Result: `a:>"5"`},
+		"Minus in quotes":            {Query: `a:="$minus"`, Result: `a:="-"`},
+		"Minus for a number":         {Query: `a:>= "$minus"`, Err: assert.AnError},
+		"Minus in a range":           {Query: "a:range(1, `$minus`)", Err: assert.AnError},
+		"Minus before no value":      {Query: `a:>"-$empty"`, Err: assert.AnError},
+		"Minus before a value":       {Query: `a:>"-$num"`, Result: `a:>"-5"`},
+		"No value for a number":      {Query: `a:>"$empty"`, Result: `a:>""`},
+		"Longest query":              {Query: "$w" + strings.Repeat(" ", _victoriaLogsMaxQueryLen-2), Result: "prod" + strings.Repeat(" ", _victoriaLogsMaxQueryLen-2)},
+		"Query that is too long":     {Query: "$w" + strings.Repeat(" ", _victoriaLogsMaxQueryLen-1), Err: assert.AnError},
+		"Long query with a string":   {Query: `"$w"` + strings.Repeat(" ", _victoriaLogsMaxQueryLen), Err: assert.AnError},
+		"Long query with no value":   {Query: "$x" + strings.Repeat(" ", _victoriaLogsMaxQueryLen), Result: "$x" + strings.Repeat(" ", _victoriaLogsMaxQueryLen)},
+		"Quote in a comment":         {Query: "error # don't\n| filter a:\"$v\"", Result: "error # don't\n| filter a:\"a\\\"b'c\\\\d\\ne\""},
 	}
 
 	for cn, c := range cc {
@@ -1450,40 +1477,41 @@ func Test_LogsQLStrings(t *testing.T) {
 			t.Parallel()
 
 			res, err := variable.Substitute(values, LogsQLStrings, c.Query)
-			require.NoError(t, err)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
 			assert.Equal(t, []string{c.Result}, res)
 		})
 	}
-}
 
-func Test_logsQLTokenBounds(t *testing.T) {
-	t.Parallel()
-
-	cc := map[string]struct {
-		Query string
-		At    int
-		From  int
-		To    int
-	}{
-		"Reference on its own": {Query: "a:$b c", At: 2, From: 2, To: 4},
-		"Reference in a word":  {Query: "a:b-$c.d/e c", At: 4, From: 2, To: 10},
-		"Letter of two bytes":  {Query: "é$b", At: 2, From: 0, To: 4},
-		"Minus that negates":   {Query: "a -$b", At: 3, From: 3, To: 5},
-		"Minus at the start":   {Query: "-$b", At: 1, From: 1, To: 3},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
+	for _, v := range _victoriaLogsVersions {
+		t.Run(v, func(t *testing.T) {
 			t.Parallel()
 
-			from, to := logsQLTokenBounds(c.Query, c.At)
-			assert.Equal(t, c.From, from)
-			assert.Equal(t, c.To, to)
+			for _, q := range []string{`level:="$v"`, `level:='$v'`, `level:in("$v")`} {
+				assertOddLevels(t, q, LogsQLStrings, prepVictoriaLogs(t, v).Logs)
+			}
+
+			for q, value := range map[string]string{
+				`_time:<$v`:      "now-30m",
+				`level:$v`:       "err*",
+				`level:re("$v")`: "err.*",
+			} {
+				qq, err := variable.Substitute(map[string]string{"v": value}, LogsQLStrings, q)
+				require.NoError(t, err)
+
+				res, err := prepVictoriaLogs(t, v).Logs(t.Context(), qq[0], _logsWindow, LogsPage{Limit: 1})
+				require.NoError(t, err, qq[0])
+				assert.NotEmpty(t, res.Lines, qq[0])
+			}
 		})
 	}
 }
 
-func Test_logsQLToken(t *testing.T) {
+func Test_logsQLWord(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
@@ -1493,42 +1521,62 @@ func Test_logsQLToken(t *testing.T) {
 		Result string
 		OK     bool
 	}{
-		"Two words for a field":          {Value: "prod eu", Before: "level:", After: " x", Result: `"prod eu"`, OK: true},
-		"Two words on their own":         {Value: "prod eu", Result: `"prod eu"`, OK: true},
-		"Two words as a field":           {Value: "prod eu", After: ":x", Result: `"prod eu"`, OK: true},
-		"Two words in a list":            {Value: "prod eu", Before: "a:in(x,", After: ")", Result: `"prod eu"`, OK: true},
-		"Two words after a minus":        {Value: "prod eu", Before: "x -", Result: `"prod eu"`, OK: true},
-		"Word for a field":               {Value: "prod", Before: "level:=", Result: `"prod"`, OK: true},
-		"Word in a pipe":                 {Value: "desc", Before: "* | sort by (a) ", Result: "desc", OK: true},
-		"Two words as a function":        {Value: "prod eu", Before: "* | stats ", After: "(x)", Result: "prod eu"},
-		"Arithmetic":                     {Value: "a/2+1", Before: "* | math ", After: " as b", Result: "a/2+1", OK: true},
-		"Name of a function":             {Value: "count", Before: "* | stats ", After: "() x", Result: "count", OK: true},
-		"Reserved word":                  {Value: "in", Before: "a ", After: " b", Result: `"in"`, OK: true},
-		"Reserved word as a function":    {Value: "contains_all", Before: "a ", After: "(b)", Result: "contains_all", OK: true},
-		"Reserved word before a list":    {Value: "in", Before: "{a ", After: ` ("b")}`, Result: "in", OK: true},
-		"Reserved word inside a token":   {Value: "api-in", Before: "a ", Result: "api-in", OK: true},
-		"Logical word":                   {Value: "OR", Before: "a ", After: " b", Result: `"OR"`, OK: true},
-		"Logical word as a function":     {Value: "not", Before: "a ", After: "(b)", Result: "not"},
-		"Negative number for a field":    {Value: "-5", Before: "n:", Result: `"-5"`, OK: true},
-		"Negative number on its own":     {Value: "-5", Before: "a ", Result: `"-5"`, OK: true},
-		"Any value":                      {Value: "*", Before: "level:", Result: "*", OK: true},
-		"Any value after an equals sign": {Value: "*", Before: "level:=", Result: `""*`, OK: true},
-		"Prefix":                         {Value: "prod e*", Before: "level:", Result: `"prod e"*`, OK: true},
-		"Substring":                      {Value: "*od e*", Before: "level:", Result: `*"od e"*`, OK: true},
-		"Star inside a value":            {Value: "a*b", Before: "level:", Result: `"a*b"`, OK: true},
-		"Regular expression":             {Value: "a|b.*", Before: "level:~", Result: `"a|b.*"`, OK: true},
-		"Empty for a field":              {Before: "level:", After: " x", Result: `""`, OK: true},
-		"Empty after a logical word":     {Before: "a AND not ", After: " x", Result: `""`, OK: true},
-		"Empty on its own":               {Before: "level:error ", OK: true},
+		"Word":                         {Value: "prod", Before: "level:", After: " x", Result: "prod", OK: true},
+		"Word with signs":              {Value: "api-1/x+y.z", Before: "a ", Result: "api-1/x+y.z", OK: true},
+		"Letters of other alphabets":   {Value: "šū", Result: "šū", OK: true},
+		"Two words":                    {Value: "prod eu", Before: "level:"},
+		"Quote":                        {Value: `a"`, Before: "level:"},
+		"Pipe":                         {Value: "a|b", Before: "level:"},
+		"Logical word":                 {Value: "OR", Before: "a ", After: " b"},
+		"Logical word after a colon":   {Value: "not", Before: "state:", After: " b"},
+		"Logical word for a field":     {Value: "OR", Before: "state:=", Result: "OR", OK: true},
+		"Address for a field":          {Value: "10.0.0.1:80", Before: "addr:=", Result: "10.0.0.1:80", OK: true},
+		"Address in a URL":             {Value: "a:80", Before: "url:http://", After: "/x", Result: "a:80", OK: true},
+		"Time in a range":              {Value: "2026-01-01T10:00:00Z", Before: "_time:[now-1d, ", After: "]", Result: "2026-01-01T10:00:00Z", OK: true},
+		"Filter on its own":            {Value: "level:error", Before: "a "},
+		"Filter in a list":             {Value: "level:error", Before: "a:in(", After: " | fields a)"},
+		"Colon at the end":             {Value: "a:", Before: "level:"},
+		"Minus on its own":             {Value: "-a", Before: "b "},
+		"Minus after a colon":          {Value: "-5", Before: "n:"},
+		"Negative number":              {Value: "-5", Before: "n:>", Result: "-5", OK: true},
+		"Negative number in a range":   {Value: "-5", Before: "n:range(", After: ", 5)", Result: "-5", OK: true},
+		"Any value":                    {Value: "*", Before: "level:", Result: "*", OK: true},
+		"Prefix":                       {Value: "err*", Before: "level:", Result: "err*", OK: true},
+		"Substring":                    {Value: "*rr*", Before: "level:", Result: "*rr*", OK: true},
+		"Suffix":                       {Value: "*or", Before: "level:"},
+		"Star inside a word":           {Value: "a*b", Before: "level:"},
+		"Prefix before more text":      {Value: "err*", Before: "level:", After: "-x"},
+		"Substring after more text":    {Value: "*rr*", Before: "level:x-"},
+		"Word before a group":          {Value: "error", Before: "level:", After: " (b)", Result: "error", OK: true},
+		"Function before a group":      {Value: "I", Before: "level:", After: " (b)"},
+		"Function with more text":      {Value: "in-progress", Before: "level:", After: " (b)"},
+		"Long function before a group": {Value: "ipv4_range", Before: "a ", After: "\n(b)"},
+		"Time in an open range":        {Value: "2026-01-01T10:00:00Z", Before: "_time:(now-1d, ", After: "]", Result: "2026-01-01T10:00:00Z", OK: true},
+		"Filter in a group":            {Value: "level:error", Before: "a_time:(", After: ")"},
+		"Word of a field before one":   {Value: "i", Before: "level:=", After: " (b)", Result: "i", OK: true},
+		"Name of a function":           {Value: "count", Before: "* | stats ", After: "() x", Result: "count", OK: true},
+		"Name in a math pipe":          {Value: "bytes", Before: "* | math a / ", After: " as b", Result: "bytes", OK: true},
+		"Number in a math pipe":        {Value: "-1.5", Before: "* | math a / ", After: " as b", Result: "-1.5", OK: true},
+		"Operator in a math pipe":      {Value: "1-n", Before: "* | math a / ", After: " as b"},
+		"Operator after a math pipe":   {Value: "api-1", Before: "* | math a / b as c | filter ", Result: "api-1", OK: true},
+		"Empty for a field":            {Before: "level:", After: " x", Result: `""`, OK: true},
+		"Empty after a logical word":   {Before: "a AND not ", After: " x", Result: `""`, OK: true},
+		"Empty on its own":             {Before: "level:error ", OK: true},
+		"Empty inside a word":          {Before: "a-", After: "-b", OK: true},
+		"Empty before a minus":         {Before: "a ", After: "-b"},
+		"Empty for a field and a sign": {Before: "a:", After: "-b"},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			res, ok := logsQLToken(c.Value, c.Before, c.After)
+			res, ok := logsQLWord(c.Value, c.Before, c.After)
 			assert.Equal(t, c.OK, ok)
-			assert.Equal(t, c.Result, res)
+
+			if ok {
+				assert.Equal(t, c.Result, res)
+			}
 		})
 	}
 }

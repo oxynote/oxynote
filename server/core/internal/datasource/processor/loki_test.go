@@ -36,6 +36,12 @@ var (
 
 	// _logsWindow is the hour the corpus spans.
 	_logsWindow TimeRange
+
+	// _oddLevels are levels with characters or words that the query
+	// languages read as syntax.
+	_oddLevels = []string{
+		"prod eu", "<none>", ">=5", `a"b\c`, "a'b", "a\nb", "a#b", "a:b", "(a]", "{a}", "a|b", "a,b", "-5", "/a/", "AND", "or", "TO", "in",
+	}
 )
 
 // corpusLine is one line of the shared logs corpus.
@@ -118,6 +124,49 @@ func newLogsCorpus(base time.Time) []corpusLine {
 	lines[4000].Message = strings.Repeat("x", 20480)
 
 	return lines
+}
+
+// newOddLevelLines returns one line for each odd level, from base on.
+func newOddLevelLines(base time.Time) []corpusLine {
+	lines := make([]corpusLine, len(_oddLevels))
+
+	for i, level := range _oddLevels {
+		lines[i] = corpusLine{
+			Seq:     len(_logsCorpus) + i,
+			Time:    base.Add(time.Duration(i) * time.Second),
+			Service: "checkout",
+			Level:   level,
+			Message: "odd " + level + " level",
+		}
+	}
+
+	return lines
+}
+
+// assertOddLevels checks for each odd level that q, a query that names it
+// as $v, finds the line of that level and no other.
+func assertOddLevels(
+	t *testing.T,
+	q string,
+	quoted func(q string) []variable.String,
+	logs func(ctx context.Context, q string, tr TimeRange, page LogsPage) (*LogsResult, error),
+) {
+	t.Helper()
+
+	tr := TimeRange{
+		From: _logsWindow.To,
+		To:   _logsWindow.To.Add(time.Hour),
+	}
+
+	for _, level := range _oddLevels {
+		qq, err := variable.Substitute(map[string]string{"v": level}, quoted, q)
+		require.NoError(t, err, level)
+
+		res, err := logs(t.Context(), qq[0], tr, LogsPage{Limit: 10})
+		require.NoError(t, err, qq[0])
+		require.Len(t, res.Lines, 1, qq[0])
+		assert.Equal(t, "odd "+level+" level", res.Lines[0].Line, qq[0])
+	}
 }
 
 // corpusLevel draws a level: 70% info, 10% debug, 12% warn, 8% error.
@@ -1240,41 +1289,21 @@ func Test_createLokiWindowParams(t *testing.T) {
 func Test_LogQLStrings(t *testing.T) {
 	t.Parallel()
 
-	values := map[string]string{"v": "a\"b'c\\d\ne", "label": "app", "dur": "5m", "two": "app or b", "num": "5", "class": "5xx", "none": ""}
+	values := map[string]string{"v": "a\"b'c\\d\ne", "label": "app", "dur": "5m", "two": "app or b"}
 
 	cc := map[string]struct {
 		Query  string
 		Result string
 		Err    error
 	}{
-		"Name and duration":                {Query: `sum by ($label) (rate({$label="x"}[$dur]))`, Result: `sum by (app) (rate({app="x"}[5m]))`},
-		"Duration placeholder":             {Query: `rate({a="x"}[$__range]) > $num`, Result: `rate({a="x"}[$__range]) > 5`},
-		"Value in a selector":              {Query: `{a=$two, b=~$num, c!=$none}`, Result: `{a="app or b", b=~"5", c!=""}`},
-		"Value of a label filter":          {Query: `{a="x"} | b=$two or c!=$num or d=$dur`, Result: `{a="x"} | b="app or b" or c!=5 or d=5m`},
-		"Status class":                     {Query: `{a="x"} | status=$class`, Result: `{a="x"} | status="5xx"`},
-		"Value of a line filter":           {Query: `{a="x"} != $num |= $two !~ $label |> $two`, Result: `{a="x"} != "5" |= "app or b" !~ "app" |> "app or b"`},
-		"Other text of a line filter":      {Query: `{a="x"} |= "y" or $two or $label != $num`, Result: `{a="x"} |= "y" or "app or b" or "app" != "5"`},
-		"Line filter after another":        {Query: `{a="x"} |= $two != $num !~ "y" != $label or ip($label) or $num`, Result: `{a="x"} |= "app or b" != "5" !~ "y" != "app" or ip("app") or "5"`},
-		"Line filter after a stage":        {Query: `{a="x"} | json != $num | label_format b=c != $label | decolorize != "y" or $num`, Result: `{a="x"} | json != "5" | label_format b=c != "app" | decolorize != "y" or "5"`},
-		"Line filter after a label filter": {Query: `{a="x"} | b=5 != $num | (b=$num) != $num | b=ip("y") != $num`, Result: `{a="x"} | b=5 != "5" | (b=5) != "5" | b=ip("y") != "5"`},
-		"Dropped label":                    {Query: `{a="x"} | drop b=$num, c!=$num | keep b=$num`, Result: `{a="x"} | drop b="5", c!="5" | keep b="5"`},
-		"Comparison after a stage":         {Query: `sum(rate({a="x"} | json | label_format b=c [5m])) == $num != $num`, Result: `sum(rate({a="x"} | json | label_format b=c [5m])) == 5 != 5`},
-		"Comment before a value":           {Query: "{a=\"x\"} |= # it's >\n$label # $two", Result: "{a=\"x\"} |= # it's >\n\"app\" # app or b"},
-		"Comment before an operator":       {Query: "{a=\"x\"} |= \"y\" or $label # $two\n!= $num", Result: "{a=\"x\"} |= \"y\" or \"app\" # app or b\n!= \"5\""},
-		"Other label filter":               {Query: `{a="x"} | b!="y" or $label="z"`, Result: `{a="x"} | b!="y" or app="z"`},
-		"Text of a stage":                  {Query: `{a="x"} |= ip($two) | line_format $two | regexp $label`, Result: `{a="x"} |= ip("app or b") | line_format "app or b" | regexp "app"`},
-		"Renamed label":                    {Query: `{a="x"} | label_format b=$label, c="|", d=$two`, Result: `{a="x"} | label_format b=app, c="|", d="app or b"`},
-		"Label read from a line":           {Query: `{a="x"} | logfmt b=$num | c=$num`, Result: `{a="x"} | logfmt b="5" | c=5`},
-		"Comparison with a number":         {Query: `sum(rate({a="x"}[5m])) != $num`, Result: `sum(rate({a="x"}[5m])) != 5`},
-		"Empty grouping":                   {Query: `sum by ($none) (rate({a="x"}[5m]))`, Result: `sum by () (rate({a="x"}[5m]))`},
-		"Text for a number":                {Query: `{a="x"} | b > $two`, Err: assert.AnError},
-		"Text for a duration":              {Query: `rate({a="x"}[$label])`, Err: assert.AnError},
-		"Text for a label in a list":       {Query: `sum by ($two) (rate({a="x"}[5m]))`, Err: assert.AnError},
-		"Text for a name":                  {Query: `{a="x"} | $two`, Err: assert.AnError},
-		"Value in double quotes":           {Query: `{a="$v"} |= "$v"`, Result: `{a="a\"b'c\\d\ne"} |= "a\"b'c\\d\ne"`},
-		"Single quotes are no string":      {Query: `{a="x"} | b='$v'`, Err: assert.AnError},
-		"Value in backticks":               {Query: "{a=\"x\"} |~ `$v`", Result: "{a=\"x\"} |~ `" + values["v"] + "`"},
-		"Quote in a comment":               {Query: "{a=\"x\"} # \"\n|= \"$v\"", Result: "{a=\"x\"} # \"\n|= \"a\\\"b'c\\\\d\\ne\""},
+		"Name and duration":           {Query: `sum by ($label) (rate({$label="x"}[$dur]))`, Result: `sum by (app) (rate({app="x"}[5m]))`},
+		"Value in double quotes":      {Query: `{a="$v"} |= "$v"`, Result: `{a="a\"b'c\\d\ne"} |= "a\"b'c\\d\ne"`},
+		"Value in backticks":          {Query: "{a=\"x\"} |~ `$v`", Result: "{a=\"x\"} |~ `" + values["v"] + "`"},
+		"Value in a comment":          {Query: "{a=\"x\"} # \"$two\n|= \"$v\"", Result: "{a=\"x\"} # \" \n|= \"a\\\"b'c\\\\d\\ne\""},
+		"Value after slash comments":  {Query: "{/* #1 */ a=\"$v\"} // 5\" rack\n | b=$dur", Result: "{/* #1 */ a=\"a\\\"b'c\\\\d\\ne\"} // 5\" rack\n | b=5m"},
+		"Two words after a comment":   {Query: "{a=\"x\"} // 5\" rack\n | b=$two", Err: assert.AnError},
+		"Two words without quotes":    {Query: `{a="x"} | b=$two`, Err: assert.AnError},
+		"Single quotes are no string": {Query: `{a="x"} | b='$v'`, Err: assert.AnError},
 	}
 
 	for cn, c := range cc {
@@ -1289,6 +1318,20 @@ func Test_LogQLStrings(t *testing.T) {
 			}
 
 			assert.Equal(t, []string{c.Result}, res)
+		})
+	}
+
+	for _, v := range _lokiVersions {
+		t.Run(v, func(t *testing.T) {
+			t.Parallel()
+
+			l := NewLoki(prepHTTPInput(t, "http://"+_lokiAddrs[v], nil))
+
+			// Loki 3.0 keeps the JSON escapes of structured metadata, so the
+			// level is searched for in the line.
+			for _, q := range []string{`{env="prod"} |= "odd $v level"`, "{env=\"prod\"} |= `odd $v level`"} {
+				assertOddLevels(t, q, LogQLStrings, l.Logs)
+			}
 		})
 	}
 }

@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
-	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/oxynote/oxynote/server/core/internal/datasource/credentials"
 	"github.com/oxynote/oxynote/server/core/internal/variable"
@@ -1263,18 +1263,12 @@ func Test_PromQLStrings(t *testing.T) {
 	t.Parallel()
 
 	values := map[string]string{
-		"v":     "a\"b'c\\d\ne",
-		"re":    `\d+|x`,
-		"expr":  `up{job="x"}`,
-		"rule":  "job:up:rate5m",
-		"num":   "-1.5",
-		"dur":   "5m",
-		"list":  "job, instance",
-		"none":  "",
-		"class": "5xx",
-		"two":   "prod eu",
-		"dot":   "http.requests",
-		"fn":    "sum",
+		"v":    "a\"b'c\\d\ne",
+		"re":   `\d+|x`,
+		"rule": "job:up:rate5m",
+		"num":  "-1.5",
+		"dur":  "5m",
+		"expr": "0 or up",
 	}
 
 	cc := map[string]struct {
@@ -1285,43 +1279,15 @@ func Test_PromQLStrings(t *testing.T) {
 		Matcher string
 		Err     error
 	}{
-		"Name":                        {Query: "sum($rule)", Result: "sum(job:up:rate5m)"},
-		"Number and duration":         {Query: "rate(up[$dur]) > $num", Result: "rate(up[5m]) > -1.5"},
-		"Duration with a placeholder": {Query: "rate(up[$__range:$dur])", Result: "rate(up[$__range:5m])"},
-		"Function":                    {Query: "$fn(up)", Result: "sum(up)"},
-		"Value in a comment":          {Query: "up # $list\n> 1", Result: "up # job, instance\n> 1"},
-		"Metric":                      {Query: "sum($two) / $dot", Result: `sum({__name__="prod eu"}) / {__name__="http.requests"}`},
-		"Metric with matchers":        {Query: `up > $two {a="b"}`, Result: `up > {__name__="prod eu",a="b"}`},
-		"Metric with no matcher":      {Query: `$two{}[$dur]`, Result: `{__name__="prod eu",}[5m]`},
-		"Metric with a range":         {Query: `rate($two[5m])`, Result: `rate({__name__="prod eu"}[5m])`},
-		"Metric in braces":            {Query: `{$fn, a="b"}`, Result: `{__name__="sum", a="b"}`},
-		"Plain metric with matchers":  {Query: `$fn{a="b"}`, Result: `sum{a="b"}`},
-		"Metric with a prefix":        {Query: `api_$two$none`, Result: `{__name__="api_prod eu"}`},
-		"Query as a metric":           {Query: "sum($expr)", Result: `sum({__name__="up{job=\"x\"}"})`},
-		"Label value":                 {Query: `up{a=$two, b!~$fn, c=$num}`, Result: `up{a="prod eu", b!~"sum", c="-1.5"}`},
-		"Empty label value":           {Query: `up{a=$none}`, Result: `up{a=""}`},
-		"Label name":                  {Query: `up{$two="x",$fn!="y"}`, Result: `up{"prod eu"="x",sum!="y"}`},
-		"Label in a grouping":         {Query: `sum by (a, $two, $fn) (up)`, Result: `sum by (a, "prod eu", sum) (up)`},
-		"Empty grouping":              {Query: `sum by ($none) (up)`, Result: `sum by () (up)`},
-		"Comment after a value":       {Query: "$num # $two\n^ 2", Result: "(-1.5) # prod eu\n^ 2"},
-		"Comment before matchers":     {Query: "$two # $two\n{a=\"b\"}", Result: `{__name__="prod eu",a="b"}`},
-		"Power of a negative number":  {Query: `$num ^ 2 + $num`, Result: `(-1.5) ^ 2 + -1.5`},
-		"Text argument":               {Query: `label_replace(up, $two, "$1", $fn, $num)`, Result: `label_replace(up, "prod eu", "$1", "sum", "-1.5")`},
-		"Counted label":               {Query: `count_values by (a) ($two, up)`, Result: `count_values by (a) ("prod eu", up)`},
-		"Status class for a number":   {Query: "up > $class", Err: assert.AnError},
-		"Empty metric in braces":      {Query: "{$none}", Err: assert.AnError},
-		"List of labels":              {Query: "sum by ($list) (up)", Err: assert.AnError},
-		"Empty label name":            {Query: `up{$none="x"}`, Err: assert.AnError},
-		"Text for a number":           {Query: "up > $two", Err: assert.AnError},
-		"Text for an offset":          {Query: "up offset $two", Err: assert.AnError},
-		"Text for a duration":         {Query: "rate(up[$fn])", Err: assert.AnError},
-		"Text for a function":         {Query: "$two(up)", Err: assert.AnError},
-		"Empty for a number":          {Query: "up * $none - 1", Err: assert.AnError},
-		"Value in double quotes":      {Query: `{a="$v"}`, Result: `{a="a\"b'c\\d\ne"}`, Matcher: values["v"]},
-		"Value in single quotes":      {Query: `{a='$v'}`, Result: `{a='a"b\'c\\d\ne'}`, Matcher: values["v"]},
-		"Value in a regex matcher":    {Query: `{a=~"$re"}`, Result: `{a=~"\\d+|x"}`, Matcher: values["re"]},
-		"Value in backticks":          {Query: "{a=`$v`}", Result: "{a=`" + values["v"] + "`}", Matcher: values["v"]},
-		"Quote in a comment":          {Query: "up # it's\n{a=\"$v\"}", Result: "up # it's\n{a=\"a\\\"b'c\\\\d\\ne\"}"},
+		"Name, duration and number":  {Query: "sum(rate($rule[$dur])) > $num", Result: "sum(rate(job:up:rate5m[5m])) > -1.5"},
+		"Value in double quotes":     {Query: `{a="$v"}`, Result: `{a="a\"b'c\\d\ne"}`, Matcher: values["v"]},
+		"Value in single quotes":     {Query: `{a='$v'}`, Result: `{a='a"b\'c\\d\ne'}`, Matcher: values["v"]},
+		"Value in a regex matcher":   {Query: `{a=~"$re"}`, Result: `{a=~"\\d+|x"}`, Matcher: values["re"]},
+		"Value in backticks":         {Query: "{a=`$v`}", Result: "{a=`" + values["v"] + "`}", Matcher: values["v"]},
+		"Value in a comment":         {Query: "up # it's $expr\n> 1", Result: "up # it's  \n> 1"},
+		"Value after an escaped #":   {Query: `up\#1{a="$v"}`, Result: `up\#1{a="a\"b'c\\d\ne"}`},
+		"Expression without quotes":  {Query: "up > $expr", Err: assert.AnError},
+		"Label value without quotes": {Query: "up{a=$v}", Err: assert.AnError},
 	}
 
 	for cn, c := range cc {
@@ -1337,10 +1303,6 @@ func Test_PromQLStrings(t *testing.T) {
 
 			assert.Equal(t, []string{c.Result}, res)
 
-			// every result is a query Prometheus can parse.
-			_, err = parser.NewParser(parser.Options{}).ParseExpr(strings.ReplaceAll(res[0], "$__range", "1h"))
-			require.NoError(t, err)
-
 			if c.Matcher == "" {
 				return
 			}
@@ -1351,71 +1313,33 @@ func Test_PromQLStrings(t *testing.T) {
 			assert.Equal(t, c.Matcher, mm[0].Value)
 		})
 	}
-}
 
-func Test_promQLStrings(t *testing.T) {
-	t.Parallel()
-
-	find := func(q string) []variable.String {
-		return promQLStrings(q, func(name, brace string) (string, bool) {
-			return "<" + name + "|" + brace + ">", true
-		})
+	at := _logsWindow.From.Add(_victoriaMetricsOddLevelsOffset)
+	tr := TimeRange{
+		From: at,
+		To:   at.Add(time.Minute),
 	}
 
-	res, err := variable.Substitute(map[string]string{"v": "a b"}, find, `$v + $v {x="y"} + up`)
-	require.NoError(t, err)
-	assert.Equal(t, []string{`<a b|> + <a b| {>x="y"} + up`}, res)
-
-	_, err = variable.Substitute(map[string]string{"v": "a b"}, func(q string) []variable.String {
-		return promQLStrings(q, func(string, string) (string, bool) {
-			return "", false
-		})
-	}, `$v`)
-	testutil.AssertEqualError(t, assert.AnError, err)
-}
-
-func Test_isPromQLTextArgument(t *testing.T) {
-	t.Parallel()
-
-	assert.True(t, isPromQLTextArgument("label_replace", "label_replace(up,"))
-	assert.False(t, isPromQLTextArgument("label_replace", "label_replace("))
-	assert.True(t, isPromQLTextArgument("count_values", "count_values("))
-	assert.False(t, isPromQLTextArgument("count_values", `count_values("a",`))
-	assert.False(t, isPromQLTextArgument("max", "max("))
-}
-
-func Test_quoteValue(t *testing.T) {
-	t.Parallel()
-
-	res, ok := quoteValue("a\"b\\\n")
-	assert.True(t, ok)
-	assert.Equal(t, `"a\"b\\\n"`, res)
-}
-
-func Test_escapePromQLLabel(t *testing.T) {
-	t.Parallel()
-
-	cc := map[string]struct {
-		Value  string
-		Empty  bool
-		Result string
-		OK     bool
-	}{
-		"Plain name":        {Value: "job", Result: "job", OK: true},
-		"Two words":         {Value: "my job", Result: `"my job"`, OK: true},
-		"Leading digit":     {Value: "5xx", Result: `"5xx"`, OK: true},
-		"List":              {Value: "job,instance"},
-		"Empty":             {},
-		"Empty and allowed": {Empty: true, OK: true},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
+	for _, v := range _victoriaMetricsVersions {
+		t.Run(v, func(t *testing.T) {
 			t.Parallel()
 
-			res, ok := escapePromQLLabel(c.Value, c.Empty)
-			assert.Equal(t, c.OK, ok)
-			assert.Equal(t, c.Result, res)
+			pa := &prometheusAPI{inp: prepVictoriaMetricsInput(t, v)}
+
+			for _, q := range []string{`vm_test_up{level="$v"}`, `vm_test_up{level='$v'}`, "vm_test_up{level=`$v`}"} {
+				for _, level := range _oddLevels {
+					qq, err := variable.Substitute(map[string]string{"v": level}, PromQLStrings, q)
+					require.NoError(t, err, level)
+
+					res, err := pa.QueryRange(t.Context(), qq[0], tr)
+					require.NoError(t, err, qq[0])
+
+					m, ok := res.Result.(model.Matrix)
+					require.True(t, ok)
+					require.Len(t, m, 1, qq[0])
+					assert.Equal(t, model.LabelValue(level), m[0].Metric["level"], qq[0])
+				}
+			}
 		})
 	}
 }

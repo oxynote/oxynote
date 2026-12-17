@@ -9,7 +9,6 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,56 +18,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/datasource/credentials"
 	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/prometheus/common/model"
-)
-
-const (
-	// _logQLTextPattern is the pattern of a string or a reference.
-	_logQLTextPattern = "(?:\"(?:[^\"\\\\]|\\\\.)*\"|`[^`]*`|\\$[A-Za-z_][A-Za-z0-9_]*)"
-
-	// _logQLStagePattern is the pattern of the arguments of a stage. A pipe
-	// or the range of a metric query ends it.
-	_logQLStagePattern = "(?:[^|\"`\\[]|" + _logQLTextPattern + ")*"
-
-	// _logQLLineFilterPattern is the pattern of the operator of a line
-	// filter. A != is one after a selector, a string, a stage with no
-	// condition or a whole condition. Otherwise it compares a label.
-	_logQLLineFilterPattern = "(?:\\|[=~>]|!>|(?:[}\"`]" +
-		`|\|\s*(?:json|logfmt|unpack|decolorize|line_format|regexp|pattern|label_format)\b` + _logQLStagePattern +
-		`|\|` + _logQLStagePattern + `(?:[=<>]\s*[\w.$]+|\))` +
-		`)\s*![=~])`
-
-	// _logQLLineTextPattern is the pattern of what a line filter searches
-	// for.
-	_logQLLineTextPattern = `\s*(?:` + _logQLTextPattern + `|ip\s*\(\s*` + _logQLTextPattern + `\s*\))\s*`
-)
-
-var (
-	// _logQLTextOperatorPattern matches a text that ends with an operator
-	// which only takes a string.
-	_logQLTextOperatorPattern = regexp.MustCompile(`(?:=~|!~|` + _logQLLineFilterPattern + `)$`)
-
-	// _logQLTextArgumentPattern matches a text that a string has to follow: a
-	// stage that takes one, a label of a stage that compares it with strings
-	// only, or another text of a line filter.
-	_logQLTextArgumentPattern = regexp.MustCompile(
-		`(?:\|\s*(?:line_format|regexp|pattern)` +
-			`|\bip\s*\(` +
-			`|\|\s*(?:json|logfmt|drop|keep)\b` + _logQLStagePattern + `=` +
-			`|` + _logQLLineFilterPattern + _logQLLineTextPattern +
-			`(?:(?:or|[|!][=~>])` + _logQLLineTextPattern + `)*(?:or|!=))$`,
-	)
-
-	// _logQLLabelFormatPattern matches a text that ends where label_format
-	// takes the name of a label or a template.
-	_logQLLabelFormatPattern = regexp.MustCompile(`\|\s*label_format\b` + _logQLStagePattern + `[^!|]=$`)
-
-	// _logQLEqualOperatorPattern matches a text that ends with an operator
-	// which takes a string or a number.
-	_logQLEqualOperatorPattern = regexp.MustCompile(`(?:[^=<>!]=|!=)$`)
-
-	// _logQLNumberOperatorPattern matches a text that ends with an operator
-	// which only takes a number.
-	_logQLNumberOperatorPattern = regexp.MustCompile(`(?:==|[<>]=?|[+*/%^\-])$`)
 )
 
 const (
@@ -574,68 +523,8 @@ func createLokiWindowParams(q string, tr TimeRange) url.Values {
 }
 
 // LogQLStrings returns the parts of q, a LogQL query, that a value is
-// escaped for. A string is in double quotes or backticks. Outside of them a
-// value compared with a label or searched for in a line goes into quotes.
-// LogQL has no quotes for a name.
+// escaped for. A string is in double quotes or backticks, and a comment
+// starts with #, // or /*.
 func LogQLStrings(q string) []variable.String {
-	return variable.EscapedStrings(q, `"`, func(q string, at, open int) variable.String {
-		from, to := tokenBounds(q, at, ".")
-		before := strings.TrimSpace(q[:from])
-
-		part := variable.String{
-			From:  from,
-			To:    to,
-			Whole: true,
-		}
-
-		within := byte(0)
-		if open >= 0 {
-			within = q[open]
-		}
-
-		switch {
-		case within == '[':
-			part.Escape = func(v string) (string, bool) {
-				return v, isRangeValue(v)
-			}
-			part.Needs = "a duration such as 5m"
-		case _logQLLabelFormatPattern.MatchString(before):
-			part.Escape = func(v string) (string, bool) {
-				if _promQLLabelPattern.MatchString(v) {
-					return v, true
-				}
-
-				return quoteValue(v)
-			}
-		case _logQLTextOperatorPattern.MatchString(before),
-			_logQLTextArgumentPattern.MatchString(before),
-			within == '{' && _promQLMatchOperatorPattern.MatchString(before):
-			part.Escape = quoteValue
-		case _logQLEqualOperatorPattern.MatchString(before):
-			part.Escape = func(v string) (string, bool) {
-				if isNumberValue(v) {
-					return v, true
-				}
-
-				return quoteValue(v)
-			}
-		case _logQLNumberOperatorPattern.MatchString(before):
-			part.Escape = func(v string) (string, bool) {
-				return v, isNumberValue(v)
-			}
-			part.Needs = "a number"
-		case within == '(' && _promQLGroupingPattern.MatchString(q[:open]):
-			part.Escape = func(v string) (string, bool) {
-				return v, v == "" || _promQLLabelPattern.MatchString(v)
-			}
-			part.Needs = "one label name"
-		default:
-			part.Escape = func(v string) (string, bool) {
-				return v, isNumberValue(v) || _promQLLabelPattern.MatchString(v)
-			}
-			part.Needs = "a number or a name"
-		}
-
-		return part
-	})
+	return variable.EscapedStrings(q, `"`, true, bareWord)
 }

@@ -27,7 +27,6 @@ func Query(
 	ct processor.ChartType,
 ) (*processor.QueryResult, error) {
 	ty := r.Type()
-
 	switch ty {
 	case TypePrometheus, TypeVictoriaMetrics:
 		client, err := r.Metrics(ctx)

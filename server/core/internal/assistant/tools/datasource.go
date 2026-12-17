@@ -606,18 +606,17 @@ func (qd queryDataSource) Exec(inp Input) (any, error) {
 
 	q := qd.Query
 
-	ty := runner.Type()
-
-	qq, err := variable.Substitute(vars, ty.QueryStrings(), q)
-	if err != nil {
-		return nil, err
-	}
-
 	// each dialect answers in its own shape, so this is the one place a
 	// tool has to know which one it is talking to.
+	ty := runner.Type()
 	switch ty {
 	case datasource.TypePrometheus, datasource.TypeVictoriaMetrics:
 		metrics, err := runner.Metrics(inp.Context())
+		if err != nil {
+			return nil, err
+		}
+
+		qq, err := variable.Substitute(vars, ty.QueryStrings(), q)
 		if err != nil {
 			return nil, err
 		}
@@ -640,7 +639,7 @@ func (qd queryDataSource) Exec(inp Input) (any, error) {
 			return nil, _errLogsChartType
 		}
 
-		return queryLogs(inp, runner, qq[0], tr)
+		return queryLogs(inp, runner, q, vars, tr)
 	case datasource.TypePostgreSQL, datasource.TypeSupabase:
 		pg, err := runner.PostgreSQL(inp.Context())
 		if err != nil {
@@ -692,9 +691,20 @@ func (qd queryDataSource) Exec(inp Input) (any, error) {
 	}
 }
 
-// queryLogs reads the newest logs a log query matches, as
-// query_data_source answers for a logs data source.
-func queryLogs(inp Input, runner datasource.Runner, q string, tr processor.TimeRange) (any, error) {
+// queryLogs reads the newest logs that q matches with its variables set to
+// vars, as query_data_source answers for a logs data source.
+func queryLogs(
+	inp Input,
+	runner datasource.Runner,
+	q string,
+	vars map[string]string,
+	tr processor.TimeRange,
+) (any, error) {
+	qq, err := variable.Substitute(vars, runner.Type().QueryStrings(), q)
+	if err != nil {
+		return nil, err
+	}
+
 	logs, err := runner.Logs(inp.Context())
 	if err != nil {
 		return nil, err
@@ -702,7 +712,7 @@ func queryLogs(inp Input, runner datasource.Runner, q string, tr processor.TimeR
 
 	page := processor.LogsPage{Limit: _maxRawLogs, Order: processor.LogsOrderDesc}
 
-	res, err := logs.Logs(inp.Context(), q, tr, page)
+	res, err := logs.Logs(inp.Context(), qq[0], tr, page)
 	if err != nil {
 		if processor.IsOutage(err) || errors.Is(err, processor.ErrInvalidConfiguration) {
 			// an outage, a rate limit or a missing index is not fixed by a
@@ -991,7 +1001,6 @@ type DataSourceInput interface {
 	VariableValues(texts ...string) (map[string]string, error)
 
 	// SubstituteVariables should return the texts with the variables
-	// they name replaced by their values, escaped for the strings of the
-	// query language of ty.
+	// they name written in safely for the query language of ty.
 	SubstituteVariables(ty datasource.Type, texts ...string) ([]string, error)
 }

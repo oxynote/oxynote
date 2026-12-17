@@ -1283,10 +1283,7 @@ func Test_queryDataSource_Exec(t *testing.T) {
 	pg := func() *datasourceMock.PostgreSQL {
 		return &datasourceMock.PostgreSQL{
 			QueryFunc: func(_ context.Context, q string, _ processor.TimeRange, vars map[string]string) (*processor.PostgreSQLQueryResult, error) {
-				qq, err := variable.Substitute(vars, nil, q)
-				require.NoError(t, err)
-
-				q = qq[0]
+				q = variable.SubstituteRaw(vars, q)
 
 				switch {
 				case q == "boom", strings.Contains(q, "$"):
@@ -1306,10 +1303,7 @@ func Test_queryDataSource_Exec(t *testing.T) {
 	my := func() *datasourceMock.MySQL {
 		return &datasourceMock.MySQL{
 			QueryFunc: func(_ context.Context, q string, _ processor.TimeRange, vars map[string]string) (*processor.MySQLQueryResult, error) {
-				qq, err := variable.Substitute(vars, nil, q)
-				require.NoError(t, err)
-
-				q = qq[0]
+				q = variable.SubstituteRaw(vars, q)
 
 				switch {
 				case q == "boom", strings.Contains(q, "$"):
@@ -1371,6 +1365,13 @@ func Test_queryDataSource_Exec(t *testing.T) {
 			Metrics: prom(matrix),
 			Result:  newRawSeries(matrix),
 			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 1, Metrics: 1, QueryRange: 1},
+		},
+		"Value the query cannot hold": {
+			Type:    datasource.TypePrometheus,
+			Tool:    query("up > $region", ""),
+			Metrics: prom(matrix),
+			Err:     assert.AnError,
+			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 1, Metrics: 1},
 		},
 		"PostgreSQL substituted variables": {
 			Type:       datasource.TypePostgreSQL,
@@ -1452,7 +1453,7 @@ func Test_queryDataSource_Exec(t *testing.T) {
 				Status: processor.QueryStatusOK,
 				Logs:   []rawLog{{Level: processor.LogLevelError, Message: `{region="eu-west-1"}`}},
 			},
-			Calls: dataSourceCalls{Runner: 1, Values: 1, Type: 1, Logs: 1, LogsLogs: 1},
+			Calls: dataSourceCalls{Runner: 1, Values: 1, Type: 2, Logs: 1, LogsLogs: 1},
 		},
 		"VictoriaLogs substituted variables": {
 			Type: datasource.TypeVictoriaLogs,
@@ -1462,7 +1463,7 @@ func Test_queryDataSource_Exec(t *testing.T) {
 				Status: processor.QueryStatusOK,
 				Logs:   []rawLog{{Level: processor.LogLevelError, Message: `region:="eu-west-1"`}},
 			},
-			Calls: dataSourceCalls{Runner: 1, Values: 1, Type: 1, Logs: 1, LogsLogs: 1},
+			Calls: dataSourceCalls{Runner: 1, Values: 1, Type: 2, Logs: 1, LogsLogs: 1},
 		},
 		// no chart draws logs, so the check is refused before any read.
 		"A Loki chart check is refused": {
@@ -1480,7 +1481,7 @@ func Test_queryDataSource_Exec(t *testing.T) {
 				Status: processor.QueryStatusOK,
 				Logs:   []rawLog{{Level: processor.LogLevelError, Message: `region:"eu-west-1"`}},
 			},
-			Calls: dataSourceCalls{Runner: 1, Values: 1, Type: 1, Logs: 1, LogsLogs: 1},
+			Calls: dataSourceCalls{Runner: 1, Values: 1, Type: 2, Logs: 1, LogsLogs: 1},
 		},
 		"An OpenSearch chart check is refused": {
 			Type:  datasource.TypeOpenSearch,
@@ -1640,6 +1641,19 @@ func Test_queryLogs(t *testing.T) {
 				Logs:   []rawLog{{Level: processor.LogLevelError, Message: `{app="api"}`}},
 			},
 		},
+		"Value of a variable": {
+			Type:  datasource.TypeVictoriaLogs,
+			Query: `"$v"`,
+			Result: rawLogs{
+				Status: processor.QueryStatusOK,
+				Logs:   []rawLog{{Level: processor.LogLevelError, Message: `"a b"`}},
+			},
+		},
+		"Value the query cannot hold": {
+			Type:  datasource.TypeVictoriaLogs,
+			Query: "$v",
+			Err:   assert.AnError,
+		},
 		"A query that matches no log is no-data": {
 			Query:  "empty",
 			Result: &processor.QueryResult{Status: processor.QueryStatusNoData},
@@ -1697,7 +1711,7 @@ func Test_queryLogs(t *testing.T) {
 				},
 			}
 
-			got, err := queryLogs(&InputMock{ContextFunc: t.Context}, runner, c.Query, processor.TimeRange{})
+			got, err := queryLogs(&InputMock{ContextFunc: t.Context}, runner, c.Query, map[string]string{"v": "a b"}, processor.TimeRange{})
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

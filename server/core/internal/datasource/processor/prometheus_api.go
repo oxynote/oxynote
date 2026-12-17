@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/oxynote/oxynote/server/core/internal/datasource/credentials"
@@ -16,41 +14,6 @@ import (
 	"github.com/prometheus/client_golang/api"
 	v1 "github.com/prometheus/client_golang/api/prometheus/v1"
 	"github.com/prometheus/common/model"
-)
-
-var (
-	// _promQLNamePattern matches a metric or function name that stands
-	// without quotes.
-	_promQLNamePattern = regexp.MustCompile(`^[A-Za-z_:][A-Za-z0-9_:]*$`)
-
-	// _promQLDottedNamePattern matches a name that is a metric's even where a
-	// number is expected, such as the http.requests of OpenTelemetry.
-	_promQLDottedNamePattern = regexp.MustCompile(`^[A-Za-z_:][A-Za-z0-9_:.]*$`)
-
-	// _promQLLabelPattern matches a label name that stands without quotes.
-	_promQLLabelPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-
-	// _promQLMatchOperatorPattern matches a text that ends with the operator
-	// of a label matcher.
-	_promQLMatchOperatorPattern = regexp.MustCompile(`(?:=|=~|!=|!~)$`)
-
-	// _promQLOperatorPattern matches a text that ends with an operator that
-	// takes a number.
-	_promQLOperatorPattern = regexp.MustCompile(`(?i)(?:[+\-*/%^<>=@]|\b(?:offset|bool|atan2))$`)
-
-	// _promQLLabelFunctionPattern matches a text that ends with a function
-	// whose arguments are strings, except the first.
-	_promQLLabelFunctionPattern = regexp.MustCompile(
-		`(?i)\blabel_(?:copy|del|join|keep|lowercase|map|match|mismatch|move|replace|set|transform|uppercase|value)\s*$`,
-	)
-
-	// _promQLCountValuesPattern matches a text that ends with the function
-	// whose first argument is a string.
-	_promQLCountValuesPattern = regexp.MustCompile(`(?i)\bcount_values\s*(?:(?:by|without)\s*\([^)]*\)\s*)?$`)
-
-	// _promQLGroupingPattern matches a text that a list of label names in
-	// parentheses follows.
-	_promQLGroupingPattern = regexp.MustCompile(`(?i)\b(?:by|without|on|ignoring|group_left|group_right)\s*$`)
 )
 
 const (
@@ -684,125 +647,9 @@ func promConvertPromMetricToLabels(m model.Metric) map[string]string {
 	return res
 }
 
-// PromQLStrings returns the parts of q, a PromQL query, that a value is
-// escaped for. A string is in double quotes, single quotes or backticks.
-// Outside of them a metric name that PromQL cannot read as it is becomes a
-// matcher, and a label name goes into quotes, which Prometheus reads since
-// version 3.
+// PromQLStrings returns the parts of q, a PromQL or MetricsQL query, that a
+// value is escaped for. A string is in double quotes, single quotes or
+// backticks.
 func PromQLStrings(q string) []variable.String {
-	return promQLStrings(q, func(name, brace string) (string, bool) {
-		if brace == "" {
-			return "{__name__=" + strconv.Quote(name) + "}", true
-		}
-
-		return "{__name__=" + strconv.Quote(name) + ",", true
-	})
-}
-
-// promQLStrings returns the parts of query, a PromQL or MetricsQL query, that a
-// value is escaped for. metric writes a metric name that cannot stand as it
-// is. brace is the text up to the opening brace of the name's matchers,
-// which the result replaces, or empty when it has none.
-func promQLStrings(query string, metric func(name, brace string) (string, bool)) []variable.String {
-	return variable.EscapedStrings(query, `"'`, func(q string, at, open int) variable.String {
-		from, to := tokenBounds(q, at, ":.")
-		before, after := strings.TrimSpace(q[:from]), strings.TrimSpace(q[to:])
-
-		part := variable.String{
-			From:  from,
-			To:    to,
-			Whole: true,
-		}
-
-		within := byte(0)
-		if open >= 0 {
-			within = q[open]
-		}
-
-		switch {
-		case within == '[':
-			part.Escape = func(v string) (string, bool) {
-				return v, isRangeValue(v)
-			}
-			part.Needs = "a duration such as 5m"
-		case within == '{' && _promQLMatchOperatorPattern.MatchString(before):
-			part.Escape = quoteValue
-		case within == '{' && !strings.HasPrefix(after, "=") && !strings.HasPrefix(after, "!"):
-			// a name without an operator is the metric's.
-			part.Escape = func(v string) (string, bool) {
-				return "__name__=" + strconv.Quote(v), v != ""
-			}
-			part.Needs = "a metric name"
-		case within == '{', within == '(' && _promQLGroupingPattern.MatchString(q[:open]):
-			part.Escape = func(v string) (string, bool) {
-				return escapePromQLLabel(v, within == '(')
-			}
-			part.Needs = "one label name"
-		case within == '(' && isPromQLTextArgument(q[:open], before):
-			part.Escape = quoteValue
-		case strings.HasPrefix(after, "("):
-			part.Escape = func(v string) (string, bool) {
-				return v, _promQLNamePattern.MatchString(v)
-			}
-			part.Needs = "a function name"
-		default:
-			brace := ""
-			if strings.HasPrefix(after, "{") {
-				brace = query[to : to+strings.IndexByte(q[to:], '{')+1]
-				part.To += len(brace)
-			}
-
-			operand := brace == "" && !strings.HasPrefix(after, "[") && _promQLOperatorPattern.MatchString(before)
-
-			part.Escape = func(v string) (string, bool) {
-				name := strings.TrimSuffix(v, brace)
-
-				switch {
-				case strings.HasPrefix(name, "-") && strings.HasPrefix(after, "^"):
-					// the power goes before the minus without parentheses.
-					return "(" + name + ")", isBareValue(name, "")
-				case _promQLNamePattern.MatchString(name), isNumberValue(name), strings.EqualFold(name, "-inf"):
-					return v, true
-				case name == "", operand && !_promQLDottedNamePattern.MatchString(name):
-					return "", false
-				default:
-					return metric(name, brace)
-				}
-			}
-			part.Needs = "a number or a metric name"
-		}
-
-		return part
-	})
-}
-
-// isPromQLTextArgument returns true if a function takes a string where the
-// text before ends. call is the part of it up to the opening parenthesis.
-func isPromQLTextArgument(call, before string) bool {
-	if strings.HasSuffix(before, ",") {
-		return _promQLLabelFunctionPattern.MatchString(call)
-	}
-
-	return strings.HasSuffix(before, "(") && _promQLCountValuesPattern.MatchString(call)
-}
-
-// quoteValue returns v as a string in double quotes. It never fails.
-func quoteValue(v string) (string, bool) {
-	return strconv.Quote(v), true
-}
-
-// escapePromQLLabel returns v written as a label name, in quotes when it
-// cannot stand without them. It returns false for a list of names, which
-// would name no label, and for an empty name unless empty allows it.
-func escapePromQLLabel(v string, empty bool) (string, bool) {
-	switch {
-	case v == "":
-		return "", empty
-	case strings.Contains(v, ","):
-		return "", false
-	case _promQLLabelPattern.MatchString(v):
-		return v, true
-	default:
-		return quoteValue(v)
-	}
+	return variable.EscapedStrings(q, `"'`, false, bareWord)
 }

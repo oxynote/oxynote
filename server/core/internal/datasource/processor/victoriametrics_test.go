@@ -13,7 +13,6 @@ import (
 
 	"github.com/cenkalti/backoff/v4"
 	"github.com/orlangure/gnomock"
-	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -28,6 +27,10 @@ const (
 
 	// _victoriaMetricsSeries is how many series the samples hold.
 	_victoriaMetricsSeries = _victoriaMetricsFillerCount + 3
+
+	// _victoriaMetricsOddLevelsOffset is how far from the window the samples
+	// of the odd levels are.
+	_victoriaMetricsOddLevelsOffset = -72 * time.Hour
 
 	// _victoriaMetricsReadyInterval is how often the samples are checked
 	// for being readable after they were imported.
@@ -63,8 +66,9 @@ func startVictoriaMetrics(version string) (*gnomock.Container, error) {
 
 // importVictoriaMetricsSamples imports a sample every 15s of the logs
 // window for two request counters and a gauge, with their help and type,
-// plus one sample each for the filler metrics. It returns once every
-// series can be read.
+// plus one sample each for the filler metrics. The gauge also has one
+// sample for each odd level, days earlier, since label lookups cover whole
+// days. It returns once every series can be read.
 func importVictoriaMetricsSamples(ctx context.Context, addr string) error {
 	var body bytes.Buffer
 
@@ -79,6 +83,10 @@ func importVictoriaMetricsSamples(ctx context.Context, addr string) error {
 
 	for i := range _victoriaMetricsFillerCount {
 		fmt.Fprintf(&body, "vm_fill_%03d{job=\"fill\"} 1 %d\n", i, _logsWindow.From.UnixMilli())
+	}
+
+	for _, level := range _oddLevels {
+		fmt.Fprintf(&body, "vm_test_up{level=%q} 1 %d\n", level, _logsWindow.From.Add(_victoriaMetricsOddLevelsOffset).UnixMilli())
 	}
 
 	if _, err := containerRequest(ctx, http.MethodPost, "http://"+addr+"/api/v1/import/prometheus", "", body.Bytes()); err != nil {
@@ -149,59 +157,4 @@ func Test_NewVictoriaMetrics(t *testing.T) {
 	vm := NewVictoriaMetrics(inp)
 	require.NotNil(t, vm)
 	assert.Same(t, inp, vm.inp)
-}
-
-func Test_MetricsQLStrings(t *testing.T) {
-	t.Parallel()
-
-	values := map[string]string{"v": "prod eu"}
-
-	cc := map[string]struct {
-		Query  string
-		Result string
-	}{
-		"Metric":                  {Query: `sum($v)`, Result: `sum(prod\u0020eu)`},
-		"Metric with matchers":    {Query: `$v{a="b" or c="d"}`, Result: `prod\u0020eu{a="b" or c="d"}`},
-		"Comment before matchers": {Query: "$v # $v\n{a=\"b\"}", Result: "prod\\u0020eu # $v\n{a=\"b\"}"},
-		"Metric in braces":        {Query: `{$v}`, Result: `{__name__="prod eu"}`},
-		"Label":                   {Query: `sum(up{$v=$v}) by ($v)`, Result: `sum(up{"prod eu"="prod eu"}) by ("prod eu")`},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			res, err := variable.Substitute(values, MetricsQLStrings, c.Query)
-			require.NoError(t, err)
-			assert.Equal(t, []string{c.Result}, res)
-		})
-	}
-}
-
-func Test_escapeMetricsQLName(t *testing.T) {
-	t.Parallel()
-
-	cc := map[string]struct {
-		Name   string
-		Result string
-		OK     bool
-	}{
-		"Plain name":               {Name: "up_5é", Result: "up_5é", OK: true},
-		"Digit first":              {Name: "5xx", Result: `\u0035xx`, OK: true},
-		"Characters with meaning":  {Name: `a-b\{`, Result: `a\u002db\u005c\u007b`, OK: true},
-		"Line break":               {Name: "a\nb", Result: `a\u000ab`, OK: true},
-		"Wide space":               {Name: "東\u3000大", Result: `東\u3000大`, OK: true},
-		"Emoji":                    {Name: "a😀", Result: `a\😀`, OK: true},
-		"Character with no escape": {Name: "a\U000E0067"},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			res, ok := escapeMetricsQLName(c.Name)
-			assert.Equal(t, c.OK, ok)
-			assert.Equal(t, c.Result, res)
-		})
-	}
 }
