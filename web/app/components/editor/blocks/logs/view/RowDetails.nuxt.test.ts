@@ -15,6 +15,44 @@ import {
 
 // the clipboard is a browser-wide object, so these tests cannot interleave
 describe("<RowDetails>", { concurrent: false }, () => {
+	it("filters individual OpenSearch list elements", async ({ expect }) => {
+		const wrapper = await mountSuspended(RowDetails, {
+			props: {
+				log: makeLog({
+					line: "",
+					labels: {},
+					parsed: undefined,
+					fields: { tags: '["api","prod"]', host: "gateway" },
+					listFields: { tags: ["api", "prod"] },
+				}),
+				dialect: openSearchDialect,
+				lineFilterFormats: Object.values(LineFormat),
+			},
+		})
+		expect(tableRows(wrapper)[0]).toEqual([
+			["host", "gateway"],
+			["tags", "api"],
+			["tags", "prod"],
+		])
+		const buttons = wrapper.findAll("button")
+		const include = buttons.find((b) =>
+			b.text().includes(t("editor.logs.view.include-value", { key: "tags" })),
+		)
+		const excludes = buttons.filter((b) =>
+			b.text().includes(t("editor.logs.view.exclude-value", { key: "tags" })),
+		)
+		const exclude = excludes[1]
+		if (!include || !exclude) {
+			throw new Error("List filter buttons missing")
+		}
+		await include.trigger("click")
+		await exclude.trigger("click")
+		expect(wrapper.emitted("filter")).toEqual([
+			[{ key: "tags", value: "api", indexed: false, exclude: false }],
+			[{ key: "tags", value: "prod", indexed: false, exclude: true }],
+		])
+	})
+
 	it("shows the raw line, then the origin, metadata and content fields", async ({
 		expect,
 	}) => {

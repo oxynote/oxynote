@@ -27,11 +27,26 @@ const sections = computed<
 	{
 		heading: t("editor.logs.view.metadata-heading"),
 		description: metadataDescription(),
-		entries: carriedFields(props.log).map(([key, value]) => ({
-			key: key,
-			value: value,
-			filter: { key: key, value: value, indexed: false },
-		})),
+		entries: carriedFields(props.log).flatMap(([key, value]): FieldRow[] => {
+			const items = props.log.listFields?.[key]
+			if (items) {
+				return items.length
+					? items.map((item) => ({
+							key,
+							value: item,
+							filter: { key, value: item, indexed: false },
+						}))
+					: [
+							{
+								key,
+								value,
+								filter: null,
+								disabledReason: t("editor.logs.view.filter-nested"),
+							},
+						]
+			}
+			return [{ key, value, filter: { key, value, indexed: false } }]
+		}),
 	},
 	{
 		heading: t("editor.logs.view.content-heading"),

@@ -359,6 +359,10 @@ func (o *OpenSearch) fetchLines(q string, unit time.Duration) LogsFetcher {
 func (o *OpenSearch) logLine(source openSearchSource, t time.Time) LogLine {
 	fields := map[string]string{}
 	source.flatten("", fields)
+	lists := map[string][]string{}
+	source.listFields("", lists)
+	delete(lists, o.settings.MessageField)
+	delete(lists, o.settings.TimeField)
 
 	line := fields[o.settings.MessageField]
 	delete(fields, o.settings.MessageField)
@@ -380,6 +384,7 @@ func (o *OpenSearch) logLine(source openSearchSource, t time.Time) LogLine {
 		Line:             line,
 		Labels:           map[string]string{},
 		Fields:           fields,
+		ListFields:       lists,
 		StoredFieldsOnly: true,
 	}
 }
@@ -616,6 +621,43 @@ func (fc openSearchFieldCaps) checkTimeField(field string) error {
 
 // openSearchSource is a log as it was sent.
 type openSearchSource map[string]any
+
+// listFields preserves scalar array elements at their indexed field paths.
+func (s openSearchSource) listFields(prefix string, out map[string][]string) {
+	for k, v := range s {
+		key := k
+		if prefix != "" {
+			key = prefix + "." + k
+		}
+
+		switch v := v.(type) {
+		case map[string]any:
+			openSearchSource(v).listFields(key, out)
+		case []any:
+			values := make([]string, 0, len(v))
+			for _, item := range v {
+				switch item := item.(type) {
+				case string:
+					values = append(values, item)
+				case json.Number:
+					values = append(values, item.String())
+				case bool:
+					values = append(values, strconv.FormatBool(item))
+				case nil:
+				default:
+					values = nil
+				}
+				if values == nil {
+					break
+				}
+			}
+			if values == nil {
+				values = []string{}
+			}
+			out[key] = values
+		}
+	}
+}
 
 // flatten adds every value of the source to out as text, keyed by its
 // dotted path under prefix. An array is kept whole, as JSON, and a null is

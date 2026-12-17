@@ -44,6 +44,8 @@ export interface Log {
 	line: string
 	labels: Record<string, string>
 	fields: Record<string, string>
+	// Scalar elements of indexed arrays, keyed by their field path.
+	listFields?: Record<string, string[]>
 	// the keys a parser stage of the query took from the line, such as
 	// LogQL's logfmt. Absent when no parser ran.
 	parsed?: Record<string, string>

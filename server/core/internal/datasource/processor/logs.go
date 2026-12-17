@@ -395,6 +395,9 @@ type LogLine struct {
 	// text, such as Loki structured metadata.
 	Fields map[string]string `json:"fields"`
 
+	// ListFields preserves scalar list elements for sources that index them separately.
+	ListFields map[string][]string `json:"listFields,omitempty"`
+
 	// Parsed specifies the keys a parser stage of the query took from the
 	// line itself, such as LogQL's logfmt. It is empty when no parser ran.
 	Parsed map[string]string `json:"parsed,omitempty"`

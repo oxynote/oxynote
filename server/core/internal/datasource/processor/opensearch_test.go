@@ -26,6 +26,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestOpenSearchListFields(t *testing.T) {
+	source := openSearchSource{
+		"tags":    []any{"api", `quoted"\value`, json.Number("42"), true, nil},
+		"nested":  map[string]any{"labels": []any{"one", "two"}},
+		"objects": []any{map[string]any{"key": "value"}},
+		"scalar":  "text",
+	}
+	lists := map[string][]string{}
+	source.listFields("", lists)
+	assert.Equal(t, map[string][]string{
+		"tags":          {"api", `quoted"\value`, "42", "true"},
+		"nested.labels": {"one", "two"},
+		"objects":       {},
+	}, lists)
+}
+
 const (
 	// _openSearchDateIndex holds the corpus with its time in ms.
 	_openSearchDateIndex = "logs-date"
