@@ -39,6 +39,9 @@ const storedSettings: Partial<DataSourceOpenSearchSettings> =
 	props.updateTarget?.settings ?? {}
 const { t } = useI18n({ useScope: "global" })
 const config = useRuntimeConfig()
+const caCertificateRejection = t(
+	"settings.action-modals.data-source-upsert.error-message.status.invalid_ca_certificate.description",
+)
 const formSchema = toTypedSchema(
 	z.object({
 		name: z
@@ -68,7 +71,15 @@ const formSchema = toTypedSchema(
 					"settings.action-modals.data-source-upsert.creds-token-field.required",
 				),
 			),
-		caCertificate: z.string().trim().max(65536).optional(),
+		caCertificate: z
+			.string()
+			.trim()
+			.max(65536)
+			.optional()
+			.refine(
+				(caCertificate) => !isRejectedCertificate(caCertificate),
+				caCertificateRejection,
+			),
 		index: z
 			.string()
 			.trim()
@@ -103,6 +114,9 @@ const form = useForm({
 })
 const loading = ref(false)
 const resetCredentials = ref<DataSourceCredentialKey[]>([])
+// the certificate and URL the server last rejected. The error stays on the
+// field until either of them changes.
+const rejectedCertificate = ref<{ caCertificate: string; url: string }>()
 const credentialsKind = ref<DataSourceCredentialsKind>(
 	props.updateTarget?.credentials?.kind ?? "basic",
 )
@@ -218,9 +232,10 @@ const onSubmit = form.handleSubmit(async (values) => {
 			const status =
 				statusParts && statusParts.length > 1 ? statusParts[1] : undefined
 
-			if (status === DataSourceStatus.InvalidCACertificate) {
-				showCACertificateError()
-
+			if (
+				status === DataSourceStatus.InvalidCACertificate &&
+				showCACertificateError(values)
+			) {
 				return
 			}
 
@@ -352,9 +367,10 @@ const onSubmit = form.handleSubmit(async (values) => {
 			const status =
 				statusParts && statusParts.length > 1 ? statusParts[1] : undefined
 
-			if (status === DataSourceStatus.InvalidCACertificate) {
-				showCACertificateError()
-
+			if (
+				status === DataSourceStatus.InvalidCACertificate &&
+				showCACertificateError(values)
+			) {
 				return
 			}
 
@@ -453,13 +469,32 @@ function openAdvancedOnInvalidField({
 	}
 }
 
-function showCACertificateError() {
+// the field shows the rejection only while it still holds the certificate
+// that was sent. Otherwise the toast reports it.
+function showCACertificateError(values: {
+	caCertificate?: string
+	url: string
+}): boolean {
+	rejectedCertificate.value = {
+		caCertificate: values.caCertificate ?? "",
+		url: values.url,
+	}
+
+	if (!isRejectedCertificate(form.values.caCertificate?.trim())) {
+		return false
+	}
+
 	advancedOpen.value = true
-	form.setFieldError(
-		"caCertificate",
-		t(
-			"settings.action-modals.data-source-upsert.error-message.status.invalid_ca_certificate.description",
-		),
+	form.setFieldError("caCertificate", caCertificateRejection)
+
+	return true
+}
+
+function isRejectedCertificate(caCertificate: string | undefined): boolean {
+	return (
+		!!rejectedCertificate.value &&
+		rejectedCertificate.value.caCertificate === (caCertificate ?? "") &&
+		rejectedCertificate.value.url === form.values.url?.trim()
 	)
 }
 

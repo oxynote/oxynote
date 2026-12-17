@@ -1102,23 +1102,29 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			const wrapper = await mountAction({
 				creationType: DataSourceType.OpenSearch,
 			})
+			const advanced = wrapper.get("[data-slot='collapsible-content']")
 
-			expect(wrapper.findAll("label").map((l) => l.text())).toEqual([
-				"Name",
-				"URL",
+			expect(
+				wrapper
+					.findAll("label")
+					.filter((l) => !advanced.element.contains(l.element))
+					.map((l) => l.text()),
+			).toEqual([
+				t(`${UPSERT}.name-field.opensearch.label`),
+				t(`${UPSERT}.url-field.opensearch.label`),
 				t(`${UPSERT}.opensearch-index-field.label`),
-				expect.stringMatching(/^Username/),
-				expect.stringMatching(/^Password/),
-				expect.stringMatching(
-					new RegExp(`^${t(`${UPSERT}.opensearch-time-field.label`)}`),
+				expect.stringContaining(
+					t(`${UPSERT}.creds-username-field.opensearch.label`),
 				),
-				expect.stringMatching(
-					new RegExp(`^${t(`${UPSERT}.opensearch-message-field.label`)}`),
+				expect.stringContaining(
+					t(`${UPSERT}.creds-password-field.opensearch.label`),
 				),
-				expect.stringMatching(
-					new RegExp(`^${t(`${UPSERT}.opensearch-level-field.label`)}`),
-				),
-				expect.stringMatching(/^Trusted certificate/),
+			])
+			expect(advanced.findAll("label").map((l) => l.text())).toEqual([
+				expect.stringContaining(t(`${UPSERT}.opensearch-time-field.label`)),
+				expect.stringContaining(t(`${UPSERT}.opensearch-message-field.label`)),
+				expect.stringContaining(t(`${UPSERT}.opensearch-level-field.label`)),
+				expect.stringContaining(t(`${UPSERT}.creds-ca-field.label`)),
 			])
 		})
 
@@ -1333,6 +1339,7 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			await submit(wrapper)
 
 			expect(advancedTrigger(wrapper).attributes("aria-expanded")).toBe("false")
+			expect(calls).toHaveLength(1)
 			expect(calls[0]?.body).toEqual({
 				type: DataSourceType.Prometheus,
 				name: "Prod metrics",
@@ -1382,6 +1389,17 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 					props: { creationType: DataSourceType.Prometheus },
 					method: "POST",
 					path: "/api/data-sources",
+					expected: {
+						type: DataSourceType.Prometheus,
+						name: "Prod metrics",
+						url: "https://prometheus.test",
+						credentials: {
+							kind: "basic",
+							username: "",
+							password: "",
+							caCertificate: CA_CERTIFICATE,
+						},
+					},
 				},
 			},
 			{
@@ -1390,34 +1408,122 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 					props: { updateTarget: EXISTING },
 					method: "PUT",
 					path: `/api/data-sources/${EXISTING.id}`,
+					expected: {
+						url: "https://prometheus.test",
+						credentials: { kind: "basic", caCertificate: CA_CERTIFICATE },
+					},
 				},
 			},
 		] as const)(
 			"opens and shows a rejected certificate on its field when $name",
 			async ({ input }, { expect }) => {
-				mockEndpoint(
+				const calls = mockEndpoint(
 					input.method,
 					input.path,
 					statusError(DataSourceStatus.InvalidCACertificate),
 				)
 				const wrapper = await mountAction(input.props)
-				await fields(wrapper).name.setValue("Prod metrics")
-				await fields(wrapper).url.setValue("http://prometheus.test")
-				await fields(wrapper).caCertificate.setValue(CA_CERTIFICATE)
+				await fillCertificateForm(wrapper)
 				await submit(wrapper)
 
 				expect(advancedTrigger(wrapper).attributes("aria-expanded")).toBe(
 					"true",
 				)
-				expect(wrapper.text()).toContain(
+				expect(caCertificateError(wrapper)).toBe(
 					t(
 						`${UPSERT}.error-message.status.${DataSourceStatus.InvalidCACertificate}.description`,
 					),
 				)
+				expect.soft(calls).toHaveLength(1)
+				expect.soft(calls[0]?.body).toEqual(input.expected)
 				expect.soft(toast.custom).not.toHaveBeenCalled()
 				expect.soft(wrapper.emitted("close")).toBeUndefined()
 			},
 		)
+
+		it("keeps a rejected certificate's error when another field changes", async ({
+			expect,
+		}) => {
+			mockEndpoint(
+				"POST",
+				"/api/data-sources",
+				statusError(DataSourceStatus.InvalidCACertificate),
+			)
+			const wrapper = await mountAction({
+				creationType: DataSourceType.Prometheus,
+			})
+			await fillCertificateForm(wrapper)
+			await submit(wrapper)
+			await fields(wrapper).name.setValue("Staging metrics")
+			await settleValidation()
+
+			expect(caCertificateError(wrapper)).toBe(
+				t(
+					`${UPSERT}.error-message.status.${DataSourceStatus.InvalidCACertificate}.description`,
+				),
+			)
+		})
+
+		it.for([
+			{ name: "certificate", input: "caCertificate" },
+			{ name: "url", input: "url" },
+		] as const)(
+			"clears a rejected certificate's error when the $name changes",
+			async ({ input }, { expect }) => {
+				mockEndpoint(
+					"POST",
+					"/api/data-sources",
+					statusError(DataSourceStatus.InvalidCACertificate),
+				)
+				const wrapper = await mountAction({
+					creationType: DataSourceType.Prometheus,
+				})
+				await fillCertificateForm(wrapper)
+				await submit(wrapper)
+				await fields(wrapper)[input].setValue("https://other.test")
+				await settleValidation()
+
+				expect(caCertificateError(wrapper)).toBeNull()
+			},
+		)
+
+		it("reports a rejection by toast when the certificate changed meanwhile", async ({
+			expect,
+		}) => {
+			const rejectCertificate = statusError(
+				DataSourceStatus.InvalidCACertificate,
+			)
+			const wrapper = await mountAction({
+				creationType: DataSourceType.Prometheus,
+			})
+			// the certificate is replaced while the request is pending
+			const calls = mockEndpoint(
+				"POST",
+				"/api/data-sources",
+				async (call, event) => {
+					await fields(wrapper).caCertificate.setValue("replacement")
+
+					return rejectCertificate(call, event)
+				},
+			)
+			await fillCertificateForm(wrapper)
+			await submit(wrapper)
+
+			const rendered = vi
+				.mocked(toast.custom)
+				.mock.calls.map((call) => renderToastProps(call[0]))
+
+			expect(caCertificateError(wrapper)).toBeNull()
+			expect.soft(calls).toHaveLength(1)
+			expect.soft(rendered).toHaveLength(1)
+			expect
+				.soft(rendered[0]?.description)
+				.toBe(
+					t(
+						`${UPSERT}.error-message.status.${DataSourceStatus.InvalidCACertificate}.description`,
+					),
+				)
+		})
 	})
 
 	describe("field help", { concurrent: false }, () => {
@@ -1477,6 +1583,37 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 
 function readOnlyWarning(wrapper: Awaited<ReturnType<typeof mountAction>>) {
 	return wrapper.find(".border-status-warning\\/30")
+}
+
+// the message the certificate field points at, or null while it is valid
+function caCertificateError(
+	wrapper: Awaited<ReturnType<typeof mountAction>>,
+): string | null {
+	const textarea = fields(wrapper).caCertificate
+
+	if (textarea.attributes("aria-invalid") !== "true") {
+		return null
+	}
+
+	const ids = textarea.attributes("aria-describedby")?.split(" ") ?? []
+	const message = ids
+		.map((id) => wrapper.find(`#${id}[role='alert']`))
+		.find((m) => m.exists())
+
+	return message?.text() ?? null
+}
+
+async function fillCertificateForm(
+	wrapper: Awaited<ReturnType<typeof mountAction>>,
+) {
+	await fields(wrapper).name.setValue("Prod metrics")
+	await fields(wrapper).url.setValue("https://prometheus.test")
+	await fields(wrapper).caCertificate.setValue(CA_CERTIFICATE)
+}
+
+// vee-validate debounces validation on a timer the frozen clock holds
+async function settleValidation() {
+	await vi.advanceTimersByTimeAsync(5)
 }
 
 function advancedTrigger(wrapper: Awaited<ReturnType<typeof mountAction>>) {

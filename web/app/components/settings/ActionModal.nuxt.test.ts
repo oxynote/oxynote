@@ -262,24 +262,27 @@ describe("<ActionModal>", { concurrent: false }, () => {
 	it.for([
 		{
 			name: "creation",
-			input: { modelValue: "data-source-creation", opts: DATA_SOURCE.type },
+			input: { modelValue: "data-source-creation", opts: DataSourceType.Loki },
+			expected: "i-custom-icons:loki",
 		},
 		{
 			name: "update",
-			input: { modelValue: "data-source-update", opts: DATA_SOURCE },
+			input: {
+				modelValue: "data-source-update",
+				opts: { ...DATA_SOURCE, type: DataSourceType.MySQL },
+			},
+			expected: "i-devicon:mysql",
 		},
 	])(
 		"shows the type's logo beside the data source $name title",
-		async ({ input }, { expect }) => {
+		async ({ input, expected }, { expect }) => {
 			await mountModal(input)
 
 			const logo = headerLogo()
 
 			expect(logo?.getAttribute("aria-hidden")).toBe("true")
 			expect(
-				logo
-					?.querySelector(".iconify")
-					?.classList.contains("i-devicon:prometheus"),
+				logo?.querySelector(".iconify")?.classList.contains(expected),
 			).toBe(true)
 		},
 	)
