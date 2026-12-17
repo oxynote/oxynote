@@ -104,8 +104,8 @@ function tokenFields(wrapper: Awaited<ReturnType<typeof mountAction>>) {
 	}
 }
 
-// name, url, index, time, message and level fields, in template order,
-// then the username and password OpenSearch shows below them
+// name, url, index, username and password, in template order, then the
+// time, message and level fields of the advanced section
 function openSearchFields(wrapper: Awaited<ReturnType<typeof mountAction>>) {
 	const inputs = wrapper.findAll("input")
 
@@ -113,10 +113,10 @@ function openSearchFields(wrapper: Awaited<ReturnType<typeof mountAction>>) {
 		name: at(inputs, 0),
 		url: at(inputs, 1),
 		index: at(inputs, 2),
-		timeField: at(inputs, 3),
-		messageField: at(inputs, 4),
-		levelField: at(inputs, 5),
-		username: at(inputs, 6),
+		username: at(inputs, 3),
+		timeField: at(inputs, 5),
+		messageField: at(inputs, 6),
+		levelField: at(inputs, 7),
 	}
 }
 
@@ -361,7 +361,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			DataSourceStatus.Unreachable,
 			DataSourceStatus.VersionNotSupported,
 			DataSourceStatus.NotReadOnly,
-			DataSourceStatus.InvalidCACertificate,
 		])(
 			"explains a %s rejection from the server",
 			async (status, { expect }) => {
@@ -1097,7 +1096,9 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 	describe("opensearch", { concurrent: false }, () => {
 		beforeEach(clearTeleportedOverlays)
 
-		it("labels the index and its fields after the url", async ({ expect }) => {
+		it("labels the index after the url and its fields under advanced", async ({
+			expect,
+		}) => {
 			const wrapper = await mountAction({
 				creationType: DataSourceType.OpenSearch,
 			})
@@ -1106,6 +1107,8 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 				"Name",
 				"URL",
 				t(`${UPSERT}.opensearch-index-field.label`),
+				expect.stringMatching(/^Username/),
+				expect.stringMatching(/^Password/),
 				expect.stringMatching(
 					new RegExp(`^${t(`${UPSERT}.opensearch-time-field.label`)}`),
 				),
@@ -1115,8 +1118,6 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 				expect.stringMatching(
 					new RegExp(`^${t(`${UPSERT}.opensearch-level-field.label`)}`),
 				),
-				expect.stringMatching(/^Username/),
-				expect.stringMatching(/^Password/),
 				expect.stringMatching(/^Trusted certificate/),
 			])
 		})
@@ -1239,8 +1240,8 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 				creationType: DataSourceType.OpenSearch,
 			})
 			await pickKind(wrapper, "token")
-			// the index and its three fields come first, then the token
-			await openPopover(at(helpButtons(wrapper), 4))
+			// the index comes first, then the token
+			await openPopover(at(helpButtons(wrapper), 1))
 
 			expect(document.body.textContent).toContain(
 				t(`${UPSERT}.creds-token-field.api-key-help`),
@@ -1272,7 +1273,151 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 			expect(readOnlyWarning(wrapper).text()).toBe(
 				t(key, { link: t(`${key}-link`) }),
 			)
+			expect(
+				readOnlyWarning(wrapper).element.compareDocumentPosition(
+					wrapper.get("form").element,
+				),
+			).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
 		})
+	})
+
+	describe("advanced section", { concurrent: false }, () => {
+		it("starts closed when connecting", async ({ expect }) => {
+			const wrapper = await mountAction({
+				creationType: DataSourceType.Prometheus,
+			})
+
+			expect(advancedTrigger(wrapper).attributes("aria-expanded")).toBe("false")
+		})
+
+		it("starts closed when editing without a value inside", async ({
+			expect,
+		}) => {
+			const wrapper = await mountAction({ updateTarget: EXISTING_WITH_LOGIN })
+
+			expect(advancedTrigger(wrapper).attributes("aria-expanded")).toBe("false")
+		})
+
+		it.for([
+			{ name: "a stored certificate", input: EXISTING_WITH_CA },
+			{ name: "a stored opensearch field", input: EXISTING_OPENSEARCH },
+		])("starts open when editing $name", async ({ input }, { expect }) => {
+			const wrapper = await mountAction({ updateTarget: input })
+
+			expect(advancedTrigger(wrapper).attributes("aria-expanded")).toBe("true")
+		})
+
+		it("opens when the trigger is clicked", async ({ expect }) => {
+			const wrapper = await mountAction({
+				creationType: DataSourceType.Prometheus,
+			})
+			await advancedTrigger(wrapper).trigger("click")
+
+			expect(advancedTrigger(wrapper).attributes("aria-expanded")).toBe("true")
+		})
+
+		it("sends a field inside after the section is closed again", async ({
+			expect,
+		}) => {
+			const calls = mockEndpoint("POST", "/api/data-sources", () => ({
+				id: EXISTING.id,
+			}))
+			const wrapper = await mountAction({
+				creationType: DataSourceType.Prometheus,
+			})
+			await advancedTrigger(wrapper).trigger("click")
+			await fields(wrapper).name.setValue("Prod metrics")
+			await fields(wrapper).url.setValue("http://prometheus.test")
+			await fields(wrapper).caCertificate.setValue(CA_CERTIFICATE)
+			await advancedTrigger(wrapper).trigger("click")
+			await submit(wrapper)
+
+			expect(advancedTrigger(wrapper).attributes("aria-expanded")).toBe("false")
+			expect(calls[0]?.body).toEqual({
+				type: DataSourceType.Prometheus,
+				name: "Prod metrics",
+				url: "http://prometheus.test",
+				credentials: {
+					kind: "basic",
+					username: "",
+					password: "",
+					caCertificate: CA_CERTIFICATE,
+				},
+			})
+		})
+
+		it("opens when a field inside fails validation", async ({ expect }) => {
+			const calls = mockEndpoint("POST", "/api/data-sources", () => ({
+				id: EXISTING.id,
+			}))
+			const wrapper = await mountAction({
+				creationType: DataSourceType.OpenSearch,
+			})
+			await openSearchFields(wrapper).name.setValue("Prod logs")
+			await openSearchFields(wrapper).url.setValue("https://opensearch.test")
+			await openSearchFields(wrapper).index.setValue("logs-*")
+			await openSearchFields(wrapper).levelField.setValue("x".repeat(257))
+			await submit(wrapper)
+
+			expect(calls).toHaveLength(0)
+			expect(advancedTrigger(wrapper).attributes("aria-expanded")).toBe("true")
+		})
+
+		it("stays closed when only a field outside fails validation", async ({
+			expect,
+		}) => {
+			const wrapper = await mountAction({
+				creationType: DataSourceType.Prometheus,
+			})
+			await fields(wrapper).url.setValue("http://prometheus.test")
+			await submit(wrapper)
+
+			expect(advancedTrigger(wrapper).attributes("aria-expanded")).toBe("false")
+		})
+
+		it.for([
+			{
+				name: "connecting",
+				input: {
+					props: { creationType: DataSourceType.Prometheus },
+					method: "POST",
+					path: "/api/data-sources",
+				},
+			},
+			{
+				name: "editing",
+				input: {
+					props: { updateTarget: EXISTING },
+					method: "PUT",
+					path: `/api/data-sources/${EXISTING.id}`,
+				},
+			},
+		] as const)(
+			"opens and shows a rejected certificate on its field when $name",
+			async ({ input }, { expect }) => {
+				mockEndpoint(
+					input.method,
+					input.path,
+					statusError(DataSourceStatus.InvalidCACertificate),
+				)
+				const wrapper = await mountAction(input.props)
+				await fields(wrapper).name.setValue("Prod metrics")
+				await fields(wrapper).url.setValue("http://prometheus.test")
+				await fields(wrapper).caCertificate.setValue(CA_CERTIFICATE)
+				await submit(wrapper)
+
+				expect(advancedTrigger(wrapper).attributes("aria-expanded")).toBe(
+					"true",
+				)
+				expect(wrapper.text()).toContain(
+					t(
+						`${UPSERT}.error-message.status.${DataSourceStatus.InvalidCACertificate}.description`,
+					),
+				)
+				expect.soft(toast.custom).not.toHaveBeenCalled()
+				expect.soft(wrapper.emitted("close")).toBeUndefined()
+			},
+		)
 	})
 
 	describe("field help", { concurrent: false }, () => {
@@ -1331,7 +1476,11 @@ describe("<DataSourceUpsertAction>", { concurrent: false }, () => {
 })
 
 function readOnlyWarning(wrapper: Awaited<ReturnType<typeof mountAction>>) {
-	return wrapper.find("form .border-status-warning\\/30")
+	return wrapper.find(".border-status-warning\\/30")
+}
+
+function advancedTrigger(wrapper: Awaited<ReturnType<typeof mountAction>>) {
+	return findButtonByText(wrapper, t(`${UPSERT}.advanced-section`))
 }
 
 function helpButtons(wrapper: Awaited<ReturnType<typeof mountAction>>) {

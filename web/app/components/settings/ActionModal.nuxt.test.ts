@@ -58,6 +58,12 @@ function mountModal(props: Record<string, unknown>) {
 	return mountSuspended(ActionModal, { props: props })
 }
 
+function headerLogo() {
+	return document.body.querySelector(
+		"[data-slot='dialog-header'] .rounded-full",
+	)
+}
+
 function dialogText() {
 	return (
 		document.body.querySelector("[data-slot='dialog-content']")?.textContent ??
@@ -252,6 +258,40 @@ describe("<ActionModal>", { concurrent: false }, () => {
 		)
 		expect(dialogText()).toContain("Prod metrics")
 	})
+
+	it.for([
+		{
+			name: "creation",
+			input: { modelValue: "data-source-creation", opts: DATA_SOURCE.type },
+		},
+		{
+			name: "update",
+			input: { modelValue: "data-source-update", opts: DATA_SOURCE },
+		},
+	])(
+		"shows the type's logo beside the data source $name title",
+		async ({ input }, { expect }) => {
+			await mountModal(input)
+
+			const logo = headerLogo()
+
+			expect(logo?.getAttribute("aria-hidden")).toBe("true")
+			expect(
+				logo
+					?.querySelector(".iconify")
+					?.classList.contains("i-devicon:prometheus"),
+			).toBe(true)
+		},
+	)
+
+	it.for(["data-source-removal", "team-creation"])(
+		"shows no logo in the %s title",
+		async (action, { expect }) => {
+			await mountModal({ modelValue: action, opts: DATA_SOURCE })
+
+			expect(headerLogo()).toBeNull()
+		},
+	)
 
 	it.for(["data-source-creation", "data-source-update", "data-source-removal"])(
 		"renders nothing for %s without a target",

@@ -192,6 +192,7 @@
 				"hidden-placeholder": "[protected]",
 				"help-button": "Help",
 				"reset-button": "Reset",
+				"advanced-section": "Advanced",
 				"title": {
 					"creation": {
 						"prometheus": "Connect Prometheus",
