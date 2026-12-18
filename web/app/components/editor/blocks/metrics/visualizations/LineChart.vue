@@ -64,6 +64,7 @@ const props = defineProps<{
 	showLegend?: boolean
 	thresholds?: LineChartThreshold[]
 	axisBounds?: { min?: number | null; max?: number | null }
+	timeRange?: { from: Date; to: Date }
 	disableAnimation?: boolean
 }>()
 
@@ -166,6 +167,8 @@ const option = computed<ECOption>(() => {
 		},
 		xAxis: {
 			type: "time",
+			min: props.timeRange?.from.getTime(),
+			max: props.timeRange?.to.getTime(),
 			axisTick: {
 				show: false,
 			},
@@ -184,7 +187,7 @@ const option = computed<ECOption>(() => {
 				fontWeight: "normal",
 				fontFamily: st.fontFamily,
 				color: st.lineChart.text,
-				formatter: xAxisLabelFormatter(props.seriesData),
+				formatter: xAxisLabelFormatter(props.seriesData, props.timeRange),
 			},
 		},
 		yAxis: {
@@ -234,6 +237,10 @@ const option = computed<ECOption>(() => {
 			})),
 			smooth: false,
 			symbol: "none",
+			lineStyle: {
+				cap: "round" as const,
+				join: "round" as const,
+			},
 			emphasis: {
 				// safari's canvas implementation mishandles globalAlpha during
 				// emphasis/blur transitions, causing lines to disappear

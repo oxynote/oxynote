@@ -13,6 +13,7 @@ import {
 	RefreshInterval,
 	refreshIntervalToMs,
 	resolveTimeRange,
+	TimeRangePreset,
 } from "~/utils/time-range"
 import { paletteColors } from "~/assets/css"
 import {
@@ -257,7 +258,7 @@ const loadingDelay = useTimeoutFn(
 )
 
 const processedQueries = computed(() => {
-	const res = fetchMetricData.state.value.data
+	const res = fetchMetricData.state.value.data?.results
 	const queries = debouncedConfig.value.queries
 
 	if (!res || !queries) {
@@ -310,7 +311,7 @@ const data = computed<{
 		}
 	}
 
-	const results = fetchMetricData.state.value.data ?? []
+	const results = fetchMetricData.state.value.data?.results ?? []
 	const queryErrIndex = results.findIndex(
 		(d) => d.status === GenericQueryResultStatus.QueryError,
 	)
@@ -335,6 +336,20 @@ const data = computed<{
 		),
 		orderedLegendLabel(),
 	)
+})
+
+// the axis spans the queried window and not just the returned points, so
+// a series that stopped early shows the gap
+const chartTimeRange = computed(() => {
+	if (drawnSimulationPreset.value) {
+		return resolveTimeRange(
+			metricVariables.timeRange(props.config.timeRange) ??
+				TimeRangePreset.Last5Minutes,
+			simulationNow.value,
+		)
+	}
+
+	return fetchMetricData.state.value.data?.timeRange
 })
 
 // a chart draws its own title, so this one is for every state that shows
@@ -604,6 +619,7 @@ function openModal() {
 				:title="debouncedConfig.title || undefined"
 				show-legend
 				:thresholds="processedThresholds"
+				:time-range="chartTimeRange"
 				:title-right-padding="props.titleRightPadding"
 				:title-offset-top="props.titleOffsetTop"
 				:unit="debouncedConfig.unit"
@@ -617,6 +633,7 @@ function openModal() {
 				:series-data="data.data as MultipleBarChartData"
 				show-legend
 				:thresholds="processedThresholds"
+				:time-range="chartTimeRange"
 				:title-right-padding="props.titleRightPadding"
 				:title-offset-top="props.titleOffsetTop"
 				:unit="debouncedConfig.unit"

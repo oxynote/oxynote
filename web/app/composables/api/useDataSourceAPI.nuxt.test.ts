@@ -775,7 +775,7 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			)
 			const result = await queries.refresh()
 
-			expect(result.data).toEqual([])
+			expect(result.data).toEqual({ results: [] })
 			expect(queryCalls).toHaveLength(0)
 			expect(listCalls).toHaveLength(0)
 		})
@@ -794,7 +794,13 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			)
 			const result = await queries.refresh()
 
-			expect(result.data).toEqual([upResult, downResult])
+			expect(result.data).toEqual({
+				results: [upResult, downResult],
+				timeRange: {
+					from: new Date("2026-01-01T00:00:00.000Z"),
+					to: new Date("2026-01-02T00:00:00.000Z"),
+				},
+			})
 			expect(queryCalls).toHaveLength(2)
 			expect(queryCalls[0]?.query).toEqual({
 				q: "up",
@@ -832,7 +838,7 @@ describe("useDataSourceAPI", { concurrent: false }, () => {
 			)
 			const result = await queries.refresh()
 
-			expect(result.data).toEqual([
+			expect(result.data?.results).toEqual([
 				upResult,
 				{
 					status: GenericQueryResultStatus.QueryError,

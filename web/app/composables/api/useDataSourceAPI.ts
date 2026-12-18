@@ -510,12 +510,12 @@ export default function () {
 					params?.chartType || "",
 				)
 			},
-			query: async (): Promise<GenericQueryResult[]> => {
+			query: async (): Promise<GenericMultipleQueriesResult> => {
 				const dataSourceId = toValue(dataSourceIdRef)
 				const params = toValue(paramsRef)
 
 				if (!dataSourceId || !params?.queries.length) {
-					return []
+					return { results: [] }
 				}
 
 				const timeRangeParams = {
@@ -546,7 +546,10 @@ export default function () {
 					}),
 				)
 
-				return results
+				return {
+					results: results,
+					timeRange: { from: new Date(params.from), to: new Date(params.to) },
+				}
 			},
 			enabled: () => {
 				const params = toValue(paramsRef)

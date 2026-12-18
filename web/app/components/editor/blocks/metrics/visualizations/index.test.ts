@@ -687,10 +687,16 @@ describe("xAxisLabelFormatter", () => {
 			expected: "Jul 3",
 		},
 		{
-			name: "switches to the year at exactly one year of range",
-			points: [at(0, 0, 0, 19, 7, 2025), at(0, 0, 0, 19, 7, 2026)],
-			value: at(0, 0, 0, 19, 7, 2026),
-			expected: "2026",
+			name: "formats month and day for a leap year of range",
+			points: [at(0, 0, 0, 19, 7, 2027), at(0, 0, 0, 19, 7, 2028)],
+			value: at(0, 0, 0, 19, 7, 2028),
+			expected: "Aug 19",
+		},
+		{
+			name: "switches to the year past one leap year of range",
+			points: [at(0, 0, 0, 19, 7, 2027), at(0, 0, 0, 20, 7, 2028)],
+			value: at(0, 0, 0, 19, 7, 2028),
+			expected: "2028",
 		},
 	])("$name", ({ points, value, expected }, { expect }) => {
 		const format = xAxisLabelFormatter(series(...points))
@@ -709,6 +715,24 @@ describe("xAxisLabelFormatter", () => {
 		])
 
 		expect(format(at(15, 30, 0).getTime())).toBe("15:30")
+	})
+
+	it("spans the time range when it is wider than the data", ({ expect }) => {
+		const format = xAxisLabelFormatter(series(at(15, 30, 45)), {
+			from: at(15, 0, 0),
+			to: at(18, 0, 0),
+		})
+
+		expect(format(at(15, 30, 45).getTime())).toBe("15:30")
+	})
+
+	it("ignores a point before the time range", ({ expect }) => {
+		const format = xAxisLabelFormatter(series(at(12, 0, 0, 18, 7, 2027)), {
+			from: at(0, 0, 0, 19, 7, 2027),
+			to: at(0, 0, 0, 19, 7, 2028),
+		})
+
+		expect(format(at(0, 0, 0, 19, 7, 2028).getTime())).toBe("Aug 19")
 	})
 })
 
