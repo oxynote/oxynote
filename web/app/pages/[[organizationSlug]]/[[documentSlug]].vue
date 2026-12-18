@@ -864,10 +864,7 @@ function clearLinkedBlock() {
 			<EditorBlocksLogsConfigModalBaseModal
 				@open-settings="() => (settingModalOpen = 'data-sources')"
 			/>
-			<DocumentDeletionModal
-				v-if="activeDocMetadata && allSectionsLoaded"
-				v-model="pendingDocDeletion"
-			/>
+			<DocumentDeletionModal v-model="pendingDocDeletion" />
 			<TagDeletionModal v-model="pendingTagDeletion" />
 			<DocumentImportModal
 				v-model="importModalOpen"

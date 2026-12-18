@@ -329,6 +329,15 @@ describe("<document-editor>", { concurrent: false }, () => {
 			expect(
 				child(wrapper, "DocumentHeader").props("allInitialSectionsLoaded"),
 			).toBe(true)
+		})
+
+		it("keeps the deletion modal mounted while the document loads", async ({
+			expect,
+		}) => {
+			seedWorkspace()
+			arrangeRoute()
+			const wrapper = await mountPage()
+
 			expect(child(wrapper, "DocumentDeletionModal").exists()).toBe(true)
 		})
 
