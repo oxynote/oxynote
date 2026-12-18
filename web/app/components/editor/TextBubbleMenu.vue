@@ -34,11 +34,8 @@ const emit = defineEmits<{
 	(e: "add-thread" | "edit-link"): void
 }>()
 
-const { canRoleEdit } = useAuthSession()
+const { canComment } = useActiveDocumentRole()
 const isDiffMode = computed(() => !!props.diffContext)
-// the diff menu holds only a comment, which a viewer cannot add. So a
-// viewer gets no diff menu, and an open one empties when the role changes.
-const hasActions = computed(() => !isDiffMode.value || canRoleEdit.value)
 const showBubbleMenu = ref(false)
 const showLinkCreateMenu = ref(false)
 
@@ -82,6 +79,11 @@ function shouldShowDiffBubbleMenu(opts: {
 		return false
 	}
 
+	// the diff menu only adds a comment
+	if (!canComment.value) {
+		return false
+	}
+
 	if (isInsideCommentMark(state)) {
 		return false
 	}
@@ -97,10 +99,13 @@ function shouldShowBubbleMenuWrapped(opts: {
 	to: number
 }): boolean {
 	if (isDiffMode.value) {
-		return hasActions.value && shouldShowDiffBubbleMenu(opts)
+		return shouldShowDiffBubbleMenu(opts)
 	}
 
-	const shouldShow = shouldShowBubbleMenu(opts)
+	const shouldShow = shouldShowBubbleMenu({
+		...opts,
+		canComment: canComment.value,
+	})
 	if (!shouldShow) {
 		closeLinkCreateMenu()
 	}
@@ -144,7 +149,6 @@ function hideMenu() {
 		class="z-5"
 	>
 		<div
-			v-if="hasActions"
 			:data-visible="showBubbleMenu ? '' : undefined"
 			class="flex gap-0.75 rounded-lg border border-border bg-background p-0.75 opacity-0 shadow-xs transition-opacity duration-150 data-visible:opacity-100"
 		>
@@ -293,6 +297,7 @@ function hideMenu() {
 					</ShadcnUiButton>
 					<template
 						v-if="
+							canComment &&
 							isBubbleMenuItemAllowedByContext(
 								props.editor.state,
 								COMMENT_MARK_NAME,

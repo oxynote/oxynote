@@ -199,6 +199,7 @@ data-sources:
           - server/core/internal/{server/internal/block,document/blockrun}/**
           - server/core/internal/document/metric*
           - server/core/internal/db/data_source*
+          - server/core/internal/db/migrations/*data_source*
           - server/auth-realtime/src/schema/{metric,log,trace}*
           - e2e/*/{logs,traces}*
 
@@ -235,6 +236,17 @@ files:
           - server/core/internal/db/document_file*
           - e2e/*/files*
 
+markdown-import:
+  - changed-files:
+      - any-glob-to-any-file:
+          - server/core/internal/**/markdown/**
+          - server/core/internal/server/internal/document/import_http*
+          - web/app/components/{DocumentImportModal,document-import}*
+          - web/app/composables/api/useDocumentImportAPI*
+          - web/i18n/locales/*/import.json
+          - e2e/*/markdown-import*
+          - scripts/check-languages.mjs
+
 notifications:
   - changed-files:
       - any-glob-to-any-file:
@@ -260,13 +272,18 @@ auth:
           - web/app/components/settings/{profile,members}/*Action.vue
           - web/app/plugins/{02.auth,electron-auth.client}.ts
           - web/app/composables/{useAuthSession,api/useAuthAPI}.ts
-          - web/app/utils/{auth,member-roles,api/auth}.ts
-          - web/i18n/locales/*/oauth.json
+          - web/app/composables/api/use{Access,DocumentAccess}API*
+          - web/app/composables/useActiveDocumentRole*
+          - web/app/components/access/**
+          - web/app/utils/{auth,member-roles,api/auth,api/access}.ts
+          - web/i18n/locales/*/{oauth,access}.json
           - server/auth-realtime/src/{auth,roles}.ts
           - server/core/internal/**/auth/**
           - server/core/internal/org/role*
+          - server/core/internal/**/access/**
+          - server/core/internal/db/access*
           - docker/docker-compose.oidc.yaml
-          - e2e/*/{login,logout,signup,password-reset,*oidc*,keycloak,invitation,roles,access,auth}*
+          - e2e/*/{login,logout,signup,password-reset,*oidc*,keycloak,invitation,roles,access,document-access,document-maintainers,resource-managers,auth}*
 
 # changes that need a closer look
 

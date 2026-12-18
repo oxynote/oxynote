@@ -38,7 +38,7 @@ function seedWorkspace(memberCount: number, pendingInvitations = 0) {
 			id: `inv${i}`,
 			status: "pending",
 			email: `inv${i}@test`,
-			role: "editor",
+			role: "member",
 			organizationId: "org-1",
 		})),
 	})
@@ -78,8 +78,8 @@ describe("<WorkspaceInvitationAction>", { concurrent: false }, () => {
 	})
 
 	it.for([
-		{ name: "as an editor by default", input: null, expected: "editor" },
-		{ name: "with the role picked", input: "viewer", expected: "viewer" },
+		{ name: "as a member by default", input: null, expected: "member" },
+		{ name: "with the role picked", input: "owner", expected: "owner" },
 	])("sends the invitation $name", async ({ input, expected }, { expect }) => {
 		seedWorkspace(1)
 		const calls = mockAuthEndpoint("organization/invite-member", () => ({
@@ -107,7 +107,7 @@ describe("<WorkspaceInvitationAction>", { concurrent: false }, () => {
 		expect(wrapper.text()).toContain(
 			t("settings.action-modals.workspace-invitation.role-label"),
 		)
-		expect(wrapper.findComponent(Select).props("modelValue")).toBe("editor")
+		expect(wrapper.findComponent(Select).props("modelValue")).toBe("member")
 	})
 
 	it("confirms and closes once the invitation is sent", async ({ expect }) => {

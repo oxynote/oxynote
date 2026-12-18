@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -37,7 +36,7 @@ func Test_newOpenAI(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			cm, err := newOpenAI(context.Background(), c.Opts)
+			cm, err := newOpenAI(t.Context(), c.Opts)
 
 			require.NoError(t, err)
 			require.NotNil(t, cm)

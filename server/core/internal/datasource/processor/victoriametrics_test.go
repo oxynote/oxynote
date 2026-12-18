@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"testing"
 	"time"
 
@@ -17,11 +18,15 @@ import (
 )
 
 const (
-	// _victoriaMetricsMatcher selects every series of the samples.
+	// _victoriaMetricsMatcher selects the vm_test_ series of the samples.
 	_victoriaMetricsMatcher = `{__name__=~"vm_test_.*"}`
 
+	// _victoriaMetricsFillerCount is how many filler metrics are seeded
+	// besides the vm_test_ metrics.
+	_victoriaMetricsFillerCount = 150
+
 	// _victoriaMetricsSeries is how many series the samples hold.
-	_victoriaMetricsSeries = 3
+	_victoriaMetricsSeries = _victoriaMetricsFillerCount + 3
 
 	// _victoriaMetricsReadyInterval is how often the samples are checked
 	// for being readable after they were imported.
@@ -56,8 +61,9 @@ func startVictoriaMetrics(version string) (*gnomock.Container, error) {
 }
 
 // importVictoriaMetricsSamples imports a sample every 15s of the logs
-// window for two request counters and a gauge, with their help and type.
-// It returns once every series can be read.
+// window for two request counters and a gauge, with their help and type,
+// plus one sample each for the filler metrics. It returns once every
+// series can be read.
 func importVictoriaMetricsSamples(ctx context.Context, addr string) error {
 	var body bytes.Buffer
 
@@ -70,12 +76,16 @@ func importVictoriaMetricsSamples(ctx context.Context, addr string) error {
 		fmt.Fprintf(&body, "vm_test_up{job=\"api\"} 1 %d\n", t.UnixMilli())
 	}
 
+	for i := range _victoriaMetricsFillerCount {
+		fmt.Fprintf(&body, "vm_fill_%03d{job=\"fill\"} 1 %d\n", i, _logsWindow.From.UnixMilli())
+	}
+
 	if _, err := containerRequest(ctx, http.MethodPost, "http://"+addr+"/api/v1/import/prometheus", "", body.Bytes()); err != nil {
 		return err
 	}
 
 	params := url.Values{
-		"match[]": {_victoriaMetricsMatcher},
+		"match[]": {`{job=~"api|fill"}`},
 		"start":   {_logsWindow.From.Format(time.RFC3339)},
 		"end":     {_logsWindow.To.Format(time.RFC3339)},
 	}
@@ -105,6 +115,21 @@ func importVictoriaMetricsSamples(ctx context.Context, addr string) error {
 
 		return nil
 	}, backoff.WithContext(backoff.NewConstantBackOff(_victoriaMetricsReadyInterval), ctx))
+}
+
+// victoriaMetricsMetricNames returns every metric name seeded into the
+// VictoriaMetrics test containers, sorted.
+func victoriaMetricsMetricNames() []string {
+	names := make([]string, 0, _victoriaMetricsFillerCount+2)
+
+	for i := range _victoriaMetricsFillerCount {
+		names = append(names, fmt.Sprintf("vm_fill_%03d", i))
+	}
+
+	names = append(names, "vm_test_requests_total", "vm_test_up")
+	slices.Sort(names)
+
+	return names
 }
 
 // prepVictoriaMetricsInput returns an input pointing at the container of

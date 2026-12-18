@@ -2,6 +2,7 @@ import { Extension } from "@tiptap/core"
 import { Selection, TextSelection } from "prosemirror-state"
 import { Plugin, PluginKey } from "@tiptap/pm/state"
 import { Slice, Fragment, type Node } from "@tiptap/pm/model"
+import { cellText } from "./blocks/table/structure"
 
 function hasAnyTextblock(doc: Node): boolean {
 	let found = false
@@ -107,6 +108,13 @@ export const TextSelectShortcuts = Extension.create({
 				const { state, view } = editor
 				const { $from } = state.selection
 				const node = $from.node()
+				const cell = cellText(state.doc, $from.pos)
+
+				if (cell) {
+					view.dispatch(state.tr.setSelection(cell))
+
+					return true
+				}
 
 				if (node.isTextblock) {
 					const pos = $from.start()

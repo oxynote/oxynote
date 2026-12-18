@@ -1,3 +1,5 @@
+import { enableAutoUnmount } from "@vue/test-utils"
+import { setResponseStatus } from "h3"
 import { afterEach, beforeEach, describe, it, vi } from "vitest"
 import { toast } from "vue-sonner"
 import {
@@ -18,6 +20,7 @@ import {
 	emitFromNth,
 	menuItem,
 	mockAuthEndpoint,
+	mockResourceManagers,
 	mountUnderSidebarProvider,
 	openSubMenu,
 	raisedToasts,
@@ -41,6 +44,7 @@ mockNuxtImport("navigateTo", () => navigateToMock)
 
 const DOC_ID = "doc1".padEnd(20, "0")
 const BRANCH_ID = "br1".padEnd(20, "0")
+const PARENT_ID = "parent".padEnd(20, "0")
 const TAG_A = "taga".padEnd(20, "0")
 const TAG_B = "tagb".padEnd(20, "0")
 const RELEASE = {
@@ -66,6 +70,7 @@ function treeElement() {
 		icon: "lucide:file",
 		protected: false,
 		defaultBranchId: BRANCH_ID,
+		role: "admin",
 		children: null,
 	}
 }
@@ -164,6 +169,15 @@ function tagIds(wrapper: Awaited<ReturnType<typeof mountSidebar>>) {
 	return tagRows(wrapper).map((row) => row.attributes("data-item-id"))
 }
 
+function tagDraggability(wrapper: Awaited<ReturnType<typeof mountSidebar>>) {
+	return wrapper
+		.findAllComponents({ name: "SidebarItem" })
+		.filter((item) =>
+			tagIds(wrapper).includes((item.props("item") as SidebarItem).id),
+		)
+		.map((item) => (item.props("item") as SidebarItem).draggable)
+}
+
 // opens the options menu of the row whose own label carries the given
 // text. A row element wraps the rows nested under it, so the match is made
 // against its own button rather than its whole subtree.
@@ -247,6 +261,10 @@ function itemNamed(
 // the query cache, the editor store and the vue-sonner module mock are
 // app-wide singletons every mount in the file shares
 describe("<AppSidebar>", { concurrent: false }, () => {
+	// the sidebar watches the editor store, so one left mounted reacts to the
+	// next test's document
+	enableAutoUnmount(afterEach)
+
 	beforeEach(() => {
 		clearQueryCache()
 		vi.mocked(toast.custom).mockReset()
@@ -498,6 +516,18 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		await nextTick()
 
 		expect(sidebar(wrapper).emitted("toggle-settings")).toHaveLength(1)
+	})
+
+	it("asks to open the import dialog from the workspace header", async ({
+		expect,
+	}) => {
+		stubQueries()
+		const wrapper = await mountSidebar()
+
+		emitFrom(wrapper, "AppSidebarHeader", "open-import")
+		await nextTick()
+
+		expect(sidebar(wrapper).emitted("open-import")).toHaveLength(1)
 	})
 
 	it("sends the user to the login page after signing out", async ({
@@ -755,7 +785,7 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			},
 		)
 
-		it("keeps the integrations out of the next steps of a member who is not an admin", async ({
+		it("keeps the integrations out of the next steps of a member who is not an owner", async ({
 			expect,
 		}) => {
 			seedAuthSession({ id: "u1" })
@@ -763,8 +793,8 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 				id: "org-1",
 				name: "Acme Corp",
 				members: [
-					{ id: "m1", userId: "u1", role: "editor", user: { name: "Ada" } },
-					{ id: "m2", userId: "u2", role: "admin", user: { name: "Linus" } },
+					{ id: "m1", userId: "u1", role: "member", user: { name: "Ada" } },
+					{ id: "m2", userId: "u2", role: "owner", user: { name: "Linus" } },
 				],
 				invitations: [],
 			})
@@ -1150,6 +1180,88 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		})
 	})
 
+	describe("document roles", { concurrent: false }, () => {
+		it("offers the reader of a top-level document only a copy of it", async ({
+			expect,
+		}) => {
+			stubQueries({ tree: [{ ...treeElement(), role: "viewer" }] })
+			const wrapper = await mountSidebar()
+			await settleMutations()
+
+			await openRowMenu(wrapper, "Runbook")
+
+			expect(openMenuRows()).toEqual([
+				t("sidebar.item-dropdown-menu-buttons.duplicate-page"),
+			])
+		})
+
+		it("offers no copy of a document whose parent the reader cannot edit", async ({
+			expect,
+		}) => {
+			seedPersistentState("sidebar-item-collapse", { [PARENT_ID]: 1 })
+			stubQueries({
+				tree: [
+					{
+						...treeElement(),
+						id: PARENT_ID,
+						documentName: "Handbook",
+						role: "viewer",
+						children: [{ ...treeElement(), role: "editor" }],
+					},
+				],
+			})
+			const wrapper = await mountSidebar()
+			await settleMutations()
+
+			await openRowMenu(wrapper, "Runbook")
+
+			expect(openMenuRows()).toEqual([
+				t("sidebar.item-dropdown-menu-buttons.add-sub-page"),
+				t("sidebar.item-dropdown-menu-buttons.delete-page"),
+			])
+		})
+
+		it("opens the closest document below a hidden one and the rows above it", async ({
+			expect,
+		}) => {
+			const hiddenChild = "hidden2".padEnd(20, "0")
+			stubQueries({
+				tree: [
+					{
+						...treeElement(),
+						id: PARENT_ID,
+						documentName: "Operations",
+						defaultBranchId: null,
+						role: "hidden",
+						children: [
+							{
+								...treeElement(),
+								id: hiddenChild,
+								documentName: "Platform",
+								defaultBranchId: null,
+								role: "hidden",
+								children: [treeElement()],
+							},
+						],
+					},
+				],
+			})
+			const wrapper = await mountSidebar()
+			await settleMutations()
+
+			await itemNamed(wrapper, "Operations").trigger("click")
+
+			expect
+				.soft(navigateToMock)
+				.toHaveBeenCalledExactlyOnceWith(`/Acme-Corp/Runbook-${DOC_ID}`)
+			expect.soft(runInApp(() => useSidebarCollapseState()).value).toEqual({
+				seeded: 1,
+				[PARENT_ID]: 1,
+				[hiddenChild]: 1,
+			})
+		})
+	})
+
 	describe("page moves", { concurrent: false }, () => {
 		it("shows only the access denied toast for a refused move", async ({
 			expect,
@@ -1173,6 +1285,87 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			expect(raisedToasts()).toMatchObject([
 				{ type: "error", title: t("general.errors.role-not-allowed") },
 			])
+		})
+
+		it("explains a move refused because the document's access changed meanwhile", async ({
+			expect,
+		}) => {
+			stubQueries({ tree: [treeElement()] })
+			mockEndpoint("PUT", "/api/documents/tree", (_call, event) => {
+				setResponseStatus(event, 409)
+
+				return { code: "document_access.rules_changed" }
+			})
+			const wrapper = await mountSidebar()
+			await settleMutations()
+
+			emitFromNth(
+				wrapper,
+				"SidebarNestedGroup",
+				groupIndexShowing(wrapper, "Runbook"),
+				"update-location",
+				{ id: DOC_ID, parentId: null, insertBeforeId: null },
+			)
+			await settleMutations()
+
+			expect(raisedToasts()).toMatchObject([
+				{
+					type: "error",
+					title: t("sidebar.errors.update-tree-failed"),
+					description: t("sidebar.errors.move-rules-changed"),
+				},
+			])
+		})
+
+		it.for([
+			{
+				name: "explains that only an admin moves a document to the top level",
+				role: "editor",
+				target: null,
+				expected: "sidebar.errors.move-to-top-level-not-allowed",
+			},
+			{
+				name: "explains that only an admin moves a document under another one",
+				role: "editor",
+				target: "other",
+				expected: "sidebar.errors.move-not-allowed",
+			},
+			{
+				name: "explains that a document moves only under one the reader edits",
+				role: "admin",
+				target: "other",
+				expected: "sidebar.errors.move-target-not-allowed",
+			},
+		] as const)("$name", async ({ role, target, expected }, { expect }) => {
+			const otherId = "other".padEnd(20, "0")
+			seedPersistentState("sidebar-item-collapse", { [PARENT_ID]: 1 })
+			stubQueries({
+				tree: [
+					{
+						...treeElement(),
+						id: PARENT_ID,
+						documentName: "Handbook",
+						role: "editor",
+						children: [{ ...treeElement(), role: role }],
+					},
+					{
+						...treeElement(),
+						id: otherId,
+						documentName: "Other",
+						role: "viewer",
+					},
+				],
+			})
+			const wrapper = await mountSidebar()
+			await settleMutations()
+
+			const refusal = wrapper
+				.findAllComponents({ name: "SidebarItem" })
+				.map((elem) => elem.props("item") as SidebarItem)
+				.find((item) => item.id === DOC_ID)
+				?.moveRefusal?.(target === null ? null : otherId)
+
+			expect(refusal).toBe(t(expected))
 		})
 
 		it("persists a move requested by the page tree", async ({ expect }) => {
@@ -1251,105 +1444,77 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 		})
 	})
 
-	describe("for a viewer", { concurrent: false }, () => {
+	describe("for a member who is not an owner", { concurrent: false }, () => {
 		beforeEach(() => {
 			seedAuthSession({ id: "u1" })
 			seedAuthOrganization({
 				id: "org-1",
 				name: "Acme Corp",
 				members: [
-					{ id: "m1", userId: "u1", role: "viewer", user: { name: "Ada" } },
-					{ id: "m2", userId: "u2", role: "admin", user: { name: "Linus" } },
+					{ id: "m1", userId: "u1", role: "member", user: { name: "Ada" } },
+					{ id: "m2", userId: "u2", role: "owner", user: { name: "Linus" } },
 				],
 				invitations: [],
 			})
 		})
 
-		it("lists the pages without a way to add, move or change them", async ({
-			expect,
-		}) => {
-			stubQueries({ tree: [treeElement()] })
-
-			const wrapper = await mountSidebar()
-			await settleMutations()
-
-			expect.soft(wrapper.text()).toContain("Runbook")
-			expect
-				.soft(wrapper.text())
-				.not.toContain(t("sidebar.item-placeholder-name"))
-			expect
-				.soft(wrapper.find("[data-sidebar='group-action']").exists())
-				.toBe(false)
-			expect
-				.soft(
-					wrapper
-						.get(`[data-item-id='${DOC_ID}']`)
-						.find("[data-slot='dropdown-menu-trigger']")
-						.exists(),
-				)
-				.toBe(false)
-			expect
-				.soft(
-					wrapper
-						.findAllComponents({ name: "SidebarItem" })
-						.some((item) => (item.props("item") as SidebarItem).draggable),
-				)
-				.toBe(false)
-		})
-
-		it("ignores the new page shortcut", async ({ expect }) => {
-			stubQueries()
-			const wrapper = await mountSidebar()
-			await pressNewPageShortcut()
-
-			expect(sidebar(wrapper).emitted("create-document")).toBeUndefined()
-		})
-
 		it("offers only the hide action on a tag", async ({ expect }) => {
 			stubQueries({ tags: seededTags() })
+			const accessCalls = mockResourceManagers()
 			const wrapper = await mountSidebar()
 			await settleMutations()
 			await openRowMenu(wrapper, "Production")
 
-			expect(openMenuRows()).toEqual([
-				t("sidebar.item-dropdown-menu-buttons.hide-tag"),
-			])
+			expect
+				.soft(openMenuRows())
+				.toEqual([t("sidebar.item-dropdown-menu-buttons.hide-tag")])
+			expect.soft(accessCalls).toHaveLength(1)
 		})
 
-		it("offers no detach action on a tagged document", async ({ expect }) => {
+		it("offers every action on a tag to a tag manager", async ({ expect }) => {
 			stubQueries({ tags: seededTags() })
+			const accessCalls = mockResourceManagers(["tags"])
 			const wrapper = await mountSidebar()
 			await settleMutations()
-			await openFirstTag(wrapper)
+			await openRowMenu(wrapper, "Production")
 
-			const row = wrapper
-				.findAll("[data-item-id]")
-				.find((el) => el.attributes("data-item-id") === DOC_ID)
-			expect(row?.find("[data-slot='dropdown-menu-trigger']").exists()).toBe(
-				false,
-			)
+			expect
+				.soft(openMenuRows())
+				.toEqual([
+					t("sidebar.item-dropdown-menu-buttons.edit-tag"),
+					t("sidebar.item-dropdown-menu-buttons.hide-tag"),
+					t("sidebar.item-dropdown-menu-buttons.delete-tag"),
+				])
+			expect.soft(accessCalls).toHaveLength(1)
 		})
 
 		it("keeps the tags in place", async ({ expect }) => {
 			stubQueries({ tags: seededTags() })
+			const accessCalls = mockResourceManagers()
 
 			const wrapper = await mountSidebar()
 			await settleMutations()
 
-			expect(
-				wrapper
-					.findAllComponents({ name: "SidebarItem" })
-					.filter((item) =>
-						tagIds(wrapper).includes((item.props("item") as SidebarItem).id),
-					)
-					.map((item) => (item.props("item") as SidebarItem).draggable),
-			).toEqual([false, false])
+			expect.soft(tagDraggability(wrapper)).toEqual([false, false])
+			expect.soft(accessCalls).toHaveLength(1)
+		})
+
+		it("lets a tag manager move the tags", async ({ expect }) => {
+			stubQueries({ tags: seededTags() })
+			const accessCalls = mockResourceManagers(["tags"])
+
+			const wrapper = await mountSidebar()
+			await settleMutations()
+
+			expect.soft(tagDraggability(wrapper)).toEqual([true, true])
+			expect.soft(accessCalls).toHaveLength(1)
 		})
 	})
 
 	describe("websocket updates", { concurrent: false }, () => {
 		afterEach(() => {
 			useWebSocketStateStore().state = null
+			useEditorStore().activeDocumentId = null
 		})
 
 		it("refetches the variables when they change elsewhere", async ({
@@ -1374,6 +1539,99 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			expect(variableCalls.length).toBe(before + 1)
 		})
 
+		it.for([
+			{
+				name: "reads the cached rules of the open document again when its access changes",
+				topic: () => makeWsDocumentAccessChangeTopic(DOC_ID),
+			},
+			{
+				name: "reads the cached rules again when a workspace role changes",
+				topic: () => WS_ACCESS_CHANGE_TOPIC,
+			},
+		])("$name", async ({ topic }, { expect }) => {
+			const subscribe = vi.fn().mockReturnValue(vi.fn())
+			useWebSocketStateStore().state = { subscribe } as never
+			useEditorStore().activeDocumentId = DOC_ID
+			stubQueries()
+			const reads = mockEndpoint(
+				"GET",
+				`/api/documents/${DOC_ID}/access/rules`,
+				() => ({
+					sourceDocumentId: DOC_ID,
+					inherited: false,
+					everyone: "editor",
+					grants: [],
+					canManage: true,
+				}),
+			)
+			await runInApp(() =>
+				useDocumentAccessAPI().useFetchDocumentAccessRules(DOC_ID, true),
+			).refresh()
+			await mountSidebar()
+			await settleMutations()
+			const before = reads.length
+
+			const [, handler] = at(
+				subscribe.mock.calls.filter(([subscribed]) => subscribed === topic()),
+				0,
+			) as [string, () => void]
+			handler()
+			await settleMutations()
+
+			expect(reads).toHaveLength(before + 1)
+		})
+
+		it("reads the cached rules of a document again when it opens", async ({
+			expect,
+		}) => {
+			useWebSocketStateStore().state = {
+				subscribe: vi.fn().mockReturnValue(vi.fn()),
+			} as never
+			stubQueries()
+			const reads = mockEndpoint(
+				"GET",
+				`/api/documents/${DOC_ID}/access/rules`,
+				() => ({
+					sourceDocumentId: DOC_ID,
+					inherited: false,
+					everyone: "editor",
+					grants: [],
+					canManage: true,
+				}),
+			)
+			await runInApp(() =>
+				useDocumentAccessAPI().useFetchDocumentAccessRules(DOC_ID, true),
+			).refresh()
+			await mountSidebar()
+			await settleMutations()
+			const before = reads.length
+
+			useEditorStore().activeDocumentId = DOC_ID
+			await settleMutations()
+
+			expect(reads).toHaveLength(before + 1)
+		})
+
+		it("reads no rules when it opens a document without cached ones", async ({
+			expect,
+		}) => {
+			useWebSocketStateStore().state = {
+				subscribe: vi.fn().mockReturnValue(vi.fn()),
+			} as never
+			stubQueries()
+			const reads = mockEndpoint(
+				"GET",
+				`/api/documents/${DOC_ID}/access/rules`,
+				() => null,
+			)
+			await mountSidebar()
+
+			useEditorStore().activeDocumentId = DOC_ID
+			await settleMutations()
+
+			expect(reads).toHaveLength(0)
+		})
+
 		it("stops listening for variable changes when it goes away", async ({
 			expect,
 		}) => {
@@ -1384,7 +1642,7 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 			const wrapper = await mountSidebar()
 			wrapper.unmount()
 
-			// one unsubscribe per topic: documents, tags and variables
+			// one unsubscribe per topic
 			expect(subscribe.mock.calls.map(([topic]) => topic as string)).toContain(
 				WS_VARIABLES_CHANGE_TOPIC,
 			)

@@ -7,7 +7,7 @@ const open = defineModel<boolean>({ default: false })
 
 const { osType } = useDetectHost()
 const { t } = useI18n({ useScope: "global" })
-const { canRoleEdit, canRoleManage } = useAuthSession()
+const { canEditContent } = useActiveDocumentRole()
 
 interface Row {
 	id: string
@@ -18,12 +18,16 @@ interface Row {
 	mono: boolean
 }
 
-// markdown that inserts a block is typed as written; a trailing space in
-// the pattern is the space the rule waits for, shown as its own key
+// markdown that inserts a block is typed as written. A trailing space or
+// newline in the pattern is the key the rule waits for, shown as its own
+// key.
 function typedTokens(pattern: string): Row["tokens"] {
-	const keys = pattern.endsWith(" ")
-		? [pattern.trimEnd(), t("shortcuts.modal.space-key")]
-		: [pattern]
+	const keys = [pattern.trimEnd()]
+	if (pattern.endsWith(" ")) {
+		keys.push(t("shortcuts.modal.space-key"))
+	} else if (pattern.endsWith("\n")) {
+		keys.push(t("shortcuts.modal.enter-key"))
+	}
 
 	return keys.map((key) => ({ key }))
 }
@@ -64,7 +68,11 @@ const markdownBlockRows = allItems
 	.map((item): Row => ({
 		id: `markdown-${item.titleI18nKey}`,
 		label: t(item.titleI18nKey),
-		description: `${t(item.descriptionI18nKey)} ${t("shortcuts.modal.markdown-block-hint")}`,
+		description: [
+			t(item.descriptionI18nKey),
+			t("shortcuts.modal.markdown-block-hint"),
+			...(item.shortcutHintI18nKey ? [t(item.shortcutHintI18nKey)] : []),
+		].join(" "),
 		tokens: typedTokens(item.shortcut ?? ""),
 		mono: true,
 	}))
@@ -81,7 +89,8 @@ const slashRows = allItems.map((item): Row => ({
 	mono: true,
 }))
 
-// markdown blocks and slash commands insert content, so they need an editor
+// the shortcuts that change a document are listed only to a reader who may
+// edit the open one
 const sections = computed(() =>
 	[
 		...SHORTCUT_GROUPS.map((group) => ({
@@ -89,9 +98,9 @@ const sections = computed(() =>
 			title: t(group.i18nKey),
 			rows: [
 				...group.shortcuts
-					.filter((entry) => canRoleUse(entry.minimumRole))
+					.filter((entry) => !entry.editsDocument || canEditContent.value)
 					.map(entryRow),
-				...(group.id === "markdown" && canRoleEdit.value
+				...(group.id === "markdown" && canEditContent.value
 					? markdownBlockRows
 					: []),
 			],
@@ -99,21 +108,10 @@ const sections = computed(() =>
 		{
 			id: "slash-commands",
 			title: t("shortcuts.groups.slash-commands"),
-			rows: canRoleEdit.value ? slashRows : [],
+			rows: canEditContent.value ? slashRows : [],
 		},
 	].filter((section) => section.rows.length > 0),
 )
-
-function canRoleUse(minimumRole: Role) {
-	switch (minimumRole) {
-		case "viewer":
-			return true
-		case "editor":
-			return canRoleEdit.value
-		case "admin":
-			return canRoleManage.value
-	}
-}
 </script>
 <template>
 	<ShadcnUiDialog :open="open" @update:open="(val) => (open = val)">

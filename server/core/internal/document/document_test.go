@@ -55,7 +55,7 @@ func Test_NewDocument(t *testing.T) {
 			Err:   ErrInvalidName,
 		},
 		"Name over the length limit": {
-			Input: CreateInput{Name: strings.Repeat("a", _maxNameLength+1)},
+			Input: CreateInput{Name: strings.Repeat("a", MaxNameLength+1)},
 			Err:   ErrNameTooLong,
 		},
 		"Icon the picker does not offer": {
@@ -124,15 +124,15 @@ func Test_Document_ApplyUpdate(t *testing.T) {
 			},
 			ExpectedLastUpdatedBy: null.StringFrom("user-1"),
 		},
-		"Maintainers set the last updater": {
+		"Authors set the last updater": {
 			Input: UpdateInput{
-				Name:        "New",
-				Branch:      "feature-x",
-				Maintainers: []string{"user-2", "user-3"},
+				Name:    "New",
+				Branch:  "feature-x",
+				Authors: []string{"user-2", "user-3"},
 			},
 			ExpectedLastUpdatedBy: null.StringFrom("user-3"),
 		},
-		"No maintainers keep the previous last updater": {
+		"No authors keep the previous last updater": {
 			Input: UpdateInput{
 				Name:   "New",
 				Branch: "feature-x",
@@ -404,6 +404,15 @@ func Test_Document_Title(t *testing.T) {
 	}
 }
 
+func Test_Document_URL(t *testing.T) {
+	t.Parallel()
+
+	doc := stubDocument()
+	doc.DocumentName = "Release Notes"
+
+	assert.Equal(t, "https://app.example.com/acme/release-notes-"+doc.ID.String(), doc.URL("https://app.example.com", "acme"))
+}
+
 func Test_Document_SnapshotEqual(t *testing.T) {
 	t.Parallel()
 
@@ -607,7 +616,7 @@ func Test_CreateInput_Validate(t *testing.T) {
 			Input: CreateInput{Name: "Runbook", Icon: "mingcute:rocket-fill"},
 		},
 		"Name of 200 characters": {
-			Input: CreateInput{Name: strings.Repeat("é", _maxNameLength)},
+			Input: CreateInput{Name: strings.Repeat("é", MaxNameLength)},
 		},
 		"Empty name": {
 			Input: CreateInput{},
@@ -618,11 +627,11 @@ func Test_CreateInput_Validate(t *testing.T) {
 			Err:   ErrInvalidName,
 		},
 		"Name over 200 characters": {
-			Input: CreateInput{Name: strings.Repeat("é", _maxNameLength+1)},
+			Input: CreateInput{Name: strings.Repeat("é", MaxNameLength+1)},
 			Err:   ErrNameTooLong,
 		},
 		"White space does not count toward the limit": {
-			Input: CreateInput{Name: " " + strings.Repeat("a", _maxNameLength) + " "},
+			Input: CreateInput{Name: " " + strings.Repeat("a", MaxNameLength) + " "},
 		},
 		"Icon the picker does not offer": {
 			Input: CreateInput{Name: "Runbook", Icon: "lucide:rocket"},
@@ -651,27 +660,6 @@ func Test_NewDocumentContent(t *testing.T) {
 	uid, ok := rb.Content[0].UID()
 	assert.True(t, ok)
 	assert.Len(t, uid, 21)
-}
-
-func Test_UpdateInput_AddsMaintainers(t *testing.T) {
-	cc := map[string]struct {
-		Maintainers []string
-		Stored      []string
-		Result      bool
-	}{
-		"New maintainer":         {Maintainers: []string{"u1", "u2"}, Stored: []string{"u1"}, Result: true},
-		"Known maintainers only": {Maintainers: []string{"u1"}, Stored: []string{"u1", "u2"}},
-		"No maintainers":         {Stored: []string{"u1"}},
-		"Nobody stored yet":      {Maintainers: []string{"u1"}, Result: true},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, c.Result, UpdateInput{Maintainers: c.Maintainers}.AddsMaintainers(c.Stored))
-		})
-	}
 }
 
 func Test_BranchUpdateInput_Validate(t *testing.T) {

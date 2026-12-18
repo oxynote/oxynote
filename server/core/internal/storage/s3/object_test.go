@@ -2,7 +2,6 @@ package s3
 
 import (
 	"bytes"
-	"context"
 	"io"
 	"testing"
 
@@ -46,7 +45,7 @@ func Test_Client_Upload(t *testing.T) {
 
 			client := prepClient(t, c.Fake)
 
-			err := client.Upload(context.Background(), "folder", "object-id", c.Data, c.ContentType)
+			err := client.Upload(t.Context(), "folder", "object-id", c.Data, c.ContentType)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, fakeS3Calls{PutObject: 1}, c.Fake.calls)
 
@@ -88,7 +87,7 @@ func Test_Client_Retrieve(t *testing.T) {
 
 			client := prepClient(t, c.Fake)
 
-			info, found, err := client.Retrieve(context.Background(), "folder", "object-id")
+			info, found, err := client.Retrieve(t.Context(), "folder", "object-id")
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, fakeS3Calls{GetObject: 1}, c.Fake.calls)
 
@@ -146,7 +145,7 @@ func Test_Client_Copy(t *testing.T) {
 
 			client := prepClient(t, c.Fake)
 
-			err := client.Copy(context.Background(), "folder", "object-id", "other-folder", "copy-id")
+			err := client.Copy(t.Context(), "folder", "object-id", "other-folder", "copy-id")
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, fakeS3Calls{CopyObject: 1}, c.Fake.calls)
 
@@ -190,7 +189,7 @@ func Test_Client_Delete(t *testing.T) {
 
 			client := prepClient(t, c.Fake)
 
-			err := client.Delete(context.Background(), "folder", "object-id")
+			err := client.Delete(t.Context(), "folder", "object-id")
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, fakeS3Calls{DeleteObject: 1}, c.Fake.calls)
 

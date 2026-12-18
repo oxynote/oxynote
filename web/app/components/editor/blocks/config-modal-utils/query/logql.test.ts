@@ -158,6 +158,15 @@ describe("useLogQLQueryExtension", () => {
 			expect(captured.fieldsParams?.value?.q).toBe('{app="api"}')
 		})
 
+		it("does not offer decolorize, which the view adds itself", async ({
+			expect,
+		}) => {
+			const { complete } = makeComplete()
+			const { labels } = await complete('{app="api"} | ¦')
+
+			expect(labels).not.toContain("decolorize")
+		})
+
 		it("offers only the variables once a $ is typed", async ({ expect }) => {
 			const { complete } = makeComplete()
 			const { labels } = await complete('{app="api"} | json | $¦')

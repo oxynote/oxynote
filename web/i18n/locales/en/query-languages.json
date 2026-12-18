@@ -272,7 +272,6 @@
 			"label-format": "Renames labels, or sets them from a template.",
 			"drop": "Removes the listed labels and fields.",
 			"keep": "Keeps only the listed labels and fields, and removes the rest.",
-			"decolorize": "Removes ANSI color codes from each line.",
 			"contains": "Keeps the lines that contain the text.",
 			"not-contains": "Drops the lines that contain the text.",
 			"matches": "Keeps the lines that match the regular expression.",
@@ -308,7 +307,6 @@
 				"coalesce": "Stores the first non-empty value of the listed fields in one field.",
 				"collapse-nums": "Replaces the decimal and hexadecimal numbers in a field with a placeholder.",
 				"copy": "Copies fields to new names.",
-				"decolorize": "Removes ANSI color codes from a field, or from the message by default.",
 				"delete": "Removes the listed fields.",
 				"drop-empty-fields": "Removes fields with empty values, and logs left with no fields.",
 				"extract": "Extracts text from a field into new fields, using a pattern.",
@@ -433,6 +431,16 @@
 				"now": "Returns the current Unix timestamp in nanoseconds.",
 				"rand": "Returns a random number from 0 up to, but not including, 1.",
 				"round": "Rounds to an integer, or to the nearest multiple of a second argument."
+			}
+		},
+		"opensearch": {
+			"field": "Field found in the logs.",
+			"exists": "Matches logs that have the field written after it.",
+			"keywords": {
+				"and": "Matches logs that match both sides.",
+				"or": "Matches logs that match either side.",
+				"not": "Leaves out the logs that match what follows.",
+				"to": "Separates the two ends of a range."
 			}
 		}
 	}

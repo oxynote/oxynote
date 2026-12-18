@@ -43,7 +43,9 @@ export interface BranchUpdate {
 	name: string
 	icon: string
 	content: unknown
-	maintainers: string[]
+	// authors is who changed the content, title or icon in this update,
+	// the latest last.
+	authors: string[]
 	editors: Editor[]
 	// renamer is who changed the title in this update, if anyone did.
 	renamer: Editor | null
@@ -104,6 +106,8 @@ export interface CoreClient {
 	): Promise<void>
 	initializeOrganization(organizationId: string): Promise<void>
 	teardownOrganization(organizationId: string): Promise<void>
+	leaveOrganization(organizationId: string, userId: string): Promise<void>
+	refreshTrees(organizationId: string): Promise<void>
 	fetchBranches(documentId: string): Promise<BranchSummary[]>
 	fetchBranchContent(
 		documentId: string,
@@ -114,10 +118,10 @@ export interface CoreClient {
 		branchId: string,
 		update: BranchUpdate,
 	): Promise<void>
-	verifyDocumentAccess(
+	fetchDocumentRole(
 		documentId: string,
 		options: RequestOptions,
-	): Promise<void>
+	): Promise<string>
 	mergeBranches(
 		documentId: string,
 		fromBranchId: string,
@@ -169,6 +173,18 @@ export function createCoreClient(
 			)
 		},
 
+		async leaveOrganization(organizationId, userId) {
+			await http.post(
+				internal`/organizations/${organizationId}/members/${userId}/leave`,
+			)
+		},
+
+		async refreshTrees(organizationId) {
+			await http.post(
+				internal`/organizations/${organizationId}/trees/refresh`,
+			)
+		},
+
 		async fetchBranches(documentId) {
 			const response = await http.get(
 				internal`/documents/${documentId}/branches`,
@@ -196,11 +212,13 @@ export function createCoreClient(
 		// not /api/x: the caller's own headers are forwarded so core
 		// decides whether this user may see the document, and rejects
 		// with core's status when they may not.
-		async verifyDocumentAccess(documentId, options) {
-			await http.get(
+		async fetchDocumentRole(documentId, options) {
+			const response = await http.get(
 				api`/documents/${documentId}/access`,
 				options,
 			)
+
+			return (response.data as { role: string }).role
 		},
 
 		// the branch operations live on /api/x so that only this service

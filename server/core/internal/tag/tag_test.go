@@ -1,11 +1,14 @@
 package tag
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
@@ -149,7 +152,7 @@ func Test_CreateInput_Validate(t *testing.T) {
 			Err:   ErrInvalidTagName,
 		},
 		"Name over the length limit": {
-			Input: CreateInput{TagName: strings.Repeat("é", _maxTagNameLength+1), Color: "green"},
+			Input: CreateInput{TagName: strings.Repeat("é", MaxNameLength+1), Color: "green"},
 			Err:   ErrTagNameTooLong,
 		},
 		"Off-palette colour": {
@@ -164,7 +167,7 @@ func Test_CreateInput_Validate(t *testing.T) {
 			Input: CreateInput{TagName: "Production", Color: "green"},
 		},
 		"Name at the limit once trimmed": {
-			Input: CreateInput{TagName: " " + strings.Repeat("é", _maxTagNameLength) + " ", Color: "green"},
+			Input: CreateInput{TagName: " " + strings.Repeat("é", MaxNameLength) + " ", Color: "green"},
 		},
 	}
 
@@ -223,7 +226,7 @@ func Test_UpdateInput_Validate(t *testing.T) {
 			Err:   ErrInvalidTagName,
 		},
 		"Name over the length limit": {
-			Input: UpdateInput{TagName: null.StringFrom(strings.Repeat("é", _maxTagNameLength+1))},
+			Input: UpdateInput{TagName: null.StringFrom(strings.Repeat("é", MaxNameLength+1))},
 			Err:   ErrTagNameTooLong,
 		},
 		"Off-palette colour": {
@@ -355,6 +358,124 @@ func Test_Summaries_Swap(t *testing.T) {
 	}
 }
 
+func Test_Summaries_Shown(t *testing.T) {
+	t.Parallel()
+
+	shown, hidden, parent, child := xid.New(), xid.New(), xid.New(), xid.New()
+	ss := Summaries{
+		{
+			TagName: "a",
+			Documents: document.Summaries{
+				{ID: shown, DocumentName: "Shown"},
+				{ID: hidden, DocumentName: "Hidden"},
+				{
+					ID:           parent,
+					DocumentName: "Parent",
+					Children:     document.Summaries{{ID: child, DocumentName: "Child"}},
+				},
+			},
+		},
+		{TagName: "b"},
+	}
+
+	// the parent is a placeholder in the sidebar, above the child the
+	// caller can view, but it is not listed under its tag.
+	res := ss.Shown(map[xid.ID]access.Role{
+		shown:  access.RoleViewer,
+		parent: access.RoleHidden,
+		child:  access.RoleViewer,
+	})
+	assert.Equal(t, Summaries{
+		{
+			TagName: "a",
+			Documents: document.Summaries{
+				{ID: shown, DocumentName: "Shown", Role: access.RoleViewer},
+			},
+		},
+		{
+			TagName:   "b",
+			Documents: document.Summaries{},
+		},
+	}, res)
+
+	// the receiver is left untouched.
+	assert.Len(t, ss[0].Documents, 3)
+}
+
+func Test_Summaries_Find(t *testing.T) {
+	t.Parallel()
+
+	ops, opsUpper, live := xid.New(), xid.New(), xid.New()
+	tree := Summaries{{ID: ops, TagName: "Ops"}, {ID: opsUpper, TagName: "OPS"}, {ID: live, TagName: "live"}}
+
+	cc := map[string]struct {
+		Name   string
+		Result xid.ID
+		Found  bool
+	}{
+		"Exact name": {
+			Name:   "OPS",
+			Result: opsUpper,
+			Found:  true,
+		},
+		"Name in another case": {
+			Name:   "ops",
+			Result: ops,
+			Found:  true,
+		},
+		"Unknown name": {
+			Name: "staging",
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			s, found := tree.Find(c.Name)
+
+			assert.Equal(t, c.Found, found)
+			assert.Equal(t, c.Result, s.ID)
+		})
+	}
+}
+
+func Test_Summaries_LeastUsedColor(t *testing.T) {
+	t.Parallel()
+
+	allButTwo := make(Summaries, 0, len(_palette)-2)
+	for _, c := range _palette[2:] {
+		allButTwo = append(allButTwo, Summary{Color: c})
+	}
+
+	allTwiceButRed := slices.Concat(allButTwo, allButTwo, Summaries{{Color: "red"}, {Color: "orange"}, {Color: "orange"}})
+
+	cc := map[string]struct {
+		Tree   Summaries
+		Colors []string
+	}{
+		"No tags": {
+			Colors: _palette,
+		},
+		"Unused colours": {
+			Tree:   allButTwo,
+			Colors: _palette[:2],
+		},
+		"Every colour used": {
+			Tree:   allTwiceButRed,
+			Colors: []string{"red"},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Contains(t, c.Colors, c.Tree.LeastUsedColor())
+		})
+	}
+}
+
 func Test_validateTagName(t *testing.T) {
 	t.Parallel()
 
@@ -366,11 +487,11 @@ func Test_validateTagName(t *testing.T) {
 			Err: ErrInvalidTagName,
 		},
 		"Name over the length limit": {
-			Name: strings.Repeat("a", _maxTagNameLength+1),
+			Name: strings.Repeat("a", MaxNameLength+1),
 			Err:  ErrTagNameTooLong,
 		},
 		"Name at the length limit": {
-			Name: strings.Repeat("a", _maxTagNameLength),
+			Name: strings.Repeat("a", MaxNameLength),
 		},
 	}
 

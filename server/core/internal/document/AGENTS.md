@@ -10,9 +10,6 @@ Cross-service storage rules (Hocuspocus, Yjs) live in
 - **The main branch is identified by its `default` flag, not its name**: the
   tree join keys on it, and `Document.ApplyBranchUpdate` refuses to rename
   it. `NewDocument` and `Duplicate` set `Default: true`; forks must not.
-- **Maintainers accumulate.** The `maintainers` field on a branch update is
-  who edited in that persist; `UpsertDocumentMaintainers` only adds. There
-  is no removal path.
 - **Duplication copies, never shares**: `Document.Duplicate` regenerates
   every block uid, rewrites image/file `src` paths to the new document (the
   file id is read off the src), and returns old→new maps for files (copied
@@ -46,9 +43,9 @@ deletes write none.
 ## Files and hooks
 
 Files live at `organizations/{org}/documents/{doc}/files/{fileId}`. The id
-is a nanoid the editor mints per upload, not the block uid, and an id that
-already has a row is refused with 409, so a history entry keeps its object
-when a block's file is replaced. `GET
+is a nanoid the editor mints per upload, or core per imported file, not
+the block uid, and an id that already has a row is refused with 409, so a
+history entry keeps its object when a block's file is replaced. `GET
 /api/documents/{id}/files/{fileId}-{fileName}` cuts the 21-char nanoid off
 the front and ignores the name. The key is an S3 object key or a path
 under the storage directory (`internal/storage/{s3,fs}`). Reclamation is

@@ -3,12 +3,12 @@ package tools
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/processor"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
 	"github.com/prometheus/common/model"
@@ -36,7 +36,15 @@ const (
 
 	// _maxRawLogs caps the logs of a raw logs answer, keeping the newest.
 	_maxRawLogs = 100
+
+	// _maxLabelValues caps the values list_metric_labels returns for a
+	// label.
+	_maxLabelValues = 100
 )
+
+// _truncatedLabelValuesWarning is appended to Warnings when
+// list_metric_labels returns a partial list of values.
+const _truncatedLabelValuesWarning = "result was truncated; narrow with matchers"
 
 // _maxPreviewSeries caps how many series a chart check describes. A
 // query behind a metric block draws a handful; one answering with more
@@ -71,8 +79,8 @@ type listDataSources struct{}
 func (listDataSources) Info() Info {
 	return Info{
 		Name:        NameListDataSources,
-		Traits:      Traits{Group: GroupDataSources, DataSource: true, Role: org.RoleViewer},
-		Description: "List the organisation's data sources as {id, name, type, status}. type is prometheus, victoriametrics, loki, victorialogs, postgresql, supabase, mariadb or mysql. It decides the query language and which tools serve it, and loki and victorialogs hold logs. Start here, since the other data source tools take an id from this list.",
+		Traits:      Traits{Group: GroupDataSources, DataSource: true},
+		Description: "List the organisation's data sources as {id, name, type, status}. type is prometheus, victoriametrics, loki, victorialogs, opensearch, postgresql, supabase, mariadb or mysql. It decides the query language and which tools serve it, and loki, victorialogs and opensearch hold logs. Start here, since the other data source tools take an id from this list.",
 		Properties:  map[string]any{},
 	}
 }
@@ -121,8 +129,7 @@ type dataSourceInfo struct {
 	// Name is the data source's display name.
 	Name string `json:"name"`
 
-	// Type is what the data source speaks (prometheus, loki, victorialogs,
-	// postgresql, supabase, mariadb, mysql), which decides the tools that
+	// Type is what the data source speaks, which decides the tools that
 	// serve it.
 	Type datasource.Type `json:"type"`
 
@@ -142,8 +149,8 @@ type getDataSourceMetadata struct {
 func (getDataSourceMetadata) Info() Info {
 	return Info{
 		Name:        NameGetDataSourceMetadata,
-		Traits:      Traits{Group: GroupDataSources, DataSource: true, Role: org.RoleViewer},
-		Description: "Describe what a data source holds. Prometheus and VictoriaMetrics give each metric with its type, help and unit. Loki gives the labels its logs carried over the last hour and VictoriaLogs all their fields, and list_log_fields with a query finds the rest. SQL gives {default_schema, tables: {table: [columns]}}. Read it before writing a query, so the names in it are real.",
+		Traits:      Traits{Group: GroupDataSources, DataSource: true},
+		Description: "Describe what a data source holds. Prometheus and VictoriaMetrics give each metric with its type, help and unit. Loki gives the labels its logs carried over the last hour, and list_log_fields with a query finds the rest. VictoriaLogs and OpenSearch give every field. SQL gives {default_schema, tables: {table: [columns]}}. Read it before writing a query, so the names in it are real.",
 		Properties:  map[string]any{"data_source_id": map[string]any{"type": "string", "description": _dataSourceIDDescription}},
 		Required:    []string{"data_source_id"},
 	}
@@ -191,7 +198,7 @@ func (gm getDataSourceMetadata) Exec(inp Input) (any, error) {
 		return res, nil
 	}
 
-	if typ == datasource.TypeLoki || typ == datasource.TypeVictoriaLogs {
+	if typ == datasource.TypeLoki || typ == datasource.TypeVictoriaLogs || typ == datasource.TypeOpenSearch {
 		logs, lerr := runner.Logs(inp.Context())
 		if lerr != nil {
 			return nil, lerr
@@ -265,7 +272,7 @@ type listMetricLabels struct {
 func (listMetricLabels) Info() Info {
 	return Info{
 		Name:        NameListMetricLabels,
-		Traits:      Traits{Group: GroupDataSources, DataSource: true, Role: org.RoleViewer},
+		Traits:      Traits{Group: GroupDataSources, DataSource: true},
 		Description: "List the label names of a metrics data source or, with label, that label's values. matchers narrows either list to the series they select. Use it to find what a query should filter on.",
 		Properties: map[string]any{
 			"data_source_id": map[string]any{"type": "string", "description": _dataSourceIDDescription},
@@ -330,7 +337,7 @@ func (lml listMetricLabels) Exec(inp Input) (any, error) {
 			return nil, verr
 		}
 
-		return res, nil
+		return capLabelValues(res), nil
 	}
 
 	res, err := metrics.LabelNames(inp.Context(), matchers, tr)
@@ -356,7 +363,7 @@ type listMetricSeries struct {
 func (listMetricSeries) Info() Info {
 	return Info{
 		Name:        NameListMetricSeries,
-		Traits:      Traits{Group: GroupDataSources, DataSource: true, Role: org.RoleViewer},
+		Traits:      Traits{Group: GroupDataSources, DataSource: true},
 		Description: "List the series that matchers select in a metrics data source, each as its full label set. Use it to see which label combinations a metric has before querying it.",
 		Properties: map[string]any{
 			"data_source_id": map[string]any{"type": "string", "description": _dataSourceIDDescription},
@@ -441,12 +448,12 @@ type listLogFields struct {
 func (listLogFields) Info() Info {
 	return Info{
 		Name:        NameListLogFields,
-		Traits:      Traits{Group: GroupDataSources, DataSource: true, Role: org.RoleViewer},
-		Description: "List the field names the logs of a Loki or VictoriaLogs data source carry. With field, it lists that field's values instead, counted when the source counts them. Without query Loki gives only labels and their values. A query narrows either list to the logs it matches and adds their other fields. Use it to find what a log query should filter on. In LogsQL, filter a field as level:=\"error\". In LogQL, a filter on a field parsed from a log needs a parser stage first: | json for JSON logs, | logfmt for key=value logs. detected_level and other structured metadata need no parser, but they are not labels, so filter them after the selector, as in | detected_level=\"error\".",
+		Traits:      Traits{Group: GroupDataSources, DataSource: true},
+		Description: "List the field names the logs of a Loki, VictoriaLogs or OpenSearch data source carry. With field, it lists that field's values instead, counted when the source counts them. Without query Loki gives only labels and their values. A query narrows the values to the logs it matches. On Loki and VictoriaLogs it also narrows the names and adds their other fields. Use it to find what a log query should filter on. Filter a field as level:=\"error\" in LogsQL and as level:error in Lucene, where bare words search the message. In LogQL, a filter on a field parsed from a log needs a parser stage first: | json for JSON logs, | logfmt for key=value logs. detected_level and other structured metadata need no parser, but they are not labels, so filter them after the selector, as in | detected_level=\"error\".",
 		Properties: map[string]any{
 			"data_source_id": map[string]any{"type": "string", "description": _dataSourceIDDescription},
 			"field":          map[string]any{"type": "string", "description": "A field, such as detected_level, whose values to list."},
-			"query":          map[string]any{"type": "string", "description": "A LogQL query, such as {app=\"api\"}, or a LogsQL query, such as app:=\"api\", whose logs to read the fields from."},
+			"query":          map[string]any{"type": "string", "description": "A LogQL, LogsQL or Lucene query, such as {app=\"api\"}, app:=\"api\" or app:api, whose logs to read the fields from."},
 			"from":           _timeRangeProps["from"],
 			"to":             _timeRangeProps["to"],
 		},
@@ -525,7 +532,7 @@ type queryDataSource struct {
 	// DataSourceID names the data source.
 	DataSourceID xid.ID `json:"data_source_id"`
 
-	// Query is the PromQL, MetricsQL, LogQL, LogsQL or SQL to run.
+	// Query is the PromQL, MetricsQL, LogQL, LogsQL, Lucene or SQL to run.
 	// Required.
 	Query string `json:"query"`
 
@@ -538,15 +545,15 @@ type queryDataSource struct {
 func (queryDataSource) Info() Info {
 	return Info{
 		Name:        NameQueryDataSource,
-		Traits:      Traits{Group: GroupDataSources, DataSource: true, Role: org.RoleViewer},
-		Description: fmt.Sprintf("Run a query over a time range. Use PromQL for Prometheus, MetricsQL for VictoriaMetrics, a LogQL log query for Loki, LogsQL for VictoriaLogs and read-only SQL for the others. In SQL, $__ macros such as $__timeFilter expand against the range. Without chart_type it returns the raw answer: at most %d series of %d points, %d rows, or the newest %d logs. Each log has its time, level, message, labels and fields. has_more says older logs matched, so narrow the query or the range to see them. With chart_type it returns what a metric block would draw: status, series count, and each series' labels, point count and endpoints. Check a query that way before you put it in a block.", _maxRawSeries, _maxRawPoints, _maxRawRows, _maxRawLogs),
+		Traits:      Traits{Group: GroupDataSources, DataSource: true},
+		Description: fmt.Sprintf("Run a query over a time range. Use PromQL for Prometheus, MetricsQL for VictoriaMetrics, a LogQL log query for Loki, LogsQL for VictoriaLogs, Lucene for OpenSearch and read-only SQL for the others. In SQL, $__ macros such as $__timeFilter expand against the range. Without chart_type it returns the raw answer: at most %d series of %d points, %d rows, or the newest %d logs. Each log has its time, level, message, labels and fields. has_more says older logs matched, so narrow the query or the range to see them. With chart_type it returns what a metric block would draw: status, series count, and each series' labels, point count and endpoints. Check a query that way before you put it in a block.", _maxRawSeries, _maxRawPoints, _maxRawRows, _maxRawLogs),
 		Properties: map[string]any{
 			"data_source_id": map[string]any{"type": "string", "description": _dataSourceIDDescription},
-			"query":          map[string]any{"type": "string", "description": "The PromQL, MetricsQL, LogQL, LogsQL or SQL to run. In LogQL, only labels go inside {}. A field parsed from the line needs | json or | logfmt before its filter, and detected_level goes after the selector, as in | detected_level=\"error\". For a SQL chart, select a time column aliased time and one or more numeric columns."},
+			"query":          map[string]any{"type": "string", "description": "The PromQL, MetricsQL, LogQL, LogsQL, Lucene or SQL to run. In LogQL, only labels go inside {}. A field parsed from the line needs | json or | logfmt before its filter, and detected_level goes after the selector, as in | detected_level=\"error\". For a SQL chart, select a time column aliased time and one or more numeric columns."},
 			"chart_type": map[string]any{
 				"type":        "string",
 				"enum":        []processor.ChartType{processor.ChartTypeLine, processor.ChartTypeBar, processor.ChartTypeGauge},
-				"description": "The chart to check the query against. Leave it out for the values themselves. Not for Loki or VictoriaLogs.",
+				"description": "The chart to check the query against. Leave it out for the values themselves. Not for logs.",
 			},
 			"from": _timeRangeProps["from"],
 			"to":   _timeRangeProps["to"],
@@ -621,7 +628,7 @@ func (qd queryDataSource) Exec(inp Input) (any, error) {
 		default:
 			return newChartPreview(res.Transform(qd.ChartType)), nil
 		}
-	case datasource.TypeLoki, datasource.TypeVictoriaLogs:
+	case datasource.TypeLoki, datasource.TypeVictoriaLogs, datasource.TypeOpenSearch:
 		if qd.ChartType != "" {
 			return nil, _errLogsChartType
 		}
@@ -690,8 +697,9 @@ func queryLogs(inp Input, runner datasource.Runner, q string, tr processor.TimeR
 
 	res, err := logs.Logs(inp.Context(), q, tr, page)
 	if err != nil {
-		if processor.IsOutage(err) {
-			// an outage or a rate limit is not fixed by a different query.
+		if processor.IsOutage(err) || errors.Is(err, processor.ErrInvalidConfiguration) {
+			// an outage, a rate limit or a missing index is not fixed by a
+			// different query.
 			return nil, err
 		}
 
@@ -699,11 +707,14 @@ func queryLogs(inp Input, runner datasource.Runner, q string, tr processor.TimeR
 			return nil, fmt.Errorf("%w; narrow the query or the range", err)
 		}
 
-		if runner.Type() == datasource.TypeLoki {
+		switch runner.Type() {
+		case datasource.TypeLoki:
 			return nil, fmt.Errorf("%w; check the fields with list_log_fields, and use a log query, since metric queries such as rate() are not supported", err)
+		case datasource.TypeOpenSearch:
+			return nil, fmt.Errorf("%w; check the fields with list_log_fields, and use Lucene syntax such as level:error, where bare words search the message", err)
+		default:
+			return nil, fmt.Errorf("%w; check the fields with list_log_fields, and use a log query that keeps _time, since stats pipes are not supported", err)
 		}
-
-		return nil, fmt.Errorf("%w; check the fields with list_log_fields, and use a log query that keeps _time, since stats pipes are not supported", err)
 	}
 
 	if !res.HasData() {
@@ -769,6 +780,20 @@ func newRawSeries(res *processor.PrometheusQueryResult) rawSeries {
 	}
 
 	return out
+}
+
+// capLabelValues caps a label-values answer so a high-cardinality label
+// does not flood the model.
+func capLabelValues(res *processor.PrometheusLabelValuesResult) *processor.PrometheusLabelValuesResult {
+	if !res.Truncated && len(res.Result) <= _maxLabelValues {
+		return res
+	}
+
+	return &processor.PrometheusLabelValuesResult{
+		Warnings:  append(slices.Clone(res.Warnings), _truncatedLabelValuesWarning),
+		Result:    res.Result[:min(len(res.Result), _maxLabelValues)],
+		Truncated: true,
+	}
 }
 
 // rawLogs is a raw logs answer, cut down to its newest _maxRawLogs logs.

@@ -192,6 +192,23 @@ func victoriaLogsAPIHandler() http.Handler {
 	return mux
 }
 
+// openSearchAPIHandler answers every OpenSearch read the logs client
+// makes, for the index logs.
+func openSearchAPIHandler() http.Handler {
+	respond := func(body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Write([]byte(body)) //nolint:errcheck,gosec // error provides no meaningful info
+		}
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/logs/_field_caps", respond(`{"indices":["logs"],"fields":{"@timestamp":{"date":{"aggregatable":true}},"app":{"keyword":{"aggregatable":true}}}}`))
+	mux.HandleFunc("/logs/_search", respond(`{"_shards":{"failed":0},"hits":{"hits":[{"_source":{"message":"started","app":"api"},"sort":[1704067200000]}]},`+
+		`"aggregations":{"volume":{"buckets":[]},"values":{"buckets":[{"key":"api","doc_count":1}]}}}`))
+
+	return mux
+}
+
 // prepLokiServer starts a fake Loki serving the provided handler, counting
 // in conns the connections clients open to it. Its cleanup also drops the
 // shared transport's keep-alive connections so goleak stays clean.
@@ -243,14 +260,20 @@ func prepManager(t *testing.T, store *StatusStoreMock) *Manager {
 func prepRunner(t *testing.T, typ Type, url string, store *StatusStoreMock) *runner {
 	t.Helper()
 
-	r, ok := prepManager(t, store).Runner(DataSource{
+	ds := DataSource{
 		ID:             xid.New(),
 		OrganizationID: "org",
 		Name:           "prod",
 		Type:           typ,
 		URL:            url,
 		Status:         processor.ConnectionStatusSuccess,
-	}).(*runner)
+	}
+
+	if typ == TypeOpenSearch {
+		ds.Settings = Settings(`{"index":"logs"}`)
+	}
+
+	r, ok := prepManager(t, store).Runner(ds).(*runner)
 	require.True(t, ok)
 
 	return r
@@ -331,7 +354,7 @@ func Test_Manager_Start(t *testing.T) {
 		idle := &stubClient{}
 		prepStubRunner(m, idle, timeutil.Now())
 
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(t.Context())
 
 		supv := xync.NewSupervisor()
 		supv.Go(func(context.Context) { m.Start(ctx) })
@@ -686,7 +709,7 @@ func Test_Manager_expireConnectionStatus(t *testing.T) {
 				delete(m.runners, r.ds.ID)
 			}
 
-			m.expireConnectionStatus(context.Background(), r.ds.ID, c.Err)
+			m.expireConnectionStatus(t.Context(), r.ds.ID, c.Err)
 
 			assert.Equal(t, c.Forgotten, r.testedAt.IsZero())
 
@@ -753,7 +776,7 @@ func Test_Manager_closeIdle(t *testing.T) {
 			stub := &stubClient{}
 			r := prepStubRunner(m, stub, timeutil.Now().Add(-c.UsedAgo))
 
-			m.closeIdle(context.Background())
+			m.closeIdle(t.Context())
 			m.supv.Wait()
 
 			_, held := m.runners[r.ds.ID]
@@ -823,37 +846,41 @@ func Test_Manager_newClient(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Type   Type
-		URL    string
-		Client ownedClient
-		Err    error
+		Type     Type
+		URL      string
+		Settings Settings
+		Client   ownedClient
+		Err      error
 	}{
-		"Prometheus":           {Type: TypePrometheus, Client: &processor.Prometheus{}},
-		"Demo Prometheus":      {Type: TypePrometheus, URL: demo.URL, Client: &demo.Client{}},
-		"Unknown demo source":  {Type: TypePrometheus, URL: demo.Scheme + "nope", Err: demo.ErrUnknownSource},
-		"PostgreSQL":           {Type: TypePostgreSQL, Client: &processor.PostgreSQL{}},
-		"Demo PostgreSQL":      {Type: TypePostgreSQL, URL: demo.URL, Err: _errNoDemo},
-		"Supabase":             {Type: TypeSupabase, Client: &processor.PostgreSQL{}},
-		"Demo Supabase":        {Type: TypeSupabase, URL: demo.URL, Err: _errNoDemo},
-		"MySQL":                {Type: TypeMySQL, Client: &processor.MySQL{}},
-		"Demo MySQL":           {Type: TypeMySQL, URL: demo.URL, Err: _errNoDemo},
-		"MariaDB":              {Type: TypeMariaDB, Client: &processor.MySQL{}},
-		"Demo MariaDB":         {Type: TypeMariaDB, URL: demo.URL, Err: _errNoDemo},
-		"Loki":                 {Type: TypeLoki, Client: &processor.Loki{}},
-		"Demo Loki":            {Type: TypeLoki, URL: demo.URL, Client: &demo.Client{}},
-		"Unknown demo Loki":    {Type: TypeLoki, URL: demo.Scheme + "nope", Err: demo.ErrUnknownSource},
-		"VictoriaLogs":         {Type: TypeVictoriaLogs, Client: &processor.VictoriaLogs{}},
-		"Demo VictoriaLogs":    {Type: TypeVictoriaLogs, URL: demo.URL, Err: _errNoDemo},
-		"VictoriaMetrics":      {Type: TypeVictoriaMetrics, Client: &processor.VictoriaMetrics{}},
-		"Demo VictoriaMetrics": {Type: TypeVictoriaMetrics, URL: demo.URL, Err: _errNoDemo},
-		"Unknown type":         {Type: Type("bogus"), Err: assert.AnError},
+		"Prometheus":                  {Type: TypePrometheus, Client: &processor.Prometheus{}},
+		"Demo Prometheus":             {Type: TypePrometheus, URL: demo.URL, Client: &demo.Client{}},
+		"Unknown demo source":         {Type: TypePrometheus, URL: demo.Scheme + "nope", Err: demo.ErrUnknownSource},
+		"PostgreSQL":                  {Type: TypePostgreSQL, Client: &processor.PostgreSQL{}},
+		"Demo PostgreSQL":             {Type: TypePostgreSQL, URL: demo.URL, Err: _errNoDemo},
+		"Supabase":                    {Type: TypeSupabase, Client: &processor.PostgreSQL{}},
+		"Demo Supabase":               {Type: TypeSupabase, URL: demo.URL, Err: _errNoDemo},
+		"MySQL":                       {Type: TypeMySQL, Client: &processor.MySQL{}},
+		"Demo MySQL":                  {Type: TypeMySQL, URL: demo.URL, Err: _errNoDemo},
+		"MariaDB":                     {Type: TypeMariaDB, Client: &processor.MySQL{}},
+		"Demo MariaDB":                {Type: TypeMariaDB, URL: demo.URL, Err: _errNoDemo},
+		"Loki":                        {Type: TypeLoki, Client: &processor.Loki{}},
+		"Demo Loki":                   {Type: TypeLoki, URL: demo.URL, Client: &demo.Client{}},
+		"Unknown demo Loki":           {Type: TypeLoki, URL: demo.Scheme + "nope", Err: demo.ErrUnknownSource},
+		"VictoriaLogs":                {Type: TypeVictoriaLogs, Client: &processor.VictoriaLogs{}},
+		"Demo VictoriaLogs":           {Type: TypeVictoriaLogs, URL: demo.URL, Err: _errNoDemo},
+		"VictoriaMetrics":             {Type: TypeVictoriaMetrics, Client: &processor.VictoriaMetrics{}},
+		"Demo VictoriaMetrics":        {Type: TypeVictoriaMetrics, URL: demo.URL, Err: _errNoDemo},
+		"OpenSearch":                  {Type: TypeOpenSearch, Settings: Settings(`{"index":"logs-*"}`), Client: &processor.OpenSearch{}},
+		"OpenSearch without an index": {Type: TypeOpenSearch, Err: ErrInvalidSettings},
+		"Demo OpenSearch":             {Type: TypeOpenSearch, URL: demo.URL, Err: _errNoDemo},
+		"Unknown type":                {Type: Type("bogus"), Err: assert.AnError},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			client, err := prepManager(t, nil).newClient(DataSource{Type: c.Type, URL: c.URL})
+			client, err := prepManager(t, nil).newClient(DataSource{Type: c.Type, URL: c.URL, Settings: c.Settings})
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -1049,10 +1076,10 @@ func Test_runner_TestConnection(t *testing.T) {
 				r.ds.Credentials = undecryptableCredentials(t)
 			}
 
-			cs, err := r.TestConnection(context.Background())
+			cs, err := r.TestConnection(t.Context())
 			testutil.AssertEqualError(t, c.Err, err)
 
-			again, aerr := r.TestConnection(context.Background())
+			again, aerr := r.TestConnection(t.Context())
 			testutil.AssertEqualError(t, c.Err, aerr)
 
 			// an explicit test is asked about a data source that is
@@ -1154,7 +1181,7 @@ func Test_runner_Metrics(t *testing.T) {
 			store := &StatusStoreMock{}
 			r := prepRunner(t, c.Type, url, store)
 
-			client, err := r.Metrics(context.Background())
+			client, err := r.Metrics(t.Context())
 
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, store.UpdateDataSourceStatusCalls(), c.Written)
@@ -1164,7 +1191,7 @@ func Test_runner_Metrics(t *testing.T) {
 				assert.Nil(t, client)
 
 				// the next call gets the same answer without a new login.
-				_, aerr := r.m.Runner(r.ds).Metrics(context.Background())
+				_, aerr := r.m.Runner(r.ds).Metrics(t.Context())
 				testutil.AssertEqualError(t, c.Err, aerr)
 				assert.Len(t, store.UpdateDataSourceStatusCalls(), c.Written)
 				assert.Equal(t, c.Tests, hits.Load())
@@ -1178,11 +1205,11 @@ func Test_runner_Metrics(t *testing.T) {
 
 			// the client the accessor hands back is the live one: every
 			// read it offers reaches the data source.
-			res, qerr := client.QueryRange(context.Background(), "up", _testTimeRange)
+			res, qerr := client.QueryRange(t.Context(), "up", _testTimeRange)
 			testutil.AssertEqualError(t, c.QueryErr, qerr)
 
 			if qerr != nil {
-				_, aerr := r.m.Runner(r.ds).Metrics(context.Background())
+				_, aerr := r.m.Runner(r.ds).Metrics(t.Context())
 				require.NoError(t, aerr)
 				assert.Equal(t, c.Tests+1, hits.Load())
 				assert.Equal(t, c.Conns, conns.Load())
@@ -1192,29 +1219,29 @@ func Test_runner_Metrics(t *testing.T) {
 
 			assert.NotNil(t, res)
 
-			meta, merr := client.Metadata(context.Background())
+			meta, merr := client.Metadata(t.Context())
 			require.NoError(t, merr)
 			assert.NotNil(t, meta)
 
-			names, nerr := client.LabelNames(context.Background(), nil, _testTimeRange)
+			names, nerr := client.LabelNames(t.Context(), nil, _testTimeRange)
 			require.NoError(t, nerr)
 			assert.NotNil(t, names)
 
-			values, verr := client.LabelValues(context.Background(), "instance", nil, _testTimeRange)
+			values, verr := client.LabelValues(t.Context(), "instance", nil, _testTimeRange)
 			require.NoError(t, verr)
 			assert.NotNil(t, values)
 
-			series, serr := client.Series(context.Background(), []string{"up"}, _testTimeRange)
+			series, serr := client.Series(t.Context(), []string{"up"}, _testTimeRange)
 			require.NoError(t, serr)
 			assert.NotNil(t, series)
 
 			// the next call for the data source gets the same client, and a
 			// test that passed a moment ago is not run again.
-			again, aerr := r.m.Runner(r.ds).Metrics(context.Background())
+			again, aerr := r.m.Runner(r.ds).Metrics(t.Context())
 			require.NoError(t, aerr)
 			assert.Equal(t, client, again)
 
-			res, qerr = again.QueryRange(context.Background(), "up", _testTimeRange)
+			res, qerr = again.QueryRange(t.Context(), "up", _testTimeRange)
 			require.NoError(t, qerr)
 			assert.NotNil(t, res)
 
@@ -1247,6 +1274,13 @@ func Test_runner_Logs(t *testing.T) {
 			Type:    TypeVictoriaLogs,
 			Handler: victoriaLogsAPIHandler(),
 			Tests:   1,
+			Conns:   1,
+		},
+		// opensearch has no buildinfo, so its connection test is not
+		// counted.
+		"An OpenSearch data source hands out its client": {
+			Type:    TypeOpenSearch,
+			Handler: openSearchAPIHandler(),
 			Conns:   1,
 		},
 		"The demo answers as Loki": {
@@ -1284,7 +1318,7 @@ func Test_runner_Logs(t *testing.T) {
 			store := &StatusStoreMock{}
 			r := prepRunner(t, c.Type, url, store)
 
-			client, err := r.Logs(context.Background())
+			client, err := r.Logs(t.Context())
 
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, store.UpdateDataSourceStatusCalls(), c.Written)
@@ -1302,29 +1336,29 @@ func Test_runner_Logs(t *testing.T) {
 
 			// the client the accessor hands back is the live one: every
 			// read it offers reaches the data source.
-			lines, lerr := client.Logs(context.Background(), `{app="api"}`, _testTimeRange, processor.LogsPage{Limit: 10})
+			lines, lerr := client.Logs(t.Context(), `{app="api"}`, _testTimeRange, processor.LogsPage{Limit: 10})
 			require.NoError(t, lerr)
 			assert.NotNil(t, lines)
 
-			volume, verr := client.LogsVolume(context.Background(), `{app="api"}`, _testTimeRange)
+			volume, verr := client.LogsVolume(t.Context(), `{app="api"}`, _testTimeRange)
 			require.NoError(t, verr)
 			assert.NotNil(t, volume)
 
-			fields, ferr := client.LogFields(context.Background(), "", _testTimeRange)
+			fields, ferr := client.LogFields(t.Context(), "", _testTimeRange)
 			require.NoError(t, ferr)
 			assert.NotEmpty(t, fields.Fields)
 
-			values, aerr := client.LogFieldValues(context.Background(), "app", "", _testTimeRange)
+			values, aerr := client.LogFieldValues(t.Context(), "app", "", _testTimeRange)
 			require.NoError(t, aerr)
 			assert.NotNil(t, values)
 
 			// the next call for the data source gets the same client, and a
 			// test that passed a moment ago is not run again.
-			again, gerr := r.m.Runner(r.ds).Logs(context.Background())
+			again, gerr := r.m.Runner(r.ds).Logs(t.Context())
 			require.NoError(t, gerr)
 			assert.Equal(t, client, again)
 
-			lines, lerr = again.Logs(context.Background(), `{app="api"}`, _testTimeRange, processor.LogsPage{Limit: 10})
+			lines, lerr = again.Logs(t.Context(), `{app="api"}`, _testTimeRange, processor.LogsPage{Limit: 10})
 			require.NoError(t, lerr)
 			assert.NotNil(t, lines)
 
@@ -1381,7 +1415,7 @@ func Test_runner_PostgreSQL(t *testing.T) {
 				r.client = c.Client
 			}
 
-			client, err := r.PostgreSQL(context.Background())
+			client, err := r.PostgreSQL(t.Context())
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, store.UpdateDataSourceStatusCalls(), c.Written)
 
@@ -1440,7 +1474,7 @@ func Test_runner_MySQL(t *testing.T) {
 				r.client = c.Client
 			}
 
-			client, err := r.MySQL(context.Background())
+			client, err := r.MySQL(t.Context())
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, store.UpdateDataSourceStatusCalls(), c.Written)
 
@@ -1494,7 +1528,7 @@ func Test_runner_SQL(t *testing.T) {
 
 			store := &StatusStoreMock{}
 
-			_, err := prepRunner(t, c.Type, "", store).SQL(context.Background())
+			_, err := prepRunner(t, c.Type, "", store).SQL(t.Context())
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, store.UpdateDataSourceStatusCalls(), c.Written)
 		})
@@ -1584,13 +1618,13 @@ func Test_connect(t *testing.T) {
 				rival, ok := r.m.Runner(r.ds).(*runner)
 				require.True(t, ok)
 
-				_, rerr := connect[Metrics](context.Background(), rival, c.Allowed...)
+				_, rerr := connect[Metrics](t.Context(), rival, c.Allowed...)
 				require.NoError(t, rerr)
 
 				kept = rival
 			}
 
-			client, err := connect[Metrics](context.Background(), r, c.Allowed...)
+			client, err := connect[Metrics](t.Context(), r, c.Allowed...)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			ff := store.UpdateDataSourceStatusCalls()
@@ -1779,7 +1813,7 @@ func Test_runner_ensureTested(t *testing.T) {
 			Err:     assert.AnError,
 		},
 		"A caller that gave up waiting for the test lock": func() tcase {
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
 
 			return tcase{
@@ -1793,7 +1827,7 @@ func Test_runner_ensureTested(t *testing.T) {
 		// a test the caller gave up on says nothing about the data
 		// source, so nothing is recorded or dropped.
 		"A caller that gave up during the test": func() tcase {
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 
 			return tcase{
 				Client:  &stubClient{status: processor.ConnectionStatusUnreachable, onTest: cancel},
@@ -1816,7 +1850,7 @@ func Test_runner_ensureTested(t *testing.T) {
 
 			ctx := c.Context
 			if ctx == nil {
-				ctx = context.Background()
+				ctx = t.Context()
 			}
 
 			store := &StatusStoreMock{}
@@ -1838,7 +1872,7 @@ func Test_runner_ensureTested(t *testing.T) {
 			}
 
 			// holding the test lock lines every caller up behind it.
-			unlock, err := m.tests.Lock(context.Background(), r.ds.ID)
+			unlock, err := m.tests.Lock(t.Context(), r.ds.ID)
 			require.NoError(t, err)
 
 			supv := xync.NewSupervisor()
@@ -1938,7 +1972,7 @@ func Test_runner_recordStatus(t *testing.T) {
 				r.m.store = nil
 			}
 
-			r.recordStatus(context.Background(), c.Observed)
+			r.recordStatus(t.Context(), c.Observed)
 
 			assert.Len(t, store.UpdateDataSourceStatusCalls(), c.Written)
 			assert.Equal(t, c.Observed, r.status)

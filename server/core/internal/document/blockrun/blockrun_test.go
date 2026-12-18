@@ -118,7 +118,7 @@ func Test_Runner_Run(t *testing.T) {
 			}
 
 			res, err := NewRunner(db, sim).Run(
-				context.Background(),
+				t.Context(),
 				c.DocumentID,
 				branchID,
 				c.BlockUID,

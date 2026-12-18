@@ -184,7 +184,7 @@ func Test_Manager_Start(t *testing.T) {
 
 	fetched := make(chan struct{})
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
 	db := &DBMock{
@@ -267,7 +267,7 @@ func Test_Manager_SetUpBranch(t *testing.T) {
 
 			pub := &fakePublisher{}
 
-			newTestManager(t, db, pub, nil).SetUpBranch(context.Background(), branchID, "org-1")
+			newTestManager(t, db, pub, nil).SetUpBranch(t.Context(), branchID, "org-1")
 
 			ff := db.FetchDocumentHooksByBranchIDCalls()
 			require.Len(t, ff, 1)
@@ -1045,7 +1045,7 @@ func Test_Manager_processHooks(t *testing.T) {
 					return &hk, nil
 				}
 
-				unlock, err := man.hookMu.Lock(context.Background(), stored.ID)
+				unlock, err := man.hookMu.Lock(t.Context(), stored.ID)
 				require.NoError(t, err)
 
 				go func() {
@@ -1057,7 +1057,7 @@ func Test_Manager_processHooks(t *testing.T) {
 				}()
 			}
 
-			err := man.processHooks(context.Background())
+			err := man.processHooks(t.Context())
 
 			for _, ch := range c.Checks {
 				ch(t, db, changes, pub, err)
@@ -1257,7 +1257,7 @@ func Test_Manager_notifyTransition(t *testing.T) {
 			man := newTestManager(t, c.DB, pub, nil)
 			man.log = slog.New(slog.NewTextHandler(&buf, nil))
 
-			man.notifyTransition(context.Background(), c.Prev, c.Hook)
+			man.notifyTransition(t.Context(), c.Prev, c.Hook)
 
 			assert.Len(t, c.DB.FetchDocumentMaintainersCalls(), c.Fetches)
 			assert.Equal(t, c.Cores, pub.cores)
@@ -1295,6 +1295,6 @@ func Test_Manager_input(t *testing.T) {
 	// way the processors ask.
 	assert.Same(t, man.webchangeClient, got.ChangeDetection())
 
-	_, err := got.Github(context.Background())
+	_, err := got.Github(t.Context())
 	testutil.AssertEqualError(t, github.ErrNotConfigured, err)
 }

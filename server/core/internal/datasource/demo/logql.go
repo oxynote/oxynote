@@ -19,6 +19,13 @@ const (
 	_lineNotMatches  = "!~"
 )
 
+// _noopStages are the stages the logs view adds to every query or to a
+// search. The demo's lines hold no color codes, so neither changes a line.
+var _noopStages = []string{
+	`decolorize`,
+	`line_format "{{__line__}}"`,
+}
+
 // _errUnsupportedLogQuery is returned when a log query uses more of LogQL
 // than the demo answers.
 var _errUnsupportedLogQuery = processor.NewInvalidQueryError(
@@ -156,6 +163,12 @@ func parseLogFilters(s string) ([]logFilter, error) {
 	var filters []logFilter
 
 	for s = trimSpace(s); s != ""; s = trimSpace(s) {
+		if rest, ok := cutNoopStage(s); ok {
+			s = rest
+
+			continue
+		}
+
 		var (
 			f   logFilter
 			err error
@@ -177,6 +190,35 @@ func parseLogFilters(s string) ([]logFilter, error) {
 	}
 
 	return filters, nil
+}
+
+// cutNoopStage returns s without the stage it starts with, and whether
+// that stage is one that changes no line.
+func cutNoopStage(s string) (string, bool) {
+	stage, ok := strings.CutPrefix(s, "|")
+	if !ok {
+		return s, false
+	}
+
+	for _, ns := range _noopStages {
+		rest, ok := strings.CutPrefix(trimSpace(stage), ns)
+		if !ok {
+			continue
+		}
+
+		if rest == "" || rest[0] == '|' || rest[0] == '!' {
+			return rest, true
+		}
+
+		if unicode.IsSpace(rune(rest[0])) {
+			next := trimSpace(rest)
+			if next == "" || next[0] == '|' || next[0] == '!' {
+				return rest, true
+			}
+		}
+	}
+
+	return s, false
 }
 
 // lineFilterOp returns the line filter operator s starts with, if any.

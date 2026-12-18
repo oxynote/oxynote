@@ -1,7 +1,6 @@
 package demo
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -196,7 +195,7 @@ func Test_querier_Select(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			set := q.Select(context.Background(), c.Sort, c.Hints, labels.MustNewMatcher(labels.MatchEqual, model.MetricNameLabel, c.Name))
+			set := q.Select(t.Context(), c.Sort, c.Hints, labels.MustNewMatcher(labels.MatchEqual, model.MetricNameLabel, c.Name))
 
 			require.NoError(t, set.Err())
 			assert.Empty(t, set.Warnings())
@@ -236,7 +235,7 @@ func Test_querier_LabelNames(t *testing.T) {
 	t.Parallel()
 
 	names, annos, err := (&querier{registry: newRegistry()}).LabelNames(
-		context.Background(),
+		t.Context(),
 		nil,
 		labels.MustNewMatcher(labels.MatchEqual, model.MetricNameLabel, _namespace+"deploy_confidence_index"),
 	)
@@ -250,7 +249,7 @@ func Test_querier_LabelValues(t *testing.T) {
 	t.Parallel()
 
 	values, annos, err := (&querier{registry: newRegistry()}).LabelValues(
-		context.Background(),
+		t.Context(),
 		"vibe",
 		nil,
 		labels.MustNewMatcher(labels.MatchEqual, model.MetricNameLabel, _namespace+"deploy_confidence_index"),

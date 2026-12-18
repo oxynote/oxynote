@@ -570,17 +570,13 @@ func Test_LogVolume_Add(t *testing.T) {
 
 func Test_LogVolume_Result(t *testing.T) {
 	cc := map[string]struct {
-		Volume LogVolume
-		First  int64
-		Last   int64
-		Step   int64
-		Result *QueryResult
+		Volume  LogVolume
+		Buckets VolumeBuckets
+		Result  *QueryResult
 	}{
 		"No counts": {
-			Volume: LogVolume{},
-			First:  0,
-			Last:   180,
-			Step:   60,
+			Volume:  LogVolume{},
+			Buckets: VolumeBuckets{Step: time.Minute, First: 0, Last: 180},
 			Result: &QueryResult{
 				Status: QueryStatusNoData,
 				Data: []QueryResultSeries{
@@ -593,9 +589,7 @@ func Test_LogVolume_Result(t *testing.T) {
 				LogLevelWarning: {120: 1, 60: 4},
 				LogLevelError:   {60: 2},
 			},
-			First: 0,
-			Last:  180,
-			Step:  60,
+			Buckets: VolumeBuckets{Step: time.Minute, First: 0, Last: 180},
 			Result: &QueryResult{
 				Status: QueryStatusOK,
 				Data: []QueryResultSeries{
@@ -608,9 +602,7 @@ func Test_LogVolume_Result(t *testing.T) {
 			Volume: LogVolume{
 				LogLevelInfo: {60: 1},
 			},
-			First: 60,
-			Last:  0,
-			Step:  60,
+			Buckets: VolumeBuckets{Step: time.Minute, First: 60, Last: 0},
 			Result: &QueryResult{
 				Status: QueryStatusOK,
 				Data: []QueryResultSeries{
@@ -624,7 +616,7 @@ func Test_LogVolume_Result(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, c.Result, c.Volume.Result(c.First, c.Last, c.Step))
+			assert.Equal(t, c.Result, c.Volume.Result(c.Buckets))
 		})
 	}
 }
@@ -1129,7 +1121,7 @@ func Test_PageLogs(t *testing.T) {
 				return
 			}
 
-			res, err := PageLogs(context.Background(), fetch, c.Range, c.Page, c.Unit)
+			res, err := PageLogs(t.Context(), fetch, c.Range, c.Page, c.Unit)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -1322,7 +1314,7 @@ func walkLogs(t *testing.T, fetch LogsFetcher, tr TimeRange, page LogsPage, unit
 	var lines []LogLine
 
 	for {
-		res, err := PageLogs(context.Background(), fetch, tr, page, unit)
+		res, err := PageLogs(t.Context(), fetch, tr, page, unit)
 		require.NoError(t, err)
 
 		lines = append(lines, res.Lines...)

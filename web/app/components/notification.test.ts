@@ -1,11 +1,7 @@
 import { describe, it } from "vitest"
 import { hookNotificationLine, notificationDay } from "./notification"
 import { DocumentHookType } from "~/utils/api/document"
-import {
-	NotificationCode,
-	type Notification,
-	type NotificationMetadataDocumentHookTriggered,
-} from "~/utils/api/notification"
+import { NotificationCode, type Notification } from "~/utils/api/notification"
 
 // noon, so a notification from this morning and one from late last night
 // fall on different calendar days
@@ -335,7 +331,7 @@ function makeNotification(
 			branchId: "branch-1",
 			blockId: null,
 			...metadata,
-		} as NotificationMetadataDocumentHookTriggered,
+		},
 		read: false,
 		createdAt: NOW,
 	}

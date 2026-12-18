@@ -70,7 +70,7 @@ func Test_agent_InsertGithubInstallation(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.InsertGithubInstallation(context.Background(), c.InstallationID)
+			err := db.InsertGithubInstallation(t.Context(), c.InstallationID)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -124,7 +124,7 @@ func Test_agent_FetchGithubInstallationByOrganizationID(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			res, err := db.FetchGithubInstallationByOrganizationID(context.Background(), c.OrganizationID)
+			res, err := db.FetchGithubInstallationByOrganizationID(t.Context(), c.OrganizationID)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Result, res)
 		})
@@ -170,7 +170,7 @@ func Test_agent_FetchGithubInstallationOrganizationID(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			res, err := db.FetchGithubInstallationOrganizationID(context.Background(), c.InstallationID)
+			res, err := db.FetchGithubInstallationOrganizationID(t.Context(), c.InstallationID)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Result, res)
 		})
@@ -201,9 +201,9 @@ func Test_agent_UpdateGithubInstallationOrganizationID(t *testing.T) {
 
 			const installationID = int64(4242)
 
-			require.NoError(t, db.InsertGithubInstallation(context.Background(), installationID))
+			require.NoError(t, db.InsertGithubInstallation(t.Context(), installationID))
 			require.NoError(t, db.UpdateGithubInstallationOrganizationID(
-				context.Background(), installationID, orgs[0],
+				t.Context(), installationID, orgs[0],
 			))
 
 			// a second connect must lose the race rather than take the
@@ -234,7 +234,7 @@ func Test_agent_UpdateGithubInstallationOrganizationID(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.UpdateGithubInstallationOrganizationID(context.Background(), c.InstallationID, c.OrganizationID)
+			err := db.UpdateGithubInstallationOrganizationID(t.Context(), c.InstallationID, c.OrganizationID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			var organizationID null.String
@@ -285,7 +285,7 @@ func Test_agent_DeleteGithubInstallation(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -351,7 +351,7 @@ func Test_agent_UnassignGithubInstallationOrganization(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -431,7 +431,7 @@ func Test_agent_DeleteGithubInstallationsByOrganizationID(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {

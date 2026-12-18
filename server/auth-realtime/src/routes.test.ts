@@ -80,6 +80,8 @@ function build(
 	const flushDocument: Mock<(documentName: string) => Promise<void>> =
 		overrides.flushDocument ?? vi.fn().mockResolvedValue(undefined)
 	const resetConnections = vi.fn<(documentName: string) => void>()
+	const closeDocumentConnections = vi.fn<(documentId: string) => void>()
+	const closeUserConnections = vi.fn<(userId: string) => void>()
 	const findDefaultAdmin: Mock<RouteDeps["findDefaultAdmin"]> =
 		overrides.findDefaultAdmin ?? vi.fn().mockResolvedValue(null)
 	const oidcEndSessionUrl: Mock<RouteDeps["oidcEndSessionUrl"]> =
@@ -91,6 +93,8 @@ function build(
 		hocuspocus: overrides.hocuspocus ?? stubRegistry().registry,
 		flushDocument,
 		resetConnections,
+		closeDocumentConnections,
+		closeUserConnections,
 		findDefaultAdmin,
 		oidcEndSessionUrl,
 		core,
@@ -103,6 +107,8 @@ function build(
 		store,
 		flushDocument,
 		resetConnections,
+		closeDocumentConnections,
+		closeUserConnections,
 		findDefaultAdmin,
 	}
 }
@@ -1072,7 +1078,7 @@ describe("createRoutes", () => {
 			expect(documentId).toBe("doc1")
 			expect(branchId).toBe("b1")
 			expect(update?.system).toBe(true)
-			expect(update?.maintainers).toEqual([])
+			expect(update?.authors).toEqual([])
 		})
 
 		it("leaves nothing to mirror when the branch has no open document", async ({
@@ -1376,39 +1382,15 @@ describe("createRoutes", () => {
 			})
 		})
 
+		// the membership is read per request, so a member who leaves
+		// loses access on the next tool call rather than the next token.
 		it("describes the session behind a valid token", async ({
 			expect,
 		}) => {
 			const { privateKey, jwks } = await mcpKeys()
 			const auth = stubAuth()
 			auth.api.getJwks.mockResolvedValue(jwks)
-			const { app } = build({
-				auth,
-			})
-			const token = await mcpToken(privateKey)
-			const res = await app.request(
-				"/internal/mcp/session",
-				bearer(token),
-			)
-
-			expect(res.status).toBe(200)
-			expect(await res.json()).toMatchObject({
-				userId: "user-1",
-				organizationId: "org-1",
-				role: "editor",
-				clientId: "client-1",
-				scopes: ["documents:read", "documents:write"],
-			})
-		})
-
-		// the role is read per request, so a change applies to the next
-		// tool call rather than to the next token.
-		it("reports the member's current role", async ({ expect }) => {
-			const { privateKey, jwks } = await mcpKeys()
-			const auth = stubAuth()
-			auth.api.getJwks.mockResolvedValue(jwks)
 			const store = stubStore()
-			store.memberRole.mockResolvedValue("viewer")
 			const { app } = build({ auth, store })
 			const token = await mcpToken(privateKey)
 			const res = await app.request(
@@ -1416,16 +1398,22 @@ describe("createRoutes", () => {
 				bearer(token),
 			)
 
+			const body: unknown = await res.json()
+
 			expect(res.status).toBe(200)
-			expect(await res.json()).toMatchObject({
-				role: "viewer",
+			expect(body).toMatchObject({
+				userId: "user-1",
+				organizationId: "org-1",
+				clientId: "client-1",
+				scopes: ["documents:read", "documents:write"],
 			})
+			expect(body).not.toHaveProperty("role")
 			expect.soft(store.memberRole.mock.calls).toEqual([
 				["user-1", "org-1"],
 			])
 		})
 
-		it("answers 500 when the role lookup fails", async ({
+		it("answers 500 when the membership lookup fails", async ({
 			expect,
 		}) => {
 			const { privateKey, jwks } = await mcpKeys()
@@ -1950,6 +1938,158 @@ describe("createRoutes", () => {
 			})
 
 			expect(res.status).toBe(200)
+		})
+	})
+
+	describe("POST /internal/connections/reset", () => {
+		const path = "/internal/connections/reset"
+
+		it.for([
+			{ name: "a body that is not JSON", input: "not json" },
+			{ name: "a body that is not an object", input: "null" },
+			{
+				name: "a document list that is not an array",
+				input: '{"documentIds":"doc1","userIds":[]}',
+			},
+			{
+				name: "a user list holding a non-string",
+				input: '{"documentIds":[],"userIds":[1]}',
+			},
+		])("rejects $name", async ({ input }, { expect }) => {
+			const {
+				app,
+				closeDocumentConnections,
+				closeUserConnections,
+			} = build()
+
+			const res = await app.request(path, {
+				method: "POST",
+				body: input,
+				headers: { "Content-Type": "application/json" },
+			})
+
+			expect(res.status).toBe(400)
+			expect.soft(
+				closeDocumentConnections,
+			).toHaveBeenCalledTimes(0)
+			expect.soft(closeUserConnections).toHaveBeenCalledTimes(
+				0,
+			)
+		})
+
+		it("closes the connections of every listed document and user", async ({
+			expect,
+		}) => {
+			const {
+				app,
+				closeDocumentConnections,
+				closeUserConnections,
+			} = build()
+
+			const res = await app.request(path, {
+				method: "POST",
+				body: JSON.stringify({
+					documentIds: ["doc1", "doc2"],
+					userIds: ["user-1"],
+				}),
+				headers: { "Content-Type": "application/json" },
+			})
+
+			expect(res.status).toBe(204)
+			expect(closeDocumentConnections.mock.calls).toEqual([
+				["doc1"],
+				["doc2"],
+			])
+			expect(closeUserConnections.mock.calls).toEqual([
+				["user-1"],
+			])
+		})
+
+		// Go encodes an empty list as null.
+		it("reads a null list as empty", async ({ expect }) => {
+			const {
+				app,
+				closeDocumentConnections,
+				closeUserConnections,
+			} = build()
+
+			const res = await app.request(path, {
+				method: "POST",
+				body: '{"documentIds":null,"userIds":["user-1"]}',
+				headers: { "Content-Type": "application/json" },
+			})
+
+			expect(res.status).toBe(204)
+			expect(closeDocumentConnections).toHaveBeenCalledTimes(
+				0,
+			)
+			expect(closeUserConnections.mock.calls).toEqual([
+				["user-1"],
+			])
+		})
+	})
+
+	describe("POST /internal/content/check", () => {
+		const path = "/internal/content/check"
+
+		it.for([
+			{ name: "a body that is not JSON", input: "not json" },
+			{ name: "a body that is not an object", input: "null" },
+			{
+				name: "a documents field that is not an array",
+				input: '{"documents":{}}',
+			},
+		])("rejects $name", async ({ input }, { expect }) => {
+			const { app } = build()
+
+			const res = await app.request(path, {
+				method: "POST",
+				body: input,
+				headers: { "Content-Type": "application/json" },
+			})
+
+			expect(res.status).toBe(400)
+		})
+
+		it("lists each document the schema refuses by its index", async ({
+			expect,
+		}) => {
+			const { app } = build()
+
+			const res = await app.request(path, {
+				method: "POST",
+				body: JSON.stringify({
+					documents: [
+						{
+							type: "doc",
+							content: [
+								{
+									type: "paragraph",
+								},
+							],
+						},
+						{
+							type: "doc",
+							content: [
+								{
+									type: "unknownBlock",
+								},
+							],
+						},
+					],
+				}),
+				headers: { "Content-Type": "application/json" },
+			})
+
+			expect(res.status).toBe(200)
+			expect(await res.json()).toEqual({
+				errors: [
+					{
+						index: 1,
+						message: "Unknown node type: unknownBlock",
+					},
+				],
+			})
 		})
 	})
 

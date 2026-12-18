@@ -83,7 +83,7 @@ func Test_sweep(t *testing.T) {
 	cache.Set("test", []byte("123"), ttlcache.DefaultTTL)
 	require.Equal(t, 1, cache.Len())
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
 	done := make(chan struct{})

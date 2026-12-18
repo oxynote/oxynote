@@ -1,4 +1,8 @@
-import { flushPromises, type VueWrapper } from "@vue/test-utils"
+import {
+	enableAutoUnmount,
+	flushPromises,
+	type VueWrapper,
+} from "@vue/test-utils"
 import { afterEach, beforeEach, describe, it, vi } from "vitest"
 import MaintainerList from "./MaintainerList.vue"
 import {
@@ -10,6 +14,7 @@ import {
 import {
 	clearTeleportedOverlays,
 	mountUnderTooltipProvider,
+	openTooltipText,
 	seedAuthOrganization,
 	t,
 	WAIT_FOR_OPTIONS,
@@ -45,6 +50,8 @@ function stackPictures(wrapper: VueWrapper): (string | undefined)[] {
 // the editor store, the auth cache and the websocket store are shared
 // app-wide, so these tests cannot interleave
 describe("<MaintainerList>", { concurrent: false }, () => {
+	enableAutoUnmount(afterEach)
+
 	beforeEach(() => {
 		clearTeleportedOverlays()
 		clearQueryCache()
@@ -54,12 +61,43 @@ describe("<MaintainerList>", { concurrent: false }, () => {
 
 	afterEach(disposeMockEndpoints)
 
-	it("shows nothing while the page has no maintainers", async ({ expect }) => {
-		mockEndpoint("GET", `/api/documents/${DOCUMENT_ID}/maintainers`, () => [])
+	it("shows nothing while the maintainers load", async ({ expect }) => {
+		mockEndpoint(
+			"GET",
+			`/api/documents/${DOCUMENT_ID}/maintainers`,
+			() => new Promise(() => undefined),
+		)
 		seedMembers(member(makeXid("usr"), "Ada"))
 		const wrapper = await mountList()
 
 		expect(wrapper.text()).toBe("")
+	})
+
+	it.for([
+		{ name: "marks a document without maintainers", maintainerIds: () => [] },
+		{
+			name: "marks a document whose maintainer left the workspace",
+			maintainerIds: () => [makeXid("usx")],
+		},
+	])("$name with a question mark", async ({ maintainerIds }, { expect }) => {
+		mockEndpoint(
+			"GET",
+			`/api/documents/${DOCUMENT_ID}/maintainers`,
+			maintainerIds,
+		)
+		seedMembers(member(makeXid("usr"), "Ada"))
+		const wrapper = await mountList()
+		// the maintainers load through the real query after mount
+		await vi.waitFor(() => {
+			expect(wrapper.text()).toContain(t("editor.name-editor.maintainers"))
+		}, WAIT_FOR_OPTIONS)
+		await wrapper.get("[data-slot='tooltip-trigger']").trigger("focus")
+
+		expect.soft(wrapper.find(".border-dashed").exists()).toBe(true)
+		expect.soft(wrapper.text()).toContain(t("editor.name-editor.maintainers"))
+		expect
+			.soft(openTooltipText(wrapper))
+			.toContain(t("editor.name-editor.no-maintainer"))
 	})
 
 	it("names the maintainers of the page", async ({ expect }) => {
@@ -129,7 +167,7 @@ describe("<MaintainerList>", { concurrent: false }, () => {
 		)
 	})
 
-	it("refetches the maintainers when the server says they changed", async ({
+	it("refetches the maintainers when the document's access changes", async ({
 		expect,
 	}) => {
 		const adaId = makeXid("usa")
@@ -162,7 +200,7 @@ describe("<MaintainerList>", { concurrent: false }, () => {
 		}, WAIT_FOR_OPTIONS)
 		expect(subscribe).toHaveBeenCalledTimes(1)
 		expect(subscribe.mock.calls[0]?.[0]).toBe(
-			makeWsDocumentMaintainersChangeTopic(DOCUMENT_ID),
+			makeWsDocumentAccessChangeTopic(DOCUMENT_ID),
 		)
 	})
 

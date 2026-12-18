@@ -28,6 +28,10 @@ const TYPES: {
 		feeds: ["logs"],
 	},
 	{
+		key: DataSourceType.OpenSearch,
+		feeds: ["logs"],
+	},
+	{
 		key: DataSourceType.PostgreSQL,
 		feeds: ["metrics"],
 	},
@@ -52,10 +56,11 @@ const emit = defineEmits<{
 }>()
 
 const { fetchDataSources } = useDataSourceAPI()
-const { canRoleManage } = useAuthSession()
+const { canManage } = useAccessAPI()
 const { t } = useI18n({ useScope: "global" })
 const isDesktop = useMediaQuery("(min-width: 768px)")
 
+const canManageDataSources = canManage("data-sources")
 const filter = ref<(typeof FILTERS)[number]>("all")
 const types = computed(() =>
 	TYPES.filter(
@@ -117,23 +122,19 @@ async function copyURL(dataSource: DataSource) {
 				</ShadcnUiSelectContent>
 			</ShadcnUiSelect>
 		</template>
-		<SettingsSectionLabel>
-			{{
-				$t("settings.data-sources.connected-title", {
-					count: connected.length,
-				})
-			}}
+		<SettingsSectionLabel :count="connected.length">
+			{{ $t("settings.data-sources.connected-title") }}
 		</SettingsSectionLabel>
 		<SettingsCard>
 			<div v-if="connected.length === 0" class="text-2sm text-muted-foreground">
 				<template v-if="filter !== 'all'">
 					{{ $t("settings.data-sources.none-matching-filter") }}
 				</template>
-				<template v-else-if="canRoleManage">
+				<template v-else-if="canManageDataSources">
 					{{ $t("settings.data-sources.none-connected") }}
 				</template>
 				<template v-else>
-					{{ $t("settings.data-sources.none-connected-non-admin") }}
+					{{ $t("settings.data-sources.none-connected-non-owner") }}
 				</template>
 			</div>
 			<template
@@ -207,7 +208,7 @@ async function copyURL(dataSource: DataSource) {
 									</span>
 								</ShadcnUiDropdownMenuItem>
 								<ShadcnUiDropdownMenuItem
-									v-if="canRoleManage"
+									v-if="canManageDataSources"
 									@click="emit('data-source-update', dataSource)"
 								>
 									<Icon name="lucide:settings" />
@@ -220,7 +221,7 @@ async function copyURL(dataSource: DataSource) {
 									</span>
 								</ShadcnUiDropdownMenuItem>
 								<ShadcnUiDropdownMenuItem
-									v-if="canRoleManage"
+									v-if="canManageDataSources"
 									variant="destructive"
 									@click="emit('data-source-removal', dataSource)"
 								>
@@ -239,11 +240,9 @@ async function copyURL(dataSource: DataSource) {
 				</div>
 			</template>
 		</SettingsCard>
-		<template v-if="canRoleManage">
-			<SettingsSectionLabel class="mt-6">
-				{{
-					$t("settings.data-sources.available-title", { count: types.length })
-				}}
+		<template v-if="canManageDataSources">
+			<SettingsSectionLabel class="mt-6" :count="types.length">
+				{{ $t("settings.data-sources.available-title") }}
 			</SettingsSectionLabel>
 			<div class="grid grid-cols-1 gap-2 lg:grid-cols-2">
 				<button

@@ -88,6 +88,16 @@ describe("<CommandList>", () => {
 		])
 	})
 
+	it("shows a shortcut that fires on Enter with the Enter key", async ({
+		expect,
+	}) => {
+		const wrapper = await mountList([
+			item("table", CommandGroup.BasicBlock, { shortcut: "| A | B |\n" }),
+		])
+
+		expect(wrapper.get("button").text()).toContain("| A | B | ↵")
+	})
+
 	it("orders the commands by group", async ({ expect }) => {
 		const wrapper = await mountList([
 			item("mermaid-diagram", CommandGroup.PowerBlock),

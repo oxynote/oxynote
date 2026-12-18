@@ -18,6 +18,7 @@ import (
 type Handler struct {
 	log     *slog.Logger
 	db      DB
+	access  AccessManager
 	hookMan Manager
 
 	hooks struct {
@@ -26,10 +27,11 @@ type Handler struct {
 }
 
 // NewHandler creates a hook handler.
-func NewHandler(log *slog.Logger, db DB, hookMan Manager) *Handler {
+func NewHandler(log *slog.Logger, db DB, accessMan AccessManager, hookMan Manager) *Handler {
 	return &Handler{
 		log:     log,
 		db:      db,
+		access:  accessMan,
 		hookMan: hookMan,
 	}
 }
@@ -221,6 +223,13 @@ func (h *Handler) DeleteDocumentHook(w http.ResponseWriter, r *http.Request) {
 		nil,
 		http.StatusNoContent,
 	)
+}
+
+// AccessManager decides who hears of a document's hook changes.
+//
+//go:generate ../../../../../scripts/codegen/mock -t internal AccessManager access_manager
+type AccessManager interface {
+	auth.ViewerChecker
 }
 
 // DB is an interface that handles communication with the document hooks

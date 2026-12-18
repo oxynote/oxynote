@@ -12,6 +12,8 @@ import {
 	SPLIT_DOCUMENTATION_PARAMETER_LIST_NAME,
 	SPLIT_DOCUMENTATION_PARAMETER_LIST_ITEM_NAME,
 	SPLIT_DOCUMENTATION_PARAMETER_LIST_ITEM_HEADER_NAME,
+	TABLE_CELL_NAME,
+	TABLE_HEADER_NAME,
 } from "~/components/editor/blocks/node-names"
 import Paragraph from "@tiptap/extension-paragraph"
 import { COMMENT_MARK_NAME } from "~/components/editor/mark-names"
@@ -34,6 +36,16 @@ import type { OverlayPadding } from "./diff-decorations"
 export const SELF_DECORATED_TYPES = new Set<string>([
 	IMAGE_BLOCK_NAME,
 	FILE_BLOCK_NAME,
+])
+
+// node types whose added and removed lines are drawn as text, never as
+// a whole block. A block tint reaches a little past its line, and these
+// nodes stack their lines with no gap, so the tints of two changed lines
+// would overlap. So the text of such a line is tinted the way added or
+// removed words are. A line with no text gets a tinted space instead.
+export const TEXT_LINE_PARENTS = new Set<string>([
+	TABLE_CELL_NAME,
+	TABLE_HEADER_NAME,
 ])
 
 // node types that receive a modifiedTextContent attribute during

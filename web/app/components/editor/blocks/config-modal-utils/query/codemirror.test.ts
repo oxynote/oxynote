@@ -67,6 +67,7 @@ const DATA_SOURCES = [
 	{ id: "pg-1", type: DataSourceType.PostgreSQL },
 	{ id: "loki-1", type: DataSourceType.Loki },
 	{ id: "vl-1", type: DataSourceType.VictoriaLogs },
+	{ id: "os-1", type: DataSourceType.OpenSearch },
 ]
 
 interface StubOptions {
@@ -310,6 +311,24 @@ describe("useQueryEditorExtension", () => {
 		expect(labels).toContain("$env")
 	})
 
+	it("wires lucene completions for an opensearch data source", async ({
+		expect,
+	}) => {
+		const { extensions } = makeEditor({ dataSourceId: "os-1" })
+
+		expect(extensions.value).toBeDefined()
+
+		const labels = await completionLabels(
+			EditorState,
+			CompletionContext,
+			extensions.value as Extension,
+			"level:$",
+			7,
+		)
+
+		expect(labels).toContain("$env")
+	})
+
 	it.for([
 		{ name: "provides no extensions without a data source", id: null },
 		{ name: "provides no extensions for an unknown data source", id: "gone" },
@@ -355,6 +374,12 @@ describe("useQueryEditorExtension", () => {
 			dataSourceId: "vl-1",
 			editingEnabled: true,
 			expected: "editor.config-modal-utils.query-placeholder.victorialogs",
+		},
+		{
+			name: "prompts with the opensearch placeholder",
+			dataSourceId: "os-1",
+			editingEnabled: true,
+			expected: "editor.config-modal-utils.query-placeholder.opensearch",
 		},
 		{
 			name: "prompts with the default placeholder without a data source",

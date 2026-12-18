@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -88,7 +87,7 @@ func Test_Server_Listen(t *testing.T) {
 					return buf.String() != ""
 				}, 5*time.Second, 10*time.Millisecond)
 
-				require.NoError(t, s.http.Shutdown(context.Background()))
+				require.NoError(t, s.http.Shutdown(t.Context()))
 			}
 
 			<-stopCh

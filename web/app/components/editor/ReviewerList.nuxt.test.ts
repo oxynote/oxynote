@@ -18,6 +18,7 @@ import {
 	refuseForRole,
 	seedAuthOrganization,
 	seedAuthSession,
+	seedDocumentRole,
 	settleMutations,
 	t,
 	WAIT_FOR_OPTIONS,
@@ -98,6 +99,7 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		clearQueryCache()
 		vi.mocked(toast.custom).mockReset()
 		useEditorStore().updateActiveDocumentId(DOCUMENT_ID)
+		seedDocumentRole(DOCUMENT_ID, "admin")
 		useEditorStore().updateActiveBranchId(BRANCH_ID)
 		useEditorStore().updateTargetBranchId(TARGET_BRANCH_ID)
 		useEditorStore().setBranchReviewableActionsActive(false)
@@ -188,6 +190,32 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		).toHaveLength(0)
 	})
 
+	it("shows a viewer of the document the reviewers but no way to ask for reviews", async ({
+		expect,
+	}) => {
+		useEditorStore().setBranchReviewableActionsActive(true)
+		seedDocumentRole(DOCUMENT_ID, "viewer")
+		seedMembers(member(ADA, "Ada"), member(GRACE, "Grace"))
+		seedReviewers(BRANCH_ID, [
+			{ userId: ADA, currentlyApproved: true },
+			{ userId: GRACE, currentlyApproved: false },
+		])
+		seedReviewers(TARGET_BRANCH_ID, [])
+		const wrapper = await mountList()
+		await openPopover(wrapper)
+		const popover = document.body.querySelector("[data-slot='popover-content']")
+
+		expect.soft(popover?.textContent).toContain("Ada")
+		expect.soft(popover?.textContent).toContain("Grace")
+		expect
+			.soft(popover?.textContent)
+			.toContain(t("editor.name-editor.reviewer-popover.approved-by-label"))
+		expect
+			.soft(popover?.textContent)
+			.toContain(t("editor.name-editor.reviewer-popover.invited-label"))
+		expect.soft(popover?.querySelectorAll("button")).toHaveLength(0)
+	})
+
 	it("asks an approver to review again", async ({ expect }) => {
 		useEditorStore().setBranchReviewableActionsActive(true)
 		seedMembers(member(ADA, "Ada"))
@@ -267,6 +295,43 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		])
 	})
 
+	it("explains a review request for someone who cannot open the document", async ({
+		expect,
+	}) => {
+		useEditorStore().setBranchReviewableActionsActive(true)
+		seedMembers(member(ADA, "Ada"))
+		seedReviewers(BRANCH_ID, [{ userId: ADA, currentlyApproved: true }])
+		seedReviewers(TARGET_BRANCH_ID, [])
+		mockEndpoint(
+			"POST",
+			`/api/documents/${DOCUMENT_ID}/branches/${BRANCH_ID}/reviewers`,
+			(_c, event) => {
+				setResponseStatus(event, 400)
+
+				return { code: "document_access.reviewer_no_access" }
+			},
+		)
+		const wrapper = await mountList()
+		await openPopover(wrapper)
+		popoverButton(
+			t(
+				"editor.name-editor.reviewer-popover.request-review-screen-reader-hint",
+			),
+		).click()
+		await settleMutations()
+
+		expect(raisedToasts()).toMatchObject([
+			{
+				type: "error",
+				title: t("editor.name-editor.reviewer-popover.request-review-error"),
+				description: t(
+					"editor.name-editor.reviewer-popover.reviewer-no-access",
+					{ name: "Ada" },
+				),
+			},
+		])
+	})
+
 	it("withdraws an invitation", async ({ expect }) => {
 		useEditorStore().setBranchReviewableActionsActive(true)
 		seedMembers(member(GRACE, "Grace"))
@@ -337,46 +402,6 @@ describe("<ReviewerList>", { concurrent: false }, () => {
 		expect(raisedToasts()).toMatchObject([
 			{ type: "error", title: t("general.errors.role-not-allowed") },
 		])
-	})
-
-	it("shows a viewer the reviewers without the controls that change them", async ({
-		expect,
-	}) => {
-		useEditorStore().setBranchReviewableActionsActive(true)
-		seedAuthOrganization({
-			members: [
-				{ ...member(ME, "Me"), role: "viewer" },
-				member(ADA, "Ada"),
-				member(GRACE, "Grace"),
-			],
-		})
-		seedReviewers(BRANCH_ID, [
-			{ userId: ADA, currentlyApproved: true },
-			{ userId: GRACE, currentlyApproved: false },
-		])
-		seedReviewers(TARGET_BRANCH_ID, [])
-		const wrapper = await mountList()
-		await openPopover(wrapper)
-
-		expect(popoverText()).toContain("Ada")
-		expect(popoverText()).toContain("Grace")
-		expect(
-			document.body.querySelectorAll("[data-slot='popover-content'] button"),
-		).toHaveLength(0)
-	})
-
-	it("stays hidden from a viewer while nobody reviews the branch", async ({
-		expect,
-	}) => {
-		useEditorStore().setBranchReviewableActionsActive(true)
-		seedAuthOrganization({
-			members: [{ ...member(ME, "Me"), role: "viewer" }, member(ADA, "Ada")],
-		})
-		seedReviewers(BRANCH_ID, [])
-		seedReviewers(TARGET_BRANCH_ID, [])
-		const wrapper = await mountList()
-
-		expect(wrapper.text()).toBe("")
 	})
 
 	it("suggests the reviewers of the branch being merged into", async ({

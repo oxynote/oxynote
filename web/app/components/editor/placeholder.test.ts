@@ -9,6 +9,7 @@ import {
 	CODE_BLOCK_NAME,
 	CODE_BLOCK_TITLE_NAME,
 	MERMAID_BLOCK_NAME,
+	TABLE_CELL_NAME,
 } from "./blocks/node-names"
 import { SplitDocumentationLeftSide } from "./blocks/split-documentation"
 import {
@@ -43,6 +44,7 @@ const schema = new Schema({
 		[CalloutBlock.name]: { group: "block", content: "block+" },
 		[SplitDocumentationLeftSide.name]: { group: "block", content: "block+" },
 		[ParameterListItem.name]: { group: "block", content: "block+" },
+		[TABLE_CELL_NAME]: { group: "block", content: "block+" },
 		text: { group: "inline" },
 	},
 })
@@ -335,6 +337,12 @@ describe("defaultContentPlaceholder", () => {
 			expected: "editor.placeholders.content.callout.content",
 		},
 		{
+			name: "returns an empty string for a paragraph in a table cell",
+			make: () => block("doc", block(TABLE_CELL_NAME, block("paragraph"))),
+			pos: 1,
+			expected: "",
+		},
+		{
 			name: "returns the paragraph key for a top-level paragraph",
 			make: () => block("doc", block("paragraph")),
 			pos: 0,
@@ -416,6 +424,20 @@ describe("defaultContentPlaceholder", () => {
 				placeholder: "editor.placeholders.content.paragraph",
 			},
 		])
+	})
+
+	it("leaves an empty node under the anchor alone when it has no text", ({
+		expect,
+	}) => {
+		// the cell spans [0, 4) with an empty paragraph at [1, 3)
+		const doc = block("doc", block(TABLE_CELL_NAME, block("paragraph")))
+
+		const set = decorationsOf(
+			defaultContentPlaceholder(t, false),
+			stateWithAnchor(doc, 2),
+		)
+
+		expect(shape(set)).toEqual([])
 	})
 
 	it("decorates empty nodes inside a callout without the anchor", ({

@@ -86,7 +86,7 @@ func Test_Index_SearchBranch(t *testing.T) {
 			"p1": other.Block("p1", "paragraph", "shipment"),
 		},
 	} {
-		require.NoError(t, idx.ReplaceBranch(context.Background(), branchID, entries))
+		require.NoError(t, idx.ReplaceBranch(t.Context(), branchID, entries))
 	}
 
 	query := BranchQuery{
@@ -95,11 +95,11 @@ func Test_Index_SearchBranch(t *testing.T) {
 		Query:          "shipment",
 	}
 
-	all, err := idx.SearchBranch(context.Background(), query)
+	all, err := idx.SearchBranch(t.Context(), query)
 	require.NoError(t, err)
 	require.Len(t, all.Hits, 4)
 
-	cancelled, cancel := context.WithCancel(context.Background())
+	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	type tcase struct {
@@ -188,7 +188,7 @@ func Test_Index_SearchBranch(t *testing.T) {
 			},
 		},
 		"Continues the hits of a group": func() tcase {
-			gp, err := idx.SearchGroups(context.Background(), GroupQuery{
+			gp, err := idx.SearchGroups(t.Context(), GroupQuery{
 				OrganizationID: "org-1",
 				Query:          "shipment",
 				HitsLimit:      2,
@@ -225,7 +225,7 @@ func Test_Index_SearchBranch(t *testing.T) {
 
 			ctx := c.Context
 			if ctx == nil {
-				ctx = context.Background()
+				ctx = t.Context()
 			}
 
 			res, err := idx.SearchBranch(ctx, c.Query)

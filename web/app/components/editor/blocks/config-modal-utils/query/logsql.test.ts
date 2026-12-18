@@ -1,12 +1,15 @@
 import { describe, it, vi } from "vitest"
 import {
 	EditorState,
+	StateEffect,
 	type Extension,
 	type TransactionSpec,
 } from "@codemirror/state"
 import type { EditorView } from "@codemirror/view"
 import {
+	autocompletion,
 	CompletionContext,
+	completionStatus,
 	type Completion,
 	type CompletionSource,
 } from "@codemirror/autocomplete"
@@ -58,6 +61,7 @@ const DATA: LogStubData = {
 
 const VARIABLES = ["$env", "$window"]
 const INFO_KEY = "query-languages.victorialogs"
+const OFFERED_PIPES = pipeNames.filter((name) => name !== "decolorize")
 
 describe("useLogsQLQueryExtension", () => {
 	describe("in a stream filter", () => {
@@ -232,15 +236,19 @@ describe("useLogsQLQueryExtension", () => {
 	})
 
 	describe("in a filter", () => {
-		it("offers the fields and filter functions only when asked", async ({
+		it("offers the fields and filter functions once a word is typed or when asked", async ({
 			expect,
 		}) => {
 			const { complete } = makeComplete()
 
+			const idle = await complete("¦")
 			const typed = await complete("err¦")
 			const asked = await complete("¦", true)
 
-			expect(typed.labels).toEqual([])
+			expect(idle.labels).toEqual([])
+			expect(typed.labels).toEqual(
+				expect.arrayContaining(["seq", "app", "level", "_time"]),
+			)
 			expect(asked.labels).toEqual(
 				expect.arrayContaining(["seq", "app", "level", "_time", ...VARIABLES]),
 			)
@@ -252,13 +260,28 @@ describe("useLogsQLQueryExtension", () => {
 			{ name: "an odd field name", label: "odd name", expected: '"odd name":' },
 			{ name: "a reserved field name", label: "by", expected: '"by":' },
 		])(
-			"applies $name with its colon",
+			"applies $name with its colon and opens the menu again",
 			async ({ label, expected }, { expect }) => {
 				const { complete } = makeComplete()
+				const { options, from, state } = await complete("¦", true)
+				const option = options.find((o) => o.label === label)
+				const view = {
+					state: state.update({
+						effects: StateEffect.appendConfig.of(autocompletion()),
+					}).state,
+					dispatch: (spec: TransactionSpec) => {
+						view.state = view.state.update(spec).state
+					},
+				}
 
-				const { options } = await complete("¦", true)
+				if (typeof option?.apply !== "function" || from === null) {
+					throw new Error(`${label} does not apply through a function`)
+				}
 
-				expect(options.find((o) => o.label === label)?.apply).toBe(expected)
+				option.apply(view as unknown as EditorView, option, from, from)
+
+				expect(view.state.doc.toString()).toBe(expected)
+				expect(completionStatus(view.state)).toBe("pending")
 			},
 		)
 
@@ -280,6 +303,66 @@ describe("useLogsQLQueryExtension", () => {
 			await complete('{app="api"} level:¦')
 
 			expect(captured.fieldValuesParams?.value?.q).toBe('{app="api"}')
+		})
+
+		it("narrows the values by the other filters", async ({ expect }) => {
+			const { complete, captured } = makeComplete()
+
+			await complete('{app="api"} app:checkout level:¦ error')
+
+			expect(captured.fieldValuesParams?.value?.q).toBe(
+				'{app="api"} and app:checkout and error',
+			)
+		})
+
+		it("does not narrow the values across a top-level or", async ({
+			expect,
+		}) => {
+			const { complete, captured, api } = makeComplete()
+
+			const { labels } = await complete("app:checkout or level:¦")
+
+			expect(labels).toContain("api")
+			expect(api.fieldValues.refresh).toHaveBeenCalledTimes(1)
+			expect(api.fields.refresh).not.toHaveBeenCalled()
+			expect(captured.fieldValuesParams?.value?.field).toBe("level")
+			expect(captured.fieldValuesParams?.value?.q).toBeUndefined()
+		})
+
+		it("does not narrow the values by the filters of another or branch", async ({
+			expect,
+		}) => {
+			const { complete, captured, api } = makeComplete()
+
+			const { labels } = await complete("app:a or app:b level:¦")
+
+			expect(labels).toContain("api")
+			expect(api.fieldValues.refresh).toHaveBeenCalledTimes(1)
+			expect(api.fields.refresh).not.toHaveBeenCalled()
+			expect(captured.fieldValuesParams?.value?.field).toBe("level")
+			expect(captured.fieldValuesParams?.value?.q).toBeUndefined()
+		})
+
+		it("narrows the fields by the other filters", async ({ expect }) => {
+			const { complete, captured } = makeComplete()
+
+			await complete("app:checkout ¦", true)
+
+			expect(captured.fieldsParams?.value?.q).toBe("app:checkout")
+		})
+
+		it("leaves line comments out of the narrowing filters", async ({
+			expect,
+		}) => {
+			const { complete, captured, api } = makeComplete()
+
+			await complete("app:checkout # note\nenv:prod level:¦")
+
+			expect(api.fieldValues.refresh).toHaveBeenCalledTimes(1)
+			expect(api.fields.refresh).not.toHaveBeenCalled()
+			expect(captured.fieldValuesParams?.value?.q).toBe(
+				"app:checkout and env:prod",
+			)
 		})
 
 		it.for([
@@ -402,6 +485,15 @@ describe("useLogsQLQueryExtension", () => {
 
 			expect(labels).toContain(contains)
 			expect(labels).not.toContain(missing)
+		})
+
+		it("does not offer decolorize, which the view adds itself", async ({
+			expect,
+		}) => {
+			const { complete } = makeComplete()
+			const { labels } = await complete("* | ¦")
+
+			expect(labels).not.toContain("decolorize")
 		})
 
 		it("reads the fields through the pipes before the cursor", async ({
@@ -577,7 +669,7 @@ describe("useLogsQLQueryExtension", () => {
 	})
 
 	it.for([
-		{ name: "pipes", doc: "* | ¦", names: pipeNames },
+		{ name: "pipes", doc: "* | ¦", names: OFFERED_PIPES },
 		{ name: "filter functions", doc: "x:¦", names: filterFunctions },
 		{ name: "stats functions", doc: "* | stats ¦", names: statsFunctions },
 		{

@@ -30,7 +30,8 @@ func (h *Handler) server(r *http.Request) *mcp.Server {
 		Title:   "Oxynote",
 		Version: h.version,
 	}, &mcp.ServerOptions{
-		Logger:       h.log,
+		// NOTE: no Logger. A stateless server opens a session for every
+		// request, and the SDK logs each one at info level.
 		Instructions: assistant.MCPInstructions(),
 	})
 
@@ -43,9 +44,7 @@ func (h *Handler) server(r *http.Request) *mcp.Server {
 		return srv
 	}
 
-	// a member is offered only the tools their role may call, so a call
-	// to another fails as an unknown tool.
-	set := h.man.ToolSet(session.OrganizationID, activity.MCPActor(session.UserID, session.ClientID), session.Role)
+	set := h.man.ToolSet(session.OrganizationID, activity.MCPActor(session.UserID, session.ClientID))
 
 	for _, e := range set.Entries() {
 		// a tool no scope grants is not offered: an internal one addresses

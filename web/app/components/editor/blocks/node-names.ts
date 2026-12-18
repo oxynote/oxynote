@@ -21,6 +21,11 @@ export const MERMAID_BLOCK_NAME = "mermaidBlock"
 
 export const FIGMA_BLOCK_NAME = "figmaBlock"
 
+export const TABLE_NAME = "table"
+export const TABLE_ROW_NAME = "tableRow"
+export const TABLE_HEADER_NAME = "tableHeader"
+export const TABLE_CELL_NAME = "tableCell"
+
 export const SPLIT_DOCUMENTATION_NAME = "splitDocumentation"
 export const SPLIT_DOCUMENTATION_LEFT_SIDE_NAME = "splitDocumentationLeftSide"
 export const SPLIT_DOCUMENTATION_RIGHT_SIDE_NAME = "splitDocumentationRightSide"

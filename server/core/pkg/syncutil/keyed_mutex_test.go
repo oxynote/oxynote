@@ -25,7 +25,7 @@ func Test_NewKeyedMutex(t *testing.T) {
 func Test_KeyedMutex_Lock(t *testing.T) {
 	t.Parallel()
 
-	ended, cancel := context.WithCancel(context.Background())
+	ended, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	cc := map[string]struct {
@@ -35,7 +35,7 @@ func Test_KeyedMutex_Lock(t *testing.T) {
 		Err  error
 	}{
 		"Free key is locked": {
-			Context: context.Background(),
+			Context: t.Context(),
 		},
 		"Held key gives up when the context ends": {
 			Context: ended,
@@ -43,7 +43,7 @@ func Test_KeyedMutex_Lock(t *testing.T) {
 			Err:     context.Canceled,
 		},
 		"Other key is independent": {
-			Context: context.Background(),
+			Context: t.Context(),
 			Held:    "b",
 		},
 	}
@@ -59,7 +59,7 @@ func Test_KeyedMutex_Lock(t *testing.T) {
 			if c.Held != "" {
 				var err error
 
-				held, err = km.Lock(context.Background(), c.Held)
+				held, err = km.Lock(t.Context(), c.Held)
 				require.NoError(t, err)
 			}
 

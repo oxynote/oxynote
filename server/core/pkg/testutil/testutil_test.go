@@ -30,13 +30,13 @@ func Test_AddChiCtx(t *testing.T) {
 		Reused  bool
 	}{
 		"Context without chi route context": {
-			Context: context.Background(),
+			Context: t.Context(),
 			Key:     "key",
 			Value:   "value",
 			Params:  map[string]string{"key": "value"},
 		},
 		"Context with chi route context": {
-			Context: context.WithValue(context.Background(), chi.RouteCtxKey, &chi.Context{
+			Context: context.WithValue(t.Context(), chi.RouteCtxKey, &chi.Context{
 				URLParams: chi.RouteParams{Keys: []string{"key"}, Values: []string{"value"}},
 			}),
 			Key:    "key2",
@@ -428,7 +428,7 @@ func Test_StubBeginTx(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			res, err := StubBeginTx[io.Reader](tx, c.Err)(context.Background())
+			res, err := StubBeginTx[io.Reader](tx, c.Err)(t.Context())
 			AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Result, res)
 		})

@@ -8,6 +8,8 @@ import {
 import ActionModal from "./ActionModal.vue"
 import WorkspaceURLChangeAction from "./general/WorkspaceURLChangeAction.vue"
 import type { OrganizationMember } from "./members/workspace"
+import TeamCreationAction from "./teams/TeamCreationAction.vue"
+import TeamDeletionAction from "./teams/TeamDeletionAction.vue"
 import {
 	clearTeleportedOverlays,
 	emitFrom,
@@ -28,6 +30,7 @@ const DATA_SOURCE: DataSource = {
 	name: "Prod metrics",
 	type: DataSourceType.Prometheus,
 	url: "http://prometheus.test",
+	settings: {},
 	status: DataSourceStatus.Success,
 	createdAt: "2026-01-01T00:00:00Z",
 	updatedAt: null,
@@ -41,8 +44,24 @@ const MEMBER: OrganizationMember = {
 	user: { name: "Linus", email: "linus@oxynote.test" },
 }
 
+const TEAM: AccessGroup = {
+	id: "team1".padEnd(20, "0"),
+	organizationId: "org-1",
+	name: "Platform",
+	image: null,
+	userIds: [],
+	createdAt: "2026-01-01T00:00:00Z",
+	updatedAt: "2026-01-01T00:00:00Z",
+}
+
 function mountModal(props: Record<string, unknown>) {
 	return mountSuspended(ActionModal, { props: props })
+}
+
+function headerLogo() {
+	return document.body.querySelector(
+		"[data-slot='dialog-header'] .rounded-full",
+	)
 }
 
 function dialogText() {
@@ -240,6 +259,43 @@ describe("<ActionModal>", { concurrent: false }, () => {
 		expect(dialogText()).toContain("Prod metrics")
 	})
 
+	it.for([
+		{
+			name: "creation",
+			input: { modelValue: "data-source-creation", opts: DataSourceType.Loki },
+			expected: "i-custom-icons:loki",
+		},
+		{
+			name: "update",
+			input: {
+				modelValue: "data-source-update",
+				opts: { ...DATA_SOURCE, type: DataSourceType.MySQL },
+			},
+			expected: "i-devicon:mysql",
+		},
+	])(
+		"shows the type's logo beside the data source $name title",
+		async ({ input, expected }, { expect }) => {
+			await mountModal(input)
+
+			const logo = headerLogo()
+
+			expect(logo?.getAttribute("aria-hidden")).toBe("true")
+			expect(
+				logo?.querySelector(".iconify")?.classList.contains(expected),
+			).toBe(true)
+		},
+	)
+
+	it.for(["data-source-removal", "team-creation"])(
+		"shows no logo in the %s title",
+		async (action, { expect }) => {
+			await mountModal({ modelValue: action, opts: DATA_SOURCE })
+
+			expect(headerLogo()).toBeNull()
+		},
+	)
+
 	it.for(["data-source-creation", "data-source-update", "data-source-removal"])(
 		"renders nothing for %s without a target",
 		async (action, { expect }) => {
@@ -248,6 +304,39 @@ describe("<ActionModal>", { concurrent: false }, () => {
 			expect(dialogText()).toBe("")
 		},
 	)
+
+	it("opens the team creation form under its title", async ({ expect }) => {
+		mockEndpoint("GET", "/api/access-groups", () => [])
+		const wrapper = await mountModal({ modelValue: "team-creation" })
+
+		expect
+			.soft(dialogText())
+			.toContain(t("settings.action-modals.team-creation.title"))
+		expect.soft(wrapper.findComponent(TeamCreationAction).exists()).toBe(true)
+	})
+
+	it("hands the picked team to the team deletion form", async ({ expect }) => {
+		const wrapper = await mountModal({
+			modelValue: "team-deletion",
+			opts: TEAM,
+		})
+
+		expect
+			.soft(dialogText())
+			.toContain(t("settings.action-modals.team-deletion.title"))
+		expect.soft(dialogText()).toContain("Platform")
+		expect
+			.soft(wrapper.findComponent(TeamDeletionAction).props("team"))
+			.toEqual(TEAM)
+	})
+
+	it("renders nothing for a team deletion without a team", async ({
+		expect,
+	}) => {
+		await mountModal({ modelValue: "team-deletion", opts: null })
+
+		expect(dialogText()).toBe("")
+	})
 
 	it("renders nothing for an action it does not know", async ({ expect }) => {
 		await mountModal({ modelValue: "teleport-the-workspace" })

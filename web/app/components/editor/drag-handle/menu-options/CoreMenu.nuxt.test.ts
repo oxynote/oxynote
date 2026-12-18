@@ -13,13 +13,11 @@ import {
 } from "../../test-helpers/node-view"
 import { BLOCK_GRID_NAME, METRIC_BLOCK_NAME } from "../../blocks/node-names"
 import { SUPPRESS_SCROLL_TO_SELECTION_META } from "../../scroll-control"
-import { clearQueryCache } from "~/composables/api/test-helpers"
 import {
 	clearTeleportedOverlays,
 	menuItem,
 	openSubMenu,
-	seedAuthOrganization,
-	seedAuthSession,
+	seedDocumentRole,
 	t,
 } from "~/components/test-helpers"
 
@@ -33,6 +31,7 @@ vi.mock("vue-sonner", () => ({
 const COPY_LINK = "editor.drag-handle.options.copy-link"
 const DUPLICATE = "editor.drag-handle.options.default.duplicate-block"
 const ADD_COMMENT = "editor.drag-handle.options.add-node-comment"
+const DOC_ID = "doc".padEnd(20, "0")
 const OPEN_COMMENT = "editor.drag-handle.options.open-node-comment"
 const DELETE = "editor.drag-handle.options.delete-block"
 const WIDTH = "editor.drag-handle.options.grid-item.width"
@@ -152,10 +151,11 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 		useEditorMeta().setEditable(true)
 		useEditorStore().setReviewableDiffActive(false)
 		useEditorStore().setBranchReviewableActionsActive(false)
+		useEditorStore().updateActiveDocumentId(DOC_ID)
+		seedDocumentRole(DOC_ID, "admin")
 	})
 
 	afterEach(clearTeleportedOverlays)
-	afterEach(clearQueryCache)
 
 	it("offers the block actions for an ordinary block", async ({ expect }) => {
 		const { editor } = makeMenuEditor()
@@ -180,15 +180,26 @@ describe("<CoreMenu>", { concurrent: false }, () => {
 		expect(menuLabels()).toEqual([t(COPY_LINK), t(ADD_COMMENT)])
 	})
 
-	it("offers a viewer no comment on a draft's block", async ({ expect }) => {
-		seedAuthSession({ id: "u1" })
-		seedAuthOrganization({ members: [{ userId: "u1", role: "viewer" }] })
+	it("offers a viewer of the document no comment action in read mode", async ({
+		expect,
+	}) => {
 		useEditorMeta().setEditable(false)
 		useEditorStore().setBranchReviewableActionsActive(true)
+		seedDocumentRole(DOC_ID, "viewer")
 		const { editor } = makeMenuEditor()
 		await mountCoreMenu(editor, block("paragraph", { uid: "block-1" }))
 
 		expect(menuLabels()).toEqual([t(COPY_LINK)])
+	})
+
+	it("offers a viewer of the document no comment action in an editable editor", async ({
+		expect,
+	}) => {
+		seedDocumentRole(DOC_ID, "viewer")
+		const { editor } = makeMenuEditor()
+		await mountCoreMenu(editor, block("paragraph", { uid: "block-1" }))
+
+		expect(menuLabels()).not.toContain(t(ADD_COMMENT))
 	})
 
 	it("offers no comment action while comments are not allowed", async ({

@@ -127,14 +127,14 @@ func Test_agent_InsertDocumentHook(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.InsertDocumentHook(context.Background(), c.Hook)
+			err := db.InsertDocumentHook(t.Context(), c.Hook)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
 				return
 			}
 
-			res, err := db.FetchDocumentHook(context.Background(), c.Hook.ID, c.Hook.OrganizationID.String)
+			res, err := db.FetchDocumentHook(t.Context(), c.Hook.ID, c.Hook.OrganizationID.String)
 			require.NoError(t, err)
 			testutil.AssertFilterEqual(t, &c.Hook, res)
 		})
@@ -175,7 +175,7 @@ func Test_agent_FetchDocumentHook(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			res, err := db.FetchDocumentHook(context.Background(), c.ID, c.OrganizationID)
+			res, err := db.FetchDocumentHook(t.Context(), c.ID, c.OrganizationID)
 			testutil.AssertEqualError(t, c.Err, err)
 			testutil.AssertFilterEqual(t, c.Result, res)
 		})
@@ -262,7 +262,7 @@ func Test_agent_FetchPaginatedDocumentHooks(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -322,7 +322,7 @@ func Test_agent_UpdateDocumentHook(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -336,7 +336,7 @@ func Test_agent_UpdateDocumentHook(t *testing.T) {
 				return
 			}
 
-			res, err := db.FetchDocumentHook(context.Background(), c.Hook.ID, c.Hook.OrganizationID.String)
+			res, err := db.FetchDocumentHook(t.Context(), c.Hook.ID, c.Hook.OrganizationID.String)
 			require.NoError(t, err)
 			testutil.AssertFilterEqual(t, &c.Hook, res)
 		})
@@ -376,7 +376,7 @@ func Test_agent_DeleteDocumentHook(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -390,7 +390,7 @@ func Test_agent_DeleteDocumentHook(t *testing.T) {
 				return
 			}
 
-			res, err := db.FetchDocumentHook(context.Background(), c.Hook.ID, c.Hook.OrganizationID.String)
+			res, err := db.FetchDocumentHook(t.Context(), c.Hook.ID, c.Hook.OrganizationID.String)
 			testutil.AssertEqualError(t, sql.ErrNoRows, err)
 			assert.Nil(t, res)
 		})
@@ -444,7 +444,7 @@ func Test_agent_FetchDocumentHooksByBranchID(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -533,7 +533,7 @@ func Test_agent_DetachDocumentHooksByBranchID(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -603,7 +603,7 @@ func Test_agent_FetchDocumentHooksByOrganizationID(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {

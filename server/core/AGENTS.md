@@ -37,7 +37,8 @@ the consumer and risk a cycle.
 per type. Shorts: `cfg`, `opts`, `inp`, `supv`, `res`, `evt`; secondary
 errors `cerr`/`rerr`/`perr`. Acronyms stay uppercase (`httpClient`, `ID`),
 except `Ws` in compounds. Unused parameters are `_`. An exported identifier
-used only inside its package becomes unexported; an unused one is deleted.
+used only inside its package becomes unexported, `Err*` sentinels aside; an
+unused one is deleted.
 
 **Shape (wsl).** Guard clauses, no `else` after a returning `if`. `if err :=
 f(); err != nil {` when `err` is not reused. Blank line before every `return`
@@ -89,7 +90,7 @@ embedded fields first. Tiny stateless embeds are the mixin mechanism.
   runs on the success path.
 - Never discard `json.Unmarshal` errors. Permission checks are methods
   returning `error` (`AllowsX() error`); a check that only gates what is
-  offered may add a bool form (`CanEdit()`).
+  offered may add a bool form (`CanManage(c)`).
 - Wrap with `fmt.Errorf("<gerund phrase>: %w", err)` at every hop that adds
   context.
 - At trust boundaries classify once in `error.go`: 4xx pass through,
@@ -198,9 +199,10 @@ hook maps constraint violations → user errors; an empty result is a bare
   transacts, calls the domain and responds.
 - A session handler's first statement is `auth.RequireSession(h.log, w, r)`.
   Decoding only through `DecodeJSON`, `DecodeForm`, `ParseQuery`,
-  `ExtractTargetID`; responding only through `Respond` and `RespondError`,
-  then `return`. Mutations 204, creates 201 + Location. Handlers never build
-  error payloads.
+  `ExtractTargetID`, except a streamed upload whose file names carry
+  folders, which reads its own parts; responding only through `Respond`
+  and `RespondError`, then `return`. Mutations 204, creates 201 +
+  Location. Handlers never build error payloads.
 - `ws.go` holds only `Bind*` methods: subscribe to a domain callback on the
   first subscriber, unsubscribe on the last, republish inline anonymous
   payloads. Topics are registered next to the router as
@@ -308,6 +310,7 @@ dependency.
 `cancel()` from inside a mock. `time.Sleep` is a last resort with a comment.
 Logging is asserted, not mocked: `slog.NewTextHandler` over a `bytes.Buffer`
 (`testutil.NewBuffer()` for concurrent paths); `slog.DiscardHandler` where
-logs don't matter. Use `context.Background()`, not `t.Context()`.
+logs don't matter. Use `t.Context()`, except in `t.Cleanup`, which runs
+after it is cancelled.
 
 **Hygiene.** Golden files in `testdata/`. `t.Helper()` in named helpers.

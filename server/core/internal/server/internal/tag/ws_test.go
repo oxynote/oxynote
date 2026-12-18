@@ -2,6 +2,7 @@ package tag
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
@@ -52,17 +53,17 @@ func Test_Handler_BindTreeChange(t *testing.T) {
 			pubs := tpc.PublishManyCalls()
 			require.Len(t, pubs, 1)
 			assert.Equal(t, TreeChangeMessage{}, pubs[0].Payload)
-			assert.False(t, pubs[0].Filter(context.Background(), "topic"))
+			assert.False(t, pubs[0].Filter(t.Context(), "topic"))
 
 			_, ok := pubs[0].Ctx.Deadline()
 			assert.True(t, ok)
 
 			for _, s := range c.Allow {
-				assert.True(t, pubs[0].Filter(auth.AddSessionToContext(context.Background(), s), "topic"))
+				assert.True(t, pubs[0].Filter(auth.AddSessionToContext(t.Context(), s), "topic"))
 			}
 
 			for _, s := range c.Deny {
-				assert.False(t, pubs[0].Filter(auth.AddSessionToContext(context.Background(), s), "topic"))
+				assert.False(t, pubs[0].Filter(auth.AddSessionToContext(t.Context(), s), "topic"))
 			}
 		})
 	}
@@ -110,13 +111,13 @@ func Test_Handler_NotifyTreeChange(t *testing.T) {
 
 			assert.Equal(t, TreeChangeMessage{}, pubs[0].Payload)
 
-			member := auth.AddSessionToContext(context.Background(), auth.Session{
+			member := auth.AddSessionToContext(t.Context(), auth.Session{
 				UserID:               "u1",
 				ActiveOrganizationID: "org1",
 			})
 
 			assert.True(t, pubs[0].Filter(member, "topic"))
-			assert.False(t, pubs[0].Filter(context.Background(), "topic"))
+			assert.False(t, pubs[0].Filter(t.Context(), "topic"))
 		})
 	}
 }
@@ -164,26 +165,34 @@ func Test_Handler_notifyUserTreeChange(t *testing.T) {
 			assert.Equal(t, TreeChangeMessage{}, pubs[0].Payload)
 
 			// the same organization is not enough: it has to be the same user
-			owner := auth.AddSessionToContext(context.Background(), auth.Session{
+			owner := auth.AddSessionToContext(t.Context(), auth.Session{
 				UserID:               "u1",
 				ActiveOrganizationID: "org1",
 			})
-			other := auth.AddSessionToContext(context.Background(), auth.Session{
+			other := auth.AddSessionToContext(t.Context(), auth.Session{
 				UserID:               "u2",
 				ActiveOrganizationID: "org1",
 			})
 
 			assert.True(t, pubs[0].Filter(owner, "topic"))
 			assert.False(t, pubs[0].Filter(other, "topic"))
-			assert.False(t, pubs[0].Filter(context.Background(), "topic"))
+			assert.False(t, pubs[0].Filter(t.Context(), "topic"))
 		})
 	}
+}
+
+// stubViewerCheck lets only u1 view every document.
+func stubViewerCheck(context.Context, string, xid.ID) (func(string) (bool, error), error) {
+	return func(userID string) (bool, error) {
+		return userID == "u1", nil
+	}, nil
 }
 
 func Test_Handler_BindBranchTagsChange(t *testing.T) {
 	t.Parallel()
 
-	hdl := &Handler{}
+	am := &AccessManagerMock{NewViewerCheckFunc: stubViewerCheck}
+	hdl := &Handler{log: slog.New(slog.DiscardHandler), access: am}
 	tpc := &wsMock.Topic{}
 
 	hdl.BindBranchTagsChange(tpc)
@@ -198,11 +207,11 @@ func Test_Handler_BindBranchTagsChange(t *testing.T) {
 	_, ok := pubs[0].Ctx.Deadline()
 	assert.True(t, ok)
 
-	member := auth.AddSessionToContext(context.Background(), auth.Session{
+	member := auth.AddSessionToContext(t.Context(), auth.Session{
 		UserID:               "u1",
 		ActiveOrganizationID: "org1",
 	})
-	outsider := auth.AddSessionToContext(context.Background(), auth.Session{
+	outsider := auth.AddSessionToContext(t.Context(), auth.Session{
 		UserID:               "u1",
 		ActiveOrganizationID: "org2",
 	})
@@ -214,6 +223,19 @@ func Test_Handler_BindBranchTagsChange(t *testing.T) {
 	assert.False(t, pubs[0].Filter(otherDoc, "topic"))
 	assert.False(t, pubs[0].Filter(otherOrg, "topic"))
 	assert.False(t, pubs[0].Filter(member, "topic"))
+
+	// a member the document is hidden from.
+	hidden := auth.AddSessionToContext(t.Context(), auth.Session{
+		UserID:               "u2",
+		ActiveOrganizationID: "org1",
+	})
+	assert.False(t, pubs[0].Filter(wsserver.NewTopicParamsContext(hidden, map[string]string{"documentId": _documentID.String()}), "topic"))
+
+	// the rules are read once, for the document that changed.
+	vv := am.NewViewerCheckCalls()
+	require.Len(t, vv, 1)
+	assert.Equal(t, "org1", vv[0].OrganizationID)
+	assert.Equal(t, _documentID, vv[0].DocumentID)
 }
 
 func Test_Handler_NotifyBranchTagsChange(t *testing.T) {
@@ -235,7 +257,8 @@ func Test_Handler_NotifyBranchTagsChange(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			hdl := &Handler{}
+			am := &AccessManagerMock{NewViewerCheckFunc: stubViewerCheck}
+			hdl := &Handler{log: slog.New(slog.DiscardHandler), access: am}
 			tpc := &wsMock.Topic{}
 
 			if !c.BindLate {
@@ -253,13 +276,15 @@ func Test_Handler_NotifyBranchTagsChange(t *testing.T) {
 			require.Len(t, pubs, c.Published)
 
 			if c.Published == 0 {
+				assert.Empty(t, am.NewViewerCheckCalls())
+
 				return
 			}
 
 			assert.Equal(t, BranchTagsChangeMessage{BranchID: _branchID}, pubs[0].Payload)
 
 			// only the subscribers of that document in the organization hear it
-			member := auth.AddSessionToContext(context.Background(), auth.Session{
+			member := auth.AddSessionToContext(t.Context(), auth.Session{
 				UserID:               "u1",
 				ActiveOrganizationID: "org1",
 			})
@@ -269,7 +294,12 @@ func Test_Handler_NotifyBranchTagsChange(t *testing.T) {
 			assert.True(t, pubs[0].Filter(doc, "topic"))
 			assert.False(t, pubs[0].Filter(otherDoc, "topic"))
 			assert.False(t, pubs[0].Filter(member, "topic"))
-			assert.False(t, pubs[0].Filter(context.Background(), "topic"))
+			assert.False(t, pubs[0].Filter(t.Context(), "topic"))
+
+			vv := am.NewViewerCheckCalls()
+			require.Len(t, vv, 1)
+			assert.Equal(t, "org1", vv[0].OrganizationID)
+			assert.Equal(t, _documentID, vv[0].DocumentID)
 		})
 	}
 }

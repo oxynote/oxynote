@@ -1,7 +1,6 @@
 package credentials
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -603,8 +602,8 @@ func Test_Update(t *testing.T) {
 }
 
 // authorizationHeader returns the Authorization header a request carries
-// once the credentials authorize it.
-func authorizationHeader(t *testing.T, auth Auth) string {
+// once the credentials authorize it under the scheme.
+func authorizationHeader(t *testing.T, auth Auth, scheme string) string {
 	t.Helper()
 
 	var header string
@@ -613,9 +612,9 @@ func authorizationHeader(t *testing.T, auth Auth) string {
 		header = r.Header.Get("Authorization")
 
 		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
-	}))
+	}), scheme)
 
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://localhost", http.NoBody)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost", http.NoBody)
 	require.NoError(t, err)
 
 	resp, err := rt.RoundTrip(req)

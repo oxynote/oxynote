@@ -6,14 +6,18 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
+	"github.com/oxynote/oxynote/server/core/internal/access/group"
 	"github.com/oxynote/oxynote/server/core/internal/apps/github"
 	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
+	"github.com/oxynote/oxynote/server/core/internal/notification"
 	orgCore "github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
@@ -37,6 +41,8 @@ type Handler struct {
 	githubMan       *github.Manager
 	webchangeClient *webchange.Client
 	searchQueue     SearchQueue
+	notifPub        NotificationPublisher
+	documentAccess  AccessNotifier
 	publicURL       string
 }
 
@@ -49,6 +55,8 @@ func NewHandler(
 	githubMan *github.Manager,
 	webchangeClient *webchange.Client,
 	searchQueue SearchQueue,
+	notifPub NotificationPublisher,
+	documentAccess AccessNotifier,
 	publicURL string,
 ) *Handler {
 	return &Handler{
@@ -58,6 +66,8 @@ func NewHandler(
 		githubMan:       githubMan,
 		webchangeClient: webchangeClient,
 		searchQueue:     searchQueue,
+		notifPub:        notifPub,
+		documentAccess:  documentAccess,
 		publicURL:       publicURL,
 	}
 }
@@ -137,7 +147,7 @@ func (h *Handler) InitializeOrganization(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if err = tx.UpsertDocumentMaintainers(r.Context(), doc.ID, id, []string{members[0]}); err != nil {
+	if err = tx.ReplaceDocumentRules(r.Context(), access.CreatorRules(doc.ID, members[0]), id); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -236,23 +246,17 @@ func (h *Handler) UploadOrganizationLogo(w http.ResponseWriter, r *http.Request)
 }
 
 // storeLogo stores the organization's logo and points the organization at
-// it, returning the logo's location. The object is removed again when the
-// organization cannot be updated.
+// it, returning the logo's location.
 func (h *Handler) storeLogo(ctx context.Context, organizationID string, data []byte, contentType string) (string, error) {
-	logoFolder := orgCore.LogoFolder(organizationID)
-
-	if err := h.storer.Upload(ctx, logoFolder, organizationID, data, contentType); err != nil {
+	if err := h.storer.Upload(ctx, orgCore.LogoFolder(organizationID), organizationID, data, contentType); err != nil {
 		return "", fmt.Errorf("uploading logo: %w", err)
 	}
 
 	logoLocation := httpserver.CacheBust(h.publicURL + orgCore.LogoPath)
 
+	// the upload overwrote the object under the same key. Deleting it on a
+	// failed update would also delete the image the row still points to.
 	if err := h.db.UpdateOrganizationLogo(ctx, organizationID, logoLocation); err != nil {
-		derr := h.storer.Delete(ctx, logoFolder, organizationID)
-		if derr != nil {
-			h.log.Error("deleting object after DB failure", slog.String("error", derr.Error()))
-		}
-
 		return "", fmt.Errorf("updating organization logo: %w", err)
 	}
 
@@ -347,13 +351,30 @@ func (h *Handler) TeardownOrganization(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// the logo is the organization's own object; the documents' files are
-	// left to the file manager, which reclaims them once the cascade nulls
-	// their foreign keys.
+	// the logo and the group images are the organization's own objects;
+	// the documents' files are left to the file manager, which reclaims
+	// them once the cascade nulls their foreign keys.
 	err = h.storer.Delete(r.Context(), orgCore.LogoFolder(id), id)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
+	}
+
+	groups, err := h.db.FetchAccessGroups(r.Context(), id)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	for _, g := range groups {
+		if !g.Image.Valid {
+			continue
+		}
+
+		if err = h.storer.Delete(r.Context(), group.ImageFolder(id), g.ID.String()); err != nil {
+			httpserver.RespondError(h.log, w, err)
+			return
+		}
 	}
 
 	httpserver.Respond(
@@ -362,6 +383,125 @@ func (h *Handler) TeardownOrganization(w http.ResponseWriter, r *http.Request) {
 		nil,
 		http.StatusNoContent,
 	)
+}
+
+// LeaveOrganization drops a member's access before they leave the
+// organization, while their membership still exists. Every document left
+// without a maintainer or an admin is announced.
+func (h *Handler) LeaveOrganization(w http.ResponseWriter, r *http.Request) {
+	id, err := h.extractOrganizationParameter(r)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	userID, err := httpserver.ExtractParam(r, "userId")
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	departure, err := h.db.DeleteMemberAccess(r.Context(), id, userID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	h.documentAccess.NotifyDocumentAccessChange(r.Context(), id, departure.MaintainedIDs...)
+
+	// the access is already gone, so a failed notice must not stop the
+	// member from leaving. It is logged instead.
+	for _, documentID := range departure.NoMaintainerIDs {
+		if err = h.notifyMaintainerMissing(r.Context(), id, userID, documentID); err != nil {
+			h.log.Error(
+				"cannot notify about a missing maintainer",
+				slog.String("document_id", documentID.String()),
+				slog.String("error", err.Error()),
+			)
+		}
+	}
+
+	for _, documentID := range departure.NoAdminIDs {
+		if err = h.notifyAdminMissing(r.Context(), id, userID, documentID); err != nil {
+			h.log.Error(
+				"cannot notify about a missing admin",
+				slog.String("document_id", documentID.String()),
+				slog.String("error", err.Error()),
+			)
+		}
+	}
+
+	httpserver.Respond(
+		h.log,
+		w,
+		nil,
+		http.StatusNoContent,
+	)
+}
+
+// notifyMaintainerMissing tells the admins of a document that it has no
+// maintainer, or the owners other than the leaving user when it has no
+// admin either.
+func (h *Handler) notifyMaintainerMissing(ctx context.Context, organizationID, userID string, documentID xid.ID) error {
+	doc, err := h.db.FetchDocument(ctx, documentID, organizationID, document.DefaultBranch)
+	if err != nil {
+		return err
+	}
+
+	recipients, err := h.db.FetchDocumentAdmins(ctx, documentID, organizationID)
+	if err != nil {
+		return err
+	}
+
+	if len(recipients) == 0 {
+		recipients, err = h.fetchOtherOwners(ctx, organizationID, userID)
+		if err != nil {
+			return err
+		}
+	}
+
+	h.notifPub.PublishNotifications(
+		organizationID,
+		notification.NewDocumentMaintainerMissingNotification(doc.ID, doc.BranchID),
+		recipients...,
+	)
+
+	return nil
+}
+
+// notifyAdminMissing tells the owners other than the leaving user that a
+// document has no admin.
+func (h *Handler) notifyAdminMissing(ctx context.Context, organizationID, userID string, documentID xid.ID) error {
+	doc, err := h.db.FetchDocument(ctx, documentID, organizationID, document.DefaultBranch)
+	if err != nil {
+		return err
+	}
+
+	recipients, err := h.fetchOtherOwners(ctx, organizationID, userID)
+	if err != nil {
+		return err
+	}
+
+	h.notifPub.PublishNotifications(
+		organizationID,
+		notification.NewDocumentAdminMissingNotification(doc.ID, doc.BranchID),
+		recipients...,
+	)
+
+	return nil
+}
+
+// fetchOtherOwners retrieves the owners of an organization other than the
+// given user.
+func (h *Handler) fetchOtherOwners(ctx context.Context, organizationID, userID string) ([]string, error) {
+	owners, err := h.db.FetchOrganizationOwners(ctx, organizationID)
+	if err != nil {
+		return nil, err
+	}
+
+	return slices.DeleteFunc(owners, func(id string) bool {
+		return id == userID
+	}), nil
 }
 
 // extractOrganizationParameter extracts the document ID from the request parameters.
@@ -375,6 +515,26 @@ func (h *Handler) extractOrganizationParameter(r *http.Request) (string, error) 
 type DB interface {
 	sqlutil.DB
 	DBAgent
+}
+
+// NotificationPublisher publishes notifications.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal NotificationPublisher notification_publisher
+type NotificationPublisher interface {
+	// PublishNotifications should store the notification for each user
+	// and deliver it.
+	PublishNotifications(organizationID string, nc notification.Core, userIDs ...string)
+}
+
+// AccessNotifier tells connected clients to refetch the access
+// of documents.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal AccessNotifier access_notifier
+type AccessNotifier interface {
+	// NotifyDocumentAccessChange should tell the clients of each document,
+	// and of every document that inherits its rules, that its access
+	// changed.
+	NotifyDocumentAccessChange(ctx context.Context, organizationID string, documentIDs ...xid.ID)
 }
 
 // SearchQueue queues search jobs.
@@ -397,6 +557,7 @@ type Tx interface {
 // DBAgent is an interface that handles communication with the document database.
 type DBAgent interface {
 	SeedDBAgent
+	AccessDBAgent
 
 	// InsertDataSource inserts a data source into the database.
 	InsertDataSource(ctx context.Context, ds *datasource.DataSource) error
@@ -424,9 +585,33 @@ type DBAgent interface {
 
 	// FetchOrganizationMembers should return all member user IDs for the organization.
 	FetchOrganizationMembers(ctx context.Context, organizationID string) ([]string, error)
+}
 
-	// UpsertDocumentMaintainers should insert or update maintainers for a document.
-	UpsertDocumentMaintainers(ctx context.Context, documentID xid.ID, organizationID string, maintainerIDs []string) error
+// AccessDBAgent is an interface that handles communication with the
+// document access database.
+type AccessDBAgent interface {
+	// ReplaceDocumentRules should replace the access rules of a document.
+	ReplaceDocumentRules(ctx context.Context, rules access.Rules, organizationID string) error
+
+	// DeleteMemberAccess should delete a member's grants and group
+	// memberships, and return the documents whose maintainers or admins
+	// this changed.
+	DeleteMemberAccess(ctx context.Context, organizationID, userID string) (access.Departure, error)
+
+	// FetchDocument should retrieve a document on the named branch.
+	FetchDocument(ctx context.Context, id xid.ID, organizationID, branchName string) (*document.Document, error)
+
+	// FetchDocumentAdmins should retrieve the users who are admins of a
+	// document.
+	FetchDocumentAdmins(ctx context.Context, documentID xid.ID, organizationID string) ([]string, error)
+
+	// FetchOrganizationOwners should retrieve the users who own an
+	// organization.
+	FetchOrganizationOwners(ctx context.Context, organizationID string) ([]string, error)
+
+	// FetchAccessGroups should retrieve the access groups of an
+	// organization.
+	FetchAccessGroups(ctx context.Context, organizationID string) ([]group.Group, error)
 }
 
 // SeedDBAgent is an interface that handles communication with the tag and

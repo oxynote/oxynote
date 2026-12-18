@@ -72,14 +72,15 @@ metrics one.
 
 ## Processor tests
 
-`processor/` starts throwaway MariaDB, Postgres, Loki, VictoriaLogs and
-VictoriaMetrics containers (gnomock) to cover real connection, query and
-read-only-check paths; docker is a unit-test dependency here, as in
-`internal/db`. The last three run on their oldest supported and newest
-release. Loki and VictoriaLogs hold a 6000-line corpus built to break
-paging (one timestamp holding more lines than a page); Loki's config keeps
-backfilled lines in the ingesters, which otherwise flush them out of query
-reach.
+`processor/` starts throwaway MariaDB, Postgres, Loki, VictoriaLogs,
+VictoriaMetrics and OpenSearch containers (gnomock) to cover real
+connection, query and read-only-check paths; docker is a unit-test
+dependency here, as in `internal/db`. The last four run on their oldest
+supported and newest release. The logs sources hold a 6000-line corpus
+built to break paging (one timestamp holding more lines than a page);
+OpenSearch holds it twice, in an index of each time mapping, beside an
+index that does not map the time field. Loki's config keeps backfilled
+lines in the ingesters, which otherwise flush them out of query reach.
 
 VictoriaLogs v1.40.0 is the oldest supported release, the first with
 `/select/buildinfo`, which the connection test reads. The `limit` arg

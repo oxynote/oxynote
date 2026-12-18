@@ -81,7 +81,7 @@ describe("<AppsPage>", { concurrent: false }, () => {
 		expect(wrapper.text()).toContain(t("settings.apps.slack.title"))
 	})
 
-	it("tells an admin what connecting each app enables", async ({ expect }) => {
+	it("tells an owner what connecting each app enables", async ({ expect }) => {
 		seedApps({})
 		const wrapper = await mountSection()
 
@@ -318,11 +318,11 @@ describe("<AppsPage>", { concurrent: false }, () => {
 		},
 	)
 
-	it("shows a member who is not an admin each status without the controls", async ({
+	it("shows a member who is not an owner each status without the controls", async ({
 		expect,
 	}) => {
 		seedAuthSession({ id: "u1" })
-		seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
+		seedAuthOrganization({ members: [{ userId: "u1", role: "member" }] })
 		seedApps({ gitHub: { connected: true, configured: true } })
 		const wrapper = await mountSection()
 
@@ -332,10 +332,10 @@ describe("<AppsPage>", { concurrent: false }, () => {
 		expect.soft(slack.text()).toContain(t("settings.apps.slack.not-connected"))
 		expect
 			.soft(gitHub.text())
-			.toContain(t("settings.apps.github.description-non-admin"))
+			.toContain(t("settings.apps.github.description-non-owner"))
 		expect
 			.soft(slack.text())
-			.toContain(t("settings.apps.slack.description-non-admin"))
+			.toContain(t("settings.apps.slack.description-non-owner"))
 		expect
 			.soft(wrapper.text())
 			.not.toContain(t("settings.apps.github.description"))

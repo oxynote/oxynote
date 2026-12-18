@@ -35,8 +35,8 @@ func Test_Handler_BindNotifications(t *testing.T) {
 	subscribeOnce := func(t *testing.T, first, last func(context.Context), rcv *fakeReceiver) {
 		t.Helper()
 
-		first(context.Background())
-		last(context.Background())
+		first(t.Context())
+		last(t.Context())
 
 		require.NotNil(t, rcv.fn)
 		assert.Equal(t, 1, rcv.subbd)
@@ -79,25 +79,25 @@ func Test_Handler_BindNotifications(t *testing.T) {
 				// the registration down: the topic is not subscribed once both
 				// land.
 				assert.NotPanics(t, func() {
-					last(context.Background())
-					first(context.Background())
+					last(t.Context())
+					first(t.Context())
 				})
 
 				assert.Nil(t, rcv.fn)
 
 				// a stale unsubscribe arriving after a newer subscribe must not
 				// release the live registration.
-				first(context.Background())
+				first(t.Context())
 				require.NotNil(t, rcv.fn)
 
-				first(context.Background())
-				last(context.Background())
+				first(t.Context())
+				last(t.Context())
 
 				assert.Equal(t, 0, rcv.unsubbd)
 
 				// the balancing unsubscribe releases the registration exactly
 				// once.
-				last(context.Background())
+				last(t.Context())
 				assert.Equal(t, 1, rcv.subbd)
 				assert.Equal(t, 1, rcv.unsubbd)
 			},
@@ -144,7 +144,7 @@ func Test_Handler_BindNotifications(t *testing.T) {
 				OrganizationID: "org1",
 			}
 
-			rcv.fn(context.Background(), nt)
+			rcv.fn(t.Context(), nt)
 
 			// the unread count must be fetched for the notification's
 			// organization/user pair, in that argument order.
@@ -167,11 +167,11 @@ func Test_Handler_BindNotifications(t *testing.T) {
 
 			// the publish filter must only pass for the notification's
 			// own user within its organization.
-			owner := auth.AddSessionToContext(context.Background(), auth.Session{
+			owner := auth.AddSessionToContext(t.Context(), auth.Session{
 				UserID:               "u1",
 				ActiveOrganizationID: "org1",
 			})
-			stranger := auth.AddSessionToContext(context.Background(), auth.Session{
+			stranger := auth.AddSessionToContext(t.Context(), auth.Session{
 				UserID:               "u2",
 				ActiveOrganizationID: "org1",
 			})

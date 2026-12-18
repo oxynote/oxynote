@@ -85,6 +85,20 @@ export function seedCapabilities(capabilities: Partial<Capabilities> = {}) {
 	})
 }
 
+// answers core's list of who manages each resource. The reader may edit
+// only the resources named here.
+export function mockResourceManagers(
+	editable: AccessResource[] = [],
+): RecordedCall[] {
+	return mockEndpoint("GET", "/api/access/resources", () =>
+		(["tags", "variables", "data-sources"] as const).map((resource) => ({
+			resource: resource,
+			managers: [],
+			canEdit: editable.includes(resource),
+		})),
+	)
+}
+
 // email defaults to delivered here, matching what useAuthAPI reports
 // before its request resolves
 export function seedAuthConfig(config: Partial<AuthConfig> = {}) {
@@ -169,6 +183,23 @@ export function seedPersistentState(key: string, value: unknown) {
 	)
 
 	state.value = value
+}
+
+// the reader's role on a document comes with the document tree, so a tree
+// holding that one document puts a component into that role
+export function seedDocumentRole(documentId: string, role: DocumentRole) {
+	seedQueryData(
+		["documents", "tree"],
+		[
+			{
+				id: documentId,
+				documentName: "Runbook",
+				icon: "lucide:file",
+				protected: false,
+				role: role,
+			},
+		],
+	)
 }
 
 export function clearTeleportedOverlays() {

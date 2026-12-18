@@ -91,29 +91,6 @@ func Test_textRuns(t *testing.T) {
 	}
 }
 
-func Test_linkScheme(t *testing.T) {
-	t.Parallel()
-
-	cc := map[string]struct {
-		Href   string
-		Result string
-	}{
-		"Scheme in upper case":        {Href: "HTTPS://x.test", Result: "https"},
-		"Scheme split by white space": {Href: " java\nscript:alert(1)", Result: "javascript"},
-		"Scheme without slashes":      {Href: "tel:+1", Result: "tel"},
-		"Path holding a colon":        {Href: "/docs/a:b"},
-		"Fragment":                    {Href: "#top"},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, c.Result, linkScheme(c.Href))
-		})
-	}
-}
-
 func Test_collapseWhiteSpace(t *testing.T) {
 	t.Parallel()
 

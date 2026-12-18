@@ -152,26 +152,36 @@ export function displayValue(value: string): string {
 }
 
 // highlightParts splits text around every case-insensitive occurrence of
-// the search
-export function highlightParts(text: string, search: string): TextPart[] {
-	const term = search.trim().toLowerCase()
-	if (!term) {
+// any of the terms. Where two terms match at one place, the longer wins.
+export function highlightParts(text: string, terms: string[]): TextPart[] {
+	const lowered = terms.map((t) => t.trim().toLowerCase()).filter(Boolean)
+	if (!lowered.length) {
 		return [{ text: text, match: false }]
 	}
 
 	const parts: TextPart[] = []
 	const lower = text.toLowerCase()
+	// each term's next match, so a term is searched again only once the
+	// text before its match is used up
+	const next = lowered.map((term) => lower.indexOf(term))
 	let start = 0
-	let found = lower.indexOf(term)
+	let match = firstMatch(lowered, next)
 
-	while (found >= 0) {
-		if (found > start) {
-			parts.push({ text: text.slice(start, found), match: false })
+	while (match) {
+		if (match.from > start) {
+			parts.push({ text: text.slice(start, match.from), match: false })
 		}
 
-		parts.push({ text: text.slice(found, found + term.length), match: true })
-		start = found + term.length
-		found = lower.indexOf(term, start)
+		parts.push({ text: text.slice(match.from, match.to), match: true })
+		start = match.to
+
+		for (const [i, term] of lowered.entries()) {
+			if (next[i] !== undefined && next[i] >= 0 && next[i] < start) {
+				next[i] = lower.indexOf(term, start)
+			}
+		}
+
+		match = firstMatch(lowered, next)
 	}
 
 	if (start < text.length) {
@@ -179,6 +189,32 @@ export function highlightParts(text: string, search: string): TextPart[] {
 	}
 
 	return parts
+}
+
+// firstMatch picks the earliest of the terms' next matches, and the
+// longest term among those that match there
+function firstMatch(
+	terms: string[],
+	next: number[],
+): { from: number; to: number } | null {
+	let best: { from: number; to: number } | null = null
+
+	for (const [i, term] of terms.entries()) {
+		const from = next[i] ?? -1
+		if (from < 0) {
+			continue
+		}
+
+		if (
+			!best ||
+			from < best.from ||
+			(from === best.from && from + term.length > best.to)
+		) {
+			best = { from: from, to: from + term.length }
+		}
+	}
+
+	return best
 }
 
 // mergeQueryLogs interleaves the logs each query loaded, in the order

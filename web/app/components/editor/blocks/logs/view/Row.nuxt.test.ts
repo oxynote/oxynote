@@ -2,8 +2,9 @@ import { mountSuspended } from "@nuxt/test-utils/runtime"
 import { flushPromises, type VueWrapper } from "@vue/test-utils"
 import { describe, it } from "vitest"
 import Row from "./Row.vue"
-import { LineFormat } from "../dialect"
+import { LineFormat, type LogDialect } from "../dialect"
 import { lokiDialect } from "../loki"
+import { openSearchDialect } from "../opensearch"
 import { LogTimestampFormat } from "../utils"
 import {
 	findButtonByText,
@@ -213,6 +214,28 @@ describe("<Row>", () => {
 		).toEqual(expected)
 	})
 
+	it("marks each word of a search that a source matches word by word", async ({
+		expect,
+	}) => {
+		const wrapper = await mountUnderTooltipProvider(Row, {
+			props: rowProps({
+				log: makeLog({
+					line: '{"msg":"request handled","path":"/api/users"}',
+					labels: {},
+					fields: {},
+				}),
+				search: "reque users",
+				dialect: openSearchDialect,
+			}),
+		})
+
+		expect(
+			summary(wrapper)
+				.findAll("mark")
+				.map((m) => m.text()),
+		).toEqual(["reque", "users"])
+	})
+
 	it.for([
 		{
 			name: "fades the fields carried beside the line and the labels while a search is on",
@@ -341,6 +364,7 @@ function rowProps(
 		log?: Log
 		timestampFormat?: LogTimestampFormat
 		search?: string
+		dialect?: LogDialect
 		expanded?: boolean
 	} = {},
 ) {

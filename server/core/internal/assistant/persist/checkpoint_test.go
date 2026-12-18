@@ -64,7 +64,7 @@ func Test_Checkpoints_Get(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			res, found, err := NewCheckpoints(slog.New(slog.DiscardHandler), c.Store).Get(context.Background(), "k")
+			res, found, err := NewCheckpoints(slog.New(slog.DiscardHandler), c.Store).Get(t.Context(), "k")
 
 			ff := c.Store.GetCalls()
 			require.Len(t, ff, 1)
@@ -104,7 +104,7 @@ func Test_Checkpoints_Set(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			err := NewCheckpoints(slog.New(slog.DiscardHandler), c.Store).Set(context.Background(), "k", []byte("paused"))
+			err := NewCheckpoints(slog.New(slog.DiscardHandler), c.Store).Set(t.Context(), "k", []byte("paused"))
 
 			ff := c.Store.SetCalls()
 			require.Len(t, ff, 1)
@@ -138,7 +138,7 @@ func Test_Checkpoints_Delete(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			err := NewCheckpoints(slog.New(slog.DiscardHandler), c.Store).Delete(context.Background(), "k")
+			err := NewCheckpoints(slog.New(slog.DiscardHandler), c.Store).Delete(t.Context(), "k")
 
 			ff := c.Store.DeleteCalls()
 			require.Len(t, ff, 1)
@@ -176,7 +176,7 @@ func Test_Checkpoints_Clear(t *testing.T) {
 			var buf bytes.Buffer
 
 			NewCheckpoints(slog.New(slog.NewTextHandler(&buf, nil)), c.Store).
-				Clear(context.Background(), SessionKey("org", "user"))
+				Clear(t.Context(), SessionKey("org", "user"))
 
 			ff := c.Store.DeleteCalls()
 			require.Len(t, ff, 1)

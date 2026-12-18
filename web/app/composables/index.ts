@@ -1,14 +1,18 @@
 // Re-exporting allows the content of these files to be auto-imported
 // elsewhere.
 export * from "./api/useAuthAPI"
+export * from "./api/useAccessAPI"
+export * from "./api/useAccessGroupAPI"
 export * from "./api/useCapabilitiesAPI"
 export * from "./api/useMCPAPI"
 export * from "./api/useDocumentAPI"
+export * from "./api/useDocumentAccessAPI"
 export * from "./api/useTagAPI"
 export * from "./api/useVariableAPI"
 export * from "./api/useDocumentHookAPI"
 export * from "./api/useDocumentCommentAPI"
 export * from "./api/useDocumentFileAPI"
+export * from "./api/useDocumentImportAPI"
 export * from "./api/useDataSourceAPI"
 export * from "./api/useGitHubAPI"
 export * from "./api/useUserAPI"

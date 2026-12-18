@@ -31,6 +31,7 @@ import {
 	refuseForRole,
 	seedAuthOrganization,
 	seedAuthSession,
+	seedDocumentRole,
 	settleMutations,
 	t,
 	WAIT_FOR_OPTIONS,
@@ -285,6 +286,7 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		vi.mocked(toast.custom).mockReset()
 		useEditorMeta().setEditable(true)
 		useEditorStore().updateActiveDocumentId(DOCUMENT_ID)
+		seedDocumentRole(DOCUMENT_ID, "admin")
 		useEditorStore().updateActiveBranchId(BRANCH_ID)
 		useEditorStore().setReviewableDiffActive(false)
 		useWebSocketStateStore().state = null
@@ -930,6 +932,21 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		expect(wrapper.text()).toContain(t("editor.comment-thread.resolve-button"))
 	})
 
+	it("lets a viewer of the document only read a thread", async ({ expect }) => {
+		seedDocumentRole(DOCUMENT_ID, "viewer")
+		const wrapper = await openThread([myReply()])
+		const buttons = wrapper.findAll("button").map((button) => button.text())
+
+		expect.soft(wrapper.text()).toContain("agreed")
+		expect
+			.soft(wrapper.findAll("[data-slot='dropdown-menu-trigger']"))
+			.toHaveLength(0)
+		expect.soft(buttons).not.toContain(t("editor.comment-thread.reply-button"))
+		expect
+			.soft(buttons)
+			.not.toContain(t("editor.comment-thread.resolve-button"))
+	})
+
 	it("resolves the thread", async ({ expect }) => {
 		const editor = textDoc("hello world")
 		editor.commands.addNodeComment(0, { nodeCommentId: COMMENT_ID })
@@ -1122,32 +1139,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 			await settleMutations()
 
 			expect(raisedToasts()).toMatchObject([roleToast()])
-		})
-	})
-
-	describe("for a viewer", { concurrent: false }, () => {
-		beforeEach(() => {
-			seedAuthOrganization({
-				members: [
-					{
-						userId: ME,
-						role: "viewer",
-						user: { name: "Me", image: undefined },
-					},
-				],
-			})
-		})
-
-		it("shows the thread, their own comment included, with nothing to write or change", async ({
-			expect,
-		}) => {
-			const wrapper = await openThread()
-
-			expect.soft(wrapper.text()).toContain("looks good")
-			expect
-				.soft(wrapper.find(".z-popover [contenteditable='true']").exists())
-				.toBe(false)
-			expect.soft(wrapper.find(".z-popover button").exists()).toBe(false)
 		})
 	})
 

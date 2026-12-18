@@ -12,9 +12,12 @@ import (
 	sq "github.com/Masterminds/squirrel"
 	"github.com/guregu/null/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jmoiron/sqlx"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/file"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
+	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
 	"github.com/rs/xid"
@@ -159,7 +162,7 @@ func Test_agent_InsertDocument(t *testing.T) {
 			return tcase{
 				Document: doc,
 				Check: func(t *testing.T, db *DB) {
-					err := db.CheckDocumentExists(context.Background(), doc.ID, doc.OrganizationID)
+					err := db.CheckDocumentExists(t.Context(), doc.ID, doc.OrganizationID)
 					testutil.AssertEqualError(t, sql.ErrNoRows, err)
 				},
 				Err: assert.AnError,
@@ -169,10 +172,10 @@ func Test_agent_InsertDocument(t *testing.T) {
 			orgs := prepOrganizations(t, db, 2)
 
 			first := stubDocument(orgs[0])
-			require.NoError(t, db.InsertDocument(context.Background(), first))
+			require.NoError(t, db.InsertDocument(t.Context(), first))
 
 			second := stubDocument(orgs[0])
-			require.NoError(t, db.InsertDocument(context.Background(), second))
+			require.NoError(t, db.InsertDocument(t.Context(), second))
 
 			// a second organization starts its own sequence rather than
 			// colliding with, or counting, the first one's roots.
@@ -224,10 +227,10 @@ func Test_agent_InsertDocument(t *testing.T) {
 
 			for i := range siblings {
 				siblings[i] = stubDocument(org)
-				require.NoError(t, db.InsertDocument(context.Background(), siblings[i]))
+				require.NoError(t, db.InsertDocument(t.Context(), siblings[i]))
 			}
 
-			_, err := db.DeleteDocument(context.Background(), siblings[0].ID, org)
+			_, err := db.DeleteDocument(t.Context(), siblings[0].ID, org)
 			require.NoError(t, err)
 
 			// the survivor keeps sort_index 1, so the insert has to land
@@ -265,7 +268,7 @@ func Test_agent_InsertDocument(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -316,13 +319,13 @@ func Test_agent_CheckDocumentExists(t *testing.T) {
 	db := prepTempDB(t)
 
 	// error - not found
-	err := db.CheckDocumentExists(context.Background(), xid.New(), "non-existent-org-id")
+	err := db.CheckDocumentExists(t.Context(), xid.New(), "non-existent-org-id")
 	testutil.AssertEqualError(t, sql.ErrNoRows, err)
 
 	// success
 	doc := prepDocuments(t, db, 1, nil)[0]
 
-	err = db.CheckDocumentExists(context.Background(), doc.ID, doc.OrganizationID)
+	err = db.CheckDocumentExists(t.Context(), doc.ID, doc.OrganizationID)
 	assert.NoError(t, err)
 }
 
@@ -417,7 +420,7 @@ func Test_agent_CheckDocumentCycle(t *testing.T) {
 				ag = c.Agent
 			}
 
-			res, err := ag.CheckDocumentCycle(context.Background(), c.ID, c.ParentID, organizationID)
+			res, err := ag.CheckDocumentCycle(t.Context(), c.ID, c.ParentID, organizationID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -433,14 +436,14 @@ func Test_agent_FetchDocument(t *testing.T) {
 	db := prepTempDB(t)
 
 	// error - not found
-	res, err := db.FetchDocument(context.Background(), xid.New(), "non-existent-doc-id", document.DefaultBranch)
+	res, err := db.FetchDocument(t.Context(), xid.New(), "non-existent-doc-id", document.DefaultBranch)
 	testutil.AssertEqualError(t, sql.ErrNoRows, err)
 	assert.Nil(t, res)
 
 	// success
 	doc := prepDocuments(t, db, 1, nil)[0]
 
-	res, err = db.FetchDocument(context.Background(), doc.ID, doc.OrganizationID, document.DefaultBranch)
+	res, err = db.FetchDocument(t.Context(), doc.ID, doc.OrganizationID, document.DefaultBranch)
 	assert.NoError(t, err)
 	assert.Equal(t, doc, res)
 }
@@ -543,7 +546,7 @@ func Test_agent_UpdateDocumentTree(t *testing.T) {
 				ag = c.Agent
 			}
 
-			err := ag.UpdateDocumentTree(context.Background(), c.Summaries, c.OrganizationID)
+			err := ag.UpdateDocumentTree(t.Context(), c.Summaries, c.OrganizationID)
 			testutil.AssertEqualError(t, c.Err, err)
 		})
 	}
@@ -553,7 +556,7 @@ func Test_agent_FetchDocumentTree(t *testing.T) {
 	db := prepTempDB(t)
 
 	// error - not found
-	res, err := db.FetchDocumentTree(context.Background(), "123")
+	res, err := db.FetchDocumentTree(t.Context(), "123")
 	require.NoError(t, err)
 	assert.Empty(t, res)
 
@@ -610,7 +613,7 @@ func Test_agent_FetchDocumentTree(t *testing.T) {
 	}
 
 	// success
-	res, err = db.FetchDocumentTree(context.Background(), org)
+	res, err = db.FetchDocumentTree(t.Context(), org)
 	assert.NoError(t, err)
 	assert.Equal(t, exp1, res)
 }
@@ -673,7 +676,7 @@ func Test_agent_fetchDocumentTree(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			res, err := db.FetchDocumentTree(context.Background(), c.OrganizationID)
+			res, err := db.FetchDocumentTree(t.Context(), c.OrganizationID)
 			require.NoError(t, err)
 
 			c.Check(t, res)
@@ -685,7 +688,7 @@ func Test_agent_FetchDocumentTreeByDocumentParentID(t *testing.T) {
 	db := prepTempDB(t)
 
 	// error - cancelled context
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	res, err := db.FetchDocumentTreeByDocumentParentID(ctx, null.Value[xid.ID]{}, "org-id")
@@ -693,7 +696,7 @@ func Test_agent_FetchDocumentTreeByDocumentParentID(t *testing.T) {
 	assert.Nil(t, res)
 
 	// success - no documents
-	res, err = db.FetchDocumentTreeByDocumentParentID(context.Background(), null.Value[xid.ID]{}, "non-existent-org-id")
+	res, err = db.FetchDocumentTreeByDocumentParentID(t.Context(), null.Value[xid.ID]{}, "non-existent-org-id")
 	require.NoError(t, err)
 	assert.Empty(t, res)
 
@@ -720,7 +723,7 @@ func Test_agent_FetchDocumentTreeByDocumentParentID(t *testing.T) {
 	})
 
 	// success - root documents only, children excluded
-	res, err = db.FetchDocumentTreeByDocumentParentID(context.Background(), null.Value[xid.ID]{}, org)
+	res, err = db.FetchDocumentTreeByDocumentParentID(t.Context(), null.Value[xid.ID]{}, org)
 	assert.NoError(t, err)
 	assert.Equal(t, exp, res)
 
@@ -737,7 +740,7 @@ func Test_agent_FetchDocumentTreeByDocumentParentID(t *testing.T) {
 	}
 
 	// success - direct children of the first root
-	res, err = db.FetchDocumentTreeByDocumentParentID(context.Background(), null.ValueFrom(roots[0].ID), org)
+	res, err = db.FetchDocumentTreeByDocumentParentID(t.Context(), null.ValueFrom(roots[0].ID), org)
 	assert.NoError(t, err)
 	assert.Equal(t, exp, res)
 }
@@ -801,7 +804,7 @@ func Test_agent_UpdateDocument(t *testing.T) {
 			}
 
 			for range 3 {
-				err := ag.UpdateDocument(context.Background(), c.Document)
+				err := ag.UpdateDocument(t.Context(), c.Document)
 				testutil.RequireEqualError(t, c.Err, err)
 
 				if err != nil {
@@ -832,6 +835,12 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 		OrganizationID   string
 		SortIndex        int64
 		Err              error
+		// Hold, when set, changes rows in a transaction that stays open
+		// until the move waits on one of its locks.
+		Hold func(*testing.T, *sqlx.Tx)
+		// Check, when set, inspects the database after the move, whether
+		// it failed or not.
+		Check func(*testing.T, *DB)
 	}
 
 	cc := map[string]func(*testing.T, *DB) tcase{
@@ -871,6 +880,130 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 				ID:             child.ID,
 				OrganizationID: org,
 				SortIndex:      1,
+			}
+		},
+		"Inheriting document moved to the top level keeps its rules": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			g := prepAccessGroup(t, db, org, "Readers")
+			docs := prepAccessChain(t, db, org, 3)
+			grants := []access.Grant{
+				userGrant(users[0], access.RoleAdmin, true),
+				groupGrant(g.ID, access.RoleViewer, false),
+			}
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleHidden, grants...)
+
+			return tcase{
+				ID:             docs[2].ID,
+				OrganizationID: org,
+				SortIndex:      1,
+				Check: func(t *testing.T, db *DB) {
+					rules, err := db.FetchDocumentRules(t.Context(), docs[2].ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, access.Rules{
+						SourceDocumentID: docs[2].ID,
+						Everyone:         access.RoleHidden,
+						Grants:           grants,
+					}, rules)
+				},
+			}
+		},
+		"Document with rules moved to the top level keeps them": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			docs := prepAccessChain(t, db, org, 2)
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleHidden, userGrant(users[0], access.RoleAdmin, true))
+			prepAccessRules(t, db, docs[1].ID, org, access.RoleViewer, userGrant(users[0], access.RoleEditor, true))
+
+			return tcase{
+				ID:             docs[1].ID,
+				OrganizationID: org,
+				SortIndex:      1,
+				Check: func(t *testing.T, db *DB) {
+					rules, err := db.FetchDocumentRules(t.Context(), docs[1].ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, access.Rules{
+						SourceDocumentID: docs[1].ID,
+						Everyone:         access.RoleViewer,
+						Grants:           []access.Grant{userGrant(users[0], access.RoleEditor, true)},
+					}, rules)
+				},
+			}
+		},
+		"Document of another organization moved to the top level": func(t *testing.T, db *DB) tcase {
+			org := prepOrganizations(t, db, 1)[0]
+			other, users := prepAccessGroupOrganization(t, db, 1)
+			docs := prepAccessChain(t, db, other, 2)
+			prepAccessRules(t, db, docs[0].ID, other, access.RoleHidden, userGrant(users[0], access.RoleAdmin, true))
+
+			return tcase{
+				ID:             docs[1].ID,
+				OrganizationID: org,
+				Err:            sql.ErrNoRows,
+				Check: func(t *testing.T, db *DB) {
+					assert.Equal(t, 0, countDocumentGrants(t, db, docs[1].ID))
+
+					rules, err := db.FetchDocumentRules(t.Context(), docs[1].ID, other)
+					require.NoError(t, err)
+					assert.Equal(t, docs[0].ID, rules.SourceDocumentID)
+				},
+			}
+		},
+		"Document without rules in its chain moved to the top level is hidden": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			docs := prepAccessChain(t, db, org, 2)
+
+			return tcase{
+				ID:             docs[1].ID,
+				OrganizationID: org,
+				SortIndex:      1,
+				Check: func(t *testing.T, db *DB) {
+					rules, err := db.FetchDocumentRules(t.Context(), docs[1].ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, access.RoleHidden, rules.Everyone)
+				},
+			}
+		},
+		"Rules cleared while the move waits are taken from the parent": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			docs := prepAccessChain(t, db, org, 2)
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
+			prepAccessRules(t, db, docs[1].ID, org, access.RoleEditor, userGrant(users[0], access.RoleAdmin, true))
+
+			return tcase{
+				ID:             docs[1].ID,
+				OrganizationID: org,
+				SortIndex:      1,
+				Hold: func(t *testing.T, tx *sqlx.Tx) {
+					clearRules(t, tx, docs[1].ID)
+				},
+				Check: func(t *testing.T, db *DB) {
+					rules, err := db.FetchDocumentRules(t.Context(), docs[1].ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, access.Rules{
+						SourceDocumentID: docs[1].ID,
+						Everyone:         access.RoleViewer,
+						Grants:           []access.Grant{userGrant(users[0], access.RoleAdmin, true)},
+					}, rules)
+				},
+			}
+		},
+		"Rules source cleared while the move waits": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			docs := prepAccessChain(t, db, org, 3)
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
+			prepAccessRules(t, db, docs[1].ID, org, access.RoleEditor, userGrant(users[0], access.RoleAdmin, true))
+
+			return tcase{
+				ID:             docs[2].ID,
+				OrganizationID: org,
+				Hold: func(t *testing.T, tx *sqlx.Tx) {
+					clearRules(t, tx, docs[1].ID)
+				},
+				Err: access.ErrRulesChanged,
+				Check: func(t *testing.T, db *DB) {
+					rules, err := db.FetchDocumentRules(t.Context(), docs[2].ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, docs[0].ID, rules.SourceDocumentID)
+				},
 			}
 		},
 		"Destination gap left by a deleted sibling is skipped over": func(t *testing.T, db *DB) tcase {
@@ -913,15 +1046,28 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
 				cancel()
 			}
 
-			err := db.UpdateDocumentParentID(ctx, c.ID, c.ParentID, c.OrganizationID)
+			var err error
+
+			if c.Hold != nil {
+				err = runWhileHeld(t, db, c.Hold, func() error {
+					return db.UpdateDocumentParentID(ctx, c.ID, c.ParentID, c.OrganizationID)
+				})
+			} else {
+				err = db.UpdateDocumentParentID(ctx, c.ID, c.ParentID, c.OrganizationID)
+			}
+
 			testutil.RequireEqualError(t, c.Err, err)
+
+			if c.Check != nil {
+				c.Check(t, db)
+			}
 
 			if err != nil {
 				return
@@ -1055,7 +1201,7 @@ func Test_agent_DeleteDocument(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ids, err := db.DeleteDocument(context.Background(), c.ID, c.OrganizationID)
+			ids, err := db.DeleteDocument(t.Context(), c.ID, c.OrganizationID)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -1105,4 +1251,213 @@ func Test_agent_DeleteDocument(t *testing.T) {
 			assert.False(t, hk.BranchID.Valid)
 		})
 	}
+}
+
+func Test_agent_keepInheritedDocumentRules(t *testing.T) {
+	type tcase struct {
+		ID             xid.ID
+		OrganizationID string
+		Err            error
+		Check          func(*testing.T, *DB)
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Document of another organization": func(t *testing.T, db *DB) tcase {
+			org := prepOrganizations(t, db, 1)[0]
+			other, _ := prepAccessGroupOrganization(t, db, 0)
+			docs := prepAccessChain(t, db, other, 1)
+
+			return tcase{
+				ID:             docs[0].ID,
+				OrganizationID: org,
+				Err:            sql.ErrNoRows,
+			}
+		},
+		"Document that owns rules keeps them": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			docs := prepAccessChain(t, db, org, 2)
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
+			prepAccessRules(t, db, docs[1].ID, org, access.RoleEditor, userGrant(users[0], access.RoleAdmin, true))
+
+			return tcase{
+				ID:             docs[1].ID,
+				OrganizationID: org,
+				Check: func(t *testing.T, db *DB) {
+					rules, err := db.FetchDocumentRules(t.Context(), docs[1].ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, access.RoleEditor, rules.Everyone)
+				},
+			}
+		},
+		"Document that inherits gets a copy": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			docs := prepAccessChain(t, db, org, 2)
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
+
+			return tcase{
+				ID:             docs[1].ID,
+				OrganizationID: org,
+				Check: func(t *testing.T, db *DB) {
+					rules, err := db.FetchDocumentRules(t.Context(), docs[1].ID, org)
+					require.NoError(t, err)
+					assert.Equal(t, access.Rules{
+						SourceDocumentID: docs[1].ID,
+						Everyone:         access.RoleViewer,
+						Grants:           []access.Grant{userGrant(users[0], access.RoleAdmin, true)},
+					}, rules)
+				},
+			}
+		},
+		"Document without rules in its chain gets none": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			docs := prepAccessChain(t, db, org, 2)
+
+			return tcase{
+				ID:             docs[1].ID,
+				OrganizationID: org,
+				Check: func(t *testing.T, db *DB) {
+					assert.Equal(t, 0, countDocumentGrants(t, db, docs[1].ID))
+				},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			tx, err := db.sql.BeginTxx(t.Context(), nil)
+			require.NoError(t, err)
+
+			defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+			err = db.keepInheritedDocumentRules(t.Context(), tx, c.ID, c.OrganizationID)
+			testutil.RequireEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			require.NoError(t, tx.Commit())
+
+			c.Check(t, db)
+		})
+	}
+}
+
+func Test_agent_fetchRulesSourceID(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		ID               xid.ID
+		OrganizationID   string
+		Result           xid.ID
+		Err              error
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			docs := prepAccessChain(t, db, org, 1)
+
+			return tcase{
+				CancelledContext: true,
+				ID:               docs[0].ID,
+				OrganizationID:   org,
+				Err:              assert.AnError,
+			}
+		},
+		"Document of another organization": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			other, users := prepAccessGroupOrganization(t, db, 1)
+			docs := prepAccessChain(t, db, other, 1)
+			prepAccessRules(t, db, docs[0].ID, other, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
+
+			return tcase{
+				ID:             docs[0].ID,
+				OrganizationID: org,
+			}
+		},
+		"No rules in the chain": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			docs := prepAccessChain(t, db, org, 2)
+
+			return tcase{
+				ID:             docs[1].ID,
+				OrganizationID: org,
+			}
+		},
+		"Own rules": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			docs := prepAccessChain(t, db, org, 2)
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
+			prepAccessRules(t, db, docs[1].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
+
+			return tcase{
+				ID:             docs[1].ID,
+				OrganizationID: org,
+				Result:         docs[1].ID,
+			}
+		},
+		"Nearest ancestor with rules": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			docs := prepAccessChain(t, db, org, 4)
+			prepAccessRules(t, db, docs[0].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
+			prepAccessRules(t, db, docs[1].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
+
+			return tcase{
+				ID:             docs[3].ID,
+				OrganizationID: org,
+				Result:         docs[1].ID,
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			var res xid.ID
+
+			err := sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
+				var err error
+
+				res, err = db.fetchRulesSourceID(ctx, tx, c.ID, c.OrganizationID)
+
+				return err
+			})
+			testutil.AssertEqualError(t, c.Err, err)
+			assert.Equal(t, c.Result, res)
+		})
+	}
+}
+
+// clearRules clears a document's rules inside the transaction, as
+// ClearDocumentRules does.
+func clearRules(t *testing.T, tx *sqlx.Tx, documentID xid.ID) {
+	t.Helper()
+
+	_, err := tx.ExecContext(t.Context(), `
+		SELECT id FROM documents WHERE id = $1 FOR UPDATE`, documentID)
+	require.NoError(t, err)
+
+	_, err = tx.ExecContext(t.Context(), `
+		UPDATE documents SET everyone_access = NULL WHERE id = $1`, documentID)
+	require.NoError(t, err)
+
+	_, err = tx.ExecContext(t.Context(), `
+		DELETE FROM document_member_grants WHERE fk_document_id = $1`, documentID)
+	require.NoError(t, err)
 }

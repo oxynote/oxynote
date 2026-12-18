@@ -16,7 +16,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	datasourceMock "github.com/oxynote/oxynote/server/core/internal/datasource/_mock"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/processor"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
@@ -222,7 +221,7 @@ func runDataSourceCase(t *testing.T, c dataSourceCase) {
 	}
 
 	inp := &InputMock{
-		ContextFunc: context.Background,
+		ContextFunc: t.Context,
 		DataSourceRunnerFunc: func(xid.ID) (datasource.Runner, error) {
 			if c.RunnerErr != nil {
 				return nil, c.RunnerErr
@@ -297,13 +296,13 @@ func Test_listDataSources_Info(t *testing.T) {
 
 	info := listDataSources{}.Info()
 
-	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources, Role: org.RoleViewer}, info.Traits)
+	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources}, info.Traits)
 
 	assert.Equal(t, NameListDataSources, info.Name)
 	assert.Empty(t, info.Required)
 	assert.Empty(t, info.Properties)
-	assert.Contains(t, info.Description, "prometheus, victoriametrics, loki, victorialogs, postgresql")
-	assert.Contains(t, info.Description, "loki and victorialogs hold logs")
+	assert.Contains(t, info.Description, "prometheus, victoriametrics, loki, victorialogs, opensearch, postgresql")
+	assert.Contains(t, info.Description, "loki, victorialogs and opensearch hold logs")
 }
 
 func Test_listDataSources_Validate(t *testing.T) {
@@ -367,7 +366,7 @@ func Test_getDataSourceMetadata_Info(t *testing.T) {
 
 	info := getDataSourceMetadata{}.Info()
 
-	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources, Role: org.RoleViewer}, info.Traits)
+	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources}, info.Traits)
 
 	assert.Equal(t, NameGetDataSourceMetadata, info.Name)
 	assert.Equal(t, []string{"data_source_id"}, info.Required)
@@ -503,6 +502,20 @@ func Test_getDataSourceMetadata_Exec(t *testing.T) {
 			Result: logsResult,
 			Calls:  dataSourceCalls{Runner: 1, Type: 1, Logs: 1, LogFields: 1},
 		},
+		"Fields of an OpenSearch data source": {
+			Type: datasource.TypeOpenSearch,
+			Tool: tool,
+			Logs: &datasourceMock.Logs{
+				LogFieldsFunc: func(_ context.Context, q string, tr processor.TimeRange) (*processor.LogFieldsResult, error) {
+					assert.Empty(t, q)
+					assert.Equal(t, time.Hour, tr.To.Sub(tr.From))
+
+					return logsResult, nil
+				},
+			},
+			Result: logsResult,
+			Calls:  dataSourceCalls{Runner: 1, Type: 1, Logs: 1, LogFields: 1},
+		},
 		"Error returned by Input.DataSourceRunner": {
 			Type:      datasource.TypePrometheus,
 			Tool:      tool,
@@ -576,7 +589,7 @@ func Test_listMetricLabels_Info(t *testing.T) {
 
 	info := listMetricLabels{}.Info()
 
-	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources, Role: org.RoleViewer}, info.Traits)
+	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources}, info.Traits)
 
 	assert.Equal(t, NameListMetricLabels, info.Name)
 	assert.Equal(t, []string{"data_source_id"}, info.Required)
@@ -654,6 +667,12 @@ func Test_listMetricLabels_Exec(t *testing.T) {
 	names := &processor.PrometheusLabelNamesResult{Result: []string{"job"}}
 	values := &processor.PrometheusLabelValuesResult{Result: []string{"api"}}
 
+	many := make([]string, _maxLabelValues+50)
+
+	for i := range many {
+		many[i] = fmt.Sprintf("v%03d", i)
+	}
+
 	client := func() *datasourceMock.Metrics {
 		return &datasourceMock.Metrics{
 			LabelNamesFunc: func(_ context.Context, matchers []string, tr processor.TimeRange) (*processor.PrometheusLabelNamesResult, error) {
@@ -668,6 +687,10 @@ func Test_listMetricLabels_Exec(t *testing.T) {
 			LabelValuesFunc: func(_ context.Context, label string, matchers []string, _ processor.TimeRange) (*processor.PrometheusLabelValuesResult, error) {
 				if label == "boom" || (len(matchers) > 0 && strings.Contains(matchers[0], "$")) {
 					return nil, assert.AnError
+				}
+
+				if label == "many" {
+					return &processor.PrometheusLabelValuesResult{Result: many}, nil
 				}
 
 				return values, nil
@@ -695,6 +718,17 @@ func Test_listMetricLabels_Exec(t *testing.T) {
 			Metrics: client(),
 			Result:  values,
 			Calls:   dataSourceCalls{Runner: 1, Substitute: 1, Metrics: 1, LabelValues: 1},
+		},
+		"Many label values are capped": {
+			Type:    datasource.TypePrometheus,
+			Tool:    tool("many"),
+			Metrics: client(),
+			Result: &processor.PrometheusLabelValuesResult{
+				Warnings:  []string{_truncatedLabelValuesWarning},
+				Result:    many[:_maxLabelValues],
+				Truncated: true,
+			},
+			Calls: dataSourceCalls{Runner: 1, Substitute: 1, Metrics: 1, LabelValues: 1},
 		},
 		"Error returned by Input.SubstituteVariables": {
 			Type:         datasource.TypePrometheus,
@@ -760,7 +794,7 @@ func Test_listMetricSeries_Info(t *testing.T) {
 
 	info := listMetricSeries{}.Info()
 
-	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources, Role: org.RoleViewer}, info.Traits)
+	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources}, info.Traits)
 
 	assert.Equal(t, NameListMetricSeries, info.Name)
 	assert.Equal(t, []string{"data_source_id", "matchers"}, info.Required)
@@ -914,7 +948,7 @@ func Test_listLogFields_Info(t *testing.T) {
 
 	info := listLogFields{}.Info()
 
-	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources, Role: org.RoleViewer}, info.Traits)
+	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources}, info.Traits)
 
 	assert.Equal(t, NameListLogFields, info.Name)
 	assert.Equal(t, []string{"data_source_id"}, info.Required)
@@ -1134,7 +1168,7 @@ func Test_queryDataSource_Info(t *testing.T) {
 
 	info := queryDataSource{}.Info()
 
-	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources, Role: org.RoleViewer}, info.Traits)
+	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources}, info.Traits)
 
 	assert.Equal(t, NameQueryDataSource, info.Name)
 	assert.Equal(t, []string{"data_source_id", "query"}, info.Required)
@@ -1432,6 +1466,23 @@ func Test_queryDataSource_Exec(t *testing.T) {
 			Err:   _errLogsChartType,
 			Calls: dataSourceCalls{Runner: 1, Values: 1, Type: 1},
 		},
+		"OpenSearch substituted variables": {
+			Type: datasource.TypeOpenSearch,
+			Tool: query(`region:"$region"`, ""),
+			Logs: logs(),
+			Result: rawLogs{
+				Status: processor.QueryStatusOK,
+				Logs:   []rawLog{{Level: processor.LogLevelError, Message: `region:"eu-west-1"`}},
+			},
+			Calls: dataSourceCalls{Runner: 1, Values: 1, Type: 1, Logs: 1, LogsLogs: 1},
+		},
+		"An OpenSearch chart check is refused": {
+			Type:  datasource.TypeOpenSearch,
+			Tool:  query(`app:api`, processor.ChartTypeLine),
+			Logs:  logs(),
+			Err:   _errLogsChartType,
+			Calls: dataSourceCalls{Runner: 1, Values: 1, Type: 1},
+		},
 		"A VictoriaLogs chart check is refused": {
 			Type:  datasource.TypeVictoriaLogs,
 			Tool:  query(`app:="api"`, processor.ChartTypeLine),
@@ -1556,6 +1607,8 @@ func Test_queryLogs(t *testing.T) {
 				return nil, processor.ErrResponseTooLarge
 			case "down":
 				return nil, processor.ConnectionStatusUnreachable.Error()
+			case "gone":
+				return nil, processor.ErrInvalidConfiguration
 			case "empty":
 				return &processor.LogsResult{Status: processor.QueryStatusNoData}, nil
 			default:
@@ -1602,6 +1655,11 @@ func Test_queryLogs(t *testing.T) {
 			Query: "boom",
 			Err:   fmt.Errorf("%w; check the fields with list_log_fields, and use a log query that keeps _time, since stats pipes are not supported", assert.AnError),
 		},
+		"Error returned by Logs.Logs of OpenSearch": {
+			Type:  datasource.TypeOpenSearch,
+			Query: "boom",
+			Err:   fmt.Errorf("%w; check the fields with list_log_fields, and use Lucene syntax such as level:error, where bare words search the message", assert.AnError),
+		},
 		"Logs.Logs that answered too much": {
 			Type:  datasource.TypeVictoriaLogs,
 			Query: "huge",
@@ -1610,6 +1668,11 @@ func Test_queryLogs(t *testing.T) {
 		"Logs.Logs that could not serve the query": {
 			Query: "down",
 			Err:   processor.ConnectionStatusUnreachable.Error(),
+		},
+		"Logs.Logs of an index that no longer exists": {
+			Type:  datasource.TypeOpenSearch,
+			Query: "gone",
+			Err:   processor.ErrInvalidConfiguration,
 		},
 	}
 
@@ -1628,7 +1691,7 @@ func Test_queryLogs(t *testing.T) {
 				},
 			}
 
-			got, err := queryLogs(&InputMock{ContextFunc: context.Background}, runner, c.Query, processor.TimeRange{})
+			got, err := queryLogs(&InputMock{ContextFunc: t.Context}, runner, c.Query, processor.TimeRange{})
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -1739,6 +1802,78 @@ func Test_newRawSeries(t *testing.T) {
 			assert.Len(t, m[0].Values, c.Points)
 			// the points kept are the latest ones.
 			assert.InDelta(t, float64(len(c.Input.Result.(model.Matrix)[0].Values)-1), float64(m[0].Values[len(m[0].Values)-1].Value), 0)
+		})
+	}
+}
+
+func Test_capLabelValues(t *testing.T) {
+	t.Parallel()
+
+	values := func(n int) []string {
+		out := make([]string, n)
+
+		for i := range n {
+			out[i] = fmt.Sprintf("v%03d", i)
+		}
+
+		return out
+	}
+
+	cc := map[string]struct {
+		Input  *processor.PrometheusLabelValuesResult
+		Result *processor.PrometheusLabelValuesResult
+	}{
+		"An answer within the cap is as it was": {
+			Input: &processor.PrometheusLabelValuesResult{
+				Warnings: []string{"partial"},
+				Result:   values(3),
+			},
+			Result: &processor.PrometheusLabelValuesResult{
+				Warnings: []string{"partial"},
+				Result:   values(3),
+			},
+		},
+		"Too many values keeps the first ones": {
+			Input: &processor.PrometheusLabelValuesResult{
+				Warnings: []string{"partial"},
+				Result:   values(_maxLabelValues + 50),
+			},
+			Result: &processor.PrometheusLabelValuesResult{
+				Warnings:  []string{"partial", _truncatedLabelValuesWarning},
+				Result:    values(_maxLabelValues),
+				Truncated: true,
+			},
+		},
+		"Too many values when upstream truncated": {
+			Input: &processor.PrometheusLabelValuesResult{
+				Warnings:  []string{"partial"},
+				Result:    values(_maxLabelValues + 50),
+				Truncated: true,
+			},
+			Result: &processor.PrometheusLabelValuesResult{
+				Warnings:  []string{"partial", _truncatedLabelValuesWarning},
+				Result:    values(_maxLabelValues),
+				Truncated: true,
+			},
+		},
+		"An answer within the cap when upstream truncated": {
+			Input: &processor.PrometheusLabelValuesResult{
+				Result:    values(5),
+				Truncated: true,
+			},
+			Result: &processor.PrometheusLabelValuesResult{
+				Warnings:  []string{_truncatedLabelValuesWarning},
+				Result:    values(5),
+				Truncated: true,
+			},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, capLabelValues(c.Input))
 		})
 	}
 }

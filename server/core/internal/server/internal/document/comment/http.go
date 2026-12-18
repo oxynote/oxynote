@@ -26,6 +26,7 @@ var ErrInvalidResolvedFilter = errutil.New(http.StatusBadRequest, "comment.inval
 type Handler struct {
 	log      *slog.Logger
 	db       DB
+	access   AccessManager
 	notifPub notification.Publisher
 
 	comments struct {
@@ -37,11 +38,13 @@ type Handler struct {
 func NewHandler(
 	log *slog.Logger,
 	db DB,
+	accessMan AccessManager,
 	notifPub notification.Publisher,
 ) *Handler {
 	return &Handler{
 		log:      log,
 		db:       db,
+		access:   accessMan,
 		notifPub: notifPub,
 	}
 }
@@ -244,8 +247,10 @@ func (h *Handler) CreateDocumentCommentReply(w http.ResponseWriter, r *http.Requ
 		})
 	}
 
-	h.notifPub.PublishNotifications(
+	h.notifyViewers(
+		r.Context(),
 		session.ActiveOrganizationID,
+		documentID,
 		notification.NewDocumentNewCommentReplyNotification(
 			session.UserID,
 			documentID,
@@ -255,7 +260,7 @@ func (h *Handler) CreateDocumentCommentReply(w http.ResponseWriter, r *http.Requ
 			c.BranchID,
 			reply.Content.Excerpt(),
 		),
-		commentCore.Recipients(c.Participants(), session.UserID)...,
+		commentCore.Recipients(c.Participants(), session.UserID),
 	)
 
 	httpserver.Respond(
@@ -667,8 +672,10 @@ func (h *Handler) UpdateDocumentCommentStatus(w http.ResponseWriter, r *http.Req
 	}
 
 	if nc.Resolved {
-		h.notifPub.PublishNotifications(
+		h.notifyViewers(
+			r.Context(),
 			session.ActiveOrganizationID,
+			documentID,
 			notification.NewDocumentCommentResolvedNotification(
 				session.UserID,
 				documentID,
@@ -677,7 +684,7 @@ func (h *Handler) UpdateDocumentCommentStatus(w http.ResponseWriter, r *http.Req
 				nc.BranchID,
 				nc.Excerpt(),
 			),
-			commentCore.Recipients(nc.Participants(), session.UserID)...,
+			commentCore.Recipients(nc.Participants(), session.UserID),
 		)
 	}
 
@@ -876,6 +883,37 @@ func (h *Handler) DeleteDocumentCommentReply(w http.ResponseWriter, r *http.Requ
 		reply,
 		http.StatusOK,
 	)
+}
+
+// notifyViewers sends the notification to the users who can still see the
+// document. A participant may have lost access since they commented. The
+// comment is already stored, so a failed lookup only skips the
+// notification.
+func (h *Handler) notifyViewers(
+	ctx context.Context,
+	organizationID string,
+	documentID xid.ID,
+	n notification.Core,
+	userIDs []string,
+) {
+	viewers, err := h.access.FilterViewers(ctx, organizationID, documentID, userIDs)
+	if err != nil {
+		logutil.Critical(h.log, err).Error("cannot filter the viewers of a commented document")
+		return
+	}
+
+	h.notifPub.PublishNotifications(organizationID, n, viewers...)
+}
+
+// AccessManager decides who can view a commented document.
+//
+//go:generate ../../../../../scripts/codegen/mock -t internal AccessManager access_manager
+type AccessManager interface {
+	auth.ViewerChecker
+
+	// FilterViewers should return the users who are members and can view
+	// the document.
+	FilterViewers(ctx context.Context, organizationID string, documentID xid.ID, userIDs []string) ([]string, error)
 }
 
 // DB is an interface that combines sqlutil.DB and DBAgent.

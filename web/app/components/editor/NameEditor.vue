@@ -72,7 +72,8 @@ const fetchCurrentBranchReviewers = useFetchBranchReviewers(
 	() => editorStore.activeDocumentId,
 	() => editorStore.activeBranchId,
 )
-const { fetchAuthSession, canRoleEdit } = useAuthSession()
+const { fetchAuthSession } = useAuthSession()
+const { canManageBranches } = useActiveDocumentRole()
 
 const isReviewable = computed(() => {
 	// NOTE this will be removed in the future
@@ -151,11 +152,11 @@ const processedReviewableAction = computed<ReviewableAction | null>({
 			return null
 		}
 
-		// a viewer approves but never merges, even when merge was picked
-		// before their role changed
-		return canRoleEdit.value
-			? selectedReviewableAction.value
-			: ReviewableAction.ApproveUnapprove
+		if (!canManageBranches.value) {
+			return ReviewableAction.ApproveUnapprove
+		}
+
+		return selectedReviewableAction.value
 	},
 	set: (val: ReviewableAction | null) => {
 		if (!editorStore.branchReviewableActionsActive) {
@@ -382,11 +383,13 @@ function selectIcon(v: string) {
 
 async function executeReviewableAction() {
 	const action = processedReviewableAction.value
+	const targetBranchId = editorStore.targetBranchId
+
 	if (
 		!action ||
 		!editorStore.activeDocumentId ||
 		!editorStore.activeBranchId ||
-		!editorStore.targetBranchId
+		!targetBranchId
 	) {
 		return
 	}
@@ -396,8 +399,12 @@ async function executeReviewableAction() {
 
 	// TODO make editor read only during loading (styles shouldn't changed)
 
-	// a user who lost the editor role during the delay no longer merges
-	if (action === ReviewableAction.Merge && !canRoleEdit.value) {
+	// the target selector stays usable during the delay. A changed
+	// target cancels the merge.
+	if (
+		action === ReviewableAction.Merge &&
+		editorStore.targetBranchId !== targetBranchId
+	) {
 		reviewableActionLoading.value = false
 
 		return
@@ -435,7 +442,7 @@ async function executeReviewableAction() {
 				await mergeDocumentBranches.mutateAsync({
 					docId: editorStore.activeDocumentId,
 					fromBranchId: editorStore.activeBranchId,
-					toBranchId: editorStore.targetBranchId,
+					toBranchId: targetBranchId,
 				})
 				emit("branch-merged", false)
 				showToastMessage(
@@ -615,8 +622,8 @@ async function executeReviewableAction() {
 								: $t(`editor.name-editor.review-workflow.merge.title`)
 						}}
 					</ShadcnUiButton>
-					<ShadcnUiButtonGroupSeparator v-if="canRoleEdit" />
-					<ShadcnUiDropdownMenu v-if="canRoleEdit">
+					<ShadcnUiButtonGroupSeparator v-if="canManageBranches" />
+					<ShadcnUiDropdownMenu v-if="canManageBranches">
 						<ShadcnUiDropdownMenuTrigger as-child>
 							<ShadcnUiButton
 								size="2sm"

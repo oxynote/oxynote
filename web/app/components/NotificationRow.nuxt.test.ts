@@ -1,7 +1,19 @@
 import { mountSuspended } from "@nuxt/test-utils/runtime"
-import { describe, it } from "vitest"
+import { flushPromises } from "@vue/test-utils"
+import { afterEach, beforeEach, describe, it } from "vitest"
+import {
+	clearQueryCache,
+	disposeMockEndpoints,
+	mockEndpoint,
+	seedQueryData,
+} from "~/composables/api/test-helpers"
 import NotificationRow from "./NotificationRow.vue"
-import { findButtonByText, renderedIconNames, t } from "./test-helpers"
+import {
+	findButtonByText,
+	renderedIconNames,
+	seedAuthSession,
+	t,
+} from "./test-helpers"
 
 const NOW = new Date("2026-03-14T12:00:00Z")
 const DOCUMENT = {
@@ -19,6 +31,13 @@ const COMMENT_METADATA = {
 	commentId: "comment-1",
 	anchorBlockId: null,
 }
+const ROLE_MISSING_METADATA = { documentId: "doc-1", branchId: "branch-1" }
+const ADMIN_DOCUMENT = { ...DOCUMENT, role: "admin" }
+const MAINTAINERS_KEY = ["documents", "doc-1", "maintainers"]
+const RULES_KEY = ["documents", "doc-1", "access", "rules"]
+const GROUPS_KEY = ["access", "groups"]
+const RULES_URL = "/api/documents/doc-1/access/rules"
+const MAINTAINERS_URL = "/api/documents/doc-1/maintainers"
 const HOOK_METADATA = {
 	documentId: "doc-1",
 	branchId: "branch-1",
@@ -254,6 +273,193 @@ describe("<NotificationRow>", () => {
 		expect(wrapper.emitted("mark-read")).toHaveLength(1)
 		expect(wrapper.emitted("open")).toBeUndefined()
 	})
+
+	// the signed-in user and the maintainers live in the shared query cache
+	describe("for a document that lost a role", { concurrent: false }, () => {
+		beforeEach(() => {
+			clearQueryCache()
+			seedAuthSession({ id: "user-9", name: "ada" })
+			seedQueryData(MAINTAINERS_KEY, [])
+			seedQueryData(GROUPS_KEY, [])
+		})
+
+		afterEach(disposeMockEndpoints)
+
+		it.for([
+			{
+				code: NotificationCode.DocumentMaintainerMissing,
+				expected:
+					"notification.messages.document-maintainer-missing-description",
+			},
+			{
+				code: NotificationCode.DocumentAdminMissing,
+				expected: "notification.messages.document-admin-missing-description",
+			},
+		])(
+			"says what the $code notice is about",
+			async ({ code, expected }, { expect }) => {
+				const wrapper = await mountRow(
+					{ code: code, metadata: ROLE_MISSING_METADATA },
+					{ actor: null },
+				)
+
+				expect.soft(wrapper.text()).toContain(t(expected))
+				expect
+					.soft(renderedIconNames(wrapper))
+					.toContain("mingcute:user-question-line")
+			},
+		)
+
+		it.for([
+			NotificationCode.DocumentMaintainerMissing,
+			NotificationCode.DocumentAdminMissing,
+		])(
+			"reads nothing about a %s document the reader cannot open",
+			async (code, { expect }) => {
+				clearQueryCache()
+				const rulesCalls = mockEndpoint("GET", RULES_URL, () => null)
+				const maintainerCalls = mockEndpoint("GET", MAINTAINERS_URL, () => [])
+				await mountRow(
+					{ code: code, metadata: ROLE_MISSING_METADATA },
+					{ actor: null, document: null },
+				)
+				await flushPromises()
+
+				expect.soft(rulesCalls).toHaveLength(0)
+				expect.soft(maintainerCalls).toHaveLength(0)
+			},
+		)
+
+		it("offers to become a maintainer without opening the document", async ({
+			expect,
+		}) => {
+			const wrapper = await mountRow(
+				{
+					code: NotificationCode.DocumentMaintainerMissing,
+					metadata: ROLE_MISSING_METADATA,
+				},
+				{ actor: null, document: ADMIN_DOCUMENT },
+			)
+			await findButtonByText(
+				wrapper,
+				t("notification.actions.become-one"),
+			).trigger("click")
+
+			expect(wrapper.emitted("become-maintainer")).toHaveLength(1)
+			expect(wrapper.emitted("open")).toBeUndefined()
+		})
+
+		it("offers to become an admin without opening the document", async ({
+			expect,
+		}) => {
+			seedQueryData(RULES_KEY, makeRules([]))
+			const wrapper = await mountRow(
+				{
+					code: NotificationCode.DocumentAdminMissing,
+					metadata: ROLE_MISSING_METADATA,
+				},
+				{ actor: null, document: ADMIN_DOCUMENT },
+			)
+			await findButtonByText(
+				wrapper,
+				t("notification.actions.become-one"),
+			).trigger("click")
+
+			expect.soft(wrapper.emitted("become-admin")).toHaveLength(1)
+			expect.soft(wrapper.emitted("become-maintainer")).toBeUndefined()
+			expect.soft(wrapper.emitted("open")).toBeUndefined()
+		})
+
+		it("offers to become an admin when only an empty team is admin", async ({
+			expect,
+		}) => {
+			seedQueryData(RULES_KEY, makeRules([teamAdminGrant("team-1")]))
+			seedQueryData(GROUPS_KEY, [{ id: "team-1", userIds: [] }])
+			const wrapper = await mountRow(
+				{
+					code: NotificationCode.DocumentAdminMissing,
+					metadata: ROLE_MISSING_METADATA,
+				},
+				{ actor: null, document: ADMIN_DOCUMENT },
+			)
+
+			expect(wrapper.text()).toContain(t("notification.actions.become-one"))
+		})
+
+		it.for([
+			{
+				name: "offers no way to become a maintainer to one already",
+				code: NotificationCode.DocumentMaintainerMissing,
+				arrange: () => {
+					seedQueryData(MAINTAINERS_KEY, ["user-9"])
+				},
+				document: () => ADMIN_DOCUMENT,
+			},
+			{
+				name: "offers no way to become a maintainer to an editor of the document",
+				code: NotificationCode.DocumentMaintainerMissing,
+				arrange: () => undefined,
+				document: () => ({ ...DOCUMENT, role: "editor" }),
+			},
+			{
+				name: "offers no way to become a maintainer of a hidden document",
+				code: NotificationCode.DocumentMaintainerMissing,
+				arrange: () => undefined,
+				document: () => ({ ...DOCUMENT, role: "hidden" }),
+			},
+			{
+				name: "offers no way to become a maintainer of a deleted document",
+				code: NotificationCode.DocumentMaintainerMissing,
+				arrange: () => undefined,
+				document: () => null,
+			},
+			{
+				name: "offers no way to become an admin of a document that has one again",
+				code: NotificationCode.DocumentAdminMissing,
+				arrange: () => {
+					seedQueryData(RULES_KEY, makeRules([adminGrant()]))
+				},
+				document: () => ADMIN_DOCUMENT,
+			},
+			{
+				name: "offers no way to become an admin of a document whose admin team has people",
+				code: NotificationCode.DocumentAdminMissing,
+				arrange: () => {
+					seedQueryData(RULES_KEY, makeRules([teamAdminGrant("team-1")]))
+					seedQueryData(GROUPS_KEY, [{ id: "team-1", userIds: ["user-2"] }])
+				},
+				document: () => ADMIN_DOCUMENT,
+			},
+			{
+				name: "offers no way to become an admin of a document that inherits its rules",
+				code: NotificationCode.DocumentAdminMissing,
+				arrange: () => {
+					seedQueryData(RULES_KEY, {
+						...makeRules([]),
+						sourceDocumentId: "parent-1",
+						inherited: true,
+					})
+				},
+				document: () => ADMIN_DOCUMENT,
+			},
+			{
+				name: "offers no way to become an admin to an editor of the document",
+				code: NotificationCode.DocumentAdminMissing,
+				arrange: () => {
+					seedQueryData(RULES_KEY, makeRules([]))
+				},
+				document: () => ({ ...DOCUMENT, role: "editor" }),
+			},
+		])("$name", async ({ code, arrange, document }, { expect }) => {
+			arrange()
+			const wrapper = await mountRow(
+				{ code: code, metadata: ROLE_MISSING_METADATA },
+				{ actor: null, document: document() },
+			)
+
+			expect(wrapper.text()).not.toContain(t("notification.actions.become-one"))
+		})
+	})
 })
 
 function mountRow(
@@ -278,4 +484,30 @@ function mountRow(
 			...props,
 		},
 	})
+}
+
+function makeRules(grants: DocumentGrant[]): DocumentAccessRules {
+	return {
+		sourceDocumentId: "doc-1",
+		inherited: false,
+		everyone: "editor",
+		grants: grants,
+		canManage: true,
+	}
+}
+
+function adminGrant(): DocumentGrant {
+	return {
+		subject: { type: "user", id: "user-1" },
+		role: "admin",
+		maintainer: true,
+	}
+}
+
+function teamAdminGrant(teamId: string): DocumentGrant {
+	return {
+		subject: { type: "group", id: teamId },
+		role: "admin",
+		maintainer: true,
+	}
 }

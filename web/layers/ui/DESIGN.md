@@ -35,10 +35,10 @@ neutral base, tightened and desaturated further.
 | Editor | TipTap (ProseMirror) with Yjs collaboration |
 
 Installed shadcn components: accordion, avatar, breadcrumb, button,
-button-group, calendar, collapsible, dialog, drawer, dropdown-menu, empty,
-form, input, input-group, kbd, label, popover, select, separator, sheet,
-sidebar, skeleton, sonner, switch, textarea, tooltip. Reach for one of
-these before drawing a new control.
+button-group, calendar, collapsible, combobox, dialog, drawer,
+dropdown-menu, empty, form, input, input-group, kbd, label, popover,
+select, separator, sheet, sidebar, skeleton, sonner, switch, textarea,
+tooltip. Reach for one of these before drawing a new control.
 
 ## 3. Colour
 
@@ -255,7 +255,8 @@ Page skeleton:
   become 20rem sheets.
 - **Dialogs**: centred, `rounded-lg border bg-background p-6 shadow-lg`.
   Settings is 65rem wide and 45rem tall, at most 90dvw and 80dvh, and only
-  its page body scrolls; search is 40rem wide, pinned at 15dvh from the
+  its page body scrolls. A dialog opened from settings is at most 85% of
+  the settings height, so settings stays visible around it; search is 40rem wide, pinned at 15dvh from the
   top, at most 70dvh.
 - **Auth pages**: a single centred column about 16.75rem wide, logo at
   3rem, full-width 40px buttons stacked with `gap-3`.
@@ -287,7 +288,7 @@ not a new colour. Disabled is 50% opacity.
 | `dim`, `outline-dim` | text at 30%, for controls that should recede until needed |
 | `destructive` | red fill, white text |
 | `ghost-plain-destructive` | red text, no fill |
-| `link` | link colour, underline on hover |
+| `link` | link colour, always underlined, 80% on hover (matches `.link-primary`) |
 
 Sizes: `default` 36px, `sm` 32px, `2sm` 28px with 13px text, `lg` 40px.
 
@@ -355,23 +356,31 @@ out there on purpose. Each row opens a page: a 20px semibold title over one
 14px medium label) at the right of the header. On phones the sidebar
 becomes the first screen, a list of 36px rows grouped in cards, with the
 sidebar's 13px text, colours and hover and pressed fills. A page fades in
-over it and has a back button beside its title.
+over it and has a back button beside its title. A sub-page, such as one
+team under Teams, links back to its parent above the title, and on phones
+it is pushed over its parent the same way.
 
 **Settings cards.** `rounded-md border bg-muted/50 px-4 py-3`, rows divided
 by a hairline with 14px above and below it. A row has a 15px label over a
 12px muted line on the left and its control on the right; on phones the
 control moves under the text at full width. A card can carry a 13px medium
-muted label above it, with a count written as "Members · 2". Lists show
-dates in one 6rem column, the word over the date, both 13px muted.
+muted label above it. A list's count follows the label in a pill: 18px
+high, `rounded-full bg-accent px-1.5`, a 12px medium number. Never a
+middle dot as a delimiter; use a comma or a colon. Lists show dates in
+one 6rem column, the word over the date, both 13px muted.
 
 **Avatars.** Circles, 32px by default; generated default avatars for users
-and workspaces without a picture.
+and workspaces without a picture. A team is a `rounded-lg` square, with a
+generated default picture of its own.
 
 **Empty states.** Centred, a 32px icon at 50% opacity over one line of
 15px muted text.
 
 **Loading.** One spinner everywhere: `svg-spinners:blocks-shuffle-3`.
-Skeletons are `rounded-md bg-primary/10` with a pulse.
+Skeletons are `rounded-md bg-primary/10` with a pulse. A 2px progress
+track is a `border`-grey line that fills in navy. While the progress is
+unknown, a navy segment a third of its width slides across it every
+1.4s, and it stays full and still under reduced motion.
 
 **Editor blocks.**
 

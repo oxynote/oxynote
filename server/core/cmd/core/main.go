@@ -19,6 +19,7 @@ import (
 	"github.com/cloudwego/eino/components/model"
 	"github.com/gomodule/redigo/redis"
 	"github.com/jellydator/xync"
+	accessMan "github.com/oxynote/oxynote/server/core/internal/access/manager"
 	"github.com/oxynote/oxynote/server/core/internal/apps/github"
 	"github.com/oxynote/oxynote/server/core/internal/apps/slack"
 	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
@@ -36,6 +37,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/job"
 	"github.com/oxynote/oxynote/server/core/internal/notification"
 	"github.com/oxynote/oxynote/server/core/internal/notification/interpreter"
+	"github.com/oxynote/oxynote/server/core/internal/realtime"
 	"github.com/oxynote/oxynote/server/core/internal/release"
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	searchMan "github.com/oxynote/oxynote/server/core/internal/search/manager"
@@ -80,6 +82,10 @@ const (
 	// _editClientTimeout bounds one edit-operations request to the Node
 	// service.
 	_editClientTimeout = 30 * time.Second
+
+	// _realtimeClientTimeout bounds one connection reset request to the
+	// Node service.
+	_realtimeClientTimeout = 10 * time.Second
 
 	// _sentryDedupInterval specifies how long a reported error suppresses
 	// duplicate reports.
@@ -317,6 +323,11 @@ func main() { //nolint:maintidx,cyclop // main performs linear wiring of all com
 		buildinfo.Getenv("AUTH_REALTIME_URL"),
 	)
 
+	realtimeClient := realtime.NewClient(
+		&http.Client{Timeout: _realtimeClientTimeout},
+		buildinfo.Getenv("AUTH_REALTIME_URL"),
+	)
+
 	chatModel, summaryModel, assistantOpts, assistantStatus, err := assistantModels(termCtx, log)
 	if err != nil {
 		fail(log, closers, "cannot set up the assistant", err)
@@ -331,15 +342,18 @@ func main() { //nolint:maintidx,cyclop // main performs linear wiring of all com
 
 	hooksMan := hookMan.NewManager(log, dbc, editClient, githubMan, webchangeClient, notifMan)
 	variablesMan := variableMan.NewManager(log, dbc)
+	accessesMan := accessMan.NewManager(log, dbc)
 
 	assistantMan := assistant.NewManager(
 		log,
 		dbc,
+		accessesMan,
 		rdb,
 		chatModel,
 		summaryModel,
 		metrics,
 		editClient,
+		realtimeClient,
 		searchIndex,
 		searchJobMan,
 		datasourceMan,
@@ -382,6 +396,7 @@ func main() { //nolint:maintidx,cyclop // main performs linear wiring of all com
 		log,
 		server.Options{
 			PublicURL: buildinfo.Getenv("SERVER_PUBLIC_URL"),
+			AppURL:    buildinfo.Getenv("BASE_APP_URL"),
 			Version:   appVersion,
 			Host:      serverHost,
 			Port:      serverPort,
@@ -396,8 +411,11 @@ func main() { //nolint:maintidx,cyclop // main performs linear wiring of all com
 			MCP: mcpOpts,
 		},
 		dbc,
+		accessesMan,
 		metrics,
 		storageClient,
+		editClient,
+		realtimeClient,
 		assistantMan,
 		datasourceMan,
 		blockRunner,

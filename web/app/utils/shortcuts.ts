@@ -8,7 +8,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+\\",
 		},
 		i18nKey: "shortcuts.keys.toggle-sidebar",
-		minimumRole: "viewer",
+		editsDocument: false,
 	},
 	addSlashCommandQueryAsPlainText: {
 		keyboardKey: {
@@ -16,7 +16,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "esc",
 		},
 		i18nKey: null, // explained in the slash menu already
-		minimumRole: "editor",
+		editsDocument: true,
 	},
 	searchForDocuments: {
 		keyboardKey: {
@@ -24,7 +24,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+K",
 		},
 		i18nKey: "shortcuts.keys.search-for-documents",
-		minimumRole: "viewer",
+		editsDocument: false,
 	},
 	toggleInbox: {
 		keyboardKey: {
@@ -32,7 +32,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+Shift+\\",
 		},
 		i18nKey: "shortcuts.keys.toggle-inbox",
-		minimumRole: "viewer",
+		editsDocument: false,
 	},
 	toggleVariables: {
 		keyboardKey: {
@@ -40,7 +40,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+Shift+X",
 		},
 		i18nKey: "shortcuts.keys.toggle-variables",
-		minimumRole: "viewer",
+		editsDocument: false,
 	},
 	createNewDocument: {
 		keyboardKey: {
@@ -48,7 +48,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+.",
 		},
 		i18nKey: "shortcuts.keys.create-new-document",
-		minimumRole: "editor",
+		editsDocument: false,
 	},
 	toggleSettings: {
 		keyboardKey: {
@@ -56,7 +56,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+Shift+,",
 		},
 		i18nKey: "shortcuts.keys.toggle-settings",
-		minimumRole: "viewer",
+		editsDocument: false,
 	},
 	toggleShortcuts: {
 		keyboardKey: {
@@ -64,7 +64,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+/",
 		},
 		i18nKey: "shortcuts.keys.toggle-shortcuts",
-		minimumRole: "viewer",
+		editsDocument: false,
 	},
 	addParamsToSplitDocLeftSide: {
 		// context-dependent (handle by the node)
@@ -73,7 +73,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+Alt+P",
 		},
 		i18nKey: "shortcuts.keys.add-params-to-split-doc-left-side",
-		minimumRole: "editor",
+		editsDocument: true,
 	},
 	addCodeBlockToSplitDocRightSide: {
 		// context-dependent (handle by the node)
@@ -82,7 +82,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+Alt+E",
 		},
 		i18nKey: "shortcuts.keys.add-code-block-to-split-doc-right-side",
-		minimumRole: "editor",
+		editsDocument: true,
 	},
 	addMetricsToSplitDocRightSide: {
 		// context-dependent (handle by the node)
@@ -91,7 +91,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+Alt+G",
 		},
 		i18nKey: "shortcuts.keys.add-metrics-to-split-doc-right-side",
-		minimumRole: "editor",
+		editsDocument: true,
 	},
 	addDiagramToSplitDocRightSide: {
 		// context-dependent (handle by the node)
@@ -100,7 +100,7 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+Alt+D",
 		},
 		i18nKey: "shortcuts.keys.add-diagram-to-split-doc-right-side",
-		minimumRole: "editor",
+		editsDocument: true,
 	},
 	openEditorCompletionMenu: {
 		keyboardKey: {
@@ -108,15 +108,16 @@ export const SHORTCUT_ACTIONS = {
 			other: "Ctrl+Space",
 		},
 		i18nKey: null, // the shortcut is hidden/implicit
-		minimumRole: "editor",
+		editsDocument: true,
 	},
 } satisfies Record<string, ShortcutAction>
 
 export interface ShortcutAction {
 	keyboardKey: { macOS: string; other: string }
 	i18nKey: string | null
-	// the least role the shortcut is any use to
-	minimumRole: Role
+	// whether the shortcut changes the open document, so it is of use only
+	// to a reader who may edit it
+	editsDocument: boolean
 }
 
 // one row of the shortcut modal. An "action" is bound app-wide through
@@ -138,18 +139,17 @@ type ShortcutTrigger =
 export type ShortcutEntry = {
 	i18nKey: string
 	descriptionI18nKey: string
-	minimumRole: Role
+	editsDocument: boolean
 } & ShortcutTrigger
 
-// an action entry takes its minimum role from the action. The other entries
-// are keys and markdown that format text on the page. Changing a page
-// needs at least the editor role, so they need it too.
+// keys and typed markdown work only inside the editor, so they change the
+// document
 function entry(key: string, trigger: ShortcutTrigger): ShortcutEntry {
 	return {
 		i18nKey: `shortcuts.modal.entries.${key}.label`,
 		descriptionI18nKey: `shortcuts.modal.entries.${key}.description`,
-		minimumRole:
-			trigger.kind === "action" ? trigger.action.minimumRole : "editor",
+		editsDocument:
+			trigger.kind === "action" ? trigger.action.editsDocument : true,
 		...trigger,
 	}
 }

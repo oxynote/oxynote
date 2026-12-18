@@ -18,16 +18,7 @@ const items = defineModel<SidebarItem[]>()
 // parentId indicates that the current item can also be a parent to other items.
 const parentId = computed(() => props.itemId)
 
-const collapseOpen = usePersistentState<Record<string, number>>({
-	key: "sidebar-item-collapse",
-	defaultValue: () => {
-		return {}
-	},
-	serializer: {
-		write: (data) => btoa(jsonStableStringify(data)),
-		read: (data) => JSON.parse(atob(data)) as Record<string, number>,
-	},
-})
+const collapseOpen = useSidebarCollapseState()
 
 const collapseWrapperElems = ref<
 	Record<string, HTMLElement | null | undefined>

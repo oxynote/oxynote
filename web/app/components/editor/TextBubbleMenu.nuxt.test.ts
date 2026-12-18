@@ -21,10 +21,11 @@ import { clearQueryCache } from "~/composables/api/test-helpers"
 import {
 	at,
 	renderedIconNames,
-	seedAuthOrganization,
-	seedAuthSession,
+	seedDocumentRole,
 	t,
 } from "~/components/test-helpers"
+
+const DOC_ID = "doc".padEnd(20, "0")
 
 let editor: Editor | null = null
 
@@ -78,6 +79,13 @@ function buttonIcons(wrapper: VueWrapper): string[] {
 // menu and editor down again
 describe("<TextBubbleMenu>", { concurrent: false }, () => {
 	enableAutoUnmount(afterEach)
+
+	// the document role comes from the shared query cache and editor store
+	beforeEach(() => {
+		clearQueryCache()
+		useEditorStore().updateActiveDocumentId(DOC_ID)
+		seedDocumentRole(DOC_ID, "admin")
+	})
 
 	afterEach(() => {
 		if (editor) {
@@ -245,6 +253,44 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 		expect(wrapper.emitted("add-thread")).toHaveLength(1)
 	})
 
+	it("shows the menu over a focused selection", async ({ expect }) => {
+		const target = makeMenuEditor("<p>hello world</p>")
+		selectAll(target)
+		const wrapper = await mountMenu(target)
+
+		expect(shouldShow(wrapper, target)).toBe(true)
+	})
+
+	it("shows no comment button to a viewer of the document in an editable editor", async ({
+		expect,
+	}) => {
+		seedDocumentRole(DOC_ID, "viewer")
+		const target = makeMenuEditor("<p>hello world</p>")
+		selectAll(target)
+		const wrapper = await mountMenu(target)
+
+		expect(shouldShow(wrapper, target)).toBe(true)
+		expect(buttonIcons(wrapper)).toEqual([
+			"lucide:bold",
+			"lucide:italic",
+			"lucide:underline",
+			"lucide:strikethrough",
+			"lucide:link",
+			"lucide:square-code",
+		])
+	})
+
+	it("shows no menu to a viewer of the document in a heading", async ({
+		expect,
+	}) => {
+		seedDocumentRole(DOC_ID, "viewer")
+		const target = makeMenuEditor("<h1>hello</h1>")
+		selectAll(target)
+		const wrapper = await mountMenu(target)
+
+		expect(shouldShow(wrapper, target)).toBe(false)
+	})
+
 	it("shows the diff menu over a focused selection", async ({ expect }) => {
 		const target = makeMenuEditor("<p>hello world</p>")
 		selectAll(target)
@@ -255,57 +301,15 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 		expect(shouldShow(wrapper, target)).toBe(true)
 	})
 
-	// the role is read from the auth cache, which every mount shares
-	describe("for a viewer", { concurrent: false }, () => {
-		beforeEach(() => {
-			seedAuthSession({ id: "u1" })
-			seedAuthOrganization({ members: [{ userId: "u1", role: "viewer" }] })
+	it("shows no diff menu to a viewer of the document", async ({ expect }) => {
+		seedDocumentRole(DOC_ID, "viewer")
+		const target = makeMenuEditor("<p>hello world</p>")
+		selectAll(target)
+		const wrapper = await mountMenu(target, {
+			diffContext: { positionMap: [] },
 		})
 
-		afterEach(clearQueryCache)
-
-		it("shows no diff menu, since its only action is a comment", async ({
-			expect,
-		}) => {
-			const target = makeMenuEditor("<p>hello world</p>")
-			selectAll(target)
-			const wrapper = await mountMenu(target, {
-				diffContext: { positionMap: [] },
-			})
-
-			expect(shouldShow(wrapper, target)).toBe(false)
-			expect(wrapper.findAll("button")).toHaveLength(0)
-		})
-
-		it("keeps the formatting menu outside a diff", async ({ expect }) => {
-			const target = makeMenuEditor("<p>hello world</p>")
-			selectAll(target)
-			const wrapper = await mountMenu(target)
-
-			expect(shouldShow(wrapper, target)).toBe(true)
-		})
-	})
-
-	describe("when the role changes", { concurrent: false }, () => {
-		afterEach(clearQueryCache)
-
-		it("removes an open diff menu once the role turns to viewer", async ({
-			expect,
-		}) => {
-			seedAuthSession({ id: "u1" })
-			seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
-			const target = makeMenuEditor("<p>hello world</p>")
-			selectAll(target)
-			const wrapper = await mountMenu(target, {
-				diffContext: { positionMap: [] },
-			})
-			expect(wrapper.findAll("button")).toHaveLength(1)
-
-			seedAuthOrganization({ members: [{ userId: "u1", role: "viewer" }] })
-			await nextTick()
-
-			expect(wrapper.findAll("button")).toHaveLength(0)
-		})
+		expect(shouldShow(wrapper, target)).toBe(false)
 	})
 
 	it("stays invisible until the menu is positioned", async ({ expect }) => {

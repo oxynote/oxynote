@@ -12,7 +12,13 @@
 }
 
 (common) {
-	request_body {
+	@document_import path /core/api/documents/import
+	request_body @document_import {
+		max_size 101MB # must be higher than the import upload limit
+	}
+
+	@other not path /core/api/documents/import
+	request_body @other {
 		max_size 30MB # must be higher than file upload limit
 	}
 

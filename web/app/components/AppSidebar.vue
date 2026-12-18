@@ -1,5 +1,7 @@
 <script lang="ts" setup>
 import {
+	documentTreePath,
+	extractDocumentTreeElement,
 	processDocumentTree,
 	processTagTree,
 	type PlainActionFn,
@@ -29,7 +31,8 @@ const emit = defineEmits<{
 			| "toggle-variables"
 			| "toggle-search"
 			| "toggle-shortcuts"
-			| "toggle-settings",
+			| "toggle-settings"
+			| "open-import",
 	): void
 	(e: "open-settings", target: "org-members"): void
 	(e: "delete-document" | "duplicate-document", id: string): void
@@ -44,8 +47,9 @@ const { fetchDocumentTree, updateDocumentTree } = useDocumentAPI()
 const { fetchTagTree, updateTagTree, updateTagVisibility, unassignBranchTag } =
 	useTagAPI()
 const { fetchVariables } = useVariableAPI()
-const { fetchOrganization, safeSignOut, canRoleEdit, canRoleManage } =
-	useAuthSession()
+const { fetchOrganization, safeSignOut, canRoleManage } = useAuthSession()
+const { canManage } = useAccessAPI()
+const { refetchDocumentAccessRules } = useDocumentAccessAPI()
 const { fetchGitHubConnectionStatus, gitHubConfigured, fetchGitHubInstallURL } =
 	useGitHubAPI()
 const { fetchSlackConnectionStatus, slackConfigured, fetchSlackInstallURL } =
@@ -54,6 +58,7 @@ const { useFetchNotificationCount } = useNotificationAPI()
 const fetchNotificationCount = useFetchNotificationCount({ read: false })
 const editorStore = useEditorStore()
 const { openExternalLink } = useExternalLinks()
+const collapseOpen = useSidebarCollapseState()
 const {
 	spotlight,
 	shownSpotlight,
@@ -66,6 +71,8 @@ const wsState = useWebSocketStateStore()
 let unsubWsTreeChange: (() => void) | null | undefined = null
 let unsubWsTagTreeChange: (() => void) | null | undefined = null
 let unsubWsVariablesChange: (() => void) | null | undefined = null
+let unsubWsAccessChange: (() => void) | null | undefined = null
+let unsubWsDocumentAccessChange: (() => void) | null | undefined = null
 let initialLoadComplete = false
 
 const { toggleSidebar } = useSidebar()
@@ -82,9 +89,7 @@ useShortcut(SHORTCUT_ACTIONS.toggleVariables.keyboardKey, () => {
 	emit("toggle-variables")
 })
 useShortcut(SHORTCUT_ACTIONS.createNewDocument.keyboardKey, () => {
-	if (canRoleEdit.value) {
-		handleCreate({ parentId: null })
-	}
+	handleCreate({ parentId: null })
 })
 useShortcut(SHORTCUT_ACTIONS.toggleSettings.keyboardKey, () => {
 	toggleSettings()
@@ -112,6 +117,7 @@ interface Section {
 	onUpdateLocation?: (data: SidebarItemLocationUpdate) => void | Promise<void>
 }
 
+const canManageTags = canManage("tags")
 const sections = computed<Section[]>(() => {
 	const topSection: Section = {
 		id: "top",
@@ -123,23 +129,26 @@ const sections = computed<Section[]>(() => {
 		{
 			id: "workspace",
 			heading: t("sidebar.sections.main-workspace.heading"),
-			headingAction: canRoleEdit.value
-				? {
-						title: t("sidebar.sections.main-workspace.heading-action-title"),
-						icon: "lucide:plus",
-						shortcutTooltip: SHORTCUT_ACTIONS.createNewDocument,
-						fn: () => {
-							handleCreate({ parentId: null })
-						},
-					}
-				: undefined,
+			headingAction: {
+				title: t("sidebar.sections.main-workspace.heading-action-title"),
+				icon: "lucide:plus",
+				shortcutTooltip: SHORTCUT_ACTIONS.createNewDocument,
+				fn: () => {
+					handleCreate({ parentId: null })
+				},
+			},
 			items: processDocumentTree(
 				fetchDocumentTree.data.value ?? [],
 				editorStore.activeDocumentId,
 				t("sidebar.item-placeholder-name"),
 				fetchOrganization.data.value?.data?.name || "",
 				documentActions,
-				canRoleEdit.value,
+				openRestrictedDocument,
+				{
+					move: t("sidebar.errors.move-not-allowed"),
+					topLevel: t("sidebar.errors.move-to-top-level-not-allowed"),
+					target: t("sidebar.errors.move-target-not-allowed"),
+				},
 			),
 			isEmptyAfterLoad:
 				!fetchDocumentTree.data.value?.length &&
@@ -153,7 +162,8 @@ const sections = computed<Section[]>(() => {
 		fetchOrganization.data.value?.data?.name || "",
 		tagActions,
 		taggedDocumentActions,
-		canRoleEdit.value,
+		canManageTags.value,
+		openRestrictedDocument,
 	)
 
 	// the section stays as long as the organization has any tag at all: it
@@ -331,14 +341,40 @@ onMounted(() => {
 			void fetchVariables.refetch()
 		},
 	)
+	// a workspace role can change the access to any document, and the access
+	// panel shows cached rules as soon as it opens
+	unsubWsAccessChange = wsState.state?.subscribe(WS_ACCESS_CHANGE_TOPIC, () => {
+		void refetchDocumentAccessRules(null)
+	})
 })
 onUnmounted(() => {
 	unsubWsTreeChange?.()
 	unsubWsTagTreeChange?.()
 	unsubWsVariablesChange?.()
+	unsubWsAccessChange?.()
+	unsubWsDocumentAccessChange?.()
 })
 
 if (import.meta.client) {
+	watchImmediate(
+		() => editorStore.activeDocumentId,
+		(docId) => {
+			unsubWsDocumentAccessChange?.()
+			unsubWsDocumentAccessChange = null
+			if (!docId) {
+				return
+			}
+
+			unsubWsDocumentAccessChange = wsState.state?.subscribe(
+				makeWsDocumentAccessChangeTopic(docId),
+				() => {
+					void refetchDocumentAccessRules(docId)
+				},
+			)
+			// rules cached on an earlier visit missed the changes made since
+			void refetchDocumentAccessRules(docId)
+		},
+	)
 	watchImmediate(
 		() =>
 			sections.value.every(
@@ -371,37 +407,71 @@ function handleCreate(data: SidebarItemCreate) {
 	emit("create-document", data.parentId)
 }
 
-function documentActions(documentId: string): SidebarItemAction[] {
-	if (!canRoleEdit.value) {
-		return []
-	}
+// a copy lands next to the document, so duplicating needs the parent's
+// permission to add a page. Any member may add a top-level page.
+function documentActions(
+	elem: DocumentTreeElement,
+	parent: DocumentTreeElement | null,
+): SidebarItemAction[] {
+	const actions: SidebarItemAction[] = []
 
-	return [
-		{
+	if (!parent || documentPermissions(parent.role).canAddChildDocument) {
+		actions.push({
 			id: "duplicate-page",
 			name: t("sidebar.item-dropdown-menu-buttons.duplicate-page"),
 			icon: "mingcute:copy-2-line",
 			fn: () => {
-				emit("duplicate-document", documentId)
+				emit("duplicate-document", elem.id)
 			},
-		},
-		{
+		})
+	}
+
+	const permissions = documentPermissions(elem.role)
+	if (permissions.canAddChildDocument) {
+		actions.push({
 			id: "add-sub-page",
 			name: t("sidebar.item-dropdown-menu-buttons.add-sub-page"),
 			icon: "lucide:file-plus",
 			fn: () => {
-				emit("create-document", documentId)
+				emit("create-document", elem.id)
 			},
-		},
-		{
+		})
+	}
+
+	if (permissions.canDeleteDocument) {
+		actions.push({
 			id: "delete-page",
 			name: t("sidebar.item-dropdown-menu-buttons.delete-page"),
 			icon: "lucide:trash-2",
 			fn: () => {
-				emit("delete-document", documentId)
+				emit("delete-document", elem.id)
 			},
-		},
-	]
+		})
+	}
+
+	return actions
+}
+
+// a hidden document cannot be opened, so the closest document below it opens
+// instead, with the rows above that document open
+function openRestrictedDocument(documentId: string) {
+	const tree = fetchDocumentTree.data.value ?? []
+
+	const target = firstOpenableDocument(
+		extractDocumentTreeElement(tree, documentId)?.children ?? [],
+	)
+	if (!target) {
+		return
+	}
+
+	for (const elem of documentTreePath(tree, target.id).slice(0, -1)) {
+		collapseOpen.value[elem.id] = 1
+	}
+
+	const orgName = fetchOrganization.data.value?.data?.name || ""
+	void navigateTo(
+		`/${createNameSlug(orgName)}/${createNameSlugWithId(target.documentName, target.id)}`,
+	)
 }
 
 function handleTagVisibilityToggle(tag: TagTreeElement) {
@@ -437,9 +507,9 @@ function tagActions(tag: TagTreeElement): SidebarItemAction[] {
 		},
 	]
 
-	// hiding a tag changes only the reader's own sidebar, so a viewer keeps
-	// that one
-	return canRoleEdit.value
+	// hiding a tag changes only the reader's own sidebar, so a member who
+	// does not manage tags keeps that one
+	return canManageTags.value
 		? actions
 		: actions.filter((action) => action.id === "hide-tag")
 }
@@ -449,10 +519,6 @@ function taggedDocumentActions(
 	defaultBranchId: string,
 	tagId: string,
 ): SidebarItemAction[] {
-	if (!canRoleEdit.value) {
-		return []
-	}
-
 	return [
 		{
 			id: "remove-tag",
@@ -499,7 +565,16 @@ async function handleDocumentLocationUpdate(data: SidebarItemLocationUpdate) {
 			insertBeforeId: data.insertBeforeId,
 		})
 	} catch (err) {
-		showRequestErrorToast(err, t("sidebar.errors.update-tree-failed"))
+		// a move that races a change to the document's access is refused
+		const code = (err as { data?: { code?: unknown } | null }).data?.code
+
+		showRequestErrorToast(
+			err,
+			t("sidebar.errors.update-tree-failed"),
+			code === DOCUMENT_ACCESS_RULES_CHANGED_CODE
+				? t("sidebar.errors.move-rules-changed")
+				: undefined,
+		)
 	}
 }
 
@@ -559,6 +634,7 @@ async function installSlack() {
 							@create-new-item="handleCreate({ parentId: null })"
 							@log-out="handleLogout"
 							@open-settings="toggleSettings"
+							@open-import="emit('open-import')"
 						/>
 					</ShadcnUiSidebarMenu>
 				</ShadcnUiSidebarHeader>

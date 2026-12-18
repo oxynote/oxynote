@@ -110,7 +110,7 @@ func Test_Connected(t *testing.T) {
 
 			var fetchCalls int
 
-			res, err := Connected(context.Background(), c.Configured, func(_ context.Context) error {
+			res, err := Connected(t.Context(), c.Configured, func(_ context.Context) error {
 				fetchCalls++
 
 				return c.FetchErr

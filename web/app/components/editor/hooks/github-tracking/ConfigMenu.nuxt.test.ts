@@ -27,6 +27,9 @@ import {
 	clearTeleportedOverlays,
 	emitFrom,
 	emitFromNth,
+	seedAuthOrganization,
+	seedAuthSession,
+	seedDocumentRole,
 	settleMutations,
 	t,
 	WAIT_FOR_OPTIONS,
@@ -112,6 +115,7 @@ describe("<GitHubTrackingConfigMenu>", { concurrent: false }, () => {
 		clearQueryCache()
 		vi.mocked(toast.custom).mockReset()
 		useEditorStore().updateActiveDocumentId(DOCUMENT_ID)
+		seedDocumentRole(DOCUMENT_ID, "admin")
 		useEditorStore().updateActiveBranchId(BRANCH_ID)
 		useEditorStore().setReviewableDiffActive(false)
 		useEditorStore().setActiveBranchProtected(false)
@@ -211,6 +215,27 @@ describe("<GitHubTrackingConfigMenu>", { concurrent: false }, () => {
 		expect(wrapper.findComponent(ConfigMenu).emitted("open-settings")).toEqual([
 			["github"],
 		])
+	})
+
+	it("asks a member who is no owner to have an owner connect github", async ({
+		expect,
+	}) => {
+		seedAuthSession({ id: "u1" })
+		seedAuthOrganization({ members: [{ userId: "u1", role: "member" }] })
+		mockGitHub({ connected: false })
+		await mountMenu()
+		await openHookSubMenu(t(TITLE))
+
+		await vi.waitFor(() => {
+			expect(hookNotice().textContent).toBe(
+				t("editor.hooks.github-tracking.not-connected.non-owner"),
+			)
+		}, WAIT_FOR_OPTIONS)
+		expect
+			.soft(hookNotice().textContent)
+			.not.toContain(
+				t("editor.hooks.github-tracking.not-connected.placeholder"),
+			)
 	})
 
 	it("warns that a hook lost its github connection", async ({ expect }) => {

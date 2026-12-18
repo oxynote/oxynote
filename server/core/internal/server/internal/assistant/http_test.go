@@ -2,7 +2,6 @@ package assistant
 
 import (
 	"context"
-	"database/sql"
 	"io"
 	"log/slog"
 	"net/http"
@@ -31,7 +30,7 @@ func TestMain(m *testing.M) {
 func dial(t *testing.T, srv *httptest.Server) *websocket.Conn {
 	t.Helper()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
 	conn, resp, err := websocket.Dial(ctx, srv.URL, &websocket.DialOptions{
@@ -50,13 +49,13 @@ func Test_NewHandler(t *testing.T) {
 	t.Parallel()
 
 	man := &ManagerMock{}
-	db := &DBMock{}
+	am := &RoleCheckerMock{}
 
-	hdl := NewHandler(slog.New(slog.DiscardHandler), db, man, websocket.AcceptOptions{InsecureSkipVerify: true})
+	hdl := NewHandler(slog.New(slog.DiscardHandler), am, man, websocket.AcceptOptions{InsecureSkipVerify: true})
 	require.NotNil(t, hdl)
 	assert.NotNil(t, hdl.log)
 	assert.True(t, hdl.acceptOpts.InsecureSkipVerify)
-	assert.Same(t, db, hdl.db)
+	assert.Same(t, am, hdl.access)
 	assert.Same(t, man, hdl.assistant)
 }
 
@@ -66,9 +65,8 @@ func Test_Handler_HandleChat(t *testing.T) {
 	type tcase struct {
 		Man *ManagerMock
 
-		// Role is the role the member holds; RoleErr fails its lookup.
-		// RoleCalls is the number of role lookups.
-		Role      org.Role
+		// RoleErr fails the membership check. RoleCalls is the number of
+		// membership checks.
 		RoleErr   error
 		RoleCalls int
 
@@ -100,7 +98,7 @@ func Test_Handler_HandleChat(t *testing.T) {
 				assert.JSONEq(t, `{"code":"account.not_authenticated","message":"not authenticated"}`, rec.Body.String())
 			},
 		},
-		"Error returned by DB.FetchOrganizationMemberRole": {
+		"Error returned by RoleChecker.AllowsRole": {
 			Man:       &ManagerMock{},
 			RoleErr:   assert.AnError,
 			RoleCalls: 1,
@@ -111,24 +109,23 @@ func Test_Handler_HandleChat(t *testing.T) {
 		},
 		"User is no longer a member": {
 			Man:       &ManagerMock{},
-			RoleErr:   sql.ErrNoRows,
+			RoleErr:   org.ErrForbidden,
 			RoleCalls: 1,
 			Resp: func(t *testing.T, rec *httptest.ResponseRecorder) {
 				assert.Equal(t, http.StatusForbidden, rec.Code)
 				assert.JSONEq(t, `{"code":"member.forbidden","message":"forbidden"}`, rec.Body.String())
 			},
 		},
-		"Viewer chats with their role": {
+		"Member chats": {
 			Man: &ManagerMock{
-				ChatFunc: func(context.Context, string, string, org.Role, protocol.SessionConn) error {
+				ChatFunc: func(context.Context, string, string, protocol.SessionConn) error {
 					return nil
 				},
 			},
-			Role:      org.RoleViewer,
 			RoleCalls: 1,
 			Chats:     1,
 			Client: func(t *testing.T, conn *websocket.Conn) {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 				defer cancel()
 
 				_, _, err := conn.Read(ctx)
@@ -138,7 +135,6 @@ func Test_Handler_HandleChat(t *testing.T) {
 		},
 		"Websocket upgrade failure": {
 			Man:       &ManagerMock{},
-			Role:      org.RoleEditor,
 			RoleCalls: 1,
 			Resp: func(t *testing.T, rec *httptest.ResponseRecorder) {
 				// a plain GET without upgrade headers cannot be accepted.
@@ -147,17 +143,16 @@ func Test_Handler_HandleChat(t *testing.T) {
 		},
 		"Error returned by Manager.Chat": {
 			Man: &ManagerMock{
-				ChatFunc: func(context.Context, string, string, org.Role, protocol.SessionConn) error {
+				ChatFunc: func(context.Context, string, string, protocol.SessionConn) error {
 					return assert.AnError
 				},
 			},
-			Role:      org.RoleEditor,
 			RoleCalls: 1,
 			Chats:     1,
 			Client: func(t *testing.T, conn *websocket.Conn) {
 				defer conn.Close(websocket.StatusNormalClosure, "") //nolint:errcheck // already closed by the server
 
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 				defer cancel()
 
 				// a failed chat closes the socket with an internal error status.
@@ -173,7 +168,7 @@ func Test_Handler_HandleChat(t *testing.T) {
 
 			return tcase{
 				Man: &ManagerMock{
-					ChatFunc: func(ctx context.Context, _, _ string, _ org.Role, conn protocol.SessionConn) error {
+					ChatFunc: func(ctx context.Context, _, _ string, conn protocol.SessionConn) error {
 						msg, err := conn.Read(ctx)
 						if err != nil {
 							return err
@@ -187,11 +182,10 @@ func Test_Handler_HandleChat(t *testing.T) {
 						return nil
 					},
 				},
-				Role:      org.RoleEditor,
 				RoleCalls: 1,
 				Chats:     1,
 				Client: func(t *testing.T, conn *websocket.Conn) {
-					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 					defer cancel()
 
 					require.NoError(t, conn.Write(ctx, websocket.MessageText, []byte(`{"type":"hello"}`)))
@@ -213,14 +207,13 @@ func Test_Handler_HandleChat(t *testing.T) {
 
 			return tcase{
 				Man: &ManagerMock{
-					ChatFunc: func(ctx context.Context, _, _ string, _ org.Role, conn protocol.SessionConn) error {
+					ChatFunc: func(ctx context.Context, _, _ string, conn protocol.SessionConn) error {
 						_, err := conn.Read(ctx)
 						readErrs <- err
 
 						return nil
 					},
 				},
-				Role:      org.RoleEditor,
 				RoleCalls: 1,
 				Chats:     1,
 				Client: func(t *testing.T, conn *websocket.Conn) {
@@ -241,15 +234,15 @@ func Test_Handler_HandleChat(t *testing.T) {
 				c.Man.ConfiguredFunc = func() bool { return true }
 			}
 
-			db := &DBMock{
-				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (org.Role, error) {
-					return c.Role, c.RoleErr
+			am := &RoleCheckerMock{
+				AllowsRoleFunc: func(context.Context, string, string, org.Role) error {
+					return c.RoleErr
 				},
 			}
 
 			hdl := &Handler{
 				log:        slog.New(slog.DiscardHandler),
-				db:         db,
+				access:     am,
 				assistant:  c.Man,
 				acceptOpts: websocket.AcceptOptions{InsecureSkipVerify: true},
 			}
@@ -282,7 +275,15 @@ func Test_Handler_HandleChat(t *testing.T) {
 			}
 
 			assert.Len(t, c.Man.ConfiguredCalls(), 1)
-			assert.Len(t, db.FetchOrganizationMemberRoleCalls(), c.RoleCalls)
+
+			calls := am.AllowsRoleCalls()
+			require.Len(t, calls, c.RoleCalls)
+
+			for _, call := range calls {
+				assert.Equal(t, "u1", call.UserID)
+				assert.Equal(t, "org1", call.OrganizationID)
+				assert.Equal(t, org.RoleMember, call.Least)
+			}
 
 			ff := c.Man.ChatCalls()
 			require.Len(t, ff, c.Chats)
@@ -293,7 +294,6 @@ func Test_Handler_HandleChat(t *testing.T) {
 
 			assert.Equal(t, "org1", ff[0].OrgID)
 			assert.Equal(t, "u1", ff[0].UserID)
-			assert.Equal(t, c.Role, ff[0].Role)
 			assert.NotNil(t, ff[0].Conn)
 		})
 	}
@@ -310,7 +310,7 @@ func Test_wsConn_Read(t *testing.T) {
 	}{
 		"Client message is returned": {
 			Do: func(t *testing.T, conn *websocket.Conn) {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 				defer cancel()
 
 				require.NoError(t, conn.Write(ctx, websocket.MessageText, []byte(`{"a":1}`)))
@@ -386,7 +386,7 @@ func Test_wsConn_Read(t *testing.T) {
 			resCh := make(chan readResult, 1)
 
 			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 				defer cancel()
 
 				data, err := wc.Read(ctx)
@@ -425,7 +425,7 @@ func Test_wsConn_WriteJSON(t *testing.T) {
 	}{
 		"Concurrent writes all arrive intact": {
 			Do: func(t *testing.T, wc *wsConn, conn *websocket.Conn) {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 				defer cancel()
 
 				var wg sync.WaitGroup
@@ -460,7 +460,7 @@ func Test_wsConn_WriteJSON(t *testing.T) {
 				// callback, which is what ends the chat loop above it.
 				require.NoError(t, wc.conn.CloseNow())
 
-				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 				defer cancel()
 
 				wc.WriteJSON(ctx, struct{}{})

@@ -24,6 +24,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/assistant/persist"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/protocol"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
@@ -37,22 +38,34 @@ import (
 var ErrNotConfigured = errutil.New(http.StatusConflict, "assistant.not_configured", "assistant is not configured")
 
 // _sessionExpiration is how long an idle conversation is retained.
-// Conversations resume from this history, and a turn paused on a
-// confirmation resumes from its checkpoint, for this long.
+// Conversations resume from this history for this long.
 const _sessionExpiration = time.Hour * 24 * 7
+
+// _confirmExpiration is how long a write waits for the user's approval.
+// The write is built again on approval, from a base that expires
+// _baseExpiration after the caller's last read or write. A short wait
+// makes an expired base rare, but not impossible.
+const _confirmExpiration = 5 * time.Minute
+
+// _baseExpiration is how long a caller's base of a branch is kept. Each
+// read and write starts it again.
+const _baseExpiration = 15 * time.Minute
 
 // Manager holds dependencies shared across assistant sessions.
 type Manager struct {
-	log         *slog.Logger
-	db          tools.DB
-	search      tools.Searcher
-	searchQueue tools.SearchQueue
-	runners     tools.DataSourceRunners
-	model       model.ToolCallingChatModel
-	summary     model.ToolCallingChatModel
-	applier     tools.EditApplier
-	tree        tools.TreeNotifier
-	tags        tools.TagNotifier
+	log            *slog.Logger
+	db             tools.DB
+	access         tools.AccessManager
+	search         tools.Searcher
+	searchQueue    tools.SearchQueue
+	runners        tools.DataSourceRunners
+	model          model.ToolCallingChatModel
+	summary        model.ToolCallingChatModel
+	applier        tools.EditApplier
+	realtime       tools.ConnectionResetter
+	tree           tools.TreeNotifier
+	tags           tools.TagNotifier
+	documentAccess tools.AccessNotifier
 
 	githubMan       *github.Manager
 	webchangeClient *webchange.Client
@@ -63,6 +76,10 @@ type Manager struct {
 	checkpoints *persist.Checkpoints
 	pendings    *persist.Pendings
 	offload     *persist.Offload
+
+	// bases holds each caller's base of a branch. It stays in process,
+	// since the search index already pins a deployment to one core.
+	bases tools.BaseStore
 
 	// stores holds the conversation stores themselves, which the
 	// persist types above wrap. Start runs the background maintenance
@@ -96,11 +113,13 @@ type Manager struct {
 func NewManager(
 	log *slog.Logger,
 	db tools.DB,
+	accessMan tools.AccessManager,
 	pool *redis.Pool,
 	chatModel model.ToolCallingChatModel,
 	summaryModel model.ToolCallingChatModel,
 	fc metricutil.Factory,
 	editClient tools.EditApplier,
+	realtime tools.ConnectionResetter,
 	searcher tools.Searcher,
 	searchQueue tools.SearchQueue,
 	runners tools.DataSourceRunners,
@@ -129,22 +148,26 @@ func NewManager(
 	if pool != nil {
 		blobs = redkit.NewBytesStore(pool, _sessionExpiration)
 		history = redkit.NewValueStore[[]*schema.Message](pool, _sessionExpiration)
-		pendings = redkit.NewValueStore[persist.PendingConfirm](pool, _sessionExpiration)
+		pendings = redkit.NewValueStore[persist.PendingConfirm](pool, _confirmExpiration)
 	} else {
 		blobs = memkit.NewBytesStore(_sessionExpiration, 0)
 		history = memkit.NewValueStore[[]*schema.Message](_sessionExpiration)
-		pendings = memkit.NewValueStore[persist.PendingConfirm](_sessionExpiration)
+		pendings = memkit.NewValueStore[persist.PendingConfirm](_confirmExpiration)
 	}
+
+	bases := memkit.NewValueStore[document.RootBlock](_baseExpiration)
 
 	m := &Manager{
 		log:         log,
 		db:          db,
+		access:      accessMan,
 		search:      searcher,
 		searchQueue: searchQueue,
 		runners:     runners,
 		model:       chatModel,
 		summary:     summaryModel,
 		applier:     editClient,
+		realtime:    realtime,
 
 		githubMan:       githubMan,
 		webchangeClient: webchangeClient,
@@ -155,8 +178,9 @@ func NewManager(
 		checkpoints: persist.NewCheckpoints(log, blobs),
 		pendings:    persist.NewPendings(log, pendings),
 		offload:     persist.NewOffload(blobs),
+		bases:       bases,
 
-		stores: []persist.Starter{blobs, history, pendings},
+		stores: []persist.Starter{blobs, history, pendings, bases},
 
 		loadToolsOnRequest: loadToolsOnRequest,
 
@@ -205,14 +229,22 @@ func (m *Manager) SetTagNotifier(tags tools.TagNotifier) {
 	m.tags = tags
 }
 
+// SetAccessNotifier wires the notifier a move uses to tell clients
+// that the moved document's access changed. Like SetTreeNotifier,
+// call it once during startup, before serving traffic.
+func (m *Manager) SetAccessNotifier(documentAccess tools.AccessNotifier) {
+	m.documentAccess = documentAccess
+}
+
 // ToolSet builds the tool registry for one organization and the actor
 // working in it from the manager's shared wiring. The MCP surface uses it
 // to serve the same tools the assistant's sessions get, scoped the same
-// way. The registry holds only the tools the given role may call.
-func (m *Manager) ToolSet(orgID string, actor activity.Actor, role org.Role) *tools.Set {
+// way.
+func (m *Manager) ToolSet(orgID string, actor activity.Actor) *tools.Set {
 	return tools.New(tools.NewDeps(
 		m.log,
 		m.db,
+		m.access,
 		m.search,
 		m.searchQueue,
 		m.runners,
@@ -221,12 +253,15 @@ func (m *Manager) ToolSet(orgID string, actor activity.Actor, role org.Role) *to
 		m.hookMan,
 		m.variableMan,
 		m.applier,
+		m.realtime,
 		m.tree,
 		m.tags,
+		m.documentAccess,
 		m.offload,
+		m.bases,
 		orgID,
 		actor,
-	), role)
+	))
 }
 
 // claimTurn claims the conversation key for one turn, reporting whether
@@ -256,10 +291,9 @@ func (m *Manager) releaseTurn(key string) {
 // Chat runs an assistant chat over the connection for the organisation
 // and user. It reads messages until the connection closes: io.EOF
 // returns nil, any other failure is returned. The client names the open
-// document with set_active_document right after connecting. The chat
-// gets only the tools the given role may call.
-func (m *Manager) Chat(ctx context.Context, orgID, userID string, role org.Role, conn protocol.SessionConn) error {
-	s, err := m.newSession(ctx, orgID, userID, role, conn)
+// document with set_active_document right after connecting.
+func (m *Manager) Chat(ctx context.Context, orgID, userID string, conn protocol.SessionConn) error {
+	s, err := m.newSession(ctx, orgID, userID, conn)
 	if err != nil {
 		return err
 	}

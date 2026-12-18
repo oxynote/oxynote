@@ -19,7 +19,7 @@ const cannotHover = useMediaQuery("(hover: none)")
 		<ShadcnUiTooltipTrigger as="span" class="flex" tabindex="0">
 			<slot />
 		</ShadcnUiTooltipTrigger>
-		<ShadcnUiTooltipContent side="bottom">
+		<ShadcnUiTooltipContent side="bottom" class="max-w-64">
 			{{ props.reason }}
 		</ShadcnUiTooltipContent>
 	</ShadcnUiTooltip>

@@ -2,6 +2,16 @@
 // an action. Other 403s are each caller's to explain.
 export const ROLE_REFUSAL_CODE = "member.forbidden"
 
+// the code core answers a 403 with when the member does not manage a
+// resource, such as tags.
+export const RESOURCE_REFUSAL_CODE = "resource_access.forbidden"
+
+// the codes core answers a 403 with when the member's role on a document does
+// not allow an action, and when they may not delete every document below one.
+export const DOCUMENT_ROLE_REFUSAL_CODE = "document_access.insufficient_role"
+export const DOCUMENT_SUBTREE_REFUSAL_CODE =
+	"document_access.restricted_subtree"
+
 export interface AuthError {
 	message?: string | undefined
 	status: number
@@ -84,13 +94,18 @@ export function postEmailVerificationUrl(
 	return `${baseUrl || ""}/verify-email?new=${encodeURIComponent(email)}`
 }
 
-// the api client has already shown a role refusal, so a caller skips its
-// own error toast for it.
+// the api client has already shown a refusal by the workspace or document role,
+// so a caller skips its own error toast for it.
 export function isRoleRefusal(error: unknown): boolean {
 	const { statusCode, data } = (error ?? {}) as {
 		statusCode?: unknown
 		data?: { code?: unknown } | null
 	}
 
-	return statusCode === 403 && data?.code === ROLE_REFUSAL_CODE
+	return (
+		statusCode === 403 &&
+		(data?.code === ROLE_REFUSAL_CODE ||
+			data?.code === DOCUMENT_ROLE_REFUSAL_CODE ||
+			data?.code === DOCUMENT_SUBTREE_REFUSAL_CODE)
+	)
 }

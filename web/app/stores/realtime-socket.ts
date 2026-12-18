@@ -41,6 +41,18 @@ export const useRealtimeSocketStore = defineStore("realtime-socket", () => {
 		return socket
 	}
 
+	// reconnect opens a new connection for the documents the service
+	// refused. The refusal leaves the connection open, so nothing else
+	// brings them back. An empty id keeps the one the socket has.
+	function reconnect(sessionId: string): void {
+		if (!socket) {
+			return
+		}
+
+		socketSessionId = sessionId || socketSessionId
+		socket.webSocket?.close()
+	}
+
 	// release closes the socket once no document has used it for a while.
 	function release(): void {
 		if (!socket || socket.configuration.providerMap.size > 0) {
@@ -55,5 +67,5 @@ export const useRealtimeSocketStore = defineStore("realtime-socket", () => {
 		}, IDLE_CLOSE_MS)
 	}
 
-	return { socketFor, release }
+	return { socketFor, reconnect, release }
 })

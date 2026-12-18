@@ -69,6 +69,42 @@ describe("useRealtimeSocketStore", () => {
 		})
 	})
 
+	describe("reconnect", () => {
+		it("closes the connection and keeps the socket", ({ expect }) => {
+			const store = useRealtimeSocketStore(createPinia())
+			const socket = store.socketFor(URL, "session-1")
+			store.reconnect("session-1")
+
+			expect(fake(socket).webSocket.closed).toBe(1)
+			expect(fake(socket).destroyed).toBe(false)
+		})
+
+		it("takes the session the new connection opens under", ({ expect }) => {
+			const store = useRealtimeSocketStore(createPinia())
+			const socket = store.socketFor(URL, "session-1")
+			store.reconnect("session-2")
+			store.socketFor(URL, "session-2")
+
+			expect(fake(socket).webSocket.closed).toBe(1)
+		})
+
+		it("keeps its session when the session id is missing", ({ expect }) => {
+			const store = useRealtimeSocketStore(createPinia())
+			const socket = store.socketFor(URL, "session-1")
+			store.reconnect("")
+			store.socketFor(URL, "session-1")
+
+			expect(fake(socket).webSocket.closed).toBe(1)
+		})
+
+		it("does nothing before a socket is open", ({ expect }) => {
+			const store = useRealtimeSocketStore(createPinia())
+			store.reconnect("session-1")
+
+			expect(store.socketFor(URL, "session-1")).toBeDefined()
+		})
+	})
+
 	describe("release", { concurrent: false }, () => {
 		beforeEach(() => {
 			vi.useFakeTimers()

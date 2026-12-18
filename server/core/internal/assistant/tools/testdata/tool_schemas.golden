@@ -390,7 +390,7 @@
     "name": "delete_variable_group"
   },
   "get_data_source_metadata": {
-    "desc": "Describe what a data source holds. Prometheus and VictoriaMetrics give each metric with its type, help and unit. Loki gives the labels its logs carried over the last hour and VictoriaLogs all their fields, and list_log_fields with a query finds the rest. SQL gives {default_schema, tables: {table: [columns]}}. Read it before writing a query, so the names in it are real.",
+    "desc": "Describe what a data source holds. Prometheus and VictoriaMetrics give each metric with its type, help and unit. Loki gives the labels its logs carried over the last hour, and list_log_fields with a query finds the rest. VictoriaLogs and OpenSearch give every field. SQL gives {default_schema, tables: {table: [columns]}}. Read it before writing a query, so the names in it are real.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {
@@ -407,7 +407,7 @@
     "name": "get_data_source_metadata"
   },
   "get_document": {
-    "desc": "Read one document on one branch: its name, icon, parent_id, updated_at, its branches as [{id, name, protected, default, updated_at}], the tags on this branch, and content. content is its blocks as XML, one element per block with its id, in the format insert_blocks describes. Read a document this way before editing it.",
+    "desc": "Read one document on one branch: its name, icon, parent_id, updated_at, your role on it as list_documents gives it, its branches as [{id, name, protected, default, updated_at}], the tags on this branch, and content. content is its blocks as XML, one element per block with its id, in the format insert_blocks describes. Read a document this way before editing it.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {
@@ -442,7 +442,7 @@
           "type": "string"
         },
         "content": {
-          "description": "The blocks as XML, one element per block, with all text inside an element such as \u003cp\u003e.\n- \u003cp\u003e holds text with inline marks. \u003ch1\u003e to \u003ch3\u003e hold plain text.\n- \u003cul\u003e and \u003col start\u003e hold \u003cli\u003e, and \u003ctasks\u003e holds \u003ctask checked\u003e. An entry holds its text, then any blocks nested under it.\n- \u003cblockquote\u003e and \u003ccallout icon\u003e hold blocks. A callout's icon takes the ids create_document's icon does.\n- \u003cpre language\u003e holds raw code. It takes a title only in a split_doc's \u003cright\u003e.\n- \u003cmermaid\u003e holds raw source. Mermaid ends a gantt task name or timeline period at its first colon, so write a colon inside one as #58;, never as \u0026#58;.\n- \u003chr/\u003e, \u003cimg src alt title width/\u003e and \u003cfigma src width height/\u003e are empty.\n- \u003cgrid\u003e sits at the top level and holds \u003cmetrics\u003e (a chart) and \u003clogs\u003e in the order the grid shows them, each a JSON object of attributes. A row fits 3 compact, 2 standard or 1 wide, never a standard beside a compact. Fill every row. A tall block spans two rows, and the blocks after it fill the space beside it. get_document shows three read-only attributes on each block: row and column, counted from 0 on 24 columns, and stack, its place in the one-column order of narrow pages. A \u003cgrid\u003e holds no text, so text about the charts, when there is some, goes in a block before it.\n- \u003csplit_doc inversed\u003e holds \u003cleft\u003e then \u003cright\u003e. \u003cleft\u003e has an \u003ch1\u003e, then \u003cp\u003e, lists or \u003ccallout\u003e, then any \u003cparams header\u003e of \u003cparam name type\u003edescription\u003c/param\u003e. \u003cright\u003e holds a titled \u003cpre\u003e, a \u003cmetrics\u003e or a \u003cmermaid\u003e.\nInline text takes \u003cb\u003e, \u003ci\u003e, \u003cu\u003e, \u003cs\u003e, \u003ccode\u003e and \u003ca href\u003e. Outside \u003cpre\u003e, \u003cmermaid\u003e, \u003cmetrics\u003e and \u003clogs\u003e, write \u0026 as \u0026amp; and \u003c as \u0026lt;. Inside them content is raw, but raw content with no \u003c at all is decoded as escaped text, so write a literal \u0026lt; there as \u0026amp;lt;.\nA metric block's attributes: dataSourceId (an id from list_data_sources), queries ([{name, query, legendFormat}], PromQL or SQL as the data source takes), height (standard|tall), refreshInterval ($metric_refresh|5s|10s|30s|1m|5m|15m|30m|1h|2h|1d), simulationPreset (cpu_usage|memory_usage|disk_usage|http_requests|http_latency|error_rate), timeRange ($metric_range|last_5_minutes|last_15_minutes|last_30_minutes|last_1_hour|last_3_hours|last_6_hours|last_12_hours|last_24_hours|last_2_days|last_7_days|last_30_days|last_90_days|last_6_months|last_1_year|last_2_years|last_5_years|today|yesterday|today_so_far|this_week|this_week_so_far|this_month|this_month_so_far|this_year|this_year_so_far|previous_week|previous_month|previous_year), unitType (custom|nanoseconds|microseconds|milliseconds|seconds|minutes|hours|days|bytes|kilobytes|megabytes|gigabytes|terabytes|bits|kilobits|megabits|gigabits|terabits|percent0to100|percent0to1), visualizationType (line_chart|bar_chart|gauge_chart), width (compact|standard|wide). It may also hold title, unitCustom (the label when unitType is custom), decimals, thresholds ([{value, label, color}]), baseThresholdColor, axisBoundsMin and axisBoundsMax. A threshold colour and baseThresholdColor are one of red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink. timeRange and refreshInterval default to $metric_range and $metric_refresh, the built-in variables each user sets. Give a preset only to pin one chart, and the reference to unpin it.\nA log block's attributes: dataSourceId, queries ([{name, query}]), timeRange, refreshInterval, width and height as a metric block's, order (desc|asc), timestampFormat (none|readable|readable_milli|readable_nano|readable_time|readable_time_milli|readable_time_nano|numeric|numeric_milli|numeric_nano|numeric_time|numeric_time_milli|numeric_time_nano). It may also hold title. order sorts the logs by time, and desc shows the newest first.",
+          "description": "The blocks as XML, one element per block, with all text inside an element such as \u003cp\u003e.\n- \u003cp\u003e holds text with inline marks. \u003ch1\u003e to \u003ch3\u003e hold plain text.\n- \u003cul\u003e and \u003col start\u003e hold \u003cli\u003e, and \u003ctasks\u003e holds \u003ctask checked\u003e. An entry holds its text, then any blocks nested under it.\n- \u003cblockquote\u003e and \u003ccallout icon\u003e hold blocks. A callout's icon takes the ids create_document's icon does.\n- \u003ctable\u003e holds \u003ctr\u003e of \u003ctd\u003e, the first \u003ctr\u003e its header. A cell holds text or \u003cp\u003e lines. align (center|right) on a header cell aligns its column.\n- \u003cpre language\u003e holds raw code. It takes a title only in a split_doc's \u003cright\u003e.\n- \u003cmermaid\u003e holds raw source. Mermaid ends a gantt task name or timeline period at its first colon, so write a colon inside one as #58;, never as \u0026#58;.\n- \u003chr/\u003e, \u003cimg src alt title width/\u003e and \u003cfigma src width height/\u003e are empty.\n- \u003cgrid\u003e sits at the top level and holds \u003cmetrics\u003e (a chart) and \u003clogs\u003e in the order the grid shows them, each a JSON object of attributes. A row fits 3 compact, 2 standard or 1 wide, never a standard beside a compact. Fill every row. A tall block spans two rows, and the blocks after it fill the space beside it. get_document shows three read-only attributes on each block: row and column, counted from 0 on 24 columns, and stack, its place in the one-column order of narrow pages. A \u003cgrid\u003e holds no text, so text about the charts, when there is some, goes in a block before it.\n- \u003csplit_doc inversed\u003e holds \u003cleft\u003e then \u003cright\u003e. \u003cleft\u003e has an \u003ch1\u003e, then \u003cp\u003e, lists or \u003ccallout\u003e, then any \u003cparams header\u003e of \u003cparam name type\u003edescription\u003c/param\u003e. \u003cright\u003e holds a titled \u003cpre\u003e, a \u003cmetrics\u003e or a \u003cmermaid\u003e.\nInline text takes \u003cb\u003e, \u003ci\u003e, \u003cu\u003e, \u003cs\u003e, \u003ccode\u003e and \u003ca href\u003e. Outside \u003cpre\u003e, \u003cmermaid\u003e, \u003cmetrics\u003e and \u003clogs\u003e, write \u0026 as \u0026amp; and \u003c as \u0026lt;. Inside them content is raw, but raw content with no \u003c at all is decoded as escaped text, so write a literal \u0026lt; there as \u0026amp;lt;.\nA metric block's attributes: dataSourceId (an id from list_data_sources), queries ([{name, query, legendFormat}], PromQL or SQL as the data source takes), height (standard|tall), refreshInterval ($metric_refresh|5s|10s|30s|1m|5m|15m|30m|1h|2h|1d), simulationPreset (cpu_usage|memory_usage|disk_usage|http_requests|http_latency|error_rate), timeRange ($metric_range|last_5_minutes|last_15_minutes|last_30_minutes|last_1_hour|last_3_hours|last_6_hours|last_12_hours|last_24_hours|last_2_days|last_7_days|last_30_days|last_90_days|last_6_months|last_1_year|last_2_years|last_5_years|today|yesterday|today_so_far|this_week|this_week_so_far|this_month|this_month_so_far|this_year|this_year_so_far|previous_week|previous_month|previous_year), unitType (custom|nanoseconds|microseconds|milliseconds|seconds|minutes|hours|days|bytes|kilobytes|megabytes|gigabytes|terabytes|bits|kilobits|megabits|gigabits|terabits|percent0to100|percent0to1), visualizationType (line_chart|bar_chart|gauge_chart), width (compact|standard|wide). It may also hold title, unitCustom (the label when unitType is custom), decimals, thresholds ([{value, label, color}]), baseThresholdColor, axisBoundsMin and axisBoundsMax. A threshold colour and baseThresholdColor are one of red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink. timeRange and refreshInterval default to $metric_range and $metric_refresh, the built-in variables each user sets. Give a preset only to pin one chart, and the reference to unpin it.\nA log block's attributes: dataSourceId, queries ([{name, query}]), timeRange, refreshInterval, width and height as a metric block's, order (desc|asc), timestampFormat (none|readable|readable_milli|readable_nano|readable_time|readable_time_milli|readable_time_nano|numeric|numeric_milli|numeric_nano|numeric_time|numeric_time_milli|numeric_time_nano). It may also hold title. order sorts the logs by time, and desc shows the newest first.",
           "type": "string"
         },
         "document_id": {
@@ -477,7 +477,7 @@
     "name": "insert_blocks"
   },
   "list_data_sources": {
-    "desc": "List the organisation's data sources as {id, name, type, status}. type is prometheus, victoriametrics, loki, victorialogs, postgresql, supabase, mariadb or mysql. It decides the query language and which tools serve it, and loki and victorialogs hold logs. Start here, since the other data source tools take an id from this list.",
+    "desc": "List the organisation's data sources as {id, name, type, status}. type is prometheus, victoriametrics, loki, victorialogs, opensearch, postgresql, supabase, mariadb or mysql. It decides the query language and which tools serve it, and loki, victorialogs and opensearch hold logs. Start here, since the other data source tools take an id from this list.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {},
@@ -486,7 +486,7 @@
     "name": "list_data_sources"
   },
   "list_documents": {
-    "desc": "List the organisation's documents as a tree of {id, name, branches: [{id, name, protected, default}], children}. To find a document by title or content, use search_documents instead.",
+    "desc": "List the organisation's documents as a tree of {id, name, role, branches: [{id, name, protected, default}], children}. role is yours on the document: viewer reads, editor also writes, admin also moves it. A hidden document is listed with its name but no branches, only to place the ones under it. To find a document by title or content, use search_documents instead.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {
@@ -522,7 +522,7 @@
     "name": "list_hooks"
   },
   "list_log_fields": {
-    "desc": "List the field names the logs of a Loki or VictoriaLogs data source carry. With field, it lists that field's values instead, counted when the source counts them. Without query Loki gives only labels and their values. A query narrows either list to the logs it matches and adds their other fields. Use it to find what a log query should filter on. In LogsQL, filter a field as level:=\"error\". In LogQL, a filter on a field parsed from a log needs a parser stage first: | json for JSON logs, | logfmt for key=value logs. detected_level and other structured metadata need no parser, but they are not labels, so filter them after the selector, as in | detected_level=\"error\".",
+    "desc": "List the field names the logs of a Loki, VictoriaLogs or OpenSearch data source carry. With field, it lists that field's values instead, counted when the source counts them. Without query Loki gives only labels and their values. A query narrows the values to the logs it matches. On Loki and VictoriaLogs it also narrows the names and adds their other fields. Use it to find what a log query should filter on. Filter a field as level:=\"error\" in LogsQL and as level:error in Lucene, where bare words search the message. In LogQL, a filter on a field parsed from a log needs a parser stage first: | json for JSON logs, | logfmt for key=value logs. detected_level and other structured metadata need no parser, but they are not labels, so filter them after the selector, as in | detected_level=\"error\".",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {
@@ -539,7 +539,7 @@
           "type": "string"
         },
         "query": {
-          "description": "A LogQL query, such as {app=\"api\"}, or a LogsQL query, such as app:=\"api\", whose logs to read the fields from.",
+          "description": "A LogQL, LogsQL or Lucene query, such as {app=\"api\"}, app:=\"api\" or app:api, whose logs to read the fields from.",
           "type": "string"
         },
         "to": {
@@ -701,12 +701,12 @@
     "name": "move_block"
   },
   "query_data_source": {
-    "desc": "Run a query over a time range. Use PromQL for Prometheus, MetricsQL for VictoriaMetrics, a LogQL log query for Loki, LogsQL for VictoriaLogs and read-only SQL for the others. In SQL, $__ macros such as $__timeFilter expand against the range. Without chart_type it returns the raw answer: at most 20 series of 100 points, 200 rows, or the newest 100 logs. Each log has its time, level, message, labels and fields. has_more says older logs matched, so narrow the query or the range to see them. With chart_type it returns what a metric block would draw: status, series count, and each series' labels, point count and endpoints. Check a query that way before you put it in a block.",
+    "desc": "Run a query over a time range. Use PromQL for Prometheus, MetricsQL for VictoriaMetrics, a LogQL log query for Loki, LogsQL for VictoriaLogs, Lucene for OpenSearch and read-only SQL for the others. In SQL, $__ macros such as $__timeFilter expand against the range. Without chart_type it returns the raw answer: at most 20 series of 100 points, 200 rows, or the newest 100 logs. Each log has its time, level, message, labels and fields. has_more says older logs matched, so narrow the query or the range to see them. With chart_type it returns what a metric block would draw: status, series count, and each series' labels, point count and endpoints. Check a query that way before you put it in a block.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {
         "chart_type": {
-          "description": "The chart to check the query against. Leave it out for the values themselves. Not for Loki or VictoriaLogs.",
+          "description": "The chart to check the query against. Leave it out for the values themselves. Not for logs.",
           "enum": [
             "line_chart",
             "bar_chart",
@@ -723,7 +723,7 @@
           "type": "string"
         },
         "query": {
-          "description": "The PromQL, MetricsQL, LogQL, LogsQL or SQL to run. In LogQL, only labels go inside {}. A field parsed from the line needs | json or | logfmt before its filter, and detected_level goes after the selector, as in | detected_level=\"error\". For a SQL chart, select a time column aliased time and one or more numeric columns.",
+          "description": "The PromQL, MetricsQL, LogQL, LogsQL, Lucene or SQL to run. In LogQL, only labels go inside {}. A field parsed from the line needs | json or | logfmt before its filter, and detected_level goes after the selector, as in | detected_level=\"error\". For a SQL chart, select a time column aliased time and one or more numeric columns.",
           "type": "string"
         },
         "to": {
@@ -757,7 +757,7 @@
     "name": "read_tool_output"
   },
   "replace_blocks": {
-    "desc": "Replace one block with the blocks in content, in the XML insert_blocks describes. Returns the ids of the written blocks, in the order of the XML. Start from the block's current XML: read it with get_document, with block_uid to narrow the read, or reuse what you wrote since the user's last message, matched to the ids the write returned. Then edit it and send it back. Keep the id of every element that stays, so it keeps its comments, hooks and files, and unchanged content stays as stored. An element without an id is new. An id from outside the replaced block is refused, and so is a \u003cgrid\u003e.",
+    "desc": "Replace one block with the blocks in content, in the XML insert_blocks describes. Returns the ids of the written blocks, in the order of the XML. Start from the block's current XML: read it with get_document, with block_uid to narrow the read, or reuse what you wrote since your last get_document of the branch, matched to the ids the write returned. Then edit it and send it back. Keep the id of every element that stays, so it keeps its comments, hooks and files, and unchanged content stays as stored. An element without an id is new. An id from outside the replaced block is refused, and so is a \u003cgrid\u003e.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {
@@ -789,7 +789,7 @@
     "name": "replace_blocks"
   },
   "search_documents": {
-    "desc": "Search document titles and block text across every branch of every document. Returns {documents: [{document_id, document_name, branch_id, branch_name, default, protected, title_match, hits: [{block_uid, text}]}]}, best match first. A title or block matches when it holds all but one of the query's words, and typos are allowed. So search for a title or a phrase, not both, and check document_name. title_match says the title matched. Each hit is the innermost block holding the text, and get_document with its block_uid reads the element that holds it. A block a fork copied unchanged is found on every branch that holds it.",
+    "desc": "Search document titles and block text across every branch of every document you can view. Returns {documents: [{document_id, document_name, branch_id, branch_name, default, protected, title_match, hits: [{block_uid, text}]}]}, best match first. A title or block matches when it holds all but one of the query's words, and typos are allowed. So search for a title or a phrase, not both, and check document_name. title_match says the title matched. Each hit is the innermost block holding the text, and get_document with its block_uid reads the element that holds it. A block a fork copied unchanged is found on every branch that holds it.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {

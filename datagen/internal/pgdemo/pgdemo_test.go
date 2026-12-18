@@ -204,7 +204,7 @@ func Test_Generator_Run(t *testing.T) {
 					return count(t, g.dsn, "deployments") > seeded
 				}, 60*time.Second, 50*time.Millisecond)
 
-				_, err := connect(t, g.dsn).Exec(context.Background(), "DROP TABLE deployments")
+				_, err := connect(t, g.dsn).Exec(t.Context(), "DROP TABLE deployments")
 				require.NoError(t, err)
 
 				require.Eventually(t, func() bool {
@@ -230,14 +230,14 @@ func Test_Generator_Run(t *testing.T) {
 			}
 
 			if c.DropTable != "" {
-				_, err := connect(t, g.dsn).Exec(context.Background(), "DROP TABLE "+c.DropTable)
+				_, err := connect(t, g.dsn).Exec(t.Context(), "DROP TABLE "+c.DropTable)
 				require.NoError(t, err)
 			}
 
 			var seeded int
 
 			if c.Seed {
-				require.NoError(t, g.insertTick(context.Background(), connect(t, g.dsn), _tick))
+				require.NoError(t, g.insertTick(t.Context(), connect(t, g.dsn), _tick))
 
 				seeded = count(t, g.dsn, "deployments")
 				require.Positive(t, seeded)
@@ -247,7 +247,7 @@ func Test_Generator_Run(t *testing.T) {
 				g.interval = c.Interval
 			}
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			errCh := make(chan error, 1)
@@ -306,15 +306,15 @@ func Test_Generator_needsBackfill(t *testing.T) {
 			g := prepGenerator(t)
 
 			if c.Seed {
-				require.NoError(t, g.insertTick(context.Background(), connect(t, g.dsn), _tick))
+				require.NoError(t, g.insertTick(t.Context(), connect(t, g.dsn), _tick))
 			}
 
 			if c.DropTable {
-				_, err := connect(t, g.dsn).Exec(context.Background(), "DROP TABLE deployments")
+				_, err := connect(t, g.dsn).Exec(t.Context(), "DROP TABLE deployments")
 				require.NoError(t, err)
 			}
 
-			res, err := g.needsBackfill(context.Background(), connect(t, g.dsn))
+			res, err := g.needsBackfill(t.Context(), connect(t, g.dsn))
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -349,11 +349,11 @@ func Test_Generator_backfill(t *testing.T) {
 			g := prepGenerator(t)
 
 			if c.DropTable != "" {
-				_, err := connect(t, g.dsn).Exec(context.Background(), "DROP TABLE "+c.DropTable)
+				_, err := connect(t, g.dsn).Exec(t.Context(), "DROP TABLE "+c.DropTable)
 				require.NoError(t, err)
 			}
 
-			err := g.backfill(context.Background(), connect(t, g.dsn))
+			err := g.backfill(t.Context(), connect(t, g.dsn))
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -399,7 +399,7 @@ func Test_Generator_insertTick(t *testing.T) {
 			g := prepGenerator(t)
 
 			if c.DropTable != "" {
-				_, err := connect(t, g.dsn).Exec(context.Background(), "DROP TABLE "+c.DropTable)
+				_, err := connect(t, g.dsn).Exec(t.Context(), "DROP TABLE "+c.DropTable)
 				require.NoError(t, err)
 			}
 
@@ -419,7 +419,7 @@ func Test_Generator_insertTick(t *testing.T) {
 				}
 			}
 
-			err := g.insertTick(context.Background(), connect(t, g.dsn), at)
+			err := g.insertTick(t.Context(), connect(t, g.dsn), at)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -453,12 +453,12 @@ func prepGenerator(t *testing.T) *Generator {
 	dsn := fmt.Sprintf("postgres://%s:%s@%s/%s?sslmode=disable", _pgUser, _pgPass, _pgAddr, name)
 
 	admin := connect(t, fmt.Sprintf("postgres://%s:%s@%s/%s?sslmode=disable", _pgUser, _pgPass, _pgAddr, _testDB))
-	_, err := admin.Exec(context.Background(), "CREATE DATABASE "+name)
+	_, err := admin.Exec(t.Context(), "CREATE DATABASE "+name)
 	require.NoError(t, err)
 
 	conn := connect(t, dsn)
 	for _, q := range _schema {
-		_, err = conn.Exec(context.Background(), q)
+		_, err = conn.Exec(t.Context(), q)
 		require.NoError(t, err)
 	}
 
@@ -479,10 +479,11 @@ func prepGenerator(t *testing.T) *Generator {
 func connect(t *testing.T, dsn string) *pgx.Conn {
 	t.Helper()
 
-	conn, err := pgx.Connect(context.Background(), dsn)
+	conn, err := pgx.Connect(t.Context(), dsn)
 	require.NoError(t, err)
 
 	t.Cleanup(func() {
+		//nolint:usetesting // t.Context is cancelled before cleanups run
 		assert.NoError(t, conn.Close(context.Background()))
 	})
 
@@ -494,16 +495,16 @@ func connect(t *testing.T, dsn string) *pgx.Conn {
 func count(t *testing.T, dsn, table string) int {
 	t.Helper()
 
-	conn, err := pgx.Connect(context.Background(), dsn)
+	conn, err := pgx.Connect(t.Context(), dsn)
 	require.NoError(t, err)
 
 	defer func() {
-		assert.NoError(t, conn.Close(context.Background()))
+		assert.NoError(t, conn.Close(t.Context()))
 	}()
 
 	var n int
 
-	require.NoError(t, conn.QueryRow(context.Background(), "SELECT COUNT(*) FROM "+table).Scan(&n))
+	require.NoError(t, conn.QueryRow(t.Context(), "SELECT COUNT(*) FROM "+table).Scan(&n))
 
 	return n
 }

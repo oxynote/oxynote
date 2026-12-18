@@ -21,6 +21,8 @@ import {
 	CODE_BLOCK_NAME,
 	CODE_BLOCK_TITLE_NAME,
 	MERMAID_BLOCK_NAME,
+	TABLE_CELL_NAME,
+	TABLE_HEADER_NAME,
 } from "./blocks/node-names"
 
 export const placeholderEmptyNodeClass = cn(
@@ -112,6 +114,14 @@ export function defaultContentPlaceholder(
 								isNodeInsideTiptapNode(editor.state, pos, [CalloutBlock.name])
 							) {
 								return t("editor.placeholders.content.callout.content")
+							} else if (
+								isNodeInsideTiptapNode(editor.state, pos, [
+									TABLE_HEADER_NAME,
+									TABLE_CELL_NAME,
+								])
+							) {
+								// slash commands do not work in a cell, so it gets no hint
+								return ""
 							}
 
 							if (location === "document") {
@@ -316,27 +326,36 @@ const DynamicPlaceholder = Extension.create<DynamicPlaceholderOptions>({
 									return nodeFilter.name === node.type.name
 								})
 
-							if ((hasAnchor || showAny || showSelectedNodes) && isEmpty) {
+							if (!(hasAnchor || showAny || showSelectedNodes) || !isEmpty) {
+								return this.options.includeChildren
+							}
+
+							const text =
+								typeof this.options.placeholder === "function"
+									? this.options.placeholder({
+											editor: this.editor,
+											node,
+											pos,
+											hasAnchor,
+										})
+									: this.options.placeholder
+
+							// a node with no text gets no decoration. Its empty ::before
+							// box would still take up room, and in a table row it
+							// becomes a cell of its own.
+							if (text) {
 								const classes = [this.options.emptyNodeClass]
 
 								if (isEmptyDoc) {
 									classes.push(this.options.emptyEditorClass)
 								}
 
-								const decoration = Decoration.node(pos, pos + node.nodeSize, {
-									class: classes.join(" "),
-									"data-placeholder":
-										typeof this.options.placeholder === "function"
-											? this.options.placeholder({
-													editor: this.editor,
-													node,
-													pos,
-													hasAnchor,
-												})
-											: this.options.placeholder,
-								})
-
-								decorations.push(decoration)
+								decorations.push(
+									Decoration.node(pos, pos + node.nodeSize, {
+										class: classes.join(" "),
+										"data-placeholder": text,
+									}),
+								)
 							}
 
 							return this.options.includeChildren

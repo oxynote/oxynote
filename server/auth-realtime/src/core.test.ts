@@ -105,6 +105,67 @@ describe("createCoreClient", () => {
 		})
 	})
 
+	describe("leaveOrganization", () => {
+		it("posts to the member's leave endpoint", async ({
+			expect,
+		}) => {
+			const http = stubHttp()
+			await createCoreClient(
+				BASE_URL,
+				http,
+			).leaveOrganization("org-1", "user-1")
+
+			expect(http.post).toHaveBeenCalledTimes(1)
+			expect(http.post).toHaveBeenCalledWith(
+				"http://core:8080/api/x/organizations/org-1/members/user-1/leave",
+			)
+		})
+
+		it("propagates a failed leave", async ({ expect }) => {
+			const failure = new Error("leave failed")
+			const http = stubHttp()
+			http.post.mockRejectedValue(failure)
+
+			await expect(
+				createCoreClient(
+					BASE_URL,
+					http,
+				).leaveOrganization("org-1", "user-1"),
+			).rejects.toBe(failure)
+		})
+	})
+
+	describe("refreshTrees", () => {
+		it("posts to the organization's tree refresh endpoint", async ({
+			expect,
+		}) => {
+			const http = stubHttp()
+			await createCoreClient(BASE_URL, http).refreshTrees(
+				"org-1",
+			)
+
+			expect(http.post).toHaveBeenCalledTimes(1)
+			expect(http.post).toHaveBeenCalledWith(
+				"http://core:8080/api/x/organizations/org-1/trees/refresh",
+			)
+			expect(http.get).not.toHaveBeenCalled()
+			expect(http.put).not.toHaveBeenCalled()
+			expect(http.delete).not.toHaveBeenCalled()
+		})
+
+		it("propagates a failed refresh", async ({ expect }) => {
+			const failure = new Error("refresh failed")
+			const http = stubHttp()
+			http.post.mockRejectedValue(failure)
+
+			await expect(
+				createCoreClient(BASE_URL, http).refreshTrees(
+					"org-1",
+				),
+			).rejects.toBe(failure)
+		})
+	})
+
 	describe("fetchBranches", () => {
 		it("returns the branch list core responded with", async ({
 			expect,
@@ -160,7 +221,7 @@ describe("createCoreClient", () => {
 				name: "Runbook",
 				icon: "lucide:file",
 				content: { type: "doc", content: [] },
-				maintainers: ["user-1"],
+				authors: ["user-1"],
 				editors: [
 					{
 						userId: "user-1",
@@ -191,21 +252,25 @@ describe("createCoreClient", () => {
 		})
 	})
 
-	describe("verifyDocumentAccess", () => {
+	describe("fetchDocumentRole", () => {
 		// the check goes through core's session-authed surface rather
 		// than /api/x, because core decides from the forwarded headers
 		// whether the caller may see the document
-		it("gets core's public access route with the caller's headers", async ({
+		it("returns the caller's role from core's public access route", async ({
 			expect,
 		}) => {
-			const http = stubHttp({ status: 204, data: null })
+			const http = stubHttp({
+				status: 200,
+				data: { role: "viewer" },
+			})
 			const headers = new AxiosHeaders()
 			headers.set("cookie", "auth.session=abc")
-			await createCoreClient(
+			const role = await createCoreClient(
 				BASE_URL,
 				http,
-			).verifyDocumentAccess("doc-1", { headers })
+			).fetchDocumentRole("doc-1", { headers })
 
+			expect(role).toBe("viewer")
 			expect(http.get).toHaveBeenCalledTimes(1)
 			expect(http.get).toHaveBeenCalledWith(
 				"http://core:8080/api/documents/doc-1/access",
@@ -230,7 +295,7 @@ describe("createCoreClient", () => {
 				createCoreClient(
 					BASE_URL,
 					http,
-				).verifyDocumentAccess("doc-1", {}),
+				).fetchDocumentRole("doc-1", {}),
 			).rejects.toBe(failure)
 		})
 	})

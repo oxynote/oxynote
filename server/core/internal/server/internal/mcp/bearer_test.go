@@ -10,7 +10,6 @@ import (
 
 	"github.com/jarcoal/httpmock"
 	sdkauth "github.com/modelcontextprotocol/go-sdk/auth"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/stretchr/testify/assert"
@@ -22,7 +21,7 @@ import (
 const _stubSessionJSON = `{
 	"userId": "user1",
 	"organizationId": "org1",
-	"role": " Viewer ",
+	"role": " Member ",
 	"clientId": "client1",
 	"scopes": ["documents:read", "documents:write"],
 	"expiresAt": 1755772800
@@ -37,14 +36,14 @@ func Test_newVerifier(t *testing.T) {
 
 	verifier := newVerifier(client, _testSessionURL)
 
-	info, err := verifier(context.Background(), "tok", nil)
+	info, err := verifier(t.Context(), "tok", nil)
 	assert.Error(t, err)
 	assert.Nil(t, info)
 
 	// success
 	mt.RegisterResponder(http.MethodGet, _testSessionURL, httpmock.NewStringResponder(http.StatusOK, _stubSessionJSON))
 
-	info, err = verifier(context.Background(), "tok", nil)
+	info, err = verifier(t.Context(), "tok", nil)
 	require.NoError(t, err)
 	require.NotNil(t, info)
 
@@ -54,7 +53,6 @@ func Test_newVerifier(t *testing.T) {
 	assert.Equal(t, Session{
 		UserID:         "user1",
 		OrganizationID: "org1",
-		Role:           org.RoleViewer,
 		ClientID:       "client1",
 		Scopes:         []string{"documents:read", "documents:write"},
 		ExpiresAt:      1755772800,
@@ -71,7 +69,7 @@ func Test_sessionFromContext(t *testing.T) {
 		Err     error
 	}{
 		"No token info in context": {
-			Context: context.Background(),
+			Context: t.Context(),
 			Err:     httpserver.ErrNotAuthenticated,
 		},
 		"Token info without an mcp session": {
@@ -191,7 +189,6 @@ func Test_fetchSession(t *testing.T) {
 			Result: Session{
 				UserID:         "user1",
 				OrganizationID: "org1",
-				Role:           org.RoleViewer,
 				ClientID:       "client1",
 				Scopes:         []string{"documents:read", "documents:write"},
 				ExpiresAt:      1755772800,
@@ -209,7 +206,7 @@ func Test_fetchSession(t *testing.T) {
 				mt.RegisterResponder(http.MethodGet, c.URL, c.Resp)
 			}
 
-			session, err := fetchSession(context.Background(), client, c.URL, "tok")
+			session, err := fetchSession(t.Context(), client, c.URL, "tok")
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

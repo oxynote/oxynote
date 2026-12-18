@@ -36,10 +36,9 @@ server picks it up for free.
   `HookManager` and `VariableManager`, which announce the change as for
   the HTTP handler (hooks also record history); `decodeHookSettings`
   switches on type into the processor's own struct.
-- **Content is markup** (`markup/`): `get_document` renders XML with ids,
-  writes `markup.Build` it against the stored tree (a kept id keeps its
-  uid, unchanged content keeps the stored node) and report from the build,
-  never a re-read.
+- **Content is markup** (`markup/`): `get_document` renders XML with ids
+  and stores the caller's base; writes `markup.Build` against it
+  (`FetchBaseBlock`) and report from the build, never a re-read.
 - **Branches are addressed by id, always.** Every content tool requires
   `branch_id`; listings carry the ids; `FetchDocumentByBranchID` refuses a
   branch of another document; an unknown id is refused naming the
@@ -66,10 +65,9 @@ server picks it up for free.
   not in `Exec`. Block writes go through `ApplyEdit`. What core cannot
   check, placement and content order, is auth-realtime's, against the
   editor schema (`validate.ts`).
-- **`Info.Traits` says what a tool is**. Every tool names `Role`, the
-  least role that may call it, and a set holds only what its role reaches.
-  `Write` gates behind confirmation and protects the result from context
-  middlewares (only writes have a `Summary`; `Test_New` checks).
+- **`Info.Traits` says what a tool is**. `Write` gates behind
+  confirmation and protects the result from context middlewares (only
+  writes have a `Summary`; `Test_New` checks).
   `Destructive` keeps it outside "approve all" (every `delete_*`).
   `Overwrites` means content the caller did not name is replaced
   (`replace_blocks`). `DataSource` reads an outbound

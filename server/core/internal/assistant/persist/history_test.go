@@ -72,7 +72,7 @@ func Test_History_Load(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, c.Result, NewHistory(slog.New(slog.DiscardHandler), c.Store).Load(context.Background(), "k"))
+			assert.Equal(t, c.Result, NewHistory(slog.New(slog.DiscardHandler), c.Store).Load(t.Context(), "k"))
 			assert.Len(t, c.Store.GetCalls(), 1)
 		})
 	}
@@ -105,7 +105,7 @@ func Test_History_Save(t *testing.T) {
 			var buf bytes.Buffer
 
 			NewHistory(slog.New(slog.NewTextHandler(&buf, nil)), c.Store).
-				Save(context.Background(), "k", nil)
+				Save(t.Context(), "k", nil)
 
 			assert.Len(t, c.Store.SetCalls(), 1)
 
@@ -145,7 +145,7 @@ func Test_History_Clear(t *testing.T) {
 			var buf bytes.Buffer
 
 			NewHistory(slog.New(slog.NewTextHandler(&buf, nil)), c.Store).
-				Clear(context.Background(), "k")
+				Clear(t.Context(), "k")
 
 			ff := c.Store.DeleteCalls()
 			require.Len(t, ff, 1)

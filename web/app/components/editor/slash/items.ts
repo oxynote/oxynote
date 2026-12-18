@@ -11,6 +11,7 @@ import { TextSelection } from "@tiptap/pm/state"
 import { BulletList, OrderedList, TaskList } from "@tiptap/extension-list"
 import { ParameterList } from "../blocks/split-documentation/parameter-list"
 import { CalloutBlock } from "../blocks/callout"
+import { createTable } from "../blocks/table"
 import { insertMetricBlock } from "../blocks/metrics"
 import { insertLogBlock } from "../blocks/logs"
 import { ImageBlock } from "../blocks/image"
@@ -25,6 +26,9 @@ import {
 	LOG_BLOCK_NAME,
 	METRIC_BLOCK_NAME,
 	MERMAID_BLOCK_NAME,
+	TABLE_CELL_NAME,
+	TABLE_HEADER_NAME,
+	TABLE_NAME,
 } from "../blocks/node-names"
 import { CodeBlock } from "../blocks/code-block"
 import HorizontalRule from "@tiptap/extension-horizontal-rule"
@@ -63,8 +67,11 @@ export interface CommandItem {
 	icon: string
 	group: CommandGroup
 	// the markdown that inserts the same block when typed; a trailing space
-	// means the rule only fires on the space that follows it
+	// means the rule only fires on the space that follows it, and a
+	// trailing newline that it fires on Enter
 	shortcut?: string
+	// says how to fill in a shortcut whose text is the writer's own
+	shortcutHintI18nKey?: string
 	disabled?: boolean
 	specialContext?: boolean
 	command: (data: CommandData) => void
@@ -108,6 +115,8 @@ function whitelistSlashItemsByContext(state: EditorState): string[] {
 		isCursorInsideTiptapNode(state, [
 			CODE_BLOCK_NAME,
 			SplitDocumentationRightSide.name,
+			TABLE_HEADER_NAME,
+			TABLE_CELL_NAME,
 			BulletList.name,
 			OrderedList.name,
 			TaskList.name,
@@ -370,6 +379,47 @@ export const allItems: CommandItem[] = [
 			const tr = state.tr.delete(paragraphStart, paragraphEnd)
 			tr.insert(paragraphStart, callout)
 			tr.setSelection(TextSelection.near(tr.doc.resolve(paragraphStart + 2)))
+
+			view.dispatch(tr)
+		},
+	},
+	{
+		titleI18nKey: "editor.slash-commands.items.table.title",
+		descriptionI18nKey: "editor.slash-commands.items.table.description",
+		nodeType: TABLE_NAME,
+		icon: BLOCK_ICONS.table,
+		group: CommandGroup.BasicBlock,
+		shortcut: "| A | B |\n",
+		shortcutHintI18nKey: "editor.slash-commands.items.table.shortcut-hint",
+		command: ({ editor, range }: CommandData) => {
+			const { state, view } = editor
+
+			const table = createTable(state.schema, 3, 3)
+			if (!table) {
+				return
+			}
+
+			const $pos = state.doc.resolve(range.from)
+
+			const paragraphStart = $pos.before()
+			const paragraphEnd = $pos.after()
+
+			// block if another user is editing in this range
+			const provider = extractHocuspocusProviderFromEditor(editor)
+			if (
+				isRangeBeingEditedByOther(
+					provider,
+					state.doc,
+					paragraphStart,
+					paragraphEnd,
+				)
+			) {
+				return
+			}
+
+			const tr = state.tr.delete(paragraphStart, paragraphEnd)
+			tr.insert(paragraphStart, table)
+			tr.setSelection(TextSelection.near(tr.doc.resolve(paragraphStart + 1)))
 
 			view.dispatch(tr)
 		},

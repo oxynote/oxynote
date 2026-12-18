@@ -15,10 +15,14 @@ import TagPill from "./TagPill.vue"
 import ColorSelect from "../ColorSelect.vue"
 import {
 	clearTeleportedOverlays,
+	mockResourceManagers,
 	mountUnderSidebarProvider,
 	raisedToasts,
 	refuseForRole,
 	renderedIconNames,
+	seedAuthOrganization,
+	seedAuthSession,
+	seedDocumentRole,
 	settleMutations,
 	t,
 	WAIT_FOR_OPTIONS,
@@ -72,6 +76,18 @@ function makeTag(
 function stubTags(tags: unknown[], carried: string[] = []) {
 	mockEndpoint("GET", "/api/tags/tree", () => tags)
 	mockEndpoint("GET", BRANCH_TAGS_URL, () => carried)
+}
+
+function seedMember() {
+	seedAuthSession({ id: "u1" })
+	seedAuthOrganization({
+		id: "org-1",
+		name: "Acme Corp",
+		members: [
+			{ id: "m1", userId: "u1", role: "member", user: { name: "Ada" } },
+		],
+		invitations: [],
+	})
 }
 
 async function mountTags() {
@@ -150,8 +166,10 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		useEditorStore().activeDocumentId = DOC_ID
 		useEditorStore().activeBranchId = BRANCH_ID
 		useEditorStore().setActiveBranchProtected(false)
+		useEditorStore().setActiveBranchReadOnly(false)
 		useEditorStore().updateTargetBranchId(null)
 		useEditorStore().setReviewableDiffActive(false)
+		seedDocumentRole(DOC_ID, "editor")
 	})
 
 	afterEach(disposeMockEndpoints)
@@ -501,6 +519,51 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		expect(calls[0]?.body).toEqual({ tagId: TAG_A })
 	})
 
+	it("attaches a tag for an editor on a read-only connection", async ({
+		expect,
+	}) => {
+		useEditorStore().setActiveBranchReadOnly(true)
+		stubTags([makeTag(TAG_A, "Production", "green")])
+		const calls = mockEndpoint("POST", BRANCH_TAGS_URL, () => ({}))
+		const wrapper = await mountTags()
+		await openPicker(wrapper)
+
+		pickerItems()[0]?.click()
+		await settleMutations()
+
+		expect(calls).toHaveLength(1)
+		expect(calls[0]?.body).toEqual({ tagId: TAG_A })
+	})
+
+	it("toggles nothing from the picker for a viewer of the document", async ({
+		expect,
+	}) => {
+		seedDocumentRole(DOC_ID, "viewer")
+		stubTags(
+			[
+				makeTag(TAG_A, "Production", "green"),
+				makeTag(TAG_B, "Staging", "orange"),
+			],
+			[TAG_A],
+		)
+		const assigned = mockEndpoint("POST", BRANCH_TAGS_URL, () => ({}))
+		const unassigned = mockEndpoint(
+			"DELETE",
+			`${BRANCH_TAGS_URL}/${TAG_A}`,
+			() => ({}),
+		)
+		const wrapper = await mountTags()
+		await openPicker(wrapper)
+
+		pickerItems().forEach((el) => {
+			el.click()
+		})
+		await settleMutations()
+
+		expect(assigned).toHaveLength(0)
+		expect(unassigned).toHaveLength(0)
+	})
+
 	it("shows only the access denied toast for a refused attachment", async ({
 		expect,
 	}) => {
@@ -600,6 +663,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 			document.body.querySelector("[data-slot='dropdown-menu-content']")
 				?.textContent,
 		).toContain(t("editor.tags.create-hint"))
+		expect(pickerInput().placeholder).toBe(t("editor.tags.search-placeholder"))
 	})
 
 	it("creates the typed tag and attaches it in one go", async ({ expect }) => {
@@ -745,6 +809,47 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		expect(
 			document.body.querySelectorAll("[data-slot='popover-content'] button"),
 		).toHaveLength(PALETTE_COLORS.length)
+	})
+
+	it("offers a member who does not manage tags no way to create one", async ({
+		expect,
+	}) => {
+		seedMember()
+		const accessCalls = mockResourceManagers()
+		stubTags([makeTag(TAG_A, "Production", "green")])
+		const wrapper = await mountTags()
+		await openPicker(wrapper)
+		await search("runbooks")
+
+		expect
+			.soft(pickerRows().filter((row) => row.includes(t("editor.tags.create"))))
+			.toEqual([])
+		expect
+			.soft(
+				document.body.querySelector("[data-slot='dropdown-menu-content']")
+					?.textContent,
+			)
+			.not.toContain(t("editor.tags.create-hint"))
+		expect
+			.soft(pickerInput().placeholder)
+			.toBe(t("editor.tags.search-only-placeholder"))
+		expect.soft(accessCalls).toHaveLength(1)
+	})
+
+	it("offers a member who manages tags a row to create one", async ({
+		expect,
+	}) => {
+		seedMember()
+		const accessCalls = mockResourceManagers(["tags"])
+		stubTags([makeTag(TAG_A, "Production", "green")])
+		const wrapper = await mountTags()
+		await openPicker(wrapper)
+		await search("runbooks")
+
+		expect
+			.soft(pickerRows().filter((row) => row.includes(t("editor.tags.create"))))
+			.toHaveLength(1)
+		expect.soft(accessCalls).toHaveLength(1)
 	})
 
 	it("offers no create row for a name that already exists", async ({

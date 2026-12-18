@@ -6,10 +6,12 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	tagCore "github.com/oxynote/oxynote/server/core/internal/tag"
+	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
@@ -17,8 +19,9 @@ import (
 
 // Handler holds dependencies required for tag operations.
 type Handler struct {
-	log *slog.Logger
-	db  DB
+	log    *slog.Logger
+	db     DB
+	access AccessManager
 
 	tree struct {
 		changeCallback     func(organizationID string)
@@ -31,14 +34,16 @@ type Handler struct {
 }
 
 // NewHandler creates a new tag handling instance.
-func NewHandler(log *slog.Logger, db DB) *Handler {
+func NewHandler(log *slog.Logger, db DB, accessMan AccessManager) *Handler {
 	return &Handler{
-		log: log.With("component", "tag-handler"),
-		db:  db,
+		log:    log.With("component", "tag-handler"),
+		db:     db,
+		access: accessMan,
 	}
 }
 
-// FetchTagTree handles the retrieval of the organization's tag tree.
+// FetchTagTree handles the retrieval of the organization's tag tree, with
+// the documents the caller is shown.
 func (h *Handler) FetchTagTree(w http.ResponseWriter, r *http.Request) {
 	session, ok := auth.RequireSession(h.log, w, r)
 	if !ok {
@@ -51,7 +56,13 @@ func (h *Handler) FetchTagTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpserver.Respond(h.log, w, tree, http.StatusOK)
+	roles, err := h.access.FetchDocumentRoles(r.Context(), session.UserID, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	httpserver.Respond(h.log, w, tree.Shown(roles), http.StatusOK)
 }
 
 // UpdateTagTree handles moving a tag to another position in the tree.
@@ -74,6 +85,12 @@ func (h *Handler) UpdateTagTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	roles, err := h.access.FetchDocumentRoles(r.Context(), session.UserID, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
 	swapped, err := tree.Swap(data.ID, data.SortIndex)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
@@ -87,7 +104,7 @@ func (h *Handler) UpdateTagTree(w http.ResponseWriter, r *http.Request) {
 
 	h.NotifyTreeChange(session.ActiveOrganizationID)
 
-	httpserver.Respond(h.log, w, swapped, http.StatusOK)
+	httpserver.Respond(h.log, w, swapped.Shown(roles), http.StatusOK)
 }
 
 // CreateTag handles the creation of a new tag.
@@ -272,6 +289,14 @@ func (h *Handler) AssignBranchTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// the route checked the caller's role on the path document only. A
+	// branch of another document may be hidden from them, so it is not
+	// found.
+	if doc.ID != documentID {
+		httpserver.RespondError(h.log, w, errutil.ErrNotFound)
+		return
+	}
+
 	if err = doc.AllowsDocumentChange(); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -341,6 +366,14 @@ func (h *Handler) UnassignBranchTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// the route checked the caller's role on the path document only. A
+	// branch of another document may be hidden from them, so it is not
+	// found.
+	if doc.ID != documentID {
+		httpserver.RespondError(h.log, w, errutil.ErrNotFound)
+		return
+	}
+
 	if err = doc.AllowsDocumentChange(); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -399,6 +432,17 @@ func extractBranchPath(r *http.Request) (xid.ID, xid.ID, error) {
 	}
 
 	return documentID, branchID, nil
+}
+
+// AccessManager reads which tagged documents a member is shown.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal AccessManager access_manager
+type AccessManager interface {
+	auth.ViewerChecker
+
+	// FetchDocumentRoles should return the role of every document a
+	// member is shown.
+	FetchDocumentRoles(ctx context.Context, userID, organizationID string) (map[xid.ID]access.Role, error)
 }
 
 // DB is an interface that handles communication with the tag database.

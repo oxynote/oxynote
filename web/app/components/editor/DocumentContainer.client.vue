@@ -21,9 +21,12 @@ interface BranchProviderEntry {
 }
 
 let unsubWsHooksChange: (() => void) | null | undefined = null
-// the read of the role that a reconnect started. It is resolved while
-// there is none.
-let roleRead: Promise<unknown> = Promise.resolve()
+// the read-only warning shows once until the connection may write again
+let readOnlyWarned = false
+
+// a document the realtime service keeps refusing under a valid session
+// gets this many reconnects before the reader is told.
+const MAX_REFUSED_RECONNECTS = 3
 
 // NOTE: this component is remounted every time the document ID
 // is changed (page change)
@@ -42,9 +45,10 @@ const emit = defineEmits<{
 const config = useRuntimeConfig()
 const documentHookAPI = useDocumentHookAPI()
 const { t } = useI18n({ useScope: "global" })
-const { fetchAuthSession, fetchOrganization, canRoleEdit } = useAuthSession()
+const { fetchAuthSession, fetchOrganization, canRoleManage } = useAuthSession()
 const editorStore = useEditorStore()
-const { useFetchDocumentBranchesByDocId } = useDocumentAPI()
+const { useFetchDocumentBranchesByDocId, fetchDocumentTree } = useDocumentAPI()
+const { canEditContent } = useActiveDocumentRole()
 const fetchBranches = useFetchDocumentBranchesByDocId(
 	() => editorStore.activeDocumentId,
 )
@@ -64,6 +68,10 @@ const fetchTargetBranchHooks = documentHookAPI.useFetchDocumentHooksByDocID(
 const queryCache = useQueryCache()
 const wsState = useWebSocketStateStore()
 const realtimeSocket = useRealtimeSocketStore()
+// every document on the socket is refused at once, and a second read
+// would cancel the first. So the refusals that arrive while the session
+// is being read share that read.
+let sessionRead: ReturnType<typeof fetchAuthSession.refetch> | null = null
 
 const userCaretDetails = computed(() => {
 	const caretColors = editorCaretColors()
@@ -96,11 +104,11 @@ const activeBranchProvider = computed<BranchProviderEntry | null>(() => {
 const activeBranchReadOnly = computed(
 	() => activeBranchProvider.value?.readOnly.value ?? false,
 )
-// a viewer's connection is always read-only, so only an editor's can be
-// unexpected
+// an owner may edit every document, and an editor may edit this one. So a
+// read-only connection is unexpected for them. Anyone else only reads.
 const unexpectedReadOnly = computed(
 	() =>
-		canRoleEdit.value &&
+		(canRoleManage.value || canEditContent.value) &&
 		!!activeBranch.value &&
 		!activeBranch.value.protected &&
 		activeBranchReadOnly.value,
@@ -110,6 +118,9 @@ const targetBranchProvider = computed<BranchProviderEntry | null>(() => {
 	return bid ? (branchProviders.get(bid) ?? null) : null
 })
 
+// the reads of the roles that a reconnect started, true once both
+// succeeded. It is resolved while there is none.
+const roleRead = shallowRef<Promise<boolean>>(Promise.resolve(true))
 const nameEditor = ref<Editor | null>(null)
 const contentEditor = ref<Editor | null>(null)
 
@@ -193,7 +204,10 @@ watchImmediate(
 			return
 		}
 
-		preloadedBranchIds.forEach((branchId) => {
+		// a branch being created is listed under a client id until the
+		// server answers. The realtime service has no document for that id,
+		// so it refuses the sync.
+		preloadedBranchIds.filter(isXid).forEach((branchId) => {
 			if (!branchProviders.has(branchId)) {
 				const entry = createBranchProvider(
 					`${documentId}-${branchId}`,
@@ -302,32 +316,35 @@ watchImmediate(
 	},
 )
 
-watch(unexpectedReadOnly, async (readOnly, _, onCleanup) => {
+watch([unexpectedReadOnly, roleRead], async ([readOnly], _, onCleanup) => {
 	if (!readOnly) {
+		readOnlyWarned = false
+
 		return
 	}
 
-	// a branch switch while the wait below runs starts a second wait. Only
-	// the latest one may warn.
+	if (readOnlyWarned) {
+		return
+	}
+
+	// a branch switch or a new role read while the wait below runs starts a
+	// second wait. Only the latest one may warn.
 	const latest = new AbortController()
 	onCleanup(() => {
 		latest.abort()
 	})
 
-	// a demoted editor's connection comes back read-only before the role
-	// read that its reconnect started has answered. So the warning waits for
-	// that read, and shows only if the user may still edit. Another
-	// reconnect can replace the read while it runs, so wait for the latest.
-	let read: Promise<unknown>
-	do {
-		read = roleRead
-		await read
-	} while (read !== roleRead)
-
-	if (latest.signal.aborted || !unexpectedReadOnly.value) {
+	// a demoted user's connection comes back read-only before the role
+	// reads that its reconnect started have answered. So the warning waits
+	// for them, and shows only if the user may still edit. A failed read
+	// keeps the old role, so it shows no warning. The next reconnect reads
+	// again and may warn then.
+	const rolesRead = await roleRead.value
+	if (latest.signal.aborted || !rolesRead || !unexpectedReadOnly.value) {
 		return
 	}
 
+	readOnlyWarned = true
 	showToastMessage(
 		"warning",
 		t("editor.readonly-error.title"),
@@ -361,6 +378,30 @@ function destroyBranchProviders(): void {
 	editorStore.setActiveBranchReadOnly(false)
 }
 
+function syncsDocument(ydoc: Y.Doc): boolean {
+	for (const [, entry] of branchProviders) {
+		if (entry.ydoc === ydoc) {
+			return true
+		}
+	}
+
+	return false
+}
+
+function showRealtimeError(): void {
+	showToastMessage(
+		"error",
+		t("editor.realtime-error.title"),
+		t("editor.realtime-error.description"),
+		{
+			label: t("editor.reload-page"),
+			onClick: () => {
+				reloadNuxtApp({ force: true })
+			},
+		},
+	)
+}
+
 function createBranchProvider(
 	streamName: string,
 	isInitial: boolean,
@@ -369,6 +410,46 @@ function createBranchProvider(
 	const synced = ref(false)
 	const readOnly = ref(false)
 	let authenticated = false
+	let refusedReconnects = 0
+
+	// a refused document stays unauthenticated on its open connection
+	// while the editor stays writable, and what is typed then is lost.
+	async function recoverFromRefusal(): Promise<void> {
+		// the cached session can be minutes old, and the redirect
+		// middleware would send a reader it still holds straight back
+		// here. So the session is read again before anything else.
+		sessionRead ??= fetchAuthSession.refetch().finally(() => {
+			sessionRead = null
+		})
+		const read = await sessionRead
+
+		// the page or the branch can change while the read runs.
+		if (!syncsDocument(ydoc)) {
+			return
+		}
+
+		const session = read.status === "success" ? read.data : undefined
+		if (session && !session.error && !session.data) {
+			void redirectToLogin(route.fullPath, true, nuxtApp)
+
+			return
+		}
+
+		// the session is valid, so the connection was opened before its
+		// cookie arrived, as after a password change on a slow network.
+		// A failed read tells nothing, so it gets the same reconnect.
+		// The document keeps what was typed meanwhile and syncs it once
+		// the service lets it back in.
+		if (refusedReconnects < MAX_REFUSED_RECONNECTS) {
+			refusedReconnects += 1
+			realtimeSocket.reconnect(session?.data?.session.id ?? "")
+
+			return
+		}
+
+		showRealtimeError()
+	}
+
 	const provider = new HocuspocusProvider({
 		websocketProvider: realtimeSocket.socketFor(
 			`${config.public.authRealtimeAPIBaseWsURL}?schemaVersion=${EDITOR_SCHEMA_VERSION}`,
@@ -383,32 +464,25 @@ function createBranchProvider(
 		token: "notoken",
 		onAuthenticated({ scope }) {
 			// a role change drops the user's connections, and each one comes
-			// back under the new role. So a reconnect reads the role again.
+			// back under the new role. So a reconnect reads both roles again.
 			if (authenticated) {
-				roleRead = fetchOrganization.refetch()
+				roleRead.value = Promise.all([
+					fetchOrganization.refetch(),
+					fetchDocumentTree.refetch(),
+				]).then((states) => states.every((state) => state.status === "success"))
 			}
 
 			authenticated = true
 			readOnly.value = scope === "readonly"
 		},
 		onAuthenticationFailed() {
-			void redirectToLogin(route.fullPath, true, nuxtApp)
+			void recoverFromRefusal()
 		},
 		onStateless({ payload }) {
 			const data = JSON.parse(payload) as { type?: string }
 			if (data.type === "error") {
 				console.error(`Error in provider ${streamName}:`, data)
-				showToastMessage(
-					"error",
-					t("editor.realtime-error.title"),
-					t("editor.realtime-error.description"),
-					{
-						label: t("editor.reload-page"),
-						onClick: () => {
-							reloadNuxtApp({ force: true })
-						},
-					},
-				)
+				showRealtimeError()
 			}
 		},
 		onConnect: () => {
@@ -416,7 +490,11 @@ function createBranchProvider(
 				refreshGapDecorationsInBackground(contentEditor as Ref<Editor | null>)
 			}
 		},
+		// the service authenticates a document before it loads it, and a
+		// load that fails refuses the document after all. So only a sync
+		// shows that the service let the document back in.
 		onSynced: () => {
+			refusedReconnects = 0
 			synced.value = true
 			if (isInitial) {
 				if (import.meta.dev) {

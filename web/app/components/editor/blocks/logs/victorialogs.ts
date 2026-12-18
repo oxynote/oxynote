@@ -1,4 +1,10 @@
-import { LineFormat, type LogDialect, type LogFilter } from "./dialect"
+import {
+	LineFormat,
+	UnreadLineKeyReason,
+	wholeSearch,
+	type LogDialect,
+	type LogFilter,
+} from "./dialect"
 import { isNumberText, sameValue, type KeyValue } from "./rows"
 
 // RE2 metacharacters, which a search has to match literally
@@ -57,6 +63,7 @@ const LINE_KEY_PREFIX = "__oxynote_line."
 // pipes do
 export const victoriaLogsDialect: LogDialect = {
 	withViewFilters,
+	searchTerms: wholeSearch,
 	canFilterLineKey: () => true,
 	lineKeyName: (key) => key,
 	readsLineKey,
@@ -67,17 +74,22 @@ export const victoriaLogsDialect: LogDialect = {
 	logfmtKeepsLastValue: true,
 	keepsLineKeyNames: true,
 	indexesAllFields: true,
+	hasLabels: true,
+	unreadLineKeyReason: UnreadLineKeyReason.ValueDiffers,
 }
 
-// withViewFilters returns the query narrowed by the view's filters and
-// search. They follow the query as pipes, so they read the logs as the
-// query returns them, which is how the rows show them. Each pipe starts
-// a new line, because a comment at the end of the query would hide it.
+// withViewFilters returns the query with ANSI color codes removed from its
+// messages, narrowed by the view's filters and search. They follow the
+// query as pipes, so they read the logs as the query returns them, which
+// is how the rows show them. Each pipe starts a new line, because a
+// comment at the end of the query would hide it.
 //
 // An indexed filter is a stream filter and any other one an exact match.
-// The search is a case-insensitive match on the message. A filter on a
-// key read from the line unpacks that key first, and removes it after
-// the match so the rows keep their fields.
+// They do not read the message, so they run before the codes are removed,
+// where VictoriaLogs can answer them from its index. The search is a
+// case-insensitive match on the message. A filter on a key read from the
+// line unpacks that key first, and removes it after the match so the rows
+// keep their fields.
 function withViewFilters(
 	query: string,
 	filters: LogFilter[],
@@ -86,15 +98,16 @@ function withViewFilters(
 	const matchers = filters
 		.filter((f) => !f.format)
 		.map((f) => (f.indexed ? streamMatcher(f) : fieldMatcher(f.key, f)))
-	const term = search.trim()
+	const pipes = matchers.length ? [`filter ${matchers.join(" ")}`] : []
 
+	pipes.push("decolorize")
+
+	const term = search.trim()
 	if (term) {
-		matchers.push(
-			`_msg:~${quote(`(?i)${term.replace(REGEX_SPECIAL, "\\$&")}`)}`,
+		pipes.push(
+			`filter _msg:~${quote(`(?i)${term.replace(REGEX_SPECIAL, "\\$&")}`)}`,
 		)
 	}
-
-	const pipes = matchers.length ? [`filter ${matchers.join(" ")}`] : []
 
 	for (const format of Object.values(LineFormat)) {
 		const lineFilters = filters.filter((f) => f.format === format)

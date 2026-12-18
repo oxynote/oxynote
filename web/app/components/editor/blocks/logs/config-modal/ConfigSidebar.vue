@@ -7,7 +7,11 @@ import DataSourceSelect from "../../config-modal-utils/DataSourceSelect.vue"
 import TimestampFormatSelect from "./TimestampFormatSelect.vue"
 import OrderSelect from "./OrderSelect.vue"
 
-const dataSourceTypes = [DataSourceType.Loki, DataSourceType.VictoriaLogs]
+const dataSourceTypes = [
+	DataSourceType.Loki,
+	DataSourceType.VictoriaLogs,
+	DataSourceType.OpenSearch,
+]
 
 const config = defineModel<LogConfig>({ required: true })
 const props = defineProps<{
@@ -19,9 +23,10 @@ const emit = defineEmits<{
 }>()
 
 const { isEditable } = useEditorMeta()
-const { canRoleManage } = useAuthSession()
+const { canManage } = useAccessAPI()
 const editorStore = useEditorStore()
 
+const canManageDataSources = canManage("data-sources")
 const isEditingDisabled = computed(() => {
 	return !isEditable.value || editorStore.reviewableDiffActive
 })
@@ -67,9 +72,9 @@ const isOrderModified = computed(
 					:types="dataSourceTypes"
 					:empty-title="$t('editor.logs.config.data-source-empty-title')"
 					:empty-description="
-						canRoleManage
+						canManageDataSources
 							? $t('editor.logs.config.data-source-empty-description')
-							: $t('editor.logs.config.data-source-empty-description-non-admin')
+							: $t('editor.logs.config.data-source-empty-description-non-owner')
 					"
 					:diff-mode="!!props.diffStatus"
 					:diff-status="isDataSourceIdModified ? DiffStatus.Added : null"
@@ -80,9 +85,9 @@ const isOrderModified = computed(
 					:types="dataSourceTypes"
 					:empty-title="$t('editor.logs.config.data-source-empty-title')"
 					:empty-description="
-						canRoleManage
+						canManageDataSources
 							? $t('editor.logs.config.data-source-empty-description')
-							: $t('editor.logs.config.data-source-empty-description-non-admin')
+							: $t('editor.logs.config.data-source-empty-description-non-owner')
 					"
 					:diff-mode="!!props.diffStatus"
 					:old-config="modifiedFrom"

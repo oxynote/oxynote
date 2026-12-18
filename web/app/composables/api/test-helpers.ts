@@ -4,8 +4,14 @@
 // re-export, so nothing here leaks into the app bundle.
 import { registerEndpoint } from "@nuxt/test-utils/runtime"
 import type { EntryKey } from "@pinia/colada"
-import { getQuery, readBody, type H3Event } from "h3"
-import { expect as staticExpect } from "vitest"
+import {
+	getQuery,
+	readBody,
+	readFormData,
+	setResponseHeader,
+	type H3Event,
+} from "h3"
+import { expect as staticExpect, vi } from "vitest"
 import { effectScope, type EffectScope } from "vue"
 
 const scopes: EffectScope[] = []
@@ -104,6 +110,45 @@ export function mockDeferredEndpoint(
 	}
 }
 
+interface RecordedUpload {
+	fieldNames: string[]
+}
+
+// registers an upload handler on the test-time h3 app that the real api
+// clients route through, recording the multipart field names of each call
+// for accounting. The test transport hands the fetch body to the handler
+// unserialized (node-mock-http assigns it straight to req.body), so the
+// field names are read off the original FormData rather than parsed from
+// a wire format. The handler answers with the given location header, or
+// with no header at all when location is omitted.
+export function mockUploadEndpoint(
+	url: string,
+	location?: string,
+): RecordedUpload[] {
+	const calls: RecordedUpload[] = []
+
+	const dispose = registerEndpoint(url, {
+		method: "PUT",
+		handler: async (event: H3Event) => {
+			const body = await readFormData(event)
+
+			calls.push({
+				fieldNames: [...body.keys()],
+			})
+
+			if (location !== undefined) {
+				setResponseHeader(event, "location", location)
+			}
+
+			return null
+		},
+	})
+
+	trackEndpointDisposal(dispose)
+
+	return calls
+}
+
 // folds a custom registerEndpoint helper's dispose function into
 // disposeMockEndpoints' cleanup
 export function trackEndpointDisposal(dispose: () => void) {
@@ -170,4 +215,75 @@ export const ANY_DATE = staticExpect.any(Date) as unknown as Date
 
 export function matchingString(pattern: RegExp): string {
 	return staticExpect.stringMatching(pattern) as string
+}
+
+// a stand-in for XMLHttpRequest that a test drives by hand: it records
+// what was sent and settles only when told to
+export class FakeXMLHttpRequest {
+	method = ""
+	url = ""
+	withCredentials = false
+	responseType = ""
+	status = 0
+	response: unknown = null
+	body: FormData | null = null
+	abortCalls = 0
+	upload = new EventTarget()
+	private events = new EventTarget()
+
+	open(method: string, url: string) {
+		this.method = method
+		this.url = url
+	}
+
+	send(body: FormData) {
+		this.body = body
+	}
+
+	abort() {
+		this.abortCalls++
+		this.events.dispatchEvent(new Event("abort"))
+	}
+
+	addEventListener(type: string, listener: EventListener) {
+		this.events.addEventListener(type, listener)
+	}
+
+	progress(loaded: number, total: number, lengthComputable = true) {
+		this.upload.dispatchEvent(
+			Object.assign(new Event("progress"), { loaded, total, lengthComputable }),
+		)
+	}
+
+	finishUpload() {
+		this.upload.dispatchEvent(new Event("load"))
+	}
+
+	respond(status: number, response: unknown) {
+		this.status = status
+		this.response = response
+		this.events.dispatchEvent(new Event("load"))
+	}
+
+	failToConnect() {
+		this.events.dispatchEvent(new Event("error"))
+	}
+}
+
+// replaces the global XMLHttpRequest with FakeXMLHttpRequest. The array
+// fills with each request as it is made.
+export function stubXMLHttpRequest(): FakeXMLHttpRequest[] {
+	const requests: FakeXMLHttpRequest[] = []
+
+	vi.stubGlobal(
+		"XMLHttpRequest",
+		class extends FakeXMLHttpRequest {
+			constructor() {
+				super()
+				requests.push(this)
+			}
+		},
+	)
+
+	return requests
 }

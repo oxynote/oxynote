@@ -1,0 +1,72 @@
+---
+title: "Quickstart"
+description: "Deploy your first docs site"
+icon: "rocket"
+---
+
+import { Snippet } from "/snippets/setup.mdx";
+
+{/* vale Mintlify.Headings = NO */}
+
+<Note>You need Node.js 20 or later.</Note>
+
+<Warning>
+  **Back up your config** before you upgrade.
+
+  Old keys are removed.
+</Warning>
+
+<Callout icon="key" color="#FFC107">Keys rotate every 90 days.</Callout>
+
+<Steps>
+  <Step title="Install the CLI">
+    Run this in a terminal:
+
+    ```bash
+    npm i -g acme
+    ```
+  </Step>
+  <Step title="Log in">
+    Use your <Icon icon="github" /> GitHub account.
+  </Step>
+</Steps>
+
+<Tabs>
+  <Tab title="npm">
+    ```bash
+    npm run dev
+    ```
+  </Tab>
+  <Tab title="pnpm">
+    ```bash
+    pnpm dev
+    ```
+  </Tab>
+</Tabs>
+
+<CardGroup cols={2}>
+  <Card
+    title="API reference"
+    icon="code"
+    href="/api-reference"
+  >
+    Every endpoint, with examples.
+  </Card>
+  <Card title="Guides" href="/guides">Step-by-step walkthroughs.</Card>
+</CardGroup>
+
+<AccordionGroup>
+  <Accordion title="Why is my build slow?">
+    Large images slow it down.
+  </Accordion>
+</AccordionGroup>
+
+<ResponseField name="id" type="string" required>
+  The page's unique ID.
+</ResponseField>
+
+<Frame caption="The dashboard after setup">
+  ![Dashboard](/images/dashboard.png)
+</Frame>
+
+<Snippet />

@@ -126,7 +126,7 @@ func Test_Index_SearchGroups(t *testing.T) {
 			"p1": other.Block("p1", "paragraph", "shipment"),
 		},
 	} {
-		require.NoError(t, idx.ReplaceBranch(context.Background(), branchID, entries))
+		require.NoError(t, idx.ReplaceBranch(t.Context(), branchID, entries))
 	}
 
 	// the hits come back with the highlighted text.
@@ -177,7 +177,7 @@ func Test_Index_SearchGroups(t *testing.T) {
 		Query:    "shipment",
 	}.fingerprint()))
 
-	cancelled, cancel := context.WithCancel(context.Background())
+	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	cc := map[string]struct {
@@ -223,6 +223,57 @@ func Test_Index_SearchGroups(t *testing.T) {
 				Groups:         []Group{shipmentsGroup, kafkaGroup, forkGroup},
 				TotalHits:      5,
 				TotalDocuments: 3,
+			},
+		},
+		"Hidden document left out of the totals": {
+			Query: GroupQuery{
+				OrganizationID: "org-1",
+				Query:          "shipment",
+				Documents:      DocumentFilter{IDs: []xid.ID{shipments.DocumentID}},
+			},
+			Result: GroupPage{
+				Groups:         []Group{kafkaGroup},
+				TotalHits:      1,
+				TotalDocuments: 1,
+			},
+		},
+		"Visible documents keep their match order": {
+			Query: GroupQuery{
+				OrganizationID: "org-1",
+				Query:          "shipment",
+				Documents: DocumentFilter{
+					IDs:  []xid.ID{kafka.DocumentID, shipments.DocumentID},
+					Only: true,
+				},
+			},
+			Result: GroupPage{
+				Groups:         []Group{shipmentsGroup, kafkaGroup, forkGroup},
+				TotalHits:      5,
+				TotalDocuments: 3,
+			},
+		},
+		"Filter terms do not count against the term cap": {
+			Query: GroupQuery{
+				OrganizationID: "org-1",
+				Query:          "shipment",
+				Documents: DocumentFilter{
+					IDs: func() []xid.ID {
+						ids := make([]xid.ID, 0, _maxTermSearchers+1)
+						ids = append(ids, kafka.DocumentID)
+
+						for range _maxTermSearchers {
+							ids = append(ids, xid.New())
+						}
+
+						return ids
+					}(),
+					Only: true,
+				},
+			},
+			Result: GroupPage{
+				Groups:         []Group{kafkaGroup},
+				TotalHits:      1,
+				TotalDocuments: 1,
 			},
 		},
 		"First page": {
@@ -330,7 +381,7 @@ func Test_Index_SearchGroups(t *testing.T) {
 
 			ctx := c.Context
 			if ctx == nil {
-				ctx = context.Background()
+				ctx = t.Context()
 			}
 
 			res, err := idx.SearchGroups(ctx, c.Query)

@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"io"
@@ -8,10 +9,12 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/iotest"
 
 	"github.com/jarcoal/httpmock"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
@@ -276,18 +279,18 @@ func Test_FilterOrganization(t *testing.T) {
 		Result bool
 	}{
 		"No session in context": {
-			Ctx:    context.Background(),
+			Ctx:    t.Context(),
 			Result: false,
 		},
 		"Mismatched organization": {
-			Ctx: AddSessionToContext(context.Background(), Session{
+			Ctx: AddSessionToContext(t.Context(), Session{
 				UserID:               "u1",
 				ActiveOrganizationID: "org2",
 			}),
 			Result: false,
 		},
 		"Matching organization": {
-			Ctx: AddSessionToContext(context.Background(), Session{
+			Ctx: AddSessionToContext(t.Context(), Session{
 				UserID:               "u1",
 				ActiveOrganizationID: "org1",
 			}),
@@ -304,37 +307,66 @@ func Test_FilterOrganization(t *testing.T) {
 	}
 }
 
-func Test_FilterOrganizationDocument(t *testing.T) {
+func Test_FilterDocumentViewer(t *testing.T) {
 	t.Parallel()
 
 	docID := xid.New()
 
-	session := AddSessionToContext(context.Background(), Session{
-		UserID:               "u1",
-		ActiveOrganizationID: "org1",
-	})
+	// subscriber builds a subscriber's context on the document's topic.
+	subscriber := func(organizationID string) context.Context {
+		return wsserver.NewTopicParamsContext(AddSessionToContext(t.Context(), Session{
+			UserID:               "u1",
+			ActiveOrganizationID: organizationID,
+		}), map[string]string{"documentId": docID.String()})
+	}
 
 	cc := map[string]struct {
-		Ctx    context.Context
-		Result bool
+		Ctx        context.Context
+		CheckErr   error
+		Viewer     bool
+		ViewerErr  error
+		Result     bool
+		SkipsCheck bool
+		Log        string
+		Logged     int
 	}{
 		"No session in context": {
-			Ctx: wsserver.NewTopicParamsContext(context.Background(), map[string]string{"documentId": docID.String()}),
-		},
-		"No document in context": {
-			Ctx: session,
+			Ctx:        wsserver.NewTopicParamsContext(t.Context(), map[string]string{"documentId": docID.String()}),
+			SkipsCheck: true,
 		},
 		"Another document": {
-			Ctx: wsserver.NewTopicParamsContext(session, map[string]string{"documentId": xid.New().String()}),
+			Ctx: wsserver.NewTopicParamsContext(AddSessionToContext(t.Context(), Session{
+				UserID:               "u1",
+				ActiveOrganizationID: "org1",
+			}), map[string]string{"documentId": xid.New().String()}),
+			SkipsCheck: true,
 		},
 		"Another organization": {
-			Ctx: wsserver.NewTopicParamsContext(AddSessionToContext(context.Background(), Session{
-				UserID:               "u1",
-				ActiveOrganizationID: "org2",
-			}), map[string]string{"documentId": docID.String()}),
+			Ctx:        subscriber("org2"),
+			SkipsCheck: true,
 		},
-		"Matching organization and document": {
-			Ctx:    wsserver.NewTopicParamsContext(session, map[string]string{"documentId": docID.String()}),
+		"Error returned by ViewerChecker.NewViewerCheck": {
+			Ctx:      subscriber("org1"),
+			CheckErr: assert.AnError,
+			Log:      "cannot fetch document rules",
+			Logged:   1,
+		},
+		"Document deleted since the change": {
+			Ctx:      subscriber("org1"),
+			CheckErr: sql.ErrNoRows,
+		},
+		"Error returned by the viewer check": {
+			Ctx:       subscriber("org1"),
+			ViewerErr: assert.AnError,
+			Log:       "cannot fetch subscriber",
+			Logged:    2,
+		},
+		"Subscriber who cannot view the document": {
+			Ctx: subscriber("org1"),
+		},
+		"Subscriber who can view the document": {
+			Ctx:    subscriber("org1"),
+			Viewer: true,
 			Result: true,
 		},
 	}
@@ -343,7 +375,55 @@ func Test_FilterOrganizationDocument(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, c.Result, FilterOrganizationDocument("org1", docID)(c.Ctx, "topic"))
+			var users []string
+
+			am := &ViewerCheckerMock{
+				NewViewerCheckFunc: func(context.Context, string, xid.ID) (func(string) (bool, error), error) {
+					if c.CheckErr != nil {
+						return nil, c.CheckErr
+					}
+
+					return func(userID string) (bool, error) {
+						users = append(users, userID)
+
+						return c.Viewer, c.ViewerErr
+					}, nil
+				},
+			}
+
+			var buf bytes.Buffer
+
+			filter := FilterDocumentViewer(t.Context(), slog.New(slog.NewTextHandler(&buf, nil)), am, "org1", docID)
+
+			// two subscribers of one publish share a single check.
+			assert.Equal(t, c.Result, filter(c.Ctx, "topic"))
+			assert.Equal(t, c.Result, filter(c.Ctx, "topic"))
+
+			calls := am.NewViewerCheckCalls()
+
+			if c.SkipsCheck {
+				assert.Empty(t, calls)
+			} else {
+				require.Len(t, calls, 1)
+				assert.Equal(t, t.Context(), calls[0].Ctx)
+				assert.Equal(t, "org1", calls[0].OrganizationID)
+				assert.Equal(t, docID, calls[0].DocumentID)
+			}
+
+			if c.SkipsCheck || c.CheckErr != nil {
+				assert.Empty(t, users)
+			} else {
+				assert.Equal(t, []string{"u1", "u1"}, users)
+			}
+
+			if c.Log == "" {
+				assert.Empty(t, buf.String())
+				return
+			}
+
+			// the check is logged once per publish, a subscriber once per
+			// filter call.
+			assert.Equal(t, c.Logged, strings.Count(buf.String(), c.Log))
 		})
 	}
 }
@@ -356,25 +436,25 @@ func Test_FilterUser(t *testing.T) {
 		Result bool
 	}{
 		"No session in context": {
-			Ctx:    context.Background(),
+			Ctx:    t.Context(),
 			Result: false,
 		},
 		"Mismatched organization": {
-			Ctx: AddSessionToContext(context.Background(), Session{
+			Ctx: AddSessionToContext(t.Context(), Session{
 				UserID:               "u1",
 				ActiveOrganizationID: "org2",
 			}),
 			Result: false,
 		},
 		"Mismatched user": {
-			Ctx: AddSessionToContext(context.Background(), Session{
+			Ctx: AddSessionToContext(t.Context(), Session{
 				UserID:               "u2",
 				ActiveOrganizationID: "org1",
 			}),
 			Result: false,
 		},
 		"Matching organization and user": {
-			Ctx: AddSessionToContext(context.Background(), Session{
+			Ctx: AddSessionToContext(t.Context(), Session{
 				UserID:               "u1",
 				ActiveOrganizationID: "org1",
 			}),
@@ -399,7 +479,7 @@ func Test_AddSessionToContext(t *testing.T) {
 		ActiveOrganizationID: "org1",
 	}
 
-	got, err := ExtractSessionFromContext(AddSessionToContext(context.Background(), session))
+	got, err := ExtractSessionFromContext(AddSessionToContext(t.Context(), session))
 	require.NoError(t, err)
 	assert.Equal(t, session, got)
 }
@@ -420,12 +500,12 @@ func Test_RequireSession(t *testing.T) {
 		RespJSON string
 	}{
 		"No session in context": {
-			Ctx:      context.Background(),
+			Ctx:      t.Context(),
 			RespCode: http.StatusUnauthorized,
 			RespJSON: `{"code":"account.not_authenticated","message":"not authenticated"}`,
 		},
 		"Session present": {
-			Ctx:      AddSessionToContext(context.Background(), session),
+			Ctx:      AddSessionToContext(t.Context(), session),
 			Result:   session,
 			OK:       true,
 			RespCode: http.StatusOK,
@@ -456,75 +536,50 @@ func Test_RequireRole(t *testing.T) {
 		ActiveOrganizationID: "org1",
 	}
 
-	stubDB := func(role org.Role, err error) *DBMock {
-		return &DBMock{
-			FetchOrganizationMemberRoleFunc: func(_ context.Context, _, _ string) (org.Role, error) {
-				return role, err
-			},
-		}
-	}
-
 	cc := map[string]struct {
 		Ctx       context.Context
-		DB        *DBMock
-		Least     org.Role
+		AllowsErr error
 		Next      bool
-		RoleCalls int
+		Calls     int
 		RespCode  int
 		RespJSON  string
 	}{
 		"No session in context": {
-			Ctx:      context.Background(),
-			DB:       stubDB(org.RoleAdmin, nil),
-			Least:    org.RoleViewer,
+			Ctx:      t.Context(),
 			RespCode: http.StatusUnauthorized,
 			RespJSON: `{"code":"account.not_authenticated","message":"not authenticated"}`,
 		},
-		"Error returned by DB.FetchOrganizationMemberRole": {
-			Ctx:       AddSessionToContext(context.Background(), session),
-			DB:        stubDB("", assert.AnError),
-			Least:     org.RoleViewer,
-			RoleCalls: 1,
+		"Error returned by AccessManager.AllowsRole": {
+			Ctx:       AddSessionToContext(t.Context(), session),
+			AllowsErr: assert.AnError,
+			Calls:     1,
 			RespCode:  http.StatusInternalServerError,
 			RespJSON:  `{"code":"general","message":"internal server error"}`,
 		},
-		"User is no longer a member": {
-			Ctx:       AddSessionToContext(context.Background(), session),
-			DB:        stubDB("", sql.ErrNoRows),
-			Least:     org.RoleViewer,
-			RoleCalls: 1,
+		"Role refused": {
+			Ctx:       AddSessionToContext(t.Context(), session),
+			AllowsErr: org.ErrForbidden,
+			Calls:     1,
 			RespCode:  http.StatusForbidden,
 			RespJSON:  `{"code":"member.forbidden","message":"forbidden"}`,
 		},
-		"Role below the least": {
-			Ctx:       AddSessionToContext(context.Background(), session),
-			DB:        stubDB(org.RoleViewer, nil),
-			Least:     org.RoleEditor,
-			RoleCalls: 1,
-			RespCode:  http.StatusForbidden,
-			RespJSON:  `{"code":"member.forbidden","message":"forbidden"}`,
-		},
-		"Role at the least": {
-			Ctx:       AddSessionToContext(context.Background(), session),
-			DB:        stubDB(org.RoleEditor, nil),
-			Least:     org.RoleEditor,
-			Next:      true,
-			RoleCalls: 1,
-			RespCode:  http.StatusNoContent,
-		},
-		"Role above the least": {
-			Ctx:       AddSessionToContext(context.Background(), session),
-			DB:        stubDB(org.RoleAdmin, nil),
-			Least:     org.RoleEditor,
-			Next:      true,
-			RoleCalls: 1,
-			RespCode:  http.StatusNoContent,
+		"Role allowed": {
+			Ctx:      AddSessionToContext(t.Context(), session),
+			Next:     true,
+			Calls:    1,
+			RespCode: http.StatusNoContent,
 		},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
+
+			am := &AccessManagerMock{
+				AllowsRoleFunc: func(context.Context, string, string, org.Role) error {
+					return c.AllowsErr
+				},
+			}
 
 			var called bool
 
@@ -538,23 +593,24 @@ func Test_RequireRole(t *testing.T) {
 			req = req.WithContext(c.Ctx)
 			rec := httptest.NewRecorder()
 
-			RequireRole(slog.New(slog.DiscardHandler), c.DB, c.Least)(next).ServeHTTP(rec, req)
+			RequireRole(slog.New(slog.DiscardHandler), am, org.RoleOwner)(next).ServeHTTP(rec, req)
 
 			assert.Equal(t, c.Next, called)
 			testutil.AssertResponse(t, rec, c.RespCode, c.RespJSON)
 
-			calls := c.DB.FetchOrganizationMemberRoleCalls()
-			require.Len(t, calls, c.RoleCalls)
+			calls := am.AllowsRoleCalls()
+			require.Len(t, calls, c.Calls)
 
 			for _, call := range calls {
-				assert.Equal(t, "org1", call.OrganizationID)
 				assert.Equal(t, "u1", call.UserID)
+				assert.Equal(t, "org1", call.OrganizationID)
+				assert.Equal(t, org.RoleOwner, call.Least)
 			}
 		})
 	}
 }
 
-func Test_FetchRole(t *testing.T) {
+func Test_RequireResourceManager(t *testing.T) {
 	t.Parallel()
 
 	session := Session{
@@ -563,22 +619,37 @@ func Test_FetchRole(t *testing.T) {
 	}
 
 	cc := map[string]struct {
-		Role    org.Role
-		RoleErr error
-		Result  org.Role
-		Err     error
+		Ctx       context.Context
+		AllowsErr error
+		Next      bool
+		Calls     int
+		RespCode  int
+		RespJSON  string
 	}{
-		"Error returned by DB.FetchOrganizationMemberRole": {
-			RoleErr: assert.AnError,
-			Err:     assert.AnError,
+		"No session in context": {
+			Ctx:      t.Context(),
+			RespCode: http.StatusUnauthorized,
+			RespJSON: `{"code":"account.not_authenticated","message":"not authenticated"}`,
 		},
-		"User is no longer a member": {
-			RoleErr: sql.ErrNoRows,
-			Err:     org.ErrForbidden,
+		"Error returned by AccessManager.AllowsResourceManaging": {
+			Ctx:       AddSessionToContext(t.Context(), session),
+			AllowsErr: assert.AnError,
+			Calls:     1,
+			RespCode:  http.StatusInternalServerError,
+			RespJSON:  `{"code":"general","message":"internal server error"}`,
 		},
-		"Successful fetch": {
-			Role:   org.RoleViewer,
-			Result: org.RoleViewer,
+		"Member who does not manage the resource": {
+			Ctx:       AddSessionToContext(t.Context(), session),
+			AllowsErr: access.ErrForbiddenResource,
+			Calls:     1,
+			RespCode:  http.StatusForbidden,
+			RespJSON:  `{"code":"resource_access.forbidden","message":"only owners and managers can change this"}`,
+		},
+		"Member who manages the resource": {
+			Ctx:      AddSessionToContext(t.Context(), session),
+			Next:     true,
+			Calls:    1,
+			RespCode: http.StatusNoContent,
 		},
 	}
 
@@ -586,25 +657,37 @@ func Test_FetchRole(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			db := &DBMock{
-				FetchOrganizationMemberRoleFunc: func(_ context.Context, _, _ string) (org.Role, error) {
-					return c.Role, c.RoleErr
+			am := &AccessManagerMock{
+				AllowsResourceManagingFunc: func(context.Context, string, string, access.Resource) error {
+					return c.AllowsErr
 				},
 			}
 
-			res, err := FetchRole(context.Background(), db, session)
-			testutil.AssertEqualError(t, c.Err, err)
+			var called bool
 
-			calls := db.FetchOrganizationMemberRoleCalls()
-			require.Len(t, calls, 1)
-			assert.Equal(t, "org1", calls[0].OrganizationID)
-			assert.Equal(t, "u1", calls[0].UserID)
+			next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				called = true
 
-			if err != nil {
-				return
+				w.WriteHeader(http.StatusNoContent)
+			})
+
+			req := httptest.NewRequest(http.MethodPut, "http://test.com/", http.NoBody)
+			req = req.WithContext(c.Ctx)
+			rec := httptest.NewRecorder()
+
+			RequireResourceManager(slog.New(slog.DiscardHandler), am, access.ResourceTags)(next).ServeHTTP(rec, req)
+
+			assert.Equal(t, c.Next, called)
+			testutil.AssertResponse(t, rec, c.RespCode, c.RespJSON)
+
+			calls := am.AllowsResourceManagingCalls()
+			require.Len(t, calls, c.Calls)
+
+			for _, call := range calls {
+				assert.Equal(t, "u1", call.UserID)
+				assert.Equal(t, "org1", call.OrganizationID)
+				assert.Equal(t, access.ResourceTags, call.Resource)
 			}
-
-			assert.Equal(t, c.Result, res)
 		})
 	}
 }
@@ -623,11 +706,11 @@ func Test_ExtractSessionFromContext(t *testing.T) {
 		Err    error
 	}{
 		"No session in context": {
-			Ctx: context.Background(),
+			Ctx: t.Context(),
 			Err: httpserver.ErrNotAuthenticated,
 		},
 		"Session present": {
-			Ctx:    AddSessionToContext(context.Background(), session),
+			Ctx:    AddSessionToContext(t.Context(), session),
 			Result: session,
 		},
 	}

@@ -29,7 +29,7 @@ func Test_BytesStore_Start(t *testing.T) {
 
 	bs := &BytesStore{}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
 	done := make(chan struct{})
@@ -132,7 +132,7 @@ func Test_BytesStore_Set(t *testing.T) {
 				expireAfter: expireAfter,
 			}
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.Cancelled {
@@ -220,7 +220,7 @@ func Test_BytesStore_Get(t *testing.T) {
 				expireAfter: _testExpiry,
 			}
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.Cancelled {
@@ -302,7 +302,7 @@ func Test_BytesStore_Delete(t *testing.T) {
 				expireAfter: _testExpiry,
 			}
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.Cancelled {

@@ -20,8 +20,14 @@ const {
 	toggleCompactView,
 } = useEditorMeta()
 const editorStore = useEditorStore()
-const { canRoleEdit } = useAuthSession()
 const { isAssistantEnabled } = useCapabilitiesAPI()
+const {
+	canManageBranches,
+	canDeleteDocument,
+	canDuplicateDocument,
+	canEditContent,
+	isTopLevelDocument,
+} = useActiveDocumentRole()
 const { useFetchDocumentBranchesByDocId } = useDocumentAPI()
 const fetchBranches = useFetchDocumentBranchesByDocId(
 	() => editorStore.activeDocumentId,
@@ -40,13 +46,6 @@ const isReviewable = computed(() => {
 	return !!branches && branches.filter((b) => isXid(b.branchId)).length > 1
 })
 const modeTooltip = computed(() => {
-	if (isBranchProtected.value) {
-		return [
-			t("editor.navbar.mode-tooltip.protected-line-1"),
-			t("editor.navbar.mode-tooltip.protected-line-2"),
-		]
-	}
-
 	if (isEditable.value) {
 		return [
 			t("editor.navbar.mode-tooltip.edit-line-1"),
@@ -76,6 +75,9 @@ const activeBranchMode = computed(() => {
 	return activeBranch.default ? "main" : "draft"
 })
 const pendingReviewabilityDisable = ref<(() => Promise<void>) | null>(null)
+const isDesktop = useMediaQuery("(min-width: 768px)")
+const accessOpen = ref(false)
+const accessRequested = ref(false)
 
 if (import.meta.client) {
 	watchImmediate(height, (v) => {
@@ -84,6 +86,19 @@ if (import.meta.client) {
 			`${v}px`,
 		)
 	})
+}
+
+// the menu traps focus while it is open, so the sheet would lose focus to
+// it and close at once. It opens once the menu has closed instead. The menu
+// then must not give focus back to its trigger, or the sheet closes.
+function openAccessAfterMenu(event: Event) {
+	if (!accessRequested.value) {
+		return
+	}
+
+	event.preventDefault()
+	accessRequested.value = false
+	accessOpen.value = true
 }
 
 function requestToggleReviewability() {
@@ -291,13 +306,22 @@ function activateBranch(branch: "default" | "draft") {
 											{{ $t(`general.branch-labels.draft`) }}
 										</div>
 										<div class="text-xs text-muted-foreground">
-											{{ $t(`editor.navbar.document-modes.draft.description`) }}
+											{{
+												canEditContent
+													? $t("editor.navbar.document-modes.draft.description")
+													: $t(
+															"editor.navbar.document-modes.draft.description-viewer",
+														)
+											}}
 										</div>
 									</div>
 								</ShadcnUiDropdownMenuItem>
 							</ShadcnUiDropdownMenuContent>
 						</ShadcnUiDropdownMenu>
-						<ShadcnUiTooltip v-if="canRoleEdit" :delay-duration="600">
+						<ShadcnUiTooltip
+							v-if="canEditContent && !isBranchProtected"
+							:delay-duration="600"
+						>
 							<ShadcnUiTooltipTrigger as-child>
 								<ShadcnUiButton
 									variant="ghost"
@@ -307,7 +331,6 @@ function activateBranch(branch: "default" | "draft") {
 											'h-7 w-7 cursor-pointer hover:bg-accent/50 active:bg-accent',
 										)
 									"
-									:disabled="isBranchProtected"
 									@click="toggleIsEditable"
 								>
 									<Icon
@@ -336,9 +359,7 @@ function activateBranch(branch: "default" | "draft") {
 								</div>
 							</ShadcnUiTooltipContent>
 						</ShadcnUiTooltip>
-						<ShadcnUiDropdownMenu
-							v-if="canRoleEdit || editorStore.compactViewAvailable"
-						>
+						<ShadcnUiDropdownMenu>
 							<ShadcnUiDropdownMenuTrigger as-child>
 								<ShadcnUiButton
 									variant="ghost"
@@ -355,7 +376,12 @@ function activateBranch(branch: "default" | "draft") {
 									</span>
 								</ShadcnUiButton>
 							</ShadcnUiDropdownMenuTrigger>
-							<ShadcnUiDropdownMenuContent side="bottom" align="end" loop>
+							<ShadcnUiDropdownMenuContent
+								side="bottom"
+								align="end"
+								loop
+								@close-auto-focus="openAccessAfterMenu"
+							>
 								<ShadcnUiDropdownMenuItem
 									v-if="editorStore.compactViewAvailable"
 									@click="toggleCompactView"
@@ -375,8 +401,35 @@ function activateBranch(branch: "default" | "draft") {
 										}}
 									</span>
 								</ShadcnUiDropdownMenuItem>
+								<ShadcnUiDropdownMenuSub v-if="isDesktop">
+									<ShadcnUiDropdownMenuSubTrigger>
+										<Icon name="mingcute:lock-line" />
+										<span>
+											{{ $t("editor.navbar.document-options.access.title") }}
+										</span>
+									</ShadcnUiDropdownMenuSubTrigger>
+									<ShadcnUiDropdownMenuSubContent
+										side="left"
+										align="start"
+										class="max-h-[min(36rem,var(--reka-dropdown-menu-content-available-height))] w-100 overflow-auto p-0"
+									>
+										<AccessDocumentPanel
+											:document-id="editorStore.activeDocumentId"
+											:top-level="isTopLevelDocument"
+										/>
+									</ShadcnUiDropdownMenuSubContent>
+								</ShadcnUiDropdownMenuSub>
 								<ShadcnUiDropdownMenuItem
-									v-if="canRoleEdit"
+									v-else
+									@click="accessRequested = true"
+								>
+									<Icon name="mingcute:lock-line" />
+									<span>
+										{{ $t("editor.navbar.document-options.access.title") }}
+									</span>
+								</ShadcnUiDropdownMenuItem>
+								<ShadcnUiDropdownMenuItem
+									v-if="canManageBranches"
 									@click="requestToggleReviewability"
 								>
 									<Icon
@@ -399,7 +452,7 @@ function activateBranch(branch: "default" | "draft") {
 									</span>
 								</ShadcnUiDropdownMenuItem>
 								<ShadcnUiDropdownMenuItem
-									v-if="canRoleEdit"
+									v-if="canDuplicateDocument"
 									@click="emit('duplicate-document')"
 								>
 									<Icon name="mingcute:copy-2-line" />
@@ -408,7 +461,7 @@ function activateBranch(branch: "default" | "draft") {
 									</span>
 								</ShadcnUiDropdownMenuItem>
 								<ShadcnUiDropdownMenuItem
-									v-if="canRoleEdit"
+									v-if="canDeleteDocument"
 									@click="emit('delete-document')"
 								>
 									<Icon name="lucide:trash-2" />
@@ -458,4 +511,25 @@ function activateBranch(branch: "default" | "draft") {
 		</Transition>
 	</header>
 	<DisableReviewabilityModal v-model="pendingReviewabilityDisable" />
+	<ShadcnUiSheet
+		v-if="!isDesktop && editorStore.activeDocumentId"
+		v-model:open="accessOpen"
+	>
+		<ShadcnUiSheetContent
+			side="bottom"
+			class="max-h-[90dvh] gap-0 overflow-y-auto p-0"
+		>
+			<ShadcnUiSheetHeader class="sr-only">
+				<ShadcnUiSheetTitle>{{ $t("access.page.title") }}</ShadcnUiSheetTitle>
+				<ShadcnUiSheetDescription>
+					{{ $t("access.page.description") }}
+				</ShadcnUiSheetDescription>
+			</ShadcnUiSheetHeader>
+			<AccessDocumentPanel
+				:document-id="editorStore.activeDocumentId"
+				:top-level="isTopLevelDocument"
+				inside-sheet
+			/>
+		</ShadcnUiSheetContent>
+	</ShadcnUiSheet>
 </template>

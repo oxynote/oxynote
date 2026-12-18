@@ -11,7 +11,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
@@ -32,9 +31,6 @@ var _ DB = &DBMock{}
 //			},
 //			CheckDocumentCycleFunc: func(ctx context.Context, id xid.ID, parentID xid.ID, organizationID string) (bool, error) {
 //				panic("mock out the CheckDocumentCycle method")
-//			},
-//			CheckDocumentExistsFunc: func(ctx context.Context, id xid.ID, organizationID string) error {
-//				panic("mock out the CheckDocumentExists method")
 //			},
 //			CheckOrganizationMemberFunc: func(ctx context.Context, organizationID string, userID string) (bool, error) {
 //				panic("mock out the CheckOrganizationMember method")
@@ -75,8 +71,8 @@ var _ DB = &DBMock{}
 //			FetchDocumentTreeByDocumentParentIDFunc: func(ctx context.Context, parentID null.Value[xid.ID], organizationID string) (document.Summaries, error) {
 //				panic("mock out the FetchDocumentTreeByDocumentParentID method")
 //			},
-//			FetchOrganizationMemberRoleFunc: func(ctx context.Context, organizationID string, userID string) (org.Role, error) {
-//				panic("mock out the FetchOrganizationMemberRole method")
+//			FetchInheritingDocumentIDsFunc: func(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error) {
+//				panic("mock out the FetchInheritingDocumentIDs method")
 //			},
 //			FetchTagFunc: func(ctx context.Context, id xid.ID, organizationID string) (*tag.Tag, error) {
 //				panic("mock out the FetchTag method")
@@ -108,9 +104,6 @@ type DBMock struct {
 
 	// CheckDocumentCycleFunc mocks the CheckDocumentCycle method.
 	CheckDocumentCycleFunc func(ctx context.Context, id xid.ID, parentID xid.ID, organizationID string) (bool, error)
-
-	// CheckDocumentExistsFunc mocks the CheckDocumentExists method.
-	CheckDocumentExistsFunc func(ctx context.Context, id xid.ID, organizationID string) error
 
 	// CheckOrganizationMemberFunc mocks the CheckOrganizationMember method.
 	CheckOrganizationMemberFunc func(ctx context.Context, organizationID string, userID string) (bool, error)
@@ -151,8 +144,8 @@ type DBMock struct {
 	// FetchDocumentTreeByDocumentParentIDFunc mocks the FetchDocumentTreeByDocumentParentID method.
 	FetchDocumentTreeByDocumentParentIDFunc func(ctx context.Context, parentID null.Value[xid.ID], organizationID string) (document.Summaries, error)
 
-	// FetchOrganizationMemberRoleFunc mocks the FetchOrganizationMemberRole method.
-	FetchOrganizationMemberRoleFunc func(ctx context.Context, organizationID string, userID string) (org.Role, error)
+	// FetchInheritingDocumentIDsFunc mocks the FetchInheritingDocumentIDs method.
+	FetchInheritingDocumentIDsFunc func(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
 
 	// FetchTagFunc mocks the FetchTag method.
 	FetchTagFunc func(ctx context.Context, id xid.ID, organizationID string) (*tag.Tag, error)
@@ -187,15 +180,6 @@ type DBMock struct {
 			ID xid.ID
 			// ParentID is the parentID argument value.
 			ParentID xid.ID
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-		}
-		// CheckDocumentExists holds details about calls to the CheckDocumentExists method.
-		CheckDocumentExists []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// ID is the id argument value.
-			ID xid.ID
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
@@ -314,14 +298,14 @@ type DBMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
-		// FetchOrganizationMemberRole holds details about calls to the FetchOrganizationMemberRole method.
-		FetchOrganizationMemberRole []struct {
+		// FetchInheritingDocumentIDs holds details about calls to the FetchInheritingDocumentIDs method.
+		FetchInheritingDocumentIDs []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// ID is the id argument value.
+			ID xid.ID
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
-			// UserID is the userID argument value.
-			UserID string
 		}
 		// FetchTag holds details about calls to the FetchTag method.
 		FetchTag []struct {
@@ -378,7 +362,6 @@ type DBMock struct {
 	}
 	lockBeginTx                               sync.RWMutex
 	lockCheckDocumentCycle                    sync.RWMutex
-	lockCheckDocumentExists                   sync.RWMutex
 	lockCheckOrganizationMember               sync.RWMutex
 	lockDeleteTag                             sync.RWMutex
 	lockFetchBranchTags                       sync.RWMutex
@@ -392,7 +375,7 @@ type DBMock struct {
 	lockFetchDocumentHooksByBranchID          sync.RWMutex
 	lockFetchDocumentTree                     sync.RWMutex
 	lockFetchDocumentTreeByDocumentParentID   sync.RWMutex
-	lockFetchOrganizationMemberRole           sync.RWMutex
+	lockFetchInheritingDocumentIDs            sync.RWMutex
 	lockFetchTag                              sync.RWMutex
 	lockFetchTagTree                          sync.RWMutex
 	lockInsertTag                             sync.RWMutex
@@ -482,49 +465,6 @@ func (mock *DBMock) CheckDocumentCycleCalls() []struct {
 	mock.lockCheckDocumentCycle.RLock()
 	calls = mock.calls.CheckDocumentCycle
 	mock.lockCheckDocumentCycle.RUnlock()
-	return calls
-}
-
-// CheckDocumentExists calls CheckDocumentExistsFunc.
-func (mock *DBMock) CheckDocumentExists(ctx context.Context, id xid.ID, organizationID string) error {
-	callInfo := struct {
-		Ctx            context.Context
-		ID             xid.ID
-		OrganizationID string
-	}{
-		Ctx:            ctx,
-		ID:             id,
-		OrganizationID: organizationID,
-	}
-	mock.lockCheckDocumentExists.Lock()
-	mock.calls.CheckDocumentExists = append(mock.calls.CheckDocumentExists, callInfo)
-	mock.lockCheckDocumentExists.Unlock()
-	if mock.CheckDocumentExistsFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.CheckDocumentExistsFunc(ctx, id, organizationID)
-}
-
-// CheckDocumentExistsCalls gets all the calls that were made to CheckDocumentExists.
-// Check the length with:
-//
-//	len(mockedDB.CheckDocumentExistsCalls())
-func (mock *DBMock) CheckDocumentExistsCalls() []struct {
-	Ctx            context.Context
-	ID             xid.ID
-	OrganizationID string
-} {
-	var calls []struct {
-		Ctx            context.Context
-		ID             xid.ID
-		OrganizationID string
-	}
-	mock.lockCheckDocumentExists.RLock()
-	calls = mock.calls.CheckDocumentExists
-	mock.lockCheckDocumentExists.RUnlock()
 	return calls
 }
 
@@ -1095,47 +1035,47 @@ func (mock *DBMock) FetchDocumentTreeByDocumentParentIDCalls() []struct {
 	return calls
 }
 
-// FetchOrganizationMemberRole calls FetchOrganizationMemberRoleFunc.
-func (mock *DBMock) FetchOrganizationMemberRole(ctx context.Context, organizationID string, userID string) (org.Role, error) {
+// FetchInheritingDocumentIDs calls FetchInheritingDocumentIDsFunc.
+func (mock *DBMock) FetchInheritingDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error) {
 	callInfo := struct {
 		Ctx            context.Context
+		ID             xid.ID
 		OrganizationID string
-		UserID         string
 	}{
 		Ctx:            ctx,
+		ID:             id,
 		OrganizationID: organizationID,
-		UserID:         userID,
 	}
-	mock.lockFetchOrganizationMemberRole.Lock()
-	mock.calls.FetchOrganizationMemberRole = append(mock.calls.FetchOrganizationMemberRole, callInfo)
-	mock.lockFetchOrganizationMemberRole.Unlock()
-	if mock.FetchOrganizationMemberRoleFunc == nil {
+	mock.lockFetchInheritingDocumentIDs.Lock()
+	mock.calls.FetchInheritingDocumentIDs = append(mock.calls.FetchInheritingDocumentIDs, callInfo)
+	mock.lockFetchInheritingDocumentIDs.Unlock()
+	if mock.FetchInheritingDocumentIDsFunc == nil {
 		var (
-			roleOut org.Role
-			errOut  error
+			iDsOut []xid.ID
+			errOut error
 		)
-		return roleOut, errOut
+		return iDsOut, errOut
 	}
-	return mock.FetchOrganizationMemberRoleFunc(ctx, organizationID, userID)
+	return mock.FetchInheritingDocumentIDsFunc(ctx, id, organizationID)
 }
 
-// FetchOrganizationMemberRoleCalls gets all the calls that were made to FetchOrganizationMemberRole.
+// FetchInheritingDocumentIDsCalls gets all the calls that were made to FetchInheritingDocumentIDs.
 // Check the length with:
 //
-//	len(mockedDB.FetchOrganizationMemberRoleCalls())
-func (mock *DBMock) FetchOrganizationMemberRoleCalls() []struct {
+//	len(mockedDB.FetchInheritingDocumentIDsCalls())
+func (mock *DBMock) FetchInheritingDocumentIDsCalls() []struct {
 	Ctx            context.Context
+	ID             xid.ID
 	OrganizationID string
-	UserID         string
 } {
 	var calls []struct {
 		Ctx            context.Context
+		ID             xid.ID
 		OrganizationID string
-		UserID         string
 	}
-	mock.lockFetchOrganizationMemberRole.RLock()
-	calls = mock.calls.FetchOrganizationMemberRole
-	mock.lockFetchOrganizationMemberRole.RUnlock()
+	mock.lockFetchInheritingDocumentIDs.RLock()
+	calls = mock.calls.FetchInheritingDocumentIDs
+	mock.lockFetchInheritingDocumentIDs.RUnlock()
 	return calls
 }
 

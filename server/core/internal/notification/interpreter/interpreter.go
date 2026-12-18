@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/gosimple/slug"
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
@@ -74,6 +73,10 @@ func (i *Interpreter) InterpretNotification(ctx context.Context, n notification.
 		return i.interpretDocumentCommentNotification(ctx, n, _commentReplyVerb)
 	case notification.NotificationDocumentCommentResolved:
 		return i.interpretDocumentCommentNotification(ctx, n, _commentResolvedVerb)
+	case notification.NotificationDocumentMaintainerMissing:
+		return i.interpretDocumentMissingNotification(ctx, n, "maintainer")
+	case notification.NotificationDocumentAdminMissing:
+		return i.interpretDocumentMissingNotification(ctx, n, "admin")
 	}
 
 	return nil, ErrUnknownNotificationCode
@@ -92,6 +95,19 @@ func (i *Interpreter) interpretDocumentReviewRequestNotification(ctx context.Con
 			doc.BranchName,
 			i.fm.Link(i.documentURL(doc, orgSlug, null.String{}), doc.DocumentName),
 		),
+	}, nil
+}
+
+// interpretDocumentMissingNotification interprets a notification about a
+// document left without a maintainer or an admin, as the role names.
+func (i *Interpreter) interpretDocumentMissingNotification(ctx context.Context, n notification.Notification, role string) (*Message, error) {
+	doc, orgSlug, err := i.resolveDocument(ctx, n)
+	if err != nil {
+		return nil, err
+	}
+
+	return &Message{
+		Text: i.fm.Link(i.documentURL(doc, orgSlug, null.String{}), doc.DocumentName) + " has no " + role + " left",
 	}, nil
 }
 
@@ -197,7 +213,7 @@ func (i *Interpreter) resolveDocument(
 // documentURL builds the front-end URL of a document, anchored at a block
 // when the notification names one.
 func (i *Interpreter) documentURL(doc *document.Document, orgSlug string, anchor null.String) string {
-	url := fmt.Sprintf("%s/%s/%s-%s", i.appURL, orgSlug, slug.Make(doc.DocumentName), doc.ID.String())
+	url := doc.URL(i.appURL, orgSlug)
 	if anchor.Valid {
 		return fmt.Sprintf("%s#%s", url, anchor.String)
 	}

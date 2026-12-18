@@ -19,7 +19,7 @@ const formSchema = toTypedSchema(
 )
 const form = useForm({
 	validationSchema: formSchema,
-	initialValues: { role: "editor" },
+	initialValues: { role: "member" },
 })
 const { fetchAuthSession, fetchOrganization, inviteOrganizationMember } =
 	useAuthSession()

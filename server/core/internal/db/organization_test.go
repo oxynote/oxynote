@@ -105,7 +105,7 @@ func Test_agent_FetchOrganizationMembers(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -118,6 +118,76 @@ func Test_agent_FetchOrganizationMembers(t *testing.T) {
 			if err != nil {
 				assert.Nil(t, res)
 
+				return
+			}
+
+			assert.Equal(t, c.Result, res)
+		})
+	}
+}
+
+func Test_agent_FetchOrganizationOwners(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		OrganizationID   string
+		Result           []string
+		Err              error
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(_ *testing.T, _ *DB) tcase {
+			return tcase{
+				CancelledContext: true,
+				OrganizationID:   "org-id",
+				Err:              assert.AnError,
+			}
+		},
+		"Organization without owners": func(t *testing.T, db *DB) tcase {
+			org := prepOrganizations(t, db, 1)[0]
+			prepOrganizationMembers(t, db, org, prepUsers(t, db, 2))
+
+			return tcase{
+				OrganizationID: org,
+				Result:         []string{},
+			}
+		},
+		"Successful fetch": func(t *testing.T, db *DB) tcase {
+			org := prepOrganizations(t, db, 1)[0]
+			users := prepUsers(t, db, 3)
+			prepOrganizationMembers(t, db, org, users)
+			prepOrganizationOwner(t, db, org, users[0])
+			prepOrganizationOwner(t, db, org, users[2])
+
+			// an owner of another organization is no owner here.
+			other := prepOrganizations(t, db, 1)[0]
+			prepOrganizationMembers(t, db, other, users[1:2])
+			prepOrganizationOwner(t, db, other, users[1])
+
+			return tcase{
+				OrganizationID: org,
+				Result:         []string{users[0], users[2]},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			res, err := db.FetchOrganizationOwners(ctx, c.OrganizationID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
 				return
 			}
 
@@ -176,7 +246,7 @@ func Test_agent_CheckOrganizationMember(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -246,7 +316,7 @@ func Test_agent_FetchOrganizationMemberRole(t *testing.T) {
 			prepOrganizationMembers(t, db, organizationID, users)
 
 			q, args := db.builder.Update("organization_members").
-				Set("role", "viewer").
+				Set("role", "owner").
 				Where(sq.Eq{"fk_user_id": users[1]}).
 				MustSql()
 
@@ -256,7 +326,7 @@ func Test_agent_FetchOrganizationMemberRole(t *testing.T) {
 			return tcase{
 				OrganizationID: organizationID,
 				UserID:         users[1],
-				Result:         org.RoleViewer,
+				Result:         org.RoleOwner,
 			}
 		},
 	}
@@ -268,7 +338,7 @@ func Test_agent_FetchOrganizationMemberRole(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -318,7 +388,7 @@ func Test_agent_FetchOrganizationSlug(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			slug, err := db.FetchOrganizationSlug(context.Background(), c.OrganizationID)
+			slug, err := db.FetchOrganizationSlug(t.Context(), c.OrganizationID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -368,7 +438,7 @@ func Test_agent_UpdateOrganizationLogo(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -395,4 +465,20 @@ func Test_agent_UpdateOrganizationLogo(t *testing.T) {
 			assert.Equal(t, c.Logo, logo)
 		})
 	}
+}
+
+// prepOrganizationOwner makes a member own the organization.
+func prepOrganizationOwner(t *testing.T, db *DB, organizationID, userID string) {
+	t.Helper()
+
+	q, args := db.builder.Update("organization_members").
+		Set("role", org.RoleOwner).
+		Where(sq.Eq{
+			"fk_organization_id": organizationID,
+			"fk_user_id":         userID,
+		}).
+		MustSql()
+
+	_, err := db.sql.Exec(q, args...)
+	require.NoError(t, err)
 }

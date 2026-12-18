@@ -132,6 +132,11 @@ function selectItem(index: number) {
 		props.command(item)
 	}
 }
+
+// a shortcut that fires on Enter ends in a newline, shown as the key
+function shortcutLabel(shortcut: string | undefined): string | undefined {
+	return shortcut?.replace(/\n$/, " ↵")
+}
 </script>
 <template>
 	<div
@@ -144,7 +149,7 @@ function selectItem(index: number) {
 					:item="{
 						icon: item.icon,
 						title: $t(item.titleI18nKey),
-						shortcut: item.shortcut,
+						shortcut: shortcutLabel(item.shortcut),
 						disabled: item.disabled,
 					}"
 					:item-index="index"

@@ -62,9 +62,7 @@
 				"edit-line-1": "You are in edit mode. Changes are saved automatically.",
 				"edit-line-2": "Click to switch to read mode.",
 				"read-line-1": "You are in read mode.",
-				"read-line-2": "Click to switch to edit mode.",
-				"protected-line-1": "This version is protected.",
-				"protected-line-2": "Edit mode cannot be turned on here."
+				"read-line-2": "Click to switch to edit mode."
 			},
 			"open-document-options": "Open page options",
 			"close-ai-assistant": "Close Rubber Duck",
@@ -74,13 +72,17 @@
 					"description": "View the main version of the page"
 				},
 				"draft": {
-					"description": "Edit, review, and manage the draft version of the page"
+					"description": "Edit, review, and manage the draft version of the page",
+					"description-viewer": "View the draft version of the page"
 				}
 			},
 			"document-options": {
 				"view": {
 					"full-title": "Full view",
 					"compact-title": "Compact view"
+				},
+				"access": {
+					"title": "Access"
 				},
 				"review-workflow": {
 					"enable-title": "Make reviewable",
@@ -102,6 +104,7 @@
 		},
 		"name-editor": {
 			"maintainers": "Maintainers",
+			"no-maintainer": "No maintainer",
 			"reviewers": "Reviewers",
 			"reviewer-popover": {
 				"approved-by-label": "Approved by",
@@ -116,6 +119,7 @@
 					"description": "The selected members will receive their review invitations shortly"
 				},
 				"request-review-error": "Failed to send the review request. Please try again",
+				"reviewer-no-access": "{name} can't open this page, so they can't review it",
 				"suggestions-label": "Suggestions"
 			},
 			"review-workflow": {
@@ -229,6 +233,11 @@
 				"callout": {
 					"title": "Callout",
 					"description": "Adds a highlighted box for notes and warnings."
+				},
+				"table": {
+					"title": "Table",
+					"description": "Adds a table.",
+					"shortcut-hint": "Put your own column names between the pipes."
 				},
 				"image": {
 					"title": "Image",
@@ -398,7 +407,7 @@
 			"dismiss-in-diff": "To dismiss it, turn off {toggle}.",
 			"read-only-protected": "Read-only · change this hook on the draft branch and merge it here",
 			"read-only-mode": "Read-only · switch to edit mode to change this hook",
-			"read-only-viewer": "Read-only · viewers can't change hooks",
+			"read-only-role": "Read-only · only editors of this page can change hooks",
 			"showing-changes": "Showing changes · turn off {toggle} to edit",
 			"value-change": "{old} → {new}",
 			"subtext-detail": "{subtext} · {detail}",
@@ -497,7 +506,8 @@
 				"branch-fallback": "the selected branch",
 				"not-connected": {
 					"main": "To use this hook, connect your GitHub organization or personal account in the {placeholder}.",
-					"placeholder": "settings"
+					"placeholder": "settings",
+					"non-owner": "To use this hook, ask an owner to connect a GitHub organization or personal account."
 				},
 				"no-repositories": "You have no accessible repositories in the connected GitHub organization or personal account.",
 				"missing-target-repository": "The selected GitHub repository cannot be accessed.",
@@ -577,6 +587,7 @@
 				"victoriametrics": "Enter a MetricsQL query...",
 				"loki": "Enter a LogQL query...",
 				"victorialogs": "Enter a LogsQL query...",
+				"opensearch": "Enter a Lucene query...",
 				"postgresql": "Enter a SQL query...",
 				"supabase": "Enter a SQL query...",
 				"mysql": "Enter a SQL query...",
@@ -883,7 +894,7 @@
 				"legend-format-empty-value-placeholder": "[empty]",
 				"data-source-empty-title": "No metric data sources",
 				"data-source-empty-description": "Connect Prometheus or a SQL database in the settings to chart its data here.",
-				"data-source-empty-description-non-admin": "Ask an admin to connect Prometheus or a SQL database to chart its data here."
+				"data-source-empty-description-non-owner": "Ask an owner to connect Prometheus or a SQL database to chart its data here."
 			},
 			"diff": {
 				"visualization": "Visualization",
@@ -998,7 +1009,7 @@
 				"no-query": "No query",
 				"data-source-empty-title": "No log data sources",
 				"data-source-empty-description": "Connect Loki or VictoriaLogs in the settings to show its logs here.",
-				"data-source-empty-description-non-admin": "Ask an admin to connect Loki or VictoriaLogs to show its logs here."
+				"data-source-empty-description-non-owner": "Ask an owner to connect Loki or VictoriaLogs to show its logs here."
 			},
 			"levels": {
 				"critical": "Crit",
@@ -1042,7 +1053,8 @@
 				"section-empty": "None",
 				"filter-query-blocked": "Can't filter on this field, because the query reads or changes the log in its own way",
 				"filter-nested": "Can't filter on this field, because its value holds more fields inside it",
-				"filter-line-unread": "Can't filter on this field, because the data source can't read it from this log",
+				"filter-line-value-differs": "Can't filter on this field. This block and the data source read its value differently, so the filter wouldn't match this log.",
+				"filter-line-unindexed": "Can't filter on this field, because the data source doesn't index the fields inside a message",
 				"filter-null": "Can't filter on this field, because it has no value",
 				"include-value": "Show only logs where {key} is this value",
 				"exclude-value": "Hide logs where {key} is this value",
@@ -1073,11 +1085,34 @@
 				}
 			}
 		},
+		"table": {
+			"diff": {
+				"align-change": "Alignment changed from {from} to {to}"
+			},
+			"row-handle": "Row options",
+			"column-handle": "Column options",
+			"row-menu": {
+				"insert-above": "Insert above",
+				"insert-below": "Insert below",
+				"move-up": "Move up",
+				"move-down": "Move down",
+				"delete": "Delete row"
+			},
+			"column-menu": {
+				"insert-left": "Insert left",
+				"insert-right": "Insert right",
+				"move-left": "Move left",
+				"move-right": "Move right",
+				"align": "Align",
+				"align-left": "Left",
+				"align-center": "Center",
+				"align-right": "Right",
+				"delete": "Delete column"
+			}
+		},
 		"no-document-indicator": {
 			"heading": "Time to create something great",
 			"subheading": "Pages are where the magic happens. Create one to dive in.",
-			"heading-viewer": "No pages yet",
-			"subheading-viewer": "Pages show up here once an editor or admin creates one.",
 			"create-document-button": "Create page"
 		},
 		"document-deletion-modal": {

@@ -1,7 +1,6 @@
 package processor
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"log"
@@ -149,7 +148,7 @@ func Test_ContainerImageWatcher_Process(t *testing.T) {
 				state = State(raw)
 			}
 
-			res, err := (&ContainerImageWatcher{Image: image}).Process(context.Background(), stubInput{state: state})
+			res, err := (&ContainerImageWatcher{Image: image}).Process(t.Context(), stubInput{state: state})
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -193,7 +192,7 @@ func Test_ContainerImageWatcher_Reset(t *testing.T) {
 
 			image, digest := newFakeRegistryImage(t, c.Unauthorized)
 
-			res, err := (&ContainerImageWatcher{Image: image}).Reset(context.Background(), stubInput{})
+			res, err := (&ContainerImageWatcher{Image: image}).Reset(t.Context(), stubInput{})
 			require.NoError(t, err)
 
 			assert.Equal(t, c.Status, res.Status)

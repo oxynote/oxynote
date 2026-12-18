@@ -70,7 +70,7 @@ func Test_Pendings_Load(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			got := NewPendings(slog.New(slog.DiscardHandler), c.Store).Load(context.Background(), SessionKey("org", "user"))
+			got := NewPendings(slog.New(slog.DiscardHandler), c.Store).Load(t.Context(), SessionKey("org", "user"))
 			assert.Equal(t, c.Result, got)
 
 			ff := c.Store.GetCalls()
@@ -115,7 +115,7 @@ func Test_Pendings_Save(t *testing.T) {
 			var buf bytes.Buffer
 
 			NewPendings(slog.New(slog.NewTextHandler(&buf, nil)), c.Store).
-				Save(context.Background(), SessionKey("org", "user"), pending)
+				Save(t.Context(), SessionKey("org", "user"), pending)
 
 			ff := c.Store.SetCalls()
 			require.Len(t, ff, 1)
@@ -158,7 +158,7 @@ func Test_Pendings_Clear(t *testing.T) {
 			var buf bytes.Buffer
 
 			NewPendings(slog.New(slog.NewTextHandler(&buf, nil)), c.Store).
-				Clear(context.Background(), SessionKey("org", "user"))
+				Clear(t.Context(), SessionKey("org", "user"))
 
 			ff := c.Store.DeleteCalls()
 			require.Len(t, ff, 1)

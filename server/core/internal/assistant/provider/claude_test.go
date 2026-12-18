@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"context"
 	"testing"
 
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
@@ -54,7 +53,7 @@ func Test_newClaude(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			cm, err := newClaude(context.Background(), c.Opts)
+			cm, err := newClaude(t.Context(), c.Opts)
 
 			testutil.RequireEqualError(t, c.Err, err)
 

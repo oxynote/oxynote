@@ -41,7 +41,7 @@ func stubInfo(name string) *schema.ToolInfo {
 func testLoader(t *testing.T) *Loader {
 	t.Helper()
 
-	l, err := NewLoader(context.Background(), map[tools.Group][]tool.BaseTool{
+	l, err := NewLoader(t.Context(), map[tools.Group][]tool.BaseTool{
 		tools.GroupTags:  {stubTool{info: stubInfo("list_tags")}, stubTool{info: stubInfo("create_tag")}},
 		tools.GroupHooks: {stubTool{info: stubInfo("list_hooks")}},
 	})
@@ -108,7 +108,7 @@ func Test_NewLoader(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			l, err := NewLoader(context.Background(), c.Groups)
+			l, err := NewLoader(t.Context(), c.Groups)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -141,7 +141,7 @@ func Test_Loader_BeforeAgent(t *testing.T) {
 	own := stubTool{info: stubInfo("get_document")}
 	in := &adk.ChatModelAgentContext{Tools: []tool.BaseTool{own}}
 
-	_, out, err := l.BeforeAgent(context.Background(), in)
+	_, out, err := l.BeforeAgent(t.Context(), in)
 	require.NoError(t, err)
 
 	require.Len(t, out.Tools, 2)
@@ -164,7 +164,7 @@ func Test_Loader_BeforeModelRewriteState(t *testing.T) {
 		ToolInfos: []*schema.ToolInfo{stubInfo("get_document"), stubInfo("list_tags"), stubInfo("list_hooks")},
 	}
 
-	_, out, err := l.BeforeModelRewriteState(context.Background(), in, &adk.ModelContext{})
+	_, out, err := l.BeforeModelRewriteState(t.Context(), in, &adk.ModelContext{})
 	require.NoError(t, err)
 
 	// only the always-loaded tools reach the model up front.
@@ -273,7 +273,7 @@ func Test_loadTools_Info(t *testing.T) {
 
 	l := testLoader(t)
 
-	info, err := l.load.Info(context.Background())
+	info, err := l.load.Info(t.Context())
 	require.NoError(t, err)
 
 	assert.Equal(t, _loadToolsName, info.Name)
@@ -316,7 +316,7 @@ func Test_loadTools_InvokableRun(t *testing.T) {
 
 			l := testLoader(t)
 
-			got, err := l.load.InvokableRun(context.Background(), &schema.ToolArgument{Text: c.Args})
+			got, err := l.load.InvokableRun(t.Context(), &schema.ToolArgument{Text: c.Args})
 			require.NoError(t, err)
 			require.Len(t, got.Parts, 1)
 

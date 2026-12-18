@@ -1,0 +1,96 @@
+{
+  "content": [
+    {
+      "attrs": {
+        "icon": "mingcute:information-fill"
+      },
+      "content": [
+        {
+          "content": [
+            {
+              "text": "You need an account first.",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "type": "calloutBlock"
+    },
+    {
+      "attrs": {
+        "icon": "mingcute:alert-octagon-fill"
+      },
+      "content": [
+        {
+          "content": [
+            {
+              "text": "Deleting a space cannot be undone.",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "type": "calloutBlock"
+    },
+    {
+      "content": [
+        {
+          "marks": [
+            {
+              "type": "bold"
+            }
+          ],
+          "text": "macOS",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "text": "Use Homebrew.",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "marks": [
+            {
+              "attrs": {
+                "href": "https://www.youtube.com/watch?v=abc"
+              },
+              "type": "link"
+            }
+          ],
+          "text": "https://www.youtube.com/watch?v=abc",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "attrs": {
+        "alt": "Screenshot",
+        "src": "../.gitbook/assets/screen.png"
+      },
+      "type": "imageBlock"
+    }
+  ],
+  "losses": [
+    {
+      "kind": "content-tab",
+      "line": 12
+    },
+    {
+      "kind": "template-tag",
+      "line": 17
+    }
+  ],
+  "name": "Getting started"
+}

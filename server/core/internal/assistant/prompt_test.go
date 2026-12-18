@@ -6,7 +6,6 @@ import (
 
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/schema"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -17,18 +16,15 @@ func Test_buildSystemPrompt(t *testing.T) {
 	cc := map[string]struct {
 		DocumentID  string
 		BranchID    string
-		Role        org.Role
 		Result      string
 		Contains    []string
 		NotContains []string
 	}{
 		"No active document returns the base prompt verbatim": {
-			Role:   org.RoleEditor,
 			Result: _basePrompt,
 		},
 		"Active document appends the current context section": {
 			DocumentID: "doc-123",
-			Role:       org.RoleEditor,
 			Contains: []string{
 				_basePrompt,
 				"## Current context",
@@ -46,41 +42,11 @@ func Test_buildSystemPrompt(t *testing.T) {
 			},
 			NotContains: []string{"on branch"},
 		},
-		"Viewer gets the read-only prompt verbatim": {
-			Role:   org.RoleViewer,
-			Result: _readOnlyPrompt,
-		},
-		"Unknown role gets the read-only prompt verbatim": {
-			Result: _readOnlyPrompt,
-		},
-		"Viewer with an active document": {
-			DocumentID: "doc-123",
-			Role:       org.RoleViewer,
-			Contains: []string{
-				_readOnlyPrompt,
-				"## Read only",
-				"but not change them",
-				"their own variable values",
-				"`doc-123`",
-			},
-			// a reader gets the read rules alone, so nothing tells the
-			// model how to write.
-			NotContains: []string{
-				_chatWriteSection,
-				_workflowWriteParagraph,
-				_blockModelWriteParagraph,
-				_etiquetteSection,
-				_aestheticsSection,
-				"replace_blocks",
-				"confirmation",
-			},
-		},
 		"Active branch is named": {
 			// a branch other than the default one is named, and the
 			// model is told to read and write with it.
 			DocumentID: "doc-123",
 			BranchID:   "draft",
-			Role:       org.RoleEditor,
 			Contains: []string{
 				"`doc-123` on branch `draft`",
 				"write with branch_id `draft`",
@@ -92,7 +58,7 @@ func Test_buildSystemPrompt(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			got := buildSystemPrompt(c.DocumentID, c.BranchID, c.Role)
+			got := buildSystemPrompt(c.DocumentID, c.BranchID)
 
 			if c.Result != "" {
 				assert.Equal(t, c.Result, got)
@@ -168,7 +134,6 @@ func Test_genModelInput(t *testing.T) {
 			// the prompt is prepended to every run rather than stored in
 			// the conversation, so it cannot be summarised or cleared
 			// away.
-			Values:   map[string]any{_sessionKeyRole: string(org.RoleEditor)},
 			Messages: []*schema.Message{schema.UserMessage("hello")},
 			Prompt:   _basePrompt,
 			Result:   []string{"hello"},
@@ -177,7 +142,6 @@ func Test_genModelInput(t *testing.T) {
 			// a restored conversation carries the system prompts
 			// previous runs prepended; only the fresh one may reach the
 			// model, or the prompt stacks up a copy per turn.
-			Values: map[string]any{_sessionKeyRole: string(org.RoleEditor)},
 			Messages: []*schema.Message{
 				schema.SystemMessage("stale prompt"),
 				schema.UserMessage("hello"),
@@ -187,10 +151,10 @@ func Test_genModelInput(t *testing.T) {
 			Prompt: _basePrompt,
 			Result: []string{"hello", "hi"},
 		},
-		"Viewer session gets the read-only prompt": {
-			Values:   map[string]any{_sessionKeyRole: string(org.RoleViewer)},
+		"Active document reaches the prompt": {
+			Values:   map[string]any{_sessionKeyActiveDocument: "doc-1"},
 			Messages: []*schema.Message{schema.UserMessage("hello")},
-			Prompt:   _readOnlyPrompt,
+			Prompt:   buildSystemPrompt("doc-1", ""),
 			Result:   []string{"hello"},
 		},
 	}
@@ -206,7 +170,7 @@ func Test_genModelInput(t *testing.T) {
 				err  error
 			)
 
-			agent, aerr := adk.NewChatModelAgent(context.Background(), &adk.ChatModelAgentConfig{
+			agent, aerr := adk.NewChatModelAgent(t.Context(), &adk.ChatModelAgentConfig{
 				Name:        _agentName,
 				Description: _agentDescription,
 				Model:       stubChatModel(),
@@ -218,8 +182,8 @@ func Test_genModelInput(t *testing.T) {
 			})
 			require.NoError(t, aerr)
 
-			iter := adk.NewRunner(context.Background(), adk.RunnerConfig{Agent: agent}).Run(
-				context.Background(),
+			iter := adk.NewRunner(t.Context(), adk.RunnerConfig{Agent: agent}).Run(
+				t.Context(),
 				[]*schema.Message{schema.UserMessage("hi")},
 				adk.WithSessionValues(c.Values),
 			)
@@ -271,7 +235,7 @@ func Test_sessionValue(t *testing.T) {
 			t.Parallel()
 
 			if !c.InRun {
-				assert.Equal(t, c.Result, sessionValue[string](context.Background(), _sessionKeyActiveDocument))
+				assert.Equal(t, c.Result, sessionValue[string](t.Context(), _sessionKeyActiveDocument))
 
 				return
 			}
@@ -280,7 +244,7 @@ func Test_sessionValue(t *testing.T) {
 			// so the value is read from inside one.
 			var got string
 
-			agent, err := adk.NewChatModelAgent(context.Background(), &adk.ChatModelAgentConfig{
+			agent, err := adk.NewChatModelAgent(t.Context(), &adk.ChatModelAgentConfig{
 				Name:        _agentName,
 				Description: _agentDescription,
 				Model:       stubChatModel(),
@@ -292,8 +256,8 @@ func Test_sessionValue(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			iter := adk.NewRunner(context.Background(), adk.RunnerConfig{Agent: agent}).Run(
-				context.Background(),
+			iter := adk.NewRunner(t.Context(), adk.RunnerConfig{Agent: agent}).Run(
+				t.Context(),
 				[]*schema.Message{schema.UserMessage("hi")},
 				adk.WithSessionValues(c.Values),
 			)

@@ -1,7 +1,6 @@
 package s3
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -57,7 +56,7 @@ func Test_NewClient(t *testing.T) {
 				opts.URL = srv.URL
 			}
 
-			client, err := NewClient(context.Background(), opts)
+			client, err := NewClient(t.Context(), opts)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if c.Fake != nil {
@@ -141,7 +140,7 @@ func Test_setupClient(t *testing.T) {
 				opts.URL = srv.URL
 			}
 
-			sc, err := setupClient(context.Background(), opts)
+			sc, err := setupClient(t.Context(), opts)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if c.Fake != nil {
@@ -173,7 +172,7 @@ func prepClient(t *testing.T, f *fakeS3) *Client {
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
 
-	client, err := NewClient(context.Background(), Options{
+	client, err := NewClient(t.Context(), Options{
 		Bucket:    "test-bucket",
 		URL:       srv.URL,
 		AccessKey: "access-key",

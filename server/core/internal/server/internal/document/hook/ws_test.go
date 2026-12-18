@@ -2,6 +2,7 @@ package hook
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 
 	"github.com/guregu/null/v5"
@@ -21,6 +22,13 @@ func Test_Handler_BindHooksChange(t *testing.T) {
 
 	hdl.BindHooksChange(tpc)
 	require.NotNil(t, hdl.hooks.changeCallback)
+}
+
+// stubViewerCheck lets only u1 view every document.
+func stubViewerCheck(context.Context, string, xid.ID) (func(string) (bool, error), error) {
+	return func(userID string) (bool, error) {
+		return userID == "u1", nil
+	}, nil
 }
 
 func Test_Handler_NotifyHooksChange(t *testing.T) {
@@ -56,7 +64,7 @@ func Test_Handler_NotifyHooksChange(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			hdl := &Handler{}
+			hdl := &Handler{log: slog.New(slog.DiscardHandler), access: &AccessManagerMock{NewViewerCheckFunc: stubViewerCheck}}
 			tpc := &wsMock.Topic{}
 
 			if c.Bound {
@@ -74,7 +82,7 @@ func Test_Handler_NotifyHooksChange(t *testing.T) {
 
 			assert.Equal(t, HooksChangeMessage{BranchID: _branchID}, pubs[0].Payload)
 
-			ctx := auth.AddSessionToContext(context.Background(), auth.Session{
+			ctx := auth.AddSessionToContext(t.Context(), auth.Session{
 				UserID:               "u1",
 				ActiveOrganizationID: "org1",
 			})
@@ -83,7 +91,14 @@ func Test_Handler_NotifyHooksChange(t *testing.T) {
 			assert.True(t, pubs[0].Filter(wsserver.NewTopicParamsContext(ctx, map[string]string{"documentId": _documentID.String()}), "topic"))
 			assert.False(t, pubs[0].Filter(wsserver.NewTopicParamsContext(ctx, map[string]string{"documentId": xid.New().String()}), "topic"))
 			assert.False(t, pubs[0].Filter(ctx, "topic"))
-			assert.False(t, pubs[0].Filter(context.Background(), "topic"))
+			assert.False(t, pubs[0].Filter(t.Context(), "topic"))
+
+			// nor does a member the document is hidden from.
+			hidden := auth.AddSessionToContext(t.Context(), auth.Session{
+				UserID:               "u2",
+				ActiveOrganizationID: "org1",
+			})
+			assert.False(t, pubs[0].Filter(wsserver.NewTopicParamsContext(hidden, map[string]string{"documentId": _documentID.String()}), "topic"))
 		})
 	}
 }

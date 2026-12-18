@@ -234,7 +234,7 @@ func Test_Query(t *testing.T) {
 			r := c.Runner
 			r.calls = &stubCalls{}
 
-			res, err := Query(context.Background(), r, "up", map[string]string{"env": "prod"}, tr, processor.ChartTypeLine)
+			res, err := Query(t.Context(), r, "up", map[string]string{"env": "prod"}, tr, processor.ChartTypeLine)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Equal(t, c.Calls, *r.calls)
 

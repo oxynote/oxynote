@@ -68,7 +68,7 @@ func Test_CopyHooks(t *testing.T) {
 				},
 			}
 
-			err := CopyHooks(context.Background(), tx, fromBranchID, toBranchID, documentID, "org-1", c.UIDs)
+			err := CopyHooks(t.Context(), tx, fromBranchID, toBranchID, documentID, "org-1", c.UIDs)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			ff := tx.FetchDocumentHooksByBranchIDCalls()

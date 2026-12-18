@@ -11,6 +11,7 @@ import {
 	insertCompletionText,
 	pickedCompletion,
 	snippetCompletion,
+	startCompletion,
 	type Completion,
 	type CompletionContext,
 	type CompletionResult,
@@ -56,6 +57,10 @@ const PIPE_SNIPPETS: Record<string, string> = {
 	replace: 'replace ("${1}", "${2}")',
 	replace_regexp: 'replace_regexp ("${1}", "${2}")',
 }
+
+// the pipes the editor does not offer. The logs block removes color codes
+// itself.
+const HIDDEN_PIPES = new Set(["decolorize"])
 
 // the fields every log has. The server leaves them out of its field list.
 const BUILTIN_FIELDS = ["_msg", "_stream", "_stream_id", "_time"]
@@ -200,8 +205,8 @@ function fieldNameText(node: SyntaxNode, text: string) {
 }
 
 // the query whose logs a lookup at node should read. In a pipe, that is
-// everything before the pipe. Before the first pipe, it is the stream
-// filter, when every log has to match it.
+// everything before the pipe. Before the first pipe, it is the other
+// filters that every log has to match, joined with and.
 function lookupScope(node: SyntaxNode, text: string) {
 	const root = closest(node, "Subquery", "Query")
 	if (!root) {
@@ -222,9 +227,25 @@ function lookupScope(node: SyntaxNode, text: string) {
 		return text.slice(start, pipe).trim()
 	}
 
-	const stream = root.getChild("AndFilter")?.getChild("StreamFilter")
+	const and = root.getChild("AndFilter")
+	if (!and || node.from < and.from || node.to > and.to) {
+		return undefined
+	}
 
-	return stream ? text.slice(stream.from, stream.to) : undefined
+	// every filter of the and except the one that holds node
+	const others: string[] = []
+
+	for (let c = and.firstChild; c; c = c.nextSibling) {
+		if (
+			c.name !== "LogicOperator" &&
+			c.name !== "LineComment" &&
+			(node.from < c.from || node.to > c.to)
+		) {
+			others.push(text.slice(c.from, c.to))
+		}
+	}
+
+	return others.length ? others.join(" and ") : undefined
 }
 
 // the other complete matchers of a stream filter. They narrow the values
@@ -336,21 +357,35 @@ function replaceUpTo(text: string, end: number): Completion["apply"] {
 	}
 }
 
+// applyAndContinue gives a completion that opens the menu again after it,
+// so a field name and its : are followed by the field's values
+function applyAndContinue(text: string): Completion["apply"] {
+	return (view, completion, from, to) => {
+		view.dispatch({
+			...insertCompletionText(view.state, text, from, to),
+			annotations: pickedCompletion.of(completion),
+		})
+		startCompletion(view)
+	}
+}
+
 function descriptionKey(group: string, name: string) {
 	return `${INFO_KEY}.${group}.${name.replaceAll("_", "-")}`
 }
 
 function pipeCompletions(t: (key: string) => string): Completion[] {
-	return pipeNames.map((name) => {
-		const completion = {
-			label: name,
-			type: "keyword",
-			info: t(descriptionKey("pipes", PIPE_ALIASES[name] ?? name)),
-		}
-		const snippet = PIPE_SNIPPETS[name]
+	return pipeNames
+		.filter((name) => !HIDDEN_PIPES.has(name))
+		.map((name) => {
+			const completion = {
+				label: name,
+				type: "keyword",
+				info: t(descriptionKey("pipes", PIPE_ALIASES[name] ?? name)),
+			}
+			const snippet = PIPE_SNIPPETS[name]
 
-		return snippet ? snippetCompletion(snippet, completion) : completion
-	})
+			return snippet ? snippetCompletion(snippet, completion) : completion
+		})
 }
 
 function functionCompletions(
@@ -373,7 +408,7 @@ function builtinFieldCompletions(
 ): Completion[] {
 	return BUILTIN_FIELDS.map((name) => ({
 		label: name,
-		apply: `${name}${suffix}`,
+		apply: suffix ? applyAndContinue(`${name}${suffix}`) : name,
 		type: "constant",
 		info: t(descriptionKey("fields", name.slice(1))),
 	}))
@@ -455,7 +490,7 @@ export function useLogsQLQueryExtension(
 
 				return {
 					label: field.name,
-					apply: `${name}${suffix}`,
+					apply: suffix ? applyAndContinue(`${name}${suffix}`) : name,
 					type: isLabel ? "constant" : "property",
 					info: t(`${INFO_KEY}.${isLabel ? "label" : "field"}`),
 				}
@@ -568,8 +603,9 @@ export function useLogsQLQueryExtension(
 			filterField?.node.name === "FieldName" &&
 			filterField.node.parent?.name === "FieldFilter"
 
-		// a bare word is a search, so a menu there only gets in the way
-		if (!isPipe && takesFilterField && !ctx.explicit) {
+		// the menu opens on its own once a word is typed. A menu at every
+		// space would get in the way.
+		if (!isPipe && takesFilterField && !ctx.explicit && from === ctx.pos) {
 			return null
 		}
 

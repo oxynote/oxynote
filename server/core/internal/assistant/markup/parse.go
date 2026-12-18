@@ -15,6 +15,7 @@ var _knownTags = map[string]bool{
 	_elemMermaid: true, _elemRule: true, _elemImage: true, _elemFigma: true,
 	_elemFile: true, _elemGrid: true, _elemMetrics: true, _elemLogs: true, _elemSplitDoc: true,
 	_elemLeft: true, _elemRight: true, _elemParams: true, _elemParam: true,
+	_elemTable: true, _elemRow: true, _elemHeaderCell: true, _elemCell: true,
 	_elemUnsupported: true,
 	_tagBold:         true, _tagItalic: true, _tagUnderline: true, _tagStrike: true,
 	_tagCode: true, _tagLink: true,

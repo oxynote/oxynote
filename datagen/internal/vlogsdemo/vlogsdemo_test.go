@@ -3,7 +3,6 @@ package vlogsdemo
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,6 +12,7 @@ import (
 	"testing/iotest"
 	"time"
 
+	"github.com/oxynote/oxynote/datagen/internal/demologs"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -69,7 +69,7 @@ func (f *fakeStore) respond(r *http.Request) (*http.Response, error) {
 	lines := strings.Split(strings.TrimSpace(string(body)), "\n")
 	f.lines = append(f.lines, lines...)
 
-	if len(lines) <= _maxTickLogs {
+	if len(lines) <= demologs.MaxTickLogs {
 		f.ticks++
 
 		if f.onTick != nil {
@@ -126,7 +126,7 @@ func Test_NewGenerator(t *testing.T) {
 	assert.Equal(t, log, g.log)
 	assert.Equal(t, "http://victorialogs:9428", g.url)
 	assert.Equal(t, _requestTimeout, g.httpClient.Timeout)
-	assert.NotNil(t, g.r)
+	assert.NotNil(t, g.logs)
 	assert.Equal(t, _tickInterval, g.interval)
 	assert.Equal(t, _backfillDays, g.backfillDays)
 	assert.Equal(t, _readyDelay, g.readyDelay)
@@ -264,7 +264,7 @@ func Test_Generator_retry(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.Canceled {
@@ -351,7 +351,7 @@ func Test_Generator_backfill(t *testing.T) {
 			requests, lines := c.Store.ingested()
 			assert.Greater(t, requests, 1)
 			assert.GreaterOrEqual(t, lines, 2*24*60)
-			assert.LessOrEqual(t, lines, 2*24*60*_maxTickLogs)
+			assert.LessOrEqual(t, lines, 2*24*60*demologs.MaxTickLogs)
 		})
 	}
 }
@@ -368,128 +368,18 @@ func Test_Generator_newTick(t *testing.T) {
 	for range 100 {
 		entries := g.newTick(now, span)
 		require.NotEmpty(t, entries)
-		require.LessOrEqual(t, len(entries), _maxTickLogs)
+		require.LessOrEqual(t, len(entries), demologs.MaxTickLogs)
 
 		for _, e := range entries {
 			at, err := time.Parse(time.RFC3339Nano, e.Time)
 			require.NoError(t, err)
 			assert.False(t, at.After(now))
 			assert.True(t, at.After(now.Add(-span)))
+			assert.True(t, strings.HasPrefix(e.Host, e.Service+"-"))
+			assert.NotEmpty(t, e.Message)
+			assert.NotEmpty(t, e.Env)
+			assert.NotEmpty(t, e.Level)
 		}
-	}
-}
-
-func Test_Generator_newEntry(t *testing.T) {
-	t.Parallel()
-
-	var (
-		g   = NewGenerator(slog.New(slog.DiscardHandler), "http://x")
-		now = time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	)
-
-	services := map[string]bool{}
-	envs := map[string]bool{}
-
-	for range 500 {
-		e := g.newEntry(now)
-
-		services[e.Service] = true
-		envs[e.Env] = true
-
-		assert.Equal(t, now.Format(time.RFC3339Nano), e.Time)
-		assert.True(t, strings.HasPrefix(e.Host, e.Service+"-"))
-		assert.NotEmpty(t, e.Message)
-	}
-
-	assert.Len(t, services, len(_services))
-	assert.Len(t, envs, 2)
-}
-
-func Test_Generator_newLevel(t *testing.T) {
-	t.Parallel()
-
-	g := NewGenerator(slog.New(slog.DiscardHandler), "http://x")
-	counts := map[string]int{}
-
-	for range 5000 {
-		counts[g.newLevel()]++
-	}
-
-	assert.Len(t, counts, 4)
-	assert.Greater(t, counts["info"], counts["warn"])
-	assert.Greater(t, counts["warn"], counts["error"])
-}
-
-func Test_Generator_newMessage(t *testing.T) {
-	t.Parallel()
-
-	cc := map[string]struct {
-		Service string
-		Check   func(t *testing.T, message string)
-	}{
-		"JSON line": {
-			Service: _serviceAPI,
-			Check: func(t *testing.T, message string) {
-				t.Helper()
-
-				var line map[string]any
-
-				require.NoError(t, json.Unmarshal([]byte(message), &line))
-				assert.Equal(t, "error", line["level"])
-				assert.InDelta(t, 501, line["status"], 2)
-			},
-		},
-		"Logfmt line": {
-			Service: _serviceWorker,
-			Check: func(t *testing.T, message string) {
-				t.Helper()
-
-				assert.Contains(t, message, `level=error msg="job finished" job=`)
-			},
-		},
-		"Plain line": {
-			Service: _serviceGateway,
-			Check: func(t *testing.T, message string) {
-				t.Helper()
-
-				assert.Contains(t, message, `"GET /`)
-			},
-		},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			g := NewGenerator(slog.New(slog.DiscardHandler), "http://x")
-
-			c.Check(t, g.newMessage(c.Service, "error"))
-		})
-	}
-}
-
-func Test_Generator_newStatus(t *testing.T) {
-	t.Parallel()
-
-	cc := map[string]struct {
-		Level  string
-		Result []int
-	}{
-		"Error": {Level: "error", Result: []int{500, 503}},
-		"Warn":  {Level: "warn", Result: []int{404, 429}},
-		"Info":  {Level: "info", Result: []int{200, 201}},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			g := NewGenerator(slog.New(slog.DiscardHandler), "http://x")
-
-			for range 50 {
-				assert.Contains(t, c.Result, g.newStatus(c.Level))
-			}
-		})
 	}
 }
 

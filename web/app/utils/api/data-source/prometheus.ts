@@ -38,6 +38,7 @@ export interface PrometheusLabelNamesResult {
 export interface PrometheusLabelValuesResult {
 	warnings?: string[]
 	result: string[]
+	truncated?: boolean
 }
 
 export interface PrometheusSeriesParams extends PrometheusTimeRange {

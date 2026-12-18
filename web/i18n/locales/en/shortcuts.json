@@ -143,6 +143,7 @@
 				}
 			},
 			"space-key": "Space",
+			"enter-key": "Enter",
 			"markdown-block-hint": "Type it at the start of a line.",
 			"slash-hint": "Type it at the start of a line, then pick the block from the menu."
 		},

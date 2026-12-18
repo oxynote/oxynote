@@ -38,4 +38,5 @@ blockExoticSubdeps: false
 minimumReleaseAgeExclude:
   - "@oxynote/lezer-logql@0.4.2-oxynote.1"
   - "@oxynote/lezer-logsql@0.1.1"
+  - "@oxynote/lezer-lucene@0.1.1"
   - "@oxynote/lezer-promql@0.316.0-oxynote.1"

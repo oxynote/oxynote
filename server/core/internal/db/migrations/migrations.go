@@ -21,6 +21,14 @@ const (
 	// _versionDocumentActivityEntriesBackfill rebuilds the activity
 	// entries that existing rows can tell.
 	_versionDocumentActivityEntriesBackfill version = 18
+
+	// _versionDocumentRulesBackfill gives every top-level document its
+	// own access rules.
+	_versionDocumentRulesBackfill version = 21
+
+	// _versionOwnerMemberRoles replaces the admin, editor and viewer roles
+	// with owner and member.
+	_versionOwnerMemberRoles version = 24
 )
 
 // version is the number a Go migration shares with the SQL ones.
@@ -41,5 +49,7 @@ func Go(deps Deps) []*goose.Migration {
 		migrateDataSourceCredentialsKind(deps),
 		backfillDocumentCommentRevisions(),
 		backfillDocumentActivityEntries(),
+		backfillDocumentRules(),
+		migrateOwnerMemberRoles(),
 	}
 }

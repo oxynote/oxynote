@@ -27,7 +27,7 @@ func Test_ValueStore_Start(t *testing.T) {
 
 	vs := NewValueStore[string](time.Hour * 168)
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
 	done := make(chan struct{})
@@ -81,7 +81,7 @@ func Test_ValueStore_Set(t *testing.T) {
 				vs.cache.Set("test", c.Existing, ttlcache.DefaultTTL)
 			}
 
-			err := vs.Set(context.Background(), "test", c.Value)
+			err := vs.Set(t.Context(), "test", c.Value)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -152,7 +152,7 @@ func Test_ValueStore_Get(t *testing.T) {
 				time.Sleep(time.Millisecond * 20)
 			}
 
-			res, err := vs.Get(context.Background(), "test")
+			res, err := vs.Get(t.Context(), "test")
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -186,7 +186,7 @@ func Test_ValueStore_Delete(t *testing.T) {
 				vs.cache.Set("test", c.Stored, ttlcache.DefaultTTL)
 			}
 
-			err := vs.Delete(context.Background(), "test")
+			err := vs.Delete(t.Context(), "test")
 			assert.NoError(t, err)
 			assert.Zero(t, vs.cache.Len())
 		})

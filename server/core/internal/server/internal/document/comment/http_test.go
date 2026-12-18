@@ -1,6 +1,7 @@
 package comment
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -64,6 +65,7 @@ func newTestHandler(db DB, pub *fakePublisher, cpt *capturedChange) *Handler {
 	hdl := &Handler{
 		log:      slog.New(slog.DiscardHandler),
 		db:       db,
+		access:   &AccessManagerMock{FilterViewersFunc: stubAllViewers},
 		notifPub: pub,
 	}
 
@@ -135,6 +137,11 @@ func storedReply(userID string) commentCore.Reply {
 	}
 }
 
+// stubAllViewers lets every user view the document.
+func stubAllViewers(_ context.Context, _ string, _ xid.ID, userIDs []string) ([]string, error) {
+	return userIDs, nil
+}
+
 // stubTx returns the transaction the database mock begins, an empty one
 // when the case sets none.
 func stubTx(db *DBMock, tx *TxMock, beginErr error) *TxMock {
@@ -204,12 +211,14 @@ func Test_NewHandler(t *testing.T) {
 	t.Parallel()
 
 	db := &DBMock{}
+	am := &AccessManagerMock{}
 	pub := &fakePublisher{}
 
-	hdl := NewHandler(slog.New(slog.DiscardHandler), db, pub)
+	hdl := NewHandler(slog.New(slog.DiscardHandler), db, am, pub)
 	require.NotNil(t, hdl)
 	assert.NotNil(t, hdl.log)
 	assert.Same(t, db, hdl.db)
+	assert.Same(t, am, hdl.access)
 	assert.Same(t, pub, hdl.notifPub)
 }
 
@@ -2041,6 +2050,72 @@ func Test_Handler_DeleteDocumentCommentReply(t *testing.T) {
 
 			require.Len(t, cpt.calls, 1)
 			assert.Equal(t, c.ChangeType, cpt.calls[0].Type)
+		})
+	}
+}
+
+func Test_Handler_notifyViewers(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Viewers  []string
+		Err      error
+		Notified []string
+		Log      string
+	}{
+		"Error returned by AccessManager.FilterViewers": {
+			Err: assert.AnError,
+			Log: "cannot filter the viewers of a commented document",
+		},
+		"Only viewers are notified": {
+			Viewers:  []string{"u1"},
+			Notified: []string{"u1"},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			var buf bytes.Buffer
+
+			am := &AccessManagerMock{
+				FilterViewersFunc: func(context.Context, string, xid.ID, []string) ([]string, error) {
+					return c.Viewers, c.Err
+				},
+			}
+			pub := &fakePublisher{}
+			hdl := Handler{
+				log:      slog.New(slog.NewTextHandler(&buf, nil)),
+				access:   am,
+				notifPub: pub,
+			}
+
+			hdl.notifyViewers(
+				t.Context(),
+				"org1",
+				_documentID,
+				notification.Core{Code: notification.NotificationDocumentCommentResolved},
+				[]string{"u1", "u2", "u3"},
+			)
+
+			ff := am.FilterViewersCalls()
+			require.Len(t, ff, 1)
+			assert.Equal(t, "org1", ff[0].OrganizationID)
+			assert.Equal(t, _documentID, ff[0].DocumentID)
+			assert.Equal(t, []string{"u1", "u2", "u3"}, ff[0].UserIDs)
+
+			if c.Log != "" {
+				assert.Contains(t, buf.String(), c.Log)
+				assert.Empty(t, pub.calls)
+
+				return
+			}
+
+			assert.Empty(t, buf.String())
+			require.Len(t, pub.calls, 1)
+			assert.Equal(t, "org1", pub.calls[0].OrganizationID)
+			assert.Equal(t, c.Notified, pub.calls[0].UserIDs)
 		})
 	}
 }

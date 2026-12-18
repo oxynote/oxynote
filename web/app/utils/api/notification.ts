@@ -25,6 +25,8 @@ export enum NotificationCode {
 	DocumentNewComment = "notification.document.new_comment",
 	DocumentNewCommentReply = "notification.document.new_comment_reply",
 	DocumentCommentResolved = "notification.document.comment_resolved",
+	DocumentMaintainerMissing = "notification.document.maintainer_missing",
+	DocumentAdminMissing = "notification.document.admin_missing",
 }
 
 export type NotificationMetadata =
@@ -32,6 +34,7 @@ export type NotificationMetadata =
 	| NotificationMetadataDocumentHookTriggered
 	| NotificationMetadataDocumentNewComment
 	| NotificationMetadataDocumentNewCommentReply
+	| NotificationMetadataDocumentRoleMissing
 
 export interface NotificationMetadataDocumentReviewRequest {
 	userId: string
@@ -66,6 +69,11 @@ export interface NotificationMetadataDocumentNewCommentReply {
 	commentReplyId: string
 	anchorBlockId: string | null
 	commentExcerpt?: string
+}
+
+export interface NotificationMetadataDocumentRoleMissing {
+	documentId: string
+	branchId: string
 }
 
 export interface NotificationsResponse {

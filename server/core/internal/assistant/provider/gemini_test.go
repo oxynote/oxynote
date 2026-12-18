@@ -70,15 +70,15 @@ func Test_newGemini(t *testing.T) {
 			// two models are compared field by field. The client's
 			// envVarProvider and interactions Security funcs are ignored,
 			// since cmp never treats two non-nil funcs as equal.
-			client, err := genai.NewClient(context.Background(), c.Client)
+			client, err := genai.NewClient(t.Context(), c.Client)
 			require.NoError(t, err)
 
 			c.Config.Client = client
 
-			exp, err := gemini.NewChatModel(context.Background(), c.Config)
+			exp, err := gemini.NewChatModel(t.Context(), c.Config)
 			require.NoError(t, err)
 
-			cm, err := newGemini(context.Background(), c.Opts)
+			cm, err := newGemini(t.Context(), c.Opts)
 			require.NoError(t, err)
 
 			testutil.AssertFilterEqual(t, exp, cm,

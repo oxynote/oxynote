@@ -1,7 +1,6 @@
 package variable
 
 import (
-	"context"
 	"testing"
 
 	"github.com/guregu/null/v5"
@@ -56,14 +55,14 @@ func Test_Handler_NotifyChange(t *testing.T) {
 			pubs := tpc.PublishManyCalls()
 			require.Len(t, pubs, 1)
 			assert.Equal(t, ChangeMessage{}, pubs[0].Payload)
-			assert.False(t, pubs[0].Filter(context.Background(), "topic"))
+			assert.False(t, pubs[0].Filter(t.Context(), "topic"))
 
 			for _, s := range c.Allow {
-				assert.True(t, pubs[0].Filter(auth.AddSessionToContext(context.Background(), s), "topic"))
+				assert.True(t, pubs[0].Filter(auth.AddSessionToContext(t.Context(), s), "topic"))
 			}
 
 			for _, s := range c.Deny {
-				assert.False(t, pubs[0].Filter(auth.AddSessionToContext(context.Background(), s), "topic"))
+				assert.False(t, pubs[0].Filter(auth.AddSessionToContext(t.Context(), s), "topic"))
 			}
 		})
 	}

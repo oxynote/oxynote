@@ -32,6 +32,7 @@ import {
 	LOG_BLOCK_NAME,
 	MERMAID_BLOCK_NAME,
 	METRIC_BLOCK_NAME,
+	TABLE_NAME,
 	TITLED_CODE_BLOCK_NAME,
 } from "../blocks/node-names"
 
@@ -54,6 +55,7 @@ export const DRAG_COMPOSITE_DRAG_NODES = new Set([
 	TITLED_CODE_BLOCK_NAME,
 	ParameterListItem.name,
 	CalloutBlock.name,
+	TABLE_NAME,
 	METRIC_BLOCK_NAME,
 	LOG_BLOCK_NAME,
 	TaskItem.name,
@@ -190,6 +192,7 @@ export function gapZoneConfigByType(
 				debugColor: "rgba(255, 0, 0, 0.2)",
 			}
 		case CalloutBlock.name:
+		case TABLE_NAME:
 			return {
 				height: "1.5rem",
 				includeBeforeFirst: true,
@@ -319,6 +322,7 @@ export function cursorOffsetByType(
 		case CODE_BLOCK_NAME:
 			return { before: 10, after: -7 }
 		case CalloutBlock.name:
+		case TABLE_NAME:
 			return { before: 10, after: -7 }
 		case Blockquote.name:
 			return { before: 11, after: -7 }
@@ -398,6 +402,7 @@ export const DRAGGABLE_NODE_TYPES = new Set([
 	TaskItem.name,
 	Blockquote.name,
 	CalloutBlock.name,
+	TABLE_NAME,
 	CODE_BLOCK_NAME,
 	TITLED_CODE_BLOCK_NAME,
 	MERMAID_BLOCK_NAME,
@@ -418,6 +423,7 @@ export const DRAG_DISABLED_EXCEPT_RULES = new Map<string, Set<string>>([
 	[TaskItem.name, new Set([TaskItem.name, ListItem.name])],
 	[ListItem.name, new Set([TaskItem.name, ListItem.name])],
 	[CalloutBlock.name, new Set([])],
+	[TABLE_NAME, new Set([])],
 	[METRIC_BLOCK_NAME, new Set([])],
 	[LOG_BLOCK_NAME, new Set([])],
 	[BLOCK_GRID_NAME, new Set(GRID_ITEM_NAMES)],
@@ -488,6 +494,9 @@ export function handlePositionByNodeType(
 			break
 		case TITLED_CODE_BLOCK_NAME:
 			res.yOffset = 3
+			break
+		case TABLE_NAME:
+			res.yOffset = 1
 			break
 	}
 

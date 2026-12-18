@@ -47,6 +47,14 @@ export function checkBlock(block: PMNode): void {
 	}
 }
 
+// checkDocument refuses a whole document the editor cannot load: an
+// unknown node or mark, children or marks where the schema allows none,
+// or marks that may not share text, such as a link on code. checkBlock
+// leaves the last one out.
+export function checkDocument(json: unknown): void {
+	schema.nodeFromJSON(json).check()
+}
+
 // checkChildren refuses a parent holding the named children, in that
 // order, when the schema does not accept them. parent is a node type
 // name, "doc" for the document root. advice ends the message when a

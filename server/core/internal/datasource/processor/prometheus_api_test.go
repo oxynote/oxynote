@@ -1,7 +1,6 @@
 package processor
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -184,7 +183,7 @@ func Test_prometheusAPI_TestConnection(t *testing.T) {
 
 			t.Cleanup(func() { assert.NoError(t, pa.Close()) })
 
-			cs, err := pa.TestConnection(context.Background())
+			cs, err := pa.TestConnection(t.Context())
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, inp.URLCalls(), 1)
 			assert.Len(t, inp.CredentialsCalls(), 1)
@@ -209,6 +208,13 @@ func Test_prometheusAPI_Metadata(t *testing.T) {
 		}
 
 		return mux
+	}
+
+	vmNames := victoriaMetricsMetricNames()
+	oldestVMMetadata := make(map[string][]v1.Metadata, len(vmNames))
+
+	for _, n := range vmNames {
+		oldestVMMetadata[n] = []v1.Metadata{}
 	}
 
 	cc := map[string]struct {
@@ -239,7 +245,7 @@ func Test_prometheusAPI_Metadata(t *testing.T) {
 		},
 		"Rate limited data source": {
 			Handler: testutil.JSONHandler("/api/v1/metadata", http.StatusTooManyRequests, `too many requests`),
-			Err:     _errRateLimited,
+			Err:     ErrRateLimited,
 		},
 		"Data source that is down": {
 			Handler: testutil.JSONHandler("/api/v1/metadata", http.StatusServiceUnavailable, `<html>upstream down</html>`),
@@ -258,10 +264,7 @@ func Test_prometheusAPI_Metadata(t *testing.T) {
 		},
 		"Metric names on the oldest VictoriaMetrics": {
 			Version: _victoriaMetricsVersions[0],
-			Result: &PrometheusMetadataResult{Result: map[string][]v1.Metadata{
-				"vm_test_requests_total": {},
-				"vm_test_up":             {},
-			}},
+			Result:  &PrometheusMetadataResult{Result: oldestVMMetadata},
 		},
 		"Metadata on the newest VictoriaMetrics": {
 			Version: _victoriaMetricsVersions[1],
@@ -298,7 +301,7 @@ func Test_prometheusAPI_Metadata(t *testing.T) {
 
 			pa := &prometheusAPI{inp: inp}
 
-			result, err := pa.Metadata(context.Background())
+			result, err := pa.Metadata(t.Context())
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, inp.URLCalls(), 1)
 			assert.Len(t, inp.CredentialsCalls(), 1)
@@ -372,7 +375,7 @@ func Test_prometheusAPI_QueryRange(t *testing.T) {
 		},
 		"Rate limited data source": {
 			Handler: testutil.JSONHandler("/api/v1/query_range", http.StatusTooManyRequests, `too many requests`),
-			Err:     _errRateLimited,
+			Err:     ErrRateLimited,
 		},
 		"Data source that is down": {
 			Handler: testutil.JSONHandler("/api/v1/query_range", http.StatusServiceUnavailable, `<html>upstream down</html>`),
@@ -434,7 +437,7 @@ func Test_prometheusAPI_QueryRange(t *testing.T) {
 
 						pa := &prometheusAPI{inp: prepVictoriaMetricsInput(t, v)}
 
-						res, err := pa.QueryRange(context.Background(), c.Query, _logsWindow)
+						res, err := pa.QueryRange(t.Context(), c.Query, _logsWindow)
 						assert.Equal(t, c.InvalidQuery, IsInvalidQuery(err))
 
 						if c.InvalidQuery {
@@ -459,7 +462,7 @@ func Test_prometheusAPI_QueryRange(t *testing.T) {
 
 			pa := &prometheusAPI{inp: inp}
 
-			result, err := pa.QueryRange(context.Background(), "up", _testTimeRange)
+			result, err := pa.QueryRange(t.Context(), "up", _testTimeRange)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, inp.URLCalls(), 1)
 			assert.Len(t, inp.CredentialsCalls(), 1)
@@ -503,7 +506,7 @@ func Test_prometheusAPI_LabelNames(t *testing.T) {
 		},
 		"Rate limited data source": {
 			Handler: testutil.JSONHandler("/api/v1/labels", http.StatusTooManyRequests, `too many requests`),
-			Err:     _errRateLimited,
+			Err:     ErrRateLimited,
 		},
 		"Data source that is down": {
 			Handler: testutil.JSONHandler("/api/v1/labels", http.StatusServiceUnavailable, `<html>upstream down</html>`),
@@ -528,7 +531,7 @@ func Test_prometheusAPI_LabelNames(t *testing.T) {
 
 						pa := &prometheusAPI{inp: prepVictoriaMetricsInput(t, v)}
 
-						res, err := pa.LabelNames(context.Background(), []string{_victoriaMetricsMatcher}, _logsWindow)
+						res, err := pa.LabelNames(t.Context(), []string{_victoriaMetricsMatcher}, _logsWindow)
 						require.NoError(t, err)
 						assert.Equal(t, c.Result, res)
 					})
@@ -544,7 +547,7 @@ func Test_prometheusAPI_LabelNames(t *testing.T) {
 
 			pa := &prometheusAPI{inp: inp}
 
-			result, err := pa.LabelNames(context.Background(), []string{"up"}, _testTimeRange)
+			result, err := pa.LabelNames(t.Context(), []string{"up"}, _testTimeRange)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, inp.URLCalls(), 1)
 			assert.Len(t, inp.CredentialsCalls(), 1)
@@ -559,16 +562,40 @@ func Test_prometheusAPI_LabelNames(t *testing.T) {
 }
 
 func Test_prometheusAPI_LabelValues(t *testing.T) {
+	// one value past the limit, with the smallest value last so the test
+	// fails if the result is cut before sorting.
+	manySorted := make([]string, _labelValuesLimit+1)
+	for i := range manySorted {
+		manySorted[i] = fmt.Sprintf("v%05d", i)
+	}
+
+	manyUnsorted := append(append([]string(nil), manySorted[1:]...), manySorted[0])
+
+	manyJSON, err := json.Marshal(manyUnsorted)
+	require.NoError(t, err)
+
 	// a case with neither Inp nor Handler runs against every
 	// VictoriaMetrics container.
 	cc := map[string]struct {
 		Inp     *InputMock
 		Handler http.Handler
-		Result  *PrometheusLabelValuesResult
-		Err     error
+
+		// Label and Matchers are passed to LabelValues when neither Inp
+		// nor Handler is set.
+		Label    string
+		Matchers []string
+
+		Result *PrometheusLabelValuesResult
+		Err    error
 	}{
 		"Label values on VictoriaMetrics": {
-			Result: &PrometheusLabelValuesResult{Result: []string{"200", "500"}},
+			Label:    "code",
+			Matchers: []string{_victoriaMetricsMatcher},
+			Result:   &PrometheusLabelValuesResult{Result: []string{"200", "500"}},
+		},
+		"All metric names on VictoriaMetrics": {
+			Label:  model.MetricNameLabel,
+			Result: &PrometheusLabelValuesResult{Result: victoriaMetricsMetricNames()},
 		},
 		"Error returned by prometheusAPI.client": {
 			Inp: &InputMock{URLFunc: func() string { return "://" }},
@@ -588,7 +615,7 @@ func Test_prometheusAPI_LabelValues(t *testing.T) {
 		},
 		"Rate limited data source": {
 			Handler: testutil.JSONHandler("/api/v1/label/instance/values", http.StatusTooManyRequests, `too many requests`),
-			Err:     _errRateLimited,
+			Err:     ErrRateLimited,
 		},
 		"Data source that is down": {
 			Handler: testutil.JSONHandler("/api/v1/label/instance/values", http.StatusServiceUnavailable, `<html>upstream down</html>`),
@@ -598,6 +625,28 @@ func Test_prometheusAPI_LabelValues(t *testing.T) {
 			Handler: testutil.JSONHandler("/api/v1/label/instance/values", http.StatusOK, `{"status":"success","data":["a","b"]}`),
 			Result: &PrometheusLabelValuesResult{
 				Result: []string{"a", "b"},
+			},
+		},
+		"Unsorted values are sorted": {
+			Handler: testutil.JSONHandler("/api/v1/label/instance/values", http.StatusOK, `{"status":"success","data":["b","a"]}`),
+			Result: &PrometheusLabelValuesResult{
+				Result: []string{"a", "b"},
+			},
+		},
+		"More values than the limit": {
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if got := r.URL.Query().Get("limit"); r.URL.Path != "/api/v1/label/instance/values" ||
+					got != strconv.Itoa(_labelValuesLimit+1) {
+					http.Error(w, fmt.Sprintf("unexpected request %s?limit=%s", r.URL.Path, got), http.StatusBadRequest)
+					return
+				}
+
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprintf(w, `{"status":"success","data":%s}`, manyJSON) //nolint:errcheck // error provides no meaningful info
+			}),
+			Result: &PrometheusLabelValuesResult{
+				Result:    manySorted[:_labelValuesLimit],
+				Truncated: true,
 			},
 		},
 	}
@@ -613,7 +662,7 @@ func Test_prometheusAPI_LabelValues(t *testing.T) {
 
 						pa := &prometheusAPI{inp: prepVictoriaMetricsInput(t, v)}
 
-						res, err := pa.LabelValues(context.Background(), "code", []string{_victoriaMetricsMatcher}, _logsWindow)
+						res, err := pa.LabelValues(t.Context(), c.Label, c.Matchers, _logsWindow)
 						require.NoError(t, err)
 						assert.Equal(t, c.Result, res)
 					})
@@ -629,7 +678,7 @@ func Test_prometheusAPI_LabelValues(t *testing.T) {
 
 			pa := &prometheusAPI{inp: inp}
 
-			result, err := pa.LabelValues(context.Background(), "instance", []string{"up"}, _testTimeRange)
+			result, err := pa.LabelValues(t.Context(), "instance", []string{"up"}, _testTimeRange)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, inp.URLCalls(), 1)
 			assert.Len(t, inp.CredentialsCalls(), 1)
@@ -677,7 +726,7 @@ func Test_prometheusAPI_Series(t *testing.T) {
 		},
 		"Rate limited data source": {
 			Handler: testutil.JSONHandler("/api/v1/series", http.StatusTooManyRequests, `too many requests`),
-			Err:     _errRateLimited,
+			Err:     ErrRateLimited,
 		},
 		"Data source that is down": {
 			Handler: testutil.JSONHandler("/api/v1/series", http.StatusServiceUnavailable, `<html>upstream down</html>`),
@@ -704,7 +753,7 @@ func Test_prometheusAPI_Series(t *testing.T) {
 
 						pa := &prometheusAPI{inp: prepVictoriaMetricsInput(t, v)}
 
-						res, err := pa.Series(context.Background(), []string{_victoriaMetricsMatcher}, _logsWindow)
+						res, err := pa.Series(t.Context(), []string{_victoriaMetricsMatcher}, _logsWindow)
 						require.NoError(t, err)
 						assert.ElementsMatch(t, c.Result.Result, res.Result)
 					})
@@ -720,7 +769,7 @@ func Test_prometheusAPI_Series(t *testing.T) {
 
 			pa := &prometheusAPI{inp: inp}
 
-			result, err := pa.Series(context.Background(), []string{"up"}, _testTimeRange)
+			result, err := pa.Series(t.Context(), []string{"up"}, _testTimeRange)
 			testutil.AssertEqualError(t, c.Err, err)
 			assert.Len(t, inp.URLCalls(), 1)
 			assert.Len(t, inp.CredentialsCalls(), 1)
@@ -820,7 +869,7 @@ func Test_prometheusAPI_client(t *testing.T) {
 				return
 			}
 
-			_, err = client.Buildinfo(context.Background())
+			_, err = client.Buildinfo(t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, c.Auth, auth.Load())
 		})
@@ -1190,7 +1239,7 @@ func Test_prometheusAPIError(t *testing.T) {
 		},
 		"Rate limited": {
 			Err:    &v1.Error{Type: v1.ErrClient, Msg: "client error: 429"},
-			Result: _errRateLimited,
+			Result: ErrRateLimited,
 		},
 		"Rejected query": {
 			Err:    &v1.Error{Type: v1.ErrBadData, Msg: "parse error"},

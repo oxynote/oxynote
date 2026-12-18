@@ -108,7 +108,7 @@ func Test_NewManager(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			m, err := NewManager(context.Background(), slog.New(slog.DiscardHandler), c.DSN)
+			m, err := NewManager(t.Context(), slog.New(slog.DiscardHandler), c.DSN)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -144,7 +144,7 @@ func Test_Manager_Start(t *testing.T) {
 	m := prepManager(t, slog.New(slog.DiscardHandler))
 	require.NoError(t, m.Launch())
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	m.Start(ctx)
@@ -153,7 +153,7 @@ func Test_Manager_Start(t *testing.T) {
 func Test_Manager_Close(t *testing.T) {
 	t.Parallel()
 
-	m, err := NewManager(context.Background(), slog.New(slog.DiscardHandler), prepDSN(t))
+	m, err := NewManager(t.Context(), slog.New(slog.DiscardHandler), prepDSN(t))
 	require.NoError(t, err)
 	require.NoError(t, m.Launch())
 
@@ -187,7 +187,7 @@ func Test_Manager_cleanup(t *testing.T) {
 				require.NoError(t, m.Close())
 			}
 
-			m.cleanup(context.Background())
+			m.cleanup(t.Context())
 
 			require.NoError(t, w.Flush())
 
@@ -252,7 +252,7 @@ func Test_Manager_deleteFinished(t *testing.T) {
 				require.NoError(t, m.Close())
 			}
 
-			err := m.deleteFinished(context.Background(), time.Now().Add(-c.Retention))
+			err := m.deleteFinished(t.Context(), time.Now().Add(-c.Retention))
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -504,7 +504,7 @@ func Test_Queue_Enqueue(t *testing.T) {
 			for _, inp := range c.Inp {
 				tx := c.Tx(t, sdb)
 
-				err := q.Enqueue(context.Background(), tx, inp)
+				err := q.Enqueue(t.Context(), tx, inp)
 				testutil.AssertEqualError(t, c.Err, err)
 
 				if err != nil {
@@ -768,7 +768,7 @@ func prepManager(t *testing.T, log *slog.Logger, dsn ...string) *Manager {
 		dsn = append(dsn, prepDSN(t))
 	}
 
-	m, err := NewManager(context.Background(), log, dsn[0])
+	m, err := NewManager(t.Context(), log, dsn[0])
 	require.NoError(t, err)
 
 	t.Cleanup(func() {
@@ -798,7 +798,7 @@ func enqueueCommitted[T any](t *testing.T, dsn string, q *Queue[T], inp T) {
 
 	tx, err := openDB(t, dsn).Begin()
 	require.NoError(t, err)
-	require.NoError(t, q.Enqueue(context.Background(), stubTx{tx: tx}, inp))
+	require.NoError(t, q.Enqueue(t.Context(), stubTx{tx: tx}, inp))
 	require.NoError(t, tx.Commit())
 }
 

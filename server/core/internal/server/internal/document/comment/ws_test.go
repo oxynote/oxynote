@@ -2,19 +2,28 @@ package comment
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/wetsocks/wsserver"
 	wsMock "github.com/oxynote/wetsocks/wsserver/_mock"
+	"github.com/rs/xid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
+// stubViewerCheck lets only u1 view every document.
+func stubViewerCheck(context.Context, string, xid.ID) (func(string) (bool, error), error) {
+	return func(userID string) (bool, error) {
+		return userID == "u1", nil
+	}, nil
+}
+
 func Test_Handler_BindCommentsChange(t *testing.T) {
 	t.Parallel()
 
-	hdl := &Handler{}
+	hdl := &Handler{log: slog.New(slog.DiscardHandler), access: &AccessManagerMock{NewViewerCheckFunc: stubViewerCheck}}
 
 	tpc := &wsMock.Topic{}
 
@@ -39,21 +48,31 @@ func Test_Handler_BindCommentsChange(t *testing.T) {
 
 	// subscriber viewing the right document in the right organization.
 	match := wsserver.NewTopicParamsContext(
-		auth.AddSessionToContext(context.Background(), session),
+		auth.AddSessionToContext(t.Context(), session),
 		map[string]string{"documentId": _documentID.String()},
 	)
 	assert.True(t, pubs[0].Filter(match, "topic"))
 
+	// member the document is hidden from.
+	hidden := wsserver.NewTopicParamsContext(
+		auth.AddSessionToContext(t.Context(), auth.Session{
+			UserID:               "u2",
+			ActiveOrganizationID: "org1",
+		}),
+		map[string]string{"documentId": _documentID.String()},
+	)
+	assert.False(t, pubs[0].Filter(hidden, "topic"))
+
 	// subscriber viewing a different document.
 	wrongDoc := wsserver.NewTopicParamsContext(
-		auth.AddSessionToContext(context.Background(), session),
+		auth.AddSessionToContext(t.Context(), session),
 		map[string]string{"documentId": _commentID.String()},
 	)
 	assert.False(t, pubs[0].Filter(wrongDoc, "topic"))
 
 	// subscriber from another organization.
 	wrongOrg := wsserver.NewTopicParamsContext(
-		auth.AddSessionToContext(context.Background(), auth.Session{
+		auth.AddSessionToContext(t.Context(), auth.Session{
 			UserID:               "u1",
 			ActiveOrganizationID: "org2",
 		}),

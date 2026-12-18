@@ -9,10 +9,10 @@ import (
 	"maps"
 	"math/rand"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
+	"github.com/gosimple/slug"
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/document/icon"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
@@ -30,10 +30,14 @@ var (
 	_availableMetrics []byte
 )
 
-// _maxNameLength is the most characters a document name holds, since the
+// DefaultIcon is the icon core gives a document it creates without a
+// chosen one.
+const DefaultIcon = "mingcute:document-2-fill"
+
+// MaxNameLength is the most characters a document name holds, since the
 // whole tree is sent to every member of the organization and the name is
 // indexed for search.
-const _maxNameLength = 200
+const MaxNameLength = 200
 
 var (
 	// ErrInvalidName is returned when a document is given a name that is
@@ -45,7 +49,7 @@ var (
 	ErrInvalidIcon = errutil.New(http.StatusBadRequest, "document.invalid_icon", "document icon is not one the icon picker offers")
 
 	// ErrNameTooLong is returned when a document name holds more than
-	// _maxNameLength characters.
+	// MaxNameLength characters.
 	ErrNameTooLong = errutil.New(http.StatusBadRequest, "document.name_too_long", "document name cannot be longer than 200 characters")
 )
 
@@ -145,8 +149,8 @@ func (d Document) ApplyUpdate(inp UpdateInput) (Document, error) {
 
 	lastUpdatedBy := d.LastUpdatedBy
 
-	if len(inp.Maintainers) > 0 {
-		lastUpdatedBy = null.StringFrom(inp.Maintainers[len(inp.Maintainers)-1])
+	if len(inp.Authors) > 0 {
+		lastUpdatedBy = null.StringFrom(inp.Authors[len(inp.Authors)-1])
 	}
 
 	if !inp.System {
@@ -302,6 +306,12 @@ func (d Document) Title() string {
 	return d.DocumentName + " on branch " + d.BranchName
 }
 
+// URL returns the document's address in the web app at appURL, inside the
+// organization with the slug orgSlug.
+func (d Document) URL(appURL, orgSlug string) string {
+	return fmt.Sprintf("%s/%s/%s-%s", appURL, orgSlug, slug.Make(d.DocumentName), d.ID)
+}
+
 // SnapshotEqual reports whether the other document would produce the same
 // snapshot: the same name, icon and content.
 func (d Document) SnapshotEqual(o Document) bool {
@@ -377,9 +387,9 @@ func (ci CreateInput) sanitize() CreateInput {
 }
 
 // ValidateName reports whether a trimmed document name is neither empty nor
-// longer than _maxNameLength characters.
+// longer than MaxNameLength characters.
 func ValidateName(name string) error {
-	return strutil.ValidateName(name, _maxNameLength, ErrInvalidName, ErrNameTooLong)
+	return strutil.ValidateName(name, MaxNameLength, ErrInvalidName, ErrNameTooLong)
 }
 
 // ImportInput is the input structure for importing a document.
@@ -408,13 +418,9 @@ type UpdateInput struct {
 	// Content is the content of the document.
 	Content RootBlock `json:"content"`
 
-	// Maintainers specifies the people who initiated this update, not the
-	// document's maintainer set: a content persist carries whoever was
-	// editing at the time, and the store hook sends none at all for a
-	// system write. The set they join is add-only — anyone missing here
-	// stays a maintainer — so this list must never be treated as
-	// authoritative and diffed against the stored one.
-	Maintainers []string `json:"maintainers"`
+	// Authors specifies the people who changed the content, title or
+	// icon in this update, the latest last. A system write has none.
+	Authors []string `json:"authors"`
 
 	// Editors specifies who edited the content this update holds, with
 	// what they edited through: the editor, the assistant or an MCP
@@ -448,21 +454,6 @@ type Editor struct {
 
 	// ClientID specifies the OAuth client of an MCP editor.
 	ClientID null.String `json:"clientId"`
-}
-
-// AddsMaintainers reports whether the update names anyone the stored
-// maintainers do not include. The update carries the editors of one
-// persist, so the set is only ever added to: diffing it against the
-// stored maintainers would drop everyone who happens not to be editing
-// right now.
-func (ui UpdateInput) AddsMaintainers(stored []string) bool {
-	for _, maintainer := range ui.Maintainers {
-		if !slices.Contains(stored, maintainer) {
-			return true
-		}
-	}
-
-	return false
 }
 
 // BranchUpdateInput is the input for renaming a branch or changing its

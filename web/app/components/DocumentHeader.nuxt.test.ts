@@ -15,14 +15,16 @@ import {
 	clearTeleportedOverlays,
 	findButtonByText,
 	menuItem,
+	openSubMenu,
 	mountUnderSidebarProvider,
 	raisedToasts,
 	refuseForRole,
 	seedAuthOrganization,
-	seedAuthSession,
 	seedCapabilities,
+	seedDocumentRole,
 	seedPersistentState,
 	settleMutations,
+	stubViewportMatches,
 	t,
 	teleportedButton,
 	WAIT_FOR_OPTIONS,
@@ -90,9 +92,10 @@ function mountHeader(props: Record<string, unknown> = {}) {
 async function openOptionsMenu(
 	wrapper: Awaited<ReturnType<typeof mountHeader>>,
 ) {
-	const triggers = wrapper.findAll("[data-slot='dropdown-menu-trigger']")
-
-	await at(triggers, triggers.length - 1).trigger("click")
+	await findButtonByText(
+		wrapper,
+		t("editor.navbar.open-document-options"),
+	).trigger("click")
 }
 
 function menuItemTexts() {
@@ -123,6 +126,7 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 
 		const editorStore = useEditorStore()
 		editorStore.activeDocumentId = DOC_ID
+		seedDocumentRole(DOC_ID, "admin")
 		editorStore.activeBranchId = MAIN_BRANCH
 		editorStore.mappedDefaultBranchId = MAIN_BRANCH
 		editorStore.aiAssistantOpen = false
@@ -288,18 +292,26 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		expect(wrapper.text()).toContain(t("editor.navbar.toggle-edit-mode"))
 	})
 
-	it("disables the toggle in read mode while the branch is protected", async ({
+	it("offers no read/edit toggle while the branch is protected", async ({
 		expect,
 	}) => {
 		mainOnly()
 		useEditorStore().setActiveBranchProtected(true)
 		const wrapper = await mountHeader()
 
-		const toggle = findButtonByText(
-			wrapper,
-			t("editor.navbar.toggle-read-mode"),
-		)
-		expect(toggle.attributes("disabled")).toBeDefined()
+		expect(wrapper.text()).not.toContain(t("editor.navbar.toggle-edit-mode"))
+		expect(wrapper.text()).not.toContain(t("editor.navbar.toggle-read-mode"))
+	})
+
+	it("offers a viewer of the document no read/edit toggle", async ({
+		expect,
+	}) => {
+		mainOnly()
+		seedDocumentRole(DOC_ID, "viewer")
+		const wrapper = await mountHeader()
+
+		expect(wrapper.text()).not.toContain(t("editor.navbar.toggle-edit-mode"))
+		expect(wrapper.text()).not.toContain(t("editor.navbar.toggle-read-mode"))
 	})
 
 	it("offers a version picker once the document is reviewable", async ({
@@ -357,6 +369,29 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		expect(editorStore.activeBranchId).toBe(DRAFT_BRANCH)
 		expect(editorStore.targetBranchId).toBe(MAIN_BRANCH)
 	})
+
+	it.for([
+		{
+			role: "editor",
+			expected: "editor.navbar.document-modes.draft.description",
+		},
+		{
+			role: "viewer",
+			expected: "editor.navbar.document-modes.draft.description-viewer",
+		},
+	] as const)(
+		"describes the draft branch to a $role of the document",
+		async ({ role, expected }, { expect }) => {
+			mainAndDraft()
+			seedDocumentRole(DOC_ID, role)
+			const wrapper = await mountHeader()
+			await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
+
+			expect(menuItem(t("general.branch-labels.draft")).textContent).toContain(
+				t(expected),
+			)
+		},
+	)
 
 	it("switches back to the main branch from the version picker", async ({
 		expect,
@@ -658,48 +693,119 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		).toBe("0px")
 	})
 
-	describe("for a viewer", { concurrent: false }, () => {
-		beforeEach(() => {
-			seedAuthSession({ id: "u1" })
-			seedAuthOrganization({ members: [{ userId: "u1", role: "viewer" }] })
-			mainOnly()
-		})
+	it("opens the document access as a submenu of the options on a wide screen", async ({
+		expect,
+	}) => {
+		stubViewportMatches(true)
+		mainOnly()
+		const rules = mockEndpoint(
+			"GET",
+			`/api/documents/${DOC_ID}/access/rules`,
+			() => accessRules(),
+		)
+		const wrapper = await mountHeader()
+		await openOptionsMenu(wrapper)
 
-		it("offers no read and edit toggle", async ({ expect }) => {
-			const wrapper = await mountHeader()
+		await openSubMenu(t("editor.navbar.document-options.access.title"))
+		await settleMutations()
 
-			expect
-				.soft(() =>
-					findButtonByText(wrapper, t("editor.navbar.toggle-edit-mode")),
-				)
-				.toThrow()
-			expect
-				.soft(() =>
-					findButtonByText(wrapper, t("editor.navbar.toggle-read-mode")),
-				)
-				.toThrow()
-		})
-
-		it("keeps only the view option in the document options", async ({
-			expect,
-		}) => {
-			useEditorStore().updateMainAreaWidth(1400)
-			const wrapper = await mountHeader()
-			await openOptionsMenu(wrapper)
-
-			expect(menuItemTexts()).toEqual([
-				t("editor.navbar.document-options.view.full-title"),
-			])
-		})
-
-		it("offers no document options on a screen too narrow for the view option", async ({
-			expect,
-		}) => {
-			const wrapper = await mountHeader()
-
-			expect(wrapper.find("[data-slot='dropdown-menu-trigger']").exists()).toBe(
-				false,
+		expect
+			.soft(
+				document.body.querySelector("[data-slot='dropdown-menu-sub-content']")
+					?.textContent,
 			)
-		})
+			.toContain(t("access.page.description"))
+		expect
+			.soft(document.body.querySelector("[data-slot='sheet-content']"))
+			.toBeNull()
+		expect.soft(rules).toHaveLength(1)
+	})
+
+	it("opens the document access as a sheet on a narrow screen", async ({
+		expect,
+	}) => {
+		stubViewportMatches(false)
+		mainOnly()
+		mockEndpoint("GET", `/api/documents/${DOC_ID}/access/rules`, () =>
+			accessRules(),
+		)
+		const wrapper = await mountHeader()
+		await openOptionsMenu(wrapper)
+
+		menuItem(t("editor.navbar.document-options.access.title")).click()
+		await settleMutations()
+
+		expect
+			.soft(
+				document.body.querySelector("[data-slot='sheet-content']")?.textContent,
+			)
+			.toContain(t("access.page.description"))
+		expect
+			.soft(
+				document.body.querySelector("[data-slot='dropdown-menu-sub-content']"),
+			)
+			.toBeNull()
+	})
+
+	it("offers a document viewer only the access and a copy", async ({
+		expect,
+	}) => {
+		mainOnly()
+		seedTree("editor", "viewer")
+		const wrapper = await mountHeader()
+		await openOptionsMenu(wrapper)
+
+		expect(menuItemTexts()).toEqual([
+			t("editor.navbar.document-options.access.title"),
+			t("editor.navbar.document-options.duplicate.title"),
+		])
+	})
+
+	it("offers no copy when the reader cannot edit the parent", async ({
+		expect,
+	}) => {
+		mainOnly()
+		seedTree("viewer", "editor")
+		const wrapper = await mountHeader()
+		await openOptionsMenu(wrapper)
+
+		expect(menuItemTexts()).not.toContain(
+			t("editor.navbar.document-options.duplicate.title"),
+		)
 	})
 })
+
+function accessRules(): DocumentAccessRules {
+	return {
+		sourceDocumentId: DOC_ID,
+		inherited: false,
+		everyone: "editor",
+		grants: [],
+		canManage: true,
+	}
+}
+
+// the open document sits below a parent, each with the reader's role on it
+function seedTree(parentRole: DocumentRole, role: DocumentRole) {
+	seedQueryData(
+		["documents", "tree"],
+		[
+			{
+				id: "parent".padEnd(20, "0"),
+				documentName: "Handbook",
+				icon: "lucide:file",
+				protected: false,
+				role: parentRole,
+				children: [
+					{
+						id: DOC_ID,
+						documentName: "Runbook",
+						icon: "lucide:file",
+						protected: false,
+						role: role,
+					},
+				],
+			},
+		],
+	)
+}

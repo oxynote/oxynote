@@ -8,9 +8,11 @@ import DataSourceRemovalAction from "./data-sources/DataSourceRemovalAction.vue"
 import WorkspaceURLChangeAction from "./general/WorkspaceURLChangeAction.vue"
 import type { OrganizationMember } from "./members/workspace"
 import AccountDeletionAction from "./profile/AccountDeletionAction.vue"
+import TeamCreationAction from "./teams/TeamCreationAction.vue"
+import TeamDeletionAction from "./teams/TeamDeletionAction.vue"
 
 const props = defineProps<{
-	opts?: OrganizationMember | DataSourceType | DataSource | null
+	opts?: OrganizationMember | DataSourceType | DataSource | AccessGroup | null
 }>()
 const openType = defineModel<
 	| "email-change"
@@ -22,6 +24,8 @@ const openType = defineModel<
 	| "data-source-creation"
 	| "data-source-update"
 	| "data-source-removal"
+	| "team-creation"
+	| "team-deletion"
 	| null
 >({
 	default: null,
@@ -111,6 +115,7 @@ const action = computed(() => {
 				title: t(
 					`settings.action-modals.data-source-upsert.title.creation.${props.opts as DataSourceType}`,
 				),
+				logo: props.opts as DataSourceType,
 				component: DataSourceUpsertAction,
 				opts: {
 					creationType: props.opts as DataSourceType,
@@ -125,6 +130,7 @@ const action = computed(() => {
 				title: t(
 					`settings.action-modals.data-source-upsert.title.update.${(props.opts as DataSource).type}`,
 				),
+				logo: (props.opts as DataSource).type,
 				component: DataSourceUpsertAction,
 				opts: {
 					updateTarget: props.opts as DataSource,
@@ -144,6 +150,23 @@ const action = computed(() => {
 					data: props.opts as DataSource,
 				},
 			}
+		case "team-creation":
+			return {
+				title: t("settings.action-modals.team-creation.title"),
+				component: TeamCreationAction,
+			}
+		case "team-deletion":
+			if (!props.opts) {
+				return null
+			}
+
+			return {
+				title: t("settings.action-modals.team-deletion.title"),
+				component: TeamDeletionAction,
+				opts: {
+					team: props.opts as AccessGroup,
+				},
+			}
 		default:
 			return null
 	}
@@ -153,7 +176,7 @@ const action = computed(() => {
 	<ShadcnUiDialog v-model:open="open">
 		<ShadcnUiDialogContent
 			v-if="openType && action"
-			class="max-h-[90dvh] w-[85dvw] overflow-y-auto p-0 text-foreground sm:w-110 md:max-h-[80dvh]"
+			class="max-h-[76.5dvh] w-[85dvw] overflow-y-auto p-0 text-foreground sm:w-110 md:max-h-[min(38.25rem,68dvh)]"
 			@interact-outside="
 				(event) => {
 					const target = event.target as HTMLElement
@@ -166,9 +189,17 @@ const action = computed(() => {
 			<div class="flex flex-col gap-8 p-6">
 				<div class="flex min-h-0 flex-col gap-3">
 					<ShadcnUiDialogHeader>
-						<ShadcnUiDialogTitle class="text-base">
-							{{ action.title }}
-						</ShadcnUiDialogTitle>
+						<div class="flex items-center gap-1.25">
+							<DataSourceLogo
+								v-if="action.logo"
+								:type="action.logo"
+								aria-hidden="true"
+								class="size-7 border"
+							/>
+							<ShadcnUiDialogTitle class="text-base">
+								{{ action.title }}
+							</ShadcnUiDialogTitle>
+						</div>
 						<ShadcnUiButton
 							variant="ghost-plain"
 							class="absolute top-1/2 right-0 shrink-0 -translate-y-1/2 p-0"

@@ -3,12 +3,12 @@ package search
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"log/slog"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/blevesearch/bleve/v2"
 	"github.com/blevesearch/bleve/v2/search/query"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
@@ -51,7 +51,7 @@ func seedIndex(t *testing.T) (*Index, Scope) {
 		BranchDefault:  true,
 	}
 
-	require.NoError(t, idx.ReplaceBranch(context.Background(), main.BranchID, map[string]Block{
+	require.NoError(t, idx.ReplaceBranch(t.Context(), main.BranchID, map[string]Block{
 		"docname": main.Block("docname", "document", "Release Checklist"),
 		"h1":      main.Block("h1", "heading", "Release Checklist"),
 		"p1":      main.Block("p1", "paragraph", "Release Checklist"),
@@ -71,83 +71,124 @@ func seedIndex(t *testing.T) (*Index, Scope) {
 		"p10": main.Block("p10", "paragraph", _longText),
 	}))
 
-	require.NoError(t, idx.ReplaceBranch(context.Background(), fork.BranchID, map[string]Block{
+	require.NoError(t, idx.ReplaceBranch(t.Context(), fork.BranchID, map[string]Block{
 		"p1": fork.Block("p1", "paragraph", "Release Checklist"),
 	}))
 
-	require.NoError(t, idx.ReplaceBranch(context.Background(), other.BranchID, map[string]Block{
+	require.NoError(t, idx.ReplaceBranch(t.Context(), other.BranchID, map[string]Block{
 		"p1": other.Block("p1", "paragraph", "Release Checklist"),
 	}))
 
 	return idx, main
 }
 
-func Test_Index_SearchDocuments(t *testing.T) {
+func Test_NewDocumentFilter(t *testing.T) {
 	t.Parallel()
 
-	idx, main := seedIndex(t)
+	a, b, c := xid.New(), xid.New(), xid.New()
 
-	data, err := idx.SearchDocuments(context.Background(), "org-1", "kubernetes")
-	require.NoError(t, err)
-
-	exp, err := json.Marshal([]Block{
-		{
-			ID:             main.BranchID.String() + "-p6",
-			OrganizationID: "org-1",
-			DocumentID:     main.DocumentID,
-			BranchID:       main.BranchID,
-			BranchName:     "main",
-			BranchDefault:  true,
-			Type:           "codeBlock",
-			Text:           "<mark>kubernetes</mark> clusters",
-			Attrs:          map[string]string{"language": "yaml"},
+	cc := map[string]struct {
+		Visible []xid.ID
+		Hidden  []xid.ID
+		Result  DocumentFilter
+	}{
+		"Fewer hidden documents": {
+			Visible: []xid.ID{a, b},
+			Hidden:  []xid.ID{c},
+			Result:  DocumentFilter{IDs: []xid.ID{c}},
 		},
-	})
-	require.NoError(t, err)
-	assert.JSONEq(t, string(exp), string(data))
+		"Nothing hidden": {
+			Visible: []xid.ID{a},
+			Result:  DocumentFilter{},
+		},
+		"Fewer visible documents": {
+			Visible: []xid.ID{a},
+			Hidden:  []xid.ID{b, c},
+			Result: DocumentFilter{
+				IDs:  []xid.ID{a},
+				Only: true,
+			},
+		},
+		"Nothing visible": {
+			Hidden: []xid.ID{a},
+			Result: DocumentFilter{Only: true},
+		},
+	}
 
-	// error
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
 
-	data, err = idx.SearchDocuments(ctx, "org-1", "kubernetes")
-	require.Error(t, err)
-	assert.Nil(t, data)
+			assert.Equal(t, c.Result, NewDocumentFilter(c.Visible, c.Hidden))
+		})
+	}
 }
 
-func Test_Index_SearchDocumentBlocks(t *testing.T) {
+func Test_DocumentFilter_restrict(t *testing.T) {
 	t.Parallel()
 
 	idx, main := seedIndex(t)
+	q := idx.query("org-1", "release checklist")
 
-	blocks, err := idx.SearchDocumentBlocks(context.Background(), "org-1", "kubernetes", 10)
-	require.NoError(t, err)
-	assert.Equal(t, []Block{
-		{
-			ID:             main.BranchID.String() + "-p6",
-			OrganizationID: "org-1",
-			DocumentID:     main.DocumentID,
-			BranchID:       main.BranchID,
-			BranchName:     "main",
-			BranchDefault:  true,
-			Type:           "codeBlock",
-			Text:           "kubernetes clusters",
-			Attrs:          map[string]string{"language": "yaml"},
+	// scores lists each hit's score by its entry ID.
+	scores := func(t *testing.T, q query.Query) map[string]float64 {
+		t.Helper()
+
+		res, err := idx.idx.Search(bleve.NewSearchRequestOptions(q, 10, 0, false))
+		require.NoError(t, err)
+
+		hits := make(map[string]float64, len(res.Hits))
+
+		for _, h := range res.Hits {
+			hits[h.ID] = h.Score
+		}
+
+		return hits
+	}
+
+	all := scores(t, q)
+	require.Len(t, all, 4)
+
+	cc := map[string]struct {
+		Documents DocumentFilter
+		Result    map[string]float64
+	}{
+		"Zero filter": {
+			Result: all,
 		},
-	}, blocks)
+		"Visible document listed": {
+			Documents: DocumentFilter{
+				IDs:  []xid.ID{main.DocumentID},
+				Only: true,
+			},
+			Result: all,
+		},
+		"Visible document missing from the list": {
+			Documents: DocumentFilter{
+				IDs:  []xid.ID{xid.New()},
+				Only: true,
+			},
+			Result: map[string]float64{},
+		},
+		"Other document left out": {
+			Documents: DocumentFilter{IDs: []xid.ID{xid.New()}},
+			Result:    all,
+		},
+		"Document left out": {
+			Documents: DocumentFilter{IDs: []xid.ID{main.DocumentID}},
+			Result:    map[string]float64{},
+		},
+	}
 
-	// the limit caps the hits.
-	blocks, err = idx.SearchDocumentBlocks(context.Background(), "org-1", "release checklist", 2)
-	require.NoError(t, err)
-	assert.Len(t, blocks, 2)
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
 
-	// error
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	blocks, err = idx.SearchDocumentBlocks(ctx, "org-1", "kubernetes", 10)
-	require.Error(t, err)
-	assert.Nil(t, blocks)
+			// the scores match the unfiltered ones exactly, so the filter
+			// never changes the ranking.
+			assert.Equal(t, c.Result, scores(t, c.Documents.restrict(q)))
+		})
+	}
 }
 
 func Test_ValidateQuery(t *testing.T) {
@@ -191,19 +232,50 @@ func Test_validatePagedQuery(t *testing.T) {
 	}
 }
 
-func Test_Index_search(t *testing.T) {
+func Test_Index_SearchDocumentBlocks(t *testing.T) {
 	t.Parallel()
 
 	idx, main := seedIndex(t)
 
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+
 	cc := map[string]struct {
+		Context        context.Context
 		OrganizationID string
 		Query          string
+		Documents      DocumentFilter
 		Limit          int
-		Highlight      bool
 		Check          func(t *testing.T, blocks []Block)
 		Err            error
 	}{
+		"Error returned by Index.SearchInContext": {
+			Context:        canceled,
+			OrganizationID: "org-1",
+			Query:          "kubernetes",
+			Limit:          10,
+			Err:            assert.AnError,
+		},
+		"Hit decodes into the full entry": {
+			OrganizationID: "org-1",
+			Query:          "kubernetes",
+			Limit:          10,
+			Check: func(t *testing.T, blocks []Block) {
+				assert.Equal(t, []Block{
+					{
+						ID:             main.BranchID.String() + "-p6",
+						OrganizationID: "org-1",
+						DocumentID:     main.DocumentID,
+						BranchID:       main.BranchID,
+						BranchName:     "main",
+						BranchDefault:  true,
+						Type:           "codeBlock",
+						Text:           "kubernetes clusters",
+						Attrs:          map[string]string{"language": "yaml"},
+					},
+				}, blocks)
+			},
+		},
 		"Overlong query": {
 			OrganizationID: "org-1",
 			Query:          strings.Repeat("a", MaxQueryLength+1),
@@ -303,6 +375,75 @@ func Test_Index_search(t *testing.T) {
 				assert.False(t, blocks[3].BranchDefault)
 			},
 		},
+		"Filter keeps the ranking of the documents it searches": {
+			OrganizationID: "org-1",
+			Query:          "release checklist",
+			Documents: DocumentFilter{
+				IDs:  []xid.ID{main.DocumentID},
+				Only: true,
+			},
+			Limit: 10,
+			Check: func(t *testing.T, blocks []Block) {
+				require.Len(t, blocks, 4)
+				assert.Equal(t, "document", blocks[0].Type)
+				assert.Equal(t, "heading", blocks[1].Type)
+				assert.Equal(t, "paragraph", blocks[2].Type)
+				assert.True(t, blocks[2].BranchDefault)
+				assert.Equal(t, "paragraph", blocks[3].Type)
+				assert.False(t, blocks[3].BranchDefault)
+			},
+		},
+		"Filter searching other documents finds nothing": {
+			OrganizationID: "org-1",
+			Query:          "release checklist",
+			Documents: DocumentFilter{
+				IDs:  []xid.ID{xid.New()},
+				Only: true,
+			},
+			Limit: 10,
+			Check: func(t *testing.T, blocks []Block) {
+				assert.Empty(t, blocks)
+			},
+		},
+		"Filter searching no document finds nothing": {
+			OrganizationID: "org-1",
+			Query:          "release checklist",
+			Documents:      DocumentFilter{Only: true},
+			Limit:          10,
+			Check: func(t *testing.T, blocks []Block) {
+				assert.Empty(t, blocks)
+			},
+		},
+		"Filter leaves out the hidden documents": {
+			OrganizationID: "org-1",
+			Query:          "release checklist",
+			Documents:      DocumentFilter{IDs: []xid.ID{main.DocumentID}},
+			Limit:          10,
+			Check: func(t *testing.T, blocks []Block) {
+				assert.Empty(t, blocks)
+			},
+		},
+		"Filter terms do not count against the term cap": {
+			OrganizationID: "org-1",
+			Query:          "release checklist",
+			Documents: DocumentFilter{
+				IDs: func() []xid.ID {
+					ids := make([]xid.ID, 0, _maxTermSearchers+1)
+					ids = append(ids, main.DocumentID)
+
+					for range _maxTermSearchers {
+						ids = append(ids, xid.New())
+					}
+
+					return ids
+				}(),
+				Only: true,
+			},
+			Limit: 10,
+			Check: func(t *testing.T, blocks []Block) {
+				assert.Len(t, blocks, 4)
+			},
+		},
 		"Entries of another organization are never returned": {
 			OrganizationID: "org-2",
 			Query:          "release checklist",
@@ -326,32 +467,6 @@ func Test_Index_search(t *testing.T) {
 			Limit:          1,
 			Check: func(t *testing.T, blocks []Block) {
 				assert.Len(t, blocks, 1)
-			},
-		},
-		"Highlight marks the match inside a fragment": {
-			OrganizationID: "org-1",
-			Query:          "zebra",
-			Limit:          10,
-			Highlight:      true,
-			Check: func(t *testing.T, blocks []Block) {
-				require.Len(t, blocks, 1)
-				assert.Contains(t, blocks[0].Text, "<mark>zebra</mark>")
-				// the fragment size counts text only; the mark tags come on top.
-				assert.Less(t, len(blocks[0].Text), _fragmentSize+len("<mark></mark>")+10)
-				assert.Equal(t, main.BranchID.String()+"-p10", blocks[0].ID)
-			},
-		},
-		"Highlight keeps the full text of a synonym-only match": {
-			OrganizationID: "org-1",
-			Query:          "accessibility",
-			Limit:          10,
-			Highlight:      true,
-			Check: func(t *testing.T, blocks []Block) {
-				require.Len(t, blocks, 2)
-
-				for _, b := range blocks {
-					assert.NotEmpty(t, b.Text)
-				}
 			},
 		},
 		"Query missing one of three terms still matches": {
@@ -386,7 +501,11 @@ func Test_Index_search(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			blocks, err := idx.search(context.Background(), c.OrganizationID, c.Query, c.Limit, c.Highlight)
+			if c.Context == nil {
+				c.Context = t.Context()
+			}
+
+			blocks, err := idx.SearchDocumentBlocks(c.Context, c.OrganizationID, c.Query, c.Documents, c.Limit)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

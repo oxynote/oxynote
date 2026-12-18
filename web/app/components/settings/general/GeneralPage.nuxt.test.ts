@@ -11,6 +11,7 @@ import {
 	findButtonByText,
 	mockAuthEndpoint,
 	mockAuthOrganization,
+	mockResourceManagers,
 	mountUnderTooltipProvider,
 	raisedToasts,
 	refuseForRole,
@@ -45,6 +46,24 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 		expect(wrapper.text()).toContain(
 			t("settings.workspace.general-description"),
 		)
+	})
+
+	it("lists the variable, data source and tag editors in that order under the workspace card", async ({
+		expect,
+	}) => {
+		seedWorkspace()
+		const resourceReads = mockResourceManagers()
+		const groupReads = mockEndpoint("GET", "/api/access-groups", () => [])
+		const { wrapper } = await mountPage()
+		await settleMutations()
+
+		expect(wrapper.findAll("h3").map((label) => label.text())).toEqual([
+			`${t("settings.workspace.editors.variables.title")} 0`,
+			`${t("settings.workspace.editors.data-sources.title")} 0`,
+			`${t("settings.workspace.editors.tags.title")} 0`,
+		])
+		expect.soft(resourceReads).toHaveLength(1)
+		expect.soft(groupReads).toHaveLength(1)
 	})
 
 	it("shows the recommended logo size", async ({ expect }) => {
@@ -88,7 +107,7 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 			name: "Acme",
 			slug: "acme-corp",
 			logo: "",
-			members: [member("u1", "ada", "admin")],
+			members: [member("u1", "ada", "owner")],
 			invitations: [],
 		})
 		await nextTick()
@@ -109,7 +128,7 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 			name: "Acme-Renamed",
 			slug: "acme-corp",
 			logo: "",
-			members: [member("u1", "ada", "admin")],
+			members: [member("u1", "ada", "owner")],
 			invitations: [],
 		})
 		await nextTick()
@@ -130,7 +149,7 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 			name: "Acme-Renamed",
 			slug: "acme-corp",
 			logo: "",
-			members: [member("u1", "ada", "admin")],
+			members: [member("u1", "ada", "owner")],
 			invitations: [],
 		})
 		await nextTick()
@@ -188,7 +207,7 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 			name: "Acme",
 			slug: "acme-corp",
 			logo: "",
-			members: [member("u1", "ada", "admin")],
+			members: [member("u1", "ada", "owner")],
 			invitations: [],
 		}
 		mockAuthOrganization(org)
@@ -226,7 +245,7 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 			name: "Acme",
 			slug: "acme-corp",
 			logo: "",
-			members: [member("u1", "ada", "admin")],
+			members: [member("u1", "ada", "owner")],
 			invitations: [],
 		}
 		mockAuthOrganization(org)
@@ -397,7 +416,7 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 		])
 	})
 
-	it("opens the file dialog when an admin presses the logo", async ({
+	it("opens the file dialog when an owner presses the logo", async ({
 		expect,
 	}) => {
 		seedWorkspace()
@@ -420,11 +439,11 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 		expect(calls).toHaveLength(0)
 	})
 
-	describe("for a member who is not an admin", { concurrent: false }, () => {
+	describe("for a member who is not an owner", { concurrent: false }, () => {
 		it("shows the workspace without the controls that change it", async ({
 			expect,
 		}) => {
-			seedWorkspace([member("u1", "ada"), member("u2", "linus", "admin")])
+			seedWorkspace([member("u1", "ada"), member("u2", "linus", "owner")])
 			const { wrapper } = await mountPage()
 
 			expect.soft(wrapper.find("input[type='text']").exists()).toBe(false)
@@ -441,7 +460,7 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 		})
 
 		it("opens no file dialog when the logo is pressed", async ({ expect }) => {
-			seedWorkspace([member("u1", "ada"), member("u2", "linus", "admin")])
+			seedWorkspace([member("u1", "ada"), member("u2", "linus", "owner")])
 			const { wrapper } = await mountPage()
 			const input = wrapper.get<HTMLInputElement>("input[type='file']")
 			const click = vi.spyOn(input.element, "click")
@@ -452,7 +471,7 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 	})
 })
 
-function member(id: string, name: string, role = "editor") {
+function member(id: string, name: string, role = "member") {
 	return {
 		id: `member-${id}`,
 		organizationId: "org-1",
@@ -463,7 +482,7 @@ function member(id: string, name: string, role = "editor") {
 	}
 }
 
-function seedWorkspace(members = [member("u1", "ada", "admin")]) {
+function seedWorkspace(members = [member("u1", "ada", "owner")]) {
 	mockAuthOrganization({
 		id: "org-1",
 		name: "Acme",

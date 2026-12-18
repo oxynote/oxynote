@@ -6,6 +6,8 @@ import { DEFAULT_MERGE_OPTIONS } from "./config"
 import { expandInlineDiffs } from "./inline-diff-expansion"
 import { removedAfterGrid, withGridPlaces } from "./grid-place"
 import { BLOCK_GRID_NAMES } from "~/components/editor/blocks/grid/utils"
+import { TABLE_NAME } from "~/components/editor/blocks/node-names"
+import { mergeTable } from "./table-merge"
 
 export interface MergeOptions extends HashOptions {
 	/** use block uid attribute for primary matching (default: true) */
@@ -299,6 +301,27 @@ function mergeBlocks(
 
 			unwrapped[i] = unwrapBlock(block, options, true)
 		}
+	}
+
+	// step 5c: a modified table diffs its rows and columns, and the cells
+	// that both sides kept diff their lines
+	for (const [i, block] of unwrapped.entries()) {
+		const oldNode = block.attrs?.oldNode as JSONContent | null | undefined
+		if (
+			block.type !== TABLE_NAME ||
+			block.attrs?.diffStatus !== DiffStatus.Modified ||
+			!oldNode
+		) {
+			continue
+		}
+
+		unwrapped[i] = mergeTable(oldNode, block, options, (original, modified) =>
+			mergeBlocks(
+				{ type: "doc", content: original },
+				{ type: "doc", content: modified },
+				options,
+			),
+		)
 	}
 
 	return unwrapped

@@ -10,7 +10,7 @@ import {
 	localSignOut,
 	invitationLink,
 	organizationClaims,
-	refuseLastMemberOrAdminDeletion,
+	refuseLastMemberOrOwnerDeletion,
 	sendChangeEmailConfirmation,
 	toPublicAuthUrl,
 	verificationTemplate,
@@ -67,13 +67,14 @@ function buildAuth(
 		core?: StubCore
 		redis?: SecondaryStorageClient
 		store?: Store
+		closeUserConnections?: (userId: string) => void
 	} = {},
 ) {
 	const real = createDatabase("postgresql://u:p@localhost/d")
 	const core = overrides.core ?? stubCore()
 	const log = stubLog()
 	const auth = createAuth({
-		closeUserConnections: vi.fn(),
+		closeUserConnections: overrides.closeUserConnections ?? vi.fn(),
 		env: overrides.env ?? testEnv(),
 		store: overrides.store ?? stubStore(),
 		dialect: real.dialect,
@@ -449,7 +450,7 @@ describe("createOrganizationHooks", () => {
 	})
 
 	describe("beforeCreateInvitation", () => {
-		it.for(["admin", "editor", "viewer"])(
+		it.for(["owner", "member"])(
 			"accepts an invitation as %s",
 			async (role, { expect }) => {
 				const hooks = stubHooks()
@@ -462,9 +463,9 @@ describe("createOrganizationHooks", () => {
 			},
 		)
 
-		// better-auth accepts its built-in roles next to the
+		// better-auth accepts its built-in admin role next to the
 		// configured ones.
-		it.for(["owner", "member", "editor,viewer", ""])(
+		it.for(["admin", "editor", "viewer", "owner,member", ""])(
 			"refuses an invitation as %j",
 			(role, { expect }) => {
 				const hooks = stubHooks()
@@ -483,19 +484,82 @@ describe("createOrganizationHooks", () => {
 		)
 	})
 
+	describe("beforeAcceptInvitation", () => {
+		it("allows acceptance when the user has no organization", async ({
+			expect,
+		}) => {
+			const store = stubStore()
+			store.userOrganizationId.mockResolvedValue(null)
+			const hooks = stubHooks({ store })
+
+			await expect(
+				hooks.beforeAcceptInvitation({
+					user: { id: "user-1" },
+				}),
+			).resolves.toBeUndefined()
+
+			expect(store.userOrganizationId).toHaveBeenCalledWith(
+				"user-1",
+			)
+		})
+
+		it("refuses acceptance when the user already belongs to an organization", async ({
+			expect,
+		}) => {
+			const store = stubStore()
+			store.userOrganizationId.mockResolvedValue("org-1")
+			const hooks = stubHooks({ store })
+
+			await expect(
+				hooks.beforeAcceptInvitation({
+					user: { id: "user-1" },
+				}),
+			).rejects.toMatchObject({
+				statusCode: 403,
+				body: {
+					code: "YOU_HAVE_REACHED_THE_MAXIMUM_NUMBER_OF_ORGANIZATIONS",
+					message: "You have reached the maximum number of organizations",
+				},
+			})
+
+			expect(store.userOrganizationId).toHaveBeenCalledWith(
+				"user-1",
+			)
+		})
+
+		it("propagates a membership lookup failure", async ({
+			expect,
+		}) => {
+			const failure = new Error("database unavailable")
+			const store = stubStore()
+			store.userOrganizationId.mockRejectedValue(failure)
+			const hooks = stubHooks({ store })
+
+			await expect(
+				hooks.beforeAcceptInvitation({
+					user: { id: "user-1" },
+				}),
+			).rejects.toBe(failure)
+
+			expect(store.userOrganizationId).toHaveBeenCalledWith(
+				"user-1",
+			)
+		})
+	})
+
 	describe("beforeUpdateMemberRole", () => {
 		it("accepts a configured role", async ({ expect }) => {
 			const hooks = stubHooks()
 
 			await expect(
 				hooks.beforeUpdateMemberRole({
-					newRole: "viewer",
+					newRole: "member",
 				}),
 			).resolves.toBeUndefined()
 		})
 
-		it.for(["owner", "member"])(
-			"refuses the built-in role %s",
+		it.for(["admin", "editor", "viewer"])(
+			"refuses the role %s",
 			(role, { expect }) => {
 				const hooks = stubHooks()
 
@@ -527,12 +591,78 @@ describe("createOrganizationHooks", () => {
 			})
 			await hooks.afterUpdateMemberRole({
 				user: { id: "user-2" },
+				organization: { id: "org-1" },
 			})
 
 			expect(closeUserConnections.mock.calls).toEqual([
 				["user-2"],
 			])
 			expect.soft(revokeUserSessions).not.toHaveBeenCalled()
+		})
+
+		it("asks core to refresh the organization's lists", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			const hooks = stubHooks({ core })
+			await hooks.afterUpdateMemberRole({
+				user: { id: "user-2" },
+				organization: { id: "org-1" },
+			})
+
+			expect(core.refreshTrees.mock.calls).toEqual([
+				["org-1"],
+			])
+		})
+
+		it("keeps the role change when the refresh fails", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			core.refreshTrees.mockRejectedValue(
+				new Error("core unreachable"),
+			)
+			const hooks = stubHooks({ core })
+
+			await expect(
+				hooks.afterUpdateMemberRole({
+					user: { id: "user-2" },
+					organization: { id: "org-1" },
+				}),
+			).resolves.toBeUndefined()
+		})
+	})
+
+	describe("beforeRemoveMember", () => {
+		it("asks core to drop the member's access", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			const hooks = stubHooks({ core })
+			await hooks.beforeRemoveMember({
+				user: { id: "user-2" },
+				organization: { id: "org-1" },
+			})
+
+			expect(core.leaveOrganization.mock.calls).toEqual([
+				["org-1", "user-2"],
+			])
+		})
+
+		it("propagates a failed leave so the member stays", async ({
+			expect,
+		}) => {
+			const failure = new Error("core unreachable")
+			const core = stubCore()
+			core.leaveOrganization.mockRejectedValue(failure)
+			const hooks = stubHooks({ core })
+
+			await expect(
+				hooks.beforeRemoveMember({
+					user: { id: "user-2" },
+					organization: { id: "org-1" },
+				}),
+			).rejects.toBe(failure)
 		})
 	})
 
@@ -954,20 +1084,20 @@ describe("checkSignUpAllowed", () => {
 	})
 })
 
-describe("refuseLastMemberOrAdminDeletion", () => {
+describe("refuseLastMemberOrOwnerDeletion", () => {
 	const signedIn = () => Promise.resolve({ id: "u1", email: "a@b.c" })
 
-	// the member count answers with members, and with admins once it is
-	// asked for admins only.
+	// the member count answers with members, and with owners once it is
+	// asked for owners only.
 	const stubCounts = (
 		store: StubStore,
 		members: number,
-		admins: number,
+		owners: number,
 	) =>
 		store.organizationMemberCount.mockImplementation(
 			(_organizationId, role) =>
 				Promise.resolve(
-					role === undefined ? members : admins,
+					role === undefined ? members : owners,
 				),
 		)
 
@@ -984,7 +1114,7 @@ describe("refuseLastMemberOrAdminDeletion", () => {
 			store.organizationMemberCount.mockResolvedValue(1)
 
 			await expect(
-				refuseLastMemberOrAdminDeletion(
+				refuseLastMemberOrOwnerDeletion(
 					testEnv({ maxOrganizations: 1 }),
 					store,
 					input,
@@ -1011,14 +1141,14 @@ describe("refuseLastMemberOrAdminDeletion", () => {
 			input: "/delete-user/callback",
 		},
 	])(
-		"refuses $name from the last admin while others remain",
+		"refuses $name from the last owner while others remain",
 		async ({ input }, { expect }) => {
 			const store = stubStore()
-			store.memberRole.mockResolvedValue("admin")
+			store.memberRole.mockResolvedValue("owner")
 			stubCounts(store, 2, 1)
 
 			await expect(
-				refuseLastMemberOrAdminDeletion(
+				refuseLastMemberOrOwnerDeletion(
 					testEnv({ maxOrganizations: 100 }),
 					store,
 					input,
@@ -1026,7 +1156,7 @@ describe("refuseLastMemberOrAdminDeletion", () => {
 				),
 			).rejects.toMatchObject({
 				statusCode: 403,
-				body: { code: "LAST_ORGANIZATION_ADMIN" },
+				body: { code: "LAST_ORGANIZATION_OWNER" },
 			})
 			expect.soft(store.memberRole).toHaveBeenCalledWith(
 				"u1",
@@ -1034,7 +1164,7 @@ describe("refuseLastMemberOrAdminDeletion", () => {
 			)
 			expect.soft(
 				store.organizationMemberCount.mock.calls,
-			).toEqual([["org-1"], ["org-1", "admin"]])
+			).toEqual([["org-1"], ["org-1", "owner"]])
 		},
 	)
 
@@ -1044,28 +1174,28 @@ describe("refuseLastMemberOrAdminDeletion", () => {
 			input: {
 				maxOrganizations: 100,
 				members: 1,
-				role: "admin",
+				role: "owner",
 			},
 			expected: { roleCalls: 0, counts: [["org-1"]] },
 		},
 		{
-			name: "an admin while another admin remains",
+			name: "an owner while another owner remains",
 			input: {
 				maxOrganizations: 1,
 				members: 2,
-				role: "admin",
+				role: "owner",
 			},
 			expected: {
 				roleCalls: 1,
-				counts: [["org-1"], ["org-1", "admin"]],
+				counts: [["org-1"], ["org-1", "owner"]],
 			},
 		},
 		{
-			name: "a non-admin member while others remain",
+			name: "a non-owner member while others remain",
 			input: {
 				maxOrganizations: 1,
 				members: 2,
-				role: "editor",
+				role: "member",
 			},
 			expected: { roleCalls: 1, counts: [["org-1"]] },
 		},
@@ -1075,7 +1205,7 @@ describe("refuseLastMemberOrAdminDeletion", () => {
 		stubCounts(store, input.members, 2)
 
 		await expect(
-			refuseLastMemberOrAdminDeletion(
+			refuseLastMemberOrOwnerDeletion(
 				testEnv({
 					maxOrganizations:
 						input.maxOrganizations,
@@ -1098,7 +1228,7 @@ describe("refuseLastMemberOrAdminDeletion", () => {
 		store.userOrganizationId.mockResolvedValue(null)
 
 		await expect(
-			refuseLastMemberOrAdminDeletion(
+			refuseLastMemberOrOwnerDeletion(
 				testEnv({ maxOrganizations: 1 }),
 				store,
 				"/delete-user",
@@ -1116,7 +1246,7 @@ describe("refuseLastMemberOrAdminDeletion", () => {
 		const store = stubStore()
 
 		await expect(
-			refuseLastMemberOrAdminDeletion(
+			refuseLastMemberOrOwnerDeletion(
 				testEnv({ maxOrganizations: 1 }),
 				store,
 				"/delete-user",
@@ -1131,7 +1261,7 @@ describe("refuseLastMemberOrAdminDeletion", () => {
 		const currentUser = vi.fn(signedIn)
 
 		await expect(
-			refuseLastMemberOrAdminDeletion(
+			refuseLastMemberOrOwnerDeletion(
 				testEnv({ maxOrganizations: 1 }),
 				store,
 				"/change-email",
@@ -1160,7 +1290,7 @@ describe("refuseLastMemberOrAdminDeletion", () => {
 				store.memberRole.mockRejectedValue(failure),
 		},
 		{
-			name: "admin count",
+			name: "owner count",
 			input: (store, failure) =>
 				store.organizationMemberCount
 					.mockResolvedValueOnce(2)
@@ -1173,11 +1303,11 @@ describe("refuseLastMemberOrAdminDeletion", () => {
 		async ({ input }, { expect }) => {
 			const failure = new Error("connection terminated")
 			const store = stubStore()
-			store.memberRole.mockResolvedValue("admin")
+			store.memberRole.mockResolvedValue("owner")
 			input(store, failure)
 
 			await expect(
-				refuseLastMemberOrAdminDeletion(
+				refuseLastMemberOrOwnerDeletion(
 					testEnv({ maxOrganizations: 1 }),
 					store,
 					"/delete-user",
@@ -1537,8 +1667,8 @@ describe("createAuth", () => {
 	)
 
 	// better-auth keeps at least one member holding the creator role, so
-	// the creator role is what protects the last admin.
-	it("makes the creator an admin and knows only the three roles", ({
+	// the creator role is what protects the last owner.
+	it("makes the creator an owner and knows only the two roles", ({
 		expect,
 	}) => {
 		const { auth } = buildAuth()
@@ -1553,16 +1683,15 @@ describe("createAuth", () => {
 			}
 		}
 
-		expect(organization.options.creatorRole).toBe("admin")
+		expect(organization.options.creatorRole).toBe("owner")
 		// a resend keeps the old role, so a re-invite replaces the
 		// pending invitation.
 		expect(
 			organization.options.cancelPendingInvitationsOnReInvite,
 		).toBe(true)
 		expect(Object.keys(organization.options.roles)).toEqual([
-			"admin",
-			"editor",
-			"viewer",
+			"owner",
+			"member",
 		])
 		expect(
 			Object.keys(
@@ -1572,8 +1701,10 @@ describe("createAuth", () => {
 			"afterCreateOrganization",
 			"afterRemoveMember",
 			"afterUpdateMemberRole",
+			"beforeAcceptInvitation",
 			"beforeCreateInvitation",
 			"beforeDeleteOrganization",
+			"beforeRemoveMember",
 			"beforeUpdateMemberRole",
 		])
 	})
@@ -1796,6 +1927,71 @@ describe("createAuth", () => {
 		})
 	})
 
+	describe("account deletion", () => {
+		it("drops the deleted user's access in their organization", async ({
+			expect,
+		}) => {
+			const store = stubStore()
+			const { auth, core } = buildAuth({ store })
+			await configured(
+				auth.options.user.deleteUser.beforeDelete,
+			)({ id: "user-1" } as never)
+
+			expect(store.userOrganizationId.mock.calls).toEqual([
+				["user-1"],
+			])
+			expect(core.leaveOrganization.mock.calls).toEqual([
+				["org-1", "user-1"],
+			])
+		})
+
+		it("leaves nothing for a user without an organization", async ({
+			expect,
+		}) => {
+			const store = stubStore()
+			store.userOrganizationId.mockResolvedValue(null)
+			const { auth, core } = buildAuth({ store })
+			await configured(
+				auth.options.user.deleteUser.beforeDelete,
+			)({ id: "user-1" } as never)
+
+			expect(core.leaveOrganization).not.toHaveBeenCalled()
+		})
+
+		it("propagates a failed lookup so the account stays", async ({
+			expect,
+		}) => {
+			const failure = new Error("connection terminated")
+			const store = stubStore()
+			store.userOrganizationId.mockRejectedValue(failure)
+			const { auth, core } = buildAuth({ store })
+
+			await expect(
+				configured(
+					auth.options.user.deleteUser
+						.beforeDelete,
+				)({ id: "user-1" } as never),
+			).rejects.toBe(failure)
+			expect(core.leaveOrganization).not.toHaveBeenCalled()
+		})
+
+		it("propagates a failed leave so the account stays", async ({
+			expect,
+		}) => {
+			const failure = new Error("core unreachable")
+			const core = stubCore()
+			core.leaveOrganization.mockRejectedValue(failure)
+			const { auth } = buildAuth({ core })
+
+			await expect(
+				configured(
+					auth.options.user.deleteUser
+						.beforeDelete,
+				)({ id: "user-1" } as never),
+			).rejects.toBe(failure)
+		})
+	})
+
 	// core scopes every request by the session's organization, so a
 	// session that reaches the database without one is unusable
 	describe("session organization binding", () => {
@@ -1899,6 +2095,107 @@ describe("createAuth", () => {
 					} as never,
 				),
 			).rejects.toThrow("connection terminated")
+		})
+	})
+
+	// a password change, a password reset, a revoke and a sign-out all
+	// delete session rows, so the session hook covers each of them.
+	describe("session.delete.after", () => {
+		it("closes the user's document connections when one of their sessions is deleted", async ({
+			expect,
+		}) => {
+			const closeUserConnections = vi.fn()
+			const { auth } = buildAuth({ closeUserConnections })
+
+			await auth.options.databaseHooks.session.delete.after({
+				id: "session-1",
+				userId: "user-1",
+			} as never)
+
+			expect(closeUserConnections.mock.calls).toEqual([
+				["user-1"],
+			])
+		})
+
+		// the session is already gone, so a failed close must not
+		// turn the request that revoked it into an error.
+		it("lets a session deletion succeed when closing the connections fails", async ({
+			expect,
+		}) => {
+			const closeUserConnections = vi.fn(() => {
+				throw new Error("socket already closed")
+			})
+			const { auth } = buildAuth({ closeUserConnections })
+
+			await expect(
+				auth.options.databaseHooks.session.delete.after(
+					{
+						id: "session-1",
+						userId: "user-1",
+					} as never,
+				),
+			).resolves.toBeUndefined()
+			expect.soft(closeUserConnections).toHaveBeenCalledTimes(
+				1,
+			)
+		})
+
+		it.for([
+			{ name: "created", input: "create" as const },
+			{ name: "updated", input: "update" as const },
+		])(
+			"keeps the connections when a session is $name",
+			async ({ input }, { expect }) => {
+				const closeUserConnections = vi.fn()
+				const { auth } = buildAuth({
+					closeUserConnections,
+				})
+
+				await auth.options.databaseHooks.session[
+					input
+				].before({ userId: "user-1" } as never, null)
+
+				expect(
+					closeUserConnections,
+				).not.toHaveBeenCalled()
+			},
+		)
+	})
+
+	describe("deleteUser.afterDelete", () => {
+		it("closes a deleted user's document connections", async ({
+			expect,
+		}) => {
+			const closeUserConnections = vi.fn()
+			const { auth } = buildAuth({ closeUserConnections })
+
+			await auth.options.user.deleteUser.afterDelete({
+				id: "user-1",
+			} as never)
+
+			expect(closeUserConnections.mock.calls).toEqual([
+				["user-1"],
+			])
+		})
+
+		// the user is already gone, so a failed close must not turn
+		// the deletion into an error.
+		it("lets an account deletion succeed when closing the connections fails", async ({
+			expect,
+		}) => {
+			const closeUserConnections = vi.fn(() => {
+				throw new Error("socket already closed")
+			})
+			const { auth } = buildAuth({ closeUserConnections })
+
+			await expect(
+				auth.options.user.deleteUser.afterDelete({
+					id: "user-1",
+				} as never),
+			).resolves.toBeUndefined()
+			expect.soft(closeUserConnections).toHaveBeenCalledTimes(
+				1,
+			)
 		})
 	})
 
@@ -2029,9 +2326,13 @@ describe("createAuth", () => {
 				}),
 				store,
 			})
+			// a plain mock and not a spy, because restoreMocks removes
+			// every spy each time a concurrent test starts.
 			const createOrganization = vi
-				.spyOn(auth.api, "createOrganization")
+				.fn<typeof auth.api.createOrganization>()
 				.mockResolvedValue(null as never)
+			auth.api.createOrganization =
+				createOrganization as never
 			await auth.options.databaseHooks.user.create.after(
 				{ id: "user-1" } as never,
 				{} as never,

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
@@ -38,22 +39,32 @@ var (
 	_branchID = xid.New()
 )
 
+// stubRoles shows the member _documentID as a viewer, and nothing else.
+func stubRoles(context.Context, string, string) (map[xid.ID]access.Role, error) {
+	return map[xid.ID]access.Role{_documentID: access.RoleViewer}, nil
+}
+
 func Test_NewHandler(t *testing.T) {
 	t.Parallel()
 
 	db := &DBMock{}
+	am := &AccessManagerMock{}
 
-	hdl := NewHandler(slog.New(slog.DiscardHandler), db)
+	hdl := NewHandler(slog.New(slog.DiscardHandler), db, am)
 	require.NotNil(t, hdl)
 	assert.NotNil(t, hdl.log)
 	assert.Same(t, db, hdl.db)
+	assert.Same(t, am, hdl.access)
 }
 
 func Test_Handler_FetchTagTree(t *testing.T) {
 	t.Parallel()
 
+	hiddenID := xid.New()
+
 	cc := map[string]struct {
 		DB        *DBMock
+		Roles     func(context.Context, string, string) (map[xid.ID]access.Role, error)
 		NoSession bool
 		Code      int
 		Body      string
@@ -75,7 +86,16 @@ func Test_Handler_FetchTagTree(t *testing.T) {
 			Body:    `{"code":"general","message":"internal server error"}`,
 			Fetches: 1,
 		},
-		"Successful fetch": {
+		"Error returned by AccessManager.FetchDocumentRoles": {
+			DB: &DBMock{},
+			Roles: func(context.Context, string, string) (map[xid.ID]access.Role, error) {
+				return nil, assert.AnError
+			},
+			Code:    http.StatusInternalServerError,
+			Body:    `{"code":"general","message":"internal server error"}`,
+			Fetches: 1,
+		},
+		"Successful fetch of the documents the member is shown": {
 			DB: &DBMock{
 				FetchTagTreeFunc: func(context.Context, string, string) (tagCore.Summaries, error) {
 					return tagCore.Summaries{
@@ -85,12 +105,28 @@ func Test_Handler_FetchTagTree(t *testing.T) {
 							Color:   "green",
 							Documents: documentCore.Summaries{
 								{ID: _documentID, DocumentName: "Runbook", Icon: "lucide:file"},
+								{ID: hiddenID, DocumentName: "Hidden"},
 							},
 						},
 					}, nil
 				},
 			},
-			Code:    http.StatusOK,
+			Roles: stubRoles,
+			Code:  http.StatusOK,
+			Body: `[{
+				"id": "` + _tagID.String() + `",
+				"tagName": "Production",
+				"color": "green",
+				"hidden": false,
+				"documents": [{
+					"id": "` + _documentID.String() + `",
+					"documentName": "Runbook",
+					"defaultBranchId": null,
+					"icon": "lucide:file",
+					"protected": false,
+					"role": "viewer"
+				}]
+			}]`,
 			Fetches: 1,
 		},
 	}
@@ -99,7 +135,8 @@ func Test_Handler_FetchTagTree(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
+			am := &AccessManagerMock{FetchDocumentRolesFunc: c.Roles}
+			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB, access: am}
 			req := httptest.NewRequest(http.MethodGet, "http://test.com/", http.NoBody)
 
 			if !c.NoSession {
@@ -115,6 +152,11 @@ func Test_Handler_FetchTagTree(t *testing.T) {
 			assert.Equal(t, c.Code, rec.Code)
 			assert.Len(t, c.DB.FetchTagTreeCalls(), c.Fetches)
 
+			for _, call := range am.FetchDocumentRolesCalls() {
+				assert.Equal(t, "u1", call.UserID)
+				assert.Equal(t, "org1", call.OrganizationID)
+			}
+
 			if c.Fetches > 0 {
 				assert.Equal(t, "org1", c.DB.FetchTagTreeCalls()[0].OrganizationID)
 				assert.Equal(t, "u1", c.DB.FetchTagTreeCalls()[0].UserID)
@@ -122,12 +164,6 @@ func Test_Handler_FetchTagTree(t *testing.T) {
 
 			if c.Body != "" {
 				assert.JSONEq(t, c.Body, rec.Body.String())
-				return
-			}
-
-			if c.Code == http.StatusOK {
-				assert.Contains(t, rec.Body.String(), `"tagName":"Production"`)
-				assert.Contains(t, rec.Body.String(), `"documentName":"Runbook"`)
 			}
 		})
 	}
@@ -135,6 +171,8 @@ func Test_Handler_FetchTagTree(t *testing.T) {
 
 func Test_Handler_UpdateTagTree(t *testing.T) {
 	t.Parallel()
+
+	hiddenID := xid.New()
 
 	tree := tagCore.Summaries{
 		{
@@ -151,12 +189,14 @@ func Test_Handler_UpdateTagTree(t *testing.T) {
 			Color:   "green",
 			Documents: documentCore.Summaries{
 				{ID: _documentID, DocumentName: "Runbook", Icon: "lucide:file"},
+				{ID: hiddenID, DocumentName: "Hidden"},
 			},
 		},
 	}
 
 	cc := map[string]struct {
 		DB        *DBMock
+		Roles     func(context.Context, string, string) (map[xid.ID]access.Role, error)
 		NoSession bool
 		Payload   string
 		Code      int
@@ -185,6 +225,20 @@ func Test_Handler_UpdateTagTree(t *testing.T) {
 				},
 			},
 			Payload: `{"id":"` + _tagID.String() + `","sortIndex":0}`,
+			Code:    http.StatusInternalServerError,
+			Body:    `{"code":"general","message":"internal server error"}`,
+			Fetches: 1,
+		},
+		"Error returned by AccessManager.FetchDocumentRoles": {
+			DB: &DBMock{
+				FetchTagTreeFunc: func(context.Context, string, string) (tagCore.Summaries, error) {
+					return tree, nil
+				},
+			},
+			Roles: func(context.Context, string, string) (map[xid.ID]access.Role, error) {
+				return nil, assert.AnError
+			},
+			Payload: `{"id":"` + _tagID.String() + `","sortIndex":1}`,
 			Code:    http.StatusInternalServerError,
 			Body:    `{"code":"general","message":"internal server error"}`,
 			Fetches: 1,
@@ -232,6 +286,7 @@ func Test_Handler_UpdateTagTree(t *testing.T) {
 					return tree, nil
 				},
 			},
+			Roles:    stubRoles,
 			Payload:  `{"id":"` + _tagID.String() + `","sortIndex":1}`,
 			Code:     http.StatusOK,
 			Fetches:  1,
@@ -245,7 +300,8 @@ func Test_Handler_UpdateTagTree(t *testing.T) {
 			t.Parallel()
 
 			tpc := &wsMock.Topic{}
-			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
+			am := &AccessManagerMock{FetchDocumentRolesFunc: c.Roles}
+			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB, access: am}
 			hdl.BindTreeChange(tpc)
 
 			req := httptest.NewRequest(http.MethodPut, "http://test.com/", strings.NewReader(c.Payload))
@@ -265,6 +321,11 @@ func Test_Handler_UpdateTagTree(t *testing.T) {
 			assert.Len(t, c.DB.UpdateTagTreeCalls(), c.Updates)
 			assert.Len(t, tpc.PublishManyCalls(), c.Notifies)
 
+			for _, call := range am.FetchDocumentRolesCalls() {
+				assert.Equal(t, "u1", call.UserID)
+				assert.Equal(t, "org1", call.OrganizationID)
+			}
+
 			if c.Body != "" {
 				assert.JSONEq(t, c.Body, rec.Body.String())
 				return
@@ -275,6 +336,11 @@ func Test_Handler_UpdateTagTree(t *testing.T) {
 				require.Len(t, persisted, 2)
 				assert.Equal(t, _tagID, persisted[1].ID)
 				assert.Contains(t, rec.Body.String(), `"tagName":"Staging"`)
+
+				// the hidden document stays saved under its tag, but the
+				// member is not shown it.
+				assert.Len(t, persisted[0].Documents, 2)
+				assert.NotContains(t, rec.Body.String(), hiddenID.String())
 			}
 		})
 	}
@@ -724,11 +790,11 @@ func Test_Handler_SetTagVisibility(t *testing.T) {
 			assert.True(t, call.Inp.Hidden)
 
 			// the change is one user's own, so only their sessions hear it
-			owner := auth.AddSessionToContext(context.Background(), auth.Session{
+			owner := auth.AddSessionToContext(t.Context(), auth.Session{
 				UserID:               "u1",
 				ActiveOrganizationID: "org1",
 			})
-			other := auth.AddSessionToContext(context.Background(), auth.Session{
+			other := auth.AddSessionToContext(t.Context(), auth.Session{
 				UserID:               "u2",
 				ActiveOrganizationID: "org1",
 			})
@@ -986,6 +1052,16 @@ func Test_Handler_AssignBranchTag(t *testing.T) {
 			Body:       `{"code":"general","message":"internal server error"}`,
 			Fetches:    1,
 		},
+		"Branch of another document is not found": {
+			DB:         &DBMock{FetchDocumentByBranchIDFunc: stubBranch(true, nil)},
+			Tx:         &TxMock{},
+			DocumentID: xid.New().String(),
+			BranchID:   _branchID.String(),
+			Payload:    `{"tagId":"` + _tagID.String() + `"}`,
+			Code:       http.StatusNotFound,
+			Body:       `{"code":"general","message":"not found"}`,
+			Fetches:    1,
+		},
 		"Protected branch is refused": {
 			DB:         &DBMock{FetchDocumentByBranchIDFunc: stubBranch(true, nil)},
 			Tx:         &TxMock{},
@@ -1236,6 +1312,16 @@ func Test_Handler_UnassignBranchTag(t *testing.T) {
 			TagID:      _tagID.String(),
 			Code:       http.StatusInternalServerError,
 			Body:       `{"code":"general","message":"internal server error"}`,
+			Fetches:    1,
+		},
+		"Branch of another document is not found": {
+			DB:         &DBMock{FetchDocumentByBranchIDFunc: stubBranch(true, nil)},
+			Tx:         &TxMock{},
+			DocumentID: xid.New().String(),
+			BranchID:   _branchID.String(),
+			TagID:      _tagID.String(),
+			Code:       http.StatusNotFound,
+			Body:       `{"code":"general","message":"not found"}`,
 			Fetches:    1,
 		},
 		"Protected branch is refused": {

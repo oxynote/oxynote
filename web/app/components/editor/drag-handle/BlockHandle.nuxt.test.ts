@@ -11,10 +11,12 @@ import {
 	clearTeleportedOverlays,
 	menuItem,
 	renderedIconNames,
+	seedDocumentRole,
 	stubViewportMatches,
 	t,
 } from "~/components/test-helpers"
 
+const DOC_ID = "doc".padEnd(20, "0")
 const MENU_CLOSE_ANIMATION_MS = 150
 
 function hook(blockId: string, triggered: boolean): DocumentHook {
@@ -153,6 +155,8 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		useEditorMeta().setEditable(true)
 		useEditorMeta().updateLock(false)
 		useEditorStore().setReviewableDiffActive(false)
+		useEditorStore().updateActiveDocumentId(DOC_ID)
+		seedDocumentRole(DOC_ID, "admin")
 		document.documentElement.className = ""
 	})
 

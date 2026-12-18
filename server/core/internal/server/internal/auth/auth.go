@@ -7,7 +7,9 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"sync"
 
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
@@ -72,18 +74,55 @@ func FilterOrganization(organizationID string) func(context.Context, string) boo
 	}
 }
 
-// FilterOrganizationDocument returns a filter function that checks the
-// session's active organization on top of the document the subscriber's
-// topic is bound to, so a publish reaches only those watching that document.
-func FilterOrganizationDocument(organizationID string, documentID xid.ID) func(context.Context, string) bool {
-	organization := FilterOrganization(organizationID)
+// FilterDocumentViewer returns a filter function that passes the
+// subscribers of the document's topic who can view the document. The
+// checks run under ctx, the publish's context. A failed check is logged
+// and skips the subscriber, or every subscriber when the rules fail.
+func FilterDocumentViewer(ctx context.Context, log *slog.Logger, accessMan ViewerChecker, organizationID string, documentID xid.ID) func(context.Context, string) bool {
+	// every subscriber shares the rules, so they are read once.
+	newCheck := sync.OnceValues(func() (func(string) (bool, error), bool) {
+		canView, err := accessMan.NewViewerCheck(ctx, organizationID, documentID)
+		if err != nil {
+			// a document deleted since the change has no one to tell.
+			if !errutil.IsNotFound(err) {
+				log.Error("cannot fetch document rules",
+					slog.String("document_id", documentID.String()),
+					slog.String("error", err.Error()),
+				)
+			}
 
-	return func(ctx context.Context, rawTopic string) bool {
-		if wsserver.TopicParamFromContext(ctx, "documentId") != documentID.String() {
+			return nil, false
+		}
+
+		return canView, true
+	})
+
+	return func(subCtx context.Context, _ string) bool {
+		if wsserver.TopicParamFromContext(subCtx, "documentId") != documentID.String() {
 			return false
 		}
 
-		return organization(ctx, rawTopic)
+		session, err := ExtractSessionFromContext(subCtx)
+		if err != nil || session.ActiveOrganizationID != organizationID {
+			return false
+		}
+
+		canView, ok := newCheck()
+		if !ok {
+			return false
+		}
+
+		viewer, err := canView(session.UserID)
+		if err != nil {
+			log.Error("cannot fetch subscriber",
+				slog.String("user_id", session.UserID),
+				slog.String("error", err.Error()),
+			)
+
+			return false
+		}
+
+		return viewer
 	}
 }
 
@@ -131,7 +170,7 @@ func RequireSession(log *slog.Logger, w http.ResponseWriter, r *http.Request) (S
 // RequireRole is a middleware that lets a request through only when the
 // session's user holds at least the given role in the active organization.
 // It reads the role on every request, so a role change applies at once.
-func RequireRole(log *slog.Logger, db DB, least org.Role) func(http.Handler) http.Handler {
+func RequireRole(log *slog.Logger, accessMan AccessManager, least org.Role) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			session, ok := RequireSession(log, w, r)
@@ -139,13 +178,7 @@ func RequireRole(log *slog.Logger, db DB, least org.Role) func(http.Handler) htt
 				return
 			}
 
-			role, err := FetchRole(r.Context(), db, session)
-			if err != nil {
-				httpserver.RespondError(log, w, err)
-				return
-			}
-
-			if err := role.Allows(least); err != nil {
+			if err := accessMan.AllowsRole(r.Context(), session.UserID, session.ActiveOrganizationID, least); err != nil {
 				httpserver.RespondError(log, w, err)
 				return
 			}
@@ -155,20 +188,25 @@ func RequireRole(log *slog.Logger, db DB, least org.Role) func(http.Handler) htt
 	}
 }
 
-// FetchRole returns the role the session's user holds in the active
-// organization. A user who is no longer a member is refused with
-// org.ErrForbidden, like a role that is too low.
-func FetchRole(ctx context.Context, db DB, session Session) (org.Role, error) {
-	role, err := db.FetchOrganizationMemberRole(ctx, session.ActiveOrganizationID, session.UserID)
-	if err != nil {
-		if errutil.IsNotFound(err) {
-			return "", org.ErrForbidden
-		}
+// RequireResourceManager is a middleware that lets a request through only
+// when the session's user owns the organization or manages the given
+// resource.
+func RequireResourceManager(log *slog.Logger, accessMan AccessManager, resource access.Resource) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			session, ok := RequireSession(log, w, r)
+			if !ok {
+				return
+			}
 
-		return "", err
+			if err := accessMan.AllowsResourceManaging(r.Context(), session.UserID, session.ActiveOrganizationID, resource); err != nil {
+				httpserver.RespondError(log, w, err)
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		})
 	}
-
-	return role, nil
 }
 
 // HasActiveOrganization reports whether a validated identity may reach
@@ -223,11 +261,25 @@ func getSession(ctx context.Context, client *http.Client, url string, cookies []
 	return payload.Session, nil
 }
 
-// DB is the database the role check reads.
+// AccessManager decides the organization role and resource rights a
+// route needs.
 //
-//go:generate ../../../../scripts/codegen/mock -t internal DB db
-type DB interface {
-	// FetchOrganizationMemberRole should retrieve the role a user holds
+//go:generate ../../../../scripts/codegen/mock -t internal AccessManager access_manager
+type AccessManager interface {
+	// AllowsRole should check that a user holds at least the given role
 	// in an organization.
-	FetchOrganizationMemberRole(ctx context.Context, organizationID, userID string) (org.Role, error)
+	AllowsRole(ctx context.Context, userID, organizationID string, least org.Role) error
+
+	// AllowsResourceManaging should check that a member owns the organization
+	// or manages the given resource.
+	AllowsResourceManaging(ctx context.Context, userID, organizationID string, resource access.Resource) error
+}
+
+// ViewerChecker decides who can view a document.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal ViewerChecker viewer_checker
+type ViewerChecker interface {
+	// NewViewerCheck should read the rules of a document once and return
+	// a check reporting whether a user is a member who can view it.
+	NewViewerCheck(ctx context.Context, organizationID string, documentID xid.ID) (func(userID string) (bool, error), error)
 }

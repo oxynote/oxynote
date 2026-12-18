@@ -41,6 +41,10 @@ var _nodeNames = map[document.BlockNodeType]string{
 	document.BlockNodeParamListItemHeader: "<param>",
 	document.BlockNodeParamListItemTitle:  "a <param> name",
 	document.BlockNodeParamListItemType:   "a <param> type",
+	document.BlockNodeTable:               "<table>",
+	document.BlockNodeTableRow:            "<tr>",
+	document.BlockNodeTableHeader:         "<th>",
+	document.BlockNodeTableCell:           "<td>",
 }
 
 // _hiddenTypes are the node types with no element of their own; they
@@ -87,15 +91,16 @@ func Readable(blocks []document.Block, uid string) (document.Block, bool) {
 }
 
 // standsAlone reports whether child, inside parent, is an element that
-// can be read and replaced on its own. A param cannot: it is only ever
-// written inside its params.
+// is read on its own. A param is not: it is only ever written inside its
+// params. Nor are a table's rows and cells, which read with their table.
 func standsAlone(parent, child document.Block) bool {
 	if _hiddenTypes[child.Type] {
 		return false
 	}
 
 	switch parent.Type {
-	case document.BlockNodeTitledCodeBlock, document.BlockNodeParamList, document.BlockNodeParamListItem:
+	case document.BlockNodeTitledCodeBlock, document.BlockNodeParamList, document.BlockNodeParamListItem,
+		document.BlockNodeTable, document.BlockNodeTableRow:
 		return false
 	default:
 		return true

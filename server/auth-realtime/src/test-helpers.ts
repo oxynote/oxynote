@@ -4,6 +4,7 @@ import type { CoreClient } from "./core.js"
 import type { Store } from "./db.js"
 import type { Env } from "./env.js"
 import type { Logger } from "./logging.js"
+import type { PMNode } from "./operations.js"
 
 export type StubStore = {
 	[K in keyof Store]: Mock<Store[K]>
@@ -21,7 +22,16 @@ export function stubStore(): StubStore {
 		credentialPasswordHash: vi.fn().mockResolvedValue(null),
 		userOrganizationId: vi.fn().mockResolvedValue("org-1"),
 		hasOAuthConsent: vi.fn().mockResolvedValue(true),
-		memberRole: vi.fn().mockResolvedValue("editor"),
+		memberRole: vi.fn().mockResolvedValue("member"),
+	}
+}
+
+// textParagraph returns a paragraph carrying uid and holding text.
+export function textParagraph(uid: string, text: string): PMNode {
+	return {
+		type: "paragraph",
+		attrs: { uid },
+		content: [{ type: "text", text }],
 	}
 }
 
@@ -43,6 +53,8 @@ export function stubCore(): StubCore {
 		sendEmail: vi.fn().mockResolvedValue(undefined),
 		initializeOrganization: vi.fn().mockResolvedValue(undefined),
 		teardownOrganization: vi.fn().mockResolvedValue(undefined),
+		leaveOrganization: vi.fn().mockResolvedValue(undefined),
+		refreshTrees: vi.fn().mockResolvedValue(undefined),
 		fetchBranches: vi.fn().mockResolvedValue([]),
 		fetchBranchContent: vi.fn().mockResolvedValue({
 			documentName: "Doc",
@@ -51,7 +63,7 @@ export function stubCore(): StubCore {
 			rawContent: null,
 		}),
 		storeBranchContent: vi.fn().mockResolvedValue(undefined),
-		verifyDocumentAccess: vi.fn().mockResolvedValue(undefined),
+		fetchDocumentRole: vi.fn().mockResolvedValue("editor"),
 		mergeBranches: vi.fn().mockResolvedValue({
 			status: 200,
 			data: {
@@ -76,7 +88,9 @@ export function stubCore(): StubCore {
 }
 
 export type StubLogger = {
-	[K in keyof Logger]: Mock<Logger[K]>
+	[K in keyof Logger]: K extends "error"
+		? Logger["error"] & Mock<Logger["error"]>
+		: Mock<Logger[K]>
 }
 
 // a logger that records instead of writing, so a suite neither prints nor
@@ -86,7 +100,8 @@ export function stubLog(): StubLogger {
 		debug: vi.fn(),
 		info: vi.fn(),
 		warn: vi.fn(),
-		error: vi.fn(),
+		error: vi.fn<Logger["error"]>() as Logger["error"] &
+			Mock<Logger["error"]>,
 	}
 }
 

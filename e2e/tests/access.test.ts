@@ -1,17 +1,20 @@
-import { expect, test } from "@playwright/test"
+import { randomUUID } from "node:crypto"
+import { expect, test, type Page } from "@playwright/test"
+import { createGroup, putGroupImage, setEveryone } from "../helpers/access"
 import {
 	coreURL,
 	defaultBranchId,
 	documentId,
 	sessionCookie,
+	userId,
 } from "../helpers/api"
 import {
 	newCredentials,
 	signUpAndVerify,
 	submitLoginForm,
 } from "../helpers/auth"
-import { inviteTeamMember } from "../helpers/collaboration"
-import { waitForEditor } from "../helpers/editor"
+import { inviteTeamMember, joinAsSecondUser } from "../helpers/collaboration"
+import { addSubPage, titleEditor, waitForEditor } from "../helpers/editor"
 import { t } from "../helpers/i18n"
 import {
 	authorizeMCPClient,
@@ -25,6 +28,28 @@ import {
 	signUpWithSeparateWorkspace,
 	signUpWithWorkspace,
 } from "../helpers/workspace"
+
+// listedIn reports which of the user's page lists name the document.
+async function listedIn(
+	page: Page,
+	id: string,
+	word: string,
+): Promise<{ tree: boolean; search: boolean; recent: boolean }> {
+	const names = async (path: string): Promise<boolean> => {
+		const response = await page.request.get(coreURL(path))
+		expect(response.ok()).toBe(true)
+
+		return (await response.text()).includes(id)
+	}
+
+	const [tree, search, recent] = await Promise.all([
+		names("/api/documents/tree"),
+		names(`/api/documents/search?q=${word}`),
+		names("/api/documents/recent"),
+	])
+
+	return { tree, search, recent }
+}
 
 test.describe("access", () => {
 	test("keeps another workspace's document out of the api", async ({
@@ -276,6 +301,242 @@ test.describe("access", () => {
 
 		await client.close()
 		await other.context.close()
+	})
+
+	test("hides a document from a member its rules hide it from", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		// two signups and verifications, plus an invitation and its
+		// acceptance
+		test.slow()
+
+		await signUpWithWorkspace(page, request)
+		const id = documentId(page)
+		const member = await joinAsSecondUser(browser, page, request)
+
+		await setEveryone(page, id, "hidden")
+
+		// a hidden document is answered exactly as one that does not
+		// exist
+		const branches = await member.page.request.get(
+			coreURL(`/api/documents/${id}/branches`),
+		)
+		expect(branches.status()).toBe(404)
+
+		await member.context.close()
+	})
+
+	test("keeps a hidden page out of a member's tree, search and recent pages", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		// two signups and verifications, plus an invitation and its
+		// acceptance
+		test.slow()
+
+		const word = `hidden${randomUUID().slice(0, 8)}`
+
+		await signUpWithWorkspace(page, request)
+		await titleEditor(page).click()
+		await page.keyboard.press("ControlOrMeta+A")
+		await page.keyboard.type(word)
+		await expect(page).toHaveURL(new RegExp(`${word}-[a-z0-9]{20}$`))
+		const id = documentId(page)
+		// the member opens the page, which puts it in their recent pages
+		const member = await joinAsSecondUser(browser, page, request)
+
+		await expect
+			.poll(() => listedIn(member.page, id, word), {
+				message: "every list names the page before it is hidden",
+			})
+			.toEqual({ tree: true, search: true, recent: true })
+
+		await setEveryone(page, id, "hidden")
+
+		expect(await listedIn(member.page, id, word)).toEqual({
+			tree: false,
+			search: false,
+			recent: false,
+		})
+
+		await member.context.close()
+	})
+
+	test("shows a member the name of the hidden parent of a page they can view", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		// two signups and verifications, plus an invitation and its
+		// acceptance
+		test.slow()
+
+		await signUpWithWorkspace(page, request)
+		const parentId = documentId(page)
+		const member = await joinAsSecondUser(browser, page, request)
+		const childId = await addSubPage(page, "Welcome to Oxynote!")
+
+		await setEveryone(page, parentId, "hidden")
+		await setEveryone(page, childId, "viewer")
+
+		const tree = await member.page.request.get(coreURL("/api/documents/tree"))
+
+		expect(await tree.json()).toMatchObject([
+			{
+				id: parentId,
+				documentName: "Welcome to Oxynote!",
+				defaultBranchId: null,
+				role: "hidden",
+				children: [{ id: childId, role: "viewer" }],
+			},
+		])
+
+		const branches = await member.page.request.get(
+			coreURL(`/api/documents/${parentId}/branches`),
+		)
+
+		expect(branches.status()).toBe(404)
+
+		await member.context.close()
+	})
+
+	test("refuses a tag from a member who does not manage tags", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		// two signups and verifications, plus an invitation and its
+		// acceptance
+		test.slow()
+
+		await signUpWithWorkspace(page, request)
+		const member = await joinAsSecondUser(browser, page, request)
+		const response = await member.page.request.post(coreURL("/api/tags"), {
+			data: { name: "Runbooks" },
+		})
+
+		expect(response.status()).toBe(403)
+		expect(await response.json()).toMatchObject({
+			code: "resource_access.forbidden",
+		})
+
+		await member.context.close()
+	})
+
+	test("refuses an access group from a member who is not an owner", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		// two signups and verifications, plus an invitation and its
+		// acceptance
+		test.slow()
+
+		await signUpWithWorkspace(page, request)
+		const member = await joinAsSecondUser(browser, page, request)
+		const response = await member.page.request.post(
+			coreURL("/api/access-groups"),
+			{ data: { name: "Writers" } },
+		)
+
+		expect(response.status()).toBe(403)
+		const groups = await page.request.get(coreURL("/api/access-groups"))
+		expect(await groups.json()).toEqual([])
+
+		await member.context.close()
+	})
+
+	test("refuses a group image from a member who is not an owner", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		// two signups and verifications, plus an invitation and its
+		// acceptance
+		test.slow()
+
+		await signUpWithWorkspace(page, request)
+		const member = await joinAsSecondUser(browser, page, request)
+		const writers = await createGroup(page, "Writers")
+		const response = await putGroupImage(member.page, writers)
+
+		expect(response.status()).toBe(403)
+		const groups = await page.request.get(coreURL("/api/access-groups"))
+		expect(await groups.json()).toMatchObject([{ id: writers, image: null }])
+
+		await member.context.close()
+	})
+
+	test("refuses resource managers from a member who is not an owner", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		// two signups and verifications, plus an invitation and its
+		// acceptance
+		test.slow()
+
+		await signUpWithWorkspace(page, request)
+		const member = await joinAsSecondUser(browser, page, request)
+		const memberId = await userId(member.page)
+		const response = await member.page.request.put(
+			coreURL("/api/access/resources/tags"),
+			{ data: { managers: [{ type: "user", id: memberId }] } },
+		)
+
+		expect(response.status()).toBe(403)
+		const managers = await page.request.get(coreURL("/api/access/resources"))
+		expect(await managers.json()).toContainEqual({
+			resource: "tags",
+			managers: [],
+			canEdit: true,
+		})
+
+		await member.context.close()
+	})
+
+	test("refuses access rules from a member who is not an admin of the document", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		// two signups and verifications, plus an invitation and its
+		// acceptance
+		test.slow()
+
+		await signUpWithWorkspace(page, request)
+		const id = documentId(page)
+		const member = await joinAsSecondUser(browser, page, request)
+		const memberId = await userId(member.page)
+		const response = await member.page.request.put(
+			coreURL(`/api/documents/${id}/access/rules`),
+			{
+				data: {
+					everyone: "hidden",
+					grants: [
+						{
+							subject: { type: "user", id: memberId },
+							role: "admin",
+							maintainer: true,
+						},
+					],
+				},
+			},
+		)
+
+		expect(response.status()).toBe(403)
+		const rules = await page.request.get(
+			coreURL(`/api/documents/${id}/access/rules`),
+		)
+		expect(await rules.json()).toMatchObject({
+			sourceDocumentId: id,
+			everyone: "editor",
+		})
+
+		await member.context.close()
 	})
 
 	const BEARERS: { name: string; headers: Record<string, string> }[] = [

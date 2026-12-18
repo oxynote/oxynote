@@ -164,7 +164,7 @@ func Test_agent_CreateNotification(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -184,12 +184,12 @@ func Test_agent_CreateNotification(t *testing.T) {
 				return
 			}
 
-			count, err := db.FetchNotificationCount(context.Background(), c.Notification.OrganizationID, c.Notification.UserID, false)
+			count, err := db.FetchNotificationCount(t.Context(), c.Notification.OrganizationID, c.Notification.UserID, false)
 			require.NoError(t, err)
 			assert.Equal(t, c.UnreadCount, count)
 
 			res, _, err := db.FetchManyNotifications(
-				context.Background(),
+				t.Context(),
 				c.Notification.OrganizationID,
 				c.Notification.UserID,
 				httpserver.Query{Limit: 10, Page: 1},
@@ -329,7 +329,7 @@ func Test_agent_FetchManyNotifications(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -395,7 +395,7 @@ func Test_agent_FetchNotificationCount(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -457,7 +457,7 @@ func Test_agent_MarkReadByNotificationsIDs(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -471,7 +471,7 @@ func Test_agent_MarkReadByNotificationsIDs(t *testing.T) {
 				return
 			}
 
-			count, err := db.FetchNotificationCount(context.Background(), c.OrganizationID, c.UserID, false)
+			count, err := db.FetchNotificationCount(t.Context(), c.OrganizationID, c.UserID, false)
 			require.NoError(t, err)
 			assert.Equal(t, c.UnreadCount, count)
 		})

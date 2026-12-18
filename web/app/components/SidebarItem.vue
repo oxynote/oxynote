@@ -5,6 +5,7 @@ import {
 	type SidebarItem,
 	type PlainActionFn,
 } from "./sidebar"
+import { showToastMessage } from "./toast"
 import { cn } from "#layers/ui/app/lib/utils"
 
 const props = defineProps<{
@@ -27,6 +28,7 @@ const emit = defineEmits<{
 	): void
 }>()
 
+const { t } = useI18n({ useScope: "global" })
 const itemElem = useTemplateRef("sidebar-item")
 const itemTopEdgeElem = useTemplateRef("sidebar-item-top-edge")
 const {
@@ -54,6 +56,9 @@ const {
 	{
 		disabled: () => !props.item.draggable,
 		minDistance: 5,
+		onRefuse: (message) => {
+			showToastMessage("error", t("general.errors.role-not-allowed"), message)
+		},
 	},
 )
 
@@ -180,7 +185,7 @@ function runAction(fn: PlainActionFn) {
 				:class="
 					cn(
 						props.item.disabled && 'pointer-events-none',
-						'flex items-center gap-1 group-data-dragged-on/sidebar-item:data-[placeholder-variant=false]:bg-drag-target/40 group-data-dragged-on/sidebar-item:data-[placeholder-variant=false]:hover:bg-drag-target/40 dark:group-data-dragged-on/sidebar-item:data-[placeholder-variant=false]:bg-drag-target dark:group-data-dragged-on/sidebar-item:data-[placeholder-variant=false]:hover:bg-drag-target',
+						'flex items-center gap-1 leading-4 group-data-dragged-on/sidebar-item:data-[placeholder-variant=false]:bg-drag-target/40 group-data-dragged-on/sidebar-item:data-[placeholder-variant=false]:hover:bg-drag-target/40 dark:group-data-dragged-on/sidebar-item:data-[placeholder-variant=false]:bg-drag-target dark:group-data-dragged-on/sidebar-item:data-[placeholder-variant=false]:hover:bg-drag-target',
 						'group-data-ghost/sidebar-item:bg-sidebar-accent group-data-ghost/sidebar-item:text-sidebar-accent-foreground',
 						'group-data-ghost/sidebar-item:data-[active=true]:bg-sidebar-accent group-data-ghost/sidebar-item:data-[active=true]:text-sidebar-accent-foreground',
 					)

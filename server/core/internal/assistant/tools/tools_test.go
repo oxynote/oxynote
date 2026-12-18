@@ -11,7 +11,6 @@ import (
 
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
 	"github.com/stretchr/testify/assert"
@@ -62,7 +61,7 @@ func allToolNames() []Name {
 func Test_New(t *testing.T) {
 	t.Parallel()
 
-	s := New(testDeps(nil, nil, nil), org.RoleAdmin)
+	s := New(testDeps(nil, nil, nil))
 	require.NotNil(t, s)
 
 	// every tool the model is told about has to be reachable by the
@@ -73,7 +72,7 @@ func Test_New(t *testing.T) {
 		it, ok := s.tools[name]
 		require.True(t, ok, "%s is missing from the registry", name)
 
-		info, err := it.Info(context.Background())
+		info, err := it.Info(t.Context())
 		require.NoError(t, err)
 		assert.Equal(t, string(name), info.Name)
 
@@ -87,9 +86,6 @@ func Test_New(t *testing.T) {
 
 		tr := et.info.Traits
 
-		// a tool without a known role is offered to nobody.
-		assert.Contains(t, []org.Role{org.RoleViewer, org.RoleEditor, org.RoleAdmin}, tr.Role, "%s names no known role", name)
-
 		tl, derr := et.reg.decode(json.RawMessage(requiredArgs(t, name)))
 		require.NoError(t, derr)
 
@@ -100,7 +96,7 @@ func Test_New(t *testing.T) {
 		require.Equal(t, tr.Write, summarizes, "%s declares Write=%v but summarizer=%v", name, tr.Write, summarizes)
 
 		if summarizes {
-			sum, serr := s.Summary(testDeps(stubContentDB(nil), nil, nil).newInput(context.Background(), name))
+			sum, serr := s.Summary(testDeps(stubContentDB(), nil, nil).newInput(t.Context(), name))
 			require.NoError(t, serr)
 			assert.NotEmpty(t, sum.Summary, "%s has an empty summary", name)
 		}
@@ -124,37 +120,12 @@ func Test_New(t *testing.T) {
 		// a batch of text edits is not consent to delete.
 		assert.Equal(t, tr.Destructive, c.destructive, "%s gate destructive flag", name)
 	}
-
-	// a viewer's set keeps exactly the tools a viewer may call, on every
-	// surface it feeds. Each group the model can load keeps one, so
-	// loading one is never empty.
-	vs := New(testDeps(nil, nil, nil), org.RoleViewer)
-
-	assert.Equal(t, []string{string(NameSetVariableValue)}, vs.WriteNames())
-
-	kept := 0
-
-	for _, e := range s.Entries() {
-		_, ok := vs.tools[e.Info.Name]
-		assert.Equal(t, e.Info.Traits.Role == org.RoleViewer, ok, "%s kept=%v in a viewer's set", e.Info.Name, ok)
-
-		if ok {
-			kept++
-		}
-	}
-
-	assert.Len(t, vs.Tools(), kept)
-	assert.Len(t, vs.Entries(), kept)
-
-	for group := range s.Grouped() {
-		assert.NotEmpty(t, vs.Grouped()[group], "group %s is empty in a viewer's set", group)
-	}
 }
 
 func Test_Set_Entries(t *testing.T) {
 	t.Parallel()
 
-	s := New(testDeps(nil, nil, nil), org.RoleAdmin)
+	s := New(testDeps(nil, nil, nil))
 
 	entries := s.Entries()
 	require.Len(t, entries, len(allToolNames()))
@@ -257,17 +228,17 @@ func Test_Set_Entry(t *testing.T) {
 			Name: NameGetDocument,
 		},
 		"Unknown name": {
-			Set:  New(testDeps(nil, nil, nil), org.RoleAdmin),
+			Set:  New(testDeps(nil, nil, nil)),
 			Name: "not_a_tool",
 		},
 		"Registered read tool": {
-			Set:    New(testDeps(nil, nil, nil), org.RoleAdmin),
+			Set:    New(testDeps(nil, nil, nil)),
 			Name:   NameGetDocument,
 			Result: NameGetDocument,
 			Found:  true,
 		},
 		"Registered write tool comes back ungated": {
-			Set:    New(testDeps(nil, nil, nil), org.RoleAdmin),
+			Set:    New(testDeps(nil, nil, nil)),
 			Name:   NameDeleteDocument,
 			Result: NameDeleteDocument,
 			Found:  true,
@@ -298,13 +269,13 @@ func Test_Set_Entry(t *testing.T) {
 func Test_Set_Tools(t *testing.T) {
 	t.Parallel()
 
-	ts := New(testDeps(nil, nil, nil), org.RoleAdmin).Tools()
+	ts := New(testDeps(nil, nil, nil)).Tools()
 	require.Len(t, ts, len(allToolNames()))
 
 	got := make([]Name, 0, len(ts))
 
 	for _, bt := range ts {
-		info, err := bt.Info(context.Background())
+		info, err := bt.Info(t.Context())
 		require.NoError(t, err)
 
 		got = append(got, Name(info.Name))
@@ -318,13 +289,13 @@ func Test_Set_Tools(t *testing.T) {
 func Test_Set_Grouped(t *testing.T) {
 	t.Parallel()
 
-	s := New(testDeps(nil, nil, nil), org.RoleAdmin)
+	s := New(testDeps(nil, nil, nil))
 
 	got := map[Group][]Name{}
 
 	for g, tls := range s.Grouped() {
 		for _, tl := range tls {
-			info, err := tl.Info(context.Background())
+			info, err := tl.Info(t.Context())
 			require.NoError(t, err)
 
 			got[g] = append(got[g], Name(info.Name))
@@ -368,9 +339,9 @@ func Test_Set_Label(t *testing.T) {
 		},
 		// a write is announced by the summary its approval card shows.
 		"Write is announced by its summary": {
-			DB:            stubContentDB(nil),
+			DB:            stubContentDB(),
 			Name:          NameReplaceBlocks,
-			Args:          `{` + targetArgs(_stubMainBranchID) + `,"block_uid":"a","content":"<p>t</p>"}`,
+			Args:          `{` + targetArgs(_stubMainBranchID) + `,"block_uid":"a","content":"<p id=\"a\">t</p>"}`,
 			Result:        "Replace a block in Runbook with 1 block",
 			BranchFetches: 1,
 		},
@@ -414,9 +385,9 @@ func Test_Set_Label(t *testing.T) {
 				db = stubDocumentDB()
 			}
 
-			s := New(testDeps(db, nil, nil), org.RoleAdmin)
+			s := New(testDeps(db, nil, nil))
 
-			got := s.Label(context.Background(), c.Name, json.RawMessage(c.Args))
+			got := s.Label(t.Context(), c.Name, json.RawMessage(c.Args))
 			assert.Equal(t, c.Result, got)
 
 			assert.Len(t, db.FetchDocumentByBranchIDCalls(), c.BranchFetches)
@@ -429,7 +400,7 @@ func Test_Set_Label(t *testing.T) {
 func Test_Set_WriteNames(t *testing.T) {
 	t.Parallel()
 
-	s := New(testDeps(nil, nil, nil), org.RoleAdmin)
+	s := New(testDeps(nil, nil, nil))
 
 	got := s.WriteNames()
 

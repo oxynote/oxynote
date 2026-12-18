@@ -17,6 +17,7 @@ import {
 import {
 	clearTeleportedOverlays,
 	seedCapabilities,
+	seedDocumentRole,
 	settleMutations,
 	t,
 	WAIT_FOR_OPTIONS,
@@ -90,7 +91,9 @@ describe("<HookMenuContent>", { concurrent: false }, () => {
 		useEditorStore().updateActiveBranchId(BRANCH_ID)
 		useEditorStore().setReviewableDiffActive(false)
 		useEditorStore().setActiveBranchProtected(false)
+		useEditorStore().setActiveBranchReadOnly(false)
 		useEditorMeta().setEditable(true)
+		seedDocumentRole(DOCUMENT_ID, "editor")
 	})
 
 	afterEach(disposeMockEndpoints)
@@ -368,6 +371,25 @@ describe("<HookMenuContent>", { concurrent: false }, () => {
 		expect(menuText()).toContain(t("editor.hooks.url-watcher.title"))
 		expect(menuText()).not.toContain(t(ADD_NEW))
 		expect(menuText()).not.toContain(t("editor.hooks.empty-block"))
+	})
+
+	it("offers no add action to a viewer of the document", async ({ expect }) => {
+		mockGitHub(true)
+		seedDocumentRole(DOCUMENT_ID, "viewer")
+		await mountContent({ activeBranchHooks: [urlWatcher()] })
+
+		expect(menuText()).toContain(t("editor.hooks.url-watcher.title"))
+		expect(menuText()).not.toContain(t(ADD_NEW))
+	})
+
+	it("offers an editor the add action on a read-only connection", async ({
+		expect,
+	}) => {
+		mockGitHub(true)
+		useEditorStore().setActiveBranchReadOnly(true)
+		await mountContent()
+
+		expect(menuText()).toContain(t(ADD_NEW))
 	})
 
 	it("lists the active hooks alone while the diff is off", async ({

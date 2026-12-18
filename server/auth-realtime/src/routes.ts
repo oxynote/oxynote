@@ -22,6 +22,7 @@ import {
 	type ApplyResult,
 	type Operation,
 } from "./operations.js"
+import { checkDocument } from "./validate.js"
 
 // the packaged desktop app loads its pages from this origin. It is trusted
 // here and not through the env, because that list also feeds Better Auth's
@@ -64,6 +65,10 @@ export interface RouteDeps {
 	// drops every client's socket to a document so each reconnects and
 	// authenticates again.
 	resetConnections: (documentName: string) => void
+	// drops every client's socket to every branch of a document.
+	closeDocumentConnections: (documentId: string) => void
+	// drops every socket a user holds.
+	closeUserConnections: (userId: string) => void
 	// the bootstrap admin, while it still has its default email.
 	findDefaultAdmin: () => Promise<DefaultAdmin | null>
 	// where the identity provider ends its session and then returns to
@@ -94,6 +99,25 @@ function readBoolean(source: unknown, key: string): boolean | undefined {
 	const value = (source as Record<string, unknown>)[key]
 
 	return typeof value === "boolean" ? value : undefined
+}
+
+// readStrings reads a list of strings. Go encodes an empty list as null,
+// so a null or missing list is empty.
+function readStrings(source: unknown, key: string): string[] | undefined {
+	if (!source || typeof source !== "object") {
+		return undefined
+	}
+
+	const value = (source as Record<string, unknown>)[key] ?? []
+
+	if (
+		!Array.isArray(value) ||
+		!value.every((item) => typeof item === "string")
+	) {
+		return undefined
+	}
+
+	return value
 }
 
 // readActor reads who an operations batch is made for. A batch with no
@@ -152,6 +176,8 @@ export function createRoutes({
 	hocuspocus,
 	flushDocument,
 	resetConnections,
+	closeDocumentConnections,
+	closeUserConnections,
 	findDefaultAdmin,
 	oidcEndSessionUrl,
 	core,
@@ -587,7 +613,7 @@ export function createRoutes({
 				name: merged.documentName,
 				icon: merged.icon,
 				content: merged.content,
-				maintainers: [],
+				authors: [],
 				editors: [],
 				renamer: null,
 				rawContent: Buffer.from(
@@ -685,22 +711,26 @@ export function createRoutes({
 			return c.json({ error: "invalid token" }, 401)
 		}
 
-		let role: string | null
+		let member: boolean
 
 		try {
 			if (!(await store.hasOAuthConsent(clientId, userId))) {
 				return c.json({ error: "consent revoked" }, 401)
 			}
 
-			// read per request rather than from the token, so a role
-			// change applies to the next tool call.
-			role = await store.memberRole(userId, organizationId)
+			// read per request rather than from the token, so a member
+			// who leaves loses access on the next tool call.
+			member =
+				(await store.memberRole(
+					userId,
+					organizationId,
+				)) !== null
 		} catch (err) {
 			Sentry.captureException(err)
 			return c.json({ error: "token validation failed" }, 500)
 		}
 
-		if (role === null) {
+		if (!member) {
 			return c.json(
 				{ error: "not an organization member" },
 				401,
@@ -710,7 +740,6 @@ export function createRoutes({
 		return c.json({
 			userId,
 			organizationId,
-			role,
 			clientId,
 			scopes,
 			expiresAt: payload.exp,
@@ -849,6 +878,86 @@ export function createRoutes({
 			}
 		},
 	)
+
+	// core calls this after a change of access, such as new rules on a
+	// document or a new member in a group. Every client on those documents
+	// or of those users reconnects, and its access is decided again. It is
+	// service-to-service only and blocked at the front door, like the
+	// routes above.
+	app.post("/internal/connections/reset", async (c) => {
+		let body: unknown
+		try {
+			body = await c.req.json()
+		} catch {
+			return c.json({ error: "invalid request body" }, 400)
+		}
+
+		const documentIds = readStrings(body, "documentIds")
+		const userIds = readStrings(body, "userIds")
+		if (!documentIds || !userIds) {
+			return c.json(
+				{
+					error: "documentIds and userIds must be lists of ids",
+				},
+				400,
+			)
+		}
+
+		for (const documentId of documentIds) {
+			closeDocumentConnections(documentId)
+		}
+
+		for (const userId of userIds) {
+			closeUserConnections(userId)
+		}
+
+		return c.body(null, 204)
+	})
+
+	// core checks documents it writes without the editor, such as
+	// imported pages, against the schema here. It is service-to-service
+	// only and blocked at the front door, like the routes above. It sits
+	// outside /internal/documents/, because a static path beside that
+	// tree's parameter routes makes Hono fall back to its TrieRouter, and
+	// that router does not match the /auth/** mount.
+	app.post("/internal/content/check", async (c) => {
+		let body: unknown
+		try {
+			body = await c.req.json()
+		} catch {
+			return c.json({ error: "invalid request body" }, 400)
+		}
+
+		const documents =
+			body && typeof body === "object"
+				? (body as { documents?: unknown }).documents
+				: undefined
+
+		if (!Array.isArray(documents)) {
+			return c.json(
+				{ error: "documents array is required" },
+				400,
+			)
+		}
+
+		const errors: { index: number; message: string }[] = []
+
+		documents.forEach((document: unknown, index) => {
+			try {
+				checkDocument(document)
+			} catch (err) {
+				errors.push({
+					index,
+					message:
+						err instanceof Error
+							? err.message
+							: String(err),
+				})
+			}
+		})
+
+		return c.json({ errors }, 200)
+	})
 
 	return app
 }

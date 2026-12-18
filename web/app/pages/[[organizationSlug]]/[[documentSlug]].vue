@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import {
 	documentTreeBreadcrumbs,
+	documentTreePath,
 	extractDocumentTreeElement,
 } from "~/components/sidebar"
 import {
@@ -143,6 +144,7 @@ const settingModalOpen = ref<
 >(false)
 const searchModalOpen = ref(false)
 const shortcutsModalOpen = ref(false)
+const importModalOpen = ref(false)
 const pendingDocDeletion = ref<{
 	deleteDocument: () => Promise<void>
 	name: string
@@ -235,8 +237,10 @@ watch(fetchDocumentTree.state, (newV) => {
 	}
 
 	// handle the case where the current document got deleted or the user lost
-	// access to it, by redirecting to the first available document
-	if (!isIdInDocumentTree(newV.data ?? [], urlDocId.value)) {
+	// access to it, by redirecting to the first available document. A hidden
+	// document stays in the tree while a document below it can be opened.
+	const elem = extractDocumentTreeElement(newV.data ?? [], urlDocId.value)
+	if (!elem || isDocumentRestricted(elem)) {
 		void redirectToFirst(null, fetchOrganization, fetchDocumentTree, null)
 	}
 })
@@ -669,15 +673,22 @@ function handleDocumentDeletion(id: string | null | undefined) {
 		return
 	}
 
+	// the open document stays in the tree until the server deletes it, so a
+	// refused deletion keeps it open. Once it is gone, the tree watcher
+	// moves to another document.
+	const holdsOpenDocument = documentTreePath(
+		fetchDocumentTree.data.value ?? [],
+		urlDocId.value ?? "",
+	).some((elem) => elem.id === id)
+
 	pendingDocDeletion.value = {
 		name: name,
 		deleteDocument: async () => {
-			if (id === activeDocMetadata.value?.id) {
-				await redirectToFirst(null, fetchOrganization, fetchDocumentTree, id)
-			}
-
 			try {
-				await deleteDocument.mutateAsync(id)
+				await deleteDocument.mutateAsync({
+					id: id,
+					skipOptimisticRemoval: holdsOpenDocument,
+				})
 
 				if (!fetchDocumentTree.data.value?.length) {
 					await redirectToOrgRoot(fetchOrganization)
@@ -713,6 +724,17 @@ async function handleDocumentDuplication(id?: string) {
 	}
 
 	if (!id) {
+		return
+	}
+
+	// the copy lands beside the document, so it needs an editor of the parent
+	const parent = documentTreePath(fetchDocumentTree.data.value ?? [], id).at(-2)
+	if (parent && !documentPermissions(parent.role).canAddChildDocument) {
+		showToastMessage(
+			"error",
+			t("general.errors.role-not-allowed"),
+			t("general.errors.page-duplicate-not-allowed-description"),
+		)
 		return
 	}
 
@@ -801,6 +823,7 @@ function clearLinkedBlock() {
 				@toggle-search="searchModalOpen = !searchModalOpen"
 				@toggle-settings="settingModalOpen = !settingModalOpen"
 				@toggle-shortcuts="shortcutsModalOpen = !shortcutsModalOpen"
+				@open-import="importModalOpen = true"
 				@toggle-notifications="toggleNotificationSidebar"
 				@toggle-variables="toggleVariableSidebar"
 				@initial-load-complete="loadedSections.sidebar = true"
@@ -846,6 +869,10 @@ function clearLinkedBlock() {
 				v-model="pendingDocDeletion"
 			/>
 			<TagDeletionModal v-model="pendingTagDeletion" />
+			<DocumentImportModal
+				v-model="importModalOpen"
+				@open-document="(id) => redirectToDocId(id, fetchOrganization)"
+			/>
 			<main ref="main" class="w-full min-w-0 bg-background">
 				<EditorIconPickerProvider>
 					<DocumentHeader

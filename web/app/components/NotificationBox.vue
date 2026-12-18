@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { Notification } from "~/utils/api/notification"
-import { showToastMessage } from "./toast"
+import { showRequestErrorToast, showToastMessage } from "./toast"
 import {
 	NOTIFICATION_DAYS,
 	notificationDay,
@@ -20,7 +20,8 @@ const {
 } = useNotificationAPI()
 const { fetchDocumentTree } = useDocumentAPI()
 const wsState = useWebSocketStateStore()
-const { fetchOrganization } = useAuthSession()
+const { fetchAuthSession, fetchOrganization } = useAuthSession()
+const { becomeDocumentMaintainer, becomeDocumentAdmin } = useDocumentAccessAPI()
 const fetchNotificationCount = useFetchNotificationCount({ read: false })
 const fetchNotifications = useFetchManyNotifications({ limit: 50 })
 const now = useNow({
@@ -130,6 +131,8 @@ async function buildNotificationHref(notification: Notification) {
 
 	switch (notification.code) {
 		case NotificationCode.DocumentReviewRequest:
+		case NotificationCode.DocumentMaintainerMissing:
+		case NotificationCode.DocumentAdminMissing:
 			break
 		case NotificationCode.DocumentHookTriggered:
 		case NotificationCode.DocumentHookNeedsAttention:
@@ -185,6 +188,71 @@ async function handleMarkRead(
 
 		return
 	}
+}
+
+async function handleBecomeMaintainer(notification: Notification) {
+	await claimDocument(
+		notification,
+		becomeDocumentMaintainer.mutateAsync,
+		t("notification.errors.become-maintainer-failed"),
+	)
+}
+
+async function handleBecomeAdmin(notification: Notification) {
+	await claimDocument(
+		notification,
+		becomeDocumentAdmin.mutateAsync,
+		t("notification.errors.become-admin-failed"),
+	)
+}
+
+async function claimDocument(
+	notification: Notification,
+	claim: typeof becomeDocumentAdmin.mutateAsync,
+	failedMessage: string,
+) {
+	const userId = fetchAuthSession.state.value.data?.data?.user.id
+	if (!userId) {
+		return
+	}
+
+	// the save reads the tree again, so the name is taken before it
+	const page = findDocument(notification)?.documentName ?? ""
+	let given: Awaited<ReturnType<typeof claim>>
+	try {
+		given = await claim({
+			docId: notification.metadata.documentId,
+			userId: userId,
+		})
+	} catch (err) {
+		showRequestErrorToast(err, failedMessage)
+
+		return
+	}
+
+	showToastMessage("success", claimMessage(notification, given, page))
+
+	void handleMarkRead(notification, true) // non blocking
+}
+
+function claimMessage(
+	notification: Notification,
+	given: { admin: boolean; maintainer: boolean } | null,
+	page: string,
+) {
+	if (!given) {
+		return notification.code === NotificationCode.DocumentAdminMissing
+			? t("notification.toasts.has-admin", { page: page })
+			: t("notification.toasts.already-maintainer", { page: page })
+	}
+
+	if (given.admin && given.maintainer) {
+		return t("notification.toasts.became-admin-and-maintainer", { page: page })
+	}
+
+	return given.admin
+		? t("notification.toasts.became-admin", { page: page })
+		: t("notification.toasts.became-maintainer", { page: page })
 }
 
 async function handleMarkAllRead() {
@@ -269,6 +337,8 @@ async function handleMarkAllRead() {
 						:now="now"
 						@open="handleNotificationClick(notification)"
 						@mark-read="handleMarkRead(notification)"
+						@become-maintainer="handleBecomeMaintainer(notification)"
+						@become-admin="handleBecomeAdmin(notification)"
 					/>
 				</section>
 				<div

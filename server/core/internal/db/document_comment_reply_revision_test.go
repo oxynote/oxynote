@@ -58,8 +58,8 @@ func Test_agent_recordDocumentCommentReplyRevision(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := sqlutil.WrapTx(context.Background(), db.sql, func(tx *sqlx.Tx) error {
-				return db.recordDocumentCommentReplyRevision(context.Background(), tx, comment.NewReplyRevision(c.Reply))
+			err := sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
+				return db.recordDocumentCommentReplyRevision(t.Context(), tx, comment.NewReplyRevision(c.Reply))
 			})
 			testutil.RequireEqualError(t, c.Err, err)
 
@@ -70,7 +70,7 @@ func Test_agent_recordDocumentCommentReplyRevision(t *testing.T) {
 			var texts []comment.Content
 
 			require.NoError(t, sqlx.SelectContext(
-				context.Background(),
+				t.Context(),
 				db.sql,
 				&texts,
 				`SELECT content FROM document_comment_reply_revisions
@@ -136,7 +136,7 @@ func Test_agent_fetchDocumentCommentReplyRevisionsByIDs(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			if c.CancelledContext {
@@ -186,7 +186,7 @@ func Test_agent_FetchNewestDocumentCommentReplyRevision(t *testing.T) {
 			edited.Content = comment.Content{"text": "edited"}
 			edited.UpdatedAt = null.TimeFrom(c.CreatedAt.Add(time.Minute))
 
-			rev, err := db.UpdateDocumentCommentReply(context.Background(), edited)
+			rev, err := db.UpdateDocumentCommentReply(t.Context(), edited)
 			require.NoError(t, err)
 
 			return tcase{
@@ -204,7 +204,7 @@ func Test_agent_FetchNewestDocumentCommentReplyRevision(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			res, err := db.FetchNewestDocumentCommentReplyRevision(context.Background(), c.ID, c.OrganizationID)
+			res, err := db.FetchNewestDocumentCommentReplyRevision(t.Context(), c.ID, c.OrganizationID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

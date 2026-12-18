@@ -11,8 +11,10 @@ import {
 	at,
 	clearTeleportedOverlays,
 	emitFrom,
+	mockResourceManagers,
 	seedAuthOrganization,
 	seedAuthSession,
+	settleMutations,
 	t,
 } from "~/components/test-helpers"
 import {
@@ -25,7 +27,11 @@ import { DiffStatus } from "~/components/editor/diff/position-map"
 
 const NEW_DATA_SOURCE_ID = makeXid("dsnew")
 const OLD_DATA_SOURCE_ID = makeXid("dsold")
-const LOG_TYPES = [DataSourceType.Loki, DataSourceType.VictoriaLogs]
+const LOG_TYPES = [
+	DataSourceType.Loki,
+	DataSourceType.VictoriaLogs,
+	DataSourceType.OpenSearch,
+]
 
 // the editable flag is a shared cookie state, the editor store and the
 // query cache are app-wide, and the menus are teleported into a shared
@@ -71,16 +77,34 @@ describe("<ConfigSidebar>", { concurrent: false }, () => {
 		)
 	})
 
-	it("tells a member who is not an admin to ask one for a data source", async ({
+	it("tells a member who does not manage data sources to ask an owner for one", async ({
 		expect,
 	}) => {
 		seedAuthSession({ id: "u1" })
-		seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
+		seedAuthOrganization({ members: [{ userId: "u1", role: "member" }] })
+		const accessCalls = mockResourceManagers()
 		const wrapper = await mountSidebar()
+		await settleMutations()
 
-		expect(
-			wrapper.getComponent(DataSourceSelect).props("emptyDescription"),
-		).toBe(t("editor.logs.config.data-source-empty-description-non-admin"))
+		expect
+			.soft(wrapper.getComponent(DataSourceSelect).props("emptyDescription"))
+			.toBe(t("editor.logs.config.data-source-empty-description-non-owner"))
+		expect.soft(accessCalls).toHaveLength(1)
+	})
+
+	it("tells a member who manages data sources to connect one", async ({
+		expect,
+	}) => {
+		seedAuthSession({ id: "u1" })
+		seedAuthOrganization({ members: [{ userId: "u1", role: "member" }] })
+		const accessCalls = mockResourceManagers(["data-sources"])
+		const wrapper = await mountSidebar()
+		await settleMutations()
+
+		expect
+			.soft(wrapper.getComponent(DataSourceSelect).props("emptyDescription"))
+			.toBe(t("editor.logs.config.data-source-empty-description"))
+		expect.soft(accessCalls).toHaveLength(1)
 	})
 
 	it("asks the host to open the data source settings", async ({ expect }) => {

@@ -1,7 +1,6 @@
 package processor
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -39,7 +38,7 @@ func Test_ScheduledReminder_Process(t *testing.T) {
 
 			sr := ScheduledReminder{Schedule: c.Schedule}
 
-			res, err := sr.Process(context.Background(), stubInput{state: c.State})
+			res, err := sr.Process(t.Context(), stubInput{state: c.State})
 			require.NoError(t, err)
 
 			assert.Equal(t, StatusActive, res.Status)
@@ -75,7 +74,7 @@ func Test_ScheduledReminder_Reset(t *testing.T) {
 
 			sr := ScheduledReminder{Schedule: c.Schedule}
 
-			res, err := sr.Reset(context.Background(), stubInput{})
+			res, err := sr.Reset(t.Context(), stubInput{})
 			require.NoError(t, err)
 
 			assert.Equal(t, StatusActive, res.Status)

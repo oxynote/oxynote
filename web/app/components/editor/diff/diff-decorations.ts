@@ -13,7 +13,11 @@ import Italic from "@tiptap/extension-italic"
 import Strike from "@tiptap/extension-strike"
 import Underline from "@tiptap/extension-underline"
 import { TaskItem } from "@tiptap/extension-list"
-import { OVERLAY_NODES, SELF_DECORATED_TYPES } from "./config"
+import {
+	OVERLAY_NODES,
+	SELF_DECORATED_TYPES,
+	TEXT_LINE_PARENTS,
+} from "./config"
 
 const pluginKey = new PluginKey("diffDecorations")
 
@@ -65,7 +69,7 @@ export const DiffDecorations = Extension.create({
 function buildDiffDecorations(doc: PMNode): DecorationSet {
 	const decorations: Decoration[] = []
 
-	doc.descendants((node, pos) => {
+	doc.descendants((node, pos, parent) => {
 		const status = node.attrs.diffStatus as DiffStatus | null
 		if (!status || status === DiffStatus.Unchanged) {
 			return true
@@ -73,6 +77,21 @@ function buildDiffDecorations(doc: PMNode): DecorationSet {
 
 		// node-view components that apply their own diff overlay
 		if (SELF_DECORATED_TYPES.has(node.type.name)) {
+			return false
+		}
+
+		if (
+			(status === DiffStatus.Added || status === DiffStatus.Removed) &&
+			node.isTextblock &&
+			parent &&
+			TEXT_LINE_PARENTS.has(parent.type.name)
+		) {
+			pushTextLineDecoration(
+				decorations,
+				node,
+				pos,
+				status === DiffStatus.Added ? "diff-text-added" : "diff-text-removed",
+			)
 			return false
 		}
 
@@ -192,6 +211,38 @@ function pushDiffDecoration(
 			}),
 		)
 	}
+}
+
+// pushTextLineDecoration tints the text of a whole added or removed line,
+// as added or removed words are tinted. A line with no text gets a tinted
+// space at its start, so the change still shows.
+function pushTextLineDecoration(
+	decorations: Decoration[],
+	node: PMNode,
+	pos: number,
+	diffClass: string,
+): void {
+	if (node.content.size > 0) {
+		decorations.push(
+			Decoration.inline(pos + 1, pos + node.nodeSize - 1, {
+				class: diffClass,
+			}),
+		)
+		return
+	}
+
+	decorations.push(
+		Decoration.widget(
+			pos + 1,
+			() => {
+				const space = document.createElement("span")
+				space.className = diffClass
+				space.textContent = "\u00a0"
+				return space
+			},
+			{ side: -1, key: `${diffClass}-${String(pos)}` },
+		),
+	)
 }
 
 function createDiffOverlayElement(

@@ -24,7 +24,9 @@ const {
 	unassignBranchTag,
 } = useTagAPI()
 const editorStore = useEditorStore()
-const { isEditable } = useEditorMeta()
+const { prefersEditing, isBranchProtected } = useEditorMeta()
+const { canTagBranch } = useActiveDocumentRole()
+const { canManage } = useAccessAPI()
 const fetchActiveBranchTags = useFetchBranchTags(
 	() => editorStore.activeDocumentId,
 	() => editorStore.activeBranchId,
@@ -74,8 +76,16 @@ const open = ref(false)
 // the picker opens on a read only document too, but only to look through.
 // The diff shows two branches at once, so it is read only as well
 const canEdit = computed(
-	() => isEditable.value && !editorStore.reviewableDiffActive,
+	() =>
+		canTagBranch.value &&
+		prefersEditing.value &&
+		!isBranchProtected.value &&
+		!editorStore.reviewableDiffActive,
 )
+// a tag is assigned by whoever edits the document, but only owners and tag
+// managers create one
+const canManageTags = canManage("tags")
+const canCreate = computed(() => canEdit.value && canManageTags.value)
 const query = ref("")
 const newColor = ref<string | undefined>(undefined)
 
@@ -163,7 +173,7 @@ const showCreate = computed(() => {
 	const q = trimmedQuery.value.toLowerCase()
 
 	return (
-		canEdit.value &&
+		canCreate.value &&
 		!!q &&
 		!matchingTags.value.some((tag) => tag.tagName.toLowerCase() === q)
 	)
@@ -444,7 +454,7 @@ function handleSearchEnter() {
 				<ShadcnUiInput
 					v-model="query"
 					:placeholder="
-						canEdit
+						canCreate
 							? $t('editor.tags.search-placeholder')
 							: $t('editor.tags.search-only-placeholder')
 					"
@@ -568,7 +578,7 @@ function handleSearchEnter() {
 					</ShadcnUiPopover>
 				</div>
 				<div
-					v-else-if="canEdit"
+					v-else-if="canCreate"
 					class="px-2 py-1.25 text-xs text-muted-foreground"
 				>
 					{{ $t("editor.tags.create-hint") }}

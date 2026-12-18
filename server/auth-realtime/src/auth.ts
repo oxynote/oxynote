@@ -19,8 +19,8 @@ import type { Store } from "./db.js"
 import type { CoreClient, EmailTemplate } from "./core.js"
 import type { Env, SocialProviderName } from "./env.js"
 import type { Logger, LogLevel } from "./logging.js"
-import { reported } from "./reporting.js"
-import { ac, ADMIN_ROLE, isRole, roles } from "./roles.js"
+import { bestEffort, reported } from "./reporting.js"
+import { ac, isRole, OWNER_ROLE, roles } from "./roles.js"
 
 export type AuthMethod =
 	"email-password" | "google" | "github" | "slack" | "oidc"
@@ -55,7 +55,7 @@ export interface AuthDeps {
 	core: CoreClient
 	log: Logger
 	// drops every document connection the user holds, so each one
-	// reconnects under the user's new role.
+	// reconnects and authenticates again.
 	closeUserConnections: (userId: string) => void
 }
 
@@ -304,9 +304,8 @@ export function createOrganizationHooks({
 			)
 		},
 
-		// better-auth always accepts its own owner, admin and member
-		// roles next to the configured ones, so the list is enforced
-		// here.
+		// better-auth always accepts its built-in admin role next to
+		// the configured ones, so the list is enforced here.
 		beforeCreateInvitation: ({
 			invitation,
 		}: {
@@ -317,16 +316,63 @@ export function createOrganizationHooks({
 			return Promise.resolve()
 		},
 
+		// a user belongs to at most one organization, so refuse any
+		// invitation once they already have a membership.
+		beforeAcceptInvitation: async ({
+			user,
+		}: {
+			user: { id: string }
+		}) => {
+			const organizationId = await reported(() =>
+				store.userOrganizationId(user.id),
+			)
+			if (organizationId === null) {
+				return
+			}
+
+			throw APIError.from("FORBIDDEN", {
+				code: "YOU_HAVE_REACHED_THE_MAXIMUM_NUMBER_OF_ORGANIZATIONS",
+				message: "You have reached the maximum number of organizations",
+			})
+		},
+
 		beforeUpdateMemberRole: ({ newRole }: { newRole: string }) => {
 			refuseUnknownRole(newRole)
 
 			return Promise.resolve()
 		},
 
-		afterUpdateMemberRole: ({ user }: { user: { id: string } }) => {
+		// the role decides which pages the member is shown, so core tells
+		// every client to refetch its lists. The role has changed
+		// already, so a failed refresh is only reported.
+		afterUpdateMemberRole: async ({
+			user,
+			organization,
+		}: {
+			user: { id: string }
+			organization: { id: string }
+		}) => {
 			closeUserConnections(user.id)
+			await bestEffort(() =>
+				core.refreshTrees(organization.id),
+			)
+		},
 
-			return Promise.resolve()
+		// core drops the member's grants while the membership still
+		// exists. A failure keeps the member.
+		beforeRemoveMember: async ({
+			user,
+			organization,
+		}: {
+			user: { id: string }
+			organization: { id: string }
+		}) => {
+			await reported(() =>
+				core.leaveOrganization(
+					organization.id,
+					user.id,
+				),
+			)
 		},
 
 		// a removed member's session still names the organization, and
@@ -505,12 +551,12 @@ export async function checkSignUpAllowed(
 	})
 }
 
-// an organization with other members keeps at least one admin, because
-// only an admin can manage them. A single-organization deployment also
+// an organization with other members keeps at least one owner, because
+// only an owner can manage them. A single-organization deployment also
 // keeps at least one member, because nobody can sign up to take over an
 // empty organization. The callback is checked too, since members may
 // leave or change roles between the request and the link.
-export async function refuseLastMemberOrAdminDeletion(
+export async function refuseLastMemberOrOwnerDeletion(
 	env: Env,
 	store: Store,
 	path: string,
@@ -539,16 +585,16 @@ export async function refuseLastMemberOrAdminDeletion(
 		}
 
 		const role = await store.memberRole(user.id, organizationId)
-		if (role !== ADMIN_ROLE) {
+		if (role !== OWNER_ROLE) {
 			return null
 		}
 
-		const admins = await store.organizationMemberCount(
+		const owners = await store.organizationMemberCount(
 			organizationId,
-			ADMIN_ROLE,
+			OWNER_ROLE,
 		)
 
-		return admins <= 1 ? "last-admin" : null
+		return owners <= 1 ? "last-owner" : null
 	})
 
 	if (refusal === "last-member") {
@@ -558,10 +604,10 @@ export async function refuseLastMemberOrAdminDeletion(
 		})
 	}
 
-	if (refusal === "last-admin") {
+	if (refusal === "last-owner") {
 		throw APIError.from("FORBIDDEN", {
-			code: "LAST_ORGANIZATION_ADMIN",
-			message: "The last admin of the organization cannot be deleted",
+			code: "LAST_ORGANIZATION_OWNER",
+			message: "The last owner of the organization cannot be deleted",
 		})
 	}
 }
@@ -888,6 +934,31 @@ export function createAuth({
 							)
 						}
 					: undefined,
+				// a deleted account loses its membership without the
+				// organization hooks, so core hears of it here, while
+				// the rows still exist.
+				beforeDelete: async (user) => {
+					await reported(async () => {
+						const organizationId =
+							await store.userOrganizationId(
+								user.id,
+							)
+						if (organizationId) {
+							await core.leaveOrganization(
+								organizationId,
+								user.id,
+							)
+						}
+					})
+				},
+				// better-auth calls this once the user and every session
+				// are gone, from valkey too. So the reconnect finds no
+				// session.
+				afterDelete: async (user) => {
+					await bestEffort(() => {
+						closeUserConnections(user.id)
+					})
+				},
 			},
 		},
 		account: {
@@ -942,8 +1013,8 @@ export function createAuth({
 				ac,
 				roles,
 				// better-auth keeps at least one member with the
-				// creator role, so this protects the last admin.
-				creatorRole: ADMIN_ROLE,
+				// creator role, so this protects the last owner.
+				creatorRole: OWNER_ROLE,
 				organizationLimit: 1,
 				// better-auth also passes the limit to the database
 				// as the page size of a member list, which cannot be
@@ -993,10 +1064,14 @@ export function createAuth({
 						organizationHooks.beforeDeleteOrganization,
 					beforeCreateInvitation:
 						organizationHooks.beforeCreateInvitation,
+					beforeAcceptInvitation:
+						organizationHooks.beforeAcceptInvitation,
 					beforeUpdateMemberRole:
 						organizationHooks.beforeUpdateMemberRole,
 					afterUpdateMemberRole:
 						organizationHooks.afterUpdateMemberRole,
+					beforeRemoveMember:
+						organizationHooks.beforeRemoveMember,
 					afterRemoveMember:
 						organizationHooks.afterRemoveMember,
 				},
@@ -1197,7 +1272,7 @@ export function createAuth({
 				const currentUser = async () =>
 					(await getSessionFromCtx(ctx))?.user
 
-				await refuseLastMemberOrAdminDeletion(
+				await refuseLastMemberOrOwnerDeletion(
 					env,
 					store,
 					ctx.path,
@@ -1298,6 +1373,19 @@ export function createAuth({
 								},
 							}
 						}),
+				},
+				delete: {
+					// a revoked session keeps its open
+					// sockets. better-auth calls this once
+					// the session is gone, from valkey too.
+					// So the reconnect finds no session.
+					after: async (session) => {
+						await bestEffort(() => {
+							closeUserConnections(
+								session.userId,
+							)
+						})
+					},
 				},
 			},
 		},

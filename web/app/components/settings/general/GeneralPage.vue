@@ -7,6 +7,8 @@ import { FormField as ShadcnUiFormField } from "#layers/ui/app/components/shadcn
 import { cn } from "#layers/ui/app/lib/utils"
 import { showRequestErrorToast, showToastMessage } from "../../toast"
 
+const EDITED_RESOURCES: AccessResource[] = ["variables", "data-sources", "tags"]
+
 const emit = defineEmits<{
 	(event: "back" | "url-change"): void
 }>()
@@ -191,7 +193,7 @@ function handleAvatarClick() {
 									:src="componentField.modelValue"
 									:alt="$t('settings.workspace.logo-alt')"
 								/>
-								<ShadcnUiAvatarFallback class="rounded-md">
+								<ShadcnUiAvatarFallback class="rounded-none">
 									<LazyDefaultAvatar
 										kind="organization"
 										:seed="fetchOrganization.state.value.data?.data?.id || ''"
@@ -300,5 +302,11 @@ function handleAvatarClick() {
 				</div>
 			</SettingsCard>
 		</form>
+		<SettingsGeneralResourceEditors
+			v-for="resource in EDITED_RESOURCES"
+			:key="resource"
+			:resource="resource"
+			class="mt-6"
+		/>
 	</SettingsPage>
 </template>

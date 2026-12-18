@@ -205,7 +205,7 @@ func Test_GithubTracking_Process(t *testing.T) {
 				Paths:      paths,
 			}
 
-			res, err := gt.Process(context.Background(), c.Inp)
+			res, err := gt.Process(t.Context(), c.Inp)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Equal(t, c.WantGithubCalls, c.Inp.githubCalls)
@@ -274,7 +274,7 @@ func Test_GithubTracking_Reset(t *testing.T) {
 				Paths:      []string{"doc.md", "gone.md"},
 			}
 
-			res, err := gt.Reset(context.Background(), c.Inp)
+			res, err := gt.Reset(t.Context(), c.Inp)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Equal(t, c.WantGithubCalls, c.Inp.githubCalls)
@@ -398,7 +398,7 @@ func Test_GithubTracking_fetchTree(t *testing.T) {
 				Branch:     "main",
 			}
 
-			res, status, err := gt.fetchTree(context.Background(), c.Inp)
+			res, status, err := gt.fetchTree(t.Context(), c.Inp)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Equal(t, c.GithubCalls, c.Inp.githubCalls)

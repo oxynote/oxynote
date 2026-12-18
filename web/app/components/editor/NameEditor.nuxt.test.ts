@@ -37,6 +37,7 @@ import {
 	renderedIconNames,
 	seedAuthOrganization,
 	seedAuthSession,
+	seedDocumentRole,
 	settleMutations,
 	t,
 	WAIT_FOR_OPTIONS,
@@ -200,6 +201,7 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		vi.mocked(toast.custom).mockReset()
 		useEditorMeta().setEditable(true)
 		useEditorStore().updateActiveDocumentId(DOCUMENT_ID)
+		seedDocumentRole(DOCUMENT_ID, "admin")
 		useEditorStore().updateActiveBranchId(BRANCH_ID)
 		useEditorStore().updateTargetBranchId(TARGET_BRANCH_ID)
 		useEditorStore().setBranchReviewableActionsActive(false)
@@ -913,6 +915,43 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		)
 	})
 
+	it("offers a viewer of the document only the approval", async ({
+		expect,
+	}) => {
+		useEditorStore().setBranchReviewableActionsActive(true)
+		seedDocumentRole(DOCUMENT_ID, "viewer")
+		const wrapper = await mountEditor()
+
+		expect
+			.soft(
+				findButtonByText(
+					wrapper,
+					t("editor.name-editor.review-workflow.approve.title"),
+				).exists(),
+			)
+			.toBe(true)
+		expect
+			.soft(
+				wrapper
+					.findAll("button")
+					.some((b) =>
+						b
+							.text()
+							.includes(t("editor.name-editor.review-workflow.merge.title")),
+					),
+			)
+			.toBe(false)
+		expect
+			.soft(
+				wrapper
+					.find(
+						"[data-slot='button-group'] [data-slot='dropdown-menu-trigger']",
+					)
+					.exists(),
+			)
+			.toBe(false)
+	})
+
 	it("merges the branch", async ({ expect }) => {
 		useEditorStore().setBranchReviewableActionsActive(true)
 		const calls = mockMergeEndpoint(() => null)
@@ -984,7 +1023,7 @@ describe("<NameEditor>", { concurrent: false }, () => {
 		])
 	})
 
-	it("neither merges nor approves once the role turns to viewer during the delay", async ({
+	it("neither merges nor approves once the target branch changes during the delay", async ({
 		expect,
 	}) => {
 		useEditorStore().setBranchReviewableActionsActive(true)
@@ -1004,46 +1043,19 @@ describe("<NameEditor>", { concurrent: false }, () => {
 			t("editor.name-editor.review-workflow.merge.title"),
 		).trigger("click")
 
-		seedAuthOrganization({ members: [{ userId: ME, role: "viewer" }] })
+		useEditorStore().updateTargetBranchId(makeXid("branchc"))
 		await vi.advanceTimersByTimeAsync(REVIEWABLE_ACTION_DELAY_MS)
 		await settleMutations()
 
 		expect(mergeCalls).toHaveLength(0)
 		expect(approvalCalls).toHaveLength(0)
 		expect(toast.custom).toHaveBeenCalledTimes(0)
-	})
-
-	it("offers a viewer the approval but no switch to merging", async ({
-		expect,
-	}) => {
-		seedAuthOrganization({ members: [{ userId: ME, role: "viewer" }] })
-		useEditorStore().setBranchReviewableActionsActive(true)
-		const wrapper = await mountEditor()
-
 		expect(
 			wrapper
 				.get("[data-slot='button-group']")
 				.findAll("button")
-				.map((button) => button.text()),
-		).toEqual([t("editor.name-editor.review-workflow.approve.title")])
-	})
-
-	it("goes back to approving once the reader's role no longer lets them merge", async ({
-		expect,
-	}) => {
-		seedAuthOrganization({ members: [{ userId: ME, role: "editor" }] })
-		useEditorStore().setBranchReviewableActionsActive(true)
-		const wrapper = await mountEditor()
-		await openActionMenu(wrapper)
-		menuItem(t("editor.name-editor.review-workflow.merge.title")).click()
-		await nextTick()
-
-		seedAuthOrganization({ members: [{ userId: ME, role: "viewer" }] })
-		await nextTick()
-
-		expect(wrapper.get("[data-slot='button-group']").text()).toBe(
-			t("editor.name-editor.review-workflow.approve.title"),
-		)
+				.every((button) => button.attributes("disabled") === undefined),
+		).toBe(true)
 	})
 
 	it("turns the diff on and off", async ({ expect }) => {

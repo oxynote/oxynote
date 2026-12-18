@@ -1,8 +1,9 @@
 import { flushPromises, type VueWrapper } from "@vue/test-utils"
-import { beforeEach, describe, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, it, vi } from "vitest"
 import { toast } from "vue-sonner"
 import {
 	clearQueryCache,
+	disposeMockEndpoints,
 	runInApp,
 	seedQueryData,
 } from "~/composables/api/test-helpers"
@@ -15,11 +16,13 @@ import {
 	clearTeleportedOverlays,
 	findButtonByText,
 	menuItem,
+	mockResourceManagers,
 	mountUnderTooltipProvider,
 	openTooltipText,
 	raisedToasts,
 	seedAuthOrganization,
 	seedAuthSession,
+	settleMutations,
 	stubViewportMatches,
 	t,
 } from "../../test-helpers"
@@ -37,6 +40,7 @@ const TYPES: { type: DataSourceType; feed: Feed }[] = [
 	{ type: DataSourceType.VictoriaMetrics, feed: "metrics" },
 	{ type: DataSourceType.Loki, feed: "logs" },
 	{ type: DataSourceType.VictoriaLogs, feed: "logs" },
+	{ type: DataSourceType.OpenSearch, feed: "logs" },
 	{ type: DataSourceType.PostgreSQL, feed: "metrics" },
 	{ type: DataSourceType.Supabase, feed: "metrics" },
 	{ type: DataSourceType.MySQL, feed: "metrics" },
@@ -53,8 +57,10 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 		clearTeleportedOverlays()
 		vi.mocked(toast.custom).mockReset()
 		seedAuthSession({ id: "u1" })
-		seedAuthOrganization({ members: [{ userId: "u1", role: "admin" }] })
+		seedAuthOrganization({ members: [{ userId: "u1", role: "owner" }] })
 	})
+
+	afterEach(disposeMockEndpoints)
 
 	it("shows the page's title and description", async ({ expect }) => {
 		seedDataSources([])
@@ -135,11 +141,10 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 				expect
 					.soft(connectedNames(wrapper))
 					.toEqual(expected.map((type) => `${type} source`))
-				expect.soft(at(wrapper.findAll("h3"), 0).text()).toBe(
-					t("settings.data-sources.connected-title", {
-						count: expected.length,
-					}),
-				)
+				expect.soft(listLabel(wrapper, 0)).toEqual({
+					title: t("settings.data-sources.connected-title"),
+					count: String(expected.length),
+				})
 			},
 		)
 
@@ -155,11 +160,10 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 				expect
 					.soft(availableLabels(wrapper))
 					.toEqual(expected.map(creationLabel))
-				expect.soft(at(wrapper.findAll("h3"), 1).text()).toBe(
-					t("settings.data-sources.available-title", {
-						count: expected.length,
-					}),
-				)
+				expect.soft(listLabel(wrapper, 1)).toEqual({
+					title: t("settings.data-sources.available-title"),
+					count: String(expected.length),
+				})
 			},
 		)
 
@@ -188,9 +192,10 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 			expect
 				.soft(wrapper.findComponent(SettingsCard).text())
 				.toBe(t("settings.data-sources.none-matching-filter"))
-			expect
-				.soft(at(wrapper.findAll("h3"), 0).text())
-				.toBe(t("settings.data-sources.connected-title", { count: 0 }))
+			expect.soft(listLabel(wrapper, 0)).toEqual({
+				title: t("settings.data-sources.connected-title"),
+				count: String(0),
+			})
 		})
 
 		it("brings both lists back in full when all sources is picked again", async ({
@@ -212,7 +217,7 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 	})
 
 	describe("connected data sources", { concurrent: false }, () => {
-		it("counts the connected data sources in the list's label", async ({
+		it("counts the connected data sources in the pill beside the list's label", async ({
 			expect,
 		}) => {
 			seedDataSources([
@@ -221,9 +226,10 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 			])
 			const { wrapper } = await mountPage()
 
-			expect(at(wrapper.findAll("h3"), 0).text()).toBe(
-				t("settings.data-sources.connected-title", { count: 2 }),
-			)
+			expect(listLabel(wrapper, 0)).toEqual({
+				title: t("settings.data-sources.connected-title"),
+				count: String(2),
+			})
 		})
 
 		it("lists the data sources in the order the API returns them", async ({
@@ -257,9 +263,10 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 			const { wrapper } = await mountPage()
 
 			expect.soft(connectedNames(wrapper)).toEqual(["Saved"])
-			expect
-				.soft(at(wrapper.findAll("h3"), 0).text())
-				.toBe(t("settings.data-sources.connected-title", { count: 1 }))
+			expect.soft(listLabel(wrapper, 0)).toEqual({
+				title: t("settings.data-sources.connected-title"),
+				count: String(1),
+			})
 		})
 
 		it("leaves out a data source of a type this build does not know", async ({
@@ -276,9 +283,10 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 			const { wrapper } = await mountPage()
 
 			expect.soft(connectedNames(wrapper)).toEqual(["Known"])
-			expect
-				.soft(at(wrapper.findAll("h3"), 0).text())
-				.toBe(t("settings.data-sources.connected-title", { count: 1 }))
+			expect.soft(listLabel(wrapper, 0)).toEqual({
+				title: t("settings.data-sources.connected-title"),
+				count: String(1),
+			})
 		})
 
 		it("says nothing is connected yet when the list is empty", async ({
@@ -290,9 +298,10 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 			expect
 				.soft(wrapper.findComponent(SettingsCard).text())
 				.toBe(t("settings.data-sources.none-connected"))
-			expect
-				.soft(at(wrapper.findAll("h3"), 0).text())
-				.toBe(t("settings.data-sources.connected-title", { count: 0 }))
+			expect.soft(listLabel(wrapper, 0)).toEqual({
+				title: t("settings.data-sources.connected-title"),
+				count: String(0),
+			})
 		})
 
 		it.for(TYPES)(
@@ -502,7 +511,7 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 	})
 
 	describe("available types", { concurrent: false }, () => {
-		it("lists every type and counts them in the list's label", async ({
+		it("lists every type and counts them in the pill beside the list's label", async ({
 			expect,
 		}) => {
 			seedDataSources([])
@@ -511,11 +520,10 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 			expect
 				.soft(availableLabels(wrapper))
 				.toEqual(TYPES.map(({ type }) => creationLabel(type)))
-			expect
-				.soft(at(wrapper.findAll("h3"), 1).text())
-				.toBe(
-					t("settings.data-sources.available-title", { count: TYPES.length }),
-				)
+			expect.soft(listLabel(wrapper, 1)).toEqual({
+				title: t("settings.data-sources.available-title"),
+				count: String(TYPES.length),
+			})
 		})
 
 		it.for(TYPES)(
@@ -563,57 +571,121 @@ describe("<DataSourcesPage>", { concurrent: false }, () => {
 		})
 	})
 
-	describe("for a member who is not an admin", { concurrent: false }, () => {
-		it.for(["editor", "viewer"])(
-			"lists the connections to a %s without the types to connect",
-			async (role, { expect }) => {
-				seedAuthOrganization({ members: [{ userId: "u1", role: role }] })
+	describe(
+		"for a member who does not manage data sources",
+		{ concurrent: false },
+		() => {
+			beforeEach(() => {
+				seedAuthOrganization({ members: [{ userId: "u1", role: "member" }] })
+			})
+
+			it("lists the connections without the types to connect", async ({
+				expect,
+			}) => {
 				seedDataSources([makeDataSource()])
+				const accessCalls = mockResourceManagers()
 
 				const { wrapper } = await mountPage()
+				await settleMutations()
 
 				expect.soft(connectedNames(wrapper)).toEqual(["Prod metrics"])
-				expect
-					.soft(wrapper.findAll("h3").map((label) => label.text()))
-					.toEqual([t("settings.data-sources.connected-title", { count: 1 })])
+				expect.soft(wrapper.findAll("h3")).toHaveLength(1)
+				expect.soft(listLabel(wrapper, 0)).toEqual({
+					title: t("settings.data-sources.connected-title"),
+					count: "1",
+				})
 				expect.soft(availableLabels(wrapper)).toEqual([])
-			},
-		)
+				expect.soft(accessCalls).toHaveLength(1)
+			})
 
-		it("tells the member to ask an admin when nothing is connected", async ({
-			expect,
-		}) => {
-			seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
-			seedDataSources([])
-			const { wrapper } = await mountPage()
+			it("tells the member to ask an owner when nothing is connected", async ({
+				expect,
+			}) => {
+				seedDataSources([])
+				const accessCalls = mockResourceManagers()
 
-			expect(wrapper.findComponent(SettingsCard).text()).toBe(
-				t("settings.data-sources.none-connected-non-admin"),
-			)
-		})
+				const { wrapper } = await mountPage()
+				await settleMutations()
 
-		it("offers only the URL copy in a data source's options menu", async ({
-			expect,
-		}) => {
-			seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
-			seedDataSources([makeDataSource()])
-			const { wrapper } = await mountPage()
-			await wrapper.get("[data-slot='dropdown-menu-trigger']").trigger("click")
+				expect
+					.soft(wrapper.findComponent(SettingsCard).text())
+					.toBe(t("settings.data-sources.none-connected-non-owner"))
+				expect.soft(accessCalls).toHaveLength(1)
+			})
 
-			expect(openMenuItems()).toEqual([t("settings.data-sources.copy-url")])
-		})
+			it("offers only the URL copy in a data source's options menu", async ({
+				expect,
+			}) => {
+				seedDataSources([makeDataSource()])
+				const accessCalls = mockResourceManagers()
+				const { wrapper } = await mountPage()
+				await settleMutations()
+				await wrapper
+					.get("[data-slot='dropdown-menu-trigger']")
+					.trigger("click")
 
-		it("keeps the filter for the connected list", async ({ expect }) => {
-			seedAuthOrganization({ members: [{ userId: "u1", role: "editor" }] })
-			seedDataSources(oneOfEachType())
-			const { wrapper } = await mountPage()
-			await pickFilter(wrapper, "logs")
+				expect
+					.soft(openMenuItems())
+					.toEqual([t("settings.data-sources.copy-url")])
+				expect.soft(accessCalls).toHaveLength(1)
+			})
 
-			expect(connectedNames(wrapper)).toEqual(
-				typesFeeding("logs").map((type) => `${type} source`),
-			)
-		})
-	})
+			it("keeps the filter for the connected list", async ({ expect }) => {
+				seedDataSources(oneOfEachType())
+				mockResourceManagers()
+				const { wrapper } = await mountPage()
+				await pickFilter(wrapper, "logs")
+
+				expect(connectedNames(wrapper)).toEqual(
+					typesFeeding("logs").map((type) => `${type} source`),
+				)
+			})
+		},
+	)
+
+	describe(
+		"for a member who manages data sources",
+		{ concurrent: false },
+		() => {
+			beforeEach(() => {
+				seedAuthOrganization({ members: [{ userId: "u1", role: "member" }] })
+			})
+
+			it("lists the types to connect", async ({ expect }) => {
+				seedDataSources([])
+				const accessCalls = mockResourceManagers(["data-sources"])
+
+				const { wrapper } = await mountPage()
+				await settleMutations()
+
+				expect
+					.soft(availableLabels(wrapper))
+					.toEqual(TYPES.map(({ type }) => creationLabel(type)))
+				expect.soft(accessCalls).toHaveLength(1)
+			})
+
+			it("offers the update and the removal in a data source's options menu", async ({
+				expect,
+			}) => {
+				seedDataSources([makeDataSource()])
+				const accessCalls = mockResourceManagers(["data-sources"])
+				const { wrapper } = await mountPage()
+				await settleMutations()
+				await wrapper
+					.get("[data-slot='dropdown-menu-trigger']")
+					.trigger("click")
+
+				expect
+					.soft(openMenuItems())
+					.toEqual([
+						t("settings.data-sources.copy-url"),
+						t("settings.data-sources.prometheus.options.update.title"),
+						t("settings.data-sources.prometheus.options.delete.title"),
+					])
+				expect.soft(accessCalls).toHaveLength(1)
+			})
+		},
+	)
 })
 
 function makeDataSource(overrides: Partial<DataSource> = {}): DataSource {
@@ -622,6 +694,7 @@ function makeDataSource(overrides: Partial<DataSource> = {}): DataSource {
 		name: "Prod metrics",
 		type: DataSourceType.Prometheus,
 		url: "http://prometheus.test",
+		settings: {},
 		status: DataSourceStatus.Success,
 		createdAt: "2026-01-01T00:00:00Z",
 		updatedAt: null,
@@ -729,4 +802,19 @@ function openMenuItems() {
 
 function shortDate(date: string | Date) {
 	return runInApp(() => useNuxtApp().$i18n.d(new Date(date), "short"))
+}
+
+// a list's label, and the count in the pill beside it
+function listLabel(wrapper: VueWrapper, index: number) {
+	const label = at(wrapper.findAll("h3"), index)
+
+	return {
+		// the title is the label's own text, outside the pill
+		title: Array.from(label.element.childNodes)
+			.filter((node) => node.nodeType === Node.TEXT_NODE)
+			.map((node) => node.textContent)
+			.join("")
+			.trim(),
+		count: label.find("span").text(),
+	}
 }

@@ -2,6 +2,9 @@
 const props = defineProps<{
 	title: string
 	description: string
+	// a sub-page names its parent page. A wide modal links back to it above
+	// the title.
+	backLabel?: string
 }>()
 const emit = defineEmits<{
 	(e: "back"): void
@@ -27,6 +30,17 @@ const isDesktop = useMediaQuery("(min-width: 768px)")
 				</span>
 			</ShadcnUiButton>
 			<div class="min-w-0 flex-1">
+				<ShadcnUiButton
+					v-if="isDesktop && props.backLabel"
+					type="button"
+					variant="ghost-plain"
+					size="custom"
+					class="mb-1 -ml-0.5 gap-0.5 p-0 text-2sm text-muted-foreground"
+					@click="emit('back')"
+				>
+					<Icon name="mingcute:left-line" class="size-4" />
+					{{ props.backLabel }}
+				</ShadcnUiButton>
 				<h2 class="truncate text-2xl font-semibold md:text-xl">
 					{{ props.title }}
 				</h2>

@@ -10,9 +10,13 @@ const props = defineProps<{
 	now: Date
 }>()
 const emit = defineEmits<{
-	(event: "open" | "mark-read"): void
+	(event: "open" | "mark-read" | "become-maintainer" | "become-admin"): void
 }>()
 const { t, d } = useI18n({ useScope: "global" })
+const { fetchAuthSession } = useAuthSession()
+const { useFetchDocumentMaintainersByDocId } = useDocumentAPI()
+const { fetchAccessGroups } = useAccessGroupAPI()
+const { useFetchDocumentAccessRules } = useDocumentAccessAPI()
 
 const HOOK_ICONS: Record<string, string> = {
 	[DocumentHookType.URLWatcher]: "mingcute:earth-2-line",
@@ -21,23 +25,53 @@ const HOOK_ICONS: Record<string, string> = {
 	[DocumentHookType.ContainerImageWatcher]: "simple-icons:docker",
 }
 const FALLBACK_ICON = "mingcute:notification-line"
+const ROLE_MISSING_ICON = "mingcute:user-question-line"
 
 const isHook = computed(
 	() =>
 		props.notification.code === NotificationCode.DocumentHookTriggered ||
 		props.notification.code === NotificationCode.DocumentHookNeedsAttention,
 )
+const isMaintainerMissing = computed(
+	() => props.notification.code === NotificationCode.DocumentMaintainerMissing,
+)
+const isAdminMissing = computed(
+	() => props.notification.code === NotificationCode.DocumentAdminMissing,
+)
+const isRoleMissing = computed(
+	() => isMaintainerMissing.value || isAdminMissing.value,
+)
+// only a reader who may change the rules is offered a role, so only they
+// read what the offer needs
+const canManageAccess = computed(
+	() =>
+		!!props.document &&
+		documentPermissions(props.document.role).canManageAccess,
+)
+const fetchMaintainers = useFetchDocumentMaintainersByDocId(() =>
+	isMaintainerMissing.value && canManageAccess.value
+		? props.notification.metadata.documentId
+		: null,
+)
+const fetchRules = useFetchDocumentAccessRules(
+	() => props.notification.metadata.documentId,
+	() => isAdminMissing.value && canManageAccess.value,
+)
 // a newer server may send a hook type this build does not know
-const circleIcon = computed(() =>
-	isHook.value
+const circleIcon = computed(() => {
+	if (isRoleMissing.value) {
+		return ROLE_MISSING_ICON
+	}
+
+	return isHook.value
 		? (HOOK_ICONS[
 				(
 					props.notification
 						.metadata as NotificationMetadataDocumentHookTriggered
 				).type
 			] ?? FALLBACK_ICON)
-		: FALLBACK_ICON,
-)
+		: FALLBACK_ICON
+})
 const badge = computed(() => {
 	switch (props.notification.code) {
 		case NotificationCode.DocumentNewComment:
@@ -77,6 +111,35 @@ const detail = computed(() =>
 		: (props.notification.metadata as NotificationMetadataDocumentNewComment)
 				.commentExcerpt,
 )
+// the offer stays until the reader maintains the document, and only while
+// they may still change its rules
+const canBecomeMaintainer = computed(() => {
+	const userId = fetchAuthSession.state.value.data?.data?.user.id
+	const maintainerIds = fetchMaintainers.data.value
+
+	return (
+		isMaintainerMissing.value &&
+		canManageAccess.value &&
+		!!userId &&
+		!!maintainerIds &&
+		!maintainerIds.includes(userId)
+	)
+})
+// the offer stays until the document has an admin again, and only while the
+// reader may still change its own rules
+const canBecomeAdmin = computed(() => {
+	const rules = fetchRules.data.value
+	const groups = fetchAccessGroups.data.value
+
+	return (
+		isAdminMissing.value &&
+		canManageAccess.value &&
+		!!rules &&
+		rules.sourceDocumentId === props.notification.metadata.documentId &&
+		!!groups &&
+		!hasDocumentAdmin(rules.grants, groups)
+	)
+})
 const actorClass = computed(() =>
 	cn("font-medium", !props.notification.read && "text-foreground"),
 )
@@ -171,70 +234,102 @@ const actorClass = computed(() =>
 			<div
 				:class="
 					cn(
-						'truncate text-xs',
+						'flex min-w-0 items-center text-xs',
 						props.notification.read
 							? 'text-muted-foreground/70'
 							: 'text-muted-foreground',
 					)
 				"
 			>
-				<span v-if="hookLine">{{ hookLine.text }}</span>
-				<i18n-t
-					v-else-if="
-						props.notification.code === NotificationCode.DocumentNewComment
-					"
-					scope="global"
-					keypath="notification.messages.document-new-comment-description"
-					tag="span"
-				>
-					<template #user>
-						<span :class="actorClass">{{ props.actor?.name }}</span>
+				<span class="min-w-0 truncate">
+					<span v-if="hookLine">{{ hookLine.text }}</span>
+					<i18n-t
+						v-else-if="
+							props.notification.code === NotificationCode.DocumentNewComment
+						"
+						scope="global"
+						keypath="notification.messages.document-new-comment-description"
+						tag="span"
+					>
+						<template #user>
+							<span :class="actorClass">{{ props.actor?.name }}</span>
+						</template>
+					</i18n-t>
+					<i18n-t
+						v-else-if="
+							props.notification.code ===
+							NotificationCode.DocumentNewCommentReply
+						"
+						scope="global"
+						keypath="notification.messages.document-new-comment-reply-description"
+						tag="span"
+					>
+						<template #user>
+							<span :class="actorClass">{{ props.actor?.name }}</span>
+						</template>
+					</i18n-t>
+					<i18n-t
+						v-else-if="
+							props.notification.code ===
+							NotificationCode.DocumentCommentResolved
+						"
+						scope="global"
+						keypath="notification.messages.document-comment-resolved-description"
+						tag="span"
+					>
+						<template #user>
+							<span :class="actorClass">{{ props.actor?.name }}</span>
+						</template>
+					</i18n-t>
+					<i18n-t
+						v-else-if="
+							props.notification.code === NotificationCode.DocumentReviewRequest
+						"
+						scope="global"
+						keypath="notification.messages.document-review-request-description"
+						tag="span"
+					>
+						<template #user>
+							<span :class="actorClass">{{ props.actor?.name }}</span>
+						</template>
+					</i18n-t>
+					<span v-else-if="isMaintainerMissing">
+						{{
+							t("notification.messages.document-maintainer-missing-description")
+						}}
+					</span>
+					<span
+						v-else-if="
+							props.notification.code === NotificationCode.DocumentAdminMissing
+						"
+					>
+						{{ t("notification.messages.document-admin-missing-description") }}
+					</span>
+					<span v-else>
+						{{ t("notification.messages.default-description") }}
+					</span>
+					<template v-if="detail">
+						<span class="mx-1 text-muted-foreground/40">
+							{{ t("notification.messages.separator") }}
+						</span>
+						<span>{{ detail }}</span>
 					</template>
-				</i18n-t>
-				<i18n-t
-					v-else-if="
-						props.notification.code === NotificationCode.DocumentNewCommentReply
-					"
-					scope="global"
-					keypath="notification.messages.document-new-comment-reply-description"
-					tag="span"
-				>
-					<template #user>
-						<span :class="actorClass">{{ props.actor?.name }}</span>
-					</template>
-				</i18n-t>
-				<i18n-t
-					v-else-if="
-						props.notification.code === NotificationCode.DocumentCommentResolved
-					"
-					scope="global"
-					keypath="notification.messages.document-comment-resolved-description"
-					tag="span"
-				>
-					<template #user>
-						<span :class="actorClass">{{ props.actor?.name }}</span>
-					</template>
-				</i18n-t>
-				<i18n-t
-					v-else-if="
-						props.notification.code === NotificationCode.DocumentReviewRequest
-					"
-					scope="global"
-					keypath="notification.messages.document-review-request-description"
-					tag="span"
-				>
-					<template #user>
-						<span :class="actorClass">{{ props.actor?.name }}</span>
-					</template>
-				</i18n-t>
-				<span v-else>
-					{{ t("notification.messages.default-description") }}
 				</span>
-				<template v-if="detail">
-					<span class="mx-1 text-muted-foreground/40">
+				<template v-if="canBecomeMaintainer || canBecomeAdmin">
+					<span class="mx-1 shrink-0 text-muted-foreground/40">
 						{{ t("notification.messages.separator") }}
 					</span>
-					<span>{{ detail }}</span>
+					<ShadcnUiButton
+						type="button"
+						variant="link"
+						size="custom"
+						class="h-fit p-0 text-xs"
+						@click.stop="
+							emit(canBecomeAdmin ? 'become-admin' : 'become-maintainer')
+						"
+					>
+						{{ t("notification.actions.become-one") }}
+					</ShadcnUiButton>
 				</template>
 			</div>
 		</div>

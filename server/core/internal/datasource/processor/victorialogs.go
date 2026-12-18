@@ -84,9 +84,9 @@ var _victoriaLogsStreamIDPattern = regexp.MustCompile(`^[0-9a-f]+$`)
 // level in severity.
 var _victoriaLogsLevelFields = []string{"level", "detected_level", "lvl", "loglevel", "severity"}
 
-// _errVictoriaLogsNoTime is returned when the query returns a row without
+// ErrVictoriaLogsNoTime is returned when the query returns a row without
 // a time, such as the rows of a stats pipe.
-var _errVictoriaLogsNoTime = NewInvalidQueryError("the query returned a row without _time")
+var ErrVictoriaLogsNoTime = NewInvalidQueryError("the query returned a row without _time")
 
 // VictoriaLogs represents a VictoriaLogs data source processor.
 type VictoriaLogs struct {
@@ -171,19 +171,12 @@ func (vl *VictoriaLogs) LogsVolume(ctx context.Context, q string, tr TimeRange) 
 	ctx, cancel := context.WithTimeout(ctx, _queryTimeout)
 	defer cancel()
 
-	step := tr.VolumeStep()
-	stepSeconds := int64(step.Seconds())
-	first := tr.From.Unix() / stepSeconds * stepSeconds
-	last := (tr.To.Unix() - 1) / stepSeconds * stepSeconds
-
-	params := createVictoriaLogsWindowParams(q, TimeRange{
-		From: time.Unix(first, 0),
-		To:   time.Unix(last+stepSeconds, 0),
-	})
+	buckets := tr.VolumeBuckets()
+	params := createVictoriaLogsWindowParams(q, buckets.Range())
 	// the whole buckets can end past the window, so time keeps relative
 	// filters on the window's end, as the lines do.
 	params.Set("time", tr.To.UTC().Format(time.RFC3339Nano))
-	params.Set("step", formatInterval(step))
+	params.Set("step", formatInterval(buckets.Step))
 
 	for _, f := range _victoriaLogsLevelFields {
 		params.Add("field", f)
@@ -206,7 +199,7 @@ func (vl *VictoriaLogs) LogsVolume(ctx context.Context, q string, tr TimeRange) 
 		}
 	}
 
-	return counts.Result(first, last, stepSeconds), nil
+	return counts.Result(buckets), nil
 }
 
 // LogFields lists the field names the logs a LogsQL query matches carry in
@@ -567,7 +560,7 @@ func (vr victoriaLogsRow) splitLine(line *LogLine) {
 func (vr victoriaLogsRow) logLine() (LogLine, error) {
 	raw, ok := vr[_victoriaLogsTime]
 	if !ok {
-		return LogLine{}, _errVictoriaLogsNoTime
+		return LogLine{}, ErrVictoriaLogsNoTime
 	}
 
 	// a pipe can overwrite _time and _stream, so a value that does not

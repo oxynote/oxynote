@@ -20,6 +20,8 @@ var _plainContainers = map[document.BlockNodeType]string{
 	document.BlockNodeBlockGrid:  _elemGrid,
 	// legacy: documents may still hold metricGrid.
 	document.BlockNodeMetricGrid: _elemGrid,
+	document.BlockNodeTable:      _elemTable,
+	document.BlockNodeTableRow:   _elemRow,
 }
 
 // _textEscaper escapes the characters that would start markup in text.
@@ -66,7 +68,7 @@ type renderer struct {
 }
 
 // block renders one block and everything nested in it.
-func (r *renderer) block(b document.Block, depth int) {
+func (r *renderer) block(b document.Block, depth int) { //nolint:cyclop // one case per node type
 	if name, ok := _plainContainers[b.Type]; ok {
 		r.container(name, r.startTag(name, b), b.Content, depth)
 
@@ -142,6 +144,8 @@ func (r *renderer) block(b document.Block, depth int) {
 		// its text is the params' header attribute.
 	case document.BlockNodeParamListItem:
 		r.param(b, depth)
+	case document.BlockNodeTableHeader, document.BlockNodeTableCell:
+		r.tableCell(b, depth)
 	default:
 		r.line(depth, r.emptyTag(_elemUnsupported, b, attr{key: _attrType, value: string(b.Type)}))
 	}
@@ -228,6 +232,27 @@ func (r *renderer) param(row document.Block, depth int) {
 	description := row.FirstChild(document.BlockNodeParagraph).Content
 
 	r.line(depth, r.startTag(_elemParam, row, name, typ)+renderInline(description)+endTag(_elemParam))
+}
+
+// tableCell writes a table cell. A cell of one line reads as that line's
+// text, and a cell of several lines as a <p> per line. Only a header cell
+// shows its column's align.
+func (r *renderer) tableCell(b document.Block, depth int) {
+	name := _elemCell
+
+	var attrs []attr
+
+	if b.Type == document.BlockNodeTableHeader {
+		name, attrs = _elemHeaderCell, []attr{blockAttr(b, document.AttrAlign)}
+	}
+
+	if len(b.Content) == 1 && b.Content[0].Type == document.BlockNodeParagraph {
+		r.line(depth, r.startTag(name, b, attrs...)+renderInline(b.Content[0].Content)+endTag(name))
+
+		return
+	}
+
+	r.container(name, r.startTag(name, b, attrs...), b.Content, depth)
 }
 
 // attrsJSON returns a metric or log block's attributes as JSON, leaving

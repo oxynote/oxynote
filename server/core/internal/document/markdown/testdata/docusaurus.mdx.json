@@ -1,0 +1,202 @@
+{
+  "content": [
+    {
+      "content": [
+        {
+          "text": "The server reads ",
+          "type": "text"
+        },
+        {
+          "marks": [
+            {
+              "type": "code"
+            }
+          ],
+          "text": "config.yaml",
+          "type": "text"
+        },
+        {
+          "text": " at start.",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "attrs": {
+        "icon": "mingcute:bulb-fill"
+      },
+      "content": [
+        {
+          "content": [
+            {
+              "marks": [
+                {
+                  "type": "bold"
+                }
+              ],
+              "text": "Hot reload",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "content": [
+            {
+              "text": "Send ",
+              "type": "text"
+            },
+            {
+              "marks": [
+                {
+                  "type": "code"
+                }
+              ],
+              "text": "SIGHUP",
+              "type": "text"
+            },
+            {
+              "text": " to reload without a restart.",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "type": "calloutBlock"
+    },
+    {
+      "attrs": {
+        "icon": "mingcute:alert-octagon-fill"
+      },
+      "content": [
+        {
+          "content": [
+            {
+              "text": "Never commit secrets.",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "type": "calloutBlock"
+    },
+    {
+      "attrs": {
+        "language": "yaml"
+      },
+      "content": [
+        {
+          "text": "server:\n  port: 8080",
+          "type": "text"
+        }
+      ],
+      "type": "codeBlock"
+    },
+    {
+      "content": [
+        {
+          "marks": [
+            {
+              "type": "bold"
+            }
+          ],
+          "text": "Docker",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "text": "Mount the file at ",
+          "type": "text"
+        },
+        {
+          "marks": [
+            {
+              "type": "code"
+            }
+          ],
+          "text": "/etc/app/config.yaml",
+          "type": "text"
+        },
+        {
+          "text": ".",
+          "type": "text"
+        }
+      ],
+      "type": "paragraph"
+    },
+    {
+      "content": [
+        {
+          "content": [
+            {
+              "marks": [
+                {
+                  "type": "bold"
+                }
+              ],
+              "text": "Note",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "content": [
+            {
+              "text": "A note can hold code:",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "attrs": {
+            "language": "javascript"
+          },
+          "content": [
+            {
+              "text": "const x = 1;",
+              "type": "text"
+            }
+          ],
+          "type": "codeBlock"
+        }
+      ],
+      "type": "blockquote"
+    }
+  ],
+  "losses": [
+    {
+      "kind": "front-matter-keys",
+      "line": 1
+    },
+    {
+      "kind": "mdx-module",
+      "line": 6
+    },
+    {
+      "kind": "callout-title",
+      "line": 11
+    },
+    {
+      "kind": "fence-attributes",
+      "line": 19
+    },
+    {
+      "kind": "content-tab",
+      "line": 25
+    },
+    {
+      "kind": "callout-content",
+      "line": 30
+    }
+  ],
+  "name": "Configuration"
+}

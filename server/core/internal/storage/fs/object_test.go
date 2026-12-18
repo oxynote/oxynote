@@ -1,7 +1,6 @@
 package fs
 
 import (
-	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -79,7 +78,7 @@ func Test_Client_Upload(t *testing.T) {
 				c.Prep(t, client)
 			}
 
-			err := client.Upload(context.Background(), c.Folder, c.ID, c.Data, "application/octet-stream")
+			err := client.Upload(t.Context(), c.Folder, c.ID, c.Data, "application/octet-stream")
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -170,7 +169,7 @@ func Test_Client_Retrieve(t *testing.T) {
 				c.Prep(t, client)
 			}
 
-			info, found, err := client.Retrieve(context.Background(), c.Folder, c.ID)
+			info, found, err := client.Retrieve(t.Context(), c.Folder, c.ID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -286,7 +285,7 @@ func Test_Client_Copy(t *testing.T) {
 				c.Prep(t, client)
 			}
 
-			err := client.Copy(context.Background(), c.SrcFolder, c.SrcID, c.DstFolder, c.DstID)
+			err := client.Copy(t.Context(), c.SrcFolder, c.SrcID, c.DstFolder, c.DstID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -356,7 +355,7 @@ func Test_Client_Delete(t *testing.T) {
 				c.Prep(t, client)
 			}
 
-			err := client.Delete(context.Background(), c.Folder, c.ID)
+			err := client.Delete(t.Context(), c.Folder, c.ID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

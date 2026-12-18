@@ -2,7 +2,6 @@ package db
 
 import (
 	"bytes"
-	"context"
 	"os"
 	"os/exec"
 	"regexp"
@@ -45,7 +44,7 @@ func Test_Schema(t *testing.T) {
 	var stderr bytes.Buffer
 
 	cmd := exec.CommandContext( //nolint:gosec // args come from the test container
-		context.Background(),
+		t.Context(),
 		"docker",
 		"exec",
 		_pgContainerID,

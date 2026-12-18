@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, it, vi } from "vitest"
+import { beforeEach, describe, it, vi } from "vitest"
 import HookConfigPanel from "./HookConfigPanel.vue"
 import {
 	hookNotice,
@@ -13,8 +13,7 @@ import { DiffStatus } from "../diff/position-map"
 import { clearQueryCache } from "~/composables/api/test-helpers"
 import {
 	clearTeleportedOverlays,
-	seedAuthOrganization,
-	seedAuthSession,
+	seedDocumentRole,
 	t,
 } from "~/components/test-helpers"
 
@@ -23,6 +22,7 @@ const NOTICE = "Maintainers are notified"
 const FIELD = "the field"
 const SUBTITLE = "oxynote.test"
 const DETAIL = "unreachable"
+const DOC_ID = "doc".padEnd(20, "0")
 
 // the editor store and the teleported menu bodies are shared, so these
 // tests cannot interleave
@@ -32,9 +32,10 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 		useEditorStore().setReviewableDiffActive(false)
 		useEditorStore().setActiveBranchProtected(false)
 		useEditorMeta().setEditable(true)
+		useEditorStore().updateActiveDocumentId(DOC_ID)
+		clearQueryCache()
+		seedDocumentRole(DOC_ID, "admin")
 	})
-
-	afterEach(clearQueryCache)
 
 	it("opens its notice, fields and confirm button from its row", async ({
 		expect,
@@ -236,10 +237,10 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 		expect(onAcknowledge).toHaveBeenCalledTimes(1)
 	})
 
-	it("keeps the dismissal from a viewer", async ({ expect }) => {
-		seedAuthSession({ id: "u1" })
-		seedAuthOrganization({ members: [{ userId: "u1", role: "viewer" }] })
-		useEditorMeta().setEditable(false)
+	it("leaves the dismissal out for a viewer of the document", async ({
+		expect,
+	}) => {
+		seedDocumentRole(DOC_ID, "viewer")
 		await mountPanel({
 			hook: makeHook({ triggered: true }),
 			acknowledgeLabel: t("editor.hooks.reset"),
@@ -266,30 +267,6 @@ describe("<HookConfigPanel>", { concurrent: false }, () => {
 
 		expect(menuText()).not.toContain(t("editor.hooks.reset"))
 		expect(collapsed(hookNotice().textContent)).toContain(
-			t("editor.hooks.dismiss-in-diff", {
-				toggle: t("editor.name-editor.review-workflow.show-diff"),
-			}),
-		)
-	})
-
-	it("gives a viewer in the diff no hint to dismiss a hook", async ({
-		expect,
-	}) => {
-		seedAuthSession({ id: "u1" })
-		seedAuthOrganization({ members: [{ userId: "u1", role: "viewer" }] })
-		useEditorStore().setReviewableDiffActive(true)
-		await mountPanel({
-			hook: makeHook({ triggered: true }),
-			diff: {
-				status: DiffStatus.Unchanged,
-				targetHook: null,
-				signColumn: false,
-			},
-			acknowledgeLabel: t("editor.hooks.reset"),
-		})
-		await openHookSubMenu(TITLE)
-
-		expect(collapsed(hookNotice().textContent)).not.toContain(
 			t("editor.hooks.dismiss-in-diff", {
 				toggle: t("editor.name-editor.review-workflow.show-diff"),
 			}),
