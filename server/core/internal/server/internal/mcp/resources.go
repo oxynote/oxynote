@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
+	"strings"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
@@ -16,32 +19,59 @@ import (
 // JSON the get_document tool produces.
 const _documentMIMEType = "application/json"
 
-// addResources registers the URI template that names the documents and,
-// when the request lists the resources, the documents the user can view
-// as MCP resources. Reading a resource goes through the same read tool
-// the assistant uses, so the body is exactly the shape the model
-// already knows.
-func (h *Handler) addResources(
-	ctx context.Context,
-	srv *mcp.Server,
-	session Session,
-	set *tools.Set,
-	lists bool,
-) {
-	read := h.readDocument(set)
+// _methodListResources is the JSON-RPC method that lists the resources.
+const _methodListResources = "resources/list"
 
+// addResources registers the URI template that names the documents and
+// answers resources/list with the documents the user can view. Reading a
+// resource goes through the same read tool the assistant uses, so the
+// body is exactly the shape the model already knows.
+func (h *Handler) addResources(srv *mcp.Server, session Session, set *tools.Set) {
 	srv.AddResourceTemplate(&mcp.ResourceTemplate{
 		Name:        "document-branch",
 		Title:       "Oxynote document branch",
 		Description: "One branch of an Oxynote document, by document and branch id: its metadata, its branches and its content as XML markup, one element per block.",
 		MIMEType:    _documentMIMEType,
 		URITemplate: _resourceURITemplate,
-	}, read)
+	}, h.readDocument(set))
 
-	// the template alone resolves a read, so any other request skips the
-	// queries the list needs.
-	if !lists {
-		return
+	// the list is answered here instead of registered with AddResource:
+	// this runs once the method is known, and AddResource inside the
+	// live session would schedule a resources/list_changed notification
+	// the client never asked for.
+	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method != _methodListResources {
+				return next(ctx, method, req)
+			}
+
+			var cursor string
+
+			if params, _ := req.GetParams().(*mcp.ListResourcesParams); params != nil {
+				cursor = params.Cursor
+			}
+
+			return h.listResources(ctx, session, cursor)
+		}
+	})
+}
+
+// listResources lists the documents the user can view, in URI order and
+// a page at a time, the way the SDK lists what is registered with it.
+// The cursor is the last URI of the previous page.
+func (h *Handler) listResources(
+	ctx context.Context,
+	session Session,
+	cursor string,
+) (*mcp.ListResourcesResult, error) {
+	if _, _, ok := parseResourceURI(cursor); cursor != "" && !ok {
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "invalid cursor"}
+	}
+
+	res := &mcp.ListResourcesResult{
+		// the cache scope the SDK fills in for the lists it builds.
+		CacheScope: "public",
+		Resources:  []*mcp.Resource{},
 	}
 
 	tree, err := h.db.FetchDocumentTree(ctx, session.OrganizationID)
@@ -55,7 +85,7 @@ func (h *Handler) addResources(
 			slog.String("error", err.Error()),
 		)
 
-		return
+		return res, nil
 	}
 
 	roles, err := h.access.FetchDocumentRoles(ctx, session.UserID, session.OrganizationID)
@@ -66,7 +96,7 @@ func (h *Handler) addResources(
 			slog.String("error", err.Error()),
 		)
 
-		return
+		return res, nil
 	}
 
 	// each document the user can view is listed on its default branch,
@@ -76,12 +106,25 @@ func (h *Handler) addResources(
 			continue
 		}
 
-		srv.AddResource(&mcp.Resource{
-			URI:      resourceURI(s.ID, s.DefaultBranchID),
-			Name:     s.DocumentName,
-			MIMEType: _documentMIMEType,
-		}, read)
+		if uri := resourceURI(s.ID, s.DefaultBranchID); uri > cursor {
+			res.Resources = append(res.Resources, &mcp.Resource{
+				URI:      uri,
+				Name:     s.DocumentName,
+				MIMEType: _documentMIMEType,
+			})
+		}
 	}
+
+	slices.SortFunc(res.Resources, func(a, b *mcp.Resource) int {
+		return strings.Compare(a.URI, b.URI)
+	})
+
+	if len(res.Resources) > mcp.DefaultPageSize {
+		res.Resources = res.Resources[:mcp.DefaultPageSize]
+		res.NextCursor = res.Resources[mcp.DefaultPageSize-1].URI
+	}
+
+	return res, nil
 }
 
 // readDocument serves a document resource read through the get_document

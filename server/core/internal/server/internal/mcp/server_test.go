@@ -164,7 +164,8 @@ func Test_Handler_server(t *testing.T) {
 				},
 			}
 			db := &DBMock{}
-			hdl := prepHandler(t, stubSession(t, c.Scopes), man, db, &AccessManagerMock{})
+			am := &AccessManagerMock{}
+			hdl := prepHandler(t, stubSession(t, c.Scopes), man, db, am)
 
 			code, payload := rpc(t, hdl, `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`)
 			require.Equal(t, http.StatusOK, code)
@@ -207,8 +208,10 @@ func Test_Handler_server(t *testing.T) {
 				assert.Equal(t, activity.MCPActor("user1", "client1"), call.Actor)
 			}
 
-			// listing the tools reads no document, whatever the scopes.
+			// listing the tools reads no document and no role, whatever the
+			// scopes.
 			assert.Empty(t, db.FetchDocumentTreeCalls())
+			assert.Empty(t, am.FetchDocumentRolesCalls())
 		})
 	}
 }

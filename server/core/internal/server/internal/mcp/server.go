@@ -17,11 +17,9 @@ import (
 // the token and the document tree.
 //
 // The transport builds the server before it parses the JSON-RPC body,
-// so ServeHTTP peeks at the body and only a resources/list request
-// fetches the document tree and the roles. The resources are still
-// added before the session starts: added inside a live session, each
-// one would schedule a resources/list_changed notification the client
-// never asked for.
+// so the documents are not registered here: a receiving middleware
+// answers resources/list once the method is known, and only that
+// method fetches the document tree and the roles.
 func (h *Handler) server(r *http.Request) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{
 		Name:    "oxynote",
@@ -64,8 +62,7 @@ func (h *Handler) server(r *http.Request) *mcp.Server {
 	}
 
 	if slices.Contains(session.Scopes, ScopeDocumentRead) {
-		lists, _ := r.Context().Value(_contextKeyListsResources).(bool)
-		h.addResources(r.Context(), srv, session, set, lists)
+		h.addResources(srv, session, set)
 	}
 
 	return srv

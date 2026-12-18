@@ -5,16 +5,12 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
-	"slices"
 
 	sdkauth "github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -41,16 +37,6 @@ const (
 	// different grants.
 	ScopeDataSourceRead = "data-sources:read"
 )
-
-// _methodListResources is the JSON-RPC method that lists the resources.
-const _methodListResources = "resources/list"
-
-// _contextKeyListsResources keys whether the request body asks for the
-// resource list.
-const _contextKeyListsResources contextKey = iota
-
-// contextKey keys the values this package stores on a request context.
-type contextKey int
 
 // Options configures the MCP surface.
 type Options struct {
@@ -138,7 +124,7 @@ func NewHandler(
 		&sdkauth.RequireBearerTokenOptions{
 			ResourceMetadataURL: metadataURL,
 		},
-	)(peekListsResources(streamable))
+	)(streamable)
 
 	return h, nil
 }
@@ -147,61 +133,6 @@ func NewHandler(
 // streamable HTTP transport.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.handler.ServeHTTP(w, r)
-}
-
-// peekListsResources tells the server whether the request lists the
-// resources. The transport builds the server before it reads the body,
-// so the body is peeked here, after bearer validation.
-func peekListsResources(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := context.WithValue(r.Context(), _contextKeyListsResources, listsResources(r))
-
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
-}
-
-// listsResources reports whether the JSON-RPC body, a message or a
-// batch, asks for the resource list. It reads no more than the
-// transport accepts and puts back what it read, so the transport still
-// gets the whole body and still refuses one that is too large.
-func listsResources(r *http.Request) bool {
-	body, err := io.ReadAll(io.LimitReader(r.Body, mcp.DefaultMaxRequestBodyBytes))
-
-	r.Body = struct {
-		io.Reader
-		io.Closer
-	}{
-		Reader: io.MultiReader(bytes.NewReader(body), r.Body),
-		Closer: r.Body,
-	}
-
-	if err != nil {
-		return false
-	}
-
-	type message struct {
-		Method string `json:"method"`
-	}
-
-	var batch []message
-
-	if trimmed := bytes.TrimSpace(body); len(trimmed) > 0 && trimmed[0] == '[' {
-		if err = json.Unmarshal(body, &batch); err != nil {
-			return false
-		}
-	} else {
-		var msg message
-
-		if err = json.Unmarshal(body, &msg); err != nil {
-			return false
-		}
-
-		batch = []message{msg}
-	}
-
-	return slices.ContainsFunc(batch, func(m message) bool {
-		return m.Method == _methodListResources
-	})
 }
 
 // resourceMetadataURL derives the RFC 9728 protected-resource metadata
