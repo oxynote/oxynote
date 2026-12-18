@@ -296,19 +296,22 @@ const ONE_SECOND = 1000
 const ONE_MINUTE = 60 * ONE_SECOND
 const ONE_HOUR = 60 * ONE_MINUTE
 const ONE_DAY = 24 * ONE_HOUR
-const ONE_YEAR = 365 * ONE_DAY
+// a leap year is 366 days, and a one-year range still shows months
+const ONE_YEAR = 366 * ONE_DAY
 
 /**
- * Computes the time range of the series data and returns a formatter
+ * Computes the time range of the series data, widened to the queried
+ * time range when given, and returns a formatter
  * function for x-axis labels. Below a day all ticks use the same format
  * so labels never mix e.g. "16:34" with "16:34:40". From a day up, a tick
  * at midnight shows the date and any other tick its time of day.
  */
 export function xAxisLabelFormatter(
 	data: MultipleLineChartData | MultipleBarChartData,
+	timeRange?: { from: Date; to: Date },
 ): (value: number) => string {
-	let minTime = Infinity
-	let maxTime = -Infinity
+	let minTime = timeRange?.from.getTime() ?? Infinity
+	let maxTime = timeRange?.to.getTime() ?? -Infinity
 
 	for (const series of data) {
 		for (const [date] of series.data) {
@@ -335,7 +338,7 @@ export function xAxisLabelFormatter(
 			return `${pad(d.getHours())}:${pad(d.getMinutes())}`
 		}
 
-		if (range < ONE_YEAR) {
+		if (range <= ONE_YEAR) {
 			// sub-year: show short month + day at midnight, HH:mm otherwise
 			if (d.getHours() !== 0 || d.getMinutes() !== 0) {
 				return `${pad(d.getHours())}:${pad(d.getMinutes())}`

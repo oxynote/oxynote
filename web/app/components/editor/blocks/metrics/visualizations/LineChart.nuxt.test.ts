@@ -162,6 +162,14 @@ describe("<LineChart>", { concurrent: false }, () => {
 		expect(option.grid.bottom).toBeGreaterThan(10)
 	})
 
+	it("rounds the ends and corners of each line", async ({ expect }) => {
+		const wrapper = await mountLine()
+		const lineStyle = chartSeries(chartOption(wrapper)).lineStyle
+
+		expect(lineStyle?.cap).toBe("round")
+		expect(lineStyle?.join).toBe("round")
+	})
+
 	it("animates by default", async ({ expect }) => {
 		const wrapper = await mountLine()
 
@@ -228,6 +236,26 @@ describe("<LineChart>", { concurrent: false }, () => {
 
 		expect(label(new Date(2026, 9, 28, 18).getTime())).toBe("18:00")
 		expect(label(new Date(2026, 9, 29).getTime())).toBe("Oct 29")
+	})
+
+	it("bounds the time axis to the time range", async ({ expect }) => {
+		const from = new Date(2026, 9, 28, 12)
+		const to = new Date(2026, 9, 28, 15)
+		const wrapper = await mountLine({ timeRange: { from: from, to: to } })
+		const xAxis = chartOption(wrapper).xAxis
+
+		expect(xAxis.min).toBe(from.getTime())
+		expect(xAxis.max).toBe(to.getTime())
+	})
+
+	it("fits the time axis to the data without a time range", async ({
+		expect,
+	}) => {
+		const wrapper = await mountLine()
+		const xAxis = chartOption(wrapper).xAxis
+
+		expect(xAxis.min).toBeUndefined()
+		expect(xAxis.max).toBeUndefined()
 	})
 
 	describe("tooltip", () => {

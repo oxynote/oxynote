@@ -54,6 +54,12 @@ export interface GenericQueryResult {
 	queryErrorMessage?: string // only set when status is QueryError (local-only)
 }
 
+export interface GenericMultipleQueriesResult {
+	results: GenericQueryResult[]
+	// the window the results were queried for (local-only)
+	timeRange?: { from: Date; to: Date }
+}
+
 export function formatQueryTimeRange(timeRange?: {
 	from?: Date | string
 	to?: Date | string

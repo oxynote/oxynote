@@ -306,6 +306,54 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 		)
 	})
 
+	it("bounds the chart to the time range it queried", async ({ expect }) => {
+		vi.useFakeTimers({ toFake: ["Date"] })
+		vi.setSystemTime(new Date("2026-06-15T12:00:00Z"))
+		const calls = mockEndpoint("GET", QUERY_URL, () => seriesResult())
+		const wrapper = await mountContainer(
+			metricConfig({ timeRange: TimeRangePreset.Last3Hours }),
+		)
+
+		// the answer is fetched after the mount
+		await vi.waitFor(() => {
+			expect(chartNames(wrapper)).toEqual(["LineChart"])
+		}, WAIT_FOR_OPTIONS)
+		expect(
+			wrapper.findComponent({ name: "LineChart" }).props("timeRange"),
+		).toEqual({
+			from: new Date("2026-06-15T09:00:00Z"),
+			to: new Date("2026-06-15T12:00:00Z"),
+		})
+		expect(calls.at(-1)?.query.from).toBe("2026-06-15T09:00:00.000Z")
+		expect(calls.at(-1)?.query.to).toBe("2026-06-15T12:00:00.000Z")
+	})
+
+	it("keeps the queried time range while a cached answer is drawn", async ({
+		expect,
+	}) => {
+		vi.useFakeTimers({ toFake: ["Date"] })
+		vi.setSystemTime(new Date("2026-06-15T12:00:00Z"))
+		const calls = mockEndpoint("GET", QUERY_URL, () => seriesResult())
+		const config = metricConfig({ timeRange: TimeRangePreset.Last3Hours })
+		const wrapper = await mountContainer(config)
+		// the answer is fetched after the mount
+		await vi.waitFor(() => {
+			expect(chartNames(wrapper)).toEqual(["LineChart"])
+		}, WAIT_FOR_OPTIONS)
+		const asked = calls.length
+		vi.setSystemTime(new Date("2026-06-15T12:05:00Z"))
+
+		await wrapper.setProps({ config: { ...config, title: "Renamed" } })
+
+		expect(
+			wrapper.findComponent({ name: "LineChart" }).props("timeRange"),
+		).toEqual({
+			from: new Date("2026-06-15T09:00:00Z"),
+			to: new Date("2026-06-15T12:00:00Z"),
+		})
+		expect(calls).toHaveLength(asked)
+	})
+
 	it("shows that the data is loading for a new time range after no data", async ({
 		expect,
 	}) => {
@@ -944,6 +992,27 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			)
 			// the window ends at the present, which is what makes it slide
 			expect(Date.now() - last.getTime()).toBeLessThan(60 * 1000)
+		})
+
+		it("bounds the chart to the simulated window", async ({ expect }) => {
+			vi.useFakeTimers({ toFake: ["Date"] })
+			vi.setSystemTime(new Date("2026-06-15T12:00:00Z"))
+			const calls = mockEndpoint("GET", QUERY_URL, () => seriesResult())
+			const wrapper = await mountContainer(
+				metricConfig({
+					timeRange: TimeRangePreset.Last15Minutes,
+					simulationPreset: MetricSimulationPreset.CPUUsage,
+					simulationActive: true,
+				}),
+			)
+
+			expect(
+				wrapper.findComponent({ name: "LineChart" }).props("timeRange"),
+			).toEqual({
+				from: new Date("2026-06-15T11:45:00Z"),
+				to: new Date("2026-06-15T12:00:00Z"),
+			})
+			expect(calls).toHaveLength(0)
 		})
 
 		it.for([
