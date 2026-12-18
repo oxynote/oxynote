@@ -10,7 +10,6 @@ import (
 	datasourceCore "github.com/oxynote/oxynote/server/core/internal/datasource"
 	datasourceMock "github.com/oxynote/oxynote/server/core/internal/datasource/_mock"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/processor"
-	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -26,7 +25,7 @@ func Test_Handler_FetchSQLQueryLabels(t *testing.T) {
 			}
 
 			assert.Equal(t, _testID, exec.dataSources[0].ID)
-			assert.Equal(t, "up", variable.Substitute(ff[0].Vars, ff[0].Q)[0])
+			assert.Equal(t, "up", substituted(t, ff[0].Vars, ff[0].Q))
 			assert.Equal(t, _testParsedTimeRange, ff[0].Tr)
 		}
 	}

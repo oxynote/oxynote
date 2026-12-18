@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"github.com/oxynote/oxynote/server/core/internal/datasource/credentials"
+	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/prometheus/common/model"
 )
 
@@ -519,4 +520,11 @@ func createLokiWindowParams(q string, tr TimeRange) url.Values {
 	}
 
 	return params
+}
+
+// LogQLStrings returns the parts of q, a LogQL query, that a value is
+// escaped for. A string is in double quotes or backticks, and a comment
+// starts with #, // or /*.
+func LogQLStrings(q string) []variable.String {
+	return variable.EscapedStrings(q, `"`, true, bareWord)
 }

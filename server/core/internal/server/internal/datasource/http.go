@@ -322,15 +322,15 @@ func (h *Handler) values(r *http.Request, session auth.Session, texts ...string)
 	return vars.Values(overrides)
 }
 
-// substitute returns the texts with the session user's variables
-// substituted as text.
-func (h *Handler) substitute(r *http.Request, session auth.Session, texts ...string) ([]string, error) {
+// substitute returns the texts with the session user's variables written in
+// safely for the query language of ty.
+func (h *Handler) substitute(r *http.Request, session auth.Session, ty datasourceCore.Type, texts ...string) ([]string, error) {
 	values, err := h.values(r, session, texts...)
 	if err != nil {
 		return nil, err
 	}
 
-	return variable.Substitute(values, texts...), nil
+	return variable.Substitute(values, ty.QueryStrings(), texts...)
 }
 
 // dataSourceResponse is a data source as the API returns it: with the kind

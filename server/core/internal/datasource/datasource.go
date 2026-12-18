@@ -13,6 +13,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/datasource/credentials"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/demo"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/processor"
+	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/strutil"
 	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
@@ -110,6 +111,27 @@ func (ty Type) credentialsKinds() []credentials.Kind {
 	default:
 		return nil
 	}
+}
+
+// QueryStrings returns the function that finds the parts of a query that a
+// variable's value is escaped for in the type's query language. It is nil
+// for a type without one, such as the SQL types, whose processors expand
+// variables themselves.
+func (ty Type) QueryStrings() func(q string) []variable.String {
+	switch ty {
+	case TypePrometheus, TypeVictoriaMetrics:
+		return processor.PromQLStrings
+	case TypeLoki:
+		return processor.LogQLStrings
+	case TypeVictoriaLogs:
+		return processor.LogsQLStrings
+	case TypeOpenSearch:
+		return processor.LuceneStrings
+	case TypePostgreSQL, TypeSupabase, TypeMariaDB, TypeMySQL:
+		return nil
+	}
+
+	return nil
 }
 
 // MarshalText returns the type as text.

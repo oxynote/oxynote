@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/oxynote/oxynote/server/core/internal/datasource/credentials"
+	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/prometheus/client_golang/api"
 	v1 "github.com/prometheus/client_golang/api/prometheus/v1"
 	"github.com/prometheus/common/model"
@@ -644,4 +645,11 @@ func promConvertPromMetricToLabels(m model.Metric) map[string]string {
 	}
 
 	return res
+}
+
+// PromQLStrings returns the parts of q, a PromQL or MetricsQL query, that a
+// value is escaped for. A string is in double quotes, single quotes or
+// backticks.
+func PromQLStrings(q string) []variable.String {
+	return variable.EscapedStrings(q, `"'`, false, bareWord)
 }

@@ -26,14 +26,20 @@ func Query(
 	tr processor.TimeRange,
 	ct processor.ChartType,
 ) (*processor.QueryResult, error) {
-	switch r.Type() {
+	ty := r.Type()
+	switch ty {
 	case TypePrometheus, TypeVictoriaMetrics:
 		client, err := r.Metrics(ctx)
 		if err != nil {
 			return nil, err
 		}
 
-		res, err := client.QueryRange(ctx, variable.Substitute(vars, q)[0], tr)
+		qq, err := variable.Substitute(vars, ty.QueryStrings(), q)
+		if err != nil {
+			return nil, err
+		}
+
+		res, err := client.QueryRange(ctx, qq[0], tr)
 		if err != nil {
 			return nil, err
 		}

@@ -21,6 +21,7 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/orlangure/gnomock"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/credentials"
+	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1189,11 +1190,11 @@ func Test_OpenSearch_windowQuery(t *testing.T) {
 			Query:  " * ",
 			Result: map[string]any{"bool": map[string]any{"filter": []any{window}}},
 		},
-		"Query": {
-			Query: "level:error",
+		"Query that ends with an escaped space": {
+			Query: `level:error\ `,
 			Result: map[string]any{"bool": map[string]any{"filter": []any{
 				window,
-				map[string]any{"query_string": map[string]any{"query": "level:error", "default_field": "msg"}},
+				map[string]any{"query_string": map[string]any{"query": `level:error\ `, "default_field": "msg"}},
 			}}},
 		},
 	}
@@ -1668,6 +1669,342 @@ func Test_openSearchResponseError(t *testing.T) {
 			t.Parallel()
 
 			testutil.AssertEqualError(t, c.Err, openSearchResponseError(c.Status, []byte(c.Body)))
+		})
+	}
+}
+
+func Test_LuceneStrings(t *testing.T) {
+	t.Parallel()
+
+	values := map[string]string{
+		"v":     `a "b]`,
+		"env":   "prod eu",
+		"op":    "OR",
+		"empty": "",
+		"o":     "O",
+		"r":     "R",
+		"regex": "a/b|c",
+		"slash": `a\`,
+		"star":  "*",
+		"eq":    "=2",
+		"none":  `<n"o>`,
+		"some":  "<n*",
+		"num":   "5",
+	}
+
+	cc := map[string]struct {
+		Query  string
+		Result string
+		Err    error
+	}{
+		"Value of two words":              {Query: `level:$env x`, Result: `level:prod\ eu x`},
+		"Value inside a term":             {Query: `level:a-$env*`, Result: `level:a-prod\ eu*`},
+		"Value as a field":                {Query: `$env:x`, Result: `prod\ eu:x`},
+		"Value in a group":                {Query: `level:($env OR $op)`, Result: `level:(prod\ eu OR \OR)`},
+		"Value in a phrase":               {Query: `msg:"$v" $v`, Result: `msg:"a \"b]" a\ \"b\]`},
+		"Value after an escaped quote":    {Query: `msg:"x\"$v"`, Result: `msg:"x\"a \"b]"`},
+		"Phrase that no quote closes":     {Query: `"$v`, Result: `"a \"b]`},
+		"Phrase that ends in a backslash": {Query: `$env "\`, Result: `prod\ eu "\`},
+		"Escaped quote outside a phrase":  {Query: `a\"$v`, Result: `a\"a\ \"b\]`},
+		"Value in a range":                {Query: `n:[$v TO "$v"} $env`, Result: `n:[a\u0020\u0022b\u005d TO "a\u0020\u0022b\u005d"} prod\ eu`},
+		"Value in a pattern":              {Query: `/$regex"/ x:$env`, Result: `/a\/b|c"/ x:prod\ eu`},
+		"Value that a pattern cannot hold": {
+			Query: `/$slash/`,
+			Err:   assert.AnError,
+		},
+		"Escaped references":                  {Query: `"\$env" /\$env/ k:["\$env" TO b]`, Result: `"\$env" /\$env/ k:["\$env" TO b]`},
+		"Bound that leaves the range open":    {Query: `k:[$star TO b]`, Err: assert.AnError},
+		"Quoted bound that does the same":     {Query: `k:["$star" TO b]`, Err: assert.AnError},
+		"Slash that no slash closes":          {Query: `a/b "$v"`, Result: `a/b "a \"b]"`},
+		"Empty value on its own":              {Query: `$empty`, Result: ``},
+		"Empty value after a term":            {Query: `level:error $empty`, Result: `level:error `},
+		"Empty value inside a term":           {Query: `level:api-$empty`, Result: `level:api-`},
+		"Empty value in a phrase":             {Query: `level:"$empty"`, Result: `level:""`},
+		"Empty value at the end of a group":   {Query: `(level:$empty)`, Result: `(level:"")`},
+		"Empty value before more of a term":   {Query: `level:$empty-x y`, Result: `level:\-x y`},
+		"Empty value before another":          {Query: `level:$empty$env y`, Result: `level:prod\ eu y`},
+		"Two empty values":                    {Query: `level:$empty$empty y`, Result: `level:"" y`},
+		"Two values that make an operator":    {Query: `$o$r`, Result: `\OR`},
+		"Backslash before a value":            {Query: `level:\$env x`, Result: `level:prod\ eu x`},
+		"Backslash before no value":           {Query: `level:\$1 x`, Result: `level:\$1 x`},
+		"Empty bound":                         {Query: `k:[$empty TO b]`, Err: assert.AnError},
+		"Empty quoted bound":                  {Query: `k:["$empty" TO b]`, Result: `k:["" TO b]`},
+		"Bound with more text":                {Query: `k:[a$empty TO \$env]`, Result: `k:[a TO prod\u0020eu]`},
+		"Empty value after a field":           {Query: `level:$empty x`, Result: `level:"" x`},
+		"Empty value after a field and space": {Query: `level: $empty x`, Result: `level: "" x`},
+		"Empty value after a comparison":      {Query: `n:>=$empty x`, Result: `n:>="" x`},
+		"Empty value after a sign":            {Query: `x -$empty y`, Result: `x -"" y`},
+		"Empty value after an operator word":  {Query: `x AND NOT $empty y`, Result: `x AND NOT "" y`},
+		"Comparison sign in a whole term":     {Query: `$none x:$none (-$none)`, Result: `"<n\"o>" x:"<n\"o>" (-"<n\"o>")`},
+		"Comparison sign inside a term":       {Query: `a-$none`, Result: `a-\<n\"o\>`},
+		"Comparison sign before more text":    {Query: `x:$none*`, Result: `x:\<n\"o\>*`},
+		"Comparison sign with a wildcard":     {Query: `x:$some`, Result: `x:\<n*`},
+		"Comparison sign after another":       {Query: `n:>=$none`, Err: assert.AnError},
+		"Equals sign after a comparison":      {Query: `n:>$eq`, Err: assert.AnError},
+		"Comparison sign before plain text":   {Query: `x:$none-api`, Err: assert.AnError},
+		"Comparison sign before a wildcard":   {Query: `x:$none-ap?`, Result: `x:\<n\"o\>-ap?`},
+		"Empty value before a minus":          {Query: `x $empty-api`, Result: `x \-api`},
+		"Empty value before a minus in group": {Query: `x ($empty-api)`, Result: `x (\-api)`},
+		"Empty value before a colon":          {Query: `x $empty:api`, Result: `x :api`},
+		"Number of a phrase":                  {Query: `msg:"a b"~$num x`, Result: `msg:"a b"~5 x`},
+		"Wildcard after a number":             {Query: `msg:"a b"~5$star x`, Err: assert.AnError},
+		"Word for a number":                   {Query: `msg:a^$env x`, Err: assert.AnError},
+		"Empty value for a number":            {Query: `msg:a~$empty x`, Result: `msg:a~ x`},
+		"Escape in a value for a number":      {Query: `msg:a^$slash`, Err: assert.AnError},
+		"Escaped reference for a number":      {Query: `msg:a^\$num x`, Result: `msg:a^5 x`},
+		"Empty value after many spaces":       {Query: "level:" + strings.Repeat(" ", 70) + "$empty x", Result: "level:" + strings.Repeat(" ", 70) + `"" x`},
+		"Operator after a quote in a range":   {Query: `k:[a"b TO c] $op x`, Result: `k:[a"b TO c] \OR x`},
+		"Value after an escaped sign":         {Query: `msg:a\~$star`, Result: `msg:a\~*`},
+		"Empty value after a symbol":          {Query: `x && $empty y`, Result: `x && "" y`},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			res, err := variable.Substitute(values, LuceneStrings, c.Query)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, []string{c.Result}, res)
+		})
+	}
+
+	for _, v := range _openSearchVersions {
+		t.Run(v, func(t *testing.T) {
+			t.Parallel()
+
+			o := prepOpenSearch(t, v, OpenSearchSettings{Index: _openSearchDateIndex})
+
+			for _, q := range []string{`level.keyword:$v`, `level.keyword:"$v"`, `x:y OR level.keyword:($v)`, `level.keyword:[$v TO "$v"]`} {
+				assertOddLevels(t, q, LuceneStrings, o.Logs)
+			}
+		})
+	}
+}
+
+func Test_luceneTermPart(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Query string
+		From  int
+		// To is the end of the part. There is no part when it is zero.
+		To     int
+		Value  string
+		Result string
+	}{
+		"No reference":                    {Query: `a $b`},
+		"Backslash before no reference":   {Query: `\a`},
+		"References in a row":             {Query: `a:$b$c-d`, From: 2, To: 6, Value: "x y", Result: `x\ y`},
+		"Backslash before a reference":    {Query: `\$b`, To: 3, Value: `\x y`, Result: `x\ y`},
+		"Empty value after an operator":   {Query: `a:$b`, From: 2, To: 4, Result: `""`},
+		"Comparison sign in a whole term": {Query: `a:$b`, From: 2, To: 4, Value: "<n", Result: `"<n"`},
+		"Comparison sign inside a term":   {Query: `a:c-$b`, From: 4, To: 6, Value: "<n", Result: `\<n`},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			part, ok := luceneTermPart(c.Query, c.From)
+			require.Equal(t, c.To > 0, ok)
+
+			if !ok {
+				return
+			}
+
+			assert.Equal(t, c.From, part.From)
+			assert.Equal(t, c.To, part.To)
+			assert.True(t, part.Whole)
+
+			res, ok := part.Escape(c.Value)
+			assert.True(t, ok)
+			assert.Equal(t, c.Result, res)
+		})
+	}
+}
+
+func Test_emptyLuceneTerm(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		After  string
+		Result string
+	}{
+		"End of the query": {After: "", Result: `""`},
+		"Space":            {After: " x", Result: `""`},
+		"Wide space":       {After: "\u3000x", Result: `""`},
+		"End of a group":   {After: ")", Result: `""`},
+		"Boost":            {After: "^2", Result: `""`},
+		"Operator":         {After: "-x", Result: `\`},
+		"Wildcard":         {After: "*", Result: ""},
+		"More text":        {After: ".x", Result: ""},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, emptyLuceneTerm(c.After))
+		})
+	}
+}
+
+func Test_luceneRangeParts(t *testing.T) {
+	t.Parallel()
+
+	parts := luceneRangeParts(`["$a" TO b$c$d]`, 1, 15)
+	require.Len(t, parts, 2)
+	assert.Equal(t, []int{2, 4}, []int{parts[0].From, parts[0].To})
+	assert.False(t, parts[0].Whole)
+	assert.Equal(t, []int{10, 14}, []int{parts[1].From, parts[1].To})
+	assert.True(t, parts[1].Whole)
+}
+
+func Test_escapeLuceneTerm(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Value  string
+		Result string
+	}{
+		"Plain word":            {Value: "prod", Result: "prod"},
+		"Wildcards":             {Value: "pro?-*", Result: `pro?\-*`},
+		"Operator word":         {Value: "AND", Result: `\AND`},
+		"Word with an operator": {Value: "ANDROID", Result: "ANDROID"},
+		"White space":           {Value: "a b\tc\nd\re\u3000f", Result: "a\\ b\\\tc\\\nd\\\re\\\u3000f"},
+		"Syntax":                {Value: `\"/:^~+-!&|<>=()[]{}`, Result: `\\\"\/\:\^\~\+\-\!\&\|\<\>\=\(\)\[\]\{\}`},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, escapeLuceneTerm(c.Value))
+		})
+	}
+}
+
+func Test_escapeLuceneBound(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Value  string
+		Result string
+	}{
+		"Plain word":       {Value: "2026-01-01", Result: "2026-01-01"},
+		"Open bound":       {Value: "*"},
+		"Range word":       {Value: "TO", Result: `\TO`},
+		"Closing brackets": {Value: `a b]c}`, Result: `a\u0020b\u005dc\u007d`},
+		"Quote":            {Value: `a"\`, Result: `a\u0022\u005c`},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			res, ok := escapeLuceneBound(c.Value)
+			assert.Equal(t, c.Result != "", ok)
+			assert.Equal(t, c.Result, res)
+		})
+	}
+}
+
+func Test_escapeLuceneRegexp(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Value  string
+		Result string
+		OK     bool
+	}{
+		"Pattern":                     {Value: `a.*|b c`, Result: `a.*|b c`, OK: true},
+		"Slash":                       {Value: `a/b`, Result: `a\/b`, OK: true},
+		"Escaped slash":               {Value: `a\/b`, Result: `a\/b`, OK: true},
+		"Slash after two backslashes": {Value: `a\\/b`, Result: `a\\\/b`, OK: true},
+		"Backslash at the end":        {Value: `a\`},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			res, ok := escapeLuceneRegexp(c.Value)
+			assert.Equal(t, c.OK, ok)
+			assert.Equal(t, c.Result, res)
+		})
+	}
+}
+
+func Test_lucenePhraseEnd(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Query  string
+		Result int
+	}{
+		"Phrase":               {Query: `"ab" c`, Result: 3},
+		"Escaped quote inside": {Query: `"a\"b" c`, Result: 5},
+		"No closing quote":     {Query: `"ab`, Result: 3},
+		"Backslash at the end": {Query: `"a\`, Result: 3},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, lucenePhraseEnd(c.Query, 0))
+		})
+	}
+}
+
+func Test_luceneRangeEnd(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Query  string
+		Result int
+	}{
+		"Inclusive range":            {Query: `[a TO b] c`, Result: 7},
+		"Exclusive range":            {Query: `{a TO b} c`, Result: 7},
+		"Bracket in a quoted bound":  {Query: `["a]" TO b] c`, Result: 10},
+		"No closing bracket":         {Query: `[a TO`, Result: 5},
+		"No closing quote":           {Query: `["a]`, Result: 4},
+		"Quote inside a bound":       {Query: `[a"b TO c] "d]"`, Result: 9},
+		"Quoted bound after a space": {Query: `[a TO "b]"] c`, Result: 10},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, luceneRangeEnd(c.Query, 0))
+		})
+	}
+}
+
+func Test_luceneRegexpEnd(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Query  string
+		Result int
+	}{
+		"Pattern":               {Query: `/ab/ c`, Result: 4},
+		"Escaped slash inside":  {Query: `/a\/b/ c`, Result: 6},
+		"Escaped slash closing": {Query: `/a\/ b`, Result: 4},
+		"No closing slash":      {Query: `/ab`, Result: 0},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, luceneRegexpEnd(c.Query, 0))
 		})
 	}
 }

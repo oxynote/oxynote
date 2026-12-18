@@ -70,7 +70,7 @@ func (h *Handler) FetchDataSourceMetricLabelNames(w http.ResponseWriter, r *http
 		return
 	}
 
-	matchers, err := h.substitute(r, session, r.URL.Query()[_metricMatchersQuery]...)
+	matchers, err := h.substitute(r, session, ds.Type, r.URL.Query()[_metricMatchersQuery]...)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -122,7 +122,7 @@ func (h *Handler) FetchDataSourceMetricLabelValues(w http.ResponseWriter, r *htt
 		return
 	}
 
-	matchers, err := h.substitute(r, session, r.URL.Query()[_metricMatchersQuery]...)
+	matchers, err := h.substitute(r, session, ds.Type, r.URL.Query()[_metricMatchersQuery]...)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -168,7 +168,7 @@ func (h *Handler) FetchDataSourceMetricSeries(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	matchers, err := h.substitute(r, session, r.URL.Query()[_metricMatchersQuery]...)
+	matchers, err := h.substitute(r, session, ds.Type, r.URL.Query()[_metricMatchersQuery]...)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return

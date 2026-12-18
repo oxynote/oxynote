@@ -176,7 +176,41 @@ var (
 	// _keyReferencePattern matches the start of a reference that can name
 	// a key. Macros such as $__from and placeholders such as $1 cannot.
 	_keyReferencePattern = regexp.MustCompile(`\$[a-z]`)
+
+	// _stringEscapers escape a value for a string in double or single
+	// quotes that reads escapes as Go does. Only a backslash, the string's
+	// own quote and a line break need one.
+	_stringEscapers = map[byte]*strings.Replacer{
+		'"':  strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`),
+		'\'': strings.NewReplacer(`\`, `\\`, `'`, `\'`, "\n", `\n`),
+	}
 )
+
+// String is a part of a text, such as the body of a quoted string, which a
+// value written into it is escaped for.
+type String struct {
+	// From specifies the offset of the part's first byte.
+	From int
+
+	// To specifies the offset after the part's last byte.
+	To int
+
+	// Whole indicates that Escape takes the part's text with the values in
+	// it, instead of one value.
+	Whole bool
+
+	// Backslash indicates that a backslash in the part escapes the
+	// character after it. An escaped $ starts no reference.
+	Backslash bool
+
+	// Escape specifies how a value is written into the part. It returns
+	// false when the part cannot hold the value.
+	Escape func(v string) (string, bool)
+
+	// Needs specifies what a value has to be for the part to hold it, such
+	// as "a number". It is empty when the part holds any value.
+	Needs string
+}
 
 // Type represents the kind of value a variable holds.
 type Type string
@@ -827,6 +861,11 @@ func (t Tree) Values(overrides map[string]string) (map[string]string, error) {
 				return nil, ErrValueTooLong
 			}
 
+			// a query language reads the + as an operator.
+			if e.Type == TypeNumber {
+				value = strings.TrimPrefix(value, "+")
+			}
+
 			values[e.Key] = value
 		}
 	}
@@ -835,22 +874,222 @@ func (t Tree) Values(overrides map[string]string) (map[string]string, error) {
 }
 
 // Substitute returns the texts with every $key replaced by its value in
-// values. The value goes in raw. A reference to no value, such as $1 or
-// the $__from macro, stays as written.
-func Substitute(values map[string]string, texts ...string) []string {
+// values. quoted, when not nil, returns the parts of a text in order. A
+// value inside one of them is escaped for it, and anywhere else it goes in
+// raw. A reference to no value, such as $1 or the $__from macro, stays as
+// written.
+func Substitute(values map[string]string, quoted func(text string) []String, texts ...string) ([]string, error) {
 	out := make([]string, len(texts))
 
 	for i, text := range texts {
-		out[i] = _referencePattern.ReplaceAllStringFunc(text, func(ref string) string {
-			if value, ok := values[ref[1:]]; ok {
-				return value
+		var ss []String
+		if quoted != nil {
+			ss = quoted(text)
+		}
+
+		var b strings.Builder
+
+		last := 0
+
+		for _, ref := range _referencePattern.FindAllStringIndex(text, -1) {
+			from, to := ref[0], ref[1]
+			key := text[from+1 : to]
+
+			value, ok := values[key]
+			if !ok || from < last {
+				continue
 			}
 
-			return ref
-		})
+			for len(ss) > 0 && ss[0].To <= from {
+				ss = ss[1:]
+			}
+
+			if len(ss) > 0 && ss[0].From <= from {
+				if ss[0].Backslash && endsWithEscape(text[ss[0].From:from]) {
+					continue
+				}
+
+				if ss[0].Whole {
+					from, to = ss[0].From, ss[0].To
+					value = SubstituteRaw(values, text[from:to])
+				}
+
+				if value, ok = ss[0].Escape(value); !ok {
+					return nil, invalidQueryValueError(text[from:to], ss[0].Needs)
+				}
+			}
+
+			b.WriteString(text[last:from])
+			b.WriteString(value)
+
+			last = to
+		}
+
+		b.WriteString(text[last:])
+		out[i] = b.String()
 	}
 
-	return out
+	return out, nil
+}
+
+// endsWithEscape reports whether text ends with a backslash that escapes
+// the character after text.
+func endsWithEscape(text string) bool {
+	return (len(text)-len(strings.TrimRight(text, `\`)))%2 == 1
+}
+
+// SubstituteRaw returns text with every $key replaced by its value in
+// values, as it is. A query needs Substitute instead.
+func SubstituteRaw(values map[string]string, text string) string {
+	return _referencePattern.ReplaceAllStringFunc(text, func(ref string) string {
+		if v, ok := values[ref[1:]]; ok {
+			return v
+		}
+
+		return ref
+	})
+}
+
+// invalidQueryValueError returns the error for a value that the part of a
+// query it stands in cannot hold. refs is the text that references it.
+func invalidQueryValueError(refs, needs string) error {
+	return errutil.New(
+		http.StatusBadRequest,
+		"variable.invalid_query_value",
+		"the value of %s must be %s here",
+		refs,
+		needs,
+	)
+}
+
+// EscapedStrings returns the parts of text, a query whose strings read
+// escapes as Go does. Each byte of quotes opens a string, as a backtick
+// does. Comments start with #, and also with // and /* when slashComments
+// is true. bare returns the part for the reference at the given offset
+// outside of both. Its text has spaces in place of every comment and of the
+// text between quotes.
+func EscapedStrings(text, quotes string, slashComments bool, bare func(text string, at int) String) []String {
+	var (
+		res  []String
+		refs []int
+	)
+
+	blanked := []byte(text)
+	blank := func(from, to int) {
+		for i := from; i < to; i++ {
+			blanked[i] = ' '
+		}
+	}
+
+	for i := 0; i < len(text); i++ {
+		if end := commentEnd(text, i, slashComments); end > 0 {
+			res = append(res, String{
+				From: i + 1,
+				To:   end,
+				Escape: func(string) (string, bool) {
+					// a value could end the comment.
+					return " ", true
+				},
+			})
+			blank(i, end)
+			i = end - 1
+
+			continue
+		}
+
+		c := text[i]
+		switch {
+		case c == '\\' && i+1 < len(text) && text[i+1] != '$':
+			// a MetricsQL name can hold an escaped quote or #.
+			i++
+		case c == '$':
+			refs = append(refs, len(res))
+			res = append(res, String{From: i})
+		case c == '`':
+			end := i + 1 + strings.IndexByte(text[i+1:], '`')
+			if end == i {
+				end = len(text)
+			}
+
+			res = append(res, String{
+				From: i + 1,
+				To:   end,
+				Escape: func(v string) (string, bool) {
+					return v, !strings.Contains(v, "`")
+				},
+				Needs: "text without a backtick",
+			})
+			blank(i+1, end)
+			i = end
+		case strings.IndexByte(quotes, c) >= 0:
+			end := i + 1
+			for end < len(text) && text[end] != c {
+				if text[end] == '\\' {
+					end++
+				}
+
+				end++
+			}
+
+			end = min(end, len(text))
+			escaper := _stringEscapers[c]
+
+			res = append(res, String{
+				From:      i + 1,
+				To:        end,
+				Backslash: true,
+				Escape: func(v string) (string, bool) {
+					return escaper.Replace(v), true
+				},
+			})
+			blank(i+1, end)
+			i = end
+		}
+	}
+
+	// bare may look at the text after a reference, so the whole text has to
+	// be blanked first. References next to each other may share one part.
+	text = string(blanked)
+	last := 0
+
+	for _, i := range refs {
+		if res[i].From >= last {
+			res[i] = bare(text, res[i].From)
+			last = res[i].To
+		}
+	}
+
+	last = 0
+
+	return slices.DeleteFunc(res, func(s String) bool {
+		if s.From < last {
+			return true
+		}
+
+		last = s.To
+
+		return false
+	})
+}
+
+// commentEnd returns the offset after the comment that starts at
+// text[from], or 0 when none does.
+func commentEnd(text string, from int, slashComments bool) int {
+	rest := text[from:]
+	switch {
+	case rest[0] == '#', slashComments && strings.HasPrefix(rest, "//"):
+		if n := strings.IndexByte(rest, '\n'); n >= 0 {
+			return from + n
+		}
+	case slashComments && strings.HasPrefix(rest, "/*"):
+		if _, after, ok := strings.Cut(rest[2:], "*/"); ok {
+			return len(text) - len(after)
+		}
+	default:
+		return 0
+	}
+
+	return len(text)
 }
 
 // HasReference reports whether any of the texts may reference a

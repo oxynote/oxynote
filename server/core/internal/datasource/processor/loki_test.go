@@ -17,6 +17,7 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/orlangure/gnomock"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/credentials"
+	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -35,6 +36,12 @@ var (
 
 	// _logsWindow is the hour the corpus spans.
 	_logsWindow TimeRange
+
+	// _oddLevels are levels with characters or words that the query
+	// languages read as syntax.
+	_oddLevels = []string{
+		"prod eu", "<none>", ">=5", `a"b\c`, "a'b", "a\nb", "a#b", "a:b", "(a]", "{a}", "a|b", "a,b", "-5", "/a/", "AND", "or", "TO", "in",
+	}
 )
 
 // corpusLine is one line of the shared logs corpus.
@@ -117,6 +124,49 @@ func newLogsCorpus(base time.Time) []corpusLine {
 	lines[4000].Message = strings.Repeat("x", 20480)
 
 	return lines
+}
+
+// newOddLevelLines returns one line for each odd level, from base on.
+func newOddLevelLines(base time.Time) []corpusLine {
+	lines := make([]corpusLine, len(_oddLevels))
+
+	for i, level := range _oddLevels {
+		lines[i] = corpusLine{
+			Seq:     len(_logsCorpus) + i,
+			Time:    base.Add(time.Duration(i) * time.Second),
+			Service: "checkout",
+			Level:   level,
+			Message: "odd " + level + " level",
+		}
+	}
+
+	return lines
+}
+
+// assertOddLevels checks for each odd level that q, a query that names it
+// as $v, finds the line of that level and no other.
+func assertOddLevels(
+	t *testing.T,
+	q string,
+	quoted func(q string) []variable.String,
+	logs func(ctx context.Context, q string, tr TimeRange, page LogsPage) (*LogsResult, error),
+) {
+	t.Helper()
+
+	tr := TimeRange{
+		From: _logsWindow.To,
+		To:   _logsWindow.To.Add(time.Hour),
+	}
+
+	for _, level := range _oddLevels {
+		qq, err := variable.Substitute(map[string]string{"v": level}, quoted, q)
+		require.NoError(t, err, level)
+
+		res, err := logs(t.Context(), qq[0], tr, LogsPage{Limit: 10})
+		require.NoError(t, err, qq[0])
+		require.Len(t, res.Lines, 1, qq[0])
+		assert.Equal(t, "odd "+level+" level", res.Lines[0].Line, qq[0])
+	}
 }
 
 // corpusLevel draws a level: 70% info, 10% debug, 12% warn, 8% error.
@@ -1232,6 +1282,56 @@ func Test_createLokiWindowParams(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, c.Result, map[string][]string(createLokiWindowParams(c.Query, tr)))
+		})
+	}
+}
+
+func Test_LogQLStrings(t *testing.T) {
+	t.Parallel()
+
+	values := map[string]string{"v": "a\"b'c\\d\ne", "label": "app", "dur": "5m", "two": "app or b"}
+
+	cc := map[string]struct {
+		Query  string
+		Result string
+		Err    error
+	}{
+		"Name and duration":           {Query: `sum by ($label) (rate({$label="x"}[$dur]))`, Result: `sum by (app) (rate({app="x"}[5m]))`},
+		"Value in double quotes":      {Query: `{a="$v"} |= "$v"`, Result: `{a="a\"b'c\\d\ne"} |= "a\"b'c\\d\ne"`},
+		"Value in backticks":          {Query: "{a=\"x\"} |~ `$v`", Result: "{a=\"x\"} |~ `" + values["v"] + "`"},
+		"Value in a comment":          {Query: "{a=\"x\"} # \"$two\n|= \"$v\"", Result: "{a=\"x\"} # \" \n|= \"a\\\"b'c\\\\d\\ne\""},
+		"Value after slash comments":  {Query: "{/* #1 */ a=\"$v\"} // 5\" rack\n | b=$dur", Result: "{/* #1 */ a=\"a\\\"b'c\\\\d\\ne\"} // 5\" rack\n | b=5m"},
+		"Two words after a comment":   {Query: "{a=\"x\"} // 5\" rack\n | b=$two", Err: assert.AnError},
+		"Two words without quotes":    {Query: `{a="x"} | b=$two`, Err: assert.AnError},
+		"Single quotes are no string": {Query: `{a="x"} | b='$v'`, Err: assert.AnError},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			res, err := variable.Substitute(values, LogQLStrings, c.Query)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, []string{c.Result}, res)
+		})
+	}
+
+	for _, v := range _lokiVersions {
+		t.Run(v, func(t *testing.T) {
+			t.Parallel()
+
+			l := NewLoki(prepHTTPInput(t, "http://"+_lokiAddrs[v], nil))
+
+			// Loki 3.0 keeps the JSON escapes of structured metadata, so the
+			// level is searched for in the line.
+			for _, q := range []string{`{env="prod"} |= "odd $v level"`, "{env=\"prod\"} |= `odd $v level`"} {
+				assertOddLevels(t, q, LogQLStrings, l.Logs)
+			}
 		})
 	}
 }

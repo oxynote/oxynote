@@ -1,11 +1,14 @@
 package variable
 
 import (
+	"cmp"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
 	"github.com/stretchr/testify/assert"
@@ -1013,6 +1016,7 @@ func Test_Tree_Values(t *testing.T) {
 		}},
 		{Variables: []Entry{
 			{Key: "step", Type: TypeText, DefaultValue: null.StringFrom("5m"), Value: null.StringFrom("1m")},
+			{Key: "limit", Type: TypeNumber, DefaultValue: null.StringFrom("+5")},
 		}},
 	}
 
@@ -1022,15 +1026,15 @@ func Test_Tree_Values(t *testing.T) {
 		Err       error
 	}{
 		"Resolved values": {
-			Result: map[string]string{"metric_range": "last_24_hours", "env": "prod", "step": "1m"},
+			Result: map[string]string{"metric_range": "last_24_hours", "env": "prod", "step": "1m", "limit": "5"},
 		},
 		"Overridden values": {
-			Overrides: map[string]string{"step": "30s", "env": "dev", "other": "x"},
-			Result:    map[string]string{"metric_range": "last_24_hours", "env": "dev", "step": "30s"},
+			Overrides: map[string]string{"step": "30s", "env": "dev", "other": "x", "limit": "+7"},
+			Result:    map[string]string{"metric_range": "last_24_hours", "env": "dev", "step": "30s", "limit": "7"},
 		},
 		"Longest override": {
 			Overrides: map[string]string{"step": strings.Repeat("ž", 128)},
-			Result:    map[string]string{"metric_range": "last_24_hours", "env": "prod", "step": strings.Repeat("ž", 128)},
+			Result:    map[string]string{"metric_range": "last_24_hours", "env": "prod", "limit": "5", "step": strings.Repeat("ž", 128)},
 		},
 		"Override that is too long": {
 			Overrides: map[string]string{"step": strings.Repeat("x", 129)},
@@ -1038,7 +1042,7 @@ func Test_Tree_Values(t *testing.T) {
 		},
 		"Long override for no variable": {
 			Overrides: map[string]string{"other": strings.Repeat("x", 129)},
-			Result:    map[string]string{"metric_range": "last_24_hours", "env": "prod", "step": "1m"},
+			Result:    map[string]string{"metric_range": "last_24_hours", "env": "prod", "step": "1m", "limit": "5"},
 		},
 	}
 
@@ -1058,6 +1062,33 @@ func Test_Tree_Values(t *testing.T) {
 	}
 }
 
+func Test_commentEnd(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Text          string
+		SlashComments bool
+		Result        int
+	}{
+		"No comment":                    {Text: "a#b", SlashComments: true},
+		"Hash to the end of the line":   {Text: "#ab\nc", Result: 3},
+		"Hash to the end":               {Text: "#ab", Result: 3},
+		"Slashes to the end of a line":  {Text: "//a\nc", SlashComments: true, Result: 3},
+		"Block":                         {Text: "/*\n*/c", SlashComments: true, Result: 5},
+		"Block that shares no asterisk": {Text: "/*/", SlashComments: true, Result: 3},
+		"Slashes that are no comment":   {Text: "//a"},
+		"Block that is no comment":      {Text: "/*a*/"},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, commentEnd(c.Text, 0, c.SlashComments))
+		})
+	}
+}
+
 func Test_Substitute(t *testing.T) {
 	t.Parallel()
 
@@ -1066,11 +1097,25 @@ func Test_Substitute(t *testing.T) {
 		"env":          "prod",
 		"step":         "1m",
 		"name":         "o'brien",
+		"tick":         "a`b",
+	}
+
+	bare := func(_ string, at int) String {
+		return String{
+			From: at,
+			To:   at + 1,
+			Escape: func(v string) (string, bool) {
+				return v, v != "a`b"
+			},
+			Needs: "a name",
+		}
 	}
 
 	cc := map[string]struct {
+		Quoted func(text string) []String
 		Texts  []string
 		Result []string
+		Err    error
 	}{
 		"No texts": {
 			Result: []string{},
@@ -1111,13 +1156,258 @@ func Test_Substitute(t *testing.T) {
 			Texts:  []string{"${env} [[env]] ${env:sqlstring} $"},
 			Result: []string{"${env} [[env]] ${env:sqlstring} $"},
 		},
+		"Value escaped for its string": {
+			Quoted: func(text string) []String {
+				return EscapedStrings(text, `'`, false, bare)
+			},
+			Texts:  []string{`'$name' $name '$env'`, `$name`},
+			Result: []string{`'o\'brien' o'brien 'prod'`, `o'brien`},
+		},
+		"Value a string cannot hold": {
+			Quoted: func(text string) []String {
+				return EscapedStrings(text, "", false, bare)
+			},
+			Texts: []string{"`$tick`"},
+			Err:   invalidQueryValueError("$tick", "text without a backtick"),
+		},
+		"Value refused outside a string": {
+			Quoted: func(text string) []String {
+				return EscapedStrings(text, "", false, bare)
+			},
+			Texts: []string{"$env $tick"},
+			Err:   invalidQueryValueError("$tick", "a name"),
+		},
+		"Escaped reference in a string": {
+			Quoted: func(text string) []String {
+				return EscapedStrings(text, `"`, false, bare)
+			},
+			Texts:  []string{`"\$env \\$env" "\$env`, "`\\$env`"},
+			Result: []string{`"\$env \\prod" "\$env`, "`\\prod`"},
+		},
+		"Value refused in a part written as a whole": {
+			Quoted: func(text string) []String {
+				return []String{{
+					To:    len(text),
+					Whole: true,
+					Escape: func(string) (string, bool) {
+						return "", false
+					},
+					Needs: "a name",
+				}}
+			},
+			Texts: []string{"a_$env-$step"},
+			Err:   invalidQueryValueError("a_$env-$step", "a name"),
+		},
+		"Part written as a whole": {
+			Quoted: func(text string) []String {
+				return []String{{
+					From:  2,
+					To:    len(text) - 2,
+					Whole: true,
+					Escape: func(v string) (string, bool) {
+						return "<" + v + ">", true
+					},
+				}}
+			},
+			Texts:  []string{"a $1-$env-$step-x b"},
+			Result: []string{"a <$1-prod-1m-x> b"},
+		},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, c.Result, Substitute(values, c.Texts...))
+			res, err := Substitute(values, c.Quoted, c.Texts...)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, res)
+		})
+	}
+}
+
+func Test_endsWithEscape(t *testing.T) {
+	t.Parallel()
+
+	assert.False(t, endsWithEscape(""))
+	assert.False(t, endsWithEscape(`\a`))
+	assert.True(t, endsWithEscape(`a\`))
+	assert.False(t, endsWithEscape(`a\\`))
+	assert.True(t, endsWithEscape(`\\\`))
+}
+
+func Test_SubstituteRaw(t *testing.T) {
+	t.Parallel()
+
+	values := map[string]string{"env": "prod eu"}
+
+	assert.Equal(t, "a-prod eu-$other $1", SubstituteRaw(values, "a-$env-$other $1"))
+}
+
+func Test_invalidQueryValueError(t *testing.T) {
+	t.Parallel()
+
+	err := invalidQueryValueError("$env", "a number")
+	assert.Equal(t, "the value of $env must be a number here", err.Error())
+	assert.Equal(t, http.StatusBadRequest, errutil.StatusCode(err, false))
+}
+
+func Test_EscapedStrings(t *testing.T) {
+	t.Parallel()
+
+	value := "a\"b'c\\d\ne`f"
+
+	cc := map[string]struct {
+		Text          string
+		Quotes        string
+		SlashComments bool
+		// Bare is the length of a part outside the strings, 2 when zero.
+		Bare int
+		// Blanked is the text a part outside the strings is found in, Text
+		// when empty.
+		Blanked string
+		Result  [][2]int
+		// Escaped is how each part writes value. An empty one refuses
+		// it.
+		Escaped []string
+	}{
+		"No string": {
+			Text:   "up",
+			Quotes: `"'`,
+			Result: [][2]int{},
+		},
+		"Double quotes": {
+			Text:    `a "b\"c" d`,
+			Quotes:  `"'`,
+			Result:  [][2]int{{3, 7}},
+			Escaped: []string{"a\\\"b'c\\\\d\\ne`f"},
+		},
+		"Single quotes": {
+			Text:    `'b'`,
+			Quotes:  `"'`,
+			Result:  [][2]int{{1, 2}},
+			Escaped: []string{"a\"b\\'c\\\\d\\ne`f"},
+		},
+		"Quote that opens no string": {
+			Text:   `'b'`,
+			Quotes: `"`,
+			Result: [][2]int{},
+		},
+		"Backticks": {
+			Text:    "`a\\` x",
+			Quotes:  `"`,
+			Result:  [][2]int{{1, 3}},
+			Escaped: []string{""},
+		},
+		"Comment": {
+			Text:    "# \"a\n\"b\"",
+			Quotes:  `"`,
+			Result:  [][2]int{{1, 4}, {6, 7}},
+			Escaped: []string{" ", "a\\\"b'c\\\\d\\ne`f"},
+		},
+		"Comment to the end": {
+			Text:    `"a" # "b"`,
+			Quotes:  `"`,
+			Result:  [][2]int{{1, 2}, {5, 9}},
+			Escaped: []string{"a\\\"b'c\\\\d\\ne`f", " "},
+		},
+		"Reference between strings": {
+			Text:    "\"a\" $a `b`",
+			Quotes:  `"`,
+			Blanked: "\" \" $a ` `",
+			Result:  [][2]int{{1, 2}, {4, 6}, {8, 9}},
+			Escaped: []string{"a\\\"b'c\\\\d\\ne`f", "bare", ""},
+		},
+		"Reference after a comment": {
+			Text:    "(# b\n$a # c",
+			Quotes:  `"`,
+			Blanked: "(   \n$a    ",
+			Result:  [][2]int{{2, 4}, {5, 7}, {9, 11}},
+			Escaped: []string{" ", "bare", " "},
+		},
+		"Slashes that open no comment": {
+			Text:    `// "a" /* "b`,
+			Quotes:  `"`,
+			Result:  [][2]int{{4, 5}, {11, 12}},
+			Escaped: []string{"a\\\"b'c\\\\d\\ne`f", "a\\\"b'c\\\\d\\ne`f"},
+		},
+		"Slash comments": {
+			Text:          "// a\" #\n$a /* # \"\n */$b\"c\"",
+			Quotes:        `"`,
+			SlashComments: true,
+			Blanked:       "       \n$a           $b\" \"",
+			Result:        [][2]int{{1, 7}, {8, 10}, {12, 21}, {21, 23}, {24, 25}},
+			Escaped:       []string{" ", "bare", " ", "bare", "a\\\"b'c\\\\d\\ne`f"},
+		},
+		"Escaped characters outside a string": {
+			Text:    `a\#b\"c\$d "e"`,
+			Quotes:  `"`,
+			Blanked: `a\#b\"c\$d " "`,
+			Result:  [][2]int{{8, 10}, {12, 13}},
+			Escaped: []string{"bare", "a\\\"b'c\\\\d\\ne`f"},
+		},
+		"References outside a string": {
+			Text:    `$a "$b" $c$d ({$e}) $f`,
+			Quotes:  `"`,
+			Blanked: `$a "  " $c$d ({$e}) $f`,
+			Result:  [][2]int{{0, 2}, {4, 6}, {8, 10}, {10, 12}, {15, 17}, {20, 22}},
+			Escaped: []string{"bare", "a\\\"b'c\\\\d\\ne`f", "bare", "bare", "bare", "bare"},
+		},
+		"References in one part": {
+			Text:    `[$a$b`,
+			Quotes:  `"`,
+			Bare:    4,
+			Result:  [][2]int{{1, 5}},
+			Escaped: []string{"bare"},
+		},
+		"Unclosed strings": {
+			Text:    "\"a\\",
+			Quotes:  `"`,
+			Result:  [][2]int{{1, 3}},
+			Escaped: []string{"a\\\"b'c\\\\d\\ne`f"},
+		},
+		"Unclosed backticks": {
+			Text:    "`a",
+			Quotes:  `"`,
+			Result:  [][2]int{{1, 2}},
+			Escaped: []string{""},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			res := EscapedStrings(c.Text, c.Quotes, c.SlashComments, func(text string, at int) String {
+				assert.Equal(t, cmp.Or(c.Blanked, c.Text), text)
+
+				return String{
+					From: at,
+					To:   at + cmp.Or(c.Bare, 2),
+					Escape: func(string) (string, bool) {
+						return "bare", true
+					},
+				}
+			})
+
+			bounds := make([][2]int, 0, len(res))
+
+			for i, s := range res {
+				bounds = append(bounds, [2]int{s.From, s.To})
+
+				escaped, ok := s.Escape(value)
+				assert.Equal(t, c.Escaped[i] != "", ok)
+
+				if ok {
+					assert.Equal(t, c.Escaped[i], escaped)
+				}
+			}
+
+			assert.Equal(t, c.Result, bounds)
 		})
 	}
 }

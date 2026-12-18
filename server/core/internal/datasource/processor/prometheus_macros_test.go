@@ -13,6 +13,10 @@ func Test_TimeRange_ProcessPrometheusQuery(t *testing.T) {
 		Query     string
 		Result    string
 	}{
+		"Open macro in a string": {
+			Query:  `up{env="prod${__from:date:", team!="secret", region="}eu"}`,
+			Result: `up{env="prod${__from:date:", team!="secret", region="}eu"}`,
+		},
 		"Replaces the step interval": {
 			// 1 day = 86400s / 100 = 864s -> rounds to 15m
 			TimeRange: TimeRange{

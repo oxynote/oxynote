@@ -16,6 +16,7 @@ import (
 	"log"
 	"math/big"
 	"net/http"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -221,8 +222,12 @@ func TestMain(m *testing.M) {
 	_logsWindow.To = _logsWindow.From.Add(time.Hour)
 	_logsCorpus = newLogsCorpus(_logsWindow.From)
 
+	// the odd levels sit half an hour after the window, so queries over the
+	// window never count them.
+	lines := slices.Concat(_logsCorpus, newOddLevelLines(_logsWindow.To.Add(30*time.Minute)))
+
 	lokiContainers, lerr := startVersions(_lokiVersions, _lokiAddrs, func(v string) (*gnomock.Container, error) {
-		return startLoki(v, _logsCorpus)
+		return startLoki(v, lines)
 	})
 
 	defer func() {
@@ -236,7 +241,7 @@ func TestMain(m *testing.M) {
 	}
 
 	victoriaLogsContainers, verr := startVersions(_victoriaLogsVersions, _victoriaLogsAddrs, func(v string) (*gnomock.Container, error) {
-		return startVictoriaLogs(v, _logsCorpus)
+		return startVictoriaLogs(v, lines)
 	})
 
 	defer func() {
@@ -262,7 +267,7 @@ func TestMain(m *testing.M) {
 	}
 
 	openSearchContainers, oerr := startVersions(_openSearchVersions, _openSearchAddrs, func(v string) (*gnomock.Container, error) {
-		return startOpenSearch(v, _logsCorpus)
+		return startOpenSearch(v, lines)
 	})
 
 	defer func() {

@@ -514,7 +514,10 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 			if (call.query.q === "down") {
 				setResponseStatus(event, 400)
 
-				return { code: "query.error", message: "bad selector" }
+				return {
+					code: "variable.invalid_query_value",
+					message: "the value of $env must be one word or number here",
+				}
 			}
 
 			return seriesResult()
@@ -533,7 +536,9 @@ describe("<VisualizationContainer>", { concurrent: false }, () => {
 				t("editor.metrics.status.query-error.title"),
 			)
 		}, WAIT_FOR_OPTIONS)
-		expect(wrapper.text()).toContain("Query 2:")
+		expect(wrapper.text()).toContain(
+			"Query 2: the value of $env must be one word or number here",
+		)
 	})
 
 	it("reports a failed request with the server's message", async ({

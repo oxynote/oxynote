@@ -321,7 +321,7 @@ func (lml listMetricLabels) Exec(inp Input) (any, error) {
 		return nil, err
 	}
 
-	matchers, err := inp.SubstituteVariables(lml.Matchers...)
+	matchers, err := inp.SubstituteVariables(runner.Type(), lml.Matchers...)
 	if err != nil {
 		return nil, err
 	}
@@ -410,7 +410,7 @@ func (lms listMetricSeries) Exec(inp Input) (any, error) {
 		return nil, err
 	}
 
-	matchers, err := inp.SubstituteVariables(lms.Matchers...)
+	matchers, err := inp.SubstituteVariables(runner.Type(), lms.Matchers...)
 	if err != nil {
 		return nil, err
 	}
@@ -497,7 +497,7 @@ func (llf listLogFields) Exec(inp Input) (any, error) {
 		return nil, err
 	}
 
-	qq, err := inp.SubstituteVariables(llf.Query)
+	qq, err := inp.SubstituteVariables(runner.Type(), llf.Query)
 	if err != nil {
 		return nil, err
 	}
@@ -608,14 +608,20 @@ func (qd queryDataSource) Exec(inp Input) (any, error) {
 
 	// each dialect answers in its own shape, so this is the one place a
 	// tool has to know which one it is talking to.
-	switch runner.Type() {
+	ty := runner.Type()
+	switch ty {
 	case datasource.TypePrometheus, datasource.TypeVictoriaMetrics:
 		metrics, err := runner.Metrics(inp.Context())
 		if err != nil {
 			return nil, err
 		}
 
-		res, err := metrics.QueryRange(inp.Context(), variable.Substitute(vars, q)[0], tr)
+		qq, err := variable.Substitute(vars, ty.QueryStrings(), q)
+		if err != nil {
+			return nil, err
+		}
+
+		res, err := metrics.QueryRange(inp.Context(), qq[0], tr)
 		if err != nil {
 			return nil, queryError(err)
 		}
@@ -633,7 +639,7 @@ func (qd queryDataSource) Exec(inp Input) (any, error) {
 			return nil, _errLogsChartType
 		}
 
-		return queryLogs(inp, runner, variable.Substitute(vars, q)[0], tr)
+		return queryLogs(inp, runner, q, vars, tr)
 	case datasource.TypePostgreSQL, datasource.TypeSupabase:
 		pg, err := runner.PostgreSQL(inp.Context())
 		if err != nil {
@@ -685,9 +691,20 @@ func (qd queryDataSource) Exec(inp Input) (any, error) {
 	}
 }
 
-// queryLogs reads the newest logs a log query matches, as
-// query_data_source answers for a logs data source.
-func queryLogs(inp Input, runner datasource.Runner, q string, tr processor.TimeRange) (any, error) {
+// queryLogs reads the newest logs that q matches with its variables set to
+// vars, as query_data_source answers for a logs data source.
+func queryLogs(
+	inp Input,
+	runner datasource.Runner,
+	q string,
+	vars map[string]string,
+	tr processor.TimeRange,
+) (any, error) {
+	qq, err := variable.Substitute(vars, runner.Type().QueryStrings(), q)
+	if err != nil {
+		return nil, err
+	}
+
 	logs, err := runner.Logs(inp.Context())
 	if err != nil {
 		return nil, err
@@ -695,7 +712,7 @@ func queryLogs(inp Input, runner datasource.Runner, q string, tr processor.TimeR
 
 	page := processor.LogsPage{Limit: _maxRawLogs, Order: processor.LogsOrderDesc}
 
-	res, err := logs.Logs(inp.Context(), q, tr, page)
+	res, err := logs.Logs(inp.Context(), qq[0], tr, page)
 	if err != nil {
 		if processor.IsOutage(err) || errors.Is(err, processor.ErrInvalidConfiguration) {
 			// an outage, a rate limit or a missing index is not fixed by a
@@ -984,6 +1001,6 @@ type DataSourceInput interface {
 	VariableValues(texts ...string) (map[string]string, error)
 
 	// SubstituteVariables should return the texts with the variables
-	// they name replaced by their values.
-	SubstituteVariables(texts ...string) ([]string, error)
+	// they name written in safely for the query language of ty.
+	SubstituteVariables(ty datasource.Type, texts ...string) ([]string, error)
 }

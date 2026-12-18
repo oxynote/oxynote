@@ -28,6 +28,10 @@ const (
 	// _victoriaMetricsSeries is how many series the samples hold.
 	_victoriaMetricsSeries = _victoriaMetricsFillerCount + 3
 
+	// _victoriaMetricsOddLevelsOffset is how far from the window the samples
+	// of the odd levels are.
+	_victoriaMetricsOddLevelsOffset = -72 * time.Hour
+
 	// _victoriaMetricsReadyInterval is how often the samples are checked
 	// for being readable after they were imported.
 	_victoriaMetricsReadyInterval = 200 * time.Millisecond
@@ -62,8 +66,9 @@ func startVictoriaMetrics(version string) (*gnomock.Container, error) {
 
 // importVictoriaMetricsSamples imports a sample every 15s of the logs
 // window for two request counters and a gauge, with their help and type,
-// plus one sample each for the filler metrics. It returns once every
-// series can be read.
+// plus one sample each for the filler metrics. The gauge also has one
+// sample for each odd level, days earlier, since label lookups cover whole
+// days. It returns once every series can be read.
 func importVictoriaMetricsSamples(ctx context.Context, addr string) error {
 	var body bytes.Buffer
 
@@ -78,6 +83,10 @@ func importVictoriaMetricsSamples(ctx context.Context, addr string) error {
 
 	for i := range _victoriaMetricsFillerCount {
 		fmt.Fprintf(&body, "vm_fill_%03d{job=\"fill\"} 1 %d\n", i, _logsWindow.From.UnixMilli())
+	}
+
+	for _, level := range _oddLevels {
+		fmt.Fprintf(&body, "vm_test_up{level=%q} 1 %d\n", level, _logsWindow.From.Add(_victoriaMetricsOddLevelsOffset).UnixMilli())
 	}
 
 	if _, err := containerRequest(ctx, http.MethodPost, "http://"+addr+"/api/v1/import/prometheus", "", body.Bytes()); err != nil {

@@ -231,7 +231,7 @@ func (c *Checker) checkMetricActive(
 			return false
 		}
 
-		timeRange = variable.Substitute(values, timeRange)[0]
+		timeRange = variable.SubstituteRaw(values, timeRange)
 	}
 
 	now := timeutil.Now()

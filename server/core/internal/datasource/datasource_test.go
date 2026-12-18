@@ -10,6 +10,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/datasource/credentials"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/demo"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/processor"
+	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/oxynote/oxynote/server/core/pkg/cryptoutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
@@ -118,6 +119,45 @@ func Test_Type_credentialsKinds(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, c.Result, c.Type.credentialsKinds())
+		})
+	}
+}
+
+func Test_Type_QueryStrings(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Type   Type
+		Query  string
+		Result string
+		Err    error
+	}{
+		"Unknown type":    {Type: "graphite", Query: "$v", Result: `a'b"c`},
+		"PostgreSQL":      {Type: TypePostgreSQL, Query: "$v", Result: `a'b"c`},
+		"Supabase":        {Type: TypeSupabase, Query: "$v", Result: `a'b"c`},
+		"MariaDB":         {Type: TypeMariaDB, Query: "$v", Result: `a'b"c`},
+		"MySQL":           {Type: TypeMySQL, Query: "$v", Result: `a'b"c`},
+		"Prometheus":      {Type: TypePrometheus, Query: `'$v'`, Result: `'a\'b"c'`},
+		"VictoriaMetrics": {Type: TypeVictoriaMetrics, Query: `'$v'`, Result: `'a\'b"c'`},
+		// single quotes open a string in PromQL, but not in LogQL.
+		"Loki":                  {Type: TypeLoki, Query: `"$v"`, Result: `"a'b\"c"`},
+		"Loki without a string": {Type: TypeLoki, Query: `'$v'`, Err: assert.AnError},
+		"VictoriaLogs":          {Type: TypeVictoriaLogs, Query: `"$v"`, Result: `"a'b\"c"`},
+		"OpenSearch":            {Type: TypeOpenSearch, Query: "$v", Result: `a'b\"c`},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			res, err := variable.Substitute(map[string]string{"v": `a'b"c`}, c.Type.QueryStrings(), c.Query)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, []string{c.Result}, res)
 		})
 	}
 }

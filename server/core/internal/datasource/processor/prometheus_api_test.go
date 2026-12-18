@@ -9,12 +9,15 @@ import (
 	"strconv"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/oxynote/oxynote/server/core/internal/datasource/credentials"
+	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/prometheus/client_golang/api"
 	v1 "github.com/prometheus/client_golang/api/prometheus/v1"
 	"github.com/prometheus/common/model"
+	"github.com/prometheus/prometheus/promql/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -1252,6 +1255,91 @@ func Test_prometheusAPIError(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, c.Result, prometheusAPIError(c.Err, "fetching"))
+		})
+	}
+}
+
+func Test_PromQLStrings(t *testing.T) {
+	t.Parallel()
+
+	values := map[string]string{
+		"v":    "a\"b'c\\d\ne",
+		"re":   `\d+|x`,
+		"rule": "job:up:rate5m",
+		"num":  "-1.5",
+		"dur":  "5m",
+		"expr": "0 or up",
+	}
+
+	cc := map[string]struct {
+		Query  string
+		Result string
+		// Matcher is the value of the result's only matcher, as Prometheus
+		// parses it. It is checked when not empty.
+		Matcher string
+		Err     error
+	}{
+		"Name, duration and number":  {Query: "sum(rate($rule[$dur])) > $num", Result: "sum(rate(job:up:rate5m[5m])) > -1.5"},
+		"Value in double quotes":     {Query: `{a="$v"}`, Result: `{a="a\"b'c\\d\ne"}`, Matcher: values["v"]},
+		"Value in single quotes":     {Query: `{a='$v'}`, Result: `{a='a"b\'c\\d\ne'}`, Matcher: values["v"]},
+		"Value in a regex matcher":   {Query: `{a=~"$re"}`, Result: `{a=~"\\d+|x"}`, Matcher: values["re"]},
+		"Value in backticks":         {Query: "{a=`$v`}", Result: "{a=`" + values["v"] + "`}", Matcher: values["v"]},
+		"Value in a comment":         {Query: "up # it's $expr\n> 1", Result: "up # it's  \n> 1"},
+		"Value after an escaped #":   {Query: `up\#1{a="$v"}`, Result: `up\#1{a="a\"b'c\\d\ne"}`},
+		"Expression without quotes":  {Query: "up > $expr", Err: assert.AnError},
+		"Label value without quotes": {Query: "up{a=$v}", Err: assert.AnError},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			res, err := variable.Substitute(values, PromQLStrings, c.Query)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, []string{c.Result}, res)
+
+			if c.Matcher == "" {
+				return
+			}
+
+			mm, err := parser.NewParser(parser.Options{}).ParseMetricSelector(res[0])
+			require.NoError(t, err)
+			require.Len(t, mm, 1)
+			assert.Equal(t, c.Matcher, mm[0].Value)
+		})
+	}
+
+	at := _logsWindow.From.Add(_victoriaMetricsOddLevelsOffset)
+	tr := TimeRange{
+		From: at,
+		To:   at.Add(time.Minute),
+	}
+
+	for _, v := range _victoriaMetricsVersions {
+		t.Run(v, func(t *testing.T) {
+			t.Parallel()
+
+			pa := &prometheusAPI{inp: prepVictoriaMetricsInput(t, v)}
+
+			for _, q := range []string{`vm_test_up{level="$v"}`, `vm_test_up{level='$v'}`, "vm_test_up{level=`$v`}"} {
+				for _, level := range _oddLevels {
+					qq, err := variable.Substitute(map[string]string{"v": level}, PromQLStrings, q)
+					require.NoError(t, err, level)
+
+					res, err := pa.QueryRange(t.Context(), qq[0], tr)
+					require.NoError(t, err, qq[0])
+
+					m, ok := res.Result.(model.Matrix)
+					require.True(t, ok)
+					require.Len(t, m, 1, qq[0])
+					assert.Equal(t, model.LabelValue(level), m[0].Metric["level"], qq[0])
+				}
+			}
 		})
 	}
 }
