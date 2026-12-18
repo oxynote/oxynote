@@ -300,8 +300,8 @@ const ONE_DAY = 24 * ONE_HOUR
 const ONE_YEAR = 366 * ONE_DAY
 
 /**
- * Computes the time range of the series data, widened to the queried
- * time range when given, and returns a formatter
+ * Computes the time range of the series data, or takes the given time
+ * range, and returns a formatter
  * function for x-axis labels. Below a day all ticks use the same format
  * so labels never mix e.g. "16:34" with "16:34:40". From a day up, a tick
  * at midnight shows the date and any other tick its time of day.
@@ -313,11 +313,16 @@ export function xAxisLabelFormatter(
 	let minTime = timeRange?.from.getTime() ?? Infinity
 	let maxTime = timeRange?.to.getTime() ?? -Infinity
 
-	for (const series of data) {
-		for (const [date] of series.data) {
-			const t = date.getTime()
-			if (t < minTime) minTime = t
-			if (t > maxTime) maxTime = t
+	// the data source aligns the start to its step, so a point can fall
+	// before the time range. The axis does not show it, so it must not
+	// widen the span either.
+	if (!timeRange) {
+		for (const series of data) {
+			for (const [date] of series.data) {
+				const t = date.getTime()
+				if (t < minTime) minTime = t
+				if (t > maxTime) maxTime = t
+			}
 		}
 	}
 

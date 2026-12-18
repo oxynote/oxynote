@@ -724,6 +724,15 @@ describe("xAxisLabelFormatter", () => {
 
 		expect(format(at(15, 30, 45).getTime())).toBe("15:30")
 	})
+
+	it("ignores a point before the time range", ({ expect }) => {
+		const format = xAxisLabelFormatter(series(at(12, 0, 0, 18, 7, 2027)), {
+			from: at(0, 0, 0, 19, 7, 2027),
+			to: at(0, 0, 0, 19, 7, 2028),
+		})
+
+		expect(format(at(0, 0, 0, 19, 7, 2028).getTime())).toBe("Aug 19")
+	})
 })
 
 describe("yAxisLabelFormatter", () => {
