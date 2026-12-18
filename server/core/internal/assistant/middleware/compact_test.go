@@ -25,11 +25,11 @@ func Test_NewCompaction(t *testing.T) {
 	}{
 		"Both middlewares are built": {
 			Model:   &mock.ChatModel{},
-			Backend: persist.NewOffload(&persistMock.BlobStore{}),
+			Backend: persist.NewOffload(&persistMock.BlobStore{}, persist.SessionKey("org", "user")),
 			Writes:  []string{"insert_blocks"},
 		},
 		"Summarization needs a model": {
-			Backend: persist.NewOffload(&persistMock.BlobStore{}),
+			Backend: persist.NewOffload(&persistMock.BlobStore{}, persist.SessionKey("org", "user")),
 			Err:     assert.AnError,
 		},
 		"Reduction needs a backend": {

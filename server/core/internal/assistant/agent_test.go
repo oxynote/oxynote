@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/oxynote/oxynote/server/core/internal/assistant/middleware"
+	"github.com/oxynote/oxynote/server/core/internal/assistant/persist"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/stretchr/testify/assert"
@@ -45,8 +46,9 @@ func Test_Manager_newAgent(t *testing.T) {
 
 			agent, err := m.newAgent(
 				t.Context(),
+				persist.SessionKey("org", "user"),
 				toolSet,
-				middleware.NewObserver(toolSet, nil, nil, nil),
+				&middleware.Observer{},
 			)
 			testutil.AssertEqualError(t, c.Err, err)
 

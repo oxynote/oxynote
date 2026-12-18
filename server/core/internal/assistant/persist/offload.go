@@ -18,45 +18,30 @@ const _offloadKeyPrefix = "assistant:offload:"
 // reduction middleware writes through it, and read_tool_output in the
 // tools package reads one back.
 type Offload struct {
-	// store holds the offloaded payloads, expiring with the
-	// conversation.
-	store BlobStore
+	store      BlobStore
+	sessionKey string
 }
 
 // NewOffload creates a fresh instance of Offload.
-func NewOffload(store BlobStore) *Offload {
-	return &Offload{store: store}
+func NewOffload(store BlobStore, sessionKey string) *Offload {
+	return &Offload{store: store, sessionKey: sessionKey}
 }
 
-// Write stores an offloaded tool result.
 func (o *Offload) Write(ctx context.Context, req *filesystem.WriteRequest) error {
 	if req == nil {
 		// NOCOV: the middleware never writes a nil request.
 		return errors.New("offload write request is required")
 	}
 
-	key, err := offloadKey(ctx, req.FilePath)
-	if err != nil {
-		return fmt.Errorf("offloading tool result: %w", err)
-	}
-
-	if err := o.store.Set(ctx, key, []byte(req.Content)); err != nil {
+	if err := o.store.Set(ctx, o.offloadKey(req.FilePath), []byte(req.Content)); err != nil {
 		return fmt.Errorf("offloading tool result: %w", err)
 	}
 
 	return nil
 }
 
-// Read returns a previously offloaded result. A result that has
-// expired is reported as an instruction the model can act on rather
-// than an opaque failure.
 func (o *Offload) Read(ctx context.Context, path string) (string, error) {
-	key, err := offloadKey(ctx, path)
-	if err != nil {
-		return "", fmt.Errorf("reading offloaded tool result: %w", err)
-	}
-
-	data, err := o.store.Get(ctx, key)
+	data, err := o.store.Get(ctx, o.offloadKey(path))
 
 	switch {
 	case err == nil:
@@ -68,13 +53,6 @@ func (o *Offload) Read(ctx context.Context, path string) (string, error) {
 	}
 }
 
-// offloadKey builds the key holding one offloaded result, scoped to
-// the conversation in ctx.
-func offloadKey(ctx context.Context, path string) (string, error) {
-	sessionKey, ok := SessionKeyFromContext(ctx)
-	if !ok {
-		return "", ErrMissingSessionKey
-	}
-
-	return _offloadKeyPrefix + sessionKey + ":" + strings.TrimPrefix(path, "/"), nil
+func (o *Offload) offloadKey(path string) string {
+	return _offloadKeyPrefix + o.sessionKey + ":" + strings.TrimPrefix(path, "/")
 }

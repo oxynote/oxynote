@@ -12,34 +12,14 @@ package persist
 
 import (
 	"context"
-	"errors"
 	"fmt"
 )
-
-// ErrMissingSessionKey is returned when an operation requires a session key
-// in context.Context and none is present.
-var ErrMissingSessionKey = errors.New("session key is required in context")
 
 // SessionKey builds the key addressing one organisation/user pair's
 // conversation. It doubles as the checkpoint id, so a paused turn and
 // the history it belongs to are addressed the same way.
 func SessionKey(orgID, userID string) string {
 	return fmt.Sprintf("assistant:session:%s:%s", orgID, userID)
-}
-
-type sessionKeyCtxKey struct{}
-
-// WithSessionKey attaches the conversation's session key to ctx so
-// Offload can scope offloaded tool results to one conversation.
-func WithSessionKey(ctx context.Context, key string) context.Context {
-	return context.WithValue(ctx, sessionKeyCtxKey{}, key)
-}
-
-// SessionKeyFromContext returns the conversation's session key stored
-// in ctx, reporting whether a non-empty key was present.
-func SessionKeyFromContext(ctx context.Context) (string, bool) {
-	key, ok := ctx.Value(sessionKeyCtxKey{}).(string)
-	return key, ok && key != ""
 }
 
 // Starter is the background maintenance a conversation store runs for

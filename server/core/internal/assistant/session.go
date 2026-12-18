@@ -71,7 +71,7 @@ func (m *Manager) newSession(
 
 	obs := middleware.NewObserver(toolSet, writer, s.rememberMessages, m.metrics.observeToolCall)
 
-	agent, err := m.newAgent(ctx, toolSet, obs)
+	agent, err := m.newAgent(ctx, key, toolSet, obs)
 	if err != nil {
 		return nil, err
 	}
@@ -399,7 +399,6 @@ func (s *session) goTurn(ctx context.Context, fn func(context.Context) *persist.
 		stop := context.AfterFunc(sctx, cancel)
 		defer stop()
 
-		turnCtx = persist.WithSessionKey(turnCtx, s.key)
 		pending = fn(turnCtx)
 	})
 }

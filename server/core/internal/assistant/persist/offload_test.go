@@ -3,7 +3,6 @@ package persist
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sync"
 	"testing"
 
@@ -18,42 +17,34 @@ func Test_NewOffload(t *testing.T) {
 	t.Parallel()
 
 	store := &BlobStoreMock{}
+	key := SessionKey("org", "user")
 
-	o := NewOffload(store)
+	o := NewOffload(store, key)
 	require.NotNil(t, o)
 	assert.Same(t, store, o.store)
+	assert.Equal(t, key, o.sessionKey)
 }
 
-func Test_offloadKey(t *testing.T) {
+func Test_Offload_offloadKey(t *testing.T) {
 	t.Parallel()
 
-	sessionCtx := WithSessionKey(t.Context(), SessionKey("org", "user"))
+	o := NewOffload(&BlobStoreMock{}, SessionKey("org", "user"))
 
 	cc := map[string]struct {
-		Ctx    context.Context
 		Inp    string
 		Result string
-		Err    error
 	}{
 		"Plain path": {
-			Ctx:    sessionCtx,
 			Inp:    "trunc/abc",
 			Result: "assistant:offload:assistant:session:org:user:trunc/abc",
 		},
 		"Leading slash trimmed": {
-			Ctx:    sessionCtx,
 			Inp:    "/trunc/abc",
 			Result: "assistant:offload:assistant:session:org:user:trunc/abc",
 		},
 		"Empty path": {
-			Ctx:    sessionCtx,
 			Inp:    "",
 			Result: "assistant:offload:assistant:session:org:user:",
-		},
-		"Missing session key": {
-			Ctx: t.Context(),
-			Inp: "trunc/abc",
-			Err: ErrMissingSessionKey,
 		},
 	}
 
@@ -61,9 +52,7 @@ func Test_offloadKey(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := offloadKey(c.Ctx, c.Inp)
-			testutil.AssertEqualError(t, c.Err, err)
-			assert.Equal(t, c.Result, got)
+			assert.Equal(t, c.Result, o.offloadKey(c.Inp))
 		})
 	}
 }
@@ -71,29 +60,20 @@ func Test_offloadKey(t *testing.T) {
 func Test_Offload_Write(t *testing.T) {
 	t.Parallel()
 
-	sessionCtx := WithSessionKey(t.Context(), SessionKey("org", "user"))
+	sessionKey := SessionKey("org", "user")
 
 	cc := map[string]struct {
-		Ctx   context.Context
 		Store *BlobStoreMock
 		Req   *filesystem.WriteRequest
 		Calls int
 		Err   error
 	}{
 		"Stored": {
-			Ctx:   sessionCtx,
 			Store: &BlobStoreMock{},
 			Req:   &filesystem.WriteRequest{FilePath: "trunc/1", Content: "payload"},
 			Calls: 1,
 		},
-		"Missing session key": {
-			Ctx:   t.Context(),
-			Store: &BlobStoreMock{},
-			Req:   &filesystem.WriteRequest{FilePath: "trunc/1", Content: "payload"},
-			Err:   fmt.Errorf("offloading tool result: %w", ErrMissingSessionKey),
-		},
 		"Error returned by store.Set": {
-			Ctx: sessionCtx,
 			Store: &BlobStoreMock{
 				SetFunc: func(_ context.Context, _ string, _ []byte) error {
 					return assert.AnError
@@ -109,7 +89,7 @@ func Test_Offload_Write(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			err := NewOffload(c.Store).Write(c.Ctx, c.Req)
+			err := NewOffload(c.Store, sessionKey).Write(t.Context(), c.Req)
 
 			require.Len(t, c.Store.SetCalls(), c.Calls)
 
@@ -125,7 +105,7 @@ func Test_Offload_Write(t *testing.T) {
 func Test_Offload_Read(t *testing.T) {
 	t.Parallel()
 
-	sessionCtx := WithSessionKey(t.Context(), SessionKey("org", "user"))
+	sessionKey := SessionKey("org", "user")
 
 	newSeededStore := func(t *testing.T) *BlobStoreMock {
 		t.Helper()
@@ -157,7 +137,7 @@ func Test_Offload_Read(t *testing.T) {
 			},
 		}
 
-		require.NoError(t, NewOffload(store).Write(sessionCtx, &filesystem.WriteRequest{
+		require.NoError(t, NewOffload(store, sessionKey).Write(t.Context(), &filesystem.WriteRequest{
 			FilePath: "/trunc/1",
 			Content:  "payload",
 		}))
@@ -166,37 +146,32 @@ func Test_Offload_Read(t *testing.T) {
 	}
 
 	cc := map[string]struct {
-		Ctx    context.Context
-		Store  *BlobStoreMock
-		Calls  int
-		Result string
-		Err    error
+		SessionKey string
+		Store      *BlobStoreMock
+		Calls      int
+		Result     string
+		Err        error
 	}{
 		"Stored output is returned": {
-			Ctx:    sessionCtx,
-			Store:  newSeededStore(t),
-			Calls:  1,
-			Result: "payload",
+			SessionKey: sessionKey,
+			Store:      newSeededStore(t),
+			Calls:      1,
+			Result:     "payload",
 		},
 		"Different user in same organisation cannot read output": {
-			Ctx:   WithSessionKey(t.Context(), SessionKey("org", "other-user")),
-			Store: newSeededStore(t),
-			Calls: 1,
-			Err:   errors.New(`no stored output at "trunc/1"; it has expired, so re-run the tool`),
+			SessionKey: SessionKey("org", "other-user"),
+			Store:      newSeededStore(t),
+			Calls:      1,
+			Err:        errors.New(`no stored output at "trunc/1"; it has expired, so re-run the tool`),
 		},
 		"Same user in different organisation cannot read output": {
-			Ctx:   WithSessionKey(t.Context(), SessionKey("other-org", "user")),
-			Store: newSeededStore(t),
-			Calls: 1,
-			Err:   errors.New(`no stored output at "trunc/1"; it has expired, so re-run the tool`),
-		},
-		"Missing session key": {
-			Ctx:   t.Context(),
-			Store: &BlobStoreMock{},
-			Err:   fmt.Errorf("reading offloaded tool result: %w", ErrMissingSessionKey),
+			SessionKey: SessionKey("other-org", "user"),
+			Store:      newSeededStore(t),
+			Calls:      1,
+			Err:        errors.New(`no stored output at "trunc/1"; it has expired, so re-run the tool`),
 		},
 		"Expired output tells the model to re-run the tool": {
-			Ctx: sessionCtx,
+			SessionKey: sessionKey,
 			Store: &BlobStoreMock{
 				GetFunc: func(_ context.Context, _ string) ([]byte, error) {
 					return nil, errutil.ErrNotFound
@@ -206,7 +181,7 @@ func Test_Offload_Read(t *testing.T) {
 			Err:   errors.New(`no stored output at "trunc/1"; it has expired, so re-run the tool`),
 		},
 		"Error returned by store.Get": {
-			Ctx: sessionCtx,
+			SessionKey: sessionKey,
 			Store: &BlobStoreMock{
 				GetFunc: func(_ context.Context, _ string) ([]byte, error) {
 					return nil, assert.AnError
@@ -221,7 +196,7 @@ func Test_Offload_Read(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			res, err := NewOffload(c.Store).Read(c.Ctx, "trunc/1")
+			res, err := NewOffload(c.Store, c.SessionKey).Read(t.Context(), "trunc/1")
 			assert.Len(t, c.Store.GetCalls(), c.Calls)
 			testutil.AssertEqualError(t, c.Err, err)
 
@@ -232,55 +207,4 @@ func Test_Offload_Read(t *testing.T) {
 			assert.Equal(t, c.Result, res)
 		})
 	}
-}
-
-func Test_Offload_ConversationIsolation(t *testing.T) {
-	t.Parallel()
-
-	var (
-		mu   sync.Mutex
-		data = map[string][]byte{}
-	)
-
-	store := &BlobStoreMock{
-		SetFunc: func(_ context.Context, key string, value []byte) error {
-			mu.Lock()
-			defer mu.Unlock()
-
-			data[key] = append([]byte(nil), value...)
-
-			return nil
-		},
-		GetFunc: func(_ context.Context, key string) ([]byte, error) {
-			mu.Lock()
-			defer mu.Unlock()
-
-			val, ok := data[key]
-			if !ok {
-				return nil, errutil.ErrNotFound
-			}
-
-			return val, nil
-		},
-	}
-
-	o := NewOffload(store)
-	ctxA := WithSessionKey(t.Context(), SessionKey("org-a", "user-a"))
-	ctxB := WithSessionKey(t.Context(), SessionKey("org-b", "user-b"))
-
-	require.NoError(t, o.Write(ctxA, &filesystem.WriteRequest{
-		FilePath: "/tmp/trunc/call-1",
-		Content:  "secret-payload",
-	}))
-
-	gotA, err := o.Read(ctxA, "/tmp/trunc/call-1")
-	require.NoError(t, err)
-	assert.Equal(t, "secret-payload", gotA)
-
-	_, err = o.Read(ctxB, "/tmp/trunc/call-1")
-	testutil.AssertEqualError(
-		t,
-		errors.New(`no stored output at "/tmp/trunc/call-1"; it has expired, so re-run the tool`),
-		err,
-	)
 }

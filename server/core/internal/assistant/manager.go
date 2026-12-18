@@ -74,7 +74,7 @@ type Manager struct {
 	history     *persist.History
 	checkpoints *persist.Checkpoints
 	pendings    *persist.Pendings
-	offload     *persist.Offload
+	blobs       persist.BlobStore
 
 	// bases holds each caller's base of a branch. It stays in process,
 	// since the search index already pins a deployment to one core.
@@ -174,7 +174,7 @@ func NewManager(
 		history:     persist.NewHistory(log, history),
 		checkpoints: persist.NewCheckpoints(log, blobs),
 		pendings:    persist.NewPendings(log, pendings),
-		offload:     persist.NewOffload(blobs),
+		blobs:       blobs,
 		bases:       bases,
 
 		stores: []persist.Starter{blobs, history, pendings, bases},
@@ -253,7 +253,7 @@ func (m *Manager) ToolSet(orgID string, actor activity.Actor) *tools.Set {
 		m.tree,
 		m.tags,
 		m.documentAccess,
-		m.offload,
+		persist.NewOffload(m.blobs, persist.SessionKey(orgID, actor.UserID.String)),
 		m.bases,
 		orgID,
 		actor,
