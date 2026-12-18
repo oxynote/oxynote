@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	accessCore "github.com/oxynote/oxynote/server/core/internal/access"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	orgCore "github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
@@ -308,6 +309,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 			require.Len(t, rr, count)
 
 			for _, r := range rr {
+				assert.Equal(t, activity.UserActor("u1"), r.Actor)
 				assert.Equal(t, "org1", r.OrganizationID)
 				assert.Equal(t, accessCore.Rules{
 					SourceDocumentID: _documentID,
@@ -359,7 +361,7 @@ func Test_Handler_UpdateDocumentRules(t *testing.T) {
 	}
 
 	replaceFails := func(db *DBMock) *DBMock {
-		db.ReplaceDocumentRulesFunc = func(context.Context, accessCore.Rules, string) error {
+		db.ReplaceDocumentRulesFunc = func(context.Context, activity.Actor, accessCore.Rules, string) error {
 			return assert.AnError
 		}
 
@@ -600,6 +602,7 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 			require.Len(t, cc, count)
 
 			for _, c := range cc {
+				assert.Equal(t, activity.UserActor("u1"), c.Actor)
 				assert.Equal(t, _documentID, c.DocumentID)
 				assert.Equal(t, "org1", c.OrganizationID)
 			}
@@ -643,7 +646,7 @@ func Test_Handler_DeleteDocumentRules(t *testing.T) {
 	}
 
 	clearFails := func(db *DBMock) *DBMock {
-		db.ClearDocumentRulesFunc = func(context.Context, xid.ID, string) error {
+		db.ClearDocumentRulesFunc = func(context.Context, activity.Actor, xid.ID, string) error {
 			return accessCore.ErrTopLevelRules
 		}
 

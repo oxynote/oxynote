@@ -168,7 +168,7 @@ var _ Tx = &TxMock{}
 //			ReplaceBranchTagsFunc: func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error {
 //				panic("mock out the ReplaceBranchTags method")
 //			},
-//			ReplaceDocumentRulesFunc: func(ctx context.Context, rules access.Rules, organizationID string) error {
+//			ReplaceDocumentRulesFunc: func(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error {
 //				panic("mock out the ReplaceDocumentRules method")
 //			},
 //			RollbackFunc: func() error {
@@ -183,7 +183,7 @@ var _ Tx = &TxMock{}
 //			UpdateDocumentBranchMetadataFunc: func(ctx context.Context, doc documentCore.Document) error {
 //				panic("mock out the UpdateDocumentBranchMetadata method")
 //			},
-//			UpdateDocumentParentIDFunc: func(ctx context.Context, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
+//			UpdateDocumentParentIDFunc: func(ctx context.Context, actor activity.Actor, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
 //				panic("mock out the UpdateDocumentParentID method")
 //			},
 //			UpdateDocumentTreeFunc: func(ctx context.Context, ss documentCore.Summaries, organizationID string) error {
@@ -338,7 +338,7 @@ type TxMock struct {
 	ReplaceBranchTagsFunc func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error
 
 	// ReplaceDocumentRulesFunc mocks the ReplaceDocumentRules method.
-	ReplaceDocumentRulesFunc func(ctx context.Context, rules access.Rules, organizationID string) error
+	ReplaceDocumentRulesFunc func(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error
 
 	// RollbackFunc mocks the Rollback method.
 	RollbackFunc func() error
@@ -353,7 +353,7 @@ type TxMock struct {
 	UpdateDocumentBranchMetadataFunc func(ctx context.Context, doc documentCore.Document) error
 
 	// UpdateDocumentParentIDFunc mocks the UpdateDocumentParentID method.
-	UpdateDocumentParentIDFunc func(ctx context.Context, id xid.ID, parentID null.Value[xid.ID], organizationID string) error
+	UpdateDocumentParentIDFunc func(ctx context.Context, actor activity.Actor, id xid.ID, parentID null.Value[xid.ID], organizationID string) error
 
 	// UpdateDocumentTreeFunc mocks the UpdateDocumentTree method.
 	UpdateDocumentTreeFunc func(ctx context.Context, ss documentCore.Summaries, organizationID string) error
@@ -785,6 +785,8 @@ type TxMock struct {
 		ReplaceDocumentRules []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor activity.Actor
 			// Rules is the rules argument value.
 			Rules access.Rules
 			// OrganizationID is the organizationID argument value.
@@ -818,6 +820,8 @@ type TxMock struct {
 		UpdateDocumentParentID []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor activity.Actor
 			// ID is the id argument value.
 			ID xid.ID
 			// ParentID is the parentID argument value.
@@ -2922,13 +2926,15 @@ func (mock *TxMock) ReplaceBranchTagsCalls() []struct {
 }
 
 // ReplaceDocumentRules calls ReplaceDocumentRulesFunc.
-func (mock *TxMock) ReplaceDocumentRules(ctx context.Context, rules access.Rules, organizationID string) error {
+func (mock *TxMock) ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error {
 	callInfo := struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		Rules          access.Rules
 		OrganizationID string
 	}{
 		Ctx:            ctx,
+		Actor:          actor,
 		Rules:          rules,
 		OrganizationID: organizationID,
 	}
@@ -2941,7 +2947,7 @@ func (mock *TxMock) ReplaceDocumentRules(ctx context.Context, rules access.Rules
 		)
 		return errOut
 	}
-	return mock.ReplaceDocumentRulesFunc(ctx, rules, organizationID)
+	return mock.ReplaceDocumentRulesFunc(ctx, actor, rules, organizationID)
 }
 
 // ReplaceDocumentRulesCalls gets all the calls that were made to ReplaceDocumentRules.
@@ -2950,11 +2956,13 @@ func (mock *TxMock) ReplaceDocumentRules(ctx context.Context, rules access.Rules
 //	len(mockedTx.ReplaceDocumentRulesCalls())
 func (mock *TxMock) ReplaceDocumentRulesCalls() []struct {
 	Ctx            context.Context
+	Actor          activity.Actor
 	Rules          access.Rules
 	OrganizationID string
 } {
 	var calls []struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		Rules          access.Rules
 		OrganizationID string
 	}
@@ -3113,14 +3121,16 @@ func (mock *TxMock) UpdateDocumentBranchMetadataCalls() []struct {
 }
 
 // UpdateDocumentParentID calls UpdateDocumentParentIDFunc.
-func (mock *TxMock) UpdateDocumentParentID(ctx context.Context, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
+func (mock *TxMock) UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
 	callInfo := struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		ID             xid.ID
 		ParentID       null.Value[xid.ID]
 		OrganizationID string
 	}{
 		Ctx:            ctx,
+		Actor:          actor,
 		ID:             id,
 		ParentID:       parentID,
 		OrganizationID: organizationID,
@@ -3134,7 +3144,7 @@ func (mock *TxMock) UpdateDocumentParentID(ctx context.Context, id xid.ID, paren
 		)
 		return errOut
 	}
-	return mock.UpdateDocumentParentIDFunc(ctx, id, parentID, organizationID)
+	return mock.UpdateDocumentParentIDFunc(ctx, actor, id, parentID, organizationID)
 }
 
 // UpdateDocumentParentIDCalls gets all the calls that were made to UpdateDocumentParentID.
@@ -3143,12 +3153,14 @@ func (mock *TxMock) UpdateDocumentParentID(ctx context.Context, id xid.ID, paren
 //	len(mockedTx.UpdateDocumentParentIDCalls())
 func (mock *TxMock) UpdateDocumentParentIDCalls() []struct {
 	Ctx            context.Context
+	Actor          activity.Actor
 	ID             xid.ID
 	ParentID       null.Value[xid.ID]
 	OrganizationID string
 } {
 	var calls []struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		ID             xid.ID
 		ParentID       null.Value[xid.ID]
 		OrganizationID string

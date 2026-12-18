@@ -10,6 +10,7 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
@@ -83,7 +84,7 @@ var _ DB = &DBMock{}
 //			InsertTagFunc: func(ctx context.Context, t tag.Tag) error {
 //				panic("mock out the InsertTag method")
 //			},
-//			UpdateDocumentParentIDFunc: func(ctx context.Context, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
+//			UpdateDocumentParentIDFunc: func(ctx context.Context, actor activity.Actor, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
 //				panic("mock out the UpdateDocumentParentID method")
 //			},
 //			UpdateTagFunc: func(ctx context.Context, t tag.Tag) error {
@@ -157,7 +158,7 @@ type DBMock struct {
 	InsertTagFunc func(ctx context.Context, t tag.Tag) error
 
 	// UpdateDocumentParentIDFunc mocks the UpdateDocumentParentID method.
-	UpdateDocumentParentIDFunc func(ctx context.Context, id xid.ID, parentID null.Value[xid.ID], organizationID string) error
+	UpdateDocumentParentIDFunc func(ctx context.Context, actor activity.Actor, id xid.ID, parentID null.Value[xid.ID], organizationID string) error
 
 	// UpdateTagFunc mocks the UpdateTag method.
 	UpdateTagFunc func(ctx context.Context, t tag.Tag) error
@@ -336,6 +337,8 @@ type DBMock struct {
 		UpdateDocumentParentID []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor activity.Actor
 			// ID is the id argument value.
 			ID xid.ID
 			// ParentID is the parentID argument value.
@@ -1207,14 +1210,16 @@ func (mock *DBMock) InsertTagCalls() []struct {
 }
 
 // UpdateDocumentParentID calls UpdateDocumentParentIDFunc.
-func (mock *DBMock) UpdateDocumentParentID(ctx context.Context, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
+func (mock *DBMock) UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
 	callInfo := struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		ID             xid.ID
 		ParentID       null.Value[xid.ID]
 		OrganizationID string
 	}{
 		Ctx:            ctx,
+		Actor:          actor,
 		ID:             id,
 		ParentID:       parentID,
 		OrganizationID: organizationID,
@@ -1228,7 +1233,7 @@ func (mock *DBMock) UpdateDocumentParentID(ctx context.Context, id xid.ID, paren
 		)
 		return errOut
 	}
-	return mock.UpdateDocumentParentIDFunc(ctx, id, parentID, organizationID)
+	return mock.UpdateDocumentParentIDFunc(ctx, actor, id, parentID, organizationID)
 }
 
 // UpdateDocumentParentIDCalls gets all the calls that were made to UpdateDocumentParentID.
@@ -1237,12 +1242,14 @@ func (mock *DBMock) UpdateDocumentParentID(ctx context.Context, id xid.ID, paren
 //	len(mockedDB.UpdateDocumentParentIDCalls())
 func (mock *DBMock) UpdateDocumentParentIDCalls() []struct {
 	Ctx            context.Context
+	Actor          activity.Actor
 	ID             xid.ID
 	ParentID       null.Value[xid.ID]
 	OrganizationID string
 } {
 	var calls []struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		ID             xid.ID
 		ParentID       null.Value[xid.ID]
 		OrganizationID string

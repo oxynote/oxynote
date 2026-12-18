@@ -13,6 +13,7 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/history"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook/processor"
@@ -556,16 +557,25 @@ func Test_agent_DeleteDocumentBranchByID(t *testing.T) {
 		"Activity entries go with the branch": func(t *testing.T, db *DB) tcase {
 			entries := prepDocumentActivityEntries(t, db, 2, nil)
 			other := prepDocumentActivityEntries(t, db, 1, nil)[0]
+			whole := prepDocumentActivityEntries(t, db, 1, func(_ int, e *activity.Entry) {
+				e.DocumentID = entries[0].DocumentID
+				e.OrganizationID = entries[0].OrganizationID
+			})[0]
 
 			return tcase{
-				BranchID:       entries[0].BranchID,
+				BranchID:       entries[0].BranchID.V,
 				OrganizationID: entries[0].OrganizationID,
 				Check: func(t *testing.T, db *DB) {
-					assert.Empty(t, fetchStoredDocumentActivityEntries(t, db, entries[0].OrganizationID, entries[0].BranchID))
+					assert.Empty(t, fetchStoredDocumentActivityEntries(t, db, entries[0].OrganizationID, entries[0].BranchID.V))
 
-					kept := fetchStoredDocumentActivityEntries(t, db, other.OrganizationID, other.BranchID)
+					kept := fetchStoredDocumentActivityEntries(t, db, other.OrganizationID, other.BranchID.V)
 					require.Len(t, kept, 1)
 					assert.Equal(t, other.ID, kept[0].ID)
+
+					// an entry about the whole document stays with it.
+					var n int
+					require.NoError(t, db.sql.Get(&n, "SELECT COUNT(*) FROM document_activity_entries WHERE id = $1", whole.ID))
+					assert.Equal(t, 1, n)
 				},
 			}
 		},

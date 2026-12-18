@@ -11,6 +11,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
 )
@@ -264,7 +265,7 @@ func (a *agent) UpdateDocument(ctx context.Context, doc document.Document) error
 // not the sibling count — a destination whose sequence has gaps from
 // deletions would make the count collide with a surviving sibling. A
 // document moved to the top level keeps the rules it followed.
-func (a *agent) UpdateDocumentParentID(ctx context.Context, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
+func (a *agent) UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		// a top-level document must own rules.
 		if !parentID.Valid {
@@ -273,9 +274,24 @@ func (a *agent) UpdateDocumentParentID(ctx context.Context, id xid.ID, parentID 
 			}
 		}
 
+		q, args := a.builder.Select("fk_parent_id").
+			From("documents").
+			Where(sq.Eq{
+				"id":                 id,
+				"fk_organization_id": organizationID,
+			}).
+			Suffix("FOR NO KEY UPDATE").
+			MustSql()
+
+		var fromID null.Value[xid.ID]
+
+		if err := sqlx.GetContext(ctx, tx, &fromID, q, args...); err != nil {
+			return err
+		}
+
 		var pos int64
 
-		q, args := a.builder.Select("COALESCE(MAX(sort_index) + 1, 0)").From("documents").
+		q, args = a.builder.Select("COALESCE(MAX(sort_index) + 1, 0)").From("documents").
 			Where(sq.Eq{
 				"fk_parent_id":       parentID,
 				"fk_organization_id": organizationID,
@@ -295,9 +311,15 @@ func (a *agent) UpdateDocumentParentID(ctx context.Context, id xid.ID, parentID 
 				"fk_organization_id": organizationID,
 			}).MustSql()
 
-		_, err := tx.ExecContext(ctx, q, args...)
+		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
+			return err
+		}
 
-		return err
+		if fromID == parentID {
+			return nil
+		}
+
+		return a.insertDocumentActivityEntries(ctx, tx, activity.NewDocumentMoved(actor, organizationID, id, fromID, parentID))
 	})
 }
 

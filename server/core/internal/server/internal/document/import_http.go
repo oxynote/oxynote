@@ -218,7 +218,7 @@ func (h *Handler) insertDocumentsTx(
 
 	// the other documents sit below the first, so they inherit its rules.
 	if !docs[0].ParentID.Valid {
-		if err = tx.ReplaceDocumentRules(ctx, access.CreatorRules(docs[0].ID, session.UserID), session.ActiveOrganizationID); err != nil {
+		if err = tx.ReplaceDocumentRules(ctx, activity.UserActor(session.UserID), access.CreatorRules(docs[0].ID, session.UserID), session.ActiveOrganizationID); err != nil {
 			return err
 		}
 	}

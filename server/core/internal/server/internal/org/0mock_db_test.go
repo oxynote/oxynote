@@ -44,7 +44,7 @@ var _ DB = &DBMock{}
 //			DeleteGithubInstallationsByOrganizationIDFunc: func(ctx context.Context, organizationID string) error {
 //				panic("mock out the DeleteGithubInstallationsByOrganizationID method")
 //			},
-//			DeleteMemberAccessFunc: func(ctx context.Context, organizationID string, userID string) (access.Departure, error) {
+//			DeleteMemberAccessFunc: func(ctx context.Context, actor activity.Actor, organizationID string, userID string) (access.Departure, error) {
 //				panic("mock out the DeleteMemberAccess method")
 //			},
 //			DeleteSlackAppsByOrganizationIDFunc: func(ctx context.Context, organizationID string) error {
@@ -80,7 +80,7 @@ var _ DB = &DBMock{}
 //			InsertTagFunc: func(ctx context.Context, t tag.Tag) error {
 //				panic("mock out the InsertTag method")
 //			},
-//			ReplaceDocumentRulesFunc: func(ctx context.Context, rules access.Rules, organizationID string) error {
+//			ReplaceDocumentRulesFunc: func(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error {
 //				panic("mock out the ReplaceDocumentRules method")
 //			},
 //			UpdateOrganizationLogoFunc: func(ctx context.Context, organizationID string, logo string) error {
@@ -109,7 +109,7 @@ type DBMock struct {
 	DeleteGithubInstallationsByOrganizationIDFunc func(ctx context.Context, organizationID string) error
 
 	// DeleteMemberAccessFunc mocks the DeleteMemberAccess method.
-	DeleteMemberAccessFunc func(ctx context.Context, organizationID string, userID string) (access.Departure, error)
+	DeleteMemberAccessFunc func(ctx context.Context, actor activity.Actor, organizationID string, userID string) (access.Departure, error)
 
 	// DeleteSlackAppsByOrganizationIDFunc mocks the DeleteSlackAppsByOrganizationID method.
 	DeleteSlackAppsByOrganizationIDFunc func(ctx context.Context, organizationID string) error
@@ -145,7 +145,7 @@ type DBMock struct {
 	InsertTagFunc func(ctx context.Context, t tag.Tag) error
 
 	// ReplaceDocumentRulesFunc mocks the ReplaceDocumentRules method.
-	ReplaceDocumentRulesFunc func(ctx context.Context, rules access.Rules, organizationID string) error
+	ReplaceDocumentRulesFunc func(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error
 
 	// UpdateOrganizationLogoFunc mocks the UpdateOrganizationLogo method.
 	UpdateOrganizationLogoFunc func(ctx context.Context, organizationID string, logo string) error
@@ -195,6 +195,8 @@ type DBMock struct {
 		DeleteMemberAccess []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor activity.Actor
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 			// UserID is the userID argument value.
@@ -287,6 +289,8 @@ type DBMock struct {
 		ReplaceDocumentRules []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor activity.Actor
 			// Rules is the rules argument value.
 			Rules access.Rules
 			// OrganizationID is the organizationID argument value.
@@ -529,13 +533,15 @@ func (mock *DBMock) DeleteGithubInstallationsByOrganizationIDCalls() []struct {
 }
 
 // DeleteMemberAccess calls DeleteMemberAccessFunc.
-func (mock *DBMock) DeleteMemberAccess(ctx context.Context, organizationID string, userID string) (access.Departure, error) {
+func (mock *DBMock) DeleteMemberAccess(ctx context.Context, actor activity.Actor, organizationID string, userID string) (access.Departure, error) {
 	callInfo := struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		OrganizationID string
 		UserID         string
 	}{
 		Ctx:            ctx,
+		Actor:          actor,
 		OrganizationID: organizationID,
 		UserID:         userID,
 	}
@@ -549,7 +555,7 @@ func (mock *DBMock) DeleteMemberAccess(ctx context.Context, organizationID strin
 		)
 		return departureOut, errOut
 	}
-	return mock.DeleteMemberAccessFunc(ctx, organizationID, userID)
+	return mock.DeleteMemberAccessFunc(ctx, actor, organizationID, userID)
 }
 
 // DeleteMemberAccessCalls gets all the calls that were made to DeleteMemberAccess.
@@ -558,11 +564,13 @@ func (mock *DBMock) DeleteMemberAccess(ctx context.Context, organizationID strin
 //	len(mockedDB.DeleteMemberAccessCalls())
 func (mock *DBMock) DeleteMemberAccessCalls() []struct {
 	Ctx            context.Context
+	Actor          activity.Actor
 	OrganizationID string
 	UserID         string
 } {
 	var calls []struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		OrganizationID string
 		UserID         string
 	}
@@ -1020,13 +1028,15 @@ func (mock *DBMock) InsertTagCalls() []struct {
 }
 
 // ReplaceDocumentRules calls ReplaceDocumentRulesFunc.
-func (mock *DBMock) ReplaceDocumentRules(ctx context.Context, rules access.Rules, organizationID string) error {
+func (mock *DBMock) ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error {
 	callInfo := struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		Rules          access.Rules
 		OrganizationID string
 	}{
 		Ctx:            ctx,
+		Actor:          actor,
 		Rules:          rules,
 		OrganizationID: organizationID,
 	}
@@ -1039,7 +1049,7 @@ func (mock *DBMock) ReplaceDocumentRules(ctx context.Context, rules access.Rules
 		)
 		return errOut
 	}
-	return mock.ReplaceDocumentRulesFunc(ctx, rules, organizationID)
+	return mock.ReplaceDocumentRulesFunc(ctx, actor, rules, organizationID)
 }
 
 // ReplaceDocumentRulesCalls gets all the calls that were made to ReplaceDocumentRules.
@@ -1048,11 +1058,13 @@ func (mock *DBMock) ReplaceDocumentRules(ctx context.Context, rules access.Rules
 //	len(mockedDB.ReplaceDocumentRulesCalls())
 func (mock *DBMock) ReplaceDocumentRulesCalls() []struct {
 	Ctx            context.Context
+	Actor          activity.Actor
 	Rules          access.Rules
 	OrganizationID string
 } {
 	var calls []struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		Rules          access.Rules
 		OrganizationID string
 	}

@@ -25,6 +25,11 @@ const (
 	MetaKeyHookType           = "hookType"
 	MetaKeyApprovalReset      = "approvalReset"
 	MetaKeyFromHistoryEntryID = "fromHistoryEntryId"
+	MetaKeyEveryone           = "everyone"
+	MetaKeyAdded              = "added"
+	MetaKeyRemoved            = "removed"
+	MetaKeyChanged            = "changed"
+	MetaKeyGroupNames         = "groupNames"
 )
 
 // Page sizes.
@@ -130,7 +135,7 @@ func NewTarget(kind TargetKind, id string) Target {
 	}
 }
 
-// Entry is a single change on a branch.
+// Entry is a single change to a document.
 type Entry struct {
 	// ID is the unique identifier of the entry.
 	ID xid.ID `json:"id" db:"id"`
@@ -141,8 +146,10 @@ type Entry struct {
 	// DocumentID specifies the document the change was made to.
 	DocumentID xid.ID `json:"documentId" db:"fk_document_id"`
 
-	// BranchID specifies the branch whose log holds the entry.
-	BranchID xid.ID `json:"branchId" db:"fk_branch_id"`
+	// BranchID specifies the branch whose log holds the entry. It is null
+	// for an entry about the whole document, which every branch's log
+	// holds.
+	BranchID null.Value[xid.ID] `json:"branchId" db:"fk_branch_id"`
 
 	// Actor specifies who made the change.
 	Actor Actor `json:"actor" db:"actor"`
@@ -172,12 +179,12 @@ type Entry struct {
 	UpdatedAt time.Time `json:"updatedAt" db:"updated_at"`
 }
 
-// newEntry creates an entry of the given type on the branch.
+// newEntry creates an entry of the given type.
 func newEntry(
 	actor Actor,
 	organizationID string,
 	documentID xid.ID,
-	branchID xid.ID,
+	branchID null.Value[xid.ID],
 	tp Type,
 	target Target,
 	md Metadata,

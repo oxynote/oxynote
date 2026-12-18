@@ -11,6 +11,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/access/group"
 	"github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
@@ -566,6 +567,9 @@ func Test_agent_ReplaceAccessGroupMembers(t *testing.T) {
 		Result           []string
 		Err              error
 		Check            func(*testing.T, *DB)
+		// Recorded holds the metadata of the entry the replacement adds to
+		// each document. Nil means it adds none.
+		Recorded map[xid.ID]activity.Metadata
 	}
 
 	cc := map[string]func(*testing.T, *DB) tcase{
@@ -658,6 +662,18 @@ func Test_agent_ReplaceAccessGroupMembers(t *testing.T) {
 				OrganizationID: org,
 				UserIDs:        []string{users[0]},
 				Result:         []string{users[0]},
+				Recorded: map[xid.ID]activity.Metadata{
+					doc.ID: {
+						activity.MetaKeyChanged: []activity.Metadata{{
+							activity.MetaKeyFrom: listedGrant(g.ID, access.RoleEditor, users[1]),
+							activity.MetaKeyTo:   groupGrant(g.ID, access.RoleEditor, false),
+						}},
+						activity.MetaKeyGroupNames: map[string]string{
+							g.ID.String():     "Writers",
+							other.ID.String(): "Editors",
+						},
+					},
+				},
 				Check: func(t *testing.T, db *DB) {
 					res, err := db.FetchDocumentMaintainers(t.Context(), doc.ID, org)
 					require.NoError(t, err)
@@ -676,6 +692,7 @@ func Test_agent_ReplaceAccessGroupMembers(t *testing.T) {
 				OrganizationID: org,
 				UserIDs:        []string{users[1]},
 				Result:         []string{users[1]},
+				Recorded:       map[xid.ID]activity.Metadata{doc.ID: nil},
 			}
 		},
 		// the replacement waits for the group, then sees the new grant.
@@ -717,6 +734,7 @@ func Test_agent_ReplaceAccessGroupMembers(t *testing.T) {
 				OrganizationID: org,
 				UserIDs:        []string{users[2], users[1]},
 				Result:         []string{users[1], users[2]},
+				Recorded:       map[xid.ID]activity.Metadata{doc.ID: nil},
 				// a member who stays keeps being listed.
 				Check: func(t *testing.T, db *DB) {
 					res, err := db.FetchDocumentMaintainers(t.Context(), doc.ID, org)
@@ -741,8 +759,13 @@ func Test_agent_ReplaceAccessGroupMembers(t *testing.T) {
 				cancel()
 			}
 
+			counts := map[xid.ID]int{}
+			for id := range c.Recorded {
+				counts[id] = len(fetchStoredEntries(t, db, c.OrganizationID, id, activity.CategoryAccess))
+			}
+
 			replace := func() error {
-				return db.ReplaceAccessGroupMembers(ctx, c.Group.ID, c.OrganizationID, c.UserIDs)
+				return db.ReplaceAccessGroupMembers(ctx, activity.SystemActor(), c.Group.ID, c.OrganizationID, c.UserIDs)
 			}
 
 			var err error
@@ -762,6 +785,10 @@ func Test_agent_ReplaceAccessGroupMembers(t *testing.T) {
 			if c.Check != nil {
 				c.Check(t, db)
 			}
+
+			for id, md := range c.Recorded {
+				checkRecorded(t, db, c.OrganizationID, id, counts[id], activity.TypeAccessRulesChanged, md)
+			}
 		})
 	}
 }
@@ -774,6 +801,9 @@ func Test_agent_DeleteAccessGroup(t *testing.T) {
 		Hold             func(*testing.T, *sqlx.Tx)
 		Remaining        []group.Group
 		Err              error
+		// Recorded holds the metadata of the entry the deletion adds to
+		// each document. Nil means it adds none.
+		Recorded map[xid.ID]activity.Metadata
 	}
 
 	cc := map[string]func(*testing.T, *DB) tcase{
@@ -848,14 +878,42 @@ func Test_agent_DeleteAccessGroup(t *testing.T) {
 				Err:            group.ErrLastAdmin,
 			}
 		},
+		"Document deleted while held": func(t *testing.T, db *DB) tcase {
+			org, users := prepAccessGroupOrganization(t, db, 1)
+			g := prepAccessGroup(t, db, org, "Writers", users[0])
+			doc := prepAccessChain(t, db, org, 1)[0]
+			prepAccessRules(t, db, doc.ID, org, access.RoleViewer,
+				userGrant(users[0], access.RoleAdmin, true),
+				groupGrant(g.ID, access.RoleViewer, false),
+			)
+
+			return tcase{
+				Group:          g,
+				OrganizationID: org,
+				Hold:           holdDocumentDeleted(doc.ID),
+				Remaining:      []group.Group{},
+			}
+		},
 		"Successful deletion": func(t *testing.T, db *DB) tcase {
 			org, users := prepAccessGroupOrganization(t, db, 1)
 			g := prepAccessGroup(t, db, org, "Writers", users[0])
+			doc := prepAccessChain(t, db, org, 1)[0]
+			prepAccessRules(t, db, doc.ID, org, access.RoleViewer,
+				userGrant(users[0], access.RoleAdmin, true),
+				groupGrant(g.ID, access.RoleEditor, false),
+			)
 
 			return tcase{
 				Group:          g,
 				OrganizationID: org,
 				Remaining:      []group.Group{},
+				// the entry names the group read before it is gone.
+				Recorded: map[xid.ID]activity.Metadata{
+					doc.ID: {
+						activity.MetaKeyRemoved:    []access.Grant{groupGrant(g.ID, access.RoleEditor, false)},
+						activity.MetaKeyGroupNames: map[string]string{g.ID.String(): "Writers"},
+					},
+				},
 			}
 		},
 	}
@@ -874,8 +932,13 @@ func Test_agent_DeleteAccessGroup(t *testing.T) {
 				cancel()
 			}
 
+			counts := map[xid.ID]int{}
+			for id := range c.Recorded {
+				counts[id] = len(fetchStoredEntries(t, db, c.OrganizationID, id, activity.CategoryAccess))
+			}
+
 			del := func() error {
-				return db.DeleteAccessGroup(ctx, c.Group.ID, c.OrganizationID)
+				return db.DeleteAccessGroup(ctx, activity.SystemActor(), c.Group.ID, c.OrganizationID)
 			}
 
 			var err error
@@ -896,6 +959,10 @@ func Test_agent_DeleteAccessGroup(t *testing.T) {
 
 			require.NoError(t, db.sql.Get(&members, "SELECT COUNT(*) FROM access_group_members"))
 			assert.Equal(t, len(c.Group.UserIDs)*len(c.Remaining), members)
+
+			for id, md := range c.Recorded {
+				checkRecorded(t, db, c.OrganizationID, id, counts[id], activity.TypeAccessRulesChanged, md)
+			}
 		})
 	}
 }

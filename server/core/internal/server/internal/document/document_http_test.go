@@ -892,7 +892,7 @@ func Test_Handler_RequestBranchReviewer(t *testing.T) {
 			assert.Equal(t, activity.TypeReviewRequested, ee[0].Entries[0].Type)
 			assert.Equal(t, activity.UserActor("u1"), ee[0].Entries[0].Actor)
 			assert.Equal(t, activity.NewTarget(activity.TargetKindUser, "u2"), ee[0].Entries[0].Target)
-			assert.Equal(t, _branchID, ee[0].Entries[0].BranchID)
+			assert.Equal(t, null.ValueFrom(_branchID), ee[0].Entries[0].BranchID)
 
 			md := activity.Metadata{}
 			if c.ApprovalReset {
@@ -1511,7 +1511,7 @@ func Test_reparentDocument(t *testing.T) {
 		"Error returned by Tx.UpdateDocumentParentID": {
 			Tx: &TxMock{
 				FetchDocumentTreeByDocumentParentIDFunc: siblings(documentCore.Summaries{{ID: _documentID}}),
-				UpdateDocumentParentIDFunc: func(context.Context, xid.ID, null.Value[xid.ID], string) error {
+				UpdateDocumentParentIDFunc: func(context.Context, activity.Actor, xid.ID, null.Value[xid.ID], string) error {
 					return assert.AnError
 				},
 			},
@@ -1538,7 +1538,7 @@ func Test_reparentDocument(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			err := reparentDocument(t.Context(), c.Tx, *storedDoc(), parentID)
+			err := reparentDocument(t.Context(), c.Tx, activity.UserActor("u1"), *storedDoc(), parentID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			ff := c.Tx.FetchDocumentTreeByDocumentParentIDCalls()
@@ -1552,6 +1552,7 @@ func Test_reparentDocument(t *testing.T) {
 			require.Len(t, uu, c.UpdateDocumentParentID)
 
 			if c.UpdateDocumentParentID > 0 {
+				assert.Equal(t, activity.UserActor("u1"), uu[0].Actor)
 				assert.Equal(t, _documentID, uu[0].ID)
 				assert.Equal(t, parentID, uu[0].ParentID)
 				assert.Equal(t, "org1", uu[0].OrganizationID)
@@ -1896,7 +1897,7 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 
 					return documentCore.Summaries{{ID: _documentID}, {ID: siblingID}}, nil
 				},
-				UpdateDocumentParentIDFunc: func(context.Context, xid.ID, null.Value[xid.ID], string) error {
+				UpdateDocumentParentIDFunc: func(context.Context, activity.Actor, xid.ID, null.Value[xid.ID], string) error {
 					return errors.New("boom")
 				},
 			},
@@ -1985,9 +1986,10 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			UpdateDocumentParentID:              1,
 			Rollback:                            1,
 			ResetConnections:                    1,
-			Check: func(t *testing.T, rec *httptest.ResponseRecorder, _ *TxMock) {
+			Check: func(t *testing.T, rec *httptest.ResponseRecorder, tx *TxMock) {
 				t.Helper()
 
+				assert.Equal(t, activity.UserActor("u1"), tx.UpdateDocumentParentIDCalls()[0].Actor)
 				assert.JSONEq(t, `[`+
 					`{"id":"`+_documentID.String()+`","documentName":"Doc","defaultBranchId":null,"icon":"","protected":false,"role":"editor"},`+
 					`{"id":"`+siblingID.String()+`","documentName":"","defaultBranchId":null,"icon":"","protected":false,"role":"viewer"}`+
@@ -2749,7 +2751,7 @@ func Test_Handler_CreateDocument(t *testing.T) {
 		},
 		"Error returned by Tx.ReplaceDocumentRules": {
 			Tx: &TxMock{
-				ReplaceDocumentRulesFunc: func(context.Context, access.Rules, string) error {
+				ReplaceDocumentRulesFunc: func(context.Context, activity.Actor, access.Rules, string) error {
 					return assert.AnError
 				},
 			},
@@ -2933,6 +2935,7 @@ func Test_Handler_CreateDocument(t *testing.T) {
 				// gets rules.
 				if c.ReplaceDocumentRules != 0 {
 					rules := c.Tx.ReplaceDocumentRulesCalls()[0]
+					assert.Equal(t, activity.UserActor("u1"), rules.Actor)
 					assert.Equal(t, access.CreatorRules(doc.ID, "u1"), rules.Rules)
 					assert.Equal(t, "org1", rules.OrganizationID)
 				}
@@ -2950,7 +2953,7 @@ func Test_Handler_CreateDocument(t *testing.T) {
 				require.Len(t, ee, 1)
 				assert.Equal(t, activity.TypeDocumentCreated, ee[0].Type)
 				assert.Equal(t, activity.UserActor("u1"), ee[0].Actor)
-				assert.Equal(t, c.Tx.InsertDocumentCalls()[0].Doc.BranchID, ee[0].BranchID)
+				assert.Equal(t, null.ValueFrom(c.Tx.InsertDocumentCalls()[0].Doc.BranchID), ee[0].BranchID)
 
 				// a new document has no source branch to copy hooks from.
 				assert.Empty(t, c.Tx.FetchDocumentHooksByBranchIDCalls())
@@ -3601,7 +3604,7 @@ func Test_Handler_DuplicateDocument(t *testing.T) {
 				ee := c.Tx.InsertDocumentActivityEntriesCalls()[0].Entries
 				require.Len(t, ee, 1)
 				assert.Equal(t, activity.TypeDocumentDuplicated, ee[0].Type)
-				assert.Equal(t, dupl.BranchID, ee[0].BranchID)
+				assert.Equal(t, null.ValueFrom(dupl.BranchID), ee[0].BranchID)
 				assert.Equal(t, activity.NewTarget(activity.TargetKindDocument, _documentID.String()), ee[0].Target)
 
 				// the copy's default branch takes the source's tags before

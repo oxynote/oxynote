@@ -48,7 +48,7 @@ func Test_Handler_FetchDocumentActivity(t *testing.T) {
 				ID:             entryID,
 				OrganizationID: "org1",
 				DocumentID:     documentID,
-				BranchID:       branchID,
+				BranchID:       null.ValueFrom(branchID),
 				Actor:          activityCore.Actor{Kind: activityCore.ActorKindUser, UserID: null.StringFrom("u2")},
 				Type:           activityCore.TypeCommentCreated,
 				Category:       activityCore.CategoryComment,
@@ -138,7 +138,7 @@ func Test_Handler_FetchDocumentActivity(t *testing.T) {
 				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
 					return doc, nil
 				},
-				FetchDocumentActivityEntriesFunc: func(context.Context, xid.ID, string, activityCore.Query) (activityCore.Page, error) {
+				FetchDocumentActivityEntriesFunc: func(context.Context, xid.ID, xid.ID, string, activityCore.Query) (activityCore.Page, error) {
 					return activityCore.Page{}, assert.AnError
 				},
 			},
@@ -151,7 +151,7 @@ func Test_Handler_FetchDocumentActivity(t *testing.T) {
 				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
 					return doc, nil
 				},
-				FetchDocumentActivityEntriesFunc: func(context.Context, xid.ID, string, activityCore.Query) (activityCore.Page, error) {
+				FetchDocumentActivityEntriesFunc: func(context.Context, xid.ID, xid.ID, string, activityCore.Query) (activityCore.Page, error) {
 					return page, nil
 				},
 			},
@@ -237,6 +237,7 @@ func Test_Handler_FetchDocumentActivity(t *testing.T) {
 				return
 			}
 
+			assert.Equal(t, documentID, ff[0].DocumentID)
 			assert.Equal(t, branchID, ff[0].BranchID)
 			assert.Equal(t, "org1", ff[0].OrganizationID)
 			assert.Equal(t, c.ActivityQuery, ff[0].Qr)

@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	accessCore "github.com/oxynote/oxynote/server/core/internal/access"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
 	"github.com/oxynote/oxynote/server/core/pkg/logutil"
@@ -135,7 +136,7 @@ func (h *Handler) UpdateDocumentRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err = h.db.ReplaceDocumentRules(r.Context(), replacement, session.ActiveOrganizationID); err != nil {
+	if err = h.db.ReplaceDocumentRules(r.Context(), activity.UserActor(session.UserID), replacement, session.ActiveOrganizationID); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -173,7 +174,7 @@ func (h *Handler) DeleteDocumentRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err = h.db.ClearDocumentRules(r.Context(), id, session.ActiveOrganizationID); err != nil {
+	if err = h.db.ClearDocumentRules(r.Context(), activity.UserActor(session.UserID), id, session.ActiveOrganizationID); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -350,10 +351,10 @@ type DB interface {
 	FetchDocumentRules(ctx context.Context, documentID xid.ID, organizationID string) (accessCore.Rules, error)
 
 	// ReplaceDocumentRules should give a document the rules it owns.
-	ReplaceDocumentRules(ctx context.Context, rules accessCore.Rules, organizationID string) error
+	ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules accessCore.Rules, organizationID string) error
 
 	// ClearDocumentRules should remove a document's own access rules.
-	ClearDocumentRules(ctx context.Context, documentID xid.ID, organizationID string) error
+	ClearDocumentRules(ctx context.Context, actor activity.Actor, documentID xid.ID, organizationID string) error
 
 	// FetchInheritingDocumentIDs should retrieve the IDs of a document
 	// and of every document below it that follows the same rules.

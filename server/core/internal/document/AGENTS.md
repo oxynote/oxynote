@@ -37,9 +37,9 @@ reads it and its hooks, in the transaction that wrote the change.
 
 ## Activity
 
-A change to a document, branch, review, comment, tag or hook writes its
-`activity` entry in the transaction that makes it. Sweeps, moves and
-deletes write none.
+A change to a document, branch, review, comment, tag, hook or page rules
+writes its `activity` entry in the transaction that makes it. Sweeps,
+document deletes and copied rules write none.
 
 ## Files and hooks
 

@@ -84,7 +84,7 @@ func TestMain(m *testing.M) {
 			_pgPass,
 		),
 		pgDocker.WithVersion("18.7-alpine"),
-	))
+	), gnomock.WithCommand("postgres", "-c", "fsync=off"))
 	if err != nil {
 		panic("cannot set up: " + err.Error())
 	}
@@ -1952,13 +1952,18 @@ func prepTempDB(t *testing.T) *DB {
 
 	_, err = tmpDB.Exec("CREATE DATABASE " + name)
 	require.NoError(t, err)
-	require.NoError(t, tmpDB.Close())
 
 	db, err := New(slog.New(slog.DiscardHandler), metricutil.NewFactory("test", nil), opts)
 	require.NoError(t, err)
 
 	t.Cleanup(func() {
 		db.Close() //nolint:errcheck,gosec // error provides no meaningful info
+
+		// postgres keeps statistics of every database in shared memory,
+		// and the container has only 64 MB of it.
+		_, err := tmpDB.Exec("DROP DATABASE " + name + " WITH (FORCE)")
+		require.NoError(t, err)
+		require.NoError(t, tmpDB.Close())
 	})
 
 	return db

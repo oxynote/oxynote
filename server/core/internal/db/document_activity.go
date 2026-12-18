@@ -175,10 +175,12 @@ func (a *agent) insertDocumentActivityEntries(ctx context.Context, ex sqlx.Exece
 	return err
 }
 
-// FetchDocumentActivityEntries retrieves a page of the branch's entries,
-// newest first, with what each entry's target points at.
+// FetchDocumentActivityEntries retrieves a page of the branch's entries and
+// the document's entries without a branch, newest first, with what each
+// entry's target points at.
 func (a *agent) FetchDocumentActivityEntries(
 	ctx context.Context,
+	documentID xid.ID,
 	branchID xid.ID,
 	organizationID string,
 	qr activity.Query,
@@ -187,7 +189,11 @@ func (a *agent) FetchDocumentActivityEntries(
 
 	// one entry past the page tells whether a next page exists.
 	b := a.selectDocumentActivityEntry(a.builder.Select(), organizationID).
-		Where(sq.Eq{"document_activity_entries.fk_branch_id": branchID}).
+		Where(sq.Eq{"document_activity_entries.fk_document_id": documentID}).
+		Where(sq.Or{
+			sq.Eq{"document_activity_entries.fk_branch_id": branchID},
+			sq.Eq{"document_activity_entries.fk_branch_id": nil},
+		}).
 		OrderBy("document_activity_entries.created_at DESC", "document_activity_entries.id DESC").
 		Limit(size + 1)
 
@@ -195,12 +201,14 @@ func (a *agent) FetchDocumentActivityEntries(
 		b = b.Where(sq.Eq{"document_activity_entries.category": qr.Categories})
 	}
 
-	// a cursor from another branch matches no row, so the page is empty.
+	// a cursor from another log matches no row, so the page is empty.
 	if !qr.Before.IsNil() {
 		b = b.Where(
 			`(document_activity_entries.created_at, document_activity_entries.id) <
-			(SELECT created_at, id FROM document_activity_entries WHERE id = ? AND fk_branch_id = ?)`,
+			(SELECT created_at, id FROM document_activity_entries
+				WHERE id = ? AND fk_document_id = ? AND (fk_branch_id = ? OR fk_branch_id IS NULL))`,
 			qr.Before,
+			documentID,
 			branchID,
 		)
 	}

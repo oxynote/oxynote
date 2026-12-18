@@ -48,7 +48,7 @@ func assertHookEntry(t *testing.T, entries []activity.Entry, tp activity.Type, a
 	assert.Equal(t, activity.Metadata{activity.MetaKeyHookType: hk.Type}, entries[0].Metadata)
 	assert.Equal(t, hk.OrganizationID.String, entries[0].OrganizationID)
 	assert.Equal(t, hk.DocumentID.V, entries[0].DocumentID)
-	assert.Equal(t, hk.BranchID.V, entries[0].BranchID)
+	assert.Equal(t, null.ValueFrom(hk.BranchID.V), entries[0].BranchID)
 }
 
 // _agentActor is an MCP client acting for u1, so a test tells the actor's
