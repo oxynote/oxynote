@@ -35,7 +35,7 @@ var _ Tx = &TxMock{}
 //			InsertDocumentHookFunc: func(ctx context.Context, hk hook.Hook) error {
 //				panic("mock out the InsertDocumentHook method")
 //			},
-//			RecordDocumentBranchHistoryEntryFunc: func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) error {
+//			RecordDocumentBranchHistoryEntryFunc: func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) (xid.ID, error) {
 //				panic("mock out the RecordDocumentBranchHistoryEntry method")
 //			},
 //			RollbackFunc: func() error {
@@ -64,7 +64,7 @@ type TxMock struct {
 	InsertDocumentHookFunc func(ctx context.Context, hk hook.Hook) error
 
 	// RecordDocumentBranchHistoryEntryFunc mocks the RecordDocumentBranchHistoryEntry method.
-	RecordDocumentBranchHistoryEntryFunc func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) error
+	RecordDocumentBranchHistoryEntryFunc func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) (xid.ID, error)
 
 	// RollbackFunc mocks the Rollback method.
 	RollbackFunc func() error
@@ -279,7 +279,7 @@ func (mock *TxMock) InsertDocumentHookCalls() []struct {
 }
 
 // RecordDocumentBranchHistoryEntry calls RecordDocumentBranchHistoryEntryFunc.
-func (mock *TxMock) RecordDocumentBranchHistoryEntry(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) error {
+func (mock *TxMock) RecordDocumentBranchHistoryEntry(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) (xid.ID, error) {
 	callInfo := struct {
 		Ctx            context.Context
 		BranchID       xid.ID
@@ -298,9 +298,10 @@ func (mock *TxMock) RecordDocumentBranchHistoryEntry(ctx context.Context, branch
 	mock.lockRecordDocumentBranchHistoryEntry.Unlock()
 	if mock.RecordDocumentBranchHistoryEntryFunc == nil {
 		var (
+			iDOut  xid.ID
 			errOut error
 		)
-		return errOut
+		return iDOut, errOut
 	}
 	return mock.RecordDocumentBranchHistoryEntryFunc(ctx, branchID, organizationID, by, boundary)
 }

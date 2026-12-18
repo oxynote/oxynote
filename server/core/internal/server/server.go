@@ -31,6 +31,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/document/files"
+	"github.com/oxynote/oxynote/server/core/internal/server/internal/document/history"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/email"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/github"
@@ -140,6 +141,7 @@ type Server struct {
 		accessGroup  *accessGroup.Handler
 		variable     *variable.Handler
 		activity     *activity.Handler
+		history      *history.Handler
 		comment      *comment.Handler
 		files        *files.Handler
 		hook         *hook.Handler
@@ -244,6 +246,7 @@ func NewServer(
 	)
 	srv.handlers.variable = variable.NewHandler(log, variableMan)
 	srv.handlers.activity = activity.NewHandler(log, db)
+	srv.handlers.history = history.NewHandler(log, db)
 	srv.handlers.comment = comment.NewHandler(log, db, accessMan, notifier)
 	srv.handlers.files = files.NewHandler(log, db, storageClient, opts.PublicURL)
 	srv.handlers.hook = hook.NewHandler(log, db, accessMan, hookMan)
@@ -424,6 +427,7 @@ func (s *Server) bindVersionPing(tpc wsserver.Topic) {
 type DB interface {
 	document.DB
 	activity.DB
+	history.DB
 	comment.DB
 	files.DB
 	hook.DB

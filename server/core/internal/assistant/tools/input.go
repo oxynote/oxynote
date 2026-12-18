@@ -743,7 +743,7 @@ func (i *input) CreateDocument(doc document.Document) error {
 		return fmt.Errorf("inserting document: %w", err)
 	}
 
-	if err := tx.RecordDocumentBranchHistoryEntry(
+	if _, err := tx.RecordDocumentBranchHistoryEntry(
 		i.ctx,
 		doc.BranchID,
 		i.orgID,
@@ -1845,14 +1845,15 @@ type Tx interface {
 	) error
 
 	// RecordDocumentBranchHistoryEntry should record the branch as it
-	// stands, with its hooks.
+	// stands, with its hooks, and return the id of the entry that holds
+	// it.
 	RecordDocumentBranchHistoryEntry(
 		ctx context.Context,
 		branchID xid.ID,
 		organizationID string,
 		by null.String,
 		boundary bool,
-	) error
+	) (xid.ID, error)
 }
 
 // HookManager runs hook writes.

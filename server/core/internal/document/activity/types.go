@@ -27,9 +27,10 @@ const (
 
 // All available Type constants.
 const (
-	TypeDocumentCreated    Type = "document.created"
-	TypeDocumentDuplicated Type = "document.duplicated"
-	TypeDocumentRenamed    Type = "document.renamed"
+	TypeDocumentCreated     Type = "document.created"
+	TypeDocumentDuplicated  Type = "document.duplicated"
+	TypeDocumentRenamed     Type = "document.renamed"
+	TypeDocumentIconChanged Type = "document.icon-changed"
 
 	TypeContentEdited Type = "content.edited"
 
@@ -106,7 +107,8 @@ func (t Type) Category() Category {
 	switch t {
 	case TypeDocumentCreated,
 		TypeDocumentDuplicated,
-		TypeDocumentRenamed:
+		TypeDocumentRenamed,
+		TypeDocumentIconChanged:
 		return CategoryDocument
 	case TypeContentEdited:
 		return CategoryContent
@@ -145,16 +147,16 @@ func (t Type) Category() Category {
 }
 
 // NewContentEdited creates the entry of an editor's edits to the branch,
-// starting at the given time.
-func NewContentEdited(actor Actor, doc document.Document, at time.Time) Entry {
+// starting at the given time in the given history entry.
+func NewContentEdited(actor Actor, doc document.Document, historyEntryID xid.ID, at time.Time) Entry {
 	return newEntry(
 		actor,
 		doc.OrganizationID,
 		doc.ID,
 		doc.BranchID,
 		TypeContentEdited,
-		Target{},
-		Metadata{},
+		NewTarget(TargetKindHistoryEntry, historyEntryID.String()),
+		Metadata{MetaKeyFromHistoryEntryID: historyEntryID.String()},
 		at,
 	)
 }
@@ -186,6 +188,15 @@ func newDocumentRenamed(actor Actor, before, after document.Document) Entry {
 	})
 }
 
+// newDocumentIconChanged creates the entry of a document's icon changed
+// on the branch.
+func newDocumentIconChanged(actor Actor, before, after document.Document) Entry {
+	return newBranchEntry(actor, after, TypeDocumentIconChanged, Target{}, Metadata{
+		MetaKeyFrom: before.Icon,
+		MetaKeyTo:   after.Icon,
+	})
+}
+
 // NewPersistActivity returns what a persist of the branch adds to its
 // log: the editors its content edit is credited to, and its other
 // entries. A system write adds nothing.
@@ -204,10 +215,14 @@ func NewPersistActivity(before, after document.Document, ui document.UpdateInput
 
 	var entries []Entry
 
-	// a persist after a failed one can carry a rename with no renamer,
-	// and that rename is not recorded.
+	// a persist after a failed one can carry a rename or an icon change
+	// with no one who made it, and that change is not recorded.
 	if after.DocumentName != before.DocumentName && ui.Renamer.Valid {
 		entries = append(entries, newDocumentRenamed(newEditorActor(ui.Renamer.V), before, after))
+	}
+
+	if after.Icon != before.Icon && ui.IconChanger.Valid {
+		entries = append(entries, newDocumentIconChanged(newEditorActor(ui.IconChanger.V), before, after))
 	}
 
 	return editors, entries
@@ -233,10 +248,22 @@ func NewBranchForked(actor Actor, source, fork document.Document) []Entry {
 	return newBranchPair(actor, TypeBranchForked, source, fork)
 }
 
-// NewBranchMerged creates the entries of a merge, one on each branch, each
-// pointing at the other.
-func NewBranchMerged(actor Actor, source, target document.Document) []Entry {
-	return newBranchPair(actor, TypeBranchMerged, source, target)
+// NewBranchMerged creates the entries of a merge, one on each branch. The
+// source's entry points at the target branch. The target's entry points
+// at the history entry the merge wrote, and its metadata names both
+// branches.
+func NewBranchMerged(actor Actor, source, target document.Document, historyEntryID xid.ID) []Entry {
+	return []Entry{
+		newBranchEntry(actor, source, TypeBranchMerged, NewTarget(TargetKindBranch, target.BranchID.String()), Metadata{
+			MetaKeyFromBranchID: source.BranchID.String(),
+			MetaKeyToBranchID:   target.BranchID.String(),
+		}),
+		newBranchEntry(actor, target, TypeBranchMerged, NewTarget(TargetKindHistoryEntry, historyEntryID.String()), Metadata{
+			MetaKeyFromBranchID:       source.BranchID.String(),
+			MetaKeyToBranchID:         target.BranchID.String(),
+			MetaKeyFromHistoryEntryID: historyEntryID.String(),
+		}),
+	}
 }
 
 // NewBranchUpdated creates an entry for each branch setting the update

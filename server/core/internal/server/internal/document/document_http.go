@@ -1203,7 +1203,7 @@ func (h *Handler) insertDocument(
 		}
 	}
 
-	err := tx.RecordDocumentBranchHistoryEntry(
+	_, err := tx.RecordDocumentBranchHistoryEntry(
 		ctx,
 		doc.BranchID,
 		session.ActiveOrganizationID,
@@ -1393,8 +1393,8 @@ type ActivityDBAgent interface {
 	InsertDocumentActivityEntries(ctx context.Context, entries ...activity.Entry) error
 
 	// RecordDocumentContentEdit should credit a persist of the branch to
-	// each editor.
-	RecordDocumentContentEdit(ctx context.Context, doc documentCore.Document, editors []activity.Actor) error
+	// each editor, up to the given history entry.
+	RecordDocumentContentEdit(ctx context.Context, doc documentCore.Document, historyEntryID xid.ID, editors []activity.Actor) error
 }
 
 // HooksDBAgent is an interface that handles communication with the document
@@ -1438,14 +1438,15 @@ type DocumentsDBAgent interface {
 	UpdateDocument(ctx context.Context, doc documentCore.Document) error
 
 	// RecordDocumentBranchHistoryEntry should record the branch as it
-	// stands, with its hooks.
+	// stands, with its hooks, and return the id of the entry that holds
+	// it.
 	RecordDocumentBranchHistoryEntry(
 		ctx context.Context,
 		branchID xid.ID,
 		organizationID string,
 		by null.String,
 		boundary bool,
-	) error
+	) (xid.ID, error)
 
 	// DeleteDocument should delete the document and report the ids of
 	// the document and of every cascade-deleted descendant.

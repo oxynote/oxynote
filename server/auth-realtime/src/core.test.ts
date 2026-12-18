@@ -234,6 +234,7 @@ describe("createCoreClient", () => {
 					kind: "user",
 					clientId: null,
 				},
+				iconChanger: null,
 				rawContent: "AAEC",
 				system: false,
 			}

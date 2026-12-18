@@ -2293,8 +2293,8 @@ func Test_input_CreateDocument(t *testing.T) {
 			InsertDocumentFunc: func(context.Context, document.Document) error {
 				return insertErr
 			},
-			RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) error {
-				return recordErr
+			RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) (xid.ID, error) {
+				return xid.ID{}, recordErr
 			},
 			InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
 				return entryErr

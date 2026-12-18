@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/comment"
+	"github.com/oxynote/oxynote/server/core/internal/document/history"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
@@ -70,6 +72,13 @@ func prepDocumentActivityEntries(t *testing.T, db *DB, count int, fn func(int, *
 	}
 
 	return res
+}
+
+// editsBy keeps the content edit entries of the actor.
+func editsBy(entries []activity.Entry, actor activity.Actor) []activity.Entry {
+	return slices.DeleteFunc(slices.Clone(entries), func(e activity.Entry) bool {
+		return e.Type != activity.TypeContentEdited || e.Actor != actor
+	})
 }
 
 // fetchStoredDocumentActivityEntries reads the branch's entry rows as
@@ -228,9 +237,10 @@ func Test_agent_insertDocumentActivityEntries(t *testing.T) {
 
 func Test_agent_RecordDocumentContentEdit(t *testing.T) {
 	type tcase struct {
-		Doc     document.Document
-		Editors []activity.Actor
-		Err     error
+		Doc            document.Document
+		HistoryEntryID xid.ID
+		Editors        []activity.Actor
+		Err            error
 		// Check inspects the branch's entries, oldest first.
 		Check func(t *testing.T, entries []activity.Entry)
 	}
@@ -253,7 +263,7 @@ func Test_agent_RecordDocumentContentEdit(t *testing.T) {
 		t.Helper()
 
 		return prepDocumentActivityEntries(t, db, 1, func(_ int, e *activity.Entry) {
-			*e = activity.NewContentEdited(ed, doc, timeutil.Now().Add(-ago).Truncate(time.Microsecond))
+			*e = activity.NewContentEdited(ed, doc, xid.New(), timeutil.Now().Add(-ago).Truncate(time.Microsecond))
 		})[0]
 	}
 
@@ -280,13 +290,17 @@ func Test_agent_RecordDocumentContentEdit(t *testing.T) {
 		},
 		"First edit of an editor": func(t *testing.T, db *DB) tcase {
 			doc, alice, _ := prep(t, db)
+			historyEntryID := xid.New()
 
 			return tcase{
-				Doc:     doc,
-				Editors: []activity.Actor{alice},
+				Doc:            doc,
+				HistoryEntryID: historyEntryID,
+				Editors:        []activity.Actor{alice},
 				Check: func(t *testing.T, entries []activity.Entry) {
 					require.Len(t, entries, 1)
 					assert.Equal(t, alice, entries[0].Actor)
+					assert.Equal(t, activity.NewTarget(activity.TargetKindHistoryEntry, historyEntryID.String()), entries[0].Target)
+					assert.Equal(t, activity.Metadata{activity.MetaKeyFromHistoryEntryID: historyEntryID.String()}, entries[0].Metadata)
 					assert.Equal(t, activity.TypeContentEdited, entries[0].Type)
 					assert.Equal(t, activity.CategoryContent, entries[0].Category)
 					assert.Equal(t, doc.ID, entries[0].DocumentID)
@@ -295,16 +309,36 @@ func Test_agent_RecordDocumentContentEdit(t *testing.T) {
 			}
 		},
 		"Edit inside the window grows the open entry": func(t *testing.T, db *DB) tcase {
-			doc, alice, _ := prep(t, db)
+			doc, alice, bob := prep(t, db)
+			sibling := prepDocumentBranches(t, db, 1, nil)[0]
+			now := timeutil.Now().Truncate(time.Microsecond)
+
+			// only a merge into the same branch, made after the entry last
+			// grew, closes it. None of these do: a merge before it, a
+			// merge into another branch, the merge's entry on the branch
+			// it came from, and another editor's entry.
+			before := activity.NewBranchMerged(alice, *sibling, doc, xid.New())[1]
+			before.CreatedAt = now.Add(-20 * time.Minute)
+			before.UpdatedAt = before.CreatedAt
+			require.NoError(t, db.InsertDocumentActivityEntries(t.Context(), before))
+
 			open := prepEdit(t, db, doc, alice, 10*time.Minute)
+			require.NoError(t, db.InsertDocumentActivityEntries(t.Context(), activity.NewBranchMerged(alice, doc, *sibling, xid.New())...))
+			prepEdit(t, db, doc, bob, time.Minute)
+
+			historyEntryID := xid.New()
 
 			return tcase{
-				Doc:     doc,
-				Editors: []activity.Actor{alice},
+				Doc:            doc,
+				HistoryEntryID: historyEntryID,
+				Editors:        []activity.Actor{alice},
 				Check: func(t *testing.T, entries []activity.Entry) {
+					entries = editsBy(entries, alice)
 					require.Len(t, entries, 1)
 					assert.Equal(t, open.ID, entries[0].ID)
 					assert.Equal(t, open.CreatedAt, entries[0].CreatedAt)
+					assert.Equal(t, activity.NewTarget(activity.TargetKindHistoryEntry, historyEntryID.String()), entries[0].Target)
+					assert.Equal(t, open.Metadata, entries[0].Metadata)
 					assert.WithinDuration(t, timeutil.Now(), entries[0].UpdatedAt, time.Minute)
 				},
 			}
@@ -417,6 +451,40 @@ func Test_agent_RecordDocumentContentEdit(t *testing.T) {
 				},
 			}
 		},
+		"An entry stays closed after a merge on its branch": func(t *testing.T, db *DB) tcase {
+			doc, alice, _ := prep(t, db)
+			sibling := prepDocumentBranches(t, db, 1, nil)[0]
+			old := prepEdit(t, db, doc, alice, 10*time.Minute)
+			require.NoError(t, db.InsertDocumentActivityEntries(t.Context(), activity.NewBranchMerged(alice, *sibling, doc, xid.New())...))
+
+			return tcase{
+				Doc:     doc,
+				Editors: []activity.Actor{alice},
+				Check: func(t *testing.T, entries []activity.Entry) {
+					entries = editsBy(entries, alice)
+					require.Len(t, entries, 2)
+					assert.Equal(t, old, entries[0])
+				},
+			}
+		},
+		"An entry without a history link stays closed": func(t *testing.T, db *DB) tcase {
+			doc, alice, _ := prep(t, db)
+			old := prepDocumentActivityEntries(t, db, 1, func(_ int, e *activity.Entry) {
+				*e = activity.NewContentEdited(alice, doc, xid.New(), timeutil.Now().Add(-10*time.Minute).Truncate(time.Microsecond))
+				e.Target = activity.Target{}
+				e.Metadata = activity.Metadata{}
+			})[0]
+
+			return tcase{
+				Doc:     doc,
+				Editors: []activity.Actor{alice},
+				Check: func(t *testing.T, entries []activity.Entry) {
+					require.Len(t, entries, 2)
+					assert.Equal(t, old, entries[0])
+					assert.Equal(t, activity.TargetKindHistoryEntry, entries[1].Target.Kind.V)
+				},
+			}
+		},
 		"Another type of entry stays closed": func(t *testing.T, db *DB) tcase {
 			doc, alice, _ := prep(t, db)
 			other := prepDocumentActivityEntries(t, db, 1, func(_ int, e *activity.Entry) {
@@ -445,7 +513,7 @@ func Test_agent_RecordDocumentContentEdit(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.RecordDocumentContentEdit(t.Context(), c.Doc, c.Editors)
+			err := db.RecordDocumentContentEdit(t.Context(), c.Doc, c.HistoryEntryID, c.Editors)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -811,21 +879,40 @@ func Test_agent_attachDocumentActivitySubjects(t *testing.T) {
 			}
 		},
 		"Successful attach": func(t *testing.T, db *DB) tcase {
-			r := prepDocumentCommentReplies(t, db, 1, nil)[0]
+			c := prepDocumentComments(t, db, 1, nil)[0]
+			r := prepDocumentCommentReplies(t, db, 1, func(_ int, r *comment.Reply) {
+				r.CommentID = c.ID
+				r.OrganizationID = c.OrganizationID
+			})[0]
 			rev := fetchFirstDocumentCommentRevision(t, db, r.CommentID)
 			replyRev := fetchFirstDocumentCommentReplyRevision(t, db, r.ID)
+
+			doc, err := db.FetchDocumentByBranchID(t.Context(), c.BranchID, c.OrganizationID)
+			require.NoError(t, err)
+
+			s := prepHistoryEntries(t, db, doc, 2)
+			edited := activity.Entry{
+				Target:   activity.NewTarget(activity.TargetKindHistoryEntry, s[1].ID.String()),
+				Metadata: activity.Metadata{activity.MetaKeyFromHistoryEntryID: s[1].ID.String()},
+			}
 
 			res := []activity.Entry{
 				{Target: activity.NewTarget(activity.TargetKindCommentRevision, rev.ID.String())},
 				{Target: activity.NewTarget(activity.TargetKindReplyRevision, replyRev.ID.String())},
+				edited,
 			}
 			res[0].Subject = rev
 			res[1].Subject = replyRev
+			res[2].Subject = history.Range{
+				Before: null.StringFrom(s[0].ID.String()),
+				After:  null.StringFrom(s[1].ID.String()),
+			}
 
 			return tcase{
 				Entries: []activity.Entry{
 					{Target: activity.NewTarget(activity.TargetKindCommentRevision, rev.ID.String())},
 					{Target: activity.NewTarget(activity.TargetKindReplyRevision, replyRev.ID.String())},
+					edited,
 				},
 				OrganizationID: r.OrganizationID,
 				Result:         res,
@@ -848,6 +935,129 @@ func Test_agent_attachDocumentActivitySubjects(t *testing.T) {
 			}
 
 			err := db.attachDocumentActivitySubjects(ctx, c.Entries, c.OrganizationID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, c.Entries)
+		})
+	}
+}
+
+func Test_agent_attachDocumentActivityHistoryRanges(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		Entries          []activity.Entry
+		OrganizationID   string
+		Result           []activity.Entry
+		Err              error
+	}
+
+	// prepTrace writes five snapshots S1 to S5 of one branch, oldest
+	// first, and entries that link to S1 alone, S2 to S3, S2 alone, S4
+	// alone and S5 alone. A trimmed trace has lost S1.
+	prepTrace := func(t *testing.T, db *DB, trimmed bool) ([]history.Entry, []activity.Entry, string) {
+		t.Helper()
+
+		branch := prepDocumentBranches(t, db, 1, nil)[0]
+		s := prepHistoryEntries(t, db, branch, 5)
+
+		if trimmed {
+			_, err := db.sql.ExecContext(t.Context(), "DELETE FROM document_branch_history_entries WHERE id = $1", s[0].ID)
+			require.NoError(t, err)
+		}
+
+		link := func(first, last history.Entry) activity.Entry {
+			return activity.Entry{
+				Target:   activity.NewTarget(activity.TargetKindHistoryEntry, last.ID.String()),
+				Metadata: activity.Metadata{activity.MetaKeyFromHistoryEntryID: first.ID.String()},
+			}
+		}
+
+		return s, []activity.Entry{
+			link(s[0], s[0]),
+			link(s[1], s[2]),
+			link(s[1], s[1]),
+			link(s[3], s[3]),
+			link(s[4], s[4]),
+		}, branch.OrganizationID
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Error returned by the predecessor read": func(t *testing.T, db *DB) tcase {
+			_, entries, orgID := prepTrace(t, db, false)
+
+			return tcase{
+				CancelledContext: true,
+				Entries:          entries,
+				OrganizationID:   orgID,
+				Err:              assert.AnError,
+			}
+		},
+		"Entries without a history entry target": func(t *testing.T, db *DB) tcase {
+			entries := []activity.Entry{
+				{Type: activity.TypeDocumentCreated},
+				{Target: activity.NewTarget(activity.TargetKindBranch, xid.New().String())},
+			}
+
+			return tcase{
+				CancelledContext: true,
+				Entries:          entries,
+				OrganizationID:   prepOrganizations(t, db, 1)[0],
+				Result:           entries,
+			}
+		},
+		"History entry targets load the snapshots around the change": func(t *testing.T, db *DB) tcase {
+			s, entries, orgID := prepTrace(t, db, false)
+
+			res := slices.Clone(entries)
+			res[0].Subject = history.Range{After: null.StringFrom(s[0].ID.String())}
+			res[1].Subject = history.Range{Before: null.StringFrom(s[0].ID.String()), After: null.StringFrom(s[2].ID.String())}
+			res[2].Subject = history.Range{Before: null.StringFrom(s[0].ID.String()), After: null.StringFrom(s[1].ID.String())}
+			res[3].Subject = history.Range{Before: null.StringFrom(s[2].ID.String()), After: null.StringFrom(s[3].ID.String())}
+			res[4].Subject = history.Range{Before: null.StringFrom(s[3].ID.String()), After: null.StringFrom(s[4].ID.String())}
+
+			return tcase{
+				Entries:        entries,
+				OrganizationID: orgID,
+				Result:         res,
+			}
+		},
+		"History entry targets leave trimmed snapshots null": func(t *testing.T, db *DB) tcase {
+			s, entries, orgID := prepTrace(t, db, true)
+
+			res := slices.Clone(entries)
+			res[0].Subject = history.Range{}
+			res[1].Subject = history.Range{After: null.StringFrom(s[2].ID.String())}
+			res[2].Subject = history.Range{After: null.StringFrom(s[1].ID.String())}
+			res[3].Subject = history.Range{Before: null.StringFrom(s[2].ID.String()), After: null.StringFrom(s[3].ID.String())}
+			res[4].Subject = history.Range{Before: null.StringFrom(s[3].ID.String()), After: null.StringFrom(s[4].ID.String())}
+
+			return tcase{
+				Entries:        entries,
+				OrganizationID: orgID,
+				Result:         res,
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			err := db.attachDocumentActivityHistoryRanges(ctx, c.Entries, c.OrganizationID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

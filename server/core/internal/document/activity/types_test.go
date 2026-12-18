@@ -112,18 +112,19 @@ func Test_NewContentEdited(t *testing.T) {
 		OrganizationID: "org1",
 	}
 	at := timeutil.Now().Truncate(time.Second)
+	historyEntryID := xid.New()
 
-	e := NewContentEdited(actor, doc, at)
+	e := NewContentEdited(actor, doc, historyEntryID, at)
 
 	assert.Equal(t, actor, e.Actor)
-	assert.Equal(t, Target{}, e.Target)
+	assert.Equal(t, NewTarget(TargetKindHistoryEntry, historyEntryID.String()), e.Target)
 	assert.False(t, e.ID.IsNil())
 	assert.Equal(t, "org1", e.OrganizationID)
 	assert.Equal(t, doc.ID, e.DocumentID)
 	assert.Equal(t, doc.BranchID, e.BranchID)
 	assert.Equal(t, TypeContentEdited, e.Type)
 	assert.Equal(t, CategoryContent, e.Category)
-	assert.Equal(t, Metadata{}, e.Metadata)
+	assert.Equal(t, Metadata{MetaKeyFromHistoryEntryID: historyEntryID.String()}, e.Metadata)
 	assert.Equal(t, at, e.CreatedAt)
 	assert.Equal(t, at, e.UpdatedAt)
 }
@@ -216,6 +217,28 @@ func Test_newDocumentRenamed(t *testing.T) {
 	}, e), e)
 }
 
+func Test_newDocumentIconChanged(t *testing.T) {
+	t.Parallel()
+
+	actor := UserActor("user1")
+	before := testDoc()
+	before.Icon = "lucide:file"
+	after := before
+	after.Icon = "lucide:book"
+
+	e := newDocumentIconChanged(actor, before, after)
+
+	assert.Equal(t, stamped(t, Entry{
+		OrganizationID: "org1",
+		DocumentID:     after.ID,
+		BranchID:       after.BranchID,
+		Actor:          actor,
+		Type:           TypeDocumentIconChanged,
+		Category:       CategoryDocument,
+		Metadata:       Metadata{MetaKeyFrom: "lucide:file", MetaKeyTo: "lucide:book"},
+	}, e), e)
+}
+
 func Test_NewPersistActivity(t *testing.T) {
 	before := testDoc()
 	before.DocumentName = "Doc"
@@ -233,6 +256,12 @@ func Test_NewPersistActivity(t *testing.T) {
 	both := edited
 	both.DocumentName = "Renamed"
 
+	iconChanged := before
+	iconChanged.Icon = "lucide:book"
+
+	retitled := renamed
+	retitled.Icon = "lucide:book"
+
 	user1 := document.Editor{UserID: "user1", Kind: "user"}
 	mcp2 := document.Editor{UserID: "user2", Kind: "mcp", ClientID: null.StringFrom("client1")}
 	editors := []document.Editor{user1, mcp2}
@@ -242,7 +271,7 @@ func Test_NewPersistActivity(t *testing.T) {
 		Input   document.UpdateInput
 		Editors []Actor
 		Types   []Type
-		Renamer Actor
+		Actors  []Actor
 	}{
 		"System persist": {
 			After: both,
@@ -262,20 +291,40 @@ func Test_NewPersistActivity(t *testing.T) {
 			Editors: []Actor{UserActor("user1"), MCPActor("user2", "client1")},
 		},
 		"Rename with no editors": {
-			After:   renamed,
-			Input:   document.UpdateInput{Renamer: null.ValueFrom(user1)},
-			Types:   []Type{TypeDocumentRenamed},
-			Renamer: UserActor("user1"),
+			After:  renamed,
+			Input:  document.UpdateInput{Renamer: null.ValueFrom(user1)},
+			Types:  []Type{TypeDocumentRenamed},
+			Actors: []Actor{UserActor("user1")},
 		},
 		"Rename by one while another edits": {
 			After:   both,
 			Input:   document.UpdateInput{Editors: []document.Editor{mcp2}, Renamer: null.ValueFrom(user1)},
 			Editors: []Actor{MCPActor("user2", "client1")},
 			Types:   []Type{TypeDocumentRenamed},
-			Renamer: UserActor("user1"),
+			Actors:  []Actor{UserActor("user1")},
 		},
 		"Rename with no renamer": {
 			After: renamed,
+			Input: document.UpdateInput{Editors: editors},
+		},
+		"Icon change": {
+			After:  iconChanged,
+			Input:  document.UpdateInput{IconChanger: null.ValueFrom(mcp2)},
+			Types:  []Type{TypeDocumentIconChanged},
+			Actors: []Actor{MCPActor("user2", "client1")},
+		},
+		"Rename by one and icon change by another": {
+			After:  retitled,
+			Input:  document.UpdateInput{Renamer: null.ValueFrom(user1), IconChanger: null.ValueFrom(mcp2)},
+			Types:  []Type{TypeDocumentRenamed, TypeDocumentIconChanged},
+			Actors: []Actor{UserActor("user1"), MCPActor("user2", "client1")},
+		},
+		"Icon changer with an unchanged icon": {
+			After: before,
+			Input: document.UpdateInput{IconChanger: null.ValueFrom(mcp2)},
+		},
+		"Icon change with no changer": {
+			After: iconChanged,
 			Input: document.UpdateInput{Editors: editors},
 		},
 	}
@@ -291,7 +340,7 @@ func Test_NewPersistActivity(t *testing.T) {
 
 			for i, e := range entries {
 				assert.Equal(t, c.Types[i], e.Type)
-				assert.Equal(t, c.Renamer, e.Actor)
+				assert.Equal(t, c.Actors[i], e.Actor)
 			}
 		})
 	}
@@ -358,13 +407,28 @@ func Test_NewBranchMerged(t *testing.T) {
 	target := source
 	target.BranchID = xid.New()
 
-	entries := NewBranchMerged(UserActor("user1"), source, target)
+	historyEntryID := xid.New()
+
+	entries := NewBranchMerged(UserActor("user1"), source, target, historyEntryID)
+
+	branches := Metadata{
+		MetaKeyFromBranchID: source.BranchID.String(),
+		MetaKeyToBranchID:   target.BranchID.String(),
+	}
 
 	require.Len(t, entries, 2)
 	assert.Equal(t, TypeBranchMerged, entries[0].Type)
 	assert.Equal(t, source.BranchID, entries[0].BranchID)
+	assert.Equal(t, NewTarget(TargetKindBranch, target.BranchID.String()), entries[0].Target)
+	assert.Equal(t, branches, entries[0].Metadata)
 	assert.Equal(t, TypeBranchMerged, entries[1].Type)
 	assert.Equal(t, target.BranchID, entries[1].BranchID)
+	assert.Equal(t, NewTarget(TargetKindHistoryEntry, historyEntryID.String()), entries[1].Target)
+	assert.Equal(t, Metadata{
+		MetaKeyFromBranchID:       source.BranchID.String(),
+		MetaKeyToBranchID:         target.BranchID.String(),
+		MetaKeyFromHistoryEntryID: historyEntryID.String(),
+	}, entries[1].Metadata)
 }
 
 func Test_NewBranchUpdated(t *testing.T) {

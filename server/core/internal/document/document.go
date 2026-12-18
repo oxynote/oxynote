@@ -431,6 +431,10 @@ type UpdateInput struct {
 	// did.
 	Renamer null.Value[Editor] `json:"renamer"`
 
+	// IconChanger specifies who changed the icon in this update, if
+	// anyone did.
+	IconChanger null.Value[Editor] `json:"iconChanger"`
+
 	// RawContent is the raw content of the document, typically in
 	// a text format.
 	RawContent []byte `json:"rawContent"`

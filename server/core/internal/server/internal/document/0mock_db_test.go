@@ -138,10 +138,10 @@ var _ DB = &DBMock{}
 //			PromoteBranchApprovalsFunc: func(ctx context.Context, fromBranchID xid.ID, toBranchID xid.ID, organizationID string) error {
 //				panic("mock out the PromoteBranchApprovals method")
 //			},
-//			RecordDocumentBranchHistoryEntryFunc: func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) error {
+//			RecordDocumentBranchHistoryEntryFunc: func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) (xid.ID, error) {
 //				panic("mock out the RecordDocumentBranchHistoryEntry method")
 //			},
-//			RecordDocumentContentEditFunc: func(ctx context.Context, doc documentCore.Document, editors []activity.Actor) error {
+//			RecordDocumentContentEditFunc: func(ctx context.Context, doc documentCore.Document, historyEntryID xid.ID, editors []activity.Actor) error {
 //				panic("mock out the RecordDocumentContentEdit method")
 //			},
 //			RecordDocumentTagChangeFunc: func(ctx context.Context, actor activity.Actor, tp activity.Type, doc documentCore.Document, tagID xid.ID) error {
@@ -287,10 +287,10 @@ type DBMock struct {
 	PromoteBranchApprovalsFunc func(ctx context.Context, fromBranchID xid.ID, toBranchID xid.ID, organizationID string) error
 
 	// RecordDocumentBranchHistoryEntryFunc mocks the RecordDocumentBranchHistoryEntry method.
-	RecordDocumentBranchHistoryEntryFunc func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) error
+	RecordDocumentBranchHistoryEntryFunc func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) (xid.ID, error)
 
 	// RecordDocumentContentEditFunc mocks the RecordDocumentContentEdit method.
-	RecordDocumentContentEditFunc func(ctx context.Context, doc documentCore.Document, editors []activity.Actor) error
+	RecordDocumentContentEditFunc func(ctx context.Context, doc documentCore.Document, historyEntryID xid.ID, editors []activity.Actor) error
 
 	// RecordDocumentTagChangeFunc mocks the RecordDocumentTagChange method.
 	RecordDocumentTagChangeFunc func(ctx context.Context, actor activity.Actor, tp activity.Type, doc documentCore.Document, tagID xid.ID) error
@@ -658,6 +658,8 @@ type DBMock struct {
 			Ctx context.Context
 			// Doc is the doc argument value.
 			Doc documentCore.Document
+			// HistoryEntryID is the historyEntryID argument value.
+			HistoryEntryID xid.ID
 			// Editors is the editors argument value.
 			Editors []activity.Actor
 		}
@@ -2361,7 +2363,7 @@ func (mock *DBMock) PromoteBranchApprovalsCalls() []struct {
 }
 
 // RecordDocumentBranchHistoryEntry calls RecordDocumentBranchHistoryEntryFunc.
-func (mock *DBMock) RecordDocumentBranchHistoryEntry(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) error {
+func (mock *DBMock) RecordDocumentBranchHistoryEntry(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) (xid.ID, error) {
 	callInfo := struct {
 		Ctx            context.Context
 		BranchID       xid.ID
@@ -2380,9 +2382,10 @@ func (mock *DBMock) RecordDocumentBranchHistoryEntry(ctx context.Context, branch
 	mock.lockRecordDocumentBranchHistoryEntry.Unlock()
 	if mock.RecordDocumentBranchHistoryEntryFunc == nil {
 		var (
+			iDOut  xid.ID
 			errOut error
 		)
-		return errOut
+		return iDOut, errOut
 	}
 	return mock.RecordDocumentBranchHistoryEntryFunc(ctx, branchID, organizationID, by, boundary)
 }
@@ -2412,15 +2415,17 @@ func (mock *DBMock) RecordDocumentBranchHistoryEntryCalls() []struct {
 }
 
 // RecordDocumentContentEdit calls RecordDocumentContentEditFunc.
-func (mock *DBMock) RecordDocumentContentEdit(ctx context.Context, doc documentCore.Document, editors []activity.Actor) error {
+func (mock *DBMock) RecordDocumentContentEdit(ctx context.Context, doc documentCore.Document, historyEntryID xid.ID, editors []activity.Actor) error {
 	callInfo := struct {
-		Ctx     context.Context
-		Doc     documentCore.Document
-		Editors []activity.Actor
+		Ctx            context.Context
+		Doc            documentCore.Document
+		HistoryEntryID xid.ID
+		Editors        []activity.Actor
 	}{
-		Ctx:     ctx,
-		Doc:     doc,
-		Editors: editors,
+		Ctx:            ctx,
+		Doc:            doc,
+		HistoryEntryID: historyEntryID,
+		Editors:        editors,
 	}
 	mock.lockRecordDocumentContentEdit.Lock()
 	mock.calls.RecordDocumentContentEdit = append(mock.calls.RecordDocumentContentEdit, callInfo)
@@ -2431,7 +2436,7 @@ func (mock *DBMock) RecordDocumentContentEdit(ctx context.Context, doc documentC
 		)
 		return errOut
 	}
-	return mock.RecordDocumentContentEditFunc(ctx, doc, editors)
+	return mock.RecordDocumentContentEditFunc(ctx, doc, historyEntryID, editors)
 }
 
 // RecordDocumentContentEditCalls gets all the calls that were made to RecordDocumentContentEdit.
@@ -2439,14 +2444,16 @@ func (mock *DBMock) RecordDocumentContentEdit(ctx context.Context, doc documentC
 //
 //	len(mockedDB.RecordDocumentContentEditCalls())
 func (mock *DBMock) RecordDocumentContentEditCalls() []struct {
-	Ctx     context.Context
-	Doc     documentCore.Document
-	Editors []activity.Actor
+	Ctx            context.Context
+	Doc            documentCore.Document
+	HistoryEntryID xid.ID
+	Editors        []activity.Actor
 } {
 	var calls []struct {
-		Ctx     context.Context
-		Doc     documentCore.Document
-		Editors []activity.Actor
+		Ctx            context.Context
+		Doc            documentCore.Document
+		HistoryEntryID xid.ID
+		Editors        []activity.Actor
 	}
 	mock.lockRecordDocumentContentEdit.RLock()
 	calls = mock.calls.RecordDocumentContentEdit

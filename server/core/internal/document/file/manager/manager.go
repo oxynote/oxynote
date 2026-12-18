@@ -232,7 +232,7 @@ type DB interface {
 	DeleteDocumentFile(ctx context.Context, id string) error
 
 	// DeleteExpiredDocumentBranchHistoryEntries should remove history
-	// entries created before the given time, except the newest entry of
+	// entries created before the given time, except the newest of them on
 	// each branch.
 	DeleteExpiredDocumentBranchHistoryEntries(ctx context.Context, before time.Time) error
 }

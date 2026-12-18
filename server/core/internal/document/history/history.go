@@ -97,6 +97,18 @@ func (e Entry) Sum() (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
+// Range is the pair of snapshots on each side of a change. Snapshots are
+// shared by everyone who edits the branch, so a range can also hold other
+// people's edits from the same period. A side is null when no such
+// snapshot is kept.
+type Range struct {
+	// Before specifies the snapshot the change started from.
+	Before null.String `json:"before"`
+
+	// After specifies the newest snapshot that holds the change.
+	After null.String `json:"after"`
+}
+
 // Hook is what it takes to re-create a hook: its type, the block it is
 // anchored to and its settings. Watcher state is not part of it.
 type Hook struct {

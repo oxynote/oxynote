@@ -385,6 +385,7 @@ func (s *Server) router() chi.Router { //nolint:maintidx // a flat route table g
 				sssr.Get("/", s.handlers.document.FetchDocumentBranches)
 				sssr.Route("/{branchId}", func(ssssr chi.Router) {
 					ssssr.Get("/activity", s.handlers.activity.FetchDocumentActivity)
+					ssssr.Get("/history/{historyEntryId}", s.handlers.history.FetchDocumentHistoryEntry)
 					ssssr.Put("/review-approve", s.handlers.document.UpdateBranchReviewApproval)
 					ssssr.Get("/views", s.handlers.document.FetchDocumentBranchViews)
 					ssssr.Post("/views", s.handlers.document.RecordDocumentBranchView)

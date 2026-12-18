@@ -32,7 +32,8 @@ reads it and its hooks, in the transaction that wrote the change.
   aggregates, written after `CopyHooks` so it lists the copies.
 - Entries pin the files they reference, so the `DB_*HISTORY*` limits
   decide how long a removed image survives. Retention keeps each branch's
-  newest entry.
+  newest entry past the limit, because it is the state the oldest kept
+  change started from.
 
 ## Activity
 

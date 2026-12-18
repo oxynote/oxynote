@@ -10,6 +10,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
+	"github.com/oxynote/oxynote/server/core/internal/document/history"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
 	"github.com/rs/xid"
@@ -25,10 +26,12 @@ func (a *agent) InsertDocumentActivityEntries(ctx context.Context, entries ...ac
 }
 
 // RecordDocumentContentEdit grows each editor's open content edit entry
-// on the branch, or opens one when the editor has none.
+// on the branch up to the given history entry, or opens one there when
+// the editor has none.
 func (a *agent) RecordDocumentContentEdit(
 	ctx context.Context,
 	doc document.Document,
+	historyEntryID xid.ID,
 	editors []activity.Actor,
 ) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
@@ -51,7 +54,7 @@ func (a *agent) RecordDocumentContentEdit(
 
 		for _, ed := range editors {
 			open := a.builder.Select("id").
-				From("document_activity_entries").
+				From("document_activity_entries e").
 				Where(sq.Eq{
 					"fk_organization_id": doc.OrganizationID,
 					"fk_branch_id":       doc.BranchID,
@@ -59,8 +62,18 @@ func (a *agent) RecordDocumentContentEdit(
 					"actor_kind":         ed.Kind,
 					"fk_actor_id":        ed.UserID,
 					"actor_client_id":    ed.ClientID,
+					"target_kind":        activity.TargetKindHistoryEntry,
 				}).
 				Where(sq.Gt{"created_at": now.Add(-_contentEditWindow)}).
+				// a merge since the entry last grew closes it, so its range
+				// never holds the merged content.
+				Where(`NOT EXISTS (
+					SELECT 1 FROM document_activity_entries m
+					WHERE m.fk_branch_id = e.fk_branch_id
+					AND m.type = ?
+					AND m.target_kind = ?
+					AND m.created_at > e.updated_at
+				)`, activity.TypeBranchMerged, activity.TargetKindHistoryEntry).
 				OrderBy("created_at DESC", "id DESC").
 				Limit(1).
 				Prefix("id = (").
@@ -68,6 +81,7 @@ func (a *agent) RecordDocumentContentEdit(
 
 			q, args = a.builder.Update("document_activity_entries").
 				Set("updated_at", now).
+				Set("target_id", historyEntryID).
 				Where(open).
 				MustSql()
 
@@ -85,7 +99,7 @@ func (a *agent) RecordDocumentContentEdit(
 				continue
 			}
 
-			if err = a.insertDocumentActivityEntries(ctx, tx, activity.NewContentEdited(ed, doc, now)); err != nil {
+			if err = a.insertDocumentActivityEntries(ctx, tx, activity.NewContentEdited(ed, doc, historyEntryID, now)); err != nil {
 				return err
 			}
 		}
@@ -239,6 +253,48 @@ func (a *agent) attachDocumentActivitySubjects(ctx context.Context, entries []ac
 		entries[i].Subject = subjects[entries[i].Target]
 	}
 
+	return a.attachDocumentActivityHistoryRanges(ctx, entries, organizationID)
+}
+
+// attachDocumentActivityHistoryRanges sets the history range of each
+// entry that points at a history entry. Entries can share that target
+// but start from different history entries, so the range is built per
+// entry.
+func (a *agent) attachDocumentActivityHistoryRanges(ctx context.Context, entries []activity.Entry, organizationID string) error {
+	var ids []string
+
+	for _, e := range entries {
+		if e.Target.Kind.V == activity.TargetKindHistoryEntry {
+			from, _ := e.Metadata[activity.MetaKeyFromHistoryEntryID].(string)
+			ids = append(ids, e.Target.ID.String, from)
+		}
+	}
+
+	if len(ids) == 0 {
+		return nil
+	}
+
+	prevs, err := a.fetchDocumentBranchHistoryPredecessors(ctx, ids, organizationID)
+	if err != nil {
+		return err
+	}
+
+	for i, e := range entries {
+		if e.Target.Kind.V != activity.TargetKindHistoryEntry {
+			continue
+		}
+
+		var rng history.Range
+
+		if _, ok := prevs[e.Target.ID.String]; ok {
+			rng.After = e.Target.ID
+		}
+
+		from, _ := e.Metadata[activity.MetaKeyFromHistoryEntryID].(string)
+		rng.Before = prevs[from]
+		entries[i].Subject = rng
+	}
+
 	return nil
 }
 
@@ -275,9 +331,11 @@ func (a *agent) fetchDocumentActivitySubjects(
 		activity.TargetKindBranch,
 		activity.TargetKindUser,
 		activity.TargetKindHook,
-		activity.TargetKindTag:
+		activity.TargetKindTag,
+		activity.TargetKindHistoryEntry:
 		// the client already lists these, so the entry carries only the
-		// id.
+		// id. A history entry's range depends on the entry, so
+		// attachDocumentActivityHistoryRanges sets it.
 	}
 
 	return res, nil

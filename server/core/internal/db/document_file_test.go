@@ -350,6 +350,9 @@ func Test_agent_DeleteExpiredDocumentBranchHistoryEntries(t *testing.T) {
 		Rows map[xid.ID]int
 		// Newest maps each branch to its newest entry afterwards.
 		Newest map[xid.ID]xid.ID
+		// Kept lists the expired entries that stay, all of one organization.
+		Kept           []history.Entry
+		OrganizationID string
 	}
 
 	cc := map[string]func(*testing.T, *DB) tcase{
@@ -363,14 +366,28 @@ func Test_agent_DeleteExpiredDocumentBranchHistoryEntries(t *testing.T) {
 				Newest: map[xid.ID]xid.ID{doc.BranchID: entries[3].ID},
 			}
 		},
-		"Expired entries go": func(t *testing.T, db *DB) tcase {
+		"Expired entries go except the newest of them": func(t *testing.T, db *DB) tcase {
 			doc := prepDocuments(t, db, 1, nil)[0]
 			entries := prepHistoryEntries(t, db, doc, 4)
 
 			return tcase{
-				Before: entries[2].CreatedAt,
-				Rows:   map[xid.ID]int{doc.BranchID: 2},
-				Newest: map[xid.ID]xid.ID{doc.BranchID: entries[3].ID},
+				Before:         entries[2].CreatedAt,
+				Rows:           map[xid.ID]int{doc.BranchID: 3},
+				Newest:         map[xid.ID]xid.ID{doc.BranchID: entries[3].ID},
+				Kept:           []history.Entry{entries[1]},
+				OrganizationID: doc.OrganizationID,
+			}
+		},
+		"Entry an idle branch is edited from stays": func(t *testing.T, db *DB) tcase {
+			doc := prepDocuments(t, db, 1, nil)[0]
+			entries := prepHistoryEntries(t, db, doc, 2)
+
+			return tcase{
+				Before:         entries[0].CreatedAt.Add(time.Minute),
+				Rows:           map[xid.ID]int{doc.BranchID: 2},
+				Newest:         map[xid.ID]xid.ID{doc.BranchID: entries[1].ID},
+				Kept:           []history.Entry{entries[0]},
+				OrganizationID: doc.OrganizationID,
 			}
 		},
 		"Newest entry of each branch stays": func(t *testing.T, db *DB) tcase {
@@ -410,6 +427,11 @@ func Test_agent_DeleteExpiredDocumentBranchHistoryEntries(t *testing.T) {
 				require.NoError(t, err)
 				require.NotNil(t, newest)
 				assert.Equal(t, id, newest.ID)
+			}
+
+			for _, e := range c.Kept {
+				_, err := db.FetchDocumentBranchHistoryEntry(t.Context(), e.ID, e.BranchID, c.OrganizationID)
+				assert.NoError(t, err)
 			}
 		})
 	}

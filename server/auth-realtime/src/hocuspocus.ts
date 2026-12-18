@@ -338,6 +338,10 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 	// the newest of them.
 	const documentRenamers = new Map<string, Editor>()
 
+	// who changed each open document's icon since its last persist, the
+	// newest of them.
+	const documentIconChangers = new Map<string, Editor>()
+
 	// what each change to an open document touched, by the origin it
 	// arrived under. Hocuspocus gives every message it applies and every
 	// direct transaction an origin of its own, and hands it back to
@@ -642,6 +646,10 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 				documentRenamers.set(documentName, editor)
 			}
 
+			if (change.icon) {
+				documentIconChangers.set(documentName, editor)
+			}
+
 			return Promise.resolve()
 		},
 
@@ -711,6 +719,7 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 							authors: [],
 							editors: [],
 							renamer: null,
+							iconChanger: null,
 							rawContent: encodeState(
 								ydoc,
 							),
@@ -748,6 +757,11 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 				documentRenamers.get(data.documentName) ?? null
 			documentRenamers.delete(data.documentName)
 
+			const iconChanger =
+				documentIconChangers.get(data.documentName) ??
+				null
+			documentIconChangers.delete(data.documentName)
+
 			// nothing but core changed the document, so the persist
 			// carries core's own permission and a protected branch
 			// accepts it. One edit in the window is enough to make
@@ -777,6 +791,7 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 					authors,
 					editors,
 					renamer,
+					iconChanger,
 					rawContent: encodeState(data.document),
 					system,
 				}
