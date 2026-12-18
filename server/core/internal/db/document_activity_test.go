@@ -74,6 +74,13 @@ func prepDocumentActivityEntries(t *testing.T, db *DB, count int, fn func(int, *
 	return res
 }
 
+// editsBy keeps the content edit entries of the actor.
+func editsBy(entries []activity.Entry, actor activity.Actor) []activity.Entry {
+	return slices.DeleteFunc(slices.Clone(entries), func(e activity.Entry) bool {
+		return e.Type != activity.TypeContentEdited || e.Actor != actor
+	})
+}
+
 // fetchStoredDocumentActivityEntries reads the branch's entry rows as
 // stored, oldest first.
 func fetchStoredDocumentActivityEntries(t *testing.T, db *DB, organizationID string, branchID xid.ID) []activity.Entry {
@@ -302,28 +309,31 @@ func Test_agent_RecordDocumentContentEdit(t *testing.T) {
 			}
 		},
 		"Edit inside the window grows the open entry": func(t *testing.T, db *DB) tcase {
-			doc, alice, _ := prep(t, db)
+			doc, alice, bob := prep(t, db)
+			sibling := prepDocumentBranches(t, db, 1, nil)[0]
 			now := timeutil.Now().Truncate(time.Microsecond)
 
-			// only a boundary on the same branch, written after the entry
-			// last grew, closes it. These three do not.
-			insertHistoryEntry(t, db, history.NewEntry(doc, now.Add(-20*time.Minute), null.String{}, history.Hooks{}, true))
+			// only a merge into the same branch, made after the entry last
+			// grew, closes it. None of these do: a merge before it, a
+			// merge into another branch, the merge's entry on the branch
+			// it came from, and another editor's entry.
+			before := activity.NewBranchMerged(alice, *sibling, doc, xid.New())[1]
+			before.CreatedAt = now.Add(-20 * time.Minute)
+			before.UpdatedAt = before.CreatedAt
+			require.NoError(t, db.InsertDocumentActivityEntries(t.Context(), before))
 
 			open := prepEdit(t, db, doc, alice, 10*time.Minute)
-			sibling := prepDocumentBranches(t, db, 1, nil)[0]
-			insertHistoryEntry(t, db, history.NewEntry(*sibling, now.Add(-time.Minute), null.String{}, history.Hooks{}, true))
+			require.NoError(t, db.InsertDocumentActivityEntries(t.Context(), activity.NewBranchMerged(alice, doc, *sibling, xid.New())...))
+			prepEdit(t, db, doc, bob, time.Minute)
 
-			renamed := doc
-			renamed.DocumentName = "Renamed"
-			ordinary := history.NewEntry(renamed, now.Add(-time.Minute), null.String{}, history.Hooks{}, false)
-			insertHistoryEntry(t, db, ordinary)
-			historyEntryID := ordinary.ID
+			historyEntryID := xid.New()
 
 			return tcase{
 				Doc:            doc,
 				HistoryEntryID: historyEntryID,
 				Editors:        []activity.Actor{alice},
 				Check: func(t *testing.T, entries []activity.Entry) {
+					entries = editsBy(entries, alice)
 					require.Len(t, entries, 1)
 					assert.Equal(t, open.ID, entries[0].ID)
 					assert.Equal(t, open.CreatedAt, entries[0].CreatedAt)
@@ -443,14 +453,15 @@ func Test_agent_RecordDocumentContentEdit(t *testing.T) {
 		},
 		"An entry stays closed after a merge on its branch": func(t *testing.T, db *DB) tcase {
 			doc, alice, _ := prep(t, db)
+			sibling := prepDocumentBranches(t, db, 1, nil)[0]
 			old := prepEdit(t, db, doc, alice, 10*time.Minute)
-			_, err := db.RecordDocumentBranchHistoryEntry(t.Context(), doc.BranchID, doc.OrganizationID, null.String{}, true)
-			require.NoError(t, err)
+			require.NoError(t, db.InsertDocumentActivityEntries(t.Context(), activity.NewBranchMerged(alice, *sibling, doc, xid.New())...))
 
 			return tcase{
 				Doc:     doc,
 				Editors: []activity.Actor{alice},
 				Check: func(t *testing.T, entries []activity.Entry) {
+					entries = editsBy(entries, alice)
 					require.Len(t, entries, 2)
 					assert.Equal(t, old, entries[0])
 				},

@@ -68,11 +68,12 @@ func (a *agent) RecordDocumentContentEdit(
 				// a merge since the entry last grew closes it, so its range
 				// never holds the merged content.
 				Where(`NOT EXISTS (
-					SELECT 1 FROM document_branch_history_entries h
-					WHERE h.fk_branch_id = e.fk_branch_id
-					AND h.boundary
-					AND h.created_at > e.updated_at
-				)`).
+					SELECT 1 FROM document_activity_entries m
+					WHERE m.fk_branch_id = e.fk_branch_id
+					AND m.type = ?
+					AND m.target_kind = ?
+					AND m.created_at > e.updated_at
+				)`, activity.TypeBranchMerged, activity.TargetKindHistoryEntry).
 				OrderBy("created_at DESC", "id DESC").
 				Limit(1).
 				Prefix("id = (").
