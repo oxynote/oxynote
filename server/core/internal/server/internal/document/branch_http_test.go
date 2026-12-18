@@ -159,7 +159,7 @@ func Test_Handler_FetchDocumentBranchByIDUnsafe(t *testing.T) {
 }
 
 func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
-	validBody := `{"name":"Renamed","authors":["u1","u9"],"editors":[{"userId":"u1","kind":"user"},{"userId":"u9","kind":"mcp","clientId":"c1"}],"renamer":{"userId":"u9","kind":"mcp","clientId":"c1"}}`
+	validBody := `{"name":"Renamed","authors":["u1","u9"],"editors":[{"userId":"u1","kind":"user"},{"userId":"u9","kind":"mcp","clientId":"c1"}],"renamer":{"userId":"u9","kind":"mcp","clientId":"c1"},"icon":"mingcute:file-code-fill","iconChanger":{"userId":"u1","kind":"user"}}`
 	editBody := `{"name":"Doc","content":{"type":"doc","content":[{"type":"paragraph"}]},"authors":["u1","u9"],"editors":[{"userId":"u1","kind":"user"},{"userId":"u9","kind":"mcp","clientId":"c1"}]}`
 
 	// textDoc serves the stored document holding one line of text.
@@ -203,7 +203,8 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 		Editors []activity.Actor
 		// Entries is how many times the persist inserts its entries.
 		Entries int
-		// Renamed tells whether the entries record a rename.
+		// Renamed tells whether the entries record a rename and an icon
+		// change.
 		Renamed bool
 	}{
 		"Unchanged persist writes no history entry": {
@@ -231,8 +232,8 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 				},
 			},
 			Tx: &TxMock{
-				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) error {
-					return errors.New("boom")
+				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) (xid.ID, error) {
+					return xid.ID{}, errors.New("boom")
 				},
 			},
 			Body:                          validBody,
@@ -294,7 +295,11 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 					return storedDoc(), nil
 				},
 			},
-			Tx:                            &TxMock{},
+			Tx: &TxMock{
+				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) (xid.ID, error) {
+					return _historyEntryID, nil
+				},
+			},
 			Body:                          editBody,
 			RespCode:                      http.StatusOK,
 			Committed:                     1,
@@ -349,7 +354,10 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 				},
 			},
 			Tx: &TxMock{
-				RecordDocumentContentEditFunc: func(context.Context, documentCore.Document, []activity.Actor) error {
+				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) (xid.ID, error) {
+					return _historyEntryID, nil
+				},
+				RecordDocumentContentEditFunc: func(context.Context, documentCore.Document, xid.ID, []activity.Actor) error {
 					return errors.New("boom")
 				},
 			},
@@ -631,16 +639,20 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			if c.Edits > 0 {
 				assert.Equal(t, c.Editors, ed[0].Editors)
 				assert.Equal(t, _branchID, ed[0].Doc.BranchID)
+				assert.Equal(t, _historyEntryID, ed[0].HistoryEntryID)
 			}
 
 			ee := c.Tx.InsertDocumentActivityEntriesCalls()
 			require.Len(t, ee, c.Entries)
 
 			if c.Entries > 0 && c.Renamed {
-				require.Len(t, ee[0].Entries, 1)
+				require.Len(t, ee[0].Entries, 2)
 				assert.Equal(t, activity.TypeDocumentRenamed, ee[0].Entries[0].Type)
 				assert.Equal(t, activity.MCPActor("u9", "c1"), ee[0].Entries[0].Actor)
 				assert.Equal(t, activity.Metadata{activity.MetaKeyFrom: "Doc", activity.MetaKeyTo: "Renamed"}, ee[0].Entries[0].Metadata)
+				assert.Equal(t, activity.TypeDocumentIconChanged, ee[0].Entries[1].Type)
+				assert.Equal(t, activity.UserActor("u1"), ee[0].Entries[1].Actor)
+				assert.Equal(t, activity.Metadata{activity.MetaKeyFrom: "", activity.MetaKeyTo: "mingcute:file-code-fill"}, ee[0].Entries[1].Metadata)
 			}
 
 			if c.Entries > 0 && !c.Renamed {
@@ -702,8 +714,8 @@ func Test_Handler_MergeBranches(t *testing.T) {
 		"Error returned by Tx.RecordDocumentBranchHistoryEntry": {
 			DB: &DBMock{FetchDocumentByBranchIDFunc: fetchByBranch},
 			Tx: &TxMock{
-				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) error {
-					return errors.New("boom")
+				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) (xid.ID, error) {
+					return xid.ID{}, errors.New("boom")
 				},
 			},
 			Body:                             validBody,
@@ -973,6 +985,9 @@ func Test_Handler_MergeBranches(t *testing.T) {
 		"Successful merge": {
 			DB: &DBMock{FetchDocumentByBranchIDFunc: fetchByBranch},
 			Tx: &TxMock{
+				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) (xid.ID, error) {
+					return _historyEntryID, nil
+				},
 				FetchDocumentHooksByBranchIDFunc: func(context.Context, xid.ID, string) ([]hookCore.Hook, error) {
 					hk := storedHook()
 					hk.BranchID = null.ValueFrom(_branchID2)
@@ -1053,14 +1068,15 @@ func Test_Handler_MergeBranches(t *testing.T) {
 				assert.True(t, entry.Boundary)
 				assert.Equal(t, null.StringFrom("u1"), entry.By)
 
-				// each side of the merge records it, pointing at the other.
+				// each side of the merge records it. The source points at
+				// the target, the target at the merge's history entry.
 				ee := c.Tx.InsertDocumentActivityEntriesCalls()[0].Entries
 				require.Len(t, ee, 2)
 				assert.Equal(t, activity.TypeBranchMerged, ee[0].Type)
 				assert.Equal(t, _branchID2, ee[0].BranchID)
 				assert.Equal(t, activity.NewTarget(activity.TargetKindBranch, _branchID.String()), ee[0].Target)
 				assert.Equal(t, _branchID, ee[1].BranchID)
-				assert.Equal(t, activity.NewTarget(activity.TargetKindBranch, _branchID2.String()), ee[1].Target)
+				assert.Equal(t, activity.NewTarget(activity.TargetKindHistoryEntry, _historyEntryID.String()), ee[1].Target)
 
 				// the target's comments are soft-deleted.
 				deleted := c.Tx.DeleteDocumentCommentsByBranchIDCalls()[0]
@@ -1192,8 +1208,8 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 				},
 			},
 			Tx: &TxMock{
-				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) error {
-					return errors.New("boom")
+				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) (xid.ID, error) {
+					return xid.ID{}, errors.New("boom")
 				},
 			},
 			Body:                         validBody,

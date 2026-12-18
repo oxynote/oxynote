@@ -39,7 +39,7 @@ var _ Tx = &TxMock{}
 //			InsertDocumentActivityEntriesFunc: func(ctx context.Context, entries ...activity.Entry) error {
 //				panic("mock out the InsertDocumentActivityEntries method")
 //			},
-//			RecordDocumentBranchHistoryEntryFunc: func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) error {
+//			RecordDocumentBranchHistoryEntryFunc: func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) (xid.ID, error) {
 //				panic("mock out the RecordDocumentBranchHistoryEntry method")
 //			},
 //			RecordDocumentTagChangeFunc: func(ctx context.Context, actor activity.Actor, tp activity.Type, doc document.Document, tagID xid.ID) error {
@@ -77,7 +77,7 @@ type TxMock struct {
 	InsertDocumentActivityEntriesFunc func(ctx context.Context, entries ...activity.Entry) error
 
 	// RecordDocumentBranchHistoryEntryFunc mocks the RecordDocumentBranchHistoryEntry method.
-	RecordDocumentBranchHistoryEntryFunc func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) error
+	RecordDocumentBranchHistoryEntryFunc func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) (xid.ID, error)
 
 	// RecordDocumentTagChangeFunc mocks the RecordDocumentTagChange method.
 	RecordDocumentTagChangeFunc func(ctx context.Context, actor activity.Actor, tp activity.Type, doc document.Document, tagID xid.ID) error
@@ -401,7 +401,7 @@ func (mock *TxMock) InsertDocumentActivityEntriesCalls() []struct {
 }
 
 // RecordDocumentBranchHistoryEntry calls RecordDocumentBranchHistoryEntryFunc.
-func (mock *TxMock) RecordDocumentBranchHistoryEntry(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) error {
+func (mock *TxMock) RecordDocumentBranchHistoryEntry(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) (xid.ID, error) {
 	callInfo := struct {
 		Ctx            context.Context
 		BranchID       xid.ID
@@ -420,9 +420,10 @@ func (mock *TxMock) RecordDocumentBranchHistoryEntry(ctx context.Context, branch
 	mock.lockRecordDocumentBranchHistoryEntry.Unlock()
 	if mock.RecordDocumentBranchHistoryEntryFunc == nil {
 		var (
+			iDOut  xid.ID
 			errOut error
 		)
-		return errOut
+		return iDOut, errOut
 	}
 	return mock.RecordDocumentBranchHistoryEntryFunc(ctx, branchID, organizationID, by, boundary)
 }

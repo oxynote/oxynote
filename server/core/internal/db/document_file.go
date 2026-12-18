@@ -141,10 +141,9 @@ func (a *agent) CheckDocumentFileReferenced(ctx context.Context, id string, docu
 }
 
 // DeleteExpiredDocumentBranchHistoryEntries removes history entries created
-// before the given time, except the newest entry of each branch. Age
+// before the given time, except the newest of them on each branch. Age
 // trimming runs here, not on insert, because an idle branch never inserts
-// again. The newest entry is kept because it pins only files the live
-// content holds.
+// again. The kept entry is the state the oldest kept change started from.
 func (a *agent) DeleteExpiredDocumentBranchHistoryEntries(ctx context.Context, before time.Time) error {
 	q, args := a.builder.Delete("document_branch_history_entries e").
 		Where(sq.Lt{"e.created_at": before}).
@@ -152,7 +151,8 @@ func (a *agent) DeleteExpiredDocumentBranchHistoryEntries(ctx context.Context, b
 			SELECT 1 FROM document_branch_history_entries n
 			WHERE n.fk_branch_id = e.fk_branch_id
 			AND (n.created_at, n.id) > (e.created_at, e.id)
-		)`).
+			AND n.created_at < ?
+		)`, before).
 		MustSql()
 
 	_, err := a.sql.ExecContext(ctx, q, args...)

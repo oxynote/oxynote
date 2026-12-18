@@ -1210,6 +1210,7 @@ describe("createDocumentHooks", () => {
 				kind: "user",
 				clientId: null,
 			})
+			expect(first?.iconChanger).toBeNull()
 			// the renamer belongs to the window its persist closed.
 			expect.soft(
 				core.storeBranchContent.mock.calls[1]?.[2]
@@ -1217,7 +1218,7 @@ describe("createDocumentHooks", () => {
 			).toBeNull()
 		})
 
-		it("credits an icon change to an author alone", async ({
+		it("credits an icon change to its changer, not as an edit", async ({
 			expect,
 		}) => {
 			const core = stubCore()
@@ -1240,12 +1241,26 @@ describe("createDocumentHooks", () => {
 				documentName: "doc1-branch1",
 				document: doc,
 			})
+			await hooks.onStoreDocument({
+				documentName: "doc1-branch1",
+				document: doc,
+			})
 
 			const update =
 				core.storeBranchContent.mock.calls[0]?.[2]
 			expect(update?.authors).toEqual(["user-1"])
 			expect(update?.editors).toEqual([])
 			expect(update?.renamer).toBeNull()
+			expect(update?.iconChanger).toEqual({
+				userId: "user-1",
+				kind: "user",
+				clientId: null,
+			})
+			// the changer belongs to the window its persist closed.
+			expect.soft(
+				core.storeBranchContent.mock.calls[1]?.[2]
+					.iconChanger,
+			).toBeNull()
 		})
 
 		// yjs tidies the formatting of a text that receives a remote

@@ -214,6 +214,8 @@ func (h *Handler) UpdateDocumentBranchByIDUnsafe(w http.ResponseWriter, r *http.
 		return
 	}
 
+	var historyEntryID xid.ID
+
 	// a persist that changes nothing, such as the Yjs seed Hocuspocus
 	// sends on first load, leaves history alone. Only a user persist
 	// naming its authors is attributed. Otherwise LastUpdatedBy still
@@ -224,7 +226,7 @@ func (h *Handler) UpdateDocumentBranchByIDUnsafe(w http.ResponseWriter, r *http.
 			lastUpdatedBy = ndoc.LastUpdatedBy
 		}
 
-		err = tx.RecordDocumentBranchHistoryEntry(
+		historyEntryID, err = tx.RecordDocumentBranchHistoryEntry(
 			r.Context(),
 			doc.BranchID,
 			doc.OrganizationID,
@@ -240,7 +242,7 @@ func (h *Handler) UpdateDocumentBranchByIDUnsafe(w http.ResponseWriter, r *http.
 	editors, entries := activity.NewPersistActivity(*doc, ndoc, ui)
 
 	if len(editors) > 0 {
-		if err = tx.RecordDocumentContentEdit(r.Context(), ndoc, editors); err != nil {
+		if err = tx.RecordDocumentContentEdit(r.Context(), ndoc, historyEntryID, editors); err != nil {
 			httpserver.RespondError(h.log, w, err)
 			return
 		}
@@ -362,7 +364,7 @@ func (h *Handler) MergeBranches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = tx.RecordDocumentBranchHistoryEntry(
+	historyEntryID, err := tx.RecordDocumentBranchHistoryEntry(
 		r.Context(),
 		toDoc.BranchID,
 		session.ActiveOrganizationID,
@@ -374,7 +376,7 @@ func (h *Handler) MergeBranches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entries := activity.NewBranchMerged(activity.UserActor(session.UserID), *fromDoc, ndoc)
+	entries := activity.NewBranchMerged(activity.UserActor(session.UserID), *fromDoc, ndoc, historyEntryID)
 
 	if err = tx.InsertDocumentActivityEntries(r.Context(), entries...); err != nil {
 		httpserver.RespondError(h.log, w, err)
@@ -515,7 +517,7 @@ func (h *Handler) CreateDocumentBranch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = tx.RecordDocumentBranchHistoryEntry(
+	_, err = tx.RecordDocumentBranchHistoryEntry(
 		r.Context(),
 		newDoc.BranchID,
 		session.ActiveOrganizationID,

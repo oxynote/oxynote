@@ -15,15 +15,16 @@ import (
 
 // Metadata keys used by the entries.
 const (
-	MetaKeyCommentID     = "commentId"
-	MetaKeyReplyID       = "replyId"
-	MetaKeyFrom          = "from"
-	MetaKeyTo            = "to"
-	MetaKeyFromBranchID  = "fromBranchId"
-	MetaKeyToBranchID    = "toBranchId"
-	MetaKeyTagName       = "tagName"
-	MetaKeyHookType      = "hookType"
-	MetaKeyApprovalReset = "approvalReset"
+	MetaKeyCommentID          = "commentId"
+	MetaKeyReplyID            = "replyId"
+	MetaKeyFrom               = "from"
+	MetaKeyTo                 = "to"
+	MetaKeyFromBranchID       = "fromBranchId"
+	MetaKeyToBranchID         = "toBranchId"
+	MetaKeyTagName            = "tagName"
+	MetaKeyHookType           = "hookType"
+	MetaKeyApprovalReset      = "approvalReset"
+	MetaKeyFromHistoryEntryID = "fromHistoryEntryId"
 )
 
 // Page sizes.
@@ -53,6 +54,7 @@ const (
 	TargetKindReplyRevision   TargetKind = "reply-revision"
 	TargetKindHook            TargetKind = "hook"
 	TargetKindTag             TargetKind = "tag"
+	TargetKindHistoryEntry    TargetKind = "history-entry"
 )
 
 // ErrInvalidLimit is returned when a query asks for more entries than a
@@ -158,8 +160,8 @@ type Entry struct {
 	Metadata Metadata `json:"metadata" db:"metadata"`
 
 	// Subject specifies what the target points at, loaded on read: a
-	// comment.Revision or a comment.ReplyRevision. It is nil for a kind
-	// that loads nothing.
+	// comment.Revision, a comment.ReplyRevision or a history.Range. It is
+	// nil for a kind that loads nothing.
 	Subject any `json:"subject,omitempty" db:"-"`
 
 	// CreatedAt is when the change was made.

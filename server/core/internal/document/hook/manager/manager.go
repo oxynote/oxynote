@@ -458,14 +458,15 @@ type Tx interface {
 	DeleteDocumentHook(ctx context.Context, id xid.ID) error
 
 	// RecordDocumentBranchHistoryEntry should record the branch as it
-	// stands, with its hooks.
+	// stands, with its hooks, and return the id of the entry that holds
+	// it.
 	RecordDocumentBranchHistoryEntry(
 		ctx context.Context,
 		branchID xid.ID,
 		organizationID string,
 		by null.String,
 		boundary bool,
-	) error
+	) (xid.ID, error)
 
 	// InsertDocumentActivityEntries should insert the activity entries.
 	InsertDocumentActivityEntries(ctx context.Context, entries ...activity.Entry) error

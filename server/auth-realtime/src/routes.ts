@@ -616,6 +616,7 @@ export function createRoutes({
 				authors: [],
 				editors: [],
 				renamer: null,
+				iconChanger: null,
 				rawContent: Buffer.from(
 					Y.encodeStateAsUpdate(toDocument),
 				).toString("base64"),

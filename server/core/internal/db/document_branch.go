@@ -180,6 +180,30 @@ func (a *agent) FetchDocumentByBranchID(ctx context.Context, branchID xid.ID, or
 	return doc, nil
 }
 
+// FetchDocumentBranchHistoryEntry fetches a history entry of the branch.
+func (a *agent) FetchDocumentBranchHistoryEntry(
+	ctx context.Context,
+	id xid.ID,
+	branchID xid.ID,
+	organizationID string,
+) (*history.Entry, error) {
+	q, args := a.selectDocumentBranchHistoryEntry(a.builder.Select()).
+		Where(sq.Eq{
+			"id":           id,
+			"fk_branch_id": branchID,
+		}).
+		Where("fk_document_id IN (SELECT id FROM documents WHERE fk_organization_id = ?)", organizationID).
+		MustSql()
+
+	entry := &history.Entry{}
+
+	if err := sqlx.GetContext(ctx, a.sql, entry, q, args...); err != nil {
+		return nil, err
+	}
+
+	return entry, nil
+}
+
 // FetchDocumentsByBranchIDs fetches the documents joined against each of
 // the given branches within the organization. A branch that does not exist
 // there is left out, and the order is unspecified.
@@ -318,14 +342,17 @@ func (a *agent) selectBranchSummary(b sq.SelectBuilder) sq.SelectBuilder {
 // entry (create, duplicate, fork, merge) is always its own row and closes
 // the bucket. The count trim runs afterwards; age trimming lives in the
 // file manager, since it has to reach branches that stopped writing.
+// It returns the id of the entry that now holds the branch.
 func (a *agent) RecordDocumentBranchHistoryEntry(
 	ctx context.Context,
 	branchID xid.ID,
 	organizationID string,
 	by null.String,
 	boundary bool,
-) error {
-	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+) (xid.ID, error) {
+	var id xid.ID
+
+	err := sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		q, args := a.selectDocumentBranch(a.builder.Select()).
 			Where(sq.Eq{
 				"db.id":                        branchID,
@@ -353,26 +380,31 @@ func (a *agent) RecordDocumentBranchHistoryEntry(
 			boundary,
 		)
 
-		return a.insertDocumentBranchHistoryEntry(ctx, tx, entry)
+		id, err = a.insertDocumentBranchHistoryEntry(ctx, tx, entry)
+
+		return err
 	})
+
+	return id, err
 }
 
 // insertDocumentBranchHistoryEntry writes the entry, folds it into the
-// branch's newest one, or skips it when it matches the newest one. The
-// caller holds the branch row lock.
-func (a *agent) insertDocumentBranchHistoryEntry(ctx context.Context, tx *sqlx.Tx, entry history.Entry) error {
+// branch's newest one, or skips it when it matches the newest one. It
+// returns the id of the row that holds the entry. The caller holds the
+// branch row lock.
+func (a *agent) insertDocumentBranchHistoryEntry(ctx context.Context, tx *sqlx.Tx, entry history.Entry) (xid.ID, error) {
 	checksum, err := entry.Sum()
 	if err != nil {
-		return err
+		return xid.ID{}, err
 	}
 
 	newest, err := a.fetchNewestDocumentBranchHistoryEntry(ctx, tx, entry.BranchID)
 	if err != nil {
-		return err
+		return xid.ID{}, err
 	}
 
 	if newest != nil && newest.Checksum == checksum && !entry.Boundary {
-		return nil
+		return newest.ID, nil
 	}
 
 	aggregates := newest != nil &&
@@ -401,9 +433,11 @@ func (a *agent) insertDocumentBranchHistoryEntry(ctx context.Context, tx *sqlx.T
 			Where(sq.Eq{"id": newest.ID}).
 			MustSql()
 
-		_, err = tx.ExecContext(ctx, q, args...)
+		if _, err = tx.ExecContext(ctx, q, args...); err != nil {
+			return xid.ID{}, err
+		}
 
-		return err
+		return newest.ID, nil
 	}
 
 	q, args := a.builder.Insert("document_branch_history_entries").
@@ -424,10 +458,14 @@ func (a *agent) insertDocumentBranchHistoryEntry(ctx context.Context, tx *sqlx.T
 		MustSql()
 
 	if _, err := tx.ExecContext(ctx, q, args...); err != nil {
-		return err
+		return xid.ID{}, err
 	}
 
-	return a.trimDocumentBranchHistoryEntries(ctx, tx, entry.BranchID)
+	if err := a.trimDocumentBranchHistoryEntries(ctx, tx, entry.BranchID); err != nil {
+		return xid.ID{}, err
+	}
+
+	return entry.ID, nil
 }
 
 // fetchDocumentBranchHistoryHooks fetches every hook of the branch,
@@ -469,6 +507,56 @@ func (a *agent) fetchNewestDocumentBranchHistoryEntry(ctx context.Context, q sql
 	}
 
 	return &newest, nil
+}
+
+// fetchDocumentBranchHistoryPredecessors maps each kept history entry
+// of the ids to the entry before it on its branch. The value is null for
+// a branch's oldest kept entry.
+func (a *agent) fetchDocumentBranchHistoryPredecessors(
+	ctx context.Context,
+	ids []string,
+	organizationID string,
+) (map[string]null.String, error) {
+	q, args := a.builder.Select(
+		"e.id",
+		`(SELECT p.id FROM document_branch_history_entries p
+			WHERE p.fk_branch_id = e.fk_branch_id
+			AND (p.created_at, p.id) < (e.created_at, e.id)
+			ORDER BY p.created_at DESC, p.id DESC
+			LIMIT 1)`,
+	).
+		From("document_branch_history_entries e").
+		Join("documents ON documents.id = e.fk_document_id").
+		Where(sq.Eq{
+			"e.id":                         ids,
+			"documents.fk_organization_id": organizationID,
+		}).
+		MustSql()
+
+	rows, err := a.sql.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close() //nolint:errcheck // rows.Err reports what went wrong
+
+	res := make(map[string]null.String)
+
+	for rows.Next() {
+		var (
+			id   string
+			prev null.String
+		)
+
+		if err = rows.Scan(&id, &prev); err != nil {
+			// NOCOV: the select lists the columns in this order.
+			return nil, err
+		}
+
+		res[id] = prev
+	}
+
+	return res, rows.Err()
 }
 
 // trimDocumentBranchHistoryEntries keeps only the newest entries of a branch.

@@ -404,6 +404,14 @@ export async function openSlashMenu(page: Page): Promise<Locator> {
 	return menu
 }
 
+// pickIcon gives the open document a title icon from the picker's first
+// rows. It does not search, because after a search the picker's virtual
+// grid keeps stale copies of earlier cells, and they match the same name.
+export async function pickIcon(page: Page, name: string): Promise<void> {
+	await page.locator("[data-hold-opens-menu] button").click()
+	await page.getByRole("button", { name, exact: true }).click()
+}
+
 // documentPersisted waits for the yjs document to reach the server.
 // Hocuspocus stores on a 2 s debounce after the last change; nothing
 // on the client reports when that happened, so this is the one place

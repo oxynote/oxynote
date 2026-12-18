@@ -1,5 +1,10 @@
 import { expect, test } from "@playwright/test"
-import { activityLog, activityTypes, draftBranchId } from "../helpers/activity"
+import {
+	activityLog,
+	activityTypes,
+	draftBranchId,
+	historyEntry,
+} from "../helpers/activity"
 import { coreURL, defaultBranchId, documentId } from "../helpers/api"
 import { joinAsSecondUser } from "../helpers/collaboration"
 import {
@@ -11,6 +16,7 @@ import {
 	contentEditor,
 	createDocument,
 	documentPersisted,
+	pickIcon,
 	titleEditor,
 	waitForEditor,
 } from "../helpers/editor"
@@ -77,6 +83,35 @@ test.describe("activity log", () => {
 		).entries
 		expect(agent?.actor.clientId).toBeTruthy()
 		expect(agent?.actor.userId).toBe(user?.actor.userId)
+	})
+
+	test("links a content edit to the snapshots around it and records an icon change", async ({
+		page,
+		request,
+	}) => {
+		await signUpWithWorkspace(page, request)
+		await createDocument(page)
+		const id = documentId(page)
+		const branchId = await defaultBranchId(page, id)
+		await contentEditor(page).click()
+		await page.keyboard.type("Typed by hand")
+		await documentPersisted(page)
+		await pickIcon(page, "file code")
+
+		await expect
+			.poll(() => activityTypes(page, id, branchId), PERSISTED)
+			.toEqual(["document.icon-changed", "content.edited", "document.created"])
+
+		const [icon, edit] = (await activityLog(page, id, branchId)).entries
+		expect(icon?.metadata).toEqual({
+			from: "mingcute:document-2-fill",
+			to: "mingcute:file-code-fill",
+		})
+		const range = edit?.subject as { before: string; after: string }
+		const before = await historyEntry(page, id, branchId, range.before)
+		const after = await historyEntry(page, id, branchId, range.after)
+		expect(JSON.stringify(before.content)).not.toContain("Typed by hand")
+		expect(JSON.stringify(after.content)).toContain("Typed by hand")
 	})
 
 	test("records a teammate's comment and its edit, a reply and the resolution, and no content edit for the comment", async ({

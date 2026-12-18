@@ -49,6 +49,8 @@ export interface BranchUpdate {
 	editors: Editor[]
 	// renamer is who changed the title in this update, if anyone did.
 	renamer: Editor | null
+	// iconChanger is who changed the icon in this update, if anyone did.
+	iconChanger: Editor | null
 	rawContent: string
 	system: boolean
 }

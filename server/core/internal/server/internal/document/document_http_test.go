@@ -42,6 +42,8 @@ var (
 	_branchID   = xid.New()
 	_branchID2  = xid.New()
 
+	_historyEntryID = xid.New()
+
 	_dataSourceID = xid.New()
 )
 
@@ -2718,8 +2720,8 @@ func Test_Handler_CreateDocument(t *testing.T) {
 		},
 		"Error returned by Tx.RecordDocumentBranchHistoryEntry": {
 			Tx: &TxMock{
-				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) error {
-					return errors.New("boom")
+				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) (xid.ID, error) {
+					return xid.ID{}, errors.New("boom")
 				},
 			},
 			Body:                             validBody,
@@ -3888,8 +3890,8 @@ func Test_Handler_insertDocument(t *testing.T) {
 			),
 		},
 		"Error returned by Tx.RecordDocumentBranchHistoryEntry": {
-			Tx: &TxMock{RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) error {
-				return assert.AnError
+			Tx: &TxMock{RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) (xid.ID, error) {
+				return xid.ID{}, assert.AnError
 			}},
 			Err: assert.AnError,
 			Checks: checks(

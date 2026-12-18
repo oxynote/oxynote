@@ -745,6 +745,87 @@ func Test_agent_FetchDocumentByBranchID(t *testing.T) {
 	}
 }
 
+func Test_agent_FetchDocumentBranchHistoryEntry(t *testing.T) {
+	type tcase struct {
+		ID             xid.ID
+		BranchID       xid.ID
+		OrganizationID string
+		Result         history.Entry
+		Err            error
+	}
+
+	// prep returns a kept entry of a branch with a sibling branch.
+	prep := func(t *testing.T, db *DB) (history.Entry, *document.Document, *document.Document) {
+		t.Helper()
+
+		branches := prepDocumentBranches(t, db, 2, nil)
+
+		return prepHistoryEntries(t, db, branches[0], 1)[0], branches[0], branches[1]
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Non-existent entry": func(t *testing.T, db *DB) tcase {
+			_, branch, _ := prep(t, db)
+
+			return tcase{
+				ID:             xid.New(),
+				BranchID:       branch.BranchID,
+				OrganizationID: branch.OrganizationID,
+				Err:            sql.ErrNoRows,
+			}
+		},
+		"Entry of another branch": func(t *testing.T, db *DB) tcase {
+			e, _, sibling := prep(t, db)
+
+			return tcase{
+				ID:             e.ID,
+				BranchID:       sibling.BranchID,
+				OrganizationID: sibling.OrganizationID,
+				Err:            sql.ErrNoRows,
+			}
+		},
+		"Entry of another organization": func(t *testing.T, db *DB) tcase {
+			e, branch, _ := prep(t, db)
+
+			return tcase{
+				ID:             e.ID,
+				BranchID:       branch.BranchID,
+				OrganizationID: prepOrganizations(t, db, 1)[0],
+				Err:            sql.ErrNoRows,
+			}
+		},
+		"Successful fetch": func(t *testing.T, db *DB) tcase {
+			e, branch, _ := prep(t, db)
+
+			return tcase{
+				ID:             e.ID,
+				BranchID:       branch.BranchID,
+				OrganizationID: branch.OrganizationID,
+				Result:         e,
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			res, err := db.FetchDocumentBranchHistoryEntry(t.Context(), c.ID, c.BranchID, c.OrganizationID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			require.NotNil(t, res)
+			assertHistoryEntryEqual(t, c.Result, *res)
+		})
+	}
+}
+
 func Test_agent_FetchDocumentsByBranchIDs(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
@@ -1039,7 +1120,9 @@ func insertHistoryEntry(t *testing.T, db *DB, entry history.Entry) {
 	t.Helper()
 
 	require.NoError(t, sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
-		return db.insertDocumentBranchHistoryEntry(t.Context(), tx, entry)
+		_, err := db.insertDocumentBranchHistoryEntry(t.Context(), tx, entry)
+
+		return err
 	}))
 }
 
@@ -1085,6 +1168,86 @@ func countHistoryEntries(t *testing.T, db *DB, branchID xid.ID) int {
 	require.NoError(t, db.sql.Get(&count, q, args...))
 
 	return count
+}
+
+func Test_agent_fetchDocumentBranchHistoryPredecessors(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		IDs              []string
+		OrganizationID   string
+		Result           map[string]null.String
+		Err              error
+	}
+
+	// prep returns the entries of one branch, oldest first. Its sibling
+	// gets entries with the same times first, so their ids sort lower.
+	prep := func(t *testing.T, db *DB) ([]history.Entry, string) {
+		t.Helper()
+
+		branches := prepDocumentBranches(t, db, 2, nil)
+		prepHistoryEntries(t, db, branches[1], 3)
+
+		return prepHistoryEntries(t, db, branches[0], 3), branches[0].OrganizationID
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Error returned by the read": func(t *testing.T, db *DB) tcase {
+			s, orgID := prep(t, db)
+
+			return tcase{
+				CancelledContext: true,
+				IDs:              []string{s[0].ID.String()},
+				OrganizationID:   orgID,
+				Err:              assert.AnError,
+			}
+		},
+		"Entries of another organization": func(t *testing.T, db *DB) tcase {
+			s, _ := prep(t, db)
+
+			return tcase{
+				IDs:            []string{s[0].ID.String(), s[1].ID.String()},
+				OrganizationID: prepOrganizations(t, db, 1)[0],
+				Result:         map[string]null.String{},
+			}
+		},
+		"Each kept entry maps to the one before it on its branch": func(t *testing.T, db *DB) tcase {
+			s, orgID := prep(t, db)
+
+			return tcase{
+				IDs:            []string{s[0].ID.String(), s[2].ID.String(), xid.New().String()},
+				OrganizationID: orgID,
+				Result: map[string]null.String{
+					s[0].ID.String(): {},
+					s[2].ID.String(): null.StringFrom(s[1].ID.String()),
+				},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			res, err := db.fetchDocumentBranchHistoryPredecessors(ctx, c.IDs, c.OrganizationID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, res)
+		})
+	}
 }
 
 func Test_agent_trimDocumentBranchHistoryEntries(t *testing.T) {
@@ -1335,8 +1498,14 @@ func Test_agent_insertDocumentBranchHistoryEntry(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
+			var id xid.ID
+
 			err := sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
-				return db.insertDocumentBranchHistoryEntry(t.Context(), tx, c.Entry)
+				var ierr error
+
+				id, ierr = db.insertDocumentBranchHistoryEntry(t.Context(), tx, c.Entry)
+
+				return ierr
 			})
 			testutil.RequireEqualError(t, c.Err, err)
 
@@ -1350,6 +1519,7 @@ func Test_agent_insertDocumentBranchHistoryEntry(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, newest)
 			assertHistoryEntryEqual(t, c.Newest, *newest)
+			assert.Equal(t, newest.ID, id)
 		})
 	}
 }
@@ -1491,7 +1661,7 @@ func Test_agent_RecordDocumentBranchHistoryEntry(t *testing.T) {
 
 			before := timeutil.Now().Truncate(time.Microsecond)
 
-			err := record(t.Context(), c.BranchID, c.OrganizationID, c.By, c.Boundary)
+			id, err := record(t.Context(), c.BranchID, c.OrganizationID, c.By, c.Boundary)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -1508,6 +1678,7 @@ func Test_agent_RecordDocumentBranchHistoryEntry(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, newest)
 			assert.False(t, newest.CreatedAt.Before(before))
+			assert.Equal(t, newest.ID, id)
 
 			exp := c.Newest
 			exp.ID = newest.ID
