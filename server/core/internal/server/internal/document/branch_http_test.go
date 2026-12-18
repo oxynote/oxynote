@@ -1073,9 +1073,9 @@ func Test_Handler_MergeBranches(t *testing.T) {
 				ee := c.Tx.InsertDocumentActivityEntriesCalls()[0].Entries
 				require.Len(t, ee, 2)
 				assert.Equal(t, activity.TypeBranchMerged, ee[0].Type)
-				assert.Equal(t, _branchID2, ee[0].BranchID)
+				assert.Equal(t, null.ValueFrom(_branchID2), ee[0].BranchID)
 				assert.Equal(t, activity.NewTarget(activity.TargetKindBranch, _branchID.String()), ee[0].Target)
-				assert.Equal(t, _branchID, ee[1].BranchID)
+				assert.Equal(t, null.ValueFrom(_branchID), ee[1].BranchID)
 				assert.Equal(t, activity.NewTarget(activity.TargetKindHistoryEntry, _historyEntryID.String()), ee[1].Target)
 
 				// the target's comments are soft-deleted.
@@ -1544,9 +1544,9 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 				ee := c.Tx.InsertDocumentActivityEntriesCalls()[0].Entries
 				require.Len(t, ee, 2)
 				assert.Equal(t, activity.TypeBranchForked, ee[0].Type)
-				assert.Equal(t, _branchID, ee[0].BranchID)
+				assert.Equal(t, null.ValueFrom(_branchID), ee[0].BranchID)
 				assert.Equal(t, activity.NewTarget(activity.TargetKindBranch, forked.BranchID.String()), ee[0].Target)
-				assert.Equal(t, forked.BranchID, ee[1].BranchID)
+				assert.Equal(t, null.ValueFrom(forked.BranchID), ee[1].BranchID)
 				assert.Equal(t, activity.NewTarget(activity.TargetKindBranch, _branchID.String()), ee[1].Target)
 
 				// the fork starts with a boundary entry of its own content.

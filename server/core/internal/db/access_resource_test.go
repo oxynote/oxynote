@@ -8,6 +8,7 @@ import (
 	sq "github.com/Masterminds/squirrel"
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/access"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
@@ -92,7 +93,7 @@ func Test_agent_FetchResourceManagers(t *testing.T) {
 				userSubject(users[0]),
 				groupSubject(g.ID),
 			)
-			require.NoError(t, db.DeleteAccessGroup(t.Context(), g.ID, org))
+			require.NoError(t, db.DeleteAccessGroup(t.Context(), activity.SystemActor(), g.ID, org))
 
 			res := emptyResourceManagers()
 			res[0].Subjects = []access.Subject{userSubject(users[0])}

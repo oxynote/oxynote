@@ -9,6 +9,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/access/group"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
@@ -169,7 +170,7 @@ func (a *agent) FetchGroupGrantedDocumentIDs(ctx context.Context, id xid.ID, org
 // and appear once. A group that is the only admin or the only maintainer
 // of a document keeps at least one member. A replacement that drops a
 // member listed as a document's only maintainer fails.
-func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, id xid.ID, organizationID string, userIDs []string) error {
+func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string, userIDs []string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		if err := a.lockAccessGroup(ctx, tx, id, organizationID); err != nil {
 			return err
@@ -200,6 +201,25 @@ func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, id xid.ID, organi
 			return err
 		}
 
+		// a member who leaves the group also stops being a maintainer of
+		// the documents that list them.
+		q, args = a.builder.Select("DISTINCT fk_document_id").
+			From("document_group_grant_maintainers").
+			Where(sq.Eq{"fk_group_id": id}).
+			Where(sq.NotEq{"fk_member_id": memberIDs}).
+			MustSql()
+
+		var listing []xid.ID
+
+		if err := sqlx.SelectContext(ctx, tx, &listing, q, args...); err != nil {
+			return err
+		}
+
+		before, err := a.lockOwnedRules(ctx, tx, listing, organizationID)
+		if err != nil {
+			return err
+		}
+
 		// members who stay keep their rows, so the documents that list
 		// them as maintainers keep them too.
 		q, args = a.builder.Delete("access_group_members").
@@ -207,7 +227,11 @@ func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, id xid.ID, organi
 			Where(sq.NotEq{"fk_member_id": memberIDs}).
 			MustSql()
 
-		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
+		if _, err = tx.ExecContext(ctx, q, args...); err != nil {
+			return err
+		}
+
+		if err = a.insertRulesChanges(ctx, tx, actor, organizationID, before); err != nil {
 			return err
 		}
 
@@ -227,7 +251,7 @@ func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, id xid.ID, organi
 			Suffix("ON CONFLICT DO NOTHING").
 			MustSql()
 
-		_, err := tx.ExecContext(ctx, q, args...)
+		_, err = tx.ExecContext(ctx, q, args...)
 
 		return err
 	})
@@ -236,23 +260,43 @@ func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, id xid.ID, organi
 // DeleteAccessGroup deletes an access group, its memberships and its
 // grants. A group that is the only admin or the only maintainer of a
 // document is kept.
-func (a *agent) DeleteAccessGroup(ctx context.Context, id xid.ID, organizationID string) error {
+func (a *agent) DeleteAccessGroup(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		if err := a.lockAccessGroup(ctx, tx, id, organizationID); err != nil {
 			return err
 		}
 
-		if err := a.checkGroupRemovable(ctx, tx, id, organizationID, nil); err != nil {
+		q, args := a.builder.Select("fk_document_id").
+			From("document_group_grants").
+			Where(sq.Eq{"fk_group_id": id}).
+			MustSql()
+
+		var granting []xid.ID
+
+		if err := sqlx.SelectContext(ctx, tx, &granting, q, args...); err != nil {
 			return err
 		}
 
-		q, args := a.builder.Delete("access_groups").
+		before, err := a.lockOwnedRules(ctx, tx, granting, organizationID)
+		if err != nil {
+			return err
+		}
+
+		// the check locks some of the same documents. It comes after the
+		// lock on all of them, so they are locked in id order.
+		if err = a.checkGroupRemovable(ctx, tx, id, organizationID, nil); err != nil {
+			return err
+		}
+
+		q, args = a.builder.Delete("access_groups").
 			Where(sq.Eq{"id": id}).
 			MustSql()
 
-		_, err := tx.ExecContext(ctx, q, args...)
+		if _, err = tx.ExecContext(ctx, q, args...); err != nil {
+			return err
+		}
 
-		return err
+		return a.insertRulesChanges(ctx, tx, actor, organizationID, before)
 	})
 }
 

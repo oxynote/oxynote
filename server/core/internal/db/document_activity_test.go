@@ -56,12 +56,12 @@ func prepDocumentActivityEntries(t *testing.T, db *DB, count int, fn func(int, *
 			fn(i, &e)
 		}
 
-		if e.BranchID.IsZero() {
+		if e.DocumentID.IsZero() {
 			if branch == nil {
 				branch = prepDocumentBranches(t, db, 1, nil)[0]
 			}
 
-			e.BranchID = branch.BranchID
+			e.BranchID = null.ValueFrom(branch.BranchID)
 			e.DocumentID = branch.ID
 			e.OrganizationID = branch.OrganizationID
 		}
@@ -140,7 +140,7 @@ func Test_agent_InsertDocumentActivityEntries(t *testing.T) {
 	// success
 	e.ID = xid.New()
 	require.NoError(t, db.InsertDocumentActivityEntries(t.Context(), e))
-	assert.Len(t, fetchStoredDocumentActivityEntries(t, db, e.OrganizationID, e.BranchID), 2)
+	assert.Len(t, fetchStoredDocumentActivityEntries(t, db, e.OrganizationID, e.BranchID.V), 2)
 }
 
 func Test_agent_insertDocumentActivityEntries(t *testing.T) {
@@ -162,7 +162,7 @@ func Test_agent_insertDocumentActivityEntries(t *testing.T) {
 					ID:             xid.New(),
 					OrganizationID: "non-existent-org-id",
 					DocumentID:     xid.New(),
-					BranchID:       xid.New(),
+					BranchID:       null.ValueFrom(xid.New()),
 					Type:           activity.TypeContentEdited,
 					Category:       activity.CategoryContent,
 					Metadata:       activity.Metadata{},
@@ -188,7 +188,7 @@ func Test_agent_insertDocumentActivityEntries(t *testing.T) {
 					ID:             xid.New(),
 					OrganizationID: branch.OrganizationID,
 					DocumentID:     branch.ID,
-					BranchID:       branch.BranchID,
+					BranchID:       null.ValueFrom(branch.BranchID),
 					Type:           activity.TypeCommentReplied,
 					Category:       activity.CategoryComment,
 					Metadata:       activity.Metadata{"count": float64(2)},
@@ -200,7 +200,7 @@ func Test_agent_insertDocumentActivityEntries(t *testing.T) {
 					ID:             xid.New(),
 					OrganizationID: branch.OrganizationID,
 					DocumentID:     branch.ID,
-					BranchID:       branch.BranchID,
+					BranchID:       null.ValueFrom(branch.BranchID),
 					Type:           activity.TypeHookTriggered,
 					Category:       activity.CategoryHook,
 					Metadata:       activity.Metadata{},
@@ -230,7 +230,7 @@ func Test_agent_insertDocumentActivityEntries(t *testing.T) {
 				return
 			}
 
-			assert.Equal(t, c.Result, fetchStoredDocumentActivityEntries(t, db, c.Result[0].OrganizationID, c.Result[0].BranchID))
+			assert.Equal(t, c.Result, fetchStoredDocumentActivityEntries(t, db, c.Result[0].OrganizationID, c.Result[0].BranchID.V))
 		})
 	}
 }
@@ -489,7 +489,7 @@ func Test_agent_RecordDocumentContentEdit(t *testing.T) {
 			doc, alice, _ := prep(t, db)
 			other := prepDocumentActivityEntries(t, db, 1, func(_ int, e *activity.Entry) {
 				e.Actor = alice
-				e.BranchID = doc.BranchID
+				e.BranchID = null.ValueFrom(doc.BranchID)
 				e.DocumentID = doc.ID
 				e.OrganizationID = doc.OrganizationID
 			})[0]
@@ -607,6 +607,7 @@ func Test_agent_RecordDocumentTagChange(t *testing.T) {
 func Test_agent_FetchDocumentActivityEntries(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
+		DocumentID       xid.ID
 		BranchID         xid.ID
 		OrganizationID   string
 		Query            activity.Query
@@ -622,7 +623,8 @@ func Test_agent_FetchDocumentActivityEntries(t *testing.T) {
 
 			return tcase{
 				CancelledContext: true,
-				BranchID:         e.BranchID,
+				DocumentID:       e.DocumentID,
+				BranchID:         e.BranchID.V,
 				OrganizationID:   e.OrganizationID,
 				Query:            activity.Query{Limit: 10},
 				Err:              assert.AnError,
@@ -632,6 +634,7 @@ func Test_agent_FetchDocumentActivityEntries(t *testing.T) {
 			branch := prepDocumentBranches(t, db, 1, nil)[0]
 
 			return tcase{
+				DocumentID:     branch.ID,
 				BranchID:       branch.BranchID,
 				OrganizationID: branch.OrganizationID,
 				Query:          activity.Query{Limit: 10},
@@ -642,7 +645,8 @@ func Test_agent_FetchDocumentActivityEntries(t *testing.T) {
 			entries := prepDocumentActivityEntries(t, db, 3, nil)
 
 			return tcase{
-				BranchID:       entries[0].BranchID,
+				DocumentID:     entries[0].DocumentID,
+				BranchID:       entries[0].BranchID.V,
 				OrganizationID: entries[0].OrganizationID,
 				Query:          activity.Query{Limit: 2},
 				Result: activity.Page{
@@ -655,33 +659,45 @@ func Test_agent_FetchDocumentActivityEntries(t *testing.T) {
 			entries := prepDocumentActivityEntries(t, db, 2, nil)
 
 			return tcase{
-				BranchID:       entries[0].BranchID,
+				DocumentID:     entries[0].DocumentID,
+				BranchID:       entries[0].BranchID.V,
 				OrganizationID: entries[0].OrganizationID,
 				Query:          activity.Query{Limit: 2},
 				Result:         activity.Page{Entries: entries},
 			}
 		},
 		"Walking the cursor returns every entry once": func(t *testing.T, db *DB) tcase {
-			entries := prepDocumentActivityEntries(t, db, 5, nil)
-			qr := activity.Query{Limit: 2}
+			// every second entry is the document's, so the walk crosses
+			// from one part of the log to the other.
+			branch := prepDocumentBranches(t, db, 1, nil)[0]
+			entries := prepDocumentActivityEntries(t, db, 5, func(i int, e *activity.Entry) {
+				e.DocumentID = branch.ID
+				e.OrganizationID = branch.OrganizationID
+
+				if i%2 == 0 {
+					e.BranchID = null.ValueFrom(branch.BranchID)
+				}
+			})
+			qr := activity.Query{Limit: 1}
 
 			return tcase{
-				BranchID:       entries[0].BranchID,
-				OrganizationID: entries[0].OrganizationID,
+				DocumentID:     branch.ID,
+				BranchID:       branch.BranchID,
+				OrganizationID: branch.OrganizationID,
 				Query:          qr,
 				Result: activity.Page{
-					Entries: entries[:2],
-					Next:    null.ValueFrom(entries[1].ID),
+					Entries: entries[:1],
+					Next:    null.ValueFrom(entries[0].ID),
 				},
-				Check: func(t *testing.T, db *DB, first activity.Page) {
-					walked := first.Entries
+				Check: func(t *testing.T, db *DB, firstPage activity.Page) {
+					walked := firstPage.Entries
 
-					for page := first; page.Next.Valid; {
+					for page := firstPage; page.Next.Valid; {
 						qr.Before = page.Next.V
 
 						var err error
 
-						page, err = db.FetchDocumentActivityEntries(t.Context(), entries[0].BranchID, entries[0].OrganizationID, qr)
+						page, err = db.FetchDocumentActivityEntries(t.Context(), branch.ID, branch.BranchID, branch.OrganizationID, qr)
 						require.NoError(t, err)
 
 						walked = append(walked, page.Entries...)
@@ -695,7 +711,8 @@ func Test_agent_FetchDocumentActivityEntries(t *testing.T) {
 			entries := prepDocumentActivityEntries(t, db, 3, nil)
 
 			return tcase{
-				BranchID:       entries[0].BranchID,
+				DocumentID:     entries[0].DocumentID,
+				BranchID:       entries[0].BranchID.V,
 				OrganizationID: entries[0].OrganizationID,
 				Query:          activity.Query{Before: entries[0].ID, Limit: 10},
 				Result:         activity.Page{Entries: entries[1:]},
@@ -711,23 +728,30 @@ func Test_agent_FetchDocumentActivityEntries(t *testing.T) {
 			// the ids still carry descending times, so they order the
 			// entries as before.
 			return tcase{
-				BranchID:       entries[0].BranchID,
+				DocumentID:     entries[0].DocumentID,
+				BranchID:       entries[0].BranchID.V,
 				OrganizationID: entries[0].OrganizationID,
 				Query:          activity.Query{Before: entries[0].ID, Limit: 10},
 				Result:         activity.Page{Entries: entries[1:]},
 			}
 		},
 		"Cursor from another branch": func(t *testing.T, db *DB) tcase {
-			entries := prepDocumentActivityEntries(t, db, 2, nil)
-			other := prepDocumentActivityEntries(t, db, 1, nil)[0]
+			branches := prepDocumentBranches(t, db, 2, nil)
+			entries := prepDocumentActivityEntries(t, db, 2, func(i int, e *activity.Entry) {
+				e.DocumentID = branches[i].ID
+				e.OrganizationID = branches[i].OrganizationID
+				e.BranchID = null.ValueFrom(branches[i].BranchID)
+			})
 
 			return tcase{
-				BranchID:       entries[0].BranchID,
-				OrganizationID: entries[0].OrganizationID,
-				Query:          activity.Query{Before: other.ID, Limit: 10},
+				DocumentID:     branches[1].ID,
+				BranchID:       branches[1].BranchID,
+				OrganizationID: branches[1].OrganizationID,
+				Query:          activity.Query{Before: entries[0].ID, Limit: 10},
 				Result:         activity.Page{Entries: []activity.Entry{}},
 			}
 		},
+
 		"Entries of the given categories": func(t *testing.T, db *DB) tcase {
 			entries := prepDocumentActivityEntries(t, db, 3, func(i int, e *activity.Entry) {
 				tp := []activity.Type{
@@ -741,7 +765,8 @@ func Test_agent_FetchDocumentActivityEntries(t *testing.T) {
 			})
 
 			return tcase{
-				BranchID:       entries[0].BranchID,
+				DocumentID:     entries[0].DocumentID,
+				BranchID:       entries[0].BranchID.V,
 				OrganizationID: entries[0].OrganizationID,
 				Query: activity.Query{
 					Categories: []activity.Category{activity.CategoryTag, activity.CategoryReview},
@@ -755,17 +780,71 @@ func Test_agent_FetchDocumentActivityEntries(t *testing.T) {
 			prepDocumentActivityEntries(t, db, 1, nil)
 
 			return tcase{
-				BranchID:       entries[0].BranchID,
+				DocumentID:     entries[0].DocumentID,
+				BranchID:       entries[0].BranchID.V,
 				OrganizationID: entries[0].OrganizationID,
 				Query:          activity.Query{Limit: 10},
 				Result:         activity.Page{Entries: entries},
 			}
 		},
+		"Document entries show on every branch": func(t *testing.T, db *DB) tcase {
+			branches := prepDocumentBranches(t, db, 2, nil)
+			entries := prepDocumentActivityEntries(t, db, 4, func(i int, e *activity.Entry) {
+				e.DocumentID = branches[0].ID
+				e.OrganizationID = branches[0].OrganizationID
+				e.BranchID = []null.Value[xid.ID]{
+					{},
+					null.ValueFrom(branches[0].BranchID),
+					null.ValueFrom(branches[1].BranchID),
+					{},
+				}[i]
+			})
+
+			return tcase{
+				DocumentID:     branches[0].ID,
+				BranchID:       branches[0].BranchID,
+				OrganizationID: branches[0].OrganizationID,
+				Query:          activity.Query{Limit: 10},
+				Result: activity.Page{
+					Entries: []activity.Entry{entries[0], entries[1], entries[3]},
+				},
+				Check: func(t *testing.T, db *DB, _ activity.Page) {
+					page, err := db.FetchDocumentActivityEntries(
+						t.Context(),
+						branches[0].ID,
+						branches[1].BranchID,
+						branches[0].OrganizationID,
+						activity.Query{Limit: 10},
+					)
+					require.NoError(t, err)
+					assert.Equal(t, []activity.Entry{entries[0], entries[2], entries[3]}, page.Entries)
+				},
+			}
+		},
+		"Document entries of another document are left out": func(t *testing.T, db *DB) tcase {
+			entries := prepDocumentActivityEntries(t, db, 1, nil)
+			prepDocumentActivityEntries(t, db, 1, func(_ int, e *activity.Entry) {
+				other := prepDocumentBranches(t, db, 1, nil)[0]
+				e.DocumentID = other.ID
+				e.OrganizationID = entries[0].OrganizationID
+				e.BranchID = null.Value[xid.ID]{}
+			})
+
+			return tcase{
+				DocumentID:     entries[0].DocumentID,
+				BranchID:       entries[0].BranchID.V,
+				OrganizationID: entries[0].OrganizationID,
+				Query:          activity.Query{Limit: 10},
+				Result:         activity.Page{Entries: entries},
+			}
+		},
+
 		"Another organization": func(t *testing.T, db *DB) tcase {
 			e := prepDocumentActivityEntries(t, db, 1, nil)[0]
 
 			return tcase{
-				BranchID:       e.BranchID,
+				DocumentID:     e.DocumentID,
+				BranchID:       e.BranchID.V,
 				OrganizationID: prepOrganizations(t, db, 1)[0],
 				Query:          activity.Query{Limit: 10},
 				Result:         activity.Page{Entries: []activity.Entry{}},
@@ -782,7 +861,7 @@ func Test_agent_FetchDocumentActivityEntries(t *testing.T) {
 			replyRev := fetchFirstDocumentCommentReplyRevision(t, db, r.ID)
 
 			entries := prepDocumentActivityEntries(t, db, 2, func(i int, e *activity.Entry) {
-				e.BranchID = c.BranchID
+				e.BranchID = null.ValueFrom(c.BranchID)
 				e.DocumentID = c.DocumentID
 				e.OrganizationID = c.OrganizationID
 				e.Type = activity.TypeCommentReplied
@@ -807,6 +886,7 @@ func Test_agent_FetchDocumentActivityEntries(t *testing.T) {
 			entries[1].Subject = rev
 
 			return tcase{
+				DocumentID:     c.DocumentID,
 				BranchID:       c.BranchID,
 				OrganizationID: c.OrganizationID,
 				Query:          activity.Query{Limit: 10},
@@ -829,7 +909,7 @@ func Test_agent_FetchDocumentActivityEntries(t *testing.T) {
 				cancel()
 			}
 
-			res, err := db.FetchDocumentActivityEntries(ctx, c.BranchID, c.OrganizationID, c.Query)
+			res, err := db.FetchDocumentActivityEntries(ctx, c.DocumentID, c.BranchID, c.OrganizationID, c.Query)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

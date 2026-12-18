@@ -191,7 +191,7 @@ func assertEntry(t *testing.T, tx *TxMock, tp activity.Type, target activity.Tar
 	assert.Equal(t, md, e.Metadata)
 	assert.Equal(t, "org1", e.OrganizationID)
 	assert.Equal(t, _documentID, e.DocumentID)
-	assert.Equal(t, _branchID, e.BranchID)
+	assert.Equal(t, null.ValueFrom(_branchID), e.BranchID)
 }
 
 // commentMetadata is the metadata of a comment entry.

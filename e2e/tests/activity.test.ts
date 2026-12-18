@@ -5,7 +5,8 @@ import {
 	draftBranchId,
 	historyEntry,
 } from "../helpers/activity"
-import { coreURL, defaultBranchId, documentId } from "../helpers/api"
+import { createGroup } from "../helpers/access"
+import { coreURL, defaultBranchId, documentId, userId } from "../helpers/api"
 import { joinAsSecondUser } from "../helpers/collaboration"
 import {
 	addComment,
@@ -13,6 +14,7 @@ import {
 	commentPopover,
 } from "../helpers/comments"
 import {
+	addSubPage,
 	contentEditor,
 	createDocument,
 	documentPersisted,
@@ -100,7 +102,12 @@ test.describe("activity log", () => {
 
 		await expect
 			.poll(() => activityTypes(page, id, branchId), PERSISTED)
-			.toEqual(["document.icon-changed", "content.edited", "document.created"])
+			.toEqual([
+				"document.icon-changed",
+				"content.edited",
+				"access.rules-changed",
+				"document.created",
+			])
 
 		const [icon, edit] = (await activityLog(page, id, branchId)).entries
 		expect(icon?.metadata).toEqual({
@@ -298,12 +305,14 @@ test.describe("activity log", () => {
 			"review.requested",
 			"content.edited",
 			"branch.forked",
+			"access.rules-changed",
 		])
 		// the merge's write-back is core's own, so main gains no edit
 		await expect(activityTypes(page, id, mainId)).resolves.toEqual([
 			"branch.merged",
 			"branch.protected",
 			"branch.forked",
+			"access.rules-changed",
 			"document.created",
 		])
 
@@ -333,13 +342,21 @@ test.describe("activity log", () => {
 			branchId,
 			`?limit=1&before=${second.next ?? ""}`,
 		)
+		const fourth = await activityLog(
+			page,
+			id,
+			branchId,
+			`?limit=1&before=${third.next ?? ""}`,
+		)
 
 		expect(first.entries.map((e) => e.type)).toEqual(["branch.protected"])
 		expect(first.next).toBeTruthy()
 		expect(second.entries.map((e) => e.type)).toEqual(["branch.forked"])
 		expect(second.next).toBeTruthy()
-		expect(third.entries.map((e) => e.type)).toEqual(["document.created"])
-		expect(third.next).toBeNull()
+		expect(third.entries.map((e) => e.type)).toEqual(["access.rules-changed"])
+		expect(third.next).toBeTruthy()
+		expect(fourth.entries.map((e) => e.type)).toEqual(["document.created"])
+		expect(fourth.next).toBeNull()
 	})
 
 	test("refuses the log of a branch from another document", async ({
@@ -358,5 +375,77 @@ test.describe("activity log", () => {
 		)
 
 		expect(response.status()).toBe(404)
+	})
+
+	test("records a page's rule changes and its move", async ({
+		page,
+		request,
+	}) => {
+		await signUpWithWorkspace(page, request)
+		const welcomeId = documentId(page)
+		const ownerId = await userId(page)
+		const childId = await addSubPage(page, "Welcome to Oxynote!")
+		const branchId = await defaultBranchId(page, childId)
+		const groupId = await createGroup(page, "Writers")
+		const owner = {
+			subject: { type: "user", id: ownerId },
+			role: "admin",
+			maintainer: true,
+		}
+		const writers = {
+			subject: { type: "group", id: groupId },
+			role: "editor",
+			maintainer: false,
+		}
+
+		const saved = await page.request.put(
+			coreURL(`/api/documents/${childId}/access/rules`),
+			{ data: { everyone: "hidden", grants: [owner, writers] } },
+		)
+		expect(saved.status()).toBe(204)
+		const deleted = await page.request.delete(
+			coreURL(`/api/access-groups/${groupId}`),
+		)
+		expect(deleted.status()).toBe(204)
+		const inherited = await page.request.delete(
+			coreURL(`/api/documents/${childId}/access/rules`),
+		)
+		expect(inherited.status()).toBe(204)
+		const moved = await page.request.put(coreURL("/api/documents/tree"), {
+			data: { id: childId, parentId: null, sortIndex: 1 },
+		})
+		expect(moved.ok(), await moved.text()).toBe(true)
+
+		const access = await activityLog(
+			page,
+			childId,
+			branchId,
+			"?category=access",
+		)
+		const [move] = (
+			await activityLog(page, childId, branchId, "?category=document")
+		).entries
+
+		// the group's name outlives the group. The move to the top level
+		// keeps the page's access, so it adds no access entry.
+		const listed = { ...writers, options: { maintainerIds: [] } }
+		const names = { groupNames: { [groupId]: "Writers" } }
+		expect(access.entries.map((e) => [e.type, e.metadata])).toEqual([
+			[
+				"access.rules-inherited",
+				{ everyone: { from: "hidden", to: "" }, removed: [owner] },
+			],
+			["access.rules-changed", { removed: [listed], ...names }],
+			[
+				"access.rules-changed",
+				{
+					everyone: { from: "", to: "hidden" },
+					added: [owner, listed],
+					...names,
+				},
+			],
+		])
+		expect(move?.type).toBe("document.moved")
+		expect(move?.metadata).toEqual({ from: welcomeId, to: null })
 	})
 })

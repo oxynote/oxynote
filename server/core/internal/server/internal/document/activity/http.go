@@ -71,7 +71,7 @@ func (h *Handler) FetchDocumentActivity(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	page, err := h.db.FetchDocumentActivityEntries(r.Context(), branchID, session.ActiveOrganizationID, qr)
+	page, err := h.db.FetchDocumentActivityEntries(r.Context(), id, branchID, session.ActiveOrganizationID, qr)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -90,9 +90,10 @@ type DB interface {
 	FetchDocumentByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error)
 
 	// FetchDocumentActivityEntries should fetch a page of the branch's
-	// entries, newest first.
+	// entries and the document's entries without a branch, newest first.
 	FetchDocumentActivityEntries(
 		ctx context.Context,
+		documentID xid.ID,
 		branchID xid.ID,
 		organizationID string,
 		qr activityCore.Query,

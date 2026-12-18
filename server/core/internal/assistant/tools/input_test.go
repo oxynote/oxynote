@@ -2299,7 +2299,7 @@ func Test_input_CreateDocument(t *testing.T) {
 			InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
 				return entryErr
 			},
-			ReplaceDocumentRulesFunc: func(context.Context, access.Rules, string) error {
+			ReplaceDocumentRulesFunc: func(context.Context, activity.Actor, access.Rules, string) error {
 				return rulesErr
 			},
 			CommitFunc: func() error { return commitErr },
@@ -2418,6 +2418,7 @@ func Test_input_CreateDocument(t *testing.T) {
 			require.Len(t, rr, c.Rules)
 
 			if c.Rules != 0 {
+				assert.Equal(t, _testActor, rr[0].Actor)
 				assert.Equal(t, access.CreatorRules(doc.ID, "user"), rr[0].Rules)
 				assert.Equal(t, "org", rr[0].OrganizationID)
 			}
@@ -2441,7 +2442,7 @@ func Test_input_CreateDocument(t *testing.T) {
 				assert.Equal(t, activity.TypeDocumentCreated, ee[0].Entries[0].Type)
 				assert.Equal(t, _testActor, ee[0].Entries[0].Actor)
 				assert.Equal(t, doc.ID, ee[0].Entries[0].DocumentID)
-				assert.Equal(t, doc.BranchID, ee[0].Entries[0].BranchID)
+				assert.Equal(t, null.ValueFrom(doc.BranchID), ee[0].Entries[0].BranchID)
 			}
 
 			assert.Len(t, c.Tx.CommitCalls(), c.Commits)
@@ -2618,7 +2619,7 @@ func Test_input_MoveDocument(t *testing.T) {
 			CheckDocumentCycleFunc: func(context.Context, xid.ID, xid.ID, string) (bool, error) {
 				return cycle, cycleErr
 			},
-			UpdateDocumentParentIDFunc: func(context.Context, xid.ID, null.Value[xid.ID], string) error {
+			UpdateDocumentParentIDFunc: func(context.Context, activity.Actor, xid.ID, null.Value[xid.ID], string) error {
 				return updateErr
 			},
 			FetchInheritingDocumentIDsFunc: func(context.Context, xid.ID, string) ([]xid.ID, error) {
@@ -2734,7 +2735,13 @@ func Test_input_MoveDocument(t *testing.T) {
 
 			// nothing is written until the destination is known good.
 			assert.Len(t, c.DB.CheckDocumentCycleCalls(), c.Cycles)
-			assert.Len(t, c.DB.UpdateDocumentParentIDCalls(), c.Updates)
+			uu := c.DB.UpdateDocumentParentIDCalls()
+			require.Len(t, uu, c.Updates)
+
+			for _, u := range uu {
+				assert.Equal(t, _testActor, u.Actor)
+			}
+
 			assert.Len(t, tree.NotifyTreeChangeCalls(), c.Notifies)
 			assert.Len(t, tags.NotifyTreeChangeCalls(), c.TagTrees)
 

@@ -52,7 +52,7 @@ var _ DB = &DBMock{}
 //			CheckDocumentExistsFunc: func(ctx context.Context, id xid.ID, organizationID string) error {
 //				panic("mock out the CheckDocumentExists method")
 //			},
-//			ClearDocumentRulesFunc: func(ctx context.Context, documentID xid.ID, organizationID string) error {
+//			ClearDocumentRulesFunc: func(ctx context.Context, actor activity.Actor, documentID xid.ID, organizationID string) error {
 //				panic("mock out the ClearDocumentRules method")
 //			},
 //			CopyBranchTagsFunc: func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error {
@@ -70,7 +70,7 @@ var _ DB = &DBMock{}
 //			CreateVariableGroupFunc: func(ctx context.Context, g variable.Group) error {
 //				panic("mock out the CreateVariableGroup method")
 //			},
-//			DeleteAccessGroupFunc: func(ctx context.Context, id xid.ID, organizationID string) error {
+//			DeleteAccessGroupFunc: func(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) error {
 //				panic("mock out the DeleteAccessGroup method")
 //			},
 //			DeleteBranchReviewerFunc: func(ctx context.Context, branchID xid.ID, userID string, organizationID string) (bool, error) {
@@ -103,7 +103,7 @@ var _ DB = &DBMock{}
 //			DeleteGithubInstallationsByOrganizationIDFunc: func(ctx context.Context, organizationID string) error {
 //				panic("mock out the DeleteGithubInstallationsByOrganizationID method")
 //			},
-//			DeleteMemberAccessFunc: func(ctx context.Context, organizationID string, userID string) (accessCore.Departure, error) {
+//			DeleteMemberAccessFunc: func(ctx context.Context, actor activity.Actor, organizationID string, userID string) (accessCore.Departure, error) {
 //				panic("mock out the DeleteMemberAccess method")
 //			},
 //			DeleteSlackAppFunc: func(ctx context.Context, teamID string) error {
@@ -142,7 +142,7 @@ var _ DB = &DBMock{}
 //			FetchDocumentFunc: func(ctx context.Context, id xid.ID, organizationID string, branchName string) (*document.Document, error) {
 //				panic("mock out the FetchDocument method")
 //			},
-//			FetchDocumentActivityEntriesFunc: func(ctx context.Context, branchID xid.ID, organizationID string, qr activity.Query) (activity.Page, error) {
+//			FetchDocumentActivityEntriesFunc: func(ctx context.Context, documentID xid.ID, branchID xid.ID, organizationID string, qr activity.Query) (activity.Page, error) {
 //				panic("mock out the FetchDocumentActivityEntries method")
 //			},
 //			FetchDocumentAdminsFunc: func(ctx context.Context, documentID xid.ID, organizationID string) ([]string, error) {
@@ -325,13 +325,13 @@ var _ DB = &DBMock{}
 //			RecordDocumentTagChangeFunc: func(ctx context.Context, actor activity.Actor, tp activity.Type, doc document.Document, tagID xid.ID) error {
 //				panic("mock out the RecordDocumentTagChange method")
 //			},
-//			ReplaceAccessGroupMembersFunc: func(ctx context.Context, id xid.ID, organizationID string, userIDs []string) error {
+//			ReplaceAccessGroupMembersFunc: func(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string, userIDs []string) error {
 //				panic("mock out the ReplaceAccessGroupMembers method")
 //			},
 //			ReplaceBranchTagsFunc: func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error {
 //				panic("mock out the ReplaceBranchTags method")
 //			},
-//			ReplaceDocumentRulesFunc: func(ctx context.Context, rules accessCore.Rules, organizationID string) error {
+//			ReplaceDocumentRulesFunc: func(ctx context.Context, actor activity.Actor, rules accessCore.Rules, organizationID string) error {
 //				panic("mock out the ReplaceDocumentRules method")
 //			},
 //			ReplaceResourceManagersFunc: func(ctx context.Context, managers accessCore.Managers, organizationID string) error {
@@ -379,7 +379,7 @@ var _ DB = &DBMock{}
 //			UpdateDocumentCommentStatusFunc: func(ctx context.Context, c comment.Comment) (bool, error) {
 //				panic("mock out the UpdateDocumentCommentStatus method")
 //			},
-//			UpdateDocumentParentIDFunc: func(ctx context.Context, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
+//			UpdateDocumentParentIDFunc: func(ctx context.Context, actor activity.Actor, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
 //				panic("mock out the UpdateDocumentParentID method")
 //			},
 //			UpdateDocumentTreeFunc: func(ctx context.Context, ss document.Summaries, organizationID string) error {
@@ -432,7 +432,7 @@ type DBMock struct {
 	CheckDocumentExistsFunc func(ctx context.Context, id xid.ID, organizationID string) error
 
 	// ClearDocumentRulesFunc mocks the ClearDocumentRules method.
-	ClearDocumentRulesFunc func(ctx context.Context, documentID xid.ID, organizationID string) error
+	ClearDocumentRulesFunc func(ctx context.Context, actor activity.Actor, documentID xid.ID, organizationID string) error
 
 	// CopyBranchTagsFunc mocks the CopyBranchTags method.
 	CopyBranchTagsFunc func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error
@@ -450,7 +450,7 @@ type DBMock struct {
 	CreateVariableGroupFunc func(ctx context.Context, g variable.Group) error
 
 	// DeleteAccessGroupFunc mocks the DeleteAccessGroup method.
-	DeleteAccessGroupFunc func(ctx context.Context, id xid.ID, organizationID string) error
+	DeleteAccessGroupFunc func(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) error
 
 	// DeleteBranchReviewerFunc mocks the DeleteBranchReviewer method.
 	DeleteBranchReviewerFunc func(ctx context.Context, branchID xid.ID, userID string, organizationID string) (bool, error)
@@ -483,7 +483,7 @@ type DBMock struct {
 	DeleteGithubInstallationsByOrganizationIDFunc func(ctx context.Context, organizationID string) error
 
 	// DeleteMemberAccessFunc mocks the DeleteMemberAccess method.
-	DeleteMemberAccessFunc func(ctx context.Context, organizationID string, userID string) (accessCore.Departure, error)
+	DeleteMemberAccessFunc func(ctx context.Context, actor activity.Actor, organizationID string, userID string) (accessCore.Departure, error)
 
 	// DeleteSlackAppFunc mocks the DeleteSlackApp method.
 	DeleteSlackAppFunc func(ctx context.Context, teamID string) error
@@ -522,7 +522,7 @@ type DBMock struct {
 	FetchDocumentFunc func(ctx context.Context, id xid.ID, organizationID string, branchName string) (*document.Document, error)
 
 	// FetchDocumentActivityEntriesFunc mocks the FetchDocumentActivityEntries method.
-	FetchDocumentActivityEntriesFunc func(ctx context.Context, branchID xid.ID, organizationID string, qr activity.Query) (activity.Page, error)
+	FetchDocumentActivityEntriesFunc func(ctx context.Context, documentID xid.ID, branchID xid.ID, organizationID string, qr activity.Query) (activity.Page, error)
 
 	// FetchDocumentAdminsFunc mocks the FetchDocumentAdmins method.
 	FetchDocumentAdminsFunc func(ctx context.Context, documentID xid.ID, organizationID string) ([]string, error)
@@ -705,13 +705,13 @@ type DBMock struct {
 	RecordDocumentTagChangeFunc func(ctx context.Context, actor activity.Actor, tp activity.Type, doc document.Document, tagID xid.ID) error
 
 	// ReplaceAccessGroupMembersFunc mocks the ReplaceAccessGroupMembers method.
-	ReplaceAccessGroupMembersFunc func(ctx context.Context, id xid.ID, organizationID string, userIDs []string) error
+	ReplaceAccessGroupMembersFunc func(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string, userIDs []string) error
 
 	// ReplaceBranchTagsFunc mocks the ReplaceBranchTags method.
 	ReplaceBranchTagsFunc func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error
 
 	// ReplaceDocumentRulesFunc mocks the ReplaceDocumentRules method.
-	ReplaceDocumentRulesFunc func(ctx context.Context, rules accessCore.Rules, organizationID string) error
+	ReplaceDocumentRulesFunc func(ctx context.Context, actor activity.Actor, rules accessCore.Rules, organizationID string) error
 
 	// ReplaceResourceManagersFunc mocks the ReplaceResourceManagers method.
 	ReplaceResourceManagersFunc func(ctx context.Context, managers accessCore.Managers, organizationID string) error
@@ -759,7 +759,7 @@ type DBMock struct {
 	UpdateDocumentCommentStatusFunc func(ctx context.Context, c comment.Comment) (bool, error)
 
 	// UpdateDocumentParentIDFunc mocks the UpdateDocumentParentID method.
-	UpdateDocumentParentIDFunc func(ctx context.Context, id xid.ID, parentID null.Value[xid.ID], organizationID string) error
+	UpdateDocumentParentIDFunc func(ctx context.Context, actor activity.Actor, id xid.ID, parentID null.Value[xid.ID], organizationID string) error
 
 	// UpdateDocumentTreeFunc mocks the UpdateDocumentTree method.
 	UpdateDocumentTreeFunc func(ctx context.Context, ss document.Summaries, organizationID string) error
@@ -835,6 +835,8 @@ type DBMock struct {
 		ClearDocumentRules []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor activity.Actor
 			// DocumentID is the documentID argument value.
 			DocumentID xid.ID
 			// OrganizationID is the organizationID argument value.
@@ -889,6 +891,8 @@ type DBMock struct {
 		DeleteAccessGroup []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor activity.Actor
 			// ID is the id argument value.
 			ID xid.ID
 			// OrganizationID is the organizationID argument value.
@@ -988,6 +992,8 @@ type DBMock struct {
 		DeleteMemberAccess []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor activity.Actor
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 			// UserID is the userID argument value.
@@ -1101,6 +1107,8 @@ type DBMock struct {
 		FetchDocumentActivityEntries []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// DocumentID is the documentID argument value.
+			DocumentID xid.ID
 			// BranchID is the branchID argument value.
 			BranchID xid.ID
 			// OrganizationID is the organizationID argument value.
@@ -1622,6 +1630,8 @@ type DBMock struct {
 		ReplaceAccessGroupMembers []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor activity.Actor
 			// ID is the id argument value.
 			ID xid.ID
 			// OrganizationID is the organizationID argument value.
@@ -1644,6 +1654,8 @@ type DBMock struct {
 		ReplaceDocumentRules []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor activity.Actor
 			// Rules is the rules argument value.
 			Rules accessCore.Rules
 			// OrganizationID is the organizationID argument value.
@@ -1780,6 +1792,8 @@ type DBMock struct {
 		UpdateDocumentParentID []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor activity.Actor
 			// ID is the id argument value.
 			ID xid.ID
 			// ParentID is the parentID argument value.
@@ -2186,13 +2200,15 @@ func (mock *DBMock) CheckDocumentExistsCalls() []struct {
 }
 
 // ClearDocumentRules calls ClearDocumentRulesFunc.
-func (mock *DBMock) ClearDocumentRules(ctx context.Context, documentID xid.ID, organizationID string) error {
+func (mock *DBMock) ClearDocumentRules(ctx context.Context, actor activity.Actor, documentID xid.ID, organizationID string) error {
 	callInfo := struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		DocumentID     xid.ID
 		OrganizationID string
 	}{
 		Ctx:            ctx,
+		Actor:          actor,
 		DocumentID:     documentID,
 		OrganizationID: organizationID,
 	}
@@ -2205,7 +2221,7 @@ func (mock *DBMock) ClearDocumentRules(ctx context.Context, documentID xid.ID, o
 		)
 		return errOut
 	}
-	return mock.ClearDocumentRulesFunc(ctx, documentID, organizationID)
+	return mock.ClearDocumentRulesFunc(ctx, actor, documentID, organizationID)
 }
 
 // ClearDocumentRulesCalls gets all the calls that were made to ClearDocumentRules.
@@ -2214,11 +2230,13 @@ func (mock *DBMock) ClearDocumentRules(ctx context.Context, documentID xid.ID, o
 //	len(mockedDB.ClearDocumentRulesCalls())
 func (mock *DBMock) ClearDocumentRulesCalls() []struct {
 	Ctx            context.Context
+	Actor          activity.Actor
 	DocumentID     xid.ID
 	OrganizationID string
 } {
 	var calls []struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		DocumentID     xid.ID
 		OrganizationID string
 	}
@@ -2445,13 +2463,15 @@ func (mock *DBMock) CreateVariableGroupCalls() []struct {
 }
 
 // DeleteAccessGroup calls DeleteAccessGroupFunc.
-func (mock *DBMock) DeleteAccessGroup(ctx context.Context, id xid.ID, organizationID string) error {
+func (mock *DBMock) DeleteAccessGroup(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) error {
 	callInfo := struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		ID             xid.ID
 		OrganizationID string
 	}{
 		Ctx:            ctx,
+		Actor:          actor,
 		ID:             id,
 		OrganizationID: organizationID,
 	}
@@ -2464,7 +2484,7 @@ func (mock *DBMock) DeleteAccessGroup(ctx context.Context, id xid.ID, organizati
 		)
 		return errOut
 	}
-	return mock.DeleteAccessGroupFunc(ctx, id, organizationID)
+	return mock.DeleteAccessGroupFunc(ctx, actor, id, organizationID)
 }
 
 // DeleteAccessGroupCalls gets all the calls that were made to DeleteAccessGroup.
@@ -2473,11 +2493,13 @@ func (mock *DBMock) DeleteAccessGroup(ctx context.Context, id xid.ID, organizati
 //	len(mockedDB.DeleteAccessGroupCalls())
 func (mock *DBMock) DeleteAccessGroupCalls() []struct {
 	Ctx            context.Context
+	Actor          activity.Actor
 	ID             xid.ID
 	OrganizationID string
 } {
 	var calls []struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		ID             xid.ID
 		OrganizationID string
 	}
@@ -2920,13 +2942,15 @@ func (mock *DBMock) DeleteGithubInstallationsByOrganizationIDCalls() []struct {
 }
 
 // DeleteMemberAccess calls DeleteMemberAccessFunc.
-func (mock *DBMock) DeleteMemberAccess(ctx context.Context, organizationID string, userID string) (accessCore.Departure, error) {
+func (mock *DBMock) DeleteMemberAccess(ctx context.Context, actor activity.Actor, organizationID string, userID string) (accessCore.Departure, error) {
 	callInfo := struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		OrganizationID string
 		UserID         string
 	}{
 		Ctx:            ctx,
+		Actor:          actor,
 		OrganizationID: organizationID,
 		UserID:         userID,
 	}
@@ -2940,7 +2964,7 @@ func (mock *DBMock) DeleteMemberAccess(ctx context.Context, organizationID strin
 		)
 		return departureOut, errOut
 	}
-	return mock.DeleteMemberAccessFunc(ctx, organizationID, userID)
+	return mock.DeleteMemberAccessFunc(ctx, actor, organizationID, userID)
 }
 
 // DeleteMemberAccessCalls gets all the calls that were made to DeleteMemberAccess.
@@ -2949,11 +2973,13 @@ func (mock *DBMock) DeleteMemberAccess(ctx context.Context, organizationID strin
 //	len(mockedDB.DeleteMemberAccessCalls())
 func (mock *DBMock) DeleteMemberAccessCalls() []struct {
 	Ctx            context.Context
+	Actor          activity.Actor
 	OrganizationID string
 	UserID         string
 } {
 	var calls []struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		OrganizationID string
 		UserID         string
 	}
@@ -3479,14 +3505,16 @@ func (mock *DBMock) FetchDocumentCalls() []struct {
 }
 
 // FetchDocumentActivityEntries calls FetchDocumentActivityEntriesFunc.
-func (mock *DBMock) FetchDocumentActivityEntries(ctx context.Context, branchID xid.ID, organizationID string, qr activity.Query) (activity.Page, error) {
+func (mock *DBMock) FetchDocumentActivityEntries(ctx context.Context, documentID xid.ID, branchID xid.ID, organizationID string, qr activity.Query) (activity.Page, error) {
 	callInfo := struct {
 		Ctx            context.Context
+		DocumentID     xid.ID
 		BranchID       xid.ID
 		OrganizationID string
 		Qr             activity.Query
 	}{
 		Ctx:            ctx,
+		DocumentID:     documentID,
 		BranchID:       branchID,
 		OrganizationID: organizationID,
 		Qr:             qr,
@@ -3501,7 +3529,7 @@ func (mock *DBMock) FetchDocumentActivityEntries(ctx context.Context, branchID x
 		)
 		return pageOut, errOut
 	}
-	return mock.FetchDocumentActivityEntriesFunc(ctx, branchID, organizationID, qr)
+	return mock.FetchDocumentActivityEntriesFunc(ctx, documentID, branchID, organizationID, qr)
 }
 
 // FetchDocumentActivityEntriesCalls gets all the calls that were made to FetchDocumentActivityEntries.
@@ -3510,12 +3538,14 @@ func (mock *DBMock) FetchDocumentActivityEntries(ctx context.Context, branchID x
 //	len(mockedDB.FetchDocumentActivityEntriesCalls())
 func (mock *DBMock) FetchDocumentActivityEntriesCalls() []struct {
 	Ctx            context.Context
+	DocumentID     xid.ID
 	BranchID       xid.ID
 	OrganizationID string
 	Qr             activity.Query
 } {
 	var calls []struct {
 		Ctx            context.Context
+		DocumentID     xid.ID
 		BranchID       xid.ID
 		OrganizationID string
 		Qr             activity.Query
@@ -6092,14 +6122,16 @@ func (mock *DBMock) RecordDocumentTagChangeCalls() []struct {
 }
 
 // ReplaceAccessGroupMembers calls ReplaceAccessGroupMembersFunc.
-func (mock *DBMock) ReplaceAccessGroupMembers(ctx context.Context, id xid.ID, organizationID string, userIDs []string) error {
+func (mock *DBMock) ReplaceAccessGroupMembers(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string, userIDs []string) error {
 	callInfo := struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		ID             xid.ID
 		OrganizationID string
 		UserIDs        []string
 	}{
 		Ctx:            ctx,
+		Actor:          actor,
 		ID:             id,
 		OrganizationID: organizationID,
 		UserIDs:        userIDs,
@@ -6113,7 +6145,7 @@ func (mock *DBMock) ReplaceAccessGroupMembers(ctx context.Context, id xid.ID, or
 		)
 		return errOut
 	}
-	return mock.ReplaceAccessGroupMembersFunc(ctx, id, organizationID, userIDs)
+	return mock.ReplaceAccessGroupMembersFunc(ctx, actor, id, organizationID, userIDs)
 }
 
 // ReplaceAccessGroupMembersCalls gets all the calls that were made to ReplaceAccessGroupMembers.
@@ -6122,12 +6154,14 @@ func (mock *DBMock) ReplaceAccessGroupMembers(ctx context.Context, id xid.ID, or
 //	len(mockedDB.ReplaceAccessGroupMembersCalls())
 func (mock *DBMock) ReplaceAccessGroupMembersCalls() []struct {
 	Ctx            context.Context
+	Actor          activity.Actor
 	ID             xid.ID
 	OrganizationID string
 	UserIDs        []string
 } {
 	var calls []struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		ID             xid.ID
 		OrganizationID string
 		UserIDs        []string
@@ -6186,13 +6220,15 @@ func (mock *DBMock) ReplaceBranchTagsCalls() []struct {
 }
 
 // ReplaceDocumentRules calls ReplaceDocumentRulesFunc.
-func (mock *DBMock) ReplaceDocumentRules(ctx context.Context, rules accessCore.Rules, organizationID string) error {
+func (mock *DBMock) ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules accessCore.Rules, organizationID string) error {
 	callInfo := struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		Rules          accessCore.Rules
 		OrganizationID string
 	}{
 		Ctx:            ctx,
+		Actor:          actor,
 		Rules:          rules,
 		OrganizationID: organizationID,
 	}
@@ -6205,7 +6241,7 @@ func (mock *DBMock) ReplaceDocumentRules(ctx context.Context, rules accessCore.R
 		)
 		return errOut
 	}
-	return mock.ReplaceDocumentRulesFunc(ctx, rules, organizationID)
+	return mock.ReplaceDocumentRulesFunc(ctx, actor, rules, organizationID)
 }
 
 // ReplaceDocumentRulesCalls gets all the calls that were made to ReplaceDocumentRules.
@@ -6214,11 +6250,13 @@ func (mock *DBMock) ReplaceDocumentRules(ctx context.Context, rules accessCore.R
 //	len(mockedDB.ReplaceDocumentRulesCalls())
 func (mock *DBMock) ReplaceDocumentRulesCalls() []struct {
 	Ctx            context.Context
+	Actor          activity.Actor
 	Rules          accessCore.Rules
 	OrganizationID string
 } {
 	var calls []struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		Rules          accessCore.Rules
 		OrganizationID string
 	}
@@ -6863,14 +6901,16 @@ func (mock *DBMock) UpdateDocumentCommentStatusCalls() []struct {
 }
 
 // UpdateDocumentParentID calls UpdateDocumentParentIDFunc.
-func (mock *DBMock) UpdateDocumentParentID(ctx context.Context, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
+func (mock *DBMock) UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
 	callInfo := struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		ID             xid.ID
 		ParentID       null.Value[xid.ID]
 		OrganizationID string
 	}{
 		Ctx:            ctx,
+		Actor:          actor,
 		ID:             id,
 		ParentID:       parentID,
 		OrganizationID: organizationID,
@@ -6884,7 +6924,7 @@ func (mock *DBMock) UpdateDocumentParentID(ctx context.Context, id xid.ID, paren
 		)
 		return errOut
 	}
-	return mock.UpdateDocumentParentIDFunc(ctx, id, parentID, organizationID)
+	return mock.UpdateDocumentParentIDFunc(ctx, actor, id, parentID, organizationID)
 }
 
 // UpdateDocumentParentIDCalls gets all the calls that were made to UpdateDocumentParentID.
@@ -6893,12 +6933,14 @@ func (mock *DBMock) UpdateDocumentParentID(ctx context.Context, id xid.ID, paren
 //	len(mockedDB.UpdateDocumentParentIDCalls())
 func (mock *DBMock) UpdateDocumentParentIDCalls() []struct {
 	Ctx            context.Context
+	Actor          activity.Actor
 	ID             xid.ID
 	ParentID       null.Value[xid.ID]
 	OrganizationID string
 } {
 	var calls []struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		ID             xid.ID
 		ParentID       null.Value[xid.ID]
 		OrganizationID string

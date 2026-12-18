@@ -406,6 +406,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			require.Len(t, ff, count)
 
 			for _, f := range ff {
+				assert.Equal(t, activity.UserActor("u1"), f.Actor)
 				assert.Equal(t, access.CreatorRules(docs[0].ID, "u1"), f.Rules)
 				assert.Equal(t, "org1", f.OrganizationID)
 			}
@@ -507,7 +508,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			),
 		},
 		"Error returned by Tx.ReplaceDocumentRules": {
-			Tx: &TxMock{ReplaceDocumentRulesFunc: func(context.Context, access.Rules, string) error {
+			Tx: &TxMock{ReplaceDocumentRulesFunc: func(context.Context, activity.Actor, access.Rules, string) error {
 				return assert.AnError
 			}},
 			TopLevel: true,

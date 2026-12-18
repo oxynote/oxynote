@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
@@ -30,6 +31,7 @@ func Test_Category_Validate(t *testing.T) {
 		"Comment":  {Category: CategoryComment},
 		"Hook":     {Category: CategoryHook},
 		"Tag":      {Category: CategoryTag},
+		"Access":   {Category: CategoryAccess},
 	}
 
 	for cn, c := range cc {
@@ -83,13 +85,14 @@ func Test_Type_Category(t *testing.T) {
 		Type   Type
 		Result Category
 	}{
-		"Document": {Type: TypeDocumentCreated, Result: CategoryDocument},
+		"Document": {Type: TypeDocumentMoved, Result: CategoryDocument},
 		"Content":  {Type: TypeContentEdited, Result: CategoryContent},
 		"Branch":   {Type: TypeBranchMerged, Result: CategoryBranch},
 		"Review":   {Type: TypeReviewApproved, Result: CategoryReview},
 		"Comment":  {Type: TypeCommentReplyEdited, Result: CategoryComment},
 		"Hook":     {Type: TypeHookNeedsAttention, Result: CategoryHook},
 		"Tag":      {Type: TypeTagUnassigned, Result: CategoryTag},
+		"Access":   {Type: TypeAccessRulesInherited, Result: CategoryAccess},
 		"Unknown":  {Type: "comment.liked"},
 	}
 
@@ -121,7 +124,7 @@ func Test_NewContentEdited(t *testing.T) {
 	assert.False(t, e.ID.IsNil())
 	assert.Equal(t, "org1", e.OrganizationID)
 	assert.Equal(t, doc.ID, e.DocumentID)
-	assert.Equal(t, doc.BranchID, e.BranchID)
+	assert.Equal(t, null.ValueFrom(doc.BranchID), e.BranchID)
 	assert.Equal(t, TypeContentEdited, e.Type)
 	assert.Equal(t, CategoryContent, e.Category)
 	assert.Equal(t, Metadata{MetaKeyFromHistoryEntryID: historyEntryID.String()}, e.Metadata)
@@ -166,7 +169,7 @@ func Test_NewDocumentCreated(t *testing.T) {
 	assert.Equal(t, stamped(t, Entry{
 		OrganizationID: "org1",
 		DocumentID:     doc.ID,
-		BranchID:       doc.BranchID,
+		BranchID:       null.ValueFrom(doc.BranchID),
 		Actor:          actor,
 		Type:           TypeDocumentCreated,
 		Category:       CategoryDocument,
@@ -186,7 +189,7 @@ func Test_NewDocumentDuplicated(t *testing.T) {
 	assert.Equal(t, stamped(t, Entry{
 		OrganizationID: "org1",
 		DocumentID:     doc.ID,
-		BranchID:       doc.BranchID,
+		BranchID:       null.ValueFrom(doc.BranchID),
 		Actor:          actor,
 		Type:           TypeDocumentDuplicated,
 		Category:       CategoryDocument,
@@ -209,7 +212,7 @@ func Test_newDocumentRenamed(t *testing.T) {
 	assert.Equal(t, stamped(t, Entry{
 		OrganizationID: "org1",
 		DocumentID:     after.ID,
-		BranchID:       after.BranchID,
+		BranchID:       null.ValueFrom(after.BranchID),
 		Actor:          actor,
 		Type:           TypeDocumentRenamed,
 		Category:       CategoryDocument,
@@ -231,12 +234,48 @@ func Test_newDocumentIconChanged(t *testing.T) {
 	assert.Equal(t, stamped(t, Entry{
 		OrganizationID: "org1",
 		DocumentID:     after.ID,
-		BranchID:       after.BranchID,
+		BranchID:       null.ValueFrom(after.BranchID),
 		Actor:          actor,
 		Type:           TypeDocumentIconChanged,
 		Category:       CategoryDocument,
 		Metadata:       Metadata{MetaKeyFrom: "lucide:file", MetaKeyTo: "lucide:book"},
 	}, e), e)
+}
+
+func Test_NewDocumentMoved(t *testing.T) {
+	docID, parentID := xid.New(), xid.New()
+
+	cc := map[string]struct {
+		From     null.Value[xid.ID]
+		To       null.Value[xid.ID]
+		Metadata Metadata
+	}{
+		"Moved under a parent": {
+			To:       null.ValueFrom(parentID),
+			Metadata: Metadata{MetaKeyFrom: null.Value[xid.ID]{}, MetaKeyTo: null.ValueFrom(parentID)},
+		},
+		"Moved to the top level": {
+			From:     null.ValueFrom(parentID),
+			Metadata: Metadata{MetaKeyFrom: null.ValueFrom(parentID), MetaKeyTo: null.Value[xid.ID]{}},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			e := NewDocumentMoved(UserActor("user1"), "org1", docID, c.From, c.To)
+
+			assert.Equal(t, stamped(t, Entry{
+				OrganizationID: "org1",
+				DocumentID:     docID,
+				Actor:          UserActor("user1"),
+				Type:           TypeDocumentMoved,
+				Category:       CategoryDocument,
+				Metadata:       c.Metadata,
+			}, e), e)
+		})
+	}
 }
 
 func Test_NewPersistActivity(t *testing.T) {
@@ -393,10 +432,10 @@ func Test_NewBranchForked(t *testing.T) {
 
 	require.Len(t, entries, 2)
 	assert.Equal(t, TypeBranchForked, entries[0].Type)
-	assert.Equal(t, source.BranchID, entries[0].BranchID)
+	assert.Equal(t, null.ValueFrom(source.BranchID), entries[0].BranchID)
 	assert.Equal(t, NewTarget(TargetKindBranch, fork.BranchID.String()), entries[0].Target)
 	assert.Equal(t, TypeBranchForked, entries[1].Type)
-	assert.Equal(t, fork.BranchID, entries[1].BranchID)
+	assert.Equal(t, null.ValueFrom(fork.BranchID), entries[1].BranchID)
 	assert.Equal(t, NewTarget(TargetKindBranch, source.BranchID.String()), entries[1].Target)
 }
 
@@ -418,11 +457,11 @@ func Test_NewBranchMerged(t *testing.T) {
 
 	require.Len(t, entries, 2)
 	assert.Equal(t, TypeBranchMerged, entries[0].Type)
-	assert.Equal(t, source.BranchID, entries[0].BranchID)
+	assert.Equal(t, null.ValueFrom(source.BranchID), entries[0].BranchID)
 	assert.Equal(t, NewTarget(TargetKindBranch, target.BranchID.String()), entries[0].Target)
 	assert.Equal(t, branches, entries[0].Metadata)
 	assert.Equal(t, TypeBranchMerged, entries[1].Type)
-	assert.Equal(t, target.BranchID, entries[1].BranchID)
+	assert.Equal(t, null.ValueFrom(target.BranchID), entries[1].BranchID)
 	assert.Equal(t, NewTarget(TargetKindHistoryEntry, historyEntryID.String()), entries[1].Target)
 	assert.Equal(t, Metadata{
 		MetaKeyFromBranchID:       source.BranchID.String(),
@@ -500,7 +539,7 @@ func Test_NewReviewRequested(t *testing.T) {
 			assert.Equal(t, stamped(t, Entry{
 				OrganizationID: "org1",
 				DocumentID:     doc.ID,
-				BranchID:       doc.BranchID,
+				BranchID:       null.ValueFrom(doc.BranchID),
 				Actor:          actor,
 				Type:           TypeReviewRequested,
 				Category:       CategoryReview,
@@ -522,7 +561,7 @@ func Test_NewReviewWithdrawn(t *testing.T) {
 	assert.Equal(t, stamped(t, Entry{
 		OrganizationID: "org1",
 		DocumentID:     doc.ID,
-		BranchID:       doc.BranchID,
+		BranchID:       null.ValueFrom(doc.BranchID),
 		Actor:          actor,
 		Type:           TypeReviewWithdrawn,
 		Category:       CategoryReview,
@@ -542,7 +581,7 @@ func Test_NewReviewEntry(t *testing.T) {
 	assert.Equal(t, stamped(t, Entry{
 		OrganizationID: "org1",
 		DocumentID:     doc.ID,
-		BranchID:       doc.BranchID,
+		BranchID:       null.ValueFrom(doc.BranchID),
 		Actor:          actor,
 		Type:           TypeReviewApproved,
 		Category:       CategoryReview,
@@ -567,7 +606,7 @@ func Test_NewCommentEntry(t *testing.T) {
 	assert.Equal(t, stamped(t, Entry{
 		OrganizationID: "org1",
 		DocumentID:     c.DocumentID,
-		BranchID:       c.BranchID,
+		BranchID:       null.ValueFrom(c.BranchID),
 		Actor:          actor,
 		Type:           TypeCommentResolved,
 		Category:       CategoryComment,
@@ -593,7 +632,7 @@ func Test_NewReplyEntry(t *testing.T) {
 	assert.Equal(t, stamped(t, Entry{
 		OrganizationID: "org1",
 		DocumentID:     c.DocumentID,
-		BranchID:       c.BranchID,
+		BranchID:       null.ValueFrom(c.BranchID),
 		Actor:          actor,
 		Type:           TypeCommentReplied,
 		Category:       CategoryComment,
@@ -617,7 +656,7 @@ func Test_NewTagEntry(t *testing.T) {
 	assert.Equal(t, stamped(t, Entry{
 		OrganizationID: "org1",
 		DocumentID:     doc.ID,
-		BranchID:       doc.BranchID,
+		BranchID:       null.ValueFrom(doc.BranchID),
 		Actor:          actor,
 		Type:           TypeTagAssigned,
 		Category:       CategoryTag,
@@ -642,7 +681,7 @@ func Test_NewHookEntry(t *testing.T) {
 	assert.Equal(t, stamped(t, Entry{
 		OrganizationID: "org1",
 		DocumentID:     h.DocumentID.V,
-		BranchID:       h.BranchID.V,
+		BranchID:       h.BranchID,
 		Actor:          SystemActor(),
 		Type:           TypeHookTriggered,
 		Category:       CategoryHook,
@@ -663,7 +702,7 @@ func Test_newBranchEntry(t *testing.T) {
 	assert.Equal(t, stamped(t, Entry{
 		OrganizationID: "org1",
 		DocumentID:     doc.ID,
-		BranchID:       doc.BranchID,
+		BranchID:       null.ValueFrom(doc.BranchID),
 		Actor:          actor,
 		Type:           TypeReviewRequested,
 		Category:       CategoryReview,
@@ -691,7 +730,7 @@ func Test_newBranchPair(t *testing.T) {
 	assert.Equal(t, stamped(t, Entry{
 		OrganizationID: "org1",
 		DocumentID:     from.ID,
-		BranchID:       from.BranchID,
+		BranchID:       null.ValueFrom(from.BranchID),
 		Actor:          actor,
 		Type:           TypeBranchMerged,
 		Category:       CategoryBranch,
@@ -701,11 +740,238 @@ func Test_newBranchPair(t *testing.T) {
 	assert.Equal(t, stamped(t, Entry{
 		OrganizationID: "org1",
 		DocumentID:     to.ID,
-		BranchID:       to.BranchID,
+		BranchID:       null.ValueFrom(to.BranchID),
 		Actor:          actor,
 		Type:           TypeBranchMerged,
 		Category:       CategoryBranch,
 		Target:         NewTarget(TargetKindBranch, from.BranchID.String()),
 		Metadata:       md,
 	}, entries[1]), entries[1])
+}
+
+// testRules returns rules with a user and a group grant.
+func testRules(documentID xid.ID) access.Rules {
+	return access.Rules{
+		SourceDocumentID: documentID,
+		Everyone:         access.RoleViewer,
+		Grants: []access.Grant{
+			{
+				Subject:    access.Subject{Type: access.SubjectUser, ID: "u1"},
+				Role:       access.RoleAdmin,
+				Maintainer: true,
+			},
+			{
+				Subject: access.Subject{Type: access.SubjectGroup, ID: "g1"},
+				Role:    access.RoleEditor,
+				Options: access.GroupOptions{MaintainerIDs: []string{"u2"}},
+			},
+		},
+	}
+}
+
+func Test_NewRulesChanged(t *testing.T) {
+	actor := UserActor("user1")
+	docID := xid.New()
+	names := map[string]string{"g1": "Writers", "g2": "Readers"}
+	members := access.Rules{
+		SourceDocumentID: docID,
+		Everyone:         access.RoleViewer,
+		Grants:           testRules(docID).Grants[:1],
+	}
+
+	cc := map[string]struct {
+		Before access.Rules
+		After  access.Rules
+		Result Entry
+		OK     bool
+	}{
+		"Nothing changed": {
+			Before: testRules(docID),
+			After:  testRules(docID),
+		},
+		"Successful change": {
+			Before: access.Rules{},
+			After:  testRules(docID),
+			Result: Entry{
+				OrganizationID: "org1",
+				DocumentID:     docID,
+				Actor:          actor,
+				Type:           TypeAccessRulesChanged,
+				Category:       CategoryAccess,
+				Metadata: Metadata{
+					MetaKeyEveryone: Metadata{
+						MetaKeyFrom: access.Role(""),
+						MetaKeyTo:   access.RoleViewer,
+					},
+					MetaKeyAdded:      testRules(docID).Grants,
+					MetaKeyGroupNames: map[string]string{"g1": "Writers"},
+				},
+			},
+			OK: true,
+		},
+		"Successful change without groups": {
+			Before: access.Rules{},
+			After:  members,
+			Result: Entry{
+				OrganizationID: "org1",
+				DocumentID:     docID,
+				Actor:          actor,
+				Type:           TypeAccessRulesChanged,
+				Category:       CategoryAccess,
+				Metadata:       rulesDiff(access.Rules{}, members),
+			},
+			OK: true,
+		},
+		"Rules cleared": {
+			Before: testRules(docID),
+			After:  access.Rules{},
+			Result: Entry{
+				OrganizationID: "org1",
+				DocumentID:     docID,
+				Actor:          actor,
+				Type:           TypeAccessRulesInherited,
+				Category:       CategoryAccess,
+				Metadata: Metadata{
+					MetaKeyEveryone: Metadata{
+						MetaKeyFrom: access.RoleViewer,
+						MetaKeyTo:   access.Role(""),
+					},
+					MetaKeyRemoved:    testRules(docID).Grants,
+					MetaKeyGroupNames: map[string]string{"g1": "Writers"},
+				},
+			},
+			OK: true,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			e, ok := NewRulesChanged(actor, "org1", docID, c.Before, c.After, names)
+			assert.Equal(t, c.OK, ok)
+
+			if !ok {
+				assert.Equal(t, Entry{}, e)
+
+				return
+			}
+
+			assert.Equal(t, stamped(t, c.Result, e), e)
+		})
+	}
+}
+
+func Test_newDocumentEntry(t *testing.T) {
+	t.Parallel()
+
+	docID := xid.New()
+
+	e := newDocumentEntry(SystemActor(), "org1", docID, TypeAccessRulesInherited, Metadata{"key": "value"})
+
+	assert.Equal(t, stamped(t, Entry{
+		OrganizationID: "org1",
+		DocumentID:     docID,
+		Actor:          SystemActor(),
+		Type:           TypeAccessRulesInherited,
+		Category:       CategoryAccess,
+		Metadata:       Metadata{"key": "value"},
+	}, e), e)
+}
+
+func Test_rulesDiff(t *testing.T) {
+	docID := xid.New()
+	maintained := func(ids ...string) access.Rules {
+		r := testRules(docID)
+		r.Grants[1].Options = access.GroupOptions{MaintainerIDs: ids}
+
+		return r
+	}
+
+	demoted, promoted := testRules(docID).Grants[0], testRules(docID).Grants[1]
+	demoted.Maintainer = false
+	promoted.Role = access.RoleAdmin
+
+	cc := map[string]struct {
+		Before access.Rules
+		After  access.Rules
+		Result Metadata
+	}{
+		"Nothing changed": {
+			Before: testRules(docID),
+			After:  testRules(docID),
+			Result: Metadata{},
+		},
+		"Grants in another order": {
+			Before: testRules(docID),
+			After: access.Rules{
+				SourceDocumentID: docID,
+				Everyone:         access.RoleViewer,
+				Grants:           []access.Grant{testRules(docID).Grants[1], testRules(docID).Grants[0]},
+			},
+			Result: Metadata{},
+		},
+		"Everyone changed": {
+			Before: testRules(docID),
+			After: access.Rules{
+				SourceDocumentID: docID,
+				Everyone:         access.RoleHidden,
+				Grants:           testRules(docID).Grants,
+			},
+			Result: Metadata{
+				MetaKeyEveryone: Metadata{
+					MetaKeyFrom: access.RoleViewer,
+					MetaKeyTo:   access.RoleHidden,
+				},
+			},
+		},
+		"Grants added and removed": {
+			Before: access.Rules{
+				SourceDocumentID: docID,
+				Everyone:         access.RoleViewer,
+				Grants:           testRules(docID).Grants[:1],
+			},
+			After: access.Rules{
+				SourceDocumentID: docID,
+				Everyone:         access.RoleViewer,
+				Grants:           testRules(docID).Grants[1:],
+			},
+			Result: Metadata{
+				MetaKeyAdded:   testRules(docID).Grants[1:],
+				MetaKeyRemoved: testRules(docID).Grants[:1],
+			},
+		},
+		"Role and maintainer changed": {
+			Before: testRules(docID),
+			After: access.Rules{
+				SourceDocumentID: docID,
+				Everyone:         access.RoleViewer,
+				Grants:           []access.Grant{demoted, promoted},
+			},
+			Result: Metadata{
+				MetaKeyChanged: []Metadata{
+					{MetaKeyFrom: testRules(docID).Grants[0], MetaKeyTo: demoted},
+					{MetaKeyFrom: testRules(docID).Grants[1], MetaKeyTo: promoted},
+				},
+			},
+		},
+		"Listed maintainers changed": {
+			Before: maintained("u2"),
+			After:  maintained("u2", "u3"),
+			Result: Metadata{
+				MetaKeyChanged: []Metadata{{
+					MetaKeyFrom: maintained("u2").Grants[1],
+					MetaKeyTo:   maintained("u2", "u3").Grants[1],
+				}},
+			},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, rulesDiff(c.Before, c.After))
+		})
+	}
 }

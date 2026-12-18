@@ -144,7 +144,7 @@ func assertWelcomeDocumentRecorded(t *testing.T, tx *TxMock, count int) {
 	assert.Equal(t, activity.TypeDocumentCreated, ff[0].Entries[0].Type)
 	assert.Equal(t, activity.UserActor("member1"), ff[0].Entries[0].Actor)
 	assert.Equal(t, doc.ID, ff[0].Entries[0].DocumentID)
-	assert.Equal(t, doc.BranchID, ff[0].Entries[0].BranchID)
+	assert.Equal(t, null.ValueFrom(doc.BranchID), ff[0].Entries[0].BranchID)
 	assert.Equal(t, "org2", ff[0].Entries[0].OrganizationID)
 }
 
@@ -251,6 +251,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 
 			ii := tx.InsertDocumentCalls()
 			require.Len(t, ii, 1)
+			assert.Equal(t, activity.UserActor("member1"), ff[0].Actor)
 			assert.Equal(t, access.CreatorRules(ii[0].Doc.ID, "member1"), ff[0].Rules)
 			assert.Equal(t, "org2", ff[0].OrganizationID)
 		}
@@ -495,7 +496,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 		"Error returned by Tx.ReplaceDocumentRules": {
 			Members: []string{"member1"},
 			Tx: &TxMock{
-				ReplaceDocumentRulesFunc: func(context.Context, access.Rules, string) error {
+				ReplaceDocumentRulesFunc: func(context.Context, activity.Actor, access.Rules, string) error {
 					return assert.AnError
 				},
 			},
@@ -1621,6 +1622,7 @@ func Test_Handler_LeaveOrganization(t *testing.T) {
 				return
 			}
 
+			assert.Equal(t, activity.SystemActor(), ff[0].Actor)
 			assert.Equal(t, "org2", ff[0].OrganizationID)
 			assert.Equal(t, "user1", ff[0].UserID)
 		}
@@ -1659,7 +1661,7 @@ func Test_Handler_LeaveOrganization(t *testing.T) {
 	// stubDB returns the departure. Fetching the failing document fails.
 	stubDB := func(departure access.Departure, deleteErr error, failing xid.ID) *DBMock {
 		return &DBMock{
-			DeleteMemberAccessFunc: func(context.Context, string, string) (access.Departure, error) {
+			DeleteMemberAccessFunc: func(context.Context, activity.Actor, string, string) (access.Departure, error) {
 				return departure, deleteErr
 			},
 			FetchDocumentFunc: func(_ context.Context, id xid.ID, _, _ string) (*document.Document, error) {

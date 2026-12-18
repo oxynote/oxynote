@@ -84,7 +84,7 @@ CREATE TABLE public.document_activity_entries (
     id text NOT NULL,
     fk_organization_id text NOT NULL,
     fk_document_id text NOT NULL,
-    fk_branch_id text NOT NULL,
+    fk_branch_id text,
     actor_kind text NOT NULL,
     fk_actor_id text,
     actor_client_id text,
@@ -100,13 +100,13 @@ CREATE TABLE public.document_activity_entries (
 ALTER TABLE ONLY public.document_activity_entries
     ADD CONSTRAINT document_activity_entries_pkey PRIMARY KEY (id);
 
+CREATE INDEX document_activity_entries_document_id_category_created_at_idx ON public.document_activity_entries USING btree (fk_document_id, category, created_at DESC, id DESC);
+
+CREATE INDEX document_activity_entries_document_id_created_at_idx ON public.document_activity_entries USING btree (fk_document_id, created_at DESC, id DESC);
+
 CREATE INDEX document_activity_entries_fk_actor_id_idx ON public.document_activity_entries USING btree (fk_actor_id);
 
-CREATE INDEX document_activity_entries_fk_branch_id_category_created_at_idx ON public.document_activity_entries USING btree (fk_branch_id, category, created_at DESC, id DESC);
-
 CREATE INDEX document_activity_entries_fk_branch_id_created_at_idx ON public.document_activity_entries USING btree (fk_branch_id, created_at DESC, id DESC);
-
-CREATE INDEX document_activity_entries_fk_document_id_idx ON public.document_activity_entries USING btree (fk_document_id);
 
 CREATE INDEX document_activity_entries_fk_organization_id_idx ON public.document_activity_entries USING btree (fk_organization_id);
 

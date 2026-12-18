@@ -147,7 +147,7 @@ func (h *Handler) InitializeOrganization(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if err = tx.ReplaceDocumentRules(r.Context(), access.CreatorRules(doc.ID, members[0]), id); err != nil {
+	if err = tx.ReplaceDocumentRules(r.Context(), activity.UserActor(members[0]), access.CreatorRules(doc.ID, members[0]), id); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -401,7 +401,7 @@ func (h *Handler) LeaveOrganization(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	departure, err := h.db.DeleteMemberAccess(r.Context(), id, userID)
+	departure, err := h.db.DeleteMemberAccess(r.Context(), activity.SystemActor(), id, userID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -591,12 +591,12 @@ type DBAgent interface {
 // document access database.
 type AccessDBAgent interface {
 	// ReplaceDocumentRules should replace the access rules of a document.
-	ReplaceDocumentRules(ctx context.Context, rules access.Rules, organizationID string) error
+	ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error
 
 	// DeleteMemberAccess should delete a member's grants and group
 	// memberships, and return the documents whose maintainers or admins
 	// this changed.
-	DeleteMemberAccess(ctx context.Context, organizationID, userID string) (access.Departure, error)
+	DeleteMemberAccess(ctx context.Context, actor activity.Actor, organizationID, userID string) (access.Departure, error)
 
 	// FetchDocument should retrieve a document on the named branch.
 	FetchDocument(ctx context.Context, id xid.ID, organizationID, branchName string) (*document.Document, error)

@@ -2,9 +2,13 @@ package activity
 
 import (
 	"net/http"
+	"reflect"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
@@ -23,6 +27,7 @@ const (
 	CategoryComment  Category = "comment"
 	CategoryHook     Category = "hook"
 	CategoryTag      Category = "tag"
+	CategoryAccess   Category = "access"
 )
 
 // All available Type constants.
@@ -31,6 +36,7 @@ const (
 	TypeDocumentDuplicated  Type = "document.duplicated"
 	TypeDocumentRenamed     Type = "document.renamed"
 	TypeDocumentIconChanged Type = "document.icon-changed"
+	TypeDocumentMoved       Type = "document.moved"
 
 	TypeContentEdited Type = "content.edited"
 
@@ -63,6 +69,9 @@ const (
 
 	TypeTagAssigned   Type = "tag.assigned"
 	TypeTagUnassigned Type = "tag.unassigned"
+
+	TypeAccessRulesChanged   Type = "access.rules-changed"
+	TypeAccessRulesInherited Type = "access.rules-inherited"
 )
 
 // ErrInvalidCategory is returned when a query names an unknown category.
@@ -80,7 +89,8 @@ func (c Category) Validate() error {
 		CategoryReview,
 		CategoryComment,
 		CategoryHook,
-		CategoryTag:
+		CategoryTag,
+		CategoryAccess:
 		return nil
 	default:
 		return ErrInvalidCategory
@@ -108,7 +118,8 @@ func (t Type) Category() Category {
 	case TypeDocumentCreated,
 		TypeDocumentDuplicated,
 		TypeDocumentRenamed,
-		TypeDocumentIconChanged:
+		TypeDocumentIconChanged,
+		TypeDocumentMoved:
 		return CategoryDocument
 	case TypeContentEdited:
 		return CategoryContent
@@ -141,6 +152,8 @@ func (t Type) Category() Category {
 		return CategoryHook
 	case TypeTagAssigned, TypeTagUnassigned:
 		return CategoryTag
+	case TypeAccessRulesChanged, TypeAccessRulesInherited:
+		return CategoryAccess
 	}
 
 	return ""
@@ -153,7 +166,7 @@ func NewContentEdited(actor Actor, doc document.Document, historyEntryID xid.ID,
 		actor,
 		doc.OrganizationID,
 		doc.ID,
-		doc.BranchID,
+		null.ValueFrom(doc.BranchID),
 		TypeContentEdited,
 		NewTarget(TargetKindHistoryEntry, historyEntryID.String()),
 		Metadata{MetaKeyFromHistoryEntryID: historyEntryID.String()},
@@ -194,6 +207,15 @@ func newDocumentIconChanged(actor Actor, before, after document.Document) Entry 
 	return newBranchEntry(actor, after, TypeDocumentIconChanged, Target{}, Metadata{
 		MetaKeyFrom: before.Icon,
 		MetaKeyTo:   after.Icon,
+	})
+}
+
+// NewDocumentMoved creates the entry of a document moved from one parent
+// to another. A null parent is the top level.
+func NewDocumentMoved(actor Actor, organizationID string, documentID xid.ID, from, to null.Value[xid.ID]) Entry {
+	return newDocumentEntry(actor, organizationID, documentID, TypeDocumentMoved, Metadata{
+		MetaKeyFrom: from,
+		MetaKeyTo:   to,
 	})
 }
 
@@ -321,7 +343,7 @@ func NewCommentEntry(actor Actor, tp Type, c comment.Comment, rev comment.Revisi
 		actor,
 		c.OrganizationID,
 		c.DocumentID,
-		c.BranchID,
+		null.ValueFrom(c.BranchID),
 		tp,
 		NewTarget(TargetKindCommentRevision, rev.ID.String()),
 		Metadata{MetaKeyCommentID: c.ID.String()},
@@ -336,7 +358,7 @@ func NewReplyEntry(actor Actor, tp Type, c comment.Comment, rev comment.ReplyRev
 		actor,
 		c.OrganizationID,
 		c.DocumentID,
-		c.BranchID,
+		null.ValueFrom(c.BranchID),
 		tp,
 		NewTarget(TargetKindReplyRevision, rev.ID.String()),
 		Metadata{
@@ -367,7 +389,7 @@ func NewHookEntry(actor Actor, tp Type, h hook.Hook) Entry {
 		actor,
 		h.OrganizationID.String,
 		h.DocumentID.V,
-		h.BranchID.V,
+		h.BranchID,
 		tp,
 		NewTarget(TargetKindHook, h.ID.String()),
 		Metadata{MetaKeyHookType: h.Type},
@@ -377,7 +399,7 @@ func NewHookEntry(actor Actor, tp Type, h hook.Hook) Entry {
 
 // newBranchEntry creates an entry on the document's branch, made now.
 func newBranchEntry(actor Actor, doc document.Document, tp Type, target Target, md Metadata) Entry {
-	return newEntry(actor, doc.OrganizationID, doc.ID, doc.BranchID, tp, target, md, timeutil.Now())
+	return newEntry(actor, doc.OrganizationID, doc.ID, null.ValueFrom(doc.BranchID), tp, target, md, timeutil.Now())
 }
 
 // newBranchPair creates the two entries of a change between two branches
@@ -392,4 +414,100 @@ func newBranchPair(actor Actor, tp Type, from, to document.Document) []Entry {
 		newBranchEntry(actor, from, tp, NewTarget(TargetKindBranch, to.BranchID.String()), md),
 		newBranchEntry(actor, to, tp, NewTarget(TargetKindBranch, from.BranchID.String()), md),
 	}
+}
+
+// NewRulesChanged creates the entry of a document's own access rules
+// changing from before to after. A zero Rules is a document that owns
+// none, so after being zero means the document inherits its rules again.
+// groupNames names the groups either side grants, so the entry still reads
+// after a group is gone. It returns false when nothing changed.
+func NewRulesChanged(actor Actor, organizationID string, documentID xid.ID, before, after access.Rules, groupNames map[string]string) (Entry, bool) {
+	md := rulesDiff(before, after)
+	if len(md) == 0 {
+		return Entry{}, false
+	}
+
+	names := map[string]string{}
+
+	for _, g := range slices.Concat(before.Grants, after.Grants) {
+		if g.Subject.Type == access.SubjectGroup {
+			names[g.Subject.ID] = groupNames[g.Subject.ID]
+		}
+	}
+
+	if len(names) > 0 {
+		md[MetaKeyGroupNames] = names
+	}
+
+	tp := TypeAccessRulesChanged
+	if after.Everyone == "" {
+		tp = TypeAccessRulesInherited
+	}
+
+	return newDocumentEntry(actor, organizationID, documentID, tp, md), true
+}
+
+// newDocumentEntry creates an entry about the whole document, which every
+// branch's log holds.
+func newDocumentEntry(actor Actor, organizationID string, documentID xid.ID, tp Type, md Metadata) Entry {
+	return newEntry(actor, organizationID, documentID, null.Value[xid.ID]{}, tp, Target{}, md, timeutil.Now())
+}
+
+// rulesDiff describes what changed between two sets of rules: the everyone
+// role, and the grants added, removed and changed.
+func rulesDiff(before, after access.Rules) Metadata {
+	md := Metadata{}
+
+	if before.Everyone != after.Everyone {
+		md[MetaKeyEveryone] = Metadata{
+			MetaKeyFrom: before.Everyone,
+			MetaKeyTo:   after.Everyone,
+		}
+	}
+
+	old := make(map[access.Subject]access.Grant, len(before.Grants))
+	for _, g := range before.Grants {
+		old[g.Subject] = g
+	}
+
+	var (
+		added   []access.Grant
+		removed []access.Grant
+		changed []Metadata
+	)
+
+	for _, g := range after.Grants {
+		o, ok := old[g.Subject]
+		delete(old, g.Subject)
+
+		switch {
+		case !ok:
+			added = append(added, g)
+		case !reflect.DeepEqual(o, g):
+			changed = append(changed, Metadata{
+				MetaKeyFrom: o,
+				MetaKeyTo:   g,
+			})
+		}
+	}
+
+	for _, g := range before.Grants {
+		if _, ok := old[g.Subject]; ok {
+			removed = append(removed, g)
+		}
+	}
+
+	if len(added) > 0 {
+		md[MetaKeyAdded] = added
+	}
+
+	if len(removed) > 0 {
+		md[MetaKeyRemoved] = removed
+	}
+
+	if len(changed) > 0 {
+		md[MetaKeyChanged] = changed
+	}
+
+	return md
 }

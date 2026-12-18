@@ -759,7 +759,7 @@ func (i *input) CreateDocument(doc document.Document) error {
 
 	// a nested document inherits its parent's rules.
 	if !doc.ParentID.Valid {
-		if err := tx.ReplaceDocumentRules(i.ctx, access.CreatorRules(doc.ID, i.UserID()), i.orgID); err != nil {
+		if err := tx.ReplaceDocumentRules(i.ctx, i.actor, access.CreatorRules(doc.ID, i.UserID()), i.orgID); err != nil {
 			return fmt.Errorf("setting the rules: %w", err)
 		}
 	}
@@ -843,7 +843,7 @@ func (i *input) MoveDocument(doc *document.Document, parentID null.Value[xid.ID]
 		}
 	}
 
-	if err := i.db.UpdateDocumentParentID(i.ctx, doc.ID, parentID, i.orgID); err != nil {
+	if err := i.db.UpdateDocumentParentID(i.ctx, i.actor, doc.ID, parentID, i.orgID); err != nil {
 		return fmt.Errorf("updating parent: %w", err)
 	}
 
@@ -1737,7 +1737,7 @@ type DocumentDB interface {
 
 	// UpdateDocumentParentID should re-parent a document. Used by
 	// update_document.
-	UpdateDocumentParentID(ctx context.Context, id xid.ID, parentID null.Value[xid.ID], organizationID string) error
+	UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, parentID null.Value[xid.ID], organizationID string) error
 
 	// CheckDocumentCycle should report whether making parentID the parent
 	// of id would create a cycle in the document tree. Used by
@@ -1816,7 +1816,7 @@ type Tx interface {
 	InsertDocument(ctx context.Context, doc document.Document) error
 
 	// ReplaceDocumentRules should replace the access rules of a document.
-	ReplaceDocumentRules(ctx context.Context, rules access.Rules, organizationID string) error
+	ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error
 
 	// DeleteDocument should remove a document and report the ids of the
 	// document and of every cascade-deleted descendant. Used by

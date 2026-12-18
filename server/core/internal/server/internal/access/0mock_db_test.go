@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	accessCore "github.com/oxynote/oxynote/server/core/internal/access"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/rs/xid"
 )
 
@@ -21,7 +22,7 @@ var _ DB = &DBMock{}
 //
 //		// make and configure a mocked DB
 //		mockedDB := &DBMock{
-//			ClearDocumentRulesFunc: func(ctx context.Context, documentID xid.ID, organizationID string) error {
+//			ClearDocumentRulesFunc: func(ctx context.Context, actor activity.Actor, documentID xid.ID, organizationID string) error {
 //				panic("mock out the ClearDocumentRules method")
 //			},
 //			FetchDocumentRulesFunc: func(ctx context.Context, documentID xid.ID, organizationID string) (accessCore.Rules, error) {
@@ -33,7 +34,7 @@ var _ DB = &DBMock{}
 //			FetchResourceManagersFunc: func(ctx context.Context, organizationID string) ([]accessCore.Managers, error) {
 //				panic("mock out the FetchResourceManagers method")
 //			},
-//			ReplaceDocumentRulesFunc: func(ctx context.Context, rules accessCore.Rules, organizationID string) error {
+//			ReplaceDocumentRulesFunc: func(ctx context.Context, actor activity.Actor, rules accessCore.Rules, organizationID string) error {
 //				panic("mock out the ReplaceDocumentRules method")
 //			},
 //			ReplaceResourceManagersFunc: func(ctx context.Context, managers accessCore.Managers, organizationID string) error {
@@ -47,7 +48,7 @@ var _ DB = &DBMock{}
 //	}
 type DBMock struct {
 	// ClearDocumentRulesFunc mocks the ClearDocumentRules method.
-	ClearDocumentRulesFunc func(ctx context.Context, documentID xid.ID, organizationID string) error
+	ClearDocumentRulesFunc func(ctx context.Context, actor activity.Actor, documentID xid.ID, organizationID string) error
 
 	// FetchDocumentRulesFunc mocks the FetchDocumentRules method.
 	FetchDocumentRulesFunc func(ctx context.Context, documentID xid.ID, organizationID string) (accessCore.Rules, error)
@@ -59,7 +60,7 @@ type DBMock struct {
 	FetchResourceManagersFunc func(ctx context.Context, organizationID string) ([]accessCore.Managers, error)
 
 	// ReplaceDocumentRulesFunc mocks the ReplaceDocumentRules method.
-	ReplaceDocumentRulesFunc func(ctx context.Context, rules accessCore.Rules, organizationID string) error
+	ReplaceDocumentRulesFunc func(ctx context.Context, actor activity.Actor, rules accessCore.Rules, organizationID string) error
 
 	// ReplaceResourceManagersFunc mocks the ReplaceResourceManagers method.
 	ReplaceResourceManagersFunc func(ctx context.Context, managers accessCore.Managers, organizationID string) error
@@ -70,6 +71,8 @@ type DBMock struct {
 		ClearDocumentRules []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor activity.Actor
 			// DocumentID is the documentID argument value.
 			DocumentID xid.ID
 			// OrganizationID is the organizationID argument value.
@@ -104,6 +107,8 @@ type DBMock struct {
 		ReplaceDocumentRules []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor activity.Actor
 			// Rules is the rules argument value.
 			Rules accessCore.Rules
 			// OrganizationID is the organizationID argument value.
@@ -128,13 +133,15 @@ type DBMock struct {
 }
 
 // ClearDocumentRules calls ClearDocumentRulesFunc.
-func (mock *DBMock) ClearDocumentRules(ctx context.Context, documentID xid.ID, organizationID string) error {
+func (mock *DBMock) ClearDocumentRules(ctx context.Context, actor activity.Actor, documentID xid.ID, organizationID string) error {
 	callInfo := struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		DocumentID     xid.ID
 		OrganizationID string
 	}{
 		Ctx:            ctx,
+		Actor:          actor,
 		DocumentID:     documentID,
 		OrganizationID: organizationID,
 	}
@@ -147,7 +154,7 @@ func (mock *DBMock) ClearDocumentRules(ctx context.Context, documentID xid.ID, o
 		)
 		return errOut
 	}
-	return mock.ClearDocumentRulesFunc(ctx, documentID, organizationID)
+	return mock.ClearDocumentRulesFunc(ctx, actor, documentID, organizationID)
 }
 
 // ClearDocumentRulesCalls gets all the calls that were made to ClearDocumentRules.
@@ -156,11 +163,13 @@ func (mock *DBMock) ClearDocumentRules(ctx context.Context, documentID xid.ID, o
 //	len(mockedDB.ClearDocumentRulesCalls())
 func (mock *DBMock) ClearDocumentRulesCalls() []struct {
 	Ctx            context.Context
+	Actor          activity.Actor
 	DocumentID     xid.ID
 	OrganizationID string
 } {
 	var calls []struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		DocumentID     xid.ID
 		OrganizationID string
 	}
@@ -299,13 +308,15 @@ func (mock *DBMock) FetchResourceManagersCalls() []struct {
 }
 
 // ReplaceDocumentRules calls ReplaceDocumentRulesFunc.
-func (mock *DBMock) ReplaceDocumentRules(ctx context.Context, rules accessCore.Rules, organizationID string) error {
+func (mock *DBMock) ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules accessCore.Rules, organizationID string) error {
 	callInfo := struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		Rules          accessCore.Rules
 		OrganizationID string
 	}{
 		Ctx:            ctx,
+		Actor:          actor,
 		Rules:          rules,
 		OrganizationID: organizationID,
 	}
@@ -318,7 +329,7 @@ func (mock *DBMock) ReplaceDocumentRules(ctx context.Context, rules accessCore.R
 		)
 		return errOut
 	}
-	return mock.ReplaceDocumentRulesFunc(ctx, rules, organizationID)
+	return mock.ReplaceDocumentRulesFunc(ctx, actor, rules, organizationID)
 }
 
 // ReplaceDocumentRulesCalls gets all the calls that were made to ReplaceDocumentRules.
@@ -327,11 +338,13 @@ func (mock *DBMock) ReplaceDocumentRules(ctx context.Context, rules accessCore.R
 //	len(mockedDB.ReplaceDocumentRulesCalls())
 func (mock *DBMock) ReplaceDocumentRulesCalls() []struct {
 	Ctx            context.Context
+	Actor          activity.Actor
 	Rules          accessCore.Rules
 	OrganizationID string
 } {
 	var calls []struct {
 		Ctx            context.Context
+		Actor          activity.Actor
 		Rules          accessCore.Rules
 		OrganizationID string
 	}

@@ -523,7 +523,7 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if changedParentID {
-		if err = reparentDocument(r.Context(), tx, *doc, data.ParentID); err != nil {
+		if err = reparentDocument(r.Context(), tx, activity.UserActor(session.UserID), *doc, data.ParentID); err != nil {
 			httpserver.RespondError(h.log, w, err)
 			return
 		}
@@ -587,7 +587,7 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 
 // reparentDocument takes the document out of its old parent's children
 // and gives it the new parent.
-func reparentDocument(ctx context.Context, tx Tx, doc documentCore.Document, parentID null.Value[xid.ID]) error {
+func reparentDocument(ctx context.Context, tx Tx, actor activity.Actor, doc documentCore.Document, parentID null.Value[xid.ID]) error {
 	previousTree, err := tx.FetchDocumentTreeByDocumentParentID(ctx, doc.ParentID, doc.OrganizationID)
 	if err != nil {
 		return err
@@ -604,7 +604,7 @@ func reparentDocument(ctx context.Context, tx Tx, doc documentCore.Document, par
 		}
 	}
 
-	return tx.UpdateDocumentParentID(ctx, doc.ID, parentID, doc.OrganizationID)
+	return tx.UpdateDocumentParentID(ctx, actor, doc.ID, parentID, doc.OrganizationID)
 }
 
 // FetchDocumentTree handles the retrieval of the document tree the caller
@@ -1157,7 +1157,7 @@ func (h *Handler) insertDocumentTx(
 	case rulesFromID.Valid:
 		err = tx.CopyDocumentRules(ctx, rulesFromID.V, doc.ID, session.ActiveOrganizationID)
 	case !doc.ParentID.Valid:
-		err = tx.ReplaceDocumentRules(ctx, access.CreatorRules(doc.ID, session.UserID), session.ActiveOrganizationID)
+		err = tx.ReplaceDocumentRules(ctx, activity.UserActor(session.UserID), access.CreatorRules(doc.ID, session.UserID), session.ActiveOrganizationID)
 	}
 
 	if err != nil {
@@ -1541,7 +1541,7 @@ type TreeDBAgent interface {
 	UpdateDocumentTree(ctx context.Context, ss documentCore.Summaries, organizationID string) error
 
 	// UpdateDocumentParentID should update the parent id of the document.
-	UpdateDocumentParentID(ctx context.Context, id xid.ID, parentID null.Value[xid.ID], organizationID string) error
+	UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, parentID null.Value[xid.ID], organizationID string) error
 }
 
 // MaintainersDBAgent is an interface that handles communication with the
@@ -1556,7 +1556,7 @@ type MaintainersDBAgent interface {
 	CopyDocumentRules(ctx context.Context, fromID, documentID xid.ID, organizationID string) error
 
 	// ReplaceDocumentRules should replace the access rules of a document.
-	ReplaceDocumentRules(ctx context.Context, rules access.Rules, organizationID string) error
+	ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error
 
 	// FetchDocumentMaintainers should fetch the document maintainers.
 	FetchDocumentMaintainers(ctx context.Context, documentID xid.ID, organizationID string) ([]string, error)

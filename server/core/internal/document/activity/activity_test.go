@@ -59,7 +59,7 @@ func Test_newEntry(t *testing.T) {
 
 	actor := Actor{Kind: ActorKindUser, UserID: null.StringFrom("user1")}
 	target := NewTarget(TargetKindCommentRevision, "rev1")
-	docID, branchID := xid.New(), xid.New()
+	docID, branchID := xid.New(), null.ValueFrom(xid.New())
 	at := timeutil.Now().Add(-time.Hour)
 
 	e := newEntry(

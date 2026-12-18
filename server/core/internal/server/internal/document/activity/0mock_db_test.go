@@ -22,7 +22,7 @@ var _ DB = &DBMock{}
 //
 //		// make and configure a mocked DB
 //		mockedDB := &DBMock{
-//			FetchDocumentActivityEntriesFunc: func(ctx context.Context, branchID xid.ID, organizationID string, qr activityCore.Query) (activityCore.Page, error) {
+//			FetchDocumentActivityEntriesFunc: func(ctx context.Context, documentID xid.ID, branchID xid.ID, organizationID string, qr activityCore.Query) (activityCore.Page, error) {
 //				panic("mock out the FetchDocumentActivityEntries method")
 //			},
 //			FetchDocumentByBranchIDFunc: func(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error) {
@@ -36,7 +36,7 @@ var _ DB = &DBMock{}
 //	}
 type DBMock struct {
 	// FetchDocumentActivityEntriesFunc mocks the FetchDocumentActivityEntries method.
-	FetchDocumentActivityEntriesFunc func(ctx context.Context, branchID xid.ID, organizationID string, qr activityCore.Query) (activityCore.Page, error)
+	FetchDocumentActivityEntriesFunc func(ctx context.Context, documentID xid.ID, branchID xid.ID, organizationID string, qr activityCore.Query) (activityCore.Page, error)
 
 	// FetchDocumentByBranchIDFunc mocks the FetchDocumentByBranchID method.
 	FetchDocumentByBranchIDFunc func(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error)
@@ -47,6 +47,8 @@ type DBMock struct {
 		FetchDocumentActivityEntries []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// DocumentID is the documentID argument value.
+			DocumentID xid.ID
 			// BranchID is the branchID argument value.
 			BranchID xid.ID
 			// OrganizationID is the organizationID argument value.
@@ -69,14 +71,16 @@ type DBMock struct {
 }
 
 // FetchDocumentActivityEntries calls FetchDocumentActivityEntriesFunc.
-func (mock *DBMock) FetchDocumentActivityEntries(ctx context.Context, branchID xid.ID, organizationID string, qr activityCore.Query) (activityCore.Page, error) {
+func (mock *DBMock) FetchDocumentActivityEntries(ctx context.Context, documentID xid.ID, branchID xid.ID, organizationID string, qr activityCore.Query) (activityCore.Page, error) {
 	callInfo := struct {
 		Ctx            context.Context
+		DocumentID     xid.ID
 		BranchID       xid.ID
 		OrganizationID string
 		Qr             activityCore.Query
 	}{
 		Ctx:            ctx,
+		DocumentID:     documentID,
 		BranchID:       branchID,
 		OrganizationID: organizationID,
 		Qr:             qr,
@@ -91,7 +95,7 @@ func (mock *DBMock) FetchDocumentActivityEntries(ctx context.Context, branchID x
 		)
 		return pageOut, errOut
 	}
-	return mock.FetchDocumentActivityEntriesFunc(ctx, branchID, organizationID, qr)
+	return mock.FetchDocumentActivityEntriesFunc(ctx, documentID, branchID, organizationID, qr)
 }
 
 // FetchDocumentActivityEntriesCalls gets all the calls that were made to FetchDocumentActivityEntries.
@@ -100,12 +104,14 @@ func (mock *DBMock) FetchDocumentActivityEntries(ctx context.Context, branchID x
 //	len(mockedDB.FetchDocumentActivityEntriesCalls())
 func (mock *DBMock) FetchDocumentActivityEntriesCalls() []struct {
 	Ctx            context.Context
+	DocumentID     xid.ID
 	BranchID       xid.ID
 	OrganizationID string
 	Qr             activityCore.Query
 } {
 	var calls []struct {
 		Ctx            context.Context
+		DocumentID     xid.ID
 		BranchID       xid.ID
 		OrganizationID string
 		Qr             activityCore.Query

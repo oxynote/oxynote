@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	groupCore "github.com/oxynote/oxynote/server/core/internal/access/group"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/internal/storage"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
@@ -172,7 +173,7 @@ func (h *Handler) UpdateAccessGroupMembers(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if err = h.db.ReplaceAccessGroupMembers(r.Context(), id, session.ActiveOrganizationID, inp.Users()); err != nil {
+	if err = h.db.ReplaceAccessGroupMembers(r.Context(), activity.UserActor(session.UserID), id, session.ActiveOrganizationID, inp.Users()); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -210,7 +211,7 @@ func (h *Handler) DeleteAccessGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err = h.db.DeleteAccessGroup(r.Context(), id, session.ActiveOrganizationID); err != nil {
+	if err = h.db.DeleteAccessGroup(r.Context(), activity.UserActor(session.UserID), id, session.ActiveOrganizationID); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -365,10 +366,10 @@ type DB interface {
 
 	// ReplaceAccessGroupMembers should make the given users the only
 	// members of an access group.
-	ReplaceAccessGroupMembers(ctx context.Context, id xid.ID, organizationID string, userIDs []string) error
+	ReplaceAccessGroupMembers(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string, userIDs []string) error
 
 	// DeleteAccessGroup should delete an access group and its memberships.
-	DeleteAccessGroup(ctx context.Context, id xid.ID, organizationID string) error
+	DeleteAccessGroup(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) error
 
 	// UpdateAccessGroupImage should point an access group at its image.
 	UpdateAccessGroupImage(ctx context.Context, id xid.ID, organizationID, image string) error
