@@ -280,6 +280,7 @@ func (a *agent) UpdateDocumentParentID(ctx context.Context, actor activity.Actor
 				"id":                 id,
 				"fk_organization_id": organizationID,
 			}).
+			Suffix("FOR NO KEY UPDATE").
 			MustSql()
 
 		var fromID null.Value[xid.ID]

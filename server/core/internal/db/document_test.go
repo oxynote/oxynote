@@ -1003,6 +1003,28 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 				},
 			}
 		},
+		"Document moved while the move waits": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			docs := prepDocuments(t, db, 3, func(_ int, ndoc *document.Document) {
+				ndoc.OrganizationID = org
+			})
+
+			return tcase{
+				ID:             docs[0].ID,
+				ParentID:       null.ValueFrom(docs[2].ID),
+				OrganizationID: org,
+				Moved: activity.Metadata{
+					activity.MetaKeyFrom: docs[1].ID.String(),
+					activity.MetaKeyTo:   docs[2].ID.String(),
+				},
+				Hold: func(t *testing.T, tx *sqlx.Tx) {
+					t.Helper()
+
+					_, err := tx.Exec("UPDATE documents SET fk_parent_id = $1 WHERE id = $2", docs[1].ID, docs[0].ID)
+					require.NoError(t, err)
+				},
+			}
+		},
 		"Rules cleared while the move waits are taken from the parent": func(t *testing.T, db *DB) tcase {
 			org, users := prepAccessGroupOrganization(t, db, 1)
 			docs := prepAccessChain(t, db, org, 2)
