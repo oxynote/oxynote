@@ -1,20 +1,17 @@
-package manager
+package access
 
 import (
 	"context"
 	"database/sql"
-	"log/slog"
 	"testing"
 
 	"github.com/guregu/null/v5"
-	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/goleak"
 )
 
 const (
@@ -25,22 +22,7 @@ const (
 	_user = "user"
 )
 
-func TestMain(m *testing.M) {
-	goleak.VerifyTestMain(m)
-}
-
-func Test_NewManager(t *testing.T) {
-	t.Parallel()
-
-	db := &DBMock{}
-
-	m := NewManager(slog.New(slog.DiscardHandler), db)
-	require.NotNil(t, m)
-	assert.NotNil(t, m.log)
-	assert.Equal(t, db, m.db)
-}
-
-func Test_Manager_AllowsRole(t *testing.T) {
+func Test_AllowsRole(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
@@ -65,32 +47,15 @@ func Test_Manager_AllowsRole(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			m := NewManager(slog.New(slog.DiscardHandler), stubMember(c.Role, c.RoleErr))
+			db := stubMember(c.Role, c.RoleErr)
 
-			err := m.AllowsRole(t.Context(), _user, _org, org.RoleOwner)
+			err := AllowsRole(t.Context(), db, _user, _org, org.RoleOwner)
 			testutil.AssertEqualError(t, c.Err, err)
 		})
 	}
 }
 
-func Test_Manager_FetchCaller(t *testing.T) {
-	t.Parallel()
-
-	// error
-	m := NewManager(slog.New(slog.DiscardHandler), stubMember(org.RoleMember, assert.AnError))
-
-	_, err := m.FetchCaller(t.Context(), _user, _org)
-	testutil.AssertEqualError(t, assert.AnError, err)
-
-	// success
-	m = NewManager(slog.New(slog.DiscardHandler), stubMember(org.RoleOwner, nil))
-
-	caller, err := m.FetchCaller(t.Context(), _user, _org)
-	require.NoError(t, err)
-	assert.Equal(t, access.Caller{UserID: _user, Owner: true}, caller)
-}
-
-func Test_Manager_CanManageResource(t *testing.T) {
+func Test_CanManageResource(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
@@ -133,20 +98,18 @@ func Test_Manager_CanManageResource(t *testing.T) {
 			t.Parallel()
 
 			db := stubMember(c.Role, c.RoleErr)
-			db.CanManageResourceFunc = func(context.Context, access.Resource, string, string) (bool, error) {
+			db.CanManageResourceFunc = func(context.Context, Resource, string, string) (bool, error) {
 				return c.Manager, c.ManagerErr
 			}
 
-			m := NewManager(slog.New(slog.DiscardHandler), db)
-
-			res, err := m.CanManageResource(t.Context(), _user, _org, access.ResourceTags)
+			res, err := CanManageResource(t.Context(), db, _user, _org, ResourceTags)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			calls := db.CanManageResourceCalls()
 			require.Len(t, calls, c.ManagerCalls)
 
 			for _, call := range calls {
-				assert.Equal(t, access.ResourceTags, call.Resource)
+				assert.Equal(t, ResourceTags, call.Resource)
 				assert.Equal(t, _user, call.UserID)
 				assert.Equal(t, _org, call.OrganizationID)
 			}
@@ -160,7 +123,7 @@ func Test_Manager_CanManageResource(t *testing.T) {
 	}
 }
 
-func Test_Manager_AllowsResourceManaging(t *testing.T) {
+func Test_AllowsResourceManaging(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
@@ -173,7 +136,7 @@ func Test_Manager_AllowsResourceManaging(t *testing.T) {
 			Err:        assert.AnError,
 		},
 		"Member who does not manage the resource": {
-			Err: access.ErrForbiddenResource,
+			Err: ErrForbiddenResource,
 		},
 		"Member who manages the resource": {
 			Manager: true,
@@ -185,25 +148,23 @@ func Test_Manager_AllowsResourceManaging(t *testing.T) {
 			t.Parallel()
 
 			db := stubMember(org.RoleMember, nil)
-			db.CanManageResourceFunc = func(context.Context, access.Resource, string, string) (bool, error) {
+			db.CanManageResourceFunc = func(context.Context, Resource, string, string) (bool, error) {
 				return c.Manager, c.ManagerErr
 			}
 
-			m := NewManager(slog.New(slog.DiscardHandler), db)
-
-			err := m.AllowsResourceManaging(t.Context(), _user, _org, access.ResourceVariables)
+			err := AllowsResourceManaging(t.Context(), db, _user, _org, ResourceVariables)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			calls := db.CanManageResourceCalls()
 			require.Len(t, calls, 1)
-			assert.Equal(t, access.ResourceVariables, calls[0].Resource)
+			assert.Equal(t, ResourceVariables, calls[0].Resource)
 			assert.Equal(t, _user, calls[0].UserID)
 			assert.Equal(t, _org, calls[0].OrganizationID)
 		})
 	}
 }
 
-func Test_Manager_FetchDocumentRole(t *testing.T) {
+func Test_FetchDocumentRole(t *testing.T) {
 	t.Parallel()
 
 	docID := xid.New()
@@ -211,7 +172,7 @@ func Test_Manager_FetchDocumentRole(t *testing.T) {
 	cc := map[string]struct {
 		RoleErr  error
 		RulesErr error
-		Result   access.Role
+		Result   Role
 		Err      error
 	}{
 		"Error returned by DB.FetchOrganizationMemberRole": {
@@ -223,7 +184,7 @@ func Test_Manager_FetchDocumentRole(t *testing.T) {
 			Err:      assert.AnError,
 		},
 		"Successful fetch": {
-			Result: access.RoleViewer,
+			Result: RoleViewer,
 		},
 	}
 
@@ -232,13 +193,11 @@ func Test_Manager_FetchDocumentRole(t *testing.T) {
 			t.Parallel()
 
 			db := stubMember(org.RoleMember, c.RoleErr)
-			db.FetchDocumentRulesFunc = func(context.Context, xid.ID, string) (access.Rules, error) {
-				return access.Rules{Everyone: access.RoleViewer}, c.RulesErr
+			db.FetchDocumentRulesFunc = func(context.Context, xid.ID, string) (Rules, error) {
+				return Rules{Everyone: RoleViewer}, c.RulesErr
 			}
 
-			m := NewManager(slog.New(slog.DiscardHandler), db)
-
-			res, err := m.FetchDocumentRole(t.Context(), _user, _org, docID)
+			res, err := FetchDocumentRole(t.Context(), db, _user, _org, docID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -255,13 +214,13 @@ func Test_Manager_FetchDocumentRole(t *testing.T) {
 	}
 }
 
-func Test_Manager_AllowsDocumentRole(t *testing.T) {
+func Test_AllowsDocumentRole(t *testing.T) {
 	t.Parallel()
 
 	docID := xid.New()
 
 	cc := map[string]struct {
-		Everyone access.Role
+		Everyone Role
 		RulesErr error
 		Err      error
 	}{
@@ -270,15 +229,15 @@ func Test_Manager_AllowsDocumentRole(t *testing.T) {
 			Err:      assert.AnError,
 		},
 		"Hidden document": {
-			Everyone: access.RoleHidden,
+			Everyone: RoleHidden,
 			Err:      errutil.ErrNotFound,
 		},
 		"Role too low": {
-			Everyone: access.RoleViewer,
-			Err:      access.ErrInsufficientRole,
+			Everyone: RoleViewer,
+			Err:      ErrInsufficientRole,
 		},
 		"Role high enough": {
-			Everyone: access.RoleEditor,
+			Everyone: RoleEditor,
 		},
 	}
 
@@ -287,13 +246,11 @@ func Test_Manager_AllowsDocumentRole(t *testing.T) {
 			t.Parallel()
 
 			db := stubMember(org.RoleMember, nil)
-			db.FetchDocumentRulesFunc = func(context.Context, xid.ID, string) (access.Rules, error) {
-				return access.Rules{Everyone: c.Everyone}, c.RulesErr
+			db.FetchDocumentRulesFunc = func(context.Context, xid.ID, string) (Rules, error) {
+				return Rules{Everyone: c.Everyone}, c.RulesErr
 			}
 
-			m := NewManager(slog.New(slog.DiscardHandler), db)
-
-			err := m.AllowsDocumentRole(t.Context(), _user, _org, docID, access.RoleEditor)
+			err := AllowsDocumentRole(t.Context(), db, _user, _org, docID, RoleEditor)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			calls := db.FetchDocumentRulesCalls()
@@ -304,28 +261,33 @@ func Test_Manager_AllowsDocumentRole(t *testing.T) {
 	}
 }
 
-func Test_Manager_AllowsDocumentMoving(t *testing.T) {
+func Test_AllowsDocumentMoving(t *testing.T) {
 	t.Parallel()
 
 	docID, oldParentID, newParentID := xid.New(), xid.New(), xid.New()
 	from := null.ValueFrom(oldParentID)
 
 	cc := map[string]struct {
+		LockErr    error
 		RoleErr    error
 		To         null.Value[xid.ID]
-		DocRole    access.Role
+		DocRole    Role
 		DocErr     error
-		ParentRole access.Role
+		ParentRole Role
 		ParentErr  error
 		RulesIDs   []xid.ID
 		Err        error
 	}{
-		"Error returned by DB.FetchOrganizationMemberRole": {
+		"Error returned by Tx.LockOrganization": {
+			LockErr: assert.AnError,
+			Err:     assert.AnError,
+		},
+		"Error returned by Tx.FetchOrganizationMemberRole": {
 			RoleErr: assert.AnError,
 			To:      from,
 			Err:     assert.AnError,
 		},
-		"Error returned by DB.FetchDocumentRules for the document": {
+		"Error returned by Tx.FetchDocumentRules for the document": {
 			To:       from,
 			DocErr:   assert.AnError,
 			RulesIDs: []xid.ID{docID},
@@ -333,44 +295,44 @@ func Test_Manager_AllowsDocumentMoving(t *testing.T) {
 		},
 		"Viewer reorders under the same parent": {
 			To:       from,
-			DocRole:  access.RoleViewer,
+			DocRole:  RoleViewer,
 			RulesIDs: []xid.ID{docID},
-			Err:      access.ErrInsufficientRole,
+			Err:      ErrInsufficientRole,
 		},
 		"Editor reorders under the same parent": {
 			To:       from,
-			DocRole:  access.RoleEditor,
+			DocRole:  RoleEditor,
 			RulesIDs: []xid.ID{docID},
 		},
 		"Editor moves under a new parent": {
 			To:         null.ValueFrom(newParentID),
-			DocRole:    access.RoleEditor,
-			ParentRole: access.RoleAdmin,
+			DocRole:    RoleEditor,
+			ParentRole: RoleAdmin,
 			RulesIDs:   []xid.ID{docID},
-			Err:        access.ErrInsufficientRole,
+			Err:        ErrInsufficientRole,
 		},
 		"Admin moves to the top level": {
-			DocRole:  access.RoleAdmin,
+			DocRole:  RoleAdmin,
 			RulesIDs: []xid.ID{docID},
 		},
-		"Error returned by DB.FetchDocumentRules for the new parent": {
+		"Error returned by Tx.FetchDocumentRules for the new parent": {
 			To:        null.ValueFrom(newParentID),
-			DocRole:   access.RoleAdmin,
+			DocRole:   RoleAdmin,
 			ParentErr: assert.AnError,
 			RulesIDs:  []xid.ID{docID, newParentID},
 			Err:       assert.AnError,
 		},
 		"Admin moves under a parent they view": {
 			To:         null.ValueFrom(newParentID),
-			DocRole:    access.RoleAdmin,
-			ParentRole: access.RoleViewer,
+			DocRole:    RoleAdmin,
+			ParentRole: RoleViewer,
 			RulesIDs:   []xid.ID{docID, newParentID},
-			Err:        access.ErrInsufficientRole,
+			Err:        ErrInsufficientRole,
 		},
 		"Admin moves under a parent they edit": {
 			To:         null.ValueFrom(newParentID),
-			DocRole:    access.RoleAdmin,
-			ParentRole: access.RoleEditor,
+			DocRole:    RoleAdmin,
+			ParentRole: RoleEditor,
 			RulesIDs:   []xid.ID{docID, newParentID},
 		},
 	}
@@ -379,29 +341,36 @@ func Test_Manager_AllowsDocumentMoving(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			db := stubMember(org.RoleMember, c.RoleErr)
-			db.FetchDocumentRulesFunc = func(_ context.Context, id xid.ID, _ string) (access.Rules, error) {
+			tx, calls := stubLockedTx(c.LockErr, c.RoleErr)
+			tx.FetchDocumentRulesFunc = func(_ context.Context, id xid.ID, _ string) (Rules, error) {
 				switch id {
 				case docID:
-					return access.Rules{Everyone: c.DocRole}, c.DocErr
+					return Rules{Everyone: c.DocRole}, c.DocErr
 				case newParentID:
-					return access.Rules{Everyone: c.ParentRole}, c.ParentErr
+					return Rules{Everyone: c.ParentRole}, c.ParentErr
 				default:
 					t.Errorf("unexpected rules read for %s", id)
 
-					return access.Rules{}, assert.AnError
+					return Rules{}, assert.AnError
 				}
 			}
 
-			m := NewManager(slog.New(slog.DiscardHandler), db)
-
-			err := m.AllowsDocumentMoving(t.Context(), _user, _org, docID, from, c.To)
+			err := AllowsDocumentMoving(t.Context(), tx, _user, _org, docID, from, c.To)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			calls := db.FetchDocumentRulesCalls()
-			require.Len(t, calls, len(c.RulesIDs))
+			// nothing is read before the lock is held.
+			require.Len(t, tx.LockOrganizationCalls(), 1)
+			assert.Equal(t, _org, tx.LockOrganizationCalls()[0].OrganizationID)
+			assert.Equal(t, "lock", (*calls)[0])
 
-			for i, call := range calls {
+			if c.LockErr != nil {
+				assert.Len(t, *calls, 1)
+			}
+
+			reads := tx.FetchDocumentRulesCalls()
+			require.Len(t, reads, len(c.RulesIDs))
+
+			for i, call := range reads {
 				assert.Equal(t, c.RulesIDs[i], call.DocumentID)
 				assert.Equal(t, _org, call.OrganizationID)
 			}
@@ -409,37 +378,109 @@ func Test_Manager_AllowsDocumentMoving(t *testing.T) {
 	}
 }
 
-func Test_Manager_AllowsDocumentDeleting(t *testing.T) {
+func Test_AllowsDocumentDeleting(t *testing.T) {
 	t.Parallel()
 
 	docID := xid.New()
 
 	cc := map[string]struct {
+		LockErr    error
 		RoleErr    error
-		Subtree    access.Subtree
+		Subtree    Subtree
 		SubtreeErr error
 		Err        error
+	}{
+		"Error returned by Tx.LockOrganization": {
+			LockErr: assert.AnError,
+			Err:     assert.AnError,
+		},
+		"Error returned by Tx.FetchOrganizationMemberRole": {
+			RoleErr: assert.AnError,
+			Err:     assert.AnError,
+		},
+		"Error returned by Tx.FetchSubtreeAccess": {
+			SubtreeErr: assert.AnError,
+			Err:        assert.AnError,
+		},
+		"Member who neither created nor administers the subtree": {
+			Subtree: Subtree{
+				CreatorIDs: []null.String{null.StringFrom("other")},
+				Rules:      []Rules{{Everyone: RoleEditor}},
+			},
+			Err: ErrRestrictedSubtree,
+		},
+		"Member who created the whole subtree": {
+			Subtree: Subtree{
+				CreatorIDs: []null.String{null.StringFrom(_user)},
+				Rules:      []Rules{{Everyone: RoleEditor}},
+			},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			tx, calls := stubLockedTx(c.LockErr, c.RoleErr)
+			tx.FetchSubtreeAccessFunc = func(context.Context, xid.ID, string) (Subtree, error) {
+				return c.Subtree, c.SubtreeErr
+			}
+
+			err := AllowsDocumentDeleting(t.Context(), tx, _user, _org, docID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			// nothing is read before the lock is held.
+			require.Len(t, tx.LockOrganizationCalls(), 1)
+			assert.Equal(t, _org, tx.LockOrganizationCalls()[0].OrganizationID)
+			assert.Equal(t, "lock", (*calls)[0])
+
+			if c.LockErr != nil {
+				assert.Len(t, *calls, 1)
+			}
+
+			if c.LockErr != nil || c.RoleErr != nil {
+				return
+			}
+
+			reads := tx.FetchSubtreeAccessCalls()
+			require.Len(t, reads, 1)
+			assert.Equal(t, docID, reads[0].DocumentID)
+			assert.Equal(t, _org, reads[0].OrganizationID)
+		})
+	}
+}
+
+func Test_FetchDocumentRoles(t *testing.T) {
+	t.Parallel()
+
+	shown, hidden := xid.New(), xid.New()
+	ix := Index{
+		Parents: map[xid.ID]null.Value[xid.ID]{
+			shown:  {},
+			hidden: {},
+		},
+		Rules: map[xid.ID]Rules{
+			shown:  {Everyone: RoleViewer},
+			hidden: {Everyone: RoleHidden},
+		},
+	}
+
+	cc := map[string]struct {
+		RoleErr  error
+		IndexErr error
+		Result   map[xid.ID]Role
+		Err      error
 	}{
 		"Error returned by DB.FetchOrganizationMemberRole": {
 			RoleErr: assert.AnError,
 			Err:     assert.AnError,
 		},
-		"Error returned by DB.FetchSubtreeAccess": {
-			SubtreeErr: assert.AnError,
-			Err:        assert.AnError,
+		"Error returned by DB.FetchAccessIndex": {
+			IndexErr: assert.AnError,
+			Err:      assert.AnError,
 		},
-		"Member who neither created nor administers the subtree": {
-			Subtree: access.Subtree{
-				CreatorIDs: []null.String{null.StringFrom("other")},
-				Rules:      []access.Rules{{Everyone: access.RoleEditor}},
-			},
-			Err: access.ErrRestrictedSubtree,
-		},
-		"Member who created the whole subtree": {
-			Subtree: access.Subtree{
-				CreatorIDs: []null.String{null.StringFrom(_user)},
-				Rules:      []access.Rules{{Everyone: access.RoleEditor}},
-			},
+		"Successful fetch": {
+			Result: map[xid.ID]Role{shown: RoleViewer},
 		},
 	}
 
@@ -448,99 +489,12 @@ func Test_Manager_AllowsDocumentDeleting(t *testing.T) {
 			t.Parallel()
 
 			db := stubMember(org.RoleMember, c.RoleErr)
-			db.FetchSubtreeAccessFunc = func(context.Context, xid.ID, string) (access.Subtree, error) {
-				return c.Subtree, c.SubtreeErr
-			}
-
-			m := NewManager(slog.New(slog.DiscardHandler), db)
-
-			err := m.AllowsDocumentDeleting(t.Context(), _user, _org, docID)
-			testutil.AssertEqualError(t, c.Err, err)
-
-			if c.RoleErr != nil {
-				return
-			}
-
-			calls := db.FetchSubtreeAccessCalls()
-			require.Len(t, calls, 1)
-			assert.Equal(t, docID, calls[0].DocumentID)
-			assert.Equal(t, _org, calls[0].OrganizationID)
-		})
-	}
-}
-
-func Test_Manager_FetchDocumentRoles(t *testing.T) {
-	t.Parallel()
-
-	shown := xid.New()
-	db := stubMember(org.RoleMember, nil)
-	db.FetchAccessIndexFunc = func(context.Context, string) (access.Index, error) {
-		return access.Index{
-			Parents: map[xid.ID]null.Value[xid.ID]{shown: {}},
-			Rules: map[xid.ID]access.Rules{
-				shown: {SourceDocumentID: shown, Everyone: access.RoleEditor},
-			},
-		}, nil
-	}
-
-	m := NewManager(slog.New(slog.DiscardHandler), db)
-
-	res, err := m.FetchDocumentRoles(t.Context(), _user, _org)
-	require.NoError(t, err)
-	assert.Equal(t, map[xid.ID]access.Role{shown: access.RoleEditor}, res)
-	assert.Len(t, db.FetchAccessIndexCalls(), 1)
-}
-
-func Test_Manager_FetchDocumentRolesTx(t *testing.T) {
-	t.Parallel()
-
-	shown, hidden := xid.New(), xid.New()
-	ix := access.Index{
-		Parents: map[xid.ID]null.Value[xid.ID]{
-			shown:  {},
-			hidden: {},
-		},
-		Rules: map[xid.ID]access.Rules{
-			shown:  {Everyone: access.RoleViewer},
-			hidden: {Everyone: access.RoleHidden},
-		},
-	}
-
-	cc := map[string]struct {
-		RoleErr  error
-		IndexErr error
-		Result   map[xid.ID]access.Role
-		Err      error
-	}{
-		"Error returned by Tx.FetchOrganizationMemberRole": {
-			RoleErr: assert.AnError,
-			Err:     assert.AnError,
-		},
-		"Error returned by Tx.FetchAccessIndex": {
-			IndexErr: assert.AnError,
-			Err:      assert.AnError,
-		},
-		"Successful fetch": {
-			Result: map[xid.ID]access.Role{shown: access.RoleViewer},
-		},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			tx := stubMember(org.RoleMember, c.RoleErr)
-			tx.FetchAccessIndexFunc = func(context.Context, string) (access.Index, error) {
+			db.FetchAccessIndexFunc = func(context.Context, string) (Index, error) {
 				return ix, c.IndexErr
 			}
 
-			db := &DBMock{}
-			m := NewManager(slog.New(slog.DiscardHandler), db)
-
-			res, err := m.FetchDocumentRolesTx(t.Context(), tx, _user, _org)
+			res, err := FetchDocumentRoles(t.Context(), db, _user, _org)
 			testutil.AssertEqualError(t, c.Err, err)
-			assert.Empty(t, db.FetchOrganizationMemberRoleCalls())
-			assert.Empty(t, db.FetchAccessIndexCalls())
 
 			if err != nil {
 				return
@@ -548,25 +502,25 @@ func Test_Manager_FetchDocumentRolesTx(t *testing.T) {
 
 			assert.Equal(t, c.Result, res)
 
-			calls := tx.FetchAccessIndexCalls()
+			calls := db.FetchAccessIndexCalls()
 			require.Len(t, calls, 1)
 			assert.Equal(t, _org, calls[0].OrganizationID)
 		})
 	}
 }
 
-func Test_Manager_FetchViewableDocuments(t *testing.T) {
+func Test_FetchViewableDocuments(t *testing.T) {
 	t.Parallel()
 
 	shown, hidden := xid.New(), xid.New()
-	ix := access.Index{
+	ix := Index{
 		Parents: map[xid.ID]null.Value[xid.ID]{
 			shown:  {},
 			hidden: {},
 		},
-		Rules: map[xid.ID]access.Rules{
-			shown:  {Everyone: access.RoleViewer},
-			hidden: {Everyone: access.RoleHidden},
+		Rules: map[xid.ID]Rules{
+			shown:  {Everyone: RoleViewer},
+			hidden: {Everyone: RoleHidden},
 		},
 	}
 
@@ -596,13 +550,11 @@ func Test_Manager_FetchViewableDocuments(t *testing.T) {
 			t.Parallel()
 
 			db := stubMember(org.RoleMember, c.RoleErr)
-			db.FetchAccessIndexFunc = func(context.Context, string) (access.Index, error) {
+			db.FetchAccessIndexFunc = func(context.Context, string) (Index, error) {
 				return ix, c.IndexErr
 			}
 
-			m := NewManager(slog.New(slog.DiscardHandler), db)
-
-			visible, hidden, err := m.FetchViewableDocuments(t.Context(), _user, _org)
+			visible, hidden, err := FetchViewableDocuments(t.Context(), db, _user, _org)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -619,15 +571,15 @@ func Test_Manager_FetchViewableDocuments(t *testing.T) {
 	}
 }
 
-func Test_Manager_NewViewerCheck(t *testing.T) {
+func Test_NewViewerCheck(t *testing.T) {
 	t.Parallel()
 
 	docID := xid.New()
-	rules := access.Rules{
-		Everyone: access.RoleHidden,
-		Grants: []access.Grant{{
-			Subject: access.Subject{Type: access.SubjectUser, ID: "viewer"},
-			Role:    access.RoleViewer,
+	rules := Rules{
+		Everyone: RoleHidden,
+		Grants: []Grant{{
+			Subject: Subject{Type: SubjectUser, ID: "viewer"},
+			Role:    RoleViewer,
 		}},
 	}
 
@@ -665,13 +617,11 @@ func Test_Manager_NewViewerCheck(t *testing.T) {
 			t.Parallel()
 
 			db := stubMember(org.RoleMember, c.RoleErr)
-			db.FetchDocumentRulesFunc = func(context.Context, xid.ID, string) (access.Rules, error) {
+			db.FetchDocumentRulesFunc = func(context.Context, xid.ID, string) (Rules, error) {
 				return rules, c.RulesErr
 			}
 
-			m := NewManager(slog.New(slog.DiscardHandler), db)
-
-			canView, err := m.NewViewerCheck(t.Context(), _org, docID)
+			canView, err := NewViewerCheck(t.Context(), db, _org, docID)
 			if c.RulesErr != nil {
 				testutil.AssertEqualError(t, c.Err, err)
 				return
@@ -700,15 +650,15 @@ func Test_Manager_NewViewerCheck(t *testing.T) {
 	}
 }
 
-func Test_Manager_FilterViewers(t *testing.T) {
+func Test_FilterViewers(t *testing.T) {
 	t.Parallel()
 
 	docID := xid.New()
-	rules := access.Rules{
-		Everyone: access.RoleHidden,
-		Grants: []access.Grant{{
-			Subject: access.Subject{Type: access.SubjectUser, ID: "viewer"},
-			Role:    access.RoleViewer,
+	rules := Rules{
+		Everyone: RoleHidden,
+		Grants: []Grant{{
+			Subject: Subject{Type: SubjectUser, ID: "viewer"},
+			Role:    RoleViewer,
 		}},
 	}
 
@@ -743,14 +693,12 @@ func Test_Manager_FilterViewers(t *testing.T) {
 
 					return org.RoleMember, c.RoleErr
 				},
-				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
+				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (Rules, error) {
 					return rules, c.RulesErr
 				},
 			}
 
-			m := NewManager(slog.New(slog.DiscardHandler), db)
-
-			res, err := m.FilterViewers(t.Context(), _org, docID, []string{"former", "viewer", "other"})
+			res, err := FilterViewers(t.Context(), db, _org, docID, []string{"former", "viewer", "other"})
 			testutil.AssertEqualError(t, c.Err, err)
 
 			calls := db.FetchDocumentRulesCalls()
@@ -765,47 +713,6 @@ func Test_Manager_FilterViewers(t *testing.T) {
 			assert.Equal(t, c.Result, res)
 		})
 	}
-}
-
-func Test_Manager_callerDocumentRole(t *testing.T) {
-	t.Parallel()
-
-	docID := xid.New()
-	caller := access.Caller{UserID: "viewer"}
-
-	// error
-	db := &DBMock{
-		FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
-			return access.Rules{}, assert.AnError
-		},
-	}
-	m := NewManager(slog.New(slog.DiscardHandler), db)
-
-	_, err := m.callerDocumentRole(t.Context(), caller, _org, docID)
-	testutil.AssertEqualError(t, assert.AnError, err)
-
-	// success
-	db = &DBMock{
-		FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
-			return access.Rules{
-				Everyone: access.RoleViewer,
-				Grants: []access.Grant{{
-					Subject: access.Subject{Type: access.SubjectUser, ID: "viewer"},
-					Role:    access.RoleEditor,
-				}},
-			}, nil
-		},
-	}
-	m = NewManager(slog.New(slog.DiscardHandler), db)
-
-	role, err := m.callerDocumentRole(t.Context(), caller, _org, docID)
-	require.NoError(t, err)
-	assert.Equal(t, access.RoleEditor, role)
-
-	calls := db.FetchDocumentRulesCalls()
-	require.Len(t, calls, 1)
-	assert.Equal(t, docID, calls[0].DocumentID)
-	assert.Equal(t, _org, calls[0].OrganizationID)
 }
 
 func Test_fetchRole(t *testing.T) {
@@ -854,7 +761,72 @@ func Test_fetchRole(t *testing.T) {
 	}
 }
 
-func Test_fetchCaller(t *testing.T) {
+func Test_AllowsRulesChanging(t *testing.T) {
+	t.Parallel()
+
+	docID := xid.New()
+
+	cc := map[string]struct {
+		LockErr error
+		RoleErr error
+		Role    Role
+		Err     error
+	}{
+		"Error returned by Tx.LockOrganization": {
+			LockErr: assert.AnError,
+			Err:     assert.AnError,
+		},
+		"Error returned by Tx.FetchOrganizationMemberRole": {
+			RoleErr: assert.AnError,
+			Err:     assert.AnError,
+		},
+		"Hidden document": {
+			Role: RoleHidden,
+			Err:  errutil.ErrNotFound,
+		},
+		"Editor": {
+			Role: RoleEditor,
+			Err:  ErrInsufficientRole,
+		},
+		"Admin": {
+			Role: RoleAdmin,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			tx, calls := stubLockedTx(c.LockErr, c.RoleErr)
+			tx.FetchDocumentRulesFunc = func(context.Context, xid.ID, string) (Rules, error) {
+				return Rules{Everyone: c.Role}, nil
+			}
+
+			err := AllowsRulesChanging(t.Context(), tx, _user, _org, docID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			// nothing is read before the lock is held.
+			require.Len(t, tx.LockOrganizationCalls(), 1)
+			assert.Equal(t, _org, tx.LockOrganizationCalls()[0].OrganizationID)
+			assert.Equal(t, "lock", (*calls)[0])
+
+			if c.LockErr != nil {
+				assert.Len(t, *calls, 1)
+			}
+
+			if c.LockErr != nil || c.RoleErr != nil {
+				return
+			}
+
+			reads := tx.FetchDocumentRulesCalls()
+			require.Len(t, reads, 1)
+			assert.Equal(t, docID, reads[0].DocumentID)
+			assert.Equal(t, _org, reads[0].OrganizationID)
+		})
+	}
+}
+
+func Test_FetchCaller(t *testing.T) {
 	t.Parallel()
 
 	groupIDs := []xid.ID{xid.New()}
@@ -862,7 +834,7 @@ func Test_fetchCaller(t *testing.T) {
 	cc := map[string]struct {
 		RoleErr  error
 		GroupErr error
-		Result   access.Caller
+		Result   Caller
 		Err      error
 	}{
 		"Error returned by DB.FetchOrganizationMemberRole": {
@@ -874,7 +846,7 @@ func Test_fetchCaller(t *testing.T) {
 			Err:      assert.AnError,
 		},
 		"Successful fetch": {
-			Result: access.Caller{UserID: _user, GroupIDs: groupIDs, Owner: true},
+			Result: Caller{UserID: _user, GroupIDs: groupIDs, Owner: true},
 		},
 	}
 
@@ -887,7 +859,7 @@ func Test_fetchCaller(t *testing.T) {
 				return groupIDs, c.GroupErr
 			}
 
-			res, err := fetchCaller(t.Context(), db, _user, _org)
+			res, err := FetchCaller(t.Context(), db, _user, _org)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -912,4 +884,23 @@ func stubMember(role org.Role, roleErr error) *DBMock {
 			return role, roleErr
 		},
 	}
+}
+
+// stubLockedTx stubs a transaction of an org member, and records the order
+// of the lock and the first read.
+func stubLockedTx(lockErr, roleErr error) (*TxMock, *[]string) {
+	calls := &[]string{}
+
+	return &TxMock{
+		LockOrganizationFunc: func(context.Context, string) error {
+			*calls = append(*calls, "lock")
+
+			return lockErr
+		},
+		FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (org.Role, error) {
+			*calls = append(*calls, "member")
+
+			return org.RoleMember, roleErr
+		},
+	}, calls
 }

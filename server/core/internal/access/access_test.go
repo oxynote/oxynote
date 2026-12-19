@@ -519,48 +519,6 @@ func Test_Rules_AllowsView(t *testing.T) {
 	}
 }
 
-func Test_Rules_AllowsManage(t *testing.T) {
-	t.Parallel()
-
-	admin := Rules{
-		Everyone: RoleEditor,
-		Grants:   []Grant{{Subject: Subject{Type: SubjectUser, ID: "user-1"}, Role: RoleAdmin}},
-	}
-
-	cc := map[string]struct {
-		Rules  Rules
-		Caller Caller
-		Err    error
-	}{
-		"Hidden": {
-			Rules:  Rules{Everyone: RoleHidden},
-			Caller: Caller{UserID: "user-2"},
-			Err:    errutil.ErrNotFound,
-		},
-		"Editor": {
-			Rules:  admin,
-			Caller: Caller{UserID: "user-2"},
-			Err:    ErrInsufficientRole,
-		},
-		"Admin": {
-			Rules:  admin,
-			Caller: Caller{UserID: "user-1"},
-		},
-		"Owner": {
-			Rules:  Rules{Everyone: RoleHidden},
-			Caller: Caller{UserID: "user-2", Owner: true},
-		},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			testutil.AssertEqualError(t, c.Err, c.Rules.AllowsManage(c.Caller))
-		})
-	}
-}
-
 func Test_Rules_CanManage(t *testing.T) {
 	t.Parallel()
 

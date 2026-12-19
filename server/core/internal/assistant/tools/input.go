@@ -61,8 +61,8 @@ var _errUnknownBlock = errors.New("no block with that uid in this document; call
 // missing or does not hold the block.
 var _errUnreadBlock = errors.New("this write changes a block your last get_document of the branch does not hold, or that read has expired; call get_document for the branch, then send the write again built on what it returns")
 
-// _errUnknownParent is what a create or move reports for a parent id
-// that names no document in the organisation. It says where the ids the
+// _errUnknownParent is what a create reports for a parent id that
+// names no document in the organisation. It says where the ids the
 // model may use come from.
 var _errUnknownParent = errors.New("no document with that id to use as parent; call list_documents for the ids that exist")
 
@@ -94,9 +94,6 @@ type Deps struct {
 	// db is the persistence used by read tools and the non-content
 	// write tools (create/delete/move).
 	db DB
-
-	// access decides what the user may see and do.
-	access AccessManager
 
 	// search is the full-text index behind search_documents.
 	search Searcher
@@ -160,7 +157,6 @@ type Deps struct {
 func NewDeps(
 	log *slog.Logger,
 	db DB,
-	accessMan AccessManager,
 	searcher Searcher,
 	searchQueue SearchQueue,
 	runners DataSourceRunners,
@@ -185,7 +181,6 @@ func NewDeps(
 			"user_id", actor.UserID.String,
 		),
 		db:              db,
-		access:          accessMan,
 		search:          searcher,
 		searchQueue:     searchQueue,
 		runners:         runners,
@@ -237,7 +232,7 @@ type input struct {
 // IsMember reports whether the user is still a member of the
 // organisation.
 func (i *input) IsMember() (bool, error) {
-	err := i.access.AllowsRole(i.ctx, i.UserID(), i.orgID, org.RoleMember)
+	err := access.AllowsRole(i.ctx, i.db, i.UserID(), i.orgID, org.RoleMember)
 	if err != nil {
 		if errors.Is(err, org.ErrForbidden) {
 			return false, nil
@@ -272,7 +267,7 @@ func (i *input) ReadToolOutput(path string) (string, error) {
 // SearchDocumentBlocks returns at most limit blocks of the documents the
 // user can view whose text matches the query.
 func (i *input) SearchDocumentBlocks(query string, limit int) ([]search.Block, error) {
-	visible, hidden, err := i.access.FetchViewableDocuments(i.ctx, i.UserID(), i.orgID)
+	visible, hidden, err := access.FetchViewableDocuments(i.ctx, i.db, i.UserID(), i.orgID)
 	if err != nil {
 		return nil, fmt.Errorf("fetching viewable documents: %w", err)
 	}
@@ -388,7 +383,7 @@ func (i *input) AllowsDocumentRole(documentID xid.ID, least access.Role) error {
 // parent, which needs the editor role on it. A parent hidden from them is
 // unknown, like one that does not exist.
 func (i *input) AllowsDocumentCreating(parentID xid.ID) error {
-	err := i.access.AllowsDocumentRole(i.ctx, i.UserID(), i.orgID, parentID, access.RoleEditor)
+	err := access.AllowsDocumentRole(i.ctx, i.db, i.UserID(), i.orgID, parentID, access.RoleEditor)
 	if err != nil {
 		if errutil.IsNotFound(err) {
 			return fmt.Errorf("parent %s: %w", parentID, _errUnknownParent)
@@ -410,28 +405,64 @@ func (i *input) AllowsDocumentCreating(parentID xid.ID) error {
 // the parent, and at the top level only the admin role. A parent hidden from
 // them is unknown, like one that does not exist.
 func (i *input) AllowsDocumentMoving(doc *document.Document, parentID null.Value[xid.ID]) error {
-	err := i.access.AllowsDocumentMoving(i.ctx, i.UserID(), i.orgID, doc.ID, doc.ParentID, parentID)
-	switch {
-	case err == nil:
-		return nil
-	case errutil.IsNotFound(err):
-		return fmt.Errorf("new parent %s: %w", parentID.V, _errUnknownParent)
-	case !errors.Is(err, access.ErrInsufficientRole):
+	tx, err := sqlutil.BeginTx[Tx](i.ctx, i.db)
+	if err != nil {
 		return err
-	case doc.ParentID == parentID:
-		return fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", doc.ID, err)
-	case !parentID.Valid:
-		return fmt.Errorf("moving a document to the top level needs the admin role on it: %w; ask one of its admins for it", err)
-	default:
-		return fmt.Errorf("moving a document needs the admin role on it and the editor role on its new parent: %w; ask their admins for them", err)
 	}
+
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	return i.checkMoving(tx, doc, parentID)
+}
+
+// checkMoving runs the access check of a move in tx, and words a refusal for
+// the model.
+func (i *input) checkMoving(tx Tx, doc *document.Document, parentID null.Value[xid.ID]) error {
+	err := access.AllowsDocumentMoving(i.ctx, tx, i.UserID(), i.orgID, doc.ID, doc.ParentID, parentID)
+	if err != nil {
+		newParent := parentID.Valid && parentID != doc.ParentID
+
+		switch {
+		case errutil.IsNotFound(err) && newParent:
+			return fmt.Errorf("document %s or new parent %s: %w", doc.ID, parentID.V, ErrUnknownDocument)
+		case errutil.IsNotFound(err):
+			return ErrUnknownDocument
+		case !errors.Is(err, access.ErrInsufficientRole):
+			return err
+		case newParent:
+			return fmt.Errorf("moving a document needs the admin role on it and the editor role on its new parent: %w; ask their admins for them", err)
+		case parentID == doc.ParentID:
+			return fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", doc.ID, err)
+		default:
+			return fmt.Errorf("moving a document to the top level needs the admin role on it: %w; ask one of its admins for it", err)
+		}
+	}
+
+	return nil
 }
 
 // AllowsDocumentDeleting checks that the user may delete the document together
 // with everything below it.
 func (i *input) AllowsDocumentDeleting(documentID xid.ID) error {
-	err := i.access.AllowsDocumentDeleting(i.ctx, i.UserID(), i.orgID, documentID)
+	tx, err := sqlutil.BeginTx[Tx](i.ctx, i.db)
 	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	return i.checkDeleting(tx, documentID)
+}
+
+// checkDeleting runs the access check of a delete in tx, and words a refusal
+// for the model.
+func (i *input) checkDeleting(tx Tx, documentID xid.ID) error {
+	err := access.AllowsDocumentDeleting(i.ctx, tx, i.UserID(), i.orgID, documentID)
+	if err != nil {
+		if errutil.IsNotFound(err) {
+			return ErrUnknownDocument
+		}
+
 		if errors.Is(err, access.ErrRestrictedSubtree) {
 			return fmt.Errorf("%w; ask one of them or an owner to delete it", err)
 		}
@@ -445,7 +476,7 @@ func (i *input) AllowsDocumentDeleting(documentID xid.ID) error {
 // AllowsResourceManaging checks that the user owns the organisation or manages
 // the resource.
 func (i *input) AllowsResourceManaging(resource access.Resource) error {
-	err := i.access.AllowsResourceManaging(i.ctx, i.UserID(), i.orgID, resource)
+	err := access.AllowsResourceManaging(i.ctx, i.db, i.UserID(), i.orgID, resource)
 	if err != nil {
 		if errors.Is(err, access.ErrForbiddenResource) {
 			return fmt.Errorf("%s: %w; ask an owner to make you one of their managers", resource, err)
@@ -471,7 +502,7 @@ func (i *input) unknownDocumentError(id xid.ID) error {
 		return fmt.Errorf("fetching branch: %w", err)
 	}
 
-	err = i.access.AllowsDocumentRole(i.ctx, i.UserID(), i.orgID, doc.ID, access.RoleViewer)
+	err = access.AllowsDocumentRole(i.ctx, i.db, i.UserID(), i.orgID, doc.ID, access.RoleViewer)
 	if err != nil {
 		if errutil.IsNotFound(err) {
 			return ErrUnknownDocument
@@ -679,7 +710,7 @@ func (i *input) FetchDocumentTree() (document.Summaries, error) {
 		return nil, err
 	}
 
-	roles, err := i.access.FetchDocumentRoles(i.ctx, i.UserID(), i.orgID)
+	roles, err := access.FetchDocumentRoles(i.ctx, i.db, i.UserID(), i.orgID)
 	if err != nil {
 		return nil, fmt.Errorf("fetching document roles: %w", err)
 	}
@@ -693,7 +724,7 @@ func (i *input) FetchDocumentRole(documentID xid.ID) (access.Role, error) {
 		return role, nil
 	}
 
-	role, err := i.access.FetchDocumentRole(i.ctx, i.UserID(), i.orgID, documentID)
+	role, err := access.FetchDocumentRole(i.ctx, i.db, i.UserID(), i.orgID, documentID)
 	if err != nil {
 		return "", err
 	}
@@ -728,7 +759,7 @@ func (i *input) FetchBranchesByDocument() (map[xid.ID][]document.BranchSummary, 
 // is shown, as FetchDocumentTree shows them. A parent the user is not
 // shown is refused rather than listed as childless.
 func (i *input) FetchDocumentChildren(parentID null.Value[xid.ID]) (document.Summaries, error) {
-	roles, err := i.access.FetchDocumentRoles(i.ctx, i.UserID(), i.orgID)
+	roles, err := access.FetchDocumentRoles(i.ctx, i.db, i.UserID(), i.orgID)
 	if err != nil {
 		return nil, fmt.Errorf("fetching document roles: %w", err)
 	}
@@ -804,15 +835,11 @@ func (i *input) CreateDocument(doc document.Document) error {
 
 // DeleteDocument removes the document and its subtree, and queues their
 // search removal in the same transaction, since nothing else knows the
-// ids after the commit. A delete that matched nothing is an error.
+// ids after the commit.
 func (i *input) DeleteDocument(id xid.ID) error {
 	// the lookup tells a branch id given by mistake apart from an unknown
 	// document, which the delete alone cannot.
 	if _, err := i.FetchDocument(id); err != nil {
-		return err
-	}
-
-	if err := i.AllowsDocumentDeleting(id); err != nil {
 		return err
 	}
 
@@ -823,13 +850,13 @@ func (i *input) DeleteDocument(id xid.ID) error {
 
 	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
 
-	ids, err := tx.DeleteDocument(i.ctx, id, i.orgID)
-	if err != nil {
+	if err = i.checkDeleting(tx, id); err != nil {
 		return err
 	}
 
-	if len(ids) == 0 {
-		return ErrUnknownDocument
+	ids, err := tx.DeleteDocument(i.ctx, id, i.orgID)
+	if err != nil {
+		return err
 	}
 
 	for _, id := range ids {
@@ -851,16 +878,27 @@ func (i *input) DeleteDocument(id xid.ID) error {
 // not make, a missing parent and a parent inside the document's own
 // subtree.
 func (i *input) MoveDocument(doc *document.Document, parentID null.Value[xid.ID]) error {
-	if err := i.AllowsDocumentMoving(doc, parentID); err != nil {
+	tx, err := sqlutil.BeginTx[Tx](i.ctx, i.db)
+	if err != nil {
 		return err
 	}
 
-	if err := i.db.UpdateDocumentParentID(i.ctx, i.actor, doc.ID, doc.ParentID, parentID, i.orgID); err != nil {
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	if err = i.checkMoving(tx, doc, parentID); err != nil {
+		return err
+	}
+
+	if err = tx.UpdateDocumentParentID(i.ctx, i.actor, doc.ID, doc.ParentID, parentID, i.orgID); err != nil {
 		if errors.Is(err, document.ErrInvalidParent) {
 			return _errCyclicParent
 		}
 
 		return fmt.Errorf("updating parent: %w", err)
+	}
+
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("committing: %w", err)
 	}
 
 	// a tag lists each tagged document with its subtree, filtered by
@@ -1036,7 +1074,7 @@ func (i *input) FetchTagTree() (tag.Summaries, error) {
 		return nil, err
 	}
 
-	roles, err := i.access.FetchDocumentRoles(i.ctx, i.UserID(), i.orgID)
+	roles, err := access.FetchDocumentRoles(i.ctx, i.db, i.UserID(), i.orgID)
 	if err != nil {
 		return nil, fmt.Errorf("fetching document roles: %w", err)
 	}
@@ -1709,6 +1747,7 @@ type DataSourceRunners interface {
 //go:generate ../../../scripts/codegen/mock -t both DB db
 type DB interface {
 	sqlutil.DB
+	access.DB
 	MemberDB
 	DocumentDB
 	DataSourceDB
@@ -1754,11 +1793,6 @@ type DocumentDB interface {
 	// FetchDocumentByBranchID should return the document the branch id
 	// names, on that branch. Used for every branch-targeted call.
 	FetchDocumentByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error)
-
-	// UpdateDocumentParentID should move a document from one parent to
-	// another, and refuse when it is no longer under the first. Used by
-	// update_document.
-	UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, fromID, toID null.Value[xid.ID], organizationID string) error
 
 	// FetchInheritingDocumentIDs should retrieve the IDs of a document
 	// and of every document below it that follows the same rules.
@@ -1826,18 +1860,8 @@ type HookDB interface {
 //
 //go:generate ../../../scripts/codegen/mock -t internal Tx tx
 type Tx interface {
-	sqlutil.Tx
-
-	// InsertDocument should create a new document. Used by create_document.
-	InsertDocument(ctx context.Context, doc document.Document) error
-
-	// ReplaceDocumentRules should replace the access rules of a document.
-	ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error
-
-	// DeleteDocument should remove a document and report the ids of the
-	// document and of every cascade-deleted descendant. Used by
-	// delete_document.
-	DeleteDocument(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
+	access.Tx
+	DocumentTx
 
 	// AssignBranchTag should make a document's branch carry a tag and
 	// report whether it did not before. Used by set_tag_assignment.
@@ -1870,6 +1894,25 @@ type Tx interface {
 		by null.String,
 		boundary bool,
 	) (xid.ID, error)
+}
+
+// DocumentTx creates, moves and deletes documents, and sets the rules they
+// follow.
+type DocumentTx interface {
+	// UpdateDocumentParentID should move a document from one parent to
+	// another, and refuse when it is no longer under the first.
+	UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, fromID, toID null.Value[xid.ID], organizationID string) error
+
+	// InsertDocument should create a new document. Used by create_document.
+	InsertDocument(ctx context.Context, doc document.Document) error
+
+	// ReplaceDocumentRules should replace the access rules of a document.
+	ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error
+
+	// DeleteDocument should remove a document and report the ids of the
+	// document and of every cascade-deleted descendant. Used by
+	// delete_document.
+	DeleteDocument(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
 }
 
 // HookManager runs hook writes.
@@ -1950,57 +1993,6 @@ type Searcher interface {
 	// query, scoped to the organization and the documents df lets
 	// through, capped at limit hits.
 	SearchDocumentBlocks(ctx context.Context, organizationID, query string, df search.DocumentFilter, limit int) ([]search.Block, error)
-}
-
-// AccessManager decides what the user may see and do.
-//
-//go:generate ../../../scripts/codegen/mock -t both AccessManager access_manager
-type AccessManager interface {
-	AccessChecker
-	DocumentAccessChecker
-	AccessReader
-}
-
-// AccessChecker checks what the user may do in the organisation.
-type AccessChecker interface {
-	// AllowsRole should check that a user holds at least the given role
-	// in an organization, refusing a lower role or a former member with
-	// org.ErrForbidden.
-	AllowsRole(ctx context.Context, userID, organizationID string, least org.Role) error
-
-	// AllowsResourceManaging should check that a member owns the organization
-	// or manages the given resource.
-	AllowsResourceManaging(ctx context.Context, userID, organizationID string, resource access.Resource) error
-}
-
-// DocumentAccessChecker checks what the user may do to documents.
-type DocumentAccessChecker interface {
-	// AllowsDocumentRole should check that a member holds at least the given
-	// role on a document. A document hidden from them is not found.
-	AllowsDocumentRole(ctx context.Context, userID, organizationID string, documentID xid.ID, least access.Role) error
-
-	// AllowsDocumentMoving should check that a member may place a document
-	// under the given parent.
-	AllowsDocumentMoving(ctx context.Context, userID, organizationID string, documentID xid.ID, from, to null.Value[xid.ID]) error
-
-	// AllowsDocumentDeleting should check that a member may delete a document
-	// together with everything below it.
-	AllowsDocumentDeleting(ctx context.Context, userID, organizationID string, documentID xid.ID) error
-}
-
-// AccessReader reads the roles the user holds on documents.
-type AccessReader interface {
-	// FetchDocumentRole should return the role a member holds on a
-	// document.
-	FetchDocumentRole(ctx context.Context, userID, organizationID string, documentID xid.ID) (access.Role, error)
-
-	// FetchDocumentRoles should return the role of every document a
-	// member is shown.
-	FetchDocumentRoles(ctx context.Context, userID, organizationID string) (map[xid.ID]access.Role, error)
-
-	// FetchViewableDocuments should return the documents a member can
-	// view and the ones hidden from them.
-	FetchViewableDocuments(ctx context.Context, userID, organizationID string) ([]xid.ID, []xid.ID, error)
 }
 
 // ConnectionResetter drops the editor connections of documents. The

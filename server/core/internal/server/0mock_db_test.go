@@ -21,6 +21,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document/history"
 	hookCore "github.com/oxynote/oxynote/server/core/internal/document/hook"
 	notificationCore "github.com/oxynote/oxynote/server/core/internal/notification"
+	orgCore "github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/internal/user"
@@ -46,11 +47,11 @@ var _ DB = &DBMock{}
 //			BeginTxFunc: func(ctx context.Context) (sqlutil.Tx, error) {
 //				panic("mock out the BeginTx method")
 //			},
+//			CanManageResourceFunc: func(ctx context.Context, resource accessCore.Resource, userID string, organizationID string) (bool, error) {
+//				panic("mock out the CanManageResource method")
+//			},
 //			CheckDocumentExistsFunc: func(ctx context.Context, id xid.ID, organizationID string) error {
 //				panic("mock out the CheckDocumentExists method")
-//			},
-//			ClearDocumentRulesFunc: func(ctx context.Context, actor activity.Actor, documentID xid.ID, organizationID string) error {
-//				panic("mock out the ClearDocumentRules method")
 //			},
 //			CopyBranchTagsFunc: func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error {
 //				panic("mock out the CopyBranchTags method")
@@ -123,6 +124,9 @@ var _ DB = &DBMock{}
 //			},
 //			FetchAccessGroupsFunc: func(ctx context.Context, organizationID string) ([]group.Group, error) {
 //				panic("mock out the FetchAccessGroups method")
+//			},
+//			FetchAccessIndexFunc: func(ctx context.Context, organizationID string) (accessCore.Index, error) {
+//				panic("mock out the FetchAccessIndex method")
 //			},
 //			FetchBranchReviewersFunc: func(ctx context.Context, branchID xid.ID, organizationID string) ([]document.BranchReviewer, error) {
 //				panic("mock out the FetchBranchReviewers method")
@@ -220,6 +224,9 @@ var _ DB = &DBMock{}
 //			FetchNotificationCountFunc: func(ctx context.Context, organizationID string, userID string, read bool) (uint64, error) {
 //				panic("mock out the FetchNotificationCount method")
 //			},
+//			FetchOrganizationMemberRoleFunc: func(ctx context.Context, organizationID string, userID string) (orgCore.Role, error) {
+//				panic("mock out the FetchOrganizationMemberRole method")
+//			},
 //			FetchOrganizationMembersFunc: func(ctx context.Context, organizationID string) ([]string, error) {
 //				panic("mock out the FetchOrganizationMembers method")
 //			},
@@ -250,11 +257,17 @@ var _ DB = &DBMock{}
 //			FetchSlackUserLinkByUserIDFunc: func(ctx context.Context, userID string, organizationID string) (*slackCore.UserLink, error) {
 //				panic("mock out the FetchSlackUserLinkByUserID method")
 //			},
+//			FetchSubtreeAccessFunc: func(ctx context.Context, documentID xid.ID, organizationID string) (accessCore.Subtree, error) {
+//				panic("mock out the FetchSubtreeAccess method")
+//			},
 //			FetchTagFunc: func(ctx context.Context, id xid.ID, organizationID string) (*tag.Tag, error) {
 //				panic("mock out the FetchTag method")
 //			},
 //			FetchTagTreeFunc: func(ctx context.Context, organizationID string, userID string) (tag.Summaries, error) {
 //				panic("mock out the FetchTagTree method")
+//			},
+//			FetchUserAccessGroupIDsFunc: func(ctx context.Context, userID string, organizationID string) ([]xid.ID, error) {
+//				panic("mock out the FetchUserAccessGroupIDs method")
 //			},
 //			FetchUserSpotlightActivityFunc: func(ctx context.Context, userID string) (user.SpotlightActivity, error) {
 //				panic("mock out the FetchUserSpotlightActivity method")
@@ -422,11 +435,11 @@ type DBMock struct {
 	// BeginTxFunc mocks the BeginTx method.
 	BeginTxFunc func(ctx context.Context) (sqlutil.Tx, error)
 
+	// CanManageResourceFunc mocks the CanManageResource method.
+	CanManageResourceFunc func(ctx context.Context, resource accessCore.Resource, userID string, organizationID string) (bool, error)
+
 	// CheckDocumentExistsFunc mocks the CheckDocumentExists method.
 	CheckDocumentExistsFunc func(ctx context.Context, id xid.ID, organizationID string) error
-
-	// ClearDocumentRulesFunc mocks the ClearDocumentRules method.
-	ClearDocumentRulesFunc func(ctx context.Context, actor activity.Actor, documentID xid.ID, organizationID string) error
 
 	// CopyBranchTagsFunc mocks the CopyBranchTags method.
 	CopyBranchTagsFunc func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error
@@ -499,6 +512,9 @@ type DBMock struct {
 
 	// FetchAccessGroupsFunc mocks the FetchAccessGroups method.
 	FetchAccessGroupsFunc func(ctx context.Context, organizationID string) ([]group.Group, error)
+
+	// FetchAccessIndexFunc mocks the FetchAccessIndex method.
+	FetchAccessIndexFunc func(ctx context.Context, organizationID string) (accessCore.Index, error)
 
 	// FetchBranchReviewersFunc mocks the FetchBranchReviewers method.
 	FetchBranchReviewersFunc func(ctx context.Context, branchID xid.ID, organizationID string) ([]document.BranchReviewer, error)
@@ -596,6 +612,9 @@ type DBMock struct {
 	// FetchNotificationCountFunc mocks the FetchNotificationCount method.
 	FetchNotificationCountFunc func(ctx context.Context, organizationID string, userID string, read bool) (uint64, error)
 
+	// FetchOrganizationMemberRoleFunc mocks the FetchOrganizationMemberRole method.
+	FetchOrganizationMemberRoleFunc func(ctx context.Context, organizationID string, userID string) (orgCore.Role, error)
+
 	// FetchOrganizationMembersFunc mocks the FetchOrganizationMembers method.
 	FetchOrganizationMembersFunc func(ctx context.Context, organizationID string) ([]string, error)
 
@@ -626,11 +645,17 @@ type DBMock struct {
 	// FetchSlackUserLinkByUserIDFunc mocks the FetchSlackUserLinkByUserID method.
 	FetchSlackUserLinkByUserIDFunc func(ctx context.Context, userID string, organizationID string) (*slackCore.UserLink, error)
 
+	// FetchSubtreeAccessFunc mocks the FetchSubtreeAccess method.
+	FetchSubtreeAccessFunc func(ctx context.Context, documentID xid.ID, organizationID string) (accessCore.Subtree, error)
+
 	// FetchTagFunc mocks the FetchTag method.
 	FetchTagFunc func(ctx context.Context, id xid.ID, organizationID string) (*tag.Tag, error)
 
 	// FetchTagTreeFunc mocks the FetchTagTree method.
 	FetchTagTreeFunc func(ctx context.Context, organizationID string, userID string) (tag.Summaries, error)
+
+	// FetchUserAccessGroupIDsFunc mocks the FetchUserAccessGroupIDs method.
+	FetchUserAccessGroupIDsFunc func(ctx context.Context, userID string, organizationID string) ([]xid.ID, error)
 
 	// FetchUserSpotlightActivityFunc mocks the FetchUserSpotlightActivity method.
 	FetchUserSpotlightActivityFunc func(ctx context.Context, userID string) (user.SpotlightActivity, error)
@@ -805,23 +830,23 @@ type DBMock struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 		}
+		// CanManageResource holds details about calls to the CanManageResource method.
+		CanManageResource []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Resource is the resource argument value.
+			Resource accessCore.Resource
+			// UserID is the userID argument value.
+			UserID string
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
 		// CheckDocumentExists holds details about calls to the CheckDocumentExists method.
 		CheckDocumentExists []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// ID is the id argument value.
 			ID xid.ID
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-		}
-		// ClearDocumentRules holds details about calls to the ClearDocumentRules method.
-		ClearDocumentRules []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// Actor is the actor argument value.
-			Actor activity.Actor
-			// DocumentID is the documentID argument value.
-			DocumentID xid.ID
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
@@ -1034,6 +1059,13 @@ type DBMock struct {
 		}
 		// FetchAccessGroups holds details about calls to the FetchAccessGroups method.
 		FetchAccessGroups []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
+		// FetchAccessIndex holds details about calls to the FetchAccessIndex method.
+		FetchAccessIndex []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// OrganizationID is the organizationID argument value.
@@ -1333,6 +1365,15 @@ type DBMock struct {
 			// Read is the read argument value.
 			Read bool
 		}
+		// FetchOrganizationMemberRole holds details about calls to the FetchOrganizationMemberRole method.
+		FetchOrganizationMemberRole []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+			// UserID is the userID argument value.
+			UserID string
+		}
 		// FetchOrganizationMembers holds details about calls to the FetchOrganizationMembers method.
 		FetchOrganizationMembers []struct {
 			// Ctx is the ctx argument value.
@@ -1413,6 +1454,15 @@ type DBMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
+		// FetchSubtreeAccess holds details about calls to the FetchSubtreeAccess method.
+		FetchSubtreeAccess []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// DocumentID is the documentID argument value.
+			DocumentID xid.ID
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
 		// FetchTag holds details about calls to the FetchTag method.
 		FetchTag []struct {
 			// Ctx is the ctx argument value.
@@ -1430,6 +1480,15 @@ type DBMock struct {
 			OrganizationID string
 			// UserID is the userID argument value.
 			UserID string
+		}
+		// FetchUserAccessGroupIDs holds details about calls to the FetchUserAccessGroupIDs method.
+		FetchUserAccessGroupIDs []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// UserID is the userID argument value.
+			UserID string
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
 		}
 		// FetchUserSpotlightActivity holds details about calls to the FetchUserSpotlightActivity method.
 		FetchUserSpotlightActivity []struct {
@@ -1881,8 +1940,8 @@ type DBMock struct {
 	}
 	lockAssignBranchTag                           sync.RWMutex
 	lockBeginTx                                   sync.RWMutex
+	lockCanManageResource                         sync.RWMutex
 	lockCheckDocumentExists                       sync.RWMutex
-	lockClearDocumentRules                        sync.RWMutex
 	lockCopyBranchTags                            sync.RWMutex
 	lockCopyDocumentRules                         sync.RWMutex
 	lockCountDocumentBranches                     sync.RWMutex
@@ -1907,6 +1966,7 @@ type DBMock struct {
 	lockDetachDocumentHooksByBranchID             sync.RWMutex
 	lockFetchAccessGroup                          sync.RWMutex
 	lockFetchAccessGroups                         sync.RWMutex
+	lockFetchAccessIndex                          sync.RWMutex
 	lockFetchBranchReviewers                      sync.RWMutex
 	lockFetchBranchTagIDs                         sync.RWMutex
 	lockFetchDataSource                           sync.RWMutex
@@ -1939,6 +1999,7 @@ type DBMock struct {
 	lockFetchNewestDocumentCommentReplyRevision   sync.RWMutex
 	lockFetchNewestDocumentCommentRevision        sync.RWMutex
 	lockFetchNotificationCount                    sync.RWMutex
+	lockFetchOrganizationMemberRole               sync.RWMutex
 	lockFetchOrganizationMembers                  sync.RWMutex
 	lockFetchOrganizationOwners                   sync.RWMutex
 	lockFetchOrganizationSlug                     sync.RWMutex
@@ -1949,8 +2010,10 @@ type DBMock struct {
 	lockFetchSlackMessages                        sync.RWMutex
 	lockFetchSlackUserLink                        sync.RWMutex
 	lockFetchSlackUserLinkByUserID                sync.RWMutex
+	lockFetchSubtreeAccess                        sync.RWMutex
 	lockFetchTag                                  sync.RWMutex
 	lockFetchTagTree                              sync.RWMutex
+	lockFetchUserAccessGroupIDs                   sync.RWMutex
 	lockFetchUserSpotlightActivity                sync.RWMutex
 	lockFetchUserSpotlights                       sync.RWMutex
 	lockInsertAccessGroup                         sync.RWMutex
@@ -2092,6 +2155,54 @@ func (mock *DBMock) BeginTxCalls() []struct {
 	return calls
 }
 
+// CanManageResource calls CanManageResourceFunc.
+func (mock *DBMock) CanManageResource(ctx context.Context, resource accessCore.Resource, userID string, organizationID string) (bool, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		Resource       accessCore.Resource
+		UserID         string
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		Resource:       resource,
+		UserID:         userID,
+		OrganizationID: organizationID,
+	}
+	mock.lockCanManageResource.Lock()
+	mock.calls.CanManageResource = append(mock.calls.CanManageResource, callInfo)
+	mock.lockCanManageResource.Unlock()
+	if mock.CanManageResourceFunc == nil {
+		var (
+			bOut   bool
+			errOut error
+		)
+		return bOut, errOut
+	}
+	return mock.CanManageResourceFunc(ctx, resource, userID, organizationID)
+}
+
+// CanManageResourceCalls gets all the calls that were made to CanManageResource.
+// Check the length with:
+//
+//	len(mockedDB.CanManageResourceCalls())
+func (mock *DBMock) CanManageResourceCalls() []struct {
+	Ctx            context.Context
+	Resource       accessCore.Resource
+	UserID         string
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		Resource       accessCore.Resource
+		UserID         string
+		OrganizationID string
+	}
+	mock.lockCanManageResource.RLock()
+	calls = mock.calls.CanManageResource
+	mock.lockCanManageResource.RUnlock()
+	return calls
+}
+
 // CheckDocumentExists calls CheckDocumentExistsFunc.
 func (mock *DBMock) CheckDocumentExists(ctx context.Context, id xid.ID, organizationID string) error {
 	callInfo := struct {
@@ -2132,53 +2243,6 @@ func (mock *DBMock) CheckDocumentExistsCalls() []struct {
 	mock.lockCheckDocumentExists.RLock()
 	calls = mock.calls.CheckDocumentExists
 	mock.lockCheckDocumentExists.RUnlock()
-	return calls
-}
-
-// ClearDocumentRules calls ClearDocumentRulesFunc.
-func (mock *DBMock) ClearDocumentRules(ctx context.Context, actor activity.Actor, documentID xid.ID, organizationID string) error {
-	callInfo := struct {
-		Ctx            context.Context
-		Actor          activity.Actor
-		DocumentID     xid.ID
-		OrganizationID string
-	}{
-		Ctx:            ctx,
-		Actor:          actor,
-		DocumentID:     documentID,
-		OrganizationID: organizationID,
-	}
-	mock.lockClearDocumentRules.Lock()
-	mock.calls.ClearDocumentRules = append(mock.calls.ClearDocumentRules, callInfo)
-	mock.lockClearDocumentRules.Unlock()
-	if mock.ClearDocumentRulesFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.ClearDocumentRulesFunc(ctx, actor, documentID, organizationID)
-}
-
-// ClearDocumentRulesCalls gets all the calls that were made to ClearDocumentRules.
-// Check the length with:
-//
-//	len(mockedDB.ClearDocumentRulesCalls())
-func (mock *DBMock) ClearDocumentRulesCalls() []struct {
-	Ctx            context.Context
-	Actor          activity.Actor
-	DocumentID     xid.ID
-	OrganizationID string
-} {
-	var calls []struct {
-		Ctx            context.Context
-		Actor          activity.Actor
-		DocumentID     xid.ID
-		OrganizationID string
-	}
-	mock.lockClearDocumentRules.RLock()
-	calls = mock.calls.ClearDocumentRules
-	mock.lockClearDocumentRules.RUnlock()
 	return calls
 }
 
@@ -3213,6 +3277,46 @@ func (mock *DBMock) FetchAccessGroupsCalls() []struct {
 	mock.lockFetchAccessGroups.RLock()
 	calls = mock.calls.FetchAccessGroups
 	mock.lockFetchAccessGroups.RUnlock()
+	return calls
+}
+
+// FetchAccessIndex calls FetchAccessIndexFunc.
+func (mock *DBMock) FetchAccessIndex(ctx context.Context, organizationID string) (accessCore.Index, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		OrganizationID: organizationID,
+	}
+	mock.lockFetchAccessIndex.Lock()
+	mock.calls.FetchAccessIndex = append(mock.calls.FetchAccessIndex, callInfo)
+	mock.lockFetchAccessIndex.Unlock()
+	if mock.FetchAccessIndexFunc == nil {
+		var (
+			indexOut accessCore.Index
+			errOut   error
+		)
+		return indexOut, errOut
+	}
+	return mock.FetchAccessIndexFunc(ctx, organizationID)
+}
+
+// FetchAccessIndexCalls gets all the calls that were made to FetchAccessIndex.
+// Check the length with:
+//
+//	len(mockedDB.FetchAccessIndexCalls())
+func (mock *DBMock) FetchAccessIndexCalls() []struct {
+	Ctx            context.Context
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		OrganizationID string
+	}
+	mock.lockFetchAccessIndex.RLock()
+	calls = mock.calls.FetchAccessIndex
+	mock.lockFetchAccessIndex.RUnlock()
 	return calls
 }
 
@@ -4637,6 +4741,50 @@ func (mock *DBMock) FetchNotificationCountCalls() []struct {
 	return calls
 }
 
+// FetchOrganizationMemberRole calls FetchOrganizationMemberRoleFunc.
+func (mock *DBMock) FetchOrganizationMemberRole(ctx context.Context, organizationID string, userID string) (orgCore.Role, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		OrganizationID string
+		UserID         string
+	}{
+		Ctx:            ctx,
+		OrganizationID: organizationID,
+		UserID:         userID,
+	}
+	mock.lockFetchOrganizationMemberRole.Lock()
+	mock.calls.FetchOrganizationMemberRole = append(mock.calls.FetchOrganizationMemberRole, callInfo)
+	mock.lockFetchOrganizationMemberRole.Unlock()
+	if mock.FetchOrganizationMemberRoleFunc == nil {
+		var (
+			roleOut orgCore.Role
+			errOut  error
+		)
+		return roleOut, errOut
+	}
+	return mock.FetchOrganizationMemberRoleFunc(ctx, organizationID, userID)
+}
+
+// FetchOrganizationMemberRoleCalls gets all the calls that were made to FetchOrganizationMemberRole.
+// Check the length with:
+//
+//	len(mockedDB.FetchOrganizationMemberRoleCalls())
+func (mock *DBMock) FetchOrganizationMemberRoleCalls() []struct {
+	Ctx            context.Context
+	OrganizationID string
+	UserID         string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		OrganizationID string
+		UserID         string
+	}
+	mock.lockFetchOrganizationMemberRole.RLock()
+	calls = mock.calls.FetchOrganizationMemberRole
+	mock.lockFetchOrganizationMemberRole.RUnlock()
+	return calls
+}
+
 // FetchOrganizationMembers calls FetchOrganizationMembersFunc.
 func (mock *DBMock) FetchOrganizationMembers(ctx context.Context, organizationID string) ([]string, error) {
 	callInfo := struct {
@@ -5057,6 +5205,50 @@ func (mock *DBMock) FetchSlackUserLinkByUserIDCalls() []struct {
 	return calls
 }
 
+// FetchSubtreeAccess calls FetchSubtreeAccessFunc.
+func (mock *DBMock) FetchSubtreeAccess(ctx context.Context, documentID xid.ID, organizationID string) (accessCore.Subtree, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		DocumentID     xid.ID
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		DocumentID:     documentID,
+		OrganizationID: organizationID,
+	}
+	mock.lockFetchSubtreeAccess.Lock()
+	mock.calls.FetchSubtreeAccess = append(mock.calls.FetchSubtreeAccess, callInfo)
+	mock.lockFetchSubtreeAccess.Unlock()
+	if mock.FetchSubtreeAccessFunc == nil {
+		var (
+			subtreeOut accessCore.Subtree
+			errOut     error
+		)
+		return subtreeOut, errOut
+	}
+	return mock.FetchSubtreeAccessFunc(ctx, documentID, organizationID)
+}
+
+// FetchSubtreeAccessCalls gets all the calls that were made to FetchSubtreeAccess.
+// Check the length with:
+//
+//	len(mockedDB.FetchSubtreeAccessCalls())
+func (mock *DBMock) FetchSubtreeAccessCalls() []struct {
+	Ctx            context.Context
+	DocumentID     xid.ID
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		DocumentID     xid.ID
+		OrganizationID string
+	}
+	mock.lockFetchSubtreeAccess.RLock()
+	calls = mock.calls.FetchSubtreeAccess
+	mock.lockFetchSubtreeAccess.RUnlock()
+	return calls
+}
+
 // FetchTag calls FetchTagFunc.
 func (mock *DBMock) FetchTag(ctx context.Context, id xid.ID, organizationID string) (*tag.Tag, error) {
 	callInfo := struct {
@@ -5142,6 +5334,50 @@ func (mock *DBMock) FetchTagTreeCalls() []struct {
 	mock.lockFetchTagTree.RLock()
 	calls = mock.calls.FetchTagTree
 	mock.lockFetchTagTree.RUnlock()
+	return calls
+}
+
+// FetchUserAccessGroupIDs calls FetchUserAccessGroupIDsFunc.
+func (mock *DBMock) FetchUserAccessGroupIDs(ctx context.Context, userID string, organizationID string) ([]xid.ID, error) {
+	callInfo := struct {
+		Ctx            context.Context
+		UserID         string
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		UserID:         userID,
+		OrganizationID: organizationID,
+	}
+	mock.lockFetchUserAccessGroupIDs.Lock()
+	mock.calls.FetchUserAccessGroupIDs = append(mock.calls.FetchUserAccessGroupIDs, callInfo)
+	mock.lockFetchUserAccessGroupIDs.Unlock()
+	if mock.FetchUserAccessGroupIDsFunc == nil {
+		var (
+			iDsOut []xid.ID
+			errOut error
+		)
+		return iDsOut, errOut
+	}
+	return mock.FetchUserAccessGroupIDsFunc(ctx, userID, organizationID)
+}
+
+// FetchUserAccessGroupIDsCalls gets all the calls that were made to FetchUserAccessGroupIDs.
+// Check the length with:
+//
+//	len(mockedDB.FetchUserAccessGroupIDsCalls())
+func (mock *DBMock) FetchUserAccessGroupIDsCalls() []struct {
+	Ctx            context.Context
+	UserID         string
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		UserID         string
+		OrganizationID string
+	}
+	mock.lockFetchUserAccessGroupIDs.RLock()
+	calls = mock.calls.FetchUserAccessGroupIDs
+	mock.lockFetchUserAccessGroupIDs.RUnlock()
 	return calls
 }
 

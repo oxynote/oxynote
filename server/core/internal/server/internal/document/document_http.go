@@ -13,7 +13,6 @@ import (
 
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/access"
-	accessMan "github.com/oxynote/oxynote/server/core/internal/access/manager"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/file"
@@ -45,7 +44,6 @@ type contextKey int
 type Handler struct {
 	log            *slog.Logger
 	db             DB
-	access         AccessManager
 	hookMan        HookManager
 	searcher       Searcher
 	searchQueue    SearchQueue
@@ -75,7 +73,6 @@ type Handler struct {
 func NewHandler(
 	log *slog.Logger,
 	db DB,
-	accessManager AccessManager,
 	hookMan HookManager,
 	searcher Searcher,
 	searchQueue SearchQueue,
@@ -90,7 +87,6 @@ func NewHandler(
 	return &Handler{
 		log:         log,
 		db:          db,
-		access:      accessManager,
 		hookMan:     hookMan,
 		searcher:    searcher,
 		searchQueue: searchQueue,
@@ -128,7 +124,7 @@ func (h *Handler) RequireDocumentAccess(next http.Handler) http.Handler {
 			return
 		}
 
-		role, err := h.access.FetchDocumentRole(r.Context(), session.UserID, session.ActiveOrganizationID, id)
+		role, err := access.FetchDocumentRole(r.Context(), h.db, session.UserID, session.ActiveOrganizationID, id)
 		if err != nil {
 			httpserver.RespondError(h.log, w, err)
 			return
@@ -300,7 +296,7 @@ func (h *Handler) RequestBranchReviewer(w http.ResponseWriter, r *http.Request) 
 
 	// a user outside the organization is refused like one who cannot view
 	// the document.
-	role, err := h.access.FetchDocumentRole(r.Context(), inp.UserID, session.ActiveOrganizationID, id)
+	role, err := access.FetchDocumentRole(r.Context(), h.db, inp.UserID, session.ActiveOrganizationID, id)
 	if err != nil {
 		if errors.Is(err, org.ErrForbidden) {
 			httpserver.RespondError(h.log, w, access.ErrReviewerNoAccess)
@@ -471,8 +467,17 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = h.access.AllowsDocumentMoving(
+	tx, err := sqlutil.BeginTx[Tx](r.Context(), h.db)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	err = access.AllowsDocumentMoving(
 		r.Context(),
+		tx,
 		session.UserID,
 		session.ActiveOrganizationID,
 		doc.ID,
@@ -484,16 +489,8 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tx, err := sqlutil.BeginTx[Tx](r.Context(), h.db)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
-
-	// a reorder calls this too. It keeps the siblings read below from
-	// changing before their new order is written.
+	// a reorder calls this too, so that it is refused when the document has
+	// moved since it was read.
 	err = tx.UpdateDocumentParentID(
 		r.Context(),
 		activity.UserActor(session.UserID),
@@ -515,7 +512,7 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 
 	// the roles are read after the move, because the document may now
 	// inherit other rules.
-	roles, err := h.access.FetchDocumentRolesTx(r.Context(), tx, session.UserID, session.ActiveOrganizationID)
+	roles, err := access.FetchDocumentRoles(r.Context(), tx, session.UserID, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -577,7 +574,7 @@ func (h *Handler) FetchDocumentTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	roles, err := h.access.FetchDocumentRoles(r.Context(), session.UserID, session.ActiveOrganizationID)
+	roles, err := access.FetchDocumentRoles(r.Context(), h.db, session.UserID, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -624,7 +621,7 @@ func (h *Handler) SearchDocuments(w http.ResponseWriter, r *http.Request) {
 		gq.CurrentDocumentID = null.ValueFrom(inp.CurrentDocumentID)
 	}
 
-	visible, hidden, err := h.access.FetchViewableDocuments(r.Context(), session.UserID, session.ActiveOrganizationID)
+	visible, hidden, err := access.FetchViewableDocuments(r.Context(), h.db, session.UserID, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -680,7 +677,7 @@ func (h *Handler) FetchRecentlyViewedDocuments(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	roles, err := h.access.FetchDocumentRoles(r.Context(), session.UserID, session.ActiveOrganizationID)
+	roles, err := access.FetchDocumentRoles(r.Context(), h.db, session.UserID, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -717,7 +714,7 @@ func (h *Handler) CreateDocument(w http.ResponseWriter, r *http.Request) {
 
 	entry := activity.NewDocumentCreated(activity.UserActor(session.UserID), doc)
 
-	if err := h.insertDocumentTx(r.Context(), doc, null.Value[xid.ID]{}, entry, null.Value[xid.ID]{}, nil, session); err != nil {
+	if err := h.saveDocument(r.Context(), doc, null.Value[xid.ID]{}, entry, null.Value[xid.ID]{}, nil, session); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -860,11 +857,6 @@ func (h *Handler) DeleteDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err = h.access.AllowsDocumentDeleting(r.Context(), session.UserID, session.ActiveOrganizationID, doc.ID); err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
 	// the document's hooks, and those of its descendants, lose their
 	// document with it. The hook manager tears down what they hold.
 	tx, err := sqlutil.BeginTx[Tx](r.Context(), h.db)
@@ -874,6 +866,11 @@ func (h *Handler) DeleteDocument(w http.ResponseWriter, r *http.Request) {
 	}
 
 	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	if err = access.AllowsDocumentDeleting(r.Context(), tx, session.UserID, session.ActiveOrganizationID, doc.ID); err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
 
 	// the delete reports the ids of the document and its cascade-deleted
 	// descendants; queuing their index removal from them in the same
@@ -933,7 +930,7 @@ func (h *Handler) DuplicateDocument(w http.ResponseWriter, r *http.Request) {
 
 	entry := activity.NewDocumentDuplicated(activity.UserActor(session.UserID), duplDoc, doc.ID)
 
-	if err := h.insertDocumentTx(r.Context(), duplDoc, null.ValueFrom(doc.ID), entry, null.ValueFrom(doc.BranchID), newBlockIDs, session); err != nil {
+	if err := h.saveDocument(r.Context(), duplDoc, null.ValueFrom(doc.ID), entry, null.ValueFrom(doc.BranchID), newBlockIDs, session); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -1067,7 +1064,7 @@ func upsertBranchReviewer(
 	return tx.UpdateBranchReviewer(ctx, reviewer)
 }
 
-// insertDocumentTx inserts a new document together with its activity
+// saveDocument inserts a new document together with its activity
 // entry, its search job, the boundary history entry of its first content
 // and its rules, and slots it at the top of its parent's tree, all in one
 // transaction. A duplicate takes the rules of rulesFromID as they are; a
@@ -1076,7 +1073,7 @@ func upsertBranchReviewer(
 // tags and its hooks, re-anchored through newBlockIDs. Copied hooks are set
 // up after the commit. The tree-change notification is left to the caller,
 // since it must not fire before the commit.
-func (h *Handler) insertDocumentTx(
+func (h *Handler) saveDocument(
 	ctx context.Context,
 	doc documentCore.Document,
 	rulesFromID null.Value[xid.ID],
@@ -1086,8 +1083,9 @@ func (h *Handler) insertDocumentTx(
 	session auth.Session,
 ) error {
 	if doc.ParentID.Valid {
-		err := h.access.AllowsDocumentRole(
+		err := access.AllowsDocumentRole(
 			ctx,
+			h.db,
 			session.UserID,
 			session.ActiveOrganizationID,
 			doc.ParentID.V,
@@ -1238,53 +1236,6 @@ type ConnectionResetter interface {
 	ResetConnections(ctx context.Context, documentIDs []xid.ID, userIDs []string) error
 }
 
-// AccessManager decides what a member may see and do to documents.
-//
-//go:generate ../../../../scripts/codegen/mock -t internal AccessManager access_manager
-type AccessManager interface {
-	AccessChecker
-	AccessReader
-	auth.ViewerChecker
-}
-
-// AccessChecker checks what a member may do to documents and resources.
-type AccessChecker interface {
-	// AllowsDocumentRole should check that a member holds at least the given
-	// role on a document.
-	AllowsDocumentRole(ctx context.Context, userID, organizationID string, documentID xid.ID, least access.Role) error
-
-	// AllowsDocumentMoving should check that a member may place a document
-	// under the given parent.
-	AllowsDocumentMoving(ctx context.Context, userID, organizationID string, documentID xid.ID, from, to null.Value[xid.ID]) error
-
-	// AllowsDocumentDeleting should check that a member may delete a document
-	// together with everything below it.
-	AllowsDocumentDeleting(ctx context.Context, userID, organizationID string, documentID xid.ID) error
-
-	// CanManageResource should report whether a member owns the organization
-	// or manages the given resource.
-	CanManageResource(ctx context.Context, userID, organizationID string, resource access.Resource) (bool, error)
-}
-
-// AccessReader reads the roles a member holds on documents.
-type AccessReader interface {
-	// FetchDocumentRole should return the role a member holds on a
-	// document.
-	FetchDocumentRole(ctx context.Context, userID, organizationID string, documentID xid.ID) (access.Role, error)
-
-	// FetchDocumentRoles should return the role of every document a
-	// member is shown.
-	FetchDocumentRoles(ctx context.Context, userID, organizationID string) (map[xid.ID]access.Role, error)
-
-	// FetchDocumentRolesTx should return the role of every document a
-	// member is shown, read through the given transaction.
-	FetchDocumentRolesTx(ctx context.Context, tx accessMan.DB, userID, organizationID string) (map[xid.ID]access.Role, error)
-
-	// FetchViewableDocuments should return the documents a member can
-	// view and the ones hidden from them.
-	FetchViewableDocuments(ctx context.Context, userID, organizationID string) ([]xid.ID, []xid.ID, error)
-}
-
 // HookManager sets up the hooks a branch operation copied.
 //
 //go:generate ../../../../scripts/codegen/mock -t internal HookManager hook_manager
@@ -1310,16 +1261,16 @@ type AccessNotifier interface {
 //go:generate ../../../../scripts/codegen/mock -t internal DB db
 type DB interface {
 	sqlutil.DB
+	access.DB
 	DBAgent
 }
 
-// Tx is an interface that combines sqlutil.Tx and DBAgent.
+// Tx is an interface that combines access.Tx and DBAgent.
 //
 //go:generate ../../../../scripts/codegen/mock -t internal Tx tx
 type Tx interface {
-	sqlutil.Tx
 	DBAgent
-	accessMan.DB
+	access.Tx
 }
 
 // DBAgent is an interface that handles communication with the document database.

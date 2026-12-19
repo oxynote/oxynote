@@ -47,11 +47,10 @@ type stubSearchQueue struct {
 
 // stubSet builds a real tool set over the given tools DB and access
 // mocks, so the bridged tools behave exactly as the assistant's would.
-func stubSet(db *toolsMock.DB, am *toolsMock.AccessManager) *tools.Set {
+func stubSet(db *toolsMock.DB) *tools.Set {
 	return tools.New(tools.NewDeps(
 		slog.New(slog.DiscardHandler),
 		db,
-		am,
 		&toolsMock.Searcher{},
 		stubSearchQueue{},
 		nil,
@@ -95,14 +94,13 @@ func prepHandler(
 	session httpmock.Responder,
 	man *ManagerMock,
 	db *DBMock,
-	am *AccessManagerMock,
 ) *Handler {
 	t.Helper()
 
 	client, mt := testutil.MockHTTP()
 	mt.RegisterResponder(http.MethodGet, _testSessionURL, session)
 
-	hdl, err := NewHandler(slog.New(slog.DiscardHandler), man, db, am, client, Options{
+	hdl, err := NewHandler(slog.New(slog.DiscardHandler), man, db, client, Options{
 		SessionURL:  _testSessionURL,
 		ResourceURL: _testResourceURL,
 	})
@@ -218,9 +216,8 @@ func Test_NewHandler(t *testing.T) {
 
 			man := &ManagerMock{}
 			db := &DBMock{}
-			am := &AccessManagerMock{}
 
-			hdl, err := NewHandler(slog.New(slog.DiscardHandler), man, db, am, http.DefaultClient, c.Options)
+			hdl, err := NewHandler(slog.New(slog.DiscardHandler), man, db, http.DefaultClient, c.Options)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -234,7 +231,6 @@ func Test_NewHandler(t *testing.T) {
 			assert.NotNil(t, hdl.log)
 			assert.Same(t, man, hdl.man)
 			assert.Same(t, db, hdl.db)
-			assert.Same(t, am, hdl.access)
 			assert.NotNil(t, hdl.handler)
 			assert.Equal(t, c.Options.Version, hdl.version)
 		})
@@ -245,16 +241,16 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Session                 httpmock.Responder
-		Header                  http.Header
-		Body                    string
-		LocalAddr               net.Addr
-		Code                    int
-		Check                   func(t *testing.T, rec *httptest.ResponseRecorder)
-		SessionCalls            int
-		ToolSetCalls            int
-		FetchDocumentTreeCalls  int
-		FetchDocumentRolesCalls int
+		Session                httpmock.Responder
+		Header                 http.Header
+		Body                   string
+		LocalAddr              net.Addr
+		Code                   int
+		Check                  func(t *testing.T, rec *httptest.ResponseRecorder)
+		SessionCalls           int
+		ToolSetCalls           int
+		FetchDocumentTreeCalls int
+		FetchAccessIndexCalls  int
 	}{
 		"Missing bearer token": {
 			Session: stubSession(t, []string{ScopeDocumentRead}),
@@ -396,10 +392,10 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 				require.True(t, ok, "payload: %v", payload)
 				assert.Contains(t, result, "resources")
 			},
-			SessionCalls:            1,
-			ToolSetCalls:            1,
-			FetchDocumentTreeCalls:  1,
-			FetchDocumentRolesCalls: 1,
+			SessionCalls:           1,
+			ToolSetCalls:           1,
+			FetchDocumentTreeCalls: 1,
+			FetchAccessIndexCalls:  1,
 		},
 		"Successful tool list": {
 			Session: stubSession(t, []string{ScopeDocumentRead}),
@@ -462,11 +458,10 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 
 			man := &ManagerMock{
 				ToolSetFunc: func(string, activity.Actor) *tools.Set {
-					return stubSet(&toolsMock.DB{}, &toolsMock.AccessManager{})
+					return stubSet(&toolsMock.DB{})
 				},
 			}
 			db := &DBMock{}
-			am := &AccessManagerMock{}
 
 			var sessionCalls atomic.Int32
 
@@ -474,7 +469,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 				sessionCalls.Add(1)
 
 				return c.Session(r)
-			}, man, db, am)
+			}, man, db)
 
 			ctx, cancel := context.WithCancel(t.Context())
 
@@ -503,7 +498,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 			}
 
 			assert.Len(t, db.FetchDocumentTreeCalls(), c.FetchDocumentTreeCalls)
-			assert.Len(t, am.FetchDocumentRolesCalls(), c.FetchDocumentRolesCalls)
+			assert.Len(t, db.FetchAccessIndexCalls(), c.FetchAccessIndexCalls)
 		})
 	}
 }

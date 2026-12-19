@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/guregu/null/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
@@ -73,14 +74,32 @@ func Test_Handler_addResources(t *testing.T) {
 		}, nil
 	}
 
+	// index answers with the role everyone holds on the parent and on its
+	// child. The other document stays hidden.
+	index := func(parent, child access.Role) func(context.Context, string) (access.Index, error) {
+		return func(context.Context, string) (access.Index, error) {
+			return access.Index{
+				Parents: map[xid.ID]null.Value[xid.ID]{
+					parentID: {},
+					childID:  null.ValueFrom(parentID),
+					hiddenID: {},
+				},
+				Rules: map[xid.ID]access.Rules{
+					parentID: {Everyone: parent},
+					childID:  {Everyone: child},
+					hiddenID: {Everyone: access.RoleHidden},
+				},
+			}, nil
+		}
+	}
+
 	cc := map[string]struct {
-		Scopes                  []string
-		DB                      *DBMock
-		Access                  *AccessManagerMock
-		Result                  map[string]string
-		Log                     string
-		FetchDocumentTreeCalls  int
-		FetchDocumentRolesCalls int
+		Scopes                 []string
+		DB                     *DBMock
+		Result                 map[string]string
+		Log                    string
+		FetchDocumentTreeCalls int
+		FetchAccessIndexCalls  int
 	}{
 		// the listing failure degrades to an empty resource list, not a
 		// failed request.
@@ -91,67 +110,55 @@ func Test_Handler_addResources(t *testing.T) {
 					return nil, assert.AnError
 				},
 			},
-			Access:                 &AccessManagerMock{},
 			Result:                 map[string]string{},
 			Log:                    "cannot list documents for resources",
 			FetchDocumentTreeCalls: 1,
 		},
-		"Error returned by AccessManager.FetchDocumentRoles": {
+		"Error returned by DB.FetchAccessIndex": {
 			Scopes: []string{ScopeDocumentRead},
-			DB:     &DBMock{FetchDocumentTreeFunc: tree},
-			Access: &AccessManagerMock{
-				FetchDocumentRolesFunc: func(context.Context, string, string) (map[xid.ID]access.Role, error) {
-					return nil, assert.AnError
+			DB: &DBMock{
+				FetchDocumentTreeFunc: tree,
+				FetchAccessIndexFunc: func(context.Context, string) (access.Index, error) {
+					return access.Index{}, assert.AnError
 				},
 			},
-			Result:                  map[string]string{},
-			Log:                     "cannot fetch document roles for resources",
-			FetchDocumentTreeCalls:  1,
-			FetchDocumentRolesCalls: 1,
+			Result:                 map[string]string{},
+			Log:                    "cannot fetch document roles for resources",
+			FetchDocumentTreeCalls: 1,
+			FetchAccessIndexCalls:  1,
 		},
 		// each document the user can view is listed on its default
 		// branch. A hidden one that only places a viewable one is not.
 		"Viewable documents listed depth-first": {
 			Scopes: []string{ScopeDocumentRead},
-			DB:     &DBMock{FetchDocumentTreeFunc: tree},
-			Access: &AccessManagerMock{
-				FetchDocumentRolesFunc: func(context.Context, string, string) (map[xid.ID]access.Role, error) {
-					return map[xid.ID]access.Role{
-						parentID: access.RoleHidden,
-						childID:  access.RoleViewer,
-					}, nil
-				},
+			DB: &DBMock{
+				FetchDocumentTreeFunc: tree,
+				FetchAccessIndexFunc:  index(access.RoleHidden, access.RoleViewer),
 			},
 			Result: map[string]string{
 				_resourceURIPrefix + childID.String() + _resourceBranchSegment + childBranchID.String(): "Child",
 			},
-			FetchDocumentTreeCalls:  1,
-			FetchDocumentRolesCalls: 1,
+			FetchDocumentTreeCalls: 1,
+			FetchAccessIndexCalls:  1,
 		},
 		"Every document listed for a user who views them all": {
 			Scopes: []string{ScopeDocumentRead},
-			DB:     &DBMock{FetchDocumentTreeFunc: tree},
-			Access: &AccessManagerMock{
-				FetchDocumentRolesFunc: func(context.Context, string, string) (map[xid.ID]access.Role, error) {
-					return map[xid.ID]access.Role{
-						parentID: access.RoleEditor,
-						childID:  access.RoleViewer,
-					}, nil
-				},
+			DB: &DBMock{
+				FetchDocumentTreeFunc: tree,
+				FetchAccessIndexFunc:  index(access.RoleEditor, access.RoleViewer),
 			},
 			Result: map[string]string{
 				_resourceURIPrefix + parentID.String() + _resourceBranchSegment + parentBranchID.String(): "Parent",
 				_resourceURIPrefix + childID.String() + _resourceBranchSegment + childBranchID.String():   "Child",
 			},
-			FetchDocumentTreeCalls:  1,
-			FetchDocumentRolesCalls: 1,
+			FetchDocumentTreeCalls: 1,
+			FetchAccessIndexCalls:  1,
 		},
 		// without the read scope no resources are registered and the
 		// document tree is never even fetched.
 		"Write-only tokens get no resources": {
 			Scopes: []string{ScopeDocumentWrite},
 			DB:     &DBMock{},
-			Access: &AccessManagerMock{},
 			Result: map[string]string{},
 		},
 	}
@@ -162,10 +169,10 @@ func Test_Handler_addResources(t *testing.T) {
 
 			man := &ManagerMock{
 				ToolSetFunc: func(string, activity.Actor) *tools.Set {
-					return stubSet(&toolsMock.DB{}, &toolsMock.AccessManager{})
+					return stubSet(&toolsMock.DB{})
 				},
 			}
-			hdl := prepHandler(t, stubSession(t, c.Scopes), man, c.DB, c.Access)
+			hdl := prepHandler(t, stubSession(t, c.Scopes), man, c.DB)
 
 			var logs bytes.Buffer
 
@@ -212,10 +219,9 @@ func Test_Handler_addResources(t *testing.T) {
 				assert.Equal(t, "org1", call.OrganizationID)
 			}
 
-			roleCalls := c.Access.FetchDocumentRolesCalls()
-			require.Len(t, roleCalls, c.FetchDocumentRolesCalls)
+			require.Len(t, c.DB.FetchAccessIndexCalls(), c.FetchAccessIndexCalls)
 
-			for _, call := range roleCalls {
+			for _, call := range c.DB.FetchOrganizationMemberRoleCalls() {
 				assert.Equal(t, "user1", call.UserID)
 				assert.Equal(t, "org1", call.OrganizationID)
 			}
@@ -232,7 +238,7 @@ func Test_Handler_readDocument(t *testing.T) {
 	cc := map[string]struct {
 		URI     string
 		ToolsDB *toolsMock.DB
-		Access  *toolsMock.AccessManager
+		Hidden  bool
 		Text    string
 		Err     error
 
@@ -300,11 +306,7 @@ func Test_Handler_readDocument(t *testing.T) {
 					return nil, errutil.ErrNotFound
 				},
 			},
-			Access: &toolsMock.AccessManager{
-				FetchDocumentRoleFunc: func(context.Context, string, string, xid.ID) (access.Role, error) {
-					return access.RoleHidden, nil
-				},
-			},
+			Hidden:                       true,
 			Err:                          mcp.ResourceNotFoundError(resourceURI(docID, _stubDraftBranchID)),
 			FetchDocumentByBranchIDCalls: 1,
 		},
@@ -340,18 +342,17 @@ func Test_Handler_readDocument(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			am := c.Access
-			if am == nil {
-				am = &toolsMock.AccessManager{
-					FetchDocumentRoleFunc: func(context.Context, string, string, xid.ID) (access.Role, error) {
-						return access.RoleViewer, nil
-					},
+			c.ToolsDB.FetchDocumentRulesFunc = func(context.Context, xid.ID, string) (access.Rules, error) {
+				if c.Hidden {
+					return access.Rules{Everyone: access.RoleHidden}, nil
 				}
+
+				return access.Rules{Everyone: access.RoleViewer}, nil
 			}
 
 			hdl := &Handler{log: slog.New(slog.DiscardHandler)}
 
-			res, err := hdl.readDocument(stubSet(c.ToolsDB, am))(t.Context(), &mcp.ReadResourceRequest{
+			res, err := hdl.readDocument(stubSet(c.ToolsDB))(t.Context(), &mcp.ReadResourceRequest{
 				Params: &mcp.ReadResourceParams{URI: c.URI},
 			})
 

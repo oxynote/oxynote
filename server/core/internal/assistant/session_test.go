@@ -10,6 +10,7 @@ import (
 
 	"github.com/cloudwego/eino/schema"
 	mock "github.com/oxynote/oxynote/server/core/internal/_mock"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/edit"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/persist"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/protocol"
@@ -18,6 +19,7 @@ import (
 	toolsMock "github.com/oxynote/oxynote/server/core/internal/assistant/tools/_mock"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
+	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
@@ -987,6 +989,14 @@ func Test_session_handleConfirmResponse(t *testing.T) {
 			}
 
 			db := &toolsMock.DB{
+				// the user is a member who edits the document, as the
+				// write needs.
+				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (org.Role, error) {
+					return org.RoleMember, nil
+				},
+				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
+					return access.Rules{Everyone: access.RoleEditor}, nil
+				},
 				FetchDocumentByBranchIDFunc: func(_ context.Context, id xid.ID, orgID string) (*document.Document, error) {
 					return &document.Document{
 						BranchID:       id,

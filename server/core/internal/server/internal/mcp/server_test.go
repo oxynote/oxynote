@@ -160,12 +160,11 @@ func Test_Handler_server(t *testing.T) {
 
 			man := &ManagerMock{
 				ToolSetFunc: func(string, activity.Actor) *tools.Set {
-					return stubSet(&toolsMock.DB{}, &toolsMock.AccessManager{})
+					return stubSet(&toolsMock.DB{})
 				},
 			}
 			db := &DBMock{}
-			am := &AccessManagerMock{}
-			hdl := prepHandler(t, stubSession(t, c.Scopes), man, db, am)
+			hdl := prepHandler(t, stubSession(t, c.Scopes), man, db)
 
 			code, payload := rpc(t, hdl, `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`)
 			require.Equal(t, http.StatusOK, code)
@@ -211,7 +210,7 @@ func Test_Handler_server(t *testing.T) {
 			// listing the tools reads no document and no role, whatever the
 			// scopes.
 			assert.Empty(t, db.FetchDocumentTreeCalls())
-			assert.Empty(t, am.FetchDocumentRolesCalls())
+			assert.Empty(t, db.FetchAccessIndexCalls())
 		})
 	}
 }

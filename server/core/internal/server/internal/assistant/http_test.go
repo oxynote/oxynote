@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"context"
+	"database/sql"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+	accessMock "github.com/oxynote/oxynote/server/core/internal/access/_mock"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/protocol"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
@@ -49,13 +51,13 @@ func Test_NewHandler(t *testing.T) {
 	t.Parallel()
 
 	man := &ManagerMock{}
-	am := &RoleCheckerMock{}
+	db := &accessMock.DB{}
 
-	hdl := NewHandler(slog.New(slog.DiscardHandler), am, man, websocket.AcceptOptions{InsecureSkipVerify: true})
+	hdl := NewHandler(slog.New(slog.DiscardHandler), db, man, websocket.AcceptOptions{InsecureSkipVerify: true})
 	require.NotNil(t, hdl)
 	assert.NotNil(t, hdl.log)
 	assert.True(t, hdl.acceptOpts.InsecureSkipVerify)
-	assert.Same(t, am, hdl.access)
+	assert.Same(t, db, hdl.db)
 	assert.Same(t, man, hdl.assistant)
 }
 
@@ -98,7 +100,7 @@ func Test_Handler_HandleChat(t *testing.T) {
 				assert.JSONEq(t, `{"code":"account.not_authenticated","message":"not authenticated"}`, rec.Body.String())
 			},
 		},
-		"Error returned by RoleChecker.AllowsRole": {
+		"Error returned by DB.FetchOrganizationMemberRole": {
 			Man:       &ManagerMock{},
 			RoleErr:   assert.AnError,
 			RoleCalls: 1,
@@ -109,7 +111,7 @@ func Test_Handler_HandleChat(t *testing.T) {
 		},
 		"User is no longer a member": {
 			Man:       &ManagerMock{},
-			RoleErr:   org.ErrForbidden,
+			RoleErr:   sql.ErrNoRows,
 			RoleCalls: 1,
 			Resp: func(t *testing.T, rec *httptest.ResponseRecorder) {
 				assert.Equal(t, http.StatusForbidden, rec.Code)
@@ -234,15 +236,15 @@ func Test_Handler_HandleChat(t *testing.T) {
 				c.Man.ConfiguredFunc = func() bool { return true }
 			}
 
-			am := &RoleCheckerMock{
-				AllowsRoleFunc: func(context.Context, string, string, org.Role) error {
-					return c.RoleErr
+			db := &accessMock.DB{
+				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (org.Role, error) {
+					return org.RoleMember, c.RoleErr
 				},
 			}
 
 			hdl := &Handler{
 				log:        slog.New(slog.DiscardHandler),
-				access:     am,
+				db:         db,
 				assistant:  c.Man,
 				acceptOpts: websocket.AcceptOptions{InsecureSkipVerify: true},
 			}
@@ -276,13 +278,12 @@ func Test_Handler_HandleChat(t *testing.T) {
 
 			assert.Len(t, c.Man.ConfiguredCalls(), 1)
 
-			calls := am.AllowsRoleCalls()
+			calls := db.FetchOrganizationMemberRoleCalls()
 			require.Len(t, calls, c.RoleCalls)
 
 			for _, call := range calls {
 				assert.Equal(t, "u1", call.UserID)
 				assert.Equal(t, "org1", call.OrganizationID)
-				assert.Equal(t, org.RoleMember, call.Least)
 			}
 
 			ff := c.Man.ChatCalls()

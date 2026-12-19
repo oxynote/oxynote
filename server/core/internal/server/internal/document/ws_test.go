@@ -92,19 +92,27 @@ func Test_Handler_NotifyTreeChange(t *testing.T) {
 	}
 }
 
-// stubViewerCheck lets only u1 view every document.
-func stubViewerCheck(context.Context, string, xid.ID) (func(string) (bool, error), error) {
-	return func(userID string) (bool, error) {
-		return userID == "u1", nil
-	}, nil
+// stubViewerDB returns a database in which only u1 can view a document.
+func stubViewerDB() *DBMock {
+	return &DBMock{
+		FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
+			return access.Rules{
+				Everyone: access.RoleHidden,
+				Grants: []access.Grant{{
+					Subject: access.Subject{Type: access.SubjectUser, ID: "u1"},
+					Role:    access.RoleViewer,
+				}},
+			}, nil
+		},
+	}
 }
 
 func Test_Handler_BindReviewersChange(t *testing.T) {
 	t.Parallel()
 
 	hdl := &Handler{
-		log:    slog.New(slog.DiscardHandler),
-		access: &AccessManagerMock{NewViewerCheckFunc: stubViewerCheck},
+		log: slog.New(slog.DiscardHandler),
+		db:  stubViewerDB(),
 	}
 
 	tpc := &wsMock.Topic{}
@@ -138,54 +146,42 @@ func Test_Handler_BindMetadataChange(t *testing.T) {
 
 	cc := map[string]struct {
 		DB                      *DBMock
-		Access                  *AccessManagerMock
+		Everyone                access.Role
+		MemberErr               error
+		RulesErr                error
 		Published               int
 		FetchDocumentBranches   int
 		FetchDocumentByBranchID int
-		Viewer                  bool
 		Log                     string
 	}{
-		"Error returned by AccessManager.FetchDocumentRole": {
-			DB: &DBMock{},
-			Access: &AccessManagerMock{
-				FetchDocumentRoleFunc: func(context.Context, string, string, xid.ID) (access.Role, error) {
-					return "", assert.AnError
-				},
-			},
-			Log: "cannot fetch document role",
+		"Error returned by DB.FetchDocumentRules": {
+			DB:       &DBMock{},
+			RulesErr: assert.AnError,
+			Log:      "cannot fetch document role",
 		},
 		"Unknown document": {
-			DB: &DBMock{},
-			Access: &AccessManagerMock{
-				FetchDocumentRoleFunc: func(context.Context, string, string, xid.ID) (access.Role, error) {
-					return "", sql.ErrNoRows
-				},
-			},
+			DB:       &DBMock{},
+			RulesErr: sql.ErrNoRows,
 		},
 		"Subscriber no longer a member": {
-			DB: &DBMock{},
-			Access: &AccessManagerMock{
-				FetchDocumentRoleFunc: func(context.Context, string, string, xid.ID) (access.Role, error) {
-					return "", org.ErrForbidden
-				},
-			},
+			DB:        &DBMock{},
+			MemberErr: sql.ErrNoRows,
 		},
 		"Subscriber the document is hidden from": {
-			DB: &DBMock{},
-			Access: &AccessManagerMock{
-				FetchDocumentRoleFunc: stubDocumentRole(access.RoleHidden),
-			},
+			DB:       &DBMock{},
+			Everyone: access.RoleHidden,
 		},
 		"Error returned by DB.FetchDocumentBranches": {
+			Everyone: access.RoleViewer,
 			DB: &DBMock{
 				FetchDocumentBranchesFunc: func(context.Context, xid.ID, string) ([]documentCore.BranchSummary, error) {
 					return nil, errors.New("boom")
 				},
 			},
 			FetchDocumentBranches: 1,
-			Viewer:                true,
 		},
 		"Error returned by DB.FetchDocumentByBranchID skips the branch": {
+			Everyone: access.RoleViewer,
 			DB: &DBMock{
 				FetchDocumentBranchesFunc: func(context.Context, xid.ID, string) ([]documentCore.BranchSummary, error) {
 					return []documentCore.BranchSummary{{BranchID: _branchID}, {BranchID: _branchID2}}, nil
@@ -201,9 +197,9 @@ func Test_Handler_BindMetadataChange(t *testing.T) {
 			Published:               1,
 			FetchDocumentBranches:   1,
 			FetchDocumentByBranchID: 2,
-			Viewer:                  true,
 		},
 		"Initial state sync publishes each branch": {
+			Everyone: access.RoleViewer,
 			DB: &DBMock{
 				FetchDocumentBranchesFunc: func(context.Context, xid.ID, string) ([]documentCore.BranchSummary, error) {
 					return []documentCore.BranchSummary{{BranchID: _branchID}, {BranchID: _branchID2}}, nil
@@ -215,7 +211,6 @@ func Test_Handler_BindMetadataChange(t *testing.T) {
 			Published:               2,
 			FetchDocumentBranches:   1,
 			FetchDocumentByBranchID: 2,
-			Viewer:                  true,
 		},
 	}
 
@@ -225,24 +220,16 @@ func Test_Handler_BindMetadataChange(t *testing.T) {
 
 			var buf bytes.Buffer
 
-			am := c.Access
-			if am == nil {
-				am = &AccessManagerMock{
-					FetchDocumentRoleFunc: stubDocumentRole(access.RoleViewer),
-				}
+			c.DB.FetchOrganizationMemberRoleFunc = func(context.Context, string, string) (org.Role, error) {
+				return org.RoleMember, c.MemberErr
 			}
-
-			// the subscriber passes the publish filter only as a viewer.
-			am.NewViewerCheckFunc = func(context.Context, string, xid.ID) (func(string) (bool, error), error) {
-				return func(string) (bool, error) {
-					return c.Viewer, nil
-				}, nil
+			c.DB.FetchDocumentRulesFunc = func(context.Context, xid.ID, string) (access.Rules, error) {
+				return access.Rules{Everyone: c.Everyone}, c.RulesErr
 			}
 
 			hdl := &Handler{
-				log:    slog.New(slog.NewTextHandler(&buf, nil)),
-				db:     c.DB,
-				access: am,
+				log: slog.New(slog.NewTextHandler(&buf, nil)),
+				db:  c.DB,
 			}
 
 			// deliver the OnSub callback immediately with a subscriber
@@ -258,11 +245,15 @@ func Test_Handler_BindMetadataChange(t *testing.T) {
 
 			assert.Len(t, tpc.OnSubCalls(), 1)
 
-			rr := am.FetchDocumentRoleCalls()
-			require.Len(t, rr, 1)
-			assert.Equal(t, "u1", rr[0].UserID)
-			assert.Equal(t, "org1", rr[0].OrganizationID)
-			assert.Equal(t, _documentID, rr[0].DocumentID)
+			mm := c.DB.FetchOrganizationMemberRoleCalls()
+			require.Len(t, mm, 1)
+			assert.Equal(t, "u1", mm[0].UserID)
+			assert.Equal(t, "org1", mm[0].OrganizationID)
+
+			for _, r := range c.DB.FetchDocumentRulesCalls() {
+				assert.Equal(t, "org1", r.OrganizationID)
+				assert.Equal(t, _documentID, r.DocumentID)
+			}
 
 			if c.Log == "" {
 				assert.NotContains(t, buf.String(), "cannot fetch document role")
@@ -291,7 +282,7 @@ func Test_Handler_BindMetadataChange(t *testing.T) {
 			require.True(t, ok)
 			assert.Equal(t, _branchID, meta.BranchID)
 
-			assert.Equal(t, c.Viewer, pubs[0].Filter(docTopicCtx("org1", _documentID), "topic"))
+			assert.Equal(t, c.Everyone == access.RoleViewer, pubs[0].Filter(docTopicCtx("org1", _documentID), "topic"))
 			assert.False(t, pubs[0].Filter(docTopicCtx("org1", xid.New()), "topic"))
 			assert.False(t, pubs[0].Filter(docTopicCtx("org2", _documentID), "topic"))
 		})

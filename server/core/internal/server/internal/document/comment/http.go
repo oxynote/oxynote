@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	commentCore "github.com/oxynote/oxynote/server/core/internal/document/comment"
@@ -26,7 +27,6 @@ var ErrInvalidResolvedFilter = errutil.New(http.StatusBadRequest, "comment.inval
 type Handler struct {
 	log      *slog.Logger
 	db       DB
-	access   AccessManager
 	notifPub notification.Publisher
 
 	comments struct {
@@ -38,13 +38,11 @@ type Handler struct {
 func NewHandler(
 	log *slog.Logger,
 	db DB,
-	accessMan AccessManager,
 	notifPub notification.Publisher,
 ) *Handler {
 	return &Handler{
 		log:      log,
 		db:       db,
-		access:   accessMan,
 		notifPub: notifPub,
 	}
 }
@@ -896,7 +894,7 @@ func (h *Handler) notifyViewers(
 	n notification.Core,
 	userIDs []string,
 ) {
-	viewers, err := h.access.FilterViewers(ctx, organizationID, documentID, userIDs)
+	viewers, err := access.FilterViewers(ctx, h.db, organizationID, documentID, userIDs)
 	if err != nil {
 		logutil.Critical(h.log, err).Error("cannot filter the viewers of a commented document")
 		return
@@ -905,22 +903,12 @@ func (h *Handler) notifyViewers(
 	h.notifPub.PublishNotifications(organizationID, n, viewers...)
 }
 
-// AccessManager decides who can view a commented document.
-//
-//go:generate ../../../../../scripts/codegen/mock -t internal AccessManager access_manager
-type AccessManager interface {
-	auth.ViewerChecker
-
-	// FilterViewers should return the users who are members and can view
-	// the document.
-	FilterViewers(ctx context.Context, organizationID string, documentID xid.ID, userIDs []string) ([]string, error)
-}
-
 // DB is an interface that combines sqlutil.DB and DBAgent.
 //
 //go:generate ../../../../../scripts/codegen/mock -t internal DB db
 type DB interface {
 	sqlutil.DB
+	access.DB
 	DBAgent
 }
 

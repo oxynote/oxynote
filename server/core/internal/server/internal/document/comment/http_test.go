@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	commentCore "github.com/oxynote/oxynote/server/core/internal/document/comment"
@@ -65,7 +66,6 @@ func newTestHandler(db DB, pub *fakePublisher, cpt *capturedChange) *Handler {
 	hdl := &Handler{
 		log:      slog.New(slog.DiscardHandler),
 		db:       db,
-		access:   &AccessManagerMock{FilterViewersFunc: stubAllViewers},
 		notifPub: pub,
 	}
 
@@ -137,11 +137,6 @@ func storedReply(userID string) commentCore.Reply {
 	}
 }
 
-// stubAllViewers lets every user view the document.
-func stubAllViewers(_ context.Context, _ string, _ xid.ID, userIDs []string) ([]string, error) {
-	return userIDs, nil
-}
-
 // stubTx returns the transaction the database mock begins, an empty one
 // when the case sets none.
 func stubTx(db *DBMock, tx *TxMock, beginErr error) *TxMock {
@@ -211,14 +206,12 @@ func Test_NewHandler(t *testing.T) {
 	t.Parallel()
 
 	db := &DBMock{}
-	am := &AccessManagerMock{}
 	pub := &fakePublisher{}
 
-	hdl := NewHandler(slog.New(slog.DiscardHandler), db, am, pub)
+	hdl := NewHandler(slog.New(slog.DiscardHandler), db, pub)
 	require.NotNil(t, hdl)
 	assert.NotNil(t, hdl.log)
 	assert.Same(t, db, hdl.db)
-	assert.Same(t, am, hdl.access)
 	assert.Same(t, pub, hdl.notifPub)
 }
 
@@ -565,6 +558,9 @@ func Test_Handler_CreateDocumentCommentReply(t *testing.T) {
 		},
 		"Successful reply notifies author and other repliers": {
 			DB: &DBMock{
+				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
+					return access.Rules{Everyone: access.RoleViewer}, nil
+				},
 				FetchDocumentCommentFunc: func(context.Context, xid.ID, xid.ID, string) (*commentCore.Comment, error) {
 					return storedComment("u2", storedReply("u1"), storedReply("u3")), nil
 				},
@@ -1396,6 +1392,9 @@ func Test_Handler_UpdateDocumentCommentStatus(t *testing.T) {
 		},
 		"Successful resolution notifies author and repliers": {
 			DB: &DBMock{
+				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
+					return access.Rules{Everyone: access.RoleViewer}, nil
+				},
 				FetchDocumentCommentFunc: func(context.Context, xid.ID, xid.ID, string) (*commentCore.Comment, error) {
 					c := storedComment("u2", storedReply("u1"), storedReply("u3"))
 
@@ -2058,17 +2057,15 @@ func Test_Handler_notifyViewers(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Viewers  []string
 		Err      error
 		Notified []string
 		Log      string
 	}{
-		"Error returned by AccessManager.FilterViewers": {
+		"Error returned by DB.FetchDocumentRules": {
 			Err: assert.AnError,
 			Log: "cannot filter the viewers of a commented document",
 		},
 		"Only viewers are notified": {
-			Viewers:  []string{"u1"},
 			Notified: []string{"u1"},
 		},
 	}
@@ -2079,15 +2076,17 @@ func Test_Handler_notifyViewers(t *testing.T) {
 
 			var buf bytes.Buffer
 
-			am := &AccessManagerMock{
-				FilterViewersFunc: func(context.Context, string, xid.ID, []string) ([]string, error) {
-					return c.Viewers, c.Err
-				},
+			db := stubViewerDB()
+			if c.Err != nil {
+				db.FetchDocumentRulesFunc = func(context.Context, xid.ID, string) (access.Rules, error) {
+					return access.Rules{}, c.Err
+				}
 			}
+
 			pub := &fakePublisher{}
 			hdl := Handler{
 				log:      slog.New(slog.NewTextHandler(&buf, nil)),
-				access:   am,
+				db:       db,
 				notifPub: pub,
 			}
 
@@ -2099,11 +2098,10 @@ func Test_Handler_notifyViewers(t *testing.T) {
 				[]string{"u1", "u2", "u3"},
 			)
 
-			ff := am.FilterViewersCalls()
+			ff := db.FetchDocumentRulesCalls()
 			require.Len(t, ff, 1)
 			assert.Equal(t, "org1", ff[0].OrganizationID)
 			assert.Equal(t, _documentID, ff[0].DocumentID)
-			assert.Equal(t, []string{"u1", "u2", "u3"}, ff[0].UserIDs)
 
 			if c.Log != "" {
 				assert.Contains(t, buf.String(), c.Log)

@@ -112,7 +112,6 @@ func Test_NewServer(t *testing.T) {
 	require.NoError(t, err)
 
 	db := &DBMock{}
-	am := &AccessManagerMock{}
 	storer := &StorerMock{}
 	notifier := &NotifierMock{}
 	releases := &ReleaseCheckerMock{}
@@ -203,7 +202,6 @@ func Test_NewServer(t *testing.T) {
 				log,
 				c.Opts,
 				db,
-				am,
 				fc,
 				storer,
 				nil,
@@ -211,7 +209,7 @@ func Test_NewServer(t *testing.T) {
 				// a manager of this subtest's own: NewServer calls
 				// SetTreeNotifier, which must not race another parallel
 				// case's identical call on a shared manager.
-				assistantCore.NewManager(log, nil, nil, &redis.Pool{}, nil, nil, fc, nil, nil, nil, &SearchQueueMock{}, nil, githubMan, nil, nil, nil, "claude", false),
+				assistantCore.NewManager(log, nil, &redis.Pool{}, nil, nil, fc, nil, nil, nil, &SearchQueueMock{}, nil, githubMan, nil, nil, nil, "claude", false),
 				datasourceCore.NewManager(log, nil, nil, fc),
 				nil,
 				githubMan,
@@ -245,7 +243,7 @@ func Test_NewServer(t *testing.T) {
 			assert.NotNil(t, srv.log)
 			assert.Same(t, fc, srv.fc)
 			assert.Same(t, http.DefaultClient, srv.client)
-			assert.Same(t, am, srv.access)
+			assert.Same(t, db, srv.db)
 			assert.Same(t, releases, srv.releases)
 			assert.Equal(t, ":8080", srv.http.Addr)
 			assert.NotNil(t, srv.http.Handler)

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/wetsocks/wsserver"
 	wsMock "github.com/oxynote/wetsocks/wsserver/_mock"
@@ -181,18 +182,26 @@ func Test_Handler_notifyUserTreeChange(t *testing.T) {
 	}
 }
 
-// stubViewerCheck lets only u1 view every document.
-func stubViewerCheck(context.Context, string, xid.ID) (func(string) (bool, error), error) {
-	return func(userID string) (bool, error) {
-		return userID == "u1", nil
-	}, nil
+// stubViewerDB returns a database in which only u1 can view a document.
+func stubViewerDB() *DBMock {
+	return &DBMock{
+		FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
+			return access.Rules{
+				Everyone: access.RoleHidden,
+				Grants: []access.Grant{{
+					Subject: access.Subject{Type: access.SubjectUser, ID: "u1"},
+					Role:    access.RoleViewer,
+				}},
+			}, nil
+		},
+	}
 }
 
 func Test_Handler_BindBranchTagsChange(t *testing.T) {
 	t.Parallel()
 
-	am := &AccessManagerMock{NewViewerCheckFunc: stubViewerCheck}
-	hdl := &Handler{log: slog.New(slog.DiscardHandler), access: am}
+	db := stubViewerDB()
+	hdl := &Handler{log: slog.New(slog.DiscardHandler), db: db}
 	tpc := &wsMock.Topic{}
 
 	hdl.BindBranchTagsChange(tpc)
@@ -232,7 +241,7 @@ func Test_Handler_BindBranchTagsChange(t *testing.T) {
 	assert.False(t, pubs[0].Filter(wsserver.NewTopicParamsContext(hidden, map[string]string{"documentId": _documentID.String()}), "topic"))
 
 	// the rules are read once, for the document that changed.
-	vv := am.NewViewerCheckCalls()
+	vv := db.FetchDocumentRulesCalls()
 	require.Len(t, vv, 1)
 	assert.Equal(t, "org1", vv[0].OrganizationID)
 	assert.Equal(t, _documentID, vv[0].DocumentID)
@@ -257,8 +266,8 @@ func Test_Handler_NotifyBranchTagsChange(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			am := &AccessManagerMock{NewViewerCheckFunc: stubViewerCheck}
-			hdl := &Handler{log: slog.New(slog.DiscardHandler), access: am}
+			db := stubViewerDB()
+			hdl := &Handler{log: slog.New(slog.DiscardHandler), db: db}
 			tpc := &wsMock.Topic{}
 
 			if !c.BindLate {
@@ -276,7 +285,7 @@ func Test_Handler_NotifyBranchTagsChange(t *testing.T) {
 			require.Len(t, pubs, c.Published)
 
 			if c.Published == 0 {
-				assert.Empty(t, am.NewViewerCheckCalls())
+				assert.Empty(t, db.FetchDocumentRulesCalls())
 
 				return
 			}
@@ -296,7 +305,7 @@ func Test_Handler_NotifyBranchTagsChange(t *testing.T) {
 			assert.False(t, pubs[0].Filter(member, "topic"))
 			assert.False(t, pubs[0].Filter(t.Context(), "topic"))
 
-			vv := am.NewViewerCheckCalls()
+			vv := db.FetchDocumentRulesCalls()
 			require.Len(t, vv, 1)
 			assert.Equal(t, "org1", vv[0].OrganizationID)
 			assert.Equal(t, _documentID, vv[0].DocumentID)

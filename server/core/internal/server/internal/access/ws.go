@@ -15,7 +15,7 @@ import (
 // given topic.
 func (h *Handler) BindDocumentAccessChange(tpc wsserver.Topic) {
 	h.documentAccess.changeCallback = func(ctx context.Context, organizationID string, documentID xid.ID) {
-		tpc.PublishMany(ctx, struct{}{}, auth.FilterDocumentViewer(ctx, h.log, h.access, organizationID, documentID))
+		tpc.PublishMany(ctx, struct{}{}, auth.FilterDocumentViewer(ctx, h.log, h.db, organizationID, documentID))
 	}
 }
 

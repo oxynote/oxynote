@@ -9,6 +9,7 @@ import (
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/oxynote/oxynote/server/core/internal/org"
+	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
 	"github.com/rs/xid"
@@ -465,6 +466,33 @@ func Test_agent_UpdateOrganizationLogo(t *testing.T) {
 			assert.Equal(t, c.Logo, logo)
 		})
 	}
+}
+
+func Test_agent_LockOrganization(t *testing.T) {
+	t.Parallel()
+
+	db := prepTempDB(t)
+	orgID := prepOrganizations(t, db, 1)[0]
+
+	testutil.AssertEqualError(t, sql.ErrNoRows, db.LockOrganization(t.Context(), "unknown"))
+
+	tx, err := sqlutil.BeginTx[*Tx](t.Context(), db)
+	require.NoError(t, err)
+
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	require.NoError(t, tx.LockOrganization(t.Context(), orgID))
+
+	// the lock outlives the call and ends with the transaction.
+	const lock = "SELECT id FROM organizations WHERE id = $1 FOR NO KEY UPDATE NOWAIT"
+
+	_, err = db.sql.Exec(lock, orgID)
+	require.Error(t, err)
+
+	require.NoError(t, tx.Rollback())
+
+	_, err = db.sql.Exec(lock, orgID)
+	assert.NoError(t, err)
 }
 
 func Test_agent_lockOrganization(t *testing.T) {
