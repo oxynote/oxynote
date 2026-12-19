@@ -1,4 +1,13 @@
 import { registerEndpoint } from "@nuxt/test-utils/runtime"
+import {
+	PopoverContent,
+	PopoverRoot,
+	TooltipContent,
+	TooltipProvider,
+	TooltipRoot,
+} from "reka-ui"
+import { beforeAll, vi } from "vitest"
+import { createApp, h } from "vue"
 
 // the nuxt project points @nuxt/icon at no provider, so every icon that is
 // not already in the client bundle fails its load and warns once per
@@ -43,4 +52,20 @@ registerEndpoint("http://test.local/auth-realtime/api/auth/get-session", () => {
 })
 registerEndpoint("/auth-realtime/api/auth/get-session", () => {
 	return null
+})
+
+// reka-ui loads the body of a popover or tooltip when the first one opens,
+// so that first body appears later than the next tick. Opening one of each
+// here loads them, and then every test sees a body as soon as it opens.
+beforeAll(async () => {
+	const overlays = createApp(() => [
+		h(PopoverRoot, { open: true }, () => h(PopoverContent)),
+		h(TooltipProvider, () =>
+			h(TooltipRoot, { open: true }, () => h(TooltipContent)),
+		),
+	])
+
+	overlays.mount(document.createElement("div"))
+	await vi.dynamicImportSettled()
+	overlays.unmount()
 })
