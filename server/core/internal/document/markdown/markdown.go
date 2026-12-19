@@ -165,6 +165,7 @@ func convert(src []byte, mdx bool) page {
 	}
 
 	c.reportDroppedFootnotes(root, pc)
+	c.reportHighlights(root)
 
 	return page{
 		Name: name,

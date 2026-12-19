@@ -15,9 +15,10 @@ func Test_LossKind_Validate(t *testing.T) {
 		Kind LossKind
 		Err  error
 	}{
-		"Known kind":   {Kind: LossFootnote},
-		"Unknown kind": {Kind: "table", Err: ErrInvalidLossKind},
-		"Empty kind":   {Kind: "", Err: ErrInvalidLossKind},
+		"Known kind":           {Kind: LossFootnote},
+		"Known highlight kind": {Kind: LossHighlight},
+		"Unknown kind":         {Kind: "table", Err: ErrInvalidLossKind},
+		"Empty kind":           {Kind: "", Err: ErrInvalidLossKind},
 	}
 
 	for cn, c := range cc {

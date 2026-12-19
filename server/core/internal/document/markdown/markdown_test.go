@@ -431,6 +431,17 @@ func Test_convert(t *testing.T) {
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"d"}]}]`,
 			Losses:  []loss{{Kind: LossComment, Line: 1}, {Kind: LossComment, Line: 2}},
 		},
+		"Obsidian highlight": {
+			Src: "a ==**b** [[c]] %%d%%== e",
+			Content: `[{"type":"paragraph","content":[
+				{"type":"text","text":"a =="},
+				{"type":"text","text":"b","marks":[{"type":"bold"}]},
+				{"type":"text","text":" "},
+				{"type":"text","text":"c","marks":[{"type":"link","attrs":{"href":"c","wikilink":true}}]},
+				{"type":"text","text":" == e"}
+			]}]`,
+			Losses: []loss{{Kind: LossComment, Line: 1}, {Kind: LossHighlight, Line: 1}},
+		},
 		"Component whose opening tag ends before its content": {
 			Src:     "<Note\n  title=\"T\">a\n</Note>",
 			MDX:     true,
