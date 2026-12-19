@@ -236,11 +236,6 @@ func Test_convert(t *testing.T) {
 			Content: `[{"type":"imageBlock","attrs":{"src":"1.png","alt":"a"}}]`,
 			Losses:  []loss{{Kind: LossImageInLink, Line: 1}},
 		},
-		"Image with a highlight in its label": {
-			Src:     "![==alt==](x.png)",
-			Content: `[{"type":"imageBlock","attrs":{"src":"x.png","alt":"==alt=="}}]`,
-			Losses:  []loss{{Kind: LossHighlight, Line: 1}},
-		},
 		"Nested bullet list": {
 			Src: "- a\n  - b\n- c",
 			Content: `[{"type":"bulletList","content":[
@@ -437,43 +432,15 @@ func Test_convert(t *testing.T) {
 			Losses:  []loss{{Kind: LossComment, Line: 1}, {Kind: LossComment, Line: 2}},
 		},
 		"Obsidian highlight": {
-			Src:     "a ==b== c",
-			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a ==b== c"}]}]`,
-			Losses:  []loss{{Kind: LossHighlight, Line: 1}},
-		},
-		"Two highlights on one line": {
-			Src:     "==a== and ==b==",
-			Content: `[{"type":"paragraph","content":[{"type":"text","text":"==a== and ==b=="}]}]`,
-			Losses:  []loss{{Kind: LossHighlight, Line: 1}},
-		},
-		"Highlight in a code span": {
-			Src:     "`==a==`",
-			Content: `[{"type":"paragraph","content":[{"type":"text","text":"==a==","marks":[{"type":"code"}]}]}]`,
-		},
-		"Highlight in a code fence": {
-			Src:     "```\n==a==\n```",
-			Content: `[{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"==a=="}]}]`,
-		},
-		"Unmatched double equals": {
-			Src:     "a == b",
-			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a == b"}]}]`,
-		},
-		"Escaped equals": {
-			Src:     "==a\\== b",
-			Content: `[{"type":"paragraph","content":[{"type":"text","text":"==a== b"}]}]`,
-		},
-		"Highlight with a code span before its closer": {
-			Src: "==outside `==inside==` tail",
+			Src: "a ==**b** [[c]] %%d%%== e",
 			Content: `[{"type":"paragraph","content":[
-				{"type":"text","text":"==outside "},
-				{"type":"text","text":"==inside==","marks":[{"type":"code"}]},
-				{"type":"text","text":" tail"}
+				{"type":"text","text":"a =="},
+				{"type":"text","text":"b","marks":[{"type":"bold"}]},
+				{"type":"text","text":" "},
+				{"type":"text","text":"c","marks":[{"type":"link","attrs":{"href":"c","wikilink":true}}]},
+				{"type":"text","text":" == e"}
 			]}]`,
-		},
-		"Highlight with an entity": {
-			Src:     "a ==b &amp; c== d",
-			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a ==b & c== d"}]}]`,
-			Losses:  []loss{{Kind: LossHighlight, Line: 1}},
+			Losses: []loss{{Kind: LossComment, Line: 1}, {Kind: LossHighlight, Line: 1}},
 		},
 		"Component whose opening tag ends before its content": {
 			Src:     "<Note\n  title=\"T\">a\n</Note>",
@@ -1626,7 +1593,7 @@ func Test_plainText(t *testing.T) {
 
 			conv, root := parse(c.Src)
 
-			assert.Equal(t, c.Result, conv.plainText(root))
+			assert.Equal(t, c.Result, plainText(root, conv.src))
 		})
 	}
 }

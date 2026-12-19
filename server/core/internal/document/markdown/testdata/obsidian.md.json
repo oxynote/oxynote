@@ -269,11 +269,11 @@
       "line": 17
     },
     {
-      "kind": "highlight",
+      "kind": "comment",
       "line": 21
     },
     {
-      "kind": "comment",
+      "kind": "highlight",
       "line": 21
     }
   ],

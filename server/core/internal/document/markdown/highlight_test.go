@@ -4,108 +4,56 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/parser"
-	"github.com/yuin/goldmark/text"
 )
 
-func Test_inlineHighlight_Kind(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, _kindHighlight, (&inlineHighlight{}).Kind())
-}
-
-func Test_inlineHighlight_Dump(t *testing.T) {
-	assert.Contains(t, captureStdout(t, func() {
-		(&inlineHighlight{}).Dump(nil, 0)
-	}), "Highlight")
-}
-
-func Test_highlightParser_Trigger(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, []byte{'='}, highlightParser{}.Trigger())
-}
-
-func Test_highlightParser_Parse(t *testing.T) {
+func Test_converter_reportHighlights(t *testing.T) {
 	cc := map[string]struct {
-		Line    string
-		Result  bool
-		Advance int
+		Src   string
+		Lines []int
 	}{
-		"Highlight":     {Line: "==a== b", Result: true, Advance: len("==a==")},
-		"Not closed":    {Line: "==a b"},
-		"Single equals": {Line: "=a=="},
-		"Two equals":    {Line: "=="},
-		"Unmatched backtick": {
-			Line:    "==a ` b==",
-			Result:  true,
-			Advance: len("==a ` b=="),
-		},
-		"Double backticks": {Line: "==outside ``==inside==`` tail"},
+		"Highlight":                   {Src: "a ==b c== d", Lines: []int{1}},
+		"One character":               {Src: "==a==", Lines: []int{1}},
+		"Single equals inside":        {Src: "==a=b==", Lines: []int{1}},
+		"Two highlights on one line":  {Src: "==a== and ==b==", Lines: []int{1}},
+		"Highlights on several lines": {Src: "==a==\n==b==\n\n- c\n- ==d==", Lines: []int{1, 2, 5}},
+		"Formatting inside":           {Src: "==**a** ~~b~~==", Lines: []int{1}},
+		"Formatting around":           {Src: "**==a==**", Lines: []int{1}},
+		"Link inside":                 {Src: "==[a](u)==", Lines: []int{1}},
+		"Wikilink inside":             {Src: "==[[a]]==", Lines: []int{1}},
+		"Code span inside":            {Src: "==`a`==", Lines: []int{1}},
+		"Image text":                  {Src: "![==a==](u.png)", Lines: []int{1}},
+		"Heading":                     {Src: "# ==a==", Lines: []int{1}},
+		"Table cell":                  {Src: "| a | b |\n|---|---|\n| c | ==d== |", Lines: []int{3}},
+		"Footnote":                    {Src: "a[^1]\n\n[^1]: ==b==", Lines: []int{3}},
+		"Two table cells":             {Src: "| a | b |\n|---|---|\n| c==1 | d==2 |"},
+		"Code span":                   {Src: "`==a==`"},
+		"Closer in a code span":       {Src: "==a `b==`"},
+		"Code fence":                  {Src: "```\n==a==\n```"},
+		"Link target":                 {Src: "[a](u?b==c&d==e)"},
+		"Comparisons":                 {Src: "a == b or c == d"},
+		"Space after the opener":      {Src: "== a=="},
+		"Space before the closer":     {Src: "==a =="},
+		"Longer run of equals":        {Src: "===a==="},
+		"Escaped opener":              {Src: `\==a==`},
+		"Escaped closer":              {Src: `==a\==`},
+		"Not closed":                  {Src: "==a"},
+		"Closed on the next line":     {Src: "==a\nb=="},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			reader := text.NewReader([]byte(c.Line))
+			conv, root := parse(c.Src)
 
-			n := highlightParser{}.Parse(nil, reader, parser.NewContext())
-			assert.Equal(t, c.Result, n != nil)
+			conv.reportHighlights(root)
 
-			_, pos := reader.Position()
-			assert.Equal(t, c.Advance, pos.Start)
+			var losses []loss
+			for _, line := range c.Lines {
+				losses = append(losses, loss{Kind: LossHighlight, Line: line})
+			}
+
+			assert.Equal(t, losses, conv.losses)
 		})
 	}
-}
-
-func Test_highlightSpanEnd(t *testing.T) {
-	cc := map[string]struct {
-		Src    string
-		Result int
-	}{
-		"Highlight":            {Src: "==a== b", Result: len("==a==")},
-		"Code span hides it":   {Src: "==outside `==inside==` tail", Result: -1},
-		"Unmatched backtick":   {Src: "==a ` b==", Result: len("==a ` b==")},
-		"Double backticks":     {Src: "==outside ``==inside==`` tail", Result: -1},
-		"Escaped backtick":     {Src: "==a \\` b== c", Result: len("==a \\` b==")},
-		"Code span over lines": {Src: "==a ` b== c\nx`", Result: -1},
-		"Escaped equals":       {Src: "==a\\== b", Result: -1},
-		"Backslash in code span": {
-			Src:    "==a `b\\` c== `d`",
-			Result: len("==a `b\\` c=="),
-		},
-		"Different run lengths": {Src: "==a `` b==\nx`", Result: len("==a `` b==")},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			block := text.NewReader([]byte(c.Src))
-
-			assert.Equal(t, c.Result, highlightSpanEnd(block))
-		})
-	}
-}
-
-func Test_highlightSpanEndEarlierRun(t *testing.T) {
-	t.Parallel()
-
-	block := text.NewReader([]byte("a `\n==b ` c=="))
-	block.AdvanceLine()
-
-	assert.Equal(t, len("==b ` c=="), highlightSpanEnd(block))
-}
-
-func Test_highlights_Extend(t *testing.T) {
-	t.Parallel()
-
-	md := goldmark.New()
-	highlights{}.Extend(md)
-
-	root := md.Parser().Parse(text.NewReader([]byte("a ==b== c")))
-
-	find[*inlineHighlight](t, root)
 }

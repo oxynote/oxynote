@@ -142,11 +142,6 @@ func Test_converter_inline(t *testing.T) {
 			Result: []run{{text: "a "}},
 			Losses: []loss{{Kind: LossComment, Line: 1}},
 		},
-		"Obsidian highlight": {
-			Src:    "a ==b== c",
-			Result: []run{{text: "a "}, {text: "==b=="}, {text: " c"}},
-			Losses: []loss{{Kind: LossHighlight, Line: 1}},
-		},
 		"MDX comment in Markdown": {
 			Src:    "a {/* b\nc */}",
 			Result: []run{{text: "a "}, {text: "{/* b c */}"}},
