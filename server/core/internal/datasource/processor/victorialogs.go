@@ -148,6 +148,16 @@ var (
 // level in severity.
 var _victoriaLogsLevelFields = []string{"level", "detected_level", "lvl", "loglevel", "severity"}
 
+// _pinoLevels maps the level numbers of pino and bunyan to level names.
+var _pinoLevels = map[string]string{
+	"10": "trace",
+	"20": "debug",
+	"30": "info",
+	"40": "warn",
+	"50": "error",
+	"60": "fatal",
+}
+
 // _victoriaLogsLevelNames are the level names a message is searched for.
 var _victoriaLogsLevelNames = slices.Sorted(maps.Keys(_logLevelNames))
 
@@ -767,13 +777,22 @@ func parseVictoriaLogsStream(raw string) (map[string]string, error) {
 }
 
 // parseVictoriaLogsLevel returns the first non-empty level field in mm,
-// taking the fields in their order across every map.
+// taking the fields in their order across every map. A pino number is
+// returned as its name.
 func parseVictoriaLogsLevel(mm ...map[string]string) string {
 	for _, f := range _victoriaLogsLevelFields {
 		for _, m := range mm {
-			if v := m[f]; v != "" {
-				return v
+			v := m[f]
+			if v == "" {
+				continue
 			}
+
+			// severity holds OpenTelemetry numbers, where 20 is an error.
+			if name, ok := _pinoLevels[v]; ok && f != "severity" {
+				return name
+			}
+
+			return v
 		}
 	}
 

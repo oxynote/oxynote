@@ -68,6 +68,8 @@ var _victoriaLogsLevelMessages = map[string]string{
 	`{"level":"","severity":"warn"}`:          "warn",
 	`{"level":null,"severity":"warn"}`:        "warn",
 	`{"level":9,"msg":"x"}`:                   "9",
+	`{"level":20,"msg":"x"}`:                  "debug",
+	`{"severity":20,"msg":"x"}`:               "20",
 	`{"error":null,"msg":"request ok"}`:       "",
 	`{"msg":"ERROR level=error now"}`:         "",
 	`{"level":"ERROR"`:                        "",
@@ -1533,6 +1535,14 @@ func Test_parseVictoriaLogsLevel(t *testing.T) {
 			Labels: map[string]string{"severity": "e"},
 			Fields: map[string]string{"level": "a"},
 			Result: "a",
+		},
+		"Pino number": {
+			Fields: map[string]string{"level": "20"},
+			Result: "debug",
+		},
+		"OpenTelemetry severity number": {
+			Fields: map[string]string{"severity": "20"},
+			Result: "20",
 		},
 		"Earlier map wins for the same field": {
 			Labels: map[string]string{"level": "a"},
