@@ -12,6 +12,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
+	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
 )
@@ -237,7 +238,9 @@ func (a *agent) FetchDocumentTreeByDocumentParentID(ctx context.Context, parentI
 	return a.fetchDocumentTree(ctx, parentID, q, args...)
 }
 
-// UpdateDocument updates the branch of an existing document in the database.
+// UpdateDocument updates the content of a document's branch, with the
+// document name and icon stored beside it. It leaves the branch name and
+// protection alone, because the given document may hold old ones.
 func (a *agent) UpdateDocument(ctx context.Context, doc document.Document) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		q, args := a.builder.Update("documents").
@@ -254,7 +257,35 @@ func (a *agent) UpdateDocument(ctx context.Context, doc document.Document) error
 			return err
 		}
 
-		return a.upsertDocumentBranch(ctx, tx, doc)
+		q, args = a.builder.Update("document_branches").
+			SetMap(map[string]any{
+				"document_name":      doc.DocumentName,
+				"icon":               doc.Icon,
+				"content":            doc.Content,
+				"raw_content":        doc.RawContent,
+				"updated_at":         doc.UpdatedAt,
+				"fk_last_updated_by": doc.LastUpdatedBy,
+			}).
+			Where(sq.Eq{
+				"id":                 doc.BranchID,
+				"fk_organization_id": doc.OrganizationID,
+			}).MustSql()
+
+		res, err := tx.ExecContext(ctx, q, args...)
+		if err != nil {
+			return err
+		}
+
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+
+		if n == 0 {
+			return errutil.ErrNotFound
+		}
+
+		return nil
 	})
 }
 

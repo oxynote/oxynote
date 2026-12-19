@@ -27,7 +27,8 @@ func (a *agent) InsertDocumentActivityEntries(ctx context.Context, entries ...ac
 
 // RecordDocumentContentEdit grows each editor's open content edit entry
 // on the branch up to the given history entry, or opens one there when
-// the editor has none.
+// the editor has none. It runs in the transaction that wrote the branch,
+// because that write keeps two persists from both opening an entry.
 func (a *agent) RecordDocumentContentEdit(
 	ctx context.Context,
 	doc document.Document,
@@ -35,21 +36,6 @@ func (a *agent) RecordDocumentContentEdit(
 	editors []activity.Actor,
 ) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
-		// the branch row lock keeps two persists from both opening an
-		// entry for one editor.
-		q, args := a.builder.Select("id").
-			From("document_branches").
-			Where(sq.Eq{
-				"id":                 doc.BranchID,
-				"fk_organization_id": doc.OrganizationID,
-			}).
-			Suffix("FOR UPDATE").
-			MustSql()
-
-		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
-			return err
-		}
-
 		now := timeutil.Now()
 
 		for _, ed := range editors {
@@ -79,7 +65,7 @@ func (a *agent) RecordDocumentContentEdit(
 				Prefix("id = (").
 				Suffix(")")
 
-			q, args = a.builder.Update("document_activity_entries").
+			q, args := a.builder.Update("document_activity_entries").
 				Set("updated_at", now).
 				Set("target_id", historyEntryID).
 				Where(open).

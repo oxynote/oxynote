@@ -18,6 +18,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/file"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
+	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
@@ -750,6 +751,7 @@ func Test_agent_UpdateDocument(t *testing.T) {
 	type tcase struct {
 		Agent    *agent
 		Document document.Document
+		Result   document.Document
 		Err      error
 	}
 
@@ -766,17 +768,43 @@ func Test_agent_UpdateDocument(t *testing.T) {
 				Err:   assert.AnError,
 			}
 		},
-		"Error returned by the branch upsert": func(t *testing.T, _ *DB) tcase {
+		"Error returned by the branch update": func(t *testing.T, _ *DB) tcase {
 			a, mock := prepMockDB(t)
 
 			mock.ExpectBegin()
 			mock.ExpectExec("UPDATE documents").WillReturnResult(sqlmock.NewResult(0, 1))
-			mock.ExpectExec("INSERT INTO document_branches").WillReturnError(assert.AnError)
+			mock.ExpectExec("UPDATE document_branches").WillReturnError(assert.AnError)
 			mock.ExpectRollback()
 
 			return tcase{
 				Agent: a,
 				Err:   assert.AnError,
+			}
+		},
+		"Branch deleted in the meantime": func(t *testing.T, db *DB) tcase {
+			doc := prepDocumentBranches(t, db, 1, nil)[0]
+
+			_, err := db.sql.Exec("DELETE FROM document_branches WHERE id = $1", doc.BranchID)
+			require.NoError(t, err)
+
+			return tcase{
+				Document: *doc,
+				Err:      errutil.ErrNotFound,
+			}
+		},
+		"Branch renamed and protected in the meantime": func(t *testing.T, db *DB) tcase {
+			doc := prepDocumentBranches(t, db, 1, nil)[0]
+
+			res := *doc
+			res.BranchName = "renamed"
+			res.Protected = true
+
+			_, err := db.sql.Exec("UPDATE document_branches SET branch_name = $1, protected = TRUE WHERE id = $2", res.BranchName, doc.BranchID)
+			require.NoError(t, err)
+
+			return tcase{
+				Document: *doc,
+				Result:   res,
 			}
 		},
 		"Successful update": func(t *testing.T, db *DB) tcase {
@@ -787,6 +815,7 @@ func Test_agent_UpdateDocument(t *testing.T) {
 
 			return tcase{
 				Document: *doc,
+				Result:   *doc,
 			}
 		},
 	}
@@ -813,17 +842,9 @@ func Test_agent_UpdateDocument(t *testing.T) {
 				}
 			}
 
-			var doc document.Document
-
-			q, args := db.selectDocumentWithBranch(db.builder.Select(), document.DefaultBranch).
-				Where(sq.Eq{
-					"documents.id": c.Document.ID,
-				}).
-				MustSql()
-
-			err := db.sql.Get(&doc, q, args...)
+			res, err := db.FetchDocumentByBranchID(t.Context(), c.Document.BranchID, c.Document.OrganizationID)
 			require.NoError(t, err)
-			assert.Equal(t, c.Document, doc)
+			testutil.AssertFilterEqual(t, &c.Result, res)
 		})
 	}
 }
