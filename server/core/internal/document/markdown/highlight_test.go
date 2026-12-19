@@ -76,6 +76,7 @@ func Test_highlightSpanEnd(t *testing.T) {
 			Src:    "==a `b\\` c== `d`",
 			Result: len("==a `b\\` c=="),
 		},
+		"Different run lengths": {Src: "==a `` b==\nx`", Result: len("==a `` b==")},
 	}
 
 	for cn, c := range cc {
@@ -87,6 +88,15 @@ func Test_highlightSpanEnd(t *testing.T) {
 			assert.Equal(t, c.Result, highlightSpanEnd(block))
 		})
 	}
+}
+
+func Test_highlightSpanEndEarlierRun(t *testing.T) {
+	t.Parallel()
+
+	block := text.NewReader([]byte("a `\n==b ` c=="))
+	block.AdvanceLine()
+
+	assert.Equal(t, len("==b ` c=="), highlightSpanEnd(block))
 }
 
 func Test_highlights_Extend(t *testing.T) {

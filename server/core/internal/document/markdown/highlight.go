@@ -78,9 +78,11 @@ func (highlightParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) as
 func highlightSpanEnd(block text.Reader) int {
 	line, _ := block.PeekLine()
 
+	curLine, _ := block.Position()
+
 	i := len(_highlightMarker)
 
-	var laterRuns map[int]bool
+	var blockIndex map[int]int
 
 	for i+1 < len(line) {
 		switch {
@@ -91,11 +93,11 @@ func highlightSpanEnd(block text.Reader) int {
 			j := findCodeSpanCloser(line, i+n, n)
 
 			if j < 0 {
-				if laterRuns == nil {
-					laterRuns = codeSpanLaterRunLengths(block)
+				if blockIndex == nil {
+					blockIndex = codeSpanBlockIndex(block)
 				}
 
-				if laterRuns[n] {
+				if last, ok := blockIndex[n]; ok && last > curLine {
 					return -1
 				}
 
@@ -172,25 +174,27 @@ func codeSpanRunLengths(line []byte) map[int]bool {
 	return runs
 }
 
-// codeSpanLaterRunLengths returns the set of backtick run lengths
-// that appear on lines after the block's current line.
-func codeSpanLaterRunLengths(block text.Reader) map[int]bool {
-	line, seg := block.Position()
-	defer block.SetPosition(line, seg)
+// codeSpanBlockIndex maps each backtick run length to the last line
+// number on which it appears in the block.
+func codeSpanBlockIndex(block text.Reader) map[int]int {
+	curLine, seg := block.Position()
+	defer block.SetPosition(curLine, seg)
 
-	runs := map[int]bool{}
+	last := map[int]int{}
 
 	for {
+		line, _ := block.PeekLine()
+		if line == nil {
+			return last
+		}
+
+		for n := range codeSpanRunLengths(line) {
+			last[n] = curLine
+		}
+
+		curLine++
+
 		block.AdvanceLine()
-
-		cur, _ := block.PeekLine()
-		if cur == nil {
-			return runs
-		}
-
-		for n := range codeSpanRunLengths(cur) {
-			runs[n] = true
-		}
 	}
 }
 
