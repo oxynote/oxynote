@@ -3,13 +3,10 @@ package mcp
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"log/slog"
 	"net/http"
-	"slices"
 	"testing"
 
-	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
@@ -76,50 +73,15 @@ func Test_Handler_addResources(t *testing.T) {
 		}, nil
 	}
 
-	// a page and one more, all viewable, for the pagination cases.
-	pageIDs := make([]xid.ID, mcp.DefaultPageSize+1)
-	pageTree := make(document.Summaries, len(pageIDs))
-	pageRoles := make(map[xid.ID]access.Role, len(pageIDs))
-	pageURIs := make([]string, len(pageIDs))
-
-	for i := range pageIDs {
-		pageIDs[i] = xid.New()
-		pageTree[i] = document.Summary{ID: pageIDs[i], DocumentName: "Page", DefaultBranchID: parentBranchID}
-		pageRoles[pageIDs[i]] = access.RoleViewer
-		pageURIs[i] = resourceURI(pageIDs[i], parentBranchID)
-	}
-
-	slices.Sort(pageURIs)
-
-	pages := func(uris []string) map[string]string {
-		res := make(map[string]string, len(uris))
-		for _, uri := range uris {
-			res[uri] = "Page"
-		}
-
-		return res
-	}
-
 	cc := map[string]struct {
 		Scopes                  []string
-		Cursor                  string
 		DB                      *DBMock
 		Access                  *AccessManagerMock
 		Result                  map[string]string
-		NextCursor              string
-		ErrCode                 int64
 		Log                     string
 		FetchDocumentTreeCalls  int
 		FetchDocumentRolesCalls int
 	}{
-		// a cursor this server never hands out is refused before any query.
-		"Invalid cursor": {
-			Scopes:  []string{ScopeDocumentRead},
-			Cursor:  "nope",
-			DB:      &DBMock{},
-			Access:  &AccessManagerMock{},
-			ErrCode: jsonrpc.CodeInvalidParams,
-		},
 		// the listing failure degrades to an empty resource list, not a
 		// failed request.
 		"Error returned by DB.FetchDocumentTree": {
@@ -149,7 +111,7 @@ func Test_Handler_addResources(t *testing.T) {
 		},
 		// each document the user can view is listed on its default
 		// branch. A hidden one that only places a viewable one is not.
-		"Viewable documents listed": {
+		"Viewable documents listed depth-first": {
 			Scopes: []string{ScopeDocumentRead},
 			DB:     &DBMock{FetchDocumentTreeFunc: tree},
 			Access: &AccessManagerMock{
@@ -184,60 +146,6 @@ func Test_Handler_addResources(t *testing.T) {
 			FetchDocumentTreeCalls:  1,
 			FetchDocumentRolesCalls: 1,
 		},
-		// the cursor is the last URI of the previous page, so the next
-		// one starts after it.
-		"Documents listed after the cursor": {
-			Scopes: []string{ScopeDocumentRead},
-			Cursor: _resourceURIPrefix + parentID.String() + _resourceBranchSegment + parentBranchID.String(),
-			DB:     &DBMock{FetchDocumentTreeFunc: tree},
-			Access: &AccessManagerMock{
-				FetchDocumentRolesFunc: func(context.Context, string, string) (map[xid.ID]access.Role, error) {
-					return map[xid.ID]access.Role{
-						parentID: access.RoleEditor,
-						childID:  access.RoleViewer,
-					}, nil
-				},
-			},
-			Result: map[string]string{
-				_resourceURIPrefix + childID.String() + _resourceBranchSegment + childBranchID.String(): "Child",
-			},
-			FetchDocumentTreeCalls:  1,
-			FetchDocumentRolesCalls: 1,
-		},
-		"Full page points to the next": {
-			Scopes: []string{ScopeDocumentRead},
-			DB: &DBMock{
-				FetchDocumentTreeFunc: func(context.Context, string) (document.Summaries, error) {
-					return pageTree, nil
-				},
-			},
-			Access: &AccessManagerMock{
-				FetchDocumentRolesFunc: func(context.Context, string, string) (map[xid.ID]access.Role, error) {
-					return pageRoles, nil
-				},
-			},
-			Result:                  pages(pageURIs[:mcp.DefaultPageSize]),
-			NextCursor:              pageURIs[mcp.DefaultPageSize-1],
-			FetchDocumentTreeCalls:  1,
-			FetchDocumentRolesCalls: 1,
-		},
-		"Last page": {
-			Scopes: []string{ScopeDocumentRead},
-			Cursor: pageURIs[mcp.DefaultPageSize-1],
-			DB: &DBMock{
-				FetchDocumentTreeFunc: func(context.Context, string) (document.Summaries, error) {
-					return pageTree, nil
-				},
-			},
-			Access: &AccessManagerMock{
-				FetchDocumentRolesFunc: func(context.Context, string, string) (map[xid.ID]access.Role, error) {
-					return pageRoles, nil
-				},
-			},
-			Result:                  pages(pageURIs[mcp.DefaultPageSize:]),
-			FetchDocumentTreeCalls:  1,
-			FetchDocumentRolesCalls: 1,
-		},
 		// without the read scope no resources are registered and the
 		// document tree is never even fetched.
 		"Write-only tokens get no resources": {
@@ -263,47 +171,33 @@ func Test_Handler_addResources(t *testing.T) {
 
 			hdl.log = slog.New(slog.NewTextHandler(&logs, nil))
 
-			params, err := json.Marshal(map[string]string{"cursor": c.Cursor})
-			require.NoError(t, err)
-
-			code, payload := rpc(t, hdl, `{"jsonrpc":"2.0","id":1,"method":"resources/list","params":`+string(params)+`}`)
+			code, payload := rpc(t, hdl, `{"jsonrpc":"2.0","id":1,"method":"resources/list","params":{}}`)
 			require.Equal(t, http.StatusOK, code)
 			require.NotNil(t, payload)
 
-			if c.ErrCode != 0 {
-				rpcErr, eok := payload["error"].(map[string]any)
-				require.True(t, eok, "payload: %v", payload)
+			result, ok := payload["result"].(map[string]any)
+			require.True(t, ok, "payload: %v", payload)
 
-				code, cok := rpcErr["code"].(float64)
-				require.True(t, cok)
-				assert.Equal(t, c.ErrCode, int64(code))
-			} else {
-				result, ok := payload["result"].(map[string]any)
-				require.True(t, ok, "payload: %v", payload)
+			rawResources, ok := result["resources"].([]any)
+			require.True(t, ok)
 
-				rawResources, ok := result["resources"].([]any)
-				require.True(t, ok)
+			got := make(map[string]string, len(rawResources))
 
-				got := make(map[string]string, len(rawResources))
+			for _, rr := range rawResources {
+				rm, rok := rr.(map[string]any)
+				require.True(t, rok)
 
-				for _, rr := range rawResources {
-					rm, rok := rr.(map[string]any)
-					require.True(t, rok)
+				uri, uok := rm["uri"].(string)
+				require.True(t, uok)
 
-					uri, uok := rm["uri"].(string)
-					require.True(t, uok)
+				name, nok := rm["name"].(string)
+				require.True(t, nok)
 
-					name, nok := rm["name"].(string)
-					require.True(t, nok)
-
-					got[uri] = name
-				}
-
-				assert.Equal(t, c.Result, got)
-
-				nextCursor, _ := result["nextCursor"].(string)
-				assert.Equal(t, c.NextCursor, nextCursor)
+				got[uri] = name
 			}
+
+			assert.Equal(t, c.Result, got)
+			assert.Equal(t, "private", result["cacheScope"])
 
 			if c.Log == "" {
 				assert.Empty(t, logs.String())

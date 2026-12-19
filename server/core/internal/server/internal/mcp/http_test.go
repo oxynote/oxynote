@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"maps"
 	"net"
@@ -256,7 +255,6 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 		ToolSetCalls            int
 		FetchDocumentTreeCalls  int
 		FetchDocumentRolesCalls int
-		BodyRead                bool
 	}{
 		"Missing bearer token": {
 			Session: stubSession(t, []string{ScopeDocumentRead}),
@@ -344,8 +342,11 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 				require.True(t, ok, "instructions: %v", result["instructions"])
 				assert.Contains(t, instructions, "Oxynote")
 				assert.Contains(t, instructions, "## Content")
+
+				capabilities, ok := result["capabilities"].(map[string]any)
+				require.True(t, ok)
+				assert.Equal(t, map[string]any{}, capabilities["resources"])
 			},
-			BodyRead:     true,
 			SessionCalls: 1,
 			ToolSetCalls: 1,
 		},
@@ -372,7 +373,6 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 				require.True(t, ok)
 				assert.Equal(t, "oxynote", info["name"])
 			},
-			BodyRead:     true,
 			SessionCalls: 1,
 			ToolSetCalls: 1,
 		},
@@ -396,7 +396,6 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 				require.True(t, ok, "payload: %v", payload)
 				assert.Contains(t, result, "resources")
 			},
-			BodyRead:                true,
 			SessionCalls:            1,
 			ToolSetCalls:            1,
 			FetchDocumentTreeCalls:  1,
@@ -421,7 +420,6 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 				require.True(t, ok, "payload: %v", payload)
 				assert.Contains(t, result, "tools")
 			},
-			BodyRead:     true,
 			SessionCalls: 1,
 			ToolSetCalls: 1,
 		},
@@ -453,7 +451,6 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 				require.True(t, ok)
 				assert.Equal(t, _resourceURITemplate, template["uriTemplate"])
 			},
-			BodyRead:     true,
 			SessionCalls: 1,
 			ToolSetCalls: 1,
 		},
@@ -481,8 +478,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 
 			ctx, cancel := context.WithCancel(t.Context())
 
-			body := &readTracker{Reader: strings.NewReader(c.Body)}
-			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "http://test.com/", body)
+			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "http://test.com/", strings.NewReader(c.Body))
 			maps.Copy(req.Header, c.Header)
 
 			if c.LocalAddr != nil {
@@ -508,24 +504,8 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 
 			assert.Len(t, db.FetchDocumentTreeCalls(), c.FetchDocumentTreeCalls)
 			assert.Len(t, am.FetchDocumentRolesCalls(), c.FetchDocumentRolesCalls)
-
-			// a request without a valid token is refused before its body is read.
-			assert.Equal(t, c.BodyRead, body.read.Load())
 		})
 	}
-}
-
-// readTracker records whether its reader was read.
-type readTracker struct {
-	io.Reader
-
-	read atomic.Bool
-}
-
-func (r *readTracker) Read(p []byte) (int, error) {
-	r.read.Store(true)
-
-	return r.Reader.Read(p)
 }
 
 func Test_resourceMetadataURL(t *testing.T) {

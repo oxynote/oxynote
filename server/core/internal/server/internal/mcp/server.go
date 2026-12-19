@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"net/http"
 	"slices"
 
@@ -17,9 +18,8 @@ import (
 // the token and the document tree.
 //
 // The transport builds the server before it parses the JSON-RPC body,
-// so the documents are not registered here: a receiving middleware
-// answers resources/list once the method is known, and only that
-// method fetches the document tree and the roles.
+// so a receiving middleware registers the documents once the method is
+// known. Only resources/list fetches the document tree and the roles.
 func (h *Handler) server(r *http.Request) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{
 		Name:    "oxynote",
@@ -29,6 +29,15 @@ func (h *Handler) server(r *http.Request) *mcp.Server {
 		// NOTE: no Logger. A stateless server opens a session for every
 		// request, and the SDK logs each one at info level.
 		Instructions: assistant.MCPInstructions(),
+		// the documents are registered while resources/list is served.
+		// Without ListChanged the SDK does not notify the client of it.
+		Capabilities: &mcp.ServerCapabilities{
+			Resources: &mcp.ResourceCapabilities{},
+		},
+		// every list depends on the token.
+		SetCacheable: func(_ context.Context, _ mcp.Request, c *mcp.Cacheable) {
+			c.CacheScope = "private"
+		},
 	})
 
 	session, err := sessionFromContext(r.Context())
