@@ -1455,6 +1455,55 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			expect(nodeDOM).toHaveBeenCalledWith(7)
 		})
 
+		it("notifies the host when a local change shifts the tracked node", ({
+			expect,
+		}) => {
+			const { editor, handle, onNodeChange } = setup({
+				content: [paragraph("one"), paragraph("two")],
+			})
+			hover(editor, handle.plugin, 5)
+			onNodeChange.mockClear()
+			const seen = recordNodesAtNotification(onNodeChange)
+
+			editor.view.dispatch(editor.state.tr.insertText("XY", 1))
+
+			const movedNode = editor.state.doc.nodeAt(7)
+			expect(onNodeChange).toHaveBeenCalledTimes(1)
+			expect(onNodeChange).toHaveBeenCalledWith({
+				editor,
+				node: movedNode,
+				pos: 7,
+				depth: 1,
+			})
+			expect(seen).toEqual([movedNode])
+		})
+
+		it("notifies the host when a local change shifts a locked handle", ({
+			expect,
+		}) => {
+			const { editor, handle, onNodeChange } = setup({
+				content: [paragraph("one"), paragraph("two")],
+			})
+			hover(editor, handle.plugin, 5)
+			editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", true))
+			onNodeChange.mockClear()
+			vi.mocked(computePosition).mockClear()
+			const seen = recordNodesAtNotification(onNodeChange)
+
+			editor.view.dispatch(editor.state.tr.insertText("XY", 1))
+
+			const movedNode = editor.state.doc.nodeAt(7)
+			expect(onNodeChange).toHaveBeenCalledTimes(1)
+			expect(onNodeChange).toHaveBeenCalledWith({
+				editor,
+				node: movedNode,
+				pos: 7,
+				depth: 1,
+			})
+			expect(seen).toEqual([movedNode])
+			expect(computePosition).toHaveBeenCalledTimes(0)
+		})
+
 		it("keeps the tracked position through a local change below it", async ({
 			expect,
 		}) => {
@@ -1991,6 +2040,92 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			expect(nodeDOM).toHaveBeenCalledWith(posOfParagraph(editor, "two"))
 		})
 
+		it("notifies the host when a remote insertion shifts an unlocked handle", async ({
+			expect,
+		}) => {
+			const { editor, handle, ydoc, onNodeChange } = setupCollab([
+				paragraph("one"),
+				paragraph("two"),
+			])
+			hover(editor, handle.plugin, 5)
+			onNodeChange.mockClear()
+			const seen = recordNodesAtNotification(onNodeChange)
+
+			insertRemoteParagraph(ydoc)
+			await flushMicrotasks()
+
+			const movedPos = posOfParagraph(editor, "two")
+			const movedNode = editor.state.doc.nodeAt(movedPos)
+			expect(onNodeChange).toHaveBeenCalledTimes(1)
+			expect(onNodeChange).toHaveBeenCalledWith({
+				editor,
+				node: movedNode,
+				pos: movedPos,
+				depth: 1,
+			})
+			expect(seen).toEqual([movedNode])
+		})
+
+		it("notifies the host when a remote insertion shifts a locked handle", async ({
+			expect,
+		}) => {
+			const { editor, handle, ydoc, onNodeChange } = setupCollab([
+				paragraph("one"),
+				paragraph("two"),
+			])
+			hover(editor, handle.plugin, 5)
+			editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", true))
+			onNodeChange.mockClear()
+			vi.mocked(computePosition).mockClear()
+			const seen = recordNodesAtNotification(onNodeChange)
+
+			insertRemoteParagraph(ydoc)
+			await flushMicrotasks()
+
+			const movedPos = posOfParagraph(editor, "two")
+			const movedNode = editor.state.doc.nodeAt(movedPos)
+			expect(onNodeChange).toHaveBeenCalledTimes(1)
+			expect(onNodeChange).toHaveBeenCalledWith({
+				editor,
+				node: movedNode,
+				pos: movedPos,
+				depth: 1,
+			})
+			expect(seen).toEqual([movedNode])
+			expect(computePosition).toHaveBeenCalledTimes(0)
+		})
+
+		it("notifies the host when a remote edit types into a block above a locked handle", async ({
+			expect,
+		}) => {
+			const { editor, handle, ydoc, onNodeChange } = setupCollab([
+				paragraph("one"),
+				paragraph("two"),
+			])
+			hover(editor, handle.plugin, 5)
+			editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", true))
+			onNodeChange.mockClear()
+			const seen = recordNodesAtNotification(onNodeChange)
+
+			ydoc.transact(() => {
+				const first = ydoc.getXmlFragment("default").get(0) as Y.XmlElement
+				const text = first.get(0) as Y.XmlText
+				text.insert(text.length, " hello")
+			}, "remote-peer")
+			await flushMicrotasks()
+
+			const movedPos = posOfParagraph(editor, "two")
+			const movedNode = editor.state.doc.nodeAt(movedPos)
+			expect(onNodeChange).toHaveBeenCalledTimes(1)
+			expect(onNodeChange).toHaveBeenCalledWith({
+				editor,
+				node: movedNode,
+				pos: movedPos,
+				depth: 1,
+			})
+			expect(seen).toEqual([movedNode])
+		})
+
 		it("keeps the tracked position when a remote change lands below it", async ({
 			expect,
 		}) => {
@@ -2106,4 +2241,20 @@ function touchAt(
 	clientY: number,
 ) {
 	target.dispatchEvent(touchPointer(type, clientX, clientY))
+}
+
+// records what editor.state.doc.nodeAt(pos) returns at the moment
+// onNodeChange runs, so tests catch notifications sent before state updates
+function recordNodesAtNotification(
+	onNodeChange: ReturnType<typeof vi.fn>,
+): (PMNode | null)[] {
+	const seen: (PMNode | null)[] = []
+
+	onNodeChange.mockImplementation(
+		({ editor, pos }: { editor: Editor; pos: number }) => {
+			seen.push(editor.state.doc.nodeAt(pos))
+		},
+	)
+
+	return seen
 }
