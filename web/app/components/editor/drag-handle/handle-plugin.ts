@@ -457,6 +457,7 @@ export const DragHandlePlugin = ({
 	function findTrackedPos(state: EditorState): number {
 		const pos = findAbsolutePos(state, currentNodeRelPos)
 		const uid = currentNode?.attrs.uid as string | null | undefined
+
 		if (!uid || (pos !== -1 && state.doc.nodeAt(pos)?.attrs.uid === uid)) {
 			return pos
 		}
@@ -751,6 +752,13 @@ export const DragHandlePlugin = ({
 							// the position as deleted during Y.js conflict resolution.
 							const newPos = findTrackedPos(state)
 
+							// if we're dragging and the node moved or is gone due to
+							// a remote change, cancel the drag to prevent
+							// duplication/node merging issues
+							if (draggingNodeUid && newPos !== currentNodePos) {
+								cancelDragDueToRemoteChange()
+							}
+
 							// if the node is nowhere in the document, it was truly deleted
 							if (newPos === -1) {
 								hideHandle()
@@ -763,12 +771,6 @@ export const DragHandlePlugin = ({
 									depth: 0,
 									lastWasRemote: isRemote,
 								}
-							}
-
-							// if we're dragging and the node moved due to a remote change,
-							// cancel the drag to prevent duplication/node merging issues
-							if (draggingNodeUid && newPos !== currentNodePos) {
-								cancelDragDueToRemoteChange()
 							}
 
 							if (newPos !== currentNodePos) {
@@ -897,8 +899,13 @@ export const DragHandlePlugin = ({
 						}
 
 						// the menu anchors to the handle, so it opens once the
-						// handle has reached the held block
-						void ended?.placed.then(onNodeLongPress)
+						// handle has reached the held block. A collaborator can have
+						// deleted that block by then.
+						void ended?.placed.then(() => {
+							if (currentNodePos !== -1) {
+								onNodeLongPress?.()
+							}
+						})
 					},
 				})
 

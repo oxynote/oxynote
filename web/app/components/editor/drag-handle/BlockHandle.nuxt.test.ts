@@ -278,7 +278,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		vi.spyOn(blockElem, "getBoundingClientRect").mockReturnValue(
 			new DOMRect(50, 300, 200, 20),
 		)
-
 		handleCallback(wrapper, "onNodeMove")()
 
 		expect(dragOverlays()).toHaveLength(1)
@@ -292,7 +291,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		hoverNode(wrapper, 10)
 		await handleRoot(wrapper).trigger("focusin")
 		expect(dragOverlays()).toHaveLength(1)
-
 		hoverNode(wrapper, 20, {
 			type: { name: "paragraph" },
 			attrs: { uid: "block-2" },
@@ -312,11 +310,26 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		vi.spyOn(blockElem, "getBoundingClientRect").mockReturnValue(
 			new DOMRect(50, 300, 200, 20),
 		)
-
 		hoverNode(wrapper, 20)
 
 		expect(dragOverlays()).toHaveLength(1)
 		expect((dragOverlays()[0] as HTMLElement).style.top).toBe("295px")
+	})
+
+	it("does not bring back a dropped highlight when the next block shifts", async ({
+		expect,
+	}) => {
+		const nextBlock = {
+			type: { name: "paragraph" },
+			attrs: { uid: "block-2" },
+		}
+		const wrapper = await mountHandle()
+		hoverNode(wrapper, 10)
+		await handleRoot(wrapper).trigger("focusin")
+		hoverNode(wrapper, 20, nextBlock)
+		hoverNode(wrapper, 25, nextBlock)
+
+		expect(dragOverlays()).toHaveLength(0)
 	})
 
 	it("shows no highlight for a shifted block the pointer is not on", async ({
@@ -324,8 +337,17 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountHandle()
 		hoverNode(wrapper, 10)
-
 		hoverNode(wrapper, 20)
+
+		expect(dragOverlays()).toHaveLength(0)
+	})
+
+	it("removes the highlight when it unmounts", async ({ expect }) => {
+		const wrapper = await mountHandle()
+		hoverNode(wrapper, 10)
+		await openHeldBlockMenu(wrapper)
+		expect(dragOverlays()).toHaveLength(1)
+		wrapper.unmount()
 
 		expect(dragOverlays()).toHaveLength(0)
 	})
@@ -337,7 +359,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		hoverNode(wrapper, 10)
 		await openHeldBlockMenu(wrapper)
 		expect(dragOverlays()).toHaveLength(1)
-
 		hoverNode(wrapper, -1, null)
 
 		expect(dragOverlays()).toHaveLength(0)
@@ -348,7 +369,6 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 	}) => {
 		const wrapper = await mountHandle()
 		hoverNode(wrapper, 10)
-
 		handleCallback(wrapper, "onNodeMove")()
 
 		expect(dragOverlays()).toHaveLength(0)

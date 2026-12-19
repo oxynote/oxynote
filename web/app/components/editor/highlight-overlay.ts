@@ -61,5 +61,9 @@ export function useHighlightOverlay() {
 		element = null
 	}
 
-	return { show, hide }
+	function isShown() {
+		return element !== null
+	}
+
+	return { show, hide, isShown }
 }

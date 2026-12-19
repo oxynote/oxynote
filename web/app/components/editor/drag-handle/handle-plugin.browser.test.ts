@@ -1477,7 +1477,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			hover(editor, handle.plugin, 5)
 			onNodeChange.mockClear()
 			const seen = recordNodesAtNotification(onNodeChange)
-
 			editor.view.dispatch(editor.state.tr.insertText("XY", 1))
 
 			const movedNode = editor.state.doc.nodeAt(7)
@@ -1502,7 +1501,6 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			onNodeChange.mockClear()
 			vi.mocked(computePosition).mockClear()
 			const seen = recordNodesAtNotification(onNodeChange)
-
 			editor.view.dispatch(editor.state.tr.insertText("XY", 1))
 
 			const movedNode = editor.state.doc.nodeAt(7)
@@ -1582,29 +1580,29 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 		it.for([
 			{
 				name: "unlocked",
-				end: (editor: Editor) => {
+				input: (editor: Editor) => {
 					editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", false))
 				},
 			},
 			{
 				name: "hidden",
-				end: (editor: Editor) => {
+				input: (editor: Editor) => {
 					editor.view.dispatch(editor.state.tr.setMeta("hideDragHandle", true))
 				},
 			},
 			{
 				name: "left without its node",
-				end: (editor: Editor) => {
+				input: (editor: Editor) => {
 					editor.view.dispatch(editor.state.tr.delete(5, 10))
 				},
 			},
 			{
 				name: "destroyed",
-				end: (editor: Editor) => {
+				input: (editor: Editor) => {
 					editor.destroy()
 				},
 			},
-		])("stops following its node once $name", ({ end }, { expect }) => {
+		])("stops following its node once $name", ({ input }, { expect }) => {
 			const stop = vi.fn()
 			vi.mocked(autoUpdate).mockReturnValue(stop)
 			const { editor, handle } = setup({
@@ -1612,8 +1610,7 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			})
 			hover(editor, handle.plugin, 5)
 			editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", true))
-
-			end(editor)
+			input(editor)
 
 			expect(autoUpdate).toHaveBeenCalledTimes(1)
 			expect(stop).toHaveBeenCalledTimes(1)
@@ -2077,6 +2074,20 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			}, "remote-peer")
 		}
 
+		// moves the first block's content and uid into a new yjs element
+		function splitRemoteFirstParagraph(ydoc: Y.Doc) {
+			ydoc.transact(() => {
+				const fragment = ydoc.getXmlFragment("default")
+				const first = fragment.get(0) as Y.XmlElement
+				first.setAttribute("uid", "u3")
+				first.delete(0, first.length)
+				const moved = new Y.XmlElement("paragraph")
+				moved.setAttribute("uid", "u1")
+				moved.insert(0, [new Y.XmlText("one")])
+				fragment.insert(1, [moved])
+			}, "remote-peer")
+		}
+
 		function posOfParagraph(editor: Editor, text: string): number {
 			let found = -1
 
@@ -2271,16 +2282,7 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", true))
 			onNodeChange.mockClear()
 
-			ydoc.transact(() => {
-				const fragment = ydoc.getXmlFragment("default")
-				const first = fragment.get(0) as Y.XmlElement
-				first.setAttribute("uid", "u3")
-				first.delete(0, first.length)
-				const moved = new Y.XmlElement("paragraph")
-				moved.setAttribute("uid", "u1")
-				moved.insert(0, [new Y.XmlText("one")])
-				fragment.insert(1, [moved])
-			}, "remote-peer")
+			splitRemoteFirstParagraph(ydoc)
 			await flushMicrotasks()
 
 			const movedPos = posOfParagraph(editor, "one")
@@ -2292,13 +2294,31 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 				pos: movedPos,
 				depth: 1,
 			})
+		})
+
+		it("keeps following a split block through a later remote insertion", async ({
+			expect,
+		}) => {
+			const { editor, handle, ydoc, onNodeChange } = setupCollab([
+				paragraph("one", { uid: "u1" }),
+				paragraph("two", { uid: "u2" }),
+			])
+			hover(editor, handle.plugin, 0)
+			splitRemoteFirstParagraph(ydoc)
+			await flushMicrotasks()
+			onNodeChange.mockClear()
 
 			insertRemoteParagraph(ydoc)
 			await flushMicrotasks()
 
-			expect(onNodeChange).toHaveBeenLastCalledWith(
-				expect.objectContaining({ pos: posOfParagraph(editor, "one") }),
-			)
+			const movedPos = posOfParagraph(editor, "one")
+			expect(onNodeChange).toHaveBeenCalledTimes(1)
+			expect(onNodeChange).toHaveBeenCalledWith({
+				editor,
+				node: editor.state.doc.nodeAt(movedPos),
+				pos: movedPos,
+				depth: 1,
+			})
 		})
 
 		it("lets go of a remotely deleted block instead of taking the next one", async ({
@@ -2339,6 +2359,61 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			expect(editor.view.dragging).toBeNull()
 			expect(onDragCancel).toHaveBeenCalledTimes(1)
 			expect(onElementDragEnd).toHaveBeenCalledTimes(1)
+		})
+
+		// the next block takes the position of the deleted one, so a drop
+		// would delete that block instead
+		it.for([
+			{ name: "the dragged block", input: { index: 1, count: 1 } },
+			{
+				name: "the dragged block and the one above it",
+				input: { index: 0, count: 2 },
+			},
+		])(
+			"cancels an in-flight drag when a remote change deletes $name",
+			({ input }, { expect }) => {
+				const {
+					editor,
+					element,
+					handle,
+					ydoc,
+					onDragCancel,
+					onElementDragEnd,
+				} = setupCollab([
+					paragraph("one", { uid: "u1" }),
+					paragraph("two", { uid: "u2" }),
+					paragraph("three", { uid: "u3" }),
+				])
+				hover(editor, handle.plugin, 5)
+				startDrag(element)
+				vi.mocked(disableGapZones).mockClear()
+				ydoc.transact(() => {
+					ydoc.getXmlFragment("default").delete(input.index, input.count)
+				}, "remote-peer")
+
+				expect(editor.view.dragging).toBeNull()
+				expect(onDragCancel).toHaveBeenCalledTimes(1)
+				expect(disableGapZones).toHaveBeenCalled()
+				expect(onElementDragEnd).toHaveBeenCalledTimes(1)
+			},
+		)
+
+		it("opens no menu when the held block is deleted before the finger lifts", async ({
+			expect,
+		}) => {
+			const { editor, ydoc, onNodeLongPress } = setupCollab([
+				paragraph("one", { uid: "u1" }),
+				paragraph("two", { uid: "u2" }),
+			])
+			await holdFirstBlock(editor)
+			ydoc.transact(() => {
+				ydoc.getXmlFragment("default").delete(0, 1)
+			}, "remote-peer")
+
+			touchAt(document, "pointerup", 20, 30)
+			await vi.advanceTimersByTimeAsync(0)
+
+			expect(onNodeLongPress).not.toHaveBeenCalled()
 		})
 
 		it("cancels an in-flight drag when a remote change moves the node", ({

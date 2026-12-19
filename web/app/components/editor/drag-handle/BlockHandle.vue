@@ -38,7 +38,11 @@ const isMinWidth1024px = useMediaQuery("(min-width: 1024px)")
 // the block menu carries the hook options there at any width
 const cannotHover = useMediaQuery("(hover: none)")
 
-const { show: showHighlight, hide: hideHighlight } = useHighlightOverlay()
+const {
+	show: showHighlight,
+	hide: hideHighlight,
+	isShown: isHighlightShown,
+} = useHighlightOverlay()
 const nodeActionMenuOpen = ref(false)
 const hookMenuOpen = ref(false)
 const hoveringDrag = ref(false)
@@ -79,6 +83,7 @@ const compactHandles = computed(() => {
 // the next editor locked.
 onUnmounted(() => {
 	updateLock(false)
+	removeDragOverlay()
 })
 
 watch([nodeActionMenuOpen, hookMenuOpen], ([nodeOpen, hookOpen]) => {
@@ -140,7 +145,7 @@ function handleNodeHover(data: { pos: number; node: Node | null }) {
 	// block ends the highlight
 	if (!sameNode) {
 		removeDragOverlay()
-	} else if (hoveringDrag.value) {
+	} else if (isHighlightShown()) {
 		highlightHeldNode()
 	}
 }
