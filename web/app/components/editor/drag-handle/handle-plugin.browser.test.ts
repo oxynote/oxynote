@@ -2163,22 +2163,29 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			expect(handle.plugin.getState(editor.state)?.lastWasRemote).toBe(true)
 		})
 
-		// yjs maps the very start of the document to the fragment start
-		// rather than to the node that happens to sit there, so a peer
-		// inserting above it leaves the tracked position untouched
-		it("keeps the handle at the document start when a remote insertion lands above it", ({
+		it("follows the first block when a remote insertion lands above it", async ({
 			expect,
 		}) => {
-			const { editor, element, handle, ydoc, onNodeChange } = setupCollab([
+			const { editor, handle, ydoc, onNodeChange } = setupCollab([
 				paragraph("one"),
 				paragraph("two"),
 			])
 			hover(editor, handle.plugin, 0)
+			editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", true))
 			onNodeChange.mockClear()
-			insertRemoteParagraph(ydoc)
 
-			expect(element.style.visibility).toBe("")
-			expect(onNodeChange).not.toHaveBeenCalled()
+			insertRemoteParagraph(ydoc)
+			await flushMicrotasks()
+
+			const movedPos = posOfParagraph(editor, "one")
+			expect(movedPos).toBeGreaterThan(0)
+			expect(onNodeChange).toHaveBeenCalledTimes(1)
+			expect(onNodeChange).toHaveBeenCalledWith({
+				editor,
+				node: editor.state.doc.nodeAt(movedPos),
+				pos: movedPos,
+				depth: 1,
+			})
 		})
 
 		it("cancels a drag that never produced a drag image", ({ expect }) => {
