@@ -3,6 +3,7 @@ import {
 	clearQueryCache,
 	disposeMockEndpoints,
 	mockEndpoint,
+	readQueryData,
 	runInApp,
 	seedAuthSession,
 	seedQueryData,
@@ -399,6 +400,10 @@ describe("useAuthSession", { concurrent: false }, () => {
 		it("returns the auth error without touching the cache", async ({
 			expect,
 		}) => {
+			clearQueryCache()
+			seedQueryData(["documents"], { tree: ["doc1"] })
+			const editor = runInApp(() => useEditorStore())
+			editor.updateActiveDocumentId("doc1")
 			const failure = { data: null, error: { message: "nope" } }
 			authClientStub.signOut.mockResolvedValue(failure)
 			const auth = makeAuthSession()
@@ -406,6 +411,61 @@ describe("useAuthSession", { concurrent: false }, () => {
 
 			expect(result).toBe(failure)
 			expect(authClientStub.signOut).toHaveBeenCalledTimes(1)
+			expect(readQueryData(["documents"])).toEqual({ tree: ["doc1"] })
+			expect(editor.activeDocumentId).toBe("doc1")
+		})
+
+		it("drops the previous user's queries and editor state, but keeps the auth config", async ({
+			expect,
+		}) => {
+			clearQueryCache()
+			seedQueryData(["documents"], { tree: ["doc1"] })
+			seedQueryData(["notifications", "count"], 3)
+			seedQueryData(["auth", "config"], { singleOrganization: true })
+			const editor = runInApp(() => useEditorStore())
+			editor.updateActiveDocumentId("doc1")
+			editor.updateActiveBranchId("branch1")
+			const success = { data: {}, error: null }
+			authClientStub.signOut.mockResolvedValue(success)
+			const auth = makeAuthSession()
+			const result = await auth.safeSignOut()
+
+			expect(result).toBe(success)
+			expect(authClientStub.signOut).toHaveBeenCalledTimes(1)
+			expect(readQueryData(["documents"])).toBeUndefined()
+			expect(readQueryData(["notifications", "count"])).toBeUndefined()
+			expect(readQueryData(["auth", "config"])).toEqual({
+				singleOrganization: true,
+			})
+			expect(editor.activeDocumentId).toBeNull()
+			expect(editor.activeBranchId).toBeNull()
+		})
+
+		it("empties the queries a mounted component still uses", async ({
+			expect,
+		}) => {
+			clearQueryCache()
+			authClientStub.getSession.mockResolvedValue({
+				data: { session: { id: "s1" } },
+				error: null,
+			} as never)
+			authClientStub.signOut.mockResolvedValue({ data: {}, error: null })
+			const mounted = makeAuthSession()
+			await mounted.fetchAuthSession.refetch()
+			const queryDocuments = vi.fn(() => Promise.resolve({ tree: ["doc1"] }))
+			const documents = runInApp(() =>
+				useQuery({ key: ["documents"], query: queryDocuments }),
+			)
+			await documents.refresh()
+			await makeAuthSession().safeSignOut()
+
+			expect(mounted.fetchAuthSession.data.value).toBeUndefined()
+			expect(documents.data.value).toBeUndefined()
+
+			// the emptied entry is stale, so the next use fetches it again
+			await documents.refresh()
+
+			expect(queryDocuments).toHaveBeenCalledTimes(2)
 		})
 
 		it("signs out and clears the cached session", async ({ expect }) => {

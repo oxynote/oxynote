@@ -976,4 +976,48 @@ describe("useEditorStore", () => {
 			})
 		})
 	})
+
+	describe("reset", () => {
+		it("puts every value back to a fresh store's", ({ expect }) => {
+			const fresh = makeStore().$state
+			const freshState = fresh as unknown as Record<string, unknown>
+			const store = makeStore()
+			const state = store.$state as unknown as Record<string, unknown>
+			Object.keys(state).forEach((key) => {
+				state[key] = changedValue(state[key])
+			})
+			Object.keys(state).forEach((key) => {
+				expect(state[key]).not.toEqual(freshState[key])
+			})
+			store.reset()
+
+			expect(store.$state).toEqual(fresh)
+		})
+	})
 })
+
+// a value of the same type that differs from the given one, so a test can
+// change every field of the store without listing them
+function changedValue(value: unknown): unknown {
+	if (typeof value === "boolean") {
+		return !value
+	}
+
+	if (typeof value === "number") {
+		return value + 1
+	}
+
+	if (value === null) {
+		return "changed"
+	}
+
+	if (value instanceof Set) {
+		return new Set(["changed"])
+	}
+
+	if (Array.isArray(value)) {
+		return ["changed"]
+	}
+
+	return { changed: {} }
+}
