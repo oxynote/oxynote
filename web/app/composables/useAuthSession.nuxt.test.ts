@@ -452,6 +452,33 @@ describe("useAuthSession", { concurrent: false }, () => {
 			expect(editor.activeBranchId).toBeNull()
 		})
 
+		it("empties the queries a mounted component still uses", async ({
+			expect,
+		}) => {
+			clearQueryCache()
+			authClientStub.getSession.mockResolvedValue({
+				data: { session: { id: "s1" } },
+				error: null,
+			} as never)
+			authClientStub.signOut.mockResolvedValue({ data: {}, error: null })
+			const mounted = makeAuthSession()
+			await mounted.fetchAuthSession.refetch()
+			const queryDocuments = vi.fn(() => Promise.resolve({ tree: ["doc1"] }))
+			const documents = runInApp(() =>
+				useQuery({ key: ["documents"], query: queryDocuments }),
+			)
+			await documents.refresh()
+			await makeAuthSession().safeSignOut()
+
+			expect(mounted.fetchAuthSession.data.value).toBeUndefined()
+			expect(documents.data.value).toBeUndefined()
+
+			// the emptied entry is stale, so the next use fetches it again
+			await documents.refresh()
+
+			expect(queryDocuments).toHaveBeenCalledTimes(2)
+		})
+
 		it("signs out and clears the cached session", async ({ expect }) => {
 			authClientStub.getSession.mockResolvedValue({
 				data: { session: { id: "s1" } },

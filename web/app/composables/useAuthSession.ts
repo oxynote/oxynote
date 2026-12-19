@@ -149,13 +149,20 @@ export default function () {
 		}
 
 		// every cached query belongs to the user who signed out, so the next
-		// one in this tab must not see it. Only the auth config stays.
+		// one in this tab must not see it. Only the auth config stays. A
+		// mounted query keeps an entry removed from the cache, data and all,
+		// so each entry is emptied in place and marked stale instead.
 		const authConfigKey = toCacheKey(AUTH_QUERY_KEYS.config)
 		queryCache
 			.getEntries({ predicate: (e) => e.keyHash !== authConfigKey })
 			.forEach((e) => {
-				queryCache.cancel(e)
-				queryCache.remove(e)
+				e.placeholderData = null
+				queryCache.setEntryState(e, {
+					status: "pending",
+					data: undefined,
+					error: null,
+				})
+				queryCache.invalidate(e)
 			})
 		resetEditor()
 
