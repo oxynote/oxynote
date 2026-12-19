@@ -3,7 +3,6 @@ package db
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"strconv"
 	"testing"
 	"time"
@@ -11,7 +10,6 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	sq "github.com/Masterminds/squirrel"
 	"github.com/guregu/null/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
@@ -135,10 +133,10 @@ func Test_agent_InsertDocument(t *testing.T) {
 	}
 
 	type tcase struct {
-		Agent            *agent
 		CancelledContext bool
 		Document         document.Document
 		SortIndex        int64
+		Hold             func(*testing.T, *sqlx.Tx)
 		Check            func(t *testing.T, db *DB)
 		Err              error
 	}
@@ -196,30 +194,23 @@ func Test_agent_InsertDocument(t *testing.T) {
 				},
 			}
 		},
-		"Sort index race exhausts retries": func(t *testing.T, _ *DB) tcase {
-			// a real database cannot hold the collision across attempts —
-			// each retry picks one past the current maximum, which resolves
-			// the race — so the persistent-violation path is driven through
-			// a mock that fails every insert on the sort constraint.
-			a, mock := prepMockDB(t)
-
-			for range _insertDocumentMaxAttempts {
-				mock.ExpectBegin()
-				mock.ExpectExec("^SAVEPOINT").WillReturnResult(sqlmock.NewResult(0, 0))
-				mock.ExpectQuery("SELECT COALESCE").
-					WillReturnRows(sqlmock.NewRows([]string{"coalesce"}).AddRow(1))
-				mock.ExpectExec("INSERT INTO documents").WillReturnError(&pgconn.PgError{
-					Code:           "23505",
-					ConstraintName: _insertDocumentSortIndexConstraint,
-				})
-				mock.ExpectExec("^ROLLBACK TO SAVEPOINT").WillReturnResult(sqlmock.NewResult(0, 0))
-				mock.ExpectRollback()
-			}
+		"Sibling created while the insert waits": func(t *testing.T, db *DB) tcase {
+			org := prepOrganizations(t, db, 1)[0]
+			sibling := stubDocument(org)
 
 			return tcase{
-				Agent:    a,
-				Document: document.Document{ID: xid.New()},
-				Err:      errors.New("InsertDocument: exhausted 5 retries on sort_index race"),
+				Document:  stubDocument(org),
+				SortIndex: 1,
+				Hold: func(t *testing.T, tx *sqlx.Tx) {
+					t.Helper()
+
+					holdOrganization(t, tx, org)
+
+					_, err := tx.Exec(`
+						INSERT INTO documents (id, sort_index, fk_organization_id, created_at, updated_at)
+						VALUES ($1, 0, $2, $3, $3)`, sibling.ID, org, sibling.CreatedAt)
+					require.NoError(t, err)
+				},
 			}
 		},
 		"Gap left by a deleted sibling is skipped over": func(t *testing.T, db *DB) tcase {
@@ -236,8 +227,7 @@ func Test_agent_InsertDocument(t *testing.T) {
 			require.NoError(t, err)
 
 			// the survivor keeps sort_index 1, so the insert has to land
-			// one past it — at the sibling count it would collide with it,
-			// and every retry would recompute the same position.
+			// one past it. The sibling count would give the same position.
 			return tcase{
 				Document:  stubDocument(org),
 				SortIndex: 2,
@@ -277,13 +267,16 @@ func Test_agent_InsertDocument(t *testing.T) {
 				cancel()
 			}
 
-			ag := &db.agent
+			var err error
 
-			if c.Agent != nil {
-				ag = c.Agent
+			if c.Hold != nil {
+				err = runWhileHeld(t, db, c.Hold, func() error {
+					return db.InsertDocument(ctx, c.Document)
+				})
+			} else {
+				err = db.InsertDocument(ctx, c.Document)
 			}
 
-			err := ag.InsertDocument(ctx, c.Document)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if c.Check != nil {
@@ -317,6 +310,69 @@ func Test_agent_InsertDocument(t *testing.T) {
 	}
 }
 
+func Test_agent_fetchNextSortIndex(t *testing.T) {
+	db := prepTempDB(t)
+	orgs := prepOrganizations(t, db, 2)
+	docs := prepDocuments(t, db, 2, func(_ int, ndoc *document.Document) {
+		ndoc.OrganizationID = orgs[0]
+	})
+
+	_, err := db.DeleteDocument(t.Context(), docs[0].ID, orgs[0])
+	require.NoError(t, err)
+
+	cc := map[string]struct {
+		CancelledContext bool
+		ParentID         null.Value[xid.ID]
+		OrganizationID   string
+		Result           int64
+		Err              error
+	}{
+		"Cancelled context": {
+			CancelledContext: true,
+			OrganizationID:   orgs[0],
+			Err:              assert.AnError,
+		},
+		"Parent without children": {
+			ParentID:       null.ValueFrom(docs[1].ID),
+			OrganizationID: orgs[0],
+		},
+		"Organization without documents": {
+			OrganizationID: orgs[1],
+		},
+		"Gap left by a deleted document": {
+			OrganizationID: orgs[0],
+			Result:         2,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			tx, err := db.sql.BeginTxx(t.Context(), nil)
+			require.NoError(t, err)
+
+			defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			res, err := db.fetchNextSortIndex(ctx, tx, c.ParentID, c.OrganizationID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, res)
+		})
+	}
+}
+
 func Test_agent_CheckDocumentExists(t *testing.T) {
 	db := prepTempDB(t)
 
@@ -331,7 +387,7 @@ func Test_agent_CheckDocumentExists(t *testing.T) {
 	assert.NoError(t, err)
 }
 
-func Test_agent_CheckDocumentCycle(t *testing.T) {
+func Test_agent_checkDocumentCycle(t *testing.T) {
 	db := prepTempDB(t)
 	org := prepOrganizations(t, db, 1)[0]
 
@@ -422,7 +478,7 @@ func Test_agent_CheckDocumentCycle(t *testing.T) {
 				ag = c.Agent
 			}
 
-			res, err := ag.CheckDocumentCycle(t.Context(), c.ID, c.ParentID, organizationID)
+			res, err := ag.checkDocumentCycle(t.Context(), ag.sql, c.ID, c.ParentID, organizationID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -503,7 +559,7 @@ func Test_agent_UpdateDocumentTree(t *testing.T) {
 			a, mock := prepMockDB(t)
 
 			mock.ExpectBegin()
-			mock.ExpectExec("SET CONSTRAINTS").WillReturnResult(sqlmock.NewResult(0, 0))
+			mock.ExpectQuery("FOR NO KEY UPDATE").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("org-id"))
 			mock.ExpectExec("UPDATE documents").WillReturnError(assert.AnError)
 			mock.ExpectRollback()
 
@@ -549,7 +605,21 @@ func Test_agent_UpdateDocumentTree(t *testing.T) {
 			}
 
 			err := ag.UpdateDocumentTree(t.Context(), c.Summaries, c.OrganizationID)
-			testutil.AssertEqualError(t, c.Err, err)
+			testutil.RequireEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			for i, s := range c.Summaries {
+				var idx int
+
+				q, args := db.builder.Select("sort_index").From("documents").
+					Where(sq.Eq{"id": s.ID}).MustSql()
+
+				require.NoError(t, db.sql.Get(&idx, q, args...))
+				assert.Equal(t, i, idx)
+			}
 		})
 	}
 }
@@ -853,6 +923,7 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
 		ID               xid.ID
+		FromID           null.Value[xid.ID]
 		ParentID         null.Value[xid.ID]
 		OrganizationID   string
 		SortIndex        int64
@@ -895,21 +966,21 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 				},
 			}
 		},
-		"Move under the same parent records nothing": func(t *testing.T, db *DB) tcase {
+		"Same parent changes nothing": func(t *testing.T, db *DB) tcase {
 			org := prepOrganizations(t, db, 1)[0]
 			parent := prepDocuments(t, db, 1, func(_ int, ndoc *document.Document) {
 				ndoc.OrganizationID = org
 			})[0]
-			child := prepDocuments(t, db, 1, func(_ int, ndoc *document.Document) {
+			child := prepDocuments(t, db, 2, func(_ int, ndoc *document.Document) {
 				ndoc.OrganizationID = org
 				ndoc.ParentID = null.ValueFrom(parent.ID)
 			})[0]
 
 			return tcase{
 				ID:             child.ID,
+				FromID:         null.ValueFrom(parent.ID),
 				ParentID:       null.ValueFrom(parent.ID),
 				OrganizationID: org,
-				SortIndex:      1,
 			}
 		},
 		"Successful update to a root document": func(t *testing.T, db *DB) tcase {
@@ -924,6 +995,7 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 
 			return tcase{
 				ID:             child.ID,
+				FromID:         null.ValueFrom(parent.ID),
 				OrganizationID: org,
 				SortIndex:      1,
 				Moved: activity.Metadata{
@@ -944,6 +1016,7 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 
 			return tcase{
 				ID:             docs[2].ID,
+				FromID:         null.ValueFrom(docs[1].ID),
 				OrganizationID: org,
 				SortIndex:      1,
 				Moved: activity.Metadata{
@@ -969,6 +1042,7 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 
 			return tcase{
 				ID:             docs[1].ID,
+				FromID:         null.ValueFrom(docs[0].ID),
 				OrganizationID: org,
 				SortIndex:      1,
 				Moved: activity.Metadata{
@@ -1011,6 +1085,7 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 
 			return tcase{
 				ID:             docs[1].ID,
+				FromID:         null.ValueFrom(docs[0].ID),
 				OrganizationID: org,
 				SortIndex:      1,
 				Moved: activity.Metadata{
@@ -1024,6 +1099,38 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 				},
 			}
 		},
+		"Parent below the document": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			docs := prepAccessChain(t, db, org, 2)
+
+			return tcase{
+				ID:             docs[0].ID,
+				ParentID:       null.ValueFrom(docs[1].ID),
+				OrganizationID: org,
+				Err:            document.ErrInvalidParent,
+			}
+		},
+		"New parent moved below the document while the move waits": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			docs := prepDocuments(t, db, 2, func(_ int, ndoc *document.Document) {
+				ndoc.OrganizationID = org
+			})
+
+			return tcase{
+				ID:             docs[0].ID,
+				ParentID:       null.ValueFrom(docs[1].ID),
+				OrganizationID: org,
+				Err:            document.ErrInvalidParent,
+				Hold: func(t *testing.T, tx *sqlx.Tx) {
+					t.Helper()
+
+					holdOrganization(t, tx, org)
+
+					_, err := tx.Exec("UPDATE documents SET fk_parent_id = $1 WHERE id = $2", docs[0].ID, docs[1].ID)
+					require.NoError(t, err)
+				},
+			}
+		},
 		"Document moved while the move waits": func(t *testing.T, db *DB) tcase {
 			org, _ := prepAccessGroupOrganization(t, db, 0)
 			docs := prepDocuments(t, db, 3, func(_ int, ndoc *document.Document) {
@@ -1034,12 +1141,31 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 				ID:             docs[0].ID,
 				ParentID:       null.ValueFrom(docs[2].ID),
 				OrganizationID: org,
-				Moved: activity.Metadata{
-					activity.MetaKeyFrom: docs[1].ID.String(),
-					activity.MetaKeyTo:   docs[2].ID.String(),
-				},
+				Err:            document.ErrParentChanged,
 				Hold: func(t *testing.T, tx *sqlx.Tx) {
 					t.Helper()
+
+					holdOrganization(t, tx, org)
+
+					_, err := tx.Exec("UPDATE documents SET fk_parent_id = $1 WHERE id = $2", docs[1].ID, docs[0].ID)
+					require.NoError(t, err)
+				},
+			}
+		},
+		"Document moved while a reorder waits": func(t *testing.T, db *DB) tcase {
+			org, _ := prepAccessGroupOrganization(t, db, 0)
+			docs := prepDocuments(t, db, 2, func(_ int, ndoc *document.Document) {
+				ndoc.OrganizationID = org
+			})
+
+			return tcase{
+				ID:             docs[0].ID,
+				OrganizationID: org,
+				Err:            document.ErrParentChanged,
+				Hold: func(t *testing.T, tx *sqlx.Tx) {
+					t.Helper()
+
+					holdOrganization(t, tx, org)
 
 					_, err := tx.Exec("UPDATE documents SET fk_parent_id = $1 WHERE id = $2", docs[1].ID, docs[0].ID)
 					require.NoError(t, err)
@@ -1054,6 +1180,7 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 
 			return tcase{
 				ID:             docs[1].ID,
+				FromID:         null.ValueFrom(docs[0].ID),
 				OrganizationID: org,
 				SortIndex:      1,
 				Moved: activity.Metadata{
@@ -1061,7 +1188,7 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 					activity.MetaKeyTo:   nil,
 				},
 				Hold: func(t *testing.T, tx *sqlx.Tx) {
-					clearRules(t, tx, docs[1].ID)
+					clearRules(t, tx, org, docs[1].ID)
 				},
 				Check: func(t *testing.T, db *DB) {
 					rules, err := db.FetchDocumentRules(t.Context(), docs[1].ID, org)
@@ -1082,15 +1209,21 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 
 			return tcase{
 				ID:             docs[2].ID,
+				FromID:         null.ValueFrom(docs[1].ID),
 				OrganizationID: org,
 				Hold: func(t *testing.T, tx *sqlx.Tx) {
-					clearRules(t, tx, docs[1].ID)
+					clearRules(t, tx, org, docs[1].ID)
 				},
-				Err: access.ErrRulesChanged,
+				SortIndex: 1,
+				Moved: activity.Metadata{
+					activity.MetaKeyFrom: docs[1].ID.String(),
+					activity.MetaKeyTo:   nil,
+				},
 				Check: func(t *testing.T, db *DB) {
 					rules, err := db.FetchDocumentRules(t.Context(), docs[2].ID, org)
 					require.NoError(t, err)
-					assert.Equal(t, docs[0].ID, rules.SourceDocumentID)
+					assert.Equal(t, docs[2].ID, rules.SourceDocumentID)
+					assert.Equal(t, access.RoleViewer, rules.Everyone)
 				},
 			}
 		},
@@ -1149,10 +1282,10 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 
 			if c.Hold != nil {
 				err = runWhileHeld(t, db, c.Hold, func() error {
-					return db.UpdateDocumentParentID(ctx, activity.SystemActor(), c.ID, c.ParentID, c.OrganizationID)
+					return db.UpdateDocumentParentID(ctx, activity.SystemActor(), c.ID, c.FromID, c.ParentID, c.OrganizationID)
 				})
 			} else {
-				err = db.UpdateDocumentParentID(ctx, activity.SystemActor(), c.ID, c.ParentID, c.OrganizationID)
+				err = db.UpdateDocumentParentID(ctx, activity.SystemActor(), c.ID, c.FromID, c.ParentID, c.OrganizationID)
 			}
 
 			testutil.RequireEqualError(t, c.Err, err)
@@ -1365,17 +1498,6 @@ func Test_agent_keepInheritedDocumentRules(t *testing.T) {
 	}
 
 	cc := map[string]func(*testing.T, *DB) tcase{
-		"Document of another organization": func(t *testing.T, db *DB) tcase {
-			org := prepOrganizations(t, db, 1)[0]
-			other, _ := prepAccessGroupOrganization(t, db, 0)
-			docs := prepAccessChain(t, db, other, 1)
-
-			return tcase{
-				ID:             docs[0].ID,
-				OrganizationID: org,
-				Err:            sql.ErrNoRows,
-			}
-		},
 		"Document that owns rules keeps them": func(t *testing.T, db *DB) tcase {
 			org, users := prepAccessGroupOrganization(t, db, 1)
 			docs := prepAccessChain(t, db, org, 2)
@@ -1549,14 +1671,12 @@ func Test_agent_fetchRulesSourceID(t *testing.T) {
 
 // clearRules clears a document's rules inside the transaction, as
 // ClearDocumentRules does.
-func clearRules(t *testing.T, tx *sqlx.Tx, documentID xid.ID) {
+func clearRules(t *testing.T, tx *sqlx.Tx, organizationID string, documentID xid.ID) {
 	t.Helper()
 
-	_, err := tx.ExecContext(t.Context(), `
-		SELECT id FROM documents WHERE id = $1 FOR UPDATE`, documentID)
-	require.NoError(t, err)
+	holdOrganization(t, tx, organizationID)
 
-	_, err = tx.ExecContext(t.Context(), `
+	_, err := tx.ExecContext(t.Context(), `
 		UPDATE documents SET everyone_access = NULL WHERE id = $1`, documentID)
 	require.NoError(t, err)
 

@@ -85,19 +85,6 @@ func (ss Summaries) Shown(roles map[xid.ID]access.Role) Summaries {
 	return res
 }
 
-// Remove returns a copy of the Summaries slice without the summary carrying
-// the given id. The receiver is left untouched.
-func (ss Summaries) Remove(id xid.ID) (Summaries, error) {
-	index := slices.IndexFunc(ss, func(d Summary) bool {
-		return d.ID == id
-	})
-	if index == -1 {
-		return nil, errutil.ErrNotFound
-	}
-
-	return slices.Delete(slices.Clone(ss), index, index+1), nil
-}
-
 // Descendants returns every summary in the tree, depth-first, in
 // document order: each summary is followed by its own descendants. The
 // receiver is left untouched.

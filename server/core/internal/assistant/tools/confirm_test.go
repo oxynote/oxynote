@@ -257,7 +257,6 @@ func Test_confirming_InvokableRun(t *testing.T) {
 			assert.Empty(t, db.FetchDocumentBranchesCalls())
 			assert.Empty(t, db.FetchDataSourceCalls())
 			assert.Empty(t, am.AllowsDocumentMovingCalls())
-			assert.Empty(t, db.CheckDocumentCycleCalls())
 			assert.Empty(t, db.UpdateDocumentParentIDCalls())
 			assert.Empty(t, db.BeginTxCalls())
 

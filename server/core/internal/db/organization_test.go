@@ -467,6 +467,71 @@ func Test_agent_UpdateOrganizationLogo(t *testing.T) {
 	}
 }
 
+func Test_agent_lockOrganization(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		OrganizationID   string
+		Err              error
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			return tcase{
+				CancelledContext: true,
+				OrganizationID:   prepOrganizations(t, db, 1)[0],
+				Err:              assert.AnError,
+			}
+		},
+		"Unknown organization": func(*testing.T, *DB) tcase {
+			return tcase{
+				OrganizationID: "unknown",
+				Err:            sql.ErrNoRows,
+			}
+		},
+		"Successful lock": func(t *testing.T, db *DB) tcase {
+			return tcase{
+				OrganizationID: prepOrganizations(t, db, 1)[0],
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			tx, err := db.sql.BeginTxx(t.Context(), nil)
+			require.NoError(t, err)
+
+			defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			err = db.lockOrganization(ctx, tx, c.OrganizationID)
+			testutil.RequireEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			// a second change waits, and an insert of a row that
+			// references the organization does not.
+			_, err = db.sql.Exec("SELECT id FROM organizations WHERE id = $1 FOR NO KEY UPDATE NOWAIT", c.OrganizationID)
+			assert.Error(t, err)
+
+			_, err = db.sql.Exec("SELECT id FROM organizations WHERE id = $1 FOR KEY SHARE NOWAIT", c.OrganizationID)
+			assert.NoError(t, err)
+		})
+	}
+}
+
 // prepOrganizationOwner makes a member own the organization.
 func prepOrganizationOwner(t *testing.T, db *DB, organizationID, userID string) {
 	t.Helper()

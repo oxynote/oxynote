@@ -36,9 +36,6 @@ var _ Tx = &TxMock{}
 //			CanManageResourceFunc: func(ctx context.Context, resource access.Resource, userID string, organizationID string) (bool, error) {
 //				panic("mock out the CanManageResource method")
 //			},
-//			CheckDocumentCycleFunc: func(ctx context.Context, id xid.ID, parentID xid.ID, organizationID string) (bool, error) {
-//				panic("mock out the CheckDocumentCycle method")
-//			},
 //			CommitFunc: func() error {
 //				panic("mock out the Commit method")
 //			},
@@ -183,7 +180,7 @@ var _ Tx = &TxMock{}
 //			UpdateDocumentBranchMetadataFunc: func(ctx context.Context, doc documentCore.Document) error {
 //				panic("mock out the UpdateDocumentBranchMetadata method")
 //			},
-//			UpdateDocumentParentIDFunc: func(ctx context.Context, actor activity.Actor, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
+//			UpdateDocumentParentIDFunc: func(ctx context.Context, actor activity.Actor, id xid.ID, fromID null.Value[xid.ID], toID null.Value[xid.ID], organizationID string) error {
 //				panic("mock out the UpdateDocumentParentID method")
 //			},
 //			UpdateDocumentTreeFunc: func(ctx context.Context, ss documentCore.Summaries, organizationID string) error {
@@ -204,9 +201,6 @@ type TxMock struct {
 
 	// CanManageResourceFunc mocks the CanManageResource method.
 	CanManageResourceFunc func(ctx context.Context, resource access.Resource, userID string, organizationID string) (bool, error)
-
-	// CheckDocumentCycleFunc mocks the CheckDocumentCycle method.
-	CheckDocumentCycleFunc func(ctx context.Context, id xid.ID, parentID xid.ID, organizationID string) (bool, error)
 
 	// CommitFunc mocks the Commit method.
 	CommitFunc func() error
@@ -353,7 +347,7 @@ type TxMock struct {
 	UpdateDocumentBranchMetadataFunc func(ctx context.Context, doc documentCore.Document) error
 
 	// UpdateDocumentParentIDFunc mocks the UpdateDocumentParentID method.
-	UpdateDocumentParentIDFunc func(ctx context.Context, actor activity.Actor, id xid.ID, parentID null.Value[xid.ID], organizationID string) error
+	UpdateDocumentParentIDFunc func(ctx context.Context, actor activity.Actor, id xid.ID, fromID null.Value[xid.ID], toID null.Value[xid.ID], organizationID string) error
 
 	// UpdateDocumentTreeFunc mocks the UpdateDocumentTree method.
 	UpdateDocumentTreeFunc func(ctx context.Context, ss documentCore.Summaries, organizationID string) error
@@ -384,17 +378,6 @@ type TxMock struct {
 			Resource access.Resource
 			// UserID is the userID argument value.
 			UserID string
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-		}
-		// CheckDocumentCycle holds details about calls to the CheckDocumentCycle method.
-		CheckDocumentCycle []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// ID is the id argument value.
-			ID xid.ID
-			// ParentID is the parentID argument value.
-			ParentID xid.ID
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
@@ -824,8 +807,10 @@ type TxMock struct {
 			Actor activity.Actor
 			// ID is the id argument value.
 			ID xid.ID
-			// ParentID is the parentID argument value.
-			ParentID null.Value[xid.ID]
+			// FromID is the fromID argument value.
+			FromID null.Value[xid.ID]
+			// ToID is the toID argument value.
+			ToID null.Value[xid.ID]
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
@@ -856,7 +841,6 @@ type TxMock struct {
 	}
 	lockAssignBranchTag                     sync.RWMutex
 	lockCanManageResource                   sync.RWMutex
-	lockCheckDocumentCycle                  sync.RWMutex
 	lockCommit                              sync.RWMutex
 	lockCopyBranchTags                      sync.RWMutex
 	lockCopyDocumentRules                   sync.RWMutex
@@ -1007,54 +991,6 @@ func (mock *TxMock) CanManageResourceCalls() []struct {
 	mock.lockCanManageResource.RLock()
 	calls = mock.calls.CanManageResource
 	mock.lockCanManageResource.RUnlock()
-	return calls
-}
-
-// CheckDocumentCycle calls CheckDocumentCycleFunc.
-func (mock *TxMock) CheckDocumentCycle(ctx context.Context, id xid.ID, parentID xid.ID, organizationID string) (bool, error) {
-	callInfo := struct {
-		Ctx            context.Context
-		ID             xid.ID
-		ParentID       xid.ID
-		OrganizationID string
-	}{
-		Ctx:            ctx,
-		ID:             id,
-		ParentID:       parentID,
-		OrganizationID: organizationID,
-	}
-	mock.lockCheckDocumentCycle.Lock()
-	mock.calls.CheckDocumentCycle = append(mock.calls.CheckDocumentCycle, callInfo)
-	mock.lockCheckDocumentCycle.Unlock()
-	if mock.CheckDocumentCycleFunc == nil {
-		var (
-			bOut   bool
-			errOut error
-		)
-		return bOut, errOut
-	}
-	return mock.CheckDocumentCycleFunc(ctx, id, parentID, organizationID)
-}
-
-// CheckDocumentCycleCalls gets all the calls that were made to CheckDocumentCycle.
-// Check the length with:
-//
-//	len(mockedTx.CheckDocumentCycleCalls())
-func (mock *TxMock) CheckDocumentCycleCalls() []struct {
-	Ctx            context.Context
-	ID             xid.ID
-	ParentID       xid.ID
-	OrganizationID string
-} {
-	var calls []struct {
-		Ctx            context.Context
-		ID             xid.ID
-		ParentID       xid.ID
-		OrganizationID string
-	}
-	mock.lockCheckDocumentCycle.RLock()
-	calls = mock.calls.CheckDocumentCycle
-	mock.lockCheckDocumentCycle.RUnlock()
 	return calls
 }
 
@@ -3121,18 +3057,20 @@ func (mock *TxMock) UpdateDocumentBranchMetadataCalls() []struct {
 }
 
 // UpdateDocumentParentID calls UpdateDocumentParentIDFunc.
-func (mock *TxMock) UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
+func (mock *TxMock) UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, fromID null.Value[xid.ID], toID null.Value[xid.ID], organizationID string) error {
 	callInfo := struct {
 		Ctx            context.Context
 		Actor          activity.Actor
 		ID             xid.ID
-		ParentID       null.Value[xid.ID]
+		FromID         null.Value[xid.ID]
+		ToID           null.Value[xid.ID]
 		OrganizationID string
 	}{
 		Ctx:            ctx,
 		Actor:          actor,
 		ID:             id,
-		ParentID:       parentID,
+		FromID:         fromID,
+		ToID:           toID,
 		OrganizationID: organizationID,
 	}
 	mock.lockUpdateDocumentParentID.Lock()
@@ -3144,7 +3082,7 @@ func (mock *TxMock) UpdateDocumentParentID(ctx context.Context, actor activity.A
 		)
 		return errOut
 	}
-	return mock.UpdateDocumentParentIDFunc(ctx, actor, id, parentID, organizationID)
+	return mock.UpdateDocumentParentIDFunc(ctx, actor, id, fromID, toID, organizationID)
 }
 
 // UpdateDocumentParentIDCalls gets all the calls that were made to UpdateDocumentParentID.
@@ -3155,14 +3093,16 @@ func (mock *TxMock) UpdateDocumentParentIDCalls() []struct {
 	Ctx            context.Context
 	Actor          activity.Actor
 	ID             xid.ID
-	ParentID       null.Value[xid.ID]
+	FromID         null.Value[xid.ID]
+	ToID           null.Value[xid.ID]
 	OrganizationID string
 } {
 	var calls []struct {
 		Ctx            context.Context
 		Actor          activity.Actor
 		ID             xid.ID
-		ParentID       null.Value[xid.ID]
+		FromID         null.Value[xid.ID]
+		ToID           null.Value[xid.ID]
 		OrganizationID string
 	}
 	mock.lockUpdateDocumentParentID.RLock()

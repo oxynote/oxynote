@@ -98,7 +98,6 @@
 				"reset-failed": "Failed to reset the access. Please try again",
 				"unknown-subject": "A person or team you chose is no longer in the workspace",
 				"unknown-maintainer": "A person you chose is no longer in the team",
-				"rules-changed": "The access changed while saving",
 				"load-failed": "Failed to load the access. Please try again"
 			}
 		}

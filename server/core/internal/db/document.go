@@ -2,14 +2,10 @@ package db
 
 import (
 	"context"
-	"errors"
-	"fmt"
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/guregu/null/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
-	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
@@ -17,110 +13,56 @@ import (
 	"github.com/rs/xid"
 )
 
-// _insertDocumentSortIndexConstraint names the unique constraint on
-// (fk_organization_id, fk_parent_id, sort_index). Concurrent InsertDocument
-// calls under the same parent race on it; InsertDocument catches the
-// violation and retries.
-const _insertDocumentSortIndexConstraint = "documents_sort_index_key"
-
-// _insertDocumentMaxAttempts caps the retry loop in InsertDocument
-// when concurrent inserts race on sort_index. Five attempts covers
-// the AI assistant's typical fan-out (a handful of parallel
-// create_document calls) without risking livelock.
-const _insertDocumentMaxAttempts = 5
-
-// _insertDocumentSavepoint names the savepoint isolating one insert attempt.
-const _insertDocumentSavepoint = "document_insert"
-
-// InsertDocument inserts a new document and its first branch atomically.
-// Concurrent inserts under the same parent race on the sort_index unique
-// constraint; the constraint guarantees correctness and a short retry loop
-// smooths over the lost race. Each attempt runs inside a savepoint so a
-// conflict can be retried even when the agent is already running in a
-// caller's transaction, where a failed statement would otherwise abort it.
+// InsertDocument inserts a new document and its first branch atomically,
+// last among its siblings.
 func (a *agent) InsertDocument(ctx context.Context, doc document.Document) error {
-	for range _insertDocumentMaxAttempts {
-		err := sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
-			return withSavepoint(ctx, tx, _insertDocumentSavepoint, func() error {
-				if ierr := a.insertDocumentRow(ctx, tx, doc); ierr != nil {
-					return ierr
-				}
-
-				return a.insertDocumentBranch(ctx, tx, doc)
-			})
-		})
-		if err == nil {
-			return nil
+	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		if err := a.lockOrganization(ctx, tx, doc.OrganizationID); err != nil {
+			return err
 		}
 
-		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok &&
-			pgErr.Code == "23505" &&
-			pgErr.ConstraintName == _insertDocumentSortIndexConstraint {
-			continue
+		pos, err := a.fetchNextSortIndex(ctx, tx, doc.ParentID, doc.OrganizationID)
+		if err != nil {
+			return err
 		}
 
-		return err
-	}
+		q, args := a.builder.Insert("documents").
+			SetMap(map[string]any{
+				"id":                 doc.ID,
+				"sort_index":         pos,
+				"fk_organization_id": doc.OrganizationID,
+				"fk_parent_id":       doc.ParentID,
+				"created_at":         doc.CreatedAt,
+				"fk_created_by":      doc.CreatedBy,
+				"updated_at":         doc.UpdatedAt,
+				"fk_last_updated_by": doc.LastUpdatedBy,
+			}).MustSql()
 
-	return fmt.Errorf(
-		"InsertDocument: exhausted %d retries on sort_index race",
-		_insertDocumentMaxAttempts,
-	)
+		if _, err = tx.ExecContext(ctx, q, args...); err != nil {
+			return err
+		}
+
+		return a.insertDocumentBranch(ctx, tx, doc)
+	})
 }
 
-// withSavepoint runs fn inside a savepoint so a failed attempt rolls back on
-// its own instead of aborting the surrounding transaction.
-func withSavepoint(ctx context.Context, tx *sqlx.Tx, name string, fn func() error) error {
-	if _, err := tx.ExecContext(ctx, "SAVEPOINT "+name); err != nil {
-		return err
-	}
-
-	if err := fn(); err != nil {
-		if _, rerr := tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT "+name); rerr != nil {
-			return rerr
-		}
-
-		return err
-	}
-
-	_, err := tx.ExecContext(ctx, "RELEASE SAVEPOINT "+name)
-
-	return err
-}
-
-// insertDocumentRow performs one attempt: pick the next sort_index as one
-// past the highest sibling index within the organization, then insert.
-// MAX rather than COUNT, so the gaps deletions leave behind are skipped
-// over instead of colliding with a surviving sibling. Caller is expected
-// to retry on a unique-violation on the sort_index constraint.
-func (a *agent) insertDocumentRow(ctx context.Context, tx *sqlx.Tx, doc document.Document) error {
-	var pos int64
-
+// fetchNextSortIndex retrieves the position after the last child of a
+// parent. It is one past the highest index and not the count, because
+// deletions and moves leave gaps.
+func (a *agent) fetchNextSortIndex(ctx context.Context, tx *sqlx.Tx, parentID null.Value[xid.ID], organizationID string) (int64, error) {
 	q, args := a.builder.Select("COALESCE(MAX(sort_index) + 1, 0)").From("documents").
 		Where(sq.Eq{
-			"fk_parent_id":       doc.ParentID,
-			"fk_organization_id": doc.OrganizationID,
+			"fk_parent_id":       parentID,
+			"fk_organization_id": organizationID,
 		}).MustSql()
+
+	var pos int64
 
 	if err := sqlx.GetContext(ctx, tx, &pos, q, args...); err != nil {
-		return err
+		return 0, err
 	}
 
-	q, args = a.builder.Insert("documents").
-		SetMap(map[string]any{
-			"id":                 doc.ID,
-			"sort_index":         pos,
-			"fk_organization_id": doc.OrganizationID,
-			"fk_parent_id":       doc.ParentID,
-			"created_at":         doc.CreatedAt,
-			"fk_created_by":      doc.CreatedBy,
-			"updated_at":         doc.UpdatedAt,
-			"fk_last_updated_by": doc.LastUpdatedBy,
-		}).MustSql()
-
-	_, err := tx.ExecContext(ctx, q, args...)
-
-	return err
+	return pos, nil
 }
 
 // CheckDocumentExists returns nil if the document exists and belongs to the
@@ -137,36 +79,6 @@ func (a *agent) CheckDocumentExists(ctx context.Context, id xid.ID, organization
 		MustSql()
 
 	return sqlx.GetContext(ctx, a.sql, &n, q, args...)
-}
-
-// CheckDocumentCycle reports whether making parentID the parent of id would
-// create a cycle in the document tree, i.e. whether parentID is the document
-// itself or one of its descendants. It walks the candidate parent's ancestor
-// chain, so the work is bounded by the tree depth rather than its size. A
-// parent outside the organization yields false; callers check existence
-// separately.
-func (a *agent) CheckDocumentCycle(ctx context.Context, id, parentID xid.ID, organizationID string) (bool, error) {
-	const q = `
-		WITH RECURSIVE ancestors AS (
-			SELECT id, fk_parent_id
-			FROM documents
-			WHERE id = $1 AND fk_organization_id = $3
-			UNION ALL
-			SELECT d.id, d.fk_parent_id
-			FROM documents d
-			JOIN ancestors a ON d.id = a.fk_parent_id
-			WHERE d.fk_organization_id = $3
-		)
-		SELECT EXISTS (SELECT 1 FROM ancestors WHERE id = $2)
-	`
-
-	var cycle bool
-
-	if err := sqlx.GetContext(ctx, a.sql, &cycle, q, parentID, id, organizationID); err != nil {
-		return false, err
-	}
-
-	return cycle, nil
 }
 
 // FetchDocument retrieves a document by its ID and organization ID,
@@ -189,12 +101,10 @@ func (a *agent) FetchDocument(ctx context.Context, id xid.ID, organizationID, br
 	return doc, nil
 }
 
-// UpdateDocumentTree updates the tree of a document childrens in the database.
+// UpdateDocumentTree gives sibling documents the order they are listed in.
 func (a *agent) UpdateDocumentTree(ctx context.Context, ss document.Summaries, organizationID string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
-		// renumbering walks positions that transiently collide with rows not
-		// yet updated, so the constraint is checked at commit here.
-		if _, err := tx.ExecContext(ctx, "SET CONSTRAINTS "+_insertDocumentSortIndexConstraint+" DEFERRED"); err != nil {
+		if err := a.lockOrganization(ctx, tx, organizationID); err != nil {
 			return err
 		}
 
@@ -289,20 +199,15 @@ func (a *agent) UpdateDocument(ctx context.Context, doc document.Document) error
 	})
 }
 
-// UpdateDocumentParentID re-parents a document, placing it last among its new
-// siblings. The sort index is recomputed rather than carried over: it belongs
-// to the previous parent's sequence and would otherwise collide with an
-// existing sibling at the destination. One past the highest sibling index,
-// not the sibling count — a destination whose sequence has gaps from
-// deletions would make the count collide with a surviving sibling. A
-// document moved to the top level keeps the rules it followed.
-func (a *agent) UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
+// UpdateDocumentParentID moves a document from one parent to another,
+// placing it last among its new siblings. A document moved to the top level
+// keeps the rules it followed. With the same parent twice it changes
+// nothing, but still keeps the tree from changing until the transaction
+// ends.
+func (a *agent) UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, fromID, toID null.Value[xid.ID], organizationID string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
-		// a top-level document must own rules.
-		if !parentID.Valid {
-			if err := a.keepInheritedDocumentRules(ctx, tx, id, organizationID); err != nil {
-				return err
-			}
+		if err := a.lockOrganization(ctx, tx, organizationID); err != nil {
+			return err
 		}
 
 		q, args := a.builder.Select("fk_parent_id").
@@ -311,30 +216,46 @@ func (a *agent) UpdateDocumentParentID(ctx context.Context, actor activity.Actor
 				"id":                 id,
 				"fk_organization_id": organizationID,
 			}).
-			Suffix("FOR NO KEY UPDATE").
 			MustSql()
 
-		var fromID null.Value[xid.ID]
+		var parentID null.Value[xid.ID]
 
-		if err := sqlx.GetContext(ctx, tx, &fromID, q, args...); err != nil {
+		if err := sqlx.GetContext(ctx, tx, &parentID, q, args...); err != nil {
 			return err
 		}
 
-		var pos int64
+		if parentID != fromID {
+			return document.ErrParentChanged
+		}
 
-		q, args = a.builder.Select("COALESCE(MAX(sort_index) + 1, 0)").From("documents").
-			Where(sq.Eq{
-				"fk_parent_id":       parentID,
-				"fk_organization_id": organizationID,
-			}).MustSql()
+		if fromID == toID {
+			return nil
+		}
 
-		if err := sqlx.GetContext(ctx, tx, &pos, q, args...); err != nil {
+		if toID.Valid {
+			cycle, err := a.checkDocumentCycle(ctx, tx, id, toID.V, organizationID)
+			if err != nil {
+				return err
+			}
+
+			if cycle {
+				return document.ErrInvalidParent
+			}
+		} else {
+			// a top-level document must own rules.
+			if err := a.keepInheritedDocumentRules(ctx, tx, id, organizationID); err != nil {
+				return err
+			}
+		}
+
+		pos, err := a.fetchNextSortIndex(ctx, tx, toID, organizationID)
+		if err != nil {
 			return err
 		}
 
 		q, args = a.builder.Update("documents").
 			SetMap(map[string]any{
-				"fk_parent_id": parentID,
+				"fk_parent_id": toID,
 				"sort_index":   pos,
 			}).
 			Where(sq.Eq{
@@ -342,37 +263,45 @@ func (a *agent) UpdateDocumentParentID(ctx context.Context, actor activity.Actor
 				"fk_organization_id": organizationID,
 			}).MustSql()
 
-		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
+		if _, err = tx.ExecContext(ctx, q, args...); err != nil {
 			return err
 		}
 
-		if fromID == parentID {
-			return nil
-		}
-
-		return a.insertDocumentActivityEntries(ctx, tx, activity.NewDocumentMoved(actor, organizationID, id, fromID, parentID))
+		return a.insertDocumentActivityEntries(ctx, tx, activity.NewDocumentMoved(actor, organizationID, id, fromID, toID))
 	})
 }
 
-// keepInheritedDocumentRules gives a document that inherits its rules a
-// copy of them, so it keeps them once it owns none above it. A source that
-// lost its rules before its lock is refused, so the move can be retried.
-func (a *agent) keepInheritedDocumentRules(ctx context.Context, tx *sqlx.Tx, id xid.ID, organizationID string) error {
-	q, args := a.builder.Select("id").
-		From("documents").
-		Where(sq.Eq{
-			"id":                 id,
-			"fk_organization_id": organizationID,
-		}).
-		Suffix("FOR UPDATE").
-		MustSql()
+// checkDocumentCycle reports whether making parentID the parent of id would
+// create a cycle, i.e. whether parentID is the document itself or one of
+// its descendants. It walks up from the new parent, so the work is bounded
+// by the tree depth rather than its size.
+func (a *agent) checkDocumentCycle(ctx context.Context, q sqlx.QueryerContext, id, parentID xid.ID, organizationID string) (bool, error) {
+	const query = `
+		WITH RECURSIVE ancestors AS (
+			SELECT id, fk_parent_id
+			FROM documents
+			WHERE id = $1 AND fk_organization_id = $3
+			UNION ALL
+			SELECT d.id, d.fk_parent_id
+			FROM documents d
+			JOIN ancestors a ON d.id = a.fk_parent_id
+			WHERE d.fk_organization_id = $3
+		)
+		SELECT EXISTS (SELECT 1 FROM ancestors WHERE id = $2)
+	`
 
-	var lockedID xid.ID
+	var cycle bool
 
-	if err := sqlx.GetContext(ctx, tx, &lockedID, q, args...); err != nil {
-		return err
+	if err := sqlx.GetContext(ctx, q, &cycle, query, parentID, id, organizationID); err != nil {
+		return false, err
 	}
 
+	return cycle, nil
+}
+
+// keepInheritedDocumentRules gives a document that inherits its rules a
+// copy of them, so it keeps them once it has no parent.
+func (a *agent) keepInheritedDocumentRules(ctx context.Context, tx *sqlx.Tx, id xid.ID, organizationID string) error {
 	sourceID, err := a.fetchRulesSourceID(ctx, tx, id, organizationID)
 	if err != nil {
 		return err
@@ -380,30 +309,6 @@ func (a *agent) keepInheritedDocumentRules(ctx context.Context, tx *sqlx.Tx, id 
 
 	if sourceID.IsZero() || sourceID == id {
 		return nil
-	}
-
-	q, args = a.builder.Select("id").
-		From("documents").
-		Where(sq.Eq{
-			"id":                 sourceID,
-			"fk_organization_id": organizationID,
-		}).
-		Where("everyone_access IS NOT NULL").
-		Suffix("FOR SHARE").
-		MustSql()
-
-	res, err := tx.ExecContext(ctx, q, args...)
-	if err != nil {
-		return err
-	}
-
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-
-	if n == 0 {
-		return access.ErrRulesChanged
 	}
 
 	return a.copyDocumentRules(ctx, tx, sourceID, id, organizationID)
@@ -442,6 +347,10 @@ func (a *agent) DeleteDocument(ctx context.Context, id xid.ID, organizationID st
 	var ids []xid.ID
 
 	err := sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		if err := a.lockOrganization(ctx, tx, organizationID); err != nil {
+			return err
+		}
+
 		var err error
 
 		ids, err = a.fetchDocumentSubtreeIDs(ctx, tx, id, organizationID)
@@ -580,7 +489,7 @@ func (a *agent) selectDocumentTree(b sq.SelectBuilder, organizationID string) sq
 		Where(sq.Eq{
 			"documents.fk_organization_id": organizationID,
 		}).
-		OrderBy("documents.sort_index")
+		OrderBy("documents.sort_index", "documents.id")
 }
 
 // selectDocumentWithBranch narrows the document-branch select down to the

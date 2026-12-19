@@ -1,5 +1,4 @@
 import { enableAutoUnmount } from "@vue/test-utils"
-import { setResponseStatus } from "h3"
 import { afterEach, beforeEach, describe, it, vi } from "vitest"
 import { toast } from "vue-sonner"
 import {
@@ -1284,36 +1283,6 @@ describe("<AppSidebar>", { concurrent: false }, () => {
 
 			expect(raisedToasts()).toMatchObject([
 				{ type: "error", title: t("general.errors.role-not-allowed") },
-			])
-		})
-
-		it("explains a move refused because the document's access changed meanwhile", async ({
-			expect,
-		}) => {
-			stubQueries({ tree: [treeElement()] })
-			mockEndpoint("PUT", "/api/documents/tree", (_call, event) => {
-				setResponseStatus(event, 409)
-
-				return { code: "document_access.rules_changed" }
-			})
-			const wrapper = await mountSidebar()
-			await settleMutations()
-
-			emitFromNth(
-				wrapper,
-				"SidebarNestedGroup",
-				groupIndexShowing(wrapper, "Runbook"),
-				"update-location",
-				{ id: DOC_ID, parentId: null, insertBeforeId: null },
-			)
-			await settleMutations()
-
-			expect(raisedToasts()).toMatchObject([
-				{
-					type: "error",
-					title: t("sidebar.errors.update-tree-failed"),
-					description: t("sidebar.errors.move-rules-changed"),
-				},
 			])
 		})
 

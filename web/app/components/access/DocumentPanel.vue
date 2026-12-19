@@ -488,8 +488,6 @@ function errorDescription(err: unknown) {
 			return t("access.page.errors.unknown-subject")
 		case DOCUMENT_ACCESS_UNKNOWN_MAINTAINER_CODE:
 			return t("access.page.errors.unknown-maintainer")
-		case DOCUMENT_ACCESS_RULES_CHANGED_CODE:
-			return t("access.page.errors.rules-changed")
 		default:
 			return undefined
 	}

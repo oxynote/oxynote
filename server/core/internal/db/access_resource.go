@@ -106,22 +106,11 @@ func (a *agent) CanManageResource(ctx context.Context, resource access.Resource,
 // group of the organization.
 func (a *agent) ReplaceResourceManagers(ctx context.Context, m access.Managers, organizationID string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
-		// the row lock keeps two replacements from mixing their managers.
-		// NO KEY UPDATE still lets rows that reference the organization
-		// be inserted meanwhile.
-		q, args := a.builder.Select("id").
-			From("organizations").
-			Where(sq.Eq{"id": organizationID}).
-			Suffix("FOR NO KEY UPDATE").
-			MustSql()
-
-		var locked string
-
-		if err := sqlx.GetContext(ctx, tx, &locked, q, args...); err != nil {
+		if err := a.lockOrganization(ctx, tx, organizationID); err != nil {
 			return err
 		}
 
-		q, args = a.builder.Delete("resource_member_managers").
+		q, args := a.builder.Delete("resource_member_managers").
 			Where(sq.Eq{"resource": m.Resource}).
 			Where(a.builder.Select("id").
 				From("organization_members").

@@ -227,50 +227,6 @@ func Test_Summaries_Shown(t *testing.T) {
 	}
 }
 
-func Test_Summaries_Remove(t *testing.T) {
-	t.Parallel()
-
-	type tcase struct {
-		Summaries Summaries
-		ID        xid.ID
-		Result    []string
-		Err       error
-	}
-
-	cc := map[string]tcase{
-		"Removes the summary by ID": func() tcase {
-			ss, ids := stubSummaries()
-
-			return tcase{Summaries: ss, ID: ids[1], Result: []string{"a", "c"}}
-		}(),
-		"Unknown ID fails with not found": func() tcase {
-			ss, _ := stubSummaries()
-
-			return tcase{Summaries: ss, ID: xid.New(), Err: errutil.ErrNotFound}
-		}(),
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			names := summaryNames(c.Summaries)
-
-			res, err := c.Summaries.Remove(c.ID)
-			testutil.AssertEqualError(t, c.Err, err)
-
-			if err != nil {
-				return
-			}
-
-			assert.Equal(t, c.Result, summaryNames(res))
-
-			// the receiver is left untouched.
-			assert.Equal(t, names, summaryNames(c.Summaries))
-		})
-	}
-}
-
 func Test_Summaries_Descendants(t *testing.T) {
 	t.Parallel()
 

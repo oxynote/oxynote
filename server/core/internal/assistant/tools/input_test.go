@@ -2614,12 +2614,9 @@ func Test_input_MoveDocument(t *testing.T) {
 	parentID := null.ValueFrom(xid.New())
 	inheritingIDs := []xid.ID{docID, xid.New()}
 
-	moveDB := func(cycle bool, cycleErr, updateErr error) *DBMock {
+	moveDB := func(updateErr error) *DBMock {
 		return &DBMock{
-			CheckDocumentCycleFunc: func(context.Context, xid.ID, xid.ID, string) (bool, error) {
-				return cycle, cycleErr
-			},
-			UpdateDocumentParentIDFunc: func(context.Context, activity.Actor, xid.ID, null.Value[xid.ID], string) error {
+			UpdateDocumentParentIDFunc: func(context.Context, activity.Actor, xid.ID, null.Value[xid.ID], null.Value[xid.ID], string) error {
 				return updateErr
 			},
 			FetchInheritingDocumentIDsFunc: func(context.Context, xid.ID, string) ([]xid.ID, error) {
@@ -2632,7 +2629,6 @@ func Test_input_MoveDocument(t *testing.T) {
 		DB       *DBMock
 		AllowErr error
 		Parent   null.Value[xid.ID]
-		Cycles   int
 		Updates  int
 		Notifies int
 		Moves    int
@@ -2641,19 +2637,19 @@ func Test_input_MoveDocument(t *testing.T) {
 		Err      error
 	}{
 		"Error returned by AccessManager.AllowsDocumentMoving": {
-			DB:       moveDB(false, nil, nil),
+			DB:       moveDB(nil),
 			AllowErr: assert.AnError,
 			Parent:   parentID,
 			Err:      assert.AnError,
 		},
 		"Unknown or hidden parent": {
-			DB:       moveDB(false, nil, nil),
+			DB:       moveDB(nil),
 			AllowErr: errutil.ErrNotFound,
 			Parent:   parentID,
 			Err:      fmt.Errorf("new parent %s: %w", parentID.V, _errUnknownParent),
 		},
 		"Move the user may not make": {
-			DB:       moveDB(false, nil, nil),
+			DB:       moveDB(nil),
 			AllowErr: access.ErrInsufficientRole,
 			Parent:   parentID,
 			Err: fmt.Errorf(
@@ -2661,31 +2657,23 @@ func Test_input_MoveDocument(t *testing.T) {
 				access.ErrInsufficientRole,
 			),
 		},
-		"Error returned by db.CheckDocumentCycle": {
-			DB:     moveDB(false, assert.AnError, nil),
-			Parent: parentID,
-			Cycles: 1,
-			Err:    assert.AnError,
-		},
 		"A move under its own subtree is refused": {
-			DB:     moveDB(true, nil, nil),
-			Parent: parentID,
-			Cycles: 1,
-			Err:    _errCyclicParent,
+			DB:      moveDB(document.ErrInvalidParent),
+			Parent:  parentID,
+			Updates: 1,
+			Err:     _errCyclicParent,
 		},
 		"Error returned by db.UpdateDocumentParentID": {
-			DB:      moveDB(false, nil, assert.AnError),
+			DB:      moveDB(assert.AnError),
 			Parent:  parentID,
-			Cycles:  1,
 			Updates: 1,
 			Err:     assert.AnError,
 		},
 		// the old and the new subtree both change shape, and the
 		// document may now follow other rules.
 		"Moved under a parent": {
-			DB:       moveDB(false, nil, nil),
+			DB:       moveDB(nil),
 			Parent:   parentID,
-			Cycles:   1,
 			Updates:  1,
 			Notifies: 1,
 			Moves:    1,
@@ -2695,7 +2683,7 @@ func Test_input_MoveDocument(t *testing.T) {
 		// the document already sat at the root, so one subtree changes
 		// and its rules stay.
 		"A move to the root has no destination to check": {
-			DB:       moveDB(false, nil, nil),
+			DB:       moveDB(nil),
 			Updates:  1,
 			Notifies: 1,
 		},
@@ -2733,13 +2721,13 @@ func Test_input_MoveDocument(t *testing.T) {
 			assert.Equal(t, null.Value[xid.ID]{}, allows[0].From)
 			assert.Equal(t, c.Parent, allows[0].To)
 
-			// nothing is written until the destination is known good.
-			assert.Len(t, c.DB.CheckDocumentCycleCalls(), c.Cycles)
 			uu := c.DB.UpdateDocumentParentIDCalls()
 			require.Len(t, uu, c.Updates)
 
 			for _, u := range uu {
 				assert.Equal(t, _testActor, u.Actor)
+				assert.Equal(t, null.Value[xid.ID]{}, u.FromID)
+				assert.Equal(t, c.Parent, u.ToID)
 			}
 
 			assert.Len(t, tree.NotifyTreeChangeCalls(), c.Notifies)

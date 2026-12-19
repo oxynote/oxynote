@@ -565,16 +565,7 @@ async function handleDocumentLocationUpdate(data: SidebarItemLocationUpdate) {
 			insertBeforeId: data.insertBeforeId,
 		})
 	} catch (err) {
-		// a move that races a change to the document's access is refused
-		const code = (err as { data?: { code?: unknown } | null }).data?.code
-
-		showRequestErrorToast(
-			err,
-			t("sidebar.errors.update-tree-failed"),
-			code === DOCUMENT_ACCESS_RULES_CHANGED_CODE
-				? t("sidebar.errors.move-rules-changed")
-				: undefined,
-		)
+		showRequestErrorToast(err, t("sidebar.errors.update-tree-failed"))
 	}
 }
 

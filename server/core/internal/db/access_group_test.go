@@ -705,7 +705,7 @@ func Test_agent_ReplaceAccessGroupMembers(t *testing.T) {
 			return tcase{
 				Group:          g,
 				OrganizationID: org,
-				Hold:           holdGroupGranted(g.ID, doc.ID),
+				Hold:           holdGroupGranted(org, g.ID, doc.ID),
 				Result:         []string{users[1]},
 				Err:            group.ErrLastAdmin,
 			}
@@ -873,7 +873,7 @@ func Test_agent_DeleteAccessGroup(t *testing.T) {
 			return tcase{
 				Group:          g,
 				OrganizationID: org,
-				Hold:           holdGroupGranted(g.ID, doc.ID),
+				Hold:           holdGroupGranted(org, g.ID, doc.ID),
 				Remaining:      []group.Group{g},
 				Err:            group.ErrLastAdmin,
 			}
@@ -890,7 +890,7 @@ func Test_agent_DeleteAccessGroup(t *testing.T) {
 			return tcase{
 				Group:          g,
 				OrganizationID: org,
-				Hold:           holdDocumentDeleted(doc.ID),
+				Hold:           holdDocumentDeleted(org, doc.ID),
 				Remaining:      []group.Group{},
 			}
 		},
@@ -971,7 +971,6 @@ func Test_agent_checkGroupRemovable(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
 		GroupID          xid.ID
-		OrganizationID   string
 		KeptUserIDs      []string
 		Err              error
 	}
@@ -992,7 +991,6 @@ func Test_agent_checkGroupRemovable(t *testing.T) {
 			return tcase{
 				CancelledContext: true,
 				GroupID:          g.ID,
-				OrganizationID:   org,
 				Err:              assert.AnError,
 			}
 		},
@@ -1005,8 +1003,7 @@ func Test_agent_checkGroupRemovable(t *testing.T) {
 			)
 
 			return tcase{
-				GroupID:        g.ID,
-				OrganizationID: org,
+				GroupID: g.ID,
 			}
 		},
 		"Only admin of a document": func(t *testing.T, db *DB) tcase {
@@ -1018,9 +1015,8 @@ func Test_agent_checkGroupRemovable(t *testing.T) {
 			)
 
 			return tcase{
-				GroupID:        g.ID,
-				OrganizationID: org,
-				Err:            group.ErrLastAdmin,
+				GroupID: g.ID,
+				Err:     group.ErrLastAdmin,
 			}
 		},
 		"Only maintainer of a document": func(t *testing.T, db *DB) tcase {
@@ -1032,9 +1028,8 @@ func Test_agent_checkGroupRemovable(t *testing.T) {
 			)
 
 			return tcase{
-				GroupID:        g.ID,
-				OrganizationID: org,
-				Err:            group.ErrLastMaintainer,
+				GroupID: g.ID,
+				Err:     group.ErrLastMaintainer,
 			}
 		},
 		"Admin beside an empty group": func(t *testing.T, db *DB) tcase {
@@ -1049,9 +1044,8 @@ func Test_agent_checkGroupRemovable(t *testing.T) {
 			emptyAccessGroup(t, db, empty.ID)
 
 			return tcase{
-				GroupID:        g.ID,
-				OrganizationID: org,
-				Err:            group.ErrLastAdmin,
+				GroupID: g.ID,
+				Err:     group.ErrLastAdmin,
 			}
 		},
 		"Maintainer beside an empty group": func(t *testing.T, db *DB) tcase {
@@ -1066,9 +1060,8 @@ func Test_agent_checkGroupRemovable(t *testing.T) {
 			emptyAccessGroup(t, db, empty.ID)
 
 			return tcase{
-				GroupID:        g.ID,
-				OrganizationID: org,
-				Err:            group.ErrLastMaintainer,
+				GroupID: g.ID,
+				Err:     group.ErrLastMaintainer,
 			}
 		},
 		"Admin and maintainer beside a group with members": func(t *testing.T, db *DB) tcase {
@@ -1081,8 +1074,7 @@ func Test_agent_checkGroupRemovable(t *testing.T) {
 			)
 
 			return tcase{
-				GroupID:        g.ID,
-				OrganizationID: org,
+				GroupID: g.ID,
 			}
 		},
 		"Only listed maintainer of a document": func(t *testing.T, db *DB) tcase {
@@ -1094,9 +1086,8 @@ func Test_agent_checkGroupRemovable(t *testing.T) {
 			)
 
 			return tcase{
-				GroupID:        g.ID,
-				OrganizationID: org,
-				Err:            group.ErrLastMaintainer,
+				GroupID: g.ID,
+				Err:     group.ErrLastMaintainer,
 			}
 		},
 		"Only listed maintainer leaves": func(t *testing.T, db *DB) tcase {
@@ -1108,10 +1099,9 @@ func Test_agent_checkGroupRemovable(t *testing.T) {
 			)
 
 			return tcase{
-				GroupID:        g.ID,
-				OrganizationID: org,
-				KeptUserIDs:    []string{users[0]},
-				Err:            group.ErrLastMaintainer,
+				GroupID:     g.ID,
+				KeptUserIDs: []string{users[0]},
+				Err:         group.ErrLastMaintainer,
 			}
 		},
 		"Listed maintainer leaves beside one who stays": func(t *testing.T, db *DB) tcase {
@@ -1123,9 +1113,8 @@ func Test_agent_checkGroupRemovable(t *testing.T) {
 			)
 
 			return tcase{
-				GroupID:        g.ID,
-				OrganizationID: org,
-				KeptUserIDs:    []string{users[0]},
+				GroupID:     g.ID,
+				KeptUserIDs: []string{users[0]},
 			}
 		},
 		"Only admin and maintainer that keeps a member": func(t *testing.T, db *DB) tcase {
@@ -1134,9 +1123,8 @@ func Test_agent_checkGroupRemovable(t *testing.T) {
 			prepRules(t, db, org, groupGrant(g.ID, access.RoleAdmin, true))
 
 			return tcase{
-				GroupID:        g.ID,
-				OrganizationID: org,
-				KeptUserIDs:    []string{users[1]},
+				GroupID:     g.ID,
+				KeptUserIDs: []string{users[1]},
 			}
 		},
 		"Listed maintainer beside another group's": func(t *testing.T, db *DB) tcase {
@@ -1150,8 +1138,7 @@ func Test_agent_checkGroupRemovable(t *testing.T) {
 			)
 
 			return tcase{
-				GroupID:        g.ID,
-				OrganizationID: org,
+				GroupID: g.ID,
 			}
 		},
 		"Admin and maintainer beside a member": func(t *testing.T, db *DB) tcase {
@@ -1163,8 +1150,7 @@ func Test_agent_checkGroupRemovable(t *testing.T) {
 			)
 
 			return tcase{
-				GroupID:        g.ID,
-				OrganizationID: org,
+				GroupID: g.ID,
 			}
 		},
 	}
@@ -1193,14 +1179,14 @@ func Test_agent_checkGroupRemovable(t *testing.T) {
 			require.NoError(t, db.sql.Select(&keptIDs, q, args...))
 
 			err := sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
-				return db.checkGroupRemovable(ctx, tx, c.GroupID, c.OrganizationID, keptIDs)
+				return db.checkGroupRemovable(ctx, tx, c.GroupID, keptIDs)
 			})
 			testutil.AssertEqualError(t, c.Err, err)
 		})
 	}
 }
 
-func Test_agent_lockAccessGroup(t *testing.T) {
+func Test_agent_checkAccessGroupExists(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
 		GroupID          xid.ID
@@ -1231,7 +1217,7 @@ func Test_agent_lockAccessGroup(t *testing.T) {
 				Err:            errutil.ErrNotFound,
 			}
 		},
-		"Successful lock": func(t *testing.T, db *DB) tcase {
+		"Group of the organization": func(t *testing.T, db *DB) tcase {
 			org, _ := prepAccessGroupOrganization(t, db, 0)
 			g := prepAccessGroup(t, db, org, "Writers")
 
@@ -1261,16 +1247,8 @@ func Test_agent_lockAccessGroup(t *testing.T) {
 
 			defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
 
-			err = db.lockAccessGroup(ctx, tx, c.GroupID, c.OrganizationID)
+			err = db.checkAccessGroupExists(ctx, tx, c.GroupID, c.OrganizationID)
 			testutil.AssertEqualError(t, c.Err, err)
-
-			if c.Err != nil {
-				assert.NoError(t, tryAccessGroupLock(t, db, c.GroupID, "SHARE"))
-				return
-			}
-
-			assert.Error(t, tryAccessGroupLock(t, db, c.GroupID, "SHARE"))
-			assert.NoError(t, tryAccessGroupLock(t, db, c.GroupID, "KEY SHARE"))
 		})
 	}
 }

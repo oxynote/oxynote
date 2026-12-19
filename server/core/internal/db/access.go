@@ -102,10 +102,9 @@ type ownedRules struct {
 	groupNames map[string]string
 }
 
-// lockOwnedRules locks documents in id order and retrieves the rules each
-// one owns. A document that inherits its rules has empty ones, and one that
-// is gone is left out.
-func (a *agent) lockOwnedRules(ctx context.Context, tx *sqlx.Tx, ids []xid.ID, organizationID string) (ownedRules, error) {
+// fetchOwnedRules retrieves the rules each document owns. A document that
+// inherits its rules has empty ones, and one that is gone is left out.
+func (a *agent) fetchOwnedRules(ctx context.Context, tx *sqlx.Tx, ids []xid.ID, organizationID string) (ownedRules, error) {
 	res := ownedRules{
 		rules:      make(map[xid.ID]access.Rules, len(ids)),
 		groupNames: map[string]string{},
@@ -117,8 +116,6 @@ func (a *agent) lockOwnedRules(ctx context.Context, tx *sqlx.Tx, ids []xid.ID, o
 			"id":                 ids,
 			"fk_organization_id": organizationID,
 		}).
-		OrderBy("id").
-		Suffix("FOR NO KEY UPDATE").
 		MustSql()
 
 	var docs []struct {
@@ -166,7 +163,7 @@ func (a *agent) lockOwnedRules(ctx context.Context, tx *sqlx.Tx, ids []xid.ID, o
 // insertRulesChanges records an entry for each document whose own rules
 // differ from before.
 func (a *agent) insertRulesChanges(ctx context.Context, tx *sqlx.Tx, actor activity.Actor, organizationID string, before ownedRules) error {
-	after, err := a.lockOwnedRules(ctx, tx, slices.Collect(maps.Keys(before.rules)), organizationID)
+	after, err := a.fetchOwnedRules(ctx, tx, slices.Collect(maps.Keys(before.rules)), organizationID)
 	if err != nil {
 		return err
 	}
@@ -491,23 +488,11 @@ func (a *agent) FetchAccessIndex(ctx context.Context, organizationID string) (ac
 // organization. A group without members is no admin or maintainer.
 func (a *agent) ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
-		// the group locks come before the document lock, as in a member
-		// replacement or a group deletion. They also keep the groups'
-		// members fixed until the grants commit.
-		groupIDs := make([]string, 0, len(rules.Grants))
-
-		for _, g := range rules.Grants {
-			if g.Subject.Type == access.SubjectGroup {
-				groupIDs = append(groupIDs, g.Subject.ID)
-			}
-		}
-
-		if err := a.lockAccessGroupsShared(ctx, tx, groupIDs, organizationID); err != nil {
+		if err := a.lockOrganization(ctx, tx, organizationID); err != nil {
 			return err
 		}
 
-		// the lock keeps two replacements from mixing their grants.
-		before, err := a.lockOwnedRules(ctx, tx, []xid.ID{rules.SourceDocumentID}, organizationID)
+		before, err := a.fetchOwnedRules(ctx, tx, []xid.ID{rules.SourceDocumentID}, organizationID)
 		if err != nil {
 			return err
 		}
@@ -544,7 +529,7 @@ func (a *agent) ReplaceDocumentRules(ctx context.Context, actor activity.Actor, 
 			}
 		}
 
-		if err = a.checkGrantHolders(ctx, tx, rules, groupIDs); err != nil {
+		if err = a.checkGrantHolders(ctx, tx, rules); err != nil {
 			return err
 		}
 
@@ -557,6 +542,10 @@ func (a *agent) ReplaceDocumentRules(ctx context.Context, actor activity.Actor, 
 // and the new document inherits too.
 func (a *agent) CopyDocumentRules(ctx context.Context, fromID, documentID xid.ID, organizationID string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		if err := a.lockOrganization(ctx, tx, organizationID); err != nil {
+			return err
+		}
+
 		return a.copyDocumentRules(ctx, tx, fromID, documentID, organizationID)
 	})
 }
@@ -565,13 +554,16 @@ func (a *agent) CopyDocumentRules(ctx context.Context, fromID, documentID xid.ID
 // its nearest ancestor's again. A top-level document must keep its own.
 func (a *agent) ClearDocumentRules(ctx context.Context, actor activity.Actor, documentID xid.ID, organizationID string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		if err := a.lockOrganization(ctx, tx, organizationID); err != nil {
+			return err
+		}
+
 		q, args := a.builder.Select("fk_parent_id").
 			From("documents").
 			Where(sq.Eq{
 				"id":                 documentID,
 				"fk_organization_id": organizationID,
 			}).
-			Suffix("FOR UPDATE").
 			MustSql()
 
 		var parentID null.Value[xid.ID]
@@ -584,7 +576,7 @@ func (a *agent) ClearDocumentRules(ctx context.Context, actor activity.Actor, do
 			return access.ErrTopLevelRules
 		}
 
-		before, err := a.lockOwnedRules(ctx, tx, []xid.ID{documentID}, organizationID)
+		before, err := a.fetchOwnedRules(ctx, tx, []xid.ID{documentID}, organizationID)
 		if err != nil {
 			return err
 		}
@@ -609,33 +601,18 @@ func (a *agent) ClearDocumentRules(ctx context.Context, actor activity.Actor, do
 	})
 }
 
-// lockAccessGroupsShared locks the given access groups of the organization
-// against member changes and deletion, in a fixed order.
-func (a *agent) lockAccessGroupsShared(ctx context.Context, tx *sqlx.Tx, ids []string, organizationID string) error {
-	if len(ids) == 0 {
-		return nil
-	}
-
-	q, args := a.builder.Select("id").
-		From("access_groups").
-		Where(sq.Eq{
-			"id":                 ids,
-			"fk_organization_id": organizationID,
-		}).
-		OrderBy("id").
-		Suffix("FOR SHARE").
-		MustSql()
-
-	_, err := tx.ExecContext(ctx, q, args...)
-
-	return err
-}
-
 // checkGrantHolders returns an error when only access groups without
 // members hold the admin or the maintainer grant of the rules. A group
-// that lists maintainers has members. The given groups are the ones the
-// rules grant.
-func (a *agent) checkGrantHolders(ctx context.Context, tx *sqlx.Tx, rules access.Rules, groupIDs []string) error {
+// that lists maintainers has members.
+func (a *agent) checkGrantHolders(ctx context.Context, tx *sqlx.Tx, rules access.Rules) error {
+	groupIDs := make([]string, 0, len(rules.Grants))
+
+	for _, g := range rules.Grants {
+		if g.Subject.Type == access.SubjectGroup {
+			groupIDs = append(groupIDs, g.Subject.ID)
+		}
+	}
+
 	if len(groupIDs) == 0 {
 		return nil
 	}
@@ -680,6 +657,10 @@ func (a *agent) DeleteMemberAccess(ctx context.Context, actor activity.Actor, or
 	var res access.Departure
 
 	err := sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		if err := a.lockOrganization(ctx, tx, organizationID); err != nil {
+			return err
+		}
+
 		q, args := a.builder.Select("id").
 			From("organization_members").
 			Where(sq.Eq{
@@ -694,29 +675,12 @@ func (a *agent) DeleteMemberAccess(ctx context.Context, actor activity.Actor, or
 			return err
 		}
 
-		// the locks follow the order of a rules replacement: groups, then
-		// documents.
-		q, args = a.builder.Select("id").
-			From("access_groups").
-			Where(a.builder.Select("fk_group_id").
-				From("access_group_members").
-				Where(sq.Eq{"fk_member_id": memberID}).
-				Prefix("id IN (").
-				Suffix(")")).
-			OrderBy("id").
-			Suffix("FOR NO KEY UPDATE").
-			MustSql()
-
-		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
-			return err
-		}
-
 		granted, err := a.fetchMemberDocumentIDs(ctx, tx, memberID, organizationID, sq.Eq{}, true)
 		if err != nil {
 			return err
 		}
 
-		before, err := a.lockOwnedRules(ctx, tx, granted, organizationID)
+		before, err := a.fetchOwnedRules(ctx, tx, granted, organizationID)
 		if err != nil {
 			return err
 		}
@@ -962,23 +926,8 @@ func (a *agent) insertGrantMaintainers(ctx context.Context, tx *sqlx.Tx, documen
 }
 
 // copyDocumentRules gives a document without rules the rules fromID owns.
-// The source row lock keeps a rules change on it from landing between the
-// copies.
 func (a *agent) copyDocumentRules(ctx context.Context, tx *sqlx.Tx, fromID, documentID xid.ID, organizationID string) error {
-	q, args := a.builder.Select("id").
-		From("documents").
-		Where(sq.Eq{
-			"id":                 fromID,
-			"fk_organization_id": organizationID,
-		}).
-		Suffix("FOR SHARE").
-		MustSql()
-
-	if _, err := tx.ExecContext(ctx, q, args...); err != nil {
-		return err
-	}
-
-	q, args = a.builder.Update("documents").
+	q, args := a.builder.Update("documents").
 		Set("everyone_access", sq.Expr("source.everyone_access")).
 		From("documents source").
 		Where(sq.Eq{
