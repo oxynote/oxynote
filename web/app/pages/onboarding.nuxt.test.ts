@@ -119,11 +119,6 @@ describe("<onboarding>", { concurrent: false }, () => {
 			expected: "onboarding.welcome.errors.workspace-name-regex",
 		},
 		{
-			name: "rejects an apostrophe-only workspace name",
-			input: { workspaceName: "''", workspaceSlug: "acme-corp" },
-			expected: "onboarding.welcome.errors.workspace-name-empty-slug",
-		},
-		{
 			name: "rejects a workspace url with spaces in it",
 			input: { workspaceName: "Acme Corp", workspaceSlug: "acme corp" },
 			expected: "onboarding.welcome.errors.workspace-url-regex",

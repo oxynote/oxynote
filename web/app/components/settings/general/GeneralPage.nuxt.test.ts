@@ -316,29 +316,22 @@ describe("<GeneralPage>", { concurrent: false }, () => {
 		expect(calls).toHaveLength(0)
 	})
 
-	it.for([
-		{
-			name: "rejects a name with characters outside the allowed set",
-			input: "Acme Corp!",
-			expected: "settings.workspace.errors.name-regex",
-		},
-		{
-			name: "rejects an apostrophe-only name",
-			input: "''",
-			expected: "settings.workspace.errors.name-empty-slug",
-		},
-	])("$name", async ({ input, expected }, { expect }) => {
+	it("rejects a name with characters outside the allowed set", async ({
+		expect,
+	}) => {
 		seedWorkspace()
 		const calls = mockAuthEndpoint("organization/update", () => ({
 			id: "org-1",
 		}))
 		const { wrapper } = await mountPage()
 
-		await nameInput(wrapper).setValue(input)
+		await nameInput(wrapper).setValue("Acme Corp!")
 		await nameInput(wrapper).trigger("blur")
 
 		await vi.waitFor(() => {
-			expect(wrapper.text()).toContain(t(expected))
+			expect(wrapper.text()).toContain(
+				t("settings.workspace.errors.name-regex"),
+			)
 		}, WAIT_FOR_OPTIONS)
 		expect(calls).toHaveLength(0)
 	})

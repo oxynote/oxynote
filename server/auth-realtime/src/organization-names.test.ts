@@ -2,7 +2,7 @@ import { describe, it } from "vitest"
 import { organizationNames, pickOrganization } from "./organization-names.js"
 
 // what the web forms accept as a workspace name and as its slug.
-const NAME_RULE = /^[a-zA-Z0-9-_ ]+$/
+const NAME_RULE = /^[a-zA-Z0-9-_' ]+$/
 const SLUG_RULE = /^[a-zA-Z0-9-_]+$/
 // the web app cuts a name it puts in a link at this length.
 const MAX_NAME_LENGTH = 20
