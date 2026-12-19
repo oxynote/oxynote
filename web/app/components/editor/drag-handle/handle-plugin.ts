@@ -19,7 +19,7 @@ import {
 	ySyncPluginKey,
 	type ProsemirrorBinding,
 } from "@tiptap/y-tiptap"
-import type * as Y from "yjs"
+import * as Y from "yjs"
 import { Fragment, Slice } from "@tiptap/pm/model"
 import type { HocuspocusProvider } from "@hocuspocus/provider"
 import { findDraggableNodeAtCoords } from "./node-detection.js"
@@ -53,6 +53,12 @@ const findRelativePos = (
 	const ystate = ySyncPluginKey.getState(state) as YSyncPluginState | undefined
 	if (!ystate) {
 		return null
+	}
+
+	// the library maps position 0 to the document start. Anchor it to the
+	// first block instead, so the handle follows that block.
+	if (absolutePos === 0) {
+		return Y.createRelativePositionFromTypeIndex(ystate.type, 0)
 	}
 
 	return absolutePositionToRelativePosition(
