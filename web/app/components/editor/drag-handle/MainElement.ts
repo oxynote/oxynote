@@ -23,6 +23,7 @@ export type DragHandleProps = Omit<
 		pos: number
 		depth: number
 	}) => void
+	onNodeMove?: () => void
 	locked?: boolean
 }
 
@@ -47,6 +48,11 @@ export const DragHandle = defineComponent({
 
 		onNodeChange: {
 			type: Function as PropType<DragHandleProps["onNodeChange"]>,
+			default: null,
+		},
+
+		onNodeMove: {
+			type: Function as PropType<() => void>,
 			default: null,
 		},
 
@@ -89,6 +95,7 @@ export const DragHandle = defineComponent({
 				editor,
 				pluginKey,
 				onNodeChange,
+				onNodeMove,
 				onNodeHold,
 				onNodeLongPress,
 				onNodeHoldEnd,
@@ -104,6 +111,7 @@ export const DragHandle = defineComponent({
 					pluginKey,
 					provider,
 					onNodeChange,
+					onNodeMove,
 					onNodeHold,
 					onNodeLongPress,
 					onNodeHoldEnd,

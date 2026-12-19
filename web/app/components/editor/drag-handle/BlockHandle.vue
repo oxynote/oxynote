@@ -99,6 +99,11 @@ watch([nodeActionMenuOpen, hookMenuOpen], ([nodeOpen, hookOpen]) => {
 	}
 })
 whenever(isScrolling, () => {
+	// the highlight of an open menu follows its block
+	if (nodeActionMenuOpen.value || hookMenuOpen.value) {
+		return
+	}
+
 	removeDragOverlay()
 })
 watch(
@@ -109,12 +114,32 @@ watch(
 )
 
 function handleNodeHover(data: { pos: number; node: Node | null }) {
+	const menuOpen = nodeActionMenuOpen.value || hookMenuOpen.value
+
+	// a closed menu gives focus back to the handle, which highlights the
+	// block again. The handle can then move to another block.
+	if (!menuOpen && data.pos !== hoveredNodePos.value) {
+		removeDragOverlay()
+	}
+
 	if (!data.node) {
+		removeDragOverlay()
 		hoveredNodePos.value = null
 		return
 	}
 
 	hoveredNodePos.value = data.pos
+}
+
+function handleNodeMove() {
+	if (!nodeActionMenuOpen.value && !hookMenuOpen.value) {
+		return
+	}
+
+	const nodeElem = getCurrentNodeEl()
+	if (nodeElem) {
+		createDragOverlay(nodeElem)
+	}
 }
 
 function getCurrentNodeEl(): HTMLElement | null {
@@ -205,6 +230,7 @@ function dragEnd() {
 		:on-drag-cancel="dragEnd"
 		class="z-drag-handle pr-1 transition-[opacity,visibility] duration-100 lg:pr-1.5 [@media(hover:none)]:pointer-events-none! [@media(hover:none)]:opacity-0!"
 		@node-change="handleNodeHover"
+		@node-move="handleNodeMove"
 		@node-hold="highlightHeldNode"
 		@node-long-press="nodeActionMenuOpen = true"
 		@node-hold-end="removeDragOverlay"

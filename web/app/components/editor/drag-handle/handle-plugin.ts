@@ -1,6 +1,7 @@
 import {
 	type ComputePositionConfig,
 	type VirtualElement,
+	autoUpdate,
 	computePosition,
 } from "@floating-ui/dom"
 import type { Editor } from "@tiptap/core"
@@ -312,6 +313,8 @@ export interface DragHandlePluginProps {
 		pos: number
 		depth: number
 	}) => void
+	// a locked handle moved along with its node
+	onNodeMove?: () => void
 	// a touch hold began on a node
 	onNodeHold?: () => void
 	// the hold ended in place, which opens the node's menu
@@ -345,6 +348,7 @@ export const DragHandlePlugin = ({
 	provider,
 	getReferencedVirtualElement,
 	onNodeChange,
+	onNodeMove,
 	onNodeHold,
 	onNodeLongPress,
 	onNodeHoldEnd,
@@ -358,6 +362,8 @@ export const DragHandlePlugin = ({
 	let currentNodePos = -1
 	let currentNodeRelPos: Y.RelativePosition | null = null // needed for yjs mapping
 	let pendingPositionNotification = false
+	let followedElem: HTMLElement | null = null
+	let stopFollowing: (() => void) | null = null
 	let animationFrameId: number | null = null
 	let pendingMouseCoords: { x: number; y: number } | null = null
 	// the editor sees no mouse events while a modal menu is up, so the
@@ -441,6 +447,52 @@ export const DragHandlePlugin = ({
 				left: `${val.x + config.xOffset}px`,
 				top: `${val.y + config.yOffset}px`,
 			})
+		})
+	}
+
+	// findTrackedPos returns where the tracked node sits after a remote
+	// change, or -1 when it is gone. A split can put the node's content and
+	// uid into a new yjs element, and after a deletion the relative position
+	// lands on the next node. So the uid decides which node is the right one.
+	function findTrackedPos(state: EditorState): number {
+		const pos = findAbsolutePos(state, currentNodeRelPos)
+		const uid = currentNode?.attrs.uid as string | null | undefined
+		if (!uid || (pos !== -1 && state.doc.nodeAt(pos)?.attrs.uid === uid)) {
+			return pos
+		}
+
+		let found = -1
+		state.doc.descendants((node, nodePos) => {
+			if (found === -1 && node.attrs.uid === uid) {
+				found = nodePos
+			}
+
+			return found === -1
+		})
+
+		if (found !== -1) {
+			currentNodeRelPos = findRelativePos(state, found)
+		}
+
+		return found
+	}
+
+	function unfollowNode() {
+		stopFollowing?.()
+		stopFollowing = null
+		followedElem = null
+	}
+
+	// followNode keeps a locked handle next to its node while the page
+	// moves around it. A block above can also grow without a document
+	// change, for example when its image loads.
+	function followNode(nodeElem: HTMLElement) {
+		unfollowNode()
+
+		followedElem = nodeElem
+		stopFollowing = autoUpdate(nodeElem, element, () => {
+			void repositionDragHandle(nodeElem, currentNodePos)
+			onNodeMove?.()
 		})
 	}
 
@@ -697,9 +749,9 @@ export const DragHandlePlugin = ({
 							// For remote Y.js changes, use relative positions to track the node.
 							// Don't use ProseMirror's mapping as it may incorrectly report
 							// the position as deleted during Y.js conflict resolution.
-							const newPos = findAbsolutePos(state, currentNodeRelPos)
+							const newPos = findTrackedPos(state)
 
-							// if relative position couldn't be resolved, the node was truly deleted
+							// if the node is nowhere in the document, it was truly deleted
 							if (newPos === -1) {
 								hideHandle()
 								currentNode = null
@@ -868,7 +920,8 @@ export const DragHandlePlugin = ({
 						// notify after apply so editor.state holds the updated
 						// document, and even while locked so an open block menu
 						// keeps the block's new position
-						if (pendingPositionNotification) {
+						const shifted = pendingPositionNotification
+						if (shifted) {
 							pendingPositionNotification = false
 
 							onNodeChange?.({
@@ -881,8 +934,19 @@ export const DragHandlePlugin = ({
 
 						if (locked) {
 							element.draggable = false
+
+							const nodeElem =
+								currentNodePos === -1 ? null : view.nodeDOM(currentNodePos)
+							if (!(nodeElem instanceof HTMLElement)) {
+								unfollowNode()
+							} else if (shifted || nodeElem !== followedElem) {
+								followNode(nodeElem)
+							}
+
 							return // don't reposition to another node while menu is open/closing
 						}
+
+						unfollowNode()
 
 						if (view.state.doc.eq(oldState.doc) || currentNodePos === -1) {
 							return
@@ -910,6 +974,7 @@ export const DragHandlePlugin = ({
 					},
 					destroy() {
 						stopLongPress()
+						unfollowNode()
 
 						if (touchDrag) {
 							touchDrag.cancel()
