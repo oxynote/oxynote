@@ -218,11 +218,13 @@ export function redirectToLogin(
 	},
 ) {
 	return nuxtApp.runWithContext(async () => {
+		const next = useSignedOut().value ? undefined : currentPath
+
 		return navigateTo(
 			{
 				name: "login",
 				query: {
-					next: currentPath ? encodeURIComponent(currentPath) : undefined,
+					next: next ? encodeURIComponent(next) : undefined,
 				},
 			},
 			{ replace },

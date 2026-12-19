@@ -1,6 +1,7 @@
 import { mockNuxtImport } from "@nuxt/test-utils/runtime"
 import { beforeAll, beforeEach, describe, it, vi } from "vitest"
 import type { RouteLocationNormalized } from "vue-router"
+import { runInApp } from "~/composables/api/test-helpers"
 import redirectMiddleware from "./01.redirect.global"
 
 const { navigateToMock, useAuthSessionMock, useDocumentAPIMock } = vi.hoisted(
@@ -265,6 +266,28 @@ describe("01.redirect.global", { concurrent: false }, () => {
 				{ name: "login", query: { next: undefined } },
 				{ replace: true },
 			)
+		})
+
+		it.for([
+			{
+				name: "forgets the sign-out once there is a session",
+				input: { activeOrganizationId: "org1" },
+				expected: false,
+			},
+			{
+				name: "remembers the sign-out while there is no session",
+				input: undefined,
+				expected: true,
+			},
+		])("$name", async ({ input, expected }, { expect }) => {
+			arrange({ session: input })
+			const signedOut = runInApp(() => useSignedOut())
+			signedOut.value = true
+			await redirectMiddleware(route({}), route({}))
+
+			expect(signedOut.value).toBe(expected)
+
+			signedOut.value = false
 		})
 
 		it("lets a signed-out visitor view auth pages", async ({ expect }) => {
