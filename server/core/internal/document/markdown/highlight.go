@@ -60,7 +60,7 @@ func (highlightParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) as
 		return nil
 	}
 
-	spanEnd := highlightSpanEnd(line)
+	spanEnd := highlightSpanEnd(block)
 	if spanEnd < 0 {
 		return nil
 	}
@@ -71,22 +71,34 @@ func (highlightParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) as
 }
 
 // highlightSpanEnd returns the offset just past the == that closes the
-// highlight that opens at the start of line, or -1 when line holds no
-// such span. Code spans are skipped, so a == inside one is not a
-// closer. An unmatched backtick is literal text.
-func highlightSpanEnd(line []byte) int {
+// highlight that opens at the start of the block's current line, or -1
+// when the block holds no such span on that line. Code spans are
+// skipped, so a == inside one is not a closer. A code span that
+// continues on a later line makes the highlight unclosable.
+func highlightSpanEnd(block text.Reader) int {
+	line, _ := block.PeekLine()
+
 	i := len(_highlightMarker)
 
 	for i+1 < len(line) {
 		switch {
+		case line[i] == '\\' && (line[i+1] == '`' || line[i+1] == '\\'):
+			i += 2
 		case line[i] == '`':
-			j := bytes.IndexByte(line[i+1:], '`')
+			n := codeSpanRunLen(line, i)
+			j := findCodeSpanCloser(line, i+n, n)
+
 			if j < 0 {
-				i++
+				if hasCodeSpanLater(block, n) {
+					return -1
+				}
+
+				i += n
+
 				continue
 			}
 
-			i += j + len(_highlightMarker)
+			i = j + n
 		case line[i] == '=' && line[i+1] == '=':
 			return i + len(_highlightMarker)
 		default:
@@ -95,6 +107,62 @@ func highlightSpanEnd(line []byte) int {
 	}
 
 	return -1
+}
+
+// codeSpanRunLen counts the backticks that start a code span run at i.
+func codeSpanRunLen(line []byte, i int) int {
+	n := 0
+	for i+n < len(line) && line[i+n] == '`' {
+		n++
+	}
+
+	return n
+}
+
+// findCodeSpanCloser finds the start of a maximal run of n backticks
+// at or after from, or -1 when the line holds no such run.
+func findCodeSpanCloser(line []byte, from, n int) int {
+	for i := from; i < len(line); {
+		switch {
+		case line[i] == '\\' && i+1 < len(line) && (line[i+1] == '`' || line[i+1] == '\\'):
+			i += 2
+		case line[i] == '`':
+			j := i
+			for j < len(line) && line[j] == '`' {
+				j++
+			}
+
+			if j-i == n {
+				return i
+			}
+
+			i = j
+		default:
+			i++
+		}
+	}
+
+	return -1
+}
+
+// hasCodeSpanLater reports whether a run of n backticks opens a code
+// span whose closer is on a later line.
+func hasCodeSpanLater(block text.Reader, n int) bool {
+	line, seg := block.Position()
+	defer block.SetPosition(line, seg)
+
+	for {
+		block.AdvanceLine()
+
+		curLine, _ := block.PeekLine()
+		if curLine == nil {
+			return false
+		}
+
+		if findCodeSpanCloser(curLine, 0, n) >= 0 {
+			return true
+		}
+	}
 }
 
 // highlights adds the highlight parser to goldmark.
