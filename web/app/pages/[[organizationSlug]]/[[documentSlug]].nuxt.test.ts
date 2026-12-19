@@ -659,11 +659,12 @@ describe("<document-editor>", { concurrent: false }, () => {
 				const wrapper = await mountPage()
 				wrapper.unmount()
 
-				expect(subscribe.mock.calls.map(([topic]) => topic)).toEqual([
+				expect(subscribe).toHaveBeenCalledTimes(1)
+				expect(subscribe).toHaveBeenCalledWith(
 					makeWsDocumentMetadataChangeTopic(DOC_ID),
-					makeWsDocumentBranchesChangeTopic(DOC_ID),
-				])
-				expect(unsubscribe).toHaveBeenCalledTimes(2)
+					expect.any(Function),
+				)
+				expect(unsubscribe).toHaveBeenCalledTimes(1)
 			})
 
 			it("hands the header who created and changed the branch", async ({
@@ -744,6 +745,62 @@ describe("<document-editor>", { concurrent: false }, () => {
 
 			it.for([
 				{
+					name: "fetches the branch list again when it misses the branch",
+					input: { branchId: DRAFT_BRANCH_ID, protected: false },
+				},
+				{
+					name: "fetches the branch list again when the protection changed",
+					input: { branchId: DEFAULT_BRANCH_ID, protected: true },
+				},
+			])("$name", async ({ input }, { expect }) => {
+				const { subscribe } = stubWebSocket()
+				seedWorkspace()
+				arrangeRoute()
+				const reads = mockEndpoint(
+					"GET",
+					`/api/documents/${DOC_ID}/branches`,
+					() => twoBranches(),
+				)
+				await mountPage()
+				publishMetadata(subscribe, {
+					...input,
+					documentName: "Intro",
+					createdAt: "2026-01-01T10:00:00Z",
+				})
+				await settleMutations()
+
+				expect(reads).toHaveLength(1)
+				expect(useEditorStore().preloadedBranchIds).toEqual([
+					DEFAULT_BRANCH_ID,
+					DRAFT_BRANCH_ID,
+				])
+			})
+
+			it("keeps the branch list when it already matches", async ({
+				expect,
+			}) => {
+				const { subscribe } = stubWebSocket()
+				seedWorkspace()
+				arrangeRoute()
+				const reads = mockEndpoint(
+					"GET",
+					`/api/documents/${DOC_ID}/branches`,
+					() => twoBranches(),
+				)
+				await mountPage()
+				publishMetadata(subscribe, {
+					branchId: DEFAULT_BRANCH_ID,
+					protected: false,
+					documentName: "Intro",
+					createdAt: "2026-01-01T10:00:00Z",
+				})
+				await settleMutations()
+
+				expect(reads).toHaveLength(0)
+			})
+
+			it.for([
+				{
 					name: "leaves the document unprotected when another branch is protected",
 					input: { branchId: DRAFT_BRANCH_ID, protected: true },
 				},
@@ -768,29 +825,6 @@ describe("<document-editor>", { concurrent: false }, () => {
 			})
 		},
 	)
-
-	describe("when the document's branches change", { concurrent: false }, () => {
-		it("fetches the branch list again when someone changes it", async ({
-			expect,
-		}) => {
-			const { subscribe } = stubWebSocket()
-			seedWorkspace()
-			arrangeRoute()
-			mockEndpoint("GET", `/api/documents/${DOC_ID}/branches`, () =>
-				twoBranches(),
-			)
-			await mountPage()
-			expect(useEditorStore().preloadedBranchIds).toEqual([DEFAULT_BRANCH_ID])
-
-			publish(subscribe, makeWsDocumentBranchesChangeTopic(DOC_ID), {})
-			await settleMutations()
-
-			expect(useEditorStore().preloadedBranchIds).toEqual([
-				DEFAULT_BRANCH_ID,
-				DRAFT_BRANCH_ID,
-			])
-		})
-	})
 
 	describe(
 		"when the sidebar opens a panel or modal",
@@ -1885,24 +1919,16 @@ function stubWebSocket() {
 	return { subscribe, unsubscribe }
 }
 
-function publish(
-	subscribe: ReturnType<typeof stubWebSocket>["subscribe"],
-	topic: string,
-	payload: object,
-) {
-	const listener = subscribe.mock.calls.find(([name]) => name === topic)?.[1]
-	if (!listener) {
-		throw new Error(`the page did not subscribe to ${topic}`)
-	}
-
-	listener(payload)
-}
-
 function publishMetadata(
 	subscribe: ReturnType<typeof stubWebSocket>["subscribe"],
 	payload: WSDocumentMetadataPayload,
 ) {
-	publish(subscribe, makeWsDocumentMetadataChangeTopic(DOC_ID), payload)
+	const listener = subscribe.mock.calls[0]?.[1]
+	if (!listener) {
+		throw new Error("the page subscribed to no metadata changes")
+	}
+
+	listener(payload)
 }
 
 function mountPage() {

@@ -61,7 +61,7 @@ func (p *fakePublisher) PublishNotifications(organizationID string, nc notificat
 
 // callbackCounts tracks how many times each ws change callback fired.
 type callbackCounts struct {
-	tree, metadata, reviewers, branches int
+	tree, metadata, reviewers int
 }
 
 // newTestHandler builds a Handler with all ws change callbacks counting
@@ -82,7 +82,6 @@ func newTestHandler(db DB, pub *fakePublisher) (*Handler, *callbackCounts) {
 	hdl.tree.changeCallback = func(string) { cnt.tree++ }
 	hdl.metadata.changeCallback = func(string, documentCore.Document) { cnt.metadata++ }
 	hdl.reviewers.changeCallback = func(string, xid.ID) { cnt.reviewers++ }
-	hdl.branches.changeCallback = func(string, xid.ID) { cnt.branches++ }
 
 	return hdl, cnt
 }

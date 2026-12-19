@@ -59,10 +59,6 @@ type Handler struct {
 	reviewers struct {
 		changeCallback func(organizationID string, documentID xid.ID)
 	}
-
-	branches struct {
-		changeCallback func(organizationID string, documentID xid.ID)
-	}
 }
 
 // NewHandler creates a new handler instance with the provided logger and database.

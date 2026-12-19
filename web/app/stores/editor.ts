@@ -85,6 +85,10 @@ export const useEditorStore = defineStore("editor", () => {
 			// when switching between branches), but do clear the diff data
 			// since that is specific to the active branch
 			setReviewableDiffActive(false)
+			// a block keeps its uid on every branch, so an open modal would
+			// go on to edit the other branch's block
+			activeMetricBlockConfig.value = null
+			activeLogBlockConfig.value = null
 		}
 
 		activeBranchId.value = id

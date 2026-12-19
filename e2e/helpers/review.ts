@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test"
 import { contentEditor, diffEditor, waitForEditor } from "./editor"
 import { t } from "./i18n"
+import { visit } from "./page"
 
 // the two branches a reviewable page carries. They are the branch names
 // the product itself stores — core seeds "main" and the review workflow
@@ -25,9 +26,15 @@ export function branchSwitcher(page: Page): Locator {
 
 // makeReviewable turns the open page into a reviewable one through the
 // navbar options menu, which creates the draft branch and protects main.
-// makeReviewable enables the review workflow from the navbar menu and
-// waits for the branch switcher that appears once the draft exists.
+// Protecting main drops the page's connection, and text typed before it is
+// back reaches the server late. So the page reloads, which connects anew.
 export async function makeReviewable(page: Page): Promise<void> {
+	const mainProtected = page.waitForResponse(
+		(response) =>
+			response.request().method() === "PUT" &&
+			response.url().includes("/branches/"),
+	)
+
 	await page
 		.getByRole("button", { name: t("editor.navbar.open-document-options") })
 		.click()
@@ -43,6 +50,11 @@ export async function makeReviewable(page: Page): Promise<void> {
 	await expect(branchSwitcher(page)).toContainText(branchLabel("main"), {
 		timeout: 15_000,
 	})
+	await mainProtected
+
+	await visit(page, page.url())
+	await waitForEditor(page)
+	await expect(branchSwitcher(page)).toContainText(branchLabel("main"))
 }
 
 // disableReview turns the review workflow off from the navbar menu, which

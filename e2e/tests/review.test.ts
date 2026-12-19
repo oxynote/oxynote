@@ -300,18 +300,8 @@ test.describe("review workflow", () => {
 		const url = page.url()
 		await contentEditor(page).click()
 		await page.keyboard.type("Base text")
-		const mainProtected = page.waitForResponse(
-			(response) =>
-				response.request().method() === "PUT" &&
-				response.url().includes("/branches/"),
-		)
 		await makeReviewable(page)
-		await mainProtected
 		await switchToBranch(page, "draft")
-		// protecting main drops the page's connection, and text typed before
-		// it is back would reach the server too late. A reload connects anew.
-		await visit(page, page.url())
-		await waitForEditor(page)
 		await expect.poll(() => editorText(contentEditor(page))).toBe("Base text")
 		await contentEditor(page).click()
 		await page.keyboard.press("End")

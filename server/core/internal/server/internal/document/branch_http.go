@@ -95,8 +95,6 @@ func (h *Handler) UpdateDocumentBranch(w http.ResponseWriter, r *http.Request) {
 		h.metadata.changeCallback(session.ActiveOrganizationID, ndoc)
 	}
 
-	h.notifyBranchesChange(session.ActiveOrganizationID, ndoc.ID)
-
 	httpserver.Respond(
 		h.log,
 		w,
@@ -557,7 +555,6 @@ func (h *Handler) CreateDocumentBranch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.hookMan.SetUpBranch(r.Context(), newDoc.BranchID, session.ActiveOrganizationID)
-	h.notifyBranchesChange(session.ActiveOrganizationID, newDoc.ID)
 
 	httpserver.Respond(
 		h.log,
@@ -624,8 +621,6 @@ func (h *Handler) DeleteDocumentBranch(w http.ResponseWriter, r *http.Request) {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
-
-	h.notifyBranchesChange(session.ActiveOrganizationID, branchDoc.ID)
 
 	httpserver.Respond(
 		h.log,

@@ -126,7 +126,6 @@ const { isAssistantEnabled } = useCapabilitiesAPI()
 const wsState = useWebSocketStateStore()
 const sidebarOpen = useSidebarOpenState()
 let unsubWsDocMetadataChange: (() => void) | null | undefined = null
-let unsubWsDocBranchesChange: (() => void) | null | undefined = null
 
 // we use this to track whether all sections have loaded their initial data
 // (only applies to data that is loaded immediately after page load)
@@ -230,7 +229,6 @@ useHead({
 
 onUnmounted(() => {
 	unsubWsDocMetadataChange?.()
-	unsubWsDocBranchesChange?.()
 })
 
 watch(fetchDocumentTree.state, (newV) => {
@@ -437,7 +435,6 @@ if (import.meta.client) {
 			}
 
 			unsubWsDocMetadataChange?.()
-			unsubWsDocBranchesChange?.()
 			if (!newId) {
 				return
 			}
@@ -448,6 +445,16 @@ if (import.meta.client) {
 					const payload = rawPayload as WSDocumentMetadataPayload
 
 					updateDocumentTreeBranchProtected(payload.branchId, payload.protected)
+
+					// turning review on or off always changes main's protection.
+					// So an unknown branch or a new protection means the list is
+					// stale.
+					const branches = fetchBranches.state.value.data
+					const branch = branches?.find((b) => b.branchId === payload.branchId)
+
+					if (branches && branch?.protected !== payload.protected) {
+						void fetchBranches.refetch()
+					}
 
 					const branchTimestamp: DocumentTimestamps[string] = {
 						created: {
@@ -490,12 +497,6 @@ if (import.meta.client) {
 						...timestamps.value,
 						[payload.branchId]: branchTimestamp,
 					}
-				},
-			)
-			unsubWsDocBranchesChange = wsState.state?.subscribe(
-				makeWsDocumentBranchesChangeTopic(newId),
-				() => {
-					void fetchBranches.refetch()
 				},
 			)
 		},

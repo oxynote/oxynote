@@ -218,6 +218,19 @@ describe("useEditorStore", () => {
 			expect(store.activeBranchId).toBe("branch1")
 		})
 
+		it("closes the block config modals when the branch changes", ({
+			expect,
+		}) => {
+			const store = makeActiveStore()
+			store.activateMetricBlockConfig("block1")
+			store.activateLogBlockConfig("block1")
+
+			store.updateActiveBranchId("branch2")
+
+			expect(store.activeMetricBlockConfig).toBeNull()
+			expect(store.activeLogBlockConfig).toBeNull()
+		})
+
 		it("deactivates the reviewable diff when the branch changes", ({
 			expect,
 		}) => {

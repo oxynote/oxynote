@@ -158,8 +158,8 @@ describe("<LogConfigBaseModal>", { concurrent: false }, () => {
 	})
 
 	it("shows no settings without an active branch", async ({ expect }) => {
-		activateBlock()
 		useEditorStore().updateActiveBranchId(null)
+		useEditorStore().activateLogBlockConfig(BLOCK_UID)
 		const wrapper = await mountModal()
 
 		expect(dialog()).not.toBeNull()

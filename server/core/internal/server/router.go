@@ -72,12 +72,6 @@ func (s *Server) wsRouter() *wsserver.Router {
 		},
 	)
 
-	binderFn("change@documents.{documentId}.branches",
-		func(tpc wsserver.Topic) {
-			s.handlers.document.BindBranchesChange(tpc)
-		},
-	)
-
 	binderFn("change@documents.{documentId}.reviewers",
 		func(tpc wsserver.Topic) {
 			s.handlers.document.BindReviewersChange(tpc)
