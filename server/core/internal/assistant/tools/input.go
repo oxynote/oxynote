@@ -1860,7 +1860,6 @@ type HookDB interface {
 //
 //go:generate ../../../scripts/codegen/mock -t internal Tx tx
 type Tx interface {
-	sqlutil.Tx
 	access.Tx
 	DocumentTx
 

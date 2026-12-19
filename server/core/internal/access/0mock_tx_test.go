@@ -24,6 +24,9 @@ var _ Tx = &TxMock{}
 //			CanManageResourceFunc: func(ctx context.Context, resource Resource, userID string, organizationID string) (bool, error) {
 //				panic("mock out the CanManageResource method")
 //			},
+//			CommitFunc: func() error {
+//				panic("mock out the Commit method")
+//			},
 //			FetchAccessIndexFunc: func(ctx context.Context, organizationID string) (Index, error) {
 //				panic("mock out the FetchAccessIndex method")
 //			},
@@ -42,6 +45,9 @@ var _ Tx = &TxMock{}
 //			LockOrganizationFunc: func(ctx context.Context, organizationID string) error {
 //				panic("mock out the LockOrganization method")
 //			},
+//			RollbackFunc: func() error {
+//				panic("mock out the Rollback method")
+//			},
 //		}
 //
 //		// use mockedTx in code that requires Tx
@@ -51,6 +57,9 @@ var _ Tx = &TxMock{}
 type TxMock struct {
 	// CanManageResourceFunc mocks the CanManageResource method.
 	CanManageResourceFunc func(ctx context.Context, resource Resource, userID string, organizationID string) (bool, error)
+
+	// CommitFunc mocks the Commit method.
+	CommitFunc func() error
 
 	// FetchAccessIndexFunc mocks the FetchAccessIndex method.
 	FetchAccessIndexFunc func(ctx context.Context, organizationID string) (Index, error)
@@ -70,6 +79,9 @@ type TxMock struct {
 	// LockOrganizationFunc mocks the LockOrganization method.
 	LockOrganizationFunc func(ctx context.Context, organizationID string) error
 
+	// RollbackFunc mocks the Rollback method.
+	RollbackFunc func() error
+
 	// calls tracks calls to the methods.
 	calls struct {
 		// CanManageResource holds details about calls to the CanManageResource method.
@@ -82,6 +94,9 @@ type TxMock struct {
 			UserID string
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
+		}
+		// Commit holds details about calls to the Commit method.
+		Commit []struct {
 		}
 		// FetchAccessIndex holds details about calls to the FetchAccessIndex method.
 		FetchAccessIndex []struct {
@@ -133,14 +148,19 @@ type TxMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
+		// Rollback holds details about calls to the Rollback method.
+		Rollback []struct {
+		}
 	}
 	lockCanManageResource           sync.RWMutex
+	lockCommit                      sync.RWMutex
 	lockFetchAccessIndex            sync.RWMutex
 	lockFetchDocumentRules          sync.RWMutex
 	lockFetchOrganizationMemberRole sync.RWMutex
 	lockFetchSubtreeAccess          sync.RWMutex
 	lockFetchUserAccessGroupIDs     sync.RWMutex
 	lockLockOrganization            sync.RWMutex
+	lockRollback                    sync.RWMutex
 }
 
 // CanManageResource calls CanManageResourceFunc.
@@ -188,6 +208,36 @@ func (mock *TxMock) CanManageResourceCalls() []struct {
 	mock.lockCanManageResource.RLock()
 	calls = mock.calls.CanManageResource
 	mock.lockCanManageResource.RUnlock()
+	return calls
+}
+
+// Commit calls CommitFunc.
+func (mock *TxMock) Commit() error {
+	callInfo := struct {
+	}{}
+	mock.lockCommit.Lock()
+	mock.calls.Commit = append(mock.calls.Commit, callInfo)
+	mock.lockCommit.Unlock()
+	if mock.CommitFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.CommitFunc()
+}
+
+// CommitCalls gets all the calls that were made to Commit.
+// Check the length with:
+//
+//	len(mockedTx.CommitCalls())
+func (mock *TxMock) CommitCalls() []struct {
+} {
+	var calls []struct {
+	}
+	mock.lockCommit.RLock()
+	calls = mock.calls.Commit
+	mock.lockCommit.RUnlock()
 	return calls
 }
 
@@ -443,5 +493,35 @@ func (mock *TxMock) LockOrganizationCalls() []struct {
 	mock.lockLockOrganization.RLock()
 	calls = mock.calls.LockOrganization
 	mock.lockLockOrganization.RUnlock()
+	return calls
+}
+
+// Rollback calls RollbackFunc.
+func (mock *TxMock) Rollback() error {
+	callInfo := struct {
+	}{}
+	mock.lockRollback.Lock()
+	mock.calls.Rollback = append(mock.calls.Rollback, callInfo)
+	mock.lockRollback.Unlock()
+	if mock.RollbackFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.RollbackFunc()
+}
+
+// RollbackCalls gets all the calls that were made to Rollback.
+// Check the length with:
+//
+//	len(mockedTx.RollbackCalls())
+func (mock *TxMock) RollbackCalls() []struct {
+} {
+	var calls []struct {
+	}
+	mock.lockRollback.RLock()
+	calls = mock.calls.Rollback
+	mock.lockRollback.RUnlock()
 	return calls
 }

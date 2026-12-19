@@ -7,6 +7,7 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
+	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
 )
 
@@ -273,6 +274,7 @@ type DB interface {
 //
 //go:generate ../../scripts/codegen/mock -t internal Tx tx
 type Tx interface {
+	sqlutil.Tx
 	DB
 
 	// LockOrganization should keep the organization's document tree and

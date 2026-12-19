@@ -1265,11 +1265,10 @@ type DB interface {
 	DBAgent
 }
 
-// Tx is an interface that combines sqlutil.Tx and DBAgent.
+// Tx is an interface that combines access.Tx and DBAgent.
 //
 //go:generate ../../../../scripts/codegen/mock -t internal Tx tx
 type Tx interface {
-	sqlutil.Tx
 	DBAgent
 	access.Tx
 }

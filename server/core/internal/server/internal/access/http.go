@@ -367,7 +367,6 @@ type DB interface {
 //
 //go:generate ../../../../scripts/codegen/mock -t internal Tx tx
 type Tx interface {
-	sqlutil.Tx
 	accessCore.Tx
 
 	// ReplaceDocumentRules should give a document the rules it owns.
