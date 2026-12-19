@@ -47,6 +47,7 @@ const processedActiveBranchHooks = computed(() => {
 	return props.activeBranchHooks ?? []
 })
 const hoveredNodePos = ref<number | null>(null)
+let hoveredNodeUid: string | null = null
 const hoveredMetadata = computed(() => {
 	if (hoveredNodePos.value == null) {
 		return null
@@ -120,21 +121,28 @@ watch(
 )
 
 function handleNodeHover(data: { pos: number; node: Node | null }) {
-	const menuOpen = nodeActionMenuOpen.value || hookMenuOpen.value
-
-	// a closed menu gives focus back to the handle, which highlights the
-	// block again. The handle can then move to another block.
-	if (!menuOpen && data.pos !== hoveredNodePos.value) {
-		removeDragOverlay()
-	}
+	const uid = (data.node?.attrs.uid as string | null | undefined) ?? null
+	const sameNode = uid !== null && uid === hoveredNodeUid
+	hoveredNodeUid = uid
+	hoveredNodePos.value = data.node ? data.pos : null
 
 	if (!data.node) {
 		removeDragOverlay()
-		hoveredNodePos.value = null
 		return
 	}
 
-	hoveredNodePos.value = data.pos
+	// the highlight of an open menu follows its block in handleNodeMove
+	if (nodeActionMenuOpen.value || hookMenuOpen.value) {
+		return
+	}
+
+	// an edit above gives the same block a new position, so only another
+	// block ends the highlight
+	if (!sameNode) {
+		removeDragOverlay()
+	} else if (hoveringDrag.value) {
+		highlightHeldNode()
+	}
 }
 
 function handleNodeMove() {

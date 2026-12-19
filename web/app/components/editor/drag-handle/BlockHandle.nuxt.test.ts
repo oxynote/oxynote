@@ -83,7 +83,7 @@ function mountHandle(props: Record<string, unknown> = {}) {
 function hoverNode(
 	wrapper: VueWrapper,
 	pos: number,
-	node: unknown = { type: { name: "paragraph" } },
+	node: unknown = { type: { name: "paragraph" }, attrs: { uid: "block-1" } },
 ) {
 	const onNodeChange = wrapper
 		.findComponent(DragHandle)
@@ -292,6 +292,38 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		hoverNode(wrapper, 10)
 		await handleRoot(wrapper).trigger("focusin")
 		expect(dragOverlays()).toHaveLength(1)
+
+		hoverNode(wrapper, 20, {
+			type: { name: "paragraph" },
+			attrs: { uid: "block-2" },
+		})
+
+		expect(dragOverlays()).toHaveLength(0)
+	})
+
+	it("keeps the highlight on the hovered block when an edit above shifts it", async ({
+		expect,
+	}) => {
+		const { editor } = makeHandleEditor()
+		const wrapper = await mountHandle({ editor })
+		hoverNode(wrapper, 10)
+		await handleRoot(wrapper).trigger("mouseenter")
+		const blockElem = editor.view.nodeDOM(20) as HTMLElement
+		vi.spyOn(blockElem, "getBoundingClientRect").mockReturnValue(
+			new DOMRect(50, 300, 200, 20),
+		)
+
+		hoverNode(wrapper, 20)
+
+		expect(dragOverlays()).toHaveLength(1)
+		expect((dragOverlays()[0] as HTMLElement).style.top).toBe("295px")
+	})
+
+	it("shows no highlight for a shifted block the pointer is not on", async ({
+		expect,
+	}) => {
+		const wrapper = await mountHandle()
+		hoverNode(wrapper, 10)
 
 		hoverNode(wrapper, 20)
 
