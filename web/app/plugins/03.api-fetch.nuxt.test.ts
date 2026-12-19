@@ -2,6 +2,7 @@ import { mockNuxtImport } from "@nuxt/test-utils/runtime"
 import { flushPromises } from "@vue/test-utils"
 import { beforeEach, describe, it, vi } from "vitest"
 import { t } from "~/components/test-helpers"
+import { runInApp } from "~/composables/api/test-helpers"
 import plugin, {
 	redirectToDocId,
 	redirectToFirst,
@@ -392,6 +393,19 @@ describe("redirectToLogin", { concurrent: false }, () => {
 		expect(runWithContext).toHaveBeenCalledTimes(1)
 		expect(navigateToMock).toHaveBeenCalledExactlyOnceWith(
 			{ name: "login", query: { next: encodeURIComponent("/docs/a b") } },
+			{ replace: true },
+		)
+	})
+
+	it("omits the next param after a sign-out", async ({ expect }) => {
+		const signedOut = runInApp(() => useSignedOut())
+		signedOut.value = true
+		const { nuxtApp } = nuxtAppStub()
+		await redirectToLogin("/docs/a b", true, nuxtApp)
+		signedOut.value = false
+
+		expect(navigateToMock).toHaveBeenCalledExactlyOnceWith(
+			{ name: "login", query: { next: undefined } },
 			{ replace: true },
 		)
 	})

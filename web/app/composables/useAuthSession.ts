@@ -12,6 +12,7 @@ export default function () {
 	const { $authClient } = nuxtApp
 	const queryCache = useQueryCache()
 	const { reset: resetEditor } = useEditorStore()
+	const signedOut = useSignedOut()
 
 	// `$host` is typed as optional because web builds don't have it. In
 	// desktop builds the preload always exposes it; a missing bridge here is
@@ -132,6 +133,10 @@ export default function () {
 	}
 
 	async function safeSignOut() {
+		// set before the request, because the open page can get a 401 as soon
+		// as the server has dropped the session.
+		signedOut.value = true
+
 		if (__DESKTOP_BUILD__) {
 			// window.signOut clears main's electron-store session; renderer
 			// query cache is still cleared below.
@@ -144,8 +149,14 @@ export default function () {
 			: await $authClient.signOut()
 
 		if (res.error) {
+			signedOut.value = false
+
 			return res
 		}
+
+		// a navigation during the request still saw the old session, and that
+		// cleared the mark.
+		signedOut.value = true
 
 		// every cached query belongs to the user who signed out, so the next
 		// one in this tab must not see it. Only the auth config stays. A

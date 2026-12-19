@@ -363,10 +363,8 @@ func main() { //nolint:maintidx,cyclop // main performs linear wiring of all com
 		summaryModel,
 		metrics,
 		editClient,
-		realtimeClient,
 		searchIndex,
 		documentsMan,
-		searchJobMan,
 		datasourceMan,
 		githubMan,
 		webchangeClient,
@@ -643,7 +641,7 @@ func warnDisabled(log *slog.Logger, configured bool, msg string) {
 }
 
 // parseOrigins splits the configured allowed-origin list. An empty value
-// yields no origins at all, which is what leaves origin checking disabled:
+// yields no origins at all, which is what leaves CORS disabled:
 // strings.Split would instead return a one-element slice holding "", which
 // matches no browser origin and so blocks every cross-origin request.
 func parseOrigins(val string) []string {

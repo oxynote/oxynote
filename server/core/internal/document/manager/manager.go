@@ -1,4 +1,4 @@
-// Package manager creates documents and announces them.
+// Package manager creates, moves and deletes documents and announces it.
 package manager
 
 import (
@@ -28,7 +28,7 @@ type Options struct {
 	PublicURL string
 }
 
-// Manager creates, duplicates and imports documents.
+// Manager creates, duplicates, imports, moves and deletes documents.
 type Manager struct {
 	log             *slog.Logger
 	db              DB
@@ -39,6 +39,7 @@ type Manager struct {
 	opts            Options
 	treeCallback    func(organizationID string)
 	tagTreeCallback func(organizationID string)
+	accessCallback  func(ctx context.Context, organizationID string, documentID xid.ID)
 }
 
 // NewManager creates a new Manager.
@@ -61,6 +62,7 @@ func NewManager(
 		opts:            opts,
 		treeCallback:    func(string) {},
 		tagTreeCallback: func(string) {},
+		accessCallback:  func(context.Context, string, xid.ID) {},
 	}
 }
 
@@ -75,6 +77,12 @@ func (m *Manager) BindTreeChange(fn func(organizationID string)) {
 // write.
 func (m *Manager) BindTagTreeChange(fn func(organizationID string)) {
 	m.tagTreeCallback = fn
+}
+
+// BindAccessChange sets the function called after a move that can change the
+// access rules a document follows. Call it once, before any write.
+func (m *Manager) BindAccessChange(fn func(ctx context.Context, organizationID string, documentID xid.ID)) {
+	m.accessCallback = fn
 }
 
 // CreateDocument stores a new document first among its siblings.
@@ -251,6 +259,117 @@ func (m *Manager) copyFiles(ctx context.Context, files map[string]string, source
 	}
 }
 
+// MoveDocument puts a document under a parent. The sort index counts only the
+// siblings the actor is shown. Without one, the document goes last under a new
+// parent and keeps its place under the same one.
+func (m *Manager) MoveDocument(
+	ctx context.Context,
+	actor activity.Actor,
+	doc document.Document,
+	parentID null.Value[xid.ID],
+	sortIndex null.Value[int],
+) error {
+	tx, err := sqlutil.BeginTx[Tx](ctx, m.db)
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	err = access.AllowsDocumentMoving(ctx, tx, actor.UserID.String, doc.OrganizationID, doc.ID, doc.ParentID, parentID)
+	if err != nil {
+		return err
+	}
+
+	// a reorder calls this too, so that it is refused when the document has
+	// moved since it was read.
+	err = tx.UpdateDocumentParentID(ctx, actor, doc.ID, doc.ParentID, parentID, doc.OrganizationID)
+	if err != nil {
+		return err
+	}
+
+	if sortIndex.Valid {
+		if err = sortDocument(ctx, tx, actor.UserID.String, doc, parentID, sortIndex.V); err != nil {
+			return err
+		}
+	}
+
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+
+	m.treeCallback(doc.OrganizationID)
+
+	if doc.ParentID == parentID {
+		return nil
+	}
+
+	// a document that inherits takes its new parent's rules. They also
+	// decide who is shown it under its tags.
+	m.accessCallback(ctx, doc.OrganizationID, doc.ID)
+	m.tagTreeCallback(doc.OrganizationID)
+
+	return nil
+}
+
+// sortDocument puts a document at a position among the children of a parent
+// that the user is shown.
+func sortDocument(ctx context.Context, tx Tx, userID string, doc document.Document, parentID null.Value[xid.ID], sortIndex int) error {
+	siblings, err := tx.FetchDocumentTreeByDocumentParentID(ctx, parentID, doc.OrganizationID)
+	if err != nil {
+		return err
+	}
+
+	// the roles are read after the move, because the document may now
+	// inherit other rules.
+	roles, err := access.FetchDocumentRoles(ctx, tx, userID, doc.OrganizationID)
+	if err != nil {
+		return err
+	}
+
+	siblings, err = siblings.SwapShown(doc.ID, sortIndex, roles)
+	if err != nil {
+		return err
+	}
+
+	return tx.UpdateDocumentTree(ctx, siblings, doc.OrganizationID)
+}
+
+// DeleteDocument removes a document with everything below it. The hook
+// manager later tears down what their hooks hold.
+func (m *Manager) DeleteDocument(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) error {
+	tx, err := sqlutil.BeginTx[Tx](ctx, m.db)
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	if err = access.AllowsDocumentDeleting(ctx, tx, actor.UserID.String, organizationID, id); err != nil {
+		return err
+	}
+
+	ids, err := tx.DeleteDocument(ctx, id, organizationID)
+	if err != nil {
+		return err
+	}
+
+	for _, id := range ids {
+		if err = m.searchQueue.Enqueue(ctx, tx, search.DocumentScope(organizationID, id)); err != nil {
+			return err
+		}
+	}
+
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+
+	m.treeCallback(organizationID)
+	m.tagTreeCallback(organizationID)
+
+	return nil
+}
+
 // InsertDocument writes a new document last among its siblings, in the
 // caller's transaction. A top-level document gets its creator's rules, and
 // a nested one inherits.
@@ -344,6 +463,7 @@ type Tx interface {
 	InsertTx
 	hookMan.CopyTx
 	TagTx
+	TreeTx
 
 	// CopyDocumentRules should give a new document the rules fromID owns,
 	// as they are.
@@ -377,6 +497,25 @@ type InsertTx interface {
 
 	// ReplaceDocumentRules should replace the access rules of a document.
 	ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error
+}
+
+// TreeTx is the part of the transaction that moves and deletes documents.
+type TreeTx interface {
+	// UpdateDocumentParentID should move a document from one parent to
+	// another, and refuse when it is no longer under the first.
+	UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, fromID, toID null.Value[xid.ID], organizationID string) error
+
+	// FetchDocumentTreeByDocumentParentID should fetch the children of a
+	// parent, each with its subtree.
+	FetchDocumentTreeByDocumentParentID(ctx context.Context, parentID null.Value[xid.ID], organizationID string) (document.Summaries, error)
+
+	// UpdateDocumentTree should give sibling documents the order they are
+	// listed in.
+	UpdateDocumentTree(ctx context.Context, ss document.Summaries, organizationID string) error
+
+	// DeleteDocument should remove a document and every document below it,
+	// and return their ids.
+	DeleteDocument(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
 }
 
 // TagTx is the part of the transaction that tags new documents.

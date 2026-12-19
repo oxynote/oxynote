@@ -13,6 +13,7 @@ import {
 } from "./bootstrap.js"
 import { createHocuspocus } from "./hocuspocus.js"
 import { createLogger, LoggedError } from "./logging.js"
+import { requireClientOrigin } from "./origins.js"
 import { createRoutes } from "./routes.js"
 import { bestEffort } from "./reporting.js"
 import { format } from "node:util"
@@ -159,6 +160,7 @@ app.on(
 )
 app.get(
 	"/hocuspocus",
+	requireClientOrigin(env.trustedOrigins),
 	nodeWs.upgradeWebSocket((c) => {
 		// hocuspocus does not attach its own socket listeners here, so the
 		// frames hono receives have to be fed in. Without that the client's

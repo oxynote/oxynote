@@ -13,6 +13,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/search"
+	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
@@ -50,6 +51,7 @@ func Test_NewManager(t *testing.T) {
 	assert.NotPanics(t, func() {
 		m.treeCallback("org1")
 		m.tagTreeCallback("org1")
+		m.accessCallback(t.Context(), "org1", xid.New())
 	})
 }
 
@@ -77,6 +79,22 @@ func Test_Manager_BindTagTreeChange(t *testing.T) {
 	m.tagTreeCallback("org1")
 
 	assert.Equal(t, "org1", got)
+}
+
+func Test_Manager_BindAccessChange(t *testing.T) {
+	t.Parallel()
+
+	m, _ := newTestManager(&DBMock{})
+	id := xid.New()
+
+	var got string
+
+	m.BindAccessChange(func(_ context.Context, organizationID string, documentID xid.ID) {
+		got = organizationID + " " + documentID.String()
+	})
+	m.accessCallback(t.Context(), "org1", id)
+
+	assert.Equal(t, "org1 "+id.String(), got)
 }
 
 func Test_Manager_CreateDocument(t *testing.T) {
@@ -532,6 +550,368 @@ func Test_Manager_copyFiles(t *testing.T) {
 	}
 }
 
+func Test_Manager_MoveDocument(t *testing.T) {
+	t.Parallel()
+
+	from, to := null.ValueFrom(xid.New()), null.ValueFrom(xid.New())
+	doc := testDocument(from)
+	siblingID := xid.New()
+
+	// siblings serves the children of the parent, the document last.
+	siblings := func(context.Context, null.Value[xid.ID], string) (document.Summaries, error) {
+		return document.Summaries{{ID: siblingID}, {ID: doc.ID}}, nil
+	}
+
+	cc := map[string]struct {
+		Tx        *TxMock
+		BeginErr  error
+		Role      access.Role
+		ParentID  null.Value[xid.ID]
+		SortIndex null.Value[int]
+		Locks     int
+		Moves     int
+		Sorted    document.Summaries
+		Commits   int
+		Changes   []string
+		Err       error
+	}{
+		"Error returned by DB.BeginTx": {
+			Tx:       &TxMock{},
+			BeginErr: assert.AnError,
+			ParentID: to,
+			Err:      assert.AnError,
+		},
+		"Error returned by Tx.LockOrganization": {
+			Tx:       &TxMock{LockOrganizationFunc: func(context.Context, string) error { return assert.AnError }},
+			Role:     access.RoleAdmin,
+			ParentID: to,
+			Locks:    1,
+			Err:      assert.AnError,
+		},
+		"Document the member may not move": {
+			Tx:       &TxMock{},
+			Role:     access.RoleEditor,
+			ParentID: to,
+			Locks:    1,
+			Err:      access.ErrInsufficientRole,
+		},
+		// a reorder is refused the same way as a move, when the document
+		// has left the parent it was read under.
+		"Error returned by Tx.UpdateDocumentParentID": {
+			Tx: &TxMock{
+				UpdateDocumentParentIDFunc: func(context.Context, activity.Actor, xid.ID, null.Value[xid.ID], null.Value[xid.ID], string) error {
+					return document.ErrParentChanged
+				},
+			},
+			Role:      access.RoleAdmin,
+			ParentID:  from,
+			SortIndex: null.ValueFrom(0),
+			Locks:     1,
+			Moves:     1,
+			Err:       document.ErrParentChanged,
+		},
+		"Position outside the list": {
+			Tx:        &TxMock{FetchDocumentTreeByDocumentParentIDFunc: siblings},
+			Role:      access.RoleAdmin,
+			ParentID:  to,
+			SortIndex: null.ValueFrom(2),
+			Locks:     1,
+			Moves:     1,
+			Err:       document.ErrInvalidSortIndex,
+		},
+		"Error returned by Tx.Commit": {
+			Tx:       &TxMock{CommitFunc: func() error { return assert.AnError }},
+			Role:     access.RoleAdmin,
+			ParentID: to,
+			Locks:    1,
+			Moves:    1,
+			Commits:  1,
+			Err:      assert.AnError,
+		},
+		"Successful move without a position": {
+			Tx:       &TxMock{},
+			Role:     access.RoleAdmin,
+			ParentID: to,
+			Locks:    1,
+			Moves:    1,
+			Commits:  1,
+			Changes:  []string{"tree org1", "access org1 " + doc.ID.String(), "tags org1"},
+		},
+		"Successful move to a position": {
+			Tx:        &TxMock{FetchDocumentTreeByDocumentParentIDFunc: siblings},
+			Role:      access.RoleAdmin,
+			ParentID:  to,
+			SortIndex: null.ValueFrom(0),
+			Locks:     1,
+			Moves:     1,
+			Sorted:    document.Summaries{{ID: doc.ID}, {ID: siblingID}},
+			Commits:   1,
+			Changes:   []string{"tree org1", "access org1 " + doc.ID.String(), "tags org1"},
+		},
+		// the document keeps its rules, so only the tree changes.
+		"Successful reorder": {
+			Tx:        &TxMock{FetchDocumentTreeByDocumentParentIDFunc: siblings},
+			Role:      access.RoleEditor,
+			ParentID:  from,
+			SortIndex: null.ValueFrom(0),
+			Locks:     1,
+			Moves:     1,
+			Sorted:    document.Summaries{{ID: doc.ID}, {ID: siblingID}},
+			Commits:   1,
+			Changes:   []string{"tree org1"},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			stubAccess(c.Tx, c.Role)
+			c.Tx.FetchAccessIndexFunc = stubAccessIndex(doc.ID, siblingID)
+
+			m, changes := newTestManager(&DBMock{BeginTxFunc: testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr)})
+
+			err := m.MoveDocument(t.Context(), _actor, doc, c.ParentID, c.SortIndex)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			assert.Len(t, c.Tx.LockOrganizationCalls(), c.Locks)
+			assert.Len(t, c.Tx.RollbackCalls(), c.Locks)
+			assert.Len(t, c.Tx.CommitCalls(), c.Commits)
+			assert.Equal(t, c.Changes, *changes)
+
+			for _, call := range c.Tx.FetchOrganizationMemberRoleCalls() {
+				assert.Equal(t, "u1", call.UserID)
+				assert.Equal(t, "org1", call.OrganizationID)
+			}
+
+			moves := c.Tx.UpdateDocumentParentIDCalls()
+			require.Len(t, moves, c.Moves)
+
+			for _, mv := range moves {
+				assert.Equal(t, _actor, mv.Actor)
+				assert.Equal(t, doc.ID, mv.ID)
+				assert.Equal(t, from, mv.FromID)
+				assert.Equal(t, c.ParentID, mv.ToID)
+				assert.Equal(t, "org1", mv.OrganizationID)
+			}
+
+			var sorted document.Summaries
+			for _, call := range c.Tx.UpdateDocumentTreeCalls() {
+				sorted = call.Ss
+			}
+
+			assert.Equal(t, c.Sorted, sorted)
+		})
+	}
+}
+
+func Test_sortDocument(t *testing.T) {
+	t.Parallel()
+
+	parentID := null.ValueFrom(xid.New())
+	doc := testDocument(parentID)
+	siblingID, hiddenID := xid.New(), xid.New()
+
+	cc := map[string]struct {
+		Tx        *TxMock
+		Siblings  document.Summaries
+		SortIndex int
+		Updates   int
+		Sorted    document.Summaries
+		Err       error
+	}{
+		"Error returned by Tx.FetchDocumentTreeByDocumentParentID": {
+			Tx: &TxMock{
+				FetchDocumentTreeByDocumentParentIDFunc: func(context.Context, null.Value[xid.ID], string) (document.Summaries, error) {
+					return nil, assert.AnError
+				},
+			},
+			Err: assert.AnError,
+		},
+		"Error returned by Tx.FetchAccessIndex": {
+			Tx: &TxMock{
+				FetchAccessIndexFunc: func(context.Context, string) (access.Index, error) { return access.Index{}, assert.AnError },
+			},
+			Err: assert.AnError,
+		},
+		"Document that is not a child of the parent": {
+			Tx:       &TxMock{},
+			Siblings: document.Summaries{{ID: siblingID}},
+			Err:      errutil.ErrNotFound,
+		},
+		"Error returned by Tx.UpdateDocumentTree": {
+			Tx: &TxMock{
+				UpdateDocumentTreeFunc: func(context.Context, document.Summaries, string) error { return assert.AnError },
+			},
+			Siblings: document.Summaries{{ID: siblingID}, {ID: doc.ID}},
+			Updates:  1,
+			Sorted:   document.Summaries{{ID: doc.ID}, {ID: siblingID}},
+			Err:      assert.AnError,
+		},
+		// the user puts the document first among the two they are shown.
+		"Successful sort keeps a hidden sibling in place": {
+			Tx:       &TxMock{},
+			Siblings: document.Summaries{{ID: hiddenID}, {ID: siblingID}, {ID: doc.ID}},
+			Updates:  1,
+			Sorted:   document.Summaries{{ID: hiddenID}, {ID: doc.ID}, {ID: siblingID}},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			stubAccess(c.Tx, access.RoleEditor)
+
+			if c.Tx.FetchDocumentTreeByDocumentParentIDFunc == nil {
+				c.Tx.FetchDocumentTreeByDocumentParentIDFunc = func(context.Context, null.Value[xid.ID], string) (document.Summaries, error) {
+					return c.Siblings, nil
+				}
+			}
+
+			if c.Tx.FetchAccessIndexFunc == nil {
+				c.Tx.FetchAccessIndexFunc = stubAccessIndex(doc.ID, siblingID)
+			}
+
+			err := sortDocument(t.Context(), c.Tx, "u1", doc, parentID, c.SortIndex)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			fetches := c.Tx.FetchDocumentTreeByDocumentParentIDCalls()
+			require.Len(t, fetches, 1)
+			assert.Equal(t, parentID, fetches[0].ParentID)
+			assert.Equal(t, "org1", fetches[0].OrganizationID)
+
+			updates := c.Tx.UpdateDocumentTreeCalls()
+			require.Len(t, updates, c.Updates)
+
+			for _, u := range updates {
+				assert.Equal(t, c.Sorted, u.Ss)
+				assert.Equal(t, "org1", u.OrganizationID)
+			}
+		})
+	}
+}
+
+func Test_Manager_DeleteDocument(t *testing.T) {
+	t.Parallel()
+
+	id, childID := xid.New(), xid.New()
+
+	cc := map[string]struct {
+		Tx         *TxMock
+		BeginErr   error
+		Role       access.Role
+		EnqueueErr error
+		Locks      int
+		Deletes    int
+		Jobs       []search.Job
+		Commits    int
+		Changes    []string
+		Err        error
+	}{
+		"Error returned by DB.BeginTx": {
+			Tx:       &TxMock{},
+			BeginErr: assert.AnError,
+			Err:      assert.AnError,
+		},
+		"Document the member may not delete": {
+			Tx:    &TxMock{},
+			Role:  access.RoleViewer,
+			Locks: 1,
+			Err:   access.ErrRestrictedSubtree,
+		},
+		"Error returned by Tx.DeleteDocument": {
+			Tx: &TxMock{
+				DeleteDocumentFunc: func(context.Context, xid.ID, string) ([]xid.ID, error) { return nil, assert.AnError },
+			},
+			Role:    access.RoleAdmin,
+			Locks:   1,
+			Deletes: 1,
+			Err:     assert.AnError,
+		},
+		"Error returned by SearchQueue.Enqueue": {
+			Tx:         &TxMock{},
+			Role:       access.RoleAdmin,
+			EnqueueErr: assert.AnError,
+			Locks:      1,
+			Deletes:    1,
+			Jobs:       []search.Job{search.DocumentScope("org1", id)},
+			Err:        assert.AnError,
+		},
+		"Error returned by Tx.Commit": {
+			Tx:      &TxMock{CommitFunc: func() error { return assert.AnError }},
+			Role:    access.RoleAdmin,
+			Locks:   1,
+			Deletes: 1,
+			Jobs:    []search.Job{search.DocumentScope("org1", id), search.DocumentScope("org1", childID)},
+			Commits: 1,
+			Err:     assert.AnError,
+		},
+		"Successful delete": {
+			Tx:      &TxMock{},
+			Role:    access.RoleAdmin,
+			Locks:   1,
+			Deletes: 1,
+			Jobs:    []search.Job{search.DocumentScope("org1", id), search.DocumentScope("org1", childID)},
+			Commits: 1,
+			Changes: []string{"tree org1", "tags org1"},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			stubAccess(c.Tx, c.Role)
+			c.Tx.FetchSubtreeAccessFunc = func(context.Context, xid.ID, string) (access.Subtree, error) {
+				return access.Subtree{Rules: []access.Rules{{Everyone: c.Role}}}, nil
+			}
+
+			if c.Tx.DeleteDocumentFunc == nil {
+				c.Tx.DeleteDocumentFunc = func(context.Context, xid.ID, string) ([]xid.ID, error) {
+					return []xid.ID{id, childID}, nil
+				}
+			}
+
+			queue := &SearchQueueMock{
+				EnqueueFunc: func(context.Context, sqlutil.Tx, search.Job) error { return c.EnqueueErr },
+			}
+
+			m, changes := newTestManager(&DBMock{BeginTxFunc: testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr)})
+			m.searchQueue = queue
+
+			err := m.DeleteDocument(t.Context(), _actor, id, "org1")
+			testutil.AssertEqualError(t, c.Err, err)
+
+			assert.Len(t, c.Tx.LockOrganizationCalls(), c.Locks)
+			assert.Len(t, c.Tx.RollbackCalls(), c.Locks)
+			assert.Len(t, c.Tx.CommitCalls(), c.Commits)
+			assert.Equal(t, c.Changes, *changes)
+
+			for _, call := range c.Tx.FetchSubtreeAccessCalls() {
+				assert.Equal(t, id, call.DocumentID)
+				assert.Equal(t, "org1", call.OrganizationID)
+			}
+
+			deletes := c.Tx.DeleteDocumentCalls()
+			require.Len(t, deletes, c.Deletes)
+
+			for _, d := range deletes {
+				assert.Equal(t, id, d.ID)
+				assert.Equal(t, "org1", d.OrganizationID)
+			}
+
+			jobs := queue.EnqueueCalls()
+			require.Len(t, jobs, len(c.Jobs))
+
+			for i, j := range jobs {
+				assert.Same(t, c.Tx, j.Tx)
+				assert.Equal(t, c.Jobs[i], j.J)
+			}
+		})
+	}
+}
+
 func Test_InsertDocument(t *testing.T) {
 	t.Parallel()
 
@@ -675,8 +1055,8 @@ func Test_recordDocument(t *testing.T) {
 	}
 }
 
-// newTestManager returns a manager over db and the tree changes it
-// announces, in order.
+// newTestManager returns a manager over db and the changes it announces,
+// in order.
 func newTestManager(db DB) (*Manager, *[]string) {
 	var changes []string
 
@@ -691,6 +1071,9 @@ func newTestManager(db DB) (*Manager, *[]string) {
 	)
 	m.BindTreeChange(func(organizationID string) { changes = append(changes, "tree "+organizationID) })
 	m.BindTagTreeChange(func(organizationID string) { changes = append(changes, "tags "+organizationID) })
+	m.BindAccessChange(func(_ context.Context, organizationID string, documentID xid.ID) {
+		changes = append(changes, "access "+organizationID+" "+documentID.String())
+	})
 
 	return m, &changes
 }
@@ -708,6 +1091,18 @@ func stubAccess(tx *TxMock, role access.Role) {
 	tx.FetchDocumentRulesFunc = func(context.Context, xid.ID, string) (access.Rules, error) {
 		return access.Rules{Everyone: role}, nil
 	}
+}
+
+// stubAccessIndex shows everyone the given top-level documents and no other.
+func stubAccessIndex(ids ...xid.ID) func(context.Context, string) (access.Index, error) {
+	ix := access.Index{Parents: map[xid.ID]null.Value[xid.ID]{}, Rules: map[xid.ID]access.Rules{}}
+
+	for _, id := range ids {
+		ix.Parents[id] = null.Value[xid.ID]{}
+		ix.Rules[id] = access.Rules{Everyone: access.RoleViewer}
+	}
+
+	return func(context.Context, string) (access.Index, error) { return ix, nil }
 }
 
 // assertParentChecked checks that the user's role on the parent was read

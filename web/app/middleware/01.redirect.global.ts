@@ -19,9 +19,15 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
 	const nuxtApp = useNuxtApp()
 	const { fetchAuthSession, fetchOrganization } = useAuthSession()
+	const signedOut = useSignedOut()
 
 	const sessionReq = await fetchAuthSession.refresh()
 	const session = sessionReq.data?.data?.session
+
+	// the desktop app signs in without a page load, so the state stays.
+	if (session) {
+		signedOut.value = false
+	}
 
 	if (to.name === "accept-invite") {
 		// only 1 organization can be joined per user
