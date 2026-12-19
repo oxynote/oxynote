@@ -71,7 +71,7 @@ func (m *Manager) newSession(
 
 	obs := middleware.NewObserver(toolSet, writer, s.rememberMessages, m.metrics.observeToolCall)
 
-	agent, err := m.newAgent(ctx, toolSet, obs)
+	agent, err := m.newAgent(ctx, key, toolSet, obs)
 	if err != nil {
 		return nil, err
 	}

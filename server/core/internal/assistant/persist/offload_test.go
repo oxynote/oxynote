@@ -16,29 +16,42 @@ func Test_NewOffload(t *testing.T) {
 	t.Parallel()
 
 	store := &BlobStoreMock{}
+	key := SessionKey("org", "user")
 
-	o := NewOffload(store)
+	o := NewOffload(store, key)
 	require.NotNil(t, o)
 	assert.Same(t, store, o.store)
+	assert.Equal(t, key, o.sessionKey)
 }
 
-func Test_offloadKey(t *testing.T) {
+func Test_Offload_offloadKey(t *testing.T) {
 	t.Parallel()
+
+	o := NewOffload(&BlobStoreMock{}, SessionKey("org", "user"))
 
 	cc := map[string]struct {
 		Inp    string
 		Result string
 	}{
-		"Plain path":            {Inp: "trunc/abc", Result: "assistant:offload:trunc/abc"},
-		"Leading slash trimmed": {Inp: "/trunc/abc", Result: "assistant:offload:trunc/abc"},
-		"Empty path":            {Inp: "", Result: "assistant:offload:"},
+		"Plain path": {
+			Inp:    "trunc/abc",
+			Result: "assistant:offload:assistant:session:org:user:trunc/abc",
+		},
+		"Leading slash trimmed": {
+			Inp:    "/trunc/abc",
+			Result: "assistant:offload:assistant:session:org:user:trunc/abc",
+		},
+		"Empty path": {
+			Inp:    "",
+			Result: "assistant:offload:assistant:session:org:user:",
+		},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, c.Result, offloadKey(c.Inp))
+			assert.Equal(t, c.Result, o.offloadKey(c.Inp))
 		})
 	}
 }
@@ -70,10 +83,10 @@ func Test_Offload_Write(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			err := NewOffload(c.Store).Write(t.Context(), c.Req)
+			err := NewOffload(c.Store, SessionKey("org", "user")).Write(t.Context(), c.Req)
 
 			require.Len(t, c.Store.SetCalls(), 1)
-			assert.Equal(t, "assistant:offload:trunc/1", c.Store.SetCalls()[0].Key)
+			assert.Equal(t, "assistant:offload:assistant:session:org:user:trunc/1", c.Store.SetCalls()[0].Key)
 
 			testutil.AssertEqualError(t, c.Err, err)
 		})
@@ -118,8 +131,11 @@ func Test_Offload_Read(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			res, err := NewOffload(c.Store).Read(t.Context(), "trunc/1")
-			assert.Len(t, c.Store.GetCalls(), 1)
+			res, err := NewOffload(c.Store, SessionKey("org", "user")).Read(t.Context(), "trunc/1")
+
+			require.Len(t, c.Store.GetCalls(), 1)
+			assert.Equal(t, "assistant:offload:assistant:session:org:user:trunc/1", c.Store.GetCalls()[0].Key)
+
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

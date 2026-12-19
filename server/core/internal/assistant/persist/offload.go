@@ -21,11 +21,17 @@ type Offload struct {
 	// store holds the offloaded payloads, expiring with the
 	// conversation.
 	store BlobStore
+
+	// sessionKey is the conversation the payloads belong to.
+	sessionKey string
 }
 
 // NewOffload creates a fresh instance of Offload.
-func NewOffload(store BlobStore) *Offload {
-	return &Offload{store: store}
+func NewOffload(store BlobStore, sessionKey string) *Offload {
+	return &Offload{
+		store:      store,
+		sessionKey: sessionKey,
+	}
 }
 
 // Write stores an offloaded tool result.
@@ -35,7 +41,7 @@ func (o *Offload) Write(ctx context.Context, req *filesystem.WriteRequest) error
 		return errors.New("offload write request is required")
 	}
 
-	if err := o.store.Set(ctx, offloadKey(req.FilePath), []byte(req.Content)); err != nil {
+	if err := o.store.Set(ctx, o.offloadKey(req.FilePath), []byte(req.Content)); err != nil {
 		return fmt.Errorf("offloading tool result: %w", err)
 	}
 
@@ -46,7 +52,7 @@ func (o *Offload) Write(ctx context.Context, req *filesystem.WriteRequest) error
 // expired is reported as an instruction the model can act on rather
 // than an opaque failure.
 func (o *Offload) Read(ctx context.Context, path string) (string, error) {
-	data, err := o.store.Get(ctx, offloadKey(path))
+	data, err := o.store.Get(ctx, o.offloadKey(path))
 
 	switch {
 	case err == nil:
@@ -58,7 +64,8 @@ func (o *Offload) Read(ctx context.Context, path string) (string, error) {
 	}
 }
 
-// offloadKey builds the key holding one offloaded result.
-func offloadKey(path string) string {
-	return _offloadKeyPrefix + strings.TrimPrefix(path, "/")
+// offloadKey builds the key holding one offloaded result. The model
+// chooses the path, so the session key keeps it to its own conversation.
+func (o *Offload) offloadKey(path string) string {
+	return _offloadKeyPrefix + o.sessionKey + ":" + strings.TrimPrefix(path, "/")
 }

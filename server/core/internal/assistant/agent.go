@@ -7,6 +7,7 @@ import (
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/compose"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/middleware"
+	"github.com/oxynote/oxynote/server/core/internal/assistant/persist"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 )
 
@@ -29,10 +30,13 @@ const _maxAgentTurns = 50
 // another organisation's documents.
 func (m *Manager) newAgent(
 	ctx context.Context,
+	sessionKey string,
 	toolSet *tools.Set,
 	obs *middleware.Observer,
 ) (adk.Agent, error) {
-	compaction, err := middleware.NewCompaction(ctx, m.summary, m.offload, toolSet.WriteNames())
+	offload := persist.NewOffload(m.blobs, sessionKey)
+
+	compaction, err := middleware.NewCompaction(ctx, m.summary, offload, toolSet.WriteNames())
 	if err != nil {
 		return nil, err
 	}

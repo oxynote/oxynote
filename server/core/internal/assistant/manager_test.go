@@ -225,7 +225,7 @@ func testManagerStores() (*Manager, *stores) {
 		history:     persist.NewHistory(log, st.history),
 		checkpoints: persist.NewCheckpoints(log, st.blobs),
 		pendings:    persist.NewPendings(log, st.pendings),
-		offload:     persist.NewOffload(st.blobs),
+		blobs:       st.blobs,
 		bases:       memkit.NewValueStore[document.RootBlock](time.Hour),
 		metrics:     newMetrics(metricutil.NewFactory("test", prometheus.NewRegistry()), "claude"),
 		model:       stubChatModel(),
@@ -279,7 +279,7 @@ func Test_NewManager(t *testing.T) {
 			assert.NotNil(t, m.history)
 			assert.NotNil(t, m.checkpoints)
 			assert.NotNil(t, m.pendings)
-			assert.NotNil(t, m.offload)
+			assert.NotNil(t, m.blobs)
 			assert.NotNil(t, m.metrics)
 			assert.NotNil(t, m.turns.m)
 			assert.Same(t, rt, m.realtime)
