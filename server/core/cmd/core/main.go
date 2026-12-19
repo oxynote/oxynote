@@ -32,6 +32,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document/blockrun"
 	fileMan "github.com/oxynote/oxynote/server/core/internal/document/file/manager"
 	hookMan "github.com/oxynote/oxynote/server/core/internal/document/hook/manager"
+	documentMan "github.com/oxynote/oxynote/server/core/internal/document/manager"
 	"github.com/oxynote/oxynote/server/core/internal/email"
 	"github.com/oxynote/oxynote/server/core/internal/job"
 	"github.com/oxynote/oxynote/server/core/internal/notification"
@@ -340,6 +341,18 @@ func main() { //nolint:maintidx,cyclop // main performs linear wiring of all com
 	blockRunner := blockrun.NewRunner(dbc, simulationChecker)
 
 	hooksMan := hookMan.NewManager(log, dbc, editClient, githubMan, webchangeClient, notifMan)
+	documentsMan := documentMan.NewManager(
+		log,
+		dbc,
+		hooksMan,
+		searchJobMan,
+		storageClient,
+		editClient,
+		documentMan.Options{
+			AppURL:    buildinfo.Getenv("BASE_APP_URL"),
+			PublicURL: buildinfo.Getenv("SERVER_PUBLIC_URL"),
+		},
+	)
 	variablesMan := variableMan.NewManager(log, dbc)
 
 	assistantMan := assistant.NewManager(
@@ -352,6 +365,7 @@ func main() { //nolint:maintidx,cyclop // main performs linear wiring of all com
 		editClient,
 		realtimeClient,
 		searchIndex,
+		documentsMan,
 		searchJobMan,
 		datasourceMan,
 		githubMan,
@@ -393,7 +407,6 @@ func main() { //nolint:maintidx,cyclop // main performs linear wiring of all com
 		log,
 		server.Options{
 			PublicURL: buildinfo.Getenv("SERVER_PUBLIC_URL"),
-			AppURL:    buildinfo.Getenv("BASE_APP_URL"),
 			Version:   appVersion,
 			Host:      serverHost,
 			Port:      serverPort,
@@ -410,10 +423,10 @@ func main() { //nolint:maintidx,cyclop // main performs linear wiring of all com
 		dbc,
 		metrics,
 		storageClient,
-		editClient,
 		realtimeClient,
 		assistantMan,
 		datasourceMan,
+		documentsMan,
 		blockRunner,
 		githubMan,
 		slackMan,

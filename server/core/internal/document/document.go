@@ -232,15 +232,6 @@ func (d Document) Fork(branchName, createdBy string) (Document, error) {
 	return nd, nil
 }
 
-// ApplyProtection sets the protection status of the document branch.
-func (d Document) ApplyProtection(protected bool, updatedBy string) Document {
-	nd := d
-	nd.Protected = protected
-	nd.LastUpdatedBy = null.StringFrom(updatedBy)
-
-	return nd
-}
-
 // BranchSummary holds summary information for a document branch.
 // It omits content and raw content and is used for listing branches.
 type BranchSummary struct {
@@ -398,21 +389,6 @@ func (ci CreateInput) sanitize() CreateInput {
 // longer than MaxNameLength characters.
 func ValidateName(name string) error {
 	return strutil.ValidateName(name, MaxNameLength, ErrInvalidName, ErrNameTooLong)
-}
-
-// ImportInput is the input structure for importing a document.
-type ImportInput struct {
-	// Name is the name of the document.
-	Name string `json:"name"`
-
-	// Icon is the icon associated with the document.
-	Icon string `json:"icon"`
-
-	// ParentID is the identifier for the parent document, if any.
-	ParentID null.Value[xid.ID] `json:"parentId"`
-
-	// Content is the content of the document.
-	Content RootBlock `json:"content"`
 }
 
 // UpdateInput is the update structure for document operations.

@@ -835,7 +835,7 @@ describe("createRoutes", () => {
 			const core = stubCore()
 			core.deleteBranch.mockResolvedValue({
 				status: 409,
-				data: { code: "document.last_branch" },
+				data: { code: "document.default_branch" },
 			})
 			const { app, resetConnections } = build({ core })
 			const res = await app.request(
@@ -845,7 +845,7 @@ describe("createRoutes", () => {
 
 			expect(res.status).toBe(409)
 			expect(await res.json()).toEqual({
-				code: "document.last_branch",
+				code: "document.default_branch",
 			})
 			expect(resetConnections).toHaveBeenCalledTimes(0)
 		})

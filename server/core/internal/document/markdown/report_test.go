@@ -32,6 +32,16 @@ func Test_Report_addLoss(t *testing.T) {
 	assert.Len(t, r.Losses[0].Places, _maxPlaces)
 }
 
+func Test_Report_DropTag(t *testing.T) {
+	t.Parallel()
+
+	r := newReport(nil)
+
+	r.DropTag("a.md")
+
+	assert.Equal(t, []LossGroup{{Kind: LossNewTag, Count: 1, Places: []Place{{Path: "a.md"}}}}, r.Losses)
+}
+
 func Test_Report_Skip(t *testing.T) {
 	t.Parallel()
 

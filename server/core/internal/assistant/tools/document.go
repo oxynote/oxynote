@@ -284,7 +284,7 @@ func (createDocument) Info() Info {
 	return Info{
 		Name:        NameCreateDocument,
 		Traits:      Traits{Write: true},
-		Description: "Create a document and return {document_id, branch_id}, the branch being its default one. It starts with one empty paragraph, so fill it with insert_blocks at position end on that branch.",
+		Description: "Create a document and return {document_id, branch_id}, the branch being its default one. It starts with one empty paragraph, so fill it with insert_blocks at position end on that branch. It goes first among its siblings, so create a series in reverse order.",
 		Properties: map[string]any{
 			"name": map[string]any{"type": "string", "description": "The display name."},
 			document.AttrIcon: map[string]any{
@@ -329,8 +329,7 @@ func (cd createDocument) Summary(inp DescribeInput) (ActionSummary, error) {
 	}, nil
 }
 
-// Exec creates the document, its rules at the top level and its search
-// job.
+// Exec creates the document.
 func (cd createDocument) Exec(inp Input) (any, error) {
 	doc, err := document.NewDocument(cd.input(), inp.OrganizationID(), inp.UserID())
 	if err != nil {

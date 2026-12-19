@@ -32,10 +32,11 @@ server picks it up for free.
   status line. Other surfaces use `Entry.Info` to describe and
   `Entry.Tool.Run` to run.
 - **Writes notify on `input`**: the method that changes the tree or a tag
-  announces it, so a tool never does. Hook and variable writes go through
-  `HookManager` and `VariableManager`, which announce the change as for
-  the HTTP handler (hooks also record history); `decodeHookSettings`
-  switches on type into the processor's own struct.
+  announces it, so a tool never does. Document creates, hook and variable
+  writes go through `DocumentManager`, `HookManager` and
+  `VariableManager`, which announce the change as for the HTTP handler
+  (hooks also record history); `decodeHookSettings` switches on type into
+  the processor's own struct.
 - **Content is markup** (`markup/`): `get_document` renders XML with ids
   and stores the caller's base; writes `markup.Build` against it
   (`FetchBaseBlock`) and report from the build, never a re-read.

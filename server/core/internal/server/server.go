@@ -55,9 +55,6 @@ type Options struct {
 	// PublicURL is the public URL of the server.
 	PublicURL string
 
-	// AppURL is the web app's base URL, which links to pages start with.
-	AppURL string
-
 	// Version specifies the version the server reports. Empty reports
 	// an empty version.
 	Version string
@@ -157,17 +154,16 @@ type Server struct {
 }
 
 // NewServer creates a fresh instance of a server.
-// If central auth is nil, the default users are enabled.
 func NewServer(
 	log *slog.Logger,
 	opts Options,
 	db DB,
 	fc metricutil.Factory,
 	storageClient Storer,
-	contentChecker document.ContentChecker,
 	realtimeClient *realtime.Client,
 	assistantMan *assistantCore.Manager,
 	datasourceMan *datasourceCore.Manager,
+	documentMan DocumentManager,
 	blockRunner block.Runner,
 	githubMan *githubCore.Manager,
 	slackMan *slackCore.Manager,
@@ -206,16 +202,13 @@ func NewServer(
 	srv.handlers.document = document.NewHandler(
 		log,
 		db,
+		documentMan,
 		hookMan,
 		searcher,
 		searchQueue,
 		notifier,
-		storageClient,
-		contentChecker,
 		realtimeClient,
 		srv.handlers.tag,
-		opts.PublicURL,
-		opts.AppURL,
 	)
 	srv.handlers.access = access.NewHandler(log, db, realtimeClient, srv.handlers.document, srv.handlers.tag)
 	srv.handlers.document.SetAccessNotifier(srv.handlers.access)
@@ -247,14 +240,15 @@ func NewServer(
 	srv.handlers.files = files.NewHandler(log, db, storageClient, opts.PublicURL)
 	srv.handlers.hook = hook.NewHandler(log, db, hookMan)
 
-	// The assistant's CRUD tools mutate the document tree directly
-	// via the DB layer, bypassing the HTTP handlers that normally
-	// fire tree-change events. Hand it the document handler so its
-	// tools can notify sidebar subscribers after create/delete/move/
-	// rename/set-icon.
+	// The assistant's tools delete, move, rename and set the icon of
+	// documents directly via the DB layer, bypassing the HTTP handlers
+	// that normally fire tree-change events. Hand it the document handler
+	// so those tools can notify sidebar subscribers.
 	assistantMan.SetTreeNotifier(srv.handlers.document)
 	assistantMan.SetTagNotifier(srv.handlers.tag)
 	assistantMan.SetAccessNotifier(srv.handlers.access)
+	documentMan.BindTreeChange(srv.handlers.document.NotifyTreeChange)
+	documentMan.BindTagTreeChange(srv.handlers.tag.NotifyTreeChange)
 	hookMan.BindHookChange(func(h hookCore.Hook) {
 		srv.handlers.hook.NotifyHooksChange(h.OrganizationID.String, h.DocumentID, h.BranchID)
 	})
@@ -439,6 +433,21 @@ type DB interface {
 	accessGroup.DB
 }
 
+// DocumentManager creates documents and announces them.
+//
+//go:generate ../../scripts/codegen/mock -t internal DocumentManager document_manager
+type DocumentManager interface {
+	document.Manager
+
+	// BindTreeChange should set the function called after the
+	// organization's document tree changed.
+	BindTreeChange(fn func(organizationID string))
+
+	// BindTagTreeChange should set the function called after a write that
+	// can change which documents the organization's tags list.
+	BindTagTreeChange(fn func(organizationID string))
+}
+
 // HookManager runs the hook writes and sets up the hooks a branch operation
 // copied.
 //
@@ -471,7 +480,6 @@ type Storer interface {
 	org.Storer
 	user.Storer
 	files.Storer
-	document.Storer
 }
 
 // SearchQueue queues search jobs.

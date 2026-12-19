@@ -61,6 +61,22 @@ func AllowsDocumentRole(ctx context.Context, db DB, userID, organizationID strin
 	return role.Allows(least)
 }
 
+// AllowsDocumentCreating checks that a member may add a document under the
+// parent. A null parent is the top level, where every member may. It locks
+// the organization, so the tree and the access rules cannot change until
+// the transaction ends.
+func AllowsDocumentCreating(ctx context.Context, tx Tx, userID, organizationID string, parentID null.Value[xid.ID]) error {
+	if err := tx.LockOrganization(ctx, organizationID); err != nil {
+		return err
+	}
+
+	if !parentID.Valid {
+		return nil
+	}
+
+	return AllowsDocumentRole(ctx, tx, userID, organizationID, parentID.V, RoleEditor)
+}
+
 // AllowsDocumentMoving checks that a member may place a document under the
 // parent. A new parent can change the document's rules, so it needs an admin.
 // It locks the organization, so the tree and the access rules cannot change

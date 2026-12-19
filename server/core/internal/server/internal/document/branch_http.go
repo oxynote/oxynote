@@ -562,7 +562,6 @@ func (h *Handler) CreateDocumentBranch(w http.ResponseWriter, r *http.Request) {
 }
 
 // DeleteDocumentBranch handles the deletion of a specific document branch by ID.
-// Returns 409 if it is the last remaining branch for the document.
 func (h *Handler) DeleteDocumentBranch(w http.ResponseWriter, r *http.Request) {
 	session, ok := auth.RequireSession(h.log, w, r)
 	if !ok {
@@ -594,17 +593,6 @@ func (h *Handler) DeleteDocumentBranch(w http.ResponseWriter, r *http.Request) {
 
 	if err = branchDoc.AllowsBranchDelete(); err != nil {
 		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	count, err := h.db.CountDocumentBranches(r.Context(), branchDoc.ID, session.ActiveOrganizationID)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if count <= 1 {
-		httpserver.RespondError(h.log, w, documentCore.ErrLastBranchDelete)
 		return
 	}
 

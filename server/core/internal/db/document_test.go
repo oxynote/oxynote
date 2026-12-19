@@ -624,6 +624,115 @@ func Test_agent_UpdateDocumentTree(t *testing.T) {
 	}
 }
 
+func Test_agent_MoveDocumentToTop(t *testing.T) {
+	type tcase struct {
+		Agent          *agent
+		Document       document.Document
+		OrganizationID string
+		Order          []xid.ID
+		Err            error
+	}
+
+	// prepPages stores a page with three pages under it or beside it, and
+	// returns the pages of that level.
+	prepPages := func(t *testing.T, db *DB, nested bool) (string, []*document.Document) {
+		t.Helper()
+
+		org := prepOrganizations(t, db, 1)[0]
+		parent := prepDocuments(t, db, 1, func(_ int, ndoc *document.Document) { ndoc.OrganizationID = org })[0]
+
+		docs := prepDocuments(t, db, 3, func(_ int, ndoc *document.Document) {
+			ndoc.OrganizationID = org
+
+			if nested {
+				ndoc.ParentID = null.ValueFrom(parent.ID)
+			}
+		})
+
+		if nested {
+			return org, docs
+		}
+
+		return org, append([]*document.Document{parent}, docs...)
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Error returned by the document update": func(t *testing.T, _ *DB) tcase {
+			a, mock := prepMockDB(t)
+
+			mock.ExpectBegin()
+			mock.ExpectQuery("FOR NO KEY UPDATE").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("org-id"))
+			mock.ExpectExec("UPDATE documents").WillReturnError(assert.AnError)
+			mock.ExpectRollback()
+
+			return tcase{
+				Agent:          a,
+				OrganizationID: "org-id",
+				Err:            assert.AnError,
+			}
+		},
+		"Document of another organization": func(t *testing.T, db *DB) tcase {
+			_, docs := prepPages(t, db, true)
+
+			return tcase{
+				Document:       *docs[2],
+				OrganizationID: prepOrganizations(t, db, 1)[0],
+				Err:            errutil.ErrNotFound,
+			}
+		},
+		"Nested document moved first": func(t *testing.T, db *DB) tcase {
+			org, docs := prepPages(t, db, true)
+
+			return tcase{
+				Document:       *docs[2],
+				OrganizationID: org,
+				Order:          []xid.ID{docs[2].ID, docs[0].ID, docs[1].ID},
+			}
+		},
+		"Top-level document moved first": func(t *testing.T, db *DB) tcase {
+			org, docs := prepPages(t, db, false)
+
+			return tcase{
+				Document:       *docs[2],
+				OrganizationID: org,
+				Order:          []xid.ID{docs[2].ID, docs[0].ID, docs[1].ID, docs[3].ID},
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ag := &db.agent
+
+			if c.Agent != nil {
+				ag = c.Agent
+			}
+
+			err := ag.MoveDocumentToTop(t.Context(), c.Document.ID, c.Document.ParentID, c.OrganizationID)
+			testutil.RequireEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			tree, err := db.FetchDocumentTreeByDocumentParentID(t.Context(), c.Document.ParentID, c.OrganizationID)
+			require.NoError(t, err)
+
+			order := make([]xid.ID, 0, len(tree))
+			for _, s := range tree {
+				order = append(order, s.ID)
+			}
+
+			assert.Equal(t, c.Order, order)
+		})
+	}
+}
+
 func Test_agent_FetchDocumentTree(t *testing.T) {
 	db := prepTempDB(t)
 

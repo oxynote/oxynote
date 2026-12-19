@@ -241,6 +241,7 @@ markdown-import:
       - any-glob-to-any-file:
           - server/core/internal/**/markdown/**
           - server/core/internal/server/internal/document/import_http*
+          - server/core/internal/document/manager/import*
           - web/app/components/{DocumentImportModal,document-import}*
           - web/app/composables/api/useDocumentImportAPI*
           - web/i18n/locales/*/import.json

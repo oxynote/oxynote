@@ -13,7 +13,6 @@ import (
 	tagCore "github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
-	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
 )
 
@@ -300,35 +299,7 @@ func (h *Handler) AssignBranchTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tx, err := sqlutil.BeginTx[Tx](r.Context(), h.db)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
-
-	changed, err := tx.AssignBranchTag(r.Context(), session.ActiveOrganizationID, documentID, branchID, inp.TagID)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if changed {
-		err = tx.RecordDocumentTagChange(
-			r.Context(),
-			activity.UserActor(session.UserID),
-			activity.TypeTagAssigned,
-			*doc,
-			inp.TagID,
-		)
-		if err != nil {
-			httpserver.RespondError(h.log, w, err)
-			return
-		}
-	}
-
-	if err = tx.Commit(); err != nil {
+	if err = h.db.AssignBranchTag(r.Context(), activity.UserActor(session.UserID), *doc, inp.TagID); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -377,35 +348,7 @@ func (h *Handler) UnassignBranchTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tx, err := sqlutil.BeginTx[Tx](r.Context(), h.db)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
-
-	changed, err := tx.UnassignBranchTag(r.Context(), session.ActiveOrganizationID, documentID, branchID, tagID)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if changed {
-		err = tx.RecordDocumentTagChange(
-			r.Context(),
-			activity.UserActor(session.UserID),
-			activity.TypeTagUnassigned,
-			*doc,
-			tagID,
-		)
-		if err != nil {
-			httpserver.RespondError(h.log, w, err)
-			return
-		}
-	}
-
-	if err = tx.Commit(); err != nil {
+	if err = h.db.UnassignBranchTag(r.Context(), activity.UserActor(session.UserID), *doc, tagID); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -436,18 +379,8 @@ func extractBranchPath(r *http.Request) (xid.ID, xid.ID, error) {
 //
 //go:generate ../../../../scripts/codegen/mock -t internal DB db
 type DB interface {
-	sqlutil.DB
 	access.DB
 	TreeDB
-	BranchTagDB
-}
-
-// Tx is the transaction a branch's tag change runs in, with its activity
-// entry.
-//
-//go:generate ../../../../scripts/codegen/mock -t internal Tx tx
-type Tx interface {
-	sqlutil.Tx
 	BranchTagDB
 }
 
@@ -494,27 +427,17 @@ type BranchTagDB interface {
 	// carries, in the tags' display order.
 	FetchBranchTagIDs(ctx context.Context, organizationID string, documentID, branchID xid.ID) ([]xid.ID, error)
 
-	// AssignBranchTag should make a document's branch carry a tag and
-	// report whether it did not before. Assigning a tag the branch already
-	// carries should change nothing.
-	AssignBranchTag(ctx context.Context, organizationID string, documentID, branchID, tagID xid.ID) (bool, error)
+	// AssignBranchTag should make a document's branch carry a tag and record
+	// the change. Assigning a tag the branch already carries should change
+	// nothing.
+	AssignBranchTag(ctx context.Context, actor activity.Actor, doc documentCore.Document, tagID xid.ID) error
 
 	// UnassignBranchTag should stop a document's branch carrying a tag and
-	// report whether it carried it. Removing a tag the branch does not
-	// carry should change nothing.
-	UnassignBranchTag(ctx context.Context, organizationID string, documentID, branchID, tagID xid.ID) (bool, error)
+	// record the change. Removing a tag the branch does not carry should
+	// change nothing.
+	UnassignBranchTag(ctx context.Context, actor activity.Actor, doc documentCore.Document, tagID xid.ID) error
 
 	// FetchDocumentByBranchID should fetch a document joined against the
 	// branch identified by branchID.
 	FetchDocumentByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (*documentCore.Document, error)
-
-	// RecordDocumentTagChange should record a tag assigned to or
-	// unassigned from the document's branch.
-	RecordDocumentTagChange(
-		ctx context.Context,
-		actor activity.Actor,
-		tp activity.Type,
-		doc documentCore.Document,
-		tagID xid.ID,
-	) error
 }

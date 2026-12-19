@@ -29,7 +29,7 @@ type Options struct {
 	BetterAuthURL string
 }
 
-// Session represents a Better Auth session stored in Redis.
+// Session represents a Better Auth session.
 type Session struct {
 	// UserID is the ID of the user associated with the session.
 	UserID string `json:"userId"`
@@ -38,7 +38,7 @@ type Session struct {
 	ActiveOrganizationID string `json:"activeOrganizationId"`
 }
 
-// Middleware is a middleware that extracts and validates Better Auth sessions from Redis.
+// Middleware is a middleware that validates Better Auth sessions with auth-realtime.
 // It adds the user ID to the request context if the session is valid.
 func Middleware(log *slog.Logger, opt Options, client *http.Client) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {

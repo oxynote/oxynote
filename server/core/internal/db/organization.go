@@ -6,7 +6,6 @@ import (
 	sq "github.com/Masterminds/squirrel"
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/org"
-	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 )
 
@@ -48,30 +47,6 @@ func (a *agent) FetchOrganizationOwners(ctx context.Context, organizationID stri
 	}
 
 	return userIDs, nil
-}
-
-// CheckOrganizationMember checks if a user is a member of an organization.
-func (a *agent) CheckOrganizationMember(ctx context.Context, organizationID, userID string) (bool, error) {
-	q, args := a.builder.Select("1").
-		From("organization_members").
-		Where(sq.Eq{
-			"fk_organization_id": organizationID,
-			"fk_user_id":         userID,
-		}).
-		Limit(1).
-		MustSql()
-
-	var exists int
-
-	if err := sqlx.GetContext(ctx, a.sql, &exists, q, args...); err != nil {
-		if errutil.IsNotFound(err) {
-			return false, nil
-		}
-
-		return false, err
-	}
-
-	return true, nil
 }
 
 // FetchOrganizationMemberRole retrieves the role a user holds in an

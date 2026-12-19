@@ -19,6 +19,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 	"github.com/gomodule/redigo/redis"
 	"github.com/jellydator/xync"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/apps/github"
 	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/persist"
@@ -56,6 +57,7 @@ type Manager struct {
 	log            *slog.Logger
 	db             tools.DB
 	search         tools.Searcher
+	documentMan    tools.DocumentManager
 	searchQueue    tools.SearchQueue
 	runners        tools.DataSourceRunners
 	model          model.ToolCallingChatModel
@@ -119,6 +121,7 @@ func NewManager(
 	editClient tools.EditApplier,
 	realtime tools.ConnectionResetter,
 	searcher tools.Searcher,
+	documentMan tools.DocumentManager,
 	searchQueue tools.SearchQueue,
 	runners tools.DataSourceRunners,
 	githubMan *github.Manager,
@@ -159,6 +162,7 @@ func NewManager(
 		log:         log,
 		db:          db,
 		search:      searcher,
+		documentMan: documentMan,
 		searchQueue: searchQueue,
 		runners:     runners,
 		model:       chatModel,
@@ -242,6 +246,7 @@ func (m *Manager) ToolSet(orgID string, actor activity.Actor) *tools.Set {
 		m.log,
 		m.db,
 		m.search,
+		m.documentMan,
 		m.searchQueue,
 		m.runners,
 		m.githubMan,
@@ -308,13 +313,8 @@ func (m *Manager) Chat(ctx context.Context, orgID, userID string, conn protocol.
 
 		// a member removed while the chat is open must stop reading, so
 		// the membership is checked again before each message.
-		member, err := m.db.CheckOrganizationMember(ctx, orgID, userID)
-		if err != nil {
-			return fmt.Errorf("checking the membership: %w", err)
-		}
-
-		if !member {
-			return org.ErrForbidden
+		if err = access.AllowsRole(ctx, m.db, userID, orgID, org.RoleMember); err != nil {
+			return err
 		}
 
 		s.Process(ctx, msg)

@@ -963,10 +963,6 @@ type CommentsDBAgent interface {
 
 	// DeleteDocumentComment should soft-delete a comment.
 	DeleteDocumentComment(ctx context.Context, id, documentID xid.ID, organizationID string) error
-
-	// DeleteDocumentCommentsByBranchID should soft-delete all comments for
-	// a branch.
-	DeleteDocumentCommentsByBranchID(ctx context.Context, branchID xid.ID, organizationID string) error
 }
 
 // RepliesDBAgent is an interface that handles communication with the

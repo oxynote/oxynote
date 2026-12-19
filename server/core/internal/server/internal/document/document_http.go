@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"path"
 	"slices"
 	"time"
 
@@ -15,14 +14,13 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
-	"github.com/oxynote/oxynote/server/core/internal/document/file"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
-	"github.com/oxynote/oxynote/server/core/internal/document/hook/manager"
+	documentMan "github.com/oxynote/oxynote/server/core/internal/document/manager"
+	"github.com/oxynote/oxynote/server/core/internal/document/markdown"
 	"github.com/oxynote/oxynote/server/core/internal/notification"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
-	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
 	"github.com/oxynote/oxynote/server/core/pkg/logutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
@@ -40,21 +38,18 @@ var ErrNoDocumentRole = errors.New("no document role on the request context")
 // contextKey keys the values this package stores on a request context.
 type contextKey int
 
-// Handler holds dependencies required for tenant app-related operations.
+// Handler holds dependencies required for document operations.
 type Handler struct {
 	log            *slog.Logger
 	db             DB
+	documentMan    Manager
 	hookMan        HookManager
 	searcher       Searcher
 	searchQueue    SearchQueue
 	notifPub       notification.Publisher
-	storer         Storer
-	checker        ContentChecker
 	realtime       ConnectionResetter
 	tags           TagNotifier
 	documentAccess AccessNotifier
-	publicURL      string
-	appURL         string
 
 	tree struct {
 		changeCallback func(organizationID string)
@@ -73,30 +68,24 @@ type Handler struct {
 func NewHandler(
 	log *slog.Logger,
 	db DB,
+	man Manager,
 	hookMan HookManager,
 	searcher Searcher,
 	searchQueue SearchQueue,
 	notifPub notification.Publisher,
-	storer Storer,
-	checker ContentChecker,
 	realtime ConnectionResetter,
 	tags TagNotifier,
-	publicURL string,
-	appURL string,
 ) *Handler {
 	return &Handler{
 		log:         log,
 		db:          db,
+		documentMan: man,
 		hookMan:     hookMan,
 		searcher:    searcher,
 		searchQueue: searchQueue,
 		notifPub:    notifPub,
-		storer:      storer,
-		checker:     checker,
 		realtime:    realtime,
 		tags:        tags,
-		publicURL:   publicURL,
-		appURL:      appURL,
 	}
 }
 
@@ -712,15 +701,9 @@ func (h *Handler) CreateDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entry := activity.NewDocumentCreated(activity.UserActor(session.UserID), doc)
-
-	if err := h.saveDocument(r.Context(), doc, null.Value[xid.ID]{}, entry, null.Value[xid.ID]{}, nil, session); err != nil {
+	if err = h.documentMan.CreateDocument(r.Context(), activity.UserActor(session.UserID), doc); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
-	}
-
-	if h.tree.changeCallback != nil {
-		h.tree.changeCallback(session.ActiveOrganizationID)
 	}
 
 	httpserver.Respond(
@@ -920,108 +903,18 @@ func (h *Handler) DuplicateDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	doc, err := h.db.FetchDocument(r.Context(), id, session.ActiveOrganizationID, documentCore.DefaultBranch)
+	doc, err := h.documentMan.DuplicateDocument(r.Context(), activity.UserActor(session.UserID), id, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
 
-	duplDoc, files, newBlockIDs := doc.Duplicate(session.UserID)
-
-	entry := activity.NewDocumentDuplicated(activity.UserActor(session.UserID), duplDoc, doc.ID)
-
-	if err := h.saveDocument(r.Context(), duplDoc, null.ValueFrom(doc.ID), entry, null.ValueFrom(doc.BranchID), newBlockIDs, session); err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	h.copyDocumentFiles(r.Context(), files, doc.ID, duplDoc.ID, session.ActiveOrganizationID)
-
-	if h.tree.changeCallback != nil {
-		h.tree.changeCallback(session.ActiveOrganizationID)
-	}
-
 	httpserver.Respond(
 		h.log,
 		w,
-		duplDoc,
+		doc,
 		http.StatusCreated,
 	)
-}
-
-// copyDocumentFiles gives the duplicated document its own copies of the
-// source document's files.
-//
-// It runs after the document is committed, and each copy writes its row
-// before the object: a crash can then only leave a row without an object,
-// which the file manager reaps, whereas an object without a row would be
-// invisible to every cleanup path. A failure here leaves the duplicate with
-// broken images rather than failing the duplication outright — the document
-// exists, and deleting it reclaims whatever was copied.
-func (h *Handler) copyDocumentFiles(
-	ctx context.Context,
-	files map[string]string,
-	fromDocumentID xid.ID,
-	toDocumentID xid.ID,
-	organizationID string,
-) {
-	for oldID, newID := range files {
-		f, err := h.db.FetchDocumentFile(ctx, oldID, organizationID)
-		if err != nil {
-			// the content referenced a file that has no row, so there is
-			// nothing to copy; the duplicate keeps the dangling reference
-			// its source already had.
-			h.log.Warn(
-				"cannot fetch document file for duplication",
-				slog.String("error", err.Error()),
-				slog.String("file_id", oldID),
-			)
-
-			continue
-		}
-
-		// the content can name a file of another document, which may be
-		// hidden from the caller. So only the source's own files are
-		// copied, as a download of the source would serve.
-		if f.DocumentID != null.ValueFrom(fromDocumentID) {
-			h.log.Warn(
-				"cannot duplicate a file of another document",
-				slog.String("file_id", oldID),
-			)
-
-			continue
-		}
-
-		fromFolder, fromKey := path.Split(f.StorageKey)
-		toFolder, toKey := path.Split(file.Key(organizationID, toDocumentID, newID))
-
-		err = h.db.InsertDocumentFile(ctx, file.NewFile(
-			newID,
-			f.Location,
-			path.Join(toFolder, toKey),
-			toDocumentID,
-			organizationID,
-			f.Name,
-			f.Size,
-			f.ContentType,
-		))
-		if err != nil {
-			logutil.Critical(h.log, err).Error(
-				"cannot insert duplicated document file",
-				slog.String("file_id", newID),
-			)
-
-			continue
-		}
-
-		err = h.storer.Copy(ctx, fromFolder, fromKey, toFolder, toKey)
-		if err != nil {
-			logutil.Critical(h.log, err).Error(
-				"cannot copy duplicated document file",
-				slog.String("file_id", newID),
-			)
-		}
-	}
 }
 
 // upsertBranchReviewer records the reviewer's approval state in the
@@ -1064,139 +957,6 @@ func upsertBranchReviewer(
 	return tx.UpdateBranchReviewer(ctx, reviewer)
 }
 
-// saveDocument inserts a new document together with its activity
-// entry, its search job, the boundary history entry of its first content
-// and its rules, and slots it at the top of its parent's tree, all in one
-// transaction. A duplicate takes the rules of rulesFromID as they are; a
-// new top-level document starts with its creator's rules, and a nested one
-// inherits. A document duplicated from a branch also takes that branch's
-// tags and its hooks, re-anchored through newBlockIDs. Copied hooks are set
-// up after the commit. The tree-change notification is left to the caller,
-// since it must not fire before the commit.
-func (h *Handler) saveDocument(
-	ctx context.Context,
-	doc documentCore.Document,
-	rulesFromID null.Value[xid.ID],
-	entry activity.Entry,
-	sourceBranchID null.Value[xid.ID],
-	newBlockIDs map[string]string,
-	session auth.Session,
-) error {
-	if doc.ParentID.Valid {
-		err := access.AllowsDocumentRole(
-			ctx,
-			h.db,
-			session.UserID,
-			session.ActiveOrganizationID,
-			doc.ParentID.V,
-			access.RoleEditor,
-		)
-		if err != nil {
-			return err
-		}
-	}
-
-	tx, err := sqlutil.BeginTx[Tx](ctx, h.db)
-	if err != nil {
-		return err
-	}
-
-	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
-
-	if err = h.insertDocument(ctx, tx, doc, entry, sourceBranchID, newBlockIDs, session); err != nil {
-		return err
-	}
-
-	switch {
-	case rulesFromID.Valid:
-		err = tx.CopyDocumentRules(ctx, rulesFromID.V, doc.ID, session.ActiveOrganizationID)
-	case !doc.ParentID.Valid:
-		err = tx.ReplaceDocumentRules(ctx, activity.UserActor(session.UserID), access.CreatorRules(doc.ID, session.UserID), session.ActiveOrganizationID)
-	}
-
-	if err != nil {
-		return err
-	}
-
-	if err = moveDocumentToTop(ctx, tx, doc, session.ActiveOrganizationID); err != nil {
-		return err
-	}
-
-	if err = tx.Commit(); err != nil {
-		return err
-	}
-
-	if sourceBranchID.Valid {
-		h.hookMan.SetUpBranch(ctx, doc.BranchID, session.ActiveOrganizationID)
-	}
-
-	return nil
-}
-
-// insertDocument writes a new document in tx with everything a create
-// writes beside it: its history entry, activity entry and search job. A
-// copy of another branch also gets its hooks and tags.
-func (h *Handler) insertDocument(
-	ctx context.Context,
-	tx Tx,
-	doc documentCore.Document,
-	entry activity.Entry,
-	sourceBranchID null.Value[xid.ID],
-	newBlockIDs map[string]string,
-	session auth.Session,
-) error {
-	if err := tx.InsertDocument(ctx, doc); err != nil {
-		return err
-	}
-
-	// the copies go in before the entry is recorded, so it lists them.
-	if sourceBranchID.Valid {
-		err := manager.CopyHooks(ctx, tx, sourceBranchID.V, doc.BranchID, doc.ID, session.ActiveOrganizationID, newBlockIDs)
-		if err != nil {
-			return err
-		}
-	}
-
-	_, err := tx.RecordDocumentBranchHistoryEntry(
-		ctx,
-		doc.BranchID,
-		session.ActiveOrganizationID,
-		null.StringFrom(session.UserID),
-		true,
-	)
-	if err != nil {
-		return err
-	}
-
-	if err := tx.InsertDocumentActivityEntries(ctx, entry); err != nil {
-		return err
-	}
-
-	if sourceBranchID.Valid {
-		if err := tx.CopyBranchTags(ctx, session.ActiveOrganizationID, sourceBranchID.V, doc.BranchID); err != nil {
-			return err
-		}
-	}
-
-	return h.searchQueue.Enqueue(ctx, tx, search.BranchScope(session.ActiveOrganizationID, doc.ID, doc.BranchID))
-}
-
-// moveDocumentToTop puts a new document first among its siblings, where a
-// create shows it.
-func moveDocumentToTop(ctx context.Context, tx Tx, doc documentCore.Document, organizationID string) error {
-	tree, err := tx.FetchDocumentTreeByDocumentParentID(ctx, doc.ParentID, organizationID)
-	if err != nil {
-		return err
-	}
-
-	swappedTree, err := tree.Swap(doc.ID, 0)
-	if err != nil {
-		return err
-	}
-
-	return tx.UpdateDocumentTree(ctx, swappedTree, organizationID)
-}
-
 // resetDocumentConnections drops the connections to a document and to
 // every document that follows its rules, so each one learns its new
 // role. The move has committed, so a failure is only logged, and a
@@ -1236,6 +996,22 @@ type ConnectionResetter interface {
 	ResetConnections(ctx context.Context, documentIDs []xid.ID, userIDs []string) error
 }
 
+// Manager creates documents and announces them.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal Manager manager
+type Manager interface {
+	// CreateDocument should store a new document first among its siblings.
+	CreateDocument(ctx context.Context, actor activity.Actor, doc documentCore.Document) error
+
+	// DuplicateDocument should store a copy of a document with its rules,
+	// tags, hooks and files, and return the copy.
+	DuplicateDocument(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) (documentCore.Document, error)
+
+	// ImportDocuments should create the pages of an upload, store their
+	// files and return what it created.
+	ImportDocuments(ctx context.Context, actor activity.Actor, organizationID string, inp documentMan.ImportInput) (markdown.Import, error)
+}
+
 // HookManager sets up the hooks a branch operation copied.
 //
 //go:generate ../../../../scripts/codegen/mock -t internal HookManager hook_manager
@@ -1256,6 +1032,15 @@ type AccessNotifier interface {
 	NotifyDocumentAccessChange(ctx context.Context, organizationID string, documentIDs ...xid.ID)
 }
 
+// TagNotifier tells connected clients that the tag tree changed.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal TagNotifier tag_notifier
+type TagNotifier interface {
+	// NotifyTreeChange should tell subscribers that the tag tree of
+	// organizationID changed.
+	NotifyTreeChange(organizationID string)
+}
+
 // DB is an interface that combines sqlutil.DB and DBAgent.
 //
 //go:generate ../../../../scripts/codegen/mock -t internal DB db
@@ -1274,8 +1059,6 @@ type Tx interface {
 }
 
 // DBAgent is an interface that handles communication with the document database.
-//
-//nolint:interfacebloat // facade composed of the agent interfaces
 type DBAgent interface {
 	ActivityDBAgent
 	HooksDBAgent
@@ -1285,8 +1068,6 @@ type DBAgent interface {
 	BranchViewsDBAgent
 	TreeDBAgent
 	MaintainersDBAgent
-	FilesDBAgent
-	TagsDBAgent
 
 	// DeleteDocumentCommentsByBranchID should soft-delete all comments for
 	// a branch.
@@ -1305,8 +1086,8 @@ type ActivityDBAgent interface {
 }
 
 // HooksDBAgent is an interface that handles communication with the document
-// hooks database, covering the hook operations needed by document and branch
-// lifecycle handlers (forking, merging and duplicating).
+// hooks database, covering the hook operations needed by the branch
+// handlers (forking and merging).
 type HooksDBAgent interface {
 	// InsertDocumentHook should insert the document hook.
 	InsertDocumentHook(ctx context.Context, hk hook.Hook) error
@@ -1322,9 +1103,6 @@ type HooksDBAgent interface {
 // DocumentsDBAgent is an interface that handles communication with the
 // document entity database.
 type DocumentsDBAgent interface {
-	// InsertDocument should insert the document.
-	InsertDocument(ctx context.Context, doc documentCore.Document) error
-
 	// FetchDocument should fetch a document joined against the given branch for the given id.
 	FetchDocument(ctx context.Context, id xid.ID, organizationID, branchName string) (*documentCore.Document, error)
 
@@ -1354,10 +1132,6 @@ type DocumentsDBAgent interface {
 	// DeleteDocument should delete the document and report the ids of
 	// the document and of every cascade-deleted descendant.
 	DeleteDocument(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
-
-	// FetchOrganizationSlug should fetch the slug of the organization, which
-	// links to its documents carry.
-	FetchOrganizationSlug(ctx context.Context, organizationID string) (string, error)
 }
 
 // BranchesDBAgent is an interface that handles communication with the
@@ -1373,9 +1147,6 @@ type BranchesDBAgent interface {
 
 	// FetchDocumentBranches should fetch all branches for a document as lightweight summaries.
 	FetchDocumentBranches(ctx context.Context, docID xid.ID, organizationID string) ([]documentCore.BranchSummary, error)
-
-	// CountDocumentBranches should return the number of branches for a document.
-	CountDocumentBranches(ctx context.Context, docID xid.ID, organizationID string) (int, error)
 
 	// DeleteDocumentBranchByID should delete a branch identified by its ID.
 	DeleteDocumentBranchByID(ctx context.Context, branchID xid.ID, organizationID string) error
@@ -1437,7 +1208,7 @@ type TreeDBAgent interface {
 	// FetchDocumentTree should fetch the document tree.
 	FetchDocumentTree(ctx context.Context, organizationID string) (documentCore.Summaries, error)
 
-	// FetchDocumentTreeByParentID should fetch the document tree for the given parent id.
+	// FetchDocumentTreeByDocumentParentID should fetch the document tree for the given parent id.
 	FetchDocumentTreeByDocumentParentID(ctx context.Context, parentID null.Value[xid.ID], organizationID string) (documentCore.Summaries, error)
 
 	// UpdateDocumentTree should update the tree of the document childrens.
@@ -1455,13 +1226,6 @@ type MaintainersDBAgent interface {
 	// FetchInheritingDocumentIDs should retrieve the IDs of a document
 	// and of every document below it that follows the same rules.
 	FetchInheritingDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
-
-	// CopyDocumentRules should give a new document the rules fromID owns,
-	// as they are.
-	CopyDocumentRules(ctx context.Context, fromID, documentID xid.ID, organizationID string) error
-
-	// ReplaceDocumentRules should replace the access rules of a document.
-	ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error
 
 	// FetchDocumentMaintainers should fetch the document maintainers.
 	FetchDocumentMaintainers(ctx context.Context, documentID xid.ID, organizationID string) ([]string, error)
@@ -1487,55 +1251,6 @@ type ReviewersDBAgent interface {
 
 	// PromoteBranchApprovals should promote reviewer approvals from one branch to another.
 	PromoteBranchApprovals(ctx context.Context, fromBranchID, toBranchID xid.ID, organizationID string) error
-}
-
-// FilesDBAgent is an interface that handles communication with the document
-// files database, covering the file operations needed when a document is
-// duplicated.
-type FilesDBAgent interface {
-	// FetchDocumentFile should fetch the document file for the given block id.
-	FetchDocumentFile(ctx context.Context, id, organizationID string) (*file.File, error)
-
-	// InsertDocumentFile should insert the document file.
-	InsertDocumentFile(ctx context.Context, f file.File) error
-}
-
-// TagsDBAgent is an interface that handles communication with the tags
-// database, covering the tags an import gives its pages.
-type TagsDBAgent interface {
-	// FetchTagTree should fetch the organization's tags in their display
-	// order.
-	FetchTagTree(ctx context.Context, organizationID, userID string) (tag.Summaries, error)
-
-	// InsertTag should store a new tag at the end of its organization's tags.
-	InsertTag(ctx context.Context, t tag.Tag) error
-
-	// AssignBranchTag should make a document's branch carry a tag and
-	// report whether it did not before.
-	AssignBranchTag(ctx context.Context, organizationID string, documentID, branchID, tagID xid.ID) (bool, error)
-
-	// RecordDocumentTagChange should record a tag assigned to or
-	// unassigned from the document's branch.
-	RecordDocumentTagChange(
-		ctx context.Context,
-		actor activity.Actor,
-		tp activity.Type,
-		doc documentCore.Document,
-		tagID xid.ID,
-	) error
-}
-
-// Storer is an interface that defines the object storage operations needed
-// when a document is duplicated.
-//
-//go:generate ../../../../scripts/codegen/mock -t internal Storer
-type Storer interface {
-	// Copy should copy an object within the storage.
-	Copy(ctx context.Context, srcFolder, srcID, dstFolder, dstID string) error
-
-	// Upload should store the object's bytes under the given content
-	// type.
-	Upload(ctx context.Context, folder, id string, data []byte, contentType string) error
 }
 
 // SearchQueue queues search jobs.
