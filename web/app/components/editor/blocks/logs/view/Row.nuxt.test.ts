@@ -5,6 +5,7 @@ import Row from "./Row.vue"
 import { LineFormat, type LogDialect } from "../dialect"
 import { lokiDialect } from "../loki"
 import { openSearchDialect } from "../opensearch"
+import { victoriaLogsDialect } from "../victorialogs"
 import { LogTimestampFormat } from "../utils"
 import {
 	findButtonByText,
@@ -340,6 +341,48 @@ describe("<Row>", () => {
 		expect(wrapper.emitted("filter")).toEqual([
 			[{ key: "job", value: "api", indexed: true, exclude: false }],
 		])
+	})
+
+	it("does not fade carried fields or labels on VictoriaLogs when searching", async ({
+		expect,
+	}) => {
+		const wrapper = await mountUnderTooltipProvider(Row, {
+			props: rowProps({
+				log: makeLog({
+					line: '{"msg":"order placed"}',
+					labels: { env: "prod" },
+					fields: { trace_id: "abc123" },
+					storedFieldsOnly: true,
+				}),
+				dialect: victoriaLogsDialect,
+				search: "abc123",
+			}),
+		})
+
+		expect(summary(wrapper).findAll(".opacity-40")).toHaveLength(0)
+		expect(
+			summary(wrapper)
+				.findAll("mark")
+				.map((m) => m.text()),
+		).toEqual(["abc123"])
+	})
+
+	it("passes search into details when expanded", async ({ expect }) => {
+		const wrapper = await mountRow({
+			log: makeLog({
+				line: '{"msg":"deploy finished","trace_id":"abc123"}',
+				labels: { env: "prod" },
+				fields: { trace_id: "abc123" },
+				storedFieldsOnly: true,
+			}),
+			dialect: victoriaLogsDialect,
+			search: "abc123",
+			expanded: true,
+		})
+
+		expect(wrapper.findAll(".divide-y mark").map((m) => m.text())).toContain(
+			"abc123",
+		)
 	})
 })
 

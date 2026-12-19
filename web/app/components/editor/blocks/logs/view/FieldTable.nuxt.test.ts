@@ -107,9 +107,71 @@ describe("<FieldTable>", () => {
 
 		expect(table(wrapper).emitted("filter")).toBeUndefined()
 	})
+
+	it("highlights matching keys only when highlightKeys is true", async ({
+		expect,
+	}) => {
+		const wrapper = await mountTable({
+			entries: [
+				{
+					key: "trace_id",
+					value: "abc123",
+					filter: { key: "trace_id", value: "abc123", indexed: false },
+				},
+				{
+					key: "status",
+					value: "trace_ok",
+					filter: { key: "status", value: "trace_ok", indexed: false },
+				},
+			],
+			search: "trace",
+			highlightKeys: true,
+		})
+
+		const rows = wrapper.findAll(".divide-y > div")
+		const firstRowKeyHighlights = rows[0]
+			?.findAll(".truncate")[0]
+			?.findAll("mark, [data-highlighted]")
+		const secondRowKeyHighlights = rows[1]
+			?.findAll(".truncate")[0]
+			?.findAll("mark, [data-highlighted]")
+		const secondRowValueHighlights = rows[1]
+			?.findAll(".truncate")[1]
+			?.findAll("mark, [data-highlighted]")
+
+		expect(firstRowKeyHighlights?.length ?? 0).toBeGreaterThan(0)
+		expect(secondRowKeyHighlights?.length ?? 0).toBe(0)
+		expect(secondRowValueHighlights?.length ?? 0).toBeGreaterThan(0)
+	})
+
+	it("does not highlight keys when highlightKeys is omitted or false", async ({
+		expect,
+	}) => {
+		const wrapper = await mountTable({
+			entries: [
+				{
+					key: "trace_id",
+					value: "trace_val",
+					filter: { key: "trace_id", value: "trace_val", indexed: false },
+				},
+			],
+			search: "trace",
+		})
+
+		const cells = wrapper.get(".divide-y > div").findAll(".truncate")
+		const keyCell = cells[0]
+		const valueCell = cells[1]
+
+		expect(keyCell?.findAll("mark").length ?? 0).toBe(0)
+		expect(valueCell?.findAll("mark").length ?? 0).toBeGreaterThan(0)
+	})
 })
 
-function mountTable(props: { entries: FieldRow[] }) {
+function mountTable(props: {
+	entries: FieldRow[]
+	search?: string
+	highlightKeys?: boolean
+}) {
 	return mountUnderTooltipProvider(FieldTable, { props })
 }
 
