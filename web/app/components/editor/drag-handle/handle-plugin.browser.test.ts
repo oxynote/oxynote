@@ -1,4 +1,8 @@
-import { type ComputePositionReturn, computePosition } from "@floating-ui/dom"
+import {
+	type ComputePositionReturn,
+	autoUpdate,
+	computePosition,
+} from "@floating-ui/dom"
 import type { JSONContent } from "@tiptap/core"
 import { Editor, Node as TiptapNode } from "@tiptap/core"
 import Document from "@tiptap/extension-document"
@@ -35,6 +39,7 @@ vi.mock("./node-detection.js", () => ({
 }))
 
 vi.mock("@floating-ui/dom", () => ({
+	autoUpdate: vi.fn(),
 	computePosition: vi.fn(),
 }))
 
@@ -172,6 +177,11 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			strategy: "absolute",
 			middlewareData: {},
 		})
+		vi.mocked(autoUpdate).mockReset()
+		vi.mocked(autoUpdate).mockImplementation((_node, _handle, update) => {
+			update()
+			return vi.fn()
+		})
 
 		vi.useFakeTimers()
 	})
@@ -220,6 +230,7 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 		const editor = opts.editor ?? mountEditor(opts.content)
 		const element = document.createElement("div")
 		const onNodeChange = vi.fn()
+		const onNodeMove = vi.fn()
 		const onNodeHold = vi.fn()
 		const onNodeLongPress = vi.fn()
 		const onNodeHoldEnd = vi.fn()
@@ -235,6 +246,7 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			locked: opts.locked,
 			getReferencedVirtualElement: opts.getReferencedVirtualElement,
 			onNodeChange,
+			onNodeMove,
 			onNodeHold,
 			onNodeLongPress: opts.longPress === false ? undefined : onNodeLongPress,
 			onNodeHoldEnd,
@@ -252,6 +264,7 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			element,
 			handle,
 			onNodeChange,
+			onNodeMove,
 			onNodeHold,
 			onNodeLongPress,
 			onNodeHoldEnd,
@@ -1501,7 +1514,7 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 				depth: 1,
 			})
 			expect(seen).toEqual([movedNode])
-			expect(computePosition).toHaveBeenCalledTimes(0)
+			expect(computePosition).toHaveBeenCalledTimes(1)
 		})
 
 		it("keeps the tracked position through a local change below it", async ({
@@ -1545,6 +1558,65 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 
 			expect(computePosition).toHaveBeenCalledTimes(0)
 			expect(element.draggable).toBe(false)
+		})
+
+		it("follows its node on the page while locked", ({ expect }) => {
+			const { editor, element, handle, onNodeMove } = setup()
+			hover(editor, handle.plugin, 0)
+			editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", true))
+			vi.mocked(computePosition).mockClear()
+			onNodeMove.mockClear()
+
+			const [node, floating, update] = must(
+				vi.mocked(autoUpdate).mock.lastCall,
+				"a followed node",
+			)
+			update()
+
+			expect(node).toBe(editor.view.nodeDOM(0))
+			expect(floating).toBe(element)
+			expect(computePosition).toHaveBeenCalledTimes(1)
+			expect(onNodeMove).toHaveBeenCalledTimes(1)
+		})
+
+		it.for([
+			{
+				name: "unlocked",
+				end: (editor: Editor) => {
+					editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", false))
+				},
+			},
+			{
+				name: "hidden",
+				end: (editor: Editor) => {
+					editor.view.dispatch(editor.state.tr.setMeta("hideDragHandle", true))
+				},
+			},
+			{
+				name: "left without its node",
+				end: (editor: Editor) => {
+					editor.view.dispatch(editor.state.tr.delete(5, 10))
+				},
+			},
+			{
+				name: "destroyed",
+				end: (editor: Editor) => {
+					editor.destroy()
+				},
+			},
+		])("stops following its node once $name", ({ end }, { expect }) => {
+			const stop = vi.fn()
+			vi.mocked(autoUpdate).mockReturnValue(stop)
+			const { editor, handle } = setup({
+				content: [paragraph("one"), paragraph("two")],
+			})
+			hover(editor, handle.plugin, 5)
+			editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", true))
+
+			end(editor)
+
+			expect(autoUpdate).toHaveBeenCalledTimes(1)
+			expect(stop).toHaveBeenCalledTimes(1)
 		})
 
 		it("does not reposition when the document is unchanged", async ({
@@ -2092,7 +2164,7 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 				depth: 1,
 			})
 			expect(seen).toEqual([movedNode])
-			expect(computePosition).toHaveBeenCalledTimes(0)
+			expect(computePosition).toHaveBeenCalledTimes(1)
 		})
 
 		it("notifies the host when a remote edit types into a block above a locked handle", async ({
@@ -2185,6 +2257,72 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 				node: editor.state.doc.nodeAt(movedPos),
 				pos: movedPos,
 				depth: 1,
+			})
+		})
+
+		it("follows the block's uid when a remote split moves it to a new element", async ({
+			expect,
+		}) => {
+			const { editor, handle, ydoc, onNodeChange } = setupCollab([
+				paragraph("one", { uid: "u1" }),
+				paragraph("two", { uid: "u2" }),
+			])
+			hover(editor, handle.plugin, 0)
+			editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", true))
+			onNodeChange.mockClear()
+
+			ydoc.transact(() => {
+				const fragment = ydoc.getXmlFragment("default")
+				const first = fragment.get(0) as Y.XmlElement
+				first.setAttribute("uid", "u3")
+				first.delete(0, first.length)
+				const moved = new Y.XmlElement("paragraph")
+				moved.setAttribute("uid", "u1")
+				moved.insert(0, [new Y.XmlText("one")])
+				fragment.insert(1, [moved])
+			}, "remote-peer")
+			await flushMicrotasks()
+
+			const movedPos = posOfParagraph(editor, "one")
+			expect(movedPos).toBeGreaterThan(0)
+			expect(onNodeChange).toHaveBeenCalledTimes(1)
+			expect(onNodeChange).toHaveBeenCalledWith({
+				editor,
+				node: editor.state.doc.nodeAt(movedPos),
+				pos: movedPos,
+				depth: 1,
+			})
+
+			insertRemoteParagraph(ydoc)
+			await flushMicrotasks()
+
+			expect(onNodeChange).toHaveBeenLastCalledWith(
+				expect.objectContaining({ pos: posOfParagraph(editor, "one") }),
+			)
+		})
+
+		it("lets go of a remotely deleted block instead of taking the next one", async ({
+			expect,
+		}) => {
+			const { editor, element, handle, ydoc, onNodeChange } = setupCollab([
+				paragraph("one", { uid: "u1" }),
+				paragraph("two", { uid: "u2" }),
+			])
+			hover(editor, handle.plugin, 0)
+			onNodeChange.mockClear()
+
+			ydoc.transact(() => {
+				ydoc.getXmlFragment("default").delete(0, 1)
+			}, "remote-peer")
+			await flushMicrotasks()
+
+			expect(element.style.visibility).toBe("hidden")
+			expect(onNodeChange).toHaveBeenCalledTimes(1)
+			expect(onNodeChange).toHaveBeenCalledWith({
+				editor,
+				node: null,
+				pos: -1,
+				depth: 0,
 			})
 		})
 
