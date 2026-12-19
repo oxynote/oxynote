@@ -216,6 +216,8 @@ func Test_Handler_NotifyDocumentAccessChange(t *testing.T) {
 			require.Len(t, ff, c.Fetches)
 
 			for _, f := range ff {
+				_, ok := f.Ctx.Deadline()
+				assert.True(t, ok)
 				assert.Equal(t, "org1", f.OrganizationID)
 			}
 

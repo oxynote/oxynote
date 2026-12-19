@@ -15,7 +15,7 @@ Cross-service storage rules (Hocuspocus, Yjs) live in
   file id is read off the src), and returns old→new maps for files (copied
   server-side) and block uids (hooks re-anchored; unmapped ones dropped).
 - **Create, move and delete pages only through `manager`**, so each write
-  gets its access check, history, search job and announcement.
+  gets its access check, records and announcement.
 
 ## History entries
 

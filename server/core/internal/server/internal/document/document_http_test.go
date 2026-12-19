@@ -1450,16 +1450,19 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			NoSession: true,
 			Body:      body,
 			RespCode:  http.StatusUnauthorized,
+			RespJSON:  `{"code":"account.not_authenticated","message":"not authenticated"}`,
 		},
 		"Invalid JSON body": {
 			Body:     "{",
 			RespCode: http.StatusBadRequest,
+			RespJSON: `{"code":"request.invalid_json","message":"invalid JSON body"}`,
 		},
 		"Error returned by DB.FetchDocument": {
 			Body:     body,
 			FetchErr: assert.AnError,
 			Fetches:  1,
 			RespCode: http.StatusInternalServerError,
+			RespJSON: `{"code":"general","message":"internal server error"}`,
 		},
 		"Error returned by Manager.MoveDocument": {
 			Body:     body,
@@ -1499,11 +1502,7 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 
 			hdl.UpdateDocumentTree(rec, newRequest(http.MethodPut, c.Body, c.NoSession, true, true))
 
-			assert.Equal(t, c.RespCode, rec.Code)
-
-			if c.RespJSON != "" {
-				assert.JSONEq(t, c.RespJSON, rec.Body.String())
-			}
+			testutil.AssertResponse(t, rec, c.RespCode, c.RespJSON)
 
 			fetches := db.FetchDocumentCalls()
 			require.Len(t, fetches, c.Fetches)
@@ -2075,10 +2074,12 @@ func Test_Handler_DeleteDocument(t *testing.T) {
 		"No session in context": {
 			NoSession: true,
 			RespCode:  http.StatusUnauthorized,
+			RespJSON:  `{"code":"account.not_authenticated","message":"not authenticated"}`,
 		},
 		"Missing document ID parameter": {
 			OmitDoc:  true,
 			RespCode: http.StatusNotFound,
+			RespJSON: `{"code":"general","message":"not found"}`,
 		},
 		"Error returned by Manager.DeleteDocument": {
 			DeleteErr: access.ErrRestrictedSubtree,
@@ -2107,11 +2108,7 @@ func Test_Handler_DeleteDocument(t *testing.T) {
 
 			hdl.DeleteDocument(rec, newRequest(http.MethodDelete, "", c.NoSession, c.OmitDoc, true))
 
-			assert.Equal(t, c.RespCode, rec.Code)
-
-			if c.RespJSON != "" {
-				assert.JSONEq(t, c.RespJSON, rec.Body.String())
-			}
+			testutil.AssertResponse(t, rec, c.RespCode, c.RespJSON)
 
 			deletes := man.DeleteDocumentCalls()
 			require.Len(t, deletes, c.Deletes)

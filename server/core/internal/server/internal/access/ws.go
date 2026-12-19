@@ -45,7 +45,8 @@ func (h *Handler) AnnounceDocumentAccessChange(ctx context.Context, organization
 // runs after the change has committed, so a failure is only logged, and
 // a client that leaves does not stop it.
 func (h *Handler) NotifyDocumentAccessChange(ctx context.Context, organizationID string, documentIDs ...xid.ID) {
-	ctx = context.WithoutCancel(ctx)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), httpserver.WSPublishTimeout)
+	defer cancel()
 
 	var ids []xid.ID
 
