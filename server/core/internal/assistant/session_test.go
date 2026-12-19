@@ -20,6 +20,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/org"
+	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
@@ -503,6 +504,7 @@ func Test_session_handleMessage(t *testing.T) {
 		Responses []*schema.Message
 		Content   string
 		Stored    []*schema.Message
+		Tags      tag.Summaries
 		Pending   bool
 		Orphaned  bool
 		Settles   bool
@@ -617,6 +619,32 @@ func Test_session_handleMessage(t *testing.T) {
 				assert.Len(t, cm.StreamCalls(), 2)
 			},
 		},
+		"Oversized result is read back from where it was stored": {
+			Responses: []*schema.Message{
+				toolCall("1", string(tools.NameListTags), `{}`),
+				toolCall("2", string(tools.NameReadToolOutput), `{"file_path":"/tmp/trunc/1"}`),
+				schema.AssistantMessage("here they are", nil),
+			},
+			Content: "list every tag",
+			Tags:    tag.Summaries{{TagName: strings.Repeat("a", 60_000)}},
+			Settles: true,
+			Stores: storeCalls{
+				HistoryGet:    2,
+				HistorySet:    1,
+				BlobGet:       1,
+				BlobSet:       2,
+				BlobDelete:    2,
+				PendingGet:    1,
+				PendingDelete: 1,
+			},
+			Writes:  3,
+			Streams: 3,
+			Expect: func(t *testing.T, _ *recorder, _ *mock.ChatModel, st *stores) {
+				// the agent stores the result and the tool set reads it,
+				// so both must build the same key.
+				assert.Equal(t, st.blobs.SetCalls()[0].Key, st.blobs.GetCalls()[0].Key)
+			},
+		},
 		"Empty content is refused": {
 			Content: "   ",
 			Stores:  storeCalls{HistoryGet: 1, PendingGet: 1},
@@ -660,7 +688,11 @@ func Test_session_handleMessage(t *testing.T) {
 
 			cm := stubChatModel(c.Responses...)
 			searcher := &toolsMock.Searcher{}
-			db := &toolsMock.DB{}
+			db := &toolsMock.DB{
+				FetchTagTreeFunc: func(_ context.Context, _, _ string) (tag.Summaries, error) {
+					return c.Tags, nil
+				},
+			}
 
 			m, st := testManagerStores()
 			m.model = cm
@@ -1259,7 +1291,7 @@ func Test_session_goTurn(t *testing.T) {
 
 			require.True(t, s.beginTurn(t.Context()))
 
-			s.goTurn(ctx, func(_ context.Context) *persist.PendingConfirm {
+			s.goTurn(ctx, func(context.Context) *persist.PendingConfirm {
 				if c.Panic {
 					panic("turn exploded")
 				}

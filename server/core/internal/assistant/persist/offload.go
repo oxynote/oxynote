@@ -18,15 +18,23 @@ const _offloadKeyPrefix = "assistant:offload:"
 // reduction middleware writes through it, and read_tool_output in the
 // tools package reads one back.
 type Offload struct {
-	store      BlobStore
+	// store holds the offloaded payloads, expiring with the
+	// conversation.
+	store BlobStore
+
+	// sessionKey is the conversation the payloads belong to.
 	sessionKey string
 }
 
 // NewOffload creates a fresh instance of Offload.
 func NewOffload(store BlobStore, sessionKey string) *Offload {
-	return &Offload{store: store, sessionKey: sessionKey}
+	return &Offload{
+		store:      store,
+		sessionKey: sessionKey,
+	}
 }
 
+// Write stores an offloaded tool result.
 func (o *Offload) Write(ctx context.Context, req *filesystem.WriteRequest) error {
 	if req == nil {
 		// NOCOV: the middleware never writes a nil request.
@@ -40,6 +48,9 @@ func (o *Offload) Write(ctx context.Context, req *filesystem.WriteRequest) error
 	return nil
 }
 
+// Read returns a previously offloaded result. A result that has
+// expired is reported as an instruction the model can act on rather
+// than an opaque failure.
 func (o *Offload) Read(ctx context.Context, path string) (string, error) {
 	data, err := o.store.Get(ctx, o.offloadKey(path))
 
@@ -53,6 +64,8 @@ func (o *Offload) Read(ctx context.Context, path string) (string, error) {
 	}
 }
 
+// offloadKey builds the key holding one offloaded result. The model
+// chooses the path, so the session key keeps it to its own conversation.
 func (o *Offload) offloadKey(path string) string {
 	return _offloadKeyPrefix + o.sessionKey + ":" + strings.TrimPrefix(path, "/")
 }

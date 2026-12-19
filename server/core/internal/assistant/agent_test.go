@@ -48,7 +48,7 @@ func Test_Manager_newAgent(t *testing.T) {
 				t.Context(),
 				persist.SessionKey("org", "user"),
 				toolSet,
-				&middleware.Observer{},
+				middleware.NewObserver(toolSet, nil, nil, nil),
 			)
 			testutil.AssertEqualError(t, c.Err, err)
 
