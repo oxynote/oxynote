@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { joinAsSecondUser } from "../helpers/collaboration"
 import { waitForEditor } from "../helpers/editor"
 import { t } from "../helpers/i18n"
 import { visit } from "../helpers/page"
@@ -121,5 +122,30 @@ test.describe("tags", () => {
 
 		await expect(sidebarTag(page, "Release")).toBeHidden()
 		await expect(headerTagPill(page, "Release")).toBeHidden()
+	})
+
+	test("shows a teammate the tags a merge brings", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		await signUpWithWorkspace(page, request)
+		const other = await joinAsSecondUser(browser, page, request)
+		await makeReviewable(page)
+		await switchToBranch(page, "draft")
+		await createTagFromHeader(page, "Hotfix")
+		await expect(sidebarTag(other.page, "Hotfix")).toBeVisible()
+		await expect(headerTagPill(other.page, "Hotfix")).toBeHidden()
+
+		await mergeDraftIntoMain(page)
+
+		// the teammate does not reload at any point
+		await expect(headerTagPill(other.page, "Hotfix")).toBeVisible()
+		await expandTag(other.page, "Hotfix")
+		await expect(
+			taggedDocument(other.page, "Hotfix", WELCOME_PAGE),
+		).toBeVisible()
+
+		await other.context.close()
 	})
 })

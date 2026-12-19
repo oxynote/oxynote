@@ -55,6 +55,21 @@ describe("<DisableReviewabilityModal>", { concurrent: false }, () => {
 		).toBe(true)
 	})
 
+	it("disables nothing when the target is cleared while the spinner shows", async ({
+		expect,
+	}) => {
+		vi.useFakeTimers()
+		const disableReviewability = vi.fn().mockResolvedValue(undefined)
+		const wrapper = await mountModal(disableReviewability)
+		confirmButton().click()
+		await nextTick()
+
+		await wrapper.setProps({ modelValue: null })
+		await vi.advanceTimersByTimeAsync(300)
+
+		expect(disableReviewability).toHaveBeenCalledTimes(0)
+	})
+
 	it("closes without disabling when the cancel button is pressed", async ({
 		expect,
 	}) => {

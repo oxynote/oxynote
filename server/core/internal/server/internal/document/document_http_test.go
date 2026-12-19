@@ -61,7 +61,7 @@ func (p *fakePublisher) PublishNotifications(organizationID string, nc notificat
 
 // callbackCounts tracks how many times each ws change callback fired.
 type callbackCounts struct {
-	tree, metadata, reviewers int
+	tree, metadata, reviewers, branches int
 }
 
 // newTestHandler builds a Handler with all ws change callbacks counting
@@ -76,11 +76,13 @@ func newTestHandler(db DB, pub *fakePublisher) (*Handler, *callbackCounts) {
 		documentMan: &ManagerMock{},
 		hookMan:     &HookManagerMock{},
 		searchQueue: &SearchQueueMock{},
+		tags:        &TagNotifierMock{},
 	}
 
 	hdl.tree.changeCallback = func(string) { cnt.tree++ }
 	hdl.metadata.changeCallback = func(string, documentCore.Document) { cnt.metadata++ }
 	hdl.reviewers.changeCallback = func(string, xid.ID) { cnt.reviewers++ }
+	hdl.branches.changeCallback = func(string, xid.ID) { cnt.branches++ }
 
 	return hdl, cnt
 }
@@ -186,8 +188,9 @@ func Test_NewHandler(t *testing.T) {
 	pub := &fakePublisher{}
 	man := &ManagerMock{}
 	hookMan := &HookManagerMock{}
+	tags := &TagNotifierMock{}
 
-	hdl := NewHandler(slog.New(slog.DiscardHandler), db, man, hookMan, searcher, queue, pub)
+	hdl := NewHandler(slog.New(slog.DiscardHandler), db, man, hookMan, searcher, queue, pub, tags)
 	require.NotNil(t, hdl)
 	assert.NotNil(t, hdl.log)
 	assert.Same(t, db, hdl.db)
@@ -196,6 +199,7 @@ func Test_NewHandler(t *testing.T) {
 	assert.Same(t, searcher, hdl.searcher)
 	assert.Same(t, queue, hdl.searchQueue)
 	assert.Same(t, pub, hdl.notifPub)
+	assert.Same(t, tags, hdl.tags)
 }
 
 func Test_Handler_RequireDocumentAccess(t *testing.T) {

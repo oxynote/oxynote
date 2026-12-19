@@ -8,6 +8,10 @@ export function makeWsDocumentAccessChangeTopic(docId: string): string {
 	return `change@documents.${docId}.access`
 }
 
+export function makeWsDocumentBranchesChangeTopic(docId: string): string {
+	return `change@documents.${docId}.branches`
+}
+
 export function makeWsDocumentReviewersChangeTopic(docId: string): string {
 	return `change@documents.${docId}.reviewers`
 }

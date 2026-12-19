@@ -6,6 +6,7 @@ import {
 	firstOpenableDocument,
 	isDocumentRestricted,
 	makeWsDocumentAccessChangeTopic,
+	makeWsDocumentBranchesChangeTopic,
 	makeWsDocumentMetadataChangeTopic,
 	makeWsDocumentReviewersChangeTopic,
 	makeWsHooksChangeTopic,
@@ -39,6 +40,14 @@ describe("makeWsDocumentAccessChangeTopic", () => {
 	it("builds the access change topic for the document", ({ expect }) => {
 		expect(makeWsDocumentAccessChangeTopic("d1")).toBe(
 			"change@documents.d1.access",
+		)
+	})
+})
+
+describe("makeWsDocumentBranchesChangeTopic", () => {
+	it("builds the branches change topic for the document", ({ expect }) => {
+		expect(makeWsDocumentBranchesChangeTopic("d1")).toBe(
+			"change@documents.d1.branches",
 		)
 	})
 })

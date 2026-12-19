@@ -684,17 +684,18 @@ func Test_Handler_MergeBranches(t *testing.T) {
 	otherDocID := xid.New()
 
 	cc := map[string]struct {
-		DB        *DBMock
-		Tx        *TxMock
-		BeginErr  error
-		NoSession bool
-		OmitDoc   bool
-		Body      string
-		RespCode  int
-		RespJSON  string
-		Committed int
-		Metadata  int
-		Reviewers int
+		DB         *DBMock
+		Tx         *TxMock
+		BeginErr   error
+		NoSession  bool
+		OmitDoc    bool
+		Body       string
+		RespCode   int
+		RespJSON   string
+		Committed  int
+		Metadata   int
+		Reviewers  int
+		TagChanges int
 		// History is how many history entries the merge records.
 		History                          int
 		FetchDocumentByBranchID          int
@@ -1000,6 +1001,7 @@ func Test_Handler_MergeBranches(t *testing.T) {
 			Committed:                        1,
 			Metadata:                         1,
 			Reviewers:                        1,
+			TagChanges:                       1,
 			History:                          1,
 			FetchDocumentByBranchID:          2,
 			BeginTx:                          1,
@@ -1031,6 +1033,9 @@ func Test_Handler_MergeBranches(t *testing.T) {
 			man := &HookManagerMock{}
 			hdl.hookMan = man
 
+			tags := &TagNotifierMock{}
+			hdl.tags = tags
+
 			rec := httptest.NewRecorder()
 
 			hdl.MergeBranches(rec, newRequest(http.MethodPut, c.Body, c.NoSession, c.OmitDoc, true))
@@ -1058,6 +1063,8 @@ func Test_Handler_MergeBranches(t *testing.T) {
 			assert.Len(t, c.Tx.PromoteBranchApprovalsCalls(), c.PromoteBranchApprovals)
 			assert.Len(t, c.Tx.RollbackCalls(), c.Rollback)
 			assert.Len(t, man.SetUpBranchCalls(), c.SetUpBranch)
+			require.Len(t, tags.NotifyTreeChangeCalls(), c.TagChanges)
+			require.Len(t, tags.NotifyBranchTagsChangeCalls(), c.TagChanges)
 
 			if c.RespCode == http.StatusOK {
 				// the merge is a boundary entry of the target, attributed to
@@ -1111,6 +1118,14 @@ func Test_Handler_MergeBranches(t *testing.T) {
 				require.Len(t, c.Tx.ReplaceBranchTagsCalls(), 1)
 				assert.Equal(t, _branchID2, c.Tx.ReplaceBranchTagsCalls()[0].FromBranchID)
 				assert.Equal(t, _branchID, c.Tx.ReplaceBranchTagsCalls()[0].ToBranchID)
+
+				// the target's tags are announced to everyone else.
+				assert.Equal(t, "org1", tags.NotifyTreeChangeCalls()[0].OrganizationID)
+
+				nn := tags.NotifyBranchTagsChangeCalls()[0]
+				assert.Equal(t, "org1", nn.OrganizationID)
+				assert.Equal(t, _documentID, nn.DocumentID)
+				assert.Equal(t, _branchID, nn.BranchID)
 			}
 		})
 	}
@@ -1186,6 +1201,7 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 		OmitDoc   bool
 		Body      string
 		RespCode  int
+		Branches  int
 		RespJSON  string
 		Committed int
 		// History is how many history entries the fork records.
@@ -1457,6 +1473,7 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 			},
 			Body:                          validBody,
 			RespCode:                      http.StatusCreated,
+			Branches:                      1,
 			Committed:                     1,
 			History:                       1,
 			FetchDocumentByBranchID:       1,
@@ -1503,7 +1520,7 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 
 			c.DB.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr)
 
-			hdl, _ := newTestHandler(c.DB, &fakePublisher{})
+			hdl, cnt := newTestHandler(c.DB, &fakePublisher{})
 			hdl.searchQueue = queue
 
 			man := &HookManagerMock{}
@@ -1514,6 +1531,7 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 			hdl.CreateDocumentBranch(rec, newRequest(http.MethodPost, c.Body, c.NoSession, c.OmitDoc, true))
 
 			assert.Equal(t, c.RespCode, rec.Code)
+			assert.Equal(t, c.Branches, cnt.branches)
 
 			if c.RespJSON != "" {
 				assert.JSONEq(t, c.RespJSON, rec.Body.String())
@@ -1600,6 +1618,7 @@ func Test_Handler_DeleteDocumentBranch(t *testing.T) {
 		OmitDoc                 bool
 		OmitBranch              bool
 		RespCode                int
+		Branches                int
 		RespJSON                string
 		Deleted                 int
 		Committed               int
@@ -1697,6 +1716,7 @@ func Test_Handler_DeleteDocumentBranch(t *testing.T) {
 				},
 			},
 			RespCode:                http.StatusNoContent,
+			Branches:                1,
 			Deleted:                 1,
 			Committed:               1,
 			FetchDocumentByBranchID: 1,
@@ -1722,7 +1742,7 @@ func Test_Handler_DeleteDocumentBranch(t *testing.T) {
 
 			c.DB.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](tx, nil)
 
-			hdl, _ := newTestHandler(c.DB, &fakePublisher{})
+			hdl, cnt := newTestHandler(c.DB, &fakePublisher{})
 			hdl.searchQueue = queue
 
 			rec := httptest.NewRecorder()
@@ -1730,6 +1750,7 @@ func Test_Handler_DeleteDocumentBranch(t *testing.T) {
 			hdl.DeleteDocumentBranch(rec, newRequest(http.MethodDelete, "", c.NoSession, c.OmitDoc, c.OmitBranch))
 
 			assert.Equal(t, c.RespCode, rec.Code)
+			assert.Equal(t, c.Branches, cnt.branches)
 
 			if c.RespJSON != "" {
 				assert.JSONEq(t, c.RespJSON, rec.Body.String())
@@ -1767,6 +1788,7 @@ func Test_Handler_UpdateDocumentBranch(t *testing.T) {
 		Body                    string
 		WantName                string
 		RespCode                int
+		Branches                int
 		RespJSON                string
 		Updated                 int
 		Entries                 int
@@ -1968,6 +1990,7 @@ func Test_Handler_UpdateDocumentBranch(t *testing.T) {
 			Body:                    `{"protected":true}`,
 			WantName:                documentCore.DefaultBranch,
 			RespCode:                http.StatusOK,
+			Branches:                1,
 			Updated:                 1,
 			Entries:                 1,
 			EntryTypes:              []activity.Type{activity.TypeBranchProtected},
@@ -1986,6 +2009,7 @@ func Test_Handler_UpdateDocumentBranch(t *testing.T) {
 			Body:                    validBody,
 			WantName:                "Renamed",
 			RespCode:                http.StatusOK,
+			Branches:                1,
 			Updated:                 1,
 			Entries:                 1,
 			EntryTypes:              []activity.Type{activity.TypeBranchRenamed, activity.TypeBranchProtected},
@@ -2005,6 +2029,7 @@ func Test_Handler_UpdateDocumentBranch(t *testing.T) {
 			Body:                    `{"name":"  Renamed ","protected":true}`,
 			WantName:                "Renamed",
 			RespCode:                http.StatusOK,
+			Branches:                1,
 			Updated:                 1,
 			Entries:                 1,
 			EntryTypes:              []activity.Type{activity.TypeBranchRenamed, activity.TypeBranchProtected},
@@ -2041,6 +2066,7 @@ func Test_Handler_UpdateDocumentBranch(t *testing.T) {
 			hdl.UpdateDocumentBranch(rec, newRequest(http.MethodPut, c.Body, c.NoSession, c.OmitDoc, false))
 
 			assert.Equal(t, c.RespCode, rec.Code)
+			assert.Equal(t, c.Branches, cnt.branches)
 
 			if c.RespJSON != "" {
 				assert.JSONEq(t, c.RespJSON, rec.Body.String())

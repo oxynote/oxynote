@@ -69,6 +69,22 @@ func (h *Handler) BindReviewersChange(tpc wsserver.Topic) {
 	h.reviewers.changeCallback = h.publishDocumentChange(tpc)
 }
 
+// BindBranchesChange binds a change of a document's branch list to the given
+// topic.
+func (h *Handler) BindBranchesChange(tpc wsserver.Topic) {
+	h.branches.changeCallback = h.publishDocumentChange(tpc)
+}
+
+// notifyBranchesChange tells the watchers of a document that its branch list
+// changed.
+func (h *Handler) notifyBranchesChange(organizationID string, documentID xid.ID) {
+	if h.branches.changeCallback == nil {
+		return
+	}
+
+	h.branches.changeCallback(organizationID, documentID)
+}
+
 // publishDocumentChange builds the callback that announces a bare change of
 // a document to its watchers.
 func (h *Handler) publishDocumentChange(tpc wsserver.Topic) func(organizationID string, documentID xid.ID) {

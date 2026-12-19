@@ -659,12 +659,11 @@ describe("<document-editor>", { concurrent: false }, () => {
 				const wrapper = await mountPage()
 				wrapper.unmount()
 
-				expect(subscribe).toHaveBeenCalledTimes(1)
-				expect(subscribe).toHaveBeenCalledWith(
+				expect(subscribe.mock.calls.map(([topic]) => topic)).toEqual([
 					makeWsDocumentMetadataChangeTopic(DOC_ID),
-					expect.any(Function),
-				)
-				expect(unsubscribe).toHaveBeenCalledTimes(1)
+					makeWsDocumentBranchesChangeTopic(DOC_ID),
+				])
+				expect(unsubscribe).toHaveBeenCalledTimes(2)
 			})
 
 			it("hands the header who created and changed the branch", async ({
@@ -769,6 +768,29 @@ describe("<document-editor>", { concurrent: false }, () => {
 			})
 		},
 	)
+
+	describe("when the document's branches change", { concurrent: false }, () => {
+		it("fetches the branch list again when someone changes it", async ({
+			expect,
+		}) => {
+			const { subscribe } = stubWebSocket()
+			seedWorkspace()
+			arrangeRoute()
+			mockEndpoint("GET", `/api/documents/${DOC_ID}/branches`, () =>
+				twoBranches(),
+			)
+			await mountPage()
+			expect(useEditorStore().preloadedBranchIds).toEqual([DEFAULT_BRANCH_ID])
+
+			publish(subscribe, makeWsDocumentBranchesChangeTopic(DOC_ID), {})
+			await settleMutations()
+
+			expect(useEditorStore().preloadedBranchIds).toEqual([
+				DEFAULT_BRANCH_ID,
+				DRAFT_BRANCH_ID,
+			])
+		})
+	})
 
 	describe(
 		"when the sidebar opens a panel or modal",
@@ -1863,16 +1885,24 @@ function stubWebSocket() {
 	return { subscribe, unsubscribe }
 }
 
+function publish(
+	subscribe: ReturnType<typeof stubWebSocket>["subscribe"],
+	topic: string,
+	payload: object,
+) {
+	const listener = subscribe.mock.calls.find(([name]) => name === topic)?.[1]
+	if (!listener) {
+		throw new Error(`the page did not subscribe to ${topic}`)
+	}
+
+	listener(payload)
+}
+
 function publishMetadata(
 	subscribe: ReturnType<typeof stubWebSocket>["subscribe"],
 	payload: WSDocumentMetadataPayload,
 ) {
-	const listener = subscribe.mock.calls[0]?.[1]
-	if (!listener) {
-		throw new Error("the page subscribed to no metadata changes")
-	}
-
-	listener(payload)
+	publish(subscribe, makeWsDocumentMetadataChangeTopic(DOC_ID), payload)
 }
 
 function mountPage() {

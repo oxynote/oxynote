@@ -150,6 +150,11 @@ async function sync(branchId: string) {
 	await nextTick()
 }
 
+// the read-only warning waits five seconds for the connection to come back.
+async function passWarningDelay() {
+	await vi.advanceTimersByTimeAsync(5_000)
+}
+
 function bodyShown(wrapper: VueWrapper): boolean {
 	return wrapper.findComponent({ name: "NameEditor" }).exists()
 }
@@ -211,6 +216,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	enableAutoUnmount(afterEach)
 
 	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
 		stubThemeColorContext()
 		providers.created.splice(0)
 		redirectToLogin.mockReset()
@@ -231,6 +237,9 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		mockEndpoint("GET", "/api/documents/tree", () => [])
 	})
 
+	afterEach(() => {
+		vi.useRealTimers()
+	})
 	afterEach(disposeMockEndpoints)
 	afterEach(() => {
 		useWebSocketStateStore().state = null
@@ -420,6 +429,37 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		expect(providers.created.map((entry) => entry.name)).toContain(
 			`${DOCUMENT_ID}-${TARGET_BRANCH_ID}`,
 		)
+	})
+
+	it("stops syncing a branch once it leaves the list", async ({ expect }) => {
+		useEditorStore().updatePreloadedBranchIds([BRANCH_ID, TARGET_BRANCH_ID])
+		await mountContainer()
+
+		useEditorStore().updatePreloadedBranchIds([BRANCH_ID])
+		await nextTick()
+
+		expect(
+			providers.created.map((entry) => [entry.name, entry.destroyed]),
+		).toEqual([
+			[`${DOCUMENT_ID}-${BRANCH_ID}`, false],
+			[`${DOCUMENT_ID}-${TARGET_BRANCH_ID}`, true],
+		])
+	})
+
+	it("keeps syncing the open branches while the list misses them", async ({
+		expect,
+	}) => {
+		useEditorStore().updateTargetBranchId(TARGET_BRANCH_ID)
+		useEditorStore().updatePreloadedBranchIds([BRANCH_ID, TARGET_BRANCH_ID])
+		await mountContainer()
+
+		useEditorStore().updatePreloadedBranchIds([])
+		await nextTick()
+
+		expect(providers.created.map((entry) => entry.destroyed)).toEqual([
+			false,
+			false,
+		])
 	})
 
 	it("syncs no preloaded branch the server is still creating", async ({
@@ -761,7 +801,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		await mountContainer()
 
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
-		await nextTick()
+		await passWarningDelay()
 
 		expect(useEditorMeta().isEditable.value).toBe(false)
 		expect(showToastMessageMock).toHaveBeenCalledExactlyOnceWith(
@@ -788,7 +828,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		await mountContainer()
 
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
-		await nextTick()
+		await passWarningDelay()
 
 		expect(useEditorMeta().isEditable.value).toBe(false)
 		expect(showToastMessageMock).not.toHaveBeenCalled()
@@ -801,7 +841,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		await mountContainer()
 
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
-		await nextTick()
+		await passWarningDelay()
 
 		expect(useEditorMeta().isEditable.value).toBe(false)
 		expect(showToastMessageMock).not.toHaveBeenCalled()
@@ -815,7 +855,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		await mountContainer()
 
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
-		await nextTick()
+		await passWarningDelay()
 
 		expect(showToastMessageMock).toHaveBeenCalledExactlyOnceWith(
 			"warning",
@@ -836,7 +876,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		await mountContainer()
 
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
-		await nextTick()
+		await passWarningDelay()
 
 		expect(showToastMessageMock).not.toHaveBeenCalled()
 	})
@@ -860,6 +900,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
 		await settleMutations()
+		await passWarningDelay()
 
 		expect(treeReads).toHaveLength(1)
 		expect(useEditorMeta().isEditable.value).toBe(false)
@@ -883,6 +924,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
 		await settleMutations()
+		await passWarningDelay()
 
 		expect(useEditorMeta().isEditable.value).toBe(false)
 		expect(showToastMessageMock).not.toHaveBeenCalled()
@@ -916,6 +958,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
 		await settleMutations()
+		await passWarningDelay()
 
 		// the failed read is sent twice, because a failed GET is retried once
 		expect(treeReads).toHaveLength(3)
@@ -947,6 +990,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "read-write" })
 		await settleMutations()
+		await passWarningDelay()
 
 		expect(reads).toHaveLength(1)
 		expect(treeReads).toHaveLength(1)
@@ -969,6 +1013,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
 		await settleMutations()
+		await passWarningDelay()
 
 		expect(reads).toHaveLength(1)
 		expect(useEditorMeta().isEditable.value).toBe(false)
@@ -994,6 +1039,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		await nextTick()
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
 		await settleMutations()
+		await passWarningDelay()
 
 		expect(showToastMessageMock).not.toHaveBeenCalled()
 	})
@@ -1019,6 +1065,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
 		await settleMutations()
+		await passWarningDelay()
 
 		expect(showToastMessageMock).toHaveBeenCalledTimes(1)
 	})
@@ -1038,6 +1085,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
 		await settleMutations()
+		await passWarningDelay()
 
 		expect(showToastMessageMock).toHaveBeenCalledExactlyOnceWith(
 			"warning",
@@ -1060,9 +1108,26 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		expect(showToastMessageMock).not.toHaveBeenCalled()
 
 		seedBranches({ branchId: BRANCH_ID, protected: false })
-		await nextTick()
+		await passWarningDelay()
 
 		expect(showToastMessageMock).toHaveBeenCalledTimes(1)
+	})
+
+	// turning review off unprotects main in the branch list first, and only
+	// then does main's connection come back writable
+	it("does not warn when the connection may write again soon after the branch is unprotected", async ({
+		expect,
+	}) => {
+		seedBranches({ branchId: BRANCH_ID, protected: true })
+		await mountContainer()
+		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
+		seedBranches({ branchId: BRANCH_ID, protected: false })
+		await vi.advanceTimersByTimeAsync(4_000)
+
+		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "read-write" })
+		await passWarningDelay()
+
+		expect(showToastMessageMock).not.toHaveBeenCalled()
 	})
 
 	it("does not repeat the warning on reconnection or metadata refresh", async ({
@@ -1070,11 +1135,11 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	}) => {
 		await mountContainer()
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
-		await nextTick()
+		await passWarningDelay()
 
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "readonly" })
 		seedBranches({ branchId: BRANCH_ID, protected: false })
-		await nextTick()
+		await passWarningDelay()
 
 		expect(showToastMessageMock).toHaveBeenCalledTimes(1)
 	})
@@ -1088,7 +1153,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		providerFor(TARGET_BRANCH_ID).options.onAuthenticated({
 			scope: "readonly",
 		})
-		await nextTick()
+		await passWarningDelay()
 
 		expect(useEditorMeta().isEditable.value).toBe(true)
 		expect(showToastMessageMock).not.toHaveBeenCalled()
@@ -1103,10 +1168,10 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		expect(useEditorMeta().isEditable.value).toBe(false)
 
 		providerFor(BRANCH_ID).options.onAuthenticated({ scope: "read-write" })
-		await nextTick()
+		await passWarningDelay()
 
 		expect(useEditorMeta().isEditable.value).toBe(true)
-		expect(showToastMessageMock).toHaveBeenCalledTimes(1)
+		expect(showToastMessageMock).not.toHaveBeenCalled()
 	})
 
 	it("warns when a previously preloaded read-only branch becomes active", async ({
@@ -1125,7 +1190,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		expect(showToastMessageMock).not.toHaveBeenCalled()
 
 		useEditorStore().updateActiveBranchId(TARGET_BRANCH_ID)
-		await nextTick()
+		await passWarningDelay()
 
 		expect(useEditorMeta().isEditable.value).toBe(false)
 		expect(showToastMessageMock).toHaveBeenCalledTimes(1)
@@ -1156,7 +1221,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		await nextTick()
 
 		useEditorStore().updateActiveBranchId(TARGET_BRANCH_ID)
-		await nextTick()
+		await passWarningDelay()
 
 		expect(useEditorMeta().isEditable.value).toBe(false)
 		expect(showToastMessageMock).toHaveBeenCalledTimes(1)

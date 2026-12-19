@@ -45,6 +45,27 @@ export async function makeReviewable(page: Page): Promise<void> {
 	})
 }
 
+// disableReview turns the review workflow off from the navbar menu, which
+// deletes the draft and opens main for editing again.
+export async function disableReview(page: Page): Promise<void> {
+	await page
+		.getByRole("button", { name: t("editor.navbar.open-document-options") })
+		.click()
+	await page
+		.getByRole("menuitem", {
+			name: t("editor.navbar.document-options.review-workflow.disable-title"),
+		})
+		.click()
+	await page
+		.getByRole("dialog")
+		.getByRole("button", {
+			name: t(
+				"editor.navbar.document-options.review-workflow.disable-confirm-modal.confirm-button",
+			),
+		})
+		.click()
+}
+
 // switchToBranch opens the given branch of a reviewable page through the
 // navbar dropdown and waits for its editor to load. For the draft it
 // also waits for the editor to become editable: the flip arrives with
@@ -111,8 +132,8 @@ export async function mergeDraftIntoMain(page: Page): Promise<void> {
 	await expect(
 		page.getByText(t("editor.name-editor.review-workflow.merge.success")),
 	).toBeVisible({ timeout: 15_000 })
-	// merging writes the draft back into main and drops the draft, so the
-	// switcher settles only after that has been stored and reloaded.
+	// the page goes back to main only once the merge is stored, so the
+	// switcher takes a moment to follow.
 	await expect(branchSwitcher(page)).toContainText(branchLabel("main"), {
 		timeout: 15_000,
 	})

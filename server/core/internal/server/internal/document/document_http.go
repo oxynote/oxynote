@@ -46,6 +46,7 @@ type Handler struct {
 	searcher    Searcher
 	searchQueue SearchQueue
 	notifPub    notification.Publisher
+	tags        TagNotifier
 
 	tree struct {
 		changeCallback func(organizationID string)
@@ -56,6 +57,10 @@ type Handler struct {
 	}
 
 	reviewers struct {
+		changeCallback func(organizationID string, documentID xid.ID)
+	}
+
+	branches struct {
 		changeCallback func(organizationID string, documentID xid.ID)
 	}
 }
@@ -69,6 +74,7 @@ func NewHandler(
 	searcher Searcher,
 	searchQueue SearchQueue,
 	notifPub notification.Publisher,
+	tags TagNotifier,
 ) *Handler {
 	return &Handler{
 		log:         log,
@@ -78,6 +84,7 @@ func NewHandler(
 		searcher:    searcher,
 		searchQueue: searchQueue,
 		notifPub:    notifPub,
+		tags:        tags,
 	}
 }
 
@@ -1056,6 +1063,19 @@ type ReviewersDBAgent interface {
 
 	// PromoteBranchApprovals should promote reviewer approvals from one branch to another.
 	PromoteBranchApprovals(ctx context.Context, fromBranchID, toBranchID xid.ID, organizationID string) error
+}
+
+// TagNotifier tells connected clients that tags changed.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal TagNotifier tag_notifier
+type TagNotifier interface {
+	// NotifyTreeChange should tell subscribers that the tag tree of the
+	// organization changed.
+	NotifyTreeChange(organizationID string)
+
+	// NotifyBranchTagsChange should tell the subscribers of the document
+	// that the tags of one of its branches changed.
+	NotifyBranchTagsChange(organizationID string, documentID, branchID xid.ID)
 }
 
 // SearchQueue queues search jobs.

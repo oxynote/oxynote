@@ -6,15 +6,10 @@ const open = defineModel<(() => Promise<void>) | null>({
 const loading = ref(false)
 
 async function confirmDisable() {
-	if (!open.value) {
-		return
-	}
-
-	const disableReviewability = open.value
-
 	loading.value = true
 	await delay(300) // show loading spinner for at least a moment
-	await disableReviewability()
+	// the dialog may have closed meanwhile, and then nothing is left to run.
+	await open.value?.()
 	open.value = null
 
 	setTimeout(() => {

@@ -126,6 +126,7 @@ const { isAssistantEnabled } = useCapabilitiesAPI()
 const wsState = useWebSocketStateStore()
 const sidebarOpen = useSidebarOpenState()
 let unsubWsDocMetadataChange: (() => void) | null | undefined = null
+let unsubWsDocBranchesChange: (() => void) | null | undefined = null
 
 // we use this to track whether all sections have loaded their initial data
 // (only applies to data that is loaded immediately after page load)
@@ -229,6 +230,7 @@ useHead({
 
 onUnmounted(() => {
 	unsubWsDocMetadataChange?.()
+	unsubWsDocBranchesChange?.()
 })
 
 watch(fetchDocumentTree.state, (newV) => {
@@ -435,6 +437,7 @@ if (import.meta.client) {
 			}
 
 			unsubWsDocMetadataChange?.()
+			unsubWsDocBranchesChange?.()
 			if (!newId) {
 				return
 			}
@@ -487,6 +490,12 @@ if (import.meta.client) {
 						...timestamps.value,
 						[payload.branchId]: branchTimestamp,
 					}
+				},
+			)
+			unsubWsDocBranchesChange = wsState.state?.subscribe(
+				makeWsDocumentBranchesChangeTopic(newId),
+				() => {
+					void fetchBranches.refetch()
 				},
 			)
 		},

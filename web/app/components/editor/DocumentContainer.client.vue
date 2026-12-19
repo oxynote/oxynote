@@ -28,6 +28,11 @@ let readOnlyWarned = false
 // gets this many reconnects before the reader is told.
 const MAX_REFUSED_RECONNECTS = 3
 
+// turning review off makes the branch list show main as editable about a
+// second before main's connection is back and may write again. So the
+// read-only warning waits longer than that.
+const READ_ONLY_WARNING_DELAY_MS = 5_000
+
 // NOTE: this component is remounted every time the document ID
 // is changed (page change)
 const props = defineProps<{
@@ -259,6 +264,26 @@ watchImmediate(
 	},
 )
 
+// the realtime service refuses a deleted branch, and every refusal reconnects
+// the socket that the other branches share. So a branch that left the list
+// stops syncing, but only after the render has taken its editors down.
+watch(
+	() => editorStore.preloadedBranchIds,
+	(branchIds) => {
+		for (const [branchId, entry] of branchProviders) {
+			if (
+				!branchIds.includes(branchId) &&
+				branchId !== editorStore.activeBranchId &&
+				branchId !== editorStore.targetBranchId
+			) {
+				entry.provider.destroy()
+				branchProviders.delete(branchId)
+			}
+		}
+	},
+	{ flush: "post" },
+)
+
 watch(contentEditor, (v) => {
 	if (v) {
 		emit("editor-ready", v as Editor)
@@ -339,7 +364,10 @@ watch([unexpectedReadOnly, roleRead], async ([readOnly], _, onCleanup) => {
 	// for them, and shows only if the user may still edit. A failed read
 	// keeps the old role, so it shows no warning. The next reconnect reads
 	// again and may warn then.
-	const rolesRead = await roleRead.value
+	const [rolesRead] = await Promise.all([
+		roleRead.value,
+		delay(READ_ONLY_WARNING_DELAY_MS),
+	])
 	if (latest.signal.aborted || !rolesRead || !unexpectedReadOnly.value) {
 		return
 	}

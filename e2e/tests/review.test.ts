@@ -19,6 +19,7 @@ import { visit } from "../helpers/page"
 import {
 	branchLabel,
 	branchSwitcher,
+	disableReview,
 	inviteReviewer,
 	makeReviewable,
 	mergeDraftIntoMain,
@@ -299,8 +300,18 @@ test.describe("review workflow", () => {
 		const url = page.url()
 		await contentEditor(page).click()
 		await page.keyboard.type("Base text")
+		const mainProtected = page.waitForResponse(
+			(response) =>
+				response.request().method() === "PUT" &&
+				response.url().includes("/branches/"),
+		)
 		await makeReviewable(page)
+		await mainProtected
 		await switchToBranch(page, "draft")
+		// protecting main drops the page's connection, and text typed before
+		// it is back would reach the server too late. A reload connects anew.
+		await visit(page, page.url())
+		await waitForEditor(page)
 		await expect.poll(() => editorText(contentEditor(page))).toBe("Base text")
 		await contentEditor(page).click()
 		await page.keyboard.press("End")
@@ -411,22 +422,7 @@ test.describe("review workflow", () => {
 		await createDocument(page)
 		await makeReviewable(page)
 
-		await page
-			.getByRole("button", { name: t("editor.navbar.open-document-options") })
-			.click()
-		await page
-			.getByRole("menuitem", {
-				name: t("editor.navbar.document-options.review-workflow.disable-title"),
-			})
-			.click()
-		await page
-			.getByRole("dialog")
-			.getByRole("button", {
-				name: t(
-					"editor.navbar.document-options.review-workflow.disable-confirm-modal.confirm-button",
-				),
-			})
-			.click()
+		await disableReview(page)
 
 		await expect(branchSwitcher(page)).toHaveCount(0)
 		await expect(contentEditor(page)).toHaveAttribute("contenteditable", "true")
@@ -456,6 +452,32 @@ test.describe("review workflow", () => {
 		await expect(
 			popover.getByText(other.credentials.email.split("@")[0] ?? ""),
 		).toBeVisible()
+
+		await other.context.close()
+	})
+
+	test("shows a teammate the draft when review is turned on and main when it is turned off", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		await signUpWithWorkspace(page, request)
+		await createDocument(page)
+		const other = await joinAsSecondUser(browser, page, request)
+
+		await makeReviewable(page)
+
+		// the teammate does not reload at any point
+		await expect(branchSwitcher(other.page)).toContainText(branchLabel("main"))
+		await switchToBranch(other.page, "draft")
+
+		await disableReview(page)
+
+		await expect(branchSwitcher(other.page)).toHaveCount(0)
+		await expect(contentEditor(other.page)).toHaveAttribute(
+			"contenteditable",
+			"true",
+		)
 
 		await other.context.close()
 	})
@@ -505,10 +527,6 @@ test.describe("review workflow", () => {
 		await switchToBranch(page, "draft")
 		await inviteReviewer(page, other.credentials.email)
 
-		// the teammate's page predates the draft, so it reloads to pick
-		// the new branch up before switching to it
-		await visit(other.page, other.page.url())
-		await waitForEditor(other.page)
 		await switchToBranch(other.page, "draft")
 		await reviewActions(other.page)
 			.getByRole("button", {

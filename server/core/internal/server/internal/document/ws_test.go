@@ -141,6 +141,88 @@ func Test_Handler_BindReviewersChange(t *testing.T) {
 	assert.False(t, pubs[0].Filter(hidden, "topic"))
 }
 
+func Test_Handler_BindBranchesChange(t *testing.T) {
+	t.Parallel()
+
+	hdl := &Handler{
+		log: slog.New(slog.DiscardHandler),
+		db:  stubViewerDB(),
+	}
+
+	tpc := &wsMock.Topic{}
+
+	hdl.BindBranchesChange(tpc)
+	require.NotNil(t, hdl.branches.changeCallback)
+
+	hdl.branches.changeCallback("org1", _documentID)
+
+	pubs := tpc.PublishManyCalls()
+	require.Len(t, pubs, 1)
+	assert.Equal(t, struct{}{}, pubs[0].Payload)
+
+	assert.True(t, pubs[0].Filter(docTopicCtx("org1", _documentID), "topic"))
+	assert.False(t, pubs[0].Filter(docTopicCtx("org1", xid.New()), "topic"))
+	assert.False(t, pubs[0].Filter(docTopicCtx("org2", _documentID), "topic"))
+
+	// a member the document is hidden from.
+	hidden := wsserver.NewTopicParamsContext(
+		auth.AddSessionToContext(t.Context(), auth.Session{
+			UserID:               "u2",
+			ActiveOrganizationID: "org1",
+		}),
+		map[string]string{"documentId": _documentID.String()},
+	)
+	assert.False(t, pubs[0].Filter(hidden, "topic"))
+}
+
+func Test_Handler_notifyBranchesChange(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Bound     bool
+		Published int
+	}{
+		"Notification before binding": {},
+		"Successful publish": {
+			Bound:     true,
+			Published: 1,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			hdl := &Handler{
+				log: slog.New(slog.DiscardHandler),
+				db:  stubViewerDB(),
+			}
+			tpc := &wsMock.Topic{}
+
+			if c.Bound {
+				hdl.BindBranchesChange(tpc)
+			}
+
+			hdl.notifyBranchesChange("org1", _documentID)
+
+			// a later bind must not replay the dropped change.
+			if !c.Bound {
+				hdl.BindBranchesChange(tpc)
+			}
+
+			pubs := tpc.PublishManyCalls()
+			require.Len(t, pubs, c.Published)
+
+			if c.Published == 0 {
+				return
+			}
+
+			assert.Equal(t, struct{}{}, pubs[0].Payload)
+			assert.True(t, pubs[0].Filter(docTopicCtx("org1", _documentID), "topic"))
+		})
+	}
+}
+
 func Test_Handler_BindMetadataChange(t *testing.T) {
 	t.Parallel()
 

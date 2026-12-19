@@ -490,6 +490,18 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		expect(useEditorMeta().isLocked.value).toBe(false)
 	})
 
+	it("unlocks the editor when the handle goes away with a menu open", async ({
+		expect,
+	}) => {
+		const wrapper = await mountHandle()
+		await openBlockMenu(wrapper)
+		expect(useEditorMeta().isLocked.value).toBe(true)
+
+		wrapper.unmount()
+
+		expect(useEditorMeta().isLocked.value).toBe(false)
+	})
+
 	it("keeps the block menu's own actions reachable", async ({ expect }) => {
 		const wrapper = await mountHandle()
 		hoverNode(wrapper, 10)
