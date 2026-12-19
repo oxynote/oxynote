@@ -52,6 +52,7 @@ func stubSet(db *toolsMock.DB) *tools.Set {
 		slog.New(slog.DiscardHandler),
 		db,
 		&toolsMock.Searcher{},
+		nil,
 		stubSearchQueue{},
 		nil,
 		nil,

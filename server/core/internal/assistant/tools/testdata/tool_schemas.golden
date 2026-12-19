@@ -1,6 +1,6 @@
 {
   "create_document": {
-    "desc": "Create a document and return {document_id, branch_id}, the branch being its default one. It starts with one empty paragraph, so fill it with insert_blocks at position end on that branch.",
+    "desc": "Create a document and return {document_id, branch_id}, the branch being its default one. It starts with one empty paragraph, so fill it with insert_blocks at position end on that branch. It goes first among its siblings, so create a series in reverse order.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {

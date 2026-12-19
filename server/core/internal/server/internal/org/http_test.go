@@ -119,9 +119,8 @@ func assertWelcomeDocumentTagged(t *testing.T, tx *TxMock, count int) {
 
 	doc := tx.InsertDocumentCalls()[0].Doc
 
-	assert.Equal(t, "org2", ff[0].OrganizationID)
-	assert.Equal(t, doc.ID, ff[0].DocumentID)
-	assert.Equal(t, doc.BranchID, ff[0].BranchID)
+	assert.Equal(t, activity.UserActor("member1"), ff[0].Actor)
+	assert.Equal(t, doc, ff[0].Doc)
 	assert.Equal(t, tx.InsertTagCalls()[0].T.ID, ff[0].TagID)
 }
 
@@ -146,6 +145,11 @@ func assertWelcomeDocumentRecorded(t *testing.T, tx *TxMock, count int) {
 	assert.Equal(t, doc.ID, ff[0].Entries[0].DocumentID)
 	assert.Equal(t, null.ValueFrom(doc.BranchID), ff[0].Entries[0].BranchID)
 	assert.Equal(t, "org2", ff[0].Entries[0].OrganizationID)
+
+	// the first content is in the history, so a later edit does not lose it.
+	require.Len(t, tx.RecordDocumentBranchHistoryEntryCalls(), 1)
+	assert.Equal(t, doc.BranchID, tx.RecordDocumentBranchHistoryEntryCalls()[0].BranchID)
+	assert.Equal(t, null.StringFrom("member1"), tx.RecordDocumentBranchHistoryEntryCalls()[0].By)
 }
 
 // assertSeededVariables checks that the built-in variables went into the
@@ -512,7 +516,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasAssignBranchTagCalled(0),
 				wasCreateVariableGroupCalled(0),
 				wasCreateVariableCalled(0),
-				wasEnqueueCalled(0),
+				wasEnqueueCalled(1),
 				wasCommitCalled(0),
 				wasRollbackCalled(1),
 			),
@@ -536,7 +540,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasAssignBranchTagCalled(0),
 				wasCreateVariableGroupCalled(0),
 				wasCreateVariableCalled(0),
-				wasEnqueueCalled(0),
+				wasEnqueueCalled(1),
 				wasCommitCalled(0),
 				wasRollbackCalled(1),
 			),
@@ -544,8 +548,8 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 		"Error returned by Tx.AssignBranchTag": {
 			Members: []string{"member1"},
 			Tx: &TxMock{
-				AssignBranchTagFunc: func(context.Context, string, xid.ID, xid.ID, xid.ID) (bool, error) {
-					return false, assert.AnError
+				AssignBranchTagFunc: func(context.Context, activity.Actor, document.Document, xid.ID) error {
+					return assert.AnError
 				},
 			},
 			Checks: checks(
@@ -560,7 +564,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasAssignBranchTagCalled(1),
 				wasCreateVariableGroupCalled(0),
 				wasCreateVariableCalled(0),
-				wasEnqueueCalled(0),
+				wasEnqueueCalled(1),
 				wasCommitCalled(0),
 				wasRollbackCalled(1),
 			),
@@ -584,7 +588,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasAssignBranchTagCalled(1),
 				wasCreateVariableGroupCalled(1),
 				wasCreateVariableCalled(0),
-				wasEnqueueCalled(0),
+				wasEnqueueCalled(1),
 				wasCommitCalled(0),
 				wasRollbackCalled(1),
 			),
@@ -608,7 +612,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasAssignBranchTagCalled(1),
 				wasCreateVariableGroupCalled(1),
 				wasCreateVariableCalled(1),
-				wasEnqueueCalled(0),
+				wasEnqueueCalled(1),
 				wasCommitCalled(0),
 				wasRollbackCalled(1),
 			),
@@ -628,11 +632,11 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(1),
-				wasReplaceRulesCalled(1),
-				wasInsertTagCalled(3),
-				wasAssignBranchTagCalled(1),
-				wasCreateVariableGroupCalled(1),
-				wasCreateVariableCalled(2),
+				wasReplaceRulesCalled(0),
+				wasInsertTagCalled(0),
+				wasAssignBranchTagCalled(0),
+				wasCreateVariableGroupCalled(0),
+				wasCreateVariableCalled(0),
 				wasEnqueueCalled(1),
 				wasCommitCalled(0),
 				wasRollbackCalled(1),

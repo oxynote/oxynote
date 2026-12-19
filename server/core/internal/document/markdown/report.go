@@ -59,6 +59,11 @@ func (r *Report) addLoss(kind LossKind, place Place) {
 	r.Losses = append(r.Losses, LossGroup{Kind: kind, Count: 1, Places: []Place{place}})
 }
 
+// DropTag adds a tag left off the page at path.
+func (r *Report) DropTag(path string) {
+	r.addLoss(LossNewTag, Place{Path: path})
+}
+
 // Skip adds a file the import left out.
 func (r *Report) Skip(path string, reason SkipReason) {
 	r.Skipped = append(r.Skipped, Skipped{Path: path, Reason: reason})

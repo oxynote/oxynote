@@ -13,7 +13,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/internal/document/history"
-	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
 	"github.com/rs/xid"
@@ -514,85 +513,6 @@ func Test_agent_RecordDocumentContentEdit(t *testing.T) {
 			c := cfn(t, db)
 
 			err := db.RecordDocumentContentEdit(t.Context(), c.Doc, c.HistoryEntryID, c.Editors)
-			testutil.AssertEqualError(t, c.Err, err)
-
-			if err != nil {
-				return
-			}
-
-			c.Check(t, fetchStoredDocumentActivityEntries(t, db, c.Doc.OrganizationID, c.Doc.BranchID))
-		})
-	}
-}
-
-func Test_agent_RecordDocumentTagChange(t *testing.T) {
-	type tcase struct {
-		Doc   document.Document
-		TagID xid.ID
-		Err   error
-		// Check inspects the branch's entries, oldest first.
-		Check func(t *testing.T, entries []activity.Entry)
-	}
-
-	actor := activity.Actor{Kind: activity.ActorKindSystem}
-
-	// prep returns a branch and a tag of its organization.
-	prep := func(t *testing.T, db *DB) (document.Document, tag.Tag) {
-		t.Helper()
-
-		branch := prepDocumentBranches(t, db, 1, nil)[0]
-		tg := prepTags(t, db, 1, func(_ int, tg *tag.Tag) {
-			tg.OrganizationID = branch.OrganizationID
-		})[0]
-
-		return *branch, tg
-	}
-
-	cc := map[string]func(*testing.T, *DB) tcase{
-		"Tag of another organization": func(t *testing.T, db *DB) tcase {
-			doc, _ := prep(t, db)
-
-			return tcase{
-				Doc:   doc,
-				TagID: prepTags(t, db, 1, nil)[0].ID,
-				Err:   assert.AnError,
-			}
-		},
-		"Non-existent branch": func(t *testing.T, db *DB) tcase {
-			doc, tg := prep(t, db)
-			doc.BranchID = xid.New()
-
-			return tcase{
-				Doc:   doc,
-				TagID: tg.ID,
-				Err:   assert.AnError,
-			}
-		},
-		"Successful record": func(t *testing.T, db *DB) tcase {
-			doc, tg := prep(t, db)
-
-			return tcase{
-				Doc:   doc,
-				TagID: tg.ID,
-				Check: func(t *testing.T, entries []activity.Entry) {
-					require.Len(t, entries, 1)
-					assert.Equal(t, actor, entries[0].Actor)
-					assert.Equal(t, activity.TypeTagAssigned, entries[0].Type)
-					assert.Equal(t, activity.NewTarget(activity.TargetKindTag, tg.ID.String()), entries[0].Target)
-					assert.Equal(t, activity.Metadata{activity.MetaKeyTagName: tg.TagName}, entries[0].Metadata)
-				},
-			}
-		},
-	}
-
-	for cn, cfn := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			db := prepTempDB(t)
-			c := cfn(t, db)
-
-			err := db.RecordDocumentTagChange(t.Context(), actor, activity.TypeTagAssigned, c.Doc, c.TagID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

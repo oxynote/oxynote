@@ -30,10 +30,8 @@ func (h *Handler) BindTreeChange(tpc wsserver.Topic) {
 }
 
 // NotifyTreeChange publishes a tree-change event to all WebSocket
-// subscribers in the org. Use from callers outside the HTTP handler
-// (the AI assistant) that mutate the document tree directly. Safe to
-// call before BindTreeChange has been invoked — no subscribers means
-// it's a no-op.
+// subscribers in the org. Safe to call before BindTreeChange has been
+// invoked — no subscribers means it's a no-op.
 func (h *Handler) NotifyTreeChange(organizationID string) {
 	if h.tree.changeCallback == nil {
 		return

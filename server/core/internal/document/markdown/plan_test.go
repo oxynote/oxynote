@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"fmt"
 	"io"
 	"strconv"
 	"strings"
@@ -36,7 +37,7 @@ func Test_Plan(t *testing.T) {
 		Opts    Options
 		Tree    []string
 		Files   int
-		Tags    map[string][]string
+		Tags    []string
 		Report  Report
 		Err     error
 	}{
@@ -132,21 +133,11 @@ func Test_Plan(t *testing.T) {
 			Err:     assert.AnError,
 		},
 		"Pages with front matter tags": {
-			Sources: []Source{sourceOf("a.md", "---\ntags: [ops, live]\n---\nA"), sourceOf("b.md", "B")},
+			Sources: []Source{sourceOf("a.md", "---\ntags: [ops, live]\n---\nA"), sourceOf("b.md", "B"), sourceOf("c.md", "---\ntags: [ops]\n---\nC")},
 			Opts:    Options{Name: "export"},
-			Tree:    []string{"export < parent", "a < export", "b < export"},
-			Tags:    map[string][]string{"a": {"ops", "live"}},
+			Tree:    []string{"export < parent", "a < export", "b < export", "c < export"},
+			Tags:    []string{"a a.md ops", "a a.md live", "c c.md ops"},
 			Report:  Report{Losses: []LossGroup{}, Skipped: []Skipped{}},
-		},
-		"Pages with tags that are not kept": {
-			Sources: []Source{sourceOf("a.md", "---\ntags: [ops, live, new]\n---\nA"), sourceOf("b.md", "---\ntags: [new]\n---\nB")},
-			Opts:    Options{Name: "export", KeepTag: func(name string) bool { return name != "new" && name != "live" }},
-			Tree:    []string{"export < parent", "a < export", "b < export"},
-			Tags:    map[string][]string{"a": {"ops"}},
-			Report: Report{
-				Losses:  []LossGroup{{Kind: LossNewTag, Count: 3, Places: []Place{{Path: "a.md"}, {Path: "a.md"}, {Path: "b.md"}}}},
-				Skipped: []Skipped{},
-			},
 		},
 	}
 
@@ -167,9 +158,12 @@ func Test_Plan(t *testing.T) {
 			assert.Len(t, out.Files, c.Files)
 			assert.Equal(t, c.Report, out.Report)
 
-			for _, d := range out.Documents {
-				assert.Equal(t, c.Tags[d.DocumentName], out.Tags[d.ID], d.DocumentName)
+			var tags []string
+			for _, pt := range out.Tags {
+				tags = append(tags, fmt.Sprintf("%s %s %s", pt.Document.DocumentName, pt.Path, pt.Name))
 			}
+
+			assert.Equal(t, c.Tags, tags)
 		})
 	}
 }

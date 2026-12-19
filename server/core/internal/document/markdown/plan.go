@@ -81,10 +81,6 @@ type Options struct {
 
 	// OrganizationSlug specifies the organization's slug in page links.
 	OrganizationSlug string
-
-	// KeepTag reports whether a front matter tag name stays on its page.
-	// Nil keeps every name.
-	KeepTag func(name string) bool
 }
 
 // Import is what an import writes.
@@ -96,12 +92,23 @@ type Import struct {
 	// Files specifies the files the pages refer to.
 	Files []File
 
-	// Tags maps a page's document id to the tag names its front matter
-	// gives. A page without tags is left out.
-	Tags map[xid.ID][]string
+	// Tags specifies the tags the pages name, page by page.
+	Tags []PageTag
 
 	// Report specifies what the import changed or left out.
 	Report Report
+}
+
+// PageTag is a tag the front matter of an imported page names.
+type PageTag struct {
+	// Document specifies the page.
+	Document document.Document
+
+	// Path specifies the page's path inside the import.
+	Path string
+
+	// Name specifies the name of the tag, which may not exist yet.
+	Name string
 }
 
 // File is a file an imported page refers to.
@@ -239,24 +246,13 @@ func Plan(sources []Source, skipped []Skipped, opts Options) (Import, error) {
 	pl.report.Skipped = slices.DeleteFunc(pl.report.Skipped, func(s Skipped) bool { return metadata[s.Path] })
 
 	docs := make([]document.Document, 0, len(pl.pages))
-	tags := map[xid.ID][]string{}
+	tags := []PageTag{}
 
 	for _, p := range pl.pages {
 		docs = append(docs, p.doc)
 
-		var names []string
-
 		for _, name := range p.converted.Tags {
-			if opts.KeepTag != nil && !opts.KeepTag(name) {
-				pl.report.addLoss(LossNewTag, Place{Path: p.path})
-				continue
-			}
-
-			names = append(names, name)
-		}
-
-		if len(names) > 0 {
-			tags[p.doc.ID] = names
+			tags = append(tags, PageTag{Document: p.doc, Path: p.path, Name: name})
 		}
 	}
 

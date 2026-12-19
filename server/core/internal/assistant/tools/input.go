@@ -92,13 +92,16 @@ type Deps struct {
 	log *slog.Logger
 
 	// db is the persistence used by read tools and the non-content
-	// write tools (create/delete/move).
+	// write tools.
 	db DB
 
 	// search is the full-text index behind search_documents.
 	search Searcher
 
-	// searchQueue queues the search jobs of document writes.
+	// documentMan creates documents.
+	documentMan DocumentManager
+
+	// searchQueue queues the search jobs of document deletes.
 	searchQueue SearchQueue
 
 	// runners hands out the runner a data-source tool reads through.
@@ -150,14 +153,12 @@ type Deps struct {
 	actor activity.Actor
 }
 
-// NewDeps creates a fresh instance of Deps. Every dependency is
-// required; nil values surface as nil-pointer panics on the first tool
-// call rather than at startup, but in practice the cmd-level wiring
-// passes all of them.
+// NewDeps creates a fresh instance of Deps. Only the notifiers may be nil.
 func NewDeps(
 	log *slog.Logger,
 	db DB,
 	searcher Searcher,
+	documentMan DocumentManager,
 	searchQueue SearchQueue,
 	runners DataSourceRunners,
 	githubMan *github.Manager,
@@ -182,6 +183,7 @@ func NewDeps(
 		),
 		db:              db,
 		search:          searcher,
+		documentMan:     documentMan,
 		searchQueue:     searchQueue,
 		runners:         runners,
 		githubMan:       githubMan,
@@ -385,18 +387,22 @@ func (i *input) AllowsDocumentRole(documentID xid.ID, least access.Role) error {
 func (i *input) AllowsDocumentCreating(parentID xid.ID) error {
 	err := access.AllowsDocumentRole(i.ctx, i.db, i.UserID(), i.orgID, parentID, access.RoleEditor)
 	if err != nil {
-		if errutil.IsNotFound(err) {
-			return fmt.Errorf("parent %s: %w", parentID, _errUnknownParent)
-		}
-
-		if errors.Is(err, access.ErrInsufficientRole) {
-			return fmt.Errorf("adding a document under %s needs the editor role on it: %w; ask one of its admins for it", parentID, err)
-		}
-
-		return err
+		return creatingErr(parentID, err)
 	}
 
 	return nil
+}
+
+// creatingErr words the error of a refused create for the model.
+func creatingErr(parentID xid.ID, err error) error {
+	switch {
+	case errutil.IsNotFound(err):
+		return fmt.Errorf("parent %s: %w", parentID, _errUnknownParent)
+	case errors.Is(err, access.ErrInsufficientRole):
+		return fmt.Errorf("adding a document under %s needs the editor role on it: %w; ask one of its admins for it", parentID, err)
+	default:
+		return err
+	}
 }
 
 // AllowsDocumentMoving checks that the user may move the document under the
@@ -776,59 +782,11 @@ func (i *input) FetchDocumentChildren(parentID null.Value[xid.ID]) (document.Sum
 	return children.Shown(roles), nil
 }
 
-// CreateDocument inserts the document, its first history entry, a copy
-// of its parent's rules and its search job in one transaction, after
-// checking the parent exists.
+// CreateDocument creates the document, and words a refusal for the model.
 func (i *input) CreateDocument(doc document.Document) error {
-	if doc.ParentID.Valid {
-		if err := i.AllowsDocumentCreating(doc.ParentID.V); err != nil {
-			return err
-		}
+	if err := i.documentMan.CreateDocument(i.ctx, i.actor, doc); err != nil {
+		return creatingErr(doc.ParentID.V, err)
 	}
-
-	tx, err := sqlutil.BeginTx[Tx](i.ctx, i.db)
-	if err != nil {
-		return fmt.Errorf("beginning transaction: %w", err)
-	}
-
-	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
-
-	if err := tx.InsertDocument(i.ctx, doc); err != nil {
-		return fmt.Errorf("inserting document: %w", err)
-	}
-
-	if _, err := tx.RecordDocumentBranchHistoryEntry(
-		i.ctx,
-		doc.BranchID,
-		i.orgID,
-		i.actor.UserID,
-		true,
-	); err != nil {
-		return fmt.Errorf("recording history entry: %w", err)
-	}
-
-	if err := tx.InsertDocumentActivityEntries(i.ctx, activity.NewDocumentCreated(i.actor, doc)); err != nil {
-		return fmt.Errorf("recording the creation: %w", err)
-	}
-
-	// a nested document inherits its parent's rules.
-	if !doc.ParentID.Valid {
-		if err := tx.ReplaceDocumentRules(i.ctx, i.actor, access.CreatorRules(doc.ID, i.UserID()), i.orgID); err != nil {
-			return fmt.Errorf("setting the rules: %w", err)
-		}
-	}
-
-	// without this the document is invisible to search until someone
-	// edits it, since only the persist path queues a job.
-	if err := i.searchQueue.Enqueue(i.ctx, tx, search.BranchScope(i.orgID, doc.ID, doc.BranchID)); err != nil {
-		return fmt.Errorf("enqueuing search job: %w", err)
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("committing: %w", err)
-	}
-
-	i.notifyTreeChange()
 
 	return nil
 }
@@ -1055,8 +1013,7 @@ func (i *input) ApplyEdit(documentID, branchID xid.ID, ops []edit.Operation) err
 	return nil
 }
 
-// notifyTreeChange invokes the tree notifier when one is configured. A
-// nil notifier does nothing, so tests that wire none do not trip.
+// notifyTreeChange invokes the tree notifier when one is configured.
 func (i *input) notifyTreeChange() {
 	if i.tree == nil {
 		return
@@ -1412,30 +1369,12 @@ func (i *input) AssignTag(documentID, branchID, tagID xid.ID) error {
 		return i.protectedBranchError(doc)
 	}
 
-	tx, err := sqlutil.BeginTx[Tx](i.ctx, i.db)
-	if err != nil {
-		return fmt.Errorf("beginning transaction: %w", err)
-	}
-
-	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
-
-	changed, err := tx.AssignBranchTag(i.ctx, i.orgID, doc.ID, doc.BranchID, tagID)
-	if err != nil {
+	if err = i.db.AssignBranchTag(i.ctx, i.actor, *doc, tagID); err != nil {
 		if errutil.IsNotFound(err) {
 			return fmt.Errorf("tag %s: %w", tagID, ErrUnknownTag)
 		}
 
 		return err
-	}
-
-	if changed {
-		if err = tx.RecordDocumentTagChange(i.ctx, i.actor, activity.TypeTagAssigned, *doc, tagID); err != nil {
-			return fmt.Errorf("recording the tag change: %w", err)
-		}
-	}
-
-	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("committing: %w", err)
 	}
 
 	i.notifyTagTreeChange()
@@ -1444,10 +1383,7 @@ func (i *input) AssignTag(documentID, branchID, tagID xid.ID) error {
 	return nil
 }
 
-// UnassignTag stops the branch branchID names carrying the tag. The
-// repository treats a tag the branch does not carry as nothing to do, so
-// the tag is looked up here for the call to report an id that names
-// nothing.
+// UnassignTag stops the branch branchID names carrying the tag.
 func (i *input) UnassignTag(documentID, branchID, tagID xid.ID) error {
 	doc, err := i.FetchBranch(documentID, branchID)
 	if err != nil {
@@ -1462,30 +1398,12 @@ func (i *input) UnassignTag(documentID, branchID, tagID xid.ID) error {
 		return i.protectedBranchError(doc)
 	}
 
-	if _, err = i.FetchTag(tagID); err != nil {
-		return err
-	}
-
-	tx, err := sqlutil.BeginTx[Tx](i.ctx, i.db)
-	if err != nil {
-		return fmt.Errorf("beginning transaction: %w", err)
-	}
-
-	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
-
-	changed, err := tx.UnassignBranchTag(i.ctx, i.orgID, doc.ID, doc.BranchID, tagID)
-	if err != nil {
-		return err
-	}
-
-	if changed {
-		if err = tx.RecordDocumentTagChange(i.ctx, i.actor, activity.TypeTagUnassigned, *doc, tagID); err != nil {
-			return fmt.Errorf("recording the tag change: %w", err)
+	if err = i.db.UnassignBranchTag(i.ctx, i.actor, *doc, tagID); err != nil {
+		if errutil.IsNotFound(err) {
+			return fmt.Errorf("tag %s: %w", tagID, ErrUnknownTag)
 		}
-	}
 
-	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("committing: %w", err)
+		return err
 	}
 
 	i.notifyTagTreeChange()
@@ -1526,7 +1444,6 @@ func (i *input) MoveTag(tagID xid.ID, sortIndex int) error {
 }
 
 // notifyTagTreeChange invokes the tag notifier when one is configured.
-// A nil notifier silently no-ops, like the document tree's.
 func (i *input) notifyTagTreeChange() {
 	if i.tags == nil {
 		return
@@ -1536,7 +1453,7 @@ func (i *input) notifyTagTreeChange() {
 }
 
 // notifyBranchTagsChange invokes the tag notifier for one branch's tags
-// when one is configured. A nil notifier silently no-ops.
+// when one is configured.
 func (i *input) notifyBranchTagsChange(documentID, branchID xid.ID) {
 	if i.tags == nil {
 		return
@@ -1748,18 +1665,10 @@ type DataSourceRunners interface {
 type DB interface {
 	sqlutil.DB
 	access.DB
-	MemberDB
 	DocumentDB
 	DataSourceDB
 	TagDB
 	HookDB
-}
-
-// MemberDB is the membership a chat checks before each message.
-type MemberDB interface {
-	// CheckOrganizationMember should report whether a user is a member
-	// of an organization.
-	CheckOrganizationMember(ctx context.Context, organizationID, userID string) (bool, error)
 }
 
 // DocumentDB is the document tree, its branches and their content as
@@ -1841,6 +1750,16 @@ type TagDB interface {
 	// UpdateTagTree should rewrite the display order of the org's tags to
 	// the order of the given tree.
 	UpdateTagTree(ctx context.Context, tree tag.Summaries, organizationID string) error
+
+	// AssignBranchTag should make a document's branch carry a tag and record
+	// the change. Assigning a tag the branch already carries should change
+	// nothing.
+	AssignBranchTag(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error
+
+	// UnassignBranchTag should stop a document's branch carrying a tag and
+	// record the change. Removing a tag the branch does not carry should
+	// change nothing.
+	UnassignBranchTag(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error
 }
 
 // HookDB is the freshness hooks on a document's branches as the tools
@@ -1862,57 +1781,26 @@ type HookDB interface {
 type Tx interface {
 	access.Tx
 	DocumentTx
-
-	// AssignBranchTag should make a document's branch carry a tag and
-	// report whether it did not before. Used by set_tag_assignment.
-	AssignBranchTag(ctx context.Context, organizationID string, documentID, branchID, tagID xid.ID) (bool, error)
-
-	// UnassignBranchTag should stop a document's branch carrying a tag
-	// and report whether it carried it. Used by set_tag_assignment.
-	UnassignBranchTag(ctx context.Context, organizationID string, documentID, branchID, tagID xid.ID) (bool, error)
-
-	// InsertDocumentActivityEntries should insert the activity entries.
-	InsertDocumentActivityEntries(ctx context.Context, entries ...activity.Entry) error
-
-	// RecordDocumentTagChange should record a tag assigned to or
-	// unassigned from the document's branch. Used by set_tag_assignment.
-	RecordDocumentTagChange(
-		ctx context.Context,
-		actor activity.Actor,
-		tp activity.Type,
-		doc document.Document,
-		tagID xid.ID,
-	) error
-
-	// RecordDocumentBranchHistoryEntry should record the branch as it
-	// stands, with its hooks, and return the id of the entry that holds
-	// it.
-	RecordDocumentBranchHistoryEntry(
-		ctx context.Context,
-		branchID xid.ID,
-		organizationID string,
-		by null.String,
-		boundary bool,
-	) (xid.ID, error)
 }
 
-// DocumentTx creates, moves and deletes documents, and sets the rules they
-// follow.
+// DocumentTx moves and deletes documents.
 type DocumentTx interface {
 	// UpdateDocumentParentID should move a document from one parent to
 	// another, and refuse when it is no longer under the first.
 	UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, fromID, toID null.Value[xid.ID], organizationID string) error
 
-	// InsertDocument should create a new document. Used by create_document.
-	InsertDocument(ctx context.Context, doc document.Document) error
-
-	// ReplaceDocumentRules should replace the access rules of a document.
-	ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error
-
 	// DeleteDocument should remove a document and report the ids of the
 	// document and of every cascade-deleted descendant. Used by
 	// delete_document.
 	DeleteDocument(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
+}
+
+// DocumentManager creates documents and announces them.
+//
+//go:generate ../../../scripts/codegen/mock -t internal DocumentManager document_manager
+type DocumentManager interface {
+	// CreateDocument should store a new document first among its siblings.
+	CreateDocument(ctx context.Context, actor activity.Actor, doc document.Document) error
 }
 
 // HookManager runs hook writes.

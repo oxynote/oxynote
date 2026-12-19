@@ -11,6 +11,7 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
@@ -1120,12 +1121,11 @@ func Test_agent_DeleteTag(t *testing.T) {
 func Test_agent_AssignBranchTag(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
-		OrganizationID   string
-		DocumentID       xid.ID
-		BranchID         xid.ID
+		Actor            activity.Actor
+		Document         document.Document
 		TagID            xid.ID
 		Result           []xid.ID
-		Changed          bool
+		Recorded         bool
 		Check            func(t *testing.T, db *DB)
 		Err              error
 	}
@@ -1139,9 +1139,7 @@ func Test_agent_AssignBranchTag(t *testing.T) {
 
 			return tcase{
 				CancelledContext: true,
-				OrganizationID:   tg.OrganizationID,
-				DocumentID:       doc.ID,
-				BranchID:         doc.BranchID,
+				Document:         *doc,
 				TagID:            tg.ID,
 				Result:           []xid.ID{},
 				Err:              assert.AnError,
@@ -1154,12 +1152,11 @@ func Test_agent_AssignBranchTag(t *testing.T) {
 			})[0]
 
 			return tcase{
-				OrganizationID: tg.OrganizationID,
-				DocumentID:     doc.ID,
-				BranchID:       doc.BranchID,
-				TagID:          tg.ID,
-				Result:         []xid.ID{tg.ID},
-				Changed:        true,
+				Actor:    activity.Actor{Kind: activity.ActorKindSystem},
+				Document: *doc,
+				TagID:    tg.ID,
+				Result:   []xid.ID{tg.ID},
+				Recorded: true,
 			}
 		},
 		"Tag the branch already carries changes nothing": func(t *testing.T, db *DB) tcase {
@@ -1167,11 +1164,23 @@ func Test_agent_AssignBranchTag(t *testing.T) {
 			doc := prepTaggedDocument(t, db, tg)
 
 			return tcase{
-				OrganizationID: tg.OrganizationID,
-				DocumentID:     doc.ID,
-				BranchID:       doc.BranchID,
-				TagID:          tg.ID,
-				Result:         []xid.ID{tg.ID},
+				Document: *doc,
+				TagID:    tg.ID,
+				Result:   []xid.ID{tg.ID},
+			}
+		},
+		"Entry that cannot be stored undoes the change": func(t *testing.T, db *DB) tcase {
+			tg := prepTags(t, db, 1, nil)[0]
+			doc := prepDocuments(t, db, 1, func(_ int, doc *document.Document) {
+				doc.OrganizationID = tg.OrganizationID
+			})[0]
+
+			return tcase{
+				Actor:    activity.UserActor("unknown"),
+				Document: *doc,
+				TagID:    tg.ID,
+				Result:   []xid.ID{},
+				Err:      assert.AnError,
 			}
 		},
 		"Tag of another organization": func(t *testing.T, db *DB) tcase {
@@ -1179,25 +1188,24 @@ func Test_agent_AssignBranchTag(t *testing.T) {
 			doc := prepDocuments(t, db, 1, nil)[0]
 
 			return tcase{
-				OrganizationID: doc.OrganizationID,
-				DocumentID:     doc.ID,
-				BranchID:       doc.BranchID,
-				TagID:          tg.ID,
-				Result:         []xid.ID{},
-				Err:            errutil.ErrNotFound,
+				Document: *doc,
+				TagID:    tg.ID,
+				Result:   []xid.ID{},
+				Err:      sql.ErrNoRows,
 			}
 		},
 		"Branch of another organization": func(t *testing.T, db *DB) tcase {
 			tg := prepTags(t, db, 1, nil)[0]
 			doc := prepDocuments(t, db, 1, nil)[0]
 
+			other := *doc
+			other.OrganizationID = tg.OrganizationID
+
 			return tcase{
-				OrganizationID: tg.OrganizationID,
-				DocumentID:     doc.ID,
-				BranchID:       doc.BranchID,
-				TagID:          tg.ID,
-				Result:         []xid.ID{},
-				Err:            errutil.ErrNotFound,
+				Document: other,
+				TagID:    tg.ID,
+				Result:   []xid.ID{},
+				Err:      sql.ErrNoRows,
 			}
 		},
 		"Branch of another document": func(t *testing.T, db *DB) tcase {
@@ -1206,13 +1214,14 @@ func Test_agent_AssignBranchTag(t *testing.T) {
 				doc.OrganizationID = tg.OrganizationID
 			})[0]
 
+			other := *doc
+			other.ID = xid.New()
+
 			return tcase{
-				OrganizationID: tg.OrganizationID,
-				DocumentID:     xid.New(),
-				BranchID:       doc.BranchID,
-				TagID:          tg.ID,
-				Result:         []xid.ID{},
-				Err:            errutil.ErrNotFound,
+				Document: other,
+				TagID:    tg.ID,
+				Result:   []xid.ID{},
+				Err:      sql.ErrNoRows,
 			}
 		},
 		"Assignment goes with the branch": func(t *testing.T, db *DB) tcase {
@@ -1222,12 +1231,11 @@ func Test_agent_AssignBranchTag(t *testing.T) {
 			})[0]
 
 			return tcase{
-				OrganizationID: tg.OrganizationID,
-				DocumentID:     doc.ID,
-				BranchID:       doc.BranchID,
-				TagID:          tg.ID,
-				Result:         []xid.ID{tg.ID},
-				Changed:        true,
+				Actor:    activity.Actor{Kind: activity.ActorKindSystem},
+				Document: *doc,
+				TagID:    tg.ID,
+				Result:   []xid.ID{tg.ID},
+				Recorded: true,
 				Check: func(t *testing.T, db *DB) {
 					require.NoError(t, db.DeleteDocumentBranchByID(t.Context(), doc.BranchID, doc.OrganizationID))
 
@@ -1243,12 +1251,11 @@ func Test_agent_AssignBranchTag(t *testing.T) {
 			})[0]
 
 			return tcase{
-				OrganizationID: tg.OrganizationID,
-				DocumentID:     doc.ID,
-				BranchID:       doc.BranchID,
-				TagID:          tg.ID,
-				Result:         []xid.ID{tg.ID},
-				Changed:        true,
+				Actor:    activity.Actor{Kind: activity.ActorKindSystem},
+				Document: *doc,
+				TagID:    tg.ID,
+				Result:   []xid.ID{tg.ID},
+				Recorded: true,
 				Check: func(t *testing.T, db *DB) {
 					_, err := db.DeleteDocument(t.Context(), doc.ID, doc.OrganizationID)
 					require.NoError(t, err)
@@ -1274,11 +1281,20 @@ func Test_agent_AssignBranchTag(t *testing.T) {
 				cancel()
 			}
 
-			changed, err := db.AssignBranchTag(ctx, c.OrganizationID, c.DocumentID, c.BranchID, c.TagID)
+			err := db.AssignBranchTag(ctx, c.Actor, c.Document, c.TagID)
 			testutil.RequireEqualError(t, c.Err, err)
-			assert.Equal(t, c.Changed, changed)
+			assert.Equal(t, c.Result, branchTagIDs(t, db, c.Document.BranchID))
 
-			assert.Equal(t, c.Result, branchTagIDs(t, db, c.BranchID))
+			entries := fetchStoredDocumentActivityEntries(t, db, c.Document.OrganizationID, c.Document.BranchID)
+			if !c.Recorded {
+				assert.Empty(t, entries)
+			} else {
+				require.Len(t, entries, 1)
+				assert.Equal(t, c.Actor, entries[0].Actor)
+				assert.Equal(t, activity.TypeTagAssigned, entries[0].Type)
+				assert.Equal(t, activity.NewTarget(activity.TargetKindTag, c.TagID.String()), entries[0].Target)
+				assert.NotEmpty(t, entries[0].Metadata[activity.MetaKeyTagName])
+			}
 
 			if c.Check != nil {
 				c.Check(t, db)
@@ -1290,12 +1306,11 @@ func Test_agent_AssignBranchTag(t *testing.T) {
 func Test_agent_UnassignBranchTag(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
-		OrganizationID   string
-		DocumentID       xid.ID
-		BranchID         xid.ID
+		Actor            activity.Actor
+		Document         document.Document
 		TagID            xid.ID
 		Result           []xid.ID
-		Changed          bool
+		Recorded         bool
 		Err              error
 	}
 
@@ -1306,9 +1321,7 @@ func Test_agent_UnassignBranchTag(t *testing.T) {
 
 			return tcase{
 				CancelledContext: true,
-				OrganizationID:   tg.OrganizationID,
-				DocumentID:       doc.ID,
-				BranchID:         doc.BranchID,
+				Document:         *doc,
 				TagID:            tg.ID,
 				Result:           []xid.ID{tg.ID},
 				Err:              assert.AnError,
@@ -1321,12 +1334,34 @@ func Test_agent_UnassignBranchTag(t *testing.T) {
 			prepBranchTags(t, db, doc.OrganizationID, doc.BranchID, tags[1].ID)
 
 			return tcase{
-				OrganizationID: doc.OrganizationID,
-				DocumentID:     doc.ID,
-				BranchID:       doc.BranchID,
-				TagID:          tags[0].ID,
-				Result:         []xid.ID{tags[1].ID},
-				Changed:        true,
+				Actor:    activity.Actor{Kind: activity.ActorKindSystem},
+				Document: *doc,
+				TagID:    tags[0].ID,
+				Result:   []xid.ID{tags[1].ID},
+				Recorded: true,
+			}
+		},
+		"Entry that cannot be stored undoes the change": func(t *testing.T, db *DB) tcase {
+			tg := prepTags(t, db, 1, nil)[0]
+			doc := prepTaggedDocument(t, db, tg)
+
+			return tcase{
+				Actor:    activity.UserActor("unknown"),
+				Document: *doc,
+				TagID:    tg.ID,
+				Result:   []xid.ID{tg.ID},
+				Err:      assert.AnError,
+			}
+		},
+		"Tag of another organization": func(t *testing.T, db *DB) tcase {
+			tg := prepTags(t, db, 1, nil)[0]
+			doc := prepTaggedDocument(t, db, tg)
+
+			return tcase{
+				Document: *doc,
+				TagID:    prepTags(t, db, 1, nil)[0].ID,
+				Result:   []xid.ID{tg.ID},
+				Err:      sql.ErrNoRows,
 			}
 		},
 		"Tag the branch does not carry changes nothing": func(t *testing.T, db *DB) tcase {
@@ -1334,23 +1369,22 @@ func Test_agent_UnassignBranchTag(t *testing.T) {
 			doc := prepTaggedDocument(t, db, tags[0])
 
 			return tcase{
-				OrganizationID: doc.OrganizationID,
-				DocumentID:     doc.ID,
-				BranchID:       doc.BranchID,
-				TagID:          tags[1].ID,
-				Result:         []xid.ID{tags[0].ID},
+				Document: *doc,
+				TagID:    tags[1].ID,
+				Result:   []xid.ID{tags[0].ID},
 			}
 		},
 		"Branch of another document is left alone": func(t *testing.T, db *DB) tcase {
 			tg := prepTags(t, db, 1, nil)[0]
 			doc := prepTaggedDocument(t, db, tg)
 
+			other := *doc
+			other.ID = xid.New()
+
 			return tcase{
-				OrganizationID: doc.OrganizationID,
-				DocumentID:     xid.New(),
-				BranchID:       doc.BranchID,
-				TagID:          tg.ID,
-				Result:         []xid.ID{tg.ID},
+				Document: other,
+				TagID:    tg.ID,
+				Result:   []xid.ID{tg.ID},
 			}
 		},
 	}
@@ -1369,11 +1403,20 @@ func Test_agent_UnassignBranchTag(t *testing.T) {
 				cancel()
 			}
 
-			changed, err := db.UnassignBranchTag(ctx, c.OrganizationID, c.DocumentID, c.BranchID, c.TagID)
+			err := db.UnassignBranchTag(ctx, c.Actor, c.Document, c.TagID)
 			testutil.RequireEqualError(t, c.Err, err)
-			assert.Equal(t, c.Changed, changed)
+			assert.Equal(t, c.Result, branchTagIDs(t, db, c.Document.BranchID))
 
-			assert.Equal(t, c.Result, branchTagIDs(t, db, c.BranchID))
+			entries := fetchStoredDocumentActivityEntries(t, db, c.Document.OrganizationID, c.Document.BranchID)
+			if !c.Recorded {
+				assert.Empty(t, entries)
+			} else {
+				require.Len(t, entries, 1)
+				assert.Equal(t, c.Actor, entries[0].Actor)
+				assert.Equal(t, activity.TypeTagUnassigned, entries[0].Type)
+				assert.Equal(t, activity.NewTarget(activity.TargetKindTag, c.TagID.String()), entries[0].Target)
+				assert.NotEmpty(t, entries[0].Metadata[activity.MetaKeyTagName])
+			}
 		})
 	}
 }

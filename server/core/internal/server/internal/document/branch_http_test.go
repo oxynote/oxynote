@@ -1604,7 +1604,6 @@ func Test_Handler_DeleteDocumentBranch(t *testing.T) {
 		Deleted                 int
 		Committed               int
 		FetchDocumentByBranchID int
-		CountDocumentBranches   int
 		BeginTx                 int
 		Enqueue                 int
 		Rollback                int
@@ -1656,40 +1655,10 @@ func Test_Handler_DeleteDocumentBranch(t *testing.T) {
 			RespJSON:                `{"code":"document.default_branch","message":"cannot delete the default branch"}`,
 			FetchDocumentByBranchID: 1,
 		},
-		"Error returned by DB.CountDocumentBranches": {
-			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
-					return branchDoc(_branchID), nil
-				},
-				CountDocumentBranchesFunc: func(context.Context, xid.ID, string) (int, error) {
-					return 0, errors.New("boom")
-				},
-			},
-			RespCode:                http.StatusInternalServerError,
-			FetchDocumentByBranchID: 1,
-			CountDocumentBranches:   1,
-		},
-		"Last branch cannot be deleted": {
-			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
-					return branchDoc(_branchID), nil
-				},
-				CountDocumentBranchesFunc: func(context.Context, xid.ID, string) (int, error) {
-					return 1, nil
-				},
-			},
-			RespCode:                http.StatusConflict,
-			RespJSON:                `{"code":"document.last_branch","message":"cannot delete the last branch"}`,
-			FetchDocumentByBranchID: 1,
-			CountDocumentBranches:   1,
-		},
 		"Error returned by Tx.DeleteDocumentBranchByID": {
 			DB: &DBMock{
 				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
 					return branchDoc(_branchID), nil
-				},
-				CountDocumentBranchesFunc: func(context.Context, xid.ID, string) (int, error) {
-					return 2, nil
 				},
 			},
 			Tx: &TxMock{
@@ -1700,7 +1669,6 @@ func Test_Handler_DeleteDocumentBranch(t *testing.T) {
 			RespCode:                http.StatusInternalServerError,
 			Deleted:                 1,
 			FetchDocumentByBranchID: 1,
-			CountDocumentBranches:   1,
 			BeginTx:                 1,
 			Rollback:                1,
 		},
@@ -1708,9 +1676,6 @@ func Test_Handler_DeleteDocumentBranch(t *testing.T) {
 			DB: &DBMock{
 				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
 					return branchDoc(_branchID), nil
-				},
-				CountDocumentBranchesFunc: func(context.Context, xid.ID, string) (int, error) {
-					return 2, nil
 				},
 			},
 			Queue: &SearchQueueMock{
@@ -1721,7 +1686,6 @@ func Test_Handler_DeleteDocumentBranch(t *testing.T) {
 			RespCode:                http.StatusInternalServerError,
 			Deleted:                 1,
 			FetchDocumentByBranchID: 1,
-			CountDocumentBranches:   1,
 			BeginTx:                 1,
 			Enqueue:                 1,
 			Rollback:                1,
@@ -1731,15 +1695,11 @@ func Test_Handler_DeleteDocumentBranch(t *testing.T) {
 				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
 					return branchDoc(_branchID), nil
 				},
-				CountDocumentBranchesFunc: func(context.Context, xid.ID, string) (int, error) {
-					return 2, nil
-				},
 			},
 			RespCode:                http.StatusNoContent,
 			Deleted:                 1,
 			Committed:               1,
 			FetchDocumentByBranchID: 1,
-			CountDocumentBranches:   1,
 			BeginTx:                 1,
 			Enqueue:                 1,
 			Rollback:                1,
@@ -1776,7 +1736,6 @@ func Test_Handler_DeleteDocumentBranch(t *testing.T) {
 			}
 
 			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), c.FetchDocumentByBranchID)
-			assert.Len(t, c.DB.CountDocumentBranchesCalls(), c.CountDocumentBranches)
 			assert.Len(t, c.DB.BeginTxCalls(), c.BeginTx)
 			assert.Len(t, tx.DeleteDocumentBranchByIDCalls(), c.Deleted)
 			assert.Len(t, queue.EnqueueCalls(), c.Enqueue)

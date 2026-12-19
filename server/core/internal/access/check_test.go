@@ -261,6 +261,77 @@ func Test_AllowsDocumentRole(t *testing.T) {
 	}
 }
 
+func Test_AllowsDocumentCreating(t *testing.T) {
+	t.Parallel()
+
+	parentID := xid.New()
+
+	cc := map[string]struct {
+		LockErr  error
+		RoleErr  error
+		ParentID null.Value[xid.ID]
+		Role     Role
+		RulesErr error
+		Rules    int
+		Err      error
+	}{
+		"Error returned by Tx.LockOrganization": {
+			LockErr:  assert.AnError,
+			ParentID: null.ValueFrom(parentID),
+			Err:      assert.AnError,
+		},
+		"Error returned by Tx.FetchOrganizationMemberRole": {
+			RoleErr:  assert.AnError,
+			ParentID: null.ValueFrom(parentID),
+			Err:      assert.AnError,
+		},
+		"Error returned by Tx.FetchDocumentRules": {
+			ParentID: null.ValueFrom(parentID),
+			RulesErr: assert.AnError,
+			Rules:    1,
+			Err:      assert.AnError,
+		},
+		"Viewer of the parent": {
+			ParentID: null.ValueFrom(parentID),
+			Role:     RoleViewer,
+			Rules:    1,
+			Err:      ErrInsufficientRole,
+		},
+		"Editor of the parent": {
+			ParentID: null.ValueFrom(parentID),
+			Role:     RoleEditor,
+			Rules:    1,
+		},
+		"Top level": {},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			tx, calls := stubLockedTx(c.LockErr, c.RoleErr)
+			tx.FetchDocumentRulesFunc = func(context.Context, xid.ID, string) (Rules, error) {
+				return Rules{Everyone: c.Role}, c.RulesErr
+			}
+
+			err := AllowsDocumentCreating(t.Context(), tx, _user, _org, c.ParentID)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			// nothing is read before the lock is held.
+			require.Len(t, tx.LockOrganizationCalls(), 1)
+			assert.Equal(t, _org, tx.LockOrganizationCalls()[0].OrganizationID)
+			assert.Equal(t, "lock", (*calls)[0])
+
+			require.Len(t, tx.FetchDocumentRulesCalls(), c.Rules)
+
+			for _, call := range tx.FetchDocumentRulesCalls() {
+				assert.Equal(t, parentID, call.DocumentID)
+				assert.Equal(t, _org, call.OrganizationID)
+			}
+		})
+	}
+}
+
 func Test_AllowsDocumentMoving(t *testing.T) {
 	t.Parallel()
 

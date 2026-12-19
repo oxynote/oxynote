@@ -42,7 +42,13 @@ func (a *agent) InsertDocument(ctx context.Context, doc document.Document) error
 			return err
 		}
 
-		return a.insertDocumentBranch(ctx, tx, doc)
+		q, args = a.builder.Insert("document_branches").
+			SetMap(documentBranchRow(doc)).
+			MustSql()
+
+		_, err = tx.ExecContext(ctx, q, args...)
+
+		return err
 	})
 }
 
@@ -123,6 +129,48 @@ func (a *agent) UpdateDocumentTree(ctx context.Context, ss document.Summaries, o
 			if err != nil {
 				return err
 			}
+		}
+
+		return nil
+	})
+}
+
+// MoveDocumentToTop puts a document first among the children of its parent.
+// It goes one below the lowest index, so its siblings keep theirs.
+func (a *agent) MoveDocumentToTop(ctx context.Context, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
+	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		if err := a.lockOrganization(ctx, tx, organizationID); err != nil {
+			return err
+		}
+
+		q, args := a.builder.Update("documents").
+			Set("sort_index", sq.Select("MIN(sort_index) - 1").
+				From("documents").
+				Where(sq.Eq{
+					"fk_parent_id":       parentID,
+					"fk_organization_id": organizationID,
+				}).
+				Prefix("(").
+				Suffix(")")).
+			Where(sq.Eq{
+				"id":                 id,
+				"fk_parent_id":       parentID,
+				"fk_organization_id": organizationID,
+			}).
+			MustSql()
+
+		res, err := tx.ExecContext(ctx, q, args...)
+		if err != nil {
+			return err
+		}
+
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+
+		if n == 0 {
+			return errutil.ErrNotFound
 		}
 
 		return nil

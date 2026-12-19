@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"context"
+	"database/sql"
 	"io"
 	"log/slog"
 	"sync"
@@ -272,7 +273,7 @@ func Test_NewManager(t *testing.T) {
 			hm := &stubHookManager{}
 			vm := &stubVariableManager{}
 			rt := &toolsMock.ConnectionResetter{}
-			m := NewManager(slog.New(slog.DiscardHandler), nil, c.Pool, nil, nil, fc, nil, rt, nil, &stubSearchQueue{}, nil, gh, wc, hm, vm, "claude", true)
+			m := NewManager(slog.New(slog.DiscardHandler), nil, c.Pool, nil, nil, fc, nil, rt, nil, nil, &stubSearchQueue{}, nil, gh, wc, hm, vm, "claude", true)
 
 			require.NotNil(t, m)
 			assert.NotNil(t, m.log)
@@ -555,7 +556,7 @@ func Test_Manager_Chat(t *testing.T) {
 			Stores:      storeCalls{HistoryGet: 1, PendingGet: 1},
 			Err:         org.ErrForbidden,
 		},
-		"Error returned by DB.CheckOrganizationMember": {
+		"Error returned by DB.FetchOrganizationMemberRole": {
 			MemberErr:   assert.AnError,
 			Conn:        oneMessage(),
 			Reads:       1,
@@ -589,8 +590,12 @@ func Test_Manager_Chat(t *testing.T) {
 			}
 
 			db := &toolsMock.DB{
-				CheckOrganizationMemberFunc: func(context.Context, string, string) (bool, error) {
-					return !c.NotMember, c.MemberErr
+				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (org.Role, error) {
+					if c.NotMember {
+						return "", sql.ErrNoRows
+					}
+
+					return org.RoleMember, c.MemberErr
 				},
 			}
 			m.db = db
@@ -599,7 +604,7 @@ func Test_Manager_Chat(t *testing.T) {
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, c.Conn.ReadCalls(), c.Reads)
-			assert.Len(t, db.CheckOrganizationMemberCalls(), c.MemberCalls)
+			assert.Len(t, db.FetchOrganizationMemberRoleCalls(), c.MemberCalls)
 			assert.Len(t, c.Conn.WriteJSONCalls(), c.Writes)
 			assert.Empty(t, cm.StreamCalls())
 			st.assertCalls(t, c.Stores)

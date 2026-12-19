@@ -33,10 +33,6 @@ var (
 	// branch.
 	ErrDefaultBranchDelete = errutil.New(http.StatusConflict, "document.default_branch", "cannot delete the default branch")
 
-	// ErrLastBranchDelete is returned when a delete targets the only branch
-	// a document has left.
-	ErrLastBranchDelete = errutil.New(http.StatusConflict, "document.last_branch", "cannot delete the last branch")
-
 	// ErrBranchProtected is returned when a protected branch, or what
 	// hangs off it, would change.
 	ErrBranchProtected = errutil.New(http.StatusForbidden, "document.branch_protected", "a protected branch cannot be changed")
@@ -86,9 +82,9 @@ func (d Document) AllowsDocumentChange() error {
 }
 
 // AllowsMerge reports whether one branch may be merged into another. A
-// self-merge would soft-delete the branch's hooks and comments and then
-// copy the hooks back from the same, now hook-less, branch, permanently
-// destroying both.
+// self-merge would detach the branch's hooks, soft-delete its comments and
+// then copy the hooks back from the same, now hook-less, branch, permanently
+// losing both.
 func AllowsMerge(fromBranchID, toBranchID xid.ID) error {
 	if fromBranchID == toBranchID {
 		return ErrBranchSelfMerge

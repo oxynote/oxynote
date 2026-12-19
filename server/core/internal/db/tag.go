@@ -2,12 +2,11 @@ package db
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
@@ -297,84 +296,94 @@ func (a *agent) DeleteTag(ctx context.Context, id xid.ID, organizationID string)
 	return nil
 }
 
-// AssignBranchTag makes a document's branch carry a tag and reports whether
-// it did not before. Assigning a tag the branch already carries changes
-// nothing; a branch or tag outside the organization, or a branch of another
-// document, is not found.
-func (a *agent) AssignBranchTag(ctx context.Context, organizationID string, documentID, branchID, tagID xid.ID) (bool, error) {
-	const q = `
-		INSERT INTO document_branch_tags (fk_branch_id, fk_tag_id, fk_organization_id)
-		SELECT b.id, t.id, b.fk_organization_id
-		FROM document_branches b
-		JOIN tags t ON t.fk_organization_id = b.fk_organization_id
-		WHERE b.id = $1 AND b.fk_document_id = $2 AND t.id = $3 AND b.fk_organization_id = $4
-		ON CONFLICT DO NOTHING
-	`
-
-	res, err := a.sql.ExecContext(ctx, q, branchID, documentID, tagID, organizationID)
+// AssignBranchTag makes a document's branch carry a tag and records the
+// change. Assigning a tag the branch already carries changes nothing; a
+// branch or tag outside the organization, or a branch of another document,
+// is not found.
+func (a *agent) AssignBranchTag(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error {
+	t, err := a.FetchTag(ctx, tagID, doc.OrganizationID)
 	if err != nil {
-		return false, err
+		return err
 	}
 
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, err
-	}
+	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		const q = `
+			INSERT INTO document_branch_tags (fk_branch_id, fk_tag_id, fk_organization_id)
+			SELECT b.id, t.id, b.fk_organization_id
+			FROM document_branches b
+			JOIN tags t ON t.fk_organization_id = b.fk_organization_id
+			WHERE b.id = $1 AND b.fk_document_id = $2 AND t.id = $3 AND b.fk_organization_id = $4
+			ON CONFLICT DO NOTHING
+		`
 
-	if n > 0 {
-		return true, nil
-	}
-
-	// nothing inserted means either the pair already exists or one side
-	// is missing, and only the former is a success.
-	var exists int
-
-	eq, eargs := a.builder.Select("1").
-		From("document_branch_tags").
-		Where(sq.Eq{
-			"fk_branch_id":       branchID,
-			"fk_tag_id":          tagID,
-			"fk_organization_id": organizationID,
-		}).
-		Limit(1).
-		MustSql()
-
-	if err = sqlx.GetContext(ctx, a.sql, &exists, eq, eargs...); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return false, errutil.ErrNotFound
+		res, err := tx.ExecContext(ctx, q, doc.BranchID, doc.ID, tagID, doc.OrganizationID)
+		if err != nil {
+			return err
 		}
 
-		return false, err
-	}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
 
-	return false, nil
+		if n > 0 {
+			return a.insertDocumentActivityEntries(ctx, tx, activity.NewTagEntry(actor, activity.TypeTagAssigned, doc, *t))
+		}
+
+		// nothing inserted means either the pair already exists or one side
+		// is missing, and only the former is a success.
+		var exists int
+
+		eq, eargs := a.builder.Select("1").
+			From("document_branch_tags").
+			Where(sq.Eq{
+				"fk_branch_id":       doc.BranchID,
+				"fk_tag_id":          tagID,
+				"fk_organization_id": doc.OrganizationID,
+			}).
+			Limit(1).
+			MustSql()
+
+		return sqlx.GetContext(ctx, tx, &exists, eq, eargs...)
+	})
 }
 
-// UnassignBranchTag stops a document's branch carrying a tag and reports
-// whether it carried it. Removing a tag the branch does not carry changes
-// nothing.
-func (a *agent) UnassignBranchTag(ctx context.Context, organizationID string, documentID, branchID, tagID xid.ID) (bool, error) {
-	const q = `
-		DELETE FROM document_branch_tags dbt
-		USING document_branches b
-		WHERE b.id = dbt.fk_branch_id
-			AND dbt.fk_branch_id = $1
-			AND b.fk_document_id = $2
-			AND dbt.fk_tag_id = $3
-			AND dbt.fk_organization_id = $4
-	`
-
-	res, err := a.sql.ExecContext(ctx, q, branchID, documentID, tagID, organizationID)
+// UnassignBranchTag stops a document's branch carrying a tag and records the
+// change. Removing a tag the branch does not carry changes nothing; a tag
+// outside the organization is not found.
+func (a *agent) UnassignBranchTag(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error {
+	t, err := a.FetchTag(ctx, tagID, doc.OrganizationID)
 	if err != nil {
-		return false, err
+		return err
 	}
 
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, err
-	}
+	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		const q = `
+			DELETE FROM document_branch_tags dbt
+			USING document_branches b
+			WHERE b.id = dbt.fk_branch_id
+				AND dbt.fk_branch_id = $1
+				AND b.fk_document_id = $2
+				AND dbt.fk_tag_id = $3
+				AND dbt.fk_organization_id = $4
+		`
 
-	return n > 0, nil
+		res, err := tx.ExecContext(ctx, q, doc.BranchID, doc.ID, tagID, doc.OrganizationID)
+		if err != nil {
+			return err
+		}
+
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+
+		if n == 0 {
+			return nil
+		}
+
+		return a.insertDocumentActivityEntries(ctx, tx, activity.NewTagEntry(actor, activity.TypeTagUnassigned, doc, *t))
+	})
 }
 
 // CopyBranchTags makes the target branch carry every tag the source branch

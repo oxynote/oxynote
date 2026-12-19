@@ -195,6 +195,7 @@ func Test_NewServer(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
+			documentMan := &DocumentManagerMock{}
 			hookMan := &HookManagerMock{}
 			variableMan := &VariableManagerMock{}
 
@@ -205,12 +206,12 @@ func Test_NewServer(t *testing.T) {
 				fc,
 				storer,
 				nil,
-				nil,
 				// a manager of this subtest's own: NewServer calls
 				// SetTreeNotifier, which must not race another parallel
 				// case's identical call on a shared manager.
-				assistantCore.NewManager(log, nil, &redis.Pool{}, nil, nil, fc, nil, nil, nil, &SearchQueueMock{}, nil, githubMan, nil, nil, nil, "claude", false),
+				assistantCore.NewManager(log, nil, &redis.Pool{}, nil, nil, fc, nil, nil, nil, nil, &SearchQueueMock{}, nil, githubMan, nil, nil, nil, "claude", false),
 				datasourceCore.NewManager(log, nil, nil, fc),
+				documentMan,
 				nil,
 				githubMan,
 				slackMan,
@@ -225,6 +226,8 @@ func Test_NewServer(t *testing.T) {
 				http.DefaultClient,
 			)
 			testutil.AssertEqualError(t, c.Err, err)
+			assert.Len(t, documentMan.BindTreeChangeCalls(), c.BindChangeCalls)
+			assert.Len(t, documentMan.BindTagTreeChangeCalls(), c.BindChangeCalls)
 			assert.Len(t, hookMan.BindHookChangeCalls(), c.BindHookChangeCalls)
 			assert.Len(t, variableMan.BindChangeCalls(), c.BindChangeCalls)
 

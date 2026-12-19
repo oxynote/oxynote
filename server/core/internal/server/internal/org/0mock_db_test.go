@@ -29,7 +29,7 @@ var _ DB = &DBMock{}
 //
 //		// make and configure a mocked DB
 //		mockedDB := &DBMock{
-//			AssignBranchTagFunc: func(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) (bool, error) {
+//			AssignBranchTagFunc: func(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error {
 //				panic("mock out the AssignBranchTag method")
 //			},
 //			BeginTxFunc: func(ctx context.Context) (sqlutil.Tx, error) {
@@ -71,17 +71,8 @@ var _ DB = &DBMock{}
 //			InsertDataSourceFunc: func(ctx context.Context, ds *datasource.DataSource) error {
 //				panic("mock out the InsertDataSource method")
 //			},
-//			InsertDocumentFunc: func(ctx context.Context, doc document.Document) error {
-//				panic("mock out the InsertDocument method")
-//			},
-//			InsertDocumentActivityEntriesFunc: func(ctx context.Context, entries ...activity.Entry) error {
-//				panic("mock out the InsertDocumentActivityEntries method")
-//			},
 //			InsertTagFunc: func(ctx context.Context, t tag.Tag) error {
 //				panic("mock out the InsertTag method")
-//			},
-//			ReplaceDocumentRulesFunc: func(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error {
-//				panic("mock out the ReplaceDocumentRules method")
 //			},
 //			UpdateOrganizationLogoFunc: func(ctx context.Context, organizationID string, logo string) error {
 //				panic("mock out the UpdateOrganizationLogo method")
@@ -94,7 +85,7 @@ var _ DB = &DBMock{}
 //	}
 type DBMock struct {
 	// AssignBranchTagFunc mocks the AssignBranchTag method.
-	AssignBranchTagFunc func(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) (bool, error)
+	AssignBranchTagFunc func(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error
 
 	// BeginTxFunc mocks the BeginTx method.
 	BeginTxFunc func(ctx context.Context) (sqlutil.Tx, error)
@@ -135,17 +126,8 @@ type DBMock struct {
 	// InsertDataSourceFunc mocks the InsertDataSource method.
 	InsertDataSourceFunc func(ctx context.Context, ds *datasource.DataSource) error
 
-	// InsertDocumentFunc mocks the InsertDocument method.
-	InsertDocumentFunc func(ctx context.Context, doc document.Document) error
-
-	// InsertDocumentActivityEntriesFunc mocks the InsertDocumentActivityEntries method.
-	InsertDocumentActivityEntriesFunc func(ctx context.Context, entries ...activity.Entry) error
-
 	// InsertTagFunc mocks the InsertTag method.
 	InsertTagFunc func(ctx context.Context, t tag.Tag) error
-
-	// ReplaceDocumentRulesFunc mocks the ReplaceDocumentRules method.
-	ReplaceDocumentRulesFunc func(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error
 
 	// UpdateOrganizationLogoFunc mocks the UpdateOrganizationLogo method.
 	UpdateOrganizationLogoFunc func(ctx context.Context, organizationID string, logo string) error
@@ -156,12 +138,10 @@ type DBMock struct {
 		AssignBranchTag []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-			// DocumentID is the documentID argument value.
-			DocumentID xid.ID
-			// BranchID is the branchID argument value.
-			BranchID xid.ID
+			// Actor is the actor argument value.
+			Actor activity.Actor
+			// Doc is the doc argument value.
+			Doc document.Document
 			// TagID is the tagID argument value.
 			TagID xid.ID
 		}
@@ -264,37 +244,12 @@ type DBMock struct {
 			// Ds is the ds argument value.
 			Ds *datasource.DataSource
 		}
-		// InsertDocument holds details about calls to the InsertDocument method.
-		InsertDocument []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// Doc is the doc argument value.
-			Doc document.Document
-		}
-		// InsertDocumentActivityEntries holds details about calls to the InsertDocumentActivityEntries method.
-		InsertDocumentActivityEntries []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// Entries is the entries argument value.
-			Entries []activity.Entry
-		}
 		// InsertTag holds details about calls to the InsertTag method.
 		InsertTag []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// T is the t argument value.
 			T tag.Tag
-		}
-		// ReplaceDocumentRules holds details about calls to the ReplaceDocumentRules method.
-		ReplaceDocumentRules []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// Actor is the actor argument value.
-			Actor activity.Actor
-			// Rules is the rules argument value.
-			Rules access.Rules
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
 		}
 		// UpdateOrganizationLogo holds details about calls to the UpdateOrganizationLogo method.
 		UpdateOrganizationLogo []struct {
@@ -320,39 +275,33 @@ type DBMock struct {
 	lockFetchOrganizationMembers                  sync.RWMutex
 	lockFetchOrganizationOwners                   sync.RWMutex
 	lockInsertDataSource                          sync.RWMutex
-	lockInsertDocument                            sync.RWMutex
-	lockInsertDocumentActivityEntries             sync.RWMutex
 	lockInsertTag                                 sync.RWMutex
-	lockReplaceDocumentRules                      sync.RWMutex
 	lockUpdateOrganizationLogo                    sync.RWMutex
 }
 
 // AssignBranchTag calls AssignBranchTagFunc.
-func (mock *DBMock) AssignBranchTag(ctx context.Context, organizationID string, documentID xid.ID, branchID xid.ID, tagID xid.ID) (bool, error) {
+func (mock *DBMock) AssignBranchTag(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error {
 	callInfo := struct {
-		Ctx            context.Context
-		OrganizationID string
-		DocumentID     xid.ID
-		BranchID       xid.ID
-		TagID          xid.ID
+		Ctx   context.Context
+		Actor activity.Actor
+		Doc   document.Document
+		TagID xid.ID
 	}{
-		Ctx:            ctx,
-		OrganizationID: organizationID,
-		DocumentID:     documentID,
-		BranchID:       branchID,
-		TagID:          tagID,
+		Ctx:   ctx,
+		Actor: actor,
+		Doc:   doc,
+		TagID: tagID,
 	}
 	mock.lockAssignBranchTag.Lock()
 	mock.calls.AssignBranchTag = append(mock.calls.AssignBranchTag, callInfo)
 	mock.lockAssignBranchTag.Unlock()
 	if mock.AssignBranchTagFunc == nil {
 		var (
-			bOut   bool
 			errOut error
 		)
-		return bOut, errOut
+		return errOut
 	}
-	return mock.AssignBranchTagFunc(ctx, organizationID, documentID, branchID, tagID)
+	return mock.AssignBranchTagFunc(ctx, actor, doc, tagID)
 }
 
 // AssignBranchTagCalls gets all the calls that were made to AssignBranchTag.
@@ -360,18 +309,16 @@ func (mock *DBMock) AssignBranchTag(ctx context.Context, organizationID string, 
 //
 //	len(mockedDB.AssignBranchTagCalls())
 func (mock *DBMock) AssignBranchTagCalls() []struct {
-	Ctx            context.Context
-	OrganizationID string
-	DocumentID     xid.ID
-	BranchID       xid.ID
-	TagID          xid.ID
+	Ctx   context.Context
+	Actor activity.Actor
+	Doc   document.Document
+	TagID xid.ID
 } {
 	var calls []struct {
-		Ctx            context.Context
-		OrganizationID string
-		DocumentID     xid.ID
-		BranchID       xid.ID
-		TagID          xid.ID
+		Ctx   context.Context
+		Actor activity.Actor
+		Doc   document.Document
+		TagID xid.ID
 	}
 	mock.lockAssignBranchTag.RLock()
 	calls = mock.calls.AssignBranchTag
@@ -910,84 +857,6 @@ func (mock *DBMock) InsertDataSourceCalls() []struct {
 	return calls
 }
 
-// InsertDocument calls InsertDocumentFunc.
-func (mock *DBMock) InsertDocument(ctx context.Context, doc document.Document) error {
-	callInfo := struct {
-		Ctx context.Context
-		Doc document.Document
-	}{
-		Ctx: ctx,
-		Doc: doc,
-	}
-	mock.lockInsertDocument.Lock()
-	mock.calls.InsertDocument = append(mock.calls.InsertDocument, callInfo)
-	mock.lockInsertDocument.Unlock()
-	if mock.InsertDocumentFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.InsertDocumentFunc(ctx, doc)
-}
-
-// InsertDocumentCalls gets all the calls that were made to InsertDocument.
-// Check the length with:
-//
-//	len(mockedDB.InsertDocumentCalls())
-func (mock *DBMock) InsertDocumentCalls() []struct {
-	Ctx context.Context
-	Doc document.Document
-} {
-	var calls []struct {
-		Ctx context.Context
-		Doc document.Document
-	}
-	mock.lockInsertDocument.RLock()
-	calls = mock.calls.InsertDocument
-	mock.lockInsertDocument.RUnlock()
-	return calls
-}
-
-// InsertDocumentActivityEntries calls InsertDocumentActivityEntriesFunc.
-func (mock *DBMock) InsertDocumentActivityEntries(ctx context.Context, entries ...activity.Entry) error {
-	callInfo := struct {
-		Ctx     context.Context
-		Entries []activity.Entry
-	}{
-		Ctx:     ctx,
-		Entries: entries,
-	}
-	mock.lockInsertDocumentActivityEntries.Lock()
-	mock.calls.InsertDocumentActivityEntries = append(mock.calls.InsertDocumentActivityEntries, callInfo)
-	mock.lockInsertDocumentActivityEntries.Unlock()
-	if mock.InsertDocumentActivityEntriesFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.InsertDocumentActivityEntriesFunc(ctx, entries...)
-}
-
-// InsertDocumentActivityEntriesCalls gets all the calls that were made to InsertDocumentActivityEntries.
-// Check the length with:
-//
-//	len(mockedDB.InsertDocumentActivityEntriesCalls())
-func (mock *DBMock) InsertDocumentActivityEntriesCalls() []struct {
-	Ctx     context.Context
-	Entries []activity.Entry
-} {
-	var calls []struct {
-		Ctx     context.Context
-		Entries []activity.Entry
-	}
-	mock.lockInsertDocumentActivityEntries.RLock()
-	calls = mock.calls.InsertDocumentActivityEntries
-	mock.lockInsertDocumentActivityEntries.RUnlock()
-	return calls
-}
-
 // InsertTag calls InsertTagFunc.
 func (mock *DBMock) InsertTag(ctx context.Context, t tag.Tag) error {
 	callInfo := struct {
@@ -1024,53 +893,6 @@ func (mock *DBMock) InsertTagCalls() []struct {
 	mock.lockInsertTag.RLock()
 	calls = mock.calls.InsertTag
 	mock.lockInsertTag.RUnlock()
-	return calls
-}
-
-// ReplaceDocumentRules calls ReplaceDocumentRulesFunc.
-func (mock *DBMock) ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error {
-	callInfo := struct {
-		Ctx            context.Context
-		Actor          activity.Actor
-		Rules          access.Rules
-		OrganizationID string
-	}{
-		Ctx:            ctx,
-		Actor:          actor,
-		Rules:          rules,
-		OrganizationID: organizationID,
-	}
-	mock.lockReplaceDocumentRules.Lock()
-	mock.calls.ReplaceDocumentRules = append(mock.calls.ReplaceDocumentRules, callInfo)
-	mock.lockReplaceDocumentRules.Unlock()
-	if mock.ReplaceDocumentRulesFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.ReplaceDocumentRulesFunc(ctx, actor, rules, organizationID)
-}
-
-// ReplaceDocumentRulesCalls gets all the calls that were made to ReplaceDocumentRules.
-// Check the length with:
-//
-//	len(mockedDB.ReplaceDocumentRulesCalls())
-func (mock *DBMock) ReplaceDocumentRulesCalls() []struct {
-	Ctx            context.Context
-	Actor          activity.Actor
-	Rules          access.Rules
-	OrganizationID string
-} {
-	var calls []struct {
-		Ctx            context.Context
-		Actor          activity.Actor
-		Rules          access.Rules
-		OrganizationID string
-	}
-	mock.lockReplaceDocumentRules.RLock()
-	calls = mock.calls.ReplaceDocumentRules
-	mock.lockReplaceDocumentRules.RUnlock()
 	return calls
 }
 

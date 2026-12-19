@@ -32,9 +32,6 @@ var _ Tx = &TxMock{}
 //			DeleteDocumentCommentReplyFunc: func(ctx context.Context, id xid.ID, commentID xid.ID, organizationID string) error {
 //				panic("mock out the DeleteDocumentCommentReply method")
 //			},
-//			DeleteDocumentCommentsByBranchIDFunc: func(ctx context.Context, branchID xid.ID, organizationID string) error {
-//				panic("mock out the DeleteDocumentCommentsByBranchID method")
-//			},
 //			FetchDocumentByBranchIDFunc: func(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error) {
 //				panic("mock out the FetchDocumentByBranchID method")
 //			},
@@ -92,9 +89,6 @@ type TxMock struct {
 
 	// DeleteDocumentCommentReplyFunc mocks the DeleteDocumentCommentReply method.
 	DeleteDocumentCommentReplyFunc func(ctx context.Context, id xid.ID, commentID xid.ID, organizationID string) error
-
-	// DeleteDocumentCommentsByBranchIDFunc mocks the DeleteDocumentCommentsByBranchID method.
-	DeleteDocumentCommentsByBranchIDFunc func(ctx context.Context, branchID xid.ID, organizationID string) error
 
 	// FetchDocumentByBranchIDFunc mocks the FetchDocumentByBranchID method.
 	FetchDocumentByBranchIDFunc func(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error)
@@ -162,15 +156,6 @@ type TxMock struct {
 			ID xid.ID
 			// CommentID is the commentID argument value.
 			CommentID xid.ID
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-		}
-		// DeleteDocumentCommentsByBranchID holds details about calls to the DeleteDocumentCommentsByBranchID method.
-		DeleteDocumentCommentsByBranchID []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// BranchID is the branchID argument value.
-			BranchID xid.ID
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
@@ -292,7 +277,6 @@ type TxMock struct {
 	lockCommit                                  sync.RWMutex
 	lockDeleteDocumentComment                   sync.RWMutex
 	lockDeleteDocumentCommentReply              sync.RWMutex
-	lockDeleteDocumentCommentsByBranchID        sync.RWMutex
 	lockFetchDocumentByBranchID                 sync.RWMutex
 	lockFetchDocumentComment                    sync.RWMutex
 	lockFetchDocumentCommentReply               sync.RWMutex
@@ -430,49 +414,6 @@ func (mock *TxMock) DeleteDocumentCommentReplyCalls() []struct {
 	mock.lockDeleteDocumentCommentReply.RLock()
 	calls = mock.calls.DeleteDocumentCommentReply
 	mock.lockDeleteDocumentCommentReply.RUnlock()
-	return calls
-}
-
-// DeleteDocumentCommentsByBranchID calls DeleteDocumentCommentsByBranchIDFunc.
-func (mock *TxMock) DeleteDocumentCommentsByBranchID(ctx context.Context, branchID xid.ID, organizationID string) error {
-	callInfo := struct {
-		Ctx            context.Context
-		BranchID       xid.ID
-		OrganizationID string
-	}{
-		Ctx:            ctx,
-		BranchID:       branchID,
-		OrganizationID: organizationID,
-	}
-	mock.lockDeleteDocumentCommentsByBranchID.Lock()
-	mock.calls.DeleteDocumentCommentsByBranchID = append(mock.calls.DeleteDocumentCommentsByBranchID, callInfo)
-	mock.lockDeleteDocumentCommentsByBranchID.Unlock()
-	if mock.DeleteDocumentCommentsByBranchIDFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.DeleteDocumentCommentsByBranchIDFunc(ctx, branchID, organizationID)
-}
-
-// DeleteDocumentCommentsByBranchIDCalls gets all the calls that were made to DeleteDocumentCommentsByBranchID.
-// Check the length with:
-//
-//	len(mockedTx.DeleteDocumentCommentsByBranchIDCalls())
-func (mock *TxMock) DeleteDocumentCommentsByBranchIDCalls() []struct {
-	Ctx            context.Context
-	BranchID       xid.ID
-	OrganizationID string
-} {
-	var calls []struct {
-		Ctx            context.Context
-		BranchID       xid.ID
-		OrganizationID string
-	}
-	mock.lockDeleteDocumentCommentsByBranchID.RLock()
-	calls = mock.calls.DeleteDocumentCommentsByBranchID
-	mock.lockDeleteDocumentCommentsByBranchID.RUnlock()
 	return calls
 }
 

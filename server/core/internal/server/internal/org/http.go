@@ -17,6 +17,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
+	"github.com/oxynote/oxynote/server/core/internal/document/manager"
 	"github.com/oxynote/oxynote/server/core/internal/notification"
 	orgCore "github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/search"
@@ -74,7 +75,7 @@ func NewHandler(
 
 // InitializeOrganization prepares the organization for document management.
 func (h *Handler) InitializeOrganization(w http.ResponseWriter, r *http.Request) {
-	id, err := h.extractOrganizationParameter(r)
+	id, err := httpserver.ExtractParam(r, "organizationId")
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -137,17 +138,7 @@ func (h *Handler) InitializeOrganization(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if err = tx.InsertDocument(r.Context(), doc); err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if err = tx.InsertDocumentActivityEntries(r.Context(), activity.NewDocumentCreated(activity.UserActor(members[0]), doc)); err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if err = tx.ReplaceDocumentRules(r.Context(), activity.UserActor(members[0]), access.CreatorRules(doc.ID, members[0]), id); err != nil {
+	if err = manager.InsertDocument(r.Context(), tx, h.searchQueue, activity.UserActor(members[0]), doc); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -172,7 +163,7 @@ func (h *Handler) InitializeOrganization(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
-	if _, err = tx.AssignBranchTag(r.Context(), id, doc.ID, doc.BranchID, productionID); err != nil {
+	if err = tx.AssignBranchTag(r.Context(), activity.UserActor(members[0]), doc, productionID); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -189,11 +180,6 @@ func (h *Handler) InitializeOrganization(w http.ResponseWriter, r *http.Request)
 			httpserver.RespondError(h.log, w, err)
 			return
 		}
-	}
-
-	if err = h.searchQueue.Enqueue(r.Context(), tx, search.BranchScope(id, doc.ID, doc.BranchID)); err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
 	}
 
 	err = tx.Commit()
@@ -301,7 +287,7 @@ func (h *Handler) RetrieveOrganizationLogo(w http.ResponseWriter, r *http.Reques
 // state their external watchers are addressed by, and documents lose the ids
 // their search entries are filtered by.
 func (h *Handler) TeardownOrganization(w http.ResponseWriter, r *http.Request) {
-	id, err := h.extractOrganizationParameter(r)
+	id, err := httpserver.ExtractParam(r, "organizationId")
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -389,7 +375,7 @@ func (h *Handler) TeardownOrganization(w http.ResponseWriter, r *http.Request) {
 // organization, while their membership still exists. Every document left
 // without a maintainer or an admin is announced.
 func (h *Handler) LeaveOrganization(w http.ResponseWriter, r *http.Request) {
-	id, err := h.extractOrganizationParameter(r)
+	id, err := httpserver.ExtractParam(r, "organizationId")
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -504,11 +490,6 @@ func (h *Handler) fetchOtherOwners(ctx context.Context, organizationID, userID s
 	}), nil
 }
 
-// extractOrganizationParameter extracts the document ID from the request parameters.
-func (h *Handler) extractOrganizationParameter(r *http.Request) (string, error) {
-	return httpserver.ExtractParam(r, "organizationId")
-}
-
 // DB is an interface that combines sqlutil.DB and DBAgent.
 //
 //go:generate ../../../../scripts/codegen/mock -t internal DB db
@@ -546,11 +527,11 @@ type SearchQueue interface {
 	Enqueue(ctx context.Context, tx sqlutil.Tx, j search.Job) error
 }
 
-// Tx is an interface that combines sqlutil.Tx and DBAgent.
+// Tx is an interface that combines manager.InsertTx and DBAgent.
 //
 //go:generate ../../../../scripts/codegen/mock -t internal Tx tx
 type Tx interface {
-	sqlutil.Tx
+	manager.InsertTx
 	DBAgent
 }
 
@@ -561,12 +542,6 @@ type DBAgent interface {
 
 	// InsertDataSource inserts a data source into the database.
 	InsertDataSource(ctx context.Context, ds *datasource.DataSource) error
-
-	// InsertDocument should insert the document.
-	InsertDocument(ctx context.Context, doc document.Document) error
-
-	// InsertDocumentActivityEntries should insert the activity entries.
-	InsertDocumentActivityEntries(ctx context.Context, entries ...activity.Entry) error
 
 	// FetchDocumentHooksByOrganizationID should return every hook of the
 	// organization.
@@ -590,9 +565,6 @@ type DBAgent interface {
 // AccessDBAgent is an interface that handles communication with the
 // document access database.
 type AccessDBAgent interface {
-	// ReplaceDocumentRules should replace the access rules of a document.
-	ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error
-
 	// DeleteMemberAccess should delete a member's grants and group
 	// memberships, and return the documents whose maintainers or admins
 	// this changed.
@@ -620,8 +592,9 @@ type SeedDBAgent interface {
 	// InsertTag should store a new tag at the end of its organization's tags.
 	InsertTag(ctx context.Context, t tag.Tag) error
 
-	// AssignBranchTag should make a document's branch carry a tag.
-	AssignBranchTag(ctx context.Context, organizationID string, documentID, branchID, tagID xid.ID) (bool, error)
+	// AssignBranchTag should make a document's branch carry a tag and record
+	// the change.
+	AssignBranchTag(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error
 
 	// CreateVariableGroup should store a new group at the end of its
 	// organization's groups.

@@ -21,19 +21,6 @@ import (
 // ordinary history entries of one branch collapse into.
 var _historyAggregationDuration = 30 * time.Minute
 
-// insertDocumentBranch inserts a branch row for a newly created document.
-// Called inside the same transaction as InsertDocument.
-func (a *agent) insertDocumentBranch(ctx context.Context, tx *sqlx.Tx, doc document.Document) error {
-	q, args := a.builder.Insert("document_branches").
-		SetMap(documentBranchRow(doc)).
-		Suffix("ON CONFLICT (fk_document_id, branch_name) DO NOTHING").
-		MustSql()
-
-	_, err := tx.ExecContext(ctx, q, args...)
-
-	return err
-}
-
 // InsertDocumentBranch inserts a branch row for an existing document. A
 // taken branch name surfaces as the duplicate-name unique violation —
 // swallowing it would hand the caller the pre-existing branch as if it were
@@ -86,28 +73,7 @@ func (a *agent) FetchDocumentBranchesByOrganizationID(ctx context.Context, organ
 	return branches, nil
 }
 
-// CountDocumentBranches returns the number of branches for a document.
-// Used to enforce the minimum of one branch before deletion.
-func (a *agent) CountDocumentBranches(ctx context.Context, docID xid.ID, organizationID string) (int, error) {
-	q, args := a.builder.Select("COUNT(*)").
-		From("document_branches").
-		Where(sq.Eq{
-			"fk_document_id":     docID,
-			"fk_organization_id": organizationID,
-		}).
-		MustSql()
-
-	var count int
-
-	if err := sqlx.GetContext(ctx, a.sql, &count, q, args...); err != nil {
-		return 0, err
-	}
-
-	return count, nil
-}
-
 // DeleteDocumentBranchByID deletes a branch identified by its ID.
-// The caller is responsible for ensuring at least one branch remains.
 func (a *agent) DeleteDocumentBranchByID(ctx context.Context, branchID xid.ID, organizationID string) error {
 	q, args := a.builder.Delete("document_branches").
 		Where(sq.Eq{

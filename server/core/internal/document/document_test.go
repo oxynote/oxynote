@@ -273,20 +273,6 @@ func Test_Document_Fork(t *testing.T) {
 	}
 }
 
-func Test_Document_ApplyProtection(t *testing.T) {
-	t.Parallel()
-
-	doc := stubDocument()
-
-	protected := doc.ApplyProtection(true, "user-2")
-	assert.True(t, protected.Protected)
-	assert.Equal(t, null.StringFrom("user-2"), protected.LastUpdatedBy)
-
-	unprotected := protected.ApplyProtection(false, "user-3")
-	assert.False(t, unprotected.Protected)
-	assert.Equal(t, null.StringFrom("user-3"), unprotected.LastUpdatedBy)
-}
-
 func Test_Document_ApplyBranchUpdate(t *testing.T) {
 	t.Parallel()
 
