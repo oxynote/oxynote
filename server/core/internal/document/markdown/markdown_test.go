@@ -458,6 +458,10 @@ func Test_convert(t *testing.T) {
 			Src:     "a == b",
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a == b"}]}]`,
 		},
+		"Escaped equals": {
+			Src:     "==a\\== b",
+			Content: `[{"type":"paragraph","content":[{"type":"text","text":"==a== b"}]}]`,
+		},
 		"Highlight with a code span before its closer": {
 			Src: "==outside `==inside==` tail",
 			Content: `[{"type":"paragraph","content":[

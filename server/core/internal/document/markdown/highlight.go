@@ -80,16 +80,22 @@ func highlightSpanEnd(block text.Reader) int {
 
 	i := len(_highlightMarker)
 
+	var laterRuns map[int]bool
+
 	for i+1 < len(line) {
 		switch {
-		case line[i] == '\\' && (line[i+1] == '`' || line[i+1] == '\\'):
+		case util.IsEscapedPunctuation(line, i):
 			i += 2
 		case line[i] == '`':
 			n := codeSpanRunLen(line, i)
 			j := findCodeSpanCloser(line, i+n, n)
 
 			if j < 0 {
-				if hasCodeSpanLater(block, n) {
+				if laterRuns == nil {
+					laterRuns = codeSpanLaterRunLengths(block)
+				}
+
+				if laterRuns[n] {
 					return -1
 				}
 
@@ -123,44 +129,67 @@ func codeSpanRunLen(line []byte, i int) int {
 // at or after from, or -1 when the line holds no such run.
 func findCodeSpanCloser(line []byte, from, n int) int {
 	for i := from; i < len(line); {
-		switch {
-		case line[i] == '\\' && i+1 < len(line) && (line[i+1] == '`' || line[i+1] == '\\'):
-			i += 2
-		case line[i] == '`':
-			j := i
-			for j < len(line) && line[j] == '`' {
-				j++
-			}
-
-			if j-i == n {
-				return i
-			}
-
-			i = j
-		default:
+		if line[i] != '`' {
 			i++
+
+			continue
 		}
+
+		j := i
+		for j < len(line) && line[j] == '`' {
+			j++
+		}
+
+		if j-i == n {
+			return i
+		}
+
+		i = j
 	}
 
 	return -1
 }
 
-// hasCodeSpanLater reports whether a run of n backticks opens a code
-// span whose closer is on a later line.
-func hasCodeSpanLater(block text.Reader, n int) bool {
+// codeSpanRunLengths returns the set of backtick run lengths on a
+// line.
+func codeSpanRunLengths(line []byte) map[int]bool {
+	runs := map[int]bool{}
+
+	for i := 0; i < len(line); {
+		if line[i] != '`' {
+			i++
+
+			continue
+		}
+
+		n := codeSpanRunLen(line, i)
+
+		runs[n] = true
+
+		i += n
+	}
+
+	return runs
+}
+
+// codeSpanLaterRunLengths returns the set of backtick run lengths
+// that appear on lines after the block's current line.
+func codeSpanLaterRunLengths(block text.Reader) map[int]bool {
 	line, seg := block.Position()
 	defer block.SetPosition(line, seg)
+
+	runs := map[int]bool{}
 
 	for {
 		block.AdvanceLine()
 
-		curLine, _ := block.PeekLine()
-		if curLine == nil {
-			return false
+		cur, _ := block.PeekLine()
+		if cur == nil {
+			return runs
 		}
 
-		if findCodeSpanCloser(curLine, 0, n) >= 0 {
-			return true
+		for n := range codeSpanRunLengths(cur) {
+			runs[n] = true
 		}
 	}
 }

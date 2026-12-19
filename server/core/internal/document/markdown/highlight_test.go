@@ -71,6 +71,11 @@ func Test_highlightSpanEnd(t *testing.T) {
 		"Double backticks":     {Src: "==outside ``==inside==`` tail", Result: -1},
 		"Escaped backtick":     {Src: "==a \\` b== c", Result: len("==a \\` b==")},
 		"Code span over lines": {Src: "==a ` b== c\nx`", Result: -1},
+		"Escaped equals":       {Src: "==a\\== b", Result: -1},
+		"Backslash in code span": {
+			Src:    "==a `b\\` c== `d`",
+			Result: len("==a `b\\` c=="),
+		},
 	}
 
 	for cn, c := range cc {
