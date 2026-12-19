@@ -33,10 +33,11 @@ func Test_highlightParser_Parse(t *testing.T) {
 		Result  bool
 		Advance int
 	}{
-		"Highlight":     {Line: "==a== b", Result: true, Advance: len("==a==")},
-		"Not closed":    {Line: "==a b"},
-		"Single equals": {Line: "=a=="},
-		"Two equals":    {Line: "=="},
+		"Highlight":          {Line: "==a== b", Result: true, Advance: len("==a==")},
+		"Not closed":         {Line: "==a b"},
+		"Single equals":      {Line: "=a=="},
+		"Two equals":         {Line: "=="},
+		"Unmatched backtick": {Line: "==a ` b==", Result: true, Advance: len("==a ` b==")},
 	}
 
 	for cn, c := range cc {
@@ -61,6 +62,7 @@ func Test_highlightSpanEnd(t *testing.T) {
 	}{
 		"Highlight":          {Line: "==a== b", Result: len("==a==")},
 		"Code span hides it": {Line: "==outside `==inside==` tail", Result: -1},
+		"Unmatched backtick": {Line: "==a ` b==", Result: len("==a ` b==")},
 	}
 
 	for cn, c := range cc {

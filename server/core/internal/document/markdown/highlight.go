@@ -73,7 +73,7 @@ func (highlightParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) as
 // highlightSpanEnd returns the offset just past the == that closes the
 // highlight that opens at the start of line, or -1 when line holds no
 // such span. Code spans are skipped, so a == inside one is not a
-// closer.
+// closer. An unmatched backtick is literal text.
 func highlightSpanEnd(line []byte) int {
 	i := len(_highlightMarker)
 
@@ -82,7 +82,8 @@ func highlightSpanEnd(line []byte) int {
 		case line[i] == '`':
 			j := bytes.IndexByte(line[i+1:], '`')
 			if j < 0 {
-				return -1
+				i++
+				continue
 			}
 
 			i += j + len(_highlightMarker)
