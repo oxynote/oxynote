@@ -43,6 +43,48 @@ var _victoriaLogsVersions = []string{"v1.40.0", "v1.55.0"}
 // container.
 var _victoriaLogsAddrs = map[string]string{}
 
+// _victoriaLogsLevelMessages maps messages to the level read from them. The
+// containers hold each one as a log without a level field.
+var _victoriaLogsLevelMessages = map[string]string{
+	"order placed": "",
+
+	// logfmt.
+	`level=error msg="charge failed"`:          "error",
+	`ts=1 lvl="warn" msg=x`:                    "warn",
+	`severity=info level=error`:                "error",
+	`level= severity=warn`:                     "warn",
+	`level=error msg="retry level=debug now"`:  "error",
+	`msg="retry level=debug now" level=error`:  "error",
+	`level=error msg="say \"hi level=debug"`:   "error",
+	`msg="not closed level=error`:              "error",
+	`level=verbose ERROR`:                      "verbose",
+	`msg=ok error=<nil>`:                       "",
+	`msg=ok trace_id=abc`:                      "",
+	`2026/12/19 10:00:00 ERROR failed code=12`: "ERROR",
+
+	// JSON.
+	`{"msg":"charge failed","level":"error"}`: "error",
+	`{"severity":"info","level":"error"}`:     "error",
+	`{"level":"","severity":"warn"}`:          "warn",
+	`{"level":null,"severity":"warn"}`:        "warn",
+	`{"level":9,"msg":"x"}`:                   "9",
+	`{"error":null,"msg":"request ok"}`:       "",
+	`{"msg":"ERROR level=error now"}`:         "",
+	`{"level":"ERROR"`:                        "",
+
+	// words.
+	"ERROR disk full":             "ERROR",
+	"WARNING: low disk":           "WARNING",
+	"[warn] retry after ERROR":    "warn",
+	"[Warning] low disk":          "Warning",
+	"fatal: not a git repository": "fatal",
+	"CRITICAL alert: disk":        "CRITICAL",
+	"an error happened":           "",
+	"GET /alert 200":              "",
+	"stderr: 5 lines":             "",
+	"ERROR_CODE 5":                "",
+}
+
 // startVictoriaLogs starts a VictoriaLogs container of the given version
 // holding the corpus. It returns once every corpus line can be read.
 func startVictoriaLogs(version string, corpus []corpusLine) (*gnomock.Container, error) {
@@ -63,7 +105,8 @@ func startVictoriaLogs(version string, corpus []corpusLine) (*gnomock.Container,
 
 // pushVictoriaLogsCorpus pushes the corpus into the VictoriaLogs at addr,
 // one stream per service, the level, trace id and sequence number as
-// plain fields. It returns once a count of every log matches the corpus.
+// plain fields. The messages of _victoriaLogsLevelMessages go a minute before
+// the corpus. It returns once a count matches every log.
 func pushVictoriaLogsCorpus(ctx context.Context, addr string, corpus []corpusLine) error {
 	var body bytes.Buffer
 
@@ -85,6 +128,18 @@ func pushVictoriaLogsCorpus(ctx context.Context, addr string, corpus []corpusLin
 		}
 	}
 
+	for msg := range _victoriaLogsLevelMessages {
+		row := map[string]string{
+			"time":         _logsWindow.From.Add(-time.Minute).Format(time.RFC3339Nano),
+			"msg":          msg,
+			"service_name": "levels",
+		}
+
+		if err := enc.Encode(row); err != nil {
+			return err
+		}
+	}
+
 	target := "http://" + addr + "/insert/jsonline?_stream_fields=service_name,env&_time_field=time&_msg_field=msg"
 	// a form content type would make VictoriaLogs read the logs as form
 	// values.
@@ -97,7 +152,7 @@ func pushVictoriaLogsCorpus(ctx context.Context, addr string, corpus []corpusLin
 		"start": {_logsWindow.From.Add(-time.Hour).Format(time.RFC3339Nano)},
 		"end":   {_logsWindow.To.Add(time.Hour).Format(time.RFC3339Nano)},
 	}
-	want := fmt.Sprintf(`{"n":"%d"}`, len(corpus))
+	want := fmt.Sprintf(`{"n":"%d"}`, len(corpus)+len(_victoriaLogsLevelMessages))
 
 	// the pushed logs become readable once VictoriaLogs flushes them,
 	// which takes about a second.
@@ -491,10 +546,11 @@ func Test_VictoriaLogs_LogsVolume(t *testing.T) {
 	cc := map[string]struct {
 		Handler http.Handler
 		Range   TimeRange
+		Levels  map[string]float64
 		Result  *QueryResult
 		Err     error
 	}{
-		"Error returned by httpClient.fetchJSON": {
+		"Error returned by VictoriaLogs.fetchHits": {
 			Handler: testutil.JSONHandler(_victoriaLogsHitsPath, http.StatusOK, `{"hits":{}}`),
 			Range:   _logsWindow,
 			Err:     assert.AnError,
@@ -535,6 +591,31 @@ func Test_VictoriaLogs_LogsVolume(t *testing.T) {
 		},
 		"Volume of the corpus": {
 			Range: _logsWindow,
+			Levels: func() map[string]float64 {
+				want := map[string]float64{}
+
+				for _, l := range corpusWhere(_logsWindow, func(corpusLine) bool { return true }) {
+					want[string(newLogLevel(l.Level))]++
+				}
+
+				return want
+			}(),
+		},
+		"Volume of logs with the level stored or in the message": {
+			Range: TimeRange{From: _logsWindow.From.Add(-30 * time.Minute), To: _logsWindow.To},
+			Levels: func() map[string]float64 {
+				want := map[string]float64{}
+
+				for _, l := range corpusWhere(_logsWindow, func(corpusLine) bool { return true }) {
+					want[string(newLogLevel(l.Level))]++
+				}
+
+				for _, lvl := range _victoriaLogsLevelMessages {
+					want[string(newLogLevel(lvl))]++
+				}
+
+				return want
+			}(),
 		},
 	}
 
@@ -555,12 +636,6 @@ func Test_VictoriaLogs_LogsVolume(t *testing.T) {
 				return
 			}
 
-			want := map[string]float64{}
-
-			for _, l := range corpusWhere(c.Range, func(corpusLine) bool { return true }) {
-				want[string(newLogLevel(l.Level))]++
-			}
-
 			for _, v := range _victoriaLogsVersions {
 				t.Run(v, func(t *testing.T) {
 					t.Parallel()
@@ -576,9 +651,101 @@ func Test_VictoriaLogs_LogsVolume(t *testing.T) {
 						}
 					}
 
-					assert.Equal(t, want, got)
+					assert.Equal(t, c.Levels, got)
 				})
 			}
+		})
+	}
+}
+
+func Test_VictoriaLogs_fetchHits(t *testing.T) {
+	params := url.Values{"query": {"error # comment"}, "step": {"1s"}}
+
+	// hits answers the count by stored level and the one with the level pipes.
+	hits := func(stored, detected http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, "1s", r.URL.Query().Get("step"))
+
+			switch r.URL.Query().Get("query") {
+			case "error # comment":
+				stored.ServeHTTP(w, r)
+			case "error # comment\n" + _victoriaLogsLevelPipes:
+				detected.ServeHTTP(w, r)
+			default:
+				assert.Fail(t, "unexpected query")
+			}
+		})
+	}
+
+	answer := func(status int, body string) http.Handler {
+		return testutil.JSONHandler(_victoriaLogsHitsPath, status, body)
+	}
+
+	unused := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		assert.Fail(t, "unexpected count with the level pipes")
+	})
+
+	unleveled := answer(http.StatusOK, `{"hits":[{"fields":{"level":"info"},"values":[1]},{"fields":{"level":""},"values":[2]}]}`)
+
+	cc := map[string]struct {
+		Handler http.Handler
+		Result  []map[string]string
+		Logged  bool
+		Err     error
+	}{
+		"Error returned by httpClient.fetchJSON": {
+			Handler: hits(answer(http.StatusBadRequest, "bad query"), unused),
+			Err:     NewInvalidQueryError("bad query"),
+		},
+		"Every log has a stored level": {
+			Handler: hits(answer(http.StatusOK, `{"hits":[{"fields":{"severity":"warn"},"values":[1]}]}`), unused),
+			Result:  []map[string]string{{"severity": "warn"}},
+		},
+		"Reading the messages fails": {
+			Handler: hits(unleveled, answer(http.StatusBadRequest, "too long")),
+			Result:  []map[string]string{{"level": "info"}, {"level": ""}},
+			Logged:  true,
+		},
+		"Reading the messages is too slow": {
+			Handler: hits(unleveled, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				<-r.Context().Done()
+			})),
+			Result: []map[string]string{{"level": "info"}, {"level": ""}},
+			Logged: true,
+		},
+		"Levels read from the messages": {
+			Handler: hits(unleveled, answer(http.StatusOK, `{"hits":[{"fields":{"level":"info"},"values":[3]}]}`)),
+			Result:  []map[string]string{{"level": "info"}},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			var logs bytes.Buffer
+
+			vl := NewVictoriaLogs(slog.New(slog.NewTextHandler(&logs, nil)), prepHTTPInput(t, "", c.Handler))
+
+			ctx, cancel := context.WithTimeout(t.Context(), _queryTimeout)
+			defer cancel()
+
+			res, err := vl.fetchHits(ctx, params)
+			testutil.AssertEqualError(t, c.Err, err)
+			assert.Equal(t, c.Logged, logs.Len() > 0)
+			assert.NoError(t, ctx.Err())
+
+			if err != nil {
+				return
+			}
+
+			fields := make([]map[string]string, 0, len(res.Hits))
+
+			for _, h := range res.Hits {
+				fields = append(fields, h.Fields)
+			}
+
+			assert.Equal(t, c.Result, fields)
 		})
 	}
 }
@@ -1105,6 +1272,28 @@ func Test_newVictoriaLogsLookups(t *testing.T) {
 	assert.Equal(t, len(many), terms)
 }
 
+func Test_victoriaLogsHitsResponse_missesLevel(t *testing.T) {
+	cc := map[string]struct {
+		Hits   string
+		Result bool
+	}{
+		"No logs":                 {Hits: `[]`},
+		"Every log has a level":   {Hits: `[{"fields":{"level":"info"}},{"fields":{"level":"","severity":"warn"}}]`},
+		"Some logs have no level": {Hits: `[{"fields":{"level":"info"}},{"fields":{"level":"","severity":""}}]`, Result: true},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			var res victoriaLogsHitsResponse
+
+			require.NoError(t, json.Unmarshal([]byte(`{"hits":`+c.Hits+`}`), &res))
+			assert.Equal(t, c.Result, res.missesLevel())
+		})
+	}
+}
+
 func Test_victoriaLogsListResponse_names(t *testing.T) {
 	t.Parallel()
 
@@ -1362,30 +1551,11 @@ func Test_parseVictoriaLogsLevel(t *testing.T) {
 }
 
 func Test_parseVictoriaLogsMessageLevel(t *testing.T) {
-	cc := map[string]struct {
-		Msg    string
-		Result string
-	}{
-		"Empty message":                      {},
-		"Message without a level":            {Msg: "order placed"},
-		"Logfmt level":                       {Msg: `level=error msg="charge failed"`, Result: "error"},
-		"Logfmt quoted level":                {Msg: `ts=1 lvl="warn" msg=x`, Result: "warn"},
-		"Logfmt level field order":           {Msg: "severity=info level=error", Result: "error"},
-		"Logfmt level inside a quoted value": {Msg: `level=error msg="retry level=debug later"`, Result: "error"},
-		"Logfmt escaped quote in a value":    {Msg: `level=error msg="say \"hi level=debug"`, Result: "error"},
-		"JSON level":                         {Msg: `{"msg":"charge failed","level":"error"}`, Result: "error"},
-		"JSON level that is no text":         {Msg: `{"level":3,"msg":"x"}`},
-		"JSON message without a level key":   {Msg: `{"msg":"warn me"}`, Result: "warn"},
-		"Level word":                         {Msg: "ERROR disk full", Result: "ERROR"},
-		"First level word wins":              {Msg: "[warn] retrying after error", Result: "warn"},
-		"Word inside an identifier":          {Msg: "charge ok trace_id=abc123"},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
+	for msg, lvl := range _victoriaLogsLevelMessages {
+		t.Run(msg, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, c.Result, parseVictoriaLogsMessageLevel(c.Msg))
+			assert.Equal(t, lvl, parseVictoriaLogsMessageLevel(msg))
 		})
 	}
 }
