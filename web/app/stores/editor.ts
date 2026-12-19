@@ -455,8 +455,7 @@ export const useEditorStore = defineStore("editor", () => {
 		}
 	}
 
-	// puts every value back to a fresh store's. A sign-out calls it, because
-	// the state holds the previous user's documents and block queries.
+	// reset puts every value back to the one a new store starts with.
 	function reset() {
 		locked.value = false
 		activeBranchProtected.value = false

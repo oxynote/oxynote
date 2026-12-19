@@ -11,6 +11,7 @@ export default function () {
 	const nuxtApp = useNuxtApp()
 	const { $authClient } = nuxtApp
 	const queryCache = useQueryCache()
+	const { reset: resetEditor } = useEditorStore()
 
 	// `$host` is typed as optional because web builds don't have it. In
 	// desktop builds the preload always exposes it; a missing bridge here is
@@ -156,7 +157,7 @@ export default function () {
 				queryCache.cancel(e)
 				queryCache.remove(e)
 			})
-		useEditorStore().reset()
+		resetEditor()
 
 		// the login page shows the default admin password from the auth
 		// config. The cached config can be up to five minutes old, so fetch
