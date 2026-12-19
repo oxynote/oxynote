@@ -3,6 +3,7 @@ package tools
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -75,6 +76,8 @@ func testDeps(db *DBMock, applier *EditApplierMock, tree *TreeNotifierMock) *Dep
 		applier = &EditApplierMock{}
 	}
 
+	stubAccess(db)
+
 	// a deployment without the GitHub app refuses every call that would
 	// reach GitHub.
 	gh, err := github.NewManager(nil, github.Options{})
@@ -85,7 +88,6 @@ func testDeps(db *DBMock, applier *EditApplierMock, tree *TreeNotifierMock) *Dep
 	d := &Deps{
 		log:         slog.New(slog.DiscardHandler),
 		db:          db,
-		access:      stubAccess(),
 		search:      &SearcherMock{},
 		searchQueue: &SearchQueueMock{},
 		runners: &DataSourceRunnersMock{
@@ -114,68 +116,82 @@ func testDeps(db *DBMock, applier *EditApplierMock, tree *TreeNotifierMock) *Dep
 	return d
 }
 
-// stubAccess allows the session's user every read and write, as an
-// editor of the test document and of the document nested under it.
-func stubAccess() *AccessManagerMock {
-	return &AccessManagerMock{
-		FetchDocumentRoleFunc: func(context.Context, string, string, xid.ID) (access.Role, error) {
-			return access.RoleEditor, nil
-		},
-		FetchDocumentRolesFunc: func(context.Context, string, string) (map[xid.ID]access.Role, error) {
-			return map[xid.ID]access.Role{
-				_testDocID:   access.RoleEditor,
-				_nestedDocID: access.RoleEditor,
-			}, nil
-		},
+// stubAccess lets the session's user edit the test document and the one
+// nested under it, and manage every resource. A read the test stubbed itself
+// stays as it is.
+func stubAccess(db *DBMock) {
+	if db.FetchOrganizationMemberRoleFunc == nil {
+		db.FetchOrganizationMemberRoleFunc = stubMemberRole(nil)
+	}
+
+	if db.FetchDocumentRulesFunc == nil {
+		db.FetchDocumentRulesFunc = stubRules(access.RoleEditor, nil)
+	}
+
+	if db.FetchAccessIndexFunc == nil {
+		db.FetchAccessIndexFunc = stubAccessIndex(access.Index{
+			Parents: map[xid.ID]null.Value[xid.ID]{_testDocID: {}, _nestedDocID: {}},
+			Rules: map[xid.ID]access.Rules{
+				_testDocID:   {Everyone: access.RoleEditor},
+				_nestedDocID: {Everyone: access.RoleEditor},
+			},
+		}, nil)
+	}
+
+	if db.CanManageResourceFunc == nil {
+		db.CanManageResourceFunc = stubManager(nil)
 	}
 }
 
-// stubDocumentAccess refuses the given role on every document with err,
-// and allows every other role. The role lookup answers the same way: a
-// role error leaves the user a viewer, a missing document leaves them
-// none, and any other error fails the lookup itself.
-func stubDocumentAccess(least access.Role, err error) *AccessManagerMock {
-	am := stubAccess()
-	am.AllowsDocumentRoleFunc = func(_ context.Context, _, _ string, _ xid.ID, l access.Role) error {
-		if l == least {
-			return err
-		}
-
-		return nil
+// stubMemberRole makes every user a member, or fails with err.
+func stubMemberRole(err error) func(context.Context, string, string) (org.Role, error) {
+	return func(context.Context, string, string) (org.Role, error) {
+		return org.RoleMember, err
 	}
-
-	roles := map[error]access.Role{
-		nil:                        access.RoleAdmin,
-		access.ErrInsufficientRole: access.RoleViewer,
-		errutil.ErrNotFound:        access.RoleHidden,
-	}
-
-	am.FetchDocumentRoleFunc = func(context.Context, string, string, xid.ID) (access.Role, error) {
-		if role, ok := roles[err]; ok {
-			return role, nil
-		}
-
-		return "", err
-	}
-
-	return am
 }
 
-// stubResourceAccess answers every resource check with err.
-func stubResourceAccess(err error) *AccessManagerMock {
-	am := stubAccess()
-	am.AllowsResourceManagingFunc = func(context.Context, string, string, access.Resource) error {
-		return err
+// stubRules gives everyone the role on every document, or fails with err.
+func stubRules(everyone access.Role, err error) func(context.Context, xid.ID, string) (access.Rules, error) {
+	return func(context.Context, xid.ID, string) (access.Rules, error) {
+		return access.Rules{Everyone: everyone}, err
 	}
+}
 
-	return am
+// stubAccessIndex answers with the index, or fails with err.
+func stubAccessIndex(ix access.Index, err error) func(context.Context, string) (access.Index, error) {
+	return func(context.Context, string) (access.Index, error) {
+		return ix, err
+	}
+}
+
+// stubManager makes every user manage every resource, or fails with err.
+func stubManager(err error) func(context.Context, access.Resource, string, string) (bool, error) {
+	return func(context.Context, access.Resource, string, string) (bool, error) {
+		return err == nil, err
+	}
+}
+
+// assertMemberRead checks that every member lookup was for the session's
+// user and organization.
+func assertMemberRead(t *testing.T, calls []struct {
+	Ctx            context.Context
+	OrganizationID string
+	UserID         string
+},
+) {
+	t.Helper()
+
+	for _, call := range calls {
+		assert.Equal(t, "user", call.UserID)
+		assert.Equal(t, "org", call.OrganizationID)
+	}
 }
 
 // assertResourceCall checks the one resource check the session made.
-func assertResourceCall(t *testing.T, am *AccessManagerMock, resource access.Resource) {
+func assertResourceCall(t *testing.T, db *DBMock, resource access.Resource) {
 	t.Helper()
 
-	rr := am.AllowsResourceManagingCalls()
+	rr := db.CanManageResourceCalls()
 	require.Len(t, rr, 1)
 	assert.Equal(t, "user", rr[0].UserID)
 	assert.Equal(t, "org", rr[0].OrganizationID)
@@ -483,7 +499,6 @@ func Test_NewDeps(t *testing.T) {
 
 	var (
 		db             = &DBMock{}
-		am             = &AccessManagerMock{}
 		searcher       = &SearcherMock{}
 		runner         = &datasourceMock.Runner{}
 		applier        = &EditApplierMock{}
@@ -507,7 +522,6 @@ func Test_NewDeps(t *testing.T) {
 	d := NewDeps(
 		slog.New(slog.DiscardHandler),
 		db,
-		am,
 		searcher,
 		queue,
 		runners,
@@ -529,7 +543,6 @@ func Test_NewDeps(t *testing.T) {
 
 	assert.NotNil(t, d.log)
 	assert.Same(t, db, d.db)
-	assert.Same(t, am, d.access)
 	assert.Same(t, searcher, d.search)
 	assert.Same(t, queue, d.searchQueue)
 	assert.Same(t, runners, d.runners)
@@ -572,32 +585,25 @@ func Test_input_IsMember(t *testing.T) {
 		Result  bool
 		Err     error
 	}{
-		"Error returned by AccessManager.AllowsRole": {RoleErr: assert.AnError, Err: assert.AnError},
-		"User is no longer a member":                 {RoleErr: org.ErrForbidden},
-		"User is a member":                           {Result: true},
+		"Error returned by DB.FetchOrganizationMemberRole": {RoleErr: assert.AnError, Err: assert.AnError},
+		"User is no longer a member":                       {RoleErr: sql.ErrNoRows},
+		"User is a member":                                 {Result: true},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			am := &AccessManagerMock{
-				AllowsRoleFunc: func(context.Context, string, string, org.Role) error {
-					return c.RoleErr
-				},
-			}
-
-			d := testDeps(nil, nil, nil)
-			d.access = am
+			db := &DBMock{FetchOrganizationMemberRoleFunc: stubMemberRole(c.RoleErr)}
+			d := testDeps(db, nil, nil)
 
 			res, err := d.newInput(t.Context(), NameSetVariableValue).IsMember()
 			testutil.AssertEqualError(t, c.Err, err)
 
-			calls := am.AllowsRoleCalls()
+			calls := db.FetchOrganizationMemberRoleCalls()
 			require.Len(t, calls, 1)
 			assert.Equal(t, "org", calls[0].OrganizationID)
 			assert.Equal(t, "user", calls[0].UserID)
-			assert.Equal(t, org.RoleMember, calls[0].Least)
 
 			if err != nil {
 				return
@@ -673,15 +679,15 @@ func Test_input_SearchDocumentBlocks(t *testing.T) {
 	visible, hidden := xid.New(), xid.New()
 
 	cc := map[string]struct {
-		ViewableErr error
+		IndexErr    error
 		SearchErr   error
 		Result      []search.Block
 		SearchCalls int
 		Err         error
 	}{
-		"Error returned by AccessManager.FetchViewableDocuments": {
-			ViewableErr: assert.AnError,
-			Err:         assert.AnError,
+		"Error returned by DB.FetchAccessIndex": {
+			IndexErr: assert.AnError,
+			Err:      assert.AnError,
 		},
 		// the searcher's answer passes through as it is, error included.
 		"Error returned by Searcher.SearchDocumentBlocks": {
@@ -700,10 +706,14 @@ func Test_input_SearchDocumentBlocks(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			am := &AccessManagerMock{
-				FetchViewableDocumentsFunc: func(context.Context, string, string) ([]xid.ID, []xid.ID, error) {
-					return []xid.ID{visible}, []xid.ID{hidden}, c.ViewableErr
-				},
+			db := &DBMock{
+				FetchAccessIndexFunc: stubAccessIndex(access.Index{
+					Parents: map[xid.ID]null.Value[xid.ID]{visible: {}, hidden: {}},
+					Rules: map[xid.ID]access.Rules{
+						visible: {Everyone: access.RoleViewer},
+						hidden:  {Everyone: access.RoleHidden},
+					},
+				}, c.IndexErr),
 			}
 
 			searcher := &SearcherMock{
@@ -712,17 +722,14 @@ func Test_input_SearchDocumentBlocks(t *testing.T) {
 				},
 			}
 
-			d := testDeps(nil, nil, nil)
-			d.access = am
+			d := testDeps(db, nil, nil)
 			d.search = searcher
 
 			res, err := d.newInput(t.Context(), NameSearchDocuments).SearchDocumentBlocks("deploy", 5)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			vv := am.FetchViewableDocumentsCalls()
-			require.Len(t, vv, 1)
-			assert.Equal(t, "user", vv[0].UserID)
-			assert.Equal(t, "org", vv[0].OrganizationID)
+			assertMemberRead(t, db.FetchOrganizationMemberRoleCalls())
+			assert.Len(t, db.FetchAccessIndexCalls(), 1)
 
 			ff := searcher.SearchDocumentBlocksCalls()
 			require.Len(t, ff, c.SearchCalls)
@@ -909,18 +916,19 @@ func Test_input_FetchDocument(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		DB      *DBMock
-		Access  *AccessManagerMock
-		ID      xid.ID
-		Fetches int
-		Lookups int
-		Err     error
+		DB       *DBMock
+		Role     access.Role
+		RulesErr error
+		ID       xid.ID
+		Fetches  int
+		Lookups  int
+		Err      error
 	}{
-		"Error returned by AccessManager.FetchDocumentRole": {
-			DB:     stubDocumentDB(),
-			Access: stubDocumentAccess(access.RoleViewer, assert.AnError),
-			ID:     _testDocID,
-			Err:    assert.AnError,
+		"Error returned by DB.FetchDocumentRules": {
+			DB:       stubDocumentDB(),
+			RulesErr: assert.AnError,
+			ID:       _testDocID,
+			Err:      assert.AnError,
 		},
 		"Hidden document is unknown": {
 			DB: &DBMock{
@@ -928,12 +936,13 @@ func Test_input_FetchDocument(t *testing.T) {
 					return nil, errutil.ErrNotFound
 				},
 			},
-			Access:  stubDocumentAccess(access.RoleViewer, errutil.ErrNotFound),
+			Role:    access.RoleHidden,
 			ID:      _testDocID,
 			Lookups: 1,
 			Err:     ErrUnknownDocument,
 		},
 		"Branch id passed as document id": {
+			Role: access.RoleViewer,
 			DB: func() *DBMock {
 				db := stubDocumentDB()
 				db.FetchDocumentFunc = func(context.Context, xid.ID, string, string) (*document.Document, error) {
@@ -948,12 +957,14 @@ func Test_input_FetchDocument(t *testing.T) {
 			Fetches: 1,
 		},
 		"Error returned by db.FetchDocument": {
+			Role:    access.RoleViewer,
 			ID:      _testDocID,
 			DB:      failingDocumentDB(),
 			Err:     assert.AnError,
 			Fetches: 1,
 		},
 		"Unknown document": {
+			Role: access.RoleViewer,
 			DB: &DBMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*document.Document, error) {
 					return nil, errutil.ErrNotFound
@@ -969,6 +980,7 @@ func Test_input_FetchDocument(t *testing.T) {
 			Fetches: 1,
 		},
 		"Error returned by db.FetchDocumentByBranchID": {
+			Role: access.RoleViewer,
 			DB: &DBMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*document.Document, error) {
 					return nil, errutil.ErrNotFound
@@ -983,18 +995,16 @@ func Test_input_FetchDocument(t *testing.T) {
 			Err:     fmt.Errorf("fetching branch: %w", assert.AnError),
 			Fetches: 1,
 		},
-		"Default branch": {DB: stubDocumentDB(), ID: _testDocID, Fetches: 1},
+		"Default branch": {Role: access.RoleViewer, DB: stubDocumentDB(), ID: _testDocID, Fetches: 1},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			d := testDeps(c.DB, nil, nil)
+			c.DB.FetchDocumentRulesFunc = stubRules(c.Role, c.RulesErr)
 
-			if c.Access != nil {
-				d.access = c.Access
-			}
+			d := testDeps(c.DB, nil, nil)
 
 			doc, err := d.newInput(t.Context(), NameGetDocument).FetchDocument(c.ID)
 			testutil.AssertEqualError(t, c.Err, err)
@@ -1016,27 +1026,29 @@ func Test_input_AllowsDocumentRole(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		AllowErr error
+		Role     access.Role
+		RulesErr error
 		Lookups  int
 		Err      error
 	}{
 		// a failed lookup is not kept, so the next check tries again.
-		"Error returned by AccessManager.FetchDocumentRole": {
-			AllowErr: assert.AnError,
+		"Error returned by DB.FetchDocumentRules": {
+			RulesErr: assert.AnError,
 			Lookups:  2,
 			Err:      assert.AnError,
 		},
 		"Hidden document is unknown": {
-			AllowErr: errutil.ErrNotFound,
-			Lookups:  1,
-			Err:      ErrUnknownDocument,
+			Role:    access.RoleHidden,
+			Lookups: 1,
+			Err:     ErrUnknownDocument,
 		},
 		"Role too low names the one needed": {
-			AllowErr: access.ErrInsufficientRole,
-			Lookups:  1,
-			Err:      fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", _testDocID, access.ErrInsufficientRole),
+			Role:    access.RoleViewer,
+			Lookups: 1,
+			Err:     fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", _testDocID, access.ErrInsufficientRole),
 		},
 		"Allowed": {
+			Role:    access.RoleEditor,
 			Lookups: 1,
 		},
 	}
@@ -1045,17 +1057,14 @@ func Test_input_AllowsDocumentRole(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			am := stubDocumentAccess(access.RoleEditor, c.AllowErr)
-
 			db := &DBMock{
+				FetchDocumentRulesFunc: stubRules(c.Role, c.RulesErr),
 				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
 					return nil, errutil.ErrNotFound
 				},
 			}
 
 			d := testDeps(db, nil, nil)
-			d.access = am
-
 			inp := d.newInput(t.Context(), NameReplaceBlocks)
 
 			err := inp.AllowsDocumentRole(_testDocID, access.RoleEditor)
@@ -1065,9 +1074,9 @@ func Test_input_AllowsDocumentRole(t *testing.T) {
 			err = inp.AllowsDocumentRole(_testDocID, access.RoleEditor)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			calls := am.FetchDocumentRoleCalls()
+			calls := db.FetchDocumentRulesCalls()
 			require.Len(t, calls, c.Lookups)
-			assert.Equal(t, "user", calls[0].UserID)
+			assertMemberRead(t, db.FetchOrganizationMemberRoleCalls())
 			assert.Equal(t, "org", calls[0].OrganizationID)
 			assert.Equal(t, _testDocID, calls[0].DocumentID)
 		})
@@ -1080,46 +1089,43 @@ func Test_input_AllowsDocumentCreating(t *testing.T) {
 	parentID := xid.New()
 
 	cc := map[string]struct {
-		AllowErr error
+		Role     access.Role
+		RulesErr error
 		Err      error
 	}{
-		"Error returned by AccessManager.AllowsDocumentRole": {
-			AllowErr: assert.AnError,
+		"Error returned by DB.FetchDocumentRules": {
+			RulesErr: assert.AnError,
 			Err:      assert.AnError,
 		},
 		"Unknown or hidden parent": {
-			AllowErr: errutil.ErrNotFound,
-			Err:      fmt.Errorf("parent %s: %w", parentID, _errUnknownParent),
+			Role: access.RoleHidden,
+			Err:  fmt.Errorf("parent %s: %w", parentID, _errUnknownParent),
 		},
 		"Viewer of the parent is refused": {
-			AllowErr: access.ErrInsufficientRole,
+			Role: access.RoleViewer,
 			Err: fmt.Errorf(
 				"adding a document under %s needs the editor role on it: %w; ask one of its admins for it",
 				parentID,
 				access.ErrInsufficientRole,
 			),
 		},
-		"Allowed": {},
+		"Allowed": {Role: access.RoleEditor},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			am := stubDocumentAccess(access.RoleEditor, c.AllowErr)
-
-			d := testDeps(nil, nil, nil)
-			d.access = am
-
+			db := &DBMock{FetchDocumentRulesFunc: stubRules(c.Role, c.RulesErr)}
+			d := testDeps(db, nil, nil)
 			err := d.newInput(t.Context(), NameCreateDocument).AllowsDocumentCreating(parentID)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			calls := am.AllowsDocumentRoleCalls()
+			calls := db.FetchDocumentRulesCalls()
 			require.Len(t, calls, 1)
-			assert.Equal(t, "user", calls[0].UserID)
+			assertMemberRead(t, db.FetchOrganizationMemberRoleCalls())
 			assert.Equal(t, "org", calls[0].OrganizationID)
 			assert.Equal(t, parentID, calls[0].DocumentID)
-			assert.Equal(t, access.RoleEditor, calls[0].Least)
 		})
 	}
 }
@@ -1131,23 +1137,87 @@ func Test_input_AllowsDocumentMoving(t *testing.T) {
 	to := null.ValueFrom(xid.New())
 
 	cc := map[string]struct {
-		To       null.Value[xid.ID]
-		AllowErr error
+		BeginErr error
+		Role     access.Role
+		Checks   int
 		Err      error
 	}{
-		"Error returned by AccessManager.AllowsDocumentMoving": {
-			To:       to,
-			AllowErr: assert.AnError,
+		"Error returned by db.BeginTx": {
+			BeginErr: assert.AnError,
 			Err:      assert.AnError,
 		},
-		"Unknown or hidden parent": {
+		"Refused move says what the user needs": {
+			Role:   access.RoleEditor,
+			Checks: 1,
+			Err: fmt.Errorf(
+				"moving a document needs the admin role on it and the editor role on its new parent: %w; ask their admins for them",
+				access.ErrInsufficientRole,
+			),
+		},
+		"Allowed": {
+			Role:   access.RoleAdmin,
+			Checks: 1,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			tx := &TxMock{FetchDocumentRulesFunc: stubRules(c.Role, nil)}
+			db := &DBMock{BeginTxFunc: testutil.StubBeginTx[sqlutil.Tx](tx, c.BeginErr)}
+
+			d := testDeps(db, nil, nil)
+			err := d.newInput(t.Context(), NameUpdateDocument).AllowsDocumentMoving(&document.Document{ID: _testDocID, ParentID: from}, to)
+			testutil.AssertEqualError(t, c.Err, err)
+			assert.Len(t, tx.LockOrganizationCalls(), c.Checks)
+
+			// the check changes nothing, so its transaction never commits.
+			assert.Len(t, tx.RollbackCalls(), c.Checks)
+			assert.Empty(t, tx.CommitCalls())
+		})
+	}
+}
+
+func Test_input_checkMoving(t *testing.T) {
+	t.Parallel()
+
+	from := null.ValueFrom(xid.New())
+	to := null.ValueFrom(xid.New())
+
+	cc := map[string]struct {
+		To       null.Value[xid.ID]
+		Role     access.Role
+		RulesErr error
+		Err      error
+	}{
+		"No error": {
+			To:   to,
+			Role: access.RoleAdmin,
+		},
+		"Unexpected error is kept": {
 			To:       to,
-			AllowErr: errutil.ErrNotFound,
-			Err:      fmt.Errorf("new parent %s: %w", to.V, _errUnknownParent),
+			RulesErr: assert.AnError,
+			Err:      assert.AnError,
+		},
+		// either document can be the one that is gone.
+		"Missing document under a new parent names both": {
+			To:       to,
+			RulesErr: sql.ErrNoRows,
+			Err:      fmt.Errorf("document %s or new parent %s: %w", _testDocID, to.V, ErrUnknownDocument),
+		},
+		"Missing document moved to the top level": {
+			RulesErr: sql.ErrNoRows,
+			Err:      ErrUnknownDocument,
+		},
+		"Missing document under the same parent": {
+			To:       from,
+			RulesErr: sql.ErrNoRows,
+			Err:      ErrUnknownDocument,
 		},
 		"Role too low for a new parent names both needed": {
-			To:       to,
-			AllowErr: access.ErrInsufficientRole,
+			To:   to,
+			Role: access.RoleEditor,
 			Err: fmt.Errorf(
 				"moving a document needs the admin role on it and the editor role on its new parent: %w; ask their admins for them",
 				access.ErrInsufficientRole,
@@ -1155,7 +1225,7 @@ func Test_input_AllowsDocumentMoving(t *testing.T) {
 		},
 		// the top level has no parent to edit.
 		"Role too low for the top level names only the admin role": {
-			AllowErr: access.ErrInsufficientRole,
+			Role: access.RoleEditor,
 			Err: fmt.Errorf(
 				"moving a document to the top level needs the admin role on it: %w; ask one of its admins for it",
 				access.ErrInsufficientRole,
@@ -1164,16 +1234,13 @@ func Test_input_AllowsDocumentMoving(t *testing.T) {
 		// under the same parent the move only reorders, so the editor role
 		// is enough.
 		"Role too low under the same parent names the editor role": {
-			To:       from,
-			AllowErr: access.ErrInsufficientRole,
+			To:   from,
+			Role: access.RoleViewer,
 			Err: fmt.Errorf(
 				"document %s needs the editor role: %w; ask one of its admins for it",
 				_testDocID,
 				access.ErrInsufficientRole,
 			),
-		},
-		"Allowed": {
-			To: to,
 		},
 	}
 
@@ -1181,25 +1248,23 @@ func Test_input_AllowsDocumentMoving(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			am := &AccessManagerMock{
-				AllowsDocumentMovingFunc: func(context.Context, string, string, xid.ID, null.Value[xid.ID], null.Value[xid.ID]) error {
-					return c.AllowErr
-				},
-			}
+			tx := &TxMock{FetchDocumentRulesFunc: stubRules(c.Role, c.RulesErr)}
 
 			d := testDeps(nil, nil, nil)
-			d.access = am
-
-			err := d.newInput(t.Context(), NameUpdateDocument).AllowsDocumentMoving(&document.Document{ID: _testDocID, ParentID: from}, c.To)
+			err := d.newInput(t.Context(), NameUpdateDocument).checkMoving(tx, &document.Document{ID: _testDocID, ParentID: from}, c.To)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			calls := am.AllowsDocumentMovingCalls()
-			require.Len(t, calls, 1)
-			assert.Equal(t, "user", calls[0].UserID)
-			assert.Equal(t, "org", calls[0].OrganizationID)
-			assert.Equal(t, _testDocID, calls[0].DocumentID)
-			assert.Equal(t, from, calls[0].From)
-			assert.Equal(t, c.To, calls[0].To)
+			assertMemberRead(t, tx.FetchOrganizationMemberRoleCalls())
+
+			calls := tx.FetchDocumentRulesCalls()
+			require.NotEmpty(t, calls)
+
+			// the document's own rules are checked first, then the ones of
+			// a new parent.
+			for i, call := range calls {
+				assert.Equal(t, "org", call.OrganizationID)
+				assert.Equal(t, []xid.ID{_testDocID, to.V}[i], call.DocumentID)
+			}
 		})
 	}
 }
@@ -1208,41 +1273,94 @@ func Test_input_AllowsDocumentDeleting(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		AllowErr error
+		BeginErr error
+		Role     access.Role
+		Checks   int
 		Err      error
 	}{
-		"Error returned by AccessManager.AllowsDocumentDeleting": {
-			AllowErr: assert.AnError,
+		"Error returned by db.BeginTx": {
+			BeginErr: assert.AnError,
 			Err:      assert.AnError,
 		},
-		"Restricted subtree names who may delete it": {
-			AllowErr: access.ErrRestrictedSubtree,
-			Err:      fmt.Errorf("%w; ask one of them or an owner to delete it", access.ErrRestrictedSubtree),
+		"Refused delete says who can make it": {
+			Role:   access.RoleViewer,
+			Checks: 1,
+			Err:    fmt.Errorf("%w; ask one of them or an owner to delete it", access.ErrRestrictedSubtree),
 		},
-		"Allowed": {},
+		"Allowed": {
+			Role:   access.RoleAdmin,
+			Checks: 1,
+		},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			am := &AccessManagerMock{
-				AllowsDocumentDeletingFunc: func(context.Context, string, string, xid.ID) error {
-					return c.AllowErr
+			tx := &TxMock{
+				FetchSubtreeAccessFunc: func(context.Context, xid.ID, string) (access.Subtree, error) {
+					return access.Subtree{Rules: []access.Rules{{Everyone: c.Role}}}, nil
+				},
+			}
+			db := &DBMock{BeginTxFunc: testutil.StubBeginTx[sqlutil.Tx](tx, c.BeginErr)}
+
+			d := testDeps(db, nil, nil)
+			err := d.newInput(t.Context(), NameDeleteDocument).AllowsDocumentDeleting(_testDocID)
+			testutil.AssertEqualError(t, c.Err, err)
+			assert.Len(t, tx.LockOrganizationCalls(), c.Checks)
+
+			// the check changes nothing, so its transaction never commits.
+			assert.Len(t, tx.RollbackCalls(), c.Checks)
+			assert.Empty(t, tx.CommitCalls())
+		})
+	}
+}
+
+func Test_input_checkDeleting(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Role       access.Role
+		SubtreeErr error
+		Err        error
+	}{
+		"No error": {
+			Role: access.RoleAdmin,
+		},
+		"Unexpected error is kept": {
+			SubtreeErr: assert.AnError,
+			Err:        assert.AnError,
+		},
+		"Document that is gone": {
+			SubtreeErr: sql.ErrNoRows,
+			Err:        ErrUnknownDocument,
+		},
+		"Restricted subtree names who may delete it": {
+			Role: access.RoleViewer,
+			Err:  fmt.Errorf("%w; ask one of them or an owner to delete it", access.ErrRestrictedSubtree),
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			tx := &TxMock{
+				FetchSubtreeAccessFunc: func(context.Context, xid.ID, string) (access.Subtree, error) {
+					return access.Subtree{Rules: []access.Rules{{Everyone: c.Role}}}, c.SubtreeErr
 				},
 			}
 
 			d := testDeps(nil, nil, nil)
-			d.access = am
-
-			err := d.newInput(t.Context(), NameDeleteDocument).AllowsDocumentDeleting(_testDocID)
+			err := d.newInput(t.Context(), NameDeleteDocument).checkDeleting(tx, _testDocID)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			calls := am.AllowsDocumentDeletingCalls()
+			assertMemberRead(t, tx.FetchOrganizationMemberRoleCalls())
+
+			calls := tx.FetchSubtreeAccessCalls()
 			require.Len(t, calls, 1)
-			assert.Equal(t, "user", calls[0].UserID)
-			assert.Equal(t, "org", calls[0].OrganizationID)
 			assert.Equal(t, _testDocID, calls[0].DocumentID)
+			assert.Equal(t, "org", calls[0].OrganizationID)
 		})
 	}
 }
@@ -1251,33 +1369,35 @@ func Test_input_AllowsResourceManaging(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		AllowErr error
-		Err      error
+		Manager    bool
+		ManagerErr error
+		Err        error
 	}{
-		"Error returned by AccessManager.AllowsResourceManaging": {
-			AllowErr: assert.AnError,
-			Err:      assert.AnError,
+		"Error returned by DB.CanManageResource": {
+			ManagerErr: assert.AnError,
+			Err:        assert.AnError,
 		},
 		"Member who manages nothing is refused": {
-			AllowErr: access.ErrForbiddenResource,
-			Err:      fmt.Errorf("tags: %w; ask an owner to make you one of their managers", access.ErrForbiddenResource),
+			Err: fmt.Errorf("tags: %w; ask an owner to make you one of their managers", access.ErrForbiddenResource),
 		},
-		"Allowed": {},
+		"Allowed": {Manager: true},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			am := stubResourceAccess(c.AllowErr)
+			db := &DBMock{
+				CanManageResourceFunc: func(context.Context, access.Resource, string, string) (bool, error) {
+					return c.Manager, c.ManagerErr
+				},
+			}
 
-			d := testDeps(nil, nil, nil)
-			d.access = am
-
+			d := testDeps(db, nil, nil)
 			err := d.newInput(t.Context(), NameCreateTag).AllowsResourceManaging(access.ResourceTags)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assertResourceCall(t, am, access.ResourceTags)
+			assertResourceCall(t, db, access.ResourceTags)
 		})
 	}
 }
@@ -1288,10 +1408,11 @@ func Test_input_unknownDocumentError(t *testing.T) {
 	branchDoc := stubBranchDocument(_testDocID, "org", _stubBranchID, _stubBranchName)
 
 	cc := map[string]struct {
-		BranchErr   error
-		AllowErr    error
-		AllowsCalls int
-		Err         error
+		BranchErr  error
+		Role       access.Role
+		RulesErr   error
+		RulesCalls int
+		Err        error
 	}{
 		"Error returned by db.FetchDocumentByBranchID": {
 			BranchErr: assert.AnError,
@@ -1301,20 +1422,21 @@ func Test_input_unknownDocumentError(t *testing.T) {
 			BranchErr: errutil.ErrNotFound,
 			Err:       ErrUnknownDocument,
 		},
-		"Error returned by AccessManager.AllowsDocumentRole": {
-			AllowErr:    assert.AnError,
-			AllowsCalls: 1,
-			Err:         assert.AnError,
+		"Error returned by DB.FetchDocumentRules": {
+			RulesErr:   assert.AnError,
+			RulesCalls: 1,
+			Err:        assert.AnError,
 		},
 		// a hidden document's branch must not reveal the document.
 		"Branch of a hidden document": {
-			AllowErr:    errutil.ErrNotFound,
-			AllowsCalls: 1,
-			Err:         ErrUnknownDocument,
+			Role:       access.RoleHidden,
+			RulesCalls: 1,
+			Err:        ErrUnknownDocument,
 		},
 		"Branch of a document the user can view": {
-			AllowsCalls: 1,
-			Err:         branchAsDocumentError{branch: branchDoc},
+			Role:       access.RoleViewer,
+			RulesCalls: 1,
+			Err:        branchAsDocumentError{branch: branchDoc},
 		},
 	}
 
@@ -1323,6 +1445,7 @@ func Test_input_unknownDocumentError(t *testing.T) {
 			t.Parallel()
 
 			db := &DBMock{
+				FetchDocumentRulesFunc: stubRules(c.Role, c.RulesErr),
 				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
 					if c.BranchErr != nil {
 						return nil, c.BranchErr
@@ -1332,11 +1455,7 @@ func Test_input_unknownDocumentError(t *testing.T) {
 				},
 			}
 
-			am := stubDocumentAccess(access.RoleViewer, c.AllowErr)
-
 			d := testDeps(db, nil, nil)
-			d.access = am
-
 			err := d.newInput(t.Context(), NameGetDocument).unknownDocumentError(_stubBranchID)
 			testutil.AssertEqualError(t, c.Err, err)
 
@@ -1345,12 +1464,11 @@ func Test_input_unknownDocumentError(t *testing.T) {
 			assert.Equal(t, _stubBranchID, ff[0].BranchID)
 			assert.Equal(t, "org", ff[0].OrganizationID)
 
-			calls := am.AllowsDocumentRoleCalls()
-			require.Len(t, calls, c.AllowsCalls)
+			calls := db.FetchDocumentRulesCalls()
+			require.Len(t, calls, c.RulesCalls)
 
 			for _, call := range calls {
 				assert.Equal(t, _testDocID, call.DocumentID)
-				assert.Equal(t, access.RoleViewer, call.Least)
 			}
 		})
 	}
@@ -1361,16 +1479,17 @@ func Test_input_FetchBranch(t *testing.T) {
 
 	cc := map[string]struct {
 		DB       *DBMock
-		AllowErr error
+		Role     access.Role
+		RulesErr error
 		Branch   xid.ID
 		Result   string
 		Listings int
 		Lookups  int
 		Err      error
 	}{
-		"Error returned by AccessManager.FetchDocumentRole": {
+		"Error returned by DB.FetchDocumentRules": {
 			DB:       stubDocumentDB(),
-			AllowErr: assert.AnError,
+			RulesErr: assert.AnError,
 			Branch:   _stubBranchID,
 			Err:      assert.AnError,
 		},
@@ -1380,12 +1499,13 @@ func Test_input_FetchBranch(t *testing.T) {
 					return nil, errutil.ErrNotFound
 				},
 			},
-			AllowErr: errutil.ErrNotFound,
-			Branch:   _stubBranchID,
-			Lookups:  1,
-			Err:      ErrUnknownDocument,
+			Role:    access.RoleHidden,
+			Branch:  _stubBranchID,
+			Lookups: 1,
+			Err:     ErrUnknownDocument,
 		},
 		"Error returned by db.FetchDocumentByBranchID": {
+			Role: access.RoleViewer,
 			DB: &DBMock{
 				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
 					return nil, assert.AnError
@@ -1396,6 +1516,7 @@ func Test_input_FetchBranch(t *testing.T) {
 			Err:     assert.AnError,
 		},
 		"Unknown branch names the ones that exist": {
+			Role:     access.RoleViewer,
 			DB:       stubDocumentDB(),
 			Branch:   _unknownBranchID,
 			Listings: 1,
@@ -1403,6 +1524,7 @@ func Test_input_FetchBranch(t *testing.T) {
 			Err:      fmt.Errorf("branch %s: %w; the branches are main (%s), draft (%s)", _unknownBranchID, ErrUnknownBranch, _stubMainBranchID, _stubBranchID),
 		},
 		"Unknown branch of an unknown document": {
+			Role: access.RoleViewer,
 			DB: &DBMock{
 				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
 					return nil, errutil.ErrNotFound
@@ -1416,6 +1538,7 @@ func Test_input_FetchBranch(t *testing.T) {
 		// a branch id resolves on its own, so another document's branch
 		// is refused as unknown to this one.
 		"Branch of another document": {
+			Role: access.RoleViewer,
 			DB: func() *DBMock {
 				db := stubDocumentDB()
 				db.FetchDocumentByBranchIDFunc = func(_ context.Context, branchID xid.ID, orgID string) (*document.Document, error) {
@@ -1430,12 +1553,14 @@ func Test_input_FetchBranch(t *testing.T) {
 			Err:      fmt.Errorf("branch %s: %w; the branches are main (%s), draft (%s)", _stubBranchID, ErrUnknownBranch, _stubMainBranchID, _stubBranchID),
 		},
 		"Default branch": {
+			Role:    access.RoleViewer,
 			DB:      stubDocumentDB(),
 			Branch:  _stubMainBranchID,
 			Lookups: 1,
 			Result:  document.DefaultBranch,
 		},
 		"Another branch": {
+			Role:    access.RoleViewer,
 			DB:      stubDocumentDB(),
 			Branch:  _stubBranchID,
 			Lookups: 1,
@@ -1447,9 +1572,9 @@ func Test_input_FetchBranch(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			am := stubDocumentAccess(access.RoleViewer, c.AllowErr)
+			c.DB.FetchDocumentRulesFunc = stubRules(c.Role, c.RulesErr)
+
 			d := testDeps(c.DB, nil, nil)
-			d.access = am
 			inp := d.newInput(t.Context(), NameGetDocument)
 
 			doc, err := inp.FetchBranch(_testDocID, c.Branch)
@@ -1472,7 +1597,7 @@ func Test_input_FetchBranch(t *testing.T) {
 			assert.Same(t, doc, again)
 			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), c.Lookups)
 
-			checks := am.FetchDocumentRoleCalls()
+			checks := c.DB.FetchDocumentRulesCalls()
 			require.Len(t, checks, 1)
 			assert.Equal(t, _testDocID, checks[0].DocumentID)
 
@@ -1969,15 +2094,12 @@ func Test_input_DescendantCount(t *testing.T) {
 			}
 
 			d := testDeps(db, nil, nil)
-			am := stubAccess()
-			d.access = am
-
 			got, err := d.newInput(t.Context(), NameDeleteDocument).DescendantCount(c.ID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			// a delete takes the whole subtree, hidden documents included,
 			// so the count reads the tree unfiltered.
-			assert.Empty(t, am.FetchDocumentRolesCalls())
+			assert.Empty(t, db.FetchAccessIndexCalls())
 			require.Len(t, db.FetchDocumentTreeCalls(), 1)
 			assert.Equal(t, "org", db.FetchDocumentTreeCalls()[0].OrganizationID)
 
@@ -2004,16 +2126,25 @@ func Test_input_FetchDocumentTree(t *testing.T) {
 		},
 		{ID: hiddenID, DocumentName: "Hidden"},
 	}
-	roles := map[xid.ID]access.Role{
-		_testDocID:    access.RoleEditor,
-		placeholderID: access.RoleHidden,
-		visibleID:     access.RoleViewer,
+	ix := access.Index{
+		Parents: map[xid.ID]null.Value[xid.ID]{
+			_testDocID:    {},
+			placeholderID: {},
+			visibleID:     null.ValueFrom(placeholderID),
+			hiddenID:      {},
+		},
+		Rules: map[xid.ID]access.Rules{
+			_testDocID:    {Everyone: access.RoleEditor},
+			placeholderID: {Everyone: access.RoleHidden},
+			visibleID:     {Everyone: access.RoleViewer},
+			hiddenID:      {Everyone: access.RoleHidden},
+		},
 	}
 
 	cc := map[string]struct {
 		TreeErr    error
-		RolesErr   error
-		RolesCalls int
+		IndexErr   error
+		IndexCalls int
 		Result     document.Summaries
 		Err        error
 	}{
@@ -2021,13 +2152,13 @@ func Test_input_FetchDocumentTree(t *testing.T) {
 			TreeErr: assert.AnError,
 			Err:     assert.AnError,
 		},
-		"Error returned by AccessManager.FetchDocumentRoles": {
-			RolesErr:   assert.AnError,
-			RolesCalls: 1,
+		"Error returned by DB.FetchAccessIndex": {
+			IndexErr:   assert.AnError,
+			IndexCalls: 1,
 			Err:        assert.AnError,
 		},
 		"Only the documents the user is shown": {
-			RolesCalls: 1,
+			IndexCalls: 1,
 			Result: document.Summaries{
 				{ID: _testDocID, DocumentName: "Shown", Role: access.RoleEditor},
 				{
@@ -2045,6 +2176,7 @@ func Test_input_FetchDocumentTree(t *testing.T) {
 			t.Parallel()
 
 			db := &DBMock{
+				FetchAccessIndexFunc: stubAccessIndex(ix, c.IndexErr),
 				FetchDocumentTreeFunc: func(context.Context, string) (document.Summaries, error) {
 					if c.TreeErr != nil {
 						return nil, c.TreeErr
@@ -2054,28 +2186,15 @@ func Test_input_FetchDocumentTree(t *testing.T) {
 				},
 			}
 
-			am := &AccessManagerMock{
-				FetchDocumentRolesFunc: func(context.Context, string, string) (map[xid.ID]access.Role, error) {
-					return roles, c.RolesErr
-				},
-			}
-
 			d := testDeps(db, nil, nil)
-			d.access = am
-
 			got, err := d.newInput(t.Context(), NameListDocuments).FetchDocumentTree()
 			testutil.AssertEqualError(t, c.Err, err)
 
 			require.Len(t, db.FetchDocumentTreeCalls(), 1)
 			assert.Equal(t, "org", db.FetchDocumentTreeCalls()[0].OrganizationID)
 
-			calls := am.FetchDocumentRolesCalls()
-			require.Len(t, calls, c.RolesCalls)
-
-			for _, call := range calls {
-				assert.Equal(t, "user", call.UserID)
-				assert.Equal(t, "org", call.OrganizationID)
-			}
+			assertMemberRead(t, db.FetchOrganizationMemberRoleCalls())
+			assert.Len(t, db.FetchAccessIndexCalls(), c.IndexCalls)
 
 			if err != nil {
 				return
@@ -2090,10 +2209,10 @@ func Test_input_FetchDocumentRole(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Err  error
 		Role access.Role
+		Err  error
 	}{
-		"Error returned by AccessManager.FetchDocumentRole": {
+		"Error returned by DB.FetchDocumentRules": {
 			Err: assert.AnError,
 		},
 		"Success": {
@@ -2105,23 +2224,17 @@ func Test_input_FetchDocumentRole(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			am := &AccessManagerMock{
-				FetchDocumentRoleFunc: func(context.Context, string, string, xid.ID) (access.Role, error) {
-					return c.Role, c.Err
-				},
-			}
-
-			d := testDeps(nil, nil, nil)
-			d.access = am
+			db := &DBMock{FetchDocumentRulesFunc: stubRules(c.Role, c.Err)}
+			d := testDeps(db, nil, nil)
 
 			inp := d.newInput(t.Context(), NameGetDocument)
 
 			role, err := inp.FetchDocumentRole(_testDocID)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			calls := am.FetchDocumentRoleCalls()
+			calls := db.FetchDocumentRulesCalls()
 			require.Len(t, calls, 1)
-			assert.Equal(t, "user", calls[0].UserID)
+			assertMemberRead(t, db.FetchOrganizationMemberRoleCalls())
 			assert.Equal(t, "org", calls[0].OrganizationID)
 			assert.Equal(t, _testDocID, calls[0].DocumentID)
 
@@ -2135,7 +2248,7 @@ func Test_input_FetchDocumentRole(t *testing.T) {
 			again, err := inp.FetchDocumentRole(_testDocID)
 			require.NoError(t, err)
 			assert.Equal(t, c.Role, again)
-			assert.Len(t, am.FetchDocumentRoleCalls(), 1)
+			assert.Len(t, db.FetchDocumentRulesCalls(), 1)
 		})
 	}
 }
@@ -2210,32 +2323,48 @@ func Test_input_FetchDocumentChildren(t *testing.T) {
 	}
 
 	cc := map[string]struct {
-		Roles         map[xid.ID]access.Role
-		RolesErr      error
+		Index         access.Index
+		IndexErr      error
 		ChildrenErr   error
 		ChildrenCalls int
 		Result        document.Summaries
 		Err           error
 	}{
-		"Error returned by AccessManager.FetchDocumentRoles": {
-			RolesErr: assert.AnError,
+		"Error returned by DB.FetchAccessIndex": {
+			IndexErr: assert.AnError,
 			Err:      assert.AnError,
 		},
 		"Parent the user is not shown is refused": {
-			Roles: map[xid.ID]access.Role{visibleID: access.RoleViewer},
-			Err:   fmt.Errorf("parent %s: %w", _testDocID, ErrUnknownDocument),
+			Index: access.Index{
+				Parents: map[xid.ID]null.Value[xid.ID]{visibleID: {}},
+				Rules:   map[xid.ID]access.Rules{visibleID: {Everyone: access.RoleViewer}},
+			},
+			Err: fmt.Errorf("parent %s: %w", _testDocID, ErrUnknownDocument),
 		},
 		"Error returned by db.FetchDocumentTreeByDocumentParentID": {
-			Roles:         map[xid.ID]access.Role{_testDocID: access.RoleEditor},
+			Index: access.Index{
+				Parents: map[xid.ID]null.Value[xid.ID]{_testDocID: {}},
+				Rules:   map[xid.ID]access.Rules{_testDocID: {Everyone: access.RoleEditor}},
+			},
 			ChildrenErr:   assert.AnError,
 			ChildrenCalls: 1,
 			Err:           assert.AnError,
 		},
 		"Only the children the user is shown": {
-			Roles: map[xid.ID]access.Role{
-				_testDocID:    access.RoleHidden,
-				visibleID:     access.RoleViewer,
-				placeholderID: access.RoleHidden,
+			// the placeholder has a child the user can view.
+			Index: access.Index{
+				Parents: map[xid.ID]null.Value[xid.ID]{
+					_testDocID:    {},
+					visibleID:     parentID,
+					placeholderID: parentID,
+					hiddenID:      parentID,
+					_nestedDocID:  null.ValueFrom(placeholderID),
+				},
+				Rules: map[xid.ID]access.Rules{
+					_testDocID:   {Everyone: access.RoleHidden},
+					visibleID:    {Everyone: access.RoleViewer},
+					_nestedDocID: {Everyone: access.RoleViewer},
+				},
 			},
 			ChildrenCalls: 1,
 			Result: document.Summaries{
@@ -2250,6 +2379,7 @@ func Test_input_FetchDocumentChildren(t *testing.T) {
 			t.Parallel()
 
 			db := &DBMock{
+				FetchAccessIndexFunc: stubAccessIndex(c.Index, c.IndexErr),
 				FetchDocumentTreeByDocumentParentIDFunc: func(context.Context, null.Value[xid.ID], string) (document.Summaries, error) {
 					if c.ChildrenErr != nil {
 						return nil, c.ChildrenErr
@@ -2259,22 +2389,12 @@ func Test_input_FetchDocumentChildren(t *testing.T) {
 				},
 			}
 
-			am := &AccessManagerMock{
-				FetchDocumentRolesFunc: func(context.Context, string, string) (map[xid.ID]access.Role, error) {
-					return c.Roles, c.RolesErr
-				},
-			}
-
 			d := testDeps(db, nil, nil)
-			d.access = am
-
 			got, err := d.newInput(t.Context(), NameListDocuments).FetchDocumentChildren(parentID)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			rr := am.FetchDocumentRolesCalls()
-			require.Len(t, rr, 1)
-			assert.Equal(t, "user", rr[0].UserID)
-			assert.Equal(t, "org", rr[0].OrganizationID)
+			assertMemberRead(t, db.FetchOrganizationMemberRoleCalls())
+			assert.Len(t, db.FetchAccessIndexCalls(), 1)
 
 			calls := db.FetchDocumentTreeByDocumentParentIDCalls()
 			require.Len(t, calls, c.ChildrenCalls)
@@ -2303,7 +2423,8 @@ func Test_input_CreateDocument(t *testing.T) {
 		Tx       *TxMock
 		Queue    *SearchQueueMock
 		Parent   null.Value[xid.ID]
-		AllowErr error
+		Role     access.Role
+		RulesErr error
 		Allows   int
 		Begins   int
 		Inserts  int
@@ -2349,15 +2470,15 @@ func Test_input_CreateDocument(t *testing.T) {
 	}
 
 	cc := map[string]tcase{
-		"Error returned by AccessManager.AllowsDocumentRole": func() tcase {
+		"Error returned by DB.FetchDocumentRules": func() tcase {
 			// the parent is checked here rather than by the caller, so
 			// the invariant travels with the write that depends on it.
-			return tcase{DB: stubDB(nil, nil), Queue: stubQueue(nil), Parent: null.ValueFrom(xid.New()), AllowErr: assert.AnError, Allows: 1, Err: assert.AnError}
+			return tcase{DB: stubDB(nil, nil), Queue: stubQueue(nil), Parent: null.ValueFrom(xid.New()), RulesErr: assert.AnError, Allows: 1, Err: assert.AnError}
 		}(),
 		"Unknown or hidden parent": func() tcase {
 			parentID := xid.New()
 
-			return tcase{DB: stubDB(nil, nil), Queue: stubQueue(nil), Parent: null.ValueFrom(parentID), AllowErr: errutil.ErrNotFound, Allows: 1, Err: fmt.Errorf("parent %s: %w", parentID, _errUnknownParent)}
+			return tcase{DB: stubDB(nil, nil), Queue: stubQueue(nil), Parent: null.ValueFrom(parentID), RulesErr: errutil.ErrNotFound, Allows: 1, Err: fmt.Errorf("parent %s: %w", parentID, _errUnknownParent)}
 		}(),
 		"Error returned by db.BeginTx": func() tcase {
 			return tcase{DB: stubDB(nil, assert.AnError), Queue: stubQueue(nil), Begins: 1, Err: assert.AnError}
@@ -2400,7 +2521,7 @@ func Test_input_CreateDocument(t *testing.T) {
 		"Nested document inherits its rules": func() tcase {
 			tx := stubTx(nil, nil, nil, nil, nil)
 
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Parent: null.ValueFrom(xid.New()), Allows: 1, Begins: 1, Inserts: 1, Records: 1, Entries: 1, Commits: 1, Jobs: 1, Notifies: 1}
+			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Parent: null.ValueFrom(xid.New()), Role: access.RoleEditor, Allows: 1, Begins: 1, Inserts: 1, Records: 1, Entries: 1, Commits: 1, Jobs: 1, Notifies: 1}
 		}(),
 	}
 
@@ -2409,15 +2530,10 @@ func Test_input_CreateDocument(t *testing.T) {
 			t.Parallel()
 
 			tree := &TreeNotifierMock{}
-			am := &AccessManagerMock{
-				AllowsDocumentRoleFunc: func(context.Context, string, string, xid.ID, access.Role) error {
-					return c.AllowErr
-				},
-			}
+			c.DB.FetchDocumentRulesFunc = stubRules(c.Role, c.RulesErr)
 
 			deps := testDeps(c.DB, nil, tree)
 			deps.searchQueue = c.Queue
-			deps.access = am
 			inp := deps.newInput(t.Context(), NameCreateDocument)
 
 			doc := document.Document{ID: xid.New(), BranchID: xid.New(), ParentID: c.Parent}
@@ -2425,12 +2541,11 @@ func Test_input_CreateDocument(t *testing.T) {
 			err := inp.CreateDocument(doc)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			allows := am.AllowsDocumentRoleCalls()
+			allows := c.DB.FetchDocumentRulesCalls()
 			require.Len(t, allows, c.Allows)
 
 			for _, call := range allows {
 				assert.Equal(t, c.Parent.V, call.DocumentID)
-				assert.Equal(t, access.RoleEditor, call.Least)
 			}
 
 			assert.Len(t, c.DB.BeginTxCalls(), c.Begins)
@@ -2497,15 +2612,16 @@ func Test_input_DeleteDocument(t *testing.T) {
 	parentID := null.ValueFrom(xid.New())
 
 	type tcase struct {
-		DB       *DBMock
-		Tx       *TxMock
-		AllowErr error
-		Allows   int
-		Begins   int
-		Queue    *SearchQueueMock
-		Commits  int
-		Jobs     int
-		Err      error
+		DB         *DBMock
+		Tx         *TxMock
+		Role       access.Role
+		SubtreeErr error
+		Allows     int
+		Begins     int
+		Queue      *SearchQueueMock
+		Commits    int
+		Jobs       int
+		Err        error
 	}
 
 	stubQueue := func(enqueueErr error) *SearchQueueMock {
@@ -2535,48 +2651,60 @@ func Test_input_DeleteDocument(t *testing.T) {
 	}
 
 	cc := map[string]tcase{
-		"Error returned by AccessManager.AllowsDocumentDeleting": func() tcase {
-			return tcase{DB: stubDB(nil, nil), Queue: stubQueue(nil), AllowErr: assert.AnError, Allows: 1, Err: assert.AnError}
+		"Error returned by Tx.FetchSubtreeAccess": func() tcase {
+			tx := stubTx(nil, nil, nil)
+
+			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), SubtreeErr: assert.AnError, Allows: 1, Begins: 1, Err: assert.AnError}
 		}(),
 		"Delete of a subtree the user may not delete": func() tcase {
+			tx := stubTx(nil, nil, nil)
+
 			return tcase{
-				DB:       stubDB(nil, nil),
-				Queue:    stubQueue(nil),
-				AllowErr: access.ErrRestrictedSubtree,
-				Allows:   1,
-				Err:      fmt.Errorf("%w; ask one of them or an owner to delete it", access.ErrRestrictedSubtree),
+				DB:     stubDB(tx, nil),
+				Tx:     tx,
+				Queue:  stubQueue(nil),
+				Role:   access.RoleViewer,
+				Allows: 1,
+				Begins: 1,
+				Err:    fmt.Errorf("%w; ask one of them or an owner to delete it", access.ErrRestrictedSubtree),
 			}
 		}(),
 		"Error returned by db.BeginTx": func() tcase {
-			return tcase{DB: stubDB(nil, assert.AnError), Queue: stubQueue(nil), Allows: 1, Begins: 1, Err: assert.AnError}
+			return tcase{DB: stubDB(nil, assert.AnError), Queue: stubQueue(nil), Begins: 1, Err: assert.AnError}
 		}(),
 		"Error returned by Tx.DeleteDocument": func() tcase {
 			tx := stubTx(nil, assert.AnError, nil)
 
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Allows: 1, Begins: 1, Err: assert.AnError}
+			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Role: access.RoleAdmin, Allows: 1, Begins: 1, Err: assert.AnError}
 		}(),
 		"Error returned by SearchQueue.Enqueue": func() tcase {
 			tx := stubTx([]xid.ID{docID}, nil, nil)
 
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(assert.AnError), Allows: 1, Begins: 1, Jobs: 1, Err: assert.AnError}
+			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(assert.AnError), Role: access.RoleAdmin, Allows: 1, Begins: 1, Jobs: 1, Err: assert.AnError}
 		}(),
 		"Error returned by Tx.Commit": func() tcase {
 			tx := stubTx([]xid.ID{docID}, nil, assert.AnError)
 
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Allows: 1, Begins: 1, Commits: 1, Jobs: 1, Err: assert.AnError}
+			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Role: access.RoleAdmin, Allows: 1, Begins: 1, Commits: 1, Jobs: 1, Err: assert.AnError}
 		}(),
-		// a delete that matched nothing means the id names no document
-		// in this organisation. It is a miss, not a success.
-		"Empty subtree reports an unknown document": func() tcase {
+		"Document deleted while the delete waited": func() tcase {
 			tx := stubTx(nil, nil, nil)
 
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Allows: 1, Begins: 1, Err: ErrUnknownDocument}
+			return tcase{
+				DB:         stubDB(tx, nil),
+				Tx:         tx,
+				Queue:      stubQueue(nil),
+				SubtreeErr: sql.ErrNoRows,
+				Allows:     1,
+				Begins:     1,
+				Err:        ErrUnknownDocument,
+			}
 		}(),
 		"Delete and search removal land together": func() tcase {
 			tx := stubTx([]xid.ID{docID, xid.New()}, nil, nil)
 
 			// one job per cascade-deleted document.
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Allows: 1, Begins: 1, Commits: 1, Jobs: 2}
+			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Role: access.RoleAdmin, Allows: 1, Begins: 1, Commits: 1, Jobs: 2}
 		}(),
 		"Error returned by db.FetchDocument": func() tcase {
 			return tcase{DB: failingDocumentDB(), Queue: stubQueue(nil), Err: assert.AnError}
@@ -2588,27 +2716,19 @@ func Test_input_DeleteDocument(t *testing.T) {
 			t.Parallel()
 
 			tree := &TreeNotifierMock{}
-			am := stubAccess()
-			am.AllowsDocumentDeletingFunc = func(context.Context, string, string, xid.ID) error {
-				return c.AllowErr
+
+			if c.Tx != nil {
+				c.Tx.FetchSubtreeAccessFunc = func(context.Context, xid.ID, string) (access.Subtree, error) {
+					return access.Subtree{Rules: []access.Rules{{Everyone: c.Role}}}, c.SubtreeErr
+				}
 			}
 
 			deps := testDeps(c.DB, nil, tree)
 			deps.searchQueue = c.Queue
-			deps.access = am
 			inp := deps.newInput(t.Context(), NameDeleteDocument)
 
 			err := inp.DeleteDocument(docID)
 			testutil.AssertEqualError(t, c.Err, err)
-
-			allows := am.AllowsDocumentDeletingCalls()
-			require.Len(t, allows, c.Allows)
-
-			for _, call := range allows {
-				assert.Equal(t, "user", call.UserID)
-				assert.Equal(t, "org", call.OrganizationID)
-				assert.Equal(t, docID, call.DocumentID)
-			}
 
 			// only a committed delete changes the tree.
 			if err != nil {
@@ -2634,7 +2754,24 @@ func Test_input_DeleteDocument(t *testing.T) {
 				return
 			}
 
-			assert.Len(t, c.Tx.DeleteDocumentCalls(), 1)
+			assertMemberRead(t, c.Tx.FetchOrganizationMemberRoleCalls())
+			assert.Len(t, c.Tx.LockOrganizationCalls(), c.Allows)
+
+			subtrees := c.Tx.FetchSubtreeAccessCalls()
+			require.Len(t, subtrees, c.Allows)
+
+			for _, call := range subtrees {
+				assert.Equal(t, docID, call.DocumentID)
+				assert.Equal(t, "org", call.OrganizationID)
+			}
+
+			// a refused delete writes nothing.
+			if c.SubtreeErr != nil || c.Role == access.RoleViewer {
+				assert.Empty(t, c.Tx.DeleteDocumentCalls())
+			} else {
+				assert.Len(t, c.Tx.DeleteDocumentCalls(), 1)
+			}
+
 			assert.Len(t, c.Tx.CommitCalls(), c.Commits)
 			assert.Len(t, c.Tx.RollbackCalls(), 1)
 		})
@@ -2649,11 +2786,18 @@ func Test_input_MoveDocument(t *testing.T) {
 	parentID := null.ValueFrom(xid.New())
 	inheritingIDs := []xid.ID{docID, xid.New()}
 
-	moveDB := func(updateErr error) *DBMock {
-		return &DBMock{
+	moveTx := func(updateErr, commitErr error) *TxMock {
+		return &TxMock{
 			UpdateDocumentParentIDFunc: func(context.Context, activity.Actor, xid.ID, null.Value[xid.ID], null.Value[xid.ID], string) error {
 				return updateErr
 			},
+			CommitFunc: func() error { return commitErr },
+		}
+	}
+
+	moveDB := func(tx *TxMock, beginErr error) *DBMock {
+		return &DBMock{
+			BeginTxFunc: testutil.StubBeginTx[sqlutil.Tx](tx, beginErr),
 			FetchInheritingDocumentIDsFunc: func(context.Context, xid.ID, string) ([]xid.ID, error) {
 				return inheritingIDs, nil
 			},
@@ -2661,53 +2805,82 @@ func Test_input_MoveDocument(t *testing.T) {
 	}
 
 	cc := map[string]struct {
-		DB       *DBMock
-		AllowErr error
+		Tx       *TxMock
+		BeginErr error
+		Role     access.Role
+		RulesErr error
 		Parent   null.Value[xid.ID]
+		Allows   int
 		Updates  int
+		Commits  int
 		Notifies int
 		Moves    int
 		TagTrees int
 		Resets   int
 		Err      error
 	}{
-		"Error returned by AccessManager.AllowsDocumentMoving": {
-			DB:       moveDB(nil),
-			AllowErr: assert.AnError,
+		"Error returned by db.BeginTx": {
+			Tx:       moveTx(nil, nil),
+			BeginErr: assert.AnError,
 			Parent:   parentID,
 			Err:      assert.AnError,
 		},
-		"Unknown or hidden parent": {
-			DB:       moveDB(nil),
-			AllowErr: errutil.ErrNotFound,
+		"Error returned by Tx.FetchDocumentRules": {
+			Tx:       moveTx(nil, nil),
+			Allows:   1,
+			RulesErr: assert.AnError,
 			Parent:   parentID,
-			Err:      fmt.Errorf("new parent %s: %w", parentID.V, _errUnknownParent),
+			Err:      assert.AnError,
+		},
+		"Document or parent that is gone": {
+			Tx:       moveTx(nil, nil),
+			Allows:   1,
+			RulesErr: errutil.ErrNotFound,
+			Parent:   parentID,
+			Err:      fmt.Errorf("document %s or new parent %s: %w", docID, parentID.V, ErrUnknownDocument),
 		},
 		"Move the user may not make": {
-			DB:       moveDB(nil),
-			AllowErr: access.ErrInsufficientRole,
-			Parent:   parentID,
+			Tx:     moveTx(nil, nil),
+			Allows: 1,
+			Role:   access.RoleEditor,
+			Parent: parentID,
 			Err: fmt.Errorf(
 				"moving a document needs the admin role on it and the editor role on its new parent: %w; ask their admins for them",
 				access.ErrInsufficientRole,
 			),
 		},
 		"A move under its own subtree is refused": {
-			DB:      moveDB(document.ErrInvalidParent),
+			Tx:      moveTx(document.ErrInvalidParent, nil),
+			Role:    access.RoleAdmin,
+			Allows:  1,
 			Parent:  parentID,
 			Updates: 1,
 			Err:     _errCyclicParent,
 		},
-		"Error returned by db.UpdateDocumentParentID": {
-			DB:      moveDB(assert.AnError),
+		"Error returned by Tx.UpdateDocumentParentID": {
+			Tx:      moveTx(assert.AnError, nil),
+			Role:    access.RoleAdmin,
+			Allows:  1,
 			Parent:  parentID,
 			Updates: 1,
+			Err:     assert.AnError,
+		},
+		"Error returned by Tx.Commit": {
+			Tx:      moveTx(nil, assert.AnError),
+			Parent:  parentID,
+			Role:    access.RoleAdmin,
+			Allows:  1,
+			Updates: 1,
+			Commits: 1,
 			Err:     assert.AnError,
 		},
 		// the old and the new subtree both change shape, and the
 		// document may now follow other rules.
 		"Moved under a parent": {
-			DB:       moveDB(nil),
+			Tx:       moveTx(nil, nil),
+			Role:     access.RoleAdmin,
+			Allows:   1,
+			Commits:  1,
 			Parent:   parentID,
 			Updates:  1,
 			Notifies: 1,
@@ -2718,7 +2891,10 @@ func Test_input_MoveDocument(t *testing.T) {
 		// the document already sat at the root, so one subtree changes
 		// and its rules stay.
 		"A move to the root has no destination to check": {
-			DB:       moveDB(nil),
+			Tx:       moveTx(nil, nil),
+			Role:     access.RoleAdmin,
+			Allows:   1,
+			Commits:  1,
 			Updates:  1,
 			Notifies: 1,
 		},
@@ -2728,21 +2904,17 @@ func Test_input_MoveDocument(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
+			c.Tx.FetchDocumentRulesFunc = stubRules(c.Role, c.RulesErr)
+
+			db := moveDB(c.Tx, c.BeginErr)
 			tree := &TreeNotifierMock{}
 			documentAccess := &AccessNotifierMock{}
 			tags := &TagNotifierMock{}
 			realtime := &ConnectionResetterMock{}
-			am := &AccessManagerMock{
-				AllowsDocumentMovingFunc: func(context.Context, string, string, xid.ID, null.Value[xid.ID], null.Value[xid.ID]) error {
-					return c.AllowErr
-				},
-			}
-
-			d := testDeps(c.DB, nil, tree)
+			d := testDeps(db, nil, tree)
 			d.documentAccess = documentAccess
 			d.tags = tags
 			d.realtime = realtime
-			d.access = am
 			inp := d.newInput(t.Context(), NameUpdateDocument)
 			inp.roles = map[xid.ID]access.Role{docID: access.RoleAdmin}
 
@@ -2757,15 +2929,10 @@ func Test_input_MoveDocument(t *testing.T) {
 				assert.Len(t, inp.roles, 1)
 			}
 
-			allows := am.AllowsDocumentMovingCalls()
-			require.Len(t, allows, 1)
-			assert.Equal(t, "user", allows[0].UserID)
-			assert.Equal(t, "org", allows[0].OrganizationID)
-			assert.Equal(t, docID, allows[0].DocumentID)
-			assert.Equal(t, null.Value[xid.ID]{}, allows[0].From)
-			assert.Equal(t, c.Parent, allows[0].To)
+			assertMemberRead(t, c.Tx.FetchOrganizationMemberRoleCalls())
+			assert.Len(t, c.Tx.LockOrganizationCalls(), c.Allows)
 
-			uu := c.DB.UpdateDocumentParentIDCalls()
+			uu := c.Tx.UpdateDocumentParentIDCalls()
 			require.Len(t, uu, c.Updates)
 
 			for _, u := range uu {
@@ -2774,6 +2941,9 @@ func Test_input_MoveDocument(t *testing.T) {
 				assert.Equal(t, c.Parent, u.ToID)
 			}
 
+			assert.Len(t, db.BeginTxCalls(), 1)
+			assert.Len(t, c.Tx.CommitCalls(), c.Commits)
+			assert.Len(t, c.Tx.RollbackCalls(), c.Allows)
 			assert.Len(t, tree.NotifyTreeChangeCalls(), c.Notifies)
 			assert.Len(t, tags.NotifyTreeChangeCalls(), c.TagTrees)
 
@@ -2785,7 +2955,7 @@ func Test_input_MoveDocument(t *testing.T) {
 				assert.Equal(t, []xid.ID{docID}, m.DocumentIDs)
 			}
 
-			assert.Len(t, c.DB.FetchInheritingDocumentIDsCalls(), c.Resets)
+			assert.Len(t, db.FetchInheritingDocumentIDsCalls(), c.Resets)
 
 			resets := realtime.ResetConnectionsCalls()
 			require.Len(t, resets, c.Resets)
@@ -3044,7 +3214,7 @@ func Test_input_ApplyEdit(t *testing.T) {
 		Applier  *EditApplierMock
 		Branch   xid.ID
 		Bases    *BaseStoreMock
-		AllowErr error
+		Viewer   bool
 		Listings int
 		Applies  int
 
@@ -3057,10 +3227,10 @@ func Test_input_ApplyEdit(t *testing.T) {
 
 	cc := map[string]tcase{
 		"Viewer is refused before anything is applied": {
-			DB:       stubDocumentDB(),
-			Applier:  stubApplier(),
-			AllowErr: access.ErrInsufficientRole,
-			Err:      fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", _testDocID, access.ErrInsufficientRole),
+			DB:      stubDocumentDB(),
+			Applier: stubApplier(),
+			Viewer:  true,
+			Err:     fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", _testDocID, access.ErrInsufficientRole),
 		},
 		"Error returned by db.FetchDocumentByBranchID": {
 			DB: &DBMock{
@@ -3161,8 +3331,11 @@ func Test_input_ApplyEdit(t *testing.T) {
 
 			var log bytes.Buffer
 
+			if c.Viewer {
+				c.DB.FetchDocumentRulesFunc = stubRules(access.RoleViewer, nil)
+			}
+
 			d := testDeps(c.DB, c.Applier, nil)
-			d.access = stubDocumentAccess(access.RoleEditor, c.AllowErr)
 			d.log = slog.New(slog.NewTextHandler(&log, nil))
 
 			if c.Bases != nil {
@@ -3266,8 +3439,8 @@ func Test_input_FetchTagTree(t *testing.T) {
 
 	cc := map[string]struct {
 		TreeErr    error
-		RolesErr   error
-		RolesCalls int
+		IndexErr   error
+		IndexCalls int
 		Result     tag.Summaries
 		Err        error
 	}{
@@ -3275,13 +3448,13 @@ func Test_input_FetchTagTree(t *testing.T) {
 			TreeErr: assert.AnError,
 			Err:     assert.AnError,
 		},
-		"Error returned by AccessManager.FetchDocumentRoles": {
-			RolesErr:   assert.AnError,
-			RolesCalls: 1,
+		"Error returned by DB.FetchAccessIndex": {
+			IndexErr:   assert.AnError,
+			IndexCalls: 1,
 			Err:        assert.AnError,
 		},
 		"Only the tagged documents the user can view": {
-			RolesCalls: 1,
+			IndexCalls: 1,
 			Result: tag.Summaries{{
 				ID:        _testTagID,
 				TagName:   _stubTagName,
@@ -3295,20 +3468,16 @@ func Test_input_FetchTagTree(t *testing.T) {
 			t.Parallel()
 
 			db := &DBMock{
+				FetchAccessIndexFunc: stubAccessIndex(access.Index{
+					Parents: map[xid.ID]null.Value[xid.ID]{_testDocID: {}, hiddenID: {}},
+					Rules:   map[xid.ID]access.Rules{_testDocID: {Everyone: access.RoleEditor}},
+				}, c.IndexErr),
 				FetchTagTreeFunc: func(context.Context, string, string) (tag.Summaries, error) {
 					return tree, c.TreeErr
 				},
 			}
 
-			am := &AccessManagerMock{
-				FetchDocumentRolesFunc: func(context.Context, string, string) (map[xid.ID]access.Role, error) {
-					return map[xid.ID]access.Role{_testDocID: access.RoleEditor}, c.RolesErr
-				},
-			}
-
 			d := testDeps(db, nil, nil)
-			d.access = am
-
 			got, err := d.newInput(t.Context(), NameListTags).FetchTagTree()
 			testutil.AssertEqualError(t, c.Err, err)
 
@@ -3319,13 +3488,8 @@ func Test_input_FetchTagTree(t *testing.T) {
 			assert.Equal(t, "org", ff[0].OrganizationID)
 			assert.Equal(t, "user", ff[0].UserID)
 
-			rr := am.FetchDocumentRolesCalls()
-			require.Len(t, rr, c.RolesCalls)
-
-			for _, r := range rr {
-				assert.Equal(t, "user", r.UserID)
-				assert.Equal(t, "org", r.OrganizationID)
-			}
+			assertMemberRead(t, db.FetchOrganizationMemberRoleCalls())
+			assert.Len(t, db.FetchAccessIndexCalls(), c.IndexCalls)
 
 			if err != nil {
 				return
@@ -3375,18 +3539,15 @@ func Test_input_FetchTag(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
+			c.DB.FetchAccessIndexFunc = stubAccessIndex(access.Index{}, nil)
+
 			d := testDeps(c.DB, nil, nil)
-			am := stubAccess()
-			am.FetchDocumentRolesFunc = func(context.Context, string, string) (map[xid.ID]access.Role, error) {
-				return map[xid.ID]access.Role{}, nil
-			}
-			d.access = am
 
 			tg, err := d.newInput(t.Context(), NameDeleteTag).FetchTag(c.ID)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, c.DB.FetchTagTreeCalls(), 1)
-			assert.Empty(t, am.FetchDocumentRolesCalls())
+			assert.Empty(t, c.DB.FetchAccessIndexCalls())
 
 			if err != nil {
 				assert.Nil(t, tg)
@@ -3592,13 +3753,13 @@ func Test_input_CreateVariableGroup(t *testing.T) {
 	inp := variable.GroupCreateInput{GroupName: "Deploys", Color: "orange"}
 
 	cc := map[string]struct {
-		AllowErr error
-		Creates  int
-		Err      error
+		ManagerErr error
+		Creates    int
+		Err        error
 	}{
-		"Error returned by AccessManager.AllowsResourceManaging": {
-			AllowErr: assert.AnError,
-			Err:      assert.AnError,
+		"Error returned by DB.CanManageResource": {
+			ManagerErr: assert.AnError,
+			Err:        assert.AnError,
 		},
 		"Created": {Creates: 1},
 	}
@@ -3608,15 +3769,14 @@ func Test_input_CreateVariableGroup(t *testing.T) {
 			t.Parallel()
 
 			man := stubVariableManager()
-			am := stubResourceAccess(c.AllowErr)
-
+			db := &DBMock{CanManageResourceFunc: stubManager(c.ManagerErr)}
 			d := variableDeps(man)
-			d.access = am
+			d.db = db
 
 			g, err := d.newInput(t.Context(), NameCreateVariableGroup).CreateVariableGroup(inp)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assertResourceCall(t, am, access.ResourceVariables)
+			assertResourceCall(t, db, access.ResourceVariables)
 
 			ff := man.CreateGroupCalls()
 			require.Len(t, ff, c.Creates)
@@ -3645,14 +3805,14 @@ func Test_input_UpdateVariableGroup(t *testing.T) {
 	}
 
 	cc := map[string]struct {
-		Man      *VariableManagerMock
-		AllowErr error
-		Err      error
+		Man        *VariableManagerMock
+		ManagerErr error
+		Err        error
 	}{
-		"Error returned by AccessManager.AllowsResourceManaging": {
-			Man:      stub(nil),
-			AllowErr: assert.AnError,
-			Err:      assert.AnError,
+		"Error returned by DB.CanManageResource": {
+			Man:        stub(nil),
+			ManagerErr: assert.AnError,
+			Err:        assert.AnError,
 		},
 		"Error returned by VariableManager.UpdateGroup": {
 			Man: stub(assert.AnError),
@@ -3671,17 +3831,16 @@ func Test_input_UpdateVariableGroup(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			am := stubResourceAccess(c.AllowErr)
-
+			db := &DBMock{CanManageResourceFunc: stubManager(c.ManagerErr)}
 			d := variableDeps(c.Man)
-			d.access = am
+			d.db = db
 
 			err := d.newInput(t.Context(), NameUpdateVariableGroup).UpdateVariableGroup(_testVariableGroupID, variable.GroupUpdateInput{GroupName: null.StringFrom("Env")})
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assertResourceCall(t, am, access.ResourceVariables)
+			assertResourceCall(t, db, access.ResourceVariables)
 
-			if c.AllowErr != nil {
+			if c.ManagerErr != nil {
 				assert.Empty(t, c.Man.UpdateGroupCalls())
 				return
 			}
@@ -3707,14 +3866,14 @@ func Test_input_DeleteVariableGroup(t *testing.T) {
 	}
 
 	cc := map[string]struct {
-		Man      *VariableManagerMock
-		AllowErr error
-		Err      error
+		Man        *VariableManagerMock
+		ManagerErr error
+		Err        error
 	}{
-		"Error returned by AccessManager.AllowsResourceManaging": {
-			Man:      stub(nil),
-			AllowErr: assert.AnError,
-			Err:      assert.AnError,
+		"Error returned by DB.CanManageResource": {
+			Man:        stub(nil),
+			ManagerErr: assert.AnError,
+			Err:        assert.AnError,
 		},
 		"Error returned by VariableManager.DeleteGroup": {
 			Man: stub(assert.AnError),
@@ -3733,17 +3892,16 @@ func Test_input_DeleteVariableGroup(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			am := stubResourceAccess(c.AllowErr)
-
+			db := &DBMock{CanManageResourceFunc: stubManager(c.ManagerErr)}
 			d := variableDeps(c.Man)
-			d.access = am
+			d.db = db
 
 			err := d.newInput(t.Context(), NameDeleteVariableGroup).DeleteVariableGroup(_testVariableGroupID)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assertResourceCall(t, am, access.ResourceVariables)
+			assertResourceCall(t, db, access.ResourceVariables)
 
-			if c.AllowErr != nil {
+			if c.ManagerErr != nil {
 				assert.Empty(t, c.Man.DeleteGroupCalls())
 				return
 			}
@@ -3762,14 +3920,14 @@ func Test_input_CreateVariable(t *testing.T) {
 	inp := variable.Input{GroupID: _testVariableGroupID, Key: "release"}
 
 	cc := map[string]struct {
-		Man      *VariableManagerMock
-		AllowErr error
-		Err      error
+		Man        *VariableManagerMock
+		ManagerErr error
+		Err        error
 	}{
-		"Error returned by AccessManager.AllowsResourceManaging": {
-			Man:      stubVariableManager(),
-			AllowErr: assert.AnError,
-			Err:      assert.AnError,
+		"Error returned by DB.CanManageResource": {
+			Man:        stubVariableManager(),
+			ManagerErr: assert.AnError,
+			Err:        assert.AnError,
 		},
 		"Error returned by VariableManager.CreateVariable": {
 			Man: &VariableManagerMock{
@@ -3794,17 +3952,16 @@ func Test_input_CreateVariable(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			am := stubResourceAccess(c.AllowErr)
-
+			db := &DBMock{CanManageResourceFunc: stubManager(c.ManagerErr)}
 			d := variableDeps(c.Man)
-			d.access = am
+			d.db = db
 
 			v, err := d.newInput(t.Context(), NameCreateVariable).CreateVariable(inp)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assertResourceCall(t, am, access.ResourceVariables)
+			assertResourceCall(t, db, access.ResourceVariables)
 
-			if c.AllowErr != nil {
+			if c.ManagerErr != nil {
 				assert.Empty(t, c.Man.CreateVariableCalls())
 				return
 			}
@@ -3838,16 +3995,16 @@ func Test_input_UpdateVariable(t *testing.T) {
 
 	cc := map[string]struct {
 		Man         *VariableManagerMock
-		AllowErr    error
+		ManagerErr  error
 		GroupID     xid.ID
 		TreeFetches int
 		Err         error
 	}{
-		"Error returned by AccessManager.AllowsResourceManaging": {
-			Man:      withUpdate(nil),
-			GroupID:  _testVariableGroupID,
-			AllowErr: assert.AnError,
-			Err:      assert.AnError,
+		"Error returned by DB.CanManageResource": {
+			Man:        withUpdate(nil),
+			GroupID:    _testVariableGroupID,
+			ManagerErr: assert.AnError,
+			Err:        assert.AnError,
 		},
 		"Error returned by VariableManager.UpdateVariable": {
 			Man:     withUpdate(assert.AnError),
@@ -3878,17 +4035,16 @@ func Test_input_UpdateVariable(t *testing.T) {
 
 			inp := variable.Input{GroupID: c.GroupID, Key: "zone"}
 
-			am := stubResourceAccess(c.AllowErr)
-
+			db := &DBMock{CanManageResourceFunc: stubManager(c.ManagerErr)}
 			d := variableDeps(c.Man)
-			d.access = am
+			d.db = db
 
 			err := d.newInput(t.Context(), NameUpdateVariable).UpdateVariable(_testVariableID, inp)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assertResourceCall(t, am, access.ResourceVariables)
+			assertResourceCall(t, db, access.ResourceVariables)
 
-			if c.AllowErr != nil {
+			if c.ManagerErr != nil {
 				assert.Empty(t, c.Man.UpdateVariableCalls())
 				return
 			}
@@ -3916,14 +4072,14 @@ func Test_input_DeleteVariable(t *testing.T) {
 	}
 
 	cc := map[string]struct {
-		Man      *VariableManagerMock
-		AllowErr error
-		Err      error
+		Man        *VariableManagerMock
+		ManagerErr error
+		Err        error
 	}{
-		"Error returned by AccessManager.AllowsResourceManaging": {
-			Man:      stub(nil),
-			AllowErr: assert.AnError,
-			Err:      assert.AnError,
+		"Error returned by DB.CanManageResource": {
+			Man:        stub(nil),
+			ManagerErr: assert.AnError,
+			Err:        assert.AnError,
 		},
 		"Error returned by VariableManager.DeleteVariable": {
 			Man: stub(assert.AnError),
@@ -3942,17 +4098,16 @@ func Test_input_DeleteVariable(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			am := stubResourceAccess(c.AllowErr)
-
+			db := &DBMock{CanManageResourceFunc: stubManager(c.ManagerErr)}
 			d := variableDeps(c.Man)
-			d.access = am
+			d.db = db
 
 			err := d.newInput(t.Context(), NameDeleteVariable).DeleteVariable(_testVariableID)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assertResourceCall(t, am, access.ResourceVariables)
+			assertResourceCall(t, db, access.ResourceVariables)
 
-			if c.AllowErr != nil {
+			if c.ManagerErr != nil {
 				assert.Empty(t, c.Man.DeleteVariableCalls())
 				return
 			}
@@ -4022,14 +4177,14 @@ func Test_input_SetVariableDefault(t *testing.T) {
 	}
 
 	cc := map[string]struct {
-		Man      *VariableManagerMock
-		AllowErr error
-		Err      error
+		Man        *VariableManagerMock
+		ManagerErr error
+		Err        error
 	}{
-		"Error returned by AccessManager.AllowsResourceManaging": {
-			Man:      stub(nil),
-			AllowErr: assert.AnError,
-			Err:      assert.AnError,
+		"Error returned by DB.CanManageResource": {
+			Man:        stub(nil),
+			ManagerErr: assert.AnError,
+			Err:        assert.AnError,
 		},
 		"Error returned by VariableManager.SetDefaultValue": {
 			Man: stub(assert.AnError),
@@ -4048,17 +4203,16 @@ func Test_input_SetVariableDefault(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			am := stubResourceAccess(c.AllowErr)
-
+			db := &DBMock{CanManageResourceFunc: stubManager(c.ManagerErr)}
 			d := variableDeps(c.Man)
-			d.access = am
+			d.db = db
 
 			err := d.newInput(t.Context(), NameSetVariableValue).SetVariableDefault(_testVariableID, "x")
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assertResourceCall(t, am, access.ResourceVariables)
+			assertResourceCall(t, db, access.ResourceVariables)
 
-			if c.AllowErr != nil {
+			if c.ManagerErr != nil {
 				assert.Empty(t, c.Man.SetDefaultValueCalls())
 				return
 			}
@@ -4169,15 +4323,15 @@ func Test_input_CreateTag(t *testing.T) {
 	require.NoError(t, err)
 
 	cc := map[string]struct {
-		DB       *DBMock
-		AllowErr error
-		Notifies int
-		Err      error
+		DB         *DBMock
+		ManagerErr error
+		Notifies   int
+		Err        error
 	}{
-		"Error returned by AccessManager.AllowsResourceManaging": {
-			DB:       &DBMock{},
-			AllowErr: assert.AnError,
-			Err:      assert.AnError,
+		"Error returned by DB.CanManageResource": {
+			DB:         &DBMock{},
+			ManagerErr: assert.AnError,
+			Err:        assert.AnError,
 		},
 		// the repository's own refusal of a duplicate name passes through
 		// untouched: it already names the clash.
@@ -4198,18 +4352,17 @@ func Test_input_CreateTag(t *testing.T) {
 			t.Parallel()
 
 			tags := &TagNotifierMock{}
-			am := stubResourceAccess(c.AllowErr)
+			c.DB.CanManageResourceFunc = stubManager(c.ManagerErr)
 
 			d := testDeps(c.DB, nil, nil)
 			d.tags = tags
-			d.access = am
 
 			err := d.newInput(t.Context(), NameCreateTag).CreateTag(tg)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assertResourceCall(t, am, access.ResourceTags)
+			assertResourceCall(t, c.DB, access.ResourceTags)
 
-			if c.AllowErr != nil {
+			if c.ManagerErr != nil {
 				assert.Empty(t, c.DB.InsertTagCalls())
 				assert.Empty(t, tags.NotifyTreeChangeCalls())
 
@@ -4243,18 +4396,18 @@ func Test_input_UpdateTag(t *testing.T) {
 	}
 
 	cc := map[string]struct {
-		DB       *DBMock
-		AllowErr error
-		Inp      tag.UpdateInput
-		Updates  int
-		Notifies int
-		Err      error
+		DB         *DBMock
+		ManagerErr error
+		Inp        tag.UpdateInput
+		Updates    int
+		Notifies   int
+		Err        error
 	}{
-		"Error returned by AccessManager.AllowsResourceManaging": {
-			DB:       &DBMock{},
-			AllowErr: assert.AnError,
-			Inp:      tag.UpdateInput{TagName: null.StringFrom("Release")},
-			Err:      assert.AnError,
+		"Error returned by DB.CanManageResource": {
+			DB:         &DBMock{},
+			ManagerErr: assert.AnError,
+			Inp:        tag.UpdateInput{TagName: null.StringFrom("Release")},
+			Err:        assert.AnError,
 		},
 		"Error returned by db.FetchTag": {
 			DB:  &DBMock{FetchTagFunc: stubFetch(assert.AnError)},
@@ -4302,18 +4455,17 @@ func Test_input_UpdateTag(t *testing.T) {
 			t.Parallel()
 
 			tags := &TagNotifierMock{}
-			am := stubResourceAccess(c.AllowErr)
+			c.DB.CanManageResourceFunc = stubManager(c.ManagerErr)
 
 			d := testDeps(c.DB, nil, nil)
 			d.tags = tags
-			d.access = am
 
 			err := d.newInput(t.Context(), NameUpdateTag).UpdateTag(_testTagID, c.Inp)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assertResourceCall(t, am, access.ResourceTags)
+			assertResourceCall(t, c.DB, access.ResourceTags)
 
-			if c.AllowErr != nil {
+			if c.ManagerErr != nil {
 				assert.Empty(t, c.DB.FetchTagCalls())
 				assert.Empty(t, tags.NotifyTreeChangeCalls())
 
@@ -4343,15 +4495,15 @@ func Test_input_DeleteTag(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		DB       *DBMock
-		AllowErr error
-		Notifies int
-		Err      error
+		DB         *DBMock
+		ManagerErr error
+		Notifies   int
+		Err        error
 	}{
-		"Error returned by AccessManager.AllowsResourceManaging": {
-			DB:       &DBMock{},
-			AllowErr: assert.AnError,
-			Err:      assert.AnError,
+		"Error returned by DB.CanManageResource": {
+			DB:         &DBMock{},
+			ManagerErr: assert.AnError,
+			Err:        assert.AnError,
 		},
 		"Error returned by db.DeleteTag": {
 			DB: &DBMock{
@@ -4373,18 +4525,17 @@ func Test_input_DeleteTag(t *testing.T) {
 			t.Parallel()
 
 			tags := &TagNotifierMock{}
-			am := stubResourceAccess(c.AllowErr)
+			c.DB.CanManageResourceFunc = stubManager(c.ManagerErr)
 
 			d := testDeps(c.DB, nil, nil)
 			d.tags = tags
-			d.access = am
 
 			err := d.newInput(t.Context(), NameDeleteTag).DeleteTag(_testTagID)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assertResourceCall(t, am, access.ResourceTags)
+			assertResourceCall(t, c.DB, access.ResourceTags)
 
-			if c.AllowErr != nil {
+			if c.ManagerErr != nil {
 				assert.Empty(t, c.DB.DeleteTagCalls())
 				assert.Empty(t, tags.NotifyTreeChangeCalls())
 
@@ -4438,7 +4589,7 @@ func Test_input_AssignTag(t *testing.T) {
 		DB        *DBMock
 		Tx        *TxMock
 		BeginErr  error
-		AllowErr  error
+		Viewer    bool
 		Branch    xid.ID
 		Listings  int
 		Begins    int
@@ -4450,11 +4601,11 @@ func Test_input_AssignTag(t *testing.T) {
 		Err       error
 	}{
 		"Viewer is refused before the write": {
-			DB:       stubDocumentDB(),
-			Tx:       stubTagTx(true, nil, nil, nil),
-			AllowErr: access.ErrInsufficientRole,
-			Branch:   _stubBranchID,
-			Err:      fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", _testDocID, access.ErrInsufficientRole),
+			DB:     stubDocumentDB(),
+			Tx:     stubTagTx(true, nil, nil, nil),
+			Viewer: true,
+			Branch: _stubBranchID,
+			Err:    fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", _testDocID, access.ErrInsufficientRole),
 		},
 		"Unknown branch is refused before the write": {
 			DB:       stubDocumentDB(),
@@ -4547,9 +4698,13 @@ func Test_input_AssignTag(t *testing.T) {
 			c.DB.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr)
 
 			tags := &TagNotifierMock{}
+
+			if c.Viewer {
+				c.DB.FetchDocumentRulesFunc = stubRules(access.RoleViewer, nil)
+			}
+
 			d := testDeps(c.DB, nil, nil)
 			d.tags = tags
-			d.access = stubDocumentAccess(access.RoleEditor, c.AllowErr)
 			inp := d.newInput(t.Context(), NameSetTagAssignment)
 
 			err := inp.AssignTag(_testDocID, c.Branch, _testTagID)
@@ -4589,7 +4744,7 @@ func Test_input_UnassignTag(t *testing.T) {
 		DB          *DBMock
 		Tx          *TxMock
 		BeginErr    error
-		AllowErr    error
+		Viewer      bool
 		Branch      xid.ID
 		Tag         xid.ID
 		Listings    int
@@ -4603,12 +4758,12 @@ func Test_input_UnassignTag(t *testing.T) {
 		Err         error
 	}{
 		"Viewer is refused before the write": {
-			DB:       stubDocumentDB(),
-			Tx:       stubTagTx(true, nil, nil, nil),
-			AllowErr: access.ErrInsufficientRole,
-			Branch:   _stubBranchID,
-			Tag:      _testTagID,
-			Err:      fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", _testDocID, access.ErrInsufficientRole),
+			DB:     stubDocumentDB(),
+			Tx:     stubTagTx(true, nil, nil, nil),
+			Viewer: true,
+			Branch: _stubBranchID,
+			Tag:    _testTagID,
+			Err:    fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", _testDocID, access.ErrInsufficientRole),
 		},
 		"Unknown branch is refused before the write": {
 			DB:       stubTagDB(nil),
@@ -4724,9 +4879,13 @@ func Test_input_UnassignTag(t *testing.T) {
 			c.DB.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr)
 
 			tags := &TagNotifierMock{}
+
+			if c.Viewer {
+				c.DB.FetchDocumentRulesFunc = stubRules(access.RoleViewer, nil)
+			}
+
 			d := testDeps(c.DB, nil, nil)
 			d.tags = tags
-			d.access = stubDocumentAccess(access.RoleEditor, c.AllowErr)
 			inp := d.newInput(t.Context(), NameSetTagAssignment)
 
 			err := inp.UnassignTag(_testDocID, c.Branch, c.Tag)
@@ -4764,19 +4923,19 @@ func Test_input_MoveTag(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		DB        *DBMock
-		AllowErr  error
-		Tag       xid.ID
-		SortIndex int
-		Order     []xid.ID
-		Notifies  int
-		Err       error
+		DB         *DBMock
+		ManagerErr error
+		Tag        xid.ID
+		SortIndex  int
+		Order      []xid.ID
+		Notifies   int
+		Err        error
 	}{
-		"Error returned by AccessManager.AllowsResourceManaging": {
-			DB:       stubTagDB(nil),
-			Tag:      _testTagID,
-			AllowErr: assert.AnError,
-			Err:      assert.AnError,
+		"Error returned by DB.CanManageResource": {
+			DB:         stubTagDB(nil),
+			Tag:        _testTagID,
+			ManagerErr: assert.AnError,
+			Err:        assert.AnError,
 		},
 		"Error returned by db.FetchTagTree": {
 			DB:  stubTagDB(assert.AnError),
@@ -4835,18 +4994,17 @@ func Test_input_MoveTag(t *testing.T) {
 			t.Parallel()
 
 			tags := &TagNotifierMock{}
-			am := stubResourceAccess(c.AllowErr)
+			c.DB.CanManageResourceFunc = stubManager(c.ManagerErr)
 
 			d := testDeps(c.DB, nil, nil)
 			d.tags = tags
-			d.access = am
 
 			err := d.newInput(t.Context(), NameUpdateTag).MoveTag(c.Tag, c.SortIndex)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assertResourceCall(t, am, access.ResourceTags)
+			assertResourceCall(t, c.DB, access.ResourceTags)
 
-			if c.AllowErr != nil {
+			if c.ManagerErr != nil {
 				assert.Empty(t, c.DB.FetchTagTreeCalls())
 				assert.Empty(t, c.DB.UpdateTagTreeCalls())
 
@@ -5023,13 +5181,13 @@ func Test_input_FetchHook(t *testing.T) {
 	cc := map[string]struct {
 		DB       *DBMock
 		ID       xid.ID
-		AllowErr error
+		RulesErr error
 		Err      error
 	}{
-		"Error returned by AccessManager.FetchDocumentRole": {
+		"Error returned by DB.FetchDocumentRules": {
 			DB:       stubHookDB(),
 			ID:       _testHookID,
-			AllowErr: assert.AnError,
+			RulesErr: assert.AnError,
 			Err:      assert.AnError,
 		},
 		"Error returned by db.FetchDocumentHook": {
@@ -5085,13 +5243,14 @@ func Test_input_FetchHook(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
+			c.DB.FetchDocumentRulesFunc = stubRules(access.RoleViewer, c.RulesErr)
+
 			d := testDeps(c.DB, nil, nil)
-			d.access = stubDocumentAccess(access.RoleViewer, c.AllowErr)
 
 			hk, err := d.newInput(t.Context(), NameUpdateHook).FetchHook(_testDocID, c.ID)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			if c.AllowErr != nil {
+			if c.RulesErr != nil {
 				assert.Empty(t, c.DB.FetchDocumentHookCalls())
 				return
 			}
@@ -5129,7 +5288,7 @@ func Test_input_CreateHook(t *testing.T) {
 	cc := map[string]struct {
 		DB       *DBMock
 		Man      *HookManagerMock
-		AllowErr error
+		Viewer   bool
 		Branch   xid.ID
 		BlockUID string
 		Type     hook.Type
@@ -5143,7 +5302,7 @@ func Test_input_CreateHook(t *testing.T) {
 			Branch:   _stubBranchID,
 			Type:     hook.TypeScheduledReminder,
 			Settings: scheduled,
-			AllowErr: access.ErrInsufficientRole,
+			Viewer:   true,
 			Err:      fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", _testDocID, access.ErrInsufficientRole),
 		},
 		"Unknown branch is refused before anything is created": {
@@ -5216,8 +5375,11 @@ func Test_input_CreateHook(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
+			if c.Viewer {
+				c.DB.FetchDocumentRulesFunc = stubRules(access.RoleViewer, nil)
+			}
+
 			d := hookDeps(c.DB, c.Man)
-			d.access = stubDocumentAccess(access.RoleEditor, c.AllowErr)
 			inp := d.newInput(t.Context(), NameCreateHook)
 
 			hk, err := inp.CreateHook(_testDocID, c.Branch, c.BlockUID, c.Type, c.Settings)
@@ -5263,7 +5425,7 @@ func Test_input_UpdateHook(t *testing.T) {
 	cc := map[string]struct {
 		DB       *DBMock
 		Man      *HookManagerMock
-		AllowErr error
+		Viewer   bool
 		Settings processor.Settings
 		Updates  int
 		Err      error
@@ -5271,7 +5433,7 @@ func Test_input_UpdateHook(t *testing.T) {
 		"Viewer is refused before the write": {
 			DB:       stubHookDB(),
 			Settings: processor.Settings(`{"duration":"custom","schedule":"2031-01-01T00:00:00Z"}`),
-			AllowErr: access.ErrInsufficientRole,
+			Viewer:   true,
 			Err:      fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", _testDocID, access.ErrInsufficientRole),
 		},
 		"Error returned by hookMan.UpdateHook": {
@@ -5292,8 +5454,11 @@ func Test_input_UpdateHook(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
+			if c.Viewer {
+				c.DB.FetchDocumentRulesFunc = stubRules(access.RoleViewer, nil)
+			}
+
 			d := hookDeps(c.DB, c.Man)
-			d.access = stubDocumentAccess(access.RoleEditor, c.AllowErr)
 			inp := d.newInput(t.Context(), NameUpdateHook)
 			hk := stubHook()
 
@@ -5331,18 +5496,18 @@ func Test_input_ResetHook(t *testing.T) {
 	}
 
 	cc := map[string]struct {
-		DB       *DBMock
-		Man      *HookManagerMock
-		AllowErr error
-		Hook     *hook.Hook
-		Updates  int
-		Err      error
+		DB      *DBMock
+		Man     *HookManagerMock
+		Viewer  bool
+		Hook    *hook.Hook
+		Updates int
+		Err     error
 	}{
 		"Viewer is refused before the write": {
-			DB:       stubHookDB(),
-			Hook:     stubHook(),
-			AllowErr: access.ErrInsufficientRole,
-			Err:      fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", _testDocID, access.ErrInsufficientRole),
+			DB:     stubHookDB(),
+			Hook:   stubHook(),
+			Viewer: true,
+			Err:    fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", _testDocID, access.ErrInsufficientRole),
 		},
 		"Error returned by hookMan.ResetHook": {
 			DB:      stubHookDB(),
@@ -5362,8 +5527,11 @@ func Test_input_ResetHook(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
+			if c.Viewer {
+				c.DB.FetchDocumentRulesFunc = stubRules(access.RoleViewer, nil)
+			}
+
 			d := hookDeps(c.DB, c.Man)
-			d.access = stubDocumentAccess(access.RoleEditor, c.AllowErr)
 			inp := d.newInput(t.Context(), NameUpdateHook)
 
 			err := inp.ResetHook(c.Hook)
@@ -5396,17 +5564,17 @@ func Test_input_DeleteHook(t *testing.T) {
 	cc := map[string]struct {
 		DB       *DBMock
 		Man      *HookManagerMock
-		AllowErr error
+		Viewer   bool
 		Hook     *hook.Hook
 		Listings int
 		Deletes  int
 		Err      error
 	}{
 		"Viewer is refused before the write": {
-			DB:       stubHookDB(),
-			Hook:     stubHook(),
-			AllowErr: access.ErrInsufficientRole,
-			Err:      fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", _testDocID, access.ErrInsufficientRole),
+			DB:     stubHookDB(),
+			Hook:   stubHook(),
+			Viewer: true,
+			Err:    fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", _testDocID, access.ErrInsufficientRole),
 		},
 		"Error returned by db.FetchDocumentByBranchID": {
 			DB:   failingDocumentDB(),
@@ -5447,8 +5615,11 @@ func Test_input_DeleteHook(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
+			if c.Viewer {
+				c.DB.FetchDocumentRulesFunc = stubRules(access.RoleViewer, nil)
+			}
+
 			d := hookDeps(c.DB, c.Man)
-			d.access = stubDocumentAccess(access.RoleEditor, c.AllowErr)
 			inp := d.newInput(t.Context(), NameDeleteHook)
 
 			err := inp.DeleteHook(c.Hook)

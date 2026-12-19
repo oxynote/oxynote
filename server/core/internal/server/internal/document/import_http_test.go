@@ -83,7 +83,7 @@ func Test_Handler_ImportDocuments(t *testing.T) {
 			SlugErr:  assert.AnError,
 			RespCode: http.StatusInternalServerError,
 		},
-		"Error returned by AccessManager.CanManageResource": {
+		"Error returned by DB.CanManageResource": {
 			ResourceErr: assert.AnError,
 			RespCode:    http.StatusInternalServerError,
 		},
@@ -151,6 +151,9 @@ func Test_Handler_ImportDocuments(t *testing.T) {
 
 			tx := importAwareTx()
 			db := &DBMock{
+				CanManageResourceFunc: func(context.Context, access.Resource, string, string) (bool, error) {
+					return c.TagManager, c.ResourceErr
+				},
 				BeginTxFunc: testutil.StubBeginTx[sqlutil.Tx](tx, c.BeginErr),
 				FetchOrganizationSlugFunc: func(context.Context, string) (string, error) {
 					return "acme", c.SlugErr
@@ -160,13 +163,7 @@ func Test_Handler_ImportDocuments(t *testing.T) {
 				},
 			}
 
-			am := &AccessManagerMock{
-				CanManageResourceFunc: func(context.Context, string, string, access.Resource) (bool, error) {
-					return c.TagManager, c.ResourceErr
-				},
-			}
-
-			hdl, cnt := newTestHandler(db, am, &fakePublisher{})
+			hdl, cnt := newTestHandler(db, &fakePublisher{})
 			checker := &ContentCheckerMock{CheckDocumentsFunc: func(context.Context, []documentCore.RootBlock) error {
 				return c.CheckErr
 			}}
@@ -257,7 +254,7 @@ func Test_Handler_fetchKeepTag(t *testing.T) {
 		Kept        []string
 		Err         error
 	}{
-		"Error returned by AccessManager.CanManageResource": {
+		"Error returned by DB.CanManageResource": {
 			ResourceErr: assert.AnError,
 			Err:         assert.AnError,
 		},
@@ -280,22 +277,20 @@ func Test_Handler_fetchKeepTag(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			am := &AccessManagerMock{
-				CanManageResourceFunc: func(context.Context, string, string, access.Resource) (bool, error) {
+			db := &DBMock{
+				CanManageResourceFunc: func(context.Context, access.Resource, string, string) (bool, error) {
 					return c.Manager, c.ResourceErr
 				},
-			}
-			db := &DBMock{
 				FetchTagTreeFunc: func(context.Context, string, string) (tag.Summaries, error) {
 					return tag.Summaries{{ID: xid.New(), TagName: "ops"}}, c.TagTreeErr
 				},
 			}
-			hdl, _ := newTestHandler(db, am, &fakePublisher{})
+			hdl, _ := newTestHandler(db, &fakePublisher{})
 
 			keep, err := hdl.fetchKeepTag(t.Context(), testSession())
 			testutil.AssertEqualError(t, c.Err, err)
 
-			rr := am.CanManageResourceCalls()
+			rr := db.CanManageResourceCalls()
 			require.Len(t, rr, 1)
 			assert.Equal(t, "u1", rr[0].UserID)
 			assert.Equal(t, "org1", rr[0].OrganizationID)
@@ -326,7 +321,7 @@ func Test_Handler_fetchKeepTag(t *testing.T) {
 	}
 }
 
-func Test_Handler_insertDocumentsTx(t *testing.T) {
+func Test_Handler_saveDocuments(t *testing.T) {
 	parentID := xid.New()
 	docs := []documentCore.Document{
 		{ID: xid.New(), BranchID: xid.New(), ParentID: null.ValueFrom(parentID)},
@@ -334,34 +329,33 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 	}
 	topDoc := documentCore.Document{ID: docs[0].ID, BranchID: docs[0].BranchID}
 
-	type check func(*testing.T, *DBMock, *AccessManagerMock, *TxMock)
+	type check func(*testing.T, *DBMock, *TxMock)
 
 	checks := func(cc ...check) []check { return cc }
 
-	wasAllowsDocumentCalled := func(count int) check {
-		return func(t *testing.T, _ *DBMock, am *AccessManagerMock, _ *TxMock) {
-			ff := am.AllowsDocumentRoleCalls()
+	wasFetchRulesCalled := func(count int) check {
+		return func(t *testing.T, db *DBMock, _ *TxMock) {
+			ff := db.FetchDocumentRulesCalls()
 			require.Len(t, ff, count)
 
 			if count == 0 {
 				return
 			}
 
-			assert.Equal(t, "u1", ff[0].UserID)
+			assertMemberRead(t, db.FetchOrganizationMemberRoleCalls())
 			assert.Equal(t, "org1", ff[0].OrganizationID)
 			assert.Equal(t, parentID, ff[0].DocumentID)
-			assert.Equal(t, access.RoleEditor, ff[0].Least)
 		}
 	}
 
 	wasBeginTxCalled := func(count int) check {
-		return func(t *testing.T, db *DBMock, _ *AccessManagerMock, _ *TxMock) {
+		return func(t *testing.T, db *DBMock, _ *TxMock) {
 			assert.Len(t, db.BeginTxCalls(), count)
 		}
 	}
 
 	wasInsertDocumentCalled := func(count int) check {
-		return func(t *testing.T, _ *DBMock, _ *AccessManagerMock, tx *TxMock) {
+		return func(t *testing.T, _ *DBMock, tx *TxMock) {
 			ff := tx.InsertDocumentCalls()
 			require.Len(t, ff, count)
 
@@ -372,7 +366,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 	}
 
 	wasInsertActivityCalled := func(count int) check {
-		return func(t *testing.T, _ *DBMock, _ *AccessManagerMock, tx *TxMock) {
+		return func(t *testing.T, _ *DBMock, tx *TxMock) {
 			ff := tx.InsertDocumentActivityEntriesCalls()
 			require.Len(t, ff, count)
 
@@ -386,7 +380,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 	}
 
 	wasUpdateDocumentTreeCalled := func(count int) check {
-		return func(t *testing.T, _ *DBMock, _ *AccessManagerMock, tx *TxMock) {
+		return func(t *testing.T, _ *DBMock, tx *TxMock) {
 			ff := tx.UpdateDocumentTreeCalls()
 			require.Len(t, ff, count)
 
@@ -401,7 +395,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 	}
 
 	wasReplaceRulesCalled := func(count int) check {
-		return func(t *testing.T, _ *DBMock, _ *AccessManagerMock, tx *TxMock) {
+		return func(t *testing.T, _ *DBMock, tx *TxMock) {
 			ff := tx.ReplaceDocumentRulesCalls()
 			require.Len(t, ff, count)
 
@@ -414,13 +408,13 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 	}
 
 	wasInsertTagCalled := func(count int) check {
-		return func(t *testing.T, _ *DBMock, _ *AccessManagerMock, tx *TxMock) {
+		return func(t *testing.T, _ *DBMock, tx *TxMock) {
 			assert.Len(t, tx.InsertTagCalls(), count)
 		}
 	}
 
 	wasAssignBranchTagCalled := func(count int) check {
-		return func(t *testing.T, _ *DBMock, _ *AccessManagerMock, tx *TxMock) {
+		return func(t *testing.T, _ *DBMock, tx *TxMock) {
 			ff := tx.AssignBranchTagCalls()
 			require.Len(t, ff, count)
 
@@ -431,13 +425,13 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 	}
 
 	wasCommitCalled := func(count int) check {
-		return func(t *testing.T, _ *DBMock, _ *AccessManagerMock, tx *TxMock) {
+		return func(t *testing.T, _ *DBMock, tx *TxMock) {
 			assert.Len(t, tx.CommitCalls(), count)
 		}
 	}
 
 	wasRollbackCalled := func(count int) check {
-		return func(t *testing.T, _ *DBMock, _ *AccessManagerMock, tx *TxMock) {
+		return func(t *testing.T, _ *DBMock, tx *TxMock) {
 			assert.Len(t, tx.RollbackCalls(), count)
 		}
 	}
@@ -445,20 +439,22 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 	tags := map[xid.ID][]string{docs[1].ID: {"ops"}}
 
 	cc := map[string]struct {
-		Tx        *TxMock
-		TopLevel  bool
-		Tags      map[xid.ID][]string
-		AllowsErr error
-		BeginErr  error
-		Err       error
-		Checks    []check
+		Tx         *TxMock
+		TopLevel   bool
+		Tags       map[xid.ID][]string
+		ParentRole access.Role
+		RulesErr   error
+		BeginErr   error
+		Err        error
+		Checks     []check
 	}{
 		"Error returned by DB.BeginTx": {
-			Tx:       &TxMock{},
-			BeginErr: assert.AnError,
-			Err:      assert.AnError,
+			ParentRole: access.RoleEditor,
+			Tx:         &TxMock{},
+			BeginErr:   assert.AnError,
+			Err:        assert.AnError,
 			Checks: checks(
-				wasAllowsDocumentCalled(1),
+				wasFetchRulesCalled(1),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(0),
 				wasReplaceRulesCalled(0),
@@ -466,40 +462,41 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 				wasRollbackCalled(0),
 			),
 		},
-		"Error returned by AccessManager.AllowsDocumentRole": {
-			Tx:        &TxMock{},
-			AllowsErr: assert.AnError,
-			Err:       assert.AnError,
+		"Error returned by DB.FetchDocumentRules": {
+			Tx:       &TxMock{},
+			RulesErr: assert.AnError,
+			Err:      assert.AnError,
 			Checks: checks(
-				wasAllowsDocumentCalled(1),
+				wasFetchRulesCalled(1),
 				wasBeginTxCalled(0),
 			),
 		},
 		"Parent document does not exist": {
-			Tx:        &TxMock{},
-			AllowsErr: errutil.ErrNotFound,
-			Err:       errutil.ErrNotFound,
+			Tx:       &TxMock{},
+			RulesErr: errutil.ErrNotFound,
+			Err:      errutil.ErrNotFound,
 			Checks: checks(
-				wasAllowsDocumentCalled(1),
+				wasFetchRulesCalled(1),
 				wasBeginTxCalled(0),
 			),
 		},
 		"Parent the member cannot edit": {
-			Tx:        &TxMock{},
-			AllowsErr: access.ErrInsufficientRole,
-			Err:       access.ErrInsufficientRole,
+			Tx:         &TxMock{},
+			ParentRole: access.RoleViewer,
+			Err:        access.ErrInsufficientRole,
 			Checks: checks(
-				wasAllowsDocumentCalled(1),
+				wasFetchRulesCalled(1),
 				wasBeginTxCalled(0),
 			),
 		},
 		"Error returned by Tx.InsertDocument": {
+			ParentRole: access.RoleEditor,
 			Tx: &TxMock{InsertDocumentFunc: func(context.Context, documentCore.Document) error {
 				return assert.AnError
 			}},
 			Err: assert.AnError,
 			Checks: checks(
-				wasAllowsDocumentCalled(1),
+				wasFetchRulesCalled(1),
 				wasInsertDocumentCalled(1),
 				wasReplaceRulesCalled(0),
 				wasUpdateDocumentTreeCalled(0),
@@ -515,7 +512,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			Tags:     tags,
 			Err:      assert.AnError,
 			Checks: checks(
-				wasAllowsDocumentCalled(0),
+				wasFetchRulesCalled(0),
 				wasReplaceRulesCalled(1),
 				wasInsertTagCalled(0),
 				wasUpdateDocumentTreeCalled(0),
@@ -524,6 +521,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			),
 		},
 		"Error returned by Tx.FetchTagTree": {
+			ParentRole: access.RoleEditor,
 			Tx: &TxMock{FetchTagTreeFunc: func(context.Context, string, string) (tag.Summaries, error) {
 				return nil, assert.AnError
 			}},
@@ -539,6 +537,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			),
 		},
 		"Error returned by Tx.AssignBranchTag after a tag was created": {
+			ParentRole: access.RoleEditor,
 			Tx: &TxMock{AssignBranchTagFunc: func(context.Context, string, xid.ID, xid.ID, xid.ID) (bool, error) {
 				return false, assert.AnError
 			}},
@@ -553,6 +552,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			),
 		},
 		"Error returned by Tx.FetchDocumentTreeByDocumentParentID": {
+			ParentRole: access.RoleEditor,
 			Tx: &TxMock{FetchDocumentTreeByDocumentParentIDFunc: func(context.Context, null.Value[xid.ID], string) (documentCore.Summaries, error) {
 				return nil, assert.AnError
 			}},
@@ -565,6 +565,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			),
 		},
 		"Error returned by Tx.UpdateDocumentTree": {
+			ParentRole: access.RoleEditor,
 			Tx: func() *TxMock {
 				tx := importAwareTx()
 				tx.UpdateDocumentTreeFunc = func(context.Context, documentCore.Summaries, string) error { return assert.AnError }
@@ -580,6 +581,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			),
 		},
 		"Error returned by Tx.Commit": {
+			ParentRole: access.RoleEditor,
 			Tx: func() *TxMock {
 				tx := importAwareTx()
 				tx.CommitFunc = func() error { return assert.AnError }
@@ -594,9 +596,10 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			),
 		},
 		"Successful insert": {
-			Tx: importAwareTx(),
+			ParentRole: access.RoleEditor,
+			Tx:         importAwareTx(),
 			Checks: checks(
-				wasAllowsDocumentCalled(1),
+				wasFetchRulesCalled(1),
 				wasInsertDocumentCalled(2),
 				wasInsertActivityCalled(2),
 				wasReplaceRulesCalled(0),
@@ -611,7 +614,7 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			Tx:       importAwareTx(),
 			TopLevel: true,
 			Checks: checks(
-				wasAllowsDocumentCalled(0),
+				wasFetchRulesCalled(0),
 				wasReplaceRulesCalled(1),
 				wasUpdateDocumentTreeCalled(1),
 				wasCommitCalled(1),
@@ -619,8 +622,9 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 			),
 		},
 		"Successful insert with tags": {
-			Tx:   importAwareTx(),
-			Tags: tags,
+			ParentRole: access.RoleEditor,
+			Tx:         importAwareTx(),
+			Tags:       tags,
 			Checks: checks(
 				wasInsertDocumentCalled(2),
 				wasInsertTagCalled(1),
@@ -638,24 +642,22 @@ func Test_Handler_insertDocumentsTx(t *testing.T) {
 
 			db := &DBMock{
 				BeginTxFunc: testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr),
-			}
-			am := &AccessManagerMock{
-				AllowsDocumentRoleFunc: func(context.Context, string, string, xid.ID, access.Role) error {
-					return c.AllowsErr
+				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
+					return access.Rules{Everyone: c.ParentRole}, c.RulesErr
 				},
 			}
-			hdl, _ := newTestHandler(db, am, &fakePublisher{})
+			hdl, _ := newTestHandler(db, &fakePublisher{})
 
 			inp := docs
 			if c.TopLevel {
 				inp = []documentCore.Document{topDoc, docs[1]}
 			}
 
-			err := hdl.insertDocumentsTx(t.Context(), inp, c.Tags, testSession())
+			err := hdl.saveDocuments(t.Context(), inp, c.Tags, testSession())
 			testutil.AssertEqualError(t, c.Err, err)
 
 			for _, ch := range c.Checks {
-				ch(t, db, am, c.Tx)
+				ch(t, db, c.Tx)
 			}
 		})
 	}
@@ -964,7 +966,7 @@ func Test_Handler_storeImportFiles(t *testing.T) {
 			}
 			storer := &StorerMock{UploadFunc: func(context.Context, string, string, []byte, string) error { return c.UploadErr }}
 
-			hdl, _ := newTestHandler(db, &AccessManagerMock{}, &fakePublisher{})
+			hdl, _ := newTestHandler(db, &fakePublisher{})
 			hdl.storer = storer
 
 			spool, err := os.CreateTemp(t.TempDir(), "spool")

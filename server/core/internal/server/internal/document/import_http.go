@@ -119,7 +119,7 @@ func (h *Handler) ImportDocuments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.insertDocumentsTx(ctx, plan.Documents, plan.Tags, session); err != nil {
+	if err := h.saveDocuments(ctx, plan.Documents, plan.Tags, session); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -158,7 +158,7 @@ func (h *Handler) ImportDocuments(w http.ResponseWriter, r *http.Request) {
 // keeps. Only owners and tag managers create tags, so anyone else keeps
 // the names of tags that exist.
 func (h *Handler) fetchKeepTag(ctx context.Context, session auth.Session) (func(string) bool, error) {
-	manager, err := h.access.CanManageResource(ctx, session.UserID, session.ActiveOrganizationID, access.ResourceTags)
+	manager, err := access.CanManageResource(ctx, h.db, session.UserID, session.ActiveOrganizationID, access.ResourceTags)
 	if err != nil {
 		return nil, err
 	}
@@ -178,19 +178,20 @@ func (h *Handler) fetchKeepTag(ctx context.Context, session auth.Session) (func(
 	}, nil
 }
 
-// insertDocumentsTx writes new documents in one transaction, each as a
+// saveDocuments writes new documents in one transaction, each as a
 // create writes it with the tags it is given, and puts the first one first
 // among its siblings. Its parent comes first, and every other parent before
 // its children.
-func (h *Handler) insertDocumentsTx(
+func (h *Handler) saveDocuments(
 	ctx context.Context,
 	docs []documentCore.Document,
 	tags map[xid.ID][]string,
 	session auth.Session,
 ) error {
 	if docs[0].ParentID.Valid {
-		err := h.access.AllowsDocumentRole(
+		err := access.AllowsDocumentRole(
 			ctx,
+			h.db,
 			session.UserID,
 			session.ActiveOrganizationID,
 			docs[0].ParentID.V,

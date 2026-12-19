@@ -66,7 +66,7 @@ func (h *Handler) addDocuments(
 		return
 	}
 
-	roles, err := h.access.FetchDocumentRoles(ctx, session.UserID, session.OrganizationID)
+	roles, err := access.FetchDocumentRoles(ctx, h.db, session.UserID, session.OrganizationID)
 	if err != nil {
 		h.log.Error(
 			"cannot fetch document roles for resources",

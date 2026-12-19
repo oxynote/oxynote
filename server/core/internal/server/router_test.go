@@ -255,7 +255,7 @@ func Test_Server_router(t *testing.T) {
 	routes := make(map[string]bool)
 
 	require.NoError(t, chi.Walk(
-		stubRoleServer(t, stubCallerAccess(stubCaller{Role: orgCore.RoleMember})).router(),
+		stubRoleServer(t, stubCallerDB(stubCaller{Role: orgCore.RoleMember})).router(),
 		func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 			// the websocket upgrade takes every method and is open to
 			// every member. Its topics only read.
@@ -344,20 +344,20 @@ func assertGate(t *testing.T, prefix, route string, g gate) {
 		return xid.New().String()
 	})
 
-	send := func(c stubCaller) (*AccessManagerMock, *httptest.ResponseRecorder) {
-		am := stubCallerAccess(c)
+	send := func(c stubCaller) (*DBMock, *httptest.ResponseRecorder) {
+		db := stubCallerDB(c)
 		rec := httptest.NewRecorder()
 
-		stubRoleServer(t, am).httpRouter().ServeHTTP(rec, httptest.NewRequest(method, "http://test.com"+path, http.NoBody))
+		stubRoleServer(t, db).httpRouter().ServeHTTP(rec, httptest.NewRequest(method, "http://test.com"+path, http.NoBody))
 
-		return am, rec
+		return db, rec
 	}
 
 	refuse := func(c stubCaller, code int, body string) {
-		am, rec := send(c)
+		db, rec := send(c)
 		assert.Equal(t, code, rec.Code, "%s refuses %+v", route, c)
 		assert.JSONEq(t, body, rec.Body.String())
-		assert.Equal(t, 1, countCallerLookups(am), "%s looks the caller up once", route)
+		assert.Len(t, db.FetchOrganizationMemberRoleCalls(), 1, "%s looks the caller up once", route)
 	}
 
 	pass := func(c stubCaller, refusedCode int, refusedBody string) {
@@ -375,21 +375,15 @@ func assertGate(t *testing.T, prefix, route string, g gate) {
 
 	switch g {
 	case _gateMember:
-		am, rec := send(member)
+		db, rec := send(member)
 		assert.NotEqual(t, http.StatusForbidden, rec.Code, "%s as a member", route)
-		assert.Zero(t, countCallerLookups(am), "%s looks the caller up", route)
-		assert.Empty(t, am.NewViewerCheckCalls())
+		assert.Empty(t, db.FetchOrganizationMemberRoleCalls(), "%s looks the caller up", route)
 	case _gateMemberLists:
-		am, rec := send(member)
+		db, rec := send(member)
 		assert.NotEqual(t, http.StatusForbidden, rec.Code, "%s as a member", route)
 		assert.NotEqual(t, http.StatusNotFound, rec.Code, "%s as a member", route)
-		assert.Equal(
-			t,
-			1,
-			len(am.FetchDocumentRolesCalls())+len(am.FetchViewableDocumentsCalls()),
-			"%s lists every document",
-			route,
-		)
+		assert.Len(t, db.FetchAccessIndexCalls(), 1, "%s lists every document", route)
+
 	case _gateOwner:
 		refuse(member, http.StatusForbidden, forbidden)
 		pass(stubCaller{Role: orgCore.RoleOwner}, http.StatusForbidden, forbidden)
@@ -400,11 +394,11 @@ func assertGate(t *testing.T, prefix, route string, g gate) {
 			_gateDataSourceManager: accessCore.ResourceDataSources,
 		}[g]
 
-		am, rec := send(member)
+		db, rec := send(member)
 		assert.Equal(t, http.StatusForbidden, rec.Code, "%s refuses a member", route)
 		assert.JSONEq(t, notManager, rec.Body.String())
 
-		checks := am.AllowsResourceManagingCalls()
+		checks := db.CanManageResourceCalls()
 		require.Len(t, checks, 1)
 		assert.Equal(t, resource, checks[0].Resource)
 
@@ -420,51 +414,27 @@ func assertGate(t *testing.T, prefix, route string, g gate) {
 	}
 }
 
-// stubCallerAccess builds an access manager mock that answers every
-// check as the given caller would get it, through the real role rules.
-func stubCallerAccess(c stubCaller) *AccessManagerMock {
-	caller := accessCore.NewCaller("u1", nil, c.Role)
-	documentRole := accessCore.Rules{Everyone: c.Document}.RoleFor(caller)
-
-	return &AccessManagerMock{
-		AllowsRoleFunc: func(_ context.Context, _, _ string, least orgCore.Role) error {
-			return c.Role.Allows(least)
+// stubCallerDB returns a database that answers every access read as the given
+// caller would get it.
+func stubCallerDB(c stubCaller) *DBMock {
+	return &DBMock{
+		FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (orgCore.Role, error) {
+			return c.Role, nil
 		},
-		AllowsResourceManagingFunc: func(context.Context, string, string, accessCore.Resource) error {
-			if c.Role == orgCore.RoleOwner || c.Manager {
-				return nil
-			}
-
-			return accessCore.ErrForbiddenResource
+		FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (accessCore.Rules, error) {
+			return accessCore.Rules{Everyone: c.Document}, nil
 		},
-		FetchDocumentRoleFunc: func(context.Context, string, string, xid.ID) (accessCore.Role, error) {
-			return documentRole, nil
+		CanManageResourceFunc: func(context.Context, accessCore.Resource, string, string) (bool, error) {
+			return c.Manager, nil
 		},
 	}
 }
 
-// countCallerLookups counts the access manager calls that look the
-// caller up.
-func countCallerLookups(am *AccessManagerMock) int {
-	return len(am.AllowsRoleCalls()) +
-		len(am.AllowsResourceManagingCalls()) +
-		len(am.AllowsDocumentRoleCalls()) +
-		len(am.AllowsDocumentMovingCalls()) +
-		len(am.AllowsDocumentDeletingCalls()) +
-		len(am.CanManageResourceCalls()) +
-		len(am.FetchCallerCalls()) +
-		len(am.FetchDocumentRoleCalls()) +
-		len(am.FetchDocumentRolesCalls()) +
-		len(am.FetchDocumentRolesTxCalls()) +
-		len(am.FetchViewableDocumentsCalls()) +
-		len(am.FilterViewersCalls())
-}
-
 // stubRoleServer builds a server whose every session is checked by the
-// given access manager mock. Handlers that sit before the role
+// given database mock. Handlers that sit before the role
 // check exist, so a request reaches it. The rest stay nil, and a request
 // past the check is recovered as a 500.
-func stubRoleServer(t *testing.T, am *AccessManagerMock) *Server {
+func stubRoleServer(t *testing.T, db *DBMock) *Server {
 	t.Helper()
 
 	client, mt := testutil.MockHTTP()
@@ -476,9 +446,9 @@ func stubRoleServer(t *testing.T, am *AccessManagerMock) *Server {
 
 	s := &Server{
 		log:    slog.New(slog.DiscardHandler),
+		db:     db,
 		fc:     metricutil.NewFactory("test", prometheus.NewRegistry()),
 		client: client,
-		access: am,
 		opts: Options{
 			Auth: auth.Options{BetterAuthURL: "http://auth.test/session"},
 		},
@@ -492,8 +462,8 @@ func stubRoleServer(t *testing.T, am *AccessManagerMock) *Server {
 
 	s.handlers.github = github.NewHandler(s.log, nil, githubMan)
 	s.handlers.slack = slack.NewHandler(s.log, nil, nil, slackMan)
-	s.handlers.document = document.NewHandler(s.log, &DBMock{}, am, nil, nil, nil, nil, nil, nil, nil, nil, "", "")
-	s.handlers.tag = tag.NewHandler(s.log, &DBMock{}, am)
+	s.handlers.document = document.NewHandler(s.log, db, nil, nil, nil, nil, nil, nil, nil, nil, "", "")
+	s.handlers.tag = tag.NewHandler(s.log, db)
 
 	return s
 }

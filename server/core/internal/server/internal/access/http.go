@@ -12,6 +12,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
 	"github.com/oxynote/oxynote/server/core/pkg/logutil"
+	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
 )
 
@@ -19,7 +20,6 @@ import (
 type Handler struct {
 	log      *slog.Logger
 	db       DB
-	access   Manager
 	realtime ConnectionResetter
 	tree     TreeNotifier
 	tags     TagNotifier
@@ -37,7 +37,6 @@ type Handler struct {
 func NewHandler(
 	log *slog.Logger,
 	db DB,
-	accessMan Manager,
 	realtime ConnectionResetter,
 	tree TreeNotifier,
 	tags TagNotifier,
@@ -45,7 +44,6 @@ func NewHandler(
 	return &Handler{
 		log:      log.With("component", "access-handler"),
 		db:       db,
-		access:   accessMan,
 		realtime: realtime,
 		tree:     tree,
 		tags:     tags,
@@ -66,7 +64,13 @@ func (h *Handler) FetchDocumentRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rules, caller, err := h.fetchRules(r.Context(), id, session)
+	caller, err := accessCore.FetchCaller(r.Context(), h.db, session.UserID, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	rules, err := h.db.FetchDocumentRules(r.Context(), id, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -110,15 +114,17 @@ func (h *Handler) UpdateDocumentRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rules, caller, err := h.fetchRules(r.Context(), id, session)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	// the body is read only after the access check. So a document hidden
+	// the body is read only after an access check. So a document hidden
 	// from the caller answers 404 whatever the body holds.
-	if err = rules.AllowsManage(caller); err != nil {
+	err = accessCore.AllowsDocumentRole(
+		r.Context(),
+		h.db,
+		session.UserID,
+		session.ActiveOrganizationID,
+		id,
+		accessCore.RoleAdmin,
+	)
+	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -136,7 +142,27 @@ func (h *Handler) UpdateDocumentRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err = h.db.ReplaceDocumentRules(r.Context(), activity.UserActor(session.UserID), replacement, session.ActiveOrganizationID); err != nil {
+	tx, err := sqlutil.BeginTx[Tx](r.Context(), h.db)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	// the caller can lose the role while the body is read, so it is checked
+	// again.
+	if err = accessCore.AllowsRulesChanging(r.Context(), tx, session.UserID, session.ActiveOrganizationID, id); err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	if err = tx.ReplaceDocumentRules(r.Context(), activity.UserActor(session.UserID), replacement, session.ActiveOrganizationID); err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	if err = tx.Commit(); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -163,18 +189,25 @@ func (h *Handler) DeleteDocumentRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rules, caller, err := h.fetchRules(r.Context(), id, session)
+	tx, err := sqlutil.BeginTx[Tx](r.Context(), h.db)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
 
-	if err = rules.AllowsManage(caller); err != nil {
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	if err = accessCore.AllowsRulesChanging(r.Context(), tx, session.UserID, session.ActiveOrganizationID, id); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
 
-	if err = h.db.ClearDocumentRules(r.Context(), activity.UserActor(session.UserID), id, session.ActiveOrganizationID); err != nil {
+	if err = tx.ClearDocumentRules(r.Context(), activity.UserActor(session.UserID), id, session.ActiveOrganizationID); err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	if err = tx.Commit(); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -210,7 +243,7 @@ func (h *Handler) FetchResourceManagers(w http.ResponseWriter, r *http.Request) 
 	res := make([]resourceManagers, 0, len(managers))
 
 	for _, m := range managers {
-		canEdit, err := h.access.CanManageResource(r.Context(), session.UserID, session.ActiveOrganizationID, m.Resource)
+		canEdit, err := accessCore.CanManageResource(r.Context(), h.db, session.UserID, session.ActiveOrganizationID, m.Resource)
 		if err != nil {
 			httpserver.RespondError(h.log, w, err)
 			return
@@ -285,22 +318,6 @@ func (h *Handler) resetDocumentConnections(ctx context.Context, documentID xid.I
 	}
 }
 
-// fetchRules retrieves the rules a document follows and the session's
-// member they are checked for.
-func (h *Handler) fetchRules(ctx context.Context, documentID xid.ID, session auth.Session) (accessCore.Rules, accessCore.Caller, error) {
-	caller, err := h.access.FetchCaller(ctx, session.UserID, session.ActiveOrganizationID)
-	if err != nil {
-		return accessCore.Rules{}, accessCore.Caller{}, err
-	}
-
-	rules, err := h.db.FetchDocumentRules(ctx, documentID, session.ActiveOrganizationID)
-	if err != nil {
-		return accessCore.Rules{}, accessCore.Caller{}, err
-	}
-
-	return rules, caller, nil
-}
-
 // RefreshTrees handles a change of a member's organization role. The role
 // decides which pages the member is shown and their role on each, so
 // every client in the organization refetches its trees and access.
@@ -325,36 +342,13 @@ func (h *Handler) notifyListChange(organizationID string) {
 	h.tags.NotifyTreeChange(organizationID)
 }
 
-// Manager reads the member a rules change is checked for, who can view a
-// document, and who manages a resource.
-//
-//go:generate ../../../../scripts/codegen/mock -t internal Manager manager
-type Manager interface {
-	auth.ViewerChecker
-
-	// FetchCaller should return a member of an organization with their
-	// role and access groups.
-	FetchCaller(ctx context.Context, userID, organizationID string) (accessCore.Caller, error)
-
-	// CanManageResource should report whether a member is an owner or
-	// manages the resource.
-	CanManageResource(ctx context.Context, userID, organizationID string, resource accessCore.Resource) (bool, error)
-}
-
 // DB is an interface that handles communication with the access
 // database.
 //
 //go:generate ../../../../scripts/codegen/mock -t internal DB db
 type DB interface {
-	// FetchDocumentRules should retrieve the access rules a document
-	// follows.
-	FetchDocumentRules(ctx context.Context, documentID xid.ID, organizationID string) (accessCore.Rules, error)
-
-	// ReplaceDocumentRules should give a document the rules it owns.
-	ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules accessCore.Rules, organizationID string) error
-
-	// ClearDocumentRules should remove a document's own access rules.
-	ClearDocumentRules(ctx context.Context, actor activity.Actor, documentID xid.ID, organizationID string) error
+	sqlutil.DB
+	accessCore.DB
 
 	// FetchInheritingDocumentIDs should retrieve the IDs of a document
 	// and of every document below it that follows the same rules.
@@ -367,6 +361,20 @@ type DB interface {
 	// ReplaceResourceManagers should make the given members and groups
 	// the only managers of a resource.
 	ReplaceResourceManagers(ctx context.Context, managers accessCore.Managers, organizationID string) error
+}
+
+// Tx is a transaction that changes the access rules of a document.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal Tx tx
+type Tx interface {
+	sqlutil.Tx
+	accessCore.Tx
+
+	// ReplaceDocumentRules should give a document the rules it owns.
+	ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules accessCore.Rules, organizationID string) error
+
+	// ClearDocumentRules should remove a document's own access rules.
+	ClearDocumentRules(ctx context.Context, actor activity.Actor, documentID xid.ID, organizationID string) error
 }
 
 // ConnectionResetter drops the open document connections that a change

@@ -150,6 +150,9 @@ var _ Tx = &TxMock{}
 //			InsertTagFunc: func(ctx context.Context, t tag.Tag) error {
 //				panic("mock out the InsertTag method")
 //			},
+//			LockOrganizationFunc: func(ctx context.Context, organizationID string) error {
+//				panic("mock out the LockOrganization method")
+//			},
 //			PromoteBranchApprovalsFunc: func(ctx context.Context, fromBranchID xid.ID, toBranchID xid.ID, organizationID string) error {
 //				panic("mock out the PromoteBranchApprovals method")
 //			},
@@ -315,6 +318,9 @@ type TxMock struct {
 
 	// InsertTagFunc mocks the InsertTag method.
 	InsertTagFunc func(ctx context.Context, t tag.Tag) error
+
+	// LockOrganizationFunc mocks the LockOrganization method.
+	LockOrganizationFunc func(ctx context.Context, organizationID string) error
 
 	// PromoteBranchApprovalsFunc mocks the PromoteBranchApprovals method.
 	PromoteBranchApprovalsFunc func(ctx context.Context, fromBranchID xid.ID, toBranchID xid.ID, organizationID string) error
@@ -705,6 +711,13 @@ type TxMock struct {
 			// T is the t argument value.
 			T tag.Tag
 		}
+		// LockOrganization holds details about calls to the LockOrganization method.
+		LockOrganization []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
 		// PromoteBranchApprovals holds details about calls to the PromoteBranchApprovals method.
 		PromoteBranchApprovals []struct {
 			// Ctx is the ctx argument value.
@@ -879,6 +892,7 @@ type TxMock struct {
 	lockInsertDocumentFile                  sync.RWMutex
 	lockInsertDocumentHook                  sync.RWMutex
 	lockInsertTag                           sync.RWMutex
+	lockLockOrganization                    sync.RWMutex
 	lockPromoteBranchApprovals              sync.RWMutex
 	lockRecordDocumentBranchHistoryEntry    sync.RWMutex
 	lockRecordDocumentContentEdit           sync.RWMutex
@@ -2614,6 +2628,45 @@ func (mock *TxMock) InsertTagCalls() []struct {
 	mock.lockInsertTag.RLock()
 	calls = mock.calls.InsertTag
 	mock.lockInsertTag.RUnlock()
+	return calls
+}
+
+// LockOrganization calls LockOrganizationFunc.
+func (mock *TxMock) LockOrganization(ctx context.Context, organizationID string) error {
+	callInfo := struct {
+		Ctx            context.Context
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		OrganizationID: organizationID,
+	}
+	mock.lockLockOrganization.Lock()
+	mock.calls.LockOrganization = append(mock.calls.LockOrganization, callInfo)
+	mock.lockLockOrganization.Unlock()
+	if mock.LockOrganizationFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.LockOrganizationFunc(ctx, organizationID)
+}
+
+// LockOrganizationCalls gets all the calls that were made to LockOrganization.
+// Check the length with:
+//
+//	len(mockedTx.LockOrganizationCalls())
+func (mock *TxMock) LockOrganizationCalls() []struct {
+	Ctx            context.Context
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		OrganizationID string
+	}
+	mock.lockLockOrganization.RLock()
+	calls = mock.calls.LockOrganization
+	mock.lockLockOrganization.RUnlock()
 	return calls
 }
 

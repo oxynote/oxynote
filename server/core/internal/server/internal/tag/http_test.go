@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
@@ -39,22 +40,24 @@ var (
 	_branchID = xid.New()
 )
 
-// stubRoles shows the member _documentID as a viewer, and nothing else.
-func stubRoles(context.Context, string, string) (map[xid.ID]access.Role, error) {
-	return map[xid.ID]access.Role{_documentID: access.RoleViewer}, nil
+// stubAccessIndex shows the member _documentID as a viewer, and nothing
+// else.
+func stubAccessIndex(context.Context, string) (access.Index, error) {
+	return access.Index{
+		Parents: map[xid.ID]null.Value[xid.ID]{_documentID: {}},
+		Rules:   map[xid.ID]access.Rules{_documentID: {Everyone: access.RoleViewer}},
+	}, nil
 }
 
 func Test_NewHandler(t *testing.T) {
 	t.Parallel()
 
 	db := &DBMock{}
-	am := &AccessManagerMock{}
 
-	hdl := NewHandler(slog.New(slog.DiscardHandler), db, am)
+	hdl := NewHandler(slog.New(slog.DiscardHandler), db)
 	require.NotNil(t, hdl)
 	assert.NotNil(t, hdl.log)
 	assert.Same(t, db, hdl.db)
-	assert.Same(t, am, hdl.access)
 }
 
 func Test_Handler_FetchTagTree(t *testing.T) {
@@ -64,7 +67,6 @@ func Test_Handler_FetchTagTree(t *testing.T) {
 
 	cc := map[string]struct {
 		DB        *DBMock
-		Roles     func(context.Context, string, string) (map[xid.ID]access.Role, error)
 		NoSession bool
 		Code      int
 		Body      string
@@ -86,10 +88,11 @@ func Test_Handler_FetchTagTree(t *testing.T) {
 			Body:    `{"code":"general","message":"internal server error"}`,
 			Fetches: 1,
 		},
-		"Error returned by AccessManager.FetchDocumentRoles": {
-			DB: &DBMock{},
-			Roles: func(context.Context, string, string) (map[xid.ID]access.Role, error) {
-				return nil, assert.AnError
+		"Error returned by DB.FetchAccessIndex": {
+			DB: &DBMock{
+				FetchAccessIndexFunc: func(context.Context, string) (access.Index, error) {
+					return access.Index{}, assert.AnError
+				},
 			},
 			Code:    http.StatusInternalServerError,
 			Body:    `{"code":"general","message":"internal server error"}`,
@@ -97,6 +100,7 @@ func Test_Handler_FetchTagTree(t *testing.T) {
 		},
 		"Successful fetch of the documents the member is shown": {
 			DB: &DBMock{
+				FetchAccessIndexFunc: stubAccessIndex,
 				FetchTagTreeFunc: func(context.Context, string, string) (tagCore.Summaries, error) {
 					return tagCore.Summaries{
 						{
@@ -111,8 +115,7 @@ func Test_Handler_FetchTagTree(t *testing.T) {
 					}, nil
 				},
 			},
-			Roles: stubRoles,
-			Code:  http.StatusOK,
+			Code: http.StatusOK,
 			Body: `[{
 				"id": "` + _tagID.String() + `",
 				"tagName": "Production",
@@ -135,8 +138,7 @@ func Test_Handler_FetchTagTree(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			am := &AccessManagerMock{FetchDocumentRolesFunc: c.Roles}
-			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB, access: am}
+			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
 			req := httptest.NewRequest(http.MethodGet, "http://test.com/", http.NoBody)
 
 			if !c.NoSession {
@@ -152,7 +154,7 @@ func Test_Handler_FetchTagTree(t *testing.T) {
 			assert.Equal(t, c.Code, rec.Code)
 			assert.Len(t, c.DB.FetchTagTreeCalls(), c.Fetches)
 
-			for _, call := range am.FetchDocumentRolesCalls() {
+			for _, call := range c.DB.FetchOrganizationMemberRoleCalls() {
 				assert.Equal(t, "u1", call.UserID)
 				assert.Equal(t, "org1", call.OrganizationID)
 			}
@@ -196,7 +198,6 @@ func Test_Handler_UpdateTagTree(t *testing.T) {
 
 	cc := map[string]struct {
 		DB        *DBMock
-		Roles     func(context.Context, string, string) (map[xid.ID]access.Role, error)
 		NoSession bool
 		Payload   string
 		Code      int
@@ -229,14 +230,14 @@ func Test_Handler_UpdateTagTree(t *testing.T) {
 			Body:    `{"code":"general","message":"internal server error"}`,
 			Fetches: 1,
 		},
-		"Error returned by AccessManager.FetchDocumentRoles": {
+		"Error returned by DB.FetchAccessIndex": {
 			DB: &DBMock{
+				FetchAccessIndexFunc: func(context.Context, string) (access.Index, error) {
+					return access.Index{}, assert.AnError
+				},
 				FetchTagTreeFunc: func(context.Context, string, string) (tagCore.Summaries, error) {
 					return tree, nil
 				},
-			},
-			Roles: func(context.Context, string, string) (map[xid.ID]access.Role, error) {
-				return nil, assert.AnError
 			},
 			Payload: `{"id":"` + _tagID.String() + `","sortIndex":1}`,
 			Code:    http.StatusInternalServerError,
@@ -282,11 +283,11 @@ func Test_Handler_UpdateTagTree(t *testing.T) {
 		},
 		"Successful swap": {
 			DB: &DBMock{
+				FetchAccessIndexFunc: stubAccessIndex,
 				FetchTagTreeFunc: func(context.Context, string, string) (tagCore.Summaries, error) {
 					return tree, nil
 				},
 			},
-			Roles:    stubRoles,
 			Payload:  `{"id":"` + _tagID.String() + `","sortIndex":1}`,
 			Code:     http.StatusOK,
 			Fetches:  1,
@@ -300,8 +301,7 @@ func Test_Handler_UpdateTagTree(t *testing.T) {
 			t.Parallel()
 
 			tpc := &wsMock.Topic{}
-			am := &AccessManagerMock{FetchDocumentRolesFunc: c.Roles}
-			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB, access: am}
+			hdl := Handler{log: slog.New(slog.DiscardHandler), db: c.DB}
 			hdl.BindTreeChange(tpc)
 
 			req := httptest.NewRequest(http.MethodPut, "http://test.com/", strings.NewReader(c.Payload))
@@ -321,7 +321,7 @@ func Test_Handler_UpdateTagTree(t *testing.T) {
 			assert.Len(t, c.DB.UpdateTagTreeCalls(), c.Updates)
 			assert.Len(t, tpc.PublishManyCalls(), c.Notifies)
 
-			for _, call := range am.FetchDocumentRolesCalls() {
+			for _, call := range c.DB.FetchOrganizationMemberRoleCalls() {
 				assert.Equal(t, "u1", call.UserID)
 				assert.Equal(t, "org1", call.OrganizationID)
 			}

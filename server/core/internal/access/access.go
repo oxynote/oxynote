@@ -391,12 +391,6 @@ func (r Rules) AllowsView(c Caller) error {
 	return r.RoleFor(c).Allows(RoleViewer)
 }
 
-// AllowsManage reports whether the caller may change the rules. A document
-// hidden from the caller is not found, as in AllowsView.
-func (r Rules) AllowsManage(c Caller) error {
-	return r.RoleFor(c).Allows(RoleAdmin)
-}
-
 // CanManage reports whether the caller is an admin of the document.
 func (r Rules) CanManage(c Caller) bool {
 	return r.RoleFor(c) == RoleAdmin

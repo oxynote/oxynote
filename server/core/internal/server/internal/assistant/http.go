@@ -12,6 +12,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	assistantCore "github.com/oxynote/oxynote/server/core/internal/assistant"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/protocol"
 	"github.com/oxynote/oxynote/server/core/internal/org"
@@ -25,7 +26,7 @@ const _maxMessageBytes = 1 << 20
 // Handler holds dependencies for AI chat operations.
 type Handler struct {
 	log        *slog.Logger
-	access     RoleChecker
+	db         access.DB
 	assistant  Manager
 	acceptOpts websocket.AcceptOptions
 }
@@ -33,13 +34,13 @@ type Handler struct {
 // NewHandler creates a new AI handler.
 func NewHandler(
 	log *slog.Logger,
-	accessMan RoleChecker,
+	db access.DB,
 	assistantMan Manager,
 	acceptOpts websocket.AcceptOptions,
 ) *Handler {
 	return &Handler{
 		log:        log.With("component", "assistant-handler"),
-		access:     accessMan,
+		db:         db,
 		assistant:  assistantMan,
 		acceptOpts: acceptOpts,
 	}
@@ -60,7 +61,7 @@ func (h *Handler) HandleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := h.access.AllowsRole(r.Context(), sess.UserID, sess.ActiveOrganizationID, org.RoleMember)
+	err := access.AllowsRole(r.Context(), h.db, sess.UserID, sess.ActiveOrganizationID, org.RoleMember)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -154,13 +155,4 @@ type Manager interface {
 	// Chat should run the chat loop over the connection until the
 	// client disconnects, returning nil on a clean close.
 	Chat(ctx context.Context, orgID, userID string, conn protocol.SessionConn) error
-}
-
-// RoleChecker checks the role a member holds.
-//
-//go:generate ../../../../scripts/codegen/mock -t internal RoleChecker role_checker
-type RoleChecker interface {
-	// AllowsRole should check that a user holds at least the given role
-	// in an organization, refusing a user who is not a member.
-	AllowsRole(ctx context.Context, userID, organizationID string, least org.Role) error
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	datasourceMock "github.com/oxynote/oxynote/server/core/internal/datasource/_mock"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/processor"
+	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -351,6 +352,7 @@ func Test_einoTool_Summary(t *testing.T) {
 			t.Parallel()
 
 			db := stubDocumentDB()
+			db.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](&TxMock{}, nil)
 
 			got, err := newEinoTool(c.Tool, testDeps(db, nil, nil)).Summary(t.Context(), json.RawMessage(c.Args))
 			assert.Len(t, db.FetchDocumentCalls(), c.FetchDocumentCalls)

@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -12,7 +13,7 @@ import (
 	"github.com/cloudwego/eino/components/tool/utils"
 	"github.com/cloudwego/eino/compose"
 	"github.com/cloudwego/eino/schema"
-	"github.com/oxynote/oxynote/server/core/internal/org"
+	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -59,12 +60,17 @@ type gateCase struct {
 	// FetchDocumentTreeCalls is the number of document tree reads.
 	FetchDocumentTreeCalls int
 
+	// BeginTxCalls is the number of transactions the access check of the
+	// summary runs in.
+	BeginTxCalls int
+
 	// ApplyCalls is the number of edits that must have reached the
 	// applier.
 	ApplyCalls int
 
-	// RoleCalls is the number of membership checks before a write runs.
-	RoleCalls int
+	// MemberLookups is the number of times the user's membership is read:
+	// once per document check, and once more before a write runs.
+	MemberLookups int
 }
 
 func Test_confirming_InvokableRun(t *testing.T) {
@@ -83,12 +89,14 @@ func Test_confirming_InvokableRun(t *testing.T) {
 			Args:                         `{` + targetArgs(_stubMainBranchID) + `,"reference_block_uid":"b","position":"after","content":"<p>x</p>"}`,
 			Interrupted:                  true,
 			FetchDocumentByBranchIDCalls: 1,
+			MemberLookups:                1,
 		},
 		"Delete block asks first": {
 			Name:                         NameDeleteBlock,
 			Args:                         deleteArgs,
 			Interrupted:                  true,
 			FetchDocumentByBranchIDCalls: 1,
+			MemberLookups:                1,
 		},
 		"Delete document asks first": {
 			Name:                   NameDeleteDocument,
@@ -96,12 +104,15 @@ func Test_confirming_InvokableRun(t *testing.T) {
 			Interrupted:            true,
 			FetchDocumentCalls:     1,
 			FetchDocumentTreeCalls: 1,
+			BeginTxCalls:           1,
+			MemberLookups:          1,
 		},
 		"Update document asks first": {
 			Name:               NameUpdateDocument,
 			Args:               `{"document_id":"` + docID.String() + `","name":"n"}`,
 			Interrupted:        true,
 			FetchDocumentCalls: 1,
+			MemberLookups:      1,
 		},
 		"Create document asks first": {Name: NameCreateDocument, Args: `{"name":"n"}`, Interrupted: true},
 		"Replace blocks asks first": {
@@ -109,6 +120,7 @@ func Test_confirming_InvokableRun(t *testing.T) {
 			Args:                         writeArgs,
 			Interrupted:                  true,
 			FetchDocumentByBranchIDCalls: 1,
+			MemberLookups:                1,
 		},
 		"Approve-all covers a later non-destructive write": {
 			Name:                         NameReplaceBlocks,
@@ -117,7 +129,7 @@ func Test_confirming_InvokableRun(t *testing.T) {
 			RespJSON:                     `{"block_uids":["a"]}`,
 			FetchDocumentByBranchIDCalls: 1,
 			ApplyCalls:                   1,
-			RoleCalls:                    1,
+			MemberLookups:                2,
 		},
 		"Approve-all never covers a destructive write": {
 			Name:                         NameDeleteBlock,
@@ -125,6 +137,7 @@ func Test_confirming_InvokableRun(t *testing.T) {
 			AutoApprove:                  true,
 			Interrupted:                  true,
 			FetchDocumentByBranchIDCalls: 1,
+			MemberLookups:                1,
 		},
 		"Approved confirmation reruns the tool": {
 			Name:                         NameReplaceBlocks,
@@ -133,7 +146,7 @@ func Test_confirming_InvokableRun(t *testing.T) {
 			RespJSON:                     `{"block_uids":["a"]}`,
 			FetchDocumentByBranchIDCalls: 2,
 			ApplyCalls:                   1,
-			RoleCalls:                    1,
+			MemberLookups:                3,
 		},
 		"Declined confirmation reports the refusal": {
 			Name:                         NameReplaceBlocks,
@@ -141,6 +154,7 @@ func Test_confirming_InvokableRun(t *testing.T) {
 			Decision:                     &Decision{Approved: false},
 			RespJSON:                     `{"approved":false,"reason":"user declined"}`,
 			FetchDocumentByBranchIDCalls: 1,
+			MemberLookups:                1,
 		},
 		"Resume of another interrupt point re-interrupts": {
 			Name:                         NameReplaceBlocks,
@@ -148,6 +162,7 @@ func Test_confirming_InvokableRun(t *testing.T) {
 			ResumeOther:                  true,
 			Interrupted:                  true,
 			FetchDocumentByBranchIDCalls: 2,
+			MemberLookups:                2,
 		},
 		"Unreadable arguments are refused and never confirmed": {
 			Name:     NameReplaceBlocks,
@@ -165,12 +180,12 @@ func Test_confirming_InvokableRun(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
+			tx := &TxMock{}
 			db := stubContentDB()
+			db.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](tx, nil)
 			applier := stubApplier()
-			am := stubAccess()
 
 			d := testDeps(db, applier, nil)
-			d.access = am
 
 			// the tool as the registry stored it, wrapper and all, so the
 			// test exercises what the agent actually runs.
@@ -249,16 +264,16 @@ func Test_confirming_InvokableRun(t *testing.T) {
 			assert.Len(t, db.FetchDocumentByBranchIDCalls(), c.FetchDocumentByBranchIDCalls)
 			assert.Len(t, db.FetchDocumentTreeCalls(), c.FetchDocumentTreeCalls)
 			assert.Len(t, applier.ApplyCalls(), c.ApplyCalls)
-			assert.Len(t, am.AllowsRoleCalls(), c.RoleCalls)
+			assert.Len(t, db.FetchOrganizationMemberRoleCalls(), c.MemberLookups)
 
 			// no case fails a branch lookup, names a data source or a
 			// parent, or runs create_document or delete_document past
 			// the gate.
 			assert.Empty(t, db.FetchDocumentBranchesCalls())
 			assert.Empty(t, db.FetchDataSourceCalls())
-			assert.Empty(t, am.AllowsDocumentMovingCalls())
-			assert.Empty(t, db.UpdateDocumentParentIDCalls())
-			assert.Empty(t, db.BeginTxCalls())
+			assert.Empty(t, tx.UpdateDocumentParentIDCalls())
+			assert.Len(t, db.BeginTxCalls(), c.BeginTxCalls)
+			assert.Empty(t, tx.DeleteDocumentCalls())
 
 			if c.Interrupted || c.Rejected != "" {
 				return
@@ -283,16 +298,21 @@ func Test_confirming_run(t *testing.T) {
 		RespJSON                     string
 		FetchDocumentByBranchIDCalls int
 		ApplyCalls                   int
+		MemberLookups                int
 	}{
-		"Error returned by AccessManager.AllowsRole": {
-			RoleErr: assert.AnError,
-			Err:     assert.AnError,
+		"Error returned by DB.FetchOrganizationMemberRole": {
+			RoleErr:       assert.AnError,
+			MemberLookups: 1,
+			Err:           assert.AnError,
 		},
 		"User who left is refused": {
-			RoleErr:  org.ErrForbidden,
-			RespJSON: `{"approved":false,"reason":"you are no longer a member of this workspace"}`,
+			RoleErr:       sql.ErrNoRows,
+			MemberLookups: 1,
+			RespJSON:      `{"approved":false,"reason":"you are no longer a member of this workspace"}`,
 		},
 		"Member's write runs": {
+			// the document check reads the role as well.
+			MemberLookups:                2,
 			RespJSON:                     `{"block_uids":["a"]}`,
 			FetchDocumentByBranchIDCalls: 1,
 			ApplyCalls:                   1,
@@ -306,13 +326,9 @@ func Test_confirming_run(t *testing.T) {
 			db := stubContentDB()
 			applier := stubApplier()
 
-			am := stubAccess()
-			am.AllowsRoleFunc = func(context.Context, string, string, org.Role) error {
-				return c.RoleErr
-			}
+			db.FetchOrganizationMemberRoleFunc = stubMemberRole(c.RoleErr)
 
 			d := testDeps(db, applier, nil)
-			d.access = am
 
 			ct, ok := New(d).tools[NameReplaceBlocks].(*confirming)
 			require.True(t, ok)
@@ -320,11 +336,10 @@ func Test_confirming_run(t *testing.T) {
 			res, err := ct.run(t.Context(), writeArgs)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			calls := am.AllowsRoleCalls()
-			require.Len(t, calls, 1)
+			calls := db.FetchOrganizationMemberRoleCalls()
+			require.Len(t, calls, c.MemberLookups)
 			assert.Equal(t, "org", calls[0].OrganizationID)
 			assert.Equal(t, "user", calls[0].UserID)
-			assert.Equal(t, org.RoleMember, calls[0].Least)
 			assert.Len(t, db.FetchDocumentByBranchIDCalls(), c.FetchDocumentByBranchIDCalls)
 			assert.Len(t, applier.ApplyCalls(), c.ApplyCalls)
 

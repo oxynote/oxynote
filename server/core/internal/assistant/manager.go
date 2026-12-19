@@ -55,7 +55,6 @@ const _baseExpiration = 15 * time.Minute
 type Manager struct {
 	log            *slog.Logger
 	db             tools.DB
-	access         tools.AccessManager
 	search         tools.Searcher
 	searchQueue    tools.SearchQueue
 	runners        tools.DataSourceRunners
@@ -113,7 +112,6 @@ type Manager struct {
 func NewManager(
 	log *slog.Logger,
 	db tools.DB,
-	accessMan tools.AccessManager,
 	pool *redis.Pool,
 	chatModel model.ToolCallingChatModel,
 	summaryModel model.ToolCallingChatModel,
@@ -160,7 +158,6 @@ func NewManager(
 	m := &Manager{
 		log:         log,
 		db:          db,
-		access:      accessMan,
 		search:      searcher,
 		searchQueue: searchQueue,
 		runners:     runners,
@@ -244,7 +241,6 @@ func (m *Manager) ToolSet(orgID string, actor activity.Actor) *tools.Set {
 	return tools.New(tools.NewDeps(
 		m.log,
 		m.db,
-		m.access,
 		m.search,
 		m.searchQueue,
 		m.runners,

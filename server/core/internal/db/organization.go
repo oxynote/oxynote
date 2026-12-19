@@ -7,6 +7,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
+	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 )
 
 // FetchOrganizationMembers retrieves all member user IDs of an organization.
@@ -132,10 +133,18 @@ func (a *agent) UpdateOrganizationLogo(
 	return err
 }
 
+// LockOrganization locks the organization until the transaction it is called
+// on ends. Outside a transaction it locks nothing for longer than the call.
+func (a *agent) LockOrganization(ctx context.Context, organizationID string) error {
+	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		return a.lockOrganization(ctx, tx, organizationID)
+	})
+}
+
 // lockOrganization makes the transaction the only one that changes the
 // organization's document tree, access rules, group members or managers,
-// or deletes a group, until it ends. Every method that changes them calls it first, before any
-// read it decides on.
+// or deletes a group, until it ends. Every method that changes them calls
+// it first, before any read it decides on.
 //
 // NO KEY UPDATE lets rows that reference the organization be inserted
 // meanwhile.

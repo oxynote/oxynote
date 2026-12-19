@@ -11,6 +11,7 @@ import (
 
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
 	"github.com/stretchr/testify/assert"
@@ -96,7 +97,12 @@ func Test_New(t *testing.T) {
 		require.Equal(t, tr.Write, summarizes, "%s declares Write=%v but summarizer=%v", name, tr.Write, summarizes)
 
 		if summarizes {
-			sum, serr := s.Summary(testDeps(stubContentDB(), nil, nil).newInput(t.Context(), name))
+			// the summaries of a move and a delete check access in a
+			// transaction.
+			db := stubContentDB()
+			db.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](&TxMock{}, nil)
+
+			sum, serr := s.Summary(testDeps(db, nil, nil).newInput(t.Context(), name))
 			require.NoError(t, serr)
 			assert.NotEmpty(t, sum.Summary, "%s has an empty summary", name)
 		}

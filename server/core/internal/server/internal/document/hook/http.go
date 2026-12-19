@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	hookCore "github.com/oxynote/oxynote/server/core/internal/document/hook"
@@ -18,7 +19,6 @@ import (
 type Handler struct {
 	log     *slog.Logger
 	db      DB
-	access  AccessManager
 	hookMan Manager
 
 	hooks struct {
@@ -27,11 +27,10 @@ type Handler struct {
 }
 
 // NewHandler creates a hook handler.
-func NewHandler(log *slog.Logger, db DB, accessMan AccessManager, hookMan Manager) *Handler {
+func NewHandler(log *slog.Logger, db DB, hookMan Manager) *Handler {
 	return &Handler{
 		log:     log,
 		db:      db,
-		access:  accessMan,
 		hookMan: hookMan,
 	}
 }
@@ -225,18 +224,13 @@ func (h *Handler) DeleteDocumentHook(w http.ResponseWriter, r *http.Request) {
 	)
 }
 
-// AccessManager decides who hears of a document's hook changes.
-//
-//go:generate ../../../../../scripts/codegen/mock -t internal AccessManager access_manager
-type AccessManager interface {
-	auth.ViewerChecker
-}
-
 // DB is an interface that handles communication with the document hooks
 // database.
 //
 //go:generate ../../../../../scripts/codegen/mock -t internal DB db
 type DB interface {
+	access.DB
+
 	// FetchDocumentByBranchID should fetch the document joined against the branch identified by branchID.
 	FetchDocumentByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error)
 

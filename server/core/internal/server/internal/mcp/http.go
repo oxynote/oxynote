@@ -18,7 +18,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
-	"github.com/rs/xid"
 )
 
 // OAuth scopes the MCP surface understands. auth-realtime advertises
@@ -77,7 +76,6 @@ type Handler struct {
 	log     *slog.Logger
 	man     Manager
 	db      DB
-	access  AccessManager
 	handler http.Handler
 	version string
 }
@@ -87,7 +85,6 @@ func NewHandler(
 	log *slog.Logger,
 	man Manager,
 	db DB,
-	accessMan AccessManager,
 	client *http.Client,
 	opts Options,
 ) (*Handler, error) {
@@ -104,7 +101,6 @@ func NewHandler(
 		log:     log.With("component", "mcp-handler"),
 		man:     man,
 		db:      db,
-		access:  accessMan,
 		version: opts.Version,
 	}
 
@@ -163,20 +159,13 @@ type Manager interface {
 	ToolSet(orgID string, actor activity.Actor) *tools.Set
 }
 
-// AccessManager reads which documents the user can view.
-//
-//go:generate ../../../../scripts/codegen/mock -t internal AccessManager access_manager
-type AccessManager interface {
-	// FetchDocumentRoles should return the role of every document a
-	// member is shown.
-	FetchDocumentRoles(ctx context.Context, userID, organizationID string) (map[xid.ID]access.Role, error)
-}
-
 // DB is the persistence surface the MCP resources require. The db
 // package's agent satisfies it.
 //
 //go:generate ../../../../scripts/codegen/mock -t internal DB db
 type DB interface {
+	access.DB
+
 	// FetchDocumentTree should return all documents for the org as a
 	// nested summary tree. Used to list document resources.
 	FetchDocumentTree(ctx context.Context, organizationID string) (document.Summaries, error)
