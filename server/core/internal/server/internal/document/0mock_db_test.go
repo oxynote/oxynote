@@ -41,9 +41,6 @@ var _ DB = &DBMock{}
 //			DeleteBranchReviewerFunc: func(ctx context.Context, branchID xid.ID, userID string, organizationID string) (bool, error) {
 //				panic("mock out the DeleteBranchReviewer method")
 //			},
-//			DeleteDocumentFunc: func(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error) {
-//				panic("mock out the DeleteDocument method")
-//			},
 //			DeleteDocumentBranchByIDFunc: func(ctx context.Context, branchID xid.ID, organizationID string) error {
 //				panic("mock out the DeleteDocumentBranchByID method")
 //			},
@@ -86,17 +83,11 @@ var _ DB = &DBMock{}
 //			FetchDocumentTreeFunc: func(ctx context.Context, organizationID string) (documentCore.Summaries, error) {
 //				panic("mock out the FetchDocumentTree method")
 //			},
-//			FetchDocumentTreeByDocumentParentIDFunc: func(ctx context.Context, parentID null.Value[xid.ID], organizationID string) (documentCore.Summaries, error) {
-//				panic("mock out the FetchDocumentTreeByDocumentParentID method")
-//			},
 //			FetchDocumentUnsafeByBranchIDFunc: func(ctx context.Context, branchID xid.ID) (*documentCore.Document, error) {
 //				panic("mock out the FetchDocumentUnsafeByBranchID method")
 //			},
 //			FetchDocumentsByBranchIDsFunc: func(ctx context.Context, branchIDs []xid.ID, organizationID string) ([]documentCore.Document, error) {
 //				panic("mock out the FetchDocumentsByBranchIDs method")
-//			},
-//			FetchInheritingDocumentIDsFunc: func(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error) {
-//				panic("mock out the FetchInheritingDocumentIDs method")
 //			},
 //			FetchOrganizationMemberRoleFunc: func(ctx context.Context, organizationID string, userID string) (org.Role, error) {
 //				panic("mock out the FetchOrganizationMemberRole method")
@@ -143,12 +134,6 @@ var _ DB = &DBMock{}
 //			UpdateDocumentBranchMetadataFunc: func(ctx context.Context, doc documentCore.Document) error {
 //				panic("mock out the UpdateDocumentBranchMetadata method")
 //			},
-//			UpdateDocumentParentIDFunc: func(ctx context.Context, actor activity.Actor, id xid.ID, fromID null.Value[xid.ID], toID null.Value[xid.ID], organizationID string) error {
-//				panic("mock out the UpdateDocumentParentID method")
-//			},
-//			UpdateDocumentTreeFunc: func(ctx context.Context, ss documentCore.Summaries, organizationID string) error {
-//				panic("mock out the UpdateDocumentTree method")
-//			},
 //			UpsertDocumentBranchViewFunc: func(ctx context.Context, userID string, organizationID string, branchID xid.ID, from search.ViewFrom, viewedAt time.Time) error {
 //				panic("mock out the UpsertDocumentBranchView method")
 //			},
@@ -170,9 +155,6 @@ type DBMock struct {
 
 	// DeleteBranchReviewerFunc mocks the DeleteBranchReviewer method.
 	DeleteBranchReviewerFunc func(ctx context.Context, branchID xid.ID, userID string, organizationID string) (bool, error)
-
-	// DeleteDocumentFunc mocks the DeleteDocument method.
-	DeleteDocumentFunc func(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
 
 	// DeleteDocumentBranchByIDFunc mocks the DeleteDocumentBranchByID method.
 	DeleteDocumentBranchByIDFunc func(ctx context.Context, branchID xid.ID, organizationID string) error
@@ -216,17 +198,11 @@ type DBMock struct {
 	// FetchDocumentTreeFunc mocks the FetchDocumentTree method.
 	FetchDocumentTreeFunc func(ctx context.Context, organizationID string) (documentCore.Summaries, error)
 
-	// FetchDocumentTreeByDocumentParentIDFunc mocks the FetchDocumentTreeByDocumentParentID method.
-	FetchDocumentTreeByDocumentParentIDFunc func(ctx context.Context, parentID null.Value[xid.ID], organizationID string) (documentCore.Summaries, error)
-
 	// FetchDocumentUnsafeByBranchIDFunc mocks the FetchDocumentUnsafeByBranchID method.
 	FetchDocumentUnsafeByBranchIDFunc func(ctx context.Context, branchID xid.ID) (*documentCore.Document, error)
 
 	// FetchDocumentsByBranchIDsFunc mocks the FetchDocumentsByBranchIDs method.
 	FetchDocumentsByBranchIDsFunc func(ctx context.Context, branchIDs []xid.ID, organizationID string) ([]documentCore.Document, error)
-
-	// FetchInheritingDocumentIDsFunc mocks the FetchInheritingDocumentIDs method.
-	FetchInheritingDocumentIDsFunc func(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
 
 	// FetchOrganizationMemberRoleFunc mocks the FetchOrganizationMemberRole method.
 	FetchOrganizationMemberRoleFunc func(ctx context.Context, organizationID string, userID string) (org.Role, error)
@@ -273,12 +249,6 @@ type DBMock struct {
 	// UpdateDocumentBranchMetadataFunc mocks the UpdateDocumentBranchMetadata method.
 	UpdateDocumentBranchMetadataFunc func(ctx context.Context, doc documentCore.Document) error
 
-	// UpdateDocumentParentIDFunc mocks the UpdateDocumentParentID method.
-	UpdateDocumentParentIDFunc func(ctx context.Context, actor activity.Actor, id xid.ID, fromID null.Value[xid.ID], toID null.Value[xid.ID], organizationID string) error
-
-	// UpdateDocumentTreeFunc mocks the UpdateDocumentTree method.
-	UpdateDocumentTreeFunc func(ctx context.Context, ss documentCore.Summaries, organizationID string) error
-
 	// UpsertDocumentBranchViewFunc mocks the UpsertDocumentBranchView method.
 	UpsertDocumentBranchViewFunc func(ctx context.Context, userID string, organizationID string, branchID xid.ID, from search.ViewFrom, viewedAt time.Time) error
 
@@ -319,15 +289,6 @@ type DBMock struct {
 			BranchID xid.ID
 			// UserID is the userID argument value.
 			UserID string
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-		}
-		// DeleteDocument holds details about calls to the DeleteDocument method.
-		DeleteDocument []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// ID is the id argument value.
-			ID xid.ID
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
@@ -453,15 +414,6 @@ type DBMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
-		// FetchDocumentTreeByDocumentParentID holds details about calls to the FetchDocumentTreeByDocumentParentID method.
-		FetchDocumentTreeByDocumentParentID []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// ParentID is the parentID argument value.
-			ParentID null.Value[xid.ID]
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-		}
 		// FetchDocumentUnsafeByBranchID holds details about calls to the FetchDocumentUnsafeByBranchID method.
 		FetchDocumentUnsafeByBranchID []struct {
 			// Ctx is the ctx argument value.
@@ -475,15 +427,6 @@ type DBMock struct {
 			Ctx context.Context
 			// BranchIDs is the branchIDs argument value.
 			BranchIDs []xid.ID
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-		}
-		// FetchInheritingDocumentIDs holds details about calls to the FetchInheritingDocumentIDs method.
-		FetchInheritingDocumentIDs []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// ID is the id argument value.
-			ID xid.ID
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
@@ -622,30 +565,6 @@ type DBMock struct {
 			// Doc is the doc argument value.
 			Doc documentCore.Document
 		}
-		// UpdateDocumentParentID holds details about calls to the UpdateDocumentParentID method.
-		UpdateDocumentParentID []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// Actor is the actor argument value.
-			Actor activity.Actor
-			// ID is the id argument value.
-			ID xid.ID
-			// FromID is the fromID argument value.
-			FromID null.Value[xid.ID]
-			// ToID is the toID argument value.
-			ToID null.Value[xid.ID]
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-		}
-		// UpdateDocumentTree holds details about calls to the UpdateDocumentTree method.
-		UpdateDocumentTree []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// Ss is the ss argument value.
-			Ss documentCore.Summaries
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-		}
 		// UpsertDocumentBranchView holds details about calls to the UpsertDocumentBranchView method.
 		UpsertDocumentBranchView []struct {
 			// Ctx is the ctx argument value.
@@ -662,47 +581,42 @@ type DBMock struct {
 			ViewedAt time.Time
 		}
 	}
-	lockBeginTx                             sync.RWMutex
-	lockCanManageResource                   sync.RWMutex
-	lockCopyBranchTags                      sync.RWMutex
-	lockDeleteBranchReviewer                sync.RWMutex
-	lockDeleteDocument                      sync.RWMutex
-	lockDeleteDocumentBranchByID            sync.RWMutex
-	lockDeleteDocumentCommentsByBranchID    sync.RWMutex
-	lockDetachDocumentHooksByBranchID       sync.RWMutex
-	lockFetchAccessIndex                    sync.RWMutex
-	lockFetchBranchReviewers                sync.RWMutex
-	lockFetchDocument                       sync.RWMutex
-	lockFetchDocumentBranchViews            sync.RWMutex
-	lockFetchDocumentBranches               sync.RWMutex
-	lockFetchDocumentBranchesUnsafe         sync.RWMutex
-	lockFetchDocumentByBranchID             sync.RWMutex
-	lockFetchDocumentHooksByBranchID        sync.RWMutex
-	lockFetchDocumentMaintainers            sync.RWMutex
-	lockFetchDocumentRules                  sync.RWMutex
-	lockFetchDocumentTree                   sync.RWMutex
-	lockFetchDocumentTreeByDocumentParentID sync.RWMutex
-	lockFetchDocumentUnsafeByBranchID       sync.RWMutex
-	lockFetchDocumentsByBranchIDs           sync.RWMutex
-	lockFetchInheritingDocumentIDs          sync.RWMutex
-	lockFetchOrganizationMemberRole         sync.RWMutex
-	lockFetchRecentlyViewedDocuments        sync.RWMutex
-	lockFetchSubtreeAccess                  sync.RWMutex
-	lockFetchUserAccessGroupIDs             sync.RWMutex
-	lockInsertBranchReviewer                sync.RWMutex
-	lockInsertDocumentActivityEntries       sync.RWMutex
-	lockInsertDocumentBranch                sync.RWMutex
-	lockInsertDocumentHook                  sync.RWMutex
-	lockPromoteBranchApprovals              sync.RWMutex
-	lockRecordDocumentBranchHistoryEntry    sync.RWMutex
-	lockRecordDocumentContentEdit           sync.RWMutex
-	lockReplaceBranchTags                   sync.RWMutex
-	lockUpdateBranchReviewer                sync.RWMutex
-	lockUpdateDocument                      sync.RWMutex
-	lockUpdateDocumentBranchMetadata        sync.RWMutex
-	lockUpdateDocumentParentID              sync.RWMutex
-	lockUpdateDocumentTree                  sync.RWMutex
-	lockUpsertDocumentBranchView            sync.RWMutex
+	lockBeginTx                          sync.RWMutex
+	lockCanManageResource                sync.RWMutex
+	lockCopyBranchTags                   sync.RWMutex
+	lockDeleteBranchReviewer             sync.RWMutex
+	lockDeleteDocumentBranchByID         sync.RWMutex
+	lockDeleteDocumentCommentsByBranchID sync.RWMutex
+	lockDetachDocumentHooksByBranchID    sync.RWMutex
+	lockFetchAccessIndex                 sync.RWMutex
+	lockFetchBranchReviewers             sync.RWMutex
+	lockFetchDocument                    sync.RWMutex
+	lockFetchDocumentBranchViews         sync.RWMutex
+	lockFetchDocumentBranches            sync.RWMutex
+	lockFetchDocumentBranchesUnsafe      sync.RWMutex
+	lockFetchDocumentByBranchID          sync.RWMutex
+	lockFetchDocumentHooksByBranchID     sync.RWMutex
+	lockFetchDocumentMaintainers         sync.RWMutex
+	lockFetchDocumentRules               sync.RWMutex
+	lockFetchDocumentTree                sync.RWMutex
+	lockFetchDocumentUnsafeByBranchID    sync.RWMutex
+	lockFetchDocumentsByBranchIDs        sync.RWMutex
+	lockFetchOrganizationMemberRole      sync.RWMutex
+	lockFetchRecentlyViewedDocuments     sync.RWMutex
+	lockFetchSubtreeAccess               sync.RWMutex
+	lockFetchUserAccessGroupIDs          sync.RWMutex
+	lockInsertBranchReviewer             sync.RWMutex
+	lockInsertDocumentActivityEntries    sync.RWMutex
+	lockInsertDocumentBranch             sync.RWMutex
+	lockInsertDocumentHook               sync.RWMutex
+	lockPromoteBranchApprovals           sync.RWMutex
+	lockRecordDocumentBranchHistoryEntry sync.RWMutex
+	lockRecordDocumentContentEdit        sync.RWMutex
+	lockReplaceBranchTags                sync.RWMutex
+	lockUpdateBranchReviewer             sync.RWMutex
+	lockUpdateDocument                   sync.RWMutex
+	lockUpdateDocumentBranchMetadata     sync.RWMutex
+	lockUpsertDocumentBranchView         sync.RWMutex
 }
 
 // BeginTx calls BeginTxFunc.
@@ -881,50 +795,6 @@ func (mock *DBMock) DeleteBranchReviewerCalls() []struct {
 	mock.lockDeleteBranchReviewer.RLock()
 	calls = mock.calls.DeleteBranchReviewer
 	mock.lockDeleteBranchReviewer.RUnlock()
-	return calls
-}
-
-// DeleteDocument calls DeleteDocumentFunc.
-func (mock *DBMock) DeleteDocument(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error) {
-	callInfo := struct {
-		Ctx            context.Context
-		ID             xid.ID
-		OrganizationID string
-	}{
-		Ctx:            ctx,
-		ID:             id,
-		OrganizationID: organizationID,
-	}
-	mock.lockDeleteDocument.Lock()
-	mock.calls.DeleteDocument = append(mock.calls.DeleteDocument, callInfo)
-	mock.lockDeleteDocument.Unlock()
-	if mock.DeleteDocumentFunc == nil {
-		var (
-			iDsOut []xid.ID
-			errOut error
-		)
-		return iDsOut, errOut
-	}
-	return mock.DeleteDocumentFunc(ctx, id, organizationID)
-}
-
-// DeleteDocumentCalls gets all the calls that were made to DeleteDocument.
-// Check the length with:
-//
-//	len(mockedDB.DeleteDocumentCalls())
-func (mock *DBMock) DeleteDocumentCalls() []struct {
-	Ctx            context.Context
-	ID             xid.ID
-	OrganizationID string
-} {
-	var calls []struct {
-		Ctx            context.Context
-		ID             xid.ID
-		OrganizationID string
-	}
-	mock.lockDeleteDocument.RLock()
-	calls = mock.calls.DeleteDocument
-	mock.lockDeleteDocument.RUnlock()
 	return calls
 }
 
@@ -1533,50 +1403,6 @@ func (mock *DBMock) FetchDocumentTreeCalls() []struct {
 	return calls
 }
 
-// FetchDocumentTreeByDocumentParentID calls FetchDocumentTreeByDocumentParentIDFunc.
-func (mock *DBMock) FetchDocumentTreeByDocumentParentID(ctx context.Context, parentID null.Value[xid.ID], organizationID string) (documentCore.Summaries, error) {
-	callInfo := struct {
-		Ctx            context.Context
-		ParentID       null.Value[xid.ID]
-		OrganizationID string
-	}{
-		Ctx:            ctx,
-		ParentID:       parentID,
-		OrganizationID: organizationID,
-	}
-	mock.lockFetchDocumentTreeByDocumentParentID.Lock()
-	mock.calls.FetchDocumentTreeByDocumentParentID = append(mock.calls.FetchDocumentTreeByDocumentParentID, callInfo)
-	mock.lockFetchDocumentTreeByDocumentParentID.Unlock()
-	if mock.FetchDocumentTreeByDocumentParentIDFunc == nil {
-		var (
-			summariesOut documentCore.Summaries
-			errOut       error
-		)
-		return summariesOut, errOut
-	}
-	return mock.FetchDocumentTreeByDocumentParentIDFunc(ctx, parentID, organizationID)
-}
-
-// FetchDocumentTreeByDocumentParentIDCalls gets all the calls that were made to FetchDocumentTreeByDocumentParentID.
-// Check the length with:
-//
-//	len(mockedDB.FetchDocumentTreeByDocumentParentIDCalls())
-func (mock *DBMock) FetchDocumentTreeByDocumentParentIDCalls() []struct {
-	Ctx            context.Context
-	ParentID       null.Value[xid.ID]
-	OrganizationID string
-} {
-	var calls []struct {
-		Ctx            context.Context
-		ParentID       null.Value[xid.ID]
-		OrganizationID string
-	}
-	mock.lockFetchDocumentTreeByDocumentParentID.RLock()
-	calls = mock.calls.FetchDocumentTreeByDocumentParentID
-	mock.lockFetchDocumentTreeByDocumentParentID.RUnlock()
-	return calls
-}
-
 // FetchDocumentUnsafeByBranchID calls FetchDocumentUnsafeByBranchIDFunc.
 func (mock *DBMock) FetchDocumentUnsafeByBranchID(ctx context.Context, branchID xid.ID) (*documentCore.Document, error) {
 	callInfo := struct {
@@ -1658,50 +1484,6 @@ func (mock *DBMock) FetchDocumentsByBranchIDsCalls() []struct {
 	mock.lockFetchDocumentsByBranchIDs.RLock()
 	calls = mock.calls.FetchDocumentsByBranchIDs
 	mock.lockFetchDocumentsByBranchIDs.RUnlock()
-	return calls
-}
-
-// FetchInheritingDocumentIDs calls FetchInheritingDocumentIDsFunc.
-func (mock *DBMock) FetchInheritingDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error) {
-	callInfo := struct {
-		Ctx            context.Context
-		ID             xid.ID
-		OrganizationID string
-	}{
-		Ctx:            ctx,
-		ID:             id,
-		OrganizationID: organizationID,
-	}
-	mock.lockFetchInheritingDocumentIDs.Lock()
-	mock.calls.FetchInheritingDocumentIDs = append(mock.calls.FetchInheritingDocumentIDs, callInfo)
-	mock.lockFetchInheritingDocumentIDs.Unlock()
-	if mock.FetchInheritingDocumentIDsFunc == nil {
-		var (
-			iDsOut []xid.ID
-			errOut error
-		)
-		return iDsOut, errOut
-	}
-	return mock.FetchInheritingDocumentIDsFunc(ctx, id, organizationID)
-}
-
-// FetchInheritingDocumentIDsCalls gets all the calls that were made to FetchInheritingDocumentIDs.
-// Check the length with:
-//
-//	len(mockedDB.FetchInheritingDocumentIDsCalls())
-func (mock *DBMock) FetchInheritingDocumentIDsCalls() []struct {
-	Ctx            context.Context
-	ID             xid.ID
-	OrganizationID string
-} {
-	var calls []struct {
-		Ctx            context.Context
-		ID             xid.ID
-		OrganizationID string
-	}
-	mock.lockFetchInheritingDocumentIDs.RLock()
-	calls = mock.calls.FetchInheritingDocumentIDs
-	mock.lockFetchInheritingDocumentIDs.RUnlock()
 	return calls
 }
 
@@ -2354,104 +2136,6 @@ func (mock *DBMock) UpdateDocumentBranchMetadataCalls() []struct {
 	mock.lockUpdateDocumentBranchMetadata.RLock()
 	calls = mock.calls.UpdateDocumentBranchMetadata
 	mock.lockUpdateDocumentBranchMetadata.RUnlock()
-	return calls
-}
-
-// UpdateDocumentParentID calls UpdateDocumentParentIDFunc.
-func (mock *DBMock) UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, fromID null.Value[xid.ID], toID null.Value[xid.ID], organizationID string) error {
-	callInfo := struct {
-		Ctx            context.Context
-		Actor          activity.Actor
-		ID             xid.ID
-		FromID         null.Value[xid.ID]
-		ToID           null.Value[xid.ID]
-		OrganizationID string
-	}{
-		Ctx:            ctx,
-		Actor:          actor,
-		ID:             id,
-		FromID:         fromID,
-		ToID:           toID,
-		OrganizationID: organizationID,
-	}
-	mock.lockUpdateDocumentParentID.Lock()
-	mock.calls.UpdateDocumentParentID = append(mock.calls.UpdateDocumentParentID, callInfo)
-	mock.lockUpdateDocumentParentID.Unlock()
-	if mock.UpdateDocumentParentIDFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.UpdateDocumentParentIDFunc(ctx, actor, id, fromID, toID, organizationID)
-}
-
-// UpdateDocumentParentIDCalls gets all the calls that were made to UpdateDocumentParentID.
-// Check the length with:
-//
-//	len(mockedDB.UpdateDocumentParentIDCalls())
-func (mock *DBMock) UpdateDocumentParentIDCalls() []struct {
-	Ctx            context.Context
-	Actor          activity.Actor
-	ID             xid.ID
-	FromID         null.Value[xid.ID]
-	ToID           null.Value[xid.ID]
-	OrganizationID string
-} {
-	var calls []struct {
-		Ctx            context.Context
-		Actor          activity.Actor
-		ID             xid.ID
-		FromID         null.Value[xid.ID]
-		ToID           null.Value[xid.ID]
-		OrganizationID string
-	}
-	mock.lockUpdateDocumentParentID.RLock()
-	calls = mock.calls.UpdateDocumentParentID
-	mock.lockUpdateDocumentParentID.RUnlock()
-	return calls
-}
-
-// UpdateDocumentTree calls UpdateDocumentTreeFunc.
-func (mock *DBMock) UpdateDocumentTree(ctx context.Context, ss documentCore.Summaries, organizationID string) error {
-	callInfo := struct {
-		Ctx            context.Context
-		Ss             documentCore.Summaries
-		OrganizationID string
-	}{
-		Ctx:            ctx,
-		Ss:             ss,
-		OrganizationID: organizationID,
-	}
-	mock.lockUpdateDocumentTree.Lock()
-	mock.calls.UpdateDocumentTree = append(mock.calls.UpdateDocumentTree, callInfo)
-	mock.lockUpdateDocumentTree.Unlock()
-	if mock.UpdateDocumentTreeFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.UpdateDocumentTreeFunc(ctx, ss, organizationID)
-}
-
-// UpdateDocumentTreeCalls gets all the calls that were made to UpdateDocumentTree.
-// Check the length with:
-//
-//	len(mockedDB.UpdateDocumentTreeCalls())
-func (mock *DBMock) UpdateDocumentTreeCalls() []struct {
-	Ctx            context.Context
-	Ss             documentCore.Summaries
-	OrganizationID string
-} {
-	var calls []struct {
-		Ctx            context.Context
-		Ss             documentCore.Summaries
-		OrganizationID string
-	}
-	mock.lockUpdateDocumentTree.RLock()
-	calls = mock.calls.UpdateDocumentTree
-	mock.lockUpdateDocumentTree.RUnlock()
 	return calls
 }
 

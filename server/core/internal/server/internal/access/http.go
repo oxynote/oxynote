@@ -11,7 +11,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
-	"github.com/oxynote/oxynote/server/core/pkg/logutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
 )
@@ -167,9 +166,7 @@ func (h *Handler) UpdateDocumentRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.NotifyDocumentAccessChange(r.Context(), session.ActiveOrganizationID, id)
-
-	h.resetDocumentConnections(r.Context(), id, session.ActiveOrganizationID)
+	h.AnnounceDocumentAccessChange(r.Context(), session.ActiveOrganizationID, id)
 	h.notifyListChange(session.ActiveOrganizationID)
 
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
@@ -212,9 +209,7 @@ func (h *Handler) DeleteDocumentRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.NotifyDocumentAccessChange(r.Context(), session.ActiveOrganizationID, id)
-
-	h.resetDocumentConnections(r.Context(), id, session.ActiveOrganizationID)
+	h.AnnounceDocumentAccessChange(r.Context(), session.ActiveOrganizationID, id)
 	h.notifyListChange(session.ActiveOrganizationID)
 
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
@@ -298,24 +293,6 @@ func (h *Handler) UpdateResourceManagers(w http.ResponseWriter, r *http.Request)
 	}
 
 	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
-}
-
-// resetDocumentConnections drops the connections to a document and to
-// every document that follows its rules, so each one learns its new
-// role. The change has committed, so a failure is only logged, and a
-// client that leaves does not stop the reset.
-func (h *Handler) resetDocumentConnections(ctx context.Context, documentID xid.ID, organizationID string) {
-	ctx = context.WithoutCancel(ctx)
-
-	ids, err := h.db.FetchInheritingDocumentIDs(ctx, documentID, organizationID)
-	if err != nil {
-		logutil.Critical(h.log, err).Error("cannot fetch the documents whose connections to reset")
-		return
-	}
-
-	if err = h.realtime.ResetConnections(ctx, ids, nil); err != nil {
-		logutil.Critical(h.log, err).Error("cannot reset document connections")
-	}
 }
 
 // RefreshTrees handles a change of a member's organization role. The role

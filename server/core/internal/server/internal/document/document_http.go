@@ -22,7 +22,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
-	"github.com/oxynote/oxynote/server/core/pkg/logutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
 )
@@ -40,16 +39,13 @@ type contextKey int
 
 // Handler holds dependencies required for document operations.
 type Handler struct {
-	log            *slog.Logger
-	db             DB
-	documentMan    Manager
-	hookMan        HookManager
-	searcher       Searcher
-	searchQueue    SearchQueue
-	notifPub       notification.Publisher
-	realtime       ConnectionResetter
-	tags           TagNotifier
-	documentAccess AccessNotifier
+	log         *slog.Logger
+	db          DB
+	documentMan Manager
+	hookMan     HookManager
+	searcher    Searcher
+	searchQueue SearchQueue
+	notifPub    notification.Publisher
 
 	tree struct {
 		changeCallback func(organizationID string)
@@ -73,8 +69,6 @@ func NewHandler(
 	searcher Searcher,
 	searchQueue SearchQueue,
 	notifPub notification.Publisher,
-	realtime ConnectionResetter,
-	tags TagNotifier,
 ) *Handler {
 	return &Handler{
 		log:         log,
@@ -84,16 +78,7 @@ func NewHandler(
 		searcher:    searcher,
 		searchQueue: searchQueue,
 		notifPub:    notifPub,
-		realtime:    realtime,
-		tags:        tags,
 	}
-}
-
-// SetAccessNotifier wires the notifier a move uses to tell clients
-// that the moved document's access changed. Call it once during
-// startup, before serving traffic.
-func (h *Handler) SetAccessNotifier(documentAccess AccessNotifier) {
-	h.documentAccess = documentAccess
 }
 
 // RequireDocumentAccess resolves the caller's role on the path document
@@ -456,97 +441,19 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tx, err := sqlutil.BeginTx[Tx](r.Context(), h.db)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
-
-	err = access.AllowsDocumentMoving(
-		r.Context(),
-		tx,
-		session.UserID,
-		session.ActiveOrganizationID,
-		doc.ID,
-		doc.ParentID,
-		data.ParentID,
-	)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	// a reorder calls this too, so that it is refused when the document has
-	// moved since it was read.
-	err = tx.UpdateDocumentParentID(
+	err = h.documentMan.MoveDocument(
 		r.Context(),
 		activity.UserActor(session.UserID),
-		doc.ID,
-		doc.ParentID,
+		*doc,
 		data.ParentID,
-		session.ActiveOrganizationID,
+		null.ValueFrom(data.SortIndex),
 	)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
 
-	tree, err := tx.FetchDocumentTreeByDocumentParentID(r.Context(), data.ParentID, session.ActiveOrganizationID)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	// the roles are read after the move, because the document may now
-	// inherit other rules.
-	roles, err := access.FetchDocumentRoles(r.Context(), tx, session.UserID, session.ActiveOrganizationID)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	swappedTree, err := tree.SwapShown(data.ID, data.SortIndex, roles)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	err = tx.UpdateDocumentTree(r.Context(), swappedTree, session.ActiveOrganizationID)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	err = tx.Commit()
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	h.NotifyTreeChange(session.ActiveOrganizationID)
-
-	changedParentID := doc.ParentID != data.ParentID
-	if changedParentID {
-		h.resetDocumentConnections(r.Context(), doc.ID, session.ActiveOrganizationID)
-
-		// a tag lists each tagged document with its subtree, filtered by
-		// roles the move may have changed.
-		h.tags.NotifyTreeChange(session.ActiveOrganizationID)
-	}
-
-	// a document that inherits takes its new parent's rules.
-	if changedParentID && h.documentAccess != nil {
-		h.documentAccess.NotifyDocumentAccessChange(r.Context(), session.ActiveOrganizationID, doc.ID)
-	}
-
-	httpserver.Respond(
-		h.log,
-		w,
-		swappedTree.Shown(roles),
-		http.StatusOK,
-	)
+	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
 }
 
 // FetchDocumentTree handles the retrieval of the document tree the caller
@@ -834,60 +741,12 @@ func (h *Handler) DeleteDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	doc, err := h.db.FetchDocument(r.Context(), id, session.ActiveOrganizationID, documentCore.DefaultBranch)
-	if err != nil {
+	if err = h.documentMan.DeleteDocument(r.Context(), activity.UserActor(session.UserID), id, session.ActiveOrganizationID); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
 
-	// the document's hooks, and those of its descendants, lose their
-	// document with it. The hook manager tears down what they hold.
-	tx, err := sqlutil.BeginTx[Tx](r.Context(), h.db)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
-
-	if err = access.AllowsDocumentDeleting(r.Context(), tx, session.UserID, session.ActiveOrganizationID, doc.ID); err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	// the delete reports the ids of the document and its cascade-deleted
-	// descendants; queuing their index removal from them in the same
-	// transaction is this handler's job, since after the commit nothing
-	// else knows what went away.
-	ids, err := tx.DeleteDocument(r.Context(), doc.ID, session.ActiveOrganizationID)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	for _, id := range ids {
-		if err = h.searchQueue.Enqueue(r.Context(), tx, search.DocumentScope(session.ActiveOrganizationID, id)); err != nil {
-			httpserver.RespondError(h.log, w, err)
-			return
-		}
-	}
-
-	err = tx.Commit()
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if h.tree.changeCallback != nil {
-		h.tree.changeCallback(session.ActiveOrganizationID)
-	}
-
-	httpserver.Respond(
-		h.log,
-		w,
-		doc,
-		http.StatusOK,
-	)
+	httpserver.Respond(h.log, w, nil, http.StatusNoContent)
 }
 
 // DuplicateDocument handles the duplication of a document by its ID.
@@ -957,24 +816,6 @@ func upsertBranchReviewer(
 	return tx.UpdateBranchReviewer(ctx, reviewer)
 }
 
-// resetDocumentConnections drops the connections to a document and to
-// every document that follows its rules, so each one learns its new
-// role. The move has committed, so a failure is only logged, and a
-// client that leaves does not stop the reset.
-func (h *Handler) resetDocumentConnections(ctx context.Context, documentID xid.ID, organizationID string) {
-	ctx = context.WithoutCancel(ctx)
-
-	ids, err := h.db.FetchInheritingDocumentIDs(ctx, documentID, organizationID)
-	if err != nil {
-		logutil.Critical(h.log, err).Error("cannot fetch the documents whose connections to reset")
-		return
-	}
-
-	if err = h.realtime.ResetConnections(ctx, ids, nil); err != nil {
-		logutil.Critical(h.log, err).Error("cannot reset document connections")
-	}
-}
-
 // extractDocumentRole returns the role RequireDocumentAccess stored on the
 // context.
 func extractDocumentRole(ctx context.Context) (access.Role, error) {
@@ -986,17 +827,7 @@ func extractDocumentRole(ctx context.Context) (access.Role, error) {
 	return role, nil
 }
 
-// ConnectionResetter drops the open document connections that a change
-// of access makes stale.
-//
-//go:generate ../../../../scripts/codegen/mock -t internal ConnectionResetter connection_resetter
-type ConnectionResetter interface {
-	// ResetConnections should drop every connection to the given
-	// documents and every connection of the given users.
-	ResetConnections(ctx context.Context, documentIDs []xid.ID, userIDs []string) error
-}
-
-// Manager creates documents and announces them.
+// Manager creates, moves and deletes documents and announces it.
 //
 //go:generate ../../../../scripts/codegen/mock -t internal Manager manager
 type Manager interface {
@@ -1010,6 +841,19 @@ type Manager interface {
 	// ImportDocuments should create the pages of an upload, store their
 	// files and return what it created.
 	ImportDocuments(ctx context.Context, actor activity.Actor, organizationID string, inp documentMan.ImportInput) (markdown.Import, error)
+
+	// MoveDocument should put a document under a parent. The sort index
+	// should count only the siblings the actor is shown.
+	MoveDocument(
+		ctx context.Context,
+		actor activity.Actor,
+		doc documentCore.Document,
+		parentID null.Value[xid.ID],
+		sortIndex null.Value[int],
+	) error
+
+	// DeleteDocument should remove a document with everything below it.
+	DeleteDocument(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) error
 }
 
 // HookManager sets up the hooks a branch operation copied.
@@ -1019,26 +863,6 @@ type HookManager interface {
 	// SetUpBranch should set up the branch's hooks that are not set up
 	// yet, leaving any it cannot to a later pass.
 	SetUpBranch(ctx context.Context, branchID xid.ID, organizationID string)
-}
-
-// AccessNotifier tells connected clients to refetch the access
-// of documents.
-//
-//go:generate ../../../../scripts/codegen/mock -t internal AccessNotifier access_notifier
-type AccessNotifier interface {
-	// NotifyDocumentAccessChange should tell the clients of each document,
-	// and of every document that inherits its rules, that its access
-	// changed.
-	NotifyDocumentAccessChange(ctx context.Context, organizationID string, documentIDs ...xid.ID)
-}
-
-// TagNotifier tells connected clients that the tag tree changed.
-//
-//go:generate ../../../../scripts/codegen/mock -t internal TagNotifier tag_notifier
-type TagNotifier interface {
-	// NotifyTreeChange should tell subscribers that the tag tree of
-	// organizationID changed.
-	NotifyTreeChange(organizationID string)
 }
 
 // DB is an interface that combines sqlutil.DB and DBAgent.
@@ -1128,10 +952,6 @@ type DocumentsDBAgent interface {
 		by null.String,
 		boundary bool,
 	) (xid.ID, error)
-
-	// DeleteDocument should delete the document and report the ids of
-	// the document and of every cascade-deleted descendant.
-	DeleteDocument(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
 }
 
 // BranchesDBAgent is an interface that handles communication with the
@@ -1207,26 +1027,11 @@ type BranchViewsDBAgent interface {
 type TreeDBAgent interface {
 	// FetchDocumentTree should fetch the document tree.
 	FetchDocumentTree(ctx context.Context, organizationID string) (documentCore.Summaries, error)
-
-	// FetchDocumentTreeByDocumentParentID should fetch the document tree for the given parent id.
-	FetchDocumentTreeByDocumentParentID(ctx context.Context, parentID null.Value[xid.ID], organizationID string) (documentCore.Summaries, error)
-
-	// UpdateDocumentTree should update the tree of the document childrens.
-	UpdateDocumentTree(ctx context.Context, ss documentCore.Summaries, organizationID string) error
-
-	// UpdateDocumentParentID should move the document from one parent to
-	// another, and refuse when it is no longer under the first. The tree
-	// should not change again until the transaction ends.
-	UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, fromID, toID null.Value[xid.ID], organizationID string) error
 }
 
 // MaintainersDBAgent is an interface that handles communication with the
 // document rules and maintainers database.
 type MaintainersDBAgent interface {
-	// FetchInheritingDocumentIDs should retrieve the IDs of a document
-	// and of every document below it that follows the same rules.
-	FetchInheritingDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
-
 	// FetchDocumentMaintainers should fetch the document maintainers.
 	FetchDocumentMaintainers(ctx context.Context, documentID xid.ID, organizationID string) ([]string, error)
 }

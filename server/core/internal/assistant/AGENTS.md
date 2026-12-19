@@ -32,8 +32,8 @@ server picks it up for free.
   status line. Other surfaces use `Entry.Info` to describe and
   `Entry.Tool.Run` to run.
 - **Writes notify on `input`**: the method that changes the tree or a tag
-  announces it, so a tool never does. Document creates, hook and variable
-  writes go through `DocumentManager`, `HookManager` and
+  announces it, so a tool never does. Document creates, moves and deletes,
+  hook and variable writes go through `DocumentManager`, `HookManager` and
   `VariableManager`, which announce the change as for the HTTP handler
   (hooks also record history); `decodeHookSettings` switches on type into
   the processor's own struct.
@@ -63,8 +63,7 @@ server picks it up for free.
   fetch and the caller's role on each page (`AllowsDocumentRole`); a move
   clears the cached roles.
 - **A write owns its invariants** on the `input` method that performs it
-  (`MoveDocument` refuses a missing parent or a move under its own subtree),
-  not in `Exec`. Block writes go through `ApplyEdit`. What core cannot
+  or on the manager it calls, not in `Exec`. Block writes go through `ApplyEdit`. What core cannot
   check, placement and content order, is auth-realtime's, against the
   editor schema (`validate.ts`).
 - **`Info.Traits` says what a tool is**. `Write` gates behind

@@ -39,12 +39,6 @@ const _testSessionURL = "http://auth.test/api/internal/mcp/session"
 // _testResourceURL is the canonical MCP resource URL used across tests.
 const _testResourceURL = "http://front.test/core/api/mcp"
 
-// stubSearchQueue satisfies the tools' SearchQueue. Its methods are never
-// called.
-type stubSearchQueue struct {
-	tools.SearchQueue
-}
-
 // stubSet builds a real tool set over the given tools DB and access
 // mocks, so the bridged tools behave exactly as the assistant's would.
 func stubSet(db *toolsMock.DB) *tools.Set {
@@ -53,15 +47,12 @@ func stubSet(db *toolsMock.DB) *tools.Set {
 		db,
 		&toolsMock.Searcher{},
 		nil,
-		stubSearchQueue{},
 		nil,
 		nil,
 		nil,
 		nil,
 		nil,
 		&toolsMock.EditApplier{},
-		&toolsMock.ConnectionResetter{},
-		nil,
 		nil,
 		nil,
 		nil,

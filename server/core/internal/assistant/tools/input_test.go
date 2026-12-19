@@ -86,10 +86,9 @@ func testDeps(db *DBMock, applier *EditApplierMock, tree *TreeNotifierMock) *Dep
 	}
 
 	d := &Deps{
-		log:         slog.New(slog.DiscardHandler),
-		db:          db,
-		search:      &SearcherMock{},
-		searchQueue: &SearchQueueMock{},
+		log:    slog.New(slog.DiscardHandler),
+		db:     db,
+		search: &SearcherMock{},
 		runners: &DataSourceRunnersMock{
 			RunnerFunc: func(datasource.DataSource) datasource.Runner {
 				return &datasourceMock.Runner{}
@@ -100,7 +99,6 @@ func testDeps(db *DBMock, applier *EditApplierMock, tree *TreeNotifierMock) *Dep
 		hookMan:         stubHookManager(),
 		variableMan:     stubVariableManager(),
 		applier:         applier,
-		realtime:        &ConnectionResetterMock{},
 		offload:         &offloadReaderMock{},
 		bases:           stubBaseStore(),
 		orgID:           "org",
@@ -498,44 +496,37 @@ func Test_NewDeps(t *testing.T) {
 	require.NoError(t, err)
 
 	var (
-		db             = &DBMock{}
-		searcher       = &SearcherMock{}
-		runner         = &datasourceMock.Runner{}
-		applier        = &EditApplierMock{}
-		realtime       = &ConnectionResetterMock{}
-		tree           = &TreeNotifierMock{}
-		tags           = &TagNotifierMock{}
-		documentAccess = &AccessNotifierMock{}
-		offload        = &offloadReaderMock{}
-		bases          = &BaseStoreMock{}
-		wc             = webchange.NewClient("", "")
-		docMan         = &DocumentManagerMock{}
-		hookMan        = &HookManagerMock{}
-		varMan         = &VariableManagerMock{}
+		db       = &DBMock{}
+		searcher = &SearcherMock{}
+		runner   = &datasourceMock.Runner{}
+		applier  = &EditApplierMock{}
+		tree     = &TreeNotifierMock{}
+		tags     = &TagNotifierMock{}
+		offload  = &offloadReaderMock{}
+		bases    = &BaseStoreMock{}
+		wc       = webchange.NewClient("", "")
+		docMan   = &DocumentManagerMock{}
+		hookMan  = &HookManagerMock{}
+		varMan   = &VariableManagerMock{}
 	)
 
 	runners := &DataSourceRunnersMock{
 		RunnerFunc: func(datasource.DataSource) datasource.Runner { return runner },
 	}
 
-	queue := &SearchQueueMock{}
-
 	d := NewDeps(
 		slog.New(slog.DiscardHandler),
 		db,
 		searcher,
 		docMan,
-		queue,
 		runners,
 		gh,
 		wc,
 		hookMan,
 		varMan,
 		applier,
-		realtime,
 		tree,
 		tags,
-		documentAccess,
 		offload,
 		bases,
 		"org",
@@ -547,17 +538,14 @@ func Test_NewDeps(t *testing.T) {
 	assert.Same(t, db, d.db)
 	assert.Same(t, searcher, d.search)
 	assert.Same(t, docMan, d.documentMan)
-	assert.Same(t, queue, d.searchQueue)
 	assert.Same(t, runners, d.runners)
 	assert.Same(t, gh, d.githubMan)
 	assert.Same(t, wc, d.webchangeClient)
 	assert.Same(t, hookMan, d.hookMan)
 	assert.Same(t, varMan, d.variableMan)
 	assert.Same(t, applier, d.applier)
-	assert.Same(t, realtime, d.realtime)
 	assert.Same(t, tree, d.tree)
 	assert.Same(t, tags, d.tags)
-	assert.Same(t, documentAccess, d.documentAccess)
 	assert.Same(t, offload, d.offload)
 	assert.Same(t, bases, d.bases)
 	assert.Equal(t, "org", d.orgID)
@@ -1218,45 +1206,45 @@ func Test_input_AllowsDocumentMoving(t *testing.T) {
 	}
 }
 
-func Test_input_checkMoving(t *testing.T) {
+func Test_movingErr(t *testing.T) {
 	t.Parallel()
 
 	from := null.ValueFrom(xid.New())
 	to := null.ValueFrom(xid.New())
 
 	cc := map[string]struct {
-		To       null.Value[xid.ID]
-		Role     access.Role
-		RulesErr error
-		Err      error
+		To  null.Value[xid.ID]
+		In  error
+		Err error
 	}{
-		"No error": {
-			To:   to,
-			Role: access.RoleAdmin,
-		},
 		"Unexpected error is kept": {
-			To:       to,
-			RulesErr: assert.AnError,
-			Err:      assert.AnError,
+			To:  to,
+			In:  assert.AnError,
+			Err: assert.AnError,
+		},
+		"Move under its own subtree": {
+			To:  to,
+			In:  document.ErrInvalidParent,
+			Err: _errCyclicParent,
 		},
 		// either document can be the one that is gone.
 		"Missing document under a new parent names both": {
-			To:       to,
-			RulesErr: sql.ErrNoRows,
-			Err:      fmt.Errorf("document %s or new parent %s: %w", _testDocID, to.V, ErrUnknownDocument),
+			To:  to,
+			In:  sql.ErrNoRows,
+			Err: fmt.Errorf("document %s or new parent %s: %w", _testDocID, to.V, ErrUnknownDocument),
 		},
 		"Missing document moved to the top level": {
-			RulesErr: sql.ErrNoRows,
-			Err:      ErrUnknownDocument,
+			In:  sql.ErrNoRows,
+			Err: ErrUnknownDocument,
 		},
 		"Missing document under the same parent": {
-			To:       from,
-			RulesErr: sql.ErrNoRows,
-			Err:      ErrUnknownDocument,
+			To:  from,
+			In:  sql.ErrNoRows,
+			Err: ErrUnknownDocument,
 		},
 		"Role too low for a new parent names both needed": {
-			To:   to,
-			Role: access.RoleEditor,
+			To: to,
+			In: access.ErrInsufficientRole,
 			Err: fmt.Errorf(
 				"moving a document needs the admin role on it and the editor role on its new parent: %w; ask their admins for them",
 				access.ErrInsufficientRole,
@@ -1264,7 +1252,7 @@ func Test_input_checkMoving(t *testing.T) {
 		},
 		// the top level has no parent to edit.
 		"Role too low for the top level names only the admin role": {
-			Role: access.RoleEditor,
+			In: access.ErrInsufficientRole,
 			Err: fmt.Errorf(
 				"moving a document to the top level needs the admin role on it: %w; ask one of its admins for it",
 				access.ErrInsufficientRole,
@@ -1273,8 +1261,8 @@ func Test_input_checkMoving(t *testing.T) {
 		// under the same parent the move only reorders, so the editor role
 		// is enough.
 		"Role too low under the same parent names the editor role": {
-			To:   from,
-			Role: access.RoleViewer,
+			To: from,
+			In: access.ErrInsufficientRole,
 			Err: fmt.Errorf(
 				"document %s needs the editor role: %w; ask one of its admins for it",
 				_testDocID,
@@ -1287,23 +1275,8 @@ func Test_input_checkMoving(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			tx := &TxMock{FetchDocumentRulesFunc: stubRules(c.Role, c.RulesErr)}
-
-			d := testDeps(nil, nil, nil)
-			err := d.newInput(t.Context(), NameUpdateDocument).checkMoving(tx, &document.Document{ID: _testDocID, ParentID: from}, c.To)
+			err := movingErr(&document.Document{ID: _testDocID, ParentID: from}, c.To, c.In)
 			testutil.AssertEqualError(t, c.Err, err)
-
-			assertMemberRead(t, tx.FetchOrganizationMemberRoleCalls())
-
-			calls := tx.FetchDocumentRulesCalls()
-			require.NotEmpty(t, calls)
-
-			// the document's own rules are checked first, then the ones of
-			// a new parent.
-			for i, call := range calls {
-				assert.Equal(t, "org", call.OrganizationID)
-				assert.Equal(t, []xid.ID{_testDocID, to.V}[i], call.DocumentID)
-			}
 		})
 	}
 }
@@ -1355,28 +1328,24 @@ func Test_input_AllowsDocumentDeleting(t *testing.T) {
 	}
 }
 
-func Test_input_checkDeleting(t *testing.T) {
+func Test_deletingErr(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Role       access.Role
-		SubtreeErr error
-		Err        error
+		In  error
+		Err error
 	}{
-		"No error": {
-			Role: access.RoleAdmin,
-		},
 		"Unexpected error is kept": {
-			SubtreeErr: assert.AnError,
-			Err:        assert.AnError,
+			In:  assert.AnError,
+			Err: assert.AnError,
 		},
 		"Document that is gone": {
-			SubtreeErr: sql.ErrNoRows,
-			Err:        ErrUnknownDocument,
+			In:  sql.ErrNoRows,
+			Err: ErrUnknownDocument,
 		},
 		"Restricted subtree names who may delete it": {
-			Role: access.RoleViewer,
-			Err:  fmt.Errorf("%w; ask one of them or an owner to delete it", access.ErrRestrictedSubtree),
+			In:  access.ErrRestrictedSubtree,
+			Err: fmt.Errorf("%w; ask one of them or an owner to delete it", access.ErrRestrictedSubtree),
 		},
 	}
 
@@ -1384,22 +1353,7 @@ func Test_input_checkDeleting(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			tx := &TxMock{
-				FetchSubtreeAccessFunc: func(context.Context, xid.ID, string) (access.Subtree, error) {
-					return access.Subtree{Rules: []access.Rules{{Everyone: c.Role}}}, c.SubtreeErr
-				},
-			}
-
-			d := testDeps(nil, nil, nil)
-			err := d.newInput(t.Context(), NameDeleteDocument).checkDeleting(tx, _testDocID)
-			testutil.AssertEqualError(t, c.Err, err)
-
-			assertMemberRead(t, tx.FetchOrganizationMemberRoleCalls())
-
-			calls := tx.FetchSubtreeAccessCalls()
-			require.Len(t, calls, 1)
-			assert.Equal(t, _testDocID, calls[0].DocumentID)
-			assert.Equal(t, "org", calls[0].OrganizationID)
+			testutil.AssertEqualError(t, c.Err, deletingErr(c.In))
 		})
 	}
 }
@@ -2498,172 +2452,50 @@ func Test_input_CreateDocument(t *testing.T) {
 func Test_input_DeleteDocument(t *testing.T) {
 	t.Parallel()
 
-	docID := xid.New()
-	parentID := null.ValueFrom(xid.New())
-
-	type tcase struct {
-		DB         *DBMock
-		Tx         *TxMock
-		Role       access.Role
-		SubtreeErr error
-		Allows     int
-		Begins     int
-		Queue      *SearchQueueMock
-		Commits    int
-		Jobs       int
-		Err        error
-	}
-
-	stubQueue := func(enqueueErr error) *SearchQueueMock {
-		return &SearchQueueMock{
-			EnqueueFunc: func(context.Context, sqlutil.Tx, search.Job) error {
-				return enqueueErr
-			},
-		}
-	}
-
-	stubTx := func(ids []xid.ID, deleteErr, commitErr error) *TxMock {
-		return &TxMock{
-			DeleteDocumentFunc: func(context.Context, xid.ID, string) ([]xid.ID, error) {
-				return ids, deleteErr
-			},
-			CommitFunc: func() error { return commitErr },
-		}
-	}
-
-	stubDB := func(tx *TxMock, beginErr error) *DBMock {
-		return &DBMock{
-			FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*document.Document, error) {
-				return &document.Document{ID: docID, ParentID: parentID}, nil
-			},
-			BeginTxFunc: testutil.StubBeginTx[sqlutil.Tx](tx, beginErr),
-		}
-	}
-
-	cc := map[string]tcase{
-		"Error returned by Tx.FetchSubtreeAccess": func() tcase {
-			tx := stubTx(nil, nil, nil)
-
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), SubtreeErr: assert.AnError, Allows: 1, Begins: 1, Err: assert.AnError}
-		}(),
-		"Delete of a subtree the user may not delete": func() tcase {
-			tx := stubTx(nil, nil, nil)
-
-			return tcase{
-				DB:     stubDB(tx, nil),
-				Tx:     tx,
-				Queue:  stubQueue(nil),
-				Role:   access.RoleViewer,
-				Allows: 1,
-				Begins: 1,
-				Err:    fmt.Errorf("%w; ask one of them or an owner to delete it", access.ErrRestrictedSubtree),
-			}
-		}(),
-		"Error returned by db.BeginTx": func() tcase {
-			return tcase{DB: stubDB(nil, assert.AnError), Queue: stubQueue(nil), Begins: 1, Err: assert.AnError}
-		}(),
-		"Error returned by Tx.DeleteDocument": func() tcase {
-			tx := stubTx(nil, assert.AnError, nil)
-
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Role: access.RoleAdmin, Allows: 1, Begins: 1, Err: assert.AnError}
-		}(),
-		"Error returned by SearchQueue.Enqueue": func() tcase {
-			tx := stubTx([]xid.ID{docID}, nil, nil)
-
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(assert.AnError), Role: access.RoleAdmin, Allows: 1, Begins: 1, Jobs: 1, Err: assert.AnError}
-		}(),
-		"Error returned by Tx.Commit": func() tcase {
-			tx := stubTx([]xid.ID{docID}, nil, assert.AnError)
-
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Role: access.RoleAdmin, Allows: 1, Begins: 1, Commits: 1, Jobs: 1, Err: assert.AnError}
-		}(),
-		"Document deleted while the delete waited": func() tcase {
-			tx := stubTx(nil, nil, nil)
-
-			return tcase{
-				DB:         stubDB(tx, nil),
-				Tx:         tx,
-				Queue:      stubQueue(nil),
-				SubtreeErr: sql.ErrNoRows,
-				Allows:     1,
-				Begins:     1,
-				Err:        ErrUnknownDocument,
-			}
-		}(),
-		"Delete and search removal land together": func() tcase {
-			tx := stubTx([]xid.ID{docID, xid.New()}, nil, nil)
-
-			// one job per cascade-deleted document.
-			return tcase{DB: stubDB(tx, nil), Tx: tx, Queue: stubQueue(nil), Role: access.RoleAdmin, Allows: 1, Begins: 1, Commits: 1, Jobs: 2}
-		}(),
-		"Error returned by db.FetchDocument": func() tcase {
-			return tcase{DB: failingDocumentDB(), Queue: stubQueue(nil), Err: assert.AnError}
-		}(),
+	cc := map[string]struct {
+		DB        *DBMock
+		DeleteErr error
+		Deletes   int
+		Err       error
+	}{
+		"Error returned by DB.FetchDocument": {
+			DB:  failingDocumentDB(),
+			Err: assert.AnError,
+		},
+		"Refused delete says who can make it": {
+			DB:        stubDocumentDB(),
+			DeleteErr: access.ErrRestrictedSubtree,
+			Deletes:   1,
+			Err:       deletingErr(access.ErrRestrictedSubtree),
+		},
+		"Successful delete": {
+			DB:      stubDocumentDB(),
+			Deletes: 1,
+		},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			tree := &TreeNotifierMock{}
-
-			if c.Tx != nil {
-				c.Tx.FetchSubtreeAccessFunc = func(context.Context, xid.ID, string) (access.Subtree, error) {
-					return access.Subtree{Rules: []access.Rules{{Everyone: c.Role}}}, c.SubtreeErr
-				}
+			man := &DocumentManagerMock{
+				DeleteDocumentFunc: func(context.Context, activity.Actor, xid.ID, string) error { return c.DeleteErr },
 			}
 
-			deps := testDeps(c.DB, nil, tree)
-			deps.searchQueue = c.Queue
-			inp := deps.newInput(t.Context(), NameDeleteDocument)
+			d := testDeps(c.DB, nil, nil)
+			d.documentMan = man
 
-			err := inp.DeleteDocument(docID)
+			err := d.newInput(t.Context(), NameDeleteDocument).DeleteDocument(_testDocID)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			// only a committed delete changes the tree.
-			if err != nil {
-				assert.Empty(t, tree.NotifyTreeChangeCalls())
-			} else {
-				require.Len(t, tree.NotifyTreeChangeCalls(), 1)
-				assert.Equal(t, "org", tree.NotifyTreeChangeCalls()[0].OrganizationID)
+			deletes := man.DeleteDocumentCalls()
+			require.Len(t, deletes, c.Deletes)
+
+			for _, del := range deletes {
+				assert.Equal(t, _testActor, del.Actor)
+				assert.Equal(t, _testDocID, del.ID)
+				assert.Equal(t, "org", del.OrganizationID)
 			}
-
-			assert.Len(t, c.DB.FetchDocumentCalls(), 1)
-			assert.Len(t, c.DB.BeginTxCalls(), c.Begins)
-
-			ff := c.Queue.EnqueueCalls()
-			require.Len(t, ff, c.Jobs)
-
-			if c.Jobs != 0 {
-				assert.Same(t, c.Tx, ff[0].Tx)
-				assert.True(t, ff[0].J.DocumentID.Valid)
-				assert.False(t, ff[0].J.BranchID.Valid)
-			}
-
-			if c.Tx == nil {
-				return
-			}
-
-			assertMemberRead(t, c.Tx.FetchOrganizationMemberRoleCalls())
-			assert.Len(t, c.Tx.LockOrganizationCalls(), c.Allows)
-
-			subtrees := c.Tx.FetchSubtreeAccessCalls()
-			require.Len(t, subtrees, c.Allows)
-
-			for _, call := range subtrees {
-				assert.Equal(t, docID, call.DocumentID)
-				assert.Equal(t, "org", call.OrganizationID)
-			}
-
-			// a refused delete writes nothing.
-			if c.SubtreeErr != nil || c.Role == access.RoleViewer {
-				assert.Empty(t, c.Tx.DeleteDocumentCalls())
-			} else {
-				assert.Len(t, c.Tx.DeleteDocumentCalls(), 1)
-			}
-
-			assert.Len(t, c.Tx.CommitCalls(), c.Commits)
-			assert.Len(t, c.Tx.RollbackCalls(), 1)
 		})
 	}
 }
@@ -2671,267 +2503,50 @@ func Test_input_DeleteDocument(t *testing.T) {
 func Test_input_MoveDocument(t *testing.T) {
 	t.Parallel()
 
-	docID := xid.New()
-	branchID := xid.New()
+	doc := document.Document{ID: _testDocID, ParentID: null.ValueFrom(xid.New())}
 	parentID := null.ValueFrom(xid.New())
-	inheritingIDs := []xid.ID{docID, xid.New()}
-
-	moveTx := func(updateErr, commitErr error) *TxMock {
-		return &TxMock{
-			UpdateDocumentParentIDFunc: func(context.Context, activity.Actor, xid.ID, null.Value[xid.ID], null.Value[xid.ID], string) error {
-				return updateErr
-			},
-			CommitFunc: func() error { return commitErr },
-		}
-	}
-
-	moveDB := func(tx *TxMock, beginErr error) *DBMock {
-		return &DBMock{
-			BeginTxFunc: testutil.StubBeginTx[sqlutil.Tx](tx, beginErr),
-			FetchInheritingDocumentIDsFunc: func(context.Context, xid.ID, string) ([]xid.ID, error) {
-				return inheritingIDs, nil
-			},
-		}
-	}
+	roles := map[xid.ID]access.Role{_testDocID: access.RoleAdmin}
 
 	cc := map[string]struct {
-		Tx       *TxMock
-		BeginErr error
-		Role     access.Role
-		RulesErr error
-		Parent   null.Value[xid.ID]
-		Allows   int
-		Updates  int
-		Commits  int
-		Notifies int
-		Moves    int
-		TagTrees int
-		Resets   int
-		Err      error
+		MoveErr error
+		Roles   map[xid.ID]access.Role
+		Err     error
 	}{
-		"Error returned by db.BeginTx": {
-			Tx:       moveTx(nil, nil),
-			BeginErr: assert.AnError,
-			Parent:   parentID,
-			Err:      assert.AnError,
+		"Refused move says what the user needs": {
+			MoveErr: access.ErrInsufficientRole,
+			Roles:   roles,
+			Err:     movingErr(&doc, parentID, access.ErrInsufficientRole),
 		},
-		"Error returned by Tx.FetchDocumentRules": {
-			Tx:       moveTx(nil, nil),
-			Allows:   1,
-			RulesErr: assert.AnError,
-			Parent:   parentID,
-			Err:      assert.AnError,
-		},
-		"Document or parent that is gone": {
-			Tx:       moveTx(nil, nil),
-			Allows:   1,
-			RulesErr: errutil.ErrNotFound,
-			Parent:   parentID,
-			Err:      fmt.Errorf("document %s or new parent %s: %w", docID, parentID.V, ErrUnknownDocument),
-		},
-		"Move the user may not make": {
-			Tx:     moveTx(nil, nil),
-			Allows: 1,
-			Role:   access.RoleEditor,
-			Parent: parentID,
-			Err: fmt.Errorf(
-				"moving a document needs the admin role on it and the editor role on its new parent: %w; ask their admins for them",
-				access.ErrInsufficientRole,
-			),
-		},
-		"A move under its own subtree is refused": {
-			Tx:      moveTx(document.ErrInvalidParent, nil),
-			Role:    access.RoleAdmin,
-			Allows:  1,
-			Parent:  parentID,
-			Updates: 1,
-			Err:     _errCyclicParent,
-		},
-		"Error returned by Tx.UpdateDocumentParentID": {
-			Tx:      moveTx(assert.AnError, nil),
-			Role:    access.RoleAdmin,
-			Allows:  1,
-			Parent:  parentID,
-			Updates: 1,
-			Err:     assert.AnError,
-		},
-		"Error returned by Tx.Commit": {
-			Tx:      moveTx(nil, assert.AnError),
-			Parent:  parentID,
-			Role:    access.RoleAdmin,
-			Allows:  1,
-			Updates: 1,
-			Commits: 1,
-			Err:     assert.AnError,
-		},
-		// the old and the new subtree both change shape, and the
-		// document may now follow other rules.
-		"Moved under a parent": {
-			Tx:       moveTx(nil, nil),
-			Role:     access.RoleAdmin,
-			Allows:   1,
-			Commits:  1,
-			Parent:   parentID,
-			Updates:  1,
-			Notifies: 1,
-			Moves:    1,
-			TagTrees: 1,
-			Resets:   1,
-		},
-		// the document already sat at the root, so one subtree changes
-		// and its rules stay.
-		"A move to the root has no destination to check": {
-			Tx:       moveTx(nil, nil),
-			Role:     access.RoleAdmin,
-			Allows:   1,
-			Commits:  1,
-			Updates:  1,
-			Notifies: 1,
-		},
+		// the document may follow other rules now, so its role is read
+		// again.
+		"Successful move": {},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			c.Tx.FetchDocumentRulesFunc = stubRules(c.Role, c.RulesErr)
+			man := &DocumentManagerMock{
+				MoveDocumentFunc: func(context.Context, activity.Actor, document.Document, null.Value[xid.ID], null.Value[int]) error {
+					return c.MoveErr
+				},
+			}
 
-			db := moveDB(c.Tx, c.BeginErr)
-			tree := &TreeNotifierMock{}
-			documentAccess := &AccessNotifierMock{}
-			tags := &TagNotifierMock{}
-			realtime := &ConnectionResetterMock{}
-			d := testDeps(db, nil, tree)
-			d.documentAccess = documentAccess
-			d.tags = tags
-			d.realtime = realtime
+			d := testDeps(nil, nil, nil)
+			d.documentMan = man
 			inp := d.newInput(t.Context(), NameUpdateDocument)
-			inp.roles = map[xid.ID]access.Role{docID: access.RoleAdmin}
+			inp.roles = roles
 
-			err := inp.MoveDocument(&document.Document{ID: docID, BranchID: branchID}, c.Parent)
+			err := inp.MoveDocument(&doc, parentID)
 			testutil.AssertEqualError(t, c.Err, err)
+			assert.Equal(t, c.Roles, inp.roles)
 
-			// a new parent can change the rules the document follows, so
-			// a role read before the move is not kept.
-			if c.Moves != 0 {
-				assert.Empty(t, inp.roles)
-			} else {
-				assert.Len(t, inp.roles, 1)
-			}
-
-			assertMemberRead(t, c.Tx.FetchOrganizationMemberRoleCalls())
-			assert.Len(t, c.Tx.LockOrganizationCalls(), c.Allows)
-
-			uu := c.Tx.UpdateDocumentParentIDCalls()
-			require.Len(t, uu, c.Updates)
-
-			for _, u := range uu {
-				assert.Equal(t, _testActor, u.Actor)
-				assert.Equal(t, null.Value[xid.ID]{}, u.FromID)
-				assert.Equal(t, c.Parent, u.ToID)
-			}
-
-			assert.Len(t, db.BeginTxCalls(), 1)
-			assert.Len(t, c.Tx.CommitCalls(), c.Commits)
-			assert.Len(t, c.Tx.RollbackCalls(), c.Allows)
-			assert.Len(t, tree.NotifyTreeChangeCalls(), c.Notifies)
-			assert.Len(t, tags.NotifyTreeChangeCalls(), c.TagTrees)
-
-			mm := documentAccess.NotifyDocumentAccessChangeCalls()
-			require.Len(t, mm, c.Moves)
-
-			for _, m := range mm {
-				assert.Equal(t, "org", m.OrganizationID)
-				assert.Equal(t, []xid.ID{docID}, m.DocumentIDs)
-			}
-
-			assert.Len(t, db.FetchInheritingDocumentIDsCalls(), c.Resets)
-
-			resets := realtime.ResetConnectionsCalls()
-			require.Len(t, resets, c.Resets)
-
-			for _, r := range resets {
-				assert.Equal(t, inheritingIDs, r.DocumentIDs)
-				assert.Empty(t, r.UserIDs)
-			}
-		})
-	}
-}
-
-func Test_input_resetConnections(t *testing.T) {
-	t.Parallel()
-
-	ids := []xid.ID{_testDocID, xid.New()}
-
-	cc := map[string]struct {
-		FetchErr error
-		ResetErr error
-		Resets   int
-		Log      string
-	}{
-		"Error returned by db.FetchInheritingDocumentIDs": {
-			FetchErr: assert.AnError,
-			Log:      "cannot fetch the documents whose connections to reset",
-		},
-		"Error returned by ConnectionResetter.ResetConnections": {
-			ResetErr: assert.AnError,
-			Resets:   1,
-			Log:      "cannot reset document connections",
-		},
-		"Connections reset": {
-			Resets: 1,
-		},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			db := &DBMock{
-				FetchInheritingDocumentIDsFunc: func(context.Context, xid.ID, string) ([]xid.ID, error) {
-					return ids, c.FetchErr
-				},
-			}
-
-			realtime := &ConnectionResetterMock{
-				ResetConnectionsFunc: func(context.Context, []xid.ID, []string) error {
-					return c.ResetErr
-				},
-			}
-
-			var buf bytes.Buffer
-
-			d := testDeps(db, nil, nil)
-			d.realtime = realtime
-			d.log = slog.New(slog.NewTextHandler(&buf, nil))
-
-			ctx, cancel := context.WithCancel(t.Context())
-			cancel()
-
-			// the move has landed, so a caller that left does not stop the
-			// reset.
-			d.newInput(ctx, NameUpdateDocument).resetConnections(_testDocID)
-
-			ff := db.FetchInheritingDocumentIDsCalls()
-			require.Len(t, ff, 1)
-			assert.Equal(t, _testDocID, ff[0].ID)
-			assert.Equal(t, "org", ff[0].OrganizationID)
-			require.NoError(t, ff[0].Ctx.Err())
-
-			rr := realtime.ResetConnectionsCalls()
-			require.Len(t, rr, c.Resets)
-
-			for _, r := range rr {
-				assert.Equal(t, ids, r.DocumentIDs)
-				assert.Empty(t, r.UserIDs)
-			}
-
-			if c.Log == "" {
-				assert.Empty(t, buf.String())
-				return
-			}
-
-			assert.Contains(t, buf.String(), c.Log)
+			moves := man.MoveDocumentCalls()
+			require.Len(t, moves, 1)
+			assert.Equal(t, _testActor, moves[0].Actor)
+			assert.Equal(t, doc, moves[0].Doc)
+			assert.Equal(t, parentID, moves[0].ParentID)
+			assert.False(t, moves[0].SortIndex.Valid)
 		})
 	}
 }

@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"strings"
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/guregu/null/v5"
@@ -114,24 +115,24 @@ func (a *agent) UpdateDocumentTree(ctx context.Context, ss document.Summaries, o
 			return err
 		}
 
-		for i, st := range ss {
-			q, args := a.builder.Update("documents").
-				SetMap(map[string]any{
-					"sort_index": i,
-				}).
-				Where(sq.Eq{
-					"id":                 st.ID,
-					"fk_organization_id": organizationID,
-				}).
-				MustSql()
+		const q = `
+			UPDATE documents
+			SET sort_index = listed.position - 1
+			FROM unnest(string_to_array($1, ',')) WITH ORDINALITY AS listed (id, position)
+			WHERE documents.id = listed.id
+				AND documents.fk_organization_id = $2
+				AND documents.sort_index <> listed.position - 1
+		`
 
-			_, err := tx.ExecContext(ctx, q, args...)
-			if err != nil {
-				return err
-			}
+		// the driver takes no slice, so the ids go in as one string.
+		ids := make([]string, 0, len(ss))
+		for _, s := range ss {
+			ids = append(ids, s.ID.String())
 		}
 
-		return nil
+		_, err := tx.ExecContext(ctx, q, strings.Join(ids, ","), organizationID)
+
+		return err
 	})
 }
 

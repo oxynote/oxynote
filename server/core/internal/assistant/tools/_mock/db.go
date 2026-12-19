@@ -81,9 +81,6 @@ var _ tools.DB = &DB{}
 //			FetchDocumentTreeByDocumentParentIDFunc: func(ctx context.Context, parentID null.Value[xid.ID], organizationID string) (document.Summaries, error) {
 //				panic("mock out the FetchDocumentTreeByDocumentParentID method")
 //			},
-//			FetchInheritingDocumentIDsFunc: func(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error) {
-//				panic("mock out the FetchInheritingDocumentIDs method")
-//			},
 //			FetchOrganizationMemberRoleFunc: func(ctx context.Context, organizationID string, userID string) (org.Role, error) {
 //				panic("mock out the FetchOrganizationMemberRole method")
 //			},
@@ -168,9 +165,6 @@ type DB struct {
 
 	// FetchDocumentTreeByDocumentParentIDFunc mocks the FetchDocumentTreeByDocumentParentID method.
 	FetchDocumentTreeByDocumentParentIDFunc func(ctx context.Context, parentID null.Value[xid.ID], organizationID string) (document.Summaries, error)
-
-	// FetchInheritingDocumentIDsFunc mocks the FetchInheritingDocumentIDs method.
-	FetchInheritingDocumentIDsFunc func(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
 
 	// FetchOrganizationMemberRoleFunc mocks the FetchOrganizationMemberRole method.
 	FetchOrganizationMemberRoleFunc func(ctx context.Context, organizationID string, userID string) (org.Role, error)
@@ -350,15 +344,6 @@ type DB struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
-		// FetchInheritingDocumentIDs holds details about calls to the FetchInheritingDocumentIDs method.
-		FetchInheritingDocumentIDs []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// ID is the id argument value.
-			ID xid.ID
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-		}
 		// FetchOrganizationMemberRole holds details about calls to the FetchOrganizationMemberRole method.
 		FetchOrganizationMemberRole []struct {
 			// Ctx is the ctx argument value.
@@ -456,7 +441,6 @@ type DB struct {
 	lockFetchDocumentRules                    sync.RWMutex
 	lockFetchDocumentTree                     sync.RWMutex
 	lockFetchDocumentTreeByDocumentParentID   sync.RWMutex
-	lockFetchInheritingDocumentIDs            sync.RWMutex
 	lockFetchOrganizationMemberRole           sync.RWMutex
 	lockFetchSubtreeAccess                    sync.RWMutex
 	lockFetchTag                              sync.RWMutex
@@ -1203,50 +1187,6 @@ func (mock *DB) FetchDocumentTreeByDocumentParentIDCalls() []struct {
 	mock.lockFetchDocumentTreeByDocumentParentID.RLock()
 	calls = mock.calls.FetchDocumentTreeByDocumentParentID
 	mock.lockFetchDocumentTreeByDocumentParentID.RUnlock()
-	return calls
-}
-
-// FetchInheritingDocumentIDs calls FetchInheritingDocumentIDsFunc.
-func (mock *DB) FetchInheritingDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error) {
-	callInfo := struct {
-		Ctx            context.Context
-		ID             xid.ID
-		OrganizationID string
-	}{
-		Ctx:            ctx,
-		ID:             id,
-		OrganizationID: organizationID,
-	}
-	mock.lockFetchInheritingDocumentIDs.Lock()
-	mock.calls.FetchInheritingDocumentIDs = append(mock.calls.FetchInheritingDocumentIDs, callInfo)
-	mock.lockFetchInheritingDocumentIDs.Unlock()
-	if mock.FetchInheritingDocumentIDsFunc == nil {
-		var (
-			iDsOut []xid.ID
-			errOut error
-		)
-		return iDsOut, errOut
-	}
-	return mock.FetchInheritingDocumentIDsFunc(ctx, id, organizationID)
-}
-
-// FetchInheritingDocumentIDsCalls gets all the calls that were made to FetchInheritingDocumentIDs.
-// Check the length with:
-//
-//	len(mockedDB.FetchInheritingDocumentIDsCalls())
-func (mock *DB) FetchInheritingDocumentIDsCalls() []struct {
-	Ctx            context.Context
-	ID             xid.ID
-	OrganizationID string
-} {
-	var calls []struct {
-		Ctx            context.Context
-		ID             xid.ID
-		OrganizationID string
-	}
-	mock.lockFetchInheritingDocumentIDs.RLock()
-	calls = mock.calls.FetchInheritingDocumentIDs
-	mock.lockFetchInheritingDocumentIDs.RUnlock()
 	return calls
 }
 

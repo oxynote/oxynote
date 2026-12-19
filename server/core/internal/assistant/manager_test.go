@@ -38,12 +38,6 @@ func TestMain(m *testing.M) {
 	goleak.VerifyTestMain(m, testutil.IgnoreBleveWorkers())
 }
 
-// stubSearchQueue satisfies the tools' SearchQueue. Its methods are never
-// called.
-type stubSearchQueue struct {
-	tools.SearchQueue
-}
-
 // stubHookManager satisfies the tools' HookManager. Its methods are never
 // called.
 type stubHookManager struct {
@@ -220,9 +214,7 @@ func testManagerStores() (*Manager, *stores) {
 		log:         log,
 		db:          &toolsMock.DB{},
 		search:      &toolsMock.Searcher{},
-		searchQueue: &stubSearchQueue{},
 		applier:     &toolsMock.EditApplier{},
-		realtime:    &toolsMock.ConnectionResetter{},
 		history:     persist.NewHistory(log, st.history),
 		checkpoints: persist.NewCheckpoints(log, st.blobs),
 		pendings:    persist.NewPendings(log, st.pendings),
@@ -272,8 +264,7 @@ func Test_NewManager(t *testing.T) {
 			wc := &webchange.Client{}
 			hm := &stubHookManager{}
 			vm := &stubVariableManager{}
-			rt := &toolsMock.ConnectionResetter{}
-			m := NewManager(slog.New(slog.DiscardHandler), nil, c.Pool, nil, nil, fc, nil, rt, nil, nil, &stubSearchQueue{}, nil, gh, wc, hm, vm, "claude", true)
+			m := NewManager(slog.New(slog.DiscardHandler), nil, c.Pool, nil, nil, fc, nil, nil, nil, nil, gh, wc, hm, vm, "claude", true)
 
 			require.NotNil(t, m)
 			assert.NotNil(t, m.log)
@@ -283,7 +274,6 @@ func Test_NewManager(t *testing.T) {
 			assert.NotNil(t, m.blobs)
 			assert.NotNil(t, m.metrics)
 			assert.NotNil(t, m.turns.m)
-			assert.Same(t, rt, m.realtime)
 			assert.Same(t, gh, m.githubMan)
 			assert.Same(t, wc, m.webchangeClient)
 			assert.Same(t, hm, m.hookMan)
@@ -378,16 +368,6 @@ func Test_Manager_SetTagNotifier(t *testing.T) {
 
 	m.SetTagNotifier(nil)
 	assert.Nil(t, m.tags)
-}
-
-func Test_Manager_SetAccessNotifier(t *testing.T) {
-	t.Parallel()
-
-	m, _ := testManagerStores()
-	require.Nil(t, m.documentAccess)
-
-	m.SetAccessNotifier(nil)
-	assert.Nil(t, m.documentAccess)
 }
 
 func Test_Manager_ToolSet(t *testing.T) {

@@ -1,7 +1,6 @@
 package access
 
 import (
-	"bytes"
 	"context"
 	"log/slog"
 	"net/http"
@@ -1231,84 +1230,6 @@ func Test_Handler_UpdateResourceManagers(t *testing.T) {
 			for _, ch := range c.Checks {
 				ch(t, c.DB, rec)
 			}
-		})
-	}
-}
-
-func Test_Handler_resetDocumentConnections(t *testing.T) {
-	t.Parallel()
-
-	ids := []xid.ID{_documentID, xid.New()}
-
-	cc := map[string]struct {
-		FetchErr   error
-		ResetErr   error
-		ResetCalls int
-		Log        string
-	}{
-		"Error returned by DB.FetchInheritingDocumentIDs": {
-			FetchErr: assert.AnError,
-			Log:      "cannot fetch the documents whose connections to reset",
-		},
-		"Error returned by ConnectionResetter.ResetConnections": {
-			ResetErr:   assert.AnError,
-			ResetCalls: 1,
-			Log:        "cannot reset document connections",
-		},
-		"Successful reset": {
-			ResetCalls: 1,
-		},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			var buf bytes.Buffer
-
-			db := &DBMock{
-				FetchInheritingDocumentIDsFunc: func(context.Context, xid.ID, string) ([]xid.ID, error) {
-					return ids, c.FetchErr
-				},
-			}
-			realtime := &ConnectionResetterMock{
-				ResetConnectionsFunc: func(context.Context, []xid.ID, []string) error {
-					return c.ResetErr
-				},
-			}
-			hdl := Handler{
-				log:      slog.New(slog.NewTextHandler(&buf, nil)),
-				db:       db,
-				realtime: realtime,
-			}
-
-			// the request is gone, but the reset still runs.
-			ctx, cancel := context.WithCancel(t.Context())
-			cancel()
-
-			hdl.resetDocumentConnections(ctx, _documentID, "org1")
-
-			fetches := db.FetchInheritingDocumentIDsCalls()
-			require.Len(t, fetches, 1)
-			assert.NoError(t, fetches[0].Ctx.Err())
-			assert.Equal(t, _documentID, fetches[0].ID)
-			assert.Equal(t, "org1", fetches[0].OrganizationID)
-
-			resets := realtime.ResetConnectionsCalls()
-			require.Len(t, resets, c.ResetCalls)
-
-			for _, r := range resets {
-				assert.NoError(t, r.Ctx.Err())
-				assert.Equal(t, ids, r.DocumentIDs)
-				assert.Empty(t, r.UserIDs)
-			}
-
-			if c.Log == "" {
-				assert.Empty(t, buf.String())
-				return
-			}
-
-			assert.Contains(t, buf.String(), c.Log)
 		})
 	}
 }

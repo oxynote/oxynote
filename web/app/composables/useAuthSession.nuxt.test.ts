@@ -413,6 +413,26 @@ describe("useAuthSession", { concurrent: false }, () => {
 			expect(authClientStub.signOut).toHaveBeenCalledTimes(1)
 			expect(readQueryData(["documents"])).toEqual({ tree: ["doc1"] })
 			expect(editor.activeDocumentId).toBe("doc1")
+			expect(runInApp(() => useSignedOut()).value).toBe(false)
+		})
+
+		it("marks the user signed out before and after the server answers", async ({
+			expect,
+		}) => {
+			const signedOut = runInApp(() => useSignedOut())
+			signedOut.value = false
+			const answer = Promise.withResolvers<unknown>()
+			authClientStub.signOut.mockReturnValue(answer.promise)
+			const signingOut = makeAuthSession().safeSignOut()
+
+			expect(signedOut.value).toBe(true)
+
+			// a navigation that still finds the old session clears the mark
+			signedOut.value = false
+			answer.resolve({ data: {}, error: null })
+			await signingOut
+
+			expect(signedOut.value).toBe(true)
 		})
 
 		it("drops the previous user's queries and editor state, but keeps the auth config", async ({

@@ -48,6 +48,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
 	"github.com/oxynote/wetsocks/wsserver"
+	"github.com/rs/xid"
 )
 
 // Options holds all server options.
@@ -66,15 +67,9 @@ type Options struct {
 	// Port specifies which port should be used by the server.
 	Port uint
 
-	// Origins specifies the allowed origins for CORS requests.
+	// Origins specifies the allowed origins for CORS requests and
+	// WebSocket connections.
 	Origins []string
-
-	// Secure enables additional security-related features.
-	// Note that most of the security settings should be handled
-	// by a reverse proxy, this option just updates a few internal
-	// processes all of which expect a reverse proxy to be working as
-	// well.
-	Secure bool
 
 	// Assistant reports the AI assistant capability decided at boot:
 	// whether the configured model runs the assistant, and which model
@@ -207,11 +202,8 @@ func NewServer(
 		searcher,
 		searchQueue,
 		notifier,
-		realtimeClient,
-		srv.handlers.tag,
 	)
 	srv.handlers.access = access.NewHandler(log, db, realtimeClient, srv.handlers.document, srv.handlers.tag)
-	srv.handlers.document.SetAccessNotifier(srv.handlers.access)
 	srv.handlers.organization = org.NewHandler(
 		log,
 		db,
@@ -240,15 +232,13 @@ func NewServer(
 	srv.handlers.files = files.NewHandler(log, db, storageClient, opts.PublicURL)
 	srv.handlers.hook = hook.NewHandler(log, db, hookMan)
 
-	// The assistant's tools delete, move, rename and set the icon of
-	// documents directly via the DB layer, bypassing the HTTP handlers
-	// that normally fire tree-change events. Hand it the document handler
-	// so those tools can notify sidebar subscribers.
+	// the assistant renames documents and changes tags itself, so it
+	// announces those changes itself too.
 	assistantMan.SetTreeNotifier(srv.handlers.document)
 	assistantMan.SetTagNotifier(srv.handlers.tag)
-	assistantMan.SetAccessNotifier(srv.handlers.access)
 	documentMan.BindTreeChange(srv.handlers.document.NotifyTreeChange)
 	documentMan.BindTagTreeChange(srv.handlers.tag.NotifyTreeChange)
+	documentMan.BindAccessChange(srv.handlers.access.AnnounceDocumentAccessChange)
 	hookMan.BindHookChange(func(h hookCore.Hook) {
 		srv.handlers.hook.NotifyHooksChange(h.OrganizationID.String, h.DocumentID, h.BranchID)
 	})
@@ -273,10 +263,9 @@ func NewServer(
 	srv.handlers.block = block.NewHandler(log, blockRunner)
 	srv.handlers.email = email.NewHandler(log, emailSender)
 
-	wsAcceptOpts := websocket.AcceptOptions{
-		OriginPatterns:     opts.Origins,
-		InsecureSkipVerify: !opts.Secure,
-	}
+	// CORS does not cover WebSockets, and a browser sends the session cookie
+	// with one from any page on the same site.
+	wsAcceptOpts := websocket.AcceptOptions{OriginPatterns: opts.Origins}
 	srv.handlers.ai = assistant.NewHandler(
 		log,
 		db,
@@ -433,7 +422,7 @@ type DB interface {
 	accessGroup.DB
 }
 
-// DocumentManager creates documents and announces them.
+// DocumentManager creates, moves and deletes documents and announces it.
 //
 //go:generate ../../scripts/codegen/mock -t internal DocumentManager document_manager
 type DocumentManager interface {
@@ -446,6 +435,10 @@ type DocumentManager interface {
 	// BindTagTreeChange should set the function called after a write that
 	// can change which documents the organization's tags list.
 	BindTagTreeChange(fn func(organizationID string))
+
+	// BindAccessChange should set the function called after a move that can
+	// change the access rules a document follows.
+	BindAccessChange(fn func(ctx context.Context, organizationID string, documentID xid.ID))
 }
 
 // HookManager runs the hook writes and sets up the hooks a branch operation
