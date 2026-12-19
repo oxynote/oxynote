@@ -35,7 +35,8 @@ organization and admin, created before listening, or by its first user when
 password login is off),
 `organization-names.ts` (the names that organization can start with),
 `reporting.ts`,
-`logging.ts`, `headers.ts`, `auth.ts` (`createAuth` + better-auth
+`logging.ts`, `headers.ts`, `origins.ts` (which pages may open the socket),
+`auth.ts` (`createAuth` + better-auth
 callbacks), `roles.ts` (the member roles, mirrored by web),
 `hocuspocus.ts` (`createHocuspocus`, `createDocumentHooks`,
 `flushDocument`), `routes.ts` (`createRoutes` → Hono app), `operations.ts`

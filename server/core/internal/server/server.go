@@ -66,15 +66,9 @@ type Options struct {
 	// Port specifies which port should be used by the server.
 	Port uint
 
-	// Origins specifies the allowed origins for CORS requests.
+	// Origins specifies the allowed origins for CORS requests and
+	// WebSocket connections.
 	Origins []string
-
-	// Secure enables additional security-related features.
-	// Note that most of the security settings should be handled
-	// by a reverse proxy, this option just updates a few internal
-	// processes all of which expect a reverse proxy to be working as
-	// well.
-	Secure bool
 
 	// Assistant reports the AI assistant capability decided at boot:
 	// whether the configured model runs the assistant, and which model
@@ -273,10 +267,9 @@ func NewServer(
 	srv.handlers.block = block.NewHandler(log, blockRunner)
 	srv.handlers.email = email.NewHandler(log, emailSender)
 
-	wsAcceptOpts := websocket.AcceptOptions{
-		OriginPatterns:     opts.Origins,
-		InsecureSkipVerify: !opts.Secure,
-	}
+	// CORS does not cover WebSockets, and a browser sends the session cookie
+	// with one from any page on the same site.
+	wsAcceptOpts := websocket.AcceptOptions{OriginPatterns: opts.Origins}
 	srv.handlers.ai = assistant.NewHandler(
 		log,
 		db,

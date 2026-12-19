@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/gomodule/redigo/redis"
 	"github.com/oxynote/oxynote/server/core/internal/apps/github"
 	"github.com/oxynote/oxynote/server/core/internal/apps/slack"
@@ -20,6 +21,7 @@ import (
 	assistantCore "github.com/oxynote/oxynote/server/core/internal/assistant"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/provider"
 	datasourceCore "github.com/oxynote/oxynote/server/core/internal/datasource"
+	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/metricutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	wsMock "github.com/oxynote/wetsocks/wsserver/_mock"
@@ -122,7 +124,9 @@ func Test_NewServer(t *testing.T) {
 		BindHookChangeCalls int
 		BindChangeCalls     int
 		Capabilities        Capabilities
-		Err                 error
+		// WSStatus is the answer to a WebSocket from http://localhost:3000.
+		WSStatus int
+		Err      error
 	}{
 		"Invalid options": {
 			Opts: Options{Port: 999},
@@ -159,11 +163,13 @@ func Test_NewServer(t *testing.T) {
 			// nothing above is configured but MCP, so every other
 			// capability reports false.
 			Capabilities: Capabilities{MCP: true},
+			WSStatus:     http.StatusSwitchingProtocols,
 		},
 		"MCP off without a resource URL": {
 			Opts:                Options{Port: 8080},
 			BindHookChangeCalls: 1,
 			BindChangeCalls:     1,
+			WSStatus:            http.StatusForbidden,
 		},
 		"Capabilities reflect the configured services": {
 			Opts: Options{
@@ -188,6 +194,7 @@ func Test_NewServer(t *testing.T) {
 				ChangeDetection: true,
 				MCP:             true,
 			},
+			WSStatus: http.StatusForbidden,
 		},
 	}
 
@@ -273,6 +280,20 @@ func Test_NewServer(t *testing.T) {
 			}
 
 			assert.Equal(t, c.Capabilities, srv.capabilities)
+
+			hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				srv.ws.ServeHTTP(w, r.WithContext(auth.AddSessionToContext(r.Context(), auth.Session{UserID: "u1"})))
+			}))
+			t.Cleanup(hs.Close)
+
+			conn, resp, err := websocket.Dial(t.Context(), hs.URL, &websocket.DialOptions{ //nolint:bodyclose // websocket.Dial closes the body itself
+				HTTPHeader: http.Header{"Origin": {"http://localhost:3000"}},
+			})
+			if err == nil {
+				defer conn.CloseNow() //nolint:errcheck // error provides no meaningful info
+			}
+
+			assert.Equal(t, c.WSStatus, resp.StatusCode)
 		})
 	}
 }
