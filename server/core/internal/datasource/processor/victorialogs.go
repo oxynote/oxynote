@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -74,6 +75,10 @@ const (
 	// _victoriaLogsLookupTimeout caps the lookups of one fetch, so a slow
 	// lookup cannot use up the time the page needs.
 	_victoriaLogsLookupTimeout = 2 * time.Second
+
+	// _victoriaLogsLevelTimeout caps the count that reads levels from the
+	// messages, so a slow one does not hold back the volume for long.
+	_victoriaLogsLevelTimeout = 5 * time.Second
 
 	// _victoriaLogsExactTime formats a lookup time with all nine digits.
 	// VictoriaLogs reads a shorter time as the whole second or millisecond
@@ -142,6 +147,39 @@ var (
 // first one present winning. VictoriaLogs stores an OpenTelemetry log's
 // level in severity.
 var _victoriaLogsLevelFields = []string{"level", "detected_level", "lvl", "loglevel", "severity"}
+
+// _pinoLevels maps the level numbers of pino and bunyan to level names.
+var _pinoLevels = map[string]string{
+	"10": "trace",
+	"20": "debug",
+	"30": "info",
+	"40": "warn",
+	"50": "error",
+	"60": "fatal",
+}
+
+// _victoriaLogsLevelNames are the level names a message is searched for.
+var _victoriaLogsLevelNames = slices.Sorted(maps.Keys(_logLevelNames))
+
+var (
+	// _victoriaLogsLogfmtPattern matches a key=value pair of a logfmt message.
+	// The value is in group 2 when quoted and in group 3 when bare. A quoted
+	// value is matched whole, so a pair inside it is not read as a field.
+	_victoriaLogsLogfmtPattern = regexp.MustCompile(`(?:^| )([^ =]+)=(?:"((?:[^"\\]|\\.)*)"|([^ ]+))`)
+
+	// _victoriaLogsLevelPattern matches a word written as a level: ERROR,
+	// [error] or error:. The extract_regexp pipe writes each group to the
+	// field of the same name, so both names must be level fields.
+	_victoriaLogsLevelPattern = regexp.MustCompile(fmt.Sprintf(
+		`\b(?:(?P<level>%s)\b|(?P<lvl>(?i:%s))[\]:])`,
+		strings.ToUpper(strings.Join(_victoriaLogsLevelNames, "|")),
+		strings.Join(_victoriaLogsLevelNames, "|"),
+	))
+)
+
+// _victoriaLogsLevelPipes are the pipes that read the level of a log stored
+// without one from its message, as parseVictoriaLogsMessageLevel does.
+var _victoriaLogsLevelPipes = createVictoriaLogsLevelPipes()
 
 // ErrVictoriaLogsNoTime is returned when the query returns a row without
 // a time, such as the rows of a stats pipe.
@@ -241,7 +279,7 @@ func (vl *VictoriaLogs) LogsVolume(ctx context.Context, q string, tr TimeRange) 
 		params.Add("field", f)
 	}
 
-	res, err := vl.fetchJSON[victoriaLogsHitsResponse](ctx, _victoriaLogsHitsPath, params, nil)
+	res, err := vl.fetchHits(ctx, params)
 	if err != nil {
 		return nil, err
 	}
@@ -259,6 +297,33 @@ func (vl *VictoriaLogs) LogsVolume(ctx context.Context, q string, tr TimeRange) 
 	}
 
 	return counts.Result(buckets), nil
+}
+
+// fetchHits counts the logs of params by their stored level. When some have
+// none, it counts again with the level read from the message. If that fails,
+// it keeps the first count.
+func (vl *VictoriaLogs) fetchHits(ctx context.Context, params url.Values) (victoriaLogsHitsResponse, error) {
+	stored, err := vl.fetchJSON[victoriaLogsHitsResponse](ctx, _victoriaLogsHitsPath, params, nil)
+	if err != nil || !stored.missesLevel() {
+		return stored, err
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, _victoriaLogsLevelTimeout)
+	defer cancel()
+
+	// the pipes go on their own line, because a # comment at the end of the
+	// query would hide them.
+	detected := maps.Clone(params)
+	detected.Set("query", params.Get("query")+"\n"+_victoriaLogsLevelPipes)
+
+	res, err := vl.fetchJSON[victoriaLogsHitsResponse](ctx, _victoriaLogsHitsPath, detected, nil)
+	if err != nil {
+		vl.log.WarnContext(ctx, "cannot read levels from messages", slog.String("error", err.Error()))
+
+		return stored, nil
+	}
+
+	return res, nil
 }
 
 // LogFields lists the field names the logs a LogsQL query matches carry in
@@ -550,6 +615,17 @@ type victoriaLogsHitsResponse struct {
 	} `json:"hits"`
 }
 
+// missesLevel reports whether some of the counted logs have no level.
+func (vhr victoriaLogsHitsResponse) missesLevel() bool {
+	for _, h := range vhr.Hits {
+		if parseVictoriaLogsLevel(h.Fields) == "" {
+			return true
+		}
+	}
+
+	return false
+}
+
 // victoriaLogsValue is one name or value of a listing, with how many logs
 // carry it.
 type victoriaLogsValue struct {
@@ -642,9 +718,14 @@ func (vr victoriaLogsRow) logLine() (LogLine, error) {
 		}
 	}
 
+	lvl := parseVictoriaLogsLevel(labels, fields)
+	if lvl == "" {
+		lvl = parseVictoriaLogsMessageLevel(vr[_victoriaLogsMsg])
+	}
+
 	return LogLine{
 		Time:   t.UTC(),
-		Level:  newLogLevel(parseVictoriaLogsLevel(labels, fields)),
+		Level:  newLogLevel(lvl),
 		Line:   vr[_victoriaLogsMsg],
 		Labels: labels,
 		Fields: fields,
@@ -696,14 +777,63 @@ func parseVictoriaLogsStream(raw string) (map[string]string, error) {
 }
 
 // parseVictoriaLogsLevel returns the first non-empty level field in mm,
-// taking the fields in their order across every map.
+// taking the fields in their order across every map. A pino number is
+// returned as its name.
 func parseVictoriaLogsLevel(mm ...map[string]string) string {
 	for _, f := range _victoriaLogsLevelFields {
 		for _, m := range mm {
-			if v := m[f]; v != "" {
-				return v
+			v := m[f]
+			if v == "" {
+				continue
+			}
+
+			// severity holds OpenTelemetry numbers, where 20 is an error.
+			if name, ok := _pinoLevels[v]; ok && f != "severity" {
+				return name
+			}
+
+			return v
+		}
+	}
+
+	return ""
+}
+
+// parseVictoriaLogsMessageLevel returns the level written in a message: in a
+// level field of a JSON or logfmt message, or else in the first word written
+// as a level. The words of a JSON message are not searched.
+func parseVictoriaLogsMessageLevel(msg string) string {
+	fields := map[string]string{}
+
+	if strings.HasPrefix(msg, "{") {
+		var obj map[string]any
+
+		if json.Unmarshal([]byte(msg), &obj) != nil {
+			return ""
+		}
+
+		for _, f := range _victoriaLogsLevelFields {
+			switch v := obj[f].(type) {
+			case string:
+				fields[f] = v
+			case float64:
+				fields[f] = strconv.FormatFloat(v, 'f', -1, 64)
 			}
 		}
+
+		return parseVictoriaLogsLevel(fields)
+	}
+
+	for _, m := range _victoriaLogsLogfmtPattern.FindAllStringSubmatch(msg, -1) {
+		fields[m[1]] = m[2] + m[3]
+	}
+
+	if lvl := parseVictoriaLogsLevel(fields); lvl != "" {
+		return lvl
+	}
+
+	if m := _victoriaLogsLevelPattern.FindStringSubmatch(msg); m != nil {
+		return m[1] + m[2]
 	}
 
 	return ""
@@ -718,6 +848,27 @@ func isVictoriaLogsInternal(name string) bool {
 	default:
 		return false
 	}
+}
+
+// createVictoriaLogsLevelPipes returns the pipes of _victoriaLogsLevelPipes.
+// Each one runs only on the logs that have no level yet. The contains_any
+// filter skips most messages much faster than the pattern does.
+func createVictoriaLogsLevelPipes() string {
+	words := make([]string, 0, len(_victoriaLogsLevelNames))
+
+	for _, name := range _victoriaLogsLevelNames {
+		words = append(words, name+", "+strings.ToUpper(name)+", "+strings.ToUpper(name[:1])+name[1:])
+	}
+
+	return fmt.Sprintf(
+		`| unpack_json if (%[1]s _msg:="{"*) from _msg fields (%[2]s)
+| unpack_logfmt if (%[1]s !_msg:="{"*) from _msg fields (%[2]s)
+| extract_regexp if (%[1]s !_msg:="{"* _msg:contains_any(%[3]s)) %[4]q from _msg`,
+		strings.Join(_victoriaLogsLevelFields, `:"" `)+`:""`,
+		strings.Join(_victoriaLogsLevelFields, ", "),
+		strings.Join(words, ", "),
+		_victoriaLogsLevelPattern,
+	)
 }
 
 // createVictoriaLogsWindowParams returns the params that scope a request

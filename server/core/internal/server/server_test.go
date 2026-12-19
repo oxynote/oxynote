@@ -281,7 +281,11 @@ func Test_NewServer(t *testing.T) {
 
 			assert.Equal(t, c.Capabilities, srv.capabilities)
 
+			served := make(chan struct{})
+
 			hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				defer close(served)
+
 				srv.ws.ServeHTTP(w, r.WithContext(auth.AddSessionToContext(r.Context(), auth.Session{UserID: "u1"})))
 			}))
 			t.Cleanup(hs.Close)
@@ -292,6 +296,9 @@ func Test_NewServer(t *testing.T) {
 			if err == nil {
 				defer conn.CloseNow() //nolint:errcheck // error provides no meaningful info
 			}
+
+			// the dial returns before ServeHTTP has registered the connection.
+			<-served
 
 			assert.Equal(t, c.WSStatus, resp.StatusCode)
 		})
