@@ -131,3 +131,22 @@ func (a *agent) UpdateOrganizationLogo(
 
 	return err
 }
+
+// lockOrganization makes the transaction the only one that changes the
+// organization's document tree, access rules, group members or managers,
+// or deletes a group, until it ends. Every method that changes them calls it first, before any
+// read it decides on.
+//
+// NO KEY UPDATE lets rows that reference the organization be inserted
+// meanwhile.
+func (a *agent) lockOrganization(ctx context.Context, tx *sqlx.Tx, organizationID string) error {
+	q, args := a.builder.Select("id").
+		From("organizations").
+		Where(sq.Eq{"id": organizationID}).
+		Suffix("FOR NO KEY UPDATE").
+		MustSql()
+
+	var id string
+
+	return sqlx.GetContext(ctx, tx, &id, q, args...)
+}

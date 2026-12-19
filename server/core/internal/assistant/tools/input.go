@@ -855,18 +855,11 @@ func (i *input) MoveDocument(doc *document.Document, parentID null.Value[xid.ID]
 		return err
 	}
 
-	if parentID.Valid {
-		cycle, err := i.db.CheckDocumentCycle(i.ctx, doc.ID, parentID.V, i.orgID)
-		if err != nil {
-			return fmt.Errorf("checking parent: %w", err)
-		}
-
-		if cycle {
+	if err := i.db.UpdateDocumentParentID(i.ctx, i.actor, doc.ID, doc.ParentID, parentID, i.orgID); err != nil {
+		if errors.Is(err, document.ErrInvalidParent) {
 			return _errCyclicParent
 		}
-	}
 
-	if err := i.db.UpdateDocumentParentID(i.ctx, i.actor, doc.ID, parentID, i.orgID); err != nil {
 		return fmt.Errorf("updating parent: %w", err)
 	}
 
@@ -1762,14 +1755,10 @@ type DocumentDB interface {
 	// names, on that branch. Used for every branch-targeted call.
 	FetchDocumentByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error)
 
-	// UpdateDocumentParentID should re-parent a document. Used by
+	// UpdateDocumentParentID should move a document from one parent to
+	// another, and refuse when it is no longer under the first. Used by
 	// update_document.
-	UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, parentID null.Value[xid.ID], organizationID string) error
-
-	// CheckDocumentCycle should report whether making parentID the parent
-	// of id would create a cycle in the document tree. Used by
-	// update_document to reject self and descendant parents.
-	CheckDocumentCycle(ctx context.Context, id, parentID xid.ID, organizationID string) (bool, error)
+	UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, fromID, toID null.Value[xid.ID], organizationID string) error
 
 	// FetchInheritingDocumentIDs should retrieve the IDs of a document
 	// and of every document below it that follows the same rules.

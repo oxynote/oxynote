@@ -22,11 +22,6 @@ export const DOCUMENT_ACCESS_UNKNOWN_SUBJECT_CODE =
 export const DOCUMENT_ACCESS_UNKNOWN_MAINTAINER_CODE =
 	"document_access.unknown_maintainer"
 
-// the code core answers a 409 with when a document's rules change while it is
-// saved or moved.
-export const DOCUMENT_ACCESS_RULES_CHANGED_CODE =
-	"document_access.rules_changed"
-
 // the code core answers a 400 with when a reviewer cannot open the document.
 export const DOCUMENT_ACCESS_REVIEWER_NO_ACCESS_CODE =
 	"document_access.reviewer_no_access"

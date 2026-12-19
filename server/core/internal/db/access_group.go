@@ -172,19 +172,20 @@ func (a *agent) FetchGroupGrantedDocumentIDs(ctx context.Context, id xid.ID, org
 // member listed as a document's only maintainer fails.
 func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string, userIDs []string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
-		if err := a.lockAccessGroup(ctx, tx, id, organizationID); err != nil {
+		if err := a.lockOrganization(ctx, tx, organizationID); err != nil {
 			return err
 		}
 
-		// the members are locked, so none can leave before the insert
-		// below. A member who left would be skipped by the insert.
+		if err := a.checkAccessGroupExists(ctx, tx, id, organizationID); err != nil {
+			return err
+		}
+
 		q, args := a.builder.Select("id").
 			From("organization_members").
 			Where(sq.Eq{
 				"fk_organization_id": organizationID,
 				"fk_user_id":         userIDs,
 			}).
-			Suffix("FOR SHARE").
 			MustSql()
 
 		memberIDs := []string{}
@@ -197,7 +198,7 @@ func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, actor activity.Ac
 			return group.ErrUnknownMember
 		}
 
-		if err := a.checkGroupRemovable(ctx, tx, id, organizationID, memberIDs); err != nil {
+		if err := a.checkGroupRemovable(ctx, tx, id, memberIDs); err != nil {
 			return err
 		}
 
@@ -215,7 +216,7 @@ func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, actor activity.Ac
 			return err
 		}
 
-		before, err := a.lockOwnedRules(ctx, tx, listing, organizationID)
+		before, err := a.fetchOwnedRules(ctx, tx, listing, organizationID)
 		if err != nil {
 			return err
 		}
@@ -262,7 +263,11 @@ func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, actor activity.Ac
 // document is kept.
 func (a *agent) DeleteAccessGroup(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
-		if err := a.lockAccessGroup(ctx, tx, id, organizationID); err != nil {
+		if err := a.lockOrganization(ctx, tx, organizationID); err != nil {
+			return err
+		}
+
+		if err := a.checkAccessGroupExists(ctx, tx, id, organizationID); err != nil {
 			return err
 		}
 
@@ -277,14 +282,12 @@ func (a *agent) DeleteAccessGroup(ctx context.Context, actor activity.Actor, id 
 			return err
 		}
 
-		before, err := a.lockOwnedRules(ctx, tx, granting, organizationID)
+		before, err := a.fetchOwnedRules(ctx, tx, granting, organizationID)
 		if err != nil {
 			return err
 		}
 
-		// the check locks some of the same documents. It comes after the
-		// lock on all of them, so they are locked in id order.
-		if err = a.checkGroupRemovable(ctx, tx, id, organizationID, nil); err != nil {
+		if err = a.checkGroupRemovable(ctx, tx, id, nil); err != nil {
 			return err
 		}
 
@@ -300,23 +303,20 @@ func (a *agent) DeleteAccessGroup(ctx context.Context, actor activity.Actor, id 
 	})
 }
 
-// lockAccessGroup locks an access group of the organization against
-// member changes and deletion. Locks on groups come before locks on
-// documents. A grant insert only needs the group to exist, so FOR UPDATE
-// would make it wait for nothing.
-func (a *agent) lockAccessGroup(ctx context.Context, tx *sqlx.Tx, id xid.ID, organizationID string) error {
-	q, args := a.builder.Select("id").
+// checkAccessGroupExists returns nil if the organization has the access
+// group.
+func (a *agent) checkAccessGroupExists(ctx context.Context, tx *sqlx.Tx, id xid.ID, organizationID string) error {
+	q, args := a.builder.Select("1").
 		From("access_groups").
 		Where(sq.Eq{
 			"id":                 id,
 			"fk_organization_id": organizationID,
 		}).
-		Suffix("FOR NO KEY UPDATE").
 		MustSql()
 
-	var locked xid.ID
+	var n int
 
-	err := sqlx.GetContext(ctx, tx, &locked, q, args...)
+	err := sqlx.GetContext(ctx, tx, &n, q, args...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errutil.ErrNotFound
 	}
@@ -327,44 +327,7 @@ func (a *agent) lockAccessGroup(ctx context.Context, tx *sqlx.Tx, id xid.ID, org
 // checkGroupRemovable returns an error when an access group that keeps
 // only the given members would leave a document without an admin or a
 // maintainer. Another group counts only with members.
-func (a *agent) checkGroupRemovable(ctx context.Context, tx *sqlx.Tx, id xid.ID, organizationID string, keptIDs []string) error {
-	// replacing a document's rules locks its row too. So the checks below
-	// cannot race a replacement that removes the other admin or
-	// maintainer.
-	q, args := a.builder.Select("documents.id").
-		From("documents").
-		Join("document_group_grants ON document_group_grants.fk_document_id = documents.id").
-		Where(sq.Eq{
-			"document_group_grants.fk_group_id": id,
-			"documents.fk_organization_id":      organizationID,
-		}).
-		Where(sq.Or{
-			sq.Eq{"document_group_grants.role": access.RoleAdmin},
-			sq.Eq{"document_group_grants.maintainer": true},
-			a.builder.Select("1").
-				From("document_group_grant_maintainers").
-				Where("document_group_grant_maintainers.fk_document_id = document_group_grants.fk_document_id").
-				Where("document_group_grant_maintainers.fk_group_id = document_group_grants.fk_group_id").
-				Prefix("EXISTS (").
-				Suffix(")"),
-		}).
-		OrderBy("documents.id").
-		Suffix("FOR UPDATE OF documents").
-		MustSql()
-
-	var locked []xid.ID
-
-	if err := sqlx.SelectContext(ctx, tx, &locked, q, args...); err != nil {
-		return err
-	}
-
-	// the group is an admin or maintainer only of documents just locked,
-	// which are all in the organization. So the checks need no
-	// organization scope, and run only when there is something to check.
-	if len(locked) == 0 {
-		return nil
-	}
-
+func (a *agent) checkGroupRemovable(ctx context.Context, tx *sqlx.Tx, id xid.ID, keptIDs []string) error {
 	if len(keptIDs) == 0 {
 		if err := a.checkGroupLastAdmin(ctx, tx, id); err != nil {
 			return err
@@ -386,7 +349,7 @@ func (a *agent) checkGroupRemovable(ctx context.Context, tx *sqlx.Tx, id xid.ID,
 		leaving = append(leaving, sq.Eq{"g.maintainer": true})
 	}
 
-	q, args = a.builder.Select("1").
+	q, args := a.builder.Select("1").
 		From("document_group_grants g").
 		Where(sq.Eq{"g.fk_group_id": id}).
 		Where(leaving).

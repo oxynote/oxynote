@@ -51,6 +51,14 @@ var (
 	// ErrNameTooLong is returned when a document name holds more than
 	// MaxNameLength characters.
 	ErrNameTooLong = errutil.New(http.StatusBadRequest, "document.name_too_long", "document name cannot be longer than 200 characters")
+
+	// ErrParentChanged is returned when a document no longer has the parent
+	// it is moved from.
+	ErrParentChanged = errutil.New(http.StatusConflict, "document.parent_changed", "the document was moved meanwhile, try again")
+
+	// ErrInvalidParent is returned when a document would be moved under
+	// itself or its descendant.
+	ErrInvalidParent = errutil.New(http.StatusBadRequest, "document.invalid_parent", "document cannot be moved under itself or its descendant")
 )
 
 // DefaultBranch is the name of the default branch for a document.

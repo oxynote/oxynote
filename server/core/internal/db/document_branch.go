@@ -34,25 +34,6 @@ func (a *agent) insertDocumentBranch(ctx context.Context, tx *sqlx.Tx, doc docum
 	return err
 }
 
-// upsertDocumentBranch upserts the branch row for a document through the
-// given executor. Called inside the same transaction as UpdateDocument.
-func (a *agent) upsertDocumentBranch(ctx context.Context, ex sqlx.ExecerContext, doc document.Document) error {
-	q, args := a.builder.Insert("document_branches").
-		SetMap(documentBranchRow(doc)).
-		// "default" is intentionally omitted from the SET clause — it is
-		// set once at branch creation and must never change via upsert.
-		Suffix("ON CONFLICT (fk_document_id, branch_name) DO UPDATE SET " +
-			"document_name = excluded.document_name, icon = excluded.icon, " +
-			"content = excluded.content, raw_content = excluded.raw_content, " +
-			"protected = excluded.protected, updated_at = excluded.updated_at, " +
-			"fk_last_updated_by = excluded.fk_last_updated_by").
-		MustSql()
-
-	_, err := ex.ExecContext(ctx, q, args...)
-
-	return err
-}
-
 // InsertDocumentBranch inserts a branch row for an existing document. A
 // taken branch name surfaces as the duplicate-name unique violation —
 // swallowing it would hand the caller the pre-existing branch as if it were
@@ -358,7 +339,9 @@ func (a *agent) RecordDocumentBranchHistoryEntry(
 				"db.id":                        branchID,
 				"documents.fk_organization_id": organizationID,
 			}).
-			Suffix("FOR UPDATE OF db").
+			// a stronger lock would deadlock two transactions that each
+			// added a hook to the branch.
+			Suffix("FOR NO KEY UPDATE OF db").
 			MustSql()
 
 		var doc document.Document

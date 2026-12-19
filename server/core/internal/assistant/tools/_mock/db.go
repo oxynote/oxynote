@@ -31,9 +31,6 @@ var _ tools.DB = &DB{}
 //			BeginTxFunc: func(ctx context.Context) (sqlutil.Tx, error) {
 //				panic("mock out the BeginTx method")
 //			},
-//			CheckDocumentCycleFunc: func(ctx context.Context, id xid.ID, parentID xid.ID, organizationID string) (bool, error) {
-//				panic("mock out the CheckDocumentCycle method")
-//			},
 //			CheckOrganizationMemberFunc: func(ctx context.Context, organizationID string, userID string) (bool, error) {
 //				panic("mock out the CheckOrganizationMember method")
 //			},
@@ -85,7 +82,7 @@ var _ tools.DB = &DB{}
 //			InsertTagFunc: func(ctx context.Context, t tag.Tag) error {
 //				panic("mock out the InsertTag method")
 //			},
-//			UpdateDocumentParentIDFunc: func(ctx context.Context, actor activity.Actor, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
+//			UpdateDocumentParentIDFunc: func(ctx context.Context, actor activity.Actor, id xid.ID, fromID null.Value[xid.ID], toID null.Value[xid.ID], organizationID string) error {
 //				panic("mock out the UpdateDocumentParentID method")
 //			},
 //			UpdateTagFunc: func(ctx context.Context, t tag.Tag) error {
@@ -103,9 +100,6 @@ var _ tools.DB = &DB{}
 type DB struct {
 	// BeginTxFunc mocks the BeginTx method.
 	BeginTxFunc func(ctx context.Context) (sqlutil.Tx, error)
-
-	// CheckDocumentCycleFunc mocks the CheckDocumentCycle method.
-	CheckDocumentCycleFunc func(ctx context.Context, id xid.ID, parentID xid.ID, organizationID string) (bool, error)
 
 	// CheckOrganizationMemberFunc mocks the CheckOrganizationMember method.
 	CheckOrganizationMemberFunc func(ctx context.Context, organizationID string, userID string) (bool, error)
@@ -159,7 +153,7 @@ type DB struct {
 	InsertTagFunc func(ctx context.Context, t tag.Tag) error
 
 	// UpdateDocumentParentIDFunc mocks the UpdateDocumentParentID method.
-	UpdateDocumentParentIDFunc func(ctx context.Context, actor activity.Actor, id xid.ID, parentID null.Value[xid.ID], organizationID string) error
+	UpdateDocumentParentIDFunc func(ctx context.Context, actor activity.Actor, id xid.ID, fromID null.Value[xid.ID], toID null.Value[xid.ID], organizationID string) error
 
 	// UpdateTagFunc mocks the UpdateTag method.
 	UpdateTagFunc func(ctx context.Context, t tag.Tag) error
@@ -173,17 +167,6 @@ type DB struct {
 		BeginTx []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
-		}
-		// CheckDocumentCycle holds details about calls to the CheckDocumentCycle method.
-		CheckDocumentCycle []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// ID is the id argument value.
-			ID xid.ID
-			// ParentID is the parentID argument value.
-			ParentID xid.ID
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
 		}
 		// CheckOrganizationMember holds details about calls to the CheckOrganizationMember method.
 		CheckOrganizationMember []struct {
@@ -342,8 +325,10 @@ type DB struct {
 			Actor activity.Actor
 			// ID is the id argument value.
 			ID xid.ID
-			// ParentID is the parentID argument value.
-			ParentID null.Value[xid.ID]
+			// FromID is the fromID argument value.
+			FromID null.Value[xid.ID]
+			// ToID is the toID argument value.
+			ToID null.Value[xid.ID]
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
@@ -365,7 +350,6 @@ type DB struct {
 		}
 	}
 	lockBeginTx                               sync.RWMutex
-	lockCheckDocumentCycle                    sync.RWMutex
 	lockCheckOrganizationMember               sync.RWMutex
 	lockDeleteTag                             sync.RWMutex
 	lockFetchBranchTags                       sync.RWMutex
@@ -421,54 +405,6 @@ func (mock *DB) BeginTxCalls() []struct {
 	mock.lockBeginTx.RLock()
 	calls = mock.calls.BeginTx
 	mock.lockBeginTx.RUnlock()
-	return calls
-}
-
-// CheckDocumentCycle calls CheckDocumentCycleFunc.
-func (mock *DB) CheckDocumentCycle(ctx context.Context, id xid.ID, parentID xid.ID, organizationID string) (bool, error) {
-	callInfo := struct {
-		Ctx            context.Context
-		ID             xid.ID
-		ParentID       xid.ID
-		OrganizationID string
-	}{
-		Ctx:            ctx,
-		ID:             id,
-		ParentID:       parentID,
-		OrganizationID: organizationID,
-	}
-	mock.lockCheckDocumentCycle.Lock()
-	mock.calls.CheckDocumentCycle = append(mock.calls.CheckDocumentCycle, callInfo)
-	mock.lockCheckDocumentCycle.Unlock()
-	if mock.CheckDocumentCycleFunc == nil {
-		var (
-			bOut   bool
-			errOut error
-		)
-		return bOut, errOut
-	}
-	return mock.CheckDocumentCycleFunc(ctx, id, parentID, organizationID)
-}
-
-// CheckDocumentCycleCalls gets all the calls that were made to CheckDocumentCycle.
-// Check the length with:
-//
-//	len(mockedDB.CheckDocumentCycleCalls())
-func (mock *DB) CheckDocumentCycleCalls() []struct {
-	Ctx            context.Context
-	ID             xid.ID
-	ParentID       xid.ID
-	OrganizationID string
-} {
-	var calls []struct {
-		Ctx            context.Context
-		ID             xid.ID
-		ParentID       xid.ID
-		OrganizationID string
-	}
-	mock.lockCheckDocumentCycle.RLock()
-	calls = mock.calls.CheckDocumentCycle
-	mock.lockCheckDocumentCycle.RUnlock()
 	return calls
 }
 
@@ -1211,18 +1147,20 @@ func (mock *DB) InsertTagCalls() []struct {
 }
 
 // UpdateDocumentParentID calls UpdateDocumentParentIDFunc.
-func (mock *DB) UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, parentID null.Value[xid.ID], organizationID string) error {
+func (mock *DB) UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, fromID null.Value[xid.ID], toID null.Value[xid.ID], organizationID string) error {
 	callInfo := struct {
 		Ctx            context.Context
 		Actor          activity.Actor
 		ID             xid.ID
-		ParentID       null.Value[xid.ID]
+		FromID         null.Value[xid.ID]
+		ToID           null.Value[xid.ID]
 		OrganizationID string
 	}{
 		Ctx:            ctx,
 		Actor:          actor,
 		ID:             id,
-		ParentID:       parentID,
+		FromID:         fromID,
+		ToID:           toID,
 		OrganizationID: organizationID,
 	}
 	mock.lockUpdateDocumentParentID.Lock()
@@ -1234,7 +1172,7 @@ func (mock *DB) UpdateDocumentParentID(ctx context.Context, actor activity.Actor
 		)
 		return errOut
 	}
-	return mock.UpdateDocumentParentIDFunc(ctx, actor, id, parentID, organizationID)
+	return mock.UpdateDocumentParentIDFunc(ctx, actor, id, fromID, toID, organizationID)
 }
 
 // UpdateDocumentParentIDCalls gets all the calls that were made to UpdateDocumentParentID.
@@ -1245,14 +1183,16 @@ func (mock *DB) UpdateDocumentParentIDCalls() []struct {
 	Ctx            context.Context
 	Actor          activity.Actor
 	ID             xid.ID
-	ParentID       null.Value[xid.ID]
+	FromID         null.Value[xid.ID]
+	ToID           null.Value[xid.ID]
 	OrganizationID string
 } {
 	var calls []struct {
 		Ctx            context.Context
 		Actor          activity.Actor
 		ID             xid.ID
-		ParentID       null.Value[xid.ID]
+		FromID         null.Value[xid.ID]
+		ToID           null.Value[xid.ID]
 		OrganizationID string
 	}
 	mock.lockUpdateDocumentParentID.RLock()

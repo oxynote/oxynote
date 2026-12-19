@@ -502,9 +502,6 @@ CREATE TABLE public.documents (
 ALTER TABLE ONLY public.documents
     ADD CONSTRAINT documents_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY public.documents
-    ADD CONSTRAINT documents_sort_index_key UNIQUE NULLS NOT DISTINCT (fk_organization_id, fk_parent_id, sort_index) DEFERRABLE;
-
 CREATE INDEX documents_fk_created_by_idx ON public.documents USING btree (fk_created_by);
 
 CREATE INDEX documents_fk_last_updated_by_idx ON public.documents USING btree (fk_last_updated_by);

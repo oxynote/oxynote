@@ -24,7 +24,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
-	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
 	"github.com/oxynote/oxynote/server/core/pkg/logutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
@@ -35,15 +34,9 @@ import (
 // which RequireDocumentAccess stores on the request.
 const _contextKeyDocumentRole contextKey = iota
 
-var (
-	// ErrInvalidDocumentParent is returned when a document would be moved
-	// under itself or one of its own descendants.
-	ErrInvalidDocumentParent = errutil.New(http.StatusBadRequest, "document.invalid_parent", "document cannot be moved under itself or its descendant")
-
-	// ErrNoDocumentRole is returned when a request reaches a document
-	// route without RequireDocumentAccess.
-	ErrNoDocumentRole = errors.New("no document role on the request context")
-)
+// ErrNoDocumentRole is returned when a request reaches a document
+// route without RequireDocumentAccess.
+var ErrNoDocumentRole = errors.New("no document role on the request context")
 
 // contextKey keys the values this package stores on a request context.
 type contextKey int
@@ -472,15 +465,7 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tx, err := sqlutil.BeginTx[Tx](r.Context(), h.db)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
-
-	doc, err := tx.FetchDocument(r.Context(), data.ID, session.ActiveOrganizationID, documentCore.DefaultBranch)
+	doc, err := h.db.FetchDocument(r.Context(), data.ID, session.ActiveOrganizationID, documentCore.DefaultBranch)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -499,41 +484,33 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	changedParentID := doc.ParentID != data.ParentID
+	tx, err := sqlutil.BeginTx[Tx](r.Context(), h.db)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
 
-	if data.ParentID.Valid {
-		var cycle bool
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
 
-		cycle, err = tx.CheckDocumentCycle(r.Context(), doc.ID, data.ParentID.V, session.ActiveOrganizationID)
-		if err != nil {
-			httpserver.RespondError(h.log, w, err)
-			return
-		}
-
-		if cycle {
-			httpserver.RespondError(h.log, w, ErrInvalidDocumentParent)
-			return
-		}
+	// a reorder calls this too. It keeps the siblings read below from
+	// changing before their new order is written.
+	err = tx.UpdateDocumentParentID(
+		r.Context(),
+		activity.UserActor(session.UserID),
+		doc.ID,
+		doc.ParentID,
+		data.ParentID,
+		session.ActiveOrganizationID,
+	)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
 	}
 
 	tree, err := tx.FetchDocumentTreeByDocumentParentID(r.Context(), data.ParentID, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
-	}
-
-	if changedParentID {
-		if err = reparentDocument(r.Context(), tx, activity.UserActor(session.UserID), *doc, data.ParentID); err != nil {
-			httpserver.RespondError(h.log, w, err)
-			return
-		}
-
-		tree = append(tree, documentCore.Summary{
-			ID:           doc.ID,
-			DocumentName: doc.DocumentName,
-			Icon:         doc.Icon,
-			Protected:    doc.Protected,
-		})
 	}
 
 	// the roles are read after the move, because the document may now
@@ -564,6 +541,7 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 
 	h.NotifyTreeChange(session.ActiveOrganizationID)
 
+	changedParentID := doc.ParentID != data.ParentID
 	if changedParentID {
 		h.resetDocumentConnections(r.Context(), doc.ID, session.ActiveOrganizationID)
 
@@ -583,28 +561,6 @@ func (h *Handler) UpdateDocumentTree(w http.ResponseWriter, r *http.Request) {
 		swappedTree.Shown(roles),
 		http.StatusOK,
 	)
-}
-
-// reparentDocument takes the document out of its old parent's children
-// and gives it the new parent.
-func reparentDocument(ctx context.Context, tx Tx, actor activity.Actor, doc documentCore.Document, parentID null.Value[xid.ID]) error {
-	previousTree, err := tx.FetchDocumentTreeByDocumentParentID(ctx, doc.ParentID, doc.OrganizationID)
-	if err != nil {
-		return err
-	}
-
-	removedTree, err := previousTree.Remove(doc.ID)
-	if err != nil {
-		return err
-	}
-
-	if len(removedTree) != 1 {
-		if err = tx.UpdateDocumentTree(ctx, removedTree, doc.OrganizationID); err != nil {
-			return err
-		}
-	}
-
-	return tx.UpdateDocumentParentID(ctx, actor, doc.ID, parentID, doc.OrganizationID)
 }
 
 // FetchDocumentTree handles the retrieval of the document tree the caller
@@ -1418,10 +1374,6 @@ type DocumentsDBAgent interface {
 	// InsertDocument should insert the document.
 	InsertDocument(ctx context.Context, doc documentCore.Document) error
 
-	// CheckDocumentCycle should report whether making parentID the parent of id
-	// would create a cycle in the document tree.
-	CheckDocumentCycle(ctx context.Context, id, parentID xid.ID, organizationID string) (bool, error)
-
 	// FetchDocument should fetch a document joined against the given branch for the given id.
 	FetchDocument(ctx context.Context, id xid.ID, organizationID, branchName string) (*documentCore.Document, error)
 
@@ -1540,8 +1492,10 @@ type TreeDBAgent interface {
 	// UpdateDocumentTree should update the tree of the document childrens.
 	UpdateDocumentTree(ctx context.Context, ss documentCore.Summaries, organizationID string) error
 
-	// UpdateDocumentParentID should update the parent id of the document.
-	UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, parentID null.Value[xid.ID], organizationID string) error
+	// UpdateDocumentParentID should move the document from one parent to
+	// another, and refuse when it is no longer under the first. The tree
+	// should not change again until the transaction ends.
+	UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, fromID, toID null.Value[xid.ID], organizationID string) error
 }
 
 // MaintainersDBAgent is an interface that handles communication with the

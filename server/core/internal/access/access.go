@@ -83,10 +83,6 @@ var (
 	// inherit, since there is nothing to inherit from.
 	ErrTopLevelRules = errutil.New(http.StatusConflict, "document_access.top_level_rules", "a top-level document must keep its own rules")
 
-	// ErrRulesChanged is returned when the rules a moved document follows
-	// keep changing while the move copies them.
-	ErrRulesChanged = errutil.New(http.StatusConflict, "document_access.rules_changed", "the access rules changed during the move, try again")
-
 	// ErrInsufficientRole is returned when a member's role on a document
 	// is too low for an action.
 	ErrInsufficientRole = errutil.New(http.StatusForbidden, "document_access.insufficient_role", "your role on this document does not allow this")

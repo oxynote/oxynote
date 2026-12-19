@@ -11,6 +11,7 @@ import (
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/guregu/null/v5"
+	"github.com/jellydator/xync"
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
@@ -163,72 +164,6 @@ func Test_agent_insertDocumentBranch(t *testing.T) {
 			res, err := db.FetchDocumentByBranchID(t.Context(), exp.BranchID, exp.OrganizationID)
 			require.NoError(t, err)
 			testutil.AssertFilterEqual(t, exp, res)
-		})
-	}
-}
-
-func Test_agent_upsertDocumentBranch(t *testing.T) {
-	type tcase struct {
-		Document document.Document
-		Err      error
-	}
-
-	cc := map[string]func(*testing.T, *DB) tcase{
-		"Non-existent document": func(_ *testing.T, _ *DB) tcase {
-			return tcase{
-				Document: document.Document{
-					ID:             xid.New(),
-					OrganizationID: "non-existent-org-id",
-					Branch: document.Branch{
-						BranchID:   xid.New(),
-						BranchName: "feature-x",
-						CreatedAt:  timeutil.Now().Truncate(time.Second),
-						UpdatedAt:  timeutil.Now().Truncate(time.Second),
-					},
-				},
-				Err: assert.AnError,
-			}
-		},
-		"Successful insert of a new branch": func(t *testing.T, db *DB) tcase {
-			doc := prepDocuments(t, db, 1, nil)[0]
-			doc.BranchID = xid.New()
-			doc.BranchName = "feature-x"
-
-			return tcase{
-				Document: *doc,
-			}
-		},
-		"Successful update of an existing branch": func(t *testing.T, db *DB) tcase {
-			doc := prepDocuments(t, db, 1, nil)[0]
-			doc.DocumentName = "Updated Name"
-			doc.Icon = "updated-icon"
-			doc.RawContent = []byte("updated content")
-			doc.Protected = true
-			doc.UpdatedAt = timeutil.Now().Truncate(time.Second).Add(time.Hour)
-
-			return tcase{
-				Document: *doc,
-			}
-		},
-	}
-
-	for cn, cfn := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			db := prepTempDB(t)
-			c := cfn(t, db)
-
-			err := db.upsertDocumentBranch(t.Context(), db.sql, c.Document)
-			testutil.RequireEqualError(t, c.Err, err)
-
-			if err != nil {
-				return
-			}
-
-			res, err := db.FetchDocumentByBranchID(t.Context(), c.Document.BranchID, c.Document.OrganizationID)
-			require.NoError(t, err)
-			testutil.AssertFilterEqual(t, &c.Document, res)
 		})
 	}
 }
@@ -1538,7 +1473,9 @@ func Test_agent_RecordDocumentBranchHistoryEntry(t *testing.T) {
 	type tcase struct {
 		// Tx, when set, is the transaction the record runs in. It is
 		// committed afterwards.
-		Tx             *Tx
+		Tx *Tx
+		// OtherTx, when set, records the same branch at the same time.
+		OtherTx        *Tx
 		BranchID       xid.ID
 		OrganizationID string
 		By             null.String
@@ -1652,6 +1589,37 @@ func Test_agent_RecordDocumentBranchHistoryEntry(t *testing.T) {
 				Newest:         history.NewEntry(*doc, time.Time{}, null.String{}, history.NewHooks(*doc, hooks), false),
 			}
 		},
+		// each insert share-locks the branch row through its foreign key,
+		// before either transaction records.
+		"Two transactions that each added a hook": func(t *testing.T, db *DB) tcase {
+			doc, hooks := prepBranch(t, db, 1, nil)
+			txs := make([]*Tx, 2)
+
+			for i := range txs {
+				tx, err := sqlutil.BeginTx[*Tx](t.Context(), db)
+				require.NoError(t, err)
+
+				hk := hooks[0]
+				hk.ID = xid.New()
+				hk.CrossBranchID = xid.New()
+				hk.CreatedAt = hk.CreatedAt.Add(time.Duration(i+1) * time.Second)
+
+				require.NoError(t, tx.InsertDocumentHook(t.Context(), hk))
+
+				txs[i] = tx
+
+				hooks = append(hooks, hk)
+			}
+
+			return tcase{
+				Tx:             txs[0],
+				OtherTx:        txs[1],
+				BranchID:       doc.BranchID,
+				OrganizationID: doc.OrganizationID,
+				Rows:           1,
+				Newest:         history.NewEntry(*doc, time.Time{}, null.String{}, history.NewHooks(*doc, hooks), false),
+			}
+		},
 	}
 
 	for cn, cfn := range cc {
@@ -1663,6 +1631,11 @@ func Test_agent_RecordDocumentBranchHistoryEntry(t *testing.T) {
 
 			record := db.RecordDocumentBranchHistoryEntry
 
+			// deferred first so it runs last: the other record may wait
+			// for Tx to roll back.
+			supv := xync.NewSupervisor()
+			defer supv.Wait()
+
 			if c.Tx != nil {
 				defer c.Tx.Rollback() //nolint:errcheck // error provides no meaningful info
 
@@ -1670,6 +1643,19 @@ func Test_agent_RecordDocumentBranchHistoryEntry(t *testing.T) {
 			}
 
 			before := timeutil.Now().Truncate(time.Microsecond)
+
+			var otherErr error
+
+			if c.OtherTx != nil {
+				defer c.OtherTx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+				supv.Go(func(ctx context.Context) {
+					_, otherErr = c.OtherTx.RecordDocumentBranchHistoryEntry(ctx, c.BranchID, c.OrganizationID, c.By, c.Boundary)
+					if otherErr == nil {
+						otherErr = c.OtherTx.Commit()
+					}
+				})
+			}
 
 			id, err := record(t.Context(), c.BranchID, c.OrganizationID, c.By, c.Boundary)
 			testutil.RequireEqualError(t, c.Err, err)
@@ -1681,6 +1667,9 @@ func Test_agent_RecordDocumentBranchHistoryEntry(t *testing.T) {
 			if c.Tx != nil {
 				require.NoError(t, c.Tx.Commit())
 			}
+
+			supv.Wait()
+			require.NoError(t, otherErr)
 
 			assert.Equal(t, c.Rows, countHistoryEntries(t, db, c.BranchID))
 
