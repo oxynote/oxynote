@@ -271,9 +271,7 @@ func Test_confirming_InvokableRun(t *testing.T) {
 			// the gate.
 			assert.Empty(t, db.FetchDocumentBranchesCalls())
 			assert.Empty(t, db.FetchDataSourceCalls())
-			assert.Empty(t, tx.UpdateDocumentParentIDCalls())
 			assert.Len(t, db.BeginTxCalls(), c.BeginTxCalls)
-			assert.Empty(t, tx.DeleteDocumentCalls())
 
 			if c.Interrupted || c.Rejected != "" {
 				return

@@ -2,7 +2,6 @@ package db
 
 import (
 	"context"
-	"database/sql"
 	"maps"
 	"slices"
 
@@ -303,7 +302,7 @@ func (a *agent) FetchSubtreeAccess(ctx context.Context, id xid.ID, organizationI
 			JOIN subtree s ON d.fk_parent_id = s.id
 			WHERE d.fk_organization_id = $2
 		)
-		SELECT id, fk_created_by, everyone_access IS NOT NULL FROM subtree`
+		SELECT id, fk_created_by, everyone_access FROM subtree`
 
 	rows, err := a.sql.QueryContext(ctx, q, id, organizationID)
 	if err != nil {
@@ -313,26 +312,29 @@ func (a *agent) FetchSubtreeAccess(ctx context.Context, id xid.ID, organizationI
 	defer rows.Close() //nolint:errcheck // rows.Err reports what went wrong
 
 	var (
-		res       access.Subtree
-		sourceIDs []xid.ID
+		creatorIDs []null.String
+		owned      []access.Rules
+		ownerIDs   []xid.ID
 	)
 
 	for rows.Next() {
 		var (
 			docID     xid.ID
 			createdBy null.String
-			ownsRules bool
+			everyone  null.String
 		)
 
-		if err = rows.Scan(&docID, &createdBy, &ownsRules); err != nil {
+		if err = rows.Scan(&docID, &createdBy, &everyone); err != nil {
 			// NOCOV: the select lists the columns in this order.
 			return access.Subtree{}, err
 		}
 
-		res.CreatorIDs = append(res.CreatorIDs, createdBy)
+		creatorIDs = append(creatorIDs, createdBy)
 
-		if docID == id || ownsRules {
-			sourceIDs = append(sourceIDs, docID)
+		// the document itself may inherit, so its rules are read below.
+		if docID != id && everyone.Valid {
+			owned = append(owned, access.Rules{SourceDocumentID: docID, Everyone: access.Role(everyone.String)})
+			ownerIDs = append(ownerIDs, docID)
 		}
 	}
 
@@ -341,24 +343,25 @@ func (a *agent) FetchSubtreeAccess(ctx context.Context, id xid.ID, organizationI
 		return access.Subtree{}, err
 	}
 
-	if len(res.CreatorIDs) == 0 {
-		return access.Subtree{}, sql.ErrNoRows
+	rules, err := a.FetchDocumentRules(ctx, id, organizationID)
+	if err != nil {
+		return access.Subtree{}, err
 	}
 
-	for _, sourceID := range sourceIDs {
-		var rules access.Rules
-
-		rules, err = a.FetchDocumentRules(ctx, sourceID, organizationID)
-		if err != nil {
-			// NOCOV: the walk has just read these documents, so only a
-			// concurrent change or a lost connection fails here.
-			return access.Subtree{}, err
-		}
-
-		res.Rules = append(res.Rules, rules)
+	grants, err := a.fetchDocumentGrants(ctx, a.sql, ownerIDs, organizationID)
+	if err != nil {
+		// NOCOV: only a lost connection fails right after the other reads.
+		return access.Subtree{}, err
 	}
 
-	return res, nil
+	for i := range owned {
+		owned[i].Grants = grants[owned[i].SourceDocumentID]
+	}
+
+	return access.Subtree{
+		CreatorIDs: creatorIDs,
+		Rules:      append([]access.Rules{rules}, owned...),
+	}, nil
 }
 
 // FetchInheritingDocumentIDs retrieves the IDs of a document and of every

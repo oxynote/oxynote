@@ -7,6 +7,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/manager"
@@ -24,6 +25,9 @@ var _ DocumentManager = &DocumentManagerMock{}
 //
 //		// make and configure a mocked DocumentManager
 //		mockedDocumentManager := &DocumentManagerMock{
+//			BindAccessChangeFunc: func(fn func(ctx context.Context, organizationID string, documentID xid.ID))  {
+//				panic("mock out the BindAccessChange method")
+//			},
 //			BindTagTreeChangeFunc: func(fn func(organizationID string))  {
 //				panic("mock out the BindTagTreeChange method")
 //			},
@@ -33,11 +37,17 @@ var _ DocumentManager = &DocumentManagerMock{}
 //			CreateDocumentFunc: func(ctx context.Context, actor activity.Actor, doc document.Document) error {
 //				panic("mock out the CreateDocument method")
 //			},
+//			DeleteDocumentFunc: func(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) error {
+//				panic("mock out the DeleteDocument method")
+//			},
 //			DuplicateDocumentFunc: func(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) (document.Document, error) {
 //				panic("mock out the DuplicateDocument method")
 //			},
 //			ImportDocumentsFunc: func(ctx context.Context, actor activity.Actor, organizationID string, inp manager.ImportInput) (markdown.Import, error) {
 //				panic("mock out the ImportDocuments method")
+//			},
+//			MoveDocumentFunc: func(ctx context.Context, actor activity.Actor, doc document.Document, parentID null.Value[xid.ID], sortIndex null.Value[int]) error {
+//				panic("mock out the MoveDocument method")
 //			},
 //		}
 //
@@ -46,6 +56,9 @@ var _ DocumentManager = &DocumentManagerMock{}
 //
 //	}
 type DocumentManagerMock struct {
+	// BindAccessChangeFunc mocks the BindAccessChange method.
+	BindAccessChangeFunc func(fn func(ctx context.Context, organizationID string, documentID xid.ID))
+
 	// BindTagTreeChangeFunc mocks the BindTagTreeChange method.
 	BindTagTreeChangeFunc func(fn func(organizationID string))
 
@@ -55,14 +68,25 @@ type DocumentManagerMock struct {
 	// CreateDocumentFunc mocks the CreateDocument method.
 	CreateDocumentFunc func(ctx context.Context, actor activity.Actor, doc document.Document) error
 
+	// DeleteDocumentFunc mocks the DeleteDocument method.
+	DeleteDocumentFunc func(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) error
+
 	// DuplicateDocumentFunc mocks the DuplicateDocument method.
 	DuplicateDocumentFunc func(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) (document.Document, error)
 
 	// ImportDocumentsFunc mocks the ImportDocuments method.
 	ImportDocumentsFunc func(ctx context.Context, actor activity.Actor, organizationID string, inp manager.ImportInput) (markdown.Import, error)
 
+	// MoveDocumentFunc mocks the MoveDocument method.
+	MoveDocumentFunc func(ctx context.Context, actor activity.Actor, doc document.Document, parentID null.Value[xid.ID], sortIndex null.Value[int]) error
+
 	// calls tracks calls to the methods.
 	calls struct {
+		// BindAccessChange holds details about calls to the BindAccessChange method.
+		BindAccessChange []struct {
+			// Fn is the fn argument value.
+			Fn func(ctx context.Context, organizationID string, documentID xid.ID)
+		}
 		// BindTagTreeChange holds details about calls to the BindTagTreeChange method.
 		BindTagTreeChange []struct {
 			// Fn is the fn argument value.
@@ -81,6 +105,17 @@ type DocumentManagerMock struct {
 			Actor activity.Actor
 			// Doc is the doc argument value.
 			Doc document.Document
+		}
+		// DeleteDocument holds details about calls to the DeleteDocument method.
+		DeleteDocument []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor activity.Actor
+			// ID is the id argument value.
+			ID xid.ID
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
 		}
 		// DuplicateDocument holds details about calls to the DuplicateDocument method.
 		DuplicateDocument []struct {
@@ -104,12 +139,60 @@ type DocumentManagerMock struct {
 			// Inp is the inp argument value.
 			Inp manager.ImportInput
 		}
+		// MoveDocument holds details about calls to the MoveDocument method.
+		MoveDocument []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor activity.Actor
+			// Doc is the doc argument value.
+			Doc document.Document
+			// ParentID is the parentID argument value.
+			ParentID null.Value[xid.ID]
+			// SortIndex is the sortIndex argument value.
+			SortIndex null.Value[int]
+		}
 	}
+	lockBindAccessChange  sync.RWMutex
 	lockBindTagTreeChange sync.RWMutex
 	lockBindTreeChange    sync.RWMutex
 	lockCreateDocument    sync.RWMutex
+	lockDeleteDocument    sync.RWMutex
 	lockDuplicateDocument sync.RWMutex
 	lockImportDocuments   sync.RWMutex
+	lockMoveDocument      sync.RWMutex
+}
+
+// BindAccessChange calls BindAccessChangeFunc.
+func (mock *DocumentManagerMock) BindAccessChange(fn func(ctx context.Context, organizationID string, documentID xid.ID)) {
+	callInfo := struct {
+		Fn func(ctx context.Context, organizationID string, documentID xid.ID)
+	}{
+		Fn: fn,
+	}
+	mock.lockBindAccessChange.Lock()
+	mock.calls.BindAccessChange = append(mock.calls.BindAccessChange, callInfo)
+	mock.lockBindAccessChange.Unlock()
+	if mock.BindAccessChangeFunc == nil {
+		return
+	}
+	mock.BindAccessChangeFunc(fn)
+}
+
+// BindAccessChangeCalls gets all the calls that were made to BindAccessChange.
+// Check the length with:
+//
+//	len(mockedDocumentManager.BindAccessChangeCalls())
+func (mock *DocumentManagerMock) BindAccessChangeCalls() []struct {
+	Fn func(ctx context.Context, organizationID string, documentID xid.ID)
+} {
+	var calls []struct {
+		Fn func(ctx context.Context, organizationID string, documentID xid.ID)
+	}
+	mock.lockBindAccessChange.RLock()
+	calls = mock.calls.BindAccessChange
+	mock.lockBindAccessChange.RUnlock()
+	return calls
 }
 
 // BindTagTreeChange calls BindTagTreeChangeFunc.
@@ -219,6 +302,53 @@ func (mock *DocumentManagerMock) CreateDocumentCalls() []struct {
 	return calls
 }
 
+// DeleteDocument calls DeleteDocumentFunc.
+func (mock *DocumentManagerMock) DeleteDocument(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) error {
+	callInfo := struct {
+		Ctx            context.Context
+		Actor          activity.Actor
+		ID             xid.ID
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		Actor:          actor,
+		ID:             id,
+		OrganizationID: organizationID,
+	}
+	mock.lockDeleteDocument.Lock()
+	mock.calls.DeleteDocument = append(mock.calls.DeleteDocument, callInfo)
+	mock.lockDeleteDocument.Unlock()
+	if mock.DeleteDocumentFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.DeleteDocumentFunc(ctx, actor, id, organizationID)
+}
+
+// DeleteDocumentCalls gets all the calls that were made to DeleteDocument.
+// Check the length with:
+//
+//	len(mockedDocumentManager.DeleteDocumentCalls())
+func (mock *DocumentManagerMock) DeleteDocumentCalls() []struct {
+	Ctx            context.Context
+	Actor          activity.Actor
+	ID             xid.ID
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		Actor          activity.Actor
+		ID             xid.ID
+		OrganizationID string
+	}
+	mock.lockDeleteDocument.RLock()
+	calls = mock.calls.DeleteDocument
+	mock.lockDeleteDocument.RUnlock()
+	return calls
+}
+
 // DuplicateDocument calls DuplicateDocumentFunc.
 func (mock *DocumentManagerMock) DuplicateDocument(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) (document.Document, error) {
 	callInfo := struct {
@@ -312,5 +442,56 @@ func (mock *DocumentManagerMock) ImportDocumentsCalls() []struct {
 	mock.lockImportDocuments.RLock()
 	calls = mock.calls.ImportDocuments
 	mock.lockImportDocuments.RUnlock()
+	return calls
+}
+
+// MoveDocument calls MoveDocumentFunc.
+func (mock *DocumentManagerMock) MoveDocument(ctx context.Context, actor activity.Actor, doc document.Document, parentID null.Value[xid.ID], sortIndex null.Value[int]) error {
+	callInfo := struct {
+		Ctx       context.Context
+		Actor     activity.Actor
+		Doc       document.Document
+		ParentID  null.Value[xid.ID]
+		SortIndex null.Value[int]
+	}{
+		Ctx:       ctx,
+		Actor:     actor,
+		Doc:       doc,
+		ParentID:  parentID,
+		SortIndex: sortIndex,
+	}
+	mock.lockMoveDocument.Lock()
+	mock.calls.MoveDocument = append(mock.calls.MoveDocument, callInfo)
+	mock.lockMoveDocument.Unlock()
+	if mock.MoveDocumentFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.MoveDocumentFunc(ctx, actor, doc, parentID, sortIndex)
+}
+
+// MoveDocumentCalls gets all the calls that were made to MoveDocument.
+// Check the length with:
+//
+//	len(mockedDocumentManager.MoveDocumentCalls())
+func (mock *DocumentManagerMock) MoveDocumentCalls() []struct {
+	Ctx       context.Context
+	Actor     activity.Actor
+	Doc       document.Document
+	ParentID  null.Value[xid.ID]
+	SortIndex null.Value[int]
+} {
+	var calls []struct {
+		Ctx       context.Context
+		Actor     activity.Actor
+		Doc       document.Document
+		ParentID  null.Value[xid.ID]
+		SortIndex null.Value[int]
+	}
+	mock.lockMoveDocument.RLock()
+	calls = mock.calls.MoveDocument
+	mock.lockMoveDocument.RUnlock()
 	return calls
 }

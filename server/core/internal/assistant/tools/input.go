@@ -24,7 +24,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
-	"github.com/oxynote/oxynote/server/core/pkg/logutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
 )
@@ -98,11 +97,8 @@ type Deps struct {
 	// search is the full-text index behind search_documents.
 	search Searcher
 
-	// documentMan creates documents.
+	// documentMan creates, moves and deletes documents.
 	documentMan DocumentManager
-
-	// searchQueue queues the search jobs of document deletes.
-	searchQueue SearchQueue
 
 	// runners hands out the runner a data-source tool reads through.
 	runners DataSourceRunners
@@ -124,20 +120,13 @@ type Deps struct {
 	// rename/set-icon ops that must propagate to connected editors.
 	applier EditApplier
 
-	// realtime drops the editor connections a move changes the role of.
-	realtime ConnectionResetter
-
-	// tree notifies tree-change subscribers after the assistant
-	// mutates the document tree.
+	// tree notifies tree-change subscribers after the assistant renames
+	// a document.
 	tree TreeNotifier
 
 	// tags notifies tag-tree subscribers after the assistant changes
 	// a tag or what carries it.
 	tags TagNotifier
-
-	// documentAccess notifies the clients of a moved document that its
-	// access changed.
-	documentAccess AccessNotifier
 
 	// offload retrieves results parked outside the conversation.
 	offload OffloadReader
@@ -159,17 +148,14 @@ func NewDeps(
 	db DB,
 	searcher Searcher,
 	documentMan DocumentManager,
-	searchQueue SearchQueue,
 	runners DataSourceRunners,
 	githubMan *github.Manager,
 	webchangeClient *webchange.Client,
 	hookMan HookManager,
 	variableMan VariableManager,
 	applier EditApplier,
-	realtime ConnectionResetter,
 	tree TreeNotifier,
 	tags TagNotifier,
-	documentAccess AccessNotifier,
 	offload OffloadReader,
 	bases BaseStore,
 	orgID string,
@@ -184,17 +170,14 @@ func NewDeps(
 		db:              db,
 		search:          searcher,
 		documentMan:     documentMan,
-		searchQueue:     searchQueue,
 		runners:         runners,
 		githubMan:       githubMan,
 		webchangeClient: webchangeClient,
 		hookMan:         hookMan,
 		variableMan:     variableMan,
 		applier:         applier,
-		realtime:        realtime,
 		tree:            tree,
 		tags:            tags,
-		documentAccess:  documentAccess,
 		offload:         offload,
 		bases:           bases,
 		orgID:           orgID,
@@ -418,33 +401,34 @@ func (i *input) AllowsDocumentMoving(doc *document.Document, parentID null.Value
 
 	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
 
-	return i.checkMoving(tx, doc, parentID)
-}
-
-// checkMoving runs the access check of a move in tx, and words a refusal for
-// the model.
-func (i *input) checkMoving(tx Tx, doc *document.Document, parentID null.Value[xid.ID]) error {
-	err := access.AllowsDocumentMoving(i.ctx, tx, i.UserID(), i.orgID, doc.ID, doc.ParentID, parentID)
+	err = access.AllowsDocumentMoving(i.ctx, tx, i.UserID(), i.orgID, doc.ID, doc.ParentID, parentID)
 	if err != nil {
-		newParent := parentID.Valid && parentID != doc.ParentID
-
-		switch {
-		case errutil.IsNotFound(err) && newParent:
-			return fmt.Errorf("document %s or new parent %s: %w", doc.ID, parentID.V, ErrUnknownDocument)
-		case errutil.IsNotFound(err):
-			return ErrUnknownDocument
-		case !errors.Is(err, access.ErrInsufficientRole):
-			return err
-		case newParent:
-			return fmt.Errorf("moving a document needs the admin role on it and the editor role on its new parent: %w; ask their admins for them", err)
-		case parentID == doc.ParentID:
-			return fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", doc.ID, err)
-		default:
-			return fmt.Errorf("moving a document to the top level needs the admin role on it: %w; ask one of its admins for it", err)
-		}
+		return movingErr(doc, parentID, err)
 	}
 
 	return nil
+}
+
+// movingErr words the error of a refused move for the model.
+func movingErr(doc *document.Document, parentID null.Value[xid.ID], err error) error {
+	newParent := parentID.Valid && parentID != doc.ParentID
+
+	switch {
+	case errors.Is(err, document.ErrInvalidParent):
+		return _errCyclicParent
+	case errutil.IsNotFound(err) && newParent:
+		return fmt.Errorf("document %s or new parent %s: %w", doc.ID, parentID.V, ErrUnknownDocument)
+	case errutil.IsNotFound(err):
+		return ErrUnknownDocument
+	case !errors.Is(err, access.ErrInsufficientRole):
+		return err
+	case newParent:
+		return fmt.Errorf("moving a document needs the admin role on it and the editor role on its new parent: %w; ask their admins for them", err)
+	case parentID == doc.ParentID:
+		return fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", doc.ID, err)
+	default:
+		return fmt.Errorf("moving a document to the top level needs the admin role on it: %w; ask one of its admins for it", err)
+	}
 }
 
 // AllowsDocumentDeleting checks that the user may delete the document together
@@ -457,26 +441,23 @@ func (i *input) AllowsDocumentDeleting(documentID xid.ID) error {
 
 	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
 
-	return i.checkDeleting(tx, documentID)
-}
-
-// checkDeleting runs the access check of a delete in tx, and words a refusal
-// for the model.
-func (i *input) checkDeleting(tx Tx, documentID xid.ID) error {
-	err := access.AllowsDocumentDeleting(i.ctx, tx, i.UserID(), i.orgID, documentID)
-	if err != nil {
-		if errutil.IsNotFound(err) {
-			return ErrUnknownDocument
-		}
-
-		if errors.Is(err, access.ErrRestrictedSubtree) {
-			return fmt.Errorf("%w; ask one of them or an owner to delete it", err)
-		}
-
-		return err
+	if err = access.AllowsDocumentDeleting(i.ctx, tx, i.UserID(), i.orgID, documentID); err != nil {
+		return deletingErr(err)
 	}
 
 	return nil
+}
+
+// deletingErr words the error of a refused delete for the model.
+func deletingErr(err error) error {
+	switch {
+	case errutil.IsNotFound(err):
+		return ErrUnknownDocument
+	case errors.Is(err, access.ErrRestrictedSubtree):
+		return fmt.Errorf("%w; ask one of them or an owner to delete it", err)
+	default:
+		return err
+	}
 }
 
 // AllowsResourceManaging checks that the user owns the organisation or manages
@@ -791,9 +772,8 @@ func (i *input) CreateDocument(doc document.Document) error {
 	return nil
 }
 
-// DeleteDocument removes the document and its subtree, and queues their
-// search removal in the same transaction, since nothing else knows the
-// ids after the commit.
+// DeleteDocument removes the document and everything below it, and words a
+// refusal for the model.
 func (i *input) DeleteDocument(id xid.ID) error {
 	// the lookup tells a branch id given by mistake apart from an unknown
 	// document, which the delete alone cannot.
@@ -801,100 +781,25 @@ func (i *input) DeleteDocument(id xid.ID) error {
 		return err
 	}
 
-	tx, err := sqlutil.BeginTx[Tx](i.ctx, i.db)
-	if err != nil {
-		return err
+	if err := i.documentMan.DeleteDocument(i.ctx, i.actor, id, i.orgID); err != nil {
+		return deletingErr(err)
 	}
-
-	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
-
-	if err = i.checkDeleting(tx, id); err != nil {
-		return err
-	}
-
-	ids, err := tx.DeleteDocument(i.ctx, id, i.orgID)
-	if err != nil {
-		return err
-	}
-
-	for _, id := range ids {
-		if err := i.searchQueue.Enqueue(i.ctx, tx, search.DocumentScope(i.orgID, id)); err != nil {
-			return fmt.Errorf("enqueuing search job: %w", err)
-		}
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("committing: %w", err)
-	}
-
-	i.notifyTreeChange()
 
 	return nil
 }
 
-// MoveDocument re-parents the document. It refuses a move the user may
-// not make, a missing parent and a parent inside the document's own
-// subtree.
+// MoveDocument puts the document last under the parent, and words a refusal
+// for the model.
 func (i *input) MoveDocument(doc *document.Document, parentID null.Value[xid.ID]) error {
-	tx, err := sqlutil.BeginTx[Tx](i.ctx, i.db)
-	if err != nil {
-		return err
+	if err := i.documentMan.MoveDocument(i.ctx, i.actor, *doc, parentID, null.Value[int]{}); err != nil {
+		return movingErr(doc, parentID, err)
 	}
 
-	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
-
-	if err = i.checkMoving(tx, doc, parentID); err != nil {
-		return err
-	}
-
-	if err = tx.UpdateDocumentParentID(i.ctx, i.actor, doc.ID, doc.ParentID, parentID, i.orgID); err != nil {
-		if errors.Is(err, document.ErrInvalidParent) {
-			return _errCyclicParent
-		}
-
-		return fmt.Errorf("updating parent: %w", err)
-	}
-
-	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("committing: %w", err)
-	}
-
-	// a tag lists each tagged document with its subtree, filtered by
-	// roles the move may change. A document that inherits takes its new
-	// parent's rules.
-	if doc.ParentID != parentID {
-		// the move can change the rules the document and its subtree
-		// follow, so a role read before it no longer holds.
-		i.roles = nil
-
-		i.notifyTagTreeChange()
-		i.resetConnections(doc.ID)
-
-		if i.documentAccess != nil {
-			i.documentAccess.NotifyDocumentAccessChange(i.ctx, i.orgID, doc.ID)
-		}
-	}
-
-	i.notifyTreeChange()
+	// the move can change the rules the document and its subtree follow, so
+	// a role read before it no longer holds.
+	i.roles = nil
 
 	return nil
-}
-
-// resetConnections drops the connections to a moved document and to every
-// document that follows its rules, so each one learns its new role. The
-// move has landed, so a failure is only logged.
-func (i *input) resetConnections(documentID xid.ID) {
-	ctx := context.WithoutCancel(i.ctx)
-
-	ids, err := i.db.FetchInheritingDocumentIDs(ctx, documentID, i.orgID)
-	if err != nil {
-		logutil.Critical(i.log, err).Error("cannot fetch the documents whose connections to reset")
-		return
-	}
-
-	if err = i.realtime.ResetConnections(ctx, ids, nil); err != nil {
-		logutil.Critical(i.log, err).Error("cannot reset document connections")
-	}
 }
 
 // RenameDocument sets the document's name and icon through the realtime
@@ -1702,10 +1607,6 @@ type DocumentDB interface {
 	// FetchDocumentByBranchID should return the document the branch id
 	// names, on that branch. Used for every branch-targeted call.
 	FetchDocumentByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error)
-
-	// FetchInheritingDocumentIDs should retrieve the IDs of a document
-	// and of every document below it that follows the same rules.
-	FetchInheritingDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
 }
 
 // DataSourceDB is the organisation's data sources as the tools look
@@ -1774,33 +1675,32 @@ type HookDB interface {
 	FetchDocumentHook(ctx context.Context, id xid.ID, organizationID string) (*hook.Hook, error)
 }
 
-// Tx is the transactional half of DB, so a tool whose write spans
-// tables can commit or abandon all of it at once.
+// Tx is the transaction an access check locks the organization in.
 //
 //go:generate ../../../scripts/codegen/mock -t internal Tx tx
 type Tx interface {
 	access.Tx
-	DocumentTx
 }
 
-// DocumentTx moves and deletes documents.
-type DocumentTx interface {
-	// UpdateDocumentParentID should move a document from one parent to
-	// another, and refuse when it is no longer under the first.
-	UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, fromID, toID null.Value[xid.ID], organizationID string) error
-
-	// DeleteDocument should remove a document and report the ids of the
-	// document and of every cascade-deleted descendant. Used by
-	// delete_document.
-	DeleteDocument(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
-}
-
-// DocumentManager creates documents and announces them.
+// DocumentManager creates, moves and deletes documents and announces it.
 //
 //go:generate ../../../scripts/codegen/mock -t internal DocumentManager document_manager
 type DocumentManager interface {
 	// CreateDocument should store a new document first among its siblings.
 	CreateDocument(ctx context.Context, actor activity.Actor, doc document.Document) error
+
+	// MoveDocument should put a document under a parent. Without a sort
+	// index it should go last under a new one.
+	MoveDocument(
+		ctx context.Context,
+		actor activity.Actor,
+		doc document.Document,
+		parentID null.Value[xid.ID],
+		sortIndex null.Value[int],
+	) error
+
+	// DeleteDocument should remove a document with everything below it.
+	DeleteDocument(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) error
 }
 
 // HookManager runs hook writes.
@@ -1822,15 +1722,6 @@ type HookManager interface {
 	// ResetHook should reset the document's hook, credited to the actor,
 	// and return the stored hook.
 	ResetHook(ctx context.Context, id, documentID xid.ID, organizationID string, actor activity.Actor) (*hook.Hook, error)
-}
-
-// SearchQueue queues search jobs.
-//
-//go:generate ../../../scripts/codegen/mock -t internal SearchQueue search_queue
-type SearchQueue interface {
-	// Enqueue should queue the job on the transaction, to run once it
-	// commits.
-	Enqueue(ctx context.Context, tx sqlutil.Tx, j search.Job) error
 }
 
 // VariableManager runs the variable reads and writes and announces the
@@ -1883,16 +1774,6 @@ type Searcher interface {
 	SearchDocumentBlocks(ctx context.Context, organizationID, query string, df search.DocumentFilter, limit int) ([]search.Block, error)
 }
 
-// ConnectionResetter drops the editor connections of documents. The
-// realtime client satisfies it.
-//
-//go:generate ../../../scripts/codegen/mock -t both ConnectionResetter connection_resetter
-type ConnectionResetter interface {
-	// ResetConnections should drop every connection to the given
-	// documents and every connection of the given users.
-	ResetConnections(ctx context.Context, documentIDs []xid.ID, userIDs []string) error
-}
-
 // TreeNotifier tells connected clients to refresh the document tree.
 //
 //go:generate ../../../scripts/codegen/mock -t internal TreeNotifier tree_notifier
@@ -1901,17 +1782,6 @@ type TreeNotifier interface {
 	// of organizationID changed. Implementations must be safe to call
 	// concurrently.
 	NotifyTreeChange(organizationID string)
-}
-
-// AccessNotifier tells connected clients to refetch the access
-// of documents.
-//
-//go:generate ../../../scripts/codegen/mock -t internal AccessNotifier access_notifier
-type AccessNotifier interface {
-	// NotifyDocumentAccessChange should tell the clients of each document,
-	// and of every document that inherits its rules, that its access
-	// changed.
-	NotifyDocumentAccessChange(ctx context.Context, organizationID string, documentIDs ...xid.ID)
 }
 
 // TagNotifier tells connected clients to refresh the tag tree and a

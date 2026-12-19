@@ -70,22 +70,104 @@ func Test_Handler_BindDocumentAccessChange(t *testing.T) {
 	assert.False(t, pubs[0].Filter(hidden, "topic"))
 }
 
+func Test_Handler_AnnounceDocumentAccessChange(t *testing.T) {
+	t.Parallel()
+
+	ids := []xid.ID{_documentID, xid.New()}
+
+	cc := map[string]struct {
+		FetchErr  error
+		ResetErr  error
+		Resets    int
+		Published []xid.ID
+		Log       string
+	}{
+		"Error returned by DB.FetchInheritingDocumentIDs": {
+			FetchErr: assert.AnError,
+			Log:      "cannot fetch the documents whose access changed",
+		},
+		"Error returned by ConnectionResetter.ResetConnections": {
+			ResetErr:  assert.AnError,
+			Resets:    1,
+			Published: ids,
+			Log:       "cannot reset document connections",
+		},
+		"Successful announcement": {
+			Resets:    1,
+			Published: ids,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				buf       bytes.Buffer
+				published []xid.ID
+			)
+
+			db := &DBMock{
+				FetchInheritingDocumentIDsFunc: func(context.Context, xid.ID, string) ([]xid.ID, error) {
+					return ids, c.FetchErr
+				},
+			}
+			realtime := &ConnectionResetterMock{
+				ResetConnectionsFunc: func(context.Context, []xid.ID, []string) error { return c.ResetErr },
+			}
+
+			hdl := &Handler{log: slog.New(slog.NewTextHandler(&buf, nil)), db: db, realtime: realtime}
+			hdl.documentAccess.changeCallback = func(ctx context.Context, orgID string, documentID xid.ID) {
+				assert.NoError(t, ctx.Err())
+				assert.Equal(t, "org1", orgID)
+
+				published = append(published, documentID)
+			}
+
+			// the request is gone, but the change is still announced.
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+
+			hdl.AnnounceDocumentAccessChange(ctx, "org1", _documentID)
+
+			fetches := db.FetchInheritingDocumentIDsCalls()
+			require.Len(t, fetches, 1)
+			assert.NoError(t, fetches[0].Ctx.Err())
+			assert.Equal(t, _documentID, fetches[0].ID)
+			assert.Equal(t, "org1", fetches[0].OrganizationID)
+
+			resets := realtime.ResetConnectionsCalls()
+			require.Len(t, resets, c.Resets)
+
+			for _, r := range resets {
+				assert.NoError(t, r.Ctx.Err())
+				assert.Equal(t, ids, r.DocumentIDs)
+				assert.Empty(t, r.UserIDs)
+			}
+
+			assert.Equal(t, c.Published, published)
+
+			if c.Log == "" {
+				assert.Empty(t, buf.String())
+				return
+			}
+
+			assert.Contains(t, buf.String(), c.Log)
+		})
+	}
+}
+
 func Test_Handler_NotifyDocumentAccessChange(t *testing.T) {
 	t.Parallel()
 
 	first, second, child, failing := xid.New(), xid.New(), xid.New(), xid.New()
 
 	cc := map[string]struct {
-		NoCallback bool
-		IDs        []xid.ID
-		Fetches    int
-		Published  []xid.ID
-		Log        string
+		IDs       []xid.ID
+		Fetches   int
+		Published []xid.ID
+		Log       string
 	}{
-		"No topic bound": {
-			NoCallback: true,
-			IDs:        []xid.ID{first},
-		},
 		"No documents": {},
 		// the child inherits from both, so it is announced once.
 		"Inheriting documents announced once": {
@@ -121,13 +203,11 @@ func Test_Handler_NotifyDocumentAccessChange(t *testing.T) {
 
 			hdl := &Handler{log: slog.New(slog.NewTextHandler(&buf, nil)), db: db}
 
-			if !c.NoCallback {
-				hdl.documentAccess.changeCallback = func(ctx context.Context, orgID string, documentID xid.ID) {
-					assert.NoError(t, ctx.Err())
-					assert.Equal(t, "org1", orgID)
+			hdl.documentAccess.changeCallback = func(ctx context.Context, orgID string, documentID xid.ID) {
+				assert.NoError(t, ctx.Err())
+				assert.Equal(t, "org1", orgID)
 
-					published = append(published, documentID)
-				}
+				published = append(published, documentID)
 			}
 
 			hdl.NotifyDocumentAccessChange(t.Context(), "org1", c.IDs...)
@@ -141,6 +221,47 @@ func Test_Handler_NotifyDocumentAccessChange(t *testing.T) {
 
 			assert.ElementsMatch(t, c.Published, published)
 			assert.Contains(t, buf.String(), c.Log)
+		})
+	}
+}
+
+func Test_Handler_publishDocumentAccessChange(t *testing.T) {
+	t.Parallel()
+
+	ids := []xid.ID{xid.New(), xid.New()}
+
+	cc := map[string]struct {
+		Bound     bool
+		Published []xid.ID
+	}{
+		"No topic bound": {},
+		"Bound topic announced": {
+			Bound:     true,
+			Published: ids,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			var published []xid.ID
+
+			hdl := &Handler{}
+
+			if c.Bound {
+				hdl.documentAccess.changeCallback = func(ctx context.Context, orgID string, documentID xid.ID) {
+					_, ok := ctx.Deadline()
+					assert.True(t, ok)
+					assert.Equal(t, "org1", orgID)
+
+					published = append(published, documentID)
+				}
+			}
+
+			hdl.publishDocumentAccessChange(t.Context(), "org1", ids)
+
+			assert.Equal(t, c.Published, published)
 		})
 	}
 }

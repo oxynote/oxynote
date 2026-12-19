@@ -54,19 +54,16 @@ const _baseExpiration = 15 * time.Minute
 
 // Manager holds dependencies shared across assistant sessions.
 type Manager struct {
-	log            *slog.Logger
-	db             tools.DB
-	search         tools.Searcher
-	documentMan    tools.DocumentManager
-	searchQueue    tools.SearchQueue
-	runners        tools.DataSourceRunners
-	model          model.ToolCallingChatModel
-	summary        model.ToolCallingChatModel
-	applier        tools.EditApplier
-	realtime       tools.ConnectionResetter
-	tree           tools.TreeNotifier
-	tags           tools.TagNotifier
-	documentAccess tools.AccessNotifier
+	log         *slog.Logger
+	db          tools.DB
+	search      tools.Searcher
+	documentMan tools.DocumentManager
+	runners     tools.DataSourceRunners
+	model       model.ToolCallingChatModel
+	summary     model.ToolCallingChatModel
+	applier     tools.EditApplier
+	tree        tools.TreeNotifier
+	tags        tools.TagNotifier
 
 	githubMan       *github.Manager
 	webchangeClient *webchange.Client
@@ -119,10 +116,8 @@ func NewManager(
 	summaryModel model.ToolCallingChatModel,
 	fc metricutil.Factory,
 	editClient tools.EditApplier,
-	realtime tools.ConnectionResetter,
 	searcher tools.Searcher,
 	documentMan tools.DocumentManager,
-	searchQueue tools.SearchQueue,
 	runners tools.DataSourceRunners,
 	githubMan *github.Manager,
 	webchangeClient *webchange.Client,
@@ -163,12 +158,10 @@ func NewManager(
 		db:          db,
 		search:      searcher,
 		documentMan: documentMan,
-		searchQueue: searchQueue,
 		runners:     runners,
 		model:       chatModel,
 		summary:     summaryModel,
 		applier:     editClient,
-		realtime:    realtime,
 
 		githubMan:       githubMan,
 		webchangeClient: webchangeClient,
@@ -230,13 +223,6 @@ func (m *Manager) SetTagNotifier(tags tools.TagNotifier) {
 	m.tags = tags
 }
 
-// SetAccessNotifier wires the notifier a move uses to tell clients
-// that the moved document's access changed. Like SetTreeNotifier,
-// call it once during startup, before serving traffic.
-func (m *Manager) SetAccessNotifier(documentAccess tools.AccessNotifier) {
-	m.documentAccess = documentAccess
-}
-
 // ToolSet builds the tool registry for one organization and the actor
 // working in it from the manager's shared wiring. The MCP surface uses it
 // to serve the same tools the assistant's sessions get, scoped the same
@@ -247,17 +233,14 @@ func (m *Manager) ToolSet(orgID string, actor activity.Actor) *tools.Set {
 		m.db,
 		m.search,
 		m.documentMan,
-		m.searchQueue,
 		m.runners,
 		m.githubMan,
 		m.webchangeClient,
 		m.hookMan,
 		m.variableMan,
 		m.applier,
-		m.realtime,
 		m.tree,
 		m.tags,
-		m.documentAccess,
 		persist.NewOffload(m.blobs, persist.SessionKey(orgID, actor.UserID.String)),
 		m.bases,
 		orgID,

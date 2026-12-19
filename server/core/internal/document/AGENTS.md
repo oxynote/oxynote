@@ -14,8 +14,8 @@ Cross-service storage rules (Hocuspocus, Yjs) live in
   every block uid, rewrites image/file `src` paths to the new document (the
   file id is read off the src), and returns old→new maps for files (copied
   server-side) and block uids (hooks re-anchored; unmapped ones dropped).
-- **Create pages only through `manager`**, so each one gets its history
-  entry, activity entry, rules and search job.
+- **Create, move and delete pages only through `manager`**, so each write
+  gets its access check, history, search job and announcement.
 
 ## History entries
 
