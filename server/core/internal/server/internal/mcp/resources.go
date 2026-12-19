@@ -16,16 +16,14 @@ import (
 // JSON the get_document tool produces.
 const _documentMIMEType = "application/json"
 
-// addResources registers the documents the user can view as MCP resources,
-// plus the URI template that names them. Reading a resource goes
-// through the same read tool the assistant uses, so the body is exactly
-// the shape the model already knows.
-func (h *Handler) addResources(
-	ctx context.Context,
-	srv *mcp.Server,
-	session Session,
-	set *tools.Set,
-) {
+// _methodListResources is the JSON-RPC method that lists the resources.
+const _methodListResources = "resources/list"
+
+// addResources registers the URI template that names the documents, and
+// the documents themselves when the client lists them. Reading a
+// resource goes through the same read tool the assistant uses, so the
+// body is exactly the shape the model already knows.
+func (h *Handler) addResources(srv *mcp.Server, session Session, set *tools.Set) {
 	read := h.readDocument(set)
 
 	srv.AddResourceTemplate(&mcp.ResourceTemplate{
@@ -36,6 +34,24 @@ func (h *Handler) addResources(
 		URITemplate: _resourceURITemplate,
 	}, read)
 
+	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method == _methodListResources {
+				h.addDocuments(ctx, srv, session, read)
+			}
+
+			return next(ctx, method, req)
+		}
+	})
+}
+
+// addDocuments registers the documents the user can view as resources.
+func (h *Handler) addDocuments(
+	ctx context.Context,
+	srv *mcp.Server,
+	session Session,
+	read mcp.ResourceHandler,
+) {
 	tree, err := h.db.FetchDocumentTree(ctx, session.OrganizationID)
 	if err != nil {
 		// listing failure degrades the resource list, not the request:

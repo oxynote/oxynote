@@ -59,7 +59,8 @@ server picks it up for free.
   everything through `Input`, a facade of per-subject parts at the bottom
   of the file using them, never `Deps`. Tool tests stub `InputMock`;
   `Test_input_*` covers the database. One call's steps share a branch
-  fetch.
+  fetch and the caller's role on each page (`AllowsDocumentRole`); a move
+  clears the cached roles.
 - **A write owns its invariants** on the `input` method that performs it
   (`MoveDocument` refuses a missing parent or a move under its own subtree),
   not in `Exec`. Block writes go through `ApplyEdit`. What core cannot

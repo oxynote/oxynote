@@ -12,6 +12,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 	"github.com/gomodule/redigo/redis"
 	mock "github.com/oxynote/oxynote/server/core/internal/_mock"
+	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/apps/github"
 	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/persist"
@@ -28,6 +29,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/pkg/redkit"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/rs/xid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
@@ -215,10 +217,17 @@ func testManagerStores() (*Manager, *stores) {
 
 	log := slog.New(slog.DiscardHandler)
 
+	// the user edits every document, as a write in these tests needs.
+	am := &toolsMock.AccessManager{
+		FetchDocumentRoleFunc: func(context.Context, string, string, xid.ID) (access.Role, error) {
+			return access.RoleEditor, nil
+		},
+	}
+
 	m := &Manager{
 		log:         log,
 		db:          &toolsMock.DB{},
-		access:      &toolsMock.AccessManager{},
+		access:      am,
 		search:      &toolsMock.Searcher{},
 		searchQueue: &stubSearchQueue{},
 		applier:     &toolsMock.EditApplier{},

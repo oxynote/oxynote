@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"net/http"
 	"slices"
 
@@ -16,14 +17,9 @@ import (
 // build, which keeps the tool list and the resource list in step with
 // the token and the document tree.
 //
-// The cost of that is one FetchDocumentTree query per request holding
-// the read scope, whatever the request turns out to be — the transport
-// builds the server before it parses the JSON-RPC body, so there is no
-// method to branch on here. Registering the resources later, from a
-// receiving middleware, would scope the query to resources/list but
-// would also make AddResource fire inside a live session, where it
-// schedules a resources/list_changed notification the client never
-// asked for. One indexed query is the cheaper trade.
+// The transport builds the server before it parses the JSON-RPC body,
+// so a receiving middleware registers the documents once the method is
+// known. Only resources/list fetches the document tree and the roles.
 func (h *Handler) server(r *http.Request) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{
 		Name:    "oxynote",
@@ -33,6 +29,15 @@ func (h *Handler) server(r *http.Request) *mcp.Server {
 		// NOTE: no Logger. A stateless server opens a session for every
 		// request, and the SDK logs each one at info level.
 		Instructions: assistant.MCPInstructions(),
+		// the documents are registered while resources/list is served.
+		// Without ListChanged the SDK does not notify the client of it.
+		Capabilities: &mcp.ServerCapabilities{
+			Resources: &mcp.ResourceCapabilities{},
+		},
+		// every list depends on the token.
+		SetCacheable: func(_ context.Context, _ mcp.Request, c *mcp.Cacheable) {
+			c.CacheScope = "private"
+		},
 	})
 
 	session, err := sessionFromContext(r.Context())
@@ -66,7 +71,7 @@ func (h *Handler) server(r *http.Request) *mcp.Server {
 	}
 
 	if slices.Contains(session.Scopes, ScopeDocumentRead) {
-		h.addResources(r.Context(), srv, session, set)
+		h.addResources(srv, session, set)
 	}
 
 	return srv

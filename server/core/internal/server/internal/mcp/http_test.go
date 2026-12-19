@@ -245,15 +245,16 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Session                httpmock.Responder
-		Header                 http.Header
-		Body                   string
-		LocalAddr              net.Addr
-		Code                   int
-		Check                  func(t *testing.T, rec *httptest.ResponseRecorder)
-		SessionCalls           int
-		ToolSetCalls           int
-		FetchDocumentTreeCalls int
+		Session                 httpmock.Responder
+		Header                  http.Header
+		Body                    string
+		LocalAddr               net.Addr
+		Code                    int
+		Check                   func(t *testing.T, rec *httptest.ResponseRecorder)
+		SessionCalls            int
+		ToolSetCalls            int
+		FetchDocumentTreeCalls  int
+		FetchDocumentRolesCalls int
 	}{
 		"Missing bearer token": {
 			Session: stubSession(t, []string{ScopeDocumentRead}),
@@ -278,6 +279,37 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 				t.Helper()
 
 				assert.Contains(t, rec.Header().Get("WWW-Authenticate"), "resource_metadata")
+			},
+			SessionCalls: 1,
+		},
+		// the resource list answers only a caller with a valid token.
+		"Resource list without a bearer token": {
+			Session: stubSession(t, []string{ScopeDocumentRead}),
+			Header: http.Header{
+				"Content-Type": {"application/json"},
+				"Accept":       {"application/json, text/event-stream"},
+			},
+			Body: `{"jsonrpc":"2.0","id":1,"method":"resources/list","params":{}}`,
+			Code: http.StatusUnauthorized,
+			Check: func(t *testing.T, rec *httptest.ResponseRecorder) {
+				t.Helper()
+
+				assert.NotContains(t, rec.Body.String(), "resources")
+			},
+		},
+		"Resource list with a rejected bearer token": {
+			Session: httpmock.NewStringResponder(http.StatusUnauthorized, ""),
+			Header: http.Header{
+				"Content-Type":  {"application/json"},
+				"Accept":        {"application/json, text/event-stream"},
+				"Authorization": {"Bearer tok"},
+			},
+			Body: `{"jsonrpc":"2.0","id":1,"method":"resources/list","params":{}}`,
+			Code: http.StatusUnauthorized,
+			Check: func(t *testing.T, rec *httptest.ResponseRecorder) {
+				t.Helper()
+
+				assert.NotContains(t, rec.Body.String(), "resources")
 			},
 			SessionCalls: 1,
 		},
@@ -310,10 +342,13 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 				require.True(t, ok, "instructions: %v", result["instructions"])
 				assert.Contains(t, instructions, "Oxynote")
 				assert.Contains(t, instructions, "## Content")
+
+				capabilities, ok := result["capabilities"].(map[string]any)
+				require.True(t, ok)
+				assert.Equal(t, map[string]any{}, capabilities["resources"])
 			},
-			SessionCalls:           1,
-			ToolSetCalls:           1,
-			FetchDocumentTreeCalls: 1,
+			SessionCalls: 1,
+			ToolSetCalls: 1,
 		},
 		"Successful initialize on a loopback listener behind a proxy": {
 			Session: stubSession(t, []string{ScopeDocumentRead}),
@@ -338,9 +373,86 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 				require.True(t, ok)
 				assert.Equal(t, "oxynote", info["name"])
 			},
-			SessionCalls:           1,
-			ToolSetCalls:           1,
-			FetchDocumentTreeCalls: 1,
+			SessionCalls: 1,
+			ToolSetCalls: 1,
+		},
+		// only the resource list reads the document tree.
+		"Successful resource list": {
+			Session: stubSession(t, []string{ScopeDocumentRead}),
+			Header: http.Header{
+				"Content-Type":  {"application/json"},
+				"Accept":        {"application/json, text/event-stream"},
+				"Authorization": {"Bearer tok"},
+			},
+			Body: `{"jsonrpc":"2.0","id":1,"method":"resources/list","params":{}}`,
+			Code: http.StatusOK,
+			Check: func(t *testing.T, rec *httptest.ResponseRecorder) {
+				t.Helper()
+
+				payload := ssePayload(t, rec.Body.String())
+				require.NotNil(t, payload)
+
+				result, ok := payload["result"].(map[string]any)
+				require.True(t, ok, "payload: %v", payload)
+				assert.Contains(t, result, "resources")
+			},
+			SessionCalls:            1,
+			ToolSetCalls:            1,
+			FetchDocumentTreeCalls:  1,
+			FetchDocumentRolesCalls: 1,
+		},
+		"Successful tool list": {
+			Session: stubSession(t, []string{ScopeDocumentRead}),
+			Header: http.Header{
+				"Content-Type":  {"application/json"},
+				"Accept":        {"application/json, text/event-stream"},
+				"Authorization": {"Bearer tok"},
+			},
+			Body: `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`,
+			Code: http.StatusOK,
+			Check: func(t *testing.T, rec *httptest.ResponseRecorder) {
+				t.Helper()
+
+				payload := ssePayload(t, rec.Body.String())
+				require.NotNil(t, payload)
+
+				result, ok := payload["result"].(map[string]any)
+				require.True(t, ok, "payload: %v", payload)
+				assert.Contains(t, result, "tools")
+			},
+			SessionCalls: 1,
+			ToolSetCalls: 1,
+		},
+		// the template is registered on every request and lists without
+		// the document tree.
+		"Successful resource template list": {
+			Session: stubSession(t, []string{ScopeDocumentRead}),
+			Header: http.Header{
+				"Content-Type":  {"application/json"},
+				"Accept":        {"application/json, text/event-stream"},
+				"Authorization": {"Bearer tok"},
+			},
+			Body: `{"jsonrpc":"2.0","id":1,"method":"resources/templates/list","params":{}}`,
+			Code: http.StatusOK,
+			Check: func(t *testing.T, rec *httptest.ResponseRecorder) {
+				t.Helper()
+
+				payload := ssePayload(t, rec.Body.String())
+				require.NotNil(t, payload)
+
+				result, ok := payload["result"].(map[string]any)
+				require.True(t, ok, "payload: %v", payload)
+
+				templates, ok := result["resourceTemplates"].([]any)
+				require.True(t, ok, "result: %v", result)
+				require.Len(t, templates, 1)
+
+				template, ok := templates[0].(map[string]any)
+				require.True(t, ok)
+				assert.Equal(t, _resourceURITemplate, template["uriTemplate"])
+			},
+			SessionCalls: 1,
+			ToolSetCalls: 1,
 		},
 	}
 
@@ -354,6 +466,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 				},
 			}
 			db := &DBMock{}
+			am := &AccessManagerMock{}
 
 			var sessionCalls atomic.Int32
 
@@ -361,7 +474,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 				sessionCalls.Add(1)
 
 				return c.Session(r)
-			}, man, db, &AccessManagerMock{})
+			}, man, db, am)
 
 			ctx, cancel := context.WithCancel(t.Context())
 
@@ -390,6 +503,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 			}
 
 			assert.Len(t, db.FetchDocumentTreeCalls(), c.FetchDocumentTreeCalls)
+			assert.Len(t, am.FetchDocumentRolesCalls(), c.FetchDocumentRolesCalls)
 		})
 	}
 }
