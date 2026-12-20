@@ -556,6 +556,10 @@ func (h *Handler) CreateDocumentBranch(w http.ResponseWriter, r *http.Request) {
 
 	h.hookMan.SetUpBranch(r.Context(), newDoc.BranchID, session.ActiveOrganizationID)
 
+	if h.metadata.changeCallback != nil {
+		h.metadata.changeCallback(session.ActiveOrganizationID, newDoc)
+	}
+
 	httpserver.Respond(
 		h.log,
 		w,

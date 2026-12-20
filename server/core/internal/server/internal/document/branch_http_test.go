@@ -1203,6 +1203,7 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 		RespCode  int
 		RespJSON  string
 		Committed int
+		Metadata  int
 		// History is how many history entries the fork records.
 		History                       int
 		FetchDocumentByBranchID       int
@@ -1473,6 +1474,7 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 			Body:                          validBody,
 			RespCode:                      http.StatusCreated,
 			Committed:                     1,
+			Metadata:                      1,
 			History:                       1,
 			FetchDocumentByBranchID:       1,
 			BeginTx:                       1,
@@ -1518,7 +1520,7 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 
 			c.DB.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr)
 
-			hdl, _ := newTestHandler(c.DB, &fakePublisher{})
+			hdl, cnt := newTestHandler(c.DB, &fakePublisher{})
 			hdl.searchQueue = queue
 
 			man := &HookManagerMock{}
@@ -1535,6 +1537,7 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 			}
 
 			assert.Len(t, c.Tx.CommitCalls(), c.Committed)
+			assert.Equal(t, c.Metadata, cnt.metadata)
 			assert.Len(t, c.Tx.RecordDocumentBranchHistoryEntryCalls(), c.History)
 			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), c.FetchDocumentByBranchID)
 			assert.Len(t, c.DB.BeginTxCalls(), c.BeginTx)
