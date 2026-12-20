@@ -38,7 +38,11 @@ const isMinWidth1024px = useMediaQuery("(min-width: 1024px)")
 // the block menu carries the hook options there at any width
 const cannotHover = useMediaQuery("(hover: none)")
 
-const { show: showHighlight, hide: hideHighlight } = useHighlightOverlay()
+const {
+	show: showHighlight,
+	hide: hideHighlight,
+	isShown: isHighlightShown,
+} = useHighlightOverlay()
 const nodeActionMenuOpen = ref(false)
 const hookMenuOpen = ref(false)
 const hoveringDrag = ref(false)
@@ -47,6 +51,7 @@ const processedActiveBranchHooks = computed(() => {
 	return props.activeBranchHooks ?? []
 })
 const hoveredNodePos = ref<number | null>(null)
+let hoveredNodeUid: string | null = null
 const hoveredMetadata = computed(() => {
 	if (hoveredNodePos.value == null) {
 		return null
@@ -78,6 +83,7 @@ const compactHandles = computed(() => {
 // the next editor locked.
 onUnmounted(() => {
 	updateLock(false)
+	removeDragOverlay()
 })
 
 watch([nodeActionMenuOpen, hookMenuOpen], ([nodeOpen, hookOpen]) => {
@@ -105,6 +111,11 @@ watch([nodeActionMenuOpen, hookMenuOpen], ([nodeOpen, hookOpen]) => {
 	}
 })
 whenever(isScrolling, () => {
+	// the highlight of an open menu follows its block
+	if (nodeActionMenuOpen.value || hookMenuOpen.value) {
+		return
+	}
+
 	removeDragOverlay()
 })
 watch(
@@ -115,12 +126,39 @@ watch(
 )
 
 function handleNodeHover(data: { pos: number; node: Node | null }) {
+	const uid = (data.node?.attrs.uid as string | null | undefined) ?? null
+	const sameNode = uid !== null && uid === hoveredNodeUid
+	hoveredNodeUid = uid
+	hoveredNodePos.value = data.node ? data.pos : null
+
 	if (!data.node) {
-		hoveredNodePos.value = null
+		removeDragOverlay()
 		return
 	}
 
-	hoveredNodePos.value = data.pos
+	// the highlight of an open menu follows its block in handleNodeMove
+	if (nodeActionMenuOpen.value || hookMenuOpen.value) {
+		return
+	}
+
+	// an edit above gives the same block a new position, so only another
+	// block ends the highlight
+	if (!sameNode) {
+		removeDragOverlay()
+	} else if (isHighlightShown()) {
+		highlightHeldNode()
+	}
+}
+
+function handleNodeMove() {
+	if (!nodeActionMenuOpen.value && !hookMenuOpen.value) {
+		return
+	}
+
+	const nodeElem = getCurrentNodeEl()
+	if (nodeElem) {
+		createDragOverlay(nodeElem)
+	}
 }
 
 function getCurrentNodeEl(): HTMLElement | null {
@@ -211,6 +249,7 @@ function dragEnd() {
 		:on-drag-cancel="dragEnd"
 		class="z-drag-handle pr-1 transition-[opacity,visibility] duration-100 lg:pr-1.5 [@media(hover:none)]:pointer-events-none! [@media(hover:none)]:opacity-0!"
 		@node-change="handleNodeHover"
+		@node-move="handleNodeMove"
 		@node-hold="highlightHeldNode"
 		@node-long-press="nodeActionMenuOpen = true"
 		@node-hold-end="removeDragOverlay"

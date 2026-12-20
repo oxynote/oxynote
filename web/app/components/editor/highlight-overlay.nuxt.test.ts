@@ -70,6 +70,23 @@ describe("useHighlightOverlay", { concurrent: false }, () => {
 		expect(panels()).toHaveLength(0)
 	})
 
+	it("reports a shown panel", ({ expect }) => {
+		const { show, isShown } = useHighlightOverlay()
+		const rect = { left: 0, top: 0, width: 10, height: 10 }
+		show(rect, DEFAULT_HIGHLIGHT_OVERLAY_PADDING)
+
+		expect(isShown()).toBe(true)
+	})
+
+	it("reports no panel once it is hidden", ({ expect }) => {
+		const { show, hide, isShown } = useHighlightOverlay()
+		const rect = { left: 0, top: 0, width: 10, height: 10 }
+		show(rect, DEFAULT_HIGHLIGHT_OVERLAY_PADDING)
+		hide()
+
+		expect(isShown()).toBe(false)
+	})
+
 	it("hides without a panel to take away", ({ expect }) => {
 		const { hide } = useHighlightOverlay()
 

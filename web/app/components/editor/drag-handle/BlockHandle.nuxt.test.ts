@@ -83,7 +83,7 @@ function mountHandle(props: Record<string, unknown> = {}) {
 function hoverNode(
 	wrapper: VueWrapper,
 	pos: number,
-	node: unknown = { type: { name: "paragraph" } },
+	node: unknown = { type: { name: "paragraph" }, attrs: { uid: "block-1" } },
 ) {
 	const onNodeChange = wrapper
 		.findComponent(DragHandle)
@@ -126,7 +126,7 @@ function blockMenuTrigger(wrapper: VueWrapper) {
 // the drag handle reports a touch hold through the callbacks it was handed
 function handleCallback(
 	wrapper: VueWrapper,
-	name: "onNodeHold" | "onNodeLongPress" | "onNodeHoldEnd",
+	name: "onNodeMove" | "onNodeHold" | "onNodeLongPress" | "onNodeHoldEnd",
 ) {
 	return wrapper.findComponent(DragHandle).props(name)
 }
@@ -265,6 +265,113 @@ describe("<BlockHandle>", { concurrent: false }, () => {
 		expect
 			.soft(blockMenuTrigger(wrapper).attributes("aria-expanded"))
 			.toBe("true")
+	})
+
+	it("moves the highlight along with the block of an open menu", async ({
+		expect,
+	}) => {
+		const { editor } = makeHandleEditor()
+		const wrapper = await mountHandle({ editor })
+		hoverNode(wrapper, 10)
+		await openHeldBlockMenu(wrapper)
+		const blockElem = editor.view.nodeDOM(10) as HTMLElement
+		vi.spyOn(blockElem, "getBoundingClientRect").mockReturnValue(
+			new DOMRect(50, 300, 200, 20),
+		)
+		handleCallback(wrapper, "onNodeMove")()
+
+		expect(dragOverlays()).toHaveLength(1)
+		expect((dragOverlays()[0] as HTMLElement).style.top).toBe("295px")
+	})
+
+	it("drops the highlight when the handle moves to another block", async ({
+		expect,
+	}) => {
+		const wrapper = await mountHandle()
+		hoverNode(wrapper, 10)
+		await handleRoot(wrapper).trigger("focusin")
+		expect(dragOverlays()).toHaveLength(1)
+		hoverNode(wrapper, 20, {
+			type: { name: "paragraph" },
+			attrs: { uid: "block-2" },
+		})
+
+		expect(dragOverlays()).toHaveLength(0)
+	})
+
+	it("keeps the highlight on the hovered block when an edit above shifts it", async ({
+		expect,
+	}) => {
+		const { editor } = makeHandleEditor()
+		const wrapper = await mountHandle({ editor })
+		hoverNode(wrapper, 10)
+		await handleRoot(wrapper).trigger("mouseenter")
+		const blockElem = editor.view.nodeDOM(20) as HTMLElement
+		vi.spyOn(blockElem, "getBoundingClientRect").mockReturnValue(
+			new DOMRect(50, 300, 200, 20),
+		)
+		hoverNode(wrapper, 20)
+
+		expect(dragOverlays()).toHaveLength(1)
+		expect((dragOverlays()[0] as HTMLElement).style.top).toBe("295px")
+	})
+
+	it("does not bring back a dropped highlight when the next block shifts", async ({
+		expect,
+	}) => {
+		const nextBlock = {
+			type: { name: "paragraph" },
+			attrs: { uid: "block-2" },
+		}
+		const wrapper = await mountHandle()
+		hoverNode(wrapper, 10)
+		await handleRoot(wrapper).trigger("focusin")
+		hoverNode(wrapper, 20, nextBlock)
+		hoverNode(wrapper, 25, nextBlock)
+
+		expect(dragOverlays()).toHaveLength(0)
+	})
+
+	it("shows no highlight for a shifted block the pointer is not on", async ({
+		expect,
+	}) => {
+		const wrapper = await mountHandle()
+		hoverNode(wrapper, 10)
+		hoverNode(wrapper, 20)
+
+		expect(dragOverlays()).toHaveLength(0)
+	})
+
+	it("removes the highlight when it unmounts", async ({ expect }) => {
+		const wrapper = await mountHandle()
+		hoverNode(wrapper, 10)
+		await openHeldBlockMenu(wrapper)
+		expect(dragOverlays()).toHaveLength(1)
+		wrapper.unmount()
+
+		expect(dragOverlays()).toHaveLength(0)
+	})
+
+	it("drops the highlight when the block of an open menu is gone", async ({
+		expect,
+	}) => {
+		const wrapper = await mountHandle()
+		hoverNode(wrapper, 10)
+		await openHeldBlockMenu(wrapper)
+		expect(dragOverlays()).toHaveLength(1)
+		hoverNode(wrapper, -1, null)
+
+		expect(dragOverlays()).toHaveLength(0)
+	})
+
+	it("shows no highlight for a moved block without an open menu", async ({
+		expect,
+	}) => {
+		const wrapper = await mountHandle()
+		hoverNode(wrapper, 10)
+		handleCallback(wrapper, "onNodeMove")()
+
+		expect(dragOverlays()).toHaveLength(0)
 	})
 
 	it("folds the hook handle away on a narrow screen", async ({ expect }) => {
