@@ -259,8 +259,31 @@ type BranchSummary struct {
 	// CreatedAt is the timestamp when this branch was created.
 	CreatedAt time.Time `json:"createdAt" db:"created_at"`
 
+	// CreatedBy is the identifier of the user who created this branch.
+	CreatedBy null.String `json:"createdBy" db:"fk_created_by"`
+
 	// UpdatedAt is the timestamp when this branch was last updated.
 	UpdatedAt time.Time `json:"updatedAt" db:"updated_at"`
+
+	// LastUpdatedBy is the identifier of the user who last updated this branch.
+	LastUpdatedBy null.String `json:"lastUpdatedBy" db:"fk_last_updated_by"`
+}
+
+// BranchSummary returns the summary of the branch the document is on.
+func (d Document) BranchSummary() BranchSummary {
+	return BranchSummary{
+		BranchID:      d.BranchID,
+		DocumentID:    d.ID,
+		BranchName:    d.BranchName,
+		DocumentName:  d.DocumentName,
+		Icon:          d.Icon,
+		Protected:     d.Protected,
+		Default:       d.Default,
+		CreatedAt:     d.CreatedAt,
+		CreatedBy:     d.CreatedBy,
+		UpdatedAt:     d.UpdatedAt,
+		LastUpdatedBy: d.LastUpdatedBy,
+	}
 }
 
 // ApplyBranchUpdate returns a new Document with only the name and protection

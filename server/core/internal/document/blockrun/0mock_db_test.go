@@ -21,8 +21,8 @@ var _ DB = &DBMock{}
 //
 //		// make and configure a mocked DB
 //		mockedDB := &DBMock{
-//			FetchDocumentByBranchIDFunc: func(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error) {
-//				panic("mock out the FetchDocumentByBranchID method")
+//			FetchDocumentBranchFunc: func(ctx context.Context, docID xid.ID, branchID xid.ID, organizationID string) (*document.Document, error) {
+//				panic("mock out the FetchDocumentBranch method")
 //			},
 //		}
 //
@@ -31,64 +31,70 @@ var _ DB = &DBMock{}
 //
 //	}
 type DBMock struct {
-	// FetchDocumentByBranchIDFunc mocks the FetchDocumentByBranchID method.
-	FetchDocumentByBranchIDFunc func(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error)
+	// FetchDocumentBranchFunc mocks the FetchDocumentBranch method.
+	FetchDocumentBranchFunc func(ctx context.Context, docID xid.ID, branchID xid.ID, organizationID string) (*document.Document, error)
 
 	// calls tracks calls to the methods.
 	calls struct {
-		// FetchDocumentByBranchID holds details about calls to the FetchDocumentByBranchID method.
-		FetchDocumentByBranchID []struct {
+		// FetchDocumentBranch holds details about calls to the FetchDocumentBranch method.
+		FetchDocumentBranch []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// DocID is the docID argument value.
+			DocID xid.ID
 			// BranchID is the branchID argument value.
 			BranchID xid.ID
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
 	}
-	lockFetchDocumentByBranchID sync.RWMutex
+	lockFetchDocumentBranch sync.RWMutex
 }
 
-// FetchDocumentByBranchID calls FetchDocumentByBranchIDFunc.
-func (mock *DBMock) FetchDocumentByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error) {
+// FetchDocumentBranch calls FetchDocumentBranchFunc.
+func (mock *DBMock) FetchDocumentBranch(ctx context.Context, docID xid.ID, branchID xid.ID, organizationID string) (*document.Document, error) {
 	callInfo := struct {
 		Ctx            context.Context
+		DocID          xid.ID
 		BranchID       xid.ID
 		OrganizationID string
 	}{
 		Ctx:            ctx,
+		DocID:          docID,
 		BranchID:       branchID,
 		OrganizationID: organizationID,
 	}
-	mock.lockFetchDocumentByBranchID.Lock()
-	mock.calls.FetchDocumentByBranchID = append(mock.calls.FetchDocumentByBranchID, callInfo)
-	mock.lockFetchDocumentByBranchID.Unlock()
-	if mock.FetchDocumentByBranchIDFunc == nil {
+	mock.lockFetchDocumentBranch.Lock()
+	mock.calls.FetchDocumentBranch = append(mock.calls.FetchDocumentBranch, callInfo)
+	mock.lockFetchDocumentBranch.Unlock()
+	if mock.FetchDocumentBranchFunc == nil {
 		var (
 			documentOut *document.Document
 			errOut      error
 		)
 		return documentOut, errOut
 	}
-	return mock.FetchDocumentByBranchIDFunc(ctx, branchID, organizationID)
+	return mock.FetchDocumentBranchFunc(ctx, docID, branchID, organizationID)
 }
 
-// FetchDocumentByBranchIDCalls gets all the calls that were made to FetchDocumentByBranchID.
+// FetchDocumentBranchCalls gets all the calls that were made to FetchDocumentBranch.
 // Check the length with:
 //
-//	len(mockedDB.FetchDocumentByBranchIDCalls())
-func (mock *DBMock) FetchDocumentByBranchIDCalls() []struct {
+//	len(mockedDB.FetchDocumentBranchCalls())
+func (mock *DBMock) FetchDocumentBranchCalls() []struct {
 	Ctx            context.Context
+	DocID          xid.ID
 	BranchID       xid.ID
 	OrganizationID string
 } {
 	var calls []struct {
 		Ctx            context.Context
+		DocID          xid.ID
 		BranchID       xid.ID
 		OrganizationID string
 	}
-	mock.lockFetchDocumentByBranchID.RLock()
-	calls = mock.calls.FetchDocumentByBranchID
-	mock.lockFetchDocumentByBranchID.RUnlock()
+	mock.lockFetchDocumentBranch.RLock()
+	calls = mock.calls.FetchDocumentBranch
+	mock.lockFetchDocumentBranch.RUnlock()
 	return calls
 }

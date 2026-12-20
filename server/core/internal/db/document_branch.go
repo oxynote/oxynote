@@ -108,6 +108,44 @@ func (a *agent) UpdateDocumentBranchMetadata(ctx context.Context, doc document.D
 	return err
 }
 
+// CheckDocumentBranchExists checks if a branch exists in the given document
+// of the organization.
+func (a *agent) CheckDocumentBranchExists(ctx context.Context, docID, branchID xid.ID, organizationID string) error {
+	var n int
+
+	q, args := a.builder.Select("1").From("document_branches").
+		Where(sq.Eq{
+			"id":                 branchID,
+			"fk_document_id":     docID,
+			"fk_organization_id": organizationID,
+		}).
+		Limit(1).
+		MustSql()
+
+	return sqlx.GetContext(ctx, a.sql, &n, q, args...)
+}
+
+// FetchDocumentBranch fetches a document joined against one of its own
+// branches. A branch of another document is not found.
+func (a *agent) FetchDocumentBranch(ctx context.Context, docID, branchID xid.ID, organizationID string) (*document.Document, error) {
+	q, args := a.selectDocumentBranch(a.builder.Select()).
+		Where(sq.Eq{
+			"db.id":                        branchID,
+			"documents.id":                 docID,
+			"documents.fk_organization_id": organizationID,
+		}).
+		Limit(1).
+		MustSql()
+
+	doc := &document.Document{}
+
+	if err := sqlx.GetContext(ctx, a.sql, doc, q, args...); err != nil {
+		return nil, err
+	}
+
+	return doc, nil
+}
+
 // FetchDocumentByBranchID fetches a document joined against the branch identified by branchID.
 func (a *agent) FetchDocumentByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error) {
 	q, args := a.selectDocumentBranch(a.builder.Select()).
@@ -194,6 +232,28 @@ func (a *agent) FetchDocumentBranchesUnsafe(ctx context.Context, docID xid.ID) (
 	return branches, nil
 }
 
+// FetchDocumentBranchUnsafe fetches a document joined against one of its own
+// branches without checking organization ownership. A branch of another
+// document is not found.
+// This is intended only for internal system use cases.
+func (a *agent) FetchDocumentBranchUnsafe(ctx context.Context, docID, branchID xid.ID) (*document.Document, error) {
+	q, args := a.selectDocumentBranch(a.builder.Select()).
+		Where(sq.Eq{
+			"db.id":        branchID,
+			"documents.id": docID,
+		}).
+		Limit(1).
+		MustSql()
+
+	doc := &document.Document{}
+
+	if err := sqlx.GetContext(ctx, a.sql, doc, q, args...); err != nil {
+		return nil, err
+	}
+
+	return doc, nil
+}
+
 // FetchDocumentUnsafeByBranchID fetches a document joined against the branch
 // identified by branchID without checking organization ownership.
 // This is intended only for internal system use cases.
@@ -274,7 +334,9 @@ func (a *agent) selectBranchSummary(b sq.SelectBuilder) sq.SelectBuilder {
 		`protected AS "protected"`,
 		`"default" AS "default"`,
 		`created_at AS "created_at"`,
+		`fk_created_by AS "fk_created_by"`,
 		`updated_at AS "updated_at"`,
+		`fk_last_updated_by AS "fk_last_updated_by"`,
 	).From("document_branches")
 }
 

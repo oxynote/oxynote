@@ -2,6 +2,7 @@ package hook
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -10,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/guregu/null/v5"
-	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	hookCore "github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook/processor"
@@ -57,15 +57,16 @@ func Test_Handler_FetchDocumentHooks(t *testing.T) {
 		}
 	}
 
-	wasFetchDocumentCalled := func(count int) check {
+	wasCheckBranchCalled := func(count int) check {
 		return func(t *testing.T, db *DBMock, _ *httptest.ResponseRecorder) {
-			ff := db.FetchDocumentByBranchIDCalls()
+			ff := db.CheckDocumentBranchExistsCalls()
 			require.Len(t, ff, count)
 
 			if count == 0 {
 				return
 			}
 
+			assert.Equal(t, _documentID, ff[0].DocID)
 			assert.Equal(t, _branchID, ff[0].BranchID)
 			assert.Equal(t, "org1", ff[0].OrganizationID)
 		}
@@ -98,7 +99,7 @@ func Test_Handler_FetchDocumentHooks(t *testing.T) {
 			Query:     "?branchId=" + _branchID.String(),
 			Checks: checks(
 				hasResp(http.StatusUnauthorized, `{"code":"account.not_authenticated","message":"not authenticated"}`),
-				wasFetchDocumentCalled(0),
+				wasCheckBranchCalled(0),
 				wasFetchCalled(0),
 			),
 		},
@@ -108,7 +109,7 @@ func Test_Handler_FetchDocumentHooks(t *testing.T) {
 			Query:  "?branchId=" + _branchID.String(),
 			Checks: checks(
 				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
-				wasFetchDocumentCalled(0),
+				wasCheckBranchCalled(0),
 				wasFetchCalled(0),
 			),
 		},
@@ -117,40 +118,40 @@ func Test_Handler_FetchDocumentHooks(t *testing.T) {
 			Query: "?branchId=bogus",
 			Checks: checks(
 				hasResp(http.StatusBadRequest, `{"code":"request.invalid_form","message":"invalid form data"}`),
-				wasFetchDocumentCalled(0),
+				wasCheckBranchCalled(0),
 				wasFetchCalled(0),
 			),
 		},
-		"Error returned by DB.FetchDocumentByBranchID": {
+		"Error returned by DB.CheckDocumentBranchExists": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
-					return nil, errors.New("boom")
+				CheckDocumentBranchExistsFunc: func(context.Context, xid.ID, xid.ID, string) error {
+					return errors.New("boom")
 				},
 			},
 			Query: "?branchId=" + _branchID.String(),
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
-				wasFetchDocumentCalled(1),
+				wasCheckBranchCalled(1),
 				wasFetchCalled(0),
 			),
 		},
 		"Branch belongs to another document": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
-					return &document.Document{ID: xid.New()}, nil
+				CheckDocumentBranchExistsFunc: func(context.Context, xid.ID, xid.ID, string) error {
+					return sql.ErrNoRows
 				},
 			},
 			Query: "?branchId=" + _branchID.String(),
 			Checks: checks(
-				hasResp(http.StatusNotFound, `{"code":"document.branch_mismatch","message":"branch does not belong to the document"}`),
-				wasFetchDocumentCalled(1),
+				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
+				wasCheckBranchCalled(1),
 				wasFetchCalled(0),
 			),
 		},
 		"Error returned by DB.FetchDocumentHooksByBranchID": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
-					return &document.Document{ID: _documentID}, nil
+				CheckDocumentBranchExistsFunc: func(context.Context, xid.ID, xid.ID, string) error {
+					return nil
 				},
 				FetchDocumentHooksByBranchIDFunc: func(context.Context, xid.ID, string) ([]hookCore.Hook, error) {
 					return nil, errors.New("boom")
@@ -159,14 +160,14 @@ func Test_Handler_FetchDocumentHooks(t *testing.T) {
 			Query: "?branchId=" + _branchID.String(),
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
-				wasFetchDocumentCalled(1),
+				wasCheckBranchCalled(1),
 				wasFetchCalled(1),
 			),
 		},
 		"Successful fetch": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
-					return &document.Document{ID: _documentID}, nil
+				CheckDocumentBranchExistsFunc: func(context.Context, xid.ID, xid.ID, string) error {
+					return nil
 				},
 				FetchDocumentHooksByBranchIDFunc: func(context.Context, xid.ID, string) ([]hookCore.Hook, error) {
 					return []hookCore.Hook{
@@ -187,7 +188,7 @@ func Test_Handler_FetchDocumentHooks(t *testing.T) {
 					assert.Equal(t, http.StatusOK, rec.Code)
 					assert.Contains(t, rec.Body.String(), _hookID.String())
 				},
-				wasFetchDocumentCalled(1),
+				wasCheckBranchCalled(1),
 				wasFetchCalled(1),
 			),
 		},

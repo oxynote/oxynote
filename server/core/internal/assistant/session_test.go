@@ -1029,7 +1029,7 @@ func Test_session_handleConfirmResponse(t *testing.T) {
 				FetchDocumentRulesFunc: func(context.Context, xid.ID, string) (access.Rules, error) {
 					return access.Rules{Everyone: access.RoleEditor}, nil
 				},
-				FetchDocumentByBranchIDFunc: func(_ context.Context, id xid.ID, orgID string) (*document.Document, error) {
+				FetchDocumentBranchFunc: func(_ context.Context, _, id xid.ID, orgID string) (*document.Document, error) {
 					return &document.Document{
 						BranchID:       id,
 						DocumentName:   "Runbook",
@@ -1099,7 +1099,7 @@ func Test_session_handleConfirmResponse(t *testing.T) {
 			st.assertCalls(t, c.Stores)
 			assert.Len(t, rec.types(), c.Writes)
 			assert.Len(t, cm.StreamCalls(), c.Streams)
-			assert.Len(t, db.FetchDocumentByBranchIDCalls(), c.Fetches)
+			assert.Len(t, db.FetchDocumentBranchCalls(), c.Fetches)
 
 			// only get_document lists the branches. The edits hold no
 			// metric, so no data source is read.

@@ -2,6 +2,7 @@ package blockrun
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 
 	"github.com/oxynote/oxynote/server/core/internal/datasource/simulation"
@@ -47,7 +48,7 @@ func Test_Runner_Run(t *testing.T) {
 
 	cc := map[string]struct {
 		Doc        *document.Document
-		DocErr     bool
+		DocErr     error
 		SimResult  simulation.Result
 		SimErr     error
 		DocumentID xid.ID
@@ -79,10 +80,10 @@ func Test_Runner_Run(t *testing.T) {
 			Err:        ErrBlockNotFound,
 		},
 		"The branch belongs to another document": {
-			Doc:        docWith(xid.New(), document.BlockNodeMetricBlock),
+			DocErr:     sql.ErrNoRows,
 			DocumentID: documentID,
 			BlockUID:   _blockUID,
-			Err:        ErrBlockNotFound,
+			Err:        sql.ErrNoRows,
 		},
 		"The block kind has nothing to run": {
 			Doc:        docWith(documentID, document.BlockNodeParagraph),
@@ -90,8 +91,8 @@ func Test_Runner_Run(t *testing.T) {
 			BlockUID:   _blockUID,
 			Err:        ErrNotRunnable,
 		},
-		"Error returned by DB.FetchDocumentByBranchID": {
-			DocErr:     true,
+		"Error returned by DB.FetchDocumentBranch": {
+			DocErr:     assert.AnError,
 			DocumentID: documentID,
 			BlockUID:   _blockUID,
 			Err:        assert.AnError,
@@ -108,12 +109,8 @@ func Test_Runner_Run(t *testing.T) {
 				},
 			}
 			db := &DBMock{
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
-					if c.DocErr {
-						return nil, assert.AnError
-					}
-
-					return c.Doc, nil
+				FetchDocumentBranchFunc: func(context.Context, xid.ID, xid.ID, string) (*document.Document, error) {
+					return c.Doc, c.DocErr
 				},
 			}
 
@@ -148,9 +145,10 @@ func Test_Runner_Run(t *testing.T) {
 			}
 
 			// the branch is read exactly once, whatever the block is
-			require.Len(t, db.FetchDocumentByBranchIDCalls(), 1)
-			assert.Equal(t, branchID, db.FetchDocumentByBranchIDCalls()[0].BranchID)
-			assert.Equal(t, _organizationID, db.FetchDocumentByBranchIDCalls()[0].OrganizationID)
+			require.Len(t, db.FetchDocumentBranchCalls(), 1)
+			assert.Equal(t, c.DocumentID, db.FetchDocumentBranchCalls()[0].DocID)
+			assert.Equal(t, branchID, db.FetchDocumentBranchCalls()[0].BranchID)
+			assert.Equal(t, _organizationID, db.FetchDocumentBranchCalls()[0].OrganizationID)
 		})
 	}
 }

@@ -40,8 +40,6 @@ func Test_Handler_FetchDocumentHistoryEntry(t *testing.T) {
 	documentID, branchID, entryID := xid.New(), xid.New(), xid.New()
 	at := time.Date(2026, 12, 18, 10, 5, 0, 0, time.UTC)
 
-	doc := &document.Document{ID: documentID}
-
 	entry := &historyCore.Entry{
 		ID:           entryID,
 		DocumentID:   documentID,
@@ -60,8 +58,8 @@ func Test_Handler_FetchDocumentHistoryEntry(t *testing.T) {
 		UpdatedAt:     at.Add(10 * time.Minute),
 	}
 
-	fetchDoc := func(context.Context, xid.ID, string) (*document.Document, error) {
-		return doc, nil
+	branchExists := func(context.Context, xid.ID, xid.ID, string) error {
+		return nil
 	}
 
 	cc := map[string]struct {
@@ -72,7 +70,7 @@ func Test_Handler_FetchDocumentHistoryEntry(t *testing.T) {
 		OmitEntry                       bool
 		RespCode                        int
 		RespJSON                        string
-		FetchDocumentByBranchID         int
+		CheckDocumentBranchExists       int
 		FetchDocumentBranchHistoryEntry int
 	}{
 		"No session in context": {
@@ -95,50 +93,50 @@ func Test_Handler_FetchDocumentHistoryEntry(t *testing.T) {
 			OmitEntry: true,
 			RespCode:  http.StatusNotFound,
 		},
-		"Error returned by DB.FetchDocumentByBranchID": {
+		"Error returned by DB.CheckDocumentBranchExists": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
-					return nil, assert.AnError
+				CheckDocumentBranchExistsFunc: func(context.Context, xid.ID, xid.ID, string) error {
+					return assert.AnError
 				},
 			},
-			RespCode:                http.StatusInternalServerError,
-			FetchDocumentByBranchID: 1,
+			RespCode:                  http.StatusInternalServerError,
+			CheckDocumentBranchExists: 1,
 		},
 		"Branch of another document": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
-					return &document.Document{ID: xid.New()}, nil
+				CheckDocumentBranchExistsFunc: func(context.Context, xid.ID, xid.ID, string) error {
+					return sql.ErrNoRows
 				},
 			},
-			RespCode:                http.StatusNotFound,
-			RespJSON:                `{"code":"document.branch_mismatch","message":"branch does not belong to the document"}`,
-			FetchDocumentByBranchID: 1,
+			RespCode:                  http.StatusNotFound,
+			RespJSON:                  `{"code":"general","message":"not found"}`,
+			CheckDocumentBranchExists: 1,
 		},
 		"Trimmed history entry": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: fetchDoc,
+				CheckDocumentBranchExistsFunc: branchExists,
 				FetchDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, xid.ID, string) (*historyCore.Entry, error) {
 					return nil, sql.ErrNoRows
 				},
 			},
 			RespCode:                        http.StatusNotFound,
-			FetchDocumentByBranchID:         1,
+			CheckDocumentBranchExists:       1,
 			FetchDocumentBranchHistoryEntry: 1,
 		},
 		"Error returned by DB.FetchDocumentBranchHistoryEntry": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: fetchDoc,
+				CheckDocumentBranchExistsFunc: branchExists,
 				FetchDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, xid.ID, string) (*historyCore.Entry, error) {
 					return nil, assert.AnError
 				},
 			},
 			RespCode:                        http.StatusInternalServerError,
-			FetchDocumentByBranchID:         1,
+			CheckDocumentBranchExists:       1,
 			FetchDocumentBranchHistoryEntry: 1,
 		},
 		"Successful fetch": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: fetchDoc,
+				CheckDocumentBranchExistsFunc: branchExists,
 				FetchDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, xid.ID, string) (*historyCore.Entry, error) {
 					return entry, nil
 				},
@@ -157,7 +155,7 @@ func Test_Handler_FetchDocumentHistoryEntry(t *testing.T) {
 				"createdAt": "2026-12-18T10:05:00Z",
 				"updatedAt": "2026-12-18T10:15:00Z"
 			}`, entryID, documentID, branchID),
-			FetchDocumentByBranchID:         1,
+			CheckDocumentBranchExists:       1,
 			FetchDocumentBranchHistoryEntry: 1,
 		},
 	}
@@ -198,10 +196,11 @@ func Test_Handler_FetchDocumentHistoryEntry(t *testing.T) {
 				assert.JSONEq(t, c.RespJSON, rec.Body.String())
 			}
 
-			bb := c.DB.FetchDocumentByBranchIDCalls()
-			require.Len(t, bb, c.FetchDocumentByBranchID)
+			bb := c.DB.CheckDocumentBranchExistsCalls()
+			require.Len(t, bb, c.CheckDocumentBranchExists)
 
-			if c.FetchDocumentByBranchID > 0 {
+			if c.CheckDocumentBranchExists > 0 {
+				assert.Equal(t, documentID, bb[0].DocID)
 				assert.Equal(t, branchID, bb[0].BranchID)
 				assert.Equal(t, "org1", bb[0].OrganizationID)
 			}

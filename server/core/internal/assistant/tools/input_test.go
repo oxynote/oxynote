@@ -325,6 +325,18 @@ func stubDocumentDB() *DBMock {
 				return nil, errutil.ErrNotFound
 			}
 		},
+		FetchDocumentBranchFunc: func(_ context.Context, docID, branchID xid.ID, orgID string) (*document.Document, error) {
+			switch {
+			case docID != _testDocID:
+				return nil, errutil.ErrNotFound
+			case branchID == _stubMainBranchID:
+				return stubBranchDocument(docID, orgID, branchID, document.DefaultBranch), nil
+			case branchID == _stubBranchID:
+				return stubBranchDocument(docID, orgID, branchID, _stubBranchName), nil
+			default:
+				return nil, errutil.ErrNotFound
+			}
+		},
 		FetchDocumentBranchesFunc: stubBranches(false, false),
 		FetchTagTreeFunc: func(context.Context, string, string) (tag.Summaries, error) {
 			return stubTagTree(), nil
@@ -458,8 +470,8 @@ func protectedDocumentDB() *DBMock {
 
 			return doc, nil
 		},
-		FetchDocumentByBranchIDFunc: func(_ context.Context, branchID xid.ID, orgID string) (*document.Document, error) {
-			doc := stubBranchDocument(_testDocID, orgID, branchID, document.DefaultBranch)
+		FetchDocumentBranchFunc: func(_ context.Context, docID, branchID xid.ID, orgID string) (*document.Document, error) {
+			doc := stubBranchDocument(docID, orgID, branchID, document.DefaultBranch)
 			doc.Protected = true
 
 			return doc, nil
@@ -472,6 +484,9 @@ func protectedDocumentDB() *DBMock {
 func failingDocumentDB() *DBMock {
 	return &DBMock{
 		FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*document.Document, error) {
+			return nil, assert.AnError
+		},
+		FetchDocumentBranchFunc: func(context.Context, xid.ID, xid.ID, string) (*document.Document, error) {
 			return nil, assert.AnError
 		},
 		FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
@@ -1476,6 +1491,7 @@ func Test_input_FetchBranch(t *testing.T) {
 		RulesErr error
 		Branch   xid.ID
 		Result   string
+		Fetches  int
 		Listings int
 		Lookups  int
 		Err      error
@@ -1497,66 +1513,53 @@ func Test_input_FetchBranch(t *testing.T) {
 			Lookups: 1,
 			Err:     ErrUnknownDocument,
 		},
-		"Error returned by db.FetchDocumentByBranchID": {
+		"Error returned by db.FetchDocumentBranch": {
 			Role: access.RoleViewer,
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
+				FetchDocumentBranchFunc: func(context.Context, xid.ID, xid.ID, string) (*document.Document, error) {
 					return nil, assert.AnError
 				},
 			},
 			Branch:  _stubBranchID,
-			Lookups: 1,
+			Fetches: 1,
 			Err:     assert.AnError,
 		},
 		"Unknown branch names the ones that exist": {
 			Role:     access.RoleViewer,
 			DB:       stubDocumentDB(),
 			Branch:   _unknownBranchID,
+			Fetches:  1,
 			Listings: 1,
-			Lookups:  1,
 			Err:      fmt.Errorf("branch %s: %w; the branches are main (%s), draft (%s)", _unknownBranchID, ErrUnknownBranch, _stubMainBranchID, _stubBranchID),
 		},
 		"Unknown branch of an unknown document": {
 			Role: access.RoleViewer,
 			DB: &DBMock{
+				FetchDocumentBranchFunc: func(context.Context, xid.ID, xid.ID, string) (*document.Document, error) {
+					return nil, errutil.ErrNotFound
+				},
 				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
 					return nil, errutil.ErrNotFound
 				},
 			},
 			Branch:   _unknownBranchID,
-			Listings: 1,
-			Lookups:  2,
-			Err:      ErrUnknownDocument,
-		},
-		// a branch id resolves on its own, so another document's branch
-		// is refused as unknown to this one.
-		"Branch of another document": {
-			Role: access.RoleViewer,
-			DB: func() *DBMock {
-				db := stubDocumentDB()
-				db.FetchDocumentByBranchIDFunc = func(_ context.Context, branchID xid.ID, orgID string) (*document.Document, error) {
-					return stubBranchDocument(xid.New(), orgID, branchID, _stubBranchName), nil
-				}
-
-				return db
-			}(),
-			Branch:   _stubBranchID,
+			Fetches:  1,
 			Listings: 1,
 			Lookups:  1,
-			Err:      fmt.Errorf("branch %s: %w; the branches are main (%s), draft (%s)", _stubBranchID, ErrUnknownBranch, _stubMainBranchID, _stubBranchID),
+			Err:      ErrUnknownDocument,
 		},
 		"Default branch": {
 			Role:    access.RoleViewer,
 			DB:      stubDocumentDB(),
 			Branch:  _stubMainBranchID,
-			Lookups: 1,
+			Fetches: 1,
 			Result:  document.DefaultBranch,
 		},
 		"Another branch": {
 			Role:    access.RoleViewer,
 			DB:      stubDocumentDB(),
 			Branch:  _stubBranchID,
-			Lookups: 1,
+			Fetches: 1,
 			Result:  _stubBranchName,
 		},
 	}
@@ -1573,8 +1576,15 @@ func Test_input_FetchBranch(t *testing.T) {
 			doc, err := inp.FetchBranch(_testDocID, c.Branch)
 			testutil.AssertEqualError(t, c.Err, err)
 
+			assert.Len(t, c.DB.FetchDocumentBranchCalls(), c.Fetches)
 			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), c.Lookups)
 			assert.Len(t, c.DB.FetchDocumentBranchesCalls(), c.Listings)
+
+			for _, f := range c.DB.FetchDocumentBranchCalls() {
+				assert.Equal(t, _testDocID, f.DocID)
+				assert.Equal(t, c.Branch, f.BranchID)
+				assert.Equal(t, "org", f.OrganizationID)
+			}
 
 			if err != nil {
 				return
@@ -1588,7 +1598,7 @@ func Test_input_FetchBranch(t *testing.T) {
 			again, err := inp.FetchBranch(_testDocID, c.Branch)
 			require.NoError(t, err)
 			assert.Same(t, doc, again)
-			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), c.Lookups)
+			assert.Len(t, c.DB.FetchDocumentBranchCalls(), c.Fetches)
 
 			checks := c.DB.FetchDocumentRulesCalls()
 			require.Len(t, checks, 1)
@@ -1596,7 +1606,7 @@ func Test_input_FetchBranch(t *testing.T) {
 
 			_, err = inp.FetchBranch(xid.New(), c.Branch)
 			require.Error(t, err)
-			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), 2)
+			assert.Len(t, c.DB.FetchDocumentBranchCalls(), 2)
 			assert.Len(t, c.DB.FetchDocumentBranchesCalls(), 1)
 		})
 	}
@@ -1768,7 +1778,7 @@ func Test_input_FetchLiveBranch(t *testing.T) {
 			require.Len(t, applier.FlushCalls(), 1)
 			assert.Equal(t, _testDocID, applier.FlushCalls()[0].DocumentID)
 			assert.Equal(t, _stubMainBranchID, applier.FlushCalls()[0].BranchID)
-			assert.Len(t, db.FetchDocumentByBranchIDCalls(), c.Lookups)
+			assert.Len(t, db.FetchDocumentBranchCalls(), c.Lookups)
 
 			if err != nil {
 				return
@@ -2604,7 +2614,7 @@ func Test_input_RenameDocument(t *testing.T) {
 			err := inp.RenameDocument(doc, c.Name, c.Icon)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assert.Len(t, db.FetchDocumentByBranchIDCalls(), c.Fetches)
+			assert.Len(t, db.FetchDocumentBranchCalls(), c.Fetches)
 			assert.Empty(t, db.FetchDocumentBranchesCalls())
 
 			calls := c.Applier.ApplyCalls()
@@ -2737,9 +2747,9 @@ func Test_input_ApplyEdit(t *testing.T) {
 			Viewer:  true,
 			Err:     fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", _testDocID, access.ErrInsufficientRole),
 		},
-		"Error returned by db.FetchDocumentByBranchID": {
+		"Error returned by db.FetchDocumentBranch": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
+				FetchDocumentBranchFunc: func(context.Context, xid.ID, xid.ID, string) (*document.Document, error) {
 					return nil, assert.AnError
 				},
 			},
@@ -2776,7 +2786,7 @@ func Test_input_ApplyEdit(t *testing.T) {
 		"Applied to a named branch": func() tcase {
 			// the branch has to belong to the document being edited.
 			db := stubDocumentDB()
-			db.FetchDocumentByBranchIDFunc = func(_ context.Context, branchID xid.ID, orgID string) (*document.Document, error) {
+			db.FetchDocumentBranchFunc = func(_ context.Context, _, branchID xid.ID, orgID string) (*document.Document, error) {
 				return stubBranchDocument(docID, orgID, branchID, _stubBranchName), nil
 			}
 
@@ -2870,7 +2880,7 @@ func Test_input_ApplyEdit(t *testing.T) {
 			// before the batch is shipped. Otherwise it would land and be
 			// undone by the persist behind it.
 			assert.Len(t, c.Applier.ApplyCalls(), c.Applies)
-			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), 1)
+			assert.Len(t, c.DB.FetchDocumentBranchCalls(), 1)
 			assert.Len(t, c.DB.FetchDocumentBranchesCalls(), c.Listings)
 
 			if err != nil {
@@ -4129,7 +4139,7 @@ func Test_input_AssignTag(t *testing.T) {
 			err := inp.AssignTag(_testDocID, c.Branch, _testTagID)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), 1)
+			assert.Len(t, c.DB.FetchDocumentBranchCalls(), 1)
 			assert.Len(t, c.DB.FetchDocumentBranchesCalls(), c.Listings)
 			assert.Len(t, tags.NotifyTreeChangeCalls(), c.Notifies)
 			assert.Len(t, tags.NotifyBranchTagsChangeCalls(), c.Notifies)
@@ -4219,7 +4229,7 @@ func Test_input_UnassignTag(t *testing.T) {
 			err := inp.UnassignTag(_testDocID, c.Branch, _testTagID)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), 1)
+			assert.Len(t, c.DB.FetchDocumentBranchCalls(), 1)
 			assert.Len(t, c.DB.FetchDocumentBranchesCalls(), c.Listings)
 			assert.Len(t, tags.NotifyTreeChangeCalls(), c.Notifies)
 			assert.Len(t, tags.NotifyBranchTagsChangeCalls(), c.Notifies)
@@ -4469,7 +4479,7 @@ func Test_input_FetchHooks(t *testing.T) {
 			got, err := testDeps(c.DB, nil, nil).newInput(t.Context(), NameListHooks).FetchHooks(_testDocID, c.Branch)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), 1)
+			assert.Len(t, c.DB.FetchDocumentBranchCalls(), 1)
 			assert.Len(t, c.DB.FetchDocumentBranchesCalls(), c.Listings)
 
 			ff := c.DB.FetchDocumentHooksByBranchIDCalls()
@@ -4703,7 +4713,7 @@ func Test_input_CreateHook(t *testing.T) {
 			hk, err := inp.CreateHook(_testDocID, c.Branch, c.BlockUID, c.Type, c.Settings)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), 1)
+			assert.Len(t, c.DB.FetchDocumentBranchCalls(), 1)
 			assert.Len(t, c.DB.FetchDocumentBranchesCalls(), c.Listings)
 
 			ff := d.hookMan.(*HookManagerMock).CreateHookCalls()
@@ -4894,7 +4904,7 @@ func Test_input_DeleteHook(t *testing.T) {
 			Viewer: true,
 			Err:    fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", _testDocID, access.ErrInsufficientRole),
 		},
-		"Error returned by db.FetchDocumentByBranchID": {
+		"Error returned by db.FetchDocumentBranch": {
 			DB:   failingDocumentDB(),
 			Hook: stubHook(),
 			Err:  assert.AnError,

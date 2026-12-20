@@ -7,7 +7,6 @@ import (
 	"net/http"
 
 	"github.com/oxynote/oxynote/server/core/internal/access"
-	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	hookCore "github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
@@ -55,14 +54,8 @@ func (h *Handler) FetchDocumentHooks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	branchDoc, err := h.db.FetchDocumentByBranchID(r.Context(), branchID, session.ActiveOrganizationID)
-	if err != nil {
+	if err = h.db.CheckDocumentBranchExists(r.Context(), documentID, branchID, session.ActiveOrganizationID); err != nil {
 		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if branchDoc.ID != documentID {
-		httpserver.RespondError(h.log, w, document.ErrBranchMismatch)
 		return
 	}
 
@@ -231,8 +224,9 @@ func (h *Handler) DeleteDocumentHook(w http.ResponseWriter, r *http.Request) {
 type DB interface {
 	access.DB
 
-	// FetchDocumentByBranchID should fetch the document joined against the branch identified by branchID.
-	FetchDocumentByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error)
+	// CheckDocumentBranchExists should check if a branch exists in the
+	// given document of the organization.
+	CheckDocumentBranchExists(ctx context.Context, docID, branchID xid.ID, organizationID string) error
 
 	// FetchDocumentHooksByBranchID should fetch all hooks for a specific branch.
 	FetchDocumentHooksByBranchID(ctx context.Context, branchID xid.ID, organizationID string) ([]hookCore.Hook, error)

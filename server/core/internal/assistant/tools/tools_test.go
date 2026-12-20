@@ -357,12 +357,12 @@ func Test_Set_Label(t *testing.T) {
 			Result:         "Delete tag Production and take it off the 1 page carrying it",
 			TagTreeFetches: 1,
 		},
-		"Error returned by db.FetchDocumentByBranchID": {
+		"Error returned by db.FetchDocumentBranch": {
 			DB: &DBMock{
 				FetchDocumentFunc: func(context.Context, xid.ID, string, string) (*document.Document, error) {
 					return nil, assert.AnError
 				},
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
+				FetchDocumentBranchFunc: func(context.Context, xid.ID, xid.ID, string) (*document.Document, error) {
 					return nil, assert.AnError
 				},
 			},
@@ -396,7 +396,7 @@ func Test_Set_Label(t *testing.T) {
 			got := s.Label(t.Context(), c.Name, json.RawMessage(c.Args))
 			assert.Equal(t, c.Result, got)
 
-			assert.Len(t, db.FetchDocumentByBranchIDCalls(), c.BranchFetches)
+			assert.Len(t, db.FetchDocumentBranchCalls(), c.BranchFetches)
 			assert.Empty(t, db.FetchDocumentBranchesCalls())
 			assert.Len(t, db.FetchTagTreeCalls(), c.TagTreeFetches)
 		})

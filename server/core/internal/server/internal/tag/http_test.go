@@ -2,6 +2,7 @@ package tag
 
 import (
 	"context"
+	"database/sql"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -1031,8 +1032,8 @@ func Test_Handler_AssignBranchTag(t *testing.T) {
 			Code:       http.StatusBadRequest,
 			Body:       `{"code":"request.invalid_json","message":"invalid JSON body"}`,
 		},
-		"Error returned by DB.FetchDocumentByBranchID": {
-			DB:         &DBMock{FetchDocumentByBranchIDFunc: stubBranch(false, assert.AnError)},
+		"Error returned by DB.FetchDocumentBranch": {
+			DB:         &DBMock{FetchDocumentBranchFunc: stubBranch(false, assert.AnError)},
 			DocumentID: _documentID.String(),
 			BranchID:   _branchID.String(),
 			Payload:    `{"tagId":"` + _tagID.String() + `"}`,
@@ -1041,7 +1042,7 @@ func Test_Handler_AssignBranchTag(t *testing.T) {
 			Fetches:    1,
 		},
 		"Branch of another document is not found": {
-			DB:         &DBMock{FetchDocumentByBranchIDFunc: stubBranch(true, nil)},
+			DB:         &DBMock{FetchDocumentBranchFunc: stubBranch(true, nil)},
 			DocumentID: xid.New().String(),
 			BranchID:   _branchID.String(),
 			Payload:    `{"tagId":"` + _tagID.String() + `"}`,
@@ -1050,7 +1051,7 @@ func Test_Handler_AssignBranchTag(t *testing.T) {
 			Fetches:    1,
 		},
 		"Protected branch is refused": {
-			DB:         &DBMock{FetchDocumentByBranchIDFunc: stubBranch(true, nil)},
+			DB:         &DBMock{FetchDocumentBranchFunc: stubBranch(true, nil)},
 			DocumentID: _documentID.String(),
 			BranchID:   _branchID.String(),
 			Payload:    `{"tagId":"` + _tagID.String() + `"}`,
@@ -1060,8 +1061,8 @@ func Test_Handler_AssignBranchTag(t *testing.T) {
 		},
 		"Error returned by DB.AssignBranchTag": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: stubBranch(false, nil),
-				AssignBranchTagFunc:         func(context.Context, activity.Actor, documentCore.Document, xid.ID) error { return assert.AnError },
+				FetchDocumentBranchFunc: stubBranch(false, nil),
+				AssignBranchTagFunc:     func(context.Context, activity.Actor, documentCore.Document, xid.ID) error { return assert.AnError },
 			},
 			DocumentID: _documentID.String(),
 			BranchID:   _branchID.String(),
@@ -1073,7 +1074,7 @@ func Test_Handler_AssignBranchTag(t *testing.T) {
 		},
 		"Successful change": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: stubBranch(false, nil),
+				FetchDocumentBranchFunc: stubBranch(false, nil),
 			},
 			DocumentID: _documentID.String(),
 			BranchID:   _branchID.String(),
@@ -1110,7 +1111,7 @@ func Test_Handler_AssignBranchTag(t *testing.T) {
 			hdl.AssignBranchTag(rec, req.WithContext(ctx))
 
 			assert.Equal(t, c.Code, rec.Code)
-			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), c.Fetches)
+			assert.Len(t, c.DB.FetchDocumentBranchCalls(), c.Fetches)
 			require.Len(t, c.DB.AssignBranchTagCalls(), c.Writes)
 			assert.Len(t, tpc.PublishManyCalls(), c.Notifies)
 			assert.Len(t, branchTpc.PublishManyCalls(), c.Notifies)
@@ -1181,8 +1182,8 @@ func Test_Handler_UnassignBranchTag(t *testing.T) {
 			Code:       http.StatusNotFound,
 			Body:       `{"code":"general","message":"not found"}`,
 		},
-		"Error returned by DB.FetchDocumentByBranchID": {
-			DB:         &DBMock{FetchDocumentByBranchIDFunc: stubBranch(false, assert.AnError)},
+		"Error returned by DB.FetchDocumentBranch": {
+			DB:         &DBMock{FetchDocumentBranchFunc: stubBranch(false, assert.AnError)},
 			DocumentID: _documentID.String(),
 			BranchID:   _branchID.String(),
 			TagID:      _tagID.String(),
@@ -1191,7 +1192,7 @@ func Test_Handler_UnassignBranchTag(t *testing.T) {
 			Fetches:    1,
 		},
 		"Branch of another document is not found": {
-			DB:         &DBMock{FetchDocumentByBranchIDFunc: stubBranch(true, nil)},
+			DB:         &DBMock{FetchDocumentBranchFunc: stubBranch(true, nil)},
 			DocumentID: xid.New().String(),
 			BranchID:   _branchID.String(),
 			TagID:      _tagID.String(),
@@ -1200,7 +1201,7 @@ func Test_Handler_UnassignBranchTag(t *testing.T) {
 			Fetches:    1,
 		},
 		"Protected branch is refused": {
-			DB:         &DBMock{FetchDocumentByBranchIDFunc: stubBranch(true, nil)},
+			DB:         &DBMock{FetchDocumentBranchFunc: stubBranch(true, nil)},
 			DocumentID: _documentID.String(),
 			BranchID:   _branchID.String(),
 			TagID:      _tagID.String(),
@@ -1210,8 +1211,8 @@ func Test_Handler_UnassignBranchTag(t *testing.T) {
 		},
 		"Error returned by DB.UnassignBranchTag": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: stubBranch(false, nil),
-				UnassignBranchTagFunc:       func(context.Context, activity.Actor, documentCore.Document, xid.ID) error { return assert.AnError },
+				FetchDocumentBranchFunc: stubBranch(false, nil),
+				UnassignBranchTagFunc:   func(context.Context, activity.Actor, documentCore.Document, xid.ID) error { return assert.AnError },
 			},
 			DocumentID: _documentID.String(),
 			BranchID:   _branchID.String(),
@@ -1223,7 +1224,7 @@ func Test_Handler_UnassignBranchTag(t *testing.T) {
 		},
 		"Successful change": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: stubBranch(false, nil),
+				FetchDocumentBranchFunc: stubBranch(false, nil),
 			},
 			DocumentID: _documentID.String(),
 			BranchID:   _branchID.String(),
@@ -1261,7 +1262,7 @@ func Test_Handler_UnassignBranchTag(t *testing.T) {
 			hdl.UnassignBranchTag(rec, req.WithContext(ctx))
 
 			assert.Equal(t, c.Code, rec.Code)
-			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), c.Fetches)
+			assert.Len(t, c.DB.FetchDocumentBranchCalls(), c.Fetches)
 			require.Len(t, c.DB.UnassignBranchTagCalls(), c.Writes)
 			assert.Len(t, tpc.PublishManyCalls(), c.Notifies)
 			assert.Len(t, branchTpc.PublishManyCalls(), c.Notifies)
@@ -1333,12 +1334,16 @@ func Test_extractBranchPath(t *testing.T) {
 	}
 }
 
-// stubBranch returns a DB.FetchDocumentByBranchID that finds a branch,
-// protected or not, or fails with err.
-func stubBranch(protected bool, err error) func(context.Context, xid.ID, string) (*documentCore.Document, error) {
-	return func(context.Context, xid.ID, string) (*documentCore.Document, error) {
+// stubBranch returns a DB.FetchDocumentBranch that finds the branch of the
+// tested document alone, protected or not, or fails with err.
+func stubBranch(protected bool, err error) func(context.Context, xid.ID, xid.ID, string) (*documentCore.Document, error) {
+	return func(_ context.Context, docID, branchID xid.ID, _ string) (*documentCore.Document, error) {
 		if err != nil {
 			return nil, err
+		}
+
+		if docID != _documentID || branchID != _branchID {
+			return nil, sql.ErrNoRows
 		}
 
 		return &documentCore.Document{ID: _documentID, BranchID: _branchID, Protected: protected}, nil

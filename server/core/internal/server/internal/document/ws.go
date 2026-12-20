@@ -119,15 +119,7 @@ func (h *Handler) BindMetadataChange(tpc wsserver.Topic) {
 		}
 
 		for _, branch := range branches {
-			doc, err := h.db.FetchDocumentByBranchID(ctx, branch.BranchID, session.ActiveOrganizationID)
-			if err != nil {
-				h.log.With("error", err).
-					Error("fetching document branch for metadata WS subscription")
-
-				continue
-			}
-
-			tpc.PublishOne(ctx, branchMetadataFrom(*doc))
+			tpc.PublishOne(ctx, branchMetadataFrom(branch))
 		}
 	})
 
@@ -137,21 +129,21 @@ func (h *Handler) BindMetadataChange(tpc wsserver.Topic) {
 
 		tpc.PublishMany(
 			pubCtx,
-			branchMetadataFrom(doc),
+			branchMetadataFrom(doc.BranchSummary()),
 			auth.FilterDocumentViewer(pubCtx, h.log, h.db, organizationID, doc.ID),
 		)
 	}
 }
 
-// branchMetadataFrom builds a BranchMetadata from a document.
-func branchMetadataFrom(doc documentCore.Document) BranchMetadata {
+// branchMetadataFrom builds a BranchMetadata from a branch summary.
+func branchMetadataFrom(b documentCore.BranchSummary) BranchMetadata {
 	return BranchMetadata{
-		BranchID:      doc.BranchID,
-		DocumentName:  doc.DocumentName,
-		Protected:     doc.Protected,
-		CreatedAt:     doc.CreatedAt,
-		CreatedBy:     doc.CreatedBy,
-		UpdatedAt:     doc.UpdatedAt,
-		LastUpdatedBy: doc.LastUpdatedBy,
+		BranchID:      b.BranchID,
+		DocumentName:  b.DocumentName,
+		Protected:     b.Protected,
+		CreatedAt:     b.CreatedAt,
+		CreatedBy:     b.CreatedBy,
+		UpdatedAt:     b.UpdatedAt,
+		LastUpdatedBy: b.LastUpdatedBy,
 	}
 }

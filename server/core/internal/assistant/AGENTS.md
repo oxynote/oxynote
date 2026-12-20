@@ -41,7 +41,7 @@ server picks it up for free.
   and stores the caller's base; writes `markup.Build` against it
   (`FetchBaseBlock`) and report from the build, never a re-read.
 - **Branches are addressed by id, always.** Every content tool requires
-  `branch_id`; listings carry the ids; `FetchDocumentByBranchID` refuses a
+  `branch_id`; listings carry the ids; `FetchDocumentBranch` does not find a
   branch of another document; an unknown id is refused naming the
   document's branches (`ErrUnknownBranch`); a protected branch reads but
   refuses writes, naming the unprotected ones. No tool creates, renames,

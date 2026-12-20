@@ -23,8 +23,8 @@ import (
 
 // stubDraftDocument answers a branch-id fetch with the draft branch of
 // the given document.
-func stubDraftDocument(docID xid.ID) func(context.Context, xid.ID, string) (*document.Document, error) {
-	return func(_ context.Context, branchID xid.ID, _ string) (*document.Document, error) {
+func stubDraftDocument(docID xid.ID) func(context.Context, xid.ID, xid.ID, string) (*document.Document, error) {
+	return func(_ context.Context, _, branchID xid.ID, _ string) (*document.Document, error) {
 		if branchID != _stubDraftBranchID {
 			return nil, errutil.ErrNotFound
 		}
@@ -246,6 +246,7 @@ func Test_Handler_readDocument(t *testing.T) {
 		// than a resource-not-found translation.
 		Passthru bool
 
+		FetchDocumentBranchCalls     int
 		FetchDocumentByBranchIDCalls int
 		FetchDocumentBranchesCalls   int
 		FetchBranchTagsCalls         int
@@ -273,20 +274,20 @@ func Test_Handler_readDocument(t *testing.T) {
 		"Internal tool failure passes through": {
 			URI: resourceURI(docID, _stubDraftBranchID),
 			ToolsDB: &toolsMock.DB{
-				FetchDocumentByBranchIDFunc: stubDraftDocument(docID),
+				FetchDocumentBranchFunc: stubDraftDocument(docID),
 				FetchDocumentBranchesFunc: func(context.Context, xid.ID, string) ([]document.BranchSummary, error) {
 					return nil, assert.AnError
 				},
 			},
-			Err:                          assert.AnError,
-			Passthru:                     true,
-			FetchDocumentByBranchIDCalls: 1,
-			FetchDocumentBranchesCalls:   1,
+			Err:                        assert.AnError,
+			Passthru:                   true,
+			FetchDocumentBranchCalls:   1,
+			FetchDocumentBranchesCalls: 1,
 		},
 		"Unknown branch maps to resource not found": {
 			URI: resourceURI(docID, unknownBranchID),
 			ToolsDB: &toolsMock.DB{
-				FetchDocumentByBranchIDFunc: stubDraftDocument(docID),
+				FetchDocumentBranchFunc: stubDraftDocument(docID),
 				FetchDocumentBranchesFunc: func(context.Context, xid.ID, string) ([]document.BranchSummary, error) {
 					return []document.BranchSummary{
 						{BranchID: _stubMainBranchID, BranchName: document.DefaultBranch, Default: true},
@@ -294,9 +295,9 @@ func Test_Handler_readDocument(t *testing.T) {
 					}, nil
 				},
 			},
-			Err:                          mcp.ResourceNotFoundError(resourceURI(docID, unknownBranchID)),
-			FetchDocumentByBranchIDCalls: 1,
-			FetchDocumentBranchesCalls:   1,
+			Err:                        mcp.ResourceNotFoundError(resourceURI(docID, unknownBranchID)),
+			FetchDocumentBranchCalls:   1,
+			FetchDocumentBranchesCalls: 1,
 		},
 		// a page hidden from the user reads as one that does not exist.
 		"Hidden document maps to resource not found": {
@@ -323,7 +324,7 @@ func Test_Handler_readDocument(t *testing.T) {
 		"Successful read": {
 			URI: resourceURI(docID, _stubDraftBranchID),
 			ToolsDB: &toolsMock.DB{
-				FetchDocumentByBranchIDFunc: stubDraftDocument(docID),
+				FetchDocumentBranchFunc: stubDraftDocument(docID),
 				FetchDocumentBranchesFunc: func(context.Context, xid.ID, string) ([]document.BranchSummary, error) {
 					return []document.BranchSummary{
 						{BranchID: _stubMainBranchID, BranchName: document.DefaultBranch, Default: true},
@@ -331,10 +332,10 @@ func Test_Handler_readDocument(t *testing.T) {
 					}, nil
 				},
 			},
-			Text:                         `{"id":"` + _stubDraftBranchID.String() + `","name":"draft","protected":false,"default":false`,
-			FetchDocumentByBranchIDCalls: 1,
-			FetchDocumentBranchesCalls:   1,
-			FetchBranchTagsCalls:         1,
+			Text:                       `{"id":"` + _stubDraftBranchID.String() + `","name":"draft","protected":false,"default":false`,
+			FetchDocumentBranchCalls:   1,
+			FetchDocumentBranchesCalls: 1,
+			FetchBranchTagsCalls:       1,
 		},
 	}
 
@@ -356,6 +357,7 @@ func Test_Handler_readDocument(t *testing.T) {
 				Params: &mcp.ReadResourceParams{URI: c.URI},
 			})
 
+			assert.Len(t, c.ToolsDB.FetchDocumentBranchCalls(), c.FetchDocumentBranchCalls)
 			assert.Len(t, c.ToolsDB.FetchDocumentByBranchIDCalls(), c.FetchDocumentByBranchIDCalls)
 			assert.Len(t, c.ToolsDB.FetchDocumentBranchesCalls(), c.FetchDocumentBranchesCalls)
 			assert.Len(t, c.ToolsDB.FetchBranchTagsCalls(), c.FetchBranchTagsCalls)
