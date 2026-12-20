@@ -281,10 +281,6 @@ test.describe("activity log", () => {
 		await documentPersisted(page)
 		await inviteReviewer(page, other.credentials.email)
 
-		// the teammate's page predates the draft, so it reloads to pick
-		// the new branch up before switching to it
-		await visit(other.page, other.page.url())
-		await waitForEditor(other.page)
 		await switchToBranch(other.page, "draft")
 		await reviewActions(other.page)
 			.getByRole("button", {

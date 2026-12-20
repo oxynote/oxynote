@@ -88,6 +88,15 @@ if (import.meta.client) {
 	})
 }
 
+// the confirmation names no page, so it must not outlive the one it was
+// opened on.
+watch(
+	() => editorStore.activeDocumentId,
+	() => {
+		pendingReviewabilityDisable.value = null
+	},
+)
+
 // the menu traps focus while it is open, so the sheet would lose focus to
 // it and close at once. It opens once the menu has closed instead. The menu
 // then must not give focus back to its trigger, or the sheet closes.
@@ -101,58 +110,64 @@ function openAccessAfterMenu(event: Event) {
 	accessOpen.value = true
 }
 
+// NOTE: for now we can only have 1 or 2 branches
 function requestToggleReviewability() {
 	if (isReviewable.value) {
-		pendingReviewabilityDisable.value = toggleReviewability
+		pendingReviewabilityDisable.value = disableReviewability
 		return
 	}
 
-	void toggleReviewability()
+	void enableReviewability()
 }
 
-async function toggleReviewability() {
-	if (!editorStore.activeDocumentId || !editorStore.mappedDefaultBranchId) {
+async function enableReviewability() {
+	const docId = editorStore.activeDocumentId
+	const defaultBranchId = editorStore.mappedDefaultBranchId
+
+	if (!docId || !defaultBranchId) {
 		return
 	}
 
-	// NOTE: for now we can only have 1 or 2 branches
+	try {
+		await createDocumentBranch.mutateAsync({
+			docId,
+			req: {
+				branch: DOCUMENT_DRAFT_BRANCH_NAME,
+				sourceBranchId: defaultBranchId,
+			},
+		})
+		await updateDocumentBranch.mutateAsync({
+			id: docId,
+			branchId: defaultBranchId,
+			protectedMode: true,
+		})
+	} catch (err) {
+		showRequestErrorToast(err, t("editor.errors.reviewability-update-failed"))
+	}
+}
+
+async function disableReviewability() {
+	const docId = editorStore.activeDocumentId
+	const defaultBranchId = editorStore.mappedDefaultBranchId
+
+	if (!docId || !defaultBranchId) {
+		return
+	}
 
 	try {
-		if (!isReviewable.value) {
-			await createDocumentBranch.mutateAsync({
-				docId: editorStore.activeDocumentId,
-				req: {
-					branch: DOCUMENT_DRAFT_BRANCH_NAME,
-					sourceBranchId: editorStore.mappedDefaultBranchId,
-				},
-			})
-			await updateDocumentBranch.mutateAsync({
-				id: editorStore.activeDocumentId,
-				branchId: editorStore.mappedDefaultBranchId,
-				protectedMode: true,
-			})
-		} else {
-			// read once here: the narrowing from the guard above does not reach
-			// inside the map callback
-			const docId = editorStore.activeDocumentId
+		await Promise.all(
+			fetchBranches.state.value.data
+				?.filter((b) => !b.default)
+				.map((b) =>
+					deleteDocumentBranch.mutateAsync({ docId, branchId: b.branchId }),
+				) ?? [],
+		)
 
-			await Promise.all(
-				fetchBranches.state.value.data
-					?.filter((b) => !b.default)
-					.map((b) =>
-						deleteDocumentBranch.mutateAsync({
-							docId,
-							branchId: b.branchId,
-						}),
-					) ?? [],
-			)
-
-			await updateDocumentBranch.mutateAsync({
-				id: editorStore.activeDocumentId,
-				branchId: editorStore.mappedDefaultBranchId,
-				protectedMode: false,
-			})
-		}
+		await updateDocumentBranch.mutateAsync({
+			id: docId,
+			branchId: defaultBranchId,
+			protectedMode: false,
+		})
 	} catch (err) {
 		showRequestErrorToast(err, t("editor.errors.reviewability-update-failed"))
 	}

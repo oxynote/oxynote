@@ -684,17 +684,18 @@ func Test_Handler_MergeBranches(t *testing.T) {
 	otherDocID := xid.New()
 
 	cc := map[string]struct {
-		DB        *DBMock
-		Tx        *TxMock
-		BeginErr  error
-		NoSession bool
-		OmitDoc   bool
-		Body      string
-		RespCode  int
-		RespJSON  string
-		Committed int
-		Metadata  int
-		Reviewers int
+		DB         *DBMock
+		Tx         *TxMock
+		BeginErr   error
+		NoSession  bool
+		OmitDoc    bool
+		Body       string
+		RespCode   int
+		RespJSON   string
+		Committed  int
+		Metadata   int
+		Reviewers  int
+		TagChanges int
 		// History is how many history entries the merge records.
 		History                          int
 		FetchDocumentByBranchID          int
@@ -1000,6 +1001,7 @@ func Test_Handler_MergeBranches(t *testing.T) {
 			Committed:                        1,
 			Metadata:                         1,
 			Reviewers:                        1,
+			TagChanges:                       1,
 			History:                          1,
 			FetchDocumentByBranchID:          2,
 			BeginTx:                          1,
@@ -1031,6 +1033,9 @@ func Test_Handler_MergeBranches(t *testing.T) {
 			man := &HookManagerMock{}
 			hdl.hookMan = man
 
+			tags := &TagNotifierMock{}
+			hdl.tags = tags
+
 			rec := httptest.NewRecorder()
 
 			hdl.MergeBranches(rec, newRequest(http.MethodPut, c.Body, c.NoSession, c.OmitDoc, true))
@@ -1058,6 +1063,8 @@ func Test_Handler_MergeBranches(t *testing.T) {
 			assert.Len(t, c.Tx.PromoteBranchApprovalsCalls(), c.PromoteBranchApprovals)
 			assert.Len(t, c.Tx.RollbackCalls(), c.Rollback)
 			assert.Len(t, man.SetUpBranchCalls(), c.SetUpBranch)
+			require.Len(t, tags.NotifyTreeChangeCalls(), c.TagChanges)
+			require.Len(t, tags.NotifyBranchTagsChangeCalls(), c.TagChanges)
 
 			if c.RespCode == http.StatusOK {
 				// the merge is a boundary entry of the target, attributed to
@@ -1111,6 +1118,14 @@ func Test_Handler_MergeBranches(t *testing.T) {
 				require.Len(t, c.Tx.ReplaceBranchTagsCalls(), 1)
 				assert.Equal(t, _branchID2, c.Tx.ReplaceBranchTagsCalls()[0].FromBranchID)
 				assert.Equal(t, _branchID, c.Tx.ReplaceBranchTagsCalls()[0].ToBranchID)
+
+				// the target's tags are announced to everyone else.
+				assert.Equal(t, "org1", tags.NotifyTreeChangeCalls()[0].OrganizationID)
+
+				nn := tags.NotifyBranchTagsChangeCalls()[0]
+				assert.Equal(t, "org1", nn.OrganizationID)
+				assert.Equal(t, _documentID, nn.DocumentID)
+				assert.Equal(t, _branchID, nn.BranchID)
 			}
 		})
 	}
@@ -1188,6 +1203,7 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 		RespCode  int
 		RespJSON  string
 		Committed int
+		Metadata  int
 		// History is how many history entries the fork records.
 		History                       int
 		FetchDocumentByBranchID       int
@@ -1458,6 +1474,7 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 			Body:                          validBody,
 			RespCode:                      http.StatusCreated,
 			Committed:                     1,
+			Metadata:                      1,
 			History:                       1,
 			FetchDocumentByBranchID:       1,
 			BeginTx:                       1,
@@ -1503,7 +1520,7 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 
 			c.DB.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr)
 
-			hdl, _ := newTestHandler(c.DB, &fakePublisher{})
+			hdl, cnt := newTestHandler(c.DB, &fakePublisher{})
 			hdl.searchQueue = queue
 
 			man := &HookManagerMock{}
@@ -1520,6 +1537,7 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 			}
 
 			assert.Len(t, c.Tx.CommitCalls(), c.Committed)
+			assert.Equal(t, c.Metadata, cnt.metadata)
 			assert.Len(t, c.Tx.RecordDocumentBranchHistoryEntryCalls(), c.History)
 			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), c.FetchDocumentByBranchID)
 			assert.Len(t, c.DB.BeginTxCalls(), c.BeginTx)

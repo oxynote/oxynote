@@ -19,6 +19,7 @@ import { visit } from "../helpers/page"
 import {
 	branchLabel,
 	branchSwitcher,
+	disableReview,
 	inviteReviewer,
 	makeReviewable,
 	mergeDraftIntoMain,
@@ -411,22 +412,7 @@ test.describe("review workflow", () => {
 		await createDocument(page)
 		await makeReviewable(page)
 
-		await page
-			.getByRole("button", { name: t("editor.navbar.open-document-options") })
-			.click()
-		await page
-			.getByRole("menuitem", {
-				name: t("editor.navbar.document-options.review-workflow.disable-title"),
-			})
-			.click()
-		await page
-			.getByRole("dialog")
-			.getByRole("button", {
-				name: t(
-					"editor.navbar.document-options.review-workflow.disable-confirm-modal.confirm-button",
-				),
-			})
-			.click()
+		await disableReview(page)
 
 		await expect(branchSwitcher(page)).toHaveCount(0)
 		await expect(contentEditor(page)).toHaveAttribute("contenteditable", "true")
@@ -456,6 +442,32 @@ test.describe("review workflow", () => {
 		await expect(
 			popover.getByText(other.credentials.email.split("@")[0] ?? ""),
 		).toBeVisible()
+
+		await other.context.close()
+	})
+
+	test("shows a teammate the draft when review is turned on and main when it is turned off", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		await signUpWithWorkspace(page, request)
+		await createDocument(page)
+		const other = await joinAsSecondUser(browser, page, request)
+
+		await makeReviewable(page)
+
+		// the teammate does not reload at any point
+		await expect(branchSwitcher(other.page)).toContainText(branchLabel("main"))
+		await switchToBranch(other.page, "draft")
+
+		await disableReview(page)
+
+		await expect(branchSwitcher(other.page)).toHaveCount(0)
+		await expect(contentEditor(other.page)).toHaveAttribute(
+			"contenteditable",
+			"true",
+		)
 
 		await other.context.close()
 	})
@@ -505,10 +517,6 @@ test.describe("review workflow", () => {
 		await switchToBranch(page, "draft")
 		await inviteReviewer(page, other.credentials.email)
 
-		// the teammate's page predates the draft, so it reloads to pick
-		// the new branch up before switching to it
-		await visit(other.page, other.page.url())
-		await waitForEditor(other.page)
 		await switchToBranch(other.page, "draft")
 		await reviewActions(other.page)
 			.getByRole("button", {

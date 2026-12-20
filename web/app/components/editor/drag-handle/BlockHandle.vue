@@ -74,6 +74,12 @@ const compactHandles = computed(() => {
 	return !isMinWidth1024px.value
 })
 
+// the lock outlives this component, so a menu still open here would leave
+// the next editor locked.
+onUnmounted(() => {
+	updateLock(false)
+})
+
 watch([nodeActionMenuOpen, hookMenuOpen], ([nodeOpen, hookOpen]) => {
 	const anyOpen = nodeOpen || hookOpen
 

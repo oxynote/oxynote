@@ -446,6 +446,16 @@ if (import.meta.client) {
 
 					updateDocumentTreeBranchProtected(payload.branchId, payload.protected)
 
+					// turning review on or off always changes main's protection.
+					// So an unknown branch or a new protection means the list is
+					// stale.
+					const branches = fetchBranches.state.value.data
+					const branch = branches?.find((b) => b.branchId === payload.branchId)
+
+					if (branches && branch?.protected !== payload.protected) {
+						void fetchBranches.refetch()
+					}
+
 					const branchTimestamp: DocumentTimestamps[string] = {
 						created: {
 							at: new Date(payload.createdAt),

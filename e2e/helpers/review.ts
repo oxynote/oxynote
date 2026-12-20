@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test"
 import { contentEditor, diffEditor, waitForEditor } from "./editor"
 import { t } from "./i18n"
+import { visit } from "./page"
 
 // the two branches a reviewable page carries. They are the branch names
 // the product itself stores — core seeds "main" and the review workflow
@@ -25,9 +26,15 @@ export function branchSwitcher(page: Page): Locator {
 
 // makeReviewable turns the open page into a reviewable one through the
 // navbar options menu, which creates the draft branch and protects main.
-// makeReviewable enables the review workflow from the navbar menu and
-// waits for the branch switcher that appears once the draft exists.
+// Protecting main drops the page's connection, and text typed before it is
+// back reaches the server late. So the page reloads, which connects anew.
 export async function makeReviewable(page: Page): Promise<void> {
+	const mainProtected = page.waitForResponse(
+		(response) =>
+			response.request().method() === "PUT" &&
+			response.url().includes("/branches/"),
+	)
+
 	await page
 		.getByRole("button", { name: t("editor.navbar.open-document-options") })
 		.click()
@@ -43,6 +50,32 @@ export async function makeReviewable(page: Page): Promise<void> {
 	await expect(branchSwitcher(page)).toContainText(branchLabel("main"), {
 		timeout: 15_000,
 	})
+	await mainProtected
+
+	await visit(page, page.url())
+	await waitForEditor(page)
+	await expect(branchSwitcher(page)).toContainText(branchLabel("main"))
+}
+
+// disableReview turns the review workflow off from the navbar menu, which
+// deletes the draft and opens main for editing again.
+export async function disableReview(page: Page): Promise<void> {
+	await page
+		.getByRole("button", { name: t("editor.navbar.open-document-options") })
+		.click()
+	await page
+		.getByRole("menuitem", {
+			name: t("editor.navbar.document-options.review-workflow.disable-title"),
+		})
+		.click()
+	await page
+		.getByRole("dialog")
+		.getByRole("button", {
+			name: t(
+				"editor.navbar.document-options.review-workflow.disable-confirm-modal.confirm-button",
+			),
+		})
+		.click()
 }
 
 // switchToBranch opens the given branch of a reviewable page through the
@@ -111,8 +144,8 @@ export async function mergeDraftIntoMain(page: Page): Promise<void> {
 	await expect(
 		page.getByText(t("editor.name-editor.review-workflow.merge.success")),
 	).toBeVisible({ timeout: 15_000 })
-	// merging writes the draft back into main and drops the draft, so the
-	// switcher settles only after that has been stored and reloaded.
+	// the page goes back to main only once the merge is stored, so the
+	// switcher takes a moment to follow.
 	await expect(branchSwitcher(page)).toContainText(branchLabel("main"), {
 		timeout: 15_000,
 	})

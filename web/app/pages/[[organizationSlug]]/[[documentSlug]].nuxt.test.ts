@@ -745,6 +745,62 @@ describe("<document-editor>", { concurrent: false }, () => {
 
 			it.for([
 				{
+					name: "fetches the branch list again when it misses the branch",
+					input: { branchId: DRAFT_BRANCH_ID, protected: false },
+				},
+				{
+					name: "fetches the branch list again when the protection changed",
+					input: { branchId: DEFAULT_BRANCH_ID, protected: true },
+				},
+			])("$name", async ({ input }, { expect }) => {
+				const { subscribe } = stubWebSocket()
+				seedWorkspace()
+				arrangeRoute()
+				const reads = mockEndpoint(
+					"GET",
+					`/api/documents/${DOC_ID}/branches`,
+					() => twoBranches(),
+				)
+				await mountPage()
+				publishMetadata(subscribe, {
+					...input,
+					documentName: "Intro",
+					createdAt: "2026-01-01T10:00:00Z",
+				})
+				await settleMutations()
+
+				expect(reads).toHaveLength(1)
+				expect(useEditorStore().preloadedBranchIds).toEqual([
+					DEFAULT_BRANCH_ID,
+					DRAFT_BRANCH_ID,
+				])
+			})
+
+			it("keeps the branch list when it already matches", async ({
+				expect,
+			}) => {
+				const { subscribe } = stubWebSocket()
+				seedWorkspace()
+				arrangeRoute()
+				const reads = mockEndpoint(
+					"GET",
+					`/api/documents/${DOC_ID}/branches`,
+					() => twoBranches(),
+				)
+				await mountPage()
+				publishMetadata(subscribe, {
+					branchId: DEFAULT_BRANCH_ID,
+					protected: false,
+					documentName: "Intro",
+					createdAt: "2026-01-01T10:00:00Z",
+				})
+				await settleMutations()
+
+				expect(reads).toHaveLength(0)
+			})
+
+			it.for([
+				{
 					name: "leaves the document unprotected when another branch is protected",
 					input: { branchId: DRAFT_BRANCH_ID, protected: true },
 				},

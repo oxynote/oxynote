@@ -69,10 +69,6 @@ test.describe("page roles", () => {
 		await switchToBranch(page, "draft")
 		await inviteReviewer(page, viewer.credentials.email)
 
-		// the viewer's page predates the draft, so it reloads to pick the
-		// new branch up before switching to it.
-		await visit(viewer.page, viewer.page.url())
-		await waitForEditor(viewer.page)
 		await switchToBranch(viewer.page, "draft", { readOnly: true })
 		await reviewActions(viewer.page)
 			.getByRole("button", {

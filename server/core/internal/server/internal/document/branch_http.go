@@ -413,6 +413,9 @@ func (h *Handler) MergeBranches(w http.ResponseWriter, r *http.Request) {
 		h.reviewers.changeCallback(session.ActiveOrganizationID, toDoc.ID)
 	}
 
+	h.tags.NotifyTreeChange(session.ActiveOrganizationID)
+	h.tags.NotifyBranchTagsChange(session.ActiveOrganizationID, toDoc.ID, toDoc.BranchID)
+
 	httpserver.Respond(
 		h.log,
 		w,
@@ -552,6 +555,10 @@ func (h *Handler) CreateDocumentBranch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.hookMan.SetUpBranch(r.Context(), newDoc.BranchID, session.ActiveOrganizationID)
+
+	if h.metadata.changeCallback != nil {
+		h.metadata.changeCallback(session.ActiveOrganizationID, newDoc)
+	}
 
 	httpserver.Respond(
 		h.log,

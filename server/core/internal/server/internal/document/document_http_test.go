@@ -76,6 +76,7 @@ func newTestHandler(db DB, pub *fakePublisher) (*Handler, *callbackCounts) {
 		documentMan: &ManagerMock{},
 		hookMan:     &HookManagerMock{},
 		searchQueue: &SearchQueueMock{},
+		tags:        &TagNotifierMock{},
 	}
 
 	hdl.tree.changeCallback = func(string) { cnt.tree++ }
@@ -186,8 +187,9 @@ func Test_NewHandler(t *testing.T) {
 	pub := &fakePublisher{}
 	man := &ManagerMock{}
 	hookMan := &HookManagerMock{}
+	tags := &TagNotifierMock{}
 
-	hdl := NewHandler(slog.New(slog.DiscardHandler), db, man, hookMan, searcher, queue, pub)
+	hdl := NewHandler(slog.New(slog.DiscardHandler), db, man, hookMan, searcher, queue, pub, tags)
 	require.NotNil(t, hdl)
 	assert.NotNil(t, hdl.log)
 	assert.Same(t, db, hdl.db)
@@ -196,6 +198,7 @@ func Test_NewHandler(t *testing.T) {
 	assert.Same(t, searcher, hdl.searcher)
 	assert.Same(t, queue, hdl.searchQueue)
 	assert.Same(t, pub, hdl.notifPub)
+	assert.Same(t, tags, hdl.tags)
 }
 
 func Test_Handler_RequireDocumentAccess(t *testing.T) {

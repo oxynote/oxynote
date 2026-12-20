@@ -202,6 +202,7 @@ func NewServer(
 		searcher,
 		searchQueue,
 		notifier,
+		srv.handlers.tag,
 	)
 	srv.handlers.access = access.NewHandler(log, db, realtimeClient, srv.handlers.document, srv.handlers.tag)
 	srv.handlers.organization = org.NewHandler(

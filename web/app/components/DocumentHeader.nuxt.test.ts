@@ -560,6 +560,58 @@ describe("<DocumentHeader>", { concurrent: false }, () => {
 		expect(updated[0]?.body).toEqual({ protected: false })
 	})
 
+	it("keeps review off when a teammate turned it off before the confirmation", async ({
+		expect,
+	}) => {
+		vi.useFakeTimers()
+		mainAndDraft()
+		const created = mockEndpoint(
+			"POST",
+			`http://test.local/auth-realtime/api/documents/${DOC_ID}/branches`,
+			() => ({ branchId: DRAFT_BRANCH }),
+		)
+		const updated = mockEndpoint(
+			"PUT",
+			`http://test.local/auth-realtime/api/documents/${DOC_ID}/branches/${MAIN_BRANCH}`,
+			() => ({}),
+		)
+		const wrapper = await mountHeader()
+		await openOptionsMenu(wrapper)
+		menuItem(
+			t("editor.navbar.document-options.review-workflow.disable-title"),
+		).click()
+		await nextTick()
+		mainOnly()
+
+		teleportedButton(
+			t(
+				"editor.navbar.document-options.review-workflow.disable-confirm-modal.confirm-button",
+			),
+		).click()
+		await vi.advanceTimersByTimeAsync(300)
+		await settleMutations()
+
+		expect(created).toHaveLength(0)
+		expect(updated.map((call) => call.body)).toEqual([{ protected: false }])
+	})
+
+	it("closes the confirmation when another page opens", async ({ expect }) => {
+		mainAndDraft()
+		const wrapper = await mountHeader()
+		await openOptionsMenu(wrapper)
+		menuItem(
+			t("editor.navbar.document-options.review-workflow.disable-title"),
+		).click()
+		await nextTick()
+		const modal = wrapper.findComponent({ name: "DisableReviewabilityModal" })
+		expect(modal.props("modelValue")).not.toBeNull()
+
+		useEditorStore().activeDocumentId = "doc2".padEnd(20, "0")
+		await nextTick()
+
+		expect(modal.props("modelValue")).toBeNull()
+	})
+
 	it("leaves every branch alone when the confirmation is cancelled", async ({
 		expect,
 	}) => {
