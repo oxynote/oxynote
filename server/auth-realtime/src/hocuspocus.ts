@@ -77,6 +77,7 @@ interface ResettableServer {
 interface ConnectionContext {
 	session?: AuthSession | null
 	documentId?: string
+	documentName?: string
 	sweeps?: number
 	system?: boolean
 	userId?: string
@@ -363,11 +364,12 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 	// a close only reaches a connection that is already on its document.
 	// A handshake still running is not, and it would attach with the
 	// session and role it read before the sweep. So the sweeps of each
-	// user and each document are counted, and each connection remembers
-	// the count its handshake started at.
+	// user, each document and each branch are counted, and each
+	// connection remembers the count its handshake started at.
 	let sweeps = 0
 	const lastUserSweep = new Map<string, number>()
 	const lastDocumentSweep = new Map<string, number>()
+	const lastBranchSweep = new Map<string, number>()
 
 	function sweptSinceHandshake(
 		context: ConnectionContext | null | undefined,
@@ -383,10 +385,17 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 				: (lastDocumentSweep.get(context.documentId) ??
 					0)
 
+		const branchSweep =
+			context.documentName === undefined
+				? 0
+				: (lastBranchSweep.get(context.documentName) ??
+					0)
+
 		return (
 			Math.max(
 				lastUserSweep.get(userId) ?? 0,
 				documentSweep,
+				branchSweep,
 			) > context.sweeps
 		)
 	}
@@ -400,6 +409,11 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 		recordDocumentSweep: (documentId: string): void => {
 			sweeps += 1
 			lastDocumentSweep.set(documentId, sweeps)
+		},
+
+		recordBranchSweep: (documentName: string): void => {
+			sweeps += 1
+			lastBranchSweep.set(documentName, sweeps)
 		},
 
 		async onAuthenticate({
@@ -477,7 +491,12 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 					),
 				))
 
-			return { session, documentId, sweeps: sweepsAtStart }
+			return {
+				session,
+				documentId,
+				documentName,
+				sweeps: sweepsAtStart,
+			}
 		},
 
 		// hocuspocus calls this once the connection is on its document.
@@ -816,6 +835,17 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 			try {
 				await persist
 			} catch (err) {
+				// core answers 404 once the branch is gone, so nothing
+				// can store it again. The store stops without an error.
+				// Then hocuspocus unloads the document instead of
+				// keeping it for a client that reconnects.
+				if (
+					isAxiosError(err) &&
+					err.response?.status === 404
+				) {
+					return
+				}
+
 				Sentry.captureException(err)
 
 				data.document.broadcastStateless(
@@ -872,6 +902,7 @@ export function createHocuspocus(deps: DocumentHookDeps): HocuspocusServer {
 		flushDocument,
 		recordUserSweep,
 		recordDocumentSweep,
+		recordBranchSweep,
 		...hooks
 	} = createDocumentHooks(deps)
 
@@ -904,6 +935,7 @@ export function createHocuspocus(deps: DocumentHookDeps): HocuspocusServer {
 		flushDocument: (documentName) =>
 			flushDocument(instance, documentName),
 		resetConnections: (documentName) => {
+			recordBranchSweep(documentName)
 			resetConnections(instance, documentName)
 		},
 		closeDocumentConnections: (documentId) => {

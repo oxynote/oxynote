@@ -247,6 +247,7 @@ describe("createDocumentHooks", () => {
 			expect(result).toEqual({
 				session: SESSION,
 				documentId: "doc1",
+				documentName: "doc1-branch1",
 				sweeps: 0,
 			})
 			expect(auth.getSession).toHaveBeenCalledTimes(1)
@@ -423,6 +424,7 @@ describe("createDocumentHooks", () => {
 				expect(result).toEqual({
 					session: SESSION,
 					documentId: "doc1",
+					documentName: "doc1-branch1",
 					sweeps: 0,
 				})
 				expect(connectionConfig.readOnly).toBe(true)
@@ -779,6 +781,29 @@ describe("createDocumentHooks", () => {
 			expect.soft(
 				connection.webSocket.close,
 			).not.toHaveBeenCalled()
+		})
+
+		it("refuses a message and drops the connection when the branch's connections were reset during its handshake", async ({
+			expect,
+		}) => {
+			const { hooks, auth } = hooksAndAuth()
+			const context = await handshake(hooks, auth, () => {
+				hooks.recordBranchSweep("doc1-branch1")
+			})
+			const connection = writableSocket()
+
+			await expect(
+				hooks.beforeHandleMessage({
+					connection,
+					context,
+				}),
+			).rejects.toThrow(
+				"connections closed during the handshake",
+			)
+			expect.soft(connection.readOnly).toBe(true)
+			expect.soft(
+				connection.webSocket.close.mock.calls,
+			).toEqual([[4205, "Reset Connection"]])
 		})
 
 		it("lets a message through when another user's connections were closed during the handshake", async ({
@@ -2085,6 +2110,31 @@ describe("createDocumentHooks", () => {
 			)
 		})
 
+		it("stops without an error when core no longer has the branch", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			core.storeBranchContent.mockRejectedValue(
+				coreFailure(404),
+			)
+			const hooks = hooksWith(core)
+			const document = seededDocument()
+
+			await expect(
+				hooks.onStoreDocument({
+					documentName: "doc1-branch1",
+					document,
+				}),
+			).resolves.toBeUndefined()
+
+			expect.soft(
+				core.storeBranchContent,
+			).toHaveBeenCalledTimes(1)
+			expect.soft(
+				document.broadcastStateless,
+			).toHaveBeenCalledTimes(0)
+		})
+
 		it("warns the connected editors when the branch cannot be resolved", async ({
 			expect,
 		}) => {
@@ -2819,6 +2869,88 @@ describe("createHocuspocus", () => {
 		expect.soft(connection.webSocket.close.mock.calls).toEqual([
 			[4205, "Reset Connection"],
 		])
+	})
+
+	it("refuses a handshake that was running when the branch's connections were reset", async ({
+		expect,
+	}) => {
+		let answer: (session: AuthSession) => void = () => undefined
+		const auth = {
+			getSession: vi.fn(
+				() =>
+					new Promise<AuthSession>((resolve) => {
+						answer = resolve
+					}),
+			),
+		}
+		const log = stubLog()
+		const { instance, resetConnections } = createHocuspocus({
+			auth,
+			core: stubCore(),
+			log,
+		})
+		const hooks = instance.configuration as unknown as ReturnType<
+			typeof createDocumentHooks
+		>
+		const pending = hooks.onAuthenticate({
+			connectionConfig: { readOnly: false },
+			documentName: "doc1-branch1",
+			request: {},
+			requestHeaders: { cookie: "auth.session=abc" },
+			requestParameters: currentClient(),
+			token: "",
+		})
+		resetConnections("doc1-branch1")
+		answer(SESSION)
+		const context = await pending
+		const connection = {
+			readOnly: false,
+			webSocket: { close: vi.fn() },
+		}
+
+		await expect(
+			hooks.beforeHandleMessage({ connection, context }),
+		).rejects.toBeInstanceOf(LoggedError)
+		expect.soft(log.error).toHaveBeenCalledWith(
+			expect.anything(),
+			"beforeHandleMessage failed: connections closed during the handshake",
+		)
+		expect.soft(connection.readOnly).toBe(true)
+		expect.soft(connection.webSocket.close.mock.calls).toEqual([
+			[4205, "Reset Connection"],
+		])
+	})
+
+	it("keeps an editor on another branch when a branch's connections are reset", async ({
+		expect,
+	}) => {
+		const { instance, resetConnections } = createHocuspocus({
+			auth: stubAuth(),
+			core: stubCore(),
+			log: stubLog(),
+		})
+		const hooks = instance.configuration as unknown as ReturnType<
+			typeof createDocumentHooks
+		>
+		const context = await hooks.onAuthenticate({
+			connectionConfig: { readOnly: false },
+			documentName: "doc1-branch2",
+			request: {},
+			requestHeaders: { cookie: "auth.session=abc" },
+			requestParameters: currentClient(),
+			token: "",
+		})
+		const connection = {
+			readOnly: false,
+			webSocket: { close: vi.fn() },
+		}
+		resetConnections("doc1-branch1")
+
+		await expect(
+			hooks.beforeHandleMessage({ connection, context }),
+		).resolves.toBeUndefined()
+		expect.soft(connection.readOnly).toBe(false)
+		expect.soft(connection.webSocket.close).not.toHaveBeenCalled()
 	})
 
 	it("closes document connections against its own server", ({
