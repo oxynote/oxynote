@@ -568,6 +568,17 @@ export const DragHandlePlugin = ({
 		// call the cancel callback to reset cursor and other UI state
 		onDragCancel?.()
 
+		// a touch drag sends its own dragend. The finger may still be down,
+		// so without the hold its next events do nothing.
+		if (touchDrag) {
+			const cancelled = touchDrag
+			touchDrag = null
+			hold = null
+			cancelled.cancel()
+
+			return
+		}
+
 		// dispatch a synthetic dragend event to clean up any drag-related UI
 		const dragEndEvent = new DragEvent("dragend", {
 			bubbles: true,

@@ -2398,6 +2398,63 @@ describe("DragHandlePlugin", { concurrent: false }, () => {
 			},
 		)
 
+		it.for([
+			{
+				name: "deletes",
+				input: (ydoc: Y.Doc) => {
+					ydoc.transact(() => {
+						ydoc.getXmlFragment("default").delete(0, 1)
+					}, "remote-peer")
+				},
+			},
+			{ name: "moves", input: insertRemoteParagraph },
+		])(
+			"ends a touch drag at once when a remote change $name the block",
+			async ({ input }, { expect }) => {
+				const { editor, ydoc, onDragCancel, onElementDragEnd } = setupCollab([
+					paragraph("one", { uid: "u1" }),
+					paragraph("two", { uid: "u2" }),
+				])
+				await holdFirstBlock(editor)
+				touchAt(document, "pointermove", 20, 40)
+				expect(touchDragPreviews()).toHaveLength(1)
+				input(ydoc)
+
+				expect(touchDragPreviews()).toHaveLength(0)
+				expect(editor.view.dragging).toBeNull()
+				expect(onDragCancel).toHaveBeenCalledTimes(1)
+				expect(onElementDragEnd).toHaveBeenCalledTimes(1)
+			},
+		)
+
+		it("ignores the finger after a remote change ended its touch drag", async ({
+			expect,
+		}) => {
+			const { editor, ydoc, onElementDragStart, onElementDragEnd, ...spies } =
+				setupCollab([
+					paragraph("one", { uid: "u1" }),
+					paragraph("two", { uid: "u2" }),
+				])
+			const onDrop = vi.fn()
+			document.addEventListener("drop", onDrop)
+			cleanups.push(() => {
+				document.removeEventListener("drop", onDrop)
+			})
+			await holdFirstBlock(editor)
+			touchAt(document, "pointermove", 20, 40)
+			insertRemoteParagraph(ydoc)
+
+			touchAt(document, "pointermove", 20, 80)
+			touchAt(document, "pointerup", 20, 80)
+			await vi.advanceTimersByTimeAsync(0)
+
+			expect(touchDragPreviews()).toHaveLength(0)
+			expect(onDrop).not.toHaveBeenCalled()
+			expect(onElementDragStart).toHaveBeenCalledTimes(1)
+			expect(onElementDragEnd).toHaveBeenCalledTimes(1)
+			expect(spies.onNodeLongPress).not.toHaveBeenCalled()
+		})
+
 		it("opens no menu when the held block is deleted before the finger lifts", async ({
 			expect,
 		}) => {
@@ -2461,6 +2518,11 @@ function touchAt(
 	clientY: number,
 ) {
 	target.dispatchEvent(touchPointer(type, clientX, clientY))
+}
+
+// the copies of a block that follow a dragging finger
+function touchDragPreviews(): NodeListOf<Element> {
+	return document.querySelectorAll("body > [inert]")
 }
 
 // records what editor.state.doc.nodeAt(pos) returns at the moment
