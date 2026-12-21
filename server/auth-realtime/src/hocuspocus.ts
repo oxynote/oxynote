@@ -212,7 +212,9 @@ export async function resolveBranchId(
 // branchIsProtected reports whether the branch takes writes from a person
 // at all. A branch that does not is read-only on the wire: keeping an edit
 // out of the document is the only way to keep it out of the whole-document
-// state a later persist carries, whoever that persist belongs to.
+// state a later persist carries, whoever that persist belongs to. A
+// branch core does not list was deleted, so it takes no writes either. Its
+// document may still be open, but no store can keep an edit to it.
 async function branchIsProtected(
 	core: CoreClient,
 	documentId: string,
@@ -225,7 +227,7 @@ async function branchIsProtected(
 			: b.branchId === branchIdentifier,
 	)
 
-	return branch?.protected ?? false
+	return branch?.protected ?? true
 }
 
 // knowsEditorSchema reports whether the client connected with an editor

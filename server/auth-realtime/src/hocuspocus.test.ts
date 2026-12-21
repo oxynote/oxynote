@@ -276,6 +276,13 @@ describe("createDocumentHooks", () => {
 			async ({ input, expected }, { expect }) => {
 				const core = stubCore()
 				core.fetchDocumentRole.mockResolvedValue(input)
+				core.fetchBranches.mockResolvedValue([
+					{
+						branchId: "branch1",
+						default: false,
+						protected: false,
+					},
+				])
 				const hooks = hooksWith(core)
 				const connectionConfig = { readOnly: false }
 
@@ -356,40 +363,58 @@ describe("createDocumentHooks", () => {
 			expect(connectionConfig.readOnly).toBe(true)
 		})
 
-		it.for([
-			{
-				name: "the branch takes writes",
-				branches: [
-					{
-						branchId: "branch1",
-						default: false,
-						protected: false,
-					},
-				],
-			},
-			{ name: "the branch is not known", branches: [] },
-		])(
-			"leaves the connection writable when $name",
-			async ({ branches }, { expect }) => {
-				const core = stubCore()
-				core.fetchBranches.mockResolvedValue(branches)
-				const hooks = hooksWith(core)
-				const connectionConfig = { readOnly: false }
+		// a deleted branch is not listed, but its document may still be
+		// open. A client that reconnects to it must not write, because no
+		// store can keep the edit.
+		it("locks the connection when core does not list the branch", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			core.fetchBranches.mockResolvedValue([
+				{
+					branchId: "branch2",
+					default: true,
+					protected: false,
+				},
+			])
+			const hooks = hooksWith(core)
+			const connectionConfig = { readOnly: false }
+			await hooks.onAuthenticate({
+				connectionConfig,
+				documentName: "doc1-branch1",
+				request: {},
+				requestHeaders: { cookie: "auth.session=abc" },
+				requestParameters: currentClient(),
+				token: "",
+			})
 
-				await hooks.onAuthenticate({
-					connectionConfig,
-					documentName: "doc1-branch1",
-					request: {},
-					requestHeaders: {
-						cookie: "auth.session=abc",
-					},
-					requestParameters: currentClient(),
-					token: "",
-				})
+			expect(connectionConfig.readOnly).toBe(true)
+		})
 
-				expect(connectionConfig.readOnly).toBe(false)
-			},
-		)
+		it("leaves the connection writable when the branch takes writes", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			core.fetchBranches.mockResolvedValue([
+				{
+					branchId: "branch1",
+					default: false,
+					protected: false,
+				},
+			])
+			const hooks = hooksWith(core)
+			const connectionConfig = { readOnly: false }
+			await hooks.onAuthenticate({
+				connectionConfig,
+				documentName: "doc1-branch1",
+				request: {},
+				requestHeaders: { cookie: "auth.session=abc" },
+				requestParameters: currentClient(),
+				token: "",
+			})
+
+			expect(connectionConfig.readOnly).toBe(false)
+		})
 
 		// y-prosemirror deletes every node its schema does not know, so a
 		// client on an older schema would wipe the newer blocks
