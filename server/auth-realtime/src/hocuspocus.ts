@@ -77,6 +77,7 @@ interface ResettableServer {
 interface ConnectionContext {
 	session?: AuthSession | null
 	documentId?: string
+	documentName?: string
 	sweeps?: number
 	system?: boolean
 	userId?: string
@@ -175,6 +176,10 @@ export function parseDocumentName(documentName: string): {
 	}
 }
 
+// DocumentGoneError means core lists no branches for the document. Every
+// document has at least one, so the document was deleted.
+class DocumentGoneError extends Error {}
+
 // resolveBranchId resolves a branchIdentifier to a concrete branch ID.
 // When the identifier is "default", it fetches the document's branches and
 // returns the one flagged as the default.
@@ -188,8 +193,13 @@ export async function resolveBranchId(
 	}
 
 	const branches = await core.fetchBranches(documentId)
-	const defaultBranch = branches.find((b) => b.default)
+	if (branches.length === 0) {
+		throw new DocumentGoneError(
+			`document ${documentId} has no branches`,
+		)
+	}
 
+	const defaultBranch = branches.find((b) => b.default)
 	if (!defaultBranch) {
 		throw new Error(
 			`no default branch found for document ${documentId}`,
@@ -202,7 +212,9 @@ export async function resolveBranchId(
 // branchIsProtected reports whether the branch takes writes from a person
 // at all. A branch that does not is read-only on the wire: keeping an edit
 // out of the document is the only way to keep it out of the whole-document
-// state a later persist carries, whoever that persist belongs to.
+// state a later persist carries, whoever that persist belongs to. A
+// branch core does not list was deleted, so it takes no writes either. Its
+// document may still be open, but no store can keep an edit to it.
 async function branchIsProtected(
 	core: CoreClient,
 	documentId: string,
@@ -215,7 +227,7 @@ async function branchIsProtected(
 			: b.branchId === branchIdentifier,
 	)
 
-	return branch?.protected ?? false
+	return branch?.protected ?? true
 }
 
 // knowsEditorSchema reports whether the client connected with an editor
@@ -363,11 +375,12 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 	// a close only reaches a connection that is already on its document.
 	// A handshake still running is not, and it would attach with the
 	// session and role it read before the sweep. So the sweeps of each
-	// user and each document are counted, and each connection remembers
-	// the count its handshake started at.
+	// user, each document and each branch are counted, and each
+	// connection remembers the count its handshake started at.
 	let sweeps = 0
 	const lastUserSweep = new Map<string, number>()
 	const lastDocumentSweep = new Map<string, number>()
+	const lastBranchSweep = new Map<string, number>()
 
 	function sweptSinceHandshake(
 		context: ConnectionContext | null | undefined,
@@ -383,10 +396,17 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 				: (lastDocumentSweep.get(context.documentId) ??
 					0)
 
+		const branchSweep =
+			context.documentName === undefined
+				? 0
+				: (lastBranchSweep.get(context.documentName) ??
+					0)
+
 		return (
 			Math.max(
 				lastUserSweep.get(userId) ?? 0,
 				documentSweep,
+				branchSweep,
 			) > context.sweeps
 		)
 	}
@@ -400,6 +420,11 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 		recordDocumentSweep: (documentId: string): void => {
 			sweeps += 1
 			lastDocumentSweep.set(documentId, sweeps)
+		},
+
+		recordBranchSweep: (documentName: string): void => {
+			sweeps += 1
+			lastBranchSweep.set(documentName, sweeps)
 		},
 
 		async onAuthenticate({
@@ -477,7 +502,12 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 					),
 				))
 
-			return { session, documentId, sweeps: sweepsAtStart }
+			return {
+				session,
+				documentId,
+				documentName,
+				sweeps: sweepsAtStart,
+			}
 		},
 
 		// hocuspocus calls this once the connection is on its document.
@@ -816,6 +846,19 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 			try {
 				await persist
 			} catch (err) {
+				// core answers 404 once the branch is gone, and lists no
+				// branches once the document is gone. Either way nothing
+				// can store it again, so the store stops without an
+				// error. Then hocuspocus unloads the document instead of
+				// keeping it for a client that reconnects.
+				if (
+					err instanceof DocumentGoneError ||
+					(isAxiosError(err) &&
+						err.response?.status === 404)
+				) {
+					return
+				}
+
 				Sentry.captureException(err)
 
 				data.document.broadcastStateless(
@@ -872,6 +915,7 @@ export function createHocuspocus(deps: DocumentHookDeps): HocuspocusServer {
 		flushDocument,
 		recordUserSweep,
 		recordDocumentSweep,
+		recordBranchSweep,
 		...hooks
 	} = createDocumentHooks(deps)
 
@@ -904,6 +948,7 @@ export function createHocuspocus(deps: DocumentHookDeps): HocuspocusServer {
 		flushDocument: (documentName) =>
 			flushDocument(instance, documentName),
 		resetConnections: (documentName) => {
+			recordBranchSweep(documentName)
 			resetConnections(instance, documentName)
 		},
 		closeDocumentConnections: (documentId) => {
