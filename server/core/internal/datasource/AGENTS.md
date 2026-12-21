@@ -73,20 +73,24 @@ metrics one.
 ## Processor tests
 
 `processor/` starts throwaway MariaDB, Postgres, Loki, VictoriaLogs,
-VictoriaMetrics and OpenSearch containers (gnomock) to cover real
-connection, query and read-only-check paths; docker is a unit-test
-dependency here, as in `internal/db`. The last four run on their oldest
-supported and newest release. The logs sources hold a 6000-line corpus
-built to break paging (one timestamp holding more lines than a page);
-OpenSearch holds it twice, in an index of each time mapping, beside an
-index that does not map the time field. Loki's config keeps backfilled
-lines in the ingesters, which otherwise flush them out of query reach.
+VictoriaMetrics, OpenSearch and Elasticsearch containers (gnomock) to
+cover real connection, query and read-only-check paths; docker is a
+unit-test dependency here, as in `internal/db`. The last five run on their
+oldest supported and newest release. The logs sources hold a 6000-line
+corpus built to break paging (one timestamp holding more lines than a
+page); OpenSearch and Elasticsearch hold it twice, in an index of each
+time mapping, beside an index that does not map the time field. Loki's
+config keeps backfilled lines in the ingesters, which otherwise flush them
+out of query reach.
 
 VictoriaLogs v1.40.0 is the oldest supported release, the first with
 `/select/buildinfo`, which the connection test reads. The `limit` arg
 picks the newest logs, but only v1.54.0 can pick the oldest with it, so an
 asc read adds a sort pipe after the user's query, on its own line so a `#`
 comment cannot hide it. Keep v1.40.0 in the test matrix.
+
+Elasticsearch 8.19 is the oldest supported release, since Elastic ended
+7.17 support in January 2026.
 
 VictoriaMetrics v1.130.0 is the oldest supported release, the first that
 can keep metric metadata. A server without metadata gets the metric names

@@ -2,11 +2,13 @@ package processor
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"hash/fnv"
 	"maps"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -138,6 +140,35 @@ var _otelSeverityLevels = []LogLevel{
 	LogLevelError,
 	LogLevelCritical,
 }
+
+// _pinoLevels maps the level numbers of pino and bunyan to level names.
+var _pinoLevels = map[string]string{
+	"10": "trace",
+	"20": "debug",
+	"30": "info",
+	"40": "warn",
+	"50": "error",
+	"60": "fatal",
+}
+
+// _levelWordNames are the level names a message is searched for.
+var _levelWordNames = slices.Sorted(maps.Keys(_logLevelNames))
+
+var (
+	// _logfmtPattern matches a key=value pair of a logfmt message. The value
+	// is in group 2 when quoted and in group 3 when bare. A quoted value is
+	// matched whole, so a pair inside it is not read as a field.
+	_logfmtPattern = regexp.MustCompile(`(?:^| )([^ =]+)=(?:"((?:[^"\\]|\\.)*)"|([^ ]+))`)
+
+	// _levelWordPattern matches a word written as a level: ERROR, [error] or
+	// error:. VictoriaLogs' extract_regexp pipe writes each group to the
+	// field of the same name, so both names must be its level fields.
+	_levelWordPattern = regexp.MustCompile(fmt.Sprintf(
+		`\b(?:(?P<level>%s)\b|(?P<lvl>(?i:%s))[\]:])`,
+		strings.ToUpper(strings.Join(_levelWordNames, "|")),
+		strings.Join(_levelWordNames, "|"),
+	))
+)
 
 // LogLevel is a line's severity, normalized to the common level names so
 // that colours match what users know.
@@ -731,6 +762,78 @@ func sortedPairs(m map[string]string) []string {
 	}
 
 	return pairs
+}
+
+// parseLevel returns the first non-empty one of the level fields in mm,
+// taking the fields in their order across every map. A pino number is
+// returned as its name, except in a severity field.
+func parseLevel(levelFields []string, mm ...map[string]string) string {
+	for _, f := range levelFields {
+		for _, m := range mm {
+			v := m[f]
+			if v == "" {
+				continue
+			}
+
+			// a severity field holds OpenTelemetry numbers, where 20 is an
+			// error.
+			if name, ok := _pinoLevels[v]; ok && !strings.Contains(strings.ToLower(f), "severity") {
+				return name
+			}
+
+			return v
+		}
+	}
+
+	return ""
+}
+
+// parseMessageLevel returns the level written in a message: in one of the
+// level fields of a JSON or logfmt message, or else in the first word
+// written as a level. The words of a JSON message are not searched.
+func parseMessageLevel(levelFields []string, msg string) string {
+	fields := map[string]string{}
+
+	if strings.HasPrefix(msg, "{") {
+		var obj map[string]any
+
+		if json.Unmarshal([]byte(msg), &obj) != nil {
+			return ""
+		}
+
+		for _, f := range levelFields {
+			switch v := obj[f].(type) {
+			case string:
+				fields[f] = v
+			case float64:
+				fields[f] = strconv.FormatFloat(v, 'f', -1, 64)
+			}
+		}
+
+		return parseLevel(levelFields, fields)
+	}
+
+	// the patterns are slow on a long message, so each runs only when the
+	// message holds what it looks for.
+	if strings.Contains(msg, "=") {
+		for _, m := range _logfmtPattern.FindAllStringSubmatch(msg, -1) {
+			fields[m[1]] = m[2] + m[3]
+		}
+
+		if lvl := parseLevel(levelFields, fields); lvl != "" {
+			return lvl
+		}
+	}
+
+	if lower := strings.ToLower(msg); !slices.ContainsFunc(_levelWordNames, func(name string) bool { return strings.Contains(lower, name) }) {
+		return ""
+	}
+
+	if m := _levelWordPattern.FindStringSubmatch(msg); m != nil {
+		return m[1] + m[2]
+	}
+
+	return ""
 }
 
 // LogsFetcher reads at most limit lines of [from, end) in the order

@@ -10,8 +10,10 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,24 +40,36 @@ const (
 	_openSearchUntimedIndex = "logs-untimed"
 )
 
-// _openSearchVersions are the OpenSearch image tags the integration tests
-// run against: the oldest supported one and the newest.
-var _openSearchVersions = []string{"1.3.20", "3.10.1"}
+// _openSearchImages are the images the integration tests run against:
+// the oldest supported and the newest OpenSearch, then Elasticsearch.
+var _openSearchImages = []string{
+	"opensearchproject/opensearch:1.3.20",
+	"opensearchproject/opensearch:3.10.1",
+	"elasticsearch:8.19.26",
+	"elasticsearch:9.6.0",
+}
 
-// _openSearchAddrs maps an OpenSearch version to the address of its
-// container.
+// _openSearchAddrs maps an image to the address of its container.
 var _openSearchAddrs = map[string]string{}
 
-// startOpenSearch starts an OpenSearch container of the given version
-// holding the corpus.
-func startOpenSearch(version string, corpus []corpusLine) (*gnomock.Container, error) {
+// startOpenSearch starts a container of the given image holding the
+// corpus, with security off.
+func startOpenSearch(image string, corpus []corpusLine) (*gnomock.Container, error) {
+	// each engine ignores the other's variables, but a variable with dots
+	// is a setting, and OpenSearch refuses one it does not know.
+	security := "DISABLE_SECURITY_PLUGIN=true"
+	if strings.HasPrefix(image, "elasticsearch:") {
+		security = "xpack.security.enabled=false"
+	}
+
 	return gnomock.StartCustom(
-		"docker.io/opensearchproject/opensearch:"+version,
+		"docker.io/"+image,
 		gnomock.DefaultTCP(9200),
 		gnomock.WithEnv("discovery.type=single-node"),
-		gnomock.WithEnv("DISABLE_SECURITY_PLUGIN=true"),
+		gnomock.WithEnv(security),
 		gnomock.WithEnv("DISABLE_INSTALL_DEMO_CONFIG=true"),
 		gnomock.WithEnv("OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m"),
+		gnomock.WithEnv("ES_JAVA_OPTS=-Xms512m -Xmx512m"),
 		gnomock.WithTimeout(3*time.Minute),
 		gnomock.WithHealthCheck(func(ctx context.Context, c *gnomock.Container) error {
 			// opensearch refuses an empty content type, even without a body.
@@ -138,11 +152,11 @@ func pushOpenSearchCorpus(ctx context.Context, addr string, corpus []corpusLine)
 }
 
 // prepOpenSearch returns a processor reading the index of the container of
-// the given version.
-func prepOpenSearch(t *testing.T, version string, settings OpenSearchSettings) *OpenSearch {
+// the given image.
+func prepOpenSearch(t *testing.T, image string, settings OpenSearchSettings) *OpenSearch {
 	t.Helper()
 
-	return NewOpenSearch(slog.New(slog.DiscardHandler), prepHTTPInput(t, "http://"+_openSearchAddrs[version], nil), settings)
+	return NewOpenSearch(slog.New(slog.DiscardHandler), prepHTTPInput(t, "http://"+_openSearchAddrs[image], nil), settings)
 }
 
 // prepOpenSearchHandler returns a processor reading the index "logs" from
@@ -164,8 +178,8 @@ type openSearchAnswer struct {
 func openSearchHandler(answers map[string]openSearchAnswer) http.Handler {
 	mux := http.NewServeMux()
 
-	for path, a := range answers {
-		mux.Handle("/logs/"+path, testutil.JSONHandler("/logs/"+path, a.Status, a.Body))
+	for endpoint, a := range answers {
+		mux.Handle("/logs/"+endpoint, testutil.JSONHandler("/logs/"+endpoint, a.Status, a.Body))
 	}
 
 	return mux
@@ -190,11 +204,12 @@ func openSearchSearchHandler(t *testing.T, caps string, check func(body map[stri
 	})
 }
 
-// openSearchTestdata returns a recorded answer from testdata/opensearch.
+// openSearchTestdata returns a recorded answer from testdata, such as
+// opensearch/forbidden.json.
 func openSearchTestdata(t *testing.T, name string) string {
 	t.Helper()
 
-	data, err := os.ReadFile("testdata/opensearch/" + name) //nolint:gosec // the name is one of this package's own fixtures
+	data, err := os.ReadFile("testdata/" + name) //nolint:gosec // the name is one of this package's own fixtures
 	require.NoError(t, err)
 
 	return string(data)
@@ -306,6 +321,10 @@ func Test_NewOpenSearch(t *testing.T) {
 			Settings: OpenSearchSettings{Index: "logs-*", TimeField: "ts", MessageField: "msg", LevelField: "lvl"},
 			Result:   OpenSearchSettings{Index: "logs-*", TimeField: "ts", MessageField: "msg", LevelField: "lvl"},
 		},
+		"Level field named with its keyword suffix": {
+			Settings: OpenSearchSettings{Index: "logs-*", LevelField: "level.keyword"},
+			Result:   OpenSearchSettings{Index: "logs-*", TimeField: "@timestamp", MessageField: "message", LevelField: "level"},
+		},
 	}
 
 	for cn, c := range cc {
@@ -337,7 +356,7 @@ func Test_OpenSearch_TestConnection(t *testing.T) {
 	cc := map[string]struct {
 		Inp      *InputMock
 		Handler  http.Handler
-		Version  string
+		Image    string
 		Settings OpenSearchSettings
 		Result   ConnectionStatus
 		Logged   string
@@ -359,26 +378,41 @@ func Test_OpenSearch_TestConnection(t *testing.T) {
 		"Unreachable data source": {
 			Inp:    &InputMock{URLFunc: func() string { return "http://127.0.0.1:1" }},
 			Result: ConnectionStatusUnreachable,
-			Logged: "cannot connect to opensearch",
+			Logged: "cannot connect to data source",
 		},
 		"Refused login": {
 			Handler: openSearchHandler(map[string]openSearchAnswer{
-				"_field_caps": {Status: http.StatusUnauthorized, Body: openSearchTestdata(t, "unauthorized-3.10.txt")},
+				"_field_caps": {Status: http.StatusUnauthorized, Body: openSearchTestdata(t, "opensearch/unauthorized-3.10.txt")},
 			}),
 			Result: ConnectionStatusUnauthorized,
-			Logged: "cannot connect to opensearch",
+			Logged: "cannot connect to data source",
+		},
+		"Refused login on Elasticsearch": {
+			Handler: openSearchHandler(map[string]openSearchAnswer{
+				"_field_caps": {Status: http.StatusUnauthorized, Body: openSearchTestdata(t, "elasticsearch/unauthorized.json")},
+			}),
+			Result: ConnectionStatusUnauthorized,
+			Logged: "cannot connect to data source",
+		},
+		"Search the role does not allow on Elasticsearch": {
+			Handler: openSearchHandler(map[string]openSearchAnswer{
+				"_field_caps": {Status: http.StatusOK, Body: caps},
+				"_search":     {Status: http.StatusForbidden, Body: openSearchTestdata(t, "elasticsearch/forbidden.json")},
+			}),
+			Result: ConnectionStatusUnauthorized,
+			Logged: "action [indices:data/read/search] is unauthorized for user [noperm]",
 		},
 		"Search the role does not allow": {
 			Handler: openSearchHandler(map[string]openSearchAnswer{
 				"_field_caps": {Status: http.StatusOK, Body: caps},
-				"_search":     {Status: http.StatusForbidden, Body: openSearchTestdata(t, "forbidden.json")},
+				"_search":     {Status: http.StatusForbidden, Body: openSearchTestdata(t, "opensearch/forbidden.json")},
 			}),
 			Result: ConnectionStatusUnauthorized,
 			Logged: "no permissions for [indices:data/read/search]",
 		},
 		"Index that does not exist": {
 			Handler: openSearchHandler(map[string]openSearchAnswer{
-				"_field_caps": {Status: http.StatusNotFound, Body: openSearchTestdata(t, "index-not-found.json")},
+				"_field_caps": {Status: http.StatusNotFound, Body: openSearchTestdata(t, "opensearch/index-not-found.json")},
 			}),
 			Result: ConnectionStatusInvalidConfiguration,
 			Logged: "no such index [missing-index]",
@@ -396,7 +430,7 @@ func Test_OpenSearch_TestConnection(t *testing.T) {
 				"_search":     {Status: http.StatusInternalServerError, Body: `{}`},
 			}),
 			Result: ConnectionStatusUnreachable,
-			Logged: "cannot connect to opensearch",
+			Logged: "cannot connect to data source",
 		},
 		"Successful connection with an API token": {
 			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -416,24 +450,34 @@ func Test_OpenSearch_TestConnection(t *testing.T) {
 			Result: ConnectionStatusSuccess,
 		},
 		"Index pattern that matches nothing": {
-			Version:  _openSearchVersions[0],
+			Image:    _openSearchImages[0],
 			Settings: OpenSearchSettings{Index: "nothing-*"},
 			Result:   ConnectionStatusInvalidConfiguration,
 			Logged:   "no index matches",
 		},
 		"Time field that is text": {
-			Version:  _openSearchVersions[1],
+			Image:    _openSearchImages[1],
 			Settings: OpenSearchSettings{Index: _openSearchDateIndex, TimeField: "service_name"},
 			Result:   ConnectionStatusInvalidConfiguration,
 			Logged:   "service_name is mapped as text",
 		},
-		"Successful connection on the oldest version": {
-			Version:  _openSearchVersions[0],
+		"Successful connection on the oldest OpenSearch": {
+			Image:    _openSearchImages[0],
 			Settings: OpenSearchSettings{Index: "logs-*"},
 			Result:   ConnectionStatusSuccess,
 		},
-		"Successful connection on the newest version": {
-			Version:  _openSearchVersions[1],
+		"Successful connection on the newest OpenSearch": {
+			Image:    _openSearchImages[1],
+			Settings: OpenSearchSettings{Index: "logs-*"},
+			Result:   ConnectionStatusSuccess,
+		},
+		"Successful connection on the oldest Elasticsearch": {
+			Image:    _openSearchImages[2],
+			Settings: OpenSearchSettings{Index: "logs-*"},
+			Result:   ConnectionStatusSuccess,
+		},
+		"Successful connection on the newest Elasticsearch": {
+			Image:    _openSearchImages[3],
 			Settings: OpenSearchSettings{Index: "logs-*"},
 			Result:   ConnectionStatusSuccess,
 		},
@@ -446,8 +490,8 @@ func Test_OpenSearch_TestConnection(t *testing.T) {
 			var o *OpenSearch
 
 			switch {
-			case c.Version != "":
-				o = prepOpenSearch(t, c.Version, c.Settings)
+			case c.Image != "":
+				o = prepOpenSearch(t, c.Image, c.Settings)
 			case c.Inp != nil:
 				o = NewOpenSearch(slog.New(slog.DiscardHandler), c.Inp, OpenSearchSettings{Index: "logs"})
 			default:
@@ -527,7 +571,7 @@ func Test_OpenSearch_Logs(t *testing.T) {
 	}{
 		"Error returned by OpenSearch.fieldCaps": {
 			Handler: openSearchHandler(map[string]openSearchAnswer{
-				"_field_caps": {Status: http.StatusNotFound, Body: openSearchTestdata(t, "index-not-found.json")},
+				"_field_caps": {Status: http.StatusNotFound, Body: openSearchTestdata(t, "opensearch/index-not-found.json")},
 			}),
 			Page: LogsPage{Limit: 10},
 			Err:  fmt.Errorf("%w: no such index [missing-index]", ErrInvalidConfiguration),
@@ -535,7 +579,7 @@ func Test_OpenSearch_Logs(t *testing.T) {
 		"Error returned by OpenSearch.search": {
 			Handler: openSearchHandler(map[string]openSearchAnswer{
 				"_field_caps": {Status: http.StatusOK, Body: nanosCaps},
-				"_search":     {Status: http.StatusOK, Body: openSearchTestdata(t, "shard-failures.json")},
+				"_search":     {Status: http.StatusOK, Body: openSearchTestdata(t, "opensearch/shard-failures.json")},
 			}),
 			Page: LogsPage{Limit: 10},
 			Err:  NewInvalidQueryError("Failed to parse query [level:(error]"),
@@ -655,11 +699,11 @@ func Test_OpenSearch_Logs(t *testing.T) {
 
 			want := corpusWhere(_logsWindow, match)
 
-			for _, v := range _openSearchVersions {
-				t.Run(v, func(t *testing.T) {
+			for _, img := range _openSearchImages {
+				t.Run(path.Base(img), func(t *testing.T) {
 					t.Parallel()
 
-					lines, back := walkOpenSearch(t, prepOpenSearch(t, v, OpenSearchSettings{Index: c.Index}), c.Query, _logsWindow, c.Page)
+					lines, back := walkOpenSearch(t, prepOpenSearch(t, img, OpenSearchSettings{Index: c.Index}), c.Query, _logsWindow, c.Page)
 					assertOpenSearchCorpusLines(t, c.Page.Order, want, lines, c.Unit, c.Copies)
 					assertOpenSearchCorpusLines(t, oppositeLogsOrder(c.Page.Order), want, back, c.Unit, c.Copies)
 				})
@@ -678,11 +722,29 @@ func Test_OpenSearch_LogsVolume(t *testing.T) {
 	}
 
 	cc := map[string]struct {
-		Handler http.Handler
-		Range   TimeRange
-		Result  *QueryResult
-		Err     error
+		Handler    http.Handler
+		LevelField string
+		Range      TimeRange
+		Result     *QueryResult
+		Err        error
 	}{
+		"Level field named with its keyword suffix": {
+			Handler: openSearchSearchHandler(
+				t,
+				`{"indices":["logs"],"fields":{"level.keyword":{"keyword":{"aggregatable":true}}}}`,
+				func(map[string]any) {},
+				`{"_shards":{"failed":0},"aggregations":{"volume":{"buckets":[`+
+					`{"key":66000,"doc_count":2,"levels":{"buckets":[{"key":"WARN","doc_count":2}]}}]}}}`,
+			),
+			LevelField: "level.keyword",
+			Range:      window,
+			Result: &QueryResult{
+				Status: QueryStatusOK,
+				Data: []QueryResultSeries{
+					{Labels: map[string]string{"level": "warning"}, Metrics: volumePoints(map[int64]float64{66: 2}, 60, 79, 1)},
+				},
+			},
+		},
 		"Error returned by OpenSearch.aggregatableField": {
 			Handler: openSearchHandler(map[string]openSearchAnswer{
 				"_field_caps": {Status: http.StatusTooManyRequests, Body: `{}`},
@@ -693,7 +755,7 @@ func Test_OpenSearch_LogsVolume(t *testing.T) {
 		"Error returned by OpenSearch.search": {
 			Handler: openSearchHandler(map[string]openSearchAnswer{
 				"_field_caps": {Status: http.StatusOK, Body: `{"indices":["logs"],"fields":{}}`},
-				"_search":     {Status: http.StatusBadRequest, Body: openSearchTestdata(t, "field-expansion.json")},
+				"_search":     {Status: http.StatusBadRequest, Body: openSearchTestdata(t, "opensearch/field-expansion.json")},
 			}),
 			Range: window,
 			Err:   NewInvalidQueryError("failed to create query: field expansion for [*] matches too many fields, limit: 1024, got: 2203"),
@@ -781,6 +843,22 @@ func Test_OpenSearch_LogsVolume(t *testing.T) {
 				},
 			},
 		},
+		"Pino levels": {
+			Handler: openSearchSearchHandler(
+				t,
+				`{"indices":["logs"],"fields":{"level":{"long":{"aggregatable":true}}}}`,
+				func(map[string]any) {},
+				`{"_shards":{"failed":0},"aggregations":{"volume":{"buckets":[`+
+					`{"key":66000,"doc_count":2,"levels":{"buckets":[{"key":30,"doc_count":2}]}}]}}}`,
+			),
+			Range: window,
+			Result: &QueryResult{
+				Status: QueryStatusOK,
+				Data: []QueryResultSeries{
+					{Labels: map[string]string{"level": "info"}, Metrics: volumePoints(map[int64]float64{66: 2}, 60, 79, 1)},
+				},
+			},
+		},
 		"Volume of the corpus": {},
 	}
 
@@ -789,7 +867,13 @@ func Test_OpenSearch_LogsVolume(t *testing.T) {
 			t.Parallel()
 
 			if c.Handler != nil {
-				res, err := prepOpenSearchHandler(t, c.Handler).LogsVolume(t.Context(), "", c.Range)
+				o := NewOpenSearch(
+					slog.New(slog.DiscardHandler),
+					prepHTTPInput(t, "", c.Handler),
+					OpenSearchSettings{Index: "logs", LevelField: c.LevelField},
+				)
+
+				res, err := o.LogsVolume(t.Context(), "", c.Range)
 				testutil.AssertEqualError(t, c.Err, err)
 
 				if err != nil {
@@ -807,11 +891,11 @@ func Test_OpenSearch_LogsVolume(t *testing.T) {
 				want[string(newLogLevel(l.Level))]++
 			}
 
-			for _, v := range _openSearchVersions {
-				t.Run(v, func(t *testing.T) {
+			for _, img := range _openSearchImages {
+				t.Run(path.Base(img), func(t *testing.T) {
 					t.Parallel()
 
-					res, err := prepOpenSearch(t, v, OpenSearchSettings{Index: _openSearchNanosIndex}).LogsVolume(t.Context(), "", _logsWindow)
+					res, err := prepOpenSearch(t, img, OpenSearchSettings{Index: _openSearchNanosIndex}).LogsVolume(t.Context(), "", _logsWindow)
 					require.NoError(t, err)
 
 					got := map[string]float64{}
@@ -837,16 +921,17 @@ func Test_OpenSearch_LogFields(t *testing.T) {
 	}{
 		"Error returned by OpenSearch.fieldCaps": {
 			Handler: openSearchHandler(map[string]openSearchAnswer{
-				"_field_caps": {Status: http.StatusForbidden, Body: openSearchTestdata(t, "forbidden.json")},
+				"_field_caps": {Status: http.StatusForbidden, Body: openSearchTestdata(t, "opensearch/forbidden.json")},
 			}),
 			Err: fmt.Errorf("%w: %s", ErrUnauthorized, "no permissions for [indices:data/read/search] and User [name=oxy_read, backend_roles=[], requestedTenant=null]"),
 		},
-		"Fields without copies, objects or OpenSearch's own": {
+		"Fields without copies, objects or the engine's own": {
 			Handler: openSearchHandler(map[string]openSearchAnswer{
 				"_field_caps": {Status: http.StatusOK, Body: `{"indices":["logs"],"fields":{` +
 					`"@timestamp":{"date":{}},"message":{"text":{}},"message.keyword":{"keyword":{}},` +
 					`"service":{"text":{}},"service.keyword":{"keyword":{}},"code":{"long":{},"keyword":{}},` +
 					`"http":{"object":{}},"http.status":{"long":{}},"spans":{"nested":{}},"_id":{"_id":{}},"_doc_count":{"long":{}},` +
+					`"_tier":{"keyword":{"metadata_field":true,"aggregatable":true}},` +
 					`"other.keyword":{"keyword":{}}}}`},
 			}),
 			Result: &LogFieldsResult{Fields: []LogField{
@@ -884,16 +969,33 @@ func Test_OpenSearch_LogFields(t *testing.T) {
 				return
 			}
 
-			for _, v := range _openSearchVersions {
-				t.Run(v, func(t *testing.T) {
+			for _, img := range _openSearchImages {
+				t.Run(path.Base(img), func(t *testing.T) {
 					t.Parallel()
 
-					res, err := prepOpenSearch(t, v, OpenSearchSettings{Index: "logs-*"}).LogFields(t.Context(), "level:error", _logsWindow)
+					res, err := prepOpenSearch(t, img, OpenSearchSettings{Index: "logs-*"}).LogFields(t.Context(), "level:error", _logsWindow)
 					require.NoError(t, err)
 					assert.Equal(t, c.Result, res)
 				})
 			}
 		})
+	}
+}
+
+func Benchmark_OpenSearch_LogFields(b *testing.B) {
+	// the field caps of an Elasticsearch 9.6 OTel stream: 629 fields, each
+	// attribute under its full name and its passthrough alias.
+	caps, err := os.ReadFile("testdata/elasticsearch/field-caps-otel.json")
+	require.NoError(b, err)
+
+	srv := httptest.NewServer(testutil.JSONHandler("/logs/_field_caps", http.StatusOK, string(caps)))
+	b.Cleanup(srv.Close)
+
+	o := NewOpenSearch(slog.New(slog.DiscardHandler), &InputMock{URLFunc: func() string { return srv.URL }}, OpenSearchSettings{Index: "logs"})
+
+	for b.Loop() {
+		_, err := o.LogFields(b.Context(), "", _logsWindow)
+		require.NoError(b, err)
 	}
 }
 
@@ -921,13 +1023,20 @@ func Test_OpenSearch_LogFieldValues(t *testing.T) {
 		"Error returned by OpenSearch.search": {
 			Handler: openSearchHandler(map[string]openSearchAnswer{
 				"_field_caps": {Status: http.StatusOK, Body: `{"indices":["logs"],"fields":{"service":{"keyword":{"aggregatable":true}}}}`},
-				"_search":     {Status: http.StatusBadRequest, Body: openSearchTestdata(t, "text-terms.json")},
+				"_search":     {Status: http.StatusBadRequest, Body: openSearchTestdata(t, "opensearch/text-terms.json")},
 			}),
 			Field: "service",
 			Err: NewInvalidQueryError("Text fields are not optimised for operations that require per-document field data like aggregations " +
 				"and sorting, so these operations are disabled by default. Please use a keyword field instead. Alternatively, set " +
 				"fielddata=true on [message] in order to load field data by uninverting the inverted index. Note that this can use " +
 				"significant memory."),
+		},
+		"Values of a key of a flattened field": {
+			Handler: openSearchSearchHandler(t, `{"indices":["logs"],"fields":{"labels":{"flattened":{"aggregatable":true}}}}`, func(body map[string]any) {
+				assert.Equal(t, "labels.app", body["aggs"].(map[string]any)["values"].(map[string]any)["terms"].(map[string]any)["field"])
+			}, `{"_shards":{"failed":0},"aggregations":{"values":{"buckets":[{"key":"api","doc_count":3}]}}}`),
+			Field:  "labels.app",
+			Result: &LogFieldValuesResult{Values: []LogFieldValue{{Value: "api", Count: null.IntFrom(3)}}},
 		},
 		"Values of numbers and booleans": {
 			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -978,11 +1087,11 @@ func Test_OpenSearch_LogFieldValues(t *testing.T) {
 				want[l.Service]++
 			}
 
-			for _, v := range _openSearchVersions {
-				t.Run(v, func(t *testing.T) {
+			for _, img := range _openSearchImages {
+				t.Run(path.Base(img), func(t *testing.T) {
 					t.Parallel()
 
-					res, err := prepOpenSearch(t, v, OpenSearchSettings{Index: _openSearchDateIndex}).LogFieldValues(t.Context(), c.Field, "level:error", _logsWindow)
+					res, err := prepOpenSearch(t, img, OpenSearchSettings{Index: _openSearchDateIndex}).LogFieldValues(t.Context(), c.Field, "level:error", _logsWindow)
 					require.NoError(t, err)
 
 					got := map[string]int64{}
@@ -1094,6 +1203,90 @@ func Test_OpenSearch_logLine(t *testing.T) {
 					"ok":        "true",
 					"tags":      `["a",{"b":1}]`,
 				},
+				StoredFieldsOnly: true,
+			},
+		},
+		"Pino level": {
+			Settings: OpenSearchSettings{Index: "logs"},
+			Source:   `{"message":"m","level":20}`,
+			Result: LogLine{
+				Time:             at.UTC(),
+				Level:            LogLevelDebug,
+				Line:             "m",
+				Labels:           map[string]string{},
+				Fields:           map[string]string{"level": "20"},
+				StoredFieldsOnly: true,
+			},
+		},
+		"OpenTelemetry severity number": {
+			Settings: OpenSearchSettings{Index: "logs"},
+			Source:   `{"message":"m","severity":20}`,
+			Result: LogLine{
+				Time:             at.UTC(),
+				Level:            LogLevelError,
+				Line:             "m",
+				Labels:           map[string]string{},
+				Fields:           map[string]string{"severity": "20"},
+				StoredFieldsOnly: true,
+			},
+		},
+		"OpenTelemetry severity number field the settings name": {
+			Settings: OpenSearchSettings{Index: "logs", LevelField: "severity_number"},
+			Source:   `{"message":"m","severity_number":20}`,
+			Result: LogLine{
+				Time:             at.UTC(),
+				Level:            LogLevelError,
+				Line:             "m",
+				Labels:           map[string]string{},
+				Fields:           map[string]string{"severity_number": "20"},
+				StoredFieldsOnly: true,
+			},
+		},
+		"Level read from the message": {
+			Settings: OpenSearchSettings{Index: "logs"},
+			Source:   `{"message":"level=warn msg=retry","app":"api"}`,
+			Result: LogLine{
+				Time:             at.UTC(),
+				Level:            LogLevelWarning,
+				Line:             "level=warn msg=retry",
+				Labels:           map[string]string{},
+				Fields:           map[string]string{"app": "api"},
+				StoredFieldsOnly: true,
+			},
+		},
+		"Level field named with its keyword suffix": {
+			Settings: OpenSearchSettings{Index: "logs", LevelField: "level.keyword"},
+			Source:   `{"message":"ERROR disk full","level":"info"}`,
+			Result: LogLine{
+				Time:             at.UTC(),
+				Level:            LogLevelInfo,
+				Line:             "ERROR disk full",
+				Labels:           map[string]string{},
+				Fields:           map[string]string{"level": "info"},
+				StoredFieldsOnly: true,
+			},
+		},
+		"Level field read before the message": {
+			Settings: OpenSearchSettings{Index: "logs"},
+			Source:   `{"message":"ERROR disk full","level":"info"}`,
+			Result: LogLine{
+				Time:             at.UTC(),
+				Level:            LogLevelInfo,
+				Line:             "ERROR disk full",
+				Labels:           map[string]string{},
+				Fields:           map[string]string{"level": "info"},
+				StoredFieldsOnly: true,
+			},
+		},
+		"Level read from an ECS message": {
+			Settings: OpenSearchSettings{Index: "logs"},
+			Source:   `{"message":"{\"log.level\":\"ERROR\",\"message\":\"disk full\"}"}`,
+			Result: LogLine{
+				Time:             at.UTC(),
+				Level:            LogLevelError,
+				Line:             `{"log.level":"ERROR","message":"disk full"}`,
+				Labels:           map[string]string{},
+				Fields:           map[string]string{},
 				StoredFieldsOnly: true,
 			},
 		},
@@ -1213,29 +1406,45 @@ func Test_OpenSearch_aggregatableField(t *testing.T) {
 	caps := `{"indices":["logs"],"fields":{` +
 		`"level":{"text":{"aggregatable":false}},` +
 		`"level.keyword":{"keyword":{"aggregatable":true}},` +
-		`"severity":{"keyword":{"aggregatable":true}}}}`
+		`"severity":{"keyword":{"aggregatable":true}},` +
+		`"labels":{"flattened":{"aggregatable":true}}}}`
 
 	cc := map[string]struct {
 		Status int
 		Fields []string
+		Asked  string
 		Result string
 		Err    error
 	}{
 		"Error returned by OpenSearch.fieldCaps": {
 			Status: http.StatusInternalServerError,
 			Fields: []string{"level"},
+			Asked:  "level,level.keyword",
 			Err:    ErrUnreachable,
 		},
 		"Field no index maps": {
 			Fields: []string{"lvl"},
+			Asked:  "lvl,lvl.keyword",
 		},
 		"Field itself": {
 			Fields: []string{"severity", "level"},
+			Asked:  "severity,level,severity.keyword,level.keyword",
 			Result: "severity",
 		},
 		"Field through its keyword copy": {
 			Fields: []string{"lvl", "level", "severity"},
+			Asked:  "lvl,level,severity,lvl.keyword,level.keyword,severity.keyword",
 			Result: "level.keyword",
+		},
+		"Mapped field before a key of a flattened field": {
+			Fields: []string{"labels.lvl", "severity"},
+			Asked:  "labels.lvl,severity,labels.lvl.keyword,labels,severity.keyword",
+			Result: "severity",
+		},
+		"Key of a flattened field": {
+			Fields: []string{"log.level", "labels.level.name"},
+			Asked:  "log.level,labels.level.name,log.level.keyword,log,labels.level.name.keyword,labels,labels.level",
+			Result: "labels.level.name",
 		},
 	}
 
@@ -1244,12 +1453,7 @@ func Test_OpenSearch_aggregatableField(t *testing.T) {
 			t.Parallel()
 
 			h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				names := slices.Clone(c.Fields)
-				for _, f := range c.Fields {
-					names = append(names, f+".keyword")
-				}
-
-				assert.Equal(t, strings.Join(names, ","), r.URL.Query().Get("fields"))
+				assert.Equal(t, c.Asked, r.URL.Query().Get("fields"))
 				assert.Contains(t, decodeOpenSearchRequest(t, r), "index_filter")
 				w.WriteHeader(cmp.Or(c.Status, http.StatusOK))
 
@@ -1328,7 +1532,7 @@ func Test_OpenSearch_search(t *testing.T) {
 	}{
 		"Error returned by OpenSearch.postJSON": {
 			Status: http.StatusBadRequest,
-			Body:   openSearchTestdata(t, "field-expansion.json"),
+			Body:   openSearchTestdata(t, "opensearch/field-expansion.json"),
 			Err:    NewInvalidQueryError("failed to create query: field expansion for [*] matches too many fields, limit: 1024, got: 2203"),
 		},
 		"Search that timed out": {
@@ -1338,7 +1542,7 @@ func Test_OpenSearch_search(t *testing.T) {
 		},
 		"Search that failed on some shards": {
 			Status: http.StatusOK,
-			Body:   openSearchTestdata(t, "shard-failures.json"),
+			Body:   openSearchTestdata(t, "opensearch/shard-failures.json"),
 			Err:    NewInvalidQueryError("Failed to parse query [level:(error]"),
 		},
 		"Shard failures without a reason": {
@@ -1346,9 +1550,25 @@ func Test_OpenSearch_search(t *testing.T) {
 			Body:   `{"_shards":{"failed":1}}`,
 			Err:    NewInvalidQueryError("the search failed on some shards"),
 		},
+		"Search that skipped a cluster": {
+			Status: http.StatusOK,
+			Body:   openSearchTestdata(t, "elasticsearch/clusters-skipped.json"),
+			Err:    NewInvalidQueryError("gone: Unable to connect to [gone]"),
+		},
+		"Search that ran on part of a cluster": {
+			Status: http.StatusOK,
+			Body:   `{"_shards":{"failed":0},"_clusters":{"partial":1,"details":{"a":{},"b":{}}}}`,
+			Err:    NewInvalidQueryError("the search left out some clusters"),
+		},
+		"Search that failed on two clusters": {
+			Status: http.StatusOK,
+			Body: `{"_shards":{"failed":0},"_clusters":{"failed":2,"details":{` +
+				`"b":{"failures":[{"reason":{"reason":"b is down"}}]},"a":{"failures":[{"reason":{"reason":"a is down"}}]}}}}`,
+			Err: NewInvalidQueryError("a: a is down"),
+		},
 		"Successful search": {
 			Status: http.StatusOK,
-			Body:   `{"_shards":{"failed":0},"hits":{"hits":[{"_source":{"message":"m"},"sort":[5]}]}}`,
+			Body:   `{"_shards":{"failed":0},"_clusters":{"total":2,"successful":2},"hits":{"hits":[{"_source":{"message":"m"},"sort":[5]}]}}`,
 			Hits:   []openSearchHit{{Source: openSearchSource{"message": "m"}, Sort: []int64{5}}},
 		},
 	}
@@ -1407,7 +1627,7 @@ func Test_OpenSearch_postJSON(t *testing.T) {
 		"Error returned by openSearchResponseError": {
 			Index:  "logs",
 			Status: http.StatusNotFound,
-			Answer: openSearchTestdata(t, "index-not-found.json"),
+			Answer: openSearchTestdata(t, "opensearch/index-not-found.json"),
 			Err:    fmt.Errorf("%w: no such index [missing-index]", ErrInvalidConfiguration),
 		},
 		"Answer that does not decode": {
@@ -1473,6 +1693,7 @@ func Test_openSearchFieldTypes_isLeaf(t *testing.T) {
 		"Object":              {Types: openSearchFieldTypes{"object": {}}, Result: false},
 		"Nested":              {Types: openSearchFieldTypes{"nested": {}}, Result: false},
 		"OpenSearch's own":    {Types: openSearchFieldTypes{"_id": {}}, Result: false},
+		"Elasticsearch's own": {Types: openSearchFieldTypes{"keyword": {MetadataField: true}}, Result: false},
 		"Object in one index": {Types: openSearchFieldTypes{"keyword": {}, "object": {}}, Result: false},
 		"Value":               {Types: openSearchFieldTypes{"keyword": {}}, Result: true},
 		"Values of two types": {Types: openSearchFieldTypes{"keyword": {}, "long": {}}, Result: true},
@@ -1537,6 +1758,37 @@ func Test_openSearchFieldCaps_checkTimeField(t *testing.T) {
 			t.Parallel()
 
 			testutil.AssertEqualError(t, c.Err, c.Caps.checkTimeField("ts"))
+		})
+	}
+}
+
+func Test_openSearchFieldCaps_isFlattenedKey(t *testing.T) {
+	t.Parallel()
+
+	caps := openSearchFieldCaps{Fields: map[string]openSearchFieldTypes{
+		"labels":  {"flattened": {Aggregatable: true}},
+		"tags":    {"flattened": {Aggregatable: true}, "keyword": {Aggregatable: true}},
+		"blob":    {"flattened": {Aggregatable: false}},
+		"service": {"object": {}},
+	}}
+
+	cc := map[string]struct {
+		Field  string
+		Result bool
+	}{
+		"Field without a parent":            {Field: "labels", Result: false},
+		"Key of a flattened field":          {Field: "labels.app", Result: true},
+		"Key deep in a flattened field":     {Field: "labels.k8s.pod", Result: true},
+		"Field of an object":                {Field: "service.name", Result: false},
+		"Flattened in only one index":       {Field: "tags.env", Result: false},
+		"Flattened field that cannot count": {Field: "blob.size", Result: false},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, caps.isFlattenedKey(c.Field))
 		})
 	}
 }
@@ -1608,18 +1860,29 @@ func Test_openSearchResponseError(t *testing.T) {
 	}{
 		"Refused login without a body": {
 			Status: http.StatusUnauthorized,
-			Body:   openSearchTestdata(t, "unauthorized-1.3.json"),
+			Body:   openSearchTestdata(t, "opensearch/unauthorized-1.3.json"),
 			Err:    ErrUnauthorized,
 		},
 		"Refused login in plain text": {
 			Status: http.StatusUnauthorized,
-			Body:   openSearchTestdata(t, "unauthorized-3.10.txt"),
+			Body:   openSearchTestdata(t, "opensearch/unauthorized-3.10.txt"),
 			Err:    ErrUnauthorized,
 		},
 		"Missing permission": {
 			Status: http.StatusForbidden,
-			Body:   openSearchTestdata(t, "forbidden.json"),
+			Body:   openSearchTestdata(t, "opensearch/forbidden.json"),
 			Err:    fmt.Errorf("%w: %s", ErrUnauthorized, "no permissions for [indices:data/read/search] and User [name=oxy_read, backend_roles=[], requestedTenant=null]"),
+		},
+		"Refused login on Elasticsearch": {
+			Status: http.StatusUnauthorized,
+			Body:   openSearchTestdata(t, "elasticsearch/unauthorized.json"),
+			Err:    ErrUnauthorized,
+		},
+		"Missing permission on Elasticsearch": {
+			Status: http.StatusForbidden,
+			Body:   openSearchTestdata(t, "elasticsearch/forbidden.json"),
+			Err: fmt.Errorf("%w: %s", ErrUnauthorized, "action [indices:data/read/search] is unauthorized for user [noperm] "+
+				"with effective roles [], this action is granted by the index privileges [read,all]"),
 		},
 		"Redirect": {
 			Status: http.StatusFound,
@@ -1627,7 +1890,7 @@ func Test_openSearchResponseError(t *testing.T) {
 		},
 		"Index that does not exist": {
 			Status: http.StatusNotFound,
-			Body:   openSearchTestdata(t, "index-not-found.json"),
+			Body:   openSearchTestdata(t, "opensearch/index-not-found.json"),
 			Err:    fmt.Errorf("%w: no such index [missing-index]", ErrInvalidConfiguration),
 		},
 		"Path that does not exist": {
@@ -1645,7 +1908,7 @@ func Test_openSearchResponseError(t *testing.T) {
 		},
 		"Query error with root causes": {
 			Status: http.StatusBadRequest,
-			Body:   openSearchTestdata(t, "field-expansion.json"),
+			Body:   openSearchTestdata(t, "opensearch/field-expansion.json"),
 			Err:    NewInvalidQueryError("failed to create query: field expansion for [*] matches too many fields, limit: 1024, got: 2203"),
 		},
 		"Query error without root causes": {
@@ -1773,11 +2036,11 @@ func Test_LuceneStrings(t *testing.T) {
 		})
 	}
 
-	for _, v := range _openSearchVersions {
-		t.Run(v, func(t *testing.T) {
+	for _, img := range _openSearchImages {
+		t.Run(path.Base(img), func(t *testing.T) {
 			t.Parallel()
 
-			o := prepOpenSearch(t, v, OpenSearchSettings{Index: _openSearchDateIndex})
+			o := prepOpenSearch(t, img, OpenSearchSettings{Index: _openSearchDateIndex})
 
 			for _, q := range []string{`level.keyword:$v`, `level.keyword:"$v"`, `x:y OR level.keyword:($v)`, `level.keyword:[$v TO "$v"]`} {
 				assertOddLevels(t, q, LuceneStrings, o.Logs)

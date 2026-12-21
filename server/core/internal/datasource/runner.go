@@ -348,7 +348,7 @@ func (m *Manager) newClient(ds DataSource) (ownedClient, error) {
 		), nil
 	case TypeVictoriaMetrics:
 		return processor.NewVictoriaMetrics(newStateInput(ds.URL, ds.Credentials)), nil
-	case TypeOpenSearch:
+	case TypeOpenSearch, TypeElasticsearch:
 		settings, err := ds.Settings.openSearch()
 		if err != nil {
 			return nil, err
@@ -498,7 +498,7 @@ func (r *runner) SQL(ctx context.Context) (SQL, error) {
 // Logs returns the data source's log client, whose reads are answered out
 // of the query cache.
 func (r *runner) Logs(ctx context.Context) (Logs, error) {
-	client, err := connect[Logs](ctx, r, TypeLoki, TypeVictoriaLogs, TypeOpenSearch)
+	client, err := connect[Logs](ctx, r, TypeLoki, TypeVictoriaLogs, TypeOpenSearch, TypeElasticsearch)
 	if err != nil {
 		return nil, err
 	}

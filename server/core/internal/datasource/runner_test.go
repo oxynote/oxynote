@@ -269,7 +269,7 @@ func prepRunner(t *testing.T, typ Type, url string, store *StatusStoreMock) *run
 		Status:         processor.ConnectionStatusSuccess,
 	}
 
-	if typ == TypeOpenSearch {
+	if typ == TypeOpenSearch || typ == TypeElasticsearch {
 		ds.Settings = Settings(`{"index":"logs"}`)
 	}
 
@@ -873,6 +873,8 @@ func Test_Manager_newClient(t *testing.T) {
 		"OpenSearch":                  {Type: TypeOpenSearch, Settings: Settings(`{"index":"logs-*"}`), Client: &processor.OpenSearch{}},
 		"OpenSearch without an index": {Type: TypeOpenSearch, Err: ErrInvalidSettings},
 		"Demo OpenSearch":             {Type: TypeOpenSearch, URL: demo.URL, Err: _errNoDemo},
+		"Elasticsearch":               {Type: TypeElasticsearch, Settings: Settings(`{"index":"logs-*"}`), Client: &processor.OpenSearch{}},
+		"Demo Elasticsearch":          {Type: TypeElasticsearch, URL: demo.URL, Err: _errNoDemo},
 		"Unknown type":                {Type: Type("bogus"), Err: assert.AnError},
 	}
 
@@ -1280,6 +1282,11 @@ func Test_runner_Logs(t *testing.T) {
 		// counted.
 		"An OpenSearch data source hands out its client": {
 			Type:    TypeOpenSearch,
+			Handler: openSearchAPIHandler(),
+			Conns:   1,
+		},
+		"An Elasticsearch data source hands out its client": {
+			Type:    TypeElasticsearch,
 			Handler: openSearchAPIHandler(),
 			Conns:   1,
 		},
