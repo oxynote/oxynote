@@ -80,15 +80,9 @@ func (r *Runner) fetchBlock(
 	documentID, branchID xid.ID,
 	blockUID, organizationID string,
 ) (document.Block, error) {
-	doc, err := r.db.FetchDocumentByBranchID(ctx, branchID, organizationID)
+	doc, err := r.db.FetchDocumentBranch(ctx, documentID, branchID, organizationID)
 	if err != nil {
 		return document.Block{}, err
-	}
-
-	// the branch is addressed by its own id, so a mismatch means the
-	// caller pointed at a branch of a different document.
-	if doc.ID != documentID {
-		return document.Block{}, ErrBlockNotFound
 	}
 
 	block, ok := doc.Content.FindByUID(blockUID)
@@ -103,9 +97,9 @@ func (r *Runner) fetchBlock(
 //
 //go:generate ../../../scripts/codegen/mock -t internal DB db
 type DB interface {
-	// FetchDocumentByBranchID should retrieve the document joined
-	// against the branch the id names.
-	FetchDocumentByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error)
+	// FetchDocumentBranch should retrieve the document joined against one
+	// of its own branches.
+	FetchDocumentBranch(ctx context.Context, docID, branchID xid.ID, organizationID string) (*document.Document, error)
 }
 
 // MetricSimulation runs a metric block. The datasource/simulation

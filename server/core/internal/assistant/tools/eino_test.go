@@ -164,7 +164,7 @@ func Test_einoTool_Run(t *testing.T) {
 
 			out, err := newEinoTool(c.Tool, d).Run(t.Context(), json.RawMessage(c.Args))
 
-			assert.Empty(t, db.FetchDocumentByBranchIDCalls())
+			assert.Empty(t, db.FetchDocumentBranchCalls())
 			assert.Empty(t, db.FetchDocumentBranchesCalls())
 			assert.Empty(t, db.FetchBranchTagsCalls())
 			assert.Len(t, db.FetchDocumentTreeCalls(), c.FetchDocumentTreeCalls)
@@ -241,7 +241,7 @@ func Test_einoTool_InvokableRun(t *testing.T) {
 
 			assert.Len(t, db.FetchDocumentTreeCalls(), c.FetchDocumentTreeCalls)
 			assert.Empty(t, db.FetchDocumentTreeByDocumentParentIDCalls())
-			assert.Empty(t, db.FetchDocumentByBranchIDCalls())
+			assert.Empty(t, db.FetchDocumentBranchCalls())
 			assert.Empty(t, db.FetchDocumentBranchesCalls())
 			assert.Empty(t, db.FetchBranchTagsCalls())
 			assert.Len(t, db.FetchDataSourceCalls(), c.QueryCalls)
@@ -268,26 +268,26 @@ func Test_einoTool_Title(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Tool                         registration
-		Args                         string
-		FetchDocumentByBranchIDCalls int
-		Result                       string
+		Tool                     registration
+		Args                     string
+		FetchDocumentBranchCalls int
+		Result                   string
 	}{
 		"Read announced by its own title": {
-			Tool:                         register[getDocument](),
-			Args:                         `{` + targetArgs(_stubMainBranchID) + `}`,
-			FetchDocumentByBranchIDCalls: 1,
-			Result:                       "Reading Runbook",
+			Tool:                     register[getDocument](),
+			Args:                     `{` + targetArgs(_stubMainBranchID) + `}`,
+			FetchDocumentBranchCalls: 1,
+			Result:                   "Reading Runbook",
 		},
 		"Read without a title runs silently": {
 			Tool: register[listDocuments](),
 			Args: `{}`,
 		},
 		"Write announced by its summary": {
-			Tool:                         register[deleteBlock](),
-			Args:                         `{` + targetArgs(_stubMainBranchID) + `,"block_uid":"a"}`,
-			FetchDocumentByBranchIDCalls: 1,
-			Result:                       "Delete a block in Runbook",
+			Tool:                     register[deleteBlock](),
+			Args:                     `{` + targetArgs(_stubMainBranchID) + `,"block_uid":"a"}`,
+			FetchDocumentBranchCalls: 1,
+			Result:                   "Delete a block in Runbook",
 		},
 		"Write with malformed arguments runs silently": {
 			Tool: register[deleteBlock](),
@@ -302,7 +302,7 @@ func Test_einoTool_Title(t *testing.T) {
 			db := stubContentDB()
 
 			got := newEinoTool(c.Tool, testDeps(db, nil, nil)).Title(t.Context(), json.RawMessage(c.Args))
-			assert.Len(t, db.FetchDocumentByBranchIDCalls(), c.FetchDocumentByBranchIDCalls)
+			assert.Len(t, db.FetchDocumentBranchCalls(), c.FetchDocumentBranchCalls)
 			assert.Empty(t, db.FetchDocumentBranchesCalls())
 			assert.Equal(t, c.Result, got)
 		})

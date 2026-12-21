@@ -2,6 +2,7 @@ package activity
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -10,7 +11,6 @@ import (
 	"time"
 
 	"github.com/guregu/null/v5"
-	"github.com/oxynote/oxynote/server/core/internal/document"
 	activityCore "github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
@@ -39,8 +39,6 @@ func Test_NewHandler(t *testing.T) {
 func Test_Handler_FetchDocumentActivity(t *testing.T) {
 	documentID, branchID, entryID, revisionID, commentID := xid.New(), xid.New(), xid.New(), xid.New(), xid.New()
 	at := time.Date(2026, 11, 27, 10, 14, 3, 0, time.UTC)
-
-	doc := &document.Document{ID: documentID}
 
 	page := activityCore.Page{
 		Entries: []activityCore.Entry{
@@ -77,7 +75,7 @@ func Test_Handler_FetchDocumentActivity(t *testing.T) {
 		OmitBranch                   bool
 		RespCode                     int
 		RespJSON                     string
-		FetchDocumentByBranchID      int
+		CheckDocumentBranchExists    int
 		FetchDocumentActivityEntries int
 		ActivityQuery                activityCore.Query
 	}{
@@ -114,42 +112,42 @@ func Test_Handler_FetchDocumentActivity(t *testing.T) {
 			OmitBranch: true,
 			RespCode:   http.StatusNotFound,
 		},
-		"Error returned by DB.FetchDocumentByBranchID": {
+		"Error returned by DB.CheckDocumentBranchExists": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
-					return nil, assert.AnError
+				CheckDocumentBranchExistsFunc: func(context.Context, xid.ID, xid.ID, string) error {
+					return assert.AnError
 				},
 			},
-			RespCode:                http.StatusInternalServerError,
-			FetchDocumentByBranchID: 1,
+			RespCode:                  http.StatusInternalServerError,
+			CheckDocumentBranchExists: 1,
 		},
 		"Branch of another document": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
-					return &document.Document{ID: xid.New()}, nil
+				CheckDocumentBranchExistsFunc: func(context.Context, xid.ID, xid.ID, string) error {
+					return sql.ErrNoRows
 				},
 			},
-			RespCode:                http.StatusNotFound,
-			RespJSON:                `{"code":"document.branch_mismatch","message":"branch does not belong to the document"}`,
-			FetchDocumentByBranchID: 1,
+			RespCode:                  http.StatusNotFound,
+			RespJSON:                  `{"code":"general","message":"not found"}`,
+			CheckDocumentBranchExists: 1,
 		},
 		"Error returned by DB.FetchDocumentActivityEntries": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
-					return doc, nil
+				CheckDocumentBranchExistsFunc: func(context.Context, xid.ID, xid.ID, string) error {
+					return nil
 				},
 				FetchDocumentActivityEntriesFunc: func(context.Context, xid.ID, xid.ID, string, activityCore.Query) (activityCore.Page, error) {
 					return activityCore.Page{}, assert.AnError
 				},
 			},
 			RespCode:                     http.StatusInternalServerError,
-			FetchDocumentByBranchID:      1,
+			CheckDocumentBranchExists:    1,
 			FetchDocumentActivityEntries: 1,
 		},
 		"Successful fetch": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
-					return doc, nil
+				CheckDocumentBranchExistsFunc: func(context.Context, xid.ID, xid.ID, string) error {
+					return nil
 				},
 				FetchDocumentActivityEntriesFunc: func(context.Context, xid.ID, xid.ID, string, activityCore.Query) (activityCore.Page, error) {
 					return page, nil
@@ -180,7 +178,7 @@ func Test_Handler_FetchDocumentActivity(t *testing.T) {
 				}],
 				"next": %[1]q
 			}`, entryID, documentID, branchID, revisionID, commentID),
-			FetchDocumentByBranchID:      1,
+			CheckDocumentBranchExists:    1,
 			FetchDocumentActivityEntries: 1,
 			ActivityQuery: activityCore.Query{
 				Categories: []activityCore.Category{activityCore.CategoryComment, activityCore.CategoryReview},
@@ -222,10 +220,11 @@ func Test_Handler_FetchDocumentActivity(t *testing.T) {
 				assert.JSONEq(t, c.RespJSON, rec.Body.String())
 			}
 
-			bb := c.DB.FetchDocumentByBranchIDCalls()
-			require.Len(t, bb, c.FetchDocumentByBranchID)
+			bb := c.DB.CheckDocumentBranchExistsCalls()
+			require.Len(t, bb, c.CheckDocumentBranchExists)
 
-			if c.FetchDocumentByBranchID > 0 {
+			if c.CheckDocumentBranchExists > 0 {
+				assert.Equal(t, documentID, bb[0].DocID)
 				assert.Equal(t, branchID, bb[0].BranchID)
 				assert.Equal(t, "org1", bb[0].OrganizationID)
 			}

@@ -8,7 +8,6 @@ import (
 	"net/http"
 
 	"github.com/guregu/null/v5"
-	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook/processor"
@@ -38,15 +37,11 @@ func (m *Manager) CreateHook(
 		return nil, fmt.Errorf("storing the branch's pending edits: %w", err)
 	}
 
-	doc, err := m.db.FetchDocumentByBranchID(ctx, ci.BranchID, organizationID)
-	if err != nil {
-		return nil, err
-	}
-
 	// a hook on another document's branch is missed by that document's
 	// cleanup and cites the wrong one in its notifications.
-	if doc.ID != documentID {
-		return nil, document.ErrBranchMismatch
+	doc, err := m.db.FetchDocumentBranch(ctx, documentID, ci.BranchID, organizationID)
+	if err != nil {
+		return nil, err
 	}
 
 	if err = doc.AllowsDocumentChange(); err != nil {

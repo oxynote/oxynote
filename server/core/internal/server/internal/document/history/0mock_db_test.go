@@ -7,7 +7,6 @@ import (
 	"context"
 	"sync"
 
-	"github.com/oxynote/oxynote/server/core/internal/document"
 	historyCore "github.com/oxynote/oxynote/server/core/internal/document/history"
 	"github.com/rs/xid"
 )
@@ -22,11 +21,11 @@ var _ DB = &DBMock{}
 //
 //		// make and configure a mocked DB
 //		mockedDB := &DBMock{
+//			CheckDocumentBranchExistsFunc: func(ctx context.Context, docID xid.ID, branchID xid.ID, organizationID string) error {
+//				panic("mock out the CheckDocumentBranchExists method")
+//			},
 //			FetchDocumentBranchHistoryEntryFunc: func(ctx context.Context, id xid.ID, branchID xid.ID, organizationID string) (*historyCore.Entry, error) {
 //				panic("mock out the FetchDocumentBranchHistoryEntry method")
-//			},
-//			FetchDocumentByBranchIDFunc: func(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error) {
-//				panic("mock out the FetchDocumentByBranchID method")
 //			},
 //		}
 //
@@ -35,14 +34,25 @@ var _ DB = &DBMock{}
 //
 //	}
 type DBMock struct {
+	// CheckDocumentBranchExistsFunc mocks the CheckDocumentBranchExists method.
+	CheckDocumentBranchExistsFunc func(ctx context.Context, docID xid.ID, branchID xid.ID, organizationID string) error
+
 	// FetchDocumentBranchHistoryEntryFunc mocks the FetchDocumentBranchHistoryEntry method.
 	FetchDocumentBranchHistoryEntryFunc func(ctx context.Context, id xid.ID, branchID xid.ID, organizationID string) (*historyCore.Entry, error)
 
-	// FetchDocumentByBranchIDFunc mocks the FetchDocumentByBranchID method.
-	FetchDocumentByBranchIDFunc func(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error)
-
 	// calls tracks calls to the methods.
 	calls struct {
+		// CheckDocumentBranchExists holds details about calls to the CheckDocumentBranchExists method.
+		CheckDocumentBranchExists []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// DocID is the docID argument value.
+			DocID xid.ID
+			// BranchID is the branchID argument value.
+			BranchID xid.ID
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
 		// FetchDocumentBranchHistoryEntry holds details about calls to the FetchDocumentBranchHistoryEntry method.
 		FetchDocumentBranchHistoryEntry []struct {
 			// Ctx is the ctx argument value.
@@ -54,18 +64,56 @@ type DBMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
-		// FetchDocumentByBranchID holds details about calls to the FetchDocumentByBranchID method.
-		FetchDocumentByBranchID []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// BranchID is the branchID argument value.
-			BranchID xid.ID
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-		}
 	}
+	lockCheckDocumentBranchExists       sync.RWMutex
 	lockFetchDocumentBranchHistoryEntry sync.RWMutex
-	lockFetchDocumentByBranchID         sync.RWMutex
+}
+
+// CheckDocumentBranchExists calls CheckDocumentBranchExistsFunc.
+func (mock *DBMock) CheckDocumentBranchExists(ctx context.Context, docID xid.ID, branchID xid.ID, organizationID string) error {
+	callInfo := struct {
+		Ctx            context.Context
+		DocID          xid.ID
+		BranchID       xid.ID
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		DocID:          docID,
+		BranchID:       branchID,
+		OrganizationID: organizationID,
+	}
+	mock.lockCheckDocumentBranchExists.Lock()
+	mock.calls.CheckDocumentBranchExists = append(mock.calls.CheckDocumentBranchExists, callInfo)
+	mock.lockCheckDocumentBranchExists.Unlock()
+	if mock.CheckDocumentBranchExistsFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.CheckDocumentBranchExistsFunc(ctx, docID, branchID, organizationID)
+}
+
+// CheckDocumentBranchExistsCalls gets all the calls that were made to CheckDocumentBranchExists.
+// Check the length with:
+//
+//	len(mockedDB.CheckDocumentBranchExistsCalls())
+func (mock *DBMock) CheckDocumentBranchExistsCalls() []struct {
+	Ctx            context.Context
+	DocID          xid.ID
+	BranchID       xid.ID
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		DocID          xid.ID
+		BranchID       xid.ID
+		OrganizationID string
+	}
+	mock.lockCheckDocumentBranchExists.RLock()
+	calls = mock.calls.CheckDocumentBranchExists
+	mock.lockCheckDocumentBranchExists.RUnlock()
+	return calls
 }
 
 // FetchDocumentBranchHistoryEntry calls FetchDocumentBranchHistoryEntryFunc.
@@ -113,49 +161,5 @@ func (mock *DBMock) FetchDocumentBranchHistoryEntryCalls() []struct {
 	mock.lockFetchDocumentBranchHistoryEntry.RLock()
 	calls = mock.calls.FetchDocumentBranchHistoryEntry
 	mock.lockFetchDocumentBranchHistoryEntry.RUnlock()
-	return calls
-}
-
-// FetchDocumentByBranchID calls FetchDocumentByBranchIDFunc.
-func (mock *DBMock) FetchDocumentByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error) {
-	callInfo := struct {
-		Ctx            context.Context
-		BranchID       xid.ID
-		OrganizationID string
-	}{
-		Ctx:            ctx,
-		BranchID:       branchID,
-		OrganizationID: organizationID,
-	}
-	mock.lockFetchDocumentByBranchID.Lock()
-	mock.calls.FetchDocumentByBranchID = append(mock.calls.FetchDocumentByBranchID, callInfo)
-	mock.lockFetchDocumentByBranchID.Unlock()
-	if mock.FetchDocumentByBranchIDFunc == nil {
-		var (
-			documentOut *document.Document
-			errOut      error
-		)
-		return documentOut, errOut
-	}
-	return mock.FetchDocumentByBranchIDFunc(ctx, branchID, organizationID)
-}
-
-// FetchDocumentByBranchIDCalls gets all the calls that were made to FetchDocumentByBranchID.
-// Check the length with:
-//
-//	len(mockedDB.FetchDocumentByBranchIDCalls())
-func (mock *DBMock) FetchDocumentByBranchIDCalls() []struct {
-	Ctx            context.Context
-	BranchID       xid.ID
-	OrganizationID string
-} {
-	var calls []struct {
-		Ctx            context.Context
-		BranchID       xid.ID
-		OrganizationID string
-	}
-	mock.lockFetchDocumentByBranchID.RLock()
-	calls = mock.calls.FetchDocumentByBranchID
-	mock.lockFetchDocumentByBranchID.RUnlock()
 	return calls
 }

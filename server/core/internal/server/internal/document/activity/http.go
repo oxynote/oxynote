@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/oxynote/oxynote/server/core/internal/document"
 	activityCore "github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
@@ -60,14 +59,8 @@ func (h *Handler) FetchDocumentActivity(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	doc, err := h.db.FetchDocumentByBranchID(r.Context(), branchID, session.ActiveOrganizationID)
-	if err != nil {
+	if err = h.db.CheckDocumentBranchExists(r.Context(), id, branchID, session.ActiveOrganizationID); err != nil {
 		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if doc.ID != id {
-		httpserver.RespondError(h.log, w, document.ErrBranchMismatch)
 		return
 	}
 
@@ -85,9 +78,9 @@ func (h *Handler) FetchDocumentActivity(w http.ResponseWriter, r *http.Request) 
 //
 //go:generate ../../../../../scripts/codegen/mock -t internal DB db
 type DB interface {
-	// FetchDocumentByBranchID should fetch the document joined against
-	// the branch identified by branchID.
-	FetchDocumentByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error)
+	// CheckDocumentBranchExists should check if a branch exists in the
+	// given document of the organization.
+	CheckDocumentBranchExists(ctx context.Context, docID, branchID xid.ID, organizationID string) error
 
 	// FetchDocumentActivityEntries should fetch a page of the branch's
 	// entries and the document's entries without a branch, newest first.

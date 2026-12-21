@@ -23,6 +23,9 @@ var _ Tx = &TxMock{}
 //
 //		// make and configure a mocked Tx
 //		mockedTx := &TxMock{
+//			CheckDocumentBranchExistsFunc: func(ctx context.Context, docID xid.ID, branchID xid.ID, organizationID string) error {
+//				panic("mock out the CheckDocumentBranchExists method")
+//			},
 //			CommitFunc: func() error {
 //				panic("mock out the Commit method")
 //			},
@@ -32,8 +35,8 @@ var _ Tx = &TxMock{}
 //			DeleteDocumentCommentReplyFunc: func(ctx context.Context, id xid.ID, commentID xid.ID, organizationID string) error {
 //				panic("mock out the DeleteDocumentCommentReply method")
 //			},
-//			FetchDocumentByBranchIDFunc: func(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error) {
-//				panic("mock out the FetchDocumentByBranchID method")
+//			FetchDocumentBranchFunc: func(ctx context.Context, docID xid.ID, branchID xid.ID, organizationID string) (*document.Document, error) {
+//				panic("mock out the FetchDocumentBranch method")
 //			},
 //			FetchDocumentCommentFunc: func(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string) (*commentCore.Comment, error) {
 //				panic("mock out the FetchDocumentComment method")
@@ -81,6 +84,9 @@ var _ Tx = &TxMock{}
 //
 //	}
 type TxMock struct {
+	// CheckDocumentBranchExistsFunc mocks the CheckDocumentBranchExists method.
+	CheckDocumentBranchExistsFunc func(ctx context.Context, docID xid.ID, branchID xid.ID, organizationID string) error
+
 	// CommitFunc mocks the Commit method.
 	CommitFunc func() error
 
@@ -90,8 +96,8 @@ type TxMock struct {
 	// DeleteDocumentCommentReplyFunc mocks the DeleteDocumentCommentReply method.
 	DeleteDocumentCommentReplyFunc func(ctx context.Context, id xid.ID, commentID xid.ID, organizationID string) error
 
-	// FetchDocumentByBranchIDFunc mocks the FetchDocumentByBranchID method.
-	FetchDocumentByBranchIDFunc func(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error)
+	// FetchDocumentBranchFunc mocks the FetchDocumentBranch method.
+	FetchDocumentBranchFunc func(ctx context.Context, docID xid.ID, branchID xid.ID, organizationID string) (*document.Document, error)
 
 	// FetchDocumentCommentFunc mocks the FetchDocumentComment method.
 	FetchDocumentCommentFunc func(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string) (*commentCore.Comment, error)
@@ -134,6 +140,17 @@ type TxMock struct {
 
 	// calls tracks calls to the methods.
 	calls struct {
+		// CheckDocumentBranchExists holds details about calls to the CheckDocumentBranchExists method.
+		CheckDocumentBranchExists []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// DocID is the docID argument value.
+			DocID xid.ID
+			// BranchID is the branchID argument value.
+			BranchID xid.ID
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
 		// Commit holds details about calls to the Commit method.
 		Commit []struct {
 		}
@@ -159,10 +176,12 @@ type TxMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
-		// FetchDocumentByBranchID holds details about calls to the FetchDocumentByBranchID method.
-		FetchDocumentByBranchID []struct {
+		// FetchDocumentBranch holds details about calls to the FetchDocumentBranch method.
+		FetchDocumentBranch []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// DocID is the docID argument value.
+			DocID xid.ID
 			// BranchID is the branchID argument value.
 			BranchID xid.ID
 			// OrganizationID is the organizationID argument value.
@@ -274,10 +293,11 @@ type TxMock struct {
 			C commentCore.Comment
 		}
 	}
+	lockCheckDocumentBranchExists               sync.RWMutex
 	lockCommit                                  sync.RWMutex
 	lockDeleteDocumentComment                   sync.RWMutex
 	lockDeleteDocumentCommentReply              sync.RWMutex
-	lockFetchDocumentByBranchID                 sync.RWMutex
+	lockFetchDocumentBranch                     sync.RWMutex
 	lockFetchDocumentComment                    sync.RWMutex
 	lockFetchDocumentCommentReply               sync.RWMutex
 	lockFetchDocumentCommentsByBranchID         sync.RWMutex
@@ -291,6 +311,53 @@ type TxMock struct {
 	lockUpdateDocumentComment                   sync.RWMutex
 	lockUpdateDocumentCommentReply              sync.RWMutex
 	lockUpdateDocumentCommentStatus             sync.RWMutex
+}
+
+// CheckDocumentBranchExists calls CheckDocumentBranchExistsFunc.
+func (mock *TxMock) CheckDocumentBranchExists(ctx context.Context, docID xid.ID, branchID xid.ID, organizationID string) error {
+	callInfo := struct {
+		Ctx            context.Context
+		DocID          xid.ID
+		BranchID       xid.ID
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		DocID:          docID,
+		BranchID:       branchID,
+		OrganizationID: organizationID,
+	}
+	mock.lockCheckDocumentBranchExists.Lock()
+	mock.calls.CheckDocumentBranchExists = append(mock.calls.CheckDocumentBranchExists, callInfo)
+	mock.lockCheckDocumentBranchExists.Unlock()
+	if mock.CheckDocumentBranchExistsFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.CheckDocumentBranchExistsFunc(ctx, docID, branchID, organizationID)
+}
+
+// CheckDocumentBranchExistsCalls gets all the calls that were made to CheckDocumentBranchExists.
+// Check the length with:
+//
+//	len(mockedTx.CheckDocumentBranchExistsCalls())
+func (mock *TxMock) CheckDocumentBranchExistsCalls() []struct {
+	Ctx            context.Context
+	DocID          xid.ID
+	BranchID       xid.ID
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		DocID          xid.ID
+		BranchID       xid.ID
+		OrganizationID string
+	}
+	mock.lockCheckDocumentBranchExists.RLock()
+	calls = mock.calls.CheckDocumentBranchExists
+	mock.lockCheckDocumentBranchExists.RUnlock()
+	return calls
 }
 
 // Commit calls CommitFunc.
@@ -417,47 +484,51 @@ func (mock *TxMock) DeleteDocumentCommentReplyCalls() []struct {
 	return calls
 }
 
-// FetchDocumentByBranchID calls FetchDocumentByBranchIDFunc.
-func (mock *TxMock) FetchDocumentByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error) {
+// FetchDocumentBranch calls FetchDocumentBranchFunc.
+func (mock *TxMock) FetchDocumentBranch(ctx context.Context, docID xid.ID, branchID xid.ID, organizationID string) (*document.Document, error) {
 	callInfo := struct {
 		Ctx            context.Context
+		DocID          xid.ID
 		BranchID       xid.ID
 		OrganizationID string
 	}{
 		Ctx:            ctx,
+		DocID:          docID,
 		BranchID:       branchID,
 		OrganizationID: organizationID,
 	}
-	mock.lockFetchDocumentByBranchID.Lock()
-	mock.calls.FetchDocumentByBranchID = append(mock.calls.FetchDocumentByBranchID, callInfo)
-	mock.lockFetchDocumentByBranchID.Unlock()
-	if mock.FetchDocumentByBranchIDFunc == nil {
+	mock.lockFetchDocumentBranch.Lock()
+	mock.calls.FetchDocumentBranch = append(mock.calls.FetchDocumentBranch, callInfo)
+	mock.lockFetchDocumentBranch.Unlock()
+	if mock.FetchDocumentBranchFunc == nil {
 		var (
 			documentOut *document.Document
 			errOut      error
 		)
 		return documentOut, errOut
 	}
-	return mock.FetchDocumentByBranchIDFunc(ctx, branchID, organizationID)
+	return mock.FetchDocumentBranchFunc(ctx, docID, branchID, organizationID)
 }
 
-// FetchDocumentByBranchIDCalls gets all the calls that were made to FetchDocumentByBranchID.
+// FetchDocumentBranchCalls gets all the calls that were made to FetchDocumentBranch.
 // Check the length with:
 //
-//	len(mockedTx.FetchDocumentByBranchIDCalls())
-func (mock *TxMock) FetchDocumentByBranchIDCalls() []struct {
+//	len(mockedTx.FetchDocumentBranchCalls())
+func (mock *TxMock) FetchDocumentBranchCalls() []struct {
 	Ctx            context.Context
+	DocID          xid.ID
 	BranchID       xid.ID
 	OrganizationID string
 } {
 	var calls []struct {
 		Ctx            context.Context
+		DocID          xid.ID
 		BranchID       xid.ID
 		OrganizationID string
 	}
-	mock.lockFetchDocumentByBranchID.RLock()
-	calls = mock.calls.FetchDocumentByBranchID
-	mock.lockFetchDocumentByBranchID.RUnlock()
+	mock.lockFetchDocumentBranch.RLock()
+	calls = mock.calls.FetchDocumentBranch
+	mock.lockFetchDocumentBranch.RUnlock()
 	return calls
 }
 

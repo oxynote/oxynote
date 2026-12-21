@@ -34,14 +34,9 @@ func (h *Handler) UpdateDocumentBranch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	doc, err := h.db.FetchDocumentByBranchID(r.Context(), branchID, session.ActiveOrganizationID)
+	doc, err := h.db.FetchDocumentBranch(r.Context(), id, branchID, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if doc.ID != id {
-		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -141,14 +136,9 @@ func (h *Handler) FetchDocumentBranchByIDUnsafe(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	doc, err := h.db.FetchDocumentUnsafeByBranchID(r.Context(), branchID)
+	doc, err := h.db.FetchDocumentBranchUnsafe(r.Context(), id, branchID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if doc.ID != id {
-		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -175,14 +165,9 @@ func (h *Handler) UpdateDocumentBranchByIDUnsafe(w http.ResponseWriter, r *http.
 		return
 	}
 
-	doc, err := h.db.FetchDocumentUnsafeByBranchID(r.Context(), branchID)
+	doc, err := h.db.FetchDocumentBranchUnsafe(r.Context(), id, branchID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if doc.ID != id {
-		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -307,20 +292,15 @@ func (h *Handler) MergeBranches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	fromDoc, err := h.db.FetchDocumentByBranchID(r.Context(), inp.FromBranchID, session.ActiveOrganizationID)
+	fromDoc, err := h.db.FetchDocumentBranch(r.Context(), id, inp.FromBranchID, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
 
-	toDoc, err := h.db.FetchDocumentByBranchID(r.Context(), inp.ToBranchID, session.ActiveOrganizationID)
+	toDoc, err := h.db.FetchDocumentBranch(r.Context(), id, inp.ToBranchID, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if fromDoc.ID != id || toDoc.ID != id {
-		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -475,14 +455,9 @@ func (h *Handler) CreateDocumentBranch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sourceDoc, err := h.db.FetchDocumentByBranchID(r.Context(), inp.SourceBranchID, session.ActiveOrganizationID)
+	sourceDoc, err := h.db.FetchDocumentBranch(r.Context(), id, inp.SourceBranchID, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if sourceDoc.ID != id {
-		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -587,14 +562,9 @@ func (h *Handler) DeleteDocumentBranch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	branchDoc, err := h.db.FetchDocumentByBranchID(r.Context(), branchID, session.ActiveOrganizationID)
+	branchDoc, err := h.db.FetchDocumentBranch(r.Context(), id, branchID, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if branchDoc.ID != id {
-		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -665,14 +635,8 @@ func (h *Handler) RecordDocumentBranchView(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	doc, err := h.db.FetchDocumentByBranchID(r.Context(), branchID, session.ActiveOrganizationID)
-	if err != nil {
+	if err = h.db.CheckDocumentBranchExists(r.Context(), id, branchID, session.ActiveOrganizationID); err != nil {
 		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if doc.ID != id {
-		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -716,14 +680,8 @@ func (h *Handler) FetchDocumentBranchViews(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	doc, err := h.db.FetchDocumentByBranchID(r.Context(), branchID, session.ActiveOrganizationID)
-	if err != nil {
+	if err = h.db.CheckDocumentBranchExists(r.Context(), id, branchID, session.ActiveOrganizationID); err != nil {
 		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if doc.ID != id {
-		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -772,14 +730,8 @@ func (h *Handler) SearchDocumentBranch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	doc, err := h.db.FetchDocumentByBranchID(r.Context(), branchID, session.ActiveOrganizationID)
-	if err != nil {
+	if err = h.db.CheckDocumentBranchExists(r.Context(), id, branchID, session.ActiveOrganizationID); err != nil {
 		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if doc.ID != id {
-		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 

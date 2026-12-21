@@ -80,7 +80,7 @@ func stubSimulationRoot() document.RootBlock {
 func stubRootDB(root document.RootBlock, err error) *DBMock {
 	db := stubDocumentDB()
 	fetch := db.FetchDocumentFunc
-	fetchByBranch := db.FetchDocumentByBranchIDFunc
+	fetchBranch := db.FetchDocumentBranchFunc
 
 	// the document fetches carry the branch's content, which is what a
 	// branch read and get_document use; err makes the branch fetch fail.
@@ -95,12 +95,12 @@ func stubRootDB(root document.RootBlock, err error) *DBMock {
 		return doc, nil
 	}
 
-	db.FetchDocumentByBranchIDFunc = func(ctx context.Context, branchID xid.ID, orgID string) (*document.Document, error) {
+	db.FetchDocumentBranchFunc = func(ctx context.Context, docID, branchID xid.ID, orgID string) (*document.Document, error) {
 		if err != nil {
 			return nil, err
 		}
 
-		doc, ferr := fetchByBranch(ctx, branchID, orgID)
+		doc, ferr := fetchBranch(ctx, docID, branchID, orgID)
 		if ferr != nil {
 			return nil, ferr
 		}

@@ -11,7 +11,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	tagCore "github.com/oxynote/oxynote/server/core/internal/tag"
-	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
 	"github.com/rs/xid"
 )
@@ -280,17 +279,12 @@ func (h *Handler) AssignBranchTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	doc, err := h.db.FetchDocumentByBranchID(r.Context(), branchID, session.ActiveOrganizationID)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
 	// the route checked the caller's role on the path document only. A
 	// branch of another document may be hidden from them, so it is not
 	// found.
-	if doc.ID != documentID {
-		httpserver.RespondError(h.log, w, errutil.ErrNotFound)
+	doc, err := h.db.FetchDocumentBranch(r.Context(), documentID, branchID, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
 		return
 	}
 
@@ -329,17 +323,12 @@ func (h *Handler) UnassignBranchTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	doc, err := h.db.FetchDocumentByBranchID(r.Context(), branchID, session.ActiveOrganizationID)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
 	// the route checked the caller's role on the path document only. A
 	// branch of another document may be hidden from them, so it is not
 	// found.
-	if doc.ID != documentID {
-		httpserver.RespondError(h.log, w, errutil.ErrNotFound)
+	doc, err := h.db.FetchDocumentBranch(r.Context(), documentID, branchID, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
 		return
 	}
 
@@ -437,7 +426,7 @@ type BranchTagDB interface {
 	// change nothing.
 	UnassignBranchTag(ctx context.Context, actor activity.Actor, doc documentCore.Document, tagID xid.ID) error
 
-	// FetchDocumentByBranchID should fetch a document joined against the
-	// branch identified by branchID.
-	FetchDocumentByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (*documentCore.Document, error)
+	// FetchDocumentBranch should fetch a document joined against one of its
+	// own branches.
+	FetchDocumentBranch(ctx context.Context, docID, branchID xid.ID, organizationID string) (*documentCore.Document, error)
 }

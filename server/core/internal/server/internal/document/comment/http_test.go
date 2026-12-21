@@ -3,6 +3,7 @@ package comment
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -218,7 +219,7 @@ func Test_NewHandler(t *testing.T) {
 func Test_Handler_CreateDocumentComment(t *testing.T) {
 	validBody := `{"content":` + _docContent + `,"branchId":"` + _branchID.String() + `"}`
 
-	stubBranch := func(context.Context, xid.ID, string) (*documentCore.Document, error) {
+	stubBranch := func(context.Context, xid.ID, xid.ID, string) (*documentCore.Document, error) {
 		return &documentCore.Document{ID: _documentID, BranchID: _branchID}, nil
 	}
 
@@ -259,14 +260,14 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 			RespCode: http.StatusBadRequest,
 		},
 		"Empty comment content": {
-			DB:            &DBMock{FetchDocumentByBranchIDFunc: stubBranch},
+			DB:            &DBMock{FetchDocumentBranchFunc: stubBranch},
 			Body:          `{"branchId":"` + _branchID.String() + `"}`,
 			RespCode:      http.StatusBadRequest,
 			BranchFetched: 1,
 		},
-		"Error returned by DB.FetchDocumentByBranchID": {
+		"Error returned by DB.FetchDocumentBranch": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
+				FetchDocumentBranchFunc: func(context.Context, xid.ID, xid.ID, string) (*documentCore.Document, error) {
 					return nil, assert.AnError
 				},
 			},
@@ -276,8 +277,8 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 		},
 		"Branch belongs to another document": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
-					return &documentCore.Document{ID: xid.New(), BranchID: _branchID}, nil
+				FetchDocumentBranchFunc: func(context.Context, xid.ID, xid.ID, string) (*documentCore.Document, error) {
+					return nil, sql.ErrNoRows
 				},
 			},
 			Body:          validBody,
@@ -285,7 +286,7 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 			BranchFetched: 1,
 		},
 		"Error returned by DB.BeginTx": {
-			DB:            &DBMock{FetchDocumentByBranchIDFunc: stubBranch},
+			DB:            &DBMock{FetchDocumentBranchFunc: stubBranch},
 			BeginErr:      assert.AnError,
 			Body:          validBody,
 			RespCode:      http.StatusInternalServerError,
@@ -293,7 +294,7 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 			Begun:         1,
 		},
 		"Error returned by Tx.InsertDocumentComment": {
-			DB: &DBMock{FetchDocumentByBranchIDFunc: stubBranch},
+			DB: &DBMock{FetchDocumentBranchFunc: stubBranch},
 			Tx: &TxMock{
 				InsertDocumentCommentFunc: func(context.Context, commentCore.Comment) (commentCore.Revision, error) {
 					return commentCore.Revision{}, assert.AnError
@@ -307,7 +308,7 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 			RolledBack:    1,
 		},
 		"Error returned by Tx.InsertDocumentActivityEntries": {
-			DB: &DBMock{FetchDocumentByBranchIDFunc: stubBranch},
+			DB: &DBMock{FetchDocumentBranchFunc: stubBranch},
 			Tx: &TxMock{
 				InsertDocumentCommentFunc: stubRevision,
 				InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
@@ -323,7 +324,7 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 			RolledBack:    1,
 		},
 		"Error returned by Tx.Commit": {
-			DB: &DBMock{FetchDocumentByBranchIDFunc: stubBranch},
+			DB: &DBMock{FetchDocumentBranchFunc: stubBranch},
 			Tx: &TxMock{
 				InsertDocumentCommentFunc: stubRevision,
 				CommitFunc: func() error {
@@ -344,7 +345,7 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 		// the request.
 		"Error returned by DB.FetchDocumentMaintainers": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: stubBranch,
+				FetchDocumentBranchFunc: stubBranch,
 				FetchDocumentMaintainersFunc: func(context.Context, xid.ID, string) ([]string, error) {
 					return nil, assert.AnError
 				},
@@ -363,7 +364,7 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 		},
 		"Successful creation notifies other maintainers": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: stubBranch,
+				FetchDocumentBranchFunc: stubBranch,
 				FetchDocumentMaintainersFunc: func(context.Context, xid.ID, string) ([]string, error) {
 					return []string{"u1", "u2", "u2", "u3"}, nil
 				},
@@ -398,7 +399,14 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 			hdl.CreateDocumentComment(rec, newRequest(http.MethodPost, c.Body, c.NoSession, c.OmitDoc, true, true))
 
 			assert.Equal(t, c.RespCode, rec.Code)
-			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), c.BranchFetched)
+			assert.Len(t, c.DB.FetchDocumentBranchCalls(), c.BranchFetched)
+
+			for _, f := range c.DB.FetchDocumentBranchCalls() {
+				assert.Equal(t, _documentID, f.DocID)
+				assert.Equal(t, _branchID, f.BranchID)
+				assert.Equal(t, "org1", f.OrganizationID)
+			}
+
 			assert.Len(t, c.DB.BeginTxCalls(), c.Begun)
 			require.Len(t, tx.InsertDocumentCommentCalls(), c.Inserted)
 			assert.Len(t, tx.InsertDocumentActivityEntriesCalls(), c.Entries)
@@ -733,10 +741,10 @@ func Test_Handler_FetchDocumentComments(t *testing.T) {
 			Query:    "?branchId=" + _branchID.String() + "&resolved=bogus",
 			RespCode: http.StatusBadRequest,
 		},
-		"Error returned by DB.FetchDocumentByBranchID": {
+		"Error returned by DB.CheckDocumentBranchExists": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
-					return nil, assert.AnError
+				CheckDocumentBranchExistsFunc: func(context.Context, xid.ID, xid.ID, string) error {
+					return assert.AnError
 				},
 			},
 			Query:         "?branchId=" + _branchID.String(),
@@ -745,8 +753,8 @@ func Test_Handler_FetchDocumentComments(t *testing.T) {
 		},
 		"Branch of another document": {
 			DB: &DBMock{
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
-					return &documentCore.Document{ID: xid.New()}, nil
+				CheckDocumentBranchExistsFunc: func(context.Context, xid.ID, xid.ID, string) error {
+					return sql.ErrNoRows
 				},
 			},
 			Query:         "?branchId=" + _branchID.String(),
@@ -804,9 +812,9 @@ func Test_Handler_FetchDocumentComments(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			if c.DB.FetchDocumentByBranchIDFunc == nil {
-				c.DB.FetchDocumentByBranchIDFunc = func(context.Context, xid.ID, string) (*documentCore.Document, error) {
-					return &documentCore.Document{ID: _documentID}, nil
+			if c.DB.CheckDocumentBranchExistsFunc == nil {
+				c.DB.CheckDocumentBranchExistsFunc = func(context.Context, xid.ID, xid.ID, string) error {
+					return nil
 				}
 			}
 
@@ -832,7 +840,14 @@ func Test_Handler_FetchDocumentComments(t *testing.T) {
 			hdl.FetchDocumentComments(rec, req.WithContext(ctx))
 
 			assert.Equal(t, c.RespCode, rec.Code)
-			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), c.BranchFetched)
+			assert.Len(t, c.DB.CheckDocumentBranchExistsCalls(), c.BranchFetched)
+
+			for _, f := range c.DB.CheckDocumentBranchExistsCalls() {
+				assert.Equal(t, _documentID, f.DocID)
+				assert.Equal(t, _branchID, f.BranchID)
+				assert.Equal(t, "org1", f.OrganizationID)
+			}
+
 			assert.Len(t, c.DB.FetchDocumentCommentsByBranchIDCalls(), c.Fetched)
 
 			if c.RespCode == http.StatusOK {

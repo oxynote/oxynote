@@ -207,14 +207,8 @@ func (h *Handler) FetchBranchReviewers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	branchDoc, err := h.db.FetchDocumentByBranchID(r.Context(), branchID, session.ActiveOrganizationID)
-	if err != nil {
+	if err = h.db.CheckDocumentBranchExists(r.Context(), id, branchID, session.ActiveOrganizationID); err != nil {
 		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if branchDoc.ID != id {
-		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -251,14 +245,9 @@ func (h *Handler) RequestBranchReviewer(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	branchDoc, err := h.db.FetchDocumentByBranchID(r.Context(), branchID, session.ActiveOrganizationID)
+	branchDoc, err := h.db.FetchDocumentBranch(r.Context(), id, branchID, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if branchDoc.ID != id {
-		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
 		return
 	}
 
@@ -369,17 +358,12 @@ func (h *Handler) RemoveBranchReviewer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	branchDoc, err := h.db.FetchDocumentByBranchID(r.Context(), branchID, session.ActiveOrganizationID)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
 	// the change event is published under the path document id, so a
 	// mismatched request would announce the removal to watchers of an
 	// unrelated document.
-	if branchDoc.ID != id {
-		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
+	branchDoc, err := h.db.FetchDocumentBranch(r.Context(), id, branchID, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
 		return
 	}
 
@@ -643,17 +627,12 @@ func (h *Handler) UpdateBranchReviewApproval(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	branchDoc, err := h.db.FetchDocumentByBranchID(r.Context(), branchID, session.ActiveOrganizationID)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
 	// the change event is published under the path document id, so a
 	// mismatched request would announce the approval to watchers of an
 	// unrelated document.
-	if branchDoc.ID != id {
-		httpserver.RespondError(h.log, w, documentCore.ErrBranchMismatch)
+	branchDoc, err := h.db.FetchDocumentBranch(r.Context(), id, branchID, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
 		return
 	}
 
@@ -933,14 +912,18 @@ type DocumentsDBAgent interface {
 	// FetchDocument should fetch a document joined against the given branch for the given id.
 	FetchDocument(ctx context.Context, id xid.ID, organizationID, branchName string) (*documentCore.Document, error)
 
-	// FetchDocumentByBranchID should fetch a document joined against the branch
-	// identified by branchID.
-	FetchDocumentByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (*documentCore.Document, error)
+	// CheckDocumentBranchExists should check if a branch exists in the
+	// given document of the organization.
+	CheckDocumentBranchExists(ctx context.Context, docID, branchID xid.ID, organizationID string) error
 
-	// FetchDocumentUnsafeByBranchID should fetch the document joined against
-	// the branch identified by branchID without checking organization ownership.
+	// FetchDocumentBranch should fetch a document joined against one of its
+	// own branches.
+	FetchDocumentBranch(ctx context.Context, docID, branchID xid.ID, organizationID string) (*documentCore.Document, error)
+
+	// FetchDocumentBranchUnsafe should fetch a document joined against one of
+	// its own branches without checking organization ownership.
 	// This is intended only for internal system use cases.
-	FetchDocumentUnsafeByBranchID(ctx context.Context, branchID xid.ID) (*documentCore.Document, error)
+	FetchDocumentBranchUnsafe(ctx context.Context, docID, branchID xid.ID) (*documentCore.Document, error)
 
 	// UpdateDocument should update the document.
 	UpdateDocument(ctx context.Context, doc documentCore.Document) error

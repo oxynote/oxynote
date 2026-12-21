@@ -67,23 +67,21 @@ func Test_Manager_CreateHook(t *testing.T) {
 		CD       bool
 		// Unreachable points the changedetection client at a closed port.
 		Unreachable bool
-		// OtherDocument has the branch belong to another document.
-		OtherDocument bool
-		Protected     bool
-		FlushErr      error
-		FetchErr      error
-		BeginErr      error
-		Tx            *TxMock
-		Flushes       int
-		Fetches       int
-		Begins        int
-		Inserts       int
-		Entries       int
-		Records       int
-		Commits       int
-		Rollbacks     int
-		Watchers      []string
-		Err           error
+		Protected   bool
+		FlushErr    error
+		FetchErr    error
+		BeginErr    error
+		Tx          *TxMock
+		Flushes     int
+		Fetches     int
+		Begins      int
+		Inserts     int
+		Entries     int
+		Records     int
+		Commits     int
+		Rollbacks   int
+		Watchers    []string
+		Err         error
 	}{
 		"Error returned by flusher.Flush": {
 			Type:     hook.TypeScheduledReminder,
@@ -93,7 +91,7 @@ func Test_Manager_CreateHook(t *testing.T) {
 			Flushes:  1,
 			Err:      assert.AnError,
 		},
-		"Error returned by db.FetchDocumentByBranchID": {
+		"Error returned by db.FetchDocumentBranch": {
 			Type:     hook.TypeScheduledReminder,
 			Settings: processor.Settings(`{}`),
 			FetchErr: sql.ErrNoRows,
@@ -101,15 +99,6 @@ func Test_Manager_CreateHook(t *testing.T) {
 			Flushes:  1,
 			Fetches:  1,
 			Err:      sql.ErrNoRows,
-		},
-		"Branch of another document is refused": {
-			Type:          hook.TypeScheduledReminder,
-			Settings:      processor.Settings(`{}`),
-			OtherDocument: true,
-			Tx:            &TxMock{},
-			Flushes:       1,
-			Fetches:       1,
-			Err:           document.ErrBranchMismatch,
 		},
 		"Protected branch is refused": {
 			Type:      hook.TypeScheduledReminder,
@@ -278,15 +267,12 @@ func Test_Manager_CreateHook(t *testing.T) {
 			documentID := xid.New()
 
 			doc := stubDocument()
+			doc.ID = documentID
 			doc.Protected = c.Protected
-
-			if !c.OtherDocument {
-				doc.ID = documentID
-			}
 
 			dbm := &DBMock{
 				BeginTxFunc: testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr),
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
+				FetchDocumentBranchFunc: func(context.Context, xid.ID, xid.ID, string) (*document.Document, error) {
 					return doc, c.FetchErr
 				},
 			}
@@ -313,7 +299,7 @@ func Test_Manager_CreateHook(t *testing.T) {
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, man.flusher.(*FlusherMock).FlushCalls(), c.Flushes)
-			assert.Len(t, dbm.FetchDocumentByBranchIDCalls(), c.Fetches)
+			assert.Len(t, dbm.FetchDocumentBranchCalls(), c.Fetches)
 			assert.Len(t, dbm.BeginTxCalls(), c.Begins)
 			require.Len(t, c.Tx.InsertDocumentHookCalls(), c.Inserts)
 			assert.Len(t, c.Tx.InsertDocumentActivityEntriesCalls(), c.Entries)
@@ -341,8 +327,9 @@ func Test_Manager_CreateHook(t *testing.T) {
 			assert.Equal(t, processor.StatusActive, hk.Status)
 			assert.True(t, hk.State.Valid)
 
-			ff := dbm.FetchDocumentByBranchIDCalls()
+			ff := dbm.FetchDocumentBranchCalls()
 			require.Len(t, ff, 1)
+			assert.Equal(t, documentID, ff[0].DocID)
 			assert.Equal(t, branchID, ff[0].BranchID)
 			assert.Equal(t, "org-1", ff[0].OrganizationID)
 

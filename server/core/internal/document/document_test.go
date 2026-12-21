@@ -273,6 +273,39 @@ func Test_Document_Fork(t *testing.T) {
 	}
 }
 
+func Test_Document_BranchSummary(t *testing.T) {
+	t.Parallel()
+
+	doc := Document{
+		ID:             xid.New(),
+		OrganizationID: "org1",
+		BranchID:       xid.New(),
+		BranchName:     "draft",
+		DocumentName:   "Runbook",
+		Icon:           "book",
+		Protected:      true,
+		Default:        true,
+		CreatedAt:      time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC),
+		CreatedBy:      null.StringFrom("u1"),
+		UpdatedAt:      time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC),
+		LastUpdatedBy:  null.StringFrom("u2"),
+	}
+
+	assert.Equal(t, BranchSummary{
+		BranchID:      doc.BranchID,
+		DocumentID:    doc.ID,
+		BranchName:    "draft",
+		DocumentName:  "Runbook",
+		Icon:          "book",
+		Protected:     true,
+		Default:       true,
+		CreatedAt:     doc.CreatedAt,
+		CreatedBy:     null.StringFrom("u1"),
+		UpdatedAt:     doc.UpdatedAt,
+		LastUpdatedBy: null.StringFrom("u2"),
+	}, doc.BranchSummary())
+}
+
 func Test_Document_ApplyBranchUpdate(t *testing.T) {
 	t.Parallel()
 

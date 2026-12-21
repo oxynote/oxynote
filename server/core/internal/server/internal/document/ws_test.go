@@ -7,7 +7,9 @@ import (
 	"errors"
 	"log/slog"
 	"testing"
+	"time"
 
+	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/org"
@@ -144,15 +146,31 @@ func Test_Handler_BindReviewersChange(t *testing.T) {
 func Test_Handler_BindMetadataChange(t *testing.T) {
 	t.Parallel()
 
+	at := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	branches := []documentCore.BranchSummary{
+		{
+			BranchID:      _branchID,
+			DocumentName:  "Doc",
+			Protected:     true,
+			CreatedAt:     at,
+			CreatedBy:     null.StringFrom("u1"),
+			UpdatedAt:     at.Add(time.Hour),
+			LastUpdatedBy: null.StringFrom("u2"),
+		},
+		{
+			BranchID:     _branchID2,
+			DocumentName: "Draft",
+		},
+	}
+
 	cc := map[string]struct {
-		DB                      *DBMock
-		Everyone                access.Role
-		MemberErr               error
-		RulesErr                error
-		Published               int
-		FetchDocumentBranches   int
-		FetchDocumentByBranchID int
-		Log                     string
+		DB                    *DBMock
+		Everyone              access.Role
+		MemberErr             error
+		RulesErr              error
+		Published             int
+		FetchDocumentBranches int
+		Log                   string
 	}{
 		"Error returned by DB.FetchDocumentRules": {
 			DB:       &DBMock{},
@@ -180,37 +198,15 @@ func Test_Handler_BindMetadataChange(t *testing.T) {
 			},
 			FetchDocumentBranches: 1,
 		},
-		"Error returned by DB.FetchDocumentByBranchID skips the branch": {
-			Everyone: access.RoleViewer,
-			DB: &DBMock{
-				FetchDocumentBranchesFunc: func(context.Context, xid.ID, string) ([]documentCore.BranchSummary, error) {
-					return []documentCore.BranchSummary{{BranchID: _branchID}, {BranchID: _branchID2}}, nil
-				},
-				FetchDocumentByBranchIDFunc: func(_ context.Context, branchID xid.ID, _ string) (*documentCore.Document, error) {
-					if branchID == _branchID {
-						return nil, errors.New("boom")
-					}
-
-					return storedDoc(), nil
-				},
-			},
-			Published:               1,
-			FetchDocumentBranches:   1,
-			FetchDocumentByBranchID: 2,
-		},
 		"Initial state sync publishes each branch": {
 			Everyone: access.RoleViewer,
 			DB: &DBMock{
 				FetchDocumentBranchesFunc: func(context.Context, xid.ID, string) ([]documentCore.BranchSummary, error) {
-					return []documentCore.BranchSummary{{BranchID: _branchID}, {BranchID: _branchID2}}, nil
-				},
-				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*documentCore.Document, error) {
-					return storedDoc(), nil
+					return branches, nil
 				},
 			},
-			Published:               2,
-			FetchDocumentBranches:   1,
-			FetchDocumentByBranchID: 2,
+			Published:             2,
+			FetchDocumentBranches: 1,
 		},
 	}
 
@@ -262,14 +258,22 @@ func Test_Handler_BindMetadataChange(t *testing.T) {
 			}
 
 			assert.Len(t, c.DB.FetchDocumentBranchesCalls(), c.FetchDocumentBranches)
-			assert.Len(t, c.DB.FetchDocumentByBranchIDCalls(), c.FetchDocumentByBranchID)
 			assert.Len(t, tpc.PublishOneCalls(), c.Published)
 
 			if c.Published > 0 {
-				meta, ok := tpc.PublishOneCalls()[0].Payload.(BranchMetadata)
-				require.True(t, ok)
-				assert.Equal(t, _branchID, meta.BranchID)
-				assert.Equal(t, "Doc", meta.DocumentName)
+				assert.Equal(t, BranchMetadata{
+					BranchID:      _branchID,
+					DocumentName:  "Doc",
+					Protected:     true,
+					CreatedAt:     at,
+					CreatedBy:     null.StringFrom("u1"),
+					UpdatedAt:     at.Add(time.Hour),
+					LastUpdatedBy: null.StringFrom("u2"),
+				}, tpc.PublishOneCalls()[0].Payload)
+				assert.Equal(t, BranchMetadata{
+					BranchID:     _branchID2,
+					DocumentName: "Draft",
+				}, tpc.PublishOneCalls()[1].Payload)
 			}
 
 			// a metadata change publishes to matching subscribers only.

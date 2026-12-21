@@ -67,17 +67,12 @@ func (h *Handler) CreateDocumentComment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	branchDoc, err := h.db.FetchDocumentByBranchID(r.Context(), ci.BranchID, session.ActiveOrganizationID)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
 	// a comment addressed under one document but anchored to another's
 	// branch is reachable from the wrong document and cites the wrong one
 	// in its notifications.
-	if branchDoc.ID != documentID {
-		httpserver.RespondError(h.log, w, document.ErrBranchMismatch)
+	branchDoc, err := h.db.FetchDocumentBranch(r.Context(), documentID, ci.BranchID, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
 		return
 	}
 
@@ -335,14 +330,8 @@ func (h *Handler) FetchDocumentComments(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	branchDoc, err := h.db.FetchDocumentByBranchID(r.Context(), branchID, session.ActiveOrganizationID)
-	if err != nil {
+	if err = h.db.CheckDocumentBranchExists(r.Context(), documentID, branchID, session.ActiveOrganizationID); err != nil {
 		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if branchDoc.ID != documentID {
-		httpserver.RespondError(h.log, w, document.ErrBranchMismatch)
 		return
 	}
 
@@ -935,8 +924,13 @@ type DBAgent interface {
 type CommentsDBAgent interface {
 	RepliesDBAgent
 
-	// FetchDocumentByBranchID should fetch the document joined against the branch identified by branchID.
-	FetchDocumentByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error)
+	// CheckDocumentBranchExists should check if a branch exists in the
+	// given document of the organization.
+	CheckDocumentBranchExists(ctx context.Context, docID, branchID xid.ID, organizationID string) error
+
+	// FetchDocumentBranch should fetch a document joined against one of its
+	// own branches.
+	FetchDocumentBranch(ctx context.Context, docID, branchID xid.ID, organizationID string) (*document.Document, error)
 
 	// InsertDocumentComment should insert a new comment and return the
 	// revision of its text.

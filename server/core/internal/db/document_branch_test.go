@@ -178,10 +178,13 @@ func Test_agent_FetchDocumentBranches(t *testing.T) {
 			}
 		},
 		"Successful fetch": func(t *testing.T, db *DB) tcase {
+			users := prepUsers(t, db, 2)
 			doc := prepDocuments(t, db, 1, nil)[0]
 			branch := prepDocumentBranches(t, db, 1, func(_ int, ndoc *document.Document) {
 				ndoc.ID = doc.ID
 				ndoc.OrganizationID = doc.OrganizationID
+				ndoc.CreatedBy = null.StringFrom(users[0])
+				ndoc.LastUpdatedBy = null.StringFrom(users[1])
 			})[0]
 
 			return tcase{
@@ -189,26 +192,30 @@ func Test_agent_FetchDocumentBranches(t *testing.T) {
 				OrganizationID: doc.OrganizationID,
 				Result: []document.BranchSummary{
 					{
-						BranchID:     doc.BranchID,
-						DocumentID:   doc.ID,
-						BranchName:   doc.BranchName,
-						DocumentName: doc.DocumentName,
-						Icon:         doc.Icon,
-						Protected:    doc.Protected,
-						Default:      doc.Default,
-						CreatedAt:    doc.CreatedAt,
-						UpdatedAt:    doc.UpdatedAt,
+						BranchID:      doc.BranchID,
+						DocumentID:    doc.ID,
+						BranchName:    doc.BranchName,
+						DocumentName:  doc.DocumentName,
+						Icon:          doc.Icon,
+						Protected:     doc.Protected,
+						Default:       doc.Default,
+						CreatedAt:     doc.CreatedAt,
+						CreatedBy:     doc.CreatedBy,
+						UpdatedAt:     doc.UpdatedAt,
+						LastUpdatedBy: doc.LastUpdatedBy,
 					},
 					{
-						BranchID:     branch.BranchID,
-						DocumentID:   doc.ID,
-						BranchName:   branch.BranchName,
-						DocumentName: branch.DocumentName,
-						Icon:         branch.Icon,
-						Protected:    branch.Protected,
-						Default:      branch.Default,
-						CreatedAt:    branch.CreatedAt,
-						UpdatedAt:    branch.UpdatedAt,
+						BranchID:      branch.BranchID,
+						DocumentID:    doc.ID,
+						BranchName:    branch.BranchName,
+						DocumentName:  branch.DocumentName,
+						Icon:          branch.Icon,
+						Protected:     branch.Protected,
+						Default:       branch.Default,
+						CreatedAt:     branch.CreatedAt,
+						CreatedBy:     branch.CreatedBy,
+						UpdatedAt:     branch.UpdatedAt,
+						LastUpdatedBy: branch.LastUpdatedBy,
 					},
 				},
 			}
@@ -272,26 +279,30 @@ func Test_agent_FetchDocumentBranchesByOrganizationID(t *testing.T) {
 				OrganizationID: doc.OrganizationID,
 				Result: []document.BranchSummary{
 					{
-						BranchID:     doc.BranchID,
-						DocumentID:   doc.ID,
-						BranchName:   doc.BranchName,
-						DocumentName: doc.DocumentName,
-						Icon:         doc.Icon,
-						Protected:    doc.Protected,
-						Default:      doc.Default,
-						CreatedAt:    doc.CreatedAt,
-						UpdatedAt:    doc.UpdatedAt,
+						BranchID:      doc.BranchID,
+						DocumentID:    doc.ID,
+						BranchName:    doc.BranchName,
+						DocumentName:  doc.DocumentName,
+						Icon:          doc.Icon,
+						Protected:     doc.Protected,
+						Default:       doc.Default,
+						CreatedAt:     doc.CreatedAt,
+						CreatedBy:     doc.CreatedBy,
+						UpdatedAt:     doc.UpdatedAt,
+						LastUpdatedBy: doc.LastUpdatedBy,
 					},
 					{
-						BranchID:     branch.BranchID,
-						DocumentID:   doc.ID,
-						BranchName:   branch.BranchName,
-						DocumentName: branch.DocumentName,
-						Icon:         branch.Icon,
-						Protected:    branch.Protected,
-						Default:      branch.Default,
-						CreatedAt:    branch.CreatedAt,
-						UpdatedAt:    branch.UpdatedAt,
+						BranchID:      branch.BranchID,
+						DocumentID:    doc.ID,
+						BranchName:    branch.BranchName,
+						DocumentName:  branch.DocumentName,
+						Icon:          branch.Icon,
+						Protected:     branch.Protected,
+						Default:       branch.Default,
+						CreatedAt:     branch.CreatedAt,
+						CreatedBy:     branch.CreatedBy,
+						UpdatedAt:     branch.UpdatedAt,
+						LastUpdatedBy: branch.LastUpdatedBy,
 					},
 				},
 			}
@@ -519,6 +530,141 @@ func Test_agent_UpdateDocumentBranchMetadata(t *testing.T) {
 	}
 }
 
+func Test_agent_CheckDocumentBranchExists(t *testing.T) {
+	type tcase struct {
+		DocumentID     xid.ID
+		BranchID       xid.ID
+		OrganizationID string
+		Err            error
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Non-existent branch": func(t *testing.T, db *DB) tcase {
+			doc := prepDocuments(t, db, 1, nil)[0]
+
+			return tcase{
+				DocumentID:     doc.ID,
+				BranchID:       xid.New(),
+				OrganizationID: doc.OrganizationID,
+				Err:            sql.ErrNoRows,
+			}
+		},
+		"Branch of another document": func(t *testing.T, db *DB) tcase {
+			branch := prepDocumentBranches(t, db, 1, nil)[0]
+			other := prepDocuments(t, db, 1, func(_ int, doc *document.Document) {
+				doc.OrganizationID = branch.OrganizationID
+			})[0]
+
+			return tcase{
+				DocumentID:     other.ID,
+				BranchID:       branch.BranchID,
+				OrganizationID: branch.OrganizationID,
+				Err:            sql.ErrNoRows,
+			}
+		},
+		"Branch in another organization": func(t *testing.T, db *DB) tcase {
+			branch := prepDocumentBranches(t, db, 1, nil)[0]
+
+			return tcase{
+				DocumentID:     branch.ID,
+				BranchID:       branch.BranchID,
+				OrganizationID: "non-existent-org-id",
+				Err:            sql.ErrNoRows,
+			}
+		},
+		"Branch exists": func(t *testing.T, db *DB) tcase {
+			branch := prepDocumentBranches(t, db, 1, nil)[0]
+
+			return tcase{
+				DocumentID:     branch.ID,
+				BranchID:       branch.BranchID,
+				OrganizationID: branch.OrganizationID,
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			err := db.CheckDocumentBranchExists(t.Context(), c.DocumentID, c.BranchID, c.OrganizationID)
+			testutil.AssertEqualError(t, c.Err, err)
+		})
+	}
+}
+
+func Test_agent_FetchDocumentBranch(t *testing.T) {
+	type tcase struct {
+		DocumentID     xid.ID
+		BranchID       xid.ID
+		OrganizationID string
+		Result         *document.Document
+		Err            error
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Non-existent branch": func(t *testing.T, db *DB) tcase {
+			doc := prepDocuments(t, db, 1, nil)[0]
+
+			return tcase{
+				DocumentID:     doc.ID,
+				BranchID:       xid.New(),
+				OrganizationID: doc.OrganizationID,
+				Err:            sql.ErrNoRows,
+			}
+		},
+		"Branch of another document": func(t *testing.T, db *DB) tcase {
+			branch := prepDocumentBranches(t, db, 1, nil)[0]
+			other := prepDocuments(t, db, 1, func(_ int, doc *document.Document) {
+				doc.OrganizationID = branch.OrganizationID
+			})[0]
+
+			return tcase{
+				DocumentID:     other.ID,
+				BranchID:       branch.BranchID,
+				OrganizationID: branch.OrganizationID,
+				Err:            sql.ErrNoRows,
+			}
+		},
+		"Branch in another organization": func(t *testing.T, db *DB) tcase {
+			branch := prepDocumentBranches(t, db, 1, nil)[0]
+
+			return tcase{
+				DocumentID:     branch.ID,
+				BranchID:       branch.BranchID,
+				OrganizationID: "non-existent-org-id",
+				Err:            sql.ErrNoRows,
+			}
+		},
+		"Successful fetch": func(t *testing.T, db *DB) tcase {
+			branch := prepDocumentBranches(t, db, 1, nil)[0]
+
+			return tcase{
+				DocumentID:     branch.ID,
+				BranchID:       branch.BranchID,
+				OrganizationID: branch.OrganizationID,
+				Result:         branch,
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			res, err := db.FetchDocumentBranch(t.Context(), c.DocumentID, c.BranchID, c.OrganizationID)
+			testutil.AssertEqualError(t, c.Err, err)
+			testutil.AssertFilterEqual(t, c.Result, res)
+		})
+	}
+}
+
 func Test_agent_FetchDocumentByBranchID(t *testing.T) {
 	type tcase struct {
 		BranchID       xid.ID
@@ -737,15 +883,17 @@ func Test_agent_FetchDocumentBranchesUnsafe(t *testing.T) {
 				DocumentID: doc.ID,
 				Result: []document.BranchSummary{
 					{
-						BranchID:     doc.BranchID,
-						DocumentID:   doc.ID,
-						BranchName:   doc.BranchName,
-						DocumentName: doc.DocumentName,
-						Icon:         doc.Icon,
-						Protected:    doc.Protected,
-						Default:      doc.Default,
-						CreatedAt:    doc.CreatedAt,
-						UpdatedAt:    doc.UpdatedAt,
+						BranchID:      doc.BranchID,
+						DocumentID:    doc.ID,
+						BranchName:    doc.BranchName,
+						DocumentName:  doc.DocumentName,
+						Icon:          doc.Icon,
+						Protected:     doc.Protected,
+						Default:       doc.Default,
+						CreatedAt:     doc.CreatedAt,
+						CreatedBy:     doc.CreatedBy,
+						UpdatedAt:     doc.UpdatedAt,
+						LastUpdatedBy: doc.LastUpdatedBy,
 					},
 				},
 			}
@@ -767,6 +915,61 @@ func Test_agent_FetchDocumentBranchesUnsafe(t *testing.T) {
 			}
 
 			res, err := db.FetchDocumentBranchesUnsafe(ctx, c.DocumentID)
+			testutil.AssertEqualError(t, c.Err, err)
+			testutil.AssertFilterEqual(t, c.Result, res)
+		})
+	}
+}
+
+func Test_agent_FetchDocumentBranchUnsafe(t *testing.T) {
+	type tcase struct {
+		DocumentID xid.ID
+		BranchID   xid.ID
+		Result     *document.Document
+		Err        error
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Non-existent branch": func(t *testing.T, db *DB) tcase {
+			doc := prepDocuments(t, db, 1, nil)[0]
+
+			return tcase{
+				DocumentID: doc.ID,
+				BranchID:   xid.New(),
+				Err:        sql.ErrNoRows,
+			}
+		},
+		"Branch of another document": func(t *testing.T, db *DB) tcase {
+			branch := prepDocumentBranches(t, db, 1, nil)[0]
+			other := prepDocuments(t, db, 1, func(_ int, doc *document.Document) {
+				doc.OrganizationID = branch.OrganizationID
+			})[0]
+
+			return tcase{
+				DocumentID: other.ID,
+				BranchID:   branch.BranchID,
+				Err:        sql.ErrNoRows,
+			}
+		},
+		"No organization scoping applied": func(t *testing.T, db *DB) tcase {
+			branch := prepDocumentBranches(t, db, 1, nil)[0]
+
+			return tcase{
+				DocumentID: branch.ID,
+				BranchID:   branch.BranchID,
+				Result:     branch,
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			res, err := db.FetchDocumentBranchUnsafe(t.Context(), c.DocumentID, c.BranchID)
 			testutil.AssertEqualError(t, c.Err, err)
 			testutil.AssertFilterEqual(t, c.Result, res)
 		})

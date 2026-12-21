@@ -503,10 +503,8 @@ func (i *input) unknownDocumentError(id xid.ID) error {
 	}
 }
 
-// FetchBranch returns the document on the branch branchID names. A branch id
-// resolves on its own, so one belonging to another document is refused
-// as unknown to this one, and an unknown branch is reported with the
-// ones the document does have.
+// FetchBranch returns the document on the branch branchID names. A branch
+// the document does not have is reported with the ones it does have.
 func (i *input) FetchBranch(documentID, branchID xid.ID) (*document.Document, error) {
 	if doc, ok := i.branches[branchID]; ok && doc.ID == documentID {
 		return doc, nil
@@ -516,17 +514,13 @@ func (i *input) FetchBranch(documentID, branchID xid.ID) (*document.Document, er
 		return nil, err
 	}
 
-	doc, err := i.db.FetchDocumentByBranchID(i.ctx, branchID, i.orgID)
+	doc, err := i.db.FetchDocumentBranch(i.ctx, documentID, branchID, i.orgID)
 	if err != nil {
 		if errutil.IsNotFound(err) {
 			return nil, i.unknownBranchError(documentID, branchID)
 		}
 
 		return nil, err
-	}
-
-	if doc.ID != documentID {
-		return nil, i.unknownBranchError(documentID, branchID)
 	}
 
 	if i.branches == nil {
@@ -1604,8 +1598,13 @@ type DocumentDB interface {
 	// Used by list_documents and search_documents.
 	FetchDocumentBranchesByOrganizationID(ctx context.Context, organizationID string) ([]document.BranchSummary, error)
 
+	// FetchDocumentBranch should return the document on one of its own
+	// branches. Used for every branch-targeted call.
+	FetchDocumentBranch(ctx context.Context, docID, branchID xid.ID, organizationID string) (*document.Document, error)
+
 	// FetchDocumentByBranchID should return the document the branch id
-	// names, on that branch. Used for every branch-targeted call.
+	// names, on that branch. Used to tell a branch id given as a document
+	// id.
 	FetchDocumentByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error)
 }
 

@@ -54,8 +54,8 @@ type gateCase struct {
 	// FetchDocumentCalls is the number of default branch reads.
 	FetchDocumentCalls int
 
-	// FetchDocumentByBranchIDCalls is the number of branch reads.
-	FetchDocumentByBranchIDCalls int
+	// FetchDocumentBranchCalls is the number of branch reads.
+	FetchDocumentBranchCalls int
 
 	// FetchDocumentTreeCalls is the number of document tree reads.
 	FetchDocumentTreeCalls int
@@ -85,18 +85,18 @@ func Test_confirming_InvokableRun(t *testing.T) {
 	// edit before interrupting would apply it a second time.
 	cc := map[string]gateCase{
 		"Insert blocks asks first": {
-			Name:                         NameInsertBlocks,
-			Args:                         `{` + targetArgs(_stubMainBranchID) + `,"reference_block_uid":"b","position":"after","content":"<p>x</p>"}`,
-			Interrupted:                  true,
-			FetchDocumentByBranchIDCalls: 1,
-			MemberLookups:                1,
+			Name:                     NameInsertBlocks,
+			Args:                     `{` + targetArgs(_stubMainBranchID) + `,"reference_block_uid":"b","position":"after","content":"<p>x</p>"}`,
+			Interrupted:              true,
+			FetchDocumentBranchCalls: 1,
+			MemberLookups:            1,
 		},
 		"Delete block asks first": {
-			Name:                         NameDeleteBlock,
-			Args:                         deleteArgs,
-			Interrupted:                  true,
-			FetchDocumentByBranchIDCalls: 1,
-			MemberLookups:                1,
+			Name:                     NameDeleteBlock,
+			Args:                     deleteArgs,
+			Interrupted:              true,
+			FetchDocumentBranchCalls: 1,
+			MemberLookups:            1,
 		},
 		"Delete document asks first": {
 			Name:                   NameDeleteDocument,
@@ -116,53 +116,53 @@ func Test_confirming_InvokableRun(t *testing.T) {
 		},
 		"Create document asks first": {Name: NameCreateDocument, Args: `{"name":"n"}`, Interrupted: true},
 		"Replace blocks asks first": {
-			Name:                         NameReplaceBlocks,
-			Args:                         writeArgs,
-			Interrupted:                  true,
-			FetchDocumentByBranchIDCalls: 1,
-			MemberLookups:                1,
+			Name:                     NameReplaceBlocks,
+			Args:                     writeArgs,
+			Interrupted:              true,
+			FetchDocumentBranchCalls: 1,
+			MemberLookups:            1,
 		},
 		"Approve-all covers a later non-destructive write": {
-			Name:                         NameReplaceBlocks,
-			Args:                         writeArgs,
-			AutoApprove:                  true,
-			RespJSON:                     `{"block_uids":["a"]}`,
-			FetchDocumentByBranchIDCalls: 1,
-			ApplyCalls:                   1,
-			MemberLookups:                2,
+			Name:                     NameReplaceBlocks,
+			Args:                     writeArgs,
+			AutoApprove:              true,
+			RespJSON:                 `{"block_uids":["a"]}`,
+			FetchDocumentBranchCalls: 1,
+			ApplyCalls:               1,
+			MemberLookups:            2,
 		},
 		"Approve-all never covers a destructive write": {
-			Name:                         NameDeleteBlock,
-			Args:                         deleteArgs,
-			AutoApprove:                  true,
-			Interrupted:                  true,
-			FetchDocumentByBranchIDCalls: 1,
-			MemberLookups:                1,
+			Name:                     NameDeleteBlock,
+			Args:                     deleteArgs,
+			AutoApprove:              true,
+			Interrupted:              true,
+			FetchDocumentBranchCalls: 1,
+			MemberLookups:            1,
 		},
 		"Approved confirmation reruns the tool": {
-			Name:                         NameReplaceBlocks,
-			Args:                         writeArgs,
-			Decision:                     &Decision{Approved: true},
-			RespJSON:                     `{"block_uids":["a"]}`,
-			FetchDocumentByBranchIDCalls: 2,
-			ApplyCalls:                   1,
-			MemberLookups:                3,
+			Name:                     NameReplaceBlocks,
+			Args:                     writeArgs,
+			Decision:                 &Decision{Approved: true},
+			RespJSON:                 `{"block_uids":["a"]}`,
+			FetchDocumentBranchCalls: 2,
+			ApplyCalls:               1,
+			MemberLookups:            3,
 		},
 		"Declined confirmation reports the refusal": {
-			Name:                         NameReplaceBlocks,
-			Args:                         writeArgs,
-			Decision:                     &Decision{Approved: false},
-			RespJSON:                     `{"approved":false,"reason":"user declined"}`,
-			FetchDocumentByBranchIDCalls: 1,
-			MemberLookups:                1,
+			Name:                     NameReplaceBlocks,
+			Args:                     writeArgs,
+			Decision:                 &Decision{Approved: false},
+			RespJSON:                 `{"approved":false,"reason":"user declined"}`,
+			FetchDocumentBranchCalls: 1,
+			MemberLookups:            1,
 		},
 		"Resume of another interrupt point re-interrupts": {
-			Name:                         NameReplaceBlocks,
-			Args:                         writeArgs,
-			ResumeOther:                  true,
-			Interrupted:                  true,
-			FetchDocumentByBranchIDCalls: 2,
-			MemberLookups:                2,
+			Name:                     NameReplaceBlocks,
+			Args:                     writeArgs,
+			ResumeOther:              true,
+			Interrupted:              true,
+			FetchDocumentBranchCalls: 2,
+			MemberLookups:            2,
 		},
 		"Unreadable arguments are refused and never confirmed": {
 			Name:     NameReplaceBlocks,
@@ -261,7 +261,7 @@ func Test_confirming_InvokableRun(t *testing.T) {
 			}
 
 			assert.Len(t, db.FetchDocumentCalls(), c.FetchDocumentCalls)
-			assert.Len(t, db.FetchDocumentByBranchIDCalls(), c.FetchDocumentByBranchIDCalls)
+			assert.Len(t, db.FetchDocumentBranchCalls(), c.FetchDocumentBranchCalls)
 			assert.Len(t, db.FetchDocumentTreeCalls(), c.FetchDocumentTreeCalls)
 			assert.Len(t, applier.ApplyCalls(), c.ApplyCalls)
 			assert.Len(t, db.FetchOrganizationMemberRoleCalls(), c.MemberLookups)
@@ -291,12 +291,12 @@ func Test_confirming_run(t *testing.T) {
 	writeArgs := `{` + targetArgs(_stubMainBranchID) + `,"block_uid":"a","content":"<p id=\"a\">hi</p>"}`
 
 	cc := map[string]struct {
-		RoleErr                      error
-		Err                          error
-		RespJSON                     string
-		FetchDocumentByBranchIDCalls int
-		ApplyCalls                   int
-		MemberLookups                int
+		RoleErr                  error
+		Err                      error
+		RespJSON                 string
+		FetchDocumentBranchCalls int
+		ApplyCalls               int
+		MemberLookups            int
 	}{
 		"Error returned by DB.FetchOrganizationMemberRole": {
 			RoleErr:       assert.AnError,
@@ -310,10 +310,10 @@ func Test_confirming_run(t *testing.T) {
 		},
 		"Member's write runs": {
 			// the document check reads the role as well.
-			MemberLookups:                2,
-			RespJSON:                     `{"block_uids":["a"]}`,
-			FetchDocumentByBranchIDCalls: 1,
-			ApplyCalls:                   1,
+			MemberLookups:            2,
+			RespJSON:                 `{"block_uids":["a"]}`,
+			FetchDocumentBranchCalls: 1,
+			ApplyCalls:               1,
 		},
 	}
 
@@ -338,7 +338,7 @@ func Test_confirming_run(t *testing.T) {
 			require.Len(t, calls, c.MemberLookups)
 			assert.Equal(t, "org", calls[0].OrganizationID)
 			assert.Equal(t, "user", calls[0].UserID)
-			assert.Len(t, db.FetchDocumentByBranchIDCalls(), c.FetchDocumentByBranchIDCalls)
+			assert.Len(t, db.FetchDocumentBranchCalls(), c.FetchDocumentBranchCalls)
 			assert.Len(t, applier.ApplyCalls(), c.ApplyCalls)
 
 			if err != nil {
@@ -444,9 +444,9 @@ func Test_confirming_interrupt(t *testing.T) {
 	cc := map[string]struct {
 		Args string
 
-		// FetchDocumentByBranchIDCalls is how many times the summary
+		// FetchDocumentBranchCalls is how many times the summary
 		// reads the branch.
-		FetchDocumentByBranchIDCalls int
+		FetchDocumentBranchCalls int
 
 		// Interrupted expects the run to park on a pending confirmation.
 		Interrupted bool
@@ -460,14 +460,14 @@ func Test_confirming_interrupt(t *testing.T) {
 			Rejected: "replace_blocks: invalid input",
 		},
 		"Block the document does not hold is refused": {
-			Args:                         `{` + targetArgs(_stubMainBranchID) + `,"block_uid":"zzz","content":"<p>x</p>"}`,
-			FetchDocumentByBranchIDCalls: 1,
-			Rejected:                     fmt.Sprintf("%s: block zzz: %v", NameReplaceBlocks, _errUnknownBlock),
+			Args:                     `{` + targetArgs(_stubMainBranchID) + `,"block_uid":"zzz","content":"<p>x</p>"}`,
+			FetchDocumentBranchCalls: 1,
+			Rejected:                 fmt.Sprintf("%s: block zzz: %v", NameReplaceBlocks, _errUnknownBlock),
 		},
 		"Described write is parked": {
-			Args:                         `{` + targetArgs(_stubMainBranchID) + `,"block_uid":"a","content":"<p id=\"a\">hi</p>"}`,
-			FetchDocumentByBranchIDCalls: 1,
-			Interrupted:                  true,
+			Args:                     `{` + targetArgs(_stubMainBranchID) + `,"block_uid":"a","content":"<p id=\"a\">hi</p>"}`,
+			FetchDocumentBranchCalls: 1,
+			Interrupted:              true,
 		},
 	}
 
@@ -481,7 +481,7 @@ func Test_confirming_interrupt(t *testing.T) {
 
 			res, err := gate.interrupt(t.Context(), json.RawMessage(c.Args))
 
-			assert.Len(t, db.FetchDocumentByBranchIDCalls(), c.FetchDocumentByBranchIDCalls)
+			assert.Len(t, db.FetchDocumentBranchCalls(), c.FetchDocumentBranchCalls)
 			assert.Empty(t, db.FetchDocumentBranchesCalls())
 			assert.Empty(t, applier.ApplyCalls())
 

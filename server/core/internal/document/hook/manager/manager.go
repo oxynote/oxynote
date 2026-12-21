@@ -431,6 +431,10 @@ type DB interface {
 	// DeleteDocumentHook should delete the document hook for the given id.
 	DeleteDocumentHook(ctx context.Context, id xid.ID) error
 
+	// FetchDocumentBranch should fetch a document joined against one of its
+	// own branches.
+	FetchDocumentBranch(ctx context.Context, docID, branchID xid.ID, organizationID string) (*document.Document, error)
+
 	// FetchDocumentByBranchID should fetch the document joined against the branch
 	// identified by branchID.
 	FetchDocumentByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (*document.Document, error)
