@@ -163,32 +163,50 @@ export function highlightParts(
 	}
 
 	const parts: TextPart[] = []
-	const lower = text.toLowerCase()
+	const originalFrom: number[] = []
+	const originalTo: number[] = []
+	let lower = ""
+
+	let i = 0
+	for (const character of text) {
+		const end = i + character.length
+		const loweredUnit = character.toLowerCase()
+
+		originalFrom.push(...Array<number>(loweredUnit.length).fill(i))
+		originalTo.push(...Array<number>(loweredUnit.length).fill(end))
+
+		lower += loweredUnit
+		i = end
+	}
+
 	// each term's next match, so a term is searched again only once the
 	// text before its match is used up
 	const next = lowered.map((term) => lower.indexOf(term))
-	let start = 0
+	let originalStart = 0
 	let match = firstMatch(lowered, next)
 
 	while (match) {
-		if (match.from > start) {
-			parts.push({ text: text.slice(start, match.from), match: false })
+		const from = originalFrom[match.from] ?? match.from
+		const to = originalTo[match.to - 1] ?? match.to
+
+		if (from > originalStart) {
+			parts.push({ text: text.slice(originalStart, from), match: false })
 		}
 
-		parts.push({ text: text.slice(match.from, match.to), match: true })
-		start = match.to
+		parts.push({ text: text.slice(from, to), match: true })
+		originalStart = to
 
 		for (const [i, term] of lowered.entries()) {
-			if (next[i] !== undefined && next[i] >= 0 && next[i] < start) {
-				next[i] = lower.indexOf(term, start)
+			if (next[i] !== undefined && next[i] >= 0 && next[i] < match.to) {
+				next[i] = lower.indexOf(term, match.to)
 			}
 		}
 
 		match = firstMatch(lowered, next)
 	}
 
-	if (start < text.length) {
-		parts.push({ text: text.slice(start), match: false })
+	if (originalStart < text.length) {
+		parts.push({ text: text.slice(originalStart), match: false })
 	}
 
 	return parts
