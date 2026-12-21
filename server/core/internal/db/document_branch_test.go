@@ -178,10 +178,13 @@ func Test_agent_FetchDocumentBranches(t *testing.T) {
 			}
 		},
 		"Successful fetch": func(t *testing.T, db *DB) tcase {
+			users := prepUsers(t, db, 2)
 			doc := prepDocuments(t, db, 1, nil)[0]
 			branch := prepDocumentBranches(t, db, 1, func(_ int, ndoc *document.Document) {
 				ndoc.ID = doc.ID
 				ndoc.OrganizationID = doc.OrganizationID
+				ndoc.CreatedBy = null.StringFrom(users[0])
+				ndoc.LastUpdatedBy = null.StringFrom(users[1])
 			})[0]
 
 			return tcase{
