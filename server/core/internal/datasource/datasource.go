@@ -85,6 +85,9 @@ const (
 
 	// TypeOpenSearch represents an OpenSearch data source.
 	TypeOpenSearch Type = "opensearch"
+
+	// TypeElasticsearch represents an Elasticsearch data source.
+	TypeElasticsearch Type = "elasticsearch"
 )
 
 // Type represents the type of the data source.
@@ -93,7 +96,7 @@ type Type string
 // Validate reports whether the type is a known one.
 func (ty Type) Validate() error {
 	switch ty {
-	case TypePrometheus, TypePostgreSQL, TypeSupabase, TypeMariaDB, TypeMySQL, TypeLoki, TypeVictoriaLogs, TypeVictoriaMetrics, TypeOpenSearch:
+	case TypePrometheus, TypePostgreSQL, TypeSupabase, TypeMariaDB, TypeMySQL, TypeLoki, TypeVictoriaLogs, TypeVictoriaMetrics, TypeOpenSearch, TypeElasticsearch:
 		return nil
 	default:
 		return ErrInvalidType
@@ -104,7 +107,7 @@ func (ty Type) Validate() error {
 // unknown type accepts none.
 func (ty Type) credentialsKinds() []credentials.Kind {
 	switch ty {
-	case TypePrometheus, TypeLoki, TypeVictoriaLogs, TypeVictoriaMetrics, TypeOpenSearch:
+	case TypePrometheus, TypeLoki, TypeVictoriaLogs, TypeVictoriaMetrics, TypeOpenSearch, TypeElasticsearch:
 		return []credentials.Kind{credentials.KindBasic, credentials.KindToken}
 	case TypePostgreSQL, TypeSupabase, TypeMariaDB, TypeMySQL:
 		return []credentials.Kind{credentials.KindBasic}
@@ -125,7 +128,7 @@ func (ty Type) QueryStrings() func(q string) []variable.String {
 		return processor.LogQLStrings
 	case TypeVictoriaLogs:
 		return processor.LogsQLStrings
-	case TypeOpenSearch:
+	case TypeOpenSearch, TypeElasticsearch:
 		return processor.LuceneStrings
 	case TypePostgreSQL, TypeSupabase, TypeMariaDB, TypeMySQL:
 		return nil

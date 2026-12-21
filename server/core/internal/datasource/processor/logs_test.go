@@ -1279,6 +1279,116 @@ func Test_sortedPairs(t *testing.T) {
 	}
 }
 
+func Test_parseLevel(t *testing.T) {
+	cc := map[string]struct {
+		LevelFields []string
+		Labels      map[string]string
+		Fields      map[string]string
+		Result      string
+	}{
+		"OpenTelemetry severity number field": {
+			LevelFields: []string{"severityNumber"},
+			Fields:      map[string]string{"severityNumber": "20"},
+			Result:      "20",
+		},
+		"None":                   {Fields: map[string]string{"msg": "x"}},
+		"Empty level is skipped": {Fields: map[string]string{"level": "", "severity": "WARN"}, Result: "WARN"},
+		"Order is level detected_level lvl loglevel severity": {
+			Fields: map[string]string{"severity": "e", "loglevel": "d", "lvl": "c", "detected_level": "b"},
+			Result: "b",
+		},
+		"Level comes first": {
+			Fields: map[string]string{"level": "a", "detected_level": "b"},
+			Result: "a",
+		},
+		"Loglevel before severity": {
+			Fields: map[string]string{"loglevel": "d", "severity": "e"},
+			Result: "d",
+		},
+		"Lvl before loglevel": {
+			Fields: map[string]string{"lvl": "c", "loglevel": "d"},
+			Result: "c",
+		},
+		"Order holds across maps": {
+			Labels: map[string]string{"severity": "e"},
+			Fields: map[string]string{"level": "a"},
+			Result: "a",
+		},
+		"Pino number": {
+			Fields: map[string]string{"level": "20"},
+			Result: "debug",
+		},
+		"OpenTelemetry severity number": {
+			Fields: map[string]string{"severity": "20"},
+			Result: "20",
+		},
+		"Earlier map wins for the same field": {
+			Labels: map[string]string{"level": "a"},
+			Fields: map[string]string{"level": "b"},
+			Result: "a",
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			levelFields := c.LevelFields
+			if levelFields == nil {
+				levelFields = _victoriaLogsLevelFields
+			}
+
+			assert.Equal(t, c.Result, parseLevel(levelFields, c.Labels, c.Fields))
+		})
+	}
+}
+
+func Test_parseMessageLevel(t *testing.T) {
+	cc := map[string]struct {
+		LevelFields []string
+		Msg         string
+		Result      string
+	}{
+		"ECS JSON message": {
+			LevelFields: _openSearchLevelFields,
+			Msg:         `{"log.level":"ERROR","message":"disk full"}`,
+			Result:      "ERROR",
+		},
+		"OpenTelemetry JSON message": {
+			LevelFields: _openSearchLevelFields,
+			Msg:         `{"severity_text":"WARN","body":"retry"}`,
+			Result:      "WARN",
+		},
+		"Logfmt message with a dotted field": {
+			LevelFields: _openSearchLevelFields,
+			Msg:         `log.level=info msg=ok`,
+			Result:      "info",
+		},
+		"Field the source does not read": {
+			LevelFields: _victoriaLogsLevelFields,
+			Msg:         `{"log.level":"ERROR"}`,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, parseMessageLevel(c.LevelFields, c.Msg))
+		})
+	}
+
+	// the VictoriaLogs containers hold these messages too, so they stay in
+	// one map.
+	for msg, lvl := range _victoriaLogsLevelMessages {
+		t.Run(msg, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, lvl, parseMessageLevel(_victoriaLogsLevelFields, msg))
+		})
+	}
+}
+
 // stubLogsFetcher returns a fetcher over lines that fails its nth call
 // with errs[n-1] when that error is set.
 func stubLogsFetcher(lines []LogLine, errs []error) LogsFetcher {

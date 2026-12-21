@@ -1,0 +1,27 @@
+{
+ "error": {
+  "root_cause": [
+   {
+    "type": "security_exception",
+    "reason": "unable to authenticate user [elastic] for REST request [/lab-daily-*/_field_caps?fields=@timestamp]",
+    "header": {
+     "WWW-Authenticate": [
+      "Basic realm=\"security\", charset=\"UTF-8\"",
+      "Bearer realm=\"security\"",
+      "ApiKey"
+     ]
+    }
+   }
+  ],
+  "type": "security_exception",
+  "reason": "unable to authenticate user [elastic] for REST request [/lab-daily-*/_field_caps?fields=@timestamp]",
+  "header": {
+   "WWW-Authenticate": [
+    "Basic realm=\"security\", charset=\"UTF-8\"",
+    "Bearer realm=\"security\"",
+    "ApiKey"
+   ]
+  }
+ },
+ "status": 401
+}

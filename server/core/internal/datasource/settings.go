@@ -29,7 +29,7 @@ type Settings json.RawMessage
 // reads. A type that reads none takes only an empty object.
 func (s Settings) validate(ty Type) error {
 	switch ty {
-	case TypeOpenSearch:
+	case TypeOpenSearch, TypeElasticsearch:
 		_, err := s.openSearch()
 
 		return err
@@ -42,9 +42,9 @@ func (s Settings) validate(ty Type) error {
 	}
 }
 
-// openSearch returns the settings of an OpenSearch data source, with the
-// white space around each value removed. The index cannot be . or .., which
-// would leave its own path segment.
+// openSearch returns the settings of an OpenSearch or Elasticsearch data
+// source, with the white space around each value removed. The index cannot
+// be . or .., which would leave its own path segment.
 func (s Settings) openSearch() (processor.OpenSearchSettings, error) {
 	var res processor.OpenSearchSettings
 	if err := s.decode(&res); err != nil {

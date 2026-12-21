@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -49,6 +50,11 @@ const (
 
 	// _openSearchMaxLevels caps the levels the volume counts per bucket.
 	_openSearchMaxLevels = 100
+
+	// _openSearchMaxParents caps the parents looked up for a field. An index
+	// maps at most 20 levels by default. Without a cap, the names of a long
+	// dotted field add up to gigabytes.
+	_openSearchMaxParents = 20
 
 	// _openSearchQuery names the query in a request body.
 	_openSearchQuery = "query"
@@ -139,7 +145,7 @@ var (
 
 // ErrOpenSearchNoSort is returned when a hit comes back without the time
 // it was sorted by.
-var ErrOpenSearchNoSort = errors.New("opensearch returned a hit without a sort value")
+var ErrOpenSearchNoSort = errors.New("the search returned a hit without a sort value")
 
 // OpenSearchSettings holds the options an OpenSearch data source reads.
 type OpenSearchSettings struct {
@@ -156,7 +162,9 @@ type OpenSearchSettings struct {
 	LevelField string `json:"levelField"`
 }
 
-// OpenSearch represents an OpenSearch data source processor.
+// OpenSearch represents an OpenSearch data source processor. It serves
+// Elasticsearch too, which answers every request the processor sends in
+// the same way.
 type OpenSearch struct {
 	httpClient
 
@@ -172,6 +180,10 @@ type OpenSearch struct {
 func NewOpenSearch(log *slog.Logger, inp Input, settings OpenSearchSettings) *OpenSearch {
 	settings.TimeField = cmp.Or(settings.TimeField, _openSearchDefaultTimeField)
 	settings.MessageField = cmp.Or(settings.MessageField, _openSearchDefaultMessageField)
+
+	// a keyword copy is not in a hit's source, so lines read the field it
+	// copies. The volume still counts the copy.
+	settings.LevelField = strings.TrimSuffix(settings.LevelField, _openSearchKeywordSuffix)
 
 	return &OpenSearch{
 		inp:         inp,
@@ -213,7 +225,9 @@ func (o *OpenSearch) TestConnection(ctx context.Context) (ConnectionStatus, erro
 		return o.connectionStatus(ctx, fmt.Errorf("%w: %w", ErrInvalidConfiguration, err)), nil
 	}
 
-	if _, err := o.search[struct{}](ctx, map[string]any{"size": 0, "track_total_hits": false}); err != nil {
+	// a search that left out a shard or a cluster passes here. The logs
+	// query then fails with the reason, which no status can name.
+	if _, err := o.postJSON[struct{}](ctx, _openSearchSearchPath, nil, map[string]any{"size": 0, "track_total_hits": false}); err != nil {
 		return o.connectionStatus(ctx, err), nil
 	}
 
@@ -224,7 +238,7 @@ func (o *OpenSearch) TestConnection(ctx context.Context) (ConnectionStatus, erro
 // The error is logged, because the status does not name its cause, such
 // as the action a 403 refused.
 func (o *OpenSearch) connectionStatus(ctx context.Context, err error) ConnectionStatus {
-	o.log.WarnContext(ctx, "cannot connect to opensearch", slog.String("error", err.Error()))
+	o.log.WarnContext(ctx, "cannot connect to data source", slog.String("error", err.Error()))
 
 	switch {
 	case errors.Is(err, ErrUnauthorized):
@@ -306,7 +320,8 @@ func (o *OpenSearch) LogsVolume(ctx context.Context, q string, tr TimeRange) (*Q
 		unknown := b.DocCount
 
 		for _, l := range b.Levels.Buckets {
-			counts.Add(newLogLevel(l.value()), startSec, float64(l.DocCount))
+			lvl := parseLevel([]string{field}, map[string]string{field: l.value()})
+			counts.Add(newLogLevel(lvl), startSec, float64(l.DocCount))
 			unknown -= l.DocCount
 		}
 
@@ -438,14 +453,13 @@ func (o *OpenSearch) logLine(source openSearchSource, t time.Time) LogLine {
 	delete(fields, o.settings.MessageField)
 	delete(fields, o.settings.TimeField)
 
-	var lvl string
+	lvl := parseLevel(o.levelFields(), fields)
 
-	// TODO: once #552 merges, read the level from the message when no
-	// field holds one, with the parser it adds for VictoriaLogs.
-	for _, f := range o.levelFields() {
-		if lvl = fields[f]; lvl != "" {
-			break
-		}
+	// a log without a level field can still write its level in the
+	// message. The volume cannot read it there, so it counts such a log
+	// as unknown.
+	if lvl == "" {
+		lvl = parseMessageLevel(o.levelFields(), line)
 	}
 
 	return LogLine{
@@ -501,13 +515,16 @@ func (o *OpenSearch) windowQuery(q string, tr TimeRange) map[string]any {
 }
 
 // aggregatableField returns the first of the fields that every index
-// holding logs in the window can count per value, as itself or through its
-// keyword copy, or "" when none can.
+// holding logs in the window can count per value, as itself, through its
+// keyword copy or as a key of a flattened field, or "" when none can. A key
+// comes last, because the mapping cannot tell whether a log holds it.
 func (o *OpenSearch) aggregatableField(ctx context.Context, tr TimeRange, fields ...string) (string, error) {
 	names := slices.Clone(fields)
 
 	for _, f := range fields {
 		names = append(names, f+_openSearchKeywordSuffix)
+		// the parents are asked for too, so a flattened one can be found.
+		names = append(names, openSearchParents(f)...)
 	}
 
 	caps, err := o.fieldCaps(ctx, &tr, names...)
@@ -520,6 +537,12 @@ func (o *OpenSearch) aggregatableField(ctx context.Context, tr TimeRange, fields
 			if caps.Fields[name].isAggregatable() {
 				return name, nil
 			}
+		}
+	}
+
+	for _, f := range fields {
+		if caps.isFlattenedKey(f) {
+			return f, nil
 		}
 	}
 
@@ -554,6 +577,20 @@ func (o *OpenSearch) search[A any](ctx context.Context, body map[string]any) (op
 		reason := "the search failed on some shards"
 		if len(res.Shards.Failures) > 0 {
 			reason = res.Shards.Failures[0].Reason.Reason
+		}
+
+		return res, NewInvalidQueryError(strutil.Ellipsize(reason, _maxErrorMessageSize))
+	}
+
+	if c := res.Clusters; c.Skipped+c.Partial+c.Failed > 0 {
+		reason := "the search left out some clusters"
+
+		for _, name := range slices.Sorted(maps.Keys(c.Details)) {
+			if f := c.Details[name].Failures; len(f) > 0 {
+				reason = name + ": " + f[0].Reason.Reason
+
+				break
+			}
 		}
 
 		return res, NewInvalidQueryError(strutil.Ellipsize(reason, _maxErrorMessageSize))
@@ -623,11 +660,21 @@ type openSearchCause struct {
 	Reason string `json:"reason"`
 }
 
+// openSearchFailure is why a shard or a cluster was left out of a search.
+type openSearchFailure struct {
+	// Reason specifies the error.
+	Reason openSearchCause `json:"reason"`
+}
+
 // openSearchFieldType is what the indices that map a field as one type can
 // do with it.
 type openSearchFieldType struct {
 	// Aggregatable indicates that the field can be counted per value.
 	Aggregatable bool `json:"aggregatable"`
+
+	// MetadataField indicates that the field is the engine's own, such as
+	// _tier. Only Elasticsearch says so.
+	MetadataField bool `json:"metadata_field"` //nolint:tagliatelle // opensearch wire format
 }
 
 // openSearchFieldTypes holds a field's caps per type. A field mapped
@@ -635,11 +682,12 @@ type openSearchFieldType struct {
 type openSearchFieldTypes map[string]*openSearchFieldType
 
 // isLeaf reports whether the field holds values of its own. An object
-// holds only fields, and a type starting with _ is OpenSearch's own, such
-// as _id.
+// holds only fields, and a type starting with _ is the engine's own, such
+// as _id. Elasticsearch maps some of its own fields with an ordinary type,
+// but it marks them as metadata.
 func (ft openSearchFieldTypes) isLeaf() bool {
-	for t := range ft {
-		if t == "object" || t == "nested" || strings.HasPrefix(t, "_") {
+	for t, c := range ft {
+		if t == "object" || t == "nested" || strings.HasPrefix(t, "_") || c.MetadataField {
 			return false
 		}
 	}
@@ -687,6 +735,37 @@ func (fc openSearchFieldCaps) checkTimeField(field string) error {
 	}
 
 	return nil
+}
+
+// isFlattenedKey reports whether the field is a key of a field that every
+// index maps as flattened, so the key can be counted per value. Field caps
+// list such a key only on Elasticsearch 7.
+func (fc openSearchFieldCaps) isFlattenedKey(field string) bool {
+	for _, p := range openSearchParents(field) {
+		if types := fc.Fields[p]; len(types) == 1 && types["flattened"] != nil && types.isAggregatable() {
+			return true
+		}
+	}
+
+	return false
+}
+
+// openSearchParents returns the dotted parents of a field, the outermost
+// first, up to _openSearchMaxParents of them.
+func openSearchParents(field string) []string {
+	var parents []string
+
+	for i := range len(field) {
+		if len(parents) == _openSearchMaxParents {
+			break
+		}
+
+		if field[i] == '.' {
+			parents = append(parents, field[:i])
+		}
+	}
+
+	return parents
 }
 
 // openSearchSource is a log as it was sent.
@@ -745,11 +824,27 @@ type openSearchSearchResponse[A any] struct {
 		Failed int `json:"failed"`
 
 		// Failures specifies why they failed.
-		Failures []struct {
-			// Reason specifies the error.
-			Reason openSearchCause `json:"reason"`
-		} `json:"failures"`
+		Failures []openSearchFailure `json:"failures"`
 	} `json:"_shards"` //nolint:tagliatelle // opensearch wire format
+
+	// Clusters specifies how many clusters a cross-cluster search left out
+	// in whole or in part, and why. Such a search still answers 200.
+	Clusters struct {
+		// Skipped specifies how many clusters could not be searched.
+		Skipped int `json:"skipped"`
+
+		// Partial specifies how many clusters answered only in part.
+		Partial int `json:"partial"`
+
+		// Failed specifies how many clusters failed.
+		Failed int `json:"failed"`
+
+		// Details specifies, per cluster, why it was left out.
+		Details map[string]struct {
+			// Failures specifies why the cluster was left out.
+			Failures []openSearchFailure `json:"failures"`
+		} `json:"details"`
+	} `json:"_clusters"` //nolint:tagliatelle // opensearch wire format
 
 	// Hits specifies the logs.
 	Hits struct {

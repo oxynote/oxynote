@@ -1,0 +1,52 @@
+{
+ "took": 13,
+ "timed_out": false,
+ "num_reduce_phases": 2,
+ "_shards": {
+  "total": 3,
+  "successful": 3,
+  "skipped": 0,
+  "failed": 0
+ },
+ "_clusters": {
+  "total": 2,
+  "successful": 1,
+  "skipped": 1,
+  "running": 0,
+  "partial": 0,
+  "failed": 0,
+  "details": {
+   "(local)": {
+    "status": "successful",
+    "indices": "lab-daily-2026.11.25,lab-daily-2026.11.05,lab-daily-2026.11.26",
+    "took": 12,
+    "timed_out": false,
+    "_shards": {
+     "total": 3,
+     "successful": 3,
+     "skipped": 0,
+     "failed": 0
+    }
+   },
+   "gone": {
+    "status": "skipped",
+    "indices": "lab-*",
+    "timed_out": false,
+    "failures": [
+     {
+      "shard": -1,
+      "index": null,
+      "reason": {
+       "type": "connect_transport_exception",
+       "reason": "Unable to connect to [gone]"
+      }
+     }
+    ]
+   }
+  }
+ },
+ "hits": {
+  "max_score": null,
+  "hits": []
+ }
+}

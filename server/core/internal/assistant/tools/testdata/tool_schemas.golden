@@ -390,7 +390,7 @@
     "name": "delete_variable_group"
   },
   "get_data_source_metadata": {
-    "desc": "Describe what a data source holds. Prometheus and VictoriaMetrics give each metric with its type, help and unit. Loki gives the labels its logs carried over the last hour, and list_log_fields with a query finds the rest. VictoriaLogs and OpenSearch give every field. SQL gives {default_schema, tables: {table: [columns]}}. Read it before writing a query, so the names in it are real.",
+    "desc": "Describe what a data source holds. Prometheus and VictoriaMetrics give each metric with its type, help and unit. Loki gives the labels its logs carried over the last hour, and list_log_fields with a query finds the rest. VictoriaLogs, OpenSearch and Elasticsearch give every field. SQL gives {default_schema, tables: {table: [columns]}}. Read it before writing a query, so the names in it are real.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {
@@ -477,7 +477,7 @@
     "name": "insert_blocks"
   },
   "list_data_sources": {
-    "desc": "List the organisation's data sources as {id, name, type, status}. type is prometheus, victoriametrics, loki, victorialogs, opensearch, postgresql, supabase, mariadb or mysql. It decides the query language and which tools serve it, and loki, victorialogs and opensearch hold logs. Start here, since the other data source tools take an id from this list.",
+    "desc": "List the organisation's data sources as {id, name, type, status}. type is prometheus, victoriametrics, loki, victorialogs, opensearch, elasticsearch, postgresql, supabase, mariadb or mysql. It decides the query language and which tools serve it, and loki, victorialogs, opensearch and elasticsearch hold logs. Start here, since the other data source tools take an id from this list.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {},
@@ -522,7 +522,7 @@
     "name": "list_hooks"
   },
   "list_log_fields": {
-    "desc": "List the field names the logs of a Loki, VictoriaLogs or OpenSearch data source carry. With field, it lists that field's values instead, counted when the source counts them. Without query Loki gives only labels and their values. A query narrows the values to the logs it matches. On Loki and VictoriaLogs it also narrows the names and adds their other fields. Use it to find what a log query should filter on. Filter a field as level:=\"error\" in LogsQL and as level:error in Lucene, where bare words search the message. In LogQL, a filter on a field parsed from a log needs a parser stage first: | json for JSON logs, | logfmt for key=value logs. detected_level and other structured metadata need no parser, but they are not labels, so filter them after the selector, as in | detected_level=\"error\".",
+    "desc": "List the field names the logs of a Loki, VictoriaLogs, OpenSearch or Elasticsearch data source carry. With field, it lists that field's values instead, counted when the source counts them. Without query Loki gives only labels and their values. A query narrows the values to the logs it matches. On Loki and VictoriaLogs it also narrows the names and adds their other fields. Use it to find what a log query should filter on. Filter a field as level:=\"error\" in LogsQL and as level:error in Lucene, where bare words search the message. In LogQL, a filter on a field parsed from a log needs a parser stage first: | json for JSON logs, | logfmt for key=value logs. detected_level and other structured metadata need no parser, but they are not labels, so filter them after the selector, as in | detected_level=\"error\".",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {
@@ -701,7 +701,7 @@
     "name": "move_block"
   },
   "query_data_source": {
-    "desc": "Run a query over a time range. Use PromQL for Prometheus, MetricsQL for VictoriaMetrics, a LogQL log query for Loki, LogsQL for VictoriaLogs, Lucene for OpenSearch and read-only SQL for the others. In SQL, $__ macros such as $__timeFilter expand against the range. Without chart_type it returns the raw answer: at most 20 series of 100 points, 200 rows, or the newest 100 logs. Each log has its time, level, message, labels and fields. has_more says older logs matched, so narrow the query or the range to see them. With chart_type it returns what a metric block would draw: status, series count, and each series' labels, point count and endpoints. Check a query that way before you put it in a block.",
+    "desc": "Run a query over a time range. Use PromQL for Prometheus, MetricsQL for VictoriaMetrics, a LogQL log query for Loki, LogsQL for VictoriaLogs, Lucene for OpenSearch or Elasticsearch and read-only SQL for the others. In SQL, $__ macros such as $__timeFilter expand against the range. Without chart_type it returns the raw answer: at most 20 series of 100 points, 200 rows, or the newest 100 logs. Each log has its time, level, message, labels and fields. has_more says older logs matched, so narrow the query or the range to see them. With chart_type it returns what a metric block would draw: status, series count, and each series' labels, point count and endpoints. Check a query that way before you put it in a block.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {

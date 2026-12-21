@@ -266,8 +266,8 @@ func TestMain(m *testing.M) {
 		panic("cannot set up victoriametrics: " + merr.Error())
 	}
 
-	openSearchContainers, oerr := startVersions(_openSearchVersions, _openSearchAddrs, func(v string) (*gnomock.Container, error) {
-		return startOpenSearch(v, lines)
+	openSearchContainers, oerr := startVersions(_openSearchImages, _openSearchAddrs, func(img string) (*gnomock.Container, error) {
+		return startOpenSearch(img, lines)
 	})
 
 	defer func() {

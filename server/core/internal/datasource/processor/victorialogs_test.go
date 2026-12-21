@@ -1507,69 +1507,6 @@ func Test_parseVictoriaLogsStream(t *testing.T) {
 	}
 }
 
-func Test_parseVictoriaLogsLevel(t *testing.T) {
-	cc := map[string]struct {
-		Labels map[string]string
-		Fields map[string]string
-		Result string
-	}{
-		"None":                   {Fields: map[string]string{"msg": "x"}},
-		"Empty level is skipped": {Fields: map[string]string{"level": "", "severity": "WARN"}, Result: "WARN"},
-		"Order is level detected_level lvl loglevel severity": {
-			Fields: map[string]string{"severity": "e", "loglevel": "d", "lvl": "c", "detected_level": "b"},
-			Result: "b",
-		},
-		"Level comes first": {
-			Fields: map[string]string{"level": "a", "detected_level": "b"},
-			Result: "a",
-		},
-		"Loglevel before severity": {
-			Fields: map[string]string{"loglevel": "d", "severity": "e"},
-			Result: "d",
-		},
-		"Lvl before loglevel": {
-			Fields: map[string]string{"lvl": "c", "loglevel": "d"},
-			Result: "c",
-		},
-		"Order holds across maps": {
-			Labels: map[string]string{"severity": "e"},
-			Fields: map[string]string{"level": "a"},
-			Result: "a",
-		},
-		"Pino number": {
-			Fields: map[string]string{"level": "20"},
-			Result: "debug",
-		},
-		"OpenTelemetry severity number": {
-			Fields: map[string]string{"severity": "20"},
-			Result: "20",
-		},
-		"Earlier map wins for the same field": {
-			Labels: map[string]string{"level": "a"},
-			Fields: map[string]string{"level": "b"},
-			Result: "a",
-		},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, c.Result, parseVictoriaLogsLevel(c.Labels, c.Fields))
-		})
-	}
-}
-
-func Test_parseVictoriaLogsMessageLevel(t *testing.T) {
-	for msg, lvl := range _victoriaLogsLevelMessages {
-		t.Run(msg, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, lvl, parseVictoriaLogsMessageLevel(msg))
-		})
-	}
-}
-
 func Test_isVictoriaLogsInternal(t *testing.T) {
 	cc := map[string]struct {
 		Name   string

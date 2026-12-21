@@ -1,0 +1,13 @@
+{
+ "error": {
+  "root_cause": [
+   {
+    "type": "security_exception",
+    "reason": "action [indices:data/read/search] is unauthorized for user [noperm] with effective roles [], this action is granted by the index privileges [read,all]"
+   }
+  ],
+  "type": "security_exception",
+  "reason": "action [indices:data/read/search] is unauthorized for user [noperm] with effective roles [], this action is granted by the index privileges [read,all]"
+ },
+ "status": 403
+}

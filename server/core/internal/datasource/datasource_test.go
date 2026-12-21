@@ -57,6 +57,7 @@ func Test_Type_Validate(t *testing.T) {
 		"VictoriaLogs":      {Type: TypeVictoriaLogs},
 		"VictoriaMetrics":   {Type: TypeVictoriaMetrics},
 		"OpenSearch":        {Type: TypeOpenSearch},
+		"Elasticsearch":     {Type: TypeElasticsearch},
 	}
 
 	for cn, c := range cc {
@@ -94,6 +95,10 @@ func Test_Type_credentialsKinds(t *testing.T) {
 		},
 		"OpenSearch": {
 			Type:   TypeOpenSearch,
+			Result: []credentials.Kind{credentials.KindBasic, credentials.KindToken},
+		},
+		"Elasticsearch": {
+			Type:   TypeElasticsearch,
 			Result: []credentials.Kind{credentials.KindBasic, credentials.KindToken},
 		},
 		"PostgreSQL": {
@@ -144,6 +149,7 @@ func Test_Type_QueryStrings(t *testing.T) {
 		"Loki without a string": {Type: TypeLoki, Query: `'$v'`, Err: assert.AnError},
 		"VictoriaLogs":          {Type: TypeVictoriaLogs, Query: `"$v"`, Result: `"a'b\"c"`},
 		"OpenSearch":            {Type: TypeOpenSearch, Query: "$v", Result: `a'b\"c`},
+		"Elasticsearch":         {Type: TypeElasticsearch, Query: "$v", Result: `a'b\"c`},
 	}
 
 	for cn, c := range cc {

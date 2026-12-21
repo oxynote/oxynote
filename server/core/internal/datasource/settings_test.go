@@ -36,6 +36,15 @@ func Test_Settings_validate(t *testing.T) {
 			Settings: Settings(`{"levelField":" lvl ","index":"logs-*","timeField":""}`),
 			Type:     TypeOpenSearch,
 		},
+		"Elasticsearch settings without an index": {
+			Settings: Settings(`{"timeField":"ts"}`),
+			Type:     TypeElasticsearch,
+			Err:      ErrInvalidSettings,
+		},
+		"Elasticsearch settings": {
+			Settings: Settings(`{"index":"logs-*"}`),
+			Type:     TypeElasticsearch,
+		},
 		"No settings for a type that reads none": {
 			Type: TypeLoki,
 		},

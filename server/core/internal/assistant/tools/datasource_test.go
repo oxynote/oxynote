@@ -301,8 +301,8 @@ func Test_listDataSources_Info(t *testing.T) {
 	assert.Equal(t, NameListDataSources, info.Name)
 	assert.Empty(t, info.Required)
 	assert.Empty(t, info.Properties)
-	assert.Contains(t, info.Description, "prometheus, victoriametrics, loki, victorialogs, opensearch, postgresql")
-	assert.Contains(t, info.Description, "loki, victorialogs and opensearch hold logs")
+	assert.Contains(t, info.Description, "prometheus, victoriametrics, loki, victorialogs, opensearch, elasticsearch, postgresql")
+	assert.Contains(t, info.Description, "loki, victorialogs, opensearch and elasticsearch hold logs")
 }
 
 func Test_listDataSources_Validate(t *testing.T) {
@@ -490,6 +490,20 @@ func Test_getDataSourceMetadata_Exec(t *testing.T) {
 		},
 		"Fields of a VictoriaLogs data source": {
 			Type: datasource.TypeVictoriaLogs,
+			Tool: tool,
+			Logs: &datasourceMock.Logs{
+				LogFieldsFunc: func(_ context.Context, q string, tr processor.TimeRange) (*processor.LogFieldsResult, error) {
+					assert.Empty(t, q)
+					assert.Equal(t, time.Hour, tr.To.Sub(tr.From))
+
+					return logsResult, nil
+				},
+			},
+			Result: logsResult,
+			Calls:  dataSourceCalls{Runner: 1, Type: 1, Logs: 1, LogFields: 1},
+		},
+		"Fields of an Elasticsearch data source": {
+			Type: datasource.TypeElasticsearch,
 			Tool: tool,
 			Logs: &datasourceMock.Logs{
 				LogFieldsFunc: func(_ context.Context, q string, tr processor.TimeRange) (*processor.LogFieldsResult, error) {
@@ -1490,6 +1504,13 @@ func Test_queryDataSource_Exec(t *testing.T) {
 			Err:   _errLogsChartType,
 			Calls: dataSourceCalls{Runner: 1, Values: 1, Type: 1},
 		},
+		"An Elasticsearch chart check is refused": {
+			Type:  datasource.TypeElasticsearch,
+			Tool:  query(`app:api`, processor.ChartTypeLine),
+			Logs:  logs(),
+			Err:   _errLogsChartType,
+			Calls: dataSourceCalls{Runner: 1, Values: 1, Type: 1},
+		},
 		"A VictoriaLogs chart check is refused": {
 			Type:  datasource.TypeVictoriaLogs,
 			Tool:  query(`app:="api"`, processor.ChartTypeLine),
@@ -1677,6 +1698,11 @@ func Test_queryLogs(t *testing.T) {
 		},
 		"Error returned by Logs.Logs of OpenSearch": {
 			Type:  datasource.TypeOpenSearch,
+			Query: "boom",
+			Err:   fmt.Errorf("%w; check the fields with list_log_fields, and use Lucene syntax such as level:error, where bare words search the message", assert.AnError),
+		},
+		"Error returned by Logs.Logs of Elasticsearch": {
+			Type:  datasource.TypeElasticsearch,
 			Query: "boom",
 			Err:   fmt.Errorf("%w; check the fields with list_log_fields, and use Lucene syntax such as level:error, where bare words search the message", assert.AnError),
 		},
