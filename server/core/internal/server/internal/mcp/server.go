@@ -33,6 +33,10 @@ func (h *Handler) server(r *http.Request) *mcp.Server {
 		// Without ListChanged the SDK does not notify the client of it.
 		Capabilities: &mcp.ServerCapabilities{
 			Resources: &mcp.ResourceCapabilities{},
+			// the tools never change once the server is built, but the SDK
+			// sets ListChanged by default. A client would then keep a
+			// stream open for changes that never come.
+			Tools: &mcp.ToolCapabilities{},
 		},
 		// every list depends on the token.
 		SetCacheable: func(_ context.Context, _ mcp.Request, c *mcp.Cacheable) {
