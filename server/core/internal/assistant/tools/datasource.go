@@ -80,7 +80,7 @@ func (listDataSources) Info() Info {
 	return Info{
 		Name:        NameListDataSources,
 		Traits:      Traits{Group: GroupDataSources, DataSource: true},
-		Description: "List the organisation's data sources as {id, name, type, status}. type is prometheus, victoriametrics, loki, victorialogs, opensearch, elasticsearch, postgresql, supabase, mariadb or mysql. It decides the query language and which tools serve it, and loki, victorialogs, opensearch and elasticsearch hold logs. Start here, since the other data source tools take an id from this list.",
+		Description: "List the organisation's data sources as {id, name, type, status}. type is prometheus, victoriametrics, loki, victorialogs, opensearch, elasticsearch, tempo, postgresql, supabase, mariadb or mysql. It decides the query language and which tools serve it. loki, victorialogs, opensearch and elasticsearch hold logs, and tempo holds traces. Start here, since the other data source tools take an id from this list.",
 		Properties:  map[string]any{},
 	}
 }
@@ -138,8 +138,8 @@ type dataSourceInfo struct {
 }
 
 // getDataSourceMetadata describes what a data source holds: the metrics
-// of a Prometheus or VictoriaMetrics one, the tables and columns of a SQL
-// one.
+// of a Prometheus or VictoriaMetrics one, the fields of a logs or traces
+// one, the tables and columns of a SQL one.
 type getDataSourceMetadata struct {
 	// DataSourceID names the data source.
 	DataSourceID xid.ID `json:"data_source_id"`
@@ -150,7 +150,7 @@ func (getDataSourceMetadata) Info() Info {
 	return Info{
 		Name:        NameGetDataSourceMetadata,
 		Traits:      Traits{Group: GroupDataSources, DataSource: true},
-		Description: "Describe what a data source holds. Prometheus and VictoriaMetrics give each metric with its type, help and unit. Loki gives the labels its logs carried over the last hour, and list_log_fields with a query finds the rest. VictoriaLogs, OpenSearch and Elasticsearch give every field. SQL gives {default_schema, tables: {table: [columns]}}. Read it before writing a query, so the names in it are real.",
+		Description: "Describe what a data source holds. Prometheus and VictoriaMetrics give each metric with its type, help and unit. Loki gives the labels its logs carried over the last hour, and list_log_fields with a query finds the rest. VictoriaLogs, OpenSearch and Elasticsearch give every field. Tempo gives the fields its spans carried over the last hour, as a TraceQL query writes them. SQL gives {default_schema, tables: {table: [columns]}}. Read it before writing a query, so the names in it are real.",
 		Properties:  map[string]any{"data_source_id": map[string]any{"type": "string", "description": _dataSourceIDDescription}},
 		Required:    []string{"data_source_id"},
 	}
@@ -207,6 +207,25 @@ func (gm getDataSourceMetadata) Exec(inp Input) (any, error) {
 		to := timeutil.Now()
 
 		res, ferr := logs.LogFields(inp.Context(), "", processor.TimeRange{From: to.Add(-_defaultQueryWindow), To: to})
+		if ferr != nil {
+			return nil, ferr
+		}
+
+		return res, nil
+	}
+
+	if typ == datasource.TypeTempo {
+		traces, terr := runner.Traces(inp.Context())
+		if terr != nil {
+			return nil, terr
+		}
+
+		to := timeutil.Now()
+
+		res, ferr := traces.TraceFields(inp.Context(), "", processor.TimeRange{
+			From: to.Add(-_defaultQueryWindow),
+			To:   to,
+		})
 		if ferr != nil {
 			return nil, ferr
 		}
@@ -532,8 +551,8 @@ type queryDataSource struct {
 	// DataSourceID names the data source.
 	DataSourceID xid.ID `json:"data_source_id"`
 
-	// Query is the PromQL, MetricsQL, LogQL, LogsQL, Lucene or SQL to run.
-	// Required.
+	// Query is the PromQL, MetricsQL, LogQL, LogsQL, Lucene, TraceQL or SQL
+	// to run, or the ID of a trace. Required.
 	Query string `json:"query"`
 
 	// ChartType, when set, asks for what a metric block of that chart
@@ -546,14 +565,17 @@ func (queryDataSource) Info() Info {
 	return Info{
 		Name:        NameQueryDataSource,
 		Traits:      Traits{Group: GroupDataSources, DataSource: true},
-		Description: fmt.Sprintf("Run a query over a time range. Use PromQL for Prometheus, MetricsQL for VictoriaMetrics, a LogQL log query for Loki, LogsQL for VictoriaLogs, Lucene for OpenSearch or Elasticsearch and read-only SQL for the others. In SQL, $__ macros such as $__timeFilter expand against the range. Without chart_type it returns the raw answer: at most %d series of %d points, %d rows, or the newest %d logs. Each log has its time, level, message, labels and fields. has_more says older logs matched, so narrow the query or the range to see them. With chart_type it returns what a metric block would draw: status, series count, and each series' labels, point count and endpoints. Check a query that way before you put it in a block.", _maxRawSeries, _maxRawPoints, _maxRawRows, _maxRawLogs),
+		Description: fmt.Sprintf("Run a query over a time range. Use PromQL for Prometheus, MetricsQL for VictoriaMetrics, a LogQL log query for Loki, LogsQL for VictoriaLogs, Lucene for OpenSearch or Elasticsearch, TraceQL for Tempo and read-only SQL for the others. In SQL, $__ macros such as $__timeFilter expand against the range. Without chart_type it returns the raw answer: at most %d series of %d points, %d rows, or the newest %d logs or %d traces. Each log has its time, level, message, labels and fields. has_more says older logs or traces matched, so narrow the query or the range to see them. A trace ID as the query returns that one trace, whatever the range: at most %d of its total_spans, with the roots, failed and longest spans kept. With chart_type it returns what a metric block would draw: status, series count, and each series' labels, point count and endpoints. Check a query that way before you put it in a block.", _maxRawSeries, _maxRawPoints, _maxRawRows, _maxRawLogs, processor.MaxTraces, _maxRawSpans),
 		Properties: map[string]any{
 			"data_source_id": map[string]any{"type": "string", "description": _dataSourceIDDescription},
-			"query":          map[string]any{"type": "string", "description": "The PromQL, MetricsQL, LogQL, LogsQL, Lucene or SQL to run. In LogQL, only labels go inside {}. A field parsed from the line needs | json or | logfmt before its filter, and detected_level goes after the selector, as in | detected_level=\"error\". For a SQL chart, select a time column aliased time and one or more numeric columns."},
+			"query": map[string]any{
+				"type":        "string",
+				"description": "The PromQL, MetricsQL, LogQL, LogsQL, Lucene, TraceQL or SQL to run, or a trace ID. In LogQL, only labels go inside {}. A field parsed from the line needs | json or | logfmt before its filter, and detected_level goes after the selector, as in | detected_level=\"error\". In TraceQL, text takes quotes and a status does not, as in { resource.service.name=\"api\" && status=error && duration>1s }. For a SQL chart, select a time column aliased time and one or more numeric columns.",
+			},
 			"chart_type": map[string]any{
 				"type":        "string",
 				"enum":        []processor.ChartType{processor.ChartTypeLine, processor.ChartTypeBar, processor.ChartTypeGauge},
-				"description": "The chart to check the query against. Leave it out for the values themselves. Not for logs.",
+				"description": "The chart to check the query against. Leave it out for the values themselves. Not for logs or traces.",
 			},
 			"from": _timeRangeProps["from"],
 			"to":   _timeRangeProps["to"],
@@ -611,35 +633,19 @@ func (qd queryDataSource) Exec(inp Input) (any, error) {
 	ty := runner.Type()
 	switch ty {
 	case datasource.TypePrometheus, datasource.TypeVictoriaMetrics:
-		metrics, err := runner.Metrics(inp.Context())
-		if err != nil {
-			return nil, err
-		}
-
-		qq, err := variable.Substitute(vars, ty.QueryStrings(), q)
-		if err != nil {
-			return nil, err
-		}
-
-		res, err := metrics.QueryRange(inp.Context(), qq[0], tr)
-		if err != nil {
-			return nil, queryError(err)
-		}
-
-		switch {
-		case res == nil:
-			return &processor.QueryResult{Status: processor.QueryStatusNoData}, nil
-		case qd.ChartType == "":
-			return newRawSeries(res), nil
-		default:
-			return newChartPreview(res.Transform(qd.ChartType)), nil
-		}
+		return qd.queryMetrics(inp, runner, ty, vars, tr)
 	case datasource.TypeLoki, datasource.TypeVictoriaLogs, datasource.TypeOpenSearch, datasource.TypeElasticsearch:
 		if qd.ChartType != "" {
 			return nil, _errLogsChartType
 		}
 
 		return queryLogs(inp, runner, q, vars, tr)
+	case datasource.TypeTempo:
+		if qd.ChartType != "" {
+			return nil, _errTracesChartType
+		}
+
+		return queryTraces(inp, runner, q, vars, tr)
 	case datasource.TypePostgreSQL, datasource.TypeSupabase:
 		pg, err := runner.PostgreSQL(inp.Context())
 		if err != nil {
@@ -688,6 +694,42 @@ func (qd queryDataSource) Exec(inp Input) (any, error) {
 		}
 
 		return newChartPreview(qr), nil
+	}
+}
+
+// queryMetrics runs the query with its variables set to vars, as
+// query_data_source answers for a metrics data source.
+func (qd queryDataSource) queryMetrics(
+	inp Input,
+	runner datasource.Runner,
+	ty datasource.Type,
+	vars map[string]string,
+	tr processor.TimeRange,
+) (any, error) {
+	metrics, err := runner.Metrics(inp.Context())
+	if err != nil {
+		return nil, err
+	}
+
+	qq, err := variable.Substitute(vars, ty.QueryStrings(), qd.Query)
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := metrics.QueryRange(inp.Context(), qq[0], tr)
+	if err != nil {
+		return nil, queryError(err)
+	}
+
+	switch {
+	case res == nil:
+		return &processor.QueryResult{
+			Status: processor.QueryStatusNoData,
+		}, nil
+	case qd.ChartType == "":
+		return newRawSeries(res), nil
+	default:
+		return newChartPreview(res.Transform(qd.ChartType)), nil
 	}
 }
 

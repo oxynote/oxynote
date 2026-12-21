@@ -21,7 +21,7 @@ spelling (`prompt_test.go` and `tools_test.go` enforce both).
 ## Tools
 
 `tools/`, grouped by subject: `document.go`, `block.go`, `tag.go`,
-`variable.go`, `hook.go`, `search.go`, `datasource.go`; `eino.go` holds
+`variable.go`, `hook.go`, `search.go`, `datasource.go`, `trace.go`; `eino.go` holds
 the framework adapter and `read_tool_output`. `tools.Set` is the only list of tools;
 adding one means its type plus a `register[T]()` line there, and the MCP
 server picks it up for free.

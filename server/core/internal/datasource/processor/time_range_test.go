@@ -195,6 +195,52 @@ func Test_ParseTimeRange(t *testing.T) {
 	}
 }
 
+func Test_TimeRange_WholeSeconds(t *testing.T) {
+	t.Parallel()
+
+	at := func(sec, ms int64) time.Time { return time.UnixMilli(sec*1000 + ms).UTC() }
+
+	cc := map[string]struct {
+		TimeRange TimeRange
+		Result    TimeRange
+	}{
+		"Zero bounds are left unchanged": {},
+		"Whole seconds stay": {
+			TimeRange: TimeRange{From: at(10, 0), To: at(20, 0)},
+			Result:    TimeRange{From: at(10, 0), To: at(20, 0)},
+		},
+		"To rounds up": {
+			TimeRange: TimeRange{From: at(10, 0), To: at(20, 1)},
+			Result:    TimeRange{From: at(10, 0), To: at(21, 0)},
+		},
+		"From rounds down": {
+			TimeRange: TimeRange{From: at(10, 999), To: at(20, 0)},
+			Result:    TimeRange{From: at(10, 0), To: at(20, 0)},
+		},
+		"Both round outwards within a second": {
+			TimeRange: TimeRange{From: at(10, 300), To: at(20, 800)},
+			Result:    TimeRange{From: at(10, 0), To: at(21, 0)},
+		},
+		// a range of exactly the limit of a source stays that long.
+		"Length of whole seconds is kept": {
+			TimeRange: TimeRange{From: at(10, 500), To: at(20, 500)},
+			Result:    TimeRange{From: at(11, 0), To: at(21, 0)},
+		},
+		"Both round up": {
+			TimeRange: TimeRange{From: at(10, 900), To: at(20, 100)},
+			Result:    TimeRange{From: at(11, 0), To: at(21, 0)},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, c.TimeRange.WholeSeconds())
+		})
+	}
+}
+
 func Test_TimeRange_AlignTo(t *testing.T) {
 	t.Parallel()
 

@@ -158,6 +158,35 @@ func (cl cachedLogs) LogFieldValues(ctx context.Context, field, q string, tr pro
 	})
 }
 
+// cachedTraces answers trace reads out of the manager's query cache.
+type cachedTraces struct {
+	Traces
+
+	m  *Manager
+	ds DataSource
+}
+
+// Trace reads the trace unless it was read a moment ago.
+func (ct cachedTraces) Trace(ctx context.Context, id processor.TraceID) (*processor.Trace, error) {
+	key := cacheKey(ct.ds, "trace", processor.TimeRange{}, string(id))
+
+	return cachedQuery(ctx, ct.m, ct.ds.ID, key, func(ctx context.Context) (*processor.Trace, error) {
+		return ct.Traces.Trace(ctx, id)
+	})
+}
+
+// SearchTraces searches unless the same search was made a moment ago. The
+// range is not aligned to the grid. That would make it longer, and a source
+// can refuse a range over its limit. It runs in the whole seconds of the
+// key.
+func (ct cachedTraces) SearchTraces(ctx context.Context, q string, tr processor.TimeRange) (*processor.TracesResult, error) {
+	tr = tr.WholeSeconds()
+
+	return cachedQuery(ctx, ct.m, ct.ds.ID, cacheKey(ct.ds, "search_traces", tr, q), func(ctx context.Context) (*processor.TracesResult, error) {
+		return ct.Traces.SearchTraces(ctx, q, tr)
+	})
+}
+
 // cachedQuery answers a query out of the manager's cache, or runs call and
 // keeps its answer for _cacheTTL. Identical calls arriving while one runs
 // wait for it and share its answer. A cache that cannot be read or written

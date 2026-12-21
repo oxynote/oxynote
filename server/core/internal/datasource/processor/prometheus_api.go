@@ -651,5 +651,5 @@ func promConvertPromMetricToLabels(m model.Metric) map[string]string {
 // value is escaped for. A string is in double quotes, single quotes or
 // backticks.
 func PromQLStrings(q string) []variable.String {
-	return variable.EscapedStrings(q, `"'`, false, bareWord)
+	return variable.EscapedStrings(q, `"'`, []string{"#"}, bareWord)
 }

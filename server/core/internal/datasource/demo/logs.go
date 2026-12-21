@@ -83,8 +83,8 @@ func (c *Client) LogsVolume(ctx context.Context, q string, tr processor.TimeRang
 				continue
 			}
 
-			for _, l := range s.linesAt(tick) {
-				if !l.Time.Before(tr.From) && l.Time.Before(end) && lq.matches(l) {
+			for _, l := range s.linesBetween(tick, tr.From, end) {
+				if lq.matches(l) {
 					counts.Add(l.Level, l.Time.Unix()/stepSeconds*stepSeconds, 1)
 				}
 			}
@@ -220,8 +220,8 @@ func (c *Client) fetchLines(lq logQuery) processor.LogsFetcher {
 			var tickLines []processor.LogLine
 
 			for _, s := range sources {
-				for _, l := range s.linesAt(tick) {
-					if !l.Time.Before(from) && l.Time.Before(end) && lq.matches(l) {
+				for _, l := range s.linesBetween(tick, from, end) {
+					if lq.matches(l) {
 						tickLines = append(tickLines, l)
 					}
 				}

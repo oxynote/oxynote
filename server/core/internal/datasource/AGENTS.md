@@ -5,15 +5,14 @@ live in [server/core/AGENTS.md](../../AGENTS.md).
 
 ## The demo data sources
 
-Every organization is seeded, unconditionally, with the Prometheus data
-source "Demo Metrics" and the Loki data source "Demo Logs", both at
+Every organization is seeded, unconditionally, with "Demo Metrics"
+(Prometheus), "Demo Logs" (Loki) and "Demo Traces" (Tempo), all at
 `demo://engineering`, and the welcome document whose charts query the
 metrics one.
 
-- `demo/` synthesises both in-process. `Manager.newClient` picks it for
-  exactly that URL under either type; any other `demo://` is
-  `demo.ErrUnknownSource`. The types stay `prometheus` and `loki`, so
-  nothing downstream can tell.
+- `demo/` synthesises all three in-process. `Manager.demoClient` picks it
+  for exactly that URL. The types stay the real ones, so nothing
+  downstream can tell.
 - One `demo.Client` lives on `datasource.Manager` for the whole process,
   because its registry walks cache replayed history. Runners share it and
   never close it.
@@ -27,8 +26,10 @@ metrics one.
   runs every query in `internal/document/files/available_metrics.json`
   against it.
 - Loki's LogQL code cannot be imported (its go.mod needs 8 `replace`
-  directives); `logql.go` answers the subset of selector, line filters and
-  label filters.
+  directives), nor Tempo's TraceQL code (AGPL). `logql.go` and
+  `traceql.go` answer a subset.
+- A demo log's `trace_id` holds its source, tick and place, so the trace
+  is built from the ID alone and always agrees with the line.
 
 ## Connections
 
@@ -52,17 +53,17 @@ metrics one.
 
 ## Query cache
 
-- `Metrics`, `PostgreSQL`, `MySQL` and `Logs` hand out clients whose
-  query methods answer from a 10s cache: Valkey when core has a pool,
-  memkit capped at 64 MiB otherwise. Metadata, labels and `SQL()` are not
-  cached.
+- `Metrics`, `PostgreSQL`, `MySQL`, `Logs` and `Traces` hand out clients
+  whose query methods answer from a 10s cache: Valkey when core has a
+  pool, memkit capped at 64 MiB otherwise. Metadata, labels, trace fields
+  and `SQL()` are not cached.
 - The key hashes the data source ID and `updatedAt`, the method, its
   arguments and the aligned range. Prometheus keys on the step-aligned
   range but is given the raw one: it aligns it itself, and aligning twice
   can widen the window. SQL and logs key and run on a 15s grid, so a
   window widens by under 15s rather than by a step that can reach 24h.
-  Errors
-  and answers without data are never kept.
+  A trace search keeps its range, since Tempo refuses one over 168h.
+  Errors and answers without data are never kept.
 - Identical calls share one run on a context no caller can cancel, so
   every processor method must bound itself with a timeout.
 - Answers are kept as JSON and must decode to what their readers expect:
@@ -73,10 +74,9 @@ metrics one.
 ## Processor tests
 
 `processor/` starts throwaway MariaDB, Postgres, Loki, VictoriaLogs,
-VictoriaMetrics, OpenSearch and Elasticsearch containers (gnomock) to
-cover real connection, query and read-only-check paths; docker is a
-unit-test dependency here, as in `internal/db`. The last five run on their
-oldest supported and newest release. The logs sources hold a 6000-line
+VictoriaMetrics, OpenSearch, Elasticsearch and Tempo containers (gnomock);
+docker is a unit-test dependency here, as in `internal/db`. The last six
+run on their oldest supported and newest release. The logs sources hold a 6000-line
 corpus built to break paging (one timestamp holding more lines than a
 page); OpenSearch and Elasticsearch hold it twice, in an index of each
 time mapping, beside an index that does not map the time field. Loki's
@@ -90,7 +90,8 @@ asc read adds a sort pipe after the user's query, on its own line so a `#`
 comment cannot hide it. Keep v1.40.0 in the test matrix.
 
 Elasticsearch 8.19 is the oldest supported release, since Elastic ended
-7.17 support in January 2026.
+7.17 support in January 2026. Tempo 2.10 is the oldest supported release,
+since older ones get no more fixes.
 
 VictoriaMetrics v1.130.0 is the oldest supported release, the first that
 can keep metric metadata. A server without metadata gets the metric names

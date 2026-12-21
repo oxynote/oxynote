@@ -1,0 +1,35 @@
+server:
+  http_listen_port: 3200
+  log_level: warn
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        http:
+          endpoint: 0.0.0.0:4318
+ingester:
+  max_block_duration: 1m
+# the backfill stays in the ingester for a while. By default a search asks
+# the ingester only for the last 30 minutes, so it would miss the old spans.
+query_frontend:
+  search:
+    query_backend_after: 0s
+    query_ingesters_until: 336h
+storage:
+  trace:
+    backend: local
+    wal:
+      path: /var/tempo/wal
+      # by default Tempo files spans older than two minutes under the current
+      # time, so a search of the past would skip them.
+      ingestion_time_range_slack: 336h
+    local:
+      path: /var/tempo/blocks
+# the backfill writes more traces at once than the default limit allows, and
+# Tempo drops the rest without an error.
+overrides:
+  defaults:
+    ingestion:
+      max_traces_per_user: 0
+usage_report:
+  reporting_enabled: false

@@ -119,6 +119,33 @@ func (rl *recordingLogs) LogFieldValues(_ context.Context, _, _ string, tr proce
 	return rl.values, nil
 }
 
+// recordingTraces answers every trace read with a fixed result, recording
+// the traces, the queries and the ranges it was asked for.
+type recordingTraces struct {
+	Traces
+
+	ids     []processor.TraceID
+	queries []string
+	ranges  []processor.TimeRange
+}
+
+func (rt *recordingTraces) Trace(_ context.Context, id processor.TraceID) (*processor.Trace, error) {
+	rt.ids = append(rt.ids, id)
+
+	return &processor.Trace{
+		ID:    id,
+		Start: _testCacheFrom,
+		Spans: []processor.Span{{ID: "a", Offset: 1<<62 + 1, Duration: -1}},
+	}, nil
+}
+
+func (rt *recordingTraces) SearchTraces(_ context.Context, q string, tr processor.TimeRange) (*processor.TracesResult, error) {
+	rt.queries = append(rt.queries, q)
+	rt.ranges = append(rt.ranges, tr)
+
+	return &processor.TracesResult{Traces: []processor.TraceSummary{{ID: "a", Start: _testCacheFrom}}, HasMore: true}, nil
+}
+
 // stubCache returns a cache keeping answers in a map that starts as kept.
 // Reads fail with getErr and writes with setErr when they are set.
 func stubCache(kept map[string][]byte, getErr, setErr error) *queryCacheMock {
@@ -515,6 +542,60 @@ func Test_cachedLogs_LogFieldValues(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, []processor.TimeRange{tr.AlignTo(_cacheGrid), tr.AlignTo(_cacheGrid), tr.AlignTo(_cacheGrid)}, inner.ranges)
+}
+
+func Test_cachedTraces_Trace(t *testing.T) {
+	t.Parallel()
+
+	inner := &recordingTraces{}
+
+	m, _ := prepCacheManager(t, stubCache(nil, nil, nil))
+	ct := cachedTraces{Traces: inner, m: m, ds: DataSource{ID: xid.New()}}
+
+	fresh, err := ct.Trace(t.Context(), "a")
+	require.NoError(t, err)
+
+	kept, err := ct.Trace(t.Context(), "a")
+	require.NoError(t, err)
+	assert.Equal(t, fresh, kept)
+
+	// another trace is another answer.
+	other, err := ct.Trace(t.Context(), "b")
+	require.NoError(t, err)
+	assert.Equal(t, processor.TraceID("b"), other.ID)
+	assert.Equal(t, []processor.TraceID{"a", "b"}, inner.ids)
+}
+
+func Test_cachedTraces_SearchTraces(t *testing.T) {
+	t.Parallel()
+
+	inner := &recordingTraces{}
+
+	m, _ := prepCacheManager(t, stubCache(nil, nil, nil))
+	ct := cachedTraces{Traces: inner, m: m, ds: DataSource{ID: xid.New()}}
+
+	// the source is asked for this window, also off the grid.
+	tr := processor.TimeRange{From: _testCacheFrom.Add(time.Second), To: _testCacheFrom.Add(time.Hour)}
+
+	fresh, err := ct.SearchTraces(t.Context(), "{}", tr)
+	require.NoError(t, err)
+
+	kept, err := ct.SearchTraces(t.Context(), "{}", tr)
+	require.NoError(t, err)
+	assert.Equal(t, fresh, kept)
+
+	// another query is another answer, and so is another window.
+	_, err = ct.SearchTraces(t.Context(), "{ status = error }", tr)
+	require.NoError(t, err)
+
+	// a part of a second asks for the whole one.
+	later := processor.TimeRange{From: tr.From, To: tr.To.Add(time.Second)}
+
+	_, err = ct.SearchTraces(t.Context(), "{}", processor.TimeRange{From: tr.From, To: tr.To.Add(time.Millisecond)})
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"{}", "{ status = error }", "{}"}, inner.queries)
+	assert.Equal(t, []processor.TimeRange{tr, tr, later}, inner.ranges)
 }
 
 func Test_cachedQuery(t *testing.T) {

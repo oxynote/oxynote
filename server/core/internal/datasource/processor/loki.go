@@ -15,7 +15,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/oxynote/oxynote/server/core/internal/datasource/credentials"
 	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/prometheus/common/model"
 )
@@ -92,25 +91,9 @@ func (l *Loki) TestConnection(ctx context.Context) (ConnectionStatus, error) {
 	ctx, cancel := context.WithTimeout(ctx, _queryTimeout)
 	defer cancel()
 
-	client, err := l.authClient()
-	if err != nil {
-		if errors.Is(err, credentials.ErrInvalidCACertificate) {
-			return ConnectionStatusInvalidCACertificate, nil
-		}
-
-		return "", err
-	}
-
-	status, body, err := l.doRequest(ctx, client, http.MethodGet, _lokiBuildInfoPath, nil, nil)
-	if err != nil {
-		return ConnectionStatusUnreachable, nil
-	}
-
-	switch {
-	case status == http.StatusUnauthorized || status == http.StatusForbidden:
-		return ConnectionStatusUnauthorized, nil
-	case status != http.StatusOK:
-		return ConnectionStatusUnreachable, nil
+	body, cs, err := l.testRequest(ctx, _lokiBuildInfoPath, nil)
+	if err != nil || cs != ConnectionStatusSuccess {
+		return cs, err
 	}
 
 	var info struct {
@@ -164,10 +147,10 @@ func (l *Loki) LogsVolume(ctx context.Context, q string, tr TimeRange) (*QueryRe
 	)
 
 	params := url.Values{
-		"query": {expr},
-		"start": {strconv.FormatInt(time.Unix(buckets.First+stepSeconds, 0).UnixNano(), 10)},
-		"end":   {strconv.FormatInt(time.Unix(buckets.Last+stepSeconds, 0).UnixNano(), 10)},
-		"step":  {strconv.FormatInt(stepSeconds, 10)},
+		"query":     {expr},
+		_startParam: {strconv.FormatInt(time.Unix(buckets.First+stepSeconds, 0).UnixNano(), 10)},
+		_endParam:   {strconv.FormatInt(time.Unix(buckets.Last+stepSeconds, 0).UnixNano(), 10)},
+		"step":      {strconv.FormatInt(stepSeconds, 10)},
 	}
 
 	res, err := l.fetchJSON[lokiQueryResponse](ctx, _lokiQueryRangePath, params, nil)
@@ -285,8 +268,8 @@ func (l *Loki) fetchLines(q string) LogsFetcher {
 
 		params := url.Values{
 			"query":     {q},
-			"start":     {strconv.FormatInt(from.UnixNano(), 10)},
-			"end":       {strconv.FormatInt(end.UnixNano(), 10)},
+			_startParam: {strconv.FormatInt(from.UnixNano(), 10)},
+			_endParam:   {strconv.FormatInt(end.UnixNano(), 10)},
 			"limit":     {strconv.Itoa(limit)},
 			"direction": {direction},
 		}
@@ -511,8 +494,8 @@ func LokiStreamSelector(q string) string {
 // the window and, when given, the query.
 func createLokiWindowParams(q string, tr TimeRange) url.Values {
 	params := url.Values{
-		"start": {strconv.FormatInt(tr.From.UnixNano(), 10)},
-		"end":   {strconv.FormatInt(tr.To.UnixNano(), 10)},
+		_startParam: {strconv.FormatInt(tr.From.UnixNano(), 10)},
+		_endParam:   {strconv.FormatInt(tr.To.UnixNano(), 10)},
 	}
 
 	if q != "" {
@@ -526,5 +509,9 @@ func createLokiWindowParams(q string, tr TimeRange) url.Values {
 // escaped for. A string is in double quotes or backticks, and a comment
 // starts with #, // or /*.
 func LogQLStrings(q string) []variable.String {
-	return variable.EscapedStrings(q, `"`, true, bareWord)
+	return variable.EscapedStrings(q, `"`, []string{
+		"#",
+		"//",
+		"/*",
+	}, bareWord)
 }

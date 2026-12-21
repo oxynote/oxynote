@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -20,7 +19,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/guregu/null/v5"
-	"github.com/oxynote/oxynote/server/core/internal/datasource/credentials"
 	"github.com/oxynote/oxynote/server/core/internal/variable"
 )
 
@@ -185,25 +183,9 @@ func (vl *VictoriaLogs) TestConnection(ctx context.Context) (ConnectionStatus, e
 	ctx, cancel := context.WithTimeout(ctx, _queryTimeout)
 	defer cancel()
 
-	client, err := vl.authClient()
-	if err != nil {
-		if errors.Is(err, credentials.ErrInvalidCACertificate) {
-			return ConnectionStatusInvalidCACertificate, nil
-		}
-
-		return "", err
-	}
-
-	status, body, err := vl.doRequest(ctx, client, http.MethodGet, _victoriaLogsBuildinfoPath, nil, nil)
-	if err != nil {
-		return ConnectionStatusUnreachable, nil
-	}
-
-	switch {
-	case status == http.StatusUnauthorized || status == http.StatusForbidden:
-		return ConnectionStatusUnauthorized, nil
-	case status != http.StatusOK:
-		return ConnectionStatusUnreachable, nil
+	body, cs, err := vl.testRequest(ctx, _victoriaLogsBuildinfoPath, nil)
+	if err != nil || cs != ConnectionStatusSuccess {
+		return cs, err
 	}
 
 	var res struct {
@@ -783,9 +765,9 @@ func createVictoriaLogsLevelPipes() string {
 // to the window and to q, every log when q is empty. The end is exclusive.
 func createVictoriaLogsWindowParams(q string, tr TimeRange) url.Values {
 	return url.Values{
-		"query": {cmp.Or(q, _victoriaLogsMatchAll)},
-		"start": {tr.From.UTC().Format(time.RFC3339Nano)},
-		"end":   {tr.To.UTC().Format(time.RFC3339Nano)},
+		"query":     {cmp.Or(q, _victoriaLogsMatchAll)},
+		_startParam: {tr.From.UTC().Format(time.RFC3339Nano)},
+		_endParam:   {tr.To.UTC().Format(time.RFC3339Nano)},
 	}
 }
 
@@ -793,7 +775,7 @@ func createVictoriaLogsWindowParams(q string, tr TimeRange) url.Values {
 // escaped for. A token is quoted in double quotes, single quotes or
 // backticks. Outside of them a value has to be one word.
 func LogsQLStrings(q string) []variable.String {
-	parts := variable.EscapedStrings(q, `"'`, false, func(q string, at int) variable.String {
+	parts := variable.EscapedStrings(q, `"'`, []string{"#"}, func(q string, at int) variable.String {
 		from, to := wordAround(q, at, func(i int) bool {
 			return isWordByte(q[i]) || q[i] >= utf8.RuneSelf || q[i] == '$' || q[i] == '.'
 		})
