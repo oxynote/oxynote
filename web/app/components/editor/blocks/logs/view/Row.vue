@@ -32,15 +32,9 @@ const time = computed(() =>
 	formatLogTime(props.log.time, props.timestampFormat, d),
 )
 const summary = computed(() => summarizeLog(props.log, props.dialect))
-<<<<<<< HEAD
 const terms = computed(() => props.dialect.searchTerms(props.search))
 const searching = computed(() => terms.value.length > 0)
 // the search runs on the line only. So only the message and the fields
-=======
-const searching = computed(() => props.search.trim().length > 0)
-
-// Loki's search runs on the line only, so only the message and the fields
->>>>>>> ec0e4880 (fix(web): search all stored fields in VictoriaLogs)
 // taken from the line can match. While a search is on, the other parts
 // fade and a tooltip says why. VictoriaLogs searches every stored field's
 // value, so there the fields and labels are searched too (values only,
@@ -112,7 +106,7 @@ const groups = computed(() =>
 								<HighlightedText
 									:text="key"
 									:terms="group.searchKeys ? terms : []"
-					/>
+								/>
 							</span>
 							<span class="text-muted-foreground/70">
 								{{ KEY_VALUE_SEPARATOR }}

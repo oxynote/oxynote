@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { computed } from "vue"
 import FieldTable from "./FieldTable.vue"
 import type { LineFormat, LogDialect, LogFilter } from "../dialect"
 import {
@@ -21,12 +22,16 @@ const emit = defineEmits<{
 
 const { t } = useI18n({ useScope: "global" })
 
+const terms = computed(() =>
+	props.search ? props.dialect.searchTerms(props.search) : [],
+)
+
 const sections = computed<
 	{
 		heading: string
 		description: string
 		entries: FieldRow[]
-		search?: string
+		terms: string[]
 		highlightKeys?: boolean
 	}[]
 >(() => [
@@ -39,13 +44,13 @@ const sections = computed<
 			value: value,
 			filter: { key: key, value: value, indexed: false },
 		})),
-		search: props.dialect.indexesAllFields ? props.search : undefined,
+		terms: props.dialect.indexesAllFields ? terms.value : [],
 	},
 	{
 		heading: t("editor.logs.view.content-heading"),
 		description: t("editor.logs.view.content-description"),
 		entries: extractedFields(props.log, props.dialect).map(extractedRow),
-		search: props.search,
+		terms: terms.value,
 		highlightKeys: true,
 	},
 ])
@@ -59,6 +64,7 @@ function originSection() {
 			value: value,
 			filter: { key: key, value: value, indexed: true },
 		})),
+		terms: props.dialect.indexesAllFields ? terms.value : [],
 	}
 }
 
@@ -181,7 +187,7 @@ function extractedRow(field: ExtractedField): FieldRow {
 			</div>
 			<FieldTable
 				:entries="section.entries"
-				:search="section.search"
+				:terms="section.terms"
 				:highlight-keys="section.highlightKeys"
 				@filter="(filter) => emit('filter', filter)"
 			/>

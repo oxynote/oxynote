@@ -154,6 +154,7 @@ function searchMatcher(term: string): string {
 		.slice(1, -1)
 		.replace(REGEX_SPECIAL, "\\$&")
 		.replaceAll("<", "(?:<|\\\\u003c)")
+		.replaceAll("'", "(?:'|\\\\u0027)")
 
 	return `${SEARCH_FIELD}:~${quote(`(?i)${JSON_VALUE_PREFIX}${jsonTerm}`)}`
 }

@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { computed } from "vue"
 import DisabledHint from "./DisabledHint.vue"
 import type { LogFilter } from "../dialect"
 import type { FieldRow } from "../rows"
@@ -6,9 +7,12 @@ import HighlightedText from "./HighlightedText.vue"
 
 const props = defineProps<{
 	entries: FieldRow[]
-	search?: string
+	terms?: readonly string[]
 	highlightKeys?: boolean
 }>()
+
+const terms = computed<string[]>(() => (props.terms ? [...props.terms] : []))
+
 const emit = defineEmits<{
 	(e: "filter", filter: LogFilter): void
 }>()
@@ -40,14 +44,14 @@ function filter(row: FieldRow, exclude: boolean) {
 				<span class="truncate">
 					<HighlightedText
 						:text="row.key"
-						:search="props.highlightKeys ? (props.search ?? '') : ''"
+						:terms="props.highlightKeys ? terms : []"
 					/>
 				</span>
 			</div>
 			<div
 				class="min-w-0 flex-1 truncate px-2.5 text-2sm text-foreground tabular-nums"
 			>
-				<HighlightedText :text="row.value" :search="props.search ?? ''" />
+				<HighlightedText :text="row.value" :terms="terms" />
 			</div>
 			<component
 				:is="row.filter ? 'div' : DisabledHint"

@@ -124,7 +124,7 @@ describe("<FieldTable>", () => {
 					filter: { key: "status", value: "trace_ok", indexed: false },
 				},
 			],
-			search: "trace",
+			terms: ["trace"],
 			highlightKeys: true,
 		})
 
@@ -155,7 +155,7 @@ describe("<FieldTable>", () => {
 					filter: { key: "trace_id", value: "trace_val", indexed: false },
 				},
 			],
-			search: "trace",
+			terms: ["trace"],
 		})
 
 		const cells = wrapper.get(".divide-y > div").findAll(".truncate")
@@ -169,7 +169,7 @@ describe("<FieldTable>", () => {
 
 function mountTable(props: {
 	entries: FieldRow[]
-	search?: string
+	terms?: readonly string[]
 	highlightKeys?: boolean
 }) {
 	return mountUnderTooltipProvider(FieldTable, { props })

@@ -153,7 +153,10 @@ export function displayValue(value: string): string {
 
 // highlightParts splits text around every case-insensitive occurrence of
 // any of the terms. Where two terms match at one place, the longer wins.
-export function highlightParts(text: string, terms: string[]): TextPart[] {
+export function highlightParts(
+	text: string,
+	terms: readonly string[],
+): TextPart[] {
 	const lowered = terms.map((t) => t.trim().toLowerCase()).filter(Boolean)
 	if (!lowered.length) {
 		return [{ text: text, match: false }]
