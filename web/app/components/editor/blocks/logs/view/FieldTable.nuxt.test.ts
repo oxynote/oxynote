@@ -165,6 +165,27 @@ describe("<FieldTable>", () => {
 		expect(keyCell?.findAll("mark").length ?? 0).toBe(0)
 		expect(valueCell?.findAll("mark").length ?? 0).toBeGreaterThan(0)
 	})
+
+	it("keeps original offsets when highlighting keys and values", async ({
+		expect,
+	}) => {
+		const wrapper = await mountTable({
+			entries: [
+				{
+					key: "İabc",
+					value: "İabc",
+					filter: { key: "İabc", value: "İabc", indexed: false },
+				},
+			],
+			terms: ["abc"],
+			highlightKeys: true,
+		})
+
+		const cells = wrapper.get(".divide-y > div").findAll(".truncate")
+
+		expect(cells[0]?.find("mark").text()).toBe("abc")
+		expect(cells[1]?.find("mark").text()).toBe("abc")
+	})
 })
 
 function mountTable(props: {
