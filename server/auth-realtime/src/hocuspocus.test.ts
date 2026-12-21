@@ -212,6 +212,15 @@ describe("resolveBranchId", () => {
 		).rejects.toThrow("no default branch found for document doc1")
 	})
 
+	it("throws when the document has no branches", async ({ expect }) => {
+		const core = stubCore()
+		core.fetchBranches.mockResolvedValue([])
+
+		await expect(
+			resolveBranchId(core, "doc1", "default"),
+		).rejects.toThrow("document doc1 has no branches")
+	})
+
 	it("propagates a failed branch lookup", async ({ expect }) => {
 		const failure = new Error("core unreachable")
 		const core = stubCore()
@@ -2135,11 +2144,45 @@ describe("createDocumentHooks", () => {
 			).toHaveBeenCalledTimes(0)
 		})
 
-		it("warns the connected editors when the branch cannot be resolved", async ({
+		// a deleted document takes its branches with it, so core lists
+		// none instead of answering 404
+		it("stops without an error when the document was deleted", async ({
 			expect,
 		}) => {
 			const core = stubCore()
 			core.fetchBranches.mockResolvedValue([])
+			const hooks = hooksWith(core)
+			const document = seededDocument()
+
+			await expect(
+				hooks.onStoreDocument({
+					documentName: "doc1-default",
+					document,
+				}),
+			).resolves.toBeUndefined()
+
+			expect.soft(core.fetchBranches).toHaveBeenCalledWith(
+				"doc1",
+			)
+			expect.soft(
+				core.storeBranchContent,
+			).toHaveBeenCalledTimes(0)
+			expect.soft(
+				document.broadcastStateless,
+			).toHaveBeenCalledTimes(0)
+		})
+
+		it("warns the connected editors when the branch cannot be resolved", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			core.fetchBranches.mockResolvedValue([
+				{
+					branchId: "branch-2",
+					default: false,
+					protected: false,
+				},
+			])
 			const hooks = hooksWith(core)
 			const document = seededDocument()
 

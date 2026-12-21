@@ -176,6 +176,10 @@ export function parseDocumentName(documentName: string): {
 	}
 }
 
+// DocumentGoneError means core lists no branches for the document. Every
+// document has at least one, so the document was deleted.
+class DocumentGoneError extends Error {}
+
 // resolveBranchId resolves a branchIdentifier to a concrete branch ID.
 // When the identifier is "default", it fetches the document's branches and
 // returns the one flagged as the default.
@@ -189,8 +193,13 @@ export async function resolveBranchId(
 	}
 
 	const branches = await core.fetchBranches(documentId)
-	const defaultBranch = branches.find((b) => b.default)
+	if (branches.length === 0) {
+		throw new DocumentGoneError(
+			`document ${documentId} has no branches`,
+		)
+	}
 
+	const defaultBranch = branches.find((b) => b.default)
 	if (!defaultBranch) {
 		throw new Error(
 			`no default branch found for document ${documentId}`,
@@ -835,13 +844,15 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 			try {
 				await persist
 			} catch (err) {
-				// core answers 404 once the branch is gone, so nothing
-				// can store it again. The store stops without an error.
-				// Then hocuspocus unloads the document instead of
+				// core answers 404 once the branch is gone, and lists no
+				// branches once the document is gone. Either way nothing
+				// can store it again, so the store stops without an
+				// error. Then hocuspocus unloads the document instead of
 				// keeping it for a client that reconnects.
 				if (
-					isAxiosError(err) &&
-					err.response?.status === 404
+					err instanceof DocumentGoneError ||
+					(isAxiosError(err) &&
+						err.response?.status === 404)
 				) {
 					return
 				}
