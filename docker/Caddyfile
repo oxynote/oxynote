@@ -23,6 +23,7 @@
 	}
 
 	header -Server
+	encode zstd gzip
 }
 
 :8080 {
