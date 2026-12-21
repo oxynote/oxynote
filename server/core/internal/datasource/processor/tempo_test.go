@@ -846,6 +846,8 @@ func Test_traceQLField(t *testing.T) {
 		"Plain name":      {Scope: "span", Name: "http.request.header.x-request-id", Result: "span.http.request.header.x-request-id"},
 		"Name with space": {Scope: "resource", Name: "a b", Result: `resource."a b"`},
 		"Name with quote": {Scope: "span", Name: "a\"\\\tž", Result: "span.\"a\\\"\\\\\tž\""},
+		"Name with slash": {Scope: "span", Name: "app.kubernetes.io/name", Result: "span.app.kubernetes.io/name"},
+		"Name with //":    {Scope: "span", Name: "path//id", Result: `span."path//id"`},
 		"Empty name":      {Scope: "span", Result: `span.""`},
 	}
 
@@ -872,6 +874,7 @@ func Test_TraceQLStrings(t *testing.T) {
 		"Value in double quotes":      {Query: `{ span.a = "$v" }`, Result: `{ span.a = "a\"b'c\\d\ne" }`},
 		"Value in backticks":          {Query: "{ span.a =~ `$v` }", Result: "{ span.a =~ `" + values["v"] + "` }"},
 		"Hash inside a name":          {Query: `{ span.issue#id = "$v" }`, Result: `{ span.issue#id = "a\"b'c\\d\ne" }`},
+		"Quoted name with //":         {Query: `{ span."path//id" = "$code" }`, Result: `{ span."path//id" = "500" }`},
 		"Value in a comment":          {Query: "{ } // $two\n", Result: "{ } //  \n"},
 		"Value after a block comment": {Query: `{ /* 5" */ span.a = "$v" }`, Result: `{ /* 5" */ span.a = "a\"b'c\\d\ne" }`},
 		"Expression in a number":      {Query: `{ span.code = $two }`, Err: assert.AnError},

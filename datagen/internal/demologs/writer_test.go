@@ -10,6 +10,7 @@ import (
 
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // fakeStore is a store in memory.
@@ -19,6 +20,9 @@ type fakeStore struct {
 
 	// failEmpty and failIngest are how many calls fail before one succeeds.
 	failEmpty, failIngest int
+
+	// failAfter is how many calls of Ingest succeed before those fail.
+	failAfter int
 
 	// down is a period in which no log can be written.
 	down [2]time.Time
@@ -43,7 +47,8 @@ func (f *fakeStore) IsEmpty(context.Context) (bool, error) {
 func (f *fakeStore) Ingest(_ context.Context, logs []Log) error {
 	f.calls++
 
-	if now := time.Now(); f.calls <= f.failIngest || (now.After(f.down[0]) && now.Before(f.down[1])) {
+	failed := f.calls > f.failAfter && f.calls <= f.failAfter+f.failIngest
+	if now := time.Now(); failed || (now.After(f.down[0]) && now.Before(f.down[1])) {
 		return assert.AnError
 	}
 
@@ -172,11 +177,19 @@ func Test_Writer_write(t *testing.T) {
 
 	cc := map[string]struct {
 		Store *fakeStore
-		Err   error
+
+		// Written is how many logs a failed write leaves in the store.
+		Written int
+		Err     error
 	}{
 		"Error returned by Store.Ingest": {
 			Store: &fakeStore{failIngest: _attempts},
 			Err:   assert.AnError,
+		},
+		"Error returned by Store.Ingest after the first batch": {
+			Store:   &fakeStore{failAfter: 1, failIngest: _attempts},
+			Written: _batchSize,
+			Err:     assert.AnError,
 		},
 		"Short outage": {
 			Store: &fakeStore{failIngest: 1},
@@ -191,14 +204,25 @@ func Test_Writer_write(t *testing.T) {
 			t.Parallel()
 
 			synctest.Test(t, func(t *testing.T) {
-				err := NewWriter(slog.New(slog.DiscardHandler), c.Store).write(t.Context(), from, to)
+				w := NewWriter(slog.New(slog.DiscardHandler), c.Store)
+
+				written, err := w.write(t.Context(), from, to)
 				testutil.AssertEqualError(t, c.Err, err)
 
+				want := Between(from, to)
+
 				if err != nil {
+					assert.Len(t, c.Store.logs, c.Written)
+
+					// writing the rest repeats and skips nothing.
+					_, err = w.write(t.Context(), written, to)
+					require.NoError(t, err)
+					assert.Equal(t, want, c.Store.logs)
+
 					return
 				}
 
-				want := Between(from, to)
+				assert.Equal(t, to, written)
 				assert.Equal(t, want, c.Store.logs)
 				assert.Equal(t, c.Store.failIngest+len(slices.Collect(slices.Chunk(want, _batchSize))), c.Store.calls)
 			})

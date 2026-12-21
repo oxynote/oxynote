@@ -665,7 +665,8 @@ func traceQLField(scope, name string) string {
 	switch {
 	case scope == _tempoIntrinsicScope:
 		return name
-	case _traceQLNamePattern.MatchString(name):
+	// TraceQLStrings takes a // without quotes for a comment.
+	case _traceQLNamePattern.MatchString(name) && !strings.Contains(name, "//"):
 		return scope + "." + name
 	default:
 		return scope + `."` + _traceQLNameEscaper.Replace(name) + `"`

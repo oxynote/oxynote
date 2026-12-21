@@ -62,7 +62,7 @@ func (w *Writer) Run(ctx context.Context) error {
 
 		// NOTE: a partial history is still a working demo, so the new logs
 		// keep coming after a failed backfill.
-		if err := w.write(ctx, written.AddDate(0, 0, -_backfillDays), written); err != nil {
+		if _, err := w.write(ctx, written.AddDate(0, 0, -_backfillDays), written); err != nil {
 			w.log.Error("cannot backfill demo logs", slog.String("error", err.Error()))
 		} else {
 			w.log.Info("backfill complete")
@@ -73,15 +73,13 @@ func (w *Writer) Run(ctx context.Context) error {
 		_interval,
 		0,
 		func(ctx context.Context) {
-			now := timeutil.Now()
+			var err error
 
-			// a failed period is written again on the next run.
-			if err := w.write(ctx, written, now); err != nil {
+			// the next run continues after the last log that was written.
+			written, err = w.write(ctx, written, timeutil.Now())
+			if err != nil {
 				w.log.Error("cannot write demo logs", slog.String("error", err.Error()))
-				return
 			}
-
-			written = now
 		},
 		nil,
 		false,
@@ -107,18 +105,21 @@ func (w *Writer) awaitStore(ctx context.Context) (bool, error) {
 }
 
 // write writes the logs of a period in batches, and retries each one so
-// that a short outage leaves no gap.
-func (w *Writer) write(ctx context.Context, from, to time.Time) error {
+// that a short outage leaves no gap. It returns the time up to which the
+// logs are written.
+func (w *Writer) write(ctx context.Context, from, to time.Time) (time.Time, error) {
 	for batch := range slices.Chunk(Between(from, to), _batchSize) {
 		err := w.retry(ctx, func() error {
 			return w.store.Ingest(ctx, batch)
 		})
 		if err != nil {
-			return err
+			return from, err
 		}
+
+		from = batch[len(batch)-1].Time.Add(1)
 	}
 
-	return nil
+	return to, nil
 }
 
 // retry runs f until it succeeds, its attempts run out or ctx is done.
