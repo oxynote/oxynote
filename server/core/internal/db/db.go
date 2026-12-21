@@ -41,16 +41,16 @@ var _migrations embed.FS
 
 const (
 	// _maxIdleConnections is the maximum number of idle connections to the database.
-	_maxIdleConnections = 10
+	_maxIdleConnections = 25
 
 	// _connMaxIdleTime is the maximum amount of time a connection may be idle.
-	_connMaxIdleTime = 5 * time.Second
+	_connMaxIdleTime = 5 * time.Minute
 
 	// _maxOpenConnections is the maximum number of open connections to the database.
-	_maxOpenConnections = 100
+	_maxOpenConnections = 25
 
 	// _connMaxLifetime is the maximum amount of time a connection may be reused.
-	_connMaxLifetime = 2 * time.Minute
+	_connMaxLifetime = 30 * time.Minute
 
 	// _slowQueryThreshold is the query duration above which the hooks
 	// report a slow query.
