@@ -51,6 +51,11 @@ const (
 	// _openSearchMaxLevels caps the levels the volume counts per bucket.
 	_openSearchMaxLevels = 100
 
+	// _openSearchMaxParents caps the parents looked up for a field. An index
+	// maps at most 20 levels by default. Without a cap, the names of a long
+	// dotted field add up to gigabytes.
+	_openSearchMaxParents = 20
+
 	// _openSearchQuery names the query in a request body.
 	_openSearchQuery = "query"
 
@@ -220,7 +225,9 @@ func (o *OpenSearch) TestConnection(ctx context.Context) (ConnectionStatus, erro
 		return o.connectionStatus(ctx, fmt.Errorf("%w: %w", ErrInvalidConfiguration, err)), nil
 	}
 
-	if _, err := o.search[struct{}](ctx, map[string]any{"size": 0, "track_total_hits": false}); err != nil {
+	// a search that left out a shard or a cluster passes here. The logs
+	// query then fails with the reason, which no status can name.
+	if _, err := o.postJSON[struct{}](ctx, _openSearchSearchPath, nil, map[string]any{"size": 0, "track_total_hits": false}); err != nil {
 		return o.connectionStatus(ctx, err), nil
 	}
 
@@ -516,13 +523,8 @@ func (o *OpenSearch) aggregatableField(ctx context.Context, tr TimeRange, fields
 
 	for _, f := range fields {
 		names = append(names, f+_openSearchKeywordSuffix)
-
 		// the parents are asked for too, so a flattened one can be found.
-		for i := range len(f) {
-			if f[i] == '.' {
-				names = append(names, f[:i])
-			}
-		}
+		names = append(names, openSearchParents(f)...)
 	}
 
 	caps, err := o.fieldCaps(ctx, &tr, names...)
@@ -739,17 +741,31 @@ func (fc openSearchFieldCaps) checkTimeField(field string) error {
 // index maps as flattened, so the key can be counted per value. Field caps
 // list such a key only on Elasticsearch 7.
 func (fc openSearchFieldCaps) isFlattenedKey(field string) bool {
-	for i := range len(field) {
-		if field[i] != '.' {
-			continue
-		}
-
-		if types := fc.Fields[field[:i]]; len(types) == 1 && types["flattened"] != nil && types.isAggregatable() {
+	for _, p := range openSearchParents(field) {
+		if types := fc.Fields[p]; len(types) == 1 && types["flattened"] != nil && types.isAggregatable() {
 			return true
 		}
 	}
 
 	return false
+}
+
+// openSearchParents returns the dotted parents of a field, the outermost
+// first, up to _openSearchMaxParents of them.
+func openSearchParents(field string) []string {
+	var parents []string
+
+	for i := range len(field) {
+		if len(parents) == _openSearchMaxParents {
+			break
+		}
+
+		if field[i] == '.' {
+			parents = append(parents, field[:i])
+		}
+	}
+
+	return parents
 }
 
 // openSearchSource is a log as it was sent.

@@ -432,6 +432,20 @@ func Test_OpenSearch_TestConnection(t *testing.T) {
 			Result: ConnectionStatusUnreachable,
 			Logged: "cannot connect to data source",
 		},
+		"Search that skipped a cluster": {
+			Handler: openSearchHandler(map[string]openSearchAnswer{
+				"_field_caps": {Status: http.StatusOK, Body: caps},
+				"_search":     {Status: http.StatusOK, Body: openSearchTestdata(t, "elasticsearch/clusters-skipped.json")},
+			}),
+			Result: ConnectionStatusSuccess,
+		},
+		"Search that failed on some shards": {
+			Handler: openSearchHandler(map[string]openSearchAnswer{
+				"_field_caps": {Status: http.StatusOK, Body: caps},
+				"_search":     {Status: http.StatusOK, Body: `{"_shards":{"failed":1},"_clusters":{"partial":1}}`},
+			}),
+			Result: ConnectionStatusSuccess,
+		},
 		"Successful connection with an API token": {
 			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Header.Get("Authorization") != "ApiKey "+_testToken {
@@ -1789,6 +1803,36 @@ func Test_openSearchFieldCaps_isFlattenedKey(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, c.Result, caps.isFlattenedKey(c.Field))
+		})
+	}
+}
+
+func Test_openSearchParents(t *testing.T) {
+	t.Parallel()
+
+	capped := make([]string, 0, _openSearchMaxParents)
+
+	for i := range _openSearchMaxParents {
+		capped = append(capped, "a"+strings.Repeat(".a", i))
+	}
+
+	cc := map[string]struct {
+		Field  string
+		Result []string
+	}{
+		"No parent":       {Field: "level"},
+		"Several parents": {Field: "labels.k8s.pod", Result: []string{"labels", "labels.k8s"}},
+		"More parents than an index maps": {
+			Field:  strings.Repeat("a.", 1000) + "x",
+			Result: capped,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, openSearchParents(c.Field))
 		})
 	}
 }
