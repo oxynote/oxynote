@@ -334,6 +334,7 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 				capabilities, ok := result["capabilities"].(map[string]any)
 				require.True(t, ok)
 				assert.Equal(t, map[string]any{}, capabilities["resources"])
+				assert.Equal(t, map[string]any{}, capabilities["tools"])
 			},
 			SessionCalls: 1,
 			ToolSetCalls: 1,
@@ -411,6 +412,33 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 			SessionCalls: 1,
 			ToolSetCalls: 1,
 		},
+		// the server announces no list changes, so the stream ends at once.
+		"Successful subscription to list changes": {
+			Session: stubSession(t, []string{ScopeDocumentRead}),
+			Header: http.Header{
+				"Content-Type":         {"application/json"},
+				"Accept":               {"application/json, text/event-stream"},
+				"Authorization":        {"Bearer tok"},
+				"Mcp-Protocol-Version": {"2026-07-28"},
+				"Mcp-Method":           {"subscriptions/listen"},
+			},
+			Body: `{"jsonrpc":"2.0","id":1,"method":"subscriptions/listen","params":{"notifications":{"toolsListChanged":true,"resourcesListChanged":true},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"test","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}`,
+			Code: http.StatusOK,
+			Check: func(t *testing.T, rec *httptest.ResponseRecorder) {
+				t.Helper()
+
+				payload := ssePayload(t, rec.Body.String())
+				require.NotNil(t, payload)
+
+				params, ok := payload["params"].(map[string]any)
+				require.True(t, ok, "payload: %v", payload)
+				assert.Equal(t, map[string]any{}, params["notifications"])
+
+				assert.Contains(t, rec.Body.String(), `"result":`)
+			},
+			SessionCalls: 1,
+			ToolSetCalls: 1,
+		},
 		// the template is registered on every request and lists without
 		// the document tree.
 		"Successful resource template list": {
@@ -463,7 +491,8 @@ func Test_Handler_ServeHTTP(t *testing.T) {
 				return c.Session(r)
 			}, man, db)
 
-			ctx, cancel := context.WithCancel(t.Context())
+			// a stream that stays open fails its case instead of hanging.
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 
 			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "http://test.com/", strings.NewReader(c.Body))
 			maps.Copy(req.Header, c.Header)
