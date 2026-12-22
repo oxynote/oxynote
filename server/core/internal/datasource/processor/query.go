@@ -14,7 +14,7 @@ import (
 
 // ErrInvalidChartType is returned when a chart type is not one the
 // processors draw.
-var ErrInvalidChartType = errutil.New(http.StatusBadRequest, "chart_type.invalid", "Invalid chart type. Must be one of: line, bar, gauge.")
+var ErrInvalidChartType = errutil.New(http.StatusBadRequest, "chart_type.invalid", fmt.Sprintf("invalid chart type, must be %s, %s or %s", ChartTypeLine, ChartTypeBar, ChartTypeGauge))
 
 // _quantity is the pattern of a number with units, such as 1h30m or 10KB,
 // or of a macro that stands for one. Units that LogQL and MetricsQL do not
