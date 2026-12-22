@@ -171,6 +171,11 @@ describe("<oauth-consent>", { concurrent: false }, () => {
 			input: "cursor://anysphere.cursor-mcp/oauth/callback",
 			expected: "cursor://anysphere.cursor-mcp",
 		},
+		{
+			name: "a desktop app without a host",
+			input: "com.example.app:/callback",
+			expected: "com.example.app:/callback",
+		},
 	])(
 		"shows where the access goes for $name",
 		async ({ input, expected }, { expect }) => {

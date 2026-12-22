@@ -283,10 +283,12 @@ test.describe("access", () => {
 			clientId,
 			revoked.refresh_token ?? "",
 		)
-		// the control: the refresh token works until the client is revoked
 		expect(refreshed.ok()).toBe(true)
 
+		// the control: the refreshed token works until the client is revoked
 		const latest = (await refreshed.json()) as MCPTokens
+		const before = await connectMCPClient(latest.access_token)
+		await before.close()
 
 		await visit(page, home)
 		const settings = await openSettings(page, workspace.name)

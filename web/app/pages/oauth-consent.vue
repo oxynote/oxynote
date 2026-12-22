@@ -52,9 +52,10 @@ const redirectAddress = computed(() => {
 		return null
 	}
 
-	const { protocol, host } = new URL(uri)
+	const { protocol, host, href } = new URL(uri)
 
-	return `${protocol}//${host}`
+	// an app's own scheme can have no host, as in "com.example.app:/callback".
+	return host ? `${protocol}//${host}` : href
 })
 
 function scopeLabel(scope: string) {
