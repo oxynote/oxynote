@@ -189,6 +189,8 @@ func decodeMetricAttrs(text string, stored document.Block) (document.Attributes,
 
 	if len(typed.Queries) == 0 {
 		attrs[document.AttrQueries] = defaultMetricQueries()
+	} else {
+		defaultQueryLegendFormats(attrs)
 	}
 
 	colors := append(tagCore.ColorNames(), storedMetricColors(stored)...)
@@ -204,6 +206,24 @@ func decodeMetricAttrs(text string, stored document.Block) (document.Attributes,
 	}
 
 	return attrs, nil
+}
+
+func defaultQueryLegendFormats(attrs document.Attributes) {
+	queries, ok := attrs[document.AttrQueries].([]any)
+	if !ok {
+		return
+	}
+
+	for _, raw := range queries {
+		q, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+
+		if _, exists := q["legendFormat"]; !exists || q["legendFormat"] == nil {
+			q["legendFormat"] = ""
+		}
+	}
 }
 
 // defaultMetricQueries returns the queries a metric gets when it has

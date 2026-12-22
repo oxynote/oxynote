@@ -222,11 +222,11 @@ function extractVisualizationData(
 
 function nameFromMetric(
 	type: GenericQueryChartType,
-	legendLabelFormat: string, // contains template variables (e.g. {{instance}})
+	legendLabelFormat: string | undefined, // contains template variables (e.g. {{instance}})
 	orderedLegendLabelFn: (type: GenericQueryChartType) => string,
 	labels: Record<string, string>,
 ) {
-	const name = legendLabelFormat.replace(
+	const name = (legendLabelFormat ?? "").replace(
 		new RegExp(`\\{\\{(${LEGEND_LABEL_NAME.source})\\}\\}`, "g"),
 		(_match: string, variable: string) => {
 			return labels[variable] ?? ""
