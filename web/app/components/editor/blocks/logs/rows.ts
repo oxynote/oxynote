@@ -197,7 +197,7 @@ export function highlightParts(
 			if (to > from && from >= 0 && to <= text.length) {
 				spans.push([from, to])
 			}
-			fromIndex = matchIndex + Math.max(term.length, 1)
+			fromIndex = matchIndex + 1
 		}
 	}
 
