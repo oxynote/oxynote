@@ -748,7 +748,7 @@ func assistantModels(ctx context.Context, log *slog.Logger) (
 	case provider.StatusActiveButWeak:
 		log.Warn("assistant model is weaker than recommended", slog.String("model", opts.Model))
 	case provider.StatusInactiveTooWeak:
-		log.Warn("assistant model is too weak to run the assistant", slog.String("model", opts.Model))
+		log.Warn("assistant model is not supported", slog.String("model", opts.Model))
 	}
 
 	if !status.Active() {
