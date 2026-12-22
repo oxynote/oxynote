@@ -170,14 +170,18 @@ export function highlightParts(
 	for (const character of text) {
 		const end = offset + character.length
 		const loweredChar = character.toLowerCase()
-		for (let j = 0; j < loweredChar.length; j++) {
+		for (const loweredCharacter of loweredChar) {
 			originalFrom.push(offset)
 			originalTo.push(end)
+			if (loweredCharacter.length === 2) {
+				originalFrom.push(offset)
+				originalTo.push(end)
+			}
 		}
 		offset = end
 	}
 
-	const spans: Array<[number, number]> = []
+	const spans: [number, number][] = []
 	const hasAlignedMap = lowerText.length === originalFrom.length
 
 	for (const term of loweredTerms) {
@@ -206,11 +210,10 @@ export function highlightParts(
 	}
 
 	spans.sort((a, b) => (a[0] !== b[0] ? a[0] - b[0] : a[1] - b[1]))
-	const merged: Array<[number, number]> = [spans[0]!]
-	for (let i = 1; i < spans.length; i++) {
-		const [start, end] = spans[i]!
-		const prev = merged[merged.length - 1]!
-		if (start <= prev[1]) {
+	const merged: [number, number][] = []
+	for (const [start, end] of spans) {
+		const prev = merged.at(-1)
+		if (prev && start <= prev[1]) {
 			prev[1] = Math.max(prev[1], end)
 		} else {
 			merged.push([start, end])
