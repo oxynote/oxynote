@@ -112,10 +112,10 @@ async function decide(accept: boolean) {
 
 <template>
 	<main
-		class="flex h-dvh min-h-120 min-w-dvw items-center justify-center bg-background text-foreground"
+		class="flex h-dvh min-h-120 min-w-dvw overflow-y-auto bg-background text-foreground"
 	>
 		<div
-			class="flex w-full max-w-md flex-col gap-5 rounded-md border bg-muted/50 p-6"
+			class="m-auto flex w-full max-w-md flex-col gap-5 rounded-md border bg-muted/50 p-6"
 		>
 			<div class="flex flex-col gap-1.5">
 				<i18n-t
