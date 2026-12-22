@@ -233,32 +233,6 @@ export function highlightParts(
 	return parts
 }
 
-// firstMatch picks the earliest of the terms' next matches, and the
-// longest term among those that match there
-function firstMatch(
-	terms: string[],
-	next: number[],
-): { from: number; to: number } | null {
-	let best: { from: number; to: number } | null = null
-
-	for (const [i, term] of terms.entries()) {
-		const from = next[i] ?? -1
-		if (from < 0) {
-			continue
-		}
-
-		if (
-			!best ||
-			from < best.from ||
-			(from === best.from && from + term.length > best.to)
-		) {
-			best = { from, to: from + term.length }
-		}
-	}
-
-	return best
-}
-
 // mergeQueryLogs interleaves the logs each query loaded, in the order
 // they were read: newest first or oldest first. A query with logs left
 // past its loaded ones may still hold logs that belong before another
