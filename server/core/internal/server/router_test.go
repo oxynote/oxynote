@@ -285,13 +285,15 @@ func Test_Server_router(t *testing.T) {
 }
 
 // The branch operations auth-realtime forwards need an editor on the
-// document, the same as every other write.
+// document, the same as every other write. The launcher reads the
+// capabilities at boot, so they need no session.
 func Test_Server_internalRouter(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
 		Gate gate
 	}{
+		"GET /capabilities":                                  {Gate: _gateNone},
 		"PUT /documents/{documentId}/merge":                  {Gate: _gateDocumentEditor},
 		"POST /documents/{documentId}/branches":              {Gate: _gateDocumentEditor},
 		"PUT /documents/{documentId}/branches/{branchId}":    {Gate: _gateDocumentEditor},
@@ -309,6 +311,7 @@ func Test_Server_internalRouter(t *testing.T) {
 
 // All available gate constants.
 const (
+	_gateNone              gate = "none"
 	_gateMember            gate = "member"
 	_gateMemberLists       gate = "member-lists"
 	_gateOwner             gate = "owner"
@@ -383,6 +386,15 @@ func assertGate(t *testing.T, prefix, route string, g gate) {
 		assert.NotEqual(t, http.StatusForbidden, rec.Code, "%s as a member", route)
 		assert.NotEqual(t, http.StatusNotFound, rec.Code, "%s as a member", route)
 		assert.Len(t, db.FetchAccessIndexCalls(), 1, "%s lists every document", route)
+
+	case _gateNone:
+		// no session can be read here, so only an open route answers.
+		srv := stubRoleServer(t, stubCallerDB(member))
+		srv.opts.Auth.BetterAuthURL = "http://auth.test/unavailable"
+
+		rec := httptest.NewRecorder()
+		srv.httpRouter().ServeHTTP(rec, httptest.NewRequest(method, "http://test.com"+path, http.NoBody))
+		assert.Equal(t, http.StatusOK, rec.Code, "%s without a session", route)
 
 	case _gateOwner:
 		refuse(member, http.StatusForbidden, forbidden)

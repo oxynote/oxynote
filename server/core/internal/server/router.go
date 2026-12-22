@@ -152,6 +152,7 @@ func (s *Server) internalRouter() chi.Router {
 	r := chi.NewRouter()
 
 	r.Get("/version", s.fetchVersion)
+	r.Get("/capabilities", s.fetchCapabilities)
 	r.Mount("/debug", middleware.Profiler())
 	r.Handle("/metrics", promhttp.InstrumentMetricHandler(
 		s.fc, promhttp.HandlerFor(s.fc, promhttp.HandlerOpts{CoalesceGather: true}),

@@ -9,8 +9,8 @@ import (
 
 // _modelsJSON is the embedded per-provider model list: every supported
 // model id with its status, and the default model, per provider. The
-// OpenRouter entries mirror the vendors' own ids behind their vendor
-// prefix.
+// OpenRouter entries are the vendors' own ids behind a vendor prefix.
+// Only some of the vendors' models are listed there.
 //
 //go:embed models/models.json
 var _modelsJSON []byte
@@ -51,7 +51,7 @@ func (s Status) Active() bool {
 // modelList describes one provider's entry in the embedded model list.
 type modelList struct {
 	// Default specifies the model used when the operator does not set
-	// one: the provider's strongest supported model.
+	// one.
 	Default string `json:"default"`
 
 	// Models groups the supported model ids by the status running the

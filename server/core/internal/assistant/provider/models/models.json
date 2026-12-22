@@ -3,13 +3,18 @@
 		"default": "claude-opus-5-5",
 		"models": {
 			"active": [
+				"claude-fable-5-2",
 				"claude-fable-5-1",
 				"claude-fable-5",
+				"claude-opus-5-6",
 				"claude-opus-5-5",
 				"claude-opus-5",
+				"claude-opus-4-8",
+				"claude-opus-4-7",
 				"claude-opus-4-6"
 			],
 			"active-but-weak": [
+				"claude-sonnet-5-6",
 				"claude-sonnet-5-5",
 				"claude-sonnet-5",
 				"claude-sonnet-4-6"
@@ -17,25 +22,27 @@
 		}
 	},
 	"openai": {
-		"default": "gpt-5.1",
+		"default": "gpt-5.4",
 		"models": {
 			"active": [
+				"gpt-5.4",
+				"gpt-5.2",
 				"gpt-5.1",
 				"gpt-5"
 			],
 			"active-but-weak": [
+				"gpt-5.4-mini",
 				"gpt-5-mini"
 			]
 		}
 	},
 	"google": {
-		"default": "gemini-2.5-pro",
+		"default": "gemini-3.8-flash",
 		"models": {
-			"active": [
-				"gemini-3-pro-preview",
-				"gemini-2.5-pro"
-			],
 			"active-but-weak": [
+				"gemini-3.8-flash",
+				"gemini-3-pro-preview",
+				"gemini-2.5-pro",
 				"gemini-2.5-flash"
 			]
 		}
@@ -57,18 +64,20 @@
 				"anthropic/claude-fable-5",
 				"anthropic/claude-opus-5.5",
 				"anthropic/claude-opus-5",
+				"anthropic/claude-opus-4.8",
+				"anthropic/claude-opus-4.7",
 				"anthropic/claude-opus-4.6",
+				"openai/gpt-5.4",
+				"openai/gpt-5.2",
 				"openai/gpt-5.1",
-				"openai/gpt-5",
-				"google/gemini-3-pro-preview",
-				"google/gemini-2.5-pro"
+				"openai/gpt-5"
 			],
 			"active-but-weak": [
 				"anthropic/claude-sonnet-5.5",
 				"anthropic/claude-sonnet-5",
 				"anthropic/claude-sonnet-4.6",
-				"openai/gpt-5-mini",
-				"google/gemini-2.5-flash"
+				"openai/gpt-5.4-mini",
+				"openai/gpt-5-mini"
 			]
 		}
 	}

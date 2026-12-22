@@ -52,6 +52,7 @@ import { restore } from "./restore.js"
 import { ensureSecrets } from "./secrets.js"
 import { createCrashReporter } from "./sentry.js"
 import { finishRestore, stagingDir } from "./staging.js"
+import { featureSummary, type AssistantCapability } from "./summary.js"
 import {
 	createSupervisor,
 	type ChildSpec,
@@ -203,17 +204,22 @@ async function shutdown(supervisor: Supervisor, code: number): Promise<void> {
 	process.exit(code)
 }
 
-function logEnabledFeatures(config: Config): void {
-	const state = (enabled: boolean) => (enabled ? "on" : "off")
+// the summary is only a log line, so a failed request must not stop the boot.
+async function fetchAssistantCapability(): Promise<
+	AssistantCapability | undefined
+> {
+	try {
+		const res = await fetch(`${coreUrl}/api/x/capabilities`, {
+			signal: AbortSignal.timeout(2_000),
+		})
+		const { aiAssistant } = (await res.json()) as {
+			aiAssistant?: AssistantCapability
+		}
 
-	log.info(
-		`database ${config.databaseDsn === undefined ? "embedded" : "external"}, ` +
-			`email ${state(config.smtp !== undefined)}, ` +
-			`github app ${state(config.githubApp !== undefined)}, ` +
-			`slack app ${state(config.slackApp !== undefined)}, ` +
-			`ai assistant ${state((config.aiAssistant.PROVIDER ?? "") !== "")}, ` +
-			`change detection ${state(config.changeDetection !== undefined)}`,
-	)
+		return aiAssistant
+	} catch {
+		return undefined
+	}
 }
 
 function externalDatabase(config: Config): Connection | undefined {
@@ -520,7 +526,7 @@ async function main(): Promise<void> {
 	}
 
 	log.info(`oxynote is up at ${config.publicOrigin}`)
-	logEnabledFeatures(config)
+	log.info(featureSummary(config, await fetchAssistantCapability()))
 }
 
 function message(err: unknown): string {

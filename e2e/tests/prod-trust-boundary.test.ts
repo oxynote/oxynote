@@ -31,6 +31,11 @@ import {
 // the raw path of an /api/x endpoint, as it would arrive at the front door.
 const CORE_INTERNAL_ENDPOINTS = [
 	{ name: "the version report", method: "GET", path: "/core/api/x/version" },
+	{
+		name: "the capabilities report",
+		method: "GET",
+		path: "/core/api/x/capabilities",
+	},
 	{ name: "the metrics scrape", method: "GET", path: "/core/api/x/metrics" },
 	{
 		name: "the pprof index",
