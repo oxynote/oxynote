@@ -25,8 +25,8 @@ OXYNOTE_AI_ASSISTANT_MODEL=claude-opus-4-6
 OXYNOTE_AI_ASSISTANT_API_KEY=sk-...
 ```
 
-The model line is optional. Leave it out and Oxynote picks the provider's
-strongest supported model.
+The model line is optional. Leave it out and Oxynote uses the provider's
+default model from the table below.
 
 Want to switch providers later? Change the variables and restart the
 container. That is all it takes.
@@ -43,8 +43,8 @@ Oxynote is not tied to one vendor. Five providers are supported:
 | Provider | Credentials | Default model |
 | --- | --- | --- |
 | `anthropic` | an API key, AWS Bedrock or Google Vertex | `claude-opus-5-5` |
-| `openai` | an API key | `gpt-5.1` |
-| `google` | an API key | `gemini-2.5-pro` |
+| `openai` | an API key | `gpt-5.4` |
+| `google` | an API key | `gemini-3.8-flash` |
 | `ollama` | none, but `OXYNOTE_AI_ASSISTANT_BASE_URL` must point to your server | `llama3.3:70b` |
 | `openrouter` | an API key | `anthropic/claude-opus-5.5` |
 
@@ -64,11 +64,18 @@ So Oxynote checks your model at boot and puts it in one of three groups:
 
 | Provider | Full strength | Runs with a warning |
 | --- | --- | --- |
-| `anthropic` | `claude-fable-5-1`, `claude-fable-5`, `claude-opus-5-5`, `claude-opus-5`, `claude-opus-4-6` | `claude-sonnet-5-5`, `claude-sonnet-5`, `claude-sonnet-4-6` |
-| `openai` | `gpt-5.1`, `gpt-5` | `gpt-5-mini` |
-| `google` | `gemini-3-pro-preview`, `gemini-2.5-pro` | `gemini-2.5-flash` |
+| `anthropic` | `claude-fable-5-2`, `claude-fable-5-1`, `claude-fable-5`, `claude-opus-5-6`, `claude-opus-5-5`, `claude-opus-5`, `claude-opus-4-8`, `claude-opus-4-7`, `claude-opus-4-6` | `claude-sonnet-5-6`, `claude-sonnet-5-5`, `claude-sonnet-5`, `claude-sonnet-4-6` |
+| `openai` | `gpt-5.4`, `gpt-5.2`, `gpt-5.1`, `gpt-5` | `gpt-5.4-mini`, `gpt-5-mini` |
+| `google` | none | `gemini-3.8-flash`, `gemini-3-pro-preview`, `gemini-2.5-pro`, `gemini-2.5-flash` |
 | `ollama` | none | `llama3.3:70b`, `qwen3:32b` |
-| `openrouter` | the full-strength models above, with a vendor prefix | the warning models above, with a vendor prefix |
+| `openrouter` | `anthropic/claude-fable-5.1`, `anthropic/claude-fable-5`, `anthropic/claude-opus-5.5`, `anthropic/claude-opus-5`, `anthropic/claude-opus-4.8`, `anthropic/claude-opus-4.7`, `anthropic/claude-opus-4.6`, `openai/gpt-5.4`, `openai/gpt-5.2`, `openai/gpt-5.1`, `openai/gpt-5` | `anthropic/claude-sonnet-5.5`, `anthropic/claude-sonnet-5`, `anthropic/claude-sonnet-4.6`, `openai/gpt-5.4-mini`, `openai/gpt-5-mini` |
+
+OpenAI's own API no longer serves `gpt-5` and `gpt-5-mini`. Use them only
+through Azure or a compatible server that still does.
+
+`claude-opus-5-6` and the `claude-fable-5` models need 30-day data
+retention on your Anthropic account. On Google Vertex, turn on data sharing
+first.
 
 On OpenRouter, a model ID looks like `anthropic/claude-opus-5.5` or
 `openai/gpt-5`. OpenRouter writes Claude versions with a dot, not a dash.
