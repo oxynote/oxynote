@@ -75,7 +75,8 @@ one bundle).
   `OXYNOTE_AUTH_REALTIME_LOG_LEVEL`, records matching core's slog output),
   better-auth's and hocuspocus's own logging included. `createLogger` takes
   its destination; `Logger` is a four-method interface so tests hand over
-  `vi.fn()`s. Nothing logs an address or a port.
+  `vi.fn()`s. Nothing logs an address or a port, except the error message
+  of a crash.
 
 ## Environment
 
