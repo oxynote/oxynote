@@ -1,4 +1,6 @@
+import { format } from "node:util"
 import * as Sentry from "@sentry/node"
+import type { Logger } from "./logging.js"
 
 // runs work whose failure the caller must still see, reporting the error on
 // its way out. The frameworks this service hands callbacks to swallow the
@@ -24,4 +26,25 @@ export async function bestEffort(run: () => unknown): Promise<void> {
 	} catch (err) {
 		Sentry.captureException(err)
 	}
+}
+
+// logs an error nothing caught and waits until sentry has sent it. Sentry
+// captures such an error itself, but it does not wait for the report when
+// the process has a handler of its own.
+export async function reportCrash(err: unknown, log: Logger): Promise<void> {
+	log.error(
+		{ stack: err instanceof Error ? err.stack : undefined },
+		crashMessage(err),
+	)
+
+	await bestEffort(() => Sentry.close(2_000))
+}
+
+// a connection that failed on several addresses has no message of its own.
+function crashMessage(err: unknown): string {
+	if (err instanceof AggregateError && err.message === "") {
+		return err.errors.map(crashMessage).join(", ")
+	}
+
+	return err instanceof Error ? err.message : format(err)
 }

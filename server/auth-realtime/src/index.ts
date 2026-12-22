@@ -15,15 +15,32 @@ import { createHocuspocus } from "./hocuspocus.js"
 import { createLogger, LoggedError } from "./logging.js"
 import { requireClientOrigin } from "./origins.js"
 import { createRoutes } from "./routes.js"
-import { bestEffort } from "./reporting.js"
+import { bestEffort, reportCrash } from "./reporting.js"
 import { format } from "node:util"
 
 // the composition root: the only module that reads the environment, opens
 // connections, or listens. Everything below it is a factory taking what it
 // needs, which is what makes the rest of the service testable without a
 // database, a redis, or a port.
+const stdout = destination(1)
+
+// the environment sets the log level, but reading it can fail too. So
+// this handler comes first and has a logger of its own.
+const crashLog = createLogger("ERROR", stdout)
+let crashing = false
+
+process.on("uncaughtException", (err) => {
+	// more errors can follow while the first one is being reported.
+	if (crashing) {
+		return
+	}
+
+	crashing = true
+	void reportCrash(err, crashLog).finally(() => process.exit(1))
+})
+
 const env = loadEnv(process.env)
-const log = createLogger(env.logLevel, destination(1))
+const log = createLogger(env.logLevel, stdout)
 
 // hocuspocus reports some failures through the console alone.
 console.error = (...args) => {

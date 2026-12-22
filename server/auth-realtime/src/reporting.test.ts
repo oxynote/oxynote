@@ -1,12 +1,16 @@
+import { setImmediate } from "node:timers/promises"
 import { beforeEach, describe, it, vi } from "vitest"
 import * as Sentry from "@sentry/node"
-import { bestEffort, reported } from "./reporting.js"
+import { bestEffort, reportCrash, reported } from "./reporting.js"
+import { stubLog } from "./test-helpers.js"
 
 vi.mock("@sentry/node", () => ({
 	captureException: vi.fn(),
+	close: vi.fn(),
 }))
 
 const captureException = vi.mocked(Sentry.captureException)
+const close = vi.mocked(Sentry.close)
 
 // the sentry module mock is a per-file singleton, so call-count assertions
 // on it cannot be isolated across interleaving tests. vitest 4's
@@ -105,5 +109,89 @@ describe("bestEffort", { concurrent: false }, () => {
 
 		await expect(bestEffort(effect)).resolves.toBeUndefined()
 		expect(captureException).toHaveBeenCalledTimes(0)
+	})
+})
+
+const crashCases: { name: string; input: unknown; expected: string }[] = [
+	{
+		name: "an error's message",
+		input: new Error("getaddrinfo ENOTFOUND valkey"),
+		expected: "getaddrinfo ENOTFOUND valkey",
+	},
+	{
+		name: "every address a connection failed on",
+		input: new AggregateError([
+			new Error("connect ECONNREFUSED ::1:6379"),
+			new Error("connect ECONNREFUSED 127.0.0.1:6379"),
+		]),
+		expected: "connect ECONNREFUSED ::1:6379, connect ECONNREFUSED 127.0.0.1:6379",
+	},
+	{
+		name: "the message of an error that groups others",
+		input: new AggregateError([new Error("a")], "all failed"),
+		expected: "all failed",
+	},
+	{
+		name: "a thrown value that is not an Error",
+		input: { code: 7 },
+		expected: "{ code: 7 }",
+	},
+]
+
+describe("reportCrash", { concurrent: false }, () => {
+	beforeEach(() => {
+		captureException.mockClear()
+		close.mockReset()
+		close.mockResolvedValue(true)
+	})
+
+	it.for(crashCases)(
+		"logs $name as one record",
+		async ({ input, expected }, { expect }) => {
+			const log = stubLog()
+			await reportCrash(input, log)
+
+			expect(log.error).toHaveBeenCalledTimes(1)
+			expect(log.error).toHaveBeenCalledWith(
+				{
+					stack:
+						input instanceof Error
+							? input.stack
+							: undefined,
+				},
+				expected,
+			)
+		},
+	)
+
+	// sentry's own handler has captured the error by then
+	it("gives sentry two seconds and does not capture again", async ({
+		expect,
+	}) => {
+		await reportCrash(new Error("boom"), stubLog())
+
+		expect(close).toHaveBeenCalledTimes(1)
+		expect(close).toHaveBeenCalledWith(2_000)
+		expect(captureException).toHaveBeenCalledTimes(0)
+	})
+
+	it("resolves only after the report is sent", async ({ expect }) => {
+		let sent = false
+		close.mockImplementation(async () => {
+			await setImmediate()
+			sent = true
+			return true
+		})
+		await reportCrash(new Error("boom"), stubLog())
+
+		expect(sent).toBe(true)
+	})
+
+	it("resolves when the reports cannot be sent", async ({ expect }) => {
+		close.mockRejectedValue(new Error("sentry unreachable"))
+
+		await expect(
+			reportCrash(new Error("boom"), stubLog()),
+		).resolves.toBeUndefined()
 	})
 })
