@@ -6,6 +6,7 @@ import {
 	createAuth,
 	createOrganizationHooks,
 	createSecondaryStorage,
+	deleteRevokedClientTokens,
 	electronCallbackOverride,
 	localSignOut,
 	invitationLink,
@@ -1084,6 +1085,63 @@ describe("checkSignUpAllowed", () => {
 	})
 })
 
+describe("deleteRevokedClientTokens", () => {
+	const revocation = {
+		path: "/oauth2/delete-consent",
+		body: { id: "consent-1" },
+	}
+	const signedIn = () => Promise.resolve({ id: "u1", email: "a@b.c" })
+
+	it("deletes the refresh tokens behind the user's consent", async ({
+		expect,
+	}) => {
+		const store = stubStore()
+		await deleteRevokedClientTokens(store, revocation, signedIn)
+
+		expect(store.deleteOAuthRefreshTokens.mock.calls).toEqual([
+			["consent-1", "u1"],
+		])
+	})
+
+	it.for([
+		{
+			name: "another request",
+			input: { ...revocation, path: "/oauth2/consent" },
+		},
+		{
+			name: "a revocation that names no consent",
+			input: { ...revocation, body: {} },
+		},
+	])("deletes nothing on $name", async ({ input }, { expect }) => {
+		const store = stubStore()
+		await deleteRevokedClientTokens(store, input, signedIn)
+
+		expect(store.deleteOAuthRefreshTokens).not.toHaveBeenCalled()
+	})
+
+	it("deletes nothing for a signed-out caller", async ({ expect }) => {
+		const store = stubStore()
+		await deleteRevokedClientTokens(store, revocation, () =>
+			Promise.resolve(undefined),
+		)
+
+		expect(store.deleteOAuthRefreshTokens).not.toHaveBeenCalled()
+	})
+
+	// the consent has to survive, so the user can try again
+	it("stops the revocation when the tokens cannot be deleted", async ({
+		expect,
+	}) => {
+		const failure = new Error("connection terminated")
+		const store = stubStore()
+		store.deleteOAuthRefreshTokens.mockRejectedValue(failure)
+
+		await expect(
+			deleteRevokedClientTokens(store, revocation, signedIn),
+		).rejects.toBe(failure)
+	})
+})
+
 describe("refuseLastMemberOrOwnerDeletion", () => {
 	const signedIn = () => Promise.resolve({ id: "u1", email: "a@b.c" })
 
@@ -1665,6 +1723,27 @@ describe("createAuth", () => {
 			).toBe(expected)
 		},
 	)
+
+	// many MCP clients register a loopback redirect and leave out
+	// application_type. The default would make them web clients, and those
+	// cannot use a loopback redirect.
+	it("infers the type of an MCP client that does not send one", ({
+		expect,
+	}) => {
+		const { auth } = buildAuth()
+		const provider = auth.options.plugins.find(
+			(p) => p.id === "oauth-provider",
+		) as unknown as {
+			options: {
+				clientRegistrationDefaultApplicationType: string
+			}
+		}
+
+		expect(
+			provider.options
+				.clientRegistrationDefaultApplicationType,
+		).toBe("infer")
+	})
 
 	// better-auth keeps at least one member holding the creator role, so
 	// the creator role is what protects the last owner.
@@ -2270,6 +2349,22 @@ describe("createAuth", () => {
 
 			expect(answer).toBeUndefined()
 			expect.soft(updateUser).not.toHaveBeenCalled()
+		})
+
+		it("deletes a client's refresh tokens when it is revoked", async ({
+			expect,
+		}) => {
+			const store = stubStore()
+			const { auth } = buildAuth({ store })
+			await auth.options.hooks.before({
+				path: "/oauth2/delete-consent",
+				body: { id: "consent-1" },
+				context: { session: { user: { id: "u1" } } },
+			} as never)
+
+			expect(
+				store.deleteOAuthRefreshTokens.mock.calls,
+			).toEqual([["consent-1", "u1"]])
 		})
 
 		it("signs out of this service only", async ({ expect }) => {

@@ -551,6 +551,31 @@ export async function checkSignUpAllowed(
 	})
 }
 
+// better-auth deletes only the consent when a user revokes a client. The
+// refresh tokens would work again once the user approves that client
+// again. They go first, so a failed revocation can be retried.
+export async function deleteRevokedClientTokens(
+	store: Store,
+	ctx: AuthRequestContext,
+	currentUser: () => Promise<SessionUser | undefined>,
+): Promise<void> {
+	const consentId = ctx.body?.id
+	if (
+		ctx.path !== "/oauth2/delete-consent" ||
+		typeof consentId !== "string"
+	) {
+		return
+	}
+
+	// the endpoint's own session check answers a caller without one.
+	const user = await currentUser()
+	if (!user) {
+		return
+	}
+
+	await reported(() => store.deleteOAuthRefreshTokens(consentId, user.id))
+}
+
 // an organization with other members keeps at least one owner, because
 // only an owner can manage them. A single-organization deployment also
 // keeps at least one member, because nobody can sign up to take over an
@@ -1115,6 +1140,11 @@ export function createAuth({
 							// token scopes.
 							allowDynamicClientRegistration: true,
 							allowUnauthenticatedClientRegistration: true,
+							// many clients leave out application_type. They
+							// would count as web clients, which cannot use a
+							// loopback redirect.
+							clientRegistrationDefaultApplicationType:
+								"infer",
 							customAccessTokenClaims:
 								({ user }) =>
 									organizationClaims(
@@ -1276,6 +1306,11 @@ export function createAuth({
 					env,
 					store,
 					ctx.path,
+					currentUser,
+				)
+				await deleteRevokedClientTokens(
+					store,
+					ctx,
 					currentUser,
 				)
 

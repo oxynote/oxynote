@@ -495,6 +495,11 @@ describe("mcpAvailable", () => {
 			expected: true,
 		},
 		{
+			name: "http on a localhost subdomain",
+			input: "http://notes.localhost:8080",
+			expected: true,
+		},
+		{
 			name: "http on a loopback IPv4",
 			input: "http://127.0.0.1:8080",
 			expected: true,
@@ -512,6 +517,11 @@ describe("mcpAvailable", () => {
 		{
 			name: "http on a domain",
 			input: "http://notes.example.com",
+			expected: false,
+		},
+		{
+			name: "http on a domain ending in the letters localhost",
+			input: "http://notlocalhost",
 			expected: false,
 		},
 	])("reports $expected for $name", ({ input, expected }, { expect }) => {

@@ -12,6 +12,7 @@ export interface Database {
 	organization_members: OrganizationMembersTable
 	organization_invitations: OrganizationInvitationsTable
 	oauth_consents: OAuthConsentsTable
+	oauth_refresh_tokens: OAuthRefreshTokensTable
 }
 
 export interface UsersTable {
@@ -43,6 +44,13 @@ export interface OrganizationInvitationsTable {
 }
 
 export interface OAuthConsentsTable {
+	id: string
+	client_id: string
+	fk_user_id: string
+	created_at: Date
+}
+
+export interface OAuthRefreshTokensTable {
 	client_id: string
 	fk_user_id: string
 }
@@ -60,7 +68,15 @@ export interface Store {
 	hasPendingInvitation(email: string): Promise<boolean>
 	credentialPasswordHash(email: string): Promise<string | null>
 	userOrganizationId(userId: string): Promise<string | null>
-	hasOAuthConsent(clientId: string, userId: string): Promise<boolean>
+	hasOAuthConsent(
+		clientId: string,
+		userId: string,
+		tokenIssuedAt: Date,
+	): Promise<boolean>
+	deleteOAuthRefreshTokens(
+		consentId: string,
+		userId: string,
+	): Promise<void>
 	memberRole(
 		userId: string,
 		organizationId: string,
@@ -159,15 +175,40 @@ export function createStore(db: Kysely<Database>): Store {
 			return res ? res.fk_organization_id : null
 		},
 
-		async hasOAuthConsent(clientId, userId) {
+		// a consent newer than the token does not count. The user revoked
+		// the client after the token was issued, then approved it again.
+		async hasOAuthConsent(clientId, userId, tokenIssuedAt) {
 			const res = await db
 				.selectFrom("oauth_consents")
 				.where("client_id", "=", clientId)
 				.where("fk_user_id", "=", userId)
+				.where("created_at", "<=", tokenIssuedAt)
 				.select("client_id")
 				.executeTakeFirst()
 
 			return res !== undefined
+		},
+
+		// deletes the refresh tokens the user's consent covers. Another
+		// user's consent matches nothing.
+		async deleteOAuthRefreshTokens(consentId, userId) {
+			await db
+				.deleteFrom("oauth_refresh_tokens")
+				.where("fk_user_id", "=", userId)
+				.where(
+					"client_id",
+					"in",
+					db
+						.selectFrom("oauth_consents")
+						.where("id", "=", consentId)
+						.where(
+							"fk_user_id",
+							"=",
+							userId,
+						)
+						.select("client_id"),
+				)
+				.execute()
 		},
 
 		// null when the user is not a member of the organization.

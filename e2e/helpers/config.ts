@@ -33,7 +33,5 @@ export const REALTIME_WS_URL = `ws://localhost:${PORTS.frontDoor}/auth-realtime/
 // where the authorization server sends the browser back with the code.
 // It is mailpit's origin: an address in the stack that is not the app
 // under test, answers, and leaves the query string alone — the only
-// things a redirect target has to do here. A loopback http address also
-// needs the client to register as native; a web client would have to
-// offer https.
+// things a redirect target has to do here.
 export const MCP_REDIRECT_URL = `http://127.0.0.1:${PORTS.mailpit}/`

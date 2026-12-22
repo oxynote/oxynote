@@ -1,7 +1,12 @@
 import { createHash, randomUUID } from "node:crypto"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
-import { expect, type APIRequestContext, type Page } from "@playwright/test"
+import {
+	expect,
+	type APIRequestContext,
+	type APIResponse,
+	type Page,
+} from "@playwright/test"
 import { BASE_URL, MCP_REDIRECT_URL } from "./config"
 import { t } from "./i18n"
 import { visit } from "./page"
@@ -18,6 +23,24 @@ interface AuthorizationServer {
 	registration_endpoint: string
 }
 
+export interface MCPTokens {
+	access_token: string
+	// absent unless the grant carries the offline_access scope.
+	refresh_token?: string
+}
+
+async function authorizationServer(
+	request: APIRequestContext,
+	origin: string,
+): Promise<AuthorizationServer> {
+	const metadata = await request.get(
+		`${origin}/.well-known/oauth-authorization-server`,
+	)
+	expect(metadata.ok()).toBe(true)
+
+	return (await metadata.json()) as AuthorizationServer
+}
+
 // authorizeMCPClient walks the whole flow a real MCP client walks:
 // discover the authorization server, register for a client id (RFC
 // 7591), send the signed-in user through the consent screen, and trade
@@ -30,20 +53,24 @@ export async function authorizeMCPClient(
 	scope = "documents:read",
 	origin = BASE_URL,
 ): Promise<string> {
-	const resource = mcpURL(origin)
-	const metadata = await request.get(
-		`${origin}/.well-known/oauth-authorization-server`,
-	)
-	expect(metadata.ok()).toBe(true)
+	const clientId = await registerMCPClient(request, origin)
+	const tokens = await grantMCPClient(page, request, clientId, scope, origin)
 
-	const server = (await metadata.json()) as AuthorizationServer
+	return tokens.access_token
+}
 
+// registerMCPClient returns the id of a new client. It leaves out
+// application_type, as many real clients do.
+export async function registerMCPClient(
+	request: APIRequestContext,
+	origin = BASE_URL,
+): Promise<string> {
+	const server = await authorizationServer(request, origin)
 	const registration = await request.post(server.registration_endpoint, {
 		data: {
 			client_name: `e2e-${randomUUID()}`,
-			application_type: "native",
 			redirect_uris: [MCP_REDIRECT_URL],
-			grant_types: ["authorization_code"],
+			grant_types: ["authorization_code", "refresh_token"],
 			response_types: ["code"],
 			token_endpoint_auth_method: "none",
 		},
@@ -52,12 +79,27 @@ export async function authorizeMCPClient(
 
 	const client = (await registration.json()) as { client_id: string }
 
+	return client.client_id
+}
+
+// grantMCPClient has the signed-in user approve the client and returns the
+// tokens it gets.
+export async function grantMCPClient(
+	page: Page,
+	request: APIRequestContext,
+	clientId: string,
+	scope: string,
+	origin = BASE_URL,
+): Promise<MCPTokens> {
+	const resource = mcpURL(origin)
+	const server = await authorizationServer(request, origin)
+
 	const verifier = `${randomUUID()}${randomUUID()}`
 	const challenge = createHash("sha256").update(verifier).digest("base64url")
 
 	const authorize = new URL(server.authorization_endpoint)
 	authorize.searchParams.set("response_type", "code")
-	authorize.searchParams.set("client_id", client.client_id)
+	authorize.searchParams.set("client_id", clientId)
 	authorize.searchParams.set("redirect_uri", MCP_REDIRECT_URL)
 	authorize.searchParams.set("scope", scope)
 	authorize.searchParams.set("code_challenge", challenge)
@@ -77,16 +119,33 @@ export async function authorizeMCPClient(
 			grant_type: "authorization_code",
 			code: code ?? "",
 			redirect_uri: MCP_REDIRECT_URL,
-			client_id: client.client_id,
+			client_id: clientId,
 			code_verifier: verifier,
 			resource,
 		},
 	})
 	expect(token.ok()).toBe(true)
 
-	const granted = (await token.json()) as { access_token: string }
+	return (await token.json()) as MCPTokens
+}
 
-	return granted.access_token
+// refreshMCPClient trades a refresh token the way a client does once its
+// access token expires.
+export async function refreshMCPClient(
+	request: APIRequestContext,
+	clientId: string,
+	refreshToken: string,
+): Promise<APIResponse> {
+	const server = await authorizationServer(request, BASE_URL)
+
+	return request.post(server.token_endpoint, {
+		form: {
+			grant_type: "refresh_token",
+			refresh_token: refreshToken,
+			client_id: clientId,
+			resource: mcpURL(BASE_URL),
+		},
+	})
 }
 
 // connectMCPClient points the official MCP client at core's surface with

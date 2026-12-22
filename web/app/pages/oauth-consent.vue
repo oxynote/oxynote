@@ -42,6 +42,22 @@ const requestedScopes = computed(() => {
 	return scope.split(" ").filter(Boolean)
 })
 
+// a client picks its own name, so the address is the only proof of who
+// gets the access. A custom scheme has the origin "null", so the address is
+// built from its parts. The server refuses the decision if the query was
+// changed.
+const redirectAddress = computed(() => {
+	const uri = route.query.redirect_uri
+	if (typeof uri !== "string" || !URL.canParse(uri)) {
+		return null
+	}
+
+	const { protocol, host, href } = new URL(uri)
+
+	// an app's own scheme can have no host, as in "com.example.app:/callback".
+	return host ? `${protocol}//${host}` : href
+})
+
 function scopeLabel(scope: string) {
 	switch (scope) {
 		case "documents:read":
@@ -96,10 +112,10 @@ async function decide(accept: boolean) {
 
 <template>
 	<main
-		class="flex h-dvh min-h-120 min-w-dvw items-center justify-center bg-background text-foreground"
+		class="flex h-dvh min-h-120 min-w-dvw overflow-y-auto bg-background text-foreground"
 	>
 		<div
-			class="flex w-full max-w-md flex-col gap-5 rounded-md border bg-muted/50 p-6"
+			class="m-auto flex w-full max-w-md flex-col gap-5 rounded-md border bg-muted/50 p-6"
 		>
 			<div class="flex flex-col gap-1.5">
 				<i18n-t
@@ -139,6 +155,20 @@ async function decide(accept: boolean) {
 					</li>
 				</ul>
 			</div>
+
+			<i18n-t
+				v-if="redirectAddress"
+				scope="global"
+				keypath="oauth.consent.redirect"
+				tag="p"
+				class="text-2sm text-muted-foreground"
+			>
+				<template #address>
+					<span class="font-medium break-all text-foreground">
+						{{ redirectAddress }}
+					</span>
+				</template>
+			</i18n-t>
 
 			<div class="flex justify-end gap-2">
 				<ShadcnUiButton

@@ -704,14 +704,24 @@ export function createRoutes({
 				? payload.scope.split(" ").filter(Boolean)
 				: []
 
-		if (!userId || !clientId || !organizationId) {
+		if (
+			!userId ||
+			!clientId ||
+			!organizationId ||
+			payload.iat === undefined
+		) {
 			return c.json({ error: "invalid token" }, 401)
 		}
 
 		let member: boolean
 
 		try {
-			if (!(await store.hasOAuthConsent(clientId, userId))) {
+			const consented = await store.hasOAuthConsent(
+				clientId,
+				userId,
+				new Date(payload.iat * 1000),
+			)
+			if (!consented) {
 				return c.json({ error: "consent revoked" }, 401)
 			}
 
