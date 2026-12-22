@@ -42,6 +42,21 @@ const requestedScopes = computed(() => {
 	return scope.split(" ").filter(Boolean)
 })
 
+// a client picks its own name, so the address is the only proof of who
+// gets the access. A custom scheme has the origin "null", so the address is
+// built from its parts. The server refuses the decision if the query was
+// changed.
+const redirectAddress = computed(() => {
+	const uri = route.query.redirect_uri
+	if (typeof uri !== "string" || !URL.canParse(uri)) {
+		return null
+	}
+
+	const { protocol, host } = new URL(uri)
+
+	return `${protocol}//${host}`
+})
+
 function scopeLabel(scope: string) {
 	switch (scope) {
 		case "documents:read":
@@ -139,6 +154,20 @@ async function decide(accept: boolean) {
 					</li>
 				</ul>
 			</div>
+
+			<i18n-t
+				v-if="redirectAddress"
+				scope="global"
+				keypath="oauth.consent.redirect"
+				tag="p"
+				class="text-2sm text-muted-foreground"
+			>
+				<template #address>
+					<span class="font-medium break-all text-foreground">
+						{{ redirectAddress }}
+					</span>
+				</template>
+			</i18n-t>
 
 			<div class="flex justify-end gap-2">
 				<ShadcnUiButton

@@ -193,6 +193,7 @@ async function mcpToken(
 		.setSubject(claims.sub ?? "user-1")
 		.setIssuer(overrides.issuer ?? ENV.mcpTokenIssuer)
 		.setAudience(overrides.audience ?? ENV.mcpResource ?? "")
+		.setIssuedAt(claims.iat ?? 1_700_000_000)
 		.setExpirationTime("1h")
 		.sign(privateKey)
 }
@@ -1408,6 +1409,13 @@ describe("createRoutes", () => {
 				scopes: ["documents:read", "documents:write"],
 			})
 			expect(body).not.toHaveProperty("role")
+			expect.soft(store.hasOAuthConsent.mock.calls).toEqual([
+				[
+					"client-1",
+					"user-1",
+					new Date(1_700_000_000_000),
+				],
+			])
 			expect.soft(store.memberRole.mock.calls).toEqual([
 				["user-1", "org-1"],
 			])

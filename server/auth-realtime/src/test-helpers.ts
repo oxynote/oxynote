@@ -22,6 +22,7 @@ export function stubStore(): StubStore {
 		credentialPasswordHash: vi.fn().mockResolvedValue(null),
 		userOrganizationId: vi.fn().mockResolvedValue("org-1"),
 		hasOAuthConsent: vi.fn().mockResolvedValue(true),
+		deleteOAuthRefreshTokens: vi.fn().mockResolvedValue(undefined),
 		memberRole: vi.fn().mockResolvedValue("member"),
 	}
 }

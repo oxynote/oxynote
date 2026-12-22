@@ -155,6 +155,49 @@ describe("<oauth-consent>", { concurrent: false }, () => {
 		expect(wrapper.text()).not.toContain(t("oauth.consent.scopes-title"))
 	})
 
+	it.for([
+		{
+			name: "a website",
+			input: "https://claude.ai/api/mcp/auth_callback",
+			expected: "https://claude.ai",
+		},
+		{
+			name: "a program on this computer",
+			input: "http://127.0.0.1:53682/callback",
+			expected: "http://127.0.0.1:53682",
+		},
+		{
+			name: "a desktop app",
+			input: "cursor://anysphere.cursor-mcp/oauth/callback",
+			expected: "cursor://anysphere.cursor-mcp",
+		},
+	])(
+		"shows where the access goes for $name",
+		async ({ input, expected }, { expect }) => {
+			mockClientName("Claude Code")
+			const wrapper = await mountConsent(
+				`?client_id=client1&redirect_uri=${encodeURIComponent(input)}`,
+			)
+
+			expect(wrapper.text()).toContain(
+				t("oauth.consent.redirect", { address: expected }),
+			)
+		},
+	)
+
+	it.for([
+		{ name: "no address", input: "" },
+		{ name: "an unreadable address", input: "&redirect_uri=wibble" },
+	])("still offers the decision with $name", async ({ input }, { expect }) => {
+		mockClientName("Claude Code")
+		const wrapper = await mountConsent(`?client_id=client1${input}`)
+
+		expect(wrapper.text()).not.toContain("://")
+		expect(findButtonByText(wrapper, t("oauth.consent.deny")).exists()).toBe(
+			true,
+		)
+	})
+
 	it("sends the user on to the redirect the server answers with", async ({
 		expect,
 	}) => {

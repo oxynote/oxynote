@@ -121,7 +121,9 @@ export function mcpAvailable(publicOrigin: string): boolean {
 
 	return (
 		url.protocol === "https:" ||
-		/^(localhost|\[::1\]|127\.\d+\.\d+\.\d+)$/.test(url.hostname)
+		/^((.+\.)?localhost|\[::1\]|127\.\d+\.\d+\.\d+)$/.test(
+			url.hostname,
+		)
 	)
 }
 

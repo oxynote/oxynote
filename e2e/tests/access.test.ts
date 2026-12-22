@@ -20,6 +20,10 @@ import {
 	authorizeMCPClient,
 	connectMCPClient,
 	documentResourceURI,
+	grantMCPClient,
+	refreshMCPClient,
+	registerMCPClient,
+	type MCPTokens,
 } from "../helpers/mcp"
 import { visit } from "../helpers/page"
 import { documentAccepted } from "../helpers/realtime"
@@ -261,6 +265,49 @@ test.describe("access", () => {
 
 		await client.close()
 		await other.context.close()
+	})
+
+	test("keeps a revoked mcp client's old tokens dead after a new approval", async ({
+		page,
+		request,
+	}) => {
+		test.slow()
+
+		const { workspace } = await signUpWithWorkspace(page, request)
+		const home = page.url()
+		const scope = "documents:read offline_access"
+		const clientId = await registerMCPClient(request)
+		const revoked = await grantMCPClient(page, request, clientId, scope)
+		const refreshed = await refreshMCPClient(
+			request,
+			clientId,
+			revoked.refresh_token ?? "",
+		)
+		// the control: the refresh token works until the client is revoked
+		expect(refreshed.ok()).toBe(true)
+
+		const latest = (await refreshed.json()) as MCPTokens
+
+		await visit(page, home)
+		const settings = await openSettings(page, workspace.name)
+		await openSettingsPage(settings, t("settings.mcp.title"))
+		await settings
+			.getByRole("button", { name: t("settings.mcp.revoke") })
+			.click()
+		await expect(settings.getByText(t("settings.mcp.no-clients"))).toBeVisible()
+
+		const renewed = await grantMCPClient(page, request, clientId, scope)
+		const client = await connectMCPClient(renewed.access_token)
+		await client.close()
+
+		await expect(connectMCPClient(latest.access_token)).rejects.toThrow()
+		const refusal = await refreshMCPClient(
+			request,
+			clientId,
+			latest.refresh_token ?? "",
+		)
+		expect(refusal.status()).toBe(400)
+		expect(await refusal.json()).toMatchObject({ error: "invalid_grant" })
 	})
 
 	test("refuses to read another workspace's document over mcp", async ({

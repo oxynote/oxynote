@@ -10,17 +10,20 @@ function stubDb(row: unknown) {
 		select: vi.fn(() => chain),
 		where: vi.fn(() => chain),
 		innerJoin: vi.fn(() => chain),
+		execute: vi.fn().mockResolvedValue([]),
 		executeTakeFirst: vi.fn().mockResolvedValue(row),
 		executeTakeFirstOrThrow: vi.fn().mockResolvedValue(row),
 	}
 
 	const selectFrom = vi.fn(() => chain)
+	const deleteFrom = vi.fn(() => chain)
 	const db = {
 		selectFrom,
+		deleteFrom,
 		fn: { countAll: () => ({ as: (alias: string) => alias }) },
 	} as unknown as Kysely<Database>
 
-	return { store: createStore(db), chain, selectFrom }
+	return { store: createStore(db), chain, selectFrom, deleteFrom }
 }
 
 describe("createStore", () => {
@@ -256,7 +259,9 @@ describe("createStore", () => {
 	})
 
 	describe("hasOAuthConsent", () => {
-		it("matches the consent on both the client and the user", async ({
+		const issuedAt = new Date("2026-01-02T03:04:05Z")
+
+		it("matches a consent of the client and the user given before the token was issued", async ({
 			expect,
 		}) => {
 			const { store, chain, selectFrom } = stubDb({
@@ -267,6 +272,7 @@ describe("createStore", () => {
 				await store.hasOAuthConsent(
 					"client-1",
 					"user-1",
+					issuedAt,
 				),
 			).toBe(true)
 			expect(selectFrom).toHaveBeenCalledWith(
@@ -282,6 +288,11 @@ describe("createStore", () => {
 				"=",
 				"user-1",
 			)
+			expect(chain.where).toHaveBeenCalledWith(
+				"created_at",
+				"<=",
+				issuedAt,
+			)
 		})
 
 		// revoking a client deletes the row, which is what cuts off the
@@ -295,6 +306,7 @@ describe("createStore", () => {
 				await store.hasOAuthConsent(
 					"client-1",
 					"user-1",
+					issuedAt,
 				),
 			).toBe(false)
 		})
@@ -305,7 +317,51 @@ describe("createStore", () => {
 			chain.executeTakeFirst.mockRejectedValue(failure)
 
 			await expect(
-				store.hasOAuthConsent("client-1", "user-1"),
+				store.hasOAuthConsent(
+					"client-1",
+					"user-1",
+					issuedAt,
+				),
+			).rejects.toBe(failure)
+		})
+	})
+
+	describe("deleteOAuthRefreshTokens", () => {
+		it("deletes the user's tokens of the client the consent names", async ({
+			expect,
+		}) => {
+			const { store, chain, selectFrom, deleteFrom } =
+				stubDb(undefined)
+			await store.deleteOAuthRefreshTokens(
+				"consent-1",
+				"user-1",
+			)
+
+			expect(deleteFrom.mock.calls).toEqual([
+				["oauth_refresh_tokens"],
+			])
+			expect(selectFrom.mock.calls).toEqual([
+				["oauth_consents"],
+			])
+			expect(chain.where.mock.calls).toEqual([
+				["fk_user_id", "=", "user-1"],
+				["id", "=", "consent-1"],
+				["fk_user_id", "=", "user-1"],
+				["client_id", "in", chain],
+			])
+			expect(chain.execute).toHaveBeenCalledTimes(1)
+		})
+
+		it("propagates a failed query", async ({ expect }) => {
+			const failure = new Error("connection terminated")
+			const { store, chain } = stubDb(undefined)
+			chain.execute.mockRejectedValue(failure)
+
+			await expect(
+				store.deleteOAuthRefreshTokens(
+					"consent-1",
+					"user-1",
+				),
 			).rejects.toBe(failure)
 		})
 	})
