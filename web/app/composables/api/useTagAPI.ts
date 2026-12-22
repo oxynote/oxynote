@@ -20,6 +20,7 @@ export const TAG_QUERY_KEYS = {
 	// the prefix every tag query shares, for invalidating all of them at once
 	all: ["tags"] as const,
 	tree: ["tags", "tree"] as const,
+	branches: ["tags", "branch"] as const,
 	branch: (branchId: string) => ["tags", "branch", branchId] as const,
 }
 

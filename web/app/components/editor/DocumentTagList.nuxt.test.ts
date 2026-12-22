@@ -28,6 +28,7 @@ import {
 	WAIT_FOR_OPTIONS,
 } from "../test-helpers"
 import type WsState from "~/utils/websocket"
+import type { TopicMessage } from "~/utils/websocket"
 import { makeWsBranchTagsChangeTopic, PALETTE_COLORS } from "~/utils"
 
 vi.mock("vue-sonner", () => ({
@@ -180,9 +181,9 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 	// stubSocket stands in for the socket, handing back every handler a
 	// mount subscribes so a test can fire the server's message itself
 	function stubSocket() {
-		const handlers: ((payload: object) => void)[] = []
+		const handlers: ((message: TopicMessage) => void)[] = []
 		const subscribe = vi.fn(
-			(_topic: string, handler: (payload: object) => void) => {
+			(_topic: string, handler: (message: TopicMessage) => void) => {
 				handlers.push(handler)
 
 				return () => undefined
@@ -217,7 +218,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		}, WAIT_FOR_OPTIONS)
 		const before = calls.length
 		handlers.forEach((handler) => {
-			handler({ branchId: BRANCH_ID })
+			handler({ type: "event", payload: { branchId: BRANCH_ID } })
 		})
 		await vi.waitFor(() => {
 			expect(calls.length).toBeGreaterThan(before)
@@ -243,7 +244,7 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		}, WAIT_FOR_OPTIONS)
 		const before = calls.length
 		handlers.forEach((handler) => {
-			handler({ branchId: makeXid("other") })
+			handler({ type: "event", payload: { branchId: makeXid("other") } })
 		})
 		await settleMutations()
 
@@ -276,10 +277,37 @@ describe("<DocumentTagList>", { concurrent: false }, () => {
 		}, WAIT_FOR_OPTIONS)
 		const before = targetCalls.length
 		handlers.forEach((handler) => {
-			handler({ branchId: TARGET_ID })
+			handler({ type: "event", payload: { branchId: TARGET_ID } })
 		})
 		await vi.waitFor(() => {
 			expect(targetCalls.length).toBeGreaterThan(before)
+		}, WAIT_FOR_OPTIONS)
+	})
+
+	it("refetches the tags of both branches when events may have been missed", async ({
+		expect,
+	}) => {
+		mockEndpoint("GET", "/api/tags/tree", () => [
+			makeTag(TAG_A, "Production", "green"),
+		])
+		const calls = mockEndpoint("GET", BRANCH_TAGS_URL, () => [TAG_A])
+		const targetCalls = mockEndpoint("GET", TARGET_TAGS_URL, () => [])
+		useEditorStore().updateTargetBranchId(TARGET_ID)
+		const { handlers } = stubSocket()
+		await mountTags()
+
+		await vi.waitFor(() => {
+			expect(calls.length).toBeGreaterThan(0)
+			expect(targetCalls.length).toBeGreaterThan(0)
+		}, WAIT_FOR_OPTIONS)
+		const before = calls.length
+		const targetBefore = targetCalls.length
+		handlers.forEach((handler) => {
+			handler({ type: "missed" })
+		})
+		await vi.waitFor(() => {
+			expect(calls.length).toBeGreaterThan(before)
+			expect(targetCalls.length).toBeGreaterThan(targetBefore)
 		}, WAIT_FOR_OPTIONS)
 	})
 

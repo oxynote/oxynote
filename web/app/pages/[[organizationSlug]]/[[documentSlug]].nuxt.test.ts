@@ -14,6 +14,7 @@ import {
 	runInApp,
 	seedQueryData,
 } from "~/composables/api/test-helpers"
+import type { TopicMessage } from "~/utils/websocket"
 import DocumentEditor from "./[[documentSlug]].vue"
 import {
 	emitFrom,
@@ -774,6 +775,24 @@ describe("<document-editor>", { concurrent: false }, () => {
 					DEFAULT_BRANCH_ID,
 					DRAFT_BRANCH_ID,
 				])
+			})
+
+			it("fetches the branch list again when events may have been missed", async ({
+				expect,
+			}) => {
+				const { subscribe } = stubWebSocket()
+				seedWorkspace()
+				arrangeRoute()
+				const reads = mockEndpoint(
+					"GET",
+					`/api/documents/${DOC_ID}/branches`,
+					() => twoBranches(),
+				)
+				await mountPage()
+				metadataListener(subscribe)({ type: "missed" })
+				await settleMutations()
+
+				expect(reads).toHaveLength(1)
 			})
 
 			it("keeps the branch list when it already matches", async ({
@@ -1911,7 +1930,7 @@ function mockDuplication(id: string) {
 function stubWebSocket() {
 	const unsubscribe = vi.fn()
 	const subscribe = vi.fn(
-		(_topic: string, _fn: (payload: object) => void) => unsubscribe,
+		(_topic: string, _fn: (message: TopicMessage) => void) => unsubscribe,
 	)
 
 	useWebSocketStateStore().state = { subscribe: subscribe } as never
@@ -1923,12 +1942,18 @@ function publishMetadata(
 	subscribe: ReturnType<typeof stubWebSocket>["subscribe"],
 	payload: WSDocumentMetadataPayload,
 ) {
+	metadataListener(subscribe)({ type: "event", payload: payload })
+}
+
+function metadataListener(
+	subscribe: ReturnType<typeof stubWebSocket>["subscribe"],
+) {
 	const listener = subscribe.mock.calls[0]?.[1]
 	if (!listener) {
 		throw new Error("the page subscribed to no metadata changes")
 	}
 
-	listener(payload)
+	return listener
 }
 
 function mountPage() {
