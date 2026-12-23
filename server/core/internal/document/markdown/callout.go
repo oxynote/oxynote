@@ -522,12 +522,13 @@ func (c *converter) details(n *admonition) []document.Block {
 
 	// the HTML block that starts with the summary runs on to the next
 	// blank line, so the HTML after the summary is content.
-	if html, ok := first.(*ast.HTMLBlock); ok && title == "" {
-		raw := blockText(html, c.src)
+	if title == "" && first != nil && (first.Kind() == ast.KindHTMLBlock || first.Kind() == _kindElement) {
+		node := first
+		raw := blockText(node, c.src)
 
 		if m := _summaryStart.FindStringSubmatchIndex(raw); m != nil {
 			title, first = htmlText(raw[m[2]:m[3]]), first.NextSibling()
-			rest = c.html(raw[m[1]:], c.line(html))
+			rest = c.html(raw[m[1]:], c.line(node))
 		}
 	}
 

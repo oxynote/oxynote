@@ -42,6 +42,22 @@ var (
 	// _elementClose matches the closing line of an element.
 	_elementClose = regexp.MustCompile(`^[ \t]*(</[a-z][\w-]*>)[ \t]*$`)
 
+	// _elementEndTag matches a lowercase element's closing tag at the
+	// start of a slice.
+	_elementEndTag = regexp.MustCompile(`^</([a-z][\w-]*)[ \t]*>`)
+
+	// _convertedElements are the elements the converter turns into
+	// blocks. They stay on the HTML path so Markdown in their body is
+	// still parsed.
+	_convertedElements = map[string]struct{}{
+		"a": {}, "b": {}, "br": {}, "center": {}, "code": {}, "del": {},
+		"div": {}, "em": {}, "font": {}, "h1": {}, "h2": {}, "h3": {},
+		"h4": {}, "h5": {}, "h6": {}, "hr": {}, "i": {}, "img": {},
+		"kbd": {}, "ol": {}, "p": {}, "picture": {}, "s": {}, "small": {},
+		"source": {}, "span": {}, "strike": {}, "strong": {}, "sub": {},
+		"sup": {}, "u": {}, "ul": {},
+	}
+
 	// _shortcodeTag matches a Hugo shortcode, as in {{< tab "Linux" >}},
 	// {{% notice tip %}} or {{< /tab >}}. Its arguments may span lines.
 	// An escaped one, as in {{</* tab */>}}, is text.
@@ -125,6 +141,10 @@ type element struct {
 	// nested counts the open elements in its body that wait for the same
 	// closing tag.
 	nested int
+
+	// fence tracks a fenced code block in the body, so tags inside it are
+	// code.
+	fence openFence
 }
 
 // Kind returns the component's node kind.
@@ -404,6 +424,10 @@ func (elementParser) Open(parent ast.Node, reader text.Reader, pc parser.Context
 		return nil, parser.NoChildren
 	}
 
+	if _, ok := _convertedElements[name]; ok {
+		return nil, parser.NoChildren
+	}
+
 	// an opening tag that runs past this line is left to the HTML parser.
 	if start+end > seg.Stop {
 		return nil, parser.NoChildren
@@ -422,9 +446,16 @@ func (elementParser) Open(parent ast.Node, reader text.Reader, pc parser.Context
 		n.closed = true
 	case closesLine(rest, closer):
 		n.closed = true
-	case fenceState(pc, src).closedAfter(closer, start+end):
 	default:
-		return nil, parser.NoChildren
+		depth, closed := elementBalance([]byte(rest), name, 1)
+		switch {
+		case closed:
+			n.closed = true
+		case !elementClosesLater(src, name, start+end, depth):
+			return nil, parser.NoChildren
+		default:
+			n.nested = depth - 1
+		}
 	}
 
 	n.Lines().Append(seg)
@@ -433,9 +464,8 @@ func (elementParser) Open(parent ast.Node, reader text.Reader, pc parser.Context
 	return n, parser.NoChildren
 }
 
-// Continue keeps the element open until its closing line. Blank lines are
-// part of the element, and a closing line of a nested same-name element
-// is left to it.
+// Continue keeps the element open until its closing tag. Blank lines and
+// tags inside fenced code blocks are part of the element.
 func (elementParser) Continue(node ast.Node, reader text.Reader, _ parser.Context) parser.State {
 	n, ok := node.(*element)
 	if !ok {
@@ -448,40 +478,27 @@ func (elementParser) Continue(node ast.Node, reader text.Reader, _ parser.Contex
 	}
 
 	line, seg := reader.PeekLine()
-	closing := closerOf(string(line)) == n.closer()
 
-	if closing && n.nested == 0 {
+	if n.fence.passCodeFence(string(line)) || n.fence.code != "" {
 		n.Lines().Append(seg)
 		reader.AdvanceToEOL()
 
-		return parser.Close
+		return parser.Continue | parser.NoChildren
 	}
 
-	if closing {
-		n.nested--
-	} else if opensElement(string(line), n) {
-		n.nested++
+	depth, closed := elementBalance(line, n.name, n.nested+1)
+	if !closed {
+		n.nested = depth - 1
 	}
 
 	n.Lines().Append(seg)
 	reader.AdvanceToEOL()
 
-	return parser.Continue | parser.NoChildren
-}
-
-// opensElement reports whether line opens a nested element with n's name.
-func opensElement(line string, n *element) bool {
-	trimmed := strings.TrimLeft(line, " \t")
-
-	name, end := openingElement([]byte(trimmed[:min(len(trimmed), _maxTagBytes)]))
-	if name != n.name {
-		return false
+	if closed {
+		return parser.Close
 	}
 
-	tag := trimmed[:end]
-	rest := strings.TrimSpace(trimmed[end:])
-
-	return !closesItself([]byte(tag)) && !closesLine(rest, n.closer())
+	return parser.Continue | parser.NoChildren
 }
 
 // Close does nothing: an element is complete when it closes.
@@ -754,6 +771,76 @@ func closesLine(line, closer string) bool {
 	i := max(strings.LastIndex(line, "</"), strings.LastIndex(line, "{{"))
 
 	return i >= 0 && closerOf(line[i:]) == closer
+}
+
+// elementBalance scans line for tags with name, starting at depth, and
+// reports the depth after the line and whether it reached zero.
+func elementBalance(line []byte, name string, depth int) (int, bool) {
+	for i := 0; i < len(line); {
+		next := bytes.IndexByte(line[i:], '<')
+		if next < 0 {
+			break
+		}
+
+		i += next
+		rest := line[i:]
+
+		if m := _elementEndTag.FindSubmatch(rest); m != nil {
+			if string(m[1]) == name {
+				depth--
+				if depth == 0 {
+					return 0, true
+				}
+			}
+
+			i += len(m[0])
+
+			continue
+		}
+
+		if tag, end := openingElement(rest); tag != "" {
+			if tag == name && !closesItself(rest[:end]) {
+				depth++
+			}
+
+			i += end
+
+			continue
+		}
+
+		i++
+	}
+
+	return depth, false
+}
+
+// elementClosesLater reports whether the element open at depth closes on
+// a later line, skipping tags inside fenced code blocks.
+func elementClosesLater(src []byte, name string, offset, depth int) bool {
+	for offset < len(src) && src[offset] != '\n' {
+		offset++
+	}
+
+	if offset < len(src) {
+		offset++
+	}
+
+	var fence openFence
+
+	for line := range strings.Lines(string(src[offset:])) {
+		if fence.passCodeFence(line) || fence.code != "" {
+			continue
+		}
+
+		next, closed := elementBalance([]byte(line), name, depth)
+		if closed {
+			return true
+		}
+
+		depth = next
+	}
+
+	return false
 }
 
 // refLinks rewrites each link whose target is a ref or relref shortcode

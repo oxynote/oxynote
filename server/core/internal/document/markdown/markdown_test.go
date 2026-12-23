@@ -528,6 +528,52 @@ func Test_convert(t *testing.T) {
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]`,
 			Losses:  []loss{{Kind: LossHTMLLayout, Line: 1}},
 		},
+		"HTML wrapper keeps Markdown in MDX": {
+			Src:     "<div>\n\n## Heading\n\n</div>",
+			MDX:     true,
+			Content: `[{"type":"heading","attrs":{"level":2},"content":[{"type":"text","text":"Heading"}]}]`,
+			Losses:  []loss{{Kind: LossHTMLLayout, Line: 1}},
+		},
+		"MDX element closing tag after body text": {
+			Src: "<svg>\n<g/></svg>\n\nAfter\n\n<svg>\n</svg>",
+			MDX: true,
+			Content: `[
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n<g/></svg>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"After"}]},
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n</svg>"}]}
+			]`,
+			Losses: []loss{
+				{Kind: LossHTMLBlock, Line: 1},
+				{Kind: LossHTMLBlock, Line: 6},
+			},
+		},
+		"MDX element with a tag in a code fence": {
+			Src: "<svg>\n\n~~~xml\n<svg>\n~~~\n</svg>\n\nAfter",
+			MDX: true,
+			Content: `[
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n\n~~~xml\n<svg>\n~~~\n</svg>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
+			]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
+		},
+		"MDX element with same-name openings on one line": {
+			Src: "<svg>\n<svg><svg>\n</svg>\n</svg>\n</svg>\n\nAfter",
+			MDX: true,
+			Content: `[
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n<svg><svg>\n</svg>\n</svg>\n</svg>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
+			]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
+		},
+		"MDX element with a same-name tag after another tag": {
+			Src: "<svg>\n<g><svg>\n</svg>\n</svg>\n\nAfter",
+			MDX: true,
+			Content: `[
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n<g><svg>\n</svg>\n</svg>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
+			]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
+		},
 		"Notion callout in MDX": {
 			Src:     "<aside>\n💡\n\nRead this.\n</aside>",
 			MDX:     true,
@@ -538,6 +584,15 @@ func Test_convert(t *testing.T) {
 			MDX:     true,
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]`,
 			Losses:  []loss{{Kind: LossDetails, Line: 1}},
+		},
+		"Details with summary in MDX": {
+			Src: "<details>\n<summary>More</summary>\n\nbody\n</details>",
+			MDX: true,
+			Content: `[
+				{"type":"paragraph","content":[{"type":"text","text":"More","marks":[{"type":"bold"}]}]},
+				{"type":"paragraph","content":[{"type":"text","text":"body"}]}
+			]`,
+			Losses: []loss{{Kind: LossDetails, Line: 1}},
 		},
 		"Uppercase component in MDX": {
 			Src:     "<Snippet />",

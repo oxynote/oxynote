@@ -409,14 +409,27 @@ func Test_elementParser_Open(t *testing.T) {
 			Advance: len("<svg>"),
 		},
 		"Element with text on its opening line": {
-			Src:     "<div>hi\n</div>",
-			Element: &element{name: "div"},
-			Advance: len("<div>hi"),
+			Src:     "<svg>hi\n</svg>",
+			Element: &element{name: "svg"},
+			Advance: len("<svg>hi"),
 		},
 		"Element on one line": {
-			Src:     "<p>a</p>",
-			Element: &element{name: "p", closed: true},
-			Advance: len("<p>a</p>"),
+			Src:     "<svg>a</svg>",
+			Element: &element{name: "svg", closed: true},
+			Advance: len("<svg>a</svg>"),
+		},
+		"Element with nested opening on its opening line": {
+			Src:     "<svg><svg>\n</svg>\n</svg>",
+			Element: &element{name: "svg", nested: 1},
+			Advance: len("<svg><svg>"),
+		},
+		"Element that closes after body text": {
+			Src:     "<svg>\n<g/></svg>",
+			Element: &element{name: "svg"},
+			Advance: len("<svg>"),
+		},
+		"Converted HTML element stays on the HTML path": {
+			Src: "<div>hi\n</div>",
 		},
 		"Self-closing element": {
 			Src:     "<svg/>",
@@ -430,9 +443,12 @@ func Test_elementParser_Open(t *testing.T) {
 		},
 		"Self-closing element with text after it": {Src: "<br/> a"},
 		"Element that never closes":               {Src: "<svg>\na"},
-		"Closing tag":                             {Src: "</svg>"},
-		"Uppercase component":                     {Src: "<Note>\na\n</Note>"},
-		"Tag that never ends":                     {Src: `<svg title="a`},
+		"Unclosed element with a balanced pair later": {
+			Src: "<svg>\n\n<svg>x</svg>\n\nAfter",
+		},
+		"Closing tag":         {Src: "</svg>"},
+		"Uppercase component": {Src: "<Note>\na\n</Note>"},
+		"Tag that never ends": {Src: `<svg title="a`},
 		"Opening tag over several lines": {
 			Src: "<svg\n  viewBox=\"0 0 1 1\">\n</svg>",
 		},
@@ -498,6 +514,12 @@ func Test_elementParser_Continue(t *testing.T) {
 			State:   parser.Close,
 			Advance: len("</svg>"),
 		},
+		"Closing tag after body text": {
+			Open:    element{name: "svg"},
+			Src:     "<g/></svg>\n",
+			State:   parser.Close,
+			Advance: len("<g/></svg>"),
+		},
 		"Closing line of a nested element": {
 			Open:    element{name: "svg", nested: 1},
 			Src:     "  </svg>\n",
@@ -509,6 +531,20 @@ func Test_elementParser_Continue(t *testing.T) {
 			Src:     "<svg>\n",
 			State:   parser.Continue | parser.NoChildren,
 			Advance: len("<svg>"),
+			Nested:  1,
+		},
+		"Two nested openings on one line": {
+			Open:    element{name: "svg"},
+			Src:     "<svg><svg>\n",
+			State:   parser.Continue | parser.NoChildren,
+			Advance: len("<svg><svg>"),
+			Nested:  2,
+		},
+		"Nested opening after another tag": {
+			Open:    element{name: "svg"},
+			Src:     "<g><svg>\n",
+			State:   parser.Continue | parser.NoChildren,
+			Advance: len("<g><svg>"),
 			Nested:  1,
 		},
 		"Nested self-closing line": {
@@ -541,6 +577,12 @@ func Test_elementParser_Continue(t *testing.T) {
 			State:   parser.Continue | parser.NoChildren,
 			Advance: len("  <rect/>"),
 		},
+		"Closing tag inside a code fence": {
+			Open:    element{name: "svg", fence: openFence{code: "```"}},
+			Src:     "</svg>\n",
+			State:   parser.Continue | parser.NoChildren,
+			Advance: len("</svg>"),
+		},
 	}
 
 	for cn, c := range cc {
@@ -559,37 +601,79 @@ func Test_elementParser_Continue(t *testing.T) {
 	}
 }
 
-func Test_opensElement(t *testing.T) {
+func Test_elementBalance(t *testing.T) {
 	cc := map[string]struct {
-		Line    string
-		Element element
-		Result  bool
+		Line   string
+		Name   string
+		Depth  int
+		Result int
+		Closed bool
 	}{
 		"Nested opening": {
-			Line:    "<svg>\n",
-			Element: element{name: "svg"},
-			Result:  true,
+			Line:   "<svg>\n",
+			Name:   "svg",
+			Depth:  1,
+			Result: 2,
 		},
 		"Nested opening with indent": {
-			Line:    "  <svg>\n",
-			Element: element{name: "svg"},
-			Result:  true,
+			Line:   "  <svg>\n",
+			Name:   "svg",
+			Depth:  1,
+			Result: 2,
+		},
+		"Two nested openings on one line": {
+			Line:   "<svg><svg>\n",
+			Name:   "svg",
+			Depth:  1,
+			Result: 3,
+		},
+		"Nested opening after another tag": {
+			Line:   "<g><svg>\n",
+			Name:   "svg",
+			Depth:  1,
+			Result: 2,
 		},
 		"Nested self-closing": {
-			Line:    "<svg/>\n",
-			Element: element{name: "svg"},
+			Line:   "<svg/>\n",
+			Name:   "svg",
+			Depth:  1,
+			Result: 1,
 		},
 		"Nested element on one line": {
-			Line:    "<svg>a</svg>\n",
-			Element: element{name: "svg"},
+			Line:   "<svg>a</svg>\n",
+			Name:   "svg",
+			Depth:  1,
+			Result: 1,
+		},
+		"Closing tag after body text": {
+			Line:   "<g/></svg>\n",
+			Name:   "svg",
+			Depth:  1,
+			Closed: true,
+		},
+		"Nested closing tag": {
+			Line:   "</svg>\n",
+			Name:   "svg",
+			Depth:  2,
+			Result: 1,
+		},
+		"Closing tag with spaces": {
+			Line:   "</svg >\n",
+			Name:   "svg",
+			Depth:  1,
+			Closed: true,
 		},
 		"Other element": {
-			Line:    "<g>\n",
-			Element: element{name: "svg"},
+			Line:   "<g>\n",
+			Name:   "svg",
+			Depth:  1,
+			Result: 1,
 		},
 		"Text": {
-			Line:    "a\n",
-			Element: element{name: "svg"},
+			Line:   "a\n",
+			Name:   "svg",
+			Depth:  1,
+			Result: 1,
 		},
 	}
 
@@ -597,7 +681,9 @@ func Test_opensElement(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, c.Result, opensElement(c.Line, &c.Element))
+			depth, closed := elementBalance([]byte(c.Line), c.Name, c.Depth)
+			assert.Equal(t, c.Result, depth)
+			assert.Equal(t, c.Closed, closed)
 		})
 	}
 }
