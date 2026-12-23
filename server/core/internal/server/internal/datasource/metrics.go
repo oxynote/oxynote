@@ -2,6 +2,7 @@ package datasource
 
 import (
 	"net/http"
+	"net/url"
 
 	"github.com/oxynote/oxynote/server/core/internal/datasource/processor"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
@@ -108,6 +109,14 @@ func (h *Handler) FetchDataSourceMetricLabelValues(w http.ResponseWriter, r *htt
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
+	}
+
+	if r.URL.RawPath != "" {
+		label, err = url.PathUnescape(label)
+		if err != nil {
+			httpserver.RespondError(h.log, w, err)
+			return
+		}
 	}
 
 	ds, err := h.db.FetchDataSource(r.Context(), id, session.ActiveOrganizationID)
