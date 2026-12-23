@@ -578,7 +578,7 @@ func Test_elementParser_Continue(t *testing.T) {
 			Advance: len("  <rect/>"),
 		},
 		"Closing tag inside a code fence": {
-			Open:    element{name: "svg", fence: openFence{code: "```"}},
+			Open:    element{name: "svg", scan: elementScan{fence: openFence{code: "```"}}},
 			Src:     "</svg>\n",
 			State:   parser.Continue | parser.NoChildren,
 			Advance: len("</svg>"),
@@ -601,7 +601,7 @@ func Test_elementParser_Continue(t *testing.T) {
 	}
 }
 
-func Test_elementBalance(t *testing.T) {
+func Test_elementScan_scanLine(t *testing.T) {
 	cc := map[string]struct {
 		Line   string
 		Name   string
@@ -681,11 +681,25 @@ func Test_elementBalance(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			depth, closed := elementBalance([]byte(c.Line), c.Name, c.Depth)
+			var scan elementScan
+
+			depth, closed, _ := scan.scanLine([]byte(c.Line), c.Name, c.Depth, 0, nil)
 			assert.Equal(t, c.Result, depth)
 			assert.Equal(t, c.Closed, closed)
 		})
 	}
+}
+
+func Test_elementParser_bodyWithManyUnclosedTags(t *testing.T) {
+	t.Parallel()
+
+	body := strings.Repeat("<a ", 10_000)
+	result := convert([]byte("<svg>\n"+body+"\n</svg>\n\nAfter"), true)
+
+	require.Len(t, result.Content.Content, 2)
+	assert.Equal(t, []loss{{Kind: LossHTMLBlock, Line: 1}}, result.Losses)
+	require.Len(t, result.Content.Content[0].Content, 1)
+	assert.Equal(t, "<svg>\n"+body+"\n</svg>", result.Content.Content[0].Content[0].Text)
 }
 
 func Test_elementParser_Close(t *testing.T) {

@@ -574,6 +574,52 @@ func Test_convert(t *testing.T) {
 			]`,
 			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
 		},
+		"MDX element ignores a comment closer": {
+			Src: "<svg>\n{/* </svg> */}\n<rect/>\n</svg>\n\nAfter",
+			MDX: true,
+			Content: `[
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n{/* </svg> */}\n<rect/>\n</svg>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
+			]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
+		},
+		"MDX element ignores a multiline comment closer": {
+			Src: "<svg>\n{/* </svg>\n*/}\n</svg>\n\nAfter",
+			MDX: true,
+			Content: `[
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n{/* </svg>\n*/}\n</svg>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
+			]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
+		},
+		"MDX element keeps text after its closing line": {
+			Src: "<svg>\n\n  <rect/>\n</svg> **after**",
+			MDX: true,
+			Content: `[
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n\n  <rect/>\n</svg>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"after","marks":[{"type":"bold"}]}]}
+			]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
+		},
+		"MDX element counts a multiline nested opening tag": {
+			Src: "<svg>\n<svg\n viewBox=\"0 0 1 1\">\n</svg>\n<rect/>\n</svg>\n\nAfter",
+			MDX: true,
+			Content: `[
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n<svg\n viewBox=\"0 0 1 1\">\n</svg>\n<rect/>\n</svg>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
+			]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
+		},
+		"MDX element in a blockquote ignores a fenced closer": {
+			Src: "> <svg>\n>\n> ```xml\n> </svg>\n> ```\n>\n> After",
+			MDX: true,
+			Content: `[{"type":"blockquote","content":[
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>"}]},
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"</svg>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
+			]}]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
+		},
 		"Notion callout in MDX": {
 			Src:     "<aside>\n💡\n\nRead this.\n</aside>",
 			MDX:     true,

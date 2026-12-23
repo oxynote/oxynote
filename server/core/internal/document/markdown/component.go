@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -105,6 +106,10 @@ var (
 	// runs on MDX pages.
 	_mdxKey = parser.NewContextKey()
 
+	// _elementIndexKey holds the element events of the source, so each
+	// element name is scanned once per parse.
+	_elementIndexKey = parser.NewContextKey()
+
 	// _components is the goldmark extension that parses components.
 	_components goldmark.Extender = components{}
 )
@@ -142,9 +147,321 @@ type element struct {
 	// closing tag.
 	nested int
 
-	// fence tracks a fenced code block in the body, so tags inside it are
-	// code.
+	// scan tracks the body's comments, code fence and unfinished tag.
+	scan elementScan
+}
+
+// elementScan tracks an element's body across lines so tags inside
+// comments, fenced code and multiline opening tags are handled the same
+// way by lookahead and parsing.
+type elementScan struct {
+	// fence tracks a fenced code block in the body.
 	fence openFence
+
+	// inComment is true inside an MDX comment.
+	inComment bool
+
+	// pending holds a lowercase opening tag that has not reached its ">".
+	pending elementPending
+}
+
+// elementPending holds the part of an opening tag read so far.
+type elementPending struct {
+	// active is true while a tag is being read.
+	active bool
+
+	// name is the tag's name as written.
+	name string
+
+	// start is the source offset of the tag's "<".
+	start int
+
+	// quote is the quote character the tag is inside, or 0.
+	quote byte
+
+	// braces is the expression brace depth in the tag.
+	braces int
+
+	// buf is the opening tag read so far, bounded by _maxTagBytes.
+	buf []byte
+}
+
+// elementEvent is one opening or closing tag of an element in the source.
+type elementEvent struct {
+	// pos is the source offset of the tag's "<".
+	pos int
+
+	// delta is 1 for an opening tag and -1 for a closing tag.
+	delta int
+}
+
+// elementEvents holds the tags of one element name and supports finding
+// whether a later closing tag balances the open element.
+type elementEvents struct {
+	events []elementEvent
+	pref   []int
+
+	// closes maps a balance after a closing tag to the closing tag's index.
+	closes map[int][]int
+}
+
+// elementIndex holds the tags of each lowercase element name in a source.
+type elementIndex map[string]*elementEvents
+
+// closes reports whether a closing tag after offset brings depth to zero.
+func (idx elementIndex) closes(name string, offset, depth int) bool {
+	e := idx[name]
+	if e == nil {
+		return false
+	}
+
+	j := sort.Search(len(e.events), func(i int) bool {
+		return e.events[i].pos >= offset
+	})
+	if j == len(e.events) {
+		return false
+	}
+
+	lands := e.closes[e.pref[j]-depth]
+	k := sort.SearchInts(lands, j)
+
+	return k < len(lands)
+}
+
+// elementIndexFor returns the element tags of src, building them once per
+// parse context.
+func elementIndexFor(pc parser.Context, src []byte) elementIndex {
+	if idx, ok := pc.Get(_elementIndexKey).(elementIndex); ok {
+		return idx
+	}
+
+	events := map[string][]elementEvent{}
+
+	var scan elementScan
+
+	for offset := 0; offset < len(src); {
+		end := bytes.IndexByte(src[offset:], '\n')
+		if end < 0 {
+			end = len(src)
+		} else {
+			end += offset + 1
+		}
+
+		line := src[offset:end]
+		content, removed := stripBlockquotes(line)
+		scan.scanLine(content, "", 0, offset+removed, events)
+
+		offset = end
+	}
+
+	idx := make(elementIndex, len(events))
+	for name, evs := range events {
+		e := &elementEvents{
+			events: evs,
+			pref:   make([]int, len(evs)+1),
+			closes: map[int][]int{},
+		}
+
+		for i, ev := range evs {
+			e.pref[i+1] = e.pref[i] + ev.delta
+			if ev.delta < 0 {
+				e.closes[e.pref[i+1]] = append(e.closes[e.pref[i+1]], i)
+			}
+		}
+
+		idx[name] = e
+	}
+
+	pc.Set(_elementIndexKey, idx)
+
+	return idx
+}
+
+// stripBlockquotes removes blockquote markers from a source line, keeping
+// the indentation after them. It returns the rest of the line and how
+// many bytes it removed.
+func stripBlockquotes(line []byte) ([]byte, int) {
+	removed := 0
+
+	for {
+		i := removed
+		for i < len(line) && i-removed < _maxOpeningIndent && line[i] == ' ' {
+			i++
+		}
+
+		if i >= len(line) || line[i] != '>' {
+			break
+		}
+
+		i++
+		if i < len(line) && (line[i] == ' ' || line[i] == '\t') {
+			i++
+		}
+
+		removed = i
+	}
+
+	return line[removed:], removed
+}
+
+// scanLine reads one line of an element body. It returns the new depth,
+// whether the element closed, and the byte offset just past the closer.
+func (s *elementScan) scanLine(line []byte, name string, depth, base int, events map[string][]elementEvent) (int, bool, int) {
+	if !s.pending.active && !s.inComment {
+		if s.fence.passCodeFence(string(line)) || s.fence.code != "" {
+			return depth, false, 0
+		}
+	}
+
+	for i := 0; i < len(line); i++ {
+		if s.pending.active {
+			var handled bool
+
+			depth, handled = s.scanPending(line[i], name, depth, events)
+			if handled {
+				continue
+			}
+		}
+
+		if s.inComment {
+			next := s.commentEnd(line, i)
+			if next < 0 {
+				break
+			}
+
+			i = next
+
+			continue
+		}
+
+		if line[i] == '{' && bytes.HasPrefix(line[i:], []byte("{/*")) {
+			s.inComment = true
+			i += len("{/*") - 1
+
+			continue
+		}
+
+		if line[i] != '<' {
+			continue
+		}
+
+		if next, end, d, closed, handled := s.scanEndTag(line, i, name, depth, base, events); handled {
+			if closed {
+				return 0, true, end
+			}
+
+			depth = d
+			i = next - 1
+
+			continue
+		}
+
+		if m := _elementName.FindSubmatch(line[i:]); m != nil {
+			s.pending = elementPending{
+				active: true,
+				name:   string(m[1]),
+				start:  base + i,
+				buf:    []byte{'<'},
+			}
+		}
+	}
+
+	return depth, false, 0
+}
+
+// scanEndTag reads a closing tag starting at i. It returns the next index,
+// the end offset when the element closes, the new depth, and whether the
+// tag was handled.
+func (s *elementScan) scanEndTag(line []byte, i int, name string, depth, base int, events map[string][]elementEvent) (int, int, int, bool, bool) {
+	m := _elementEndTag.FindSubmatch(line[i:])
+	if m == nil {
+		return i, 0, depth, false, false
+	}
+
+	end := i + len(m[0])
+	if events != nil {
+		tag := string(m[1])
+		events[tag] = append(events[tag], elementEvent{pos: base + i, delta: -1})
+
+		return end, 0, depth, false, true
+	}
+
+	if string(m[1]) == name {
+		depth--
+		if depth == 0 {
+			return end, end, 0, true, true
+		}
+	}
+
+	return end, 0, depth, false, true
+}
+
+// commentEnd returns the index of the byte after an MDX comment's end,
+// or -1 when the comment continues on the next line.
+func (s *elementScan) commentEnd(line []byte, i int) int {
+	j := bytes.Index(line[i:], []byte("*/}"))
+	if j < 0 {
+		return -1
+	}
+
+	s.inComment = false
+
+	return i + j + len("*/}") - 1
+}
+
+// scanPending reads one byte of a pending opening tag. It reports whether
+// it consumed the byte, or false when the byte starts a new tag instead.
+func (s *elementScan) scanPending(b byte, name string, depth int, events map[string][]elementEvent) (int, bool) {
+	p := &s.pending
+	if b == '<' && p.quote == 0 && p.braces == 0 {
+		*p = elementPending{}
+
+		return depth, false
+	}
+
+	p.buf = append(p.buf, b)
+	if len(p.buf) > _maxTagBytes {
+		*p = elementPending{}
+
+		return depth, true
+	}
+
+	switch {
+	case p.quote != 0:
+		if b == p.quote {
+			p.quote = 0
+		}
+	case b == '"' || b == '\'' || b == '`':
+		p.quote = b
+	case b == '{':
+		p.braces++
+	case b == '}' && p.braces > 0:
+		p.braces--
+	case b == '>' && p.braces == 0:
+		if !closesItself(p.buf) {
+			depth = openedElement(p, name, depth, events)
+		}
+
+		*p = elementPending{}
+	}
+
+	return depth, true
+}
+
+// openedElement applies a completed opening tag to depth or the event
+// index.
+func openedElement(p *elementPending, name string, depth int, events map[string][]elementEvent) int {
+	if events != nil {
+		events[p.name] = append(events[p.name], elementEvent{pos: p.start, delta: 1})
+
+		return depth
+	}
+
+	if p.name == name {
+		return depth + 1
+	}
+
+	return depth
 }
 
 // Kind returns the component's node kind.
@@ -433,29 +750,31 @@ func (elementParser) Open(parent ast.Node, reader text.Reader, pc parser.Context
 		return nil, parser.NoChildren
 	}
 
-	closer := "</" + name + ">"
-	rest := strings.TrimSpace(lineRest(src, start+end))
+	rest := src[start+end : seg.Stop]
+	restText := strings.TrimSpace(string(rest))
 	n := &element{name: name}
 
 	// a tag that stands alone and has text after it starts a paragraph,
 	// and the text is not its content.
 	switch alone := closesItself(src[start : start+end]); {
-	case alone && rest != "":
+	case alone && restText != "":
 		return nil, parser.NoChildren
 	case alone:
 		n.closed = true
-	case closesLine(rest, closer):
-		n.closed = true
 	default:
-		depth, closed := elementBalance([]byte(rest), name, 1)
+		var scan elementScan
+
+		depth, closed, _ := scan.scanLine(rest, name, 1, 0, nil)
 		switch {
 		case closed:
 			n.closed = true
-		case !elementClosesLater(src, name, start+end, depth):
+		case !elementIndexFor(pc, src).closes(name, start+end, 1):
 			return nil, parser.NoChildren
 		default:
 			n.nested = depth - 1
 		}
+
+		n.scan = scan
 	}
 
 	n.Lines().Append(seg)
@@ -479,26 +798,32 @@ func (elementParser) Continue(node ast.Node, reader text.Reader, _ parser.Contex
 
 	line, seg := reader.PeekLine()
 
-	if n.fence.passCodeFence(string(line)) || n.fence.code != "" {
+	content := line
+	if seg.Padding > 0 && seg.Padding <= len(line) {
+		content = line[seg.Padding:]
+	}
+
+	depth, closed, end := n.scan.scanLine(content, n.name, n.nested+1, 0, nil)
+	if !closed {
+		n.nested = depth - 1
+	}
+
+	if !closed {
 		n.Lines().Append(seg)
 		reader.AdvanceToEOL()
 
 		return parser.Continue | parser.NoChildren
 	}
 
-	depth, closed := elementBalance(line, n.name, n.nested+1)
-	if !closed {
-		n.nested = depth - 1
+	if len(bytes.TrimSpace(content[end:])) == 0 {
+		n.Lines().Append(seg)
+		reader.AdvanceToEOL()
+	} else {
+		n.Lines().Append(text.NewSegmentPadding(seg.Start, seg.Start+end, seg.Padding))
+		reader.Advance(seg.Padding + end)
 	}
 
-	n.Lines().Append(seg)
-	reader.AdvanceToEOL()
-
-	if closed {
-		return parser.Close
-	}
-
-	return parser.Continue | parser.NoChildren
+	return parser.Close
 }
 
 // Close does nothing: an element is complete when it closes.
@@ -771,76 +1096,6 @@ func closesLine(line, closer string) bool {
 	i := max(strings.LastIndex(line, "</"), strings.LastIndex(line, "{{"))
 
 	return i >= 0 && closerOf(line[i:]) == closer
-}
-
-// elementBalance scans line for tags with name, starting at depth, and
-// reports the depth after the line and whether it reached zero.
-func elementBalance(line []byte, name string, depth int) (int, bool) {
-	for i := 0; i < len(line); {
-		next := bytes.IndexByte(line[i:], '<')
-		if next < 0 {
-			break
-		}
-
-		i += next
-		rest := line[i:]
-
-		if m := _elementEndTag.FindSubmatch(rest); m != nil {
-			if string(m[1]) == name {
-				depth--
-				if depth == 0 {
-					return 0, true
-				}
-			}
-
-			i += len(m[0])
-
-			continue
-		}
-
-		if tag, end := openingElement(rest); tag != "" {
-			if tag == name && !closesItself(rest[:end]) {
-				depth++
-			}
-
-			i += end
-
-			continue
-		}
-
-		i++
-	}
-
-	return depth, false
-}
-
-// elementClosesLater reports whether the element open at depth closes on
-// a later line, skipping tags inside fenced code blocks.
-func elementClosesLater(src []byte, name string, offset, depth int) bool {
-	for offset < len(src) && src[offset] != '\n' {
-		offset++
-	}
-
-	if offset < len(src) {
-		offset++
-	}
-
-	var fence openFence
-
-	for line := range strings.Lines(string(src[offset:])) {
-		if fence.passCodeFence(line) || fence.code != "" {
-			continue
-		}
-
-		next, closed := elementBalance([]byte(line), name, depth)
-		if closed {
-			return true
-		}
-
-		depth = next
-	}
-
-	return false
 }
 
 // refLinks rewrites each link whose target is a ref or relref shortcode
