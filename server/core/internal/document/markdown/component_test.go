@@ -683,7 +683,7 @@ func Test_elementScan_scanLine(t *testing.T) {
 
 			var scan elementScan
 
-			depth, closed, _ := scan.scanLine([]byte(c.Line), c.Name, c.Depth, 0, nil)
+			depth, closed, _ := scan.scanLine([]byte(c.Line), c.Name, c.Depth, 0, nil, true)
 			assert.Equal(t, c.Result, depth)
 			assert.Equal(t, c.Closed, closed)
 		})

@@ -158,6 +158,14 @@ type elementScan struct {
 	// fence tracks a fenced code block in the body.
 	fence openFence
 
+	// fenceQuote and fenceIndent record the blockquote depth and list
+	// indentation of the fence's container.
+	fenceQuote  int
+	fenceIndent int
+
+	// ticks is the length of an open inline code span's backtick run.
+	ticks int
+
 	// inComment is true inside an MDX comment.
 	inComment bool
 
@@ -239,6 +247,8 @@ func elementIndexFor(pc parser.Context, src []byte) elementIndex {
 
 	var scan elementScan
 
+	listIndent, listQuote := 0, 0
+
 	for offset := 0; offset < len(src); {
 		end := bytes.IndexByte(src[offset:], '\n')
 		if end < 0 {
@@ -248,8 +258,30 @@ func elementIndexFor(pc parser.Context, src []byte) elementIndex {
 		}
 
 		line := src[offset:end]
-		content, removed := stripBlockquotes(line)
-		scan.scanLine(content, "", 0, offset+removed, events)
+
+		content, removed, quote := stripBlockquotes(line)
+		if quote != listQuote {
+			listIndent, listQuote = 0, quote
+		}
+
+		if scan.fence.code != "" && fenceContainerEnded(&scan, content, quote) {
+			scan.fence.code = ""
+			scan.fenceQuote, scan.fenceIndent = 0, 0
+		}
+
+		listIndent = updateListIndent(content, listIndent)
+
+		closed := scan.fence.code == ""
+		scan.scanLine(content, "", 0, offset+removed, events, true)
+
+		if closed && scan.fence.code != "" {
+			scan.fenceQuote = quote
+			if listIndent > 0 && leadingIndent(content) >= listIndent {
+				scan.fenceIndent = listIndent
+			} else {
+				scan.fenceIndent = 0
+			}
+		}
 
 		offset = end
 	}
@@ -278,10 +310,10 @@ func elementIndexFor(pc parser.Context, src []byte) elementIndex {
 }
 
 // stripBlockquotes removes blockquote markers from a source line, keeping
-// the indentation after them. It returns the rest of the line and how
-// many bytes it removed.
-func stripBlockquotes(line []byte) ([]byte, int) {
-	removed := 0
+// the indentation after them. It returns the rest of the line, how many
+// bytes it removed, and the blockquote depth.
+func stripBlockquotes(line []byte) ([]byte, int, int) {
+	removed, quotes := 0, 0
 
 	for {
 		i := removed
@@ -299,18 +331,104 @@ func stripBlockquotes(line []byte) ([]byte, int) {
 		}
 
 		removed = i
+		quotes++
 	}
 
-	return line[removed:], removed
+	return line[removed:], removed, quotes
+}
+
+// fenceContainerEnded reports whether a line has left the blockquote or
+// list item that opened the scan's fence.
+func fenceContainerEnded(scan *elementScan, line []byte, quote int) bool {
+	if scan.fenceQuote > 0 && quote < scan.fenceQuote {
+		return true
+	}
+
+	return scan.fenceIndent > 0 &&
+		len(bytes.TrimSpace(line)) > 0 &&
+		leadingIndent(line) < scan.fenceIndent
+}
+
+// leadingIndent counts the indentation bytes at the start of a line.
+func leadingIndent(line []byte) int {
+	i := 0
+	for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
+		i++
+	}
+
+	return i
+}
+
+// updateListIndent returns the active list item's content indentation
+// after reading line.
+func updateListIndent(line []byte, indent int) int {
+	if len(bytes.TrimSpace(line)) == 0 {
+		return indent
+	}
+
+	if next, ok := listItemIndent(line); ok {
+		return next
+	}
+
+	if indent > 0 && leadingIndent(line) < indent {
+		return 0
+	}
+
+	return indent
+}
+
+// listItemIndent returns the content indentation of a list item line.
+func listItemIndent(line []byte) (int, bool) {
+	i := 0
+	for i < len(line) && i < _maxOpeningIndent && line[i] == ' ' {
+		i++
+	}
+
+	if i >= len(line) {
+		return 0, false
+	}
+
+	switch line[i] {
+	case '-', '+', '*':
+		i++
+	default:
+		j := i
+		for j < len(line) && j-i < 9 && line[j] >= '0' && line[j] <= '9' {
+			j++
+		}
+
+		if j == i || j >= len(line) || (line[j] != '.' && line[j] != ')') {
+			return 0, false
+		}
+
+		i = j + 1
+	}
+
+	if i < len(line) && line[i] != ' ' && line[i] != '\t' && line[i] != '\n' && line[i] != '\r' {
+		return 0, false
+	}
+
+	start := i
+	for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
+		i++
+	}
+
+	if i == start {
+		i++
+	}
+
+	return i, true
 }
 
 // scanLine reads one line of an element body. It returns the new depth,
 // whether the element closed, and the byte offset just past the closer.
-func (s *elementScan) scanLine(line []byte, name string, depth, base int, events map[string][]elementEvent) (int, bool, int) {
-	if !s.pending.active && !s.inComment {
-		if s.fence.passCodeFence(string(line)) || s.fence.code != "" {
-			return depth, false, 0
-		}
+func (s *elementScan) scanLine(line []byte, name string, depth, base int, events map[string][]elementEvent, fences bool) (int, bool, int) {
+	if len(bytes.TrimSpace(line)) == 0 {
+		s.ticks = 0
+	}
+
+	if !s.pending.active && !s.inComment && s.ticks == 0 && s.passFence(line, fences) {
+		return depth, false, 0
 	}
 
 	for i := 0; i < len(line); i++ {
@@ -334,9 +452,8 @@ func (s *elementScan) scanLine(line []byte, name string, depth, base int, events
 			continue
 		}
 
-		if line[i] == '{' && bytes.HasPrefix(line[i:], []byte("{/*")) {
-			s.inComment = true
-			i += len("{/*") - 1
+		if next, handled := s.scanChar(line, i); handled {
+			i = next
 
 			continue
 		}
@@ -367,6 +484,61 @@ func (s *elementScan) scanLine(line []byte, name string, depth, base int, events
 	}
 
 	return depth, false, 0
+}
+
+// passFence updates the scan's code fence state and reports whether the
+// line is part of a fenced code block.
+func (s *elementScan) passFence(line []byte, fences bool) bool {
+	if s.fence.code != "" && !fences {
+		return true
+	}
+
+	if fences && s.fence.passCodeFence(string(line)) {
+		return true
+	}
+
+	return s.fence.code != ""
+}
+
+// scanChar handles inline code and MDX comments starting at i. It returns
+// the index to resume at and whether it handled the byte.
+func (s *elementScan) scanChar(line []byte, i int) (int, bool) {
+	if s.ticks > 0 {
+		if line[i] != '`' {
+			return i, true
+		}
+
+		return s.scanBacktick(line, i) - 1, true
+	}
+
+	if line[i] == '`' {
+		return s.scanBacktick(line, i) - 1, true
+	}
+
+	if line[i] == '{' && bytes.HasPrefix(line[i:], []byte("{/*")) {
+		s.inComment = true
+
+		return i + len("{/*") - 1, true
+	}
+
+	return i, false
+}
+
+// scanBacktick reads a backtick run starting at i and returns the index
+// after it. Runs inside a code span only close one of the same length.
+func (s *elementScan) scanBacktick(line []byte, i int) int {
+	run := 0
+	for i+run < len(line) && line[i+run] == '`' {
+		run++
+	}
+
+	if s.ticks == 0 {
+		s.ticks = run
+	} else if run == s.ticks {
+		s.ticks = 0
+	}
+
+	return i + run
 }
 
 // scanEndTag reads a closing tag starting at i. It returns the next index,
@@ -764,7 +936,7 @@ func (elementParser) Open(parent ast.Node, reader text.Reader, pc parser.Context
 	default:
 		var scan elementScan
 
-		depth, closed, _ := scan.scanLine(rest, name, 1, 0, nil)
+		depth, closed, _ := scan.scanLine(rest, name, 1, 0, nil, false)
 		switch {
 		case closed:
 			n.closed = true
@@ -803,7 +975,7 @@ func (elementParser) Continue(node ast.Node, reader text.Reader, _ parser.Contex
 		content = line[seg.Padding:]
 	}
 
-	depth, closed, end := n.scan.scanLine(content, n.name, n.nested+1, 0, nil)
+	depth, closed, end := n.scan.scanLine(content, n.name, n.nested+1, 0, nil, true)
 	if !closed {
 		n.nested = depth - 1
 	}

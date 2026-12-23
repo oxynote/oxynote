@@ -620,6 +620,51 @@ func Test_convert(t *testing.T) {
 			]}]`,
 			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
 		},
+		"MDX element after inline code with a tag": {
+			Src: "`<a title=\"`\n\n<svg>\n\n<rect/>\n</svg>\n\nAfter",
+			MDX: true,
+			Content: `[
+				{"type":"paragraph","content":[{"type":"text","text":"<a title=\"","marks":[{"type":"code"}]}]},
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n\n<rect/>\n</svg>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
+			]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 3}},
+		},
+		"MDX element does not treat opening-line remainder as a fence": {
+			Src: "<svg>~~~\n<rect/>\n</svg>\n\nAfter",
+			MDX: true,
+			Content: `[
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>~~~\n<rect/>\n</svg>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
+			]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
+		},
+		"MDX element after an unclosed fence in a blockquote": {
+			Src: "> ```\n> code\n\n<svg>\n\n<rect/>\n</svg>\n\nAfter",
+			MDX: true,
+			Content: `[
+				{"type":"blockquote","content":[
+					{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"code"}]}
+				]},
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n\n<rect/>\n</svg>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
+			]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 4}},
+		},
+		"MDX element after an unclosed fence in a list item": {
+			Src: "- item\n\n  ```\n  code\n\n<svg>\n\n<rect/>\n</svg>\n\nAfter",
+			MDX: true,
+			Content: `[
+				{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"item"}]}]}]},
+				{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"code\n"}]},
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n\n<rect/>\n</svg>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
+			]`,
+			Losses: []loss{
+				{Kind: LossListItemContent, Line: 1},
+				{Kind: LossHTMLBlock, Line: 6},
+			},
+		},
 		"Notion callout in MDX": {
 			Src:     "<aside>\n💡\n\nRead this.\n</aside>",
 			MDX:     true,
