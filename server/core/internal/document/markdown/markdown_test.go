@@ -630,6 +630,38 @@ func Test_convert(t *testing.T) {
 			]`,
 			Losses: []loss{{Kind: LossHTMLBlock, Line: 3}},
 		},
+		"MDX element with an unmatched backtick": {
+			Src:     "<svg>\n\n<text>`</text>\n</svg>\n\nAfter",
+			MDX:     true,
+			Content: "[{\"type\":\"codeBlock\",\"attrs\":{\"language\":\"xml\"},\"content\":[{\"type\":\"text\",\"text\":\"<svg>\\n\\n<text>`</text>\\n</svg>\"}]},{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"After\"}]}]",
+			Losses:  []loss{{Kind: LossHTMLBlock, Line: 1}},
+		},
+		"MDX element does not infer a list inside its body": {
+			Src:     "<svg>\n- item\n  ~~~\n</svg>\n  ~~~\n\nAfter",
+			MDX:     true,
+			Content: `[{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n- item\n  ~~~\n</svg>\n  ~~~"}]},{"type":"paragraph","content":[{"type":"text","text":"After"}]}]`,
+			Losses:  []loss{{Kind: LossHTMLBlock, Line: 1}},
+		},
+		"MDX element after an unclosed fence in a tab-indented list item": {
+			Src:     "-\t<svg>\n\n\t```\n\t</svg>\n\t```\n\n\tAfter",
+			MDX:     true,
+			Content: "[{\"type\":\"codeBlock\",\"attrs\":{\"language\":\"xml\"},\"content\":[{\"type\":\"text\",\"text\":\"<svg>\"}]},{\"type\":\"codeBlock\",\"attrs\":{\"language\":null},\"content\":[{\"type\":\"text\",\"text\":\"</svg>\"}]},{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"After\"}]}]",
+			Losses: []loss{
+				{Kind: LossHTMLBlock, Line: 1},
+				{Kind: LossListItemStart, Line: 1},
+				{Kind: LossListItemContent, Line: 1},
+			},
+		},
+		"MDX element after an unclosed fence in a space-indented list item": {
+			Src:     "- <svg>\n\n    ```\n    </svg>\n    ```\n\n    After",
+			MDX:     true,
+			Content: "[{\"type\":\"codeBlock\",\"attrs\":{\"language\":\"xml\"},\"content\":[{\"type\":\"text\",\"text\":\"<svg>\"}]},{\"type\":\"codeBlock\",\"attrs\":{\"language\":null},\"content\":[{\"type\":\"text\",\"text\":\"</svg>\"}]},{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"After\"}]}]",
+			Losses: []loss{
+				{Kind: LossHTMLBlock, Line: 1},
+				{Kind: LossListItemStart, Line: 1},
+				{Kind: LossListItemContent, Line: 1},
+			},
+		},
 		"MDX element does not treat opening-line remainder as a fence": {
 			Src: "<svg>~~~\n<rect/>\n</svg>\n\nAfter",
 			MDX: true,

@@ -26,6 +26,9 @@ const (
 	// _elementParserPriority runs the element parser after callouts and
 	// before HTML blocks.
 	_elementParserPriority = 160
+
+	// _maxListOffset is the widest list item content offset.
+	_maxListOffset = 4
 )
 
 var (
@@ -171,6 +174,9 @@ type elementScan struct {
 
 	// pending holds a lowercase opening tag that has not reached its ">".
 	pending elementPending
+
+	// elementDepth counts open elements during an index scan.
+	elementDepth int
 }
 
 // elementPending holds the part of an opening tag read so far.
@@ -269,10 +275,13 @@ func elementIndexFor(pc parser.Context, src []byte) elementIndex {
 			scan.fenceQuote, scan.fenceIndent = 0, 0
 		}
 
-		listIndent = updateListIndent(content, listIndent)
+		if scan.elementDepth == 0 {
+			listIndent = updateListIndent(content, listIndent)
+		}
 
+		body, stripped := stripListIndent(content, listIndent)
 		closed := scan.fence.code == ""
-		scan.scanLine(content, "", 0, offset+removed, events, true)
+		scan.scanLine(body, "", 0, offset+removed+stripped, events, true, src[end:])
 
 		if closed && scan.fence.code != "" {
 			scan.fenceQuote = quote
@@ -349,14 +358,25 @@ func fenceContainerEnded(scan *elementScan, line []byte, quote int) bool {
 		leadingIndent(line) < scan.fenceIndent
 }
 
-// leadingIndent counts the indentation bytes at the start of a line.
+// leadingIndent counts the indentation columns at the start of a line.
 func leadingIndent(line []byte) int {
-	i := 0
-	for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
-		i++
+	width, _ := util.IndentWidth(line, 0)
+
+	return width
+}
+
+// stripListIndent removes a list item's content indentation from a line.
+func stripListIndent(line []byte, indent int) ([]byte, int) {
+	if indent <= 0 {
+		return line, 0
 	}
 
-	return i
+	pos, _ := util.IndentPosition(line, 0, indent)
+	if pos < 0 {
+		return line, 0
+	}
+
+	return line[pos:], pos
 }
 
 // updateListIndent returns the active list item's content indentation
@@ -377,7 +397,7 @@ func updateListIndent(line []byte, indent int) int {
 	return indent
 }
 
-// listItemIndent returns the content indentation of a list item line.
+// listItemIndent returns the content indentation columns of a list item line.
 func listItemIndent(line []byte) (int, bool) {
 	i := 0
 	for i < len(line) && i < _maxOpeningIndent && line[i] == ' ' {
@@ -408,21 +428,17 @@ func listItemIndent(line []byte) (int, bool) {
 		return 0, false
 	}
 
-	start := i
-	for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
-		i++
+	width, _ := util.IndentWidth(line[i:], i)
+	if width > _maxListOffset {
+		width = 1
 	}
 
-	if i == start {
-		i++
-	}
-
-	return i, true
+	return i + width, true
 }
 
 // scanLine reads one line of an element body. It returns the new depth,
 // whether the element closed, and the byte offset just past the closer.
-func (s *elementScan) scanLine(line []byte, name string, depth, base int, events map[string][]elementEvent, fences bool) (int, bool, int) {
+func (s *elementScan) scanLine(line []byte, name string, depth, base int, events map[string][]elementEvent, fences bool, ahead []byte) (int, bool, int) {
 	if len(bytes.TrimSpace(line)) == 0 {
 		s.ticks = 0
 	}
@@ -452,7 +468,7 @@ func (s *elementScan) scanLine(line []byte, name string, depth, base int, events
 			continue
 		}
 
-		if next, handled := s.scanChar(line, i); handled {
+		if next, handled := s.scanChar(line, i, ahead); handled {
 			i = next
 
 			continue
@@ -502,17 +518,27 @@ func (s *elementScan) passFence(line []byte, fences bool) bool {
 
 // scanChar handles inline code and MDX comments starting at i. It returns
 // the index to resume at and whether it handled the byte.
-func (s *elementScan) scanChar(line []byte, i int) (int, bool) {
+func (s *elementScan) scanChar(line []byte, i int, ahead []byte) (int, bool) {
 	if s.ticks > 0 {
 		if line[i] != '`' {
 			return i, true
 		}
 
-		return s.scanBacktick(line, i) - 1, true
+		run := backtickRun(line, i)
+		if run == s.ticks {
+			s.ticks = 0
+		}
+
+		return i + run - 1, true
 	}
 
 	if line[i] == '`' {
-		return s.scanBacktick(line, i) - 1, true
+		run := backtickRun(line, i)
+		if hasBacktickRun(line[i+run:], run) || hasBacktickRun(ahead, run) {
+			s.ticks = run
+		}
+
+		return i + run - 1, true
 	}
 
 	if line[i] == '{' && bytes.HasPrefix(line[i:], []byte("{/*")) {
@@ -524,21 +550,48 @@ func (s *elementScan) scanChar(line []byte, i int) (int, bool) {
 	return i, false
 }
 
-// scanBacktick reads a backtick run starting at i and returns the index
-// after it. Runs inside a code span only close one of the same length.
-func (s *elementScan) scanBacktick(line []byte, i int) int {
+// backtickRun returns the length of the backtick run starting at i.
+func backtickRun(line []byte, i int) int {
 	run := 0
 	for i+run < len(line) && line[i+run] == '`' {
 		run++
 	}
 
-	if s.ticks == 0 {
-		s.ticks = run
-	} else if run == s.ticks {
-		s.ticks = 0
+	return run
+}
+
+// hasBacktickRun reports whether bs has a backtick run of length run
+// before a blank line.
+func hasBacktickRun(bs []byte, run int) bool {
+	for len(bs) > 0 {
+		line := bs
+		if i := bytes.IndexByte(bs, '\n'); i >= 0 {
+			line, bs = bs[:i], bs[i+1:]
+		} else {
+			bs = nil
+		}
+
+		if len(bytes.TrimSpace(line)) == 0 {
+			return false
+		}
+
+		for i := 0; i < len(line); {
+			if line[i] != '`' {
+				i++
+
+				continue
+			}
+
+			n := backtickRun(line, i)
+			if n == run {
+				return true
+			}
+
+			i += n
+		}
 	}
 
-	return i + run
+	return false
 }
 
 // scanEndTag reads a closing tag starting at i. It returns the next index,
@@ -554,6 +607,10 @@ func (s *elementScan) scanEndTag(line []byte, i int, name string, depth, base in
 	if events != nil {
 		tag := string(m[1])
 		events[tag] = append(events[tag], elementEvent{pos: base + i, delta: -1})
+
+		if s.elementDepth > 0 {
+			s.elementDepth--
+		}
 
 		return end, 0, depth, false, true
 	}
@@ -612,6 +669,9 @@ func (s *elementScan) scanPending(b byte, name string, depth int, events map[str
 	case b == '>' && p.braces == 0:
 		if !closesItself(p.buf) {
 			depth = openedElement(p, name, depth, events)
+			if events != nil {
+				s.elementDepth++
+			}
 		}
 
 		*p = elementPending{}
@@ -936,7 +996,7 @@ func (elementParser) Open(parent ast.Node, reader text.Reader, pc parser.Context
 	default:
 		var scan elementScan
 
-		depth, closed, _ := scan.scanLine(rest, name, 1, 0, nil, false)
+		depth, closed, _ := scan.scanLine(rest, name, 1, 0, nil, false, src[seg.Stop:])
 		switch {
 		case closed:
 			n.closed = true
@@ -975,7 +1035,7 @@ func (elementParser) Continue(node ast.Node, reader text.Reader, _ parser.Contex
 		content = line[seg.Padding:]
 	}
 
-	depth, closed, end := n.scan.scanLine(content, n.name, n.nested+1, 0, nil, true)
+	depth, closed, end := n.scan.scanLine(content, n.name, n.nested+1, 0, nil, true, reader.Source()[seg.Stop:])
 	if !closed {
 		n.nested = depth - 1
 	}
