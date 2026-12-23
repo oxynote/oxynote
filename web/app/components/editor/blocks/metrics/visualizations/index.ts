@@ -127,6 +127,31 @@ function roundDecimal(num: number, decimals: number) {
 	return num < 0 ? -rounded : rounded
 }
 
+// a range query leaves out the steps a series has no value at, so the line
+// would join the points on either side of a gap. One null on the first
+// missing step breaks it there.
+function breakLineAtGaps(
+	metrics: [number, number | null][],
+	step: number | undefined,
+): [number, number | null][] {
+	if (!step) {
+		return metrics
+	}
+
+	const res: [number, number | null][] = []
+
+	for (const [i, point] of metrics.entries()) {
+		const prev = metrics[i - 1]
+		if (prev && point[0] - prev[0] > step) {
+			res.push([prev[0] + step, null])
+		}
+
+		res.push(point)
+	}
+
+	return res
+}
+
 function extractVisualizationData(
 	visualizationType: GenericQueryChartType,
 	input: GenericQueryResult | null | undefined,
@@ -163,9 +188,14 @@ function extractVisualizationData(
 					continue
 				}
 
+				const metrics =
+					visualizationType === GenericQueryChartType.Line
+						? breakLineAtGaps(series.metrics, input.step)
+						: series.metrics
+
 				// a null point stays null, so the line breaks at the gap
 				const points: [Date, number | null][] = []
-				for (const [timeUnix, val] of series.metrics) {
+				for (const [timeUnix, val] of metrics) {
 					points.push([
 						new Date(timeUnix * 1000),
 						val === null ? null : cleanNum(val),
