@@ -727,8 +727,8 @@ func (f *fences) closedAfter(closer string, offset int) bool {
 
 // closerOf returns what a line closes: the colons of a Docusaurus
 // admonition, _gitbookCloser for a GitBook hint, the closing tag of a
-// Notion callout or a details element, %% for an Obsidian comment, the
-// closing tag of a component, {{/name}} for a shortcode, or "" for none.
+// Notion callout, details element, component or lowercase element,
+// {{/name}} for a shortcode, or "" for none.
 func closerOf(line string) string {
 	line = strings.TrimRight(line, "\n")
 
@@ -754,6 +754,10 @@ func closerOf(line string) string {
 
 	if m := _shortcodeClose.FindStringSubmatch(line); m != nil {
 		return "{{/" + m[1] + "}}"
+	}
+
+	if m := _elementClose.FindStringSubmatch(line); m != nil {
+		return m[1]
 	}
 
 	return ""

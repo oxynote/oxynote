@@ -776,6 +776,8 @@ func Test_closerOf(t *testing.T) {
 		"Too few colons":          {Line: "::"},
 		"Opening line":            {Line: ":::tip"},
 		"Text":                    {Line: "a"},
+		"Lowercase closing line":  {Line: "</svg>", Result: "</svg>"},
+		"Indented lowercase line": {Line: "  </div>\n", Result: "</div>"},
 	}
 
 	for cn, c := range cc {

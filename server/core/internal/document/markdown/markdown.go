@@ -144,6 +144,7 @@ func convert(src []byte, mdx bool) page {
 	var blocks []document.Block
 
 	pc := parser.NewContext()
+	pc.Set(_mdxKey, mdx)
 
 	root := _parser.Parse(text.NewReader(c.src), parser.WithContext(pc))
 	for n := root.FirstChild(); n != nil; n = n.NextSibling() {
@@ -295,6 +296,8 @@ func (c *converter) block(n ast.Node) []document.Block {
 		return c.templateTag(n)
 	case *component:
 		return c.component(n)
+	case *element:
+		return c.html(blockText(n, c.src), c.line(n))
 	case *comment:
 		c.addLoss(LossComment, c.line(n))
 

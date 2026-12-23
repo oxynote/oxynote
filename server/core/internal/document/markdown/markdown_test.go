@@ -512,6 +512,39 @@ func Test_convert(t *testing.T) {
 			Content: `[{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<script>\nx()\n</script>"}]}]`,
 			Losses:  []loss{{Kind: LossHTMLBlock, Line: 1}},
 		},
+		"Lowercase element with blank lines in MDX": {
+			Src: "Here is the loop:\n\n<svg viewBox=\"0 0 200 60\" xmlns=\"http://www.w3.org/2000/svg\">\n  <rect x=\"10\" y=\"10\" width=\"80\" height=\"40\" fill=\"#2c2c4c\"/>\n\n  <text x=\"50\" y=\"35\" fill=\"#f4f4f5\">Watcher</text>\n</svg>\n\nAfter the diagram.",
+			MDX: true,
+			Content: `[
+				{"type":"paragraph","content":[{"type":"text","text":"Here is the loop:"}]},
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg viewBox=\"0 0 200 60\" xmlns=\"http://www.w3.org/2000/svg\">\n  <rect x=\"10\" y=\"10\" width=\"80\" height=\"40\" fill=\"#2c2c4c\"/>\n\n  <text x=\"50\" y=\"35\" fill=\"#f4f4f5\">Watcher</text>\n</svg>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"After the diagram."}]}
+			]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 3}},
+		},
+		"Lowercase HTML element in MDX": {
+			Src:     "<p>a</p>",
+			MDX:     true,
+			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]`,
+			Losses:  []loss{{Kind: LossHTMLLayout, Line: 1}},
+		},
+		"Notion callout in MDX": {
+			Src:     "<aside>\n💡\n\nRead this.\n</aside>",
+			MDX:     true,
+			Content: `[{"type":"calloutBlock","attrs":{"icon":"mingcute:bulb-fill"},"content":[{"type":"paragraph","content":[{"type":"text","text":"Read this."}]}]}]`,
+		},
+		"Details in MDX": {
+			Src:     "<details>\n\na\n</details>",
+			MDX:     true,
+			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]`,
+			Losses:  []loss{{Kind: LossDetails, Line: 1}},
+		},
+		"Uppercase component in MDX": {
+			Src:     "<Snippet />",
+			MDX:     true,
+			Content: `[{"type":"paragraph"}]`,
+			Losses:  []loss{{Kind: LossComponent, Line: 1}},
+		},
 		"Inline HTML": {
 			Src:     "a <kbd>K</kbd> b <!-- c --> Promise<T>",
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a K b Promise<T>"}]}]`,

@@ -7,6 +7,7 @@ import (
 
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/parser"
@@ -370,6 +371,255 @@ func Test_componentParser_CanAcceptIndentedLine(t *testing.T) {
 	assert.False(t, componentParser{}.CanAcceptIndentedLine())
 }
 
+func Test_element_Kind(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, _kindElement, (&element{}).Kind())
+}
+
+func Test_element_Dump(t *testing.T) {
+	assert.Contains(t, captureStdout(t, func() {
+		(&element{name: "svg"}).Dump(nil, 0)
+	}), "Name: svg")
+}
+
+func Test_element_closer(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "</svg>", (&element{name: "svg"}).closer())
+}
+
+func Test_elementParser_Trigger(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []byte{'<'}, elementParser{}.Trigger())
+}
+
+func Test_elementParser_Open(t *testing.T) {
+	cc := map[string]struct {
+		Deep    bool
+		NoMDX   bool
+		Src     string
+		Element *element
+		Advance int
+	}{
+		"Element": {
+			Src:     "<svg>\n\n  <rect/>\n</svg>",
+			Element: &element{name: "svg"},
+			Advance: len("<svg>"),
+		},
+		"Element with text on its opening line": {
+			Src:     "<div>hi\n</div>",
+			Element: &element{name: "div"},
+			Advance: len("<div>hi"),
+		},
+		"Element on one line": {
+			Src:     "<p>a</p>",
+			Element: &element{name: "p", closed: true},
+			Advance: len("<p>a</p>"),
+		},
+		"Self-closing element": {
+			Src:     "<svg/>",
+			Element: &element{name: "svg", closed: true},
+			Advance: len("<svg/>"),
+		},
+		"Brackets in attributes": {
+			Src:     `<svg data-x=">">` + "\n</svg>",
+			Element: &element{name: "svg"},
+			Advance: len(`<svg data-x=">">`),
+		},
+		"Self-closing element with text after it": {Src: "<br/> a"},
+		"Element that never closes":               {Src: "<svg>\na"},
+		"Closing tag":                             {Src: "</svg>"},
+		"Uppercase component":                     {Src: "<Note>\na\n</Note>"},
+		"Tag that never ends":                     {Src: `<svg title="a`},
+		"Opening tag over several lines": {
+			Src: "<svg\n  viewBox=\"0 0 1 1\">\n</svg>",
+		},
+		"Indented line":           {Src: "    <svg>\n</svg>"},
+		"Element nested too deep": {Deep: true, Src: "<svg>\n</svg>"},
+		"Element outside MDX":     {NoMDX: true, Src: "<svg>\n</svg>"},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			pc := parser.NewContext()
+			if !c.NoMDX {
+				pc.Set(_mdxKey, true)
+			}
+
+			var parent ast.Node
+			if c.Deep {
+				parent = nestedNode(_maxNesting + 1)
+			}
+
+			reader := text.NewReader([]byte(c.Src))
+
+			n, state := elementParser{}.Open(parent, reader, pc)
+			assert.Equal(t, parser.NoChildren, state)
+
+			if c.Element == nil {
+				assert.Nil(t, n)
+
+				return
+			}
+
+			require.NotNil(t, n)
+
+			el := n.(*element)
+			assert.Equal(t, c.Element.name, el.name)
+			assert.Equal(t, c.Element.closed, el.closed)
+			assert.Equal(t, c.Element.nested, el.nested)
+
+			_, pos := reader.Position()
+			assert.Equal(t, c.Advance, pos.Start)
+		})
+	}
+}
+
+func Test_elementParser_Continue(t *testing.T) {
+	cc := map[string]struct {
+		Open    element
+		Src     string
+		State   parser.State
+		Advance int
+		Nested  int
+	}{
+		"Closed element": {
+			Open:  element{name: "svg", closed: true},
+			Src:   "a\n",
+			State: parser.Close,
+		},
+		"Closing line": {
+			Open:    element{name: "svg"},
+			Src:     "</svg>\n",
+			State:   parser.Close,
+			Advance: len("</svg>"),
+		},
+		"Closing line of a nested element": {
+			Open:    element{name: "svg", nested: 1},
+			Src:     "  </svg>\n",
+			State:   parser.Continue | parser.NoChildren,
+			Advance: len("  </svg>"),
+		},
+		"Nested opening line": {
+			Open:    element{name: "svg"},
+			Src:     "<svg>\n",
+			State:   parser.Continue | parser.NoChildren,
+			Advance: len("<svg>"),
+			Nested:  1,
+		},
+		"Nested self-closing line": {
+			Open:    element{name: "svg", nested: 2},
+			Src:     "<svg/>\n",
+			State:   parser.Continue | parser.NoChildren,
+			Advance: len("<svg/>"),
+			Nested:  2,
+		},
+		"Nested element on one line": {
+			Open:    element{name: "svg"},
+			Src:     "<svg>a</svg>\n",
+			State:   parser.Continue | parser.NoChildren,
+			Advance: len("<svg>a</svg>"),
+		},
+		"Nested element of another name": {
+			Open:    element{name: "svg"},
+			Src:     "<g>\n",
+			State:   parser.Continue | parser.NoChildren,
+			Advance: len("<g>"),
+		},
+		"Blank line": {
+			Open:  element{name: "svg"},
+			Src:   "\n",
+			State: parser.Continue | parser.NoChildren,
+		},
+		"Body line": {
+			Open:    element{name: "svg"},
+			Src:     "  <rect/>\n",
+			State:   parser.Continue | parser.NoChildren,
+			Advance: len("  <rect/>"),
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			n := c.Open
+			reader := text.NewReader([]byte(c.Src))
+
+			assert.Equal(t, c.State, elementParser{}.Continue(&n, reader, parser.NewContext()))
+
+			_, pos := reader.Position()
+			assert.Equal(t, c.Advance, pos.Start)
+			assert.Equal(t, c.Nested, n.nested)
+		})
+	}
+}
+
+func Test_opensElement(t *testing.T) {
+	cc := map[string]struct {
+		Line    string
+		Element element
+		Result  bool
+	}{
+		"Nested opening": {
+			Line:    "<svg>\n",
+			Element: element{name: "svg"},
+			Result:  true,
+		},
+		"Nested opening with indent": {
+			Line:    "  <svg>\n",
+			Element: element{name: "svg"},
+			Result:  true,
+		},
+		"Nested self-closing": {
+			Line:    "<svg/>\n",
+			Element: element{name: "svg"},
+		},
+		"Nested element on one line": {
+			Line:    "<svg>a</svg>\n",
+			Element: element{name: "svg"},
+		},
+		"Other element": {
+			Line:    "<g>\n",
+			Element: element{name: "svg"},
+		},
+		"Text": {
+			Line:    "a\n",
+			Element: element{name: "svg"},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, opensElement(c.Line, &c.Element))
+		})
+	}
+}
+
+func Test_elementParser_Close(t *testing.T) {
+	t.Parallel()
+
+	elementParser{}.Close(&element{}, text.NewReader(nil), parser.NewContext())
+}
+
+func Test_elementParser_CanInterruptParagraph(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, elementParser{}.CanInterruptParagraph())
+}
+
+func Test_elementParser_CanAcceptIndentedLine(t *testing.T) {
+	t.Parallel()
+
+	assert.False(t, elementParser{}.CanAcceptIndentedLine())
+}
+
 func Test_components_Extend(t *testing.T) {
 	t.Parallel()
 
@@ -702,6 +952,38 @@ func Test_openingTag(t *testing.T) {
 			}
 
 			assert.Equal(t, *c.Result, *n)
+		})
+	}
+}
+
+func Test_openingElement(t *testing.T) {
+	cc := map[string]struct {
+		Src  string
+		Name string
+		End  int
+	}{
+		"Element": {
+			Src:  `<svg viewBox="0 0 1 1"/>rest`,
+			Name: "svg",
+			End:  len(`<svg viewBox="0 0 1 1"/>`),
+		},
+		"Element with a hyphen": {
+			Src:  "<my-element>rest",
+			Name: "my-element",
+			End:  len("<my-element>"),
+		},
+		"Closing tag":         {Src: "</svg>"},
+		"Uppercase component": {Src: "<Note>"},
+		"Tag that never ends": {Src: `<svg title="a`},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			name, end := openingElement([]byte(c.Src))
+			assert.Equal(t, c.Name, name)
+			assert.Equal(t, c.End, end)
 		})
 	}
 }

@@ -16,10 +16,16 @@ import (
 	"github.com/yuin/goldmark/util"
 )
 
-// _maxTagBytes is the longest opening tag the parser looks for. Each
-// line that starts a component is searched up to this far for the tag's
-// end.
-const _maxTagBytes = 4096
+const (
+	// _maxTagBytes is the longest opening tag the parser looks for. Each
+	// line that starts a component is searched up to this far for the
+	// tag's end.
+	_maxTagBytes = 4096
+
+	// _elementParserPriority runs the element parser after callouts and
+	// before HTML blocks.
+	_elementParserPriority = 160
+)
 
 var (
 	// _componentName matches the start of a component's opening tag. A
@@ -28,6 +34,13 @@ var (
 
 	// _componentClose matches the closing line of a component.
 	_componentClose = regexp.MustCompile(`^[ \t]*(</[A-Z]\w*(?:\.\w+)*>)[ \t]*$`)
+
+	// _elementName matches the start of an element's opening tag. An
+	// element's name starts with a lowercase letter, as in <svg>.
+	_elementName = regexp.MustCompile(`^<([a-z][\w-]*)`)
+
+	// _elementClose matches the closing line of an element.
+	_elementClose = regexp.MustCompile(`^[ \t]*(</[a-z][\w-]*>)[ \t]*$`)
 
 	// _shortcodeTag matches a Hugo shortcode, as in {{< tab "Linux" >}},
 	// {{% notice tip %}} or {{< /tab >}}. Its arguments may span lines.
@@ -69,6 +82,13 @@ var (
 	// _kindShortcode is the node kind of shortcode.
 	_kindShortcode = ast.NewNodeKind("Shortcode")
 
+	// _kindElement is the node kind of element.
+	_kindElement = ast.NewNodeKind("Element")
+
+	// _mdxKey holds whether the page is MDX, so the element parser only
+	// runs on MDX pages.
+	_mdxKey = parser.NewContextKey()
+
 	// _components is the goldmark extension that parses components.
 	_components goldmark.Extender = components{}
 )
@@ -91,6 +111,22 @@ type component struct {
 	shortcode bool
 }
 
+// element is a lowercase HTML element of an MDX page, such as <svg>, on
+// lines of its own.
+type element struct {
+	ast.BaseBlock
+
+	// name is the element's name as written.
+	name string
+
+	// closed indicates an element that closes on its opening line.
+	closed bool
+
+	// nested counts the open elements in its body that wait for the same
+	// closing tag.
+	nested int
+}
+
 // Kind returns the component's node kind.
 func (n *component) Kind() ast.NodeKind {
 	return _kindComponent
@@ -98,6 +134,16 @@ func (n *component) Kind() ast.NodeKind {
 
 // Dump writes the component for goldmark's debug output.
 func (n *component) Dump(src []byte, level int) {
+	ast.DumpHelper(n, src, level, map[string]string{"Name": n.name}, nil)
+}
+
+// Kind returns the element's node kind.
+func (n *element) Kind() ast.NodeKind {
+	return _kindElement
+}
+
+// Dump writes the element for goldmark's debug output.
+func (n *element) Dump(src []byte, level int) {
 	ast.DumpHelper(n, src, level, map[string]string{"Name": n.name}, nil)
 }
 
@@ -131,6 +177,12 @@ func (n *component) closer() string {
 		return "{{/" + n.name + "}}"
 	}
 
+	return "</" + n.name + ">"
+}
+
+// closer returns the closing tag the element waits for, as closerOf
+// returns it.
+func (n *element) closer() string {
 	return "</" + n.name + ">"
 }
 
@@ -316,6 +368,135 @@ func (componentParser) CanAcceptIndentedLine() bool {
 	return false
 }
 
+// elementParser parses elements: an opening tag, a body, and a closing
+// tag. An element may also close on its opening line, or close itself
+// with />.
+type elementParser struct{}
+
+// Trigger returns the character a tag starts with.
+func (elementParser) Trigger() []byte {
+	return []byte{'<'}
+}
+
+// Open starts an element when the line opens one and it closes later.
+func (elementParser) Open(parent ast.Node, reader text.Reader, pc parser.Context) (ast.Node, parser.State) {
+	if tooDeep(parent) {
+		return nil, parser.NoChildren
+	}
+
+	mdx, _ := pc.Get(_mdxKey).(bool)
+	if !mdx {
+		return nil, parser.NoChildren
+	}
+
+	line, seg := reader.PeekLine()
+
+	width, pos := util.IndentWidth(line, reader.LineOffset())
+	if width > _maxOpeningIndent {
+		return nil, parser.NoChildren
+	}
+
+	src := reader.Source()
+	start := sourceOffset(seg, pos)
+
+	name, end := openingElement(src[start:min(len(src), start+_maxTagBytes)])
+	if name == "" {
+		return nil, parser.NoChildren
+	}
+
+	// an opening tag that runs past this line is left to the HTML parser.
+	if start+end > seg.Stop {
+		return nil, parser.NoChildren
+	}
+
+	closer := "</" + name + ">"
+	rest := strings.TrimSpace(lineRest(src, start+end))
+	n := &element{name: name}
+
+	// a tag that stands alone and has text after it starts a paragraph,
+	// and the text is not its content.
+	switch alone := closesItself(src[start : start+end]); {
+	case alone && rest != "":
+		return nil, parser.NoChildren
+	case alone:
+		n.closed = true
+	case closesLine(rest, closer):
+		n.closed = true
+	case fenceState(pc, src).closedAfter(closer, start+end):
+	default:
+		return nil, parser.NoChildren
+	}
+
+	n.Lines().Append(seg)
+	reader.AdvanceToEOL()
+
+	return n, parser.NoChildren
+}
+
+// Continue keeps the element open until its closing line. Blank lines are
+// part of the element, and a closing line of a nested same-name element
+// is left to it.
+func (elementParser) Continue(node ast.Node, reader text.Reader, _ parser.Context) parser.State {
+	n, ok := node.(*element)
+	if !ok {
+		// NOCOV: goldmark calls Continue only with the node Open returned.
+		return parser.Close
+	}
+
+	if n.closed {
+		return parser.Close
+	}
+
+	line, seg := reader.PeekLine()
+	closing := closerOf(string(line)) == n.closer()
+
+	if closing && n.nested == 0 {
+		n.Lines().Append(seg)
+		reader.AdvanceToEOL()
+
+		return parser.Close
+	}
+
+	if closing {
+		n.nested--
+	} else if opensElement(string(line), n) {
+		n.nested++
+	}
+
+	n.Lines().Append(seg)
+	reader.AdvanceToEOL()
+
+	return parser.Continue | parser.NoChildren
+}
+
+// opensElement reports whether line opens a nested element with n's name.
+func opensElement(line string, n *element) bool {
+	trimmed := strings.TrimLeft(line, " \t")
+
+	name, end := openingElement([]byte(trimmed[:min(len(trimmed), _maxTagBytes)]))
+	if name != n.name {
+		return false
+	}
+
+	tag := trimmed[:end]
+	rest := strings.TrimSpace(trimmed[end:])
+
+	return !closesItself([]byte(tag)) && !closesLine(rest, n.closer())
+}
+
+// Close does nothing: an element is complete when it closes.
+func (elementParser) Close(ast.Node, text.Reader, parser.Context) {}
+
+// CanInterruptParagraph reports that an opening tag ends a paragraph.
+func (elementParser) CanInterruptParagraph() bool {
+	return true
+}
+
+// CanAcceptIndentedLine reports that an indented line opens nothing.
+func (elementParser) CanAcceptIndentedLine() bool {
+	return false
+}
+
 // shortcodeParser parses a shortcode inside a line of text.
 type shortcodeParser struct{}
 
@@ -349,7 +530,10 @@ type components struct{}
 // Extend registers the component and shortcode parsers.
 func (components) Extend(m goldmark.Markdown) {
 	m.Parser().AddOptions(
-		parser.WithBlockParsers(util.Prioritized(componentParser{}, _calloutParserPriority)),
+		parser.WithBlockParsers(
+			util.Prioritized(componentParser{}, _calloutParserPriority),
+			util.Prioritized(elementParser{}, _elementParserPriority),
+		),
 		parser.WithInlineParsers(util.Prioritized(shortcodeParser{}, _calloutParserPriority)),
 	)
 }
@@ -540,6 +724,23 @@ func openingTag(src []byte) (*component, int) {
 	}
 
 	return &component{name: string(m[1]), attributes: strings.TrimSuffix(string(src[len(m[0]):end-1]), "/")}, end
+}
+
+// openingElement reads the name of an element tag that src starts with,
+// and the tag's length. It returns "" and 0 when src starts with no such
+// tag.
+func openingElement(src []byte) (string, int) {
+	m := _elementName.FindSubmatch(src)
+	if m == nil {
+		return "", 0
+	}
+
+	end, ok := tagEnd(src)
+	if !ok {
+		return "", 0
+	}
+
+	return string(m[1]), end
 }
 
 // closesItself reports whether tag closes itself, as <Icon /> or
