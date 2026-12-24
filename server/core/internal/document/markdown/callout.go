@@ -522,13 +522,12 @@ func (c *converter) details(n *admonition) []document.Block {
 
 	// the HTML block that starts with the summary runs on to the next
 	// blank line, so the HTML after the summary is content.
-	if title == "" && first != nil && (first.Kind() == ast.KindHTMLBlock || first.Kind() == _kindElement) {
-		node := first
-		raw := blockText(node, c.src)
+	if html, ok := first.(*ast.HTMLBlock); ok && title == "" {
+		raw := blockText(html, c.src)
 
 		if m := _summaryStart.FindStringSubmatchIndex(raw); m != nil {
 			title, first = htmlText(raw[m[2]:m[3]]), first.NextSibling()
-			rest = c.html(raw[m[1]:], c.line(node))
+			rest = c.html(raw[m[1]:], c.line(html))
 		}
 	}
 
@@ -728,8 +727,8 @@ func (f *fences) closedAfter(closer string, offset int) bool {
 
 // closerOf returns what a line closes: the colons of a Docusaurus
 // admonition, _gitbookCloser for a GitBook hint, the closing tag of a
-// Notion callout, details element, component or lowercase element,
-// {{/name}} for a shortcode, or "" for none.
+// Notion callout or a details element, %% for an Obsidian comment, the
+// closing tag of a component, {{/name}} for a shortcode, or "" for none.
 func closerOf(line string) string {
 	line = strings.TrimRight(line, "\n")
 
@@ -755,10 +754,6 @@ func closerOf(line string) string {
 
 	if m := _shortcodeClose.FindStringSubmatch(line); m != nil {
 		return "{{/" + m[1] + "}}"
-	}
-
-	if m := _elementClose.FindStringSubmatch(line); m != nil {
-		return m[1]
 	}
 
 	return ""

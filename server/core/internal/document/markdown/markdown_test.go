@@ -512,7 +512,7 @@ func Test_convert(t *testing.T) {
 			Content: `[{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<script>\nx()\n</script>"}]}]`,
 			Losses:  []loss{{Kind: LossHTMLBlock, Line: 1}},
 		},
-		"Lowercase element with blank lines in MDX": {
+		"SVG with blank lines in MDX": {
 			Src: "Here is the loop:\n\n<svg viewBox=\"0 0 200 60\" xmlns=\"http://www.w3.org/2000/svg\">\n  <rect x=\"10\" y=\"10\" width=\"80\" height=\"40\" fill=\"#2c2c4c\"/>\n\n  <text x=\"50\" y=\"35\" fill=\"#f4f4f5\">Watcher</text>\n</svg>\n\nAfter the diagram.",
 			MDX: true,
 			Content: `[
@@ -522,237 +522,49 @@ func Test_convert(t *testing.T) {
 			]`,
 			Losses: []loss{{Kind: LossHTMLBlock, Line: 3}},
 		},
-		"Lowercase HTML element in MDX": {
-			Src:     "<p>a</p>",
-			MDX:     true,
-			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]`,
-			Losses:  []loss{{Kind: LossHTMLLayout, Line: 1}},
-		},
-		"HTML wrapper keeps Markdown in MDX": {
-			Src:     "<div>\n\n## Heading\n\n</div>",
-			MDX:     true,
-			Content: `[{"type":"heading","attrs":{"level":2},"content":[{"type":"text","text":"Heading"}]}]`,
-			Losses:  []loss{{Kind: LossHTMLLayout, Line: 1}},
-		},
-		"MDX element closing tag after body text": {
-			Src: "<svg>\n<g/></svg>\n\nAfter\n\n<svg>\n</svg>",
-			MDX: true,
+		"SVG with blank lines outside MDX": {
+			Src: "Before\n\n<svg>\n\n<rect/>\n</svg>\n\nAfter",
 			Content: `[
-				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n<g/></svg>"}]},
-				{"type":"paragraph","content":[{"type":"text","text":"After"}]},
-				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n</svg>"}]}
-			]`,
-			Losses: []loss{
-				{Kind: LossHTMLBlock, Line: 1},
-				{Kind: LossHTMLBlock, Line: 6},
-			},
-		},
-		"MDX element with a tag in a code fence": {
-			Src: "<svg>\n\n~~~xml\n<svg>\n~~~\n</svg>\n\nAfter",
-			MDX: true,
-			Content: `[
-				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n\n~~~xml\n<svg>\n~~~\n</svg>"}]},
-				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
-			]`,
-			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
-		},
-		"MDX element with same-name openings on one line": {
-			Src: "<svg>\n<svg><svg>\n</svg>\n</svg>\n</svg>\n\nAfter",
-			MDX: true,
-			Content: `[
-				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n<svg><svg>\n</svg>\n</svg>\n</svg>"}]},
-				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
-			]`,
-			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
-		},
-		"MDX element with a same-name tag after another tag": {
-			Src: "<svg>\n<g><svg>\n</svg>\n</svg>\n\nAfter",
-			MDX: true,
-			Content: `[
-				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n<g><svg>\n</svg>\n</svg>"}]},
-				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
-			]`,
-			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
-		},
-		"MDX element ignores a comment closer": {
-			Src: "<svg>\n{/* </svg> */}\n<rect/>\n</svg>\n\nAfter",
-			MDX: true,
-			Content: `[
-				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n{/* </svg> */}\n<rect/>\n</svg>"}]},
-				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
-			]`,
-			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
-		},
-		"MDX element ignores a multiline comment closer": {
-			Src: "<svg>\n{/* </svg>\n*/}\n</svg>\n\nAfter",
-			MDX: true,
-			Content: `[
-				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n{/* </svg>\n*/}\n</svg>"}]},
-				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
-			]`,
-			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
-		},
-		"MDX element keeps text after its closing line": {
-			Src: "<svg>\n\n  <rect/>\n</svg> **after**",
-			MDX: true,
-			Content: `[
-				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n\n  <rect/>\n</svg>"}]},
-				{"type":"paragraph","content":[{"type":"text","text":"after","marks":[{"type":"bold"}]}]}
-			]`,
-			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
-		},
-		"MDX element counts a multiline nested opening tag": {
-			Src: "<svg>\n<svg\n viewBox=\"0 0 1 1\">\n</svg>\n<rect/>\n</svg>\n\nAfter",
-			MDX: true,
-			Content: `[
-				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n<svg\n viewBox=\"0 0 1 1\">\n</svg>\n<rect/>\n</svg>"}]},
-				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
-			]`,
-			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
-		},
-		"MDX element in a blockquote ignores a fenced closer": {
-			Src: "> <svg>\n>\n> ```xml\n> </svg>\n> ```\n>\n> After",
-			MDX: true,
-			Content: `[{"type":"blockquote","content":[
+				{"type":"paragraph","content":[{"type":"text","text":"Before"}]},
 				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>"}]},
-				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"</svg>"}]},
-				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
-			]}]`,
-			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
-		},
-		"MDX element after inline code with a tag": {
-			Src: "`<a title=\"`\n\n<svg>\n\n<rect/>\n</svg>\n\nAfter",
-			MDX: true,
-			Content: `[
-				{"type":"paragraph","content":[{"type":"text","text":"<a title=\"","marks":[{"type":"code"}]}]},
-				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n\n<rect/>\n</svg>"}]},
-				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
-			]`,
-			Losses: []loss{{Kind: LossHTMLBlock, Line: 3}},
-		},
-		"MDX element with an unmatched backtick": {
-			Src:     "<svg>\n\n<text>`</text>\n</svg>\n\nAfter",
-			MDX:     true,
-			Content: "[{\"type\":\"codeBlock\",\"attrs\":{\"language\":\"xml\"},\"content\":[{\"type\":\"text\",\"text\":\"<svg>\\n\\n<text>`</text>\\n</svg>\"}]},{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"After\"}]}]",
-			Losses:  []loss{{Kind: LossHTMLBlock, Line: 1}},
-		},
-		"MDX element keeps runs of unmatched backticks": {
-			Src:     "<svg>\n<text>` `` ```</text>\n</svg>\n\nAfter",
-			MDX:     true,
-			Content: "[{\"type\":\"codeBlock\",\"attrs\":{\"language\":\"xml\"},\"content\":[{\"type\":\"text\",\"text\":\"<svg>\\n<text>` `` ```</text>\\n</svg>\"}]},{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"After\"}]}]",
-			Losses:  []loss{{Kind: LossHTMLBlock, Line: 1}},
-		},
-		"MDX element after a multiline code span": {
-			Src: "`<a\ntitle=\"`\n\n<svg>\n\n<rect/>\n</svg>\n\nAfter",
-			MDX: true,
-			Content: `[
-				{"type":"paragraph","content":[{"type":"text","text":"<a title=\"","marks":[{"type":"code"}]}]},
-				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n\n<rect/>\n</svg>"}]},
-				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
-			]`,
-			Losses: []loss{{Kind: LossHTMLBlock, Line: 4}},
-		},
-		"MDX element in a converted HTML wrapper keeps Markdown lists": {
-			Src: "<div>\n\n- item\n\n  ~~~\n  code\n\n<svg>\n\n<rect/>\n</svg>\n\nAfter\n\n</div>",
-			MDX: true,
-			Content: `[
-				{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"item"}]}]}]},
-				{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"code\n"}]},
-				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n\n<rect/>\n</svg>"}]},
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<rect/>\n</svg>"}]},
 				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
 			]`,
 			Losses: []loss{
-				{Kind: LossHTMLLayout, Line: 1},
-				{Kind: LossListItemContent, Line: 3},
-				{Kind: LossHTMLBlock, Line: 8},
+				{Kind: LossHTMLBlock, Line: 3},
+				{Kind: LossHTMLBlock, Line: 5},
 			},
 		},
-		"MDX element does not infer a list inside its body": {
-			Src:     "<svg>\n- item\n  ~~~\n</svg>\n  ~~~\n\nAfter",
-			MDX:     true,
-			Content: `[{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n- item\n  ~~~\n</svg>\n  ~~~"}]},{"type":"paragraph","content":[{"type":"text","text":"After"}]}]`,
-			Losses:  []loss{{Kind: LossHTMLBlock, Line: 1}},
-		},
-		"MDX element after an unclosed fence in a tab-indented list item": {
-			Src:     "-\t<svg>\n\n\t```\n\t</svg>\n\t```\n\n\tAfter",
-			MDX:     true,
-			Content: "[{\"type\":\"codeBlock\",\"attrs\":{\"language\":\"xml\"},\"content\":[{\"type\":\"text\",\"text\":\"<svg>\"}]},{\"type\":\"codeBlock\",\"attrs\":{\"language\":null},\"content\":[{\"type\":\"text\",\"text\":\"</svg>\"}]},{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"After\"}]}]",
-			Losses: []loss{
-				{Kind: LossHTMLBlock, Line: 1},
-				{Kind: LossListItemStart, Line: 1},
-				{Kind: LossListItemContent, Line: 1},
-			},
-		},
-		"MDX element after an unclosed fence in a space-indented list item": {
-			Src:     "- <svg>\n\n    ```\n    </svg>\n    ```\n\n    After",
-			MDX:     true,
-			Content: "[{\"type\":\"codeBlock\",\"attrs\":{\"language\":\"xml\"},\"content\":[{\"type\":\"text\",\"text\":\"<svg>\"}]},{\"type\":\"codeBlock\",\"attrs\":{\"language\":null},\"content\":[{\"type\":\"text\",\"text\":\"</svg>\"}]},{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"After\"}]}]",
-			Losses: []loss{
-				{Kind: LossHTMLBlock, Line: 1},
-				{Kind: LossListItemStart, Line: 1},
-				{Kind: LossListItemContent, Line: 1},
-			},
-		},
-		"MDX element does not treat opening-line remainder as a fence": {
-			Src: "<svg>~~~\n<rect/>\n</svg>\n\nAfter",
+		"Nested SVG in MDX": {
+			Src: "<svg>\n<svg>\n\n  <rect/>\n</svg>\n</svg>\n\nAfter",
 			MDX: true,
 			Content: `[
-				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>~~~\n<rect/>\n</svg>"}]},
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n<svg>\n\n  <rect/>\n</svg>\n</svg>"}]},
 				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
 			]`,
 			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
 		},
-		"MDX element after an unclosed fence in a blockquote": {
-			Src: "> ```\n> code\n\n<svg>\n\n<rect/>\n</svg>\n\nAfter",
+		"SVG opening tag over several lines in MDX": {
+			Src: "<svg\n  viewBox=\"0 0 1 1\">\n\n  <rect/>\n</svg>\n\nAfter",
 			MDX: true,
 			Content: `[
-				{"type":"blockquote","content":[
-					{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"code"}]}
-				]},
-				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n\n<rect/>\n</svg>"}]},
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg\n  viewBox=\"0 0 1 1\">\n\n  <rect/>\n</svg>"}]},
 				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
 			]`,
-			Losses: []loss{{Kind: LossHTMLBlock, Line: 4}},
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
 		},
-		"MDX element after an unclosed fence in a list item": {
-			Src: "- item\n\n  ```\n  code\n\n<svg>\n\n<rect/>\n</svg>\n\nAfter",
+		"SVG that never closes in MDX": {
+			Src: "<svg>\n\n<rect/>\n\nAfter",
 			MDX: true,
 			Content: `[
-				{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"item"}]}]}]},
-				{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"code\n"}]},
-				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n\n<rect/>\n</svg>"}]},
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>"}]},
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<rect/>"}]},
 				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
 			]`,
 			Losses: []loss{
-				{Kind: LossListItemContent, Line: 1},
-				{Kind: LossHTMLBlock, Line: 6},
+				{Kind: LossHTMLBlock, Line: 1},
+				{Kind: LossHTMLBlock, Line: 3},
 			},
-		},
-		"Notion callout in MDX": {
-			Src:     "<aside>\n💡\n\nRead this.\n</aside>",
-			MDX:     true,
-			Content: `[{"type":"calloutBlock","attrs":{"icon":"mingcute:bulb-fill"},"content":[{"type":"paragraph","content":[{"type":"text","text":"Read this."}]}]}]`,
-		},
-		"Details in MDX": {
-			Src:     "<details>\n\na\n</details>",
-			MDX:     true,
-			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]`,
-			Losses:  []loss{{Kind: LossDetails, Line: 1}},
-		},
-		"Details with summary in MDX": {
-			Src: "<details>\n<summary>More</summary>\n\nbody\n</details>",
-			MDX: true,
-			Content: `[
-				{"type":"paragraph","content":[{"type":"text","text":"More","marks":[{"type":"bold"}]}]},
-				{"type":"paragraph","content":[{"type":"text","text":"body"}]}
-			]`,
-			Losses: []loss{{Kind: LossDetails, Line: 1}},
-		},
-		"Uppercase component in MDX": {
-			Src:     "<Snippet />",
-			MDX:     true,
-			Content: `[{"type":"paragraph"}]`,
-			Losses:  []loss{{Kind: LossComponent, Line: 1}},
 		},
 		"Inline HTML": {
 			Src:     "a <kbd>K</kbd> b <!-- c --> Promise<T>",

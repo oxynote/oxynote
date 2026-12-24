@@ -296,7 +296,7 @@ func (c *converter) block(n ast.Node) []document.Block {
 		return c.templateTag(n)
 	case *component:
 		return c.component(n)
-	case *element:
+	case *svg:
 		return c.html(blockText(n, c.src), c.line(n))
 	case *comment:
 		c.addLoss(LossComment, c.line(n))
