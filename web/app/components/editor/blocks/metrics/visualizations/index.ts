@@ -255,7 +255,7 @@ export function indexToAlphabeticLabel(index: number): string {
 
 export interface QueryResultItem {
 	name: string
-	legendFormat: string
+	legendFormat?: string
 	result: GenericQueryResult | null | undefined
 }
 

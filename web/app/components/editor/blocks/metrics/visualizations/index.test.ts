@@ -629,7 +629,7 @@ describe("mergeVisualizationResults", () => {
 		},
 	)
 
-	it("falls back to the ordered legend label when legendFormat is undefined", ({
+	it("falls back to the ordered legend label when legendFormat is omitted", ({
 		expect,
 	}) => {
 		const merged = mergeVisualizationResults(
@@ -637,7 +637,6 @@ describe("mergeVisualizationResults", () => {
 			[
 				{
 					name: "Query 1",
-					legendFormat: undefined as unknown as string,
 					result: okResult([
 						{ labels: { job: "api" }, metrics: [[1700000000, 1]] },
 					]),
