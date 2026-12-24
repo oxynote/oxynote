@@ -35,7 +35,7 @@ export function comparableGridAttrs(
 }
 // comparableMetricAttrs normalizes missing or null legendFormat values in
 // metric queries to "" so older blocks hash identically to rebuilt ones.
-export function comparableMetricAttrs(
+function comparableMetricAttrs(
 	attrs: Record<string, unknown>,
 ): Record<string, unknown> {
 	if (!Array.isArray(attrs.queries)) {
@@ -74,10 +74,10 @@ function stripExcluded(node: JSONContent, options: HashOptions): JSONContent {
 	// same way.
 	if (result.attrs) {
 		const attrs =
-			result.type && GRID_ITEM_NAMES.has(result.type)
-				? comparableGridAttrs(result.attrs)
-				: result.type === METRIC_BLOCK_NAME
-					? comparableMetricAttrs(result.attrs)
+			result.type === METRIC_BLOCK_NAME
+				? comparableMetricAttrs(comparableGridAttrs(result.attrs))
+				: result.type && GRID_ITEM_NAMES.has(result.type)
+					? comparableGridAttrs(result.attrs)
 					: { ...result.attrs }
 		for (const key of excludeAttributes) {
 			delete attrs[key]
