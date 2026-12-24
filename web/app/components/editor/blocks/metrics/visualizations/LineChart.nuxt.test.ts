@@ -115,6 +115,56 @@ describe("<LineChart>", { concurrent: false }, () => {
 		expect(chartOption(wrapper).series).toEqual([])
 	})
 
+	// expected lists the indexes of the points that get a dot
+	it.for<{
+		name: string
+		input: (number | null)[]
+		expected: number[]
+	}>([
+		{
+			name: "shows a dot for a series of one sample",
+			input: [5],
+			expected: [0],
+		},
+		{
+			name: "shows a dot for a point between two gaps",
+			input: [null, 5, null],
+			expected: [1],
+		},
+		{
+			name: "shows a dot for a first point followed by a gap",
+			input: [5, null, 7, 8],
+			expected: [0],
+		},
+		{
+			name: "shows a dot for a last point after a gap",
+			input: [3, 4, null, 5],
+			expected: [3],
+		},
+		{ name: "shows no dot on a joined line", input: [3, 4, 5], expected: [] },
+		{
+			name: "joins a point to neighbours whose value is zero",
+			input: [0, 5, 0],
+			expected: [],
+		},
+		{
+			name: "shows a dot for each lone point when two gaps follow each other",
+			input: [3, null, null, 5],
+			expected: [0, 3],
+		},
+	])("$name", async ({ input, expected }, { expect }) => {
+		const data = minuteData(input)
+		const wrapper = await mountLine({ seriesData: [{ name: "web-1", data }] })
+
+		expect(chartSeries(chartOption(wrapper)).data).toEqual(
+			data.map(([time, value], i) => ({
+				name: String(time.getTime()),
+				value: [time, value],
+				...(expected.includes(i) ? { symbol: "circle", symbolSize: 4 } : {}),
+			})),
+		)
+	})
+
 	it("hides the title area when there is no title", async ({ expect }) => {
 		const wrapper = await mountLine()
 
@@ -292,3 +342,7 @@ describe("<LineChart>", { concurrent: false }, () => {
 		})
 	})
 })
+
+function minuteData(values: (number | null)[]): [Date, number | null][] {
+	return values.map((value, i) => [new Date(Date.UTC(2026, 0, 1, 0, i)), value])
+}
