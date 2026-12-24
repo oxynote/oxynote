@@ -15,13 +15,16 @@ import (
 
 	"github.com/oxynote/oxynote/server/core/internal/datasource/processor"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
+	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
 	"github.com/rs/xid"
 )
 
 const (
-	// _cacheTTL is how long a query's answer serves the calls that ask
-	// for it again.
+	// _cacheTTL is how long the store keeps a query's answer.
 	_cacheTTL = 10 * time.Second
+
+	// _cacheBucket matches the shortest block refresh interval.
+	_cacheBucket = 5 * time.Second
 
 	// _cacheMaxBytes caps the bytes of answers the in-process cache holds.
 	_cacheMaxBytes = 64 << 20
@@ -49,7 +52,7 @@ type cachedMetrics struct {
 // key does the same and the client is given the range as asked: aligning
 // twice can widen the window.
 func (cm cachedMetrics) QueryRange(ctx context.Context, q string, tr processor.TimeRange) (*processor.PrometheusQueryResult, error) {
-	return cachedQuery(ctx, cm.m, cm.ds.ID, cacheKey(cm.ds, "query_range", tr.Normalize(), q), func(ctx context.Context) (*processor.PrometheusQueryResult, error) {
+	return cachedQuery(ctx, cm.m, cm.ds.ID, cacheKey(cm.ds, "query_range", tr.Normalize(), tr.To, q), func(ctx context.Context) (*processor.PrometheusQueryResult, error) {
 		return cm.Metrics.QueryRange(ctx, q, tr)
 	})
 }
@@ -66,7 +69,7 @@ type cachedPostgreSQL struct {
 func (cp cachedPostgreSQL) Query(ctx context.Context, q string, tr processor.TimeRange, vars map[string]string) (*processor.PostgreSQLQueryResult, error) {
 	gtr := tr.AlignTo(_cacheGrid)
 
-	return cachedQuery(ctx, cp.m, cp.ds.ID, cacheKey(cp.ds, "postgresql_query", gtr, append([]string{q}, variableArgs(q, vars)...)...), func(ctx context.Context) (*processor.PostgreSQLQueryResult, error) {
+	return cachedQuery(ctx, cp.m, cp.ds.ID, cacheKey(cp.ds, "postgresql_query", gtr, tr.To, append([]string{q}, variableArgs(q, vars)...)...), func(ctx context.Context) (*processor.PostgreSQLQueryResult, error) {
 		return cp.PostgreSQL.Query(ctx, q, gtr, vars)
 	})
 }
@@ -83,7 +86,7 @@ type cachedMySQL struct {
 func (cm cachedMySQL) Query(ctx context.Context, q string, tr processor.TimeRange, vars map[string]string) (*processor.MySQLQueryResult, error) {
 	gtr := tr.AlignTo(_cacheGrid)
 
-	return cachedQuery(ctx, cm.m, cm.ds.ID, cacheKey(cm.ds, "mysql_query", gtr, append([]string{q}, variableArgs(q, vars)...)...), func(ctx context.Context) (*processor.MySQLQueryResult, error) {
+	return cachedQuery(ctx, cm.m, cm.ds.ID, cacheKey(cm.ds, "mysql_query", gtr, tr.To, append([]string{q}, variableArgs(q, vars)...)...), func(ctx context.Context) (*processor.MySQLQueryResult, error) {
 		return cm.MySQL.Query(ctx, q, gtr, vars)
 	})
 }
@@ -122,7 +125,7 @@ func (cl cachedLogs) Logs(
 	}
 
 	gtr := tr.AlignTo(_cacheGrid)
-	key := cacheKey(cl.ds, "logs", gtr, q, strconv.Itoa(page.Limit), string(cursor), string(page.Order))
+	key := cacheKey(cl.ds, "logs", gtr, tr.To, q, strconv.Itoa(page.Limit), string(cursor), string(page.Order))
 
 	return cachedQuery(ctx, cl.m, cl.ds.ID, key, func(ctx context.Context) (*processor.LogsResult, error) {
 		return cl.client.Logs(ctx, q, gtr, page)
@@ -133,7 +136,7 @@ func (cl cachedLogs) Logs(
 func (cl cachedLogs) LogsVolume(ctx context.Context, q string, tr processor.TimeRange) (*processor.QueryResult, error) {
 	gtr := tr.AlignTo(_cacheGrid)
 
-	return cachedQuery(ctx, cl.m, cl.ds.ID, cacheKey(cl.ds, "logs_volume", gtr, q), func(ctx context.Context) (*processor.QueryResult, error) {
+	return cachedQuery(ctx, cl.m, cl.ds.ID, cacheKey(cl.ds, "logs_volume", gtr, tr.To, q), func(ctx context.Context) (*processor.QueryResult, error) {
 		return cl.client.LogsVolume(ctx, q, gtr)
 	})
 }
@@ -143,7 +146,7 @@ func (cl cachedLogs) LogsVolume(ctx context.Context, q string, tr processor.Time
 func (cl cachedLogs) LogFields(ctx context.Context, q string, tr processor.TimeRange) (*processor.LogFieldsResult, error) {
 	gtr := tr.AlignTo(_cacheGrid)
 
-	return cachedQuery(ctx, cl.m, cl.ds.ID, cacheKey(cl.ds, "log_fields", gtr, q), func(ctx context.Context) (*processor.LogFieldsResult, error) {
+	return cachedQuery(ctx, cl.m, cl.ds.ID, cacheKey(cl.ds, "log_fields", gtr, tr.To, q), func(ctx context.Context) (*processor.LogFieldsResult, error) {
 		return cl.client.LogFields(ctx, q, gtr)
 	})
 }
@@ -153,7 +156,7 @@ func (cl cachedLogs) LogFields(ctx context.Context, q string, tr processor.TimeR
 func (cl cachedLogs) LogFieldValues(ctx context.Context, field, q string, tr processor.TimeRange) (*processor.LogFieldValuesResult, error) {
 	gtr := tr.AlignTo(_cacheGrid)
 
-	return cachedQuery(ctx, cl.m, cl.ds.ID, cacheKey(cl.ds, "log_field_values", gtr, field, q), func(ctx context.Context) (*processor.LogFieldValuesResult, error) {
+	return cachedQuery(ctx, cl.m, cl.ds.ID, cacheKey(cl.ds, "log_field_values", gtr, tr.To, field, q), func(ctx context.Context) (*processor.LogFieldValuesResult, error) {
 		return cl.client.LogFieldValues(ctx, field, q, gtr)
 	})
 }
@@ -247,21 +250,26 @@ func cachedQuery[T cacheable](
 
 // cacheKey names the cache entry of one query: the data source as it
 // stands, the method asked, the aligned time range and every other
-// argument the answer depends on. Calls a few seconds apart that align to
-// the same range share an entry.
-func cacheKey(ds DataSource, method string, tr processor.TimeRange, args ...string) string {
+// argument the answer depends on.
+func cacheKey(ds DataSource, method string, aligned processor.TimeRange, requestedTo time.Time, args ...string) string {
 	var updatedAt string
 
 	if ds.UpdatedAt.Valid {
 		updatedAt = ds.UpdatedAt.Time.Format(time.RFC3339Nano)
 	}
 
+	// Network delays can put two refreshes in the same arrival bucket.
+	// Use the requested end for rolling windows. A calendar window can
+	// end in the future, so use the current time until then.
+	bucket := min(requestedTo.Truncate(_cacheBucket).Unix(), timeutil.Now().Truncate(_cacheBucket).Unix())
+
 	parts := append([]string{
 		ds.ID.String(),
 		updatedAt,
 		method,
-		strconv.FormatInt(tr.From.Unix(), 10),
-		strconv.FormatInt(tr.To.Unix(), 10),
+		strconv.FormatInt(aligned.From.Unix(), 10),
+		strconv.FormatInt(aligned.To.Unix(), 10),
+		strconv.FormatInt(bucket, 10),
 	}, args...)
 
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))

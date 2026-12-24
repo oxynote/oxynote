@@ -52,19 +52,18 @@ metrics one.
 
 ## Query cache
 
-- `Metrics`, `PostgreSQL`, `MySQL` and `Logs` hand out clients whose
-  query methods answer from a 10s cache: Valkey when core has a pool,
-  memkit capped at 64 MiB otherwise. Metadata, labels and `SQL()` are not
-  cached.
-- The key hashes the data source ID and `updatedAt`, the method, its
-  arguments and the aligned range. Prometheus keys on the step-aligned
-  range but is given the raw one: it aligns it itself, and aligning twice
-  can widen the window. SQL and logs key and run on a 15s grid, so a
-  window widens by under 15s rather than by a step that can reach 24h.
-  Errors
-  and answers without data are never kept.
-- Identical calls share one run on a context no caller can cancel, so
-  every processor method must bound itself with a timeout.
+- `Metrics`, `PostgreSQL`, `MySQL` and `Logs` store answers for 10s in
+  Valkey when core has a pool, memkit capped at 64 MiB otherwise.
+  Metadata, labels, `SQL()`, errors and empty results are never cached.
+- Group queries by the requested end in 5s buckets before rounding
+  the range. Network delays can make two refreshes arrive in one
+  bucket. Use server time for future ends.
+- Prometheus keys on the step-aligned range but receives the raw one.
+  Aligning twice can widen the window. SQL and logs key and run on a
+  15s grid, so each edge moves by less than 15s even when the chart
+  step reaches 24h.
+- Calls with the same key share a run no caller can cancel, so every
+  processor method must set a timeout.
 - Answers are kept as JSON and must decode to what their readers expect:
   `PrometheusQueryResult.UnmarshalJSON` restores the `model.Matrix` the
   assistant's caps assert, and MySQL keeps `ColumnTypes` to classify

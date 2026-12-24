@@ -204,20 +204,24 @@ func Test_cachedMetrics_QueryRange(t *testing.T) {
 	fresh, err := cp.QueryRange(t.Context(), "up", tr)
 	require.NoError(t, err)
 
-	// a viewer a few seconds later in the same step reads the same answer,
+	// a viewer in the same refresh bucket reads the same answer,
 	// which comes back as the matrix the assistant's caps rely on.
-	later := processor.TimeRange{From: tr.From.Add(5 * time.Second), To: tr.To.Add(5 * time.Second)}
+	later := processor.TimeRange{From: tr.From.Add(3 * time.Second), To: tr.To.Add(3 * time.Second)}
 
 	kept, err := cp.QueryRange(t.Context(), "up", later)
 	require.NoError(t, err)
 	assert.Equal(t, fresh, kept)
 	assert.IsType(t, model.Matrix{}, kept.Result)
 
+	refresh := processor.TimeRange{From: tr.From.Add(5 * time.Second), To: tr.To.Add(5 * time.Second)}
+	_, err = cp.QueryRange(t.Context(), "up", refresh)
+	require.NoError(t, err)
+
 	_, err = cp.QueryRange(t.Context(), "rate(up[5m])", tr)
 	require.NoError(t, err)
 
 	// the client aligns the range itself, so it is given the one asked.
-	assert.Equal(t, []processor.TimeRange{tr, tr}, inner.ranges)
+	assert.Equal(t, []processor.TimeRange{tr, refresh, tr}, inner.ranges)
 
 	// what the cache does not cover reaches the data source every time.
 	for range 2 {
@@ -351,6 +355,46 @@ func Test_cachedLogs_TestConnection(t *testing.T) {
 
 func Test_cachedLogs_Logs(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Five second refresh within the same aligned window", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			inner := &recordingLogs{lines: &processor.LogsResult{
+				Status: processor.QueryStatusOK,
+				Lines:  []processor.LogLine{{ID: "a", Level: processor.LogLevelInfo}},
+			}}
+			cl := cachedLogs{client: inner, m: prepManager(t, nil), ds: DataSource{ID: xid.New()}}
+			read := func(to time.Time) string {
+				t.Helper()
+
+				tr := processor.TimeRange{From: to.Add(-15 * time.Minute), To: to}
+
+				res, err := cl.Logs(t.Context(), `{app="api"}`, tr, processor.LogsPage{Limit: 100})
+				require.NoError(t, err)
+				require.Len(t, res.Lines, 1)
+
+				return res.Lines[0].ID
+			}
+
+			// The first request takes 20ms and the refresh takes 5ms.
+			// Both reach the server in the same five second bucket.
+			first := timeutil.Now().Add(5*time.Second - 10*time.Millisecond)
+			refresh := first.Add(5 * time.Second)
+
+			time.Sleep(time.Until(first.Add(20 * time.Millisecond)))
+			assert.Equal(t, "a", read(first))
+			assert.Equal(t, "a", read(first.Add(-time.Second)))
+			require.Len(t, inner.ranges, 1)
+
+			inner.lines.Lines[0].ID = "b"
+
+			time.Sleep(time.Until(refresh.Add(5 * time.Millisecond)))
+			assert.Equal(t, "b", read(refresh))
+			require.Len(t, inner.ranges, 2)
+			assert.Equal(t, inner.ranges[0], inner.ranges[1])
+		})
+	})
 
 	cursor := &processor.Cursor{}
 	require.NoError(t, cursor.UnmarshalText([]byte("ns:1704110400000000000")))
@@ -835,9 +879,31 @@ func Test_variableArgs(t *testing.T) {
 func Test_cacheKey(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Only live windows change keys on refresh", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			ds := DataSource{ID: xid.New()}
+			start := timeutil.Now()
+			aligned := processor.TimeRange{From: start.Add(-time.Hour), To: start.Add(time.Minute)}
+
+			// A second read of the same window can arrive after its rounded end.
+			time.Sleep(time.Minute - time.Second)
+
+			requestedTo := timeutil.Now()
+			liveKey := cacheKey(ds, "query_range", aligned, aligned.To, "up")
+			pastKey := cacheKey(ds, "query_range", aligned, requestedTo, "up")
+
+			time.Sleep(5 * time.Second)
+
+			assert.NotEqual(t, liveKey, cacheKey(ds, "query_range", aligned, aligned.To, "up"))
+			assert.Equal(t, pastKey, cacheKey(ds, "query_range", aligned, requestedTo, "up"))
+		})
+	})
+
 	ds := DataSource{ID: xid.New()}
-	tr := processor.TimeRange{From: _testCacheFrom, To: _testCacheFrom.Add(time.Hour)}.Normalize()
-	key := cacheKey(ds, "query_range", tr, "up")
+	tr := processor.TimeRange{From: _testCacheFrom, To: _testCacheFrom.Add(time.Hour)}
+	key := cacheKey(ds, "query_range", tr.Normalize(), tr.To, "up")
 
 	edited := ds
 	edited.UpdatedAt = null.TimeFrom(_testCacheFrom)
@@ -856,11 +922,10 @@ func Test_cacheKey(t *testing.T) {
 			Args:   []string{"up"},
 			Same:   true,
 		},
-		// two viewers' "last hour" a few seconds apart align to one step.
-		"Range a few seconds later in the same step": {
+		"Range a few seconds later in the same refresh bucket": {
 			DS:     ds,
 			Method: "query_range",
-			TR:     processor.TimeRange{From: _testCacheFrom.Add(5 * time.Second), To: _testCacheFrom.Add(time.Hour + 5*time.Second)}.Normalize(),
+			TR:     processor.TimeRange{From: tr.From.Add(3 * time.Second), To: tr.To.Add(3 * time.Second)},
 			Args:   []string{"up"},
 			Same:   true,
 		},
@@ -892,7 +957,7 @@ func Test_cacheKey(t *testing.T) {
 		"Another range": {
 			DS:     ds,
 			Method: "query_range",
-			TR:     processor.TimeRange{From: _testCacheFrom, To: _testCacheFrom.Add(2 * time.Hour)}.Normalize(),
+			TR:     processor.TimeRange{From: _testCacheFrom, To: _testCacheFrom.Add(2 * time.Hour)},
 			Args:   []string{"up"},
 		},
 		"Another argument": {
@@ -907,7 +972,7 @@ func Test_cacheKey(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			got := cacheKey(c.DS, c.Method, c.TR, c.Args...)
+			got := cacheKey(c.DS, c.Method, c.TR.Normalize(), c.TR.To, c.Args...)
 
 			assert.Regexp(t, "^"+_cacheKeyPrefix+"[0-9a-f]{64}$", got)
 			assert.Equal(t, c.Same, got == key)
