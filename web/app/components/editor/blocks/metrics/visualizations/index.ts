@@ -130,7 +130,7 @@ function roundDecimal(num: number, decimals: number) {
 function extractVisualizationData(
 	visualizationType: GenericQueryChartType,
 	input: GenericQueryResult | null | undefined,
-	legendLabelFormat: string,
+	legendLabelFormat: string | undefined,
 	decimals: number | null,
 	orderedLegendLabelFn: (type: GenericQueryChartType) => string,
 ): {
