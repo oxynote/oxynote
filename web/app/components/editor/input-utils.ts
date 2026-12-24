@@ -51,16 +51,7 @@ export const InputRules = Extension.create({
 				[],
 				true,
 			),
-			// CodeBlock block.
-			preventTiptapInputRuleInNode(
-				new InputRule({
-					find: /(^|\n)```$/,
-					handler: ({ range, match, chain }) => {
-						setUpCodeBlockNode(range, match, chain)
-					},
-				}),
-				ALLOWED_CODE_BLOCK_CONTAINERS,
-			),
+			codeBlockInputRule(),
 			// SplitDocumentation block.
 			preventTiptapInputRuleInNode(
 				new InputRule({
@@ -74,6 +65,15 @@ export const InputRules = Extension.create({
 				true,
 			),
 		]
+	},
+})
+
+// CodeBlockInputRule is the code block rule alone, for an editor without
+// the other blocks.
+export const CodeBlockInputRule = Extension.create({
+	name: "codeBlockInputRule",
+	addInputRules() {
+		return [codeBlockInputRule()]
 	},
 })
 
@@ -209,6 +209,18 @@ export const ParagraphDeletionHandler =
 			}
 		},
 	})
+
+function codeBlockInputRule(): InputRule {
+	return preventTiptapInputRuleInNode(
+		new InputRule({
+			find: /(^|\n)```$/,
+			handler: ({ range, match, chain }) => {
+				setUpCodeBlockNode(range, match, chain)
+			},
+		}),
+		ALLOWED_CODE_BLOCK_CONTAINERS,
+	)
+}
 
 function endsWithMetricBlock(node: PMNode): boolean {
 	let current: PMNode | null = node

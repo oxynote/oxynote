@@ -11,6 +11,7 @@ import { joinAsSecondUser } from "../helpers/collaboration"
 import {
 	addComment,
 	commentComposer,
+	commentEditField,
 	commentPopover,
 } from "../helpers/comments"
 import {
@@ -148,7 +149,7 @@ test.describe("activity log", () => {
 				name: t("editor.comment-thread.edit-start-button"),
 			})
 			.click()
-		await commentComposer(other.page).click()
+		await commentEditField(other.page).click()
 		await other.page.keyboard.press("ControlOrMeta+A")
 		await other.page.keyboard.type("Reworded thought")
 		await commentPopover(other.page)

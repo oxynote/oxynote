@@ -7,7 +7,7 @@ import {
 	type VueWrapper,
 } from "@vue/test-utils"
 import { setResponseStatus } from "h3"
-import { afterEach, beforeEach, describe, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, it, onTestFinished, vi } from "vitest"
 import { toast } from "vue-sonner"
 import CommentRenderer from "./CommentRenderer.vue"
 import { CommentMark, findCommentMarkById } from "./comment-mark"
@@ -224,6 +224,7 @@ function mountRenderer(editor: Editor) {
 
 interface CommentRendererApi {
 	isCommentPopoverOpen: (targetId?: string) => boolean
+	toggleComment: (target: { textComment: boolean; id: string }) => Promise<void>
 	selectComment: (target: {
 		textComment: boolean
 		id?: string
@@ -256,6 +257,29 @@ function commentEditor(wrapper: VueWrapper): Editor {
 	}
 
 	return element.editor
+}
+
+// the edit field is the first editable editor in the popover, above the
+// reply field
+function editField(wrapper: VueWrapper): Editor {
+	const element = wrapper.find<Element & { editor?: Editor }>(
+		'.z-popover .ProseMirror[contenteditable="true"]',
+	).element
+
+	if (!element.editor) {
+		throw new Error("no edit field in the popover")
+	}
+
+	return element.editor
+}
+
+// the placeholder is drawn as an attribute on the draft's empty paragraph
+function draftPlaceholder(wrapper: VueWrapper): string | null {
+	return (
+		commentEditor(wrapper)
+			.view.dom.querySelector("p")
+			?.getAttribute("data-placeholder") ?? null
+	)
 }
 
 function popoverOpen(wrapper: VueWrapper): boolean {
@@ -333,9 +357,7 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		await nextTick()
 
 		expect(popoverOpen(wrapper)).toBe(true)
-		expect(wrapper.text()).toContain(
-			t("editor.comment-thread.title-new-thread"),
-		)
+		expect(wrapper.text()).toContain(t("editor.comment-thread.comment-button"))
 	})
 
 	it("marks the selected text as commented", async ({ expect }) => {
@@ -355,9 +377,7 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		await nextTick()
 
 		expect(popoverOpen(wrapper)).toBe(true)
-		expect(wrapper.text()).toContain(
-			t("editor.comment-thread.title-new-thread"),
-		)
+		expect(wrapper.text()).toContain(t("editor.comment-thread.comment-button"))
 	})
 
 	it("scrolls a thread into view once it is drawn", async ({ expect }) => {
@@ -452,9 +472,7 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		await vi.waitFor(() => {
 			expect(wrapper.text()).toContain("looks good")
 		}, WAIT_FOR_OPTIONS)
-		expect(wrapper.text()).toContain(
-			t("editor.comment-thread.title-reply-existing-thread"),
-		)
+		expect(wrapper.text()).toContain(t("editor.comment-thread.reply-button"))
 	})
 
 	it("shows a comment from someone who is no longer a member as a deleted user", async ({
@@ -469,13 +487,12 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		// the thread list resolves asynchronously, and the avatar component
 		// loads on demand
 		await vi.waitFor(() => {
-			expect(wrapper.find("[data-slot='avatar-fallback'] img").exists()).toBe(
-				true,
-			)
+			expect(
+				wrapper
+					.findAll("[data-slot='avatar-fallback'] img")
+					.map((img) => img.attributes("src")),
+			).toContain(defaultAvatar("deleted-user"))
 		}, WAIT_FOR_OPTIONS)
-		expect(
-			wrapper.get("[data-slot='avatar-fallback'] img").attributes("src"),
-		).toBe(defaultAvatar("deleted-user"))
 		expect(wrapper.text()).toContain(t("general.deleted-user"))
 	})
 
@@ -655,17 +672,209 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		expect(editor.state.doc.firstChild?.attrs.nodeCommentId).toBe(COMMENT_ID)
 	})
 
-	it("closes the thread on request", async ({ expect }) => {
+	it("closes the thread on Escape", async ({ expect }) => {
+		const editor = textDoc("hello world")
+		// the key is heard on the window, so the popover has to be in the
+		// document for the event to bubble there.
+		const wrapper = await mountSuspended(CommentRenderer, {
+			props: { contentEditor: editor, container: null },
+			attachTo: document.body,
+		})
+		await api(wrapper).addNewComment(0)
+		await nextTick()
+
+		wrapper
+			.get(".z-popover")
+			.element.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+			)
+		await nextTick()
+
+		expect(popoverOpen(wrapper)).toBe(false)
+	})
+
+	it("closes the thread on Escape in the document's editor", async ({
+		expect,
+	}) => {
 		const editor = textDoc("hello world")
 		const wrapper = await mountRenderer(editor)
 		await api(wrapper).addNewComment(0)
 		await nextTick()
-		await popoverButton(
-			wrapper,
-			t("editor.comment-thread.close-button"),
-		).trigger("click")
+		editor.view.dom.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+		)
+		await nextTick()
 
 		expect(popoverOpen(wrapper)).toBe(false)
+	})
+
+	it("closes the thread on Escape when nothing holds focus", async ({
+		expect,
+	}) => {
+		const editor = textDoc("hello world")
+		const wrapper = await mountRenderer(editor)
+		await api(wrapper).addNewComment(0)
+		await nextTick()
+		document.body.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+		)
+		await nextTick()
+
+		expect(popoverOpen(wrapper)).toBe(false)
+	})
+
+	it("keeps the thread open on Escape in another overlay", async ({
+		expect,
+	}) => {
+		const editor = textDoc("hello world")
+		const wrapper = await mountRenderer(editor)
+		const menu = document.createElement("div")
+		document.body.appendChild(menu)
+		onTestFinished(() => {
+			menu.remove()
+		})
+		await api(wrapper).addNewComment(0)
+		await nextTick()
+		menu.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+		)
+		await nextTick()
+
+		expect(popoverOpen(wrapper)).toBe(true)
+	})
+
+	it("closes an open thread when its comment marker is clicked", async ({
+		expect,
+	}) => {
+		const wrapper = await openThread()
+
+		await api(wrapper).toggleComment({ textComment: false, id: COMMENT_ID })
+		await nextTick()
+
+		expect(popoverOpen(wrapper)).toBe(false)
+	})
+
+	it("opens a closed thread when its comment marker is clicked", async ({
+		expect,
+	}) => {
+		const editor = textDoc("hello world")
+		editor.commands.addNodeComment(0, { nodeCommentId: COMMENT_ID })
+		seedComments([serverComment()])
+		const wrapper = await mountRenderer(editor)
+
+		await api(wrapper).toggleComment({ textComment: false, id: COMMENT_ID })
+		await nextTick()
+
+		expect(api(wrapper).isCommentPopoverOpen(COMMENT_ID)).toBe(true)
+	})
+
+	it("offers no Resolve before the thread has its first comment", async ({
+		expect,
+	}) => {
+		const editor = textDoc("hello world")
+		const wrapper = await mountRenderer(editor)
+
+		await api(wrapper).addNewComment(0)
+		await nextTick()
+
+		expect(wrapper.text()).not.toContain(
+			t("editor.comment-thread.resolve-button"),
+		)
+	})
+
+	it("asks for a first comment in an empty thread", async ({ expect }) => {
+		const editor = textDoc("hello world")
+		const wrapper = await mountRenderer(editor)
+
+		await api(wrapper).addNewComment(0)
+		await nextTick()
+
+		expect(draftPlaceholder(wrapper)).toBe(
+			t("editor.placeholders.content.comment"),
+		)
+	})
+
+	it("keeps the same placeholder once the thread has a comment", async ({
+		expect,
+	}) => {
+		const wrapper = await openThread()
+		await nextTick()
+
+		expect(draftPlaceholder(wrapper)).toBe(
+			t("editor.placeholders.content.comment"),
+		)
+	})
+
+	it("undoes typing in the draft and leaves the document alone", async ({
+		expect,
+	}) => {
+		const editor = textDoc("hello world")
+		const wrapper = await mountRenderer(editor)
+		await api(wrapper).addNewComment(0)
+		await nextTick()
+		const before = editor.getJSON()
+		commentEditor(wrapper).commands.insertContent("agreed")
+
+		commentEditor(wrapper).commands.undo()
+
+		expect(commentEditor(wrapper).getText()).toBe("")
+		expect(editor.getJSON()).toEqual(before)
+	})
+
+	it("redoes undone typing in the draft", async ({ expect }) => {
+		const editor = textDoc("hello world")
+		const wrapper = await mountRenderer(editor)
+		await api(wrapper).addNewComment(0)
+		await nextTick()
+		commentEditor(wrapper).commands.insertContent("agreed")
+		commentEditor(wrapper).commands.undo()
+
+		commentEditor(wrapper).commands.redo()
+
+		expect(commentEditor(wrapper).getText()).toBe("agreed")
+	})
+
+	it("keeps the comment being edited when undo runs right after the edit starts", async ({
+		expect,
+	}) => {
+		const wrapper = await openThread()
+		await startEditing(wrapper, 0)
+		editField(wrapper).commands.insertContent(" again")
+
+		editField(wrapper).commands.undo()
+
+		expect(editField(wrapper).getText()).toBe("looks good")
+	})
+
+	it("edits a comment in its own row and keeps the reply draft", async ({
+		expect,
+	}) => {
+		const wrapper = await openThread()
+		commentEditor(wrapper).commands.insertContent("draft")
+
+		await startEditing(wrapper, 0)
+
+		expect.soft(editField(wrapper).getText()).toBe("looks good")
+		expect.soft(commentEditor(wrapper).getText()).toBe("draft")
+		expect
+			.soft(wrapper.findAll("[data-slot='dropdown-menu-trigger']"))
+			.toHaveLength(0)
+	})
+
+	it("ends the edit on Cancel and keeps the comment", async ({ expect }) => {
+		const wrapper = await openThread()
+		await startEditing(wrapper, 0)
+		editField(wrapper).commands.setContent(commentBody("changed"))
+
+		await popoverButton(
+			wrapper,
+			t("editor.comment-thread.cancel-button"),
+		).trigger("click")
+
+		expect.soft(wrapper.text()).toContain("looks good")
+		expect
+			.soft(wrapper.findAll("[data-slot='dropdown-menu-trigger']"))
+			.toHaveLength(1)
 	})
 
 	it("closes a text thread when a press lands outside the editor", async ({
@@ -920,14 +1129,129 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		).toBe("")
 	})
 
-	it("offers to resolve a thread that already exists", async ({ expect }) => {
+	it("sends the comment without the spaces and empty lines around it", async ({
+		expect,
+	}) => {
 		const editor = textDoc("hello world")
-		editor.commands.addNodeComment(0, { nodeCommentId: COMMENT_ID })
-		seedComments([serverComment()])
+		const calls = mockEndpoint(
+			"POST",
+			`/api/documents/${DOCUMENT_ID}/comments`,
+			() => serverComment(),
+		)
 		const wrapper = await mountRenderer(editor)
-
-		await api(wrapper).selectComment({ textComment: false, id: COMMENT_ID })
+		await api(wrapper).addNewComment(0)
 		await nextTick()
+		commentEditor(wrapper).commands.setContent({
+			type: "doc",
+			content: [
+				{ type: "paragraph" },
+				{
+					type: "paragraph",
+					content: [{ type: "text", text: "  looks good  " }],
+				},
+				{ type: "paragraph" },
+			],
+		})
+
+		pressSubmitShortcut(commentEditor(wrapper))
+		await settleMutations()
+
+		expect(calls[0]?.body).toMatchObject({ content: commentBody("looks good") })
+	})
+
+	it("keeps the comment button out of reach while the draft is only whitespace", async ({
+		expect,
+	}) => {
+		const editor = textDoc("hello world")
+		const wrapper = await mountRenderer(editor)
+		await api(wrapper).addNewComment(0)
+		await nextTick()
+		await writeDraft(wrapper, t("editor.comment-thread.comment-button"))
+
+		commentEditor(wrapper).commands.setContent(commentBody("  "))
+
+		// vue sees the new draft two animation frames after it changes
+		await vi.waitFor(() => {
+			expect(
+				popoverButton(
+					wrapper,
+					t("editor.comment-thread.comment-button"),
+				).attributes("disabled"),
+			).toBe("")
+		}, WAIT_FOR_OPTIONS)
+	})
+
+	it("posts the first comment on the submit shortcut", async ({ expect }) => {
+		const editor = textDoc("hello world")
+		const calls = mockEndpoint(
+			"POST",
+			`/api/documents/${DOCUMENT_ID}/comments`,
+			() => serverComment(),
+		)
+		const wrapper = await mountRenderer(editor)
+		await api(wrapper).addNewComment(0)
+		await nextTick()
+		commentEditor(wrapper).commands.setContent(commentBody("looks good"))
+
+		pressSubmitShortcut(commentEditor(wrapper))
+		await settleMutations()
+
+		expect(calls).toHaveLength(1)
+	})
+
+	it("posts a reply on the submit shortcut", async ({ expect }) => {
+		const wrapper = await openThread()
+		const calls = mockEndpoint(
+			"POST",
+			`/api/documents/${DOCUMENT_ID}/comments/${COMMENT_ID}/replies`,
+			() => myReply(),
+		)
+		commentEditor(wrapper).commands.setContent(commentBody("agreed"))
+
+		pressSubmitShortcut(commentEditor(wrapper))
+		await settleMutations()
+
+		expect(calls).toHaveLength(1)
+	})
+
+	it("saves an edit on the submit shortcut", async ({ expect }) => {
+		const wrapper = await openThread()
+		const calls = mockEndpoint(
+			"PUT",
+			`/api/documents/${DOCUMENT_ID}/comments/${COMMENT_ID}`,
+			() => serverComment(),
+		)
+		await startEditing(wrapper, 0)
+		editField(wrapper).commands.setContent(commentBody("changed"))
+
+		pressSubmitShortcut(editField(wrapper))
+		await settleMutations()
+
+		expect(calls).toHaveLength(1)
+	})
+
+	it("posts nothing on the submit shortcut while the draft is empty", async ({
+		expect,
+	}) => {
+		const editor = textDoc("hello world")
+		const calls = mockEndpoint(
+			"POST",
+			`/api/documents/${DOCUMENT_ID}/comments`,
+			() => serverComment(),
+		)
+		const wrapper = await mountRenderer(editor)
+		await api(wrapper).addNewComment(0)
+		await nextTick()
+
+		pressSubmitShortcut(commentEditor(wrapper))
+		await settleMutations()
+
+		expect.soft(calls).toHaveLength(0)
+		expect.soft(popoverOpen(wrapper)).toBe(true)
+	})
+
+	it("offers to resolve a thread that already exists", async ({ expect }) => {
+		const wrapper = await openThread()
 
 		expect(wrapper.text()).toContain(t("editor.comment-thread.resolve-button"))
 	})
@@ -947,18 +1271,33 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 			.not.toContain(t("editor.comment-thread.resolve-button"))
 	})
 
+	it("puts Resolve on the first row of the thread only", async ({ expect }) => {
+		const wrapper = await openThread([myReply()])
+
+		const resolves = wrapper
+			.findAll("button")
+			.filter(
+				(button) => button.text() === t("editor.comment-thread.resolve-button"),
+			)
+
+		expect.soft(resolves).toHaveLength(1)
+		expect
+			.soft(
+				wrapper
+					.find("[data-index='0']")
+					.text()
+					.includes(t("editor.comment-thread.resolve-button")),
+			)
+			.toBe(true)
+	})
+
 	it("resolves the thread", async ({ expect }) => {
-		const editor = textDoc("hello world")
-		editor.commands.addNodeComment(0, { nodeCommentId: COMMENT_ID })
-		seedComments([serverComment()])
 		const calls = mockEndpoint(
 			"PUT",
 			`/api/documents/${DOCUMENT_ID}/comments/${COMMENT_ID}/status`,
 			() => null,
 		)
-		const wrapper = await mountRenderer(editor)
-		await api(wrapper).selectComment({ textComment: false, id: COMMENT_ID })
-		await nextTick()
+		const wrapper = await openThread()
 		await popoverButton(
 			wrapper,
 			t("editor.comment-thread.resolve-button"),
@@ -972,9 +1311,6 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 	})
 
 	it("warns when the thread cannot be resolved", async ({ expect }) => {
-		const editor = textDoc("hello world")
-		editor.commands.addNodeComment(0, { nodeCommentId: COMMENT_ID })
-		seedComments([serverComment()])
 		mockEndpoint(
 			"PUT",
 			`/api/documents/${DOCUMENT_ID}/comments/${COMMENT_ID}/status`,
@@ -984,9 +1320,7 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 				return { message: "boom" }
 			},
 		)
-		const wrapper = await mountRenderer(editor)
-		await api(wrapper).selectComment({ textComment: false, id: COMMENT_ID })
-		await nextTick()
+		const wrapper = await openThread()
 		await popoverButton(
 			wrapper,
 			t("editor.comment-thread.resolve-button"),
@@ -1251,6 +1585,20 @@ async function openThread(replies: unknown[] = []) {
 	return wrapper
 }
 
+// prosemirror reads Mod as Cmd on a Mac and as Ctrl elsewhere, by the
+// platform it runs on
+function pressSubmitShortcut(target: Editor) {
+	const mac = /Mac|iP(hone|[oa]d)/.test(navigator.platform)
+	target.view.dom.dispatchEvent(
+		new KeyboardEvent("keydown", {
+			key: "Enter",
+			metaKey: mac,
+			ctrlKey: !mac,
+			bubbles: true,
+		}),
+	)
+}
+
 // tiptap hands vue a new draft two animation frames after it changes, so
 // the button that saves the draft stays disabled until then
 async function writeDraft(wrapper: VueWrapper, saveButton: string) {
@@ -1267,6 +1615,13 @@ async function writeDraft(wrapper: VueWrapper, saveButton: string) {
 
 // the thread lists the comment first and its replies below, each with an
 // actions menu of its own
+// opens the edit field from a row's actions menu
+async function startEditing(wrapper: VueWrapper, index: number) {
+	await openItemMenu(wrapper, index)
+	menuItem(t("editor.comment-thread.edit-start-button")).click()
+	await nextTick()
+}
+
 async function openItemMenu(wrapper: VueWrapper, index: number) {
 	const trigger = at(
 		wrapper.findAll("[data-slot='dropdown-menu-trigger']"),

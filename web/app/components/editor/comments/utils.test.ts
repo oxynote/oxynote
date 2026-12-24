@@ -1,3 +1,4 @@
+import { getSchema, type JSONContent } from "@tiptap/core"
 import { describe, it, vi } from "vitest"
 import {
 	CommentExtensions,
@@ -6,8 +7,13 @@ import {
 	deletePendingCommentData,
 	isPendingCommentId,
 	pendingCommentBelongsToActiveUser,
+	trimCommentContent,
 } from "./utils"
-import { FILE_BLOCK_NAME, IMAGE_BLOCK_NAME } from "../blocks/node-names"
+import {
+	CODE_BLOCK_NAME,
+	FILE_BLOCK_NAME,
+	IMAGE_BLOCK_NAME,
+} from "../blocks/node-names"
 import { DIFF_COMMENT_TX_META } from "../diff/diff-content-lock"
 import {
 	commented,
@@ -220,3 +226,65 @@ describe("deleteCommentFromEditor", () => {
 		expect(dispatched[0]?.getMeta(DIFF_COMMENT_TX_META)).toBe(true)
 	})
 })
+
+describe("trimCommentContent", () => {
+	it.for<{ name: string; input: JSONContent[]; expected: JSONContent[] }>([
+		{
+			name: "trims spaces around the text",
+			input: [para("  looks good  ")],
+			expected: [para("looks good")],
+		},
+		{
+			name: "drops empty lines before and after the text",
+			input: [para(), para(" "), para("looks good"), para(), para("  ")],
+			expected: [para("looks good")],
+		},
+		{
+			name: "keeps empty lines and spaces inside the text",
+			input: [para("one  two"), para(), para("three")],
+			expected: [para("one  two"), para(), para("three")],
+		},
+		{
+			name: "trims inside a quote",
+			input: [{ type: "blockquote", content: [para(" quoted ")] }],
+			expected: [{ type: "blockquote", content: [para("quoted")] }],
+		},
+		{
+			name: "keeps the indent of a code block's first line",
+			input: [code("\n\n  indented\n\n")],
+			expected: [code("  indented")],
+		},
+		{
+			name: "keeps a divider at an edge",
+			input: [para(" "), { type: "horizontalRule" }, para("after ")],
+			expected: [{ type: "horizontalRule" }, para("after")],
+		},
+	])("$name", ({ input, expected }, { expect }) => {
+		expect(trimCommentContent(commentDoc(input))).toEqual(
+			commentDoc(expected).toJSON(),
+		)
+	})
+
+	it("returns null for a comment of only whitespace", ({ expect }) => {
+		expect(
+			trimCommentContent(commentDoc([para("  "), para(), code("\n ")])),
+		).toBeNull()
+	})
+})
+
+function commentDoc(content: JSONContent[]) {
+	return getSchema(CommentExtensions).nodeFromJSON({
+		type: "doc",
+		content: content,
+	})
+}
+
+function para(value?: string): JSONContent {
+	return value
+		? { type: "paragraph", content: [{ type: "text", text: value }] }
+		: { type: "paragraph" }
+}
+
+function code(value: string): JSONContent {
+	return { type: CODE_BLOCK_NAME, content: [{ type: "text", text: value }] }
+}

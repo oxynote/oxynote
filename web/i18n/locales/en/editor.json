@@ -293,12 +293,8 @@
 			"deleted-comment": "Comment deleted",
 			"comment-button": "Comment",
 			"reply-button": "Reply",
-			"edit-button": "Confirm edit",
+			"edit-button": "Save",
 			"cancel-button": "Cancel",
-			"close-button": "Close",
-			"title-new-thread": "Add New Comment",
-			"title-reply-existing-thread": "Reply to Comment",
-			"title-edit-existing-thread": "Edit Comment",
 			"errors": {
 				"create-failed": "Failed to add the comment. Please try again",
 				"update-failed": "Failed to update the comment. Please try again",
