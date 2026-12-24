@@ -636,6 +636,37 @@ func Test_convert(t *testing.T) {
 			Content: "[{\"type\":\"codeBlock\",\"attrs\":{\"language\":\"xml\"},\"content\":[{\"type\":\"text\",\"text\":\"<svg>\\n\\n<text>`</text>\\n</svg>\"}]},{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"After\"}]}]",
 			Losses:  []loss{{Kind: LossHTMLBlock, Line: 1}},
 		},
+		"MDX element keeps runs of unmatched backticks": {
+			Src:     "<svg>\n<text>` `` ```</text>\n</svg>\n\nAfter",
+			MDX:     true,
+			Content: "[{\"type\":\"codeBlock\",\"attrs\":{\"language\":\"xml\"},\"content\":[{\"type\":\"text\",\"text\":\"<svg>\\n<text>` `` ```</text>\\n</svg>\"}]},{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"After\"}]}]",
+			Losses:  []loss{{Kind: LossHTMLBlock, Line: 1}},
+		},
+		"MDX element after a multiline code span": {
+			Src: "`<a\ntitle=\"`\n\n<svg>\n\n<rect/>\n</svg>\n\nAfter",
+			MDX: true,
+			Content: `[
+				{"type":"paragraph","content":[{"type":"text","text":"<a title=\"","marks":[{"type":"code"}]}]},
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n\n<rect/>\n</svg>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
+			]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 4}},
+		},
+		"MDX element in a converted HTML wrapper keeps Markdown lists": {
+			Src: "<div>\n\n- item\n\n  ~~~\n  code\n\n<svg>\n\n<rect/>\n</svg>\n\nAfter\n\n</div>",
+			MDX: true,
+			Content: `[
+				{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"item"}]}]}]},
+				{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"code\n"}]},
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n\n<rect/>\n</svg>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
+			]`,
+			Losses: []loss{
+				{Kind: LossHTMLLayout, Line: 1},
+				{Kind: LossListItemContent, Line: 3},
+				{Kind: LossHTMLBlock, Line: 8},
+			},
+		},
 		"MDX element does not infer a list inside its body": {
 			Src:     "<svg>\n- item\n  ~~~\n</svg>\n  ~~~\n\nAfter",
 			MDX:     true,

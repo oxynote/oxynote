@@ -169,6 +169,15 @@ type elementScan struct {
 	// ticks is the length of an open inline code span's backtick run.
 	ticks int
 
+	// lineBackticks maps a backtick run length on the current line to
+	// its run count and last start index.
+	lineBackticks map[int]backtickLineRun
+
+	// aheadBackticks counts backtick run lengths in ahead until a blank
+	// line. ahead is the suffix those counts cover.
+	aheadBackticks map[int]int
+	ahead          []byte
+
 	// inComment is true inside an MDX comment.
 	inComment bool
 
@@ -177,6 +186,12 @@ type elementScan struct {
 
 	// elementDepth counts open elements during an index scan.
 	elementDepth int
+}
+
+// backtickLineRun records one line's backtick runs of a single length.
+type backtickLineRun struct {
+	count int
+	last  int
 }
 
 // elementPending holds the part of an opening tag read so far.
@@ -439,9 +454,12 @@ func listItemIndent(line []byte) (int, bool) {
 // scanLine reads one line of an element body. It returns the new depth,
 // whether the element closed, and the byte offset just past the closer.
 func (s *elementScan) scanLine(line []byte, name string, depth, base int, events map[string][]elementEvent, fences bool, ahead []byte) (int, bool, int) {
-	if len(bytes.TrimSpace(line)) == 0 {
+	blank := len(bytes.TrimSpace(line)) == 0
+	if blank {
 		s.ticks = 0
 	}
+
+	s.prepareBackticks(line, ahead, blank)
 
 	if !s.pending.active && !s.inComment && s.ticks == 0 && s.passFence(line, fences) {
 		return depth, false, 0
@@ -534,7 +552,7 @@ func (s *elementScan) scanChar(line []byte, i int, ahead []byte) (int, bool) {
 
 	if line[i] == '`' {
 		run := backtickRun(line, i)
-		if hasBacktickRun(line[i+run:], run) || hasBacktickRun(ahead, run) {
+		if s.lineHasBacktick(run, i) || s.aheadHasBacktick(run, ahead) {
 			s.ticks = run
 		}
 
@@ -560,38 +578,100 @@ func backtickRun(line []byte, i int) int {
 	return run
 }
 
-// hasBacktickRun reports whether bs has a backtick run of length run
-// before a blank line.
-func hasBacktickRun(bs []byte, run int) bool {
-	for len(bs) > 0 {
-		line := bs
-		if i := bytes.IndexByte(bs, '\n'); i >= 0 {
-			line, bs = bs[:i], bs[i+1:]
-		} else {
-			bs = nil
+// prepareBackticks indexes the current line's backtick runs and removes
+// the line from the cached ahead counts.
+func (s *elementScan) prepareBackticks(line, ahead []byte, blank bool) {
+	s.lineBackticks = nil
+
+	for i := 0; i < len(line); {
+		if line[i] != '`' {
+			i++
+
+			continue
 		}
 
-		if len(bytes.TrimSpace(line)) == 0 {
-			return false
+		if s.lineBackticks == nil {
+			s.lineBackticks = map[int]backtickLineRun{}
 		}
 
-		for i := 0; i < len(line); {
-			if line[i] != '`' {
-				i++
+		n := backtickRun(line, i)
+		r := s.lineBackticks[n]
+		r.count++
+		r.last = i
+		s.lineBackticks[n] = r
+		i += n
+	}
 
-				continue
-			}
+	if blank {
+		s.aheadBackticks = nil
+		s.ahead = nil
 
-			n := backtickRun(line, i)
-			if n == run {
-				return true
-			}
+		return
+	}
 
-			i += n
+	if s.aheadBackticks == nil {
+		return
+	}
+
+	if len(s.ahead) == 0 || len(ahead) > len(s.ahead) || !bytes.HasSuffix(s.ahead, ahead) {
+		s.aheadBackticks = nil
+		s.ahead = nil
+
+		return
+	}
+
+	for n, r := range s.lineBackticks {
+		s.aheadBackticks[n] -= r.count
+		if s.aheadBackticks[n] <= 0 {
+			delete(s.aheadBackticks, n)
 		}
 	}
 
-	return false
+	s.ahead = ahead
+}
+
+// lineHasBacktick reports whether the line has another backtick run of
+// length run after i.
+func (s *elementScan) lineHasBacktick(run, i int) bool {
+	r, ok := s.lineBackticks[run]
+
+	return ok && r.last > i
+}
+
+// aheadHasBacktick reports whether ahead has a backtick run of length run
+// before a blank line.
+func (s *elementScan) aheadHasBacktick(run int, ahead []byte) bool {
+	if s.aheadBackticks == nil {
+		s.aheadBackticks = map[int]int{}
+		s.ahead = ahead
+
+		for len(ahead) > 0 {
+			line := ahead
+			if i := bytes.IndexByte(ahead, '\n'); i >= 0 {
+				line, ahead = ahead[:i], ahead[i+1:]
+			} else {
+				ahead = nil
+			}
+
+			if len(bytes.TrimSpace(line)) == 0 {
+				break
+			}
+
+			for i := 0; i < len(line); {
+				if line[i] != '`' {
+					i++
+
+					continue
+				}
+
+				n := backtickRun(line, i)
+				s.aheadBackticks[n]++
+				i += n
+			}
+		}
+	}
+
+	return s.aheadBackticks[run] > 0
 }
 
 // scanEndTag reads a closing tag starting at i. It returns the next index,
@@ -608,7 +688,7 @@ func (s *elementScan) scanEndTag(line []byte, i int, name string, depth, base in
 		tag := string(m[1])
 		events[tag] = append(events[tag], elementEvent{pos: base + i, delta: -1})
 
-		if s.elementDepth > 0 {
+		if _, converted := _convertedElements[tag]; !converted && s.elementDepth > 0 {
 			s.elementDepth--
 		}
 
@@ -669,7 +749,7 @@ func (s *elementScan) scanPending(b byte, name string, depth int, events map[str
 	case b == '>' && p.braces == 0:
 		if !closesItself(p.buf) {
 			depth = openedElement(p, name, depth, events)
-			if events != nil {
+			if _, converted := _convertedElements[p.name]; events != nil && !converted {
 				s.elementDepth++
 			}
 		}
