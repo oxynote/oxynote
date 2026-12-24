@@ -281,6 +281,22 @@ describe("countNodeChanges", () => {
 			},
 			expected: { removed: 0, added: 0 },
 		},
+		{
+			name: "treats an omitted legendFormat as equal to empty string on an existing query",
+			input: {
+				old: [{ name: "Query", query: "up" }],
+				new: [query("up", "")],
+			},
+			expected: { removed: 0, added: 0 },
+		},
+		{
+			name: "treats a null legendFormat as equal to empty string on an existing query",
+			input: {
+				old: [{ name: "Query", query: "up", legendFormat: null }],
+				new: [query("up", "")],
+			},
+			expected: { removed: 0, added: 0 },
+		},
 	])("$name", ({ input, expected }, { expect }) => {
 		const node = schema.nodes[METRIC_BLOCK_NAME].create({
 			uid: "metric-1",
@@ -442,6 +458,22 @@ describe("collectAttributeChanges", () => {
 		const node = schema.nodes.atom.create({
 			src: "a.png",
 			diffStatus: DiffStatus.Modified,
+		})
+
+		expect(collectAttributeChanges(node)).toEqual([])
+	})
+
+	it("omits default legendFormat normalization on an existing metric query", ({
+		expect,
+	}) => {
+		const node = schema.nodes[METRIC_BLOCK_NAME].create({
+			uid: "metric-1",
+			queries: [query("up", "")],
+			diffStatus: DiffStatus.Modified,
+			oldNode: {
+				type: METRIC_BLOCK_NAME,
+				attrs: { uid: "metric-1", queries: [{ name: "Query", query: "up" }] },
+			},
 		})
 
 		expect(collectAttributeChanges(node)).toEqual([])

@@ -5,7 +5,7 @@ import { SIMULATION_ACTIVE_ATTR } from "~/components/editor/blocks/metrics/simul
 import { GRID_PLACE_ATTRS, gridItemOf } from "@oxynote/common/grid"
 import { GRID_ITEM_NAMES } from "~/components/editor/blocks/grid/utils"
 import { fnv1a } from "~/utils/hash"
-
+import { METRIC_BLOCK_NAME } from "~/components/editor/blocks/node-names"
 export interface HashOptions {
 	/** mark types to strip before hashing (e.g. ['comment']) */
 	excludeMarks?: string[]
@@ -33,6 +33,32 @@ export function comparableGridAttrs(
 
 	return compared
 }
+// comparableMetricAttrs normalizes missing or null legendFormat values in
+// metric queries to "" so older blocks hash identically to rebuilt ones.
+export function comparableMetricAttrs(
+	attrs: Record<string, unknown>,
+): Record<string, unknown> {
+	if (!Array.isArray(attrs.queries)) {
+		return { ...attrs }
+	}
+
+	const queries: unknown[] = attrs.queries
+
+	return {
+		...attrs,
+		queries: queries.map((item) => {
+			if (
+				item !== null &&
+				typeof item === "object" &&
+				!Array.isArray(item) &&
+				(item as Record<string, unknown>).legendFormat == null
+			) {
+				return { ...(item as Record<string, unknown>), legendFormat: "" }
+			}
+			return item
+		}),
+	}
+}
 
 /**
  * strip comment-related marks and attributes from a node tree so they
@@ -50,7 +76,9 @@ function stripExcluded(node: JSONContent, options: HashOptions): JSONContent {
 		const attrs =
 			result.type && GRID_ITEM_NAMES.has(result.type)
 				? comparableGridAttrs(result.attrs)
-				: { ...result.attrs }
+				: result.type === METRIC_BLOCK_NAME
+					? comparableMetricAttrs(result.attrs)
+					: { ...result.attrs }
 		for (const key of excludeAttributes) {
 			delete attrs[key]
 		}
