@@ -13,7 +13,9 @@ const props = defineProps<{
 }>()
 </script>
 <template>
-	<div class="flex min-w-0 flex-1 flex-col rounded-md border border-input">
+	<div
+		class="@container flex min-w-0 flex-1 flex-col rounded-md border border-input"
+	>
 		<EditorContent :editor="props.editor" />
 		<div class="flex items-center justify-between gap-2 p-0.75">
 			<div class="flex items-center gap-0.75">
@@ -98,7 +100,7 @@ const props = defineProps<{
 					<Icon :name="BLOCK_ICONS.codeBlock" />
 				</ShadcnUiButton>
 			</div>
-			<div class="flex items-center gap-2">
+			<div class="flex items-center gap-1">
 				<slot />
 			</div>
 		</div>

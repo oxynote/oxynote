@@ -37,6 +37,7 @@ import {
 	WAIT_FOR_OPTIONS,
 } from "~/components/test-helpers"
 import type WsState from "~/utils/websocket"
+import type { ComponentPublicInstance } from "vue"
 
 vi.mock("vue-sonner", () => ({
 	toast: { custom: vi.fn(), dismiss: vi.fn() },
@@ -183,8 +184,10 @@ function addedBlockMap(editor: Editor): PositionMap {
 	]
 }
 
-function mountDiffRenderer(content: Editor, diff: Editor) {
-	return mountSuspended(CommentRenderer, {
+// the renderer loads the thread's scroller on mount, and the popover waits
+// for it
+async function mountDiffRenderer(content: Editor, diff: Editor) {
+	const wrapper = await mountSuspended(CommentRenderer, {
 		props: {
 			contentEditor: content,
 			container: null,
@@ -195,6 +198,9 @@ function mountDiffRenderer(content: Editor, diff: Editor) {
 			},
 		},
 	})
+	await flushPromises()
+
+	return wrapper
 }
 
 // types a draft into the open thread and saves it against the stubbed
@@ -216,10 +222,16 @@ async function saveDraft(wrapper: VueWrapper) {
 	).trigger("click")
 }
 
-function mountRenderer(editor: Editor) {
-	return mountSuspended(CommentRenderer, {
+// the renderer loads the thread's scroller on mount, and the popover waits
+// for it
+async function mountRenderer(editor: Editor, attachTo?: Element) {
+	const wrapper = await mountSuspended(CommentRenderer, {
 		props: { contentEditor: editor, container: null },
+		attachTo: attachTo,
 	})
+	await flushPromises()
+
+	return wrapper
 }
 
 interface CommentRendererApi {
@@ -358,6 +370,21 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 
 		expect(popoverOpen(wrapper)).toBe(true)
 		expect(wrapper.text()).toContain(t("editor.comment-thread.comment-button"))
+	})
+
+	it("shows a thread opened before the scroller loads once it loads", async ({
+		expect,
+	}) => {
+		const editor = textDoc("hello world")
+		const wrapper = await mountSuspended(CommentRenderer, {
+			props: { contentEditor: editor, container: null },
+		})
+		await api(wrapper).addNewComment(0)
+		expect(popoverOpen(wrapper)).toBe(false)
+
+		await flushPromises()
+
+		expect(popoverOpen(wrapper)).toBe(true)
 	})
 
 	it("marks the selected text as commented", async ({ expect }) => {
@@ -676,10 +703,7 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		const editor = textDoc("hello world")
 		// the key is heard on the window, so the popover has to be in the
 		// document for the event to bubble there.
-		const wrapper = await mountSuspended(CommentRenderer, {
-			props: { contentEditor: editor, container: null },
-			attachTo: document.body,
-		})
+		const wrapper = await mountRenderer(editor, document.body)
 		await api(wrapper).addNewComment(0)
 		await nextTick()
 
@@ -859,6 +883,42 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		expect
 			.soft(wrapper.findAll("[data-slot='dropdown-menu-trigger']"))
 			.toHaveLength(0)
+	})
+
+	it.for(["DynamicScrollerItem", "DynamicScroller"])(
+		"shows the scroll arrow once a resize of the %s lets the thread overflow",
+		async (component, { expect }) => {
+			const wrapper = await openThread()
+			const arrow = scrollArrow(wrapper)
+			expect(arrow.style.display).toBe("none")
+			overflowThread(wrapper)
+
+			resize(wrapper, component)
+			await flushPromises()
+
+			expect(arrow.style.display).toBe("")
+		},
+	)
+
+	it("ends the edit on Escape in the edit field and keeps the thread open", async ({
+		expect,
+	}) => {
+		// the key is heard on the window, so the popover has to be in the
+		// document for the event to bubble there.
+		const wrapper = await openThread([], document.body)
+		await startEditing(wrapper, 0)
+		editField(wrapper).commands.setContent(commentBody("changed"))
+
+		editField(wrapper).view.dom.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+		)
+		await flushPromises()
+
+		expect.soft(popoverOpen(wrapper)).toBe(true)
+		expect.soft(wrapper.text()).toContain("looks good")
+		expect
+			.soft(wrapper.findAll("[data-slot='dropdown-menu-trigger']"))
+			.toHaveLength(1)
 	})
 
 	it("ends the edit on Cancel and keeps the comment", async ({ expect }) => {
@@ -1230,6 +1290,46 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		expect(calls).toHaveLength(1)
 	})
 
+	it("posts the first comment once when the submit shortcut repeats before the server answers", async ({
+		expect,
+	}) => {
+		const editor = textDoc("hello world")
+		const calls = mockEndpoint(
+			"POST",
+			`/api/documents/${DOCUMENT_ID}/comments`,
+			() => serverComment(),
+		)
+		const wrapper = await mountRenderer(editor)
+		await api(wrapper).addNewComment(0)
+		await nextTick()
+		commentEditor(wrapper).commands.setContent(commentBody("looks good"))
+
+		pressSubmitShortcut(commentEditor(wrapper))
+		pressSubmitShortcut(commentEditor(wrapper))
+		await settleMutations()
+
+		expect(calls).toHaveLength(1)
+	})
+
+	it("saves an edit once when the submit shortcut repeats before the server answers", async ({
+		expect,
+	}) => {
+		const wrapper = await openThread()
+		const calls = mockEndpoint(
+			"PUT",
+			`/api/documents/${DOCUMENT_ID}/comments/${COMMENT_ID}`,
+			() => serverComment(),
+		)
+		await startEditing(wrapper, 0)
+		editField(wrapper).commands.setContent(commentBody("changed"))
+
+		pressSubmitShortcut(editField(wrapper))
+		pressSubmitShortcut(editField(wrapper))
+		await settleMutations()
+
+		expect(calls).toHaveLength(1)
+	})
+
 	it("posts nothing on the submit shortcut while the draft is empty", async ({
 		expect,
 	}) => {
@@ -1567,11 +1667,11 @@ function myReply() {
 }
 
 // opens the reader's own block comment, with the given replies
-async function openThread(replies: unknown[] = []) {
+async function openThread(replies: unknown[] = [], attachTo?: Element) {
 	const editor = textDoc("hello world")
 	editor.commands.addNodeComment(0, { nodeCommentId: COMMENT_ID })
 	seedComments([serverComment({ replies: replies })])
-	const wrapper = await mountRenderer(editor)
+	const wrapper = await mountRenderer(editor, attachTo)
 	await api(wrapper).selectComment({ textComment: false, id: COMMENT_ID })
 
 	// the thread list loads as an async component, so its rows show a few
@@ -1630,4 +1730,30 @@ async function openItemMenu(wrapper: VueWrapper, index: number) {
 	await trigger.trigger("pointerdown", { button: 0 })
 	await trigger.trigger("click")
 	await nextTick()
+}
+
+function scrollArrow(wrapper: VueWrapper): HTMLElement {
+	const button = wrapper
+		.findAll(".z-popover button")
+		.find((candidate) => candidate.find("[class*='arrow-down']").exists())
+
+	if (!button) {
+		throw new Error("no scroll arrow in the popover")
+	}
+
+	return button.element as HTMLElement
+}
+
+// happy-dom lays nothing out, so the thread's heights are set by hand
+function overflowThread(wrapper: VueWrapper) {
+	const element = wrapper.getComponent({ name: "DynamicScroller" })
+		.element as HTMLElement
+	Object.defineProperty(element, "scrollHeight", { value: 500 })
+	Object.defineProperty(element, "clientHeight", { value: 200 })
+}
+
+function resize(wrapper: VueWrapper, component: string) {
+	const instance = wrapper.getComponent({ name: component })
+		.vm as ComponentPublicInstance
+	instance.$emit("resize")
 }

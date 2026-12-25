@@ -50,14 +50,6 @@ import type {
 	DocumentCommentCreateRequest,
 } from "~/utils/api/comment"
 
-// Use defineAsyncComponent to prevent vue-virtual-scroller from being
-// processed during SSR build, as it accesses window/document on import
-const DynamicScroller = defineAsyncComponent(() =>
-	import("vue-virtual-scroller").then((m) => m.DynamicScroller),
-)
-const DynamicScrollerItem = defineAsyncComponent(() =>
-	import("vue-virtual-scroller").then((m) => m.DynamicScrollerItem),
-)
 type DynamicScrollerType = ComponentPublicInstance & {
 	scrollToBottom(): void
 }
@@ -71,6 +63,11 @@ const TOP_NODE_COMMENT_OFFSET_SIDE_BOTTOM = 4
 // the comment turns into a field. Its header row keeps the height of the
 // ellipsis button too, because the edit hides that button.
 const FIELD_TEXT_PADDING = "px-2 pt-1.5 pb-0.5"
+// a narrow field shows its buttons as icons, so they fit beside the toolbar.
+// The label stays as the button's name for screen readers.
+const FIELD_ACTION_BUTTON = "@max-[24rem]:w-7 @max-[24rem]:px-0"
+const FIELD_ACTION_ICON = "hidden size-4 @max-[24rem]:block"
+const FIELD_ACTION_LABEL = "@max-[24rem]:sr-only"
 const FIELD_EDITOR_PROPS = {
 	attributes: {
 		class: cn(
@@ -162,6 +159,10 @@ const linkBubbleMenuElem = useTemplateRef("link-bubble-menu")
 const editLinkBubbleMenuElem = useTemplateRef("edit-link-bubble-menu")
 const scrollerElem = useTemplateRef<DynamicScrollerType>("comment-scroller")
 const canScrollToBottom = ref(false)
+// vue-virtual-scroller touches window on import, so it loads on mount and
+// not on the server. The popover waits for it, so a thread never shows its
+// field alone and then grows.
+const virtualScroller = shallowRef<typeof import("vue-virtual-scroller")>()
 const anchorElem = ref<Element | null>(null)
 const selectedComment = ref<{
 	id: string
@@ -308,6 +309,9 @@ onMounted(() => {
 	document.addEventListener("pointerdown", handleDocumentPointerDown, true)
 	window.addEventListener("scroll", handleScrollOrResize, true)
 	window.addEventListener("resize", handleScrollOrResize)
+	void import("vue-virtual-scroller").then((module) => {
+		virtualScroller.value = module
+	})
 })
 
 onBeforeUnmount(() => {
@@ -317,9 +321,15 @@ onBeforeUnmount(() => {
 // a thread opened from the document leaves focus in the document's
 // editor, or on the body once the bubble menu that opened it is gone.
 // So Escape there closes the popover too. Escape in a menu or a dialog
-// belongs to that overlay instead.
+// belongs to that overlay instead, and Escape in the edit field only
+// cancels the edit.
 onKeyStroke("Escape", (event) => {
 	if (!selectedComment.value || !(event.target instanceof Node)) {
+		return
+	}
+
+	if (editTarget.value && editEditor.value?.view.dom.contains(event.target)) {
+		endEdit()
 		return
 	}
 
@@ -464,17 +474,6 @@ watchImmediate(
 watchDeep(loadedCommentThread, () => {
 	updateCanScrollToBottom()
 })
-
-// a thread opens at its newest comment, also when its first comment has
-// just been posted
-watch(
-	() => [selectedComment.value?.id, loadedCommentThread.value.length > 0],
-	([id, hasThread], [previousId, hadThread]) => {
-		if (hasThread && (id !== previousId || !hadThread)) {
-			scrollToBottom()
-		}
-	},
-)
 
 // the popover has no height until it is drawn, so an opening thread
 // scrolls once it is measured. A thread that changes height scrolls
@@ -1029,7 +1028,11 @@ function computeDiffDeletionContext():
 }
 
 async function saveComment() {
-	if (!editorStore.activeDocumentId || !editorStore.activeBranchId) {
+	if (
+		!editorStore.activeDocumentId ||
+		!editorStore.activeBranchId ||
+		commentAPI.createDocumentCommentByDocId.isLoading.value
+	) {
 		return
 	}
 
@@ -1110,6 +1113,10 @@ async function saveEdit() {
 			)
 		}
 
+		return
+	}
+
+	if (commentAPI.updateDocumentCommentByCommentId.isLoading.value) {
 		return
 	}
 
@@ -1933,7 +1940,7 @@ function submitShortcut(submit: () => Promise<void>) {
 <template>
 	<Transition v-bind="defaultTransitionProps">
 		<div
-			v-if="selectedComment && anchorElem"
+			v-if="selectedComment && anchorElem && virtualScroller"
 			ref="comment-popover"
 			class="absolute z-popover flex max-h-[50dvh] w-[min(35.5rem,calc(100%-1rem))] scroll-my-4 flex-col overflow-hidden rounded-lg border border-border bg-background shadow-md"
 			:style="{
@@ -1945,7 +1952,8 @@ function submitShortcut(submit: () => Promise<void>) {
 				v-if="loadedCommentThread.length"
 				class="relative flex min-h-0 flex-1 flex-col"
 			>
-				<DynamicScroller
+				<component
+					:is="virtualScroller.DynamicScroller"
 					:key="selectedComment?.id"
 					ref="comment-scroller"
 					:items="loadedCommentThread"
@@ -1959,9 +1967,11 @@ function submitShortcut(submit: () => Promise<void>) {
 					"
 					@scroll="handleScrollerScroll"
 					@visible="handleScrollerScroll"
+					@resize="updateCanScrollToBottom"
 				>
 					<template #default="{ item, index, active }">
-						<DynamicScrollerItem
+						<component
+							:is="virtualScroller.DynamicScrollerItem"
 							:item="item"
 							:active="active"
 							:size-dependencies="[
@@ -1970,6 +1980,8 @@ function submitShortcut(submit: () => Promise<void>) {
 								editTarget?.id === item.id,
 							]"
 							:data-index="index"
+							emit-resize
+							@resize="updateCanScrollToBottom"
 						>
 							<div
 								:class="
@@ -2106,7 +2118,7 @@ function submitShortcut(submit: () => Promise<void>) {
 										</div>
 									</div>
 									<div class="ml-2.75 flex max-w-none min-w-0">
-										<div class="flex min-w-0 flex-1 gap-3.5">
+										<div class="flex min-w-0 flex-1 gap-2">
 											<div
 												:class="
 													cn(
@@ -2124,16 +2136,27 @@ function submitShortcut(submit: () => Promise<void>) {
 												<ShadcnUiButton
 													variant="ghost"
 													size="2sm"
+													:class="FIELD_ACTION_BUTTON"
 													@click.stop="endEdit"
 												>
-													{{ $t("editor.comment-thread.cancel-button") }}
+													<Icon name="lucide:x" :class="FIELD_ACTION_ICON" />
+													<span :class="FIELD_ACTION_LABEL">
+														{{ $t("editor.comment-thread.cancel-button") }}
+													</span>
 												</ShadcnUiButton>
 												<ShadcnUiButton
 													:disabled="isBlank(editEditor)"
 													size="2sm"
+													:class="FIELD_ACTION_BUTTON"
 													@click.stop="saveEdit"
 												>
-													{{ $t("editor.comment-thread.edit-button") }}
+													<Icon
+														name="lucide:check"
+														:class="FIELD_ACTION_ICON"
+													/>
+													<span :class="FIELD_ACTION_LABEL">
+														{{ $t("editor.comment-thread.edit-button") }}
+													</span>
 												</ShadcnUiButton>
 											</CommentField>
 											<Comment
@@ -2177,15 +2200,23 @@ function submitShortcut(submit: () => Promise<void>) {
 									</div>
 								</template>
 							</div>
-						</DynamicScrollerItem>
+						</component>
 					</template>
-				</DynamicScroller>
+				</component>
 				<Transition v-bind="defaultTransitionProps">
 					<ShadcnUiButton
-						v-if="canScrollToBottom"
+						v-show="canScrollToBottom"
 						variant="secondary"
 						size="icon-sm"
-						class="absolute right-2 bottom-2 shadow-md"
+						:class="
+							cn(
+								'absolute right-2 shadow-md',
+								// the divider above the field goes at once, but the
+								// arrow fades out. So the arrow moves up by the
+								// divider's height and keeps its place.
+								canComment && !canScrollToBottom ? 'bottom-4.25' : 'bottom-2',
+							)
+						"
 						@click="scrollToBottom"
 					>
 						<Icon name="lucide:arrow-down" />
@@ -2239,17 +2270,25 @@ function submitShortcut(submit: () => Promise<void>) {
 						v-if="loadedCommentThread.length"
 						:disabled="isBlank(editor)"
 						size="2sm"
+						:class="FIELD_ACTION_BUTTON"
 						@click.stop="saveReply"
 					>
-						{{ $t("editor.comment-thread.reply-button") }}
+						<Icon name="lucide:send-horizontal" :class="FIELD_ACTION_ICON" />
+						<span :class="FIELD_ACTION_LABEL">
+							{{ $t("editor.comment-thread.reply-button") }}
+						</span>
 					</ShadcnUiButton>
 					<ShadcnUiButton
 						v-else
 						:disabled="isBlank(editor)"
 						size="2sm"
+						:class="FIELD_ACTION_BUTTON"
 						@click.stop="saveComment"
 					>
-						{{ $t("editor.comment-thread.comment-button") }}
+						<Icon name="lucide:send-horizontal" :class="FIELD_ACTION_ICON" />
+						<span :class="FIELD_ACTION_LABEL">
+							{{ $t("editor.comment-thread.comment-button") }}
+						</span>
 					</ShadcnUiButton>
 				</CommentField>
 			</div>
