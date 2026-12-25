@@ -512,6 +512,88 @@ func Test_convert(t *testing.T) {
 			Content: `[{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<script>\nx()\n</script>"}]}]`,
 			Losses:  []loss{{Kind: LossHTMLBlock, Line: 1}},
 		},
+		"SVG with blank lines in MDX": {
+			Src: "Here is the loop:\n\n<svg viewBox=\"0 0 200 60\" xmlns=\"http://www.w3.org/2000/svg\">\n  <rect x=\"10\" y=\"10\" width=\"80\" height=\"40\" fill=\"#2c2c4c\"/>\n\n  <text x=\"50\" y=\"35\" fill=\"#f4f4f5\">Watcher</text>\n</svg>\n\nAfter the diagram.",
+			MDX: true,
+			Content: `[
+				{"type":"paragraph","content":[{"type":"text","text":"Here is the loop:"}]},
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg viewBox=\"0 0 200 60\" xmlns=\"http://www.w3.org/2000/svg\">\n  <rect x=\"10\" y=\"10\" width=\"80\" height=\"40\" fill=\"#2c2c4c\"/>\n\n  <text x=\"50\" y=\"35\" fill=\"#f4f4f5\">Watcher</text>\n</svg>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"After the diagram."}]}
+			]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 3}},
+		},
+		"SVG with blank lines outside MDX": {
+			Src: "Before\n\n<svg>\n\n<rect/>\n</svg>\n\nAfter",
+			Content: `[
+				{"type":"paragraph","content":[{"type":"text","text":"Before"}]},
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>"}]},
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<rect/>\n</svg>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
+			]`,
+			Losses: []loss{
+				{Kind: LossHTMLBlock, Line: 3},
+				{Kind: LossHTMLBlock, Line: 5},
+			},
+		},
+		"Nested SVG in MDX": {
+			Src: "<svg>\n<svg>\n\n  <rect/>\n</svg>\n</svg>\n\nAfter",
+			MDX: true,
+			Content: `[
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n<svg>\n\n  <rect/>\n</svg>\n</svg>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
+			]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
+		},
+		"SVG opening tag over several lines in MDX": {
+			Src: "<svg\n  viewBox=\"0 0 1 1\">\n\n  <rect/>\n</svg>\n\nAfter",
+			MDX: true,
+			Content: `[
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg\n  viewBox=\"0 0 1 1\">\n\n  <rect/>\n</svg>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
+			]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
+		},
+		"SVG that never closes in MDX": {
+			Src: "<svg>\n\n<rect/>\n\nAfter",
+			MDX: true,
+			Content: `[
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>"}]},
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<rect/>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
+			]`,
+			Losses: []loss{
+				{Kind: LossHTMLBlock, Line: 1},
+				{Kind: LossHTMLBlock, Line: 3},
+			},
+		},
+		"SVG right after a paragraph line in MDX": {
+			Src: "Before\n<svg>\n\n  <rect/>\n</svg>\n\nAfter",
+			MDX: true,
+			Content: `[
+				{"type":"paragraph","content":[{"type":"text","text":"Before"}]},
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n\n  <rect/>\n</svg>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
+			]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 2}},
+		},
+		"SVG with text after its closing tag in MDX": {
+			Src: "<svg>\n\n  <rect/>\n</svg> **after**\n\nNext",
+			MDX: true,
+			Content: `[
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n\n  <rect/>\n</svg> **after**"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"Next"}]}
+			]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
+		},
+		"SVG on one line with text after it in MDX": {
+			Src: "<svg><rect/></svg> **after**\n\nNext",
+			MDX: true,
+			Content: `[
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg><rect/></svg> **after**"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"Next"}]}
+			]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
+		},
 		"Inline HTML": {
 			Src:     "a <kbd>K</kbd> b <!-- c --> Promise<T>",
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a K b Promise<T>"}]}]`,

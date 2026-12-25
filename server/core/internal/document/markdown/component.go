@@ -349,7 +349,10 @@ type components struct{}
 // Extend registers the component and shortcode parsers.
 func (components) Extend(m goldmark.Markdown) {
 	m.Parser().AddOptions(
-		parser.WithBlockParsers(util.Prioritized(componentParser{}, _calloutParserPriority)),
+		parser.WithBlockParsers(
+			util.Prioritized(componentParser{}, _calloutParserPriority),
+			util.Prioritized(svgParser{}, _svgParserPriority),
+		),
 		parser.WithInlineParsers(util.Prioritized(shortcodeParser{}, _calloutParserPriority)),
 	)
 }
