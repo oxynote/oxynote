@@ -265,6 +265,26 @@ describe("trimCommentContent", () => {
 		)
 	})
 
+	it("keeps a list item valid when its own line is empty", ({ expect }) => {
+		const nested = {
+			type: "bulletList",
+			content: [{ type: "listItem", content: [para("x")] }],
+		}
+		const input = commentDoc([
+			{
+				type: "bulletList",
+				content: [{ type: "listItem", content: [para(), nested] }],
+			},
+		])
+
+		const trimmed = trimCommentContent(input)
+
+		expect(() => {
+			getSchema(CommentExtensions).nodeFromJSON(trimmed).check()
+		}).not.toThrow()
+		expect(JSON.stringify(trimmed)).toContain('"text":"x"')
+	})
+
 	it("returns null for a comment of only whitespace", ({ expect }) => {
 		expect(
 			trimCommentContent(commentDoc([para("  "), para(), code("\n ")])),

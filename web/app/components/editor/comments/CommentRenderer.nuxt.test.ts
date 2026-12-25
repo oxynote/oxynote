@@ -921,6 +921,37 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 			.toHaveLength(1)
 	})
 
+	it("hides every comment's menu while a comment is being edited", async ({
+		expect,
+	}) => {
+		const wrapper = await openThread([myReply()])
+
+		await startEditing(wrapper, 0)
+
+		expect(wrapper.findAll("[data-slot='dropdown-menu-trigger']")).toHaveLength(
+			0,
+		)
+	})
+
+	it("hides the edit field once the role can no longer comment", async ({
+		expect,
+	}) => {
+		const wrapper = await openThread()
+		await startEditing(wrapper, 0)
+
+		seedDocumentRole(DOCUMENT_ID, "viewer")
+		await flushPromises()
+
+		expect
+			.soft(
+				wrapper
+					.find(".z-popover .ProseMirror[contenteditable='true']")
+					.exists(),
+			)
+			.toBe(false)
+		expect.soft(wrapper.text()).toContain("looks good")
+	})
+
 	it("ends the edit on Cancel and keeps the comment", async ({ expect }) => {
 		const wrapper = await openThread()
 		await startEditing(wrapper, 0)

@@ -2,6 +2,7 @@ import { cn } from "#layers/ui/app/lib/utils"
 import Document from "@tiptap/extension-document"
 import type { Editor, JSONContent } from "@tiptap/core"
 import type { Node as PMNode } from "@tiptap/pm/model"
+import { Transform } from "@tiptap/pm/transform"
 import {
 	TaskItem,
 	TaskList,
@@ -192,5 +193,10 @@ export function trimCommentContent(doc: PMNode): JSONContent | null {
 		return null
 	}
 
-	return doc.cut(from, to).toJSON() as JSONContent
+	// a plain cut can drop a node the schema requires, such as the first
+	// paragraph of a list item. Deleting the ends keeps the document valid.
+	return new Transform(doc)
+		.delete(to, doc.content.size)
+		.delete(0, from)
+		.doc.toJSON() as JSONContent
 }

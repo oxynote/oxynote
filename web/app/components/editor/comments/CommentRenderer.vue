@@ -2065,7 +2065,7 @@ function submitShortcut(submit: () => Promise<void>) {
 										</div>
 										<div class="flex items-center gap-1">
 											<ShadcnUiButton
-												v-if="index === 0 && canComment"
+												v-if="active && index === 0 && canComment"
 												variant="ghost-plain"
 												size="2sm"
 												class="h-6 px-1 has-[>svg]:px-1"
@@ -2075,11 +2075,7 @@ function submitShortcut(submit: () => Promise<void>) {
 												{{ $t("editor.comment-thread.resolve-button") }}
 											</ShadcnUiButton>
 											<ShadcnUiDropdownMenu
-												v-if="
-													item.author.self &&
-													canComment &&
-													editTarget?.id !== item.id
-												"
+												v-if="item.author.self && canComment && !editTarget"
 											>
 												<ShadcnUiDropdownMenuTrigger as-child>
 													<ShadcnUiButton variant="ghost-plain" size="icon-sm">
@@ -2129,7 +2125,7 @@ function submitShortcut(submit: () => Promise<void>) {
 												"
 											/>
 											<CommentField
-												v-if="editTarget?.id === item.id"
+												v-if="canComment && editTarget?.id === item.id"
 												:editor="editEditor"
 												class="mt-1 mb-2"
 											>
@@ -2185,7 +2181,7 @@ function submitShortcut(submit: () => Promise<void>) {
 											</span>
 										</div>
 										<ShadcnUiButton
-											v-if="index === 0 && canComment"
+											v-if="active && index === 0 && canComment"
 											variant="ghost-plain"
 											size="2sm"
 											class="h-6 px-1 has-[>svg]:px-1"
