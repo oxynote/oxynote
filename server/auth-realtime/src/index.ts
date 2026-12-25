@@ -1,7 +1,7 @@
-import { serve } from "@hono/node-server"
+import { serve, upgradeWebSocket } from "@hono/node-server"
 import { Hono } from "hono"
-import { createNodeWebSocket } from "@hono/node-ws"
 import { createClient } from "redis"
+import { WebSocketServer } from "ws"
 import { destination } from "pino"
 import { loadEnv } from "./env.js"
 import { createDatabase } from "./db.js"
@@ -77,6 +77,7 @@ if (env.valkeyDsn) {
 const {
 	instance: hocuspocus,
 	flushDocument,
+	retryFailedStores,
 	resetConnections,
 	closeDocumentConnections,
 	closeUserConnections,
@@ -120,20 +121,19 @@ await bootstrapSingleOrganization({
 })
 
 const app = new Hono()
-// kept as one object rather than destructured: both are methods bound to
-// the adapter's own state.
-const nodeWs = createNodeWebSocket({ app })
-// @hono/node-ws takes no ws options, but ws reads this one on every upgrade.
-// Only a document's content is worth compressing, and ws skips small
+// only a document's content is worth compressing, and ws skips small
 // messages only without server context takeover. zlib keeps the compressor
 // for the whole connection, so it is kept small (about 80 KB, not 300 KB).
 // A limit on the client's window would turn away browsers that offer none.
-nodeWs.wss.options.perMessageDeflate = {
-	threshold: 1024,
-	serverNoContextTakeover: true,
-	serverMaxWindowBits: 12,
-	zlibDeflateOptions: { memLevel: 5 },
-}
+const webSocketServer = new WebSocketServer({
+	noServer: true,
+	perMessageDeflate: {
+		threshold: 1024,
+		serverNoContextTakeover: true,
+		serverMaxWindowBits: 12,
+		zlibDeflateOptions: { memLevel: 5 },
+	},
+})
 
 app.route(
 	"/api",
@@ -178,7 +178,7 @@ app.on(
 app.get(
 	"/hocuspocus",
 	requireClientOrigin(env.trustedOrigins),
-	nodeWs.upgradeWebSocket((c) => {
+	upgradeWebSocket((c) => {
 		// hocuspocus does not attach its own socket listeners here, so the
 		// frames hono receives have to be fed in. Without that the client's
 		// opening Sync message is dropped and the document never syncs.
@@ -192,7 +192,6 @@ app.get(
 					return
 				}
 
-				ws.raw.binaryType = "arraybuffer"
 				clientConnection = hocuspocus.handleConnection(
 					ws.raw,
 					c.req.raw,
@@ -219,6 +218,7 @@ const server = serve(
 		fetch: app.fetch,
 		hostname: env.listenHost,
 		port: env.listenPort,
+		websocket: { server: webSocketServer },
 	},
 	(info) => {
 		void hocuspocus.hooks("onListen", {
@@ -230,7 +230,10 @@ const server = serve(
 		log.info("listening")
 	},
 )
-nodeWs.injectWebSocket(server)
+
+// how often documents that core could not store are tried again.
+const storeRetryIntervalMs = 30_000
+setInterval(() => void retryFailedStores(), storeRetryIntervalMs).unref()
 
 // how long a graceful shutdown may take before the process force-exits.
 const shutdownDeadlineMs = 15_000
@@ -251,32 +254,17 @@ async function shutdown() {
 		})
 	})
 
-	// the drain hocuspocus's own standalone server performs in destroy():
-	// a document unloads only after its pending store completed, so once
-	// every document is gone the debounced persists have run. The
-	// extension is registered before connections close so no unload can
-	// slip past it.
-	await new Promise<void>((resolve) => {
-		if (hocuspocus.getDocumentsCount() === 0) {
-			resolve()
-			return
-		}
+	// destroy unloads a document whose last store failed without storing
+	// it when clients are still on it, so those are tried first.
+	await retryFailedStores()
+	await hocuspocus.destroy()
 
-		hocuspocus.configuration.extensions.push({
-			afterUnloadDocument({ instance }) {
-				if (instance.getDocumentsCount() === 0) {
-					resolve()
-				}
+	// the http server closes only once every socket has, and an open
+	// editor keeps its socket.
+	for (const client of webSocketServer.clients) {
+		client.terminate()
+	}
 
-				return Promise.resolve()
-			},
-		})
-
-		hocuspocus.closeConnections()
-		hocuspocus.flushPendingStores()
-	})
-
-	await hocuspocus.hooks("onDestroy", { instance: hocuspocus })
 	await httpClosed
 
 	// redis is absent on a deployment running without valkey.

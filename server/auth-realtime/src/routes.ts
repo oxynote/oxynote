@@ -26,7 +26,7 @@ import { clientOrigins } from "./origins.js"
 import { checkDocument } from "./validate.js"
 
 // the two things the routes ask of better-auth: the request handler
-// mounted under /auth/**, and the local JWKS the MCP session endpoint
+// mounted under /auth/*, and the local JWKS the MCP session endpoint
 // verifies bearer tokens against.
 export interface AuthHandler {
 	handler(request: Request): Promise<Response>
@@ -281,7 +281,7 @@ export function createRoutes({
 		return c.text("Hello Hono!")
 	})
 
-	app.on(["POST", "GET"], "/auth/**", (c) => {
+	app.on(["POST", "GET"], "/auth/*", (c) => {
 		return auth.handler(c.req.raw)
 	})
 
@@ -291,7 +291,7 @@ export function createRoutes({
 	// is set while the bootstrap admin keeps its default email. Its
 	// password is set only while that still works, so the login page can
 	// show it. oidcDisplayName labels the OIDC button and is null without
-	// OIDC. Lives outside the better-auth /auth/** namespace.
+	// OIDC. Lives outside the better-auth /auth/* namespace.
 	app.get("/auth-config", async (c) => {
 		let defaultAdmin: {
 			email: string
@@ -923,10 +923,7 @@ export function createRoutes({
 
 	// core checks documents it writes without the editor, such as
 	// imported pages, against the schema here. It is service-to-service
-	// only and blocked at the front door, like the routes above. It sits
-	// outside /internal/documents/, because a static path beside that
-	// tree's parameter routes makes Hono fall back to its TrieRouter, and
-	// that router does not match the /auth/** mount.
+	// only and blocked at the front door, like the routes above.
 	app.post("/internal/content/check", async (c) => {
 		let body: unknown
 		try {

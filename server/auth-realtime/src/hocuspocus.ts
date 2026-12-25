@@ -372,6 +372,10 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 	// reaches the caller that needed the content stored.
 	const lastPersist = new Map<string, Promise<void>>()
 
+	// the open documents whose last persist failed in a way that a later
+	// one may not. Core refusing the content is not one of them.
+	const unsavedDocuments = new Set<string>()
+
 	// a close only reaches a connection that is already on its document.
 	// A handshake still running is not, and it would attach with the
 	// session and role it read before the sweep. So the sweeps of each
@@ -412,6 +416,8 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 	}
 
 	return {
+		unsavedDocuments,
+
 		recordUserSweep: (userId: string): void => {
 			sweeps += 1
 			lastUserSweep.set(userId, sweeps)
@@ -845,7 +851,12 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 
 			try {
 				await persist
+				unsavedDocuments.delete(data.documentName)
 			} catch (err) {
+				const status = isAxiosError(err)
+					? err.response?.status
+					: undefined
+
 				// core answers 404 once the branch is gone, and lists no
 				// branches once the document is gone. Either way nothing
 				// can store it again, so the store stops without an
@@ -853,13 +864,30 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 				// keeping it for a client that reconnects.
 				if (
 					err instanceof DocumentGoneError ||
-					(isAxiosError(err) &&
-						err.response?.status === 404)
+					status === 404
 				) {
+					unsavedDocuments.delete(
+						data.documentName,
+					)
 					return
 				}
 
-				Sentry.captureException(err)
+				// a retry that fails again is not reported again.
+				if (!unsavedDocuments.has(data.documentName)) {
+					Sentry.captureException(err)
+				}
+
+				if (
+					status !== undefined &&
+					status >= 400 &&
+					status < 500
+				) {
+					unsavedDocuments.delete(
+						data.documentName,
+					)
+				} else {
+					unsavedDocuments.add(data.documentName)
+				}
 
 				data.document.broadcastStateless(
 					JSON.stringify({
@@ -904,6 +932,7 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 interface HocuspocusServer {
 	instance: Hocuspocus
 	flushDocument: (documentName: string) => Promise<void>
+	retryFailedStores: () => Promise<void>
 	resetConnections: (documentName: string) => void
 	closeDocumentConnections: (documentId: string) => void
 	closeUserConnections: (userId: string) => void
@@ -913,6 +942,7 @@ export function createHocuspocus(deps: DocumentHookDeps): HocuspocusServer {
 	const { log } = deps
 	const {
 		flushDocument,
+		unsavedDocuments,
 		recordUserSweep,
 		recordDocumentSweep,
 		recordBranchSweep,
@@ -941,12 +971,47 @@ export function createHocuspocus(deps: DocumentHookDeps): HocuspocusServer {
 		// the same way.
 		maxPendingDocuments: 1_000,
 		...withLoggedHookErrors(hooks, log),
+		// hocuspocus unloads a document when its last client leaves, even
+		// if its last store failed. Throwing here keeps it for a retry. On
+		// shutdown nothing would retry it, so it may unload.
+		beforeUnloadDocument: ({ instance, documentName }) =>
+			unsavedDocuments.has(documentName) &&
+			!instance.isShuttingDown
+				? Promise.reject(new LoggedError())
+				: Promise.resolve(),
 	})
 
 	return {
 		instance,
 		flushDocument: (documentName) =>
 			flushDocument(instance, documentName),
+		// hocuspocus's own retryFailedStores skips a document that still
+		// has clients, and also retries what core refused.
+		retryFailedStores: async () => {
+			const stores: Promise<unknown>[] = []
+
+			for (const documentName of unsavedDocuments) {
+				const document =
+					instance.documents.get(documentName)
+				const payload =
+					instance.failedStores.get(documentName)
+
+				if (document && payload) {
+					stores.push(
+						instance.storeDocumentHooks(
+							document,
+							{
+								...payload,
+								document,
+							},
+							true,
+						),
+					)
+				}
+			}
+
+			await Promise.all(stores)
+		},
 		resetConnections: (documentName) => {
 			recordBranchSweep(documentName)
 			resetConnections(instance, documentName)

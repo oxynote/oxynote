@@ -2823,6 +2823,109 @@ describe("createHocuspocus", () => {
 
 		expect(core.storeBranchContent).toHaveBeenCalledTimes(0)
 	})
+	it("keeps a document whose last store failed until a retry saves it", async ({
+		expect,
+	}) => {
+		const core = stubCore()
+		core.storeBranchContent.mockRejectedValue(
+			new Error("core unreachable"),
+		)
+		const { instance, retryFailedStores } = createHocuspocus({
+			auth: stubAuth(),
+			core,
+			log: stubLog(),
+		})
+
+		const connection =
+			await instance.openDirectConnection("doc1-branch1")
+		await connection.transact((document) => {
+			document.getText("icon").insert(0, "unsaved ")
+		})
+		await connection.disconnect()
+
+		expect(instance.documents.has("doc1-branch1")).toBe(true)
+
+		core.storeBranchContent.mockReset()
+		core.storeBranchContent.mockResolvedValue(undefined)
+		await retryFailedStores()
+
+		expect(core.storeBranchContent).toHaveBeenCalledTimes(1)
+		expect(
+			core.storeBranchContent.mock.calls[0]?.[2].icon,
+		).toContain("unsaved ")
+
+		await retryFailedStores()
+
+		expect(core.storeBranchContent).toHaveBeenCalledTimes(1)
+	})
+
+	it("retries a document that somebody still has open", async ({
+		expect,
+	}) => {
+		const core = stubCore()
+		core.storeBranchContent.mockRejectedValue(
+			new Error("core unreachable"),
+		)
+		const { instance, retryFailedStores } = createHocuspocus({
+			auth: stubAuth(),
+			core,
+			log: stubLog(),
+		})
+
+		await instance.openDirectConnection("doc1-branch1")
+		const connection =
+			await instance.openDirectConnection("doc1-branch1")
+		await connection.disconnect()
+
+		core.storeBranchContent.mockReset()
+		core.storeBranchContent.mockResolvedValue(undefined)
+		await retryFailedStores()
+
+		expect(core.storeBranchContent).toHaveBeenCalledTimes(1)
+	})
+
+	it("unloads a document whose store core refused", async ({
+		expect,
+	}) => {
+		const core = stubCore()
+		core.storeBranchContent.mockRejectedValue(coreFailure(403))
+		const { instance, retryFailedStores } = createHocuspocus({
+			auth: stubAuth(),
+			core,
+			log: stubLog(),
+		})
+
+		const connection =
+			await instance.openDirectConnection("doc1-branch1")
+		await connection.disconnect()
+
+		expect(instance.documents.has("doc1-branch1")).toBe(false)
+
+		core.storeBranchContent.mockClear()
+		await retryFailedStores()
+
+		expect(core.storeBranchContent).toHaveBeenCalledTimes(0)
+	})
+
+	it("shuts down while a store still fails", async ({ expect }) => {
+		const core = stubCore()
+		core.storeBranchContent.mockRejectedValue(
+			new Error("core unreachable"),
+		)
+		const { instance } = createHocuspocus({
+			auth: stubAuth(),
+			core,
+			log: stubLog(),
+		})
+
+		const connection =
+			await instance.openDirectConnection("doc1-branch1")
+		await connection.disconnect()
+		await instance.destroy()
+
+		expect(instance.documents.size).toBe(0)
+	})
+
 	it("resets against its own server", ({ expect }) => {
 		const { resetConnections } = createHocuspocus({
 			auth: stubAuth(),

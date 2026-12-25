@@ -194,6 +194,7 @@ func TestMain(m *testing.M) {
 	}
 
 	pgContainer, err := gnomock.Start(pgDocker.Preset(
+		pgDocker.WithVersion("18.7-alpine"),
 		pgDocker.WithUser(_pgUser, _pgPass),
 		pgDocker.WithDatabase(_testDB),
 		pgDocker.WithQueries(
