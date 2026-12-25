@@ -1,7 +1,6 @@
 package markdown
 
 import (
-	"bytes"
 	"regexp"
 
 	"github.com/yuin/goldmark/ast"
@@ -99,20 +98,14 @@ func (svgParser) Continue(node ast.Node, reader text.Reader, _ parser.Context) p
 		return parser.Close
 	}
 
-	line, seg := reader.PeekLine()
+	_, seg := reader.PeekLine()
 	if n.end <= seg.Start {
 		return parser.Close
 	}
 
 	if n.end <= seg.Stop {
-		pos := n.end - seg.Start + seg.Padding
-		if pos >= len(line) || len(bytes.TrimSpace(line[pos:])) == 0 {
-			n.Lines().Append(seg)
-			reader.AdvanceToEOL()
-		} else {
-			n.Lines().Append(text.NewSegmentPadding(seg.Start, n.end, seg.Padding))
-			reader.Advance(pos)
-		}
+		n.Lines().Append(seg)
+		reader.AdvanceToEOL()
 
 		return parser.Close
 	}

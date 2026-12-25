@@ -566,6 +566,34 @@ func Test_convert(t *testing.T) {
 				{Kind: LossHTMLBlock, Line: 3},
 			},
 		},
+		"SVG right after a paragraph line in MDX": {
+			Src: "Before\n<svg>\n\n  <rect/>\n</svg>\n\nAfter",
+			MDX: true,
+			Content: `[
+				{"type":"paragraph","content":[{"type":"text","text":"Before"}]},
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n\n  <rect/>\n</svg>"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"After"}]}
+			]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 2}},
+		},
+		"SVG with text after its closing tag in MDX": {
+			Src: "<svg>\n\n  <rect/>\n</svg> **after**\n\nNext",
+			MDX: true,
+			Content: `[
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg>\n\n  <rect/>\n</svg> **after**"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"Next"}]}
+			]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
+		},
+		"SVG on one line with text after it in MDX": {
+			Src: "<svg><rect/></svg> **after**\n\nNext",
+			MDX: true,
+			Content: `[
+				{"type":"codeBlock","attrs":{"language":"xml"},"content":[{"type":"text","text":"<svg><rect/></svg> **after**"}]},
+				{"type":"paragraph","content":[{"type":"text","text":"Next"}]}
+			]`,
+			Losses: []loss{{Kind: LossHTMLBlock, Line: 1}},
+		},
 		"Inline HTML": {
 			Src:     "a <kbd>K</kbd> b <!-- c --> Promise<T>",
 			Content: `[{"type":"paragraph","content":[{"type":"text","text":"a K b Promise<T>"}]}]`,
