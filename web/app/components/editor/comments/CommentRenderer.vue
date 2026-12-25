@@ -2123,14 +2123,19 @@ function submitShortcut(submit: () => Promise<void>) {
 													cn(
 														'my-1 w-0.5 bg-border',
 														index === loadedCommentThread.length - 1 &&
-															(canComment ? 'mb-0' : 'invisible'),
+															canComment &&
+															'mb-0',
 													)
 												"
 											/>
 											<CommentField
 												v-if="canComment && editTarget?.id === item.id"
 												:editor="editEditor"
-												class="mt-1 mb-2"
+												:class="
+													index === loadedCommentThread.length - 1
+														? 'mb-3'
+														: 'mb-1'
+												"
 											>
 												<ShadcnUiButton
 													variant="ghost"
@@ -2163,7 +2168,10 @@ function submitShortcut(submit: () => Promise<void>) {
 												:content="item.content"
 												:class="
 													cn(
-														'mt-1 mb-2 min-w-0 flex-1 border border-transparent',
+														'mb-1 min-w-0 flex-1 border border-transparent',
+														index === loadedCommentThread.length - 1 &&
+															canComment &&
+															'mb-3',
 														FIELD_TEXT_PADDING,
 													)
 												"
