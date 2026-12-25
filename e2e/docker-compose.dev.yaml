@@ -144,7 +144,7 @@ services:
   # the tests read verification links out of mailpit's REST API, so its
   # http port is published rather than proxied through caddy.
   mailpit:
-    image: axllent/mailpit:v1.34.0
+    image: axllent/mailpit:v1.35.1
     environment:
       - MP_QUIET=true
     ports:
@@ -284,7 +284,7 @@ services:
   # and keys through keycloak:8080, while every token still names the
   # browser's address as its issuer.
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.2-3
+    image: quay.io/keycloak/keycloak:26.8.4-2
     command: ["start-dev", "--import-realm"]
     environment:
       - KC_BOOTSTRAP_ADMIN_USERNAME=admin

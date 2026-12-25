@@ -21,7 +21,7 @@ services:
         condition: service_started
 
   mailpit:
-    image: axllent/mailpit:v1.34.0
+    image: axllent/mailpit:v1.35.1
     environment:
       - MP_QUIET=true
     ports:

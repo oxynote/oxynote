@@ -164,7 +164,7 @@ services:
   # lets the instances fetch tokens and keys through keycloak:8080, while
   # every token still names the browser's address as its issuer.
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.2-3
+    image: quay.io/keycloak/keycloak:26.8.4-2
     command: ["start-dev", "--import-realm"]
     environment:
       - KC_BOOTSTRAP_ADMIN_USERNAME=admin
@@ -198,7 +198,7 @@ services:
   # ports are not published, so every such probe would pass whether the
   # services bound loopback or the wildcard.
   probe:
-    image: alpine:3.24.4
+    image: alpine:3.25.1
     command: ["sleep", "infinity"]
     depends_on:
       oxynote:
@@ -224,7 +224,7 @@ services:
 
   oxynote-legacy:
     <<: *backup-instance
-    image: ghcr.io/oxynote/oxynote:0.11.0@sha256:02ed0f65c4d5f1f8d8cc6751a055639fa440aba9646c73c687b8d7c5d4c1fdee
+    image: ghcr.io/oxynote/oxynote:0.14.0@sha256:da9a870f020bc221903a566bb22cf670ea0a285b42ebfef34127a7fcc1af5123
     volumes:
       - backup-legacy:/oxynote/data
 
@@ -272,14 +272,14 @@ services:
   # the data source whose stored credential the backup test restores.
   # Core stores a data source only once it answers.
   prometheus:
-    image: prom/prometheus:v3.16.0
+    image: prom/prometheus:v3.17.0
     profiles: [backup]
 
   # the tests read verification links out of mailpit's REST API, so its http
   # port is published rather than proxied through the image's front door —
   # which routes nothing but the product.
   mailpit:
-    image: axllent/mailpit:v1.34.0
+    image: axllent/mailpit:v1.35.1
     environment:
       - MP_QUIET=true
     ports:
