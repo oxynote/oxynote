@@ -86,6 +86,21 @@ if ! echo "$tags" | grep -qx "$image_tag"; then
 	kind load docker-image --name "$cluster" "ghcr.io/oxynote/oxynote:$image_tag"
 fi
 
+echo "==> blocking oxynote.io"
+kubectl --namespace kube-system get configmap coredns \
+	-o jsonpath='{.data.Corefile}' > "$tmp/Corefile"
+cat >> "$tmp/Corefile" <<EOF
+oxynote.io:53 {
+    template ANY ANY {
+        rcode NXDOMAIN
+    }
+}
+EOF
+kubectl --namespace kube-system create configmap coredns \
+	--from-file "$tmp/Corefile" --dry-run=client -o yaml | kubectl replace -f - >/dev/null
+kubectl --namespace kube-system rollout restart deployment/coredns >/dev/null
+kubectl --namespace kube-system rollout status deployment/coredns --timeout 2m
+
 echo "==> installing the Gateway API and Traefik"
 kubectl apply --server-side -f \
 	"https://github.com/kubernetes-sigs/gateway-api/releases/download/$gateway_api/standard-install.yaml" >/dev/null
