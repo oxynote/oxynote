@@ -415,6 +415,62 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 		)
 	}
 
+	// restoreWindow puts back what a failed persist drained, together with
+	// what changed since. The newest author, renamer and icon changer win,
+	// and one user's edit keeps the next persist an ordinary write.
+	function restoreWindow(
+		documentName: string,
+		failed: {
+			authors: string[]
+			editors: Map<string, Editor>
+			renamer: Editor | null
+			iconChanger: Editor | null
+			systemOnly: boolean | undefined
+		},
+	): void {
+		const authors = documentAuthors.get(documentName) ?? new Set()
+		documentAuthors.set(
+			documentName,
+			new Set([
+				...failed.authors.filter(
+					(id) => !authors.has(id),
+				),
+				...authors,
+			]),
+		)
+
+		documentEditors.set(
+			documentName,
+			new Map([
+				...failed.editors,
+				...(documentEditors.get(documentName) ?? []),
+			]),
+		)
+
+		if (failed.renamer && !documentRenamers.has(documentName)) {
+			documentRenamers.set(documentName, failed.renamer)
+		}
+
+		if (
+			failed.iconChanger &&
+			!documentIconChangers.has(documentName)
+		) {
+			documentIconChangers.set(
+				documentName,
+				failed.iconChanger,
+			)
+		}
+
+		if (failed.systemOnly !== undefined) {
+			documentSystemOnly.set(
+				documentName,
+				failed.systemOnly &&
+					(documentSystemOnly.get(documentName) ??
+						true),
+			)
+		}
+	}
+
 	return {
 		unsavedDocuments,
 
@@ -782,11 +838,9 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 			)
 			documentAuthors.delete(data.documentName)
 
-			const editors = Array.from(
-				documentEditors
-					.get(data.documentName)
-					?.values() ?? [],
-			)
+			const editors =
+				documentEditors.get(data.documentName) ??
+				new Map<string, Editor>()
 			documentEditors.delete(data.documentName)
 
 			const renamer =
@@ -827,7 +881,7 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 						"content",
 					) as unknown,
 					authors,
-					editors,
+					editors: Array.from(editors.values()),
 					renamer,
 					iconChanger,
 					rawContent: encodeState(data.document),
@@ -890,18 +944,14 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 				} else {
 					unsavedDocuments.add(data.documentName)
 
-					// the next persist carries these changes too,
-					// so a user's edit keeps it an ordinary write.
-					if (systemOnly !== undefined) {
-						documentSystemOnly.set(
-							data.documentName,
-							systemOnly &&
-								(documentSystemOnly.get(
-									data.documentName,
-								) ??
-									true),
-						)
-					}
+					// the next persist carries these changes too.
+					restoreWindow(data.documentName, {
+						authors,
+						editors,
+						renamer,
+						iconChanger,
+						systemOnly,
+					})
 				}
 
 				data.document.broadcastStateless(
