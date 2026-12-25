@@ -312,6 +312,11 @@ updates:
       # the e2e backup test runs a fixed old release, the last one before
       # the backup commands existed. The other uses are local tags.
       - dependency-name: "ghcr.io/oxynote/oxynote"
+      # Tempo 3 does not find spans sent with a start in the past, so the
+      # demo traces datagen backfills would not show. Its demo config also
+      # uses keys only 2.x knows.
+      - dependency-name: "grafana/tempo"
+        update-types: ["version-update:semver-major"]
     groups:
       breaking:
         patterns:

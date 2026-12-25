@@ -325,14 +325,13 @@ func (m *Manager) release(r *runner) {
 
 // newClient builds the processor the data source's type calls for.
 func (m *Manager) newClient(ds DataSource) (ownedClient, error) {
-	// only Prometheus and Loki have a demo.
-	if ds.Type != TypePrometheus && ds.Type != TypeLoki && strings.HasPrefix(ds.URL, demo.Scheme) {
-		return nil, _errNoDemo
+	if strings.HasPrefix(ds.URL, demo.Scheme) {
+		return m.demoClient(ds)
 	}
 
 	switch ds.Type {
 	case TypePrometheus:
-		return m.prometheusClient(ds)
+		return processor.NewPrometheus(newStateInput(ds.URL, ds.Credentials)), nil
 	case TypePostgreSQL:
 		return processor.NewPostgreSQL(newStateInput(ds.URL, ds.Credentials)), nil
 	case TypeSupabase:
@@ -340,7 +339,7 @@ func (m *Manager) newClient(ds DataSource) (ownedClient, error) {
 	case TypeMariaDB, TypeMySQL:
 		return processor.NewMySQL(newStateInput(ds.URL, ds.Credentials)), nil
 	case TypeLoki:
-		return m.lokiClient(ds)
+		return processor.NewLoki(newStateInput(ds.URL, ds.Credentials)), nil
 	case TypeVictoriaLogs:
 		return processor.NewVictoriaLogs(
 			m.log.With(slog.String("data_source_id", ds.ID.String())),
@@ -359,40 +358,27 @@ func (m *Manager) newClient(ds DataSource) (ownedClient, error) {
 			newStateInput(ds.URL, ds.Credentials),
 			settings,
 		), nil
+	case TypeTempo:
+		return processor.NewTempo(newStateInput(ds.URL, ds.Credentials)), nil
 	default:
 		return nil, errors.New("invalid data source type")
 	}
 }
 
-// prometheusClient resolves which Prometheus a data source speaks to. The
-// demo scheme names a source this process synthesizes rather than one it
-// dials, and only the one demo source exists — a URL that merely looks
-// like it is a mistake worth reporting, not a second demo.
-func (m *Manager) prometheusClient(ds DataSource) (ownedClient, error) {
-	if ds.URL == demo.URL {
-		return m.demo, nil
+// demoClient returns the demo a data source with a demo URL names. One
+// client answers for every type that has a demo.
+func (m *Manager) demoClient(ds DataSource) (ownedClient, error) {
+	switch ds.Type {
+	case TypePrometheus, TypeLoki, TypeTempo:
+	default:
+		return nil, _errNoDemo
 	}
 
-	if strings.HasPrefix(ds.URL, demo.Scheme) {
+	if ds.URL != demo.URL {
 		return nil, demo.ErrUnknownSource
 	}
 
-	return processor.NewPrometheus(newStateInput(ds.URL, ds.Credentials)), nil
-}
-
-// lokiClient resolves which Loki a data source speaks to. The demo URL
-// is the same one the demo Prometheus answers at, served as Loki for this
-// type.
-func (m *Manager) lokiClient(ds DataSource) (ownedClient, error) {
-	if ds.URL == demo.URL {
-		return m.demo, nil
-	}
-
-	if strings.HasPrefix(ds.URL, demo.Scheme) {
-		return nil, demo.ErrUnknownSource
-	}
-
-	return processor.NewLoki(newStateInput(ds.URL, ds.Credentials)), nil
+	return m.demo, nil
 }
 
 // runner operates one data source. The manager keeps it, so every call
@@ -504,6 +490,21 @@ func (r *runner) Logs(ctx context.Context) (Logs, error) {
 	}
 
 	return cachedLogs{client: client, m: r.m, ds: r.ds}, nil
+}
+
+// Traces returns the data source's trace client, whose traces and searches
+// are answered out of the query cache.
+func (r *runner) Traces(ctx context.Context) (Traces, error) {
+	client, err := connect[Traces](ctx, r, TypeTempo)
+	if err != nil {
+		return nil, err
+	}
+
+	return cachedTraces{
+		Traces: client,
+		m:      r.m,
+		ds:     r.ds,
+	}, nil
 }
 
 // connect resolves the client of the wanted type, testing the connection
@@ -677,6 +678,9 @@ type Runner interface {
 
 	// Logs should return the data source's log client.
 	Logs(ctx context.Context) (Logs, error)
+
+	// Traces should return the data source's trace client.
+	Traces(ctx context.Context) (Traces, error)
 }
 
 // StatusStore records what a data source's connection last reported.
@@ -768,6 +772,30 @@ type Logs interface {
 	// LogFieldValues should list the values one field takes in the
 	// window, narrowed to the lines q matches when q is given.
 	LogFieldValues(ctx context.Context, field, q string, tr processor.TimeRange) (*processor.LogFieldValuesResult, error)
+}
+
+// Traces represents a trace data source processor.
+//
+//go:generate ../../scripts/codegen/mock Traces traces
+type Traces interface {
+	connectionTester
+
+	// Trace should read the trace with the given ID, or return
+	// processor.ErrTraceNotFound.
+	Trace(ctx context.Context, id processor.TraceID) (*processor.Trace, error)
+
+	// SearchTraces should list up to processor.MaxTraces traces that q
+	// matches in the window, newest first. When more match, it should keep
+	// the newest ones if the source can pick them.
+	SearchTraces(ctx context.Context, q string, tr processor.TimeRange) (*processor.TracesResult, error)
+
+	// TraceFields should list the field names the spans carry in the
+	// window, as a query writes them, narrowed by q when the source can.
+	TraceFields(ctx context.Context, q string, tr processor.TimeRange) (*processor.TraceFieldsResult, error)
+
+	// TraceFieldValues should list the values one field takes in the
+	// window, as a query writes them, narrowed by q when the source can.
+	TraceFieldValues(ctx context.Context, field, q string, tr processor.TimeRange) (*processor.TraceFieldValuesResult, error)
 }
 
 // connectionTester is what every processor can do regardless of what it

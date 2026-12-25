@@ -38,6 +38,7 @@ const (
 	NameListMetricLabels      Name = "list_metric_labels"
 	NameListMetricSeries      Name = "list_metric_series"
 	NameListLogFields         Name = "list_log_fields"
+	NameListTraceFields       Name = "list_trace_fields"
 	NameQueryDataSource       Name = "query_data_source"
 )
 
@@ -122,6 +123,7 @@ func New(deps *Deps) *Set {
 		register[listMetricLabels](),
 		register[listMetricSeries](),
 		register[listLogFields](),
+		register[listTraceFields](),
 		register[queryDataSource](),
 
 		register[createDocument](),

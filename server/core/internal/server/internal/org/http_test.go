@@ -212,6 +212,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 			}{
 				{Name: "Demo Metrics", Type: datasource.TypePrometheus},
 				{Name: "Demo Logs", Type: datasource.TypeLoki},
+				{Name: "Demo Traces", Type: datasource.TypeTempo},
 			}
 
 			for i, f := range ff {
@@ -356,7 +357,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasFetchMembersCalled(1),
-				wasInsertDataSourceCalled(2),
+				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(0),
 				wasInsertActivityEntriesCalled(0),
@@ -424,7 +425,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 					assert.Equal(t, http.StatusCreated, rec.Code)
 				},
 				wasFetchMembersCalled(1),
-				wasInsertDataSourceCalled(2),
+				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(1),
@@ -459,7 +460,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasFetchMembersCalled(1),
-				wasInsertDataSourceCalled(2),
+				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(0),
@@ -483,7 +484,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasFetchMembersCalled(1),
-				wasInsertDataSourceCalled(2),
+				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(1),
@@ -507,7 +508,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasFetchMembersCalled(1),
-				wasInsertDataSourceCalled(2),
+				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(1),
@@ -531,7 +532,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasFetchMembersCalled(1),
-				wasInsertDataSourceCalled(2),
+				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(1),
@@ -555,7 +556,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasFetchMembersCalled(1),
-				wasInsertDataSourceCalled(2),
+				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(1),
@@ -579,7 +580,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasFetchMembersCalled(1),
-				wasInsertDataSourceCalled(2),
+				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(1),
@@ -603,7 +604,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasFetchMembersCalled(1),
-				wasInsertDataSourceCalled(2),
+				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(1),
@@ -628,7 +629,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasFetchMembersCalled(1),
-				wasInsertDataSourceCalled(2),
+				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(1),
@@ -652,7 +653,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasFetchMembersCalled(1),
-				wasInsertDataSourceCalled(2),
+				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(1),
@@ -675,7 +676,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 					assert.Contains(t, rec.Body.String(), "Welcome to Oxynote!")
 				},
 				wasFetchMembersCalled(1),
-				wasInsertDataSourceCalled(2),
+				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
 				wasInsertActivityEntriesCalled(1),

@@ -88,6 +88,9 @@ const (
 
 	// TypeElasticsearch represents an Elasticsearch data source.
 	TypeElasticsearch Type = "elasticsearch"
+
+	// TypeTempo represents a Tempo data source.
+	TypeTempo Type = "tempo"
 )
 
 // Type represents the type of the data source.
@@ -96,7 +99,7 @@ type Type string
 // Validate reports whether the type is a known one.
 func (ty Type) Validate() error {
 	switch ty {
-	case TypePrometheus, TypePostgreSQL, TypeSupabase, TypeMariaDB, TypeMySQL, TypeLoki, TypeVictoriaLogs, TypeVictoriaMetrics, TypeOpenSearch, TypeElasticsearch:
+	case TypePrometheus, TypePostgreSQL, TypeSupabase, TypeMariaDB, TypeMySQL, TypeLoki, TypeVictoriaLogs, TypeVictoriaMetrics, TypeOpenSearch, TypeElasticsearch, TypeTempo:
 		return nil
 	default:
 		return ErrInvalidType
@@ -107,7 +110,7 @@ func (ty Type) Validate() error {
 // unknown type accepts none.
 func (ty Type) credentialsKinds() []credentials.Kind {
 	switch ty {
-	case TypePrometheus, TypeLoki, TypeVictoriaLogs, TypeVictoriaMetrics, TypeOpenSearch, TypeElasticsearch:
+	case TypePrometheus, TypeLoki, TypeVictoriaLogs, TypeVictoriaMetrics, TypeOpenSearch, TypeElasticsearch, TypeTempo:
 		return []credentials.Kind{credentials.KindBasic, credentials.KindToken}
 	case TypePostgreSQL, TypeSupabase, TypeMariaDB, TypeMySQL:
 		return []credentials.Kind{credentials.KindBasic}
@@ -130,6 +133,8 @@ func (ty Type) QueryStrings() func(q string) []variable.String {
 		return processor.LogsQLStrings
 	case TypeOpenSearch, TypeElasticsearch:
 		return processor.LuceneStrings
+	case TypeTempo:
+		return processor.TraceQLStrings
 	case TypePostgreSQL, TypeSupabase, TypeMariaDB, TypeMySQL:
 		return nil
 	}
@@ -218,6 +223,11 @@ func NewDemoDataSources(organizationID string) ([]*DataSource, error) {
 		{
 			Type: TypeLoki,
 			Name: "Demo Logs",
+			URL:  demo.URL,
+		},
+		{
+			Type: TypeTempo,
+			Name: "Demo Traces",
 			URL:  demo.URL,
 		},
 	}

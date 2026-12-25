@@ -112,13 +112,14 @@ type dataSourceCase struct {
 	// answer from stubVariableTree.
 	VariablesErr error
 
-	// Metrics, SQL, PostgreSQL, MySQL and Logs are the clients the
+	// Metrics, SQL, PostgreSQL, MySQL, Logs and Traces are the clients the
 	// runner hands out. Nil is a don't-care client.
 	Metrics    *datasourceMock.Metrics
 	SQL        *datasourceMock.SQL
 	PostgreSQL *datasourceMock.PostgreSQL
 	MySQL      *datasourceMock.MySQL
 	Logs       *datasourceMock.Logs
+	Traces     *datasourceMock.Traces
 
 	// NoClient indicates the runner hands out no client at all, which is
 	// what the real runner reports for the wrong type or a failed
@@ -140,26 +141,31 @@ type dataSourceCase struct {
 // runner's accessors take the name of the client they hand out, and a
 // method two clients share is prefixed with its client.
 type dataSourceCalls struct {
-	Runner          int
-	Values          int
-	Substitute      int
-	Type            int
-	Metrics         int
-	SQL             int
-	PostgreSQL      int
-	MySQL           int
-	Logs            int
-	MetricsMetadata int
-	LabelNames      int
-	LabelValues     int
-	Series          int
-	QueryRange      int
-	SQLMetadata     int
-	PostgreSQLQuery int
-	MySQLQuery      int
-	LogFields       int
-	LogFieldValues  int
-	LogsLogs        int
+	Runner           int
+	Values           int
+	Substitute       int
+	Type             int
+	Metrics          int
+	SQL              int
+	PostgreSQL       int
+	MySQL            int
+	Logs             int
+	Traces           int
+	MetricsMetadata  int
+	LabelNames       int
+	LabelValues      int
+	Series           int
+	QueryRange       int
+	SQLMetadata      int
+	PostgreSQLQuery  int
+	MySQLQuery       int
+	LogFields        int
+	LogFieldValues   int
+	LogsLogs         int
+	Trace            int
+	SearchTraces     int
+	TraceFields      int
+	TraceFieldValues int
 }
 
 // runDataSourceCase runs a data-source tool over a stub input and
@@ -172,6 +178,7 @@ func runDataSourceCase(t *testing.T, c dataSourceCase) {
 	pg := cmp.Or(c.PostgreSQL, &datasourceMock.PostgreSQL{})
 	my := cmp.Or(c.MySQL, &datasourceMock.MySQL{})
 	logs := cmp.Or(c.Logs, &datasourceMock.Logs{})
+	traces := cmp.Or(c.Traces, &datasourceMock.Traces{})
 
 	runner := &datasourceMock.Runner{
 		TypeFunc: func() datasource.Type { return c.Type },
@@ -210,6 +217,13 @@ func runDataSourceCase(t *testing.T, c dataSourceCase) {
 
 			return logs, nil
 		},
+		TracesFunc: func(context.Context) (datasource.Traces, error) {
+			if c.NoClient {
+				return nil, assert.AnError
+			}
+
+			return traces, nil
+		},
 	}
 
 	values := func() (map[string]string, error) {
@@ -246,26 +260,31 @@ func runDataSourceCase(t *testing.T, c dataSourceCase) {
 	testutil.AssertEqualError(t, c.Err, err)
 
 	calls := dataSourceCalls{
-		Runner:          len(inp.DataSourceRunnerCalls()),
-		Values:          len(inp.VariableValuesCalls()),
-		Substitute:      len(inp.SubstituteVariablesCalls()),
-		Type:            len(runner.TypeCalls()),
-		Metrics:         len(runner.MetricsCalls()),
-		SQL:             len(runner.SQLCalls()),
-		PostgreSQL:      len(runner.PostgreSQLCalls()),
-		MySQL:           len(runner.MySQLCalls()),
-		Logs:            len(runner.LogsCalls()),
-		MetricsMetadata: len(prom.MetadataCalls()),
-		LabelNames:      len(prom.LabelNamesCalls()),
-		LabelValues:     len(prom.LabelValuesCalls()),
-		Series:          len(prom.SeriesCalls()),
-		QueryRange:      len(prom.QueryRangeCalls()),
-		SQLMetadata:     len(sql.MetadataCalls()),
-		PostgreSQLQuery: len(pg.QueryCalls()),
-		MySQLQuery:      len(my.QueryCalls()),
-		LogFields:       len(logs.LogFieldsCalls()),
-		LogFieldValues:  len(logs.LogFieldValuesCalls()),
-		LogsLogs:        len(logs.LogsCalls()),
+		Runner:           len(inp.DataSourceRunnerCalls()),
+		Values:           len(inp.VariableValuesCalls()),
+		Substitute:       len(inp.SubstituteVariablesCalls()),
+		Type:             len(runner.TypeCalls()),
+		Metrics:          len(runner.MetricsCalls()),
+		SQL:              len(runner.SQLCalls()),
+		PostgreSQL:       len(runner.PostgreSQLCalls()),
+		MySQL:            len(runner.MySQLCalls()),
+		Logs:             len(runner.LogsCalls()),
+		Traces:           len(runner.TracesCalls()),
+		MetricsMetadata:  len(prom.MetadataCalls()),
+		LabelNames:       len(prom.LabelNamesCalls()),
+		LabelValues:      len(prom.LabelValuesCalls()),
+		Series:           len(prom.SeriesCalls()),
+		QueryRange:       len(prom.QueryRangeCalls()),
+		SQLMetadata:      len(sql.MetadataCalls()),
+		PostgreSQLQuery:  len(pg.QueryCalls()),
+		MySQLQuery:       len(my.QueryCalls()),
+		LogFields:        len(logs.LogFieldsCalls()),
+		LogFieldValues:   len(logs.LogFieldValuesCalls()),
+		LogsLogs:         len(logs.LogsCalls()),
+		Trace:            len(traces.TraceCalls()),
+		SearchTraces:     len(traces.SearchTracesCalls()),
+		TraceFields:      len(traces.TraceFieldsCalls()),
+		TraceFieldValues: len(traces.TraceFieldValuesCalls()),
 	}
 
 	assert.Equal(t, c.Calls, calls)
@@ -301,8 +320,8 @@ func Test_listDataSources_Info(t *testing.T) {
 	assert.Equal(t, NameListDataSources, info.Name)
 	assert.Empty(t, info.Required)
 	assert.Empty(t, info.Properties)
-	assert.Contains(t, info.Description, "prometheus, victoriametrics, loki, victorialogs, opensearch, elasticsearch, postgresql")
-	assert.Contains(t, info.Description, "loki, victorialogs, opensearch and elasticsearch hold logs")
+	assert.Contains(t, info.Description, "prometheus, victoriametrics, loki, victorialogs, opensearch, elasticsearch, tempo, postgresql")
+	assert.Contains(t, info.Description, "loki, victorialogs, opensearch and elasticsearch hold logs, and tempo holds traces")
 }
 
 func Test_listDataSources_Validate(t *testing.T) {
@@ -436,6 +455,7 @@ func Test_getDataSourceMetadata_Exec(t *testing.T) {
 	tool := getDataSourceMetadata{DataSourceID: _testDataSourceID}
 	promResult := &processor.PrometheusMetadataResult{Result: map[string]any{"up": "gauge"}}
 	logsResult := &processor.LogFieldsResult{Fields: []processor.LogField{{Name: "app", Kind: processor.LogFieldKindLabel}}}
+	tracesResult := &processor.TraceFieldsResult{Fields: []string{"name", "span.user"}}
 
 	cc := map[string]dataSourceCase{
 		"Metrics of a Prometheus data source": {
@@ -550,6 +570,38 @@ func Test_getDataSourceMetadata_Exec(t *testing.T) {
 			NoClient: true,
 			Err:      assert.AnError,
 			Calls:    dataSourceCalls{Runner: 1, Type: 1, Logs: 1},
+		},
+		"Fields of a Tempo data source": {
+			Type: datasource.TypeTempo,
+			Tool: tool,
+			Traces: &datasourceMock.Traces{
+				TraceFieldsFunc: func(_ context.Context, q string, tr processor.TimeRange) (*processor.TraceFieldsResult, error) {
+					assert.Empty(t, q)
+					assert.Equal(t, time.Hour, tr.To.Sub(tr.From))
+
+					return tracesResult, nil
+				},
+			},
+			Result: tracesResult,
+			Calls:  dataSourceCalls{Runner: 1, Type: 1, Traces: 1, TraceFields: 1},
+		},
+		"Error returned by Runner.Traces": {
+			Type:     datasource.TypeTempo,
+			Tool:     tool,
+			NoClient: true,
+			Err:      assert.AnError,
+			Calls:    dataSourceCalls{Runner: 1, Type: 1, Traces: 1},
+		},
+		"Error returned by Traces.TraceFields": {
+			Type: datasource.TypeTempo,
+			Tool: tool,
+			Traces: &datasourceMock.Traces{
+				TraceFieldsFunc: func(context.Context, string, processor.TimeRange) (*processor.TraceFieldsResult, error) {
+					return nil, assert.AnError
+				},
+			},
+			Err:   assert.AnError,
+			Calls: dataSourceCalls{Runner: 1, Type: 1, Traces: 1, TraceFields: 1},
 		},
 		"Error returned by Logs.LogFields": {
 			Type: datasource.TypeLoki,
@@ -1371,21 +1423,21 @@ func Test_queryDataSource_Exec(t *testing.T) {
 			Tool:    query(`up{region="$region",range="$metric_range"}`, ""),
 			Metrics: prom(matrix),
 			Result:  newRawSeries(matrix),
-			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 1, Metrics: 1, QueryRange: 1},
+			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 2, Metrics: 1, QueryRange: 1},
 		},
 		"VictoriaMetrics substituted variables": {
 			Type:    datasource.TypeVictoriaMetrics,
 			Tool:    query(`up{region="$region",range="$metric_range"}`, ""),
 			Metrics: prom(matrix),
 			Result:  newRawSeries(matrix),
-			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 1, Metrics: 1, QueryRange: 1},
+			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 2, Metrics: 1, QueryRange: 1},
 		},
 		"Value the query cannot hold": {
 			Type:    datasource.TypePrometheus,
 			Tool:    query("up > $region", ""),
 			Metrics: prom(matrix),
 			Err:     assert.AnError,
-			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 1, Metrics: 1},
+			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 2, Metrics: 1},
 		},
 		"PostgreSQL substituted variables": {
 			Type:       datasource.TypePostgreSQL,
@@ -1416,7 +1468,7 @@ func Test_queryDataSource_Exec(t *testing.T) {
 			Tool:    query("up", processor.ChartTypeLine),
 			Metrics: prom(matrix),
 			Result:  newChartPreview(matrix.Transform(processor.ChartTypeLine)),
-			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 1, Metrics: 1, QueryRange: 1},
+			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 2, Metrics: 1, QueryRange: 1},
 		},
 		// a query that returned nothing has no result to transform, and
 		// the metric block renders it as no-data.
@@ -1425,7 +1477,7 @@ func Test_queryDataSource_Exec(t *testing.T) {
 			Tool:    query("up", processor.ChartTypeGauge),
 			Metrics: prom(nil),
 			Result:  noData,
-			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 1, Metrics: 1, QueryRange: 1},
+			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 2, Metrics: 1, QueryRange: 1},
 		},
 		"Supabase charted": {
 			Type:       datasource.TypeSupabase,
@@ -1511,6 +1563,25 @@ func Test_queryDataSource_Exec(t *testing.T) {
 			Err:   _errLogsChartType,
 			Calls: dataSourceCalls{Runner: 1, Values: 1, Type: 1},
 		},
+		"A Tempo search": {
+			Type: datasource.TypeTempo,
+			Tool: query(`{ span.region="$region" }`, ""),
+			Traces: &datasourceMock.Traces{
+				SearchTracesFunc: func(_ context.Context, q string, tr processor.TimeRange) (*processor.TracesResult, error) {
+					assert.Equal(t, time.Hour, tr.To.Sub(tr.From))
+
+					return &processor.TracesResult{Traces: []processor.TraceSummary{{ID: "ab", Name: q}}}, nil
+				},
+			},
+			Result: rawTraces{Traces: []rawTraceSummary{{ID: "ab", Name: `{ span.region="eu-west-1" }`}}},
+			Calls:  dataSourceCalls{Runner: 1, Values: 1, Type: 2, Traces: 1, SearchTraces: 1},
+		},
+		"A Tempo chart check is refused": {
+			Type:  datasource.TypeTempo,
+			Tool:  query(`{}`, processor.ChartTypeLine),
+			Err:   _errTracesChartType,
+			Calls: dataSourceCalls{Runner: 1, Values: 1, Type: 1},
+		},
 		"A VictoriaLogs chart check is refused": {
 			Type:  datasource.TypeVictoriaLogs,
 			Tool:  query(`app:="api"`, processor.ChartTypeLine),
@@ -1561,7 +1632,7 @@ func Test_queryDataSource_Exec(t *testing.T) {
 			Tool:    query("boom", ""),
 			Metrics: prom(nil),
 			Err:     assert.AnError,
-			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 1, Metrics: 1, QueryRange: 1},
+			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 2, Metrics: 1, QueryRange: 1},
 		},
 		"Error returned by PostgreSQLQueryResult.Transform": {
 			Type:       datasource.TypePostgreSQL,
@@ -1584,14 +1655,14 @@ func Test_queryDataSource_Exec(t *testing.T) {
 			Tool:    query("rejected", ""),
 			Metrics: prom(nil),
 			Err:     fmt.Errorf("%w; check the query against get_data_source_metadata", processor.NewInvalidQueryError("parse error")),
-			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 1, Metrics: 1, QueryRange: 1},
+			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 2, Metrics: 1, QueryRange: 1},
 		},
 		"A Prometheus query the data source could not serve": {
 			Type:    datasource.TypePrometheus,
 			Tool:    query("down", ""),
 			Metrics: prom(nil),
 			Err:     processor.ConnectionStatusUnreachable.Error(),
-			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 1, Metrics: 1, QueryRange: 1},
+			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 2, Metrics: 1, QueryRange: 1},
 		},
 		"Error returned by PostgreSQL.Query": {
 			Type:       datasource.TypePostgreSQL,
@@ -1616,6 +1687,86 @@ func Test_queryDataSource_Exec(t *testing.T) {
 			t.Parallel()
 
 			runDataSourceCase(t, c)
+		})
+	}
+}
+
+func Test_queryDataSource_queryMetrics(t *testing.T) {
+	t.Parallel()
+
+	matrix := &processor.PrometheusQueryResult{Type: model.ValMatrix, Result: model.Matrix{}}
+	rejected := processor.NewInvalidQueryError("parse error")
+	to := time.Date(2026, 3, 14, 15, 9, 0, 0, time.UTC)
+	tr := processor.TimeRange{From: to.Add(-time.Hour), To: to}
+
+	cc := map[string]struct {
+		NoClient  bool
+		Tool      queryDataSource
+		Answer    *processor.PrometheusQueryResult
+		AnswerErr error
+		Result    any
+		Err       error
+	}{
+		"Error returned by Runner.Metrics": {
+			NoClient: true,
+			Tool:     queryDataSource{Query: "up"},
+			Err:      assert.AnError,
+		},
+		"Value the query cannot hold": {
+			Tool: queryDataSource{Query: "$v"},
+			Err:  assert.AnError,
+		},
+		"Error returned by Metrics.QueryRange": {
+			Tool:      queryDataSource{Query: `up{v="$v"}`},
+			AnswerErr: rejected,
+			Err:       queryError(rejected),
+		},
+		"A query that answers nothing is no-data": {
+			Tool:   queryDataSource{Query: `up{v="$v"}`},
+			Result: &processor.QueryResult{Status: processor.QueryStatusNoData},
+		},
+		"Raw answer": {
+			Tool:   queryDataSource{Query: `up{v="$v"}`},
+			Answer: matrix,
+			Result: newRawSeries(matrix),
+		},
+		"Chart check": {
+			Tool:   queryDataSource{Query: `up{v="$v"}`, ChartType: processor.ChartTypeLine},
+			Answer: matrix,
+			Result: newChartPreview(matrix.Transform(processor.ChartTypeLine)),
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			runner := &datasourceMock.Runner{
+				TypeFunc: func() datasource.Type { return datasource.TypePrometheus },
+				MetricsFunc: func(context.Context) (datasource.Metrics, error) {
+					if c.NoClient {
+						return nil, assert.AnError
+					}
+
+					return &datasourceMock.Metrics{
+						QueryRangeFunc: func(_ context.Context, q string, got processor.TimeRange) (*processor.PrometheusQueryResult, error) {
+							assert.Equal(t, `up{v="a b"}`, q)
+							assert.Equal(t, tr, got)
+
+							return c.Answer, c.AnswerErr
+						},
+					}, nil
+				},
+			}
+
+			got, err := c.Tool.queryMetrics(&InputMock{ContextFunc: t.Context}, runner, map[string]string{"v": "a b"}, tr)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, got)
 		})
 	}
 }

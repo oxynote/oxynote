@@ -58,6 +58,7 @@ func Test_Type_Validate(t *testing.T) {
 		"VictoriaMetrics":   {Type: TypeVictoriaMetrics},
 		"OpenSearch":        {Type: TypeOpenSearch},
 		"Elasticsearch":     {Type: TypeElasticsearch},
+		"Tempo":             {Type: TypeTempo},
 	}
 
 	for cn, c := range cc {
@@ -99,6 +100,10 @@ func Test_Type_credentialsKinds(t *testing.T) {
 		},
 		"Elasticsearch": {
 			Type:   TypeElasticsearch,
+			Result: []credentials.Kind{credentials.KindBasic, credentials.KindToken},
+		},
+		"Tempo": {
+			Type:   TypeTempo,
 			Result: []credentials.Kind{credentials.KindBasic, credentials.KindToken},
 		},
 		"PostgreSQL": {
@@ -150,6 +155,8 @@ func Test_Type_QueryStrings(t *testing.T) {
 		"VictoriaLogs":          {Type: TypeVictoriaLogs, Query: `"$v"`, Result: `"a'b\"c"`},
 		"OpenSearch":            {Type: TypeOpenSearch, Query: "$v", Result: `a'b\"c`},
 		"Elasticsearch":         {Type: TypeElasticsearch, Query: "$v", Result: `a'b\"c`},
+		// # starts a comment in LogQL, but not in TraceQL.
+		"Tempo": {Type: TypeTempo, Query: "{ .a#b=`$v` }", Result: "{ .a#b=`a'b\"c` }"},
 	}
 
 	for cn, c := range cc {
@@ -291,7 +298,7 @@ func Test_NewDemoDataSources(t *testing.T) {
 
 	dd, err := NewDemoDataSources("org-1")
 	require.NoError(t, err)
-	require.Len(t, dd, 2)
+	require.Len(t, dd, 3)
 
 	for i, exp := range []struct {
 		Name string
@@ -299,6 +306,7 @@ func Test_NewDemoDataSources(t *testing.T) {
 	}{
 		{Name: "Demo Metrics", Type: TypePrometheus},
 		{Name: "Demo Logs", Type: TypeLoki},
+		{Name: "Demo Traces", Type: TypeTempo},
 	} {
 		ds := dd[i]
 		assert.False(t, ds.ID.IsNil())

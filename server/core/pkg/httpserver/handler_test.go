@@ -612,6 +612,11 @@ func Test_ExtractParam(t *testing.T) {
 			Param:  "123",
 			Result: "123",
 		},
+		// a caller may use the value in a path.
+		"Encoded slash stays encoded": {
+			Param:  "..%2Fb",
+			Result: "..%2Fb",
+		},
 	}
 
 	for cn, c := range cc {
@@ -625,6 +630,65 @@ func Test_ExtractParam(t *testing.T) {
 			}
 
 			res, err := ExtractParam(req, "key")
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				assert.Empty(t, res)
+				return
+			}
+
+			assert.Equal(t, c.Result, res)
+		})
+	}
+}
+
+func Test_ExtractTextParam(t *testing.T) {
+	cc := map[string]struct {
+		Path   string
+		Param  string
+		Result string
+		Err    error
+	}{
+		"Missing parameter": {
+			Err: errutil.ErrNotFound,
+		},
+		"Successful extraction": {
+			Param:  "123",
+			Result: "123",
+		},
+		"Value the path had no need to encode": {
+			Path:   "@timestamp",
+			Param:  "@timestamp",
+			Result: "@timestamp",
+		},
+		"Encoded value": {
+			Path:   "%40timestamp",
+			Param:  "%40timestamp",
+			Result: "@timestamp",
+		},
+		"Encoded slash": {
+			Path:   "a%2Fb",
+			Param:  "a%2Fb",
+			Result: "a/b",
+		},
+		"Percent sign in a path that chi decoded": {
+			Path:   "50%25",
+			Param:  "50%",
+			Result: "50%",
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			req := httptest.NewRequest("GET", "http://test.com/"+c.Path, http.NoBody)
+
+			if c.Param != "" {
+				req = req.WithContext(testutil.AddChiCtx(t.Context(), "key", c.Param))
+			}
+
+			res, err := ExtractTextParam(req, "key")
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

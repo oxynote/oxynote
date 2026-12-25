@@ -114,6 +114,14 @@ func startVersions(
 	return containers, nil
 }
 
+// stopVersions stops the containers startVersions started for the data source
+// of the given name.
+func stopVersions(name string, containers []*gnomock.Container) {
+	if err := gnomock.Stop(containers...); err != nil {
+		panic("cannot clean up " + name + ": " + err.Error())
+	}
+}
+
 func TestMain(m *testing.M) {
 	// silence the driver's connection noise while the MariaDB container
 	// boots.
@@ -226,15 +234,28 @@ func TestMain(m *testing.M) {
 	// window never count them.
 	lines := slices.Concat(_logsCorpus, newOddLevelLines(_logsWindow.To.Add(30*time.Minute)))
 
+	// Tempo 3.1 moves the start of a trace that arrives over two minutes
+	// late to two minutes before its arrival. The window ends ten minutes
+	// after base, so it still holds the corpus after a slow image pull.
+	base := timeutil.Now().UTC().Truncate(time.Second).Add(-time.Minute)
+	_tempoWindow = TimeRange{From: base.Add(-time.Minute), To: base.Add(10 * time.Minute)}
+	_tempoCorpus = newTempoCorpus(base)
+
+	tempoContainers, terr := startVersions(_tempoVersions, _tempoAddrs, func(v string) (*gnomock.Container, error) {
+		return startTempo(v, _tempoCorpus)
+	})
+
+	defer stopVersions("tempo", tempoContainers)
+
+	if terr != nil {
+		panic("cannot set up tempo: " + terr.Error())
+	}
+
 	lokiContainers, lerr := startVersions(_lokiVersions, _lokiAddrs, func(v string) (*gnomock.Container, error) {
 		return startLoki(v, lines)
 	})
 
-	defer func() {
-		if serr := gnomock.Stop(lokiContainers...); serr != nil {
-			panic("cannot clean up loki: " + serr.Error())
-		}
-	}()
+	defer stopVersions("loki", lokiContainers)
 
 	if lerr != nil {
 		panic("cannot set up loki: " + lerr.Error())
@@ -244,11 +265,7 @@ func TestMain(m *testing.M) {
 		return startVictoriaLogs(v, lines)
 	})
 
-	defer func() {
-		if serr := gnomock.Stop(victoriaLogsContainers...); serr != nil {
-			panic("cannot clean up victorialogs: " + serr.Error())
-		}
-	}()
+	defer stopVersions("victorialogs", victoriaLogsContainers)
 
 	if verr != nil {
 		panic("cannot set up victorialogs: " + verr.Error())
@@ -256,11 +273,7 @@ func TestMain(m *testing.M) {
 
 	victoriaMetricsContainers, merr := startVersions(_victoriaMetricsVersions, _victoriaMetricsAddrs, startVictoriaMetrics)
 
-	defer func() {
-		if serr := gnomock.Stop(victoriaMetricsContainers...); serr != nil {
-			panic("cannot clean up victoriametrics: " + serr.Error())
-		}
-	}()
+	defer stopVersions("victoriametrics", victoriaMetricsContainers)
 
 	if merr != nil {
 		panic("cannot set up victoriametrics: " + merr.Error())
@@ -270,11 +283,7 @@ func TestMain(m *testing.M) {
 		return startOpenSearch(img, lines)
 	})
 
-	defer func() {
-		if serr := gnomock.Stop(openSearchContainers...); serr != nil {
-			panic("cannot clean up opensearch: " + serr.Error())
-		}
-	}()
+	defer stopVersions("opensearch", openSearchContainers)
 
 	if oerr != nil {
 		panic("cannot set up opensearch: " + oerr.Error())

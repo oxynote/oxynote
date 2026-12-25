@@ -32,7 +32,7 @@ var _groupSummaries = map[tools.Group]string{
 	tools.GroupTags:        "list, create, update, delete and assign tags",
 	tools.GroupVariables:   "variable groups, variables and their values, metric_range and metric_refresh included",
 	tools.GroupHooks:       "freshness hooks and review reminders on a document",
-	tools.GroupDataSources: "list data sources, their metrics and tables, and run queries before adding a chart",
+	tools.GroupDataSources: "list data sources and query their metrics, logs, traces and tables",
 }
 
 // Loader keeps the grouped tools out of the tool list until the model

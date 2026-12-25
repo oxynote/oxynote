@@ -39,6 +39,9 @@ var _ datasource.Runner = &Runner{}
 //			TestConnectionFunc: func(ctx context.Context) (processor.ConnectionStatus, error) {
 //				panic("mock out the TestConnection method")
 //			},
+//			TracesFunc: func(ctx context.Context) (datasource.Traces, error) {
+//				panic("mock out the Traces method")
+//			},
 //			TypeFunc: func() datasource.Type {
 //				panic("mock out the Type method")
 //			},
@@ -66,6 +69,9 @@ type Runner struct {
 
 	// TestConnectionFunc mocks the TestConnection method.
 	TestConnectionFunc func(ctx context.Context) (processor.ConnectionStatus, error)
+
+	// TracesFunc mocks the Traces method.
+	TracesFunc func(ctx context.Context) (datasource.Traces, error)
 
 	// TypeFunc mocks the Type method.
 	TypeFunc func() datasource.Type
@@ -102,6 +108,11 @@ type Runner struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 		}
+		// Traces holds details about calls to the Traces method.
+		Traces []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+		}
 		// Type holds details about calls to the Type method.
 		Type []struct {
 		}
@@ -112,6 +123,7 @@ type Runner struct {
 	lockPostgreSQL     sync.RWMutex
 	lockSQL            sync.RWMutex
 	lockTestConnection sync.RWMutex
+	lockTraces         sync.RWMutex
 	lockType           sync.RWMutex
 }
 
@@ -328,6 +340,42 @@ func (mock *Runner) TestConnectionCalls() []struct {
 	mock.lockTestConnection.RLock()
 	calls = mock.calls.TestConnection
 	mock.lockTestConnection.RUnlock()
+	return calls
+}
+
+// Traces calls TracesFunc.
+func (mock *Runner) Traces(ctx context.Context) (datasource.Traces, error) {
+	callInfo := struct {
+		Ctx context.Context
+	}{
+		Ctx: ctx,
+	}
+	mock.lockTraces.Lock()
+	mock.calls.Traces = append(mock.calls.Traces, callInfo)
+	mock.lockTraces.Unlock()
+	if mock.TracesFunc == nil {
+		var (
+			tracesOut datasource.Traces
+			errOut    error
+		)
+		return tracesOut, errOut
+	}
+	return mock.TracesFunc(ctx)
+}
+
+// TracesCalls gets all the calls that were made to Traces.
+// Check the length with:
+//
+//	len(mockedRunner.TracesCalls())
+func (mock *Runner) TracesCalls() []struct {
+	Ctx context.Context
+} {
+	var calls []struct {
+		Ctx context.Context
+	}
+	mock.lockTraces.RLock()
+	calls = mock.calls.Traces
+	mock.lockTraces.RUnlock()
 	return calls
 }
 

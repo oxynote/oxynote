@@ -349,6 +349,14 @@ func (s *Server) router() chi.Router { //nolint:maintidx // a flat route table g
 					ssssr.Get("/{field}/values", s.handlers.datasource.FetchDataSourceLogFieldValues)
 				})
 			})
+			ssr.Route("/traces", func(sssr chi.Router) {
+				sssr.Get("/", s.handlers.datasource.FetchDataSourceTraces)
+				sssr.Get("/{traceId}", s.handlers.datasource.FetchDataSourceTrace)
+				sssr.Route("/fields", func(ssssr chi.Router) {
+					ssssr.Get("/", s.handlers.datasource.FetchDataSourceTraceFields)
+					ssssr.Get("/{field}/values", s.handlers.datasource.FetchDataSourceTraceFieldValues)
+				})
+			})
 			ssr.Route("/metrics", func(sssr chi.Router) {
 				sssr.Get("/metadata", s.handlers.datasource.FetchDataSourceMetricMetadata)
 				sssr.Get("/series", s.handlers.datasource.FetchDataSourceMetricSeries)

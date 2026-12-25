@@ -405,7 +405,7 @@ func Test_Manager_ToolSet(t *testing.T) {
 	s := m.ToolSet("org1", activity.AssistantActor("user1"))
 	require.NotNil(t, s)
 
-	assert.Len(t, s.Tools(), 34)
+	assert.Len(t, s.Tools(), 35)
 	assert.Equal(t, writes, s.WriteNames())
 }
 

@@ -214,6 +214,14 @@ func wasExecutorLogsCalled(count int) check {
 	}
 }
 
+// wasExecutorTracesCalled returns a check asserting the number of
+// Runner.Traces calls.
+func wasExecutorTracesCalled(count int) check {
+	return func(t *testing.T, _ *DBMock, exec *runnerMock, _ *VariableManagerMock, _ *httptest.ResponseRecorder, _ *bytes.Buffer) {
+		require.Len(t, exec.runner.TracesCalls(), count)
+	}
+}
+
 // stubDataSource returns a data source owned by the test organization.
 func stubDataSource(typ datasourceCore.Type) *datasourceCore.DataSource {
 	return &datasourceCore.DataSource{
@@ -276,7 +284,7 @@ func prepRequest(method, target, body string, session bool, id string) *http.Req
 // refusal that stands in for a data source that cannot serve any of
 // them.
 type clientMocks struct {
-	// metrics, sql, postgreSQL, mySQL and logSource are the clients
+	// metrics, sql, postgreSQL, mySQL, logSource and traces are the clients
 	// the accessors return. A check reads back what the handler asked
 	// them.
 	metrics    *datasourceMock.Metrics
@@ -284,6 +292,7 @@ type clientMocks struct {
 	postgreSQL *datasourceMock.PostgreSQL
 	mySQL      *datasourceMock.MySQL
 	logSource  *datasourceMock.Logs
+	traces     *datasourceMock.Traces
 
 	// status and statusErr are what TestConnection reports.
 	status    processor.ConnectionStatus
@@ -381,6 +390,10 @@ func prepHandler(db *DBMock, clients *clientMocks, vars *VariableManagerMock) (*
 		clients.logSource = &datasourceMock.Logs{}
 	}
 
+	if clients.traces == nil {
+		clients.traces = &datasourceMock.Traces{}
+	}
+
 	if vars == nil {
 		vars = &VariableManagerMock{}
 	}
@@ -429,6 +442,13 @@ func prepHandler(db *DBMock, clients *clientMocks, vars *VariableManagerMock) (*
 
 			return clients.logSource, nil
 		},
+		TracesFunc: func(context.Context) (datasourceCore.Traces, error) {
+			if clients.err != nil {
+				return nil, clients.err
+			}
+
+			return clients.traces, nil
+		},
 	}
 
 	logs := &bytes.Buffer{}
@@ -441,6 +461,51 @@ func prepHandler(db *DBMock, clients *clientMocks, vars *VariableManagerMock) (*
 	}
 
 	return hdl, db, exec, vars, logs
+}
+
+// readCase is one case of a test of a handler that reads a data source.
+// Params are the URL parameters next to the data source's ID.
+type readCase struct {
+	DB          *DBMock
+	Clients     *clientMocks
+	Variables   *VariableManagerMock
+	OmitSession bool
+	OmitID      bool
+	Target      string
+	Params      map[string]string
+	Checks      []check
+}
+
+// runReadCases runs the cases against handle, a handler that reads a data
+// source.
+func runReadCases(t *testing.T, cc map[string]readCase, handle func(*Handler, http.ResponseWriter, *http.Request)) {
+	t.Helper()
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			hdl, db, exec, vars, logs := prepHandler(c.DB, c.Clients, c.Variables)
+
+			id := _testID.String()
+			if c.OmitID {
+				id = ""
+			}
+
+			req := prepRequest(http.MethodGet, c.Target, "", !c.OmitSession, id)
+			for name, value := range c.Params {
+				req = req.WithContext(testutil.AddChiCtx(req.Context(), name, value))
+			}
+
+			rec := httptest.NewRecorder()
+
+			handle(hdl, rec, req)
+
+			for _, ch := range c.Checks {
+				ch(t, db, exec, vars, rec, logs)
+			}
+		})
+	}
 }
 
 func Test_NewHandler(t *testing.T) {

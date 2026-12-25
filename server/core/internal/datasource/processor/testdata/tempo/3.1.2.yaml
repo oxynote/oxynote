@@ -1,0 +1,12 @@
+# the short periods make a trace searchable about a second after it is sent.
+server: {http_listen_port: 3200, log_level: warn}
+distributor: {receivers: {otlp: {protocols: {http: {endpoint: "0.0.0.0:4318"}}}}}
+# a search leaves out the last 30 seconds by default.
+query_frontend: {query_end_cutoff: 0s}
+live_store:
+  commit_interval: 1s
+  flush_check_period: 1s
+  max_trace_idle: 1s
+  max_block_duration: 5s
+storage: {trace: {backend: local, blocklist_poll: 1s, wal: {path: /tmp/tempo/wal}, local: {path: /tmp/tempo/blocks}}}
+usage_report: {reporting_enabled: false}

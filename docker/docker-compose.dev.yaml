@@ -104,6 +104,8 @@ services:
       - DATAGEN_VICTORIALOGS_URL=http://victorialogs:9428
       - DATAGEN_VICTORIAMETRICS_URL=http://victoriametrics:8428
       - DATAGEN_OPENSEARCH_URL=http://opensearch:9200
+      - DATAGEN_TEMPO_URL=http://tempo:3200
+      - DATAGEN_TEMPO_OTLP_URL=http://tempo:4318
     depends_on:
       postgres:
         condition: service_healthy
@@ -115,6 +117,8 @@ services:
         condition: service_healthy
       opensearch:
         condition: service_healthy
+      tempo:
+        condition: service_started
     restart: unless-stopped
     logging:
       driver: local
@@ -159,6 +163,22 @@ services:
       interval: 10s
       timeout: 5s
       retries: 30
+    logging:
+      driver: local
+      options:
+        mode: non-blocking
+        max-size: 10m
+        max-file: "3"
+  tempo:
+    container_name: tempo
+    image: grafana/tempo:2.10.11
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    ports:
+      - "8087:3200"
+    volumes:
+      - tempo_data:/var/tempo
+      - ./demo/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+    restart: unless-stopped
     logging:
       driver: local
       options:
@@ -320,3 +340,4 @@ volumes:
   grafana_storage:
   victorialogs_data:
   opensearch_data:
+  tempo_data:
