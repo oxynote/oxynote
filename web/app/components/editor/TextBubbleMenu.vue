@@ -253,7 +253,7 @@ function hideMenu() {
 						:active="props.editor.isActive(Code.name)"
 						@click="props.editor.chain().focus().toggleCode().run()"
 					>
-						<Icon name="lucide:square-code" />
+						<Icon name="lucide:code" />
 					</ShadcnUiButton>
 					<ShadcnUiButton
 						v-if="
@@ -293,7 +293,7 @@ function hideMenu() {
 							}
 						"
 					>
-						<Icon name="lucide:code" />
+						<Icon :name="BLOCK_ICONS.codeBlock" />
 					</ShadcnUiButton>
 					<template
 						v-if="

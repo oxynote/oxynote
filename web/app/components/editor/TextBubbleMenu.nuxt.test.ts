@@ -108,7 +108,7 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 			"lucide:underline",
 			"lucide:strikethrough",
 			"lucide:link",
-			"lucide:square-code",
+			"lucide:code",
 			"lucide:message-square-text",
 		])
 	})
@@ -147,7 +147,7 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 		{ icon: "lucide:italic", mark: "italic" },
 		{ icon: "lucide:underline", mark: "underline" },
 		{ icon: "lucide:strikethrough", mark: "strike" },
-		{ icon: "lucide:square-code", mark: "code" },
+		{ icon: "lucide:code", mark: "code" },
 	])("applies $mark to the selection", async ({ icon, mark }, { expect }) => {
 		const target = makeMenuEditor("<p>hello world</p>")
 		selectAll(target)
@@ -276,7 +276,7 @@ describe("<TextBubbleMenu>", { concurrent: false }, () => {
 			"lucide:underline",
 			"lucide:strikethrough",
 			"lucide:link",
-			"lucide:square-code",
+			"lucide:code",
 		])
 	})
 

@@ -1,6 +1,8 @@
 import { cn } from "#layers/ui/app/lib/utils"
 import Document from "@tiptap/extension-document"
-import type { Editor } from "@tiptap/core"
+import type { Editor, JSONContent } from "@tiptap/core"
+import type { Node as PMNode } from "@tiptap/pm/model"
+import { Transform } from "@tiptap/pm/transform"
 import {
 	TaskItem,
 	TaskList,
@@ -77,6 +79,10 @@ export const CommentClass = cn(
 	"prose prose-neutral dark:prose-invert focus:outline-none w-full max-w-none text-2base bg-transparent",
 	"prose-blockquote:[quotes:none] prose-blockquote:not-italic prose-blockquote:font-normal prose-blockquote:m-0",
 	"prose-h1:text-[1.5em] prose-h2:text-[1.3em] prose-h3:text-[1.1em]",
+	// the prose utility spaces blocks for documents, and its selectors are
+	// more specific than these, so the tighter comment spacing needs !
+	"[&>*]:my-2! [&_p]:my-1! [&_li]:my-0!",
+	"[&>:first-child]:mt-0! [&>:last-child]:mb-0!",
 )
 
 export function deletePendingCommentData(
@@ -150,4 +156,47 @@ export function deleteCommentFromEditor(
 
 		view.dispatch(tr)
 	}
+}
+
+// trimCommentContent cuts whitespace and empty blocks off both ends of a
+// comment, and returns null when nothing is left. A code block keeps the
+// indent of its first line.
+export function trimCommentContent(doc: PMNode): JSONContent | null {
+	let from = -1
+	let to = -1
+
+	doc.descendants((node, pos, parent) => {
+		if (node.isText) {
+			const text = node.text ?? ""
+			const start = text.search(/\S/)
+			if (start === -1) {
+				return
+			}
+
+			if (from === -1) {
+				from = parent?.type.spec.code
+					? pos + text.lastIndexOf("\n", start) + 1
+					: pos + start
+			}
+
+			to = pos + text.trimEnd().length
+		} else if (node.isLeaf) {
+			if (from === -1) {
+				from = pos
+			}
+
+			to = pos + node.nodeSize
+		}
+	})
+
+	if (from === -1) {
+		return null
+	}
+
+	// a plain cut can drop a node the schema requires, such as the first
+	// paragraph of a list item. Deleting the ends keeps the document valid.
+	return new Transform(doc)
+		.delete(to, doc.content.size)
+		.delete(0, from)
+		.doc.toJSON() as JSONContent
 }
