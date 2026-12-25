@@ -628,6 +628,26 @@ describe("mergeVisualizationResults", () => {
 			})
 		},
 	)
+
+	it("falls back to the ordered legend label when legendFormat is omitted", ({
+		expect,
+	}) => {
+		const merged = mergeVisualizationResults(
+			GenericQueryChartType.Line,
+			[
+				{
+					name: "Query 1",
+					result: okResult([
+						{ labels: { job: "api" }, metrics: [[1700000000, 1]] },
+					]),
+				},
+			],
+			null,
+			orderedLabel,
+		)
+
+		expect(merged.data?.[0]?.name).toBe("auto-line_chart")
+	})
 })
 
 describe("xAxisLabelFormatter", () => {

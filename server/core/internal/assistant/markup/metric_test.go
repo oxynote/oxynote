@@ -213,6 +213,18 @@ func Test_decodeMetricAttrs(t *testing.T) {
 				document.AttrQueries: defaultQueries,
 			},
 		},
+		"A query row without a legend format gets an empty one": {
+			Text: `{"queries":[{"name":"a","query":"up"}]}`,
+			Result: document.Attributes{
+				document.AttrQueries: []any{map[string]any{"name": "a", "query": "up", "legendFormat": ""}},
+			},
+		},
+		"A query row with a null legend format gets an empty one": {
+			Text: `{"queries":[{"name":"a","query":"up","legendFormat":null}]}`,
+			Result: document.Attributes{
+				document.AttrQueries: []any{map[string]any{"name": "a", "query": "up", "legendFormat": ""}},
+			},
+		},
 	}
 
 	for cn, c := range cc {
