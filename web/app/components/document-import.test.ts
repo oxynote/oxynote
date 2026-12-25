@@ -249,17 +249,38 @@ describe("document-import", () => {
 	})
 
 	describe("importReportRows", () => {
-		it("lists each listed place of a loss, then each skipped file", ({
-			expect,
-		}) => {
-			const rows = importReportRows(REPORT)
-
-			expect(rows).toEqual([
-				{ path: "guides/setup.md", line: 4, loss: "component" },
-				{ path: "api/ref.mdx", line: undefined, loss: "component" },
-				{ path: "assets/intro.mov", skipped: "unreferenced" },
-			])
-		})
+		it.for([
+			{
+				name: "a loss has more places than it lists",
+				input: REPORT,
+				expected: [
+					{ path: "guides/setup.md", line: 4, loss: "component" },
+					{ path: "api/ref.mdx", line: undefined, loss: "component" },
+					{ more: 3, loss: "component" },
+					{ path: "assets/intro.mov", skipped: "unreferenced" },
+				],
+			},
+			{
+				name: "every place of a loss is listed",
+				input: {
+					...REPORT,
+					losses: [
+						{
+							kind: "component" as const,
+							count: 1,
+							places: [{ path: "api/ref.mdx" }],
+						},
+					],
+					skipped: [],
+				},
+				expected: [{ path: "api/ref.mdx", line: undefined, loss: "component" }],
+			},
+		])(
+			"lists the rows of a report where $name",
+			({ input, expected }, { expect }) => {
+				expect(importReportRows(input)).toEqual(expected)
+			},
+		)
 	})
 
 	describe("importReportCount", () => {
