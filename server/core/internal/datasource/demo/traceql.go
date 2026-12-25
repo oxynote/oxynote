@@ -285,6 +285,11 @@ func attributeValue(attrs []processor.TraceAttribute, name string) (traceValue, 
 
 // parseTraceQuery parses a query of the subset the demo answers.
 func parseTraceQuery(q string) (traceQuery, error) {
+	q, err := stripTraceComments(q)
+	if err != nil {
+		return nil, err
+	}
+
 	q = strings.TrimSpace(q)
 	if len(q) < 2 || q[0] != '{' || q[len(q)-1] != '}' {
 		return nil, _errUnsupportedTraceQuery
@@ -316,6 +321,38 @@ func parseTraceQuery(q string) (traceQuery, error) {
 			return nil, _errUnsupportedTraceQuery
 		}
 	}
+}
+
+// stripTraceComments replaces each // and /* */ comment of a query with a
+// space, as Tempo reads them. A comment inside quotes is text.
+func stripTraceComments(q string) (string, error) {
+	var b strings.Builder
+
+	for q != "" {
+		switch {
+		case q[0] == '"' || q[0] == '`':
+			_, rest, err := readString(q)
+			if err != nil {
+				return "", err
+			}
+
+			b.WriteString(q[:len(q)-len(rest)])
+			q = rest
+		case strings.HasPrefix(q, "//"):
+			_, q, _ = strings.Cut(q, "\n")
+
+			b.WriteByte(' ')
+		case strings.HasPrefix(q, "/*"):
+			_, q, _ = strings.Cut(q[2:], "*/")
+
+			b.WriteByte(' ')
+		default:
+			b.WriteByte(q[0])
+			q = q[1:]
+		}
+	}
+
+	return b.String(), nil
 }
 
 // parseTraceCondition parses the condition s starts with and returns it and

@@ -21,8 +21,9 @@ const (
 	// _batchSize defines how many logs are written in one request.
 	_batchSize = 1000
 
-	// _attempts defines how many times a request to the store is tried.
-	_attempts = 30
+	// _storeAttempts defines how many times a request to the store is
+	// tried.
+	_storeAttempts = 30
 
 	// _retryDelay defines the wait between those attempts.
 	_retryDelay = 2 * time.Second
@@ -127,13 +128,15 @@ func (w *Writer) retry(ctx context.Context, f func() error) error {
 	return backoff.Retry(
 		f,
 		backoff.WithContext(
-			backoff.WithMaxRetries(backoff.NewConstantBackOff(_retryDelay), _attempts-1),
+			backoff.WithMaxRetries(backoff.NewConstantBackOff(_retryDelay), _storeAttempts-1),
 			ctx,
 		),
 	)
 }
 
 // Store is what the demo logs are written to.
+//
+//go:generate ../../../server/core/scripts/codegen/mock -t internal Store store
 type Store interface {
 	// IsEmpty should tell whether the store holds nothing yet. It should
 	// fail while the store still loads its data, and is then asked again.

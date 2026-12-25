@@ -150,7 +150,7 @@ func (getDataSourceMetadata) Info() Info {
 	return Info{
 		Name:        NameGetDataSourceMetadata,
 		Traits:      Traits{Group: GroupDataSources, DataSource: true},
-		Description: "Describe what a data source holds. Prometheus and VictoriaMetrics give each metric with its type, help and unit. Loki gives the labels its logs carried over the last hour, and list_log_fields with a query finds the rest. VictoriaLogs, OpenSearch and Elasticsearch give every field. Tempo gives the fields its spans carried over the last hour, as a TraceQL query writes them. SQL gives {default_schema, tables: {table: [columns]}}. Read it before writing a query, so the names in it are real.",
+		Description: "Describe what a data source holds. Prometheus and VictoriaMetrics give each metric with its type, help and unit. Loki gives the labels its logs carried over the last hour, and list_log_fields with a query finds the rest. VictoriaLogs, OpenSearch and Elasticsearch give every field. Tempo gives the fields its spans carried over the last hour, and list_trace_fields finds those of another range. SQL gives {default_schema, tables: {table: [columns]}}. Read it before writing a query, so the names in it are real.",
 		Properties:  map[string]any{"data_source_id": map[string]any{"type": "string", "description": _dataSourceIDDescription}},
 		Required:    []string{"data_source_id"},
 	}
@@ -633,7 +633,7 @@ func (qd queryDataSource) Exec(inp Input) (any, error) {
 	ty := runner.Type()
 	switch ty {
 	case datasource.TypePrometheus, datasource.TypeVictoriaMetrics:
-		return qd.queryMetrics(inp, runner, ty, vars, tr)
+		return qd.queryMetrics(inp, runner, vars, tr)
 	case datasource.TypeLoki, datasource.TypeVictoriaLogs, datasource.TypeOpenSearch, datasource.TypeElasticsearch:
 		if qd.ChartType != "" {
 			return nil, _errLogsChartType
@@ -702,7 +702,6 @@ func (qd queryDataSource) Exec(inp Input) (any, error) {
 func (qd queryDataSource) queryMetrics(
 	inp Input,
 	runner datasource.Runner,
-	ty datasource.Type,
 	vars map[string]string,
 	tr processor.TimeRange,
 ) (any, error) {
@@ -711,7 +710,7 @@ func (qd queryDataSource) queryMetrics(
 		return nil, err
 	}
 
-	qq, err := variable.Substitute(vars, ty.QueryStrings(), qd.Query)
+	qq, err := variable.Substitute(vars, runner.Type().QueryStrings(), qd.Query)
 	if err != nil {
 		return nil, err
 	}

@@ -19,36 +19,33 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func Test_listTraceFieldValues_Info(t *testing.T) {
+func Test_listTraceFields_Info(t *testing.T) {
 	t.Parallel()
 
-	info := listTraceFieldValues{}.Info()
+	info := listTraceFields{}.Info()
 
 	assert.Equal(t, Traits{DataSource: true, Group: GroupDataSources}, info.Traits)
-	assert.Equal(t, NameListTraceFieldValues, info.Name)
-	assert.Equal(t, []string{"data_source_id", "field"}, info.Required)
+	assert.Equal(t, NameListTraceFields, info.Name)
+	assert.Equal(t, []string{"data_source_id"}, info.Required)
+	assert.Contains(t, info.Properties, "field")
 	assert.Contains(t, info.Properties, "query")
 	assert.Contains(t, info.Properties, "from")
 	assert.Contains(t, info.Properties, "to")
 }
 
-func Test_listTraceFieldValues_Validate(t *testing.T) {
+func Test_listTraceFields_Validate(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Tool listTraceFieldValues
+		Tool listTraceFields
 		Err  error
 	}{
 		"Data source id is required": {
-			Tool: listTraceFieldValues{Field: "status"},
+			Tool: listTraceFields{Field: "status"},
 			Err:  errors.New("data_source_id is required"),
 		},
-		"Field is required": {
-			Tool: listTraceFieldValues{DataSourceID: _testDataSourceID},
-			Err:  errors.New("field is required"),
-		},
 		"Valid arguments": {
-			Tool: listTraceFieldValues{DataSourceID: _testDataSourceID, Field: "status"},
+			Tool: listTraceFields{DataSourceID: _testDataSourceID},
 		},
 	}
 
@@ -61,22 +58,55 @@ func Test_listTraceFieldValues_Validate(t *testing.T) {
 	}
 }
 
-func Test_listTraceFieldValues_Title(t *testing.T) {
+func Test_listTraceFields_Title(t *testing.T) {
 	t.Parallel()
 
-	tool := listTraceFieldValues{DataSourceID: _testDataSourceID, Field: "span.user"}
+	cc := map[string]struct {
+		Input  DescribeInput
+		Tool   listTraceFields
+		Result string
+	}{
+		"Field names": {
+			Input:  stubDataSourceInput(nil),
+			Tool:   listTraceFields{DataSourceID: _testDataSourceID},
+			Result: `Listing fields of "prod"`,
+		},
+		"Values of one field": {
+			Input:  stubDataSourceInput(nil),
+			Tool:   listTraceFields{DataSourceID: _testDataSourceID, Field: "span.user"},
+			Result: `Listing values of field "span.user" in "prod"`,
+		},
+		"Data source that cannot be fetched": {
+			Input: stubDataSourceInput(assert.AnError),
+			Tool:  listTraceFields{DataSourceID: _testDataSourceID},
+		},
+	}
 
-	assert.Equal(t, `Listing values of field "span.user" in "prod"`, tool.Title(stubDataSourceInput(nil)))
-	assert.Empty(t, tool.Title(stubDataSourceInput(assert.AnError)))
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, c.Tool.Title(c.Input))
+		})
+	}
 }
 
-func Test_listTraceFieldValues_Exec(t *testing.T) {
+func Test_listTraceFields_Exec(t *testing.T) {
 	t.Parallel()
 
 	rejected := processor.NewInvalidQueryError("unknown identifier")
 
 	client := func() *datasourceMock.Traces {
 		return &datasourceMock.Traces{
+			TraceFieldsFunc: func(_ context.Context, q string, tr processor.TimeRange) (*processor.TraceFieldsResult, error) {
+				if q == "boom" {
+					return nil, processor.ConnectionStatusUnreachable.Error()
+				}
+
+				assert.Equal(t, time.Hour, tr.To.Sub(tr.From))
+
+				return &processor.TraceFieldsResult{Fields: []string{"name", q}}, nil
+			},
 			TraceFieldValuesFunc: func(_ context.Context, field, q string, tr processor.TimeRange) (*processor.TraceFieldValuesResult, error) {
 				switch field {
 				case "boom":
@@ -92,14 +122,14 @@ func Test_listTraceFieldValues_Exec(t *testing.T) {
 		}
 	}
 
-	tool := func(field, query string) listTraceFieldValues {
-		return listTraceFieldValues{DataSourceID: _testDataSourceID, Field: field, Query: query}
+	tool := func(field, query string) listTraceFields {
+		return listTraceFields{DataSourceID: _testDataSourceID, Field: field, Query: query}
 	}
 
 	cc := map[string]dataSourceCase{
 		"An inverted range": {
 			Type: datasource.TypeTempo,
-			Tool: func() listTraceFieldValues {
+			Tool: func() listTraceFields {
 				tl := tool("status", "")
 				tl.timeRange = invertedRange()
 
@@ -129,6 +159,20 @@ func Test_listTraceFieldValues_Exec(t *testing.T) {
 			Err:      assert.AnError,
 			Calls:    dataSourceCalls{Runner: 1, Substitute: 1, Type: 1, Traces: 1},
 		},
+		"Error returned by Traces.TraceFields": {
+			Type:   datasource.TypeTempo,
+			Tool:   tool("", "boom"),
+			Traces: client(),
+			Err:    processor.ConnectionStatusUnreachable.Error(),
+			Calls:  dataSourceCalls{Runner: 1, Substitute: 1, Type: 1, Traces: 1, TraceFields: 1},
+		},
+		"The field names of the spans a query matches": {
+			Type:   datasource.TypeTempo,
+			Tool:   tool("", `{ span.region="$region" }`),
+			Traces: client(),
+			Result: &processor.TraceFieldsResult{Fields: []string{"name", `{ span.region="eu-west-1" }`}},
+			Calls:  dataSourceCalls{Runner: 1, Substitute: 1, Type: 1, Traces: 1, TraceFields: 1},
+		},
 		"Error returned by Traces.TraceFieldValues": {
 			Type:   datasource.TypeTempo,
 			Tool:   tool("boom", ""),
@@ -140,7 +184,7 @@ func Test_listTraceFieldValues_Exec(t *testing.T) {
 			Type:   datasource.TypeTempo,
 			Tool:   tool("service.name", ""),
 			Traces: client(),
-			Err:    fmt.Errorf("%w; check the field against get_data_source_metadata", rejected),
+			Err:    fmt.Errorf("%w; check the field against list_trace_fields without field", rejected),
 			Calls:  dataSourceCalls{Runner: 1, Substitute: 1, Type: 1, Traces: 1, TraceFieldValues: 1},
 		},
 		"The values a field takes in the spans a query matches": {
@@ -248,7 +292,7 @@ func Test_queryTraces(t *testing.T) {
 		},
 		"Query the data source rejected": {
 			Query: "{ boom }",
-			Err:   fmt.Errorf("%w; check the fields with get_data_source_metadata, and use a TraceQL query such as { status=error }, or a trace ID of up to 32 hex digits", rejected),
+			Err:   fmt.Errorf("%w; check the fields with list_trace_fields, and use a TraceQL query such as { status=error } over at most 7 days, or a trace ID of up to 32 hex digits", rejected),
 		},
 		"A query that matches no trace is no-data": {
 			Query:  "{ none }",
@@ -641,10 +685,27 @@ func Test_milliseconds(t *testing.T) {
 func Test_jsonSize(t *testing.T) {
 	t.Parallel()
 
-	n, err := jsonSize(map[string]int{"a": 1})
-	require.NoError(t, err)
-	assert.Equal(t, len(`{"a":1},`), n)
+	cc := map[string]struct {
+		Value  any
+		Result int
+		Err    error
+	}{
+		"Value that does not encode": {Value: func() {}, Err: assert.AnError},
+		"Successful size":            {Value: map[string]int{"a": 1}, Result: len(`{"a":1},`)},
+	}
 
-	_, err = jsonSize(func() {})
-	testutil.AssertEqualError(t, assert.AnError, err)
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			res, err := jsonSize(c.Value)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, res)
+		})
+	}
 }

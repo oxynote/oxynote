@@ -125,6 +125,7 @@ type recordingTraces struct {
 	Traces
 
 	ids     []processor.TraceID
+	fields  []string
 	queries []string
 	ranges  []processor.TimeRange
 }
@@ -144,6 +145,21 @@ func (rt *recordingTraces) SearchTraces(_ context.Context, q string, tr processo
 	rt.ranges = append(rt.ranges, tr)
 
 	return &processor.TracesResult{Traces: []processor.TraceSummary{{ID: "a", Start: _testCacheFrom}}, HasMore: true}, nil
+}
+
+func (rt *recordingTraces) TraceFields(_ context.Context, q string, tr processor.TimeRange) (*processor.TraceFieldsResult, error) {
+	rt.queries = append(rt.queries, q)
+	rt.ranges = append(rt.ranges, tr)
+
+	return &processor.TraceFieldsResult{Fields: []string{"name"}}, nil
+}
+
+func (rt *recordingTraces) TraceFieldValues(_ context.Context, field, q string, tr processor.TimeRange) (*processor.TraceFieldValuesResult, error) {
+	rt.fields = append(rt.fields, field)
+	rt.queries = append(rt.queries, q)
+	rt.ranges = append(rt.ranges, tr)
+
+	return &processor.TraceFieldValuesResult{Values: []string{`"api"`}}, nil
 }
 
 // stubCache returns a cache keeping answers in a map that starts as kept.
@@ -596,6 +612,61 @@ func Test_cachedTraces_SearchTraces(t *testing.T) {
 
 	assert.Equal(t, []string{"{}", "{ status = error }", "{}"}, inner.queries)
 	assert.Equal(t, []processor.TimeRange{tr, tr, later}, inner.ranges)
+}
+
+func Test_cachedTraces_TraceFields(t *testing.T) {
+	t.Parallel()
+
+	inner := &recordingTraces{}
+
+	m, _ := prepCacheManager(t, stubCache(nil, nil, nil))
+	ct := cachedTraces{Traces: inner, m: m, ds: DataSource{ID: xid.New()}}
+
+	tr := processor.TimeRange{From: _testCacheFrom.Add(time.Second), To: _testCacheFrom.Add(time.Hour)}
+
+	fresh, err := ct.TraceFields(t.Context(), "", tr)
+	require.NoError(t, err)
+
+	kept, err := ct.TraceFields(t.Context(), "", tr)
+	require.NoError(t, err)
+	assert.Equal(t, fresh, kept)
+
+	// another query is another answer, and a part of a second asks for the
+	// whole one.
+	_, err = ct.TraceFields(t.Context(), "{ status = error }", processor.TimeRange{From: tr.From, To: tr.To.Add(time.Millisecond)})
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"", "{ status = error }"}, inner.queries)
+	assert.Equal(t, []processor.TimeRange{tr, {From: tr.From, To: tr.To.Add(time.Second)}}, inner.ranges)
+}
+
+func Test_cachedTraces_TraceFieldValues(t *testing.T) {
+	t.Parallel()
+
+	inner := &recordingTraces{}
+
+	m, _ := prepCacheManager(t, stubCache(nil, nil, nil))
+	ct := cachedTraces{Traces: inner, m: m, ds: DataSource{ID: xid.New()}}
+
+	tr := processor.TimeRange{From: _testCacheFrom.Add(time.Second), To: _testCacheFrom.Add(time.Hour)}
+
+	fresh, err := ct.TraceFieldValues(t.Context(), "name", "", tr)
+	require.NoError(t, err)
+
+	kept, err := ct.TraceFieldValues(t.Context(), "name", "", tr)
+	require.NoError(t, err)
+	assert.Equal(t, fresh, kept)
+
+	// another field is another answer, and so is another query.
+	_, err = ct.TraceFieldValues(t.Context(), "status", "", tr)
+	require.NoError(t, err)
+
+	_, err = ct.TraceFieldValues(t.Context(), "name", "{ status = error }", tr)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"name", "status", "name"}, inner.fields)
+	assert.Equal(t, []string{"", "", "{ status = error }"}, inner.queries)
+	assert.Equal(t, []processor.TimeRange{tr, tr, tr}, inner.ranges)
 }
 
 func Test_cachedQuery(t *testing.T) {

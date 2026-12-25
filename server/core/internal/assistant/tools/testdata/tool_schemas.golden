@@ -390,7 +390,7 @@
     "name": "delete_variable_group"
   },
   "get_data_source_metadata": {
-    "desc": "Describe what a data source holds. Prometheus and VictoriaMetrics give each metric with its type, help and unit. Loki gives the labels its logs carried over the last hour, and list_log_fields with a query finds the rest. VictoriaLogs, OpenSearch and Elasticsearch give every field. Tempo gives the fields its spans carried over the last hour, as a TraceQL query writes them. SQL gives {default_schema, tables: {table: [columns]}}. Read it before writing a query, so the names in it are real.",
+    "desc": "Describe what a data source holds. Prometheus and VictoriaMetrics give each metric with its type, help and unit. Loki gives the labels its logs carried over the last hour, and list_log_fields with a query finds the rest. VictoriaLogs, OpenSearch and Elasticsearch give every field. Tempo gives the fields its spans carried over the last hour, and list_trace_fields finds those of another range. SQL gives {default_schema, tables: {table: [columns]}}. Read it before writing a query, so the names in it are real.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {
@@ -639,8 +639,8 @@
     },
     "name": "list_tags"
   },
-  "list_trace_field_values": {
-    "desc": "List the values one field takes in the spans of a Tempo data source, each written as a TraceQL query takes it, such as \"api\" or error. Use it to find what a query should filter on. The field names come from get_data_source_metadata.",
+  "list_trace_fields": {
+    "desc": "List the field names the spans of a Tempo data source carry, as a TraceQL query writes them. With field, it lists that field's values instead, such as \"api\" or error. Use it to find what a query should filter on.",
     "has_params_one_of": true,
     "json_schema": {
       "properties": {
@@ -649,7 +649,7 @@
           "type": "string"
         },
         "field": {
-          "description": "A field, such as resource.service.name or name.",
+          "description": "A field, such as resource.service.name or name, whose values to list.",
           "type": "string"
         },
         "from": {
@@ -657,7 +657,7 @@
           "type": "string"
         },
         "query": {
-          "description": "A TraceQL query, such as { status=error }, to narrow the values to the spans it matches where the data source can.",
+          "description": "A TraceQL query, such as { status=error }, to narrow the answer to the spans it matches where the data source can.",
           "type": "string"
         },
         "to": {
@@ -666,12 +666,11 @@
         }
       },
       "required": [
-        "data_source_id",
-        "field"
+        "data_source_id"
       ],
       "type": "object"
     },
-    "name": "list_trace_field_values"
+    "name": "list_trace_fields"
   },
   "list_variables": {
     "desc": "List the global variables by group as [{id, name, color, builtin, variables: [{id, key, name, description, type, builtin, default, value, options}]}]. Queries and metrics reference a variable as $key, so one change updates every metric using it. Each user picks their own value. default is what anyone without one sees, and for a list it is its first option's id. value is the user's own, or null. A built-in's definition is fixed apart from its default, which update_variable sets. set_variable_value sets the user's own value.",

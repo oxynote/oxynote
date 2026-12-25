@@ -247,7 +247,8 @@ func Test_einoTool_InvokableRun(t *testing.T) {
 			assert.Len(t, db.FetchDataSourceCalls(), c.QueryCalls)
 			assert.Len(t, d.runners.(*DataSourceRunnersMock).RunnerCalls(), c.QueryCalls)
 			assert.Empty(t, d.variableMan.(*VariableManagerMock).FetchTreeCalls())
-			assert.Len(t, runner.TypeCalls(), c.QueryCalls)
+			// the type picks the dialect, then how variables are written.
+			assert.Len(t, runner.TypeCalls(), 2*c.QueryCalls)
 			assert.Len(t, runner.MetricsCalls(), c.QueryCalls)
 			assert.Empty(t, runner.PostgreSQLCalls())
 			assert.Empty(t, runner.MySQLCalls())

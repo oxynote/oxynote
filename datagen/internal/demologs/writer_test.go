@@ -13,55 +13,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// fakeStore is a store in memory.
-type fakeStore struct {
-	// populated indicates the store held logs before the writer started.
-	populated bool
-
-	// failEmpty and failIngest are how many calls fail before one succeeds.
-	failEmpty, failIngest int
-
-	// failAfter is how many calls of Ingest succeed before those fail.
-	failAfter int
-
-	// down is a period in which no log can be written.
-	down [2]time.Time
-
-	checks int
-	calls  int
-	logs   []Log
-}
-
-// IsEmpty tells whether the store is empty.
-func (f *fakeStore) IsEmpty(context.Context) (bool, error) {
-	f.checks++
-
-	if f.checks <= f.failEmpty {
-		return false, assert.AnError
-	}
-
-	return !f.populated, nil
-}
-
-// Ingest records the logs.
-func (f *fakeStore) Ingest(_ context.Context, logs []Log) error {
-	f.calls++
-
-	failed := f.calls > f.failAfter && f.calls <= f.failAfter+f.failIngest
-	if now := time.Now(); failed || (now.After(f.down[0]) && now.Before(f.down[1])) {
-		return assert.AnError
-	}
-
-	f.logs = append(f.logs, logs...)
-
-	return nil
-}
-
 func Test_NewWriter(t *testing.T) {
 	t.Parallel()
 
 	log := slog.New(slog.DiscardHandler)
-	store := &fakeStore{}
+	store := &StoreMock{}
 
 	assert.Equal(t, &Writer{log: log, store: store}, NewWriter(log, store))
 }
@@ -73,41 +29,48 @@ func Test_Writer_Run(t *testing.T) {
 	start := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 
 	cc := map[string]struct {
-		Store *fakeStore
+		Populated bool
+		FailEmpty int
+		Fail      func(call int) bool
 
 		// From is when the first log the store holds in the end was written.
 		From time.Time
 		Err  error
 	}{
 		"Error returned by awaitStore": {
-			Store: &fakeStore{failEmpty: _attempts},
-			Err:   assert.AnError,
+			FailEmpty: _storeAttempts,
+			Err:       assert.AnError,
 		},
 		"Empty store": {
-			Store: &fakeStore{},
-			From:  start.AddDate(0, 0, -_backfillDays),
+			From: start.AddDate(0, 0, -_backfillDays),
 		},
 		"Empty store that starts slowly": {
-			Store: &fakeStore{failEmpty: _attempts - 1},
-			From:  start.AddDate(0, 0, -_backfillDays),
+			FailEmpty: _storeAttempts - 1,
+			From:      start.AddDate(0, 0, -_backfillDays),
 		},
 		"Populated store": {
-			Store: &fakeStore{populated: true},
-			From:  start,
+			Populated: true,
+			From:      start,
 		},
 		// the wait is part of the new logs, so a store that starts slowly
 		// holds the same logs as the others.
 		"Populated store that starts slowly": {
-			Store: &fakeStore{populated: true, failEmpty: _attempts - 1},
-			From:  start,
+			Populated: true,
+			FailEmpty: _storeAttempts - 1,
+			From:      start,
 		},
 		"Failed backfill keeps the run going": {
-			Store: &fakeStore{failIngest: _attempts},
-			From:  start,
+			Fail: failCalls(1, _storeAttempts),
+			From: start,
 		},
 		"Store that is down for a while": {
-			Store: &fakeStore{populated: true, down: [2]time.Time{start.Add(10 * time.Minute), start.Add(30 * time.Minute)}},
-			From:  start,
+			Populated: true,
+			Fail: func(int) bool {
+				now := time.Now()
+
+				return now.After(start.Add(10*time.Minute)) && now.Before(start.Add(30*time.Minute))
+			},
+			From: start,
 		},
 	}
 
@@ -119,7 +82,9 @@ func Test_Writer_Run(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), time.Hour+time.Second)
 				defer cancel()
 
-				err := NewWriter(slog.New(slog.DiscardHandler), c.Store).Run(ctx)
+				var logs []Log
+
+				err := NewWriter(slog.New(slog.DiscardHandler), stubStore(c.Populated, c.FailEmpty, c.Fail, &logs)).Run(ctx)
 				testutil.AssertEqualError(t, c.Err, err)
 
 				if err != nil {
@@ -127,9 +92,9 @@ func Test_Writer_Run(t *testing.T) {
 				}
 
 				// the last run is on an interval that started with the wait.
-				last := c.Store.logs[len(c.Store.logs)-1].Time
+				last := logs[len(logs)-1].Time
 				assert.WithinDuration(t, start.Add(time.Hour), last, 2*_tick)
-				assert.Equal(t, Between(c.From, last.Add(1)), c.Store.logs)
+				assert.Equal(t, Between(c.From, last.Add(1)), logs)
 			})
 		})
 	}
@@ -139,20 +104,21 @@ func Test_Writer_awaitStore(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Store  *fakeStore
-		Result bool
-		Err    error
+		Populated bool
+		FailEmpty int
+		Result    bool
+		Err       error
 	}{
 		"Store never answers": {
-			Store: &fakeStore{failEmpty: _attempts},
-			Err:   assert.AnError,
+			FailEmpty: _storeAttempts,
+			Err:       assert.AnError,
 		},
 		"Empty store": {
-			Store:  &fakeStore{failEmpty: 1},
-			Result: true,
+			FailEmpty: 1,
+			Result:    true,
 		},
 		"Populated store": {
-			Store: &fakeStore{populated: true},
+			Populated: true,
 		},
 	}
 
@@ -161,7 +127,7 @@ func Test_Writer_awaitStore(t *testing.T) {
 			t.Parallel()
 
 			synctest.Test(t, func(t *testing.T) {
-				res, err := NewWriter(slog.New(slog.DiscardHandler), c.Store).awaitStore(t.Context())
+				res, err := NewWriter(slog.New(slog.DiscardHandler), stubStore(c.Populated, c.FailEmpty, nil, nil)).awaitStore(t.Context())
 				testutil.AssertEqualError(t, c.Err, err)
 				assert.Equal(t, c.Result, res)
 			})
@@ -176,27 +142,29 @@ func Test_Writer_write(t *testing.T) {
 	from := to.AddDate(0, 0, -2)
 
 	cc := map[string]struct {
-		Store *fakeStore
+		Fail func(call int) bool
+
+		// Failures is how many ingests fail in a write that succeeds.
+		Failures int
 
 		// Written is how many logs a failed write leaves in the store.
 		Written int
 		Err     error
 	}{
 		"Error returned by Store.Ingest": {
-			Store: &fakeStore{failIngest: _attempts},
-			Err:   assert.AnError,
+			Fail: failCalls(1, _storeAttempts),
+			Err:  assert.AnError,
 		},
 		"Error returned by Store.Ingest after the first batch": {
-			Store:   &fakeStore{failAfter: 1, failIngest: _attempts},
+			Fail:    failCalls(2, 1+_storeAttempts),
 			Written: _batchSize,
 			Err:     assert.AnError,
 		},
 		"Short outage": {
-			Store: &fakeStore{failIngest: 1},
+			Fail:     failCalls(1, 1),
+			Failures: 1,
 		},
-		"Successful write": {
-			Store: &fakeStore{},
-		},
+		"Successful write": {},
 	}
 
 	for cn, c := range cc {
@@ -204,7 +172,10 @@ func Test_Writer_write(t *testing.T) {
 			t.Parallel()
 
 			synctest.Test(t, func(t *testing.T) {
-				w := NewWriter(slog.New(slog.DiscardHandler), c.Store)
+				var logs []Log
+
+				store := stubStore(false, 0, c.Fail, &logs)
+				w := NewWriter(slog.New(slog.DiscardHandler), store)
 
 				written, err := w.write(t.Context(), from, to)
 				testutil.AssertEqualError(t, c.Err, err)
@@ -212,19 +183,19 @@ func Test_Writer_write(t *testing.T) {
 				want := Between(from, to)
 
 				if err != nil {
-					assert.Len(t, c.Store.logs, c.Written)
+					assert.Len(t, logs, c.Written)
 
 					// writing the rest repeats and skips nothing.
 					_, err = w.write(t.Context(), written, to)
 					require.NoError(t, err)
-					assert.Equal(t, want, c.Store.logs)
+					assert.Equal(t, want, logs)
 
 					return
 				}
 
 				assert.Equal(t, to, written)
-				assert.Equal(t, want, c.Store.logs)
-				assert.Equal(t, c.Store.failIngest+len(slices.Collect(slices.Chunk(want, _batchSize))), c.Store.calls)
+				assert.Equal(t, want, logs)
+				assert.Len(t, store.IngestCalls(), c.Failures+len(slices.Collect(slices.Chunk(want, _batchSize))))
 			})
 		})
 	}
@@ -240,12 +211,12 @@ func Test_Writer_retry(t *testing.T) {
 		Err       error
 	}{
 		"Attempts run out": {
-			FailFor: _attempts,
-			Calls:   _attempts,
+			FailFor: _storeAttempts,
+			Calls:   _storeAttempts,
 			Err:     assert.AnError,
 		},
 		"Context cancelled": {
-			FailFor:   _attempts,
+			FailFor:   _storeAttempts,
 			Cancelled: true,
 			Calls:     1,
 			Err:       assert.AnError,
@@ -269,7 +240,7 @@ func Test_Writer_retry(t *testing.T) {
 				start := time.Now()
 				calls := 0
 
-				err := NewWriter(slog.New(slog.DiscardHandler), &fakeStore{}).retry(ctx, func() error {
+				err := NewWriter(slog.New(slog.DiscardHandler), &StoreMock{}).retry(ctx, func() error {
 					calls++
 
 					if calls <= c.FailFor {
@@ -283,5 +254,39 @@ func Test_Writer_retry(t *testing.T) {
 				assert.Equal(t, time.Duration(c.Calls-1)*_retryDelay, time.Since(start))
 			})
 		})
+	}
+}
+
+// stubStore returns a store that holds logs when populated, fails its first
+// failEmpty checks, and fails each ingest that fail reports by its count
+// from 1. The logs it takes go into logs.
+func stubStore(populated bool, failEmpty int, fail func(call int) bool, logs *[]Log) *StoreMock {
+	store := &StoreMock{}
+
+	store.IsEmptyFunc = func(context.Context) (bool, error) {
+		if len(store.IsEmptyCalls()) <= failEmpty {
+			return false, assert.AnError
+		}
+
+		return !populated, nil
+	}
+
+	store.IngestFunc = func(_ context.Context, batch []Log) error {
+		if fail != nil && fail(len(store.IngestCalls())) {
+			return assert.AnError
+		}
+
+		*logs = append(*logs, batch...)
+
+		return nil
+	}
+
+	return store
+}
+
+// failCalls reports the calls from first to last, counted from 1.
+func failCalls(first, last int) func(call int) bool {
+	return func(call int) bool {
+		return call >= first && call <= last
 	}
 }

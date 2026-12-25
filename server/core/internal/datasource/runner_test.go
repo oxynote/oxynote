@@ -219,6 +219,7 @@ func tempoAPIHandler() http.Handler {
 	}
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("/api/status/buildinfo", respond(`{"version":"v2.10.11"}`))
 	mux.HandleFunc("/api/v2/search/tags", respond(`{"scopes":[{"name":"intrinsic","tags":["status"]}]}`))
 	mux.HandleFunc("/api/v2/search/tag/status/values", respond(`{"tagValues":[{"type":"keyword","value":"error"}]}`))
 	mux.HandleFunc("/api/search", respond(`{"traces":[{"traceID":"ab12","startTimeUnixNano":"1704067200000000000"}]}`))

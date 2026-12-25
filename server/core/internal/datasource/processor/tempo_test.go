@@ -372,6 +372,18 @@ func prepTempo(t *testing.T, version string) *Tempo {
 	return NewTempo(prepHTTPInput(t, "http://"+_tempoAddrs[version], nil))
 }
 
+// tempoConnectionHandler answers the intrinsic names as Tempo does, and
+// the build info with the code and the body.
+func tempoConnectionHandler(t *testing.T, code int, body string) http.Handler {
+	t.Helper()
+
+	mux := http.NewServeMux()
+	mux.Handle(_tempoTagsPath, requestHandler(t, _tempoTagsPath, url.Values{"scope": {"intrinsic"}}, _tempoIntrinsicTags))
+	mux.Handle(_tempoBuildInfoPath, testutil.JSONHandler(_tempoBuildInfoPath, code, body))
+
+	return mux
+}
+
 // requestHandler checks the path and the params of a request, and answers
 // it with the body.
 func requestHandler(t *testing.T, path string, params url.Values, body string) http.Handler {
@@ -431,8 +443,24 @@ func Test_Tempo_TestConnection(t *testing.T) {
 			Handler: testutil.JSONHandler(_tempoTagsPath, http.StatusOK, `<html>`),
 			Result:  ConnectionStatusUnreachable,
 		},
+		"Build info refused": {
+			Handler: tempoConnectionHandler(t, http.StatusForbidden, `forbidden`),
+			Result:  ConnectionStatusUnauthorized,
+		},
+		"Build info that is not JSON": {
+			Handler: tempoConnectionHandler(t, http.StatusOK, `<html>`),
+			Result:  ConnectionStatusUnreachable,
+		},
+		"Version that is too old": {
+			Handler: tempoConnectionHandler(t, http.StatusOK, `{"version":"v2.9.1"}`),
+			Result:  ConnectionStatusVersionNotSupported,
+		},
+		"Version that does not parse": {
+			Handler: tempoConnectionHandler(t, http.StatusOK, `{"version":"main-81b03de"}`),
+			Result:  ConnectionStatusSuccess,
+		},
 		"Successful connection": {
-			Handler: requestHandler(t, _tempoTagsPath, url.Values{"scope": {"intrinsic"}}, _tempoIntrinsicTags),
+			Handler: tempoConnectionHandler(t, http.StatusOK, `{"version":"v2.10.0"}`),
 			Result:  ConnectionStatusSuccess,
 		},
 	}
@@ -827,11 +855,29 @@ func Test_createTempoWindowParams(t *testing.T) {
 
 	at := time.Unix(1000, 0)
 
-	assert.Equal(t, url.Values{"start": {"1000"}, "end": {"1001"}}, createTempoWindowParams("", TimeRange{From: at, To: at}))
-	assert.Equal(t, url.Values{"start": {"1000"}, "end": {"1061"}, "q": {"{}"}}, createTempoWindowParams("{}", TimeRange{
-		From: at,
-		To:   at.Add(time.Minute + 1),
-	}))
+	cc := map[string]struct {
+		Query     string
+		TimeRange TimeRange
+		Result    url.Values
+	}{
+		"Empty range without a query": {
+			TimeRange: TimeRange{From: at, To: at},
+			Result:    url.Values{"start": {"1000"}, "end": {"1001"}},
+		},
+		"Range with a query": {
+			Query:     "{}",
+			TimeRange: TimeRange{From: at, To: at.Add(time.Minute + 1)},
+			Result:    url.Values{"start": {"1000"}, "end": {"1061"}, "q": {"{}"}},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, createTempoWindowParams(c.Query, c.TimeRange))
+		})
+	}
 }
 
 func Test_traceQLField(t *testing.T) {
@@ -1014,42 +1060,62 @@ func Test_tempoTraceResponse_trace(t *testing.T) {
 	raw, err := os.ReadFile("testdata/tempo/events-links.json")
 	require.NoError(t, err)
 
-	var res tempoTraceResponse
-	require.NoError(t, json.Unmarshal(raw, &res))
-
-	// a second batch of the same resource, and one of another.
-	res.Trace.ResourceSpans = append(res.Trace.ResourceSpans, res.Trace.ResourceSpans[0], otlpResourceSpans{
-		ScopeSpans: res.Trace.ResourceSpans[0].ScopeSpans,
-	})
-
-	tr, err := res.trace("ab")
-	require.NoError(t, err)
-
-	assert.Equal(t, TraceID("ab"), tr.ID)
-	assert.False(t, tr.Partial)
-	assert.Equal(t, time.Unix(1797862195, 0).UTC(), tr.Start)
-	assert.Equal(t, []TraceResource{
-		{Service: "api", Attributes: []TraceAttribute{{Name: "service.name", Value: "api", Type: TraceValueTypeString}}},
-		{Attributes: []TraceAttribute{}},
-	}, tr.Resources)
-	require.Len(t, tr.Spans, 6)
-
-	indexes := make([]int, len(tr.Spans))
-	for i, s := range tr.Spans {
-		indexes[i] = s.ResourceIndex
+	cc := map[string]struct {
+		Resource        json.RawMessage
+		Start           time.Time
+		Resources       []TraceResource
+		ResourceIndexes []int
+		Err             error
+	}{
+		"Resource that does not decode": {
+			Resource: json.RawMessage(`[]`),
+			Err:      assert.AnError,
+		},
+		"Successful trace": {
+			Start: time.Unix(1797862195, 0).UTC(),
+			Resources: []TraceResource{
+				{Service: "api", Attributes: []TraceAttribute{{Name: "service.name", Value: "api", Type: TraceValueTypeString}}},
+				{Attributes: []TraceAttribute{}},
+			},
+			ResourceIndexes: []int{0, 0, 1, 0, 0, 1},
+		},
 	}
 
-	assert.Equal(t, []int{0, 0, 1, 0, 0, 1}, indexes)
-	assert.Equal(t, "card declined", tr.Spans[0].StatusMessage)
-	assert.Equal(t, []time.Duration{5 * time.Millisecond, 50 * time.Millisecond}, []time.Duration{
-		tr.Spans[0].Events[0].Offset,
-		tr.Spans[0].Events[1].Offset,
-	})
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
 
-	res.Trace.ResourceSpans[0].Resource = json.RawMessage(`[]`)
+			var res tempoTraceResponse
+			require.NoError(t, json.Unmarshal(raw, &res))
 
-	_, err = res.trace("ab")
-	assert.Error(t, err)
+			// a second batch of the same resource, and one of another.
+			res.Trace.ResourceSpans = append(res.Trace.ResourceSpans, res.Trace.ResourceSpans[0], otlpResourceSpans{
+				ScopeSpans: res.Trace.ResourceSpans[0].ScopeSpans,
+			})
+
+			if c.Resource != nil {
+				res.Trace.ResourceSpans[0].Resource = c.Resource
+			}
+
+			tr, err := res.trace("ab")
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			indexes := make([]int, len(tr.Spans))
+			for i, s := range tr.Spans {
+				indexes[i] = s.ResourceIndex
+			}
+
+			assert.Equal(t, TraceID("ab"), tr.ID)
+			assert.False(t, tr.Partial)
+			assert.Equal(t, c.Start, tr.Start)
+			assert.Equal(t, c.Resources, tr.Resources)
+			assert.Equal(t, c.ResourceIndexes, indexes)
+		})
+	}
 }
 
 func Test_otlpResourceSpans_traceResource(t *testing.T) {
@@ -1124,32 +1190,50 @@ func Test_otlpSpan_span(t *testing.T) {
 func Test_otlpSpan_kind(t *testing.T) {
 	t.Parallel()
 
-	for name, want := range map[string]SpanKind{
-		"":                      SpanKindUnspecified,
-		"SPAN_KIND_UNSPECIFIED": SpanKindUnspecified,
-		"SPAN_KIND_INTERNAL":    SpanKindInternal,
-		"SPAN_KIND_SERVER":      SpanKindServer,
-		"SPAN_KIND_CLIENT":      SpanKindClient,
-		"SPAN_KIND_PRODUCER":    SpanKindProducer,
-		"SPAN_KIND_CONSUMER":    SpanKindConsumer,
-	} {
-		assert.Equal(t, want, otlpSpan{Kind: name}.kind(), name)
+	cc := map[string]struct {
+		Kind   string
+		Result SpanKind
+	}{
+		"No kind":     {Result: SpanKindUnspecified},
+		"Unspecified": {Kind: "SPAN_KIND_UNSPECIFIED", Result: SpanKindUnspecified},
+		"Internal":    {Kind: "SPAN_KIND_INTERNAL", Result: SpanKindInternal},
+		"Server":      {Kind: "SPAN_KIND_SERVER", Result: SpanKindServer},
+		"Client":      {Kind: "SPAN_KIND_CLIENT", Result: SpanKindClient},
+		"Producer":    {Kind: "SPAN_KIND_PRODUCER", Result: SpanKindProducer},
+		"Consumer":    {Kind: "SPAN_KIND_CONSUMER", Result: SpanKindConsumer},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, otlpSpan{Kind: c.Kind}.kind())
+		})
 	}
 }
 
 func Test_otlpSpan_status(t *testing.T) {
 	t.Parallel()
 
-	for name, want := range map[string]SpanStatus{
-		"":                  SpanStatusUnset,
-		"STATUS_CODE_UNSET": SpanStatusUnset,
-		"STATUS_CODE_OK":    SpanStatusOK,
-		"STATUS_CODE_ERROR": SpanStatusError,
-	} {
-		var span otlpSpan
+	cc := map[string]struct {
+		Code   string
+		Result SpanStatus
+	}{
+		"No code": {Result: SpanStatusUnset},
+		"Unset":   {Code: "STATUS_CODE_UNSET", Result: SpanStatusUnset},
+		"OK":      {Code: "STATUS_CODE_OK", Result: SpanStatusOK},
+		"Error":   {Code: "STATUS_CODE_ERROR", Result: SpanStatusError},
+	}
 
-		span.Status.Code = name
-		assert.Equal(t, want, span.status(), name)
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			var span otlpSpan
+
+			span.Status.Code = c.Code
+			assert.Equal(t, c.Result, span.status())
+		})
 	}
 }
 

@@ -33,7 +33,7 @@ func allToolNames() []Name {
 		NameListMetricLabels,
 		NameListMetricSeries,
 		NameListLogFields,
-		NameListTraceFieldValues,
+		NameListTraceFields,
 		NameQueryDataSource,
 		NameCreateDocument,
 		NameDeleteDocument,
@@ -315,7 +315,7 @@ func Test_Set_Grouped(t *testing.T) {
 		GroupTags:        {NameListTags, NameCreateTag, NameUpdateTag, NameDeleteTag, NameSetTagAssignment},
 		GroupVariables:   {NameListVariables, NameCreateVariableGroup, NameUpdateVariableGroup, NameDeleteVariableGroup, NameCreateVariable, NameUpdateVariable, NameDeleteVariable, NameSetVariableValue},
 		GroupHooks:       {NameListHooks, NameCreateHook, NameUpdateHook, NameDeleteHook},
-		GroupDataSources: {NameListDataSources, NameGetDataSourceMetadata, NameListMetricLabels, NameListMetricSeries, NameListLogFields, NameListTraceFieldValues, NameQueryDataSource},
+		GroupDataSources: {NameListDataSources, NameGetDataSourceMetadata, NameListMetricLabels, NameListMetricSeries, NameListLogFields, NameListTraceFields, NameQueryDataSource},
 	}, got)
 }
 

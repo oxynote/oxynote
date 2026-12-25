@@ -34,15 +34,16 @@ const (
 // data source, whose traces no chart draws.
 var _errTracesChartType = errors.New("a traces data source draws no chart; omit chart_type")
 
-// listTraceFieldValues lists the values one field takes in the spans of a
-// traces data source.
-type listTraceFieldValues struct {
+// listTraceFields lists the field names the spans of a traces data source
+// carry, or the values one field takes.
+type listTraceFields struct {
 	timeRange
 
 	// DataSourceID names the traces data source.
 	DataSourceID xid.ID `json:"data_source_id"`
 
-	// Field is the field whose values to list.
+	// Field, when set, asks for the values of that field instead of the
+	// field names.
 	Field string `json:"field"`
 
 	// Query narrows the answer to the spans it matches.
@@ -50,14 +51,14 @@ type listTraceFieldValues struct {
 }
 
 // Info returns the tool's model-facing description.
-func (listTraceFieldValues) Info() Info {
+func (listTraceFields) Info() Info {
 	return Info{
-		Name: NameListTraceFieldValues,
+		Name: NameListTraceFields,
 		Traits: Traits{
 			Group:      GroupDataSources,
 			DataSource: true,
 		},
-		Description: "List the values one field takes in the spans of a Tempo data source, each written as a TraceQL query takes it, such as \"api\" or error. Use it to find what a query should filter on. The field names come from get_data_source_metadata.",
+		Description: "List the field names the spans of a Tempo data source carry, as a TraceQL query writes them. With field, it lists that field's values instead, such as \"api\" or error. Use it to find what a query should filter on.",
 		Properties: map[string]any{
 			"data_source_id": map[string]any{
 				"type":        "string",
@@ -65,47 +66,47 @@ func (listTraceFieldValues) Info() Info {
 			},
 			"field": map[string]any{
 				"type":        "string",
-				"description": "A field, such as resource.service.name or name.",
+				"description": "A field, such as resource.service.name or name, whose values to list.",
 			},
 			"query": map[string]any{
 				"type":        "string",
-				"description": "A TraceQL query, such as { status=error }, to narrow the values to the spans it matches where the data source can.",
+				"description": "A TraceQL query, such as { status=error }, to narrow the answer to the spans it matches where the data source can.",
 			},
 			"from": _timeRangeProps["from"],
 			"to":   _timeRangeProps["to"],
 		},
 		Required: []string{
 			"data_source_id",
-			"field",
 		},
 	}
 }
 
 // Validate checks the arguments are complete.
-func (ltf listTraceFieldValues) Validate() error {
+func (ltf listTraceFields) Validate() error {
 	if ltf.DataSourceID.IsNil() {
 		return errRequired("data_source_id")
-	}
-
-	if ltf.Field == "" {
-		return errRequired("field")
 	}
 
 	return nil
 }
 
-// Title announces the data source and the field being read.
-func (ltf listTraceFieldValues) Title(inp DescribeInput) string {
+// Title announces the data source being read, and the field when one was
+// named.
+func (ltf listTraceFields) Title(inp DescribeInput) string {
 	ds, err := inp.FetchDataSource(ltf.DataSourceID)
 	if err != nil {
 		return ""
 	}
 
-	return fmt.Sprintf("Listing values of field %q in %q", ltf.Field, ds.Name)
+	if ltf.Field != "" {
+		return fmt.Sprintf("Listing values of field %q in %q", ltf.Field, ds.Name)
+	}
+
+	return fmt.Sprintf("Listing fields of %q", ds.Name)
 }
 
-// Exec fetches the field's values.
-func (ltf listTraceFieldValues) Exec(inp Input) (any, error) {
+// Exec fetches the field names, or the named field's values.
+func (ltf listTraceFields) Exec(inp Input) (any, error) {
 	tr, err := ltf.resolve()
 	if err != nil {
 		return nil, err
@@ -126,12 +127,21 @@ func (ltf listTraceFieldValues) Exec(inp Input) (any, error) {
 		return nil, err
 	}
 
-	res, err := traces.TraceFieldValues(inp.Context(), ltf.Field, qq[0], tr)
-	if err != nil {
-		if processor.IsInvalidQuery(err) {
-			return nil, fmt.Errorf("%w; check the field against get_data_source_metadata", err)
+	if ltf.Field != "" {
+		res, verr := traces.TraceFieldValues(inp.Context(), ltf.Field, qq[0], tr)
+		if verr != nil {
+			if processor.IsInvalidQuery(verr) {
+				return nil, fmt.Errorf("%w; check the field against list_trace_fields without field", verr)
+			}
+
+			return nil, verr
 		}
 
+		return res, nil
+	}
+
+	res, err := traces.TraceFields(inp.Context(), qq[0], tr)
+	if err != nil {
 		return nil, err
 	}
 
@@ -181,7 +191,7 @@ func queryTraces(
 		case errors.Is(err, processor.ErrResponseTooLarge):
 			return nil, fmt.Errorf("%w; narrow the query or the range", err)
 		default:
-			return nil, fmt.Errorf("%w; check the fields with get_data_source_metadata, and use a TraceQL query such as { status=error }, or a trace ID of up to 32 hex digits", err)
+			return nil, fmt.Errorf("%w; check the fields with list_trace_fields, and use a TraceQL query such as { status=error } over at most 7 days, or a trace ID of up to %d hex digits", err, processor.TraceIDLen)
 		}
 	}
 

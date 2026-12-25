@@ -18,6 +18,9 @@ import (
 )
 
 const (
+	// _tempoBuildInfoPath reports the server's version.
+	_tempoBuildInfoPath = "/api/status/buildinfo"
+
 	// _tempoTracePath returns a trace by its ID.
 	_tempoTracePath = "/api/v2/traces/"
 
@@ -60,6 +63,10 @@ var _tempoIDFields = []string{
 	"link:spanID",
 }
 
+// _tempoMinVersion is the oldest Tempo release supported, as major and
+// minor. Older ones write a quoted attribute name differently.
+var _tempoMinVersion = []int{2, 10}
+
 // _traceQLNamePattern matches an attribute name that needs no quotes.
 var _traceQLNamePattern = regexp.MustCompile(`^[\w.\-/]+$`)
 
@@ -89,8 +96,11 @@ func (t *Tempo) Close() error {
 }
 
 // TestConnection tests the connection by listing the intrinsic names, which
-// reads no traces. The build info would pass on a Tempo that then refuses
-// every query for a missing tenant.
+// reads no traces, and then by reading the version. The build info alone
+// would pass on a Tempo that then refuses every query for a missing tenant.
+//
+// A version that does not parse is accepted: a hosted Tempo may report its
+// own build name rather than a release number.
 func (t *Tempo) TestConnection(ctx context.Context) (ConnectionStatus, error) {
 	ctx, cancel := context.WithTimeout(ctx, _queryTimeout)
 	defer cancel()
@@ -105,6 +115,27 @@ func (t *Tempo) TestConnection(ctx context.Context) (ConnectionStatus, error) {
 	// a 200 without the scope comes from something other than Tempo.
 	if json.Unmarshal(body, &res) != nil || len(res.Scopes) != 1 || res.Scopes[0].Name != _tempoIntrinsicScope {
 		return ConnectionStatusUnreachable, nil
+	}
+
+	body, cs, err = t.testRequest(ctx, _tempoBuildInfoPath, nil)
+	if err != nil || cs != ConnectionStatusSuccess {
+		return cs, err
+	}
+
+	var info struct {
+		// Version specifies the server's release, such as v2.10.11.
+		Version string `json:"version"`
+	}
+
+	if json.Unmarshal(body, &info) != nil {
+		return ConnectionStatusUnreachable, nil
+	}
+
+	var major, minor int
+
+	_, err = fmt.Sscanf(strings.TrimPrefix(info.Version, "v"), "%d.%d", &major, &minor)
+	if err == nil && slices.Compare([]int{major, minor}, _tempoMinVersion) < 0 {
+		return ConnectionStatusVersionNotSupported, nil
 	}
 
 	return ConnectionStatusSuccess, nil
@@ -540,18 +571,6 @@ type otlpAttribute struct {
 	Value otlpValue `json:"value"`
 }
 
-// traceAttributes returns the attributes with their values as text.
-func traceAttributes(attrs []otlpAttribute) []TraceAttribute {
-	res := make([]TraceAttribute, len(attrs))
-
-	for i, oa := range attrs {
-		res[i].Name = oa.Key
-		res[i].Value, res[i].Type = oa.Value.text()
-	}
-
-	return res
-}
-
 // otlpValue is a value in OTLP JSON. One field is set, or none when the
 // value is empty.
 type otlpValue struct {
@@ -638,6 +657,18 @@ func (ov otlpValue) value() any {
 	default:
 		return nil
 	}
+}
+
+// traceAttributes returns the attributes with their values as text.
+func traceAttributes(attrs []otlpAttribute) []TraceAttribute {
+	res := make([]TraceAttribute, len(attrs))
+
+	for i, oa := range attrs {
+		res[i].Name = oa.Key
+		res[i].Value, res[i].Type = oa.Value.text()
+	}
+
+	return res
 }
 
 // createTempoWindowParams returns the params that scope a request to the

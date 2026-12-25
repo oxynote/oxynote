@@ -89,14 +89,23 @@ func Test_spanStep_appendSpans(t *testing.T) {
 func Test_logSource_fails(t *testing.T) {
 	t.Parallel()
 
-	for level, want := range map[processor.LogLevel]bool{
-		processor.LogLevelDebug:    false,
-		processor.LogLevelInfo:     false,
-		processor.LogLevelWarning:  false,
-		processor.LogLevelError:    true,
-		processor.LogLevelCritical: true,
-	} {
-		assert.Equal(t, want, logSource{level: level}.fails(), level)
+	cc := map[string]struct {
+		Level  processor.LogLevel
+		Result bool
+	}{
+		"Debug":    {Level: processor.LogLevelDebug},
+		"Info":     {Level: processor.LogLevelInfo},
+		"Warning":  {Level: processor.LogLevelWarning},
+		"Error":    {Level: processor.LogLevelError, Result: true},
+		"Critical": {Level: processor.LogLevelCritical, Result: true},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, logSource{level: c.Level}.fails())
+		})
 	}
 }
 

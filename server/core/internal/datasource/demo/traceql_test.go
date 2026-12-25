@@ -14,13 +14,22 @@ import (
 func Test_traceValue_String(t *testing.T) {
 	t.Parallel()
 
-	for want, v := range map[string]traceValue{
-		`"say \"hi\""`: {kind: _traceValueString, text: `say "hi"`},
-		"200":          {kind: _traceValueInt, number: 200},
-		"1.5s":         {kind: _traceValueDuration, number: int64(1500 * time.Millisecond)},
-		"error":        {kind: _traceValueKeyword, text: "error"},
-	} {
-		assert.Equal(t, want, v.String())
+	cc := map[string]struct {
+		Value  traceValue
+		Result string
+	}{
+		"String":   {Value: traceValue{kind: _traceValueString, text: `say "hi"`}, Result: `"say \"hi\""`},
+		"Int":      {Value: traceValue{kind: _traceValueInt, number: 200}, Result: "200"},
+		"Duration": {Value: traceValue{kind: _traceValueDuration, number: int64(1500 * time.Millisecond)}, Result: "1.5s"},
+		"Keyword":  {Value: traceValue{kind: _traceValueKeyword, text: "error"}, Result: "error"},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, c.Value.String())
+		})
 	}
 }
 
@@ -290,6 +299,10 @@ func Test_parseTraceQuery(t *testing.T) {
 		"Broken condition":        {Query: `{ span.user="ada" && user="ada" }`, Err: _errUnsupportedTraceQuery},
 		"No conditions":           {Query: " { }\n"},
 		"One condition":           {Query: `{span.user="ada"}`, Result: traceQuery{user}},
+		"Query with comments": {
+			Query:  "{ /* who */ span.user=\"ada\" } // all\n",
+			Result: traceQuery{user},
+		},
 		"Brace inside a text": {
 			Query: `{ name = "} && {" }`,
 			Result: traceQuery{
@@ -311,6 +324,39 @@ func Test_parseTraceQuery(t *testing.T) {
 			t.Parallel()
 
 			res, err := parseTraceQuery(c.Query)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Result, res)
+		})
+	}
+}
+
+func Test_stripTraceComments(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Query  string
+		Result string
+		Err    error
+	}{
+		"Unterminated string":   {Query: `{ name = "a }`, Err: assert.AnError},
+		"No comments":           {Query: `{ name = "a" }`, Result: `{ name = "a" }`},
+		"Line comment":          {Query: "{ } // all\n", Result: "{ }  "},
+		"Line comment at end":   {Query: "{ } // all", Result: "{ }  "},
+		"Block comment":         {Query: "{ /* a\nb */ }", Result: "{   }"},
+		"Unterminated block":    {Query: "{ } /* all", Result: "{ }  "},
+		"Comment inside quotes": {Query: "{ name = \"//a\" && name = `/*b` }", Result: "{ name = \"//a\" && name = `/*b` }"},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			res, err := stripTraceComments(c.Query)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

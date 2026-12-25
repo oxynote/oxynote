@@ -2,6 +2,7 @@ package processor
 
 import (
 	"cmp"
+	"fmt"
 	"net/http"
 	"regexp"
 	"slices"
@@ -11,15 +12,15 @@ import (
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 )
 
-// MaxTraces caps the traces one search returns.
-const MaxTraces = 100
-
 const (
+	// MaxTraces caps the traces one search returns.
+	MaxTraces = 100
+
+	// TraceIDLen is the length of a trace ID, in hex digits.
+	TraceIDLen = 32
+
 	// _maxTraceFieldValues caps the values returned for one field.
 	_maxTraceFieldValues = 1000
-
-	// _traceIDLen is the length of a trace ID, in hex digits.
-	_traceIDLen = 32
 
 	// _serviceNameAttribute names the resource attribute that holds the
 	// service.
@@ -27,9 +28,9 @@ const (
 )
 
 var (
-	// ErrInvalidTraceID is returned when a trace ID is not 1 to 32 hex
-	// digits.
-	ErrInvalidTraceID = errutil.New(http.StatusBadRequest, "trace_id.invalid", "a trace ID must be 1 to 32 hex digits")
+	// ErrInvalidTraceID is returned when a trace ID is not 1 to TraceIDLen
+	// hex digits.
+	ErrInvalidTraceID = errutil.New(http.StatusBadRequest, "trace_id.invalid", fmt.Sprintf("invalid trace ID, must be 1 to %d hex digits", TraceIDLen))
 
 	// ErrTraceNotFound is returned when the data source holds no trace with
 	// the ID.
@@ -37,7 +38,7 @@ var (
 )
 
 // _traceIDPattern matches a trace ID as a person or a source writes it.
-var _traceIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{1,32}$`)
+var _traceIDPattern = regexp.MustCompile(fmt.Sprintf(`^[0-9a-fA-F]{1,%d}$`, TraceIDLen))
 
 // All available SpanKind constants.
 const (
@@ -96,7 +97,7 @@ func ParseTraceID(s string) (TraceID, error) {
 		return "", ErrInvalidTraceID
 	}
 
-	return TraceID(strings.Repeat("0", _traceIDLen-len(s)) + strings.ToLower(s)), nil
+	return TraceID(strings.Repeat("0", TraceIDLen-len(s)) + strings.ToLower(s)), nil
 }
 
 // Trace is one trace.
@@ -295,9 +296,19 @@ type TraceFieldsResult struct {
 	Fields []string `json:"fields"`
 }
 
+// HasData reports whether the result holds any field.
+func (tfr *TraceFieldsResult) HasData() bool {
+	return tfr != nil && len(tfr.Fields) > 0
+}
+
 // TraceFieldValuesResult is the values one field takes.
 type TraceFieldValuesResult struct {
 	// Values specifies the values as a query writes them, a string in its
 	// quotes.
 	Values []string `json:"values"`
+}
+
+// HasData reports whether the result holds any value.
+func (tvr *TraceFieldValuesResult) HasData() bool {
+	return tvr != nil && len(tvr.Values) > 0
 }

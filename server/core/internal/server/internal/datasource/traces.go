@@ -2,7 +2,6 @@ package datasource
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/oxynote/oxynote/server/core/internal/datasource/processor"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
@@ -31,7 +30,7 @@ func (h *Handler) FetchDataSourceTraces(w http.ResponseWriter, r *http.Request) 
 	}
 
 	query := r.URL.Query().Get("q")
-	if strings.TrimSpace(query) == "" {
+	if query == "" {
 		httpserver.RespondError(h.log, w, ErrQueryRequired)
 		return
 	}
@@ -82,6 +81,12 @@ func (h *Handler) FetchDataSourceTrace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ds, err := h.db.FetchDataSource(r.Context(), id, session.ActiveOrganizationID)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
 	values, err := h.values(r, session, param)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
@@ -89,12 +94,6 @@ func (h *Handler) FetchDataSourceTrace(w http.ResponseWriter, r *http.Request) {
 	}
 
 	traceID, err := processor.ParseTraceID(variable.SubstituteRaw(values, param))
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	ds, err := h.db.FetchDataSource(r.Context(), id, session.ActiveOrganizationID)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return

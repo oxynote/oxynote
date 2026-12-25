@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -27,11 +28,21 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-// _requestTimeout bounds a single request to a log store.
+// _requestTimeout bounds a single request to a demo store.
 const _requestTimeout = 30 * time.Second
+
+// ErrTempoHalfConfigured is returned when only one of Tempo's two
+// addresses is set.
+var ErrTempoHalfConfigured = errors.New("DATAGEN_TEMPO_URL and DATAGEN_TEMPO_OTLP_URL must be set together")
 
 func main() {
 	log := newLogger()
+
+	stores, err := demoStores()
+	if err != nil {
+		log.Error("cannot configure the demo stores", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
 
 	metrics := metricutil.NewFactory(
 		"engineering",
@@ -81,7 +92,7 @@ func main() {
 		})
 	}
 
-	for name, store := range logStores() {
+	for name, store := range stores {
 		w := demologs.NewWriter(log.With(slog.String("store", name)), store)
 
 		wg.Go(func() {
@@ -101,8 +112,9 @@ func main() {
 	wg.Wait()
 }
 
-// logStores returns the configured stores of the demo logs by name.
-func logStores() map[string]demologs.Store {
+// demoStores returns the configured stores of the demo logs and traces by
+// name.
+func demoStores() (map[string]demologs.Store, error) {
 	client := &http.Client{
 		Timeout: _requestTimeout,
 	}
@@ -116,11 +128,16 @@ func logStores() map[string]demologs.Store {
 		stores["opensearch"] = osdemo.NewStore(client, url)
 	}
 
-	if url := os.Getenv("DATAGEN_TEMPO_URL"); url != "" {
-		stores["tempo"] = tempodemo.NewStore(client, url, os.Getenv("DATAGEN_TEMPO_OTLP_URL"))
+	url, otlpURL := os.Getenv("DATAGEN_TEMPO_URL"), os.Getenv("DATAGEN_TEMPO_OTLP_URL")
+	if (url == "") != (otlpURL == "") {
+		return nil, ErrTempoHalfConfigured
 	}
 
-	return stores
+	if url != "" {
+		stores["tempo"] = tempodemo.NewStore(client, url, otlpURL)
+	}
+
+	return stores, nil
 }
 
 // newLogger initializes a new logger.

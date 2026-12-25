@@ -125,13 +125,13 @@ func commonTracesCases(target string, params map[string]string) map[string]readC
 			),
 		},
 		"Error returned by db.FetchDataSource": {
-			DB:        stubDB(nil, assert.AnError),
-			Variables: stubVariables(nil),
-			Target:    target,
-			Params:    params,
+			DB:     stubDB(nil, assert.AnError),
+			Target: target,
+			Params: params,
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasDBFetchDataSourceCalled(1),
+				wasVariableManagerFetchTreeCalled(0),
 				wasRunnersRunnerCalled(0),
 				wasExecutorTracesCalled(0),
 			),
@@ -192,9 +192,9 @@ func Test_Handler_FetchDataSourceTraces(t *testing.T) {
 	}
 
 	cc := map[string]readCase{
-		"Blank query": {
+		"Missing query": {
 			DB:     stubDB(stubDataSource(datasourceCore.TypeTempo), nil),
-			Target: "http://test.com/?q=+&from=2024-01-01T00:00:00Z&to=2024-01-02T00:00:00Z",
+			Target: "http://test.com/?from=2024-01-01T00:00:00Z&to=2024-01-02T00:00:00Z",
 			Checks: checks(
 				hasResp(http.StatusBadRequest, `{"code":"query.required","message":"Query parameter is required."}`),
 				wasExecutorTracesCalled(0),
@@ -266,12 +266,13 @@ func Test_Handler_FetchDataSourceTrace(t *testing.T) {
 			),
 		},
 		"Invalid trace id": {
+			DB:        stubDB(stubDataSource(datasourceCore.TypeTempo), nil),
 			Variables: stubVariables(nil),
 			Target:    "http://test.com/%24metric",
 			Params:    params,
 			Checks: checks(
 				hasResp(http.StatusBadRequest, `{"code":"trace_id.invalid","message":"`+processor.ErrInvalidTraceID.Error()+`"}`),
-				wasDBFetchDataSourceCalled(0),
+				wasDBFetchDataSourceCalled(1),
 				wasExecutorTracesCalled(0),
 			),
 		},

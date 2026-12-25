@@ -38,7 +38,7 @@ const (
 	NameListMetricLabels      Name = "list_metric_labels"
 	NameListMetricSeries      Name = "list_metric_series"
 	NameListLogFields         Name = "list_log_fields"
-	NameListTraceFieldValues  Name = "list_trace_field_values"
+	NameListTraceFields       Name = "list_trace_fields"
 	NameQueryDataSource       Name = "query_data_source"
 )
 
@@ -123,7 +123,7 @@ func New(deps *Deps) *Set {
 		register[listMetricLabels](),
 		register[listMetricSeries](),
 		register[listLogFields](),
-		register[listTraceFieldValues](),
+		register[listTraceFields](),
 		register[queryDataSource](),
 
 		register[createDocument](),

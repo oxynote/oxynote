@@ -1423,21 +1423,21 @@ func Test_queryDataSource_Exec(t *testing.T) {
 			Tool:    query(`up{region="$region",range="$metric_range"}`, ""),
 			Metrics: prom(matrix),
 			Result:  newRawSeries(matrix),
-			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 1, Metrics: 1, QueryRange: 1},
+			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 2, Metrics: 1, QueryRange: 1},
 		},
 		"VictoriaMetrics substituted variables": {
 			Type:    datasource.TypeVictoriaMetrics,
 			Tool:    query(`up{region="$region",range="$metric_range"}`, ""),
 			Metrics: prom(matrix),
 			Result:  newRawSeries(matrix),
-			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 1, Metrics: 1, QueryRange: 1},
+			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 2, Metrics: 1, QueryRange: 1},
 		},
 		"Value the query cannot hold": {
 			Type:    datasource.TypePrometheus,
 			Tool:    query("up > $region", ""),
 			Metrics: prom(matrix),
 			Err:     assert.AnError,
-			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 1, Metrics: 1},
+			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 2, Metrics: 1},
 		},
 		"PostgreSQL substituted variables": {
 			Type:       datasource.TypePostgreSQL,
@@ -1468,7 +1468,7 @@ func Test_queryDataSource_Exec(t *testing.T) {
 			Tool:    query("up", processor.ChartTypeLine),
 			Metrics: prom(matrix),
 			Result:  newChartPreview(matrix.Transform(processor.ChartTypeLine)),
-			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 1, Metrics: 1, QueryRange: 1},
+			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 2, Metrics: 1, QueryRange: 1},
 		},
 		// a query that returned nothing has no result to transform, and
 		// the metric block renders it as no-data.
@@ -1477,7 +1477,7 @@ func Test_queryDataSource_Exec(t *testing.T) {
 			Tool:    query("up", processor.ChartTypeGauge),
 			Metrics: prom(nil),
 			Result:  noData,
-			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 1, Metrics: 1, QueryRange: 1},
+			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 2, Metrics: 1, QueryRange: 1},
 		},
 		"Supabase charted": {
 			Type:       datasource.TypeSupabase,
@@ -1632,7 +1632,7 @@ func Test_queryDataSource_Exec(t *testing.T) {
 			Tool:    query("boom", ""),
 			Metrics: prom(nil),
 			Err:     assert.AnError,
-			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 1, Metrics: 1, QueryRange: 1},
+			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 2, Metrics: 1, QueryRange: 1},
 		},
 		"Error returned by PostgreSQLQueryResult.Transform": {
 			Type:       datasource.TypePostgreSQL,
@@ -1655,14 +1655,14 @@ func Test_queryDataSource_Exec(t *testing.T) {
 			Tool:    query("rejected", ""),
 			Metrics: prom(nil),
 			Err:     fmt.Errorf("%w; check the query against get_data_source_metadata", processor.NewInvalidQueryError("parse error")),
-			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 1, Metrics: 1, QueryRange: 1},
+			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 2, Metrics: 1, QueryRange: 1},
 		},
 		"A Prometheus query the data source could not serve": {
 			Type:    datasource.TypePrometheus,
 			Tool:    query("down", ""),
 			Metrics: prom(nil),
 			Err:     processor.ConnectionStatusUnreachable.Error(),
-			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 1, Metrics: 1, QueryRange: 1},
+			Calls:   dataSourceCalls{Runner: 1, Values: 1, Type: 2, Metrics: 1, QueryRange: 1},
 		},
 		"Error returned by PostgreSQL.Query": {
 			Type:       datasource.TypePostgreSQL,
@@ -1742,6 +1742,7 @@ func Test_queryDataSource_queryMetrics(t *testing.T) {
 			t.Parallel()
 
 			runner := &datasourceMock.Runner{
+				TypeFunc: func() datasource.Type { return datasource.TypePrometheus },
 				MetricsFunc: func(context.Context) (datasource.Metrics, error) {
 					if c.NoClient {
 						return nil, assert.AnError
@@ -1758,7 +1759,7 @@ func Test_queryDataSource_queryMetrics(t *testing.T) {
 				},
 			}
 
-			got, err := c.Tool.queryMetrics(&InputMock{ContextFunc: t.Context}, runner, datasource.TypePrometheus, map[string]string{"v": "a b"}, tr)
+			got, err := c.Tool.queryMetrics(&InputMock{ContextFunc: t.Context}, runner, map[string]string{"v": "a b"}, tr)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {

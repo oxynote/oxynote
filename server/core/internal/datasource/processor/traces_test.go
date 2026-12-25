@@ -120,23 +120,113 @@ func Test_NewTrace(t *testing.T) {
 func Test_Trace_HasData(t *testing.T) {
 	t.Parallel()
 
-	assert.False(t, (*Trace)(nil).HasData())
-	assert.False(t, (&Trace{}).HasData())
-	assert.True(t, (&Trace{Spans: []Span{{}}}).HasData())
+	cc := map[string]struct {
+		Trace *Trace
+		Has   bool
+	}{
+		"No trace": {},
+		"No spans": {Trace: &Trace{}},
+		"A span":   {Trace: &Trace{Spans: []Span{{}}}, Has: true},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Has, c.Trace.HasData())
+		})
+	}
 }
 
 func Test_NewTracesResult(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, &TracesResult{Traces: []TraceSummary{}}, NewTracesResult([]TraceSummary{}))
-	assert.Equal(t, &TracesResult{Traces: make([]TraceSummary, 100)}, NewTracesResult(make([]TraceSummary, 100)))
-	assert.Equal(t, &TracesResult{Traces: make([]TraceSummary, 100), HasMore: true}, NewTracesResult(make([]TraceSummary, 101)))
+	cc := map[string]struct {
+		Traces []TraceSummary
+		Result *TracesResult
+	}{
+		"No traces": {
+			Traces: []TraceSummary{},
+			Result: &TracesResult{Traces: []TraceSummary{}},
+		},
+		"Traces up to the cap": {
+			Traces: make([]TraceSummary, MaxTraces),
+			Result: &TracesResult{Traces: make([]TraceSummary, MaxTraces)},
+		},
+		"Traces over the cap": {
+			Traces: make([]TraceSummary, MaxTraces+1),
+			Result: &TracesResult{Traces: make([]TraceSummary, MaxTraces), HasMore: true},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, NewTracesResult(c.Traces))
+		})
+	}
 }
 
 func Test_TracesResult_HasData(t *testing.T) {
 	t.Parallel()
 
-	assert.False(t, (*TracesResult)(nil).HasData())
-	assert.False(t, (&TracesResult{}).HasData())
-	assert.True(t, (&TracesResult{Traces: []TraceSummary{{}}}).HasData())
+	cc := map[string]struct {
+		Result *TracesResult
+		Has    bool
+	}{
+		"No result": {},
+		"No traces": {Result: &TracesResult{}},
+		"A trace":   {Result: &TracesResult{Traces: []TraceSummary{{}}}, Has: true},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Has, c.Result.HasData())
+		})
+	}
+}
+
+func Test_TraceFieldsResult_HasData(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Result *TraceFieldsResult
+		Has    bool
+	}{
+		"No result": {},
+		"No fields": {Result: &TraceFieldsResult{}},
+		"A field":   {Result: &TraceFieldsResult{Fields: []string{"name"}}, Has: true},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Has, c.Result.HasData())
+		})
+	}
+}
+
+func Test_TraceFieldValuesResult_HasData(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		Result *TraceFieldValuesResult
+		Has    bool
+	}{
+		"No result": {},
+		"No values": {Result: &TraceFieldValuesResult{}},
+		"A value":   {Result: &TraceFieldValuesResult{Values: []string{`"api"`}}, Has: true},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Has, c.Result.HasData())
+		})
+	}
 }

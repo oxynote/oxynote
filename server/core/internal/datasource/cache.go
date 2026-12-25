@@ -176,14 +176,32 @@ func (ct cachedTraces) Trace(ctx context.Context, id processor.TraceID) (*proces
 }
 
 // SearchTraces searches unless the same search was made a moment ago. The
-// range is not aligned to the grid. That would make it longer, and a source
-// can refuse a range over its limit. It runs in the whole seconds of the
-// key.
+// range is kept in whole seconds, not aligned to the grid.
 func (ct cachedTraces) SearchTraces(ctx context.Context, q string, tr processor.TimeRange) (*processor.TracesResult, error) {
 	tr = tr.WholeSeconds()
 
 	return cachedQuery(ctx, ct.m, ct.ds.ID, cacheKey(ct.ds, "search_traces", tr, q), func(ctx context.Context) (*processor.TracesResult, error) {
 		return ct.Traces.SearchTraces(ctx, q, tr)
+	})
+}
+
+// TraceFields lists the field names unless the same list was made a
+// moment ago, in whole seconds as SearchTraces does.
+func (ct cachedTraces) TraceFields(ctx context.Context, q string, tr processor.TimeRange) (*processor.TraceFieldsResult, error) {
+	tr = tr.WholeSeconds()
+
+	return cachedQuery(ctx, ct.m, ct.ds.ID, cacheKey(ct.ds, "trace_fields", tr, q), func(ctx context.Context) (*processor.TraceFieldsResult, error) {
+		return ct.Traces.TraceFields(ctx, q, tr)
+	})
+}
+
+// TraceFieldValues lists the field's values unless the same list was made
+// a moment ago, in whole seconds as SearchTraces does.
+func (ct cachedTraces) TraceFieldValues(ctx context.Context, field, q string, tr processor.TimeRange) (*processor.TraceFieldValuesResult, error) {
+	tr = tr.WholeSeconds()
+
+	return cachedQuery(ctx, ct.m, ct.ds.ID, cacheKey(ct.ds, "trace_field_values", tr, field, q), func(ctx context.Context) (*processor.TraceFieldValuesResult, error) {
+		return ct.Traces.TraceFieldValues(ctx, field, q, tr)
 	})
 }
 

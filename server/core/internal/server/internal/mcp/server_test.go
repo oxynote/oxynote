@@ -57,7 +57,7 @@ var _dataSourceToolNames = []string{
 	"list_metric_labels",
 	"list_metric_series",
 	"list_log_fields",
-	"list_trace_field_values",
+	"list_trace_fields",
 	"query_data_source",
 }
 
