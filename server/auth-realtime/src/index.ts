@@ -254,16 +254,17 @@ async function shutdown() {
 		})
 	})
 
+	// an open editor keeps its socket, and the http server closes only once
+	// every socket has. A document that finishes loading for one during
+	// destroy would never unload, so the sockets go first.
+	for (const client of webSocketServer.clients) {
+		client.terminate()
+	}
+
 	// destroy unloads a document whose last store failed without storing
 	// it when clients are still on it, so those are tried first.
 	await retryFailedStores()
 	await hocuspocus.destroy()
-
-	// the http server closes only once every socket has, and an open
-	// editor keeps its socket.
-	for (const client of webSocketServer.clients) {
-		client.terminate()
-	}
 
 	await httpClosed
 

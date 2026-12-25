@@ -919,11 +919,14 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 		// flushDocument runs the document's pending store now and resolves
 		// once core has it, or rejects with what the store failed on. A
 		// document that is not open, or has nothing pending, is left
-		// alone: only a persist this call triggered or found in flight is
-		// awaited, so an old failure cannot block a later caller.
+		// alone. One whose last store failed is stored again, so an old
+		// failure cannot block a later caller.
 		flushDocument: async (
 			server: FlushableServer,
 			documentName: string,
+			retryFailedStore: (
+				documentName: string,
+			) => Promise<void>,
 		): Promise<void> => {
 			if (!server.documents.get(documentName)) {
 				return
@@ -936,7 +939,11 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 				// mutex, after any persist already in flight.
 				await server.debouncer.executeNow(id)
 			} else if (!server.debouncer.isCurrentlyExecuting(id)) {
-				return
+				if (!unsavedDocuments.has(documentName)) {
+					return
+				}
+
+				await retryFailedStore(documentName)
 			}
 
 			await lastPersist.get(documentName)
@@ -996,43 +1003,43 @@ export function createHocuspocus(deps: DocumentHookDeps): HocuspocusServer {
 				: Promise.resolve(),
 	})
 
+	const retryFailedStore = async (documentName: string) => {
+		const document = instance.documents.get(documentName)
+		const payload = instance.failedStores.get(documentName)
+
+		// a store that is still running would only make another one wait
+		// behind it.
+		if (
+			!document ||
+			!payload ||
+			instance.debouncer.isCurrentlyExecuting(
+				`onStoreDocument-${documentName}`,
+			)
+		) {
+			return
+		}
+
+		await instance.storeDocumentHooks(
+			document,
+			{ ...payload, document },
+			true,
+		)
+
+		// hocuspocus does not unload a document that core refused. This
+		// keeps one that is open or unsaved.
+		await instance.unloadDocument(document)
+	}
+
 	return {
 		instance,
 		flushDocument: (documentName) =>
-			flushDocument(instance, documentName),
+			flushDocument(instance, documentName, retryFailedStore),
 		// hocuspocus's own retryFailedStores skips a document that still
 		// has clients, and also retries what core refused.
 		retryFailedStores: async () => {
-			const retry = async (documentName: string) => {
-				const document =
-					instance.documents.get(documentName)
-				const payload =
-					instance.failedStores.get(documentName)
-
-				// a store that is still running would only make
-				// another one wait behind it.
-				if (
-					!document ||
-					!payload ||
-					instance.debouncer.isCurrentlyExecuting(
-						`onStoreDocument-${documentName}`,
-					)
-				) {
-					return
-				}
-
-				await instance.storeDocumentHooks(
-					document,
-					{ ...payload, document },
-					true,
-				)
-
-				// hocuspocus does not unload a document that core
-				// refused. This keeps one that is open or unsaved.
-				await instance.unloadDocument(document)
-			}
-
-			await Promise.all(Array.from(unsavedDocuments, retry))
+			await Promise.all(
+				Array.from(unsavedDocuments, retryFailedStore),
+			)
 		},
 		resetConnections: (documentName) => {
 			recordBranchSweep(documentName)

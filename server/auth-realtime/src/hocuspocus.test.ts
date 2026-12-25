@@ -2327,6 +2327,9 @@ describe("createDocumentHooks", () => {
 					},
 				},
 				executeNow,
+				retryFailedStore: async () => {
+					await executeNow()
+				},
 			}
 		}
 
@@ -2335,12 +2338,17 @@ describe("createDocumentHooks", () => {
 		}) => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
-			const { server, executeNow } = stubServer(
-				hooks,
-				seededDocument("Runbook"),
-				"pending",
+			const { server, executeNow, retryFailedStore } =
+				stubServer(
+					hooks,
+					seededDocument("Runbook"),
+					"pending",
+				)
+			await hooks.flushDocument(
+				server,
+				"doc1-branch1",
+				retryFailedStore,
 			)
-			await hooks.flushDocument(server, "doc1-branch1")
 
 			expect(executeNow).toHaveBeenCalledWith(
 				"onStoreDocument-doc1-branch1",
@@ -2356,12 +2364,13 @@ describe("createDocumentHooks", () => {
 		}) => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
-			const { server, executeNow } = stubServer(
-				hooks,
-				null,
-				"pending",
+			const { server, executeNow, retryFailedStore } =
+				stubServer(hooks, null, "pending")
+			await hooks.flushDocument(
+				server,
+				"doc1-branch1",
+				retryFailedStore,
 			)
-			await hooks.flushDocument(server, "doc1-branch1")
 
 			expect(executeNow).toHaveBeenCalledTimes(0)
 			expect(core.storeBranchContent).toHaveBeenCalledTimes(0)
@@ -2372,12 +2381,13 @@ describe("createDocumentHooks", () => {
 		}) => {
 			const core = stubCore()
 			const hooks = hooksWith(core)
-			const { server, executeNow } = stubServer(
-				hooks,
-				seededDocument(),
-				"idle",
+			const { server, executeNow, retryFailedStore } =
+				stubServer(hooks, seededDocument(), "idle")
+			await hooks.flushDocument(
+				server,
+				"doc1-branch1",
+				retryFailedStore,
 			)
-			await hooks.flushDocument(server, "doc1-branch1")
 
 			expect(executeNow).toHaveBeenCalledTimes(0)
 			expect(core.storeBranchContent).toHaveBeenCalledTimes(0)
@@ -2394,14 +2404,18 @@ describe("createDocumentHooks", () => {
 			)
 			const hooks = hooksWith(core)
 			const document = seededDocument()
-			const { server } = stubServer(
+			const { server, retryFailedStore } = stubServer(
 				hooks,
 				document,
 				"pending",
 			)
 
 			await expect(
-				hooks.flushDocument(server, "doc1-branch1"),
+				hooks.flushDocument(
+					server,
+					"doc1-branch1",
+					retryFailedStore,
+				),
 			).rejects.toThrow("core unreachable")
 			expect(
 				document.broadcastStateless,
@@ -2425,11 +2439,8 @@ describe("createDocumentHooks", () => {
 			)
 			const hooks = hooksWith(core)
 			const document = seededDocument()
-			const { server, executeNow } = stubServer(
-				hooks,
-				document,
-				"running",
-			)
+			const { server, executeNow, retryFailedStore } =
+				stubServer(hooks, document, "running")
 			const inFlight = hooks.onStoreDocument({
 				documentName: "doc1-branch1",
 				document,
@@ -2437,7 +2448,11 @@ describe("createDocumentHooks", () => {
 
 			let flushed = false
 			const flush = hooks
-				.flushDocument(server, "doc1-branch1")
+				.flushDocument(
+					server,
+					"doc1-branch1",
+					retryFailedStore,
+				)
 				.then(() => {
 					flushed = true
 				})
@@ -2468,10 +2483,18 @@ describe("createDocumentHooks", () => {
 					document,
 				}),
 			).rejects.toThrow("core unreachable")
-			const { server } = stubServer(hooks, document, "idle")
+			const { server, retryFailedStore } = stubServer(
+				hooks,
+				document,
+				"idle",
+			)
 
 			await expect(
-				hooks.flushDocument(server, "doc1-branch1"),
+				hooks.flushDocument(
+					server,
+					"doc1-branch1",
+					retryFailedStore,
+				),
 			).resolves.toBeUndefined()
 		})
 	})
@@ -3022,6 +3045,61 @@ describe("createHocuspocus", () => {
 
 		expect(core.storeBranchContent).toHaveBeenCalledTimes(1)
 	})
+
+	it("stores a document whose last store failed when it is flushed", async ({
+		expect,
+	}) => {
+		const core = stubCore()
+		core.storeBranchContent.mockRejectedValue(
+			new Error("core unreachable"),
+		)
+		const { instance, flushDocument } = createHocuspocus({
+			auth: stubAuth(),
+			core,
+			log: stubLog(),
+		})
+
+		const connection =
+			await instance.openDirectConnection("doc1-branch1")
+		await connection.disconnect()
+		core.storeBranchContent.mockReset()
+		core.storeBranchContent.mockResolvedValue(undefined)
+		await flushDocument("doc1-branch1")
+
+		expect(core.storeBranchContent).toHaveBeenCalledTimes(1)
+	})
+
+	it.for([
+		{
+			name: "core is still unreachable",
+			failure: new Error("core still unreachable"),
+		},
+		{ name: "core refuses the content", failure: coreFailure(403) },
+	])(
+		"rejects a flush that retries a failed store while $name",
+		async ({ failure }, { expect }) => {
+			const core = stubCore()
+			core.storeBranchContent.mockRejectedValue(
+				new Error("core unreachable"),
+			)
+			const { instance, flushDocument } = createHocuspocus({
+				auth: stubAuth(),
+				core,
+				log: stubLog(),
+			})
+
+			const connection =
+				await instance.openDirectConnection(
+					"doc1-branch1",
+				)
+			await connection.disconnect()
+			core.storeBranchContent.mockRejectedValue(failure)
+
+			await expect(
+				flushDocument("doc1-branch1"),
+			).rejects.toBe(failure)
+		},
+	)
 
 	it("shuts down while a store still fails", async ({ expect }) => {
 		const core = stubCore()
