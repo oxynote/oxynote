@@ -804,9 +804,11 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 			// it an ordinary write. A window with no change at all,
 			// such as a core batch whose operations all failed, takes
 			// the permission of the connection that stores it.
+			const systemOnly = documentSystemOnly.get(
+				data.documentName,
+			)
 			const system =
-				documentSystemOnly.get(data.documentName) ??
-				isSystemContext(data.lastContext)
+				systemOnly ?? isSystemContext(data.lastContext)
 
 			documentSystemOnly.delete(data.documentName)
 
@@ -887,6 +889,19 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 					)
 				} else {
 					unsavedDocuments.add(data.documentName)
+
+					// the next persist carries these changes too,
+					// so a user's edit keeps it an ordinary write.
+					if (systemOnly !== undefined) {
+						documentSystemOnly.set(
+							data.documentName,
+							systemOnly &&
+								(documentSystemOnly.get(
+									data.documentName,
+								) ??
+									true),
+						)
+					}
 				}
 
 				data.document.broadcastStateless(
@@ -988,29 +1003,36 @@ export function createHocuspocus(deps: DocumentHookDeps): HocuspocusServer {
 		// hocuspocus's own retryFailedStores skips a document that still
 		// has clients, and also retries what core refused.
 		retryFailedStores: async () => {
-			const stores: Promise<unknown>[] = []
-
-			for (const documentName of unsavedDocuments) {
+			const retry = async (documentName: string) => {
 				const document =
 					instance.documents.get(documentName)
 				const payload =
 					instance.failedStores.get(documentName)
 
-				if (document && payload) {
-					stores.push(
-						instance.storeDocumentHooks(
-							document,
-							{
-								...payload,
-								document,
-							},
-							true,
-						),
+				// a store that is still running would only make
+				// another one wait behind it.
+				if (
+					!document ||
+					!payload ||
+					instance.debouncer.isCurrentlyExecuting(
+						`onStoreDocument-${documentName}`,
 					)
+				) {
+					return
 				}
+
+				await instance.storeDocumentHooks(
+					document,
+					{ ...payload, document },
+					true,
+				)
+
+				// hocuspocus does not unload a document that core
+				// refused. This keeps one that is open or unsaved.
+				await instance.unloadDocument(document)
 			}
 
-			await Promise.all(stores)
+			await Promise.all(Array.from(unsavedDocuments, retry))
 		},
 		resetConnections: (documentName) => {
 			recordBranchSweep(documentName)

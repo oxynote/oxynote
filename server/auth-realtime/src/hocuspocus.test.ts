@@ -2115,6 +2115,69 @@ describe("createDocumentHooks", () => {
 			).toBe(false)
 		})
 
+		it.for([
+			{
+				name: "a user's edit",
+				failed: { session: SESSION },
+				later: undefined,
+				expected: false,
+			},
+			{
+				name: "a user's edit that core changed since",
+				failed: { session: SESSION },
+				later: { system: true },
+				expected: false,
+			},
+			{
+				name: "core's change",
+				failed: { system: true },
+				later: undefined,
+				expected: true,
+			},
+			{
+				name: "core's change that a user edited since",
+				failed: { system: true },
+				later: { session: SESSION },
+				expected: false,
+			},
+		])(
+			"retries $name with the right permission",
+			async ({ failed, later, expected }, { expect }) => {
+				const core = stubCore()
+				core.storeBranchContent.mockRejectedValueOnce(
+					new Error("core unreachable"),
+				)
+				const hooks = hooksWith(core)
+				const store = {
+					documentName: "doc1-branch1",
+					document: seededDocument(),
+					lastContext: { system: true },
+				}
+
+				await hooks.onChange({
+					context: failed,
+					documentName: "doc1-branch1",
+				})
+				await expect(
+					hooks.onStoreDocument(store),
+				).rejects.toThrow("core unreachable")
+
+				if (later) {
+					await hooks.onChange({
+						context: later,
+						documentName: "doc1-branch1",
+					})
+				}
+
+				await hooks.onStoreDocument(store)
+
+				expect(
+					core.storeBranchContent.mock
+						.calls[1]?.[2].system,
+				).toBe(expected)
+			},
+		)
+
 		// rethrowing is what makes hocuspocus keep the document, and its
 		// unsaved changes, in memory
 		it("warns the connected editors and rethrows when the persist fails", async ({
@@ -2905,6 +2968,59 @@ describe("createHocuspocus", () => {
 		await retryFailedStores()
 
 		expect(core.storeBranchContent).toHaveBeenCalledTimes(0)
+	})
+
+	it("unloads a document when core refuses its retry", async ({
+		expect,
+	}) => {
+		const core = stubCore()
+		core.storeBranchContent.mockRejectedValue(
+			new Error("core unreachable"),
+		)
+		const { instance, retryFailedStores } = createHocuspocus({
+			auth: stubAuth(),
+			core,
+			log: stubLog(),
+		})
+
+		const connection =
+			await instance.openDirectConnection("doc1-branch1")
+		await connection.disconnect()
+
+		expect(instance.documents.has("doc1-branch1")).toBe(true)
+
+		core.storeBranchContent.mockRejectedValue(coreFailure(403))
+		await retryFailedStores()
+
+		expect(instance.documents.has("doc1-branch1")).toBe(false)
+	})
+
+	it("does not retry a document whose store is still running", async ({
+		expect,
+	}) => {
+		const core = stubCore()
+		core.storeBranchContent.mockRejectedValue(
+			new Error("core unreachable"),
+		)
+		const { instance, retryFailedStores } = createHocuspocus({
+			auth: stubAuth(),
+			core,
+			log: stubLog(),
+		})
+
+		const connection =
+			await instance.openDirectConnection("doc1-branch1")
+		await connection.disconnect()
+
+		const store = Promise.withResolvers<undefined>()
+		core.storeBranchContent.mockReset()
+		core.storeBranchContent.mockReturnValue(store.promise)
+		const running = retryFailedStores()
+		const skipped = retryFailedStores()
+		store.resolve(undefined)
+		await Promise.all([running, skipped])
+
+		expect(core.storeBranchContent).toHaveBeenCalledTimes(1)
 	})
 
 	it("shuts down while a store still fails", async ({ expect }) => {
