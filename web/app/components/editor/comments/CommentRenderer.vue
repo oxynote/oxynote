@@ -1139,7 +1139,10 @@ async function saveEdit() {
 		return
 	}
 
-	endEdit()
+	// the reader may have cancelled and started another edit meanwhile
+	if (editTarget.value === target) {
+		endEdit()
+	}
 }
 
 async function deleteSelectedComment() {

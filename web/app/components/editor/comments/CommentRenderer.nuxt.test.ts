@@ -952,6 +952,38 @@ describe("<CommentRenderer>", { concurrent: false }, () => {
 		expect.soft(wrapper.text()).toContain("looks good")
 	})
 
+	it("keeps a later edit open when an earlier save finishes", async ({
+		expect,
+	}) => {
+		const wrapper = await openThread([myReply()])
+		const answer = Promise.withResolvers<unknown>()
+		mockEndpoint(
+			"PUT",
+			`/api/documents/${DOCUMENT_ID}/comments/${COMMENT_ID}`,
+			() => answer.promise,
+		)
+		// saving refetches the thread list
+		mockEndpoint("GET", `/api/documents/${DOCUMENT_ID}/comments`, () => [
+			serverComment({ replies: [myReply()] }),
+		])
+		await startEditing(wrapper, 0)
+		editField(wrapper).commands.setContent(commentBody("changed"))
+		await popoverButton(
+			wrapper,
+			t("editor.comment-thread.edit-button"),
+		).trigger("click")
+		await popoverButton(
+			wrapper,
+			t("editor.comment-thread.cancel-button"),
+		).trigger("click")
+		await startEditing(wrapper, 1)
+
+		answer.resolve(serverComment())
+		await settleMutations()
+
+		expect(editField(wrapper).getText()).toBe("agreed")
+	})
+
 	it("ends the edit on Cancel and keeps the comment", async ({ expect }) => {
 		const wrapper = await openThread()
 		await startEditing(wrapper, 0)
