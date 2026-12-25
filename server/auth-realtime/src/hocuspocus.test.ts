@@ -2178,72 +2178,100 @@ describe("createDocumentHooks", () => {
 			},
 		)
 
-		it("credits everyone when a retry saves a failed window", async ({
-			expect,
-		}) => {
-			const core = stubCore()
-			core.storeBranchContent.mockRejectedValueOnce(
-				new Error("core unreachable"),
-			)
-			const hooks = hooksWith(core)
-			const doc = seededDocument()
-			await hooks.afterLoadDocument({ document: doc })
-			const store = {
-				documentName: "doc1-branch1",
-				document: doc,
-			}
-			const change = (
-				userId: string,
-				apply?: (client: Y.Doc) => void,
-			) =>
-				hooks.onChange({
-					context: {
-						session: {
-							...SESSION,
-							user: {
-								...SESSION.user,
-								id: userId,
+		it.for([
+			{ name: "while the store runs", whileRunning: true },
+			{ name: "after the store failed", whileRunning: false },
+		])(
+			"credits everyone on a retry with a change $name",
+			async ({ whileRunning }, { expect }) => {
+				const core = stubCore()
+				const failing =
+					Promise.withResolvers<undefined>()
+				core.storeBranchContent.mockReturnValueOnce(
+					failing.promise,
+				)
+				const hooks = hooksWith(core)
+				const doc = seededDocument()
+				await hooks.afterLoadDocument({ document: doc })
+				const store = {
+					documentName: "doc1-branch1",
+					document: doc,
+					lastContext: { system: true },
+				}
+				const change = (
+					userId: string,
+					apply?: (client: Y.Doc) => void,
+				) =>
+					hooks.onChange({
+						context: {
+							session: {
+								...SESSION,
+								user: {
+									...SESSION.user,
+									id: userId,
+								},
 							},
 						},
-					},
-					documentName: "doc1-branch1",
-					transactionOrigin:
-						apply &&
-						applyRemote(doc, apply),
+						documentName: "doc1-branch1",
+						transactionOrigin:
+							apply &&
+							applyRemote(doc, apply),
+					})
+				const rename = (client: Y.Doc) => {
+					titleText(client).insert(0, "New ")
+				}
+
+				await change("user-1")
+				await change("user-2", rename)
+				await change("user-2", (client) => {
+					client.getText("icon").insert(0, "new")
 				})
-			const rename = (client: Y.Doc) => {
-				titleText(client).insert(0, "New ")
-			}
 
-			await change("user-1")
-			await change("user-2", rename)
-			await change("user-2", (client) => {
-				client.getText("icon").insert(0, "new")
-			})
-			await expect(
-				hooks.onStoreDocument(store),
-			).rejects.toThrow("core unreachable")
-			await change("user-1", rename)
-			await hooks.onStoreDocument(store)
-			await hooks.onStoreDocument(store)
+				const failed = hooks.onStoreDocument(store)
+				if (whileRunning) {
+					await change("user-1", rename)
+				}
 
-			const user = (userId: string) => ({
-				userId,
-				kind: "user",
-				clientId: null,
-			})
-			const retry = core.storeBranchContent.mock.calls[1]?.[2]
-			expect(retry?.authors).toEqual(["user-2", "user-1"])
-			expect(retry?.editors).toEqual([user("user-1")])
-			expect(retry?.renamer).toEqual(user("user-1"))
-			expect(retry?.iconChanger).toEqual(user("user-2"))
-			// a saved window is not credited again.
-			const next = core.storeBranchContent.mock.calls[2]?.[2]
-			expect(next?.authors).toEqual([])
-			expect(next?.editors).toEqual([])
-			expect(next?.renamer).toBeNull()
-			expect(next?.iconChanger).toBeNull()
-		})
+				failing.reject(new Error("core unreachable"))
+				await expect(failed).rejects.toThrow(
+					"core unreachable",
+				)
+
+				if (!whileRunning) {
+					await change("user-1", rename)
+				}
+
+				await hooks.onStoreDocument(store)
+				await hooks.onStoreDocument(store)
+
+				const user = (userId: string) => ({
+					userId,
+					kind: "user",
+					clientId: null,
+				})
+				const retry =
+					core.storeBranchContent.mock
+						.calls[1]?.[2]
+				expect(retry?.authors).toEqual([
+					"user-2",
+					"user-1",
+				])
+				expect(retry?.editors).toEqual([user("user-1")])
+				expect(retry?.renamer).toEqual(user("user-1"))
+				expect(retry?.iconChanger).toEqual(
+					user("user-2"),
+				)
+				expect(retry?.system).toBe(false)
+				// a saved window is not credited again.
+				const next =
+					core.storeBranchContent.mock
+						.calls[2]?.[2]
+				expect(next?.authors).toEqual([])
+				expect(next?.editors).toEqual([])
+				expect(next?.renamer).toBeNull()
+				expect(next?.iconChanger).toBeNull()
+			},
+		)
 
 		// rethrowing is what makes hocuspocus keep the document, and its
 		// unsaved changes, in memory
