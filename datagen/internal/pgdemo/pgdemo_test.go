@@ -70,6 +70,7 @@ func TestMain(m *testing.M) {
 	container, err := gnomock.Start(pgDocker.Preset(
 		pgDocker.WithUser(_pgUser, _pgPass),
 		pgDocker.WithDatabase(_testDB),
+		pgDocker.WithVersion("18.7-alpine"),
 	))
 	if err != nil {
 		panic("cannot set up postgres: " + err.Error())

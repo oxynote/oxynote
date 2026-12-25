@@ -139,7 +139,7 @@ func Test_Importer_Fill(t *testing.T) {
 			}
 
 			if c.FlushResp != nil {
-				mt.RegisterResponder(http.MethodGet, _flushURL, c.FlushResp)
+				mt.RegisterResponder(http.MethodPost, _flushURL, c.FlushResp)
 			}
 
 			i := NewImporter(slog.New(slog.DiscardHandler), client, _testURL)

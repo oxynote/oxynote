@@ -372,6 +372,10 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 	// reaches the caller that needed the content stored.
 	const lastPersist = new Map<string, Promise<void>>()
 
+	// the open documents whose last persist failed in a way that a later
+	// one may not. Core refusing the content is not one of them.
+	const unsavedDocuments = new Set<string>()
+
 	// a close only reaches a connection that is already on its document.
 	// A handshake still running is not, and it would attach with the
 	// session and role it read before the sweep. So the sweeps of each
@@ -411,7 +415,65 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 		)
 	}
 
+	// restoreWindow puts back what a failed persist drained, together with
+	// what changed since. The newest author, renamer and icon changer win,
+	// and one user's edit keeps the next persist an ordinary write.
+	function restoreWindow(
+		documentName: string,
+		failed: {
+			authors: string[]
+			editors: Map<string, Editor>
+			renamer: Editor | null
+			iconChanger: Editor | null
+			systemOnly: boolean | undefined
+		},
+	): void {
+		const authors = documentAuthors.get(documentName) ?? new Set()
+		documentAuthors.set(
+			documentName,
+			new Set([
+				...failed.authors.filter(
+					(id) => !authors.has(id),
+				),
+				...authors,
+			]),
+		)
+
+		documentEditors.set(
+			documentName,
+			new Map([
+				...failed.editors,
+				...(documentEditors.get(documentName) ?? []),
+			]),
+		)
+
+		if (failed.renamer && !documentRenamers.has(documentName)) {
+			documentRenamers.set(documentName, failed.renamer)
+		}
+
+		if (
+			failed.iconChanger &&
+			!documentIconChangers.has(documentName)
+		) {
+			documentIconChangers.set(
+				documentName,
+				failed.iconChanger,
+			)
+		}
+
+		if (failed.systemOnly !== undefined) {
+			documentSystemOnly.set(
+				documentName,
+				failed.systemOnly &&
+					(documentSystemOnly.get(documentName) ??
+						true),
+			)
+		}
+	}
+
 	return {
+		unsavedDocuments,
+
 		recordUserSweep: (userId: string): void => {
 			sweeps += 1
 			lastUserSweep.set(userId, sweeps)
@@ -776,11 +838,9 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 			)
 			documentAuthors.delete(data.documentName)
 
-			const editors = Array.from(
-				documentEditors
-					.get(data.documentName)
-					?.values() ?? [],
-			)
+			const editors =
+				documentEditors.get(data.documentName) ??
+				new Map<string, Editor>()
 			documentEditors.delete(data.documentName)
 
 			const renamer =
@@ -798,9 +858,11 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 			// it an ordinary write. A window with no change at all,
 			// such as a core batch whose operations all failed, takes
 			// the permission of the connection that stores it.
+			const systemOnly = documentSystemOnly.get(
+				data.documentName,
+			)
 			const system =
-				documentSystemOnly.get(data.documentName) ??
-				isSystemContext(data.lastContext)
+				systemOnly ?? isSystemContext(data.lastContext)
 
 			documentSystemOnly.delete(data.documentName)
 
@@ -819,7 +881,7 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 						"content",
 					) as unknown,
 					authors,
-					editors,
+					editors: Array.from(editors.values()),
 					renamer,
 					iconChanger,
 					rawContent: encodeState(data.document),
@@ -845,7 +907,12 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 
 			try {
 				await persist
+				unsavedDocuments.delete(data.documentName)
 			} catch (err) {
+				const status = isAxiosError(err)
+					? err.response?.status
+					: undefined
+
 				// core answers 404 once the branch is gone, and lists no
 				// branches once the document is gone. Either way nothing
 				// can store it again, so the store stops without an
@@ -853,13 +920,39 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 				// keeping it for a client that reconnects.
 				if (
 					err instanceof DocumentGoneError ||
-					(isAxiosError(err) &&
-						err.response?.status === 404)
+					status === 404
 				) {
+					unsavedDocuments.delete(
+						data.documentName,
+					)
 					return
 				}
 
-				Sentry.captureException(err)
+				// a retry that fails again is not reported again.
+				if (!unsavedDocuments.has(data.documentName)) {
+					Sentry.captureException(err)
+				}
+
+				if (
+					status !== undefined &&
+					status >= 400 &&
+					status < 500
+				) {
+					unsavedDocuments.delete(
+						data.documentName,
+					)
+				} else {
+					unsavedDocuments.add(data.documentName)
+
+					// the next persist carries these changes too.
+					restoreWindow(data.documentName, {
+						authors,
+						editors,
+						renamer,
+						iconChanger,
+						systemOnly,
+					})
+				}
 
 				data.document.broadcastStateless(
 					JSON.stringify({
@@ -876,11 +969,14 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 		// flushDocument runs the document's pending store now and resolves
 		// once core has it, or rejects with what the store failed on. A
 		// document that is not open, or has nothing pending, is left
-		// alone: only a persist this call triggered or found in flight is
-		// awaited, so an old failure cannot block a later caller.
+		// alone. One whose last store failed is stored again, so an old
+		// failure cannot block a later caller.
 		flushDocument: async (
 			server: FlushableServer,
 			documentName: string,
+			retryFailedStore: (
+				documentName: string,
+			) => Promise<void>,
 		): Promise<void> => {
 			if (!server.documents.get(documentName)) {
 				return
@@ -893,7 +989,11 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 				// mutex, after any persist already in flight.
 				await server.debouncer.executeNow(id)
 			} else if (!server.debouncer.isCurrentlyExecuting(id)) {
-				return
+				if (!unsavedDocuments.has(documentName)) {
+					return
+				}
+
+				await retryFailedStore(documentName)
 			}
 
 			await lastPersist.get(documentName)
@@ -904,6 +1004,7 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 interface HocuspocusServer {
 	instance: Hocuspocus
 	flushDocument: (documentName: string) => Promise<void>
+	retryFailedStores: () => Promise<void>
 	resetConnections: (documentName: string) => void
 	closeDocumentConnections: (documentId: string) => void
 	closeUserConnections: (userId: string) => void
@@ -913,6 +1014,7 @@ export function createHocuspocus(deps: DocumentHookDeps): HocuspocusServer {
 	const { log } = deps
 	const {
 		flushDocument,
+		unsavedDocuments,
 		recordUserSweep,
 		recordDocumentSweep,
 		recordBranchSweep,
@@ -941,12 +1043,54 @@ export function createHocuspocus(deps: DocumentHookDeps): HocuspocusServer {
 		// the same way.
 		maxPendingDocuments: 1_000,
 		...withLoggedHookErrors(hooks, log),
+		// hocuspocus unloads a document when its last client leaves, even
+		// if its last store failed. Throwing here keeps it for a retry. On
+		// shutdown nothing would retry it, so it may unload.
+		beforeUnloadDocument: ({ instance, documentName }) =>
+			unsavedDocuments.has(documentName) &&
+			!instance.isShuttingDown
+				? Promise.reject(new LoggedError())
+				: Promise.resolve(),
 	})
+
+	const retryFailedStore = async (documentName: string) => {
+		const document = instance.documents.get(documentName)
+		const payload = instance.failedStores.get(documentName)
+
+		// a store that is still running would only make another one wait
+		// behind it.
+		if (
+			!document ||
+			!payload ||
+			instance.debouncer.isCurrentlyExecuting(
+				`onStoreDocument-${documentName}`,
+			)
+		) {
+			return
+		}
+
+		await instance.storeDocumentHooks(
+			document,
+			{ ...payload, document },
+			true,
+		)
+
+		// hocuspocus does not unload a document that core refused. This
+		// keeps one that is open or unsaved.
+		await instance.unloadDocument(document)
+	}
 
 	return {
 		instance,
 		flushDocument: (documentName) =>
-			flushDocument(instance, documentName),
+			flushDocument(instance, documentName, retryFailedStore),
+		// hocuspocus's own retryFailedStores skips a document that still
+		// has clients, and also retries what core refused.
+		retryFailedStores: async () => {
+			await Promise.all(
+				Array.from(unsavedDocuments, retryFailedStore),
+			)
+		},
 		resetConnections: (documentName) => {
 			recordBranchSweep(documentName)
 			resetConnections(instance, documentName)

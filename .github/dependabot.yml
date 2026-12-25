@@ -28,10 +28,6 @@ updates:
       # both support it.
       - dependency-name: "typescript"
         versions: [">=7.0.0"]
-      # @electron-forge/plugin-fuses peers @electron/fuses ^1.0.0; no forge
-      # release supports 2.x yet.
-      - dependency-name: "@electron/fuses"
-        versions: [">=2.0.0"]
       # @vee-validate/zod peers zod ^3.24.0 and has no v4 release.
       - dependency-name: "zod"
         versions: [">=4.0.0"]
@@ -276,6 +272,11 @@ updates:
       # time a current release appears.
       - dependency-name: "node"
         versions: [">=25.0.0"]
+      # the prod image pins exact alpine packages, node among them, and
+      # each alpine branch has its own versions. So a new branch is moved to
+      # by hand, together with those pins.
+      - dependency-name: "alpine"
+        update-types: ["version-update:semver-minor"]
     groups:
       breaking:
         patterns:
@@ -311,7 +312,8 @@ updates:
         update-types: ["version-update:semver-major"]
       # the e2e backup test runs a fixed old release, the last one before
       # the backup commands existed. The other uses are local tags.
-      - dependency-name: "ghcr.io/oxynote/oxynote"
+      # dependabot drops the registry from an image's name.
+      - dependency-name: "oxynote/oxynote"
       # Tempo 3 does not find spans sent with a start in the past, so the
       # demo traces datagen backfills would not show. Its demo config also
       # uses keys only 2.x knows.
