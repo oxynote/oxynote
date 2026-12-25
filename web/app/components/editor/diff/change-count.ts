@@ -141,8 +141,7 @@ export function collectAttributeChanges(node: PMNode): AttributeChange[] {
 		return []
 	}
 
-	const oldAttrs = oldNode.attrs ?? {}
-	const oldUnits = attributeUnits(node.type.name, oldAttrs)
+	const oldUnits = attributeUnits(node.type.name, oldNode.attrs ?? {})
 	const newUnits = attributeUnits(node.type.name, node.attrs)
 	const names = new Set([...oldUnits.keys(), ...newUnits.keys()])
 	const changes: AttributeChange[] = []
@@ -150,19 +149,6 @@ export function collectAttributeChanges(node: PMNode): AttributeChange[] {
 	for (const name of names) {
 		const oldValue = oldUnits.get(name)
 		const newValue = newUnits.get(name)
-		if (
-			isEquivalentDefaultLegend(
-				node.type.name,
-				name,
-				oldValue,
-				newValue,
-				oldAttrs.queries,
-				node.attrs.queries,
-			)
-		) {
-			continue
-		}
-
 		if (jsonStableStringify(oldValue) !== jsonStableStringify(newValue)) {
 			changes.push({ name: name, oldValue: oldValue, newValue: newValue })
 		}
@@ -171,32 +157,6 @@ export function collectAttributeChanges(node: PMNode): AttributeChange[] {
 	return changes
 }
 
-// treat missing, null (already omitted by addItemUnits), and "" as equal
-// legendFormat values when the query row exists on both sides.
-function isEquivalentDefaultLegend(
-	typeName: string,
-	name: string,
-	oldValue: unknown,
-	newValue: unknown,
-	oldQueries: unknown,
-	newQueries: unknown,
-): boolean {
-	if (typeName !== METRIC_BLOCK_NAME) {
-		return false
-	}
-
-	const match = /^queries\.(\d+)\.legendFormat$/.exec(name)
-	if (!match || !Array.isArray(oldQueries) || !Array.isArray(newQueries)) {
-		return false
-	}
-
-	const index = Number(match[1])
-	if (index >= oldQueries.length || index >= newQueries.length) {
-		return false
-	}
-
-	return (oldValue ?? "") === "" && (newValue ?? "") === ""
-}
 // the text a card shows for an attribute value
 export function displayValue(value: unknown): string {
 	if (typeof value === "string") {

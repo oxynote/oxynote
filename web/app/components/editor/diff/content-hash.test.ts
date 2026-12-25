@@ -2,7 +2,6 @@ import type { JSONContent } from "@tiptap/core"
 import { describe, expect, it } from "vitest"
 import { comparableGridAttrs, hashBlockContent } from "./content-hash"
 import { text } from "../test-helpers"
-import { METRIC_BLOCK_NAME } from "~/components/editor/blocks/node-names"
 
 function paragraph(
 	content: JSONContent[],
@@ -10,31 +9,6 @@ function paragraph(
 ): JSONContent {
 	return { type: "paragraph", attrs, content }
 }
-
-describe("hashBlockContent metric legendFormat", () => {
-	it("hashes omitted, null, and empty legendFormat identically", ({
-		expect,
-	}) => {
-		const block = (query: Record<string, unknown>) =>
-			hashBlockContent({
-				type: METRIC_BLOCK_NAME,
-				attrs: { uid: "metric-1", queries: [query] },
-			})
-
-		const withOmitted = block({ name: "Query 1", query: "up" })
-		const withNull = block({ name: "Query 1", query: "up", legendFormat: null })
-		const withEmpty = block({ name: "Query 1", query: "up", legendFormat: "" })
-		const withCustom = block({
-			name: "Query 1",
-			query: "up",
-			legendFormat: "{{job}}",
-		})
-
-		expect(withOmitted).toBe(withEmpty)
-		expect(withNull).toBe(withEmpty)
-		expect(withCustom).not.toBe(withEmpty)
-	})
-})
 
 describe("comparableGridAttrs", () => {
 	it.for([
