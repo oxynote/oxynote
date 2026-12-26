@@ -41,8 +41,9 @@ function okResult(
 		labels: Record<string, string>
 		metrics: [number, number | null][]
 	}[],
+	step?: number,
 ): GenericQueryResult {
-	return { status: GenericQueryResultStatus.Ok, data }
+	return { status: GenericQueryResultStatus.Ok, data, step }
 }
 
 function queryItem(
@@ -259,6 +260,84 @@ describe("mergeVisualizationResults", () => {
 				],
 			},
 		])
+	})
+
+	it.for<{
+		name: string
+		type: GenericQueryChartType
+		metrics: [number, number | null][]
+		step?: number
+		expected: [Date, number | null][]
+	}>([
+		{
+			name: "breaks the line with a null where two points are more than a step apart",
+			type: GenericQueryChartType.Line,
+			metrics: [
+				[1797831900, 1],
+				[1797832800, 2],
+				[1797834600, 3],
+			],
+			step: 900,
+			expected: [
+				[new Date(1797831900000), 1],
+				[new Date(1797832800000), 2],
+				[new Date(1797833700000), null],
+				[new Date(1797834600000), 3],
+			],
+		},
+		{
+			name: "keeps points exactly one step apart joined",
+			type: GenericQueryChartType.Line,
+			metrics: [
+				[1797831900, 1],
+				[1797832800, 2],
+				[1797833700, 3],
+			],
+			step: 900,
+			expected: [
+				[new Date(1797831900000), 1],
+				[new Date(1797832800000), 2],
+				[new Date(1797833700000), 3],
+			],
+		},
+		{
+			name: "leaves a gap in the line when the result has no step",
+			type: GenericQueryChartType.Line,
+			metrics: [
+				[1797831900, 1],
+				[1797832800, 2],
+				[1797834600, 3],
+			],
+			expected: [
+				[new Date(1797831900000), 1],
+				[new Date(1797832800000), 2],
+				[new Date(1797834600000), 3],
+			],
+		},
+		{
+			name: "adds no null to a bar chart with a gap",
+			type: GenericQueryChartType.Bar,
+			metrics: [
+				[1797831900, 1],
+				[1797832800, 2],
+				[1797834600, 3],
+			],
+			step: 900,
+			expected: [
+				[new Date(1797831900000), 1],
+				[new Date(1797832800000), 2],
+				[new Date(1797834600000), 3],
+			],
+		},
+	])("$name", ({ type, metrics, step, expected }, { expect }) => {
+		const merged = mergeVisualizationResults(
+			type,
+			[queryItem(okResult([{ labels: {}, metrics }], step))],
+			null,
+			orderedLabel,
+		)
+
+		expect(merged.data).toEqual([{ name: `auto-${type}`, data: expected }])
 	})
 
 	it("concatenates the series of every query into one data set", ({

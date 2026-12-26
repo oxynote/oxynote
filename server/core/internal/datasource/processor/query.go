@@ -112,6 +112,10 @@ type QueryResult struct {
 
 	// Data contains the series data.
 	Data []QueryResultSeries `json:"data,omitempty"`
+
+	// Step specifies the seconds between the points of a range query.
+	// It is zero when the source has no fixed step.
+	Step int64 `json:"step,omitempty"`
 }
 
 // HasData reports whether the result carries at least one usable point.

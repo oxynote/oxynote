@@ -249,7 +249,7 @@ func Test_Handler_QueryDataSource(t *testing.T) {
 			Target: _testGenericQueryTarget,
 			ID:     _testID.String(),
 			Checks: checks(
-				hasResp(http.StatusOK, `{"status":"ok","data":[{"labels":{"job":"a"},"metrics":[[1700000000,10]]}]}`),
+				hasResp(http.StatusOK, `{"status":"ok","data":[{"labels":{"job":"a"},"metrics":[[1700000000,10]]}],"step":900}`),
 				wasExecutorQueryCalled(1, 0, 0),
 				wasVariableManagerFetchTreeCalled(0),
 				wasDBFetchDataSourceCalled(1),

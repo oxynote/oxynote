@@ -231,10 +231,23 @@ const option = computed<ECOption>(() => {
 			// echarts pairs old and new points by name, or by index when they
 			// have none. Naming each by its time keeps a refresh that slides
 			// the window from morphing points through their neighbours' values.
-			data: s.data.map(([time, value]) => ({
-				name: String(time.getTime()),
-				value: [time, value],
-			})),
+			data: s.data.map(([time, value], index) => {
+				const res = {
+					name: String(time.getTime()),
+					value: [time, value],
+				}
+
+				// a point with no value on either side has no line to be part
+				// of, so it would draw nothing. A dot shows it instead.
+				const previousValue = s.data[index - 1]?.[1]
+				const nextValue = s.data[index + 1]?.[1]
+
+				if (value != null && previousValue == null && nextValue == null) {
+					return { ...res, symbol: "circle", symbolSize: 4 }
+				}
+
+				return res
+			}),
 			smooth: false,
 			symbol: "none",
 			lineStyle: {
