@@ -7,8 +7,7 @@ interface CapturedWsOptions {
 	autoClose?: boolean
 	autoReconnect?: {
 		retries: () => boolean
-		delay: number
-		onFailed: () => void
+		delay: (attempt: number) => number
 	}
 	onConnected?: (ws: unknown) => void
 	onDisconnected?: () => void
@@ -45,9 +44,7 @@ function arrange(opts?: {
 		state: opts?.storeState ?? null,
 	})
 
-	const wsFailFn = vi.fn()
 	const control = useWebSocketState({
-		wsFailFn,
 		authenticated: opts?.authenticated ?? true,
 	})
 
@@ -56,7 +53,7 @@ function arrange(opts?: {
 		throw new Error("the composable did not create a websocket")
 	}
 
-	return { control, open, close, wsFailFn, url: captured[0], ws: captured[1] }
+	return { control, open, close, url: captured[0], ws: captured[1] }
 }
 
 function makeStoreState() {
@@ -99,49 +96,27 @@ describe("useWebSocketState", { concurrent: false }, () => {
 	})
 
 	describe("autoReconnect", () => {
-		it("retries up to the limit while authenticated", ({ expect }) => {
-			const { ws } = arrange({ authenticated: true })
-			const results = Array.from({ length: 31 }, () =>
-				ws.autoReconnect?.retries(),
-			)
+		it.for([
+			{ name: "retries while authenticated", input: true, expected: true },
+			{
+				name: "does not retry when unauthenticated",
+				input: false,
+				expected: false,
+			},
+		])("$name", ({ input, expected }, { expect }) => {
+			const { ws } = arrange({ authenticated: input })
 
-			expect(results.slice(0, 30)).toEqual(
-				Array.from({ length: 30 }).fill(true),
-			)
-			expect(results[30]).toBe(false)
+			expect(ws.autoReconnect?.retries()).toBe(expected)
 		})
 
-		it("does not retry when unauthenticated", ({ expect }) => {
-			const { ws } = arrange({ authenticated: false })
+		it.for([
+			{ name: "the first retry", input: 1, expected: 2_500 },
+			{ name: "the last quick retry", input: 30, expected: 2_500 },
+			{ name: "every later retry", input: 31, expected: 30_000 },
+		])("waits $expected ms before $name", ({ input, expected }, { expect }) => {
+			const { ws } = arrange()
 
-			expect(ws.autoReconnect?.retries()).toBe(false)
-		})
-
-		it("resets the retry budget on a successful connection", ({ expect }) => {
-			const { ws } = arrange({ authenticated: true })
-
-			for (let i = 0; i < 30; i++) {
-				ws.autoReconnect?.retries()
-			}
-			expect(ws.autoReconnect?.retries()).toBe(false)
-
-			ws.onConnected?.({})
-
-			expect(ws.autoReconnect?.retries()).toBe(true)
-		})
-
-		it("reports the failure only while authenticated", ({ expect }) => {
-			const { ws, wsFailFn } = arrange({ authenticated: true })
-			ws.autoReconnect?.onFailed()
-
-			expect(wsFailFn).toHaveBeenCalledTimes(1)
-		})
-
-		it("swallows the failure when unauthenticated", ({ expect }) => {
-			const { ws, wsFailFn } = arrange({ authenticated: false })
-			ws.autoReconnect?.onFailed()
-
-			expect(wsFailFn).toHaveBeenCalledTimes(0)
+			expect(ws.autoReconnect?.delay(input)).toBe(expected)
 		})
 	})
 

@@ -26,6 +26,7 @@ import { stubThemeColorContext } from "./test-helpers/theme"
 import { MERMAID_BLOCK_NAME } from "./blocks/node-names"
 import { EDITOR_SCHEMA_VERSION } from "@oxynote/common/schema-version"
 import type WsState from "~/utils/websocket"
+import type { TopicMessage } from "~/utils/websocket"
 import { makeWsHooksChangeTopic } from "~/utils"
 
 // the real provider opens a websocket to the realtime service; the
@@ -248,9 +249,9 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 	// stubSocket stands in for the socket, handing back every handler a
 	// mount subscribes so a test can fire the server's message itself
 	function stubSocket() {
-		const handlers: ((payload: object) => void)[] = []
+		const handlers: ((message: TopicMessage) => void)[] = []
 		const subscribe = vi.fn(
-			(_topic: string, handler: (payload: object) => void) => {
+			(_topic: string, handler: (message: TopicMessage) => void) => {
 				handlers.push(handler)
 
 				return () => undefined
@@ -277,7 +278,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		// the list was seeded, so nothing has been fetched yet
 		const before = calls.length
 		handlers.forEach((handler) => {
-			handler({ branchId: BRANCH_ID })
+			handler({ type: "event", payload: { branchId: BRANCH_ID } })
 		})
 		await vi.waitFor(() => {
 			expect(calls.length).toBeGreaterThan(before)
@@ -301,7 +302,7 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 
 		const before = calls.length
 		handlers.forEach((handler) => {
-			handler({ branchId: TARGET_BRANCH_ID })
+			handler({ type: "event", payload: { branchId: TARGET_BRANCH_ID } })
 		})
 		await settleMutations()
 
@@ -342,13 +343,37 @@ describe("<DocumentContainer>", { concurrent: false }, () => {
 		await mountContainer()
 
 		handlers.forEach((handler) => {
-			handler({ branchId: TARGET_BRANCH_ID })
+			handler({ type: "event", payload: { branchId: TARGET_BRANCH_ID } })
 		})
 
 		await vi.waitFor(() => {
 			expect(calls.map((call) => call.query.branchId)).toEqual([
 				TARGET_BRANCH_ID,
 			])
+		}, WAIT_FOR_OPTIONS)
+	})
+
+	it("refetches the hooks of both branches when events may have been missed", async ({
+		expect,
+	}) => {
+		useEditorStore().updateTargetBranchId(TARGET_BRANCH_ID)
+		seedQueryData(["documents", "hooks", DOCUMENT_ID, TARGET_BRANCH_ID], [])
+		const calls = mockEndpoint(
+			"GET",
+			`/api/documents/${DOCUMENT_ID}/hooks`,
+			() => [],
+		)
+		const { handlers } = stubSocket()
+		await mountContainer()
+
+		handlers.forEach((handler) => {
+			handler({ type: "missed" })
+		})
+
+		await vi.waitFor(() => {
+			expect(calls.map((call) => call.query.branchId).sort()).toEqual(
+				[BRANCH_ID, TARGET_BRANCH_ID].sort(),
+			)
 		}, WAIT_FOR_OPTIONS)
 	})
 

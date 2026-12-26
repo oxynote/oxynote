@@ -117,9 +117,15 @@ describe("WsState", { concurrent: false }, () => {
 			)
 
 			expect(first).toHaveBeenCalledTimes(1)
-			expect(first).toHaveBeenCalledWith({ x: 1 })
+			expect(first).toHaveBeenCalledWith({
+				type: "event",
+				payload: { x: 1 },
+			})
 			expect(second).toHaveBeenCalledTimes(1)
-			expect(second).toHaveBeenCalledWith({ x: 1 })
+			expect(second).toHaveBeenCalledWith({
+				type: "event",
+				payload: { x: 1 },
+			})
 			// every subscribe retries all still-unconfirmed topics, so the
 			// second subscriber triggers another sub message
 			expect(sentMessages(ws)).toEqual([
@@ -248,6 +254,71 @@ describe("WsState", { concurrent: false }, () => {
 			confirm(state, 1)
 			state.ws = null
 			state.processMessage(messageEvent({ topic: `pub~${TOPIC}`, payload: {} }))
+
+			expect(fn).toHaveBeenCalledTimes(0)
+		})
+	})
+
+	describe("after a lost connection", () => {
+		it("tells every subscriber once the topic is confirmed again", ({
+			expect,
+		}) => {
+			const { state } = makeState()
+			const first = vi.fn()
+			const second = vi.fn()
+
+			state.subscribe(TOPIC, first)
+			state.subscribe(TOPIC, second)
+			confirm(state, 1)
+			state.ws = null
+			state.ws = fakeWs()
+			state.resubscribeAll()
+
+			expect(first).toHaveBeenCalledTimes(0)
+
+			confirm(state, 3)
+
+			expect(first).toHaveBeenCalledExactlyOnceWith({ type: "missed" })
+			expect(second).toHaveBeenCalledExactlyOnceWith({ type: "missed" })
+		})
+
+		it("tells a subscriber only once per lost connection", ({ expect }) => {
+			const { state } = makeState()
+			const fn = vi.fn()
+
+			state.subscribe(TOPIC, fn)
+			confirm(state, 1)
+			state.ws = null
+			state.ws = fakeWs()
+			state.resubscribeAll()
+			state.resubscribeAll()
+			confirm(state, 2)
+			confirm(state, 3)
+
+			expect(fn).toHaveBeenCalledExactlyOnceWith({ type: "missed" })
+		})
+
+		it("tells a subscriber that joined while the connection was lost", ({
+			expect,
+		}) => {
+			const { state } = makeState()
+			const fn = vi.fn()
+
+			state.ws = null
+			state.subscribe(TOPIC, fn)
+			state.ws = fakeWs()
+			state.resubscribeAll()
+			confirm(state, 1)
+
+			expect(fn).toHaveBeenCalledExactlyOnceWith({ type: "missed" })
+		})
+
+		it("says nothing on the first connection", ({ expect }) => {
+			const { state } = makeState()
+			const fn = vi.fn()
+
+			state.subscribe(TOPIC, fn)
+			confirm(state, 1)
 
 			expect(fn).toHaveBeenCalledTimes(0)
 		})

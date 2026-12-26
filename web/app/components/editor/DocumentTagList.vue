@@ -57,8 +57,15 @@ watchImmediate(
 
 		unsubWsBranchTagsChange = wsState.state?.subscribe(
 			makeWsBranchTagsChangeTopic(newId),
-			(rawPayload) => {
-				const payload = rawPayload as WSBranchTagsChangePayload
+			(message) => {
+				if (message.type === "missed") {
+					void queryCache.invalidateQueries({
+						key: TAG_QUERY_KEYS.branches,
+					})
+					return
+				}
+
+				const payload = message.payload as WSBranchTagsChangePayload
 
 				void queryCache.invalidateQueries({
 					key: TAG_QUERY_KEYS.branch(payload.branchId),
