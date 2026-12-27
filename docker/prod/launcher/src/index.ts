@@ -58,6 +58,7 @@ import {
 	type ChildSpec,
 	type Supervisor,
 } from "./supervisor.js"
+import { userNameEnv } from "./user-name.js"
 
 // the composition root: the only module that reads the environment or
 // installs signal handlers.
@@ -154,7 +155,15 @@ function connects(host: string, port: number): Promise<boolean> {
 // which costs nothing: no child is running yet.
 function runToCompletion(command: string, args: string[], input: string): void {
 	const result = spawnSync(command, args, {
-		env: inheritedEnv,
+		env: {
+			...inheritedEnv,
+			...userNameEnv(
+				"/etc/passwd",
+				"/tmp",
+				process.getuid?.() ?? 0,
+				process.getgid?.() ?? 0,
+			),
+		},
 		input,
 		encoding: "utf8",
 	})

@@ -114,8 +114,9 @@ export const databaseServer = {
 	],
 }
 
-// exits 0 once the server accepts connections, without logging in.
+// exits 0 once the server accepts connections, without logging in. Without
+// a user, pg_isready looks up the current uid's name and fails if it has none.
 export const databaseReadiness = {
 	command: `${binDir}/pg_isready`,
-	args: ["-q", "-h", postgresSocketDir],
+	args: ["-q", "-h", postgresSocketDir, "-U", postgresDatabase],
 }

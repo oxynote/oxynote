@@ -293,6 +293,10 @@ docker compose exec -T oxynote restore < oxynote-backup.tar
   `/tmp`, so it supports a read-only root filesystem
   (`docker run --read-only --tmpfs /tmp`, Kubernetes
   `readOnlyRootFilesystem: true`).
+- The image's user has uid 65532. To run it as another one, pass
+  `--user <uid>:<gid>` and give it a data folder that user owns. For an
+  existing data folder, stop the container and run
+  `chown -R <uid>:<gid>` on it first.
 
 ## Error reporting
 
