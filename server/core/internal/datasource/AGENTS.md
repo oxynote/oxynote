@@ -55,9 +55,10 @@ metrics one.
 - `Metrics`, `PostgreSQL`, `MySQL` and `Logs` store answers for 10s in
   Valkey when core has a pool, memkit capped at 64 MiB otherwise.
   Metadata, labels, `SQL()`, errors and empty results are never cached.
-- Group queries by the requested end in 5s buckets before rounding
-  the range. Network delays can make two refreshes arrive in one
-  bucket. Use server time for future ends.
+- Always include the requested end in 5s buckets before rounding the
+  range. Two refreshes can reach the server in the same bucket even
+  when the browser clock is ahead. For future ends, also track the
+  server's bucket so fixed calendar windows refresh.
 - Prometheus keys on the step-aligned range but receives the raw one.
   Aligning twice can widen the window. SQL and logs key and run on a
   15s grid, so each edge moves by less than 15s even when the chart

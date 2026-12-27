@@ -258,10 +258,10 @@ func cacheKey(ds DataSource, method string, aligned processor.TimeRange, request
 		updatedAt = ds.UpdatedAt.Time.Format(time.RFC3339Nano)
 	}
 
-	// Network delays can put two refreshes in the same arrival bucket.
-	// Use the requested end for rolling windows. A calendar window can
-	// end in the future, so use the current time until then.
-	bucket := min(requestedTo.Truncate(_cacheBucket).Unix(), timeutil.Now().Truncate(_cacheBucket).Unix())
+	// Keep the requested bucket even when the browser clock is ahead.
+	// A fixed calendar window also needs to refresh until it ends.
+	requestedSec := requestedTo.Truncate(_cacheBucket).Unix()
+	currentSec := timeutil.Now().Truncate(_cacheBucket).Unix()
 
 	parts := append([]string{
 		ds.ID.String(),
@@ -269,7 +269,8 @@ func cacheKey(ds DataSource, method string, aligned processor.TimeRange, request
 		method,
 		strconv.FormatInt(aligned.From.Unix(), 10),
 		strconv.FormatInt(aligned.To.Unix(), 10),
-		strconv.FormatInt(bucket, 10),
+		strconv.FormatInt(requestedSec, 10),
+		strconv.FormatInt(min(requestedSec, currentSec), 10),
 	}, args...)
 
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))

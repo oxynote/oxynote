@@ -366,45 +366,55 @@ func Test_cachedLogs_TestConnection(t *testing.T) {
 func Test_cachedLogs_Logs(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Five second refresh within the same aligned window", func(t *testing.T) {
-		t.Parallel()
+	cc := map[string]struct {
+		ClockOffset time.Duration
+	}{
+		"Five second refresh within the same aligned window": {},
+		"Five second refresh with the browser clock ahead":   {ClockOffset: time.Second},
+	}
 
-		synctest.Test(t, func(t *testing.T) {
-			inner := &recordingLogs{lines: &processor.LogsResult{
-				Status: processor.QueryStatusOK,
-				Lines:  []processor.LogLine{{ID: "a", Level: processor.LogLevelInfo}},
-			}}
-			cl := cachedLogs{client: inner, m: prepManager(t, nil), ds: DataSource{ID: xid.New()}}
-			read := func(to time.Time) string {
-				t.Helper()
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
 
-				tr := processor.TimeRange{From: to.Add(-15 * time.Minute), To: to}
+			synctest.Test(t, func(t *testing.T) {
+				inner := &recordingLogs{lines: &processor.LogsResult{
+					Status: processor.QueryStatusOK,
+					Lines:  []processor.LogLine{{ID: "a", Level: processor.LogLevelInfo}},
+				}}
+				cl := cachedLogs{client: inner, m: prepManager(t, nil), ds: DataSource{ID: xid.New()}}
+				read := func(to time.Time) string {
+					t.Helper()
 
-				res, err := cl.Logs(t.Context(), `{app="api"}`, tr, processor.LogsPage{Limit: 100})
-				require.NoError(t, err)
-				require.Len(t, res.Lines, 1)
+					to = to.Add(c.ClockOffset)
+					tr := processor.TimeRange{From: to.Add(-15 * time.Minute), To: to}
 
-				return res.Lines[0].ID
-			}
+					res, err := cl.Logs(t.Context(), `{app="api"}`, tr, processor.LogsPage{Limit: 100})
+					require.NoError(t, err)
+					require.Len(t, res.Lines, 1)
 
-			// The first request takes 20ms and the refresh takes 5ms.
-			// Both reach the server in the same five second bucket.
-			first := timeutil.Now().Add(5*time.Second - 10*time.Millisecond)
-			refresh := first.Add(5 * time.Second)
+					return res.Lines[0].ID
+				}
 
-			time.Sleep(time.Until(first.Add(20 * time.Millisecond)))
-			assert.Equal(t, "a", read(first))
-			assert.Equal(t, "a", read(first.Add(-time.Second)))
-			require.Len(t, inner.ranges, 1)
+				// The first request takes 20ms and the refresh takes 5ms.
+				// Both reach the server in the same five second bucket.
+				first := timeutil.Now().Add(5*time.Second - 10*time.Millisecond)
+				refresh := first.Add(5 * time.Second)
 
-			inner.lines.Lines[0].ID = "b"
+				time.Sleep(time.Until(first.Add(20 * time.Millisecond)))
+				assert.Equal(t, "a", read(first))
+				assert.Equal(t, "a", read(first.Add(-500*time.Millisecond)))
+				require.Len(t, inner.ranges, 1)
 
-			time.Sleep(time.Until(refresh.Add(5 * time.Millisecond)))
-			assert.Equal(t, "b", read(refresh))
-			require.Len(t, inner.ranges, 2)
-			assert.Equal(t, inner.ranges[0], inner.ranges[1])
+				inner.lines.Lines[0].ID = "b"
+
+				time.Sleep(time.Until(refresh.Add(5 * time.Millisecond)))
+				assert.Equal(t, "b", read(refresh))
+				require.Len(t, inner.ranges, 2)
+				assert.Equal(t, inner.ranges[0], inner.ranges[1])
+			})
 		})
-	})
+	}
 
 	cursor := &processor.Cursor{}
 	require.NoError(t, cursor.UnmarshalText([]byte("ns:1704110400000000000")))
