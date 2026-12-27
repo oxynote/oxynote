@@ -181,7 +181,7 @@ func (h *Handler) FetchDataSourceLogFieldValues(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	field, err := httpserver.ExtractParam(r, "field")
+	field, err := httpserver.ExtractTextParam(r, "field")
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return

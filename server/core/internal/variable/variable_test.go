@@ -1065,26 +1065,29 @@ func Test_Tree_Values(t *testing.T) {
 func Test_commentEnd(t *testing.T) {
 	t.Parallel()
 
+	all := []string{"#", "//", "/*"}
+
 	cc := map[string]struct {
-		Text          string
-		SlashComments bool
-		Result        int
+		Text     string
+		Comments []string
+		Result   int
 	}{
-		"No comment":                    {Text: "a#b", SlashComments: true},
-		"Hash to the end of the line":   {Text: "#ab\nc", Result: 3},
-		"Hash to the end":               {Text: "#ab", Result: 3},
-		"Slashes to the end of a line":  {Text: "//a\nc", SlashComments: true, Result: 3},
-		"Block":                         {Text: "/*\n*/c", SlashComments: true, Result: 5},
-		"Block that shares no asterisk": {Text: "/*/", SlashComments: true, Result: 3},
-		"Slashes that are no comment":   {Text: "//a"},
-		"Block that is no comment":      {Text: "/*a*/"},
+		"No comment":                    {Text: "a#b", Comments: all},
+		"Hash to the end of the line":   {Text: "#ab\nc", Comments: []string{"#"}, Result: 3},
+		"Hash to the end":               {Text: "#ab", Comments: []string{"#"}, Result: 3},
+		"Hash that is no comment":       {Text: "#ab", Comments: []string{"//", "/*"}},
+		"Slashes to the end of a line":  {Text: "//a\nc", Comments: all, Result: 3},
+		"Block":                         {Text: "/*\n*/c", Comments: all, Result: 5},
+		"Block that shares no asterisk": {Text: "/*/a", Comments: all, Result: 4},
+		"Slashes that are no comment":   {Text: "//a", Comments: []string{"#"}},
+		"Block that is no comment":      {Text: "/*a*/", Comments: []string{"#"}},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, c.Result, commentEnd(c.Text, 0, c.SlashComments))
+			assert.Equal(t, c.Result, commentEnd(c.Text, 0, c.Comments))
 		})
 	}
 }
@@ -1158,28 +1161,28 @@ func Test_Substitute(t *testing.T) {
 		},
 		"Value escaped for its string": {
 			Quoted: func(text string) []String {
-				return EscapedStrings(text, `'`, false, bare)
+				return EscapedStrings(text, `'`, []string{"#"}, bare)
 			},
 			Texts:  []string{`'$name' $name '$env'`, `$name`},
 			Result: []string{`'o\'brien' o'brien 'prod'`, `o'brien`},
 		},
 		"Value a string cannot hold": {
 			Quoted: func(text string) []String {
-				return EscapedStrings(text, "", false, bare)
+				return EscapedStrings(text, "", []string{"#"}, bare)
 			},
 			Texts: []string{"`$tick`"},
 			Err:   invalidQueryValueError("$tick", "text without a backtick"),
 		},
 		"Value refused outside a string": {
 			Quoted: func(text string) []String {
-				return EscapedStrings(text, "", false, bare)
+				return EscapedStrings(text, "", []string{"#"}, bare)
 			},
 			Texts: []string{"$env $tick"},
 			Err:   invalidQueryValueError("$tick", "a name"),
 		},
 		"Escaped reference in a string": {
 			Quoted: func(text string) []String {
-				return EscapedStrings(text, `"`, false, bare)
+				return EscapedStrings(text, `"`, []string{"#"}, bare)
 			},
 			Texts:  []string{`"\$env \\$env" "\$env`, "`\\$env`"},
 			Result: []string{`"\$env \\prod" "\$env`, "`\\prod`"},
@@ -1262,9 +1265,10 @@ func Test_EscapedStrings(t *testing.T) {
 	value := "a\"b'c\\d\ne`f"
 
 	cc := map[string]struct {
-		Text          string
-		Quotes        string
-		SlashComments bool
+		Text   string
+		Quotes string
+		// Comments are the texts that start a comment, # when empty.
+		Comments []string
 		// Bare is the length of a part outside the strings, 2 when zero.
 		Bare int
 		// Blanked is the text a part outside the strings is found in, Text
@@ -1336,12 +1340,12 @@ func Test_EscapedStrings(t *testing.T) {
 			Escaped: []string{"a\\\"b'c\\\\d\\ne`f", "a\\\"b'c\\\\d\\ne`f"},
 		},
 		"Slash comments": {
-			Text:          "// a\" #\n$a /* # \"\n */$b\"c\"",
-			Quotes:        `"`,
-			SlashComments: true,
-			Blanked:       "       \n$a           $b\" \"",
-			Result:        [][2]int{{1, 7}, {8, 10}, {12, 21}, {21, 23}, {24, 25}},
-			Escaped:       []string{" ", "bare", " ", "bare", "a\\\"b'c\\\\d\\ne`f"},
+			Text:     "// a\" #\n$a /* # \"\n */$b\"c\"",
+			Quotes:   `"`,
+			Comments: []string{"#", "//", "/*"},
+			Blanked:  "       \n$a           $b\" \"",
+			Result:   [][2]int{{1, 7}, {8, 10}, {12, 21}, {21, 23}, {24, 25}},
+			Escaped:  []string{" ", "bare", " ", "bare", "a\\\"b'c\\\\d\\ne`f"},
 		},
 		"Escaped characters outside a string": {
 			Text:    `a\#b\"c\$d "e"`,
@@ -1349,6 +1353,14 @@ func Test_EscapedStrings(t *testing.T) {
 			Blanked: `a\#b\"c\$d " "`,
 			Result:  [][2]int{{8, 10}, {12, 13}},
 			Escaped: []string{"bare", "a\\\"b'c\\\\d\\ne`f"},
+		},
+		"Hash that is no comment": {
+			Text:     "a#$b // c",
+			Quotes:   `"`,
+			Comments: []string{"//", "/*"},
+			Blanked:  "a#$b     ",
+			Result:   [][2]int{{2, 4}, {6, 9}},
+			Escaped:  []string{"bare", " "},
 		},
 		"References outside a string": {
 			Text:    `$a "$b" $c$d ({$e}) $f`,
@@ -1382,7 +1394,12 @@ func Test_EscapedStrings(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			res := EscapedStrings(c.Text, c.Quotes, c.SlashComments, func(text string, at int) String {
+			comments := c.Comments
+			if comments == nil {
+				comments = []string{"#"}
+			}
+
+			res := EscapedStrings(c.Text, c.Quotes, comments, func(text string, at int) String {
 				assert.Equal(t, cmp.Or(c.Blanked, c.Text), text)
 
 				return String{

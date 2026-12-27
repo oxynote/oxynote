@@ -37,8 +37,9 @@ func newEngine() *promql.Engine {
 	})
 }
 
-// Client answers Prometheus operations out of the demo registry, and Loki
-// log operations out of the log sources that follow it.
+// Client answers Prometheus operations out of the demo registry, Loki log
+// operations out of the log sources that follow it, and Tempo operations
+// out of the traces their lines belong to.
 //
 // One client serves every query a process answers. The registry it holds
 // caches the history its walks replay, and runners come and go with the

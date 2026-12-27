@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,7 +15,6 @@ import (
 	datasourceCore "github.com/oxynote/oxynote/server/core/internal/datasource"
 	datasourceMock "github.com/oxynote/oxynote/server/core/internal/datasource/_mock"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/processor"
-	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -97,14 +97,14 @@ func stubLogClients(cs processor.ConnectionStatus, err error) *clientMocks {
 }
 
 // commonLogsCases are the cases every logs handler answers the same way
-// before it reaches the log client. field is the field URL parameter the
-// handler needs, if any.
-func commonLogsCases(field string) map[string]logsCase {
-	return map[string]logsCase{
+// before it reaches the log client. params are the URL parameters the
+// handler needs next to the data source's ID.
+func commonLogsCases(params map[string]string) map[string]readCase {
+	return map[string]readCase{
 		"Not authenticated": {
 			OmitSession: true,
 			Target:      _testLogsTarget,
-			Field:       field,
+			Params:      params,
 			Checks: checks(
 				hasResp(http.StatusUnauthorized, `{"code":"account.not_authenticated","message":"not authenticated"}`),
 				wasDBFetchDataSourceCalled(0),
@@ -114,7 +114,7 @@ func commonLogsCases(field string) map[string]logsCase {
 		},
 		"Missing data source id": {
 			Target: _testLogsTarget,
-			Field:  field,
+			Params: params,
 			OmitID: true,
 			Checks: checks(
 				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
@@ -126,7 +126,7 @@ func commonLogsCases(field string) map[string]logsCase {
 		"Error returned by db.FetchDataSource": {
 			DB:     stubDB(nil, assert.AnError),
 			Target: _testLogsTarget,
-			Field:  field,
+			Params: params,
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasDBFetchDataSourceCalled(1),
@@ -137,7 +137,7 @@ func commonLogsCases(field string) map[string]logsCase {
 		"Invalid window": {
 			DB:     stubDB(stubDataSource(datasourceCore.TypeLoki), nil),
 			Target: "http://test.com/?q=x&from=yesterday",
-			Field:  field,
+			Params: params,
 			Checks: checks(
 				hasResp(http.StatusBadRequest, `{"code":"from.invalid","message":"from parameter must be a valid RFC3339 timestamp"}`),
 				wasRunnersRunnerCalled(0),
@@ -148,7 +148,7 @@ func commonLogsCases(field string) map[string]logsCase {
 			DB:        stubDB(stubDataSource(datasourceCore.TypeLoki), nil),
 			Variables: stubVariables(assert.AnError),
 			Target:    _testLogsTarget,
-			Field:     field,
+			Params:    params,
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
 				wasVariableManagerFetchTreeCalled(1),
@@ -161,50 +161,13 @@ func commonLogsCases(field string) map[string]logsCase {
 			Clients:   stubLogClients(processor.ConnectionStatusUnreachable, nil),
 			Variables: stubVariables(nil),
 			Target:    _testLogsTarget,
-			Field:     field,
+			Params:    params,
 			Checks: checks(
 				hasResp(http.StatusBadRequest, `{"code":"data_source.unreachable","message":"The data source is unreachable."}`),
 				wasRunnersRunnerCalled(1),
 				wasExecutorLogsCalled(1),
 			),
 		},
-	}
-}
-
-// logsCase is one case of a logs handler test.
-type logsCase struct {
-	DB          *DBMock
-	Clients     *clientMocks
-	Variables   *VariableManagerMock
-	OmitSession bool
-	OmitID      bool
-	Target      string
-	Field       string
-	Checks      []check
-}
-
-// runLogsCase runs one case of a logs handler test against handle.
-func runLogsCase(t *testing.T, c logsCase, handle func(*Handler, http.ResponseWriter, *http.Request)) {
-	t.Helper()
-
-	hdl, db, exec, vars, logs := prepHandler(c.DB, c.Clients, c.Variables)
-
-	id := _testID.String()
-	if c.OmitID {
-		id = ""
-	}
-
-	req := prepRequest(http.MethodGet, c.Target, "", !c.OmitSession, id)
-	if c.Field != "" {
-		req = req.WithContext(testutil.AddChiCtx(req.Context(), "field", c.Field))
-	}
-
-	rec := httptest.NewRecorder()
-
-	handle(hdl, rec, req)
-
-	for _, ch := range c.Checks {
-		ch(t, db, exec, vars, rec, logs)
 	}
 }
 
@@ -228,7 +191,7 @@ func Test_Handler_FetchDataSourceLogs(t *testing.T) {
 		}
 	}
 
-	cc := map[string]logsCase{
+	cc := map[string]readCase{
 		"Missing query": {
 			DB:     stubDB(stubDataSource(datasourceCore.TypeLoki), nil),
 			Target: "http://test.com/?" + _testLogsWindow,
@@ -300,15 +263,9 @@ func Test_Handler_FetchDataSourceLogs(t *testing.T) {
 		},
 	}
 
-	maps.Copy(cc, commonLogsCases(""))
+	maps.Copy(cc, commonLogsCases(nil))
 
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			runLogsCase(t, c, (*Handler).FetchDataSourceLogs)
-		})
-	}
+	runReadCases(t, cc, (*Handler).FetchDataSourceLogs)
 }
 
 func Test_Handler_FetchDataSourceLogVolume(t *testing.T) {
@@ -326,7 +283,7 @@ func Test_Handler_FetchDataSourceLogVolume(t *testing.T) {
 		}
 	}
 
-	cc := map[string]logsCase{
+	cc := map[string]readCase{
 		"Missing query": {
 			DB:     stubDB(stubDataSource(datasourceCore.TypeLoki), nil),
 			Target: "http://test.com/?" + _testLogsWindow,
@@ -360,15 +317,9 @@ func Test_Handler_FetchDataSourceLogVolume(t *testing.T) {
 		},
 	}
 
-	maps.Copy(cc, commonLogsCases(""))
+	maps.Copy(cc, commonLogsCases(nil))
 
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			runLogsCase(t, c, (*Handler).FetchDataSourceLogVolume)
-		})
-	}
+	runReadCases(t, cc, (*Handler).FetchDataSourceLogVolume)
 }
 
 func Test_Handler_FetchDataSourceLogFields(t *testing.T) {
@@ -386,7 +337,7 @@ func Test_Handler_FetchDataSourceLogFields(t *testing.T) {
 		}
 	}
 
-	cc := map[string]logsCase{
+	cc := map[string]readCase{
 		"Error returned by Logs.LogFields": {
 			DB:        stubDB(stubDataSource(datasourceCore.TypeLoki), nil),
 			Clients:   stubLogClients(processor.ConnectionStatusSuccess, assert.AnError),
@@ -421,19 +372,13 @@ func Test_Handler_FetchDataSourceLogFields(t *testing.T) {
 		},
 	}
 
-	maps.Copy(cc, commonLogsCases(""))
+	maps.Copy(cc, commonLogsCases(nil))
 
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			runLogsCase(t, c, (*Handler).FetchDataSourceLogFields)
-		})
-	}
+	runReadCases(t, cc, (*Handler).FetchDataSourceLogFields)
 }
 
 func Test_Handler_FetchDataSourceLogFieldValues(t *testing.T) {
-	wasLogSourceLogFieldValuesCalled := func(count int) check {
+	wasLogSourceLogFieldValuesCalled := func(count int, field string) check {
 		return func(t *testing.T, _ *DBMock, exec *runnerMock, _ *VariableManagerMock, _ *httptest.ResponseRecorder, _ *bytes.Buffer) {
 			ff := exec.logSource.LogFieldValuesCalls()
 			require.Len(t, ff, count)
@@ -442,13 +387,13 @@ func Test_Handler_FetchDataSourceLogFieldValues(t *testing.T) {
 				return
 			}
 
-			assert.Equal(t, "app", ff[0].Field)
+			assert.Equal(t, field, ff[0].Field)
 			assert.Equal(t, `{app="up"}`, ff[0].Q)
 			assert.Equal(t, _testParsedTimeRange, ff[0].Tr)
 		}
 	}
 
-	cc := map[string]logsCase{
+	cc := map[string]readCase{
 		"Missing field": {
 			DB:     stubDB(stubDataSource(datasourceCore.TypeLoki), nil),
 			Target: _testLogsTarget,
@@ -463,35 +408,37 @@ func Test_Handler_FetchDataSourceLogFieldValues(t *testing.T) {
 			Clients:   stubLogClients(processor.ConnectionStatusSuccess, assert.AnError),
 			Variables: stubVariables(nil),
 			Target:    _testLogsTarget,
-			Field:     "app",
+			Params:    map[string]string{"field": "app"},
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
-				wasLogSourceLogFieldValuesCalled(1),
+				wasLogSourceLogFieldValuesCalled(1, "app"),
 			),
+		},
+		"Successful values of a field encoded in the path": {
+			DB:        stubDB(stubDataSource(datasourceCore.TypeOpenSearch), nil),
+			Clients:   stubLogClients(processor.ConnectionStatusSuccess, nil),
+			Variables: stubVariables(nil),
+			Target:    strings.Replace(_testLogsTarget, "/?", "/%40timestamp/values?", 1),
+			Params:    map[string]string{"field": "%40timestamp"},
+			Checks:    checks(wasLogSourceLogFieldValuesCalled(1, "@timestamp")),
 		},
 		"Successful values": {
 			DB:        stubDB(stubDataSource(datasourceCore.TypeLoki), nil),
 			Clients:   stubLogClients(processor.ConnectionStatusSuccess, nil),
 			Variables: stubVariables(nil),
 			Target:    _testLogsTarget,
-			Field:     "app",
+			Params:    map[string]string{"field": "app"},
 			Checks: checks(
 				hasResp(http.StatusOK, `{"values":[{"value":"up","count":2038},{"value":"down","count":null}]}`),
 				wasDBFetchDataSourceCalled(1),
 				wasRunnersRunnerCalled(1),
 				wasExecutorLogsCalled(1),
-				wasLogSourceLogFieldValuesCalled(1),
+				wasLogSourceLogFieldValuesCalled(1, "app"),
 			),
 		},
 	}
 
-	maps.Copy(cc, commonLogsCases("app"))
+	maps.Copy(cc, commonLogsCases(map[string]string{"field": "app"}))
 
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			runLogsCase(t, c, (*Handler).FetchDataSourceLogFieldValues)
-		})
-	}
+	runReadCases(t, cc, (*Handler).FetchDataSourceLogFieldValues)
 }

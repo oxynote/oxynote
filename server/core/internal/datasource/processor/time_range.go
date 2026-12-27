@@ -215,6 +215,19 @@ func (tr TimeRange) AlignTo(d time.Duration) TimeRange {
 	}
 }
 
+// WholeSeconds rounds From down and To up to whole seconds. When that makes
+// the range a second longer or more, From is rounded up instead, because a
+// source can refuse a range over its limit.
+func (tr TimeRange) WholeSeconds() TimeRange {
+	res := tr.AlignTo(time.Second)
+
+	if res.To.Sub(res.From) >= tr.To.Sub(tr.From)+time.Second {
+		res.From = res.From.Add(time.Second)
+	}
+
+	return res
+}
+
 // calculateInterval calculates the appropriate step interval based on the time range
 // and maximum number of data points.
 func (tr TimeRange) calculateInterval() time.Duration {

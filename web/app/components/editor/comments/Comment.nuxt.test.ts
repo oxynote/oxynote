@@ -86,4 +86,31 @@ describe("<Comment>", () => {
 		}, WAIT_FOR_OPTIONS)
 		expect(wrapper.get("strong").text()).toBe("bold")
 	})
+
+	it.for([
+		{
+			name: "keeps a copy of its text when it unmounts in view",
+			top: 10,
+			expected: "Looks good to me",
+		},
+		{
+			name: "drops its text when it unmounts out of view",
+			top: -10000,
+			expected: "",
+		},
+	])("$name", async ({ top, expected }, { expect }) => {
+		const wrapper = await mountComment(paragraphDoc("Looks good to me"))
+		await vi.waitFor(() => {
+			expect(wrapper.find(".ProseMirror").exists()).toBe(true)
+		}, WAIT_FOR_OPTIONS)
+		const root = wrapper.element as HTMLElement
+		vi.spyOn(
+			wrapper.get(".ProseMirror").element,
+			"getBoundingClientRect",
+		).mockReturnValue(new DOMRect(0, top, 100, 20))
+
+		wrapper.unmount()
+
+		expect(root.textContent).toBe(expected)
+	})
 })

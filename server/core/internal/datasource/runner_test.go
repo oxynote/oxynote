@@ -209,6 +209,25 @@ func openSearchAPIHandler() http.Handler {
 	return mux
 }
 
+// tempoAPIHandler answers every Tempo read the traces client makes, plus
+// the connection test.
+func tempoAPIHandler() http.Handler {
+	respond := func(body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Write([]byte(body)) //nolint:errcheck,gosec // error provides no meaningful info
+		}
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/status/buildinfo", respond(`{"version":"v2.10.11"}`))
+	mux.HandleFunc("/api/v2/search/tags", respond(`{"scopes":[{"name":"intrinsic","tags":["status"]}]}`))
+	mux.HandleFunc("/api/v2/search/tag/status/values", respond(`{"tagValues":[{"type":"keyword","value":"error"}]}`))
+	mux.HandleFunc("/api/search", respond(`{"traces":[{"traceID":"ab12","startTimeUnixNano":"1704067200000000000"}]}`))
+	mux.HandleFunc("/api/v2/traces/", respond(`{"trace":{"resourceSpans":[{"scopeSpans":[{"spans":[{"name":"GET /"}]}]}]}}`))
+
+	return mux
+}
+
 // prepLokiServer starts a fake Loki serving the provided handler, counting
 // in conns the connections clients open to it. Its cleanup also drops the
 // shared transport's keep-alive connections so goleak stays clean.
@@ -875,6 +894,8 @@ func Test_Manager_newClient(t *testing.T) {
 		"Demo OpenSearch":             {Type: TypeOpenSearch, URL: demo.URL, Err: _errNoDemo},
 		"Elasticsearch":               {Type: TypeElasticsearch, Settings: Settings(`{"index":"logs-*"}`), Client: &processor.OpenSearch{}},
 		"Demo Elasticsearch":          {Type: TypeElasticsearch, URL: demo.URL, Err: _errNoDemo},
+		"Tempo":                       {Type: TypeTempo, Client: &processor.Tempo{}},
+		"Demo Tempo":                  {Type: TypeTempo, URL: demo.URL, Client: &demo.Client{}},
 		"Unknown type":                {Type: Type("bogus"), Err: assert.AnError},
 	}
 
@@ -895,29 +916,35 @@ func Test_Manager_newClient(t *testing.T) {
 	}
 }
 
-func Test_Manager_prometheusClient(t *testing.T) {
+func Test_Manager_demoClient(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		URL    string
-		Client ownedClient
-		Err    error
+		Type Type
+		URL  string
+		Err  error
 	}{
-		"Demo data source": {
-			URL:    demo.URL,
-			Client: &demo.Client{},
+		"Type without a demo": {
+			Type: TypePostgreSQL,
+			URL:  demo.URL,
+			Err:  _errNoDemo,
 		},
 		"Demo scheme naming a source that does not exist": {
-			URL: demo.Scheme + "marketing",
-			Err: demo.ErrUnknownSource,
+			Type: TypePrometheus,
+			URL:  demo.Scheme + "marketing",
+			Err:  demo.ErrUnknownSource,
 		},
-		"Demo scheme with no source at all": {
-			URL: demo.Scheme,
-			Err: demo.ErrUnknownSource,
+		"Demo metrics": {
+			Type: TypePrometheus,
+			URL:  demo.URL,
 		},
-		"Real server": {
-			URL:    "http://prom.test:9090",
-			Client: &processor.Prometheus{},
+		"Demo logs": {
+			Type: TypeLoki,
+			URL:  demo.URL,
+		},
+		"Demo traces": {
+			Type: TypeTempo,
+			URL:  demo.URL,
 		},
 	}
 
@@ -927,7 +954,7 @@ func Test_Manager_prometheusClient(t *testing.T) {
 
 			m := prepManager(t, nil)
 
-			client, err := m.prometheusClient(DataSource{Type: TypePrometheus, URL: c.URL})
+			client, err := m.demoClient(DataSource{Type: c.Type, URL: c.URL})
 			testutil.AssertEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -935,58 +962,7 @@ func Test_Manager_prometheusClient(t *testing.T) {
 				return
 			}
 
-			assert.IsType(t, c.Client, client)
-
-			// the demo client caches the history it replays, so every
-			// runner reads the manager's rather than building its own.
-			if c.URL == demo.URL {
-				assert.Same(t, m.demo, client)
-			}
-		})
-	}
-}
-
-func Test_Manager_lokiClient(t *testing.T) {
-	t.Parallel()
-
-	cc := map[string]struct {
-		URL    string
-		Client ownedClient
-		Err    error
-	}{
-		"Demo data source": {
-			URL:    demo.URL,
-			Client: &demo.Client{},
-		},
-		"Demo scheme naming a source that does not exist": {
-			URL: demo.Scheme + "marketing",
-			Err: demo.ErrUnknownSource,
-		},
-		"Real server": {
-			URL:    "http://loki.test:3100",
-			Client: &processor.Loki{},
-		},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			m := prepManager(t, nil)
-
-			client, err := m.lokiClient(DataSource{Type: TypeLoki, URL: c.URL})
-			testutil.AssertEqualError(t, c.Err, err)
-
-			if err != nil {
-				assert.Nil(t, client)
-				return
-			}
-
-			assert.IsType(t, c.Client, client)
-
-			if c.URL == demo.URL {
-				assert.Same(t, m.demo, client, "the demo answers as Loki out of the client the manager shares")
-			}
+			assert.Same(t, m.demo, client, "every data source shares the manager's demo")
 		})
 	}
 }
@@ -1370,6 +1346,77 @@ func Test_runner_Logs(t *testing.T) {
 			assert.NotNil(t, lines)
 
 			assert.Equal(t, c.Tests, hits.Load())
+			assert.Equal(t, c.Conns, conns.Load())
+		})
+	}
+}
+
+func Test_runner_Traces(t *testing.T) {
+	cc := map[string]struct {
+		Type    Type
+		Handler http.Handler
+		Written int
+		Conns   int32
+		Err     error
+	}{
+		"A data source of another type does not": {
+			Type: TypeLoki,
+			Err:  assert.AnError,
+		},
+		"A connection the data source refused": {
+			Type:    TypeTempo,
+			Handler: testutil.JSONHandler("/", http.StatusUnauthorized, `no org id`),
+			Written: 1,
+			Conns:   1,
+			Err:     processor.ErrUnauthorized,
+		},
+		// every read, and the next call's, shares one connection.
+		"A Tempo data source hands out its client": {
+			Type:    TypeTempo,
+			Handler: tempoAPIHandler(),
+			Conns:   1,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			var conns atomic.Int32
+
+			store := &StatusStoreMock{}
+			r := prepRunner(t, c.Type, prepLokiServer(t, c.Handler, &conns).URL, store)
+
+			client, err := r.Traces(t.Context())
+			testutil.AssertEqualError(t, c.Err, err)
+			assert.Len(t, store.UpdateDataSourceStatusCalls(), c.Written)
+
+			if err != nil {
+				assert.Nil(t, client)
+				assert.Equal(t, c.Conns, conns.Load())
+
+				return
+			}
+
+			assert.IsType(t, cachedTraces{}, client)
+
+			tr, err := client.Trace(t.Context(), "0000000000000000000000000000ab12")
+			require.NoError(t, err)
+			assert.True(t, tr.HasData())
+
+			found, err := client.SearchTraces(t.Context(), "{}", _testTimeRange)
+			require.NoError(t, err)
+			assert.True(t, found.HasData())
+
+			fields, err := client.TraceFields(t.Context(), "", _testTimeRange)
+			require.NoError(t, err)
+			assert.Equal(t, []string{"status"}, fields.Fields)
+
+			values, err := client.TraceFieldValues(t.Context(), "status", "", _testTimeRange)
+			require.NoError(t, err)
+			assert.Equal(t, []string{"error"}, values.Values)
+
+			again, err := r.m.Runner(r.ds).Traces(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, client, again)
 			assert.Equal(t, c.Conns, conns.Load())
 		})
 	}

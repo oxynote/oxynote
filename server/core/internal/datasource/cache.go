@@ -158,6 +158,53 @@ func (cl cachedLogs) LogFieldValues(ctx context.Context, field, q string, tr pro
 	})
 }
 
+// cachedTraces answers trace reads out of the manager's query cache.
+type cachedTraces struct {
+	Traces
+
+	m  *Manager
+	ds DataSource
+}
+
+// Trace reads the trace unless it was read a moment ago.
+func (ct cachedTraces) Trace(ctx context.Context, id processor.TraceID) (*processor.Trace, error) {
+	key := cacheKey(ct.ds, "trace", processor.TimeRange{}, string(id))
+
+	return cachedQuery(ctx, ct.m, ct.ds.ID, key, func(ctx context.Context) (*processor.Trace, error) {
+		return ct.Traces.Trace(ctx, id)
+	})
+}
+
+// SearchTraces searches unless the same search was made a moment ago. The
+// range is kept in whole seconds, not aligned to the grid.
+func (ct cachedTraces) SearchTraces(ctx context.Context, q string, tr processor.TimeRange) (*processor.TracesResult, error) {
+	tr = tr.WholeSeconds()
+
+	return cachedQuery(ctx, ct.m, ct.ds.ID, cacheKey(ct.ds, "search_traces", tr, q), func(ctx context.Context) (*processor.TracesResult, error) {
+		return ct.Traces.SearchTraces(ctx, q, tr)
+	})
+}
+
+// TraceFields lists the field names unless the same list was made a
+// moment ago, in whole seconds as SearchTraces does.
+func (ct cachedTraces) TraceFields(ctx context.Context, q string, tr processor.TimeRange) (*processor.TraceFieldsResult, error) {
+	tr = tr.WholeSeconds()
+
+	return cachedQuery(ctx, ct.m, ct.ds.ID, cacheKey(ct.ds, "trace_fields", tr, q), func(ctx context.Context) (*processor.TraceFieldsResult, error) {
+		return ct.Traces.TraceFields(ctx, q, tr)
+	})
+}
+
+// TraceFieldValues lists the field's values unless the same list was made
+// a moment ago, in whole seconds as SearchTraces does.
+func (ct cachedTraces) TraceFieldValues(ctx context.Context, field, q string, tr processor.TimeRange) (*processor.TraceFieldValuesResult, error) {
+	tr = tr.WholeSeconds()
+
+	return cachedQuery(ctx, ct.m, ct.ds.ID, cacheKey(ct.ds, "trace_field_values", tr, field, q), func(ctx context.Context) (*processor.TraceFieldValuesResult, error) {
+		return ct.Traces.TraceFieldValues(ctx, field, q, tr)
+	})
+}
+
 // cachedQuery answers a query out of the manager's cache, or runs call and
 // keeps its answer for _cacheTTL. Identical calls arriving while one runs
 // wait for it and share its answer. A cache that cannot be read or written

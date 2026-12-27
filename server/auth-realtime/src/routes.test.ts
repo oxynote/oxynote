@@ -422,7 +422,7 @@ describe("createRoutes", () => {
 		})
 	})
 
-	describe("/auth/**", () => {
+	describe("/auth/*", () => {
 		it("hands the raw request to better-auth", async ({
 			expect,
 		}) => {
@@ -431,6 +431,16 @@ describe("createRoutes", () => {
 
 			expect(res.status).toBe(200)
 			expect(await res.text()).toBe("handled by better-auth")
+			expect(auth.handler).toHaveBeenCalledTimes(1)
+		})
+
+		it("hands over nested paths too", async ({ expect }) => {
+			const { app, auth } = build()
+			const res = await app.request("/auth/sign-in/email", {
+				method: "POST",
+			})
+
+			expect(res.status).toBe(200)
 			expect(auth.handler).toHaveBeenCalledTimes(1)
 		})
 	})

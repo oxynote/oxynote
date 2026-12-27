@@ -202,6 +202,8 @@ data-sources:
           - server/core/internal/db/migrations/*data_source*
           - server/auth-realtime/src/schema/{metric,log,trace}*
           - e2e/*/{logs,traces}*
+          - datagen/internal/{demologs,*demo}/**
+          - docker/demo/**
 
 variables:
   - changed-files:

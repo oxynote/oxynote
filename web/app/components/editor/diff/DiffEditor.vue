@@ -99,7 +99,7 @@ onBeforeUnmount(() => {
 				:text-comment-state="textCommentState"
 				@open-comment="
 					(type: 'node' | 'text', id: string) =>
-						commentRendererElem?.selectComment({
+						commentRendererElem?.toggleComment({
 							textComment: type === 'text',
 							id: id,
 						})

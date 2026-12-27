@@ -16,8 +16,10 @@ export interface DataCollection {
 	httpHeaders: { request: boolean; response: boolean }
 	httpBodies: never[]
 	urlQueryParams: boolean
+	graphQL: { document: boolean; variables: boolean }
 	genAI: { inputs: boolean; outputs: boolean }
 	databaseQueryData: boolean
+	queues: boolean
 	stackFrameVariables: boolean
 }
 
@@ -81,8 +83,10 @@ export function createCrashReporter(
 			httpHeaders: { request: false, response: false },
 			httpBodies: [],
 			urlQueryParams: false,
+			graphQL: { document: false, variables: false },
 			genAI: { inputs: false, outputs: false },
 			databaseQueryData: false,
+			queues: false,
 			stackFrameVariables: false,
 		},
 		includeServerName: false,

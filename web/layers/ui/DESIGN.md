@@ -62,7 +62,7 @@ the `.dark` class on `<html>`; the user picks light, dark or auto.
 | `accent` / `sidebar-accent` | `#e8e8e8` | `#262626` | hover, pressed and selected fills |
 | `muted-foreground` | `#737373` | `#a1a1a1` | secondary text, icons, placeholders |
 | `border` / `input` | `#e5e5e5` | `#262626` | every hairline and field outline |
-| `ring` | `#a1a1a1` | `#525252` | focus ring, chart crosshair |
+| `ring` | `#a1a1a1` | `#525252` | chart crosshair |
 | `scrollbar` | `#c8c9cc` | `#5a5b5d` | thin scrollbar thumb on transparent track |
 | `background-translucent` | `#fdfdfd` 93% | `#121212` 93% | see-through bars over content |
 
@@ -293,8 +293,8 @@ not a new colour. Disabled is 50% opacity.
 Sizes: `default` 36px, `sm` 32px, `2sm` 28px with 13px text, `lg` 40px.
 
 **Inputs.** `rounded-md border border-input bg-transparent px-3 py-1`,
-`muted-foreground` placeholder. Focus: border turns `ring` with a 3px
-`ring/50` halo. Invalid: `destructive` border. Text is `text-sm`, or
+`muted-foreground` placeholder. Focus draws no ring and no outline halo.
+Invalid: `destructive` border. Text is `text-sm`, or
 `text-2sm` in compact forms. Textareas match inputs: no fill and no shadow. In dark
 mode outline buttons get a faint `input/30` fill.
 
@@ -436,10 +436,10 @@ unknown, a navy segment a third of its width slides across it every
 
 - **Hover** `accent` at 50–70%; **pressed** full `accent`; **selected or
   active** `accent/50`. Filled buttons step their own fill to 80% and 60%.
-- **Focus**: 3px `ring/50` halo plus `ring` border on fields; 2px ring on
-  sidebar and icon controls.
+- **Focus**: no ring and no outline halo on any input or button, sidebar
+  and icon controls included.
 - **Disabled**: 50% opacity, `not-allowed` cursor.
-- **Invalid**: `destructive` border, faint destructive ring.
+- **Invalid**: `destructive` border, no ring.
 - Buttons, menu items and checkboxes show `cursor-pointer`.
 - Every dialog and sheet has a title and a description (visually hidden
   when nothing visible plays the role). Icon-only buttons carry an

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -11,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/oxynote/oxynote/server/core/internal/datasource/credentials"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/strutil"
 )
@@ -22,6 +24,12 @@ const (
 	// _maxHTTPResponseSize caps the bytes read from one answer: log lines
 	// may be up to 256 KiB each, and a page may ask for thousands.
 	_maxHTTPResponseSize = 32 << 20
+
+	// _startParam is the query parameter that holds where a window starts.
+	_startParam = "start"
+
+	// _endParam is the query parameter that holds where a window ends.
+	_endParam = "end"
 )
 
 // ErrResponseTooLarge is returned when an answer holds more than
@@ -53,6 +61,33 @@ type httpClient struct {
 
 	// tokenScheme is the scheme a token is sent under.
 	tokenScheme string
+}
+
+// testRequest sends a GET to the path to test the connection. The body is
+// set only when the status is a success.
+func (hc *httpClient) testRequest(ctx context.Context, path string, params url.Values) ([]byte, ConnectionStatus, error) {
+	client, err := hc.authClient()
+	if err != nil {
+		if errors.Is(err, credentials.ErrInvalidCACertificate) {
+			return nil, ConnectionStatusInvalidCACertificate, nil
+		}
+
+		return nil, "", err
+	}
+
+	status, body, err := hc.doRequest(ctx, client, http.MethodGet, path, params, nil)
+	if err != nil {
+		return nil, ConnectionStatusUnreachable, nil //nolint:nilerr // the status is the result of a failed test
+	}
+
+	switch status {
+	case http.StatusOK:
+		return body, ConnectionStatusSuccess, nil
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return nil, ConnectionStatusUnauthorized, nil
+	default:
+		return nil, ConnectionStatusUnreachable, nil
+	}
 }
 
 // fetchJSON sends a GET to the path and decodes the JSON answer as T.

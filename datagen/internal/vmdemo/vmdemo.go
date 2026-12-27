@@ -105,7 +105,7 @@ func (i *Importer) Fill(ctx context.Context, src Source) error {
 	// VictoriaMetrics makes new samples searchable only after a few
 	// seconds. So it flushes them now, or a restart right after the
 	// backfill would miss the marker and backfill again.
-	if _, err := i.do(ctx, http.MethodGet, "/internal/force_flush", nil); err != nil {
+	if _, err := i.do(ctx, http.MethodPost, "/internal/force_flush", nil); err != nil {
 		return fmt.Errorf("vmdemo: flush backfill: %w", err)
 	}
 

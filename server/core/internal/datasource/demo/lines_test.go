@@ -28,7 +28,7 @@ func stubLogSource(reading float64) logSource {
 
 			return "deploy started by " + fields[_logFieldUser]
 		},
-		seed: _logSeedBase,
+		trace: _deployTrace,
 	}
 }
 
@@ -37,7 +37,7 @@ func Test_logSource_streamAt(t *testing.T) {
 
 	s := stubLogSource(1)
 	other := s
-	other.seed++
+	other.index++
 
 	draw := func(src logSource, tick int64) uint64 {
 		return src.streamAt(tick).Uint64()
@@ -119,6 +119,50 @@ func Test_logSource_linesAt(t *testing.T) {
 	}
 
 	assert.Empty(t, stubLogSource(0).linesAt(_logTick))
+
+	// the demo's history never changes, so a line written once stays.
+	written := _client.logSources[1].linesAt(_logTick)
+	require.NotEmpty(t, written)
+	assert.Equal(t, "deploy finished sha=dcf040c in 228s", written[0].Line)
+}
+
+func Test_logSource_linesBetween(t *testing.T) {
+	t.Parallel()
+
+	s := stubLogSource(45)
+
+	lines := s.linesAt(_logTick)
+	require.GreaterOrEqual(t, len(lines), 4)
+
+	assert.Equal(t, lines[1:3], s.linesBetween(_logTick, lines[1].Time, lines[3].Time), "the end is not in the window")
+	assert.Empty(t, s.linesBetween(_logTick, timeAt(_logTick+1), timeAt(_logTick+2)))
+}
+
+func Test_logSource_newLine(t *testing.T) {
+	t.Parallel()
+
+	s := stubLogSource(1)
+	ref := lineRef{tick: _logTick, place: 1}
+	at := timeAt(_logTick).Add(time.Second)
+
+	fields := s.baseFields(s.streamAt(1), ref)
+	fields["sha"] = "3f9a1c2"
+
+	assert.Equal(t, processor.LogLine{
+		Time:   at,
+		Level:  processor.LogLevelInfo,
+		Line:   "deploy started by " + fields[_logFieldUser],
+		Labels: s.labels(),
+		Fields: fields,
+	}, s.newLine(s.streamAt(1), ref, at))
+}
+
+func Test_logSource_sampleLine(t *testing.T) {
+	t.Parallel()
+
+	s := stubLogSource(1)
+
+	assert.Equal(t, s.newLine(s.streamAt(0), lineRef{}, timeAt(0)), s.sampleLine())
 }
 
 func Test_logSource_labels(t *testing.T) {
@@ -133,11 +177,12 @@ func Test_logSource_labels(t *testing.T) {
 func Test_logSource_baseFields(t *testing.T) {
 	t.Parallel()
 
-	fields := stubLogSource(1).baseFields(stubLogSource(1).streamAt(1))
+	ref := lineRef{source: 3, tick: _logTick, place: 2}
+	fields := stubLogSource(1).baseFields(stubLogSource(1).streamAt(1), ref)
 
 	assert.Equal(t, "attempted", fields["outcome"])
 	assert.Equal(t, "info", fields[_logFieldLevel])
-	assert.Regexp(t, "^[0-9a-f]{16}$", fields[_logFieldTraceID])
+	assert.Equal(t, ref.traceID(), fields[_logFieldTraceID])
 	assert.Contains(t, _logUsers, fields[_logFieldUser])
 	assert.Len(t, fields, 4)
 }
@@ -157,16 +202,13 @@ func Test_newLogSources(t *testing.T) {
 	sources := newLogSources(newRegistry())
 	require.Len(t, sources, 25)
 
-	seeds := map[int64]bool{}
 	week := tickAt(time.Date(2026, 3, 9, 0, 0, 0, 0, time.UTC))
 
-	for _, s := range sources {
+	for i, s := range sources {
 		name := s.service + "/" + s.bucket
 
 		require.NotNil(t, s.value, "%s reads no metric", name)
-		assert.False(t, seeds[s.seed], "%s shares its seed", name)
-
-		seeds[s.seed] = true
+		assert.Equal(t, i, s.index, "%s has another source's index", name)
 
 		// every tick writes the metric's reading over the scale, or one
 		// line more.

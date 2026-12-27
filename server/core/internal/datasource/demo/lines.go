@@ -78,8 +78,12 @@ type logSource struct {
 	// add fields of its own, such as the commit a deploy names.
 	text func(r *rand.Rand, fields map[string]string) string
 
-	// seed names the source's random stream.
-	seed int64
+	// trace is the root step of the traces the source's lines belong to.
+	trace spanStep
+
+	// index is the source's position in the demo's list, which names its
+	// random stream and is part of its trace ids.
+	index int
 }
 
 // streamAt returns the random stream the source's lines in the tick draw
@@ -88,7 +92,7 @@ type logSource struct {
 // correlated, and a remainder drawn so would skew the line counts away
 // from the metric they follow.
 func (ls logSource) streamAt(tick int64) *rand.Rand {
-	return rand.New(rand.NewPCG(uint64(ls.seed), uint64(tick))) //nolint:gosec // demo data wants a cheap reproducible source, not a cryptographic one
+	return rand.New(rand.NewPCG(uint64(_logSeedBase+ls.index), uint64(tick))) //nolint:gosec // demo data wants a cheap reproducible source, not a cryptographic one
 }
 
 // lineCount reports how many lines the source writes in the tick: the
@@ -106,7 +110,7 @@ func (ls logSource) lineCount(r *rand.Rand, tick int64) int {
 }
 
 // linesAt returns the source's lines in the tick, oldest first. They are
-// a pure function of the source's seed and the tick.
+// a pure function of the source's index and the tick.
 func (ls logSource) linesAt(tick int64) []processor.LogLine {
 	r := ls.streamAt(tick)
 	n := ls.lineCount(r, tick)
@@ -123,18 +127,46 @@ func (ls logSource) linesAt(tick int64) []processor.LogLine {
 	lines := make([]processor.LogLine, n)
 
 	for i, off := range offsets {
-		fields := ls.baseFields(r)
-
-		lines[i] = processor.LogLine{
-			Time:   start.Add(time.Duration(off)),
-			Level:  ls.level,
-			Line:   ls.text(r, fields),
-			Labels: ls.labels(),
-			Fields: fields,
+		ref := lineRef{
+			source: ls.index,
+			tick:   tick,
+			place:  i,
 		}
+		lines[i] = ls.newLine(r, ref, start.Add(time.Duration(off)))
 	}
 
 	return lines
+}
+
+// linesBetween returns the source's lines in the tick that are in
+// [from, end), oldest first.
+func (ls logSource) linesBetween(tick int64, from, end time.Time) []processor.LogLine {
+	return slices.DeleteFunc(ls.linesAt(tick), func(l processor.LogLine) bool {
+		return l.Time.Before(from) || !l.Time.Before(end)
+	})
+}
+
+// newLine returns the line a reference names, drawing what varies from r.
+func (ls logSource) newLine(r *rand.Rand, ref lineRef, at time.Time) processor.LogLine {
+	fields := ls.baseFields(r, ref)
+
+	return processor.LogLine{
+		Time:   at,
+		Level:  ls.level,
+		Line:   ls.text(r, fields),
+		Labels: ls.labels(),
+		Fields: fields,
+	}
+}
+
+// sampleLine returns a line like the ones the source writes, with every
+// field they carry.
+func (ls logSource) sampleLine() processor.LogLine {
+	ref := lineRef{
+		source: ls.index,
+	}
+
+	return ls.newLine(ls.streamAt(0), ref, timeAt(0))
 }
 
 // labels returns the stream labels every line of the source carries.
@@ -147,11 +179,15 @@ func (ls logSource) labels() map[string]string {
 
 // baseFields returns the structured metadata every line of the source
 // carries before its text adds its own, drawing the varying ones from r.
-func (ls logSource) baseFields(r *rand.Rand) map[string]string {
+func (ls logSource) baseFields(r *rand.Rand, ref lineRef) map[string]string {
+	// nothing reads this draw, but without it every later one would change,
+	// and the demo's history with them.
+	r.Uint64()
+
 	return map[string]string{
 		ls.field:         ls.bucket,
 		_logFieldLevel:   string(ls.level),
-		_logFieldTraceID: fmt.Sprintf("%016x", r.Uint64()),
+		_logFieldTraceID: ref.traceID(),
 		_logFieldUser:    _logUsers[r.IntN(len(_logUsers))],
 	}
 }
@@ -159,16 +195,12 @@ func (ls logSource) baseFields(r *rand.Rand) map[string]string {
 // fieldNames returns the structured metadata keys the source's lines
 // carry, sorted.
 func (ls logSource) fieldNames() []string {
-	r := ls.streamAt(0)
-	fields := ls.baseFields(r)
-	ls.text(r, fields)
-
-	return slices.Sorted(maps.Keys(fields))
+	return slices.Sorted(maps.Keys(ls.sampleLine().Fields))
 }
 
 // newLogSources declares the demo's log sources over the given registry's
-// metric buckets. A source's seed follows its position, so a new source
-// goes at the end, or the history of the ones after it changes.
+// metric buckets. A new source goes at the end, or the history and the
+// trace ids of the ones after it change.
 //
 //nolint:funlen,maintidx // a flat table of sources, not logic
 func newLogSources(reg registry) []logSource {
@@ -243,6 +275,7 @@ func newLogSources(reg registry) []logSource {
 			text: func(r *rand.Rand, fields map[string]string) string {
 				return fmt.Sprintf("deploy started sha=%s by %s", sha(r, fields), fields[_logFieldUser])
 			},
+			trace: _deployRequestTrace,
 		},
 		{
 			service: "deploy-bot",
@@ -254,6 +287,7 @@ func newLogSources(reg registry) []logSource {
 			text: func(r *rand.Rand, fields map[string]string) string {
 				return fmt.Sprintf("deploy finished sha=%s in %ds", sha(r, fields), 30+r.IntN(600))
 			},
+			trace: _deployTrace,
 		},
 		{
 			service: "deploy-bot",
@@ -265,6 +299,7 @@ func newLogSources(reg registry) []logSource {
 			text: func(r *rand.Rand, fields map[string]string) string {
 				return fmt.Sprintf("deploy rolled back sha=%s: health check failed after %ds", sha(r, fields), 5+r.IntN(120))
 			},
+			trace: _healthCheckTrace,
 		},
 		{
 			service: "pr-bot",
@@ -274,6 +309,7 @@ func newLogSources(reg registry) []logSource {
 			scale:   20_000,
 			value:   reg.bucketValue(approvals, "sober"),
 			text:    approved,
+			trace:   _approvalTrace,
 		},
 		{
 			service: "pr-bot",
@@ -283,6 +319,7 @@ func newLogSources(reg registry) []logSource {
 			scale:   20_000,
 			value:   reg.bucketValue(approvals, "one_beer_in"),
 			text:    approved,
+			trace:   _approvalTrace,
 		},
 		{
 			service: "pr-bot",
@@ -292,6 +329,7 @@ func newLogSources(reg registry) []logSource {
 			scale:   20_000,
 			value:   reg.bucketValue(approvals, "heading_to_the_door"),
 			text:    approved,
+			trace:   _approvalTrace,
 		},
 		{
 			service: "pr-bot",
@@ -301,6 +339,7 @@ func newLogSources(reg registry) []logSource {
 			scale:   20_000,
 			value:   reg.bucketValue(merges, "yolo"),
 			text:    merged,
+			trace:   _mergeTrace,
 		},
 		{
 			service: "pr-bot",
@@ -310,6 +349,7 @@ func newLogSources(reg registry) []logSource {
 			scale:   20_000,
 			value:   reg.bucketValue(merges, "fingers_crossed"),
 			text:    merged,
+			trace:   _mergeTrace,
 		},
 		{
 			service: "pr-bot",
@@ -319,6 +359,7 @@ func newLogSources(reg registry) []logSource {
 			scale:   20_000,
 			value:   reg.bucketValue(merges, "vacation_starts_monday"),
 			text:    merged,
+			trace:   _mergeTrace,
 		},
 		{
 			service: "secret-scanner",
@@ -328,6 +369,7 @@ func newLogSources(reg registry) []logSource {
 			scale:   1_500,
 			value:   reg.bucketValue(secrets, "normal"),
 			text:    secret,
+			trace:   _scanTrace,
 		},
 		{
 			service: "secret-scanner",
@@ -337,6 +379,7 @@ func newLogSources(reg registry) []logSource {
 			scale:   1_500,
 			value:   reg.bucketValue(secrets, "critical"),
 			text:    secret,
+			trace:   _scanTrace,
 		},
 		{
 			service: "secret-scanner",
@@ -346,6 +389,7 @@ func newLogSources(reg registry) []logSource {
 			scale:   1_500,
 			value:   reg.bucketValue(secrets, "nuclear"),
 			text:    secret,
+			trace:   _scanTrace,
 		},
 		{
 			service: "calendar",
@@ -355,6 +399,7 @@ func newLogSources(reg registry) []logSource {
 			scale:   40_000,
 			value:   reg.bucketValue(meetings, "alignment"),
 			text:    meeting,
+			trace:   _calendarTrace,
 		},
 		{
 			service: "calendar",
@@ -364,6 +409,7 @@ func newLogSources(reg registry) []logSource {
 			scale:   40_000,
 			value:   reg.bucketValue(meetings, "bandwidth"),
 			text:    meeting,
+			trace:   _calendarTrace,
 		},
 		{
 			service: "calendar",
@@ -373,6 +419,7 @@ func newLogSources(reg registry) []logSource {
 			scale:   40_000,
 			value:   reg.bucketValue(meetings, "synergy"),
 			text:    meeting,
+			trace:   _calendarTrace,
 		},
 		{
 			service: "calendar",
@@ -382,6 +429,7 @@ func newLogSources(reg registry) []logSource {
 			scale:   40_000,
 			value:   reg.bucketValue(meetings, "optics"),
 			text:    meeting,
+			trace:   _calendarTrace,
 		},
 		{
 			service: "calendar",
@@ -391,6 +439,7 @@ func newLogSources(reg registry) []logSource {
 			scale:   40_000,
 			value:   reg.bucketValue(syncs, "10m_to_30m"),
 			text:    quickSync,
+			trace:   _calendarTrace,
 		},
 		{
 			service: "calendar",
@@ -400,6 +449,7 @@ func newLogSources(reg registry) []logSource {
 			scale:   40_000,
 			value:   reg.bucketValue(syncs, "30m_to_1h"),
 			text:    quickSync,
+			trace:   _calendarTrace,
 		},
 		{
 			service: "calendar",
@@ -409,6 +459,7 @@ func newLogSources(reg registry) []logSource {
 			scale:   40_000,
 			value:   reg.bucketValue(syncs, "1h_plus"),
 			text:    quickSync,
+			trace:   _calendarTrace,
 		},
 		{
 			service: "calendar",
@@ -418,6 +469,7 @@ func newLogSources(reg registry) []logSource {
 			scale:   40_000,
 			value:   reg.bucketValue(circles, "circled_back"),
 			text:    circleBack,
+			trace:   _calendarTrace,
 		},
 		{
 			service: "calendar",
@@ -427,6 +479,7 @@ func newLogSources(reg registry) []logSource {
 			scale:   40_000,
 			value:   reg.bucketValue(circles, "forgotten"),
 			text:    circleBack,
+			trace:   _calendarTrace,
 		},
 		{
 			service: "calendar",
@@ -436,6 +489,7 @@ func newLogSources(reg registry) []logSource {
 			scale:   40_000,
 			value:   reg.bucketValue(circles, "rescheduled_to_circle_back"),
 			text:    circleBack,
+			trace:   _calendarTrace,
 		},
 		{
 			service: "pizza-bot",
@@ -445,6 +499,7 @@ func newLogSources(reg registry) []logSource {
 			scale:   10_000,
 			value:   reg.bucketValue(pizzas, "1_to_5"),
 			text:    pizza,
+			trace:   _pizzaTrace,
 		},
 		{
 			service: "pizza-bot",
@@ -454,6 +509,7 @@ func newLogSources(reg registry) []logSource {
 			scale:   10_000,
 			value:   reg.bucketValue(pizzas, "5_to_10"),
 			text:    pizza,
+			trace:   _pizzaTrace,
 		},
 		{
 			service: "pizza-bot",
@@ -463,11 +519,12 @@ func newLogSources(reg registry) []logSource {
 			scale:   10_000,
 			value:   reg.bucketValue(pizzas, "10_plus"),
 			text:    pizza,
+			trace:   _pizzaTrace,
 		},
 	}
 
 	for i := range sources {
-		sources[i].seed = _logSeedBase + int64(i)
+		sources[i].index = i
 	}
 
 	return sources

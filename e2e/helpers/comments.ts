@@ -18,9 +18,21 @@ export function paneCommentPopover(pane: Locator): Locator {
 
 // commentComposer is the tiptap instance inside the popover that new
 // comment text is typed into. Saved comment bodies are read-only tiptap
-// instances in the same popover, so the editable one is the composer.
+// instances in the same popover. A comment being edited gets an editable
+// field in its row, inside the thread's scroller, but the composer sits
+// below the scroller.
 export function commentComposer(page: Page): Locator {
-	return commentPopover(page).locator('.ProseMirror[contenteditable="true"]')
+	return commentPopover(page).locator(
+		'.ProseMirror[contenteditable="true"]:not(.vue-recycle-scroller *)',
+	)
+}
+
+// commentEditField is the field that replaces a comment's text while
+// that comment is edited.
+export function commentEditField(page: Page): Locator {
+	return commentPopover(page).locator(
+		'.vue-recycle-scroller .ProseMirror[contenteditable="true"]',
+	)
 }
 
 // addComment selects the whole page body and files a comment on it

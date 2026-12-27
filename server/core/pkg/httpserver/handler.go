@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"reflect"
 	"time"
 
@@ -314,6 +315,30 @@ func ExtractParam(r *http.Request, p string) (string, error) {
 	}
 
 	return id, nil
+}
+
+// ExtractTextParam extracts a free text value by the provided parameter
+// name from the URL. Unlike with ExtractParam, an encoded slash becomes a
+// slash, so the value must not end up in a path as it is.
+func ExtractTextParam(r *http.Request, p string) (string, error) {
+	v, err := ExtractParam(r, p)
+	if err != nil {
+		return "", err
+	}
+
+	// chi matches the encoded path when there is one, so only then is the
+	// value encoded.
+	if r.URL.RawPath == "" {
+		return v, nil
+	}
+
+	v, err = url.PathUnescape(v)
+	if err != nil {
+		// NOCOV: the server already refused a path that does not decode.
+		return "", errutil.ErrNotFound
+	}
+
+	return v, nil
 }
 
 // ExtractQueryID extracts an ID by a specific name from the URL query.

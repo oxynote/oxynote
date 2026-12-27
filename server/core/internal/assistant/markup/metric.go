@@ -164,15 +164,8 @@ func decodeMetricAttrs(text string, stored document.Block) (document.Attributes,
 		attrs = document.Attributes{}
 	}
 
-	for _, key := range slices.Sorted(maps.Keys(_metricEnums)) {
-		v, ok := attrs.Value(key)
-		if !ok {
-			continue
-		}
-
-		if s, isString := v.(string); !isString || !slices.Contains(enumValues(_metricEnums, key), s) {
-			return nil, fmt.Errorf("metric block %s must be one of: %s", key, strings.Join(enumValues(_metricEnums, key), ", "))
-		}
+	if err := validateMetricEnums(attrs); err != nil {
+		return nil, err
 	}
 
 	var typed metricAttrs
@@ -189,6 +182,14 @@ func decodeMetricAttrs(text string, stored document.Block) (document.Attributes,
 
 	if len(typed.Queries) == 0 {
 		attrs[document.AttrQueries] = defaultMetricQueries()
+	} else {
+		if queries, ok := attrs[document.AttrQueries].([]any); ok {
+			for _, raw := range queries {
+				if q, ok := raw.(map[string]any); ok && q["legendFormat"] == nil {
+					q["legendFormat"] = ""
+				}
+			}
+		}
 	}
 
 	colors := append(tagCore.ColorNames(), storedMetricColors(stored)...)
@@ -204,6 +205,22 @@ func decodeMetricAttrs(text string, stored document.Block) (document.Attributes,
 	}
 
 	return attrs, nil
+}
+
+// validateMetricEnums checks the metric's enum attributes.
+func validateMetricEnums(attrs document.Attributes) error {
+	for _, key := range slices.Sorted(maps.Keys(_metricEnums)) {
+		v, ok := attrs.Value(key)
+		if !ok {
+			continue
+		}
+
+		if s, isString := v.(string); !isString || !slices.Contains(enumValues(_metricEnums, key), s) {
+			return fmt.Errorf("metric block %s must be one of: %s", key, strings.Join(enumValues(_metricEnums, key), ", "))
+		}
+	}
+
+	return nil
 }
 
 // defaultMetricQueries returns the queries a metric gets when it has

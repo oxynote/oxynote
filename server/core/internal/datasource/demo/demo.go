@@ -1,7 +1,8 @@
-// Package demo serves a self-contained Prometheus and Loki data source:
-// its metrics and log lines are synthesized on demand from a fixed seed
-// instead of being read from a running server, so a fresh install shows
-// populated charts and logs with nothing else deployed.
+// Package demo serves a self-contained Prometheus, Loki and Tempo data
+// source: its metrics, log lines and traces are synthesized on demand from
+// a fixed seed instead of being read from a running server, so a fresh
+// install shows populated charts, logs and traces with nothing else
+// deployed.
 package demo
 
 import (

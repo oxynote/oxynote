@@ -964,11 +964,13 @@ func invalidQueryValueError(refs, needs string) error {
 
 // EscapedStrings returns the parts of text, a query whose strings read
 // escapes as Go does. Each byte of quotes opens a string, as a backtick
-// does. Comments start with #, and also with // and /* when slashComments
-// is true. bare returns the part for the reference at the given offset
-// outside of both. Its text has spaces in place of every comment and of the
-// text between quotes.
-func EscapedStrings(text, quotes string, slashComments bool, bare func(text string, at int) String) []String {
+// does. commentStarts are the texts that start a comment. A comment ends
+// with its line, or at */ when it starts with /*.
+//
+// bare returns the part for the reference at the given offset outside of
+// both. Its text has spaces in place of every comment and of the text
+// between quotes.
+func EscapedStrings(text, quotes string, commentStarts []string, bare func(text string, at int) String) []String {
 	var (
 		res  []String
 		refs []int
@@ -982,7 +984,7 @@ func EscapedStrings(text, quotes string, slashComments bool, bare func(text stri
 	}
 
 	for i := 0; i < len(text); i++ {
-		if end := commentEnd(text, i, slashComments); end > 0 {
+		if end := commentEnd(text, i, commentStarts); end > 0 {
 			res = append(res, String{
 				From: i + 1,
 				To:   end,
@@ -1073,20 +1075,21 @@ func EscapedStrings(text, quotes string, slashComments bool, bare func(text stri
 }
 
 // commentEnd returns the offset after the comment that starts at
-// text[from], or 0 when none does.
-func commentEnd(text string, from int, slashComments bool) int {
+// text[from], or 0 when none starts there.
+func commentEnd(text string, from int, commentStarts []string) int {
 	rest := text[from:]
-	switch {
-	case rest[0] == '#', slashComments && strings.HasPrefix(rest, "//"):
-		if n := strings.IndexByte(rest, '\n'); n >= 0 {
-			return from + n
-		}
-	case slashComments && strings.HasPrefix(rest, "/*"):
+
+	i := slices.IndexFunc(commentStarts, func(c string) bool { return strings.HasPrefix(rest, c) })
+	if i < 0 {
+		return 0
+	}
+
+	if commentStarts[i] == "/*" {
 		if _, after, ok := strings.Cut(rest[2:], "*/"); ok {
 			return len(text) - len(after)
 		}
-	default:
-		return 0
+	} else if n := strings.IndexByte(rest, '\n'); n >= 0 {
+		return from + n
 	}
 
 	return len(text)

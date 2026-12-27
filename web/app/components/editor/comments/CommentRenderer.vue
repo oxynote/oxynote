@@ -1,17 +1,13 @@
 <script setup lang="ts">
-import { useEditor, EditorContent, posToDOMRect } from "@tiptap/vue-3"
-import type { Editor } from "@tiptap/core"
+import { useEditor, posToDOMRect } from "@tiptap/vue-3"
+import { Extension, type Editor } from "@tiptap/core"
 import type { Node as PMNode } from "@tiptap/pm/model"
 import type { EditorState, Transaction } from "@tiptap/pm/state"
 import { computePosition, flip, offset, shift } from "@floating-ui/dom"
 import { cn } from "#layers/ui/app/lib/utils"
 import Comment from "./Comment.vue"
-import Bold from "@tiptap/extension-bold"
-import Code from "@tiptap/extension-code"
-import Italic from "@tiptap/extension-italic"
-import Strike from "@tiptap/extension-strike"
-import Blockquote from "@tiptap/extension-blockquote"
-import Underline from "@tiptap/extension-underline"
+import CommentField from "./CommentField.vue"
+import { UndoRedo } from "@tiptap/extensions"
 import {
 	CommentClass,
 	CommentExtensions,
@@ -20,9 +16,11 @@ import {
 	deletePendingCommentData,
 	isPendingCommentId,
 	pendingCommentBelongsToActiveUser,
+	trimCommentContent,
 } from "./utils"
 import LinkBubbleMenu from "../link/LinkBubbleMenu.vue"
 import { defaultContentPlaceholder } from "../placeholder"
+import { CodeBlockInputRule } from "../input-utils"
 import {
 	findCommentMarkAtPos,
 	findCommentMarkById,
@@ -39,7 +37,6 @@ import {
 	reinjectDeletedContentNodeComments,
 	type NodeCommentMatch,
 } from "./node-comment-extension"
-import { CODE_BLOCK_NAME } from "../blocks/node-names"
 import {
 	COMMENT_MARK_NAME,
 	DIFF_TEXT_ADDED_MARK_NAME,
@@ -53,14 +50,6 @@ import type {
 	DocumentCommentCreateRequest,
 } from "~/utils/api/comment"
 
-// Use defineAsyncComponent to prevent vue-virtual-scroller from being
-// processed during SSR build, as it accesses window/document on import
-const DynamicScroller = defineAsyncComponent(() =>
-	import("vue-virtual-scroller").then((m) => m.DynamicScroller),
-)
-const DynamicScrollerItem = defineAsyncComponent(() =>
-	import("vue-virtual-scroller").then((m) => m.DynamicScrollerItem),
-)
 type DynamicScrollerType = ComponentPublicInstance & {
 	scrollToBottom(): void
 }
@@ -69,6 +58,26 @@ const NOW_TIME_LABEL_THRESHOLD_MS = 1000 * 60 // 1 minute
 const LEFT_NODE_COMMENT_OFFSET = -6
 const TOP_NODE_COMMENT_OFFSET_SIDE_TOP = -16
 const TOP_NODE_COMMENT_OFFSET_SIDE_BOTTOM = 4
+// a field draws its text inside a border. A comment's text keeps a
+// transparent border with the same padding, so it stays in place when
+// the comment turns into a field. Its header row keeps the height of the
+// ellipsis button too, because the edit hides that button.
+const FIELD_TEXT_PADDING = "px-2 pt-1.5 pb-0.5"
+// a narrow field shows its buttons as icons, so they fit beside the toolbar.
+// The label stays as the button's name for screen readers.
+const FIELD_ACTION_BUTTON = "@max-[24rem]:w-7 @max-[24rem]:px-0"
+const FIELD_ACTION_ICON = "hidden size-4 @max-[24rem]:block"
+const FIELD_ACTION_LABEL = "@max-[24rem]:sr-only"
+const FIELD_EDITOR_PROPS = {
+	attributes: {
+		class: cn(
+			CommentClass,
+			FIELD_TEXT_PADDING,
+			"overflow-auto max-h-40 min-h-6.5",
+		),
+		spellcheck: "false",
+	},
+}
 
 const props = defineProps<{
 	contentEditor: Editor
@@ -83,6 +92,7 @@ const props = defineProps<{
 defineExpose({
 	isCommentPopoverOpen,
 	selectComment,
+	toggleComment,
 	addNewComment,
 })
 
@@ -94,18 +104,26 @@ const activeEditor = computed(
 
 const { t, locale } = useI18n({ useScope: "global" })
 const editor = useEditor({
-	editorProps: {
-		attributes: {
-			class: cn(
-				CommentClass,
-				"border rounded-md px-2 overflow-auto resize-y max-h-40 py-2 min-h-[2.125rem]",
-			),
-			spellcheck: "false",
-		},
-	},
+	editorProps: FIELD_EDITOR_PROPS,
 	extensions: [
 		...CommentExtensions,
+		UndoRedo,
+		CodeBlockInputRule,
 		defaultContentPlaceholder(t, false, "comment"),
+		submitShortcut(() =>
+			loadedCommentThread.value.length ? saveReply() : saveComment(),
+		),
+	],
+	content: "",
+})
+const editEditor = useEditor({
+	editorProps: FIELD_EDITOR_PROPS,
+	extensions: [
+		...CommentExtensions,
+		UndoRedo,
+		CodeBlockInputRule,
+		defaultContentPlaceholder(t, false, "comment"),
+		submitShortcut(saveEdit),
 	],
 	content: "",
 })
@@ -122,9 +140,10 @@ const wsState = useWebSocketStateStore()
 let unsubWsCommentChange: (() => void) | null | undefined = null
 
 const userData = computed(() => {
-	const id = fetchAuthSession.state.value.data?.data?.user.id || null
+	const user = fetchAuthSession.state.value.data?.data?.user
 	return {
-		id: id,
+		id: user?.id || null,
+		image: user?.image || null,
 	}
 })
 const activePendingId = ref<string | null>(null)
@@ -137,8 +156,13 @@ const popoverPosition = ref({
 })
 const containerElem = useTemplateRef("editor-container")
 const linkBubbleMenuElem = useTemplateRef("link-bubble-menu")
+const editLinkBubbleMenuElem = useTemplateRef("edit-link-bubble-menu")
 const scrollerElem = useTemplateRef<DynamicScrollerType>("comment-scroller")
 const canScrollToBottom = ref(false)
+// vue-virtual-scroller touches window on import, so it loads on mount and
+// not on the server. The popover waits for it, so a thread never shows its
+// field alone and then grows.
+const virtualScroller = shallowRef<typeof import("vue-virtual-scroller")>()
 const anchorElem = ref<Element | null>(null)
 const selectedComment = ref<{
 	id: string
@@ -285,10 +309,38 @@ onMounted(() => {
 	document.addEventListener("pointerdown", handleDocumentPointerDown, true)
 	window.addEventListener("scroll", handleScrollOrResize, true)
 	window.addEventListener("resize", handleScrollOrResize)
+	void import("vue-virtual-scroller").then((module) => {
+		virtualScroller.value = module
+	})
 })
 
 onBeforeUnmount(() => {
 	removeEditorListeners()
+})
+
+// a thread opened from the document leaves focus in the document's
+// editor, or on the body once the bubble menu that opened it is gone.
+// So Escape there closes the popover too. Escape in a menu or a dialog
+// belongs to that overlay instead, and Escape in the edit field only
+// cancels the edit.
+onKeyStroke("Escape", (event) => {
+	if (!selectedComment.value || !(event.target instanceof Node)) {
+		return
+	}
+
+	if (editTarget.value && editEditor.value?.view.dom.contains(event.target)) {
+		endEdit()
+		return
+	}
+
+	if (
+		// eslint-disable-next-line @typescript-eslint/no-unsafe-call -- eslint's ts program resolves .vue imports as error typed, vue-tsc accepts this
+		popoverElem.value?.contains(event.target) ||
+		activeEditor.value.view.dom.contains(event.target) ||
+		event.target === document.body
+	) {
+		closePopover()
+	}
 })
 
 watch(
@@ -340,6 +392,8 @@ watchDeep(
 watch(
 	() => selectedComment.value?.id,
 	(newId, oldId) => {
+		endEdit()
+
 		if (oldId) {
 			activeEditor.value.commands.setCommentMarkForcedHighlight(oldId, false)
 			activeEditor.value.commands.setNodeCommentForcedHighlight(oldId, false)
@@ -476,6 +530,8 @@ function handleDocumentPointerDown(event: PointerEvent) {
 		popoverElem.value?.contains(target) ||
 		// eslint-disable-next-line @typescript-eslint/no-unsafe-call -- eslint's ts program resolves .vue imports as error typed, vue-tsc accepts this
 		linkBubbleMenuElem.value?.containsTarget(target) ||
+		// eslint-disable-next-line @typescript-eslint/no-unsafe-call -- eslint's ts program resolves .vue imports as error typed, vue-tsc accepts this
+		editLinkBubbleMenuElem.value?.containsTarget(target) ||
 		target.closest(
 			'[role="menu"], .node-comment-overlay-container, .text-comment-indicator-container',
 		)
@@ -546,6 +602,19 @@ function isCommentPopoverOpen(targetId?: string) {
 		selectedComment.value.id === targetId &&
 		!!anchorElem.value
 	)
+}
+
+// a click on a thread's comment marker opens the thread, or closes it when
+// it is already open
+async function toggleComment(target: { textComment: boolean; id: string }) {
+	if (isCommentPopoverOpen(target.id)) {
+		closePopover()
+		return
+	}
+
+	await (target.textComment
+		? selectComment({ textComment: true, id: target.id })
+		: selectComment({ textComment: false, id: target.id }))
 }
 
 async function selectComment(
@@ -959,71 +1028,121 @@ function computeDiffDeletionContext():
 }
 
 async function saveComment() {
-	if (!editorStore.activeDocumentId || !editorStore.activeBranchId) {
+	if (
+		!editorStore.activeDocumentId ||
+		!editorStore.activeBranchId ||
+		commentAPI.createDocumentCommentByDocId.isLoading.value
+	) {
 		return
 	}
 
-	const content = editor.value?.getJSON()
-	if (!content || editTarget.value?.reply) {
+	const content = editor.value && trimCommentContent(editor.value.state.doc)
+	if (!content) {
 		return
 	}
 
 	const anchorBlockId =
 		getCommentAnchorBlockId() || loadedComment.value?.anchorBlockId || ""
 
-	if (editTarget.value) {
-		try {
-			await commentAPI.updateDocumentCommentByCommentId.mutateAsync({
-				docId: editorStore.activeDocumentId,
-				branchId: editorStore.activeBranchId,
-				commentId: editTarget.value.id,
-				req: {
-					content: content,
-					anchorBlockID: anchorBlockId,
-					branchId: editorStore.activeBranchId,
-				},
-			})
-		} catch (err) {
-			showRequestErrorToast(
-				err,
-				t("editor.comment-thread.errors.update-failed"),
-			)
-			return
+	try {
+		const diffDeletionContext = computeDiffDeletionContext()
+
+		const req: DocumentCommentCreateRequest = {
+			content: content,
+			anchorBlockID: anchorBlockId,
+			branchId: editorStore.activeBranchId,
+			...(diffDeletionContext ? { diffDeletionContext } : {}),
 		}
-	} else {
-		try {
-			const diffDeletionContext = computeDiffDeletionContext()
 
-			const req: DocumentCommentCreateRequest = {
-				content: content,
-				anchorBlockID: anchorBlockId,
-				branchId: editorStore.activeBranchId,
-				...(diffDeletionContext ? { diffDeletionContext } : {}),
-			}
-
-			if (isDiffMode.value) {
-				savingDiffComment = true
-			}
-
-			const res = await commentAPI.createDocumentCommentByDocId.mutateAsync({
-				docId: editorStore.activeDocumentId,
-				req,
-			})
-			if (res) {
-				updateNewSelectedCommentId(res)
-			}
-		} catch (err) {
-			showRequestErrorToast(
-				err,
-				t("editor.comment-thread.errors.create-failed"),
-			)
-			return
-		} finally {
-			savingDiffComment = false
+		if (isDiffMode.value) {
+			savingDiffComment = true
 		}
+
+		const res = await commentAPI.createDocumentCommentByDocId.mutateAsync({
+			docId: editorStore.activeDocumentId,
+			req,
+		})
+		if (res) {
+			updateNewSelectedCommentId(res)
+		}
+	} catch (err) {
+		showRequestErrorToast(err, t("editor.comment-thread.errors.create-failed"))
+		return
+	} finally {
+		savingDiffComment = false
 	}
 
 	resetEditor()
+}
+
+async function saveEdit() {
+	const target = editTarget.value
+	if (
+		!target ||
+		!selectedComment.value ||
+		!editorStore.activeDocumentId ||
+		!editorStore.activeBranchId
+	) {
+		return
+	}
+
+	const content =
+		editEditor.value && trimCommentContent(editEditor.value.state.doc)
+	if (!content) {
+		return
+	}
+
+	if (target.reply) {
+		try {
+			const mutationPromise =
+				commentAPI.updateDocumentCommentReplyByReplyId.mutateAsync({
+					docId: editorStore.activeDocumentId,
+					branchId: editorStore.activeBranchId,
+					commentId: selectedComment.value.id,
+					replyId: target.id,
+					req: { content: content },
+				})
+			// end the edit right after the optimistic update, which onMutate
+			// applies synchronously
+			endEdit()
+			await mutationPromise
+		} catch (err) {
+			showRequestErrorToast(
+				err,
+				t("editor.comment-thread.errors.reply-update-failed"),
+			)
+		}
+
+		return
+	}
+
+	if (commentAPI.updateDocumentCommentByCommentId.isLoading.value) {
+		return
+	}
+
+	const anchorBlockId =
+		getCommentAnchorBlockId() || loadedComment.value?.anchorBlockId || ""
+
+	try {
+		await commentAPI.updateDocumentCommentByCommentId.mutateAsync({
+			docId: editorStore.activeDocumentId,
+			branchId: editorStore.activeBranchId,
+			commentId: target.id,
+			req: {
+				content: content,
+				anchorBlockID: anchorBlockId,
+				branchId: editorStore.activeBranchId,
+			},
+		})
+	} catch (err) {
+		showRequestErrorToast(err, t("editor.comment-thread.errors.update-failed"))
+		return
+	}
+
+	// the reader may have cancelled and started another edit meanwhile
+	if (editTarget.value === target) {
+		endEdit()
+	}
 }
 
 async function deleteSelectedComment() {
@@ -1089,6 +1208,7 @@ async function resolveComment() {
 
 	removeThreadMark(commentId, isTextComment)
 	resetEditor()
+	endEdit()
 }
 
 // removeThreadMark takes a thread that is gone off the content it was
@@ -1111,55 +1231,28 @@ async function saveReply() {
 		return
 	}
 
-	const content = editor.value?.getJSON()
-	if (
-		!content ||
-		(editTarget.value && !editTarget.value.reply) ||
-		!selectedComment.value
-	) {
+	const content = editor.value && trimCommentContent(editor.value.state.doc)
+	if (!content || !selectedComment.value) {
 		return
 	}
 
-	if (editTarget.value) {
-		try {
-			const mutationPromise =
-				commentAPI.updateDocumentCommentReplyByReplyId.mutateAsync({
-					docId: editorStore.activeDocumentId,
-					branchId: editorStore.activeBranchId,
-					commentId: selectedComment.value.id,
-					replyId: editTarget.value.id,
-					req: { content: content },
-				})
-			// Reset immediately after optimistic update (onMutate runs synchronously)
-			resetEditor()
-			await mutationPromise
-		} catch (err) {
-			showRequestErrorToast(
-				err,
-				t("editor.comment-thread.errors.reply-update-failed"),
-			)
-			return
-		}
-	} else {
-		try {
-			const mutationPromise =
-				commentAPI.createDocumentCommentReplyByCommentId.mutateAsync({
-					docId: editorStore.activeDocumentId,
-					branchId: editorStore.activeBranchId,
-					commentId: selectedComment.value.id,
-					req: { content: content },
-				})
-			// Scroll and reset immediately after optimistic update (onMutate runs synchronously)
-			scrollToBottom()
-			resetEditor()
-			await mutationPromise
-		} catch (err) {
-			showRequestErrorToast(
-				err,
-				t("editor.comment-thread.errors.reply-create-failed"),
-			)
-			return
-		}
+	try {
+		const mutationPromise =
+			commentAPI.createDocumentCommentReplyByCommentId.mutateAsync({
+				docId: editorStore.activeDocumentId,
+				branchId: editorStore.activeBranchId,
+				commentId: selectedComment.value.id,
+				req: { content: content },
+			})
+		// Scroll and reset immediately after optimistic update (onMutate runs synchronously)
+		scrollToBottom()
+		resetEditor()
+		await mutationPromise
+	} catch (err) {
+		showRequestErrorToast(
+			err,
+			t("editor.comment-thread.errors.reply-create-failed"),
+		)
 	}
 }
 
@@ -1262,10 +1355,18 @@ function cleanupRecentlyClosedNodeCommentIds() {
 }
 
 function resetEditor() {
-	editor.value?.commands.setContent({
-		type: "doc",
-		content: [{ type: "paragraph" }],
-	})
+	// undo must not bring back a draft that was saved or dropped
+	editor.value
+		?.chain()
+		.setMeta("addToHistory", false)
+		.setContent({
+			type: "doc",
+			content: [{ type: "paragraph" }],
+		})
+		.run()
+}
+
+function endEdit() {
 	editTarget.value = null
 }
 
@@ -1351,7 +1452,7 @@ function getCommentAnchorBlockId() {
 }
 
 function startEdit(replyId?: string) {
-	if (!editor.value || !selectedComment.value) {
+	if (!editEditor.value || !selectedComment.value) {
 		return
 	}
 
@@ -1362,11 +1463,21 @@ function startEdit(replyId?: string) {
 		return
 	}
 
-	editor.value.commands.setContent(content)
+	// undo must not bring back the text of an earlier edit
+	editEditor.value
+		.chain()
+		.setMeta("addToHistory", false)
+		.setContent(content)
+		.run()
 	editTarget.value = {
 		id: replyId || selectedComment.value.id,
 		reply: !!replyId,
 	}
+
+	// the field mounts in the comment's row on the next render
+	void nextTick(() => {
+		editEditor.value?.commands.focus("end")
+	})
 }
 
 async function updatePopoverPosition() {
@@ -1808,11 +1919,31 @@ function updateNodeCommentIdInEditor(
 
 	return true
 }
+
+function isBlank(field: Editor | undefined): boolean {
+	return !field || !trimCommentContent(field.state.doc)
+}
+
+// the save functions skip a blank field themselves, so the shortcut needs
+// no check of its own
+function submitShortcut(submit: () => Promise<void>) {
+	return Extension.create({
+		name: "submitShortcut",
+		addKeyboardShortcuts() {
+			return {
+				"Mod-Enter": () => {
+					void submit()
+					return true
+				},
+			}
+		},
+	})
+}
 </script>
 <template>
 	<Transition v-bind="defaultTransitionProps">
 		<div
-			v-if="selectedComment && anchorElem"
+			v-if="selectedComment && anchorElem && virtualScroller"
 			ref="comment-popover"
 			class="absolute z-popover flex max-h-[50dvh] w-[min(35.5rem,calc(100%-1rem))] scroll-my-4 flex-col overflow-hidden rounded-lg border border-border bg-background shadow-md"
 			:style="{
@@ -1824,22 +1955,36 @@ function updateNodeCommentIdInEditor(
 				v-if="loadedCommentThread.length"
 				class="relative flex min-h-0 flex-1 flex-col"
 			>
-				<DynamicScroller
+				<component
+					:is="virtualScroller.DynamicScroller"
 					:key="selectedComment?.id"
 					ref="comment-scroller"
 					:items="loadedCommentThread"
 					:min-item-size="70"
 					key-field="id"
-					class="flex w-full flex-1 flex-col overflow-y-auto p-2"
+					:class="
+						cn(
+							'flex w-full flex-1 flex-col overflow-y-auto p-2',
+							canComment && 'pb-0',
+						)
+					"
 					@scroll="handleScrollerScroll"
 					@visible="handleScrollerScroll"
+					@resize="updateCanScrollToBottom"
 				>
 					<template #default="{ item, index, active }">
-						<DynamicScrollerItem
+						<component
+							:is="virtualScroller.DynamicScrollerItem"
 							:item="item"
 							:active="active"
-							:size-dependencies="[item.content, item.edited]"
+							:size-dependencies="[
+								item.content,
+								item.edited,
+								editTarget?.id === item.id,
+							]"
 							:data-index="index"
+							emit-resize
+							@resize="updateCanScrollToBottom"
 						>
 							<div
 								:class="
@@ -1847,7 +1992,7 @@ function updateNodeCommentIdInEditor(
 								"
 							>
 								<template v-if="item.content">
-									<div class="flex items-center justify-between">
+									<div class="flex min-h-6.5 items-center justify-between">
 										<div class="flex flex-1 items-center gap-1.5">
 											<ShadcnUiAvatar class="size-6 border">
 												<ShadcnUiAvatarImage
@@ -1921,22 +2066,22 @@ function updateNodeCommentIdInEditor(
 												</i18n-t>
 											</div>
 										</div>
-										<div>
+										<div class="flex items-center gap-1">
+											<ShadcnUiButton
+												v-if="active && index === 0 && canComment"
+												variant="ghost-plain"
+												size="2sm"
+												class="h-6 px-1 has-[>svg]:px-1"
+												@click.stop="resolveComment"
+											>
+												<Icon name="lucide:check" />
+												{{ $t("editor.comment-thread.resolve-button") }}
+											</ShadcnUiButton>
 											<ShadcnUiDropdownMenu
-												v-if="item.author.self && canComment"
+												v-if="item.author.self && canComment && !editTarget"
 											>
 												<ShadcnUiDropdownMenuTrigger as-child>
-													<ShadcnUiButton
-														variant="ghost-plain"
-														size="icon-sm"
-														:class="
-															cn(
-																!editTarget
-																	? ''
-																	: 'pointer-events-none invisible',
-															)
-														"
-													>
+													<ShadcnUiButton variant="ghost-plain" size="icon-sm">
 														<Icon name="lucide:ellipsis" />
 													</ShadcnUiButton>
 												</ShadcnUiDropdownMenuTrigger>
@@ -1972,16 +2117,62 @@ function updateNodeCommentIdInEditor(
 										</div>
 									</div>
 									<div class="ml-2.75 flex max-w-none min-w-0">
-										<div class="flex min-w-0 flex-1 gap-3.5">
-											<div class="w-0.5 bg-border" />
+										<div class="flex min-w-0 flex-1 gap-2">
+											<div
+												:class="
+													cn(
+														'my-1 w-0.5 bg-border',
+														index === loadedCommentThread.length - 1 &&
+															canComment &&
+															'mb-0',
+													)
+												"
+											/>
+											<CommentField
+												v-if="canComment && editTarget?.id === item.id"
+												:editor="editEditor"
+												:class="
+													index === loadedCommentThread.length - 1
+														? 'mb-3'
+														: 'mb-1'
+												"
+											>
+												<ShadcnUiButton
+													variant="ghost"
+													size="2sm"
+													:class="FIELD_ACTION_BUTTON"
+													@click.stop="endEdit"
+												>
+													<Icon name="lucide:x" :class="FIELD_ACTION_ICON" />
+													<span :class="FIELD_ACTION_LABEL">
+														{{ $t("editor.comment-thread.cancel-button") }}
+													</span>
+												</ShadcnUiButton>
+												<ShadcnUiButton
+													:disabled="isBlank(editEditor)"
+													size="2sm"
+													:class="FIELD_ACTION_BUTTON"
+													@click.stop="saveEdit"
+												>
+													<Icon
+														name="lucide:check"
+														:class="FIELD_ACTION_ICON"
+													/>
+													<span :class="FIELD_ACTION_LABEL">
+														{{ $t("editor.comment-thread.edit-button") }}
+													</span>
+												</ShadcnUiButton>
+											</CommentField>
 											<Comment
+												v-else
 												:content="item.content"
 												:class="
 													cn(
-														'mt-1 mb-2 min-w-0 flex-1 rounded-md border border-transparent p-1 transition-colors duration-150',
-														editTarget?.id === item.id
-															? 'border-border'
-															: undefined,
+														'mb-1 min-w-0 flex-1 border border-transparent',
+														index === loadedCommentThread.length - 1 &&
+															canComment &&
+															'mb-3',
+														FIELD_TEXT_PADDING,
 													)
 												"
 											/>
@@ -1989,30 +2180,50 @@ function updateNodeCommentIdInEditor(
 									</div>
 								</template>
 								<template v-else>
-									<div class="flex items-center gap-1.5">
-										<div
-											class="flex size-6 shrink-0 items-center justify-center rounded-full border text-muted-foreground"
-										>
-											<Icon name="lucide:trash-2" class="size-3" />
+									<div class="flex items-center justify-between">
+										<div class="flex items-center gap-1.5">
+											<div
+												class="flex size-6 shrink-0 items-center justify-center rounded-full border text-muted-foreground"
+											>
+												<Icon name="lucide:trash-2" class="size-3" />
+											</div>
+											<span class="text-2sm opacity-60">
+												{{ $t("editor.comment-thread.deleted-comment") }}
+											</span>
 										</div>
-										<span class="text-2sm opacity-60">
-											{{ $t("editor.comment-thread.deleted-comment") }}
-										</span>
+										<ShadcnUiButton
+											v-if="active && index === 0 && canComment"
+											variant="ghost-plain"
+											size="2sm"
+											class="h-6 px-1 has-[>svg]:px-1"
+											@click.stop="resolveComment"
+										>
+											<Icon name="lucide:check" />
+											{{ $t("editor.comment-thread.resolve-button") }}
+										</ShadcnUiButton>
 									</div>
 									<div class="ml-2.75 flex">
-										<div class="h-4 w-0.5 bg-border" />
+										<div class="my-1 h-4 w-0.5 bg-border" />
 									</div>
 								</template>
 							</div>
-						</DynamicScrollerItem>
+						</component>
 					</template>
-				</DynamicScroller>
+				</component>
 				<Transition v-bind="defaultTransitionProps">
 					<ShadcnUiButton
-						v-if="canScrollToBottom"
+						v-show="canScrollToBottom"
 						variant="secondary"
 						size="icon-sm"
-						class="absolute right-2 bottom-2 shadow-md"
+						:class="
+							cn(
+								'absolute right-2 shadow-md',
+								// the divider above the field goes at once, but the
+								// arrow fades out. So the arrow moves up by the
+								// divider's height and keeps its place.
+								canComment && !canScrollToBottom ? 'bottom-4.25' : 'bottom-2',
+							)
+						"
 						@click="scrollToBottom"
 					>
 						<Icon name="lucide:arrow-down" />
@@ -2021,122 +2232,14 @@ function updateNodeCommentIdInEditor(
 			</div>
 			<div
 				v-if="canComment"
-				:data-has-comments="!!loadedCommentThread.length"
+				ref="editor-container"
 				:class="
 					cn(
-						'flex shrink-0 items-center justify-between border-b bg-muted px-2 py-1 text-foreground',
-						'data-[has-comments=true]:border-t',
+						'flex w-full gap-1.5 p-2',
+						loadedCommentThread.length && 'pt-0',
+						canScrollToBottom && 'border-t pt-2',
 					)
 				"
-			>
-				<i18n-t
-					v-if="editTarget"
-					scope="global"
-					keypath="editor.comment-thread.title-edit-existing-thread"
-					class="text-xs font-semibold"
-					tag="div"
-				/>
-				<i18n-t
-					v-else-if="loadedCommentThread.length"
-					scope="global"
-					keypath="editor.comment-thread.title-reply-existing-thread"
-					class="text-xs font-semibold"
-					tag="div"
-				/>
-				<i18n-t
-					v-else
-					scope="global"
-					keypath="editor.comment-thread.title-new-thread"
-					class="text-xs font-semibold"
-					tag="div"
-				/>
-				<div class="flex items-center justify-end">
-					<ShadcnUiButton
-						size="icon-sm"
-						variant="ghost"
-						:active="editor?.isActive(Bold.name)"
-						@click="editor?.chain().focus().toggleBold().run()"
-					>
-						<Icon name="lucide:bold" />
-					</ShadcnUiButton>
-					<ShadcnUiButton
-						size="icon-sm"
-						variant="ghost"
-						:active="editor?.isActive(Italic.name)"
-						@click="editor?.chain().focus().toggleItalic().run()"
-					>
-						<Icon name="lucide:italic" />
-					</ShadcnUiButton>
-					<ShadcnUiButton
-						size="icon-sm"
-						variant="ghost"
-						:active="editor?.isActive(Underline.name)"
-						@click="editor?.chain().focus().toggleUnderline().run()"
-					>
-						<Icon name="lucide:underline" />
-					</ShadcnUiButton>
-					<ShadcnUiButton
-						size="icon-sm"
-						variant="ghost"
-						:active="editor?.isActive(Strike.name)"
-						@click="editor?.chain().focus().toggleStrike().run()"
-					>
-						<Icon name="lucide:strikethrough" />
-					</ShadcnUiButton>
-					<ShadcnUiButton
-						size="icon-sm"
-						variant="ghost"
-						:active="editor?.isActive(Blockquote.name)"
-						@click="editor?.chain().focus().toggleBlockquote().run()"
-					>
-						<Icon name="lucide:quote" />
-					</ShadcnUiButton>
-					<ShadcnUiButton
-						size="icon-sm"
-						variant="ghost"
-						:active="editor?.isActive(Code.name)"
-						@click="editor?.chain().focus().toggleCode().run()"
-					>
-						<Icon name="lucide:square-code" />
-					</ShadcnUiButton>
-					<ShadcnUiButton
-						size="icon-sm"
-						variant="ghost"
-						:active="editor?.isActive(CODE_BLOCK_NAME)"
-						@click="
-							() => {
-								if (!editor) {
-									return
-								}
-
-								const { from, to } = editor.state.selection
-								const selectedText = editor.state.doc.textBetween(
-									from,
-									to,
-									'\n',
-								)
-
-								editor
-									.chain()
-									.focus()
-									.insertContent({
-										type: CODE_BLOCK_NAME,
-										content: selectedText
-											? [{ type: 'text', text: selectedText }]
-											: [],
-									})
-									.run()
-							}
-						"
-					>
-						<Icon name="lucide:code" />
-					</ShadcnUiButton>
-				</div>
-			</div>
-			<div
-				v-if="canComment"
-				ref="editor-container"
-				class="flex w-full flex-col gap-2 p-2"
 			>
 				<template v-if="editor">
 					<LinkBubbleMenu
@@ -2145,64 +2248,56 @@ function updateNodeCommentIdInEditor(
 						:container="containerElem"
 					/>
 				</template>
-				<EditorContent :editor="editor" />
-				<div class="flex items-center justify-between gap-2">
-					<div class="flex items-center gap-2">
-						<template v-if="editTarget">
-							<ShadcnUiButton
-								:disabled="editor?.isEmpty"
-								size="2sm"
-								@click.stop="editTarget.reply ? saveReply() : saveComment()"
-							>
-								{{ $t("editor.comment-thread.edit-button") }}
-							</ShadcnUiButton>
-							<ShadcnUiButton
-								variant="secondary"
-								size="2sm"
-								@click.stop="resetEditor"
-							>
-								{{ $t("editor.comment-thread.cancel-button") }}
-							</ShadcnUiButton>
-						</template>
-						<template v-else-if="loadedCommentThread.length">
-							<ShadcnUiButton
-								:disabled="editor?.isEmpty"
-								size="2sm"
-								@click.stop="saveReply"
-							>
-								{{ $t("editor.comment-thread.reply-button") }}
-							</ShadcnUiButton>
-							<ShadcnUiButton
-								variant="secondary"
-								size="2sm"
-								@click="closePopover()"
-							>
-								{{ $t("editor.comment-thread.close-button") }}
-							</ShadcnUiButton>
-						</template>
-						<template v-else>
-							<ShadcnUiButton
-								:disabled="editor?.isEmpty"
-								size="2sm"
-								@click.stop="saveComment"
-							>
-								{{ $t("editor.comment-thread.comment-button") }}
-							</ShadcnUiButton>
-							<ShadcnUiButton
-								variant="secondary"
-								size="2sm"
-								@click="closePopover()"
-							>
-								{{ $t("editor.comment-thread.close-button") }}
-							</ShadcnUiButton>
-						</template>
-					</div>
-					<div v-if="loadedComment" class="flex items-center">
-						<ShadcnUiButton size="2sm" @click.stop="resolveComment">
-							{{ $t("editor.comment-thread.resolve-button") }}
-						</ShadcnUiButton>
-					</div>
+				<template v-if="editEditor && editTarget">
+					<LinkBubbleMenu
+						ref="edit-link-bubble-menu"
+						:editor="editEditor"
+						:container="popoverElem"
+					/>
+				</template>
+				<div class="shrink-0 pt-1">
+					<ShadcnUiAvatar class="size-6 border">
+						<ShadcnUiAvatarImage
+							v-if="userData.image"
+							:src="userData.image"
+							:alt="$t('settings.workspace.logo-alt')"
+						/>
+						<ShadcnUiAvatarFallback class="rounded-md text-2xs">
+							<LazyDefaultAvatar
+								v-if="userData.id"
+								kind="user"
+								:seed="userData.id"
+								decorative
+							/>
+						</ShadcnUiAvatarFallback>
+					</ShadcnUiAvatar>
 				</div>
+				<CommentField :editor="editor">
+					<ShadcnUiButton
+						v-if="loadedCommentThread.length"
+						:disabled="isBlank(editor)"
+						size="2sm"
+						:class="FIELD_ACTION_BUTTON"
+						@click.stop="saveReply"
+					>
+						<Icon name="lucide:send-horizontal" :class="FIELD_ACTION_ICON" />
+						<span :class="FIELD_ACTION_LABEL">
+							{{ $t("editor.comment-thread.reply-button") }}
+						</span>
+					</ShadcnUiButton>
+					<ShadcnUiButton
+						v-else
+						:disabled="isBlank(editor)"
+						size="2sm"
+						:class="FIELD_ACTION_BUTTON"
+						@click.stop="saveComment"
+					>
+						<Icon name="lucide:send-horizontal" :class="FIELD_ACTION_ICON" />
+						<span :class="FIELD_ACTION_LABEL">
+							{{ $t("editor.comment-thread.comment-button") }}
+						</span>
+					</ShadcnUiButton>
+				</CommentField>
 			</div>
 		</div>
 	</Transition>

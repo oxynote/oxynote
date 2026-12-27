@@ -181,6 +181,60 @@ func Test_httpClient_fetchJSON(t *testing.T) {
 	}
 }
 
+func Test_httpClient_testRequest(t *testing.T) {
+	cc := map[string]struct {
+		Creds   credentials.Credentials
+		Handler http.Handler
+		Body    string
+		Status  ConnectionStatus
+		Err     error
+	}{
+		"Error returned by httpClient.authClient": {
+			Creds: stubCredentials(`{`),
+			Err:   assert.AnError,
+		},
+		"Invalid CA certificate": {
+			Creds:  caCredentials("not a certificate"),
+			Status: ConnectionStatusInvalidCACertificate,
+		},
+		"No answer": {
+			Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }),
+			Status:  ConnectionStatusUnreachable,
+		},
+		"Unauthorized": {
+			Handler: testutil.JSONHandler(_testPath, http.StatusUnauthorized, `no org id`),
+			Status:  ConnectionStatusUnauthorized,
+		},
+		"Forbidden": {
+			Handler: testutil.JSONHandler(_testPath, http.StatusForbidden, ``),
+			Status:  ConnectionStatusUnauthorized,
+		},
+		"Not found": {
+			Handler: testutil.JSONHandler("/elsewhere", http.StatusOK, `{}`),
+			Status:  ConnectionStatusUnreachable,
+		},
+		"Successful request": {
+			Handler: testutil.JSONHandler(_testPath, http.StatusOK, `{}`),
+			Body:    `{}`,
+			Status:  ConnectionStatusSuccess,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			inp := prepHTTPInput(t, "", c.Handler)
+			inp.CredentialsFunc = func() credentials.Credentials { return c.Creds }
+
+			body, cs, err := (&httpClient{inp: inp}).testRequest(t.Context(), _testPath, nil)
+			testutil.AssertEqualError(t, c.Err, err)
+			assert.Equal(t, c.Body, string(body))
+			assert.Equal(t, c.Status, cs)
+		})
+	}
+}
+
 func Test_httpClient_doRequest(t *testing.T) {
 	cc := map[string]struct {
 		URL     string

@@ -40,7 +40,7 @@ const (
 // _victoriaMetricsVersions are the VictoriaMetrics image tags the
 // integration tests run against: the oldest supported release and the
 // newest.
-var _victoriaMetricsVersions = []string{"v1.130.0", "v1.157.0"}
+var _victoriaMetricsVersions = []string{"v1.130.0", "v1.159.0"}
 
 // _victoriaMetricsAddrs maps a VictoriaMetrics version to the address of
 // its container.
@@ -101,7 +101,7 @@ func importVictoriaMetricsSamples(ctx context.Context, addr string) error {
 
 	// imported samples become readable once VictoriaMetrics flushes them.
 	return backoff.Retry(func() error {
-		if _, err := containerRequest(ctx, http.MethodGet, "http://"+addr+"/internal/force_flush", "", nil); err != nil {
+		if _, err := containerRequest(ctx, http.MethodPost, "http://"+addr+"/internal/force_flush", "", nil); err != nil {
 			return backoff.Permanent(err)
 		}
 

@@ -3,6 +3,7 @@ import { EditorState, NodeSelection } from "@tiptap/pm/state"
 import { beforeEach, describe, it, vi } from "vitest"
 import { CODE_BLOCK_NAME, METRIC_BLOCK_NAME } from "./blocks/node-names"
 import {
+	CodeBlockInputRule,
 	InputRules,
 	ParagraphDeletionHandler,
 	type ParagraphDeletionHandlerOptions,
@@ -228,6 +229,49 @@ describe("InputRules", { concurrent: false }, () => {
 			expect(spy).not.toHaveBeenCalled()
 		},
 	)
+})
+
+// the block setup spies are module-level state shared by every test in
+// this suite, so the tests cannot interleave
+describe("CodeBlockInputRule", { concurrent: false }, () => {
+	beforeEach(() => {
+		spies.setUpCodeBlockNode.mockClear()
+	})
+
+	function onlyRule() {
+		const create = CodeBlockInputRule.config.addInputRules
+
+		if (!create) {
+			throw new Error("addInputRules is not defined")
+		}
+
+		const rules = create.call(
+			{} as unknown as ThisParameterType<NonNullable<typeof create>>,
+		)
+		if (rules.length !== 1 || !rules[0]) {
+			throw new Error(`expected one input rule, got ${rules.length}`)
+		}
+
+		return rules[0]
+	}
+
+	it("turns three backticks into a code block", ({ expect }) => {
+		const props = {
+			state: stateAt(block("doc", block("paragraph", "xx")), 2),
+			range: { from: 1, to: 3 },
+			match: ["```"],
+			commands: {},
+			chain: () => ({}),
+		} as unknown as Parameters<ReturnType<typeof onlyRule>["handler"]>[0]
+
+		onlyRule().handler(props)
+
+		expect(spies.setUpCodeBlockNode).toHaveBeenCalledWith(
+			props.range,
+			props.match,
+			props.chain,
+		)
+	})
 })
 
 describe("ParagraphDeletionHandler", () => {
