@@ -24,9 +24,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// _testCacheFrom starts the window the cache tests query, between step
-// boundaries so a few seconds later still falls in the same step.
-var _testCacheFrom = time.Date(2024, 1, 1, 12, 0, 10, 0, time.UTC)
+// _testCacheFrom keeps the first read and the refresh five seconds later
+// on the same 15 second grid but in different cache buckets.
+var _testCacheFrom = time.Date(2024, 1, 1, 12, 0, 5, 0, time.UTC)
 
 // recordingMetrics answers range queries with res, recording the ranges
 // it was asked for, and counts the label name reads it passes through.
@@ -274,6 +274,10 @@ func Test_cachedPostgreSQL_Query(t *testing.T) {
 	require.NotEmpty(t, keptRes.Data)
 	assert.Len(t, keptRes.Data[0].Metrics, 2)
 
+	refresh := processor.TimeRange{From: tr.From.Add(5 * time.Second), To: tr.To.Add(5 * time.Second)}
+	_, err = cp.Query(t.Context(), "SELECT $env", refresh, map[string]string{"env": "prod"})
+	require.NoError(t, err)
+
 	// another query is another answer.
 	_, err = cp.Query(t.Context(), "SELECT 2", tr, map[string]string{"env": "prod"})
 	require.NoError(t, err)
@@ -282,7 +286,8 @@ func Test_cachedPostgreSQL_Query(t *testing.T) {
 	_, err = cp.Query(t.Context(), "SELECT $env", tr, map[string]string{"env": "dev"})
 	require.NoError(t, err)
 
-	assert.Equal(t, []processor.TimeRange{tr.AlignTo(_cacheGrid), tr.AlignTo(_cacheGrid), tr.AlignTo(_cacheGrid)}, inner.ranges)
+	aligned := tr.AlignTo(_cacheGrid)
+	assert.Equal(t, []processor.TimeRange{aligned, aligned, aligned, aligned}, inner.ranges)
 }
 
 func Test_cachedMySQL_Query(t *testing.T) {
@@ -332,6 +337,10 @@ func Test_cachedMySQL_Query(t *testing.T) {
 	require.NotEmpty(t, keptRes.Data)
 	assert.Len(t, keptRes.Data[0].Metrics, 2)
 
+	refresh := processor.TimeRange{From: tr.From.Add(5 * time.Second), To: tr.To.Add(5 * time.Second)}
+	_, err = cm.Query(t.Context(), "SELECT $env", refresh, map[string]string{"env": "prod"})
+	require.NoError(t, err)
+
 	// another query is another answer.
 	_, err = cm.Query(t.Context(), "SELECT 2", tr, map[string]string{"env": "prod"})
 	require.NoError(t, err)
@@ -340,7 +349,8 @@ func Test_cachedMySQL_Query(t *testing.T) {
 	_, err = cm.Query(t.Context(), "SELECT $env", tr, map[string]string{"env": "dev"})
 	require.NoError(t, err)
 
-	assert.Equal(t, []processor.TimeRange{tr.AlignTo(_cacheGrid), tr.AlignTo(_cacheGrid), tr.AlignTo(_cacheGrid)}, inner.ranges)
+	aligned := tr.AlignTo(_cacheGrid)
+	assert.Equal(t, []processor.TimeRange{aligned, aligned, aligned, aligned}, inner.ranges)
 }
 
 func Test_cachedLogs_TestConnection(t *testing.T) {
@@ -489,11 +499,16 @@ func Test_cachedLogs_LogsVolume(t *testing.T) {
 
 	assert.JSONEq(t, string(freshJSON), string(keptJSON))
 
+	refresh := processor.TimeRange{From: tr.From.Add(5 * time.Second), To: tr.To.Add(5 * time.Second)}
+	_, err = cl.LogsVolume(t.Context(), `{app="api"}`, refresh)
+	require.NoError(t, err)
+
 	// another query is another answer.
 	_, err = cl.LogsVolume(t.Context(), `{app="web"}`, tr)
 	require.NoError(t, err)
 
-	assert.Equal(t, []processor.TimeRange{tr.AlignTo(_cacheGrid), tr.AlignTo(_cacheGrid)}, inner.ranges)
+	aligned := tr.AlignTo(_cacheGrid)
+	assert.Equal(t, []processor.TimeRange{aligned, aligned, aligned}, inner.ranges)
 }
 
 func Test_cachedLogs_LogFields(t *testing.T) {
@@ -520,11 +535,16 @@ func Test_cachedLogs_LogFields(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, fresh, kept)
 
+	refresh := processor.TimeRange{From: tr.From.Add(5 * time.Second), To: tr.To.Add(5 * time.Second)}
+	_, err = cl.LogFields(t.Context(), "", refresh)
+	require.NoError(t, err)
+
 	// another query is another answer.
 	_, err = cl.LogFields(t.Context(), `{app="web"}`, tr)
 	require.NoError(t, err)
 
-	assert.Equal(t, []processor.TimeRange{tr.AlignTo(_cacheGrid), tr.AlignTo(_cacheGrid)}, inner.ranges)
+	aligned := tr.AlignTo(_cacheGrid)
+	assert.Equal(t, []processor.TimeRange{aligned, aligned, aligned}, inner.ranges)
 }
 
 func Test_cachedLogs_LogFieldValues(t *testing.T) {
@@ -551,6 +571,10 @@ func Test_cachedLogs_LogFieldValues(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, fresh, kept)
 
+	refresh := processor.TimeRange{From: tr.From.Add(5 * time.Second), To: tr.To.Add(5 * time.Second)}
+	_, err = cl.LogFieldValues(t.Context(), "app", "", refresh)
+	require.NoError(t, err)
+
 	// another field is another answer, and so is another query.
 	_, err = cl.LogFieldValues(t.Context(), "level", "", tr)
 	require.NoError(t, err)
@@ -558,7 +582,8 @@ func Test_cachedLogs_LogFieldValues(t *testing.T) {
 	_, err = cl.LogFieldValues(t.Context(), "app", `{app="web"}`, tr)
 	require.NoError(t, err)
 
-	assert.Equal(t, []processor.TimeRange{tr.AlignTo(_cacheGrid), tr.AlignTo(_cacheGrid), tr.AlignTo(_cacheGrid)}, inner.ranges)
+	aligned := tr.AlignTo(_cacheGrid)
+	assert.Equal(t, []processor.TimeRange{aligned, aligned, aligned, aligned}, inner.ranges)
 }
 
 func Test_cachedQuery(t *testing.T) {
