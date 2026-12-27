@@ -56,13 +56,12 @@
 				"full-created": "Created by {user} on {time}",
 				"viewed-by": "Viewed by"
 			},
-			"toggle-edit-mode": "Toggle edit mode",
-			"toggle-read-mode": "Toggle read mode",
-			"mode-tooltip": {
-				"edit-line-1": "You are in edit mode. Changes are saved automatically.",
-				"edit-line-2": "Click to switch to read mode.",
-				"read-line-1": "You are in read mode.",
-				"read-line-2": "Click to switch to edit mode."
+			"toggle-activity-timeline": "Toggle activity timeline",
+			"activity-timeline-tooltip": {
+				"editor-line-1": "You are in the editor.",
+				"editor-line-2": "Click to view the activity timeline.",
+				"activity-timeline-line-1": "You are viewing the activity timeline.",
+				"activity-timeline-line-2": "Click to go back to the editor."
 			},
 			"open-document-options": "Open page options",
 			"close-ai-assistant": "Close Rubber Duck",
@@ -77,6 +76,10 @@
 				}
 			},
 			"document-options": {
+				"mode": {
+					"read-title": "Switch to read mode",
+					"edit-title": "Switch to edit mode"
+				},
 				"view": {
 					"full-title": "Full view",
 					"compact-title": "Compact view"
@@ -1192,6 +1195,71 @@
 				"removed": "removed",
 				"added-sign": "+",
 				"removed-sign": "−"
+			}
+		},
+		"activity-timeline": {
+			"title": "Activity timeline",
+			"days": {
+				"today": "Today, {date}",
+				"yesterday": "Yesterday, {date}"
+			},
+			"filters": {
+				"title": "Activity timeline filters",
+				"clear": "Clear filters",
+				"newest-first": "Newest first",
+				"oldest-first": "Oldest first",
+				"more": "More filters",
+				"more-title": "More Filters",
+				"more-description": "Filter the activity timeline by comment thread, branch and origin",
+				"done": "Done",
+				"type": {
+					"label": "Type",
+					"any": "All",
+					"count": "{count} types",
+					"options": {
+						"content": "Content",
+						"comments": "Comments",
+						"review": "Review",
+						"branches": "Branches",
+						"hooks": "Freshness hooks",
+						"document": "Page",
+						"tags": "Tags"
+					}
+				},
+				"person": {
+					"label": "Person",
+					"any": "Anyone"
+				},
+				"date": {
+					"label": "Date",
+					"any": "Any time",
+					"from": "From",
+					"to": "To",
+					"placeholder": "Select a date",
+					"range": "{from} – {to}",
+					"since": "From {date}",
+					"until": "Until {date}"
+				},
+				"thread": {
+					"label": "Comment threads",
+					"options": {
+						"open": "Open",
+						"resolved": "Resolved",
+						"detached": "Text or block deleted"
+					}
+				},
+				"branch": {
+					"label": "Branch"
+				},
+				"origin": {
+					"label": "Made through",
+					"options": {
+						"editor": "Editor",
+						"assistant": "Rubber Duck",
+						"mcp": "MCP",
+						"automatic": "Automatic"
+					}
+				}
 			}
 		}
 	}

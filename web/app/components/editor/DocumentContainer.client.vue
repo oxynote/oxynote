@@ -5,6 +5,8 @@ import type { Editor } from "@tiptap/core"
 import ContentEditor from "./ContentEditor.vue"
 import NameEditor from "./NameEditor.vue"
 import DiffEditor from "./diff/DiffEditor.vue"
+import ActivityTimeline from "./activity-timeline/ActivityTimeline.vue"
+import { cn } from "#layers/ui/app/lib/utils"
 import { redirectToLogin } from "~/plugins/03.api-fetch"
 import { showToastMessage } from "~/components/toast"
 import { refreshGapDecorationsInBackground } from "./drag-handle/gap-decorations"
@@ -560,10 +562,7 @@ function showSettings(target: "github") {
 }
 </script>
 <template>
-	<div
-		v-if="editorStore.activeBranchId && activeBranchProvider?.synced.value"
-		class="flex h-full"
-	>
+	<div class="flex h-full">
 		<!--
 		the editors remount when the active branch changes, to avoid issues
 		with them not properly updating when the Y.Doc/data provider changes.
@@ -574,7 +573,6 @@ function showSettings(target: "github") {
 		would answer the pointer with carets and drag handles.
 		-->
 		<div
-			:key="editorStore.activeBranchId"
 			:data-compact-view="isCompactView ? '' : undefined"
 			:class="[
 				SCROLL_HIGHLIGHT_EDITOR_CLASS,
@@ -585,6 +583,8 @@ function showSettings(target: "github") {
 			@transitionend.self="emit('fade-in-complete')"
 		>
 			<NameEditor
+				v-if="activeBranchProvider?.synced.value"
+				:key="`name-${editorStore.activeBranchId}`"
 				:active-branch-hooks="fetchActiveBranchHooks.state.value.data || []"
 				:target-branch-hooks="fetchTargetBranchHooks.state.value.data || []"
 				:timestamps="props.timestamps"
@@ -599,30 +599,62 @@ function showSettings(target: "github") {
 				@branch-merged="(deleted) => emit('branch-merged', deleted)"
 				@open-settings="(target: 'github') => showSettings(target)"
 			/>
-			<ContentEditor
-				v-show="!editorStore.reviewableDiffActive"
-				:active-branch-provider="activeBranchProvider.provider"
-				:active-branch-ydoc="activeBranchProvider.ydoc"
-				:active-branch-hooks="fetchActiveBranchHooks.state.value.data || []"
-				:name-editor="nameEditor as Editor"
-				:user-caret-details="userCaretDetails"
-				@editor-ready="(v) => updateEditor(v)"
-				@open-settings="(target: 'github') => showSettings(target)"
-			/>
-			<DiffEditor
-				v-if="
-					editorStore.reviewableDiffActive &&
-					targetBranchProvider &&
-					activeBranchProvider !== targetBranchProvider &&
-					contentEditor
-				"
-				:target-branch-ydoc="targetBranchProvider.ydoc"
-				:active-branch-ydoc="activeBranchProvider.ydoc"
-				:active-branch-hooks="fetchActiveBranchHooks.state.value.data || []"
-				:target-branch-hooks="fetchTargetBranchHooks.state.value.data || []"
-				:content-editor="contentEditor as Editor"
-				@diff-mode-changed="handleDiffModeChange"
-			/>
+			<!--
+			the content and the activity timeline share one grid cell, so they
+			crossfade in place
+			-->
+			<div
+				class="grid w-full min-w-0 flex-1 grid-cols-[minmax(0,1fr)] justify-items-center"
+			>
+				<!--
+				the hidden editor keeps its width, because its blocks measure
+				themselves while the activity timeline is open. It is cut to the
+				timeline's height, so it does not make the page longer
+				-->
+				<div
+					v-if="activeBranchProvider?.synced.value"
+					:key="`content-${editorStore.activeBranchId}`"
+					:class="
+						cn(
+							'flex w-full min-w-0 flex-col transition-[opacity,visibility] duration-300 [grid-area:1/1]',
+							editorStore.activityTimelineActive
+								? 'pointer-events-none invisible h-0 min-h-full overflow-y-clip opacity-0'
+								: 'opacity-100',
+						)
+					"
+				>
+					<ContentEditor
+						v-show="!editorStore.reviewableDiffActive"
+						:active-branch-provider="activeBranchProvider.provider"
+						:active-branch-ydoc="activeBranchProvider.ydoc"
+						:active-branch-hooks="fetchActiveBranchHooks.state.value.data || []"
+						:name-editor="nameEditor as Editor"
+						:user-caret-details="userCaretDetails"
+						@editor-ready="(v) => updateEditor(v)"
+						@open-settings="(target: 'github') => showSettings(target)"
+					/>
+					<DiffEditor
+						v-if="
+							editorStore.reviewableDiffActive &&
+							targetBranchProvider &&
+							activeBranchProvider !== targetBranchProvider &&
+							contentEditor
+						"
+						:target-branch-ydoc="targetBranchProvider.ydoc"
+						:active-branch-ydoc="activeBranchProvider.ydoc"
+						:active-branch-hooks="fetchActiveBranchHooks.state.value.data || []"
+						:target-branch-hooks="fetchTargetBranchHooks.state.value.data || []"
+						:content-editor="contentEditor as Editor"
+						@diff-mode-changed="handleDiffModeChange"
+					/>
+				</div>
+				<Transition v-bind="defaultTransitionProps">
+					<ActivityTimeline
+						v-show="editorStore.activityTimelineActive"
+						class="self-start [grid-area:1/1]"
+					/>
+				</Transition>
+			</div>
 		</div>
 	</div>
 </template>

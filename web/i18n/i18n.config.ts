@@ -8,6 +8,15 @@ export default defineI18nConfig(() => {
 					month: "short",
 					day: "numeric",
 				},
+				"weekday-month-day": {
+					weekday: "long",
+					month: "long",
+					day: "numeric",
+				},
+				"month-day-long": {
+					month: "long",
+					day: "numeric",
+				},
 				short: {
 					year: "numeric",
 					month: "short",

@@ -10,10 +10,12 @@ import {
 	documentPersisted,
 	editorText,
 	openBlockMenu,
+	openDocumentOptions,
 	placeCaret,
-	readModeToggle,
+	readModeItem,
 	sidebarDocument,
 	titleEditor,
+	toggleReadMode,
 	waitForEditor,
 } from "../helpers/editor"
 import { t } from "../helpers/i18n"
@@ -85,7 +87,13 @@ test.describe("review workflow", () => {
 
 		await makeReviewable(page)
 
-		await expect(readModeToggle(page)).toBeHidden()
+		await openDocumentOptions(page)
+		await expect(
+			page.getByRole("menuitem", {
+				name: t("editor.navbar.document-options.access.title"),
+			}),
+		).toBeVisible()
+		await expect(readModeItem(page)).toBeHidden()
 	})
 
 	test("lets the reader switch the draft to read mode", async ({
@@ -97,7 +105,7 @@ test.describe("review workflow", () => {
 		await makeReviewable(page)
 		await switchToBranch(page, "draft")
 
-		await readModeToggle(page).click()
+		await toggleReadMode(page)
 
 		await expect(contentEditor(page)).toHaveAttribute(
 			"contenteditable",
@@ -170,6 +178,40 @@ test.describe("review workflow", () => {
 		await expect(page.locator(".diff-editor .diff-text-added")).toContainText(
 			"and-fresh-words",
 		)
+	})
+
+	test("keeps the diff on while the activity timeline is open", async ({
+		page,
+		request,
+	}) => {
+		await signUpWithWorkspace(page, request)
+		await createDocument(page)
+		await contentEditor(page).click()
+		await page.keyboard.type("Shared intro")
+		await documentPersisted(page)
+		await makeReviewable(page)
+		await switchToBranch(page, "draft")
+		await expect
+			.poll(() => editorText(contentEditor(page)))
+			.toBe("Shared intro")
+		await contentEditor(page).click()
+		await page.keyboard.press("End")
+		await page.keyboard.type(" and-fresh-words")
+
+		await page.locator("#show-diff").click()
+
+		await expect(page.locator(".diff-editor .diff-text-added")).toContainText(
+			"and-fresh-words",
+		)
+
+		const toggle = page.getByRole("button", {
+			name: t("editor.navbar.toggle-activity-timeline"),
+		})
+		await toggle.click()
+		await expect(page.locator(".diff-editor")).toBeHidden()
+
+		await toggle.click()
+		await expect(page.locator(".diff-editor .diff-text-added")).toBeVisible()
 	})
 
 	test("marks text removed from the draft in the diff", async ({
@@ -760,6 +802,45 @@ test.describe("review workflow", () => {
 
 		await switchToBranch(page, "main")
 
+		await expect(page).toHaveURL(/New-Page-[a-z0-9]{20}$/)
+		await expect(highlight).toHaveCount(0)
+	})
+
+	test("drops the linked block when the open page is picked in the sidebar", async ({
+		page,
+		request,
+	}) => {
+		await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
+		await signUpWithWorkspace(page, request)
+		await createDocument(page)
+		await makeReviewable(page)
+		await switchToBranch(page, "draft")
+		await expect(page).toHaveURL(/New-Page-[a-z0-9]{20}\?branch=[a-z0-9]{20}$/)
+		await contentEditor(page).click()
+		await page.keyboard.type("Only on the draft")
+		const block = contentEditor(page).getByText("Only on the draft", {
+			exact: true,
+		})
+		await openBlockMenu(page, contentPane(page), block)
+		await page
+			.getByRole("menuitem", {
+				name: t("editor.drag-handle.options.copy-link"),
+			})
+			.click()
+		await expect
+			.poll(() => page.evaluate(() => navigator.clipboard.readText()), {
+				message: "the block link reaches the clipboard",
+			})
+			.toContain("?branch=")
+		const link = await page.evaluate(() => navigator.clipboard.readText())
+		await documentPersisted(page)
+		await visit(page, link)
+		const highlight = page.locator(".editor-scroll-highlight")
+		await expect(highlight).toBeVisible({ timeout: 15_000 })
+
+		await sidebarDocument(page, t("editor.new-document-name")).click()
+
+		await expect(branchSwitcher(page)).toContainText(branchLabel("main"))
 		await expect(page).toHaveURL(/New-Page-[a-z0-9]{20}$/)
 		await expect(highlight).toHaveCount(0)
 	})

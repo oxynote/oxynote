@@ -32,6 +32,7 @@ export const useEditorStore = defineStore("editor", () => {
 	const logBlockNextRefreshTimestamps = ref<BlockMap<Date>>({})
 	const lastDragDropTimestamp = ref<Date | null>(null)
 	const reviewableDiffActive = ref(false)
+	const activityTimelineActive = ref(false) // whether the activity timeline takes the place of the document's content
 	const aiAssistantOpen = ref(false)
 	// the width of the document's main area, measured by the page; compact
 	// view only makes a difference once it exceeds the column cap
@@ -68,6 +69,7 @@ export const useEditorStore = defineStore("editor", () => {
 			activeBranchReadOnly.value = false
 			clearBlockData()
 			setReviewableDiffActive(false)
+			setActivityTimelineActive(false)
 			// reset the branch ids, the new document load renews them
 			activeBranchId.value = null
 			targetBranchId.value = null
@@ -112,6 +114,10 @@ export const useEditorStore = defineStore("editor", () => {
 		if (!active) {
 			clearBlockDiffData()
 		}
+	}
+
+	function setActivityTimelineActive(active: boolean) {
+		activityTimelineActive.value = active
 	}
 
 	function setMetricBlockConfig(blockId: string, config: MetricConfig) {
@@ -482,6 +488,7 @@ export const useEditorStore = defineStore("editor", () => {
 		logBlockNextRefreshTimestamps.value = {}
 		lastDragDropTimestamp.value = null
 		reviewableDiffActive.value = false
+		activityTimelineActive.value = false
 		aiAssistantOpen.value = false
 		mainAreaWidth.value = 0
 		mermaidBlockShowCode.value = {}
@@ -509,6 +516,8 @@ export const useEditorStore = defineStore("editor", () => {
 		setBranchReviewableActionsActive,
 		reviewableDiffActive,
 		setReviewableDiffActive,
+		activityTimelineActive,
+		setActivityTimelineActive,
 		metricBlockConfigs,
 		setMetricBlockConfig,
 		removeMetricBlockConfig,

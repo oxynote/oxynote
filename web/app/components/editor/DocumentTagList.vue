@@ -481,7 +481,7 @@ function handleSearchEnter() {
 										'bg-diff-removed/30 focus:bg-diff-removed/30 active:bg-diff-removed/30',
 								)
 							"
-							@select="(event: Event) => event.preventDefault()"
+							@select.prevent
 							@click="toggleTag(tag)"
 						>
 							<div class="flex min-w-0 flex-1 items-center gap-2">
@@ -539,7 +539,7 @@ function handleSearchEnter() {
 				<div v-if="showCreate" class="flex items-stretch gap-1">
 					<ShadcnUiDropdownMenuItem
 						class="min-w-0 flex-1 py-0"
-						@select="(event: Event) => event.preventDefault()"
+						@select.prevent
 						@click="createAndAssign"
 					>
 						<span class="text-muted-foreground">

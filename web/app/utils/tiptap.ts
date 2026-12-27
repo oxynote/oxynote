@@ -170,10 +170,12 @@ export function highlightTiptapScrollElement(
 
 	// Use ResizeObserver to efficiently update overlay on element size changes
 	const resizeObserver = new ResizeObserver(() => {
-		// the editor was unmounted with the overlay in it. Its elements
-		// lose their size then, which is reported here.
-		if (!overlay.isConnected) {
+		// the editor was unmounted. Its elements lose their size then,
+		// which is reported here. The overlay may sit outside the editor,
+		// so it is removed too.
+		if (!overlay.isConnected || editorEl?.isConnected === false) {
 			cleanup()
+			overlay.remove()
 			return
 		}
 

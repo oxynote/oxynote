@@ -241,14 +241,26 @@ export async function holdBlock(page: Page, block: Locator): Promise<Finger> {
 	}
 }
 
-// readModeToggle is the navbar button switching the page between read and
-// edit mode. Its accessible name is the mode the page is in.
-export function readModeToggle(page: Page): Locator {
-	return page.getByRole("button", {
+// openDocumentOptions opens the navbar menu with the page's options.
+export async function openDocumentOptions(page: Page): Promise<void> {
+	await page
+		.getByRole("button", { name: t("editor.navbar.open-document-options") })
+		.click()
+}
+
+// readModeItem is the page options row switching the page between read and
+// edit mode. It names the mode it switches to.
+export function readModeItem(page: Page): Locator {
+	return page.getByRole("menuitem", {
 		name: new RegExp(
-			`^(${t("editor.navbar.toggle-edit-mode")}|${t("editor.navbar.toggle-read-mode")})$`,
+			`^(${t("editor.navbar.document-options.mode.read-title")}|${t("editor.navbar.document-options.mode.edit-title")})$`,
 		),
 	})
+}
+
+export async function toggleReadMode(page: Page): Promise<void> {
+	await openDocumentOptions(page)
+	await readModeItem(page).click()
 }
 
 // editorText reads an editor's text without its decoration widgets. A

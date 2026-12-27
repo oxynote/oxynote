@@ -31,7 +31,7 @@ const emit = defineEmits<{
 				:key="tag.id"
 				:value="tag.id"
 				:active="!tag.hidden"
-				@select="(event: Event) => event.preventDefault()"
+				@select.prevent
 				@click="emit('toggle', tag)"
 			>
 				<div class="flex min-w-0 flex-1 items-center gap-2">
