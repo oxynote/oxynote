@@ -153,20 +153,22 @@ FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5
 # major is part of the package name and of the launcher's
 # /usr/libexec/postgresql18 paths: a data directory only opens under the
 # major that wrote it, so a major bump needs an upgrade path for existing
-# volumes, not only a new pin.
+# volumes, not only a new pin. nss_wrapper lets the launcher create that
+# database under a uid the image has no name for.
 ARG NODE_APK_VERSION=24.24.0-r0
 ARG ICU_DATA_APK_VERSION=78.1-r0
 ARG POSTGRESQL_APK_VERSION=18.7-r0
+ARG NSS_WRAPPER_APK_VERSION=1.1.12-r1
 
 # the uid is explicit and never changes: the data volume's files are owned
 # by it, so a shift between releases would lock an existing deployment out
-# of its own secrets. The three directories are the volume mount point
-# (which the launcher writes generated secrets into), the mount point for
-# a GitHub App private key, and caddy's scratch dir.
-RUN apk add --no-cache "nodejs=${NODE_APK_VERSION}" "icu-data-full=${ICU_DATA_APK_VERSION}" "postgresql18=${POSTGRESQL_APK_VERSION}" \
+# of its own secrets. The two directories are the volume mount point
+# (which the launcher writes generated secrets into) and the mount point
+# for a GitHub App private key.
+RUN apk add --no-cache "nodejs=${NODE_APK_VERSION}" "icu-data-full=${ICU_DATA_APK_VERSION}" "postgresql18=${POSTGRESQL_APK_VERSION}" "nss_wrapper=${NSS_WRAPPER_APK_VERSION}" \
 	&& adduser -D -H -u 65532 oxynote \
-	&& mkdir -p /oxynote/data /oxynote/github /tmp/caddy \
-	&& chown -R oxynote /oxynote /tmp/caddy
+	&& mkdir -p /oxynote/data /oxynote/github \
+	&& chown -R oxynote /oxynote
 
 COPY --from=fetch /fetch/tini /tini
 COPY --from=fetch /fetch/caddy /usr/local/bin/caddy

@@ -84,6 +84,10 @@ services:
   # own front door; every other test stays on the instance above.
   oxynote-without-email:
     image: ghcr.io/oxynote/oxynote:e2e-prod
+    # a uid the image has no name for, as on a NAS.
+    user: "99:100"
+    tmpfs:
+      - /oxynote/data:uid=99,gid=100
     ports:
       - "19081:8080"
     environment:
