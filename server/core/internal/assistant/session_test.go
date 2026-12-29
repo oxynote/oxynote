@@ -632,7 +632,7 @@ func Test_session_handleMessage(t *testing.T) {
 				HistoryGet:    2,
 				HistorySet:    1,
 				BlobGet:       1,
-				BlobSet:       2,
+				BlobSet:       1,
 				BlobDelete:    2,
 				PendingGet:    1,
 				PendingDelete: 1,
@@ -642,7 +642,11 @@ func Test_session_handleMessage(t *testing.T) {
 			Expect: func(t *testing.T, _ *recorder, _ *mock.ChatModel, st *stores) {
 				// the agent stores the result and the tool set reads it,
 				// so both must build the same key.
-				assert.Equal(t, st.blobs.SetCalls()[0].Key, st.blobs.GetCalls()[0].Key)
+				setCalls := st.blobs.SetCalls()
+				getCalls := st.blobs.GetCalls()
+				require.NotEmpty(t, setCalls)
+				require.NotEmpty(t, getCalls)
+				assert.Equal(t, setCalls[0].Key, getCalls[0].Key)
 			},
 		},
 		"Empty content is refused": {
