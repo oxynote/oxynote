@@ -644,6 +644,7 @@ func Test_session_handleMessage(t *testing.T) {
 				// so both must build the same key.
 				setCalls := st.blobs.SetCalls()
 				getCalls := st.blobs.GetCalls()
+
 				require.NotEmpty(t, setCalls)
 				require.NotEmpty(t, getCalls)
 				assert.Equal(t, setCalls[0].Key, getCalls[0].Key)
