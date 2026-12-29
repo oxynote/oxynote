@@ -204,7 +204,10 @@ export function getCommentAnchor(
 		return undefined
 	}
 
-	return { text: doc.textBetween(from, to, " "), blockType: null, section }
+	// a comment on only removed text has no current text to show.
+	const text = currentText(doc.cut(from, to)) || doc.textBetween(from, to, " ")
+
+	return { text, blockType: null, section }
 }
 
 // currentText returns the text of a block and the blocks inside it, without

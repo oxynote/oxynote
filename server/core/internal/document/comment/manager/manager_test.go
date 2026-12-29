@@ -580,6 +580,7 @@ func Test_Manager_storeAttached(t *testing.T) {
 		Stored    int
 		Fetches   int
 		Commits   int
+		Rollbacks int
 		Announced int
 		Err       error
 	}{
@@ -592,14 +593,16 @@ func Test_Manager_storeAttached(t *testing.T) {
 			UpdateErr: assert.AnError,
 			Begins:    1,
 			Stored:    1,
+			Rollbacks: 1,
 			Err:       assert.AnError,
 		},
 		"Error returned by recordDetached": {
-			FetchErr: assert.AnError,
-			Begins:   1,
-			Stored:   1,
-			Fetches:  1,
-			Err:      assert.AnError,
+			FetchErr:  assert.AnError,
+			Begins:    1,
+			Stored:    1,
+			Fetches:   1,
+			Rollbacks: 1,
+			Err:       assert.AnError,
 		},
 		"Error returned by Tx.Commit": {
 			CommitErr: assert.AnError,
@@ -607,6 +610,7 @@ func Test_Manager_storeAttached(t *testing.T) {
 			Stored:    1,
 			Fetches:   1,
 			Commits:   1,
+			Rollbacks: 1,
 			Err:       assert.AnError,
 		},
 		"Still attached": {
@@ -619,12 +623,14 @@ func Test_Manager_storeAttached(t *testing.T) {
 			Unchanged: true,
 			Begins:    1,
 			Stored:    1,
+			Rollbacks: 1,
 		},
 		"Detached": {
 			Begins:    1,
 			Stored:    1,
 			Fetches:   1,
 			Commits:   1,
+			Rollbacks: 1,
 			Announced: 1,
 		},
 		"Attached again": {
@@ -633,6 +639,7 @@ func Test_Manager_storeAttached(t *testing.T) {
 			Begins:     1,
 			Stored:     1,
 			Commits:    1,
+			Rollbacks:  1,
 			Announced:  1,
 		},
 	}
@@ -672,6 +679,7 @@ func Test_Manager_storeAttached(t *testing.T) {
 			assert.Len(t, db.BeginTxCalls(), c.Begins)
 			assert.Len(t, tx.FetchDocumentCommentCalls(), c.Fetches)
 			assert.Len(t, tx.CommitCalls(), c.Commits)
+			assert.Len(t, tx.RollbackCalls(), c.Rollbacks)
 
 			ff := tx.UpdateDocumentCommentDetachedAtCalls()
 			require.Len(t, ff, c.Stored)

@@ -278,6 +278,7 @@ func Test_agent_InsertDocumentComment(t *testing.T) {
 
 			require.NoError(t, ferr)
 			testutil.AssertFilterEqual(t, &c.Comment, res)
+			assert.Equal(t, []comment.Content{c.Comment.Content}, fetchDocumentCommentRevisionTexts(t, db, c.Comment.ID))
 			assertRecorded(
 				t,
 				db,
@@ -372,6 +373,7 @@ func Test_agent_InsertDocumentCommentReply(t *testing.T) {
 
 			require.NoError(t, ferr)
 			testutil.AssertFilterEqual(t, &c.Reply, res)
+			assert.Equal(t, []comment.Content{c.Reply.Content}, fetchDocumentCommentReplyRevisionTexts(t, db, c.Reply.ID))
 			assertRecorded(
 				t,
 				db,
@@ -625,6 +627,11 @@ func Test_agent_UpdateDocumentComment(t *testing.T) {
 			res, err := db.FetchDocumentComment(t.Context(), c.Comment.ID, c.Comment.DocumentID, c.Comment.OrganizationID)
 			require.NoError(t, err)
 			testutil.AssertFilterEqual(t, &c.Result, res)
+
+			// the first text comes from the insert.
+			texts := fetchDocumentCommentRevisionTexts(t, db, c.Comment.ID)
+			require.Len(t, texts, 2)
+			assert.Equal(t, c.Comment.Content, texts[1])
 		})
 	}
 }
@@ -970,7 +977,14 @@ func Test_agent_UpdateDocumentCommentsLostEdit(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, le, fetchStoredDocumentComment(t, db, comments[0].ID).LostEdit)
 
-	// a null edit clears it.
+	// a null edit clears it, even once the comment is resolved.
+	resolved := comments[0]
+	resolved.Resolved = true
+
+	_, err = db.UpdateDocumentCommentStatus(t.Context(), document.SystemActor(), resolved)
+	require.NoError(t, err)
+	assert.Equal(t, le, fetchStoredDocumentComment(t, db, comments[0].ID).LostEdit)
+
 	require.NoError(t, db.UpdateDocumentCommentsLostEdit(t.Context(), ids, branchID, orgID, null.Value[comment.LostEdit]{}))
 	assert.False(t, fetchStoredDocumentComment(t, db, comments[0].ID).LostEdit.Valid)
 }
@@ -1041,6 +1055,11 @@ func Test_agent_UpdateDocumentCommentReply(t *testing.T) {
 			res, err := db.FetchDocumentCommentReply(t.Context(), c.Reply.ID, c.Reply.CommentID, c.Reply.OrganizationID)
 			require.NoError(t, err)
 			testutil.AssertFilterEqual(t, &c.Reply, res)
+
+			// the first text comes from the insert.
+			texts := fetchDocumentCommentReplyRevisionTexts(t, db, c.Reply.ID)
+			require.Len(t, texts, 2)
+			assert.Equal(t, c.Reply.Content, texts[1])
 		})
 	}
 }

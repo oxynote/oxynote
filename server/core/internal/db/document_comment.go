@@ -278,9 +278,10 @@ func (a *agent) UpdateDocumentCommentAnchor(ctx context.Context, c comment.Comme
 }
 
 // UpdateDocumentCommentsLostEdit stores the edit that took the place of the
-// given open comments out of the branch, or clears it with a null edit. A
-// comment on deleted content is skipped, because it can lose its place with
-// no edit to its marks, and then the stored edit would be the wrong one.
+// given open comments out of the branch. A null edit clears it, on resolved
+// comments too, so a reopened one names no old edit. A comment on deleted
+// content is skipped, because it can lose its place with no edit to its
+// marks, and then the stored edit would be the wrong one.
 func (a *agent) UpdateDocumentCommentsLostEdit(
 	ctx context.Context,
 	ids []string,
@@ -288,17 +289,21 @@ func (a *agent) UpdateDocumentCommentsLostEdit(
 	organizationID string,
 	le null.Value[comment.LostEdit],
 ) error {
-	q, args := a.builder.Update("document_comments").
+	b := a.builder.Update("document_comments").
 		Set("lost_edit", le).
 		Where(sq.Eq{
 			"id":                    ids,
 			"fk_branch_id":          branchID,
 			"fk_organization_id":    organizationID,
-			"resolved":              false,
 			"deleted_at":            nil,
 			"diff_deletion_context": nil,
-		}).
-		MustSql()
+		})
+
+	if le.Valid {
+		b = b.Where(sq.Eq{"resolved": false})
+	}
+
+	q, args := b.MustSql()
 
 	_, err := a.sql.ExecContext(ctx, q, args...)
 

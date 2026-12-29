@@ -244,6 +244,8 @@ describe("getCommentAnchor", () => {
 		{ type: "text", text: "New name" },
 	]
 
+	const removedMarks = [{ type: DIFF_TEXT_REMOVED_MARK_NAME }, ...marks]
+
 	const heading = (value: string, attrs = {}): JSONContent => ({
 		type: "heading",
 		attrs: { level: 1, ...attrs },
@@ -279,6 +281,29 @@ describe("getCommentAnchor", () => {
 				heading("Usage"),
 			],
 			expected: { text: "one two", blockType: null, section: "Setup" },
+		},
+		{
+			name: "removed and added text in the diff view",
+			input: [
+				{
+					type: "paragraph",
+					content: [
+						{ type: "text", text: "Old", marks: removedMarks },
+						{ type: "text", text: "New", marks: marks },
+					],
+				},
+			],
+			expected: { text: "New", blockType: null, section: null },
+		},
+		{
+			name: "only removed text in the diff view",
+			input: [
+				{
+					type: "paragraph",
+					content: [{ type: "text", text: "Old", marks: removedMarks }],
+				},
+			],
+			expected: { text: "Old", blockType: null, section: null },
 		},
 		{
 			name: "text of a heading",

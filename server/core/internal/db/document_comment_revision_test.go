@@ -15,6 +15,26 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// fetchDocumentCommentRevisionTexts reads the texts of the comment's revisions,
+// oldest first.
+func fetchDocumentCommentRevisionTexts(t *testing.T, db *DB, id xid.ID) []comment.Content {
+	t.Helper()
+
+	var texts []comment.Content
+
+	require.NoError(t, sqlx.SelectContext(
+		t.Context(),
+		db.sql,
+		&texts,
+		`SELECT content FROM document_comment_revisions
+		WHERE fk_document_comment_id = $1
+		ORDER BY created_at, id`,
+		id,
+	))
+
+	return texts
+}
+
 func Test_agent_recordDocumentCommentRevision(t *testing.T) {
 	type tcase struct {
 		Comment comment.Comment
@@ -65,18 +85,7 @@ func Test_agent_recordDocumentCommentRevision(t *testing.T) {
 				return
 			}
 
-			var texts []comment.Content
-
-			require.NoError(t, sqlx.SelectContext(
-				t.Context(),
-				db.sql,
-				&texts,
-				`SELECT content FROM document_comment_revisions
-				WHERE fk_document_comment_id = $1
-				ORDER BY created_at, id`,
-				c.Comment.ID,
-			))
-			assert.Equal(t, c.Texts, texts)
+			assert.Equal(t, c.Texts, fetchDocumentCommentRevisionTexts(t, db, c.Comment.ID))
 		})
 	}
 }
