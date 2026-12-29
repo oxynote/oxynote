@@ -828,6 +828,25 @@ func (i *input) Warn(msg string, attrs ...slog.Attr) {
 		append([]slog.Attr{slog.String("tool", string(i.name))}, attrs...)...)
 }
 
+// FetchWritableBranch returns the document on the branch branchID names. It
+// refuses a user who is not an editor and a protected branch.
+func (i *input) FetchWritableBranch(documentID, branchID xid.ID) (*document.Document, error) {
+	doc, err := i.FetchBranch(documentID, branchID)
+	if err != nil {
+		return nil, err
+	}
+
+	if err = i.AllowsDocumentRole(documentID, access.RoleEditor); err != nil {
+		return nil, err
+	}
+
+	if err = i.AllowsBranchWriting(doc); err != nil {
+		return nil, err
+	}
+
+	return doc, nil
+}
+
 // AllowsBranchWriting checks that the document's branch takes writes.
 func (i *input) AllowsBranchWriting(doc *document.Document) error {
 	if doc.Protected {
@@ -857,19 +876,10 @@ func (i *input) protectedBranchError(doc *document.Document) error {
 // organisation. If Node refuses one, it returns that one and nothing was
 // applied.
 func (i *input) ApplyEdit(documentID, branchID xid.ID, ops []edit.Operation) error {
-	doc, err := i.FetchBranch(documentID, branchID)
-	if err != nil {
-		return fmt.Errorf("fetching document: %w", err)
-	}
-
-	if err = i.AllowsDocumentRole(documentID, access.RoleEditor); err != nil {
-		return err
-	}
-
 	// Node applies the batch to the live Y.Doc even on a protected
 	// branch and only refuses the persist, so the edit would show and
 	// then vanish. It is refused here instead.
-	if err = i.AllowsBranchWriting(doc); err != nil {
+	if _, err := i.FetchWritableBranch(documentID, branchID); err != nil {
 		return err
 	}
 
@@ -1254,17 +1264,9 @@ func (i *input) DeleteTag(tagID xid.ID) error {
 // resolved first so an unknown document or branch is reported as such;
 // what the repository then fails to find can only be the tag.
 func (i *input) AssignTag(documentID, branchID, tagID xid.ID) error {
-	doc, err := i.FetchBranch(documentID, branchID)
+	doc, err := i.FetchWritableBranch(documentID, branchID)
 	if err != nil {
 		return err
-	}
-
-	if err = i.AllowsDocumentRole(documentID, access.RoleEditor); err != nil {
-		return err
-	}
-
-	if err = doc.AllowsDocumentChange(); err != nil {
-		return i.protectedBranchError(doc)
 	}
 
 	if err = i.db.AssignBranchTag(i.ctx, i.actor, *doc, tagID); err != nil {
@@ -1283,17 +1285,9 @@ func (i *input) AssignTag(documentID, branchID, tagID xid.ID) error {
 
 // UnassignTag stops the branch branchID names carrying the tag.
 func (i *input) UnassignTag(documentID, branchID, tagID xid.ID) error {
-	doc, err := i.FetchBranch(documentID, branchID)
+	doc, err := i.FetchWritableBranch(documentID, branchID)
 	if err != nil {
 		return err
-	}
-
-	if err = i.AllowsDocumentRole(documentID, access.RoleEditor); err != nil {
-		return err
-	}
-
-	if err = doc.AllowsDocumentChange(); err != nil {
-		return i.protectedBranchError(doc)
 	}
 
 	if err = i.db.UnassignBranchTag(i.ctx, i.actor, *doc, tagID); err != nil {
@@ -1406,19 +1400,11 @@ func (i *input) FetchHook(documentID, hookID xid.ID) (*hook.Hook, error) {
 // a hook cannot land on a branch of another document. A type whose
 // integration the deployment lacks is refused before anything is created.
 func (i *input) CreateHook(documentID, branchID xid.ID, blockUID string, tp hook.Type, settings processor.Settings) (*hook.Hook, error) {
-	doc, err := i.FetchBranch(documentID, branchID)
+	// the manager refuses a protected branch too, but this error names the
+	// branches that take the change.
+	doc, err := i.FetchWritableBranch(documentID, branchID)
 	if err != nil {
 		return nil, err
-	}
-
-	if err = i.AllowsDocumentRole(documentID, access.RoleEditor); err != nil {
-		return nil, err
-	}
-
-	// the manager refuses this too, but this error names the branches
-	// that take the change.
-	if err = doc.AllowsDocumentChange(); err != nil {
-		return nil, i.protectedBranchError(doc)
 	}
 
 	// the manager would refuse this too, but the integration's own error
@@ -1501,8 +1487,8 @@ func (i *input) DeleteHook(hk *hook.Hook) error {
 			return err
 		}
 
-		if err = doc.AllowsDocumentChange(); err != nil {
-			return i.protectedBranchError(doc)
+		if err = i.AllowsBranchWriting(doc); err != nil {
+			return err
 		}
 	}
 

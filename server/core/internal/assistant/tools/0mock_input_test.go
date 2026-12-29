@@ -154,6 +154,9 @@ var _ Input = &InputMock{}
 //			FetchVariableTreeFunc: func() (variable.Tree, error) {
 //				panic("mock out the FetchVariableTree method")
 //			},
+//			FetchWritableBranchFunc: func(documentID xid.ID, branchID xid.ID) (*document.Document, error) {
+//				panic("mock out the FetchWritableBranch method")
+//			},
 //			MoveDocumentFunc: func(doc *document.Document, parentID null.Value[xid.ID]) error {
 //				panic("mock out the MoveDocument method")
 //			},
@@ -346,6 +349,9 @@ type InputMock struct {
 
 	// FetchVariableTreeFunc mocks the FetchVariableTree method.
 	FetchVariableTreeFunc func() (variable.Tree, error)
+
+	// FetchWritableBranchFunc mocks the FetchWritableBranch method.
+	FetchWritableBranchFunc func(documentID xid.ID, branchID xid.ID) (*document.Document, error)
 
 	// MoveDocumentFunc mocks the MoveDocument method.
 	MoveDocumentFunc func(doc *document.Document, parentID null.Value[xid.ID]) error
@@ -637,6 +643,13 @@ type InputMock struct {
 		// FetchVariableTree holds details about calls to the FetchVariableTree method.
 		FetchVariableTree []struct {
 		}
+		// FetchWritableBranch holds details about calls to the FetchWritableBranch method.
+		FetchWritableBranch []struct {
+			// DocumentID is the documentID argument value.
+			DocumentID xid.ID
+			// BranchID is the branchID argument value.
+			BranchID xid.ID
+		}
 		// MoveDocument holds details about calls to the MoveDocument method.
 		MoveDocument []struct {
 			// Doc is the doc argument value.
@@ -814,6 +827,7 @@ type InputMock struct {
 	lockFetchVariable           sync.RWMutex
 	lockFetchVariableGroup      sync.RWMutex
 	lockFetchVariableTree       sync.RWMutex
+	lockFetchWritableBranch     sync.RWMutex
 	lockMoveDocument            sync.RWMutex
 	lockMoveTag                 sync.RWMutex
 	lockOrganizationID          sync.RWMutex
@@ -2327,6 +2341,46 @@ func (mock *InputMock) FetchVariableTreeCalls() []struct {
 	mock.lockFetchVariableTree.RLock()
 	calls = mock.calls.FetchVariableTree
 	mock.lockFetchVariableTree.RUnlock()
+	return calls
+}
+
+// FetchWritableBranch calls FetchWritableBranchFunc.
+func (mock *InputMock) FetchWritableBranch(documentID xid.ID, branchID xid.ID) (*document.Document, error) {
+	callInfo := struct {
+		DocumentID xid.ID
+		BranchID   xid.ID
+	}{
+		DocumentID: documentID,
+		BranchID:   branchID,
+	}
+	mock.lockFetchWritableBranch.Lock()
+	mock.calls.FetchWritableBranch = append(mock.calls.FetchWritableBranch, callInfo)
+	mock.lockFetchWritableBranch.Unlock()
+	if mock.FetchWritableBranchFunc == nil {
+		var (
+			documentOut *document.Document
+			errOut      error
+		)
+		return documentOut, errOut
+	}
+	return mock.FetchWritableBranchFunc(documentID, branchID)
+}
+
+// FetchWritableBranchCalls gets all the calls that were made to FetchWritableBranch.
+// Check the length with:
+//
+//	len(mockedInput.FetchWritableBranchCalls())
+func (mock *InputMock) FetchWritableBranchCalls() []struct {
+	DocumentID xid.ID
+	BranchID   xid.ID
+} {
+	var calls []struct {
+		DocumentID xid.ID
+		BranchID   xid.ID
+	}
+	mock.lockFetchWritableBranch.RLock()
+	calls = mock.calls.FetchWritableBranch
+	mock.lockFetchWritableBranch.RUnlock()
 	return calls
 }
 

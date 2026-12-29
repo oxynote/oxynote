@@ -12,15 +12,13 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook/processor"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
-	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
 	"github.com/rs/xid"
 )
 
-// CreateHook creates the hook's external resource, then stores the hook
-// and records its branch in history, credited to the actor. It fails
-// unless the branch belongs to the document, holds the hook's block and
-// the hook can check its target.
+// CreateHook creates the hook's external resource, then stores the hook,
+// credited to the actor. It fails unless the branch belongs to the
+// document, holds the hook's block and the hook can check its target.
 func (m *Manager) CreateHook(
 	ctx context.Context,
 	ci hook.CreateInput,
@@ -67,22 +65,7 @@ func (m *Manager) CreateHook(
 
 	summary := m.summarize(hook.Hook{}, *hk)
 
-	tx, err := sqlutil.BeginTx[Tx](ctx, m.db)
-	if err != nil {
-		return nil, err
-	}
-
-	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
-
-	if err = tx.InsertDocumentHook(ctx, actor, *hk, summary); err != nil {
-		return nil, err
-	}
-
-	if _, err = tx.RecordDocumentBranchHistoryEntry(ctx, ci.BranchID, organizationID, actor.UserID, false); err != nil {
-		return nil, err
-	}
-
-	if err = tx.Commit(); err != nil {
+	if err = m.db.InsertDocumentHook(ctx, actor, *hk, summary); err != nil {
 		return nil, err
 	}
 
@@ -93,10 +76,8 @@ func (m *Manager) CreateHook(
 }
 
 // UpdateHook applies the new settings, which resets the hook's state, then
-// stores the hook and records its branch in history, credited to
-// the actor. It fails unless the hook belongs to the document and can
-// check its target with the new settings. The outside calls run before the
-// transaction opens, so no connection waits on them.
+// stores the hook, credited to the actor. It fails unless the hook belongs
+// to the document and can check its target with the new settings.
 func (m *Manager) UpdateHook(
 	ctx context.Context,
 	id xid.ID,
@@ -146,24 +127,7 @@ func (m *Manager) UpdateHook(
 
 	summary := m.summarize(prev, *hk)
 
-	tx, err := sqlutil.BeginTx[Tx](ctx, m.db)
-	if err != nil {
-		return nil, err
-	}
-
-	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
-
-	if err = tx.UpdateDocumentHook(ctx, actor, prev, *hk, summary); err != nil {
-		return nil, err
-	}
-
-	if hk.BranchID.Valid {
-		if _, err = tx.RecordDocumentBranchHistoryEntry(ctx, hk.BranchID.V, organizationID, actor.UserID, false); err != nil {
-			return nil, err
-		}
-	}
-
-	if err = tx.Commit(); err != nil {
+	if err = m.db.UpdateDocumentHook(ctx, actor, prev, *hk, summary); err != nil {
 		return nil, err
 	}
 
@@ -173,9 +137,8 @@ func (m *Manager) UpdateHook(
 	return hk, nil
 }
 
-// DeleteHook tears down the hook's external resource, then removes the row
-// and records its branch in history, credited to the actor. It fails unless
-// the hook belongs to the document.
+// DeleteHook tears down the hook's external resource, then removes the row,
+// credited to the actor. It fails unless the hook belongs to the document.
 func (m *Manager) DeleteHook(ctx context.Context, id, documentID xid.ID, organizationID string, actor document.Actor) error {
 	ctx, cancel := context.WithTimeout(ctx, _hookTimeout)
 	defer cancel()
@@ -217,24 +180,7 @@ func (m *Manager) DeleteHook(ctx context.Context, id, documentID xid.ID, organiz
 		return m.hookErr(err)
 	}
 
-	tx, err := sqlutil.BeginTx[Tx](ctx, m.db)
-	if err != nil {
-		return err
-	}
-
-	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
-
-	if err = tx.DeleteDocumentHook(ctx, actor, *hk); err != nil {
-		return err
-	}
-
-	if hk.BranchID.Valid {
-		if _, err = tx.RecordDocumentBranchHistoryEntry(ctx, hk.BranchID.V, organizationID, actor.UserID, false); err != nil {
-			return err
-		}
-	}
-
-	if err = tx.Commit(); err != nil {
+	if err = m.db.DeleteDocumentHook(ctx, actor, *hk); err != nil {
 		return err
 	}
 
@@ -244,10 +190,9 @@ func (m *Manager) DeleteHook(ctx context.Context, id, documentID xid.ID, organiz
 }
 
 // ResetHook takes the target as it is now as the hook's new baseline and
-// stores it with its activity entry, credited to the actor. History holds
-// no watcher state, so no history entry is recorded. A hook that cannot
-// check its target is stored with that status, and its maintainers are
-// told. It fails unless the hook belongs to the document.
+// stores it, credited to the actor. A hook that cannot check its target is
+// stored with that status, and its maintainers are told. It fails unless
+// the hook belongs to the document.
 func (m *Manager) ResetHook(
 	ctx context.Context,
 	id, documentID xid.ID,

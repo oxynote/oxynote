@@ -150,12 +150,8 @@ func (ch createHook) Validate() error {
 
 // Summary names the hook type and where it goes.
 func (ch createHook) Summary(inp DescribeInput) (ActionSummary, error) {
-	doc, err := inp.FetchBranch(ch.DocumentID, ch.BranchID)
+	doc, err := inp.FetchWritableBranch(ch.DocumentID, ch.BranchID)
 	if err != nil {
-		return ActionSummary{}, fmt.Errorf("fetching document: %w", err)
-	}
-
-	if err = inp.AllowsDocumentRole(doc.ID, access.RoleEditor); err != nil {
 		return ActionSummary{}, err
 	}
 
@@ -342,6 +338,14 @@ func (dh deleteHook) Summary(inp DescribeInput) (ActionSummary, error) {
 
 	if err = inp.AllowsDocumentRole(doc.ID, access.RoleEditor); err != nil {
 		return ActionSummary{}, err
+	}
+
+	// a hook without a branch is named on the default one, whose
+	// protection does not cover it.
+	if hk.BranchID.Valid {
+		if err = inp.AllowsBranchWriting(doc); err != nil {
+			return ActionSummary{}, err
+		}
 	}
 
 	return ActionSummary{

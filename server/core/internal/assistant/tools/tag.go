@@ -466,12 +466,8 @@ func (sta setTagAssignment) Validate() error {
 
 // Summary names the tag and the document it goes on or comes off.
 func (sta setTagAssignment) Summary(inp DescribeInput) (ActionSummary, error) {
-	doc, err := inp.FetchBranch(sta.DocumentID, sta.BranchID)
+	doc, err := inp.FetchWritableBranch(sta.DocumentID, sta.BranchID)
 	if err != nil {
-		return ActionSummary{}, fmt.Errorf("fetching document: %w", err)
-	}
-
-	if err = inp.AllowsDocumentRole(doc.ID, access.RoleEditor); err != nil {
 		return ActionSummary{}, err
 	}
 

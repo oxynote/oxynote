@@ -1539,3 +1539,32 @@ func Test_agent_DeleteDocumentCommentsByBranchID(t *testing.T) {
 		})
 	}
 }
+
+func Test_agent_deleteDocumentCommentsByBranchID(t *testing.T) {
+	t.Parallel()
+
+	db := prepTempDB(t)
+	c := prepDocumentComments(t, db, 1, nil)[0]
+
+	tx, err := db.sql.BeginTxx(t.Context(), nil)
+	require.NoError(t, err)
+
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	// success - the comment is deleted only in the transaction
+	cleared, err := db.deleteDocumentCommentsByBranchID(t.Context(), tx, c.BranchID, c.OrganizationID)
+	require.NoError(t, err)
+	assert.Equal(t, 1, cleared)
+	assert.False(t, fetchStoredDocumentComment(t, db, c.ID).DeletedAt.Valid)
+
+	cleared, err = db.deleteDocumentCommentsByBranchID(t.Context(), tx, c.BranchID, c.OrganizationID)
+	require.NoError(t, err)
+	assert.Zero(t, cleared)
+
+	// error
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err = db.deleteDocumentCommentsByBranchID(ctx, tx, c.BranchID, c.OrganizationID)
+	require.Error(t, err)
+}

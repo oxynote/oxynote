@@ -14,6 +14,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
+	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
 	"github.com/rs/xid"
@@ -1605,7 +1606,9 @@ func Test_agent_replaceBranchTags(t *testing.T) {
 				cancel()
 			}
 
-			err := db.replaceBranchTags(ctx, c.OrganizationID, c.FromBranchID, c.ToBranchID)
+			err := sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
+				return db.replaceBranchTags(ctx, tx, c.OrganizationID, c.FromBranchID, c.ToBranchID)
+			})
 			testutil.RequireEqualError(t, c.Err, err)
 
 			assert.Equal(t, c.Result, branchTagIDs(t, db, c.ToBranchID))

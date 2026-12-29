@@ -23,17 +23,33 @@ import (
 // ordinary history entries of one branch collapse into.
 var _historyAggregationDuration = 30 * time.Minute
 
-// InsertDocumentBranch inserts a branch forked from the source branch of
-// the same document and records it. A taken branch name surfaces as the
+// ForkDocumentBranch inserts a branch forked from the source branch of the
+// same document, with copies of the source's hooks and tags, and records it
+// in the log and in history. A taken branch name surfaces as the
 // duplicate-name unique violation — swallowing it would hand the caller the
 // pre-existing branch as if it were freshly created.
-func (a *agent) InsertDocumentBranch(ctx context.Context, actor document.Actor, source, fork document.Document) error {
+func (a *agent) ForkDocumentBranch(ctx context.Context, actor document.Actor, source, fork document.Document) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		q, args := a.builder.Insert("document_branches").
 			SetMap(documentBranchRow(fork)).
 			MustSql()
 
 		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
+			return err
+		}
+
+		err := a.copyDocumentHooks(ctx, tx, source.BranchID, fork.BranchID, fork.ID, fork.OrganizationID, nil)
+		if err != nil {
+			return err
+		}
+
+		// the hooks are in place, so the history entry lists them.
+		_, err = a.recordDocumentBranchHistoryEntry(ctx, tx, fork.BranchID, fork.OrganizationID, actor.UserID, true)
+		if err != nil {
+			return err
+		}
+
+		if err = a.copyBranchTags(ctx, tx, fork.OrganizationID, source.BranchID, fork.BranchID); err != nil {
 			return err
 		}
 
@@ -86,9 +102,7 @@ func (a *agent) PersistDocumentBranch(ctx context.Context, before, after documen
 	var editID null.Value[xid.ID]
 
 	err := sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
-		ta := a.withTx(tx)
-
-		if err := ta.UpdateDocument(ctx, after); err != nil {
+		if err := a.updateDocument(ctx, tx, after); err != nil {
 			return err
 		}
 
@@ -104,7 +118,7 @@ func (a *agent) PersistDocumentBranch(ctx context.Context, before, after documen
 			by = after.LastUpdatedBy
 		}
 
-		historyEntryID, err := ta.RecordDocumentBranchHistoryEntry(ctx, after.BranchID, after.OrganizationID, by, false)
+		historyEntryID, err := a.recordDocumentBranchHistoryEntry(ctx, tx, after.BranchID, after.OrganizationID, by, false)
 		if err != nil {
 			return err
 		}
@@ -116,14 +130,14 @@ func (a *agent) PersistDocumentBranch(ctx context.Context, before, after documen
 		}
 
 		for _, e := range activity.NewValueChanges(before, after, ui) {
-			if _, err = ta.recordDocumentActivityEntry(ctx, tx, e); err != nil {
+			if _, err = a.recordDocumentActivityEntry(ctx, tx, e); err != nil {
 				return err
 			}
 		}
 
 		if after.ContentEdited(before) {
 			for _, ed := range ui.Editors {
-				id, err := ta.recordDocumentActivityEntry(ctx, tx, activity.NewContentEdited(ed, after, historyEntryID))
+				id, err := a.recordDocumentActivityEntry(ctx, tx, activity.NewContentEdited(ed, after, historyEntryID))
 				if err != nil {
 					return err
 				}
@@ -147,62 +161,61 @@ func (a *agent) PersistDocumentBranch(ctx context.Context, before, after documen
 func (a *agent) MergeDocumentBranch(ctx context.Context, actor document.Actor, source, target document.Document) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		var (
-			ta    = a.withTx(tx)
 			orgID = target.OrganizationID
 			merge activity.Merge
 			err   error
 		)
 
-		merge.Reviewers, err = ta.FetchBranchReviewers(ctx, source.BranchID, orgID)
+		merge.Reviewers, err = a.fetchBranchReviewers(ctx, tx, source.BranchID, orgID)
 		if err != nil {
 			return err
 		}
 
-		merge.HooksBefore, err = ta.FetchDocumentHooksByBranchID(ctx, target.BranchID, orgID)
+		merge.HooksBefore, err = a.fetchDocumentHooksByBranchID(ctx, tx, target.BranchID, orgID)
 		if err != nil {
 			return err
 		}
 
-		merge.HooksAfter, err = ta.FetchDocumentHooksByBranchID(ctx, source.BranchID, orgID)
+		merge.HooksAfter, err = a.fetchDocumentHooksByBranchID(ctx, tx, source.BranchID, orgID)
 		if err != nil {
 			return err
 		}
 
 		// a hook save locks the hook and then the branch, and a content save
 		// the branch and then its comments. Another order can deadlock.
-		if err = ta.detachDocumentHooksByBranchID(ctx, target.BranchID, orgID); err != nil {
+		if err = a.detachDocumentHooksByBranchID(ctx, tx, target.BranchID, orgID); err != nil {
 			return err
 		}
 
-		if err = ta.UpdateDocument(ctx, target); err != nil {
+		if err = a.updateDocument(ctx, tx, target); err != nil {
 			return err
 		}
 
-		merge.CommentsCleared, err = ta.DeleteDocumentCommentsByBranchID(ctx, target.BranchID, orgID)
+		merge.CommentsCleared, err = a.deleteDocumentCommentsByBranchID(ctx, tx, target.BranchID, orgID)
 		if err != nil {
 			return err
 		}
 
 		for _, hk := range merge.HooksAfter {
-			if err = ta.insertDocumentHook(ctx, tx, hk.NewCopy(target.ID, target.BranchID, hk.BlockID)); err != nil {
+			if err = a.insertDocumentHook(ctx, tx, hk.NewCopy(target.ID, target.BranchID, hk.BlockID)); err != nil {
 				return err
 			}
 		}
 
 		// the hooks are in place, so the history entry lists them.
-		if _, err = ta.RecordDocumentBranchHistoryEntry(ctx, target.BranchID, orgID, actor.UserID, true); err != nil {
+		if _, err = a.recordDocumentBranchHistoryEntry(ctx, tx, target.BranchID, orgID, actor.UserID, true); err != nil {
 			return err
 		}
 
-		if err = ta.insertDocumentActivityEntries(ctx, tx, activity.NewBranchMerged(actor, source, target, merge)); err != nil {
+		if err = a.insertDocumentActivityEntries(ctx, tx, activity.NewBranchMerged(actor, source, target, merge)); err != nil {
 			return err
 		}
 
-		if err = ta.replaceBranchTags(ctx, orgID, source.BranchID, target.BranchID); err != nil {
+		if err = a.replaceBranchTags(ctx, tx, orgID, source.BranchID, target.BranchID); err != nil {
 			return err
 		}
 
-		return ta.promoteBranchApprovals(ctx, source.BranchID, target.BranchID, orgID)
+		return a.promoteBranchApprovals(ctx, tx, source.BranchID, target.BranchID, orgID)
 	})
 }
 
@@ -228,9 +241,7 @@ func (a *agent) DeleteDocumentBranch(ctx context.Context, actor document.Actor, 
 		}
 
 		// the branch goes first, in the order a save locks them.
-		ta := a.withTx(tx)
-
-		if _, err := ta.DeleteDocumentCommentsByBranchID(ctx, doc.BranchID, doc.OrganizationID); err != nil {
+		if _, err := a.deleteDocumentCommentsByBranchID(ctx, tx, doc.BranchID, doc.OrganizationID); err != nil {
 			return err
 		}
 
@@ -528,41 +539,56 @@ func (a *agent) RecordDocumentBranchHistoryEntry(
 	var id xid.ID
 
 	err := sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
-		q, args := a.selectDocumentBranch(a.builder.Select()).
-			Where(sq.Eq{
-				"db.id":                        branchID,
-				"documents.fk_organization_id": organizationID,
-			}).
-			// a stronger lock would deadlock two transactions that each
-			// added a hook to the branch.
-			Suffix("FOR NO KEY UPDATE OF db").
-			MustSql()
+		var err error
 
-		var doc document.Document
-
-		if err := sqlx.GetContext(ctx, tx, &doc, q, args...); err != nil {
-			return err
-		}
-
-		hooks, err := a.fetchDocumentBranchHistoryHooks(ctx, tx, branchID)
-		if err != nil {
-			return err
-		}
-
-		entry := history.NewEntry(
-			doc,
-			timeutil.Now(),
-			by,
-			history.NewHooks(doc, hooks),
-			boundary,
-		)
-
-		id, err = a.insertDocumentBranchHistoryEntry(ctx, tx, entry)
+		id, err = a.recordDocumentBranchHistoryEntry(ctx, tx, branchID, organizationID, by, boundary)
 
 		return err
 	})
 
 	return id, err
+}
+
+// recordDocumentBranchHistoryEntry records the branch as the transaction
+// sees it.
+func (a *agent) recordDocumentBranchHistoryEntry(
+	ctx context.Context,
+	tx *sqlx.Tx,
+	branchID xid.ID,
+	organizationID string,
+	by null.String,
+	boundary bool,
+) (xid.ID, error) {
+	q, args := a.selectDocumentBranch(a.builder.Select()).
+		Where(sq.Eq{
+			"db.id":                        branchID,
+			"documents.fk_organization_id": organizationID,
+		}).
+		// a stronger lock would deadlock two transactions that each
+		// added a hook to the branch.
+		Suffix("FOR NO KEY UPDATE OF db").
+		MustSql()
+
+	var doc document.Document
+
+	if err := sqlx.GetContext(ctx, tx, &doc, q, args...); err != nil {
+		return xid.ID{}, err
+	}
+
+	hooks, err := a.fetchDocumentBranchHistoryHooks(ctx, tx, branchID)
+	if err != nil {
+		return xid.ID{}, err
+	}
+
+	entry := history.NewEntry(
+		doc,
+		timeutil.Now(),
+		by,
+		history.NewHooks(doc, hooks),
+		boundary,
+	)
+
+	return a.insertDocumentBranchHistoryEntry(ctx, tx, entry)
 }
 
 // insertDocumentBranchHistoryEntry writes the entry, folds it into the

@@ -1072,48 +1072,24 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 	validBody := `{"branch":"feature","sourceBranchId":"` + _branchID.String() + `"}`
 
 	cc := map[string]struct {
-		DB        *DBMock
-		Tx        *TxMock
-		Queue     *SearchQueueMock
-		BeginErr  error
-		NoSession bool
-		OmitDoc   bool
-		Body      string
-		RespCode  int
-		RespJSON  string
-		Committed int
-		Metadata  int
-		// History is how many history entries the fork records.
-		History              int
-		FetchDocumentBranch  int
-		BeginTx              int
-		InsertDocumentBranch int
-		CopyDocumentHooks    int
-		CopyBranchTags       int
-		Enqueue              int
-		Rollback             int
-		SetUpBranch          int
+		DB                  *DBMock
+		Tx                  *TxMock
+		Queue               *SearchQueueMock
+		BeginErr            error
+		NoSession           bool
+		OmitDoc             bool
+		Body                string
+		RespCode            int
+		RespJSON            string
+		Committed           int
+		Metadata            int
+		FetchDocumentBranch int
+		BeginTx             int
+		ForkDocumentBranch  int
+		Enqueue             int
+		Rollback            int
+		SetUpBranch         int
 	}{
-		"Error returned by Tx.RecordDocumentBranchHistoryEntry": {
-			DB: &DBMock{
-				FetchDocumentBranchFunc: func(context.Context, xid.ID, xid.ID, string) (*documentCore.Document, error) {
-					return storedDoc(), nil
-				},
-			},
-			Tx: &TxMock{
-				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) (xid.ID, error) {
-					return xid.ID{}, errors.New("boom")
-				},
-			},
-			Body:                 validBody,
-			RespCode:             http.StatusInternalServerError,
-			History:              1,
-			FetchDocumentBranch:  1,
-			BeginTx:              1,
-			InsertDocumentBranch: 1,
-			CopyDocumentHooks:    1,
-			Rollback:             1,
-		},
 		"No session in context": {
 			DB:        &DBMock{},
 			Tx:        &TxMock{},
@@ -1205,42 +1181,23 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 			FetchDocumentBranch: 1,
 			BeginTx:             1,
 		},
-		"Error returned by Tx.InsertDocumentBranch": {
+		"Error returned by Tx.ForkDocumentBranch": {
 			DB: &DBMock{
 				FetchDocumentBranchFunc: func(context.Context, xid.ID, xid.ID, string) (*documentCore.Document, error) {
 					return storedDoc(), nil
 				},
 			},
 			Tx: &TxMock{
-				InsertDocumentBranchFunc: func(context.Context, documentCore.Actor, documentCore.Document, documentCore.Document) error {
+				ForkDocumentBranchFunc: func(context.Context, documentCore.Actor, documentCore.Document, documentCore.Document) error {
 					return errors.New("boom")
 				},
 			},
-			Body:                 validBody,
-			RespCode:             http.StatusInternalServerError,
-			FetchDocumentBranch:  1,
-			BeginTx:              1,
-			InsertDocumentBranch: 1,
-			Rollback:             1,
-		},
-		"Error returned by Tx.CopyDocumentHooks": {
-			DB: &DBMock{
-				FetchDocumentBranchFunc: func(context.Context, xid.ID, xid.ID, string) (*documentCore.Document, error) {
-					return storedDoc(), nil
-				},
-			},
-			Tx: &TxMock{
-				CopyDocumentHooksFunc: func(context.Context, xid.ID, xid.ID, xid.ID, string, map[string]string) error {
-					return errors.New("boom")
-				},
-			},
-			Body:                 validBody,
-			RespCode:             http.StatusInternalServerError,
-			FetchDocumentBranch:  1,
-			BeginTx:              1,
-			InsertDocumentBranch: 1,
-			CopyDocumentHooks:    1,
-			Rollback:             1,
+			Body:                validBody,
+			RespCode:            http.StatusInternalServerError,
+			FetchDocumentBranch: 1,
+			BeginTx:             1,
+			ForkDocumentBranch:  1,
+			Rollback:            1,
 		},
 		"Error returned by Tx.Commit": {
 			DB: &DBMock{
@@ -1253,17 +1210,14 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 					return errors.New("boom")
 				},
 			},
-			Body:                 validBody,
-			RespCode:             http.StatusInternalServerError,
-			Committed:            1,
-			History:              1,
-			FetchDocumentBranch:  1,
-			BeginTx:              1,
-			InsertDocumentBranch: 1,
-			CopyDocumentHooks:    1,
-			CopyBranchTags:       1,
-			Enqueue:              1,
-			Rollback:             1,
+			Body:                validBody,
+			RespCode:            http.StatusInternalServerError,
+			Committed:           1,
+			FetchDocumentBranch: 1,
+			BeginTx:             1,
+			ForkDocumentBranch:  1,
+			Enqueue:             1,
+			Rollback:            1,
 		},
 		"Error returned by SearchQueue.Enqueue": {
 			DB: &DBMock{
@@ -1277,16 +1231,13 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 					return errors.New("boom")
 				},
 			},
-			Body:                 validBody,
-			RespCode:             http.StatusInternalServerError,
-			History:              1,
-			FetchDocumentBranch:  1,
-			BeginTx:              1,
-			InsertDocumentBranch: 1,
-			CopyDocumentHooks:    1,
-			CopyBranchTags:       1,
-			Enqueue:              1,
-			Rollback:             1,
+			Body:                validBody,
+			RespCode:            http.StatusInternalServerError,
+			FetchDocumentBranch: 1,
+			BeginTx:             1,
+			ForkDocumentBranch:  1,
+			Enqueue:             1,
+			Rollback:            1,
 		},
 		"Successful branch creation": {
 			DB: &DBMock{
@@ -1294,39 +1245,17 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 					return storedDoc(), nil
 				},
 			},
-			Tx:                   &TxMock{},
-			Body:                 validBody,
-			RespCode:             http.StatusCreated,
-			Committed:            1,
-			Metadata:             1,
-			History:              1,
-			FetchDocumentBranch:  1,
-			BeginTx:              1,
-			InsertDocumentBranch: 1,
-			CopyDocumentHooks:    1,
-			CopyBranchTags:       1,
-			Enqueue:              1,
-			Rollback:             1,
-			SetUpBranch:          1,
-		},
-		"Error returned by Tx.CopyBranchTags": {
-			DB: &DBMock{FetchDocumentBranchFunc: func(context.Context, xid.ID, xid.ID, string) (*documentCore.Document, error) {
-				return storedDoc(), nil
-			}},
-			Tx: &TxMock{
-				CopyBranchTagsFunc: func(context.Context, string, xid.ID, xid.ID) error {
-					return errors.New("boom")
-				},
-			},
-			Body:                 validBody,
-			RespCode:             http.StatusInternalServerError,
-			History:              1,
-			FetchDocumentBranch:  1,
-			BeginTx:              1,
-			InsertDocumentBranch: 1,
-			CopyDocumentHooks:    1,
-			CopyBranchTags:       1,
-			Rollback:             1,
+			Tx:                  &TxMock{},
+			Body:                validBody,
+			RespCode:            http.StatusCreated,
+			Committed:           1,
+			Metadata:            1,
+			FetchDocumentBranch: 1,
+			BeginTx:             1,
+			ForkDocumentBranch:  1,
+			Enqueue:             1,
+			Rollback:            1,
+			SetUpBranch:         1,
 		},
 	}
 
@@ -1359,7 +1288,6 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 
 			assert.Len(t, c.Tx.CommitCalls(), c.Committed)
 			assert.Equal(t, c.Metadata, cnt.metadata)
-			assert.Len(t, c.Tx.RecordDocumentBranchHistoryEntryCalls(), c.History)
 			assert.Len(t, c.DB.FetchDocumentBranchCalls(), c.FetchDocumentBranch)
 
 			for _, f := range c.DB.FetchDocumentBranchCalls() {
@@ -1369,52 +1297,28 @@ func Test_Handler_CreateDocumentBranch(t *testing.T) {
 			}
 
 			assert.Len(t, c.DB.BeginTxCalls(), c.BeginTx)
-			require.Len(t, c.Tx.InsertDocumentBranchCalls(), c.InsertDocumentBranch)
+			require.Len(t, c.Tx.ForkDocumentBranchCalls(), c.ForkDocumentBranch)
 
-			for _, b := range c.Tx.InsertDocumentBranchCalls() {
+			for _, b := range c.Tx.ForkDocumentBranchCalls() {
 				assert.Equal(t, documentCore.UserActor("u1"), b.Actor)
 				assert.Equal(t, *storedDoc(), b.Source)
 			}
 
-			assert.Len(t, c.Tx.CopyDocumentHooksCalls(), c.CopyDocumentHooks)
-			assert.Len(t, c.Tx.CopyBranchTagsCalls(), c.CopyBranchTags)
 			assert.Len(t, queue.EnqueueCalls(), c.Enqueue)
 			assert.Len(t, c.Tx.RollbackCalls(), c.Rollback)
 			assert.Len(t, man.SetUpBranchCalls(), c.SetUpBranch)
 
 			if c.RespCode == http.StatusCreated {
-				forked := c.Tx.InsertDocumentBranchCalls()[0].Fork
+				forked := c.Tx.ForkDocumentBranchCalls()[0].Fork
 				assert.Equal(t, "feature", forked.BranchName)
 				assert.NotEqual(t, _branchID, forked.BranchID)
 				assert.False(t, forked.Protected)
 				assert.Nil(t, forked.RawContent)
 
-				// the fork starts with a boundary entry of its own content.
-				entry := c.Tx.RecordDocumentBranchHistoryEntryCalls()[0]
-				assert.Equal(t, forked.BranchID, entry.BranchID)
-				assert.Equal(t, "org1", entry.OrganizationID)
-				assert.True(t, entry.Boundary)
-				assert.Equal(t, null.StringFrom("u1"), entry.By)
-
-				// the source's hooks are copied inside the transaction and
-				// set up once it commits.
-				hh := c.Tx.CopyDocumentHooksCalls()
-				require.Len(t, hh, 1)
-				assert.Equal(t, _branchID, hh[0].FromBranchID)
-				assert.Equal(t, forked.BranchID, hh[0].ToBranchID)
-				assert.Equal(t, _documentID, hh[0].DocumentID)
-				assert.Equal(t, "org1", hh[0].OrganizationID)
-				assert.Nil(t, hh[0].NewBlockIDs)
-
 				pp := man.SetUpBranchCalls()
 				require.Len(t, pp, 1)
 				assert.Equal(t, forked.BranchID, pp[0].BranchID)
 				assert.Equal(t, "org1", pp[0].OrganizationID)
-
-				// the fork takes the source's tags before the commit.
-				require.Len(t, c.Tx.CopyBranchTagsCalls(), 1)
-				assert.Equal(t, _branchID, c.Tx.CopyBranchTagsCalls()[0].FromBranchID)
-				assert.Equal(t, forked.BranchID, c.Tx.CopyBranchTagsCalls()[0].ToBranchID)
 
 				// the fork is queued under its own branch id before the
 				// commit, so the branch is searchable without an edit.

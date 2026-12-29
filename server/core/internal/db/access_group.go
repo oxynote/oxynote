@@ -4,10 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
+	"slices"
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/jmoiron/sqlx"
-	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/access/group"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
@@ -146,7 +147,13 @@ func (a *agent) UpdateAccessGroupImage(ctx context.Context, id xid.ID, organizat
 // FetchGroupGrantedDocumentIDs retrieves the documents whose rules grant
 // an access group a role.
 func (a *agent) FetchGroupGrantedDocumentIDs(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error) {
-	q, args := a.builder.Select("documents.id").
+	return a.fetchGroupGrantedDocumentIDs(ctx, a.sql, id, organizationID)
+}
+
+// fetchGroupGrantedDocumentIDs retrieves the documents that grant an access
+// group a role through the given queryer.
+func (a *agent) fetchGroupGrantedDocumentIDs(ctx context.Context, q sqlx.QueryerContext, id xid.ID, organizationID string) ([]xid.ID, error) {
+	sqlq, args := a.builder.Select("documents.id").
 		From("documents").
 		Join("document_group_grants ON document_group_grants.fk_document_id = documents.id").
 		Where(sq.Eq{
@@ -158,7 +165,7 @@ func (a *agent) FetchGroupGrantedDocumentIDs(ctx context.Context, id xid.ID, org
 
 	ids := []xid.ID{}
 
-	if err := sqlx.SelectContext(ctx, a.sql, &ids, q, args...); err != nil {
+	if err := sqlx.SelectContext(ctx, q, &ids, sqlq, args...); err != nil {
 		return nil, err
 	}
 
@@ -198,25 +205,7 @@ func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, actor document.Ac
 			return group.ErrUnknownMember
 		}
 
-		if err := a.checkGroupRemovable(ctx, tx, id, memberIDs); err != nil {
-			return err
-		}
-
-		// a member who leaves the group also stops being a maintainer of
-		// the documents that list them.
-		q, args = a.builder.Select("DISTINCT fk_document_id").
-			From("document_group_grant_maintainers").
-			Where(sq.Eq{"fk_group_id": id}).
-			Where(sq.NotEq{"fk_member_id": memberIDs}).
-			MustSql()
-
-		var listing []xid.ID
-
-		if err := sqlx.SelectContext(ctx, tx, &listing, q, args...); err != nil {
-			return err
-		}
-
-		before, err := a.fetchOwnedRules(ctx, tx, listing, organizationID)
+		before, err := a.fetchGroupRules(ctx, tx, id, organizationID)
 		if err != nil {
 			return err
 		}
@@ -232,29 +221,25 @@ func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, actor document.Ac
 			return err
 		}
 
-		if err = a.insertRulesChanges(ctx, tx, actor, organizationID, before); err != nil {
-			return err
+		if len(memberIDs) > 0 {
+			q, args = a.builder.Insert("access_group_members").
+				Columns("fk_group_id", "fk_member_id").
+				Select(
+					a.builder.Select().
+						Column("?", id).
+						Column("id").
+						From("organization_members").
+						Where(sq.Eq{"id": memberIDs}),
+				).
+				Suffix("ON CONFLICT DO NOTHING").
+				MustSql()
+
+			if _, err = tx.ExecContext(ctx, q, args...); err != nil {
+				return err
+			}
 		}
 
-		if len(memberIDs) == 0 {
-			return nil
-		}
-
-		q, args = a.builder.Insert("access_group_members").
-			Columns("fk_group_id", "fk_member_id").
-			Select(
-				a.builder.Select().
-					Column("?", id).
-					Column("id").
-					From("organization_members").
-					Where(sq.Eq{"id": memberIDs}),
-			).
-			Suffix("ON CONFLICT DO NOTHING").
-			MustSql()
-
-		_, err = tx.ExecContext(ctx, q, args...)
-
-		return err
+		return a.recordGroupChange(ctx, tx, actor, organizationID, before)
 	})
 }
 
@@ -271,27 +256,12 @@ func (a *agent) DeleteAccessGroup(ctx context.Context, actor document.Actor, id 
 			return err
 		}
 
-		q, args := a.builder.Select("fk_document_id").
-			From("document_group_grants").
-			Where(sq.Eq{"fk_group_id": id}).
-			MustSql()
-
-		var granting []xid.ID
-
-		if err := sqlx.SelectContext(ctx, tx, &granting, q, args...); err != nil {
-			return err
-		}
-
-		before, err := a.fetchOwnedRules(ctx, tx, granting, organizationID)
+		before, err := a.fetchGroupRules(ctx, tx, id, organizationID)
 		if err != nil {
 			return err
 		}
 
-		if err = a.checkGroupRemovable(ctx, tx, id, nil); err != nil {
-			return err
-		}
-
-		q, args = a.builder.Delete("access_groups").
+		q, args := a.builder.Delete("access_groups").
 			Where(sq.Eq{"id": id}).
 			MustSql()
 
@@ -299,7 +269,7 @@ func (a *agent) DeleteAccessGroup(ctx context.Context, actor document.Actor, id 
 			return err
 		}
 
-		return a.insertRulesChanges(ctx, tx, actor, organizationID, before)
+		return a.recordGroupChange(ctx, tx, actor, organizationID, before)
 	})
 }
 
@@ -328,105 +298,46 @@ func (a *agent) checkAccessGroupExists(ctx context.Context, tx *sqlx.Tx, id xid.
 	return nil
 }
 
-// checkGroupRemovable returns an error when an access group that keeps
-// only the given members would leave a document without an admin or a
-// maintainer. Another group counts only with members.
-func (a *agent) checkGroupRemovable(ctx context.Context, tx *sqlx.Tx, id xid.ID, keptIDs []string) error {
-	if len(keptIDs) == 0 {
-		if err := a.checkGroupLastAdmin(ctx, tx, id); err != nil {
-			return err
-		}
+// fetchGroupRules retrieves the rules of every document that grants an
+// access group a role, before a change to the group.
+func (a *agent) fetchGroupRules(ctx context.Context, tx *sqlx.Tx, id xid.ID, organizationID string) (ownedRules, error) {
+	ids, err := a.fetchGroupGrantedDocumentIDs(ctx, tx, id, organizationID)
+	if err != nil {
+		return ownedRules{}, err
 	}
 
-	// the group stops being a maintainer once it has no members. Its
-	// listed maintainers stop when they leave it.
-	leaving := sq.Or{
-		a.builder.Select("1").
-			From("document_group_grant_maintainers l").
-			Where("l.fk_document_id = g.fk_document_id AND l.fk_group_id = g.fk_group_id").
-			Where(sq.NotEq{"l.fk_member_id": keptIDs}).
-			Prefix("EXISTS (").
-			Suffix(")"),
+	res, err := a.fetchOwnedRules(ctx, tx, ids, organizationID)
+	if err != nil {
+		return ownedRules{}, err
 	}
 
-	if len(keptIDs) == 0 {
-		leaving = append(leaving, sq.Eq{"g.maintainer": true})
-	}
+	// members who left the organization can empty a group that is the only
+	// admin of a document. It must still not go, so it counts as populated.
+	res.populated[id.String()] = true
 
-	q, args := a.builder.Select("1").
-		From("document_group_grants g").
-		Where(sq.Eq{"g.fk_group_id": id}).
-		Where(leaving).
-		Where(`NOT EXISTS (
-			SELECT 1 FROM document_member_grants m
-			WHERE m.fk_document_id = g.fk_document_id AND m.maintainer
-		)`).
-		Where(`NOT EXISTS (
-			SELECT 1 FROM document_group_grants o
-			JOIN access_group_members ON access_group_members.fk_group_id = o.fk_group_id
-			WHERE o.fk_document_id = g.fk_document_id
-			AND o.fk_group_id <> g.fk_group_id AND o.maintainer
-		)`).
-		Where(a.builder.Select("1").
-			From("document_group_grant_maintainers l").
-			Where("l.fk_document_id = g.fk_document_id").
-			Where(sq.Or{
-				sq.Expr("l.fk_group_id <> g.fk_group_id"),
-				sq.Eq{"l.fk_member_id": keptIDs},
-			}).
-			Prefix("NOT EXISTS (").
-			Suffix(")")).
-		Prefix("SELECT EXISTS (").
-		Suffix(")").
-		MustSql()
-
-	var lastMaintainer bool
-
-	if err := sqlx.GetContext(ctx, tx, &lastMaintainer, q, args...); err != nil {
-		return err
-	}
-
-	if lastMaintainer {
-		return group.ErrLastMaintainer
-	}
-
-	return nil
+	return res, nil
 }
 
-// checkGroupLastAdmin returns an error when an access group is the only
-// admin of a document. Another group counts only with members.
-func (a *agent) checkGroupLastAdmin(ctx context.Context, tx *sqlx.Tx, id xid.ID) error {
-	q, args := a.builder.Select("1").
-		From("document_group_grants g").
-		Where(sq.Eq{
-			"g.fk_group_id": id,
-			"g.role":        access.RoleAdmin,
-		}).
-		Where(`NOT EXISTS (
-			SELECT 1 FROM document_member_grants m
-			WHERE m.fk_document_id = g.fk_document_id AND m.role = ?
-		)`, access.RoleAdmin).
-		Where(`NOT EXISTS (
-			SELECT 1 FROM document_group_grants o
-			JOIN access_group_members ON access_group_members.fk_group_id = o.fk_group_id
-			WHERE o.fk_document_id = g.fk_document_id
-			AND o.fk_group_id <> g.fk_group_id AND o.role = ?
-		)`, access.RoleAdmin).
-		Prefix("SELECT EXISTS (").
-		Suffix(")").
-		MustSql()
-
-	var lastAdmin bool
-
-	if err := sqlx.GetContext(ctx, tx, &lastAdmin, q, args...); err != nil {
+// recordGroupChange records what a change to an access group did to the rules
+// read before it. It fails when the change left a document without an admin
+// or a maintainer.
+func (a *agent) recordGroupChange(ctx context.Context, tx *sqlx.Tx, actor document.Actor, organizationID string, before ownedRules) error {
+	after, err := a.fetchOwnedRules(ctx, tx, slices.Collect(maps.Keys(before.rules)), organizationID)
+	if err != nil {
 		return err
 	}
 
-	if lastAdmin {
+	noAdmin, noMaintainer := before.lostHolders(after)
+
+	if len(noAdmin) > 0 {
 		return group.ErrLastAdmin
 	}
 
-	return nil
+	if len(noMaintainer) > 0 {
+		return group.ErrLastMaintainer
+	}
+
+	return a.insertRulesChanges(ctx, tx, actor, organizationID, before, after)
 }
 
 // fetchAccessGroupUserIDs retrieves the users of each given access group,

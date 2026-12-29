@@ -2656,6 +2656,66 @@ func Test_input_Warn(t *testing.T) {
 	assert.Contains(t, buf.String(), "value")
 }
 
+func Test_input_FetchWritableBranch(t *testing.T) {
+	t.Parallel()
+
+	cc := map[string]struct {
+		DB       *DBMock
+		Viewer   bool
+		Branch   xid.ID
+		Listings int
+		Err      error
+	}{
+		"Unknown branch": {
+			DB:       stubDocumentDB(),
+			Branch:   _unknownBranchID,
+			Listings: 1,
+			Err:      fmt.Errorf("branch %s: %w; the branches are main (%s), draft (%s)", _unknownBranchID, ErrUnknownBranch, _stubMainBranchID, _stubBranchID),
+		},
+		"Viewer": {
+			DB:     stubDocumentDB(),
+			Viewer: true,
+			Branch: _stubBranchID,
+			Err:    fmt.Errorf("document %s needs the editor role: %w; ask one of its admins for it", _testDocID, access.ErrInsufficientRole),
+		},
+		"Protected branch": {
+			DB:       protectedDocumentDB(),
+			Branch:   _stubMainBranchID,
+			Listings: 1,
+			Err:      fmt.Errorf("branch main: %w; write to one of draft (%s)", _errBranchProtected, _stubBranchID),
+		},
+		"Successful fetch": {
+			DB:     stubDocumentDB(),
+			Branch: _stubBranchID,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			if c.Viewer {
+				c.DB.FetchDocumentRulesFunc = stubRules(access.RoleViewer, nil)
+			}
+
+			doc, err := testDeps(c.DB, nil, nil).newInput(t.Context(), NameInsertBlocks).FetchWritableBranch(_testDocID, c.Branch)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			assert.Len(t, c.DB.FetchDocumentBranchCalls(), 1)
+			assert.Len(t, c.DB.FetchDocumentBranchesCalls(), c.Listings)
+
+			if err != nil {
+				assert.Nil(t, doc)
+
+				return
+			}
+
+			assert.Equal(t, _testDocID, doc.ID)
+			assert.Equal(t, c.Branch, doc.BranchID)
+		})
+	}
+}
+
 func Test_input_AllowsBranchWriting(t *testing.T) {
 	t.Parallel()
 

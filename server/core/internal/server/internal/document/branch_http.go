@@ -451,38 +451,7 @@ func (h *Handler) CreateDocumentBranch(w http.ResponseWriter, r *http.Request) {
 
 	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
 
-	if err = tx.InsertDocumentBranch(r.Context(), documentCore.UserActor(session.UserID), *sourceDoc, newDoc); err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	// the copies go in before the entry is recorded, so it lists them.
-	err = tx.CopyDocumentHooks(
-		r.Context(),
-		sourceDoc.BranchID,
-		newDoc.BranchID,
-		sourceDoc.ID,
-		session.ActiveOrganizationID,
-		nil,
-	)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	_, err = tx.RecordDocumentBranchHistoryEntry(
-		r.Context(),
-		newDoc.BranchID,
-		session.ActiveOrganizationID,
-		null.StringFrom(session.UserID),
-		true,
-	)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if err := tx.CopyBranchTags(r.Context(), session.ActiveOrganizationID, sourceDoc.BranchID, newDoc.BranchID); err != nil {
+	if err = tx.ForkDocumentBranch(r.Context(), documentCore.UserActor(session.UserID), *sourceDoc, newDoc); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}

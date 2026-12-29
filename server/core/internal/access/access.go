@@ -273,9 +273,15 @@ func (g Grant) validate() error {
 	return g.Options.Validate(g)
 }
 
-// HasMaintainer reports whether the grant makes anyone a maintainer.
-func (g Grant) HasMaintainer() bool {
+// hasMaintainer reports whether the grant makes anyone a maintainer.
+func (g Grant) hasMaintainer() bool {
 	return g.Maintainer || g.Options != nil && g.Options.HasMaintainers()
+}
+
+// isHeld reports whether the grant gives its role to anyone. A group grant
+// does only while its group is populated.
+func (g Grant) isHeld(populated map[string]bool) bool {
+	return g.Subject.Type != SubjectGroup || populated[g.Subject.ID]
 }
 
 // GroupOptions represents the options of a group grant.
@@ -384,6 +390,22 @@ func (r Rules) RoleFor(c Caller) Role {
 	}
 
 	return role
+}
+
+// HasAdmin reports whether a grant makes anyone an admin. populated holds
+// the ids of the groups that have members.
+func (r Rules) HasAdmin(populated map[string]bool) bool {
+	return slices.ContainsFunc(r.Grants, func(g Grant) bool {
+		return g.Role == RoleAdmin && g.isHeld(populated)
+	})
+}
+
+// HasMaintainer reports whether a grant makes anyone a maintainer. populated
+// holds the ids of the groups that have members.
+func (r Rules) HasMaintainer(populated map[string]bool) bool {
+	return slices.ContainsFunc(r.Grants, func(g Grant) bool {
+		return g.hasMaintainer() && g.isHeld(populated)
+	})
 }
 
 // AllowsView reports whether the caller may see the document.
@@ -598,7 +620,7 @@ func (inp RulesInput) Validate() error {
 
 		seen[g.Subject] = true
 		admin = admin || g.Role == RoleAdmin
-		maintainer = maintainer || g.HasMaintainer()
+		maintainer = maintainer || g.hasMaintainer()
 	}
 
 	if !admin {

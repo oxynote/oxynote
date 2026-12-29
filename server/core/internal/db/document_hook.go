@@ -13,11 +13,16 @@ import (
 	"github.com/rs/xid"
 )
 
-// InsertDocumentHook inserts a new document hook into the database and
-// records it. The summary is what a hook that triggered right away found.
+// InsertDocumentHook inserts a new document hook, and records it in the log
+// and its branch in history. The summary is what a hook that triggered right
+// away found.
 func (a *agent) InsertDocumentHook(ctx context.Context, actor document.Actor, hk hook.Hook, summary any) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		if err := a.insertDocumentHook(ctx, tx, hk); err != nil {
+			return err
+		}
+
+		if err := a.recordHookHistory(ctx, tx, actor, hk); err != nil {
 			return err
 		}
 
@@ -35,31 +40,42 @@ func (a *agent) CopyDocumentHooks(
 	organizationID string,
 	newBlockIDs map[string]string,
 ) error {
-	hooks, err := a.FetchDocumentHooksByBranchID(ctx, fromBranchID, organizationID)
+	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		return a.copyDocumentHooks(ctx, tx, fromBranchID, toBranchID, documentID, organizationID, newBlockIDs)
+	})
+}
+
+// copyDocumentHooks inserts copies of a branch's hooks into another branch.
+func (a *agent) copyDocumentHooks(
+	ctx context.Context,
+	tx *sqlx.Tx,
+	fromBranchID, toBranchID, documentID xid.ID,
+	organizationID string,
+	newBlockIDs map[string]string,
+) error {
+	hooks, err := a.fetchDocumentHooksByBranchID(ctx, tx, fromBranchID, organizationID)
 	if err != nil {
 		return err
 	}
 
-	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
-		for _, hk := range hooks {
-			blockID := hk.BlockID
+	for _, hk := range hooks {
+		blockID := hk.BlockID
 
-			if newBlockIDs != nil && blockID.Valid {
-				newID, ok := newBlockIDs[blockID.String]
-				if !ok {
-					continue
-				}
-
-				blockID = null.StringFrom(newID)
+		if newBlockIDs != nil && blockID.Valid {
+			newID, ok := newBlockIDs[blockID.String]
+			if !ok {
+				continue
 			}
 
-			if err := a.insertDocumentHook(ctx, tx, hk.NewCopy(documentID, toBranchID, blockID)); err != nil {
-				return err
-			}
+			blockID = null.StringFrom(newID)
 		}
 
-		return nil
-	})
+		if err = a.insertDocumentHook(ctx, tx, hk.NewCopy(documentID, toBranchID, blockID)); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // insertDocumentHook inserts the hook's row.
@@ -105,22 +121,6 @@ func (a *agent) FetchDocumentHook(ctx context.Context, id xid.ID, organizationID
 	return hk, nil
 }
 
-// FetchDocumentHooksByOrganizationID retrieves every hook of an organization.
-func (a *agent) FetchDocumentHooksByOrganizationID(ctx context.Context, organizationID string) ([]hook.Hook, error) {
-	q, args := a.selectDocumentHook(a.builder.Select()).
-		Where(sq.Eq{
-			"document_hooks.fk_organization_id": organizationID,
-		}).
-		MustSql()
-
-	hooks := []hook.Hook{}
-	if err := sqlx.SelectContext(ctx, a.sql, &hooks, q, args...); err != nil {
-		return nil, err
-	}
-
-	return hooks, nil
-}
-
 // FetchPaginatedDocumentHooks retrieves a list of document hooks
 // from the database with pagination support.
 func (a *agent) FetchPaginatedDocumentHooks(ctx context.Context, offsetID xid.ID, limit int64) ([]hook.Hook, error) {
@@ -144,7 +144,8 @@ func (a *agent) FetchPaginatedDocumentHooks(ctx context.Context, offsetID xid.ID
 
 // UpdateDocumentHook stores a hook after a save, a reset or a run, and
 // records what the actor changed and what became of the hook. The summary is
-// what a triggered hook found.
+// what a triggered hook found. History holds a hook's settings but not its
+// state, so only new settings record the branch in it.
 func (a *agent) UpdateDocumentHook(ctx context.Context, actor document.Actor, before, after hook.Hook, summary any) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		q, args := a.builder.Update("document_hooks").
@@ -169,11 +170,18 @@ func (a *agent) UpdateDocumentHook(ctx context.Context, actor document.Actor, be
 			return nil
 		}
 
+		if !after.Settings.Equal(before.Settings) {
+			if err := a.recordHookHistory(ctx, tx, actor, after); err != nil {
+				return err
+			}
+		}
+
 		return a.insertDocumentActivityEntries(ctx, tx, activity.NewHookUpdated(actor, before, after, summary)...)
 	})
 }
 
-// DeleteDocumentHook deletes a hook a user removed and records it.
+// DeleteDocumentHook deletes a hook a user removed, and records it in the
+// log and its branch in history.
 func (a *agent) DeleteDocumentHook(ctx context.Context, actor document.Actor, hk hook.Hook) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		if err := a.deleteDocumentHook(ctx, tx, hk.ID); err != nil {
@@ -184,8 +192,20 @@ func (a *agent) DeleteDocumentHook(ctx context.Context, actor document.Actor, hk
 			return nil
 		}
 
+		if err := a.recordHookHistory(ctx, tx, actor, hk); err != nil {
+			return err
+		}
+
 		return a.insertDocumentActivityEntries(ctx, tx, activity.NewHookDeleted(actor, hk))
 	})
+}
+
+// recordHookHistory records the hook's branch in history, credited to the
+// actor.
+func (a *agent) recordHookHistory(ctx context.Context, tx *sqlx.Tx, actor document.Actor, hk hook.Hook) error {
+	_, err := a.recordDocumentBranchHistoryEntry(ctx, tx, hk.BranchID.V, hk.OrganizationID.String, actor.UserID, false)
+
+	return err
 }
 
 // ReclaimDocumentHook deletes a hook whose block, branch or document is
@@ -208,7 +228,13 @@ func (a *agent) deleteDocumentHook(ctx context.Context, ex sqlx.ExecerContext, i
 
 // FetchDocumentHooksByBranchID retrieves all document hooks for a specific branch.
 func (a *agent) FetchDocumentHooksByBranchID(ctx context.Context, branchID xid.ID, organizationID string) ([]hook.Hook, error) {
-	q, args := a.selectDocumentHook(a.builder.Select()).
+	return a.fetchDocumentHooksByBranchID(ctx, a.sql, branchID, organizationID)
+}
+
+// fetchDocumentHooksByBranchID retrieves the hooks of a branch through the
+// given queryer.
+func (a *agent) fetchDocumentHooksByBranchID(ctx context.Context, q sqlx.QueryerContext, branchID xid.ID, organizationID string) ([]hook.Hook, error) {
+	sqlq, args := a.selectDocumentHook(a.builder.Select()).
 		Where(sq.Eq{
 			"document_hooks.fk_branch_id":       branchID,
 			"document_hooks.fk_organization_id": organizationID,
@@ -218,7 +244,7 @@ func (a *agent) FetchDocumentHooksByBranchID(ctx context.Context, branchID xid.I
 
 	hooks := []hook.Hook{}
 
-	if err := sqlx.SelectContext(ctx, a.sql, &hooks, q, args...); err != nil {
+	if err := sqlx.SelectContext(ctx, q, &hooks, sqlq, args...); err != nil {
 		return nil, err
 	}
 
@@ -231,7 +257,7 @@ func (a *agent) FetchDocumentHooksByBranchID(ctx context.Context, branchID xid.I
 // soft-delete mark is not used because the job lifts it whenever the
 // hook's block is still in the branch, which is the case when the hooks
 // are being replaced rather than their blocks removed.
-func (a *agent) detachDocumentHooksByBranchID(ctx context.Context, branchID xid.ID, organizationID string) error {
+func (a *agent) detachDocumentHooksByBranchID(ctx context.Context, tx *sqlx.Tx, branchID xid.ID, organizationID string) error {
 	q, args := a.builder.Update("document_hooks").
 		SetMap(map[string]any{
 			"fk_branch_id":   nil,
@@ -243,7 +269,7 @@ func (a *agent) detachDocumentHooksByBranchID(ctx context.Context, branchID xid.
 		}).
 		MustSql()
 
-	_, err := a.sql.ExecContext(ctx, q, args...)
+	_, err := tx.ExecContext(ctx, q, args...)
 
 	return err
 }

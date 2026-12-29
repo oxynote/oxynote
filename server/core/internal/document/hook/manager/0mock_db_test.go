@@ -9,7 +9,6 @@ import (
 
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
-	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
 )
 
@@ -23,8 +22,8 @@ var _ DB = &DBMock{}
 //
 //		// make and configure a mocked DB
 //		mockedDB := &DBMock{
-//			BeginTxFunc: func(ctx context.Context) (sqlutil.Tx, error) {
-//				panic("mock out the BeginTx method")
+//			DeleteDocumentHookFunc: func(ctx context.Context, actor document.Actor, hk hook.Hook) error {
+//				panic("mock out the DeleteDocumentHook method")
 //			},
 //			FetchDocumentBranchFunc: func(ctx context.Context, docID xid.ID, branchID xid.ID, organizationID string) (*document.Document, error) {
 //				panic("mock out the FetchDocumentBranch method")
@@ -44,6 +43,9 @@ var _ DB = &DBMock{}
 //			FetchPaginatedDocumentHooksFunc: func(ctx context.Context, offsetID xid.ID, limit int64) ([]hook.Hook, error) {
 //				panic("mock out the FetchPaginatedDocumentHooks method")
 //			},
+//			InsertDocumentHookFunc: func(ctx context.Context, actor document.Actor, hk hook.Hook, summary any) error {
+//				panic("mock out the InsertDocumentHook method")
+//			},
 //			ReclaimDocumentHookFunc: func(ctx context.Context, id xid.ID) error {
 //				panic("mock out the ReclaimDocumentHook method")
 //			},
@@ -57,8 +59,8 @@ var _ DB = &DBMock{}
 //
 //	}
 type DBMock struct {
-	// BeginTxFunc mocks the BeginTx method.
-	BeginTxFunc func(ctx context.Context) (sqlutil.Tx, error)
+	// DeleteDocumentHookFunc mocks the DeleteDocumentHook method.
+	DeleteDocumentHookFunc func(ctx context.Context, actor document.Actor, hk hook.Hook) error
 
 	// FetchDocumentBranchFunc mocks the FetchDocumentBranch method.
 	FetchDocumentBranchFunc func(ctx context.Context, docID xid.ID, branchID xid.ID, organizationID string) (*document.Document, error)
@@ -78,6 +80,9 @@ type DBMock struct {
 	// FetchPaginatedDocumentHooksFunc mocks the FetchPaginatedDocumentHooks method.
 	FetchPaginatedDocumentHooksFunc func(ctx context.Context, offsetID xid.ID, limit int64) ([]hook.Hook, error)
 
+	// InsertDocumentHookFunc mocks the InsertDocumentHook method.
+	InsertDocumentHookFunc func(ctx context.Context, actor document.Actor, hk hook.Hook, summary any) error
+
 	// ReclaimDocumentHookFunc mocks the ReclaimDocumentHook method.
 	ReclaimDocumentHookFunc func(ctx context.Context, id xid.ID) error
 
@@ -86,10 +91,14 @@ type DBMock struct {
 
 	// calls tracks calls to the methods.
 	calls struct {
-		// BeginTx holds details about calls to the BeginTx method.
-		BeginTx []struct {
+		// DeleteDocumentHook holds details about calls to the DeleteDocumentHook method.
+		DeleteDocumentHook []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor document.Actor
+			// Hk is the hk argument value.
+			Hk hook.Hook
 		}
 		// FetchDocumentBranch holds details about calls to the FetchDocumentBranch method.
 		FetchDocumentBranch []struct {
@@ -147,6 +156,17 @@ type DBMock struct {
 			// Limit is the limit argument value.
 			Limit int64
 		}
+		// InsertDocumentHook holds details about calls to the InsertDocumentHook method.
+		InsertDocumentHook []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor document.Actor
+			// Hk is the hk argument value.
+			Hk hook.Hook
+			// Summary is the summary argument value.
+			Summary any
+		}
 		// ReclaimDocumentHook holds details about calls to the ReclaimDocumentHook method.
 		ReclaimDocumentHook []struct {
 			// Ctx is the ctx argument value.
@@ -168,50 +188,58 @@ type DBMock struct {
 			Summary any
 		}
 	}
-	lockBeginTx                      sync.RWMutex
+	lockDeleteDocumentHook           sync.RWMutex
 	lockFetchDocumentBranch          sync.RWMutex
 	lockFetchDocumentByBranchID      sync.RWMutex
 	lockFetchDocumentHook            sync.RWMutex
 	lockFetchDocumentHooksByBranchID sync.RWMutex
 	lockFetchDocumentMaintainers     sync.RWMutex
 	lockFetchPaginatedDocumentHooks  sync.RWMutex
+	lockInsertDocumentHook           sync.RWMutex
 	lockReclaimDocumentHook          sync.RWMutex
 	lockUpdateDocumentHook           sync.RWMutex
 }
 
-// BeginTx calls BeginTxFunc.
-func (mock *DBMock) BeginTx(ctx context.Context) (sqlutil.Tx, error) {
+// DeleteDocumentHook calls DeleteDocumentHookFunc.
+func (mock *DBMock) DeleteDocumentHook(ctx context.Context, actor document.Actor, hk hook.Hook) error {
 	callInfo := struct {
-		Ctx context.Context
+		Ctx   context.Context
+		Actor document.Actor
+		Hk    hook.Hook
 	}{
-		Ctx: ctx,
+		Ctx:   ctx,
+		Actor: actor,
+		Hk:    hk,
 	}
-	mock.lockBeginTx.Lock()
-	mock.calls.BeginTx = append(mock.calls.BeginTx, callInfo)
-	mock.lockBeginTx.Unlock()
-	if mock.BeginTxFunc == nil {
+	mock.lockDeleteDocumentHook.Lock()
+	mock.calls.DeleteDocumentHook = append(mock.calls.DeleteDocumentHook, callInfo)
+	mock.lockDeleteDocumentHook.Unlock()
+	if mock.DeleteDocumentHookFunc == nil {
 		var (
-			txOut  sqlutil.Tx
 			errOut error
 		)
-		return txOut, errOut
+		return errOut
 	}
-	return mock.BeginTxFunc(ctx)
+	return mock.DeleteDocumentHookFunc(ctx, actor, hk)
 }
 
-// BeginTxCalls gets all the calls that were made to BeginTx.
+// DeleteDocumentHookCalls gets all the calls that were made to DeleteDocumentHook.
 // Check the length with:
 //
-//	len(mockedDB.BeginTxCalls())
-func (mock *DBMock) BeginTxCalls() []struct {
-	Ctx context.Context
+//	len(mockedDB.DeleteDocumentHookCalls())
+func (mock *DBMock) DeleteDocumentHookCalls() []struct {
+	Ctx   context.Context
+	Actor document.Actor
+	Hk    hook.Hook
 } {
 	var calls []struct {
-		Ctx context.Context
+		Ctx   context.Context
+		Actor document.Actor
+		Hk    hook.Hook
 	}
-	mock.lockBeginTx.RLock()
-	calls = mock.calls.BeginTx
-	mock.lockBeginTx.RUnlock()
+	mock.lockDeleteDocumentHook.RLock()
+	calls = mock.calls.DeleteDocumentHook
+	mock.lockDeleteDocumentHook.RUnlock()
 	return calls
 }
 
@@ -480,6 +508,53 @@ func (mock *DBMock) FetchPaginatedDocumentHooksCalls() []struct {
 	mock.lockFetchPaginatedDocumentHooks.RLock()
 	calls = mock.calls.FetchPaginatedDocumentHooks
 	mock.lockFetchPaginatedDocumentHooks.RUnlock()
+	return calls
+}
+
+// InsertDocumentHook calls InsertDocumentHookFunc.
+func (mock *DBMock) InsertDocumentHook(ctx context.Context, actor document.Actor, hk hook.Hook, summary any) error {
+	callInfo := struct {
+		Ctx     context.Context
+		Actor   document.Actor
+		Hk      hook.Hook
+		Summary any
+	}{
+		Ctx:     ctx,
+		Actor:   actor,
+		Hk:      hk,
+		Summary: summary,
+	}
+	mock.lockInsertDocumentHook.Lock()
+	mock.calls.InsertDocumentHook = append(mock.calls.InsertDocumentHook, callInfo)
+	mock.lockInsertDocumentHook.Unlock()
+	if mock.InsertDocumentHookFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.InsertDocumentHookFunc(ctx, actor, hk, summary)
+}
+
+// InsertDocumentHookCalls gets all the calls that were made to InsertDocumentHook.
+// Check the length with:
+//
+//	len(mockedDB.InsertDocumentHookCalls())
+func (mock *DBMock) InsertDocumentHookCalls() []struct {
+	Ctx     context.Context
+	Actor   document.Actor
+	Hk      hook.Hook
+	Summary any
+} {
+	var calls []struct {
+		Ctx     context.Context
+		Actor   document.Actor
+		Hk      hook.Hook
+		Summary any
+	}
+	mock.lockInsertDocumentHook.RLock()
+	calls = mock.calls.InsertDocumentHook
+	mock.lockInsertDocumentHook.RUnlock()
 	return calls
 }
 

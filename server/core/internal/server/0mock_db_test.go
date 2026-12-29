@@ -59,12 +59,6 @@ var _ DB = &DBMock{}
 //			CheckDocumentExistsFunc: func(ctx context.Context, id xid.ID, organizationID string) error {
 //				panic("mock out the CheckDocumentExists method")
 //			},
-//			CopyBranchTagsFunc: func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error {
-//				panic("mock out the CopyBranchTags method")
-//			},
-//			CopyDocumentHooksFunc: func(ctx context.Context, fromBranchID xid.ID, toBranchID xid.ID, documentID xid.ID, organizationID string, newBlockIDs map[string]string) error {
-//				panic("mock out the CopyDocumentHooks method")
-//			},
 //			CreateVariableFunc: func(ctx context.Context, v variable.Variable) error {
 //				panic("mock out the CreateVariable method")
 //			},
@@ -176,9 +170,6 @@ var _ DB = &DBMock{}
 //			FetchDocumentHooksByBranchIDFunc: func(ctx context.Context, branchID xid.ID, organizationID string) ([]hookCore.Hook, error) {
 //				panic("mock out the FetchDocumentHooksByBranchID method")
 //			},
-//			FetchDocumentHooksByOrganizationIDFunc: func(ctx context.Context, organizationID string) ([]hookCore.Hook, error) {
-//				panic("mock out the FetchDocumentHooksByOrganizationID method")
-//			},
 //			FetchDocumentMaintainersFunc: func(ctx context.Context, documentID xid.ID, organizationID string) ([]string, error) {
 //				panic("mock out the FetchDocumentMaintainers method")
 //			},
@@ -257,14 +248,14 @@ var _ DB = &DBMock{}
 //			FetchUserSpotlightsFunc: func(ctx context.Context, userID string) (user.Spotlights, error) {
 //				panic("mock out the FetchUserSpotlights method")
 //			},
+//			ForkDocumentBranchFunc: func(ctx context.Context, actor document.Actor, source document.Document, fork document.Document) error {
+//				panic("mock out the ForkDocumentBranch method")
+//			},
 //			InsertAccessGroupFunc: func(ctx context.Context, g group.Group) error {
 //				panic("mock out the InsertAccessGroup method")
 //			},
 //			InsertDataSourceFunc: func(ctx context.Context, ds *datasourceCore.DataSource) error {
 //				panic("mock out the InsertDataSource method")
-//			},
-//			InsertDocumentBranchFunc: func(ctx context.Context, actor document.Actor, source document.Document, fork document.Document) error {
-//				panic("mock out the InsertDocumentBranch method")
 //			},
 //			InsertDocumentCommentFunc: func(ctx context.Context, actor document.Actor, c commentCore.Comment) error {
 //				panic("mock out the InsertDocumentComment method")
@@ -298,9 +289,6 @@ var _ DB = &DBMock{}
 //			},
 //			PersistDocumentBranchFunc: func(ctx context.Context, before document.Document, after document.Document, ui document.UpdateInput) (null.Value[xid.ID], error) {
 //				panic("mock out the PersistDocumentBranch method")
-//			},
-//			RecordDocumentBranchHistoryEntryFunc: func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) (xid.ID, error) {
-//				panic("mock out the RecordDocumentBranchHistoryEntry method")
 //			},
 //			ReplaceAccessGroupMembersFunc: func(ctx context.Context, actor document.Actor, id xid.ID, organizationID string, userIDs []string) error {
 //				panic("mock out the ReplaceAccessGroupMembers method")
@@ -407,12 +395,6 @@ type DBMock struct {
 
 	// CheckDocumentExistsFunc mocks the CheckDocumentExists method.
 	CheckDocumentExistsFunc func(ctx context.Context, id xid.ID, organizationID string) error
-
-	// CopyBranchTagsFunc mocks the CopyBranchTags method.
-	CopyBranchTagsFunc func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error
-
-	// CopyDocumentHooksFunc mocks the CopyDocumentHooks method.
-	CopyDocumentHooksFunc func(ctx context.Context, fromBranchID xid.ID, toBranchID xid.ID, documentID xid.ID, organizationID string, newBlockIDs map[string]string) error
 
 	// CreateVariableFunc mocks the CreateVariable method.
 	CreateVariableFunc func(ctx context.Context, v variable.Variable) error
@@ -525,9 +507,6 @@ type DBMock struct {
 	// FetchDocumentHooksByBranchIDFunc mocks the FetchDocumentHooksByBranchID method.
 	FetchDocumentHooksByBranchIDFunc func(ctx context.Context, branchID xid.ID, organizationID string) ([]hookCore.Hook, error)
 
-	// FetchDocumentHooksByOrganizationIDFunc mocks the FetchDocumentHooksByOrganizationID method.
-	FetchDocumentHooksByOrganizationIDFunc func(ctx context.Context, organizationID string) ([]hookCore.Hook, error)
-
 	// FetchDocumentMaintainersFunc mocks the FetchDocumentMaintainers method.
 	FetchDocumentMaintainersFunc func(ctx context.Context, documentID xid.ID, organizationID string) ([]string, error)
 
@@ -606,14 +585,14 @@ type DBMock struct {
 	// FetchUserSpotlightsFunc mocks the FetchUserSpotlights method.
 	FetchUserSpotlightsFunc func(ctx context.Context, userID string) (user.Spotlights, error)
 
+	// ForkDocumentBranchFunc mocks the ForkDocumentBranch method.
+	ForkDocumentBranchFunc func(ctx context.Context, actor document.Actor, source document.Document, fork document.Document) error
+
 	// InsertAccessGroupFunc mocks the InsertAccessGroup method.
 	InsertAccessGroupFunc func(ctx context.Context, g group.Group) error
 
 	// InsertDataSourceFunc mocks the InsertDataSource method.
 	InsertDataSourceFunc func(ctx context.Context, ds *datasourceCore.DataSource) error
-
-	// InsertDocumentBranchFunc mocks the InsertDocumentBranch method.
-	InsertDocumentBranchFunc func(ctx context.Context, actor document.Actor, source document.Document, fork document.Document) error
 
 	// InsertDocumentCommentFunc mocks the InsertDocumentComment method.
 	InsertDocumentCommentFunc func(ctx context.Context, actor document.Actor, c commentCore.Comment) error
@@ -647,9 +626,6 @@ type DBMock struct {
 
 	// PersistDocumentBranchFunc mocks the PersistDocumentBranch method.
 	PersistDocumentBranchFunc func(ctx context.Context, before document.Document, after document.Document, ui document.UpdateInput) (null.Value[xid.ID], error)
-
-	// RecordDocumentBranchHistoryEntryFunc mocks the RecordDocumentBranchHistoryEntry method.
-	RecordDocumentBranchHistoryEntryFunc func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) (xid.ID, error)
 
 	// ReplaceAccessGroupMembersFunc mocks the ReplaceAccessGroupMembers method.
 	ReplaceAccessGroupMembersFunc func(ctx context.Context, actor document.Actor, id xid.ID, organizationID string, userIDs []string) error
@@ -789,32 +765,6 @@ type DBMock struct {
 			ID xid.ID
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
-		}
-		// CopyBranchTags holds details about calls to the CopyBranchTags method.
-		CopyBranchTags []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-			// FromBranchID is the fromBranchID argument value.
-			FromBranchID xid.ID
-			// ToBranchID is the toBranchID argument value.
-			ToBranchID xid.ID
-		}
-		// CopyDocumentHooks holds details about calls to the CopyDocumentHooks method.
-		CopyDocumentHooks []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// FromBranchID is the fromBranchID argument value.
-			FromBranchID xid.ID
-			// ToBranchID is the toBranchID argument value.
-			ToBranchID xid.ID
-			// DocumentID is the documentID argument value.
-			DocumentID xid.ID
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-			// NewBlockIDs is the newBlockIDs argument value.
-			NewBlockIDs map[string]string
 		}
 		// CreateVariable holds details about calls to the CreateVariable method.
 		CreateVariable []struct {
@@ -1153,13 +1103,6 @@ type DBMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
-		// FetchDocumentHooksByOrganizationID holds details about calls to the FetchDocumentHooksByOrganizationID method.
-		FetchDocumentHooksByOrganizationID []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-		}
 		// FetchDocumentMaintainers holds details about calls to the FetchDocumentMaintainers method.
 		FetchDocumentMaintainers []struct {
 			// Ctx is the ctx argument value.
@@ -1380,6 +1323,17 @@ type DBMock struct {
 			// UserID is the userID argument value.
 			UserID string
 		}
+		// ForkDocumentBranch holds details about calls to the ForkDocumentBranch method.
+		ForkDocumentBranch []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor document.Actor
+			// Source is the source argument value.
+			Source document.Document
+			// Fork is the fork argument value.
+			Fork document.Document
+		}
 		// InsertAccessGroup holds details about calls to the InsertAccessGroup method.
 		InsertAccessGroup []struct {
 			// Ctx is the ctx argument value.
@@ -1393,17 +1347,6 @@ type DBMock struct {
 			Ctx context.Context
 			// Ds is the ds argument value.
 			Ds *datasourceCore.DataSource
-		}
-		// InsertDocumentBranch holds details about calls to the InsertDocumentBranch method.
-		InsertDocumentBranch []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// Actor is the actor argument value.
-			Actor document.Actor
-			// Source is the source argument value.
-			Source document.Document
-			// Fork is the fork argument value.
-			Fork document.Document
 		}
 		// InsertDocumentComment holds details about calls to the InsertDocumentComment method.
 		InsertDocumentComment []struct {
@@ -1499,19 +1442,6 @@ type DBMock struct {
 			After document.Document
 			// UI is the ui argument value.
 			UI document.UpdateInput
-		}
-		// RecordDocumentBranchHistoryEntry holds details about calls to the RecordDocumentBranchHistoryEntry method.
-		RecordDocumentBranchHistoryEntry []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// BranchID is the branchID argument value.
-			BranchID xid.ID
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-			// By is the by argument value.
-			By null.String
-			// Boundary is the boundary argument value.
-			Boundary bool
 		}
 		// ReplaceAccessGroupMembers holds details about calls to the ReplaceAccessGroupMembers method.
 		ReplaceAccessGroupMembers []struct {
@@ -1773,8 +1703,6 @@ type DBMock struct {
 	lockCanManageResource                         sync.RWMutex
 	lockCheckDocumentBranchExists                 sync.RWMutex
 	lockCheckDocumentExists                       sync.RWMutex
-	lockCopyBranchTags                            sync.RWMutex
-	lockCopyDocumentHooks                         sync.RWMutex
 	lockCreateVariable                            sync.RWMutex
 	lockCreateVariableGroup                       sync.RWMutex
 	lockDeleteAccessGroup                         sync.RWMutex
@@ -1812,7 +1740,6 @@ type DBMock struct {
 	lockFetchDocumentCommentsByBranchID           sync.RWMutex
 	lockFetchDocumentFile                         sync.RWMutex
 	lockFetchDocumentHooksByBranchID              sync.RWMutex
-	lockFetchDocumentHooksByOrganizationID        sync.RWMutex
 	lockFetchDocumentMaintainers                  sync.RWMutex
 	lockFetchDocumentRules                        sync.RWMutex
 	lockFetchDocumentTree                         sync.RWMutex
@@ -1839,9 +1766,9 @@ type DBMock struct {
 	lockFetchUserAccessGroupIDs                   sync.RWMutex
 	lockFetchUserSpotlightActivity                sync.RWMutex
 	lockFetchUserSpotlights                       sync.RWMutex
+	lockForkDocumentBranch                        sync.RWMutex
 	lockInsertAccessGroup                         sync.RWMutex
 	lockInsertDataSource                          sync.RWMutex
-	lockInsertDocumentBranch                      sync.RWMutex
 	lockInsertDocumentComment                     sync.RWMutex
 	lockInsertDocumentCommentReply                sync.RWMutex
 	lockInsertDocumentFile                        sync.RWMutex
@@ -1853,7 +1780,6 @@ type DBMock struct {
 	lockMarkReadByNotificationsIDs                sync.RWMutex
 	lockMergeDocumentBranch                       sync.RWMutex
 	lockPersistDocumentBranch                     sync.RWMutex
-	lockRecordDocumentBranchHistoryEntry          sync.RWMutex
 	lockReplaceAccessGroupMembers                 sync.RWMutex
 	lockReplaceResourceManagers                   sync.RWMutex
 	lockRequestBranchReviewer                     sync.RWMutex
@@ -2144,108 +2070,6 @@ func (mock *DBMock) CheckDocumentExistsCalls() []struct {
 	mock.lockCheckDocumentExists.RLock()
 	calls = mock.calls.CheckDocumentExists
 	mock.lockCheckDocumentExists.RUnlock()
-	return calls
-}
-
-// CopyBranchTags calls CopyBranchTagsFunc.
-func (mock *DBMock) CopyBranchTags(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error {
-	callInfo := struct {
-		Ctx            context.Context
-		OrganizationID string
-		FromBranchID   xid.ID
-		ToBranchID     xid.ID
-	}{
-		Ctx:            ctx,
-		OrganizationID: organizationID,
-		FromBranchID:   fromBranchID,
-		ToBranchID:     toBranchID,
-	}
-	mock.lockCopyBranchTags.Lock()
-	mock.calls.CopyBranchTags = append(mock.calls.CopyBranchTags, callInfo)
-	mock.lockCopyBranchTags.Unlock()
-	if mock.CopyBranchTagsFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.CopyBranchTagsFunc(ctx, organizationID, fromBranchID, toBranchID)
-}
-
-// CopyBranchTagsCalls gets all the calls that were made to CopyBranchTags.
-// Check the length with:
-//
-//	len(mockedDB.CopyBranchTagsCalls())
-func (mock *DBMock) CopyBranchTagsCalls() []struct {
-	Ctx            context.Context
-	OrganizationID string
-	FromBranchID   xid.ID
-	ToBranchID     xid.ID
-} {
-	var calls []struct {
-		Ctx            context.Context
-		OrganizationID string
-		FromBranchID   xid.ID
-		ToBranchID     xid.ID
-	}
-	mock.lockCopyBranchTags.RLock()
-	calls = mock.calls.CopyBranchTags
-	mock.lockCopyBranchTags.RUnlock()
-	return calls
-}
-
-// CopyDocumentHooks calls CopyDocumentHooksFunc.
-func (mock *DBMock) CopyDocumentHooks(ctx context.Context, fromBranchID xid.ID, toBranchID xid.ID, documentID xid.ID, organizationID string, newBlockIDs map[string]string) error {
-	callInfo := struct {
-		Ctx            context.Context
-		FromBranchID   xid.ID
-		ToBranchID     xid.ID
-		DocumentID     xid.ID
-		OrganizationID string
-		NewBlockIDs    map[string]string
-	}{
-		Ctx:            ctx,
-		FromBranchID:   fromBranchID,
-		ToBranchID:     toBranchID,
-		DocumentID:     documentID,
-		OrganizationID: organizationID,
-		NewBlockIDs:    newBlockIDs,
-	}
-	mock.lockCopyDocumentHooks.Lock()
-	mock.calls.CopyDocumentHooks = append(mock.calls.CopyDocumentHooks, callInfo)
-	mock.lockCopyDocumentHooks.Unlock()
-	if mock.CopyDocumentHooksFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.CopyDocumentHooksFunc(ctx, fromBranchID, toBranchID, documentID, organizationID, newBlockIDs)
-}
-
-// CopyDocumentHooksCalls gets all the calls that were made to CopyDocumentHooks.
-// Check the length with:
-//
-//	len(mockedDB.CopyDocumentHooksCalls())
-func (mock *DBMock) CopyDocumentHooksCalls() []struct {
-	Ctx            context.Context
-	FromBranchID   xid.ID
-	ToBranchID     xid.ID
-	DocumentID     xid.ID
-	OrganizationID string
-	NewBlockIDs    map[string]string
-} {
-	var calls []struct {
-		Ctx            context.Context
-		FromBranchID   xid.ID
-		ToBranchID     xid.ID
-		DocumentID     xid.ID
-		OrganizationID string
-		NewBlockIDs    map[string]string
-	}
-	mock.lockCopyDocumentHooks.RLock()
-	calls = mock.calls.CopyDocumentHooks
-	mock.lockCopyDocumentHooks.RUnlock()
 	return calls
 }
 
@@ -3870,46 +3694,6 @@ func (mock *DBMock) FetchDocumentHooksByBranchIDCalls() []struct {
 	return calls
 }
 
-// FetchDocumentHooksByOrganizationID calls FetchDocumentHooksByOrganizationIDFunc.
-func (mock *DBMock) FetchDocumentHooksByOrganizationID(ctx context.Context, organizationID string) ([]hookCore.Hook, error) {
-	callInfo := struct {
-		Ctx            context.Context
-		OrganizationID string
-	}{
-		Ctx:            ctx,
-		OrganizationID: organizationID,
-	}
-	mock.lockFetchDocumentHooksByOrganizationID.Lock()
-	mock.calls.FetchDocumentHooksByOrganizationID = append(mock.calls.FetchDocumentHooksByOrganizationID, callInfo)
-	mock.lockFetchDocumentHooksByOrganizationID.Unlock()
-	if mock.FetchDocumentHooksByOrganizationIDFunc == nil {
-		var (
-			hooksOut []hookCore.Hook
-			errOut   error
-		)
-		return hooksOut, errOut
-	}
-	return mock.FetchDocumentHooksByOrganizationIDFunc(ctx, organizationID)
-}
-
-// FetchDocumentHooksByOrganizationIDCalls gets all the calls that were made to FetchDocumentHooksByOrganizationID.
-// Check the length with:
-//
-//	len(mockedDB.FetchDocumentHooksByOrganizationIDCalls())
-func (mock *DBMock) FetchDocumentHooksByOrganizationIDCalls() []struct {
-	Ctx            context.Context
-	OrganizationID string
-} {
-	var calls []struct {
-		Ctx            context.Context
-		OrganizationID string
-	}
-	mock.lockFetchDocumentHooksByOrganizationID.RLock()
-	calls = mock.calls.FetchDocumentHooksByOrganizationID
-	mock.lockFetchDocumentHooksByOrganizationID.RUnlock()
-	return calls
-}
-
 // FetchDocumentMaintainers calls FetchDocumentMaintainersFunc.
 func (mock *DBMock) FetchDocumentMaintainers(ctx context.Context, documentID xid.ID, organizationID string) ([]string, error) {
 	callInfo := struct {
@@ -5027,6 +4811,53 @@ func (mock *DBMock) FetchUserSpotlightsCalls() []struct {
 	return calls
 }
 
+// ForkDocumentBranch calls ForkDocumentBranchFunc.
+func (mock *DBMock) ForkDocumentBranch(ctx context.Context, actor document.Actor, source document.Document, fork document.Document) error {
+	callInfo := struct {
+		Ctx    context.Context
+		Actor  document.Actor
+		Source document.Document
+		Fork   document.Document
+	}{
+		Ctx:    ctx,
+		Actor:  actor,
+		Source: source,
+		Fork:   fork,
+	}
+	mock.lockForkDocumentBranch.Lock()
+	mock.calls.ForkDocumentBranch = append(mock.calls.ForkDocumentBranch, callInfo)
+	mock.lockForkDocumentBranch.Unlock()
+	if mock.ForkDocumentBranchFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.ForkDocumentBranchFunc(ctx, actor, source, fork)
+}
+
+// ForkDocumentBranchCalls gets all the calls that were made to ForkDocumentBranch.
+// Check the length with:
+//
+//	len(mockedDB.ForkDocumentBranchCalls())
+func (mock *DBMock) ForkDocumentBranchCalls() []struct {
+	Ctx    context.Context
+	Actor  document.Actor
+	Source document.Document
+	Fork   document.Document
+} {
+	var calls []struct {
+		Ctx    context.Context
+		Actor  document.Actor
+		Source document.Document
+		Fork   document.Document
+	}
+	mock.lockForkDocumentBranch.RLock()
+	calls = mock.calls.ForkDocumentBranch
+	mock.lockForkDocumentBranch.RUnlock()
+	return calls
+}
+
 // InsertAccessGroup calls InsertAccessGroupFunc.
 func (mock *DBMock) InsertAccessGroup(ctx context.Context, g group.Group) error {
 	callInfo := struct {
@@ -5102,53 +4933,6 @@ func (mock *DBMock) InsertDataSourceCalls() []struct {
 	mock.lockInsertDataSource.RLock()
 	calls = mock.calls.InsertDataSource
 	mock.lockInsertDataSource.RUnlock()
-	return calls
-}
-
-// InsertDocumentBranch calls InsertDocumentBranchFunc.
-func (mock *DBMock) InsertDocumentBranch(ctx context.Context, actor document.Actor, source document.Document, fork document.Document) error {
-	callInfo := struct {
-		Ctx    context.Context
-		Actor  document.Actor
-		Source document.Document
-		Fork   document.Document
-	}{
-		Ctx:    ctx,
-		Actor:  actor,
-		Source: source,
-		Fork:   fork,
-	}
-	mock.lockInsertDocumentBranch.Lock()
-	mock.calls.InsertDocumentBranch = append(mock.calls.InsertDocumentBranch, callInfo)
-	mock.lockInsertDocumentBranch.Unlock()
-	if mock.InsertDocumentBranchFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.InsertDocumentBranchFunc(ctx, actor, source, fork)
-}
-
-// InsertDocumentBranchCalls gets all the calls that were made to InsertDocumentBranch.
-// Check the length with:
-//
-//	len(mockedDB.InsertDocumentBranchCalls())
-func (mock *DBMock) InsertDocumentBranchCalls() []struct {
-	Ctx    context.Context
-	Actor  document.Actor
-	Source document.Document
-	Fork   document.Document
-} {
-	var calls []struct {
-		Ctx    context.Context
-		Actor  document.Actor
-		Source document.Document
-		Fork   document.Document
-	}
-	mock.lockInsertDocumentBranch.RLock()
-	calls = mock.calls.InsertDocumentBranch
-	mock.lockInsertDocumentBranch.RUnlock()
 	return calls
 }
 
@@ -5615,58 +5399,6 @@ func (mock *DBMock) PersistDocumentBranchCalls() []struct {
 	mock.lockPersistDocumentBranch.RLock()
 	calls = mock.calls.PersistDocumentBranch
 	mock.lockPersistDocumentBranch.RUnlock()
-	return calls
-}
-
-// RecordDocumentBranchHistoryEntry calls RecordDocumentBranchHistoryEntryFunc.
-func (mock *DBMock) RecordDocumentBranchHistoryEntry(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) (xid.ID, error) {
-	callInfo := struct {
-		Ctx            context.Context
-		BranchID       xid.ID
-		OrganizationID string
-		By             null.String
-		Boundary       bool
-	}{
-		Ctx:            ctx,
-		BranchID:       branchID,
-		OrganizationID: organizationID,
-		By:             by,
-		Boundary:       boundary,
-	}
-	mock.lockRecordDocumentBranchHistoryEntry.Lock()
-	mock.calls.RecordDocumentBranchHistoryEntry = append(mock.calls.RecordDocumentBranchHistoryEntry, callInfo)
-	mock.lockRecordDocumentBranchHistoryEntry.Unlock()
-	if mock.RecordDocumentBranchHistoryEntryFunc == nil {
-		var (
-			iDOut  xid.ID
-			errOut error
-		)
-		return iDOut, errOut
-	}
-	return mock.RecordDocumentBranchHistoryEntryFunc(ctx, branchID, organizationID, by, boundary)
-}
-
-// RecordDocumentBranchHistoryEntryCalls gets all the calls that were made to RecordDocumentBranchHistoryEntry.
-// Check the length with:
-//
-//	len(mockedDB.RecordDocumentBranchHistoryEntryCalls())
-func (mock *DBMock) RecordDocumentBranchHistoryEntryCalls() []struct {
-	Ctx            context.Context
-	BranchID       xid.ID
-	OrganizationID string
-	By             null.String
-	Boundary       bool
-} {
-	var calls []struct {
-		Ctx            context.Context
-		BranchID       xid.ID
-		OrganizationID string
-		By             null.String
-		Boundary       bool
-	}
-	mock.lockRecordDocumentBranchHistoryEntry.RLock()
-	calls = mock.calls.RecordDocumentBranchHistoryEntry
-	mock.lockRecordDocumentBranchHistoryEntry.RUnlock()
 	return calls
 }
 

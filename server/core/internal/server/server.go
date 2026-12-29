@@ -212,8 +212,6 @@ func NewServer(
 		log,
 		db,
 		storageClient,
-		githubMan,
-		webchangeClient,
 		searchQueue,
 		notifier,
 		srv.handlers.access,

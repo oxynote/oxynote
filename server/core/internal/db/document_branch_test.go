@@ -100,11 +100,12 @@ func prepDocumentBranches(t *testing.T, db *DB, count int, fn func(int, *documen
 	return res
 }
 
-func Test_agent_InsertDocumentBranch(t *testing.T) {
+func Test_agent_ForkDocumentBranch(t *testing.T) {
 	type tcase struct {
 		Actor    document.Actor
 		Source   document.Document
 		Document document.Document
+		Tags     []xid.ID
 		Err      error
 	}
 
@@ -139,8 +140,19 @@ func Test_agent_InsertDocumentBranch(t *testing.T) {
 				Err:      assert.AnError,
 			}
 		},
-		"Successful insert": func(t *testing.T, db *DB) tcase {
-			source := prepDocuments(t, db, 1, nil)[0]
+		"Successful fork": func(t *testing.T, db *DB) tcase {
+			tg := prepTags(t, db, 1, nil)[0]
+			source := prepDocuments(t, db, 1, func(_ int, doc *document.Document) {
+				doc.OrganizationID = tg.OrganizationID
+			})[0]
+			prepBranchTags(t, db, source.OrganizationID, source.BranchID, tg.ID)
+			prepDocumentHooks(t, db, 1, func(_ int, hk *hook.Hook) {
+				hk.DocumentID = null.ValueFrom(source.ID)
+				hk.OrganizationID = null.StringFrom(source.OrganizationID)
+				hk.BranchID = null.ValueFrom(source.BranchID)
+				hk.BlockID = null.String{}
+			})
+
 			doc := *source
 			doc.BranchID = xid.New()
 			doc.BranchName = "feature-x"
@@ -150,6 +162,7 @@ func Test_agent_InsertDocumentBranch(t *testing.T) {
 				Actor:    document.UserActor(prepUsers(t, db, 1)[0]),
 				Source:   *source,
 				Document: doc,
+				Tags:     []xid.ID{tg.ID},
 			}
 		},
 	}
@@ -161,7 +174,7 @@ func Test_agent_InsertDocumentBranch(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
-			err := db.InsertDocumentBranch(t.Context(), c.Actor, c.Source, c.Document)
+			err := db.ForkDocumentBranch(t.Context(), c.Actor, c.Source, c.Document)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			res, ferr := db.FetchDocumentByBranchID(t.Context(), c.Document.BranchID, c.Document.OrganizationID)
@@ -182,6 +195,21 @@ func Test_agent_InsertDocumentBranch(t *testing.T) {
 				c.Document.ID,
 				activity.NewBranchForked(c.Actor, c.Source, c.Document),
 			)
+			assert.Equal(t, c.Tags, branchTagIDs(t, db, c.Document.BranchID))
+
+			hooks, err := db.FetchDocumentHooksByBranchID(t.Context(), c.Document.BranchID, c.Document.OrganizationID)
+			require.NoError(t, err)
+			require.Len(t, hooks, 1)
+			assert.False(t, hooks[0].State.Valid)
+
+			assert.Equal(t, 1, countHistoryEntries(t, db, c.Document.BranchID))
+
+			entry, err := db.fetchNewestDocumentBranchHistoryEntry(t.Context(), db.sql, c.Document.BranchID)
+			require.NoError(t, err)
+			require.NotNil(t, entry)
+			assert.True(t, entry.Boundary)
+			assert.Equal(t, c.Actor.UserID, entry.LastUpdatedBy)
+			assert.Len(t, entry.Hooks, 1)
 		})
 	}
 }
@@ -373,14 +401,13 @@ func prepSave(t *testing.T, db *DB, doc document.Document, c comment.Comment) (f
 	content := func(t *testing.T, tx *sqlx.Tx) {
 		t.Helper()
 
-		a := db.withTx(tx)
-		require.NoError(t, a.UpdateDocument(t.Context(), doc))
+		require.NoError(t, db.updateDocument(t.Context(), tx, doc))
 	}
 
 	lostEdit := func(t *testing.T, tx *sqlx.Tx) {
 		t.Helper()
 
-		a := db.withTx(tx)
+		a := &agent{sql: tx, builder: db.builder}
 		require.NoError(t, a.UpdateDocumentCommentsLostEdit(
 			t.Context(),
 			[]string{c.ID.String()},
@@ -529,7 +556,7 @@ func Test_agent_MergeDocumentBranch(t *testing.T) {
 				Hold: func(t *testing.T, tx *sqlx.Tx) {
 					t.Helper()
 
-					a := db.withTx(tx)
+					a := &agent{sql: tx, builder: db.builder}
 					hooks, err := a.FetchDocumentHooksByBranchID(t.Context(), target.BranchID, target.OrganizationID)
 					require.NoError(t, err)
 					require.Len(t, hooks, 1)
@@ -538,8 +565,7 @@ func Test_agent_MergeDocumentBranch(t *testing.T) {
 				Rest: func(t *testing.T, tx *sqlx.Tx) {
 					t.Helper()
 
-					a := db.withTx(tx)
-					_, err := a.RecordDocumentBranchHistoryEntry(t.Context(), target.BranchID, target.OrganizationID, null.String{}, false)
+					_, err := db.recordDocumentBranchHistoryEntry(t.Context(), tx, target.BranchID, target.OrganizationID, null.String{}, false)
 					require.NoError(t, err)
 				},
 			}
@@ -947,7 +973,9 @@ func Test_agent_UpdateDocumentBranchMetadata(t *testing.T) {
 
 			// an edit leaves a history entry behind, which used to pin
 			// the branch name in place.
-			require.NoError(t, db.UpdateDocument(t.Context(), *branch))
+			require.NoError(t, sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
+				return db.updateDocument(t.Context(), tx, *branch)
+			}))
 
 			before := *branch
 			branch.BranchName = "renamed-edited-branch"
@@ -2133,7 +2161,7 @@ func Test_agent_RecordDocumentBranchHistoryEntry(t *testing.T) {
 
 			doc.Content.Content[0].Text = "Written in the transaction."
 
-			require.NoError(t, tx.UpdateDocument(t.Context(), *doc))
+			require.NoError(t, tx.updateDocument(t.Context(), tx.sql, *doc))
 
 			return tcase{
 				Tx:             tx,
@@ -2158,7 +2186,7 @@ func Test_agent_RecordDocumentBranchHistoryEntry(t *testing.T) {
 				hk.CrossBranchID = xid.New()
 				hk.CreatedAt = hk.CreatedAt.Add(time.Duration(i+1) * time.Second)
 
-				require.NoError(t, tx.InsertDocumentHook(t.Context(), document.SystemActor(), hk, nil))
+				require.NoError(t, tx.insertDocumentHook(t.Context(), tx.sql, hk))
 
 				txs[i] = tx
 
@@ -2240,6 +2268,36 @@ func Test_agent_RecordDocumentBranchHistoryEntry(t *testing.T) {
 			assertHistoryEntryEqual(t, exp, *newest)
 		})
 	}
+}
+
+func Test_agent_recordDocumentBranchHistoryEntry(t *testing.T) {
+	t.Parallel()
+
+	db := prepTempDB(t)
+	doc := prepDocumentBranches(t, db, 1, nil)[0]
+
+	tx, err := db.sql.BeginTxx(t.Context(), nil)
+	require.NoError(t, err)
+
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	// success - the entry exists only in the transaction
+	id, err := db.recordDocumentBranchHistoryEntry(t.Context(), tx, doc.BranchID, doc.OrganizationID, null.String{}, true)
+	require.NoError(t, err)
+
+	newest, err := db.fetchNewestDocumentBranchHistoryEntry(t.Context(), tx, doc.BranchID)
+	require.NoError(t, err)
+	require.NotNil(t, newest)
+	assert.Equal(t, id, newest.ID)
+	assert.True(t, newest.Boundary)
+	assert.Zero(t, countHistoryEntries(t, db, doc.BranchID))
+
+	// error
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err = db.recordDocumentBranchHistoryEntry(ctx, tx, doc.BranchID, doc.OrganizationID, null.String{}, true)
+	require.Error(t, err)
 }
 
 func Test_agent_fetchDocumentBranchHistoryHooks(t *testing.T) {

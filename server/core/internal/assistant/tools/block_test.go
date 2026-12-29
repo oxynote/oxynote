@@ -172,6 +172,7 @@ func stubTableInput() *InputMock {
 
 		return doc, nil
 	}
+	inp.FetchWritableBranchFunc = inp.FetchBranchFunc
 
 	return inp
 }
@@ -387,11 +388,6 @@ func Test_insertBlocks_Summary(t *testing.T) {
 		Result string
 		Err    error
 	}{
-		"Error returned by Input.AllowsDocumentRole": {
-			Input: refuseEditor(stubDocumentInput()),
-			Tool:  insertBlocks{docTarget: target, Position: _positionEnd, Content: "<p>a</p>"},
-			Err:   assert.AnError,
-		},
 		"At the start": {
 			Input:  stubDocumentInput(),
 			Tool:   insertBlocks{docTarget: target, Position: _positionStart, Content: "<p>a</p><p>b</p>"},
@@ -412,9 +408,9 @@ func Test_insertBlocks_Summary(t *testing.T) {
 			Tool:  insertBlocks{docTarget: target, Position: _positionEnd, Content: "<p>a"},
 			Err:   assert.AnError,
 		},
-		"Error returned by Input.FetchBranch": {
+		"Error returned by Input.FetchWritableBranch": {
 			Input: &InputMock{
-				FetchBranchFunc: func(xid.ID, xid.ID) (*document.Document, error) { return nil, assert.AnError },
+				FetchWritableBranchFunc: func(xid.ID, xid.ID) (*document.Document, error) { return nil, assert.AnError },
 			},
 			Tool: insertBlocks{docTarget: target, Position: _positionEnd, Content: "<p>a</p>"},
 			Err:  assert.AnError,
@@ -433,7 +429,7 @@ func Test_insertBlocks_Summary(t *testing.T) {
 			got, err := c.Tool.Summary(c.Input)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assert.Len(t, c.Input.FetchBranchCalls(), 1)
+			assert.Len(t, c.Input.FetchWritableBranchCalls(), 1)
 
 			if err != nil {
 				return
@@ -689,11 +685,6 @@ func Test_replaceBlocks_Summary(t *testing.T) {
 	}
 
 	cc := map[string]tcase{
-		"Error returned by Input.AllowsDocumentRole": {
-			Input: refuseEditor(stubDocumentInput()),
-			Tool:  replaceBlocks{docTarget: target, BlockUID: "a", Content: `<p id="a">x</p><p>y</p>`},
-			Err:   assert.AnError,
-		},
 		"Successful summary": {
 			Input:  stubDocumentInput(),
 			Tool:   replaceBlocks{docTarget: target, BlockUID: "a", Content: `<p id="a">x</p><p>y</p>`},
@@ -715,9 +706,9 @@ func Test_replaceBlocks_Summary(t *testing.T) {
 			Tool:  replaceBlocks{docTarget: target, BlockUID: "zzz", Content: "<p>x</p>"},
 			Err:   fmt.Errorf("block %s: %w", "zzz", _errUnknownBlock),
 		},
-		"Error returned by Input.FetchBranch": {
+		"Error returned by Input.FetchWritableBranch": {
 			Input: &InputMock{
-				FetchBranchFunc: func(xid.ID, xid.ID) (*document.Document, error) { return nil, assert.AnError },
+				FetchWritableBranchFunc: func(xid.ID, xid.ID) (*document.Document, error) { return nil, assert.AnError },
 			},
 			Tool: replaceBlocks{docTarget: target, BlockUID: "a", Content: "<p>x</p>"},
 			Err:  assert.AnError,
@@ -725,7 +716,7 @@ func Test_replaceBlocks_Summary(t *testing.T) {
 		// the user is not asked to approve a write that is then refused.
 		"Grid refused": {
 			Input: &InputMock{
-				FetchBranchFunc: func(documentID, branchID xid.ID) (*document.Document, error) {
+				FetchWritableBranchFunc: func(documentID, branchID xid.ID) (*document.Document, error) {
 					doc := stubBranchDocument(documentID, "org", branchID, document.DefaultBranch)
 					doc.Content = stubSimulationRoot()
 
@@ -749,7 +740,7 @@ func Test_replaceBlocks_Summary(t *testing.T) {
 			got, err := c.Tool.Summary(c.Input)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assert.Len(t, c.Input.FetchBranchCalls(), 1)
+			assert.Len(t, c.Input.FetchWritableBranchCalls(), 1)
 
 			if err != nil {
 				return
@@ -1173,11 +1164,6 @@ func Test_deleteBlock_Summary(t *testing.T) {
 		Result ActionSummary
 		Err    error
 	}{
-		"Error returned by Input.AllowsDocumentRole": {
-			Input: refuseEditor(stubDocumentInput()),
-			Tool:  tool,
-			Err:   assert.AnError,
-		},
 		"Successful summary": {
 			Input: stubDocumentInput(),
 			Tool:  tool,
@@ -1188,9 +1174,9 @@ func Test_deleteBlock_Summary(t *testing.T) {
 				Summary:      "Delete a block in Runbook on branch draft",
 			},
 		},
-		"Error returned by Input.FetchBranch": {
+		"Error returned by Input.FetchWritableBranch": {
 			Input: &InputMock{
-				FetchBranchFunc: func(xid.ID, xid.ID) (*document.Document, error) { return nil, assert.AnError },
+				FetchWritableBranchFunc: func(xid.ID, xid.ID) (*document.Document, error) { return nil, assert.AnError },
 			},
 			Tool: tool,
 			Err:  assert.AnError,
@@ -1214,7 +1200,7 @@ func Test_deleteBlock_Summary(t *testing.T) {
 			got, err := c.Tool.Summary(c.Input)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assert.Len(t, c.Input.FetchBranchCalls(), 1)
+			assert.Len(t, c.Input.FetchWritableBranchCalls(), 1)
 
 			if err != nil {
 				return
@@ -1359,10 +1345,6 @@ func Test_moveBlock_Summary(t *testing.T) {
 		Result ActionSummary
 		Err    error
 	}{
-		"Error returned by Input.AllowsDocumentRole": {
-			Input: refuseEditor(stubDocumentInput()),
-			Err:   assert.AnError,
-		},
 		"Successful summary": {
 			Input: stubDocumentInput(),
 			Result: ActionSummary{
@@ -1382,9 +1364,9 @@ func Test_moveBlock_Summary(t *testing.T) {
 				Summary:      "Move a block after another block in Runbook on narrow pages",
 			},
 		},
-		"Error returned by Input.FetchBranch": {
+		"Error returned by Input.FetchWritableBranch": {
 			Input: &InputMock{
-				FetchBranchFunc: func(xid.ID, xid.ID) (*document.Document, error) { return nil, assert.AnError },
+				FetchWritableBranchFunc: func(xid.ID, xid.ID) (*document.Document, error) { return nil, assert.AnError },
 			},
 			Err: assert.AnError,
 		},
@@ -1400,7 +1382,7 @@ func Test_moveBlock_Summary(t *testing.T) {
 			got, err := tool.Summary(c.Input)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assert.Len(t, c.Input.FetchBranchCalls(), 1)
+			assert.Len(t, c.Input.FetchWritableBranchCalls(), 1)
 
 			if err != nil {
 				return
