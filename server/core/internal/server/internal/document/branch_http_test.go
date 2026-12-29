@@ -809,14 +809,17 @@ func Test_recordLostComments(t *testing.T) {
 
 	editID := null.ValueFrom(xid.New())
 	editors := []documentCore.Actor{documentCore.UserActor("u1")}
+	c1, c2 := xid.New().String(), xid.New().String()
 
 	cc := map[string]struct {
 		Tx     *TxMock
 		Before documentCore.Document
 		After  documentCore.Document
-		Lost   []string
-		Found  []string
-		Err    error
+		// Anchored are the comments whose anchor is stored.
+		Anchored []string
+		Lost     []string
+		Found    []string
+		Err      error
 	}{
 		"Error returned by Tx.UpdateDocumentCommentsLostEdit": {
 			Tx: &TxMock{
@@ -824,22 +827,41 @@ func Test_recordLostComments(t *testing.T) {
 					return assert.AnError
 				},
 			},
-			Before: stubDoc("c1"),
-			After:  stubDoc("c2"),
-			Lost:   []string{"c1"},
-			Err:    assert.AnError,
+			Before:   stubDoc(c1),
+			After:    stubDoc(c2),
+			Anchored: []string{c1},
+			Lost:     []string{c1},
+			Err:      assert.AnError,
+		},
+		"Error returned by Tx.UpdateDocumentCommentAnchor": {
+			Tx: &TxMock{
+				UpdateDocumentCommentAnchorFunc: func(context.Context, commentCore.Comment) error {
+					return assert.AnError
+				},
+			},
+			Before:   stubDoc(c1),
+			After:    stubDoc(c2),
+			Anchored: []string{c1},
+			Err:      assert.AnError,
+		},
+		"Comment that is still being written": {
+			Tx:     &TxMock{},
+			Before: stubDoc("pending-u1-1"),
+			After:  stubDoc(),
+			Lost:   []string{"pending-u1-1"},
 		},
 		"No comment came or went": {
 			Tx:     &TxMock{},
-			Before: stubDoc("c1"),
-			After:  stubDoc("c1"),
+			Before: stubDoc(c1),
+			After:  stubDoc(c1),
 		},
 		"One comment lost and another put back": {
-			Tx:     &TxMock{},
-			Before: stubDoc("c1"),
-			After:  stubDoc("c2"),
-			Lost:   []string{"c1"},
-			Found:  []string{"c2"},
+			Tx:       &TxMock{},
+			Before:   stubDoc(c1),
+			After:    stubDoc(c2),
+			Anchored: []string{c1},
+			Lost:     []string{c1},
+			Found:    []string{c2},
 		},
 	}
 
@@ -850,7 +872,14 @@ func Test_recordLostComments(t *testing.T) {
 			err := recordLostComments(t.Context(), c.Tx, c.Before, c.After, editID, editors)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			var lost, found []string
+			var anchored, lost, found []string
+
+			for _, call := range c.Tx.UpdateDocumentCommentAnchorCalls() {
+				anchored = append(anchored, call.C.ID.String())
+				assert.Equal(t, _branchID, call.C.BranchID)
+				assert.Equal(t, "org1", call.C.OrganizationID)
+				assert.Equal(t, call.C.ID.String(), call.C.Anchor.V.Text)
+			}
 
 			for _, call := range c.Tx.UpdateDocumentCommentsLostEditCalls() {
 				assert.Equal(t, _branchID, call.BranchID)
@@ -867,6 +896,7 @@ func Test_recordLostComments(t *testing.T) {
 				assert.WithinDuration(t, time.Now(), call.Le.V.At, time.Minute)
 			}
 
+			assert.Equal(t, c.Anchored, anchored)
 			assert.Equal(t, c.Lost, lost)
 			assert.Equal(t, c.Found, found)
 		})

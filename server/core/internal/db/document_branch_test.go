@@ -582,6 +582,8 @@ func Test_agent_DeleteDocumentBranch(t *testing.T) {
 		// Hold and Rest are the halves of a save the delete waits for.
 		Hold func(*testing.T, *sqlx.Tx)
 		Rest func(*testing.T, *sqlx.Tx)
+		// Renamed is the name the branch got after Document was read.
+		Renamed string
 		// Before are the entries the document already has.
 		Before []activity.Entry
 		// Gone indicates whether the branch was deleted before.
@@ -685,6 +687,17 @@ func Test_agent_DeleteDocumentBranch(t *testing.T) {
 				},
 			}
 		},
+		"Branch renamed since the read": func(t *testing.T, db *DB) tcase {
+			branch := *prepDocumentBranches(t, db, 1, nil)[0]
+			name := branch.BranchName
+			branch.BranchName = "old name"
+
+			return tcase{
+				Actor:    document.SystemActor(),
+				Document: branch,
+				Renamed:  name,
+			}
+		},
 		"Successful delete": func(t *testing.T, db *DB) tcase {
 			branch := prepDocumentBranches(t, db, 1, nil)[0]
 
@@ -733,6 +746,10 @@ func Test_agent_DeleteDocumentBranch(t *testing.T) {
 				assertRecorded(t, db, c.Document.OrganizationID, c.Document.ID, c.Before...)
 
 				return
+			}
+
+			if c.Renamed != "" {
+				c.Document.BranchName = c.Renamed
 			}
 
 			entries := c.Before

@@ -884,6 +884,13 @@ func Test_agent_UpdateDocumentCommentAnchor(t *testing.T) {
 
 			return tcase{Comment: c}
 		},
+		// a fork still holds the marks of its source's comments.
+		"Comment of another branch": func(t *testing.T, db *DB) tcase {
+			c := prepDocumentComments(t, db, 1, nil)[0]
+			c.BranchID = xid.New()
+
+			return tcase{Comment: c}
+		},
 		"Successful update": func(t *testing.T, db *DB) tcase {
 			return tcase{
 				Comment: prepDocumentComments(t, db, 1, nil)[0],
@@ -1454,9 +1461,16 @@ func Test_agent_DeleteDocumentCommentsByBranchID(t *testing.T) {
 			}
 		},
 		"Successful delete": func(t *testing.T, db *DB) tcase {
-			comments := prepDocumentComments(t, db, 2, nil)
-			replies := prepDocumentCommentReplies(t, db, 1, func(_ int, r *comment.Reply) {
-				r.CommentID = comments[0].ID
+			// the last two are deleted, and a reply keeps the first of them
+			// listed.
+			comments := prepDocumentComments(t, db, 4, func(i int, c *comment.Comment) {
+				if i > 1 {
+					c.Content = nil
+					c.DeletedAt = null.TimeFrom(c.CreatedAt)
+				}
+			})
+			replies := prepDocumentCommentReplies(t, db, 2, func(i int, r *comment.Reply) {
+				r.CommentID = comments[i*2].ID
 				r.OrganizationID = comments[0].OrganizationID
 			})
 
@@ -1464,7 +1478,7 @@ func Test_agent_DeleteDocumentCommentsByBranchID(t *testing.T) {
 				Comments: comments,
 				Replies:  replies,
 				Other:    prepDocumentComments(t, db, 1, nil)[0],
-				Cleared:  2,
+				Cleared:  3,
 			}
 		},
 	}
@@ -1502,7 +1516,11 @@ func Test_agent_DeleteDocumentCommentsByBranchID(t *testing.T) {
 
 			for _, cmt := range c.Comments {
 				cmt.Content = nil
-				cmt.DeletedAt = deletedAt
+
+				if !cmt.DeletedAt.Valid {
+					cmt.DeletedAt = deletedAt
+				}
+
 				testutil.AssertFilterEqual(t, cmt, fetchStoredDocumentComment(t, db, cmt.ID))
 			}
 

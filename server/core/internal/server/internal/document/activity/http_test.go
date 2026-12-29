@@ -40,6 +40,8 @@ func Test_NewHandler(t *testing.T) {
 func Test_Handler_FetchDocumentActivity(t *testing.T) {
 	documentID, sourceID, entryID := xid.New(), xid.New(), xid.New()
 	at := time.Date(2026, 11, 27, 10, 14, 3, 0, time.UTC)
+	cursor := activityCore.Cursor{CreatedAt: at, ID: entryID}
+	cursorText := "1795774443000000:" + entryID.String()
 
 	// stubPage returns one page whose only entry has the data.
 	stubPage := func(tp activityCore.Type, data func() any) func(context.Context, xid.ID, string, activityCore.Query) (activityCore.Page, error) {
@@ -53,7 +55,7 @@ func Test_Handler_FetchDocumentActivity(t *testing.T) {
 					CreatedAt: at,
 					UpdatedAt: at,
 				}},
-				Next: null.ValueFrom(entryID),
+				Next: null.ValueFrom(cursor),
 			}, nil
 		}
 	}
@@ -76,8 +78,8 @@ func Test_Handler_FetchDocumentActivity(t *testing.T) {
 				"createdAt": "2026-11-27T10:14:03Z",
 				"updatedAt": "2026-11-27T10:14:03Z"
 			}],
-			"next": %[1]q
-		}`, entryID, tp, data)
+			"next": %[4]q
+		}`, entryID, tp, data, cursorText)
 	}
 
 	cc := map[string]struct {
@@ -162,7 +164,7 @@ func Test_Handler_FetchDocumentActivity(t *testing.T) {
 				FetchDocumentActivityFunc: stubPage(activityCore.TypeDocumentCreated, func() any { return &activityCore.NoData{} }),
 			},
 			Query: "?category=comment&category=review&actorKind=mcp&actorKind=assistant&commentStatus=open&commentStatus=detached&sort=oldest" +
-				"&cursor=" + entryID.String() + "&limit=1" +
+				"&cursor=" + cursorText + "&limit=1" +
 				"&branchId=" + sourceID.String() + "&branchId=" + entryID.String() + "&userId=u2&userId=u3&commentId=" + documentID.String() +
 				"&from=2026-11-01T00:00:00Z&to=2026-11-02T00:00:00Z",
 			RespCode: http.StatusOK,
@@ -173,7 +175,7 @@ func Test_Handler_FetchDocumentActivity(t *testing.T) {
 				ActorKinds:      []document.ActorKind{document.ActorKindMCP, document.ActorKindAssistant},
 				CommentStatuses: []activityCore.CommentStatus{activityCore.CommentStatusOpen, activityCore.CommentStatusDetached},
 				Sort:            activityCore.SortOldest,
-				Cursor:          entryID,
+				Cursor:          cursor,
 				Limit:           1,
 				BranchIDs:       []xid.ID{sourceID, entryID},
 				UserIDs:         []string{"u2", "u3"},

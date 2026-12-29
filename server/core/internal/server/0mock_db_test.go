@@ -350,6 +350,9 @@ var _ DB = &DBMock{}
 //			UpdateDocumentCommentFunc: func(ctx context.Context, c commentCore.Comment) error {
 //				panic("mock out the UpdateDocumentComment method")
 //			},
+//			UpdateDocumentCommentAnchorFunc: func(ctx context.Context, c commentCore.Comment) error {
+//				panic("mock out the UpdateDocumentCommentAnchor method")
+//			},
 //			UpdateDocumentCommentReplyFunc: func(ctx context.Context, r commentCore.Reply) error {
 //				panic("mock out the UpdateDocumentCommentReply method")
 //			},
@@ -701,6 +704,9 @@ type DBMock struct {
 
 	// UpdateDocumentCommentFunc mocks the UpdateDocumentComment method.
 	UpdateDocumentCommentFunc func(ctx context.Context, c commentCore.Comment) error
+
+	// UpdateDocumentCommentAnchorFunc mocks the UpdateDocumentCommentAnchor method.
+	UpdateDocumentCommentAnchorFunc func(ctx context.Context, c commentCore.Comment) error
 
 	// UpdateDocumentCommentReplyFunc mocks the UpdateDocumentCommentReply method.
 	UpdateDocumentCommentReplyFunc func(ctx context.Context, r commentCore.Reply) error
@@ -1667,6 +1673,13 @@ type DBMock struct {
 			// C is the c argument value.
 			C commentCore.Comment
 		}
+		// UpdateDocumentCommentAnchor holds details about calls to the UpdateDocumentCommentAnchor method.
+		UpdateDocumentCommentAnchor []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// C is the c argument value.
+			C commentCore.Comment
+		}
 		// UpdateDocumentCommentReply holds details about calls to the UpdateDocumentCommentReply method.
 		UpdateDocumentCommentReply []struct {
 			// Ctx is the ctx argument value.
@@ -1883,6 +1896,7 @@ type DBMock struct {
 	lockUpdateDocument                            sync.RWMutex
 	lockUpdateDocumentBranchMetadata              sync.RWMutex
 	lockUpdateDocumentComment                     sync.RWMutex
+	lockUpdateDocumentCommentAnchor               sync.RWMutex
 	lockUpdateDocumentCommentReply                sync.RWMutex
 	lockUpdateDocumentCommentStatus               sync.RWMutex
 	lockUpdateDocumentCommentsLostEdit            sync.RWMutex
@@ -6377,6 +6391,45 @@ func (mock *DBMock) UpdateDocumentCommentCalls() []struct {
 	mock.lockUpdateDocumentComment.RLock()
 	calls = mock.calls.UpdateDocumentComment
 	mock.lockUpdateDocumentComment.RUnlock()
+	return calls
+}
+
+// UpdateDocumentCommentAnchor calls UpdateDocumentCommentAnchorFunc.
+func (mock *DBMock) UpdateDocumentCommentAnchor(ctx context.Context, c commentCore.Comment) error {
+	callInfo := struct {
+		Ctx context.Context
+		C   commentCore.Comment
+	}{
+		Ctx: ctx,
+		C:   c,
+	}
+	mock.lockUpdateDocumentCommentAnchor.Lock()
+	mock.calls.UpdateDocumentCommentAnchor = append(mock.calls.UpdateDocumentCommentAnchor, callInfo)
+	mock.lockUpdateDocumentCommentAnchor.Unlock()
+	if mock.UpdateDocumentCommentAnchorFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.UpdateDocumentCommentAnchorFunc(ctx, c)
+}
+
+// UpdateDocumentCommentAnchorCalls gets all the calls that were made to UpdateDocumentCommentAnchor.
+// Check the length with:
+//
+//	len(mockedDB.UpdateDocumentCommentAnchorCalls())
+func (mock *DBMock) UpdateDocumentCommentAnchorCalls() []struct {
+	Ctx context.Context
+	C   commentCore.Comment
+} {
+	var calls []struct {
+		Ctx context.Context
+		C   commentCore.Comment
+	}
+	mock.lockUpdateDocumentCommentAnchor.RLock()
+	calls = mock.calls.UpdateDocumentCommentAnchor
+	mock.lockUpdateDocumentCommentAnchor.RUnlock()
 	return calls
 }
 

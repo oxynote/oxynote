@@ -220,7 +220,7 @@ func (a *agent) FetchDocumentActivity(
 		Where(sq.Eq{"document_activity_entries.fk_document_id": documentID})
 
 	b = a.applyDocumentActivityFilter(b, documentID, qr)
-	b = a.applyDocumentActivityCursor(b, documentID, qr)
+	b = a.applyDocumentActivityCursor(b, qr)
 
 	// one entry past the page tells whether a next page exists.
 	entries, err := a.fetchDocumentActivityEntries(ctx, b.Limit(size+1))
@@ -232,7 +232,9 @@ func (a *agent) FetchDocumentActivity(
 
 	if uint64(len(page.Entries)) > size {
 		page.Entries = page.Entries[:size]
-		page.Next = null.ValueFrom(page.Entries[size-1].ID)
+
+		last := page.Entries[size-1]
+		page.Next = null.ValueFrom(activity.Cursor{CreatedAt: last.CreatedAt, ID: last.ID})
 	}
 
 	if err := a.loadDocumentActivityContentDiffs(ctx, page.Entries, organizationID); err != nil {
@@ -417,23 +419,26 @@ func (a *agent) selectDocumentActivityThread(statuses []activity.CommentStatus) 
 }
 
 // applyDocumentActivityCursor sorts the entries and skips the ones up to
-// the query's cursor. A cursor from another log matches no row, so the page
-// is empty.
-func (a *agent) applyDocumentActivityCursor(b sq.SelectBuilder, documentID xid.ID, qr activity.Query) sq.SelectBuilder {
+// the query's cursor.
+func (a *agent) applyDocumentActivityCursor(b sq.SelectBuilder, qr activity.Query) sq.SelectBuilder {
 	if qr.Sort == activity.SortOldest {
-		if !qr.Cursor.IsNil() {
-			b = b.Where(`(document_activity_entries.created_at, document_activity_entries.id) > (
-				SELECT created_at, id FROM document_activity_entries WHERE id = ? AND fk_document_id = ?
-			)`, qr.Cursor, documentID)
+		if !qr.Cursor.ID.IsNil() {
+			b = b.Where(
+				"(document_activity_entries.created_at, document_activity_entries.id) > (?, ?)",
+				qr.Cursor.CreatedAt,
+				qr.Cursor.ID,
+			)
 		}
 
 		return b.OrderBy("document_activity_entries.created_at", "document_activity_entries.id")
 	}
 
-	if !qr.Cursor.IsNil() {
-		b = b.Where(`(document_activity_entries.created_at, document_activity_entries.id) < (
-			SELECT created_at, id FROM document_activity_entries WHERE id = ? AND fk_document_id = ?
-		)`, qr.Cursor, documentID)
+	if !qr.Cursor.ID.IsNil() {
+		b = b.Where(
+			"(document_activity_entries.created_at, document_activity_entries.id) < (?, ?)",
+			qr.Cursor.CreatedAt,
+			qr.Cursor.ID,
+		)
 	}
 
 	return b.OrderBy("document_activity_entries.created_at DESC", "document_activity_entries.id DESC")

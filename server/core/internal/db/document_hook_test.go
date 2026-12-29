@@ -200,7 +200,7 @@ func Test_agent_CopyDocumentHooks(t *testing.T) {
 			MissingBranch: true,
 			Err:           assert.AnError,
 		},
-		"Fork or merge keeps block ids": {
+		"Fork keeps block ids": {
 			Blocks: []null.String{null.StringFrom("old-uid"), {}, null.StringFrom("gone-uid")},
 		},
 		// a duplicated branch carries fresh block uids, so a hook anchored

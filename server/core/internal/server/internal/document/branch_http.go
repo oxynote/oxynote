@@ -270,7 +270,8 @@ func (h *Handler) UpdateDocumentBranchByIDUnsafe(w http.ResponseWriter, r *http.
 }
 
 // recordLostComments notes the save on the comments whose place it took out
-// of the branch, and clears the note of the ones it put back.
+// of the branch, with what they were on until then. It clears the note of
+// the ones it put back.
 func recordLostComments(
 	ctx context.Context,
 	tx Tx,
@@ -280,6 +281,27 @@ func recordLostComments(
 	editors []documentCore.Actor,
 ) error {
 	lost, found := comment.LostAndFound(before.Content, after.Content)
+
+	for _, id := range lost {
+		commentID, err := xid.FromString(id)
+		if err != nil {
+			// a comment that is still being written has a temporary id and
+			// is not stored.
+			continue
+		}
+
+		anchor, _ := comment.FindAnchor(before.Content, commentID)
+
+		err = tx.UpdateDocumentCommentAnchor(ctx, comment.Comment{
+			ID:             commentID,
+			BranchID:       after.BranchID,
+			OrganizationID: after.OrganizationID,
+			Anchor:         null.ValueFrom(anchor),
+		})
+		if err != nil {
+			return err
+		}
+	}
 
 	if len(lost) > 0 {
 		le := null.ValueFrom(comment.LostEdit{

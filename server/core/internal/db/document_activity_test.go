@@ -806,7 +806,7 @@ func Test_agent_FetchDocumentActivity(t *testing.T) {
 		Query            activity.Query
 		// Result lists the ids of the page's entries in order.
 		Result []xid.ID
-		Next   null.Value[xid.ID]
+		Next   null.Value[activity.Cursor]
 		Err    error
 		// Check inspects the page.
 		Check func(t *testing.T, db *DB, page activity.Page)
@@ -883,7 +883,7 @@ func Test_agent_FetchDocumentActivity(t *testing.T) {
 				OrganizationID: entries[0].OrganizationID,
 				Query:          activity.Query{Limit: 2},
 				Result:         ids(entries, 0, 1),
-				Next:           null.ValueFrom(entries[1].ID),
+				Next:           null.ValueFrom(activity.Cursor{CreatedAt: entries[1].CreatedAt, ID: entries[1].ID}),
 			}
 		},
 		"Oldest page": func(t *testing.T, db *DB) tcase {
@@ -894,7 +894,7 @@ func Test_agent_FetchDocumentActivity(t *testing.T) {
 				OrganizationID: entries[0].OrganizationID,
 				Query:          activity.Query{Limit: 2, Sort: activity.SortOldest},
 				Result:         ids(entries, 2, 1),
-				Next:           null.ValueFrom(entries[1].ID),
+				Next:           null.ValueFrom(activity.Cursor{CreatedAt: entries[1].CreatedAt, ID: entries[1].ID}),
 			}
 		},
 		"Full last page": func(t *testing.T, db *DB) tcase {
@@ -923,15 +923,18 @@ func Test_agent_FetchDocumentActivity(t *testing.T) {
 				},
 			}
 		},
-		"Cursor from another document": func(t *testing.T, db *DB) tcase {
-			entries := prepDocumentActivityEntries(t, db, 2, nil)
-			other := prepDocumentActivityEntries(t, db, 1, nil)[0]
+		// undoing a rename deletes its entry.
+		"Cursor of an entry deleted since": func(t *testing.T, db *DB) tcase {
+			entries := prepDocumentActivityEntries(t, db, 3, nil)
+
+			_, err := db.sql.Exec("DELETE FROM document_activity_entries WHERE id = $1", entries[1].ID)
+			require.NoError(t, err)
 
 			return tcase{
 				DocumentID:     entries[0].DocumentID,
 				OrganizationID: entries[0].OrganizationID,
-				Query:          activity.Query{Cursor: other.ID},
-				Result:         []xid.ID{},
+				Query:          activity.Query{Cursor: activity.Cursor{CreatedAt: entries[1].CreatedAt, ID: entries[1].ID}},
+				Result:         ids(entries, 2),
 			}
 		},
 		"Another organization": func(t *testing.T, db *DB) tcase {

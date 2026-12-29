@@ -121,8 +121,10 @@ func (a *agent) MergeDocumentBranch(ctx context.Context, actor document.Actor, s
 			return err
 		}
 
-		if err = ta.CopyDocumentHooks(ctx, source.BranchID, target.BranchID, target.ID, orgID, nil); err != nil {
-			return err
+		for _, hk := range merge.HooksAfter {
+			if err = ta.insertDocumentHook(ctx, tx, hk.NewCopy(target.ID, target.BranchID, hk.BlockID)); err != nil {
+				return err
+			}
 		}
 
 		// the hooks are in place, so the history entry lists them.
@@ -151,26 +153,22 @@ func (a *agent) DeleteDocumentBranch(ctx context.Context, actor document.Actor, 
 				"id":                 doc.BranchID,
 				"fk_organization_id": doc.OrganizationID,
 			}).
+			Suffix("RETURNING branch_name").
 			MustSql()
 
-		res, err := tx.ExecContext(ctx, q, args...)
-		if err != nil {
-			return err
-		}
+		// the branch may have been renamed since doc was read.
+		if err := sqlx.GetContext(ctx, tx, &doc.BranchName, q, args...); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
 
-		n, err := res.RowsAffected()
-		if err != nil {
 			return err
-		}
-
-		if n == 0 {
-			return nil
 		}
 
 		// the branch goes first, in the order a save locks them.
 		ta := &agent{sql: tx, builder: a.builder, opts: a.opts}
 
-		if _, err = ta.DeleteDocumentCommentsByBranchID(ctx, doc.BranchID, doc.OrganizationID); err != nil {
+		if _, err := ta.DeleteDocumentCommentsByBranchID(ctx, doc.BranchID, doc.OrganizationID); err != nil {
 			return err
 		}
 

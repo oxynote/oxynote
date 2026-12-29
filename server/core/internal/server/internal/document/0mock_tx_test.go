@@ -133,6 +133,9 @@ var _ Tx = &TxMock{}
 //			UpdateDocumentBranchMetadataFunc: func(ctx context.Context, actor documentCore.Actor, before documentCore.Document, after documentCore.Document) error {
 //				panic("mock out the UpdateDocumentBranchMetadata method")
 //			},
+//			UpdateDocumentCommentAnchorFunc: func(ctx context.Context, c comment.Comment) error {
+//				panic("mock out the UpdateDocumentCommentAnchor method")
+//			},
 //			UpdateDocumentCommentsLostEditFunc: func(ctx context.Context, ids []string, branchID xid.ID, organizationID string, le null.Value[comment.LostEdit]) error {
 //				panic("mock out the UpdateDocumentCommentsLostEdit method")
 //			},
@@ -250,6 +253,9 @@ type TxMock struct {
 
 	// UpdateDocumentBranchMetadataFunc mocks the UpdateDocumentBranchMetadata method.
 	UpdateDocumentBranchMetadataFunc func(ctx context.Context, actor documentCore.Actor, before documentCore.Document, after documentCore.Document) error
+
+	// UpdateDocumentCommentAnchorFunc mocks the UpdateDocumentCommentAnchor method.
+	UpdateDocumentCommentAnchorFunc func(ctx context.Context, c comment.Comment) error
 
 	// UpdateDocumentCommentsLostEditFunc mocks the UpdateDocumentCommentsLostEdit method.
 	UpdateDocumentCommentsLostEditFunc func(ctx context.Context, ids []string, branchID xid.ID, organizationID string, le null.Value[comment.LostEdit]) error
@@ -586,6 +592,13 @@ type TxMock struct {
 			// After is the after argument value.
 			After documentCore.Document
 		}
+		// UpdateDocumentCommentAnchor holds details about calls to the UpdateDocumentCommentAnchor method.
+		UpdateDocumentCommentAnchor []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// C is the c argument value.
+			C comment.Comment
+		}
 		// UpdateDocumentCommentsLostEdit holds details about calls to the UpdateDocumentCommentsLostEdit method.
 		UpdateDocumentCommentsLostEdit []struct {
 			// Ctx is the ctx argument value.
@@ -650,6 +663,7 @@ type TxMock struct {
 	lockUnapproveBranch                  sync.RWMutex
 	lockUpdateDocument                   sync.RWMutex
 	lockUpdateDocumentBranchMetadata     sync.RWMutex
+	lockUpdateDocumentCommentAnchor      sync.RWMutex
 	lockUpdateDocumentCommentsLostEdit   sync.RWMutex
 	lockUpsertDocumentBranchView         sync.RWMutex
 }
@@ -2197,6 +2211,45 @@ func (mock *TxMock) UpdateDocumentBranchMetadataCalls() []struct {
 	mock.lockUpdateDocumentBranchMetadata.RLock()
 	calls = mock.calls.UpdateDocumentBranchMetadata
 	mock.lockUpdateDocumentBranchMetadata.RUnlock()
+	return calls
+}
+
+// UpdateDocumentCommentAnchor calls UpdateDocumentCommentAnchorFunc.
+func (mock *TxMock) UpdateDocumentCommentAnchor(ctx context.Context, c comment.Comment) error {
+	callInfo := struct {
+		Ctx context.Context
+		C   comment.Comment
+	}{
+		Ctx: ctx,
+		C:   c,
+	}
+	mock.lockUpdateDocumentCommentAnchor.Lock()
+	mock.calls.UpdateDocumentCommentAnchor = append(mock.calls.UpdateDocumentCommentAnchor, callInfo)
+	mock.lockUpdateDocumentCommentAnchor.Unlock()
+	if mock.UpdateDocumentCommentAnchorFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.UpdateDocumentCommentAnchorFunc(ctx, c)
+}
+
+// UpdateDocumentCommentAnchorCalls gets all the calls that were made to UpdateDocumentCommentAnchor.
+// Check the length with:
+//
+//	len(mockedTx.UpdateDocumentCommentAnchorCalls())
+func (mock *TxMock) UpdateDocumentCommentAnchorCalls() []struct {
+	Ctx context.Context
+	C   comment.Comment
+} {
+	var calls []struct {
+		Ctx context.Context
+		C   comment.Comment
+	}
+	mock.lockUpdateDocumentCommentAnchor.RLock()
+	calls = mock.calls.UpdateDocumentCommentAnchor
+	mock.lockUpdateDocumentCommentAnchor.RUnlock()
 	return calls
 }
 

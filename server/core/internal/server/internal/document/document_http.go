@@ -747,6 +747,9 @@ type DBAgent interface {
 	TreeDBAgent
 	MaintainersDBAgent
 
+	// UpdateDocumentCommentAnchor should store what an open comment is on.
+	UpdateDocumentCommentAnchor(ctx context.Context, c comment.Comment) error
+
 	// UpdateDocumentCommentsLostEdit should store the edit that took the
 	// place of the open comments out of the branch, or clear it.
 	UpdateDocumentCommentsLostEdit(

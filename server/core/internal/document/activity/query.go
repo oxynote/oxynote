@@ -2,6 +2,7 @@ package activity
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -50,6 +51,9 @@ var (
 	// ErrInvalidCommentStatus is returned when a query names an unknown
 	// comment status.
 	ErrInvalidCommentStatus = errutil.New(http.StatusBadRequest, "activity.invalid_comment_status", "invalid comment status")
+
+	// ErrInvalidCursor is returned when a cursor was not produced by a page.
+	ErrInvalidCursor = errutil.New(http.StatusBadRequest, "activity.invalid_cursor", "cursor must come from a previous page")
 )
 
 // Sort specifies the order of a page's entries.
@@ -102,6 +106,47 @@ func (cs *CommentStatus) UnmarshalText(text []byte) error {
 	return nil
 }
 
+// Cursor is the place of an entry in the log. It holds the entry's time, so
+// it stays valid once the entry is deleted.
+type Cursor struct {
+	// CreatedAt specifies when the entry was made.
+	CreatedAt time.Time
+
+	// ID specifies the entry.
+	ID xid.ID
+}
+
+// MarshalText returns the cursor as "<microseconds>:<id>", in the precision
+// the database keeps.
+func (c Cursor) MarshalText() ([]byte, error) {
+	return []byte(strconv.FormatInt(c.CreatedAt.UnixMicro(), 10) + ":" + c.ID.String()), nil
+}
+
+// UnmarshalText parses a cursor.
+func (c *Cursor) UnmarshalText(text []byte) error {
+	rawAt, rawID, ok := strings.Cut(string(text), ":")
+	if !ok {
+		return ErrInvalidCursor
+	}
+
+	at, err := strconv.ParseInt(rawAt, 10, 64)
+	if err != nil {
+		return ErrInvalidCursor
+	}
+
+	id, err := xid.FromString(rawID)
+	if err != nil {
+		return ErrInvalidCursor
+	}
+
+	*c = Cursor{
+		CreatedAt: time.UnixMicro(at).UTC(),
+		ID:        id,
+	}
+
+	return nil
+}
+
 // Query selects a page of a document's log. An empty filter keeps every
 // entry.
 type Query struct {
@@ -137,7 +182,7 @@ type Query struct {
 	Sort Sort `schema:"sort"`
 
 	// Cursor specifies the entry the page starts after.
-	Cursor xid.ID `schema:"cursor"`
+	Cursor Cursor `schema:"cursor"`
 
 	// Limit specifies the number of entries the page holds, see PageSize.
 	Limit uint64 `schema:"limit"`
@@ -194,7 +239,7 @@ type Page struct {
 
 	// Next specifies the cursor of the following page. It is null on the
 	// last page.
-	Next null.Value[xid.ID] `json:"next"`
+	Next null.Value[Cursor] `json:"next"`
 }
 
 // Refs returns what the decoded entries of the page point at.

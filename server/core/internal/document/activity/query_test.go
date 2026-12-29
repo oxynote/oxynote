@@ -2,6 +2,7 @@ package activity
 
 import (
 	"testing"
+	"time"
 
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/document"
@@ -61,6 +62,57 @@ func Test_CommentStatus_UnmarshalText(t *testing.T) {
 
 	require.NoError(t, cs.UnmarshalText([]byte(" Detached ")))
 	assert.Equal(t, CommentStatusDetached, cs)
+}
+
+func Test_Cursor_MarshalText(t *testing.T) {
+	t.Parallel()
+
+	id := xid.New()
+
+	text, err := Cursor{CreatedAt: time.UnixMicro(1500), ID: id}.MarshalText()
+	require.NoError(t, err)
+	assert.Equal(t, "1500:"+id.String(), string(text))
+}
+
+func Test_Cursor_UnmarshalText(t *testing.T) {
+	t.Parallel()
+
+	id := xid.New()
+
+	cc := map[string]struct {
+		Text   string
+		Result Cursor
+		Err    error
+	}{
+		"No separator": {
+			Text: id.String(),
+			Err:  ErrInvalidCursor,
+		},
+		"Invalid time": {
+			Text: "now:" + id.String(),
+			Err:  ErrInvalidCursor,
+		},
+		"Invalid ID": {
+			Text: "1500:entry",
+			Err:  ErrInvalidCursor,
+		},
+		"Successful unmarshal": {
+			Text:   "1500:" + id.String(),
+			Result: Cursor{CreatedAt: time.UnixMicro(1500).UTC(), ID: id},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			var res Cursor
+
+			err := res.UnmarshalText([]byte(c.Text))
+			testutil.AssertEqualError(t, c.Err, err)
+			assert.Equal(t, c.Result, res)
+		})
+	}
 }
 
 func Test_Query_Validate(t *testing.T) {
