@@ -516,12 +516,13 @@ func Test_Document_ContentEdited(t *testing.T) {
 		Next   RootBlock
 		Result bool
 	}{
-		"Same content":                {Prev: unmarked, Next: unmarked.StripCommentMarks()},
-		"Comment mark added":          {Prev: unmarked, Next: marked},
-		"Comment mark removed":        {Prev: marked, Next: unmarked},
-		"Comment on part of the text": {Prev: unmarked, Next: split},
-		"Text edited":                 {Prev: unmarked, Next: edited, Result: true},
-		"Text edited and marked":      {Prev: marked, Next: edited, Result: true},
+		"Same content":                        {Prev: unmarked, Next: unmarked.StripCommentMarks()},
+		"Comment mark added":                  {Prev: unmarked, Next: marked},
+		"Comment mark removed":                {Prev: marked, Next: unmarked},
+		"Comment on part of the text":         {Prev: unmarked, Next: split},
+		"Comment on part of the text removed": {Prev: split, Next: unmarked},
+		"Text edited":                         {Prev: unmarked, Next: edited, Result: true},
+		"Text edited and marked":              {Prev: marked, Next: edited, Result: true},
 	}
 
 	for cn, c := range cc {
@@ -534,15 +535,6 @@ func Test_Document_ContentEdited(t *testing.T) {
 			assert.Equal(t, c.Result, next.ContentEdited(prev))
 		})
 	}
-}
-
-func Test_contentEqual(t *testing.T) {
-	t.Parallel()
-
-	tree := stubMarkedTree()
-
-	assert.True(t, contentEqual(tree, stubMarkedTree()))
-	assert.False(t, contentEqual(tree, tree.StripCommentMarks()))
 }
 
 func Test_Document_Duplicate(t *testing.T) {

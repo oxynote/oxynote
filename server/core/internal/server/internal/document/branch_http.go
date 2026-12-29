@@ -243,6 +243,14 @@ func (h *Handler) UpdateDocumentBranchByIDUnsafe(w http.ResponseWriter, r *http.
 		return
 	}
 
+	// a comment mark that comes or goes changes the content too.
+	if !doc.Content.Equal(ndoc.Content) {
+		if err = h.commentMan.ScheduleCheck(r.Context(), tx, doc.ID); err != nil {
+			httpserver.RespondError(h.log, w, err)
+			return
+		}
+	}
+
 	err = tx.Commit()
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
@@ -374,6 +382,11 @@ func (h *Handler) MergeBranches(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := tx.PromoteBranchApprovals(r.Context(), fromDoc.BranchID, toDoc.BranchID, session.ActiveOrganizationID); err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	if err := h.commentMan.ScheduleCheck(r.Context(), tx, toDoc.ID); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}

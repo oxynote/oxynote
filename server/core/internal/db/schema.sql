@@ -341,7 +341,8 @@ CREATE TABLE public.document_comments (
     diff_deletion_context jsonb,
     created_at timestamp without time zone NOT NULL,
     updated_at timestamp without time zone,
-    deleted_at timestamp without time zone
+    deleted_at timestamp without time zone,
+    detached_at timestamp without time zone
 );
 
 ALTER TABLE ONLY public.document_comments

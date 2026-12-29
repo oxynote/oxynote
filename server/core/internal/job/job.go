@@ -56,6 +56,10 @@ var (
 // All available QueueName constants. Every name is declared here, so no
 // two queues share one.
 const (
+	// QueueCheckComments holds the jobs that find the comments that lost
+	// their place in a document.
+	QueueCheckComments QueueName = "check-comments"
+
 	// QueueIndexSearch holds the jobs that bring the search index in line
 	// with the database.
 	QueueIndexSearch QueueName = "index-search"
@@ -214,6 +218,10 @@ type QueueOptions struct {
 	// to run. A queue takes at most Concurrency jobs per check, so it also
 	// bounds throughput. It must be positive.
 	PollInterval time.Duration
+
+	// Delay specifies how long a job waits after it is queued before it may
+	// run. A retry has its own delay. It cannot be negative.
+	Delay time.Duration
 }
 
 // validate checks that the options are usable.
@@ -224,6 +232,10 @@ func (opts QueueOptions) validate() error {
 
 	if opts.PollInterval <= 0 {
 		return errors.New("poll interval must be positive")
+	}
+
+	if opts.Delay < 0 {
+		return errors.New("delay cannot be negative")
 	}
 
 	return nil
@@ -280,9 +292,9 @@ func (q *Queue[T]) register(m *Manager) error {
 }
 
 // Enqueue queues a job on the transaction. The job runs only once the
-// transaction commits. A failed enqueue aborts the transaction. The
-// transaction must expose its underlying one through SQLTx, as the
-// database package's does.
+// transaction commits and the queue's delay has passed. A failed enqueue
+// aborts the transaction. The transaction must expose its underlying one
+// through SQLTx, as the database package's does.
 func (q *Queue[T]) Enqueue(ctx context.Context, tx sqlutil.Tx, inp T) error {
 	stx, ok := tx.(sqlTx)
 	if !ok {
@@ -296,6 +308,7 @@ func (q *Queue[T]) Enqueue(ctx context.Context, tx sqlutil.Tx, inp T) error {
 		envelope[T]{Input: inp},
 		dbos.WithEnqueueConfigName(string(q.name)),
 		dbos.WithEnqueueTransaction(stx.SQLTx()),
+		dbos.WithEnqueueDelay(q.opts.Delay),
 	)
 	if err != nil {
 		return fmt.Errorf("enqueuing job on %s: %w", q.name, err)

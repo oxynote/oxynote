@@ -204,7 +204,10 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 		Committed  int
 		Metadata   int
 		SearchJobs int
-		BranchID   xid.ID
+		// CommentChecks is how many comment checks the persist schedules.
+		CommentChecks int
+		CheckErr      error
+		BranchID      xid.ID
 		// History is how many history entries the persist records.
 		History int
 		// HistoryBy is who the recorded entry is credited to.
@@ -330,6 +333,29 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			Editors:                   []activity.Actor{activity.UserActor("u1"), activity.MCPActor("u9", "c1")},
 			Entries:                   1,
 			Rollback:                  1,
+			CommentChecks:             1,
+		},
+		"Error returned by CommentManager.ScheduleCheck": {
+			DB: &DBMock{FetchDocumentBranchUnsafeFunc: textDoc},
+			Tx: &TxMock{
+				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) (xid.ID, error) {
+					return _historyEntryID, nil
+				},
+			},
+			Body:                      editBody,
+			RespCode:                  http.StatusInternalServerError,
+			SearchJobs:                1,
+			History:                   1,
+			HistoryBy:                 null.StringFrom("u9"),
+			FetchDocumentBranchUnsafe: 1,
+			BeginTx:                   1,
+			UpdateDocument:            1,
+			Edits:                     1,
+			Editors:                   []activity.Actor{activity.UserActor("u1"), activity.MCPActor("u9", "c1")},
+			Entries:                   1,
+			Rollback:                  1,
+			CommentChecks:             1,
+			CheckErr:                  assert.AnError,
 		},
 		"Comment mark alone is no edit": {
 			DB:                        &DBMock{FetchDocumentBranchUnsafeFunc: textDoc},
@@ -346,6 +372,7 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			UpdateDocument:            1,
 			Entries:                   1,
 			Rollback:                  1,
+			CommentChecks:             1,
 		},
 		"Comment on part of the text is no edit": {
 			DB:                        &DBMock{FetchDocumentBranchUnsafeFunc: textDoc},
@@ -362,6 +389,7 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			UpdateDocument:            1,
 			Entries:                   1,
 			Rollback:                  1,
+			CommentChecks:             1,
 		},
 		"Error returned by Tx.RecordDocumentContentEdit": {
 			DB: &DBMock{
@@ -609,6 +637,17 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			hdl, cnt := newTestHandler(c.DB, &fakePublisher{})
 			hdl.searchQueue = queue
 
+			commentMan := &CommentManagerMock{
+				ScheduleCheckFunc: func(_ context.Context, tx sqlutil.Tx, documentID xid.ID) error {
+					assert.Same(t, c.Tx, tx)
+					assert.Equal(t, _documentID, documentID)
+					assert.Empty(t, c.Tx.CommitCalls())
+
+					return c.CheckErr
+				},
+			}
+			hdl.commentMan = commentMan
+
 			rec := httptest.NewRecorder()
 
 			hdl.UpdateDocumentBranchByIDUnsafe(rec, newRequest(http.MethodPut, c.Body, true, c.OmitDoc, c.OmitBranch))
@@ -630,6 +669,8 @@ func Test_Handler_UpdateDocumentBranchByIDUnsafe(t *testing.T) {
 			if c.SearchJobs > 0 {
 				assert.Same(t, c.Tx, qq[0].Tx)
 			}
+
+			assert.Len(t, commentMan.ScheduleCheckCalls(), c.CommentChecks)
 
 			// the entry is ordinary and records the persisted branch,
 			// credited to the last author. A system write is not
@@ -725,6 +766,8 @@ func Test_Handler_MergeBranches(t *testing.T) {
 		PromoteBranchApprovals           int
 		Rollback                         int
 		SetUpBranch                      int
+		ScheduleCheck                    int
+		CheckErr                         error
 	}{
 		"Error returned by Tx.RecordDocumentBranchHistoryEntry": {
 			DB: &DBMock{FetchDocumentBranchFunc: fetchByBranch},
@@ -967,6 +1010,26 @@ func Test_Handler_MergeBranches(t *testing.T) {
 			InsertDocumentHook:               1,
 			Rollback:                         1,
 		},
+		"Error returned by CommentManager.ScheduleCheck": {
+			DB:                               &DBMock{FetchDocumentBranchFunc: fetchByBranch},
+			Tx:                               &TxMock{},
+			Body:                             validBody,
+			RespCode:                         http.StatusInternalServerError,
+			History:                          1,
+			FetchDocumentBranch:              2,
+			BeginTx:                          1,
+			DetachDocumentHooksByBranchID:    1,
+			DeleteDocumentCommentsByBranchID: 1,
+			UpdateDocument:                   1,
+			InsertDocumentActivityEntries:    1,
+			FetchDocumentHooksByBranchID:     1,
+			ReplaceBranchTags:                1,
+			Enqueue:                          1,
+			PromoteBranchApprovals:           1,
+			Rollback:                         1,
+			ScheduleCheck:                    1,
+			CheckErr:                         assert.AnError,
+		},
 		"Error returned by Tx.Commit": {
 			DB: &DBMock{FetchDocumentBranchFunc: fetchByBranch},
 			Tx: &TxMock{
@@ -989,6 +1052,7 @@ func Test_Handler_MergeBranches(t *testing.T) {
 			Enqueue:                          1,
 			PromoteBranchApprovals:           1,
 			Rollback:                         1,
+			ScheduleCheck:                    1,
 		},
 		"Successful merge": {
 			DB: &DBMock{FetchDocumentBranchFunc: fetchByBranch},
@@ -1023,6 +1087,7 @@ func Test_Handler_MergeBranches(t *testing.T) {
 			PromoteBranchApprovals:           1,
 			Rollback:                         1,
 			SetUpBranch:                      1,
+			ScheduleCheck:                    1,
 		},
 	}
 
@@ -1039,6 +1104,17 @@ func Test_Handler_MergeBranches(t *testing.T) {
 
 			man := &HookManagerMock{}
 			hdl.hookMan = man
+
+			commentMan := &CommentManagerMock{
+				ScheduleCheckFunc: func(_ context.Context, tx sqlutil.Tx, documentID xid.ID) error {
+					assert.Same(t, c.Tx, tx)
+					assert.Equal(t, _documentID, documentID)
+					assert.Empty(t, c.Tx.CommitCalls())
+
+					return c.CheckErr
+				},
+			}
+			hdl.commentMan = commentMan
 
 			tags := &TagNotifierMock{}
 			hdl.tags = tags
@@ -1076,6 +1152,7 @@ func Test_Handler_MergeBranches(t *testing.T) {
 			assert.Len(t, c.Tx.PromoteBranchApprovalsCalls(), c.PromoteBranchApprovals)
 			assert.Len(t, c.Tx.RollbackCalls(), c.Rollback)
 			assert.Len(t, man.SetUpBranchCalls(), c.SetUpBranch)
+			require.Len(t, commentMan.ScheduleCheckCalls(), c.ScheduleCheck)
 			require.Len(t, tags.NotifyTreeChangeCalls(), c.TagChanges)
 			require.Len(t, tags.NotifyBranchTagsChangeCalls(), c.TagChanges)
 

@@ -3,6 +3,7 @@ package comment
 import (
 	"context"
 
+	commentCore "github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
 	"github.com/oxynote/wetsocks/wsserver"
@@ -40,4 +41,17 @@ func (h *Handler) BindCommentsChange(tpc wsserver.Topic) {
 
 		tpc.PublishMany(ctx, msg, auth.FilterDocumentViewer(ctx, h.log, h.db, organizationID, documentId))
 	}
+}
+
+// NotifyCommentChange publishes that a comment was updated outside of a
+// request.
+func (h *Handler) NotifyCommentChange(c commentCore.Comment) {
+	if h.comments.changeCallback == nil {
+		return
+	}
+
+	h.comments.changeCallback(c.OrganizationID, c.DocumentID, ChangeMessage{
+		Type:      ChangeTypeUpdated,
+		CommentID: c.ID,
+	})
 }

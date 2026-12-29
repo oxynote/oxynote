@@ -17,6 +17,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
 	assistantCore "github.com/oxynote/oxynote/server/core/internal/assistant"
 	datasourceCore "github.com/oxynote/oxynote/server/core/internal/datasource"
+	commentCore "github.com/oxynote/oxynote/server/core/internal/document/comment"
 	hookCore "github.com/oxynote/oxynote/server/core/internal/document/hook"
 	notificationCore "github.com/oxynote/oxynote/server/core/internal/notification"
 	"github.com/oxynote/oxynote/server/core/internal/realtime"
@@ -164,6 +165,7 @@ func NewServer(
 	slackMan *slackCore.Manager,
 	webchangeClient *webchange.Client,
 	hookMan HookManager,
+	commentMan CommentManager,
 	variableMan VariableManager,
 	searcher document.Searcher,
 	searchQueue SearchQueue,
@@ -199,6 +201,7 @@ func NewServer(
 		db,
 		documentMan,
 		hookMan,
+		commentMan,
 		searcher,
 		searchQueue,
 		notifier,
@@ -229,7 +232,7 @@ func NewServer(
 	srv.handlers.variable = variable.NewHandler(log, variableMan)
 	srv.handlers.activity = activity.NewHandler(log, db)
 	srv.handlers.history = history.NewHandler(log, db)
-	srv.handlers.comment = comment.NewHandler(log, db, notifier)
+	srv.handlers.comment = comment.NewHandler(log, db, notifier, commentMan)
 	srv.handlers.files = files.NewHandler(log, db, storageClient, opts.PublicURL)
 	srv.handlers.hook = hook.NewHandler(log, db, hookMan)
 
@@ -243,6 +246,7 @@ func NewServer(
 	hookMan.BindHookChange(func(h hookCore.Hook) {
 		srv.handlers.hook.NotifyHooksChange(h.OrganizationID.String, h.DocumentID, h.BranchID)
 	})
+	commentMan.BindChange(srv.handlers.comment.NotifyCommentChange)
 	variableMan.BindChange(srv.handlers.variable.NotifyChange)
 
 	// the MCP handler serves the assistant's tool registry over the
@@ -453,6 +457,19 @@ type HookManager interface {
 	// BindHookChange should set the function called with every hook the
 	// manager stores, changes or deletes.
 	BindHookChange(fn func(hookCore.Hook))
+}
+
+// CommentManager keeps track of the comments that lost their place in a
+// document and announces them.
+//
+//go:generate ../../scripts/codegen/mock -t internal CommentManager comment_manager
+type CommentManager interface {
+	document.CommentManager
+	comment.Manager
+
+	// BindChange should set the function called with every comment that
+	// was detached or attached again.
+	BindChange(fn func(commentCore.Comment))
 }
 
 // VariableManager runs the variable writes and announces them.

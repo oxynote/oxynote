@@ -94,6 +94,89 @@ func Test_RootBlock_HasBlock(t *testing.T) {
 	assert.False(t, stubTree().HasBlock("nope"))
 }
 
+func Test_RootBlock_HasComment(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, stubMarkedTree().HasComment("c1"))
+	assert.False(t, stubMarkedTree().HasComment("c2"))
+	assert.False(t, stubTree().HasComment("c1"))
+}
+
+func Test_Block_hasComment(t *testing.T) {
+	t.Parallel()
+
+	marked := Block{
+		Type:  BlockNodeText,
+		Text:  "hi",
+		Marks: []Mark{{Type: "bold"}, {Type: MarkComment, Attrs: Attributes{"commentId": "c1"}}},
+	}
+
+	cc := map[string]struct {
+		Block  Block
+		Result bool
+	}{
+		"Comment on the block": {
+			Block:  Block{Type: BlockNodeParagraph, Attrs: Attributes{"nodeCommentId": "c1"}},
+			Result: true,
+		},
+		"Comment on the text": {
+			Block:  marked,
+			Result: true,
+		},
+		"Comment on nested text": {
+			Block:  Block{Content: []Block{{Content: []Block{marked}}}},
+			Result: true,
+		},
+		"Another comment": {
+			Block: Block{
+				Attrs:   Attributes{"nodeCommentId": "c2"},
+				Content: []Block{{Marks: []Mark{{Type: MarkComment, Attrs: Attributes{"commentId": "c3"}}}}},
+			},
+		},
+		"Another mark with the same attribute": {
+			Block: Block{Marks: []Mark{{Type: "link", Attrs: Attributes{"commentId": "c1"}}}},
+		},
+		"No comment": {
+			Block: Block{Type: BlockNodeText, Text: "c1"},
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, c.Block.hasComment("c1"))
+		})
+	}
+}
+
+func Test_RootBlock_Equal(t *testing.T) {
+	t.Parallel()
+
+	tree := stubMarkedTree()
+
+	assert.True(t, tree.Equal(stubMarkedTree()))
+	assert.False(t, tree.Equal(tree.StripCommentMarks()))
+}
+
+func Test_RootBlock_EqualIgnoringComments(t *testing.T) {
+	t.Parallel()
+
+	tree := stubMarkedTree()
+
+	edited := stubMarkedTree()
+	edited.Content[0].Content[0].Text = "hello there"
+
+	// the editor writes the bold mark with a null attribute.
+	editor := stubMarkedTree()
+	editor.Content[0].Content[0].Marks[0].Attrs = Attributes{"nodeCommentId": nil}
+
+	assert.True(t, tree.EqualIgnoringComments(tree.StripCommentMarks()))
+	assert.True(t, tree.EqualIgnoringComments(editor))
+	assert.True(t, editor.EqualIgnoringComments(tree))
+	assert.False(t, tree.EqualIgnoringComments(edited))
+}
+
 func Test_Block_FirstChild(t *testing.T) {
 	t.Parallel()
 
@@ -282,6 +365,46 @@ func Test_RootBlock_StripCommentMarks(t *testing.T) {
 			},
 		},
 	}, stripped)
+}
+
+func Test_RootBlock_dropNullMarkAttrs(t *testing.T) {
+	t.Parallel()
+
+	tree := func(attrs Attributes) RootBlock {
+		return RootBlock{
+			Type: BlockNodeDoc,
+			Content: []Block{{
+				Type:  BlockNodeParagraph,
+				Attrs: Attributes{"uid": "p1", "align": nil},
+				Content: []Block{{
+					Type:  BlockNodeText,
+					Text:  "hello",
+					Marks: []Mark{{Type: "link", Attrs: attrs}},
+				}},
+			}},
+		}
+	}
+
+	rb := tree(Attributes{"href": "https://example.com", "nodeCommentId": nil})
+
+	assert.Equal(t, tree(Attributes{"href": "https://example.com"}), rb.dropNullMarkAttrs())
+
+	// the original keeps its attributes.
+	assert.Equal(t, tree(Attributes{"href": "https://example.com", "nodeCommentId": nil}), rb)
+}
+
+func Test_withoutNullMarkAttrs(t *testing.T) {
+	t.Parallel()
+
+	assert.Empty(t, withoutNullMarkAttrs(nil))
+	assert.Equal(
+		t,
+		[]Block{{Type: BlockNodeText, Marks: []Mark{{Type: "bold", Attrs: Attributes{}}, {Type: "italic"}}}},
+		withoutNullMarkAttrs([]Block{{
+			Type:  BlockNodeText,
+			Marks: []Mark{{Type: "bold", Attrs: Attributes{"nodeCommentId": nil}}, {Type: "italic"}},
+		}}),
+	)
 }
 
 func Test_RootBlock_mergeAdjacentText(t *testing.T) {

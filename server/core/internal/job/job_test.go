@@ -246,7 +246,7 @@ func Test_Manager_deleteFinished(t *testing.T) {
 				enqueueCommitted(t, dsn, q, i)
 			}
 
-			awaitQueue(t, m, "test", c.Jobs)
+			awaitQueue(t, m, c.Jobs)
 
 			if c.Closed {
 				require.NoError(t, m.Close())
@@ -280,6 +280,10 @@ func Test_QueueOptions_validate(t *testing.T) {
 		"Zero poll interval": {
 			Opts: QueueOptions{Concurrency: 1},
 			Err:  errors.New("poll interval must be positive"),
+		},
+		"Negative delay": {
+			Opts: QueueOptions{Concurrency: 1, PollInterval: time.Second, Delay: -1},
+			Err:  errors.New("delay cannot be negative"),
 		},
 		"Valid options": {
 			Opts: QueueOptions{
@@ -434,7 +438,9 @@ func Test_Queue_Enqueue(t *testing.T) {
 	cc := map[string]struct {
 		Tx        func(t *testing.T, sdb *sql.DB) sqlutil.Tx
 		Inp       []int
+		Delay     time.Duration
 		Rollback  bool
+		Restart   bool
 		Handled   []int
 		MaxActive int32
 		Err       error
@@ -467,6 +473,27 @@ func Test_Queue_Enqueue(t *testing.T) {
 			Handled:   []int{3, 4, 5},
 			MaxActive: 1,
 		},
+		"Delayed job waits": {
+			Tx:        begin,
+			Inp:       []int{6},
+			Delay:     time.Second,
+			Handled:   []int{6},
+			MaxActive: 1,
+		},
+		"Rolled back delayed job never runs": {
+			Tx:       begin,
+			Inp:      []int{7},
+			Delay:    time.Second,
+			Rollback: true,
+		},
+		"Waiting job runs in the next process": {
+			Tx:        begin,
+			Inp:       []int{8},
+			Delay:     time.Second,
+			Restart:   true,
+			Handled:   []int{8},
+			MaxActive: 1,
+		},
 	}
 
 	for cn, c := range cc {
@@ -481,9 +508,17 @@ func Test_Queue_Enqueue(t *testing.T) {
 				maxActive atomic.Int32
 			)
 
-			handled := make(chan int, 10)
+			type run struct {
+				inp int
+				at  time.Time
+			}
 
-			q := prepQueue(t, m, "test", func(_ context.Context, inp int) error {
+			handled := make(chan run, 10)
+
+			opts := _testQueueOpts
+			opts.Delay = c.Delay
+
+			handle := func(ctx context.Context, inp int) error {
 				n := active.Add(1)
 				defer active.Add(-1)
 
@@ -491,20 +526,30 @@ func Test_Queue_Enqueue(t *testing.T) {
 					maxActive.Store(n)
 				}
 
-				handled <- inp
+				// the deadline of the caller must not reach the job.
+				_, ok := ctx.Deadline()
+				assert.False(t, ok)
+
+				handled <- run{inp: inp, at: time.Now()}
 
 				return nil
-			}, _testQueueOpts)
+			}
+
+			q := prepQueue(t, m, "test", handle, opts)
 			require.NoError(t, m.Launch())
 
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+
 			sdb := openDB(t, dsn)
+			start := time.Now()
 
 			// a failed enqueue still reaches the queue checks below, which
 			// prove it queued nothing.
 			for _, inp := range c.Inp {
 				tx := c.Tx(t, sdb)
 
-				err := q.Enqueue(t.Context(), tx, inp)
+				err := q.Enqueue(ctx, tx, inp)
 				testutil.AssertEqualError(t, c.Err, err)
 
 				if err != nil {
@@ -520,14 +565,25 @@ func Test_Queue_Enqueue(t *testing.T) {
 				require.NoError(t, tx.Commit())
 			}
 
+			if c.Restart {
+				require.NoError(t, m.Close())
+
+				m = prepManager(t, slog.New(slog.DiscardHandler), dsn)
+				prepQueue(t, m, "test", handle, opts)
+				require.NoError(t, m.Launch())
+			}
+
 			got := make([]int, len(c.Handled))
 			for i := range got {
-				got[i] = <-handled
+				rn := <-handled
+				got[i] = rn.inp
+
+				assert.GreaterOrEqual(t, rn.at.Sub(start), c.Delay)
 			}
 
 			assert.ElementsMatch(t, c.Handled, got)
 
-			awaitQueue(t, m, "test", len(c.Handled))
+			awaitQueue(t, m, len(c.Handled))
 
 			assert.Empty(t, handled)
 			assert.Equal(t, c.MaxActive, maxActive.Load())
@@ -623,7 +679,7 @@ func Test_Queue_run(t *testing.T) {
 
 			assert.Equal(t, "scope", <-handled)
 
-			awaitQueue(t, m, "test", int(c.Calls))
+			awaitQueue(t, m, int(c.Calls))
 			assert.Equal(t, c.Calls, calls.Load())
 
 			require.NoError(t, w.Flush())
@@ -802,12 +858,12 @@ func enqueueCommitted[T any](t *testing.T, dsn string, q *Queue[T], inp T) {
 	require.NoError(t, tx.Commit())
 }
 
-// awaitQueue waits for every job of the queue to finish and checks that
-// the queue holds the given number of jobs.
-func awaitQueue(t *testing.T, m *Manager, name string, count int) {
+// awaitQueue waits for every job of the test queue to finish and checks
+// that the queue holds the given number of jobs.
+func awaitQueue(t *testing.T, m *Manager, count int) {
 	t.Helper()
 
-	wfs, err := dbos.ListWorkflows(m.dbos, dbos.WithFilterQueueName(name))
+	wfs, err := dbos.ListWorkflows(m.dbos, dbos.WithFilterQueueName("test"))
 	require.NoError(t, err)
 	require.Len(t, wfs, count)
 

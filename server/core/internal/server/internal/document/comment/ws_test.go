@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/oxynote/oxynote/server/core/internal/access"
+	commentCore "github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/wetsocks/wsserver"
 	wsMock "github.com/oxynote/wetsocks/wsserver/_mock"
@@ -88,4 +89,38 @@ func Test_Handler_BindCommentsChange(t *testing.T) {
 		map[string]string{"documentId": _documentID.String()},
 	)
 	assert.False(t, pubs[0].Filter(wrongOrg, "topic"))
+}
+
+func Test_Handler_NotifyCommentChange(t *testing.T) {
+	t.Parallel()
+
+	c := commentCore.Comment{
+		ID:             _commentID,
+		DocumentID:     _documentID,
+		OrganizationID: "org1",
+	}
+
+	hdl := &Handler{}
+
+	// nothing is bound yet
+	hdl.NotifyCommentChange(c)
+
+	// success
+	hdl.log = slog.New(slog.DiscardHandler)
+	hdl.db = stubViewerDB()
+
+	tpc := &wsMock.Topic{}
+	hdl.BindCommentsChange(tpc)
+	hdl.NotifyCommentChange(c)
+
+	pubs := tpc.PublishManyCalls()
+	require.Len(t, pubs, 1)
+	assert.Equal(t, ChangeMessage{Type: ChangeTypeUpdated, CommentID: _commentID}, pubs[0].Payload)
+
+	// a member viewing the document receives it.
+	viewer := wsserver.NewTopicParamsContext(
+		auth.AddSessionToContext(t.Context(), auth.Session{UserID: "u1", ActiveOrganizationID: "org1"}),
+		map[string]string{"documentId": _documentID.String()},
+	)
+	assert.True(t, pubs[0].Filter(viewer, "topic"))
 }

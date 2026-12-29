@@ -43,6 +43,7 @@ type Handler struct {
 	db          DB
 	documentMan Manager
 	hookMan     HookManager
+	commentMan  CommentManager
 	searcher    Searcher
 	searchQueue SearchQueue
 	notifPub    notification.Publisher
@@ -67,6 +68,7 @@ func NewHandler(
 	db DB,
 	man Manager,
 	hookMan HookManager,
+	commentMan CommentManager,
 	searcher Searcher,
 	searchQueue SearchQueue,
 	notifPub notification.Publisher,
@@ -77,6 +79,7 @@ func NewHandler(
 		db:          db,
 		documentMan: man,
 		hookMan:     hookMan,
+		commentMan:  commentMan,
 		searcher:    searcher,
 		searchQueue: searchQueue,
 		notifPub:    notifPub,
@@ -1055,6 +1058,16 @@ type TagNotifier interface {
 	// NotifyBranchTagsChange should tell the subscribers of the document
 	// that the tags of one of its branches changed.
 	NotifyBranchTagsChange(organizationID string, documentID, branchID xid.ID)
+}
+
+// CommentManager keeps track of the comments that lost their place in a
+// document.
+//
+//go:generate ../../../../scripts/codegen/mock -t internal CommentManager comment_manager
+type CommentManager interface {
+	// ScheduleCheck should queue a check of the document's comments on the
+	// transaction that changes the document.
+	ScheduleCheck(ctx context.Context, tx sqlutil.Tx, documentID xid.ID) error
 }
 
 // SearchQueue queues search jobs.

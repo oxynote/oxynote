@@ -110,3 +110,7 @@ const (
 // MarkComment is the inline mark type anchoring a comment to a range of
 // text.
 const MarkComment = "comment"
+
+// MarkAttrCommentID is the attribute of a comment mark that holds the ID
+// of its comment.
+const MarkAttrCommentID = "commentId"
