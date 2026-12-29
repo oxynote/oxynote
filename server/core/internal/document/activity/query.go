@@ -1,6 +1,7 @@
 package activity
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -52,8 +53,8 @@ var (
 	// comment status.
 	ErrInvalidCommentStatus = errutil.New(http.StatusBadRequest, "activity.invalid_comment_status", "invalid comment status")
 
-	// ErrInvalidCursor is returned when a cursor was not produced by a page.
-	ErrInvalidCursor = errutil.New(http.StatusBadRequest, "activity.invalid_cursor", "cursor must come from a previous page")
+	// _errInvalidCursor is returned when a cursor was not produced by a page.
+	_errInvalidCursor = errors.New("invalid cursor")
 )
 
 // Sort specifies the order of a page's entries.
@@ -126,17 +127,17 @@ func (c Cursor) MarshalText() ([]byte, error) {
 func (c *Cursor) UnmarshalText(text []byte) error {
 	rawAt, rawID, ok := strings.Cut(string(text), ":")
 	if !ok {
-		return ErrInvalidCursor
+		return _errInvalidCursor
 	}
 
 	at, err := strconv.ParseInt(rawAt, 10, 64)
 	if err != nil {
-		return ErrInvalidCursor
+		return _errInvalidCursor
 	}
 
 	id, err := xid.FromString(rawID)
 	if err != nil {
-		return ErrInvalidCursor
+		return _errInvalidCursor
 	}
 
 	*c = Cursor{

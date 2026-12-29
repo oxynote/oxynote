@@ -290,7 +290,11 @@ func recordLostComments(
 			continue
 		}
 
-		anchor, _ := comment.FindAnchor(before.Content, commentID)
+		anchor, ok := comment.FindAnchor(before.Content, commentID)
+		if !ok {
+			// NOCOV: a lost comment always has a place in the old content.
+			continue
+		}
 
 		err = tx.UpdateDocumentCommentAnchor(ctx, comment.Comment{
 			ID:             commentID,

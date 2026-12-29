@@ -86,15 +86,15 @@ func Test_Cursor_UnmarshalText(t *testing.T) {
 	}{
 		"No separator": {
 			Text: id.String(),
-			Err:  ErrInvalidCursor,
+			Err:  _errInvalidCursor,
 		},
 		"Invalid time": {
 			Text: "now:" + id.String(),
-			Err:  ErrInvalidCursor,
+			Err:  _errInvalidCursor,
 		},
 		"Invalid ID": {
 			Text: "1500:entry",
-			Err:  ErrInvalidCursor,
+			Err:  _errInvalidCursor,
 		},
 		"Successful unmarshal": {
 			Text:   "1500:" + id.String(),
