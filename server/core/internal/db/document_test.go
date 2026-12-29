@@ -982,7 +982,7 @@ func Test_agent_FetchDocumentTreeByDocumentParentID(t *testing.T) {
 	assert.Equal(t, exp, res)
 }
 
-func Test_agent_UpdateDocument(t *testing.T) {
+func Test_agent_updateDocument(t *testing.T) {
 	type tcase struct {
 		Agent    *agent
 		Document document.Document
@@ -1069,7 +1069,9 @@ func Test_agent_UpdateDocument(t *testing.T) {
 			}
 
 			for range 3 {
-				err := ag.UpdateDocument(t.Context(), c.Document)
+				err := sqlutil.WrapTx(t.Context(), ag.sql, func(tx *sqlx.Tx) error {
+					return ag.updateDocument(t.Context(), tx, c.Document)
+				})
 				testutil.RequireEqualError(t, c.Err, err)
 
 				if err != nil {
@@ -1196,7 +1198,7 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 			org, users := prepAccessGroupOrganization(t, db, 1)
 			docs := prepAccessChain(t, db, org, 2)
 			prepAccessRules(t, db, docs[0].ID, org, access.RoleHidden, userGrant(users[0], access.RoleAdmin, true))
-			prepAccessRules(t, db, docs[1].ID, org, access.RoleViewer, userGrant(users[0], access.RoleEditor, true))
+			prepAccessRules(t, db, docs[1].ID, org, access.RoleViewer, userGrant(users[0], access.RoleAdmin, true))
 
 			return tcase{
 				ID:             docs[1].ID,
@@ -1210,7 +1212,7 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 					assert.Equal(t, access.Rules{
 						SourceDocumentID: docs[1].ID,
 						Everyone:         access.RoleViewer,
-						Grants:           []access.Grant{userGrant(users[0], access.RoleEditor, true)},
+						Grants:           []access.Grant{userGrant(users[0], access.RoleAdmin, true)},
 					}, rules)
 				},
 			}

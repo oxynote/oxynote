@@ -1567,19 +1567,153 @@ describe("createDocumentHooks", () => {
 			).toEqual([
 				{
 					userId: "user-1",
-					kind: "user",
-					clientId: null,
+					kind: "mcp",
+					clientId: "client-1",
 				},
 				{
 					userId: "user-1",
-					kind: "mcp",
-					clientId: "client-1",
+					kind: "user",
+					clientId: null,
 				},
 			])
 			expect.soft(
 				core.storeBranchContent.mock.calls[0]?.[2]
 					.authors,
 			).toEqual(["user-1"])
+		})
+
+		it("credits people who take turns once each, the latest last", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			const hooks = hooksWith(core)
+
+			for (const userId of ["user-1", "user-2", "user-1"]) {
+				await hooks.onChange({
+					context: { userId },
+					documentName: "doc1-branch1",
+				})
+			}
+
+			await hooks.onStoreDocument({
+				documentName: "doc1-branch1",
+				document: seededDocument(),
+			})
+
+			const update =
+				core.storeBranchContent.mock.calls[0]?.[2]
+			expect(update?.authors).toEqual(["user-2", "user-1"])
+			expect(update?.editors).toEqual([
+				{
+					userId: "user-2",
+					kind: "user",
+					clientId: null,
+				},
+				{
+					userId: "user-1",
+					kind: "user",
+					clientId: null,
+				},
+			])
+		})
+
+		it("orders editors by their latest edit when their changes differ", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			const hooks = hooksWith(core)
+			const doc = seededDocument()
+			await hooks.afterLoadDocument({ document: doc })
+
+			const change = (
+				userId: string,
+				apply: (client: Y.Doc) => void,
+			) =>
+				hooks.onChange({
+					context: { userId },
+					documentName: "doc1-branch1",
+					transactionOrigin: applyRemote(
+						doc,
+						apply,
+					),
+				})
+			const edit = (client: Y.Doc) => {
+				contentText(client).insert(0, "New ")
+			}
+
+			await change("user-1", edit)
+			await change("user-2", (client) => {
+				edit(client)
+				titleText(client).insert(0, "New ")
+			})
+			await change("user-1", edit)
+			await change("user-2", edit)
+			await hooks.onStoreDocument({
+				documentName: "doc1-branch1",
+				document: doc,
+			})
+
+			expect(
+				core.storeBranchContent.mock.calls[0]?.[2]
+					.editors,
+			).toEqual([
+				{
+					userId: "user-1",
+					kind: "user",
+					clientId: null,
+				},
+				{
+					userId: "user-2",
+					kind: "user",
+					clientId: null,
+				},
+			])
+		})
+
+		it("credits a repeat made during a failed persist once, as the latest", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			const hooks = hooksWith(core)
+			const failing = Promise.withResolvers<never>()
+			core.storeBranchContent.mockReturnValueOnce(
+				failing.promise,
+			)
+
+			const change = (userId: string) =>
+				hooks.onChange({
+					context: { userId },
+					documentName: "doc1-branch1",
+				})
+			const store = {
+				documentName: "doc1-branch1",
+				document: seededDocument(),
+			}
+
+			await change("user-1")
+			await change("user-2")
+
+			const failed = hooks.onStoreDocument(store)
+			await change("user-1")
+			failing.reject(new Error("core unreachable"))
+			await expect(failed).rejects.toThrow("core unreachable")
+
+			await hooks.onStoreDocument(store)
+
+			const retry = core.storeBranchContent.mock.calls[1]?.[2]
+			expect(retry?.authors).toEqual(["user-2", "user-1"])
+			expect(retry?.editors).toEqual([
+				{
+					userId: "user-2",
+					kind: "user",
+					clientId: null,
+				},
+				{
+					userId: "user-1",
+					kind: "user",
+					clientId: null,
+				},
+			])
 		})
 
 		it("credits nobody on a second persist with no edits between", async ({

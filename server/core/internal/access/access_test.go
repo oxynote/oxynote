@@ -288,7 +288,7 @@ func Test_Grant_validate(t *testing.T) {
 	}
 }
 
-func Test_Grant_HasMaintainer(t *testing.T) {
+func Test_Grant_hasMaintainer(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
@@ -305,9 +305,19 @@ func Test_Grant_HasMaintainer(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, c.Result, c.Grant.HasMaintainer())
+			assert.Equal(t, c.Result, c.Grant.hasMaintainer())
 		})
 	}
+}
+
+func Test_Grant_isHeld(t *testing.T) {
+	t.Parallel()
+
+	populated := map[string]bool{"group-1": true}
+
+	assert.True(t, Grant{Subject: Subject{Type: SubjectUser, ID: "user-1"}}.isHeld(populated))
+	assert.True(t, Grant{Subject: Subject{Type: SubjectGroup, ID: "group-1"}}.isHeld(populated))
+	assert.False(t, Grant{Subject: Subject{Type: SubjectGroup, ID: "group-2"}}.isHeld(populated))
 }
 
 func Test_GroupOptions_Type(t *testing.T) {
@@ -495,6 +505,72 @@ func Test_Rules_RoleFor(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, c.Result, c.Rules.RoleFor(c.Caller))
+		})
+	}
+}
+
+func Test_Rules_HasAdmin(t *testing.T) {
+	t.Parallel()
+
+	user := Subject{Type: SubjectUser, ID: "user-1"}
+	team := Subject{Type: SubjectGroup, ID: "group-1"}
+
+	cc := map[string]struct {
+		Rules     Rules
+		Populated map[string]bool
+		Result    bool
+	}{
+		"Everyone does not count":     {Rules: Rules{Everyone: RoleAdmin}},
+		"Editor":                      {Rules: Rules{Grants: []Grant{{Subject: user, Role: RoleEditor, Maintainer: true}}}},
+		"Admin group without members": {Rules: Rules{Grants: []Grant{{Subject: team, Role: RoleAdmin}}}},
+		"Admin group with members": {
+			Rules:     Rules{Grants: []Grant{{Subject: team, Role: RoleAdmin}}},
+			Populated: map[string]bool{"group-1": true},
+			Result:    true,
+		},
+		"Admin user": {Rules: Rules{Grants: []Grant{{Subject: user, Role: RoleAdmin}}}, Result: true},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, c.Rules.HasAdmin(c.Populated))
+		})
+	}
+}
+
+func Test_Rules_HasMaintainer(t *testing.T) {
+	t.Parallel()
+
+	user := Subject{Type: SubjectUser, ID: "user-1"}
+	team := Subject{Type: SubjectGroup, ID: "group-1"}
+
+	cc := map[string]struct {
+		Rules     Rules
+		Populated map[string]bool
+		Result    bool
+	}{
+		"Admin":                            {Rules: Rules{Grants: []Grant{{Subject: user, Role: RoleAdmin}}}},
+		"Maintainer group without members": {Rules: Rules{Grants: []Grant{{Subject: team, Role: RoleEditor, Maintainer: true}}}},
+		"Maintainer group with members": {
+			Rules:     Rules{Grants: []Grant{{Subject: team, Role: RoleEditor, Maintainer: true}}},
+			Populated: map[string]bool{"group-1": true},
+			Result:    true,
+		},
+		"Group that lists a maintainer": {
+			Rules:     Rules{Grants: []Grant{{Subject: team, Role: RoleEditor, Options: GroupOptions{MaintainerIDs: []string{"user-1"}}}}},
+			Populated: map[string]bool{"group-1": true},
+			Result:    true,
+		},
+		"Maintainer user": {Rules: Rules{Grants: []Grant{{Subject: user, Role: RoleEditor, Maintainer: true}}}, Result: true},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, c.Rules.HasMaintainer(c.Populated))
 		})
 	}
 }

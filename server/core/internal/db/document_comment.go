@@ -508,61 +508,72 @@ func (a *agent) FetchOpenDocumentCommentsUnsafe(ctx context.Context, documentID 
 // replies go too, because a live reply would keep a deleted comment's
 // thread listed. It returns the number of threads that were still listed.
 func (a *agent) DeleteDocumentCommentsByBranchID(ctx context.Context, branchID xid.ID, organizationID string) (int, error) {
-	cleared := make(map[xid.ID]bool)
+	var cleared int
 
 	err := sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
-		deleted := map[string]any{
-			"content":    nil,
-			"deleted_at": timeutil.Now(),
-		}
+		var err error
 
-		threads := a.builder.Select("id").
-			From("document_comments").
-			Where(sq.Eq{
-				"fk_branch_id":       branchID,
-				"fk_organization_id": organizationID,
-			})
+		cleared, err = a.deleteDocumentCommentsByBranchID(ctx, tx, branchID, organizationID)
 
-		q, args := a.builder.Update("document_comment_replies").
-			SetMap(deleted).
-			Where(sq.Eq{
-				"fk_organization_id": organizationID,
-				"deleted_at":         nil,
-			}).
-			Where(threads.Prefix("fk_document_comment_id IN (").Suffix(")")).
-			Suffix("RETURNING fk_document_comment_id").
-			MustSql()
-
-		var replied []xid.ID
-
-		if err := sqlx.SelectContext(ctx, tx, &replied, q, args...); err != nil {
-			return err
-		}
-
-		q, args = a.builder.Update("document_comments").
-			SetMap(deleted).
-			Where(sq.Eq{
-				"fk_branch_id":       branchID,
-				"fk_organization_id": organizationID,
-				"deleted_at":         nil,
-			}).
-			Suffix("RETURNING id").
-			MustSql()
-
-		var commented []xid.ID
-
-		if err := sqlx.SelectContext(ctx, tx, &commented, q, args...); err != nil {
-			return err
-		}
-
-		for _, id := range slices.Concat(replied, commented) {
-			cleared[id] = true
-		}
-
-		return nil
+		return err
 	})
 
-	return len(cleared), err
+	return cleared, err
+}
+
+// deleteDocumentCommentsByBranchID soft-deletes the comments of a branch and
+// returns the number of threads that were still listed.
+func (a *agent) deleteDocumentCommentsByBranchID(ctx context.Context, tx *sqlx.Tx, branchID xid.ID, organizationID string) (int, error) {
+	deleted := map[string]any{
+		"content":    nil,
+		"deleted_at": timeutil.Now(),
+	}
+
+	threads := a.builder.Select("id").
+		From("document_comments").
+		Where(sq.Eq{
+			"fk_branch_id":       branchID,
+			"fk_organization_id": organizationID,
+		})
+
+	q, args := a.builder.Update("document_comment_replies").
+		SetMap(deleted).
+		Where(sq.Eq{
+			"fk_organization_id": organizationID,
+			"deleted_at":         nil,
+		}).
+		Where(threads.Prefix("fk_document_comment_id IN (").Suffix(")")).
+		Suffix("RETURNING fk_document_comment_id").
+		MustSql()
+
+	var replied []xid.ID
+
+	if err := sqlx.SelectContext(ctx, tx, &replied, q, args...); err != nil {
+		return 0, err
+	}
+
+	q, args = a.builder.Update("document_comments").
+		SetMap(deleted).
+		Where(sq.Eq{
+			"fk_branch_id":       branchID,
+			"fk_organization_id": organizationID,
+			"deleted_at":         nil,
+		}).
+		Suffix("RETURNING id").
+		MustSql()
+
+	var commented []xid.ID
+
+	if err := sqlx.SelectContext(ctx, tx, &commented, q, args...); err != nil {
+		return 0, err
+	}
+
+	cleared := make(map[xid.ID]bool)
+	for _, id := range slices.Concat(replied, commented) {
+		cleared[id] = true
+	}
+
+	return len(cleared), nil
 }
 
 // selectDocumentComment prepares a sql select statement for fetching comments.

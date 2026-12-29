@@ -273,11 +273,6 @@ func Test_createHook_Summary(t *testing.T) {
 		Result string
 		Err    error
 	}{
-		"Error returned by Input.AllowsDocumentRole": {
-			Input: refuseEditor(stubHookInput()),
-			Tool:  createHook{docTarget: docTarget{DocumentID: _testDocID, BranchID: _stubMainBranchID}, Settings: scheduled},
-			Err:   assert.AnError,
-		},
 		"Hook on the document": {
 			Input:  stubHookInput(),
 			Tool:   createHook{docTarget: docTarget{DocumentID: _testDocID, BranchID: _stubMainBranchID}, Settings: scheduled},
@@ -293,9 +288,9 @@ func Test_createHook_Summary(t *testing.T) {
 			Tool:  createHook{docTarget: docTarget{DocumentID: _testDocID, BranchID: _stubMainBranchID}, Settings: json.RawMessage(`{}`)},
 			Err:   errRequired("settings.type"),
 		},
-		"Error returned by Input.FetchBranch": {
+		"Error returned by Input.FetchWritableBranch": {
 			Input: &InputMock{
-				FetchBranchFunc: func(xid.ID, xid.ID) (*document.Document, error) { return nil, assert.AnError },
+				FetchWritableBranchFunc: func(xid.ID, xid.ID) (*document.Document, error) { return nil, assert.AnError },
 			},
 			Tool: createHook{docTarget: docTarget{DocumentID: _testDocID, BranchID: _stubMainBranchID}, Settings: scheduled},
 			Err:  assert.AnError,
@@ -309,7 +304,7 @@ func Test_createHook_Summary(t *testing.T) {
 			got, err := c.Tool.Summary(c.Input)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assert.Len(t, c.Input.FetchBranchCalls(), 1)
+			assert.Len(t, c.Input.FetchWritableBranchCalls(), 1)
 
 			if err != nil {
 				return
@@ -679,6 +674,32 @@ func Test_deleteHook_Summary(t *testing.T) {
 				FetchHookFunc: func(xid.ID, xid.ID) (*hook.Hook, error) { return nil, assert.AnError },
 			},
 			Err: assert.AnError,
+		},
+		"Error returned by Input.AllowsBranchWriting": {
+			Input: func() *InputMock {
+				inp := stubHookInput()
+				inp.AllowsBranchWritingFunc = func(*document.Document) error { return assert.AnError }
+
+				return inp
+			}(),
+			Err: assert.AnError,
+		},
+		// the default branch only names the hook, so its protection does
+		// not refuse the delete.
+		"Hook without a branch": {
+			Input: func() *InputMock {
+				inp := stubHookInput()
+				inp.AllowsBranchWritingFunc = func(*document.Document) error { return assert.AnError }
+				inp.FetchHookFunc = func(xid.ID, xid.ID) (*hook.Hook, error) {
+					hk := stubHook()
+					hk.BranchID = null.Value[xid.ID]{}
+
+					return hk, nil
+				}
+
+				return inp
+			}(),
+			Result: "Delete the Scheduled Reminder hook on Runbook",
 		},
 		"Known hook": {
 			Input:  stubHookInput(),

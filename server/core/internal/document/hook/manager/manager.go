@@ -15,7 +15,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/notification"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/logutil"
-	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/syncutil"
 	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
 	"github.com/rs/xid"
@@ -404,8 +403,6 @@ func (m *Manager) input(organizationID string) *hook.Input {
 //
 //go:generate ../../../../scripts/codegen/mock -t internal DB db
 type DB interface {
-	sqlutil.DB
-
 	// FetchPaginatedDocumentHooks should retrieve a paginated list of document hooks
 	// starting after the given offset ID, limited to the specified number of hooks.
 	FetchPaginatedDocumentHooks(ctx context.Context, offsetID xid.ID, limit int64) ([]hook.Hook, error)
@@ -416,9 +413,19 @@ type DB interface {
 	// FetchDocumentHooksByBranchID should fetch the hooks of a branch.
 	FetchDocumentHooksByBranchID(ctx context.Context, branchID xid.ID, organizationID string) ([]hook.Hook, error)
 
+	// InsertDocumentHook should insert the hook and record it in the log and
+	// its branch in history. The summary is what a hook that triggered right
+	// away found.
+	InsertDocumentHook(ctx context.Context, actor document.Actor, hk hook.Hook, summary any) error
+
 	// UpdateDocumentHook should store a hook and record what the actor
-	// changed and what became of the hook.
+	// changed and what became of the hook. New settings also record its
+	// branch in history.
 	UpdateDocumentHook(ctx context.Context, actor document.Actor, before, after hook.Hook, summary any) error
+
+	// DeleteDocumentHook should delete a hook a user removed, and record it
+	// in the log and its branch in history.
+	DeleteDocumentHook(ctx context.Context, actor document.Actor, hk hook.Hook) error
 
 	// ReclaimDocumentHook should delete a hook whose block, branch or
 	// document is gone, without recording it.
@@ -434,35 +441,6 @@ type DB interface {
 
 	// FetchDocumentMaintainers should fetch the document maintainers.
 	FetchDocumentMaintainers(ctx context.Context, documentID xid.ID, organizationID string) ([]string, error)
-}
-
-// Tx is the transaction a hook write runs in, with its history record.
-//
-//go:generate ../../../../scripts/codegen/mock -t internal Tx tx
-type Tx interface {
-	sqlutil.Tx
-
-	// InsertDocumentHook should insert the document hook and record it, with
-	// what a hook that triggered right away found.
-	InsertDocumentHook(ctx context.Context, actor document.Actor, hk hook.Hook, summary any) error
-
-	// UpdateDocumentHook should store a hook and record what the actor
-	// changed and what became of the hook.
-	UpdateDocumentHook(ctx context.Context, actor document.Actor, before, after hook.Hook, summary any) error
-
-	// DeleteDocumentHook should delete a hook a user removed and record it.
-	DeleteDocumentHook(ctx context.Context, actor document.Actor, hk hook.Hook) error
-
-	// RecordDocumentBranchHistoryEntry should record the branch as it
-	// stands, with its hooks, and return the id of the entry that holds
-	// it.
-	RecordDocumentBranchHistoryEntry(
-		ctx context.Context,
-		branchID xid.ID,
-		organizationID string,
-		by null.String,
-		boundary bool,
-	) (xid.ID, error)
 }
 
 // Flusher stores what the editors of a branch hold.

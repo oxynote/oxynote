@@ -11,11 +11,8 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/access/group"
-	"github.com/oxynote/oxynote/server/core/internal/apps/github"
-	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/document/manager"
 	"github.com/oxynote/oxynote/server/core/internal/notification"
 	orgCore "github.com/oxynote/oxynote/server/core/internal/org"
@@ -35,15 +32,13 @@ var ErrNoOrganizationMembers = errutil.New(http.StatusBadRequest, "organization.
 
 // Handler holds dependencies required for organization-related operations.
 type Handler struct {
-	log             *slog.Logger
-	db              DB
-	storer          Storer
-	githubMan       *github.Manager
-	webchangeClient *webchange.Client
-	searchQueue     SearchQueue
-	notifPub        NotificationPublisher
-	documentAccess  AccessNotifier
-	publicURL       string
+	log            *slog.Logger
+	db             DB
+	storer         Storer
+	searchQueue    SearchQueue
+	notifPub       NotificationPublisher
+	documentAccess AccessNotifier
+	publicURL      string
 }
 
 // NewHandler creates a new handler instance with the provided logger and
@@ -52,23 +47,19 @@ func NewHandler(
 	log *slog.Logger,
 	db DB,
 	storer Storer,
-	githubMan *github.Manager,
-	webchangeClient *webchange.Client,
 	searchQueue SearchQueue,
 	notifPub NotificationPublisher,
 	documentAccess AccessNotifier,
 	publicURL string,
 ) *Handler {
 	return &Handler{
-		log:             log,
-		db:              db,
-		storer:          storer,
-		githubMan:       githubMan,
-		webchangeClient: webchangeClient,
-		searchQueue:     searchQueue,
-		notifPub:        notifPub,
-		documentAccess:  documentAccess,
-		publicURL:       publicURL,
+		log:            log,
+		db:             db,
+		storer:         storer,
+		searchQueue:    searchQueue,
+		notifPub:       notifPub,
+		documentAccess: documentAccess,
+		publicURL:      publicURL,
 	}
 }
 
@@ -282,29 +273,14 @@ func (h *Handler) RetrieveOrganizationLogo(w http.ResponseWriter, r *http.Reques
 
 // TeardownOrganization releases everything an organization owns outside of
 // Postgres before the organization row itself is deleted. It runs while every
-// row still exists, since the deletion cascades them away: hooks lose the
-// state their external watchers are addressed by, and documents lose the ids
-// their search entries are filtered by.
+// row still exists, since the deletion cascades them away and documents lose
+// the ids their search entries are filtered by. Hooks outlive the
+// organization, so the hook manager tears them down later.
 func (h *Handler) TeardownOrganization(w http.ResponseWriter, r *http.Request) {
 	id, err := httpserver.ExtractParam(r, "organizationId")
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
-	}
-
-	hooks, err := h.db.FetchDocumentHooksByOrganizationID(r.Context(), id)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	inp := hook.NewInput(id, h.githubMan, h.webchangeClient)
-
-	for _, hk := range hooks {
-		if err = hk.Delete(r.Context(), inp); err != nil {
-			httpserver.RespondError(h.log, w, err)
-			return
-		}
 	}
 
 	tx, err := sqlutil.BeginTx[Tx](r.Context(), h.db)
@@ -541,10 +517,6 @@ type DBAgent interface {
 
 	// InsertDataSource inserts a data source into the database.
 	InsertDataSource(ctx context.Context, ds *datasource.DataSource) error
-
-	// FetchDocumentHooksByOrganizationID should return every hook of the
-	// organization.
-	FetchDocumentHooksByOrganizationID(ctx context.Context, organizationID string) ([]hook.Hook, error)
 
 	// DeleteSlackAppsByOrganizationID should remove the organization's slack
 	// apps together with the workspace tokens they hold.

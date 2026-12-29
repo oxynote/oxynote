@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util"
 import * as Sentry from "@sentry/node"
 import * as Y from "yjs"
 import { nanoid } from "nanoid"
@@ -6,7 +7,7 @@ import { Logger } from "@hocuspocus/extension-logger"
 import { isAxiosError } from "axios"
 // aliased because the extension above already claims the name Logger.
 import { LoggedError, type Logger as ServiceLogger } from "./logging.js"
-import type { CoreClient, Editor } from "./core.js"
+import type { BranchUpdate, CoreClient, Editor } from "./core.js"
 import { toAxiosHeaders, toHeaders } from "./headers.js"
 import { bestEffort, reported } from "./reporting.js"
 import { classifyChange, type Change } from "./transactions.js"
@@ -335,36 +336,99 @@ function withLoggedHookErrors<
 	return wrapped as T
 }
 
+// DocumentChange is one change to an open document.
+interface DocumentChange {
+	// system is whether the change came from core.
+	system: boolean
+	// editor is null for a change with no user behind it.
+	editor: Editor | null
+	parts: Change
+}
+
+// changeEditor returns who made a change arriving under the context.
+function changeEditor(
+	context: ConnectionContext | null | undefined,
+): Editor | null {
+	const userId = context?.session?.user.id ?? context?.userId
+	if (!userId) {
+		return null
+	}
+
+	// a socket edit is the user's own. Only a batch core sends for an
+	// agent carries an actor.
+	const actor = context?.session ? undefined : context?.actor
+
+	return {
+		userId,
+		kind: actor?.kind ?? "user",
+		clientId: actor?.clientId ?? null,
+	}
+}
+
+// addChange adds a change in place of an earlier equal one, so the list
+// stays short however long core cannot store the document.
+function addChange(
+	changes: DocumentChange[],
+	change: DocumentChange,
+): DocumentChange[] {
+	return [...changes.filter((c) => !isDeepStrictEqual(c, change)), change]
+}
+
+// creditChanges returns who a persist of the changes credits, oldest
+// change first. A change to comments alone credits nobody.
+function creditChanges(
+	changes: DocumentChange[],
+): Pick<BranchUpdate, "authors" | "editors" | "renamer" | "iconChanger"> {
+	const authors = new Set<string>()
+	const editors = new Map<string, Editor>()
+	let renamer: Editor | null = null
+	let iconChanger: Editor | null = null
+
+	for (const { editor, parts } of changes) {
+		if (!editor || !(parts.content || parts.title || parts.icon)) {
+			continue
+		}
+
+		// core records the last author as the one who last updated the
+		// document, so the latest author moves to the end.
+		authors.delete(editor.userId)
+		authors.add(editor.userId)
+
+		// one person's edits through two clients are credited apart.
+		if (parts.content) {
+			const key = `${editor.kind}:${editor.userId}:${editor.clientId ?? ""}`
+			editors.delete(key)
+			editors.set(key, editor)
+		}
+
+		if (parts.title) {
+			renamer = editor
+		}
+
+		if (parts.icon) {
+			iconChanger = editor
+		}
+	}
+
+	return {
+		authors: [...authors],
+		editors: [...editors.values()],
+		renamer,
+		iconChanger,
+	}
+}
+
 export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
-	// who changed the content, title or icon of each open document since
-	// its last persist. Held per hooks instance so nothing carries over between servers — or, in a
-	// test, between cases.
-	const documentAuthors = new Map<string, Set<string>>()
-
-	// who edited each open document since its last persist, with what
-	// they edited through. One person's edits through two clients stay
-	// apart, so each is credited on its own.
-	const documentEditors = new Map<string, Map<string, Editor>>()
-
-	// who changed each open document's title since its last persist,
-	// the newest of them.
-	const documentRenamers = new Map<string, Editor>()
-
-	// who changed each open document's icon since its last persist, the
-	// newest of them.
-	const documentIconChangers = new Map<string, Editor>()
+	// what happened to each open document since its last persist, oldest
+	// first. Held per hooks instance so nothing carries over between
+	// servers — or, in a test, between cases.
+	const pendingChanges = new Map<string, DocumentChange[]>()
 
 	// what each change to an open document touched, by the origin it
 	// arrived under. Hocuspocus gives every message it applies and every
 	// direct transaction an origin of its own, and hands it back to
 	// onChange.
 	const changesByOrigin = new WeakMap<object, Change>()
-
-	// whether every change to each open document since its last persist
-	// came from core. A document nobody has changed is absent, and a
-	// persist of one reads as an ordinary write: core's permission is
-	// only ever lent to changes seen arriving under it.
-	const documentSystemOnly = new Map<string, boolean>()
 
 	// the most recent persist of each document, settled or not. A flush
 	// awaits the one it triggered or found in flight, which is how a
@@ -413,62 +477,6 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 				branchSweep,
 			) > context.sweeps
 		)
-	}
-
-	// restoreWindow puts back what a failed persist drained, together with
-	// what changed since. The newest author, renamer and icon changer win,
-	// and one user's edit keeps the next persist an ordinary write.
-	function restoreWindow(
-		documentName: string,
-		failed: {
-			authors: string[]
-			editors: Map<string, Editor>
-			renamer: Editor | null
-			iconChanger: Editor | null
-			systemOnly: boolean | undefined
-		},
-	): void {
-		const authors = documentAuthors.get(documentName) ?? new Set()
-		documentAuthors.set(
-			documentName,
-			new Set([
-				...failed.authors.filter(
-					(id) => !authors.has(id),
-				),
-				...authors,
-			]),
-		)
-
-		documentEditors.set(
-			documentName,
-			new Map([
-				...failed.editors,
-				...(documentEditors.get(documentName) ?? []),
-			]),
-		)
-
-		if (failed.renamer && !documentRenamers.has(documentName)) {
-			documentRenamers.set(documentName, failed.renamer)
-		}
-
-		if (
-			failed.iconChanger &&
-			!documentIconChangers.has(documentName)
-		) {
-			documentIconChangers.set(
-				documentName,
-				failed.iconChanger,
-			)
-		}
-
-		if (failed.systemOnly !== undefined) {
-			documentSystemOnly.set(
-				documentName,
-				failed.systemOnly &&
-					(documentSystemOnly.get(documentName) ??
-						true),
-			)
-		}
 	}
 
 	return {
@@ -672,75 +680,27 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 			documentName: string
 			transactionOrigin?: unknown
 		}) {
-			documentSystemOnly.set(
+			const change: DocumentChange = {
+				system: isSystemContext(context),
+				editor: changeEditor(context),
+				// a change the listener did not see counts as an edit
+				// of the content.
+				parts: changesByOrigin.get(
+					transactionOrigin as object,
+				) ?? {
+					content: true,
+					title: false,
+					icon: false,
+				},
+			}
+
+			pendingChanges.set(
 				documentName,
-				(documentSystemOnly.get(documentName) ??
-					true) &&
-					isSystemContext(context),
+				addChange(
+					pendingChanges.get(documentName) ?? [],
+					change,
+				),
 			)
-
-			const userId =
-				context?.session?.user.id ?? context?.userId
-			if (!userId) {
-				return Promise.resolve()
-			}
-
-			// a change the listener did not see counts as an edit of
-			// the content. A change to comments alone makes nobody an
-			// author or an editor.
-			const change = changesByOrigin.get(
-				transactionOrigin as object,
-			) ?? {
-				content: true,
-				title: false,
-				icon: false,
-			}
-			if (!change.content && !change.title && !change.icon) {
-				return Promise.resolve()
-			}
-
-			let set = documentAuthors.get(documentName)
-			if (!set) {
-				set = new Set()
-				documentAuthors.set(documentName, set)
-			}
-
-			// core records the last author as the one who last updated
-			// the document, so the latest author moves to the end.
-			set.delete(userId)
-			set.add(userId)
-
-			// a socket edit is the user's own. Only a batch core sends
-			// for an agent carries an actor.
-			const actor = context?.session
-				? undefined
-				: context?.actor
-			const editor: Editor = {
-				userId,
-				kind: actor?.kind ?? "user",
-				clientId: actor?.clientId ?? null,
-			}
-
-			let editors = documentEditors.get(documentName)
-			if (!editors) {
-				editors = new Map()
-				documentEditors.set(documentName, editors)
-			}
-
-			if (change.content) {
-				editors.set(
-					`${editor.kind}:${userId}:${editor.clientId ?? ""}`,
-					editor,
-				)
-			}
-
-			if (change.title) {
-				documentRenamers.set(documentName, editor)
-			}
-
-			if (change.icon) {
-				documentIconChangers.set(documentName, editor)
-			}
 
 			return Promise.resolve()
 		},
@@ -829,46 +789,27 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 			document: ConnectedDocument
 			lastContext?: ConnectionContext | null
 		}) {
-			// each map below describes the window this persist
-			// closes, so it is drained before anything that can
-			// fail: a throw on the way to core must not leave one
-			// window's answer standing for the next.
-			const authors = Array.from(
-				documentAuthors.get(data.documentName) ?? [],
-			)
-			documentAuthors.delete(data.documentName)
-
-			const editors =
-				documentEditors.get(data.documentName) ??
-				new Map<string, Editor>()
-			documentEditors.delete(data.documentName)
-
-			const renamer =
-				documentRenamers.get(data.documentName) ?? null
-			documentRenamers.delete(data.documentName)
-
-			const iconChanger =
-				documentIconChangers.get(data.documentName) ??
-				null
-			documentIconChangers.delete(data.documentName)
+			// taken before anything that can fail: a throw on the way
+			// to core must not leave these changes standing for the
+			// next persist.
+			const changes =
+				pendingChanges.get(data.documentName) ?? []
+			pendingChanges.delete(data.documentName)
 
 			// nothing but core changed the document, so the persist
 			// carries core's own permission and a protected branch
-			// accepts it. One edit in the window is enough to make
-			// it an ordinary write. A window with no change at all,
-			// such as a core batch whose operations all failed, takes
-			// the permission of the connection that stores it.
-			const systemOnly = documentSystemOnly.get(
-				data.documentName,
-			)
+			// accepts it. One edit is enough to make it an ordinary
+			// write. A persist with no change at all, such as after a
+			// core batch whose operations all failed, takes the
+			// permission of the connection that stores it.
 			const system =
-				systemOnly ?? isSystemContext(data.lastContext)
-
-			documentSystemOnly.delete(data.documentName)
+				changes.length > 0
+					? changes.every((c) => c.system)
+					: isSystemContext(data.lastContext)
 
 			const persist = (async () => {
 				// the document is read before the first await, in the
-				// step that drained the maps above. A change that lands
+				// step that took the changes above. A change that lands
 				// while the branch resolves goes to the next persist,
 				// together with who made it.
 				const update = {
@@ -880,10 +821,7 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 						data.document,
 						"content",
 					) as unknown,
-					authors,
-					editors: Array.from(editors.values()),
-					renamer,
-					iconChanger,
+					...creditChanges(changes),
 					rawContent: encodeState(data.document),
 					system,
 				}
@@ -945,13 +883,17 @@ export function createDocumentHooks({ auth, core }: DocumentHookDeps) {
 					unsavedDocuments.add(data.documentName)
 
 					// the next persist carries these changes too.
-					restoreWindow(data.documentName, {
-						authors,
-						editors,
-						renamer,
-						iconChanger,
-						systemOnly,
-					})
+					const newer =
+						pendingChanges.get(
+							data.documentName,
+						) ?? []
+					pendingChanges.set(
+						data.documentName,
+						newer.reduce(
+							addChange,
+							changes,
+						),
+					)
 				}
 
 				data.document.broadcastStateless(

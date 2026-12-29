@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/edit"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/markup"
 	"github.com/oxynote/oxynote/server/core/internal/document"
@@ -137,12 +136,8 @@ func (ib insertBlocks) Validate() error {
 
 // Summary describes the insertion the model wants to make.
 func (ib insertBlocks) Summary(inp DescribeInput) (ActionSummary, error) {
-	doc, err := inp.FetchBranch(ib.DocumentID, ib.BranchID)
+	doc, err := inp.FetchWritableBranch(ib.DocumentID, ib.BranchID)
 	if err != nil {
-		return ActionSummary{}, fmt.Errorf("fetching document: %w", err)
-	}
-
-	if err = inp.AllowsDocumentRole(doc.ID, access.RoleEditor); err != nil {
 		return ActionSummary{}, err
 	}
 
@@ -283,12 +278,8 @@ func (rb replaceBlocks) Validate() error {
 
 // Summary describes the replacement the model wants to make.
 func (rb replaceBlocks) Summary(inp DescribeInput) (ActionSummary, error) {
-	doc, err := inp.FetchBranch(rb.DocumentID, rb.BranchID)
+	doc, err := inp.FetchWritableBranch(rb.DocumentID, rb.BranchID)
 	if err != nil {
-		return ActionSummary{}, fmt.Errorf("fetching document: %w", err)
-	}
-
-	if err = inp.AllowsDocumentRole(doc.ID, access.RoleEditor); err != nil {
 		return ActionSummary{}, err
 	}
 
@@ -443,12 +434,8 @@ func (db deleteBlock) Validate() error {
 
 // Summary describes the deletion the model wants to make.
 func (db deleteBlock) Summary(inp DescribeInput) (ActionSummary, error) {
-	doc, err := inp.FetchBranch(db.DocumentID, db.BranchID)
+	doc, err := inp.FetchWritableBranch(db.DocumentID, db.BranchID)
 	if err != nil {
-		return ActionSummary{}, fmt.Errorf("fetching document: %w", err)
-	}
-
-	if err = inp.AllowsDocumentRole(doc.ID, access.RoleEditor); err != nil {
 		return ActionSummary{}, err
 	}
 
@@ -568,12 +555,8 @@ func (mb moveBlock) Validate() error {
 
 // Summary describes the move the model wants to make.
 func (mb moveBlock) Summary(inp DescribeInput) (ActionSummary, error) {
-	doc, err := inp.FetchBranch(mb.DocumentID, mb.BranchID)
+	doc, err := inp.FetchWritableBranch(mb.DocumentID, mb.BranchID)
 	if err != nil {
-		return ActionSummary{}, fmt.Errorf("fetching document: %w", err)
-	}
-
-	if err = inp.AllowsDocumentRole(doc.ID, access.RoleEditor); err != nil {
 		return ActionSummary{}, err
 	}
 

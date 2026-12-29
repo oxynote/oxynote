@@ -202,6 +202,10 @@ type DocumentAccessInput interface {
 	// together with everything below it.
 	AllowsDocumentDeleting(documentID xid.ID) error
 
+	// FetchWritableBranch should return the document on the branch branchID
+	// names, and refuse a user who is not an editor or a protected branch.
+	FetchWritableBranch(documentID, branchID xid.ID) (*document.Document, error)
+
 	// AllowsBranchWriting should check that the document's branch takes
 	// writes.
 	AllowsBranchWriting(doc *document.Document) error

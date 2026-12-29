@@ -118,6 +118,37 @@ func Test_agent_FetchBranchReviewers(t *testing.T) {
 	assert.ElementsMatch(t, reviewers, res)
 }
 
+func Test_agent_fetchBranchReviewers(t *testing.T) {
+	t.Parallel()
+
+	db := prepTempDB(t)
+	r := prepBranchReviewers(t, db, 1, nil)[0]
+
+	tx, err := db.sql.BeginTxx(t.Context(), nil)
+	require.NoError(t, err)
+
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	_, err = tx.Exec("DELETE FROM branch_reviewers WHERE fk_branch_id = $1", r.BranchID)
+	require.NoError(t, err)
+
+	// success - reads through the given queryer
+	res, err := db.fetchBranchReviewers(t.Context(), tx, r.BranchID, r.OrganizationID)
+	require.NoError(t, err)
+	assert.Empty(t, res)
+
+	res, err = db.fetchBranchReviewers(t.Context(), db.sql, r.BranchID, r.OrganizationID)
+	require.NoError(t, err)
+	assert.Equal(t, []document.BranchReviewer{r}, res)
+
+	// error
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err = db.fetchBranchReviewers(ctx, tx, r.BranchID, r.OrganizationID)
+	require.Error(t, err)
+}
+
 func Test_agent_RequestBranchReviewer(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
@@ -863,7 +894,9 @@ func Test_agent_promoteBranchApprovals(t *testing.T) {
 				ag = c.Agent
 			}
 
-			err := ag.promoteBranchApprovals(ctx, c.FromBranchID, c.ToBranchID, c.OrganizationID)
+			err := sqlutil.WrapTx(t.Context(), ag.sql, func(tx *sqlx.Tx) error {
+				return ag.promoteBranchApprovals(ctx, tx, c.FromBranchID, c.ToBranchID, c.OrganizationID)
+			})
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {

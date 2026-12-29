@@ -14,7 +14,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document/hook/processor"
 	"github.com/oxynote/oxynote/server/core/internal/notification"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
-	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
 	"github.com/stretchr/testify/assert"
@@ -35,8 +34,7 @@ func stubStoredHook(db *DBMock, hk hook.Hook, fetchErr error) *DBMock {
 	return db
 }
 
-// _agentActor is an MCP client acting for u1, so a test tells the actor's
-// own entry apart from the history entry credited to its user.
+// _agentActor is an MCP client acting for u1.
 var _agentActor = document.MCPActor("u1", "client-1")
 
 func Test_Manager_CreateHook(t *testing.T) {
@@ -54,15 +52,10 @@ func Test_Manager_CreateHook(t *testing.T) {
 		Protected   bool
 		FlushErr    error
 		FetchErr    error
-		BeginErr    error
-		Tx          *TxMock
+		InsertErr   error
 		Flushes     int
 		Fetches     int
-		Begins      int
 		Inserts     int
-		Records     int
-		Commits     int
-		Rollbacks   int
 		Watchers    []string
 		// Triggered is whether the new hook has triggered already.
 		Triggered    bool
@@ -74,7 +67,6 @@ func Test_Manager_CreateHook(t *testing.T) {
 			Type:     hook.TypeScheduledReminder,
 			Settings: processor.Settings(`{}`),
 			FlushErr: assert.AnError,
-			Tx:       &TxMock{},
 			Flushes:  1,
 			Err:      assert.AnError,
 		},
@@ -82,7 +74,6 @@ func Test_Manager_CreateHook(t *testing.T) {
 			Type:     hook.TypeScheduledReminder,
 			Settings: processor.Settings(`{}`),
 			FetchErr: sql.ErrNoRows,
-			Tx:       &TxMock{},
 			Flushes:  1,
 			Fetches:  1,
 			Err:      sql.ErrNoRows,
@@ -91,7 +82,6 @@ func Test_Manager_CreateHook(t *testing.T) {
 			Type:      hook.TypeScheduledReminder,
 			Settings:  processor.Settings(`{}`),
 			Protected: true,
-			Tx:        &TxMock{},
 			Flushes:   1,
 			Fetches:   1,
 			Err:       document.ErrBranchProtected,
@@ -100,7 +90,6 @@ func Test_Manager_CreateHook(t *testing.T) {
 			Type:     hook.TypeScheduledReminder,
 			BlockID:  null.StringFrom("nope"),
 			Settings: processor.Settings(`{}`),
-			Tx:       &TxMock{},
 			Flushes:  1,
 			Fetches:  1,
 			Err:      hook.ErrBlockNotFound,
@@ -108,7 +97,6 @@ func Test_Manager_CreateHook(t *testing.T) {
 		"Unknown type is refused": {
 			Type:     "bogus",
 			Settings: processor.Settings(`{}`),
-			Tx:       &TxMock{},
 			Flushes:  1,
 			Fetches:  1,
 			Err:      hook.ErrInvalidType,
@@ -116,7 +104,6 @@ func Test_Manager_CreateHook(t *testing.T) {
 		"Hook that cannot check its target is refused": {
 			Type:     hook.TypeURLWatcher,
 			Settings: processor.Settings(`{"url":"https://example.com"}`),
-			Tx:       &TxMock{},
 			Flushes:  1,
 			Fetches:  1,
 			Err:      errutil.New(http.StatusUnprocessableEntity, "document_hook.unconfigured", "the integration the hook needs is not configured"),
@@ -125,103 +112,37 @@ func Test_Manager_CreateHook(t *testing.T) {
 			Type:        hook.TypeURLWatcher,
 			Settings:    processor.Settings(`{"url":"https://example.com"}`),
 			Unreachable: true,
-			Tx:          &TxMock{},
 			Flushes:     1,
 			Fetches:     1,
 			Err:         hook.ErrUpstreamUnavailable,
 		},
-		"Error returned by db.BeginTx": {
-			Type:     hook.TypeURLWatcher,
-			Settings: processor.Settings(`{"url":"https://example.com"}`),
-			CD:       true,
-			BeginErr: assert.AnError,
-			Tx:       &TxMock{},
-			Flushes:  1,
-			Fetches:  1,
-			Begins:   1,
-			Watchers: []string{"w-new"},
-			Err:      assert.AnError,
-		},
-		"Error returned by tx.RecordDocumentBranchHistoryEntry": {
-			Type:     hook.TypeURLWatcher,
-			Settings: processor.Settings(`{"url":"https://example.com"}`),
-			CD:       true,
-			Tx: &TxMock{
-				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) (xid.ID, error) {
-					return xid.ID{}, assert.AnError
-				},
-			},
-			Flushes:   1,
-			Fetches:   1,
-			Begins:    1,
-			Inserts:   1,
-			Records:   1,
-			Watchers:  []string{"w-new"},
-			Rollbacks: 1,
-			Err:       assert.AnError,
-		},
-		"Error returned by tx.Commit": {
-			Type:     hook.TypeURLWatcher,
-			Settings: processor.Settings(`{"url":"https://example.com"}`),
-			CD:       true,
-			Tx: &TxMock{
-				CommitFunc: func() error {
-					return assert.AnError
-				},
-			},
-			Flushes:   1,
-			Fetches:   1,
-			Begins:    1,
-			Inserts:   1,
-			Records:   1,
-			Commits:   1,
-			Watchers:  []string{"w-new"},
-			Rollbacks: 1,
-			Err:       assert.AnError,
-		},
 		// the hook was not stored, so the watcher it created is torn down.
-		"Error returned by tx.InsertDocumentHook": {
-			Type:     hook.TypeURLWatcher,
-			Settings: processor.Settings(`{"url":"https://example.com"}`),
-			CD:       true,
-			Tx: &TxMock{
-				InsertDocumentHookFunc: func(context.Context, document.Actor, hook.Hook, any) error {
-					return assert.AnError
-				},
-			},
+		"Error returned by db.InsertDocumentHook": {
+			Type:      hook.TypeURLWatcher,
+			Settings:  processor.Settings(`{"url":"https://example.com"}`),
+			CD:        true,
+			InsertErr: assert.AnError,
 			Flushes:   1,
 			Fetches:   1,
-			Begins:    1,
 			Inserts:   1,
 			Watchers:  []string{"w-new"},
-			Rollbacks: 1,
 			Err:       assert.AnError,
 		},
 		"Successful creation": {
-			Type:      hook.TypeURLWatcher,
-			BlockID:   null.StringFrom("b1"),
-			Settings:  processor.Settings(`{"url":"https://example.com"}`),
-			CD:        true,
-			Tx:        &TxMock{},
-			Flushes:   1,
-			Fetches:   1,
-			Begins:    1,
-			Inserts:   1,
-			Records:   1,
-			Commits:   1,
-			Rollbacks: 1,
+			Type:     hook.TypeURLWatcher,
+			BlockID:  null.StringFrom("b1"),
+			Settings: processor.Settings(`{"url":"https://example.com"}`),
+			CD:       true,
+			Flushes:  1,
+			Fetches:  1,
+			Inserts:  1,
 		},
 		"Reminder with a past date triggers right away": {
 			Type:         hook.TypeScheduledReminder,
 			Settings:     processor.Settings(`{"schedule":"2020-01-01T00:00:00Z"}`),
-			Tx:           &TxMock{},
 			Flushes:      1,
 			Fetches:      1,
-			Begins:       1,
 			Inserts:      1,
-			Records:      1,
-			Commits:      1,
-			Rollbacks:    1,
 			Triggered:    true,
 			MaintFetches: 1,
 			Published:    []notification.Code{notification.NotificationDocumentHookTriggered},
@@ -252,7 +173,9 @@ func Test_Manager_CreateHook(t *testing.T) {
 			doc.Protected = c.Protected
 
 			dbm := &DBMock{
-				BeginTxFunc: testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr),
+				InsertDocumentHookFunc: func(context.Context, document.Actor, hook.Hook, any) error {
+					return c.InsertErr
+				},
 				FetchDocumentBranchFunc: func(context.Context, xid.ID, xid.ID, string) (*document.Document, error) {
 					return doc, c.FetchErr
 				},
@@ -285,11 +208,7 @@ func Test_Manager_CreateHook(t *testing.T) {
 
 			assert.Len(t, man.flusher.(*FlusherMock).FlushCalls(), c.Flushes)
 			assert.Len(t, dbm.FetchDocumentBranchCalls(), c.Fetches)
-			assert.Len(t, dbm.BeginTxCalls(), c.Begins)
-			require.Len(t, c.Tx.InsertDocumentHookCalls(), c.Inserts)
-			assert.Len(t, c.Tx.RecordDocumentBranchHistoryEntryCalls(), c.Records)
-			assert.Len(t, c.Tx.CommitCalls(), c.Commits)
-			assert.Len(t, c.Tx.RollbackCalls(), c.Rollbacks)
+			require.Len(t, dbm.InsertDocumentHookCalls(), c.Inserts)
 			assert.Len(t, dbm.FetchDocumentMaintainersCalls(), c.MaintFetches)
 			assert.Equal(t, c.Published, pub.codes)
 
@@ -305,9 +224,9 @@ func Test_Manager_CreateHook(t *testing.T) {
 			}
 
 			assert.Equal(t, []hook.Hook{*hk}, changes)
-			assert.Equal(t, *hk, c.Tx.InsertDocumentHookCalls()[0].Hk)
-			assert.Equal(t, _agentActor, c.Tx.InsertDocumentHookCalls()[0].Actor)
-			assert.Nil(t, c.Tx.InsertDocumentHookCalls()[0].Summary)
+			assert.Equal(t, *hk, dbm.InsertDocumentHookCalls()[0].Hk)
+			assert.Equal(t, _agentActor, dbm.InsertDocumentHookCalls()[0].Actor)
+			assert.Nil(t, dbm.InsertDocumentHookCalls()[0].Summary)
 			assert.Equal(t, c.Triggered, hk.Triggered)
 			assert.Equal(t, null.ValueFrom(documentID), hk.DocumentID)
 			assert.Equal(t, null.ValueFrom(branchID), hk.BranchID)
@@ -326,10 +245,6 @@ func Test_Manager_CreateHook(t *testing.T) {
 			require.Len(t, flushes, 1)
 			assert.Equal(t, documentID, flushes[0].DocumentID)
 			assert.Equal(t, branchID, flushes[0].BranchID)
-
-			rr := c.Tx.RecordDocumentBranchHistoryEntryCalls()
-			require.Len(t, rr, 1)
-			assert.Equal(t, null.StringFrom("u1"), rr[0].By)
 		})
 	}
 }
@@ -352,17 +267,10 @@ func Test_Manager_UpdateHook(t *testing.T) {
 		Settings  processor.Settings
 		FetchErr  error
 		FlushErr  error
-		BeginErr  error
 		UpdateErr error
-		RecordErr error
-		CommitErr error
 		Fetches   int
 		Flushes   int
-		Begins    int
 		Updates   int
-		Records   int
-		Commits   int
-		Rollbacks int
 		Watchers  []string
 		// Triggered is whether the saved hook has triggered already.
 		Triggered    bool
@@ -407,80 +315,33 @@ func Test_Manager_UpdateHook(t *testing.T) {
 			Flushes:     1,
 			Err:         hook.ErrUpstreamUnavailable,
 		},
-		"Error returned by db.BeginTx tears down the setup": {
-			Settings: settings,
-			BeginErr: assert.AnError,
-			Fetches:  1,
-			Flushes:  1,
-			Begins:   1,
-			Watchers: []string{"w-new"},
-			Err:      assert.AnError,
-		},
-		"Error returned by tx.UpdateDocumentHook tears down the setup": {
+		"Error returned by db.UpdateDocumentHook tears down the setup": {
 			Settings:  settings,
 			UpdateErr: assert.AnError,
 			Fetches:   1,
 			Flushes:   1,
-			Begins:    1,
 			Updates:   1,
 			Watchers:  []string{"w-new"},
-			Rollbacks: 1,
 			Err:       assert.AnError,
 		},
-		"Error returned by tx.RecordDocumentBranchHistoryEntry tears down the setup": {
-			Settings:  settings,
-			RecordErr: assert.AnError,
-			Fetches:   1,
-			Flushes:   1,
-			Begins:    1,
-			Updates:   1,
-			Records:   1,
-			Watchers:  []string{"w-new"},
-			Rollbacks: 1,
-			Err:       assert.AnError,
-		},
-		"Error returned by tx.Commit tears down the setup": {
-			Settings:  settings,
-			CommitErr: assert.AnError,
-			Fetches:   1,
-			Flushes:   1,
-			Begins:    1,
-			Updates:   1,
-			Records:   1,
-			Commits:   1,
-			Watchers:  []string{"w-new"},
-			Rollbacks: 1,
-			Err:       assert.AnError,
-		},
-		"Hook without a branch has no history": {
+		"Hook without a branch is not flushed": {
 			Settings:   settings,
 			Branchless: true,
 			Fetches:    1,
-			Begins:     1,
 			Updates:    1,
-			Commits:    1,
-			Rollbacks:  1,
 		},
 		"Successful update": {
-			Settings:  settings,
-			Fetches:   1,
-			Flushes:   1,
-			Begins:    1,
-			Updates:   1,
-			Records:   1,
-			Commits:   1,
-			Rollbacks: 1,
+			Settings: settings,
+			Fetches:  1,
+			Flushes:  1,
+			Updates:  1,
 		},
 		"Reminder moved to a past date triggers right away": {
 			Settings:     processor.Settings(`{"schedule":"2020-01-01T00:00:00Z"}`),
 			Reminder:     true,
 			Fetches:      1,
 			Flushes:      1,
-			Begins:       1,
 			Updates:      1,
-			Records:      1,
-			Commits:      1,
-			Rollbacks:    1,
 			Triggered:    true,
 			MaintFetches: 1,
 			Published:    []notification.Code{notification.NotificationDocumentHookTriggered},
@@ -505,25 +366,15 @@ func Test_Manager_UpdateHook(t *testing.T) {
 				stored.BranchID = null.Value[xid.ID]{}
 			}
 
-			tx := &TxMock{
-				UpdateDocumentHookFunc: func(context.Context, document.Actor, hook.Hook, hook.Hook, any) error {
-					return c.UpdateErr
-				},
-				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) (xid.ID, error) {
-					return xid.ID{}, c.RecordErr
-				},
-				CommitFunc: func() error {
-					return c.CommitErr
-				},
-			}
-
 			cd, wc := newFakeChangeDetection(t)
 			if c.Unreachable {
 				wc = webchange.NewClient("http://127.0.0.1:1", "key")
 			}
 
 			dbm := stubStoredHook(&DBMock{
-				BeginTxFunc: testutil.StubBeginTx[sqlutil.Tx](tx, c.BeginErr),
+				UpdateDocumentHookFunc: func(context.Context, document.Actor, hook.Hook, hook.Hook, any) error {
+					return c.UpdateErr
+				},
 				FetchDocumentMaintainersFunc: func(context.Context, xid.ID, string) ([]string, error) {
 					return []string{"user-1"}, nil
 				},
@@ -567,23 +418,10 @@ func Test_Manager_UpdateHook(t *testing.T) {
 
 			assert.Len(t, dbm.FetchDocumentHookCalls(), c.Fetches)
 			assert.Len(t, man.flusher.(*FlusherMock).FlushCalls(), c.Flushes)
-			assert.Len(t, dbm.BeginTxCalls(), c.Begins)
-			assert.Len(t, tx.UpdateDocumentHookCalls(), c.Updates)
-			assert.Len(t, tx.CommitCalls(), c.Commits)
-			assert.Len(t, tx.RollbackCalls(), c.Rollbacks)
+			assert.Len(t, dbm.UpdateDocumentHookCalls(), c.Updates)
 			assert.Len(t, dbm.FetchDocumentMaintainersCalls(), c.MaintFetches)
 			assert.Equal(t, c.Published, pub.codes)
 			assert.Equal(t, c.Watchers, cd.deletedWatchers())
-
-			rr := tx.RecordDocumentBranchHistoryEntryCalls()
-			require.Len(t, rr, c.Records)
-
-			for _, r := range rr {
-				assert.Equal(t, branchID, r.BranchID)
-				assert.Equal(t, "org-1", r.OrganizationID)
-				assert.Equal(t, null.StringFrom("u1"), r.By)
-				assert.False(t, r.Boundary)
-			}
 
 			if err != nil {
 				assert.Nil(t, hk)
@@ -597,10 +435,10 @@ func Test_Manager_UpdateHook(t *testing.T) {
 			assert.Equal(t, stored.ID, ll[0].ID)
 			assert.Equal(t, "org-1", ll[0].OrganizationID)
 
-			assert.Equal(t, *hk, tx.UpdateDocumentHookCalls()[0].After)
-			assert.Equal(t, stored.Settings, tx.UpdateDocumentHookCalls()[0].Before.Settings)
-			assert.Equal(t, _agentActor, tx.UpdateDocumentHookCalls()[0].Actor)
-			assert.Nil(t, tx.UpdateDocumentHookCalls()[0].Summary)
+			assert.Equal(t, *hk, dbm.UpdateDocumentHookCalls()[0].After)
+			assert.Equal(t, stored.Settings, dbm.UpdateDocumentHookCalls()[0].Before.Settings)
+			assert.Equal(t, _agentActor, dbm.UpdateDocumentHookCalls()[0].Actor)
+			assert.Nil(t, dbm.UpdateDocumentHookCalls()[0].Summary)
 			assert.Equal(t, c.Triggered, hk.Triggered)
 			assert.Equal(t, c.Settings, hk.Settings)
 			assert.True(t, hk.State.Valid)
@@ -628,18 +466,11 @@ func Test_Manager_DeleteHook(t *testing.T) {
 		FetchErr       error
 		BranchFetchErr error
 		FlushErr       error
-		BeginErr       error
 		DelErr         error
-		RecordErr      error
-		CommitErr      error
 		Fetches        int
 		BranchFetches  int
 		Flushes        int
-		Begins         int
 		Deletes        int
-		Records        int
-		Commits        int
-		Rollbacks      int
 		Err            error
 	}{
 		"Hook another write holds": {
@@ -718,18 +549,7 @@ func Test_Manager_DeleteHook(t *testing.T) {
 			Flushes:       1,
 			Err:           assert.AnError,
 		},
-		"Error returned by db.BeginTx": {
-			Hook: func(t *testing.T) hook.Hook {
-				return stubHook(t, branchID, time.Now().Add(time.Hour))
-			},
-			BeginErr:      assert.AnError,
-			Fetches:       1,
-			BranchFetches: 1,
-			Flushes:       1,
-			Begins:        1,
-			Err:           assert.AnError,
-		},
-		"Error returned by tx.DeleteDocumentHook": {
+		"Error returned by db.DeleteDocumentHook": {
 			Hook: func(t *testing.T) hook.Hook {
 				return stubHook(t, branchID, time.Now().Add(time.Hour))
 			},
@@ -737,38 +557,7 @@ func Test_Manager_DeleteHook(t *testing.T) {
 			Fetches:       1,
 			BranchFetches: 1,
 			Flushes:       1,
-			Begins:        1,
 			Deletes:       1,
-			Rollbacks:     1,
-			Err:           assert.AnError,
-		},
-		"Error returned by tx.RecordDocumentBranchHistoryEntry": {
-			Hook: func(t *testing.T) hook.Hook {
-				return stubHook(t, branchID, time.Now().Add(time.Hour))
-			},
-			RecordErr:     assert.AnError,
-			Fetches:       1,
-			BranchFetches: 1,
-			Flushes:       1,
-			Begins:        1,
-			Deletes:       1,
-			Records:       1,
-			Rollbacks:     1,
-			Err:           assert.AnError,
-		},
-		"Error returned by tx.Commit": {
-			Hook: func(t *testing.T) hook.Hook {
-				return stubHook(t, branchID, time.Now().Add(time.Hour))
-			},
-			CommitErr:     assert.AnError,
-			Fetches:       1,
-			BranchFetches: 1,
-			Flushes:       1,
-			Begins:        1,
-			Deletes:       1,
-			Records:       1,
-			Commits:       1,
-			Rollbacks:     1,
 			Err:           assert.AnError,
 		},
 		"Hook never set up is deleted": {
@@ -781,24 +570,17 @@ func Test_Manager_DeleteHook(t *testing.T) {
 			Fetches:       1,
 			BranchFetches: 1,
 			Flushes:       1,
-			Begins:        1,
 			Deletes:       1,
-			Records:       1,
-			Commits:       1,
-			Rollbacks:     1,
 		},
-		"Hook without a branch has no history": {
+		"Hook without a branch is not flushed": {
 			Hook: func(t *testing.T) hook.Hook {
 				hk := stubHook(t, branchID, time.Now().Add(time.Hour))
 				hk.BranchID = null.Value[xid.ID]{}
 
 				return hk
 			},
-			Fetches:   1,
-			Begins:    1,
-			Deletes:   1,
-			Commits:   1,
-			Rollbacks: 1,
+			Fetches: 1,
+			Deletes: 1,
 		},
 		"Successful deletion": {
 			Hook: func(t *testing.T) hook.Hook {
@@ -807,11 +589,7 @@ func Test_Manager_DeleteHook(t *testing.T) {
 			Fetches:       1,
 			BranchFetches: 1,
 			Flushes:       1,
-			Begins:        1,
 			Deletes:       1,
-			Records:       1,
-			Commits:       1,
-			Rollbacks:     1,
 		},
 	}
 
@@ -821,18 +599,6 @@ func Test_Manager_DeleteHook(t *testing.T) {
 
 			hk := c.Hook(t)
 
-			tx := &TxMock{
-				DeleteDocumentHookFunc: func(context.Context, document.Actor, hook.Hook) error {
-					return c.DelErr
-				},
-				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) (xid.ID, error) {
-					return xid.ID{}, c.RecordErr
-				},
-				CommitFunc: func() error {
-					return c.CommitErr
-				},
-			}
-
 			var wc *webchange.Client
 
 			if c.CDURL != "" {
@@ -840,7 +606,9 @@ func Test_Manager_DeleteHook(t *testing.T) {
 			}
 
 			dbm := stubStoredHook(&DBMock{
-				BeginTxFunc: testutil.StubBeginTx[sqlutil.Tx](tx, c.BeginErr),
+				DeleteDocumentHookFunc: func(context.Context, document.Actor, hook.Hook) error {
+					return c.DelErr
+				},
 				FetchDocumentByBranchIDFunc: func(context.Context, xid.ID, string) (*document.Document, error) {
 					return &document.Document{Protected: c.Protected}, c.BranchFetchErr
 				},
@@ -889,13 +657,9 @@ func Test_Manager_DeleteHook(t *testing.T) {
 			assert.Len(t, dbm.FetchDocumentHookCalls(), c.Fetches)
 			assert.Len(t, dbm.FetchDocumentByBranchIDCalls(), c.BranchFetches)
 			assert.Len(t, man.flusher.(*FlusherMock).FlushCalls(), c.Flushes)
-			assert.Len(t, dbm.BeginTxCalls(), c.Begins)
 
-			ff := tx.DeleteDocumentHookCalls()
+			ff := dbm.DeleteDocumentHookCalls()
 			require.Len(t, ff, c.Deletes)
-			assert.Len(t, tx.RecordDocumentBranchHistoryEntryCalls(), c.Records)
-			assert.Len(t, tx.CommitCalls(), c.Commits)
-			assert.Len(t, tx.RollbackCalls(), c.Rollbacks)
 
 			if err != nil {
 				assert.Empty(t, changes)
@@ -911,10 +675,6 @@ func Test_Manager_DeleteHook(t *testing.T) {
 				flushes := man.flusher.(*FlusherMock).FlushCalls()
 				require.Len(t, flushes, 1)
 				assert.Equal(t, hk.BranchID.V, flushes[0].BranchID)
-
-				rr := tx.RecordDocumentBranchHistoryEntryCalls()
-				require.Len(t, rr, 1)
-				assert.Equal(t, null.StringFrom("u1"), rr[0].By)
 			}
 		})
 	}
@@ -1096,7 +856,6 @@ func Test_Manager_ResetHook(t *testing.T) {
 			testutil.AssertEqualError(t, c.Err, err)
 
 			assert.Len(t, db.FetchDocumentHookCalls(), c.Fetches)
-			assert.Empty(t, db.BeginTxCalls())
 
 			ff := db.UpdateDocumentHookCalls()
 			require.Len(t, ff, c.Updates)

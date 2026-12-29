@@ -17,7 +17,7 @@ import (
 // stubTagInput answers the tag tree and the test tag, and accepts every
 // tag write.
 func stubTagInput() *InputMock {
-	return &InputMock{
+	inp := &InputMock{
 		FetchTagTreeFunc: func() (tag.Summaries, error) {
 			return stubTagTree(), nil
 		},
@@ -35,6 +35,10 @@ func stubTagInput() *InputMock {
 		OrganizationIDFunc: func() string { return "org" },
 		UserIDFunc:         func() string { return "user" },
 	}
+
+	inp.FetchWritableBranchFunc = inp.FetchBranchFunc
+
+	return inp
 }
 
 func Test_listTags_Info(t *testing.T) {
@@ -723,14 +727,9 @@ func Test_setTagAssignment_Summary(t *testing.T) {
 		Result  ActionSummary
 		Err     error
 	}{
-		"Error returned by Input.AllowsDocumentRole": {
-			Input: refuseEditor(stubTagInput()),
-			Tool:  tool(_stubBranchID, true),
-			Err:   assert.AnError,
-		},
-		"Error returned by Input.FetchBranch": {
+		"Error returned by Input.FetchWritableBranch": {
 			Input: &InputMock{
-				FetchBranchFunc: func(xid.ID, xid.ID) (*document.Document, error) { return nil, assert.AnError },
+				FetchWritableBranchFunc: func(xid.ID, xid.ID) (*document.Document, error) { return nil, assert.AnError },
 			},
 			Tool: tool(_unknownBranchID, true),
 			Err:  assert.AnError,
@@ -777,7 +776,7 @@ func Test_setTagAssignment_Summary(t *testing.T) {
 			got, err := c.Tool.Summary(c.Input)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			assert.Len(t, c.Input.FetchBranchCalls(), 1)
+			assert.Len(t, c.Input.FetchWritableBranchCalls(), 1)
 			assert.Len(t, c.Input.FetchTagCalls(), c.Fetches)
 
 			if err != nil {

@@ -99,6 +99,25 @@ func prepBranchlessHook(t *testing.T, db *DB) hook.Hook {
 	})[0]
 }
 
+// assertHookHistory checks that the branch has one ordinary history entry,
+// credited to the actor's user and holding hooks with exactly the settings.
+func assertHookHistory(t *testing.T, db *DB, branchID xid.ID, actor document.Actor, exp []processor.Settings) {
+	t.Helper()
+
+	assert.Equal(t, 1, countHistoryEntries(t, db, branchID))
+
+	entry, err := db.fetchNewestDocumentBranchHistoryEntry(t.Context(), db.sql, branchID)
+	require.NoError(t, err)
+	require.NotNil(t, entry)
+	assert.False(t, entry.Boundary)
+	assert.Equal(t, actor.UserID, entry.LastUpdatedBy)
+	require.Len(t, entry.Hooks, len(exp))
+
+	for i, st := range exp {
+		assert.JSONEq(t, string(st), string(entry.Hooks[i].Settings))
+	}
+}
+
 func Test_agent_InsertDocumentHook(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
@@ -153,6 +172,7 @@ func Test_agent_InsertDocumentHook(t *testing.T) {
 			// the new hook is on the branch of an existing one.
 			hk := prepDocumentHooks(t, db, 1, nil)[0]
 			hk.ID, hk.CrossBranchID = xid.New(), xid.New()
+			hk.BlockID = null.String{}
 			hk.Triggered = c.Triggered
 
 			err := db.InsertDocumentHook(ctx, c.Actor, hk, c.Summary)
@@ -163,6 +183,7 @@ func Test_agent_InsertDocumentHook(t *testing.T) {
 			if err != nil {
 				testutil.AssertEqualError(t, sql.ErrNoRows, ferr)
 				assertRecorded(t, db, hk.OrganizationID.String, hk.DocumentID.V)
+				assert.Zero(t, countHistoryEntries(t, db, hk.BranchID.V))
 
 				return
 			}
@@ -176,6 +197,7 @@ func Test_agent_InsertDocumentHook(t *testing.T) {
 			}
 
 			assertRecorded(t, db, hk.OrganizationID.String, hk.DocumentID.V, entries...)
+			assertHookHistory(t, db, hk.BranchID.V, c.Actor, []processor.Settings{hk.Settings})
 		})
 	}
 }
@@ -261,6 +283,40 @@ func Test_agent_CopyDocumentHooks(t *testing.T) {
 			assertRecorded(t, db, target.OrganizationID, target.ID)
 		})
 	}
+}
+
+func Test_agent_copyDocumentHooks(t *testing.T) {
+	t.Parallel()
+
+	db := prepTempDB(t)
+	hk := prepDocumentHooks(t, db, 1, nil)[0]
+	orgID := hk.OrganizationID.String
+	target := prepDocuments(t, db, 1, func(_ int, doc *document.Document) {
+		doc.OrganizationID = orgID
+	})[0]
+
+	tx, err := db.sql.BeginTxx(t.Context(), nil)
+	require.NoError(t, err)
+
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	// success - the copy exists only in the transaction
+	require.NoError(t, db.copyDocumentHooks(t.Context(), tx, hk.BranchID.V, target.BranchID, target.ID, orgID, nil))
+
+	res, err := db.fetchDocumentHooksByBranchID(t.Context(), tx, target.BranchID, orgID)
+	require.NoError(t, err)
+	require.Len(t, res, 1)
+	assert.Equal(t, hk.BlockID, res[0].BlockID)
+
+	res, err = db.FetchDocumentHooksByBranchID(t.Context(), target.BranchID, orgID)
+	require.NoError(t, err)
+	assert.Empty(t, res)
+
+	// error
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	require.Error(t, db.copyDocumentHooks(ctx, tx, hk.BranchID.V, target.BranchID, target.ID, orgID, nil))
 }
 
 func Test_agent_insertDocumentHook(t *testing.T) {
@@ -473,7 +529,10 @@ func Test_agent_UpdateDocumentHook(t *testing.T) {
 		Summary          any
 		// Types are the types of the entries written, in order.
 		Types []activity.Type
-		Err   error
+		// History is the settings the branch's history entry holds, or nil
+		// when the update records none.
+		History []processor.Settings
+		Err     error
 	}
 
 	cc := map[string]func(*testing.T, *DB) tcase{
@@ -502,7 +561,9 @@ func Test_agent_UpdateDocumentHook(t *testing.T) {
 			}
 		},
 		"Settings saved by a user that trigger the hook": func(t *testing.T, db *DB) tcase {
-			hk := prepDocumentHooks(t, db, 1, nil)[0]
+			hk := prepDocumentHooks(t, db, 1, func(_ int, hk *hook.Hook) {
+				hk.BlockID = null.String{}
+			})[0]
 
 			after := hk
 			after.Settings = processor.Settings(`{"url": "http://updated.test"}`)
@@ -516,6 +577,7 @@ func Test_agent_UpdateDocumentHook(t *testing.T) {
 				After:   after,
 				Summary: map[string]any{"found": "change"},
 				Types:   []activity.Type{activity.TypeHookUpdated, activity.TypeHookTriggered},
+				History: []processor.Settings{after.Settings},
 			}
 		},
 		"Reset by a user": func(t *testing.T, db *DB) tcase {
@@ -626,6 +688,14 @@ func Test_agent_UpdateDocumentHook(t *testing.T) {
 			}
 
 			assertRecorded(t, db, exp.OrganizationID.String, exp.DocumentID.V, entries...)
+
+			if c.History == nil {
+				assert.Zero(t, countHistoryEntries(t, db, exp.BranchID.V))
+
+				return
+			}
+
+			assertHookHistory(t, db, exp.BranchID.V, c.Actor, c.History)
 		})
 	}
 }
@@ -696,12 +766,69 @@ func Test_agent_DeleteDocumentHook(t *testing.T) {
 			if err != nil {
 				require.NoError(t, ferr)
 				testutil.AssertFilterEqual(t, &c.Hook, res)
+				assert.Zero(t, countHistoryEntries(t, db, c.Hook.BranchID.V))
 
 				return
 			}
 
 			testutil.AssertEqualError(t, sql.ErrNoRows, ferr)
 			assert.Nil(t, res)
+
+			if c.Hook.BranchID.Valid {
+				assertHookHistory(t, db, c.Hook.BranchID.V, c.Actor, nil)
+			}
+		})
+	}
+}
+
+func Test_agent_recordHookHistory(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		Err              error
+	}
+
+	cc := map[string]tcase{
+		"Cancelled context": {
+			CancelledContext: true,
+			Err:              assert.AnError,
+		},
+		"Successful record": {},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			branch := prepDocumentBranches(t, db, 1, nil)[0]
+			// history leaves out a hook on a block the branch lacks.
+			hk := prepDocumentHooks(t, db, 1, func(_ int, hk *hook.Hook) {
+				hk.DocumentID = null.ValueFrom(branch.ID)
+				hk.OrganizationID = null.StringFrom(branch.OrganizationID)
+				hk.BranchID = null.ValueFrom(branch.BranchID)
+				hk.BlockID = null.String{}
+			})[0]
+			actor := document.UserActor(prepUsers(t, db, 1)[0])
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			err := sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
+				return db.recordHookHistory(ctx, tx, actor, hk)
+			})
+			testutil.RequireEqualError(t, c.Err, err)
+
+			if err != nil {
+				assert.Zero(t, countHistoryEntries(t, db, hk.BranchID.V))
+
+				return
+			}
+
+			assertHookHistory(t, db, hk.BranchID.V, actor, []processor.Settings{hk.Settings})
 		})
 	}
 }
@@ -808,6 +935,37 @@ func Test_agent_FetchDocumentHooksByBranchID(t *testing.T) {
 	}
 }
 
+func Test_agent_fetchDocumentHooksByBranchID(t *testing.T) {
+	t.Parallel()
+
+	db := prepTempDB(t)
+	hk := prepDocumentHooks(t, db, 1, nil)[0]
+
+	tx, err := db.sql.BeginTxx(t.Context(), nil)
+	require.NoError(t, err)
+
+	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
+
+	_, err = tx.Exec("DELETE FROM document_hooks WHERE id = $1", hk.ID)
+	require.NoError(t, err)
+
+	// success - reads through the given queryer
+	res, err := db.fetchDocumentHooksByBranchID(t.Context(), tx, hk.BranchID.V, hk.OrganizationID.String)
+	require.NoError(t, err)
+	assert.Empty(t, res)
+
+	res, err = db.fetchDocumentHooksByBranchID(t.Context(), db.sql, hk.BranchID.V, hk.OrganizationID.String)
+	require.NoError(t, err)
+	testutil.AssertFilterEqual(t, []hook.Hook{hk}, res)
+
+	// error
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err = db.fetchDocumentHooksByBranchID(ctx, tx, hk.BranchID.V, hk.OrganizationID.String)
+	require.Error(t, err)
+}
+
 func Test_agent_detachDocumentHooksByBranchID(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
@@ -890,7 +1048,9 @@ func Test_agent_detachDocumentHooksByBranchID(t *testing.T) {
 				cancel()
 			}
 
-			err := db.detachDocumentHooksByBranchID(ctx, c.BranchID, c.OrganizationID)
+			err := sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
+				return db.detachDocumentHooksByBranchID(ctx, tx, c.BranchID, c.OrganizationID)
+			})
 			testutil.RequireEqualError(t, c.Err, err)
 
 			if err != nil {
@@ -900,83 +1060,6 @@ func Test_agent_detachDocumentHooksByBranchID(t *testing.T) {
 			if c.Check != nil {
 				c.Check(t, db)
 			}
-		})
-	}
-}
-
-func Test_agent_FetchDocumentHooksByOrganizationID(t *testing.T) {
-	type tcase struct {
-		CancelledContext bool
-		OrganizationID   string
-		Result           []xid.ID
-		Err              error
-	}
-
-	cc := map[string]func(*testing.T, *DB) tcase{
-		"Cancelled context": func(t *testing.T, db *DB) tcase {
-			hk := prepDocumentHooks(t, db, 1, nil)[0]
-
-			return tcase{
-				CancelledContext: true,
-				OrganizationID:   hk.OrganizationID.String,
-				Err:              assert.AnError,
-			}
-		},
-		"Successful fetch": func(t *testing.T, db *DB) tcase {
-			branch := prepDocumentBranches(t, db, 1, nil)[0]
-
-			hooks := prepDocumentHooks(t, db, 2, func(_ int, hk *hook.Hook) {
-				hk.DocumentID = null.ValueFrom(branch.ID)
-				hk.OrganizationID = null.StringFrom(branch.OrganizationID)
-				hk.BranchID = null.ValueFrom(branch.BranchID)
-			})
-
-			other := prepDocumentBranches(t, db, 1, nil)[0]
-
-			prepDocumentHooks(t, db, 1, func(_ int, hk *hook.Hook) {
-				hk.DocumentID = null.ValueFrom(other.ID)
-				hk.OrganizationID = null.StringFrom(other.OrganizationID)
-				hk.BranchID = null.ValueFrom(other.BranchID)
-			})
-
-			return tcase{
-				OrganizationID: branch.OrganizationID,
-				Result:         []xid.ID{hooks[0].ID, hooks[1].ID},
-			}
-		},
-	}
-
-	for cn, cfn := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			db := prepTempDB(t)
-			c := cfn(t, db)
-
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-
-			if c.CancelledContext {
-				cancel()
-			}
-
-			res, err := db.FetchDocumentHooksByOrganizationID(ctx, c.OrganizationID)
-			testutil.AssertEqualError(t, c.Err, err)
-
-			if err != nil {
-				assert.Nil(t, res)
-
-				return
-			}
-
-			require.Len(t, res, len(c.Result))
-
-			ids := make([]xid.ID, len(res))
-			for i, hk := range res {
-				ids[i] = hk.ID
-			}
-
-			assert.ElementsMatch(t, c.Result, ids)
 		})
 	}
 }

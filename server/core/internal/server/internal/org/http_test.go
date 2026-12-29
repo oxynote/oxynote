@@ -13,13 +13,9 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/access/group"
-	"github.com/oxynote/oxynote/server/core/internal/apps/github"
-	"github.com/oxynote/oxynote/server/core/internal/apps/webchange"
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/demo"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/hook"
-	"github.com/oxynote/oxynote/server/core/internal/document/hook/processor"
 	"github.com/oxynote/oxynote/server/core/internal/notification"
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
@@ -48,9 +44,6 @@ func Test_NewHandler(t *testing.T) {
 	db := &DBMock{}
 	storer := &StorerMock{}
 
-	githubMan := &github.Manager{}
-	webchangeClient := &webchange.Client{}
-
 	searchQueue := &SearchQueueMock{}
 	notifPub := &NotificationPublisherMock{}
 	documentAccess := &AccessNotifierMock{}
@@ -59,8 +52,6 @@ func Test_NewHandler(t *testing.T) {
 		slog.New(slog.DiscardHandler),
 		db,
 		storer,
-		githubMan,
-		webchangeClient,
 		searchQueue,
 		notifPub,
 		documentAccess,
@@ -70,8 +61,6 @@ func Test_NewHandler(t *testing.T) {
 	assert.NotNil(t, hdl.log)
 	assert.Same(t, db, hdl.db)
 	assert.Same(t, storer, hdl.storer)
-	assert.Same(t, githubMan, hdl.githubMan)
-	assert.Same(t, webchangeClient, hdl.webchangeClient)
 	assert.Same(t, searchQueue, hdl.searchQueue)
 	assert.Same(t, notifPub, hdl.notifPub)
 	assert.Same(t, documentAccess, hdl.documentAccess)
@@ -1141,19 +1130,6 @@ func Test_Handler_TeardownOrganization(t *testing.T) {
 		}
 	}
 
-	wasFetchHooksCalled := func(count int) check {
-		return func(t *testing.T, db *DBMock, _ *TxMock, _ *SearchQueueMock, _ *StorerMock, _ *httptest.ResponseRecorder) {
-			ff := db.FetchDocumentHooksByOrganizationIDCalls()
-			require.Len(t, ff, count)
-
-			if count == 0 {
-				return
-			}
-
-			assert.Equal(t, "org2", ff[0].OrganizationID)
-		}
-	}
-
 	wasBeginTxCalled := func(count int) check {
 		return func(t *testing.T, db *DBMock, _ *TxMock, _ *SearchQueueMock, _ *StorerMock, _ *httptest.ResponseRecorder) {
 			assert.Len(t, db.BeginTxCalls(), count)
@@ -1261,56 +1237,6 @@ func Test_Handler_TeardownOrganization(t *testing.T) {
 			OmitID: true,
 			Checks: checks(
 				hasResp(http.StatusNotFound, `{"code":"general","message":"not found"}`),
-				wasFetchHooksCalled(0),
-				wasBeginTxCalled(0),
-				wasEnqueueCalled(0),
-				wasDeleteSlackAppsCalled(0),
-				wasDeleteGithubInstallationsCalled(0),
-				wasCommitCalled(0),
-				wasRollbackCalled(0),
-				wasDeleteCalled(0),
-			),
-		},
-		"Error returned by DB.FetchDocumentHooksByOrganizationID": {
-			DB: &DBMock{
-				FetchDocumentHooksByOrganizationIDFunc: func(context.Context, string) ([]hook.Hook, error) {
-					return nil, assert.AnError
-				},
-			},
-			Tx: &TxMock{},
-			Checks: checks(
-				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
-				wasFetchHooksCalled(1),
-				wasBeginTxCalled(0),
-				wasEnqueueCalled(0),
-				wasDeleteSlackAppsCalled(0),
-				wasDeleteGithubInstallationsCalled(0),
-				wasCommitCalled(0),
-				wasRollbackCalled(0),
-				wasDeleteCalled(0),
-			),
-		},
-		// the teardown is refused rather than letting the organization go
-		// away with a watcher nothing can reach any more.
-		"Error returned by Hook.Delete": {
-			DB: &DBMock{
-				FetchDocumentHooksByOrganizationIDFunc: func(context.Context, string) ([]hook.Hook, error) {
-					return []hook.Hook{{
-						ID:             xid.New(),
-						Type:           "bogus",
-						DocumentID:     null.ValueFrom(xid.New()),
-						OrganizationID: null.StringFrom("org2"),
-						BranchID:       null.ValueFrom(xid.New()),
-						Settings:       processor.Settings(`{"duration":"24h"}`),
-						State:          null.ValueFrom(processor.State(`{}`)),
-						Status:         processor.StatusActive,
-					}}, nil
-				},
-			},
-			Tx: &TxMock{},
-			Checks: checks(
-				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
-				wasFetchHooksCalled(1),
 				wasBeginTxCalled(0),
 				wasEnqueueCalled(0),
 				wasDeleteSlackAppsCalled(0),
@@ -1326,7 +1252,6 @@ func Test_Handler_TeardownOrganization(t *testing.T) {
 			BeginErr: assert.AnError,
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
-				wasFetchHooksCalled(1),
 				wasBeginTxCalled(1),
 				wasEnqueueCalled(0),
 				wasDeleteSlackAppsCalled(0),
@@ -1346,7 +1271,6 @@ func Test_Handler_TeardownOrganization(t *testing.T) {
 			},
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
-				wasFetchHooksCalled(1),
 				wasBeginTxCalled(1),
 				wasEnqueueCalled(1),
 				wasDeleteSlackAppsCalled(0),
@@ -1365,7 +1289,6 @@ func Test_Handler_TeardownOrganization(t *testing.T) {
 			},
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
-				wasFetchHooksCalled(1),
 				wasBeginTxCalled(1),
 				wasEnqueueCalled(1),
 				wasDeleteSlackAppsCalled(1),
@@ -1384,7 +1307,6 @@ func Test_Handler_TeardownOrganization(t *testing.T) {
 			},
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
-				wasFetchHooksCalled(1),
 				wasBeginTxCalled(1),
 				wasEnqueueCalled(1),
 				wasDeleteSlackAppsCalled(1),
@@ -1403,7 +1325,6 @@ func Test_Handler_TeardownOrganization(t *testing.T) {
 			},
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
-				wasFetchHooksCalled(1),
 				wasBeginTxCalled(1),
 				wasEnqueueCalled(1),
 				wasDeleteSlackAppsCalled(1),
@@ -1423,7 +1344,6 @@ func Test_Handler_TeardownOrganization(t *testing.T) {
 			},
 			Checks: checks(
 				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
-				wasFetchHooksCalled(1),
 				wasBeginTxCalled(1),
 				wasEnqueueCalled(1),
 				wasDeleteSlackAppsCalled(1),
@@ -1478,23 +1398,10 @@ func Test_Handler_TeardownOrganization(t *testing.T) {
 						{ID: xid.New()},
 					}, nil
 				},
-				FetchDocumentHooksByOrganizationIDFunc: func(context.Context, string) ([]hook.Hook, error) {
-					return []hook.Hook{{
-						ID:             xid.New(),
-						Type:           hook.TypeScheduledReminder,
-						DocumentID:     null.ValueFrom(xid.New()),
-						OrganizationID: null.StringFrom("org2"),
-						BranchID:       null.ValueFrom(xid.New()),
-						Settings:       processor.Settings(`{"duration":"24h"}`),
-						State:          null.ValueFrom(processor.State(`{}`)),
-						Status:         processor.StatusActive,
-					}}, nil
-				},
 			},
 			Tx: &TxMock{},
 			Checks: checks(
 				hasResp(http.StatusNoContent, ""),
-				wasFetchHooksCalled(1),
 				wasBeginTxCalled(1),
 				wasEnqueueCalled(1),
 				wasDeleteSlackAppsCalled(1),

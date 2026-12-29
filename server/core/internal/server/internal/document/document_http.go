@@ -737,7 +737,6 @@ type Tx interface {
 
 // DBAgent is an interface that handles communication with the document database.
 type DBAgent interface {
-	HooksDBAgent
 	ReviewersDBAgent
 	DocumentsDBAgent
 	BranchesDBAgent
@@ -759,19 +758,6 @@ type DBAgent interface {
 	) error
 }
 
-// HooksDBAgent is an interface that handles communication with the document
-// hooks database.
-type HooksDBAgent interface {
-	// CopyDocumentHooks should copy a branch's hooks to another branch,
-	// moving block hooks to the new block newBlockIDs names.
-	CopyDocumentHooks(
-		ctx context.Context,
-		fromBranchID, toBranchID, documentID xid.ID,
-		organizationID string,
-		newBlockIDs map[string]string,
-	) error
-}
-
 // DocumentsDBAgent is an interface that handles communication with the
 // document entity database.
 type DocumentsDBAgent interface {
@@ -790,17 +776,6 @@ type DocumentsDBAgent interface {
 	// its own branches without checking organization ownership.
 	// This is intended only for internal system use cases.
 	FetchDocumentBranchUnsafe(ctx context.Context, docID, branchID xid.ID) (*documentCore.Document, error)
-
-	// RecordDocumentBranchHistoryEntry should record the branch as it
-	// stands, with its hooks, and return the id of the entry that holds
-	// it.
-	RecordDocumentBranchHistoryEntry(
-		ctx context.Context,
-		branchID xid.ID,
-		organizationID string,
-		by null.String,
-		boundary bool,
-	) (xid.ID, error)
 }
 
 // BranchesDBAgent is an interface that handles communication with the
@@ -811,9 +786,9 @@ type BranchesDBAgent interface {
 	// This is intended only for internal system use cases.
 	FetchDocumentBranchesUnsafe(ctx context.Context, docID xid.ID) ([]documentCore.BranchSummary, error)
 
-	// InsertDocumentBranch should insert a branch forked from the source
-	// branch and record it.
-	InsertDocumentBranch(ctx context.Context, actor documentCore.Actor, source, fork documentCore.Document) error
+	// ForkDocumentBranch should insert a branch forked from the source
+	// branch, with its hooks and tags, and record it.
+	ForkDocumentBranch(ctx context.Context, actor documentCore.Actor, source, fork documentCore.Document) error
 
 	// FetchDocumentBranches should fetch all branches for a document as lightweight summaries.
 	FetchDocumentBranches(ctx context.Context, docID xid.ID, organizationID string) ([]documentCore.BranchSummary, error)
@@ -838,10 +813,6 @@ type BranchesDBAgent interface {
 	// UpdateDocumentBranchMetadata should update the name and protection
 	// status of a branch and record what differs from before.
 	UpdateDocumentBranchMetadata(ctx context.Context, actor documentCore.Actor, before, after documentCore.Document) error
-
-	// CopyBranchTags should make the target branch carry every tag the
-	// source branch carries, on top of its own.
-	CopyBranchTags(ctx context.Context, organizationID string, fromBranchID, toBranchID xid.ID) error
 
 	// FetchDocumentsByBranchIDs should fetch the documents joined against
 	// each of the given branches within the organization.

@@ -394,21 +394,19 @@ func (a *agent) CopyBranchTags(ctx context.Context, organizationID string, fromB
 
 // replaceBranchTags makes the target branch carry exactly the tags the
 // source branch carries.
-func (a *agent) replaceBranchTags(ctx context.Context, organizationID string, fromBranchID, toBranchID xid.ID) error {
-	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
-		q, args := a.builder.Delete("document_branch_tags").
-			Where(sq.Eq{
-				"fk_branch_id":       toBranchID,
-				"fk_organization_id": organizationID,
-			}).
-			MustSql()
+func (a *agent) replaceBranchTags(ctx context.Context, tx *sqlx.Tx, organizationID string, fromBranchID, toBranchID xid.ID) error {
+	q, args := a.builder.Delete("document_branch_tags").
+		Where(sq.Eq{
+			"fk_branch_id":       toBranchID,
+			"fk_organization_id": organizationID,
+		}).
+		MustSql()
 
-		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
-			return err
-		}
+	if _, err := tx.ExecContext(ctx, q, args...); err != nil {
+		return err
+	}
 
-		return a.copyBranchTags(ctx, tx, organizationID, fromBranchID, toBranchID)
-	})
+	return a.copyBranchTags(ctx, tx, organizationID, fromBranchID, toBranchID)
 }
 
 // copyBranchTags inserts the source branch's assignments under the target

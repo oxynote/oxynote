@@ -211,55 +211,53 @@ func (a *agent) FetchDocumentTreeByDocumentParentID(ctx context.Context, parentI
 	return a.fetchDocumentTree(ctx, parentID, q, args...)
 }
 
-// UpdateDocument updates the content of a document's branch, with the
+// updateDocument updates the content of a document's branch, with the
 // document name and icon stored beside it. It leaves the branch name and
 // protection alone, because the given document may hold old ones.
-func (a *agent) UpdateDocument(ctx context.Context, doc document.Document) error {
-	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
-		q, args := a.builder.Update("documents").
-			SetMap(map[string]any{
-				"updated_at":         doc.UpdatedAt,
-				"fk_last_updated_by": doc.LastUpdatedBy,
-			}).
-			Where(sq.Eq{
-				"id":                 doc.ID,
-				"fk_organization_id": doc.OrganizationID,
-			}).MustSql()
+func (a *agent) updateDocument(ctx context.Context, tx *sqlx.Tx, doc document.Document) error {
+	q, args := a.builder.Update("documents").
+		SetMap(map[string]any{
+			"updated_at":         doc.UpdatedAt,
+			"fk_last_updated_by": doc.LastUpdatedBy,
+		}).
+		Where(sq.Eq{
+			"id":                 doc.ID,
+			"fk_organization_id": doc.OrganizationID,
+		}).MustSql()
 
-		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
-			return err
-		}
+	if _, err := tx.ExecContext(ctx, q, args...); err != nil {
+		return err
+	}
 
-		q, args = a.builder.Update("document_branches").
-			SetMap(map[string]any{
-				"document_name":      doc.DocumentName,
-				"icon":               doc.Icon,
-				"content":            doc.Content,
-				"raw_content":        doc.RawContent,
-				"updated_at":         doc.UpdatedAt,
-				"fk_last_updated_by": doc.LastUpdatedBy,
-			}).
-			Where(sq.Eq{
-				"id":                 doc.BranchID,
-				"fk_organization_id": doc.OrganizationID,
-			}).MustSql()
+	q, args = a.builder.Update("document_branches").
+		SetMap(map[string]any{
+			"document_name":      doc.DocumentName,
+			"icon":               doc.Icon,
+			"content":            doc.Content,
+			"raw_content":        doc.RawContent,
+			"updated_at":         doc.UpdatedAt,
+			"fk_last_updated_by": doc.LastUpdatedBy,
+		}).
+		Where(sq.Eq{
+			"id":                 doc.BranchID,
+			"fk_organization_id": doc.OrganizationID,
+		}).MustSql()
 
-		res, err := tx.ExecContext(ctx, q, args...)
-		if err != nil {
-			return err
-		}
+	res, err := tx.ExecContext(ctx, q, args...)
+	if err != nil {
+		return err
+	}
 
-		n, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
 
-		if n == 0 {
-			return errutil.ErrNotFound
-		}
+	if n == 0 {
+		return errutil.ErrNotFound
+	}
 
-		return nil
-	})
+	return nil
 }
 
 // UpdateDocumentParentID moves a document from one parent to another,

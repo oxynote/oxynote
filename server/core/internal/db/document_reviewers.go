@@ -15,14 +15,20 @@ import (
 
 // FetchBranchReviewers retrieves all reviewers for a specific branch.
 func (a *agent) FetchBranchReviewers(ctx context.Context, branchID xid.ID, organizationID string) ([]document.BranchReviewer, error) {
-	q, args := a.selectBranchReviewer(a.builder.Select(), organizationID).
+	return a.fetchBranchReviewers(ctx, a.sql, branchID, organizationID)
+}
+
+// fetchBranchReviewers retrieves the reviewers of a branch through the given
+// queryer.
+func (a *agent) fetchBranchReviewers(ctx context.Context, q sqlx.QueryerContext, branchID xid.ID, organizationID string) ([]document.BranchReviewer, error) {
+	sqlq, args := a.selectBranchReviewer(a.builder.Select(), organizationID).
 		Where(sq.Eq{
 			"fk_branch_id": branchID,
 		}).MustSql()
 
 	reviewers := []document.BranchReviewer{}
 
-	if err := sqlx.SelectContext(ctx, a.sql, &reviewers, q, args...); err != nil {
+	if err := sqlx.SelectContext(ctx, q, &reviewers, sqlq, args...); err != nil {
 		return nil, err
 	}
 
@@ -162,63 +168,61 @@ func (a *agent) DeleteBranchReviewer(ctx context.Context, actor document.Actor, 
 // It copies reviewers from fromBranchID into toBranchID, moving current approvals
 // to previously_approved and resetting currently_approved. The fromBranch reviewers
 // are cleared afterwards.
-func (a *agent) promoteBranchApprovals(ctx context.Context, fromBranchID, toBranchID xid.ID, organizationID string) error {
-	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
-		// Delete reviewers on the target branch who have never approved on either pass.
-		q1, args1 := a.builder.Delete("branch_reviewers").
-			Where(sq.Eq{
-				"fk_branch_id":        toBranchID,
-				"fk_organization_id":  organizationID,
-				"previously_approved": false,
-				"currently_approved":  false,
-			}).MustSql()
+func (a *agent) promoteBranchApprovals(ctx context.Context, tx *sqlx.Tx, fromBranchID, toBranchID xid.ID, organizationID string) error {
+	// Delete reviewers on the target branch who have never approved on either pass.
+	q1, args1 := a.builder.Delete("branch_reviewers").
+		Where(sq.Eq{
+			"fk_branch_id":        toBranchID,
+			"fk_organization_id":  organizationID,
+			"previously_approved": false,
+			"currently_approved":  false,
+		}).MustSql()
 
-		if _, err := tx.ExecContext(ctx, q1, args1...); err != nil {
-			return err
-		}
-
-		// Fold currently_approved into previously_approved on the target
-		// branch. Assigning instead of folding would clear the history q1
-		// just kept these rows alive for, and the next promotion's q1 would
-		// then delete them.
-		q2, args2 := a.builder.Update("branch_reviewers").
-			SetMap(map[string]any{
-				"previously_approved": sq.Expr("previously_approved OR currently_approved"),
-				"currently_approved":  false,
-			}).
-			Where(sq.Eq{
-				"fk_branch_id":       toBranchID,
-				"fk_organization_id": organizationID,
-			}).MustSql()
-
-		if _, err := tx.ExecContext(ctx, q2, args2...); err != nil {
-			return err
-		}
-
-		// Upsert source-branch reviewers into the target branch.
-		const q3 = `
-			INSERT INTO branch_reviewers (fk_branch_id, fk_user_id, fk_organization_id, previously_approved, currently_approved)
-			SELECT $1, fk_user_id, fk_organization_id, false, currently_approved
-			FROM branch_reviewers
-			WHERE fk_branch_id = $2 AND fk_organization_id = $3
-			ON CONFLICT (fk_branch_id, fk_user_id) DO UPDATE SET currently_approved = EXCLUDED.currently_approved
-		`
-
-		if _, err := tx.ExecContext(ctx, q3, toBranchID, fromBranchID, organizationID); err != nil {
-			return err
-		}
-
-		// Clear all reviewers from the source branch.
-		q4, args4 := a.builder.Delete("branch_reviewers").
-			Where(sq.Eq{
-				"fk_branch_id":       fromBranchID,
-				"fk_organization_id": organizationID,
-			}).MustSql()
-
-		_, err := tx.ExecContext(ctx, q4, args4...)
-
+	if _, err := tx.ExecContext(ctx, q1, args1...); err != nil {
 		return err
-	})
+	}
+
+	// Fold currently_approved into previously_approved on the target
+	// branch. Assigning instead of folding would clear the history q1
+	// just kept these rows alive for, and the next promotion's q1 would
+	// then delete them.
+	q2, args2 := a.builder.Update("branch_reviewers").
+		SetMap(map[string]any{
+			"previously_approved": sq.Expr("previously_approved OR currently_approved"),
+			"currently_approved":  false,
+		}).
+		Where(sq.Eq{
+			"fk_branch_id":       toBranchID,
+			"fk_organization_id": organizationID,
+		}).MustSql()
+
+	if _, err := tx.ExecContext(ctx, q2, args2...); err != nil {
+		return err
+	}
+
+	// Upsert source-branch reviewers into the target branch.
+	const q3 = `
+		INSERT INTO branch_reviewers (fk_branch_id, fk_user_id, fk_organization_id, previously_approved, currently_approved)
+		SELECT $1, fk_user_id, fk_organization_id, false, currently_approved
+		FROM branch_reviewers
+		WHERE fk_branch_id = $2 AND fk_organization_id = $3
+		ON CONFLICT (fk_branch_id, fk_user_id) DO UPDATE SET currently_approved = EXCLUDED.currently_approved
+	`
+
+	if _, err := tx.ExecContext(ctx, q3, toBranchID, fromBranchID, organizationID); err != nil {
+		return err
+	}
+
+	// Clear all reviewers from the source branch.
+	q4, args4 := a.builder.Delete("branch_reviewers").
+		Where(sq.Eq{
+			"fk_branch_id":       fromBranchID,
+			"fk_organization_id": organizationID,
+		}).MustSql()
+
+	_, err := tx.ExecContext(ctx, q4, args4...)
+
+	return err
 }
 
 // selectBranchReviewer prepares a select statement for branch reviewers,

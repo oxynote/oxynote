@@ -23,16 +23,17 @@ Cross-service storage rules (Hocuspocus, Yjs) live in
 `document_branch_history_entries` are restorable snapshots: name, icon,
 content, hook definitions (type, block, settings; never watcher state)
 and the author. Every write goes through
-`RecordDocumentBranchHistoryEntry`, which locks the branch row, then
+`recordDocumentBranchHistoryEntry`, which locks the branch row, then
 reads it and its hooks, in the transaction that wrote the change.
 
 - Edits in one 30-minute bucket (by `created_at`) update the newest
-  entry and its `updated_at`. An entry equal to the newest is skipped. A
+  entry and its `updated_at`. One equal to the newest is skipped. A
   null author (system write) never replaces a set one.
-- Hook create, update and delete flush the branch, then record an entry
-  in their transaction. Reset does not.
+- The db method that makes a change records its entry; for new and
+  duplicated pages `manager` does. Hook writes flush first. A hook reset
+  records none.
 - Create, duplicate, fork and merge write a **boundary** entry that never
-  aggregates, written after the hooks are copied, to list them.
+  aggregates, written after the hooks, to list them.
 - Entries pin the files they reference, so the `DB_*HISTORY*` limits
   decide how long a removed image survives. Retention keeps each branch's
   newest entry past the limit, because it is the state the oldest kept

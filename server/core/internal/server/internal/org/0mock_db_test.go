@@ -11,7 +11,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/access/group"
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/internal/variable"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
@@ -57,9 +56,6 @@ var _ DB = &DBMock{}
 //			},
 //			FetchDocumentAdminsFunc: func(ctx context.Context, documentID xid.ID, organizationID string) ([]string, error) {
 //				panic("mock out the FetchDocumentAdmins method")
-//			},
-//			FetchDocumentHooksByOrganizationIDFunc: func(ctx context.Context, organizationID string) ([]hook.Hook, error) {
-//				panic("mock out the FetchDocumentHooksByOrganizationID method")
 //			},
 //			FetchOrganizationMembersFunc: func(ctx context.Context, organizationID string) ([]string, error) {
 //				panic("mock out the FetchOrganizationMembers method")
@@ -112,9 +108,6 @@ type DBMock struct {
 
 	// FetchDocumentAdminsFunc mocks the FetchDocumentAdmins method.
 	FetchDocumentAdminsFunc func(ctx context.Context, documentID xid.ID, organizationID string) ([]string, error)
-
-	// FetchDocumentHooksByOrganizationIDFunc mocks the FetchDocumentHooksByOrganizationID method.
-	FetchDocumentHooksByOrganizationIDFunc func(ctx context.Context, organizationID string) ([]hook.Hook, error)
 
 	// FetchOrganizationMembersFunc mocks the FetchOrganizationMembers method.
 	FetchOrganizationMembersFunc func(ctx context.Context, organizationID string) ([]string, error)
@@ -215,13 +208,6 @@ type DBMock struct {
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
-		// FetchDocumentHooksByOrganizationID holds details about calls to the FetchDocumentHooksByOrganizationID method.
-		FetchDocumentHooksByOrganizationID []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-		}
 		// FetchOrganizationMembers holds details about calls to the FetchOrganizationMembers method.
 		FetchOrganizationMembers []struct {
 			// Ctx is the ctx argument value.
@@ -270,7 +256,6 @@ type DBMock struct {
 	lockFetchAccessGroups                         sync.RWMutex
 	lockFetchDocument                             sync.RWMutex
 	lockFetchDocumentAdmins                       sync.RWMutex
-	lockFetchDocumentHooksByOrganizationID        sync.RWMutex
 	lockFetchOrganizationMembers                  sync.RWMutex
 	lockFetchOrganizationOwners                   sync.RWMutex
 	lockInsertDataSource                          sync.RWMutex
@@ -694,46 +679,6 @@ func (mock *DBMock) FetchDocumentAdminsCalls() []struct {
 	mock.lockFetchDocumentAdmins.RLock()
 	calls = mock.calls.FetchDocumentAdmins
 	mock.lockFetchDocumentAdmins.RUnlock()
-	return calls
-}
-
-// FetchDocumentHooksByOrganizationID calls FetchDocumentHooksByOrganizationIDFunc.
-func (mock *DBMock) FetchDocumentHooksByOrganizationID(ctx context.Context, organizationID string) ([]hook.Hook, error) {
-	callInfo := struct {
-		Ctx            context.Context
-		OrganizationID string
-	}{
-		Ctx:            ctx,
-		OrganizationID: organizationID,
-	}
-	mock.lockFetchDocumentHooksByOrganizationID.Lock()
-	mock.calls.FetchDocumentHooksByOrganizationID = append(mock.calls.FetchDocumentHooksByOrganizationID, callInfo)
-	mock.lockFetchDocumentHooksByOrganizationID.Unlock()
-	if mock.FetchDocumentHooksByOrganizationIDFunc == nil {
-		var (
-			hooksOut []hook.Hook
-			errOut   error
-		)
-		return hooksOut, errOut
-	}
-	return mock.FetchDocumentHooksByOrganizationIDFunc(ctx, organizationID)
-}
-
-// FetchDocumentHooksByOrganizationIDCalls gets all the calls that were made to FetchDocumentHooksByOrganizationID.
-// Check the length with:
-//
-//	len(mockedDB.FetchDocumentHooksByOrganizationIDCalls())
-func (mock *DBMock) FetchDocumentHooksByOrganizationIDCalls() []struct {
-	Ctx            context.Context
-	OrganizationID string
-} {
-	var calls []struct {
-		Ctx            context.Context
-		OrganizationID string
-	}
-	mock.lockFetchDocumentHooksByOrganizationID.RLock()
-	calls = mock.calls.FetchDocumentHooksByOrganizationID
-	mock.lockFetchDocumentHooksByOrganizationID.RUnlock()
 	return calls
 }
 

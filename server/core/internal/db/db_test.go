@@ -25,7 +25,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/db/migrations"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
@@ -2016,27 +2015,6 @@ func Test_Tx_Rollback(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, ntx.Rollback())
 	require.Error(t, ntx.Rollback())
-}
-
-func Test_agent_withTx(t *testing.T) {
-	t.Parallel()
-
-	db := prepTempDB(t)
-	e := prepDocumentActivityEntries(t, db, 1, nil)[0]
-	doc := document.Document{ID: e.DocumentID, OrganizationID: e.OrganizationID, BranchID: e.Branch.V.ID}
-
-	// the write is gone with the transaction, so it ran inside it.
-	err := sqlutil.WrapTx(t.Context(), db.sql, func(tx *sqlx.Tx) error {
-		require.NoError(t, db.withTx(tx).insertDocumentActivityEntries(
-			t.Context(),
-			db.withTx(tx).sql,
-			activity.NewBranchDeleted(document.SystemActor(), doc),
-		))
-
-		return assert.AnError
-	})
-	testutil.RequireEqualError(t, assert.AnError, err)
-	assert.Equal(t, []activity.Entry{e}, fetchStoredDocumentActivityEntries(t, db, e.OrganizationID, e.Branch.V.ID))
 }
 
 // prepMockDB creates an agent backed by sqlmock for reaching error

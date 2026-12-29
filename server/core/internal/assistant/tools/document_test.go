@@ -22,7 +22,7 @@ import (
 // stubDocumentInput answers every document and branch lookup with the
 // test document, holding the stub content, and accepts every write.
 func stubDocumentInput() *InputMock {
-	return &InputMock{
+	inp := &InputMock{
 		FetchDocumentFunc: func(id xid.ID) (*document.Document, error) {
 			doc := stubBranchDocument(id, "org", _stubMainBranchID, document.DefaultBranch)
 			doc.Content = stubContentRoot()
@@ -50,6 +50,10 @@ func stubDocumentInput() *InputMock {
 		OrganizationIDFunc: func() string { return "org" },
 		UserIDFunc:         func() string { return "user" },
 	}
+
+	inp.FetchWritableBranchFunc = inp.FetchBranchFunc
+
+	return inp
 }
 
 // refuseEditor makes inp refuse the editor role on the test document

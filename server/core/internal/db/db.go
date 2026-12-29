@@ -64,11 +64,6 @@ type agent struct {
 	opts    Options
 }
 
-// withTx returns the agent with every method running in the transaction.
-func (a *agent) withTx(tx *sqlx.Tx) *agent {
-	return &agent{sql: tx, builder: a.builder, opts: a.opts}
-}
-
 // DB contains dependencies needed for direct communication
 // with the database.
 type DB struct {
