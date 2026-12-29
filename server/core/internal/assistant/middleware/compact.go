@@ -47,6 +47,7 @@ func NewCompaction(
 		ReadFileToolName:     string(tools.NameReadToolOutput),
 		MaxLengthForTrunc:    _maxToolResultChars,
 		ClearExcludeTools:    kept,
+		TruncExcludeTools:    []string{string(tools.NameReadToolOutput)},
 		ClearMessageRewriter: newClearRewriter(kept),
 	})
 	if err != nil {

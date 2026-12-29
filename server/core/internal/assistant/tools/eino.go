@@ -22,11 +22,30 @@ import (
 // provide it.
 const NameReadToolOutput Name = "read_tool_output"
 
-// readToolOutput hands the model back a result the reduction middleware
-// moved out of the conversation.
+// _maxReadToolOutputRunes caps each page returned by read_tool_output so
+// responses stay comfortably below the reduction middleware's 50k limit.
+const _maxReadToolOutputRunes = 40_000
+
+// readToolOutput hands the model back a bounded slice of a result the
+// reduction middleware moved out of the conversation.
 type readToolOutput struct {
 	// FilePath is the stored output to retrieve.
 	FilePath string `json:"file_path"`
+
+	// Offset is the rune index to start reading from.
+	Offset int `json:"offset"`
+
+	// Limit is the maximum number of runes to return in this page.
+	Limit int `json:"limit"`
+}
+
+// readToolOutputResult is one paginated slice of a stored tool output.
+type readToolOutputResult struct {
+	Content    string `json:"content"`
+	Offset     int    `json:"offset"`
+	NextOffset int    `json:"next_offset,omitempty"`
+	Total      int    `json:"total"`
+	HasMore    bool   `json:"has_more"`
 }
 
 // Info returns the tool's model-facing description.
@@ -34,9 +53,11 @@ func (readToolOutput) Info() Info {
 	return Info{
 		Name:        NameReadToolOutput,
 		Traits:      Traits{Internal: true},
-		Description: "Return the full output of an earlier tool call that was too large to keep in the conversation.",
+		Description: "Return a page of an offloaded tool output. If has_more is true, pass offset=next_offset.",
 		Properties: map[string]any{
 			"file_path": map[string]any{"type": "string", "description": "The path shown in the truncation notice."},
+			"offset":    map[string]any{"type": "integer", "description": "Rune offset (default 0)."},
+			"limit":     map[string]any{"type": "integer", "description": "Max runes (default/cap 40000)."},
 		},
 		Required: []string{"file_path"},
 	}
@@ -51,9 +72,71 @@ func (rt readToolOutput) Validate() error {
 	return nil
 }
 
-// Exec returns the stored output.
+// Exec returns one bounded page of the stored output.
 func (rt readToolOutput) Exec(inp Input) (any, error) {
-	return inp.ReadToolOutput(rt.FilePath)
+	full, err := inp.ReadToolOutput(rt.FilePath)
+	if err != nil {
+		return nil, err
+	}
+
+	offset := max(rt.Offset, 0)
+
+	limit := rt.Limit
+	if limit <= 0 || limit > _maxReadToolOutputRunes {
+		limit = _maxReadToolOutputRunes
+	}
+
+	chunk, total, nextOffset, hasMore := sliceToolOutput(full, offset, limit)
+
+	return readToolOutputResult{
+		Content:    chunk,
+		Offset:     offset,
+		NextOffset: nextOffset,
+		Total:      total,
+		HasMore:    hasMore,
+	}, nil
+}
+
+// sliceToolOutput returns a rune-safe slice of s starting at offset and
+// holding at most limit runes without allocating a []rune copy. When
+// more content remains, it prefers ending on a newline boundary and
+// falls back to a hard cut at limit so single-line payloads never stall
+// or exceed the cap.
+func sliceToolOutput(s string, offset, limit int) (chunk string, total, nextOffset int, hasMore bool) {
+	endRune := offset + limit
+	startByte, endByte := len(s), len(s)
+	lastNewlineByte, lastNewlineNextRune := -1, -1
+
+	for i, r := range s {
+		if total == offset {
+			startByte = i
+		}
+
+		if total >= offset && total < endRune && r == '\n' {
+			lastNewlineByte = i + 1
+			lastNewlineNextRune = total + 1
+		}
+
+		if total == endRune {
+			endByte = i
+		}
+
+		total++
+	}
+
+	if offset >= total {
+		return "", total, total, false
+	}
+
+	if endRune >= total {
+		return s[startByte:], total, total, false
+	}
+
+	if lastNewlineNextRune > offset {
+		return s[startByte:lastNewlineByte], total, lastNewlineNextRune, true
+	}
+
+	return s[startByte:endByte], total, endRune, true
 }
 
 // einoTool adapts one of this package's tools to the interface the
