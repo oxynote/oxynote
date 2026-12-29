@@ -373,14 +373,14 @@ func prepSave(t *testing.T, db *DB, doc document.Document, c comment.Comment) (f
 	content := func(t *testing.T, tx *sqlx.Tx) {
 		t.Helper()
 
-		a := &agent{sql: tx, builder: db.builder, opts: db.opts}
+		a := db.withTx(tx)
 		require.NoError(t, a.UpdateDocument(t.Context(), doc))
 	}
 
 	lostEdit := func(t *testing.T, tx *sqlx.Tx) {
 		t.Helper()
 
-		a := &agent{sql: tx, builder: db.builder, opts: db.opts}
+		a := db.withTx(tx)
 		require.NoError(t, a.UpdateDocumentCommentsLostEdit(
 			t.Context(),
 			[]string{c.ID.String()},
@@ -391,6 +391,103 @@ func prepSave(t *testing.T, db *DB, doc document.Document, c comment.Comment) (f
 	}
 
 	return content, lostEdit
+}
+
+func Test_agent_PersistDocumentBranch(t *testing.T) {
+	type tcase struct {
+		After document.Document
+		Input document.UpdateInput
+		// HistoryBy is who the new history entry is credited to, when one
+		// is written.
+		History   int
+		HistoryBy null.String
+		Types     []activity.Type
+		Edit      bool
+		Err       error
+	}
+
+	cc := map[string]func(t *testing.T, before document.Document, actors []document.Actor) tcase{
+		"Branch that is gone": func(_ *testing.T, before document.Document, _ []document.Actor) tcase {
+			before.BranchID = xid.New()
+
+			return tcase{After: before, Err: assert.AnError}
+		},
+		"Unchanged persist records nothing": func(_ *testing.T, before document.Document, actors []document.Actor) tcase {
+			return tcase{After: before, Input: document.UpdateInput{Authors: []string{actors[0].UserID.String}, Editors: actors}}
+		},
+		"System write is in the history only": func(_ *testing.T, before document.Document, actors []document.Actor) tcase {
+			before.DocumentName = "Renamed"
+			before.LastUpdatedBy = actors[0].UserID
+
+			return tcase{After: before, Input: document.UpdateInput{System: true, Renamer: null.ValueFrom(actors[0])}, History: 1}
+		},
+		"Persist naming no authors is unattributed": func(_ *testing.T, before document.Document, actors []document.Actor) tcase {
+			before.DocumentName = "Renamed"
+			before.LastUpdatedBy = actors[0].UserID
+
+			return tcase{After: before, History: 1}
+		},
+		"Edit, rename and icon change": func(_ *testing.T, before document.Document, actors []document.Actor) tcase {
+			before.DocumentName, before.Icon = "Renamed", "new"
+			before.Content = document.RootBlock{Type: document.BlockNodeDoc, Content: []document.Block{{Type: document.BlockNodeParagraph}}}
+			before.LastUpdatedBy = actors[1].UserID
+
+			return tcase{
+				After: before,
+				Input: document.UpdateInput{
+					Authors:     []string{actors[1].UserID.String},
+					Editors:     actors,
+					Renamer:     null.ValueFrom(actors[0]),
+					IconChanger: null.ValueFrom(actors[1]),
+				},
+				History:   1,
+				HistoryBy: actors[1].UserID,
+				Types: []activity.Type{
+					activity.TypeDocumentRenamed,
+					activity.TypeDocumentIconChanged,
+					activity.TypeContentEdited,
+					activity.TypeContentEdited,
+				},
+				Edit: true,
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			before := *prepDocumentBranches(t, db, 1, nil)[0]
+			users := prepUsers(t, db, 2)
+			c := cfn(t, before, []document.Actor{document.UserActor(users[0]), document.UserActor(users[1])})
+
+			editID, err := db.PersistDocumentBranch(t.Context(), before, c.After, c.Input)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			var by []null.String
+			require.NoError(t, db.sql.Select(&by, "SELECT fk_last_updated_by FROM document_branch_history_entries WHERE fk_branch_id = $1", before.BranchID))
+			require.Len(t, by, c.History)
+
+			if c.History > 0 {
+				assert.Equal(t, c.HistoryBy, by[0])
+			}
+
+			entries := fetchStoredDocumentActivityEntries(t, db, before.OrganizationID, before.BranchID)
+
+			types := make([]activity.Type, 0, len(entries))
+			for _, e := range entries {
+				types = append(types, e.Type)
+			}
+
+			assert.ElementsMatch(t, c.Types, types)
+			require.Equal(t, c.Edit, editID.Valid)
+
+			if c.Edit {
+				assert.Equal(t, entries[2].ID, editID.V)
+			}
+		})
+	}
 }
 
 func Test_agent_MergeDocumentBranch(t *testing.T) {
@@ -432,7 +529,7 @@ func Test_agent_MergeDocumentBranch(t *testing.T) {
 				Hold: func(t *testing.T, tx *sqlx.Tx) {
 					t.Helper()
 
-					a := &agent{sql: tx, builder: db.builder, opts: db.opts}
+					a := db.withTx(tx)
 					hooks, err := a.FetchDocumentHooksByBranchID(t.Context(), target.BranchID, target.OrganizationID)
 					require.NoError(t, err)
 					require.Len(t, hooks, 1)
@@ -441,7 +538,7 @@ func Test_agent_MergeDocumentBranch(t *testing.T) {
 				Rest: func(t *testing.T, tx *sqlx.Tx) {
 					t.Helper()
 
-					a := &agent{sql: tx, builder: db.builder, opts: db.opts}
+					a := db.withTx(tx)
 					_, err := a.RecordDocumentBranchHistoryEntry(t.Context(), target.BranchID, target.OrganizationID, null.String{}, false)
 					require.NoError(t, err)
 				},

@@ -9,7 +9,6 @@ import (
 
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/rs/xid"
 )
@@ -258,44 +257,4 @@ func (p Page) Refs() Refs {
 	}
 
 	return refs
-}
-
-// CommentRefs returns the comments that the decoded entries of the page point
-// at.
-func (p Page) CommentRefs() []*CommentRef {
-	var refs []*CommentRef
-
-	for _, e := range p.Entries {
-		switch d := e.Data.(type) {
-		case *Thread:
-			refs = append(refs, &d.Comment)
-		case *CommentChange:
-			refs = append(refs, &d.Comment)
-		case *CommentReplied:
-			refs = append(refs, &d.Comment)
-		case *CommentDetached:
-			refs = append(refs, &d.Comment)
-		}
-	}
-
-	return refs
-}
-
-// SetComments sets the comments of the page's entries from the live ones.
-func (p Page) SetComments(comments map[xid.ID]comment.Comment) {
-	for _, ref := range p.CommentRefs() {
-		ref.AuthorID = comments[ref.ID].UserID
-		ref.Anchor = comments[ref.ID].Anchor
-	}
-
-	for _, e := range p.Entries {
-		th, ok := e.Data.(*Thread)
-		if !ok {
-			continue
-		}
-
-		if c, ok := comments[th.Comment.ID]; ok {
-			th.Thread = &c
-		}
-	}
 }

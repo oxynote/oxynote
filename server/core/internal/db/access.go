@@ -171,7 +171,7 @@ func (a *agent) insertRulesChanges(ctx context.Context, tx *sqlx.Tx, actor docum
 	entries := []activity.Entry{}
 
 	for id, rules := range after.rules {
-		e, ok := activity.NewRulesChanged(actor, organizationID, id, before.rules[id], rules, before.groupNames)
+		e, ok := activity.NewAccessRulesChanged(actor, organizationID, id, before.rules[id], rules, before.groupNames)
 		if ok {
 			entries = append(entries, e)
 		}

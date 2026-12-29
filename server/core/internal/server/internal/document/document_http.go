@@ -13,7 +13,6 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/comment"
 	documentMan "github.com/oxynote/oxynote/server/core/internal/document/manager"
 	"github.com/oxynote/oxynote/server/core/internal/document/markdown"
@@ -738,7 +737,6 @@ type Tx interface {
 
 // DBAgent is an interface that handles communication with the document database.
 type DBAgent interface {
-	ActivityDBAgent
 	HooksDBAgent
 	ReviewersDBAgent
 	DocumentsDBAgent
@@ -759,24 +757,6 @@ type DBAgent interface {
 		organizationID string,
 		le null.Value[comment.LostEdit],
 	) error
-}
-
-// ActivityDBAgent is an interface that handles communication with the
-// activity log database.
-type ActivityDBAgent interface {
-	// RecordDocumentContentEdit should credit a persist of the branch to
-	// each editor, up to the given history entry, and return the id of the
-	// first editor's entry.
-	RecordDocumentContentEdit(
-		ctx context.Context,
-		doc documentCore.Document,
-		historyEntryID xid.ID,
-		editors []documentCore.Actor,
-	) (null.Value[xid.ID], error)
-
-	// RecordDocumentValueChange should record a rename or an icon change of
-	// the branch, together with its actor's earlier ones.
-	RecordDocumentValueChange(ctx context.Context, e activity.Entry) error
 }
 
 // HooksDBAgent is an interface that handles communication with the document
@@ -811,9 +791,6 @@ type DocumentsDBAgent interface {
 	// This is intended only for internal system use cases.
 	FetchDocumentBranchUnsafe(ctx context.Context, docID, branchID xid.ID) (*documentCore.Document, error)
 
-	// UpdateDocument should update the document.
-	UpdateDocument(ctx context.Context, doc documentCore.Document) error
-
 	// RecordDocumentBranchHistoryEntry should record the branch as it
 	// stands, with its hooks, and return the id of the entry that holds
 	// it.
@@ -840,6 +817,14 @@ type BranchesDBAgent interface {
 
 	// FetchDocumentBranches should fetch all branches for a document as lightweight summaries.
 	FetchDocumentBranches(ctx context.Context, docID xid.ID, organizationID string) ([]documentCore.BranchSummary, error)
+
+	// PersistDocumentBranch should store the branch as the editor sent it,
+	// record what changed and return the id of the content edit entry.
+	PersistDocumentBranch(
+		ctx context.Context,
+		before, after documentCore.Document,
+		ui documentCore.UpdateInput,
+	) (null.Value[xid.ID], error)
 
 	// MergeDocumentBranch should store the target, holding the source
 	// branch's content, with the source's hooks, tags and approvals, clear

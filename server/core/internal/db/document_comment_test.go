@@ -284,7 +284,7 @@ func Test_agent_InsertDocumentComment(t *testing.T) {
 				db,
 				c.Comment.OrganizationID,
 				c.Comment.DocumentID,
-				activity.NewCommentEntry(c.Actor, activity.TypeCommentCreated, c.Comment),
+				activity.NewCommentCreated(c.Actor, c.Comment),
 			)
 		})
 	}
@@ -729,8 +729,12 @@ func Test_agent_UpdateDocumentCommentStatus(t *testing.T) {
 			assert.Equal(t, c.Type != "", changed)
 
 			var entries []activity.Entry
+
 			if changed {
-				entries = append(entries, activity.NewCommentEntry(c.Actor, c.Type, c.Comment))
+				e := activity.NewCommentStatusChanged(c.Actor, c.Comment)
+				assert.Equal(t, c.Type, e.Type)
+
+				entries = append(entries, e)
 			}
 
 			assertRecorded(t, db, c.Comment.OrganizationID, c.Comment.DocumentID, entries...)

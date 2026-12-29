@@ -57,31 +57,9 @@ func (a *agent) loadDocumentActivityContentDiffs(ctx context.Context, entries []
 	return nil
 }
 
-// loadDocumentActivityComments sets the live comments of a page's entries.
-func (a *agent) loadDocumentActivityComments(ctx context.Context, page activity.Page, organizationID string) error {
-	refs := page.CommentRefs()
-	if len(refs) == 0 {
-		return nil
-	}
-
-	ids := make([]xid.ID, 0, len(refs))
-	for _, ref := range refs {
-		ids = append(ids, ref.ID)
-	}
-
-	comments, err := a.fetchDocumentCommentsByIDs(ctx, ids, organizationID)
-	if err != nil {
-		return err
-	}
-
-	page.SetComments(comments)
-
-	return nil
-}
-
-// loadDocumentActivityNames sets the current names of what the entries of a
-// page point at.
-func (a *agent) loadDocumentActivityNames(
+// loadDocumentActivityRefs sets what the entries of a page point at, as it is
+// now.
+func (a *agent) loadDocumentActivityRefs(
 	ctx context.Context,
 	refs activity.Refs,
 	documentID xid.ID,
@@ -99,7 +77,11 @@ func (a *agent) loadDocumentActivityNames(
 		return err
 	}
 
-	return a.loadActivityTeams(ctx, refs.Teams, organizationID)
+	if err := a.loadActivityTeams(ctx, refs.Teams, organizationID); err != nil {
+		return err
+	}
+
+	return a.loadActivityComments(ctx, refs.Comments, refs.Threads, organizationID)
 }
 
 // loadActivityDocuments sets the name each document has on its default
@@ -255,6 +237,42 @@ func (a *agent) loadActivityTeams(ctx context.Context, refs []*activity.SubjectR
 	for _, ref := range refs {
 		if name, ok := names[ref.ID]; ok {
 			ref.Name = name
+		}
+	}
+
+	return nil
+}
+
+// loadActivityComments sets the author and the anchor of each comment, and
+// the thread of each new one.
+func (a *agent) loadActivityComments(
+	ctx context.Context,
+	refs []*activity.CommentRef,
+	threads []*activity.CommentCreated,
+	organizationID string,
+) error {
+	if len(refs) == 0 {
+		return nil
+	}
+
+	ids := make([]xid.ID, 0, len(refs))
+	for _, ref := range refs {
+		ids = append(ids, ref.ID)
+	}
+
+	comments, err := a.fetchDocumentCommentsByIDs(ctx, ids, organizationID)
+	if err != nil {
+		return err
+	}
+
+	for _, ref := range refs {
+		ref.AuthorID = comments[ref.ID].UserID
+		ref.Anchor = comments[ref.ID].Anchor
+	}
+
+	for _, th := range threads {
+		if c, ok := comments[th.Comment.ID]; ok {
+			th.Thread = &c
 		}
 	}
 

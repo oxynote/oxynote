@@ -35,8 +35,6 @@ var (
 	_branchID   = xid.New()
 	_branchID2  = xid.New()
 
-	_historyEntryID = xid.New()
-
 	_dataSourceID = xid.New()
 )
 

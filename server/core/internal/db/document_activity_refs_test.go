@@ -122,28 +122,29 @@ func Test_agent_loadDocumentActivityContentDiffs(t *testing.T) {
 	}
 }
 
-func Test_agent_loadDocumentActivityComments(t *testing.T) {
+func Test_agent_loadActivityComments(t *testing.T) {
 	db := prepTempDB(t)
 	c := prepDocumentComments(t, db, 1, func(_ int, c *comment.Comment) {
 		c.UserID = null.StringFrom(prepUsers(t, db, 1)[0])
 		c.Anchor = null.ValueFrom(comment.Anchor{Text: "quote"})
 	})[0]
 
-	created := &activity.Thread{Comment: activity.CommentRef{ID: c.ID}}
+	created := &activity.CommentCreated{Comment: activity.CommentRef{ID: c.ID}}
 	resolved := &activity.CommentChange{Comment: activity.CommentRef{ID: c.ID}}
-	page := activity.Page{Entries: []activity.Entry{{Data: created}, {Data: resolved}}}
+	refs := []*activity.CommentRef{&created.Comment, &resolved.Comment}
+	threads := []*activity.CommentCreated{created}
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	// error
-	require.Error(t, db.loadDocumentActivityComments(ctx, page, c.OrganizationID))
+	require.Error(t, db.loadActivityComments(ctx, refs, threads, c.OrganizationID))
 
 	// a page without comments reads nothing.
-	require.NoError(t, db.loadDocumentActivityComments(ctx, activity.Page{}, c.OrganizationID))
+	require.NoError(t, db.loadActivityComments(ctx, nil, nil, c.OrganizationID))
 
 	// success
-	require.NoError(t, db.loadDocumentActivityComments(t.Context(), page, c.OrganizationID))
+	require.NoError(t, db.loadActivityComments(t.Context(), refs, threads, c.OrganizationID))
 
 	ref := activity.CommentRef{ID: c.ID, AuthorID: c.UserID, Anchor: c.Anchor}
 	assert.Equal(t, ref, resolved.Comment)
@@ -152,7 +153,7 @@ func Test_agent_loadDocumentActivityComments(t *testing.T) {
 	assert.Equal(t, c.Content, created.Thread.Content)
 }
 
-func Test_agent_loadDocumentActivityNames(t *testing.T) {
+func Test_agent_loadDocumentActivityRefs(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
 		Refs             activity.Refs
@@ -199,7 +200,7 @@ func Test_agent_loadDocumentActivityNames(t *testing.T) {
 				cancel()
 			}
 
-			testutil.AssertEqualError(t, c.Err, db.loadDocumentActivityNames(ctx, c.Refs, xid.New(), "org"))
+			testutil.AssertEqualError(t, c.Err, db.loadDocumentActivityRefs(ctx, c.Refs, xid.New(), "org"))
 		})
 	}
 }

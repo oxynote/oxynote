@@ -1620,7 +1620,12 @@ func Test_branchAsDocumentError_Error(t *testing.T) {
 		fmt.Sprintf("id %s is a branch of document %s (%q); pass %s as document_id and %s as branch_id", _stubBranchID, _testDocID, _stubDocumentName, _testDocID, _stubBranchID),
 		err.Error(),
 	)
-	assert.ErrorIs(t, err, ErrUnknownDocument)
+}
+
+func Test_branchAsDocumentError_Unwrap(t *testing.T) {
+	t.Parallel()
+
+	testutil.AssertEqualError(t, ErrUnknownDocument, branchAsDocumentError{}.Unwrap())
 }
 
 func Test_input_unknownBranchError(t *testing.T) {

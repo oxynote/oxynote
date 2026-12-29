@@ -6,7 +6,6 @@ import (
 
 	"github.com/guregu/null/v5"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
@@ -188,49 +187,10 @@ func (h *Handler) UpdateDocumentBranchByIDUnsafe(w http.ResponseWriter, r *http.
 
 	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
 
-	if err = tx.UpdateDocument(r.Context(), ndoc); err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	var historyEntryID xid.ID
-
-	// a persist that changes nothing, such as the Yjs seed Hocuspocus
-	// sends on first load, leaves history alone. Only a user persist
-	// naming its authors is attributed. Otherwise LastUpdatedBy still
-	// names an earlier editor.
-	if !doc.SnapshotEqual(ndoc) {
-		var lastUpdatedBy null.String
-		if !ui.System && len(ui.Authors) > 0 {
-			lastUpdatedBy = ndoc.LastUpdatedBy
-		}
-
-		historyEntryID, err = tx.RecordDocumentBranchHistoryEntry(
-			r.Context(),
-			doc.BranchID,
-			doc.OrganizationID,
-			lastUpdatedBy,
-			false,
-		)
-		if err != nil {
-			httpserver.RespondError(h.log, w, err)
-			return
-		}
-	}
-
-	editors, changes := activity.NewPersistActivity(*doc, ndoc, ui)
-
-	editID, err := tx.RecordDocumentContentEdit(r.Context(), ndoc, historyEntryID, editors)
+	editID, err := tx.PersistDocumentBranch(r.Context(), *doc, ndoc, ui)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
-	}
-
-	for _, e := range changes {
-		if err = tx.RecordDocumentValueChange(r.Context(), e); err != nil {
-			httpserver.RespondError(h.log, w, err)
-			return
-		}
 	}
 
 	if err = h.searchQueue.Enqueue(r.Context(), tx, search.BranchScope(doc.OrganizationID, doc.ID, doc.BranchID)); err != nil {

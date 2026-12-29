@@ -327,7 +327,7 @@ func (a *agent) AssignBranchTag(ctx context.Context, actor document.Actor, doc d
 		}
 
 		if n > 0 {
-			return a.insertDocumentActivityEntries(ctx, tx, activity.NewTagEntry(actor, activity.TypeTagAssigned, doc, *t))
+			return a.insertDocumentActivityEntries(ctx, tx, activity.NewTagAssigned(actor, doc, *t))
 		}
 
 		// nothing inserted means either the pair already exists or one side
@@ -382,7 +382,7 @@ func (a *agent) UnassignBranchTag(ctx context.Context, actor document.Actor, doc
 			return nil
 		}
 
-		return a.insertDocumentActivityEntries(ctx, tx, activity.NewTagEntry(actor, activity.TypeTagUnassigned, doc, *t))
+		return a.insertDocumentActivityEntries(ctx, tx, activity.NewTagUnassigned(actor, doc, *t))
 	})
 }
 

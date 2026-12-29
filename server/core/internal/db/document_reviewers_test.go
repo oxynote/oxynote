@@ -167,7 +167,7 @@ func Test_agent_RequestBranchReviewer(t *testing.T) {
 					OrganizationID:    doc.OrganizationID,
 					CurrentlyApproved: false,
 				},
-				Entries: []activity.Entry{activity.NewReviewerEntry(document.SystemActor(), activity.TypeReviewRequested, doc, userID, false)},
+				Entries: []activity.Entry{activity.NewReviewRequested(document.SystemActor(), doc, userID, false)},
 			}
 		},
 		"Reviewer without an approval": func(t *testing.T, db *DB) tcase {
@@ -178,7 +178,7 @@ func Test_agent_RequestBranchReviewer(t *testing.T) {
 				Document: doc,
 				UserID:   reviewer.UserID,
 				Result:   &reviewer,
-				Entries:  []activity.Entry{activity.NewReviewerEntry(document.SystemActor(), activity.TypeReviewRequested, doc, reviewer.UserID, false)},
+				Entries:  []activity.Entry{activity.NewReviewRequested(document.SystemActor(), doc, reviewer.UserID, false)},
 			}
 		},
 		"Approval is taken back": func(t *testing.T, db *DB) tcase {
@@ -192,7 +192,7 @@ func Test_agent_RequestBranchReviewer(t *testing.T) {
 				Document: doc,
 				UserID:   reviewer.UserID,
 				Result:   &updated,
-				Entries:  []activity.Entry{activity.NewReviewerEntry(document.SystemActor(), activity.TypeReviewRequested, doc, reviewer.UserID, true)},
+				Entries:  []activity.Entry{activity.NewReviewRequested(document.SystemActor(), doc, reviewer.UserID, true)},
 			}
 		},
 	}
@@ -272,7 +272,7 @@ func Test_agent_ApproveBranch(t *testing.T) {
 					OrganizationID:    doc.OrganizationID,
 					CurrentlyApproved: true,
 				},
-				Entries: []activity.Entry{activity.NewReviewEntry(document.UserActor(userID), activity.TypeReviewApproved, doc)},
+				Entries: []activity.Entry{activity.NewReviewApproved(document.UserActor(userID), doc)},
 			}
 		},
 		"Successful approval": func(t *testing.T, db *DB) tcase {
@@ -286,7 +286,7 @@ func Test_agent_ApproveBranch(t *testing.T) {
 				Document: doc,
 				UserID:   reviewer.UserID,
 				Result:   &updated,
-				Entries:  []activity.Entry{activity.NewReviewEntry(document.UserActor(reviewer.UserID), activity.TypeReviewApproved, doc)},
+				Entries:  []activity.Entry{activity.NewReviewApproved(document.UserActor(reviewer.UserID), doc)},
 			}
 		},
 	}
@@ -373,7 +373,7 @@ func Test_agent_UnapproveBranch(t *testing.T) {
 				Document: doc,
 				UserID:   reviewer.UserID,
 				Result:   &updated,
-				Entries:  []activity.Entry{activity.NewReviewEntry(document.UserActor(reviewer.UserID), activity.TypeReviewUnapproved, doc)},
+				Entries:  []activity.Entry{activity.NewReviewUnapproved(document.UserActor(reviewer.UserID), doc)},
 			}
 		},
 	}
@@ -644,7 +644,7 @@ func Test_agent_DeleteBranchReviewer(t *testing.T) {
 				Actor:    document.SystemActor(),
 				Document: doc,
 				UserID:   reviewer.UserID,
-				Entries:  []activity.Entry{activity.NewReviewerEntry(document.SystemActor(), activity.TypeReviewWithdrawn, doc, reviewer.UserID, false)},
+				Entries:  []activity.Entry{activity.NewReviewWithdrawn(document.SystemActor(), doc, reviewer.UserID, false)},
 			}
 		},
 		"Reviewer with an approval": func(t *testing.T, db *DB) tcase {
@@ -654,7 +654,7 @@ func Test_agent_DeleteBranchReviewer(t *testing.T) {
 				Actor:    document.SystemActor(),
 				Document: doc,
 				UserID:   reviewer.UserID,
-				Entries:  []activity.Entry{activity.NewReviewerEntry(document.SystemActor(), activity.TypeReviewWithdrawn, doc, reviewer.UserID, true)},
+				Entries:  []activity.Entry{activity.NewReviewWithdrawn(document.SystemActor(), doc, reviewer.UserID, true)},
 			}
 		},
 	}

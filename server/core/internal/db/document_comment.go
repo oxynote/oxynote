@@ -47,7 +47,7 @@ func (a *agent) InsertDocumentComment(ctx context.Context, actor document.Actor,
 			return err
 		}
 
-		return a.insertDocumentActivityEntries(ctx, tx, activity.NewCommentEntry(actor, activity.TypeCommentCreated, c))
+		return a.insertDocumentActivityEntries(ctx, tx, activity.NewCommentCreated(actor, c))
 	})
 }
 
@@ -214,12 +214,7 @@ func (a *agent) UpdateDocumentCommentStatus(ctx context.Context, actor document.
 			return nil
 		}
 
-		tp := activity.TypeCommentReopened
-		if c.Resolved {
-			tp = activity.TypeCommentResolved
-		}
-
-		return a.insertDocumentActivityEntries(ctx, tx, activity.NewCommentEntry(actor, tp, c))
+		return a.insertDocumentActivityEntries(ctx, tx, activity.NewCommentStatusChanged(actor, c))
 	})
 
 	return changed, err

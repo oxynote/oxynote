@@ -111,14 +111,12 @@ func Test_NewContentEdited(t *testing.T) {
 
 	doc := testDoc()
 	versionID := xid.New()
-	at := timeutil.Now().Add(-time.Hour)
 
-	e := NewContentEdited(document.UserActor("user1"), doc, versionID, at)
+	e := NewContentEdited(document.UserActor("user1"), doc, versionID)
 
 	assert.Equal(t, TypeContentEdited, e.Type)
 	assert.Equal(t, null.ValueFrom(BranchRef{ID: doc.BranchID}), e.Branch)
 	assert.Equal(t, &ContentEdited{FirstVersionID: versionID, LastVersionID: versionID}, e.Data)
-	assert.Equal(t, at, e.CreatedAt)
 }
 
 // stamped returns the wanted entry with the id and the time the
@@ -205,7 +203,7 @@ func Test_NewDocumentMoved(t *testing.T) {
 	}
 }
 
-func Test_NewPersistActivity(t *testing.T) {
+func Test_NewValueChanges(t *testing.T) {
 	before := testDoc()
 	before.DocumentName = "Doc"
 	before.Content = document.RootBlock{Type: document.BlockNodeDoc}
@@ -233,16 +231,11 @@ func Test_NewPersistActivity(t *testing.T) {
 	editors := []document.Actor{user1, mcp2}
 
 	cc := map[string]struct {
-		After   document.Document
-		Input   document.UpdateInput
-		Editors []document.Actor
-		Types   []Type
-		Actors  []document.Actor
+		After  document.Document
+		Input  document.UpdateInput
+		Types  []Type
+		Actors []document.Actor
 	}{
-		"System persist": {
-			After: both,
-			Input: document.UpdateInput{System: true, Editors: editors, Renamer: null.ValueFrom(user1)},
-		},
 		"Persist without editors or a renamer": {
 			After: both,
 			Input: document.UpdateInput{Authors: []string{"user1"}},
@@ -252,9 +245,8 @@ func Test_NewPersistActivity(t *testing.T) {
 			Input: document.UpdateInput{Editors: editors},
 		},
 		"Edit": {
-			After:   edited,
-			Input:   document.UpdateInput{Editors: editors},
-			Editors: []document.Actor{document.UserActor("user1"), mcp2},
+			After: edited,
+			Input: document.UpdateInput{Editors: editors},
 		},
 		"Rename with no editors": {
 			After:  renamed,
@@ -263,11 +255,10 @@ func Test_NewPersistActivity(t *testing.T) {
 			Actors: []document.Actor{document.UserActor("user1")},
 		},
 		"Rename by one while another edits": {
-			After:   both,
-			Input:   document.UpdateInput{Editors: []document.Actor{mcp2}, Renamer: null.ValueFrom(user1)},
-			Editors: []document.Actor{mcp2},
-			Types:   []Type{TypeDocumentRenamed},
-			Actors:  []document.Actor{document.UserActor("user1")},
+			After:  both,
+			Input:  document.UpdateInput{Editors: []document.Actor{mcp2}, Renamer: null.ValueFrom(user1)},
+			Types:  []Type{TypeDocumentRenamed},
+			Actors: []document.Actor{document.UserActor("user1")},
 		},
 		"Rename with no renamer": {
 			After: renamed,
@@ -299,9 +290,8 @@ func Test_NewPersistActivity(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			eds, entries := NewPersistActivity(before, c.After, c.Input)
+			entries := NewValueChanges(before, c.After, c.Input)
 
-			assert.Equal(t, c.Editors, eds)
 			require.Len(t, entries, len(c.Types))
 
 			for i, e := range entries {
@@ -422,24 +412,46 @@ func Test_NewBranchDeleted(t *testing.T) {
 	assert.Equal(t, &BranchDeleted{Name: "main"}, e.Data)
 }
 
-func Test_NewReviewerEntry(t *testing.T) {
+func Test_NewReviewRequested(t *testing.T) {
 	t.Parallel()
 
 	doc := testDoc()
-	e := NewReviewerEntry(document.UserActor("user1"), TypeReviewWithdrawn, doc, "user2", true)
+	e := NewReviewRequested(document.UserActor("user1"), doc, "user2", true)
+
+	assert.Equal(t, TypeReviewRequested, e.Type)
+	assert.Equal(t, null.ValueFrom(BranchRef{ID: doc.BranchID}), e.Branch)
+	assert.Equal(t, &ReviewerChange{ReviewerID: "user2", ApprovalReset: true}, e.Data)
+}
+
+func Test_NewReviewWithdrawn(t *testing.T) {
+	t.Parallel()
+
+	doc := testDoc()
+	e := NewReviewWithdrawn(document.UserActor("user1"), doc, "user2", true)
 
 	assert.Equal(t, TypeReviewWithdrawn, e.Type)
 	assert.Equal(t, null.ValueFrom(BranchRef{ID: doc.BranchID}), e.Branch)
 	assert.Equal(t, &ReviewerChange{ReviewerID: "user2", ApprovalReset: true}, e.Data)
 }
 
-func Test_NewReviewEntry(t *testing.T) {
+func Test_NewReviewApproved(t *testing.T) {
 	t.Parallel()
 
 	doc := testDoc()
-	e := NewReviewEntry(document.UserActor("user1"), TypeReviewApproved, doc)
+	e := NewReviewApproved(document.UserActor("user1"), doc)
 
 	assert.Equal(t, TypeReviewApproved, e.Type)
+	assert.Equal(t, null.ValueFrom(BranchRef{ID: doc.BranchID}), e.Branch)
+	assert.Equal(t, &NoData{}, e.Data)
+}
+
+func Test_NewReviewUnapproved(t *testing.T) {
+	t.Parallel()
+
+	doc := testDoc()
+	e := NewReviewUnapproved(document.UserActor("user1"), doc)
+
+	assert.Equal(t, TypeReviewUnapproved, e.Type)
 	assert.Equal(t, null.ValueFrom(BranchRef{ID: doc.BranchID}), e.Branch)
 	assert.Equal(t, &NoData{}, e.Data)
 }
@@ -455,11 +467,23 @@ func testComment() comment.Comment {
 	}
 }
 
-func Test_NewCommentEntry(t *testing.T) {
+func Test_NewCommentCreated(t *testing.T) {
 	t.Parallel()
 
 	c := testComment()
-	e := NewCommentEntry(document.UserActor("user2"), TypeCommentResolved, c)
+	e := NewCommentCreated(document.UserActor("user1"), c)
+
+	assert.Equal(t, TypeCommentCreated, e.Type)
+	assert.Equal(t, null.ValueFrom(BranchRef{ID: c.BranchID}), e.Branch)
+	assert.Equal(t, &CommentCreated{Comment: CommentRef{ID: c.ID}}, e.Data)
+}
+
+func Test_NewCommentStatusChanged(t *testing.T) {
+	t.Parallel()
+
+	c := testComment()
+	c.Resolved = true
+	e := NewCommentStatusChanged(document.UserActor("user2"), c)
 
 	assert.Equal(t, stamped(t, Entry{
 		OrganizationID: "org1",
@@ -469,6 +493,9 @@ func Test_NewCommentEntry(t *testing.T) {
 		Type:           TypeCommentResolved,
 		Data:           &CommentChange{Comment: CommentRef{ID: c.ID}},
 	}, e), e)
+
+	c.Resolved = false
+	assert.Equal(t, TypeCommentReopened, NewCommentStatusChanged(document.UserActor("user2"), c).Type)
 }
 
 func Test_NewCommentReplied(t *testing.T) {
@@ -524,14 +551,26 @@ func Test_newCommentEntry(t *testing.T) {
 	}, e)
 }
 
-func Test_NewTagEntry(t *testing.T) {
+func Test_NewTagAssigned(t *testing.T) {
 	t.Parallel()
 
 	doc := testDoc()
 	tg := tag.Tag{ID: xid.New(), TagName: "Production", Color: "red"}
-	e := NewTagEntry(document.UserActor("user1"), TypeTagAssigned, doc, tg)
+	e := NewTagAssigned(document.UserActor("user1"), doc, tg)
 
 	assert.Equal(t, TypeTagAssigned, e.Type)
+	assert.Equal(t, null.ValueFrom(BranchRef{ID: doc.BranchID}), e.Branch)
+	assert.Equal(t, &TagChange{Tag: TagRef{ID: tg.ID, Name: "Production", Color: "red"}}, e.Data)
+}
+
+func Test_NewTagUnassigned(t *testing.T) {
+	t.Parallel()
+
+	doc := testDoc()
+	tg := tag.Tag{ID: xid.New(), TagName: "Production", Color: "red"}
+	e := NewTagUnassigned(document.UserActor("user1"), doc, tg)
+
+	assert.Equal(t, TypeTagUnassigned, e.Type)
 	assert.Equal(t, null.ValueFrom(BranchRef{ID: doc.BranchID}), e.Branch)
 	assert.Equal(t, &TagChange{Tag: TagRef{ID: tg.ID, Name: "Production", Color: "red"}}, e.Data)
 }
@@ -754,7 +793,7 @@ func testRules(documentID xid.ID) access.Rules {
 	}
 }
 
-func Test_NewRulesChanged(t *testing.T) {
+func Test_NewAccessRulesChanged(t *testing.T) {
 	docID := xid.New()
 
 	cc := map[string]struct {
@@ -785,7 +824,7 @@ func Test_NewRulesChanged(t *testing.T) {
 
 			names := map[string]string{"g1": "Writers"}
 
-			e, ok := NewRulesChanged(document.UserActor("user1"), "org1", docID, c.Before, c.After, names)
+			e, ok := NewAccessRulesChanged(document.UserActor("user1"), "org1", docID, c.Before, c.After, names)
 			assert.Equal(t, c.OK, ok)
 
 			if !ok {
@@ -803,107 +842,6 @@ func Test_NewRulesChanged(t *testing.T) {
 			}, e), e)
 		})
 	}
-}
-
-func Test_newAccessChange(t *testing.T) {
-	docID := xid.New()
-	names := map[string]string{"g1": "Writers"}
-	user, team := newGrant(testRules(docID).Grants[0], names), newGrant(testRules(docID).Grants[1], names)
-
-	promoted := testRules(docID)
-	promoted.Grants[1].Role = access.RoleAdmin
-
-	listed := testRules(docID)
-	listed.Grants[1].Options = access.GroupOptions{MaintainerIDs: []string{"u3"}}
-
-	hidden := testRules(docID)
-	hidden.Everyone = access.RoleHidden
-
-	cc := map[string]struct {
-		Before access.Rules
-		After  access.Rules
-		Result AccessChange
-	}{
-		"Nothing changed": {
-			Before: testRules(docID),
-			After:  testRules(docID),
-		},
-		"First rules": {
-			After: testRules(docID),
-			Result: AccessChange{
-				Everyone: null.ValueFrom(EveryoneChange{To: null.ValueFrom(access.RoleViewer)}),
-				Added:    []Grant{user, team},
-			},
-		},
-		"Rules cleared": {
-			Before: testRules(docID),
-			Result: AccessChange{
-				Everyone: null.ValueFrom(EveryoneChange{From: null.ValueFrom(access.RoleViewer)}),
-				Removed:  []Grant{user, team},
-			},
-		},
-		"Another everyone role": {
-			Before: testRules(docID),
-			After:  hidden,
-			Result: AccessChange{
-				Everyone: null.ValueFrom(EveryoneChange{
-					From: null.ValueFrom(access.RoleViewer),
-					To:   null.ValueFrom(access.RoleHidden),
-				}),
-			},
-		},
-		"Another role": {
-			Before: testRules(docID),
-			After:  promoted,
-			Result: AccessChange{
-				Changed: []GrantChange{{From: team, To: newGrant(promoted.Grants[1], names)}},
-			},
-		},
-		"Another maintainer": {
-			Before: testRules(docID),
-			After:  listed,
-			Result: AccessChange{
-				Changed: []GrantChange{{From: team, To: newGrant(listed.Grants[1], names)}},
-			},
-		},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			ac := newAccessChange(c.Before, c.After, names)
-
-			assert.Equal(t, c.Result.Everyone, ac.Everyone)
-			assert.ElementsMatch(t, c.Result.Added, ac.Added)
-			assert.ElementsMatch(t, c.Result.Removed, ac.Removed)
-			assert.ElementsMatch(t, c.Result.Changed, ac.Changed)
-
-			// an empty list is sent as one.
-			assert.NotNil(t, ac.Added)
-			assert.NotNil(t, ac.Removed)
-			assert.NotNil(t, ac.Changed)
-		})
-	}
-}
-
-func Test_newGrant(t *testing.T) {
-	t.Parallel()
-
-	grants := testRules(xid.New()).Grants
-	names := map[string]string{"g1": "Writers"}
-
-	assert.Equal(t, Grant{
-		Subject:       SubjectRef{Type: access.SubjectUser, ID: "u1"},
-		Role:          access.RoleAdmin,
-		Maintainer:    true,
-		MaintainerIDs: []string{},
-	}, newGrant(grants[0], names))
-	assert.Equal(t, Grant{
-		Subject:       SubjectRef{Type: access.SubjectGroup, ID: "g1", Name: null.StringFrom("Writers")},
-		Role:          access.RoleEditor,
-		MaintainerIDs: []string{"u2"},
-	}, newGrant(grants[1], names))
 }
 
 func Test_newDocumentEntry(t *testing.T) {

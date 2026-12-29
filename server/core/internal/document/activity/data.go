@@ -1,6 +1,8 @@
 package activity
 
 import (
+	"reflect"
+
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
@@ -144,20 +146,20 @@ type ReviewerChange struct {
 	ApprovalReset bool `json:"approvalReset"`
 }
 
-// CommentChange is the data of a comment created, resolved or reopened. A
-// new comment is read as Thread.
+// CommentCreated is the data of a new comment.
+type CommentCreated struct {
+	// Comment specifies the comment the thread starts with.
+	Comment CommentRef `json:"comment"`
+
+	// Thread specifies the live comment and all its replies. It is only set
+	// on a read.
+	Thread *comment.Comment `json:"thread"`
+}
+
+// CommentChange is the data of a comment resolved or reopened.
 type CommentChange struct {
 	// Comment specifies the comment the thread starts with.
 	Comment CommentRef `json:"comment"`
-}
-
-// Thread is what the data of a new comment is read as.
-type Thread struct {
-	// Comment specifies the comment the thread starts with.
-	Comment CommentRef `json:"comment"`
-
-	// Thread specifies the live comment and all its replies.
-	Thread *comment.Comment `json:"thread"`
 }
 
 // CommentReplied is the data of a new reply.
@@ -293,6 +295,73 @@ type Grant struct {
 	MaintainerIDs []string `json:"maintainerIds"`
 }
 
+// newAccessChange compares two sets of rules.
+func newAccessChange(before, after access.Rules, teamNames map[string]string) *AccessChange {
+	ac := &AccessChange{
+		Added:   []Grant{},
+		Removed: []Grant{},
+		Changed: []GrantChange{},
+	}
+
+	if before.Everyone != after.Everyone {
+		ac.Everyone = null.ValueFrom(EveryoneChange{
+			From: null.NewValue(before.Everyone, before.Everyone != ""),
+			To:   null.NewValue(after.Everyone, after.Everyone != ""),
+		})
+	}
+
+	old := make(map[access.Subject]access.Grant, len(before.Grants))
+	for _, g := range before.Grants {
+		old[g.Subject] = g
+	}
+
+	for _, g := range after.Grants {
+		prev, ok := old[g.Subject]
+		delete(old, g.Subject)
+
+		switch {
+		case !ok:
+			ac.Added = append(ac.Added, newGrant(g, teamNames))
+		case !reflect.DeepEqual(prev, g):
+			ac.Changed = append(ac.Changed, GrantChange{
+				From: newGrant(prev, teamNames),
+				To:   newGrant(g, teamNames),
+			})
+		}
+	}
+
+	for _, g := range before.Grants {
+		if _, ok := old[g.Subject]; ok {
+			ac.Removed = append(ac.Removed, newGrant(g, teamNames))
+		}
+	}
+
+	return ac
+}
+
+// newGrant returns the access grant with the name of its team.
+func newGrant(g access.Grant, teamNames map[string]string) Grant {
+	ng := Grant{
+		Subject: SubjectRef{
+			Type: g.Subject.Type,
+			ID:   g.Subject.ID,
+		},
+		Role:          g.Role,
+		Maintainer:    g.Maintainer,
+		MaintainerIDs: []string{},
+	}
+
+	if g.Subject.Type == access.SubjectGroup {
+		ng.Subject.Name = null.StringFrom(teamNames[g.Subject.ID])
+	}
+
+	if o, ok := g.Options.(access.GroupOptions); ok {
+		ng.MaintainerIDs = append(ng.MaintainerIDs, o.MaintainerIDs...)
+	}
+
+	return ng
+}
+
 // newData returns a pointer to an empty struct of the type's data.
 func newData(tp Type) any {
 	switch tp {
@@ -321,7 +390,7 @@ func newData(tp Type) any {
 	case TypeReviewRequested, TypeReviewWithdrawn:
 		return &ReviewerChange{}
 	case TypeCommentCreated:
-		return &Thread{}
+		return &CommentCreated{}
 	case TypeCommentReplied:
 		return &CommentReplied{}
 	case TypeCommentResolved, TypeCommentReopened:
