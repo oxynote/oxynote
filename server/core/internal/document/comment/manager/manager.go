@@ -27,6 +27,12 @@ const (
 	// comment may look detached. The check its creation queues runs later.
 	_minCommentAge = time.Minute
 
+	// _minLostAge is how old an edit must be to detach a comment, so a quick
+	// undo leaves no trace. A page edited all the time is checked every few
+	// seconds. It is below _checkDelay, so the check the edit queued itself
+	// never finds it too new.
+	_minLostAge = 4 * time.Minute
+
 	// _pollInterval is how often the queue is checked for due checks. The
 	// queue runs one check each time.
 	_pollInterval = 100 * time.Millisecond
@@ -224,8 +230,14 @@ func (m *Manager) storeAttached(ctx context.Context, c comment.Comment, attached
 	}
 
 	if !attached {
-		if err = recordDetached(ctx, tx, c); err != nil {
+		var ok bool
+
+		if ok, err = recordDetached(ctx, tx, c); err != nil {
 			return err
+		}
+
+		if !ok {
+			return nil
 		}
 	}
 
@@ -238,24 +250,29 @@ func (m *Manager) storeAttached(ctx context.Context, c comment.Comment, attached
 	return nil
 }
 
-// recordDetached records the edit that detached the comment. The comment is
-// read again, because the edit may be newer than the check's first read.
-// Without a known edit there is no one to name, so nothing is recorded.
-func recordDetached(ctx context.Context, tx Tx, c comment.Comment) error {
+// recordDetached records the edit that detached the comment, or returns
+// false when the edit is too new. The comment is read again, because the
+// edit may be newer than the check's first read. Without a known edit there
+// is no one to name, so nothing is recorded.
+func recordDetached(ctx context.Context, tx Tx, c comment.Comment) (bool, error) {
 	stored, err := tx.FetchDocumentComment(ctx, c.ID, c.DocumentID, c.OrganizationID)
 	if err != nil {
-		return fmt.Errorf("fetching comment %s: %w", c.ID, err)
+		return false, fmt.Errorf("fetching comment %s: %w", c.ID, err)
 	}
 
 	if !stored.LostEdit.Valid {
-		return nil
+		return true, nil
+	}
+
+	if timeutil.Now().Sub(stored.LostEdit.V.At) < _minLostAge {
+		return false, nil
 	}
 
 	if err = tx.RecordDocumentCommentDetached(ctx, *stored, stored.LostEdit.V); err != nil {
-		return fmt.Errorf("recording detached comment %s: %w", c.ID, err)
+		return false, fmt.Errorf("recording detached comment %s: %w", c.ID, err)
 	}
 
-	return nil
+	return true, nil
 }
 
 // JobManager defines the job manager operations required by the Manager.

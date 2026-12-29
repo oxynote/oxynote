@@ -13,6 +13,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/history"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
+	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/timeutil"
 	"github.com/rs/xid"
@@ -194,8 +195,18 @@ func (a *agent) UpdateDocumentBranchMetadata(ctx context.Context, actor document
 			}).
 			MustSql()
 
-		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
+		res, err := tx.ExecContext(ctx, q, args...)
+		if err != nil {
 			return err
+		}
+
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+
+		if n == 0 {
+			return errutil.ErrNotFound
 		}
 
 		return a.insertDocumentActivityEntries(ctx, tx, activity.NewBranchUpdated(actor, before, after)...)

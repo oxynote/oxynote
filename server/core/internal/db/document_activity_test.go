@@ -641,6 +641,26 @@ func Test_agent_RecordDocumentValueChange(t *testing.T) {
 				Result: []activity.ValueChange{{From: "a", To: "b"}, {From: "b", To: "c"}},
 			}
 		},
+		"Change after the branch was merged into another": func(t *testing.T, db *DB) tcase {
+			doc, alice, _ := prep(t, db)
+			target := doc
+			target.BranchID = xid.New()
+
+			merge := activity.NewBranchMerged(alice, doc, target, activity.Merge{})
+			merge.CreatedAt = timeutil.Now().Add(-time.Minute)
+
+			require.NoError(t, db.insertDocumentActivityEntries(
+				t.Context(),
+				db.sql,
+				rename(alice, doc, "a", "b", 2*time.Minute),
+				merge,
+			))
+
+			return tcase{
+				Entry:  rename(alice, doc, "b", "a", 0),
+				Result: []activity.ValueChange{{From: "a", To: "b"}, {From: "b", To: "a"}},
+			}
+		},
 		"Change on another branch": func(t *testing.T, db *DB) tcase {
 			doc, alice, _ := prep(t, db)
 			other := doc

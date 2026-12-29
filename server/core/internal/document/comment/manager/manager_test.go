@@ -572,6 +572,7 @@ func Test_Manager_storeAttached(t *testing.T) {
 		Attached   bool
 		// Unchanged makes the write find a comment resolved meanwhile.
 		Unchanged bool
+		LostEdit  null.Value[comment.LostEdit]
 		BeginErr  error
 		UpdateErr error
 		FetchErr  error
@@ -625,6 +626,13 @@ func Test_Manager_storeAttached(t *testing.T) {
 			Stored:    1,
 			Rollbacks: 1,
 		},
+		"Edit too new to detach the comment": {
+			LostEdit:  null.ValueFrom(comment.LostEdit{At: timeutil.Now()}),
+			Begins:    1,
+			Stored:    1,
+			Fetches:   1,
+			Rollbacks: 1,
+		},
 		"Detached": {
 			Begins:    1,
 			Stored:    1,
@@ -653,7 +661,7 @@ func Test_Manager_storeAttached(t *testing.T) {
 					return !c.Unchanged, c.UpdateErr
 				},
 				FetchDocumentCommentFunc: func(context.Context, xid.ID, xid.ID, string) (*comment.Comment, error) {
-					return &comment.Comment{}, c.FetchErr
+					return &comment.Comment{LostEdit: c.LostEdit}, c.FetchErr
 				},
 				CommitFunc: func() error { return c.CommitErr },
 			}
@@ -711,12 +719,15 @@ func Test_recordDetached(t *testing.T) {
 		Editors: []document.Actor{document.UserActor("u1"), document.UserActor("u2")},
 		At:      time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 	})
+	recent := c
+	recent.LostEdit = null.ValueFrom(comment.LostEdit{At: timeutil.Now()})
 
 	cc := map[string]struct {
 		Stored    comment.Comment
 		FetchErr  error
 		InsertErr error
 		Inserts   int
+		Result    bool
 		Err       error
 	}{
 		"Error returned by Tx.FetchDocumentComment": {
@@ -731,10 +742,15 @@ func Test_recordDetached(t *testing.T) {
 		},
 		"No known edit": {
 			Stored: c,
+			Result: true,
+		},
+		"Edit too new": {
+			Stored: recent,
 		},
 		"Known edit": {
 			Stored:  lost,
 			Inserts: 1,
+			Result:  true,
 		},
 	}
 
@@ -751,8 +767,9 @@ func Test_recordDetached(t *testing.T) {
 				},
 			}
 
-			err := recordDetached(t.Context(), tx, c)
+			ok, err := recordDetached(t.Context(), tx, c)
 			testutil.AssertEqualError(t, cs.Err, err)
+			assert.Equal(t, cs.Result, ok)
 
 			ff := tx.FetchDocumentCommentCalls()
 			require.Len(t, ff, 1)

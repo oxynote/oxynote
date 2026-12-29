@@ -831,6 +831,20 @@ func Test_agent_UpdateDocumentBranchMetadata(t *testing.T) {
 				Document: *branch,
 			}
 		},
+		"Branch deleted since the read": func(t *testing.T, db *DB) tcase {
+			branch := *prepDocumentBranches(t, db, 1, nil)[0]
+
+			gone := branch
+			gone.BranchID = xid.New()
+			gone.BranchName = "renamed-branch"
+
+			return tcase{
+				Actor:    document.SystemActor(),
+				Before:   branch,
+				Document: gone,
+				Err:      errutil.ErrNotFound,
+			}
+		},
 		"Successful update of an edited branch": func(t *testing.T, db *DB) tcase {
 			branch := prepDocumentBranches(t, db, 1, nil)[0]
 

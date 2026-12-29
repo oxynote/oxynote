@@ -60,8 +60,8 @@ func (a *agent) RecordDocumentContentEdit(
 }
 
 // RecordDocumentValueChange adds a rename or an icon change to its actor's
-// entry, unless another change of that kind came after it. An entry that is
-// back at its first value is deleted. It runs in the transaction that wrote
+// entry, unless another change of that kind or a merge of the branch came
+// after it. An entry that is back at its first value is deleted. It runs in the transaction that wrote
 // the branch, like RecordDocumentContentEdit.
 func (a *agent) RecordDocumentValueChange(ctx context.Context, e activity.Entry) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
@@ -71,7 +71,14 @@ func (a *agent) RecordDocumentValueChange(ctx context.Context, e activity.Entry)
 				WHERE n.fk_branch_id = e.fk_branch_id
 				AND n.type = e.type
 				AND (n.created_at, n.id) > (e.created_at, e.id)
-			)`)
+			)`).
+			Where(`NOT EXISTS (
+				SELECT 1 FROM document_activity_entries m
+				WHERE m.fk_document_id = e.fk_document_id
+				AND m.type = ?
+				AND m.data -> 'source' ->> 'id' = e.fk_branch_id
+				AND m.created_at > e.updated_at
+			)`, activity.TypeBranchMerged)
 
 		id, err := a.recordDocumentActivityEntry(ctx, tx, e, open, "to")
 		if err != nil {
