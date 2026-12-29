@@ -1617,6 +1617,59 @@ describe("createDocumentHooks", () => {
 			])
 		})
 
+		it("orders editors by their latest edit when their changes differ", async ({
+			expect,
+		}) => {
+			const core = stubCore()
+			const hooks = hooksWith(core)
+			const doc = seededDocument()
+			await hooks.afterLoadDocument({ document: doc })
+
+			const change = (
+				userId: string,
+				apply: (client: Y.Doc) => void,
+			) =>
+				hooks.onChange({
+					context: { userId },
+					documentName: "doc1-branch1",
+					transactionOrigin: applyRemote(
+						doc,
+						apply,
+					),
+				})
+			const edit = (client: Y.Doc) => {
+				contentText(client).insert(0, "New ")
+			}
+
+			await change("user-1", edit)
+			await change("user-2", (client) => {
+				edit(client)
+				titleText(client).insert(0, "New ")
+			})
+			await change("user-1", edit)
+			await change("user-2", edit)
+			await hooks.onStoreDocument({
+				documentName: "doc1-branch1",
+				document: doc,
+			})
+
+			expect(
+				core.storeBranchContent.mock.calls[0]?.[2]
+					.editors,
+			).toEqual([
+				{
+					userId: "user-1",
+					kind: "user",
+					clientId: null,
+				},
+				{
+					userId: "user-2",
+					kind: "user",
+					clientId: null,
+				},
+			])
+		})
+
 		it("credits a repeat made during a failed persist once, as the latest", async ({
 			expect,
 		}) => {

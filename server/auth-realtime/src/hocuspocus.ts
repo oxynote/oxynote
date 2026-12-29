@@ -396,10 +396,9 @@ function creditChanges(
 
 		// one person's edits through two clients are credited apart.
 		if (parts.content) {
-			editors.set(
-				`${editor.kind}:${editor.userId}:${editor.clientId ?? ""}`,
-				editor,
-			)
+			const key = `${editor.kind}:${editor.userId}:${editor.clientId ?? ""}`
+			editors.delete(key)
+			editors.set(key, editor)
 		}
 
 		if (parts.title) {
