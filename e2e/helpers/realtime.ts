@@ -2,7 +2,7 @@ import {
 	HocuspocusProvider,
 	HocuspocusProviderWebsocket,
 } from "@hocuspocus/provider"
-import type { Page } from "@playwright/test"
+import type { Page, WebSocketRoute } from "@playwright/test"
 import WebSocket from "ws"
 import { sessionCookie } from "./api"
 import { REALTIME_WS_URL } from "./config"
@@ -82,4 +82,44 @@ export function negotiatedExtensions(): Promise<string> {
 		})
 		socket.on("error", reject)
 	})
+}
+
+// RealtimeControl cuts a page's realtime connection and lets it back.
+interface RealtimeControl {
+	cut: () => Promise<void>
+	restore: () => void
+}
+
+// controlRealtime lets a test cut the page's realtime connection, as a
+// sleeping laptop would. Playwright's own offline mode leaves an open
+// socket alone. It only sees sockets opened after it is called.
+export async function controlRealtime(page: Page): Promise<RealtimeControl> {
+	const open = new Set<{ client: WebSocketRoute; server: WebSocketRoute }>()
+	let offline = false
+
+	await page.routeWebSocket(`${REALTIME_WS_URL}**`, async (client) => {
+		if (offline) {
+			await client.close()
+
+			return
+		}
+
+		open.add({ client, server: client.connectToServer() })
+	})
+
+	return {
+		cut: async () => {
+			offline = true
+
+			for (const { client, server } of open) {
+				await client.close()
+				await server.close()
+			}
+
+			open.clear()
+		},
+		restore: () => {
+			offline = false
+		},
+	}
 }

@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test"
+import { draftBranchId } from "../helpers/activity"
 import { defaultBranchId, documentId } from "../helpers/api"
 import { joinAsSecondUser } from "../helpers/collaboration"
+import { BASE_URL } from "../helpers/config"
 import {
 	contentEditor,
 	contentPane,
@@ -8,6 +10,7 @@ import {
 	documentPersisted,
 	editorText,
 	openBlockMenu,
+	placeCaret,
 	readModeToggle,
 	sidebarDocument,
 	titleEditor,
@@ -16,6 +19,7 @@ import {
 import { t } from "../helpers/i18n"
 import { openInbox } from "../helpers/inbox"
 import { visit } from "../helpers/page"
+import { controlRealtime } from "../helpers/realtime"
 import {
 	branchLabel,
 	branchSwitcher,
@@ -338,6 +342,52 @@ test.describe("review workflow", () => {
 		await expect
 			.poll(() => editorText(contentEditor(page)))
 			.toBe("Base text survives the merge")
+	})
+
+	test("shows a reader who was offline during the merge only the merged text", async ({
+		page,
+		request,
+		browser,
+	}) => {
+		await signUpWithWorkspace(page, request)
+		await createDocument(page)
+		const id = documentId(page)
+		await contentEditor(page).click()
+		await page.keyboard.type("Base text")
+		await documentPersisted(page)
+		await makeReviewable(page)
+		const other = await joinAsSecondUser(browser, page, request)
+		const connection = await controlRealtime(other.page)
+		// the open socket predates the control, so the page reloads
+		await visit(other.page, page.url())
+		await expect
+			.poll(() => editorText(contentEditor(other.page)))
+			.toBe("Base text")
+
+		await switchToBranch(page, "draft")
+		await expect.poll(() => editorText(contentEditor(page))).toBe("Base text")
+		await placeCaret(contentEditor(page).getByText("Base text"), "end")
+		await page.keyboard.type(" and more")
+		await documentPersisted(page)
+
+		// the draft view keeps main open too, so the owner leaves the page
+		// and merges through the API. Then nobody has main open.
+		const fromBranchId = await draftBranchId(page, id)
+		const toBranchId = await defaultBranchId(page, id)
+		await connection.cut()
+		await page.goto("about:blank")
+		const merged = await page.request.put(
+			`${BASE_URL}/auth-realtime/api/documents/${id}/merge`,
+			{ data: { fromBranchId, toBranchId } },
+		)
+		expect(merged.ok(), await merged.text()).toBe(true)
+		connection.restore()
+
+		await expect
+			.poll(() => editorText(contentEditor(other.page)), { timeout: 45_000 })
+			.toBe("Base text and more")
+
+		await other.context.close()
 	})
 
 	test("records an approval and lists the approver", async ({

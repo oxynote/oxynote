@@ -6,7 +6,7 @@ import {
 	type DocumentRegistry,
 	type RouteDeps,
 } from "./routes.js"
-import { isSystemContext, replaceYdocContent } from "./ydocument.js"
+import { replaceYdocContent } from "./ydocument.js"
 import {
 	fragmentXml,
 	stubCore,
@@ -31,17 +31,17 @@ function stubAuth() {
 
 function stubRegistry(
 	overrides: Partial<{
-		documents: Map<string, Y.Doc>
+		doc: Y.Doc
 		transact: (fn: (doc: Y.Doc) => void) => Promise<void>
 		open: () => Promise<never>
 	}> = {},
 ) {
-	const documents = overrides.documents ?? new Map<string, Y.Doc>()
+	const doc = overrides.doc ?? new Y.Doc()
 	const disconnect = vi.fn()
 	const transact = vi.fn(
 		overrides.transact ??
 			((fn: (doc: Y.Doc) => void) => {
-				fn(new Y.Doc())
+				fn(doc)
 
 				return Promise.resolve()
 			}),
@@ -53,7 +53,6 @@ function stubRegistry(
 
 	return {
 		registry: {
-			documents,
 			openDirectConnection,
 		} as unknown as DocumentRegistry,
 		openDirectConnection,
@@ -976,7 +975,7 @@ describe("createRoutes", () => {
 		}) => {
 			const target = seededDocument("Before the merge")
 			const { registry } = stubRegistry({
-				documents: new Map([["doc1-b1", target]]),
+				doc: target,
 			})
 			const core = stubCore()
 			core.mergeBranches.mockResolvedValue({
@@ -1018,61 +1017,18 @@ describe("createRoutes", () => {
 			expect(content).not.toContain("Before the merge")
 		})
 
-		// main is protected throughout a review, so the persist that
-		// follows the mirrored merge has to be recognisable as core's
-		it("mirrors the merge under core's own origin", async ({
+		// core drops the stored Y.Doc when it merges. Opened later, the
+		// target would be a new Y.Doc, and a reader who comes back
+		// would add their old text to it.
+		it("opens the target before core merges and stores it at the end", async ({
 			expect,
 		}) => {
-			const target = seededDocument("Before the merge")
-			const { registry } = stubRegistry({
-				documents: new Map([["doc1-b1", target]]),
-			})
-			const core = stubCore()
-			core.mergeBranches.mockResolvedValue({
-				status: 200,
-				data: {
-					documentName: "Runbook",
-					content: { type: "doc", content: [] },
-					icon: "lucide:file",
-				},
-			})
-			const { app } = build({ hocuspocus: registry, core })
-
-			const origins: unknown[] = []
-			target.on(
-				"update",
-				(_update: Uint8Array, origin: unknown) => {
-					origins.push(origin)
-				},
-			)
-			await app.request("/documents/doc1/merge", {
-				method: "PUT",
-				body: JSON.stringify({
-					fromBranchId: "b2",
-					toBranchId: "b1",
-				}),
-				headers: { "Content-Type": "application/json" },
-			})
-
-			expect(origins).toHaveLength(1)
-			expect(
-				isSystemContext(
-					(origins[0] as { context: unknown })
-						.context,
-				),
-			).toBe(true)
-		})
-
-		// core sets rawContent to nil when it merges, so a restart
-		// before the next store would rebuild the doc under a new
-		// clientID and duplicate every block on reconnect
-		it("persists the merged state immediately as a system write", async ({
-			expect,
-		}) => {
-			const target = seededDocument("Before the merge")
-			const { registry } = stubRegistry({
-				documents: new Map([["doc1-b1", target]]),
-			})
+			const {
+				registry,
+				openDirectConnection,
+				transact,
+				disconnect,
+			} = stubRegistry()
 			const { app, core } = build({ hocuspocus: registry })
 			await app.request("/documents/doc1/merge", {
 				method: "PUT",
@@ -1083,19 +1039,38 @@ describe("createRoutes", () => {
 				headers: { "Content-Type": "application/json" },
 			})
 
-			expect(core.storeBranchContent).toHaveBeenCalledTimes(1)
-			const [documentId, branchId, update] =
-				core.storeBranchContent.mock.calls[0] ?? []
-			expect(documentId).toBe("doc1")
-			expect(branchId).toBe("b1")
-			expect(update?.system).toBe(true)
-			expect(update?.authors).toEqual([])
+			// main is protected throughout a review, so the persist has
+			// to be recognisable as core's.
+			expect(openDirectConnection.mock.calls).toEqual([
+				["doc1-b1", { system: true }],
+			])
+			expect(disconnect).toHaveBeenCalledTimes(1)
+			expect(openDirectConnection).toHaveBeenCalledBefore(
+				core.mergeBranches,
+			)
+			expect(core.mergeBranches).toHaveBeenCalledBefore(
+				transact,
+			)
+			expect(transact).toHaveBeenCalledBefore(disconnect)
 		})
 
-		it("leaves nothing to mirror when the branch has no open document", async ({
+		it("forwards core's answer when the target cannot be opened", async ({
 			expect,
 		}) => {
-			const { app, core } = build()
+			const { registry } = stubRegistry({
+				open: () =>
+					// core's own rejection, as axios throws it.
+					// eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- a stub of an axios error
+					Promise.reject({
+						response: {
+							status: 404,
+							data: {
+								error: "not found",
+							},
+						},
+					}),
+			})
+			const { app, core } = build({ hocuspocus: registry })
 			const res = await app.request("/documents/doc1/merge", {
 				method: "PUT",
 				body: JSON.stringify({
@@ -1105,17 +1080,20 @@ describe("createRoutes", () => {
 				headers: { "Content-Type": "application/json" },
 			})
 
-			expect(res.status).toBe(200)
-			expect(core.storeBranchContent).toHaveBeenCalledTimes(0)
+			expect(res.status).toBe(404)
+			expect(await res.json()).toEqual({ error: "not found" })
+			expect(core.mergeBranches).toHaveBeenCalledTimes(0)
 		})
 
 		it("does not touch the open document when core refuses the merge", async ({
 			expect,
 		}) => {
 			const target = seededDocument("Before the merge")
-			const { registry } = stubRegistry({
-				documents: new Map([["doc1-b1", target]]),
-			})
+			const { registry, transact, disconnect } = stubRegistry(
+				{
+					doc: target,
+				},
+			)
 			const core = stubCore()
 			core.mergeBranches.mockResolvedValue({
 				status: 409,
@@ -1139,21 +1117,18 @@ describe("createRoutes", () => {
 			expect(fragmentXml(target, "content")).toContain(
 				"Before the merge",
 			)
-			expect(core.storeBranchContent).toHaveBeenCalledTimes(0)
+			expect(transact).toHaveBeenCalledTimes(0)
+			expect(disconnect).toHaveBeenCalledTimes(1)
 		})
 
 		it("answers 200 even when persisting the merged state fails", async ({
 			expect,
 		}) => {
-			const target = seededDocument("Before the merge")
-			const { registry } = stubRegistry({
-				documents: new Map([["doc1-b1", target]]),
-			})
-			const core = stubCore()
-			core.storeBranchContent.mockRejectedValue(
+			const { registry, disconnect } = stubRegistry()
+			disconnect.mockRejectedValue(
 				new Error("core unreachable"),
 			)
-			const { app } = build({ hocuspocus: registry, core })
+			const { app } = build({ hocuspocus: registry })
 			const res = await app.request("/documents/doc1/merge", {
 				method: "PUT",
 				body: JSON.stringify({
@@ -1657,7 +1632,6 @@ describe("createRoutes", () => {
 			const doc = new Y.Doc()
 			const { registry, openDirectConnection } = stubRegistry(
 				{
-					documents: new Map([["doc1-b1", doc]]),
 					transact: (fn) => {
 						fn(doc)
 
@@ -1725,9 +1699,6 @@ describe("createRoutes", () => {
 				const doc = new Y.Doc()
 				const { registry, openDirectConnection } =
 					stubRegistry({
-						documents: new Map([
-							["doc1-b1", doc],
-						]),
 						transact: (fn) => {
 							fn(doc)
 
@@ -1796,9 +1767,6 @@ describe("createRoutes", () => {
 				const doc = new Y.Doc()
 				const { registry, openDirectConnection } =
 					stubRegistry({
-						documents: new Map([
-							["doc1-b1", doc],
-						]),
 						transact: (fn) => {
 							fn(doc)
 
@@ -1836,7 +1804,6 @@ describe("createRoutes", () => {
 			const doc = new Y.Doc()
 			const { registry, openDirectConnection } = stubRegistry(
 				{
-					documents: new Map([["doc1-b1", doc]]),
 					transact: (fn) => {
 						fn(doc)
 
