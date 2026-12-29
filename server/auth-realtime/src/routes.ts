@@ -1,16 +1,12 @@
 import * as Sentry from "@sentry/node"
 import { Hono, type Context } from "hono"
 import type { ContentfulStatusCode } from "hono/utils/http-status"
+import type { AxiosHeaders } from "axios"
 import { cors } from "hono/cors"
 import { createLocalJWKSet, jwtVerify } from "jose"
-import * as Y from "yjs"
+import type * as Y from "yjs"
 import type { Store } from "./db.js"
-import type {
-	BranchSummary,
-	CoreClient,
-	HttpResponse,
-	MergedDocument,
-} from "./core.js"
+import type { BranchSummary, CoreClient, HttpResponse } from "./core.js"
 import type { Env } from "./env.js"
 import { authMethods } from "./auth.js"
 import { bootstrapAdmin, type DefaultAdmin } from "./bootstrap.js"
@@ -40,11 +36,9 @@ export interface DirectConnection {
 	disconnect(): void | Promise<void>
 }
 
-// the part of the hocuspocus server the routes reach into: the live
-// in-memory documents, and the direct connections the operations endpoint
-// opens against them.
+// the part of the hocuspocus server the routes reach into: the direct
+// connections a merge and the operations endpoint open.
 export interface DocumentRegistry {
-	documents: { get(documentName: string): Y.Doc | undefined }
 	openDirectConnection(
 		documentName: string,
 		context?: unknown,
@@ -508,9 +502,7 @@ export function createRoutes({
 	})
 
 	// a merge reads the source branch's row and rewrites the target's;
-	// both are flushed so neither side is behind its editors. The
-	// in-memory Y.Doc mutation below only runs when core responds 200,
-	// so an unauthenticated caller changes nothing.
+	// both are flushed so neither side is behind its editors.
 	app.put("/documents/:documentId/merge", async (c) => {
 		const documentId = c.req.param("documentId")
 
@@ -542,27 +534,15 @@ export function createRoutes({
 		}
 
 		const response = await calledCore(c, "failed to merge", () =>
-			core.mergeBranches(
+			mergeIntoOpenDocument(
 				documentId,
 				fromBranchId,
 				toBranchId,
-				{
-					headers: toAxiosHeaders(
-						c.req.raw.headers,
-					),
-				},
+				toAxiosHeaders(c.req.raw.headers),
 			),
 		)
 		if (response instanceof Response) {
 			return response
-		}
-
-		if (response.status === 200) {
-			await applyMergeToOpenDocument(
-				documentId,
-				toBranchId,
-				response.data as MergedDocument,
-			)
 		}
 
 		return c.json(
@@ -571,54 +551,50 @@ export function createRoutes({
 		)
 	})
 
-	// mirrors the merge into the target branch's live Y.Doc, if one is
-	// open. Direct cloning rather than Y.applyUpdate: source and target
-	// docs have different client origins, and merging them CRDT-style
-	// duplicates the content instead of replacing it.
-	async function applyMergeToOpenDocument(
+	// mergeIntoOpenDocument merges in core and writes the result into the
+	// target's Y.Doc. Core drops the stored Y.Doc when it merges, so the
+	// target is opened first. Without it the next load would start a new
+	// Y.Doc, and a reader who was offline would add their old text to it.
+	async function mergeIntoOpenDocument(
 		documentId: string,
+		fromBranchId: string,
 		toBranchId: string,
-		merged: MergedDocument,
-	): Promise<void> {
-		const toDocument = hocuspocus.documents.get(
+		headers: AxiosHeaders,
+	): Promise<HttpResponse> {
+		// under core's own context, so the persist is allowed onto a
+		// protected target, which is what main is throughout a review.
+		const target = await hocuspocus.openDirectConnection(
 			`${documentId}-${toBranchId}`,
+			systemOrigin.context,
 		)
-		if (!toDocument) {
-			return
+
+		try {
+			const response = await core.mergeBranches(
+				documentId,
+				fromBranchId,
+				toBranchId,
+				{ headers },
+			)
+
+			// core authorizes the merge, so a refused one changes
+			// nothing here.
+			if (response.status === 200) {
+				const merged = response.data
+
+				await target.transact((doc) => {
+					replaceYdocContent(doc, {
+						name: merged.documentName,
+						content: merged.content,
+						icon: merged.icon,
+					})
+				})
+			}
+
+			return response
+		} finally {
+			// disconnecting stores the document at once.
+			await bestEffort(() => target.disconnect())
 		}
-
-		// under core's own origin: a merge is core's write, so the
-		// persist hocuspocus debounces afterwards is allowed onto a
-		// protected target — which is what main is throughout a review.
-		toDocument.transact(() => {
-			replaceYdocContent(toDocument, {
-				name: merged.documentName,
-				content: merged.content,
-				icon: merged.icon,
-			})
-		}, systemOrigin)
-
-		// persist rawContent immediately because MergeBranches sets
-		// rawContent to nil in the database. Without this, a server
-		// restart before onStoreDocument would trigger
-		// onLoadDocument's first-time path, creating a new Y.Doc with
-		// a different clientID that CRDT-merges with reconnecting
-		// clients and duplicates content.
-		await bestEffort(() =>
-			core.storeBranchContent(documentId, toBranchId, {
-				name: merged.documentName,
-				icon: merged.icon,
-				content: merged.content,
-				authors: [],
-				editors: [],
-				renamer: null,
-				iconChanger: null,
-				rawContent: Buffer.from(
-					Y.encodeStateAsUpdate(toDocument),
-				).toString("base64"),
-				system: true,
-			}),
-		)
 	}
 
 	// cached JWKS for MCP access-token verification. Cleared on a failed

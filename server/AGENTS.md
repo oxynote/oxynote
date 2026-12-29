@@ -64,9 +64,9 @@ Grafana (direct). GitHub and Slack callback URLs point at
   document (`resetConnections`; hocuspocus's `closeConnections` is not
   that), since read-only is decided per connection in `onAuthenticate`.
   Core resets them the same way after every access change
-  (`realtime.Client.ResetConnections`). A merge mutates the in-memory
-  target Y.Doc via `replaceYdocContent` and persists `rawContent`
-  immediately.
+  (`realtime.Client.ResetConnections`). A merge keeps the target's
+  Y.Doc open and writes into it; a new one doubles the text of readers who
+  were offline.
 - The ProseMirror schema is `auth-realtime/src/schema/`; its Go mirror is
   `core/internal/document/node.go`.
 
