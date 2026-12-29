@@ -28,6 +28,7 @@ type Handler struct {
 	log      *slog.Logger
 	db       DB
 	notifPub notification.Publisher
+	man      Manager
 
 	comments struct {
 		changeCallback func(organizationID string, documentID xid.ID, msg ChangeMessage)
@@ -39,11 +40,13 @@ func NewHandler(
 	log *slog.Logger,
 	db DB,
 	notifPub notification.Publisher,
+	man Manager,
 ) *Handler {
 	return &Handler{
 		log:      log,
 		db:       db,
 		notifPub: notifPub,
+		man:      man,
 	}
 }
 
@@ -105,6 +108,12 @@ func (h *Handler) CreateDocumentComment(w http.ResponseWriter, r *http.Request) 
 	entry := activity.NewCommentEntry(activity.UserActor(session.UserID), activity.TypeCommentCreated, c, rev)
 
 	if err = tx.InsertDocumentActivityEntries(r.Context(), entry); err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	// if the editor never saves the mark, no other check would find that.
+	if err = h.man.ScheduleCheck(r.Context(), tx, c.DocumentID); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -646,6 +655,14 @@ func (h *Handler) UpdateDocumentCommentStatus(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	// a resolved comment is not checked, so its stored state may be old.
+	if !nc.Resolved {
+		if err = h.man.ScheduleCheck(r.Context(), tx, nc.DocumentID); err != nil {
+			httpserver.RespondError(h.log, w, err)
+			return
+		}
+	}
+
 	if err = tx.Commit(); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -890,6 +907,15 @@ func (h *Handler) notifyViewers(
 	}
 
 	h.notifPub.PublishNotifications(organizationID, n, viewers...)
+}
+
+// Manager keeps track of the comments that lost their place in a document.
+//
+//go:generate ../../../../../scripts/codegen/mock -t internal Manager manager
+type Manager interface {
+	// ScheduleCheck should queue a check of the document's comments on the
+	// transaction.
+	ScheduleCheck(ctx context.Context, tx sqlutil.Tx, documentID xid.ID) error
 }
 
 // DB is an interface that combines sqlutil.DB and DBAgent.

@@ -30,6 +30,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/datasource/simulation"
 	"github.com/oxynote/oxynote/server/core/internal/db"
 	"github.com/oxynote/oxynote/server/core/internal/document/blockrun"
+	commentMan "github.com/oxynote/oxynote/server/core/internal/document/comment/manager"
 	fileMan "github.com/oxynote/oxynote/server/core/internal/document/file/manager"
 	hookMan "github.com/oxynote/oxynote/server/core/internal/document/hook/manager"
 	documentMan "github.com/oxynote/oxynote/server/core/internal/document/manager"
@@ -265,10 +266,9 @@ func main() { //nolint:maintidx,cyclop // main performs linear wiring of all com
 		return
 	}
 
-	// launching resumes the jobs a previous process left behind, so every
-	// manager that owns a job queue must be created before it.
-	if err = jobMan.Launch(); err != nil {
-		fail(log, closers, "cannot launch the job manager", err)
+	commentsMan, err := commentMan.NewManager(log, dbc, jobMan)
+	if err != nil {
+		fail(log, closers, "cannot create the comments manager", err)
 		return
 	}
 
@@ -430,6 +430,7 @@ func main() { //nolint:maintidx,cyclop // main performs linear wiring of all com
 		slackMan,
 		webchangeClient,
 		hooksMan,
+		commentsMan,
 		variablesMan,
 		searchIndex,
 		searchJobMan,
@@ -440,6 +441,14 @@ func main() { //nolint:maintidx,cyclop // main performs linear wiring of all com
 	)
 	if err != nil {
 		fail(log, closers, "cannot create a server", err)
+		return
+	}
+
+	// launching resumes the jobs a previous process left behind. So every
+	// manager that owns a job queue must be created before it, and the
+	// server must have bound the functions the jobs call.
+	if err = jobMan.Launch(); err != nil {
+		fail(log, closers, "cannot launch the job manager", err)
 		return
 	}
 

@@ -204,6 +204,7 @@ func Test_NewServer(t *testing.T) {
 
 			documentMan := &DocumentManagerMock{}
 			hookMan := &HookManagerMock{}
+			commentMan := &CommentManagerMock{}
 			variableMan := &VariableManagerMock{}
 
 			srv, err := NewServer(
@@ -224,6 +225,7 @@ func Test_NewServer(t *testing.T) {
 				slackMan,
 				webchange.NewClient(c.WebchangeURL, ""),
 				hookMan,
+				commentMan,
 				variableMan,
 				nil,
 				&SearchQueueMock{},
@@ -236,6 +238,7 @@ func Test_NewServer(t *testing.T) {
 			assert.Len(t, documentMan.BindTreeChangeCalls(), c.BindChangeCalls)
 			assert.Len(t, documentMan.BindTagTreeChangeCalls(), c.BindChangeCalls)
 			assert.Len(t, hookMan.BindHookChangeCalls(), c.BindHookChangeCalls)
+			assert.Len(t, commentMan.BindChangeCalls(), c.BindChangeCalls)
 			assert.Len(t, variableMan.BindChangeCalls(), c.BindChangeCalls)
 
 			if err != nil {

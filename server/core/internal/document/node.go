@@ -81,6 +81,39 @@ func (rb RootBlock) HasBlock(blockID string) bool {
 	return ok
 }
 
+// HasComment reports whether the comment with the given ID is anchored to
+// a block or a text in the root block.
+func (rb RootBlock) HasComment(commentID string) bool {
+	return slices.ContainsFunc(rb.Content, func(b Block) bool {
+		return b.hasComment(commentID)
+	})
+}
+
+// Equal reports whether two block trees are the same. They are compared as
+// JSON, which encoding/json emits with sorted keys.
+func (rb RootBlock) Equal(o RootBlock) bool {
+	a, err := json.Marshal(rb)
+	if err != nil {
+		// NOCOV: a block tree of plain values always marshals.
+		return false
+	}
+
+	b, err := json.Marshal(o)
+	if err != nil {
+		// NOCOV: a block tree of plain values always marshals.
+		return false
+	}
+
+	return bytes.Equal(a, b)
+}
+
+// EqualIgnoringComments reports whether two block trees are the same once
+// their comment marks are set aside.
+func (rb RootBlock) EqualIgnoringComments(o RootBlock) bool {
+	return rb.StripCommentMarks().dropNullMarkAttrs().mergeAdjacentText().
+		Equal(o.StripCommentMarks().dropNullMarkAttrs().mergeAdjacentText())
+}
+
 // Value transforms stopper type into a database entry.
 func (rb RootBlock) Value() (driver.Value, error) {
 	return json.Marshal(rb)
@@ -152,6 +185,24 @@ func (b Block) FindByUID(uid string) (Block, bool) {
 	}
 
 	return Block{}, false
+}
+
+// hasComment reports whether the comment with the given ID is anchored to
+// the block, its text or a block below it.
+func (b Block) hasComment(commentID string) bool {
+	if b.Attrs.Get(AttrCommentID).String() == commentID {
+		return true
+	}
+
+	for _, m := range b.Marks {
+		if m.Type == MarkComment && m.Attrs.Get(MarkAttrCommentID).String() == commentID {
+			return true
+		}
+	}
+
+	return slices.ContainsFunc(b.Content, func(cb Block) bool {
+		return cb.hasComment(commentID)
+	})
 }
 
 // FirstChild returns the block's first child of type typ, or the zero
@@ -235,6 +286,38 @@ func (m *Mark) UnmarshalJSON(data []byte) error {
 // preserved as-is.
 func (rb RootBlock) StripCommentMarks() RootBlock {
 	return rb.copyStripped(nil)
+}
+
+// dropNullMarkAttrs returns a copy of the RootBlock without the null
+// attributes of its marks. The editor writes a null nodeCommentId on every
+// mark, but other writers leave it out. Both mean the same.
+func (rb RootBlock) dropNullMarkAttrs() RootBlock {
+	return RootBlock{
+		Type:    rb.Type,
+		Content: withoutNullMarkAttrs(rb.Content),
+	}
+}
+
+// withoutNullMarkAttrs copies the blocks without the null attributes of
+// their marks, at every level of the tree.
+func withoutNullMarkAttrs(blocks []Block) []Block {
+	res := slices.Clone(blocks)
+
+	for i, b := range res {
+		res[i].Content = withoutNullMarkAttrs(b.Content)
+		res[i].Marks = slices.Clone(b.Marks)
+
+		for j, m := range b.Marks {
+			attrs := maps.Clone(m.Attrs)
+			maps.DeleteFunc(attrs, func(_ string, v any) bool {
+				return v == nil
+			})
+
+			res[i].Marks[j].Attrs = attrs
+		}
+	}
+
+	return res
 }
 
 // mergeAdjacentText returns a copy of the RootBlock with neighbouring

@@ -68,6 +68,10 @@ type Comment struct {
 	// DiffDeletionContext stores contextual information when comment is in deleted content diff.
 	DiffDeletionContext null.Value[json.RawMessage] `json:"diffDeletionContext" db:"diff_deletion_context"`
 
+	// DetachedAt is the timestamp when the comment was found to have no
+	// place left in the document. It is null while the comment has one.
+	DetachedAt null.Time `json:"detachedAt" db:"detached_at"`
+
 	// CreatedAt is the timestamp when the comment was created.
 	CreatedAt time.Time `json:"createdAt" db:"created_at"`
 

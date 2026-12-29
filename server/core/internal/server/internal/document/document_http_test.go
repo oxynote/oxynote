@@ -75,6 +75,7 @@ func newTestHandler(db DB, pub *fakePublisher) (*Handler, *callbackCounts) {
 		notifPub:    pub,
 		documentMan: &ManagerMock{},
 		hookMan:     &HookManagerMock{},
+		commentMan:  &CommentManagerMock{},
 		searchQueue: &SearchQueueMock{},
 		tags:        &TagNotifierMock{},
 	}
@@ -187,14 +188,16 @@ func Test_NewHandler(t *testing.T) {
 	pub := &fakePublisher{}
 	man := &ManagerMock{}
 	hookMan := &HookManagerMock{}
+	commentMan := &CommentManagerMock{}
 	tags := &TagNotifierMock{}
 
-	hdl := NewHandler(slog.New(slog.DiscardHandler), db, man, hookMan, searcher, queue, pub, tags)
+	hdl := NewHandler(slog.New(slog.DiscardHandler), db, man, hookMan, commentMan, searcher, queue, pub, tags)
 	require.NotNil(t, hdl)
 	assert.NotNil(t, hdl.log)
 	assert.Same(t, db, hdl.db)
 	assert.Same(t, man, hdl.documentMan)
 	assert.Same(t, hookMan, hdl.hookMan)
+	assert.Same(t, commentMan, hdl.commentMan)
 	assert.Same(t, searcher, hdl.searcher)
 	assert.Same(t, queue, hdl.searchQueue)
 	assert.Same(t, pub, hdl.notifPub)

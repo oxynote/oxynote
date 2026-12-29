@@ -218,6 +218,42 @@ func (a *agent) UpdateDocumentCommentStatus(ctx context.Context, c comment.Comme
 	return n > 0, nil
 }
 
+// UpdateDocumentCommentDetachedAt stores when a comment was found detached,
+// or clears it, and reports whether that changed the comment. A comment
+// that is already detached keeps its time. A resolved or deleted comment is
+// left as it is.
+func (a *agent) UpdateDocumentCommentDetachedAt(ctx context.Context, c comment.Comment) (bool, error) {
+	b := a.builder.Update("document_comments").
+		Set("detached_at", c.DetachedAt).
+		Where(sq.Eq{
+			"id":                 c.ID,
+			"fk_document_id":     c.DocumentID,
+			"fk_organization_id": c.OrganizationID,
+			"resolved":           false,
+			"deleted_at":         nil,
+		})
+
+	if c.DetachedAt.Valid {
+		b = b.Where(sq.Eq{"detached_at": nil})
+	} else {
+		b = b.Where(sq.NotEq{"detached_at": nil})
+	}
+
+	q, args := b.MustSql()
+
+	res, err := a.sql.ExecContext(ctx, q, args...)
+	if err != nil {
+		return false, err
+	}
+
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+
+	return n > 0, nil
+}
+
 // UpdateDocumentCommentReply updates an existing reply in the database and
 // records a revision of its text, which it returns. A deleted reply is
 // not found.
@@ -399,6 +435,29 @@ func (a *agent) FetchDocumentCommentsByBranchID(ctx context.Context, branchID xi
 	return live, nil
 }
 
+// FetchOpenDocumentCommentsUnsafe retrieves the live, unresolved comments of
+// every branch of a document, without their replies and without checking
+// organization ownership.
+// This is intended only for internal system use cases.
+func (a *agent) FetchOpenDocumentCommentsUnsafe(ctx context.Context, documentID xid.ID) ([]comment.Comment, error) {
+	q, args := a.selectDocumentComment(a.builder.Select()).
+		Where(sq.Eq{
+			"document_comments.fk_document_id": documentID,
+			"document_comments.resolved":       false,
+			"document_comments.deleted_at":     nil,
+		}).
+		OrderBy("document_comments.created_at DESC", "document_comments.id DESC").
+		MustSql()
+
+	comments := make([]comment.Comment, 0)
+
+	if err := sqlx.SelectContext(ctx, a.sql, &comments, q, args...); err != nil {
+		return nil, err
+	}
+
+	return comments, nil
+}
+
 // DeleteDocumentCommentsByBranchID soft-deletes every live comment of a
 // branch and every live reply in those threads, clearing their text. The
 // replies go too, because a live reply would keep a deleted comment's
@@ -459,6 +518,7 @@ func (a *agent) selectDocumentComment(b sq.SelectBuilder) sq.SelectBuilder {
 		`document_comments.anchor_block_id AS "anchor_block_id"`,
 		`document_comments.content AS "content"`,
 		`document_comments.diff_deletion_context AS "diff_deletion_context"`,
+		`document_comments.detached_at AS "detached_at"`,
 		`document_comments.created_at AS "created_at"`,
 		`document_comments.updated_at AS "updated_at"`,
 		`document_comments.deleted_at AS "deleted_at"`,

@@ -73,6 +73,7 @@ func prepDocumentComments(t *testing.T, db *DB, count int, fn func(int, *comment
 				"anchor_block_id":       c.AnchorBlockID,
 				"content":               c.Content,
 				"diff_deletion_context": c.DiffDeletionContext,
+				"detached_at":           c.DetachedAt,
 				"created_at":            c.CreatedAt,
 				"updated_at":            c.UpdatedAt,
 				"deleted_at":            c.DeletedAt,
@@ -656,6 +657,108 @@ func Test_agent_UpdateDocumentCommentStatus(t *testing.T) {
 	}
 }
 
+func Test_agent_UpdateDocumentCommentDetachedAt(t *testing.T) {
+	type tcase struct {
+		CancelledContext bool
+		Comment          comment.Comment
+		Changed          bool
+		Result           null.Time
+		Err              error
+	}
+
+	now := timeutil.Now().Truncate(time.Microsecond)
+	first := null.TimeFrom(now.Add(-time.Hour))
+	next := null.TimeFrom(now)
+
+	// stored creates a comment, then returns it with the time to store.
+	stored := func(t *testing.T, db *DB, detachedAt null.Time, fn func(*comment.Comment)) comment.Comment {
+		t.Helper()
+
+		c := prepDocumentComments(t, db, 1, func(_ int, c *comment.Comment) {
+			fn(c)
+		})[0]
+		c.DetachedAt = detachedAt
+
+		return c
+	}
+
+	cc := map[string]func(*testing.T, *DB) tcase{
+		"Cancelled context": func(t *testing.T, db *DB) tcase {
+			return tcase{
+				CancelledContext: true,
+				Comment:          stored(t, db, next, func(*comment.Comment) {}),
+				Err:              assert.AnError,
+			}
+		},
+		"Comment of another organization": func(t *testing.T, db *DB) tcase {
+			c := stored(t, db, next, func(*comment.Comment) {})
+			c.OrganizationID = "other"
+
+			return tcase{Comment: c}
+		},
+		"Resolved comment": func(t *testing.T, db *DB) tcase {
+			return tcase{
+				Comment: stored(t, db, next, func(c *comment.Comment) { c.Resolved = true }),
+			}
+		},
+		"Deleted comment": func(t *testing.T, db *DB) tcase {
+			return tcase{
+				Comment: stored(t, db, next, func(c *comment.Comment) { c.DeletedAt = first }),
+			}
+		},
+		"Detached comment keeps its time": func(t *testing.T, db *DB) tcase {
+			return tcase{
+				Comment: stored(t, db, next, func(c *comment.Comment) { c.DetachedAt = first }),
+				Result:  first,
+			}
+		},
+		"Attached comment stays attached": func(t *testing.T, db *DB) tcase {
+			return tcase{
+				Comment: stored(t, db, null.Time{}, func(*comment.Comment) {}),
+			}
+		},
+		"Successful detach": func(t *testing.T, db *DB) tcase {
+			return tcase{
+				Comment: stored(t, db, next, func(*comment.Comment) {}),
+				Changed: true,
+				Result:  next,
+			}
+		},
+		"Successful attach": func(t *testing.T, db *DB) tcase {
+			return tcase{
+				Comment: stored(t, db, null.Time{}, func(c *comment.Comment) { c.DetachedAt = first }),
+				Changed: true,
+			}
+		},
+	}
+
+	for cn, cfn := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := prepTempDB(t)
+			c := cfn(t, db)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if c.CancelledContext {
+				cancel()
+			}
+
+			changed, err := db.UpdateDocumentCommentDetachedAt(ctx, c.Comment)
+			testutil.RequireEqualError(t, c.Err, err)
+
+			if err != nil {
+				return
+			}
+
+			assert.Equal(t, c.Changed, changed)
+			assert.Equal(t, c.Result, fetchStoredDocumentComment(t, db, c.Comment.ID).DetachedAt)
+		})
+	}
+}
+
 func Test_agent_UpdateDocumentCommentReply(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
@@ -1047,6 +1150,57 @@ func Test_agent_FetchDocumentCommentsByBranchID(t *testing.T) {
 			testutil.AssertFilterEqual(t, c.Result, res)
 		})
 	}
+}
+
+func Test_agent_FetchOpenDocumentCommentsUnsafe(t *testing.T) {
+	t.Parallel()
+
+	db := prepTempDB(t)
+	branches := prepDocumentBranches(t, db, 2, nil)
+	branch, other := branches[0], branches[1]
+
+	comments := prepDocumentComments(t, db, 4, func(i int, c *comment.Comment) {
+		c.DocumentID = branch.ID
+		c.OrganizationID = branch.OrganizationID
+		c.BranchID = branch.BranchID
+
+		switch i {
+		case 1:
+			c.BranchID = other.BranchID
+			c.DetachedAt = null.TimeFrom(c.CreatedAt)
+		case 2:
+			c.Resolved = true
+		case 3:
+			c.DeletedAt = null.TimeFrom(c.CreatedAt)
+		}
+	})
+
+	// a deleted comment is left out even when it still has a reply.
+	prepDocumentCommentReplies(t, db, 1, func(_ int, r *comment.Reply) {
+		r.CommentID = comments[3].ID
+		r.OrganizationID = comments[3].OrganizationID
+	})
+
+	// a comment of another document
+	prepDocumentComments(t, db, 1, nil)
+
+	// error
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	res, err := db.FetchOpenDocumentCommentsUnsafe(ctx, branch.ID)
+	require.Error(t, err)
+	assert.Nil(t, res)
+
+	// no comments
+	res, err = db.FetchOpenDocumentCommentsUnsafe(t.Context(), xid.New())
+	require.NoError(t, err)
+	assert.Equal(t, []comment.Comment{}, res)
+
+	// success
+	res, err = db.FetchOpenDocumentCommentsUnsafe(t.Context(), branch.ID)
+	require.NoError(t, err)
+	testutil.AssertFilterEqual(t, comments[:2], res)
 }
 
 func Test_agent_DeleteDocumentCommentsByBranchID(t *testing.T) {

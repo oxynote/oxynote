@@ -68,6 +68,7 @@ func newTestHandler(db DB, pub *fakePublisher, cpt *capturedChange) *Handler {
 		log:      slog.New(slog.DiscardHandler),
 		db:       db,
 		notifPub: pub,
+		man:      &ManagerMock{},
 	}
 
 	if cpt != nil {
@@ -203,17 +204,36 @@ func replyMetadata(replyID xid.ID) activity.Metadata {
 	}
 }
 
+// stubManager returns a manager that expects the check to be queued on the
+// open transaction.
+func stubManager(t *testing.T, tx *TxMock, err error) *ManagerMock {
+	t.Helper()
+
+	return &ManagerMock{
+		ScheduleCheckFunc: func(_ context.Context, stx sqlutil.Tx, documentID xid.ID) error {
+			assert.Same(t, tx, stx)
+			assert.Equal(t, _documentID, documentID)
+			assert.Empty(t, tx.CommitCalls())
+
+			return err
+		},
+	}
+}
+
 func Test_NewHandler(t *testing.T) {
 	t.Parallel()
 
 	db := &DBMock{}
 	pub := &fakePublisher{}
 
-	hdl := NewHandler(slog.New(slog.DiscardHandler), db, pub)
+	man := &ManagerMock{}
+
+	hdl := NewHandler(slog.New(slog.DiscardHandler), db, pub, man)
 	require.NotNil(t, hdl)
 	assert.NotNil(t, hdl.log)
 	assert.Same(t, db, hdl.db)
 	assert.Same(t, pub, hdl.notifPub)
+	assert.Same(t, man, hdl.man)
 }
 
 func Test_Handler_CreateDocumentComment(t *testing.T) {
@@ -241,6 +261,8 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 		Changes            []ChangeMessage
 		NotifyUsers        [][]string
 		EntryType          activity.Type
+		Scheduled          int
+		ScheduleErr        error
 	}{
 		"No session in context": {
 			DB:        &DBMock{},
@@ -323,6 +345,19 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 			Entries:       1,
 			RolledBack:    1,
 		},
+		"Error returned by Manager.ScheduleCheck": {
+			DB:            &DBMock{FetchDocumentBranchFunc: stubBranch},
+			Tx:            &TxMock{InsertDocumentCommentFunc: stubRevision},
+			Body:          validBody,
+			RespCode:      http.StatusInternalServerError,
+			BranchFetched: 1,
+			Begun:         1,
+			Inserted:      1,
+			Entries:       1,
+			RolledBack:    1,
+			Scheduled:     1,
+			ScheduleErr:   assert.AnError,
+		},
 		"Error returned by Tx.Commit": {
 			DB: &DBMock{FetchDocumentBranchFunc: stubBranch},
 			Tx: &TxMock{
@@ -338,6 +373,7 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 			Inserted:      1,
 			Entries:       1,
 			Committed:     1,
+			Scheduled:     1,
 			RolledBack:    1,
 		},
 		// the comment is already stored and announced by the time the
@@ -358,6 +394,7 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 			Inserted:           1,
 			Entries:            1,
 			Committed:          1,
+			Scheduled:          1,
 			RolledBack:         1,
 			MaintainersFetched: 1,
 			Changes:            []ChangeMessage{{Type: ChangeTypeCreated}},
@@ -377,6 +414,7 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 			Inserted:           1,
 			Entries:            1,
 			Committed:          1,
+			Scheduled:          1,
 			RolledBack:         1,
 			MaintainersFetched: 1,
 			Changes:            []ChangeMessage{{Type: ChangeTypeCreated}},
@@ -393,6 +431,9 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 			pub := &fakePublisher{}
 			cpt := &capturedChange{}
 			hdl := newTestHandler(c.DB, pub, cpt)
+
+			man := stubManager(t, tx, c.ScheduleErr)
+			hdl.man = man
 
 			rec := httptest.NewRecorder()
 
@@ -412,6 +453,7 @@ func Test_Handler_CreateDocumentComment(t *testing.T) {
 			assert.Len(t, tx.InsertDocumentActivityEntriesCalls(), c.Entries)
 			assert.Len(t, tx.CommitCalls(), c.Committed)
 			assert.Len(t, tx.RollbackCalls(), c.RolledBack)
+			assert.Len(t, man.ScheduleCheckCalls(), c.Scheduled)
 			assert.Len(t, c.DB.FetchDocumentMaintainersCalls(), c.MaintainersFetched)
 			require.Len(t, cpt.calls, len(c.Changes))
 
@@ -646,6 +688,7 @@ func Test_Handler_FetchDocumentComment(t *testing.T) {
 		OmitComment bool
 		RespCode    int
 		Fetched     int
+		DetachedAt  string
 	}{
 		"No session in context": {
 			DB:        &DBMock{},
@@ -677,8 +720,22 @@ func Test_Handler_FetchDocumentComment(t *testing.T) {
 					return storedComment("u2"), nil
 				},
 			},
-			RespCode: http.StatusOK,
-			Fetched:  1,
+			RespCode:   http.StatusOK,
+			Fetched:    1,
+			DetachedAt: `"detachedAt":null`,
+		},
+		"Successful fetch of a detached comment": {
+			DB: &DBMock{
+				FetchDocumentCommentFunc: func(context.Context, xid.ID, xid.ID, string) (*commentCore.Comment, error) {
+					cmt := storedComment("u2")
+					cmt.DetachedAt = null.TimeFrom(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+
+					return cmt, nil
+				},
+			},
+			RespCode:   http.StatusOK,
+			Fetched:    1,
+			DetachedAt: `"detachedAt":"2026-01-01T00:00:00Z"`,
 		},
 	}
 
@@ -697,6 +754,7 @@ func Test_Handler_FetchDocumentComment(t *testing.T) {
 
 			if c.RespCode == http.StatusOK {
 				assert.Contains(t, rec.Body.String(), _commentID.String())
+				assert.Contains(t, rec.Body.String(), c.DetachedAt)
 
 				ff := c.DB.FetchDocumentCommentCalls()
 				require.Len(t, ff, 1)
@@ -1272,6 +1330,15 @@ func Test_Handler_UpdateDocumentCommentStatus(t *testing.T) {
 		return true, nil
 	}
 
+	stubResolved := func(context.Context, xid.ID, xid.ID, string) (*commentCore.Comment, error) {
+		c := storedComment("u2")
+		c.Resolved = true
+		c.ResolvedBy = null.StringFrom("u2")
+		c.ResolvedAt = null.TimeFrom(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+
+		return c, nil
+	}
+
 	cc := map[string]struct {
 		DB          *DBMock
 		Tx          *TxMock
@@ -1291,6 +1358,9 @@ func Test_Handler_UpdateDocumentCommentStatus(t *testing.T) {
 		NotifyUsers [][]string
 		EntryType   activity.Type
 		Check       func(t *testing.T, c commentCore.Comment)
+		// Scheduled is how many comment checks are queued.
+		Scheduled   int
+		ScheduleErr error
 		// Reread is how often the stored comment is read again.
 		Reread int
 		// RespResolvedBy is the resolver the response names.
@@ -1439,17 +1509,22 @@ func Test_Handler_UpdateDocumentCommentStatus(t *testing.T) {
 				assert.True(t, c.ResolvedAt.Valid)
 			},
 		},
+		"Error returned by Manager.ScheduleCheck": {
+			DB:          &DBMock{FetchDocumentCommentFunc: stubResolved},
+			Tx:          &TxMock{UpdateDocumentCommentStatusFunc: changed, FetchNewestDocumentCommentRevisionFunc: stubNewestRevision},
+			Body:        `{"resolved":false}`,
+			RespCode:    http.StatusInternalServerError,
+			Fetched:     1,
+			Begun:       1,
+			Updated:     1,
+			Newest:      1,
+			Entries:     1,
+			RolledBack:  1,
+			Scheduled:   1,
+			ScheduleErr: assert.AnError,
+		},
 		"Successful unresolution": {
-			DB: &DBMock{
-				FetchDocumentCommentFunc: func(context.Context, xid.ID, xid.ID, string) (*commentCore.Comment, error) {
-					c := storedComment("u2")
-					c.Resolved = true
-					c.ResolvedBy = null.StringFrom("u2")
-					c.ResolvedAt = null.TimeFrom(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-
-					return c, nil
-				},
-			},
+			DB:         &DBMock{FetchDocumentCommentFunc: stubResolved},
 			Tx:         &TxMock{UpdateDocumentCommentStatusFunc: changed, FetchNewestDocumentCommentRevisionFunc: stubNewestRevision},
 			Body:       `{"resolved":false}`,
 			RespCode:   http.StatusOK,
@@ -1461,6 +1536,7 @@ func Test_Handler_UpdateDocumentCommentStatus(t *testing.T) {
 			Committed:  1,
 			RolledBack: 1,
 			Changes:    1,
+			Scheduled:  1,
 			EntryType:  activity.TypeCommentReopened,
 			Check: func(t *testing.T, c commentCore.Comment) {
 				assert.False(t, c.Resolved)
@@ -1469,16 +1545,7 @@ func Test_Handler_UpdateDocumentCommentStatus(t *testing.T) {
 			},
 		},
 		"Already resolved": {
-			DB: &DBMock{
-				FetchDocumentCommentFunc: func(context.Context, xid.ID, xid.ID, string) (*commentCore.Comment, error) {
-					c := storedComment("u2")
-					c.Resolved = true
-					c.ResolvedBy = null.StringFrom("u2")
-					c.ResolvedAt = null.TimeFrom(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-
-					return c, nil
-				},
-			},
+			DB:       &DBMock{FetchDocumentCommentFunc: stubResolved},
 			Body:     `{"resolved":true}`,
 			RespCode: http.StatusOK,
 			Fetched:  1,
@@ -1535,6 +1602,9 @@ func Test_Handler_UpdateDocumentCommentStatus(t *testing.T) {
 			pub := &fakePublisher{}
 			hdl := newTestHandler(c.DB, pub, cpt)
 
+			man := stubManager(t, tx, c.ScheduleErr)
+			hdl.man = man
+
 			rec := httptest.NewRecorder()
 
 			hdl.UpdateDocumentCommentStatus(rec, newRequest(http.MethodPut, c.Body, c.NoSession, c.OmitDoc, false, true))
@@ -1546,6 +1616,7 @@ func Test_Handler_UpdateDocumentCommentStatus(t *testing.T) {
 			assert.Len(t, tx.InsertDocumentActivityEntriesCalls(), c.Entries)
 			assert.Len(t, tx.CommitCalls(), c.Committed)
 			assert.Len(t, tx.RollbackCalls(), c.RolledBack)
+			assert.Len(t, man.ScheduleCheckCalls(), c.Scheduled)
 			require.Len(t, pub.calls, len(c.NotifyUsers))
 
 			for i, users := range c.NotifyUsers {

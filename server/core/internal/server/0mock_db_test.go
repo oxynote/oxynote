@@ -16,7 +16,7 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/datasource/processor"
 	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
-	"github.com/oxynote/oxynote/server/core/internal/document/comment"
+	commentCore "github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/internal/document/file"
 	"github.com/oxynote/oxynote/server/core/internal/document/history"
 	hookCore "github.com/oxynote/oxynote/server/core/internal/document/hook"
@@ -161,13 +161,13 @@ var _ DB = &DBMock{}
 //			FetchDocumentBranchesUnsafeFunc: func(ctx context.Context, docID xid.ID) ([]document.BranchSummary, error) {
 //				panic("mock out the FetchDocumentBranchesUnsafe method")
 //			},
-//			FetchDocumentCommentFunc: func(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string) (*comment.Comment, error) {
+//			FetchDocumentCommentFunc: func(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string) (*commentCore.Comment, error) {
 //				panic("mock out the FetchDocumentComment method")
 //			},
-//			FetchDocumentCommentReplyFunc: func(ctx context.Context, id xid.ID, commentID xid.ID, organizationID string) (*comment.Reply, error) {
+//			FetchDocumentCommentReplyFunc: func(ctx context.Context, id xid.ID, commentID xid.ID, organizationID string) (*commentCore.Reply, error) {
 //				panic("mock out the FetchDocumentCommentReply method")
 //			},
-//			FetchDocumentCommentsByBranchIDFunc: func(ctx context.Context, branchID xid.ID, organizationID string, resolved bool) ([]comment.Comment, error) {
+//			FetchDocumentCommentsByBranchIDFunc: func(ctx context.Context, branchID xid.ID, organizationID string, resolved bool) ([]commentCore.Comment, error) {
 //				panic("mock out the FetchDocumentCommentsByBranchID method")
 //			},
 //			FetchDocumentFileFunc: func(ctx context.Context, blockID string, organizationID string) (*file.File, error) {
@@ -206,10 +206,10 @@ var _ DB = &DBMock{}
 //			FetchManyNotificationsFunc: func(ctx context.Context, organizationID string, userID string, qr httpserver.Query) ([]*notificationCore.Notification, uint64, error) {
 //				panic("mock out the FetchManyNotifications method")
 //			},
-//			FetchNewestDocumentCommentReplyRevisionFunc: func(ctx context.Context, replyID xid.ID, organizationID string) (comment.ReplyRevision, error) {
+//			FetchNewestDocumentCommentReplyRevisionFunc: func(ctx context.Context, replyID xid.ID, organizationID string) (commentCore.ReplyRevision, error) {
 //				panic("mock out the FetchNewestDocumentCommentReplyRevision method")
 //			},
-//			FetchNewestDocumentCommentRevisionFunc: func(ctx context.Context, commentID xid.ID, organizationID string) (comment.Revision, error) {
+//			FetchNewestDocumentCommentRevisionFunc: func(ctx context.Context, commentID xid.ID, organizationID string) (commentCore.Revision, error) {
 //				panic("mock out the FetchNewestDocumentCommentRevision method")
 //			},
 //			FetchNotificationCountFunc: func(ctx context.Context, organizationID string, userID string, read bool) (uint64, error) {
@@ -278,10 +278,10 @@ var _ DB = &DBMock{}
 //			InsertDocumentBranchFunc: func(ctx context.Context, doc document.Document) error {
 //				panic("mock out the InsertDocumentBranch method")
 //			},
-//			InsertDocumentCommentFunc: func(ctx context.Context, c comment.Comment) (comment.Revision, error) {
+//			InsertDocumentCommentFunc: func(ctx context.Context, c commentCore.Comment) (commentCore.Revision, error) {
 //				panic("mock out the InsertDocumentComment method")
 //			},
-//			InsertDocumentCommentReplyFunc: func(ctx context.Context, r comment.Reply) (comment.ReplyRevision, error) {
+//			InsertDocumentCommentReplyFunc: func(ctx context.Context, r commentCore.Reply) (commentCore.ReplyRevision, error) {
 //				panic("mock out the InsertDocumentCommentReply method")
 //			},
 //			InsertDocumentFileFunc: func(ctx context.Context, f file.File) error {
@@ -359,13 +359,13 @@ var _ DB = &DBMock{}
 //			UpdateDocumentBranchMetadataFunc: func(ctx context.Context, doc document.Document) error {
 //				panic("mock out the UpdateDocumentBranchMetadata method")
 //			},
-//			UpdateDocumentCommentFunc: func(ctx context.Context, c comment.Comment) (comment.Revision, error) {
+//			UpdateDocumentCommentFunc: func(ctx context.Context, c commentCore.Comment) (commentCore.Revision, error) {
 //				panic("mock out the UpdateDocumentComment method")
 //			},
-//			UpdateDocumentCommentReplyFunc: func(ctx context.Context, r comment.Reply) (comment.ReplyRevision, error) {
+//			UpdateDocumentCommentReplyFunc: func(ctx context.Context, r commentCore.Reply) (commentCore.ReplyRevision, error) {
 //				panic("mock out the UpdateDocumentCommentReply method")
 //			},
-//			UpdateDocumentCommentStatusFunc: func(ctx context.Context, c comment.Comment) (bool, error) {
+//			UpdateDocumentCommentStatusFunc: func(ctx context.Context, c commentCore.Comment) (bool, error) {
 //				panic("mock out the UpdateDocumentCommentStatus method")
 //			},
 //			UpdateGithubInstallationOrganizationIDFunc: func(ctx context.Context, installationID int64, organizationID string) error {
@@ -523,13 +523,13 @@ type DBMock struct {
 	FetchDocumentBranchesUnsafeFunc func(ctx context.Context, docID xid.ID) ([]document.BranchSummary, error)
 
 	// FetchDocumentCommentFunc mocks the FetchDocumentComment method.
-	FetchDocumentCommentFunc func(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string) (*comment.Comment, error)
+	FetchDocumentCommentFunc func(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string) (*commentCore.Comment, error)
 
 	// FetchDocumentCommentReplyFunc mocks the FetchDocumentCommentReply method.
-	FetchDocumentCommentReplyFunc func(ctx context.Context, id xid.ID, commentID xid.ID, organizationID string) (*comment.Reply, error)
+	FetchDocumentCommentReplyFunc func(ctx context.Context, id xid.ID, commentID xid.ID, organizationID string) (*commentCore.Reply, error)
 
 	// FetchDocumentCommentsByBranchIDFunc mocks the FetchDocumentCommentsByBranchID method.
-	FetchDocumentCommentsByBranchIDFunc func(ctx context.Context, branchID xid.ID, organizationID string, resolved bool) ([]comment.Comment, error)
+	FetchDocumentCommentsByBranchIDFunc func(ctx context.Context, branchID xid.ID, organizationID string, resolved bool) ([]commentCore.Comment, error)
 
 	// FetchDocumentFileFunc mocks the FetchDocumentFile method.
 	FetchDocumentFileFunc func(ctx context.Context, blockID string, organizationID string) (*file.File, error)
@@ -568,10 +568,10 @@ type DBMock struct {
 	FetchManyNotificationsFunc func(ctx context.Context, organizationID string, userID string, qr httpserver.Query) ([]*notificationCore.Notification, uint64, error)
 
 	// FetchNewestDocumentCommentReplyRevisionFunc mocks the FetchNewestDocumentCommentReplyRevision method.
-	FetchNewestDocumentCommentReplyRevisionFunc func(ctx context.Context, replyID xid.ID, organizationID string) (comment.ReplyRevision, error)
+	FetchNewestDocumentCommentReplyRevisionFunc func(ctx context.Context, replyID xid.ID, organizationID string) (commentCore.ReplyRevision, error)
 
 	// FetchNewestDocumentCommentRevisionFunc mocks the FetchNewestDocumentCommentRevision method.
-	FetchNewestDocumentCommentRevisionFunc func(ctx context.Context, commentID xid.ID, organizationID string) (comment.Revision, error)
+	FetchNewestDocumentCommentRevisionFunc func(ctx context.Context, commentID xid.ID, organizationID string) (commentCore.Revision, error)
 
 	// FetchNotificationCountFunc mocks the FetchNotificationCount method.
 	FetchNotificationCountFunc func(ctx context.Context, organizationID string, userID string, read bool) (uint64, error)
@@ -640,10 +640,10 @@ type DBMock struct {
 	InsertDocumentBranchFunc func(ctx context.Context, doc document.Document) error
 
 	// InsertDocumentCommentFunc mocks the InsertDocumentComment method.
-	InsertDocumentCommentFunc func(ctx context.Context, c comment.Comment) (comment.Revision, error)
+	InsertDocumentCommentFunc func(ctx context.Context, c commentCore.Comment) (commentCore.Revision, error)
 
 	// InsertDocumentCommentReplyFunc mocks the InsertDocumentCommentReply method.
-	InsertDocumentCommentReplyFunc func(ctx context.Context, r comment.Reply) (comment.ReplyRevision, error)
+	InsertDocumentCommentReplyFunc func(ctx context.Context, r commentCore.Reply) (commentCore.ReplyRevision, error)
 
 	// InsertDocumentFileFunc mocks the InsertDocumentFile method.
 	InsertDocumentFileFunc func(ctx context.Context, f file.File) error
@@ -721,13 +721,13 @@ type DBMock struct {
 	UpdateDocumentBranchMetadataFunc func(ctx context.Context, doc document.Document) error
 
 	// UpdateDocumentCommentFunc mocks the UpdateDocumentComment method.
-	UpdateDocumentCommentFunc func(ctx context.Context, c comment.Comment) (comment.Revision, error)
+	UpdateDocumentCommentFunc func(ctx context.Context, c commentCore.Comment) (commentCore.Revision, error)
 
 	// UpdateDocumentCommentReplyFunc mocks the UpdateDocumentCommentReply method.
-	UpdateDocumentCommentReplyFunc func(ctx context.Context, r comment.Reply) (comment.ReplyRevision, error)
+	UpdateDocumentCommentReplyFunc func(ctx context.Context, r commentCore.Reply) (commentCore.ReplyRevision, error)
 
 	// UpdateDocumentCommentStatusFunc mocks the UpdateDocumentCommentStatus method.
-	UpdateDocumentCommentStatusFunc func(ctx context.Context, c comment.Comment) (bool, error)
+	UpdateDocumentCommentStatusFunc func(ctx context.Context, c commentCore.Comment) (bool, error)
 
 	// UpdateGithubInstallationOrganizationIDFunc mocks the UpdateGithubInstallationOrganizationID method.
 	UpdateGithubInstallationOrganizationIDFunc func(ctx context.Context, installationID int64, organizationID string) error
@@ -1458,14 +1458,14 @@ type DBMock struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// C is the c argument value.
-			C comment.Comment
+			C commentCore.Comment
 		}
 		// InsertDocumentCommentReply holds details about calls to the InsertDocumentCommentReply method.
 		InsertDocumentCommentReply []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// R is the r argument value.
-			R comment.Reply
+			R commentCore.Reply
 		}
 		// InsertDocumentFile holds details about calls to the InsertDocumentFile method.
 		InsertDocumentFile []struct {
@@ -1695,21 +1695,21 @@ type DBMock struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// C is the c argument value.
-			C comment.Comment
+			C commentCore.Comment
 		}
 		// UpdateDocumentCommentReply holds details about calls to the UpdateDocumentCommentReply method.
 		UpdateDocumentCommentReply []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// R is the r argument value.
-			R comment.Reply
+			R commentCore.Reply
 		}
 		// UpdateDocumentCommentStatus holds details about calls to the UpdateDocumentCommentStatus method.
 		UpdateDocumentCommentStatus []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// C is the c argument value.
-			C comment.Comment
+			C commentCore.Comment
 		}
 		// UpdateGithubInstallationOrganizationID holds details about calls to the UpdateGithubInstallationOrganizationID method.
 		UpdateGithubInstallationOrganizationID []struct {
@@ -3664,7 +3664,7 @@ func (mock *DBMock) FetchDocumentBranchesUnsafeCalls() []struct {
 }
 
 // FetchDocumentComment calls FetchDocumentCommentFunc.
-func (mock *DBMock) FetchDocumentComment(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string) (*comment.Comment, error) {
+func (mock *DBMock) FetchDocumentComment(ctx context.Context, id xid.ID, documentID xid.ID, organizationID string) (*commentCore.Comment, error) {
 	callInfo := struct {
 		Ctx            context.Context
 		ID             xid.ID
@@ -3681,7 +3681,7 @@ func (mock *DBMock) FetchDocumentComment(ctx context.Context, id xid.ID, documen
 	mock.lockFetchDocumentComment.Unlock()
 	if mock.FetchDocumentCommentFunc == nil {
 		var (
-			commentOut *comment.Comment
+			commentOut *commentCore.Comment
 			errOut     error
 		)
 		return commentOut, errOut
@@ -3712,7 +3712,7 @@ func (mock *DBMock) FetchDocumentCommentCalls() []struct {
 }
 
 // FetchDocumentCommentReply calls FetchDocumentCommentReplyFunc.
-func (mock *DBMock) FetchDocumentCommentReply(ctx context.Context, id xid.ID, commentID xid.ID, organizationID string) (*comment.Reply, error) {
+func (mock *DBMock) FetchDocumentCommentReply(ctx context.Context, id xid.ID, commentID xid.ID, organizationID string) (*commentCore.Reply, error) {
 	callInfo := struct {
 		Ctx            context.Context
 		ID             xid.ID
@@ -3729,7 +3729,7 @@ func (mock *DBMock) FetchDocumentCommentReply(ctx context.Context, id xid.ID, co
 	mock.lockFetchDocumentCommentReply.Unlock()
 	if mock.FetchDocumentCommentReplyFunc == nil {
 		var (
-			replyOut *comment.Reply
+			replyOut *commentCore.Reply
 			errOut   error
 		)
 		return replyOut, errOut
@@ -3760,7 +3760,7 @@ func (mock *DBMock) FetchDocumentCommentReplyCalls() []struct {
 }
 
 // FetchDocumentCommentsByBranchID calls FetchDocumentCommentsByBranchIDFunc.
-func (mock *DBMock) FetchDocumentCommentsByBranchID(ctx context.Context, branchID xid.ID, organizationID string, resolved bool) ([]comment.Comment, error) {
+func (mock *DBMock) FetchDocumentCommentsByBranchID(ctx context.Context, branchID xid.ID, organizationID string, resolved bool) ([]commentCore.Comment, error) {
 	callInfo := struct {
 		Ctx            context.Context
 		BranchID       xid.ID
@@ -3777,7 +3777,7 @@ func (mock *DBMock) FetchDocumentCommentsByBranchID(ctx context.Context, branchI
 	mock.lockFetchDocumentCommentsByBranchID.Unlock()
 	if mock.FetchDocumentCommentsByBranchIDFunc == nil {
 		var (
-			commentsOut []comment.Comment
+			commentsOut []commentCore.Comment
 			errOut      error
 		)
 		return commentsOut, errOut
@@ -4325,7 +4325,7 @@ func (mock *DBMock) FetchManyNotificationsCalls() []struct {
 }
 
 // FetchNewestDocumentCommentReplyRevision calls FetchNewestDocumentCommentReplyRevisionFunc.
-func (mock *DBMock) FetchNewestDocumentCommentReplyRevision(ctx context.Context, replyID xid.ID, organizationID string) (comment.ReplyRevision, error) {
+func (mock *DBMock) FetchNewestDocumentCommentReplyRevision(ctx context.Context, replyID xid.ID, organizationID string) (commentCore.ReplyRevision, error) {
 	callInfo := struct {
 		Ctx            context.Context
 		ReplyID        xid.ID
@@ -4340,7 +4340,7 @@ func (mock *DBMock) FetchNewestDocumentCommentReplyRevision(ctx context.Context,
 	mock.lockFetchNewestDocumentCommentReplyRevision.Unlock()
 	if mock.FetchNewestDocumentCommentReplyRevisionFunc == nil {
 		var (
-			replyRevisionOut comment.ReplyRevision
+			replyRevisionOut commentCore.ReplyRevision
 			errOut           error
 		)
 		return replyRevisionOut, errOut
@@ -4369,7 +4369,7 @@ func (mock *DBMock) FetchNewestDocumentCommentReplyRevisionCalls() []struct {
 }
 
 // FetchNewestDocumentCommentRevision calls FetchNewestDocumentCommentRevisionFunc.
-func (mock *DBMock) FetchNewestDocumentCommentRevision(ctx context.Context, commentID xid.ID, organizationID string) (comment.Revision, error) {
+func (mock *DBMock) FetchNewestDocumentCommentRevision(ctx context.Context, commentID xid.ID, organizationID string) (commentCore.Revision, error) {
 	callInfo := struct {
 		Ctx            context.Context
 		CommentID      xid.ID
@@ -4384,7 +4384,7 @@ func (mock *DBMock) FetchNewestDocumentCommentRevision(ctx context.Context, comm
 	mock.lockFetchNewestDocumentCommentRevision.Unlock()
 	if mock.FetchNewestDocumentCommentRevisionFunc == nil {
 		var (
-			revisionOut comment.Revision
+			revisionOut commentCore.Revision
 			errOut      error
 		)
 		return revisionOut, errOut
@@ -5337,10 +5337,10 @@ func (mock *DBMock) InsertDocumentBranchCalls() []struct {
 }
 
 // InsertDocumentComment calls InsertDocumentCommentFunc.
-func (mock *DBMock) InsertDocumentComment(ctx context.Context, c comment.Comment) (comment.Revision, error) {
+func (mock *DBMock) InsertDocumentComment(ctx context.Context, c commentCore.Comment) (commentCore.Revision, error) {
 	callInfo := struct {
 		Ctx context.Context
-		C   comment.Comment
+		C   commentCore.Comment
 	}{
 		Ctx: ctx,
 		C:   c,
@@ -5350,7 +5350,7 @@ func (mock *DBMock) InsertDocumentComment(ctx context.Context, c comment.Comment
 	mock.lockInsertDocumentComment.Unlock()
 	if mock.InsertDocumentCommentFunc == nil {
 		var (
-			revisionOut comment.Revision
+			revisionOut commentCore.Revision
 			errOut      error
 		)
 		return revisionOut, errOut
@@ -5364,11 +5364,11 @@ func (mock *DBMock) InsertDocumentComment(ctx context.Context, c comment.Comment
 //	len(mockedDB.InsertDocumentCommentCalls())
 func (mock *DBMock) InsertDocumentCommentCalls() []struct {
 	Ctx context.Context
-	C   comment.Comment
+	C   commentCore.Comment
 } {
 	var calls []struct {
 		Ctx context.Context
-		C   comment.Comment
+		C   commentCore.Comment
 	}
 	mock.lockInsertDocumentComment.RLock()
 	calls = mock.calls.InsertDocumentComment
@@ -5377,10 +5377,10 @@ func (mock *DBMock) InsertDocumentCommentCalls() []struct {
 }
 
 // InsertDocumentCommentReply calls InsertDocumentCommentReplyFunc.
-func (mock *DBMock) InsertDocumentCommentReply(ctx context.Context, r comment.Reply) (comment.ReplyRevision, error) {
+func (mock *DBMock) InsertDocumentCommentReply(ctx context.Context, r commentCore.Reply) (commentCore.ReplyRevision, error) {
 	callInfo := struct {
 		Ctx context.Context
-		R   comment.Reply
+		R   commentCore.Reply
 	}{
 		Ctx: ctx,
 		R:   r,
@@ -5390,7 +5390,7 @@ func (mock *DBMock) InsertDocumentCommentReply(ctx context.Context, r comment.Re
 	mock.lockInsertDocumentCommentReply.Unlock()
 	if mock.InsertDocumentCommentReplyFunc == nil {
 		var (
-			replyRevisionOut comment.ReplyRevision
+			replyRevisionOut commentCore.ReplyRevision
 			errOut           error
 		)
 		return replyRevisionOut, errOut
@@ -5404,11 +5404,11 @@ func (mock *DBMock) InsertDocumentCommentReply(ctx context.Context, r comment.Re
 //	len(mockedDB.InsertDocumentCommentReplyCalls())
 func (mock *DBMock) InsertDocumentCommentReplyCalls() []struct {
 	Ctx context.Context
-	R   comment.Reply
+	R   commentCore.Reply
 } {
 	var calls []struct {
 		Ctx context.Context
-		R   comment.Reply
+		R   commentCore.Reply
 	}
 	mock.lockInsertDocumentCommentReply.RLock()
 	calls = mock.calls.InsertDocumentCommentReply
@@ -6490,10 +6490,10 @@ func (mock *DBMock) UpdateDocumentBranchMetadataCalls() []struct {
 }
 
 // UpdateDocumentComment calls UpdateDocumentCommentFunc.
-func (mock *DBMock) UpdateDocumentComment(ctx context.Context, c comment.Comment) (comment.Revision, error) {
+func (mock *DBMock) UpdateDocumentComment(ctx context.Context, c commentCore.Comment) (commentCore.Revision, error) {
 	callInfo := struct {
 		Ctx context.Context
-		C   comment.Comment
+		C   commentCore.Comment
 	}{
 		Ctx: ctx,
 		C:   c,
@@ -6503,7 +6503,7 @@ func (mock *DBMock) UpdateDocumentComment(ctx context.Context, c comment.Comment
 	mock.lockUpdateDocumentComment.Unlock()
 	if mock.UpdateDocumentCommentFunc == nil {
 		var (
-			revisionOut comment.Revision
+			revisionOut commentCore.Revision
 			errOut      error
 		)
 		return revisionOut, errOut
@@ -6517,11 +6517,11 @@ func (mock *DBMock) UpdateDocumentComment(ctx context.Context, c comment.Comment
 //	len(mockedDB.UpdateDocumentCommentCalls())
 func (mock *DBMock) UpdateDocumentCommentCalls() []struct {
 	Ctx context.Context
-	C   comment.Comment
+	C   commentCore.Comment
 } {
 	var calls []struct {
 		Ctx context.Context
-		C   comment.Comment
+		C   commentCore.Comment
 	}
 	mock.lockUpdateDocumentComment.RLock()
 	calls = mock.calls.UpdateDocumentComment
@@ -6530,10 +6530,10 @@ func (mock *DBMock) UpdateDocumentCommentCalls() []struct {
 }
 
 // UpdateDocumentCommentReply calls UpdateDocumentCommentReplyFunc.
-func (mock *DBMock) UpdateDocumentCommentReply(ctx context.Context, r comment.Reply) (comment.ReplyRevision, error) {
+func (mock *DBMock) UpdateDocumentCommentReply(ctx context.Context, r commentCore.Reply) (commentCore.ReplyRevision, error) {
 	callInfo := struct {
 		Ctx context.Context
-		R   comment.Reply
+		R   commentCore.Reply
 	}{
 		Ctx: ctx,
 		R:   r,
@@ -6543,7 +6543,7 @@ func (mock *DBMock) UpdateDocumentCommentReply(ctx context.Context, r comment.Re
 	mock.lockUpdateDocumentCommentReply.Unlock()
 	if mock.UpdateDocumentCommentReplyFunc == nil {
 		var (
-			replyRevisionOut comment.ReplyRevision
+			replyRevisionOut commentCore.ReplyRevision
 			errOut           error
 		)
 		return replyRevisionOut, errOut
@@ -6557,11 +6557,11 @@ func (mock *DBMock) UpdateDocumentCommentReply(ctx context.Context, r comment.Re
 //	len(mockedDB.UpdateDocumentCommentReplyCalls())
 func (mock *DBMock) UpdateDocumentCommentReplyCalls() []struct {
 	Ctx context.Context
-	R   comment.Reply
+	R   commentCore.Reply
 } {
 	var calls []struct {
 		Ctx context.Context
-		R   comment.Reply
+		R   commentCore.Reply
 	}
 	mock.lockUpdateDocumentCommentReply.RLock()
 	calls = mock.calls.UpdateDocumentCommentReply
@@ -6570,10 +6570,10 @@ func (mock *DBMock) UpdateDocumentCommentReplyCalls() []struct {
 }
 
 // UpdateDocumentCommentStatus calls UpdateDocumentCommentStatusFunc.
-func (mock *DBMock) UpdateDocumentCommentStatus(ctx context.Context, c comment.Comment) (bool, error) {
+func (mock *DBMock) UpdateDocumentCommentStatus(ctx context.Context, c commentCore.Comment) (bool, error) {
 	callInfo := struct {
 		Ctx context.Context
-		C   comment.Comment
+		C   commentCore.Comment
 	}{
 		Ctx: ctx,
 		C:   c,
@@ -6597,11 +6597,11 @@ func (mock *DBMock) UpdateDocumentCommentStatus(ctx context.Context, c comment.C
 //	len(mockedDB.UpdateDocumentCommentStatusCalls())
 func (mock *DBMock) UpdateDocumentCommentStatusCalls() []struct {
 	Ctx context.Context
-	C   comment.Comment
+	C   commentCore.Comment
 } {
 	var calls []struct {
 		Ctx context.Context
-		C   comment.Comment
+		C   commentCore.Comment
 	}
 	mock.lockUpdateDocumentCommentStatus.RLock()
 	calls = mock.calls.UpdateDocumentCommentStatus
