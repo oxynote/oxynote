@@ -508,7 +508,12 @@ func Test_Queue_Enqueue(t *testing.T) {
 				maxActive atomic.Int32
 			)
 
-			handled := make(chan int, 10)
+			type run struct {
+				inp int
+				at  time.Time
+			}
+
+			handled := make(chan run, 10)
 
 			opts := _testQueueOpts
 			opts.Delay = c.Delay
@@ -525,7 +530,7 @@ func Test_Queue_Enqueue(t *testing.T) {
 				_, ok := ctx.Deadline()
 				assert.False(t, ok)
 
-				handled <- inp
+				handled <- run{inp: inp, at: time.Now()}
 
 				return nil
 			}
@@ -536,9 +541,8 @@ func Test_Queue_Enqueue(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
 
-			start := time.Now()
-
 			sdb := openDB(t, dsn)
+			start := time.Now()
 
 			// a failed enqueue still reaches the queue checks below, which
 			// prove it queued nothing.
@@ -571,14 +575,13 @@ func Test_Queue_Enqueue(t *testing.T) {
 
 			got := make([]int, len(c.Handled))
 			for i := range got {
-				got[i] = <-handled
+				rn := <-handled
+				got[i] = rn.inp
+
+				assert.GreaterOrEqual(t, rn.at.Sub(start), c.Delay)
 			}
 
 			assert.ElementsMatch(t, c.Handled, got)
-
-			if len(got) > 0 {
-				assert.GreaterOrEqual(t, time.Since(start), c.Delay)
-			}
 
 			awaitQueue(t, m, len(c.Handled))
 
