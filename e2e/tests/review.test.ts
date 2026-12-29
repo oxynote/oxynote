@@ -10,6 +10,7 @@ import {
 	documentPersisted,
 	editorText,
 	openBlockMenu,
+	placeCaret,
 	readModeToggle,
 	sidebarDocument,
 	titleEditor,
@@ -365,8 +366,7 @@ test.describe("review workflow", () => {
 
 		await switchToBranch(page, "draft")
 		await expect.poll(() => editorText(contentEditor(page))).toBe("Base text")
-		await contentEditor(page).click()
-		await page.keyboard.press("End")
+		await placeCaret(contentEditor(page).getByText("Base text"), "end")
 		await page.keyboard.type(" and more")
 		await documentPersisted(page)
 
