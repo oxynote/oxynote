@@ -51,7 +51,7 @@
 		"@tiptap/extension-text": "^3.35.3",
 		"@tiptap/extension-underline": "^3.35.3",
 		"@tiptap/extension-unique-id": "^3.35.3",
-		"axios": "^1.22.0",
+		"axios": "^1.23.0",
 		"better-auth": "^1.7.31",
 		"hono": "^5.0.5",
 		"jose": "^6.3.1",
