@@ -25,7 +25,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/db/migrations"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
@@ -200,10 +199,10 @@ func Test_DetectError(t *testing.T) {
 			// that DetectError has to recognise.
 			branches := prepDocumentBranches(t, db, 2, nil)
 
-			second := branches[1]
+			second := *branches[1]
 			second.BranchName = branches[0].BranchName
 
-			err := db.UpdateDocumentBranchMetadata(t.Context(), *second)
+			err := db.UpdateDocumentBranchMetadata(t.Context(), document.SystemActor(), *branches[1], second)
 			require.Error(t, err)
 
 			return tcase{
@@ -741,13 +740,50 @@ func Test_backfillDocumentActivityEntries(t *testing.T) {
 		return n
 	}
 
-	// user returns the actor of the user.
-	user := func(userID string) activity.Actor {
-		return activity.Actor{
-			Kind:   activity.ActorKindUser,
-			UserID: null.StringFrom(userID),
-		}
+	// entry is a row as this migration writes it. A later one replaced
+	// some of its columns.
+	type entry struct {
+		ActorKind  string      `db:"actor_kind"`
+		UserID     null.String `db:"fk_actor_id"`
+		Type       string      `db:"type"`
+		Category   string      `db:"category"`
+		TargetKind null.String `db:"target_kind"`
+		TargetID   null.String `db:"target_id"`
+		Metadata   string      `db:"metadata"`
+		CreatedAt  time.Time   `db:"created_at"`
 	}
+
+	// fetchEntries reads the entries of the branch, oldest first.
+	fetchEntries := func(t *testing.T, db *DB, branchID xid.ID) []entry {
+		t.Helper()
+
+		var entries []entry
+		require.NoError(t, db.sql.Select(&entries, `
+			SELECT actor_kind, fk_actor_id, type, category, target_kind, target_id, metadata, created_at
+			FROM document_activity_entries
+			WHERE fk_branch_id = $1
+			ORDER BY created_at, id`,
+			branchID,
+		))
+
+		return entries
+	}
+
+	// revisionID runs one of the queries below.
+	revisionID := func(t *testing.T, db *DB, query string, id xid.ID) null.String {
+		t.Helper()
+
+		var res null.String
+		require.NoError(t, db.sql.Get(&res, query, id))
+
+		return res
+	}
+
+	const (
+		firstRevision      = "SELECT id FROM document_comment_revisions WHERE fk_document_comment_id = $1 ORDER BY created_at, id LIMIT 1"
+		newestRevision     = "SELECT id FROM document_comment_revisions WHERE fk_document_comment_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1"
+		firstReplyRevision = "SELECT id FROM document_comment_reply_revisions WHERE fk_document_comment_reply_id = $1 ORDER BY created_at, id LIMIT 1"
+	)
 
 	cc := map[string]func(*testing.T, *DB) tcase{
 		// without the entries table, the selects succeed and the first
@@ -807,91 +843,99 @@ func Test_backfillDocumentActivityEntries(t *testing.T) {
 				r.CreatedAt = c.CreatedAt.Add(time.Minute)
 			})[0]
 
-			rev := fetchFirstDocumentCommentRevision(t, db, c.ID)
-			replyRev := fetchFirstDocumentCommentReplyRevision(t, db, r.ID)
+			rev := revisionID(t, db, firstRevision, c.ID)
+			replyRev := revisionID(t, db, firstReplyRevision, r.ID)
 
 			return tcase{
 				Check: func(t *testing.T, db *DB) {
-					main := fetchStoredDocumentActivityEntries(t, db, doc.OrganizationID, doc.BranchID)
-					require.Len(t, main, 1)
-					assert.Equal(t, user(alice), main[0].Actor)
-					assert.Equal(t, activity.TypeDocumentCreated, main[0].Type)
-					assert.Equal(t, activity.CategoryDocument, main[0].Category)
-					assert.Equal(t, activity.Target{}, main[0].Target)
-					assert.Equal(t, activity.Metadata{}, main[0].Metadata)
-					assert.Equal(t, doc.ID, main[0].DocumentID)
-					assert.Equal(t, doc.OrganizationID, main[0].OrganizationID)
-					assert.Equal(t, doc.CreatedAt, main[0].CreatedAt)
-					assert.Equal(t, doc.CreatedAt, main[0].UpdatedAt)
+					assert.Equal(t, []entry{{
+						ActorKind: "user",
+						UserID:    null.StringFrom(alice),
+						Type:      "document.created",
+						Category:  "document",
+						Metadata:  "{}",
+						CreatedAt: doc.CreatedAt,
+					}}, fetchEntries(t, db, doc.BranchID))
 
-					// the ids are real xids, so they carry the time they
-					// were made.
-					assert.WithinDuration(t, timeutil.Now(), main[0].ID.Time(), time.Minute)
-
-					entries := fetchStoredDocumentActivityEntries(t, db, fork.OrganizationID, fork.BranchID)
+					entries := fetchEntries(t, db, fork.BranchID)
 					require.Len(t, entries, 4)
 
-					assert.Equal(t, user(alice), entries[0].Actor)
-					assert.Equal(t, activity.TypeBranchForked, entries[0].Type)
-					assert.Equal(t, activity.CategoryBranch, entries[0].Category)
-					assert.Equal(t, activity.Metadata{activity.MetaKeyToBranchID: fork.BranchID.String()}, entries[0].Metadata)
-					assert.Equal(t, fork.CreatedAt, entries[0].CreatedAt)
+					assert.JSONEq(t, `{"toBranchId": "`+fork.BranchID.String()+`"}`, entries[0].Metadata)
+					assert.JSONEq(t, `{"commentId": "`+c.ID.String()+`"}`, entries[1].Metadata)
+					assert.JSONEq(t, `{"commentId": "`+c.ID.String()+`", "replyId": "`+r.ID.String()+`"}`, entries[2].Metadata)
 
-					assert.Equal(t, user(bob), entries[1].Actor)
-					assert.Equal(t, activity.TypeCommentCreated, entries[1].Type)
-					assert.Equal(t, activity.CategoryComment, entries[1].Category)
-					assert.Equal(t, activity.NewTarget(activity.TargetKindCommentRevision, rev.ID.String()), entries[1].Target)
-					assert.Equal(t, activity.Metadata{activity.MetaKeyCommentID: c.ID.String()}, entries[1].Metadata)
-					assert.Equal(t, c.CreatedAt, entries[1].CreatedAt)
+					for i := range entries {
+						entries[i].Metadata = ""
+					}
 
-					assert.Equal(t, user(alice), entries[2].Actor)
-					assert.Equal(t, activity.TypeCommentReplied, entries[2].Type)
-					assert.Equal(t, activity.NewTarget(activity.TargetKindReplyRevision, replyRev.ID.String()), entries[2].Target)
-					assert.Equal(t, activity.Metadata{
-						activity.MetaKeyCommentID: c.ID.String(),
-						activity.MetaKeyReplyID:   r.ID.String(),
-					}, entries[2].Metadata)
-					assert.Equal(t, r.CreatedAt, entries[2].CreatedAt)
-
-					assert.Equal(t, user(alice), entries[3].Actor)
-					assert.Equal(t, activity.TypeCommentResolved, entries[3].Type)
-					assert.Equal(t, activity.NewTarget(activity.TargetKindCommentRevision, rev.ID.String()), entries[3].Target)
-					assert.Equal(t, c.ResolvedAt.Time, entries[3].CreatedAt)
+					assert.Equal(t, []entry{
+						{
+							ActorKind: "user",
+							UserID:    null.StringFrom(alice),
+							Type:      "branch.forked",
+							Category:  "branch",
+							CreatedAt: fork.CreatedAt,
+						},
+						{
+							ActorKind:  "user",
+							UserID:     null.StringFrom(bob),
+							Type:       "comment.created",
+							Category:   "comment",
+							TargetKind: null.StringFrom("comment-revision"),
+							TargetID:   rev,
+							CreatedAt:  c.CreatedAt,
+						},
+						{
+							ActorKind:  "user",
+							UserID:     null.StringFrom(alice),
+							Type:       "comment.replied",
+							Category:   "comment",
+							TargetKind: null.StringFrom("reply-revision"),
+							TargetID:   replyRev,
+							CreatedAt:  r.CreatedAt,
+						},
+						{
+							ActorKind:  "user",
+							UserID:     null.StringFrom(alice),
+							Type:       "comment.resolved",
+							Category:   "comment",
+							TargetKind: null.StringFrom("comment-revision"),
+							TargetID:   rev,
+							CreatedAt:  c.ResolvedAt.Time,
+						},
+					}, entries)
 				},
 			}
 		},
 		"A comment's creation points at its oldest revision and its resolution at its newest": func(t *testing.T, db *DB) tcase {
 			c := prepDocumentComments(t, db, 1, nil)[0]
-			first := fetchFirstDocumentCommentRevision(t, db, c.ID)
+			first := revisionID(t, db, firstRevision, c.ID)
 
 			edited := c
 			edited.Content = comment.Content{"text": "edited"}
 			edited.UpdatedAt = null.TimeFrom(c.CreatedAt.Add(time.Minute))
-			_, err := db.UpdateDocumentComment(t.Context(), edited)
+			err := db.UpdateDocumentComment(t.Context(), edited)
 			require.NoError(t, err)
 
 			edited.Resolved = true
 			edited.ResolvedAt = null.TimeFrom(c.CreatedAt.Add(2 * time.Minute))
-			_, err = db.UpdateDocumentCommentStatus(t.Context(), edited)
+
+			// the old schema cannot hold the entry a status change writes.
+			_, err = db.sql.Exec("UPDATE document_comments SET resolved = TRUE, resolved_at = $1 WHERE id = $2", edited.ResolvedAt, c.ID)
 			require.NoError(t, err)
 
-			var newest xid.ID
-			require.NoError(t, db.sql.Get(
-				&newest,
-				"SELECT id FROM document_comment_revisions WHERE fk_document_comment_id = $1 ORDER BY created_at DESC LIMIT 1",
-				c.ID,
-			))
+			newest := revisionID(t, db, newestRevision, c.ID)
 
 			return tcase{
 				Check: func(t *testing.T, db *DB) {
 					// the comment's branch is a fork, so its first entry is
 					// the fork.
-					entries := fetchStoredDocumentActivityEntries(t, db, c.OrganizationID, c.BranchID)
+					entries := fetchEntries(t, db, c.BranchID)
 					require.Len(t, entries, 3)
-					assert.Equal(t, activity.TypeCommentCreated, entries[1].Type)
-					assert.Equal(t, activity.NewTarget(activity.TargetKindCommentRevision, first.ID.String()), entries[1].Target)
-					assert.Equal(t, activity.TypeCommentResolved, entries[2].Type)
-					assert.Equal(t, activity.NewTarget(activity.TargetKindCommentRevision, newest.String()), entries[2].Target)
+					assert.Equal(t, "comment.created", entries[1].Type)
+					assert.Equal(t, first, entries[1].TargetID)
+					assert.Equal(t, "comment.resolved", entries[2].Type)
+					assert.Equal(t, newest, entries[2].TargetID)
 				},
 			}
 		},
@@ -911,7 +955,17 @@ func Test_backfillDocumentActivityEntries(t *testing.T) {
 			}
 		},
 		"Down removes every entry": func(t *testing.T, db *DB) tcase {
-			prepDocumentActivityEntries(t, db, 2, nil)
+			doc := prepDocuments(t, db, 1, nil)[0]
+
+			_, err := db.sql.Exec(`
+				INSERT INTO document_activity_entries
+				(id, fk_organization_id, fk_document_id, actor_kind, category, type, metadata, created_at, updated_at)
+				VALUES ($1, $2, $3, 'user', 'document', 'document.created', '{}', now(), now())`,
+				xid.New(),
+				doc.OrganizationID,
+				doc.ID,
+			)
+			require.NoError(t, err)
 
 			return tcase{
 				Down: true,
@@ -927,6 +981,11 @@ func Test_backfillDocumentActivityEntries(t *testing.T) {
 			t.Parallel()
 
 			db := prepTempDB(t)
+
+			// migration 031 changed the columns this one writes.
+			_, err := db.migrations.ApplyVersion(t.Context(), 31, false)
+			require.NoError(t, err)
+
 			c := cfn(t, db)
 
 			ctx, cancel := context.WithCancel(t.Context())
@@ -963,6 +1022,48 @@ func Test_backfillDocumentActivityEntries(t *testing.T) {
 			c.Check(t, db)
 		})
 	}
+}
+
+func Test_migrateDocumentActivityData(t *testing.T) {
+	db := prepTempDB(t)
+
+	doc := prepDocuments(t, db, 1, nil)[0]
+	version := prepHistoryEntries(t, db, doc, 1)[0]
+	c := prepDocumentComments(t, db, 1, func(_ int, c *comment.Comment) {
+		c.DocumentID = doc.ID
+		c.BranchID = doc.BranchID
+		c.OrganizationID = doc.OrganizationID
+	})[0]
+
+	// the old schema cannot hold a comment whose branch is gone.
+	orphan := prepDocumentComments(t, db, 1, nil)[0]
+	require.NoError(t, db.DeleteDocumentBranch(t.Context(), document.SystemActor(), document.Document{ID: orphan.DocumentID, BranchID: orphan.BranchID, OrganizationID: orphan.OrganizationID}))
+
+	_, err := db.migrations.DownTo(t.Context(), 30)
+	require.NoError(t, err)
+
+	_, err = db.sql.Exec(`
+		INSERT INTO document_activity_entries
+		(id, fk_organization_id, fk_document_id, actor_kind, category, type, metadata, created_at, updated_at)
+		VALUES ($1, $2, $3, 'user', 'document', 'document.created', '{}', now(), now())`,
+		xid.New(),
+		doc.OrganizationID,
+		doc.ID,
+	)
+	require.NoError(t, err)
+
+	_, err = db.migrations.Up(t.Context())
+	require.NoError(t, err)
+
+	assert.Empty(t, selectStoredEntries(t, db, doc.OrganizationID, sq.Eq{"fk_document_id": doc.ID}))
+	testutil.AssertFilterEqual(t, c, fetchStoredDocumentComment(t, db, c.ID))
+
+	var ids []xid.ID
+	require.NoError(t, db.sql.Select(&ids, "SELECT id FROM document_branch_history_entries WHERE fk_branch_id = $1", doc.BranchID))
+	assert.Contains(t, ids, version.ID)
+
+	require.NoError(t, db.sql.Select(&ids, "SELECT id FROM document_comments"))
+	assert.Equal(t, []xid.ID{c.ID}, ids)
 }
 
 // prepMemberRole stores a role on a member as it is, even one the
@@ -2006,4 +2107,17 @@ func allVersions(db *DB) []int64 {
 	}
 
 	return versions
+}
+
+func Test_agent_fetchStringMap(t *testing.T) {
+	db := prepTempDB(t)
+
+	// error
+	_, err := db.fetchStringMap(t.Context(), "SELECT nothing", nil)
+	require.Error(t, err)
+
+	// success
+	res, err := db.fetchStringMap(t.Context(), "SELECT 'a', 'A' UNION ALL SELECT 'b', NULL", nil)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]null.String{"a": null.StringFrom("A"), "b": {}}, res)
 }

@@ -9,7 +9,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/access/group"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
@@ -170,7 +170,7 @@ func (a *agent) FetchGroupGrantedDocumentIDs(ctx context.Context, id xid.ID, org
 // and appear once. A group that is the only admin or the only maintainer
 // of a document keeps at least one member. A replacement that drops a
 // member listed as a document's only maintainer fails.
-func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string, userIDs []string) error {
+func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, actor document.Actor, id xid.ID, organizationID string, userIDs []string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		if err := a.lockOrganization(ctx, tx, organizationID); err != nil {
 			return err
@@ -261,7 +261,7 @@ func (a *agent) ReplaceAccessGroupMembers(ctx context.Context, actor activity.Ac
 // DeleteAccessGroup deletes an access group, its memberships and its
 // grants. A group that is the only admin or the only maintainer of a
 // document is kept.
-func (a *agent) DeleteAccessGroup(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) error {
+func (a *agent) DeleteAccessGroup(ctx context.Context, actor document.Actor, id xid.ID, organizationID string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		if err := a.lockOrganization(ctx, tx, organizationID); err != nil {
 			return err
@@ -317,11 +317,15 @@ func (a *agent) checkAccessGroupExists(ctx context.Context, tx *sqlx.Tx, id xid.
 	var n int
 
 	err := sqlx.GetContext(ctx, tx, &n, q, args...)
-	if errors.Is(err, sql.ErrNoRows) {
-		return errutil.ErrNotFound
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return errutil.ErrNotFound
+		}
+
+		return err
 	}
 
-	return err
+	return nil
 }
 
 // checkGroupRemovable returns an error when an access group that keeps

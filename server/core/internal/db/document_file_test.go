@@ -297,7 +297,7 @@ func Test_agent_CheckDocumentFileReferenced(t *testing.T) {
 			// the edit replaced the text, but its revision keeps the file.
 			c.Content = comment.Content{"text": "edited"}
 			c.UpdatedAt = null.TimeFrom(c.CreatedAt.Add(time.Minute))
-			_, err := db.UpdateDocumentComment(t.Context(), c)
+			err := db.UpdateDocumentComment(t.Context(), c)
 			require.NoError(t, err)
 
 			return tcase{ID: "file-ref", DocumentID: c.DocumentID, Result: true}

@@ -120,6 +120,36 @@ func Test_State_Scan(t *testing.T) {
 	}
 }
 
+func Test_Settings_Equal(t *testing.T) {
+	cc := map[string]struct {
+		A      Settings
+		B      Settings
+		Result bool
+	}{
+		"Another key order and spacing": {
+			A:      Settings(`{"a":1,"b":[1,2]}`),
+			B:      Settings(`{"b": [1, 2], "a": 1}`),
+			Result: true,
+		},
+		"Another value": {
+			A: Settings(`{"a":1}`),
+			B: Settings(`{"a":2}`),
+		},
+		"Malformed settings": {
+			A: Settings(`{`),
+			B: Settings(`{`),
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.Result, c.A.Equal(c.B))
+		})
+	}
+}
+
 func Test_Settings_Scan(t *testing.T) {
 	t.Parallel()
 

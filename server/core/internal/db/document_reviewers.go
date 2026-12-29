@@ -2,10 +2,13 @@ package db
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/rs/xid"
 )
@@ -26,72 +29,91 @@ func (a *agent) FetchBranchReviewers(ctx context.Context, branchID xid.ID, organ
 	return reviewers, nil
 }
 
-// InsertBranchReviewer inserts a reviewer and reports whether it did. A
-// reviewer the branch already has is left as it is.
-func (a *agent) InsertBranchReviewer(ctx context.Context, reviewer document.BranchReviewer) (bool, error) {
+// RequestBranchReviewer asks a user to review the document's branch and
+// records it. An approval they already gave is taken back.
+func (a *agent) RequestBranchReviewer(ctx context.Context, actor document.Actor, doc document.Document, userID string) error {
+	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		if err := a.ensureBranchReviewer(ctx, tx, doc, userID); err != nil {
+			return err
+		}
+
+		reset, err := a.updateBranchApproval(ctx, tx, doc, userID, false)
+		if err != nil {
+			return err
+		}
+
+		return a.insertDocumentActivityEntries(
+			ctx,
+			tx,
+			activity.NewReviewerEntry(actor, activity.TypeReviewRequested, doc, userID, reset),
+		)
+	})
+}
+
+// ApproveBranch stores the actor's approval of the document's branch and
+// records it, making them a reviewer. A branch they already approve is left
+// as it is.
+func (a *agent) ApproveBranch(ctx context.Context, actor document.Actor, doc document.Document) error {
+	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		if err := a.ensureBranchReviewer(ctx, tx, doc, actor.UserID.String); err != nil {
+			return err
+		}
+
+		changed, err := a.updateBranchApproval(ctx, tx, doc, actor.UserID.String, true)
+		if err != nil || !changed {
+			return err
+		}
+
+		return a.insertDocumentActivityEntries(ctx, tx, activity.NewReviewEntry(actor, activity.TypeReviewApproved, doc))
+	})
+}
+
+// UnapproveBranch takes back the actor's approval of the document's branch
+// and records it. Without an approval nothing changes.
+func (a *agent) UnapproveBranch(ctx context.Context, actor document.Actor, doc document.Document) error {
+	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		changed, err := a.updateBranchApproval(ctx, tx, doc, actor.UserID.String, false)
+		if err != nil || !changed {
+			return err
+		}
+
+		return a.insertDocumentActivityEntries(ctx, tx, activity.NewReviewEntry(actor, activity.TypeReviewUnapproved, doc))
+	})
+}
+
+// ensureBranchReviewer makes the user a reviewer of the branch, with no
+// approval. A reviewer the branch already has is left as it is.
+func (a *agent) ensureBranchReviewer(ctx context.Context, tx *sqlx.Tx, doc document.Document, userID string) error {
 	q, args := a.builder.Insert("branch_reviewers").
 		SetMap(map[string]any{
-			"fk_branch_id":        reviewer.BranchID,
-			"fk_user_id":          reviewer.UserID,
-			"fk_organization_id":  reviewer.OrganizationID,
-			"currently_approved":  reviewer.CurrentlyApproved,
-			"previously_approved": reviewer.PreviouslyApproved,
+			"fk_branch_id":        doc.BranchID,
+			"fk_user_id":          userID,
+			"fk_organization_id":  doc.OrganizationID,
+			"currently_approved":  false,
+			"previously_approved": false,
 		}).
 		Suffix(`ON CONFLICT (fk_branch_id, fk_user_id) DO NOTHING`).
 		MustSql()
 
-	res, err := a.sql.ExecContext(ctx, q, args...)
-	if err != nil {
-		return false, err
-	}
+	_, err := tx.ExecContext(ctx, q, args...)
 
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, err
-	}
-
-	return n > 0, nil
+	return err
 }
 
-// UpdateBranchReviewer stores the reviewer's approval and reports whether
+// updateBranchApproval stores the reviewer's approval and reports whether
 // it changed. A row that already holds it is left as it is, so of two
 // concurrent approvals only one changes it.
-func (a *agent) UpdateBranchReviewer(ctx context.Context, reviewer document.BranchReviewer) (bool, error) {
+func (a *agent) updateBranchApproval(ctx context.Context, tx *sqlx.Tx, doc document.Document, userID string, approved bool) (bool, error) {
 	q, args := a.builder.Update("branch_reviewers").
-		SetMap(map[string]any{
-			"currently_approved": reviewer.CurrentlyApproved,
-		}).
+		Set("currently_approved", approved).
 		Where(sq.Eq{
-			"fk_branch_id":       reviewer.BranchID,
-			"fk_user_id":         reviewer.UserID,
-			"fk_organization_id": reviewer.OrganizationID,
-			"currently_approved": !reviewer.CurrentlyApproved,
-		}).MustSql()
-
-	res, err := a.sql.ExecContext(ctx, q, args...)
-	if err != nil {
-		return false, err
-	}
-
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, err
-	}
-
-	return n > 0, nil
-}
-
-// DeleteBranchReviewer removes a reviewer from a branch and reports whether
-// the user was one.
-func (a *agent) DeleteBranchReviewer(ctx context.Context, branchID xid.ID, userID, organizationID string) (bool, error) {
-	q, args := a.builder.Delete("branch_reviewers").
-		Where(sq.Eq{
-			"fk_branch_id":       branchID,
+			"fk_branch_id":       doc.BranchID,
 			"fk_user_id":         userID,
-			"fk_organization_id": organizationID,
+			"fk_organization_id": doc.OrganizationID,
+			"currently_approved": !approved,
 		}).MustSql()
 
-	res, err := a.sql.ExecContext(ctx, q, args...)
+	res, err := tx.ExecContext(ctx, q, args...)
 	if err != nil {
 		return false, err
 	}
@@ -104,11 +126,43 @@ func (a *agent) DeleteBranchReviewer(ctx context.Context, branchID xid.ID, userI
 	return n > 0, nil
 }
 
-// PromoteBranchApprovals promotes reviewer approvals from one branch to another.
+// DeleteBranchReviewer removes a reviewer from the document's branch and
+// records it. A user who is no reviewer changes nothing.
+func (a *agent) DeleteBranchReviewer(ctx context.Context, actor document.Actor, doc document.Document, userID string) error {
+	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		q, args := a.builder.Delete("branch_reviewers").
+			Where(sq.Eq{
+				"fk_branch_id":       doc.BranchID,
+				"fk_user_id":         userID,
+				"fk_organization_id": doc.OrganizationID,
+			}).
+			Suffix("RETURNING currently_approved").
+			MustSql()
+
+		var approved bool
+
+		err := sqlx.GetContext(ctx, tx, &approved, q, args...)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+
+			return err
+		}
+
+		return a.insertDocumentActivityEntries(
+			ctx,
+			tx,
+			activity.NewReviewerEntry(actor, activity.TypeReviewWithdrawn, doc, userID, approved),
+		)
+	})
+}
+
+// promoteBranchApprovals promotes reviewer approvals from one branch to another.
 // It copies reviewers from fromBranchID into toBranchID, moving current approvals
 // to previously_approved and resetting currently_approved. The fromBranch reviewers
 // are cleared afterwards.
-func (a *agent) PromoteBranchApprovals(ctx context.Context, fromBranchID, toBranchID xid.ID, organizationID string) error {
+func (a *agent) promoteBranchApprovals(ctx context.Context, fromBranchID, toBranchID xid.ID, organizationID string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		// Delete reviewers on the target branch who have never approved on either pass.
 		q1, args1 := a.builder.Delete("branch_reviewers").

@@ -136,6 +136,8 @@ func Test_Manager_check(t *testing.T) {
 		DiffDeletionContext: null.ValueFrom(json.RawMessage(`{"textAnchors":[{"nodeUid":"p1"}]}`)),
 	}
 
+	orphan := comment.Comment{ID: xid.New(), DocumentID: documentID, BranchID: xid.New()}
+
 	at := func(c comment.Comment, detachedAt null.Time) comment.Comment {
 		c.DetachedAt = detachedAt
 
@@ -179,8 +181,16 @@ func Test_Manager_check(t *testing.T) {
 			FetchDocumentBranchUnsafeFunc: func(_ context.Context, _, branchID xid.ID) (*document.Document, error) {
 				return &document.Document{BranchID: branchID, Content: contents[branchID]}, nil
 			},
+		}
+	}
+
+	stubTx := func(updateErr error) *TxMock {
+		return &TxMock{
 			UpdateDocumentCommentDetachedAtFunc: func(context.Context, comment.Comment) (bool, error) {
-				return true, nil
+				return true, updateErr
+			},
+			FetchDocumentCommentFunc: func(context.Context, xid.ID, xid.ID, string) (*comment.Comment, error) {
+				return &comment.Comment{}, nil
 			},
 		}
 	}
@@ -193,6 +203,15 @@ func Test_Manager_check(t *testing.T) {
 
 	cc := map[string]struct {
 		DB *DBMock
+
+		// UpdateErr fails the write of a detached or attached comment.
+		UpdateErr error
+
+		// Anchors are the comments whose anchor was written.
+		Anchors []xid.ID
+
+		// Deleted are the branches whose comments were deleted.
+		Deleted []xid.ID
 
 		// Stored are the comments written, and Announced the ones the
 		// callback received.
@@ -219,17 +238,23 @@ func Test_Manager_check(t *testing.T) {
 			}(),
 			Err: assert.AnError,
 		},
-		"Error returned by Manager.store": {
+		"Error returned by Manager.storeAnchor": {
 			DB: func() *DBMock {
-				db := stubDB(detached)
-				db.UpdateDocumentCommentDetachedAtFunc = func(context.Context, comment.Comment) (bool, error) {
-					return false, assert.AnError
+				db := stubDB(attached)
+				db.UpdateDocumentCommentAnchorFunc = func(context.Context, comment.Comment) error {
+					return assert.AnError
 				}
 
 				return db
 			}(),
-			Stored: []change{{ID: detached.ID, Detached: true}},
-			Err:    assert.AnError,
+			Anchors: []xid.ID{attached.ID},
+			Err:     assert.AnError,
+		},
+		"Error returned by Manager.storeAttached": {
+			DB:        stubDB(detached),
+			UpdateErr: assert.AnError,
+			Stored:    []change{{ID: detached.ID, Detached: true}},
+			Err:       assert.AnError,
 		},
 		// without open comments the branches are not even read.
 		"No open comments": {
@@ -243,10 +268,12 @@ func Test_Manager_check(t *testing.T) {
 			}(),
 		},
 		"Nothing changed": {
-			DB: stubDB(attached, at(detached, first), deletedText),
+			DB:      stubDB(attached, at(detached, first), deletedText),
+			Anchors: []xid.ID{attached.ID},
 		},
 		"Comments detached on several branches": {
 			DB:        stubDB(detached, attached, onMain),
+			Anchors:   []xid.ID{attached.ID},
 			Stored:    []change{{ID: detached.ID, Detached: true}, {ID: onMain.ID, Detached: true}},
 			Announced: []change{{ID: detached.ID, Detached: true}, {ID: onMain.ID, Detached: true}},
 		},
@@ -260,6 +287,7 @@ func Test_Manager_check(t *testing.T) {
 		},
 		"Comments attached again": {
 			DB:        stubDB(at(attached, first), at(deletedText, first)),
+			Anchors:   []xid.ID{attached.ID},
 			Stored:    []change{{ID: attached.ID}, {ID: deletedText.ID}},
 			Announced: []change{{ID: attached.ID}, {ID: deletedText.ID}},
 		},
@@ -276,8 +304,21 @@ func Test_Manager_check(t *testing.T) {
 
 				return db
 			}(),
+			Deleted:   []xid.ID{draftID},
 			Stored:    []change{{ID: onMain.ID, Detached: true}},
 			Announced: []change{{ID: onMain.ID, Detached: true}},
+		},
+		"Error returned by DB.DeleteDocumentCommentsByBranchID": {
+			DB: func() *DBMock {
+				db := stubDB(orphan)
+				db.DeleteDocumentCommentsByBranchIDFunc = func(context.Context, xid.ID, string) (int, error) {
+					return 0, assert.AnError
+				}
+
+				return db
+			}(),
+			Deleted: []xid.ID{orphan.BranchID},
+			Err:     assert.AnError,
 		},
 		"Malformed comment does not stop the check": {
 			DB:        stubDB(malformed, detached),
@@ -291,6 +332,9 @@ func Test_Manager_check(t *testing.T) {
 			t.Parallel()
 
 			var announced []change
+
+			tx := stubTx(c.UpdateErr)
+			c.DB.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](tx, nil)
 
 			man := &Manager{
 				log: slog.New(slog.DiscardHandler),
@@ -308,7 +352,7 @@ func Test_Manager_check(t *testing.T) {
 			require.Len(t, ff, 1)
 			assert.Equal(t, documentID, ff[0].DocumentID)
 
-			writes := c.DB.UpdateDocumentCommentDetachedAtCalls()
+			writes := tx.UpdateDocumentCommentDetachedAtCalls()
 			stored := make([]change, 0, len(writes))
 
 			for _, f := range writes {
@@ -320,6 +364,20 @@ func Test_Manager_check(t *testing.T) {
 			}
 
 			assert.ElementsMatch(t, c.Stored, stored)
+
+			dd := c.DB.DeleteDocumentCommentsByBranchIDCalls()
+			require.Len(t, dd, len(c.Deleted))
+
+			for i, id := range c.Deleted {
+				assert.Equal(t, id, dd[i].BranchID)
+			}
+
+			calls := c.DB.UpdateDocumentCommentAnchorCalls()
+			require.Len(t, calls, len(c.Anchors))
+
+			for i, id := range c.Anchors {
+				assert.Equal(t, id, calls[i].C.ID)
+			}
 		})
 	}
 }
@@ -443,54 +501,138 @@ func Test_Manager_fetchContents(t *testing.T) {
 	}
 }
 
-func Test_Manager_store(t *testing.T) {
+func Test_Manager_storeAnchor(t *testing.T) {
+	t.Parallel()
+
+	id := xid.New()
+	content := document.RootBlock{Content: []document.Block{{
+		Type:    document.BlockNodeParagraph,
+		Attrs:   document.Attributes{document.AttrCommentID: id.String()},
+		Content: []document.Block{{Type: document.BlockNodeText, Text: "new"}},
+	}}}
+
+	anchor := null.ValueFrom(comment.Anchor{
+		Text:      "new",
+		BlockType: null.ValueFrom(document.BlockNodeParagraph),
+	})
+
+	cc := map[string]struct {
+		Comment comment.Comment
+		DBErr   error
+		Stored  int
+		Err     error
+	}{
+		"Error returned by DB.UpdateDocumentCommentAnchor": {
+			Comment: comment.Comment{ID: id},
+			DBErr:   assert.AnError,
+			Stored:  1,
+			Err:     assert.AnError,
+		},
+		"No place in the content": {
+			Comment: comment.Comment{ID: xid.New()},
+		},
+		"Same anchor": {
+			Comment: comment.Comment{ID: id, Anchor: anchor},
+		},
+		"New anchor": {
+			Comment: comment.Comment{ID: id, Anchor: null.ValueFrom(comment.Anchor{Text: "old"})},
+			Stored:  1,
+		},
+	}
+
+	for cn, c := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			db := &DBMock{
+				UpdateDocumentCommentAnchorFunc: func(context.Context, comment.Comment) error { return c.DBErr },
+			}
+
+			err := (&Manager{db: db}).storeAnchor(t.Context(), c.Comment, content)
+			testutil.AssertEqualError(t, c.Err, err)
+
+			ff := db.UpdateDocumentCommentAnchorCalls()
+			require.Len(t, ff, c.Stored)
+
+			for _, f := range ff {
+				assert.Equal(t, c.Comment.ID, f.C.ID)
+				assert.Equal(t, anchor, f.C.Anchor)
+			}
+		})
+	}
+}
+
+func Test_Manager_storeAttached(t *testing.T) {
 	t.Parallel()
 
 	first := null.TimeFrom(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 
-	stubDB := func(changed bool, err error) *DBMock {
-		return &DBMock{
-			UpdateDocumentCommentDetachedAtFunc: func(context.Context, comment.Comment) (bool, error) {
-				return changed, err
-			},
-		}
-	}
-
 	cc := map[string]struct {
-		DB         *DBMock
 		DetachedAt null.Time
 		Attached   bool
-		Stored     int
-		Announced  int
-		Err        error
+		// Unchanged makes the write find a comment resolved meanwhile.
+		Unchanged bool
+		BeginErr  error
+		UpdateErr error
+		FetchErr  error
+		CommitErr error
+		Begins    int
+		Stored    int
+		Fetches   int
+		Commits   int
+		Announced int
+		Err       error
 	}{
-		"Error returned by DB.UpdateDocumentCommentDetachedAt": {
-			DB:     stubDB(false, assert.AnError),
-			Stored: 1,
-			Err:    assert.AnError,
+		"Error returned by DB.BeginTx": {
+			BeginErr: assert.AnError,
+			Begins:   1,
+			Err:      assert.AnError,
+		},
+		"Error returned by Tx.UpdateDocumentCommentDetachedAt": {
+			UpdateErr: assert.AnError,
+			Begins:    1,
+			Stored:    1,
+			Err:       assert.AnError,
+		},
+		"Error returned by recordDetached": {
+			FetchErr: assert.AnError,
+			Begins:   1,
+			Stored:   1,
+			Fetches:  1,
+			Err:      assert.AnError,
+		},
+		"Error returned by Tx.Commit": {
+			CommitErr: assert.AnError,
+			Begins:    1,
+			Stored:    1,
+			Fetches:   1,
+			Commits:   1,
+			Err:       assert.AnError,
 		},
 		"Still attached": {
-			DB:       stubDB(true, nil),
 			Attached: true,
 		},
 		"Still detached": {
-			DB:         stubDB(true, nil),
 			DetachedAt: first,
 		},
 		"Comment resolved meanwhile is not announced": {
-			DB:     stubDB(false, nil),
-			Stored: 1,
+			Unchanged: true,
+			Begins:    1,
+			Stored:    1,
 		},
 		"Detached": {
-			DB:        stubDB(true, nil),
+			Begins:    1,
 			Stored:    1,
+			Fetches:   1,
+			Commits:   1,
 			Announced: 1,
 		},
 		"Attached again": {
-			DB:         stubDB(true, nil),
 			DetachedAt: first,
 			Attached:   true,
+			Begins:     1,
 			Stored:     1,
+			Commits:    1,
 			Announced:  1,
 		},
 	}
@@ -499,21 +641,39 @@ func Test_Manager_store(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
+			tx := &TxMock{
+				UpdateDocumentCommentDetachedAtFunc: func(context.Context, comment.Comment) (bool, error) {
+					return !c.Unchanged, c.UpdateErr
+				},
+				FetchDocumentCommentFunc: func(context.Context, xid.ID, xid.ID, string) (*comment.Comment, error) {
+					return &comment.Comment{}, c.FetchErr
+				},
+				CommitFunc: func() error { return c.CommitErr },
+			}
+			db := &DBMock{BeginTxFunc: testutil.StubBeginTx[sqlutil.Tx](tx, c.BeginErr)}
+
 			var announced []comment.Comment
 
 			man := &Manager{
-				db: c.DB,
+				db: db,
 				changeCallback: func(cmt comment.Comment) {
+					// the change is stored before anyone hears of it.
+					assert.Len(t, tx.CommitCalls(), 1)
+
 					announced = append(announced, cmt)
 				},
 			}
 
 			cmt := comment.Comment{ID: xid.New(), DetachedAt: c.DetachedAt}
 
-			err := man.store(t.Context(), cmt, c.Attached)
+			err := man.storeAttached(t.Context(), cmt, c.Attached)
 			testutil.AssertEqualError(t, c.Err, err)
 
-			ff := c.DB.UpdateDocumentCommentDetachedAtCalls()
+			assert.Len(t, db.BeginTxCalls(), c.Begins)
+			assert.Len(t, tx.FetchDocumentCommentCalls(), c.Fetches)
+			assert.Len(t, tx.CommitCalls(), c.Commits)
+
+			ff := tx.UpdateDocumentCommentDetachedAtCalls()
 			require.Len(t, ff, c.Stored)
 			require.Len(t, announced, c.Announced)
 
@@ -528,6 +688,76 @@ func Test_Manager_store(t *testing.T) {
 
 			for _, a := range announced {
 				assert.Equal(t, ff[0].C, a)
+			}
+		})
+	}
+}
+
+func Test_recordDetached(t *testing.T) {
+	t.Parallel()
+
+	c := comment.Comment{ID: xid.New(), DocumentID: xid.New(), OrganizationID: "org-1"}
+	lost := c
+	lost.LostEdit = null.ValueFrom(comment.LostEdit{
+		EditID:  null.ValueFrom(xid.New()),
+		Editors: []document.Actor{document.UserActor("u1"), document.UserActor("u2")},
+		At:      time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+	})
+
+	cc := map[string]struct {
+		Stored    comment.Comment
+		FetchErr  error
+		InsertErr error
+		Inserts   int
+		Err       error
+	}{
+		"Error returned by Tx.FetchDocumentComment": {
+			FetchErr: assert.AnError,
+			Err:      assert.AnError,
+		},
+		"Error returned by Tx.RecordDocumentCommentDetached": {
+			Stored:    lost,
+			InsertErr: assert.AnError,
+			Inserts:   1,
+			Err:       assert.AnError,
+		},
+		"No known edit": {
+			Stored: c,
+		},
+		"Known edit": {
+			Stored:  lost,
+			Inserts: 1,
+		},
+	}
+
+	for cn, cs := range cc {
+		t.Run(cn, func(t *testing.T) {
+			t.Parallel()
+
+			tx := &TxMock{
+				FetchDocumentCommentFunc: func(context.Context, xid.ID, xid.ID, string) (*comment.Comment, error) {
+					return &cs.Stored, cs.FetchErr
+				},
+				RecordDocumentCommentDetachedFunc: func(context.Context, comment.Comment, comment.LostEdit) error {
+					return cs.InsertErr
+				},
+			}
+
+			err := recordDetached(t.Context(), tx, c)
+			testutil.AssertEqualError(t, cs.Err, err)
+
+			ff := tx.FetchDocumentCommentCalls()
+			require.Len(t, ff, 1)
+			assert.Equal(t, c.ID, ff[0].ID)
+			assert.Equal(t, c.DocumentID, ff[0].DocumentID)
+			assert.Equal(t, c.OrganizationID, ff[0].OrganizationID)
+
+			ee := tx.RecordDocumentCommentDetachedCalls()
+			require.Len(t, ee, cs.Inserts)
+
+			for _, e := range ee {
+				assert.Equal(t, lost, e.C)
+				assert.Equal(t, lost.LostEdit.V, e.Le)
 			}
 		})
 	}

@@ -1121,7 +1121,7 @@ func Test_agent_DeleteTag(t *testing.T) {
 func Test_agent_AssignBranchTag(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
-		Actor            activity.Actor
+		Actor            document.Actor
 		Document         document.Document
 		TagID            xid.ID
 		Result           []xid.ID
@@ -1152,7 +1152,7 @@ func Test_agent_AssignBranchTag(t *testing.T) {
 			})[0]
 
 			return tcase{
-				Actor:    activity.Actor{Kind: activity.ActorKindSystem},
+				Actor:    document.Actor{Kind: document.ActorKindSystem},
 				Document: *doc,
 				TagID:    tg.ID,
 				Result:   []xid.ID{tg.ID},
@@ -1176,7 +1176,7 @@ func Test_agent_AssignBranchTag(t *testing.T) {
 			})[0]
 
 			return tcase{
-				Actor:    activity.UserActor("unknown"),
+				Actor:    document.UserActor("unknown"),
 				Document: *doc,
 				TagID:    tg.ID,
 				Result:   []xid.ID{},
@@ -1231,13 +1231,13 @@ func Test_agent_AssignBranchTag(t *testing.T) {
 			})[0]
 
 			return tcase{
-				Actor:    activity.Actor{Kind: activity.ActorKindSystem},
+				Actor:    document.Actor{Kind: document.ActorKindSystem},
 				Document: *doc,
 				TagID:    tg.ID,
 				Result:   []xid.ID{tg.ID},
 				Recorded: true,
 				Check: func(t *testing.T, db *DB) {
-					require.NoError(t, db.DeleteDocumentBranchByID(t.Context(), doc.BranchID, doc.OrganizationID))
+					require.NoError(t, db.DeleteDocumentBranch(t.Context(), document.SystemActor(), *doc))
 
 					assert.Empty(t, branchTagIDs(t, db, doc.BranchID))
 					assert.Equal(t, []xid.ID{tg.ID}, tagOrder(t, db, tg.OrganizationID))
@@ -1251,7 +1251,7 @@ func Test_agent_AssignBranchTag(t *testing.T) {
 			})[0]
 
 			return tcase{
-				Actor:    activity.Actor{Kind: activity.ActorKindSystem},
+				Actor:    document.Actor{Kind: document.ActorKindSystem},
 				Document: *doc,
 				TagID:    tg.ID,
 				Result:   []xid.ID{tg.ID},
@@ -1292,8 +1292,11 @@ func Test_agent_AssignBranchTag(t *testing.T) {
 				require.Len(t, entries, 1)
 				assert.Equal(t, c.Actor, entries[0].Actor)
 				assert.Equal(t, activity.TypeTagAssigned, entries[0].Type)
-				assert.Equal(t, activity.NewTarget(activity.TargetKindTag, c.TagID.String()), entries[0].Target)
-				assert.NotEmpty(t, entries[0].Metadata[activity.MetaKeyTagName])
+
+				tc, ok := entries[0].Data.(*activity.TagChange)
+				require.True(t, ok)
+				assert.Equal(t, c.TagID, tc.Tag.ID)
+				assert.NotEmpty(t, tc.Tag.Name)
 			}
 
 			if c.Check != nil {
@@ -1306,7 +1309,7 @@ func Test_agent_AssignBranchTag(t *testing.T) {
 func Test_agent_UnassignBranchTag(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
-		Actor            activity.Actor
+		Actor            document.Actor
 		Document         document.Document
 		TagID            xid.ID
 		Result           []xid.ID
@@ -1334,7 +1337,7 @@ func Test_agent_UnassignBranchTag(t *testing.T) {
 			prepBranchTags(t, db, doc.OrganizationID, doc.BranchID, tags[1].ID)
 
 			return tcase{
-				Actor:    activity.Actor{Kind: activity.ActorKindSystem},
+				Actor:    document.Actor{Kind: document.ActorKindSystem},
 				Document: *doc,
 				TagID:    tags[0].ID,
 				Result:   []xid.ID{tags[1].ID},
@@ -1346,7 +1349,7 @@ func Test_agent_UnassignBranchTag(t *testing.T) {
 			doc := prepTaggedDocument(t, db, tg)
 
 			return tcase{
-				Actor:    activity.UserActor("unknown"),
+				Actor:    document.UserActor("unknown"),
 				Document: *doc,
 				TagID:    tg.ID,
 				Result:   []xid.ID{tg.ID},
@@ -1414,8 +1417,11 @@ func Test_agent_UnassignBranchTag(t *testing.T) {
 				require.Len(t, entries, 1)
 				assert.Equal(t, c.Actor, entries[0].Actor)
 				assert.Equal(t, activity.TypeTagUnassigned, entries[0].Type)
-				assert.Equal(t, activity.NewTarget(activity.TargetKindTag, c.TagID.String()), entries[0].Target)
-				assert.NotEmpty(t, entries[0].Metadata[activity.MetaKeyTagName])
+
+				tc, ok := entries[0].Data.(*activity.TagChange)
+				require.True(t, ok)
+				assert.Equal(t, c.TagID, tc.Tag.ID)
+				assert.NotEmpty(t, tc.Tag.Name)
 			}
 		})
 	}
@@ -1531,7 +1537,7 @@ func Test_agent_CopyBranchTags(t *testing.T) {
 	}
 }
 
-func Test_agent_ReplaceBranchTags(t *testing.T) {
+func Test_agent_replaceBranchTags(t *testing.T) {
 	type tcase struct {
 		CancelledContext bool
 		OrganizationID   string
@@ -1599,7 +1605,7 @@ func Test_agent_ReplaceBranchTags(t *testing.T) {
 				cancel()
 			}
 
-			err := db.ReplaceBranchTags(ctx, c.OrganizationID, c.FromBranchID, c.ToBranchID)
+			err := db.replaceBranchTags(ctx, c.OrganizationID, c.FromBranchID, c.ToBranchID)
 			testutil.RequireEqualError(t, c.Err, err)
 
 			assert.Equal(t, c.Result, branchTagIDs(t, db, c.ToBranchID))

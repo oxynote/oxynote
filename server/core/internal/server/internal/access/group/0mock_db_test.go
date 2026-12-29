@@ -8,7 +8,7 @@ import (
 	"sync"
 
 	groupCore "github.com/oxynote/oxynote/server/core/internal/access/group"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/rs/xid"
 )
 
@@ -22,7 +22,7 @@ var _ DB = &DBMock{}
 //
 //		// make and configure a mocked DB
 //		mockedDB := &DBMock{
-//			DeleteAccessGroupFunc: func(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) error {
+//			DeleteAccessGroupFunc: func(ctx context.Context, actor document.Actor, id xid.ID, organizationID string) error {
 //				panic("mock out the DeleteAccessGroup method")
 //			},
 //			FetchAccessGroupFunc: func(ctx context.Context, id xid.ID, organizationID string) (*groupCore.Group, error) {
@@ -37,7 +37,7 @@ var _ DB = &DBMock{}
 //			InsertAccessGroupFunc: func(ctx context.Context, g groupCore.Group) error {
 //				panic("mock out the InsertAccessGroup method")
 //			},
-//			ReplaceAccessGroupMembersFunc: func(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string, userIDs []string) error {
+//			ReplaceAccessGroupMembersFunc: func(ctx context.Context, actor document.Actor, id xid.ID, organizationID string, userIDs []string) error {
 //				panic("mock out the ReplaceAccessGroupMembers method")
 //			},
 //			UpdateAccessGroupFunc: func(ctx context.Context, g groupCore.Group) error {
@@ -54,7 +54,7 @@ var _ DB = &DBMock{}
 //	}
 type DBMock struct {
 	// DeleteAccessGroupFunc mocks the DeleteAccessGroup method.
-	DeleteAccessGroupFunc func(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) error
+	DeleteAccessGroupFunc func(ctx context.Context, actor document.Actor, id xid.ID, organizationID string) error
 
 	// FetchAccessGroupFunc mocks the FetchAccessGroup method.
 	FetchAccessGroupFunc func(ctx context.Context, id xid.ID, organizationID string) (*groupCore.Group, error)
@@ -69,7 +69,7 @@ type DBMock struct {
 	InsertAccessGroupFunc func(ctx context.Context, g groupCore.Group) error
 
 	// ReplaceAccessGroupMembersFunc mocks the ReplaceAccessGroupMembers method.
-	ReplaceAccessGroupMembersFunc func(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string, userIDs []string) error
+	ReplaceAccessGroupMembersFunc func(ctx context.Context, actor document.Actor, id xid.ID, organizationID string, userIDs []string) error
 
 	// UpdateAccessGroupFunc mocks the UpdateAccessGroup method.
 	UpdateAccessGroupFunc func(ctx context.Context, g groupCore.Group) error
@@ -84,7 +84,7 @@ type DBMock struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor document.Actor
 			// ID is the id argument value.
 			ID xid.ID
 			// OrganizationID is the organizationID argument value.
@@ -127,7 +127,7 @@ type DBMock struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor document.Actor
 			// ID is the id argument value.
 			ID xid.ID
 			// OrganizationID is the organizationID argument value.
@@ -165,10 +165,10 @@ type DBMock struct {
 }
 
 // DeleteAccessGroup calls DeleteAccessGroupFunc.
-func (mock *DBMock) DeleteAccessGroup(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) error {
+func (mock *DBMock) DeleteAccessGroup(ctx context.Context, actor document.Actor, id xid.ID, organizationID string) error {
 	callInfo := struct {
 		Ctx            context.Context
-		Actor          activity.Actor
+		Actor          document.Actor
 		ID             xid.ID
 		OrganizationID string
 	}{
@@ -195,13 +195,13 @@ func (mock *DBMock) DeleteAccessGroup(ctx context.Context, actor activity.Actor,
 //	len(mockedDB.DeleteAccessGroupCalls())
 func (mock *DBMock) DeleteAccessGroupCalls() []struct {
 	Ctx            context.Context
-	Actor          activity.Actor
+	Actor          document.Actor
 	ID             xid.ID
 	OrganizationID string
 } {
 	var calls []struct {
 		Ctx            context.Context
-		Actor          activity.Actor
+		Actor          document.Actor
 		ID             xid.ID
 		OrganizationID string
 	}
@@ -379,10 +379,10 @@ func (mock *DBMock) InsertAccessGroupCalls() []struct {
 }
 
 // ReplaceAccessGroupMembers calls ReplaceAccessGroupMembersFunc.
-func (mock *DBMock) ReplaceAccessGroupMembers(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string, userIDs []string) error {
+func (mock *DBMock) ReplaceAccessGroupMembers(ctx context.Context, actor document.Actor, id xid.ID, organizationID string, userIDs []string) error {
 	callInfo := struct {
 		Ctx            context.Context
-		Actor          activity.Actor
+		Actor          document.Actor
 		ID             xid.ID
 		OrganizationID string
 		UserIDs        []string
@@ -411,14 +411,14 @@ func (mock *DBMock) ReplaceAccessGroupMembers(ctx context.Context, actor activit
 //	len(mockedDB.ReplaceAccessGroupMembersCalls())
 func (mock *DBMock) ReplaceAccessGroupMembersCalls() []struct {
 	Ctx            context.Context
-	Actor          activity.Actor
+	Actor          document.Actor
 	ID             xid.ID
 	OrganizationID string
 	UserIDs        []string
 } {
 	var calls []struct {
 		Ctx            context.Context
-		Actor          activity.Actor
+		Actor          document.Actor
 		ID             xid.ID
 		OrganizationID string
 		UserIDs        []string

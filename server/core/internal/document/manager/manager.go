@@ -9,9 +9,7 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/file"
-	hookMan "github.com/oxynote/oxynote/server/core/internal/document/hook/manager"
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/logutil"
@@ -86,7 +84,7 @@ func (m *Manager) BindAccessChange(fn func(ctx context.Context, organizationID s
 }
 
 // CreateDocument stores a new document first among its siblings.
-func (m *Manager) CreateDocument(ctx context.Context, actor activity.Actor, doc document.Document) error {
+func (m *Manager) CreateDocument(ctx context.Context, actor document.Actor, doc document.Document) error {
 	tx, err := sqlutil.BeginTx[Tx](ctx, m.db)
 	if err != nil {
 		return err
@@ -117,7 +115,7 @@ func (m *Manager) CreateDocument(ctx context.Context, actor activity.Actor, doc 
 
 // DuplicateDocument stores a copy of a document's default branch, with its
 // rules, tags, hooks and files, first among its siblings.
-func (m *Manager) DuplicateDocument(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) (document.Document, error) {
+func (m *Manager) DuplicateDocument(ctx context.Context, actor document.Actor, id xid.ID, organizationID string) (document.Document, error) {
 	source, err := m.db.FetchDocument(ctx, id, organizationID, document.DefaultBranch)
 	if err != nil {
 		return document.Document{}, err
@@ -167,22 +165,22 @@ func (m *Manager) DuplicateDocument(ctx context.Context, actor activity.Actor, i
 func (m *Manager) insertDuplicate(
 	ctx context.Context,
 	tx Tx,
-	actor activity.Actor,
+	actor document.Actor,
 	source document.Document,
 	doc document.Document,
 	newBlockIDs map[string]string,
 ) error {
-	if err := tx.InsertDocument(ctx, doc); err != nil {
+	if err := tx.InsertDuplicatedDocument(ctx, actor, doc, source.ID); err != nil {
 		return err
 	}
 
 	// the hooks go in before the history entry, so it lists them.
-	err := hookMan.CopyHooks(ctx, tx, source.BranchID, doc.BranchID, doc.ID, doc.OrganizationID, newBlockIDs)
+	err := tx.CopyDocumentHooks(ctx, source.BranchID, doc.BranchID, doc.ID, doc.OrganizationID, newBlockIDs)
 	if err != nil {
 		return err
 	}
 
-	if err = recordDocument(ctx, tx, m.searchQueue, doc, activity.NewDocumentDuplicated(actor, doc, source.ID)); err != nil {
+	if err = recordDocument(ctx, tx, m.searchQueue, actor, doc); err != nil {
 		return err
 	}
 
@@ -264,7 +262,7 @@ func (m *Manager) copyFiles(ctx context.Context, files map[string]string, source
 // parent and keeps its place under the same one.
 func (m *Manager) MoveDocument(
 	ctx context.Context,
-	actor activity.Actor,
+	actor document.Actor,
 	doc document.Document,
 	parentID null.Value[xid.ID],
 	sortIndex null.Value[int],
@@ -337,7 +335,7 @@ func sortDocument(ctx context.Context, tx Tx, userID string, doc document.Docume
 
 // DeleteDocument removes a document with everything below it. The hook
 // manager later tears down what their hooks hold.
-func (m *Manager) DeleteDocument(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) error {
+func (m *Manager) DeleteDocument(ctx context.Context, actor document.Actor, id xid.ID, organizationID string) error {
 	tx, err := sqlutil.BeginTx[Tx](ctx, m.db)
 	if err != nil {
 		return err
@@ -373,12 +371,12 @@ func (m *Manager) DeleteDocument(ctx context.Context, actor activity.Actor, id x
 // InsertDocument writes a new document last among its siblings, in the
 // caller's transaction. A top-level document gets its creator's rules, and
 // a nested one inherits.
-func InsertDocument(ctx context.Context, tx InsertTx, queue SearchQueue, actor activity.Actor, doc document.Document) error {
-	if err := tx.InsertDocument(ctx, doc); err != nil {
+func InsertDocument(ctx context.Context, tx InsertTx, queue SearchQueue, actor document.Actor, doc document.Document) error {
+	if err := tx.InsertDocument(ctx, actor, doc); err != nil {
 		return err
 	}
 
-	if err := recordDocument(ctx, tx, queue, doc, activity.NewDocumentCreated(actor, doc)); err != nil {
+	if err := recordDocument(ctx, tx, queue, actor, doc); err != nil {
 		return err
 	}
 
@@ -386,18 +384,14 @@ func InsertDocument(ctx context.Context, tx InsertTx, queue SearchQueue, actor a
 		return nil
 	}
 
-	return tx.ReplaceDocumentRules(ctx, actor, access.CreatorRules(doc.ID, actor.UserID.String), doc.OrganizationID)
+	return tx.CreateDocumentRules(ctx, access.CreatorRules(doc.ID, actor.UserID.String), doc.OrganizationID)
 }
 
-// recordDocument writes a new document's first history entry, its activity
-// entry and its search job.
-func recordDocument(ctx context.Context, tx InsertTx, queue SearchQueue, doc document.Document, entry activity.Entry) error {
-	_, err := tx.RecordDocumentBranchHistoryEntry(ctx, doc.BranchID, doc.OrganizationID, entry.Actor.UserID, true)
+// recordDocument writes a new document's first history entry and its search
+// job.
+func recordDocument(ctx context.Context, tx InsertTx, queue SearchQueue, actor document.Actor, doc document.Document) error {
+	_, err := tx.RecordDocumentBranchHistoryEntry(ctx, doc.BranchID, doc.OrganizationID, actor.UserID, true)
 	if err != nil {
-		return err
-	}
-
-	if err = tx.InsertDocumentActivityEntries(ctx, entry); err != nil {
 		return err
 	}
 
@@ -461,9 +455,21 @@ type DB interface {
 type Tx interface {
 	access.Tx
 	InsertTx
-	hookMan.CopyTx
 	TagTx
 	TreeTx
+
+	// InsertDuplicatedDocument should insert a document copied from the
+	// source one and record it.
+	InsertDuplicatedDocument(ctx context.Context, actor document.Actor, doc document.Document, sourceID xid.ID) error
+
+	// CopyDocumentHooks should copy a branch's hooks to another branch,
+	// moving block hooks to the new block newBlockIDs names.
+	CopyDocumentHooks(
+		ctx context.Context,
+		fromBranchID, toBranchID, documentID xid.ID,
+		organizationID string,
+		newBlockIDs map[string]string,
+	) error
 
 	// CopyDocumentRules should give a new document the rules fromID owns,
 	// as they are.
@@ -478,8 +484,8 @@ type Tx interface {
 type InsertTx interface {
 	sqlutil.Tx
 
-	// InsertDocument should insert the document.
-	InsertDocument(ctx context.Context, doc document.Document) error
+	// InsertDocument should insert the document and record it.
+	InsertDocument(ctx context.Context, actor document.Actor, doc document.Document) error
 
 	// RecordDocumentBranchHistoryEntry should record the branch as it
 	// stands, with its hooks, and return the id of the entry that holds
@@ -492,18 +498,15 @@ type InsertTx interface {
 		boundary bool,
 	) (xid.ID, error)
 
-	// InsertDocumentActivityEntries should insert the activity entries.
-	InsertDocumentActivityEntries(ctx context.Context, entries ...activity.Entry) error
-
-	// ReplaceDocumentRules should replace the access rules of a document.
-	ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error
+	// CreateDocumentRules should give a new document its access rules.
+	CreateDocumentRules(ctx context.Context, rules access.Rules, organizationID string) error
 }
 
 // TreeTx is the part of the transaction that moves and deletes documents.
 type TreeTx interface {
 	// UpdateDocumentParentID should move a document from one parent to
 	// another, and refuse when it is no longer under the first.
-	UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, fromID, toID null.Value[xid.ID], organizationID string) error
+	UpdateDocumentParentID(ctx context.Context, actor document.Actor, id xid.ID, fromID, toID null.Value[xid.ID], organizationID string) error
 
 	// FetchDocumentTreeByDocumentParentID should fetch the children of a
 	// parent, each with its subtree.
@@ -535,5 +538,5 @@ type TagTx interface {
 	// AssignBranchTag should make a document's branch carry a tag and record
 	// the change. Assigning a tag the branch already carries should change
 	// nothing.
-	AssignBranchTag(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error
+	AssignBranchTag(ctx context.Context, actor document.Actor, doc document.Document, tagID xid.ID) error
 }

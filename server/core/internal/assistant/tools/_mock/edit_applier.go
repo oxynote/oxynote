@@ -9,7 +9,7 @@ import (
 
 	"github.com/oxynote/oxynote/server/core/internal/assistant/edit"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/rs/xid"
 )
 
@@ -23,7 +23,7 @@ var _ tools.EditApplier = &EditApplier{}
 //
 //		// make and configure a mocked tools.EditApplier
 //		mockedEditApplier := &EditApplier{
-//			ApplyFunc: func(ctx context.Context, documentID xid.ID, branchID xid.ID, ops []edit.Operation, actor activity.Actor, system bool) (edit.Result, error) {
+//			ApplyFunc: func(ctx context.Context, documentID xid.ID, branchID xid.ID, ops []edit.Operation, actor document.Actor, system bool) (edit.Result, error) {
 //				panic("mock out the Apply method")
 //			},
 //			FlushFunc: func(ctx context.Context, documentID xid.ID, branchID xid.ID) error {
@@ -37,7 +37,7 @@ var _ tools.EditApplier = &EditApplier{}
 //	}
 type EditApplier struct {
 	// ApplyFunc mocks the Apply method.
-	ApplyFunc func(ctx context.Context, documentID xid.ID, branchID xid.ID, ops []edit.Operation, actor activity.Actor, system bool) (edit.Result, error)
+	ApplyFunc func(ctx context.Context, documentID xid.ID, branchID xid.ID, ops []edit.Operation, actor document.Actor, system bool) (edit.Result, error)
 
 	// FlushFunc mocks the Flush method.
 	FlushFunc func(ctx context.Context, documentID xid.ID, branchID xid.ID) error
@@ -55,7 +55,7 @@ type EditApplier struct {
 			// Ops is the ops argument value.
 			Ops []edit.Operation
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor document.Actor
 			// System is the system argument value.
 			System bool
 		}
@@ -74,13 +74,13 @@ type EditApplier struct {
 }
 
 // Apply calls ApplyFunc.
-func (mock *EditApplier) Apply(ctx context.Context, documentID xid.ID, branchID xid.ID, ops []edit.Operation, actor activity.Actor, system bool) (edit.Result, error) {
+func (mock *EditApplier) Apply(ctx context.Context, documentID xid.ID, branchID xid.ID, ops []edit.Operation, actor document.Actor, system bool) (edit.Result, error) {
 	callInfo := struct {
 		Ctx        context.Context
 		DocumentID xid.ID
 		BranchID   xid.ID
 		Ops        []edit.Operation
-		Actor      activity.Actor
+		Actor      document.Actor
 		System     bool
 	}{
 		Ctx:        ctx,
@@ -112,7 +112,7 @@ func (mock *EditApplier) ApplyCalls() []struct {
 	DocumentID xid.ID
 	BranchID   xid.ID
 	Ops        []edit.Operation
-	Actor      activity.Actor
+	Actor      document.Actor
 	System     bool
 } {
 	var calls []struct {
@@ -120,7 +120,7 @@ func (mock *EditApplier) ApplyCalls() []struct {
 		DocumentID xid.ID
 		BranchID   xid.ID
 		Ops        []edit.Operation
-		Actor      activity.Actor
+		Actor      document.Actor
 		System     bool
 	}
 	mock.lockApply.RLock()

@@ -8,7 +8,7 @@ import (
 	"net/http"
 
 	accessCore "github.com/oxynote/oxynote/server/core/internal/access"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
@@ -156,7 +156,7 @@ func (h *Handler) UpdateDocumentRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err = tx.ReplaceDocumentRules(r.Context(), activity.UserActor(session.UserID), replacement, session.ActiveOrganizationID); err != nil {
+	if err = tx.ReplaceDocumentRules(r.Context(), document.UserActor(session.UserID), replacement, session.ActiveOrganizationID); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -199,7 +199,7 @@ func (h *Handler) DeleteDocumentRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err = tx.ClearDocumentRules(r.Context(), activity.UserActor(session.UserID), id, session.ActiveOrganizationID); err != nil {
+	if err = tx.ClearDocumentRules(r.Context(), document.UserActor(session.UserID), id, session.ActiveOrganizationID); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -347,10 +347,10 @@ type Tx interface {
 	accessCore.Tx
 
 	// ReplaceDocumentRules should give a document the rules it owns.
-	ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules accessCore.Rules, organizationID string) error
+	ReplaceDocumentRules(ctx context.Context, actor document.Actor, rules accessCore.Rules, organizationID string) error
 
 	// ClearDocumentRules should remove a document's own access rules.
-	ClearDocumentRules(ctx context.Context, actor activity.Actor, documentID xid.ID, organizationID string) error
+	ClearDocumentRules(ctx context.Context, actor document.Actor, documentID xid.ID, organizationID string) error
 }
 
 // ConnectionResetter drops the open document connections that a change

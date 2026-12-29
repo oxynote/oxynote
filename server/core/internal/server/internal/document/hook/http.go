@@ -7,7 +7,7 @@ import (
 	"net/http"
 
 	"github.com/oxynote/oxynote/server/core/internal/access"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	hookCore "github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
@@ -98,7 +98,7 @@ func (h *Handler) CreateDocumentHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hk, err := h.hookMan.CreateHook(r.Context(), hi, documentID, session.ActiveOrganizationID, activity.UserActor(session.UserID))
+	hk, err := h.hookMan.CreateHook(r.Context(), hi, documentID, session.ActiveOrganizationID, document.UserActor(session.UserID))
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -138,7 +138,7 @@ func (h *Handler) UpdateDocumentHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hk, err := h.hookMan.UpdateHook(r.Context(), id, documentID, session.ActiveOrganizationID, ui, activity.UserActor(session.UserID))
+	hk, err := h.hookMan.UpdateHook(r.Context(), id, documentID, session.ActiveOrganizationID, ui, document.UserActor(session.UserID))
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -171,7 +171,7 @@ func (h *Handler) ResetDocumentHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hk, err := h.hookMan.ResetHook(r.Context(), id, documentID, session.ActiveOrganizationID, activity.UserActor(session.UserID))
+	hk, err := h.hookMan.ResetHook(r.Context(), id, documentID, session.ActiveOrganizationID, document.UserActor(session.UserID))
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
@@ -204,7 +204,7 @@ func (h *Handler) DeleteDocumentHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err = h.hookMan.DeleteHook(r.Context(), id, documentID, session.ActiveOrganizationID, activity.UserActor(session.UserID)); err != nil {
+	if err = h.hookMan.DeleteHook(r.Context(), id, documentID, session.ActiveOrganizationID, document.UserActor(session.UserID)); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -238,17 +238,17 @@ type DB interface {
 type Manager interface {
 	// CreateHook should create the hook on the branch of the document,
 	// credited to the actor.
-	CreateHook(ctx context.Context, ci hookCore.CreateInput, documentID xid.ID, organizationID string, actor activity.Actor) (*hookCore.Hook, error)
+	CreateHook(ctx context.Context, ci hookCore.CreateInput, documentID xid.ID, organizationID string, actor document.Actor) (*hookCore.Hook, error)
 
 	// UpdateHook should replace the settings of the document's hook,
 	// credited to the actor, and return the stored hook.
-	UpdateHook(ctx context.Context, id, documentID xid.ID, organizationID string, ui hookCore.UpdateInput, actor activity.Actor) (*hookCore.Hook, error)
+	UpdateHook(ctx context.Context, id, documentID xid.ID, organizationID string, ui hookCore.UpdateInput, actor document.Actor) (*hookCore.Hook, error)
 
 	// DeleteHook should tear the document's hook down and remove it,
 	// credited to the actor.
-	DeleteHook(ctx context.Context, id, documentID xid.ID, organizationID string, actor activity.Actor) error
+	DeleteHook(ctx context.Context, id, documentID xid.ID, organizationID string, actor document.Actor) error
 
 	// ResetHook should reset the document's hook, credited to the actor,
 	// and return the stored hook.
-	ResetHook(ctx context.Context, id, documentID xid.ID, organizationID string, actor activity.Actor) (*hookCore.Hook, error)
+	ResetHook(ctx context.Context, id, documentID xid.ID, organizationID string, actor document.Actor) (*hookCore.Hook, error)
 }

@@ -79,6 +79,16 @@ const (
 	TypeContainerImageWatcher Type = "container-image-watcher"
 )
 
+// All available Transition constants.
+const (
+	TransitionNone           Transition = "none"
+	TransitionTriggered      Transition = "triggered"
+	TransitionNeedsAttention Transition = "needs-attention"
+)
+
+// Transition is what became of a hook since an earlier state.
+type Transition string
+
 // Hook represents a freshness hook that is associated with a
 // document or block.
 type Hook struct {
@@ -289,6 +299,19 @@ func (h *Hook) ChangedFrom(prev Hook) bool {
 		h.Triggered != prev.Triggered ||
 		h.State.Valid != prev.State.Valid ||
 		h.SoftDeletedAt.Valid != prev.SoftDeletedAt.Valid
+}
+
+// TransitionFrom returns whether the hook triggered since prev, or can no
+// longer check its target.
+func (h *Hook) TransitionFrom(prev Hook) Transition {
+	switch {
+	case prev.Status == processor.StatusActive && h.Status != processor.StatusActive:
+		return TransitionNeedsAttention
+	case h.Status == processor.StatusActive && !prev.Triggered && h.Triggered:
+		return TransitionTriggered
+	default:
+		return TransitionNone
+	}
 }
 
 // apply stores a run's result. A run that could not check its target

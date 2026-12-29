@@ -18,7 +18,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/datasource/demo"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook/processor"
 	"github.com/oxynote/oxynote/server/core/internal/notification"
@@ -119,37 +118,25 @@ func assertWelcomeDocumentTagged(t *testing.T, tx *TxMock, count int) {
 
 	doc := tx.InsertDocumentCalls()[0].Doc
 
-	assert.Equal(t, activity.UserActor("member1"), ff[0].Actor)
+	assert.Equal(t, document.UserActor("member1"), ff[0].Actor)
 	assert.Equal(t, doc, ff[0].Doc)
 	assert.Equal(t, tx.InsertTagCalls()[0].T.ID, ff[0].TagID)
 }
 
-// assertWelcomeDocumentRecorded checks that the welcome document's
-// creation went into the transaction on its branch, credited to the first
-// member.
-func assertWelcomeDocumentRecorded(t *testing.T, tx *TxMock, count int) {
+// assertWelcomeDocumentInHistory checks that the welcome document's first
+// content is in the history, so a later edit does not lose it.
+func assertWelcomeDocumentInHistory(t *testing.T, tx *TxMock, count int) {
 	t.Helper()
 
-	ff := tx.InsertDocumentActivityEntriesCalls()
+	ff := tx.RecordDocumentBranchHistoryEntryCalls()
 	require.Len(t, ff, count)
 
 	if count == 0 {
 		return
 	}
 
-	doc := tx.InsertDocumentCalls()[0].Doc
-
-	require.Len(t, ff[0].Entries, 1)
-	assert.Equal(t, activity.TypeDocumentCreated, ff[0].Entries[0].Type)
-	assert.Equal(t, activity.UserActor("member1"), ff[0].Entries[0].Actor)
-	assert.Equal(t, doc.ID, ff[0].Entries[0].DocumentID)
-	assert.Equal(t, null.ValueFrom(doc.BranchID), ff[0].Entries[0].BranchID)
-	assert.Equal(t, "org2", ff[0].Entries[0].OrganizationID)
-
-	// the first content is in the history, so a later edit does not lose it.
-	require.Len(t, tx.RecordDocumentBranchHistoryEntryCalls(), 1)
-	assert.Equal(t, doc.BranchID, tx.RecordDocumentBranchHistoryEntryCalls()[0].BranchID)
-	assert.Equal(t, null.StringFrom("member1"), tx.RecordDocumentBranchHistoryEntryCalls()[0].By)
+	assert.Equal(t, tx.InsertDocumentCalls()[0].Doc.BranchID, ff[0].BranchID)
+	assert.Equal(t, null.StringFrom("member1"), ff[0].By)
 }
 
 // assertSeededVariables checks that the built-in variables went into the
@@ -233,21 +220,22 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				return
 			}
 
+			assert.Equal(t, document.UserActor("member1"), ff[0].Actor)
 			assert.Equal(t, "Welcome to Oxynote!", ff[0].Doc.DocumentName)
 			assert.Equal(t, "org2", ff[0].Doc.OrganizationID)
 			assert.NotEmpty(t, ff[0].Doc.Content)
 		}
 	}
 
-	wasInsertActivityEntriesCalled := func(count int) check {
+	wasRecordDocumentBranchHistoryEntryCalled := func(count int) check {
 		return func(t *testing.T, _ *DBMock, tx *TxMock, _ *SearchQueueMock, _ *httptest.ResponseRecorder) {
-			assertWelcomeDocumentRecorded(t, tx, count)
+			assertWelcomeDocumentInHistory(t, tx, count)
 		}
 	}
 
-	wasReplaceRulesCalled := func(count int) check {
+	wasCreateDocumentRulesCalled := func(count int) check {
 		return func(t *testing.T, _ *DBMock, tx *TxMock, _ *SearchQueueMock, _ *httptest.ResponseRecorder) {
-			ff := tx.ReplaceDocumentRulesCalls()
+			ff := tx.CreateDocumentRulesCalls()
 			require.Len(t, ff, count)
 
 			if count == 0 {
@@ -256,7 +244,6 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 
 			ii := tx.InsertDocumentCalls()
 			require.Len(t, ii, 1)
-			assert.Equal(t, activity.UserActor("member1"), ff[0].Actor)
 			assert.Equal(t, access.CreatorRules(ii[0].Doc.ID, "member1"), ff[0].Rules)
 			assert.Equal(t, "org2", ff[0].OrganizationID)
 		}
@@ -339,8 +326,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasInsertDataSourceCalled(0),
 				wasBeginTxCalled(0),
 				wasInsertDocumentCalled(0),
-				wasInsertActivityEntriesCalled(0),
-				wasReplaceRulesCalled(0),
+				wasCreateDocumentRulesCalled(0),
 				wasInsertTagCalled(0),
 				wasAssignBranchTagCalled(0),
 				wasCreateVariableGroupCalled(0),
@@ -360,8 +346,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(0),
-				wasInsertActivityEntriesCalled(0),
-				wasReplaceRulesCalled(0),
+				wasCreateDocumentRulesCalled(0),
 				wasInsertTagCalled(0),
 				wasAssignBranchTagCalled(0),
 				wasCreateVariableGroupCalled(0),
@@ -382,8 +367,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasInsertDataSourceCalled(0),
 				wasBeginTxCalled(0),
 				wasInsertDocumentCalled(0),
-				wasInsertActivityEntriesCalled(0),
-				wasReplaceRulesCalled(0),
+				wasCreateDocumentRulesCalled(0),
 				wasInsertTagCalled(0),
 				wasAssignBranchTagCalled(0),
 				wasCreateVariableGroupCalled(0),
@@ -401,8 +385,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasInsertDataSourceCalled(0),
 				wasBeginTxCalled(0),
 				wasInsertDocumentCalled(0),
-				wasInsertActivityEntriesCalled(0),
-				wasReplaceRulesCalled(0),
+				wasCreateDocumentRulesCalled(0),
 				wasInsertTagCalled(0),
 				wasAssignBranchTagCalled(0),
 				wasCreateVariableGroupCalled(0),
@@ -428,8 +411,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
-				wasInsertActivityEntriesCalled(1),
-				wasReplaceRulesCalled(1),
+				wasCreateDocumentRulesCalled(1),
 				wasInsertTagCalled(3),
 				wasAssignBranchTagCalled(1),
 				wasCreateVariableGroupCalled(1),
@@ -453,7 +435,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 		"Error returned by Tx.InsertDocument": {
 			Members: []string{"member1"},
 			Tx: &TxMock{
-				InsertDocumentFunc: func(context.Context, document.Document) error {
+				InsertDocumentFunc: func(context.Context, document.Actor, document.Document) error {
 					return assert.AnError
 				},
 			},
@@ -463,8 +445,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
-				wasInsertActivityEntriesCalled(0),
-				wasReplaceRulesCalled(0),
+				wasCreateDocumentRulesCalled(0),
 				wasInsertTagCalled(0),
 				wasAssignBranchTagCalled(0),
 				wasCreateVariableGroupCalled(0),
@@ -474,10 +455,10 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasRollbackCalled(1),
 			),
 		},
-		"Error returned by Tx.InsertDocumentActivityEntries": {
+		"Error returned by Tx.CreateDocumentRules": {
 			Members: []string{"member1"},
 			Tx: &TxMock{
-				InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
+				CreateDocumentRulesFunc: func(context.Context, access.Rules, string) error {
 					return assert.AnError
 				},
 			},
@@ -487,32 +468,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
-				wasInsertActivityEntriesCalled(1),
-				wasReplaceRulesCalled(0),
-				wasInsertTagCalled(0),
-				wasAssignBranchTagCalled(0),
-				wasCreateVariableGroupCalled(0),
-				wasCreateVariableCalled(0),
-				wasEnqueueCalled(0),
-				wasCommitCalled(0),
-				wasRollbackCalled(1),
-			),
-		},
-		"Error returned by Tx.ReplaceDocumentRules": {
-			Members: []string{"member1"},
-			Tx: &TxMock{
-				ReplaceDocumentRulesFunc: func(context.Context, activity.Actor, access.Rules, string) error {
-					return assert.AnError
-				},
-			},
-			Checks: checks(
-				hasResp(http.StatusInternalServerError, `{"code":"general","message":"internal server error"}`),
-				wasFetchMembersCalled(1),
-				wasInsertDataSourceCalled(3),
-				wasBeginTxCalled(1),
-				wasInsertDocumentCalled(1),
-				wasInsertActivityEntriesCalled(1),
-				wasReplaceRulesCalled(1),
+				wasCreateDocumentRulesCalled(1),
 				wasInsertTagCalled(0),
 				wasAssignBranchTagCalled(0),
 				wasCreateVariableGroupCalled(0),
@@ -535,8 +491,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
-				wasInsertActivityEntriesCalled(1),
-				wasReplaceRulesCalled(1),
+				wasCreateDocumentRulesCalled(1),
 				wasInsertTagCalled(1),
 				wasAssignBranchTagCalled(0),
 				wasCreateVariableGroupCalled(0),
@@ -549,7 +504,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 		"Error returned by Tx.AssignBranchTag": {
 			Members: []string{"member1"},
 			Tx: &TxMock{
-				AssignBranchTagFunc: func(context.Context, activity.Actor, document.Document, xid.ID) error {
+				AssignBranchTagFunc: func(context.Context, document.Actor, document.Document, xid.ID) error {
 					return assert.AnError
 				},
 			},
@@ -559,8 +514,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
-				wasInsertActivityEntriesCalled(1),
-				wasReplaceRulesCalled(1),
+				wasCreateDocumentRulesCalled(1),
 				wasInsertTagCalled(3),
 				wasAssignBranchTagCalled(1),
 				wasCreateVariableGroupCalled(0),
@@ -583,8 +537,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
-				wasInsertActivityEntriesCalled(1),
-				wasReplaceRulesCalled(1),
+				wasCreateDocumentRulesCalled(1),
 				wasInsertTagCalled(3),
 				wasAssignBranchTagCalled(1),
 				wasCreateVariableGroupCalled(1),
@@ -607,8 +560,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
-				wasInsertActivityEntriesCalled(1),
-				wasReplaceRulesCalled(1),
+				wasCreateDocumentRulesCalled(1),
 				wasInsertTagCalled(3),
 				wasAssignBranchTagCalled(1),
 				wasCreateVariableGroupCalled(1),
@@ -632,8 +584,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
-				wasInsertActivityEntriesCalled(1),
-				wasReplaceRulesCalled(0),
+				wasCreateDocumentRulesCalled(0),
 				wasInsertTagCalled(0),
 				wasAssignBranchTagCalled(0),
 				wasCreateVariableGroupCalled(0),
@@ -656,8 +607,7 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
-				wasInsertActivityEntriesCalled(1),
-				wasReplaceRulesCalled(1),
+				wasCreateDocumentRulesCalled(1),
 				wasInsertTagCalled(3),
 				wasAssignBranchTagCalled(1),
 				wasCreateVariableGroupCalled(1),
@@ -679,8 +629,8 @@ func Test_Handler_InitializeOrganization(t *testing.T) {
 				wasInsertDataSourceCalled(3),
 				wasBeginTxCalled(1),
 				wasInsertDocumentCalled(1),
-				wasInsertActivityEntriesCalled(1),
-				wasReplaceRulesCalled(1),
+				wasRecordDocumentBranchHistoryEntryCalled(1),
+				wasCreateDocumentRulesCalled(1),
 				wasInsertTagCalled(3),
 				wasAssignBranchTagCalled(1),
 				wasCreateVariableGroupCalled(1),
@@ -1627,7 +1577,7 @@ func Test_Handler_LeaveOrganization(t *testing.T) {
 				return
 			}
 
-			assert.Equal(t, activity.SystemActor(), ff[0].Actor)
+			assert.Equal(t, document.SystemActor(), ff[0].Actor)
 			assert.Equal(t, "org2", ff[0].OrganizationID)
 			assert.Equal(t, "user1", ff[0].UserID)
 		}
@@ -1666,7 +1616,7 @@ func Test_Handler_LeaveOrganization(t *testing.T) {
 	// stubDB returns the departure. Fetching the failing document fails.
 	stubDB := func(departure access.Departure, deleteErr error, failing xid.ID) *DBMock {
 		return &DBMock{
-			DeleteMemberAccessFunc: func(context.Context, activity.Actor, string, string) (access.Departure, error) {
+			DeleteMemberAccessFunc: func(context.Context, document.Actor, string, string) (access.Departure, error) {
 				return departure, deleteErr
 			},
 			FetchDocumentFunc: func(_ context.Context, id xid.ID, _, _ string) (*document.Document, error) {

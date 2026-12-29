@@ -15,8 +15,20 @@ import (
 )
 
 // InsertDocument inserts a new document and its first branch atomically,
-// last among its siblings.
-func (a *agent) InsertDocument(ctx context.Context, doc document.Document) error {
+// last among its siblings, and records it.
+func (a *agent) InsertDocument(ctx context.Context, actor document.Actor, doc document.Document) error {
+	return a.insertDocument(ctx, doc, activity.NewDocumentCreated(actor, doc))
+}
+
+// InsertDuplicatedDocument inserts a document copied from the source one,
+// as InsertDocument does, and records where it came from.
+func (a *agent) InsertDuplicatedDocument(ctx context.Context, actor document.Actor, doc document.Document, sourceID xid.ID) error {
+	return a.insertDocument(ctx, doc, activity.NewDocumentDuplicated(actor, doc, sourceID))
+}
+
+// insertDocument inserts a document, its first branch and its first
+// activity entry.
+func (a *agent) insertDocument(ctx context.Context, doc document.Document, entry activity.Entry) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		if err := a.lockOrganization(ctx, tx, doc.OrganizationID); err != nil {
 			return err
@@ -47,9 +59,11 @@ func (a *agent) InsertDocument(ctx context.Context, doc document.Document) error
 			SetMap(documentBranchRow(doc)).
 			MustSql()
 
-		_, err = tx.ExecContext(ctx, q, args...)
+		if _, err = tx.ExecContext(ctx, q, args...); err != nil {
+			return err
+		}
 
-		return err
+		return a.insertDocumentActivityEntries(ctx, tx, entry)
 	})
 }
 
@@ -253,7 +267,7 @@ func (a *agent) UpdateDocument(ctx context.Context, doc document.Document) error
 // keeps the rules it followed. With the same parent twice it changes
 // nothing, but still keeps the tree from changing until the transaction
 // ends.
-func (a *agent) UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, fromID, toID null.Value[xid.ID], organizationID string) error {
+func (a *agent) UpdateDocumentParentID(ctx context.Context, actor document.Actor, id xid.ID, fromID, toID null.Value[xid.ID], organizationID string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		if err := a.lockOrganization(ctx, tx, organizationID); err != nil {
 			return err
@@ -316,7 +330,7 @@ func (a *agent) UpdateDocumentParentID(ctx context.Context, actor activity.Actor
 			return err
 		}
 
-		return a.insertDocumentActivityEntries(ctx, tx, activity.NewDocumentMoved(actor, organizationID, id, fromID, toID))
+		return a.insertDocumentActivityEntries(ctx, tx, activity.NewDocumentMoved(actor, organizationID, id, toID))
 	})
 }
 

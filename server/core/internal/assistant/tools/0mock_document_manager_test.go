@@ -9,7 +9,6 @@ import (
 
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/rs/xid"
 )
 
@@ -23,13 +22,13 @@ var _ DocumentManager = &DocumentManagerMock{}
 //
 //		// make and configure a mocked DocumentManager
 //		mockedDocumentManager := &DocumentManagerMock{
-//			CreateDocumentFunc: func(ctx context.Context, actor activity.Actor, doc document.Document) error {
+//			CreateDocumentFunc: func(ctx context.Context, actor document.Actor, doc document.Document) error {
 //				panic("mock out the CreateDocument method")
 //			},
-//			DeleteDocumentFunc: func(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) error {
+//			DeleteDocumentFunc: func(ctx context.Context, actor document.Actor, id xid.ID, organizationID string) error {
 //				panic("mock out the DeleteDocument method")
 //			},
-//			MoveDocumentFunc: func(ctx context.Context, actor activity.Actor, doc document.Document, parentID null.Value[xid.ID], sortIndex null.Value[int]) error {
+//			MoveDocumentFunc: func(ctx context.Context, actor document.Actor, doc document.Document, parentID null.Value[xid.ID], sortIndex null.Value[int]) error {
 //				panic("mock out the MoveDocument method")
 //			},
 //		}
@@ -40,13 +39,13 @@ var _ DocumentManager = &DocumentManagerMock{}
 //	}
 type DocumentManagerMock struct {
 	// CreateDocumentFunc mocks the CreateDocument method.
-	CreateDocumentFunc func(ctx context.Context, actor activity.Actor, doc document.Document) error
+	CreateDocumentFunc func(ctx context.Context, actor document.Actor, doc document.Document) error
 
 	// DeleteDocumentFunc mocks the DeleteDocument method.
-	DeleteDocumentFunc func(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) error
+	DeleteDocumentFunc func(ctx context.Context, actor document.Actor, id xid.ID, organizationID string) error
 
 	// MoveDocumentFunc mocks the MoveDocument method.
-	MoveDocumentFunc func(ctx context.Context, actor activity.Actor, doc document.Document, parentID null.Value[xid.ID], sortIndex null.Value[int]) error
+	MoveDocumentFunc func(ctx context.Context, actor document.Actor, doc document.Document, parentID null.Value[xid.ID], sortIndex null.Value[int]) error
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -55,7 +54,7 @@ type DocumentManagerMock struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor document.Actor
 			// Doc is the doc argument value.
 			Doc document.Document
 		}
@@ -64,7 +63,7 @@ type DocumentManagerMock struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor document.Actor
 			// ID is the id argument value.
 			ID xid.ID
 			// OrganizationID is the organizationID argument value.
@@ -75,7 +74,7 @@ type DocumentManagerMock struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor document.Actor
 			// Doc is the doc argument value.
 			Doc document.Document
 			// ParentID is the parentID argument value.
@@ -90,10 +89,10 @@ type DocumentManagerMock struct {
 }
 
 // CreateDocument calls CreateDocumentFunc.
-func (mock *DocumentManagerMock) CreateDocument(ctx context.Context, actor activity.Actor, doc document.Document) error {
+func (mock *DocumentManagerMock) CreateDocument(ctx context.Context, actor document.Actor, doc document.Document) error {
 	callInfo := struct {
 		Ctx   context.Context
-		Actor activity.Actor
+		Actor document.Actor
 		Doc   document.Document
 	}{
 		Ctx:   ctx,
@@ -118,12 +117,12 @@ func (mock *DocumentManagerMock) CreateDocument(ctx context.Context, actor activ
 //	len(mockedDocumentManager.CreateDocumentCalls())
 func (mock *DocumentManagerMock) CreateDocumentCalls() []struct {
 	Ctx   context.Context
-	Actor activity.Actor
+	Actor document.Actor
 	Doc   document.Document
 } {
 	var calls []struct {
 		Ctx   context.Context
-		Actor activity.Actor
+		Actor document.Actor
 		Doc   document.Document
 	}
 	mock.lockCreateDocument.RLock()
@@ -133,10 +132,10 @@ func (mock *DocumentManagerMock) CreateDocumentCalls() []struct {
 }
 
 // DeleteDocument calls DeleteDocumentFunc.
-func (mock *DocumentManagerMock) DeleteDocument(ctx context.Context, actor activity.Actor, id xid.ID, organizationID string) error {
+func (mock *DocumentManagerMock) DeleteDocument(ctx context.Context, actor document.Actor, id xid.ID, organizationID string) error {
 	callInfo := struct {
 		Ctx            context.Context
-		Actor          activity.Actor
+		Actor          document.Actor
 		ID             xid.ID
 		OrganizationID string
 	}{
@@ -163,13 +162,13 @@ func (mock *DocumentManagerMock) DeleteDocument(ctx context.Context, actor activ
 //	len(mockedDocumentManager.DeleteDocumentCalls())
 func (mock *DocumentManagerMock) DeleteDocumentCalls() []struct {
 	Ctx            context.Context
-	Actor          activity.Actor
+	Actor          document.Actor
 	ID             xid.ID
 	OrganizationID string
 } {
 	var calls []struct {
 		Ctx            context.Context
-		Actor          activity.Actor
+		Actor          document.Actor
 		ID             xid.ID
 		OrganizationID string
 	}
@@ -180,10 +179,10 @@ func (mock *DocumentManagerMock) DeleteDocumentCalls() []struct {
 }
 
 // MoveDocument calls MoveDocumentFunc.
-func (mock *DocumentManagerMock) MoveDocument(ctx context.Context, actor activity.Actor, doc document.Document, parentID null.Value[xid.ID], sortIndex null.Value[int]) error {
+func (mock *DocumentManagerMock) MoveDocument(ctx context.Context, actor document.Actor, doc document.Document, parentID null.Value[xid.ID], sortIndex null.Value[int]) error {
 	callInfo := struct {
 		Ctx       context.Context
-		Actor     activity.Actor
+		Actor     document.Actor
 		Doc       document.Document
 		ParentID  null.Value[xid.ID]
 		SortIndex null.Value[int]
@@ -212,14 +211,14 @@ func (mock *DocumentManagerMock) MoveDocument(ctx context.Context, actor activit
 //	len(mockedDocumentManager.MoveDocumentCalls())
 func (mock *DocumentManagerMock) MoveDocumentCalls() []struct {
 	Ctx       context.Context
-	Actor     activity.Actor
+	Actor     document.Actor
 	Doc       document.Document
 	ParentID  null.Value[xid.ID]
 	SortIndex null.Value[int]
 } {
 	var calls []struct {
 		Ctx       context.Context
-		Actor     activity.Actor
+		Actor     document.Actor
 		Doc       document.Document
 		ParentID  null.Value[xid.ID]
 		SortIndex null.Value[int]

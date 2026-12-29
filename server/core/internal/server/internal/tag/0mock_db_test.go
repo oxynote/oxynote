@@ -9,7 +9,6 @@ import (
 
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	tagCore "github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/rs/xid"
@@ -25,7 +24,7 @@ var _ DB = &DBMock{}
 //
 //		// make and configure a mocked DB
 //		mockedDB := &DBMock{
-//			AssignBranchTagFunc: func(ctx context.Context, actor activity.Actor, doc documentCore.Document, tagID xid.ID) error {
+//			AssignBranchTagFunc: func(ctx context.Context, actor documentCore.Actor, doc documentCore.Document, tagID xid.ID) error {
 //				panic("mock out the AssignBranchTag method")
 //			},
 //			CanManageResourceFunc: func(ctx context.Context, resource access.Resource, userID string, organizationID string) (bool, error) {
@@ -67,7 +66,7 @@ var _ DB = &DBMock{}
 //			SetTagVisibilityFunc: func(ctx context.Context, organizationID string, userID string, id xid.ID, inp tagCore.VisibilityInput) error {
 //				panic("mock out the SetTagVisibility method")
 //			},
-//			UnassignBranchTagFunc: func(ctx context.Context, actor activity.Actor, doc documentCore.Document, tagID xid.ID) error {
+//			UnassignBranchTagFunc: func(ctx context.Context, actor documentCore.Actor, doc documentCore.Document, tagID xid.ID) error {
 //				panic("mock out the UnassignBranchTag method")
 //			},
 //			UpdateTagFunc: func(ctx context.Context, t tagCore.Tag) error {
@@ -84,7 +83,7 @@ var _ DB = &DBMock{}
 //	}
 type DBMock struct {
 	// AssignBranchTagFunc mocks the AssignBranchTag method.
-	AssignBranchTagFunc func(ctx context.Context, actor activity.Actor, doc documentCore.Document, tagID xid.ID) error
+	AssignBranchTagFunc func(ctx context.Context, actor documentCore.Actor, doc documentCore.Document, tagID xid.ID) error
 
 	// CanManageResourceFunc mocks the CanManageResource method.
 	CanManageResourceFunc func(ctx context.Context, resource access.Resource, userID string, organizationID string) (bool, error)
@@ -126,7 +125,7 @@ type DBMock struct {
 	SetTagVisibilityFunc func(ctx context.Context, organizationID string, userID string, id xid.ID, inp tagCore.VisibilityInput) error
 
 	// UnassignBranchTagFunc mocks the UnassignBranchTag method.
-	UnassignBranchTagFunc func(ctx context.Context, actor activity.Actor, doc documentCore.Document, tagID xid.ID) error
+	UnassignBranchTagFunc func(ctx context.Context, actor documentCore.Actor, doc documentCore.Document, tagID xid.ID) error
 
 	// UpdateTagFunc mocks the UpdateTag method.
 	UpdateTagFunc func(ctx context.Context, t tagCore.Tag) error
@@ -141,7 +140,7 @@ type DBMock struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor documentCore.Actor
 			// Doc is the doc argument value.
 			Doc documentCore.Document
 			// TagID is the tagID argument value.
@@ -275,7 +274,7 @@ type DBMock struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor documentCore.Actor
 			// Doc is the doc argument value.
 			Doc documentCore.Document
 			// TagID is the tagID argument value.
@@ -318,10 +317,10 @@ type DBMock struct {
 }
 
 // AssignBranchTag calls AssignBranchTagFunc.
-func (mock *DBMock) AssignBranchTag(ctx context.Context, actor activity.Actor, doc documentCore.Document, tagID xid.ID) error {
+func (mock *DBMock) AssignBranchTag(ctx context.Context, actor documentCore.Actor, doc documentCore.Document, tagID xid.ID) error {
 	callInfo := struct {
 		Ctx   context.Context
-		Actor activity.Actor
+		Actor documentCore.Actor
 		Doc   documentCore.Document
 		TagID xid.ID
 	}{
@@ -348,13 +347,13 @@ func (mock *DBMock) AssignBranchTag(ctx context.Context, actor activity.Actor, d
 //	len(mockedDB.AssignBranchTagCalls())
 func (mock *DBMock) AssignBranchTagCalls() []struct {
 	Ctx   context.Context
-	Actor activity.Actor
+	Actor documentCore.Actor
 	Doc   documentCore.Document
 	TagID xid.ID
 } {
 	var calls []struct {
 		Ctx   context.Context
-		Actor activity.Actor
+		Actor documentCore.Actor
 		Doc   documentCore.Document
 		TagID xid.ID
 	}
@@ -946,10 +945,10 @@ func (mock *DBMock) SetTagVisibilityCalls() []struct {
 }
 
 // UnassignBranchTag calls UnassignBranchTagFunc.
-func (mock *DBMock) UnassignBranchTag(ctx context.Context, actor activity.Actor, doc documentCore.Document, tagID xid.ID) error {
+func (mock *DBMock) UnassignBranchTag(ctx context.Context, actor documentCore.Actor, doc documentCore.Document, tagID xid.ID) error {
 	callInfo := struct {
 		Ctx   context.Context
-		Actor activity.Actor
+		Actor documentCore.Actor
 		Doc   documentCore.Document
 		TagID xid.ID
 	}{
@@ -976,13 +975,13 @@ func (mock *DBMock) UnassignBranchTag(ctx context.Context, actor activity.Actor,
 //	len(mockedDB.UnassignBranchTagCalls())
 func (mock *DBMock) UnassignBranchTagCalls() []struct {
 	Ctx   context.Context
-	Actor activity.Actor
+	Actor documentCore.Actor
 	Doc   documentCore.Document
 	TagID xid.ID
 } {
 	var calls []struct {
 		Ctx   context.Context
-		Actor activity.Actor
+		Actor documentCore.Actor
 		Doc   documentCore.Document
 		TagID xid.ID
 	}

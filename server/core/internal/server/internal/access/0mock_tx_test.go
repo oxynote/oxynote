@@ -8,7 +8,7 @@ import (
 	"sync"
 
 	accessCore "github.com/oxynote/oxynote/server/core/internal/access"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/rs/xid"
 )
@@ -26,7 +26,7 @@ var _ Tx = &TxMock{}
 //			CanManageResourceFunc: func(ctx context.Context, resource accessCore.Resource, userID string, organizationID string) (bool, error) {
 //				panic("mock out the CanManageResource method")
 //			},
-//			ClearDocumentRulesFunc: func(ctx context.Context, actor activity.Actor, documentID xid.ID, organizationID string) error {
+//			ClearDocumentRulesFunc: func(ctx context.Context, actor document.Actor, documentID xid.ID, organizationID string) error {
 //				panic("mock out the ClearDocumentRules method")
 //			},
 //			CommitFunc: func() error {
@@ -50,7 +50,7 @@ var _ Tx = &TxMock{}
 //			LockOrganizationFunc: func(ctx context.Context, organizationID string) error {
 //				panic("mock out the LockOrganization method")
 //			},
-//			ReplaceDocumentRulesFunc: func(ctx context.Context, actor activity.Actor, rules accessCore.Rules, organizationID string) error {
+//			ReplaceDocumentRulesFunc: func(ctx context.Context, actor document.Actor, rules accessCore.Rules, organizationID string) error {
 //				panic("mock out the ReplaceDocumentRules method")
 //			},
 //			RollbackFunc: func() error {
@@ -67,7 +67,7 @@ type TxMock struct {
 	CanManageResourceFunc func(ctx context.Context, resource accessCore.Resource, userID string, organizationID string) (bool, error)
 
 	// ClearDocumentRulesFunc mocks the ClearDocumentRules method.
-	ClearDocumentRulesFunc func(ctx context.Context, actor activity.Actor, documentID xid.ID, organizationID string) error
+	ClearDocumentRulesFunc func(ctx context.Context, actor document.Actor, documentID xid.ID, organizationID string) error
 
 	// CommitFunc mocks the Commit method.
 	CommitFunc func() error
@@ -91,7 +91,7 @@ type TxMock struct {
 	LockOrganizationFunc func(ctx context.Context, organizationID string) error
 
 	// ReplaceDocumentRulesFunc mocks the ReplaceDocumentRules method.
-	ReplaceDocumentRulesFunc func(ctx context.Context, actor activity.Actor, rules accessCore.Rules, organizationID string) error
+	ReplaceDocumentRulesFunc func(ctx context.Context, actor document.Actor, rules accessCore.Rules, organizationID string) error
 
 	// RollbackFunc mocks the Rollback method.
 	RollbackFunc func() error
@@ -114,7 +114,7 @@ type TxMock struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor document.Actor
 			// DocumentID is the documentID argument value.
 			DocumentID xid.ID
 			// OrganizationID is the organizationID argument value.
@@ -178,7 +178,7 @@ type TxMock struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor document.Actor
 			// Rules is the rules argument value.
 			Rules accessCore.Rules
 			// OrganizationID is the organizationID argument value.
@@ -250,10 +250,10 @@ func (mock *TxMock) CanManageResourceCalls() []struct {
 }
 
 // ClearDocumentRules calls ClearDocumentRulesFunc.
-func (mock *TxMock) ClearDocumentRules(ctx context.Context, actor activity.Actor, documentID xid.ID, organizationID string) error {
+func (mock *TxMock) ClearDocumentRules(ctx context.Context, actor document.Actor, documentID xid.ID, organizationID string) error {
 	callInfo := struct {
 		Ctx            context.Context
-		Actor          activity.Actor
+		Actor          document.Actor
 		DocumentID     xid.ID
 		OrganizationID string
 	}{
@@ -280,13 +280,13 @@ func (mock *TxMock) ClearDocumentRules(ctx context.Context, actor activity.Actor
 //	len(mockedTx.ClearDocumentRulesCalls())
 func (mock *TxMock) ClearDocumentRulesCalls() []struct {
 	Ctx            context.Context
-	Actor          activity.Actor
+	Actor          document.Actor
 	DocumentID     xid.ID
 	OrganizationID string
 } {
 	var calls []struct {
 		Ctx            context.Context
-		Actor          activity.Actor
+		Actor          document.Actor
 		DocumentID     xid.ID
 		OrganizationID string
 	}
@@ -582,10 +582,10 @@ func (mock *TxMock) LockOrganizationCalls() []struct {
 }
 
 // ReplaceDocumentRules calls ReplaceDocumentRulesFunc.
-func (mock *TxMock) ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules accessCore.Rules, organizationID string) error {
+func (mock *TxMock) ReplaceDocumentRules(ctx context.Context, actor document.Actor, rules accessCore.Rules, organizationID string) error {
 	callInfo := struct {
 		Ctx            context.Context
-		Actor          activity.Actor
+		Actor          document.Actor
 		Rules          accessCore.Rules
 		OrganizationID string
 	}{
@@ -612,13 +612,13 @@ func (mock *TxMock) ReplaceDocumentRules(ctx context.Context, actor activity.Act
 //	len(mockedTx.ReplaceDocumentRulesCalls())
 func (mock *TxMock) ReplaceDocumentRulesCalls() []struct {
 	Ctx            context.Context
-	Actor          activity.Actor
+	Actor          document.Actor
 	Rules          accessCore.Rules
 	OrganizationID string
 } {
 	var calls []struct {
 		Ctx            context.Context
-		Actor          activity.Actor
+		Actor          document.Actor
 		Rules          accessCore.Rules
 		OrganizationID string
 	}

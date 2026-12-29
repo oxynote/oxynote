@@ -2,7 +2,6 @@ package activity
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -11,8 +10,10 @@ import (
 	"time"
 
 	"github.com/guregu/null/v5"
+	"github.com/oxynote/oxynote/server/core/internal/access"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	activityCore "github.com/oxynote/oxynote/server/core/internal/document/activity"
-	"github.com/oxynote/oxynote/server/core/internal/document/comment"
+	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
@@ -37,47 +38,57 @@ func Test_NewHandler(t *testing.T) {
 }
 
 func Test_Handler_FetchDocumentActivity(t *testing.T) {
-	documentID, branchID, entryID, revisionID, commentID := xid.New(), xid.New(), xid.New(), xid.New(), xid.New()
+	documentID, sourceID, entryID := xid.New(), xid.New(), xid.New()
 	at := time.Date(2026, 11, 27, 10, 14, 3, 0, time.UTC)
 
-	page := activityCore.Page{
-		Entries: []activityCore.Entry{
-			{
-				ID:             entryID,
-				OrganizationID: "org1",
-				DocumentID:     documentID,
-				BranchID:       null.ValueFrom(branchID),
-				Actor:          activityCore.Actor{Kind: activityCore.ActorKindUser, UserID: null.StringFrom("u2")},
-				Type:           activityCore.TypeCommentCreated,
-				Category:       activityCore.CategoryComment,
-				Target:         activityCore.NewTarget(activityCore.TargetKindCommentRevision, revisionID.String()),
-				Metadata:       activityCore.Metadata{activityCore.MetaKeyCommentID: commentID.String()},
-				Subject: comment.Revision{
-					ID:             revisionID,
-					CommentID:      commentID,
-					OrganizationID: "org1",
-					Content:        comment.Content{"text": "hello"},
-					UserID:         null.StringFrom("u2"),
-					CreatedAt:      at,
-				},
-				CreatedAt: at,
-				UpdatedAt: at,
-			},
-		},
-		Next: null.ValueFrom(entryID),
+	// stubPage returns one page whose only entry has the data.
+	stubPage := func(tp activityCore.Type, data func() any) func(context.Context, xid.ID, string, activityCore.Query) (activityCore.Page, error) {
+		return func(context.Context, xid.ID, string, activityCore.Query) (activityCore.Page, error) {
+			return activityCore.Page{
+				Entries: []activityCore.Entry{{
+					ID:        entryID,
+					Type:      tp,
+					Actor:     document.UserActor("u2"),
+					Data:      data(),
+					CreatedAt: at,
+					UpdatedAt: at,
+				}},
+				Next: null.ValueFrom(entryID),
+			}, nil
+		}
+	}
+
+	duplicated := func() any {
+		return &activityCore.DocumentDuplicated{
+			Source: null.ValueFrom(activityCore.DocumentRef{ID: sourceID, Name: "Runbook"}),
+		}
+	}
+
+	// respPage returns the page as it is sent.
+	respPage := func(tp activityCore.Type, data string) string {
+		return fmt.Sprintf(`{
+			"entries": [{
+				"id": %[1]q,
+				"type": %[2]q,
+				"actor": {"kind": "user", "userId": "u2"},
+				"branch": null,
+				"data": %[3]s,
+				"createdAt": "2026-11-27T10:14:03Z",
+				"updatedAt": "2026-11-27T10:14:03Z"
+			}],
+			"next": %[1]q
+		}`, entryID, tp, data)
 	}
 
 	cc := map[string]struct {
-		DB                           *DBMock
-		NoSession                    bool
-		Query                        string
-		OmitDoc                      bool
-		OmitBranch                   bool
-		RespCode                     int
-		RespJSON                     string
-		CheckDocumentBranchExists    int
-		FetchDocumentActivityEntries int
-		ActivityQuery                activityCore.Query
+		DB        *DBMock
+		NoSession bool
+		Query     string
+		OmitDoc   bool
+		RespCode  int
+		RespJSON  string
+		Fetched   int
+		Qr        activityCore.Query
 	}{
 		"No session in context": {
 			DB:        &DBMock{},
@@ -96,94 +107,79 @@ func Test_Handler_FetchDocumentActivity(t *testing.T) {
 			RespCode: http.StatusBadRequest,
 			RespJSON: `{"code":"activity.invalid_category","message":"invalid category"}`,
 		},
-		"Limit above the max": {
-			DB:       &DBMock{},
-			Query:    "?limit=101",
-			RespCode: http.StatusBadRequest,
-			RespJSON: `{"code":"activity.invalid_limit","message":"limit must be between 1 and 100"}`,
-		},
 		"Missing document ID parameter": {
 			DB:       &DBMock{},
 			OmitDoc:  true,
 			RespCode: http.StatusNotFound,
 		},
-		"Missing branch ID parameter": {
-			DB:         &DBMock{},
-			OmitBranch: true,
-			RespCode:   http.StatusNotFound,
-		},
-		"Error returned by DB.CheckDocumentBranchExists": {
+		"Error returned by DB.FetchDocumentActivity": {
 			DB: &DBMock{
-				CheckDocumentBranchExistsFunc: func(context.Context, xid.ID, xid.ID, string) error {
-					return assert.AnError
-				},
-			},
-			RespCode:                  http.StatusInternalServerError,
-			CheckDocumentBranchExists: 1,
-		},
-		"Branch of another document": {
-			DB: &DBMock{
-				CheckDocumentBranchExistsFunc: func(context.Context, xid.ID, xid.ID, string) error {
-					return sql.ErrNoRows
-				},
-			},
-			RespCode:                  http.StatusNotFound,
-			RespJSON:                  `{"code":"general","message":"not found"}`,
-			CheckDocumentBranchExists: 1,
-		},
-		"Error returned by DB.FetchDocumentActivityEntries": {
-			DB: &DBMock{
-				CheckDocumentBranchExistsFunc: func(context.Context, xid.ID, xid.ID, string) error {
-					return nil
-				},
-				FetchDocumentActivityEntriesFunc: func(context.Context, xid.ID, xid.ID, string, activityCore.Query) (activityCore.Page, error) {
+				FetchDocumentActivityFunc: func(context.Context, xid.ID, string, activityCore.Query) (activityCore.Page, error) {
 					return activityCore.Page{}, assert.AnError
 				},
 			},
-			RespCode:                     http.StatusInternalServerError,
-			CheckDocumentBranchExists:    1,
-			FetchDocumentActivityEntries: 1,
+			RespCode: http.StatusInternalServerError,
+			Fetched:  1,
 		},
-		"Successful fetch": {
+		"Error returned by DB.FetchAccessIndex": {
 			DB: &DBMock{
-				CheckDocumentBranchExistsFunc: func(context.Context, xid.ID, xid.ID, string) error {
-					return nil
-				},
-				FetchDocumentActivityEntriesFunc: func(context.Context, xid.ID, xid.ID, string, activityCore.Query) (activityCore.Page, error) {
-					return page, nil
+				FetchDocumentActivityFunc: stubPage(activityCore.TypeDocumentDuplicated, duplicated),
+				FetchAccessIndexFunc: func(context.Context, string) (access.Index, error) {
+					return access.Index{}, assert.AnError
 				},
 			},
-			Query:    "?category=comment&category=review&before=" + entryID.String() + "&limit=1",
+			RespCode: http.StatusInternalServerError,
+			Fetched:  1,
+		},
+		"Document the user cannot view": {
+			DB: &DBMock{
+				FetchDocumentActivityFunc: stubPage(activityCore.TypeDocumentDuplicated, duplicated),
+			},
 			RespCode: http.StatusOK,
-			RespJSON: fmt.Sprintf(`{
-				"entries": [{
-					"id": %[1]q,
-					"documentId": %[2]q,
-					"branchId": %[3]q,
-					"actor": {"kind": "user", "userId": "u2", "clientId": null},
-					"type": "comment.created",
-					"category": "comment",
-					"target": {"kind": "comment-revision", "id": %[4]q},
-					"metadata": {"commentId": %[5]q},
-					"subject": {
-						"id": %[4]q,
-						"commentId": %[5]q,
-						"organizationId": "org1",
-						"content": {"text": "hello"},
-						"userId": "u2",
-						"createdAt": "2026-11-27T10:14:03Z"
-					},
-					"createdAt": "2026-11-27T10:14:03Z",
-					"updatedAt": "2026-11-27T10:14:03Z"
-				}],
-				"next": %[1]q
-			}`, entryID, documentID, branchID, revisionID, commentID),
-			CheckDocumentBranchExists:    1,
-			FetchDocumentActivityEntries: 1,
-			ActivityQuery: activityCore.Query{
-				Categories: []activityCore.Category{activityCore.CategoryComment, activityCore.CategoryReview},
-				Before:     entryID,
-				Limit:      1,
+			RespJSON: respPage(activityCore.TypeDocumentDuplicated, `{"source": null}`),
+			Fetched:  1,
+		},
+		"Document the user can view": {
+			DB: &DBMock{
+				FetchDocumentActivityFunc: stubPage(activityCore.TypeDocumentDuplicated, duplicated),
+				// an owner can view every document of the index.
+				FetchOrganizationMemberRoleFunc: func(context.Context, string, string) (org.Role, error) {
+					return org.RoleOwner, nil
+				},
+				FetchAccessIndexFunc: func(context.Context, string) (access.Index, error) {
+					return access.Index{Parents: map[xid.ID]null.Value[xid.ID]{sourceID: {}}}, nil
+				},
+			},
+			RespCode: http.StatusOK,
+			RespJSON: respPage(
+				activityCore.TypeDocumentDuplicated,
+				fmt.Sprintf(`{"source": {"id": %q, "name": "Runbook"}}`, sourceID),
+			),
+			Fetched: 1,
+		},
+		"Every filter": {
+			DB: &DBMock{
+				FetchDocumentActivityFunc: stubPage(activityCore.TypeDocumentCreated, func() any { return &activityCore.NoData{} }),
+			},
+			Query: "?category=comment&category=review&actorKind=mcp&actorKind=assistant&commentStatus=open&commentStatus=detached&sort=oldest" +
+				"&cursor=" + entryID.String() + "&limit=1" +
+				"&branchId=" + sourceID.String() + "&branchId=" + entryID.String() + "&userId=u2&userId=u3&commentId=" + documentID.String() +
+				"&from=2026-11-01T00:00:00Z&to=2026-11-02T00:00:00Z",
+			RespCode: http.StatusOK,
+			RespJSON: respPage(activityCore.TypeDocumentCreated, `{}`),
+			Fetched:  1,
+			Qr: activityCore.Query{
+				Categories:      []activityCore.Category{activityCore.CategoryComment, activityCore.CategoryReview},
+				ActorKinds:      []document.ActorKind{document.ActorKindMCP, document.ActorKindAssistant},
+				CommentStatuses: []activityCore.CommentStatus{activityCore.CommentStatusOpen, activityCore.CommentStatusDetached},
+				Sort:            activityCore.SortOldest,
+				Cursor:          entryID,
+				Limit:           1,
+				BranchIDs:       []xid.ID{sourceID, entryID},
+				UserIDs:         []string{"u2", "u3"},
+				CommentID:       documentID,
+				From:            time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+				To:              time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC),
 			},
 		},
 	}
@@ -206,10 +202,6 @@ func Test_Handler_FetchDocumentActivity(t *testing.T) {
 				ctx = testutil.AddChiCtx(ctx, "documentId", documentID.String())
 			}
 
-			if !c.OmitBranch {
-				ctx = testutil.AddChiCtx(ctx, "branchId", branchID.String())
-			}
-
 			rec := httptest.NewRecorder()
 
 			NewHandler(slog.New(slog.DiscardHandler), c.DB).FetchDocumentActivity(rec, req.WithContext(ctx))
@@ -220,26 +212,16 @@ func Test_Handler_FetchDocumentActivity(t *testing.T) {
 				assert.JSONEq(t, c.RespJSON, rec.Body.String())
 			}
 
-			bb := c.DB.CheckDocumentBranchExistsCalls()
-			require.Len(t, bb, c.CheckDocumentBranchExists)
+			ff := c.DB.FetchDocumentActivityCalls()
+			require.Len(t, ff, c.Fetched)
 
-			if c.CheckDocumentBranchExists > 0 {
-				assert.Equal(t, documentID, bb[0].DocID)
-				assert.Equal(t, branchID, bb[0].BranchID)
-				assert.Equal(t, "org1", bb[0].OrganizationID)
-			}
-
-			ff := c.DB.FetchDocumentActivityEntriesCalls()
-			require.Len(t, ff, c.FetchDocumentActivityEntries)
-
-			if c.FetchDocumentActivityEntries == 0 {
+			if c.Fetched == 0 {
 				return
 			}
 
 			assert.Equal(t, documentID, ff[0].DocumentID)
-			assert.Equal(t, branchID, ff[0].BranchID)
 			assert.Equal(t, "org1", ff[0].OrganizationID)
-			assert.Equal(t, c.ActivityQuery, ff[0].Qr)
+			assert.Equal(t, c.Qr, ff[0].Qr)
 		})
 	}
 }

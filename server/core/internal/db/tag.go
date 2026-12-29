@@ -300,7 +300,7 @@ func (a *agent) DeleteTag(ctx context.Context, id xid.ID, organizationID string)
 // change. Assigning a tag the branch already carries changes nothing; a
 // branch or tag outside the organization, or a branch of another document,
 // is not found.
-func (a *agent) AssignBranchTag(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error {
+func (a *agent) AssignBranchTag(ctx context.Context, actor document.Actor, doc document.Document, tagID xid.ID) error {
 	t, err := a.FetchTag(ctx, tagID, doc.OrganizationID)
 	if err != nil {
 		return err
@@ -351,7 +351,7 @@ func (a *agent) AssignBranchTag(ctx context.Context, actor activity.Actor, doc d
 // UnassignBranchTag stops a document's branch carrying a tag and records the
 // change. Removing a tag the branch does not carry changes nothing; a tag
 // outside the organization is not found.
-func (a *agent) UnassignBranchTag(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error {
+func (a *agent) UnassignBranchTag(ctx context.Context, actor document.Actor, doc document.Document, tagID xid.ID) error {
 	t, err := a.FetchTag(ctx, tagID, doc.OrganizationID)
 	if err != nil {
 		return err
@@ -392,9 +392,9 @@ func (a *agent) CopyBranchTags(ctx context.Context, organizationID string, fromB
 	return a.copyBranchTags(ctx, a.sql, organizationID, fromBranchID, toBranchID)
 }
 
-// ReplaceBranchTags makes the target branch carry exactly the tags the
+// replaceBranchTags makes the target branch carry exactly the tags the
 // source branch carries.
-func (a *agent) ReplaceBranchTags(ctx context.Context, organizationID string, fromBranchID, toBranchID xid.ID) error {
+func (a *agent) replaceBranchTags(ctx context.Context, organizationID string, fromBranchID, toBranchID xid.ID) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		q, args := a.builder.Delete("document_branch_tags").
 			Where(sq.Eq{

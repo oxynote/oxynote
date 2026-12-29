@@ -10,8 +10,6 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
-	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/rs/xid"
@@ -27,7 +25,7 @@ var _ Tx = &TxMock{}
 //
 //		// make and configure a mocked Tx
 //		mockedTx := &TxMock{
-//			AssignBranchTagFunc: func(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error {
+//			AssignBranchTagFunc: func(ctx context.Context, actor document.Actor, doc document.Document, tagID xid.ID) error {
 //				panic("mock out the AssignBranchTag method")
 //			},
 //			CanManageResourceFunc: func(ctx context.Context, resource access.Resource, userID string, organizationID string) (bool, error) {
@@ -39,17 +37,20 @@ var _ Tx = &TxMock{}
 //			CopyBranchTagsFunc: func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error {
 //				panic("mock out the CopyBranchTags method")
 //			},
+//			CopyDocumentHooksFunc: func(ctx context.Context, fromBranchID xid.ID, toBranchID xid.ID, documentID xid.ID, organizationID string, newBlockIDs map[string]string) error {
+//				panic("mock out the CopyDocumentHooks method")
+//			},
 //			CopyDocumentRulesFunc: func(ctx context.Context, fromID xid.ID, documentID xid.ID, organizationID string) error {
 //				panic("mock out the CopyDocumentRules method")
+//			},
+//			CreateDocumentRulesFunc: func(ctx context.Context, rules access.Rules, organizationID string) error {
+//				panic("mock out the CreateDocumentRules method")
 //			},
 //			DeleteDocumentFunc: func(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error) {
 //				panic("mock out the DeleteDocument method")
 //			},
 //			FetchAccessIndexFunc: func(ctx context.Context, organizationID string) (access.Index, error) {
 //				panic("mock out the FetchAccessIndex method")
-//			},
-//			FetchDocumentHooksByBranchIDFunc: func(ctx context.Context, branchID xid.ID, organizationID string) ([]hook.Hook, error) {
-//				panic("mock out the FetchDocumentHooksByBranchID method")
 //			},
 //			FetchDocumentRulesFunc: func(ctx context.Context, documentID xid.ID, organizationID string) (access.Rules, error) {
 //				panic("mock out the FetchDocumentRules method")
@@ -69,14 +70,11 @@ var _ Tx = &TxMock{}
 //			FetchUserAccessGroupIDsFunc: func(ctx context.Context, userID string, organizationID string) ([]xid.ID, error) {
 //				panic("mock out the FetchUserAccessGroupIDs method")
 //			},
-//			InsertDocumentFunc: func(ctx context.Context, doc document.Document) error {
+//			InsertDocumentFunc: func(ctx context.Context, actor document.Actor, doc document.Document) error {
 //				panic("mock out the InsertDocument method")
 //			},
-//			InsertDocumentActivityEntriesFunc: func(ctx context.Context, entries ...activity.Entry) error {
-//				panic("mock out the InsertDocumentActivityEntries method")
-//			},
-//			InsertDocumentHookFunc: func(ctx context.Context, hk hook.Hook) error {
-//				panic("mock out the InsertDocumentHook method")
+//			InsertDuplicatedDocumentFunc: func(ctx context.Context, actor document.Actor, doc document.Document, sourceID xid.ID) error {
+//				panic("mock out the InsertDuplicatedDocument method")
 //			},
 //			InsertTagFunc: func(ctx context.Context, t tag.Tag) error {
 //				panic("mock out the InsertTag method")
@@ -90,13 +88,10 @@ var _ Tx = &TxMock{}
 //			RecordDocumentBranchHistoryEntryFunc: func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) (xid.ID, error) {
 //				panic("mock out the RecordDocumentBranchHistoryEntry method")
 //			},
-//			ReplaceDocumentRulesFunc: func(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error {
-//				panic("mock out the ReplaceDocumentRules method")
-//			},
 //			RollbackFunc: func() error {
 //				panic("mock out the Rollback method")
 //			},
-//			UpdateDocumentParentIDFunc: func(ctx context.Context, actor activity.Actor, id xid.ID, fromID null.Value[xid.ID], toID null.Value[xid.ID], organizationID string) error {
+//			UpdateDocumentParentIDFunc: func(ctx context.Context, actor document.Actor, id xid.ID, fromID null.Value[xid.ID], toID null.Value[xid.ID], organizationID string) error {
 //				panic("mock out the UpdateDocumentParentID method")
 //			},
 //			UpdateDocumentTreeFunc: func(ctx context.Context, ss document.Summaries, organizationID string) error {
@@ -110,7 +105,7 @@ var _ Tx = &TxMock{}
 //	}
 type TxMock struct {
 	// AssignBranchTagFunc mocks the AssignBranchTag method.
-	AssignBranchTagFunc func(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error
+	AssignBranchTagFunc func(ctx context.Context, actor document.Actor, doc document.Document, tagID xid.ID) error
 
 	// CanManageResourceFunc mocks the CanManageResource method.
 	CanManageResourceFunc func(ctx context.Context, resource access.Resource, userID string, organizationID string) (bool, error)
@@ -121,17 +116,20 @@ type TxMock struct {
 	// CopyBranchTagsFunc mocks the CopyBranchTags method.
 	CopyBranchTagsFunc func(ctx context.Context, organizationID string, fromBranchID xid.ID, toBranchID xid.ID) error
 
+	// CopyDocumentHooksFunc mocks the CopyDocumentHooks method.
+	CopyDocumentHooksFunc func(ctx context.Context, fromBranchID xid.ID, toBranchID xid.ID, documentID xid.ID, organizationID string, newBlockIDs map[string]string) error
+
 	// CopyDocumentRulesFunc mocks the CopyDocumentRules method.
 	CopyDocumentRulesFunc func(ctx context.Context, fromID xid.ID, documentID xid.ID, organizationID string) error
+
+	// CreateDocumentRulesFunc mocks the CreateDocumentRules method.
+	CreateDocumentRulesFunc func(ctx context.Context, rules access.Rules, organizationID string) error
 
 	// DeleteDocumentFunc mocks the DeleteDocument method.
 	DeleteDocumentFunc func(ctx context.Context, id xid.ID, organizationID string) ([]xid.ID, error)
 
 	// FetchAccessIndexFunc mocks the FetchAccessIndex method.
 	FetchAccessIndexFunc func(ctx context.Context, organizationID string) (access.Index, error)
-
-	// FetchDocumentHooksByBranchIDFunc mocks the FetchDocumentHooksByBranchID method.
-	FetchDocumentHooksByBranchIDFunc func(ctx context.Context, branchID xid.ID, organizationID string) ([]hook.Hook, error)
 
 	// FetchDocumentRulesFunc mocks the FetchDocumentRules method.
 	FetchDocumentRulesFunc func(ctx context.Context, documentID xid.ID, organizationID string) (access.Rules, error)
@@ -152,13 +150,10 @@ type TxMock struct {
 	FetchUserAccessGroupIDsFunc func(ctx context.Context, userID string, organizationID string) ([]xid.ID, error)
 
 	// InsertDocumentFunc mocks the InsertDocument method.
-	InsertDocumentFunc func(ctx context.Context, doc document.Document) error
+	InsertDocumentFunc func(ctx context.Context, actor document.Actor, doc document.Document) error
 
-	// InsertDocumentActivityEntriesFunc mocks the InsertDocumentActivityEntries method.
-	InsertDocumentActivityEntriesFunc func(ctx context.Context, entries ...activity.Entry) error
-
-	// InsertDocumentHookFunc mocks the InsertDocumentHook method.
-	InsertDocumentHookFunc func(ctx context.Context, hk hook.Hook) error
+	// InsertDuplicatedDocumentFunc mocks the InsertDuplicatedDocument method.
+	InsertDuplicatedDocumentFunc func(ctx context.Context, actor document.Actor, doc document.Document, sourceID xid.ID) error
 
 	// InsertTagFunc mocks the InsertTag method.
 	InsertTagFunc func(ctx context.Context, t tag.Tag) error
@@ -172,14 +167,11 @@ type TxMock struct {
 	// RecordDocumentBranchHistoryEntryFunc mocks the RecordDocumentBranchHistoryEntry method.
 	RecordDocumentBranchHistoryEntryFunc func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) (xid.ID, error)
 
-	// ReplaceDocumentRulesFunc mocks the ReplaceDocumentRules method.
-	ReplaceDocumentRulesFunc func(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error
-
 	// RollbackFunc mocks the Rollback method.
 	RollbackFunc func() error
 
 	// UpdateDocumentParentIDFunc mocks the UpdateDocumentParentID method.
-	UpdateDocumentParentIDFunc func(ctx context.Context, actor activity.Actor, id xid.ID, fromID null.Value[xid.ID], toID null.Value[xid.ID], organizationID string) error
+	UpdateDocumentParentIDFunc func(ctx context.Context, actor document.Actor, id xid.ID, fromID null.Value[xid.ID], toID null.Value[xid.ID], organizationID string) error
 
 	// UpdateDocumentTreeFunc mocks the UpdateDocumentTree method.
 	UpdateDocumentTreeFunc func(ctx context.Context, ss document.Summaries, organizationID string) error
@@ -191,7 +183,7 @@ type TxMock struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor document.Actor
 			// Doc is the doc argument value.
 			Doc document.Document
 			// TagID is the tagID argument value.
@@ -222,6 +214,21 @@ type TxMock struct {
 			// ToBranchID is the toBranchID argument value.
 			ToBranchID xid.ID
 		}
+		// CopyDocumentHooks holds details about calls to the CopyDocumentHooks method.
+		CopyDocumentHooks []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// FromBranchID is the fromBranchID argument value.
+			FromBranchID xid.ID
+			// ToBranchID is the toBranchID argument value.
+			ToBranchID xid.ID
+			// DocumentID is the documentID argument value.
+			DocumentID xid.ID
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+			// NewBlockIDs is the newBlockIDs argument value.
+			NewBlockIDs map[string]string
+		}
 		// CopyDocumentRules holds details about calls to the CopyDocumentRules method.
 		CopyDocumentRules []struct {
 			// Ctx is the ctx argument value.
@@ -230,6 +237,15 @@ type TxMock struct {
 			FromID xid.ID
 			// DocumentID is the documentID argument value.
 			DocumentID xid.ID
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
+		}
+		// CreateDocumentRules holds details about calls to the CreateDocumentRules method.
+		CreateDocumentRules []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Rules is the rules argument value.
+			Rules access.Rules
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
@@ -246,15 +262,6 @@ type TxMock struct {
 		FetchAccessIndex []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-		}
-		// FetchDocumentHooksByBranchID holds details about calls to the FetchDocumentHooksByBranchID method.
-		FetchDocumentHooksByBranchID []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// BranchID is the branchID argument value.
-			BranchID xid.ID
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 		}
@@ -316,22 +323,21 @@ type TxMock struct {
 		InsertDocument []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor document.Actor
 			// Doc is the doc argument value.
 			Doc document.Document
 		}
-		// InsertDocumentActivityEntries holds details about calls to the InsertDocumentActivityEntries method.
-		InsertDocumentActivityEntries []struct {
+		// InsertDuplicatedDocument holds details about calls to the InsertDuplicatedDocument method.
+		InsertDuplicatedDocument []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
-			// Entries is the entries argument value.
-			Entries []activity.Entry
-		}
-		// InsertDocumentHook holds details about calls to the InsertDocumentHook method.
-		InsertDocumentHook []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// Hk is the hk argument value.
-			Hk hook.Hook
+			// Actor is the actor argument value.
+			Actor document.Actor
+			// Doc is the doc argument value.
+			Doc document.Document
+			// SourceID is the sourceID argument value.
+			SourceID xid.ID
 		}
 		// InsertTag holds details about calls to the InsertTag method.
 		InsertTag []struct {
@@ -371,17 +377,6 @@ type TxMock struct {
 			// Boundary is the boundary argument value.
 			Boundary bool
 		}
-		// ReplaceDocumentRules holds details about calls to the ReplaceDocumentRules method.
-		ReplaceDocumentRules []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// Actor is the actor argument value.
-			Actor activity.Actor
-			// Rules is the rules argument value.
-			Rules access.Rules
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-		}
 		// Rollback holds details about calls to the Rollback method.
 		Rollback []struct {
 		}
@@ -390,7 +385,7 @@ type TxMock struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor document.Actor
 			// ID is the id argument value.
 			ID xid.ID
 			// FromID is the fromID argument value.
@@ -414,10 +409,11 @@ type TxMock struct {
 	lockCanManageResource                   sync.RWMutex
 	lockCommit                              sync.RWMutex
 	lockCopyBranchTags                      sync.RWMutex
+	lockCopyDocumentHooks                   sync.RWMutex
 	lockCopyDocumentRules                   sync.RWMutex
+	lockCreateDocumentRules                 sync.RWMutex
 	lockDeleteDocument                      sync.RWMutex
 	lockFetchAccessIndex                    sync.RWMutex
-	lockFetchDocumentHooksByBranchID        sync.RWMutex
 	lockFetchDocumentRules                  sync.RWMutex
 	lockFetchDocumentTreeByDocumentParentID sync.RWMutex
 	lockFetchOrganizationMemberRole         sync.RWMutex
@@ -425,23 +421,21 @@ type TxMock struct {
 	lockFetchTagTree                        sync.RWMutex
 	lockFetchUserAccessGroupIDs             sync.RWMutex
 	lockInsertDocument                      sync.RWMutex
-	lockInsertDocumentActivityEntries       sync.RWMutex
-	lockInsertDocumentHook                  sync.RWMutex
+	lockInsertDuplicatedDocument            sync.RWMutex
 	lockInsertTag                           sync.RWMutex
 	lockLockOrganization                    sync.RWMutex
 	lockMoveDocumentToTop                   sync.RWMutex
 	lockRecordDocumentBranchHistoryEntry    sync.RWMutex
-	lockReplaceDocumentRules                sync.RWMutex
 	lockRollback                            sync.RWMutex
 	lockUpdateDocumentParentID              sync.RWMutex
 	lockUpdateDocumentTree                  sync.RWMutex
 }
 
 // AssignBranchTag calls AssignBranchTagFunc.
-func (mock *TxMock) AssignBranchTag(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error {
+func (mock *TxMock) AssignBranchTag(ctx context.Context, actor document.Actor, doc document.Document, tagID xid.ID) error {
 	callInfo := struct {
 		Ctx   context.Context
-		Actor activity.Actor
+		Actor document.Actor
 		Doc   document.Document
 		TagID xid.ID
 	}{
@@ -468,13 +462,13 @@ func (mock *TxMock) AssignBranchTag(ctx context.Context, actor activity.Actor, d
 //	len(mockedTx.AssignBranchTagCalls())
 func (mock *TxMock) AssignBranchTagCalls() []struct {
 	Ctx   context.Context
-	Actor activity.Actor
+	Actor document.Actor
 	Doc   document.Document
 	TagID xid.ID
 } {
 	var calls []struct {
 		Ctx   context.Context
-		Actor activity.Actor
+		Actor document.Actor
 		Doc   document.Document
 		TagID xid.ID
 	}
@@ -609,6 +603,61 @@ func (mock *TxMock) CopyBranchTagsCalls() []struct {
 	return calls
 }
 
+// CopyDocumentHooks calls CopyDocumentHooksFunc.
+func (mock *TxMock) CopyDocumentHooks(ctx context.Context, fromBranchID xid.ID, toBranchID xid.ID, documentID xid.ID, organizationID string, newBlockIDs map[string]string) error {
+	callInfo := struct {
+		Ctx            context.Context
+		FromBranchID   xid.ID
+		ToBranchID     xid.ID
+		DocumentID     xid.ID
+		OrganizationID string
+		NewBlockIDs    map[string]string
+	}{
+		Ctx:            ctx,
+		FromBranchID:   fromBranchID,
+		ToBranchID:     toBranchID,
+		DocumentID:     documentID,
+		OrganizationID: organizationID,
+		NewBlockIDs:    newBlockIDs,
+	}
+	mock.lockCopyDocumentHooks.Lock()
+	mock.calls.CopyDocumentHooks = append(mock.calls.CopyDocumentHooks, callInfo)
+	mock.lockCopyDocumentHooks.Unlock()
+	if mock.CopyDocumentHooksFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.CopyDocumentHooksFunc(ctx, fromBranchID, toBranchID, documentID, organizationID, newBlockIDs)
+}
+
+// CopyDocumentHooksCalls gets all the calls that were made to CopyDocumentHooks.
+// Check the length with:
+//
+//	len(mockedTx.CopyDocumentHooksCalls())
+func (mock *TxMock) CopyDocumentHooksCalls() []struct {
+	Ctx            context.Context
+	FromBranchID   xid.ID
+	ToBranchID     xid.ID
+	DocumentID     xid.ID
+	OrganizationID string
+	NewBlockIDs    map[string]string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		FromBranchID   xid.ID
+		ToBranchID     xid.ID
+		DocumentID     xid.ID
+		OrganizationID string
+		NewBlockIDs    map[string]string
+	}
+	mock.lockCopyDocumentHooks.RLock()
+	calls = mock.calls.CopyDocumentHooks
+	mock.lockCopyDocumentHooks.RUnlock()
+	return calls
+}
+
 // CopyDocumentRules calls CopyDocumentRulesFunc.
 func (mock *TxMock) CopyDocumentRules(ctx context.Context, fromID xid.ID, documentID xid.ID, organizationID string) error {
 	callInfo := struct {
@@ -653,6 +702,49 @@ func (mock *TxMock) CopyDocumentRulesCalls() []struct {
 	mock.lockCopyDocumentRules.RLock()
 	calls = mock.calls.CopyDocumentRules
 	mock.lockCopyDocumentRules.RUnlock()
+	return calls
+}
+
+// CreateDocumentRules calls CreateDocumentRulesFunc.
+func (mock *TxMock) CreateDocumentRules(ctx context.Context, rules access.Rules, organizationID string) error {
+	callInfo := struct {
+		Ctx            context.Context
+		Rules          access.Rules
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		Rules:          rules,
+		OrganizationID: organizationID,
+	}
+	mock.lockCreateDocumentRules.Lock()
+	mock.calls.CreateDocumentRules = append(mock.calls.CreateDocumentRules, callInfo)
+	mock.lockCreateDocumentRules.Unlock()
+	if mock.CreateDocumentRulesFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.CreateDocumentRulesFunc(ctx, rules, organizationID)
+}
+
+// CreateDocumentRulesCalls gets all the calls that were made to CreateDocumentRules.
+// Check the length with:
+//
+//	len(mockedTx.CreateDocumentRulesCalls())
+func (mock *TxMock) CreateDocumentRulesCalls() []struct {
+	Ctx            context.Context
+	Rules          access.Rules
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		Rules          access.Rules
+		OrganizationID string
+	}
+	mock.lockCreateDocumentRules.RLock()
+	calls = mock.calls.CreateDocumentRules
+	mock.lockCreateDocumentRules.RUnlock()
 	return calls
 }
 
@@ -737,50 +829,6 @@ func (mock *TxMock) FetchAccessIndexCalls() []struct {
 	mock.lockFetchAccessIndex.RLock()
 	calls = mock.calls.FetchAccessIndex
 	mock.lockFetchAccessIndex.RUnlock()
-	return calls
-}
-
-// FetchDocumentHooksByBranchID calls FetchDocumentHooksByBranchIDFunc.
-func (mock *TxMock) FetchDocumentHooksByBranchID(ctx context.Context, branchID xid.ID, organizationID string) ([]hook.Hook, error) {
-	callInfo := struct {
-		Ctx            context.Context
-		BranchID       xid.ID
-		OrganizationID string
-	}{
-		Ctx:            ctx,
-		BranchID:       branchID,
-		OrganizationID: organizationID,
-	}
-	mock.lockFetchDocumentHooksByBranchID.Lock()
-	mock.calls.FetchDocumentHooksByBranchID = append(mock.calls.FetchDocumentHooksByBranchID, callInfo)
-	mock.lockFetchDocumentHooksByBranchID.Unlock()
-	if mock.FetchDocumentHooksByBranchIDFunc == nil {
-		var (
-			hooksOut []hook.Hook
-			errOut   error
-		)
-		return hooksOut, errOut
-	}
-	return mock.FetchDocumentHooksByBranchIDFunc(ctx, branchID, organizationID)
-}
-
-// FetchDocumentHooksByBranchIDCalls gets all the calls that were made to FetchDocumentHooksByBranchID.
-// Check the length with:
-//
-//	len(mockedTx.FetchDocumentHooksByBranchIDCalls())
-func (mock *TxMock) FetchDocumentHooksByBranchIDCalls() []struct {
-	Ctx            context.Context
-	BranchID       xid.ID
-	OrganizationID string
-} {
-	var calls []struct {
-		Ctx            context.Context
-		BranchID       xid.ID
-		OrganizationID string
-	}
-	mock.lockFetchDocumentHooksByBranchID.RLock()
-	calls = mock.calls.FetchDocumentHooksByBranchID
-	mock.lockFetchDocumentHooksByBranchID.RUnlock()
 	return calls
 }
 
@@ -1049,13 +1097,15 @@ func (mock *TxMock) FetchUserAccessGroupIDsCalls() []struct {
 }
 
 // InsertDocument calls InsertDocumentFunc.
-func (mock *TxMock) InsertDocument(ctx context.Context, doc document.Document) error {
+func (mock *TxMock) InsertDocument(ctx context.Context, actor document.Actor, doc document.Document) error {
 	callInfo := struct {
-		Ctx context.Context
-		Doc document.Document
+		Ctx   context.Context
+		Actor document.Actor
+		Doc   document.Document
 	}{
-		Ctx: ctx,
-		Doc: doc,
+		Ctx:   ctx,
+		Actor: actor,
+		Doc:   doc,
 	}
 	mock.lockInsertDocument.Lock()
 	mock.calls.InsertDocument = append(mock.calls.InsertDocument, callInfo)
@@ -1066,7 +1116,7 @@ func (mock *TxMock) InsertDocument(ctx context.Context, doc document.Document) e
 		)
 		return errOut
 	}
-	return mock.InsertDocumentFunc(ctx, doc)
+	return mock.InsertDocumentFunc(ctx, actor, doc)
 }
 
 // InsertDocumentCalls gets all the calls that were made to InsertDocument.
@@ -1074,12 +1124,14 @@ func (mock *TxMock) InsertDocument(ctx context.Context, doc document.Document) e
 //
 //	len(mockedTx.InsertDocumentCalls())
 func (mock *TxMock) InsertDocumentCalls() []struct {
-	Ctx context.Context
-	Doc document.Document
+	Ctx   context.Context
+	Actor document.Actor
+	Doc   document.Document
 } {
 	var calls []struct {
-		Ctx context.Context
-		Doc document.Document
+		Ctx   context.Context
+		Actor document.Actor
+		Doc   document.Document
 	}
 	mock.lockInsertDocument.RLock()
 	calls = mock.calls.InsertDocument
@@ -1087,81 +1139,50 @@ func (mock *TxMock) InsertDocumentCalls() []struct {
 	return calls
 }
 
-// InsertDocumentActivityEntries calls InsertDocumentActivityEntriesFunc.
-func (mock *TxMock) InsertDocumentActivityEntries(ctx context.Context, entries ...activity.Entry) error {
+// InsertDuplicatedDocument calls InsertDuplicatedDocumentFunc.
+func (mock *TxMock) InsertDuplicatedDocument(ctx context.Context, actor document.Actor, doc document.Document, sourceID xid.ID) error {
 	callInfo := struct {
-		Ctx     context.Context
-		Entries []activity.Entry
+		Ctx      context.Context
+		Actor    document.Actor
+		Doc      document.Document
+		SourceID xid.ID
 	}{
-		Ctx:     ctx,
-		Entries: entries,
+		Ctx:      ctx,
+		Actor:    actor,
+		Doc:      doc,
+		SourceID: sourceID,
 	}
-	mock.lockInsertDocumentActivityEntries.Lock()
-	mock.calls.InsertDocumentActivityEntries = append(mock.calls.InsertDocumentActivityEntries, callInfo)
-	mock.lockInsertDocumentActivityEntries.Unlock()
-	if mock.InsertDocumentActivityEntriesFunc == nil {
+	mock.lockInsertDuplicatedDocument.Lock()
+	mock.calls.InsertDuplicatedDocument = append(mock.calls.InsertDuplicatedDocument, callInfo)
+	mock.lockInsertDuplicatedDocument.Unlock()
+	if mock.InsertDuplicatedDocumentFunc == nil {
 		var (
 			errOut error
 		)
 		return errOut
 	}
-	return mock.InsertDocumentActivityEntriesFunc(ctx, entries...)
+	return mock.InsertDuplicatedDocumentFunc(ctx, actor, doc, sourceID)
 }
 
-// InsertDocumentActivityEntriesCalls gets all the calls that were made to InsertDocumentActivityEntries.
+// InsertDuplicatedDocumentCalls gets all the calls that were made to InsertDuplicatedDocument.
 // Check the length with:
 //
-//	len(mockedTx.InsertDocumentActivityEntriesCalls())
-func (mock *TxMock) InsertDocumentActivityEntriesCalls() []struct {
-	Ctx     context.Context
-	Entries []activity.Entry
+//	len(mockedTx.InsertDuplicatedDocumentCalls())
+func (mock *TxMock) InsertDuplicatedDocumentCalls() []struct {
+	Ctx      context.Context
+	Actor    document.Actor
+	Doc      document.Document
+	SourceID xid.ID
 } {
 	var calls []struct {
-		Ctx     context.Context
-		Entries []activity.Entry
+		Ctx      context.Context
+		Actor    document.Actor
+		Doc      document.Document
+		SourceID xid.ID
 	}
-	mock.lockInsertDocumentActivityEntries.RLock()
-	calls = mock.calls.InsertDocumentActivityEntries
-	mock.lockInsertDocumentActivityEntries.RUnlock()
-	return calls
-}
-
-// InsertDocumentHook calls InsertDocumentHookFunc.
-func (mock *TxMock) InsertDocumentHook(ctx context.Context, hk hook.Hook) error {
-	callInfo := struct {
-		Ctx context.Context
-		Hk  hook.Hook
-	}{
-		Ctx: ctx,
-		Hk:  hk,
-	}
-	mock.lockInsertDocumentHook.Lock()
-	mock.calls.InsertDocumentHook = append(mock.calls.InsertDocumentHook, callInfo)
-	mock.lockInsertDocumentHook.Unlock()
-	if mock.InsertDocumentHookFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.InsertDocumentHookFunc(ctx, hk)
-}
-
-// InsertDocumentHookCalls gets all the calls that were made to InsertDocumentHook.
-// Check the length with:
-//
-//	len(mockedTx.InsertDocumentHookCalls())
-func (mock *TxMock) InsertDocumentHookCalls() []struct {
-	Ctx context.Context
-	Hk  hook.Hook
-} {
-	var calls []struct {
-		Ctx context.Context
-		Hk  hook.Hook
-	}
-	mock.lockInsertDocumentHook.RLock()
-	calls = mock.calls.InsertDocumentHook
-	mock.lockInsertDocumentHook.RUnlock()
+	mock.lockInsertDuplicatedDocument.RLock()
+	calls = mock.calls.InsertDuplicatedDocument
+	mock.lockInsertDuplicatedDocument.RUnlock()
 	return calls
 }
 
@@ -1342,53 +1363,6 @@ func (mock *TxMock) RecordDocumentBranchHistoryEntryCalls() []struct {
 	return calls
 }
 
-// ReplaceDocumentRules calls ReplaceDocumentRulesFunc.
-func (mock *TxMock) ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error {
-	callInfo := struct {
-		Ctx            context.Context
-		Actor          activity.Actor
-		Rules          access.Rules
-		OrganizationID string
-	}{
-		Ctx:            ctx,
-		Actor:          actor,
-		Rules:          rules,
-		OrganizationID: organizationID,
-	}
-	mock.lockReplaceDocumentRules.Lock()
-	mock.calls.ReplaceDocumentRules = append(mock.calls.ReplaceDocumentRules, callInfo)
-	mock.lockReplaceDocumentRules.Unlock()
-	if mock.ReplaceDocumentRulesFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.ReplaceDocumentRulesFunc(ctx, actor, rules, organizationID)
-}
-
-// ReplaceDocumentRulesCalls gets all the calls that were made to ReplaceDocumentRules.
-// Check the length with:
-//
-//	len(mockedTx.ReplaceDocumentRulesCalls())
-func (mock *TxMock) ReplaceDocumentRulesCalls() []struct {
-	Ctx            context.Context
-	Actor          activity.Actor
-	Rules          access.Rules
-	OrganizationID string
-} {
-	var calls []struct {
-		Ctx            context.Context
-		Actor          activity.Actor
-		Rules          access.Rules
-		OrganizationID string
-	}
-	mock.lockReplaceDocumentRules.RLock()
-	calls = mock.calls.ReplaceDocumentRules
-	mock.lockReplaceDocumentRules.RUnlock()
-	return calls
-}
-
 // Rollback calls RollbackFunc.
 func (mock *TxMock) Rollback() error {
 	callInfo := struct {
@@ -1420,10 +1394,10 @@ func (mock *TxMock) RollbackCalls() []struct {
 }
 
 // UpdateDocumentParentID calls UpdateDocumentParentIDFunc.
-func (mock *TxMock) UpdateDocumentParentID(ctx context.Context, actor activity.Actor, id xid.ID, fromID null.Value[xid.ID], toID null.Value[xid.ID], organizationID string) error {
+func (mock *TxMock) UpdateDocumentParentID(ctx context.Context, actor document.Actor, id xid.ID, fromID null.Value[xid.ID], toID null.Value[xid.ID], organizationID string) error {
 	callInfo := struct {
 		Ctx            context.Context
-		Actor          activity.Actor
+		Actor          document.Actor
 		ID             xid.ID
 		FromID         null.Value[xid.ID]
 		ToID           null.Value[xid.ID]
@@ -1454,7 +1428,7 @@ func (mock *TxMock) UpdateDocumentParentID(ctx context.Context, actor activity.A
 //	len(mockedTx.UpdateDocumentParentIDCalls())
 func (mock *TxMock) UpdateDocumentParentIDCalls() []struct {
 	Ctx            context.Context
-	Actor          activity.Actor
+	Actor          document.Actor
 	ID             xid.ID
 	FromID         null.Value[xid.ID]
 	ToID           null.Value[xid.ID]
@@ -1462,7 +1436,7 @@ func (mock *TxMock) UpdateDocumentParentIDCalls() []struct {
 } {
 	var calls []struct {
 		Ctx            context.Context
-		Actor          activity.Actor
+		Actor          document.Actor
 		ID             xid.ID
 		FromID         null.Value[xid.ID]
 		ToID           null.Value[xid.ID]

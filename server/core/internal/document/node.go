@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"net/url"
 	"reflect"
@@ -84,9 +85,24 @@ func (rb RootBlock) HasBlock(blockID string) bool {
 // HasComment reports whether the comment with the given ID is anchored to
 // a block or a text in the root block.
 func (rb RootBlock) HasComment(commentID string) bool {
-	return slices.ContainsFunc(rb.Content, func(b Block) bool {
-		return b.hasComment(commentID)
-	})
+	for b := range rb.Blocks() {
+		if slices.Contains(b.CommentIDs(), commentID) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// Blocks returns every block of the tree in reading order.
+func (rb RootBlock) Blocks() iter.Seq[Block] {
+	return func(yield func(Block) bool) {
+		for _, b := range rb.Content {
+			if !b.walk(yield) {
+				return
+			}
+		}
+	}
 }
 
 // Equal reports whether two block trees are the same. They are compared as
@@ -187,22 +203,45 @@ func (b Block) FindByUID(uid string) (Block, bool) {
 	return Block{}, false
 }
 
-// hasComment reports whether the comment with the given ID is anchored to
-// the block, its text or a block below it.
-func (b Block) hasComment(commentID string) bool {
-	if b.Attrs.Get(AttrCommentID).String() == commentID {
-		return true
+// CommentIDs returns the ids of the comments on the block itself, without
+// the ones on blocks below it.
+func (b Block) CommentIDs() []string {
+	var ids []string
+
+	if id := b.Attrs.Get(AttrCommentID).String(); id != "" {
+		ids = append(ids, id)
 	}
 
 	for _, m := range b.Marks {
-		if m.Type == MarkComment && m.Attrs.Get(MarkAttrCommentID).String() == commentID {
-			return true
+		if m.Type == MarkComment {
+			ids = append(ids, m.Attrs.Get(MarkAttrCommentID).String())
 		}
 	}
 
-	return slices.ContainsFunc(b.Content, func(cb Block) bool {
-		return cb.hasComment(commentID)
-	})
+	return ids
+}
+
+// Blocks returns the block and every block below it, in reading order.
+func (b Block) Blocks() iter.Seq[Block] {
+	return func(yield func(Block) bool) {
+		b.walk(yield)
+	}
+}
+
+// walk calls yield with the block and every block below it, until yield
+// returns false. It reports whether it called all of them.
+func (b Block) walk(yield func(Block) bool) bool {
+	if !yield(b) {
+		return false
+	}
+
+	for _, cb := range b.Content {
+		if !cb.walk(yield) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // FirstChild returns the block's first child of type typ, or the zero

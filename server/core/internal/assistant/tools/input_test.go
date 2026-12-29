@@ -20,7 +20,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	datasourceMock "github.com/oxynote/oxynote/server/core/internal/datasource/_mock"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook/processor"
 	"github.com/oxynote/oxynote/server/core/internal/org"
@@ -63,7 +62,7 @@ const (
 )
 
 // _testActor is who the test session's writes are credited to.
-var _testActor = activity.MCPActor("user", "client")
+var _testActor = document.MCPActor("user", "client")
 
 // testDeps builds session wiring with don't-care dependencies. Pass the
 // mocks a test cares about; nil leaves a don't-care in place.
@@ -498,7 +497,7 @@ func failingDocumentDB() *DBMock {
 // stubApplier accepts every edit it is handed.
 func stubApplier() *EditApplierMock {
 	return &EditApplierMock{
-		ApplyFunc: func(_ context.Context, _, _ xid.ID, _ []edit.Operation, _ activity.Actor, _ bool) (edit.Result, error) {
+		ApplyFunc: func(_ context.Context, _, _ xid.ID, _ []edit.Operation, _ document.Actor, _ bool) (edit.Result, error) {
 			return edit.Result{Errors: []edit.OpError{}}, nil
 		},
 	}
@@ -2022,15 +2021,15 @@ func Test_input_baseKey(t *testing.T) {
 	t.Parallel()
 
 	cc := map[string]struct {
-		Actor  activity.Actor
+		Actor  document.Actor
 		Result string
 	}{
-		"MCP client": {Actor: activity.MCPActor("user", "client"), Result: "mcp/user/client/"},
+		"MCP client": {Actor: document.MCPActor("user", "client"), Result: "mcp/user/client/"},
 		"Other MCP client of the user": {
-			Actor:  activity.MCPActor("user", "other"),
+			Actor:  document.MCPActor("user", "other"),
 			Result: "mcp/user/other/",
 		},
-		"Assistant": {Actor: activity.AssistantActor("user"), Result: "assistant/user//"},
+		"Assistant": {Actor: document.AssistantActor("user"), Result: "assistant/user//"},
 	}
 
 	for cn, c := range cc {
@@ -2443,7 +2442,7 @@ func Test_input_CreateDocument(t *testing.T) {
 			t.Parallel()
 
 			man := &DocumentManagerMock{
-				CreateDocumentFunc: func(context.Context, activity.Actor, document.Document) error { return c.CreateErr },
+				CreateDocumentFunc: func(context.Context, document.Actor, document.Document) error { return c.CreateErr },
 			}
 
 			d := testDeps(nil, nil, nil)
@@ -2489,7 +2488,7 @@ func Test_input_DeleteDocument(t *testing.T) {
 			t.Parallel()
 
 			man := &DocumentManagerMock{
-				DeleteDocumentFunc: func(context.Context, activity.Actor, xid.ID, string) error { return c.DeleteErr },
+				DeleteDocumentFunc: func(context.Context, document.Actor, xid.ID, string) error { return c.DeleteErr },
 			}
 
 			d := testDeps(c.DB, nil, nil)
@@ -2537,7 +2536,7 @@ func Test_input_MoveDocument(t *testing.T) {
 			t.Parallel()
 
 			man := &DocumentManagerMock{
-				MoveDocumentFunc: func(context.Context, activity.Actor, document.Document, null.Value[xid.ID], null.Value[int]) error {
+				MoveDocumentFunc: func(context.Context, document.Actor, document.Document, null.Value[xid.ID], null.Value[int]) error {
 					return c.MoveErr
 				},
 			}
@@ -2568,7 +2567,7 @@ func Test_input_RenameDocument(t *testing.T) {
 	doc := &document.Document{ID: _testDocID, BranchID: _stubMainBranchID, ParentID: parentID}
 
 	failing := &EditApplierMock{
-		ApplyFunc: func(context.Context, xid.ID, xid.ID, []edit.Operation, activity.Actor, bool) (edit.Result, error) {
+		ApplyFunc: func(context.Context, xid.ID, xid.ID, []edit.Operation, document.Actor, bool) (edit.Result, error) {
 			return edit.Result{}, assert.AnError
 		},
 	}
@@ -2759,7 +2758,7 @@ func Test_input_ApplyEdit(t *testing.T) {
 		"Error returned by applier.Apply": {
 			DB: stubDocumentDB(),
 			Applier: &EditApplierMock{
-				ApplyFunc: func(context.Context, xid.ID, xid.ID, []edit.Operation, activity.Actor, bool) (edit.Result, error) {
+				ApplyFunc: func(context.Context, xid.ID, xid.ID, []edit.Operation, document.Actor, bool) (edit.Result, error) {
 					return edit.Result{}, assert.AnError
 				},
 			},
@@ -2800,7 +2799,7 @@ func Test_input_ApplyEdit(t *testing.T) {
 		"Nothing applied is a failure rather than a result": {
 			DB: stubDocumentDB(),
 			Applier: &EditApplierMock{
-				ApplyFunc: func(context.Context, xid.ID, xid.ID, []edit.Operation, activity.Actor, bool) (edit.Result, error) {
+				ApplyFunc: func(context.Context, xid.ID, xid.ID, []edit.Operation, document.Actor, bool) (edit.Result, error) {
 					return edit.Result{
 						Errors: []edit.OpError{{Index: 0, Message: "block_uid not found: a"}},
 					}, nil
@@ -2812,7 +2811,7 @@ func Test_input_ApplyEdit(t *testing.T) {
 		"Failed batch names the operation that failed": {
 			DB: stubDocumentDB(),
 			Applier: &EditApplierMock{
-				ApplyFunc: func(context.Context, xid.ID, xid.ID, []edit.Operation, activity.Actor, bool) (edit.Result, error) {
+				ApplyFunc: func(context.Context, xid.ID, xid.ID, []edit.Operation, document.Actor, bool) (edit.Result, error) {
 					return edit.Result{
 						Errors: []edit.OpError{{Index: 1, Message: "uid not found"}},
 					}, nil
@@ -4124,7 +4123,7 @@ func Test_input_AssignTag(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			c.DB.AssignBranchTagFunc = func(context.Context, activity.Actor, document.Document, xid.ID) error { return c.WriteErr }
+			c.DB.AssignBranchTagFunc = func(context.Context, document.Actor, document.Document, xid.ID) error { return c.WriteErr }
 
 			tags := &TagNotifierMock{}
 
@@ -4214,7 +4213,7 @@ func Test_input_UnassignTag(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			c.DB.UnassignBranchTagFunc = func(context.Context, activity.Actor, document.Document, xid.ID) error { return c.WriteErr }
+			c.DB.UnassignBranchTagFunc = func(context.Context, document.Actor, document.Document, xid.ID) error { return c.WriteErr }
 
 			tags := &TagNotifierMock{}
 
@@ -4604,12 +4603,12 @@ func Test_input_CreateHook(t *testing.T) {
 	scheduled := processor.Settings(`{"duration":"custom","schedule":"` + _stubSchedule + `"}`)
 
 	failing := stubHookManager()
-	failing.CreateHookFunc = func(context.Context, hook.CreateInput, xid.ID, string, activity.Actor) (*hook.Hook, error) {
+	failing.CreateHookFunc = func(context.Context, hook.CreateInput, xid.ID, string, document.Actor) (*hook.Hook, error) {
 		return nil, assert.AnError
 	}
 
 	blockless := stubHookManager()
-	blockless.CreateHookFunc = func(context.Context, hook.CreateInput, xid.ID, string, activity.Actor) (*hook.Hook, error) {
+	blockless.CreateHookFunc = func(context.Context, hook.CreateInput, xid.ID, string, document.Actor) (*hook.Hook, error) {
 		return nil, hook.ErrBlockNotFound
 	}
 
@@ -4746,7 +4745,7 @@ func Test_input_UpdateHook(t *testing.T) {
 	t.Parallel()
 
 	failing := stubHookManager()
-	failing.UpdateHookFunc = func(context.Context, xid.ID, xid.ID, string, hook.UpdateInput, activity.Actor) (*hook.Hook, error) {
+	failing.UpdateHookFunc = func(context.Context, xid.ID, xid.ID, string, hook.UpdateInput, document.Actor) (*hook.Hook, error) {
 		return nil, assert.AnError
 	}
 
@@ -4819,7 +4818,7 @@ func Test_input_ResetHook(t *testing.T) {
 	t.Parallel()
 
 	failing := stubHookManager()
-	failing.ResetHookFunc = func(context.Context, xid.ID, xid.ID, string, activity.Actor) (*hook.Hook, error) {
+	failing.ResetHookFunc = func(context.Context, xid.ID, xid.ID, string, document.Actor) (*hook.Hook, error) {
 		return nil, assert.AnError
 	}
 
@@ -4885,7 +4884,7 @@ func Test_input_DeleteHook(t *testing.T) {
 	t.Parallel()
 
 	failing := stubHookManager()
-	failing.DeleteHookFunc = func(context.Context, xid.ID, xid.ID, string, activity.Actor) error {
+	failing.DeleteHookFunc = func(context.Context, xid.ID, xid.ID, string, document.Actor) error {
 		return assert.AnError
 	}
 

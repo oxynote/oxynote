@@ -90,15 +90,15 @@ CREATE TABLE public.document_activity_entries (
     actor_client_id text,
     category text NOT NULL,
     type text NOT NULL,
-    target_kind text,
-    target_id text,
-    metadata jsonb NOT NULL,
     created_at timestamp without time zone NOT NULL,
-    updated_at timestamp without time zone NOT NULL
+    updated_at timestamp without time zone NOT NULL,
+    data jsonb NOT NULL
 );
 
 ALTER TABLE ONLY public.document_activity_entries
     ADD CONSTRAINT document_activity_entries_pkey PRIMARY KEY (id);
+
+CREATE INDEX document_activity_entries_comment_id_idx ON public.document_activity_entries USING btree (fk_document_id, (((data -> 'comment'::text) ->> 'id'::text))) WHERE (category = 'comment'::text);
 
 CREATE INDEX document_activity_entries_document_id_category_created_at_idx ON public.document_activity_entries USING btree (fk_document_id, category, created_at DESC, id DESC);
 
@@ -112,9 +112,6 @@ CREATE INDEX document_activity_entries_fk_organization_id_idx ON public.document
 
 ALTER TABLE ONLY public.document_activity_entries
     ADD CONSTRAINT document_activity_entries_fk_actor_id_fkey FOREIGN KEY (fk_actor_id) REFERENCES public.users(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY public.document_activity_entries
-    ADD CONSTRAINT document_activity_entries_fk_branch_id_fkey FOREIGN KEY (fk_branch_id) REFERENCES public.document_branches(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.document_activity_entries
     ADD CONSTRAINT document_activity_entries_fk_document_id_fkey FOREIGN KEY (fk_document_id) REFERENCES public.documents(id) ON DELETE CASCADE;
@@ -342,7 +339,9 @@ CREATE TABLE public.document_comments (
     created_at timestamp without time zone NOT NULL,
     updated_at timestamp without time zone,
     deleted_at timestamp without time zone,
-    detached_at timestamp without time zone
+    detached_at timestamp without time zone,
+    anchor jsonb,
+    lost_edit jsonb
 );
 
 ALTER TABLE ONLY public.document_comments
@@ -355,9 +354,6 @@ CREATE INDEX document_comments_fk_document_id_idx ON public.document_comments US
 CREATE INDEX document_comments_fk_resolved_by_idx ON public.document_comments USING btree (fk_resolved_by);
 
 CREATE INDEX document_comments_fk_user_id_idx ON public.document_comments USING btree (fk_user_id);
-
-ALTER TABLE ONLY public.document_comments
-    ADD CONSTRAINT document_comments_fk_branch_id_fkey FOREIGN KEY (fk_branch_id) REFERENCES public.document_branches(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.document_comments
     ADD CONSTRAINT document_comments_fk_document_id_fkey FOREIGN KEY (fk_document_id) REFERENCES public.documents(id) ON DELETE CASCADE;

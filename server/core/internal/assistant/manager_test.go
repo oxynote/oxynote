@@ -21,7 +21,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 	toolsMock "github.com/oxynote/oxynote/server/core/internal/assistant/tools/_mock"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/memkit"
@@ -402,7 +401,7 @@ func Test_Manager_ToolSet(t *testing.T) {
 
 	m, _ := testManagerStores()
 
-	s := m.ToolSet("org1", activity.AssistantActor("user1"))
+	s := m.ToolSet("org1", document.AssistantActor("user1"))
 	require.NotNil(t, s)
 
 	assert.Len(t, s.Tools(), 35)

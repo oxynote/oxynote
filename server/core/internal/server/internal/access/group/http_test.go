@@ -13,7 +13,7 @@ import (
 
 	"github.com/guregu/null/v5"
 	groupCore "github.com/oxynote/oxynote/server/core/internal/access/group"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/internal/storage"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
@@ -454,7 +454,7 @@ func Test_Handler_UpdateAccessGroupMembers(t *testing.T) {
 		"Error returned by DB.ReplaceAccessGroupMembers": {
 			DB: func() *DBMock {
 				db := stubGroupDB(nil)
-				db.ReplaceAccessGroupMembersFunc = func(context.Context, activity.Actor, xid.ID, string, []string) error {
+				db.ReplaceAccessGroupMembersFunc = func(context.Context, document.Actor, xid.ID, string, []string) error {
 					return groupCore.ErrUnknownMember
 				}
 
@@ -512,7 +512,7 @@ func Test_Handler_UpdateAccessGroupMembers(t *testing.T) {
 			require.Len(t, ff, c.Replaces)
 
 			for _, f := range ff {
-				assert.Equal(t, activity.UserActor("u1"), f.Actor)
+				assert.Equal(t, document.UserActor("u1"), f.Actor)
 			}
 
 			rr := realtime.ResetConnectionsCalls()
@@ -592,7 +592,7 @@ func Test_Handler_DeleteAccessGroup(t *testing.T) {
 		"Error returned by DB.DeleteAccessGroup": {
 			DB: func() *DBMock {
 				db := stubGroupDB(nil)
-				db.DeleteAccessGroupFunc = func(context.Context, activity.Actor, xid.ID, string) error {
+				db.DeleteAccessGroupFunc = func(context.Context, document.Actor, xid.ID, string) error {
 					return assert.AnError
 				}
 
@@ -696,7 +696,7 @@ func Test_Handler_DeleteAccessGroup(t *testing.T) {
 			require.Len(t, ff, c.Deletes)
 
 			for _, f := range ff {
-				assert.Equal(t, activity.UserActor("u1"), f.Actor)
+				assert.Equal(t, document.UserActor("u1"), f.Actor)
 			}
 
 			rr := realtime.ResetConnectionsCalls()

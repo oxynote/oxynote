@@ -9,6 +9,7 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/access"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
@@ -161,7 +162,7 @@ func (a *agent) fetchOwnedRules(ctx context.Context, tx *sqlx.Tx, ids []xid.ID, 
 
 // insertRulesChanges records an entry for each document whose own rules
 // differ from before.
-func (a *agent) insertRulesChanges(ctx context.Context, tx *sqlx.Tx, actor activity.Actor, organizationID string, before ownedRules) error {
+func (a *agent) insertRulesChanges(ctx context.Context, tx *sqlx.Tx, actor document.Actor, organizationID string, before ownedRules) error {
 	after, err := a.fetchOwnedRules(ctx, tx, slices.Collect(maps.Keys(before.rules)), organizationID)
 	if err != nil {
 		return err
@@ -489,7 +490,7 @@ func (a *agent) FetchAccessIndex(ctx context.Context, organizationID string) (ac
 // ReplaceDocumentRules gives a document the rules it owns, replacing the
 // ones it had. Every grant must name a member or an access group of the
 // organization. A group without members is no admin or maintainer.
-func (a *agent) ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error {
+func (a *agent) ReplaceDocumentRules(ctx context.Context, actor document.Actor, rules access.Rules, organizationID string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		if err := a.lockOrganization(ctx, tx, organizationID); err != nil {
 			return err
@@ -500,44 +501,61 @@ func (a *agent) ReplaceDocumentRules(ctx context.Context, actor activity.Actor, 
 			return err
 		}
 
-		q, args := a.builder.Update("documents").
-			Set("everyone_access", rules.Everyone).
-			Where(sq.Eq{
-				"id":                 rules.SourceDocumentID,
-				"fk_organization_id": organizationID,
-			}).
-			MustSql()
-
-		res, err := tx.ExecContext(ctx, q, args...)
-		if err != nil {
-			return err
-		}
-
-		n, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
-
-		if n == 0 {
-			return errutil.ErrNotFound
-		}
-
-		if err = a.deleteDocumentGrants(ctx, tx, rules.SourceDocumentID); err != nil {
-			return err
-		}
-
-		for _, g := range rules.Grants {
-			if err = a.insertDocumentGrant(ctx, tx, rules.SourceDocumentID, organizationID, g); err != nil {
-				return err
-			}
-		}
-
-		if err = a.checkGrantHolders(ctx, tx, rules); err != nil {
+		if err = a.setDocumentRules(ctx, tx, rules, organizationID); err != nil {
 			return err
 		}
 
 		return a.insertRulesChanges(ctx, tx, actor, organizationID, before)
 	})
+}
+
+// CreateDocumentRules gives a new document its access rules. The document's
+// own entry records that, so this adds none.
+func (a *agent) CreateDocumentRules(ctx context.Context, rules access.Rules, organizationID string) error {
+	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		if err := a.lockOrganization(ctx, tx, organizationID); err != nil {
+			return err
+		}
+
+		return a.setDocumentRules(ctx, tx, rules, organizationID)
+	})
+}
+
+// setDocumentRules replaces the rules of a document.
+func (a *agent) setDocumentRules(ctx context.Context, tx *sqlx.Tx, rules access.Rules, organizationID string) error {
+	q, args := a.builder.Update("documents").
+		Set("everyone_access", rules.Everyone).
+		Where(sq.Eq{
+			"id":                 rules.SourceDocumentID,
+			"fk_organization_id": organizationID,
+		}).
+		MustSql()
+
+	res, err := tx.ExecContext(ctx, q, args...)
+	if err != nil {
+		return err
+	}
+
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if n == 0 {
+		return errutil.ErrNotFound
+	}
+
+	if err = a.deleteDocumentGrants(ctx, tx, rules.SourceDocumentID); err != nil {
+		return err
+	}
+
+	for _, g := range rules.Grants {
+		if err = a.insertDocumentGrant(ctx, tx, rules.SourceDocumentID, organizationID, g); err != nil {
+			return err
+		}
+	}
+
+	return a.checkGrantHolders(ctx, tx, rules)
 }
 
 // CopyDocumentRules gives a new document the rules fromID owns, as they
@@ -555,7 +573,7 @@ func (a *agent) CopyDocumentRules(ctx context.Context, fromID, documentID xid.ID
 
 // ClearDocumentRules removes a document's own access rules, so it takes
 // its nearest ancestor's again. A top-level document must keep its own.
-func (a *agent) ClearDocumentRules(ctx context.Context, actor activity.Actor, documentID xid.ID, organizationID string) error {
+func (a *agent) ClearDocumentRules(ctx context.Context, actor document.Actor, documentID xid.ID, organizationID string) error {
 	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
 		if err := a.lockOrganization(ctx, tx, organizationID); err != nil {
 			return err
@@ -656,7 +674,7 @@ func (a *agent) checkGrantHolders(ctx context.Context, tx *sqlx.Tx, rules access
 // DeleteMemberAccess deletes a member's grants and group memberships. It
 // returns the documents the member maintained, and those this leaves
 // without a maintainer or an admin.
-func (a *agent) DeleteMemberAccess(ctx context.Context, actor activity.Actor, organizationID, userID string) (access.Departure, error) {
+func (a *agent) DeleteMemberAccess(ctx context.Context, actor document.Actor, organizationID, userID string) (access.Departure, error) {
 	var res access.Departure
 
 	err := sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {

@@ -1,12 +1,13 @@
 package document
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/guregu/null/v5"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/oxynote/oxynote/server/core/internal/document/activity"
-	"github.com/oxynote/oxynote/server/core/internal/document/hook/manager"
+	"github.com/oxynote/oxynote/server/core/internal/document/comment"
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
@@ -61,14 +62,7 @@ func (h *Handler) UpdateDocumentBranch(w http.ResponseWriter, r *http.Request) {
 
 	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
 
-	if err := tx.UpdateDocumentBranchMetadata(r.Context(), ndoc); err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	entries := activity.NewBranchUpdated(activity.UserActor(session.UserID), *doc, ndoc)
-
-	if err := tx.InsertDocumentActivityEntries(r.Context(), entries...); err != nil {
+	if err := tx.UpdateDocumentBranchMetadata(r.Context(), documentCore.UserActor(session.UserID), *doc, ndoc); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -224,18 +218,19 @@ func (h *Handler) UpdateDocumentBranchByIDUnsafe(w http.ResponseWriter, r *http.
 		}
 	}
 
-	editors, entries := activity.NewPersistActivity(*doc, ndoc, ui)
+	editors, changes := activity.NewPersistActivity(*doc, ndoc, ui)
 
-	if len(editors) > 0 {
-		if err = tx.RecordDocumentContentEdit(r.Context(), ndoc, historyEntryID, editors); err != nil {
+	editID, err := tx.RecordDocumentContentEdit(r.Context(), ndoc, historyEntryID, editors)
+	if err != nil {
+		httpserver.RespondError(h.log, w, err)
+		return
+	}
+
+	for _, e := range changes {
+		if err = tx.RecordDocumentValueChange(r.Context(), e); err != nil {
 			httpserver.RespondError(h.log, w, err)
 			return
 		}
-	}
-
-	if err = tx.InsertDocumentActivityEntries(r.Context(), entries...); err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
 	}
 
 	if err = h.searchQueue.Enqueue(r.Context(), tx, search.BranchScope(doc.OrganizationID, doc.ID, doc.BranchID)); err != nil {
@@ -245,6 +240,11 @@ func (h *Handler) UpdateDocumentBranchByIDUnsafe(w http.ResponseWriter, r *http.
 
 	// a comment mark that comes or goes changes the content too.
 	if !doc.Content.Equal(ndoc.Content) {
+		if err = recordLostComments(r.Context(), tx, *doc, ndoc, editID, ui.Editors); err != nil {
+			httpserver.RespondError(h.log, w, err)
+			return
+		}
+
 		if err = h.commentMan.ScheduleCheck(r.Context(), tx, doc.ID); err != nil {
 			httpserver.RespondError(h.log, w, err)
 			return
@@ -267,6 +267,37 @@ func (h *Handler) UpdateDocumentBranchByIDUnsafe(w http.ResponseWriter, r *http.
 		ndoc,
 		http.StatusOK,
 	)
+}
+
+// recordLostComments notes the save on the comments whose place it took out
+// of the branch, and clears the note of the ones it put back.
+func recordLostComments(
+	ctx context.Context,
+	tx Tx,
+	before documentCore.Document,
+	after documentCore.Document,
+	editID null.Value[xid.ID],
+	editors []documentCore.Actor,
+) error {
+	lost, found := comment.LostAndFound(before.Content, after.Content)
+
+	if len(lost) > 0 {
+		le := null.ValueFrom(comment.LostEdit{
+			EditID:  editID,
+			Editors: append([]documentCore.Actor{}, editors...),
+			At:      timeutil.Now(),
+		})
+
+		if err := tx.UpdateDocumentCommentsLostEdit(ctx, lost, after.BranchID, after.OrganizationID, le); err != nil {
+			return err
+		}
+	}
+
+	if len(found) == 0 {
+		return nil
+	}
+
+	return tx.UpdateDocumentCommentsLostEdit(ctx, found, after.BranchID, after.OrganizationID, null.Value[comment.LostEdit]{})
 }
 
 // MergeBranches merges the content of a source branch into a target branch.
@@ -322,66 +353,12 @@ func (h *Handler) MergeBranches(w http.ResponseWriter, r *http.Request) {
 
 	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
 
-	if err = tx.DetachDocumentHooksByBranchID(r.Context(), toDoc.BranchID, session.ActiveOrganizationID); err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if err = tx.DeleteDocumentCommentsByBranchID(r.Context(), toDoc.BranchID, session.ActiveOrganizationID); err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if err = tx.UpdateDocument(r.Context(), ndoc); err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	// the copies go in before the entry is recorded, so it lists them.
-	err = manager.CopyHooks(
-		r.Context(),
-		tx,
-		fromDoc.BranchID,
-		toDoc.BranchID,
-		toDoc.ID,
-		session.ActiveOrganizationID,
-		nil,
-	)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	historyEntryID, err := tx.RecordDocumentBranchHistoryEntry(
-		r.Context(),
-		toDoc.BranchID,
-		session.ActiveOrganizationID,
-		null.StringFrom(session.UserID),
-		true,
-	)
-	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	entries := activity.NewBranchMerged(activity.UserActor(session.UserID), *fromDoc, ndoc, historyEntryID)
-
-	if err = tx.InsertDocumentActivityEntries(r.Context(), entries...); err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if err := tx.ReplaceBranchTags(r.Context(), session.ActiveOrganizationID, fromDoc.BranchID, toDoc.BranchID); err != nil {
+	if err = tx.MergeDocumentBranch(r.Context(), documentCore.UserActor(session.UserID), *fromDoc, ndoc); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
 
 	if err := h.searchQueue.Enqueue(r.Context(), tx, search.BranchScope(session.ActiveOrganizationID, toDoc.ID, toDoc.BranchID)); err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	if err := tx.PromoteBranchApprovals(r.Context(), fromDoc.BranchID, toDoc.BranchID, session.ActiveOrganizationID); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -488,15 +465,14 @@ func (h *Handler) CreateDocumentBranch(w http.ResponseWriter, r *http.Request) {
 
 	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
 
-	if err = tx.InsertDocumentBranch(r.Context(), newDoc); err != nil {
+	if err = tx.InsertDocumentBranch(r.Context(), documentCore.UserActor(session.UserID), *sourceDoc, newDoc); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
 
 	// the copies go in before the entry is recorded, so it lists them.
-	err = manager.CopyHooks(
+	err = tx.CopyDocumentHooks(
 		r.Context(),
-		tx,
 		sourceDoc.BranchID,
 		newDoc.BranchID,
 		sourceDoc.ID,
@@ -516,13 +492,6 @@ func (h *Handler) CreateDocumentBranch(w http.ResponseWriter, r *http.Request) {
 		true,
 	)
 	if err != nil {
-		httpserver.RespondError(h.log, w, err)
-		return
-	}
-
-	entries := activity.NewBranchForked(activity.UserActor(session.UserID), *sourceDoc, newDoc)
-
-	if err = tx.InsertDocumentActivityEntries(r.Context(), entries...); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}
@@ -594,7 +563,7 @@ func (h *Handler) DeleteDocumentBranch(w http.ResponseWriter, r *http.Request) {
 
 	defer tx.Rollback() //nolint:errcheck // error provides no meaningful info
 
-	if err := tx.DeleteDocumentBranchByID(r.Context(), branchID, session.ActiveOrganizationID); err != nil {
+	if err := tx.DeleteDocumentBranch(r.Context(), documentCore.UserActor(session.UserID), *branchDoc); err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return
 	}

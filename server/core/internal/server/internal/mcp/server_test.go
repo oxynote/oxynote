@@ -7,7 +7,7 @@ import (
 
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 	toolsMock "github.com/oxynote/oxynote/server/core/internal/assistant/tools/_mock"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
+	"github.com/oxynote/oxynote/server/core/internal/document"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -160,7 +160,7 @@ func Test_Handler_server(t *testing.T) {
 			t.Parallel()
 
 			man := &ManagerMock{
-				ToolSetFunc: func(string, activity.Actor) *tools.Set {
+				ToolSetFunc: func(string, document.Actor) *tools.Set {
 					return stubSet(&toolsMock.DB{})
 				},
 			}
@@ -205,7 +205,7 @@ func Test_Handler_server(t *testing.T) {
 
 			for _, call := range toolSetCalls {
 				assert.Equal(t, "org1", call.OrgID)
-				assert.Equal(t, activity.MCPActor("user1", "client1"), call.Actor)
+				assert.Equal(t, document.MCPActor("user1", "client1"), call.Actor)
 			}
 
 			// listing the tools reads no document and no role, whatever the

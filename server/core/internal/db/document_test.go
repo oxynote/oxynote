@@ -107,6 +107,41 @@ func prepDocuments(t *testing.T, db *DB, count int, fn func(int, *document.Docum
 }
 
 func Test_agent_InsertDocument(t *testing.T) {
+	t.Parallel()
+
+	db := prepTempDB(t)
+	doc := *prepDocuments(t, db, 1, nil)[0]
+	actor := document.UserActor(prepUsers(t, db, 1)[0])
+
+	// error - duplicate id
+	require.Error(t, db.InsertDocument(t.Context(), actor, doc))
+	assertRecorded(t, db, doc.OrganizationID, doc.ID)
+
+	// success
+	doc.ID, doc.BranchID = xid.New(), xid.New()
+	require.NoError(t, db.InsertDocument(t.Context(), actor, doc))
+	assertRecorded(t, db, doc.OrganizationID, doc.ID, activity.NewDocumentCreated(actor, doc))
+}
+
+func Test_agent_InsertDuplicatedDocument(t *testing.T) {
+	t.Parallel()
+
+	db := prepTempDB(t)
+	doc := *prepDocuments(t, db, 1, nil)[0]
+	sourceID := doc.ID
+	actor := document.UserActor(prepUsers(t, db, 1)[0])
+
+	// error - duplicate id
+	require.Error(t, db.InsertDuplicatedDocument(t.Context(), actor, doc, sourceID))
+	assertRecorded(t, db, doc.OrganizationID, doc.ID)
+
+	// success
+	doc.ID, doc.BranchID = xid.New(), xid.New()
+	require.NoError(t, db.InsertDuplicatedDocument(t.Context(), actor, doc, sourceID))
+	assertRecorded(t, db, doc.OrganizationID, doc.ID, activity.NewDocumentDuplicated(actor, doc, sourceID))
+}
+
+func Test_agent_insertDocument(t *testing.T) {
 	now := timeutil.Now().Truncate(time.Second)
 
 	stubDocument := func(organizationID string) document.Document {
@@ -134,6 +169,7 @@ func Test_agent_InsertDocument(t *testing.T) {
 
 	type tcase struct {
 		CancelledContext bool
+		Actor            document.Actor
 		Document         document.Document
 		SortIndex        int64
 		Hold             func(*testing.T, *sqlx.Tx)
@@ -168,14 +204,27 @@ func Test_agent_InsertDocument(t *testing.T) {
 				Err: assert.AnError,
 			}
 		},
+		"Entry that cannot be stored": func(t *testing.T, db *DB) tcase {
+			doc := stubDocument(prepOrganizations(t, db, 1)[0])
+
+			return tcase{
+				Actor:    document.UserActor("unknown"),
+				Document: doc,
+				Check: func(t *testing.T, db *DB) {
+					err := db.CheckDocumentExists(t.Context(), doc.ID, doc.OrganizationID)
+					testutil.AssertEqualError(t, sql.ErrNoRows, err)
+				},
+				Err: assert.AnError,
+			}
+		},
 		"Root sort indexes are scoped per organization": func(t *testing.T, db *DB) tcase {
 			orgs := prepOrganizations(t, db, 2)
 
 			first := stubDocument(orgs[0])
-			require.NoError(t, db.InsertDocument(t.Context(), first))
+			require.NoError(t, db.InsertDocument(t.Context(), document.SystemActor(), first))
 
 			second := stubDocument(orgs[0])
-			require.NoError(t, db.InsertDocument(t.Context(), second))
+			require.NoError(t, db.InsertDocument(t.Context(), document.SystemActor(), second))
 
 			// a second organization starts its own sequence rather than
 			// colliding with, or counting, the first one's roots.
@@ -220,7 +269,7 @@ func Test_agent_InsertDocument(t *testing.T) {
 
 			for i := range siblings {
 				siblings[i] = stubDocument(org)
-				require.NoError(t, db.InsertDocument(t.Context(), siblings[i]))
+				require.NoError(t, db.InsertDocument(t.Context(), document.SystemActor(), siblings[i]))
 			}
 
 			_, err := db.DeleteDocument(t.Context(), siblings[0].ID, org)
@@ -260,6 +309,10 @@ func Test_agent_InsertDocument(t *testing.T) {
 			db := prepTempDB(t)
 			c := cfn(t, db)
 
+			if c.Actor.Kind == "" {
+				c.Actor = document.SystemActor()
+			}
+
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
@@ -267,14 +320,16 @@ func Test_agent_InsertDocument(t *testing.T) {
 				cancel()
 			}
 
+			entry := activity.NewDocumentCreated(c.Actor, c.Document)
+
 			var err error
 
 			if c.Hold != nil {
 				err = runWhileHeld(t, db, c.Hold, func() error {
-					return db.InsertDocument(ctx, c.Document)
+					return db.insertDocument(ctx, c.Document, entry)
 				})
 			} else {
-				err = db.InsertDocument(ctx, c.Document)
+				err = db.insertDocument(ctx, c.Document, entry)
 			}
 
 			testutil.RequireEqualError(t, c.Err, err)
@@ -306,6 +361,7 @@ func Test_agent_InsertDocument(t *testing.T) {
 
 			require.NoError(t, db.sql.Get(&idx, q, args...))
 			assert.Equal(t, c.SortIndex, idx)
+			assertRecorded(t, db, c.Document.OrganizationID, c.Document.ID, entry)
 		})
 	}
 }
@@ -1043,9 +1099,9 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 		// Check, when set, inspects the database after the move, whether
 		// it failed or not.
 		Check func(*testing.T, *DB)
-		// Moved is the metadata of the move entry a successful move
+		// Moved is the data of the move entry a successful move
 		// records. Nil means it records none.
-		Moved activity.Metadata
+		Moved *activity.DocumentMoved
 	}
 
 	cc := map[string]func(*testing.T, *DB) tcase{
@@ -1069,9 +1125,8 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 				ID:             docs[1].ID,
 				ParentID:       null.ValueFrom(docs[0].ID),
 				OrganizationID: org,
-				Moved: activity.Metadata{
-					activity.MetaKeyFrom: nil,
-					activity.MetaKeyTo:   docs[0].ID.String(),
+				Moved: &activity.DocumentMoved{
+					Parent: null.ValueFrom(activity.DocumentRef{ID: docs[0].ID}),
 				},
 			}
 		},
@@ -1107,10 +1162,7 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 				FromID:         null.ValueFrom(parent.ID),
 				OrganizationID: org,
 				SortIndex:      1,
-				Moved: activity.Metadata{
-					activity.MetaKeyFrom: parent.ID.String(),
-					activity.MetaKeyTo:   nil,
-				},
+				Moved:          &activity.DocumentMoved{TopLevel: true},
 			}
 		},
 		"Inheriting document moved to the top level keeps its rules": func(t *testing.T, db *DB) tcase {
@@ -1128,10 +1180,7 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 				FromID:         null.ValueFrom(docs[1].ID),
 				OrganizationID: org,
 				SortIndex:      1,
-				Moved: activity.Metadata{
-					activity.MetaKeyFrom: docs[1].ID.String(),
-					activity.MetaKeyTo:   nil,
-				},
+				Moved:          &activity.DocumentMoved{TopLevel: true},
 				Check: func(t *testing.T, db *DB) {
 					rules, err := db.FetchDocumentRules(t.Context(), docs[2].ID, org)
 					require.NoError(t, err)
@@ -1154,10 +1203,7 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 				FromID:         null.ValueFrom(docs[0].ID),
 				OrganizationID: org,
 				SortIndex:      1,
-				Moved: activity.Metadata{
-					activity.MetaKeyFrom: docs[0].ID.String(),
-					activity.MetaKeyTo:   nil,
-				},
+				Moved:          &activity.DocumentMoved{TopLevel: true},
 				Check: func(t *testing.T, db *DB) {
 					rules, err := db.FetchDocumentRules(t.Context(), docs[1].ID, org)
 					require.NoError(t, err)
@@ -1197,10 +1243,7 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 				FromID:         null.ValueFrom(docs[0].ID),
 				OrganizationID: org,
 				SortIndex:      1,
-				Moved: activity.Metadata{
-					activity.MetaKeyFrom: docs[0].ID.String(),
-					activity.MetaKeyTo:   nil,
-				},
+				Moved:          &activity.DocumentMoved{TopLevel: true},
 				Check: func(t *testing.T, db *DB) {
 					rules, err := db.FetchDocumentRules(t.Context(), docs[1].ID, org)
 					require.NoError(t, err)
@@ -1292,10 +1335,7 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 				FromID:         null.ValueFrom(docs[0].ID),
 				OrganizationID: org,
 				SortIndex:      1,
-				Moved: activity.Metadata{
-					activity.MetaKeyFrom: docs[0].ID.String(),
-					activity.MetaKeyTo:   nil,
-				},
+				Moved:          &activity.DocumentMoved{TopLevel: true},
 				Hold: func(t *testing.T, tx *sqlx.Tx) {
 					clearRules(t, tx, org, docs[1].ID)
 				},
@@ -1324,10 +1364,7 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 					clearRules(t, tx, org, docs[1].ID)
 				},
 				SortIndex: 1,
-				Moved: activity.Metadata{
-					activity.MetaKeyFrom: docs[1].ID.String(),
-					activity.MetaKeyTo:   nil,
-				},
+				Moved:     &activity.DocumentMoved{TopLevel: true},
 				Check: func(t *testing.T, db *DB) {
 					rules, err := db.FetchDocumentRules(t.Context(), docs[2].ID, org)
 					require.NoError(t, err)
@@ -1365,9 +1402,8 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 				ParentID:       null.ValueFrom(docs[0].ID),
 				OrganizationID: org,
 				SortIndex:      2,
-				Moved: activity.Metadata{
-					activity.MetaKeyFrom: nil,
-					activity.MetaKeyTo:   docs[0].ID.String(),
+				Moved: &activity.DocumentMoved{
+					Parent: null.ValueFrom(activity.DocumentRef{ID: docs[0].ID}),
 				},
 			}
 		},
@@ -1391,10 +1427,10 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 
 			if c.Hold != nil {
 				err = runWhileHeld(t, db, c.Hold, func() error {
-					return db.UpdateDocumentParentID(ctx, activity.SystemActor(), c.ID, c.FromID, c.ParentID, c.OrganizationID)
+					return db.UpdateDocumentParentID(ctx, document.SystemActor(), c.ID, c.FromID, c.ParentID, c.OrganizationID)
 				})
 			} else {
-				err = db.UpdateDocumentParentID(ctx, activity.SystemActor(), c.ID, c.FromID, c.ParentID, c.OrganizationID)
+				err = db.UpdateDocumentParentID(ctx, document.SystemActor(), c.ID, c.FromID, c.ParentID, c.OrganizationID)
 			}
 
 			testutil.RequireEqualError(t, c.Err, err)
@@ -1429,9 +1465,9 @@ func Test_agent_UpdateDocumentParentID(t *testing.T) {
 			} else {
 				require.Len(t, moves, 1)
 				assert.Equal(t, activity.TypeDocumentMoved, moves[0].Type)
-				assert.Equal(t, activity.SystemActor(), moves[0].Actor)
-				assert.False(t, moves[0].BranchID.Valid)
-				assert.Equal(t, c.Moved, moves[0].Metadata)
+				assert.Equal(t, document.SystemActor(), moves[0].Actor)
+				assert.False(t, moves[0].Branch.Valid)
+				assert.Equal(t, c.Moved, moves[0].Data)
 			}
 		})
 	}
@@ -1468,9 +1504,9 @@ func Test_agent_DeleteDocument(t *testing.T) {
 				OrganizationID: entries[0].OrganizationID,
 				SubtreeIDs:     []xid.ID{entries[0].DocumentID},
 				Check: func(t *testing.T, db *DB) {
-					assert.Empty(t, fetchStoredDocumentActivityEntries(t, db, entries[0].OrganizationID, entries[0].BranchID.V))
+					assert.Empty(t, fetchStoredDocumentActivityEntries(t, db, entries[0].OrganizationID, entries[0].Branch.V.ID))
 
-					kept := fetchStoredDocumentActivityEntries(t, db, other.OrganizationID, other.BranchID.V)
+					kept := fetchStoredDocumentActivityEntries(t, db, other.OrganizationID, other.Branch.V.ID)
 					require.Len(t, kept, 1)
 					assert.Equal(t, other.ID, kept[0].ID)
 				},

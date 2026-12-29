@@ -4,8 +4,9 @@ import {
 	activityTypes,
 	draftBranchId,
 	historyEntry,
+	walkActivity,
 } from "../helpers/activity"
-import { createGroup } from "../helpers/access"
+import { createGroup, setEveryone } from "../helpers/access"
 import { coreURL, defaultBranchId, documentId, userId } from "../helpers/api"
 import { joinAsSecondUser } from "../helpers/collaboration"
 import {
@@ -27,6 +28,7 @@ import { t } from "../helpers/i18n"
 import { authorizeMCPClient, connectMCPClient } from "../helpers/mcp"
 import { visit } from "../helpers/page"
 import {
+	disableReview,
 	inviteReviewer,
 	makeReviewable,
 	mergeDraftIntoMain,
@@ -46,7 +48,7 @@ test.describe("activity log", () => {
 		test.slow()
 	})
 
-	test("credits typed edits to the user and an MCP client's edit to the client", async ({
+	test("tells typed edits apart from the ones an agent made for the user", async ({
 		page,
 		request,
 	}) => {
@@ -75,16 +77,14 @@ test.describe("activity log", () => {
 
 		await expect
 			.poll(async () => {
-				const log = await activityLog(page, id, branchId, "?category=content")
+				const log = await activityLog(page, id, "?category=content")
 
 				return log.entries.map((e) => e.actor.kind)
 			}, PERSISTED)
 			.toEqual(["mcp", "user"])
 
-		const [agent, user] = (
-			await activityLog(page, id, branchId, "?category=content")
-		).entries
-		expect(agent?.actor.clientId).toBeTruthy()
+		const [agent, user] = (await activityLog(page, id, "?category=content"))
+			.entries
 		expect(agent?.actor.userId).toBe(user?.actor.userId)
 	})
 
@@ -102,27 +102,24 @@ test.describe("activity log", () => {
 		await pickIcon(page, "file code")
 
 		await expect
-			.poll(() => activityTypes(page, id, branchId), PERSISTED)
-			.toEqual([
-				"document.icon-changed",
-				"content.edited",
-				"access.rules-changed",
-				"document.created",
-			])
+			.poll(() => activityTypes(page, id), PERSISTED)
+			.toEqual(["document.icon-changed", "content.edited", "document.created"])
 
-		const [icon, edit] = (await activityLog(page, id, branchId)).entries
-		expect(icon?.metadata).toEqual({
+		const [icon, edit] = (await activityLog(page, id)).entries
+		expect(icon?.data).toEqual({
 			from: "mingcute:document-2-fill",
 			to: "mingcute:file-code-fill",
 		})
-		const range = edit?.subject as { before: string; after: string }
-		const before = await historyEntry(page, id, branchId, range.before)
-		const after = await historyEntry(page, id, branchId, range.after)
+		const { snapshots } = edit?.data as {
+			snapshots: { before: string; after: string }
+		}
+		const before = await historyEntry(page, id, branchId, snapshots.before)
+		const after = await historyEntry(page, id, branchId, snapshots.after)
 		expect(JSON.stringify(before.content)).not.toContain("Typed by hand")
 		expect(JSON.stringify(after.content)).toContain("Typed by hand")
 	})
 
-	test("records a teammate's comment and its edit, a reply and the resolution, and no content edit for the comment", async ({
+	test("shows a teammate's comment as a live thread, with no entry for its edit", async ({
 		page,
 		request,
 		browser,
@@ -130,7 +127,6 @@ test.describe("activity log", () => {
 		await signUpWithWorkspace(page, request)
 		await createDocument(page)
 		const id = documentId(page)
-		const branchId = await defaultBranchId(page, id)
 		await contentEditor(page).click()
 		await page.keyboard.type("Worth a look")
 		await documentPersisted(page)
@@ -139,8 +135,7 @@ test.describe("activity log", () => {
 		await addComment(other.page, "Opening thought")
 		await documentPersisted(other.page)
 
-		// the teammate rewords the comment, which stores a second revision.
-		// The action menu button carries only an icon.
+		// the action menu button carries only an icon.
 		await commentPopover(other.page)
 			.locator("button:has(.i-lucide\\:ellipsis)")
 			.click()
@@ -158,9 +153,9 @@ test.describe("activity log", () => {
 				exact: true,
 			})
 			.click()
-		await expect
-			.poll(() => activityTypes(page, id, branchId, "?category=comment"))
-			.toEqual(["comment.edited", "comment.created"])
+		await expect(
+			commentPopover(other.page).getByText("Reworded thought"),
+		).toBeVisible()
 
 		await contentEditor(page).locator(".comment-mark").click()
 		await commentComposer(page).click()
@@ -180,32 +175,53 @@ test.describe("activity log", () => {
 			.click()
 
 		await expect
-			.poll(() => activityTypes(page, id, branchId, "?category=comment"))
-			.toEqual([
-				"comment.resolved",
-				"comment.replied",
-				"comment.edited",
-				"comment.created",
-			])
+			.poll(() => activityTypes(page, id, "?category=comment"))
+			.toEqual(["comment.resolved", "comment.created"])
 
-		// each entry carries the teammate's text as that write left it
-		const comments = await activityLog(page, id, branchId, "?category=comment")
-		expect(JSON.stringify(comments.entries[2]?.subject)).toContain(
-			"Reworded thought",
-		)
-		expect(JSON.stringify(comments.entries[3]?.subject)).toContain(
-			"Opening thought",
-		)
-		expect(JSON.stringify(comments.entries[3]?.subject)).not.toContain(
-			"Reworded",
-		)
+		// the card holds the thread as it is now, and the text it is on
+		const comments = await activityLog(page, id, "?category=comment")
+		const card = comments.entries[1]?.data as {
+			comment: { id: string; anchor: unknown }
+			thread: { resolved: boolean; content: unknown; replies: unknown[] }
+		}
+		expect(card.comment.anchor).toEqual({
+			text: "Worth a look",
+			blockType: null,
+			section: null,
+		})
+		expect(card.thread.resolved).toBe(true)
+		expect(JSON.stringify(card.thread.content)).toContain("Reworded thought")
+		expect(JSON.stringify(card.thread.replies)).toContain("Agreed")
+
+		// the reply has a row only in the log of its thread
+		await expect(
+			activityTypes(page, id, `?commentId=${card.comment.id}`),
+		).resolves.toEqual([
+			"comment.resolved",
+			"comment.replied",
+			"comment.created",
+		])
+		// the thread belongs to the person who replied in it too
+		const owner = comments.entries[0]?.actor.userId ?? ""
+		await expect(
+			activityTypes(page, id, `?category=comment&userId=${owner}`),
+		).resolves.toEqual(["comment.resolved", "comment.created"])
+		await expect(
+			activityTypes(page, id, "?commentStatus=open&commentStatus=resolved"),
+		).resolves.toEqual(["comment.created"])
+		await expect(
+			activityTypes(page, id, "?commentStatus=resolved"),
+		).resolves.toEqual(["comment.created"])
+		await expect(
+			activityTypes(page, id, "?commentStatus=open"),
+		).resolves.toEqual([])
 
 		// the comment mark the teammate wrote is the comment's change, so
 		// the only edit is the owner's typing
-		const edits = await activityLog(page, id, branchId, "?category=content")
+		const edits = await activityLog(page, id, "?category=content")
 		expect(edits.entries).toHaveLength(1)
 		expect(edits.entries[0]?.actor.userId).not.toBe(
-			comments.entries[2]?.actor.userId,
+			comments.entries[1]?.actor.userId,
 		)
 
 		await other.context.close()
@@ -219,7 +235,6 @@ test.describe("activity log", () => {
 		await signUpWithWorkspace(page, request)
 		await createDocument(page)
 		const id = documentId(page)
-		const branchId = await defaultBranchId(page, id)
 		await contentEditor(page).click()
 		await page.keyboard.type("Worth a look")
 		await documentPersisted(page)
@@ -237,19 +252,12 @@ test.describe("activity log", () => {
 		await documentPersisted(other.page)
 
 		await expect
-			.poll(
-				() => activityTypes(page, id, branchId, "?category=document"),
-				PERSISTED,
-			)
+			.poll(() => activityTypes(page, id, "?category=document"), PERSISTED)
 			.toEqual(["document.renamed", "document.created"])
 
-		const [comment] = (
-			await activityLog(page, id, branchId, "?category=comment")
-		).entries
-		const [rename] = (
-			await activityLog(page, id, branchId, "?category=document")
-		).entries
-		const edits = await activityLog(page, id, branchId, "?category=content")
+		const [comment] = (await activityLog(page, id, "?category=comment")).entries
+		const [rename] = (await activityLog(page, id, "?category=document")).entries
+		const edits = await activityLog(page, id, "?category=content")
 		const teammate = comment?.actor.userId
 
 		expect(teammate).toBeTruthy()
@@ -260,7 +268,7 @@ test.describe("activity log", () => {
 		await other.context.close()
 	})
 
-	test("records a review and its merge on both branches", async ({
+	test("records a review and its merge once, and the deleted branch", async ({
 		page,
 		request,
 		browser,
@@ -296,27 +304,63 @@ test.describe("activity log", () => {
 		).toBeVisible()
 		await mergeDraftIntoMain(page)
 
-		await expect(activityTypes(page, id, draftId)).resolves.toEqual([
+		// the merge's write-back is core's own, so main gains no edit
+		await expect(activityTypes(page, id)).resolves.toEqual([
+			"branch.merged",
+			"review.approved",
+			"review.requested",
+			"content.edited",
+			"branch.protected",
+			"branch.forked",
+			"document.created",
+		])
+
+		const reviewerId = await userId(other.page)
+		const [merge, approval] = (await activityLog(page, id)).entries
+		expect(merge?.branch).toEqual({ id: mainId, name: "main" })
+		expect(merge?.data).toEqual({
+			source: { id: draftId, name: "draft" },
+			approvedBy: [reviewerId],
+			commentsCleared: 0,
+			hooks: { added: 0, updated: 0, removed: 0 },
+		})
+		expect(approval?.actor.userId).toBe(reviewerId)
+
+		// a merge belongs to both of its branches
+		await expect(
+			activityTypes(page, id, `?branchId=${mainId}`),
+		).resolves.toEqual(["branch.merged", "branch.protected"])
+		await expect(
+			activityTypes(page, id, `?branchId=${draftId}`),
+		).resolves.toEqual([
 			"branch.merged",
 			"review.approved",
 			"review.requested",
 			"content.edited",
 			"branch.forked",
-			"access.rules-changed",
 		])
-		// the merge's write-back is core's own, so main gains no edit
-		await expect(activityTypes(page, id, mainId)).resolves.toEqual([
-			"branch.merged",
-			"branch.protected",
-			"branch.forked",
-			"access.rules-changed",
-			"document.created",
-		])
+
+		// the draft's entries outlive it, under the name it had
+		await disableReview(page)
+		await expect
+			.poll(() => activityTypes(page, id, "?category=branch"))
+			.toEqual([
+				"branch.unprotected",
+				"branch.deleted",
+				"branch.merged",
+				"branch.protected",
+				"branch.forked",
+			])
+		const drafts = await activityLog(page, id, `?branchId=${draftId}`)
+		expect(drafts.entries).toHaveLength(6)
+		expect(new Set(drafts.entries.map((e) => e.branch?.name))).toEqual(
+			new Set(["draft", "main"]),
+		)
 
 		await other.context.close()
 	})
 
-	test("pages through a branch's log with the cursor", async ({
+	test("pages through the log in both orders with the cursor", async ({
 		page,
 		request,
 	}) => {
@@ -324,57 +368,41 @@ test.describe("activity log", () => {
 		await createDocument(page)
 		const id = documentId(page)
 		await makeReviewable(page)
-		const branchId = await defaultBranchId(page, id)
 
-		const first = await activityLog(page, id, branchId, "?limit=1")
-		const second = await activityLog(
-			page,
-			id,
-			branchId,
-			`?limit=1&before=${first.next ?? ""}`,
-		)
-		const third = await activityLog(
-			page,
-			id,
-			branchId,
-			`?limit=1&before=${second.next ?? ""}`,
-		)
-		const fourth = await activityLog(
-			page,
-			id,
-			branchId,
-			`?limit=1&before=${third.next ?? ""}`,
-		)
+		const newest = ["branch.protected", "branch.forked", "document.created"]
 
-		expect(first.entries.map((e) => e.type)).toEqual(["branch.protected"])
-		expect(first.next).toBeTruthy()
-		expect(second.entries.map((e) => e.type)).toEqual(["branch.forked"])
-		expect(second.next).toBeTruthy()
-		expect(third.entries.map((e) => e.type)).toEqual(["access.rules-changed"])
-		expect(third.next).toBeTruthy()
-		expect(fourth.entries.map((e) => e.type)).toEqual(["document.created"])
-		expect(fourth.next).toBeNull()
+		await expect(walkActivity(page, id, "newest")).resolves.toEqual(newest)
+		await expect(walkActivity(page, id, "oldest")).resolves.toEqual(
+			newest.toReversed(),
+		)
 	})
 
-	test("refuses the log of a branch from another document", async ({
+	test("shows the log to a viewer and refuses a member who cannot see the page", async ({
 		page,
 		request,
+		browser,
 	}) => {
-		// a new workspace opens on its welcome document, the other one here
 		await signUpWithWorkspace(page, request)
-		const welcome = documentId(page)
-		const welcomeBranch = await defaultBranchId(page, welcome)
 		await createDocument(page)
-		const created = documentId(page)
+		const id = documentId(page)
+		const other = await joinAsSecondUser(browser, page, request)
 
-		const response = await page.request.get(
-			coreURL(`/api/documents/${created}/branches/${welcomeBranch}/activity`),
+		await setEveryone(page, id, "viewer")
+		await expect(activityTypes(other.page, id)).resolves.toEqual([
+			"access.rules-changed",
+			"document.created",
+		])
+
+		await setEveryone(page, id, "hidden")
+		const response = await other.page.request.get(
+			coreURL(`/api/documents/${id}/activity`),
 		)
+		expect(response.ok()).toBe(false)
 
-		expect(response.status()).toBe(404)
+		await other.context.close()
 	})
 
-	test("records a page's rule changes and its move", async ({
+	test("records a page's rule changes and its moves", async ({
 		page,
 		request,
 	}) => {
@@ -382,7 +410,6 @@ test.describe("activity log", () => {
 		const welcomeId = documentId(page)
 		const ownerId = await userId(page)
 		const childId = await addSubPage(page, "Welcome to Oxynote!")
-		const branchId = await defaultBranchId(page, childId)
 		const groupId = await createGroup(page, "Writers")
 		const owner = {
 			subject: { type: "user", id: ownerId },
@@ -413,36 +440,59 @@ test.describe("activity log", () => {
 		})
 		expect(moved.ok(), await moved.text()).toBe(true)
 
-		const access = await activityLog(
-			page,
-			childId,
-			branchId,
-			"?category=access",
-		)
-		const [move] = (
-			await activityLog(page, childId, branchId, "?category=document")
-		).entries
+		const access = await activityLog(page, childId, "?category=access")
+		const [move] = (await activityLog(page, childId, "?category=document"))
+			.entries
 
 		// the group's name outlives the group. The move to the top level
 		// keeps the page's access, so it adds no access entry.
-		const listed = { ...writers, options: { maintainerIds: [] } }
-		const names = { groupNames: { [groupId]: "Writers" } }
-		expect(access.entries.map((e) => [e.type, e.metadata])).toEqual([
+		const ownerGrant = {
+			...owner,
+			subject: { ...owner.subject, name: null },
+			maintainerIds: [],
+		}
+		const writersGrant = {
+			...writers,
+			subject: { ...writers.subject, name: "Writers" },
+			maintainerIds: [],
+		}
+		expect(access.entries.map((e) => [e.type, e.data])).toEqual([
 			[
 				"access.rules-inherited",
-				{ everyone: { from: "hidden", to: "" }, removed: [owner] },
+				{
+					everyone: { from: "hidden", to: null },
+					added: [],
+					removed: [ownerGrant],
+					changed: [],
+				},
 			],
-			["access.rules-changed", { removed: [listed], ...names }],
+			[
+				"access.rules-changed",
+				{ everyone: null, added: [], removed: [writersGrant], changed: [] },
+			],
 			[
 				"access.rules-changed",
 				{
-					everyone: { from: "", to: "hidden" },
-					added: [owner, listed],
-					...names,
+					everyone: { from: null, to: "hidden" },
+					added: [ownerGrant, writersGrant],
+					removed: [],
+					changed: [],
 				},
 			],
 		])
 		expect(move?.type).toBe("document.moved")
-		expect(move?.metadata).toEqual({ from: welcomeId, to: null })
+		expect(move?.branch).toBeNull()
+		expect(move?.data).toEqual({ topLevel: true, parent: null })
+
+		const back = await page.request.put(coreURL("/api/documents/tree"), {
+			data: { id: childId, parentId: welcomeId, sortIndex: 0 },
+		})
+		expect(back.ok(), await back.text()).toBe(true)
+		const [returned] = (await activityLog(page, childId, "?category=document"))
+			.entries
+		expect(returned?.data).toEqual({
+			topLevel: false,
+			parent: { id: welcomeId, name: "Welcome to Oxynote!" },
+		})
 	})
 })

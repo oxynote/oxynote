@@ -98,10 +98,24 @@ export type DocumentCommentsResponse = DocumentComment[]
 
 export type DocumentCommentRepliesResponse = DocumentCommentReply[]
 
+// what a comment is on. The server keeps it for the time the text or the
+// block is gone.
+export interface DocumentCommentAnchor {
+	// the commented text, or the text of the commented block
+	text: string
+	// null for a comment on text
+	blockType: string | null
+	// the closest heading above
+	section: string | null
+}
+
 export interface DocumentCommentCreateRequest {
 	content: Record<string, any>
 	anchorBlockID: string
 	branchId: string
+
+	// left out when an existing comment is edited
+	anchor?: DocumentCommentAnchor
 
 	// set when creating a comment on diff mode deleted content
 	diffDeletionContext?: DocumentCommentDiffDeletionContext

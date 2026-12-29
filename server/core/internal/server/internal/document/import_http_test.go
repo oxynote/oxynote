@@ -20,7 +20,6 @@ import (
 
 	"github.com/guregu/null/v5"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	documentMan "github.com/oxynote/oxynote/server/core/internal/document/manager"
 	"github.com/oxynote/oxynote/server/core/internal/document/markdown"
 	"github.com/oxynote/oxynote/server/core/pkg/httpserver"
@@ -81,7 +80,7 @@ func Test_Handler_ImportDocuments(t *testing.T) {
 			}
 
 			man := &ManagerMock{
-				ImportDocumentsFunc: func(context.Context, activity.Actor, string, documentMan.ImportInput) (markdown.Import, error) {
+				ImportDocumentsFunc: func(context.Context, documentCore.Actor, string, documentMan.ImportInput) (markdown.Import, error) {
 					return markdown.Import{Documents: []documentCore.Document{root, {}}, Report: report}, c.ImportErr
 				},
 			}
@@ -106,7 +105,7 @@ func Test_Handler_ImportDocuments(t *testing.T) {
 			require.Len(t, man.ImportDocumentsCalls(), c.Imports)
 
 			for _, call := range man.ImportDocumentsCalls() {
-				assert.Equal(t, activity.UserActor("u1"), call.Actor)
+				assert.Equal(t, documentCore.UserActor("u1"), call.Actor)
 				assert.Equal(t, "org1", call.OrganizationID)
 				assert.Equal(t, "Wiki", call.Inp.Name)
 				require.Len(t, call.Inp.Upload.Sources, 1)

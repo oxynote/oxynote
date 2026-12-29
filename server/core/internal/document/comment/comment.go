@@ -72,6 +72,13 @@ type Comment struct {
 	// place left in the document. It is null while the comment has one.
 	DetachedAt null.Time `json:"detachedAt" db:"detached_at"`
 
+	// Anchor is what the comment is on, as it last was in the document.
+	Anchor null.Value[Anchor] `json:"anchor" db:"anchor"`
+
+	// LostEdit is the edit that took the comment's place out of the
+	// document. It is null until the comment is found detached.
+	LostEdit null.Value[LostEdit] `json:"lostEdit" db:"lost_edit"`
+
 	// CreatedAt is the timestamp when the comment was created.
 	CreatedAt time.Time `json:"createdAt" db:"created_at"`
 
@@ -207,12 +214,13 @@ func NewComment(inp Input, documentID, branchID xid.ID, userID, organizationID s
 		Resolved:            false,
 		Content:             inp.Content,
 		DiffDeletionContext: inp.DiffDeletionContext,
+		Anchor:              null.NewValue(inp.Anchor.V.shorten(), inp.Anchor.Valid),
 		CreatedAt:           timeutil.Now(),
 	}, nil
 }
 
-// ApplyUpdate returns the comment with the input's anchor and content. It
-// fails on a deleted comment and on an input Validate refuses.
+// ApplyUpdate returns the comment with the input's anchor block and
+// content. It fails on a deleted comment and on an input Validate refuses.
 func (c Comment) ApplyUpdate(inp Input) (Comment, error) {
 	if c.DeletedAt.Valid {
 		return Comment{}, ErrDeleted
@@ -338,6 +346,9 @@ type Input struct {
 
 	// DiffDeletionContext stores contextual information when comment is in deleted content diff.
 	DiffDeletionContext null.Value[json.RawMessage] `json:"diffDeletionContext"`
+
+	// Anchor is what a new comment is put on.
+	Anchor null.Value[Anchor] `json:"anchor"`
 
 	// BranchID is the ID of the document branch on which the comment is to be created.
 	BranchID xid.ID `json:"branchId"`

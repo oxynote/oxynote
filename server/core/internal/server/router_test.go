@@ -180,7 +180,7 @@ func Test_Server_router(t *testing.T) {
 		"GET /documents/{documentId}/access":                                       {Gate: _gateDocumentViewer},
 		"GET /documents/{documentId}/access/rules/":                                {Gate: _gateDocumentViewer},
 		"GET /documents/{documentId}/branches/":                                    {Gate: _gateDocumentViewer},
-		"GET /documents/{documentId}/branches/{branchId}/activity":                 {Gate: _gateDocumentViewer},
+		"GET /documents/{documentId}/activity":                                     {Gate: _gateDocumentViewer},
 		"GET /documents/{documentId}/branches/{branchId}/history/{historyEntryId}": {Gate: _gateDocumentViewer},
 		"GET /documents/{documentId}/branches/{branchId}/reviewers/":               {Gate: _gateDocumentViewer},
 		"GET /documents/{documentId}/branches/{branchId}/search":                   {Gate: _gateDocumentViewer},

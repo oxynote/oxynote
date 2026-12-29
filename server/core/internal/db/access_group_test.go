@@ -567,9 +567,9 @@ func Test_agent_ReplaceAccessGroupMembers(t *testing.T) {
 		Result           []string
 		Err              error
 		Check            func(*testing.T, *DB)
-		// Recorded holds the metadata of the entry the replacement adds to
+		// Recorded holds the data of the entry the replacement adds to
 		// each document. Nil means it adds none.
-		Recorded map[xid.ID]activity.Metadata
+		Recorded map[xid.ID]*activity.AccessChange
 	}
 
 	cc := map[string]func(*testing.T, *DB) tcase{
@@ -662,16 +662,14 @@ func Test_agent_ReplaceAccessGroupMembers(t *testing.T) {
 				OrganizationID: org,
 				UserIDs:        []string{users[0]},
 				Result:         []string{users[0]},
-				Recorded: map[xid.ID]activity.Metadata{
+				Recorded: map[xid.ID]*activity.AccessChange{
 					doc.ID: {
-						activity.MetaKeyChanged: []activity.Metadata{{
-							activity.MetaKeyFrom: listedGrant(g.ID, access.RoleEditor, users[1]),
-							activity.MetaKeyTo:   groupGrant(g.ID, access.RoleEditor, false),
+						Added:   []activity.Grant{},
+						Removed: []activity.Grant{},
+						Changed: []activity.GrantChange{{
+							From: recordedGrant(listedGrant(g.ID, access.RoleEditor, users[1]), "Writers"),
+							To:   recordedGrant(groupGrant(g.ID, access.RoleEditor, false), "Writers"),
 						}},
-						activity.MetaKeyGroupNames: map[string]string{
-							g.ID.String():     "Writers",
-							other.ID.String(): "Editors",
-						},
 					},
 				},
 				Check: func(t *testing.T, db *DB) {
@@ -692,7 +690,7 @@ func Test_agent_ReplaceAccessGroupMembers(t *testing.T) {
 				OrganizationID: org,
 				UserIDs:        []string{users[1]},
 				Result:         []string{users[1]},
-				Recorded:       map[xid.ID]activity.Metadata{doc.ID: nil},
+				Recorded:       map[xid.ID]*activity.AccessChange{doc.ID: nil},
 			}
 		},
 		// the replacement waits for the group, then sees the new grant.
@@ -734,7 +732,7 @@ func Test_agent_ReplaceAccessGroupMembers(t *testing.T) {
 				OrganizationID: org,
 				UserIDs:        []string{users[2], users[1]},
 				Result:         []string{users[1], users[2]},
-				Recorded:       map[xid.ID]activity.Metadata{doc.ID: nil},
+				Recorded:       map[xid.ID]*activity.AccessChange{doc.ID: nil},
 				// a member who stays keeps being listed.
 				Check: func(t *testing.T, db *DB) {
 					res, err := db.FetchDocumentMaintainers(t.Context(), doc.ID, org)
@@ -765,7 +763,7 @@ func Test_agent_ReplaceAccessGroupMembers(t *testing.T) {
 			}
 
 			replace := func() error {
-				return db.ReplaceAccessGroupMembers(ctx, activity.SystemActor(), c.Group.ID, c.OrganizationID, c.UserIDs)
+				return db.ReplaceAccessGroupMembers(ctx, document.SystemActor(), c.Group.ID, c.OrganizationID, c.UserIDs)
 			}
 
 			var err error
@@ -801,9 +799,9 @@ func Test_agent_DeleteAccessGroup(t *testing.T) {
 		Hold             func(*testing.T, *sqlx.Tx)
 		Remaining        []group.Group
 		Err              error
-		// Recorded holds the metadata of the entry the deletion adds to
+		// Recorded holds the data of the entry the deletion adds to
 		// each document. Nil means it adds none.
-		Recorded map[xid.ID]activity.Metadata
+		Recorded map[xid.ID]*activity.AccessChange
 	}
 
 	cc := map[string]func(*testing.T, *DB) tcase{
@@ -908,10 +906,11 @@ func Test_agent_DeleteAccessGroup(t *testing.T) {
 				OrganizationID: org,
 				Remaining:      []group.Group{},
 				// the entry names the group read before it is gone.
-				Recorded: map[xid.ID]activity.Metadata{
+				Recorded: map[xid.ID]*activity.AccessChange{
 					doc.ID: {
-						activity.MetaKeyRemoved:    []access.Grant{groupGrant(g.ID, access.RoleEditor, false)},
-						activity.MetaKeyGroupNames: map[string]string{g.ID.String(): "Writers"},
+						Added:   []activity.Grant{},
+						Removed: []activity.Grant{recordedGrant(groupGrant(g.ID, access.RoleEditor, false), "Writers")},
+						Changed: []activity.GrantChange{},
 					},
 				},
 			}
@@ -938,7 +937,7 @@ func Test_agent_DeleteAccessGroup(t *testing.T) {
 			}
 
 			del := func() error {
-				return db.DeleteAccessGroup(ctx, activity.SystemActor(), c.Group.ID, c.OrganizationID)
+				return db.DeleteAccessGroup(ctx, document.SystemActor(), c.Group.ID, c.OrganizationID)
 			}
 
 			var err error

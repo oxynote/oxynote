@@ -12,7 +12,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
@@ -30,7 +29,7 @@ var _ tools.DB = &DB{}
 //
 //		// make and configure a mocked tools.DB
 //		mockedDB := &DB{
-//			AssignBranchTagFunc: func(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error {
+//			AssignBranchTagFunc: func(ctx context.Context, actor document.Actor, doc document.Document, tagID xid.ID) error {
 //				panic("mock out the AssignBranchTag method")
 //			},
 //			BeginTxFunc: func(ctx context.Context) (sqlutil.Tx, error) {
@@ -102,7 +101,7 @@ var _ tools.DB = &DB{}
 //			InsertTagFunc: func(ctx context.Context, t tag.Tag) error {
 //				panic("mock out the InsertTag method")
 //			},
-//			UnassignBranchTagFunc: func(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error {
+//			UnassignBranchTagFunc: func(ctx context.Context, actor document.Actor, doc document.Document, tagID xid.ID) error {
 //				panic("mock out the UnassignBranchTag method")
 //			},
 //			UpdateTagFunc: func(ctx context.Context, t tag.Tag) error {
@@ -119,7 +118,7 @@ var _ tools.DB = &DB{}
 //	}
 type DB struct {
 	// AssignBranchTagFunc mocks the AssignBranchTag method.
-	AssignBranchTagFunc func(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error
+	AssignBranchTagFunc func(ctx context.Context, actor document.Actor, doc document.Document, tagID xid.ID) error
 
 	// BeginTxFunc mocks the BeginTx method.
 	BeginTxFunc func(ctx context.Context) (sqlutil.Tx, error)
@@ -191,7 +190,7 @@ type DB struct {
 	InsertTagFunc func(ctx context.Context, t tag.Tag) error
 
 	// UnassignBranchTagFunc mocks the UnassignBranchTag method.
-	UnassignBranchTagFunc func(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error
+	UnassignBranchTagFunc func(ctx context.Context, actor document.Actor, doc document.Document, tagID xid.ID) error
 
 	// UpdateTagFunc mocks the UpdateTag method.
 	UpdateTagFunc func(ctx context.Context, t tag.Tag) error
@@ -206,7 +205,7 @@ type DB struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor document.Actor
 			// Doc is the doc argument value.
 			Doc document.Document
 			// TagID is the tagID argument value.
@@ -418,7 +417,7 @@ type DB struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor document.Actor
 			// Doc is the doc argument value.
 			Doc document.Document
 			// TagID is the tagID argument value.
@@ -471,10 +470,10 @@ type DB struct {
 }
 
 // AssignBranchTag calls AssignBranchTagFunc.
-func (mock *DB) AssignBranchTag(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error {
+func (mock *DB) AssignBranchTag(ctx context.Context, actor document.Actor, doc document.Document, tagID xid.ID) error {
 	callInfo := struct {
 		Ctx   context.Context
-		Actor activity.Actor
+		Actor document.Actor
 		Doc   document.Document
 		TagID xid.ID
 	}{
@@ -501,13 +500,13 @@ func (mock *DB) AssignBranchTag(ctx context.Context, actor activity.Actor, doc d
 //	len(mockedDB.AssignBranchTagCalls())
 func (mock *DB) AssignBranchTagCalls() []struct {
 	Ctx   context.Context
-	Actor activity.Actor
+	Actor document.Actor
 	Doc   document.Document
 	TagID xid.ID
 } {
 	var calls []struct {
 		Ctx   context.Context
-		Actor activity.Actor
+		Actor document.Actor
 		Doc   document.Document
 		TagID xid.ID
 	}
@@ -1516,10 +1515,10 @@ func (mock *DB) InsertTagCalls() []struct {
 }
 
 // UnassignBranchTag calls UnassignBranchTagFunc.
-func (mock *DB) UnassignBranchTag(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error {
+func (mock *DB) UnassignBranchTag(ctx context.Context, actor document.Actor, doc document.Document, tagID xid.ID) error {
 	callInfo := struct {
 		Ctx   context.Context
-		Actor activity.Actor
+		Actor document.Actor
 		Doc   document.Document
 		TagID xid.ID
 	}{
@@ -1546,13 +1545,13 @@ func (mock *DB) UnassignBranchTag(ctx context.Context, actor activity.Actor, doc
 //	len(mockedDB.UnassignBranchTagCalls())
 func (mock *DB) UnassignBranchTagCalls() []struct {
 	Ctx   context.Context
-	Actor activity.Actor
+	Actor document.Actor
 	Doc   document.Document
 	TagID xid.ID
 } {
 	var calls []struct {
 		Ctx   context.Context
-		Actor activity.Actor
+		Actor document.Actor
 		Doc   document.Document
 		TagID xid.ID
 	}

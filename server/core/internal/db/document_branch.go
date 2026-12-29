@@ -10,6 +10,7 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/jmoiron/sqlx"
 	"github.com/oxynote/oxynote/server/core/internal/document"
+	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/history"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
@@ -21,18 +22,22 @@ import (
 // ordinary history entries of one branch collapse into.
 var _historyAggregationDuration = 30 * time.Minute
 
-// InsertDocumentBranch inserts a branch row for an existing document. A
-// taken branch name surfaces as the duplicate-name unique violation —
-// swallowing it would hand the caller the pre-existing branch as if it were
-// freshly created.
-func (a *agent) InsertDocumentBranch(ctx context.Context, doc document.Document) error {
-	q, args := a.builder.Insert("document_branches").
-		SetMap(documentBranchRow(doc)).
-		MustSql()
+// InsertDocumentBranch inserts a branch forked from the source branch of
+// the same document and records it. A taken branch name surfaces as the
+// duplicate-name unique violation — swallowing it would hand the caller the
+// pre-existing branch as if it were freshly created.
+func (a *agent) InsertDocumentBranch(ctx context.Context, actor document.Actor, source, fork document.Document) error {
+	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		q, args := a.builder.Insert("document_branches").
+			SetMap(documentBranchRow(fork)).
+			MustSql()
 
-	_, err := a.sql.ExecContext(ctx, q, args...)
+		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
+			return err
+		}
 
-	return err
+		return a.insertDocumentActivityEntries(ctx, tx, activity.NewBranchForked(actor, source, fork))
+	})
 }
 
 // FetchDocumentBranches fetches all branches for a document as lightweight summaries.
@@ -73,39 +78,130 @@ func (a *agent) FetchDocumentBranchesByOrganizationID(ctx context.Context, organ
 	return branches, nil
 }
 
-// DeleteDocumentBranchByID deletes a branch identified by its ID.
-func (a *agent) DeleteDocumentBranchByID(ctx context.Context, branchID xid.ID, organizationID string) error {
-	q, args := a.builder.Delete("document_branches").
-		Where(sq.Eq{
-			"id":                 branchID,
-			"fk_organization_id": organizationID,
-		}).
-		MustSql()
+// MergeDocumentBranch stores target, which holds the source branch's
+// content, with the hooks, tags and approvals of the source branch in place
+// of its own. The target's comments are cleared. It records what the merge
+// replaced.
+func (a *agent) MergeDocumentBranch(ctx context.Context, actor document.Actor, source, target document.Document) error {
+	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		var (
+			ta    = &agent{sql: tx, builder: a.builder, opts: a.opts}
+			orgID = target.OrganizationID
+			merge activity.Merge
+			err   error
+		)
 
-	_, err := a.sql.ExecContext(ctx, q, args...)
+		merge.Reviewers, err = ta.FetchBranchReviewers(ctx, source.BranchID, orgID)
+		if err != nil {
+			return err
+		}
 
-	return err
+		merge.HooksBefore, err = ta.FetchDocumentHooksByBranchID(ctx, target.BranchID, orgID)
+		if err != nil {
+			return err
+		}
+
+		merge.HooksAfter, err = ta.FetchDocumentHooksByBranchID(ctx, source.BranchID, orgID)
+		if err != nil {
+			return err
+		}
+
+		// a hook save locks the hook and then the branch, and a content save
+		// the branch and then its comments. Another order can deadlock.
+		if err = ta.detachDocumentHooksByBranchID(ctx, target.BranchID, orgID); err != nil {
+			return err
+		}
+
+		if err = ta.UpdateDocument(ctx, target); err != nil {
+			return err
+		}
+
+		merge.CommentsCleared, err = ta.DeleteDocumentCommentsByBranchID(ctx, target.BranchID, orgID)
+		if err != nil {
+			return err
+		}
+
+		if err = ta.CopyDocumentHooks(ctx, source.BranchID, target.BranchID, target.ID, orgID, nil); err != nil {
+			return err
+		}
+
+		// the hooks are in place, so the history entry lists them.
+		if _, err = ta.RecordDocumentBranchHistoryEntry(ctx, target.BranchID, orgID, actor.UserID, true); err != nil {
+			return err
+		}
+
+		if err = ta.insertDocumentActivityEntries(ctx, tx, activity.NewBranchMerged(actor, source, target, merge)); err != nil {
+			return err
+		}
+
+		if err = ta.replaceBranchTags(ctx, orgID, source.BranchID, target.BranchID); err != nil {
+			return err
+		}
+
+		return ta.promoteBranchApprovals(ctx, source.BranchID, target.BranchID, orgID)
+	})
 }
 
-// UpdateDocumentBranchMetadata updates the name and protection status of a branch.
-// It does not modify content or insert a history entry.
-func (a *agent) UpdateDocumentBranchMetadata(ctx context.Context, doc document.Document) error {
-	q, args := a.builder.Update("document_branches").
-		SetMap(map[string]any{
-			"branch_name":        doc.BranchName,
-			"protected":          doc.Protected,
-			"updated_at":         doc.UpdatedAt,
-			"fk_last_updated_by": doc.LastUpdatedBy,
-		}).
-		Where(sq.Eq{
-			"id":                 doc.BranchID,
-			"fk_organization_id": doc.OrganizationID,
-		}).
-		MustSql()
+// DeleteDocumentBranch deletes the document's branch with its comments and
+// records it. A branch that is already gone changes nothing.
+func (a *agent) DeleteDocumentBranch(ctx context.Context, actor document.Actor, doc document.Document) error {
+	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		q, args := a.builder.Delete("document_branches").
+			Where(sq.Eq{
+				"id":                 doc.BranchID,
+				"fk_organization_id": doc.OrganizationID,
+			}).
+			MustSql()
 
-	_, err := a.sql.ExecContext(ctx, q, args...)
+		res, err := tx.ExecContext(ctx, q, args...)
+		if err != nil {
+			return err
+		}
 
-	return err
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+
+		if n == 0 {
+			return nil
+		}
+
+		// the branch goes first, in the order a save locks them.
+		ta := &agent{sql: tx, builder: a.builder, opts: a.opts}
+
+		if _, err = ta.DeleteDocumentCommentsByBranchID(ctx, doc.BranchID, doc.OrganizationID); err != nil {
+			return err
+		}
+
+		return a.insertDocumentActivityEntries(ctx, tx, activity.NewBranchDeleted(actor, doc))
+	})
+}
+
+// UpdateDocumentBranchMetadata updates the name and protection status of a
+// branch and records what differs from before. It does not modify content or
+// insert a history entry.
+func (a *agent) UpdateDocumentBranchMetadata(ctx context.Context, actor document.Actor, before, after document.Document) error {
+	return sqlutil.WrapTx(ctx, a.sql, func(tx *sqlx.Tx) error {
+		q, args := a.builder.Update("document_branches").
+			SetMap(map[string]any{
+				"branch_name":        after.BranchName,
+				"protected":          after.Protected,
+				"updated_at":         after.UpdatedAt,
+				"fk_last_updated_by": after.LastUpdatedBy,
+			}).
+			Where(sq.Eq{
+				"id":                 after.BranchID,
+				"fk_organization_id": after.OrganizationID,
+			}).
+			MustSql()
+
+		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
+			return err
+		}
+
+		return a.insertDocumentActivityEntries(ctx, tx, activity.NewBranchUpdated(actor, before, after)...)
+	})
 }
 
 // CheckDocumentBranchExists checks if a branch exists in the given document
@@ -544,30 +640,7 @@ func (a *agent) fetchDocumentBranchHistoryPredecessors(
 		}).
 		MustSql()
 
-	rows, err := a.sql.QueryContext(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-
-	defer rows.Close() //nolint:errcheck // rows.Err reports what went wrong
-
-	res := make(map[string]null.String)
-
-	for rows.Next() {
-		var (
-			id   string
-			prev null.String
-		)
-
-		if err = rows.Scan(&id, &prev); err != nil {
-			// NOCOV: the select lists the columns in this order.
-			return nil, err
-		}
-
-		res[id] = prev
-	}
-
-	return res, rows.Err()
+	return a.fetchStringMap(ctx, q, args)
 }
 
 // trimDocumentBranchHistoryEntries keeps only the newest entries of a branch.

@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/guregu/null/v5"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
+	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
 	documentMan "github.com/oxynote/oxynote/server/core/internal/document/manager"
 	"github.com/oxynote/oxynote/server/core/internal/document/markdown"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
@@ -65,7 +65,7 @@ func (h *Handler) ImportDocuments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	imp, err := h.documentMan.ImportDocuments(r.Context(), activity.UserActor(session.UserID), session.ActiveOrganizationID, inp)
+	imp, err := h.documentMan.ImportDocuments(r.Context(), documentCore.UserActor(session.UserID), session.ActiveOrganizationID, inp)
 	if err != nil {
 		httpserver.RespondError(h.log, w, err)
 		return

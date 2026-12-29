@@ -18,7 +18,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 	toolsMock "github.com/oxynote/oxynote/server/core/internal/assistant/tools/_mock"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
@@ -1004,7 +1003,7 @@ func Test_session_handleConfirmResponse(t *testing.T) {
 			t.Parallel()
 
 			applier := &toolsMock.EditApplier{
-				ApplyFunc: func(_ context.Context, _, _ xid.ID, _ []edit.Operation, _ activity.Actor, _ bool) (edit.Result, error) {
+				ApplyFunc: func(_ context.Context, _, _ xid.ID, _ []edit.Operation, _ document.Actor, _ bool) (edit.Result, error) {
 					return edit.Result{Errors: []edit.OpError{}}, nil
 				},
 			}

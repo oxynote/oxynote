@@ -3,10 +3,14 @@ import { coreURL } from "./api"
 
 // ActivityEntry is the part of a log entry the tests assert on.
 interface ActivityEntry {
+	id: string
 	type: string
-	actor: { kind: string; userId: string | null; clientId: string | null }
-	metadata: Record<string, unknown>
-	subject?: unknown
+	actor: {
+		kind: string
+		userId: string | null
+	}
+	branch: { id: string; name: string } | null
+	data: Record<string, unknown>
 }
 
 // HistoryEntry is the part of a history snapshot the tests assert on.
@@ -14,40 +18,59 @@ interface HistoryEntry {
 	content: unknown
 }
 
-// ActivityPage is one page of a branch's activity log, newest first.
+// ActivityPage is one page of a document's activity log, newest first.
 interface ActivityPage {
 	entries: ActivityEntry[]
 	next: string | null
 }
 
-// activityLog reads a page of a branch's activity log as the page's own
+// activityLog reads a page of a document's activity log as the page's own
 // user. The log has no screen yet, so its API is the product's surface.
 export async function activityLog(
 	page: Page,
 	documentId: string,
-	branchId: string,
 	query = "",
 ): Promise<ActivityPage> {
 	const response = await page.request.get(
-		coreURL(
-			`/api/documents/${documentId}/branches/${branchId}/activity${query}`,
-		),
+		coreURL(`/api/documents/${documentId}/activity${query}`),
 	)
 	expect(response.ok(), await response.text()).toBe(true)
 
 	return (await response.json()) as ActivityPage
 }
 
-// activityTypes reads the types of a branch's newest entries.
+// activityTypes reads the types of a document's newest entries.
 export async function activityTypes(
 	page: Page,
 	documentId: string,
-	branchId: string,
 	query = "",
 ): Promise<string[]> {
-	const log = await activityLog(page, documentId, branchId, query)
+	const log = await activityLog(page, documentId, query)
 
 	return log.entries.map((e) => e.type)
+}
+
+// walkActivity reads the whole log one entry a page and returns the types in
+// order.
+export async function walkActivity(
+	page: Page,
+	documentId: string,
+	sort: "newest" | "oldest",
+): Promise<string[]> {
+	const types: string[] = []
+	let cursor = ""
+
+	do {
+		const log = await activityLog(
+			page,
+			documentId,
+			`?limit=1&sort=${sort}${cursor}`,
+		)
+		types.push(...log.entries.map((e) => e.type))
+		cursor = log.next ? `&cursor=${log.next}` : ""
+	} while (cursor)
+
+	return types
 }
 
 // historyEntry reads one snapshot of a branch's history as the page's own

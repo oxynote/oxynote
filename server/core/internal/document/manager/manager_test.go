@@ -8,9 +8,7 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/file"
-	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
@@ -23,7 +21,7 @@ import (
 )
 
 // _actor is who every test writes as.
-var _actor = activity.AssistantActor("u1")
+var _actor = document.AssistantActor("u1")
 
 func TestMain(m *testing.M) {
 	goleak.VerifyTestMain(m, testutil.IgnoreBleveWorkers())
@@ -121,7 +119,7 @@ func Test_Manager_CreateDocument(t *testing.T) {
 			Err:  access.ErrInsufficientRole,
 		},
 		"Error returned by Tx.InsertDocument": {
-			Tx:      &TxMock{InsertDocumentFunc: func(context.Context, document.Document) error { return assert.AnError }},
+			Tx:      &TxMock{InsertDocumentFunc: func(context.Context, document.Actor, document.Document) error { return assert.AnError }},
 			Role:    access.RoleEditor,
 			Inserts: 1,
 			Err:     assert.AnError,
@@ -227,8 +225,8 @@ func Test_Manager_DuplicateDocument(t *testing.T) {
 			Role: access.RoleViewer,
 			Err:  access.ErrInsufficientRole,
 		},
-		"Error returned by Tx.InsertDocument": {
-			Tx:      &TxMock{InsertDocumentFunc: func(context.Context, document.Document) error { return assert.AnError }},
+		"Error returned by Tx.InsertDuplicatedDocument": {
+			Tx:      &TxMock{InsertDuplicatedDocumentFunc: func(context.Context, document.Actor, document.Document, xid.ID) error { return assert.AnError }},
 			Role:    access.RoleEditor,
 			Inserts: 1,
 			Err:     assert.AnError,
@@ -264,9 +262,6 @@ func Test_Manager_DuplicateDocument(t *testing.T) {
 			t.Parallel()
 
 			stubAccess(c.Tx, c.Role)
-			c.Tx.FetchDocumentHooksByBranchIDFunc = func(context.Context, xid.ID, string) ([]hook.Hook, error) {
-				return []hook.Hook{{BlockID: null.StringFrom(fileID)}}, nil
-			}
 
 			// the caller leaves as soon as the copy is stored.
 			ctx, cancel := context.WithCancel(t.Context())
@@ -307,7 +302,7 @@ func Test_Manager_DuplicateDocument(t *testing.T) {
 			assert.Equal(t, document.DefaultBranch, db.FetchDocumentCalls()[0].BranchName)
 
 			assertParentChecked(t, c.Tx, source.ParentID.V, c.FetchErr == nil && c.BeginErr == nil)
-			require.Len(t, c.Tx.InsertDocumentCalls(), c.Inserts)
+			require.Len(t, c.Tx.InsertDuplicatedDocumentCalls(), c.Inserts)
 			require.Len(t, c.Tx.MoveDocumentToTopCalls(), c.Moves)
 			assert.Len(t, c.Tx.CommitCalls(), c.Commits)
 			assert.Equal(t, c.Changes, *changes)
@@ -323,7 +318,7 @@ func Test_Manager_DuplicateDocument(t *testing.T) {
 				return
 			}
 
-			assert.Equal(t, c.Tx.InsertDocumentCalls()[0].Doc, doc)
+			assert.Equal(t, c.Tx.InsertDuplicatedDocumentCalls()[0].Doc, doc)
 			assert.NotEqual(t, source.ID, doc.ID)
 			assert.Equal(t, null.StringFrom("u1"), doc.CreatedBy)
 
@@ -341,8 +336,8 @@ func Test_Manager_DuplicateDocument(t *testing.T) {
 			// follow.
 			image := doc.Content.Content[0]
 
-			require.Len(t, c.Tx.InsertDocumentHookCalls(), 1)
-			assert.Equal(t, image.Attrs["uid"], c.Tx.InsertDocumentHookCalls()[0].Hk.BlockID.String)
+			require.Len(t, c.Tx.CopyDocumentHooksCalls(), 1)
+			assert.Equal(t, image.Attrs["uid"], c.Tx.CopyDocumentHooksCalls()[0].NewBlockIDs[fileID])
 			assert.Contains(t, image.Attrs["src"], copies[0].DstID)
 		})
 	}
@@ -356,37 +351,28 @@ func Test_Manager_insertDuplicate(t *testing.T) {
 	cc := map[string]struct {
 		Tx       *TxMock
 		Hooks    int
-		Records  int
 		TagsCopy int
 		Rules    int
 		Err      error
 	}{
-		"Error returned by Tx.InsertDocument": {
-			Tx:  &TxMock{InsertDocumentFunc: func(context.Context, document.Document) error { return assert.AnError }},
+		"Error returned by Tx.InsertDuplicatedDocument": {
+			Tx:  &TxMock{InsertDuplicatedDocumentFunc: func(context.Context, document.Actor, document.Document, xid.ID) error { return assert.AnError }},
 			Err: assert.AnError,
 		},
-		"Error returned by Tx.InsertDocumentHook": {
-			Tx:    &TxMock{InsertDocumentHookFunc: func(context.Context, hook.Hook) error { return assert.AnError }},
+		"Error returned by Tx.CopyDocumentHooks": {
+			Tx:    &TxMock{CopyDocumentHooksFunc: func(context.Context, xid.ID, xid.ID, xid.ID, string, map[string]string) error { return assert.AnError }},
 			Hooks: 1,
 			Err:   assert.AnError,
-		},
-		"Error returned by Tx.InsertDocumentActivityEntries": {
-			Tx:      &TxMock{InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error { return assert.AnError }},
-			Hooks:   1,
-			Records: 1,
-			Err:     assert.AnError,
 		},
 		"Error returned by Tx.CopyBranchTags": {
 			Tx:       &TxMock{CopyBranchTagsFunc: func(context.Context, string, xid.ID, xid.ID) error { return assert.AnError }},
 			Hooks:    1,
-			Records:  1,
 			TagsCopy: 1,
 			Err:      assert.AnError,
 		},
 		"Error returned by Tx.CopyDocumentRules": {
 			Tx:       &TxMock{CopyDocumentRulesFunc: func(context.Context, xid.ID, xid.ID, string) error { return assert.AnError }},
 			Hooks:    1,
-			Records:  1,
 			TagsCopy: 1,
 			Rules:    1,
 			Err:      assert.AnError,
@@ -394,7 +380,6 @@ func Test_Manager_insertDuplicate(t *testing.T) {
 		"Successful insert": {
 			Tx:       &TxMock{},
 			Hooks:    1,
-			Records:  1,
 			TagsCopy: 1,
 			Rules:    1,
 		},
@@ -404,38 +389,27 @@ func Test_Manager_insertDuplicate(t *testing.T) {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
 
-			c.Tx.FetchDocumentHooksByBranchIDFunc = func(_ context.Context, branchID xid.ID, _ string) ([]hook.Hook, error) {
-				assert.Equal(t, source.BranchID, branchID)
-
-				return []hook.Hook{{BlockID: null.StringFrom("old")}}, nil
-			}
-
 			m, _ := newTestManager(&DBMock{})
 
 			err := m.insertDuplicate(t.Context(), c.Tx, _actor, source, doc, map[string]string{"old": "new"})
 			testutil.AssertEqualError(t, c.Err, err)
 
-			require.Len(t, c.Tx.InsertDocumentCalls(), 1)
-			assert.Equal(t, doc, c.Tx.InsertDocumentCalls()[0].Doc)
+			require.Len(t, c.Tx.InsertDuplicatedDocumentCalls(), 1)
+			assert.Equal(t, doc, c.Tx.InsertDuplicatedDocumentCalls()[0].Doc)
+			assert.Equal(t, source.ID, c.Tx.InsertDuplicatedDocumentCalls()[0].SourceID)
+			assert.Equal(t, _actor, c.Tx.InsertDuplicatedDocumentCalls()[0].Actor)
 
 			// a duplicate copies rules, so it never starts with its
 			// creator's.
-			assert.Empty(t, c.Tx.ReplaceDocumentRulesCalls())
+			assert.Empty(t, c.Tx.CreateDocumentRulesCalls())
 
-			require.Len(t, c.Tx.InsertDocumentHookCalls(), c.Hooks)
+			require.Len(t, c.Tx.CopyDocumentHooksCalls(), c.Hooks)
 
-			for _, call := range c.Tx.InsertDocumentHookCalls() {
-				assert.Equal(t, null.ValueFrom(doc.ID), call.Hk.DocumentID)
-				assert.Equal(t, null.ValueFrom(doc.BranchID), call.Hk.BranchID)
-				assert.Equal(t, null.StringFrom("new"), call.Hk.BlockID)
-			}
-
-			require.Len(t, c.Tx.InsertDocumentActivityEntriesCalls(), c.Records)
-
-			for _, call := range c.Tx.InsertDocumentActivityEntriesCalls() {
-				require.Len(t, call.Entries, 1)
-				assert.Equal(t, activity.TypeDocumentDuplicated, call.Entries[0].Type)
-				assert.Equal(t, activity.NewTarget(activity.TargetKindDocument, source.ID.String()), call.Entries[0].Target)
+			for _, call := range c.Tx.CopyDocumentHooksCalls() {
+				assert.Equal(t, source.BranchID, call.FromBranchID)
+				assert.Equal(t, doc.BranchID, call.ToBranchID)
+				assert.Equal(t, doc.ID, call.DocumentID)
+				assert.Equal(t, map[string]string{"old": "new"}, call.NewBlockIDs)
 			}
 
 			require.Len(t, c.Tx.CopyBranchTagsCalls(), c.TagsCopy)
@@ -599,7 +573,7 @@ func Test_Manager_MoveDocument(t *testing.T) {
 		// has left the parent it was read under.
 		"Error returned by Tx.UpdateDocumentParentID": {
 			Tx: &TxMock{
-				UpdateDocumentParentIDFunc: func(context.Context, activity.Actor, xid.ID, null.Value[xid.ID], null.Value[xid.ID], string) error {
+				UpdateDocumentParentIDFunc: func(context.Context, document.Actor, xid.ID, null.Value[xid.ID], null.Value[xid.ID], string) error {
 					return document.ErrParentChanged
 				},
 			},
@@ -918,34 +892,25 @@ func Test_InsertDocument(t *testing.T) {
 	cc := map[string]struct {
 		Tx       *TxMock
 		ParentID null.Value[xid.ID]
-		Records  int
 		Rules    int
 		Err      error
 	}{
 		"Error returned by Tx.InsertDocument": {
-			Tx:  &TxMock{InsertDocumentFunc: func(context.Context, document.Document) error { return assert.AnError }},
+			Tx:  &TxMock{InsertDocumentFunc: func(context.Context, document.Actor, document.Document) error { return assert.AnError }},
 			Err: assert.AnError,
 		},
-		"Error returned by Tx.InsertDocumentActivityEntries": {
-			Tx:      &TxMock{InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error { return assert.AnError }},
-			Records: 1,
-			Err:     assert.AnError,
-		},
-		"Error returned by Tx.ReplaceDocumentRules": {
-			Tx:      &TxMock{ReplaceDocumentRulesFunc: func(context.Context, activity.Actor, access.Rules, string) error { return assert.AnError }},
-			Records: 1,
-			Rules:   1,
-			Err:     assert.AnError,
+		"Error returned by Tx.CreateDocumentRules": {
+			Tx:    &TxMock{CreateDocumentRulesFunc: func(context.Context, access.Rules, string) error { return assert.AnError }},
+			Rules: 1,
+			Err:   assert.AnError,
 		},
 		"Nested document inherits its rules": {
 			Tx:       &TxMock{},
 			ParentID: null.ValueFrom(xid.New()),
-			Records:  1,
 		},
 		"Top-level document gets its creator's rules": {
-			Tx:      &TxMock{},
-			Records: 1,
-			Rules:   1,
+			Tx:    &TxMock{},
+			Rules: 1,
 		},
 	}
 
@@ -961,18 +926,11 @@ func Test_InsertDocument(t *testing.T) {
 			require.Len(t, c.Tx.InsertDocumentCalls(), 1)
 			assert.Equal(t, doc, c.Tx.InsertDocumentCalls()[0].Doc)
 
-			require.Len(t, c.Tx.InsertDocumentActivityEntriesCalls(), c.Records)
+			assert.Equal(t, _actor, c.Tx.InsertDocumentCalls()[0].Actor)
 
-			for _, call := range c.Tx.InsertDocumentActivityEntriesCalls() {
-				require.Len(t, call.Entries, 1)
-				assert.Equal(t, activity.TypeDocumentCreated, call.Entries[0].Type)
-				assert.Equal(t, _actor, call.Entries[0].Actor)
-			}
+			require.Len(t, c.Tx.CreateDocumentRulesCalls(), c.Rules)
 
-			require.Len(t, c.Tx.ReplaceDocumentRulesCalls(), c.Rules)
-
-			for _, call := range c.Tx.ReplaceDocumentRulesCalls() {
-				assert.Equal(t, _actor, call.Actor)
+			for _, call := range c.Tx.CreateDocumentRulesCalls() {
 				assert.Equal(t, access.CreatorRules(doc.ID, "u1"), call.Rules)
 				assert.Equal(t, "org1", call.OrganizationID)
 			}
@@ -984,13 +942,10 @@ func Test_recordDocument(t *testing.T) {
 	t.Parallel()
 
 	doc := testDocument(null.Value[xid.ID]{})
-	entry := activity.NewDocumentCreated(_actor, doc)
 
 	cc := map[string]struct {
 		HistoryErr error
-		EntriesErr error
 		EnqueueErr error
-		Entries    int
 		Jobs       int
 		Err        error
 	}{
@@ -998,20 +953,13 @@ func Test_recordDocument(t *testing.T) {
 			HistoryErr: assert.AnError,
 			Err:        assert.AnError,
 		},
-		"Error returned by Tx.InsertDocumentActivityEntries": {
-			EntriesErr: assert.AnError,
-			Entries:    1,
-			Err:        assert.AnError,
-		},
 		"Error returned by SearchQueue.Enqueue": {
 			EnqueueErr: assert.AnError,
-			Entries:    1,
 			Jobs:       1,
 			Err:        assert.AnError,
 		},
 		"Successful record": {
-			Entries: 1,
-			Jobs:    1,
+			Jobs: 1,
 		},
 	}
 
@@ -1023,11 +971,10 @@ func Test_recordDocument(t *testing.T) {
 				RecordDocumentBranchHistoryEntryFunc: func(context.Context, xid.ID, string, null.String, bool) (xid.ID, error) {
 					return xid.New(), c.HistoryErr
 				},
-				InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error { return c.EntriesErr },
 			}
 			queue := &SearchQueueMock{EnqueueFunc: func(context.Context, sqlutil.Tx, search.Job) error { return c.EnqueueErr }}
 
-			err := recordDocument(t.Context(), tx, queue, doc, entry)
+			err := recordDocument(t.Context(), tx, queue, _actor, doc)
 			testutil.AssertEqualError(t, c.Err, err)
 
 			// the first content is a boundary entry, so a later edit does
@@ -1038,12 +985,6 @@ func Test_recordDocument(t *testing.T) {
 			assert.Equal(t, "org1", history.OrganizationID)
 			assert.Equal(t, null.StringFrom("u1"), history.By)
 			assert.True(t, history.Boundary)
-
-			require.Len(t, tx.InsertDocumentActivityEntriesCalls(), c.Entries)
-
-			for _, call := range tx.InsertDocumentActivityEntriesCalls() {
-				assert.Equal(t, []activity.Entry{entry}, call.Entries)
-			}
 
 			require.Len(t, queue.EnqueueCalls(), c.Jobs)
 

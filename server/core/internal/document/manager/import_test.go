@@ -10,7 +10,6 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/file"
 	"github.com/oxynote/oxynote/server/core/internal/document/markdown"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
@@ -206,7 +205,7 @@ func Test_Manager_insertImport(t *testing.T) {
 			Err:  access.ErrInsufficientRole,
 		},
 		"Error returned by Tx.InsertDocument": {
-			Tx:      &TxMock{InsertDocumentFunc: func(context.Context, document.Document) error { return assert.AnError }},
+			Tx:      &TxMock{InsertDocumentFunc: func(context.Context, document.Actor, document.Document) error { return assert.AnError }},
 			Role:    access.RoleEditor,
 			Inserts: 1,
 			Err:     assert.AnError,
@@ -381,7 +380,7 @@ func Test_assignTags(t *testing.T) {
 					return tag.Summaries{ops}, c.FetchErr
 				},
 				InsertTagFunc:       func(context.Context, tag.Tag) error { return c.InsertErr },
-				AssignBranchTagFunc: func(context.Context, activity.Actor, document.Document, xid.ID) error { return c.AssignErr },
+				AssignBranchTagFunc: func(context.Context, document.Actor, document.Document, xid.ID) error { return c.AssignErr },
 			}
 			stubAccess(tx, access.RoleEditor)
 

@@ -26,7 +26,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/assistant/protocol"
 	"github.com/oxynote/oxynote/server/core/internal/assistant/tools"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/pkg/errutil"
 	"github.com/oxynote/oxynote/server/core/pkg/memkit"
@@ -227,7 +226,7 @@ func (m *Manager) SetTagNotifier(tags tools.TagNotifier) {
 // working in it from the manager's shared wiring. The MCP surface uses it
 // to serve the same tools the assistant's sessions get, scoped the same
 // way.
-func (m *Manager) ToolSet(orgID string, actor activity.Actor) *tools.Set {
+func (m *Manager) ToolSet(orgID string, actor document.Actor) *tools.Set {
 	return tools.New(tools.NewDeps(
 		m.log,
 		m.db,

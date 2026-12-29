@@ -12,7 +12,6 @@ import (
 	"github.com/oxynote/oxynote/server/core/internal/access/group"
 	"github.com/oxynote/oxynote/server/core/internal/datasource"
 	"github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/document/hook"
 	"github.com/oxynote/oxynote/server/core/internal/tag"
 	"github.com/oxynote/oxynote/server/core/internal/variable"
@@ -29,11 +28,14 @@ var _ Tx = &TxMock{}
 //
 //		// make and configure a mocked Tx
 //		mockedTx := &TxMock{
-//			AssignBranchTagFunc: func(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error {
+//			AssignBranchTagFunc: func(ctx context.Context, actor document.Actor, doc document.Document, tagID xid.ID) error {
 //				panic("mock out the AssignBranchTag method")
 //			},
 //			CommitFunc: func() error {
 //				panic("mock out the Commit method")
+//			},
+//			CreateDocumentRulesFunc: func(ctx context.Context, rules access.Rules, organizationID string) error {
+//				panic("mock out the CreateDocumentRules method")
 //			},
 //			CreateVariableFunc: func(ctx context.Context, v variable.Variable) error {
 //				panic("mock out the CreateVariable method")
@@ -44,7 +46,7 @@ var _ Tx = &TxMock{}
 //			DeleteGithubInstallationsByOrganizationIDFunc: func(ctx context.Context, organizationID string) error {
 //				panic("mock out the DeleteGithubInstallationsByOrganizationID method")
 //			},
-//			DeleteMemberAccessFunc: func(ctx context.Context, actor activity.Actor, organizationID string, userID string) (access.Departure, error) {
+//			DeleteMemberAccessFunc: func(ctx context.Context, actor document.Actor, organizationID string, userID string) (access.Departure, error) {
 //				panic("mock out the DeleteMemberAccess method")
 //			},
 //			DeleteSlackAppsByOrganizationIDFunc: func(ctx context.Context, organizationID string) error {
@@ -71,20 +73,14 @@ var _ Tx = &TxMock{}
 //			InsertDataSourceFunc: func(ctx context.Context, ds *datasource.DataSource) error {
 //				panic("mock out the InsertDataSource method")
 //			},
-//			InsertDocumentFunc: func(ctx context.Context, doc document.Document) error {
+//			InsertDocumentFunc: func(ctx context.Context, actor document.Actor, doc document.Document) error {
 //				panic("mock out the InsertDocument method")
-//			},
-//			InsertDocumentActivityEntriesFunc: func(ctx context.Context, entries ...activity.Entry) error {
-//				panic("mock out the InsertDocumentActivityEntries method")
 //			},
 //			InsertTagFunc: func(ctx context.Context, t tag.Tag) error {
 //				panic("mock out the InsertTag method")
 //			},
 //			RecordDocumentBranchHistoryEntryFunc: func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) (xid.ID, error) {
 //				panic("mock out the RecordDocumentBranchHistoryEntry method")
-//			},
-//			ReplaceDocumentRulesFunc: func(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error {
-//				panic("mock out the ReplaceDocumentRules method")
 //			},
 //			RollbackFunc: func() error {
 //				panic("mock out the Rollback method")
@@ -100,10 +96,13 @@ var _ Tx = &TxMock{}
 //	}
 type TxMock struct {
 	// AssignBranchTagFunc mocks the AssignBranchTag method.
-	AssignBranchTagFunc func(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error
+	AssignBranchTagFunc func(ctx context.Context, actor document.Actor, doc document.Document, tagID xid.ID) error
 
 	// CommitFunc mocks the Commit method.
 	CommitFunc func() error
+
+	// CreateDocumentRulesFunc mocks the CreateDocumentRules method.
+	CreateDocumentRulesFunc func(ctx context.Context, rules access.Rules, organizationID string) error
 
 	// CreateVariableFunc mocks the CreateVariable method.
 	CreateVariableFunc func(ctx context.Context, v variable.Variable) error
@@ -115,7 +114,7 @@ type TxMock struct {
 	DeleteGithubInstallationsByOrganizationIDFunc func(ctx context.Context, organizationID string) error
 
 	// DeleteMemberAccessFunc mocks the DeleteMemberAccess method.
-	DeleteMemberAccessFunc func(ctx context.Context, actor activity.Actor, organizationID string, userID string) (access.Departure, error)
+	DeleteMemberAccessFunc func(ctx context.Context, actor document.Actor, organizationID string, userID string) (access.Departure, error)
 
 	// DeleteSlackAppsByOrganizationIDFunc mocks the DeleteSlackAppsByOrganizationID method.
 	DeleteSlackAppsByOrganizationIDFunc func(ctx context.Context, organizationID string) error
@@ -142,19 +141,13 @@ type TxMock struct {
 	InsertDataSourceFunc func(ctx context.Context, ds *datasource.DataSource) error
 
 	// InsertDocumentFunc mocks the InsertDocument method.
-	InsertDocumentFunc func(ctx context.Context, doc document.Document) error
-
-	// InsertDocumentActivityEntriesFunc mocks the InsertDocumentActivityEntries method.
-	InsertDocumentActivityEntriesFunc func(ctx context.Context, entries ...activity.Entry) error
+	InsertDocumentFunc func(ctx context.Context, actor document.Actor, doc document.Document) error
 
 	// InsertTagFunc mocks the InsertTag method.
 	InsertTagFunc func(ctx context.Context, t tag.Tag) error
 
 	// RecordDocumentBranchHistoryEntryFunc mocks the RecordDocumentBranchHistoryEntry method.
 	RecordDocumentBranchHistoryEntryFunc func(ctx context.Context, branchID xid.ID, organizationID string, by null.String, boundary bool) (xid.ID, error)
-
-	// ReplaceDocumentRulesFunc mocks the ReplaceDocumentRules method.
-	ReplaceDocumentRulesFunc func(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error
 
 	// RollbackFunc mocks the Rollback method.
 	RollbackFunc func() error
@@ -169,7 +162,7 @@ type TxMock struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor document.Actor
 			// Doc is the doc argument value.
 			Doc document.Document
 			// TagID is the tagID argument value.
@@ -177,6 +170,15 @@ type TxMock struct {
 		}
 		// Commit holds details about calls to the Commit method.
 		Commit []struct {
+		}
+		// CreateDocumentRules holds details about calls to the CreateDocumentRules method.
+		CreateDocumentRules []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Rules is the rules argument value.
+			Rules access.Rules
+			// OrganizationID is the organizationID argument value.
+			OrganizationID string
 		}
 		// CreateVariable holds details about calls to the CreateVariable method.
 		CreateVariable []struct {
@@ -204,7 +206,7 @@ type TxMock struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// Actor is the actor argument value.
-			Actor activity.Actor
+			Actor document.Actor
 			// OrganizationID is the organizationID argument value.
 			OrganizationID string
 			// UserID is the userID argument value.
@@ -276,15 +278,10 @@ type TxMock struct {
 		InsertDocument []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// Actor is the actor argument value.
+			Actor document.Actor
 			// Doc is the doc argument value.
 			Doc document.Document
-		}
-		// InsertDocumentActivityEntries holds details about calls to the InsertDocumentActivityEntries method.
-		InsertDocumentActivityEntries []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// Entries is the entries argument value.
-			Entries []activity.Entry
 		}
 		// InsertTag holds details about calls to the InsertTag method.
 		InsertTag []struct {
@@ -306,17 +303,6 @@ type TxMock struct {
 			// Boundary is the boundary argument value.
 			Boundary bool
 		}
-		// ReplaceDocumentRules holds details about calls to the ReplaceDocumentRules method.
-		ReplaceDocumentRules []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// Actor is the actor argument value.
-			Actor activity.Actor
-			// Rules is the rules argument value.
-			Rules access.Rules
-			// OrganizationID is the organizationID argument value.
-			OrganizationID string
-		}
 		// Rollback holds details about calls to the Rollback method.
 		Rollback []struct {
 		}
@@ -332,6 +318,7 @@ type TxMock struct {
 	}
 	lockAssignBranchTag                           sync.RWMutex
 	lockCommit                                    sync.RWMutex
+	lockCreateDocumentRules                       sync.RWMutex
 	lockCreateVariable                            sync.RWMutex
 	lockCreateVariableGroup                       sync.RWMutex
 	lockDeleteGithubInstallationsByOrganizationID sync.RWMutex
@@ -345,19 +332,17 @@ type TxMock struct {
 	lockFetchOrganizationOwners                   sync.RWMutex
 	lockInsertDataSource                          sync.RWMutex
 	lockInsertDocument                            sync.RWMutex
-	lockInsertDocumentActivityEntries             sync.RWMutex
 	lockInsertTag                                 sync.RWMutex
 	lockRecordDocumentBranchHistoryEntry          sync.RWMutex
-	lockReplaceDocumentRules                      sync.RWMutex
 	lockRollback                                  sync.RWMutex
 	lockUpdateOrganizationLogo                    sync.RWMutex
 }
 
 // AssignBranchTag calls AssignBranchTagFunc.
-func (mock *TxMock) AssignBranchTag(ctx context.Context, actor activity.Actor, doc document.Document, tagID xid.ID) error {
+func (mock *TxMock) AssignBranchTag(ctx context.Context, actor document.Actor, doc document.Document, tagID xid.ID) error {
 	callInfo := struct {
 		Ctx   context.Context
-		Actor activity.Actor
+		Actor document.Actor
 		Doc   document.Document
 		TagID xid.ID
 	}{
@@ -384,13 +369,13 @@ func (mock *TxMock) AssignBranchTag(ctx context.Context, actor activity.Actor, d
 //	len(mockedTx.AssignBranchTagCalls())
 func (mock *TxMock) AssignBranchTagCalls() []struct {
 	Ctx   context.Context
-	Actor activity.Actor
+	Actor document.Actor
 	Doc   document.Document
 	TagID xid.ID
 } {
 	var calls []struct {
 		Ctx   context.Context
-		Actor activity.Actor
+		Actor document.Actor
 		Doc   document.Document
 		TagID xid.ID
 	}
@@ -427,6 +412,49 @@ func (mock *TxMock) CommitCalls() []struct {
 	mock.lockCommit.RLock()
 	calls = mock.calls.Commit
 	mock.lockCommit.RUnlock()
+	return calls
+}
+
+// CreateDocumentRules calls CreateDocumentRulesFunc.
+func (mock *TxMock) CreateDocumentRules(ctx context.Context, rules access.Rules, organizationID string) error {
+	callInfo := struct {
+		Ctx            context.Context
+		Rules          access.Rules
+		OrganizationID string
+	}{
+		Ctx:            ctx,
+		Rules:          rules,
+		OrganizationID: organizationID,
+	}
+	mock.lockCreateDocumentRules.Lock()
+	mock.calls.CreateDocumentRules = append(mock.calls.CreateDocumentRules, callInfo)
+	mock.lockCreateDocumentRules.Unlock()
+	if mock.CreateDocumentRulesFunc == nil {
+		var (
+			errOut error
+		)
+		return errOut
+	}
+	return mock.CreateDocumentRulesFunc(ctx, rules, organizationID)
+}
+
+// CreateDocumentRulesCalls gets all the calls that were made to CreateDocumentRules.
+// Check the length with:
+//
+//	len(mockedTx.CreateDocumentRulesCalls())
+func (mock *TxMock) CreateDocumentRulesCalls() []struct {
+	Ctx            context.Context
+	Rules          access.Rules
+	OrganizationID string
+} {
+	var calls []struct {
+		Ctx            context.Context
+		Rules          access.Rules
+		OrganizationID string
+	}
+	mock.lockCreateDocumentRules.RLock()
+	calls = mock.calls.CreateDocumentRules
+	mock.lockCreateDocumentRules.RUnlock()
 	return calls
 }
 
@@ -548,10 +576,10 @@ func (mock *TxMock) DeleteGithubInstallationsByOrganizationIDCalls() []struct {
 }
 
 // DeleteMemberAccess calls DeleteMemberAccessFunc.
-func (mock *TxMock) DeleteMemberAccess(ctx context.Context, actor activity.Actor, organizationID string, userID string) (access.Departure, error) {
+func (mock *TxMock) DeleteMemberAccess(ctx context.Context, actor document.Actor, organizationID string, userID string) (access.Departure, error) {
 	callInfo := struct {
 		Ctx            context.Context
-		Actor          activity.Actor
+		Actor          document.Actor
 		OrganizationID string
 		UserID         string
 	}{
@@ -579,13 +607,13 @@ func (mock *TxMock) DeleteMemberAccess(ctx context.Context, actor activity.Actor
 //	len(mockedTx.DeleteMemberAccessCalls())
 func (mock *TxMock) DeleteMemberAccessCalls() []struct {
 	Ctx            context.Context
-	Actor          activity.Actor
+	Actor          document.Actor
 	OrganizationID string
 	UserID         string
 } {
 	var calls []struct {
 		Ctx            context.Context
-		Actor          activity.Actor
+		Actor          document.Actor
 		OrganizationID string
 		UserID         string
 	}
@@ -926,13 +954,15 @@ func (mock *TxMock) InsertDataSourceCalls() []struct {
 }
 
 // InsertDocument calls InsertDocumentFunc.
-func (mock *TxMock) InsertDocument(ctx context.Context, doc document.Document) error {
+func (mock *TxMock) InsertDocument(ctx context.Context, actor document.Actor, doc document.Document) error {
 	callInfo := struct {
-		Ctx context.Context
-		Doc document.Document
+		Ctx   context.Context
+		Actor document.Actor
+		Doc   document.Document
 	}{
-		Ctx: ctx,
-		Doc: doc,
+		Ctx:   ctx,
+		Actor: actor,
+		Doc:   doc,
 	}
 	mock.lockInsertDocument.Lock()
 	mock.calls.InsertDocument = append(mock.calls.InsertDocument, callInfo)
@@ -943,7 +973,7 @@ func (mock *TxMock) InsertDocument(ctx context.Context, doc document.Document) e
 		)
 		return errOut
 	}
-	return mock.InsertDocumentFunc(ctx, doc)
+	return mock.InsertDocumentFunc(ctx, actor, doc)
 }
 
 // InsertDocumentCalls gets all the calls that were made to InsertDocument.
@@ -951,55 +981,18 @@ func (mock *TxMock) InsertDocument(ctx context.Context, doc document.Document) e
 //
 //	len(mockedTx.InsertDocumentCalls())
 func (mock *TxMock) InsertDocumentCalls() []struct {
-	Ctx context.Context
-	Doc document.Document
+	Ctx   context.Context
+	Actor document.Actor
+	Doc   document.Document
 } {
 	var calls []struct {
-		Ctx context.Context
-		Doc document.Document
+		Ctx   context.Context
+		Actor document.Actor
+		Doc   document.Document
 	}
 	mock.lockInsertDocument.RLock()
 	calls = mock.calls.InsertDocument
 	mock.lockInsertDocument.RUnlock()
-	return calls
-}
-
-// InsertDocumentActivityEntries calls InsertDocumentActivityEntriesFunc.
-func (mock *TxMock) InsertDocumentActivityEntries(ctx context.Context, entries ...activity.Entry) error {
-	callInfo := struct {
-		Ctx     context.Context
-		Entries []activity.Entry
-	}{
-		Ctx:     ctx,
-		Entries: entries,
-	}
-	mock.lockInsertDocumentActivityEntries.Lock()
-	mock.calls.InsertDocumentActivityEntries = append(mock.calls.InsertDocumentActivityEntries, callInfo)
-	mock.lockInsertDocumentActivityEntries.Unlock()
-	if mock.InsertDocumentActivityEntriesFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.InsertDocumentActivityEntriesFunc(ctx, entries...)
-}
-
-// InsertDocumentActivityEntriesCalls gets all the calls that were made to InsertDocumentActivityEntries.
-// Check the length with:
-//
-//	len(mockedTx.InsertDocumentActivityEntriesCalls())
-func (mock *TxMock) InsertDocumentActivityEntriesCalls() []struct {
-	Ctx     context.Context
-	Entries []activity.Entry
-} {
-	var calls []struct {
-		Ctx     context.Context
-		Entries []activity.Entry
-	}
-	mock.lockInsertDocumentActivityEntries.RLock()
-	calls = mock.calls.InsertDocumentActivityEntries
-	mock.lockInsertDocumentActivityEntries.RUnlock()
 	return calls
 }
 
@@ -1091,53 +1084,6 @@ func (mock *TxMock) RecordDocumentBranchHistoryEntryCalls() []struct {
 	mock.lockRecordDocumentBranchHistoryEntry.RLock()
 	calls = mock.calls.RecordDocumentBranchHistoryEntry
 	mock.lockRecordDocumentBranchHistoryEntry.RUnlock()
-	return calls
-}
-
-// ReplaceDocumentRules calls ReplaceDocumentRulesFunc.
-func (mock *TxMock) ReplaceDocumentRules(ctx context.Context, actor activity.Actor, rules access.Rules, organizationID string) error {
-	callInfo := struct {
-		Ctx            context.Context
-		Actor          activity.Actor
-		Rules          access.Rules
-		OrganizationID string
-	}{
-		Ctx:            ctx,
-		Actor:          actor,
-		Rules:          rules,
-		OrganizationID: organizationID,
-	}
-	mock.lockReplaceDocumentRules.Lock()
-	mock.calls.ReplaceDocumentRules = append(mock.calls.ReplaceDocumentRules, callInfo)
-	mock.lockReplaceDocumentRules.Unlock()
-	if mock.ReplaceDocumentRulesFunc == nil {
-		var (
-			errOut error
-		)
-		return errOut
-	}
-	return mock.ReplaceDocumentRulesFunc(ctx, actor, rules, organizationID)
-}
-
-// ReplaceDocumentRulesCalls gets all the calls that were made to ReplaceDocumentRules.
-// Check the length with:
-//
-//	len(mockedTx.ReplaceDocumentRulesCalls())
-func (mock *TxMock) ReplaceDocumentRulesCalls() []struct {
-	Ctx            context.Context
-	Actor          activity.Actor
-	Rules          access.Rules
-	OrganizationID string
-} {
-	var calls []struct {
-		Ctx            context.Context
-		Actor          activity.Actor
-		Rules          access.Rules
-		OrganizationID string
-	}
-	mock.lockReplaceDocumentRules.RLock()
-	calls = mock.calls.ReplaceDocumentRules
-	mock.lockReplaceDocumentRules.RUnlock()
 	return calls
 }
 

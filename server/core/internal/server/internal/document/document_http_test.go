@@ -14,12 +14,10 @@ import (
 	"github.com/guregu/null/v5"
 	"github.com/oxynote/oxynote/server/core/internal/access"
 	documentCore "github.com/oxynote/oxynote/server/core/internal/document"
-	"github.com/oxynote/oxynote/server/core/internal/document/activity"
 	"github.com/oxynote/oxynote/server/core/internal/notification"
 	"github.com/oxynote/oxynote/server/core/internal/org"
 	"github.com/oxynote/oxynote/server/core/internal/search"
 	"github.com/oxynote/oxynote/server/core/internal/server/internal/auth"
-	"github.com/oxynote/oxynote/server/core/pkg/sqlutil"
 	"github.com/oxynote/oxynote/server/core/pkg/testutil"
 	"github.com/rs/xid"
 	"github.com/stretchr/testify/assert"
@@ -557,13 +555,6 @@ func Test_Handler_RequestBranchReviewer(t *testing.T) {
 		}
 	}
 
-	// reports stubs a reviewer write that reports the given change.
-	reports := func(changed bool) func(context.Context, documentCore.BranchReviewer) (bool, error) {
-		return func(context.Context, documentCore.BranchReviewer) (bool, error) {
-			return changed, nil
-		}
-	}
-
 	cc := map[string]struct {
 		DB *DBMock
 		// ReviewerRole, MemberErr and RulesErr answer the lookup of the
@@ -571,38 +562,27 @@ func Test_Handler_RequestBranchReviewer(t *testing.T) {
 		ReviewerRole        access.Role
 		MemberErr           error
 		RulesErr            error
-		Tx                  *TxMock
-		BeginErr            error
 		NoSession           bool
 		OmitDoc             bool
 		Body                string
 		RespCode            int
 		RespJSON            string
-		Inserted            int
-		Updated             int
+		Requested           int
 		Notified            int
 		Reviewers           int
 		FetchDocumentBranch int
 		// FetchDocumentRules counts the role lookups of the requested
 		// reviewer.
 		FetchDocumentRules int
-		BeginTx            int
-		Entries            int
-		Committed          int
-		Rollback           int
-		// ApprovalReset tells whether the request cleared an approval.
-		ApprovalReset bool
 	}{
 		"No session in context": {
 			DB:        &DBMock{},
-			Tx:        &TxMock{},
 			NoSession: true,
 			Body:      validBody,
 			RespCode:  http.StatusUnauthorized,
 		},
 		"Missing document ID parameter": {
 			DB:       &DBMock{},
-			Tx:       &TxMock{},
 			OmitDoc:  true,
 			Body:     validBody,
 			RespCode: http.StatusNotFound,
@@ -613,7 +593,6 @@ func Test_Handler_RequestBranchReviewer(t *testing.T) {
 					return nil, errors.New("boom")
 				},
 			},
-			Tx:                  &TxMock{},
 			Body:                validBody,
 			RespCode:            http.StatusInternalServerError,
 			FetchDocumentBranch: 1,
@@ -624,7 +603,6 @@ func Test_Handler_RequestBranchReviewer(t *testing.T) {
 					return nil, sql.ErrNoRows
 				},
 			},
-			Tx:                  &TxMock{},
 			Body:                validBody,
 			RespCode:            http.StatusNotFound,
 			FetchDocumentBranch: 1,
@@ -635,7 +613,6 @@ func Test_Handler_RequestBranchReviewer(t *testing.T) {
 					return storedDoc(), nil
 				},
 			},
-			Tx:                  &TxMock{},
 			Body:                "{",
 			RespCode:            http.StatusBadRequest,
 			FetchDocumentBranch: 1,
@@ -643,7 +620,6 @@ func Test_Handler_RequestBranchReviewer(t *testing.T) {
 		"Not an organization member": {
 			DB:                  memberDB(),
 			MemberErr:           sql.ErrNoRows,
-			Tx:                  &TxMock{},
 			Body:                validBody,
 			RespCode:            http.StatusBadRequest,
 			RespJSON:            `{"code":"document_access.reviewer_no_access","message":"the reviewer cannot see this document"}`,
@@ -652,7 +628,6 @@ func Test_Handler_RequestBranchReviewer(t *testing.T) {
 		"Error returned by DB.FetchDocumentRules": {
 			DB:                  memberDB(),
 			RulesErr:            assert.AnError,
-			Tx:                  &TxMock{},
 			Body:                validBody,
 			RespCode:            http.StatusInternalServerError,
 			FetchDocumentBranch: 1,
@@ -661,156 +636,44 @@ func Test_Handler_RequestBranchReviewer(t *testing.T) {
 		"Reviewer cannot see the document": {
 			DB:                  memberDB(),
 			ReviewerRole:        access.RoleHidden,
-			Tx:                  &TxMock{},
 			Body:                validBody,
 			RespCode:            http.StatusBadRequest,
 			RespJSON:            `{"code":"document_access.reviewer_no_access","message":"the reviewer cannot see this document"}`,
 			FetchDocumentBranch: 1,
 			FetchDocumentRules:  1,
 		},
-		"Error returned by DB.BeginTx": {
-			DB:                  memberDB(),
-			ReviewerRole:        access.RoleViewer,
-			Tx:                  &TxMock{},
-			BeginErr:            errors.New("boom"),
-			Body:                validBody,
-			RespCode:            http.StatusInternalServerError,
-			FetchDocumentBranch: 1,
-			FetchDocumentRules:  1,
-			BeginTx:             1,
-		},
-		"Error returned by Tx.UpdateBranchReviewer": {
-			DB:           memberDB(),
-			ReviewerRole: access.RoleViewer,
-			Tx: &TxMock{
-				UpdateBranchReviewerFunc: func(context.Context, documentCore.BranchReviewer) (bool, error) {
-					return false, errors.New("boom")
-				},
-			},
-			Body:                validBody,
-			RespCode:            http.StatusInternalServerError,
-			Updated:             1,
-			FetchDocumentBranch: 1,
-			FetchDocumentRules:  1,
-			BeginTx:             1,
-			Rollback:            1,
-		},
-		"Error returned by Tx.InsertBranchReviewer": {
-			DB:           memberDB(),
-			ReviewerRole: access.RoleViewer,
-			Tx: &TxMock{
-				InsertBranchReviewerFunc: func(context.Context, documentCore.BranchReviewer) (bool, error) {
-					return false, errors.New("boom")
-				},
-			},
-			Body:                validBody,
-			RespCode:            http.StatusInternalServerError,
-			Updated:             1,
-			Inserted:            1,
-			FetchDocumentBranch: 1,
-			FetchDocumentRules:  1,
-			BeginTx:             1,
-			Rollback:            1,
-		},
-		"Error returned by Tx.InsertDocumentActivityEntries": {
-			DB:           memberDB(),
-			ReviewerRole: access.RoleViewer,
-			Tx: &TxMock{
-				InsertBranchReviewerFunc: reports(true),
-				InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
+		"Error returned by DB.RequestBranchReviewer": {
+			DB: func() *DBMock {
+				db := memberDB()
+				db.RequestBranchReviewerFunc = func(context.Context, documentCore.Actor, documentCore.Document, string) error {
 					return errors.New("boom")
-				},
-			},
+				}
+
+				return db
+			}(),
+			ReviewerRole:        access.RoleViewer,
 			Body:                validBody,
 			RespCode:            http.StatusInternalServerError,
-			Updated:             1,
-			Inserted:            1,
+			Requested:           1,
 			FetchDocumentBranch: 1,
 			FetchDocumentRules:  1,
-			BeginTx:             1,
-			Entries:             1,
-			Rollback:            1,
-		},
-		"Error returned by Tx.Commit": {
-			DB:           memberDB(),
-			ReviewerRole: access.RoleViewer,
-			Tx: &TxMock{
-				InsertBranchReviewerFunc: reports(true),
-				CommitFunc: func() error {
-					return errors.New("boom")
-				},
-			},
-			Body:                validBody,
-			RespCode:            http.StatusInternalServerError,
-			Updated:             1,
-			Inserted:            1,
-			FetchDocumentBranch: 1,
-			FetchDocumentRules:  1,
-			BeginTx:             1,
-			Entries:             1,
-			Committed:           1,
-			Rollback:            1,
-		},
-		"Existing reviewer requested again": {
-			DB:                  memberDB(),
-			ReviewerRole:        access.RoleViewer,
-			Tx:                  &TxMock{},
-			Body:                validBody,
-			RespCode:            http.StatusCreated,
-			Inserted:            1,
-			Updated:             2,
-			Notified:            1,
-			Reviewers:           1,
-			FetchDocumentBranch: 1,
-			FetchDocumentRules:  1,
-			BeginTx:             1,
-			Entries:             1,
-			Committed:           1,
-			Rollback:            1,
-		},
-		"Approved reviewer requested again": {
-			DB:                  memberDB(),
-			ReviewerRole:        access.RoleViewer,
-			Tx:                  &TxMock{UpdateBranchReviewerFunc: reports(true)},
-			Body:                validBody,
-			RespCode:            http.StatusCreated,
-			Updated:             1,
-			Notified:            1,
-			Reviewers:           1,
-			FetchDocumentBranch: 1,
-			FetchDocumentRules:  1,
-			BeginTx:             1,
-			Entries:             1,
-			Committed:           1,
-			Rollback:            1,
-			ApprovalReset:       true,
 		},
 		"New reviewer request": {
-			DB:           memberDB(),
-			ReviewerRole: access.RoleViewer,
-			Tx: &TxMock{
-				InsertBranchReviewerFunc: reports(true),
-			},
+			DB:                  memberDB(),
+			ReviewerRole:        access.RoleViewer,
 			Body:                validBody,
 			RespCode:            http.StatusCreated,
-			Updated:             1,
-			Inserted:            1,
+			Requested:           1,
 			Notified:            1,
 			Reviewers:           1,
 			FetchDocumentBranch: 1,
 			FetchDocumentRules:  1,
-			BeginTx:             1,
-			Entries:             1,
-			Committed:           1,
-			Rollback:            1,
 		},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
-
-			c.DB.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr)
 
 			c.DB.FetchOrganizationMemberRoleFunc = func(context.Context, string, string) (org.Role, error) {
 				return org.RoleMember, c.MemberErr
@@ -853,37 +716,21 @@ func Test_Handler_RequestBranchReviewer(t *testing.T) {
 				assert.Equal(t, _documentID, r.DocumentID)
 			}
 
-			assert.Len(t, c.DB.BeginTxCalls(), c.BeginTx)
-			assert.Len(t, c.Tx.InsertBranchReviewerCalls(), c.Inserted)
-			assert.Len(t, c.Tx.UpdateBranchReviewerCalls(), c.Updated)
-			assert.Len(t, c.Tx.CommitCalls(), c.Committed)
-			assert.Len(t, c.Tx.RollbackCalls(), c.Rollback)
+			qq := c.DB.RequestBranchReviewerCalls()
+			require.Len(t, qq, c.Requested)
+
+			for _, q := range qq {
+				assert.Equal(t, documentCore.UserActor("u1"), q.Actor)
+				assert.Equal(t, *storedDoc(), q.Doc)
+				assert.Equal(t, "u2", q.UserID)
+			}
+
 			require.Len(t, pub.calls, c.Notified)
 			assert.Equal(t, c.Reviewers, cnt.reviewers)
 
 			if c.Notified > 0 {
 				assert.Equal(t, []string{"u2"}, pub.calls[0].UserIDs)
 			}
-
-			ee := c.Tx.InsertDocumentActivityEntriesCalls()
-			require.Len(t, ee, c.Entries)
-
-			if c.Entries == 0 {
-				return
-			}
-
-			require.Len(t, ee[0].Entries, 1)
-			assert.Equal(t, activity.TypeReviewRequested, ee[0].Entries[0].Type)
-			assert.Equal(t, activity.UserActor("u1"), ee[0].Entries[0].Actor)
-			assert.Equal(t, activity.NewTarget(activity.TargetKindUser, "u2"), ee[0].Entries[0].Target)
-			assert.Equal(t, null.ValueFrom(_branchID), ee[0].Entries[0].BranchID)
-
-			md := activity.Metadata{}
-			if c.ApprovalReset {
-				md[activity.MetaKeyApprovalReset] = true
-			}
-
-			assert.Equal(t, md, ee[0].Entries[0].Metadata)
 		})
 	}
 }
@@ -898,15 +745,8 @@ func Test_Handler_RemoveBranchReviewer(t *testing.T) {
 		}
 	}
 
-	// removed reports the user as a reviewer the delete removed.
-	removed := func(context.Context, xid.ID, string, string) (bool, error) {
-		return true, nil
-	}
-
 	cc := map[string]struct {
 		DB                  *DBMock
-		Tx                  *TxMock
-		BeginErr            error
 		NoSession           bool
 		OmitDoc             bool
 		Query               string
@@ -914,28 +754,21 @@ func Test_Handler_RemoveBranchReviewer(t *testing.T) {
 		Deleted             int
 		Reviewers           int
 		FetchDocumentBranch int
-		BeginTx             int
-		Entries             int
-		Committed           int
-		Rollback            int
 	}{
 		"No session in context": {
 			DB:        &DBMock{},
-			Tx:        &TxMock{},
 			NoSession: true,
 			Query:     "?userId=u2",
 			RespCode:  http.StatusUnauthorized,
 		},
 		"Missing document ID parameter": {
 			DB:       &DBMock{},
-			Tx:       &TxMock{},
 			OmitDoc:  true,
 			Query:    "?userId=u2",
 			RespCode: http.StatusNotFound,
 		},
 		"Missing user ID query parameter": {
 			DB:       &DBMock{},
-			Tx:       &TxMock{},
 			RespCode: http.StatusBadRequest,
 		},
 		"Error returned by DB.FetchDocumentBranch": {
@@ -944,7 +777,6 @@ func Test_Handler_RemoveBranchReviewer(t *testing.T) {
 					return nil, errors.New("boom")
 				},
 			},
-			Tx:                  &TxMock{},
 			Query:               "?userId=u2",
 			RespCode:            http.StatusInternalServerError,
 			FetchDocumentBranch: 1,
@@ -955,99 +787,37 @@ func Test_Handler_RemoveBranchReviewer(t *testing.T) {
 					return nil, sql.ErrNoRows
 				},
 			},
-			Tx:                  &TxMock{},
 			Query:               "?userId=u2",
 			RespCode:            http.StatusNotFound,
 			FetchDocumentBranch: 1,
 		},
-		"Error returned by DB.BeginTx": {
-			DB:                  branchDB(),
-			Tx:                  &TxMock{},
-			BeginErr:            errors.New("boom"),
-			Query:               "?userId=u2",
-			RespCode:            http.StatusInternalServerError,
-			FetchDocumentBranch: 1,
-			BeginTx:             1,
-		},
-		"Error returned by Tx.DeleteBranchReviewer": {
-			DB: branchDB(),
-			Tx: &TxMock{
-				DeleteBranchReviewerFunc: func(context.Context, xid.ID, string, string) (bool, error) {
-					return false, errors.New("boom")
-				},
-			},
-			Query:               "?userId=u2",
-			RespCode:            http.StatusInternalServerError,
-			Deleted:             1,
-			FetchDocumentBranch: 1,
-			BeginTx:             1,
-			Rollback:            1,
-		},
-		"Error returned by Tx.InsertDocumentActivityEntries": {
-			DB: branchDB(),
-			Tx: &TxMock{
-				DeleteBranchReviewerFunc: removed,
-				InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
+		"Error returned by DB.DeleteBranchReviewer": {
+			DB: func() *DBMock {
+				db := branchDB()
+				db.DeleteBranchReviewerFunc = func(context.Context, documentCore.Actor, documentCore.Document, string) error {
 					return errors.New("boom")
-				},
-			},
+				}
+
+				return db
+			}(),
 			Query:               "?userId=u2",
 			RespCode:            http.StatusInternalServerError,
 			Deleted:             1,
 			FetchDocumentBranch: 1,
-			BeginTx:             1,
-			Entries:             1,
-			Rollback:            1,
-		},
-		"Error returned by Tx.Commit": {
-			DB: branchDB(),
-			Tx: &TxMock{
-				DeleteBranchReviewerFunc: removed,
-				CommitFunc: func() error {
-					return errors.New("boom")
-				},
-			},
-			Query:               "?userId=u2",
-			RespCode:            http.StatusInternalServerError,
-			Deleted:             1,
-			FetchDocumentBranch: 1,
-			BeginTx:             1,
-			Entries:             1,
-			Committed:           1,
-			Rollback:            1,
-		},
-		"User who is not a reviewer records no entry": {
-			DB:                  branchDB(),
-			Tx:                  &TxMock{},
-			Query:               "?userId=u2",
-			RespCode:            http.StatusNoContent,
-			Deleted:             1,
-			Reviewers:           1,
-			FetchDocumentBranch: 1,
-			BeginTx:             1,
-			Committed:           1,
-			Rollback:            1,
 		},
 		"Successful removal": {
 			DB:                  branchDB(),
-			Tx:                  &TxMock{DeleteBranchReviewerFunc: removed},
 			Query:               "?userId=u2",
 			RespCode:            http.StatusNoContent,
 			Deleted:             1,
 			Reviewers:           1,
 			FetchDocumentBranch: 1,
-			BeginTx:             1,
-			Entries:             1,
-			Committed:           1,
-			Rollback:            1,
 		},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
-
-			c.DB.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr)
 
 			hdl, cnt := newTestHandler(c.DB, &fakePublisher{})
 
@@ -1081,23 +851,16 @@ func Test_Handler_RemoveBranchReviewer(t *testing.T) {
 				assert.Equal(t, "org1", f.OrganizationID)
 			}
 
-			assert.Len(t, c.DB.BeginTxCalls(), c.BeginTx)
-			assert.Len(t, c.Tx.DeleteBranchReviewerCalls(), c.Deleted)
-			assert.Len(t, c.Tx.CommitCalls(), c.Committed)
-			assert.Len(t, c.Tx.RollbackCalls(), c.Rollback)
-			assert.Equal(t, c.Reviewers, cnt.reviewers)
+			dd := c.DB.DeleteBranchReviewerCalls()
+			require.Len(t, dd, c.Deleted)
 
-			ee := c.Tx.InsertDocumentActivityEntriesCalls()
-			require.Len(t, ee, c.Entries)
-
-			if c.Entries == 0 {
-				return
+			for _, d := range dd {
+				assert.Equal(t, documentCore.UserActor("u1"), d.Actor)
+				assert.Equal(t, *storedDoc(), d.Doc)
+				assert.Equal(t, "u2", d.UserID)
 			}
 
-			require.Len(t, ee[0].Entries, 1)
-			assert.Equal(t, activity.TypeReviewWithdrawn, ee[0].Entries[0].Type)
-			assert.Equal(t, activity.UserActor("u1"), ee[0].Entries[0].Actor)
-			assert.Equal(t, activity.NewTarget(activity.TargetKindUser, "u2"), ee[0].Entries[0].Target)
+			assert.Equal(t, c.Reviewers, cnt.reviewers)
 		})
 	}
 }
@@ -1114,35 +877,18 @@ func Test_Handler_UpdateBranchReviewApproval(t *testing.T) {
 		}
 	}
 
-	// reports stubs a reviewer write that reports the given change.
-	reports := func(changed bool) func(context.Context, documentCore.BranchReviewer) (bool, error) {
-		return func(context.Context, documentCore.BranchReviewer) (bool, error) {
-			return changed, nil
-		}
-	}
-
 	cc := map[string]struct {
 		DB                  *DBMock
-		Tx                  *TxMock
-		BeginErr            error
 		NoSession           bool
 		Body                string
 		RespCode            int
-		Inserted            int
-		Updated             int
+		Approved            int
 		Reviewers           int
 		FetchDocumentBranch int
-		BeginTx             int
-		Entries             int
-		Committed           int
-		Rollback            int
-		EntryType           activity.Type
-		// Approved is the approval the update stores.
-		Approved bool
+		Unapproved          int
 	}{
 		"No session in context": {
 			DB:        &DBMock{},
-			Tx:        &TxMock{},
 			NoSession: true,
 			Body:      validBody,
 			RespCode:  http.StatusUnauthorized,
@@ -1153,7 +899,6 @@ func Test_Handler_UpdateBranchReviewApproval(t *testing.T) {
 					return nil, errors.New("boom")
 				},
 			},
-			Tx:                  &TxMock{},
 			Body:                validBody,
 			RespCode:            http.StatusInternalServerError,
 			FetchDocumentBranch: 1,
@@ -1164,169 +909,65 @@ func Test_Handler_UpdateBranchReviewApproval(t *testing.T) {
 					return nil, sql.ErrNoRows
 				},
 			},
-			Tx:                  &TxMock{},
 			Body:                validBody,
 			RespCode:            http.StatusNotFound,
 			FetchDocumentBranch: 1,
 		},
 		"Invalid JSON body": {
 			DB:                  branchDB(),
-			Tx:                  &TxMock{},
 			Body:                "{",
 			RespCode:            http.StatusBadRequest,
 			FetchDocumentBranch: 1,
 		},
-		"Error returned by DB.BeginTx": {
-			DB:                  branchDB(),
-			Tx:                  &TxMock{},
-			BeginErr:            errors.New("boom"),
-			Body:                validBody,
-			RespCode:            http.StatusInternalServerError,
-			FetchDocumentBranch: 1,
-			BeginTx:             1,
-		},
-		"Error returned by Tx.UpdateBranchReviewer": {
-			DB: branchDB(),
-			Tx: &TxMock{
-				UpdateBranchReviewerFunc: func(context.Context, documentCore.BranchReviewer) (bool, error) {
-					return false, errors.New("boom")
-				},
-			},
-			Body:                validBody,
-			RespCode:            http.StatusInternalServerError,
-			Updated:             1,
-			FetchDocumentBranch: 1,
-			BeginTx:             1,
-			Rollback:            1,
-		},
-		"Error returned by Tx.InsertBranchReviewer": {
-			DB: branchDB(),
-			Tx: &TxMock{
-				InsertBranchReviewerFunc: func(context.Context, documentCore.BranchReviewer) (bool, error) {
-					return false, errors.New("boom")
-				},
-			},
-			Body:                validBody,
-			RespCode:            http.StatusInternalServerError,
-			Updated:             1,
-			Inserted:            1,
-			FetchDocumentBranch: 1,
-			BeginTx:             1,
-			Rollback:            1,
-		},
-		"Error returned by Tx.InsertDocumentActivityEntries": {
-			DB: branchDB(),
-			Tx: &TxMock{
-				UpdateBranchReviewerFunc: reports(true),
-				InsertDocumentActivityEntriesFunc: func(context.Context, ...activity.Entry) error {
+		"Error returned by DB.ApproveBranch": {
+			DB: func() *DBMock {
+				db := branchDB()
+				db.ApproveBranchFunc = func(context.Context, documentCore.Actor, documentCore.Document) error {
 					return errors.New("boom")
-				},
-			},
+				}
+
+				return db
+			}(),
 			Body:                validBody,
 			RespCode:            http.StatusInternalServerError,
-			Updated:             1,
+			Approved:            1,
 			FetchDocumentBranch: 1,
-			BeginTx:             1,
-			Entries:             1,
-			Rollback:            1,
-			EntryType:           activity.TypeReviewApproved,
 		},
-		"Error returned by Tx.Commit": {
-			DB: branchDB(),
-			Tx: &TxMock{
-				UpdateBranchReviewerFunc: reports(true),
-				CommitFunc: func() error {
+		"Error returned by DB.UnapproveBranch": {
+			DB: func() *DBMock {
+				db := branchDB()
+				db.UnapproveBranchFunc = func(context.Context, documentCore.Actor, documentCore.Document) error {
 					return errors.New("boom")
-				},
-			},
-			Body:                validBody,
+				}
+
+				return db
+			}(),
+			Body:                `{"approved":false}`,
 			RespCode:            http.StatusInternalServerError,
-			Updated:             1,
+			Unapproved:          1,
 			FetchDocumentBranch: 1,
-			BeginTx:             1,
-			Entries:             1,
-			Committed:           1,
-			Rollback:            1,
-			EntryType:           activity.TypeReviewApproved,
 		},
-		"Existing reviewer approval": {
+		"Successful approval": {
 			DB:                  branchDB(),
-			Tx:                  &TxMock{UpdateBranchReviewerFunc: reports(true)},
 			Body:                validBody,
 			RespCode:            http.StatusOK,
-			Updated:             1,
+			Approved:            1,
 			Reviewers:           1,
 			FetchDocumentBranch: 1,
-			BeginTx:             1,
-			Entries:             1,
-			Committed:           1,
-			Approved:            true,
-			Rollback:            1,
-			EntryType:           activity.TypeReviewApproved,
 		},
-		"Approving again records no entry": {
+		"Successful unapproval": {
 			DB:                  branchDB(),
-			Tx:                  &TxMock{},
-			Body:                validBody,
-			RespCode:            http.StatusOK,
-			Updated:             2,
-			Inserted:            1,
-			Reviewers:           1,
-			FetchDocumentBranch: 1,
-			BeginTx:             1,
-			Committed:           1,
-			Approved:            true,
-			Rollback:            1,
-		},
-		"Existing reviewer takes the approval back": {
-			DB:                  branchDB(),
-			Tx:                  &TxMock{UpdateBranchReviewerFunc: reports(true)},
 			Body:                `{"approved":false}`,
 			RespCode:            http.StatusOK,
-			Updated:             1,
+			Unapproved:          1,
 			Reviewers:           1,
 			FetchDocumentBranch: 1,
-			BeginTx:             1,
-			Entries:             1,
-			Committed:           1,
-			Rollback:            1,
-			EntryType:           activity.TypeReviewUnapproved,
-		},
-		"Unapproving as a non-reviewer adds no reviewer and records nothing": {
-			DB:                  branchDB(),
-			Tx:                  &TxMock{},
-			Body:                `{"approved":false}`,
-			RespCode:            http.StatusOK,
-			Updated:             1,
-			Reviewers:           1,
-			FetchDocumentBranch: 1,
-			BeginTx:             1,
-			Committed:           1,
-			Rollback:            1,
-		},
-		"New reviewer approval": {
-			DB:                  branchDB(),
-			Tx:                  &TxMock{InsertBranchReviewerFunc: reports(true)},
-			Body:                validBody,
-			RespCode:            http.StatusOK,
-			Updated:             1,
-			Inserted:            1,
-			Reviewers:           1,
-			FetchDocumentBranch: 1,
-			BeginTx:             1,
-			Entries:             1,
-			Committed:           1,
-			Approved:            true,
-			Rollback:            1,
-			EntryType:           activity.TypeReviewApproved,
 		},
 	}
 
 	for cn, c := range cc {
 		t.Run(cn, func(t *testing.T) {
 			t.Parallel()
-
-			c.DB.BeginTxFunc = testutil.StubBeginTx[sqlutil.Tx](c.Tx, c.BeginErr)
 
 			hdl, cnt := newTestHandler(c.DB, &fakePublisher{})
 
@@ -1343,31 +984,20 @@ func Test_Handler_UpdateBranchReviewApproval(t *testing.T) {
 				assert.Equal(t, "org1", f.OrganizationID)
 			}
 
-			assert.Len(t, c.DB.BeginTxCalls(), c.BeginTx)
-			assert.Len(t, c.Tx.InsertBranchReviewerCalls(), c.Inserted)
-			assert.Len(t, c.Tx.UpdateBranchReviewerCalls(), c.Updated)
-			assert.Len(t, c.Tx.CommitCalls(), c.Committed)
-			assert.Len(t, c.Tx.RollbackCalls(), c.Rollback)
+			require.Len(t, c.DB.ApproveBranchCalls(), c.Approved)
+			require.Len(t, c.DB.UnapproveBranchCalls(), c.Unapproved)
+
+			for _, a := range c.DB.ApproveBranchCalls() {
+				assert.Equal(t, documentCore.UserActor("u1"), a.Actor)
+				assert.Equal(t, *storedDoc(), a.Doc)
+			}
+
+			for _, u := range c.DB.UnapproveBranchCalls() {
+				assert.Equal(t, documentCore.UserActor("u1"), u.Actor)
+				assert.Equal(t, *storedDoc(), u.Doc)
+			}
+
 			assert.Equal(t, c.Reviewers, cnt.reviewers)
-
-			// PreviouslyApproved is deliberately not asserted: the update
-			// query persists currently_approved alone, so whatever the
-			// handler puts in that field never reaches the row.
-			if c.Updated > 0 && c.RespCode == http.StatusOK {
-				assert.Equal(t, c.Approved, c.Tx.UpdateBranchReviewerCalls()[0].Reviewer.CurrentlyApproved)
-			}
-
-			ee := c.Tx.InsertDocumentActivityEntriesCalls()
-			require.Len(t, ee, c.Entries)
-
-			if c.Entries == 0 {
-				return
-			}
-
-			require.Len(t, ee[0].Entries, 1)
-			assert.Equal(t, c.EntryType, ee[0].Entries[0].Type)
-			assert.Equal(t, activity.UserActor("u1"), ee[0].Entries[0].Actor)
-			assert.Equal(t, activity.Target{}, ee[0].Entries[0].Target)
 		})
 	}
 }
@@ -1511,7 +1141,7 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 				},
 			}
 			man := &ManagerMock{
-				MoveDocumentFunc: func(context.Context, activity.Actor, documentCore.Document, null.Value[xid.ID], null.Value[int]) error {
+				MoveDocumentFunc: func(context.Context, documentCore.Actor, documentCore.Document, null.Value[xid.ID], null.Value[int]) error {
 					return c.MoveErr
 				},
 			}
@@ -1537,7 +1167,7 @@ func Test_Handler_UpdateDocumentTree(t *testing.T) {
 			require.Len(t, moves, c.Moves)
 
 			for _, m := range moves {
-				assert.Equal(t, activity.UserActor("u1"), m.Actor)
+				assert.Equal(t, documentCore.UserActor("u1"), m.Actor)
 				assert.Equal(t, *storedDoc(), m.Doc)
 				assert.Equal(t, null.ValueFrom(parentID), m.ParentID)
 				assert.Equal(t, null.ValueFrom(2), m.SortIndex)
@@ -2049,7 +1679,7 @@ func Test_Handler_CreateDocument(t *testing.T) {
 			t.Parallel()
 
 			man := &ManagerMock{
-				CreateDocumentFunc: func(context.Context, activity.Actor, documentCore.Document) error { return c.CreateErr },
+				CreateDocumentFunc: func(context.Context, documentCore.Actor, documentCore.Document) error { return c.CreateErr },
 			}
 			hdl, _ := newTestHandler(&DBMock{}, &fakePublisher{})
 			hdl.documentMan = man
@@ -2067,7 +1697,7 @@ func Test_Handler_CreateDocument(t *testing.T) {
 			require.Len(t, man.CreateDocumentCalls(), c.Creates)
 
 			for _, call := range man.CreateDocumentCalls() {
-				assert.Equal(t, activity.UserActor("u1"), call.Actor)
+				assert.Equal(t, documentCore.UserActor("u1"), call.Actor)
 				assert.Equal(t, "New doc", call.Doc.DocumentName)
 				assert.Equal(t, "org1", call.Doc.OrganizationID)
 				assert.Equal(t, null.StringFrom("u1"), call.Doc.CreatedBy)
@@ -2119,7 +1749,7 @@ func Test_Handler_DeleteDocument(t *testing.T) {
 			t.Parallel()
 
 			man := &ManagerMock{
-				DeleteDocumentFunc: func(context.Context, activity.Actor, xid.ID, string) error { return c.DeleteErr },
+				DeleteDocumentFunc: func(context.Context, documentCore.Actor, xid.ID, string) error { return c.DeleteErr },
 			}
 
 			hdl, _ := newTestHandler(&DBMock{}, &fakePublisher{})
@@ -2135,7 +1765,7 @@ func Test_Handler_DeleteDocument(t *testing.T) {
 			require.Len(t, deletes, c.Deletes)
 
 			for _, d := range deletes {
-				assert.Equal(t, activity.UserActor("u1"), d.Actor)
+				assert.Equal(t, documentCore.UserActor("u1"), d.Actor)
 				assert.Equal(t, _documentID, d.ID)
 				assert.Equal(t, "org1", d.OrganizationID)
 			}
@@ -2177,7 +1807,7 @@ func Test_Handler_DuplicateDocument(t *testing.T) {
 			t.Parallel()
 
 			man := &ManagerMock{
-				DuplicateDocumentFunc: func(context.Context, activity.Actor, xid.ID, string) (documentCore.Document, error) {
+				DuplicateDocumentFunc: func(context.Context, documentCore.Actor, xid.ID, string) (documentCore.Document, error) {
 					return duplicate, c.DuplicateErr
 				},
 			}
@@ -2192,7 +1822,7 @@ func Test_Handler_DuplicateDocument(t *testing.T) {
 			require.Len(t, man.DuplicateDocumentCalls(), c.Duplicates)
 
 			for _, call := range man.DuplicateDocumentCalls() {
-				assert.Equal(t, activity.UserActor("u1"), call.Actor)
+				assert.Equal(t, documentCore.UserActor("u1"), call.Actor)
 				assert.Equal(t, _documentID, call.ID)
 				assert.Equal(t, "org1", call.OrganizationID)
 			}
@@ -2242,137 +1872,6 @@ func Test_extractDocumentRole(t *testing.T) {
 			}
 
 			assert.Equal(t, c.Result, role)
-		})
-	}
-}
-
-func Test_upsertBranchReviewer(t *testing.T) {
-	branchID := xid.New()
-
-	// writes stubs reviewer writes that report the given changes, one per
-	// call in order.
-	writes := func(changes ...bool) func(context.Context, documentCore.BranchReviewer) (bool, error) {
-		return func(context.Context, documentCore.BranchReviewer) (bool, error) {
-			changed := changes[0]
-			changes = changes[1:]
-
-			return changed, nil
-		}
-	}
-
-	// fails stubs a reviewer write that fails.
-	fails := func(context.Context, documentCore.BranchReviewer) (bool, error) {
-		return false, assert.AnError
-	}
-
-	cc := map[string]struct {
-		Tx       *TxMock
-		Approved bool
-		Updates  int
-		Inserts  int
-		Result   bool
-		Err      error
-	}{
-		"Error returned by Tx.UpdateBranchReviewer": {
-			Tx:       &TxMock{UpdateBranchReviewerFunc: fails},
-			Approved: true,
-			Updates:  1,
-			Err:      assert.AnError,
-		},
-		"Error returned by Tx.InsertBranchReviewer": {
-			Tx:       &TxMock{UpdateBranchReviewerFunc: writes(false), InsertBranchReviewerFunc: fails},
-			Approved: true,
-			Updates:  1,
-			Inserts:  1,
-			Err:      assert.AnError,
-		},
-		"Error returned by the second Tx.UpdateBranchReviewer": {
-			Tx: &TxMock{
-				UpdateBranchReviewerFunc: func() func(context.Context, documentCore.BranchReviewer) (bool, error) {
-					calls := 0
-
-					return func(context.Context, documentCore.BranchReviewer) (bool, error) {
-						calls++
-						if calls == 2 {
-							return false, assert.AnError
-						}
-
-						return false, nil
-					}
-				}(),
-				InsertBranchReviewerFunc: writes(false),
-			},
-			Approved: true,
-			Updates:  2,
-			Inserts:  1,
-			Err:      assert.AnError,
-		},
-		"Reviewer approves": {
-			Tx:       &TxMock{UpdateBranchReviewerFunc: writes(true)},
-			Approved: true,
-			Updates:  1,
-			Result:   true,
-		},
-		"Reviewer approves again": {
-			Tx:       &TxMock{UpdateBranchReviewerFunc: writes(false, false), InsertBranchReviewerFunc: writes(false)},
-			Approved: true,
-			Updates:  2,
-			Inserts:  1,
-		},
-		"New reviewer approves": {
-			Tx:       &TxMock{UpdateBranchReviewerFunc: writes(false), InsertBranchReviewerFunc: writes(true)},
-			Approved: true,
-			Updates:  1,
-			Inserts:  1,
-			Result:   true,
-		},
-		"New reviewer is requested": {
-			Tx:      &TxMock{UpdateBranchReviewerFunc: writes(false), InsertBranchReviewerFunc: writes(true)},
-			Updates: 1,
-			Inserts: 1,
-		},
-		"Reviewer added by another request meanwhile approves": {
-			Tx:       &TxMock{UpdateBranchReviewerFunc: writes(false, true), InsertBranchReviewerFunc: writes(false)},
-			Approved: true,
-			Updates:  2,
-			Inserts:  1,
-			Result:   true,
-		},
-	}
-
-	for cn, c := range cc {
-		t.Run(cn, func(t *testing.T) {
-			t.Parallel()
-
-			changed, err := upsertBranchReviewer(t.Context(), c.Tx, branchID, "u1", "org1", c.Approved)
-			testutil.AssertEqualError(t, c.Err, err)
-
-			reviewer := documentCore.BranchReviewer{
-				BranchID:          branchID,
-				UserID:            "u1",
-				OrganizationID:    "org1",
-				CurrentlyApproved: c.Approved,
-			}
-
-			uu := c.Tx.UpdateBranchReviewerCalls()
-			require.Len(t, uu, c.Updates)
-
-			for _, u := range uu {
-				assert.Equal(t, reviewer, u.Reviewer)
-			}
-
-			ii := c.Tx.InsertBranchReviewerCalls()
-			require.Len(t, ii, c.Inserts)
-
-			for _, i := range ii {
-				assert.Equal(t, reviewer, i.Reviewer)
-			}
-
-			if err != nil {
-				return
-			}
-
-			assert.Equal(t, c.Result, changed)
 		})
 	}
 }
